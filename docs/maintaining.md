@@ -19,7 +19,7 @@ For local environment setup, coding rules, and pull request workflow, see [Contr
 
 `/ct census` in game records the globals, `C_` namespaces, and widget methods that the running WoW client defines ([Client census](features.md#client-census)).
 
-Before running `/ct census`, disable every other addon: the census keeps only `C_` namespace members owned by the game, so a function replaced by another addon is omitted. `tools/client_slice.py` refuses any census listing addons other than `CheckThat` and `CTProbe` unless you pass `--other-addons-ok`. Wait for `"Client census complete"`, type `/reload`, then export:
+The census takes several minutes on Forever and pauses in combat. The debug log shows `[census] values ... skipped <k>` just before the done line. Strings and template names are packed into saved strings ("name" byte 31 "value" byte 30, 400 to a string), so the saved file stays far below Lua's limit of distinct constants, and `Enum` is read up to 10,000 members. Before running `/ct census`, disable every other addon: the census keeps only `C_` namespace members owned by the game, so a function replaced by another addon is omitted. `tools/client_slice.py` refuses any census listing addons other than `CheckThat` and `CTProbe` unless you pass `--other-addons-ok`. Wait for `"Client census complete"`, type `/reload`, then export:
 
 ```sh
 .venv/bin/python tools/ct.py census [--wow <game dir> | --src <WTF dir>] [-o <folder>]

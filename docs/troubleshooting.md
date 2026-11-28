@@ -135,9 +135,21 @@ Globals read as nil in this run (interface 11509):
 - You are in combat (the button returns when combat ends).
 - The step lists more than four commands.
 - A command uses a blocked prefix (`/script`, `/run`, `/dump`, `/console` except `scriptErrors 0|1`, `/macro`, `/logout`, `/quit`, `/camp`, or a game debug tool).
-- Your addon's slash prefix is missing from the plan's `commands:` list, or WoW could not confirm that your addon owns that slash command.
+- Your addon's slash prefix is missing from the plan's `commands:` list, or WoW could not confirm that your addon owns that slash command. A standard `SLASH_MYADDON1 = "/my"` registration is found on its own (CheckThat 1.1.0 and later).
 
-**Fix:** Leave combat, keep each step to four commands or fewer, list your addon's prefixes in `commands:` in the plan, and call `CheckThat.Commands("MyAddon", { "/my" })` when your addon loads ([Commands of the addon under test](authoring-plans.md#commands-of-the-addon-under-test)). In game, `/ct log` shows `plan commands offered: ...; not offered: ...`.
+**Fix:** Leave combat, keep each step to four commands or fewer, and list your addon's prefixes in `commands:` in the plan. Call `CheckThat.Commands("MyAddon", { "/my" })` when your addon loads only when it registers its commands another way, or for CheckThat 1.0 ([Commands of the addon under test](authoring-plans.md#commands-of-the-addon-under-test)). In game, `/ct log` shows `plan commands offered: ...; not offered: ...`.
+
+## A test passes or fails differently at the newest level
+
+**Symptom:** after updating the tools, `ct test` or an offline block at `level: 7` behaves differently.
+
+**Cause:** level 7 answers as the game does ([What the fake client models](addon-tests.md#what-the-fake-client-models)):
+- A function inside a measured game table (`C_GameRules.IsGameRuleActive`, `Settings.*`) returns nothing until you mock it.
+- `ctx.advance` runs `OnUpdate`, and `ctx.combat` fires `PLAYER_REGEN_DISABLED` and `PLAYER_REGEN_ENABLED`.
+- `debug` is nil in addon code.
+- `date()` reads the virtual clock in UTC.
+
+**Fix:** mock what your addon needs from the game, or keep an offline block at its older `level` until you update it ([Older offline levels](authoring-plans.md#older-offline-levels)).
 
 ## Version-mismatch and stale-plan warnings
 
