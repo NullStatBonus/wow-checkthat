@@ -187,7 +187,7 @@ If your game is installed somewhere else, pass `--wow` once:
 ct collect --wow "/path/to/World of Warcraft" --plan <plan.yaml> --dest evidence
 ```
 
-Or save `CT_WOW` in `.ct.env` (in your addon folder, git-ignored) or `~/.checkthat.env` so every command uses it automatically:
+Or save `CT_WOW` in `.ct.env` (in the folder you run `ct` from; git-ignore it), in the file `CT_ENV` names, or in `~/.checkthat.env` so every command uses it automatically:
 
 ```sh
 # .ct.env or ~/.checkthat.env
