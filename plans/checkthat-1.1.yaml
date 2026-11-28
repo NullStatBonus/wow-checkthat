@@ -1,0 +1,221 @@
+ct: 1
+kind: plan
+addon: CheckThat
+title: CheckThat 1.1 time gaps and game-state checks
+purpose: feature
+preamble: |-
+  Play any character, out of combat, in a city. Have at least 1 copper, carry your Hearthstone and keep at least one bag slot free. The first step checks the version, because an older copy gives results that mean nothing. Stop there if it fails. Do not press End run before the last step. Run the plan once on each client.
+handoff: "Type |cff99ccff/ct export|r, then |cff99ccff/reload|r so the game saves the run."
+categories:
+- id: setup
+  title: Set up
+- id: timing
+  title: Time between log lines
+- id: state
+  title: Game state
+- id: errors
+  title: Lua errors
+logs:
+  facts:
+    global: CheckThatDB
+    path: global.facts
+    format: strings
+    cap: 300
+  debug:
+    global: CheckThatDB
+    path: global.log.entries
+    format: entries
+    cap: 300
+  errors:
+    global: CheckThatDB
+    path: global.errors
+    format: strings
+    quiet: true
+    cap: 100
+requirements:
+  loaded:
+    text: CheckThat is loaded
+    probe: addon-loaded
+    name: CheckThat
+macros:
+- id: status
+  text: /ct status
+- id: pair
+  text: |-
+    /ct debug on
+    /ct status
+sections:
+- id: s1
+  title: Set up
+  requires:
+  - loaded
+  steps:
+  - id: ct1100.version
+    category: setup
+    title: Check the CheckThat version
+    action:
+      kind: copy-slash
+      text: /ct version
+    expect: Chat shows the CheckThat version, 1.1.0 or newer. The card records the result by itself. If the step fails, stop and copy CheckThat 1.1.0 into the game again.
+    verify:
+    - assertions
+    auto: true
+    timeout: 180
+    assertions:
+    - kind: fact
+      source: facts
+      addon: CheckThat
+      key: version
+      op: ge
+      value: 10100
+      label: CheckThat is 1.1.0 or newer
+    notes: The fact is major*10000 + minor*100 + patch, so 1.1.0 is 10100.
+  - id: ct1100.debug
+    category: setup
+    title: Turn debug recording on
+    action:
+      kind: copy-slash
+      text: /ct debug on
+    expect: Chat says "Debug recording is on." The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: log
+      source: debug
+      equals: '[ct] debug on'
+      label: Debug recording turned on
+- id: s2
+  title: Time between log lines
+  requires:
+  - loaded
+  steps:
+  - id: ct1100.within
+    category: timing
+    title: Two log lines a few seconds apart
+    action:
+      kind: secure-macro
+      macro: pair
+      text: Click Run on the card.
+    expect: Chat says "Debug recording is on." and shows a status line. The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: log-sequence
+      source: debug
+      sequence:
+      - equals: '[ct] debug on'
+      - equals: '[ct] status requested'
+        within: 5
+      label: The status line came within 5 seconds of the debug line
+    notes: Manual check 16. The check runs in attempt scope, the default, which is the path the second review fixed. Both lines come from one click, so this step proves the timed path runs and reads the log's times without a false fail; ct1100.late proves a late line is refused.
+  - id: ct1100.late
+    category: timing
+    title: A line that comes too late
+    action:
+      kind: secure-macro
+      macro: status
+      text:
+      - Click Run on the card.
+      - Wait about 5 seconds.
+      - Click Run again.
+    expect: Chat shows two status lines. The card records the result by itself after the second one.
+    verify:
+    - assertions
+    auto: true
+    timeout: 120
+    assertions:
+    - kind: log-sequence
+      source: debug
+      sequence:
+      - equals: '[ct] status requested'
+      - equals: '[ct] status requested'
+      label: Two status lines
+    - kind: log-sequence
+      source: debug
+      diagnostic: true
+      sequence:
+      - equals: '[ct] status requested'
+      - equals: '[ct] status requested'
+        within: 2
+      label: The second status line came within 2 seconds
+    notes: The diagnostic must not pass. The reviewer expects its outcome to be unverified with stoppedAt 2, because the tester waited longer than 2 seconds. A diagnostic never holds or fails the step.
+- id: s3
+  title: Game state
+  requires:
+  - loaded
+  steps:
+  - id: ct1100.state
+    category: state
+    title: Money, bag space, an item and a frame's text
+    action:
+      kind: manual
+      text: Wait. CheckThat records the result by itself.
+    expect: The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 30
+    assertions:
+    - kind: state
+      probe: money
+      op: ge
+      value: 1
+      label: You have at least 1 copper
+    - kind: state
+      probe: money
+      op: le
+      value: 0
+      diagnostic: true
+      label: A money check that does not pass
+    - kind: state
+      probe: bag-free-slots
+      op: ge
+      value: 1
+      label: Your bags have a free slot
+    - kind: state
+      probe: bag-free-slots
+      bag: 0
+      op: ge
+      value: 0
+      label: The backpack's free slots can be read
+    - kind: state
+      probe: item-count
+      id: 6948
+      op: ge
+      value: 1
+      label: You carry your Hearthstone
+    - kind: state
+      probe: frame-text
+      name: MinimapZoneText
+      op: matches
+      value: '%a'
+      label: The minimap shows a zone name
+    notes: >-
+      Manual check 17, plus item-count and frame-text. MinimapZoneText is the minimap's zone line on both clients (Blizzard_Minimap). The diagnostic money check does not pass (the tester has money); the reviewer expects its outcome to hold "rule = money le 0" and no observed amount.
+- id: s4
+  title: Lua errors
+  requires:
+  - loaded
+  steps:
+  - id: ct1100.noerror
+    category: errors
+    title: No Lua error in this run
+    action:
+      kind: manual
+      text: Wait. CheckThat records the result by itself.
+    expect: No Lua error window appeared during the run. The card records the result by itself after 10 seconds.
+    verify:
+    - assertions
+    auto: true
+    timeout: 10
+    assertions:
+    - kind: log
+      source: errors
+      pattern: .
+      absent: true
+      scope: run
+      label: No Lua error since the run started

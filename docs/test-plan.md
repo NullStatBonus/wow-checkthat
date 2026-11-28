@@ -173,7 +173,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 
 17. **Your money and free bag space.** Setup: a character with at least 1 copper and one free slot in its bags, and a plan step with two `state` checks: `probe: money, op: ge, value: 1` and `probe: bag-free-slots, op: ge, value: 1`.
     Check: both of the step's checks are met before you press anything.
-    Log: when a check does not pass, its detail has `rule: money ge 1` or `rule: bag-free-slots ge 1`, and a money check has no `observed` amount.
+    Log: when a check does not pass, its detail has `rule: money ge 1` or `rule: bag-free-slots ge 1`. To prove a failed money check keeps no amount, add a `diagnostic: true` check `probe: money, op: le, value: 0`: its outcome has `rule: money le 0` and no `observed` (`plans/checkthat-1.1.yaml` does this).
 
 ## 5. Categories and unit-test checks
 
