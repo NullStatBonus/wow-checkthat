@@ -1284,6 +1284,12 @@ test("level 7: C_AddOns answers from the addon's TOC and knows when it and Check
     T.eq(returned(6, function(ctx) return C_AddOns.GetAddOnMetadata("MockAddon", "Title"), #ctx.ns.atFile end, META_TOC), "returned [nil, 0]", "level 6: the stub answers nothing")
 end)
 
+test("level 7: the client's measured game data (census 2026-11-28); level 6 has none of it", function()
+    local function data() return WOW_PROJECT_ID, type(SOUNDKIT), type(Minimap), Enum.ItemQuality and Enum.ItemQuality.Epic end
+    T.eq(returned(7, data), "returned [2, table, table, 4]")
+    T.eq(returned(6, data), "returned [nil, nil, nil, nil]")
+end)
+
 test("level 7: GetTimePreciseSec, debugprofilestop and date follow the virtual clock", function()
     local function clocks(ctx)
         local p0, d0 = GetTimePreciseSec(), debugprofilestop()

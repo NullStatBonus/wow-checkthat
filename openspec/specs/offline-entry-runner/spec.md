@@ -307,6 +307,17 @@ The fake client SHALL give `wipe` and `strsplit` at every level, and `strtrim`, 
 - **WHEN** an addon sets its own handler with `seterrorhandler` and calls `securecall` on a function that raises
 - **THEN** the handler gets the error and `securecall` returns nothing
 
+### Requirement: Level 7 has the client's measured game data
+At level 7 the fake client SHALL take from the client surface (a rev 2 census slice): the game's number, boolean and string globals, every enum with its values, the tables beyond `C_` built from their member types (a function a stub that returns nothing, a table one level down from `nested`, the numbers, booleans and strings from `fields`, a `#<n>` key as the number n), and the named frames, each made of its measured object type with its child keys the first time it is read and kept from then on. `HasScript` SHALL answer from the measured scripts. A global already set SHALL stay. A block at level 6 or below SHALL have none of these.
+
+#### Scenario: Project id
+- **WHEN** a level 7 hook reads `WOW_PROJECT_ID` on Era
+- **THEN** it reads 2, and nil at level 6
+
+#### Scenario: Named frame
+- **WHEN** a level 7 hook reads `Minimap`
+- **THEN** it is a frame, and the same frame on the next read
+
 ### Requirement: Level 7 frames, events and clocks answer as the game's do
 At level 7 a frame's `GetName` SHALL return its name or nil, `GetParent` its parent, `GetAttribute` what `SetAttribute` stored, `GetScript` the handler, `GetAlpha`, `GetScale`, `GetID` and `GetValue` numbers, `GetChecked` a boolean, and `IsProtected` whether a secure template made it. `UnregisterAllEvents` SHALL clear the frame's events, `RegisterAllEvents` SHALL give it every event, and `IsEventRegistered` SHALL return true and the units, or false. A `HookScript("OnEvent")` hook SHALL run after the handler. Each `wait` step and `ctx.advance` SHALL move the clock in frames of 1/32 second and, after the timers due in each frame, run `OnUpdate(self, elapsed)` for each visible frame. `ctx.combat(true)` SHALL fire PLAYER_REGEN_DISABLED and then set the lockdown; `ctx.combat(false)` SHALL clear it and then fire PLAYER_REGEN_ENABLED. `C_AddOns.GetAddOnMetadata` SHALL answer the `Title`, `Notes`, `Author`, `Version` and `X-` fields of the addon's TOC and CheckThat's, and `C_AddOns.IsAddOnLoaded` SHALL answer for both. `GetTimePreciseSec`, `debugprofilestop` and `date` SHALL follow the virtual clock. A block at level 6 or below SHALL get the answers it got before level 7.
 

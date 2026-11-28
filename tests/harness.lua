@@ -283,6 +283,13 @@ local function member(frames, k)
         end
     end
     if k == "SetAttribute" then return function(self, a, v) self.attrs[a] = v end end
+    -- Level 7: whether the widget type has a script handler, from the census (each kind's HasScript, measured 2026-11-28).
+    if k == "HasScript" and frames.scripts then
+        return function(self, n)
+            for _, s in ipairs(frames.scripts[self.kind or "Frame"] or frames.scripts.Frame or {}) do if s == n then return true end end
+            return false
+        end
+    end
     if k == "Show" then return function(self) setShown(self, true) end end
     if k == "Hide" then return function(self) setShown(self, false) end end
     if k == "IsShown" or k == "IsVisible" then return function(self) return self.shown end end
@@ -409,6 +416,7 @@ function H.stubClient(opts)
     if type(surface) == "string" then surface = assert(H.clientSurface(surface)) end
     st.frames.surface, st.surface = surface, surface
     st.frames.real = opts.widgets and true or false -- offline level 7: widget getters answer with the right types
+    st.gameData = opts.gameData and true or false -- offline level 7: the census's values, tables and frames (H.applySurface)
     _G.CreateFrame = function(kind, name, parent, template)
         if type(parent) == "string" then parent = rawget(_G, parent) end
         local f = stubFrame(st.frames, template, name, kind, parent)
@@ -630,6 +638,10 @@ function H.clientSurface(client, root)
     s.tooltipHooks = m.tooltipHooks -- "script" (OnTooltipSetItem) or "processor" (TooltipDataProcessor); measured, docs/contracts.md
     s.templates = {}
     for name, t in pairs(m.templates or {}) do s.templates[name] = { methods = set(t.methods or {}), keys = set(t.keys or {}) } end
+    -- The census rev 2 data (offline level 7: H.stubClient({ gameData = true })): the game's values, strings, enums, the tables
+    -- beyond C_ (member types, fields one level down, number keys as "#n"), named frames, scripts and template names.
+    s.game = {}
+    for _, k in ipairs({ "values", "strings", "enums", "tables", "keyed", "fields", "nested", "frames", "scripts", "templateNames" }) do s.game[k] = m[k] end
     s.widgetsByLower = {}
     for w, list in pairs(m.widgets) do s.widgets[w] = set(list); s.widgetsByLower[w:lower()] = s.widgets[w] end -- CreateFrame("frame") works
     return s
@@ -667,6 +679,62 @@ function H.luaFunction(name)
     if ns then return LUA_TABLES[ns] == true end
     return LUA_BASE[name] == true or LUA_TABLES[name] == true or (not HELPERS[name] and luaAlias(name) ~= nil)
 end
+-- Offline level 7: the census's game data (H.clientSurface s.game). A global the fake client or an earlier step already set
+-- stays as it is. Values and strings become globals. Each table beyond C_ is built from its member types: a function is a
+-- stub that returns nothing, a table member is built one level down (nested), and the fields give its numbers, booleans
+-- and strings; a number key "#n" becomes the number n. A named frame is made of its measured kind the first time it is
+-- read, with its child keys, so the 9000 to 15000 frames cost nothing until a test reads one.
+function H.applyGameData(st, game, generic)
+    for k, v in pairs(game.values or {}) do if rawget(_G, k) == nil then rawset(_G, k, v) end end
+    for k, v in pairs(game.strings or {}) do if rawget(_G, k) == nil then rawset(_G, k, v) end end
+    local fields, nested, keyed = game.fields or {}, game.nested or {}, game.keyed or {}
+    local function key(k) local n = type(k) == "string" and k:match("^#(%-?%d+)$"); return n and tonumber(n) or k end
+    local function fill(path, types, out, depth)
+        for k, t in pairs(types or {}) do
+            local kk = key(k)
+            if rawget(out, kk) == nil then
+                if t == "function" then rawset(out, kk, generic(path .. "." .. k))
+                elseif t == "table" and depth < 2 then rawset(out, kk, fill(path .. "." .. k, nested[path .. "." .. k], {}, depth + 1)) end
+            end
+        end
+        for k, v in pairs(fields[path] or {}) do local kk = key(k); if rawget(out, kk) == nil then rawset(out, kk, v) end end
+        return out
+    end
+    local names = {}
+    for name in pairs(game.tables or {}) do names[name] = true end
+    for name in pairs(keyed) do names[name] = true end -- a table with number keys only (ITEM_QUALITY_COLORS)
+    for name in pairs(names) do
+        local t = rawget(_G, name)
+        if t == nil then t = {}; rawset(_G, name, t) end
+        if type(t) == "table" and rawget(t, 0) == nil then
+            fill(name, (game.tables or {})[name], t, 1)
+            if keyed[name] then fill(name, keyed[name], t, 1) end
+        end
+    end
+    local frames, widgets = game.frames or {}, st.surface and st.surface.widgets or {}
+    if next(frames) then
+        local old = getmetatable(_G)
+        local oldIndex = old and old.__index
+        local mt = {}
+        for k, v in pairs(old or {}) do mt[k] = v end
+        mt.__index = function(t, k)
+            local f = type(k) == "string" and frames[k]
+            if f and f.kind then
+                local kind = widgets[f.kind] and f.kind or "Frame"
+                local fr = stubFrame(st.frames, nil, k, kind)
+                fr.kind = f.kind -- the measured kind (Minimap), with Frame's methods when no sample of it was taken
+                if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
+                for _, ck in ipairs(f.keys or {}) do rawset(fr, ck, stubFrame(st.frames, nil, nil, "Frame", fr)) end
+                rawset(t, k, fr)
+                return fr
+            end
+            if type(oldIndex) == "function" then return oldIndex(t, k) elseif type(oldIndex) == "table" then return oldIndex[k] end
+        end
+        setmetatable(_G, mt)
+    end
+    st.frames.scripts = game.scripts
+end
+
 function H.applySurface(st, surface)
     st.generated = {}
     local function generic(name) st.generated[name] = true; return function() end end
@@ -703,11 +771,17 @@ function H.applySurface(st, surface)
     local enum = {} -- a new table: an Enum an earlier client made stays as it was, so H.snapshot can put it back
     for k, v in pairs(rawget(_G, "Enum") or {}) do enum[k] = v end
     rawset(_G, "Enum", enum)
-    -- Enum.GameRule: only the rules AceDB-3.0 reads for the Forever character key (#288). The census lists C_GameRules on
-    -- both clients but does not record Enum values; these come from warcraft.wiki.gg (Enum.GameRule), not measured per client.
+    local game = st.gameData and surface.game or nil
+    -- Offline level 7: every enum with its measured values (census of 2026-11-28).
+    if game and game.enums then
+        for name, vals in pairs(game.enums) do local e = {}; for k, v in pairs(vals) do e[k] = v end; enum[name] = e end
+    end
+    -- Without measured enums: Enum.GameRule holds only the rules AceDB-3.0 reads for the Forever character key (#288),
+    -- with the values from warcraft.wiki.gg (the census of 2026-11-28 measured the same on Forever).
     if surface.namespaces.C_GameRules then
         enum.GameRule = enum.GameRule or { HardcoreRuleset = 10, PvPRuleset = 213, RPRuleset = 214 }
     end
+    if game then H.applyGameData(st, game, generic) end
     -- A client on the processor path (surface.tooltipHooks) has TooltipDataProcessor; one on the script path has none (measured).
     if surface.tooltipHooks == "processor" then
         st.frames.postCalls = {}
@@ -929,6 +1003,7 @@ local LIBRARY_TABLES = { "string", "table", "math", "bit", "coroutine" }
 function H.snapshot()
     local function copy(t) local c = {}; for k, v in next, t do c[k] = v end; return c end
     local g = copy(_G)
+    local gmt = getmetatable(_G) -- level 7 makes named frames on first read through _G's metatable: put the old one back
     local libs = {}
     for _, n in ipairs(LIBRARY_TABLES) do if type(g[n]) == "table" then libs[g[n]] = copy(g[n]) end end
     -- A LibStub loaded before the snapshot keeps its registry: copy the tables a library registers in as well.
@@ -947,6 +1022,7 @@ function H.snapshot()
     end
     return function()
         put(_G, g)
+        setmetatable(_G, gmt)
         for t, c in pairs(libs) do put(t, c) end
     end
 end

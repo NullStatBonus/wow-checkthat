@@ -277,7 +277,7 @@ Turn debug on with `/ct debug on` before step 1.
    Log: `[census] started <build>`.
 2. **Let it finish.** Wait for the next chat line.
    Check: chat says the census is complete and tells you to type /reload. No Lua error window shows.
-   Log: `[census] done <build> <n> globals <m> tables <k> widget types <a> addon`, with `<a>` above 0 (CheckThat's own globals count there).
+   Log: `[census] values <n> strings <s> fields <f> nested <d> frames <r> templates <t> skipped <k>` with each count above 0 but skipped, then `[census] done <build> <n> globals <m> tables <k> widget types <a> addon`, with `<a>` above 0 (CheckThat's own globals count there).
 3. **Save it.** Type `/reload`.
    Check: the game reloads with no Lua error window.
    Log: `CheckThatDB.global.census` holds this build and has no CheckThat global (for example `CheckThatDB`) in `globals`. `ct.py census` writes a manifest for it.

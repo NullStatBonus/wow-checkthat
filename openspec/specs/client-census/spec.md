@@ -14,7 +14,22 @@ TBD - created by archiving change offline-client-fidelity. Update Purpose after 
 
 #### Scenario: Odd member keys
 - **WHEN** a public table has a member keyed by a character name with a hyphen, or by a number
-- **THEN** that member is not in the census
+- **THEN** that member is not in the table's member list; a whole-number key is recorded in `keyed` as `#<n>` (rev 2), and a key with a hyphen is not recorded at all
+
+### Requirement: Census rev 2 records the game data of the client
+From 1.1.0 the census SHALL store `rev = 2`, `locale` and, read with `rawget`, `next` and `getmetatable` only and from game-defined names only: `values` (each number and boolean global), `strings` (each string global whose name starts with a capital letter, at most 2000 characters, packed as "name" byte 31 "value" byte 30 into saved strings of at most 400 entries), `fields` (the number, boolean and string members, a string at most 500 characters, of each table and of each table one level down), `keyed` (the types of whole-number keys as `#<n>`), `nested` (the member types of each table one level down, at most 20000 tables), `enums` (the number values of each enum in `Enum`, which SHALL be read up to 10000 members), `proxies` (tables whose entries live in their metatable's `__index` table, read through it), `insecureMembers` (members another addon replaced), `frames` (each named frame's object type, protected flag and up to 40 child keys; a forbidden frame only as `forbidden`), `scripts` (the script handlers of each sample widget type from `HasScript`), `templates` (the XML template names and types from `C_XMLUtil.GetTemplates`, packed as strings are) and `skipped` (each table left out, with the reason). It SHALL also read Lua's `string`, `table`, `math`, `bit` and `coroutine` tables. A text that holds the player's name, realm or guild name (at least 3 characters, any case) SHALL be left out. It SHALL log `[census] enums <n> with <v> values` and `[census] values <n> strings <s> fields <f> nested <d> frames <r> templates <t> skipped <k>` before the done line. Readers that do not know a key SHALL ignore it.
+
+#### Scenario: Game values recorded
+- **WHEN** the walk completes on a client whose `WOW_PROJECT_ID` is 2
+- **THEN** `values.WOW_PROJECT_ID` is 2 and `rev` is 2
+
+#### Scenario: Private text left out
+- **WHEN** a game string holds the player's name
+- **THEN** it is not in `strings`
+
+#### Scenario: Proxy table
+- **WHEN** a table is empty and its metatable's `__index` is a table of entries (SlashCmdList)
+- **THEN** its members are read from that table and its name is in `proxies`
 
 ### Requirement: Census runs in small steps and waits for combat
 The walk SHALL work within a time budget of about 8 ms for each frame, or 250 reads when the client has no clock. A read is one name of the global table, one type, one candidate check or one table member, and the walk SHALL keep a cursor between frames for each of them (the global key list, the candidate scan, and the members of one table, at most 2000). When the client cannot schedule a timer, the walk SHALL run in one pass and stop at combat, and SHALL NOT stay marked as running. When the global table cannot be read or changes during the walk, the walk SHALL stop, keep the stored census, log `[census] failed names unreadable`, clear its running state and say "The client census could not read the game's names. The saved census is unchanged." It SHALL refuse to start in combat with the line "Run /ct census after combat ends." It SHALL pause while the player is in combat and carry on at PLAYER_REGEN_ENABLED or at the next tick out of combat. A second start while one runs SHALL say "A client census is already running." and start nothing.
@@ -43,7 +58,7 @@ The addon SHALL store a census only when the walk has visited every step. A walk
 - **THEN** it replaces the saved census, so only the newest one is kept
 
 ### Requirement: Census export writes one manifest for the stored census
-`ct.py census` SHALL read the saved variables the same way `collect` finds them and write `tests/manifests/<client>-<build>.json` (or into `-o DIR`) for the census of each file, print each path, and exit 0. The client SHALL be `era` for an interface below 16000 and `forever` otherwise. The manifest SHALL hold `format`, `client`, `build`, `interface`, `date`, `addons`, `globals`, `tables`, `widgets` (sorted by the command), `unavailable` and `truncated`. It SHALL leave out the names that start with the folder name of a loaded addon other than a Blizzard one only when the census is marked `unfiltered`. With no census it SHALL exit 1 with "Run /ct census, wait for completion, type /reload, then copy SavedVariables again."
+`ct.py census` SHALL read the saved variables the same way `collect` finds them and write `tests/manifests/<client>-<build>.json` (or into `-o DIR`) for the census of each file, print each path, and exit 0. The client SHALL be `era` for an interface below 16000 and `forever` otherwise. The manifest SHALL hold `format`, `client`, `build`, `interface`, `date`, `addons`, `globals`, `tables`, `widgets` (sorted by the command), `unavailable` and `truncated`, and for a rev 2 census also `rev`, `locale`, `values`, `strings` (unpacked to name and value), `enums`, `keyed`, `fields`, `nested`, `insecureMembers`, `proxies`, `frames` (`kind`, `protected`, `keys`, or `forbidden`), `scripts`, `templates` (name to type) and `skipped`. It SHALL leave out the names that start with the folder name of a loaded addon other than a Blizzard one only when the census is marked `unfiltered`. With no census it SHALL exit 1 with "Run /ct census, wait for completion, type /reload, then copy SavedVariables again."
 
 #### Scenario: Manifest written
 - **WHEN** the saved variables hold a census of build 1.15.9.70576 with interface 11509
