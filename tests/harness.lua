@@ -494,13 +494,18 @@ function H.applySurface(st, surface)
         for k in pairs(members) do if t[k] == nil then t[k] = generic(ns .. "." .. k) end end
         rawset(_G, ns, t)
     end
+    local enum = {} -- a new table: an Enum an earlier client made stays as it was, so H.snapshot can put it back
+    for k, v in pairs(rawget(_G, "Enum") or {}) do enum[k] = v end
+    rawset(_G, "Enum", enum)
+    -- Enum.GameRule: only the rules AceDB-3.0 reads for the Forever character key (#288). The census lists C_GameRules on
+    -- both clients but does not record Enum values; these come from warcraft.wiki.gg (Enum.GameRule), not measured per client.
+    if surface.namespaces.C_GameRules then
+        enum.GameRule = enum.GameRule or { HardcoreRuleset = 10, PvPRuleset = 213, RPRuleset = 214 }
+    end
     -- A client on the processor path (surface.tooltipHooks) has TooltipDataProcessor; one on the script path has none (measured).
     if surface.tooltipHooks == "processor" then
         st.frames.postCalls = {}
-        local enum = {} -- a new table: an Enum an earlier client made stays as it was, so H.snapshot can put it back
-        for k, v in pairs(rawget(_G, "Enum") or {}) do enum[k] = v end
         enum.TooltipDataType = enum.TooltipDataType or { Item = 0 }
-        rawset(_G, "Enum", enum)
         rawset(_G, "TooltipDataProcessor", {
             AddTooltipPostCall = function(kind, fn)
                 if type(fn) ~= "function" then error("Usage: TooltipDataProcessor.AddTooltipPostCall(tooltipType, postCall)", 2) end

@@ -32,7 +32,7 @@ After a run, `/reload` or log out so the game writes the saved variables. Then r
 
 ## Client census
 
-`/ct census` in the game saves the names of that client (see [Client census](features.md#client-census)). Turn off every other addon first: the census keeps only the `C_` namespace members the game wrote, so a function another addon replaced is missing from it (#289). Wait for "Client census complete", type `/reload`, then export it:
+`/ct census` in the game saves the names of that client (see [Client census](features.md#client-census)). Turn off every other addon first: the census keeps only the `C_` namespace members the game wrote, so a function another addon replaced is missing from it (#289). `client_slice.py` refuses a census that lists any addon besides CheckThat and CTProbe unless you pass `--other-addons-ok`. Wait for "Client census complete", type `/reload`, then export it:
 
 ```
 .venv/bin/python tools/ct.py census [--wow <game dir> | --src <WTF dir>] [-o <folder>]
