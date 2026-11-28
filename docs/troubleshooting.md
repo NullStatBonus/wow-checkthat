@@ -78,7 +78,7 @@ Quick fixes for the most common CheckThat errors and warnings.
 **Symptom (TOC leaves folder or fails to open):**
 - `toc <path> leaves the addons folder <dir>` (or an error that the TOC file could not be opened)
 
-**Cause:** `ct offline` resolves `offline.toc` (and `offline.tocs.*`) relative to `--addons`. By default, `--addons` is the folder **above** your current working directory, and paths that escape `--addons` with `..` are rejected.
+**Cause:** `ct offline` resolves `offline.toc` (and `offline.tocs.*`) relative to `--addons`. By default, `--addons` is the folder above your current folder when you run an installed toolkit, and the folder above the CheckThat repository when you run a checkout. Paths that escape `--addons` with `..` are rejected.
 
 **Fix:** Pass `--addons .` when running from the folder that holds your addon folder:
 
