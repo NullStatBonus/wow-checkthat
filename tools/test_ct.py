@@ -1,4 +1,4 @@
-import contextlib, glob, io, json, os, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock, zlib
+import contextlib, glob, io, json, os, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock, zipfile, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ct
 
@@ -2408,11 +2408,11 @@ class ClientSlice(unittest.TestCase):
 
 class InstallSkill(unittest.TestCase):
     SRC = os.path.join(ROOT, "skills", "ct-test-plan")
-    BUNDLE = ("tools/ct.py", "schema/test-plan.schema.json", "docs/test-plan.md", "docs/debug-logging.md",
+    BUNDLE = ("tools/ct.py", "schema/test-plan.schema.json", "CONTRIBUTING.md",
               "openspec/specs/test-plan-format/spec.md", "CheckThat/Model/Plan.lua", "CheckThat/Model/Json.lua", "CheckThat/Model/Evidence.lua", "CheckThat/UI/Card.lua", "CheckThat/CheckThat_Vanilla.toc", "tools/sv2json.lua", "tools/replay_sv.lua",
-              "tools/ct", "tools/entry_runner.lua", "tools/addon_test.lua", "docs/addon-tests.md", "tests/harness.lua", "tests/replay.lua", "tests/replay_plan.lua", "docs/authoring-plans.md",
+              "tools/ct", "tools/ct.cmd", "tools/entry_runner.lua", "tools/addon_test.lua", "tests/harness.lua", "tests/replay.lua", "tests/replay_plan.lua",
               "requirements.txt", "tools/ct_tui.py", "requirements-tui.txt", "tools/events/era.json", "tools/events/forever.json", "tools/clients/era.json", "tools/clients/forever.json",
-              "tests/manifests/README.md")
+              "tests/manifests/README.md") + tuple("docs/" + n for n in sorted(os.listdir(os.path.join(ROOT, "docs"))) if n.endswith(".md"))
     VERIFY = os.path.join(ROOT, "skills", "ct-verify")
 
     def make(self, dest, **env):
@@ -2585,6 +2585,127 @@ class InstallSkill(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(sorted(os.listdir(self.SRC)), before)
         self.assertTrue(os.path.exists(os.path.join(self.SRC, "SKILL.md")))
+
+
+@unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+class ToolkitQuickStart(unittest.TestCase):
+    """#284: the starter addon in the published toolkit zip passes the commands its README gives, from an unzipped copy
+    outside the checkout, with only shipped files."""
+
+    def test_the_starter_addon_runs_from_an_unzipped_toolkit(self):
+        with tempfile.TemporaryDirectory() as d:
+            made = subprocess.run(["make", "build-toolkit", "TOOLKIT_DIR=" + os.path.join(d, "out", "toolkit")], cwd=ROOT,
+                                  capture_output=True, text=True)
+            self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+            zips = [n for n in os.listdir(os.path.join(d, "out")) if n.endswith(".zip")]
+            self.assertEqual(len(zips), 1, zips)
+            unzipped = os.path.join(d, "unzipped")
+            with zipfile.ZipFile(os.path.join(d, "out", zips[0])) as z:
+                z.extractall(unzipped)
+            ct_root = os.path.join(unzipped, "ct-test-plan", "ct")
+            work = os.path.join(d, "work"); os.makedirs(work)
+            shutil.copytree(os.path.join(ct_root, "examples", "HelloCT"), os.path.join(work, "HelloCT"))
+            run = lambda *args: subprocess.run([sys.executable, "-I", os.path.join(ct_root, "tools", "ct.py")] + list(args),
+                                               capture_output=True, text=True, cwd=work)
+            r = run("test", "HelloCT")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("ok    era      tests/test_bags.lua  a bag update is counted", r.stdout)
+            self.assertIn("ok    forever  tests/test_bags.lua  a bag update is counted", r.stdout)
+            self.assertIn("test: 4 passed, 0 failed", r.stdout)
+            r = run("validate", "HelloCT/plans/hello.yaml", "--addon-src", "HelloCT")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(r.stdout.strip(), "ok", "no warning")
+            self.assertNotIn("warning", r.stderr)
+            r = run("offline", "HelloCT/plans/hello.yaml", "--addons", ".", "--client", "both")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("offline: 6 passed, 0 failed", r.stderr)
+            self.assertIn('failures="0"', r.stdout)
+            r = run("replay-flow", "HelloCT/plans/hello.yaml")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(r.stdout.count("replay ok"), 2, "both clients")
+            r = run("compile", "HelloCT/plans/hello.yaml", "-o", "build/hello.ct")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertTrue(os.path.getsize(os.path.join(work, "build", "hello.ct")) > 0, "build/hello.ct was written")
+
+
+class ToolkitLinks(unittest.TestCase):
+    """#284: every relative Markdown link and anchor in the bundled docs resolves inside the unzipped toolkit."""
+
+    @staticmethod
+    def slug(heading):
+        text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading.strip())
+        text = text.replace("`", "").replace("*", "")
+        text = re.sub(r"[^\w\- ]", "", text.lower())
+        return text.replace(" ", "-")
+
+    @classmethod
+    def anchors(cls, path):
+        seen, out, fenced = {}, set(), False
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.lstrip().startswith(("```", "~~~")):
+                    fenced = not fenced
+                    continue
+                m = None if fenced else re.match(r"#{1,6}\s+(.*?)\s*#*\s*$", line)
+                if m:
+                    s = cls.slug(m.group(1))
+                    n = seen.get(s, 0)
+                    seen[s] = n + 1
+                    out.add(s if n == 0 else "%s-%d" % (s, n))
+                out.update(re.findall(r'<a (?:name|id)="([^"]+)"', line))
+        return out
+
+    @staticmethod
+    def links(path):
+        text, fenced, out = "", False, []
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.lstrip().startswith(("```", "~~~")):
+                    fenced = not fenced
+                    continue
+                if not fenced:
+                    line = re.sub(r"`[^`]*`", "", line)
+                    out += re.findall(r"\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)", line)
+                    m = re.match(r"\s*\[[^\]]+\]:\s*(\S+)", line)
+                    if m:
+                        out.append(m.group(1))
+        return out
+
+    def test_every_relative_link_and_anchor_in_the_bundled_pages_resolves(self):
+        with tempfile.TemporaryDirectory() as d:
+            made = subprocess.run(["make", "build-toolkit", "TOOLKIT_DIR=" + os.path.join(d, "out", "toolkit")], cwd=ROOT,
+                                  capture_output=True, text=True)
+            self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+            root = os.path.join(d, "out", "toolkit")
+            pages = []
+            for base, dirs, files in os.walk(root):
+                parts = os.path.relpath(base, root).split(os.sep)
+                if "CheckThat" in parts or "events" in parts or "clients" in parts or "recordings" in parts or "ctprobe" in parts:
+                    continue
+                pages += [os.path.join(base, n) for n in files if n.endswith(".md")]
+            rels = {os.path.relpath(p, root) for p in pages}
+            for need in ("ct-test-plan/SKILL.md", "ct-verify/SKILL.md", "ct-test-plan/ct/docs/test-plan.md", "ct-test-plan/ct/docs/skills.md",
+                         "ct-test-plan/ct/examples/HelloCT/README.md", "ct-test-plan/ct/tests/manifests/README.md",
+                         "ct-test-plan/ct/openspec/specs/test-plan-format/spec.md"):
+                self.assertIn(need.replace("/", os.sep), rels)
+            broken = []
+            for page in sorted(pages):
+                for link in self.links(page):
+                    if re.match(r"([a-z][a-z0-9+.-]*:|//)", link, re.I):
+                        continue
+                    target, _, frag = link.partition("#")
+                    dest = os.path.normpath(os.path.join(os.path.dirname(page), target)) if target else page
+                    shown = os.path.relpath(page, root)
+                    if not os.path.exists(dest):
+                        broken.append("%s: %s does not exist in the bundle" % (shown, link))
+                    elif frag and dest.endswith(".md") and frag.lower() not in self.anchors(dest):
+                        broken.append("%s: %s has no heading #%s" % (shown, link, frag))
+            self.assertEqual(broken, [])
+
+    def test_slug_follows_the_github_rules(self):
+        self.assertEqual(self.slug("4c. Revise after a run"), "4c-revise-after-a-run")
+        self.assertEqual(self.slug("The `ct test` command, *fast*"), "the-ct-test-command-fast")
+        self.assertEqual(self.slug("Good to know - limits"), "good-to-know---limits")
 
 
 class SVReader(unittest.TestCase):
@@ -3006,6 +3127,148 @@ class ToolSetup(unittest.TestCase):
                                env=dict(os.environ, XDG_DATA_HOME=os.path.join(d, "data"), LOCALAPPDATA=os.path.join(d, "local")))
             self.assertEqual(r.stdout.strip(), "windows")
 
+class CliErgonomics(unittest.TestCase):
+    """Small command-line conveniences (#284): help text, output folders, doctor --tools, the installed-copy warning, the Windows launcher."""
+    CT = os.path.join(ROOT, "tools", "ct.py")
+
+    def cli(self, *args, **env):
+        return subprocess.run([sys.executable, self.CT] + list(args), capture_output=True, text=True, env=dict(os.environ, **env))
+
+    def test_every_command_has_a_summary_in_the_help(self):
+        out = self.cli("--help").stdout
+        for cmd in ("validate", "compile", "decode", "from-md", "sv2json", "collect", "report", "import-results"):
+            line = next(l for l in out.splitlines() if re.match(r"\s+%s\s" % re.escape(cmd), l)) if re.search(r"^\s+%s\s" % re.escape(cmd), out, re.M) else ""
+            self.assertTrue(line.strip() != cmd and line, "%s has no summary in ct --help" % cmd)
+
+    def test_the_writers_create_the_folders_above_their_output(self):
+        plan = os.path.join(ROOT, "plans", "selftest.yaml")
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "a", "b", "p.ct")
+            self.assertEqual(self.cli("compile", plan, "-o", out).returncode, 0)
+            self.assertTrue(os.path.isfile(out))
+            md = os.path.join(d, "p.md")
+            with open(md, "w") as fh:
+                fh.write("# T\n\n## 1. Sec\n\n- [ ] Do it.\n  Check: it works.\n  Log: none.\n")
+            yml = os.path.join(d, "c", "d", "p.yaml")
+            self.assertEqual(self.cli("from-md", md, "--addon", "KeepThat", "-o", yml).returncode, 0)
+            self.assertTrue(os.path.isfile(yml))
+            rep = os.path.join(d, "e", "f", "r.json")
+            self.assertEqual(self.cli("report", "--dest", os.path.join(d, "ev"), "--format", "json", "--out", rep).returncode, 0)
+            self.assertTrue(os.path.isfile(rep))
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_replay_and_offline_create_the_folders_above_their_output(self):
+        plan = ReplayFixture.plan(ReplayFixture.log(contains="second thing done"))
+        with tempfile.TemporaryDirectory() as d:
+            import yaml
+            path = os.path.join(d, "plan.yaml")
+            with open(path, "w") as f:
+                yaml.safe_dump(plan, f)
+            out = os.path.join(d, "x", "y", "replay.xml")
+            self.assertEqual(self.cli("replay", path, "--sv", ReplayFixture.FIXTURE, "-o", out).returncode, 0)
+            self.assertTrue(os.path.isfile(out))
+        offline = OfflineBlock("test_a_matching_block_passes_and_a_wrong_return_fails")
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "x", "y", "offline.xml")
+            r = offline.offline_cli(offline.client_plan(), "-o", out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(os.path.isfile(out))
+
+    def test_the_missing_luajit_text_names_every_command_that_needs_it(self):
+        lines = "\n".join(ct.tools_lines(which=lambda n: None, find_spec=lambda m: object(), platform="darwin"))
+        for cmd in ("replay", "replay-flow", "offline", "drift", "test", "coverage --harness"):
+            self.assertIn(cmd, lines)
+
+    def test_doctor_tools_checks_only_the_tools(self):
+        ready, missing = (lambda n: "/bin/luajit"), (lambda n: None)
+        self.assertTrue(ct.tools_ready(which=ready, find_spec=lambda m: object()))
+        self.assertFalse(ct.tools_ready(which=missing, find_spec=lambda m: object()))
+        self.assertFalse(ct.tools_ready(which=ready, find_spec=lambda m: None))
+        with tempfile.TemporaryDirectory() as d:
+            bin_ = os.path.join(d, "bin"); os.makedirs(bin_)
+            fake = os.path.join(bin_, "luajit.exe" if os.name == "nt" else "luajit")
+            with open(fake, "w") as f:
+                f.write("#!/bin/sh\n")
+            os.chmod(fake, 0o755)
+            path = os.pathsep.join([bin_, os.path.dirname(sys.executable)])
+            env = dict(CT_WTF="", CT_WOW="")
+            r = self.cli("doctor", "--tools", "--src", os.path.join(d, "missing"), PATH=path, **env)   # no saved variables: doctor alone exits 1
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn(os.path.normcase("luajit: " + fake), os.path.normcase(r.stdout))   # Windows may print .EXE
+            self.assertNotIn("saved variables", r.stdout.lower())
+            self.assertEqual(self.cli("doctor", "--src", os.path.join(d, "missing"), PATH=path, **env).returncode, 1)   # unchanged
+            empty = os.path.join(d, "empty"); os.makedirs(empty)
+            r = self.cli("doctor", "--tools", PATH=empty, **env)
+            self.assertEqual(r.returncode, 1); self.assertIn("luajit: not found", r.stdout)
+
+    def run_main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = ct.main(argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_the_default_evidence_folder_of_an_installed_copy_gets_a_warning(self):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(ct, "ROOT", d):
+            default = os.path.join(d, "evidence")
+            for argv in (["status"], ["report", "--format", "json"], ["status", "--dest", default]):
+                rc, out, err = self.run_main(argv)
+                self.assertIn("an update replaces its evidence folder", err, argv)
+                self.assertIn("--dest", err)
+            rc, out, err = self.run_main(["status", "--dest", os.path.join(d, "mine")])
+            self.assertNotIn("an update replaces", err)
+            os.makedirs(os.path.join(d, ".git"))   # a checkout: no warning
+            rc, out, err = self.run_main(["status", "--dest", default])
+            self.assertNotIn("an update replaces", err)
+
+    def test_the_installed_warning_follows_the_default_dest_and_leaves_stdout_alone(self):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(ct, "ROOT", d):
+            rc, out, err = self.run_main(["status", "--json"])
+            self.assertIn("an update replaces", err)
+            self.assertNotIn("an update replaces", out, "the warning goes to stderr only")
+            self.assertEqual(json.loads(out)["format"], ct.JSON_FORMAT)
+            a = type("A", (), {"cmd": "status", "dest": os.path.join(d, "evidence")})
+            self.assertIn("installed copy", ct.installed_dest_warning(a))
+            self.assertIsNone(ct.installed_dest_warning(type("A", (), {"cmd": "compile", "dest": os.path.join(d, "evidence")})))
+            self.assertIsNone(ct.installed_dest_warning(type("A", (), {"cmd": "replay", "run": None, "dest": os.path.join(d, "evidence")})))
+            self.assertIn("installed copy", ct.installed_dest_warning(type("A", (), {"cmd": "replay", "run": "r1", "dest": os.path.join(d, "evidence")})))
+
+    def test_an_offline_block_without_the_client_toc_says_what_to_do(self):
+        ob = OfflineBlock("test_a_matching_block_passes_and_a_wrong_return_fails")
+        plan = ob.client_plan(tocs={"era": "MockAddon/MockAddon_Vanilla.toc"})
+        with self.assertRaises(ValueError) as e:
+            ct.offline_plan(plan, os.path.dirname(os.path.dirname(ob.PLAN)), client="forever")
+        msg = str(e.exception)
+        self.assertIn("no tocs.forever", msg)
+        self.assertIn("MockAddon/MockAddon_Vanilla.toc", msg)
+        self.assertIn("without --client", msg)
+        self.assertIn("tocs.forever: MockAddon/MockAddon_Vanilla.toc", msg)
+
+    def test_the_windows_launcher_is_bundled_and_searches_like_the_shell_launcher(self):
+        with open(os.path.join(ROOT, "tools", "ct.cmd"), "rb") as f:
+            raw = f.read()
+        text = raw.decode()
+        self.assertNotIn(b"\n", raw.replace(b"\r\n", b""), "CRLF line ends: cmd needs them for labels and blocks")
+        for where in (r"%ROOT%\.venv\Scripts\python.exe", r"%PARENT%\.venv\Scripts\python.exe", r"%LOCALAPPDATA%\checkthat\venv\Scripts\python.exe"):
+            self.assertIn(where, text)
+        self.assertLess(text.index("py -3"), text.index("\r\npython "), "py before python")
+        with open(os.path.join(ROOT, "Makefile"), encoding="utf-8") as f:
+            self.assertIn("tools/ct.cmd", next(l for l in f if l.startswith("BUNDLE :=")).split())
+
+    def test_the_windows_launcher_passes_on_the_exit_code_of_ct_py(self):
+        # cmd expands %ERRORLEVEL% in a ( ) block when it reads the block, before Python runs, so an exit inside a
+        # block would always report the code from before the run. Every exit must sit at the top level.
+        depth = 0
+        with open(os.path.join(ROOT, "tools", "ct.cmd"), encoding="utf-8") as f:
+            for n, line in enumerate(f, 1):
+                code = line.strip()
+                if code.lower().startswith("rem "):
+                    continue
+                if code.lower().startswith("exit"):
+                    self.assertEqual(depth, 0, "line %d exits inside a ( ) block" % n)
+                depth += code.count("(") - code.count(")")
+        self.assertEqual(depth, 0)
+
+
 class Collect(unittest.TestCase):
     def test_sv2json_and_collect_dedupe(self):
         with tempfile.TemporaryDirectory() as d:
@@ -3257,14 +3520,41 @@ class GoldenPlans(unittest.TestCase):
                     self.assertIn(sid, steps.get(name, set()), "%s names %s step %s" % (os.path.basename(path), name, sid))
 
 
+CT_DOCS = ("skills/ct-test-plan/SKILL.md", "skills/ct-verify/SKILL.md", "README.md", "docs/getting-started.md", "docs/setup.md",
+           "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md", "docs/addon-tests.md", "docs/authoring-plans.md",
+           "docs/debug-logging.md", "docs/harvesting.md", "docs/skills.md")
+STOP_WORDS = {"is", "in", "and", "runs", "to", "for", "from", "with", "or", "the", "a", "on", "commands"}
+
+
+def ct_mentions(text):
+    """(command, rest of the line) for each way the docs run the tool: ct.py in prose, a code span that starts with ct
+    (or ct.py), and a code block line that starts with ct."""
+    out = [(c, r) for c, r in re.findall(r"ct\.py`? ([a-z][\w-]+)([^`\n]*)", text) if c not in STOP_WORDS]
+    out += re.findall(r"`(?:[\w.~$-]+/)*ct ([a-z][\w-]+)([^`\n]*)`", text)
+    fenced = False
+    for line in text.split("\n"):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif fenced:
+            m = re.match(r"\s*(?:\$ |> )?(?:[\w.$~-]+/)*ct ([a-z][\w-]+)(.*)$", line)
+            if m:
+                out.append(m.groups())
+    return out
+
+
 class SkillText(unittest.TestCase):
-    def test_every_ct_py_command_the_skills_and_docs_name_exists(self):
+    def test_every_ct_command_the_skills_and_docs_name_exists(self):
         with open(os.path.join(ROOT, "tools", "ct.py"), encoding="utf-8") as f:
             real = set(re.findall(r'sub\.add_parser\("([\w-]+)"', f.read()))
-        for path in ("skills/ct-test-plan/SKILL.md", "skills/ct-verify/SKILL.md", "docs/skills.md", "docs/adopting.md", "docs/authoring-plans.md"):
+        for path in CT_DOCS:
             with open(os.path.join(ROOT, path), encoding="utf-8") as f:
-                named = set(re.findall(r"ct\.py`? ([a-z][\w-]+)", f.read())) - {"is", "in", "and", "runs", "to", "for", "from", "with", "or", "the", "a", "on"}
+                named = {c for c, _ in ct_mentions(f.read())}
             self.assertEqual(sorted(named - real), [], path)
+
+    def test_the_mention_finder_reads_prose_spans_and_code_blocks(self):
+        text = ("Run ct.py status now. Or `ct test X --addons a` or `$CT/tools/ct offline p`; `/ct log` is a slash command.\n"
+                "```\n$ ct validate p.yaml\n  ct.py report --x\nnot ct bogus\n```\nct outside\n")
+        self.assertEqual(sorted(c for c, _ in ct_mentions(text)), ["offline", "report", "status", "test", "validate"])
 
 
 class SkillSplit(unittest.TestCase):
@@ -3293,7 +3583,7 @@ class ReviseMode(unittest.TestCase):
 
 
 class SkillFlags(unittest.TestCase):
-    DOCS = ("skills/ct-test-plan/SKILL.md", "skills/ct-verify/SKILL.md", "docs/skills.md", "docs/adopting.md", "docs/authoring-plans.md", "README.md")
+    DOCS = CT_DOCS
 
     def flags(self):
         with open(os.path.join(ROOT, "tools", "ct.py"), encoding="utf-8") as f:
@@ -3310,11 +3600,11 @@ class SkillFlags(unittest.TestCase):
         for path in self.DOCS:
             with open(os.path.join(ROOT, path), encoding="utf-8") as f:
                 text = f.read()
-            for cmd, rest in re.findall(r"ct\.py `?([a-z][\w-]+)([^`\n]*)", text):
+            for cmd, rest in ct_mentions(text):
                 if cmd not in real:
                     continue
                 for flag in re.findall(r"(--[a-z][\w-]*)", rest):
-                    self.assertIn(flag, real[cmd], "%s: ct.py %s names %s" % (path, cmd, flag))
+                    self.assertIn(flag, real[cmd], "%s: ct %s names %s" % (path, cmd, flag))
 
 
 class CardMoveWarning(unittest.TestCase):
@@ -3462,7 +3752,7 @@ class VerifySkill(unittest.TestCase):
         with open(os.path.join(ROOT, "tools", "ct.py"), encoding="utf-8") as f:
             src = f.read()
         for cmd in ("collect", "import-results", "sv2json", "compile"):
-            self.assertIn('add_parser("%s")' % cmd, src)
+            self.assertRegex(src, r'add_parser\("%s"[,)]' % re.escape(cmd))
 
 
 class BuildPlugin(unittest.TestCase):
@@ -3750,6 +4040,12 @@ class ReadmeSkills(unittest.TestCase):
         for needle in ("make install-skill", "SKILL_DIR=~/.codex/skills", "~/.claude/skills", "ct-test-plan", "ct-verify", "luajit",
                        "<name>.<role>.yaml", "outside the checkout"):
             self.assertIn(needle, text)
+
+
+    def test_the_command_checks_cover_the_readme_and_every_author_doc(self):
+        for path in ("README.md", "docs/getting-started.md", "docs/setup.md", "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md",
+                     "docs/addon-tests.md", "docs/authoring-plans.md", "docs/debug-logging.md", "docs/harvesting.md", "docs/skills.md"):
+            self.assertIn(path, CT_DOCS)
 
 
 class VerifyFixture(unittest.TestCase):

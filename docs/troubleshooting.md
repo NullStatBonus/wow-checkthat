@@ -1,0 +1,173 @@
+# Troubleshooting
+
+Quick fixes for the most common CheckThat errors and warnings.
+
+| Symptom | Jump to |
+| --- | --- |
+| `ct doctor` exits `1` when tools are installed | [`ct doctor` exits 1](#ct-doctor-exits-1-even-though-python-and-luajit-are-ready) |
+| Missing `luajit` or `python3-venv` error | [Missing LuaJIT or `python3-venv`](#missing-luajit-or-python3-venv) |
+| `ct test` finds no TOC or skips test files | [`ct test` finds no TOC or skips files](#ct-test-finds-no-toc-file-or-skips-test-files) |
+| `ct offline` fails on `--addons` or `tocs.<client>` | [`ct offline` TOC and `--addons` errors](#ct-offline-cannot-find-your-toc-or-tocsclient) |
+| `Globals read as nil in this run` lists your saved variable | [Nil-read report lists a saved variable](#globals-read-as-nil-in-this-run-lists-your-saved-variable) |
+| Step stays `unverified` in WoW or in the report | [Steps stuck `unverified`](#steps-stuck-unverified) |
+| No **Run** button on a step card in WoW | [Missing Run button in WoW](#missing-run-button-on-a-step-card-in-wow) |
+| Addon version, CheckThat version, or plan digest warning | [Version-mismatch and stale-plan warnings](#version-mismatch-and-stale-plan-warnings) |
+| Warning that updates replace the `evidence` folder | [Installed-copy evidence folder warning](#installed-copy-evidence-folder-warning) |
+
+## `ct doctor` exits 1 even though Python and LuaJIT are ready
+
+**Symptom:** `ct doctor` prints `result: collect would find nothing` and exits `1`, even though the `tools:` section at the end says `Python packages: PyYAML and jsonschema found` and prints a path for `luajit`.
+
+**Cause:** Without `--tools`, `ct doctor` exits `1` whenever `ct collect` would find no saved-variables files yet (for example, before your first in-game run or before you point CheckThat at your WoW folder). Its exit code checks saved variables, not your tools.
+
+**Fix:**
+- Run `ct doctor --tools` to check only Python, its packages, and LuaJIT. It exits `0` when all are ready.
+- If you already ran a plan in WoW, type `/reload` or log out so WoW writes its saved variables, then pass `--wow "/path/to/World of Warcraft"` or set `CT_WOW` in `.ct.env` (see [Point CheckThat at your WoW folder](setup.md#point-checkthat-at-your-wow-folder)).
+
+## Missing LuaJIT or `python3-venv`
+
+**Symptom (LuaJIT):**
+- `this command needs luajit, which is not installed. Install it with: ... (ct doctor checks the tools)`
+- `luajit: not found. replay, replay-flow, offline, drift, test and coverage --harness need it.`
+
+**Cause:** LuaJIT is not installed or not on your `PATH`.
+
+**Fix:** Install LuaJIT for your system (`brew install luajit` on macOS, `sudo apt install luajit` on Debian/Ubuntu, or `scoop install luajit` on Windows), open a new terminal, and run `ct doctor --tools`.
+
+**Symptom (`python3-venv` on Debian/Ubuntu):**
+- `creating the Python environment failed (need Python 3 with venv): ...`
+
+**Cause:** Debian and Ubuntu package Python's `venv` module separately from `python3`.
+
+**Fix:** Run `sudo apt install python3-venv`, then re-run setup ([Set up the tools](setup.md#2-install-the-checkthat-tools)).
+
+## `ct test` finds no TOC file, or skips test files
+
+**Symptom (no TOC):**
+- `<folder> has no .toc file with an ## Interface: line for Era (10000-15999) or Forever (16000-19999): run ct test in the addon's folder, or name it`
+
+**Cause:** You ran `ct test` from a repository root whose `.toc` files sit in a subfolder (such as `MyAddon/`), or your TOC only lists a non-Classic interface number.
+
+**Fix:** Pass the addon folder: `ct test MyAddon`. If your tests live outside the addon folder, pass `--tests`: `ct test MyAddon --tests tests`.
+
+**Symptom (TOC names do not share an addon name):**
+- `the TOC files in <folder> (...) share no addon name: name them after the addon, such as MyAddon_Vanilla.toc`
+
+**Cause:** Two `.toc` files in the folder have different addon prefixes.
+
+**Fix:** Give every TOC in the folder the same addon prefix (for example `MyAddon_Vanilla.toc` and `MyAddon_Camelot.toc`).
+
+**Symptom (no test files or skipped files):**
+- `<folder> has no test_*.lua or *_test.lua: write one (docs/addon-tests.md)`
+- `<folder> has <N> test file(s), and none calls ct.test: they are for another runner. Put ct tests in their own files (docs/addon-tests.md)`
+- `skipped <N> file(s) that do not call ct.test: ...`
+
+**Cause:** `ct test` only runs `test_*.lua` and `*_test.lua` files that contain the word `ct.test`. Files written for another Lua runner are intentionally skipped.
+
+**Fix:** Name your test files `test_<name>.lua` or `<name>_test.lua` inside `<addon>/tests/` (or your `--tests` folder), and register tests with `ct.test("...", function(ctx) ... end)`. If a helper registers tests for you, mention `ct.test` in a comment in that file so `ct test` picks it up.
+
+## `ct offline` cannot find your TOC or `tocs.<client>`
+
+**Symptom (missing `tocs.<client>`):**
+- `the offline block has no tocs.<client>. Its offline.toc is <path>: run without --client to use it, or add tocs.<client>: <path> under offline.tocs`
+
+**Cause:** You passed `--client era`, `--client forever`, or `--client both`, but the plan only defines `offline.toc` and not `offline.tocs`.
+
+**Fix:** Run `ct offline <plan>` without `--client`, or add `tocs:` under `offline:` with both `era:` and `forever:` paths.
+
+**Symptom (TOC leaves folder or fails to open):**
+- `toc <path> leaves the addons folder <dir>` (or an error that the TOC file could not be opened)
+
+**Cause:** `ct offline` resolves `offline.toc` (and `offline.tocs.*`) relative to `--addons`. By default, `--addons` is the folder above your current folder when you run an installed toolkit, and the folder above the CheckThat repository when you run a checkout. Paths that escape `--addons` with `..` are rejected.
+
+**Fix:** Pass `--addons .` when running from the folder that holds your addon folder:
+
+```sh
+ct offline HelloCT/plans/hello.yaml --addons . --client both
+```
+
+**Symptom (no offline block):**
+- `the plan has no offline block`
+
+**Cause:** The plan YAML has no `offline:` section.
+
+**Fix:** Only run `ct offline` on plans that define an `offline:` block.
+
+## `Globals read as nil in this run` lists your saved variable
+
+**Symptom:** `ct test` or `ct offline` prints:
+
+```text
+Globals read as nil in this run (interface 11509):
+  MyAddonDB
+```
+
+**Cause:** Your addon checked its saved variable (for example `MyAddonDB = MyAddonDB or {}`) on a first load when no saved value existed yet. This report is advisory and never fails a run; it helps you spot typos in global names or missing APIs.
+
+**Fix:** Ignore your own saved variable on a fresh-load test. If you see an unexpected name (such as a misspelled WoW API), fix the typo in your Lua code. To test with existing saved data, pass `savedVariables` in your `ct.test` options or `offline:` block.
+
+## Steps stuck `unverified`
+
+**Symptom:** You clicked **Pass** in game (or waited on an automatic step), and the step recorded `unverified` with a reason such as:
+- `no new log lines (is debug on?)`
+- `no matching log line`
+- `no matching fact`
+- `log position missing (the step opened without it)`
+- `log rolled over; evidence lost`
+
+**Cause:** CheckThat could not prove a required check from the addon's log or facts:
+- The addon's debug logging was off before the step opened.
+- The addon's log wording or fact key changed and no longer matches the plan.
+- The log filled past its cap and dropped earlier lines before the step ended.
+- The log table did not exist yet when the step opened, so CheckThat had no starting position.
+
+**Fix:**
+1. Run `ct lines <plan> --addon-src <addon folder>` to check whether every asserted log line and fact key still exists in your addon's source.
+2. Turn your addon's debug log on in the plan's setup step before running checked steps.
+3. Run `ct show <run> <step> --dest evidence` to inspect the exact check rule and new log lines captured for that attempt.
+4. For fact checks, confirm your addon calls `CheckThat.Report` while a run is open and that `logs.facts` points to `CheckThatDB` (`global.facts`).
+
+## Missing Run button on a step card in WoW
+
+**Symptom:** A step lists commands, but the card shows no **Run** button.
+
+**Cause:** CheckThat omits or hides the **Run** button when any of these is true:
+- You are in combat (the button returns when combat ends).
+- The step lists more than four commands.
+- A command uses a blocked prefix (`/script`, `/run`, `/dump`, `/console` except `scriptErrors 0|1`, `/macro`, `/logout`, `/quit`, `/camp`, or a game debug tool).
+- Your addon's slash prefix is missing from the plan's `commands:` list, or WoW could not confirm that your addon owns that slash command.
+
+**Fix:** Leave combat, keep each step to four commands or fewer, list your addon's prefixes in `commands:` in the plan, and call `CheckThat.Commands("MyAddon", { "/my" })` when your addon loads ([Commands of the addon under test](authoring-plans.md#commands-of-the-addon-under-test)). In game, `/ct log` shows `plan commands offered: ...; not offered: ...`.
+
+## Version-mismatch and stale-plan warnings
+
+**Symptoms:**
+- `ct doctor`: `warning: installed CheckThat <A>, checkout <B>: copy this checkout's CheckThat folder to <path> before a run`
+- `ct report`:
+  - `warning: run <id> tested addon version <A>, not the expected <B>: its results do not count for that build`
+  - `warning: run <id> was written by CheckThat <A> but these tools are <B>: reinstall the skill if the report looks wrong`
+  - `warning: run <id> used plan <digest1>, the plan file is <digest2> now: edits since that run are untested`
+- `ct validate` or `ct compile`: `<step>: accepts <old>; the addon is <new> (<toc>): raise the version step's value to <num>`
+
+**Cause:** The copy of your addon, your plan, or CheckThat that ran in WoW does not match the version currently on disk.
+
+**Fix:**
+- Copy your updated addon into `Interface/AddOns/`, type `/reload`, and rerun the plan.
+- After editing a plan YAML, recompile it with `ct compile`, re-import it in WoW, and run again.
+- When you bump `## Version:` in your TOC, update the version step's minimum value in your plan.
+- Keep your in-game `CheckThat` addon and your installed CheckThat toolkit on the same version.
+
+## Installed-copy evidence folder warning
+
+**Symptom:**
+- `warning: these tools are an installed copy, and an update replaces its evidence folder (<path>). Pass --dest with a folder of your own to keep the evidence`
+
+**Cause:** You ran `ct collect`, `ct status`, `ct report`, or another evidence command from a toolkit zip or Claude Code plugin without passing `--dest`.
+
+**Fix:** Pass `--dest evidence` (a folder in your own workspace, listed in `.gitignore`):
+
+```sh
+ct collect --plan plans/myaddon.yaml --dest evidence
+ct status --dest evidence
+ct report --dest evidence
+```

@@ -1,81 +1,143 @@
-# Debug logging for testable addons
+# Make your addon testable
 
-A CheckThat plan can pass a step on its own when the addon writes one line that proves the step. Without that line, the player has to judge the result and the reviewer has nothing to check. This guide says what a good debug log looks like and how plans use it.
+A CheckThat plan can verify steps automatically when your addon writes clear debug log lines or calls CheckThat's guarded public API. Without objective evidence, a tester has to judge steps by eye and reports have nothing to prove.
 
-For where this fits beside unit-test and error tools, see [Which tool to use](tools-guide.md). The pattern and formats come from KeepThat, DontDoThat, ClosestVendor and CheckThat. See `docs/contracts.md` for the measured formats. The advice on line wording is guidance, not a rule of the game or of CheckThat.
+All CheckThat integration is optional. Guard every `CheckThat.*` call so your addon behaves identically for players who do not have CheckThat installed.
 
-## The pattern
+## Add `OptionalDeps: CheckThat` to your TOC
 
-- **Off by default.** Recording starts only when the player turns it on. Failures that switch a feature off are recorded even when recording is off, so the report always says why something is missing.
-- **`/<addon> debug on|off`** turns recording on or off and says so once.
-- **`/<addon> log`** opens a report the player can select and copy. `log clear` clears only the log, after a confirmation.
-- **Settings labels:** "Record debug information" and "Show debug report".
-- **Bounded.** The addon keeps the last few hundred lines (CheckThat keeps 300), each with a time, in saved variables.
-- **One area per line.** Lines carry an area such as `recipes`, `items`, `confirm` or `standing`, so a reader can find one feature's lines.
-- **Say which scope it is.** ClosestVendor keeps its log per character. The others keep it per account. A plan must name the right saved variable.
+Add one line to each of your addon's `.toc` files:
 
-## What a line worth asserting on looks like
+```ini
+## OptionalDeps: CheckThat
+```
 
-Each rule below is advice. The examples are real lines read from the addon sources on 2026-11-22. They show the shape; exact wording can change.
+This tells WoW to load CheckThat before your addon whenever both are installed, while keeping CheckThat completely optional. Keep all `CheckThat.*` calls in one file (for example `CheckThatBridge.lua`), and guard every call with `if CheckThat and CheckThat.<Fn> then`.
 
-1. **One fact per line, with the outcome and the values that matter.** Say what happened and to what.
-   - `items: spent %d counted (money dropped %d, price %d)` (DontDoThat)
-   - `standing: npc 1234 will trade` (ClosestVendor)
-   - A line such as "entered handler" proves nothing.
-2. **Log the refusal or skip, not only the success.** Plans need these lines for `absent` checks and negative cases.
-   - `confirm: declined <name>` and `reset: <kind> skipped` (DontDoThat)
-   - `standing: npc 1234 will not trade (Unfriendly or Hostile)` (ClosestVendor)
-3. **Log at the decision point.** Write the line in the code that decides, not in a wrapper or at startup. Startup lines such as `hooked <paths>` repeat at every login and prove only that the addon loaded.
-4. **Log the reason for a failure.** Use one clear marker so a check can find it.
-   - `FAILED: <error>` (KeepThat, through its failure function)
-   - `reset: %s call failed: %s` (DontDoThat)
-5. **Log state changes in both directions.** `filter: Recommended turned on` and `... turned off` let a plan check a toggle both ways.
-6. **Keep wording stable.** A plan matches the text. If someone rewords a line, every plan that matches it breaks. Reword on purpose and update the plans.
-7. **Mark session boundaries.** ClosestVendor writes `---- login ----`. A boundary line helps a reviewer see which lines belong to which run.
-8. **Keep secrets out.** Logs are copied into `evidence/`. Do not write real character names, account data or chat text in a line.
-9. **Write for the reviewer.** Players never read the log. The reviewer reads it in the `/ct log` report or in the saved variables.
+If you prefer not to add `OptionalDeps`, register `CheckThat.Entry`, `CheckThat.Commands`, and `CheckThat.OnRun` inside a `PLAYER_LOGIN` handler so CheckThat is already loaded even if your addon sorts alphabetically before it.
 
-## How a plan uses a line
+## Debug log pattern
 
-| Need | Assertion | Note |
+If your addon already has a debug log, CheckThat can read it directly. If you are adding one, this pattern works cleanly with plans and reviewers:
+
+- **Off by default.** Start recording only when the player turns it on. Still record hard failures that disable a feature so debug reports always explain missing behavior.
+- **Slash commands.** Provide `/my debug on`, `/my debug off`, `/my log` (opens a copyable report window), and `/my log clear` (clears the log after confirmation).
+- **Settings labels.** Use **"Record debug information"** and **"Show debug report"** on your settings page.
+- **Bounded buffer.** Keep only the newest few hundred entries (for example 300) in saved variables, each with a timestamp.
+- **One area per line.** Prefix lines with a subsystem tag such as `merchant`, `bags`, `confirm`, or `filter` so checks and reviewers can target one feature cleanly.
+- **Clear scope.** Know whether your log lives in account-wide `SavedVariables` or `SavedVariablesPerCharacter`, and name that exact variable in your plan's `logs:` section.
+
+### What makes a good log line
+
+1. **One fact per line, with the values that matter.** Write `items: spent 1200 counted (money dropped 1200, price 1200)` instead of `entered handler`.
+2. **Log refusals and skips, not just successes.** Negative cases and `absent` checks rely on lines like `confirm: declined item` or `sell: skipped in combat` to prove the code path ran.
+3. **Log at the decision point.** Emit the line where your code makes the decision, not in a startup wrapper.
+4. **Use a consistent failure marker.** For example `FAILED: <reason>` or `reset: <action> failed: <reason>`.
+5. **Log toggles in both directions.** Write both `filter: enabled` and `filter: disabled` so a plan can verify both states.
+6. **Keep wording stable.** Plans match log text directly. Rewording a checked line is a plan change—update your plan in the same commit and run `ct lines`.
+7. **Mark session boundaries.** A line such as `---- login ----` makes saved logs easier to read across reloads.
+8. **Keep personal data out.** Never log character names, BattleTags, or chat text—logs are copied into collected evidence.
+
+### How a plan matches your log
+
+| Goal | Assertion | Notes |
 | --- | --- | --- |
-| Fixed text | `equals` | The whole line must match. |
-| Stable part of a line | `contains` | Prefer this for lines with changing values. |
-| Changing value | `pattern` | A Lua pattern, for example `^%[ct%] resumed run `. |
-| Must not happen | `absent` | Needs a refusal or skip line to prove the code path ran. |
-| After this step only | `scope: attempt` | Attempts survive `/reload`. Use `session` only for a line an earlier step wrote. |
-| Since the run started | `scope: run` | Survives `/reload`. Use it for a final no-Lua-error step: it sees errors from earlier steps, and none from an earlier run. |
+| Exact line | `equals` | Whole line must match. |
+| Stable substring | `contains` | Preferred when lines include dynamic numbers or names. |
+| Dynamic pattern | `pattern` | Lua pattern (up to 200 characters), such as `^%[my%] sold %d+ items$`. |
+| Must not happen | `absent: true` | Pair with a refusal or skip line to prove the code path ran. |
+| Lines during this step | `scope: attempt` | Default; survives `/reload`. Use `scope: session` only for lines from earlier steps. |
+| Lines since run start | `scope: run` | Survives `/reload`. Ideal for a final no-Lua-error step. |
 
-A required assertion needs an unconditional line: the code path writes it every time. Use `diagnostic` for extra context that must not fail a step.
+Use required assertions for lines written unconditionally on every run of that path. Mark optional extra context with `diagnostic: true`.
 
-## Formats CheckThat reads
+### Formats CheckThat reads
 
-- `strings`: a list of `"[area] text"` strings (KeepThat).
-- `entries`: a list of `{ t, msg }` (DontDoThat, ClosestVendor, CheckThat).
+Declare your log under `logs:` in your plan YAML using one of two formats:
 
-Add a new addon's saved variable name, path and format to `LOGS` in `tools/ct.py` and to `docs/contracts.md`.
+- **`strings`** — A Lua array of strings (for example `"[bags] count=3"`).
+- **`entries`** — A Lua array of `{ t = <epoch seconds>, msg = "<text>" }` tables. Only `entries` logs support `within` timing checks in `log-sequence`.
+
+Include `cap: <number>` in your plan's `logs:` entry matching your addon's buffer cap so CheckThat can prove absence and exact counts whenever the log has not rolled over.
 
 ## Publish a fact
 
-A result that is a value, or an event with no log line, can be published as a fact. CheckThat records it as one log line while a run is open, and a plan asserts on it.
+When a result is a typed value (a number, boolean, or short string) or has no debug log line, publish it directly with `CheckThat.Report`:
 
 ```lua
-if CheckThat and CheckThat.Report then CheckThat.Report("KeepThat", "freeSlots", 3) end
+if CheckThat and CheckThat.Report then
+    CheckThat.Report("MyAddon", "freeSlots", 3)
+end
 ```
 
-- Keep the guard. The call must not break the addon when CheckThat is missing or old.
-- The addon name is the addon's own name. A key names the result in letters, digits, `_`, `.` or `-`, for example `bagFull` or `sell.count`. A value is a string (up to 120 characters), a number or a boolean.
-- Report once per result, where the code decides it. Do not report in a loop or an update handler: one addon can record 30 facts a second.
-- Prefer your own log line when the event already has one. A fact is for a value or a gap.
-- Add the source to the plan: `global: CheckThatDB`, `path: global.facts`, `format: strings`. Then assert `equals: '[KeepThat] freeSlots=3'`, or `contains` for a changing value. See [Write a plan](authoring-plans.md#facts-from-the-addon-under-test).
+- **Records only during a run.** Outside an active CheckThat run, `CheckThat.Report` does nothing and returns `false`. Inside a run, it records `[MyAddon] freeSlots=3` in `CheckThatDB.global.facts` and returns `true`. It never raises an error.
+- **Limits.** `addon` is 1–32 characters (`A-Z`, `a-z`, `0-9`, `_`, `-`); `key` is 1–48 characters (same plus `.`); `value` is a boolean, a finite number, or a string up to 120 characters with no control characters. Each addon can record up to 30 facts per second, and CheckThat keeps the newest 300 facts.
+- **Report raw values.** Pass numbers as numbers (`3`, not `"3 slots"`) so plans can use `between`, `approx`, `gt`, and `ge` operators.
+- **Counting repeated facts.** If a plan checks `count: { exactly: 2 }` or `absent: true`, include a changing value (such as a counter) or declare `cap: 300` on the `facts` log source so identical lines do not blur step boundaries.
+- **Plan wiring.** Add CheckThat's facts log under `logs:` (`global: CheckThatDB`, `path: global.facts`, `format: strings`, `cap: 300`) and assert with `kind: fact` or `kind: log`. See [Facts from the addon under test](authoring-plans.md#facts-from-the-addon-under-test).
 
-A fact can carry a value a plan checks by range, tolerance, type or list (see [Unit-test checks](features.md#unit-test-checks)). Report a number as a number, not as text with units, so `between` and `approx` work. Report once per call you want counted. Add one value that changes on each call (a counter or the time) if a plan will check "exactly n" or "never reported": a log of repeated identical lines cannot show where the step began, unless the plan gives the log source its `cap` (how many lines the log keeps) and the log holds fewer. a plan can require "reported exactly twice". CheckThat also records Lua errors while a run is open, so an addon needs no code to be checked for them.
+CheckThat captures Lua errors (`CheckThatDB.global.errors`) and blocked actions (`CheckThatDB.global.blocked`) automatically during a run—you do not need to report those yourself.
+
+## Expose entry points
+
+Register a function with `CheckThat.Entry` so an automatic in-game step (`call:`) or an `offline:` block can invoke it by name and check its return value:
+
+```lua
+if CheckThat and CheckThat.Entry then
+    CheckThat.Entry("MyAddon", "count", function()
+        return MyAddonDB and MyAddonDB.bags or 0
+    end)
+end
+```
+
+- `CheckThat.Entry(addon, name, fn)` returns `true` when stored and `false` on an invalid name or non-function. It never raises.
+- `addon` is 1–32 characters (`A-Z`, `a-z`, `0-9`, `_`, `-`). `name` is 1–42 characters (the same characters plus `.`, as in `selftest.add`).
+- In WoW, an `auto: true` step with `call: { addon: MyAddon, entry: count }` calls the function once when the step opens (outside combat) and records the result as the fact `[MyAddon] entry.count=<result>`.
+- In `ct offline` and `ct test`, `call:` steps and `ctx.entry("count")` invoke the same registered function directly.
+
+## Declare slash commands
+
+Declare your addon's slash prefixes with `CheckThat.Commands` so CheckThat offers **Run** buttons and `CT` macro support for your plan's commands reliably:
+
+```lua
+if CheckThat and CheckThat.Commands then
+    CheckThat.Commands("MyAddon", { "/my", "/myaddon" })
+end
+```
+
+- Pass 1 to 8 prefixes, each one word starting with `/`. A later call replaces the earlier list.
+- Any denied command (`/run`, `/script`, `/dump`, `/console`, debug tools, etc.) causes the whole call to return `false`. It never raises.
+- List the same prefixes under `commands:` in your plan YAML so `ct validate` accepts them.
+
+## React to run start and end
+
+Use `CheckThat.OnRun` to switch your addon into test settings when a run starts and restore the player's normal settings when the run ends:
+
+```lua
+if CheckThat and CheckThat.OnRun then
+    CheckThat.OnRun("MyAddon", function(event, info)
+        if event == "start" then
+            MyAddon:EnableTestSettings(info.plan)
+        else
+            MyAddon:RestorePlayerSettings()
+        end
+    end)
+end
+```
+
+- `CheckThat.OnRun(addon, fn)` stores one callback per addon (a later call replaces the earlier one) and returns `true` when stored. It runs inside `pcall` only for the current character's open run when the plan names your addon.
+- `event` is `"start"` or `"end"`. `info` is a table with `plan` (plan title), `digest`, `runId`, and for `"end"`, `reason` (`"ended"`, `"replaced"`, or `"deleted"`).
+- **Survives `/reload`.** A reload or logout never sends `"end"`; CheckThat sends `"start"` again after reload when your callback registers, so make your `"start"` handler safe to run twice.
+- **Check at login.** `CheckThat.ActiveRun("MyAddon")` returns the active plan title for the current character (or `nil`). Call it at login to clean up leftover test settings if a run ended while your addon was disabled.
+- **Facts at end.** CheckThat closes the run before firing `"end"`, so `CheckThat.Report` called inside an `"end"` handler is ignored.
 
 ## Checklist for an addon author
 
-- [ ] Recording is off by default, with `debug on|off` and `log`.
-- [ ] The log is bounded and each line has an area and a time.
-- [ ] Each behavior a plan will test writes one line at its decision point.
-- [ ] Refusals, skips and failures write lines too.
-- [ ] Lines hold values that prove the result, and no secrets.
-- [ ] Wording is stable, or the plans are updated when it changes.
+- [ ] `## OptionalDeps: CheckThat` is in each `.toc` file, and every `CheckThat.*` call is guarded.
+- [ ] Debug recording is off by default, with `debug on|off` and `log` commands.
+- [ ] The debug log is bounded, and each line has an area tag and timestamp.
+- [ ] Each behavior a plan checks writes one line at its decision point or calls `CheckThat.Report`.
+- [ ] Refusals, skips, and failures write lines too.
+- [ ] Log lines and facts include the values that prove the outcome and never contain personal data.
+- [ ] Slash prefixes are declared with `CheckThat.Commands` and listed in the plan's `commands:`.
+- [ ] Log wording stays stable, or plans are updated in the same change and verified with `ct lines`.

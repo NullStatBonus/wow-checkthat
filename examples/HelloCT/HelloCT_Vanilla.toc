@@ -1,0 +1,9 @@
+## Interface: 11509
+## Title: HelloCT
+## Notes: A tiny starter addon for CheckThat. It counts bag updates.
+## Version: 0.1.0
+## Author: CheckThat
+## SavedVariables: HelloCTDB
+## OptionalDeps: CheckThat
+
+Core.lua

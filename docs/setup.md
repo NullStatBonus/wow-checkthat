@@ -1,56 +1,201 @@
 # Set up the tools
 
-The plan and evidence tools (`tools/ct.py`, the `ct-test-plan` and `ct-verify` skills) are Python. They run the same on Windows, macOS and Linux. You do not need them to play the addon.
+The CheckThat command-line tools (`ct`) run on macOS, Linux, and Windows. You only need them to write tests, validate and compile plans, and collect reports. Players who only run plans in WoW do not need any of these tools.
 
-| What you want | You need |
+## What you need
+
+| What you want to run | Required tools |
 | --- | --- |
-| `validate`, `compile`, `collect`, `status`, `report`, `diff`, `trend`, `coverage`, `browse` | Python 3.9 or newer, with PyYAML and jsonschema |
-| `replay`, `replay-flow`, `offline`, `drift` | The above, plus LuaJIT |
-| `make test`, `make check` | The above, plus `make` (macOS, Linux or WSL on Windows) |
+| `validate`, `compile`, `lines`, `decode`, `from-md`, `sv2json`, `collect`, `doctor`, `status`, `report`, `show`, `diff`, `trend`, `import-results`, `recordings`, `coverage` (source only) | Python 3.9 or newer, with PyYAML and jsonschema |
+| `test`, `offline`, `replay`, `replay-flow`, `drift`, `coverage --harness` | The above, plus **LuaJIT** |
+| `browse` | The above, plus **Textual** (`requirements-tui.txt`) |
+| `make test`, `make check` (CheckThat contributors) | Python, LuaJIT, and `make` (macOS, Linux, or WSL on Windows) |
 
-Install LuaJIT with `brew install luajit` (macOS), `sudo apt install luajit` (Debian, Ubuntu) or `scoop install luajit` (Windows). Other systems have it in their package manager. `ct.py doctor` ends with a tools section that says what is missing and how to install it.
+## 1. Install Python 3 and LuaJIT
 
-With the plugin or the toolkit zip, and no checkout, `ct.py setup` creates the Python environment for you ([Plan skills](skills.md#install)). The steps below are for a checkout.
+Install Python 3 and LuaJIT using your system's package manager:
 
-## 1. Install Python 3
+- **macOS:**
+  ```sh
+  brew install python luajit
+  ```
+  (Xcode Command Line Tools also provide `python3`.)
+- **Linux (Debian / Ubuntu):**
+  ```sh
+  sudo apt install python3 python3-venv luajit
+  ```
+  (Use your distribution's package manager elsewhere.)
+- **Windows (PowerShell):**
+  ```powershell
+  winget install Python.Python.3.12
+  scoop install luajit
+  ```
+  You can also install Python from python.org and tick **Add python.exe to PATH**. Open a new PowerShell window afterwards and confirm `py --version` prints a version.
 
-- **Windows.** Run `winget install Python.Python.3.12` in a terminal, or use the installer from python.org and tick "Add python.exe to PATH". Open a new terminal afterwards. `py --version` must print a version.
-- **macOS.** `brew install python`. The Xcode command line tools also give `python3`.
-- **Linux.** `sudo apt install python3 python3-venv` (Debian, Ubuntu). Use your package manager elsewhere.
+## 2. Install the CheckThat tools
 
-## 2. Create the environment
+Pick one of the three options below. You do not need a git checkout unless you choose Option C.
 
-Run this in the repository folder.
+### Option A: Toolkit zip (any editor or coding agent)
 
-| | Windows (PowerShell or cmd) | macOS and Linux |
-| --- | --- | --- |
-| Create | `py -m venv .venv` | `python3 -m venv .venv` |
-| Install | `.venv\Scripts\python -m pip install -r requirements.txt` | `.venv/bin/python -m pip install -r requirements.txt` |
-| Run | `.venv\Scripts\python tools\ct.py status` | `.venv/bin/python tools/ct.py status` |
+1. Download `CheckThat-toolkit-<version>.zip` from a CheckThat GitHub release.
+2. Unzip it into your coding agent's skills folder—`~/.claude/skills` for Claude Code, `~/.codex/skills` for Codex, or any tools folder you prefer (for example `~/tools/checkthat` on macOS/Linux or `$HOME\tools\checkthat` on Windows). It contains `ct-test-plan/` and `ct-verify/` side by side.
+3. Run the one-time Python setup (replace `<skills-dir>` with the folder where you unzipped it):
 
-Other pages write `.venv/bin/python`. On Windows read it as `.venv\Scripts\python`. The viewer needs `requirements-tui.txt` too (`browse`).
+   - **macOS / Linux:**
+     ```sh
+     python3 "<skills-dir>/ct-test-plan/ct/tools/ct.py" setup
+     ```
+   - **Windows (PowerShell):**
+     ```powershell
+     py "<skills-dir>\ct-test-plan\ct\tools\ct.py" setup
+     ```
 
-Run the Python tests without `make`: `.venv\Scripts\python -m unittest discover -s tools -p "test_*.py"`.
+   This creates a per-user Python environment with PyYAML and jsonschema at `~/.local/share/checkthat/venv` (macOS/Linux) or `%LOCALAPPDATA%\checkthat\venv` (Windows). Later toolkit updates keep this environment.
 
-## 3. Read the game's saved variables
+### Option B: Claude Code plugin
 
-`/reload` or log out first, so the game writes the files. Then run `collect` on the PC that has the game:
+1. Install the plugin from the marketplace:
+   ```sh
+   claude plugin marketplace add NullStatBonus/wow-checkthat
+   claude plugin install checkthat@checkthat
+   ```
+   (Or run `/plugin install checkthat@checkthat` inside a Claude Code session.) The plugin provides `/checkthat:plan` and `/checkthat:verify`.
+2. Run the one-time Python setup (replace `<version>` with the installed version folder under the plugin cache):
 
+   - **macOS / Linux:**
+     ```sh
+     python3 ~/.claude/plugins/cache/checkthat/checkthat/<version>/skills/plan/ct/tools/ct.py setup
+     ```
+   - **Windows (PowerShell):**
+     ```powershell
+     py "$env:USERPROFILE\.claude\plugins\cache\checkthat\checkthat\<version>\skills\plan\ct\tools\ct.py" setup
+     ```
+
+### Option C: From a CheckThat checkout
+
+Run these commands inside the CheckThat repository folder:
+
+- **macOS / Linux:**
+  ```sh
+  python3 -m venv .venv
+  .venv/bin/python -m pip install -r requirements.txt
+  ```
+- **Windows (PowerShell):**
+  ```powershell
+  py -m venv .venv
+  .venv\Scripts\python -m pip install -r requirements.txt
+  ```
+
+To also install the coding-agent skills and link `ct` from a checkout (macOS/Linux), run `make install-skill BIN_DIR=$HOME/bin` (see [Plan skills](skills.md#install)).
+
+## 3. Put `ct` on your `PATH`
+
+The rest of the documentation writes `ct <command>`. That refers to CheckThat's launcher script:
+
+- **macOS / Linux:** `tools/ct`
+- **Windows:** `tools\ct.cmd`
+
+Both launchers automatically pick the right Python environment (a skill's private `.venv`, a checkout's `.venv`, the per-user environment created by `setup`, or system Python).
+
+Find the `<tools-dir>` folder from your install:
+
+- Toolkit zip: `<skills-dir>/ct-test-plan/ct/tools`
+- Claude Code plugin: `~/.claude/plugins/cache/checkthat/checkthat/<version>/skills/plan/ct/tools`
+- Checkout: `<checkthat-repo>/tools`
+
+Make `ct` available from any folder:
+
+- **macOS / Linux:** link `ct` into a folder on your `PATH` (such as `~/.local/bin`):
+  ```sh
+  chmod +x "<tools-dir>/ct"
+  mkdir -p "$HOME/.local/bin"
+  ln -sf "<tools-dir>/ct" "$HOME/.local/bin/ct"
+  ```
+  If `~/.local/bin` is not on your `PATH` yet, add this line to `~/.zshrc` (macOS) or `~/.bashrc` (Linux), then open a new terminal:
+  ```sh
+  export PATH="$HOME/.local/bin:$PATH"
+  ```
+- **Windows (PowerShell):** add `<tools-dir>` to your user `PATH` permanently, then open a new PowerShell window:
+  ```powershell
+  $toolsDir = "<tools-dir>"
+  $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+  if ($userPath -notlike "*$toolsDir*") {
+      [Environment]::SetEnvironmentVariable("Path", "$userPath;$toolsDir", "User")
+  }
+  ```
+
+> **Installed copy note:** When you run `ct collect`, `ct status`, or `ct report` from a toolkit zip or plugin, always pass `--dest evidence` (a folder in your own workspace). Updating the zip or plugin replaces its own folder and would wipe evidence saved inside it.
+
+### Optional: install Textual for `ct browse`
+
+`ct browse` opens an interactive terminal viewer and requires Textual, which `ct setup` does not install by default.
+
+- **macOS / Linux (per-user venv):**
+  ```sh
+  ~/.local/share/checkthat/venv/bin/python -m pip install textual
+  ```
+- **Windows PowerShell (per-user venv):**
+  ```powershell
+  & "$env:LOCALAPPDATA\checkthat\venv\Scripts\python.exe" -m pip install textual
+  ```
+- **Checkout:** install `-r requirements-tui.txt` into `.venv`.
+
+## 4. Verify your installation
+
+Run:
+
+```sh
+ct doctor --tools
 ```
-.venv\Scripts\python tools\ct.py collect
+
+`ct doctor --tools` checks only Python, `PyYAML`, `jsonschema`, and `luajit`. It does not read WoW saved variables and exits `0` when all tools are ready.
+
+A passing check looks like:
+
+```text
+tools: CheckThat <version> at <path>
+  python: <path to python>
+  Python packages: PyYAML and jsonschema found
+  luajit: <path to luajit>
 ```
 
-With no flags, `collect` looks in the usual install places (run `ct.py doctor` to see where it looks and why it found nothing): `Program Files (x86)\World of Warcraft` and `Program Files\World of Warcraft` on Windows (drives C and D), `/Applications/World of Warcraft` on macOS, and the default Wine and Lutris prefixes on Linux. It prints the folder it uses. If your game is elsewhere, pass it once or save it:
+### `ct doctor` vs `ct doctor --tools`
 
-```
-.venv\Scripts\python tools\ct.py collect --wow "E:\Games\World of Warcraft"
+Running `ct doctor` without `--tools` checks **both** your WoW saved variables and your tools. Its exit code reflects whether `ct collect` would find saved-variables files right now:
+
+- **Before your first in-game run**, `ct doctor` prints `result: collect would find nothing` and **exits `1`**, even when Python and LuaJIT are ready. That is expected.
+- Use `ct doctor --tools` to verify your local tool setup, and use `ct doctor` (optionally with `--plan <plan.yaml>`) to diagnose why `ct collect` cannot find your saved variables.
+
+## Point CheckThat at your WoW folder
+
+After you run a plan in WoW, type `/reload` or log out so the game writes its saved variables to disk. Then run:
+
+```sh
+ct collect --plan <plan.yaml> --dest evidence
 ```
 
-```
-# .ct.env (git-ignored) or ~/.checkthat.env
-CT_WOW=E:\Games\World of Warcraft
+With no flags, `ct collect` searches the default WoW install locations automatically:
+
+- **macOS:** `/Applications/World of Warcraft`
+- **Windows:** `C:\Program Files (x86)\World of Warcraft`, `C:\Program Files\World of Warcraft`, and the same paths on `D:\`
+- **Linux:** the default Wine (`~/.wine/...`) and Lutris (`~/Games/world-of-warcraft/...`) prefixes
+
+If your game is installed somewhere else, pass `--wow` once:
+
+```sh
+ct collect --wow "/path/to/World of Warcraft" --plan <plan.yaml> --dest evidence
 ```
 
-## The game is on another computer
+Or save `CT_WOW` in `.ct.env` (in the folder you run `ct` from; git-ignore it), in the file `CT_ENV` names, or in `~/.checkthat.env` so every command uses it automatically:
 
-Copy the folders `_classic_era_\WTF`, `_forever_\WTF` and their `Screenshots` to the computer that has the tools, keeping the folder names, then point `--wow` at the copy. A network mount of the game folder works the same way. If screenshots go missing on a mount, see Screenshots in [Collect evidence](harvesting.md).
+```sh
+# .ct.env or ~/.checkthat.env
+CT_WOW=/path/to/World of Warcraft
+```
+
+On Windows, write the Windows path (for example `CT_WOW=E:\Games\World of Warcraft`).
+
+### If WoW is on another computer
+
+Copy `_classic_era_/WTF`, `_forever_/WTF`, and their `Screenshots` folders to the machine with the tools, keeping the same folder names, and point `--wow` or `CT_WOW` at the parent folder. A network mount of the game folder works the same way. If screenshots fail to match on a network mount, see [Screenshots](harvesting.md#screenshots).

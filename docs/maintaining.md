@@ -1,0 +1,122 @@
+# Maintain CheckThat
+
+Contributor guide for maintaining CheckThat's own plans, client API surfaces, bundled recordings, run-results format, and built-in addon metadata.
+
+For local environment setup, coding rules, and pull request workflow, see [Contributing](../CONTRIBUTING.md). For tagging releases and publishing the addon, plugin, and toolkit zip, see [Publishing](publishing.md).
+
+## Plans in this repository
+
+- **`plans/<addon>.yaml`** are short sample plans (4 to 7 steps each) compiled by `make build` into `build/*.ct`. KeepThat and ClosestVendor keep their plans of record in their own repositories (`tests/fixtures/keepthat.yaml` is a short test fixture; the Python suite also validates `../wow-keepthat/plans/` when that checkout exists).
+- **`plans/selftest.yaml`** is CheckThat's own self-test plan (16 steps, 17 after `cases` expand) exercising every check type: log lines, fact operators, counts, state probes, quiet error sources, and `cases`. Run `make builtin` after editing `plans/selftest.yaml` to update the compiled string embedded in `CheckThat/Model/BuiltIn.lua` (`tools/test_ct.py` fails if they diverge).
+- **`plans/full/`** holds full conversions of sibling test plans. Tests validate them; `make build` does not compile them. Compile one manually with `.venv/bin/python tools/ct.py compile plans/full/<name>.yaml -o build/<name>-full.ct`.
+- **`plans/checkthat-0.16.yaml`** tests Remove from run and result key bindings on `forever-camelot`.
+- **`plans/checkthat-0.16-picker.yaml`** tests the category picker and paged Home list alongside `plans/checkthat-picker-fixture.yaml` (a 26-category fixture plan for inspecting the start screen).
+- **`plans/checkthat-0.21.yaml`** tests the action checklist, result pause, async start-of-run checks, class-gated steps, and run-scoped error checks (run on a non-Mage character on each client).
+- **`plans/checkthat-openrun.owner.yaml` and `plans/checkthat-openrun.viewer.yaml`** are a two-character role set verifying that another character cannot open a run owned by the first character while Export run and Delete run still work. Run the owner plan first.
+- **Replay hooks.** `tests/replay/checkthat-0.17.lua` is an example hooks file for `luajit tests/replay_plan.lua build/<plan>.ct [hooks.lua]` (or `ct replay-flow --hooks`). `tests/test_replay.lua` replays it on every `make test`.
+
+## Client census
+
+`/ct census` in game records the globals, `C_` namespaces, and widget methods that the running WoW client defines ([Client census](features.md#client-census)).
+
+Before running `/ct census`, disable every other addon: the census keeps only `C_` namespace members owned by the game, so a function replaced by another addon is omitted. `tools/client_slice.py` refuses any census listing addons other than `CheckThat` and `CTProbe` unless you pass `--other-addons-ok`. Wait for `"Client census complete"`, type `/reload`, then export:
+
+```sh
+.venv/bin/python tools/ct.py census [--wow <game dir> | --src <WTF dir>] [-o <folder>]
+.venv/bin/python tools/ct.py census --diff tests/manifests/era-1.15.8.json tests/manifests/era-1.15.9.json
+```
+
+- `census` reads `CheckThat.lua` from SavedVariables (using the same search rules as `collect`) and writes `tests/manifests/<client>-<build>.json` (`era` for interface below `16000`, `forever` for `16000` and above). Each file stores only the newest census of its client. If no census is found, it exits `1`.
+- A manifest records `format`, `client`, `build`, `interface`, `date`, `addons`, `globals`, `tables`, `widgets`, `unavailable`, `truncated` (tables cut at 2000 members), and `unfiltered: true` if the client could not distinguish all game globals from addon globals. A census from 1.1.0 on adds `rev: 2`, `locale`, `values`, `strings` (unpacked), `enums`, `keyed`, `fields`, `nested`, `insecureMembers`, `proxies`, `frames` (`{kind, protected, keys}` or `{forbidden}`), `scripts`, `templates` (name to type) and `skipped` ([Client census](features.md#client-census)).
+- `--diff OLD NEW` prints `+` (added), `-` (removed), and `~ name: old -> new` (type changed) across globals, table members, and widget methods, and for a rev 2 manifest also values, strings, enum values, frame kinds and templates.
+- Raw manifests stay local (git-ignored) because they list loaded addons and addon globals. To update the committed fake-client surfaces in `tools/clients/<client>.json`:
+
+  ```sh
+  python3 tools/client_slice.py tests/manifests/<client>-<build>.json <wow-ui-source checkout> \
+      --keep tools/clients/<client>.json --review /tmp/review.txt > /tmp/next.json
+  ```
+
+  For a rev 2 census the slice also carries the game data the fake client uses at offline level 7: `values`, `strings`, `enums`, the tables beyond `C_` (`tables`, `keyed`, `fields`, `nested`), `frames`, `scripts`, `templateNames`, `proxies` and `locale`. Names CheckThat, CTProbe or the Ace libraries made are left out, and so is a forbidden frame. Inspect `/tmp/review.txt` (names not confirmed by Blizzard's UI source, plus `functions kept from the previous slice` such as load-on-demand UIs). An `unfiltered` census also requires `--unfiltered-ok` after reviewing the lists. Move the reviewed file to `tools/clients/<client>.json`, then re-apply XML template mixins and the measured tooltip hook path (a new census slice drops both keys):
+
+  ```sh
+  python3 tools/template_slice.py tools/clients/<client>.json <wow-ui-source checkout> \
+      BackdropTemplate UIPanelButtonTemplate UIPanelScrollFrameTemplate UICheckButtonTemplate UIDropDownMenuTemplate GameTooltipTemplate \
+      --tooltip-hooks script -o tools/clients/<client>.json
+  ```
+
+  Use `--tooltip-hooks script` for Era (`OnTooltipSetItem`) and `--tooltip-hooks processor` for Forever (`TooltipDataProcessor`).
+
+- **Client event lists.** `tools/events/era.json` and `tools/events/forever.json` are generated from Blizzard's published UI source with:
+
+  ```sh
+  luajit tools/events_manifest.lua <wow-ui-source checkout> <client> <interface>
+  ```
+
+  Events registered only in Blizzard Lua (without API docs) are marked `documented: false` and skip payload arity checks.
+
+## Bundled recordings
+
+Addon authors can record their own calls with CTProbe and `-o` ([Record your own calls](authoring-plans.md#record-your-own-calls)). This section documents maintaining CheckThat's bundled `tools/recordings/<client>.json` files.
+
+In a CheckThat checkout, `.venv/bin/python tools/ct.py recordings --src <CTProbe.lua>` writes `tools/recordings/<client>.json` directly (determining `era` or `forever` from the recorded `GetBuildInfo()`). It strips character level, specialization, and unique IDs from item links, blanks auction bidder/seller fields, and drops calls that errored, took `nil` arguments, targeted `player`, returned functions or truncated tables (>32 keys or depth >3), or were recorded by type only. A test verifies no committed recording names a character or realm.
+
+### Recording window scenes in game
+
+Vendor, trainer, and auction calls return nothing unless their window is open, so CTProbe captures them via window events:
+
+1. In game, run `/ctp record`, then `/ctp record arm` (or `/ctp record arm class browse` to arm specific scenes). Arming lasts until `/reload` and clears earlier window rows so vendors never mix.
+2. Open and close each window:
+   - A vendor selling armor or weapons fills the `gear` scene (`gear:GetMerchantItemInfo(1)`, `gear:GetMoney()`).
+   - Any other goods vendor fills the plain vendor scene (`GetMerchantItemInfo(1)`). On Forever, each vendor row also records `C_MerchantFrame.GetItemInfo(i)`.
+   - A class trainer (`IsTradeskillTrainer()` nil/false) fills `class` (up to 10 non-header rows); a profession trainer fills the plain trainer scene (3 rows). Tick **Unavailable** and **Used** in the trainer filter if no rows appear.
+   - An auction search fills the auction scene (Era waits until return 18 is populated; Forever records `browse`, `itemsearch`, and `commodity` scenes separately via `C_AuctionHouse`).
+3. Run `/ctp record status` to check which scenes are still waiting.
+4. Type `/reload` and log out, then run `ct.py recordings --src <CTProbe.lua> [--merge]`.
+
+`ct.py recordings` tags window calls with `"window": "merchant" | "trainer" | "auction"` and writes `"format": 1, "rev": 5` (rev 2 added `window`, rev 3 scene prefixes, rev 4 `source`, rev 5 table returns and arguments). `BuyMerchantItem` is never recorded; plans test purchases with a spy in the fake client. Balance calls recorded beside a window scene (`gear:GetMoney()`, `trainer:GetMoney()`, `merchant:GetMoney()`) keep their numeric value so cost checks have real amounts without naming any character.
+
+### Contribute a call the bundled recordings lack
+
+To propose a call you recorded with CTProbe for CheckThat's bundled recordings:
+
+```sh
+ct recordings --src "<CTProbe.lua>" --contribute
+```
+
+This prints a ready-to-paste slice between `---8<--- contribute:<client>` markers containing calls that `tools/recordings/<client>.json` lacks or holds in a different shape, without writing any file (so an installed copy needs no `-o`). It lists calls omitted as `already recorded`, `differs from signature` (needs a maintainer check against `tools/recordings/signatures.json`), or `left out`. `GetBuildInfo()` is never emitted.
+
+Before opening a pull request with a slice:
+
+- Generate it from an actual `/ctp record` run on the client and build you state in the PR—do not hand-edit the slice.
+- Review every line to confirm no character, guild, or realm name appears.
+- Keep scene prefixes (`gear:`, `class:`, `browse:`) on window rows.
+- Explain why the call is worth mocking and whether it adds or replaces an entry.
+
+### Signatures and entries not recorded in game
+
+`tools/recordings/signatures.json` specifies each recorded call's return names, types, `nilable` positions, `oneornil` positions, structure definitions (`MerchantItemInfo`, `ItemSearchResultInfo`, `list<BrowseResultInfo>`), and Blizzard source reference (`ref`). Function existence per client comes from `tools/clients/<client>.json`, not Blizzard's UI source alone (for example, Forever defines `GetTrainerServiceLevelReq` even though its trainer UI does not call it). `tools/test_ct.py` fails if any committed recording disagrees with `signatures.json`, and `ct.py recordings` reports `differs from signature`.
+
+Entries not recorded directly in game carry `"source": { "kind": "source" | "wiki" | "database" | "authored", "ref": "..." }`:
+
+- When a real `/ctp record` run captures an entry that has `source`, `ct.py recordings` prints `confirmed` (matching count, nils, and types) or `changed`, and replaces it with the live measurement.
+- Recording a scene replaces all derived rows for that scene (`replaced`) so authored and measured rows never mix.
+- Running without `--merge` prints `dropped` for labels absent from the new run; `--merge` keeps them.
+- **Provenance notes:** Class trainer rows, Forever thread vendor rows, and Forever auction rows were measured in game on 2026-11-27. Forever's gear vendor rows (`gear:C_MerchantFrame.GetItemInfo(1..3)`: Shortsword, Bastard Sword, Hand Axe at 54, 104, and 82 copper) are `database` entries from DB2 `ItemSparse` and `Item` (build `1.60.1.71139`).
+- **Trainer rank differences:** On Era, `GetTrainerServiceInfo` returns `nil` for rank text (return 2) on many class spells; on Forever, rank is return 5 and may be `""`.
+- **Legacy mock allow-list:** Below offline level 5, only APIs in `Runner.MOCKABLE` (`tools/entry_runner.lua`) can be mocked; from level 5 onward, any client surface function outside `Runner.UNMOCKABLE` and Lua builtins is mockable. See [Measured contracts](contracts.md#vendor-trainer-and-auction-calls-source-reviewed-2026-11-26).
+
+## Changing the run-results format
+
+See [Results format](results-format.md) for the reader contract and revision history.
+
+- **Additive change (new optional key):**
+  1. Raise `Run.FORMAT_REV` in `CheckThat/Model/Run.lua`.
+  2. Update `Current: **ct 1, formatRev <N>.**` and add a row to the Revisions table in `docs/results-format.md`.
+  3. Add the key to `schema/run-results.schema.json`.
+  4. Document its behavior in `docs/features.md`.
+  5. Ensure every reader tolerates the key's absence. `tools/test_ct.py` fails if `docs/results-format.md`, the schema, and `Run.lua` disagree, or if the addon writes a key not listed in the schema.
+- **Breaking change:** Raise `Run.MAJOR` in `CheckThat/Model/Run.lua` and `SUPPORTED_MAJOR` in `tools/ct.py` only when an additive change is impossible. Write a migration, keep reading the old major version, and document the change under `Changed:` in `CHANGELOG.md`.
+
+## Known-addon log sources
+
+`LOGS` in `tools/ct.py` stores built-in saved-variable metadata (global name, path, format, cap) used by `ct from-md` and default `ct collect` (when `--plan` is omitted) for CheckThat and its known sibling addons. When adding or updating one of those built-in entries, update `LOGS` in `tools/ct.py` and record the measured format in `docs/contracts.md`. External addon plans do not need an entry in `LOGS`: they declare their own `logs:` block and pass `--plan` to `ct collect`.

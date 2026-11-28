@@ -1,4 +1,6 @@
-# In-game test plan
+# CheckThat's own in-game test plan
+
+These are CheckThat's own manual release checks, not a template for other addons. To write a test plan for your addon, see [Write a plan](authoring-plans.md).
 
 `make test` covers the plan format, evidence checks, run logic, settings and commands against a fake game. This plan keeps only what needs a live client: drawing, protected buttons, reload resume and saved variables.
 
