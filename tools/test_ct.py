@@ -3122,6 +3122,20 @@ class CliErgonomics(unittest.TestCase):
         with open(os.path.join(ROOT, "Makefile"), encoding="utf-8") as f:
             self.assertIn("tools/ct.cmd", next(l for l in f if l.startswith("BUNDLE :=")).split())
 
+    def test_the_windows_launcher_passes_on_the_exit_code_of_ct_py(self):
+        # cmd expands %ERRORLEVEL% in a ( ) block when it reads the block, before Python runs, so an exit inside a
+        # block would always report the code from before the run. Every exit must sit at the top level.
+        depth = 0
+        with open(os.path.join(ROOT, "tools", "ct.cmd"), encoding="utf-8") as f:
+            for n, line in enumerate(f, 1):
+                code = line.strip()
+                if code.lower().startswith("rem "):
+                    continue
+                if code.lower().startswith("exit"):
+                    self.assertEqual(depth, 0, "line %d exits inside a ( ) block" % n)
+                depth += code.count("(") - code.count(")")
+        self.assertEqual(depth, 0)
+
 
 class Collect(unittest.TestCase):
     def test_sv2json_and_collect_dedupe(self):
