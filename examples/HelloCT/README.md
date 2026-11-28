@@ -4,8 +4,8 @@ A tiny starter addon for CheckThat. It counts bag updates, saves the count and h
 
 | File | What it is |
 |---|---|
-| `HelloCT_Vanilla.toc`, `HelloCT_Camelot.toc` | The addon's TOC files, for Classic Era and Classic Forever. |
-| `Core.lua` | The addon. `/hello` writes the count to chat and tells CheckThat when a run is open. |
+| `HelloCT_Vanilla.toc`, `HelloCT_Camelot.toc` | The addon's TOC files, for Classic Era and WoW Forever. |
+| `Core.lua` | The addon. `/hello` writes the count to chat and tells CheckThat when a run is open. `/hello reset` sets the count to 0 first. |
 | `tests/test_bags.lua` | A `ct test` file. It fires `BAG_UPDATE` and checks the count. |
 | `plans/hello.yaml` | A test plan: a version step, one step in the game and an offline check of the same count. |
 

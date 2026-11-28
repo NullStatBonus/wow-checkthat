@@ -1,5 +1,5 @@
 -- HelloCT: a tiny starter addon. It counts bag updates and saves the count.
--- Type /hello to see the count. Read this file top to bottom; it is the whole addon.
+-- Type /hello to see the count, /hello reset to start again from 0. Read this file top to bottom; it is the whole addon.
 local name, ns = ...
 
 -- The game fires ADDON_LOADED when this addon's files and saved variables are ready.
@@ -16,9 +16,10 @@ frame:SetScript("OnEvent", function(_, event, arg)
     end
 end)
 
--- /hello writes the count to chat.
+-- /hello writes the count to chat. /hello reset sets it to 0 first, so a test starts from a known count.
 SLASH_HELLOCT1 = "/hello"
-SlashCmdList["HELLOCT"] = function()
+SlashCmdList["HELLOCT"] = function(msg)
+    if msg == "reset" and HelloCTDB then HelloCTDB.bags = 0 end
     local count = HelloCTDB and HelloCTDB.bags or 0
     print("HelloCT: " .. count .. " bag updates")
     -- CheckThat is optional. Check that it is there before you call it, so HelloCT works without it.
