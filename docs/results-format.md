@@ -32,7 +32,7 @@ Other stamps on a run record:
 
 `CheckThatDB.global.dbRev` tracks the saved-table wrapper around runs (not part of a run record and never included in export strings).
 
-When CheckThat loads a saved run with a higher `ct` (or a non-integer `ct`)—for example after downgrading CheckThat—it moves that run out of `runs` into `CheckThatDB.global.future`. It is never counted, displayed, resumed, pruned, or altered, and its stored plan is kept. When a newer CheckThat loads later, the run moves back into `runs`.
+When CheckThat loads a saved run with a higher `ct` (or a non-integer `ct`)—for example after downgrading CheckThat—it moves that run out of `runs` into `CheckThatDB.global.future`. It is never counted, displayed, resumed, pruned, or altered, and a chat line at login prints how many runs are held aside. A new run never takes the ID of a held-back run. If the held-back run names a plan digest, that stored plan stays; if it names no plan, every plan stored at that moment stays while plans imported later are pruned as usual. When a CheckThat that reads its major loads later, the run moves back into `runs`, except it never overwrites a readable run with the same ID.
 
 On disk, `ct collect` refuses newer-major runs without storing them and records the refusal in `refused.json`. `ct status` lists the refusal, `ct report` warns, and `ct report --strict` exits `1` until you update the tools and collect a readable revision.
 
