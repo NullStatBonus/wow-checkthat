@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Builds the committed slice of a census manifest: tools/clients/<client>.json.
 
-    python3 tools/client_slice.py MANIFEST BLIZZARD_SOURCE [--review FILE] [--unfiltered-ok] > tools/clients/<client>.json
+    python3 tools/client_slice.py MANIFEST BLIZZARD_SOURCE [--review FILE] [--unfiltered-ok] [--keep OLD_SLICE] > tools/clients/<client>.json
 
 MANIFEST is a local census manifest (tests/manifests/<client>-<build>.json, never committed). BLIZZARD_SOURCE is a
 checkout of the matching wow-ui-source track. The slice keeps only what the strict fake client needs, all of it names the
@@ -24,11 +24,13 @@ TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 CALLED = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 ASSIGNED = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=[^=]", re.M)  # a global set at file scope, as Deprecated_*.lua does
 DOC_FUNCTION = re.compile(r'Name = "([A-Za-z0-9_]+)",\s*Type = "Function"')
+DEFINED = re.compile(r"^\s*(?:function\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(|([A-Za-z_][A-Za-z0-9_]*)\s*=\s*function\b)", re.M)  # a global function Blizzard's Lua defines
 
 
 def source_names(root):
-    """Every identifier in Blizzard's source, and the names it calls, assigns or defines as functions (with the documented ones)."""
-    words, called = set(), set()
+    """Every identifier in Blizzard's source; the names it calls, assigns or defines as functions (with the documented ones); and the
+    global functions its Lua defines, such as those of a load-on-demand UI a census taken before it loaded does not see."""
+    words, called, defined = set(), set(), set()
     for base, _, files in os.walk(root):
         for n in files:
             if n.endswith((".lua", ".xml")):
@@ -37,9 +39,11 @@ def source_names(root):
                 words.update(TOKEN.findall(text))
                 called.update(CALLED.findall(text))
                 called.update(ASSIGNED.findall(text))
+                if n.endswith(".lua"):
+                    defined.update(a or b for a, b in DEFINED.findall(text))
                 if "Blizzard_APIDocumentationGenerated" in base:
                     called.update(DOC_FUNCTION.findall(text))
-    return words, called
+    return words, called, defined
 
 
 def review(s, words):
@@ -51,11 +55,15 @@ def review(s, words):
     }
 
 
-def build(manifest, called):
-    """called: the names Blizzard's source calls, assigns or documents. An addon-replaced function is kept only then."""
+def build(manifest, called, previous=None, defined=frozenset()):
+    """called: the names Blizzard's source calls, assigns or documents. An addon-replaced function is kept only then.
+    previous: the committed slice this one replaces. A function of it that this census lacks is kept when Blizzard's Lua
+    defines it: a load-on-demand UI (Blizzard_TradeSkillUI) that was loaded in the older census session only."""
     g = manifest["globals"]
     functions = {k for k, v in g.items() if v == "function"}
     functions |= {k for k, v in (manifest.get("insecure") or {}).items() if v == "function" and k in called}
+    if previous:
+        functions |= {k for k in previous.get("functions", []) if k in defined}
     namespaces = {t: sorted(k for k, v in mem.items() if v == "function")
                   for t, mem in manifest["tables"].items() if t.startswith("C_")}
     return {"functions": sorted(functions), "namespaces": {t: v for t, v in sorted(namespaces.items()) if v},
@@ -82,16 +90,25 @@ def main():
     import argparse
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("manifest"); p.add_argument("source"); p.add_argument("--review"); p.add_argument("--unfiltered-ok", action="store_true")
+    p.add_argument("--keep", metavar="SLICE", help="the committed slice this one replaces: keep its functions this census lacks that Blizzard's Lua defines (a load-on-demand UI loaded in the older session only)")
     a = p.parse_args()
     with open(a.manifest, encoding="utf-8") as f:
         manifest = json.load(f)
     if manifest.get("unfiltered") and not a.unfiltered_ok:
         sys.exit("the census is unfiltered: read the --review lists, then pass --unfiltered-ok")
-    words, called = source_names(a.source)
-    s = build(manifest, called)
+    words, called, defined = source_names(a.source)
+    previous = None
+    if a.keep:
+        with open(a.keep, encoding="utf-8") as f:
+            previous = json.load(f)
+    s = build(manifest, called, previous, defined)
     if a.review:
+        r = review(s, words)
+        if previous:
+            census = {k for k, v in manifest["globals"].items() if v == "function"} | set((manifest.get("insecure") or {}))
+            r["functions kept from the previous slice"] = [n for n in s["functions"] if n not in census]
         with open(a.review, "w", encoding="utf-8") as f:
-            json.dump(review(s, words), f, indent=1)
+            json.dump(r, f, indent=1)
     sys.stdout.write(render(manifest, s))
 
 

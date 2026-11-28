@@ -3,7 +3,7 @@
   "client": "era",
   "build": "1.15.9.70576",
   "interface": 11509,
-  "source": "in-game census of 2026-11-25 (/ct census); game-defined names only",
+  "source": "in-game census of 2026-11-28 (/ct census); game-defined names only",
   "functions": [
     "APIDocumentation_LoadUI",
     "AbandonQuest",
