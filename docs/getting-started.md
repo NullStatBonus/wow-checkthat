@@ -116,7 +116,7 @@ If `ct collect` does not find your WoW folder automatically, see [Point CheckTha
 
 - **Write Lua tests for your own addon:** [Test your addon's Lua](addon-tests.md)
 - **Write an in-game test plan:** [Write a plan](authoring-plans.md)
-- **Log events and report facts cleanly:** [Debug logging](debug-logging.md)
+- **Log events, facts, entries, and commands cleanly:** [Make your addon testable](debug-logging.md)
 - **Pick the right command for each check:** [Which command proves what](tools-guide.md)
 - **Test both Classic Era and Forever and compare runs:** [Collect evidence](harvesting.md)
 - **Add CheckThat to your addon repo and CI:** [Add CheckThat to an existing addon](adopting.md)

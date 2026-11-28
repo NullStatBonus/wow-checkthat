@@ -4,7 +4,7 @@ Thanks for helping. CheckThat is a WoW Classic addon (Lua) that walks a tester t
 
 ## Getting set up
 
-1. Install LuaJIT and Python 3. Windows has no `make` or LuaJIT: use WSL, or only the Python tools ([Set up the tools](docs/setup.md)).
+1. Install Python 3 and LuaJIT ([Set up the tools](docs/setup.md)). On Windows, LuaJIT installs with `scoop install luajit`; `make` still needs WSL or Git Bash.
 2. Set up and run the tests:
 
    ```
@@ -32,13 +32,14 @@ Behavior is specified in `openspec/specs/`. A change to behavior goes through an
 
 Plans live in `plans/*.yaml` and follow `schema/test-plan.schema.json`. `tools/ct.py validate` checks one; `make build` compiles them to import strings.
 
-To draft a plan for a change, use the `ct-test-plan` skill in `skills/ct-test-plan/`. It asks about scope, addon, output path, locale, clients and logging, then drafts, validates and reviews the plan. Run `make install-skill` to copy it to `~/.claude/skills/` (set `SKILL_DIR` to use another folder). The install records this checkout, so the skill finds `tools/ct.py` from any addon repository.
+To draft a plan for a change or review finished runs, use the `ct-test-plan` and `ct-verify` skills in `skills/ct-test-plan/` and `skills/ct-verify/`. Run `make install-skill` to install both skills side by side into `~/.claude/skills/` (set `SKILL_DIR` to use another folder outside this checkout, and `BIN_DIR=$HOME/bin` to link the `ct` launcher). The install copies a full bundle of the tools and addon into `ct-test-plan/ct/` and creates a private Python virtual environment with PyYAML and jsonschema. Re-run `make install-skill` after updating your checkout; see [Plan skills](docs/skills.md).
 
 ## Versions and releases
 
 - Bump `## Version:` in **both** TOC files to the same value when a change's specs are applied. Before 1.0.0 a new capability or user-visible feature raises the minor number and a fix to existing behavior raises the patch number.
 - Add a `## X.Y.Z` section to `CHANGELOG.md`.
 - Releases are tagged `vX.Y.Z` on the commit that carries the bump; see `docs/publishing.md`. Maintainers publish.
+- For maintaining CheckThat's own plans, client census, bundled recordings, run-results format revisions, and built-in log sources, see [Maintain CheckThat](docs/maintaining.md).
 
 ## Commits and pull requests
 

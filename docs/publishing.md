@@ -41,7 +41,14 @@ The skills and the plan tools ship outside the addon package, in two forms:
 - **Claude Code plugin.** `.claude-plugin/marketplace.json` on `main` names the `checkthat` plugin with the `plugin` branch as its source. Each publish adds one commit to that branch with the built plugin (`checkthat <version>`). The plugin version is the addon version plus the commit it was built from (`1.0.0+3f9c2a1b7d4e`), so Claude Code sees every publish as an update. The branch is never force-pushed, so an earlier version stays reachable. The workflow creates the branch on the first release.
 - **Toolkit zip.** `CheckThat-toolkit-<version>.zip` on the GitHub release holds `ct-test-plan` and `ct-verify` for any agent.
 
-`make test` builds both and runs `claude plugin validate` on the plugin and the marketplace when `claude` is installed.
+### Build the plugin and the toolkit
+
+`make build-plugin` builds the Claude Code plugin in `build/plugin/` (`PLUGIN_DIR=<dir>` changes the target) with both skills, the plan tools, and the version stamp. `make build-toolkit` builds the toolkit zip as `build/CheckThat-toolkit-<version>.zip` (`TOOLKIT_DIR=<dir>` changes the folder, and the zip goes beside it). `make install-skill`, `make build-plugin`, and `make build-toolkit` copy the bundle with one script (`tools/bundle.sh`), so all three hold the same files.
+
+- Load the built plugin for one session with `claude --plugin-dir build/plugin`.
+- Its commands are `/checkthat:plan` and `/checkthat:verify`. The installed skills run as `/ct-test-plan` and `/ct-verify`.
+- `make test` builds both and runs `claude plugin validate` on the plugin and the marketplace when `claude` is installed.
+- A tag, or a manual publish run with no tag, publishes both: the plugin to the `plugin` branch, which `.claude-plugin/marketplace.json` names, and the zip on the GitHub release.
 
 **Without a tag.** A change to the tools or skills alone gets no version bump and no tag. To publish it, run the Release workflow by hand on `main` (Actions, Release, Run workflow) and tick `publish`. It runs the tests, builds and validates the plugin and the toolkit, replaces the toolkit zip on the release of the current version, then commits the plugin to the `plugin` branch. When that release does not exist yet (a version bump that is not tagged), the run fails before the plugin is published. A manual run never packages the addon or creates a release, even when it runs from a tag. Without `publish` it is a dry run: it uploads both as the `developer-toolkit` workflow artifact and publishes nothing.
 

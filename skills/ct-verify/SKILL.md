@@ -32,7 +32,7 @@ Read saved variables before you ask the author for more in-game steps: collect f
 
 Pass `--dest` every time, because the default sits under the tools root.
 
-- Saved variables: `$PY $CT/tools/ct.py collect --wow <game folder> --dest <evidence>` (or `--src <WTF folder>`).
+- Saved variables: `$PY $CT/tools/ct.py collect --wow <game folder> --plan <plan> --dest <evidence>` (or `--src <WTF folder>`).
 - An export string: `$PY $CT/tools/ct.py import-results <string or file> --dest <evidence>`.
 
 After collecting, run `$PY $CT/tools/ct.py status --dest <evidence>`. It lists every unreadable revision, every conflict or decode failure `collect` logged and any run near the 2 MB export limit, and exits 1 when something is wrong. Tell the author what it names before you read steps. It does not judge test results.

@@ -305,7 +305,7 @@ Debug log: `errors recorded an error`, `errors dropped errors: over 30 a second`
 
 ## Client census
 
-`/ct census` records what the running client provides, so the author tools know which names the game has (`ct.py census` turns it into a manifest: [Collect evidence](harvesting.md#client-census)). It changes no setting and calls no game action. It creates a few hidden sample frames, which disappear at reload. It records:
+`/ct census` records what the running client provides, so the author tools know which names the game has (`ct census` turns it into a manifest: [Maintain CheckThat](maintaining.md#client-census)). It changes no setting and calls no game action. It creates a few hidden sample frames, which disappear at reload. It records:
 
 - every global name the game itself defines, with its Lua type, read with `rawget`, so no game metatable runs. A global last written by addon code (the game's `issecurevariable` says it is not secure) goes to a separate `insecure` list with its type and no members, so another addon's saved variables never add members, and a game name that an addon replaced is not lost. The log line counts these as addon names;
 - the members (name and type) of each API namespace and public table, one level deep, read with `next`, so no game metatable runs. A table counts when its name starts with a capital letter (`C_AddOns`, `Enum`, `MenuUtil`) and it is not a frame (a frame has a userdata in slot 0). A member another addon added is left out. A table with more than 2000 members is cut there and its name goes to `truncated`. A member key that is not a plain identifier is left out, so a character name used as a key never lands in the list. A table with no such member is not listed;
