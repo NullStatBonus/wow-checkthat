@@ -2397,7 +2397,7 @@ class InstallSkill(unittest.TestCase):
     SRC = os.path.join(ROOT, "skills", "ct-test-plan")
     BUNDLE = ("tools/ct.py", "schema/test-plan.schema.json", "docs/test-plan.md", "docs/debug-logging.md",
               "openspec/specs/test-plan-format/spec.md", "CheckThat/Model/Plan.lua", "CheckThat/Model/Json.lua", "CheckThat/Model/Evidence.lua", "CheckThat/UI/Card.lua", "CheckThat/CheckThat_Vanilla.toc", "tools/sv2json.lua", "tools/replay_sv.lua",
-              "tools/ct", "tools/entry_runner.lua", "tools/addon_test.lua", "docs/addon-tests.md", "tests/harness.lua", "tests/replay.lua", "tests/replay_plan.lua", "docs/authoring-plans.md",
+              "tools/ct", "tools/ct.cmd", "tools/entry_runner.lua", "tools/addon_test.lua", "docs/addon-tests.md", "tests/harness.lua", "tests/replay.lua", "tests/replay_plan.lua", "docs/authoring-plans.md",
               "requirements.txt", "tools/ct_tui.py", "requirements-tui.txt", "tools/events/era.json", "tools/events/forever.json", "tools/clients/era.json", "tools/clients/forever.json",
               "tests/manifests/README.md")
     VERIFY = os.path.join(ROOT, "skills", "ct-verify")
@@ -2954,6 +2954,134 @@ class ToolSetup(unittest.TestCase):
                                env=dict(os.environ, XDG_DATA_HOME=os.path.join(d, "data"), LOCALAPPDATA=os.path.join(d, "local")))
             self.assertEqual(r.stdout.strip(), "windows")
 
+class CliErgonomics(unittest.TestCase):
+    """Small command-line conveniences (#284): help text, output folders, doctor --tools, the installed-copy warning, the Windows launcher."""
+    CT = os.path.join(ROOT, "tools", "ct.py")
+
+    def cli(self, *args, **env):
+        return subprocess.run([sys.executable, self.CT] + list(args), capture_output=True, text=True, env=dict(os.environ, **env))
+
+    def test_every_command_has_a_summary_in_the_help(self):
+        out = self.cli("--help").stdout
+        for cmd in ("validate", "compile", "decode", "from-md", "sv2json", "collect", "report", "import-results"):
+            line = next(l for l in out.splitlines() if re.match(r"\s+%s\s" % re.escape(cmd), l)) if re.search(r"^\s+%s\s" % re.escape(cmd), out, re.M) else ""
+            self.assertTrue(line.strip() != cmd and line, "%s has no summary in ct --help" % cmd)
+
+    def test_the_writers_create_the_folders_above_their_output(self):
+        plan = os.path.join(ROOT, "plans", "selftest.yaml")
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "a", "b", "p.ct")
+            self.assertEqual(self.cli("compile", plan, "-o", out).returncode, 0)
+            self.assertTrue(os.path.isfile(out))
+            md = os.path.join(d, "p.md")
+            with open(md, "w") as fh:
+                fh.write("# T\n\n## 1. Sec\n\n- [ ] Do it.\n  Check: it works.\n  Log: none.\n")
+            yml = os.path.join(d, "c", "d", "p.yaml")
+            self.assertEqual(self.cli("from-md", md, "--addon", "KeepThat", "-o", yml).returncode, 0)
+            self.assertTrue(os.path.isfile(yml))
+            rep = os.path.join(d, "e", "f", "r.json")
+            self.assertEqual(self.cli("report", "--dest", os.path.join(d, "ev"), "--format", "json", "--out", rep).returncode, 0)
+            self.assertTrue(os.path.isfile(rep))
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_replay_and_offline_create_the_folders_above_their_output(self):
+        plan = ReplayFixture.plan(ReplayFixture.log(contains="second thing done"))
+        with tempfile.TemporaryDirectory() as d:
+            import yaml
+            path = os.path.join(d, "plan.yaml")
+            with open(path, "w") as f:
+                yaml.safe_dump(plan, f)
+            out = os.path.join(d, "x", "y", "replay.xml")
+            self.assertEqual(self.cli("replay", path, "--sv", ReplayFixture.FIXTURE, "-o", out).returncode, 0)
+            self.assertTrue(os.path.isfile(out))
+        offline = OfflineBlock("test_a_matching_block_passes_and_a_wrong_return_fails")
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "x", "y", "offline.xml")
+            r = offline.offline_cli(offline.client_plan(), "-o", out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(os.path.isfile(out))
+
+    def test_the_missing_luajit_text_names_every_command_that_needs_it(self):
+        lines = "\n".join(ct.tools_lines(which=lambda n: None, find_spec=lambda m: object(), platform="darwin"))
+        for cmd in ("replay", "replay-flow", "offline", "drift", "test", "coverage --harness"):
+            self.assertIn(cmd, lines)
+
+    def test_doctor_tools_checks_only_the_tools(self):
+        ready, missing = (lambda n: "/bin/luajit"), (lambda n: None)
+        self.assertTrue(ct.tools_ready(which=ready, find_spec=lambda m: object()))
+        self.assertFalse(ct.tools_ready(which=missing, find_spec=lambda m: object()))
+        self.assertFalse(ct.tools_ready(which=ready, find_spec=lambda m: None))
+        with tempfile.TemporaryDirectory() as d:
+            bin_ = os.path.join(d, "bin"); os.makedirs(bin_)
+            fake = os.path.join(bin_, "luajit.exe" if os.name == "nt" else "luajit")
+            with open(fake, "w") as f:
+                f.write("#!/bin/sh\n")
+            os.chmod(fake, 0o755)
+            path = os.pathsep.join([bin_, os.path.dirname(sys.executable)])
+            env = dict(CT_WTF="", CT_WOW="")
+            r = self.cli("doctor", "--tools", "--src", os.path.join(d, "missing"), PATH=path, **env)   # no saved variables: doctor alone exits 1
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("luajit: " + fake, r.stdout)
+            self.assertNotIn("saved variables", r.stdout.lower())
+            self.assertEqual(self.cli("doctor", "--src", os.path.join(d, "missing"), PATH=path, **env).returncode, 1)   # unchanged
+            empty = os.path.join(d, "empty"); os.makedirs(empty)
+            r = self.cli("doctor", "--tools", PATH=empty, **env)
+            self.assertEqual(r.returncode, 1); self.assertIn("luajit: not found", r.stdout)
+
+    def run_main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = ct.main(argv)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_the_default_evidence_folder_of_an_installed_copy_gets_a_warning(self):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(ct, "ROOT", d):
+            default = os.path.join(d, "evidence")
+            for argv in (["status"], ["report", "--format", "json"], ["status", "--dest", default]):
+                rc, out, err = self.run_main(argv)
+                self.assertIn("an update replaces its evidence folder", err, argv)
+                self.assertIn("--dest", err)
+            rc, out, err = self.run_main(["status", "--dest", os.path.join(d, "mine")])
+            self.assertNotIn("an update replaces", err)
+            os.makedirs(os.path.join(d, ".git"))   # a checkout: no warning
+            rc, out, err = self.run_main(["status", "--dest", default])
+            self.assertNotIn("an update replaces", err)
+
+    def test_the_installed_warning_follows_the_default_dest_and_leaves_stdout_alone(self):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(ct, "ROOT", d):
+            rc, out, err = self.run_main(["status", "--json"])
+            self.assertIn("an update replaces", err)
+            self.assertNotIn("an update replaces", out, "the warning goes to stderr only")
+            self.assertEqual(json.loads(out)["format"], ct.JSON_FORMAT)
+            a = type("A", (), {"cmd": "status", "dest": os.path.join(d, "evidence")})
+            self.assertIn("installed copy", ct.installed_dest_warning(a))
+            self.assertIsNone(ct.installed_dest_warning(type("A", (), {"cmd": "compile", "dest": os.path.join(d, "evidence")})))
+            self.assertIsNone(ct.installed_dest_warning(type("A", (), {"cmd": "replay", "run": None, "dest": os.path.join(d, "evidence")})))
+            self.assertIn("installed copy", ct.installed_dest_warning(type("A", (), {"cmd": "replay", "run": "r1", "dest": os.path.join(d, "evidence")})))
+
+    def test_an_offline_block_without_the_client_toc_says_what_to_do(self):
+        ob = OfflineBlock("test_a_matching_block_passes_and_a_wrong_return_fails")
+        plan = ob.client_plan(tocs={"era": "MockAddon/MockAddon_Vanilla.toc"})
+        with self.assertRaises(ValueError) as e:
+            ct.offline_plan(plan, os.path.dirname(os.path.dirname(ob.PLAN)), client="forever")
+        msg = str(e.exception)
+        self.assertIn("no tocs.forever", msg)
+        self.assertIn("MockAddon/MockAddon_Vanilla.toc", msg)
+        self.assertIn("without --client", msg)
+        self.assertIn("tocs.forever: MockAddon/MockAddon_Vanilla.toc", msg)
+
+    def test_the_windows_launcher_is_bundled_and_searches_like_the_shell_launcher(self):
+        with open(os.path.join(ROOT, "tools", "ct.cmd"), "rb") as f:
+            raw = f.read()
+        text = raw.decode()
+        self.assertNotIn(b"\n", raw.replace(b"\r\n", b""), "CRLF line ends: cmd needs them for labels and blocks")
+        for where in (r"%ROOT%\.venv\Scripts\python.exe", r"%PARENT%\.venv\Scripts\python.exe", r"%LOCALAPPDATA%\checkthat\venv\Scripts\python.exe"):
+            self.assertIn(where, text)
+        self.assertLess(text.index("py -3"), text.index("\r\npython "), "py before python")
+        with open(os.path.join(ROOT, "Makefile"), encoding="utf-8") as f:
+            self.assertIn("tools/ct.cmd", next(l for l in f if l.startswith("BUNDLE :=")).split())
+
+
 class Collect(unittest.TestCase):
     def test_sv2json_and_collect_dedupe(self):
         with tempfile.TemporaryDirectory() as d:
@@ -3410,7 +3538,7 @@ class VerifySkill(unittest.TestCase):
         with open(os.path.join(ROOT, "tools", "ct.py"), encoding="utf-8") as f:
             src = f.read()
         for cmd in ("collect", "import-results", "sv2json", "compile"):
-            self.assertIn('add_parser("%s")' % cmd, src)
+            self.assertRegex(src, r'add_parser\("%s"[,)]' % re.escape(cmd))
 
 
 class BuildPlugin(unittest.TestCase):

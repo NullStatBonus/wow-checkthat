@@ -8,9 +8,11 @@ The plan and evidence tools (`tools/ct.py`, the `ct-test-plan` and `ct-verify` s
 | `replay`, `replay-flow`, `offline`, `drift` | The above, plus LuaJIT |
 | `make test`, `make check` | The above, plus `make` (macOS, Linux or WSL on Windows) |
 
-Install LuaJIT with `brew install luajit` (macOS), `sudo apt install luajit` (Debian, Ubuntu) or `scoop install luajit` (Windows). Other systems have it in their package manager. `ct.py doctor` ends with a tools section that says what is missing and how to install it.
+Install LuaJIT with `brew install luajit` (macOS), `sudo apt install luajit` (Debian, Ubuntu) or `scoop install luajit` (Windows). Other systems have it in their package manager. `ct.py doctor` ends with a tools section that says what is missing and how to install it. `ct.py doctor --tools` checks only Python, its packages and LuaJIT and exits 0 when all are ready; it does not read saved variables.
 
 With the plugin or the toolkit zip, and no checkout, `ct.py setup` creates the Python environment for you ([Plan skills](skills.md#install)). The steps below are for a checkout.
+
+On Windows, `tools\ct.cmd` is the launcher: it runs `ct.py` with the private or per-user Python that `ct setup` creates, else `py`, else `python`. Call it as `tools\ct.cmd validate plans\x.yaml`, or put its folder on the `PATH`. From an installed copy, `collect`, `status` and `report` warn when they use the copy's own `evidence` folder, which an update replaces: pass `--dest` with a folder of your own.
 
 ## 1. Install Python 3
 

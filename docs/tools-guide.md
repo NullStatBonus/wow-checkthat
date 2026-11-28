@@ -24,7 +24,7 @@ CheckThat needs no other addon. These make it better when they are installed. No
 
 ## Stable commands
 
-From 1.0 these `tools/ct.py` commands keep their arguments and output: a change only adds. Each JSON output and each JSON file they write for a reader has `"format": 1`. It rises only when a key changes meaning or goes. A new key does not raise it, so ignore keys you do not know.
+From 1.0 these `tools/ct.py` commands keep their arguments and output: a change only adds. `doctor --tools`, `-o` and `--out` creating missing folders, and the installed-copy `--dest` warning (on stderr) are such additions. Each JSON output and each JSON file they write for a reader has `"format": 1`. It rises only when a key changes meaning or goes. A new key does not raise it, so ignore keys you do not know.
 
 - `validate`
 - `compile`
