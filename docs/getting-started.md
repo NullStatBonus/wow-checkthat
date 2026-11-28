@@ -88,7 +88,7 @@ Now run the plan in WoW:
 
 1. Copy both `CheckThat` and `HelloCT` into your client's `Interface/AddOns/` folder and log in on any character, out of combat.
 2. Type `/ct import`, paste the contents of `build/hello.ct`, and select **Start run**.
-3. On step 1 (**Check the HelloCT version**), click **Run** (or type `/hello`). Chat shows `HelloCT: 0 bag updates` and the card records a pass automatically.
+3. On step 1 (**Check the HelloCT version**), click **Run** (or type `/hello reset`). The count goes back to 0, chat shows `HelloCT: 0 bag updates`, and the card records a pass automatically.
 4. On step 2 (**Move an item in your bags, then count**), open your bags, move any item to another slot, and click **Run**. Chat shows `HelloCT:` with a count of `1` or more, and the card records a pass automatically.
 5. Type `/reload` (or log out) so WoW saves the run to disk.
 
