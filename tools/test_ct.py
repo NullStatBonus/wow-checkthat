@@ -2395,11 +2395,11 @@ class ClientSlice(unittest.TestCase):
 
 class InstallSkill(unittest.TestCase):
     SRC = os.path.join(ROOT, "skills", "ct-test-plan")
-    BUNDLE = ("tools/ct.py", "schema/test-plan.schema.json", "docs/test-plan.md", "docs/debug-logging.md",
+    BUNDLE = ("tools/ct.py", "schema/test-plan.schema.json", "CONTRIBUTING.md",
               "openspec/specs/test-plan-format/spec.md", "CheckThat/Model/Plan.lua", "CheckThat/Model/Json.lua", "CheckThat/Model/Evidence.lua", "CheckThat/UI/Card.lua", "CheckThat/CheckThat_Vanilla.toc", "tools/sv2json.lua", "tools/replay_sv.lua",
-              "tools/ct", "tools/ct.cmd", "tools/entry_runner.lua", "tools/addon_test.lua", "docs/addon-tests.md", "tests/harness.lua", "tests/replay.lua", "tests/replay_plan.lua", "docs/authoring-plans.md",
+              "tools/ct", "tools/ct.cmd", "tools/entry_runner.lua", "tools/addon_test.lua", "tests/harness.lua", "tests/replay.lua", "tests/replay_plan.lua",
               "requirements.txt", "tools/ct_tui.py", "requirements-tui.txt", "tools/events/era.json", "tools/events/forever.json", "tools/clients/era.json", "tools/clients/forever.json",
-              "tests/manifests/README.md")
+              "tests/manifests/README.md") + tuple("docs/" + n for n in sorted(os.listdir(os.path.join(ROOT, "docs"))) if n.endswith(".md"))
     VERIFY = os.path.join(ROOT, "skills", "ct-verify")
 
     def make(self, dest, **env):
@@ -2613,6 +2613,86 @@ class ToolkitQuickStart(unittest.TestCase):
             r = run("compile", "HelloCT/plans/hello.yaml", "-o", "build/hello.ct")
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertTrue(os.path.getsize(os.path.join(work, "build", "hello.ct")) > 0, "build/hello.ct was written")
+
+
+class ToolkitLinks(unittest.TestCase):
+    """#284: every relative Markdown link and anchor in the bundled docs resolves inside the unzipped toolkit."""
+
+    @staticmethod
+    def slug(heading):
+        text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading.strip())
+        text = text.replace("`", "").replace("*", "")
+        text = re.sub(r"[^\w\- ]", "", text.lower())
+        return text.replace(" ", "-")
+
+    @classmethod
+    def anchors(cls, path):
+        seen, out, fenced = {}, set(), False
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.lstrip().startswith(("```", "~~~")):
+                    fenced = not fenced
+                    continue
+                m = None if fenced else re.match(r"#{1,6}\s+(.*?)\s*#*\s*$", line)
+                if m:
+                    s = cls.slug(m.group(1))
+                    n = seen.get(s, 0)
+                    seen[s] = n + 1
+                    out.add(s if n == 0 else "%s-%d" % (s, n))
+                out.update(re.findall(r'<a (?:name|id)="([^"]+)"', line))
+        return out
+
+    @staticmethod
+    def links(path):
+        text, fenced, out = "", False, []
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                if line.lstrip().startswith(("```", "~~~")):
+                    fenced = not fenced
+                    continue
+                if not fenced:
+                    line = re.sub(r"`[^`]*`", "", line)
+                    out += re.findall(r"\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)", line)
+                    m = re.match(r"\s*\[[^\]]+\]:\s*(\S+)", line)
+                    if m:
+                        out.append(m.group(1))
+        return out
+
+    def test_every_relative_link_and_anchor_in_the_bundled_pages_resolves(self):
+        with tempfile.TemporaryDirectory() as d:
+            made = subprocess.run(["make", "build-toolkit", "TOOLKIT_DIR=" + os.path.join(d, "out", "toolkit")], cwd=ROOT,
+                                  capture_output=True, text=True)
+            self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+            root = os.path.join(d, "out", "toolkit")
+            pages = []
+            for base, dirs, files in os.walk(root):
+                parts = os.path.relpath(base, root).split(os.sep)
+                if "CheckThat" in parts or "events" in parts or "clients" in parts or "recordings" in parts or "ctprobe" in parts:
+                    continue
+                pages += [os.path.join(base, n) for n in files if n.endswith(".md")]
+            rels = {os.path.relpath(p, root) for p in pages}
+            for need in ("ct-test-plan/SKILL.md", "ct-verify/SKILL.md", "ct-test-plan/ct/docs/test-plan.md", "ct-test-plan/ct/docs/skills.md",
+                         "ct-test-plan/ct/examples/HelloCT/README.md", "ct-test-plan/ct/tests/manifests/README.md",
+                         "ct-test-plan/ct/openspec/specs/test-plan-format/spec.md"):
+                self.assertIn(need.replace("/", os.sep), rels)
+            broken = []
+            for page in sorted(pages):
+                for link in self.links(page):
+                    if re.match(r"([a-z][a-z0-9+.-]*:|//)", link, re.I):
+                        continue
+                    target, _, frag = link.partition("#")
+                    dest = os.path.normpath(os.path.join(os.path.dirname(page), target)) if target else page
+                    shown = os.path.relpath(page, root)
+                    if not os.path.exists(dest):
+                        broken.append("%s: %s does not exist in the bundle" % (shown, link))
+                    elif frag and dest.endswith(".md") and frag.lower() not in self.anchors(dest):
+                        broken.append("%s: %s has no heading #%s" % (shown, link, frag))
+            self.assertEqual(broken, [])
+
+    def test_slug_follows_the_github_rules(self):
+        self.assertEqual(self.slug("4c. Revise after a run"), "4c-revise-after-a-run")
+        self.assertEqual(self.slug("The `ct test` command, *fast*"), "the-ct-test-command-fast")
+        self.assertEqual(self.slug("Good to know - limits"), "good-to-know---limits")
 
 
 class SVReader(unittest.TestCase):
@@ -3374,14 +3454,41 @@ class GoldenPlans(unittest.TestCase):
                     self.assertIn(sid, steps.get(name, set()), "%s names %s step %s" % (os.path.basename(path), name, sid))
 
 
+CT_DOCS = ("skills/ct-test-plan/SKILL.md", "skills/ct-verify/SKILL.md", "README.md", "docs/getting-started.md", "docs/setup.md",
+           "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md", "docs/addon-tests.md", "docs/authoring-plans.md",
+           "docs/debug-logging.md", "docs/harvesting.md", "docs/skills.md")
+STOP_WORDS = {"is", "in", "and", "runs", "to", "for", "from", "with", "or", "the", "a", "on", "commands"}
+
+
+def ct_mentions(text):
+    """(command, rest of the line) for each way the docs run the tool: ct.py in prose, a code span that starts with ct
+    (or ct.py), and a code block line that starts with ct."""
+    out = [(c, r) for c, r in re.findall(r"ct\.py`? ([a-z][\w-]+)([^`\n]*)", text) if c not in STOP_WORDS]
+    out += re.findall(r"`(?:[\w.~$-]+/)*ct ([a-z][\w-]+)([^`\n]*)`", text)
+    fenced = False
+    for line in text.split("\n"):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        elif fenced:
+            m = re.match(r"\s*(?:\$ |> )?(?:[\w.$~-]+/)*ct ([a-z][\w-]+)(.*)$", line)
+            if m:
+                out.append(m.groups())
+    return out
+
+
 class SkillText(unittest.TestCase):
-    def test_every_ct_py_command_the_skills_and_docs_name_exists(self):
+    def test_every_ct_command_the_skills_and_docs_name_exists(self):
         with open(os.path.join(ROOT, "tools", "ct.py"), encoding="utf-8") as f:
             real = set(re.findall(r'sub\.add_parser\("([\w-]+)"', f.read()))
-        for path in ("skills/ct-test-plan/SKILL.md", "skills/ct-verify/SKILL.md", "docs/skills.md", "docs/adopting.md", "docs/authoring-plans.md"):
+        for path in CT_DOCS:
             with open(os.path.join(ROOT, path), encoding="utf-8") as f:
-                named = set(re.findall(r"ct\.py`? ([a-z][\w-]+)", f.read())) - {"is", "in", "and", "runs", "to", "for", "from", "with", "or", "the", "a", "on"}
+                named = {c for c, _ in ct_mentions(f.read())}
             self.assertEqual(sorted(named - real), [], path)
+
+    def test_the_mention_finder_reads_prose_spans_and_code_blocks(self):
+        text = ("Run ct.py status now. Or `ct test X --addons a` or `$CT/tools/ct offline p`; `/ct log` is a slash command.\n"
+                "```\n$ ct validate p.yaml\n  ct.py report --x\nnot ct bogus\n```\nct outside\n")
+        self.assertEqual(sorted(c for c, _ in ct_mentions(text)), ["offline", "report", "status", "test", "validate"])
 
 
 class SkillSplit(unittest.TestCase):
@@ -3410,7 +3517,7 @@ class ReviseMode(unittest.TestCase):
 
 
 class SkillFlags(unittest.TestCase):
-    DOCS = ("skills/ct-test-plan/SKILL.md", "skills/ct-verify/SKILL.md", "docs/skills.md", "docs/adopting.md", "docs/authoring-plans.md", "README.md")
+    DOCS = CT_DOCS
 
     def flags(self):
         with open(os.path.join(ROOT, "tools", "ct.py"), encoding="utf-8") as f:
@@ -3427,11 +3534,11 @@ class SkillFlags(unittest.TestCase):
         for path in self.DOCS:
             with open(os.path.join(ROOT, path), encoding="utf-8") as f:
                 text = f.read()
-            for cmd, rest in re.findall(r"ct\.py `?([a-z][\w-]+)([^`\n]*)", text):
+            for cmd, rest in ct_mentions(text):
                 if cmd not in real:
                     continue
                 for flag in re.findall(r"(--[a-z][\w-]*)", rest):
-                    self.assertIn(flag, real[cmd], "%s: ct.py %s names %s" % (path, cmd, flag))
+                    self.assertIn(flag, real[cmd], "%s: ct %s names %s" % (path, cmd, flag))
 
 
 class CardMoveWarning(unittest.TestCase):
@@ -3867,6 +3974,12 @@ class ReadmeSkills(unittest.TestCase):
         for needle in ("make install-skill", "SKILL_DIR=~/.codex/skills", "~/.claude/skills", "ct-test-plan", "ct-verify", "luajit",
                        "<name>.<role>.yaml", "outside the checkout"):
             self.assertIn(needle, text)
+
+
+    def test_the_command_checks_cover_the_readme_and_every_author_doc(self):
+        for path in ("README.md", "docs/getting-started.md", "docs/setup.md", "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md",
+                     "docs/addon-tests.md", "docs/authoring-plans.md", "docs/debug-logging.md", "docs/harvesting.md", "docs/skills.md"):
+            self.assertIn(path, CT_DOCS)
 
 
 class VerifyFixture(unittest.TestCase):
