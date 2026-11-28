@@ -39,7 +39,7 @@ end
 
 function Adapter.Env()
     local env = {}
-    for _, name in ipairs({ "GetBuildInfo", "UnitName", "GetRealmName", "GetNormalizedRealmName", "UnitFullName", "time", "date", "GetMoney" }) do
+    for _, name in ipairs({ "GetBuildInfo", "UnitName", "GetRealmName", "GetNormalizedRealmName", "UnitFullName", "time", "date", "GetMoney", "GetGuildInfo", "GetLocale" }) do
         env[name] = function(...) return call(name, ...) end
     end
     -- Reads for the state probes (#67). Model asks for these names, so the client's spelling of each function stays here.
@@ -72,7 +72,7 @@ function Adapter.Env()
         return loaded and true or false
     end
     -- Reads for the client census (Model/Census.lua); the functions are below.
-    for _, name in ipairs({ "After", "Clock", "CensusNextKey", "CensusType", "CensusOpen", "CensusMember", "CensusWidget", "CensusWidgetKinds", "LoadedAddons", "SlashOwner" }) do
+    for _, name in ipairs({ "After", "Clock", "CensusNextKey", "CensusType", "CensusOpen", "CensusMember", "CensusEnumOpen", "CensusEnumMember", "CensusOpenPath", "CensusFrame", "CensusScripts", "CensusTemplates", "CensusWidget", "CensusWidgetKinds", "LoadedAddons", "SlashOwner" }) do
         env[name] = function(...) return Adapter[name](...) end
     end
     return setmetatable(env, { __index = _G })
@@ -200,6 +200,7 @@ function Adapter.SlashOwner(cmd)
 end
 -- The Lua type of one global, or nil when it is gone. The second value is false for a name an addon defined
 -- (issecurevariable), true for one the game defined, and nil when the client cannot tell.
+-- The third value is the global itself when it is a number, a boolean or a string (a value the census may keep), else nil.
 function Adapter.CensusType(name)
     local ok, v = pcall(rawget, _G, name)
     if not ok or v == nil then return nil end
@@ -208,7 +209,8 @@ function Adapter.CensusType(name)
         local ok2, s = pcall(_G.issecurevariable, name)
         if ok2 and type(s) == "boolean" then secure = s end
     end
-    return type(v), secure
+    local tv = type(v)
+    return tv, secure, (tv == "number" or tv == "boolean" or tv == "string") and v or nil
 end
 -- The member check of a table: issecurevariable(table, key), when this client accepts a table; nil when it does not.
 local function memberCheck()
@@ -224,29 +226,96 @@ local function memberCheck()
 end
 -- Opens a table global for member reads: a handle, whether it is a frame (its [0] is the userdata) and whether addon
 -- members can be told apart. The handle is nil when the global is not a table or cannot be read, or is a frame.
+-- A table whose entries live in its metatable's __index table (Blizzard's SlashCmdList and ChatTypeInfo: the list is
+-- wiped and read through __index) is read through that table instead; the fourth value is then true. Only rawget,
+-- next and getmetatable touch it, so no metamethod runs.
+local function proxied(t)
+    local okn, first = pcall(next, t)
+    if not okn or first ~= nil then return nil end
+    local okm, mt = pcall(getmetatable, t)
+    if not okm or type(mt) ~= "table" then return nil end
+    local oki, index = pcall(rawget, mt, "__index")
+    if oki and type(index) == "table" then return index end
+end
 function Adapter.CensusOpen(name)
     local ok, t = pcall(rawget, _G, name)
     if not ok or type(t) ~= "table" then return nil end
     local okz, zero = pcall(rawget, t, 0)
     if okz and type(zero) == "userdata" then return nil, true end
     local check = memberCheck()
+    local index = proxied(t)
+    if index then return { t = index, check = check }, false, check ~= nil, true end
     return { t = t, check = check }, false, check ~= nil
+end
+-- Opens the table at _G[name][key] (one level below a table global) for member reads, as CensusOpen does. Returns nil
+-- for a value that is not a table, cannot be read, or is a frame (the second value is then true).
+function Adapter.CensusOpenPath(name, key)
+    local ok, t = pcall(function() return rawget(rawget(_G, name), key) end)
+    if not ok or type(t) ~= "table" then return nil end
+    local okz, zero = pcall(rawget, t, 0)
+    if okz and type(zero) == "userdata" then return nil, true end
+    return { t = proxied(t) or t, check = memberCheck() }
 end
 -- One member of an opened table: the key after cursor, as ok, key, type, keep, unknown. ok is false when next fails;
 -- key is nil at the end. keep is false for a member an addon added. unknown is true when the member check gave no
 -- answer for this key (the member is kept). Only next touches the table, so no __index runs.
+-- The sixth value is the member itself when it is a number, a boolean or a string, else nil.
 function Adapter.CensusMember(h, cursor)
     local ok, k, v = pcall(next, h.t, cursor)
     if not ok then return false end
     if k == nil then return true end
-    if not h.check then return true, k, type(v), true, false end
+    local tv = type(v)
+    local scalar = (tv == "number" or tv == "boolean" or tv == "string") and v or nil
+    if not h.check then return true, k, tv, true, false, scalar end
     local s = h.check(h.t, k)
-    return true, k, type(v), s ~= false, s == nil
+    return true, k, tv, s ~= false, s == nil, scalar
+end
+-- One named frame: { kind, protected, keys }, or { forbidden = true } for a forbidden frame (any call but IsForbidden
+-- raises), or nil when the global is not a frame. keys are its child keys (string keys whose value is a frame or
+-- region), at most 40, from at most 200 members. GetObjectType and IsProtected only read.
+function Adapter.CensusFrame(name)
+    local ok, f = pcall(rawget, _G, name)
+    if not ok or type(f) ~= "table" then return nil end
+    local okz, zero = pcall(rawget, f, 0)
+    if not okz or type(zero) ~= "userdata" then return nil end
+    local okf, forbidden = pcall(function() return f:IsForbidden() end)
+    if okf and forbidden then return { forbidden = true } end
+    local okk, kind = pcall(function() return f:GetObjectType() end)
+    if not okk or type(kind) ~= "string" then return nil end
+    local okp, protected = pcall(function() return f:IsProtected() end)
+    local keys, seen = {}, 0
+    pcall(function()
+        for k, v in next, f do
+            seen = seen + 1
+            if seen > 200 or #keys >= 40 then break end
+            if type(k) == "string" and type(v) == "table" and type(rawget(v, 0)) == "userdata" then keys[#keys + 1] = k end
+        end
+    end)
+    return { kind = kind, protected = okp and protected and true or nil, keys = keys[1] and keys or nil }
+end
+-- Opens one enum, Enum[name], for value reads: a handle, or nil when Enum or the enum is not a table or cannot be read.
+function Adapter.CensusEnumOpen(name)
+    local ok, e = pcall(rawget, _G, "Enum")
+    if not ok or type(e) ~= "table" then return nil end
+    local ok2, t = pcall(rawget, e, name)
+    if not ok2 or type(t) ~= "table" then return nil end
+    return { t = t, check = memberCheck() }
+end
+-- One value of an opened enum: ok, key, the value when it is a number (else nil), keep. As CensusMember, only next
+-- touches the table, and keep is false for a key an addon added.
+function Adapter.CensusEnumMember(h, cursor)
+    local ok, k, v = pcall(next, h.t, cursor)
+    if not ok then return false end
+    if k == nil then return true end
+    local keep = true
+    if h.check then keep = h.check(h.t, k) ~= false end
+    return true, k, type(v) == "number" and v or nil, keep
 end
 -- The widget types the census samples.
 function Adapter.CensusWidgetKinds()
     return { "Frame", "Button", "CheckButton", "EditBox", "ScrollFrame", "Slider", "StatusBar", "Cooldown", "Model", "MessageFrame",
-        "ScrollingMessageFrame", "SimpleHTML", "ColorSelect", "GameTooltip", "FontString", "Texture" }
+        "ScrollingMessageFrame", "SimpleHTML", "ColorSelect", "GameTooltip", "FontString", "Texture",
+        "Font", "AnimationGroup", "Animation", "Line", "MaskTexture", "PlayerModel", "DressUpModel", "ModelScene" }
 end
 -- Hidden sample frames with no name, kept for the session: a frame cannot be freed.
 local samples
@@ -256,9 +325,17 @@ function Adapter.CensusWidget(kind)
     local ok, obj = pcall(function()
         if samples[kind] then return samples[kind] end
         local made
-        if kind == "FontString" or kind == "Texture" then
+        local REGION = { FontString = "CreateFontString", Texture = "CreateTexture", Line = "CreateLine", MaskTexture = "CreateMaskTexture",
+            AnimationGroup = "CreateAnimationGroup" }
+        if REGION[kind] then
             samples.Frame = samples.Frame or _G.CreateFrame("Frame", nil, _G.UIParent)
-            made = kind == "FontString" and samples.Frame:CreateFontString() or samples.Frame:CreateTexture()
+            made = samples.Frame[REGION[kind]](samples.Frame)
+        elseif kind == "Animation" then
+            samples.Frame = samples.Frame or _G.CreateFrame("Frame", nil, _G.UIParent)
+            samples.AnimationGroup = samples.AnimationGroup or samples.Frame:CreateAnimationGroup()
+            made = samples.AnimationGroup:CreateAnimation()
+        elseif kind == "Font" then
+            made = _G.CreateFont("CheckThatCensusFont")
         else
             made = _G.CreateFrame(kind, nil, _G.UIParent)
             made:Hide()
@@ -275,6 +352,39 @@ function Adapter.CensusWidget(kind)
         for k, v in next, index do if type(k) == "string" and type(v) == "function" then methods[#methods + 1] = k end end
     end)
     return ok and methods or nil
+end
+-- The script handlers a widget type has, from a closed list of the names Blizzard's UI.xsd defines (HasScript only reads).
+local SCRIPTS = { "OnLoad", "OnShow", "OnHide", "OnEvent", "OnUpdate", "OnSizeChanged", "OnAttributeChanged", "OnEnter", "OnLeave",
+    "OnMouseDown", "OnMouseUp", "OnMouseWheel", "OnDragStart", "OnDragStop", "OnReceiveDrag", "OnClick", "OnDoubleClick", "PreClick",
+    "PostClick", "OnValueChanged", "OnMinMaxChanged", "OnTextChanged", "OnTextSet", "OnChar", "OnCharComposition", "OnKeyDown", "OnKeyUp",
+    "OnGamePadButtonDown", "OnGamePadButtonUp", "OnGamePadStick", "OnEnterPressed", "OnEscapePressed", "OnSpacePressed", "OnTabPressed",
+    "OnArrowPressed", "OnEditFocusGained", "OnEditFocusLost", "OnInputLanguageChanged", "OnCursorChanged", "OnHyperlinkClick",
+    "OnHyperlinkEnter", "OnHyperlinkLeave", "OnMessageScrollChanged", "OnVerticalScroll", "OnHorizontalScroll", "OnScrollRangeChanged",
+    "OnTooltipSetItem", "OnTooltipSetUnit", "OnTooltipSetSpell", "OnTooltipSetQuest", "OnTooltipSetAchievement", "OnTooltipSetFramestack",
+    "OnTooltipSetEquipmentSet", "OnTooltipSetDefaultAnchor", "OnTooltipCleared", "OnTooltipAddMoney", "OnCooldownDone", "OnColorSelect",
+    "OnModelLoaded", "OnAnimFinished", "OnAnimStarted", "OnDressModel", "OnUpdateModel", "OnPlay", "OnPause", "OnStop", "OnFinished",
+    "OnLoop", "OnExternalLink", "OnButtonUpdate", "OnError", "OnMovieFinished", "OnMovieShowSubtitle", "OnMovieHideSubtitle" }
+function Adapter.CensusScripts(kind)
+    local obj = samples and samples[kind]
+    if type(obj) ~= "table" then return nil end
+    local list = {}
+    for _, n in ipairs(SCRIPTS) do
+        local ok, has = pcall(function() return obj:HasScript(n) end)
+        if ok and has then list[#list + 1] = n end
+    end
+    return list
+end
+-- The XML templates the client defines: a list of { name, type }, or nil when C_XMLUtil cannot list them. Nothing is created.
+function Adapter.CensusTemplates()
+    local x = _G.C_XMLUtil
+    if type(x) ~= "table" or type(x.GetTemplates) ~= "function" then return nil end
+    local ok, list = pcall(x.GetTemplates)
+    if not ok or type(list) ~= "table" then return nil end
+    local out = {}
+    for _, t in ipairs(list) do
+        if type(t) == "table" and type(t.name) == "string" then out[#out + 1] = { name = t.name, type = type(t.type) == "string" and t.type or nil } end
+    end
+    return out
 end
 -- The folder names of the loaded addons, or nil when the client cannot list them.
 function Adapter.LoadedAddons()

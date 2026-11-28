@@ -9,6 +9,15 @@ ns.Census = Census
 Census.BUDGET_MS = 8     -- time for one frame when the client has a clock
 Census.BUDGET_READS = 250 -- reads of the game for one frame when it has not
 Census.MEMBER_CAP = 2000 -- members read from one table; a larger table is cut and reported
+Census.ENUM_CAP = 10000  -- members read from Enum itself (Forever has about 1900 enums; the cap leaves room for later patches)
+Census.NESTED_CAP = 20000 -- second-level tables read (Forever has about 1500)
+Census.STRING_LEN = 2000  -- a longer game string is left out
+Census.FIELD_LEN = 500    -- a longer string member is left out
+Census.CHUNK = 400        -- packed entries in one saved string: the saved file stays far below Lua's limit of distinct constants
+-- Packed lists: "name" .. SEP .. "value" .. END for each entry. A value holding either byte is left out.
+Census.SEP, Census.END = "\31", "\30"
+-- Lua's own tables the game provides, read for their member names (the game adds wipe, split, trim and the like).
+local LUA_LIBS = { string = true, table = true, math = true, bit = true, coroutine = true }
 
 local db, env, state
 
@@ -35,6 +44,35 @@ end
 local function wanted(name) return name:find("^%u") ~= nil end
 
 local function identifier(k) return type(k) == "string" and k:find("^[%a_][%w_]*$") ~= nil end
+
+-- A member key the census keeps: a plain identifier as it is, a whole number as "#<n>" (ITEM_QUALITY_COLORS[0] is "#0").
+local function memberKey(k)
+    if identifier(k) then return k end
+    if type(k) == "number" and k % 1 == 0 and k >= -1000000 and k <= 1000000 then return "#" .. k end
+end
+
+-- Whether a text names the player, the realm or the guild: such a value is session data, never game data.
+local function private(s, v)
+    local low = v:lower()
+    for _, w in ipairs(s.private) do if low:find(w, 1, true) then return true end end
+    return false
+end
+
+-- A string the census may keep: not too long, no packing byte, nothing private.
+local function keepText(s, v, cap)
+    return #v <= cap and not v:find(Census.SEP, 1, true) and not v:find(Census.END, 1, true) and not private(s, v)
+end
+
+-- Adds one entry to a packed list (s[field] holds the finished chunks, s[field .. "Buf"] the open one).
+local function pack(s, field, name, value)
+    local buf = s[field .. "Buf"]
+    buf[#buf + 1] = name .. Census.SEP .. value .. Census.END
+    if #buf >= Census.CHUNK then s[field][#s[field] + 1] = table.concat(buf); s[field .. "Buf"] = {} end
+end
+local function flush(s, field)
+    local buf = s[field .. "Buf"]
+    if #buf > 0 then s[field][#s[field] + 1] = table.concat(buf); s[field .. "Buf"] = {} end
+end
 
 -- A timer belongs to the walk that made it: when that walk has ended (or another one began), it does nothing.
 -- Returns false when the client cannot schedule (no timers): the caller then works in one pass.
@@ -65,10 +103,27 @@ local function finish()
     local nTables, nWidgets = 0, 0
     for _ in pairs(s.tables) do nTables = nTables + 1 end
     for _ in pairs(s.widgets) do nWidgets = nWidgets + 1 end
+    flush(s, "strings"); flush(s, "templates")
+    local function some(t) return next(t) and t or nil end
+    local nValues, nFields, nNested, nFrames = 0, 0, 0, 0
+    for _ in pairs(s.values) do nValues = nValues + 1 end
+    for _ in pairs(s.fields) do nFields = nFields + 1 end
+    for _ in pairs(s.nested) do nNested = nNested + 1 end
+    for _ in pairs(s.frames) do nFrames = nFrames + 1 end
     db.census = { build = s.build, interface = s.toc, date = s.date, addons = env.LoadedAddons and env.LoadedAddons() or nil,
         globals = s.globals, insecure = s.insecure, tables = s.tables, widgets = s.widgets, unavailable = s.unavailable,
-        truncated = #s.truncated > 0 and s.truncated or nil, unfiltered = s.unfiltered or nil }
+        truncated = #s.truncated > 0 and s.truncated or nil, unfiltered = s.unfiltered or nil, enums = some(s.enums),
+        -- Added for the complete fake client (rev 2): readers that do not know a key ignore it.
+        rev = 2, locale = env.GetLocale and env.GetLocale() or nil, values = some(s.values), strings = some(s.strings),
+        keyed = some(s.keyed), fields = some(s.fields), nested = some(s.nested), insecureMembers = some(s.insecureMembers),
+        proxies = s.proxies[1] and s.proxies or nil, frames = some(s.frames), scripts = some(s.scripts),
+        templates = s.templates[1] and s.templates or nil, skipped = s.skipped[1] and s.skipped or nil }
     state = nil
+    local nEnums = 0
+    for _ in pairs(s.enums) do nEnums = nEnums + 1 end
+    log(("enums %d with %d values"):format(nEnums, s.nEnumValues))
+    log(("values %d strings %d fields %d nested %d frames %d templates %d skipped %d"):format(nValues, s.nStrings, nFields, nNested,
+        nFrames, s.nTemplates, #s.skipped))
     log(("done %s %d globals %d tables %d widget types %d addon%s"):format(s.build, s.nGlobals, nTables, nWidgets, s.nAddon,
         s.unfiltered and " unfiltered" or ""))
     if s.onDone then s.onDone() end
@@ -79,6 +134,8 @@ local function closeTable(cur)
     if cur.filtered ~= true or cur.unknown then s.unfiltered = true end
     if cur.truncated then s.truncated[#s.truncated + 1] = cur.name end
     if cur.any then s.tables[cur.name] = cur.out end
+    if cur.anyVal then s.fields[cur.name] = cur.vals end
+    if cur.anyKeyed then s.keyed[cur.name] = cur.keyed end
     s.cur = nil
 end
 
@@ -97,51 +154,144 @@ local function step()
         if not name then
             s.i, s.phase = 0, "scan"
         else
-            local t, secure = env.CensusType(name)
+            local t, secure, v = env.CensusType(name)
             if t and secure == false then
                 s.nAddon = s.nAddon + 1 -- last written by addon code: kept apart, members not walked
                 s.insecure[name] = t
             elseif t then
                 if secure == nil then s.unfiltered = true end -- the client cannot tell the game's names from an addon's
                 s.globals[name] = t; s.nGlobals = s.nGlobals + 1
+                -- The values of the game's constants: numbers and booleans, and the game's strings (upper-case names).
+                if (t == "number" or t == "boolean") and v ~= nil then s.values[name] = v
+                elseif t == "string" and type(v) == "string" and name:find("^%u") and keepText(s, v, Census.STRING_LEN) then
+                    pack(s, "strings", name, v); s.nStrings = s.nStrings + 1
+                end
             end
         end
     elseif s.phase == "scan" then
         s.i = s.i + 1
         local n = s.names[s.i]
         if not n then s.i, s.phase = 0, "tables"
-        elseif s.globals[n] == "table" and wanted(n) then s.candidates[#s.candidates + 1] = n end
+        elseif s.globals[n] == "table" and (wanted(n) or LUA_LIBS[n]) then s.candidates[#s.candidates + 1] = n end
     elseif s.phase == "tables" then
         local cur = s.cur
         if not cur then
             s.i = s.i + 1
             local name = s.candidates[s.i]
-            if not name then s.i, s.phase = 0, "widgets"; return true end
-            local h, isFrame, filtered = env.CensusOpen(name)
-            if h and not isFrame then s.cur = { name = name, h = h, filtered = filtered, out = {}, n = 0 } end
+            if not name then s.i, s.phase = 0, "nested"; return true end
+            local h, isFrame, filtered, proxy = env.CensusOpen(name)
+            if isFrame then s.frameNames[#s.frameNames + 1] = name
+            elseif h then
+                s.cur = { name = name, h = h, filtered = filtered, out = {}, n = 0, vals = {}, keyed = {} }
+                if proxy then s.proxies[#s.proxies + 1] = name end
+            else s.skipped[#s.skipped + 1] = name .. ": unreadable" end
         else
-            local ok, k, t, keep, unknown = env.CensusMember(cur.h, cur.cursor)
-            if not ok then s.cur = nil -- the table changed under the walk: it is left out
+            local ok, k, t, keep, unknown, v = env.CensusMember(cur.h, cur.cursor)
+            if not ok then s.skipped[#s.skipped + 1] = cur.name .. ": changed during the walk"; s.cur = nil -- it is left out
             elseif k == nil then closeTable(cur)
-            elseif cur.n >= Census.MEMBER_CAP then cur.truncated = true; closeTable(cur)
+            elseif cur.n >= (cur.name == "Enum" and Census.ENUM_CAP or Census.MEMBER_CAP) then cur.truncated = true; closeTable(cur)
             else
                 cur.n, cur.cursor = cur.n + 1, k
                 if unknown then cur.unknown = true end -- an answer is missing for a real key: this table is unfiltered
                 if keep and identifier(k) and type(t) == "string" then cur.out[k] = t; cur.any = true end
+                local key = memberKey(k)
+                if key and not keep and t == "function" then s.insecureMembers[cur.name .. "." .. key] = t -- an addon replaced it (#289)
+                elseif key and keep then
+                    if key ~= k then cur.keyed[key] = t; cur.anyKeyed = true end -- a number key: its type, apart from tables
+                    if v ~= nil and (type(v) ~= "string" or keepText(s, v, Census.FIELD_LEN)) then cur.vals[key] = v; cur.anyVal = true end
+                    if t == "table" and cur.name ~= "Enum" and #s.nestedQueue < Census.NESTED_CAP then
+                        s.nestedQueue[#s.nestedQueue + 1] = { cur.name, k, cur.name .. "." .. key }
+                    end
+                end
             end
+        end
+    elseif s.phase == "nested" then
+        -- One level below each table: the member types and values of _G[name][key] (Constants.*, RAID_CLASS_COLORS.*).
+        local cur = s.nestCur
+        if not cur then
+            s.i = s.i + 1
+            local q = s.nestedQueue[s.i]
+            if not q then
+                -- The enums phase reads each enum the game made (a table member of the kept Enum) for its number values.
+                s.i, s.phase, s.enumNames = 0, "enums", {}
+                if env.CensusEnumOpen then for k, t in pairs(s.tables.Enum or {}) do if t == "table" then s.enumNames[#s.enumNames + 1] = k end end end
+                return true
+            end
+            local h, isFrame = env.CensusOpenPath(q[1], q[2])
+            if h then s.nestCur = { path = q[3], h = h, out = {}, vals = {}, n = 0 }
+            elseif not isFrame then s.skipped[#s.skipped + 1] = q[3] .. ": unreadable" end
+        else
+            local ok, k, t, keep, _, v = env.CensusMember(cur.h, cur.cursor)
+            if not ok then s.skipped[#s.skipped + 1] = cur.path .. ": changed during the walk"; s.nestCur = nil
+            elseif k == nil or cur.n >= Census.MEMBER_CAP then
+                if k ~= nil then s.truncated[#s.truncated + 1] = cur.path end
+                if cur.any then s.nested[cur.path] = cur.out end
+                if cur.anyVal then s.fields[cur.path] = cur.vals end
+                s.nestCur = nil
+            else
+                cur.n, cur.cursor = cur.n + 1, k
+                local key = memberKey(k)
+                if key and keep then
+                    cur.out[key] = t; cur.any = true
+                    if v ~= nil and (type(v) ~= "string" or keepText(s, v, Census.FIELD_LEN)) then cur.vals[key] = v; cur.anyVal = true end
+                end
+            end
+        end
+    elseif s.phase == "enums" then
+        local cur = s.enumCur
+        if not cur then
+            s.i = s.i + 1
+            local name = s.enumNames[s.i]
+            if not name then s.i, s.phase = 0, "frames"; return true end
+            local h = env.CensusEnumOpen(name)
+            if h then s.enumCur = { name = name, h = h, out = {}, n = 0 } end
+        else
+            local ok, k, v, keep = env.CensusEnumMember(cur.h, cur.cursor)
+            if not ok then s.enumCur = nil -- the enum changed under the walk: it is left out
+            elseif k == nil or cur.n >= Census.MEMBER_CAP then
+                if k ~= nil then s.truncated[#s.truncated + 1] = "Enum." .. cur.name end
+                if cur.any then s.enums[cur.name] = cur.out; s.nEnumValues = s.nEnumValues + cur.n2 end
+                s.enumCur = nil
+            else
+                cur.n, cur.cursor = cur.n + 1, k
+                -- Only a number under a plain name the game wrote: an enum value. Anything else is left out.
+                if keep and identifier(k) and type(v) == "number" then cur.out[k] = v; cur.any = true; cur.n2 = (cur.n2 or 0) + 1 end
+            end
+        end
+    elseif s.phase == "frames" then
+        -- Each named frame the game made: "<kind>", then ",protected", then ";" and its child keys joined by ",".
+        s.i = s.i + 1
+        local name = s.frameNames[s.i]
+        if not name then s.i, s.phase = 0, "widgets"; return true end
+        local f = env.CensusFrame and env.CensusFrame(name)
+        if f and f.forbidden then s.frames[name] = "forbidden"
+        elseif f and identifier(f.kind) then
+            local keys = {}
+            for _, k in ipairs(f.keys or {}) do if identifier(k) then keys[#keys + 1] = k end end
+            s.frames[name] = f.kind .. (f.protected and ",protected" or "") .. (keys[1] and ";" .. table.concat(keys, ",") or "")
         end
     elseif s.phase == "widgets" then
         s.i = s.i + 1
         local kind = s.kinds[s.i]
-        if not kind then return false end
+        if not kind then s.phase = "templates"; return true end
         local methods = env.CensusWidget(kind)
         if methods then
             local list = {}
             for _, m in ipairs(methods) do if identifier(m) then list[#list + 1] = m end end
             s.widgets[kind] = list
+            local scripts = env.CensusScripts and env.CensusScripts(kind)
+            if scripts and scripts[1] then s.scripts[kind] = scripts end
         else
             s.unavailable[#s.unavailable + 1] = kind
         end
+    elseif s.phase == "templates" then
+        -- The XML template names and types, in one read; nothing is created.
+        for _, t in ipairs(env.CensusTemplates and env.CensusTemplates() or {}) do
+            if keepText(s, t.name, 200) and (t.type == nil or keepText(s, t.type, 100)) then
+                pack(s, "templates", t.name, t.type or ""); s.nTemplates = s.nTemplates + 1
+            end
+        end
+        return false
     end
     return true
 end
@@ -179,13 +329,27 @@ function Census.Resume()
     if state and state.paused then Census.Tick() end
 end
 
+-- The player's name, realm and guild, lower case: a value that holds one is left out of the census.
+local function privateWords()
+    local words = {}
+    local function add(w) if type(w) == "string" and #w >= 3 then words[#words + 1] = w:lower() end end
+    if env.UnitName then add((env.UnitName("player"))) end
+    if env.GetRealmName then add(env.GetRealmName()) end
+    if env.GetNormalizedRealmName then add(env.GetNormalizedRealmName()) end
+    if env.GetGuildInfo then add((env.GetGuildInfo("player"))) end
+    return words
+end
+
 -- Returns "started", "busy" or "combat". onDone() runs when the walk completes; onFail() when it cannot go on.
 function Census.Start(onDone, onFail)
     if state then return "busy" end
     if env.InCombatLockdown() then return "combat" end
     local build, toc = buildKey()
     state = { phase = "keys", build = build, toc = toc, date = env.date and env.date("%Y-%m-%d") or nil, onDone = onDone, onFail = onFail, names = {}, candidates = {},
-        globals = {}, insecure = {}, tables = {}, widgets = {}, unavailable = {}, truncated = {}, nGlobals = 0, nAddon = 0,
+        globals = {}, insecure = {}, tables = {}, widgets = {}, unavailable = {}, truncated = {}, nGlobals = 0, nAddon = 0, enums = {}, nEnumValues = 0,
+        values = {}, strings = {}, stringsBuf = {}, nStrings = 0, templates = {}, templatesBuf = {}, nTemplates = 0, fields = {}, keyed = {},
+        nested = {}, nestedQueue = {}, insecureMembers = {}, proxies = {}, frameNames = {}, frames = {}, scripts = {}, skipped = {},
+        private = privateWords(),
         kinds = env.CensusWidgetKinds() or {} } -- a type CreateFrame refuses goes to "unavailable"
     log("started " .. build)
     if not schedule(0) then state.sync = true; Census.Tick() end

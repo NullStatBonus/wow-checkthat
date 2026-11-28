@@ -165,6 +165,44 @@ test("a member check that works on a probe and fails on the real table reports u
     _G.CensusOdd, _G.issecurevariable = nil, isv
 end)
 
+test("census rev 2 reads: scalar values, proxy tables, a second level, frames, scripts and templates", function()
+    -- A global's value comes with its type when it is a number, a boolean or a string.
+    H.stub(_G, "CT_TEST_NUM", 7); H.stub(_G, "CT_TEST_TEXT", "hi"); H.stub(_G, "CT_TEST_TAB", { a = 1 })
+    T.eq(select(3, A.CensusType("CT_TEST_NUM")), 7); T.eq(select(3, A.CensusType("CT_TEST_TEXT")), "hi")
+    T.eq(select(3, A.CensusType("CT_TEST_TAB")), nil, "a table has no value")
+    -- A table whose entries live in its metatable's __index table is read through it, and says so.
+    local index = { HELP = function() end }
+    H.stub(_G, "CT_TEST_PROXY", setmetatable({}, { __index = index }))
+    local h, isFrame, _, proxy = A.CensusOpen("CT_TEST_PROXY")
+    T.eq(isFrame, false); T.eq(proxy, true)
+    local ok, k, t, _, _, v = A.CensusMember(h, nil)
+    T.eq(ok, true); T.eq(k, "HELP"); T.eq(t, "function"); T.eq(v, nil)
+    T.eq(select(4, A.CensusOpen("CT_TEST_TAB")), nil, "a plain table is no proxy")
+    local _, _, _, _, _, one = A.CensusMember(A.CensusOpen("CT_TEST_TAB"), nil)
+    T.eq(one, 1, "a member's value comes with it")
+    -- One level down.
+    H.stub(_G, "CT_TEST_DEEP", { inner = { r = 0.5 }, frame = { [0] = newproxy() }, n = 3 })
+    local hp = A.CensusOpenPath("CT_TEST_DEEP", "inner")
+    T.eq(select(6, A.CensusMember(hp, nil)), 0.5)
+    T.eq(select(2, A.CensusOpenPath("CT_TEST_DEEP", "frame")), true, "a frame is not opened")
+    T.eq(A.CensusOpenPath("CT_TEST_DEEP", "n"), nil); T.eq(A.CensusOpenPath("CT_TEST_NONE", "x"), nil)
+    -- A named frame: kind, protected flag and child keys; a forbidden frame is only named.
+    local child = { [0] = newproxy() }
+    local methods = { IsForbidden = function() return false end, GetObjectType = function() return "Button" end, IsProtected = function() return true end }
+    H.stub(_G, "CT_TEST_FRAME", setmetatable({ [0] = newproxy(), Icon = child, label = "text" }, { __index = methods }))
+    T.same(A.CensusFrame("CT_TEST_FRAME"), { kind = "Button", protected = true, keys = { "Icon" } }, "frame differs")
+    H.stub(_G, "CT_TEST_FORBIDDEN", setmetatable({ [0] = newproxy() }, { __index = { IsForbidden = function() return true end,
+        GetObjectType = function() error("forbidden") end } }))
+    T.same(A.CensusFrame("CT_TEST_FORBIDDEN"), { forbidden = true }, "forbidden differs")
+    T.eq(A.CensusFrame("CT_TEST_TAB"), nil, "not a frame")
+    -- Templates come from C_XMLUtil.GetTemplates, and nil when the client cannot list them.
+    H.stub(_G, "C_XMLUtil", { GetTemplates = function() return { { name = "UIPanelButtonTemplate", type = "Button" }, { type = "x" } } end })
+    T.same(A.CensusTemplates(), { { name = "UIPanelButtonTemplate", type = "Button" } }, "templates differ")
+    H.stub(_G, "C_XMLUtil", { GetTemplates = function() error("no") end }); T.eq(A.CensusTemplates(), nil)
+    H.stub(_G, "C_XMLUtil", nil); T.eq(A.CensusTemplates(), nil)
+    T.eq(A.CensusScripts("NoSuchKind"), nil, "no sample frame, no scripts")
+end)
+
 test("After reports whether it scheduled", function()
     local ct = _G.C_Timer
     _G.C_Timer = nil
