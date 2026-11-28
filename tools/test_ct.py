@@ -3142,7 +3142,7 @@ class CliErgonomics(unittest.TestCase):
             env = dict(CT_WTF="", CT_WOW="")
             r = self.cli("doctor", "--tools", "--src", os.path.join(d, "missing"), PATH=path, **env)   # no saved variables: doctor alone exits 1
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            self.assertIn("luajit: " + fake, r.stdout)
+            self.assertIn(os.path.normcase("luajit: " + fake), os.path.normcase(r.stdout))   # Windows may print .EXE
             self.assertNotIn("saved variables", r.stdout.lower())
             self.assertEqual(self.cli("doctor", "--src", os.path.join(d, "missing"), PATH=path, **env).returncode, 1)   # unchanged
             empty = os.path.join(d, "empty"); os.makedirs(empty)
