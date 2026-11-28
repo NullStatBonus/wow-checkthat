@@ -325,6 +325,29 @@
         },
         {
           "if": {
+            "not": {
+              "required": [
+                "level"
+              ],
+              "properties": {
+                "level": {
+                  "minimum": 7
+                }
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                { "required": ["uncachedItems"] },
+                { "required": ["character"] },
+                { "required": ["perCharacter"] }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
             "anyOf": [
               { "required": ["steps"], "properties": { "steps": { "contains": { "required": ["hook"] } } } },
               { "required": ["groups"], "properties": { "groups": { "contains": { "properties": { "steps": { "contains": { "required": ["hook"] } } } } } } }
@@ -367,6 +390,33 @@
         "mockAfterLoad": {
           "type": "boolean"
         },
+        "uncachedItems": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 1 },
+          "description": "Level 7. Item ids with no item data at the start of each group: GetItemInfo and C_Item.GetItemInfo answer nothing for them and ask for the data, C_Item.IsItemDataCachedByID answers false, and the data comes in at the next wait or ctx.advance (GET_ITEM_INFO_RECEIVED, then ITEM_DATA_LOAD_RESULT). Data that came in stays across a reload."
+        },
+        "character": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name"],
+          "description": "Level 7. The character that logs in at the start of each group (default name Tester, realm Realm): UnitName, GetRealmName and GetNormalizedRealmName answer it.",
+          "properties": {
+            "name": { "type": "string", "minLength": 1, "pattern": "^[^-]+$" },
+            "realm": { "type": "string", "minLength": 1 }
+          }
+        },
+        "perCharacter": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "Level 7. What the saved-variables file of other characters holds: Name-Realm mapped to the SavedVariablesPerCharacter globals of that character and their values. The first character's entry goes over savedVariables. A hook's ctx.reload({ character = { name =, realm = } }) logs in as another character: the account variables carry over and the per-character ones come from that character's store.",
+          "propertyNames": { "pattern": "^[^-]+-.+$" },
+          "additionalProperties": {
+            "type": "object",
+            "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+          }
+        },
         "predicts": {
           "type": "object",
           "minProperties": 1,
@@ -380,7 +430,7 @@
         },
         "level": {
           "enum": [1, 2, 3, 4, 5, 6, 7],
-          "description": "Offline level the plan opts in to. No level is level 1, the first fake-client answers. Level 2: GetBuildInfo gives the TOC interface and issecurevariable knows the game names. Level 3: the game's load order (saved variables, ADDON_LOADED, PLAYER_LOGIN, PLAYER_ENTERING_WORLD), reload steps, groups and savedVariables. Level 4: the client's event list (RegisterEvent and event steps) and a virtual clock (GetTime, time, C_Timer) with wait steps. Level 5: the client's real surface (only its game functions, its build, frames with only their type's methods). Level 6: taint of the game's global names (issecurevariable reads a name that addon code replaced as insecure, and it stays so after the original is put back; hooksecurefunc does not taint). Level 7: frames answer as the game's do (GetName, GetParent, GetAttribute, GetScript and the other getters; UnregisterAllEvents, RegisterAllEvents and IsEventRegistered; OnEvent hooks after the handler; OnUpdate on the virtual clock), combat fires PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED, C_AddOns answers from the TOC, and GetTimePreciseSec, debugprofilestop and date follow the virtual clock."
+          "description": "Offline level the plan opts in to. No level is level 1, the first fake-client answers. Level 2: GetBuildInfo gives the TOC interface and issecurevariable knows the game names. Level 3: the game's load order (saved variables, ADDON_LOADED, PLAYER_LOGIN, PLAYER_ENTERING_WORLD), reload steps, groups and savedVariables. Level 4: the client's event list (RegisterEvent and event steps) and a virtual clock (GetTime, time, C_Timer) with wait steps. Level 5: the client's real surface (only its game functions, its build, frames with only their type's methods). Level 6: taint of the game's global names (issecurevariable reads a name that addon code replaced as insecure, and it stays so after the original is put back; hooksecurefunc does not taint). Level 7: frames answer as the game's do (GetName, GetParent, GetAttribute, GetScript and the other getters; UnregisterAllEvents, RegisterAllEvents and IsEventRegistered; OnEvent hooks after the handler; OnUpdate on the virtual clock), combat fires PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED, C_AddOns answers from the TOC, GetTimePreciseSec, debugprofilestop and date follow the virtual clock, StaticPopup_Show shows a dialog frame (StaticPopup1 to StaticPopup4) whose buttons and timeout work, print and chat events reach ChatFrame1 through the message filters, SendChatMessage is recorded, SetAttribute runs OnAttributeChanged, state and attribute drivers read combat and modifier keys, tooltips fill their TextLeftN and TextRightN font strings, the Item mixin waits for item data, and uncachedItems, character and perCharacter are read."
         },
         "savedVariables": {
           "type": "object",

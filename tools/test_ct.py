@@ -958,9 +958,19 @@ class AddonTests(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  forever  tests/test_a_raises.lua: the test file raised", out); self.assertIn("setup broke", out)
         self.assertIn("tests/test_b_empty.lua: the test file registers no test (ct.test)", out)
-        self.assertIn("unknown option mock (mocks, savedVariables, checkThat or clients)", out)
+        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character or perCharacter)", out)
         self.assertIn('checkThat is "early", "late" or "missing", got sometimes', out)
         self.assertIn("test: 10 passed, 4 failed", out, "the other files still ran")
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_the_level_7_options_reach_the_fake_client(self):
+        code, out, _ = self.run_test(self.folder({"tests/test_l7.lua":
+            'local ct = ...\nct.test("level 7 options", { uncachedItems = { 6948 }, character = { name = "Main", realm = "Far" } }, function(ctx)\n'
+            '    ctx.eq(UnitName("player"), "Main", "name"); ctx.eq(GetRealmName(), "Far", "realm")\n'
+            '    ctx.eq(C_Item.IsItemDataCachedByID(6948), false, "uncached"); ctx.advance(0)\n'
+            '    print("hi"); local said = ctx.said(); ctx.eq(said[#said], "hi", "chat")\nend)\n'}), "--name", "level 7 options")
+        self.assertEqual(code, 0, out)
+        self.assertIn("test: 2 passed, 0 failed", out, "both clients")
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_load_failure_and_a_test_files_own_nil_reads(self):
@@ -1271,6 +1281,21 @@ class OfflineBlock(unittest.TestCase):
         for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True), (8, False), (0, False), ("2", False)):
             p = self.plan(lambda o: o.__setitem__("level", lv))
             self.assertEqual(not ct.validate(p), ok, lv)
+
+    def test_the_level_7_keys_need_level_7_and_their_shape(self):
+        def block(level, **keys):
+            def m(o):
+                o["level"] = level
+                o.update(keys)
+            return self.plan(m)
+        good = {"uncachedItems": [6948], "character": {"name": "Main", "realm": "Far Away"}, "perCharacter": {"Alt-Realm": {"AltDB": {"n": 1}}}}
+        self.assertEqual(ct.validate(block(7, **good)), [])
+        for k, v in good.items():
+            self.assertTrue(ct.validate(block(6, **{k: v})), "%s needs level 7" % k)
+            self.assertTrue(ct.validate(block(7, **{k: "x"})), "%s has a shape" % k)
+        for bad in ({"uncachedItems": [0]}, {"uncachedItems": []}, {"character": {"realm": "R"}}, {"character": {"name": "A-B"}},
+                    {"perCharacter": {"NoRealm": {}}}, {"perCharacter": {"Alt-Realm": {"bad name": 1}}}):
+            self.assertTrue(ct.validate(block(7, **bad)), bad)
 
     def test_the_schema_s_newest_level_is_the_runner_s(self):
         with open(os.path.join(ROOT, "tools", "entry_runner.lua"), encoding="utf-8") as f:

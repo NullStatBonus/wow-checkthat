@@ -323,6 +323,18 @@ Always declare `level: 7` on new offline blocks. At `level: 7`, an offline block
 
 - **Real client API surfaces and widgets.** Only functions that exist on the target client are defined (for example, `GetItemInfo` is `nil` on Forever, which uses `C_Item.GetItemInfo`). Standard Lua aliases (`strsub`, `tinsert`, `mod`), degree trig functions, and Blizzard helpers (`Mixin`, `CreateFromMixins`, `CopyTable`, `tContains`, `strtrim`, `strjoin`, `tostringall`, `date`) work; at level 7 they and many more answer as the game's do ([What the fake client models](addon-tests.md#what-the-fake-client-models)). Core widget types expose only their real methods, and common templates (`BackdropTemplate`, `UIPanelButtonTemplate`, `UIPanelScrollFrameTemplate`, `UICheckButtonTemplate`, `UIDropDownMenuTemplate`, `GameTooltipTemplate`) include their mixin methods and child keys.
 - **Frames, helpers and game data (level 7).** Frames, events, combat, the clock and Blizzard's Lua helpers answer as the game's do, and the fake client has each client's measured values, enums, tables and named frames. The details are in [What the fake client models](addon-tests.md#what-the-fake-client-models); a hook step sees the same. Levels 5 and 6 keep the answers they had before level 7.
+- **Item data, characters and per-character saved variables (level 7).** `uncachedItems: [6948]` starts those items with no item data: `GetItemInfo` answers nothing for them until the next `wait` step or `ctx.advance`, when `GET_ITEM_INFO_RECEIVED` and `ITEM_DATA_LOAD_RESULT` fire. `character: { name: Main, realm: Far Away }` sets who logs in (default `Tester` on `Realm`). `perCharacter` gives other characters' `SavedVariablesPerCharacter` values, keyed `Name-Realm`; a hook's `ctx.reload({ character = { name = "Alt" } })` logs in as that character, with the account variables carried over:
+
+  ```yaml
+  offline:
+    toc: MyAddon/MyAddon_Vanilla.toc
+    level: 7
+    uncachedItems: [6948]
+    savedVariables: { MyAddonDB: { shared: 1 }, MyAddonCharDB: { who: main } }
+    perCharacter: { Alt-Realm: { MyAddonCharDB: { who: alt } } }
+    hooks: MyAddon/tests/offline_hooks.lua
+    steps: [ { hook: switch_character } ]
+  ```
 - **Load order, `savedVariables`, `reload`, and `groups`.** Files load before `savedVariables` and login events (`ADDON_LOADED`, `VARIABLES_LOADED`, `PLAYER_LOGIN`, `PLAYER_ENTERING_WORLD`, `SPELLS_CHANGED`). Use `{ reload: true }` to test persistence across a reload, or replace `steps` with `groups` to give each test case its own fresh load, `savedVariables`, and mock overrides:
 
   ```yaml
@@ -647,4 +659,4 @@ New plans always use `level: 7`. Older plans keep their declared `offline.level`
 | 4 | Client event lists with payload validation, plus virtual clock and `wait` steps (`C_Timer`). |
 | 5 | Client API and widget surfaces, `tocs` (`--client`), `recordings`, `tooltip` steps and hook paths, Lua `hooks`, script-time budget, and broad API mocking. |
 | 6 | Persistent taint tracking for replaced or mocked game globals. |
-| 7 (current) | Frames, events, combat, addon metadata and clocks that answer as the game's do, the game's own Lua helpers, and the client's measured game data: values, strings, enums, the tables beyond `C_` and named frames. |
+| 7 (current) | Frames, events, combat, addon metadata and clocks that answer as the game's do, the game's own Lua helpers, and the client's measured game data: values, strings, enums, the tables beyond `C_` and named frames. Dialogs (`StaticPopup_Show`), chat output, slash commands and message filters, attributes and state drivers, tooltip text regions, item data that loads later (`uncachedItems`), and other characters (`character`, `perCharacter`). |

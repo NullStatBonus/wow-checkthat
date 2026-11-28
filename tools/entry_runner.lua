@@ -271,6 +271,9 @@ function Runner.run(spec, opts)
         for _, s in ipairs(g.steps or {}) do if s.tooltip ~= nil then needs5 = "a tooltip step" end end
     end
     if spec.recordings ~= nil then needs5 = needs5 or "recordings" end
+    -- Level 7 keys (#304, #305): uncachedItems, character and perCharacter.
+    local needs7
+    for _, k in ipairs({ "uncachedItems", "character", "perCharacter" }) do if spec[k] ~= nil and not needs7 then needs7 = k end end
     -- Lua hooks (#273's first slice): the developer's own file, named by the block and loaded once before the addon. A hook step calls
     -- hooks[name](ctx, ...). The names are checked here, so a typo fails the load step before any addon file runs.
     local hookNames = {}
@@ -349,6 +352,40 @@ function Runner.run(spec, opts)
     local function checkDeclared(sv) for n in pairs(sv or {}) do if not undeclared and not declared[n] then undeclared = n end end end
     checkDeclared(spec.savedVariables)
     for _, g in ipairs(groups) do checkDeclared(g.savedVariables) end
+    -- Level 7 (#305): the character that logs in first, the saved variables of other characters, and item ids without data.
+    local perChar = {} -- the names on the TOC's SavedVariablesPerCharacter lines
+    for _, n in ipairs(meta and meta.perCharacter or {}) do perChar[n] = true end
+    local function charProblem(c, what)
+        if type(c) ~= "table" or type(c.name) ~= "string" or c.name == "" or c.name:find("-", 1, true)
+            or (c.realm ~= nil and (type(c.realm) ~= "string" or c.realm == "")) then
+            return ("%s is { name = text without a hyphen, realm = text }, the realm optional"):format(what)
+        end
+    end
+    local charErr
+    if spec.character ~= nil then charErr = charProblem(spec.character, "character") end
+    if not charErr and spec.perCharacter ~= nil then
+        if type(spec.perCharacter) ~= "table" then charErr = "perCharacter maps Name-Realm to saved variables" end
+        for key, vars in pairs(type(spec.perCharacter) == "table" and spec.perCharacter or {}) do
+            if charErr then break end
+            if type(key) ~= "string" or not key:match("^[^%-]+%-.+$") or type(vars) ~= "table" then
+                charErr = "perCharacter maps Name-Realm to saved variables"
+            else
+                for n in pairs(vars) do
+                    if not perChar[n] then charErr = ("perCharacter names %s, which the TOC does not declare as SavedVariablesPerCharacter"):format(tostring(n)); break end
+                end
+            end
+        end
+    end
+    if not charErr and spec.uncachedItems ~= nil then
+        local u = spec.uncachedItems
+        local bad = type(u) ~= "table"
+        for _, id in pairs(type(u) == "table" and u or {}) do if type(id) ~= "number" or id < 1 or id % 1 ~= 0 then bad = true end end
+        if bad then charErr = "uncachedItems is a list of item ids" end
+    end
+    local function charKey(c) return c.name .. "-" .. c.realm end
+    local curChar -- level 7: { name, realm } of the character logged in now
+    local charStore -- level 7: the per-character saved variables of each character of the group, by Name-Realm
+    local groupItems -- level 7: the uncached item ids of the group (a set); data that came in stays across a reload
 
     local restoreGlobals = H.snapshot()
     local plainCreate, oldCT -- what the run puts back at the end: the stub client's CreateFrame and CheckThat after prepare
@@ -529,7 +566,7 @@ function Runner.run(spec, opts)
     local function client()
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
             clock = timed and { start = clockStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real,
-            addons = real and addonList() or nil })
+            addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm })
         interface = select(4, _G.GetBuildInfo())
         return st
     end
@@ -589,6 +626,10 @@ function Runner.run(spec, opts)
             return f
         end
         if opts.prepare then opts.prepare(H, st) end
+        if real then -- level 7: item data that comes in fires its events at the addon's frames; the group's uncached items
+            st.fireEvent = function(ev, ...) return fire(ev, ...) end
+            st.items.uncached = groupItems or st.items.uncached
+        end
         oldCT = _G.CheckThat
         local entries, facts = cur.entries, cur.facts
         if opts.checkThat then -- ct test: CheckThat's own API, there before the addon (early), after it (late) or not at all (missing)
@@ -638,8 +679,10 @@ function Runner.run(spec, opts)
             if spec.mockAfterLoad then
                 ok, err = runChunks(chunks, name, ns)
                 applyMocks(mocks, counts, cur.saved)
+                if real then st.gateItems() end
             else
                 applyMocks(mocks, counts, cur.saved)
+                if real then st.gateItems() end -- the uncached item gate goes over the mocks
                 ok, err = runChunks(chunks, name, ns)
             end
             if ok and lifecycle then
@@ -720,6 +763,59 @@ function Runner.run(spec, opts)
                 return ran
             end,
             mockCalls = function(api) return counts[api] or 0 end,
+            -- Level 7 (#302): the chat. said() is the lines added to the chat so far (print, DEFAULT_CHAT_FRAME:AddMessage, chat events
+            -- the filters let through), a copy, with colour codes kept. sent() is the SendChatMessage calls, each { message, chatType,
+            -- language, target }. slash("/cmd args") runs the slash command as the chat edit box does (ChatFrameEditBox.lua ParseText,
+            -- era 206-281 / forever 218-293): the command is the text up to the first space, matched in upper case against each
+            -- SLASH_<NAME><n> of SlashCmdList (ChatFrameUtil.ImportListToHash, era 717-736 / forever 809-828), and the handler gets
+            -- the rest without leading and trailing spaces, and ChatFrame1EditBox. It raises when no addon owns the command. Chat types
+            -- (/s), emotes and Blizzard's secure commands are not modeled.
+            said = function()
+                if not real then error("ctx.said needs offline level 7", 2) end
+                local c = {}
+                for i, l in ipairs(cur.st.said) do c[i] = l end
+                return c
+            end,
+            sent = function()
+                if not real then error("ctx.sent needs offline level 7", 2) end
+                local c = {}
+                for i, m in ipairs(cur.st.sent or {}) do c[i] = { message = m.message, chatType = m.chatType, language = m.language, target = m.target } end
+                return c
+            end,
+            slash = function(line)
+                if not real then error("ctx.slash needs offline level 7", 2) end
+                if type(line) ~= "string" then error("ctx.slash: the line is text such as \"/cmd args\"", 2) end
+                local command = line:match("^(/[^%s]+)")
+                if not command then error(("ctx.slash: %q does not start with a slash command"):format(line), 2) end
+                local msg = line:sub(#command + 2):match("^%s*(.-)%s*$")
+                local want, handler = command:upper(), nil
+                local list = rawget(_G, "SlashCmdList")
+                for key, fn in pairs(type(list) == "table" and list or {}) do
+                    local i = 1
+                    while type(key) == "string" do
+                        local tag = rawget(_G, "SLASH_" .. key .. i)
+                        if tag == nil then break end
+                        if type(tag) == "string" and tag:upper() == want and not handler then handler = fn end
+                        i = i + 1
+                    end
+                end
+                if type(handler) ~= "function" then error(("ctx.slash: no addon owns %s (no SLASH_<NAME><n> global names it with a SlashCmdList entry)"):format(command), 2) end
+                local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, handler, msg, rawget(_G, "ChatFrame1EditBox")))
+                if not r[1] then error(("slash command %s threw %s"):format(command, tostring(r[2])), 2) end
+            end,
+            -- Level 7 (#306): presses (true) or lets go (false) shift, ctrl or alt. IsShiftKeyDown and the others answer it,
+            -- MODIFIER_STATE_CHANGED fires with ("LSHIFT", "LCTRL" or "LALT", 1 or 0) (wiki: MODIFIER_STATE_CHANGED), and the state
+            -- drivers resolve again on the next frame. Nothing fires when the key is already so.
+            modifier = function(key, down)
+                if not real then error("ctx.modifier needs offline level 7", 2) end
+                local names = { shift = "LSHIFT", ctrl = "LCTRL", alt = "LALT" }
+                if not names[key] then error('ctx.modifier: the key is "shift", "ctrl" or "alt", got ' .. tostring(key), 2) end
+                down = down and true or false
+                if cur.st.mods[key] == down then return end
+                cur.st.setModifier(key, down)
+                local n, ferr = asAddon(fire, "MODIFIER_STATE_CHANGED", names[key], down and 1 or 0)
+                if not n then error(("MODIFIER_STATE_CHANGED handler threw %s"):format(tostring(ferr)), 2) end
+            end,
             eq = function(got, want, what)
                 if got ~= want then error(("%s: expected %s, got %s"):format(what or "value", tostring(want), tostring(got)), 2) end
             end,
@@ -782,9 +878,21 @@ function Runner.run(spec, opts)
                 if #cur.runErrs > errs then error("the addon's OnRun function raised " .. table.concat(cur.runErrs, "; ", errs + 1), 2) end
             end,
             -- The game's reload, as a reload step does it (hooks run at level 5 and up): ctx.ns then names the new load's namespace.
-            reload = function()
+            reload = function(how)
                 if not lent then error("ctx.reload runs from the test or hook itself, not from a handler or timer it fires", 2) end
-                local rok, rerr = asAddon(reloadNow, mocks, counts)
+                local character
+                if how ~= nil then -- level 7: { character = { name =, realm = } } logs in as that character (realm: the current one)
+                    if type(how) ~= "table" then error("ctx.reload: the option is a table, such as { character = { name = \"Alt\" } }", 2) end
+                    if how.character ~= nil then
+                        if not real then error("ctx.reload with a character needs offline level 7", 2) end
+                        local c = how.character
+                        if type(c) == "table" and c.realm == nil and curChar then c = { name = c.name, realm = curChar.realm } end
+                        local p = charProblem(c, "ctx.reload: character")
+                        if p then error(p, 2) end
+                        character = { name = c.name, realm = c.realm }
+                    end
+                end
+                local rok, rerr = asAddon(reloadNow, mocks, counts, character)
                 if not rok then error("the reload failed: " .. tostring(rerr), 2) end
                 ctx.ns = cur.ns
                 -- An open run sends start again when the addon registers in the new load.
@@ -801,7 +909,7 @@ function Runner.run(spec, opts)
     end
 
     local chunks, loadErr
-    reloadNow = function(mocks, counts)
+    reloadNow = function(mocks, counts, character)
         for _, ev in ipairs({ { "PLAYER_LEAVING_WORLD" }, { "ADDONS_UNLOADING", false }, { "PLAYER_LOGOUT" } }) do -- measured order
             local n, ferr = fire(unpack(ev, 1, #ev))
             if not n then return false, ("%s handler threw %s"):format(ev[1], ferr) end
@@ -809,6 +917,13 @@ function Runner.run(spec, opts)
         clockStart = cur.st.now
         local saved = {}
         for n in pairs(declared) do saved[n] = savedCopy(rawget(_G, n)) end
+        if character then -- level 7: the per-character variables go to this character's store, the next character's come back
+            local mine = {}
+            for n in pairs(perChar) do mine[n] = saved[n]; saved[n] = nil end
+            charStore[charKey(curChar)] = mine
+            curChar = character
+            for n, v in pairs(charStore[charKey(curChar)] or {}) do saved[n] = savedCopy(v) end
+        end
         return load(chunks, mocks, counts, saved, true)
     end
     if badLevel then
@@ -823,6 +938,10 @@ function Runner.run(spec, opts)
         loadErr = ("%s needs offline level 4"):format(needs4)
     elseif needs5 and level < 5 then
         loadErr = ("%s needs offline level 5"):format(needs5)
+    elseif needs7 and level < 7 then
+        loadErr = ("%s needs offline level 7"):format(needs7)
+    elseif charErr then
+        loadErr = charErr
     elseif eventsErr then
         loadErr = eventsErr
     elseif surfaceErr then
@@ -860,8 +979,24 @@ function Runner.run(spec, opts)
         local counts = {}
         mockCalls[gi] = counts
         clockStart = nil
+        local sv = g.savedVariables or spec.savedVariables
+        if real then -- level 7: each group starts with the block's character and stores, and its uncached item ids
+            local c = spec.character or {}
+            curChar = { name = c.name or "Tester", realm = c.realm or "Realm" }
+            charStore = {}
+            for key, vars in pairs(type(spec.perCharacter) == "table" and spec.perCharacter or {}) do charStore[key] = vars end
+            local mine = charStore[charKey(curChar)]
+            if mine then -- the first character's own store goes over savedVariables
+                local merged = {}
+                for n, v in pairs(sv or {}) do merged[n] = v end
+                for n, v in pairs(mine) do merged[n] = v end
+                sv = merged
+            end
+            groupItems = {}
+            for _, id in ipairs(type(spec.uncachedItems) == "table" and spec.uncachedItems or {}) do groupItems[id] = true end
+        end
         local ok, err = false, loadErr
-        if chunks then ok, err = load(chunks, mocks, counts, g.savedVariables or spec.savedVariables, false) end
+        if chunks then ok, err = load(chunks, mocks, counts, sv, false) end
         if not ok then
             add(0, "load", false, err)
             if not chunks then break end
