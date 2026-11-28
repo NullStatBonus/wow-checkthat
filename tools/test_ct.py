@@ -2335,6 +2335,24 @@ class ClientSlice(unittest.TestCase):
         for private in ("Private", "PrivateAddonFunc", "PrivateTable", "SOME_TEXT"):
             self.assertNotIn(private, text)
 
+    def test_keep_holds_a_load_on_demand_function_the_census_missed(self):
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import client_slice
+        with tempfile.TemporaryDirectory() as d:
+            ui = os.path.join(d, "Interface", "AddOns", "Blizzard_TradeSkillUI")
+            os.makedirs(ui)
+            with open(os.path.join(ui, "Blizzard_TradeSkillUI.lua"), "w") as f:
+                f.write("function TradeSkillFrame_Update()\nend\nTradeSkillFrame_OnShow = function(self) end\nself.Icon:SetDesaturation(1)\n")
+            words, called, defined = client_slice.source_names(d)
+        self.assertEqual(defined, {"TradeSkillFrame_Update", "TradeSkillFrame_OnShow"})
+        m = {"format": 1, "client": "era", "build": "1.15.9.1", "interface": 11509, "date": "2026-01-01",
+             "globals": {"GetMoney": "function"}, "tables": {}, "widgets": {}}
+        previous = {"functions": ["GetMoney", "TradeSkillFrame_Update", "TradeSkillFrame_OnShow", "SetDesaturation", "AddonFunc"]}
+        s = client_slice.build(m, called, previous, defined)
+        # an addon's global, or a name Blizzard uses only as a method, is not kept
+        self.assertEqual(s["functions"], ["GetMoney", "TradeSkillFrame_OnShow", "TradeSkillFrame_Update"])
+        self.assertEqual(client_slice.build(m, called)["functions"], ["GetMoney"])
+
     def test_an_unfiltered_census_needs_unfiltered_ok(self):
         with tempfile.TemporaryDirectory() as d:
             m = {"format": 1, "client": "era", "build": "1.15.9.1", "interface": 11509, "date": "2026-01-01", "unfiltered": True,
