@@ -24,6 +24,7 @@ ignore:
   - openspec
   - tests
   - tools
+  - examples
   - plans
   - schema
   - build

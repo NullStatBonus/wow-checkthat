@@ -1,0 +1,80 @@
+ct: 1
+kind: plan
+addon: HelloCT
+title: HelloCT in-game test plan
+purpose: feature
+preamble: |-
+  Play any character on either client, out of combat. Install HelloCT beside CheckThat. The first step checks the version, because an older copy gives results that mean nothing. Stop there if it fails.
+commands:
+- /hello
+logs:
+  facts:
+    global: CheckThatDB
+    path: global.facts
+    format: strings
+    cap: 100
+requirements:
+  loaded:
+    text: HelloCT is loaded
+    probe: addon-loaded
+    name: HelloCT
+sections:
+- id: s1
+  title: Bag updates
+  requires:
+  - loaded
+  steps:
+  - id: hello.version
+    title: Check the HelloCT version
+    action:
+      kind: copy-slash
+      text: /hello
+    expect: Chat shows a line that starts with HelloCT. The card records the result by itself. If the step fails, stop and copy HelloCT 0.1.0 into the game again.
+    verify:
+    - assertions
+    auto: true
+    timeout: 120
+    assertions:
+    - kind: fact
+      source: facts
+      addon: HelloCT
+      key: version
+      op: ge
+      value: 100
+      label: HelloCT is 0.1.0 or newer
+    notes: The fact is major*10000 + minor*100 + patch, so 0.1.0 is 100.
+  - id: hello.bags
+    title: Move an item in your bags, then count
+    action:
+      kind: manual
+      text: Open your bags and move any item to another slot. Then click Run.
+      commands:
+      - /hello
+    expect: Chat says "HelloCT:" and a number of bag updates that is 1 or more. The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 180
+    assertions:
+    - kind: fact
+      source: facts
+      addon: HelloCT
+      key: bags
+      op: ge
+      value: 1
+      label: At least one bag update was counted
+offline:
+  toc: HelloCT/HelloCT_Vanilla.toc
+  level: 6
+  tocs:
+    era: HelloCT/HelloCT_Vanilla.toc
+    forever: HelloCT/HelloCT_Camelot.toc
+  steps:
+  - label: The count starts at 0
+    call: { addon: HelloCT, entry: count }
+    returns: [0]
+  - label: A bag update reaches the handler
+    event: { name: BAG_UPDATE, args: [0] }
+  - label: The count is 1
+    call: { addon: HelloCT, entry: count }
+    returns: [1]
