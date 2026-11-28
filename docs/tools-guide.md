@@ -1,26 +1,61 @@
-# Which tool to use with CheckThat
+# Which command proves what
 
-Written 2026-11-24. Tool details change: check the page before you rely on a row.
+CheckThat combines fast fake-client tests with real in-game plans and evidence reports. Pick the fastest command that can prove what you need, and reserve live WoW runs for what only the real game client can show.
 
-CheckThat is for what only a person in the live client can show: a window opens, a vendor sells, a bag sorts. Have your addon report facts with `CheckThat.Report` and write a debug log that the plan can read.
+## Decision table
+
+| What you want to prove | Command | Needs WoW? | Needs LuaJIT? |
+| --- | --- | --- | --- |
+| Your addon's Lua logic, events, saved variables, mocks, and CheckThat integration work on Era and Forever | `ct test` | No | Yes |
+| Your YAML plan is valid and its version step matches your TOC | `ct validate` | No | No |
+| Your plan's scripted offline checks, mocks, and recordings pass in the fake client | `ct offline` | No | Yes |
+| Your plan's steps flow cleanly on both clients without dead ends | `ct replay-flow` | No | Yes |
+| Every log line and fact key your plan asserts appears in your addon's Lua source | `ct lines` | No | No |
+| A `!CT1!` plan string is ready to paste into `/ct import` | `ct compile` | No | No |
+| Your addon works in the live game (UI layout, protected buttons, combat, real WoW APIs) | `/ct import` and `/ct` in WoW | Yes | No |
+| Saved runs and screenshots from WoW are copied and readable | `ct collect`, `ct status` | After a run | No |
+| Pass, fail, and unverified results in Markdown, JSON, or JUnit XML | `ct report`, `ct show` | After a run | No |
+| Explore collected runs interactively in your terminal | `ct browse` | After a run | No (needs Textual) |
+| Compare two finished runs for regressions, or track flaky steps over time | `ct diff`, `ct trend` | After a run | No |
+| Check whether your offline block's predictions agree with real in-game runs | `ct drift` | After a run | Yes |
+| Re-judge a plan's log and fact checks against a saved-variables fixture or collected run | `ct replay` | No (uses saved data) | Yes |
+| Find slash commands, settings, or spec requirements no plan or unit test covers | `ct coverage` | No (optional `--evidence`) | Only with `--harness` |
+| Capture real WoW API return values to replay as offline mocks | `/ctp record` + `ct recordings` | Yes (once to record) | No |
+| Check Python, LuaJIT, and where `ct collect` looks for saved variables | `ct doctor --tools`, `ct doctor` | Only without `--tools` | No |
+
+## Glossary
+
+- **Plan:** A YAML file that lists the steps a tester runs in WoW, the evidence CheckThat checks for each step, and an optional offline block.
+- **Plan string:** A compressed `!CT1!...` string created by `ct compile` that you paste into `/ct import` in WoW.
+- **Step:** One check inside a plan: what the tester does, what they expect to see on screen, and what CheckThat verifies.
+- **Auto / manual:** A `manual` step waits for the tester to click Pass, Partial, Fail, or Skip. An `auto` step records its own result as soon as its checks pass or fail (or its timeout expires); a tester's click still wins. (An `async` step is evaluated immediately when the run starts.)
+- **Evidence:** Objective data CheckThat reads while a step is open: addon debug log lines, reported facts, game-state probes, and Lua error counts.
+- **Verdict:** The outcome recorded for a step (`pass`, `partial`, `fail`, `skip`, `unverified`, or `inapplicable`).
+- **Pass / fail / unverified / contradicted:**
+  - **Pass:** The step succeeded and every required check passed.
+  - **Fail:** The tester marked the step failed, an auto step failed a check, or a required check contradicted a tester's pass.
+  - **Unverified:** The tester clicked Pass (or an auto step checked), but required evidence was missing or could not be proved (for example, no matching log line appeared or debug logging was off).
+  - **Contradicted:** A required check explicitly failed even though the tester clicked Pass or Partial. Reports classify a contradicted step as `fail`.
+- **Fact:** A named value your addon sends during a run with `CheckThat.Report("MyAddon", "key", value)`. A plan checks facts directly without parsing free-form log text.
+- **Entry:** A function your addon registers with `CheckThat.Entry("MyAddon", "name", fn)` so an automatic step or an offline block can call it and check its return value.
+- **Offline block:** An optional `offline:` section in a plan YAML that loads your addon's TOC in the fake client, mocks WoW APIs, fires events, and checks return values with `ct offline`. `ct compile` removes it before sending the plan to WoW.
+- **Offline level:** A number (`1` to `6`) in `offline.level` that opts a plan into stricter fake-client checks. New plans use `level: 6` (real client API surfaces, load order, events, virtual clock, and global taint). Older plans keep their existing level so updates do not break them.
+- **Recording:** Real WoW API return values captured in game with CTProbe (`/ctp record`) and converted by `ct recordings` into JSON files that `ct test` and `ct offline` replay as mocks.
+- **Era vs Forever:** The two WoW Classic clients CheckThat models. **Classic Era** (`era`, `_classic_era_`, TOC interface `10000`–`15999`, `_Vanilla.toc` / `_Classic.toc`) and **WoW Forever** (`forever`, `_forever_`, TOC interface `16000`–`19999`, `_Camelot.toc`).
 
 ## What CheckThat does not do
 
 - It never runs plan text as code.
-- In game it reads the real API. Only `ct offline` replaces calls, with a plan's mocks or recorded answers ([Check addon code offline](authoring-plans.md#check-addon-code-offline)).
-- It never sends input. Every protected action is a real click or key press by the player.
+- In game it reads the real WoW API. Only `ct test` and `ct offline` replace calls with mocks or recorded answers ([Check addon code offline](authoring-plans.md#check-addon-code-offline)).
+- It never sends input. Every protected action stays a real click or keypress by the player.
 
 ## Better with: optional addons
 
-CheckThat needs no other addon. These make it better when they are installed. None is a dependency, and every path that reads them works when they are missing.
+CheckThat needs no other addon. These optional addons improve it when installed, and everything still works without them:
 
-- **BugGrabber.** When it holds the error handler, CheckThat reads its error counts and its stored stack instead of setting its own handler. Without it, CheckThat sets its own. See the Lua errors item in [Feature reference](features.md).
-- **BugSack.** Shows the same errors with the full stack and locals. CheckThat keeps only a short stack and never the locals.
-- **The addon under test.** Its debug log and its facts are the evidence. A plan for one of them needs that addon. CheckThat itself loads without any of them: the TOC has no required dependency and lists only BugGrabber under `OptionalDeps`.
-
-## Sources read
-
-- BugGrabber: WowAce project page (version 12.1.1), read 2026-11-24. BugSack: GitHub page, read 2026-11-24.
+- **BugGrabber.** When BugGrabber holds the error handler, CheckThat reads its error counts and stored stack instead of setting its own handler. Without it, CheckThat sets its own. See [Feature reference](features.md).
+- **BugSack.** Displays the same Lua errors with full call stacks and local variables. CheckThat keeps only a short stack and never stores locals.
+- **The addon under test.** Its debug log and facts provide the evidence for a plan. CheckThat itself has no required dependencies and lists only BugGrabber under `OptionalDeps`.
 
 ## Stable commands
 
