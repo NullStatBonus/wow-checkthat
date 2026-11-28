@@ -1132,6 +1132,13 @@ def default_addons():
     return os.path.dirname(ROOT) if os.path.exists(os.path.join(ROOT, ".git")) else os.path.dirname(os.getcwd())
 
 
+def write_out(path, text):
+    """Write text to a file the user named with -o or --out, creating the folders above it."""
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
 def run_luajit(cmd, cwd=None, timeout=None):
     try:
         return subprocess.run(["luajit"] + cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout)
@@ -1249,7 +1256,7 @@ def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform
     else:
         lines.append("  Python packages: PyYAML and jsonschema found")
     lj = which("luajit")
-    lines.append("  luajit: %s" % lj if lj else "  luajit: not found. replay, replay-flow, offline, drift and coverage --harness need it. Install it with: %s" % luajit_hint(platform, which))
+    lines.append("  luajit: %s" % lj if lj else "  luajit: not found. replay, replay-flow, offline, drift, test and coverage --harness need it. Install it with: %s" % luajit_hint(platform, which))
     return lines
 
 
@@ -1534,7 +1541,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None):
     if client:
         toc_name = (block.get("tocs") or {}).get(client)
         if not toc_name:
-            raise ValueError("the offline block has no tocs.%s: add it, or run without --client" % client)
+            raise ValueError("the offline block has no tocs.%s. Its offline.toc is %s: run without --client to use it, or add tocs.%s: %s under offline.tocs" % (client, block["toc"], client, block["toc"]))
     toc = os.path.realpath(os.path.join(root, toc_name))
     if os.path.commonpath([root, toc]) != root:
         raise ValueError("toc %s leaves the addons folder %s" % (toc_name, addons))
@@ -2551,7 +2558,14 @@ def doctor_report(src=None, wow=None, env=None, want=(WATCH, ())):
     return lines, found
 
 
+def tools_ready(which=shutil.which, find_spec=importlib.util.find_spec):
+    """True when Python has PyYAML and jsonschema and LuaJIT is on the PATH."""
+    return all(find_spec(m) is not None for m in ("yaml", "jsonschema")) and bool(which("luajit"))
+
 def cmd_doctor(a):
+    if getattr(a, "tools", False):   # the tools section alone: saved variables play no part in the answer
+        print("\n".join(tools_lines()))
+        return 0 if tools_ready() else 1
     plan = getattr(a, "plan", None)
     lines, found = doctor_report(getattr(a, "src", None), getattr(a, "wow", None), want=sv_wanted(load_yaml(plan)) if plan else (WATCH, ()))
     print("\n".join(lines + [""] + tools_lines()))
@@ -3825,6 +3839,15 @@ def load_env(paths=None):
                     os.environ.setdefault(key, os.path.expanduser(val))
 
 
+def installed_dest_warning(a):
+    """A warning when a command uses the default evidence folder of an installed bundle, which an update replaces; else None."""
+    uses = {"collect", "status", "report", "import-results", "show", "browse", "diff", "trend", "drift"}
+    if not (a.cmd in uses or (a.cmd == "replay" and a.run) or (a.cmd == "coverage" and a.evidence)):
+        return None
+    if getattr(a, "dest", None) != os.path.join(ROOT, "evidence") or os.path.exists(os.path.join(ROOT, ".git")):
+        return None
+    return "warning: these tools are an installed copy, and an update replaces its evidence folder (%s). Pass --dest with a folder of your own to keep the evidence" % a.dest
+
 def main(argv=None):
     for st in (sys.stdout, sys.stderr):   # a Windows console may use a legacy code page
         if hasattr(st, "reconfigure"):
@@ -3834,8 +3857,8 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     specs_help = "folder of the addon's openspec specs that covers names are checked against (default: the nearest openspec/specs above the plan)"
     toc_help = "the addon's folder (the one with its TOC): warn when the version step accepts an older build than its ## Version:. Without it the plan's offline.toc is read when that file exists"
-    p = sub.add_parser("validate"); p.add_argument("plan"); p.add_argument("--specs", help=specs_help); p.add_argument("--addon-src", dest="addon_src", help=toc_help)
-    p = sub.add_parser("compile"); p.add_argument("plan"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--addon-src", dest="addon_src", help=toc_help)
+    p = sub.add_parser("validate", help="check a plan file against the plan format and print its section and step counts"); p.add_argument("plan"); p.add_argument("--specs", help=specs_help); p.add_argument("--addon-src", dest="addon_src", help=toc_help)
+    p = sub.add_parser("compile", help="turn a plan file into the !CT1! string the game imports (to stdout, or to -o)"); p.add_argument("plan"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--addon-src", dest="addon_src", help=toc_help)
     p = sub.add_parser("coverage", help="list the addon's slash subcommands, settings and spec requirements that the plans cover or leave unused (reads the addon's Lua source)"); p.add_argument("plans", nargs="+")
     p.add_argument("--addon-src", dest="addon_src", required=True, help="the addon's folder (the one with its TOC): Slash*.lua gives the subcommands, its option tables the setting keys")
     p.add_argument("--specs", help="requirements: folder of the addon's openspec specs (default: openspec/specs next to the addon folder, when it exists)")
@@ -3847,22 +3870,22 @@ def main(argv=None):
     p = sub.add_parser("offline", help="run a plan's offline block (mocks, entry calls, fake events) in the fake client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts; the plan's toc is read from inside it (default: the folder above this repository, or above the current folder when ct.py runs from an installed skill)"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--build", help="split the nil-read report with the census of this build (tests/manifests/*.json); needed when the interface matches several builds"); p.add_argument("--client", choices=("era", "forever", "both"), help="run the block with the TOC of offline.tocs for that client; both runs it twice and prefixes each case with its client. Without it the block runs once with offline.toc, as before")
     p = sub.add_parser("replay-flow", help="play a plan's steps in the fake client and report plan mistakes (needs luajit). Log lines the plan expects are written by the replay: it checks the plan, not the addon"); p.add_argument("plan"); p.add_argument("--hooks", help="Lua hooks file for steps that need more than a Pass (see docs/authoring-plans.md)"); p.add_argument("--specs", help=specs_help)
     p = sub.add_parser("lines", help="check that each log line and fact key a plan asserts appears in the addon's Lua source"); p.add_argument("plan"); p.add_argument("--addon-src", dest="addon_src", required=True, help="the addon's folder (the one with its TOC)"); p.add_argument("--strict", action="store_true", help="exit 1 when a line is missing")
-    p = sub.add_parser("decode"); p.add_argument("string_or_file")
-    p = sub.add_parser("from-md"); p.add_argument("md"); p.add_argument("--addon", required=True, help="the addon's folder name; the log sources of %s are filled in, any other addon's are left for you to write" % ", ".join(sorted(LOGS))); p.add_argument("-o", required=True)
-    p = sub.add_parser("sv2json"); p.add_argument("file")
-    p = sub.add_parser("collect"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; collects _classic_era_ and _forever_ (WTF and Screenshots)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
+    p = sub.add_parser("decode", help="print the JSON inside a !CT1! plan or run string, or a file that holds one"); p.add_argument("string_or_file")
+    p = sub.add_parser("from-md", help="convert a Markdown test plan into a draft plan file to review"); p.add_argument("md"); p.add_argument("--addon", required=True, help="the addon's folder name; the log sources of %s are filled in, any other addon's are left for you to write" % ", ".join(sorted(LOGS))); p.add_argument("-o", required=True)
+    p = sub.add_parser("sv2json", help="print a saved-variables .lua file as JSON"); p.add_argument("file")
+    p = sub.add_parser("collect", help="copy the saved variables (and screenshots) the game wrote into the evidence folder"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; collects _classic_era_ and _forever_ (WTF and Screenshots)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
     p.add_argument("--shots", default=os.environ.get("CT_SHOTS"), help="folder with game screenshots (default: Screenshots next to --src, if it exists)")
     p.add_argument("--plan", help="plan file: collect the saved variables it reads (logs.*.global, its addon) and CheckThat's own, not the default four addons")
     p.add_argument("--shot-slack", dest="shot_slack", type=float, default=2, help="seconds a screenshot may lie outside an attempt's window and still match it (default 2)")
     p.add_argument("--verbose", action="store_true", help="name each screenshot that matched no attempt, with the nearest step and the gap in seconds")
     p.add_argument("--all-shots", dest="all_shots", action="store_true", help="copy screenshots that matched no attempt to runs/<id>/unassigned-shots/ of the nearest run")
     p = sub.add_parser("setup", help="create the per-user Python environment with the tools' requirements (PyYAML, jsonschema) that the ct launcher and the skills use; needs Python 3 with venv and network access once")
-    p = sub.add_parser("doctor", help="say where collect looks for saved variables, what it finds, the file times and the likely reason for a miss (reads folder listings only)"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder"); p.add_argument("--plan", help="look for the files collect --plan would copy")
+    p = sub.add_parser("doctor", help="say where collect looks for saved variables, what it finds, the file times and the likely reason for a miss (reads folder listings only)"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder"); p.add_argument("--plan", help="look for the files collect --plan would copy"); p.add_argument("--tools", action="store_true", help="check only Python, its packages and LuaJIT (exit 0 when ready); saved variables are not read")
     p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/authoring-plans.md, Record your own calls)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
     p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships")
     p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
-    p = sub.add_parser("report"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--expect-version", dest="expect_version", help="warn about a run that tested another version of the addon (default: the ## Version: of the TOC from --addon-src or the --plan file's offline.toc)"); p.add_argument("--addon-src", dest="addon_src", help="the addon's folder (the one with its TOC): its ## Version: is the expected version when --expect-version is not given"); p.add_argument("--plan", dest="plan_file", help="warn about a run made from another version of this plan file")
+    p = sub.add_parser("report", help="summarize the collected runs: pass, fail and unverified steps (md, json or junit)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--expect-version", dest="expect_version", help="warn about a run that tested another version of the addon (default: the ## Version: of the TOC from --addon-src or the --plan file's offline.toc)"); p.add_argument("--addon-src", dest="addon_src", help="the addon's folder (the one with its TOC): its ## Version: is the expected version when --expect-version is not given"); p.add_argument("--plan", dest="plan_file", help="warn about a run made from another version of this plan file")
     p.add_argument("--format", choices=("md", "json", "junit"), default="md", help="md also writes REPORT.md; json and junit go to stdout (or --out)")
     p.add_argument("--strict", action="store_true", help="exit 1 when any step failed or is unverified, there are no runs, or a revision could not be read")
     p.add_argument("--lines", action="store_true", help="put the log lines that decided each check (and values the checks saw) in json and junit; they can hold private data")
@@ -3873,13 +3896,16 @@ def main(argv=None):
     p = sub.add_parser("browse", help="open the read-only evidence viewer (needs a terminal and Textual: requirements-tui.txt)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
     p = sub.add_parser("status", help="check what the evidence folder holds: readable revisions, conflicts, sizes"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--json", action="store_true")
     p.add_argument("--watch", action="store_true", help="print status again every --interval seconds until Ctrl-C"); p.add_argument("--interval", type=float, default=5)
-    p = sub.add_parser("import-results"); p.add_argument("string_or_file"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
+    p = sub.add_parser("import-results", help="add the run record from a /ct export string (or a file that holds one) to the evidence folder"); p.add_argument("string_or_file"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
     p = sub.add_parser("diff", help="compare two finished runs step by step: regressed, fixed, newly-unverified, still-failing, not-comparable, added, removed"); p.add_argument("a", help="run id (or part of it) to compare from"); p.add_argument("b", help="run id (or part of it) to compare to"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
     p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--strict", action="store_true", help="exit 1 when a step regressed"); p.add_argument("--include-open", dest="include_open", action="store_true", help="allow a run that has not ended")
     p = sub.add_parser("trend", help="one row for each step, one column for each finished run of a plan, with flaky steps marked"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--addon"); p.add_argument("--title", help="plan title")
     p.add_argument("--by", choices=("client", "character", "build", "version", "target"), help="name each column by this value of its run (version is the CheckThat version that wrote it, target is the version of the addon under test)"); p.add_argument("--last", type=int, help="only the newest N runs of each plan")
     p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--include-open", dest="include_open", action="store_true", help="add runs that have not ended")
     a = ap.parse_args(argv)
+    w = installed_dest_warning(a)
+    if w:
+        print(w, file=sys.stderr)
 
     if a.cmd == "setup":
         return cmd_setup()
@@ -3933,7 +3959,7 @@ def main(argv=None):
             print("error: the compiled plan is %d characters; the game imports at most %d. Split it into a plan set, or shorten its text" % (len(s), MAX_ENCODED), file=sys.stderr)
             return 1
         if a.o:
-            open(a.o, "w", encoding="utf-8").write(s + "\n")
+            write_out(a.o, s + "\n")
         else:
             print(s)
         return 0
@@ -3956,7 +3982,7 @@ def main(argv=None):
         print("replay: %d passed, %d failed, %d not judged offline" % (n("pass"), n("fail"), n("skipped")), file=sys.stderr)
         xml = replay_junit(plan, items)
         if a.o:
-            open(a.o, "w", encoding="utf-8").write(xml)
+            write_out(a.o, xml)
         else:
             print(xml, end="")
         return 1 if n("fail") else 0
@@ -4006,7 +4032,7 @@ def main(argv=None):
         print(report, end="", file=sys.stderr)
         xml = replay_junit(plan, items, props, report)
         if a.o:
-            open(a.o, "w", encoding="utf-8").write(xml)
+            write_out(a.o, xml)
         else:
             print(xml, end="")
         return 1 if bad else 0
@@ -4049,6 +4075,7 @@ def main(argv=None):
     if a.cmd == "from-md":
         import yaml
         plan = nativize(from_md(a.md, a.addon))
+        os.makedirs(os.path.dirname(os.path.abspath(a.o)), exist_ok=True)
         with open(a.o, "w", encoding="utf-8") as f:
             f.write("# Draft converted from %s. Review assertions, then promote diagnostic ones.\n" % os.path.basename(a.md))
             yaml.safe_dump(plan, f, sort_keys=False, allow_unicode=True, width=100)
@@ -4127,7 +4154,7 @@ def main(argv=None):
         else:
             txt = (report_json if a.format == "json" else report_junit)(runs, a.dest, a.stacks, a.lines)
         if a.out and a.format != "md":
-            open(a.out, "w", encoding="utf-8").write(txt)
+            write_out(a.out, txt)
         else:
             print(txt)
         if a.strict and skipped:
