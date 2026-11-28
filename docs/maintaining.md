@@ -27,8 +27,8 @@ Before running `/ct census`, disable every other addon: the census keeps only `C
 ```
 
 - `census` reads `CheckThat.lua` from SavedVariables (using the same search rules as `collect`) and writes `tests/manifests/<client>-<build>.json` (`era` for interface below `16000`, `forever` for `16000` and above). Each file stores only the newest census of its client. If no census is found, it exits `1`.
-- A manifest records `format`, `client`, `build`, `interface`, `date`, `addons`, `globals`, `tables`, `widgets`, `unavailable`, `truncated` (tables cut at 2000 members), and `unfiltered: true` if the client could not distinguish all game globals from addon globals.
-- `--diff OLD NEW` prints `+` (added), `-` (removed), and `~ name: old -> new` (type changed) across globals, table members, and widget methods.
+- A manifest records `format`, `client`, `build`, `interface`, `date`, `addons`, `globals`, `tables`, `widgets`, `unavailable`, `truncated` (tables cut at 2000 members), and `unfiltered: true` if the client could not distinguish all game globals from addon globals. A census from 1.1.0 on adds `rev: 2`, `locale`, `values`, `strings` (unpacked), `enums`, `keyed`, `fields`, `nested`, `insecureMembers`, `proxies`, `frames` (`{kind, protected, keys}` or `{forbidden}`), `scripts`, `templates` (name to type) and `skipped` ([Client census](features.md#client-census)).
+- `--diff OLD NEW` prints `+` (added), `-` (removed), and `~ name: old -> new` (type changed) across globals, table members, and widget methods, and for a rev 2 manifest also values, strings, enum values, frame kinds and templates.
 - Raw manifests stay local (git-ignored) because they list loaded addons and addon globals. To update the committed fake-client surfaces in `tools/clients/<client>.json`:
 
   ```sh
@@ -36,7 +36,7 @@ Before running `/ct census`, disable every other addon: the census keeps only `C
       --keep tools/clients/<client>.json --review /tmp/review.txt > /tmp/next.json
   ```
 
-  Inspect `/tmp/review.txt` (names not confirmed by Blizzard's UI source, plus `functions kept from the previous slice` such as load-on-demand UIs). An `unfiltered` census also requires `--unfiltered-ok` after reviewing the lists. Move the reviewed file to `tools/clients/<client>.json`, then re-apply XML template mixins and the measured tooltip hook path (a new census slice drops both keys):
+  For a rev 2 census the slice also carries the game data the fake client uses at offline level 7: `values`, `strings`, `enums`, the tables beyond `C_` (`tables`, `keyed`, `fields`, `nested`), `frames`, `scripts`, `templateNames`, `proxies` and `locale`. Names CheckThat, CTProbe or the Ace libraries made are left out, and so is a forbidden frame. Inspect `/tmp/review.txt` (names not confirmed by Blizzard's UI source, plus `functions kept from the previous slice` such as load-on-demand UIs). An `unfiltered` census also requires `--unfiltered-ok` after reviewing the lists. Move the reviewed file to `tools/clients/<client>.json`, then re-apply XML template mixins and the measured tooltip hook path (a new census slice drops both keys):
 
   ```sh
   python3 tools/template_slice.py tools/clients/<client>.json <wow-ui-source checkout> \

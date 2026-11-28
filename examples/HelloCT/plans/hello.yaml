@@ -72,7 +72,7 @@ sections:
       label: At least one bag update was counted
 offline:
   toc: HelloCT/HelloCT_Vanilla.toc
-  level: 6
+  level: 7
   tocs:
     era: HelloCT/HelloCT_Vanilla.toc
     forever: HelloCT/HelloCT_Camelot.toc

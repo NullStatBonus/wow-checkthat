@@ -1267,10 +1267,18 @@ class OfflineBlock(unittest.TestCase):
         self.assertNotIn("matches multiple builds", out.stderr)
         self.assertEqual(self.run_cli(both, "--build", "9.9").returncode, 2)
 
-    def test_schema_accepts_levels_1_to_6_only(self):
-        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, False), (0, False), ("2", False)):
+    def test_schema_accepts_levels_1_to_7_only(self):
+        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True), (8, False), (0, False), ("2", False)):
             p = self.plan(lambda o: o.__setitem__("level", lv))
             self.assertEqual(not ct.validate(p), ok, lv)
+
+    def test_the_schema_s_newest_level_is_the_runner_s(self):
+        with open(os.path.join(ROOT, "tools", "entry_runner.lua"), encoding="utf-8") as f:
+            newest = int(re.search(r"^Runner\.LEVEL = (\d+)$", f.read(), re.M).group(1))
+        with open(os.path.join(ROOT, "schema", "test-plan.schema.json"), encoding="utf-8") as f:
+            levels = json.load(f)["properties"]["offline"]["properties"]["level"]["enum"]
+        self.assertEqual(levels, list(range(1, newest + 1)))
+        self.assertIn("level: %d" % newest, ct.OFFLINE_LEVEL_WARNING)
 
     def test_a_mock_may_take_and_return_tables(self):
         def m(o):
@@ -2312,7 +2320,12 @@ class ClientSlice(unittest.TestCase):
         for client, interface in (("era", 11509), ("forever", 16001)):
             with open(os.path.join(ROOT, "tools", "clients", client + ".json"), encoding="utf-8") as f:
                 s = json.load(f)
-            self.assertEqual(list(s), self.KEYS + ["tooltipHooks", "templates"], client)   # templates: added by tools/template_slice.py, read from Blizzard's source
+            game = ["values", "strings", "enums", "tables", "keyed", "fields", "nested", "frames", "scripts", "templateNames", "proxies", "locale"]
+            self.assertEqual(list(s), self.KEYS + game + ["tooltipHooks", "templates"], client)   # templates: added by tools/template_slice.py, read from Blizzard's source
+            self.assertTrue(all(isinstance(v, (int, float, bool)) for v in s["values"].values()), "values are numbers and booleans")
+            self.assertTrue(all(isinstance(v, str) for v in s["strings"].values()))
+            self.assertTrue(all(isinstance(v, (int, float)) for e in s["enums"].values() for v in e.values()), "enum values are numbers")
+            self.assertFalse([n for n in s["frames"] if n.startswith(("CheckThat", "CTProbe", "Ace"))], "no frame CheckThat or its libraries made")
             self.assertEqual((s["format"], s["client"], s["interface"]), (1, client, interface))
             self.assertTrue(all(isinstance(n, str) for n in s["functions"]))
             self.assertTrue(all(k.startswith("C_") and all(isinstance(n, str) for n in v) for k, v in s["namespaces"].items()))
@@ -2778,6 +2791,45 @@ class Census(unittest.TestCase):
         with open(out.strip()) as fh: m = json.load(fh)
         self.assertEqual(m["globals"], {"CreateFrame": "function", "MenuUtil": "table", "Blizzard_FooX": "table"})
         self.assertEqual(m["tables"], {"MenuUtil": {"CreateContextMenu": "function"}})
+
+    def test_rev2_keys_are_decoded(self):
+        rev2 = ('["rev"] = 2, ["locale"] = "enUS", ["values"] = {["WOW_PROJECT_ID"] = 2, ["IS_ON"] = true, ["SomeAddonFlag"] = 1}, '
+                '["strings"] = {"ERR_NOPE\\31You cannot.\\30OKAY\\31Okay\\30", "SomeAddonText\\31x\\30"}, '
+                '["enums"] = {["GameRule"] = {["RPRuleset"] = 214}}, ["keyed"] = {["ITEM_QUALITY_COLORS"] = {["#0"] = "table"}}, '
+                '["fields"] = {["ITEM_QUALITY_COLORS.#0"] = {["hex"] = "x", ["r"] = 0.5}}, ["nested"] = {["ITEM_QUALITY_COLORS.#0"] = {["r"] = "number"}}, '
+                '["insecureMembers"] = {["C_X.Y"] = "function"}, ["proxies"] = {"SlashCmdList"}, '
+                '["frames"] = {["UIParent"] = "Frame;Child,Other", ["Minimap"] = "Minimap,protected", ["Shut"] = "forbidden"}, '
+                '["scripts"] = {["Frame"] = {"OnShow"}}, ["templates"] = {"UIPanelButtonTemplate\\31Button\\30NoType\\31\\30"}, '
+                '["skipped"] = {"Gone: unreadable"}, ')
+        d = self.tree(self.BODY.replace('["unavailable"] = {}', rev2 + '["unavailable"] = {}, ["unfiltered"] = true'))
+        code, out, _ = self.run_census(self.args(d))
+        with open(out.strip()) as fh: m = json.load(fh)
+        self.assertEqual((m["rev"], m["locale"]), (2, "enUS"))
+        self.assertEqual(m["values"], {"WOW_PROJECT_ID": 2, "IS_ON": True}, "an addon's name is dropped from an unfiltered census")
+        self.assertEqual(m["strings"], {"ERR_NOPE": "You cannot.", "OKAY": "Okay"})
+        self.assertEqual(m["enums"], {"GameRule": {"RPRuleset": 214}})
+        self.assertEqual(m["keyed"], {"ITEM_QUALITY_COLORS": {"#0": "table"}})
+        self.assertEqual(m["fields"]["ITEM_QUALITY_COLORS.#0"], {"hex": "x", "r": 0.5})
+        self.assertEqual(m["nested"], {"ITEM_QUALITY_COLORS.#0": {"r": "number"}})
+        self.assertEqual((m["insecureMembers"], m["proxies"], m["skipped"]), ({"C_X.Y": "function"}, ["SlashCmdList"], ["Gone: unreadable"]))
+        self.assertEqual(m["frames"], {"UIParent": {"kind": "Frame", "keys": ["Child", "Other"]}, "Minimap": {"kind": "Minimap", "protected": True},
+                                       "Shut": {"forbidden": True}})
+        self.assertEqual((m["scripts"], m["templates"]), ({"Frame": ["OnShow"]}, {"UIPanelButtonTemplate": "Button", "NoType": ""}))
+        # A rev 1 record has none of these keys.
+        code, out, _ = self.run_census(self.args(self.tree(self.BODY)))
+        with open(out.strip()) as fh: m1 = json.load(fh)
+        self.assertFalse({"rev", "values", "strings", "frames"} & set(m1))
+
+    def test_diff_compares_rev2_values(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        def write(name, m):
+            p = os.path.join(d, name)
+            with open(p, "w") as fh: json.dump(m, fh)
+            return p
+        old = write("o.json", {"values": {"A": 1}, "enums": {"E": {"X": 1}}, "frames": {"F": {"kind": "Frame"}}})
+        new = write("n.json", {"values": {"A": 2}, "enums": {"E": {"X": 1, "Y": 2}}, "frames": {"F": {"kind": "Button"}}})
+        code, out, _ = self.run_census(self.args(d, diff=[old, new]))
+        self.assertEqual(out.splitlines(), ["+ enum E.Y (2)", "~ frame F: Frame -> Button", "~ value A: 1 -> 2", "1 added, 0 removed, 2 changed type"])
 
     def test_forever_client_from_the_interface(self):
         d = self.tree(self.BODY.replace("11509", "16001").replace("1.15.9.70576", "2.5.5.1"))

@@ -63,6 +63,35 @@ def other_addons(manifest):
     return [n for n in manifest.get("addons") or [] if n not in CENSUS_ADDONS]
 
 
+# Name prefixes of what CheckThat and CTProbe create themselves (their frames and the Ace libraries CheckThat embeds): a
+# census runs beside them, and a named frame an addon made is not the game's.
+OWN_PREFIXES = ("CheckThat", "CTProbe", "Ace", "LibStub", "CallbackHandler", "LibDeflate", "LibDBIcon")
+
+
+def game_data(manifest):
+    """The rev 2 data of a census (values, strings, enums, tables beyond C_, frames, scripts, templates) for the complete
+    fake client (offline level 7), or {} for an older census. Names CheckThat or CTProbe made are left out."""
+    if (manifest.get("rev") or 1) < 2:
+        return {}
+    own = lambda n: n.startswith(OWN_PREFIXES)
+    tables = {t: {k: v for k, v in mem.items()} for t, mem in (manifest.get("tables") or {}).items()
+              if not t.startswith("C_") and t != "Enum" and not own(t)}
+    return {
+        "values": {k: v for k, v in sorted((manifest.get("values") or {}).items()) if not own(k)},
+        "strings": {k: v for k, v in sorted((manifest.get("strings") or {}).items()) if not own(k)},
+        "enums": {k: dict(sorted(v.items())) for k, v in sorted((manifest.get("enums") or {}).items())},
+        "tables": {t: dict(sorted(m.items())) for t, m in sorted(tables.items()) if m},
+        "keyed": {t: dict(sorted(m.items())) for t, m in sorted((manifest.get("keyed") or {}).items()) if not own(t)},
+        "fields": {p: dict(sorted(m.items())) for p, m in sorted((manifest.get("fields") or {}).items()) if not own(p) and not p.startswith("C_")},
+        "nested": {p: dict(sorted(m.items())) for p, m in sorted((manifest.get("nested") or {}).items()) if not own(p) and not p.startswith("C_")},
+        "frames": {n: f for n, f in sorted((manifest.get("frames") or {}).items()) if not own(n) and not f.get("forbidden")},
+        "scripts": {k: sorted(v) for k, v in sorted((manifest.get("scripts") or {}).items())},
+        "templateNames": {n: t for n, t in sorted((manifest.get("templates") or {}).items()) if not own(n)},
+        "proxies": sorted(manifest.get("proxies") or []),
+        "locale": manifest.get("locale"),
+    }
+
+
 def build(manifest, called, previous=None, defined=frozenset()):
     """called: the names Blizzard's source calls, assigns or documents. An addon-replaced function is kept only then.
     previous: the committed slice this one replaces. A function of it that this census lacks is kept when Blizzard's Lua
@@ -75,7 +104,7 @@ def build(manifest, called, previous=None, defined=frozenset()):
     namespaces = {t: sorted(k for k, v in mem.items() if v == "function")
                   for t, mem in manifest["tables"].items() if t.startswith("C_")}
     return {"functions": sorted(functions), "namespaces": {t: v for t, v in sorted(namespaces.items()) if v},
-            "widgets": {w: sorted(v) for w, v in sorted(manifest["widgets"].items())}}
+            "widgets": {w: sorted(v) for w, v in sorted(manifest["widgets"].items())}, "game": game_data(manifest)}
 
 
 def render(manifest, s):
@@ -90,7 +119,18 @@ def render(manifest, s):
     out += ["  },", '  "widgets": {']
     ws = list(s["widgets"].items())
     out += ["    %s: %s%s" % (json.dumps(w), json.dumps(v), "," if i < len(ws) - 1 else "") for i, (w, v) in enumerate(ws)]
-    out += ["  }", "}"]
+    out += ["  }"]
+    for key, value in (s.get("game") or {}).items():   # one entry a line, so a new census diffs line by line
+        if isinstance(value, dict):
+            items = list(value.items())
+            out[-1] += ","
+            out.append("  %s: {" % json.dumps(key))
+            out += ["    %s: %s%s" % (json.dumps(k), json.dumps(v, ensure_ascii=False), "," if i < len(items) - 1 else "") for i, (k, v) in enumerate(items)]
+            out.append("  }")
+        else:
+            out[-1] += ","
+            out.append("  %s: %s" % (json.dumps(key), json.dumps(value)))
+    out += ["}"]
     return "\n".join(out) + "\n"
 
 

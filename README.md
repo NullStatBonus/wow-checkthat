@@ -73,7 +73,7 @@ Developer commands. The self-test and the tools use them. They work, but they ar
 | `/ct selftest facts`, `/ct selftest error` | Report typed test facts, or raise a test error, for the self-test plan. |
 | `/ct fact` | Report a test fact during a run. Used by the self-test. |
 | `/ct sound <name>` | Play one result sound: `tick`, `chime-up`, `chime-down`, `attention`, or `finish`. Plays even with Play result sounds off. |
-| `/ct census` | Record the names this game client provides (globals, API tables, widget methods) in saved variables for `ct census`. Refuses in combat and waits while you fight. |
+| `/ct census` | Record what this game client provides (globals and their values, the game's text, API tables, enums, named frames, widget methods and scripts, templates) in saved variables for `ct census`. Refuses in combat and waits while you fight. |
 
 ## Settings
 

@@ -164,4 +164,85 @@ test("run.lua passes the test name on, skips files with no match and fails when 
     T.eq(code, 1, out); T.ok(out:find("no test matches", 1, true), out)
 end)
 
+
+-- The game's Lua helpers (Blizzard_SharedXMLBase and the wiki's pages for the C ones). A surface run changes the global table, so
+-- each test puts it back.
+-- level7: the helpers of offline level 7 (opts.widgets); without it, the ones levels 5 and 6 always had.
+local function onClient(client, level7)
+    local restore = H.snapshot()
+    T.finally(restore)
+    local opts = client and { client = client } or {}
+    if level7 ~= false then opts.widgets = true end
+    return H.stubClient(opts)
+end
+
+test("strsplit, strtrim, strjoin, strconcat and wipe answer as the game's do, with their string and table names", function()
+    onClient("era")
+    T.same({ strsplit(":", "hello:world:banana:apple", 3) }, { "hello", "world", "banana:apple" }, "pieces")
+    T.same({ strsplit("ab", "1a2b3") }, { "1", "2", "3" }, "each byte splits")
+    T.same({ strsplit("ab", "1ab2") }, { "1", "", "2" }, "an empty piece")
+    T.same({ strsplit(".", "a.b") }, { "a", "b" }, "a magic character is plain")
+    T.same({ strsplit(",", 12) }, { "12" }, "a number is its text")
+    T.raises(function() strsplit(",", nil) end, "bad argument #2 to 'strsplit' (string expected, got no value)")
+    T.same({ string.split(",", "x,y") }, { "x", "y" }, "string.split")
+    T.eq(strtrim(" \t x \r\n"), "x"); T.eq(strtrim("\vx\v"), "\vx\v", "the default is space, tab, return and newline")
+    T.eq(strtrim("///All\n\n", "/\n"), "All"); T.eq(string.trim("  y "), "y")
+    T.eq(strjoin("/", "HE", "LL", "O"), "HE/LL/O"); T.eq(string.join("-", "a", 1), "a-1")
+    T.eq(strconcat("hello", "world", 123), "helloworld123")
+    local t = setmetatable({ 1, 2, a = 3 }, { __index = { foo = "bar" } })
+    T.ok(wipe(t) == t, "wipe returns the table"); T.eq(next(t), nil); T.eq(t.foo, "bar", "the metatable stays")
+    T.ok(table.wipe == wipe, "table.wipe")
+end)
+
+test("a plain fake client has the same strsplit and wipe", function()
+    onClient()
+    T.same({ strsplit(":", "a:b:c", 2) }, { "a", "b:c" }); T.eq(next(wipe({ 1 })), nil)
+end)
+
+test("levels 5 and 6 keep the helpers they had before level 7 (backward compatibility)", function()
+    onClient("era", false)
+    T.same({ strsplit(":", "a:b:c", 2) }, { "a", "b", "c" }, "the older strsplit ignores the piece count")
+    local loop = {}; loop.self = loop
+    T.ok(CopyTable(loop).self ~= nil, "the older CopyTable stops at a table inside itself")
+    T.eq(strjoin("-", "a", "b"), "a-b")
+    T.eq(rawget(_G, "ColorMixin"), nil, "no ColorMixin"); T.eq(rawget(_G, "RAID_CLASS_COLORS"), nil)
+    T.eq(string.split, nil, "no string.split")
+    T.eq(select("#", Clamp(5, 1, 3)), 0, "Clamp is the surface's stub that returns nothing, as before")
+end)
+
+test("the table, math, closure and colour helpers follow Blizzard's source", function()
+    onClient("era")
+    T.same(tInvert({ "a", "b" }), { a = 1, b = 2 }); T.eq(tContains({ x = 1 }, 1), true); T.eq(tContains({}, 1), false)
+    T.eq(tIndexOf({ 5, 6 }, 6), 2); T.eq(tIndexOf({ 5 }, 7), nil)
+    local list = { 1, 2, 1 }; T.eq(tDeleteItem(list, 1), 2); T.same(list, { 2 })
+    local inner = { 1 }
+    local deep, shallow = CopyTable({ inner }), CopyTable({ inner }, true)
+    T.ok(deep[1] ~= inner, "deep"); T.same(deep, { { 1 } }); T.ok(shallow[1] == inner, "shallow")
+    T.eq(Clamp(5, 1, 3), 3); T.eq(Clamp(-1, 0, 3), 0); T.eq(Clamp(2, 0, 3), 2)
+    T.eq(Round(2.5), 3); T.eq(Round(-2.5), -3); T.eq(Round(2.4), 2); T.eq(Lerp(0, 10, 0.25), 2.5); T.eq(Saturate(2), 1)
+    T.eq(GenerateClosure(function(a, b, c) return a .. b .. c end, "x", "y")("z"), "xyz")
+    T.eq(GenerateClosure(print, 1, 2, 3, 4, 5, 6), nil, "more than five bound values make nothing")
+    T.eq(select("#", nop()), 0)
+    local c = CreateColor(1, 0.5, 0)
+    T.same({ c:GetRGBA() }, { 1, 0.5, 0, 1 }); T.eq(c:GenerateHexColor(), "ffff8000"); T.eq(c:GenerateHexColorNoAlpha(), "FF8000")
+    T.eq(c:WrapTextInColorCode("x"), "|cffff8000x|r"); T.ok(c:IsEqualTo(CreateColor(1, 0.5, 0, 1)))
+    T.eq(type(ColorMixin.GetRGB), "function")
+    T.same({ GetClassColor("WARRIOR") }, { 0.78, 0.61, 0.43, "ffc79c6e" }); T.same({ GetClassColor("NOPE") }, { 1, 1, 1, "ffffffff" })
+end)
+
+test("securecall calls a function or a global's name and returns its results; an error goes to the error handler", function()
+    local st = onClient()
+    H.stub(_G, "CTSecureAdd", function(a, b) return a + b, nil end)
+    T.eq(select("#", securecall("CTSecureAdd", 1, 2)), 2, "trailing nils are kept"); T.eq((securecall(CTSecureAdd, 2, 3)), 5)
+    T.eq(securecallfunction(CTSecureAdd, 1, 1), 2)
+    T.raises(function() securecall(function() error("boom", 0) end) end, "boom", "the fake client's default handler raises it again")
+    local got
+    seterrorhandler(function(e) got = e end)
+    T.eq(select("#", securecall(function() error("quiet", 0) end)), 0, "nothing comes back"); T.eq(got, "quiet")
+    local seen = {}
+    secureexecuterange({ a = 1, b = 2 }, function(k, v, x) if k == "a" then error("skip", 0) end; seen[k] = v + x end, 10)
+    T.same(seen, { b = 12 }, "the next pair runs after an error")
+    T.same(st.errors, { "boom", "quiet", "skip" })
+end)
+
 finish()

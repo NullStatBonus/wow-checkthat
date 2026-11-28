@@ -34,20 +34,55 @@ local function fake(world, opts)
         t.reads = t.reads + 1
         local v = world.globals[name]
         if v == nil then return nil end
-        if world.unknownSecurity then return type(v), nil end
-        return type(v), not (world.addon and world.addon[name])
+        local tv = type(v)
+        local scalar = (tv == "number" or tv == "boolean" or tv == "string") and v or nil
+        if world.unknownSecurity then return tv, nil, scalar end
+        return tv, not (world.addon and world.addon[name]), scalar
     end
+    function env.UnitName() return world.player end
+    function env.GetRealmName() return world.realm end
+    function env.GetNormalizedRealmName() return world.realm and world.realm:gsub("%s", "") end
+    function env.GetGuildInfo() return world.guild end
+    function env.BNGetInfo() return 1, world.tag end
+    function env.GetLocale() return "enUS" end
+    function env.CensusOpenPath(name, key)
+        local path = name .. "." .. (type(key) == "number" and "#" .. key or tostring(key))
+        if world.nestedFrames and world.nestedFrames[path] then return nil, true end
+        local m = world.nested and world.nested[path]
+        if not m then return nil end
+        return { m = m, keys = sorted(m), vals = world.nestedVals and world.nestedVals[path] or {} }
+    end
+    function env.CensusFrame(name) return world.frameInfo and world.frameInfo[name] end
+    function env.CensusScripts(kind) return world.scripts and world.scripts[kind] end
+    function env.CensusTemplates() return world.templates end
     function env.CensusOpen(name)
+        if world.frames and world.frames[name] then return nil, true end
         local m = world.tables[name]
         if not m then return nil end
-        if world.frames and world.frames[name] then return nil, true end
-        return { m = m, keys = sorted(m) }, false, not world.unknownSecurity
+        return { m = m, keys = sorted(m), vals = world.fieldValues and world.fieldValues[name] or {}, addon = world.addonMembers and world.addonMembers[name] or {} },
+            false, not world.unknownSecurity, world.proxies and world.proxies[name] or nil
     end
     function env.CensusMember(h, cursor)
         t.reads = t.reads + 1
+        if world.changes and h.m == world.tables[world.changes] then return false end
         local k = after(h.keys, cursor)
         if k == nil then return true end
-        return true, k, h.m[k], true, world.unknownKey == k
+        return true, k, h.m[k], not (h.addon and h.addon[k]), world.unknownKey == k, h.vals and h.vals[k]
+    end
+    if not opts.noEnums then
+        function env.CensusEnumOpen(name)
+            local m = world.enums and world.enums[name]
+            if not m then return nil end
+            return { m = m, keys = sorted(m), name = name }
+        end
+        function env.CensusEnumMember(h, cursor)
+            t.reads = t.reads + 1
+            if world.enumFails == h.name then return false end
+            local k = after(h.keys, cursor)
+            if k == nil then return true end
+            local v = h.m[k]
+            return true, k, type(v) == "number" and v or nil, not (world.enumAddon and world.enumAddon[k])
+        end
     end
     function env.CensusWidgetKinds() return world.kinds or {} end
     function env.CensusWidget(kind) return world.widgets and world.widgets[kind] end
@@ -68,17 +103,31 @@ local function fake(world, opts)
     return t
 end
 
+-- The entries of a packed census list (strings, templates): { name = value }.
+local function unpackList(chunks)
+    local out = {}
+    for _, c in ipairs(chunks or {}) do
+        for name, value in c:gmatch("([^\31\30]*)\31([^\30]*)\30") do out[name] = value end
+    end
+    return out
+end
+
+local function has(list, s) for _, v in ipairs(list or {}) do if v == s then return true end end return false end
+
 local function world()
     return {
         globals = { CreateFrame = function() end, MenuUtil = {}, C_AddOns = {}, Enum = {}, YES = "yes", someLower = {}, UIParent = {}, CheckThatDB = {} },
         tables = {
             C_AddOns = { GetAddOnMetadata = "function", IsAddOnLoaded = "function", ["Tester-Realm"] = "table", [1] = "number", ["has space"] = "string" },
             MenuUtil = { CreateContextMenu = "function" },
-            Enum = { ItemQuality = "table" },
+            Enum = { ItemQuality = "table", GameRule = "table", Words = "table", Gone = "table", NUM_THINGS = "number" },
             UIParent = { GetObjectType = "function" },
             someLower = { X = "function" },
             CheckThatDB = {},
         },
+        enums = { ItemQuality = { Poor = 0, Common = 1, ["has space"] = 2, Label = "text", MyAddonQuality = 9 },
+                  GameRule = { RPRuleset = 214 }, Words = { A = "a" } },
+        enumAddon = { MyAddonQuality = true },
         frames = { UIParent = true },
         kinds = { "Frame", "Cooldown", "FontString" },
         widgets = { Frame = { "SetPoint", "ClearAllPoints", "not an identifier" }, FontString = { "SetText" } },
@@ -101,6 +150,135 @@ test("the walk records globals, tables and widgets, and stores them by build", f
     T.same(c.widgets.FontString, { "SetText" }, "c.widgets.FontString differs")
     T.same(c.unavailable, { "Cooldown" }, "c.unavailable differs")
     T.ok(not ns.Census.Running(), "finished")
+end)
+
+test("the enums phase records the number values of each enum the game made", function()
+    local t = fake(world())
+    ns.Census.Start(); t.pump()
+    local c = t.db.census
+    T.same(c.enums.ItemQuality, { Poor = 0, Common = 1 }, "only numbers under plain names the game wrote")
+    T.same(c.enums.GameRule, { RPRuleset = 214 }, "c.enums.GameRule differs")
+    T.eq(c.enums.Words, nil, "an enum with no number value is not listed")
+    T.eq(c.enums.Gone, nil, "an enum that cannot be opened is left out")
+    T.eq(c.enums.NUM_THINGS, nil, "a number member of Enum is not an enum")
+    T.ok(has(t.logged, "[census] enums 2 with 3 values"), table.concat(t.logged, " | "))
+end)
+
+test("the enums phase: a failed read leaves the enum out, a long enum is cut, Enum itself has a higher cap", function()
+    local w = world()
+    w.enumFails = "GameRule"
+    for i = 1, 5 do w.tables.Enum["Extra" .. i] = "number" end
+    w.enums.ItemQuality.Rare, w.enums.ItemQuality.Epic = 3, 4
+    local t = fake(w)
+    H.stub(ns.Census, "MEMBER_CAP", 4); H.stub(ns.Census, "ENUM_CAP", 20)
+    ns.Census.Start(); t.pump()
+    local c = t.db.census
+    T.eq(c.enums.GameRule, nil, "the read failed")
+    T.eq(c.tables.Enum.Extra5, "number", "Enum is read past MEMBER_CAP")
+    T.ok(c.truncated and has(c.truncated, "Enum.ItemQuality"), "the long enum is cut and reported")
+    local n = 0; for _ in pairs(c.enums.ItemQuality) do n = n + 1 end
+    T.ok(n <= 4, "at most MEMBER_CAP members read: " .. n)
+end)
+
+test("a client without the enum reads completes the census with no enums", function()
+    local t = fake(world(), { noEnums = true })
+    ns.Census.Start(); t.pump()
+    T.ok(t.db.census, "stored"); T.eq(t.db.census.enums, nil)
+end)
+
+local function full()
+    local w = world()
+    w.player, w.realm, w.guild, w.tag = "Tester", "Some Realm", "Night Owls", "Bnet#1234"
+    w.globals.GUILD_LINE, w.globals.TAG_LINE, w.globals.NORM_LINE = "night owls rule", "see Bnet soon", "on SomeRealm"
+    w.globals.CUSTOM_TEXT = "a testers' custom" -- "tester" inside a longer word is not the player's name
+    w.globals.Tester = "x" -- a global named after the player
+    w.globals.WOW_PROJECT_ID, w.globals.IS_ON, w.globals.ERR_NOPE = 2, true, "You cannot do that."
+    w.globals.lowerText, w.globals.GREETING, w.globals.WHERE = "plain", "Hello Tester", "on somerealm"
+    w.globals.LONG_TEXT = ("x"):rep(2001)
+    w.globals.RAID_CLASS_COLORS, w.globals.ITEM_QUALITY_COLORS, w.globals.SlashCmdList = {}, {}, {}
+    w.globals.string, w.globals.Minimap = string, {}
+    w.tables.RAID_CLASS_COLORS = { WARRIOR = "table", MAGE = "table", Gone = "table" }
+    w.tables.ITEM_QUALITY_COLORS = { [0] = "table", [1] = "table", [1.5] = "table" }
+    w.tables.SlashCmdList = { HELP = "function" }
+    w.tables.string = { format = "function", split = "function" }
+    w.tables.Minimap = {}
+    w.tables.C_AddOns.LoadAddOn = "function"
+    w.fieldValues = { C_AddOns = { ["Tester-Realm"] = "secret" }, MenuUtil = { Tester = 1 } }
+    w.tables.MenuUtil.Tester = "number" -- a member keyed by the player's name
+    w.tables.MenuUtil.MAX = "number"; w.fieldValues.MenuUtil.MAX = 20
+    w.tables.MenuUtil.NOTE = "string"; w.fieldValues.MenuUtil.NOTE = "for Tester only"
+    w.addonMembers = { C_AddOns = { LoadAddOn = true } }
+    w.proxies = { SlashCmdList = true }
+    w.nested = { ["RAID_CLASS_COLORS.WARRIOR"] = { r = "number", colorStr = "string" }, ["RAID_CLASS_COLORS.MAGE"] = { r = "number" },
+                 ["ITEM_QUALITY_COLORS.#0"] = { hex = "string" }, ["ITEM_QUALITY_COLORS.#1"] = { hex = "string" } }
+    w.nestedVals = { ["RAID_CLASS_COLORS.WARRIOR"] = { r = 0.78, colorStr = "ffc69b6d" }, ["ITEM_QUALITY_COLORS.#0"] = { hex = "|cff9d9d9d" } }
+    w.frames.Minimap = true
+    w.frameInfo = { UIParent = { kind = "Frame", keys = { "Child", "not ok" } }, Minimap = { kind = "Minimap", protected = true } }
+    w.scripts = { Frame = { "OnShow", "OnEvent" } }
+    w.templates = { { name = "UIPanelButtonTemplate", type = "Button" }, { name = "Bad\31Name", type = "Frame" }, { name = "NoType" } }
+    return w
+end
+
+test("rev 2: the values of number, boolean and upper-case string globals, without private text", function()
+    local t = fake(full())
+    ns.Census.Start(); t.pump()
+    local c = t.db.census
+    T.eq(c.rev, 2); T.eq(c.locale, "enUS")
+    T.eq(c.values.WOW_PROJECT_ID, 2); T.eq(c.values.IS_ON, true)
+    local s = unpackList(c.strings)
+    T.eq(s.ERR_NOPE, "You cannot do that.")
+    T.eq(s.YES, "yes", "an upper-case string global")
+    T.eq(s.lowerText, nil, "a lower-case name is not a game string")
+    T.eq(s.GREETING, nil, "a text naming the player is left out"); T.eq(s.WHERE, nil, "so is one naming the realm")
+    T.eq(s.LONG_TEXT, nil, "a text over STRING_LEN is left out")
+    T.eq(s.GUILD_LINE, nil, "the guild"); T.eq(s.TAG_LINE, nil, "the BattleTag's name"); T.eq(s.NORM_LINE, nil, "the normalized realm")
+    T.eq(s.CUSTOM_TEXT, "a testers' custom", "a whole word only")
+    T.eq(c.globals.Tester, nil, "a global named after the player is left out")
+    T.ok(has(t.logged, "[census] values 2 strings 3 fields 3 nested 4 frames 2 templates 2 skipped 1"), table.concat(t.logged, " | "))
+end)
+
+test("rev 2: fields, number keys, a second level, proxies, replaced members and Lua's tables", function()
+    local t = fake(full())
+    ns.Census.Start(); t.pump()
+    local c = t.db.census
+    T.eq(c.fields.MenuUtil.MAX, 20); T.eq(c.fields.MenuUtil.NOTE, nil, "a field naming the player is left out")
+    T.eq(c.fields.MenuUtil.Tester, nil, "a key that is the player's name is left out"); T.eq(c.tables.MenuUtil.Tester, nil)
+    T.eq(c.fields.C_AddOns, nil, "a key that is not an identifier or whole number is left out")
+    T.same(c.keyed.ITEM_QUALITY_COLORS, { ["#0"] = "table", ["#1"] = "table" }, "number keys as #n; a fraction is left out")
+    T.same(c.nested["RAID_CLASS_COLORS.WARRIOR"], { r = "number", colorStr = "string" }, "the second level's types")
+    T.eq(c.fields["RAID_CLASS_COLORS.WARRIOR"].r, 0.78); T.eq(c.fields["ITEM_QUALITY_COLORS.#0"].hex, "|cff9d9d9d")
+    T.eq(c.nested["RAID_CLASS_COLORS.Gone"], nil)
+    T.ok(has(c.skipped, "RAID_CLASS_COLORS.Gone: unreadable"), "a table that cannot be opened is named in skipped")
+    T.same(c.insecureMembers, { ["C_AddOns.LoadAddOn"] = "function" }, "a member an addon replaced is recorded apart (#289)")
+    T.eq(c.tables.C_AddOns.LoadAddOn, nil, "and not as the game's")
+    T.same(c.proxies, { "SlashCmdList" }); T.eq(c.tables.SlashCmdList.HELP, "function")
+    T.eq(c.tables.string.split, "function", "Lua's own tables are read for the members the game adds")
+end)
+
+test("rev 2: frames, scripts and templates", function()
+    local t = fake(full())
+    ns.Census.Start(); t.pump()
+    local c = t.db.census
+    T.eq(c.frames.UIParent, "Frame;Child", "kind and child keys; a key that is not an identifier is left out")
+    T.eq(c.frames.Minimap, "Minimap,protected")
+    T.same(c.scripts.Frame, { "OnShow", "OnEvent" })
+    local tp = unpackList(c.templates)
+    T.eq(tp.UIPanelButtonTemplate, "Button"); T.eq(tp.NoType, ""); T.eq(tp["Bad\31Name"], nil)
+end)
+
+test("rev 2: reaching the cap of second-level tables is reported in truncated", function()
+    local t = fake(full())
+    H.stub(ns.Census, "NESTED_CAP", 1)
+    ns.Census.Start(); t.pump()
+    T.ok(has(t.db.census.truncated, "nested"), "truncated names the cut")
+end)
+
+test("rev 2: a table that changes during the walk is named in skipped", function()
+    local w = full(); w.changes = "MenuUtil"
+    local t = fake(w)
+    ns.Census.Start(); t.pump()
+    T.ok(has(t.db.census.skipped, "MenuUtil: changed during the walk"), "skipped")
+    T.eq(t.db.census.tables.MenuUtil, nil)
 end)
 
 test("member rules: capital names only, no frames, only identifier keys", function()
@@ -222,7 +400,7 @@ test("a table that was cut at the member cap is recorded as truncated", function
     local t = fake(world())
     ns.Census.Start(); t.pump()
     ns.Census.MEMBER_CAP = cap
-    T.same(t.db.census.truncated, { "C_AddOns" }, "only the table over the cap is cut")
+    T.same(t.db.census.truncated, { "C_AddOns", "Enum.ItemQuality" }, "only the table and the enum over the cap are cut (Enum itself has ENUM_CAP)")
     local t2 = fake(world()); ns.Census.Start(); t2.pump()
     T.eq(t2.db.census.truncated, nil)
 end)

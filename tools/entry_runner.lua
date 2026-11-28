@@ -28,7 +28,7 @@ end
 local loadfile = loadfile -- read now: the fake client hides it from addon code, and CheckThat's modules load during a load
 
 -- The newest offline level. A plan without a level runs at level 1, so its results do not change.
-Runner.LEVEL = 6
+Runner.LEVEL = 7
 
 -- The APIs a spec may mock. The runner owns this list; a spec cannot add to it. A name here needs a test.
 Runner.MOCKABLE = {}
@@ -89,6 +89,8 @@ local function show(list)
 end
 
 local function pack(...) return { n = select("#", ...), ... } end
+-- A frame's events table holds this key after RegisterAllEvents (level 7); an event name can never equal it.
+local ALL_EVENTS = {}
 
 -- Mocks. A mock replaces one global (or one field of a table global) with a function that answers from rules.
 local function walk(path, create)
@@ -173,11 +175,20 @@ end
 -- What the game gives no addon: file, process and JIT access. Hidden while the addon's code runs; a guard such as
 -- "if io then" sees nil and a call fails with Lua's own message.
 Runner.HIDDEN = { "io", "os", "jit", "ffi", "require", "package", "loadfile", "dofile" }
-local function hideGlobals()
+-- At the strict levels (5 and up) the debug library is hidden too: neither client's census has a debug global.
+Runner.HIDDEN_STRICT = { "debug" }
+local function hiddenNames(strict)
+    if not strict then return Runner.HIDDEN end
+    local list = {}
+    for _, n in ipairs(Runner.HIDDEN) do list[#list + 1] = n end
+    for _, n in ipairs(Runner.HIDDEN_STRICT) do list[#list + 1] = n end
+    return list
+end
+local function hideGlobals(names)
     local saved = {}
-    for _, n in ipairs(Runner.HIDDEN) do saved[n] = rawget(_G, n); rawset(_G, n, nil) end
+    for _, n in ipairs(names) do saved[n] = rawget(_G, n); rawset(_G, n, nil) end
     -- every name goes back, nil included: an addon that assigned one (such as ffi) must not leak it to the host
-    return function() for _, n in ipairs(Runner.HIDDEN) do rawset(_G, n, saved[n]) end end
+    return function() for _, n in ipairs(names) do rawset(_G, n, saved[n]) end end
 end
 
 local function tocInterface(path)
@@ -221,7 +232,7 @@ end
 function Runner.run(spec, opts)
     -- The host's own values of the hidden names, taken before a level 5 surface strips require, dofile and loadfile: a hook gets them all.
     local host = {}
-    for _, n in ipairs(Runner.HIDDEN) do host[n] = rawget(_G, n) end
+    for _, n in ipairs(hiddenNames(true)) do host[n] = rawget(_G, n) end
     opts = opts or {}
     local root = opts.root or "."
     local jns = {}
@@ -241,6 +252,8 @@ function Runner.run(spec, opts)
     local lifecycle = level >= 3
     local timed = level >= 4
     local strict = level >= 5
+    local real = level >= 7 -- level 7: widget getters, event registration, OnUpdate, combat events, addon metadata and the profiling clocks
+    local hidden = hiddenNames(strict)
     local groups = spec.groups or { { steps = spec.steps } }
     local grouped = spec.groups ~= nil
     local needs3
@@ -462,10 +475,16 @@ function Runner.run(spec, opts)
         for _, f in ipairs(cur.st.frames) do -- ipairs: a frame a handler creates gets the event too, as before
             local evs, units = rawget(f, "events"), rawget(f, "units")
             local forUnit = not (units and units[ev]) or units[ev][(...)]
-            if type(evs) == "table" and evs[ev] and forUnit and f.scripts.OnEvent then
+            if type(evs) == "table" and (evs[ev] or evs[ALL_EVENTS]) and forUnit and f.scripts.OnEvent then
                 local ok, err = H.budgeted(strict and H.DEFAULT_BUDGET or nil, f.scripts.OnEvent, f, ev, ...) -- the script-time budget is level 5
                 fired = fired + 1
                 if not ok then return nil, tostring(err) end
+                if real then -- level 7: HookScript("OnEvent") hooks run after the handler, in the order they were added
+                    for _, hook in ipairs(f.hooks.OnEvent or {}) do
+                        ok, err = H.budgeted(strict and H.DEFAULT_BUDGET or nil, hook, f, ev, ...)
+                        if not ok then return nil, tostring(err) end
+                    end
+                end
             end
         end
         return fired
@@ -477,11 +496,13 @@ function Runner.run(spec, opts)
             { "PLAYER_ENTERING_WORLD", not reloading, reloading and true or false, n = 3 }, { "SPELLS_CHANGED" } }
         for _, e in ipairs(events) do
             if e[1] == "PLAYER_LOGIN" then cur.st.loggedIn = true end
+            if e[1] == "ADDON_LOADED" then cur.addonDone = true end -- level 7's IsAddOnLoaded: finished as its ADDON_LOADED fires
             local n, err = fire(unpack(e, 1, e.n or #e)) -- exactly the values the game passes: none for VARIABLES_LOADED
             if not n then return false, ("%s handler threw %s"):format(e[1], err) end
             if e[1] == "ADDON_LOADED" and opts.checkThat == "late" then
                 -- CheckThat loads after the addon. In game it sets its global in its own ADDON_LOADED handler (AceAddon's OnInitialize);
                 -- which frame gets that event first is not measured, so the addon's handlers get it before the global is there.
+                cur.checkThatDone = true
                 n, err = fire("ADDON_LOADED", "CheckThat", ctBindings)
                 if not n then return false, ("ADDON_LOADED handler threw %s"):format(err) end
                 _G.CheckThat = cur.api
@@ -491,9 +512,24 @@ function Runner.run(spec, opts)
     end
 
     local clockStart -- GetTime goes on across a reload; a group starts again at 1
+    -- Level 7: the addons C_AddOns answers for. The addon is loading from its first file and loaded once its files and saved
+    -- variables are in, as its ADDON_LOADED fires; CheckThat is loaded before the addon, after it ("late", once its own
+    -- ADDON_LOADED fires) or not installed ("missing"). An offline block's fake CheckThat counts as loaded before the addon.
+    local function addonList()
+        local list = { { name = name, fields = H.tocFields(tocPath) or {}, state = function() return true, cur.addonDone == true end } }
+        if opts.checkThat ~= "missing" and name:lower() ~= "checkthat" then
+            local ctToc = root .. "/CheckThat/CheckThat_" .. (surface and surface.client == "forever" and "Camelot" or "Vanilla") .. ".toc"
+            list[2] = { name = "CheckThat", fields = H.tocFields(ctToc) or {}, state = function()
+                local on = opts.checkThat ~= "late" or cur.checkThatDone == true
+                return on, on
+            end }
+        end
+        return list
+    end
     local function client()
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
-            clock = timed and { start = clockStart } or nil, client = surface })
+            clock = timed and { start = clockStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real,
+            addons = real and addonList() or nil })
         interface = select(4, _G.GetBuildInfo())
         return st
     end
@@ -506,6 +542,7 @@ function Runner.run(spec, opts)
         cur = { st = st, entries = {}, counts = counts, saved = {}, mocks = mocks, facts = {}, runErrs = {} }
         plainCreate = _G.CreateFrame
         -- What the shared fake client lacked: a record of the events a frame registered.
+        local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
         local create = _G.CreateFrame
         _G.CreateFrame = function(...)
             local f = create(...)
@@ -517,13 +554,36 @@ function Runner.run(spec, opts)
                     if not events[ev] then error(("Frame:RegisterEvent(): Attempt to register unknown event \"%s\""):format(tostring(ev)), 3) end
                     self.events[ev] = true
                 end
-                rawset(f, "RegisterEvent", function(self, ev) register(self, ev); local u = rawget(self, "units"); if u then u[ev] = nil end end)
+                rawset(f, "RegisterEvent", function(self, ev)
+                    register(self, ev)
+                    local u = rawget(self, "units"); if u then u[ev] = nil end
+                    if unitOrder[self] then unitOrder[self][ev] = nil end
+                end)
                 -- A unit event reaches the frame only for its units: the first value of the event names the unit.
                 rawset(f, "RegisterUnitEvent", function(self, ev, ...)
                     register(self, ev)
-                    local units = {}
-                    for i = 1, select("#", ...) do local u = select(i, ...); if u then units[u] = true end end
+                    local units, order = {}, {}
+                    for i = 1, select("#", ...) do local u = select(i, ...); if u and not units[u] then units[u] = true; order[#order + 1] = u end end
                     if next(units) then local u = rawget(self, "units") or {}; rawset(self, "units", u); u[ev] = units end
+                    unitOrder[self] = unitOrder[self] or {}
+                    unitOrder[self][ev] = order[1] and order or nil
+                end)
+            end
+            if real then -- level 7: the rest of the game's event registration (wiki: Frame:UnregisterAllEvents, RegisterAllEvents, IsEventRegistered)
+                rawset(f, "UnregisterAllEvents", function(self) self.events = {}; rawset(self, "units", nil); unitOrder[self] = nil end)
+                -- After RegisterAllEvents an UnregisterEvent of one event does not stop it (wiki, patch 8.0.1): the flag is apart from the names.
+                rawset(f, "RegisterAllEvents", function(self) self.events[ALL_EVENTS] = true end)
+                -- true and the units RegisterUnitEvent named, in their order; false for an event the frame does not get
+                rawset(f, "IsEventRegistered", function(self, ev)
+                    if not (self.events[ev] or self.events[ALL_EVENTS]) then return false end
+                    local order = unitOrder[self] and unitOrder[self][ev]
+                    if order then return true, unpack(order) end
+                    return true
+                end)
+                rawset(f, "UnregisterEvent", function(self, ev)
+                    self.events[ev] = nil
+                    local u = rawget(self, "units"); if u then u[ev] = nil end
+                    if unitOrder[self] then unitOrder[self][ev] = nil end
                 end)
             end
             return f
@@ -570,7 +630,7 @@ function Runner.run(spec, opts)
             if td:sub(1, #folder + 1) == folder .. "/" then skip[#skip + 1] = "/" .. td:sub(#folder + 2):lower() .. "/" end
         end
         cur.stopNil = H.recordNilReads({ "@" .. folder .. "/" }, skip)
-        cur.unhide = hideGlobals()
+        cur.unhide = hideGlobals(hidden)
         local ns = {}
         cur.ns = ns -- a hook's ctx.ns: the namespace of this load
         local ok, err
@@ -591,7 +651,7 @@ function Runner.run(spec, opts)
         if ok and opts.loaded then -- test code: it runs with the hidden globals back, and its error fails the load
             cur.unhide()
             local cok, cerr = xpcall(function() opts.loaded(ns, st, loads) end, debug.traceback)
-            cur.unhide = hideGlobals()
+            cur.unhide = hideGlobals(hidden)
             if not cok then return false, "opts.loaded failed: " .. tostring(cerr) end
         end
         return ok, err
@@ -602,8 +662,8 @@ function Runner.run(spec, opts)
     -- While a hook runs the hidden names hold the host's values (lend); the addon's own values, such as an ffi it set, go back after
     -- it (giveBack). Addon code a hook runs through ctx.fire and ctx.advance gets the addon's values for that time (asAddon).
     local lent
-    local function lend() lent = {}; for _, n in ipairs(Runner.HIDDEN) do lent[n] = rawget(_G, n); rawset(_G, n, host[n]) end end
-    local function giveBack() for _, n in ipairs(Runner.HIDDEN) do rawset(_G, n, lent[n]) end; lent = nil end
+    local function lend() lent = {}; for _, n in ipairs(hidden) do lent[n] = rawget(_G, n); rawset(_G, n, host[n]) end end
+    local function giveBack() for _, n in ipairs(hidden) do rawset(_G, n, lent[n]) end; lent = nil end
     local function asAddon(f, ...)
         if not lent then return f(...) end -- already addon code: a handler or timer that ctx.fire or ctx.advance runs
         giveBack()
@@ -637,7 +697,23 @@ function Runner.run(spec, opts)
                 if not n then error(("%s handler threw %s"):format(tostring(ev), tostring(ferr)), 2) end
                 return n
             end,
-            combat = function(on) cur.st.setCombat(on) end,
+            -- Level 7: entering combat fires PLAYER_REGEN_DISABLED while InCombatLockdown() is still false, then locks; leaving unlocks,
+            -- then fires PLAYER_REGEN_ENABLED (wiki: API InCombatLockdown; not measured). No event fires when the state does not change.
+            -- A handler that raises raises here, after the state changed. Below level 7 only the state changes.
+            combat = function(on)
+                on = on and true or false
+                if not real then return cur.st.setCombat(on) end
+                if on == cur.st.combat then return end
+                local n, ferr
+                if on then
+                    n, ferr = asAddon(fire, "PLAYER_REGEN_DISABLED")
+                    cur.st.setCombat(true)
+                else
+                    cur.st.setCombat(false)
+                    n, ferr = asAddon(fire, "PLAYER_REGEN_ENABLED")
+                end
+                if not n then error(("%s handler threw %s"):format(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED", tostring(ferr)), 2) end
+            end,
             advance = function(seconds)
                 local ran, werr = asAddon(cur.st.advance, seconds)
                 if werr then error(("a timer callback threw %s"):format(tostring(werr)), 2) end

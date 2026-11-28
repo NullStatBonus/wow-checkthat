@@ -99,7 +99,7 @@ The runner SHALL load an XML file named on a TOC line by loading each `Script` a
 - **THEN** the command exits 2 and says that covers needs the specs folder
 
 ### Requirement: Runner answers by the plan's offline level
-The offline block MAY declare `level`, 1, 2, 3, 4 or 5. A block without `level` SHALL run at level 1, so its results do not change: `GetBuildInfo` returns interface 11507 and `issecurevariable` returns false for every name. At level 2 and above the runner SHALL make `GetBuildInfo` return, as its interface number, the number on the TOC's `## Interface:` line, and the key SHALL count only at the start of a line, so the same text inside another line, such as `## Notes:`, is ignored. When the line lists several numbers, the first one SHALL be used. At level 2 and above `issecurevariable` SHALL return true for each global the fake client set up before addon code ran, and false with "Addon" for any other global. Level 3 SHALL add the game's load order (see "Level 3 loads the addon as the game does"), level 4 the event list and the clock (see "Level 4 checks events against the client" and "Level 4 runs timers on a virtual clock"), and level 5 the client's surface (see "Level 5 gives the client's real surface"). Any other `level`, a `reload` step, `groups` or `savedVariables` below level 3, and a `wait` step below level 4, SHALL fail the load step and no addon file SHALL run. The JSON result SHALL carry the level and the interface the addon read. `ct.py offline` SHALL print a warning to stderr when the block has no `level`.
+The offline block MAY declare `level`, a whole number from 1 to 7 (`Runner.LEVEL`, the newest). A block without `level` SHALL run at level 1, so its results do not change: `GetBuildInfo` returns interface 11507 and `issecurevariable` returns false for every name. At level 2 and above the runner SHALL make `GetBuildInfo` return, as its interface number, the number on the TOC's `## Interface:` line, and the key SHALL count only at the start of a line, so the same text inside another line, such as `## Notes:`, is ignored. When the line lists several numbers, the first one SHALL be used. At level 2 and above `issecurevariable` SHALL return true for each global the fake client set up before addon code ran, and false with "Addon" for any other global. Level 3 SHALL add the game's load order (see "Level 3 loads the addon as the game does"), level 4 the event list and the clock (see "Level 4 checks events against the client" and "Level 4 runs timers on a virtual clock"), and level 5 the client's surface (see "Level 5 gives the client's real surface"). Any other `level`, a `reload` step, `groups` or `savedVariables` below level 3, and a `wait` step below level 4, SHALL fail the load step and no addon file SHALL run. The JSON result SHALL carry the level and the interface the addon read. `ct.py offline` SHALL print a warning to stderr when the block has no `level`.
 
 #### Scenario: Era and Forever interfaces at level 2
 - **WHEN** a block with `level: 2` names a TOC that says `## Interface: 11509`, and another names one that says `## Interface: 16001`
@@ -110,8 +110,8 @@ The offline block MAY declare `level`, 1, 2, 3, 4 or 5. A block without `level` 
 - **THEN** the addon reads interface 11507, `issecurevariable("CreateFrame")` is false, and `ct.py offline` prints the level warning
 
 #### Scenario: Unknown level
-- **WHEN** a block says `level: 6`
-- **THEN** the load step fails with "offline level 6 is not supported" and no addon file runs
+- **WHEN** a block says `level: 8`
+- **THEN** the load step fails with "offline level 8 is not supported" and no addon file runs
 
 #### Scenario: Reload below level 3
 - **WHEN** a block at level 2 holds a `reload` step
@@ -149,7 +149,11 @@ Before any addon file runs, the runner SHALL scan every file the TOC loads, XML 
 - **THEN** the scan reports nothing
 
 ### Requirement: Runner hides globals the game does not give addons
-While addon files and steps run, the runner SHALL remove `io`, `os`, `jit`, `ffi`, `require`, `package`, `loadfile` and `dofile` from the global table and SHALL put them back when the run ends, also when a step throws outside the entry's own error handling. Such a throw SHALL fail the run with the error text.
+While addon files and steps run, the runner SHALL remove `io`, `os`, `jit`, `ffi`, `require`, `package`, `loadfile` and `dofile` from the global table, and from level 5 also `debug` (neither client's census has a `debug` global), and SHALL put them back when the run ends, also when a step throws outside the entry's own error handling. Such a throw SHALL fail the run with the error text. A hook or test function SHALL see them all.
+
+#### Scenario: No debug library at the strict levels
+- **WHEN** an entry returns `debug == nil` in a level 5 run and in a level 4 run
+- **THEN** it returns true at level 5 and false at level 4, and `debug` is the host's library again after both runs
 
 #### Scenario: Guard and call
 - **WHEN** addon code tests `io` as a guard and another entry calls `io.open`
@@ -292,6 +296,43 @@ At level 5 a block MAY name a `recordings` folder. The runner SHALL read `<folde
 - **WHEN** the addon's file and the bundled file both record `GetItemInfo(6948)` with different names
 - **THEN** the mock answers the addon's name
 
+### Requirement: The fake client's Lua helpers follow the game
+At level 7 the fake client SHALL give `wipe`, `strsplit`, `strtrim`, `strjoin`, `strconcat`, `string.split`, `string.trim`, `string.join` and `table.wipe` the behavior the wiki documents for the game's C functions, and the helpers Blizzard defines in Lua (`CopyTable`, `tContains`, `tIndexOf`, `tInvert`, `tDeleteItem`, `Clamp`, `Round`, `Lerp`, `Saturate`, `GenerateClosure`, `nop`, `CreateColor` with `ColorMixin`, `GetClassColor` and the others `docs/authoring-plans.md` lists) SHALL follow Blizzard_SharedXMLBase and Blizzard_SharedXML. Levels 5 and 6 SHALL keep the helpers they had before level 7. `securecall(fn or name, ...)`, `securecallfunction` and `secureexecuterange` SHALL call the function and return its values at every level; an error SHALL go to the current error handler and the call SHALL return nothing. That is a fix and needs no level, as a stub that never calls the function is code the game itself would not run.
+
+#### Scenario: strsplit splits on each byte
+- **WHEN** code calls `strsplit("ab", "1ab2")` and `strsplit(":", "a:b:c", 2)`
+- **THEN** they return `"1", "", "2"` and `"a", "b:c"`
+
+#### Scenario: securecall with an error handler
+- **WHEN** an addon sets its own handler with `seterrorhandler` and calls `securecall` on a function that raises
+- **THEN** the handler gets the error and `securecall` returns nothing
+
+### Requirement: Level 7 has the client's measured game data
+At level 7 the fake client SHALL take from the client surface (a rev 2 census slice): the game's number, boolean and string globals, every enum with its values, the tables beyond `C_` built from their member types (a function a stub that returns nothing, a table one level down from `nested`, the numbers, booleans and strings from `fields`, a `#<n>` key as the number n), and the named frames, each made of its measured object type with its child keys the first time it is read and kept from then on. `HasScript` SHALL answer from the measured scripts. A global already set SHALL stay. A block at level 6 or below SHALL have none of these.
+
+#### Scenario: Project id
+- **WHEN** a level 7 hook reads `WOW_PROJECT_ID` on Era
+- **THEN** it reads 2, and nil at level 6
+
+#### Scenario: Named frame
+- **WHEN** a level 7 hook reads `Minimap`
+- **THEN** it is a frame, and the same frame on the next read
+
+### Requirement: Level 7 frames, events and clocks answer as the game's do
+At level 7 a frame's `GetName` SHALL return its name or nil, `GetParent` its parent, `GetAttribute` what `SetAttribute` stored, `GetScript` the handler, `GetAlpha`, `GetScale`, `GetID` and `GetValue` numbers, `GetChecked` a boolean, and `IsProtected` whether a secure template made it. `UnregisterAllEvents` SHALL clear the frame's events, `RegisterAllEvents` SHALL give it every event, and `IsEventRegistered` SHALL return true and the units, or false. A `HookScript("OnEvent")` hook SHALL run after the handler. Each `wait` step and `ctx.advance` SHALL move the clock in frames of 1/32 second and, after the timers due in each frame, run `OnUpdate(self, elapsed)` for each visible frame. `ctx.combat(true)` SHALL fire PLAYER_REGEN_DISABLED and then set the lockdown; `ctx.combat(false)` SHALL clear it and then fire PLAYER_REGEN_ENABLED. `C_AddOns.GetAddOnMetadata` SHALL answer the `Title`, `Notes`, `Author`, `Version` and `X-` fields of the addon's TOC and CheckThat's, and `C_AddOns.IsAddOnLoaded` SHALL answer for both. `GetTimePreciseSec`, `debugprofilestop` and `date` SHALL follow the virtual clock. A block at level 6 or below SHALL get the answers it got before level 7.
+
+#### Scenario: A named frame at levels 6 and 7
+- **WHEN** a hook makes `CreateFrame("CheckButton", "CTL7Check")` and reads `GetName()`
+- **THEN** it reads `"CTL7Check"` at level 7 and a stub frame at level 6
+
+#### Scenario: OnUpdate on the clock
+- **WHEN** a shown frame has an `OnUpdate` script and a hook calls `ctx.advance(1)` at level 7
+- **THEN** the script runs 32 times and its `elapsed` values add up to 1, and at level 6 it does not run
+
+#### Scenario: Combat events
+- **WHEN** a frame registered PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED and a level 7 hook calls `ctx.combat(true)`, then `ctx.combat(false)`
+- **THEN** both handlers read `InCombatLockdown()` as false, and at level 6 neither event fires
+
 ### Requirement: Hook steps run the developer's Lua
 At level 5 a block MAY name a `hooks` file. The runner SHALL load it once, after the other load checks pass and before the addon loads, and it SHALL return a table of functions. A `{ hook: name }` step SHALL call `hooks[name](ctx, ...)` with the step's `args`, and SHALL judge `returns` and `throws` as for a `call` step; with neither, a hook that returns passes and a hook that raises fails with the error text. A missing file, a file that raises or returns no table, a step naming a function the table lacks, or a hook step without a hooks file SHALL fail the load step before any addon file runs. While a hook runs, every global hidden from addon code SHALL hold the host's value, `require`, `dofile` and `loadfile` included; addon code run through `ctx.fire` or `ctx.advance` SHALL see the hidden names as addon code does, and the addon's own values of those names SHALL be kept across a hook. A global the hooks file reads as nil SHALL NOT be in the nil-read report.
 
@@ -308,7 +349,7 @@ At level 5 a block MAY name a `hooks` file. The runner SHALL load it once, after
 - **THEN** the load step fails with "hook setup is not in" and the file's path, and no addon file runs
 
 ### Requirement: The hook context is a public API
-Each hook SHALL get a `ctx` with `ns` (the addon's private namespace of the current load), `client` (`era` or `forever`), `level`, `fire(event, ...)` (returns the number of frames, raises when a handler raises or when the event fails the level 4 event check), `combat(on)` (enters or leaves combat as the fake client models it), `advance(seconds)` (moves the virtual clock and runs the timers due, raises when one raises), `mockCalls(api)` (the count for this group), `eq(got, want, what)` and `same(got, want, what)` (deep, cycle-safe, naming the first differing path), `ok(value, what)` (raises when value is false or nil), `raises(fn, text, what)` (raises unless fn raises an error that contains the plain text) and `reload()` (the game's reload as a `reload` step does it, called from the hook or test itself and not from a handler it fires; `ctx.ns` then names the new load's namespace; raises with the step's error text when it fails), `entry(name, ...)` (calls the entry the addon registered under its own name as addon code and returns its values; nil when there is none; raises when the entry raises or in combat), `reports()` (the fact lines `CheckThat.Report` recorded in this load) and `run(event, info)` (`ct test` only, below; raises in an offline block). A `ct test` test SHALL get the same `ctx`. Fields SHALL only be added, never removed or changed in meaning.
+Each hook SHALL get a `ctx` with `ns` (the addon's private namespace of the current load), `client` (`era` or `forever`), `level`, `fire(event, ...)` (returns the number of frames, raises when a handler raises or when the event fails the level 4 event check), `combat(on)` (enters or leaves combat as the fake client models it; at level 7 it fires PLAYER_REGEN_DISABLED before the lockdown and PLAYER_REGEN_ENABLED after it), `advance(seconds)` (moves the virtual clock and runs the timers due, raises when one raises), `mockCalls(api)` (the count for this group), `eq(got, want, what)` and `same(got, want, what)` (deep, cycle-safe, naming the first differing path), `ok(value, what)` (raises when value is false or nil), `raises(fn, text, what)` (raises unless fn raises an error that contains the plain text) and `reload()` (the game's reload as a `reload` step does it, called from the hook or test itself and not from a handler it fires; `ctx.ns` then names the new load's namespace; raises with the step's error text when it fails), `entry(name, ...)` (calls the entry the addon registered under its own name as addon code and returns its values; nil when there is none; raises when the entry raises or in combat), `reports()` (the fact lines `CheckThat.Report` recorded in this load) and `run(event, info)` (`ct test` only, below; raises in an offline block). A `ct test` test SHALL get the same `ctx`. Fields SHALL only be added, never removed or changed in meaning.
 
 #### Scenario: Combat and the clock from a hook
 - **WHEN** a hook calls `ctx.combat(true)`, then `ctx.advance(2)`

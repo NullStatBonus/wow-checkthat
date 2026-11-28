@@ -49,6 +49,35 @@ for _, client in ipairs({ "era", "forever" }) do
     end)
 end
 
+test("level 7 game data: the census's values, strings, enums, tables and frames (2026-11-28)", function()
+    restore()
+    H.stubClient({ client = "era", gameData = true })
+    T.eq(WOW_PROJECT_ID, 2); T.eq(WOW_PROJECT_CLASSIC, 2); T.eq(NUM_BAG_SLOTS, 4)
+    T.eq(ERR_NOT_IN_COMBAT, "You can't do that while in combat")
+    T.eq(Enum.GameRule.RPRuleset, nil, "Era has no RP rule: measured"); T.eq(Enum.GameRule.HardcoreRuleset, 10)
+    T.eq(type(SOUNDKIT), "table"); T.eq(type(SOUNDKIT.IG_MAINMENU_OPEN), "number")
+    T.eq(type(RAID_CLASS_COLORS.WARRIOR.r), "number", "a field one level down")
+    T.eq(type(ITEM_QUALITY_COLORS[0]), "table", "a number key")
+    T.eq(type(Minimap), "table", "a named frame, made when it is read")
+    T.eq(Minimap.kind, "Minimap"); T.eq(rawget(_G, "Minimap"), Minimap, "then kept")
+    T.eq(type(ChatFrame1), "table")
+    T.eq(Minimap:HasScript("OnUpdate"), true); T.eq(CreateFrame("Frame"):HasScript("OnNoSuchScript"), false)
+    ChatFrame1:AddMessage("hello") -- Blizzard adds AddMessage in Lua: a named frame takes any method
+    Minimap:GetZoom()
+    T.eq(RAID_CLASS_COLORS.WARRIOR:WrapTextInColorCode("x"):sub(1, 4), "|cff", "a colour has ColorMixin's methods")
+    T.eq(type(SlashCmdList), "table")
+    restore()
+    H.stubClient({ client = "forever", gameData = true })
+    T.eq(WOW_PROJECT_ID, 18, "Forever's own project id"); T.eq(Enum.GameRule.RPRuleset, 214)
+    T.eq(math.clamp(5, 1, 3), 3, "Forever's math.clamp is the real one, not a stub")
+    T.eq(table.contains({ 1 }, 1), true)
+    T.eq(RAID_CLASS_COLORS.WARRIOR:WrapTextInColorCode("x"):sub(1, 4), "|cff", "Forever's measured colour gets ColorMixin's methods")
+    restore()
+    H.stubClient({ client = "era" }) -- below level 7 nothing of this is there
+    T.eq(rawget(_G, "WOW_PROJECT_ID"), nil); T.eq(Minimap, nil); T.eq(rawget(_G, "SOUNDKIT"), nil)
+    T.eq(getmetatable(_G) and getmetatable(_G).__index and "set" or nil, nil, "restore put _G's metatable back")
+end)
+
 test("the surfaces differ where the clients differ", function()
     restore()
     _G.GetItemInfo = function() return "left over" end -- as an earlier fake client or a test left it
