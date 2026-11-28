@@ -2666,6 +2666,45 @@ class Census(unittest.TestCase):
         self.assertEqual(m["globals"], {"CreateFrame": "function", "MenuUtil": "table", "Blizzard_FooX": "table"})
         self.assertEqual(m["tables"], {"MenuUtil": {"CreateContextMenu": "function"}})
 
+    def test_rev2_keys_are_decoded(self):
+        rev2 = ('["rev"] = 2, ["locale"] = "enUS", ["values"] = {["WOW_PROJECT_ID"] = 2, ["IS_ON"] = true, ["SomeAddonFlag"] = 1}, '
+                '["strings"] = {"ERR_NOPE\\31You cannot.\\30OKAY\\31Okay\\30", "SomeAddonText\\31x\\30"}, '
+                '["enums"] = {["GameRule"] = {["RPRuleset"] = 214}}, ["keyed"] = {["ITEM_QUALITY_COLORS"] = {["#0"] = "table"}}, '
+                '["fields"] = {["ITEM_QUALITY_COLORS.#0"] = {["hex"] = "x", ["r"] = 0.5}}, ["nested"] = {["ITEM_QUALITY_COLORS.#0"] = {["r"] = "number"}}, '
+                '["insecureMembers"] = {["C_X.Y"] = "function"}, ["proxies"] = {"SlashCmdList"}, '
+                '["frames"] = {["UIParent"] = "Frame;Child,Other", ["Minimap"] = "Minimap,protected", ["Shut"] = "forbidden"}, '
+                '["scripts"] = {["Frame"] = {"OnShow"}}, ["templates"] = {"UIPanelButtonTemplate\\31Button\\30NoType\\31\\30"}, '
+                '["skipped"] = {"Gone: unreadable"}, ')
+        d = self.tree(self.BODY.replace('["unavailable"] = {}', rev2 + '["unavailable"] = {}, ["unfiltered"] = true'))
+        code, out, _ = self.run_census(self.args(d))
+        with open(out.strip()) as fh: m = json.load(fh)
+        self.assertEqual((m["rev"], m["locale"]), (2, "enUS"))
+        self.assertEqual(m["values"], {"WOW_PROJECT_ID": 2, "IS_ON": True}, "an addon's name is dropped from an unfiltered census")
+        self.assertEqual(m["strings"], {"ERR_NOPE": "You cannot.", "OKAY": "Okay"})
+        self.assertEqual(m["enums"], {"GameRule": {"RPRuleset": 214}})
+        self.assertEqual(m["keyed"], {"ITEM_QUALITY_COLORS": {"#0": "table"}})
+        self.assertEqual(m["fields"]["ITEM_QUALITY_COLORS.#0"], {"hex": "x", "r": 0.5})
+        self.assertEqual(m["nested"], {"ITEM_QUALITY_COLORS.#0": {"r": "number"}})
+        self.assertEqual((m["insecureMembers"], m["proxies"], m["skipped"]), ({"C_X.Y": "function"}, ["SlashCmdList"], ["Gone: unreadable"]))
+        self.assertEqual(m["frames"], {"UIParent": {"kind": "Frame", "keys": ["Child", "Other"]}, "Minimap": {"kind": "Minimap", "protected": True},
+                                       "Shut": {"forbidden": True}})
+        self.assertEqual((m["scripts"], m["templates"]), ({"Frame": ["OnShow"]}, {"UIPanelButtonTemplate": "Button", "NoType": ""}))
+        # A rev 1 record has none of these keys.
+        code, out, _ = self.run_census(self.args(self.tree(self.BODY)))
+        with open(out.strip()) as fh: m1 = json.load(fh)
+        self.assertFalse({"rev", "values", "strings", "frames"} & set(m1))
+
+    def test_diff_compares_rev2_values(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        def write(name, m):
+            p = os.path.join(d, name)
+            with open(p, "w") as fh: json.dump(m, fh)
+            return p
+        old = write("o.json", {"values": {"A": 1}, "enums": {"E": {"X": 1}}, "frames": {"F": {"kind": "Frame"}}})
+        new = write("n.json", {"values": {"A": 2}, "enums": {"E": {"X": 1, "Y": 2}}, "frames": {"F": {"kind": "Button"}}})
+        code, out, _ = self.run_census(self.args(d, diff=[old, new]))
+        self.assertEqual(out.splitlines(), ["+ enum E.Y (2)", "~ frame F: Frame -> Button", "~ value A: 1 -> 2", "1 added, 0 removed, 2 changed type"])
+
     def test_forever_client_from_the_interface(self):
         d = self.tree(self.BODY.replace("11509", "16001").replace("1.15.9.70576", "2.5.5.1"))
         code, out, _ = self.run_census(self.args(d))

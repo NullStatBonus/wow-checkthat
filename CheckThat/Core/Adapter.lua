@@ -175,7 +175,15 @@ function Adapter.SlashOwner(cmd)
     if type(check) ~= "function" then return nil, "no issecurevariable" end
     cmd = cmd:lower()
     local keys = {}
-    local okKeys = pcall(function() for key in pairs(list) do keys[#keys + 1] = key end end)
+    -- The game's SlashCmdList is a proxy: Blizzard moves the entries into its metatable's __index table and wipes the list
+    -- (measured by the census on both clients, 2026-11-28; #269). Read both, with next, so no metamethod runs.
+    local okKeys = pcall(function()
+        local seen = {}
+        local function add(t) for key in next, t do if not seen[key] then seen[key] = true; keys[#keys + 1] = key end end end
+        add(list)
+        local mt = getmetatable(list)
+        if type(mt) == "table" and type(rawget(mt, "__index")) == "table" then add(rawget(mt, "__index")) end
+    end)
     if not okKeys then return nil, "SlashCmdList cannot be listed" end
     local found
     for _, key in ipairs(keys) do
@@ -250,7 +258,7 @@ end
 -- Opens the table at _G[name][key] (one level below a table global) for member reads, as CensusOpen does. Returns nil
 -- for a value that is not a table, cannot be read, or is a frame (the second value is then true).
 function Adapter.CensusOpenPath(name, key)
-    local ok, t = pcall(function() return rawget(rawget(_G, name), key) end)
+    local ok, t = pcall(function() local top = rawget(_G, name); return rawget(proxied(top) or top, key) end)
     if not ok or type(t) ~= "table" then return nil end
     local okz, zero = pcall(rawget, t, 0)
     if okz and type(zero) == "userdata" then return nil, true end

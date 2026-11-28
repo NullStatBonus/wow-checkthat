@@ -98,6 +98,17 @@ test("SlashOwner names the addon that wrote the SLASH_ global, the game for a se
     T.eq(select(2, A.SlashOwner("/my")), "no issecurevariable")
 end)
 
+test("SlashOwner reads the game's SlashCmdList proxy: entries in its metatable's __index table (#269)", function()
+    -- As Blizzard's ChatFrameUtil leaves it: the list itself is empty, the entries live in __index; a later one is in the list.
+    H.stub(_G, "SlashCmdList", setmetatable({ LATE = function() end }, { __index = { CTPROBE = function() end, HELP = function() end } }))
+    H.stub(_G, "SLASH_CTPROBE1", "/ctp"); H.stub(_G, "SLASH_HELP1", "/help"); H.stub(_G, "SLASH_LATE1", "/late")
+    H.stub(_G, "issecurevariable", function(name) if name == "SLASH_CTPROBE1" or name == "SLASH_LATE1" then return false, "CTProbe" end return true end)
+    T.eq(A.SlashOwner("/ctp"), "CTProbe", "an entry in __index is found")
+    T.eq(A.SlashOwner("/late"), "CTProbe", "an entry in the list itself too")
+    T.eq(A.SlashOwner("/help"), "game")
+    T.eq(select(2, A.SlashOwner("/none")), "no SLASH_ global holds it (3 keys)")
+end)
+
 test("census reads use rawget and next, skip frames, and fail to nil", function()
     _G.CensusProbe = setmetatable({ Alpha = function() end, [1] = true }, { __index = function() error("an __index ran") end })
     T.eq(A.CensusType("CensusProbe"), "table"); T.eq(A.CensusType("CensusNoSuchName"), nil)
@@ -186,6 +197,8 @@ test("census rev 2 reads: scalar values, proxy tables, a second level, frames, s
     T.eq(select(6, A.CensusMember(hp, nil)), 0.5)
     T.eq(select(2, A.CensusOpenPath("CT_TEST_DEEP", "frame")), true, "a frame is not opened")
     T.eq(A.CensusOpenPath("CT_TEST_DEEP", "n"), nil); T.eq(A.CensusOpenPath("CT_TEST_NONE", "x"), nil)
+    H.stub(_G, "CT_TEST_PROXY2", setmetatable({}, { __index = { SAY = { r = 1 } } }))
+    T.eq(select(6, A.CensusMember(A.CensusOpenPath("CT_TEST_PROXY2", "SAY"), nil)), 1, "one level down a proxy table too (ChatTypeInfo.SAY)")
     -- A named frame: kind, protected flag and child keys; a forbidden frame is only named.
     local child = { [0] = newproxy() }
     local methods = { IsForbidden = function() return false end, GetObjectType = function() return "Button" end, IsProtected = function() return true end }

@@ -2580,7 +2580,60 @@ def census_manifest(rec):
             "widgets": {k: sorted(v) for k, v in dict_of(rec.get("widgets")).items() if isinstance(v, list)},
             "unavailable": sorted(rec["unavailable"]) if isinstance(rec.get("unavailable"), list) else [],
             "truncated": sorted(x for x in rec["truncated"] if isinstance(x, str)) if isinstance(rec.get("truncated"), list) else [],
-            **({"unfiltered": True} if rec.get("unfiltered") else {})}
+            **({"unfiltered": True} if rec.get("unfiltered") else {}), **census_rev2(rec, own)}
+
+CENSUS_SEP, CENSUS_END = "\x1f", "\x1e"   # Census.SEP and Census.END: a packed list is "name" SEP "value" END for each entry
+
+def census_unpack(chunks):
+    """{name: value} from a packed census list (strings, templates): a list of saved strings."""
+    out = {}
+    for c in chunks if isinstance(chunks, list) else []:
+        if not isinstance(c, str):
+            continue
+        for entry in c.split(CENSUS_END):
+            if CENSUS_SEP in entry:
+                name, value = entry.split(CENSUS_SEP, 1)
+                out[name] = value
+    return out
+
+def census_frame(text):
+    """{kind, protected?, keys?} from one saved frame entry: "<kind>[,protected][;key,key...]", or "forbidden"."""
+    if not isinstance(text, str):
+        return None
+    if text == "forbidden":
+        return {"forbidden": True}
+    head, _, keys = text.partition(";")
+    kind, _, flag = head.partition(",")
+    f = {"kind": kind}
+    if flag == "protected":
+        f["protected"] = True
+    if keys:
+        f["keys"] = keys.split(",")
+    return f
+
+def census_rev2(rec, own):
+    """The rev 2 keys of a census record (Census.lua), decoded, for the manifest. Empty for an older record."""
+    if not isinstance(rec.get("rev"), (int, float)) or rec["rev"] < 2:
+        return {}
+    def dict_of(v):
+        return v if isinstance(v, dict) else {}
+    scalar = lambda v: isinstance(v, (int, float, bool, str))
+    def maps(v, ok):   # {table or path: {key: value}}, the keys and values of each kept as they are
+        return {k: {kk: vv for kk, vv in dict_of(m).items() if ok(vv)} for k, m in dict_of(v).items() if not own(k.split(".")[0])}
+    frames = {k: census_frame(v) for k, v in dict_of(rec.get("frames")).items() if not own(k)}
+    return {"rev": 2, "locale": rec.get("locale"),
+            "values": {k: v for k, v in dict_of(rec.get("values")).items() if isinstance(v, (int, float, bool)) and not own(k)},
+            "strings": {k: v for k, v in census_unpack(rec.get("strings")).items() if not own(k)},
+            "enums": maps(rec.get("enums"), lambda v: isinstance(v, (int, float))),
+            "keyed": maps(rec.get("keyed"), lambda v: isinstance(v, str)),
+            "fields": maps(rec.get("fields"), scalar),
+            "nested": maps(rec.get("nested"), lambda v: isinstance(v, str)),
+            "insecureMembers": {k: v for k, v in dict_of(rec.get("insecureMembers")).items() if isinstance(v, str)},
+            "proxies": sorted(x for x in rec.get("proxies") or [] if isinstance(x, str)) if isinstance(rec.get("proxies"), list) else [],
+            "frames": {k: v for k, v in frames.items() if v},
+            "scripts": {k: list(v) for k, v in dict_of(rec.get("scripts")).items() if isinstance(v, list)},
+            "templates": census_unpack(rec.get("templates")),
+            "skipped": sorted(x for x in rec.get("skipped") or [] if isinstance(x, str)) if isinstance(rec.get("skipped"), list) else []}
 
 def census_records(files):
     """{build: record} from the CheckThat saved-variables files, each holding one census (the newest of its client).
@@ -2638,6 +2691,13 @@ def census_diff(old_path, new_path):
             d.update({"member %s.%s" % (t, k): v for k, v in members.items()})
         for w, methods in (m.get("widgets") or {}).items():
             d.update({"method %s:%s" % (w, k): "function" for k in methods})
+        # rev 2 manifests: values, strings and enum values compare by value; frames by kind; templates by type.
+        d.update({"value %s" % k: repr(v) for k, v in (m.get("values") or {}).items()})
+        d.update({"string %s" % k: repr(v) for k, v in (m.get("strings") or {}).items()})
+        for e, vals in (m.get("enums") or {}).items():
+            d.update({"enum %s.%s" % (e, k): repr(v) for k, v in vals.items()})
+        d.update({"frame %s" % k: (f or {}).get("kind", "forbidden" if (f or {}).get("forbidden") else "?") for k, f in (m.get("frames") or {}).items()})
+        d.update({"template %s" % k: v or "-" for k, v in (m.get("templates") or {}).items()})
         return d
     a, b = names(old), names(new)
     lines = ["+ %s (%s)" % (k, b[k]) for k in sorted(b.keys() - a.keys())]
