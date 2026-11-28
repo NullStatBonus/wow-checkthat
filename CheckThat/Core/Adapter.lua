@@ -39,7 +39,7 @@ end
 
 function Adapter.Env()
     local env = {}
-    for _, name in ipairs({ "GetBuildInfo", "UnitName", "GetRealmName", "GetNormalizedRealmName", "UnitFullName", "time", "date", "GetMoney", "GetGuildInfo", "GetLocale" }) do
+    for _, name in ipairs({ "GetBuildInfo", "UnitName", "GetRealmName", "GetNormalizedRealmName", "UnitFullName", "time", "date", "GetMoney", "GetGuildInfo", "GetLocale", "BNGetInfo" }) do
         env[name] = function(...) return call(name, ...) end
     end
     -- Reads for the state probes (#67). Model asks for these names, so the client's spelling of each function stays here.

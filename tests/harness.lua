@@ -158,6 +158,34 @@ function COLOR:GenerateHexColorNoAlpha() return ("%.2X%.2X%.2X"):format(self:Get
 function COLOR:GenerateHexColorMarkup() return "|c" .. self:GenerateHexColor() end
 function COLOR:WrapTextInColorCode(text) return "|c" .. self:GenerateHexColor() .. text .. "|r" end
 H.HELPERS, H.ColorMixin = HELPERS, COLOR
+
+-- Levels 5 and 6 keep the helpers they had before level 7 (backward compatibility, AGENTS.md): the same set, with the older
+-- CopyTable (it stops at a table inside itself), strtrim, strjoin, strsplit and wipe. Level 7 has HELPERS.
+local function copyTable(t, seen)
+    if type(t) ~= "table" then return t end
+    seen = seen or {}
+    if seen[t] then return seen[t] end
+    local c = {}; seen[t] = c
+    for k, v in pairs(t) do c[k] = copyTable(v, seen) end
+    return c
+end
+local LEVEL6_HELPERS = {
+    Mixin = HELPERS.Mixin, CreateFromMixins = HELPERS.CreateFromMixins, tContains = HELPERS.tContains, tostringall = HELPERS.tostringall,
+    CopyTable = function(t) return copyTable(t) end,
+    strtrim = function(s, chars)
+        chars = chars and ("[" .. chars:gsub("[%]%^%-%%]", "%%%0") .. "]") or "%s"
+        return (s:gsub("^" .. chars .. "+", ""):gsub(chars .. "+$", ""))
+    end,
+    strjoin = function(sep, ...) return table.concat({ ... }, sep) end,
+    date = function(...) return osdate(...) end,
+    debugstack = function() return debug.traceback("", 2) end,
+    GetTimePreciseSec = function() return osclock() end,
+    debugprofilestop = function() return osclock() * 1000 end,
+    sin = HELPERS.sin, cos = HELPERS.cos, tan = HELPERS.tan, asin = HELPERS.asin, acos = HELPERS.acos, atan = HELPERS.atan, atan2 = HELPERS.atan2,
+}
+LEVEL6_HELPERS.strsplit = function(d, s, n) local out = {}; for part in (s .. d):gmatch("(.-)" .. d:gsub("%p", "%%%0")) do out[#out + 1] = part end; return unpack(out) end
+LEVEL6_HELPERS.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
+
 -- Era's RAID_CLASS_COLORS (Blizzard_SharedXML/Vanilla/ClassColors.lua). Forever builds its table from C_ClassColor, which is not modelled.
 local ERA_CLASS_COLORS = { HUNTER = { 0.67, 0.83, 0.45 }, WARLOCK = { 0.53, 0.53, 0.93 }, PRIEST = { 1.0, 1.0, 1.0 }, PALADIN = { 0.96, 0.55, 0.73 },
     MAGE = { 0.25, 0.78, 0.92 }, ROGUE = { 1.0, 0.96, 0.41 }, DRUID = { 1.0, 0.49, 0.04 }, SHAMAN = { 0.96, 0.55, 0.73 }, WARRIOR = { 0.78, 0.61, 0.43 },
@@ -493,7 +521,8 @@ end
     -- secureexecuterange(t, fn, ...) calls fn(key, value, ...) for each pair; an error goes to the handler and the next pair runs
     _G.secureexecuterange = function(t, fn, ...) for k, v in pairs(t) do secureRun(fn, k, v, ...) end end
     _G.print = function(...) st.said[#st.said + 1] = table.concat({ ... }, " ") end
-    _G.strsplit, _G.wipe = HELPERS.strsplit, HELPERS.wipe
+    local helpers = opts.widgets and HELPERS or LEVEL6_HELPERS -- level 7 has the game's own strsplit and wipe
+    _G.strsplit, _G.wipe = helpers.strsplit, helpers.wipe
     _G.UnitFactionGroup = function() return "Alliance", "Alliance" end
     _G.UnitClass = function() return "Warrior", "WARRIOR", 1 end
     _G.UnitRace = function() return "Human", "Human", 1 end
@@ -649,8 +678,10 @@ end
 
 
 -- What the game's own Lua aliases are: strsub is string.sub, tinsert is table.insert, floor is math.floor, mod is math.fmod.
-local function luaAlias(name)
-    if HELPERS[name] then return HELPERS[name] end
+-- helpers: HELPERS (level 7, the default) or LEVEL6_HELPERS.
+local function luaAlias(name, helpers)
+    helpers = helpers or HELPERS
+    if helpers[name] then return helpers[name] end
     if name == "mod" then return math.fmod end
     if name == "strrev" then return string.reverse end
     if name == "getn" then return table.getn end
@@ -689,11 +720,19 @@ function H.applyGameData(st, game, generic)
     for k, v in pairs(game.strings or {}) do if rawget(_G, k) == nil then rawset(_G, k, v) end end
     local fields, nested, keyed = game.fields or {}, game.nested or {}, game.keyed or {}
     local function key(k) local n = type(k) == "string" and k:match("^#(%-?%d+)$"); return n and tonumber(n) or k end
+    -- The game's own helpers in Lua's tables, where the fake client has them (Forever's math.clamp is Clamp), and ColorMixin's
+    -- methods on a colour (RAID_CLASS_COLORS.WARRIOR): a stub that returns nothing would break the addon where the game works.
+    local REAL = { math = { clamp = HELPERS.Clamp, round = HELPERS.Round, lerp = HELPERS.Lerp, saturate = HELPERS.Saturate },
+        table = { contains = HELPERS.tContains, indexof = HELPERS.tIndexOf, wipe = HELPERS.wipe },
+        string = { split = HELPERS.strsplit, trim = HELPERS.strtrim, join = HELPERS.strjoin } }
     local function fill(path, types, out, depth)
+        local colour = types and types.WrapTextInColorCode == "function" and fields[path] and fields[path].r ~= nil
         for k, t in pairs(types or {}) do
             local kk = key(k)
             if rawget(out, kk) == nil then
-                if t == "function" then rawset(out, kk, generic(path .. "." .. k))
+                local real = (REAL[path] and REAL[path][k]) or (colour and COLOR[k])
+                if t == "function" and real then rawset(out, kk, real)
+                elseif t == "function" then rawset(out, kk, generic(path .. "." .. k))
                 elseif t == "table" and depth < 2 then rawset(out, kk, fill(path .. "." .. k, nested[path .. "." .. k], {}, depth + 1)) end
             end
         end
@@ -720,11 +759,11 @@ function H.applyGameData(st, game, generic)
         mt.__index = function(t, k)
             local f = type(k) == "string" and frames[k]
             if f and f.kind then
-                local kind = widgets[f.kind] and f.kind or "Frame"
-                local fr = stubFrame(st.frames, nil, k, kind)
-                fr.kind = f.kind -- the measured kind (Minimap), with Frame's methods when no sample of it was taken
+                -- Any method: Blizzard adds methods in Lua (ChatFrame1:AddMessage), which a widget type's list does not hold.
+                local fr = stubFrame(st.frames, nil, k, nil)
+                fr.kind = f.kind -- the measured kind, for GetObjectType and HasScript
                 if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
-                for _, ck in ipairs(f.keys or {}) do rawset(fr, ck, stubFrame(st.frames, nil, nil, "Frame", fr)) end
+                for _, ck in ipairs(f.keys or {}) do rawset(fr, ck, stubFrame(st.frames, nil, nil, nil, fr)) end -- kind not measured: any method
                 rawset(t, k, fr)
                 return fr
             end
@@ -745,7 +784,7 @@ function H.applySurface(st, surface)
         if type(k) == "string" and type(v) == "table" and k:match("^C_") and not surface.namespaces[k] then rawset(_G, k, nil) end
     end
     for name in pairs(surface.functions) do
-        if rawget(_G, name) == nil then rawset(_G, name, luaAlias(name) or generic(name)) end
+        if rawget(_G, name) == nil then rawset(_G, name, luaAlias(name, st.frames.real and HELPERS or LEVEL6_HELPERS) or generic(name)) end
     end
     for ns, members in pairs(surface.namespaces) do
         -- A new table: the one an earlier fake client made stays as it was, so H.snapshot can put it back.
@@ -756,11 +795,12 @@ function H.applySurface(st, surface)
     end
     -- The game's string and table libraries carry its C helpers too (wiki: string.split, string.trim, string.join, table.wipe). H.snapshot
     -- puts the library tables back after a run.
-    for lib, names in pairs({ [string] = { split = "strsplit", trim = "strtrim", join = "strjoin" }, [table] = { wipe = "wipe" } }) do
+    -- Level 7 only (backward compatibility): levels 5 and 6 keep what they had before.
+    for lib, names in pairs(st.frames.real and { [string] = { split = "strsplit", trim = "strtrim", join = "strjoin" }, [table] = { wipe = "wipe" } } or {}) do
         for k, g in pairs(names) do if surface.functions[g] then lib[k] = HELPERS[g] end end
     end
-    if surface.functions.CreateColor and rawget(_G, "ColorMixin") == nil then rawset(_G, "ColorMixin", HELPERS.Mixin({}, COLOR)) end
-    if surface.client == "era" and surface.functions.GetClassColor and rawget(_G, "RAID_CLASS_COLORS") == nil then
+    if st.frames.real and surface.functions.CreateColor and rawget(_G, "ColorMixin") == nil then rawset(_G, "ColorMixin", HELPERS.Mixin({}, COLOR)) end
+    if st.frames.real and surface.client == "era" and surface.functions.GetClassColor and rawget(_G, "RAID_CLASS_COLORS") == nil then
         local colors = {}
         for class, c in pairs(ERA_CLASS_COLORS) do
             colors[class] = HELPERS.CreateColor(c[1], c[2], c[3])
@@ -911,6 +951,7 @@ function H.clock(st, clock)
         else
             local frames = math.ceil((target - st.now) / st.frameStep - 1e-9) -- whole frames, the last one shorter when seconds is not a multiple
             local start = st.now
+            if frames <= 0 then runDue(target) end -- a wait of 0 still runs the timers due now (C_Timer.After(0, fn)), and no OnUpdate
             for i = 1, frames do
                 local stop = math.min(start + i * st.frameStep, target)
                 local before = math.max(start + (i - 1) * st.frameStep, start)

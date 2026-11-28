@@ -41,6 +41,9 @@ local function fake(world, opts)
     end
     function env.UnitName() return world.player end
     function env.GetRealmName() return world.realm end
+    function env.GetNormalizedRealmName() return world.realm and world.realm:gsub("%s", "") end
+    function env.GetGuildInfo() return world.guild end
+    function env.BNGetInfo() return 1, world.tag end
     function env.GetLocale() return "enUS" end
     function env.CensusOpenPath(name, key)
         local path = name .. "." .. (type(key) == "number" and "#" .. key or tostring(key))
@@ -185,7 +188,10 @@ end)
 
 local function full()
     local w = world()
-    w.player, w.realm = "Tester", "Somerealm"
+    w.player, w.realm, w.guild, w.tag = "Tester", "Some Realm", "Night Owls", "Bnet#1234"
+    w.globals.GUILD_LINE, w.globals.TAG_LINE, w.globals.NORM_LINE = "night owls rule", "see Bnet soon", "on SomeRealm"
+    w.globals.CUSTOM_TEXT = "a testers' custom" -- "tester" inside a longer word is not the player's name
+    w.globals.Tester = "x" -- a global named after the player
     w.globals.WOW_PROJECT_ID, w.globals.IS_ON, w.globals.ERR_NOPE = 2, true, "You cannot do that."
     w.globals.lowerText, w.globals.GREETING, w.globals.WHERE = "plain", "Hello Tester", "on somerealm"
     w.globals.LONG_TEXT = ("x"):rep(2001)
@@ -197,7 +203,8 @@ local function full()
     w.tables.string = { format = "function", split = "function" }
     w.tables.Minimap = {}
     w.tables.C_AddOns.LoadAddOn = "function"
-    w.fieldValues = { C_AddOns = { ["Tester-Realm"] = "secret" }, MenuUtil = {} }
+    w.fieldValues = { C_AddOns = { ["Tester-Realm"] = "secret" }, MenuUtil = { Tester = 1 } }
+    w.tables.MenuUtil.Tester = "number" -- a member keyed by the player's name
     w.tables.MenuUtil.MAX = "number"; w.fieldValues.MenuUtil.MAX = 20
     w.tables.MenuUtil.NOTE = "string"; w.fieldValues.MenuUtil.NOTE = "for Tester only"
     w.addonMembers = { C_AddOns = { LoadAddOn = true } }
@@ -224,7 +231,10 @@ test("rev 2: the values of number, boolean and upper-case string globals, withou
     T.eq(s.lowerText, nil, "a lower-case name is not a game string")
     T.eq(s.GREETING, nil, "a text naming the player is left out"); T.eq(s.WHERE, nil, "so is one naming the realm")
     T.eq(s.LONG_TEXT, nil, "a text over STRING_LEN is left out")
-    T.ok(has(t.logged, "[census] values 2 strings 2 fields 3 nested 4 frames 2 templates 2 skipped 1"), table.concat(t.logged, " | "))
+    T.eq(s.GUILD_LINE, nil, "the guild"); T.eq(s.TAG_LINE, nil, "the BattleTag's name"); T.eq(s.NORM_LINE, nil, "the normalized realm")
+    T.eq(s.CUSTOM_TEXT, "a testers' custom", "a whole word only")
+    T.eq(c.globals.Tester, nil, "a global named after the player is left out")
+    T.ok(has(t.logged, "[census] values 2 strings 3 fields 3 nested 4 frames 2 templates 2 skipped 1"), table.concat(t.logged, " | "))
 end)
 
 test("rev 2: fields, number keys, a second level, proxies, replaced members and Lua's tables", function()
@@ -232,6 +242,7 @@ test("rev 2: fields, number keys, a second level, proxies, replaced members and 
     ns.Census.Start(); t.pump()
     local c = t.db.census
     T.eq(c.fields.MenuUtil.MAX, 20); T.eq(c.fields.MenuUtil.NOTE, nil, "a field naming the player is left out")
+    T.eq(c.fields.MenuUtil.Tester, nil, "a key that is the player's name is left out"); T.eq(c.tables.MenuUtil.Tester, nil)
     T.eq(c.fields.C_AddOns, nil, "a key that is not an identifier or whole number is left out")
     T.same(c.keyed.ITEM_QUALITY_COLORS, { ["#0"] = "table", ["#1"] = "table" }, "number keys as #n; a fraction is left out")
     T.same(c.nested["RAID_CLASS_COLORS.WARRIOR"], { r = "number", colorStr = "string" }, "the second level's types")
@@ -253,6 +264,13 @@ test("rev 2: frames, scripts and templates", function()
     T.same(c.scripts.Frame, { "OnShow", "OnEvent" })
     local tp = unpackList(c.templates)
     T.eq(tp.UIPanelButtonTemplate, "Button"); T.eq(tp.NoType, ""); T.eq(tp["Bad\31Name"], nil)
+end)
+
+test("rev 2: reaching the cap of second-level tables is reported in truncated", function()
+    local t = fake(full())
+    H.stub(ns.Census, "NESTED_CAP", 1)
+    ns.Census.Start(); t.pump()
+    T.ok(has(t.db.census.truncated, "nested"), "truncated names the cut")
 end)
 
 test("rev 2: a table that changes during the walk is named in skipped", function()

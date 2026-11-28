@@ -51,10 +51,12 @@ local function memberKey(k)
     if type(k) == "number" and k % 1 == 0 and k >= -1000000 and k <= 1000000 then return "#" .. k end
 end
 
--- Whether a text names the player, the realm or the guild: such a value is session data, never game data.
+-- Whether a text or a name holds the player's name, realm, guild or BattleTag as a whole word: session data, never game
+-- data. A whole word, so a three-letter name does not drop "custom" or "Bottom". s.private holds patterns (privateWords).
 local function private(s, v)
+    if type(v) ~= "string" then return false end
     local low = v:lower()
-    for _, w in ipairs(s.private) do if low:find(w, 1, true) then return true end end
+    for _, p in ipairs(s.private) do if low:find(p) then return true end end
     return false
 end
 
@@ -155,6 +157,7 @@ local function step()
             s.i, s.phase = 0, "scan"
         else
             local t, secure, v = env.CensusType(name)
+            if t and private(s, name) then t = nil end -- a global named after the player (a cache keyed by name) is left out
             if t and secure == false then
                 s.nAddon = s.nAddon + 1 -- last written by addon code: kept apart, members not walked
                 s.insecure[name] = t
@@ -193,14 +196,16 @@ local function step()
             else
                 cur.n, cur.cursor = cur.n + 1, k
                 if unknown then cur.unknown = true end -- an answer is missing for a real key: this table is unfiltered
-                if keep and identifier(k) and type(t) == "string" then cur.out[k] = t; cur.any = true end
                 local key = memberKey(k)
+                if key and private(s, key) then key = nil; keep = false; t = nil end -- a member keyed by the player's name
+                if keep and identifier(k) and type(t) == "string" then cur.out[k] = t; cur.any = true end
                 if key and not keep and t == "function" then s.insecureMembers[cur.name .. "." .. key] = t -- an addon replaced it (#289)
                 elseif key and keep then
                     if key ~= k then cur.keyed[key] = t; cur.anyKeyed = true end -- a number key: its type, apart from tables
                     if v ~= nil and (type(v) ~= "string" or keepText(s, v, Census.FIELD_LEN)) then cur.vals[key] = v; cur.anyVal = true end
-                    if t == "table" and cur.name ~= "Enum" and #s.nestedQueue < Census.NESTED_CAP then
-                        s.nestedQueue[#s.nestedQueue + 1] = { cur.name, k, cur.name .. "." .. key }
+                    if t == "table" and cur.name ~= "Enum" then
+                        if #s.nestedQueue < Census.NESTED_CAP then s.nestedQueue[#s.nestedQueue + 1] = { cur.name, k, cur.name .. "." .. key }
+                        elseif not s.nestedCut then s.nestedCut = true; s.truncated[#s.truncated + 1] = "nested" end -- the cap was reached
                     end
                 end
             end
@@ -231,7 +236,7 @@ local function step()
             else
                 cur.n, cur.cursor = cur.n + 1, k
                 local key = memberKey(k)
-                if key and keep then
+                if key and keep and not private(s, key) then
                     cur.out[key] = t; cur.any = true
                     if v ~= nil and (type(v) ~= "string" or keepText(s, v, Census.FIELD_LEN)) then cur.vals[key] = v; cur.anyVal = true end
                 end
@@ -267,7 +272,7 @@ local function step()
         if f and f.forbidden then s.frames[name] = "forbidden"
         elseif f and identifier(f.kind) then
             local keys = {}
-            for _, k in ipairs(f.keys or {}) do if identifier(k) then keys[#keys + 1] = k end end
+            for _, k in ipairs(f.keys or {}) do if identifier(k) and not private(s, k) then keys[#keys + 1] = k end end
             s.frames[name] = f.kind .. (f.protected and ",protected" or "") .. (keys[1] and ";" .. table.concat(keys, ",") or "")
         end
     elseif s.phase == "widgets" then
@@ -332,11 +337,16 @@ end
 -- The player's name, realm and guild, lower case: a value that holds one is left out of the census.
 local function privateWords()
     local words = {}
-    local function add(w) if type(w) == "string" and #w >= 3 then words[#words + 1] = w:lower() end end
+    local function add(w)
+        if type(w) ~= "string" or #w < 2 then return end
+        -- A whole word: no letter or digit on either side ("%f" frontiers work in the game's Lua 5.1 too).
+        words[#words + 1] = "%f[%w]" .. w:lower():gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0") .. "%f[%W]"
+    end
     if env.UnitName then add((env.UnitName("player"))) end
     if env.GetRealmName then add(env.GetRealmName()) end
     if env.GetNormalizedRealmName then add(env.GetNormalizedRealmName()) end
     if env.GetGuildInfo then add((env.GetGuildInfo("player"))) end
+    if env.BNGetInfo then local _, tag = env.BNGetInfo(); if type(tag) == "string" then add(tag:match("^[^#]+")) end end
     return words
 end
 

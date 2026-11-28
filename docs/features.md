@@ -314,7 +314,7 @@ Debug log: `errors recorded an error`, `errors dropped errors: over 30 a second`
 
 Since 1.1.0 (`rev = 2`) it also records, for the complete fake client of the author tools:
 
-- the values of the game's number and boolean globals (`values`), and its string globals whose names start with a capital letter (`strings`, with `locale`). A text longer than 2000 characters, or one that holds your character, realm or guild name, is left out. The strings are packed into a few long saved strings, so the saved file stays far below Lua's limit of distinct constants;
+- the values of the game's number and boolean globals (`values`), and its string globals whose names start with a capital letter (`strings`, with `locale`). A text longer than 2000 characters is left out. So is any text or name (a value, a member key, a frame's child key, a global) that holds your character, realm, guild or BattleTag name as a whole word. The strings are packed into a few long saved strings, so the saved file stays far below Lua's limit of distinct constants;
 - the numbers, booleans and short strings among each table's members (`fields`), members keyed by a whole number (`keyed`, as `#0`, `#1`), and the members one level further down (`nested`, such as `RAID_CLASS_COLORS.WARRIOR`). Lua's own `string`, `table`, `math`, `bit` and `coroutine` tables are read for the members the game adds;
 - the values of each enum (`enums`; `Enum` itself is read up to 10000 members);
 - a table whose entries live in its metatable's `__index` table, as Blizzard keeps `SlashCmdList` and `ChatTypeInfo`, read through that table (`proxies`);

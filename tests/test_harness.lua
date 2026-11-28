@@ -167,10 +167,13 @@ end)
 
 -- The game's Lua helpers (Blizzard_SharedXMLBase and the wiki's pages for the C ones). A surface run changes the global table, so
 -- each test puts it back.
-local function onClient(client)
+-- level7: the helpers of offline level 7 (opts.widgets); without it, the ones levels 5 and 6 always had.
+local function onClient(client, level7)
     local restore = H.snapshot()
     T.finally(restore)
-    return H.stubClient(client and { client = client } or nil)
+    local opts = client and { client = client } or {}
+    if level7 ~= false then opts.widgets = true end
+    return H.stubClient(opts)
 end
 
 test("strsplit, strtrim, strjoin, strconcat and wipe answer as the game's do, with their string and table names", function()
@@ -194,6 +197,17 @@ end)
 test("a plain fake client has the same strsplit and wipe", function()
     onClient()
     T.same({ strsplit(":", "a:b:c", 2) }, { "a", "b:c" }); T.eq(next(wipe({ 1 })), nil)
+end)
+
+test("levels 5 and 6 keep the helpers they had before level 7 (backward compatibility)", function()
+    onClient("era", false)
+    T.same({ strsplit(":", "a:b:c", 2) }, { "a", "b", "c" }, "the older strsplit ignores the piece count")
+    local loop = {}; loop.self = loop
+    T.ok(CopyTable(loop).self ~= nil, "the older CopyTable stops at a table inside itself")
+    T.eq(strjoin("-", "a", "b"), "a-b")
+    T.eq(rawget(_G, "ColorMixin"), nil, "no ColorMixin"); T.eq(rawget(_G, "RAID_CLASS_COLORS"), nil)
+    T.eq(string.split, nil, "no string.split")
+    T.eq(select("#", Clamp(5, 1, 3)), 0, "Clamp is the surface's stub that returns nothing, as before")
 end)
 
 test("the table, math, closure and colour helpers follow Blizzard's source", function()

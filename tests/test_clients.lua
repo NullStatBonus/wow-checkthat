@@ -62,10 +62,16 @@ test("level 7 game data: the census's values, strings, enums, tables and frames 
     T.eq(Minimap.kind, "Minimap"); T.eq(rawget(_G, "Minimap"), Minimap, "then kept")
     T.eq(type(ChatFrame1), "table")
     T.eq(Minimap:HasScript("OnUpdate"), true); T.eq(CreateFrame("Frame"):HasScript("OnNoSuchScript"), false)
+    ChatFrame1:AddMessage("hello") -- Blizzard adds AddMessage in Lua: a named frame takes any method
+    Minimap:GetZoom()
+    T.eq(RAID_CLASS_COLORS.WARRIOR:WrapTextInColorCode("x"):sub(1, 4), "|cff", "a colour has ColorMixin's methods")
     T.eq(type(SlashCmdList), "table")
     restore()
     H.stubClient({ client = "forever", gameData = true })
     T.eq(WOW_PROJECT_ID, 18, "Forever's own project id"); T.eq(Enum.GameRule.RPRuleset, 214)
+    T.eq(math.clamp(5, 1, 3), 3, "Forever's math.clamp is the real one, not a stub")
+    T.eq(table.contains({ 1 }, 1), true)
+    T.eq(RAID_CLASS_COLORS.WARRIOR:WrapTextInColorCode("x"):sub(1, 4), "|cff", "Forever's measured colour gets ColorMixin's methods")
     restore()
     H.stubClient({ client = "era" }) -- below level 7 nothing of this is there
     T.eq(rawget(_G, "WOW_PROJECT_ID"), nil); T.eq(Minimap, nil); T.eq(rawget(_G, "SOUNDKIT"), nil)

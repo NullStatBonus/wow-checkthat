@@ -4,7 +4,7 @@
 
 New: **A gap between two log lines.** A sequence check can name the seconds it allows between two lines. A log that keeps no time for its lines leaves the check unverified.
 New: **Read the game state in a check.** A plan can check your money, your free bag slots, an item count and a frame's text. A value that the game hides reads as unknown.
-New: **A fuller client census.** `/ct census` also records the game's values and text, enums, named frames, scripts and templates. Text that names your character, realm or guild is left out.
+New: **A fuller client census.** `/ct census` also records the game's values and text, enums, named frames, scripts and templates. Anything that names your character, realm, guild or BattleTag is left out.
 Fixed: **Commands of other addons.** Before, the card offered no Run button for another addon's command, such as /ctp. Now it offers the button.
 
 ## 1.0.0
