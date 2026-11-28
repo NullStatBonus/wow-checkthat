@@ -1,4 +1,4 @@
-import contextlib, glob, io, json, os, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock, zlib
+import contextlib, glob, io, json, os, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock, zipfile, zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ct
 
@@ -2572,6 +2572,47 @@ class InstallSkill(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual(sorted(os.listdir(self.SRC)), before)
         self.assertTrue(os.path.exists(os.path.join(self.SRC, "SKILL.md")))
+
+
+@unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+class ToolkitQuickStart(unittest.TestCase):
+    """#284: the starter addon in the published toolkit zip passes the commands its README gives, from an unzipped copy
+    outside the checkout, with only shipped files."""
+
+    def test_the_starter_addon_runs_from_an_unzipped_toolkit(self):
+        with tempfile.TemporaryDirectory() as d:
+            made = subprocess.run(["make", "build-toolkit", "TOOLKIT_DIR=" + os.path.join(d, "out", "toolkit")], cwd=ROOT,
+                                  capture_output=True, text=True)
+            self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+            zips = [n for n in os.listdir(os.path.join(d, "out")) if n.endswith(".zip")]
+            self.assertEqual(len(zips), 1, zips)
+            unzipped = os.path.join(d, "unzipped")
+            with zipfile.ZipFile(os.path.join(d, "out", zips[0])) as z:
+                z.extractall(unzipped)
+            ct_root = os.path.join(unzipped, "ct-test-plan", "ct")
+            work = os.path.join(d, "work"); os.makedirs(work)
+            shutil.copytree(os.path.join(ct_root, "examples", "HelloCT"), os.path.join(work, "HelloCT"))
+            run = lambda *args: subprocess.run([sys.executable, "-I", os.path.join(ct_root, "tools", "ct.py")] + list(args),
+                                               capture_output=True, text=True, cwd=work)
+            r = run("test", "HelloCT")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("ok    era      tests/test_bags.lua  a bag update is counted", r.stdout)
+            self.assertIn("ok    forever  tests/test_bags.lua  a bag update is counted", r.stdout)
+            self.assertIn("test: 4 passed, 0 failed", r.stdout)
+            r = run("validate", "HelloCT/plans/hello.yaml", "--addon-src", "HelloCT")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(r.stdout.strip(), "ok", "no warning")
+            self.assertNotIn("warning", r.stderr)
+            r = run("offline", "HelloCT/plans/hello.yaml", "--addons", ".", "--client", "both")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn("offline: 6 passed, 0 failed", r.stderr)
+            self.assertIn('failures="0"', r.stdout)
+            r = run("replay-flow", "HelloCT/plans/hello.yaml")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(r.stdout.count("replay ok"), 2, "both clients")
+            r = run("compile", "HelloCT/plans/hello.yaml", "-o", "build/hello.ct")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertTrue(os.path.getsize(os.path.join(work, "build", "hello.ct")) > 0, "build/hello.ct was written")
 
 
 class SVReader(unittest.TestCase):

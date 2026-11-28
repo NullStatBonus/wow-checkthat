@@ -4,6 +4,8 @@
 
 ## Write a test
 
+The toolkit download ships a starter addon, `examples/HelloCT`, with a test, a plan and a README that lists the commands to run on it.
+
 Put test files in your addon's folder as `tests/test_<name>.lua` or `tests/<name>_test.lua`. A file that never names `ct.test` is left out, so the files of your own test runner can sit in the same folder: `ct test` lists them as skipped. Only the word `ct.test` counts, so `subject.test` does not. A file that registers its tests through a helper must still name `ct.test`, for example in a comment, or it is skipped. A file gets `ct` as its `...`, and `ct.test(name, fn)` registers a test. The test function gets `ctx`, the same object a plan's [Lua hook](authoring-plans.md#lua-hooks-level-5-and-later) gets. `ctx.ns` is your addon's private namespace (the second value of `...` in its files).
 
 ```lua

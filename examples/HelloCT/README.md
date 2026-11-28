@@ -1,0 +1,41 @@
+# HelloCT
+
+A tiny starter addon for CheckThat. It counts bag updates, saves the count and has a plan and a test. Read `Core.lua` first: it is about 30 lines.
+
+| File | What it is |
+|---|---|
+| `HelloCT_Vanilla.toc`, `HelloCT_Camelot.toc` | The addon's TOC files, for Classic Era and WoW Forever. |
+| `Core.lua` | The addon. `/hello` writes the count to chat and tells CheckThat when a run is open. `/hello reset` sets the count to 0 first. |
+| `tests/test_bags.lua` | A `ct test` file. It fires `BAG_UPDATE` and checks the count. |
+| `plans/hello.yaml` | A test plan: a version step, one step in the game and an offline check of the same count. |
+
+## Try it
+
+You need the CheckThat toolkit and LuaJIT (`ct doctor` says what is missing). Copy the `HelloCT` folder into a work folder. Run every command from the folder that holds `HelloCT`, not from inside it. `ct` is the toolkit's launcher (`tools/ct`); `tools/ct.py` takes the same arguments.
+
+```
+ct test HelloCT
+ct validate HelloCT/plans/hello.yaml --addon-src HelloCT
+ct offline HelloCT/plans/hello.yaml --addons . --client both
+ct replay-flow HelloCT/plans/hello.yaml
+ct compile HelloCT/plans/hello.yaml -o build/hello.ct
+```
+
+What a pass looks like:
+
+- `ct test HelloCT` lists four `ok` lines (two tests on each client) and ends with `test: 4 passed, 0 failed`.
+- `ct validate` prints `ok` and no warning.
+- `ct offline` prints `offline: 6 passed, 0 failed`.
+- `ct replay-flow` ends each client with `replay ok`.
+- `ct compile` writes `build/hello.ct`.
+
+Two notes on the output:
+
+- `Globals read as nil in this run: HelloCTDB` is normal. The saved variable is nil the first time the addon loads. The report is for finding typos in global names.
+- `replay-flow` warns "evidence assumed". It plays the plan with made-up evidence, so it proves the flow of the plan and not the addon.
+
+## In the game
+
+Copy `HelloCT` and CheckThat into `Interface/AddOns`, log in, type `/ct import` and paste the contents of `build/hello.ct`. Run the plan. The plan reads the result from the facts that `/hello` reports, so you do not judge anything by eye.
+
+`offline.toc` in the plan is `HelloCT/HelloCT_Vanilla.toc`: a path from the folder you give to `--addons`. That is why the commands run from the folder that holds `HelloCT`.
