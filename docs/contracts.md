@@ -178,7 +178,7 @@ What `tests/harness.lua` and `tools/entry_runner.lua` model, and where each answ
 
 - **Result sounds play from .ogg files (#229).** `PlaySoundFile("Interface\\AddOns\\CheckThat\\Media\\Sounds\\<name>.ogg", "SFX")` is expected to play on Era and Forever. Not yet heard in game: `plans/sounds.yaml` (check 3.26) records it on each client.
 
-- **Slash command ownership on Forever (#244).** In the first 3.24 run (Forever 1.60.1.71139, 2026-11-27) `/ctp` was not offered: the log said `plan commands offered: none; not offered: /ctp /help`. The reason is not recorded; the start now logs one `plan command <cmd>: ...` line each. Era not yet run.
+- **Slash command ownership (#244, #269).** In the first 3.24 run (Forever 1.60.1.71139, 2026-11-27) `/ctp` was not offered: the log said `plan commands offered: none; not offered: /ctp /help`. Cause found by the census of 2026-11-28: `SlashCmdList` is a proxy on both clients (its entries live in its metatable's `__index` table), and CheckThat listed only the empty front table. 1.1.0 reads both. Still to confirm: 3.24 on both clients, with `/ctp` offered.
 
 
 - **Protected actions with a tainted global (#98).** Not tried: the probe only reads `issecurevariable`. No `ADDON_ACTION_BLOCKED` was observed because none was provoked. Measuring whether a tainted `GetMoney` blocks a vendor purchase needs a Blizzard path that reads it and then calls a protected function. It does not change the decision, which already drops in-game mocks.

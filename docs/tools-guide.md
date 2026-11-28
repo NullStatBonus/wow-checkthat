@@ -6,7 +6,7 @@ CheckThat combines fast fake-client tests with real in-game plans and evidence r
 
 | What you want to prove | Command | Needs WoW? | Needs LuaJIT? |
 | --- | --- | --- | --- |
-| Your addon's Lua logic, events, saved variables, mocks, and CheckThat integration work on Era and Forever | `ct test` | No | Yes |
+| Your addon's Lua logic, events, frames, saved variables, mocks, and CheckThat integration work on Era and Forever, against each client's measured enums, constants and frames | `ct test` | No | Yes |
 | Your YAML plan is valid and its version step matches your TOC | `ct validate` | No | No |
 | Your plan's scripted offline checks, mocks, and recordings pass in the fake client | `ct offline` | No | Yes |
 | Your plan's steps flow cleanly on both clients without dead ends | `ct replay-flow` | No | Yes |
