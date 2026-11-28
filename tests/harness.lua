@@ -6,6 +6,163 @@ local rawprint = print
 -- Read once: a strict client (H.applySurface) removes loadfile and dofile, as the game has neither.
 local loadfile = loadfile
 local osdate, osclock, ostime0 = os.date, os.clock, os.time
+local debug = debug -- read now: a strict run hides debug from addon code, and the nil-read hook and debugstack still need it
+
+-- Plain helpers the game defines and addons rely on: a stub that returns nothing would break them. The Lua ones follow
+-- Blizzard_SharedXMLBase (TableUtil, MathUtil, FunctionUtil, Color, EnvironmentUtil) and Blizzard_SharedXML/ColorUtil; the C ones
+-- (wipe, strsplit, strtrim, strjoin, strconcat) follow the wiki's pages for them (docs/contracts.md).
+local function argError(n, fname, want, v)
+    error(("bad argument #%d to '%s' (%s expected, got %s)"):format(n, fname, want, type(v) == "nil" and "no value" or type(v)), 3)
+end
+local function str(n, fname, v) -- what a C string argument takes: a string, or a number as its text
+    if type(v) == "number" then return tostring(v) end
+    if type(v) ~= "string" then argError(n, fname, "string", v) end
+    return v
+end
+local function charSet(chars) return "[" .. chars:gsub("[%]%^%-%%]", "%%%0") .. "]" end
+local COLOR = {} -- ColorMixin
+local HELPERS = {
+    Mixin = function(o, ...) for i = 1, select("#", ...) do for k, v in pairs((select(i, ...))) do o[k] = v end end; return o end,
+    -- CopyTable(settings, shallow): a deep copy unless shallow; a table inside itself recurses until the stack runs out, as the game's does
+    CopyTable = function(t, shallow)
+        local function copy(s)
+            local c = {}
+            for k, v in pairs(s) do if type(v) == "table" and not shallow then c[k] = copy(v) else c[k] = v end end
+            return c
+        end
+        return copy(t)
+    end,
+    tContains = function(t, v) for _, x in pairs(t) do if x == v then return true end end; return false end,
+    tIndexOf = function(t, v) for i, x in ipairs(t) do if x == v then return i end end end,
+    tInvert = function(t) local out = {}; for k, v in pairs(t) do out[v] = k end; return out end,
+    tDeleteItem = function(t, v)
+        local size = #t
+        for i = size, 1, -1 do if t[i] == v then table.remove(t, i) end end
+        return size - #t
+    end,
+    tInsertUnique = function(t, v)
+        for _, x in pairs(t) do if x == v then return nil end end
+        table.insert(t, v)
+        return #t
+    end,
+    tAppendAll = function(t, list) for _, v in ipairs(list) do table.insert(t, v) end end,
+    tUnorderedRemove = function(t, i) if i ~= #t then t[i] = t[#t] end; table.remove(t) end,
+    tFilter = function(t, pred, isIndexTable)
+        local out = {}
+        if isIndexTable then for _, v in ipairs(t) do if pred(v) then out[#out + 1] = v end end
+        else for k, v in pairs(t) do if pred(v) then out[k] = v end end end
+        return out
+    end,
+    -- wipe(t): empties t in place and returns it; the metatable stays
+    wipe = function(t)
+        if type(t) ~= "table" then argError(1, "wipe", "table", t) end
+        for k in pairs(t) do t[k] = nil end
+        return t
+    end,
+    -- strsplit(delimiters, text[, pieces]): every byte of delimiters splits; the last piece keeps the rest once there are pieces
+    strsplit = function(d, s, pieces)
+        d, s = str(1, "strsplit", d), str(2, "strsplit", s)
+        if d == "" then return s end
+        local set, out, at = charSet(d), {}, 1
+        while not pieces or #out < pieces - 1 do
+            local i = s:find(set, at)
+            if not i then break end
+            out[#out + 1] = s:sub(at, i - 1)
+            at = i + 1
+        end
+        out[#out + 1] = s:sub(at)
+        return unpack(out, 1, #out)
+    end,
+    -- strtrim(text[, chars]): chars defaults to space, tab, return and newline
+    strtrim = function(s, chars)
+        s = str(1, "strtrim", s)
+        local set = charSet(chars ~= nil and str(2, "strtrim", chars) or " \t\r\n")
+        if set == "[]" then return s end
+        return (s:gsub("^" .. set .. "+", ""):gsub(set .. "+$", ""))
+    end,
+    strjoin = function(sep, ...)
+        sep = str(1, "strjoin", sep)
+        local parts = {}
+        for i = 1, select("#", ...) do parts[i] = str(i + 1, "strjoin", (select(i, ...))) end
+        return table.concat(parts, sep)
+    end,
+    strconcat = function(...)
+        local parts = {}
+        for i = 1, select("#", ...) do parts[i] = str(i, "strconcat", (select(i, ...))) end
+        return table.concat(parts)
+    end,
+    tostringall = function(...) local t = { n = select("#", ...), ... }; for i = 1, t.n do t[i] = tostring(t[i]) end; return unpack(t, 1, t.n) end,
+    date = function(...) return osdate(...) end,
+    debugstack = function() return debug.traceback("", 2) end,
+    GetTimePreciseSec = function() return osclock() end,
+    debugprofilestop = function() return osclock() * 1000 end,
+    -- The game's trig functions work in degrees.
+    sin = function(d) return math.sin(math.rad(d)) end, cos = function(d) return math.cos(math.rad(d)) end,
+    tan = function(d) return math.tan(math.rad(d)) end, asin = function(x) return math.deg(math.asin(x)) end,
+    acos = function(x) return math.deg(math.acos(x)) end, atan = function(x) return math.deg(math.atan(x)) end,
+    atan2 = function(y, x) return math.deg(math.atan2(y, x)) end,
+    -- MathUtil (Era's Lua; Forever aliases its C math.clamp, math.round, math.lerp and math.saturate, not measured to differ)
+    Clamp = function(v, lo, hi) if v > hi then return hi elseif v < lo then return lo end; return v end,
+    Saturate = function(v) if v > 1 then return 1 elseif v < 0 then return 0 end; return v end,
+    Lerp = function(a, b, t) return (1 - t) * a + t * b end,
+    Round = function(v) if v < 0 then return math.ceil(v - 0.5) end; return math.floor(v + 0.5) end,
+    PercentageBetween = function(v, a, b) if a == b then return 0 end; return (v - a) / (b - a) end,
+    nop = function() end,
+    -- GenerateClosure(f, ...) binds up to five values before the call's own; with more it makes nothing (the game also asserts)
+    GenerateClosure = function(f, ...)
+        local n, bound = select("#", ...), { ... }
+        if n > 5 then return nil end
+        return function(...)
+            local args = {}
+            for i = 1, n do args[i] = bound[i] end
+            for i = 1, select("#", ...) do args[n + i] = (select(i, ...)) end
+            return f(unpack(args, 1, n + select("#", ...)))
+        end
+    end,
+    GenerateFlatClosure = function(f, ...)
+        local n, bound = select("#", ...), { ... }
+        if n > 5 then return nil end
+        return function() return f(unpack(bound, 1, n)) end
+    end,
+    -- CreateColor(r, g, b, a): a ColorMixin object; a defaults to 1
+    CreateColor = function(r, g, b, a)
+        local c = {}
+        for k, v in pairs(rawget(_G, "ColorMixin") or COLOR) do c[k] = v end
+        c:OnLoad(r, g, b, a)
+        return c
+    end,
+    -- GetClassColor(classFilename): r, g, b and the colour string from RAID_CLASS_COLORS, or white
+    GetClassColor = function(class)
+        local colors = rawget(_G, "RAID_CLASS_COLORS")
+        local c = type(colors) == "table" and colors[class]
+        if c then return c.r, c.g, c.b, c.colorStr end
+        return 1, 1, 1, "ffffffff"
+    end,
+}
+HELPERS.CreateFromMixins = function(...) return HELPERS.Mixin({}, ...) end
+HELPERS.ClampedPercentageBetween = function(v, a, b) return HELPERS.Saturate(HELPERS.PercentageBetween(v, a, b)) end
+HELPERS.CreateAndInitFromMixin = function(mixin, ...) local o = HELPERS.CreateFromMixins(mixin); o:Init(...); return o end
+local function byte(x) return HELPERS.Round(x * 255) end
+function COLOR:OnLoad(r, g, b, a) self:SetRGBA(r, g, b, a) end
+function COLOR:SetRGBA(r, g, b, a) self.r, self.g, self.b, self.a = r, g, b, a or 1 end
+function COLOR:SetRGB(r, g, b) self:SetRGBA(r, g, b, nil) end
+function COLOR:GetRGB() return self.r, self.g, self.b end
+function COLOR:GetRGBA() return self.r, self.g, self.b, self.a end
+function COLOR:GetRGBAsBytes() return byte(self.r), byte(self.g), byte(self.b) end
+function COLOR:GetRGBAAsBytes() return byte(self.r), byte(self.g), byte(self.b), byte(self.a or 1) end
+function COLOR:IsRGBEqualTo(o) return self.r == o.r and self.g == o.g and self.b == o.b end
+function COLOR:IsEqualTo(o) return self:IsRGBEqualTo(o) and self.a == o.a end
+-- C_ColorUtil.GenerateTextColorCode is C: alpha first, in lower case, as the game's class colour strings read (not measured)
+function COLOR:GenerateHexColor() return ("%02x%02x%02x%02x"):format(byte(self.a or 1), byte(self.r), byte(self.g), byte(self.b)) end
+function COLOR:GenerateHexColorNoAlpha() return ("%.2X%.2X%.2X"):format(self:GetRGBAsBytes()) end
+function COLOR:GenerateHexColorMarkup() return "|c" .. self:GenerateHexColor() end
+function COLOR:WrapTextInColorCode(text) return "|c" .. self:GenerateHexColor() .. text .. "|r" end
+H.HELPERS, H.ColorMixin = HELPERS, COLOR
+-- Era's RAID_CLASS_COLORS (Blizzard_SharedXML/Vanilla/ClassColors.lua). Forever builds its table from C_ClassColor, which is not modelled.
+local ERA_CLASS_COLORS = { HUNTER = { 0.67, 0.83, 0.45 }, WARLOCK = { 0.53, 0.53, 0.93 }, PRIEST = { 1.0, 1.0, 1.0 }, PALADIN = { 0.96, 0.55, 0.73 },
+    MAGE = { 0.25, 0.78, 0.92 }, ROGUE = { 1.0, 0.96, 0.41 }, DRUID = { 1.0, 0.49, 0.04 }, SHAMAN = { 0.96, 0.55, 0.73 }, WARRIOR = { 0.78, 0.61, 0.43 },
+    DEATHKNIGHT = { 0.77, 0.12, 0.23 }, MONK = { 0.0, 1.00, 0.59 }, DEMONHUNTER = { 0.64, 0.19, 0.79 } }
+
 
 -- A frame made from a Secure*Template is protected. Insecure code may not change it in combat, and the game
 -- refuses to anchor it to anything but the screen (measured on Forever, docs/contracts.md).
@@ -72,7 +229,46 @@ function H.tooltipLines(tip)
     return out
 end
 
+-- Level 7 (frames.real): a frame's widget state, kept off its own fields so an addon's self.parent or self.alpha stays its own.
+local W = setmetatable({}, { __mode = "k" })
+local function ws(f) local s = W[f]; if not s then s = {}; W[f] = s end; return s end
+-- Shown, with every parent shown too (the game's IsVisible). A loop of parents counts as hidden.
+local function visible(f)
+    local seen = {}
+    while f do
+        if seen[f] or not rawget(f, "shown") then return false end
+        seen[f] = true
+        f = W[f] and W[f].parent
+    end
+    return true
+end
+H.visible = visible
+local function clampAlpha(a) a = tonumber(a) or 1; if a < 0 then return 0 elseif a > 1 then return 1 end; return a end
+-- The getters level 7 answers with the right types; below it they are the chainable stub. The rest of a frame stays as it was.
+local REAL = {
+    GetName = function(self) return rawget(self, "name") end,
+    GetParent = function(self) return W[self] and W[self].parent end,
+    SetParent = function(self, p) if type(p) == "string" then p = rawget(_G, p) end; ws(self).parent = p end,
+    GetAttribute = function(self, a) return self.attrs[a] end,
+    GetScript = function(self, ev) return self.scripts[ev] end,
+    -- SetScript replaces the handler and clears the hooks on it (wiki: ScriptRegion:HookScript)
+    SetScript = function(self, ev, fn) self.scripts[ev] = fn; self.hooks[ev] = nil end,
+    GetAlpha = function(self) return W[self] and W[self].alpha or 1 end,
+    SetAlpha = function(self, a) ws(self).alpha = clampAlpha(a) end,
+    GetScale = function(self) return W[self] and W[self].scale or 1 end,
+    SetScale = function(self, s) ws(self).scale = tonumber(s) or 1 end,
+    GetID = function(self) return W[self] and W[self].id or 0 end,
+    SetID = function(self, id) ws(self).id = tonumber(id) or 0 end,
+    GetChecked = function(self) return W[self] and W[self].checked or false end,
+    SetChecked = function(self, v) ws(self).checked = v and true or false end,
+    GetValue = function(self) return W[self] and W[self].value or 0 end,
+    SetValue = function(self, v) ws(self).value = tonumber(v) or 0 end,
+    IsProtected = function(self) return self.protected, self.protected end,
+    IsVisible = function(self) return visible(self) end,
+}
+
 local function member(frames, k)
+    if frames.real and REAL[k] then return REAL[k] end
     if k == "SetScript" then return function(self, ev, fn) self.scripts[ev] = fn end end
     if k == "HookScript" then
         return function(self, ev, fn)
@@ -80,7 +276,10 @@ local function member(frames, k)
             if ev == "OnTooltipSetItem" and rawget(self, "lines") and frames.surface and frames.surface.tooltipHooks == "processor" then
                 error('Frame:HookScript(): GameTooltip doesn\'t have a "OnTooltipSetItem" script', 2)
             end
+            -- Level 7: a hook on a script with no handler is the handler (wiki: "equivalent to SetScript"), and it returns true.
+            if frames.real and not self.scripts[ev] then self.scripts[ev] = fn; return true end
             self.hooks[ev] = self.hooks[ev] or {}; table.insert(self.hooks[ev], fn)
+            if frames.real then return true end
         end
     end
     if k == "SetAttribute" then return function(self, a, v) self.attrs[a] = v end end
@@ -94,8 +293,9 @@ local function member(frames, k)
     if k == "SetText" then return function(self, v) self.text = v end end
     if k == "SetShown" then return function(self, v) setShown(self, v) end end
     if k == "GetWidth" or k == "GetHeight" then return function() return 100 end end
-    if k == "CreateFontString" then return function() return stubFrame(frames, nil, nil, "FontString") end end
-    if k == "CreateTexture" then return function() return stubFrame(frames, nil, nil, "Texture") end end
+    -- Level 7: a region has its name and its frame as parent
+    if k == "CreateFontString" then return function(self, n) return stubFrame(frames, nil, frames.real and n or nil, "FontString", self) end end
+    if k == "CreateTexture" then return function(self, n) return stubFrame(frames, nil, frames.real and n or nil, "Texture", self) end end
     if k == "CreateAnimationGroup" then return function() return stubFrame(frames) end end
     -- chainable: GetNormalTexture():SetTexCoord() works. The last arguments of each call are kept in .calls.
     return function(self, ...)
@@ -131,8 +331,9 @@ end
 -- kind is the widget type. With a client surface (frames.surface, see H.stubClient), a frame of a listed type has only that
 -- type's methods, plus those of its templates when the surface lists every one: any other name reads nil, so a call to it
 -- fails as in the game. A frame of a type the surface does not list, or from a template it does not list, takes any method.
-function stubFrame(frames, template, name, kind)
+function stubFrame(frames, template, name, kind, parent)
     local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, template = template, name = name, kind = kind }
+    if frames.real and parent then ws(f).parent = parent end
     f.protected = (template and template:find("Secure", 1, true)) and true or false
     frames[#frames + 1] = f
     if type(kind) == "string" and kind:lower() == "gametooltip" then f.lines = {}; f.shown = false; rawset(f, "_frames", frames) end
@@ -141,7 +342,7 @@ function stubFrame(frames, template, name, kind)
     if methods and template then methods, keys = H.templateMethods(frames.surface, kind, template) end
     return setmetatable(f, { __index = function(t, k)
         if keys and keys[k] then -- a child the template makes (Text, ScrollBar): a frame of its own, kept on this one
-            local child = stubFrame(frames)
+            local child = stubFrame(frames, nil, nil, nil, t)
             rawset(t, k, child)
             return child
         end
@@ -207,7 +408,13 @@ function H.stubClient(opts)
     local surface = opts.client
     if type(surface) == "string" then surface = assert(H.clientSurface(surface)) end
     st.frames.surface, st.surface = surface, surface
-    _G.CreateFrame = function(kind, name, _, template) local f = stubFrame(st.frames, template, name, kind); if name then _G[name] = f end; return f end
+    st.frames.real = opts.widgets and true or false -- offline level 7: widget getters answer with the right types
+    _G.CreateFrame = function(kind, name, parent, template)
+        if type(parent) == "string" then parent = rawget(_G, parent) end
+        local f = stubFrame(st.frames, template, name, kind, parent)
+        if name then _G[name] = f end
+        return f
+    end
     _G.UIParent = stubFrame(st.frames, nil, nil, "Frame")
     _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) st.said[#st.said + 1] = m end }
     _G.InCombatLockdown = function() return st.combat end
@@ -261,10 +468,24 @@ _G.issecurevariable = function(t, k)
     if st.secure and st.secure[name] then return true end
     return false, "Addon"
 end
-    _G.securecallfunction = function(f, ...) return f(...) end
+    -- securecall(fn or a global's name, ...) and securecallfunction(fn, ...) return what fn returns. An error does not reach the caller:
+    -- it goes to the error handler and the call returns nothing (wiki: API securecall). The fake client's default handler raises it
+    -- again, so a test still sees it; an addon's own handler (seterrorhandler) gets it and the caller goes on.
+    local function secureDone(ok, ...)
+        if ok then return ... end
+        st.errors[#st.errors + 1] = tostring((...))
+        handler((...))
+    end
+    local function secureRun(fn, ...) return secureDone(pcall(fn, ...)) end
+    _G.securecall = function(f, ...)
+        if type(f) == "string" then f = rawget(_G, f) end
+        return secureRun(f, ...)
+    end
+    _G.securecallfunction = function(f, ...) return secureRun(f, ...) end
+    -- secureexecuterange(t, fn, ...) calls fn(key, value, ...) for each pair; an error goes to the handler and the next pair runs
+    _G.secureexecuterange = function(t, fn, ...) for k, v in pairs(t) do secureRun(fn, k, v, ...) end end
     _G.print = function(...) st.said[#st.said + 1] = table.concat({ ... }, " ") end
-    _G.strsplit = _G.strsplit or function(d, s, n) local out = {}; for part in (s .. d):gmatch("(.-)" .. d:gsub("%p", "%%%0")) do out[#out + 1] = part end; return unpack(out) end
-    _G.wipe = _G.wipe or function(t) for k in pairs(t) do t[k] = nil end return t end
+    _G.strsplit, _G.wipe = HELPERS.strsplit, HELPERS.wipe
     _G.UnitFactionGroup = function() return "Alliance", "Alliance" end
     _G.UnitClass = function() return "Warrior", "WARRIOR", 1 end
     _G.UnitRace = function() return "Human", "Human", 1 end
@@ -280,6 +501,7 @@ end
     _G.format = string.format
     _G.max, _G.min, _G.floor = math.max, math.min, math.floor
     if surface then H.applySurface(st, surface) end
+    if opts.addons then H.addons(opts.addons) end
     if opts.taint then H.taint(st) end
     st.secure = {}
     for k in pairs(_G) do st.secure[k] = true end
@@ -413,36 +635,6 @@ function H.clientSurface(client, root)
     return s
 end
 
--- Plain helpers the game defines in Lua and addons rely on: a stub that returns nothing would break them.
-local function copyTable(t, seen)
-    if type(t) ~= "table" then return t end
-    seen = seen or {}
-    if seen[t] then return seen[t] end
-    local c = {}; seen[t] = c
-    for k, v in pairs(t) do c[k] = copyTable(v, seen) end
-    return c
-end
-local HELPERS = {
-    Mixin = function(o, ...) for i = 1, select("#", ...) do for k, v in pairs((select(i, ...))) do o[k] = v end end; return o end,
-    CopyTable = function(t) return copyTable(t) end,
-    tContains = function(t, v) for _, x in pairs(t) do if x == v then return true end end; return false end,
-    strtrim = function(s, chars)
-        chars = chars and ("[" .. chars:gsub("[%]%^%-%%]", "%%%0") .. "]") or "%s"
-        return (s:gsub("^" .. chars .. "+", ""):gsub(chars .. "+$", ""))
-    end,
-    strjoin = function(sep, ...) return table.concat({ ... }, sep) end,
-    tostringall = function(...) local t = { n = select("#", ...), ... }; for i = 1, t.n do t[i] = tostring(t[i]) end; return unpack(t, 1, t.n) end,
-    date = function(...) return osdate(...) end,
-    debugstack = function() return debug.traceback("", 2) end,
-    GetTimePreciseSec = function() return osclock() end,
-    debugprofilestop = function() return osclock() * 1000 end,
-    -- The game's trig functions work in degrees.
-    sin = function(d) return math.sin(math.rad(d)) end, cos = function(d) return math.cos(math.rad(d)) end,
-    tan = function(d) return math.tan(math.rad(d)) end, asin = function(x) return math.deg(math.asin(x)) end,
-    acos = function(x) return math.deg(math.acos(x)) end, atan = function(x) return math.deg(math.atan(x)) end,
-    atan2 = function(y, x) return math.deg(math.atan2(y, x)) end,
-}
-HELPERS.CreateFromMixins = function(...) return HELPERS.Mixin({}, ...) end
 
 -- What the game's own Lua aliases are: strsub is string.sub, tinsert is table.insert, floor is math.floor, mod is math.fmod.
 local function luaAlias(name)
@@ -493,6 +685,20 @@ function H.applySurface(st, surface)
         if type(old) == "table" then for k, v in pairs(old) do if type(v) ~= "function" or members[k] then t[k] = v end end end
         for k in pairs(members) do if t[k] == nil then t[k] = generic(ns .. "." .. k) end end
         rawset(_G, ns, t)
+    end
+    -- The game's string and table libraries carry its C helpers too (wiki: string.split, string.trim, string.join, table.wipe). H.snapshot
+    -- puts the library tables back after a run.
+    for lib, names in pairs({ [string] = { split = "strsplit", trim = "strtrim", join = "strjoin" }, [table] = { wipe = "wipe" } }) do
+        for k, g in pairs(names) do if surface.functions[g] then lib[k] = HELPERS[g] end end
+    end
+    if surface.functions.CreateColor and rawget(_G, "ColorMixin") == nil then rawset(_G, "ColorMixin", HELPERS.Mixin({}, COLOR)) end
+    if surface.client == "era" and surface.functions.GetClassColor and rawget(_G, "RAID_CLASS_COLORS") == nil then
+        local colors = {}
+        for class, c in pairs(ERA_CLASS_COLORS) do
+            colors[class] = HELPERS.CreateColor(c[1], c[2], c[3])
+            colors[class].colorStr = colors[class]:GenerateHexColor()
+        end
+        rawset(_G, "RAID_CLASS_COLORS", colors)
     end
     local enum = {} -- a new table: an Enum an earlier client made stays as it was, so H.snapshot can put it back
     for k, v in pairs(rawget(_G, "Enum") or {}) do enum[k] = v end
@@ -560,43 +766,140 @@ function H.clock(st, clock)
         NewTicker = function(seconds, fn, iterations) return handle(seconds, fn, iterations) end,
     }
     st.timers = st.queue
+    -- Level 7 (clock.precise): GetTimePreciseSec, debugprofilestop and date read the virtual clock too. GetTimePreciseSec is 0 at
+    -- GetTime 1; debugprofilestop counts milliseconds from debugprofilestart, or from GetTime 1; date formats the virtual time() in UTC,
+    -- so a test gets the same text on every machine.
+    if clock.precise then
+        _G.GetTimePreciseSec = function() return st.now - 1 end
+        _G.debugprofilestart = function() st.profileStart = st.now end
+        _G.debugprofilestop = function() return (st.now - (st.profileStart or 1)) * 1000 end
+        _G.date = function(fmt, t)
+            fmt = fmt == nil and "%c" or fmt
+            if type(fmt) == "string" and fmt:sub(1, 1) ~= "!" then fmt = "!" .. fmt end
+            return osdate(fmt, t or (epoch + math.floor(st.now - 1)))
+        end
+    end
+    -- Level 7 (clock.frameStep): the clock moves in frames of that many seconds, and after each frame every visible frame's OnUpdate
+    -- script runs with (self, elapsed), then its hooks. The timers due in a frame run before its OnUpdate scripts.
+    st.frameStep = clock.frameStep
     -- Returns the number of callbacks run, and the first error a callback raised (the others still run, as in the game).
     -- A wait stops after st.maxCallbacks callbacks with an error, so timers that keep making 0-second timers cannot hang it.
     st.maxCallbacks = 100000
     function st.advance(seconds)
         local target, ran, firstErr = st.now + math.max(seconds or 0, 0), 0, nil
-        while true do
-            local best, bi
-            for i, t in ipairs(st.queue) do
-                if t.due <= target and (not best or t.due < best.due or (t.due == best.due and t.seq < best.seq)) then best, bi = t, i end
-            end
-            if not best then break end
-            if ran >= st.maxCallbacks then
-                firstErr = firstErr or ("timers ran %d times in one wait: use a shorter wait, or look for a timer that keeps making 0-second timers"):format(ran)
-                break
-            end
-            table.remove(st.queue, bi)
-            local h = best.handle
-            if not (h and h.cancelled) then
-                st.now = math.max(st.now, best.due)
-                ran = ran + 1
-                local ok, err = H.budgeted(st.scriptBudget, best.fn, h)
-                if not ok and not firstErr then firstErr = tostring(err) end
-                if h and not h.cancelled then
-                    if h.left then h.left = h.left - 1 end
-                    if not h.left or h.left > 0 then
-                        st.seq = st.seq + 1
-                        best.due, best.seq = st.now + math.max(best.every, 0.0001), st.seq -- a 0-second ticker still moves on
-                        st.queue[#st.queue + 1] = best
-                    else
-                        h.cancelled = true
+        local function onUpdate(elapsed)
+            for _, f in ipairs(st.frames) do -- ipairs: a frame an OnUpdate script makes runs from the next frame
+                local fn = f.scripts.OnUpdate
+                if fn and visible(f) then
+                    local ok, err = H.budgeted(st.scriptBudget, fn, f, elapsed)
+                    if not ok and not firstErr then firstErr = tostring(err) end
+                    for _, hook in ipairs(f.hooks.OnUpdate or {}) do
+                        ok, err = H.budgeted(st.scriptBudget, hook, f, elapsed)
+                        if not ok and not firstErr then firstErr = tostring(err) end
                     end
                 end
+            end
+        end
+        -- Runs the timers due by upto; returns false when the callback limit stopped the wait.
+        local function runDue(upto)
+            while true do
+                local best, bi
+                for i, t in ipairs(st.queue) do
+                    if t.due <= upto and (not best or t.due < best.due or (t.due == best.due and t.seq < best.seq)) then best, bi = t, i end
+                end
+                if not best then return true end
+                if ran >= st.maxCallbacks then
+                    firstErr = firstErr or ("timers ran %d times in one wait: use a shorter wait, or look for a timer that keeps making 0-second timers"):format(ran)
+                    return false
+                end
+                table.remove(st.queue, bi)
+                local h = best.handle
+                if not (h and h.cancelled) then
+                    st.now = math.max(st.now, best.due)
+                    ran = ran + 1
+                    local ok, err = H.budgeted(st.scriptBudget, best.fn, h)
+                    if not ok and not firstErr then firstErr = tostring(err) end
+                    if h and not h.cancelled then
+                        if h.left then h.left = h.left - 1 end
+                        if not h.left or h.left > 0 then
+                            st.seq = st.seq + 1
+                            best.due, best.seq = st.now + math.max(best.every, 0.0001), st.seq -- a 0-second ticker still moves on
+                            st.queue[#st.queue + 1] = best
+                        else
+                            h.cancelled = true
+                        end
+                    end
+                end
+            end
+        end
+        if not st.frameStep then
+            runDue(target)
+        else
+            local frames = math.ceil((target - st.now) / st.frameStep - 1e-9) -- whole frames, the last one shorter when seconds is not a multiple
+            local start = st.now
+            for i = 1, frames do
+                local stop = math.min(start + i * st.frameStep, target)
+                local before = math.max(start + (i - 1) * st.frameStep, start)
+                if not runDue(stop) then break end
+                st.now = stop
+                onUpdate(stop - before)
             end
         end
         st.now = target
         return ran, firstErr
     end
+end
+
+-- Offline level 7: the virtual clock moves in frames of this many seconds, and OnUpdate scripts run once a frame. 1/32 s adds up
+-- exactly in binary, so 32 frames are one second.
+H.FRAME_STEP = 1 / 32
+
+-- Level 7: C_AddOns.GetAddOnMetadata and C_AddOns.IsAddOnLoaded (and the older globals, on a client that has them) answer for the
+-- addons in list: { name =, fields = H.tocFields(toc), state = function() return loadedOrLoading, loaded end }. Names and fields
+-- are matched without regard to case. Only Title, Notes, Author, Version and X- fields are read, and C_AddOns.GetAddOnMetadata
+-- raises for an addon not in the list (wiki: API C_AddOns.GetAddOnMetadata). Any other addon is not loaded.
+function H.addons(list)
+    local byName = {}
+    for _, a in ipairs(list) do byName[a.name:lower()] = a end
+    local function find(n) return type(n) == "string" and byName[n:lower()] or nil end
+    local function meta(raises)
+        return function(n, field)
+            local a = find(n)
+            if not a then
+                if raises then error(("Invalid AddOn name %s"):format(tostring(n)), 2) end
+                return nil
+            end
+            local k = type(field) == "string" and field:lower() or ""
+            if k == "title" or k == "notes" or k == "author" or k == "version" or k:sub(1, 2) == "x-" then return a.fields[k] end
+            return nil
+        end
+    end
+    local function loaded(n)
+        local a = find(n)
+        if not a then return false, false end
+        local loading, done = a.state()
+        return loading and true or false, done and true or false
+    end
+    local ca = rawget(_G, "C_AddOns")
+    if type(ca) == "table" then
+        if ca.GetAddOnMetadata then ca.GetAddOnMetadata = meta(true) end
+        if ca.IsAddOnLoaded then ca.IsAddOnLoaded = loaded end
+    end
+    if rawget(_G, "GetAddOnMetadata") then rawset(_G, "GetAddOnMetadata", meta(false)) end
+    if rawget(_G, "IsAddOnLoaded") then rawset(_G, "IsAddOnLoaded", loaded) end
+end
+
+-- Every "## Key: Value" line of a TOC, keyed by the key in lower case; the first line for a key wins. nil when the file cannot be read.
+function H.tocFields(toc)
+    local f = io.open(toc, "r")
+    if not f then return nil end
+    local text = f:read("*a"); f:close()
+    local out = {}
+    for l in (text .. "\n"):gmatch("([^\r\n]*)[\r\n]") do
+        local key, value = l:match("^%s*##%s*([^:]-)%s*:%s*(.-)%s*$")
+        if key and key ~= "" and out[key:lower()] == nil then out[key:lower()] = value end
+    end
+    return out
 end
 
 -- What a TOC says about saved variables: the names on its SavedVariables and SavedVariablesPerCharacter lines, in order,

@@ -121,9 +121,9 @@ test("without a level the run keeps level 1: interface 11507 and every name inse
 end)
 
 test("an unknown level fails the load step and runs no addon file", function()
-    local r = run({ toc = TOC, level = 7, steps = { { call = { addon = "MockAddon", entry = "add", args = { 1, 1 } }, returns = { 2 } } } })
+    local r = run({ toc = TOC, level = 8, steps = { { call = { addon = "MockAddon", entry = "add", args = { 1, 1 } }, returns = { 2 } } } })
     T.eq(r.ok, false)
-    T.ok(r.steps[1].detail:find("offline level 7 is not supported", 1, true), r.steps[1].detail)
+    T.ok(r.steps[1].detail:find("offline level 8 is not supported", 1, true), r.steps[1].detail)
 end)
 
 test("a file that uses goto fails the load step with file:line text", function()
@@ -1125,6 +1125,191 @@ test("CheckThat is not in the nil-read report when ct test chose to load it late
         passes(r)
         for _, n in ipairs(r.nilReads) do T.ok(n ~= "CheckThat", order) end
     end
+end)
+
+
+-- Offline level 7: the fake client's widgets, event registration, OnUpdate, combat events, addon metadata and clocks follow the game.
+-- Each test runs one hook (a function of this file) at level 7 and, where a behavior changed, at level 6 to show the old answer stays.
+local function hookAt(level, fn, toc, opts)
+    local o = { hooks = { t = fn } }
+    for k, v in pairs(opts or {}) do o[k] = v end
+    local r = Runner.run({ toc = toc or HOOK_TOC, level = level, steps = { { hook = "t" } } }, o)
+    T.ok(r.steps[1] and r.steps[1].kind == "hook", "the hook ran: " .. tostring(r.steps[1] and r.steps[1].detail))
+    return r.steps[1].ok, r.steps[1].detail
+end
+local function returned(level, fn, toc, opts)
+    local ok, detail = hookAt(level, fn, toc, opts)
+    T.ok(ok, tostring(detail))
+    return detail
+end
+
+test("level 7: widget getters answer with the right types, and level 6 keeps the stub frame", function()
+    local function getters()
+        local p = CreateFrame("Frame", "CTL7Parent")
+        local f = CreateFrame("CheckButton", "CTL7Check", p)
+        f:SetAttribute("type", "macro")
+        local h = function() end
+        f:SetScript("OnShow", h)
+        f:SetAlpha(0.5); f:SetScale(2); f:SetID(3); f:SetChecked(true)
+        local s = CreateFrame("Slider"); s:SetValue(4)
+        local fs = f:CreateFontString("CTL7Text")
+        return type(f:GetName()), f:GetName(), f:GetParent() == p, f:GetAttribute("type"), f:GetScript("OnShow") == h, f:GetAlpha(), f:GetScale(),
+            f:GetID(), f:GetChecked(), s:GetValue(), CreateFrame("Frame"):GetName(), f:IsProtected(), fs:GetParent() == f, fs:GetName(),
+            CreateFrame("Frame", nil, nil, "SecureFrameTemplate"):IsProtected()
+    end
+    T.eq(returned(7, getters), "returned [string, CTL7Check, true, macro, true, 0.5, 2, 3, true, 4, nil, false, true, CTL7Text, true, true]")
+    T.ok(returned(6, getters):find("^returned %[table, table: "), "level 6: GetName gives the stub frame")
+end)
+
+test("level 7: SetAlpha keeps 0 to 1, a hidden parent hides a child, and defaults are numbers", function()
+    T.eq(returned(7, function()
+        local p = CreateFrame("Frame"); local c = CreateFrame("Frame", nil, p)
+        p:Hide(); c:SetAlpha(3)
+        local d = CreateFrame("Frame")
+        return c:IsShown(), c:IsVisible(), c:GetAlpha(), d:GetAlpha(), d:GetScale(), d:GetID(), CreateFrame("CheckButton"):GetChecked(), CreateFrame("StatusBar"):GetValue()
+    end), "returned [true, false, 1, 1, 1, 0, false, 0]")
+end)
+
+test("level 7: UnregisterAllEvents, RegisterAllEvents and IsEventRegistered follow the game, and level 6 keeps the old registration", function()
+    local function events(ctx)
+        local n = 0
+        local f = CreateFrame("Frame")
+        f:SetScript("OnEvent", function() n = n + 1 end)
+        f:RegisterEvent("PLAYER_MONEY")
+        f:RegisterUnitEvent("UNIT_HEALTH", "player", "target")
+        local a1, a2, a3 = f:IsEventRegistered("UNIT_HEALTH")
+        local b = f:IsEventRegistered("BAG_UPDATE")
+        f:UnregisterAllEvents()
+        ctx.fire("PLAYER_MONEY")
+        local c = f:IsEventRegistered("PLAYER_MONEY")
+        f:RegisterAllEvents()
+        ctx.fire("PLAYER_MONEY")
+        f:UnregisterEvent("PLAYER_MONEY") -- does not stop an all-events frame
+        ctx.fire("PLAYER_MONEY")
+        return a1, a2, a3, b, c, n, f:IsEventRegistered("BAG_UPDATE")
+    end
+    T.eq(returned(7, events), "returned [true, player, target, false, false, 2, true]")
+    local function old(ctx)
+        local n = 0
+        local f = CreateFrame("Frame")
+        f:SetScript("OnEvent", function() n = n + 1 end)
+        f:RegisterEvent("PLAYER_MONEY")
+        f:UnregisterAllEvents()
+        ctx.fire("PLAYER_MONEY")
+        return n
+    end
+    T.eq(returned(6, old), "returned [1]", "level 6: UnregisterAllEvents is the stub, so the event still arrives")
+end)
+
+test("level 7: HookScript OnEvent hooks run after the handler, a hook with no handler is the handler, and SetScript clears the hooks", function()
+    local function hooks(ctx)
+        local order = {}
+        local f = CreateFrame("Frame"); f:RegisterEvent("PLAYER_MONEY")
+        f:SetScript("OnEvent", function(_, ev) order[#order + 1] = "handler " .. ev end)
+        local ok = f:HookScript("OnEvent", function(_, ev) order[#order + 1] = "hook " .. ev end)
+        local g = CreateFrame("Frame"); g:RegisterEvent("PLAYER_MONEY")
+        g:HookScript("OnEvent", function() order[#order + 1] = "only hook" end)
+        ctx.fire("PLAYER_MONEY")
+        f:SetScript("OnEvent", function() order[#order + 1] = "new" end)
+        ctx.fire("PLAYER_MONEY")
+        return ok == true, table.concat(order, ",")
+    end
+    T.eq(returned(7, hooks), "returned [true, handler PLAYER_MONEY,hook PLAYER_MONEY,only hook,new,only hook]")
+    T.eq(returned(6, hooks), "returned [false, handler PLAYER_MONEY,new]", "level 6: hooks on OnEvent never ran")
+end)
+
+test("level 7: OnUpdate runs for visible frames once a frame of 1/32 second, after the timers due in that frame", function()
+    local function updates(ctx)
+        local calls, total, atTimer, now = 0, 0, nil, nil
+        local f = CreateFrame("Frame")
+        f:SetScript("OnUpdate", function(self, elapsed) calls = calls + 1; total = total + elapsed; now = GetTime() end)
+        local hidden = CreateFrame("Frame"); hidden:Hide()
+        hidden:SetScript("OnUpdate", function() error("a hidden frame ran OnUpdate") end)
+        CreateFrame("Frame", nil, hidden):SetScript("OnUpdate", function() error("the child of a hidden frame ran OnUpdate") end)
+        local timerAt
+        C_Timer.After(0.51, function() atTimer = calls; timerAt = GetTime() end) -- inside the 17th frame, which ends at 1.53125
+        ctx.advance(1)
+        local c1, t1, n1 = calls, total, now
+        f:Hide(); ctx.advance(1)
+        f:Show(); ctx.advance(0.05) -- one whole frame and a short one
+        return c1, t1, n1, atTimer, timerAt, calls
+    end
+    T.eq(returned(7, updates), "returned [32, 1, 2, 16, 1.51, 34]")
+    T.eq(returned(6, updates), "returned [0, 0, nil, 0, 1.51, 0]", "level 6: OnUpdate never ran")
+    local ok, detail = hookAt(7, function(ctx)
+        CreateFrame("Frame"):SetScript("OnUpdate", function() error("update broke", 0) end)
+        ctx.advance(0.1)
+    end)
+    T.eq(ok, false); T.ok(detail:find("a timer callback threw update broke", 1, true), detail)
+end)
+
+test("level 7: ctx.combat fires PLAYER_REGEN_DISABLED before the lockdown and PLAYER_REGEN_ENABLED after it, and level 6 fires nothing", function()
+    local function combat(ctx)
+        local seen = {}
+        local f = CreateFrame("Frame")
+        f:RegisterEvent("PLAYER_REGEN_DISABLED"); f:RegisterEvent("PLAYER_REGEN_ENABLED")
+        f:SetScript("OnEvent", function(_, ev) seen[#seen + 1] = ev .. "=" .. tostring(InCombatLockdown()) end)
+        ctx.combat(true); ctx.combat(true)
+        local inside = InCombatLockdown()
+        ctx.combat(false); ctx.combat(false)
+        return table.concat(seen, ","), inside, InCombatLockdown()
+    end
+    T.eq(returned(7, combat), "returned [PLAYER_REGEN_DISABLED=false,PLAYER_REGEN_ENABLED=false, true, false]")
+    T.eq(returned(6, combat), "returned [, true, false]")
+    local ok, detail = hookAt(7, function(ctx)
+        local f = CreateFrame("Frame"); f:RegisterEvent("PLAYER_REGEN_DISABLED")
+        f:SetScript("OnEvent", function() error("combat broke", 0) end)
+        ctx.raises(function() ctx.combat(true) end, "PLAYER_REGEN_DISABLED handler threw combat broke")
+        return InCombatLockdown()
+    end)
+    T.ok(ok, detail); T.eq(detail, "returned [true]", "the state changed though the handler raised")
+end)
+
+local META_TOC = "tests/fixtures/MockAddon/Meta.toc"
+test("level 7: C_AddOns answers from the addon's TOC and knows when it and CheckThat are loaded", function()
+    local function meta(ctx)
+        local A = C_AddOns
+        local bad = select(2, pcall(A.GetAddOnMetadata, "NoSuchAddon", "Title"))
+        return A.GetAddOnMetadata("MockAddon", "Title"), A.GetAddOnMetadata("mockaddon", "VERSION"), A.GetAddOnMetadata("MockAddon", "x-website"),
+            A.GetAddOnMetadata("MockAddon", "Interface"), A.GetAddOnMetadata("MockAddon", "Author"), A.GetAddOnMetadata("CheckThat", "Title"),
+            table.concat({ tostring(ctx.ns.atFile[1]), tostring(ctx.ns.atFile[2]), tostring(ctx.ns.atLoaded[1]), tostring(ctx.ns.atLoaded[2]) }, "/"),
+            table.concat({ A.IsAddOnLoaded("CheckThat") and "ct" or "no", A.IsAddOnLoaded("NoSuchAddon") and "x" or "none" }, "/"), tostring(bad):match("Invalid AddOn name") ~= nil
+    end
+    T.eq(returned(7, meta, META_TOC), "returned [MockAddon meta, 1.2.3, https://example.invalid/meta, nil, Fixture, CheckThat, true/false/true/true, ct/none, true]")
+    local function late(ctx) return table.concat({ tostring(ctx.ns.checkThatAtFile[1]), tostring(ctx.ns.checkThatAtLogin[1]) }, "/") end
+    T.eq(returned(7, late, META_TOC, { checkThat = "late" }), "returned [false/true]")
+    T.eq(returned(7, function(ctx)
+        return (C_AddOns.IsAddOnLoaded("CheckThat")), (pcall(C_AddOns.GetAddOnMetadata, "CheckThat", "Title"))
+    end, META_TOC, { checkThat = "missing" }), "returned [false, false]")
+    T.eq(returned(6, function(ctx) return C_AddOns.GetAddOnMetadata("MockAddon", "Title"), #ctx.ns.atFile end, META_TOC), "returned [nil, 0]", "level 6: the stub answers nothing")
+end)
+
+test("level 7: GetTimePreciseSec, debugprofilestop and date follow the virtual clock", function()
+    local function clocks(ctx)
+        local p0, d0 = GetTimePreciseSec(), debugprofilestop()
+        ctx.advance(2.5)
+        local p1 = GetTimePreciseSec()
+        debugprofilestart(); ctx.advance(0.25)
+        return p0, p1, d0, debugprofilestop(), date("%Y-%m-%d %H:%M:%S"), date("!%H:%M", 3600), date("*t").year
+    end
+    T.eq(returned(7, clocks), "returned [0, 2.5, 0, 250, 2025-11-25 00:00:02, 01:00, 2025]")
+    T.ok(returned(6, function(ctx) local a = GetTimePreciseSec(); ctx.advance(100); return GetTimePreciseSec() - a < 50 end) == "returned [true]",
+        "level 6: GetTimePreciseSec reads the host's clock")
+end)
+
+test("the strict levels hide the debug library from addon code, and a hook still has it", function()
+    local r = run({ toc = HIDDEN_TOC, level = 5, steps = { { call = { addon = "MockAddon", entry = "guard_debug" }, returns = { true } } } })
+    T.ok(r.ok, tostring(r.steps[1].detail))
+    r = run({ toc = HIDDEN_TOC, level = 4, steps = { { call = { addon = "MockAddon", entry = "guard_debug" }, returns = { false } } } })
+    T.ok(r.ok, "below level 5 debug stays: " .. tostring(r.steps[1].detail))
+    T.eq(type(debug), "table", "the host's debug is back after the run")
+    T.eq(returned(7, function(ctx)
+        local f = CreateFrame("Frame"); f:RegisterEvent("PLAYER_MONEY")
+        local seen
+        f:SetScript("OnEvent", function() seen = type(debug) end)
+        ctx.fire("PLAYER_MONEY")
+        return type(debug), seen
+    end), "returned [table, nil]")
 end)
 
 finish()
