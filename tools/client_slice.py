@@ -55,6 +55,14 @@ def review(s, words):
     }
 
 
+CENSUS_ADDONS = ("CheckThat", "CTProbe")   # the addons a census may run beside: neither replaces a game function at load
+
+
+def other_addons(manifest):
+    """The loaded addons the census lists besides CheckThat and CTProbe. A manifest with no list (an older census) has none."""
+    return [n for n in manifest.get("addons") or [] if n not in CENSUS_ADDONS]
+
+
 def build(manifest, called, previous=None, defined=frozenset()):
     """called: the names Blizzard's source calls, assigns or documents. An addon-replaced function is kept only then.
     previous: the committed slice this one replaces. A function of it that this census lacks is kept when Blizzard's Lua
@@ -90,10 +98,15 @@ def main():
     import argparse
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("manifest"); p.add_argument("source"); p.add_argument("--review"); p.add_argument("--unfiltered-ok", action="store_true")
+    p.add_argument("--other-addons-ok", action="store_true", help="slice a census taken with addons other than CheckThat and CTProbe loaded (a function they replaced inside a C_ table is missing from it, #289)")
     p.add_argument("--keep", metavar="SLICE", help="the committed slice this one replaces: keep its functions this census lacks that Blizzard's Lua defines (a load-on-demand UI loaded in the older session only)")
     a = p.parse_args()
     with open(a.manifest, encoding="utf-8") as f:
         manifest = json.load(f)
+    others = other_addons(manifest)
+    if others and not a.other_addons_ok:
+        sys.exit("the census was taken with other addons loaded (%s): a function they replaced inside a C_ table is missing from it. "
+                 "Take it again with only CheckThat and CTProbe, or pass --other-addons-ok" % ", ".join(others))
     if manifest.get("unfiltered") and not a.unfiltered_ok:
         sys.exit("the census is unfiltered: read the --review lists, then pass --unfiltered-ok")
     words, called, defined = source_names(a.source)

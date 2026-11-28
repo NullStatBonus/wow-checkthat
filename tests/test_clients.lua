@@ -2,6 +2,7 @@
 -- its real build, and frames with only their widget type's methods. Each client loads its own TOC.
 local ns0, test, T, finish, H = dofile("tests/harness.lua")()
 local restore = H.snapshot()
+local dofile = dofile -- read once: a strict client removes it, as the game has none
 
 local function planText()
     local f = assert(io.open("build/keepthat.ct")); local s = f:read("*a"); f:close()
@@ -27,6 +28,24 @@ for client, toc in pairs({ era = "CheckThat/CheckThat_Vanilla.toc", forever = "C
         T.ok(ns.App.Export())
         T.ok(ns.Log.Report():find("CheckThat"))
         T.eq(select(4, GetBuildInfo()), st.surface.interface)
+    end)
+end
+
+for _, client in ipairs({ "era", "forever" }) do
+    test(client .. ": AceDB-3.0 builds the regional character key from Enum.GameRule (#288)", function()
+        restore()
+        H.stubClient({ client = client })
+        T.eq(type(Enum.GameRule.RPRuleset), "number")
+        T.eq(C_GameRules.IsGameRuleActive(Enum.GameRule.RPRuleset), nil, "no rule is active by default")
+        _G.RegionalUniqueNamesEnabled = function() return true end
+        _G.UnitNameUnmodified = function() return "Ana", "Belle" end
+        _G.C_GameRules.IsGameRuleActive = function(rule) return rule == Enum.GameRule.RPRuleset end -- an RP realm
+        _G.LibStub = nil
+        dofile("CheckThat/Libs/LibStub/LibStub.lua")
+        dofile("CheckThat/Libs/CallbackHandler-1.0/CallbackHandler-1.0.lua")
+        dofile("CheckThat/Libs/AceDB-3.0/AceDB-3.0.lua")
+        local db = LibStub("AceDB-3.0"):New("GameRuleTestDB")
+        T.eq(db.keys.realm, "RP"); T.eq(db.keys.char, "Ana Belle")
     end)
 end
 

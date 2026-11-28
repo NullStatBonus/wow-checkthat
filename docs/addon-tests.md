@@ -122,6 +122,7 @@ It exits 0 when every test passes, 1 when one fails, and 2 when it cannot run: n
 - **Budget.** An entry or an `OnRun` function that `ctx.entry` or `ctx.run` calls has the same script-time limit as a handler, so a runaway loop fails the test instead of running to the file's time limit.
 - **What runs where.** Your test function runs with Lua's full library (`io`, `os`, `require` and the rest). Your addon's code that `ctx.fire`, `ctx.advance` and `ctx.reload` run sees only what it sees in game. A function you call straight from a test, such as `ctx.ns.SellJunk()`, runs with the test's library. A global your test file reads as nil is not in your addon's nil-read report.
 - **Trust.** `ct test` runs your addon's Lua and your tests with your permissions. Use it on code you trust.
+- **Game rules.** `C_GameRules.IsGameRuleActive` answers nothing (no rule active) unless a test mocks it. `Enum.GameRule` holds only `RPRuleset`, `PvPRuleset` and `HardcoreRuleset`, the rules AceDB-3.0 reads for the regional character key; their values come from the wiki, not the game ([contracts](contracts.md)).
 - **What a pass proves.** A test can change anything in the fake client, so a pass proves what the test checks. The fake client models the game's answers. The game itself can differ, so keep an in-game plan for what only the game shows.
 - **Stable.** `ct test`, `ct.test`, `ct.API` (1), `ct.client`, `ct.interface` and every `ctx` field are stable. A change only adds. CheckThat's own `tests/harness.lua` is internal.
 

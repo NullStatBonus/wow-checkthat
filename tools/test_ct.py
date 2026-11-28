@@ -2353,6 +2353,28 @@ class ClientSlice(unittest.TestCase):
         self.assertEqual(s["functions"], ["GetMoney", "TradeSkillFrame_OnShow", "TradeSkillFrame_Update"])
         self.assertEqual(client_slice.build(m, called)["functions"], ["GetMoney"])
 
+    def test_a_census_with_other_addons_needs_other_addons_ok(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = {"format": 1, "client": "era", "build": "1.15.9.1", "interface": 11509, "date": "2026-01-01",
+                 "addons": ["CTProbe", "CheckThat", "SomeAddon"], "globals": {"GetMoney": "function"}, "tables": {}, "widgets": {}}
+            path = os.path.join(d, "m.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(m, f)
+            os.makedirs(os.path.join(d, "src"))
+            tool = [sys.executable, os.path.join(ROOT, "tools", "client_slice.py"), path, os.path.join(d, "src")]
+            r = subprocess.run(tool, capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0); self.assertIn("other addons loaded (SomeAddon)", r.stderr)
+            r = subprocess.run(tool + ["--other-addons-ok"], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            m["addons"] = ["CTProbe", "CheckThat"]   # CheckThat and CTProbe alone, or no list at all, need no flag
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(m, f)
+            self.assertEqual(subprocess.run(tool, capture_output=True, text=True).returncode, 0)
+            del m["addons"]
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(m, f)
+            self.assertEqual(subprocess.run(tool, capture_output=True, text=True).returncode, 0)
+
     def test_an_unfiltered_census_needs_unfiltered_ok(self):
         with tempfile.TemporaryDirectory() as d:
             m = {"format": 1, "client": "era", "build": "1.15.9.1", "interface": 11509, "date": "2026-01-01", "unfiltered": True,
