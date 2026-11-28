@@ -25,7 +25,7 @@ CheckThat turns a long manual test plan into a short checklist. A card shows one
 - Reopen, export or delete an older run from Past runs on the Home page. Choose how many runs to keep in Advanced.
 - End a run you will not finish from the Run menu in the card header or with `/ct end`. The results stay for export. The same menu imports another plan or clears the current plan.
 - Set card size, opacity and position. Share settings between characters, or give each character its own, on the Profiles page.
-- Better with (all optional): BugGrabber and BugSack for error capture, and the addon you test. See the README, "Which tool to use".
+- Better with (all optional): BugGrabber and BugSack for error capture, and the addon you test. See "Which command proves what" in the docs folder.
 - The start screen names the variables a plan reads, so you know what a results string can include before you start. `/ct start` takes the addon name in any letter case.
 - Commands: `/ct`, `/ct settings`, `/ct import`, `/ct start <addon>`, `/ct categories`, `/ct run <category or step id>`, `/ct rerun <category or failed>`, `/ct end`, `/ct export`, `/ct log`, `/ct census`. `/checkthat` works the same as `/ct`.
 
@@ -33,13 +33,14 @@ CheckThat turns a long manual test plan into a short checklist. A card shows one
 
 CheckThat is half of a toolkit. The other half lives on GitHub: https://github.com/NullStatBonus/wow-checkthat
 
+- **Fast Lua tests (`ct test`).** Run your addon's own Lua unit tests in a fake Classic Era and Forever client without opening WoW, with real API surfaces, load order, saved variables, mocks, and combat simulation.
 - **Plan tools.** Write a plan in YAML, then validate and compile it to the string players import. Run it offline in a fake game client before anyone plays it. Collect the saved results and verify them against the plan.
 - **Plan format.** The schema and the rules for steps, checks, categories and the commands a plan may offer.
 - **Integration API.** Report facts with `CheckThat.Report`, register entry points for automatic steps with `CheckThat.Entry`, learn when a run starts or ends with `CheckThat.OnRun`, and declare your addon's commands with `CheckThat.Commands`. These names are stable from 1.0.0.
 - **Skills** that draft a test plan for a change and read a finished run back against its plan.
 - **Install without cloning.** In Claude Code, add the marketplace with `claude plugin marketplace add NullStatBonus/wow-checkthat`. For any other agent, download the toolkit zip from a GitHub release.
 
-Start with the README, then "Adopting CheckThat" in the docs folder. Report problems and ask for features in the GitHub issues.
+Start with [Test your addon with CheckThat](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/getting-started.md) (`docs/getting-started.md` in the repository) to run your first tests in under 10 minutes. Report problems and ask for features in the GitHub issues.
 
 ### Good to know
 
