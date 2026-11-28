@@ -41,7 +41,7 @@ if CheckThat and CheckThat.Commands then
 end
 ```
 
-See [Debug logging](debug-logging.md) for debug log conventions, `CheckThat.Report`, `CheckThat.Entry`, and `CheckThat.OnRun`.
+See [Make your addon testable](debug-logging.md) for debug log conventions, `CheckThat.Report`, `CheckThat.Entry`, `CheckThat.Commands`, and `CheckThat.OnRun`.
 
 ## 3. Add CheckThat to CI
 

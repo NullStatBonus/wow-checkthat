@@ -118,7 +118,7 @@ Chat names the profile at each login (`Profile in use: <name>.`) and at each swi
 - [Which command proves what](docs/tools-guide.md): decision table, plain-language glossary, optional addons, and stable commands.
 - [Test your addon's Lua](docs/addon-tests.md): run fast unit tests in the fake client with `ct test`.
 - [Write a plan](docs/authoring-plans.md): plan format, checks, offline blocks, recordings, and compiling plans.
-- [Debug logging](docs/debug-logging.md): debug log patterns and `CheckThat.Report` facts that plans can verify.
+- [Make your addon testable](docs/debug-logging.md): debug log patterns and guarded `CheckThat` calls (`Report`, `Entry`, `Commands`, `OnRun`).
 - [Collect evidence](docs/harvesting.md): `collect`, `status`, `report`, `show`, `browse`, `diff`, `trend`, `drift`, and `coverage`.
 - [Add CheckThat to an existing addon](docs/adopting.md): repository layout, CI recipes, and optional agent instructions.
 - [Plan skills](docs/skills.md): `ct-test-plan` and `ct-verify` for Claude Code, Codex, and other coding agents.
@@ -129,6 +129,7 @@ Chat names the profile at each login (`Profile in use: <name>.`) and at each swi
 ### For CheckThat contributors
 
 - [Contributing](CONTRIBUTING.md): local environment, coding rules, and pull request workflow.
+- [Maintain CheckThat](docs/maintaining.md): repository plans, client census, bundled recordings, run-results format changes, and built-in log sources.
 - [CheckThat's own release checks](docs/test-plan.md): CheckThat's own manual in-game release test plan.
 - [Publishing](docs/publishing.md): tagging releases, publishing the plugin and toolkit zip, and updating store listings.
 - [Localization](docs/localization.md): rules for player-facing strings.

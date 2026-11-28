@@ -4,7 +4,7 @@ Thanks for helping. CheckThat is a WoW Classic addon (Lua) that walks a tester t
 
 ## Getting set up
 
-1. Install LuaJIT and Python 3. Windows has no `make` or LuaJIT: use WSL, or only the Python tools ([Set up the tools](docs/setup.md)).
+1. Install Python 3 and LuaJIT ([Set up the tools](docs/setup.md)). On Windows, LuaJIT installs with `scoop install luajit`; `make` still needs WSL or Git Bash.
 2. Set up and run the tests:
 
    ```
@@ -39,6 +39,7 @@ To draft a plan for a change, use the `ct-test-plan` skill in `skills/ct-test-pl
 - Bump `## Version:` in **both** TOC files to the same value when a change's specs are applied. Before 1.0.0 a new capability or user-visible feature raises the minor number and a fix to existing behavior raises the patch number.
 - Add a `## X.Y.Z` section to `CHANGELOG.md`.
 - Releases are tagged `vX.Y.Z` on the commit that carries the bump; see `docs/publishing.md`. Maintainers publish.
+- For maintaining CheckThat's own plans, client census, bundled recordings, run-results format revisions, and built-in log sources, see [Maintain CheckThat](docs/maintaining.md).
 
 ## Commits and pull requests
 
