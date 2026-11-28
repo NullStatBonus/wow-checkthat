@@ -514,7 +514,7 @@ function Runner.run(spec, opts)
             local forUnit = not (units and units[ev]) or units[ev][(...)]
             if type(evs) == "table" and (evs[ev] or evs[ALL_EVENTS]) and forUnit and f.scripts.OnEvent then
                 local ok, err = H.budgeted(strict and H.DEFAULT_BUDGET or nil, f.scripts.OnEvent, f, ev, ...) -- the script-time budget is level 5
-                fired = fired + 1
+                if not rawget(f, "_blizzard") then fired = fired + 1 end -- level 7: Blizzard's ChatFrame1 is not one of the addon's frames
                 if not ok then return nil, tostring(err) end
                 if real then -- level 7: HookScript("OnEvent") hooks run after the handler, in the order they were added
                     for _, hook in ipairs(f.hooks.OnEvent or {}) do
@@ -581,8 +581,9 @@ function Runner.run(spec, opts)
         -- What the shared fake client lacked: a record of the events a frame registered.
         local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
         local create = _G.CreateFrame
-        _G.CreateFrame = function(...)
-            local f = create(...)
+        local registration -- the event registration methods of a frame, set on each frame CreateFrame makes and on ChatFrame1
+        _G.CreateFrame = function(...) return registration(create(...)) end
+        registration = function(f)
             f.events = {}
             rawset(f, "RegisterEvent", function(self, ev) self.events[ev] = true end)
             if lifecycle then rawset(f, "UnregisterEvent", function(self, ev) self.events[ev] = nil end) end
@@ -624,6 +625,12 @@ function Runner.run(spec, opts)
                 end)
             end
             return f
+        end
+        -- Level 7: Blizzard's ChatFrame1 registers the client's chat events, with the same registration methods as an addon's frame.
+        local cf = real and rawget(_G, "ChatFrame1")
+        if type(cf) == "table" and rawget(cf, "_blizzard") then
+            registration(cf)
+            for ev in pairs(events or {}) do if H.isChatEvent(ev) then cf.events[ev] = true end end
         end
         if opts.prepare then opts.prepare(H, st) end
         if real then -- level 7: item data that comes in fires its events at the addon's frames; the group's uncached items

@@ -395,7 +395,7 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": { "type": "integer", "minimum": 1 },
-          "description": "Level 7. Item ids with no item data at the start of each group: GetItemInfo and C_Item.GetItemInfo answer nothing for them and ask for the data, C_Item.IsItemDataCachedByID answers false, and the data comes in at the next wait or ctx.advance (GET_ITEM_INFO_RECEIVED, then ITEM_DATA_LOAD_RESULT). Data that came in stays across a reload."
+          "description": "Level 7. Item ids with no item data at the start of each group: GetItemInfo and C_Item.GetItemInfo answer nothing for them and ask for the data, C_Item.IsItemDataCachedByID answers false, and the data comes in at the next frame of the virtual clock, the next wait or ctx.advance or the next 1/32 s frame inside one (GET_ITEM_INFO_RECEIVED, then ITEM_DATA_LOAD_RESULT). Data that came in stays across a reload."
         },
         "character": {
           "type": "object",

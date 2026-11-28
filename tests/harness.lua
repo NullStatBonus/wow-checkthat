@@ -615,6 +615,11 @@ function H.taint(st)
     end
 end
 
+-- Whether ChatFrame1 registers this event (a guess, #298): every CHAT_MSG_ event but the addon message ones.
+function H.isChatEvent(ev)
+    return type(ev) == "string" and ev:sub(1, 9) == "CHAT_MSG_" and ev ~= "CHAT_MSG_ADDON" and ev ~= "CHAT_MSG_ADDON_LOGGED"
+end
+
 -- The level 7 parts of H.stubClient (opts.widgets). It runs before H.applySurface, which drops any of these the client lacks.
 function H.level7(st, opts)
     local frames = st.frames
@@ -677,9 +682,10 @@ function H.level7(st, opts)
     -- arg16 set is skipped, the filters run, and one not discarded is added. Guesses (#298): ChatFrame1 gets every CHAT_MSG_ event but
     -- CHAT_MSG_ADDON and CHAT_MSG_ADDON_LOGGED, and the line it adds is arg1 as it is (the game adds the sender and channel and the
     -- colour of ChatTypeInfo).
-    rawset(cf, "events", setmetatable({}, { __index = function(_, ev)
-        return type(ev) == "string" and ev:sub(1, 9) == "CHAT_MSG_" and ev ~= "CHAT_MSG_ADDON" and ev ~= "CHAT_MSG_ADDON_LOGGED"
-    end }))
+    -- ChatFrame1 is Blizzard's frame (_blizzard): the offline runner gives it the level 7 event registration, registers it for the
+    -- client's CHAT_MSG_ events (H.isChatEvent), and leaves it out of the frames an event step or ctx.fire counts.
+    rawset(cf, "events", {})
+    rawset(cf, "_blizzard", true)
     cf.scripts.OnEvent = function(self, event, ...)
         if type(event) ~= "string" or event:sub(1, 8) ~= "CHAT_MSG" then return end
         if (select(16, ...)) then return true end
@@ -778,6 +784,13 @@ function H.level7(st, opts)
         d.Text = text
         local box = stubFrame(frames, nil, nil, "Frame", d)
         d.ButtonContainer = box
+        box.Buttons = {}
+        -- The edit box StaticPopupNEditBox (a census frame): kept hidden; only its text is modeled (cleared when the dialog hides,
+        -- StaticPopup_OnHide SP 598-604 / forever 630-).
+        local edit = stubFrame(frames, nil, name .. "EditBox", "EditBox", d)
+        edit.shown = false
+        d.EditBox = edit
+        rawset(_G, name .. "EditBox", edit)
         local function button(id, bname)
             local b = stubFrame(frames, nil, bname, "Button", box)
             ws(b).id = id
@@ -785,12 +798,21 @@ function H.level7(st, opts)
             rawset(_G, bname, b)
             return b
         end
-        for b = 1, 4 do box["Button" .. b] = button(b, name .. "Button" .. b) end
+        for b = 1, 4 do box["Button" .. b] = button(b, name .. "Button" .. b); box.Buttons[b] = box["Button" .. b] end
         d.ExtraButton = button(5, name .. "ExtraButton")
         d.ExtraButton.shown = false
         rawset(d, "GetText", function(self) return self.Text:GetText() end) -- GD era 670 / forever 736
         rawset(d, "SetFormattedText", function(self, fmt, ...) self.Text:SetText(fmt:format(...)) end) -- GD era 674
-        rawset(d, "GetButton", function(self, i) return i == 5 and self.ExtraButton or box["Button" .. i] end)
+        -- GameDialogMixin's getters (GD era 513-552 / forever 574-617): GetEditBox, GetEditBoxText, GetButton1 to GetButton4,
+        -- GetButton(index) (ButtonContainer.Buttons[index], so 5 is nil), GetButtons and GetTextFontString; Forever also GetExtraButton.
+        -- Not modeled: GetItemFrame and GetExtraFrame (the item and extra frames).
+        rawset(d, "GetEditBox", function(self) return self.EditBox end)
+        rawset(d, "GetEditBoxText", function(self) local e = self:GetEditBox(); return e and e:GetText() or "" end)
+        rawset(d, "GetButton", function(self, i) return self.ButtonContainer.Buttons[i] end)
+        for b = 1, 4 do rawset(d, "GetButton" .. b, function(self) return self:GetButton(b) end) end
+        rawset(d, "GetButtons", function(self) return self.ButtonContainer.Buttons end)
+        rawset(d, "GetTextFontString", function(self) return self.Text end)
+        if st.surface and st.surface.client == "forever" then rawset(d, "GetExtraButton", function(self) return self.ExtraButton end) end
         -- OnShow, OnHide and OnUpdate call StaticPopup_OnShow, StaticPopup_OnHide and StaticPopup_OnUpdate (GD era 678-708 / forever 744-770).
         d.scripts.OnShow = function(self)
             for i, x in ipairs(shown) do if x == self then table.remove(shown, i) end end
@@ -813,6 +835,7 @@ function H.level7(st, opts)
         if d.customOnHideScript then local fn = d.customOnHideScript; d.customOnHideScript = nil; fn(d) end
         local i = info(d)
         if i and i.OnHide then i.OnHide(d, d.data) end
+        if d:GetEditBox() then d:GetEditBox():SetText("") end
     end
     -- StaticPopup_OnUpdate (SP 449-460 / 481-): a timeout counts down on the virtual clock; at 0 the dialog is cancelled with
     -- "timeout" unless timeoutInformationalOnly. A timeout of 0 never runs out.
@@ -942,10 +965,10 @@ function H.level7(st, opts)
 
     -- Item data that loads later (#304). The item ids in st.items.uncached have no data: GetItemInfo and C_Item.GetItemInfo answer
     -- nothing for them and ask for it (wiki: API GetItemInfo), as C_Item.RequestLoadItemDataByID does. At the start of the next
-    -- st.advance the data is in: GET_ITEM_INFO_RECEIVED(id, true), then ITEM_DATA_LOAD_RESULT(id, true) fire. A request for an item
+    -- frame of the virtual clock (the next st.advance, or the next 1/32 s frame inside one) the data is in: GET_ITEM_INFO_RECEIVED(id, true), then ITEM_DATA_LOAD_RESULT(id, true) fire. A request for an item
     -- with data fires ITEM_DATA_LOAD_RESULT(id, true) only, which ContinueOnItemLoad needs (it never checks the cache: era
-    -- Blizzard_ObjectAPI/Classic/Item.lua:271-275 / forever AsyncCallbackSystem.lua:47-56). Guesses (#298): the next advance rather than
-    -- a later frame, both events and their order, success always true, and the request for an item with data. The runner sets
+    -- Blizzard_ObjectAPI/Classic/Item.lua:271-275 / forever AsyncCallbackSystem.lua:47-56). Guesses (#298): the next frame rather than
+    -- a later one, both events and their order, success always true, and the request for an item with data. The runner sets
     -- st.fireEvent; the gate on the item info functions is st.gateItems (after mocks).
     st.items = { uncached = {}, pending = {}, order = {} }
     local function request(id, load)
@@ -1019,7 +1042,8 @@ function H.level7(st, opts)
     function mixin:SetItemID(id) self:Clear(); self.itemID = id end
     function mixin:SetItemLink(link) self:Clear(); self.itemLink = link end
     function mixin:GetStaticBackingItem() return self.itemLink or self.itemID end
-    function mixin:IsItemEmpty() return self:GetStaticBackingItem() == nil end
+    -- IsItemEmpty is not C_Item.DoesItemExistByID (era 80-86 / forever 138-144): an item is empty when no item id can be read from it.
+    function mixin:IsItemEmpty() return self:GetItemID() == nil end
     function mixin:GetItemID() return self.itemID or itemId(self.itemLink) end
     function mixin:GetItemLink() return self.itemLink or select(2, itemInfo(self.itemID)) end
     function mixin:GetItemName() return (itemInfo(self:GetStaticBackingItem())) end
@@ -1030,8 +1054,19 @@ function H.level7(st, opts)
         return _G.C_Item.IsItemDataCachedByID(self:GetStaticBackingItem())
     end
     function mixin:IsDataEvictable() return true end
-    local function wait(self, cb)
-        if type(cb) ~= "function" or self:IsItemEmpty() then error("Usage: NonEmptyItem:ContinueOnLoad(callbackFunction)", 3) end
+    -- The checks before waiting: era raises one Usage text for a callback that is not a function and for an empty item (era
+    -- 233-239); Forever's ValidateForContinueOnItemLoad names the method and what is wrong (forever 309-327).
+    local function wait(self, cb, method)
+        if forever then
+            if type(cb) ~= "function" then error(("Usage: NonEmptyItem:%s(callbackFunction): invalid callbackFunction"):format(method), 3) end
+            if self:IsItemEmpty() then
+                if self.itemLink then error(("Usage: NonEmptyItem:%s(callbackFunction) invalid itemLink: <%s>"):format(method, self.itemLink), 3) end
+                if self.itemID then error(("Usage: NonEmptyItem:%s(callbackFunction) invalid itemID: <%d>"):format(method, self.itemID), 3) end
+                error(("Usage: NonEmptyItem:%s(callbackFunction): invalid item"):format(method), 3)
+            end
+        elseif type(cb) ~= "function" or self:IsItemEmpty() then
+            error("Usage: NonEmptyItem:ContinueOnLoad(callbackFunction)", 3)
+        end
         local id = self:GetItemID()
         listener[id] = listener[id] or {}
         local list = listener[id]
@@ -1039,9 +1074,9 @@ function H.level7(st, opts)
         if not forever or #list == 1 then _G.C_Item.RequestLoadItemDataByID(id) end
         return list, #list
     end
-    function mixin:ContinueOnItemLoad(cb) wait(self, cb) end
+    function mixin:ContinueOnItemLoad(cb) wait(self, cb, "ContinueOnItemLoad") end
     function mixin:ContinueWithCancelOnItemLoad(cb)
-        local list, n = wait(self, cb)
+        local list, n = wait(self, cb, "ContinueWithCancelOnItemLoad")
         return function()
             if #list == 0 or list[n] == -1 then return false end
             list[n] = -1
@@ -1535,10 +1570,14 @@ function H.clock(st, clock)
     st.maxCallbacks = 100000
     function st.advance(seconds)
         local target, ran, firstErr = st.now + math.max(seconds or 0, 0), 0, nil
-        if st.beforeAdvance then -- level 7: item data asked for since the last advance comes in first (H.level7)
+        -- Level 7: item data asked for before this frame comes in at its start (H.level7): first at the start of the advance, then at
+        -- the start of each later frame, so a timer or OnUpdate that asked in one frame sees the data from the next.
+        local function deliver()
+            if not st.beforeAdvance then return end
             local ok, err = pcall(st.beforeAdvance)
-            if not ok then firstErr = tostring(err) elseif err then firstErr = tostring(err) end
+            if (not ok or err) and not firstErr then firstErr = tostring(err) end
         end
+        deliver()
         local function onUpdate(elapsed)
             for _, f in ipairs(st.frames) do -- ipairs: a frame an OnUpdate script makes runs from the next frame
                 local fn = f.scripts.OnUpdate
@@ -1593,6 +1632,7 @@ function H.clock(st, clock)
             for i = 1, frames do
                 local stop = math.min(start + i * st.frameStep, target)
                 local before = math.max(start + (i - 1) * st.frameStep, start)
+                if i > 1 then deliver() end
                 if not runDue(stop) then break end
                 st.now = stop
                 onUpdate(stop - before)

@@ -1616,4 +1616,66 @@ test("level 7: a second character on reload gets its own per-character saved var
     T.ok(select(2, hookAt(6, function(ctx) ctx.reload({ character = { name = "Alt" } }) end, LIFE_TOC)):find("needs offline level 7", 1, true))
 end)
 
+
+test("level 7: ChatFrame1 is not counted as the addon's frame, and its registration is real", function()
+    local function args(ctx) local a = {}; for i = 1, ctx.client == "forever" and 17 or 16 do a[i] = "" end; a[15] = false; return a end
+    local function chat(ctx)
+        local a = args(ctx)
+        local n0 = ctx.fire("CHAT_MSG_WHISPER", "hi", unpack(a))
+        local f = CreateFrame("Frame"); f:RegisterEvent("CHAT_MSG_WHISPER"); f:SetScript("OnEvent", function() end)
+        local n1 = ctx.fire("CHAT_MSG_WHISPER", "again", unpack(a))
+        local reg = ChatFrame1:IsEventRegistered("CHAT_MSG_SYSTEM")
+        ChatFrame1:UnregisterEvent("CHAT_MSG_SYSTEM")
+        ctx.fire("CHAT_MSG_SYSTEM", "unheard", unpack(a))
+        local after = ChatFrame1:IsEventRegistered("CHAT_MSG_SYSTEM")
+        ChatFrame1:UnregisterAllEvents()
+        ctx.fire("CHAT_MSG_WHISPER", "gone", unpack(a))
+        return n0, n1, reg, after, table.concat(ctx.said(), ","), ChatFrame1:IsEventRegistered("CHAT_MSG_ADDON")
+    end
+    T.eq(returned(7, chat), "returned [0, 1, true, false, hi,again, false]")
+    T.eq(returned(7, chat, CAMELOT_TOC), "returned [0, 1, true, false, hi,again, false]")
+    local a = {}; for i = 1, 16 do a[i] = "" end; a[15] = false
+    local r = Runner.run({ toc = HOOK_TOC, level = 7, steps = { { event = { name = "CHAT_MSG_WHISPER", args = { "hi", unpack(a) } } } } })
+    T.ok(not r.ok and r.steps[1].detail:find("no frame registered CHAT_MSG_WHISPER", 1, true), tostring(r.steps[1].detail))
+end)
+
+test("level 7: a dialog has GameDialogMixin's getters, Forever's GetExtraButton too", function()
+    local function getters()
+        StaticPopupDialogs.CT_GET = { text = "x", button1 = "OK" }
+        local d = StaticPopup_Show("CT_GET")
+        d:GetEditBox():SetText("typed")
+        local text = d:GetEditBoxText()
+        d:Hide()
+        return d:GetButton1() == StaticPopup1Button1, d:GetButton4() == StaticPopup1Button4, d:GetButtons()[2] == StaticPopup1Button2,
+            d:GetButton(5), d:GetEditBox() == StaticPopup1EditBox, text, d:GetEditBoxText(), d:GetTextFontString() == d.Text,
+            rawget(d, "GetExtraButton") and d:GetExtraButton() == StaticPopup1ExtraButton
+    end
+    T.eq(returned(7, getters), "returned [true, true, true, nil, true, typed, , true, nil]")
+    T.eq(returned(7, getters, CAMELOT_TOC), "returned [true, true, true, nil, true, typed, , true, true]")
+end)
+
+test("level 7: ContinueOnItemLoad on an item with no id raises the client's Usage error", function()
+    local function bad()
+        local e1 = select(2, pcall(function() Item:CreateFromItemLink("garbage"):ContinueOnItemLoad(function() end) end))
+        local e2 = select(2, pcall(function() Item:CreateFromItemID(5):ContinueWithCancelOnItemLoad(7) end))
+        return tostring(e1):match("Usage: .*"), tostring(e2):match("Usage: .*")
+    end
+    T.eq(returned(7, bad), "returned [Usage: NonEmptyItem:ContinueOnLoad(callbackFunction), Usage: NonEmptyItem:ContinueOnLoad(callbackFunction)]")
+    T.eq(returned(7, bad, CAMELOT_TOC), "returned [Usage: NonEmptyItem:ContinueOnItemLoad(callbackFunction) invalid itemLink: <garbage>, "
+        .. "Usage: NonEmptyItem:ContinueWithCancelOnItemLoad(callbackFunction): invalid callbackFunction]")
+end)
+
+test("level 7: item data asked for inside an advance comes in at the next frame of that advance", function()
+    local ok, detail = hookWith({ uncachedItems = { 6948 }, mocks = { GetItemInfo = { returns = { "Hearthstone" } } } }, function(ctx)
+        local got, eventAt
+        local f = CreateFrame("Frame"); f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+        f:SetScript("OnEvent", function() eventAt = GetTime() end)
+        C_Timer.After(0.1, function() got = tostring((GetItemInfo(6948))) end)
+        C_Timer.After(0.5, function() got = got .. "/" .. tostring((GetItemInfo(6948))) end)
+        ctx.advance(1)
+        return got, eventAt > 1.1 and eventAt < 1.2
+    end)
+    T.ok(ok, detail); T.eq(detail, "returned [nil/Hearthstone, true]")
+end)
+
 finish()
