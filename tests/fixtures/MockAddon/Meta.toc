@@ -1,0 +1,7 @@
+## Interface: 11509
+## Title: MockAddon meta
+## Notes: Fixture: what C_AddOns answers about the addon (offline level 7). Not shipped.
+## Version: 1.2.3
+## Author: Fixture
+## X-Website: https://example.invalid/meta
+Meta.lua

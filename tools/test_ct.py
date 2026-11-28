@@ -1267,10 +1267,18 @@ class OfflineBlock(unittest.TestCase):
         self.assertNotIn("matches multiple builds", out.stderr)
         self.assertEqual(self.run_cli(both, "--build", "9.9").returncode, 2)
 
-    def test_schema_accepts_levels_1_to_6_only(self):
-        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, False), (0, False), ("2", False)):
+    def test_schema_accepts_levels_1_to_7_only(self):
+        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True), (8, False), (0, False), ("2", False)):
             p = self.plan(lambda o: o.__setitem__("level", lv))
             self.assertEqual(not ct.validate(p), ok, lv)
+
+    def test_the_schema_s_newest_level_is_the_runner_s(self):
+        with open(os.path.join(ROOT, "tools", "entry_runner.lua"), encoding="utf-8") as f:
+            newest = int(re.search(r"^Runner\.LEVEL = (\d+)$", f.read(), re.M).group(1))
+        with open(os.path.join(ROOT, "schema", "test-plan.schema.json"), encoding="utf-8") as f:
+            levels = json.load(f)["properties"]["offline"]["properties"]["level"]["enum"]
+        self.assertEqual(levels, list(range(1, newest + 1)))
+        self.assertIn("level: %d" % newest, ct.OFFLINE_LEVEL_WARNING)
 
     def test_a_mock_may_take_and_return_tables(self):
         def m(o):
