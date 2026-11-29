@@ -196,7 +196,7 @@ end)
 `checkThat` controls when the global `CheckThat` appears:
 
 - **`"early"` (default):** CheckThat loads before your addon, so `CheckThat` exists when your first file runs. WoW does this when your TOC lists `## OptionalDeps: CheckThat` (or `## Dependencies: CheckThat`), or when your addon's name sorts after `CheckThat`.
-- **`"late"`:** CheckThat loads after your addon. `CheckThat` is `nil` while your files run and during your `ADDON_LOADED` handler. Then `ADDON_LOADED` fires for `"CheckThat"` before `VARIABLES_LOADED`, and `CheckThat` becomes available afterward. Register your integration at `PLAYER_LOGIN` if you want it to work even without `OptionalDeps`.
+- **`"late"`:** CheckThat loads after your addon. `CheckThat` is `nil` while your files run and during your `ADDON_LOADED` handler. Then `ADDON_LOADED` fires for `"CheckThat"` before `VARIABLES_LOADED`, and `CheckThat` becomes available afterward. In game, a frame your addon made reads `CheckThat` as nil even in its own `ADDON_LOADED("CheckThat")` handler, unless another addon embedding Ace3 loaded before yours (measured on both clients, #286). Register your integration at `PLAYER_LOGIN` if you want it to work even without `OptionalDeps`.
 - **`"missing"`:** `CheckThat` is `nil` for the entire test, matching a player who does not have CheckThat installed.
 
 `CheckThat` is omitted from the nil-read report because the test chooses whether it is present.
