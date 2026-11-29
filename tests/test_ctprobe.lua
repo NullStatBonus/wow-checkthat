@@ -808,7 +808,7 @@ test("v11: completed player-action readings survive a reload; incomplete ones st
     local _, _, m = probe7()
     m.combat.done = true; m.combat.order[#m.combat.order + 1] = { what = "PLAYER_REGEN_DISABLED" }
     for i = 1, 8 do m.modifier.presses[i] = { key = "LSHIFT" } end
-    for i = 1, 6 do m.chat.order[i] = { event = "CHAT_MSG_SAY", first = "ChatFrame1" } end
+    m.chat.order[1] = { event = "CHAT_MSG_SAY", first = "ChatFrame1" }
     SlashCmdList.CTPROBE("tooltip scan")
     local tip = CTProbeDB.measure.tooltip
     local _, fire, n = probe7(CTProbeDB)
@@ -817,7 +817,7 @@ test("v11: completed player-action readings survive a reload; incomplete ones st
     T.eq(#n.modifier.presses, 8, "Shift kept")
     fire("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
     T.eq(#n.modifier.presses, 8, "and not added to")
-    T.eq(#n.chat.order, 6, "chat order kept"); T.eq(n.tooltip, tip, "tooltip kept")
+    T.eq(#n.chat.order, 1, "chat order kept"); T.eq(n.tooltip, tip, "tooltip kept")
     n.modifier.presses = { { key = "LSHIFT" } }; n.combat.done = nil
     local _, _, n2 = probe7(CTProbeDB)
     T.eq(#n2.modifier.presses, 0, "an incomplete reading starts again"); T.eq(n2.combat.done, nil)
@@ -854,7 +854,7 @@ test("v10: a renamed link that SetHyperlink refuses is a failed step, and GetIte
     T.eq(t.renamedLink.staleNameType, "nil", "the item from the step before was cleared first")
 end)
 
-test("v10: the chat order frame starts after UPDATE_CHAT_WINDOWS, compares by event name only, and stops at six", function()
+test("v10: the chat order frame starts after UPDATE_CHAT_WINDOWS, compares by event name only, and stops at one", function()
     local st, fire = probe7()
     local cf = _G.ChatFrame1
     local function chat()
@@ -869,7 +869,7 @@ test("v10: the chat order frame starts after UPDATE_CHAT_WINDOWS, compares by ev
     T.eq(c.updateChatWindows[1].afterLogin, true, "when UPDATE_CHAT_WINDOWS came, against PLAYER_LOGIN")
     T.eq(c.orderStart.after, "UPDATE_CHAT_WINDOWS"); T.ok(c.reads.UPDATE_CHAT_WINDOWS and c.reads.PLAYER_LOGIN, "the registration is read at both")
     for _ = 1, 8 do chat() end
-    T.eq(#c.order, 6); T.same(c.order[1], { event = "CHAT_MSG_SYSTEM", first = "ChatFrame1" })
+    T.eq(#c.order, 1); T.same(c.order[1], { event = "CHAT_MSG_SYSTEM", first = "ChatFrame1" })
     for _, l in ipairs(CTProbeDB.log) do T.ok(not l:find("someone", 1, true), "no chat text is kept") end
 end)
 
@@ -885,7 +885,7 @@ test("v10: /ctp measure reads the chat registration now, lists what is done and 
     T.ok(has("measure: done: frame defaults, events, addons, colours, button, chat registration"), tostring(has("measure: done")))
     T.ok(has("ChatFrame1 is registered now for"), "the registration at measure time")
     T.ok(CTProbeDB.measure.chat.reads.measure, "and its reading")
-    T.ok(has("waiting for: chat order (0 of 6"), tostring(has("waiting for")))
+    T.ok(has("waiting for: chat order (0 of 1"), tostring(has("waiting for")))
     T.ok(has("combat (enter combat, then leave it)") and has("item info (/ctp item <id>)") and has("item request (/ctp item <id> request)")
         and has("item continue (/ctp item <id> continue)") and has("tooltip (/ctp tooltip scan)"))
     T.ok(has("!CTEarly is not loaded"))

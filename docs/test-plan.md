@@ -309,7 +309,7 @@ Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
 7. **Combat and Shift.** Press and release Shift four times, then fight a weak creature and leave combat.
    Check: chat says the modifier presses and the combat order were recorded.
    Log: chat lines `measure: modifier presses recorded` and `measure: combat order recorded`; `CTProbeDB.measure.combat.order` lists `PLAYER_REGEN_DISABLED` and `driver combat=on` with `lockdown` and `frame`.
-8. **What is left.** Type `/ctp measure` after six chat lines have come in.
+8. **What is left.** Type `/ctp measure` after any chat line has come in.
    Check: chat says it is waiting for nothing.
    Log: chat lines `measure: ChatFrame1 is registered now for N of 70` and `measure: waiting for: nothing`; `CTProbeDB.measure.chat.reads` and `updateChatWindows` give when the registration was read and when UPDATE_CHAT_WINDOWS came.
 9. **CheckThat's global for an earlier addon (#286).** Log out and in again.

@@ -732,7 +732,7 @@ do
         "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_YELL" }
     local ORDER_EVENTS = { "CHAT_MSG_SYSTEM", "CHAT_MSG_CHANNEL", "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_EMOTE", "CHAT_MSG_TEXT_EMOTE", "CHAT_MSG_LOOT",
         "CHAT_MSG_MONEY", "CHAT_MSG_SKILL", "CHAT_MSG_COMBAT_XP_GAIN", "CHAT_MSG_MONSTER_SAY", "CHAT_MSG_MONSTER_YELL", "CHAT_MSG_GUILD", "CHAT_MSG_PARTY" }
-    local ORDER_MAX = 6
+    local ORDER_MAX = 1 -- one chat line shows which frame gets it first; any line counts (guild, system, /played)
     M.chat = { order = {} }
     local seen = { probe = {}, chat = {} } -- per event, how many dispatches each side has seen since the hook went on
     local hooked = false
