@@ -25,7 +25,7 @@ local function probe(opts)
         rawset(f, "UnregisterAllEvents", function(self) self.events = {}; if unregisterAll then return unregisterAll(self) end end)
         return f
     end
-    _G.CTProbeDB = nil
+    _G.CTProbeDB = opts.db -- a reload: the saved variables of the session before
     assert(loadfile(PATH))("CTProbe", {})
     local function fire(e, ...) -- every frame registered for the event, in the order they were made
         for _, f in ipairs(st.frames) do
@@ -697,8 +697,8 @@ end)
 
 -- v10 (#298): the level 7 measurements. They run in the level 7 fake client, so the probe's own code is tested against the guesses it
 -- measures; what the game answers comes from the in-game session.
-local function probe7()
-    local st, fire = probe({ widgets = true, gameData = true, clock = { frameStep = 1 / 32 } })
+local function probe7(db)
+    local st, fire = probe({ widgets = true, gameData = true, clock = { frameStep = 1 / 32 }, db = db })
     st.fireEvent = function(e, ...) fire(e, ...); return 1 end
     fire("PLAYER_LOGIN")
     return st, fire, CTProbeDB.measure
@@ -706,7 +706,7 @@ end
 
 test("v10: the automatic readings fill CTProbeDB.measure at load and login with plain data", function()
     local _, _, m = probe7()
-    T.eq(m.version, 10)
+    T.eq(m.version, 11)
     T.eq(m.color.GenerateHexColor[1].value, "33ff00cc", "r=1 g=0 b=0.8 a=0.2 reads the order and case")
     T.eq(m.button.hidden.ran, false, "the fake client ignores Click on a hidden button")
     T.eq(m.button.visible.ran, true); T.eq(m.button.visible.button, "LeftButton")
@@ -802,6 +802,25 @@ test("v10: item runs are kept across a reload; the session readings are replaced
     m.chat.order[1] = { event = "X", first = "probe" }
     fire("ADDON_LOADED", "CTProbe")
     T.eq(#CTProbeDB.measure.items, 1, "the run stays")
+end)
+
+test("v11: completed player-action readings survive a reload; incomplete ones start again", function()
+    local _, _, m = probe7()
+    m.combat.done = true; m.combat.order[#m.combat.order + 1] = { what = "PLAYER_REGEN_DISABLED" }
+    for i = 1, 8 do m.modifier.presses[i] = { key = "LSHIFT" } end
+    for i = 1, 6 do m.chat.order[i] = { event = "CHAT_MSG_SAY", first = "ChatFrame1" } end
+    SlashCmdList.CTPROBE("tooltip scan")
+    local tip = CTProbeDB.measure.tooltip
+    local _, fire, n = probe7(CTProbeDB)
+    T.ok(n ~= m, "a new session")
+    T.eq(n.combat.done, true, "combat kept"); T.eq(n.combat.order[#n.combat.order].what, "PLAYER_REGEN_DISABLED")
+    T.eq(#n.modifier.presses, 8, "Shift kept")
+    fire("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+    T.eq(#n.modifier.presses, 8, "and not added to")
+    T.eq(#n.chat.order, 6, "chat order kept"); T.eq(n.tooltip, tip, "tooltip kept")
+    n.modifier.presses = { { key = "LSHIFT" } }; n.combat.done = nil
+    local _, _, n2 = probe7(CTProbeDB)
+    T.eq(#n2.modifier.presses, 0, "an incomplete reading starts again"); T.eq(n2.combat.done, nil)
 end)
 
 test("v10: /ctp tooltip scan records the regions, which calls clear the tooltip, the right texts and GetItem", function()

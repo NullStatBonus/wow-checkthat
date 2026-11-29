@@ -2,7 +2,7 @@
 -- The game runs this file first and loads the saved variables afterwards, then fires ADDON_LOADED. A CTProbeDB made here
 -- would be replaced by the table from disk, and every line written to the old one would be lost. So the saved table is
 -- only touched in ADDON_LOADED (see the event handler below).
-local VERSION = 10 -- v10: /ctp measure, /ctp item <id>, /ctp tooltip scan and automatic readings of the level 7 guesses in CTProbeDB.measure (#298); !CTEarly beside it (#286). v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
+local VERSION = 11 -- v11: completed combat, Shift, chat order and tooltip readings survive a relog. v10: /ctp measure, /ctp item <id>, /ctp tooltip scan and automatic readings of the level 7 guesses in CTProbeDB.measure (#298); !CTEarly beside it (#286). v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
 local log -- CTProbeDB.log, set in ADDON_LOADED
 local measureLoaded, measureItem, measureScan, measureStatus -- the v10 measurements (#298), set further down
 local early = {} -- lines made before ADDON_LOADED, written to the log when it arrives
@@ -971,6 +971,7 @@ do
                 C_Timer.After(3, function() M.combat.done = true; say("measure: combat order recorded; /reload to save") end)
             end
         elseif e == "MODIFIER_STATE_CHANGED" then
+            if #M.modifier.presses >= MOD_MAX then return end -- kept from an earlier session
             local key, down = ...
             local shift = rawget(_G, "IsShiftKeyDown")
             M.modifier.presses[#M.modifier.presses + 1] = { key = tostring(key), keyType = type(key), down = tostring(down), downType = type(down), n = select("#", ...),
@@ -981,7 +982,13 @@ do
 
     measureLoaded = function()
         M.addons.addonLoaded = isLoaded("CTProbe")
-        local keep = CTProbeDB.measure and CTProbeDB.measure.items or {}
+        local old = CTProbeDB.measure or {}
+        local keep = old.items or {}
+        -- Readings that wait for a player action stay once complete, so a relog or /reload before the copy keeps them (v11)
+        if old.combat and old.combat.done then M.combat = old.combat end
+        if old.modifier and #(old.modifier.presses or {}) >= MOD_MAX then M.modifier = old.modifier end
+        if old.chat and #(old.chat.order or {}) >= ORDER_MAX then M.chat.order = old.chat.order end
+        if old.tooltip then M.tooltip = old.tooltip end
         CTProbeDB.measure = M
         M.build = table.concat({ GetBuildInfo() }, " ")
         M.items = keep
