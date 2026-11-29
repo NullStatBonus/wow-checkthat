@@ -109,9 +109,6 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 24. **A plan for an addon CheckThat does not know.** Install CTProbe from the CTProbe folder and log in. Type `/ct import`, paste `build/any-addon-commands.ct`, and look at the start screen. Select Start run and play the three steps.
    Check: the start screen says "Run buttons: /ctp." and, on the next line, "No Run button, as the addon has not registered them: /help." The second step has a Run button, and clicking it prints a CTProbe "record status" line. The third step shows /help in a copy box with no Run button.
    Log: `[ct] plan commands offered: /ctp; not offered: /help`, then `[ct] plan command /ctp: SLASH_CTPROBE1 by CTProbe` and `[ct] plan command /help: SLASH_HELP1 secure`, and `/ct log` shows `Plan commands: offered /ctp; not offered /help`.
-25. **Result buttons explain themselves.** On any step, point at Partial.
-   Check: a tooltip says "The step mostly worked, with a small problem." It goes away when you move the pointer off the button.
-   Log: none; on screen only.
 
 25. **A step's cleanup.** In the self-test, play the "Record a Lua error" step: click Run.
    Check: under the result the card says "Then: Close the game's error window if it opened." The next step starts with "First, after the last step: Close the game's error window if it opened." in amber, and the line is gone after that step has a result.
@@ -120,6 +117,9 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 26. **Result sounds.** Turn the game's sound effects on. Type `/ct debug on`, import `build/sounds.ct` with `/ct import` and select Start run. Play every step as the card says.
    Check: you hear two rising notes when the run starts and after each automatic pass, also while the card is closed; two falling notes when CheckThat fails a step; two short blips at one pitch when a step is unverified; one soft blip for each Pass or Skip you press; nothing while result sounds are off; and three rising notes on the last step. Each "You heard" step passes.
    Log: `[ct] sound <name> for <step id>` for each sound, for example `[ct] sound chime-down for snd.fail`, no sound line for `snd.off`, and `[ct] sound finish for snd.last` at the end.
+27. **Result buttons explain themselves.** On any step, point at Partial.
+   Check: a tooltip says "The step mostly worked, with a small problem." It goes away when you move the pointer off the button.
+   Log: none; on screen only.
 
 ## 4. Evidence
 
