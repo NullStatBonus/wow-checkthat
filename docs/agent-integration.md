@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 4
+doc: 5
 checkthat: 1.1.1
 api: 4
 plan_revision: 4
@@ -228,7 +228,8 @@ ct compile plans/<name>.yaml -o build/<name>.ct
 - `--tests` is the folder that holds the addon's `ct test` files (`tests`, `tests/ct`, ...). Run once for each such folder.
 - Leave out `--hooks` when `plans/<name>.hooks.lua` does not exist.
 - Run `ct offline` only for a plan with an `offline:` block. `--client both` needs `offline.tocs`; without it, leave the option out.
-- A `ct lines` miss on a line the addon builds from a format string (`Log("popup: %s", kind)`, where the file never quotes the value) is not a defect: do not change the addon or weaken the check. Report it.
+- A `ct lines` miss on a line the addon builds at run time is not a defect: do not change the addon or weaken the check. Report it. `ct lines` proves a format string's value only when it is a string of 3 or more characters quoted in the same file as the format string. It still misses a concatenation (`"popup: " .. kind`), a value passed in from another file (a shared logger, an enum table), a shorter value (`"on"`), a number and `tostring(...)`.
+- Assert a log line from its start (`pattern: '^items: vendor .* %-> flagged$'`), not with a `contains` on a fragment of its end (`'-> flagged'`), which other lines can also end with.
 - A finding that comes from the addon's own design (see Rules) is reported, not "fixed".
 
 `ct` comes from the toolkit or plugin install ([setup.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/setup.md)). `ct doctor --tools` shows the toolkit version, Python and LuaJIT. Never point the addon's scripts or CI at a local CheckThat checkout. CI may clone CheckThat at a pinned commit or tag; raise the pin when the contract changes. See [adopting.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/adopting.md) for the CI job layout.
@@ -245,6 +246,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 2 | Nothing to add. `pcall` around CheckThat calls and a CI clone of CheckThat at a pinned commit are allowed: keep them where the addon has them. |
 | doc 3 | The no-Lua-error step uses `contains: "[<Addon>]"`. The integration file undoes test settings when CheckThat is missing, with its test. `offline.toc` and `offline.tocs` are paths from the repository root. The `AGENTS.md` section has the "before CheckThat work" bullet. `OptionalDeps: CheckThat` and `commands:` are optional (see Rules and Plans): keep them where the addon has them. |
 | doc 4 | A `ct test` with `checkThat = { api = n }` one level below the newest function the integration calls. A toolkit whose `ct test` refuses `{ api = n }` predates it: skip that test and report it. |
+| doc 5 | Run `ct lines --strict` again: a format-string line whose value the same file quotes is now found, so drop it from the report. Rewrite a `contains` on the end of a log line as a `pattern` from the line's start. Stop ignoring the exit code of `ct lines --strict` where that only hid such misses. A toolkit that still misses them predates doc 5: keep the report. |
 | api 1 | `Report` for typed results; a `facts` log source in plans that check them. |
 | api 2 | A `version` entry and any entry a plan `call:` needs. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |

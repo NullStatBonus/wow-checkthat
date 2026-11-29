@@ -3991,7 +3991,7 @@ class LinesCheck(unittest.TestCase):
 
     def test_format_tokens_and_match(self):
         toks = ct.format_tokens(['x = ("a%sb%%c%d")'])
-        self.assertEqual(toks, [["a", None, "b", "%", "c", None]])
+        self.assertEqual(toks, [["a", ct.STR_CONV, "b", "%", "c", None]])
         self.assertTrue(ct.format_match("trigger go sell (bags=", ct.format_tokens(['("trigger %s%s%s (bags=%s")'])[0]))
         self.assertFalse(ct.format_match("trigger go sell (bags=", ct.format_tokens(['("trigger %s%s%s (boxes=%s")'])[0]))
 
@@ -4006,12 +4006,25 @@ class LinesCheck(unittest.TestCase):
                          "a value quoted only in another file, or nowhere, proves nothing")
         self.assertEqual([f[2] for f in found], ["popup: cancel", "-> flagged"])
 
+    def test_a_trailing_comment_proves_nothing(self):
+        line = lambda s: {"kind": "log", "source": "debug", "equals": s}
+        d = self.src(**{"A.lua": 'Log("popup: %s", kind) -- kind is "cancel"\nLog("a -- b is kept here")\n'})
+        found, missing = ct.lines_check(self.plan_for(line("popup: cancel"), line("a -- b is kept here")), d)
+        self.assertEqual([m[2] for m in missing], ["popup: cancel"])
+        self.assertEqual([f[2] for f in found], ["a -- b is kept here"])
+
     def test_format_match_values(self):
         toks = ct.format_tokens(['("popup: %s")'])[0]
         self.assertFalse(ct.format_match("popup: cancel", toks))
         self.assertTrue(ct.format_match("popup: cancel", toks, {"cancel"}))
         self.assertFalse(ct.format_match("popup: cancelled", toks, {"cancel"}), "a value counts only as a placeholder's whole text")
         self.assertFalse(ct.format_match("popup: cancel", ct.format_tokens(['("pop: %s")'])[0], {"cancel"}))
+        F = lambda s: ct.format_tokens(['("%s")' % s])[0]
+        self.assertFalse(ct.format_match("popup: flagged", F("%s %s"), {"flagged"}), "free placeholder text is not proven")
+        self.assertFalse(ct.format_match("cancel-accept", F("%s-%s"), {"cancel", "accept"}), "under 3 literal characters")
+        self.assertFalse(ct.format_match("count: cancel", F("count: %d"), {"cancel"}), "a value counts only for %s and %q")
+        self.assertTrue(ct.format_match("-> flagged", F("items: %s total=%s -> %s"), {"flagged"}))
+        self.assertTrue(ct.format_match("say: 'cancel'", F("say: '%s'"), {"cancel"}), "literal text on both sides of the value")
 
     def plan_for(self, *assertions):
         return {"logs": {"debug": {"global": "G"}, "facts": {"global": "CheckThatDB"}}, "sections": [{"steps": [{"id": "s.1", "assertions": list(assertions)}]}]}
