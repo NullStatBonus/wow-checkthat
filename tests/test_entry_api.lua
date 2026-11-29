@@ -97,16 +97,80 @@ test("an attempt that stays open across a reload does not call the entry again",
     T.eq(calls, 1)
 end)
 
-test("plan validation: call needs an auto step, text names and literal arguments", function()
+-- A player step whose call runs when the step opens; its fact is judged with the step's checks when the player gives a result (#225).
+local function playerPlan(call, check)
+    local p = plan(call, "x")
+    local st = p.sections[1].steps[1]
+    st.auto, st.verify, st.assertions = nil, { "player", "assertions" }, { check }
+    return p
+end
+
+test("plan validation: a call on an auto or a player step, text names and literal arguments", function()
     local function errs(call, auto)
         local p = plan(call, "x"); p.sections[1].steps[1].auto = auto
+        if not auto then p.sections[1].steps[1].verify = { "player", "assertions" } end
         local e = ns.Plan.Validate(p); return table.concat(e, "; ")
     end
     T.ok(errs({ addon = "KeepThat", entry = "add", args = { 1, "a", true } }, true) == "", "valid call")
-    T.ok(errs({ addon = "KeepThat", entry = "add" }, nil):find("call needs auto", 1, true))
+    T.eq(errs({ addon = "KeepThat", entry = "add" }, nil), "", "a player step may call an entry (#225)")
+    T.ok(errs({ addon = "KeepThat" }, nil):find("call needs addon and entry", 1, true), "a player step's call is checked as well")
     T.ok(errs({ addon = "KeepThat" }, true):find("call needs addon and entry", 1, true))
     T.ok(errs({ addon = "KeepThat", entry = "add", args = { {} } }, true):find("call arg 1", 1, true))
     T.ok(errs({ addon = "KeepThat", entry = "add", extra = 1 }, true):find("unknown field extra", 1, true))
+end)
+
+test("a player step calls its entry once when it opens, and the player's pass is judged with the fact (#225)", function()
+    local p = playerPlan({ addon = "KeepThat", entry = "add", args = { 2, 3 } }, { kind = "fact", source = "facts", addon = "KeepThat", key = "entry.add", op = "eq", value = 5 })
+    local db = boot(p); register()
+    assert(App.ImportPlan(assert(ns.Codec.Encode(p)))); assert(App.Start("KeepThat"))
+    T.eq(calls, 0)
+    App.Begin(); App.Begin()
+    T.eq(calls, 1, "called once, when the attempt opened"); T.eq(db.facts[1], "[KeepThat] entry.add=5")
+    T.eq(App.AutoSettle(), nil, "a player step never settles itself")
+    local a = App.Verdict("pass")
+    T.eq(a.verdict, "pass"); T.eq(a.evidence, "matched"); T.eq(a.by, nil)
+end)
+
+test("a player step whose entry returns another value fails when the player passes it (#225)", function()
+    local p = playerPlan({ addon = "KeepThat", entry = "add", args = { 2, 3 } }, { kind = "fact", source = "facts", addon = "KeepThat", key = "entry.add", op = "eq", value = 6 })
+    boot(p); register()
+    assert(App.ImportPlan(assert(ns.Codec.Encode(p)))); assert(App.Start("KeepThat"))
+    App.Begin()
+    local a = App.Verdict("pass")
+    T.eq(a.verdict, "fail"); T.eq(a.evidence, "contradicts")
+end)
+
+test("a call refused in combat runs again when combat ends, in the same attempt, for an auto and a player step (#225)", function()
+    for _, auto in ipairs({ true, false }) do
+        local p = auto and plan({ addon = "KeepThat", entry = "add", args = { 2, 3 } }, "[KeepThat] entry.add=5")
+            or playerPlan({ addon = "KeepThat", entry = "add", args = { 2, 3 } }, { kind = "fact", source = "facts", addon = "KeepThat", key = "entry.add", op = "eq", value = 5 })
+        local db = boot(p); register()
+        assert(App.ImportPlan(assert(ns.Codec.Encode(p)))); assert(App.Start("KeepThat"))
+        combat = true
+        local a = App.Begin()
+        T.eq(calls, 0, "not called in combat"); T.eq(db.facts[1], "[KeepThat] entry.add=refused: in combat")
+        T.eq(a.callWait, true, "the attempt waits for the end of combat")
+        App.Begin(); if auto then T.eq(App.AutoSettle(), nil) end
+        T.eq(calls, 0, "still in combat: no second call"); T.eq(#db.facts, 1, "and no second refused fact")
+        combat = false
+        if auto then
+            local r = App.AutoSettle()
+            T.eq(calls, 1, "called after combat"); T.eq(r and r.verdict, "pass", "auto: the retried fact settles the step")
+        else
+            App.Begin() -- the card's refresh after PLAYER_REGEN_ENABLED
+            T.eq(calls, 1, "called after combat, in the same attempt"); T.eq(a.callWait, nil)
+            App.Begin(); T.eq(calls, 1, "once")
+            T.eq(App.Verdict("pass").verdict, "pass", "player: judged with the retried fact")
+        end
+    end
+end)
+
+test("a player's result after combat runs the waiting call before it is judged (#225)", function()
+    local p = playerPlan({ addon = "KeepThat", entry = "add", args = { 2, 3 } }, { kind = "fact", source = "facts", addon = "KeepThat", key = "entry.add", op = "eq", value = 5 })
+    boot(p); register()
+    assert(App.ImportPlan(assert(ns.Codec.Encode(p)))); assert(App.Start("KeepThat"))
+    combat = true; App.Begin(); combat = false
+    T.eq(App.Verdict("pass").verdict, "pass"); T.eq(calls, 1)
 end)
 
 test("a 42 character entry name records its fact, and a longer one is refused", function()

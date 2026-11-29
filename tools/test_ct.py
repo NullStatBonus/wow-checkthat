@@ -36,6 +36,37 @@ class Validate(unittest.TestCase):
                                                        "sequence": [{"contains": "a"}, {"contains": "b", "within": 2}]}]
         self.assertEqual(ct.plan_needs(p), (3, "within"), "compile writes needs: 3 for within")
 
+    def test_the_bind_location_and_in_combat_probes_need_revision_4(self):
+        for probe in ("bind-location", "in-combat"):
+            p = good()
+            p["sections"][0]["steps"][0]["assertions"] = [{"kind": "state", "probe": probe, "op": "exists"}]
+            self.assertEqual(ct.validate(p), [], probe)
+            self.assertEqual(ct.plan_needs(p), (4, "the bind-location or in-combat probe"), probe)
+
+    def test_capture_is_a_name_on_a_pattern_check_read_only_by_a_later_step(self):
+        def errors(first, second):
+            p = good()
+            s = p["sections"][0]["steps"]
+            s[0]["assertions"], s[1]["verify"], s[1]["assertions"] = [first], ["player", "assertions"], [second]
+            return ct.validate(p)
+        cap = {"kind": "log", "source": "debug", "pattern": "npc (%d+)", "capture": "npc"}
+        use = {"kind": "log", "source": "debug", "contains": "npc {npc}"}
+        self.assertEqual(errors(cap, use), [])
+        p = good(); p["sections"][0]["steps"][0]["assertions"] = [cap]
+        self.assertEqual(ct.plan_needs(p), (4, "capture"))
+        self.assertEqual(errors({"kind": "log", "source": "debug", "contains": "{npc}"}, use), [], "a plan with no capture keeps its braces")
+        self.assertTrue(any("reads {npc} before a step captures it" in e for e in errors(use, cap)))
+        self.assertTrue(any("capture npc is named twice" in e for e in errors(cap, dict(cap, pattern="x {npc}"))))
+        self.assertTrue(errors(dict(cap, capture="1npc"), use), "the schema refuses a bad name")
+        self.assertTrue(any("capture needs a log check with a pattern" in e for e in errors(dict(cap, count={"min": 1}), use)))
+        self.assertTrue(errors({"kind": "log", "source": "debug", "contains": "x", "capture": "npc"}, use))
+        grow = "can be longer than 200 characters once filled"
+        self.assertEqual(errors(cap, {"kind": "log", "source": "debug", "pattern": "^kept " + "x" * 30 + " {npc}$"}), [])
+        self.assertTrue(any(grow in e for e in errors(cap, {"kind": "log", "source": "debug", "pattern": "^{npc} and {npc}$"})))
+        self.assertTrue(any(grow in e for e in errors(cap, {"kind": "fact", "source": "debug", "addon": "A", "key": "k", "op": "matches", "value": "{npc}{npc}"})))
+        self.assertEqual(errors(cap, {"kind": "log", "source": "debug", "contains": "{npc} and {npc}"}), [])
+        self.assertEqual(ct.CAPTURE_LEN, int(re.search(r"Plan\.CAPTURE_LEN = (\d+)", open(os.path.join(ROOT, "CheckThat", "Model", "Plan.lua")).read()).group(1)))
+
     def test_the_state_probe_id_and_bag_have_the_bounds_the_game_reads(self):
         def errors(extra):
             p = good()
@@ -973,6 +1004,19 @@ class AddonTests(unittest.TestCase):
         self.assertIn("test: 2 passed, 0 failed", out, "both clients")
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_ctx_mock_changes_a_mocks_answers_while_the_test_runs(self):
+        code, out, _ = self.run_test(self.folder({"tests/test_mock.lua":
+            'local ct = ...\nct.test("money drops", { mocks = { GetMoney = { returns = { 1000000 } } } }, function(ctx)\n'
+            '    ctx.eq(ctx.ns.Money(), 1000000, "before")\n'
+            '    ctx.mock("GetMoney", { returns = { 990000 } }); ctx.fire("PLAYER_MONEY")\n'
+            '    ctx.eq(ctx.ns.Money(), 990000, "after"); ctx.eq(ctx.mockCalls("GetMoney"), 2, "calls")\nend)\n'
+            'ct.test("off the list", function(ctx) ctx.mock("CreateFrame", { returns = {} }) end)\n'}), "--name", "o")
+        self.assertEqual(code, 1, out)
+        self.assertIn("ok    era      tests/test_mock.lua  money drops", out)
+        self.assertIn("ok    forever  tests/test_mock.lua  money drops", out)
+        self.assertIn("off the list: ", out); self.assertIn("ctx.mock: mock CreateFrame is not on the allow list", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_load_failure_and_a_test_files_own_nil_reads(self):
         code, out, _ = self.run_test(self.folder({"tests/test_load.lua":
             'local ct = ...\nlocal x = NotAGlobalAnywhere\n'
@@ -1620,8 +1664,15 @@ class EntryCall(unittest.TestCase):
         self.assertEqual(ct.validate(p), [])
         self.assertEqual(ct.merge_sections(p)["sections"][0]["steps"][0]["call"]["entry"], "add")
 
-    def test_a_call_needs_an_auto_step_literal_args_and_known_fields(self):
-        self.assertTrue(ct.validate(self.plan({"addon": "KeepThat", "entry": "add"}, auto=False)))
+    def test_a_call_on_a_player_step_is_valid_and_needs_revision_4(self):
+        p = self.plan({"addon": "KeepThat", "entry": "add"}, auto=False)
+        p["sections"][0]["steps"][0]["verify"] = ["player", "assertions"]
+        self.assertEqual(ct.validate(p), [], "a player step may call an entry (#225)")
+        self.assertEqual(ct.plan_needs(p), (4, "a call on a step that is not auto"))
+        self.assertEqual(ct.plan_needs(self.plan({"addon": "KeepThat", "entry": "add"})), (1, None), "an auto step's call stays revision 1")
+        self.assertTrue(any("needs plan revision 4" in e for e in ct.validate(dict(p, needs=3))), "needs below what the call needs")
+
+    def test_a_call_needs_literal_args_and_known_fields(self):
         self.assertTrue(ct.validate(self.plan({"addon": "KeepThat", "entry": "add", "args": [1, 2, 3, 4, 5, 6, 7, 8, 9]})))
         self.assertTrue(ct.validate(self.plan({"addon": "KeepThat", "entry": "add", "args": [{}]})))
         self.assertTrue(ct.validate(self.plan({"addon": "KeepThat", "entry": "add", "extra": 1})))
@@ -1648,6 +1699,34 @@ class ReplayFixture(unittest.TestCase):
     def results(self, *assertions, **kw):
         items, notes = ct.replay_plan(self.plan(*assertions), self.FIXTURE, **kw)
         return [i["result"] for i in items], notes
+
+    def test_a_captured_value_is_read_by_a_later_check(self):
+        cap = self.log(pattern="^second (%a+) done$", capture="what")
+        self.assertEqual(self.results(cap, self.log(contains="second {what} done"))[0], ["pass", "pass"])
+        self.assertEqual(self.results(cap, self.log(equals="{what}"))[0], ["pass", "fail"], "the value, not the placeholder")
+        res, _ = self.results(self.log(pattern="^nothing (%a+)$", capture="what"), self.log(contains="{what}"))
+        self.assertEqual(res, ["fail", "skipped"], "no value: the later check is not judged")
+
+    def test_a_captured_value_comes_from_the_runs_own_record_when_the_fixture_has_it(self):
+        cap, use = self.log(pattern="^second (%a+) done$", capture="what"), self.log(contains="second {what} done")
+        def with_run(steps):
+            d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+            shutil.copy(os.path.join(self.FIXTURE, "KeepThatDB.lua"), d)
+            with open(os.path.join(d, "CheckThatDB.lua"), "w") as f:
+                f.write('CheckThatDB = { global = { runs = { ["old"] = { addon = "KeepThat", started = 1, steps = { ["r.1"] = { verdict = "pass", attempts = { { n = 1, verdict = "pass", captures = { what = "thing" } } } } } },'
+                        ' ["new"] = { addon = "KeepThat", started = 9, steps = %s } } } }\n' % steps)
+            return [i["result"] for i in ct.replay_plan(self.plan(cap, use), d)[0]]
+        self.assertEqual(with_run('{ ["r.1"] = { verdict = "pass", attempts = { { n = 1, verdict = "pass", captures = { what = "other" } } } } }'), ["pass", "fail"],
+                         "the newest run's value, not the last match in the saved log")
+        self.assertEqual(with_run('{ ["r.1"] = { verdict = "fail", attempts = { { n = 1, verdict = "fail" } } } }'), ["pass", "skipped"],
+                         "the run's step did not pass: no value")
+        self.assertEqual(with_run('{}'), ["pass", "pass"], "a run without the step: the saved log")
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        shutil.copy(os.path.join(self.FIXTURE, "KeepThatDB.lua"), d)
+        with open(os.path.join(d, "CheckThatDB.lua"), "w") as f:   # the run started after every line: its own window is empty
+            f.write('CheckThatDB = { global = { runs = { r = { addon = "KeepThat", started = 9, steps = {}, snapshots = { debug = { n = 3, tail = { "[kt] loaded", "second thing done", "[kt] bag=4" } } } } } } }\n')
+        res = [i["result"] for i in ct.replay_plan(self.plan(self.log(pattern="^%[kt%] (%a+)", capture="what"), self.log(contains="{what}")), d)[0]]
+        self.assertEqual(res, ["pass", "skipped"], "the run's own window holds no matching line, so there is no value")
 
     def test_a_typo_in_a_check_fails_and_the_corrected_plan_passes(self):
         self.assertEqual(self.results(self.log(contains="second thng done"))[0], ["fail"])
@@ -2589,6 +2668,25 @@ class InstallSkill(unittest.TestCase):
         self.assertEqual(code, 0, text)
         self.assertIn("== classic-era", text); self.assertIn("== forever-camelot", text)
         self.assertNotIn("no client ran", text)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_replay_flow_names_a_step_whose_window_sits_near_the_cap(self):
+        # #260: an absence check exact only because the log is below its cap, with fewer than the margin to spare.
+        def plan(cap):
+            p = good(); p["logs"]["debug"]["cap"] = cap
+            steps = p["sections"][0]["steps"]
+            steps[0]["assertions"] = [{"kind": "log", "source": "debug", "contains": "x", "count": {"exactly": 8}}]
+            steps[1]["verify"] = ["player", "assertions"]
+            steps[1]["assertions"] = [{"kind": "log", "source": "debug", "contains": "x", "label": "x"},
+                                      {"kind": "log", "source": "debug", "contains": "boom", "absent": True, "label": "no boom"}]
+            return p
+        code, text = ct.replay_flow(plan(12))
+        self.assertEqual(code, 0, text)
+        self.assertIn('warning: a.2: fragile log window (debug) for the check "no boom": the window was exact only because '
+                      "the log held 9 of its 12 lines, 3 to spare (margin 10)", text)
+        code, text = ct.replay_flow(plan(300))
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("fragile", text)
 
     def test_failed_dependency_install_keeps_the_earlier_copy(self):
         with tempfile.TemporaryDirectory() as d:
@@ -3675,6 +3773,18 @@ class LinesCheck(unittest.TestCase):
         self.assertEqual(ct.literal_run("^abc?def$"), "def")
         self.assertEqual(ct.literal_run("[xyz]+"), "")
 
+    def test_a_captured_value_in_a_line_is_looked_for_by_its_literal_part(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "A.lua"), "w") as f:
+                f.write('Log(("vendor learned: %s (npc %d)"):format(n, id))\nLog("kept the vendor after reload " .. id)\n')
+            plan = {"sections": [{"steps": [{"id": "s.1", "assertions": [
+                {"kind": "log", "source": "debug", "pattern": "^vendor learned: .- %(npc (%d+)%)", "capture": "npc"}]},
+                {"id": "s.2", "assertions": [{"kind": "log", "source": "debug", "contains": "kept the vendor after reload {npc}"},
+                                             {"kind": "log", "source": "debug", "pattern": "^kept the vendor after reload {npc}$"}]}]}]}
+            found, missing = ct.lines_check(plan, d)
+            self.assertEqual(missing, [])
+            self.assertEqual([f[2] for f in found][1:], ["kept the vendor after reload", "kept the vendor after reload "])
+
     def test_a_line_the_source_lacks_is_reported(self):
         with tempfile.TemporaryDirectory() as d:
             with open(os.path.join(d, "A.lua"), "w") as f:
@@ -3882,6 +3992,8 @@ class BuildToolkit(unittest.TestCase):
             self.assertEqual(sorted({n.split("/")[0] for n in names}), ["ct-test-plan", "ct-verify"])
             for probe in ("CTProbe.lua", "CTProbe_Vanilla.toc", "CTProbe_Camelot.toc"):   # the probe that records a developer's own calls (#214)
                 self.assertIn("ct-test-plan/ct/tools/ctprobe/CTProbe/" + probe, names)
+            for probe in ("!CTEarly.lua", "!CTEarlyAfter.lua", "!CTEarly_Vanilla.toc", "!CTEarly_Camelot.toc", "Libs/LibStub/LibStub.lua", "Libs/AceAddon-3.0/AceAddon-3.0.lua"):   # the load-order probe (#286)
+                self.assertIn("ct-test-plan/ct/tools/ctprobe/!CTEarly/" + probe, names)
             ct = os.path.join(skills, "ct-test-plan", "ct")
             with open(os.path.join(ct, "VERSION")) as f:
                 self.assertEqual(f.read().strip(), self.version())

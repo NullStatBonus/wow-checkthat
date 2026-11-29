@@ -708,6 +708,24 @@ function App.Tick(i, on)
     return ok
 end
 
+local callEntry, retryCall
+-- Calls the step's entry for the open attempt a. A call refused in combat marks the attempt (callWait), so the call runs
+-- again when combat ends, in the same attempt: the card's refresh after PLAYER_REGEN_ENABLED, or the next check (#225).
+callEntry = function(run, ctx, step, a)
+    local text = ns.Entries.Run(step.call)
+    a.callWait = text == ns.Entries.COMBAT or nil
+    if a.callWait then App.Log(("step %s call waits for the end of combat"):format(step.id)) end
+    ns.Run.Touch(run, ctx.now)
+end
+retryCall = function(run, ctx, step)
+    if not (run and step and step.call and ns.Entries) or run.endedAt then return end
+    local rec = run.steps[step.id]
+    local a = rec and rec.attempts[#rec.attempts]
+    if not (a and not a.verdict and a.callWait) or ns.Entries.InCombat() then return end
+    App.Log(("step %s call again after combat"):format(step.id))
+    callEntry(run, ctx, step, a)
+end
+
 function App.Begin()
     local run, ctx, step = App.Current()
     if not step then return nil end
@@ -723,7 +741,9 @@ function App.Begin()
     local last = rec and rec.attempts[#rec.attempts]
     local fresh = not (last and not last.verdict) -- a reload keeps its open attempt and its call
     local a = opening(run, step, function() return ns.Run.Begin(run, ctx, step.id) end)
-    if fresh and step.call and step.auto and a and not a.noauto and ns.Entries then ns.Entries.Run(step.call) end
+    -- An auto step or a player step (#225) calls its entry once, when its attempt opens; the fact is judged with its other checks.
+    if fresh and step.call and a and not a.noauto and ns.Entries then callEntry(run, ctx, step, a)
+    else retryCall(run, ctx, step) end
     return a, step
 end
 
@@ -732,6 +752,12 @@ local function logResult(step, a)
     for _, o in ipairs(a.outcomes or {}) do if o.result ~= "pass" and not o.diagnostic then why = o.why; break end end
     App.Log(("step %s %s%s%s%s%s"):format(step.id, a.verdict, a.by == "auto" and " auto" or "", a.at == "start" and " at start" or "",
         a.evidence and (" evidence " .. a.evidence) or "", why and (": " .. why) or ""))
+    if type(a.captures) == "table" then -- the values a later step reads as {name} (#225), sorted by name
+        local names = {}
+        for k in pairs(a.captures) do names[#names + 1] = k end
+        table.sort(names)
+        for _, k in ipairs(names) do App.Log(("step %s captured %s=%s"):format(step.id, k, tostring(a.captures[k]))) end
+    end
 end
 
 -- Async steps are judged when the run starts (or after a rerun), before any of them opens. Logs each pass.
@@ -794,6 +820,7 @@ function App.Verdict(verdict, note)
         if not last or last.verdict then ns.Errors.StepStarted() end -- this verdict opens its own attempt: arm before the errors are read
         ns.Errors.Watch(); ns.Errors.Sample(); ns.Errors.Check()
     end
+    retryCall(run, ctx, step) -- a call refused in combat runs before the result is judged, once combat has ended
     local a, err = ns.Run.Verdict(run, ctx, step.id, verdict, note)
     if a then logResult(step, a); rememberCleanup(run, step, a) end
     return a, err, step
@@ -812,13 +839,15 @@ function App.AutoSettle(note)
     local run, ctx, step = App.Current()
     if not (step and step.auto) then return nil end
     ctx.now = now(App)
+    retryCall(run, ctx, step)
     if ns.Errors then ns.Errors.Watch(); ns.Errors.Sample(); ns.Errors.Check() end
     local a = ns.Run.AutoSettle(run, ctx, step.id, note)
     if a then logResult(step, a); rememberCleanup(run, step, a) end
     return a, step
 end
 
--- Calls every entry that an imported plan's auto step names and compares its fact line with the step's log checks.
+-- Calls every entry that an imported plan's auto step names and compares its fact line with the step's log checks. A step whose
+-- check reads a value an earlier step captures ({name}) is skipped: no run is open, so there is no value to compare (#225).
 -- Needs no run: nothing is recorded. Returns checked, matched, and the first miss as "step id: line" (nil when none).
 -- A step counts as matched when it has at least one required equals or contains check and all of them hold.
 function App.SelfCheck()
@@ -830,7 +859,11 @@ function App.SelfCheck()
         local plan = App.db.plans[addon].plan
         for _, sec in ipairs(plan and plan.sections or {}) do
             for _, st in ipairs(sec.steps or {}) do
-                if st.auto and st.call and ns.Entries then
+                local reads = false
+                for _, a in ipairs(st.assertions or {}) do
+                    if ns.Evidence and #ns.Evidence.Uses(a, plan) > 0 then reads = true end
+                end
+                if st.auto and st.call and ns.Entries and not reads then
                     total = total + 1
                     local line = ("[%s] entry.%s=%s"):format(st.call.addon, st.call.entry, ns.Entries.Outcome(st.call))
                     -- Only a plain equals or contains check on the facts list can be judged here. Anything else

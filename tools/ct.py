@@ -334,8 +334,93 @@ def _uses_new_probes(plan):
     return False
 
 
-PLAN_REV = 3
-PLAN_NEEDS = [(2, "commands", lambda p: "commands" in p), (3, "within", _uses_within), (3, "the money, bag-free-slots, item-count or frame-text probe", _uses_new_probes)]
+def _assertions(plan):
+    for sec in plan.get("sections") or []:
+        for st in sec.get("steps") or []:
+            for a in st.get("assertions") or []:
+                if isinstance(a, dict):
+                    yield st, a
+
+
+def _uses_rev4_probes(plan):
+    """True when a state check of the plan reads bind-location or in-combat, the probes of revision 4 (#67)."""
+    return any(a.get("kind") == "state" and a.get("probe") in ("bind-location", "in-combat") for _, a in _assertions(plan))
+
+
+def _uses_player_call(plan):
+    """True when a step that is not auto names a call, which revision 4 allows (#225)."""
+    return any(isinstance(st, dict) and "call" in st and st.get("auto") is not True
+               for sec in plan.get("sections") or [] for st in sec.get("steps") or [])
+
+
+def _uses_capture(plan):
+    """True when a check of the plan captures a value for a later step (#225)."""
+    return any("capture" in a for _, a in _assertions(plan))
+
+
+PLAN_REV = 4
+PLAN_NEEDS = [(2, "commands", lambda p: "commands" in p), (3, "within", _uses_within), (3, "the money, bag-free-slots, item-count or frame-text probe", _uses_new_probes),
+              (4, "the bind-location or in-combat probe", _uses_rev4_probes), (4, "a call on a step that is not auto", _uses_player_call),
+              (4, "capture", _uses_capture)]
+
+# Values carried from one step to a later one (#225): the same rules as checkCaptures in CheckThat/Model/Plan.lua.
+CAPTURE_NAME, CAPTURE_MAX, CAPTURE_LEN = re.compile(r"[A-Za-z][A-Za-z0-9_]*"), 32, 80   # CAPTURE_LEN: Plan.CAPTURE_LEN, the longest kept value
+PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_]+)\}")
+
+def capture_texts(a):
+    """Each text of a check that may read a capture as {name}: equals, contains, pattern (also of sequence items) and a value."""
+    boxes = [a] + [m for m in (a.get("sequence") or []) if isinstance(m, dict)]
+    for b in boxes:
+        for k in ("equals", "contains", "pattern"):
+            if isinstance(b.get(k), str):
+                yield b[k]
+    v = a.get("value")
+    for x in (v if isinstance(v, list) else [v]):
+        if isinstance(x, str):
+            yield x
+
+def plan_captures(plan):
+    """The set of names the plan's checks capture."""
+    return {a["capture"] for _, a in _assertions(plan) if isinstance(a.get("capture"), str)}
+
+def check_captures(plan, errs):
+    """A capture is a name on a log check with a pattern, named once, and only a later step reads it."""
+    at, steps = {}, [st for sec in plan.get("sections") or [] for st in sec.get("steps") or []]
+    for i, st in enumerate(steps):
+        for a in st.get("assertions") or []:
+            if "capture" not in a:
+                continue
+            c = a["capture"]
+            if not (isinstance(c, str) and len(c) <= CAPTURE_MAX and CAPTURE_NAME.fullmatch(c)):
+                errs.append("%s: capture must be a name: a letter, then letters, digits or _, at most %d" % (st["id"], CAPTURE_MAX))
+            if a.get("kind") != "log" or not isinstance(a.get("pattern"), str) or a.get("absent") or "count" in a:
+                errs.append("%s: capture needs a log check with a pattern, not absent and with no count" % st["id"])
+            if isinstance(c, str):
+                if c in at:
+                    errs.append("%s: capture %s is named twice in the plan" % (st["id"], c))
+                else:
+                    at[c] = i
+    if not at:
+        return
+    def longest(p):
+        """How long a pattern can get once each {name} the plan captures holds its longest value, escaped (two characters each)."""
+        return len(p) - sum(len(m.group(0)) - 2 * CAPTURE_LEN for m in PLACEHOLDER.finditer(p) if m.group(1) in at)
+    for st in steps:
+        for a in st.get("assertions") or []:
+            pats = [a["pattern"]] if isinstance(a.get("pattern"), str) else []
+            pats += [m["pattern"] for m in (a.get("sequence") or []) if isinstance(m, dict) and isinstance(m.get("pattern"), str)]
+            if a.get("op") == "matches" and isinstance(a.get("value"), str):
+                pats.append(a["value"])
+            if any(longest(p) > PATTERN_MAX for p in pats):
+                errs.append("%s: a pattern with a captured value can be longer than %d characters once filled (each value can take %d escaped): use contains or equals, or a shorter pattern" % (st["id"], PATTERN_MAX, 2 * CAPTURE_LEN))
+    for i, st in enumerate(steps):
+        said = set()
+        for a in st.get("assertions") or []:
+            for text in capture_texts(a):
+                for name in PLACEHOLDER.findall(text):
+                    if name in at and at[name] >= i and name not in said:
+                        said.add(name)
+                        errs.append("%s: reads {%s} before a step captures it: capture it in an earlier step" % (st["id"], name))
 
 def plan_needs(plan):
     """(revision, what): the highest revision the plan's keys need, and the addition that needs it (None for revision 1)."""
@@ -480,6 +565,7 @@ def validate(plan, requirements=None):
                 own = "[ct] step %s " % sid   # the game judges a result before it writes this line
                 if a["kind"] == "log" and (own in a.get("contains", "") or a.get("equals", "").startswith(own)):
                     errs.append("%s: asserts its own result line (%s...); the game judges the result before it writes the line, so check it on a later step with scope run" % (sid, own))
+    check_captures(plan, errs)
     block = plan.get("offline") or {}
     if block.get("predicts"):
         have = offline_step_ids(block)
@@ -1347,6 +1433,15 @@ def asserted_lines(plan):
     lines ([ct] ...) are skipped; a fact is the addon's own when it names another addon than CheckThat."""
     out = []
     logs = plan.get("logs") or {}
+    names = plan_captures(plan)
+    def unfilled(text, pattern=False):
+        """A text with a capture's {name} in it: the value is the addon's own at run time, so look for the longest literal part (#225)."""
+        if not names or not PLACEHOLDER.search(text):
+            return text
+        if pattern:
+            return PLACEHOLDER.sub(lambda m: "." if m.group(1) in names else m.group(0), text)
+        parts = re.split(r"\{(?:%s)\}" % "|".join(map(re.escape, sorted(names))), text)
+        return max((p.strip() for p in parts), key=len)
     for sec in merge_sections(plan).get("sections", []):
         for st in sec.get("steps", []):
             for a in st.get("assertions") or []:
@@ -1355,7 +1450,7 @@ def asserted_lines(plan):
                 own = (logs.get(a.get("source")) or {}).get("global") == "CheckThatDB"
                 items = (a.get("sequence") or [a]) if a.get("kind") in ("log", "log-sequence") else []
                 for it in items:
-                    text = it.get("equals") or it.get("contains") or (literal_run(it["pattern"]) if it.get("pattern") else "")
+                    text = unfilled(it.get("equals") or it.get("contains") or "") or (literal_run(unfilled(it["pattern"], True)) if it.get("pattern") else "")
                     if text.startswith("[ct] ") and own:
                         continue
                     out.append((st["id"], a.get("label") or text, text))

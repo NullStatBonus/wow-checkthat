@@ -4,6 +4,9 @@
 
 New: **A gap between two log lines.** A sequence check can name the seconds it allows between two lines. A log that keeps no time for its lines leaves the check unverified.
 New: **Read the game state in a check.** A plan can check your money, your free bag slots, an item count and a frame's text. A value that the game hides reads as unknown.
+New: **Hearthstone and combat checks.** A plan can check where your Hearthstone is bound and whether you are in combat.
+New: **Calls on steps that you judge.** A step that you pass yourself can call an addon's entry point. CheckThat checks the answer when you select Pass.
+New: **Values from an earlier step.** A check can keep a value from a log line. A later check can then look for the same value, also after a reload.
 New: **A fuller client census.** `/ct census` also records the game's values and text, enums, named frames, scripts and templates. Anything that names your character, realm, guild or BattleTag is left out.
 Fixed: **Commands of other addons.** Before, the card offered no Run button for another addon's command, such as /ctp. Now it offers the button.
 

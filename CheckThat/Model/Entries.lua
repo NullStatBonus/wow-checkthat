@@ -1,11 +1,12 @@
--- Entry points that sibling addons register through CheckThat.Entry. An auto step with a "call" field names one by
--- addon and entry with literal arguments. The call runs when the step's attempt opens, outside combat, in pcall, and
+-- Entry points that sibling addons register through CheckThat.Entry. A step with a "call" field (an auto step, or one the player
+-- judges) names one by addon and entry with literal arguments. The call runs when the step's attempt opens, outside combat, in pcall, and
 -- its outcome is one fact line: "[addon] entry.<name>=<result>". Data only: the plan names a function the addon's
 -- author chose to expose; it never carries code.
 local _, ns = ...
 local Entries = { NAME = 32, ENTRY = 42, ARGS = 8, TEXT = 100 } -- the fact key is "entry." plus the name, and a key holds 48
 ns.Entries = Entries
 
+Entries.COMBAT = "refused: in combat" -- the outcome of a call in combat; App calls again when combat ends (#225)
 local registry = {} -- addon -> name -> fn
 local inCombat = function() return false end
 
@@ -33,6 +34,9 @@ function Entries.Register(addon, name, fn)
     note(("registered %s.%s"):format(addon, name))
     return true
 end
+
+-- True while the player is in combat, or when the game cannot say.
+function Entries.InCombat() return inCombat() and true or false end
 
 function Entries.Has(addon, name) return registry[addon] ~= nil and registry[addon][name] ~= nil end
 
@@ -65,7 +69,7 @@ function Entries.Outcome(call)
     if not Entries.ValidCall(call) then return "invalid call" end
     local fn = registry[call.addon] and registry[call.addon][call.entry]
     if not fn then return "not registered" end
-    if inCombat() then return "refused: in combat" end
+    if inCombat() then return Entries.COMBAT end
     local args = call.args or {}
     local function pack(...) return { n = select("#", ...), ... } end
     local r = pack(pcall(fn, unpack(args, 1, #args)))

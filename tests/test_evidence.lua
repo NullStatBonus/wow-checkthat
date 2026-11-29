@@ -255,6 +255,94 @@ test("frame-text probe reads a frame's text, cut to 80 characters, and never gue
     T.eq((E.CheckState({ kind = "state", probe = "frame-text", name = "Tip", op = "eq", value = "x" }, { FrameText = function() error("boom") end })), "unverified", "a raising adapter read")
 end)
 
+test("bind-location probe reads the hearthstone's place as text, and never guesses (#67)", function()
+    local env = { BindLocation = function() return "Goldshire" end }
+    T.eq((E.CheckState({ kind = "state", probe = "bind-location", op = "eq", value = "Goldshire" }, env)), "pass")
+    local r, _, d = E.CheckState({ kind = "state", probe = "bind-location", op = "eq", value = "Ironforge" }, env, true)
+    T.eq(r, "fail"); T.eq(d.observed, "Goldshire", "the place is saved with a failed check"); T.eq(d.rule, "bind-location eq Ironforge")
+    local long = { BindLocation = function() return string.rep("a", 200) end }
+    T.eq((E.CheckState({ kind = "state", probe = "bind-location", op = "eq", value = string.rep("a", 80) }, long)), "pass", "cut to VALUE_LEN")
+    T.eq((E.CheckState({ kind = "state", probe = "bind-location", op = "exists" }, {})), "unverified", "no such read")
+    T.eq((E.CheckState({ kind = "state", probe = "bind-location", op = "exists" }, { BindLocation = function() return nil end })), "unverified", "a secret or missing answer (the adapter reads it nil)")
+    T.eq((E.CheckState({ kind = "state", probe = "bind-location", op = "exists" }, { BindLocation = function() error("boom") end })), "unverified", "a raising read")
+    T.eq((E.CheckState({ kind = "state", probe = "bind-location", op = "exists" }, { BindLocation = function() return 7 end })), "unverified", "text only")
+end)
+
+test("in-combat probe reads true or false, and never guesses (#67)", function()
+    T.eq((E.CheckState({ kind = "state", probe = "in-combat", op = "eq", value = false }, { InCombat = function() return false end })), "pass", "out of combat")
+    T.eq((E.CheckState({ kind = "state", probe = "in-combat", op = "eq", value = true }, { InCombat = function() return true end })), "pass", "in combat")
+    T.eq((E.CheckState({ kind = "state", probe = "in-combat", op = "eq", value = true }, { InCombat = function() return false end })), "fail")
+    for _, env in ipairs({ {}, { InCombat = function() return nil end }, { InCombat = function() error("boom") end }, { InCombat = function() return 1 end } }) do
+        T.eq((E.CheckState({ kind = "state", probe = "in-combat", op = "eq", value = false }, env)), "unverified", "no answer is never out of combat")
+        T.eq((E.CheckState({ kind = "state", probe = "in-combat", op = "exists" }, env)), "unverified", "exists with no answer")
+    end
+end)
+
+-- Values carried from one step to a later one (#225)
+local cplan = { logs = { d = { global = "DB", path = "log", format = "strings" } }, sections = { { id = "s", steps = {
+    { id = "one", assertions = { { kind = "log", source = "d", pattern = "npc (%d+)", capture = "npc" } } },
+    { id = "two", assertions = {} } } } } }
+test("Fill puts a captured value in place of {name}, escaped in a pattern, and leaves other braces alone", function()
+    local caps = { npc = "5.1" }
+    local plain = { kind = "log", source = "d", contains = "{other} and x" }
+    T.ok(E.Fill(plain, cplan, caps) == plain, "a check that reads no capture is the same table")
+    T.eq(E.Fill({ kind = "log", source = "d", contains = "npc {npc} {other}" }, cplan, caps).contains, "npc 5.1 {other}", "a name the plan does not capture stays")
+    T.eq(E.Fill({ kind = "log", source = "d", pattern = "^npc {npc}$" }, cplan, caps).pattern, "^npc 5%.1$", "escaped in a pattern")
+    T.eq(E.Fill({ kind = "log-sequence", source = "d", sequence = { { equals = "a" }, { equals = "b {npc}" } } }, cplan, caps).sequence[2].equals, "b 5.1")
+    T.eq(E.Fill({ kind = "fact", source = "d", addon = "A", key = "k", op = "eq", value = "{npc}" }, cplan, { npc = "5102" }).value, "5102", "a value stays text when it is filled")
+    T.eq(E.Fill({ kind = "state", probe = "frame-text", name = "F", op = "eq", value = "at {npc}" }, cplan, caps).value, "at 5.1")
+    T.eq(E.Fill({ kind = "fact", source = "d", addon = "A", key = "k", op = "in", value = { "{npc}", "x" } }, cplan, caps).value[1], "5.1")
+    local a = { kind = "log", source = "d", contains = "npc {npc}" }
+    local b, missing = E.Fill(a, cplan, {})
+    T.eq(b, nil); T.eq(missing, "npc")
+    T.eq(a.contains, "npc {npc}", "the plan's own check is never changed")
+end)
+test("a filled value compares as the type of what the check reads: a number, true or false, or text", function()
+    local caps = { npc = "5102", on = "true", z = "007" }
+    local facts = { logs = cplan.logs, sections = { { id = "s", steps = { { id = "one", assertions = {
+        { kind = "log", source = "d", pattern = "(x)", capture = "npc" }, { kind = "log", source = "d", pattern = "(y)", capture = "on" },
+        { kind = "log", source = "d", pattern = "(z)", capture = "z" } } } } } } }
+    local env = { DB = { log = { "[A] k=5102", "[A] f=true", "[A] t=5102 here" } }, Tip = { GetText = function() return "5102" end }, Zip = { GetText = function() return "007" end }, G = { n = 5102, s = "5102" } }
+    local function fact(key, op, value) return E.Check({ kind = "fact", source = "d", addon = "A", key = key, op = op, value = value, scope = "session" }, nil, facts, env, false, caps) end
+    T.eq((fact("k", "eq", "{npc}")), "pass", "a number fact")
+    T.eq((fact("k", "ge", "{npc}")), "pass", "a number operator")
+    T.eq((fact("k", "in", { "{npc}" })), "pass", "a list")
+    T.eq((fact("f", "eq", "{on}")), "pass", "a boolean fact")
+    T.eq((fact("t", "contains", "{npc}")), "pass", "contains reads text")
+    T.eq((fact("t", "matches", "^{npc} ")), "pass", "matches reads text")
+    local function state(probe, name, path, value) return E.Check({ kind = "state", probe = probe, name = name, path = path, op = "eq", value = value }, nil, facts, env, false, caps) end
+    T.eq((state("frame-text", "Tip", nil, "{npc}")), "pass", "a text probe keeps text")
+    T.eq((state("frame-text", "Zip", nil, "{z}")), "pass", "text with leading zeros stays text, never 7")
+    T.eq((state("global-value", "G", "s", "{npc}")), "pass", "a text global")
+    T.eq((state("global-value", "G", "n", "{npc}")), "pass", "a number global")
+    T.eq((state("global-value", "G", "n", "{z}")), "fail", "007 is not 5102")
+end)
+
+test("a filled pattern that grew past 200 characters is not run: unverified, never a pass (#225)", function()
+    local env = { DB = { log = { ("."):rep(150) } } }
+    local r, why = E.Check({ kind = "log", source = "d", pattern = "^{npc}$", scope = "session" }, nil, cplan, env, false, { npc = ("."):rep(150) })
+    T.eq(r, "unverified"); T.eq(why, "pattern is longer than 200 characters; it was not run")
+end)
+
+test("Captured takes the first capture on the last matching line, or the whole match", function()
+    local env = { DB = { log = { "npc 1", "noise", "npc 22 here", "npc x" } } }
+    T.eq(E.Captured({ kind = "log", source = "d", pattern = "npc (%d+)", scope = "session" }, nil, cplan, env), "22")
+    T.eq(E.Captured({ kind = "log", source = "d", pattern = "npc %d+", scope = "session" }, nil, cplan, env), "npc 22", "no capture: the whole match")
+    T.eq(E.Captured({ kind = "log", source = "d", pattern = "vendor (%d+)", scope = "session" }, nil, cplan, env), nil)
+    T.eq(E.Captured({ kind = "log", source = "d", contains = "npc", scope = "session" }, nil, cplan, env), nil, "only a pattern captures")
+    local long = { DB = { log = { "npc " .. ("7"):rep(200) } } }
+    T.eq(#E.Captured({ kind = "log", source = "d", pattern = "npc (%d+)", scope = "session" }, nil, cplan, long), E.VALUE_LEN, "cut")
+end)
+test("a check that reads a capture with no value is unverified and says why", function()
+    local env = { DB = { log = { "npc 5102" } } }
+    local r, why = E.Check({ kind = "log", source = "d", contains = "npc {npc}", scope = "session" }, nil, cplan, env, false, {})
+    T.eq(r, "unverified"); T.eq(why, "no value for {npc}: no step of this run captured it")
+    T.eq((E.Check({ kind = "log", source = "d", contains = "npc {npc}", scope = "session" }, nil, cplan, env, false, { npc = "5102" })), "pass")
+    T.eq((E.Check({ kind = "log", source = "d", contains = "npc {npc}", scope = "session" }, nil, cplan, env, false, { npc = "5103" })), "unverified", "another value")
+    local items = E.Preview({ assertions = { { kind = "log", source = "d", contains = "npc {npc}", scope = "session" } } }, nil, cplan, env, {})
+    T.eq(items[1].state, "waiting", "the card waits for a value")
+end)
+
 -- Typed facts, counts and quiet sources
 local fplan = { logs = {
     f = { global = "DB", path = "facts", format = "strings" },

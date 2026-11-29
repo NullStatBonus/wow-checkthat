@@ -94,4 +94,20 @@ test("in combat the check is skipped and no entry runs", function()
     T.eq(#said, 0); T.eq(called, false)
 end)
 
+test("only auto steps are called, and a step that reads a captured value is skipped, not a miss (#225)", function()
+    local said = boot("[KeepThat] entry.add=5", true)
+    local calls = 0
+    ns.Facts.API().Entry("KeepThat", "add", function(a, b) calls = calls + 1; return a + b end)
+    local p = plan("[KeepThat] entry.add=5")
+    local s = p.sections[1].steps
+    s[2].call, s[2].verify, s[2].assertions = { addon = "KeepThat", entry = "add", args = { 1, 1 } }, { "player", "assertions" },
+        { { kind = "log", source = "facts", pattern = "^%[KeepThat%] entry%.add=(%d+)$", capture = "sum" } }
+    s[3] = { id = "kt.later", title = "Later", action = { kind = "manual", text = "t" }, expect = "e", auto = true, verify = { "assertions" },
+        call = { addon = "KeepThat", entry = "add", args = { 2, 3 } }, assertions = { { kind = "log", source = "facts", equals = "[KeepThat] entry.add={sum}" } } }
+    assert(ns.App.ImportPlan(assert(ns.Codec.Encode(p))))
+    addon:OnEnable()
+    T.eq(said[1], "Self-check: 1 of 1 entry checks matched.")
+    T.eq(calls, 1, "the player step and the step that reads {sum} are not called")
+end)
+
 finish()

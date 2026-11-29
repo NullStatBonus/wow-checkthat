@@ -2,7 +2,7 @@
 
 The saved run record is the contract between CheckThat and every tool that reads a run: `ct`, `ct browse`, `ct-verify`, and your own scripts. It uses the same layout in three places: `CheckThatDB.global.runs` in saved variables, the string produced by `/ct export`, and `evidence/runs/<id>/r<revision>.json` after `ct collect`. Its JSON Schema is `schema/run-results.schema.json`. For in-game behavior of these fields, see [Feature reference](features.md).
 
-Current: **ct 1, formatRev 7.**
+Current: **ct 1, formatRev 8.**
 
 ## Two version numbers
 
@@ -42,6 +42,7 @@ Runs saved before `formatRev` existed have no `formatRev` stamp. The table below
 
 | formatRev | Since | Adds |
 | --- | --- | --- |
+| 8 | 1.1.0 | `callWait: true` on an attempt whose entry call was refused in combat and has not run again yet. `captures` on a finished attempt with a pass or partial result: `{ name = text }`, the values its passing `capture` checks took (plan revision 4). Absent when none. A later step of the run reads them as `{name}`. |
 | 7 | 1.0.0 | `times` in a saved log position (an attempt's or the run's `snapshots`): timestamps of the tail lines of an `entries` log. Saved variables only, like `snapshots`. |
 | 6 | 1.0.0 | `ticks` on an attempt (per-action tick timestamp or `false`). `at: "start"` on an attempt judged at run start (`async` step). `unmet` on an inapplicable step record. `unchecked` on a non-passing check when a pattern exceeded its step budget. |
 | 5 | 1.0.0 | `since: "run"` on a non-passing check for `scope: run` (`scope` is then absent). `snapshots` on a run in saved variables only (omitted from export strings and finished runs). |
@@ -58,7 +59,7 @@ Run records also include `current` (the step currently viewed on the card, which
 
 ## Privacy
 
-`character` stores `Name-Realm`, so every results string identifies the tester's character and realm. Plan `logs`, `global-value` checks, and `frame-text` checks can also copy observed values into results (the start screen lists them before a run starts). Failed `money` checks never store the copper amount.
+`character` stores `Name-Realm`, so every results string identifies the tester's character and realm. Plan `logs`, `global-value` checks, and `frame-text` checks can also copy observed values into results (the start screen lists them before a run starts). Failed `money` checks never store the copper amount. A `capture` check copies the value it matched in an addon log into `captures`.
 
 ## Other versions
 

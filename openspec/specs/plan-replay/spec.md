@@ -45,6 +45,17 @@ The report SHALL print the fixture's age and the plan digest it was recorded wit
 - **WHEN** a check's pattern has a back-reference
 - **THEN** the replay warns "evidence not derived" and the step does not settle
 
+### Requirement: Flow replay names steps whose window sits near the cap
+`ct replay-flow` and `tests/replay_plan.lua` SHALL warn `fragile log window`, naming the step, the position key and the check, for each attempt- or run-scoped absence or upper-count log check whose source has a `cap` when the step's window was not exact, or was exact only because the log held fewer lines than its cap with fewer than the margin to spare. The margin SHALL be a tenth of the cap and at least 10 lines. The warning SHALL NOT change the exit code, and a plan with no such step SHALL print nothing new.
+
+#### Scenario: Absence check near the cap
+- **WHEN** a step's absence check reads a log with cap 12 that holds 9 repeated lines
+- **THEN** the replay warns that the step's window is fragile, with 3 lines to spare against a margin of 10
+
+#### Scenario: Log far below its cap
+- **WHEN** the same plan's log has cap 300
+- **THEN** the replay prints no fragile warning
+
 ### Requirement: Bundle runs replay and offline without a checkout
 The installed skill SHALL run `validate`, `compile`, `replay-flow` and `offline` from a folder that has no CheckThat checkout beside it.
 

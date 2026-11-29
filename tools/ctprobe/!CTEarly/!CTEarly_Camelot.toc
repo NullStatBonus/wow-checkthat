@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: !CTEarly
+## Notes: v2 probe for CheckThat (issue 286): loads before CheckThat and records when its global appears, for a frame made before AceAddon's frame and one made after. Development probe, not shipped.
+## SavedVariables: CTEarlyDB
+
+!CTEarly.lua
+Libs\LibStub\LibStub.lua
+Libs\AceAddon-3.0\AceAddon-3.0.lua
+!CTEarlyAfter.lua

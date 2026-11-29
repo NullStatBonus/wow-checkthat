@@ -114,12 +114,19 @@ local function copyValue(v)
     return c
 end
 
-local function makeMock(rules, counts, api)
-    if rules.returns or rules.args then rules = { rules } end
+-- One rule ({ args, returns }) or a list of them, as a list.
+local function ruleList(rules)
+    if rules.returns or rules.args then return { rules } end
+    return rules
+end
+
+-- box.rules is read at each call, so ctx.mock can change the answers of a mock already in place: a file-scope capture of the
+-- mock sees the change too.
+local function makeMock(box, counts, api)
     return function(...)
         counts[api] = (counts[api] or 0) + 1
         local args = pack(...)
-        for _, rule in ipairs(rules) do
+        for _, rule in ipairs(box.rules) do
             local ok = true
             for i, want in ipairs(rule.args or {}) do
                 if not deepEq(args[i], want) then ok = false; break end
@@ -133,12 +140,16 @@ local function makeMock(rules, counts, api)
     end
 end
 
-local function applyMocks(mocks, counts, saved)
-    for api, rules in pairs(mocks or {}) do
-        local t, key = walk(api, true)
-        saved[#saved + 1] = { t = t, key = key, old = t[key] }
-        t[key] = makeMock(rules, counts, api)
-    end
+-- boxes maps each mocked name to the box its mock reads (see makeMock).
+local function applyMock(api, rules, counts, saved, boxes)
+    local t, key = walk(api, true)
+    saved[#saved + 1] = { t = t, key = key, old = t[key] }
+    boxes[api] = { rules = ruleList(rules) }
+    t[key] = makeMock(boxes[api], counts, api)
+end
+
+local function applyMocks(mocks, counts, saved, boxes)
+    for api, rules in pairs(mocks or {}) do applyMock(api, rules, counts, saved, boxes) end
 end
 
 local function restoreMocks(saved)
@@ -443,30 +454,34 @@ function Runner.run(spec, opts)
     -- run by ct.py recordings) for the client the TOC names. The entry is filled in place: makeMock then reads it like any other.
     local recErr, recFileErr
     local recPaths = {} -- the files a recording label is looked up in, for the error
+    -- Returns why the entry cannot be filled, or nil.
     local function fill(api, entry)
         if type(entry) ~= "table" or not entry.recording then return end
         local label = entry.recording
-        if entry.args ~= nil or entry.returns ~= nil then recErr = recErr or ("mock %s: a recording cannot be combined with args or returns"):format(api); return end
-        if not surface then recErr = recErr or ("mock %s: a recording needs offline level 5"):format(api); return end
-        local bare = label:gsub("^%l+:", "", 1) -- a scene name ("gear:", recording rev 3) comes before the call
-        if bare:sub(1, #api + 1) ~= api .. "(" then recErr = recErr or ("mock %s: the recording %s is for another function"):format(api, label); return end
+        if entry.args ~= nil or entry.returns ~= nil then return ("mock %s: a recording cannot be combined with args or returns"):format(api) end
+        if not surface then return ("mock %s: a recording needs offline level 5"):format(api) end
+        local bare = tostring(label):gsub("^%l+:", "", 1) -- a scene name ("gear:", recording rev 3) comes before the call
+        if bare:sub(1, #api + 1) ~= api .. "(" then return ("mock %s: the recording %s is for another function"):format(api, tostring(label)) end
         local call = surface.recordings and surface.recordings.calls and surface.recordings.calls[label]
-        if recFileErr then recErr = recErr or recFileErr; return end
+        if recFileErr then return recFileErr end
         if not call then
-            recErr = recErr or ("mock %s: no recording %s for the %s client (%s)"):format(api, label, surface.client, table.concat(recPaths, " or "))
-            return
+            return ("mock %s: no recording %s for the %s client (%s)"):format(api, tostring(label), surface.client, table.concat(recPaths, " or "))
         end
         local function copy(list) local c = {}; for i, v in pairs(list or {}) do c[i] = v end; return c end -- the recording stays as it was read
         entry.recording, entry.args, entry.returns, entry.n = nil, copy(call.args), copy(call.returns), call.n
         for _, i in ipairs(call.nils or {}) do entry.returns[i] = nil end -- the JSON has no null: a nil return is listed in nils
     end
+    local function fillOne(api, v)
+        if type(v) ~= "table" then return end
+        local e = fill(api, v)
+        for _, entry in ipairs(v) do e = e or fill(api, entry) end
+        return e
+    end
     local function fillMocks(mocks)
-        for api, v in pairs(mocks or {}) do
-            if type(v) == "table" then
-                fill(api, v)
-                for _, entry in ipairs(v) do fill(api, entry) end
-            end
-        end
+        local names = {}
+        for api in pairs(mocks or {}) do names[#names + 1] = api end
+        table.sort(names)
+        for _, api in ipairs(names) do recErr = recErr or fillOne(api, mocks[api]) end
     end
     -- The bundled recordings, then the addon's own folder (spec.recordings, #214): for the same label the addon's entry wins.
     -- A folder without the client's file adds nothing.
@@ -486,12 +501,14 @@ function Runner.run(spec, opts)
         surface.recordings = { calls = calls }
     end
     fillMocks(spec.mocks); for _, g in ipairs(groups) do fillMocks(g.mocks) end
+    local function clientHas(api) -- whether the level 5 surface lists api
+        local ns, member = api:match("^([^%.]+)%.(.+)$")
+        return ns and surface.namespaces[ns] and surface.namespaces[ns][member] or (not ns and surface.functions[api])
+    end
     local absent
     if surface then
         for _, api in ipairs(mockNames) do
-            local ns, member = api:match("^([^%.]+)%.(.+)$")
-            local has = ns and surface.namespaces[ns] and surface.namespaces[ns][member] or (not ns and surface.functions[api])
-            if not has then absent = api; break end
+            if not clientHas(api) then absent = api; break end
         end
     end
 
@@ -509,6 +526,8 @@ function Runner.run(spec, opts)
     -- Fires an event at each frame that registered it. Returns the number of frames, or nil and the error.
     local function fire(ev, ...)
         local fired = 0
+        -- level 7: Blizzard's item listener (ObjectAPI Item.lua) is registered for ITEM_DATA_LOAD_RESULT and gets it first (#310)
+        if ev == "ITEM_DATA_LOAD_RESULT" and cur.st.itemLoadResult then cur.st.itemLoadResult(...) end
         for _, f in ipairs(cur.st.frames) do -- ipairs: a frame a handler creates gets the event too, as before
             local evs, units = rawget(f, "events"), rawget(f, "units")
             local forUnit = not (units and units[ev]) or units[ev][(...)]
@@ -576,7 +595,7 @@ function Runner.run(spec, opts)
         if loads > 0 then stopLoad(); restoreGlobals() end
         loads = loads + 1
         local st = client()
-        cur = { st = st, entries = {}, counts = counts, saved = {}, mocks = mocks, facts = {}, runErrs = {} }
+        cur = { st = st, entries = {}, counts = counts, saved = {}, boxes = {}, mocks = mocks, facts = {}, runErrs = {} }
         plainCreate = _G.CreateFrame
         -- What the shared fake client lacked: a record of the events a frame registered.
         local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
@@ -611,9 +630,10 @@ function Runner.run(spec, opts)
                 rawset(f, "UnregisterAllEvents", function(self) self.events = {}; rawset(self, "units", nil); unitOrder[self] = nil end)
                 -- After RegisterAllEvents an UnregisterEvent of one event does not stop it (wiki, patch 8.0.1): the flag is apart from the names.
                 rawset(f, "RegisterAllEvents", function(self) self.events[ALL_EVENTS] = true end)
-                -- true and the units RegisterUnitEvent named, in their order; false for an event the frame does not get
+                -- true and the units RegisterUnitEvent named, in their order; false for an event the frame does not get, and for one
+                -- it gets only through RegisterAllEvents (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1: BAG_UPDATE and PLAYER_LOGIN)
                 rawset(f, "IsEventRegistered", function(self, ev)
-                    if not (self.events[ev] or self.events[ALL_EVENTS]) then return false end
+                    if not self.events[ev] then return false end
                     local order = unitOrder[self] and unitOrder[self][ev]
                     if order then return true, unpack(order) end
                     return true
@@ -630,7 +650,7 @@ function Runner.run(spec, opts)
         local cf = real and rawget(_G, "ChatFrame1")
         if type(cf) == "table" and rawget(cf, "_blizzard") then
             registration(cf)
-            for ev in pairs(events or {}) do if H.isChatEvent(ev) then cf.events[ev] = true end end
+            for ev in pairs(events or {}) do if H.isChatEvent(ev, surface and surface.client) then cf.events[ev] = true end end
         end
         if opts.prepare then opts.prepare(H, st) end
         if real then -- level 7: item data that comes in fires its events at the addon's frames; the group's uncached items
@@ -685,10 +705,10 @@ function Runner.run(spec, opts)
         local lok, lerr = xpcall(function()
             if spec.mockAfterLoad then
                 ok, err = runChunks(chunks, name, ns)
-                applyMocks(mocks, counts, cur.saved)
+                applyMocks(mocks, counts, cur.saved, cur.boxes)
                 if real then st.gateItems() end
             else
-                applyMocks(mocks, counts, cur.saved)
+                applyMocks(mocks, counts, cur.saved, cur.boxes)
                 if real then st.gateItems() end -- the uncached item gate goes over the mocks
                 ok, err = runChunks(chunks, name, ns)
             end
@@ -748,8 +768,10 @@ function Runner.run(spec, opts)
                 return n
             end,
             -- Level 7: entering combat fires PLAYER_REGEN_DISABLED while InCombatLockdown() is still false, then locks; leaving unlocks,
-            -- then fires PLAYER_REGEN_ENABLED (wiki: API InCombatLockdown; not measured). No event fires when the state does not change.
-            -- A handler that raises raises here, after the state changed. Below level 7 only the state changes.
+            -- then fires PLAYER_REGEN_ENABLED. The state drivers resolve right after the event, in the same call (measured, CTProbe v11,
+            -- Era 1.15.9 and Forever 1.60.1: a [combat] driver changes in the same frame, after the event). No event fires when the
+            -- state does not change. A handler that raises raises here, after the state and the drivers changed. Below level 7 only
+            -- the state changes.
             combat = function(on)
                 on = on and true or false
                 if not real then return cur.st.setCombat(on) end
@@ -762,6 +784,7 @@ function Runner.run(spec, opts)
                     cur.st.setCombat(false)
                     n, ferr = asAddon(fire, "PLAYER_REGEN_ENABLED")
                 end
+                asAddon(cur.st.resolveDrivers)
                 if not n then error(("%s handler threw %s"):format(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED", tostring(ferr)), 2) end
             end,
             advance = function(seconds)
@@ -770,6 +793,41 @@ function Runner.run(spec, opts)
                 return ran
             end,
             mockCalls = function(api) return counts[api] or 0 end,
+            -- #309: replace the answers of a mock while the test runs, with the shapes and allow list of a block's mocks (a rule, a list
+            -- of rules, { recording = ... }). It applies from the next call and keeps the call count; a mock already in place keeps its
+            -- function, so a file-scope capture of it sees the new answers. The new answers stay for the rest of the test or group,
+            -- across a reload. A name not mocked before is mocked from now on: a capture made earlier keeps the old function.
+            mock = function(api, rules)
+                if type(api) ~= "string" or api == "" then error("ctx.mock: the first value is the function's name, such as \"GetMoney\"", 2) end
+                if not Runner.mockable(api, surface, H) then error(("ctx.mock: mock %s is not on the allow list"):format(api), 2) end
+                if surface and not clientHas(api) then error(("ctx.mock: mock %s: the %s client has no such function"):format(api, surface.client), 2) end
+                if type(rules) ~= "table" then error(("ctx.mock: the answers of %s are a table such as { returns = { 1 } }"):format(api), 2) end
+                local function copyRule(r)
+                    if type(r) ~= "table" then error(("ctx.mock: each rule of %s is a table such as { args = { 1 }, returns = { 2 } }"):format(api), 3) end
+                    for k, v in pairs(r) do
+                        if k ~= "args" and k ~= "returns" and k ~= "recording" then error(("ctx.mock: a rule of %s has an unknown key %s (args, returns or recording)"):format(api, tostring(k)), 3) end
+                        if k ~= "recording" and type(v) ~= "table" then error(("ctx.mock: %s of %s is a list"):format(k, api), 3) end
+                    end
+                    return { args = r.args and copyValue(r.args), returns = r.returns and copyValue(r.returns), recording = r.recording }
+                end
+                local copy
+                if rules.args or rules.returns or rules.recording then copy = copyRule(rules)
+                else
+                    copy = {}
+                    for k in pairs(rules) do
+                        if type(k) == "string" then error(("ctx.mock: a rule of %s has an unknown key %s (args, returns or recording)"):format(api, k), 2) end
+                        if type(k) ~= "number" or k < 1 or k > #rules or k % 1 ~= 0 then error(("ctx.mock: the answers of %s are a rule or a list of rules"):format(api), 2) end
+                    end
+                    for i = 1, #rules do copy[i] = copyRule(rules[i]) end
+                end
+                local ferr = fillOne(api, copy)
+                if ferr then error("ctx.mock: " .. ferr, 2) end
+                mocks[api] = copy -- a reload installs the new answers
+                local box = cur.boxes and cur.boxes[api]
+                if box then box.rules = ruleList(copy); return end
+                applyMock(api, copy, counts, cur.saved, cur.boxes)
+                if real then cur.st.gateItems(api) end -- the uncached item gate goes over the new mock
+            end,
             -- Level 7 (#302): the chat. said() is the lines added to the chat so far (print, DEFAULT_CHAT_FRAME:AddMessage, chat events
             -- the filters let through), a copy, with colour codes kept. sent() is the SendChatMessage calls, each { message, chatType,
             -- language, target }. slash("/cmd args") runs the slash command as the chat edit box does (ChatFrameEditBox.lua ParseText,
@@ -811,8 +869,9 @@ function Runner.run(spec, opts)
                 if not r[1] then error(("slash command %s threw %s"):format(command, tostring(r[2])), 2) end
             end,
             -- Level 7 (#306): presses (true) or lets go (false) shift, ctrl or alt. IsShiftKeyDown and the others answer it,
-            -- MODIFIER_STATE_CHANGED fires with ("LSHIFT", "LCTRL" or "LALT", 1 or 0) (wiki: MODIFIER_STATE_CHANGED), and the state
-            -- drivers resolve again on the next frame. Nothing fires when the key is already so.
+            -- MODIFIER_STATE_CHANGED fires with ("LSHIFT", "LCTRL" or "LALT", 1 or 0), two values, and the state drivers resolve right
+            -- after it, in the same call (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1, for Shift: IsShiftKeyDown already
+            -- answers in the handler, and [mod:shift] and [mod:lshift] change in the same frame). Nothing fires when the key is already so.
             modifier = function(key, down)
                 if not real then error("ctx.modifier needs offline level 7", 2) end
                 local names = { shift = "LSHIFT", ctrl = "LCTRL", alt = "LALT" }
@@ -821,6 +880,7 @@ function Runner.run(spec, opts)
                 if cur.st.mods[key] == down then return end
                 cur.st.setModifier(key, down)
                 local n, ferr = asAddon(fire, "MODIFIER_STATE_CHANGED", names[key], down and 1 or 0)
+                asAddon(cur.st.resolveDrivers)
                 if not n then error(("MODIFIER_STATE_CHANGED handler threw %s"):format(tostring(ferr)), 2) end
             end,
             eq = function(got, want, what)

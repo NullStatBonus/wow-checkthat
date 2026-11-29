@@ -75,6 +75,10 @@ Vendor, trainer, and auction calls return nothing unless their window is open, s
 
 `ct.py recordings` tags window calls with `"window": "merchant" | "trainer" | "auction"` and writes `"format": 1, "rev": 5` (rev 2 added `window`, rev 3 scene prefixes, rev 4 `source`, rev 5 table returns and arguments). `BuyMerchantItem` is never recorded; plans test purchases with a spy in the fake client. Balance calls recorded beside a window scene (`gear:GetMoney()`, `trainer:GetMoney()`, `merchant:GetMoney()`) keep their numeric value so cost checks have real amounts without naming any character.
 
+### Measure the fake client's guesses
+
+CTProbe v10 also measures what the level 7 fake client guesses (#298): new-frame defaults, combat and state-driver order, item data events, scanning tooltips, `ChatFrame1`'s chat events, `MODIFIER_STATE_CHANGED` and `Click` on a hidden button, in `CTProbeDB.measure`. The `!CTEarly` probe beside it records when CheckThat's global appears for an addon that loads first, for a frame made before AceAddon's frame and one made after, in one login (#286). Follow the session script in [`tools/ctprobe/README.md`](../tools/ctprobe/README.md) on Era and Forever, then record the results in `docs/contracts.md`.
+
 ### Contribute a call the bundled recordings lack
 
 To propose a call you recorded with CTProbe for CheckThat's bundled recordings:

@@ -132,7 +132,7 @@ Run these steps from the folder that holds your addon folder (for example the pa
    ct compile plans/myaddon.yaml -o build/myaddon.ct
    ```
 
-   `ct compile -o` creates any missing parent folders automatically (such as `build/`). When a plan uses keys added in newer plan revisions (`commands`, `within`, or the `money`/`bag-free-slots`/`item-count`/`frame-text` probes), `ct compile` stamps `needs: <revision>` automatically so an older CheckThat addon refuses the plan cleanly instead of skipping an unknown check. Leave `needs` out of your YAML; `ct validate` rejects a `needs` value that is too low for the plan's keys or higher than your tools understand.
+   `ct compile -o` creates any missing parent folders automatically (such as `build/`). When a plan uses keys added in newer plan revisions (`commands`, `within`, the `money`/`bag-free-slots`/`item-count`/`frame-text` probes, the `bind-location`/`in-combat` probes, `call` on a step that is not `auto`, or `capture`), `ct compile` stamps `needs: <revision>` automatically so an older CheckThat addon refuses the plan cleanly instead of skipping an unknown check. Leave `needs` out of your YAML; `ct validate` rejects a `needs` value that is too low for the plan's keys or higher than your tools understand.
 
 5. **Import and run in WoW.** Copy your addon and `CheckThat` into `Interface/AddOns/` and log in. Type `/ct import`, paste the contents of `build/myaddon.ct`, and select **Start run** (or type `/ct start MyAddon`). To try CheckThat by itself before running your own plan, choose **CheckThat self-test (built-in)** in `/ct import`.
 
@@ -259,6 +259,8 @@ It prints a warning when the card visits a step a second time so you can confirm
 
 Because `ct replay-flow` synthesizes expected log lines itself (`evidence assumed`), it proves step flow—not that your addon actually writes those lines. It warns `evidence not derived` for checks it cannot synthesize (such as a pattern with a back-reference).
 
+It warns `fragile log window` for a step whose absence or upper-count check (`absent`, `count.max`, `count.exactly`) reads a log with a `cap` when the step's window was not exact, or was exact only because the log held fewer lines than its cap with less than a margin to spare. The margin is a tenth of the cap and at least 10 lines. In the game your addon writes more lines than the replay does, so such a check can turn unverified there: raise the log's cap, give the step's window a distinctive line before the action, or log entries with changing times. The warning does not change the exit code.
+
 To verify that your addon's Lua source actually contains every asserted log line and fact key, run:
 
 ```sh
@@ -323,7 +325,7 @@ Always declare `level: 7` on new offline blocks. At `level: 7`, an offline block
 
 - **Real client API surfaces and widgets.** Only functions that exist on the target client are defined (for example, `GetItemInfo` is `nil` on Forever, which uses `C_Item.GetItemInfo`). Standard Lua aliases (`strsub`, `tinsert`, `mod`), degree trig functions, and Blizzard helpers (`Mixin`, `CreateFromMixins`, `CopyTable`, `tContains`, `strtrim`, `strjoin`, `tostringall`, `date`) work; at level 7 they and many more answer as the game's do ([What the fake client models](addon-tests.md#what-the-fake-client-models)). Core widget types expose only their real methods, and common templates (`BackdropTemplate`, `UIPanelButtonTemplate`, `UIPanelScrollFrameTemplate`, `UICheckButtonTemplate`, `UIDropDownMenuTemplate`, `GameTooltipTemplate`) include their mixin methods and child keys.
 - **Frames, helpers and game data (level 7).** Frames, events, combat, the clock and Blizzard's Lua helpers answer as the game's do, and the fake client has each client's measured values, enums, tables and named frames. The details are in [What the fake client models](addon-tests.md#what-the-fake-client-models); a hook step sees the same. Levels 5 and 6 keep the answers they had before level 7.
-- **Item data, characters and per-character saved variables (level 7).** `uncachedItems: [6948]` starts those items with no item data: `GetItemInfo` answers nothing for them until the next frame of the virtual clock (the next `wait` step or `ctx.advance`, or the next 1/32-second frame inside one), when `GET_ITEM_INFO_RECEIVED` and `ITEM_DATA_LOAD_RESULT` fire. `character: { name: Main, realm: Far Away }` sets who logs in (default `Tester` on `Realm`). `perCharacter` gives other characters' `SavedVariablesPerCharacter` values, keyed `Name-Realm`; a hook's `ctx.reload({ character = { name = "Alt" } })` logs in as that character, with the account variables carried over:
+- **Item data, characters and per-character saved variables (level 7).** `uncachedItems: [6948]` starts those items with no item data: `GetItemInfo` answers nothing for them until the data comes in, as in the game in the same frame after the code that asked: the fake client delivers before its clock moves (the next `wait` step or `ctx.advance`, or inside one after the timers of a frame and before the next frame). `GetItemInfo` fires `GET_ITEM_INFO_RECEIVED`, and `C_Item.RequestLoadItemDataByID` fires `ITEM_DATA_LOAD_RESULT`. `character: { name: Main, realm: Far Away }` sets who logs in (default `Tester` on `Realm`). `perCharacter` gives other characters' `SavedVariablesPerCharacter` values, keyed `Name-Realm`; a hook's `ctx.reload({ character = { name = "Alt" } })` logs in as that character, with the account variables carried over:
 
   ```yaml
   offline:
@@ -431,7 +433,7 @@ Detailed rules and fake-client limits for `offline:` blocks at the current level
   - Reload runs in the same Lua process: `_G` and the standard library tables (`string`, `table`, `math`, `bit`, `coroutine`) are restored, so changes made elsewhere—such as to a metatable—can still leak across a reload.
 - **Events (`RegisterEvent` and `RegisterUnitEvent`).** `RegisterEvent` and `RegisterUnitEvent` raise if an event does not exist on the target client. `RegisterUnitEvent(event, unit, ...)` delivers the event only when its first argument matches a registered unit—for example, `RegisterUnitEvent(event, "player")` reaches your addon only when the first argument is `"player"`. An `event` step fails the load step before any file runs if the client lacks the event or if `args` has too few or too many values for a documented event (for example `{ event: { name: BAG_UPDATE, args: [0] } }`).
 - **Virtual clock (`wait`).** `GetTime()` starts at `1` and `time()` at `1764028800`; `time({ year = ... })` converts a date table. `{ wait: <seconds> }` advances both clocks and runs due `C_Timer.After`, `NewTimer`, and `NewTicker` callbacks in due-time order (then creation order). Timers created during a `wait` run in that same `wait` if they come due. `NewTimer` and `NewTicker` return a handle with `Cancel()` and `IsCancelled()`. A callback that raises fails the `wait` step, and more than 100,000 callbacks in one `wait` also fail the step (catching runaway 0-second timers). The clock carries forward across `reload` (while pending timers are cleared) and resets to `1` in each `group`. Below level 7, `OnUpdate` scripts do not run; at level 7 the clock moves in frames of 1/32 second and runs them ([What the fake client models](addon-tests.md#what-the-fake-client-models)).
-- **Mocks and the allow list.** From `level: 5`, you can mock any function on the target client's surface except core Lua functions (`loadstring`, `pcall`, `string.format`, `strsub`, and similar) and the fake client's frame, taint, combat, error, and timer primitives (`CreateFrame`, `hooksecurefunc`, `issecurevariable`, `InCombatLockdown`, `C_Timer.*`, and others). Below `level: 5`, only a closed built-in list of item, money, unit, vendor, trainer, and auction APIs can be mocked. Mocking a disallowed function fails the load step with `"mock <name> is not on the allow list"`, and a plan cannot extend the allow list. Mocking a function the target client lacks also fails the load step. Set `mockAfterLoad: true` to install mocks after files load (preserving file-scope `local f = f` captures). Table arguments match by value, and table returns are copied per call. Use `{ recording: "<call>" }` (not combined with `args` or `returns`) to replay recorded game answers.
+- **Mocks and the allow list.** From `level: 5`, you can mock any function on the target client's surface except core Lua functions (`loadstring`, `pcall`, `string.format`, `strsub`, and similar) and the fake client's frame, taint, combat, error, and timer primitives (`CreateFrame`, `hooksecurefunc`, `issecurevariable`, `InCombatLockdown`, `C_Timer.*`, and others). Below `level: 5`, only a closed built-in list of item, money, unit, vendor, trainer, and auction APIs can be mocked. Mocking a disallowed function fails the load step with `"mock <name> is not on the allow list"`, and a plan cannot extend the allow list. Mocking a function the target client lacks also fails the load step. Set `mockAfterLoad: true` to install mocks after files load (preserving file-scope `local f = f` captures). Table arguments match by value, and table returns are copied per call. Use `{ recording: "<call>" }` (not combined with `args` or `returns`) to replay recorded game answers. A group gives its own mocks to a fresh load; to change a mock's answers between the steps of one load, call `ctx.mock` in a hook step.
 - **Tooltip lines and hooks (`tooltip`).** `GameTooltip` tracks lines added with `AddLine`, `AddDoubleLine`, `SetText`, `ClearLines`, `NumLines`, and `SetOwner`. Check them with `{ tooltip: { lines: 3 } }`, `{ tooltip: { contains: "Sell price" } }`, or `{ tooltip: { line: 2, equals: "Title" } }` (matching left or right text on double lines). On Era, `GameTooltip:HookScript("OnTooltipSetItem", fn)` runs when `SetHyperlink` or `SetItemByID` sets an item; on Forever, registering `OnTooltipSetItem` raises and `TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, fn)` runs `fn(tooltip, data)` instead.
 - **Global taint limits.** Replacing a game global marks it insecure to `issecurevariable` permanently—even if you restore the original value later. Use `hooksecurefunc` to hook without tainting. Mocking a game global also taints it. Limits: globals are checked after every step and when `issecurevariable` is called, so replacing and restoring a global within a single step with no check in between goes unseen. Table fields remain secure, and protected calls do not raise `ADDON_ACTION_BLOCKED` offline; verify those in game.
 - **Script budget, hidden globals, Lua 5.1 scan, and TOC loading.** Event handlers and timer callbacks run under an instruction budget (1 per instruction, 20 per call, failing above 100,000,000 with `"script ran too long"`). `call:` steps, the load step, and slash handlers have no script budget. While addon code runs, `io`, `os`, `jit`, `ffi`, `require`, `package`, `loadfile`, and `dofile` are `nil`, and from level 5 so is `debug` (neither client's census has it). Before loading, CheckThat scans every file the TOC loads (including XML and libraries) for LuaJIT-only syntax that WoW's Lua 5.1 rejects (`goto`, `::label::`, `\x`/`\z`/`\u{}` escapes, `LL`/`ULL`/`i` suffixes, hex floats, binary literals, numeric underscores, nested `[[ ]]`). CheckThat loads `.lua` files and follows `.xml` `<Script>` and `<Include>` entries in order (skipping comments); XML frame templates and inline `<Script>` bodies do not execute.
@@ -440,7 +442,7 @@ Detailed rules and fake-client limits for `offline:` blocks at the current level
 
 ## Call an entry from a step
 
-An `auto` step can call a function your addon registered with `CheckThat.Entry` ([Make your addon testable](debug-logging.md#expose-entry-points)) and check the resulting fact line:
+A step can call a function your addon registered with `CheckThat.Entry` ([Make your addon testable](debug-logging.md#expose-entry-points)) and check the resulting fact line:
 
 ```yaml
 - id: my.add
@@ -454,7 +456,51 @@ An `auto` step can call a function your addon registered with `CheckThat.Entry` 
   - { kind: log, source: facts, equals: '[MyAddon] entry.add=5' }
 ```
 
-The plan must define the `facts` log source, and `call` is only valid on `auto: true` steps. The same entry can be called offline in an `offline:` block.
+The plan must define the `facts` log source. The same entry can be called offline in an `offline:` block.
+
+A step the player judges can call an entry too. The entry runs when the step opens, and the card shows its check as met before the player decides. The player's Pass is judged with the fact and the step's other checks, so a wrong answer turns Pass into Fail:
+
+```yaml
+- id: my.window
+  title: The status window shows the low bag space row
+  action: { kind: manual, text: Open the status window. }
+  expect: The window shows the row. Select Pass.
+  verify: [player, assertions]
+  call: { addon: MyAddon, entry: window }
+  assertions:
+  - { kind: fact, source: facts, addon: MyAddon, key: entry.window, op: contains, value: bagspace }
+```
+
+- A call that opens in combat is refused, and CheckThat calls again in the same attempt once combat ends.
+- A call on a step that is not `auto` requires plan revision 4; `ct compile` writes `needs: 4` automatically.
+
+## Carry a value to a later step
+
+A `log` check with a `pattern` can keep the value it matched with `capture: <name>`. A later step's check reads it as `{name}`:
+
+```yaml
+# step 1.3
+assertions:
+- kind: log
+  source: debug
+  pattern: '^vendor learned: .- %(npc (%d+)%)'
+  capture: npc
+# step 6.2, after /reload
+assertions:
+- kind: log
+  source: debug
+  contains: 'vendor kept: npc {npc}'
+```
+
+Good to know:
+- The value is the first capture of the pattern on the last matching line, or the whole match when the pattern has no capture. It is kept only when the check passes in a recorded result.
+- `{name}` works in `equals`, `contains`, `pattern` (the value is escaped) and `value`. A filled `value` compares as the type of what the check reads: a number for a number fact or global, `true`/`false` for a boolean, and text for `contains`, `matches`, `frame-text`, `bind-location` and text globals.
+- A pattern (or `matches` value) that reads `{name}` must stay within 200 characters with each value at its longest (80 characters, 160 once escaped). Validation refuses a longer one; use `contains` or `equals` instead.
+- Only names the plan captures are placeholders; other `{text}` stays literal. A name is captured once in a plan, and only a later step may read it.
+- `capture` needs a `log` check with `pattern`, without `absent` or `count`. Names are a letter followed by letters, digits or `_`, at most 32 characters.
+- The value belongs to the run and survives `/reload`. Only a capturing step with a pass or partial result gives it: Undo, a rerun or a Redo that does not pass takes it back. A check whose value is missing is unverified, never a pass.
+- `ct replay-flow` writes the filled line, `ct replay` carries the value from step to step, and `ct lines` looks for the literal part of a line that holds `{name}`.
+- `capture` requires plan revision 4; `ct compile` writes `needs: 4` automatically.
 
 ## Check what the plans cover
 
@@ -522,6 +568,8 @@ A `state` check reads a live value from WoW and compares it using fact operators
 | `bag-free-slots` | Free slots across bags 0–4 summed, or one bag with `bag: 0..4`. |
 | `item-count` | Count of an item in bags by item `id`. |
 | `frame-text` | Text of a named frame (`name`), truncated to 80 characters. |
+| `bind-location` | The place your Hearthstone is bound to, as text, truncated to 80 characters. |
+| `in-combat` | Whether you are in combat: `true` or `false`. |
 
 ```yaml
 assertions:
@@ -552,7 +600,8 @@ Good to know:
 - On Era, `bag-free-slots` includes specialized bags (quivers, ammo pouches, soul bags).
 - Failed `money` checks never save the observed copper amount in results.
 - `frame-text` frames are listed on the start screen alongside globals because their text can appear in results.
-- `money`, `bag-free-slots`, `item-count`, and `frame-text` require plan revision 3 (`needs: 3`).
+- `money`, `bag-free-slots`, `item-count`, and `frame-text` require plan revision 3 (`needs: 3`); `bind-location` and `in-combat` require revision 4 (`needs: 4`).
+- `in-combat` answers unknown, never `false`, when the game cannot say. Use it to prove a step ran in or out of combat.
 
 ## Categories
 

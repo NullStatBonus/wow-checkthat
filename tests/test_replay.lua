@@ -65,6 +65,40 @@ test("a within check in attempt scope replays and settles (#280)", function()
     T.eq(#out.problems, 0, table.concat(out.problems, "; "))
 end)
 
+test("a call refused in combat runs again when combat ends, and the step then passes (#225)", function()
+    fresh()
+    local fact = { kind = "fact", source = "facts", addon = "CheckThat", key = "entry.selftest.add", op = "eq", value = 5, label = "five" }
+    local s = assert(ns.Codec.Encode({ ct = 1, kind = "plan", addon = "CheckThat", title = "t",
+        logs = { facts = { global = "CheckThatDB", path = "global.facts", format = "strings" } },
+        sections = { { id = "s", title = "S", steps = {
+            step("fight", { auto = true, timeout = 30, verify = { "assertions" }, assertions = { { kind = "state", probe = "in-combat", op = "eq", value = true } } }),
+            step("call", { verify = { "player", "assertions" }, call = { addon = "CheckThat", entry = "selftest.add", args = { 2, 3 } }, assertions = { fact } }),
+        } } } }))
+    local seen = {}
+    local out = Replay.run(ns, s, { hooks = { action = {
+        fight = function(R)
+            R.env.InCombat = function() return true end
+            R.env.InCombatLockdown = function() return true end -- the dispatcher sees the same combat as the probe
+            local a = R.App.AutoSettle()
+            assert(a and a.verdict == "pass", "the fight step passes in combat")
+        end,
+        call = function(R)
+            local rec = R.ns.App.OpenRecord().steps.call
+            local a = rec.attempts[#rec.attempts]
+            seen.wait, seen.first = a.callWait, R.env.CheckThatDB.global.facts[#R.env.CheckThatDB.global.facts]
+            R.env.InCombat = function() return false end
+            R.env.InCombatLockdown = function() return false end -- PLAYER_REGEN_ENABLED: the card refreshes
+            R.App.Begin()
+            seen.after = R.env.CheckThatDB.global.facts[#R.env.CheckThatDB.global.facts]
+            seen.result = R.press("pass")
+        end } } })
+    T.eq(#out.problems, 0, table.concat(out.problems, "; "))
+    T.eq(seen.wait, true, "the call opened in combat and waits")
+    T.eq(seen.first, "[CheckThat] entry.selftest.add=refused: in combat")
+    T.eq(seen.after, "[CheckThat] entry.selftest.add=5", "called again after combat")
+    T.eq(seen.result.verdict, "pass")
+end)
+
 test("a step that asserts its own result line is a problem", function()
     local out = Replay.run(ns, plan({ step("a", { verify = { "assertions" }, assertions = { log("[ct] step a pass") } }) }))
     T.ok(has(out.problems, "asserts the line its own result writes"), "named")
@@ -190,6 +224,17 @@ test("the 1.1 plan replays with no problem, and its state step needs the game's 
     T.ok(#plain.problems > 0, "without the game's answers the state step stays unverified")
 end)
 
+test("the 1.1 probes and captures plan replays: a player step's call, a value kept across a reload (#67, #225)", function()
+    local f = io.open("build/checkthat-1.1-probes-captures.ct", "rb"); local s = f:read("*a"); f:close()
+    local out = Replay.run(ns, s, { hooks = dofile("tests/replay/checkthat-1.1-probes-captures.lua") })
+    T.eq(#out.problems, 0, table.concat(out.problems, "; "))
+    for _, line in ipairs({ "ct1101.combat        pass (auto)", "ct1101.call          pass", "ct1101.reload        pass (auto)", "ct1101.carry         pass (auto)" }) do
+        T.ok(has(out.trace, line), line .. ": " .. table.concat(out.trace, " | "))
+    end
+    local plain = Replay.run(ns, s)
+    T.ok(#plain.problems > 0, "without the game's answers the state steps stay unverified")
+end)
+
 test("the plan's own addon counts as loaded", function()
     local out = Replay.run(ns, otherPlan({ auto("a", { { kind = "state", probe = "addon-loaded", name = "KeepThat", op = "eq", value = true, scope = "attempt", label = "loaded" } }) }))
     T.eq(#out.problems, 0, table.concat(out.problems, "; "))
@@ -234,4 +279,50 @@ test("a check with no literal line is reported, not guessed", function()
     local out = Replay.run(ns, s)
     T.ok(has(out.warnings, "evidence not derived"), table.concat(out.warnings, "; "))
 end)
+
+-- #260: an absence check whose window is exact only because the log is below its cap, with few lines to spare.
+local function capSteps()
+    return { auto("a", { { kind = "log", source = "debug", contains = "x", count = { exactly = 8 }, scope = "attempt", label = "eight" } }),
+        auto("b", { { kind = "log", source = "debug", contains = "x", scope = "attempt", label = "x" },
+            { kind = "log", source = "debug", contains = "boom", absent = true, scope = "attempt", label = "no boom" } }) }
+end
+
+test("a step whose absence window is exact only below a near cap is named fragile", function()
+    local out = Replay.run(ns, otherPlan(capSteps(), 12))
+    T.eq(#out.problems, 0, table.concat(out.problems, "; "))
+    T.ok(has(out.warnings, 'b: fragile log window (debug) for the check "no boom": the window was exact only because the log held 9 of its 12 lines, 3 to spare (margin 10)'), table.concat(out.warnings, "; "))
+    T.ok(not has(out.warnings, "a: fragile"), "a has no absence or upper-count check")
+end)
+
+test("an upper-count check near the cap is named fragile too", function()
+    local steps = capSteps()
+    steps[2].assertions[2] = { kind = "log", source = "debug", contains = "boom", count = { max = 0 }, scope = "attempt", label = "none" }
+    local out = Replay.run(ns, otherPlan(steps, 12))
+    T.ok(has(out.warnings, 'b: fragile log window (debug) for the check "none"'), table.concat(out.warnings, "; "))
+end)
+
+test("a full ring that leaves the window inexact is named fragile", function()
+    local out = Replay.run(ns, otherPlan(capSteps(), 8))
+    T.ok(has(out.warnings, 'b: fragile log window (debug) for the check "no boom": the window was not exact'), table.concat(out.warnings, "; "))
+end)
+
+test("a log far below its cap, or a plan with no capped absence check, warns nothing new", function()
+    local orig = ns.Evidence.NewLines
+    local out = Replay.run(ns, otherPlan(capSteps(), 300))
+    T.eq(ns.Evidence.NewLines, orig, "the replay puts Evidence.NewLines back")
+    T.eq(#out.problems, 0, table.concat(out.problems, "; "))
+    T.ok(not has(out.warnings, "fragile"), table.concat(out.warnings, "; "))
+    for _, name in ipairs({ "build/checkthat-0.20.ct", "build/checkthat-0.21.ct" }) do
+        local f = io.open(name, "rb")
+        if f then
+            local s = f:read("*a"); f:close()
+            T.ok(not has(Replay.run(ns, s).warnings, "fragile"), name)
+        end
+    end
+end)
+
+test("the margin is a tenth of the cap and at least 10 lines", function()
+    T.eq(Replay.margin(12), 10); T.eq(Replay.margin(300), 30); T.eq(Replay.margin(101), 11)
+end)
+
 finish()

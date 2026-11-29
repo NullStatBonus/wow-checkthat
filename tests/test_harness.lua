@@ -230,6 +230,20 @@ test("the table, math, closure and colour helpers follow Blizzard's source", fun
     T.same({ GetClassColor("WARRIOR") }, { 0.78, 0.61, 0.43, "ffc79c6e" }); T.same({ GetClassColor("NOPE") }, { 1, 1, 1, "ffffffff" })
 end)
 
+test("level 7 colours as CTProbe v11 measured: GenerateHexColor ignores alpha, and Forever has RAID_CLASS_COLORS without the game data", function()
+    onClient("era")
+    local c = CreateColor(1, 0, 0.8, 0.2)
+    T.eq(c:GenerateHexColor(), "ffff00cc"); T.eq(c:GenerateHexColorMarkup(), "|cffff00cc"); T.eq(c:GenerateHexColorNoAlpha(), "FF00CC")
+    T.eq(c:WrapTextInColorCode("x"), "|cffff00ccx|r")
+end)
+
+test("level 7 on Forever without the census's game data: RAID_CLASS_COLORS holds the measured colours", function()
+    onClient("forever")
+    local w = RAID_CLASS_COLORS.WARRIOR
+    T.same({ GetClassColor("WARRIOR") }, { 0.77647060155869, 0.60784316062927, 0.42745098471642, "ffc69b6d" })
+    T.eq(w:GenerateHexColor(), "ffc69b6d"); T.eq(type(w.GetRGB), "function"); T.eq(getmetatable(w), nil, "methods copied in, no metatable")
+end)
+
 test("securecall calls a function or a global's name and returns its results; an error goes to the error handler", function()
     local st = onClient()
     H.stub(_G, "CTSecureAdd", function(a, b) return a + b, nil end)

@@ -1,0 +1,261 @@
+ct: 1
+kind: plan
+addon: CheckThat
+title: CheckThat 1.1 hearthstone, combat and carried values
+purpose: feature
+preamble: |-
+  Play any character whose Hearthstone is bound to an inn. Start out of combat. Near the end you fight a weak enemy creature or a training dummy. The first step checks the version, because an older copy gives results that mean nothing. Stop there if it fails. Do not press End run before the last step. Run the plan once on each client.
+handoff: "Type |cff99ccff/ct export|r, then |cff99ccff/reload|r so the game saves the run."
+categories:
+- id: setup
+  title: Set up
+- id: state
+  title: Hearthstone and combat
+- id: carry
+  title: Calls and carried values
+- id: errors
+  title: Lua errors
+logs:
+  facts:
+    global: CheckThatDB
+    path: global.facts
+    format: strings
+    cap: 300
+  debug:
+    global: CheckThatDB
+    path: global.log.entries
+    format: entries
+    cap: 300
+  errors:
+    global: CheckThatDB
+    path: global.errors
+    format: strings
+    quiet: true
+    cap: 100
+requirements:
+  loaded:
+    text: CheckThat is loaded
+    probe: addon-loaded
+    name: CheckThat
+sections:
+- id: s1
+  title: Set up
+  requires:
+  - loaded
+  steps:
+  - id: ct1101.version
+    category: setup
+    title: Check the CheckThat version
+    action:
+      kind: copy-slash
+      text: /ct version
+    expect: Chat shows the CheckThat version, 1.1.0 or newer. The card records the result by itself. If the step fails, stop and copy CheckThat 1.1.0 into the game again.
+    verify:
+    - assertions
+    auto: true
+    timeout: 180
+    assertions:
+    - kind: fact
+      source: facts
+      addon: CheckThat
+      key: version
+      op: ge
+      value: 10100
+      label: CheckThat is 1.1.0 or newer
+    notes: The fact is major*10000 + minor*100 + patch, so 1.1.0 is 10100.
+  - id: ct1101.debug
+    category: setup
+    title: Turn debug recording on
+    action:
+      kind: copy-slash
+      text: /ct debug on
+    expect: Chat says "Debug recording is on." The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: log
+      source: debug
+      equals: '[ct] debug on'
+      label: Debug recording turned on
+- id: s2
+  title: Hearthstone
+  requires:
+  - loaded
+  steps:
+  - id: ct1101.state
+    category: state
+    title: Your Hearthstone's place, out of combat
+    action:
+      kind: manual
+      text: Stay out of combat and wait. CheckThat records the result by itself.
+    expect: The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 30
+    assertions:
+    - kind: state
+      probe: bind-location
+      op: type
+      value: string
+      label: Your Hearthstone is bound to a place
+    - kind: state
+      probe: in-combat
+      op: eq
+      value: false
+      label: You are out of combat
+    - kind: state
+      probe: in-combat
+      op: eq
+      value: true
+      diagnostic: true
+      label: A combat check that does not pass
+    notes: >-
+      bind-location reads GetBindLocation, in-combat reads InCombatLockdown. The diagnostic must not pass: the reviewer expects its outcome to be fail with rule "in-combat eq true" and observed "false", which proves the probe reads false and not unknown. bind-location is checked by type, so it passes in any client language; the reviewer compares the observed place of a failed run with the Hearthstone tooltip.
+- id: s3
+  title: Calls and carried values
+  requires:
+  - loaded
+  steps:
+  - id: ct1101.call
+    category: carry
+    title: A call on a step you judge
+    action:
+      kind: manual
+      text: Look at the checks on the card. When both are met, select Pass.
+    expect: Both checks are met as soon as the step opens. Pass records a pass.
+    verify:
+    - player
+    - assertions
+    call:
+      addon: CheckThat
+      entry: selftest.add
+      args:
+      - 2
+      - 3
+    assertions:
+    - kind: fact
+      source: facts
+      addon: CheckThat
+      key: entry.selftest.add
+      op: eq
+      value: 5
+      label: The entry answered 5
+    - kind: log
+      source: facts
+      pattern: '^%[CheckThat%] entry%.selftest%.add=(%d+)$'
+      capture: sum
+      label: The answer is kept for a later step
+    notes: >-
+      Not auto: the call runs when the step opens, and the fact is judged with the player's Pass (#225). The debug log has "[ct] step ct1101.call pass evidence matched" and "[ct] step ct1101.call captured sum=5"; the attempt holds captures.sum = "5".
+  - id: ct1101.export
+    category: carry
+    title: Keep the run's id
+    action:
+      kind: copy-slash
+      text: /ct export
+    expect: A box shows a string that starts with !CT1!. Close the box. The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 90
+    assertions:
+    - kind: log
+      source: debug
+      pattern: '^%[ct%] run exported (%S+)$'
+      capture: runid
+      label: The results were exported, and the run's id is kept
+  - id: ct1101.reload
+    category: carry
+    title: The same run after a reload
+    action:
+      kind: reload
+      text: Press Run to reload the game.
+    expect: After the reload the card moves on by itself within a minute.
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    reload: after_action
+    assertions:
+    - kind: log
+      source: debug
+      equals: '[ct] resumed run {runid} after load'
+      label: The run with the kept id resumed
+    notes: The id comes from ct1101.export, so this also proves a kept value survives a reload. The debug log has "[ct] step ct1101.export captured runid=CheckThat-...".
+  - id: ct1101.carry
+    category: carry
+    title: A value from an earlier step
+    action:
+      kind: manual
+      text: Wait. CheckThat records the result by itself.
+    expect: The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 30
+    call:
+      addon: CheckThat
+      entry: selftest.add
+      args:
+      - 1
+      - 4
+    assertions:
+    - kind: fact
+      source: facts
+      addon: CheckThat
+      key: entry.selftest.add
+      op: eq
+      value: '{sum}'
+      label: A second call gives the answer the earlier step kept
+    notes: The value {sum} is 5, kept by ct1101.call before the reload. A failed outcome shows the filled rule "fact [CheckThat] entry.selftest.add eq 5".
+- id: s4
+  title: Combat
+  requires:
+  - loaded
+  steps:
+  - id: ct1101.combat
+    category: state
+    title: A check while you fight
+    action:
+      kind: manual
+      text:
+      - Attack a weak enemy creature or a training dummy.
+      - Stay in combat until the card records the result.
+    expect: The card records the result by itself while you fight. Then leave combat.
+    verify:
+    - assertions
+    auto: true
+    timeout: 180
+    assertions:
+    - kind: state
+      probe: in-combat
+      op: eq
+      value: true
+      label: You are in combat
+    notes: The probe is not protected, so the card reads it in combat. The card's Run button is hidden in combat, and this step needs none. It comes last before the Lua error step, so no step with a call opens while the tester still fights.
+- id: s5
+  title: Lua errors
+  requires:
+  - loaded
+  steps:
+  - id: ct1101.noerror
+    category: errors
+    title: No Lua error in this run
+    action:
+      kind: manual
+      text: Wait. CheckThat records the result by itself.
+    expect: No Lua error window appeared during the run. The card records the result by itself after 10 seconds.
+    verify:
+    - assertions
+    auto: true
+    timeout: 10
+    assertions:
+    - kind: log
+      source: errors
+      pattern: .
+      absent: true
+      scope: run
+      label: No Lua error since the run started

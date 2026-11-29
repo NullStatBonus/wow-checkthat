@@ -1,5 +1,5 @@
 -- The offline entry runner (tools/entry_runner.lua) against the fixture addon. Issue 94.
-local ns, test, T, finish = dofile("tests/harness.lua")()
+local ns, test, T, finish, H = dofile("tests/harness.lua")()
 local Runner = dofile("tools/entry_runner.lua")
 
 local function same(a, b) T.same(a, b, "lists") end
@@ -892,6 +892,70 @@ test("ctx.ok and ctx.raises fail with what was wrong, and ctx.raises returns the
     T.eq(ok4, true); T.ok(tostring(got):find("in combat", 1, true), tostring(got))
 end)
 
+-- #309: ctx.mock replaces a mock's answers while the test runs.
+test("ctx.mock changes a mock's answers from the next call, for a capture too, and across a reload", function()
+    local seen = {}
+    local r = tested(function(ctx)
+        local captured = GetMoney -- a capture of the mock in place keeps working and sees the new answers
+        seen.before = ctx.ns.Money()
+        ctx.mock("GetMoney", { returns = { 990000 } })
+        seen.after, seen.captured = ctx.ns.Money(), captured()
+        seen.calls = ctx.mockCalls("GetMoney")
+        ctx.mock("GetMoney", { { args = { "x" }, returns = { 1 } }, { returns = { 2 } } })
+        seen.list = { GetMoney("x"), GetMoney() }
+        ctx.reload()
+        seen.reloaded, seen.calls2 = ctx.ns.Money(), ctx.mockCalls("GetMoney")
+    end, { mocks = { GetMoney = { returns = { 5 } } } })
+    T.ok(r.ok, tostring(r.steps[1] and r.steps[1].detail))
+    same(seen, { before = 5, after = 990000, captured = 990000, calls = 3, list = { 1, 2 }, reloaded = 2, calls2 = 6 })
+end)
+
+test("ctx.mock mocks a name not mocked before and reads a recording", function()
+    local seen = {}
+    local r = tested(function(ctx)
+        ctx.mock("GetMoney", { returns = { 7 } })
+        seen.money = ctx.ns.Money()
+        ctx.mock("GetItemInfo", { { recording = "GetItemInfo(6948)" } })
+        seen.item = GetItemInfo(6948)
+    end)
+    T.ok(r.ok, tostring(r.steps[1] and r.steps[1].detail))
+    same(seen, { money = 7, item = "Hearthstone" })
+end)
+
+test("the uncached item gate goes over a mock ctx.mock sets", function()
+    local seen = {}
+    local r = tested(function(ctx)
+        ctx.mock("GetItemInfo", { returns = { "Hearthstone" } })
+        seen.first = GetItemInfo(6948) or "none"
+        ctx.advance(0)
+        seen.after = GetItemInfo(6948)
+    end, { uncachedItems = { 6948 } })
+    T.ok(r.ok, tostring(r.steps[1] and r.steps[1].detail))
+    same(seen, { first = "none", after = "Hearthstone" })
+end)
+
+test("ctx.mock raises for a name off the allow list, one the client lacks, and a bad shape", function()
+    local errs = {}
+    local r = tested(function(ctx)
+        errs.unlisted = ctx.raises(function() ctx.mock("CreateFrame", { returns = {} }) end)
+        errs.absent = ctx.raises(function() ctx.mock("NoSuchGameCall", { returns = { 1 } }) end)
+        errs.shape = ctx.raises(function() ctx.mock("GetMoney", 5) end)
+        errs.key = ctx.raises(function() ctx.mock("GetMoney", { retruns = { 1 } }) end)
+        errs.mixed = ctx.raises(function() ctx.mock("GetItemInfo", { recording = "GetItemInfo(6948)", returns = { 1 } }) end)
+        errs.norec = ctx.raises(function() ctx.mock("GetItemInfo", { recording = "GetItemInfo(1)" }) end)
+        errs.name = ctx.raises(function() ctx.mock(nil, {}) end)
+    end)
+    T.ok(r.ok, tostring(r.steps[1] and r.steps[1].detail))
+    local function has(k, text) T.ok(tostring(errs[k]):find(text, 1, true), k .. ": " .. tostring(errs[k])) end
+    has("unlisted", "ctx.mock: mock CreateFrame is not on the allow list")
+    has("absent", "ctx.mock: mock NoSuchGameCall: the era client has no such function")
+    has("shape", "ctx.mock: the answers of GetMoney are a table")
+    has("key", "unknown key retruns")
+    has("mixed", "a recording cannot be combined with args or returns")
+    has("norec", "no recording GetItemInfo(1) for the era client")
+    has("name", "the first value is the function's name")
+end)
+
 test("a hooks table from ct test needs the named function, and a plan block still needs its hooks file", function()
     local r = Runner.run({ toc = TESTED, level = Runner.LEVEL, steps = { { hook = "nope" } } }, { hooks = { t = function() end }, hooksFile = "x/test_a.lua" })
     T.eq(r.ok, false); T.ok(r.steps[1].detail:find("hook nope is not in x/test_a.lua", 1, true), r.steps[1].detail)
@@ -1182,13 +1246,16 @@ test("level 7: UnregisterAllEvents, RegisterAllEvents and IsEventRegistered foll
         f:UnregisterAllEvents()
         ctx.fire("PLAYER_MONEY")
         local c = f:IsEventRegistered("PLAYER_MONEY")
-        f:RegisterAllEvents()
+        local nAll = select("#", f:RegisterAllEvents()) -- returns nothing (measured)
         ctx.fire("PLAYER_MONEY")
         f:UnregisterEvent("PLAYER_MONEY") -- does not stop an all-events frame
         ctx.fire("PLAYER_MONEY")
-        return a1, a2, a3, b, c, n, f:IsEventRegistered("BAG_UPDATE")
+        -- measured (CTProbe v11, Era 1.15.9 and Forever 1.60.1): IsEventRegistered answers false for an event the frame gets only
+        -- through RegisterAllEvents, and for a name that is no event, without an error
+        return a1, a2, a3, b, c, n, nAll, f:IsEventRegistered("BAG_UPDATE"), f:IsEventRegistered("PLAYER_LOGIN"), f:IsEventRegistered("CTPROBE_NOT_AN_EVENT")
     end
-    T.eq(returned(7, events), "returned [true, player, target, false, false, 2, true]")
+    T.eq(returned(7, events), "returned [true, player, target, false, false, 2, 0, false, false, false]")
+    T.eq(returned(7, events, "tests/fixtures/MockAddon/MockAddon_Camelot.toc"), "returned [true, player, target, false, false, 2, 0, false, false, false]")
     local function old(ctx)
         local n = 0
         local f = CreateFrame("Frame")
@@ -1269,18 +1336,21 @@ local META_TOC = "tests/fixtures/MockAddon/Meta.toc"
 test("level 7: C_AddOns answers from the addon's TOC and knows when it and CheckThat are loaded", function()
     local function meta(ctx)
         local A = C_AddOns
-        local bad = select(2, pcall(A.GetAddOnMetadata, "NoSuchAddon", "Title"))
+        local bad = { n = select("#", A.GetAddOnMetadata("NoSuchAddon", "Title")), A.GetAddOnMetadata("NoSuchAddon", "Title") } -- one nil, no error (measured)
         return A.GetAddOnMetadata("MockAddon", "Title"), A.GetAddOnMetadata("mockaddon", "VERSION"), A.GetAddOnMetadata("MockAddon", "x-website"),
             A.GetAddOnMetadata("MockAddon", "Interface"), A.GetAddOnMetadata("MockAddon", "Author"), A.GetAddOnMetadata("CheckThat", "Title"),
             table.concat({ tostring(ctx.ns.atFile[1]), tostring(ctx.ns.atFile[2]), tostring(ctx.ns.atLoaded[1]), tostring(ctx.ns.atLoaded[2]) }, "/"),
-            table.concat({ A.IsAddOnLoaded("CheckThat") and "ct" or "no", A.IsAddOnLoaded("NoSuchAddon") and "x" or "none" }, "/"), tostring(bad):match("Invalid AddOn name") ~= nil
+            table.concat({ A.IsAddOnLoaded("CheckThat") and "ct" or "no", A.IsAddOnLoaded("NoSuchAddon") and "x" or "none" }, "/"), bad.n .. "/" .. tostring(bad[1]),
+            -- measured: keys ignore case, and Interface reads nil though the TOC has the line
+            A.GetAddOnMetadata("MockAddon", "TITLE"), A.GetAddOnMetadata("MockAddon", "X-WEBSITE"), A.GetAddOnMetadata("MockAddon", "IconTexture")
     end
-    T.eq(returned(7, meta, META_TOC), "returned [MockAddon meta, 1.2.3, https://example.invalid/meta, nil, Fixture, CheckThat, true/false/true/true, ct/none, true]")
+    T.eq(returned(7, meta, META_TOC), "returned [MockAddon meta, 1.2.3, https://example.invalid/meta, nil, Fixture, CheckThat, true/false/true/true, ct/none, 1/nil, "
+        .. "MockAddon meta, https://example.invalid/meta, nil]")
     local function late(ctx) return table.concat({ tostring(ctx.ns.checkThatAtFile[1]), tostring(ctx.ns.checkThatAtLogin[1]) }, "/") end
     T.eq(returned(7, late, META_TOC, { checkThat = "late" }), "returned [false/true]")
     T.eq(returned(7, function(ctx)
-        return (C_AddOns.IsAddOnLoaded("CheckThat")), (pcall(C_AddOns.GetAddOnMetadata, "CheckThat", "Title"))
-    end, META_TOC, { checkThat = "missing" }), "returned [false, false]")
+        return (C_AddOns.IsAddOnLoaded("CheckThat")), (pcall(C_AddOns.GetAddOnMetadata, "CheckThat", "Title")), C_AddOns.GetAddOnMetadata("CheckThat", "Title")
+    end, META_TOC, { checkThat = "missing" }), "returned [false, true, nil]")
     T.eq(returned(6, function(ctx) return C_AddOns.GetAddOnMetadata("MockAddon", "Title"), #ctx.ns.atFile end, META_TOC), "returned [nil, 0]", "level 6: the stub answers nothing")
 end)
 
@@ -1454,23 +1524,28 @@ test("level 7: SetAttribute runs OnAttributeChanged, and state and attribute dri
         f:SetScript("OnAttributeChanged", function(_, name, value) log[#log + 1] = name .. "=" .. tostring(value) end)
         f:SetAttribute("Foo", 1); f:SetAttribute("foo", 1)
         local foo = f:GetAttribute("FOO")
-        local mods = {}
+        -- Measured (CTProbe v11, Era 1.15.9 and Forever 1.60.1): the drivers change after the event, in the same frame, so in the same
+        -- ctx.combat or ctx.modifier call; the handler still sees the old state, the driver sees the lockdown.
+        local mods, order = {}, {}
         local m = CreateFrame("Frame"); m:RegisterEvent("MODIFIER_STATE_CHANGED")
-        m:SetScript("OnEvent", function(_, _, key, down) mods[#mods + 1] = key .. down end)
+        m:SetScript("OnEvent", function(_, _, key, down, extra) mods[#mods + 1] = key .. down .. ":" .. tostring(f:GetAttribute("mode")) .. ":" .. tostring(extra) end)
+        local c = CreateFrame("Frame"); c:RegisterEvent("PLAYER_REGEN_DISABLED"); c:RegisterEvent("PLAYER_REGEN_ENABLED")
+        c:SetScript("OnEvent", function(_, ev) order[#order + 1] = ev .. ":" .. tostring(f:IsShown()) end)
         RegisterStateDriver(f, "visibility", "[combat] hide; show")
         RegisterAttributeDriver(f, "mode", "[mod:shift/ctrl] 1; [stealth] stealth; 2")
         RegisterStateDriver(f, "page", "[nocombat,nomod] calm; busy")
+        RegisterStateDriver(f, "side", "[mod:rshift] right; [mod:lshift] left; none")
+        local hidAt
+        f:HookScript("OnHide", function() hidAt = InCombatLockdown() end)
         local at0 = table.concat({ tostring(f:IsShown()), tostring(f:GetAttribute("mode")), type(f:GetAttribute("mode")), f:GetAttribute("state-page") }, "/")
         ctx.combat(true)
-        local sameFrame = tostring(f:IsShown()) -- the manager resolves on its next frame
-        ctx.advance(1 / 32)
-        local inCombat = tostring(f:IsShown()) .. "/" .. f:GetAttribute("state-page") .. "/" .. tostring(f:GetAttribute("statehidden"))
-        ctx.combat(false); ctx.advance(1 / 32)
+        local inCombat = tostring(f:IsShown()) .. "/" .. f:GetAttribute("state-page") .. "/" .. tostring(f:GetAttribute("statehidden")) .. "/" .. tostring(hidAt)
+        ctx.combat(false)
+        local sameFrame = tostring(f:IsShown()) .. "/" .. table.concat(order, ",")
         ctx.modifier("shift", true); ctx.modifier("shift", true)
         local shiftNow = IsShiftKeyDown()
-        ctx.advance(1 / 32)
-        local shifted = tostring(f:GetAttribute("mode"))
-        ctx.modifier("shift", false); ctx.advance(1 / 32)
+        local shifted = tostring(f:GetAttribute("mode")) .. "/" .. f:GetAttribute("state-side")
+        ctx.modifier("shift", false)
         f:Hide() -- a script hides it; the visibility driver shows it again within 0.2 seconds
         ctx.advance(0.25)
         local reshown = tostring(f:IsShown())
@@ -1479,8 +1554,12 @@ test("level 7: SetAttribute runs OnAttributeChanged, and state and attribute dri
         local kept = f:GetAttribute("state-page")
         return #log, foo, at0, sameFrame, inCombat, shiftNow, shifted, table.concat(mods, ","), reshown, kept, SecureCmdOptionParse("[unknown] a; b")
     end
+    local want = "^returned %[%d+, 1, true/2/number/calm, true/PLAYER_REGEN_DISABLED:true,PLAYER_REGEN_ENABLED:false, false/busy/true/true, true, 1/left, "
+        .. "LSHIFT1:2:nil,LSHIFT0:1:nil, true, calm, b%]$"
     local got = returned(7, drivers)
-    T.ok(got:find("^returned %[%d+, 1, true/2/number/calm, true, false/busy/true, true, 1, LSHIFT1,LSHIFT0, true, calm, b%]$"), got)
+    T.ok(got:find(want), got)
+    got = returned(7, drivers, CAMELOT_TOC)
+    T.ok(got:find(want), got)
     T.eq(returned(6, function(ctx)
         local f = CreateFrame("Frame")
         local changed = 0
@@ -1562,10 +1641,10 @@ test("level 7: tooltip lines fill TextLeftN and TextRightN, ClearLines hides the
         local r, g, b = GameTooltipTextLeft2:GetTextColor()
         local rr = select(1, GameTooltipTextRight3:GetTextColor())
         local lines = table.concat({ GameTooltip:NumLines(), GameTooltipTextLeft1:GetText(), GameTooltipTextLeft2:GetText(), GameTooltipTextLeft3:GetText(),
-            GameTooltipTextRight3:GetText(), "[" .. GameTooltipTextRight2:GetText() .. "]", tostring(GameTooltipTextRight2:IsShown()), r .. "," .. g .. "," .. b, rr,
+            GameTooltipTextRight3:GetText(), tostring(GameTooltipTextRight2:GetText()), tostring(GameTooltipTextRight2:IsShown()), r .. "," .. g .. "," .. b, rr,
             tostring(GameTooltip.TextLeft1 == GameTooltipTextLeft1) }, "/")
         GameTooltip:ClearLines()
-        local cl = table.concat({ GameTooltip:NumLines(), tostring(GameTooltipTextLeft1:IsShown()), GameTooltipTextLeft1:GetText() }, "/")
+        local cl = table.concat({ GameTooltip:NumLines(), tostring(GameTooltipTextLeft1:IsShown()), tostring(GameTooltipTextLeft1:GetText()) }, "/")
         GameTooltip:SetItemByID(6948)
         local name, link = GameTooltip:GetItem()
         GameTooltip:Hide()
@@ -1578,8 +1657,13 @@ test("level 7: tooltip lines fill TextLeftN and TextRightN, ClearLines hides the
     local mocks = { GetItemInfo = { returns = { "Hearthstone", "|Hitem:6948|h[Hearthstone]|h" } } }
     local ok, detail = hookWith({ mocks = mocks }, tip)
     T.ok(ok, detail)
-    T.eq(detail, "returned [3/Title/plain/L/R/[]/false/1,0.82,0/1/true, 0/false/Title, Hearthstone, |Hitem:6948|h[Hearthstone]|h, nil/0, line 10, 5]")
-    T.eq(returned(7, function() return rawget(_G, "GameTooltipTextLeft3") == nil, GameTooltipTextLeft2 ~= nil end, CAMELOT_TOC), "returned [true, true]",
+    -- ClearLines clears the text, and OnTooltipCleared runs for ClearLines and Hide, which clear lines (measured); not for SetOwner and
+    -- SetText on an empty tooltip, nor for SetItemByID after ClearLines
+    T.eq(detail, "returned [3/Title/plain/L/R/nil/false/1,0.81960791349411,0/1/true, 0/false/nil, Hearthstone, |Hitem:6948|h[Hearthstone]|h, nil/0, line 10, 2]")
+    T.eq(returned(7, function()
+        GameTooltip:SetOwner(UIParent, "ANCHOR_NONE"); GameTooltip:AddLine("plain")
+        return rawget(_G, "GameTooltipTextLeft3") == nil, GameTooltipTextLeft2 ~= nil, (select(2, GameTooltipTextLeft1:GetTextColor()))
+    end, CAMELOT_TOC), "returned [true, true, 0.82352942228317]",
         "Forever's template has two pairs; the third comes with a third line")
     T.eq(returned(6, function()
         local n = 0
@@ -1632,8 +1716,8 @@ test("level 7: ChatFrame1 is not counted as the addon's frame, and its registrat
         ctx.fire("CHAT_MSG_WHISPER", "gone", unpack(a))
         return n0, n1, reg, after, table.concat(ctx.said(), ","), ChatFrame1:IsEventRegistered("CHAT_MSG_ADDON")
     end
-    T.eq(returned(7, chat), "returned [0, 1, true, false, hi,again, false]")
-    T.eq(returned(7, chat, CAMELOT_TOC), "returned [0, 1, true, false, hi,again, false]")
+    T.eq(returned(7, chat), "returned [0, 1, true, false,  whispers: hi, whispers: again, false]", "a whisper with no sender (#310)")
+    T.eq(returned(7, chat, CAMELOT_TOC), "returned [0, 1, true, false,  whispers: hi, whispers: again, false]")
     local a = {}; for i = 1, 16 do a[i] = "" end; a[15] = false
     local r = Runner.run({ toc = HOOK_TOC, level = 7, steps = { { event = { name = "CHAT_MSG_WHISPER", args = { "hi", unpack(a) } } } } })
     T.ok(not r.ok and r.steps[1].detail:find("no frame registered CHAT_MSG_WHISPER", 1, true), tostring(r.steps[1].detail))
@@ -1665,7 +1749,7 @@ test("level 7: ContinueOnItemLoad on an item with no id raises the client's Usag
         .. "Usage: NonEmptyItem:ContinueWithCancelOnItemLoad(callbackFunction): invalid callbackFunction]")
 end)
 
-test("level 7: item data asked for inside an advance comes in at the next frame of that advance", function()
+test("level 7: item data asked for inside an advance comes in before the clock moves, in the frame that asked", function()
     local ok, detail = hookWith({ uncachedItems = { 6948 }, mocks = { GetItemInfo = { returns = { "Hearthstone" } } } }, function(ctx)
         local got, eventAt
         local f = CreateFrame("Frame"); f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
@@ -1673,9 +1757,242 @@ test("level 7: item data asked for inside an advance comes in at the next frame 
         C_Timer.After(0.1, function() got = tostring((GetItemInfo(6948))) end)
         C_Timer.After(0.5, function() got = got .. "/" .. tostring((GetItemInfo(6948))) end)
         ctx.advance(1)
-        return got, eventAt > 1.1 and eventAt < 1.2
+        return got, eventAt
     end)
-    T.ok(ok, detail); T.eq(detail, "returned [nil/Hearthstone, true]")
+    -- the timer at 1.1 asked; the event reads GetTime 1.1 too (measured: 1 to 3 ms later, GetTime unchanged)
+    T.ok(ok, detail); T.eq(detail, "returned [nil/Hearthstone, 1.1]")
+    ok, detail = hookWith({ uncachedItems = { 6948 }, mocks = { GetItemInfo = { returns = { "Hearthstone" } } } }, function(ctx)
+        local askedAt, eventAt, updates, seenIn
+        local f = CreateFrame("Frame"); f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+        f:SetScript("OnEvent", function() eventAt = GetTime(); seenIn = updates end)
+        f:SetScript("OnUpdate", function()
+            updates = (updates or 0) + 1
+            if updates == 3 then askedAt = GetTime(); GetItemInfo(6948) end
+        end)
+        ctx.advance(0.25)
+        return askedAt == eventAt, seenIn
+    end)
+    T.ok(ok, detail); T.eq(detail, "returned [true, 3]", "an OnUpdate that asked: the event comes before the next frame, at the same GetTime")
+end)
+
+
+-- Measured with CTProbe v11 on Era 1.15.9 and Forever 1.60.1 (#298): the answers below are the game's.
+test("level 7: a scanning tooltip clears, shows and reads its text as CTProbe v11 measured", function()
+    local function scan(ctx)
+        local tip = CreateFrame("GameTooltip", "CTProbeScanTip", nil, "GameTooltipTemplate")
+        local cleared, steps = 0, {}
+        local function regions(side) local n = 0; while rawget(_G, "CTProbeScanTipText" .. side .. (n + 1)) do n = n + 1 end; return n end
+        local before = regions("Left") .. "/" .. regions("Right")
+        tip:HookScript("OnTooltipCleared", function() cleared = cleared + 1 end)
+        local L1, L2, R2, R3 = CTProbeScanTipTextLeft1, CTProbeScanTipTextLeft2, CTProbeScanTipTextRight2, CTProbeScanTipTextRight3
+        local defaultColor = table.concat({ L1:GetTextColor() }, ",")
+        local function step(fn, ...)
+            local was = cleared
+            fn(tip, ...)
+            steps[#steps + 1] = (cleared - was) .. (tip:IsShown() and "s" or "h")
+        end
+        step(tip.SetOwner, WorldFrame, "ANCHOR_NONE"); step(tip.SetText, "one"); step(tip.AddLine, "two")
+        local addColor = table.concat({ L2:GetTextColor() }, ",")
+        local right2 = tostring(R2:GetText()) .. "/" .. tostring(R2:IsShown())
+        step(tip.AddDoubleLine, "left", "right"); step(tip.ClearLines)
+        local afterClear = tostring(L1:GetText())
+        step(tip.AddLine, "a"); step(tip.AddLine, "b"); step(tip.AddLine, "c")
+        R3 = CTProbeScanTipTextRight3
+        local right3 = tostring(R3:GetText()) .. "/" .. tostring(R3:IsShown())
+        step(tip.Show); step(tip.Hide)
+        local afterHide = tostring(L1:GetText())
+        step(tip.SetOwner, WorldFrame, "ANCHOR_NONE"); step(tip.SetText, "three"); step(tip.SetOwner, WorldFrame, "ANCHOR_NONE")
+        step(tip.SetHyperlink, "item:6948"); step(tip.SetItemByID, 6948)
+        tip:ClearLines(); tip:Hide(); tip:SetOwner(WorldFrame, "ANCHOR_NONE")
+        local stale = tip:GetItem()
+        step(tip.SetHyperlink, "|cffffffff|Hitem:6948::::::::::::::::|h[CTProbe Renamed]|h|r")
+        local renamed = tip:GetItem()
+        step(tip.Hide)
+        return before, defaultColor, addColor, right2, afterClear, right3, afterHide, tostring(stale), renamed, table.concat(steps, " ")
+    end
+    -- the measured steps: OnTooltipCleared count and IsShown after SetOwner, SetText, AddLine, AddDoubleLine, ClearLines, three
+    -- AddLine, Show, Hide, SetOwner, SetText, SetOwner with lines, SetHyperlink, SetItemByID, SetHyperlink (renamed link), Hide
+    local steps = "0h 0s 0s 0s 1s 0s 0s 0s 0s 1h 0h 0s 1s 0s 1s 0s 1h"
+    local link = "|Hitem:6948|h[Hearthstone]|h"
+    local ok, detail = hookWith({ mocks = { GetItemInfo = { returns = { "Hearthstone", link } } } }, scan)
+    T.ok(ok, detail)
+    T.eq(detail, "returned [8/8, 1,1,1,1, 1,0.81960791349411,0,1, nil/false, nil, nil/false, nil, nil, Hearthstone, " .. steps .. "]")
+    ok, detail = hookWith({ toc = CAMELOT_TOC, mocks = { ["C_Item.GetItemInfo"] = { returns = { "Hearthstone", link } } } }, scan)
+    T.ok(ok, detail)
+    T.eq(detail, "returned [2/2, 1,1,1,1, 1,0.82352942228317,0,1, nil/false, nil, nil/false, nil, nil, Hearthstone, " .. steps .. "]")
+end)
+
+test("level 7: Click runs OnClick on a hidden button and on one with a hidden parent, as on a visible one", function()
+    local function clicks()
+        local out = {}
+        local function try(setup)
+            local parent = CreateFrame("Frame")
+            local b = CreateFrame("Button", nil, parent)
+            local got = "no"
+            b:SetScript("OnClick", function(_, button, down) got = tostring(button) .. ":" .. tostring(down) end)
+            setup(parent, b)
+            b:Click()
+            out[#out + 1] = got .. ":" .. tostring(b:IsShown()) .. ":" .. tostring(b:IsVisible())
+        end
+        try(function() end); try(function(_, b) b:Hide() end); try(function(p) p:Hide() end)
+        return table.concat(out, ",")
+    end
+    local want = "returned [LeftButton:false:true:true,LeftButton:false:false:false,LeftButton:false:true:false]"
+    T.eq(returned(7, clicks), want)
+    T.eq(returned(7, clicks, CAMELOT_TOC), want)
+end)
+
+test("level 7: a new frame's defaults and a new font string's text and colour", function()
+    local function defaults()
+        local out = {}
+        for _, kind in ipairs({ "Frame", "Button", "CheckButton", "Slider", "StatusBar" }) do
+            local f = CreateFrame(kind)
+            out[#out + 1] = table.concat({ f:GetAlpha(), f:GetScale(), f:GetID(), tostring(f:IsShown()), tostring(f.GetChecked and f:GetChecked()),
+                tostring(f.GetValue and f:GetValue()) }, "/")
+        end
+        local fs = CreateFrame("Frame"):CreateFontString()
+        return table.concat(out, ","), tostring(fs:GetText()), table.concat({ fs:GetTextColor() }, ",")
+    end
+    -- GetChecked and GetValue are nil where the widget type lacks them
+    local want = "returned [1/1/0/true/nil/nil,1/1/0/true/nil/nil,1/1/0/true/false/nil,1/1/0/true/nil/0,1/1/0/true/nil/0, nil, 1,1,1,1]"
+    T.eq(returned(7, defaults), want)
+    T.eq(returned(7, defaults, CAMELOT_TOC), want)
+end)
+
+test("level 7: each way of asking for item data fires the event the game fires, and ContinueOnItemLoad calls back first", function()
+    local function ask(ctx, how, id)
+        local seen = {}
+        local f = CreateFrame("Frame")
+        f:RegisterEvent("GET_ITEM_INFO_RECEIVED"); f:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+        f:SetScript("OnEvent", function(_, ev, got, success, extra) if got == id then seen[#seen + 1] = ev .. ":" .. tostring(success) .. ":" .. tostring(extra) end end)
+        local info = rawget(_G, "GetItemInfo") or C_Item.GetItemInfo
+        if how == "info" then info(id)
+        elseif how == "request" then C_Item.RequestLoadItemDataByID(id)
+        else Item:CreateFromItemID(id):ContinueOnItemLoad(function() seen[#seen + 1] = "callback" end) end
+        ctx.advance(0)
+        f:UnregisterAllEvents()
+        return how .. "=" .. table.concat(seen, ",")
+    end
+    local function ways(ctx)
+        return ask(ctx, "info", 7), ask(ctx, "info", 7), ask(ctx, "request", 8), ask(ctx, "request", 8), ask(ctx, "continue", 9)
+    end
+    local want = "returned [info=GET_ITEM_INFO_RECEIVED:true:nil, info=, request=ITEM_DATA_LOAD_RESULT:true:nil, request=ITEM_DATA_LOAD_RESULT:true:nil, "
+        .. "continue=callback,ITEM_DATA_LOAD_RESULT:true:nil]"
+    local ok, detail = hookWith({ uncachedItems = { 7, 8, 9 }, mocks = { GetItemInfo = { returns = { "Thing" } } } }, ways)
+    T.ok(ok, detail); T.eq(detail, want, "Era: the second info call has data, so nothing fires")
+    ok, detail = hookWith({ toc = CAMELOT_TOC, uncachedItems = { 7, 8, 9 }, mocks = { ["C_Item.GetItemInfo"] = { returns = { "Thing" } } } }, ways)
+    T.ok(ok, detail); T.eq(detail, want, "Forever")
+end)
+
+test("level 7: ChatFrame1 adds the line Blizzard's chat handler builds: the sender's link, the flag, the channel (#310)", function()
+    local function chat(ctx)
+        local function fire(ev, text, sender, a)
+            local args = { sender, "", "", "", "", 0, 0, "", 0, 7, nil, 0, false, false, false, false }
+            for i, v in pairs(a or {}) do args[i] = v end
+            ctx.fire(ev, text, unpack(args, 1, ctx.client == "forever" and 17 or 16))
+        end
+        fire("CHAT_MSG_SAY", "hello", "Bob-Realm") -- the player's realm is Realm
+        fire("CHAT_MSG_WHISPER", "psst 100%", "Ann-Far", { [5] = "AFK" })
+        fire("CHAT_MSG_GUILD", "gg", "Cy-Far")
+        fire("CHAT_MSG_SYSTEM", "You are now away.", "")
+        fire("CHAT_MSG_CHANNEL", "wts", "Dee-Realm", { [3] = "2. Trade - City", [7] = 2 })
+        fire("CHAT_MSG_EMOTE", "waves", "Bob-Realm")
+        fire("CHAT_MSG_WHISPER", "gm here", "Gm", { [5] = "GM" })
+        fire("CHAT_MSG_YELL", "a     b", "Bob-Realm")
+        return table.concat(ctx.said(), "\n")
+    end
+    local want = table.concat({
+        "returned [|Hplayer:Bob-Realm:7:SAY:|h[Bob]|h says: hello",
+        "<AFK>|Hplayer:Ann-Far:7:WHISPER:ANN-FAR|h[Ann-Far]|h whispers: psst 100%",
+        "|Hchannel:GUILD|h[Guild]|h |Hplayer:Cy-Far:7:GUILD:|h[Cy]|h: gg",
+        "You are now away.",
+        "|Hchannel:channel:2|h[2. Trade - City]|h |Hplayer:Dee-Realm:7:CHANNEL:2|h[Dee]|h: wts",
+        "|Hplayer:Bob-Realm:7:EMOTE:|hBob|h waves",
+        "|Hplayer:Bob-Realm:7:YELL:|h[Bob]|h yells: a    b]" }, "\n")
+    T.eq(returned(7, chat), want)
+    T.eq(returned(7, chat, CAMELOT_TOC), (want:gsub("<AFK>", "<Away>")), "Forever's CHAT_FLAG_AFK is <Away>")
+end)
+
+test("level 7: a failed item load reaches ContinueOnItemLoad: Era drops the callback, Forever calls it with false (#310)", function()
+    local function load(ctx)
+        local got = {}
+        local f = CreateFrame("Frame"); f:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+        f:SetScript("OnEvent", function(_, _, id, ok) got[#got + 1] = "frame:" .. id .. ":" .. tostring(ok) end)
+        Item:CreateFromItemID(6948):ContinueOnItemLoad(function(...) got[#got + 1] = "cb:" .. select("#", ...) .. ":" .. tostring(select(2, ...)) end)
+        ctx.fire("ITEM_DATA_LOAD_RESULT", 6948, false) -- the server has no such item (wiki: Event ITEM_DATA_LOAD_RESULT)
+        return table.concat(got, ",")
+    end
+    local ok, detail = hookWith({ uncachedItems = { 6948 } }, load)
+    T.ok(ok, detail); T.eq(detail, "returned [frame:6948:false]", "Era: Item.lua drops the callbacks of a failed load")
+    ok, detail = hookWith({ toc = CAMELOT_TOC, uncachedItems = { 6948 } }, load)
+    T.ok(ok, detail); T.eq(detail, "returned [cb:2:false,frame:6948:false]", "Forever: the callback gets (id, false) before the addon's frame")
+end)
+
+test("level 7: the ctrl and alt forms and the right-side forms of [mod] follow the left key ctx.modifier presses (#310)", function()
+    local function mods(ctx)
+        local out = {}
+        local function read() return SecureCmdOptionParse("[mod:rctrl] rc; [mod:lctrl] lc; [mod:ralt] ra; [mod:alt] a; [mod:rshift] rs; [mod] m; none") end
+        out[#out + 1] = read()
+        ctx.modifier("ctrl", true); out[#out + 1] = read() .. "/" .. tostring(IsLeftControlKeyDown()) .. "/" .. tostring(IsRightControlKeyDown())
+        ctx.modifier("ctrl", false); ctx.modifier("alt", true); out[#out + 1] = read() .. "/" .. tostring(IsLeftAltKeyDown())
+        ctx.modifier("alt", false); ctx.modifier("shift", true); out[#out + 1] = read() .. "/" .. tostring(IsRightShiftKeyDown())
+        return table.concat(out, ",")
+    end
+    T.eq(returned(7, mods), "returned [none,lc/true/false,a/true,m/false]")
+    T.eq(returned(7, mods, CAMELOT_TOC), "returned [none,lc/true/false,a/true,m/false]")
+end)
+
+test("level 7: OnTooltipCleared runs when SetText or SetHyperlink replaces lines, not for ClearLines on an empty tooltip (#310)", function()
+    local function tip(ctx)
+        local n, steps = 0, {}
+        GameTooltip:HookScript("OnTooltipCleared", function() n = n + 1 end)
+        local function step(fn, ...) local was = n; fn(GameTooltip, ...); steps[#steps + 1] = n - was end
+        GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+        step(GameTooltip.ClearLines) -- empty: nothing to clear
+        GameTooltip:AddLine("a"); step(GameTooltip.SetText, "b")
+        step(GameTooltip.SetHyperlink, "item:6948")
+        -- an item with no item info: GetItem answers the link's own text (unmeasured, chosen)
+        GameTooltip:SetHyperlink("|cffffffff|Hitem:6948::::::::::::::::|h[Hearthstone]|h|r")
+        local name, link = GameTooltip:GetItem()
+        return table.concat(steps, " "), name, link
+    end
+    local ok, detail = hookWith({ uncachedItems = { 6948 } }, tip)
+    T.ok(ok, detail); T.eq(detail, "returned [0 1 1, Hearthstone, |cffffffff|Hitem:6948::::::::::::::::|h[Hearthstone]|h|r]")
+end)
+
+test("level 7: ChatFrame1 registers the measured CHAT_MSG_ events of each client and gets a chat event before the addon's frame", function()
+    local function chat(ctx)
+        local n = 0
+        for _, ev in ipairs(ctx.ns.chatEvents or {}) do if ChatFrame1:IsEventRegistered(ev) then n = n + 1 end end
+        local first
+        local f = CreateFrame("Frame"); f:RegisterEvent("CHAT_MSG_SAY"); f:SetScript("OnEvent", function() first = first or "addon" end)
+        ChatFrame1:HookScript("OnEvent", function() first = first or "ChatFrame1" end)
+        local a = {}; for i = 1, ctx.client == "forever" and 17 or 16 do a[i] = "" end; a[15] = false
+        ctx.fire("CHAT_MSG_SAY", "hi", unpack(a))
+        return first, ChatFrame1:IsEventRegistered("CHAT_MSG_ADDON"), ChatFrame1:IsEventRegistered("CHAT_MSG_LOOT"), ChatFrame1:IsEventRegistered("CHAT_MSG_GUILD")
+    end
+    T.eq(returned(7, chat), "returned [ChatFrame1, false, false, true]", "Era: no CHAT_MSG_LOOT with the default chat tabs")
+    T.eq(returned(7, chat, CAMELOT_TOC), "returned [ChatFrame1, false, true, true]", "Forever: CHAT_MSG_LOOT")
+    -- the measured counts, from each client's event list
+    local Json = {}
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", Json)
+    for client, want in pairs({ era = 48, forever = 57 }) do
+        local fh = assert(io.open("tools/events/" .. client .. ".json")); local m = Json.Json.Decode(fh:read("*a")); fh:close()
+        local n = 0
+        for ev in pairs(m.events) do if H.isChatEvent(ev, client) then n = n + 1 end end
+        T.eq(n, want, client .. ": ChatFrame1's CHAT_MSG_ events")
+    end
+end)
+
+test("level 7: colours: GenerateHexColor ignores alpha, and RAID_CLASS_COLORS and GetClassColor answer as each client does", function()
+    local function colours()
+        local c = CreateColor(1, 0, 0.8, 0.2)
+        local w = RAID_CLASS_COLORS.WARRIOR
+        return c:GenerateHexColor(), c:GenerateHexColorMarkup(), c:GenerateHexColorNoAlpha(), select(4, GetClassColor("WARRIOR")), w.colorStr,
+            type(w.GenerateHexColor), type(w.GetRGB), type(w.WrapTextInColorCode), getmetatable(w) == nil
+    end
+    T.eq(returned(7, colours), "returned [ffff00cc, |cffff00cc, FF00CC, ffc79c6e, ffc79c6e, function, function, function, true]")
+    T.eq(returned(7, colours, CAMELOT_TOC), "returned [ffff00cc, |cffff00cc, FF00CC, ffc69b6d, ffc69b6d, function, function, function, true]")
 end)
 
 finish()

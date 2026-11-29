@@ -9,7 +9,8 @@ Plan.CLIENT_ALIAS = { era = "classic-era", forever = "forever-camelot" }
 -- The highest plan revision this version reads. A plan says the revision it needs in "needs" (ct.py compile writes it when a plan
 -- uses a key added after revision 1); a plan without "needs" is revision 1, the format as of 0.21.0. Raise this with each addition
 -- to the plan format, and add the key to PLAN_NEEDS in tools/ct.py, so an older CheckThat refuses the plan instead of skipping a check.
-Plan.REV = 3 -- 2: commands (#244); 3: the within of a log-sequence item (#59), and the money, bag-free-slots, item-count and frame-text probes (#67)
+-- 4: the bind-location and in-combat probes (#67), a call on a step that is not auto, and capture (#225)
+Plan.REV = 4 -- 2: commands (#244); 3: the within of a log-sequence item (#59), and the money, bag-free-slots, item-count and frame-text probes (#67)
 Plan.ACTIONS = { manual = true, ["copy-slash"] = true, ["secure-macro"] = true, reload = true, ["wait-event"] = true }
 Plan.VERIFY = { player = true, assertions = true, reviewer = true }
 -- Runner-shipped slash allow list for the addons CheckThat knows. Any other addon's commands come from the addon itself
@@ -22,7 +23,7 @@ Plan.SLASH = {
     ClosestVendor = { ["/cvn"] = true, ["/closestvendor"] = true },
 }
 Plan.PROBES = { ["addon-loaded"] = true, ["global-value"] = true, ["frame-shown"] = true,
-    money = true, ["bag-free-slots"] = true, ["item-count"] = true, ["frame-text"] = true }
+    money = true, ["bag-free-slots"] = true, ["item-count"] = true, ["frame-text"] = true, ["bind-location"] = true, ["in-combat"] = true }
 -- The longest gap a sequence item's within may name, in whole seconds: the game's clock counts whole seconds.
 Plan.WITHIN_MAX = 600
 Plan.OPS = { eq = true, ne = true, gt = true, ge = true, lt = true, le = true, contains = true, exists = true, missing = true,
@@ -45,6 +46,10 @@ Plan.DENY = { ["/run"] = true, ["/script"] = true, ["/dump"] = true, ["/console"
 Plan.CLASSES = { WARRIOR = true, PALADIN = true, HUNTER = true, ROGUE = true, PRIEST = true, DEATHKNIGHT = true, SHAMAN = true,
     MAGE = true, WARLOCK = true, MONK = true, DRUID = true, DEMONHUNTER = true, EVOKER = true }
 Plan.LIST_MIN, Plan.LIST_MAX = 2, 6 -- items in a list of actions or results
+Plan.CAPTURE_MAX = 32 -- the longest name a capture may give (#225)
+-- The longest value a capture keeps. In a pattern each character can take two once escaped, so a pattern that reads {name} must stay
+-- within PATTERN_MAX with every value at 2 * CAPTURE_LEN: the filled pattern is then always one the matcher runs.
+Plan.CAPTURE_LEN = 80
 
 local function isStr(v) return type(v) == "string" and v ~= "" end
 
@@ -263,6 +268,14 @@ end
 local function checkAssertion(a, i, errs, logs, where)
     if type(a) ~= "table" then errs[#errs + 1] = where .. ": assertion " .. i .. " not a table"; return end
     textField(errs, where, "label", a.label)
+    if a.capture ~= nil then -- #225: the value a passing pattern check took, for a later step's {name}
+        if type(a.capture) ~= "string" or #a.capture > Plan.CAPTURE_MAX or not a.capture:match("^%a[%w_]*$") then
+            errs[#errs + 1] = where .. ": capture must be a name: a letter, then letters, digits or _, at most " .. Plan.CAPTURE_MAX
+        end
+        if a.kind ~= "log" or type(a.pattern) ~= "string" or a.absent or a.count ~= nil then
+            errs[#errs + 1] = where .. ": capture needs a log check with a pattern, not absent and with no count"
+        end
+    end
     for _, flag in ipairs({ "diagnostic", "absent" }) do
         if a[flag] ~= nil and type(a[flag]) ~= "boolean" then errs[#errs + 1] = where .. ": " .. flag .. " must be boolean" end
     end
@@ -311,8 +324,8 @@ function Plan.CheckAuto(st, w, errs)
     if type(act) == "table" and act.kind == "wait-event" and not isAuto then errs[#errs + 1] = w .. ": wait-event needs an auto step" end
     if st.call ~= nil then
         local c = st.call
-        if not isAuto then errs[#errs + 1] = w .. ": call needs auto"
-        elseif type(c) ~= "table" or not (type(c.addon) == "string" and type(c.entry) == "string") then
+        -- A player step may call an entry too (#225): it runs when the step opens, and its fact is judged with the step's checks.
+        if type(c) ~= "table" or not (type(c.addon) == "string" and type(c.entry) == "string") then
             errs[#errs + 1] = w .. ": call needs addon and entry text"
         elseif #c.addon < 1 or #c.addon > 32 or c.addon:find("[^%w_%-]") or #c.entry < 1 or #c.entry > 42 or c.entry:find("[^%w_%.%-]") then
             errs[#errs + 1] = w .. ": call addon is 1 to 32 letters, digits, _ or -, and entry is 1 to 42 of the same plus ."
@@ -373,6 +386,73 @@ function Plan.CheckAuto(st, w, errs)
     end
     if timed > 0 and st.timeout == nil then
         errs[#errs + 1] = w .. ": auto step needs a timeout for a check that is judged at the end (absence, missing, exactly or max)"
+    end
+end
+
+-- Each text of a check that may read a capture as {name}: equals, contains, pattern (also of sequence items) and a value.
+local function eachCaptureText(a, fn)
+    local function box(m) for _, k in ipairs({ "equals", "contains", "pattern" }) do if type(m[k]) == "string" then fn(m[k]) end end end
+    box(a)
+    for _, m in ipairs(type(a.sequence) == "table" and a.sequence or {}) do if type(m) == "table" then box(m) end end
+    if type(a.value) == "string" then fn(a.value) end
+    if type(a.value) == "table" then for _, v in ipairs(a.value) do if type(v) == "string" then fn(v) end end end
+end
+
+-- #225: a plan names each capture once, and only a later step reads it, so the value exists when the check runs.
+local function checkCaptures(plan, errs)
+    local at, n = {}, 0
+    local steps = {}
+    for _, sec in ipairs(plan.sections) do
+        for _, st in ipairs(type(sec.steps) == "table" and sec.steps or {}) do steps[#steps + 1] = st end
+    end
+    for i, st in ipairs(steps) do
+        for _, a in ipairs(type(st.assertions) == "table" and st.assertions or {}) do
+            if type(a) == "table" and type(a.capture) == "string" then
+                if at[a.capture] then errs[#errs + 1] = "step " .. tostring(st.id) .. ": capture " .. a.capture .. " is named twice in the plan"
+                else at[a.capture] = i; n = n + 1 end
+            end
+        end
+    end
+    if n == 0 then return end
+    -- How long a pattern can get once filled: each {name} the plan captures at its longest value, escaped.
+    local function longest(p)
+        local len = #p
+        for name in p:gmatch("{([%w_]+)}") do
+            if at[name] then len = len - #name - 2 + 2 * Plan.CAPTURE_LEN end
+        end
+        return len
+    end
+    for _, st in ipairs(steps) do
+        for _, a in ipairs(type(st.assertions) == "table" and st.assertions or {}) do
+            if type(a) == "table" then
+                local pats = {}
+                if type(a.pattern) == "string" then pats[#pats + 1] = a.pattern end
+                for _, m in ipairs(type(a.sequence) == "table" and a.sequence or {}) do
+                    if type(m) == "table" and type(m.pattern) == "string" then pats[#pats + 1] = m.pattern end
+                end
+                if a.op == "matches" and type(a.value) == "string" then pats[#pats + 1] = a.value end
+                for _, p in ipairs(pats) do
+                    if longest(p) > Plan.PATTERN_MAX then
+                        errs[#errs + 1] = ("step %s: a pattern with a captured value can be longer than %d characters once filled (each value can take %d escaped): use contains or equals, or a shorter pattern"):format(tostring(st.id), Plan.PATTERN_MAX, 2 * Plan.CAPTURE_LEN)
+                    end
+                end
+            end
+        end
+    end
+    for i, st in ipairs(steps) do
+        local said = {}
+        for _, a in ipairs(type(st.assertions) == "table" and st.assertions or {}) do
+            if type(a) == "table" then
+                eachCaptureText(a, function(s)
+                    for name in s:gmatch("{([%w_]+)}") do
+                        if at[name] and at[name] >= i and not said[name] then
+                            said[name] = true
+                            errs[#errs + 1] = "step " .. tostring(st.id) .. ": reads {" .. name .. "} before a step captures it: capture it in an earlier step"
+                        end
+                    end
+                end)
+            end
+        end
     end
 end
 
@@ -555,6 +635,7 @@ function Plan.Validate(plan, addonCommands)
             if st.reload ~= nil and st.reload ~= "none" and st.reload ~= "after_action" then errs[#errs + 1] = w .. ": bad reload" end
         end
     end
+    checkCaptures(plan, errs)
     return errs
 end
 

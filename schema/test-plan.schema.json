@@ -395,7 +395,7 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": { "type": "integer", "minimum": 1 },
-          "description": "Level 7. Item ids with no item data at the start of each group: GetItemInfo and C_Item.GetItemInfo answer nothing for them and ask for the data, C_Item.IsItemDataCachedByID answers false, and the data comes in at the next frame of the virtual clock, the next wait or ctx.advance or the next 1/32 s frame inside one (GET_ITEM_INFO_RECEIVED, then ITEM_DATA_LOAD_RESULT). Data that came in stays across a reload."
+          "description": "Level 7. Item ids with no item data at the start of each group: GetItemInfo and C_Item.GetItemInfo answer nothing for them and ask for the data, C_Item.IsItemDataCachedByID answers false, and the data comes in before the virtual clock moves, after the code that asked (the next wait or ctx.advance, or inside one after the timers of a frame and before the next frame): GetItemInfo fires GET_ITEM_INFO_RECEIVED, C_Item.RequestLoadItemDataByID fires ITEM_DATA_LOAD_RESULT (measured in game). Data that came in stays across a reload."
         },
         "character": {
           "type": "object",
@@ -1080,6 +1080,11 @@
                 "session"
               ]
             },
+            "capture": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$",
+              "description": "Plan revision 4 (#225). A name for the value this pattern check captures when it passes: the first capture of the pattern on the last matching line, or the whole match. A later step's check reads it as {name} in equals, contains, pattern or value. Needs a pattern; not with absent or count. Each name once in a plan, read only by a later step. Only a step with a pass or partial result gives its value. A pattern or matches value that reads {name} must stay within 200 characters with each value at 160 (80, escaped); a filled value compares as the type of what the check reads."
+            },
             "absent": {
               "type": "boolean"
             },
@@ -1153,7 +1158,9 @@
                 "money",
                 "bag-free-slots",
                 "item-count",
-                "frame-text"
+                "frame-text",
+                "bind-location",
+                "in-combat"
               ]
             },
             "name": {
@@ -1197,7 +1204,6 @@
     },
     "step": {
       "type": "object",
-      "dependentSchemas": { "call": { "required": ["auto"], "properties": { "auto": { "const": true } } } },
       "additionalProperties": false,
       "required": [
         "id",
@@ -1299,7 +1305,7 @@
             "addon",
             "entry"
           ],
-          "description": "An auto step calls an entry the addon registered with CheckThat.Entry when the step opens, outside combat. The outcome is a fact line [addon] entry.<entry>=<result>, so assert on it as a fact log. Literal arguments only.",
+          "description": "The step calls an entry the addon registered with CheckThat.Entry when the step opens, outside combat. The outcome is a fact line [addon] entry.<entry>=<result>, so assert on it as a fact log. Literal arguments only. On an auto step the fact settles the step; on a player step (plan revision 4, #225) it is judged with the step's other checks when the player gives a result.",
           "properties": {
             "addon": {
               "type": "string",
