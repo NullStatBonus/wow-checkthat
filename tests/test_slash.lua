@@ -130,16 +130,20 @@ test("start finds an imported plan for any addon, in any case (#244)", function(
     T.ok(run("start OtherAddon")[1]:find("Usage"), "an addon with no plan is still refused")
 end)
 
-test("a slash verdict is worded through L[], each word on its own", function()
-    T.eq(ns.Slash.VerdictLine({ verdict = "pass", evidence = "matched" }), "Step pass (matched).")
-    T.eq(ns.Slash.VerdictLine({ verdict = "fail", evidence = "contradicts" }), "Step fail (contradicts).")
-    T.eq(ns.Slash.VerdictLine({ verdict = "skip" }), "Step skip.")
+test("a slash verdict is one whole sentence for the result and one for the evidence, each through L[]", function()
+    local V = ns.Slash.VerdictLine
+    T.eq(V({ verdict = "pass", evidence = "matched" }), "Step passed. The checks matched.")
+    T.eq(V({ verdict = "fail", evidence = "contradicts" }), "Step failed. A check did not match.", "no internal word")
+    T.eq(V({ verdict = "unverified", evidence = "unverified" }), "Step unverified. Some evidence is missing.", "no repeated word")
+    T.eq(V({ verdict = "partial", evidence = "diagnostic-only" }), "Step marked partial. The step has no required checks.")
+    T.eq(V({ verdict = "skip" }), "Step skipped.")
+    T.eq(V({ verdict = "later", evidence = "newer" }), "Step later. Evidence: newer.", "a value from a newer version keeps its word")
+    local keys = { "Step passed.", "The checks matched." }
     local was = {}
-    for _, k in ipairs({ "Step %s (%s).", "Step %s.", "pass", "matched" }) do was[k] = rawget(ns.L, k) end
-    T.finally(function() for k, v in pairs(was) do ns.L[k] = v end; for _, k in ipairs({ "Step %s (%s).", "Step %s.", "pass", "matched" }) do if was[k] == nil then rawset(ns.L, k, nil) end end end)
-    ns.L["Step %s (%s)."], ns.L["Step %s."], ns.L["pass"], ns.L["matched"] = "Schritt %s [%s].", "Schritt %s!", "bestanden", "gefunden"
-    T.eq(ns.Slash.VerdictLine({ verdict = "pass", evidence = "matched" }), "Schritt bestanden [gefunden].", "a translation owns the whole sentence, brackets too")
-    T.eq(ns.Slash.VerdictLine({ verdict = "pass" }), "Schritt bestanden!")
+    for _, k in ipairs(keys) do was[k] = rawget(ns.L, k) end
+    T.finally(function() for _, k in ipairs(keys) do rawset(ns.L, k, was[k]) end end)
+    ns.L["Step passed."], ns.L["The checks matched."] = "Schritt bestanden.", "Die Pruefungen passen."
+    T.eq(V({ verdict = "pass", evidence = "matched" }), "Schritt bestanden. Die Pruefungen passen.", "a translation owns each sentence")
 end)
 
 test("text from a plan is escaped for chat", function()

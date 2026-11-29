@@ -56,8 +56,8 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 7. **Run in combat.** On a step with a Run button, start a fight with a training dummy and move to the next step with the card's > button.
    Check: the Run button is hidden during the fight. After the fight it shows again and runs the commands of the new step.
    Log: none; on screen only.
-8. **End run.** Start a run and give the first step a result. Click Run in the card header and choose End run, then answer No. Choose End run again and answer Yes.
-   Check: after No the run goes on unchanged. After Yes the card shows "Run ended" with Export results and Main window, and has no Undo or Resume. Starting the plan again opens a new run.
+8. **End run.** Start a run and give the first step a result. Click Menu in the card header and choose End run, then answer No. Choose End run again and answer Yes.
+   Check: after No the run goes on unchanged. After Yes the card shows "Run ended" with Export results and Start screen, and its text starts with "Type /reload or log out to save this run." It has no Undo or Resume. Starting the plan again opens a new run.
    Log: `[ct] run ended`, and `/ct status run` ends with "(run ended)".
 9. **Long step title.** Start a run. Open the plan file and give the current step a title of more than 100 characters, or use a plan with one. Click the card's - button to minimize the card, then point at the title.
    Check: the title stays on one line inside the card and ends with "...". A tooltip shows the whole title. The header has no step counter. The count under the category bar is the only one. After you click + the title wraps to at most two lines.
@@ -65,10 +65,10 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 10. **Long plan name.** Import a plan with a title of more than 100 characters, with no run active.
    Check: the text stays inside the card and the Start run button shows at the left edge.
    Log: `[ct] imported plan`.
-11. **Import from the Run menu.** Start a run. Click Run in the card header and choose Import.... Press Escape.
-   Check: the Run control shows a small arrow and lights up when you point at it. The menu lists Import, End run and Clear plan in that order. The paste box opens, and after Escape the run is unchanged.
+11. **Import from the card menu.** Start a run. Click Menu in the card header and choose Import.... Press Escape.
+   Check: the Menu control shows a small arrow and lights up when you point at it. The menu lists Import, End run and Clear plan in that order. The paste box opens, and after Escape the run is unchanged.
    Log: none; on screen only.
-12. **Clear plan.** Start a run and give the first step a result. Click Run and choose Clear plan.... Press Escape on the question. Choose Clear plan... again and answer Yes.
+12. **Clear plan.** Start a run and give the first step a result. Click Menu and choose Clear plan.... Press Escape on the question. Choose Clear plan... again and answer Yes.
    Check: the question names the plan. After Escape the run goes on. After Yes the card shows "Run ended" with Export results and Import a plan, and the recent plans list in the import box no longer holds that plan. Export results still works.
    Log: `[ct] plan cleared`.
 13. **Start screen over a minimized run.** Start a run and minimize the card with the - button. Import another plan.
@@ -97,7 +97,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Check: each time the card keeps the step title, shows "Passed" in large green letters with "Recorded by you" the first time and "Recorded by CheckThat" the second, fades for about 3 seconds, then shows the next step at full brightness.
    Log: `[ct] card holds ct2100.checklist for 3 s` and `[ct] card holds ct2100.pause for 3 s`.
 21. **A result key during the pause.** Bind a key to Pass. Press the back arrow, press Redo on "The card pauses on an automatic result", click Run, and press the key while the card fades.
-   Check: chat says "The card was still showing the last result. It now shows the next step." The next step has no result.
+   Check: chat says "The card now shows the next step. That press recorded no result." The next step has no result.
    Log: `[ct] result pass ignored: the card was showing a result`.
 22. **The step title stands out.** Look at any step title on each client.
    Check: the title is larger than the other text and has a dark outline. Take a screenshot for the listing page.
@@ -107,8 +107,11 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Log: `[ct] resumed run <id>` names the second run.
 
 24. **A plan for an addon CheckThat does not know.** Install CTProbe from the CTProbe folder and log in. Type `/ct import`, paste `build/any-addon-commands.ct`, and look at the start screen. Select Start run and play the three steps.
-   Check: the start screen says "This plan may offer these commands: /ctp." and "Not offered, because the addon under test has not registered them: /help." The second step has a Run button, and clicking it prints a CTProbe "record status" line. The third step shows /help in a copy box with no Run button.
+   Check: the start screen says "Run buttons: /ctp." and, on the next line, "No Run button, as the addon has not registered them: /help." The second step has a Run button, and clicking it prints a CTProbe "record status" line. The third step shows /help in a copy box with no Run button.
    Log: `[ct] plan commands offered: /ctp; not offered: /help`, then `[ct] plan command /ctp: SLASH_CTPROBE1 by CTProbe` and `[ct] plan command /help: SLASH_HELP1 secure`, and `/ct log` shows `Plan commands: offered /ctp; not offered /help`.
+25. **Result buttons explain themselves.** On any step, point at Partial.
+   Check: a tooltip says "The step mostly worked, with a small problem." It goes away when you move the pointer off the button.
+   Log: none; on screen only.
 
 25. **A step's cleanup.** In the self-test, play the "Record a Lua error" step: click Run.
    Check: under the result the card says "Then: Close the game's error window if it opened." The next step starts with "First, after the last step: Close the game's error window if it opened." in amber, and the line is gone after that step has a result.
@@ -120,7 +123,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 
 ## 4. Evidence
 
-1. **Auto-check ticks.** On a step with the green "CheckThat checks" heading, do the action.
+1. **Auto-check ticks.** On a step with the green "Automatic checks" heading, do the action.
    Check: the listed check changes from the waiting icon to a green check within a second, and "All checks detected. Press Pass." shows.
    Log: none; on screen only.
 2. **Back and forward.** Press < then Redo, then >.
@@ -128,7 +131,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Log: none; on screen only.
 
 3. **Unverified without evidence.** Type `/ct debug off`, repeat the first step of a run and press Pass.
-   Check: the card stays on the step and says the evidence is missing. If you finish every other step, the card returns to this step instead of showing the run as complete.
+   Check: the card stays on the step. Its amber line says "no new log lines from CheckThat; check that its debug log is on". If you finish every other step, the card returns to this step instead of showing the run as complete.
    Log: none; on screen only.
 4. **Export.** Finish the run, type `/ct export`, then `/reload`.
    Check: a box shows a string starting with `!CT1!`, and the line under it says "The results include your character and realm name." After the reload `WTF/Account/<account>/SavedVariables/CheckThat.lua` holds the run.
@@ -137,7 +140,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Check: `evidence/REPORT.md` lists the run and no unverified evidence.
    Log: none; read the report.
 6. **Automatic step shows who records it.** Press < on the card after an automatic step finished.
-   Check: the finished step says "recorded by CheckThat" next to Recorded: Pass.
+   Check: the finished step says "Recorded: Pass (by CheckThat)".
    Log: `[ct] step self.secure pass auto evidence matched`.
 7. **Hidden card still records.** Setup: on the Run button step, hide the card with `/ct` and type `/ct status`. Then type `/ct` to show the card.
    Check: the card opens on the next step.
@@ -152,7 +155,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
 10. **A fact is recorded during a run.** Setup, in this order: type `/ct debug on`. Type `/ct import`, paste the contents of `build/selftest.ct`, press Import, then select Start run. Do the first three steps as the card says. On the "Report a fact" step, click Run on the card.
    Check: chat says "Reported the test fact." and the card records the step as passed by itself and moves to "Export results".
    Log: `[facts] recorded CheckThat selftest`, and `[ct] step self.facts pass auto evidence matched`. A `/ct log` report holds `Facts: 1, last: [CheckThat] selftest=1`.
-11. **No fact once the run has ended.** Setup: after check 10, click Run in the card header, choose End run and answer Yes. Then click the chat box, type `/ct fact` and press Enter.
+11. **No fact once the run has ended.** Setup: after check 10, click Menu in the card header, choose End run and answer Yes. Then click the chat box, type `/ct fact` and press Enter.
    Check: chat says "No run is open, so the test fact was not recorded."
    Log: no second `recorded CheckThat selftest` line. A new `/ct log` report still holds `Facts: 1, last: [CheckThat] selftest=1`.
 
@@ -163,10 +166,10 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
     Check: the run starts and the card opens as usual.
     Log: the run in `CheckThatDB.global.runs` holds the current `formatRev` and `targetVersion` equal to the `## Version:` line of the tested addon's TOC.
 14. **A step for another class, and a step checked at run start.** On a character that is not a Mage, import `build/checkthat-0.21.ct` and play it past "Checked when the run starts".
-   Check: the card never shows "A step for a Mage" or "Checked when the run starts". With the back arrow, the Mage step says it does not apply, with the reason, and the other says CheckThat checked it when the run started.
+   Check: the card never shows "A step for a Mage" or "Checked when the run starts". With the back arrow, the Mage step says it does not apply, with the reason, and the other says CheckThat checked it when the run started. In the Categories window, the Mage step says "does not apply".
    Log: `[ct] step ct2100.mage inapplicable: This step is for a Mage.` The report shows `attempt 1: pass at run start` for ct2100.start and "not for this character" for ct2100.mage.
 15. **The start screen names the variables a plan reads.** Type `/ct import`, paste the contents of `build/selftest.ct` and press Import. Do not start the run.
-   Check: under "N steps. Ready to test. Select Start run." a grey line says "This plan reads these variables: CheckThatDB. A results string can include what they hold."
+   Check: under "N steps. Ready to test. Select Start run." a grey line says "Reads: CheckThatDB. A results string can include what they hold."
    Log: after you select Start run and type `/ct log`, the report shows `Plan reads: CheckThatDB`.
 
 16. **A line within a few seconds of the one before it.** Setup: debug recording is on, and a plan step runs one secure macro that holds `/ct debug on` and then `/ct status`, with a `log-sequence` check on CheckThat's own log (format `entries`) whose second item gives `within: 5`.

@@ -20,14 +20,20 @@ local function addonName(text)
     end
 end
 
--- "Step pass (matched)." in the player's language: the result and the evidence are each a localized word.
+-- "Step passed. The checks matched." in the player's language: one sentence for the result and one for the evidence.
+-- A value a newer version wrote keeps its English word.
 function Slash.VerdictLine(a)
-    local verdicts = { pass = L["pass"], partial = L["partial"], fail = L["fail"], skip = L["skip"], unverified = L["unverified"] }
-    local evidence = { matched = L["matched"], contradicts = L["contradicts"], unverified = L["unverified"], ["diagnostic-only"] = L["diagnostic-only"] }
-    local word = verdicts[a.verdict] or tostring(a.verdict)
-    local ev = a.evidence and (evidence[a.evidence] or tostring(a.evidence))
-    if ev then return L["Step %s (%s)."]:format(word, ev) end
-    return L["Step %s."]:format(word)
+    local verdicts = {
+        pass = L["Step passed."], partial = L["Step marked partial."], fail = L["Step failed."], skip = L["Step skipped."],
+        unverified = L["Step unverified."],
+    }
+    local evidence = {
+        matched = L["The checks matched."], contradicts = L["A check did not match."], unverified = L["Some evidence is missing."],
+        ["diagnostic-only"] = L["The step has no required checks."],
+    }
+    local line = verdicts[a.verdict] or L["Step %s."]:format(tostring(a.verdict))
+    if not a.evidence then return line end
+    return line .. " " .. (evidence[a.evidence] or L["Evidence: %s."]:format(tostring(a.evidence)))
 end
 
 local function pageList() return L["Pages: home, plans, appearance, advanced, about, profiles."] end

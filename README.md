@@ -66,7 +66,7 @@ To collect saved runs and build reports on your computer, see [Collect evidence]
 - **Entry points.** Addons can register functions with `CheckThat.Entry` so a step calls them and checks the result, also on a step you judge yourself. [Details](docs/features.md#entry-points)
 - **Values from an earlier step.** A pattern check can keep the value it matched (`capture`), and a later step's check reads it as `{name}`, also after `/reload`. [Details](docs/features.md#values-from-an-earlier-step)
 - **Facts from other addons.** Addons can publish named facts with `CheckThat.Report` so a plan checks values directly. [Details](docs/features.md#facts-from-other-addons)
-- **Run menu.** Import a plan, end the run, or clear the plan from the card header. [Details](docs/features.md#run-menu)
+- **Card menu.** The Menu control in the card header imports a plan, ends the run, or clears the plan. [Details](docs/features.md#card-menu)
 - **Past runs.** Home lists stored runs so you can reopen, export, or delete one. [Details](docs/features.md#past-runs)
 - **Categories and tracker.** Group steps into categories, pick them at start, jump to one, or rerun one. The bar and Categories window (`/ct tracker`) color each category blue, yellow, red, green, or grey. [Details](docs/features.md#categories-and-the-tracker)
 - **Unit-test checks.** Check fact values (range, tolerance, type, list, pattern), event counts, and that no Lua error or blocked action appeared. [Details](docs/features.md#unit-test-checks)
@@ -90,8 +90,8 @@ To collect saved runs and build reports on your computer, see [Collect evidence]
 | `/ct log`, `/ct log clear` | Open the debug report in a copyable window. Clear the log after confirmation. |
 | `/ct import` | Paste a plan string, or choose the built-in self-test or a recent plan. |
 | `/ct start <addon>` | Start a run for an imported plan. The addon name works in any letter case. |
-| `/ct end` | End the current run after confirmation. The card also has **End run** in its Run menu. |
-| `/ct pass`, `/ct partial [note]`, `/ct fail [note]`, `/ct skip [note]` | Record the result of the current step. Partial means it mostly works. |
+| `/ct end` | End the current run after confirmation. The card also has **End run** in its Menu. |
+| `/ct pass`, `/ct partial [note]`, `/ct fail [note]`, `/ct skip [note]` | Record the result of the current step. Partial means it mostly works. Point at a result button on the card to read what it means. |
 | `/ct undo` | Undo the last result. |
 | `/ct back`, `/ct next` | Move to the previous or next step. The card also has `<` and `>` buttons. |
 | `/ct export` | Show the results string. |
@@ -122,7 +122,7 @@ Open settings with `/ct settings`, or Esc, Options, AddOns, CheckThat.
 | Home | Current run (categories with their state, open the checklist, export results), Start a run (import a plan, pick a plan, pick categories, Start run), and Past runs. |
 | Plans | Remove a plan. |
 | Appearance | Size and opacity, position, Lock position, Reset position, and **Play result sounds** (on by default). |
-| Advanced | **Runs to keep**, **Keep the CT macro on the current step** (off by default; see [Macro that follows the step](docs/features.md#macro-that-follows-the-step)), **Check entry points after login** (off by default; see [Entry points](docs/features.md#entry-points)), and Debug (record debug information, show the debug report). |
+| Advanced | **Runs to keep**, **Keep the CT macro on the current step** (off by default; see [Macro that follows the step](docs/features.md#macro-that-follows-the-step)), **Run addon self-checks after login** (off by default; see [Entry points](docs/features.md#entry-points)), and Debug (record debug information, show the debug report). |
 | About | The command list and help. |
 | Profiles | The profile in use, and **Manage profiles**: choose, create, copy, reset, or delete a profile. Characters can share a profile or each use their own. Plans, runs, and the debug log stay the same across profiles. |
 

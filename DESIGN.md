@@ -47,9 +47,9 @@ The same pages are registered in the game's Options > AddOns > CheckThat tree.
 | Order | Page | Purpose |
 | --- | --- | --- |
 | 1 | Home | Current run with its categories, open the checklist, export results; start a run (import, pick plan, pick categories, Start run); Past runs (open, export, delete) |
-| 2 | Plans | Imported plans (title, step count, digest) and removal |
+| 2 | Plans | Imported plans (title, step count, ID) and removal |
 | 3 | Appearance | Card scale, background opacity, text opacity, position (Lock position, Reset position), and Play result sounds |
-| 4 | Advanced | Runs to keep (5–100, default 20), Keep the CT macro on the current step, Check entry points after login, and Debug recording/report |
+| 4 | Advanced | Runs to keep (5–100, default 20), Keep the CT macro on the current step, Run addon self-checks after login, and Debug recording/report |
 | 5 | About | Name, version, purpose, key commands, and `/ct help` topics |
 | 6 | Profiles | Current profile and the standard AceDBOptions-3.0 control inline under **Manage profiles** |
 
@@ -61,9 +61,9 @@ Settings use the shared **Default** profile until the player chooses another on 
 
 ## 3. The checklist card
 
-- **Start screen and import.** Importing a plan opens the card with the plan title, the step count for this game client, privacy/command notices (variables read and slash commands offered vs. not offered), category checkboxes (or **Choose categories** when there are more than 8 categories), and **Start run**. The import window has a paste box and a **Choose a plan** dropdown listing **CheckThat self-test (built-in)** first, followed by up to 8 recent plans newest first.
+- **Start screen and import.** Importing a plan opens the card with the plan title, the step count for this game client, privacy/command notices on separate lines (`Reads: ...`, `Run buttons: ...`, `No Run button, as the addon has not registered them: ...`), category checkboxes (or **Choose categories** when there are more than 8 categories), and **Start run**. The import window has a paste box whose hint names the **Choose a plan** dropdown listing **CheckThat self-test (built-in)** first, followed by up to 8 recent plans newest first.
 - **Step layout (top to bottom):**
-  1. Header: CheckThat title, **Run** menu button (Import..., End run..., Clear plan...), `<` / `>` step navigation, collapse (`-`/`+`), and close.
+  1. Header: CheckThat title, **Menu** button (Import..., End run..., Clear plan...; not called Run, which names only the command button), `<` / `>` step navigation, collapse (`-`/`+`), and close.
   2. Progress bar (3 units high) filled by resolved steps, plus category segments and caption when a plan has 2–8 categories and a **Categories** button to open the Categories window.
   3. Step title (largest and heaviest text; up to 2 lines expanded, 1 line collapsed with `...` and a full-title hover tooltip).
   4. Optional amber cleanup reminder from the previous step (`First, after the last step: ...`).
@@ -72,14 +72,14 @@ Settings use the shared **Default** profile until the player chooses another on 
   7. Command copy boxes (up to 4 read-only boxes) under **Do**, with the secure **Run** button anchored beside the first command.
   8. Grey hint line (Reloaded, Print Screen, reload request, or macro-too-long notice).
   9. **Expect** as a sentence or one short line per listed result.
-  10. Required checks under a small green heading: **CheckThat checks** (or **CheckThat checks and records the result** on an `auto` step). Live checks use stock ReadyCheck icons; an `auto` step with a timeout shows seconds remaining. Steps without checks show no heading.
-  11. Amber evidence line only when evidence is missing (`Unverified: ...`), or amber error-detection warning when nothing can detect Lua errors.
+  10. Required checks under a small green heading: **Automatic checks** (or **Automatic checks (CheckThat records the result)** on an `auto` step). A check judged at the result shows `(checked when the step gets its result)`. Live checks use stock ReadyCheck icons; an `auto` step with a timeout shows seconds remaining. Steps without checks show no heading.
+  11. Amber evidence line only when evidence is missing (`Unverified: <reason in plain words>...`; a debug-log hint names the addon under test; an unknown reason says `check /ct log for details`), or amber error-detection warning when nothing can detect Lua errors.
   12. `+ Add note` link that opens the per-attempt note field.
-  13. Pinned verdict row (24 units high): **Pass**, **Partial**, **Fail**, **Skip**, and **Undo** (optional key bindings under Key Bindings > AddOns > CheckThat, unbound by default).
+  13. Pinned verdict row (24 units high): **Pass**, **Partial**, **Fail**, **Skip**, and **Undo**. Each result button has a one-sentence `GameTooltip` on hover that says what the result means (optional key bindings under Key Bindings > AddOns > CheckThat, unbound by default).
 - **Finished step view.** Navigating back to a finished step shows what was recorded (and whether CheckThat recorded it automatically or at run start), plus a **Redo this step** button (except for inapplicable steps).
 - **Result pause and cues.** After every result that advances the run (while the card is shown and expanded, and not unverified), the card holds the step title, the result as one large colored word (`Passed` green, `Partial` amber, `Failed` red, `Skipped` grey), `"Recorded by you"` or `"Recorded by CheckThat"`, any note, and any post-step `Then:` cleanup in amber, fading from alpha `1.0` to `0.4` over 3 seconds before showing the next step. Clicking `<`/`>` ends the pause; a verdict press during the pause advances without judging the next step. `Card.ResultCue(verdict, by)` plays a distinct bundled sound (`tick`, `chime-up`, `chime-down`, `attention`, `finish`) on the SFX channel—including while the card is hidden or collapsed—controlled by **Play result sounds** (`card.sound`, on by default).
 - **Fonts.** Stock Blizzard fonts: the title uses `GameFontHighlightLarge` 2 points larger with an outline (via `CreateFont`, falling back to `GameFontHighlightLarge` if unavailable), `GameFontHighlight` (`#DDDDDD`) for Do and Expect, and `GameFontHighlightSmall` (`#AAAAAA`) for headers, labels, hints, Setup, and Add note.
-- **Collapsed and completed states.** Collapsed, the card is a 280-wide strip showing the step title. When a run ends or completes, the card shows passed, partial, failed, and skipped counts, handoff text, **Export results**, and **Main window** (or **Import a plan** after Clear plan).
+- **Collapsed and completed states.** Collapsed, the card is a 280-wide strip showing the step title. When a run ends or completes, the card shows passed, partial, failed, and skipped counts, handoff text, **Export results**, and **Start screen** (or **Import a plan** after Clear plan). The text leads with `/reload` or log out to save the run.
 - **Window chrome and opacity.** Default position right of center, 380 wide, draggable, position saved; **Lock position** disables dragging and **Reset position** restores it. Background fill is pure black at the chosen opacity; nothing (no fill, border, or texture) is drawn at `0`. Text opacity is independent and applies to card text and tracker graphics.
 - **Tracker and Categories window.** With 2–8 categories, the 3-unit bar splits into one segment per category in plan order, showing green/yellow/red portions side by side over a dim-blue (untested) or grey track, with hover tooltips only (no click). Above 8 categories, the card shows a single overall bar. Clicking **Categories** (or `/ct tracker`) opens a movable secondary window (14 rows per page, mouse wheel and `<`/`>` paging, expandable `+`/`-` step rows, row action menu, remembers open state and position across `/reload`). Colors: blue = untested / in progress, yellow = partial or unverified, red = failed, green = passed, grey = all skipped or not picked.
 - **Combat safety.** The secure **Run** button is its own top-level frame anchored to `UIParent`, created and updated only out of combat, with a `[combat] hide; show` state driver while a step has allowed commands. Evidence capture arms when the step appears, before the player acts.

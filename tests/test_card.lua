@@ -65,9 +65,9 @@ local function menuApi()
     return made
 end
 
-test("the Run control shows while a run is active and says Run with an arrow", function()
+test("the card menu control shows while a run is active and says Menu with an arrow, so Run names only the step button", function()
     local run, plan, card = startRun()
-    T.ok(card.headBtn.shown and card.headBtn.label.text == "Run", "a visible Run control")
+    T.ok(card.headBtn.shown and card.headBtn.label.text == "Menu", "a visible Menu control")
     T.ok(card.headBtn.arrow and card.headBtn.calls.SetHighlightTexture, "dropdown arrow and hover highlight")
     T.eq(card.head.text, "CheckThat", "the label is no longer a heading that hides the menu")
     local c = card.headBtn.calls.SetPoint
@@ -76,7 +76,7 @@ test("the Run control shows while a run is active and says Run with an arrow", f
     T.ok(not card.headBtn.shown, "no menu on an ended run")
 end)
 
-test("the Run menu lists Import, End run and Clear plan in that order", function()
+test("the card menu lists Import, End run and Clear plan in that order", function()
     local run, plan, card = startRun()
     local made = menuApi()
     card.headBtn.scripts.OnClick(card.headBtn)
@@ -85,7 +85,7 @@ test("the Run menu lists Import, End run and Clear plan in that order", function
     _G.MenuUtil = nil
 end)
 
-test("Import in the Run menu opens the import box and leaves the run alone", function()
+test("Import in the card menu opens the import box and leaves the run alone", function()
     local run, plan, card = startRun()
     local made = menuApi()
     local opened
@@ -180,16 +180,16 @@ test("the first visible start button sits at the left edge", function()
     T.ok(c[1] == "BOTTOMLEFT" and c[2] == 12 and c[3] == 12, "Import a plan takes the place of Start run")
 end)
 
-test("the ended screen offers Main window while a plan is loaded and Import a plan once it is cleared", function()
+test("the ended screen offers Start screen while a plan is loaded and Import a plan once it is cleared", function()
     local run, plan, card = startRun()
     ns.App.End(run.runId); ns.Card.Refresh()
-    T.ok(card.exportBtn.shown and card.mainBtn.shown and not card.importAgain.shown, "plan loaded: Export results and Main window")
+    T.ok(card.exportBtn.shown and card.mainBtn.shown and not card.importAgain.shown, "plan loaded: Export results and Start screen")
     local run2 = assert(ns.App.Start("KeepThat"))
     ns.Card.Refresh()
     do local d = LibStub("AceConfigDialog-3.0"); d.frame.apps = {}; d.frame.closing = {} end
     assert(ns.App.ClearPlan(run2.runId)); ns.Card.Refresh()
     T.ok(card.exportBtn.shown, "Export results stays first")
-    T.ok(card.importAgain.shown and not card.mainBtn.shown, "plan cleared: Import a plan instead of Main window")
+    T.ok(card.importAgain.shown and not card.mainBtn.shown, "plan cleared: Import a plan instead of Start screen")
     local c = card.importAgain.calls.SetPoint
     T.ok(c[1] == "LEFT" and c[2] == card.exportBtn, "it sits right of Export results")
     local opened
@@ -558,7 +558,7 @@ test("the start screen names the variables the plan reads, and says nothing for 
     plan.sections[1].steps[1].assertions = { { kind = "state", probe = "global-value", name = "OtherAddonDB", op = "exists" } }
     ns.Card.Refresh()
     T.ok(card.reads.shown, "the note shows")
-    T.eq(card.reads.text, "This plan reads these variables: KeepThatDB, OtherAddonDB. A results string can include what they hold.")
+    T.eq(card.reads.text, "Reads: KeepThatDB, OtherAddonDB. A results string can include what they hold.")
     ns.App.db.currentByChar = {}; ns.App.db.plans = {}; ns.App.db.ui.pendingStart = nil; ns.App.db.ui.lastImport = nil
     ns.Card.Refresh()
     T.ok(not card.reads.shown, "no plan, no note")
@@ -675,7 +675,7 @@ test("the checks list has a heading and no step shows a banner", function()
     T.ok(not card.checksHead.shown, "a player step has no heading")
     T.eq(rawget(card, "banner"), nil, "no banner")
     ns.App.Verdict("pass"); ns.Card.Refresh()
-    T.ok(card.checksHead.shown); T.eq(card.checksHead.text, "CheckThat checks")
+    T.ok(card.checksHead.shown); T.eq(card.checksHead.text, "Automatic checks")
     T.ok(card.checks.text:find("X", 1, true))
 end)
 
@@ -728,7 +728,7 @@ test("an automatic result stays on screen and fades to the next step; a result p
     ns.Card.KeyVerdict("pass")
     ns.Slash.Print = print0
     T.eq(run.steps.b.verdict, "pending", "a key press meant for the passed step does not judge the next one")
-    T.eq(said[1], "The card was still showing the last result. It now shows the next step.")
+    T.eq(said[1], "The card now shows the next step. That press recorded no result.")
     T.eq(card.title.text, "Step b", "the press ended the pause")
     -- a second result held to its end by the timers, with the card fading
     local _, card2 = runPlan({ auto, manual("b") })
@@ -932,6 +932,74 @@ test("the title font is the large font two points larger with an outline when th
     T.same(set, { "Fonts\\FRIZQT__.TTF", 18, "OUTLINE" })
     _G.CreateFont = function() error("refused") end; _G.CheckThatCardTitle = nil
     T.eq(ns.Card.TitleFont(), "GameFontHighlightLarge", "a refusal keeps the stock font")
+end)
+
+test("each result button explains its result on hover and hides the tooltip on leave", function()
+    local run, plan, card = startRun()
+    local shown
+    H.stub(_G, "GameTooltip", { SetOwner = function() end, SetText = function(_, t) shown = t end, Show = function() end, Hide = function() shown = nil end })
+    local want = { pass = "The step worked as expected.", partial = "The step mostly worked, with a small problem.",
+        fail = "The step did not work as expected.", skip = "You cannot test this step now." }
+    for k, text in pairs(want) do
+        T.eq(card[k].text, ({ pass = "Pass", partial = "Partial", fail = "Fail", skip = "Skip" })[k], "the label stays short")
+        card[k].scripts.OnEnter(card[k]); T.eq(shown, text, k)
+        card[k].scripts.OnLeave(card[k]); T.eq(shown, nil, k .. " tooltip hides")
+    end
+end)
+
+test("an unverified reason reads in the player's words, and a debug hint names the addon under test", function()
+    local W = ns.Card.Why
+    T.eq(W("no new log lines (is debug on?)", "KeepThat"), "no new log lines from KeepThat; check that its debug log is on")
+    T.eq(W("log not readable (is debug on and the addon loaded?)", "Keep|That"),
+        "the log of Keep||That cannot be read; check that it is loaded and its debug log is on", "a bar is doubled")
+    T.eq(W("no matching log line", "KeepThat"), "no matching log line")
+    T.eq(W("no matching fact", "KeepThat"), "the addon reported no matching fact")
+    T.eq(W(ns.Evidence.TOO_LONG, "KeepThat"), "a log line took too long to check")
+    T.eq(W(ns.Evidence.PENDING, "KeepThat"), "CheckThat is still checking the log")
+    T.eq(W("log position missing (the step opened without it)", "KeepThat"), "the step opened without a place in the log")
+    T.eq(W("log was not readable when the step opened", "KeepThat"), "the log could not be read when the step opened")
+    T.eq(W("log rolled over; a count cannot be shown", "KeepThat"), "the log rolled over")
+    T.eq(W("sequence stopped at item 3", "KeepThat"), "line 3 of the sequence did not appear")
+    T.eq(W("1 matched, 2 needed", "KeepThat"), "1 of 2 matching lines appeared")
+    T.eq(W(ns.Evidence.NoValue("runid"), "KeepThat"), "no earlier step captured {runid}")
+    T.eq(W("pattern is not valid; it was not run", "KeepThat"), "the plan has a pattern that CheckThat cannot run")
+    T.eq(W("something new", "KeepThat"), "check /ct log for details", "an unknown reason points to /ct log")
+end)
+
+test("the ended screen's second button says Start screen, and its text leads with /reload", function()
+    local run, plan, card = startRun()
+    ns.App.End(run.runId); ns.Card.Refresh()
+    T.eq(card.mainBtn.text, "Start screen")
+    T.ok(card.context.text:find("^Type /reload or log out to save this run%. Select Export results to copy a results string to share%."), card.context.text)
+end)
+
+test("an absence check says it is checked when the step gets its result", function()
+    local text = ns.Card.ChecksText({ { assertion = { kind = "log" }, label = "No error line", state = "later" } }, false)
+    T.ok(text:find("No error line  (checked when the step gets its result)", 1, true), text)
+end)
+
+test("the start screen puts what the plan reads and what it runs on separate lines", function()
+    ns.addon.db.profile.card.collapsed = false
+    assert(ns.App.ImportPlan(assert(ns.Codec.Encode(catPlan(2)))))
+    ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
+    H.stub(ns.App, "ReadsNote", function() return "Reads: KeepThatDB. A results string can include what they hold." end)
+    H.stub(ns.App, "CommandsNote", function() return "Run buttons: /kt." end)
+    ns.Card.Show(); ns.Card.Refresh()
+    T.eq(_G.CheckThatCard.reads.text, "Reads: KeepThatDB. A results string can include what they hold.\nRun buttons: /kt.")
+end)
+
+test("the import box hint names the Choose a plan list", function()
+    local hint
+    H.stub(ns.Export, "Prompt", function(_, _, _, _, h) hint = h end)
+    ns.Card.ImportPrompt()
+    T.eq(hint, "Paste a plan string that starts with !CT1!, or select one in Choose a plan.")
+end)
+
+test("the macro message says how to find the macro", function()
+    local said = {}
+    H.stub(ns.Slash, "Print", function(m) said[#said + 1] = m end)
+    startRun(); ns.Card.MakeMacro()
+    T.ok(said[#said] and said[#said]:find("^Macro .+ is ready%. Type /macro, drag it to an action bar, and click it%.$"), tostring(said[#said]))
 end)
 
 finish()

@@ -123,6 +123,7 @@ test("plans page lists and removes plans; runs stay", function()
     T.ok(ns.App.ImportPlan(s)); ns.App.Start("DontDoThat")
     local g = ns.Options.Plans(2)
     T.ok(g.args.list.name():find("DontDoThat"))
+    T.ok(g.args.list.name():find("DontDoThat: .+ %(%d+ steps, ID " .. ns.App.db.plans.DontDoThat.digest:gsub("%p", "%%%0") .. "%)"), "steps and ID, no digest jargon: " .. g.args.list.name())
     ns.Options.state.remove = "DontDoThat"
     g.args.remove.func()
     T.ok(ns.App.db.plans.DontDoThat == nil)
@@ -164,7 +165,7 @@ test("home lists past runs with open, export and delete; hidden when there are n
     g.args.runPick.set(nil, first.runId)
     local live2 = assert(App.Start("DontDoThat"))
     g.args.runPick.set(nil, live.runId)
-    T.ok(g.args.runOpen.confirm():find("current run leaves"), "asks before one unfinished run replaces another")
+    T.eq(g.args.runOpen.confirm(), "Open this run? Your current run leaves the checklist and stays in Past runs.", "asks before one unfinished run replaces another")
     g.args.runPick.set(nil, first.runId)
     local shown
     local show = ns.Export.Show
@@ -220,6 +221,13 @@ end)
 test("about lists the commands", function()
     local g = ns.Options.About(5)
     T.ok(g.args.cmd_import and g.args.helpDiagnostics)
+    T.ok(g.args.what.name:find("Guides you through in-game test plans for WoW addons and records evidence for review.", 1, true), g.args.what.name)
+end)
+
+test("the login self-check setting says what it runs, in plain words", function()
+    local g = ns.Options.Advanced(4)
+    T.eq(g.args.loginCheck.name, "Run addon self-checks after login")
+    T.ok(g.args.loginCheckHelp.name:find("runs the self-checks that your imported plans name", 1, true), g.args.loginCheckHelp.name)
 end)
 -- Categories on Home
 local function stp(id) return { id = id, title = id, action = { kind = "manual", text = "t" }, expect = "e", verify = { "player" } } end

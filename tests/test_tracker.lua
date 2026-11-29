@@ -380,4 +380,17 @@ test("nothing is drawn at zero background opacity, and the text follows the text
     ns.addon.db.profile.card.backgroundOpacity = 90; ns.addon.db.profile.card.textOpacity = 100
 end)
 
+test("a step that does not apply to this character says does not apply, not not for this client", function()
+    local p = plan(2); p.sections[1].steps[2].clients = { "forever-camelot" }   -- the stub client is Era
+    assert(ns.App.ImportPlan(assert(ns.Codec.Encode(p))))
+    ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
+    local run = assert(ns.App.Start("KeepThat", { "c1", "c2" }))
+    local _, ctx = ns.App.Current()
+    ns.Run.MarkInapplicable(run, ctx, "s1a", "This step needs a Mage.")      -- what a class requirement records
+    local words = {}
+    for _, s in ipairs(ns.App.CategorySteps("c1")) do words[s.id] = s.word end
+    T.eq(words.s1a, "does not apply", "class or profession")
+    T.eq(words.s1b, "not for this client", "the other client")
+end)
+
 finish()
