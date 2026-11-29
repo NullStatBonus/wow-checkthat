@@ -132,7 +132,8 @@ Run these steps from the folder that holds your addon folder (for example the pa
    - the plan has more than 25 steps or a section has more than 10 (each `cases` entry counts as a step);
    - player-facing text (`action.text`, `setup`, `expect`) refers to a step by number or id instead of what the player did (add `on purpose` in `notes` if the game itself displays the id);
    - the first step's version check accepts an older build than the TOC's `## Version:` (when `--addon-src` is passed or `offline.toc` exists);
-   - a plan that sets `purpose` puts a slash command in `action.text` or `expect`, mentions logs in `expect`, or exceeds 12 steps on a `foundation` plan.
+   - a plan that sets `purpose` puts a slash command in `action.text` or `expect`, mentions logs in `expect`, or exceeds 12 steps on a `foundation` plan;
+   - the `CheckThat integration:` stamp in the addon's `AGENTS.md` (or `CLAUDE.md`) is older than the toolkit's [integration contract](agent-integration.md). It looks in the current folder and its parents up to the one with `.git`, and names each number that is behind. It says nothing when there is no stamp. `ct doctor --tools` prints the same warning. Neither changes the exit code.
 
 3. **Run offline checks and dry-run the flow.**
 

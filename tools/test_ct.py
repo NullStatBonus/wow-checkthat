@@ -1880,6 +1880,10 @@ class AgentContract(unittest.TestCase):
         }
         for k, v in want.items():
             self.assertEqual(got.get(k), v, f"agent-integration.md {k}")
+        # The toolkit's own copy, which ct validate compares a stamp with, is the block's numbers (#336).
+        for key, name in (("doc", "doc"), ("api", "api"), ("plan", "plan_revision"), ("offline", "offline_level"), ("ctx", "ctx_api")):
+            self.assertEqual(str(ct.CONTRACT[key]), got[name], "ct.CONTRACT " + key)
+        self.assertEqual(ct.CONTRACT_URL, self.RAW + "docs/agent-integration.md")
         self.assertEqual(int(want["plan_revision"]), max(rev for rev, _, _ in ct.PLAN_NEEDS), "Plan.REV and PLAN_NEEDS")
         functions = set(re.findall(r"^        (\w+) = function", api_body, re.M))
         since = {name: int(n) for n, name in re.findall(r"^\| (\d+) \| `(\w+)\(", doc, re.M)}
@@ -3289,6 +3293,69 @@ class Doctor(unittest.TestCase):
             self.assertEqual(ct.main(["doctor", "--wow", d]), 1)
             self.assertEqual(ct.main(["doctor", "--wow", self.game()]), 0)
         self.assertIn("collect would find nothing", out.getvalue())
+
+class StampLag(unittest.TestCase):
+    # #336: validate and doctor --tools warn when the addon's AGENTS.md stamp is older than this toolkit's contract.
+    NOW = ", ".join("%s %d" % (k, ct.CONTRACT[k]) for k in ("doc", "api", "plan", "offline", "ctx")) if hasattr(ct, "CONTRACT") else ""
+
+    def repo(self, d, text, name="AGENTS.md", sub="src/addon"):
+        os.makedirs(os.path.join(d, ".git"))
+        os.makedirs(os.path.join(d, sub))
+        with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+            f.write(text)
+        return os.path.join(d, sub)
+
+    def test_older_numbers_are_named_with_the_contract_url(self):
+        with tempfile.TemporaryDirectory() as d:
+            start = self.repo(d, "# A\n\n## CheckThat\n\nCheckThat integration: doc 3, api 4, plan 2, offline 7, ctx 0\n")
+            out = ct.stamp_warnings(start)
+        self.assertEqual(len(out), 1, out)
+        self.assertIn("doc 3 (toolkit %d)" % ct.CONTRACT["doc"], out[0])
+        self.assertIn("plan 2 (toolkit %d)" % ct.CONTRACT["plan"], out[0])
+        self.assertIn("ctx 0 (toolkit %d)" % ct.CONTRACT["ctx"], out[0])
+        self.assertNotIn("api 4", out[0])
+        self.assertNotIn("offline", out[0])
+        self.assertIn(ct.CONTRACT_URL, out[0])
+
+    def test_current_missing_and_newer_stamps_stay_silent(self):
+        for text in ("CheckThat integration: " + self.NOW + "\n", "no stamp here\n",
+                     "CheckThat integration: doc 99, api 99, plan 99, offline 99, ctx 99\n"):
+            with tempfile.TemporaryDirectory() as d:
+                self.assertEqual(ct.stamp_warnings(self.repo(d, text)), [], text)
+
+    def test_claude_md_is_read_when_agents_md_is_missing_and_the_search_stops_at_the_repository(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(len(ct.stamp_warnings(self.repo(d, "CheckThat integration: doc 1, api 1, plan 1, offline 1, ctx 1\n", name="CLAUDE.md"))), 1)
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "AGENTS.md"), "w") as f:   # above the repository root: not this addon's
+                f.write("CheckThat integration: doc 1, api 1, plan 1, offline 1, ctx 1\n")
+            repo = os.path.join(d, "repo")
+            os.makedirs(os.path.join(repo, ".git"))
+            self.assertEqual(ct.stamp_warnings(repo), [])
+
+    def test_validate_prints_the_warning_and_keeps_its_exit_code(self):
+        with tempfile.TemporaryDirectory() as d:
+            start = self.repo(d, "CheckThat integration: doc 1, api 1, plan 1, offline 1, ctx 1\n")
+            path = os.path.join(start, "plan.yaml")
+            with open(path, "w") as f:
+                f.write(json.dumps(good()))
+            old, buf = os.getcwd(), io.StringIO()
+            os.chdir(start)
+            try:
+                with contextlib.redirect_stdout(buf):
+                    rc = ct.main(["validate", path])
+            finally:
+                os.chdir(old)
+        self.assertEqual(rc, 0, buf.getvalue())
+        self.assertIn("warning: AGENTS.md says", buf.getvalue())
+        self.assertTrue(buf.getvalue().rstrip().endswith("ok"), buf.getvalue())
+
+    def test_doctor_tools_section_names_the_stale_stamp(self):
+        with tempfile.TemporaryDirectory() as d:
+            start = self.repo(d, "CheckThat integration: doc 1, api 1, plan 1, offline 1, ctx 1\n")
+            lines = "\n".join(ct.tools_lines(which=lambda n: "/bin/luajit", find_spec=lambda m: object(), cwd=start))
+        self.assertIn("AGENTS.md says", lines)
+
 
 class ToolSetup(unittest.TestCase):
     """ct setup, the per-user Python, the ct doctor tools section and the LuaJIT hint."""

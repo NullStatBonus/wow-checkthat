@@ -1267,6 +1267,32 @@ def venv_python(venv, platform=None):
     return os.path.join(venv, "Scripts", "python.exe") if (platform or sys.platform).startswith("win") else os.path.join(venv, "bin", "python")
 
 
+# The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
+CONTRACT = {"doc": 5, "api": 4, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 7, "ctx": 1}
+CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
+STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
+
+
+def stamp_warnings(start=None):
+    """Messages for an addon whose AGENTS.md (or CLAUDE.md) stamp is older than CONTRACT. Looks in the folder and each parent up to the
+    one with .git, AGENTS.md first. Silent without a stamp or when every number is current. Never raises: an unreadable file is skipped."""
+    d = os.path.abspath(start or os.getcwd())
+    while True:
+        for name in ("AGENTS.md", "CLAUDE.md"):
+            try:
+                with open(os.path.join(d, name), encoding="utf-8") as f:
+                    m = STAMP_RE.search(f.read())
+            except (OSError, UnicodeDecodeError):
+                continue
+            if m:
+                behind = ["%s %d (toolkit %d)" % (k, int(n), CONTRACT[k]) for k, n in zip(("doc", "api", "plan", "offline", "ctx"), m.groups()) if int(n) < CONTRACT[k]]
+                return ["%s says %s: older than this toolkit's integration contract. Follow %s to bring the addon up to date" % (name, ", ".join(behind), CONTRACT_URL)] if behind else []
+        parent = os.path.dirname(d)
+        if os.path.exists(os.path.join(d, ".git")) or parent == d:
+            return []
+        d = parent
+
+
 def tools_version():
     """This tools bundle's version: VERSION in an installed bundle, the TOC's ## Version: in a checkout, else None."""
     for name in ("VERSION", os.path.join("CheckThat", "CheckThat_Vanilla.toc")):
@@ -1340,7 +1366,7 @@ def cmd_setup(prefix=None, venv=None, run=subprocess.run, env=None):
     return code
 
 
-def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform=None):
+def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform=None, cwd=None):
     """The tools section of ct doctor: the tools version, the Python in use and its packages, and LuaJIT, each miss with its fix."""
     lines = ["tools: CheckThat %s at %s" % (tools_version() or "(unknown version)", ROOT), "  python: %s" % sys.executable]
     missing = [pkg for mod, pkg in (("yaml", "PyYAML"), ("jsonschema", "jsonschema")) if find_spec(mod) is None]
@@ -1350,6 +1376,7 @@ def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform
         lines.append("  Python packages: PyYAML and jsonschema found")
     lj = which("luajit")
     lines.append("  luajit: %s" % lj if lj else "  luajit: not found. replay, replay-flow, offline, drift, test and coverage --harness need it. Install it with: %s" % luajit_hint(platform, which))
+    lines += ["  warning: " + w for w in stamp_warnings(cwd)]
     return lines
 
 
@@ -4281,6 +4308,8 @@ def main(argv=None):
             print("error:", e)
         if not errs:
             print_warnings(plan, plan_toc(plan, a.addon_src))
+            for w in stamp_warnings():
+                print("warning: " + w)
         print("ok" if not errs else "%d errors" % len(errs))
         return 1 if errs else 0
     if a.cmd == "coverage":
