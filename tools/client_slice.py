@@ -55,7 +55,7 @@ def review(s, words):
     }
 
 
-CENSUS_ADDONS = ("CheckThat", "CTProbe")   # the addons a census may run beside: neither replaces a game function at load
+CENSUS_ADDONS = ("CheckThat", "CTProbe", "!CTEarly")   # the addons a census may run beside: none replaces a game function at load
 
 
 def other_addons(manifest):

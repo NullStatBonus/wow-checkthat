@@ -2,8 +2,9 @@
 -- The game runs this file first and loads the saved variables afterwards, then fires ADDON_LOADED. A CTProbeDB made here
 -- would be replaced by the table from disk, and every line written to the old one would be lost. So the saved table is
 -- only touched in ADDON_LOADED (see the event handler below).
-local VERSION = 9 -- v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
+local VERSION = 10 -- v10: /ctp measure, /ctp item <id>, /ctp tooltip scan and automatic readings of the level 7 guesses in CTProbeDB.measure (#298); !CTEarly beside it (#286). v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
 local log -- CTProbeDB.log, set in ADDON_LOADED
+local measureLoaded, measureItem, measureScan, measureStatus -- the v10 measurements (#298), set further down
 local early = {} -- lines made before ADDON_LOADED, written to the log when it arrives
 local realGetTime = GetTime -- say() reads the clock through this, so a hook on GetTime from /ctp taint hookerror cannot reach the log
 local function say(msg)
@@ -20,6 +21,7 @@ local function loaded()
     log[#log + 1] = "---- session start v" .. VERSION
     for _, line in ipairs(early) do log[#log + 1] = line end
     early = {}
+    measureLoaded()
 end
 
 -- Issue 163: the order of the lifecycle events and what the game passes. Every event below is logged with its arguments,
@@ -96,7 +98,7 @@ ev:SetScript("OnEvent", function(_, e, ...)
     elseif e == "PLAYER_LOGIN" then
         life(e, ...)
         build()
-        say("v" .. VERSION .. " loaded. /ctp taint run, tooltip, budget, record, record <call>, record arm, life")
+        say("v" .. VERSION .. " loaded. /ctp measure, item <id>, tooltip scan, taint run, tooltip, budget, record, record <call>, record arm, life")
     elseif e == "PLAYER_REGEN_DISABLED" then
         shows = 0
         say("event PLAYER_REGEN_DISABLED; button shown=" .. tostring(b and b:IsShown()))
@@ -622,12 +624,367 @@ local function recordOne(text)
     else say(("record: %s recorded, %d values%s; /reload to save it"):format(label, entry.n, typeOnly and ", by type only (it holds a personal value)" or "")) end
 end
 
+-- v10 (#298, #286): measures the fake client's level 7 guesses. CTProbeDB.measure holds plain data, never a name, realm, money or
+-- another player's text: chat is recorded by event name only. What runs at load and login fills itself; combat, Shift, /ctp item
+-- and /ctp tooltip scan wait for the player. /ctp measure says what is done and what is still waiting.
+do
+    local M = { version = VERSION } -- this session's readings; CTProbeDB.measure at ADDON_LOADED (items are kept across sessions there)
+    local precise = rawget(_G, "GetTimePreciseSec")
+    local function now() return precise and precise() or realGetTime() end
+    local frameNo = 0 -- drawn frames since load, from an OnUpdate on a shown frame with no parent (Alt-Z cannot hide it)
+    local ticker = CreateFrame("Frame")
+    ticker:SetScript("OnUpdate", function() frameNo = frameNo + 1 end)
+    local seq = 0
+    local function nextSeq() seq = seq + 1; return seq end
+    local function shape1(...) -- n and the first values, by type and value (these are game constants, not personal)
+        local r = { n = select("#", ...) }
+        for i = 1, math.min(r.n, 4) do
+            local v = select(i, ...)
+            r[i] = { type = type(v) }
+            if type(v) ~= "table" and type(v) ~= "function" and type(v) ~= "userdata" then r[i].value = v end
+        end
+        return r
+    end
+    local function packed(ok, ...) if not ok then return { error = tostring((...)) } end return shape1(...) end
+    local function callShape(f, ...)
+        if type(f) ~= "function" then return { missing = true } end
+        return packed(pcall(f, ...))
+    end
+    local function method(obj, name, ...) return callShape(obj and obj[name], obj, ...) end
+
+    -- C_AddOns.IsAddOnLoaded for this addon at file scope, at its ADDON_LOADED and at PLAYER_LOGIN.
+    local CA = rawget(_G, "C_AddOns")
+    local function isLoaded(name) return callShape(CA and CA.IsAddOnLoaded, name) end
+    M.addons = { fileScope = isLoaded("CTProbe"), oldGlobals = { GetAddOnMetadata = type(rawget(_G, "GetAddOnMetadata")), IsAddOnLoaded = type(rawget(_G, "IsAddOnLoaded")) } }
+    M.addons.meta = {}
+    for _, key in ipairs({ "Title", "title", "TITLE", "Notes", "X-CTProbe", "x-ctprobe", "SavedVariables", "Interface", "Author", "Version", "Dependencies", "IconTexture" }) do
+        M.addons.meta[key] = callShape(CA and CA.GetAddOnMetadata, "CTProbe", key)
+    end
+    M.addons.unknown = callShape(CA and CA.GetAddOnMetadata, "CTProbeNoSuchAddon", "Title") -- the error text for an addon not installed
+
+    -- New-frame defaults, and IsEventRegistered after RegisterAllEvents.
+    M.defaults = {}
+    for _, kind in ipairs({ "Frame", "Button", "CheckButton", "Slider", "StatusBar" }) do
+        local ok, f = pcall(CreateFrame, kind)
+        if ok and f then
+            M.defaults[kind] = { GetAlpha = method(f, "GetAlpha"), GetScale = method(f, "GetScale"), GetID = method(f, "GetID"), IsShown = method(f, "IsShown"),
+                GetChecked = f.GetChecked and method(f, "GetChecked") or nil, GetValue = f.GetValue and method(f, "GetValue") or nil }
+            if kind == "Frame" and f.CreateFontString then
+                local okFs, fs = pcall(f.CreateFontString, f)
+                M.defaults.FontString = okFs and fs and { GetTextColor = method(fs, "GetTextColor"), GetText = method(fs, "GetText") } or { error = tostring(fs) }
+            end
+            f:Hide()
+        else M.defaults[kind] = { error = tostring(f) } end
+    end
+    do
+        local f = CreateFrame("Frame")
+        local reg = method(f, "RegisterAllEvents")
+        M.events = { RegisterAllEvents = reg, PLAYER_LOGIN = method(f, "IsEventRegistered", "PLAYER_LOGIN"), BAG_UPDATE = method(f, "IsEventRegistered", "BAG_UPDATE"),
+            notAnEvent = method(f, "IsEventRegistered", "CTPROBE_NOT_AN_EVENT") }
+        method(f, "UnregisterEvent", "BAG_UPDATE")
+        M.events.BAG_UPDATE_afterUnregister = method(f, "IsEventRegistered", "BAG_UPDATE")
+        method(f, "UnregisterAllEvents")
+        M.events.PLAYER_LOGIN_afterUnregisterAll = method(f, "IsEventRegistered", "PLAYER_LOGIN")
+    end
+
+    -- ColorMixin:GenerateHexColor: r=1 g=0 b=0.8 a=0.2 reads "33ff00cc" when it is aarrggbb in lower case.
+    do
+        local CC = rawget(_G, "CreateColor")
+        local ok, c = pcall(function() return CC(1, 0, 0.8, 0.2) end)
+        M.color = ok and c and { GenerateHexColor = method(c, "GenerateHexColor"), GenerateHexColorNoAlpha = method(c, "GenerateHexColorNoAlpha"),
+            GenerateHexColorMarkup = method(c, "GenerateHexColorMarkup") } or { error = tostring(c) }
+    end
+
+    -- Click on a button that is hidden, and on a shown one inside a hidden parent, against a visible one.
+    local function clicks()
+        local function try(setup)
+            local parent = CreateFrame("Frame")
+            local btn = CreateFrame("Button", nil, parent)
+            local got
+            btn:SetScript("OnClick", function(_, button, down) got = { ran = true, button = tostring(button), down = tostring(down) } end)
+            setup(parent, btn)
+            local ok, err = pcall(btn.Click, btn)
+            local r = got or { ran = false }
+            r.isShown, r.isVisible, r.error = btn:IsShown(), btn:IsVisible(), not ok and tostring(err) or nil
+            btn:SetScript("OnClick", nil); parent:Hide()
+            return r
+        end
+        M.button = {
+            visible = try(function() end),
+            hidden = try(function(_, btn) btn:Hide() end),
+            hiddenParent = try(function(parent) parent:Hide() end),
+        }
+    end
+
+    -- Chat: which CHAT_MSG_ events ChatFrame1 is registered for (the union of both clients' event lists), and which frame sees a chat
+    -- event first, ChatFrame1 or this addon's frame. Only event names are kept.
+    local CHAT = { "CHAT_MSG_ACHIEVEMENT", "CHAT_MSG_ADDON", "CHAT_MSG_ADDON_LOGGED", "CHAT_MSG_AFK", "CHAT_MSG_BG_SYSTEM_ALLIANCE", "CHAT_MSG_BG_SYSTEM_HORDE",
+        "CHAT_MSG_BG_SYSTEM_NEUTRAL", "CHAT_MSG_BN", "CHAT_MSG_BN_INLINE_TOAST_ALERT", "CHAT_MSG_BN_INLINE_TOAST_BROADCAST", "CHAT_MSG_BN_INLINE_TOAST_BROADCAST_INFORM",
+        "CHAT_MSG_BN_INLINE_TOAST_CONVERSATION", "CHAT_MSG_BN_WHISPER", "CHAT_MSG_BN_WHISPER_INFORM", "CHAT_MSG_BN_WHISPER_PLAYER_OFFLINE", "CHAT_MSG_CHANNEL",
+        "CHAT_MSG_CHANNEL_JOIN", "CHAT_MSG_CHANNEL_LEAVE", "CHAT_MSG_CHANNEL_LEAVE_PREVENTED", "CHAT_MSG_CHANNEL_LIST", "CHAT_MSG_CHANNEL_NOTICE",
+        "CHAT_MSG_CHANNEL_NOTICE_USER", "CHAT_MSG_COLLECTED_APPEARANCE", "CHAT_MSG_COMBAT_FACTION_CHANGE", "CHAT_MSG_COMBAT_HONOR_GAIN", "CHAT_MSG_COMBAT_MISC_INFO",
+        "CHAT_MSG_COMBAT_XP_GAIN", "CHAT_MSG_COMMUNITIES_CHANNEL", "CHAT_MSG_CURRENCY", "CHAT_MSG_DND", "CHAT_MSG_EMOTE", "CHAT_MSG_FILTERED", "CHAT_MSG_GUILD",
+        "CHAT_MSG_GUILD_ACHIEVEMENT", "CHAT_MSG_GUILD_DISCORD", "CHAT_MSG_GUILD_ITEM_LOOTED", "CHAT_MSG_IGNORED", "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER",
+        "CHAT_MSG_LOOT", "CHAT_MSG_MONEY", "CHAT_MSG_MONSTER_EMOTE", "CHAT_MSG_MONSTER_PARTY", "CHAT_MSG_MONSTER_SAY", "CHAT_MSG_MONSTER_WHISPER", "CHAT_MSG_MONSTER_YELL",
+        "CHAT_MSG_OFFICER", "CHAT_MSG_OPENING", "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER", "CHAT_MSG_PET_BATTLE_COMBAT_LOG", "CHAT_MSG_PET_BATTLE_INFO", "CHAT_MSG_PET_INFO",
+        "CHAT_MSG_PING", "CHAT_MSG_RAID", "CHAT_MSG_RAID_BOSS_EMOTE", "CHAT_MSG_RAID_BOSS_WHISPER", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING", "CHAT_MSG_RESTRICTED",
+        "CHAT_MSG_SAY", "CHAT_MSG_SKILL", "CHAT_MSG_SYSTEM", "CHAT_MSG_TARGETICONS", "CHAT_MSG_TEXT_EMOTE", "CHAT_MSG_TRADESKILLS", "CHAT_MSG_VOICE_TEXT",
+        "CHAT_MSG_WHISPER", "CHAT_MSG_WHISPER_INFORM", "CHAT_MSG_YELL" }
+    local ORDER_EVENTS = { "CHAT_MSG_SYSTEM", "CHAT_MSG_CHANNEL", "CHAT_MSG_SAY", "CHAT_MSG_YELL", "CHAT_MSG_EMOTE", "CHAT_MSG_TEXT_EMOTE", "CHAT_MSG_LOOT",
+        "CHAT_MSG_MONEY", "CHAT_MSG_SKILL", "CHAT_MSG_COMBAT_XP_GAIN", "CHAT_MSG_MONSTER_SAY", "CHAT_MSG_MONSTER_YELL", "CHAT_MSG_GUILD", "CHAT_MSG_PARTY" }
+    local ORDER_MAX = 6
+    M.chat = { order = {} }
+    local seen = { probe = {}, chat = {} } -- per event, how many dispatches each side has seen since the hook went on
+    local hooked = false
+    local function orderSeen(side, e)
+        if not hooked or #M.chat.order >= ORDER_MAX then return end
+        local other = side == "probe" and "chat" or "probe"
+        seen[side][e] = (seen[side][e] or 0) + 1
+        if (seen[other][e] or 0) >= seen[side][e] then -- the other side saw this dispatch already, so it was first
+            M.chat.order[#M.chat.order + 1] = { event = e, first = other == "chat" and "ChatFrame1" or "probe" }
+        end
+    end
+    local function chatLogin()
+        local cf = rawget(_G, "ChatFrame1")
+        if not (cf and cf.IsEventRegistered) then M.chat.error = "no ChatFrame1"; return end
+        M.chat.registered, M.chat.notRegistered = {}, {}
+        local yes = 0
+        for _, e in ipairs(CHAT) do
+            local ok, r = pcall(cf.IsEventRegistered, cf, e)
+            M.chat.registered[e] = ok and (r and true or false) or "error"
+            if ok and r then yes = yes + 1 else M.chat.notRegistered[#M.chat.notRegistered + 1] = e end
+        end
+        M.chat.registeredCount = yes
+        if cf.HookScript then
+            hooked = pcall(cf.HookScript, cf, "OnEvent", function(_, e) orderSeen("chat", e) end)
+        end
+        say(("measure: ChatFrame1 is registered for %d of %d CHAT_MSG_ events; not for %s"):format(yes, #CHAT, table.concat(M.chat.notRegistered, " ")))
+    end
+
+    -- Combat: the order of PLAYER_REGEN_DISABLED, PLAYER_REGEN_ENABLED and a [combat] state driver on a plain frame, with
+    -- InCombatLockdown() and the frame number at each. Shift: MODIFIER_STATE_CHANGED's payload and [mod:shift] and [mod:lshift] drivers.
+    M.combat = { order = {} }
+    M.modifier = { presses = {}, drivers = {} }
+    local MOD_MAX, COMBAT_MAX = 8, 16
+    local combatEnded -- set at the first PLAYER_REGEN_ENABLED: the order stops 3 s later
+    local function combatNote(what)
+        if M.combat.done or #M.combat.order >= COMBAT_MAX then return end
+        M.combat.order[#M.combat.order + 1] = { what = what, lockdown = InCombatLockdown(), frame = frameNo, t = now(), seq = nextSeq() }
+    end
+    local drv = CreateFrame("Frame", "CTProbeDriver")
+    drv:SetScript("OnAttributeChanged", function(_, name, value)
+        if name == "state-combat" then combatNote("driver combat=" .. tostring(value))
+        elseif (name == "state-shift" or name == "state-lshift") and #M.modifier.drivers < MOD_MAX * 2 then
+            M.modifier.drivers[#M.modifier.drivers + 1] = { attribute = name, value = tostring(value), frame = frameNo, seq = nextSeq() }
+        end
+    end)
+    local function drivers()
+        local RSD = rawget(_G, "RegisterStateDriver")
+        if type(RSD) ~= "function" then M.combat.error = "no RegisterStateDriver"; return end
+        M.drivers = {}
+        for state, values in pairs({ combat = "[combat] on; off", shift = "[mod:shift] down; up", lshift = "[mod:lshift] down; up" }) do
+            local ok, err = pcall(RSD, drv, state, values)
+            M.drivers[state] = ok and "registered" or tostring(err)
+        end
+    end
+
+    -- Items: /ctp item <id> [request]. Records the first answer, the cache flag, the request and every GET_ITEM_INFO_RECEIVED and
+    -- ITEM_DATA_LOAD_RESULT for that id with the time and the frames since the request; ContinueOnItemLoad's callback the same way.
+    -- 5 s later the item is read again and requested a second time, now with its data, for 2 s more.
+    local items -- CTProbeDB.measure.items, a list of runs kept across sessions
+    local run, phase
+    local function cached(id) local r = callShape(C_Item and C_Item.IsItemDataCachedByID, id); return r[1] and r[1].value end
+    local function info(id)
+        local name = rawget(_G, "GetItemInfo") and "GetItemInfo" or "C_Item.GetItemInfo"
+        local f = rawget(_G, "GetItemInfo") or (C_Item and C_Item.GetItemInfo)
+        local r = callShape(f, id)
+        return { call = name, n = r.n, nameType = r[1] and r[1].type, error = r.error }
+    end
+    local function itemEvent(e, id, success)
+        if not (run and phase and id == run.id) then return end
+        local list = phase == "again" and run.again.events or run.events
+        list[#list + 1] = { event = e, success = tostring(success), dt = now() - run.t0, dtGetTime = realGetTime() - run.g0, frames = frameNo - run.f0, seq = nextSeq() }
+    end
+    local function itemCmd(arg)
+        if not CTProbeDB then say("item: saved variables are not loaded yet") return end
+        local id, mode = arg:match("^(%d+)%s*(%a*)$")
+        id = tonumber(id)
+        if not id then say("item: write an item id, such as /ctp item 19019, or /ctp item 19019 request") return end
+        if run then say("item: a run is still waiting; try again in a few seconds") return end
+        local req = C_Item and C_Item.RequestLoadItemDataByID
+        run = { id = id, mode = mode == "request" and "request" or "info", build = table.concat({ GetBuildInfo() }, " "), events = {} }
+        run.cachedBefore = cached(id)
+        run.t0, run.g0, run.f0, phase = now(), realGetTime(), frameNo, "first"
+        if run.mode == "info" then run.firstInfo = info(id); run.cachedAfterInfo = cached(id) end
+        run.request = callShape(req, id)
+        local ItemApi = rawget(_G, "Item")
+        if ItemApi and ItemApi.CreateFromItemID then
+            local ok, err = pcall(function()
+                ItemApi:CreateFromItemID(id):ContinueOnItemLoad(function(...)
+                    if not run then return end
+                    run.continue = { n = select("#", ...), dt = now() - run.t0, dtGetTime = realGetTime() - run.g0, frames = frameNo - run.f0, seq = nextSeq(), phase = phase }
+                end)
+            end)
+            if not ok then run.continue = { error = tostring(err) } end
+        else run.continue = { missing = true } end
+        items[#items + 1] = run
+        while #items > 10 do table.remove(items, 1) end
+        say(("item %d: cached before %s; %s; request %s; waiting 5 s"):format(id, tostring(run.cachedBefore),
+            run.firstInfo and ("%s gave %d values first"):format(run.firstInfo.call, run.firstInfo.n or 0) or "GetItemInfo not called", run.request.error and "raised" or "made"))
+        C_Timer.After(5, function()
+            run.final = { info = info(id), cached = cached(id) }
+            run.again = { cachedBefore = cached(id), events = {}, t0 = now() }
+            run.t0, run.g0, run.f0, phase = now(), realGetTime(), frameNo, "again"
+            run.again.request = callShape(req, id)
+            C_Timer.After(2, function()
+                local names = {}
+                for _, ev in ipairs(run.events) do names[#names + 1] = ("%s(%s) %.3fs %df"):format(ev.event, ev.success, ev.dt, ev.frames) end
+                local again = {}
+                for _, ev in ipairs(run.again.events) do again[#again + 1] = ev.event end
+                say(("item %d: events %s; ContinueOnItemLoad %s; again with data: %s. /reload to save"):format(id, #names > 0 and table.concat(names, ", ") or "none",
+                    run.continue and run.continue.dt and ("%.3fs %df"):format(run.continue.dt, run.continue.frames) or "no callback", #again > 0 and table.concat(again, ", ") or "no event"))
+                run, phase = nil, nil
+            end)
+        end)
+    end
+
+    -- /ctp tooltip scan [id]: a private scanning tooltip (GameTooltipTemplate, owner WorldFrame, ANCHOR_NONE). Which calls fire
+    -- OnTooltipCleared, the TextLeftN and TextRightN regions before use, a right text after a single line, GetItem, the default colour.
+    local scanTip, cleared = nil, 0
+    local function regions(name, side) local n = 0; while rawget(_G, name .. "Text" .. side .. (n + 1)) do n = n + 1 end return n end
+    local function scanCmd(arg)
+        if not CTProbeDB then say("tooltip scan: saved variables are not loaded yet") return end
+        local id = tonumber(arg) or 6948
+        local name = "CTProbeScanTip"
+        local T = { id = id }
+        if not scanTip then
+            local ok, tip = pcall(CreateFrame, "GameTooltip", name, nil, "GameTooltipTemplate")
+            if not ok then say("tooltip scan: " .. tostring(tip)) return end
+            scanTip = tip
+            T.leftBefore, T.rightBefore = regions(name, "Left"), regions(name, "Right")
+            pcall(tip.HookScript, tip, "OnTooltipCleared", function() cleared = cleared + 1 end)
+        else T.reused = true end
+        local tip = scanTip
+        local function L(i) return rawget(_G, name .. "TextLeft" .. i) end
+        local function R(i) return rawget(_G, name .. "TextRight" .. i) end
+        T.defaultColor = method(L(1), "GetTextColor")
+        T.steps = {}
+        local function step(label, fn, ...)
+            local before = cleared
+            local ok, err = pcall(fn, tip, ...)
+            T.steps[#T.steps + 1] = { call = label, cleared = cleared - before, NumLines = tip:NumLines(), IsShown = tip:IsShown(), error = not ok and tostring(err) or nil }
+        end
+        step("SetOwner", tip.SetOwner, WorldFrame, "ANCHOR_NONE")
+        step("SetText", tip.SetText, "CTProbe one")
+        step("AddLine", tip.AddLine, "CTProbe two")
+        T.addLineColor = method(L(2), "GetTextColor")
+        T.right2 = { IsShown = method(R(2), "IsShown"), GetText = method(R(2), "GetText") }
+        step("AddDoubleLine", tip.AddDoubleLine, "CTProbe left", "CTProbe right")
+        step("ClearLines", tip.ClearLines)
+        T.left1AfterClear = method(L(1), "GetText") -- our own text, or nil
+        step("AddLine 1", tip.AddLine, "CTProbe again one"); step("AddLine 2", tip.AddLine, "CTProbe again two"); step("AddLine 3", tip.AddLine, "CTProbe again three")
+        T.right3AfterReuse = { IsShown = method(R(3), "IsShown"), GetText = method(R(3), "GetText") } -- line 3 had a right text before ClearLines
+        step("Show", tip.Show)
+        step("Hide", tip.Hide)
+        T.left1AfterHide = method(L(1), "GetText")
+        step("SetOwner again", tip.SetOwner, WorldFrame, "ANCHOR_NONE")
+        step("SetText again", tip.SetText, "CTProbe three")
+        step("SetOwner with lines", tip.SetOwner, WorldFrame, "ANCHOR_NONE")
+        step("SetHyperlink", tip.SetHyperlink, "item:" .. id)
+        local function item()
+            local ok, n, link = pcall(tip.GetItem, tip)
+            if not ok then return { error = tostring(n) } end
+            return { nameType = type(n), linkType = type(link), linkHasId = type(link) == "string" and (link .. "|"):find("item:" .. id .. "[^%d]") ~= nil }
+        end
+        T.getItemHyperlink = item()
+        T.leftAfterItem, T.rightAfterItem = regions(name, "Left"), regions(name, "Right")
+        if tip.SetItemByID then step("SetItemByID", tip.SetItemByID, id); T.getItemByID = item() else T.getItemByID = { missing = true } end
+        local real = (rawget(_G, "GetItemInfo") or (C_Item and C_Item.GetItemInfo))
+        local realName = real and select(2, pcall(real, id))
+        step("SetHyperlink renamed link", tip.SetHyperlink, ("|cffffffff|Hitem:%d::::::::::::::::|h[CTProbe Renamed]|h|r"):format(id))
+        local _, n2 = pcall(tip.GetItem, tip)
+        T.renamedLink = { nameIsLinkText = n2 == "CTProbe Renamed", nameIsItemInfo = realName ~= nil and n2 == realName, nameType = type(n2) }
+        step("Hide at end", tip.Hide)
+        CTProbeDB.measure.tooltip = T
+        local fired = {}
+        for _, s in ipairs(T.steps) do if s.cleared > 0 then fired[#fired + 1] = s.call end end
+        say(("tooltip scan: %s TextLeft and %s TextRight regions before use; OnTooltipCleared on %s; /reload to save"):format(tostring(T.leftBefore or "?"), tostring(T.rightBefore or "?"),
+            #fired > 0 and table.concat(fired, ", ") or "nothing"))
+    end
+
+    local mf = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "MODIFIER_STATE_CHANGED", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT" }) do
+        pcall(mf.RegisterEvent, mf, e)
+    end
+    local cof = CreateFrame("Frame") -- the chat order: registered at file scope, after Blizzard's ChatFrame1
+    for _, e in ipairs(ORDER_EVENTS) do pcall(cof.RegisterEvent, cof, e) end
+    cof:SetScript("OnEvent", function(self, e)
+        orderSeen("probe", e)
+        if #M.chat.order >= ORDER_MAX then self:UnregisterAllEvents() end
+    end)
+    mf:SetScript("OnEvent", function(self, e, ...)
+        if e == "PLAYER_LOGIN" then
+            M.addons.login = isLoaded("CTProbe")
+            local rcc = rawget(_G, "RAID_CLASS_COLORS")
+            local w = type(rcc) == "table" and rcc.WARRIOR or nil
+            M.color.classColors = { type = type(rcc), warrior = type(w), GenerateHexColor = w and type(w.GenerateHexColor), GetRGB = w and type(w.GetRGB),
+                WrapTextInColorCode = w and type(w.WrapTextInColorCode), colorStr = w and w.colorStr, metatable = w and type(getmetatable(w)) }
+            M.color.GetClassColor = callShape(rawget(_G, "GetClassColor"), "WARRIOR")
+            clicks(); chatLogin(); drivers()
+            say(("measure: v%d automatic readings done; Click on a hidden button ran OnClick=%s. /ctp measure lists what is left"):format(VERSION, tostring(M.button.hidden.ran)))
+        elseif e == "PLAYER_REGEN_DISABLED" or e == "PLAYER_REGEN_ENABLED" then
+            combatNote(e)
+            if e == "PLAYER_REGEN_ENABLED" and not combatEnded then
+                combatEnded = true
+                C_Timer.After(3, function() M.combat.done = true; say("measure: combat order recorded; /reload to save") end)
+            end
+        elseif e == "MODIFIER_STATE_CHANGED" then
+            local key, down = ...
+            local shift = rawget(_G, "IsShiftKeyDown")
+            M.modifier.presses[#M.modifier.presses + 1] = { key = tostring(key), keyType = type(key), down = tostring(down), downType = type(down), n = select("#", ...),
+                shiftDown = shift and tostring(shift()) or nil, frame = frameNo, seq = nextSeq() }
+            if #M.modifier.presses >= MOD_MAX then self:UnregisterEvent("MODIFIER_STATE_CHANGED"); say("measure: modifier presses recorded; /reload to save") end
+        else itemEvent(e, ...) end
+    end)
+
+    measureLoaded = function()
+        M.addons.addonLoaded = isLoaded("CTProbe")
+        local keep = CTProbeDB.measure and CTProbeDB.measure.items or {}
+        CTProbeDB.measure = M
+        M.build = table.concat({ GetBuildInfo() }, " ")
+        M.items = keep
+        items = keep
+    end
+    measureItem, measureScan = itemCmd, scanCmd
+    measureStatus = function()
+        local done, wait = { "frame defaults", "events", "addons", "colours" }, {}
+        if M.button then done[#done + 1] = "button" else wait[#wait + 1] = "button (log in)" end
+        if M.chat.registered then done[#done + 1] = "chat registration" else wait[#wait + 1] = "chat registration (log in)" end
+        if #M.chat.order >= ORDER_MAX then done[#done + 1] = "chat order" else wait[#wait + 1] = ("chat order (%d of %d chat lines; any chat line counts)"):format(#M.chat.order, ORDER_MAX) end
+        if M.combat.done then done[#done + 1] = "combat" else wait[#wait + 1] = "combat (enter combat, then leave it)" end
+        if #M.modifier.presses >= MOD_MAX then done[#done + 1] = "Shift" else wait[#wait + 1] = ("Shift (%d of %d key changes; press and release Shift)"):format(#M.modifier.presses, MOD_MAX) end
+        if #(items or {}) > 0 then done[#done + 1] = ("item (%d runs)"):format(#items) else wait[#wait + 1] = "item (/ctp item <id>)" end
+        if CTProbeDB and CTProbeDB.measure and CTProbeDB.measure.tooltip then done[#done + 1] = "tooltip" else wait[#wait + 1] = "tooltip (/ctp tooltip scan)" end
+        say("measure: done: " .. table.concat(done, ", "))
+        say("measure: waiting for: " .. (#wait > 0 and table.concat(wait, "; ") or "nothing"))
+        local early = rawget(_G, "CTEarlyDB")
+        local last = type(early) == "table" and type(early.runs) == "table" and early.runs[#early.runs]
+        if last then
+            say(("measure: !CTEarly: CheckThat global at its ADDON_LOADED %s, at PLAYER_LOGIN %s; AceAddon at its file scope %s"):format(
+                tostring(last.atCheckThatLoaded and last.atCheckThatLoaded.global), tostring(last.atLogin and last.atLogin.global), tostring(last.fileScope and last.fileScope.aceAddon)))
+        else say("measure: !CTEarly is not loaded (see tools/ctprobe/README.md for #286)") end
+    end
+end
+
 SLASH_CTPROBE1 = "/ctp"
 SlashCmdList.CTPROBE = function(msg)
     if msg == "build" then build()
     elseif msg == "clear" then if log then wipe(log) end; say("cleared")
     elseif msg == "now" then probe()
     elseif msg == "tooltip" then tooltip()
+    elseif msg:match("^tooltip scan") then measureScan(msg:match("^tooltip scan%s*(%S*)"))
+    elseif msg == "measure" then measureStatus()
+    elseif msg:match("^item") then measureItem(msg:match("^item%s*(.-)%s*$"))
     elseif msg == "record arm" or msg:match("^record arm ") then arm(msg:match("^record arm%s+(.+)$"))
     elseif msg == "record status" then status()
     elseif msg == "record" then record()
@@ -636,5 +993,5 @@ SlashCmdList.CTPROBE = function(msg)
     elseif msg == "life" then
         for _, l in ipairs(log or early) do if l:find("life", 1, true) then print(l) end end -- the whole log, all sessions
     elseif msg:match("^taint") then taint(msg:match("^taint%s*(%S*)"))
-    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp now, taint, tooltip, budget, record, record <call>, record arm, life, clear") end
+    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, life, clear") end
 end

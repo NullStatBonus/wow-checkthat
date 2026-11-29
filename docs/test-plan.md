@@ -300,3 +300,21 @@ Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
 4. **Save.** Type `/reload`.
    Check: the game reloads.
    Log: in `CTProbe.lua`, `CTProbeDB.fixtures["UnitLevel(target)"]` holds the NPC's level, there is no `BuyMerchantItem(1)` entry, and `CTProbeDB.fixtures["UnitName(player)"].typeOnly` is true with no value. `<ct>/tools/ct recordings --src "<that CTProbe.lua>" -o <scratch folder>` writes `UnitLevel(target)` and lists `UnitName(player)` as left out.
+5. **Measure the fake client's guesses (#298).** Install `tools/ctprobe/CTProbe` and `tools/ctprobe/!CTEarly`, log in and type `/ctp item 19019`.
+   Check: within 8 seconds chat names the item events that came in, or says none came.
+   Log: chat line `item 19019: events ... ; ContinueOnItemLoad ... ; again with data: ...`; `CTProbeDB.measure.items` holds the run with `cachedBefore` and each event's `dt` and `frames`.
+6. **Scan a tooltip.** Type `/ctp tooltip scan`.
+   Check: chat says how many text lines the tooltip had before use, and which calls cleared it.
+   Log: chat line `tooltip scan: N TextLeft and N TextRight regions before use; OnTooltipCleared on ...`; `CTProbeDB.measure.tooltip.steps`.
+7. **Combat and Shift.** Press and release Shift four times, then fight a weak creature and leave combat.
+   Check: chat says the modifier presses and the combat order were recorded.
+   Log: chat lines `measure: modifier presses recorded` and `measure: combat order recorded`; `CTProbeDB.measure.combat.order` lists `PLAYER_REGEN_DISABLED` and `driver combat=on` with `lockdown` and `frame`.
+8. **What is left.** Type `/ctp measure` after six chat lines have come in.
+   Check: chat says it is waiting for nothing.
+   Log: chat line `measure: waiting for: nothing`.
+9. **CheckThat's global for an earlier addon (#286).** Log out and in again.
+   Check: chat shows a `!CTEarly` line about CheckThat at load and at login.
+   Log: `CTEarlyDB.runs` (in `!CTEarly.lua`) last entry: `atCheckThatLoaded.global`, `nextFrame.global`, `atLogin.global` and `fileScope.aceAddon`.
+10. **With another Ace3 addon first (#286).** Turn on any addon that embeds Ace3 and sorts before CheckThat, then log out and in.
+   Check: chat shows the `!CTEarly` line again.
+   Log: a new last entry in `CTEarlyDB.runs` with `fileScope.aceAddon` or `aceBeforeCheckThat` true, and its `atCheckThatLoaded.global`.

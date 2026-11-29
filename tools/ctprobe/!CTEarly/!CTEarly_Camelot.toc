@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: !CTEarly
+## Notes: v1 probe for CheckThat (issue 286): loads before CheckThat and records when its global appears. Development probe, not shipped.
+## SavedVariables: CTEarlyDB
+
+!CTEarly.lua

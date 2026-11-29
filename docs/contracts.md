@@ -192,7 +192,9 @@ What `tests/harness.lua` (`H.level7`, `TOOLTIP7`) and `tools/entry_runner.lua` m
 
 ## Pending in-game
 
-- **The fake client's level 7 guesses (#298).** The order of PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED against `InCombatLockdown()`, when `C_AddOns.IsAddOnLoaded` turns `true, true` for an addon, what `C_AddOns.GetAddOnMetadata` answers for other TOC keys and an unknown addon, and the new-frame defaults in the table above. Also the guessed rows of the dialogs, chat, drivers, items and tooltips table: when item data comes in and which events fire, when `OnTooltipCleared` runs, what `ChatFrame1` shows for a chat event, and `Click` on a hidden button. Not measured on either client.
+- **The fake client's level 7 guesses (#298).** The order of PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED against `InCombatLockdown()`, when `C_AddOns.IsAddOnLoaded` turns `true, true` for an addon, what `C_AddOns.GetAddOnMetadata` answers for other TOC keys and an unknown addon, and the new-frame defaults in the table above. Also the guessed rows of the dialogs, chat, drivers, items and tooltips table: when item data comes in and which events fire, when `OnTooltipCleared` runs, what `ChatFrame1` shows for a chat event, and `Click` on a hidden button. Not measured on either client. CTProbe v10 measures them in one session per client (`/ctp measure`, the session script in `tools/ctprobe/README.md`), into `CTProbeDB.measure`.
+
+- **CheckThat's global for an addon that loads before it (#286).** Whether `CheckThat` is set when `ADDON_LOADED("CheckThat")` reaches an earlier addon's frame, with and without another Ace3 addon loading first. Not measured: the `!CTEarly` probe in `tools/ctprobe` records it in `CTEarlyDB.runs`.
 
 - **Result sounds play from .ogg files (#229).** `PlaySoundFile("Interface\\AddOns\\CheckThat\\Media\\Sounds\\<name>.ogg", "SFX")` is expected to play on Era and Forever. Not yet heard in game: `plans/sounds.yaml` (check 3.26) records it on each client.
 
