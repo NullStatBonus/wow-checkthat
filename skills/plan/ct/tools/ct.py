@@ -1459,6 +1459,23 @@ def asserted_lines(plan):
     return out
 
 
+def strip_comment(line):
+    """line without a trailing -- comment; a -- inside a quoted string stays."""
+    q, i = None, 0
+    while i < len(line):
+        c = line[i]
+        if q:
+            if c == "\\":
+                i += 1
+            elif c == q:
+                q = None
+        elif c in "\"'":
+            q = c
+        elif line.startswith("--", i):
+            return line[:i].rstrip()
+        i += 1
+    return line
+
 def addon_source(src):
     """The addon's Lua text without comments, libraries and tests (a line in a test or a comment is not a line the addon writes)."""
     blob = []  # one string for each file
@@ -1469,16 +1486,26 @@ def addon_source(src):
                 with open(os.path.join(dp, f), encoding="utf-8", errors="replace") as h:
                     text = h.read()
                 text = re.sub(r"--\[(=*)\[.*?\]\1\]", "", text, flags=re.S)
-                blob.append("\n".join(l for l in text.splitlines() if not l.lstrip().startswith("--")))
+                blob.append("\n".join(strip_comment(l) for l in text.splitlines() if not l.lstrip().startswith("--")))
     return [b.replace('\\"', '"') for b in blob]
 
 
 FORMAT_CONV = re.compile(r"%%|%[-+ #0]*\d*(?:\.\d+)?[cdiouxXeEfgGqsaA]")
 LUA_STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"|' + r"'((?:[^'\\\n]|\\.)*)'")
+STR_CONV = ("%s",)  # the token for a %s or %q conversion; None is any other conversion
+
+def quoted_values(f):
+    """The quoted strings of one file that hold no format conversion and are 3 characters or longer: the values a %s may print."""
+    out = set()
+    for m in LUA_STRING.finditer(f):
+        s = m.group(1) if m.group(1) is not None else m.group(2)
+        if len(s) >= 3 and not FORMAT_CONV.search(s.replace("%%", "")):
+            out.add(s)
+    return out
 
 def format_tokens(files):
-    """Each quoted Lua string with a string.format conversion, as a list of characters and None for each conversion (any text);
-    %% becomes a percent sign."""
+    """Each quoted Lua string with a string.format conversion, as a list of characters, STR_CONV for each %s or %q and None for
+    each other conversion; %% becomes a percent sign."""
     out = []
     for f in files:
         for m in LUA_STRING.finditer(f):
@@ -1488,45 +1515,87 @@ def format_tokens(files):
             toks, last = [], 0
             for c in FORMAT_CONV.finditer(s):
                 toks += list(s[last:c.start()])
-                if c.group(0) == "%%":
-                    toks.append("%")
-                elif not toks or toks[-1] is not None:
-                    toks.append(None)
+                conv = c.group(0)
+                toks.append("%" if conv == "%%" else STR_CONV if conv[-1] in "sq" else None)
                 last = c.end()
             out.append(toks + list(s[last:]))
     return out
 
-FORMAT_LITERAL_MIN = 8  # the same floor as the word-run rule
+def value_starts(text, values):
+    """For each position of text, the lengths of the values that start there."""
+    starts = {}
+    for v in values:
+        i = text.find(v)
+        while i >= 0:
+            starts.setdefault(i, []).append(len(v))
+            i = text.find(v, i + 1)
+    return starts
 
-def format_match(text, toks):
-    """True when text is part of some string the format string toks can produce, with at least FORMAT_LITERAL_MIN of its characters,
-    and at least half of them, taken from the format string's own literal text (so one placeholder cannot swallow the rest). A small automaton: a state is the next token, with the most literal
-    characters matched on any path to it; it may start at any token and stop at any token."""
-    n = len(toks)
+FORMAT_LITERAL_MIN = 8  # the same floor as the word-run rule
+FORMAT_VALUE_LITERAL_MIN = 3  # a line proven with values still needs this much of the format string's own text
+
+def format_match(text, toks, values=(), starts=None):
+    """True when text is part of some string the format string toks can produce, and the source proves enough of it. Two ways:
+    - At least FORMAT_LITERAL_MIN of its characters, and at least half of them, come from the format string's own literal text, with
+      each conversion read as any text (so one placeholder cannot swallow the rest).
+    - Every character is proven (#342): it is the format string's literal text, at least FORMAT_VALUE_LITERAL_MIN of it, or a %s or %q
+      whose whole text equals one of values (the quoted strings of the format string's file, such as "cancel" for "popup: %s").
+      The line is at least FORMAT_LITERAL_MIN long. A conversion may also print nothing.
+    Dynamic programming over (characters read, next token), keeping the most literal characters; the text may start at any token and
+    stop at any token. starts is value_starts(text, values), when the caller has it."""
+    n, L = len(toks), len(text)
+    conv = lambda t: t is None or t is STR_CONV
+    # any text for a conversion: a state is the next token, with the most literal characters on any path to it
     def close(states):
         for p in range(n):  # a conversion may also stand for no text
-            if p in states and toks[p] is None and states.get(p + 1, -1) < states[p]:
+            if p in states and conv(toks[p]) and states.get(p + 1, -1) < states[p]:
                 states[p + 1] = states[p]
         return states
     states = close({p: 0 for p in range(n + 1)})
     for ch in text:
         nxt = {}
         for p, k in states.items():
-            if p < n and toks[p] is None and nxt.get(p, -1) < k:
+            if p < n and conv(toks[p]) and nxt.get(p, -1) < k:
                 nxt[p] = k
             elif p < n and toks[p] == ch and nxt.get(p + 1, -1) < k + 1:
                 nxt[p + 1] = k + 1
         if not nxt:
-            return False
+            break
         states = close(nxt)
-    return max(states.values()) >= max(FORMAT_LITERAL_MIN, (len(text) + 1) // 2)
+    else:
+        nxt = states
+    if nxt and max(states.values()) >= max(FORMAT_LITERAL_MIN, (L + 1) // 2):
+        return True
+    if L < FORMAT_LITERAL_MIN:
+        return False
+    starts = value_starts(text, values) if starts is None else starts
+    if not starts:
+        return False
+    # every character proven: a conversion prints a whole value or nothing
+    dp = [[-1] * (n + 1) for _ in range(L + 1)]
+    dp[0] = [0] * (n + 1)
+    for i in range(L + 1):
+        for p in range(n):
+            k, t = dp[i][p], toks[p]
+            if k < 0:
+                continue
+            if conv(t):
+                if dp[i][p + 1] < k:
+                    dp[i][p + 1] = k
+                if t is STR_CONV:
+                    for ln in starts.get(i, ()):
+                        if dp[i + ln][p + 1] < k:
+                            dp[i + ln][p + 1] = k
+            elif i < L and t == text[i] and dp[i + 1][p + 1] < k + 1:
+                dp[i + 1][p + 1] = k + 1
+    return max(dp[L]) >= FORMAT_VALUE_LITERAL_MIN
 
 def lines_check(plan, src):
     """Which asserted log lines and fact keys no Lua file of the addon contains. The whole line is tried first. A line built from a
     format string, a concatenation or two strings (a log tag and its message) matches when the tag sits in quotes in a file that holds most of the
     message's words, so a miss is a warning to check by hand, not proof. Returns (found, missing)."""
     files = addon_source(src)
-    formats = format_tokens(files)
+    formats = [(format_tokens([f]), quoted_values(f)) for f in files]  # per file: its format strings and its quoted values
     found, missing = [], []
     def present(text):
         text = text.strip()
@@ -1534,8 +1603,11 @@ def lines_check(plan, src):
             text = text[len("entry."):]
         if len(text) >= 3 and any(text in f for f in files):
             return True
-        if any(format_match(text, t) for t in formats):  # built with string.format around a placeholder (#224)
-            return True
+        for toks, values in formats:  # built with string.format around a placeholder (#224, #342)
+            if toks:
+                starts = value_starts(text, values)
+                if any(format_match(text, t, starts=starts) for t in toks):
+                    return True
         m = re.match(r"^\[([^\]]+)\] ?(.*)$", text, re.S)
         if not m:
             # built at run time, such as "test command: " .. kind or "%d items found": try runs of words of 8 characters or more,
