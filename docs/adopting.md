@@ -91,6 +91,8 @@ ct compile plans/myaddon.yaml -o build/myaddon.ct
 
 ## 5. Optional: `AGENTS.md` snippet for coding agents
 
+To have a coding agent build or update the whole integration, point it at [CheckThat integration contract for coding agents](agent-integration.md) (`https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md`). It writes a stamped version of the section below and brings the bridge file, tests and plans up to the current contract. To write the section by hand instead:
+
 If you use coding-agent skills ([Plan skills](skills.md)), paste this section into your addon repository's `AGENTS.md` and replace the placeholder names. (With the Claude Code plugin, the skill names are `/checkthat:plan` and `/checkthat:verify`; with the toolkit zip, they are `/ct-test-plan` and `/ct-verify`.)
 
 ```markdown

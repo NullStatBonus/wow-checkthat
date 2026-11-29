@@ -161,6 +161,7 @@ Chat names the profile at each login (`Profile in use: <name>.`) and at each swi
 - [Make your addon testable](docs/debug-logging.md): debug log patterns and guarded `CheckThat` calls (`Report`, `Entry`, `Commands`, `OnRun`).
 - [Collect evidence](docs/harvesting.md): `collect`, `status`, `report`, `show`, `browse`, `diff`, `trend`, `drift`, and `coverage`.
 - [Add CheckThat to an existing addon](docs/adopting.md): repository layout, CI recipes, and optional agent instructions.
+- [Integration contract for coding agents](docs/agent-integration.md): point a coding agent at it to build or update an addon's CheckThat integration.
 - [Plan skills](docs/skills.md): `ct-test-plan` and `ct-verify` for Claude Code, Codex, and other coding agents.
 - [Troubleshooting](docs/troubleshooting.md): common errors, causes, and fixes.
 - [Feature reference](docs/features.md): detailed in-game behavior and debug log lines.
