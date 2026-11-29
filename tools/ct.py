@@ -1476,6 +1476,15 @@ def addon_source(src):
 FORMAT_CONV = re.compile(r"%%|%[-+ #0]*\d*(?:\.\d+)?[cdiouxXeEfgGqsaA]")
 LUA_STRING = re.compile(r'"((?:[^"\\\n]|\\.)*)"|' + r"'((?:[^'\\\n]|\\.)*)'")
 
+def quoted_values(f):
+    """The quoted strings of one file that hold no format conversion and are 3 characters or longer: the values a placeholder may print."""
+    out = set()
+    for m in LUA_STRING.finditer(f):
+        s = m.group(1) if m.group(1) is not None else m.group(2)
+        if len(s) >= 3 and not FORMAT_CONV.search(s.replace("%%", "")):
+            out.add(s)
+    return out
+
 def format_tokens(files):
     """Each quoted Lua string with a string.format conversion, as a list of characters and None for each conversion (any text);
     %% becomes a percent sign."""
@@ -1498,35 +1507,45 @@ def format_tokens(files):
 
 FORMAT_LITERAL_MIN = 8  # the same floor as the word-run rule
 
-def format_match(text, toks):
+def format_match(text, toks, values=()):
     """True when text is part of some string the format string toks can produce, with at least FORMAT_LITERAL_MIN of its characters,
-    and at least half of them, taken from the format string's own literal text (so one placeholder cannot swallow the rest). A small automaton: a state is the next token, with the most literal
-    characters matched on any path to it; it may start at any token and stop at any token."""
-    n = len(toks)
-    def close(states):
-        for p in range(n):  # a conversion may also stand for no text
-            if p in states and toks[p] is None and states.get(p + 1, -1) < states[p]:
-                states[p + 1] = states[p]
-        return states
-    states = close({p: 0 for p in range(n + 1)})
-    for ch in text:
-        nxt = {}
-        for p, k in states.items():
-            if p < n and toks[p] is None and nxt.get(p, -1) < k:
-                nxt[p] = k
-            elif p < n and toks[p] == ch and nxt.get(p + 1, -1) < k + 1:
-                nxt[p + 1] = k + 1
-        if not nxt:
+    and at least half of them, proven by the source (so one placeholder cannot swallow the rest). A character is proven when it is the
+    format string's own literal text, or part of a placeholder's whole text that equals one of values (a quoted string of the same file,
+    such as "cancel" for "popup: %s", #342). Dynamic programming over (characters read, next token), keeping the most proven
+    characters; the text may start at any token and stop at any token."""
+    n, L = len(toks), len(text)
+    starts = {}  # i -> lengths of the values that start at text[i]
+    for v in values:
+        i = text.find(v)
+        while i >= 0:
+            starts.setdefault(i, []).append(len(v))
+            i = text.find(v, i + 1)
+    dp = [[-1] * (n + 1) for _ in range(L + 1)]
+    dp[0] = [0] * (n + 1)
+    best = [-1] * n  # for a conversion at p: the most proven characters at p for any earlier i (it may take any text)
+    for i in range(L + 1):
+        for p in range(n):
+            k = dp[i][p]
+            if toks[p] is None:
+                best[p] = max(best[p], k)
+                if dp[i][p + 1] < best[p]:
+                    dp[i][p + 1] = best[p]
+                if k >= 0:
+                    for ln in starts.get(i, ()):
+                        if dp[i + ln][p + 1] < k + ln:
+                            dp[i + ln][p + 1] = k + ln
+            elif k >= 0 and i < L and toks[p] == text[i] and dp[i + 1][p + 1] < k + 1:
+                dp[i + 1][p + 1] = k + 1
+        if i < L and max(dp[i]) < 0 and max(best, default=-1) < 0:
             return False
-        states = close(nxt)
-    return max(states.values()) >= max(FORMAT_LITERAL_MIN, (len(text) + 1) // 2)
+    return max(dp[L]) >= max(FORMAT_LITERAL_MIN, (L + 1) // 2)
 
 def lines_check(plan, src):
     """Which asserted log lines and fact keys no Lua file of the addon contains. The whole line is tried first. A line built from a
     format string, a concatenation or two strings (a log tag and its message) matches when the tag sits in quotes in a file that holds most of the
     message's words, so a miss is a warning to check by hand, not proof. Returns (found, missing)."""
     files = addon_source(src)
-    formats = format_tokens(files)
+    formats = [(t, quoted_values(f)) for f in files for t in format_tokens([f])]
     found, missing = [], []
     def present(text):
         text = text.strip()
@@ -1534,7 +1553,7 @@ def lines_check(plan, src):
             text = text[len("entry."):]
         if len(text) >= 3 and any(text in f for f in files):
             return True
-        if any(format_match(text, t) for t in formats):  # built with string.format around a placeholder (#224)
+        if any(format_match(text, t, v) for t, v in formats):  # built with string.format around a placeholder (#224, #342)
             return True
         m = re.match(r"^\[([^\]]+)\] ?(.*)$", text, re.S)
         if not m:

@@ -228,7 +228,7 @@ ct compile plans/<name>.yaml -o build/<name>.ct
 - `--tests` is the folder that holds the addon's `ct test` files (`tests`, `tests/ct`, ...). Run once for each such folder.
 - Leave out `--hooks` when `plans/<name>.hooks.lua` does not exist.
 - Run `ct offline` only for a plan with an `offline:` block. `--client both` needs `offline.tocs`; without it, leave the option out.
-- A `ct lines` miss on a line the addon builds from a format string (`Log("popup: %s", kind)`) is not a defect: do not change the addon or weaken the check. Report it.
+- A `ct lines` miss on a line the addon builds from a format string (`Log("popup: %s", kind)`, where the file never quotes the value) is not a defect: do not change the addon or weaken the check. Report it.
 - A finding that comes from the addon's own design (see Rules) is reported, not "fixed".
 
 `ct` comes from the toolkit or plugin install ([setup.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/setup.md)). `ct doctor --tools` shows the toolkit version, Python and LuaJIT. Never point the addon's scripts or CI at a local CheckThat checkout. CI may clone CheckThat at a pinned commit or tag; raise the pin when the contract changes. See [adopting.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/adopting.md) for the CI job layout.

@@ -285,7 +285,7 @@ To verify that your addon's Lua source actually contains every asserted log line
 ct lines plans/myaddon.yaml --addon-src MyAddon --strict
 ```
 
-`ct lines` matches literal strings, tagged lines, runtime-concatenated lines (longest literal run of 8+ characters), and `string.format` strings across placeholders (when at least 8 characters and half the line come from the format string), across `equals`, `contains`, and plain parts of `pattern`. Without `--strict`, it prints missing lines and exits `0`; with `--strict`, any miss exits `1`.
+`ct lines` matches literal strings, tagged lines, runtime-concatenated lines (longest literal run of 8+ characters), and `string.format` strings across placeholders (when at least 8 characters and half the line come from the format string, or from a placeholder value quoted in the same file, such as `"cancel"` for `Log("popup: %s", kind)`), across `equals`, `contains`, and plain parts of `pattern`. Without `--strict`, it prints missing lines and exits `0`; with `--strict`, any miss exits `1`.
 
 ## Check a plan against saved variables
 

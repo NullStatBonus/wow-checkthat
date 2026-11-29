@@ -3995,6 +3995,24 @@ class LinesCheck(unittest.TestCase):
         self.assertTrue(ct.format_match("trigger go sell (bags=", ct.format_tokens(['("trigger %s%s%s (bags=%s")'])[0]))
         self.assertFalse(ct.format_match("trigger go sell (bags=", ct.format_tokens(['("trigger %s%s%s (boxes=%s")'])[0]))
 
+    def test_a_placeholder_value_quoted_in_the_same_file_counts_as_proven(self):
+        # #342: "popup: " is 7 literal characters, under the floor; the value "cancel" is quoted in the same file
+        line = lambda s: {"kind": "log", "source": "debug", "pattern": s}
+        plan = self.plan_for(line("^popup: cancel$"), line("-> flagged"), line("^popup: allow$"), line("^popup: other$"))
+        d = self.src(**{"Popup.lua": 'Log("popup: %s", kind)\nanswer("cancel")\nLog("items: %s total=%s -> %s", a, b, c)\nrecord("flagged")\n',
+                        "Other.lua": 'x = "allow"\n'})
+        found, missing = ct.lines_check(plan, d)
+        self.assertEqual([m[2] for m in missing], ["popup: allow", "popup: other"],
+                         "a value quoted only in another file, or nowhere, proves nothing")
+        self.assertEqual([f[2] for f in found], ["popup: cancel", "-> flagged"])
+
+    def test_format_match_values(self):
+        toks = ct.format_tokens(['("popup: %s")'])[0]
+        self.assertFalse(ct.format_match("popup: cancel", toks))
+        self.assertTrue(ct.format_match("popup: cancel", toks, {"cancel"}))
+        self.assertFalse(ct.format_match("popup: cancelled", toks, {"cancel"}), "a value counts only as a placeholder's whole text")
+        self.assertFalse(ct.format_match("popup: cancel", ct.format_tokens(['("pop: %s")'])[0], {"cancel"}))
+
     def plan_for(self, *assertions):
         return {"logs": {"debug": {"global": "G"}, "facts": {"global": "CheckThatDB"}}, "sections": [{"steps": [{"id": "s.1", "assertions": list(assertions)}]}]}
 
