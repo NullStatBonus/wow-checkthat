@@ -340,7 +340,7 @@ function App.OpenRun(id)
     if run.endedAt then
         ui.view[char] = App.db.currentByChar[char] ~= id and id or nil
     elseif run.character ~= char then
-        return nil, L["That run has not ended and belongs to another character. Export it or delete it."]
+        return nil, L["That run is still open on %s. Log in on that character to continue it, or export or delete it here."]:format((tostring(run.character):gsub("|", "||")))
     else
         ui.view[char] = nil
         if App.db.currentByChar[char] ~= id then
@@ -464,7 +464,7 @@ function App.ReadsNote(plan)
     for i = 1, math.min(#names, App.READS_SHOWN) do shown[i] = (names[i]:sub(1, 40):gsub("|", "||")) end
     local list = table.concat(shown, ", ")
     if #names > App.READS_SHOWN then list = L["%s, and %d more"]:format(list, #names - App.READS_SHOWN) end
-    return L["This plan reads these variables: %s. A results string can include what they hold."]:format(list)
+    return L["Reads: %s. A results string can include what they hold."]:format(list)
 end
 
 -- The categories of a plan with how many steps each has for this client: { { id, title, steps } }.
@@ -622,9 +622,9 @@ function App.CommandsNote(plan)
     local offered, missing = App.CommandsCheck(plan, true)
     if #offered == 0 and #missing == 0 then return nil end
     local parts = {}
-    if #offered > 0 then parts[#parts + 1] = L["This plan may offer these commands: %s."]:format(table.concat(offered, ", ")) end
-    if #missing > 0 then parts[#parts + 1] = L["Not offered, because the addon under test has not registered them: %s."]:format(table.concat(missing, ", ")) end
-    return table.concat(parts, " ")
+    if #offered > 0 then parts[#parts + 1] = L["Run buttons: %s."]:format(table.concat(offered, ", ")) end
+    if #missing > 0 then parts[#parts + 1] = L["No Run button, as the addon has not registered them: %s."]:format(table.concat(missing, ", ")) end
+    return table.concat(parts, "\n")
 end
 
 -- The card has this many copy boxes. A macro with more lines is not offered as one button: it would run
@@ -1029,6 +1029,7 @@ local STEP_WORD = {
     pass = L["passed"], fail = L["failed"], partial = L["partial"], unverified = L["unverified"], skip = L["skipped"],
     pending = L["open"], inapplicable = L["not for this client"], deselected = L["not picked"],
 }
+local UNMET_WORD = L["does not apply"] -- inapplicable for this character (class or profession), not for the client
 function App.CategorySteps(id)
     local run, ctx = App.Current()
     if not run then return {} end
@@ -1038,7 +1039,7 @@ function App.CategorySteps(id)
             if run.cat[st.id] == id then
                 local rec = run.steps[st.id]
                 local v = rec and rec.verdict or "pending"
-                out[#out + 1] = { id = st.id, title = st.title, verdict = v, word = STEP_WORD[v] or v, offered = v ~= "deselected" and v ~= "inapplicable" }
+                out[#out + 1] = { id = st.id, title = st.title, verdict = v, word = (v == "inapplicable" and rec and rec.unmet) and UNMET_WORD or STEP_WORD[v] or v, offered = v ~= "deselected" and v ~= "inapplicable" }
             end
         end
     end

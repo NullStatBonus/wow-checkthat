@@ -165,6 +165,14 @@ end
 
 
 
+-- The hover text of the result buttons: what each result means.
+Card.VERDICT_TIP = {
+    pass = L["The step worked as expected."],
+    partial = L["The step mostly worked, with a small problem."],
+    fail = L["The step did not work as expected."],
+    skip = L["You cannot test this step now."],
+}
+
 -- A result from a button or a bound key. The result is recorded first; a drawing error afterwards is logged,
 -- never allowed to look like a stuck step.
 function Card.Verdict(v)
@@ -172,7 +180,7 @@ function Card.Verdict(v)
         -- The press came while the last result was on screen (a double press, or one meant for that step); it never judges the next one.
         Card.EndHold()
         App.Log(("result %s ignored: the card was showing a result"):format(v))
-        ns.Slash.Print(L["The card was still showing the last result. It now shows the next step."])
+        ns.Slash.Print(L["The card now shows the next step. That press recorded no result."])
         Card.Refresh()
         return
     end
@@ -223,13 +231,14 @@ local function build()
 
     -- Header: where we are, and the controls that always stay in the same place.
     card.head = fs("GameFontHighlightSmall", GREY, 120); card.head:SetPoint("TOPLEFT", 12, -9)
-    -- The Run menu: a control right of the title with a dropdown arrow and a hover highlight. Shown only while a run is active.
+    -- The card menu: a control right of the title with a dropdown arrow and a hover highlight. Shown only while a run is active.
+    -- Its label is Menu, so Run names only the button that runs a step's commands.
     card.headBtn = CreateFrame("Button", nil, card)
     card.headBtn:SetSize(46, 18)
     card.headBtn:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
     card.headBtn:GetHighlightTexture():SetAlpha(0.35)
     card.headBtn.label = card.headBtn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    card.headBtn.label:SetPoint("LEFT", 4, 0); card.headBtn.label:SetText(L["Run"])
+    card.headBtn.label:SetPoint("LEFT", 4, 0); card.headBtn.label:SetText(L["Menu"])
     card.texts[#card.texts + 1] = card.headBtn.label
     card.headBtn.arrow = card.headBtn:CreateTexture(nil, "OVERLAY")
     card.headBtn.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow"); card.headBtn.arrow:SetSize(10, 10)
@@ -347,10 +356,12 @@ local function build()
     card.undo:SetPoint("BOTTOMRIGHT", -12, 12)
     for k, v in pairs({ pass = "pass", partial = "partial", fail = "fail", skip = "skip" }) do
         card[k]:SetScript("OnClick", function() Card.Verdict(v) end)
+        card[k]:SetScript("OnEnter", function(self) A.Tooltip(self, Card.VERDICT_TIP[v]) end)
+        card[k]:SetScript("OnLeave", function() A.TooltipHide() end)
     end
     card.undo:SetScript("OnClick", function() App.Undo(); Card.Refresh() end)
 
-    card.mainBtn = makeButton(card, L["Main window"], 110); card.mainBtn:SetHeight(24)
+    card.mainBtn = makeButton(card, L["Start screen"], 110); card.mainBtn:SetHeight(24)
     card.mainBtn:SetScript("OnClick", function()
         -- Back to the card's start screen: show the finished run's plan with Start run and Import a plan.
         local run = App.Current()
@@ -474,7 +485,7 @@ function Card.ConfirmClear()
     if not shown then ns.Slash.Print(L["The confirmation window is not available. The run stays active."]) end
 end
 
--- The Run menu. Where the game has no menu API, a click on the control asks to end the run directly.
+-- The card menu (labeled Menu). Where the game has no menu API, a click on the control asks to end the run directly.
 function Card.RunMenu(owner)
     local items = { { L["Import..."], Card.ImportPrompt }, { L["End run..."], Card.ConfirmEnd }, { L["Clear plan..."], Card.ConfirmClear } }
     if not A.ContextMenu(owner, items) then Card.ConfirmEnd() end
@@ -507,18 +518,48 @@ function Card.ImportPrompt()
             Card.Refresh()
         else ns.Slash.Print(err) end
     end
-    ns.Export.Prompt(L["Import a plan"], "", accept, L["Import"], L["Paste a plan string that starts with !CT1!"], nil,
+    ns.Export.Prompt(L["Import a plan"], "", accept, L["Import"], L["Paste a plan string that starts with !CT1!, or select one in Choose a plan."], nil,
         { choices = App.ImportChoices(), onChoose = choose })
 end
 
 -- Evidence explanations are English for the log and the report; the card shows a translated sentence.
 local WHY = {
     ["no matching log line"] = L["no matching log line"],
-    ["log not readable (is debug on and the addon loaded?)"] = L["the log cannot be read; turn debug on and check the addon is loaded"],
     ["log rolled over; evidence lost"] = L["the log rolled over"],
-    ["no new log lines (is debug on?)"] = L["no new log lines; turn debug on"],
     ["value unavailable"] = L["the value is not available"],
+    ["no matching fact"] = L["the addon reported no matching fact"],
+    [ns.Evidence.TOO_LONG] = L["a log line took too long to check"],
+    [ns.Evidence.PENDING] = L["CheckThat is still checking the log"],
+    ["log position missing (the step opened without it)"] = L["the step opened without a place in the log"],
+    ["run has no start position (it started before CheckThat saved one)"] = L["the run started before CheckThat marked its place in the log"],
+    ["log was not readable when the run started"] = L["the log could not be read when the run started"],
+    ["log was not readable when the step opened"] = L["the log could not be read when the step opened"],
+    ["unknown log source"] = L["the plan names a log that it does not define"],
+    ["unknown op"] = L["the plan has a check that CheckThat cannot run"],
+    ["unknown probe"] = L["the plan has a check that CheckThat cannot run"],
+    ["this log keeps no time for these lines, so a within check cannot be judged"] = L["the log has no times for these lines"],
+    ["this log's clock runs back in these lines, so a within check cannot be judged"] = L["the log times run backward in these lines"],
 }
+
+-- The reason a check is unverified, in the player's words. addon is the addon under test: a hint to turn on a debug log
+-- names it, so it is not read as CheckThat's own /ct debug.
+function Card.Why(why, addon)
+    if WHY[why] then return WHY[why] end
+    local name = (tostring(addon or "?"):gsub("|", "||"))
+    if why == "no new log lines (is debug on?)" then return L["no new log lines from %s; check that its debug log is on"]:format(name) end
+    if why == "log not readable (is debug on and the addon loaded?)" then
+        return L["the log of %s cannot be read; check that it is loaded and its debug log is on"]:format(name)
+    end
+    if why:find("^log rolled over") then return L["the log rolled over"] end
+    local item = why:match("^sequence stopped at item (%d+)$")
+    if item then return L["line %d of the sequence did not appear"]:format(tonumber(item)) end
+    local n, need = why:match("^(%d+) matched, (%d+) needed$")
+    if n then return L["%d of %d matching lines appeared"]:format(tonumber(n), tonumber(need)) end
+    local value = why:match("^no value for {(.-)}")
+    if value then return L["no earlier step captured {%s}"]:format((value:gsub("|", "||"))) end
+    if why:find("; it was not run$") then return L["the plan has a pattern that CheckThat cannot run"] end
+    return L["check /ct log for details"]
+end
 
 local function hideAll()
     for _, e in ipairs(card.copies) do e:Hide() end
@@ -814,7 +855,7 @@ function refreshCard()
         local reads = rec and not none and App.ReadsNote(rec.plan)
         local cmds = rec and not none and App.CommandsNote(rec.plan)
         if reads or cmds then
-            place(card.reads, 12, y - 4); setText(card.reads, reads and cmds and (reads .. " " .. cmds) or reads or cmds, GREY)
+            place(card.reads, 12, y - 4); setText(card.reads, reads and cmds and (reads .. "\n" .. cmds) or reads or cmds, GREY) -- what it reads apart from what it runs
             y = y + card.reads:GetStringHeight() + 8
         end
         card.start:SetEnabled(not none)
@@ -884,12 +925,12 @@ function refreshCard()
         y = y + card.tally:GetStringHeight() + 8
         place(card.context, 12, y)
         local ask = App.db.ui.shareReload == run.runId and not ended -- the last step asked for a reload so the log reaches the saved file
-        setText(card.context, L["Export results to share this run. The game saves the evidence to disk when you reload or log out."] .. "\n" .. (ended and "" or ctx.plan.handoff or "")
+        setText(card.context, L["Type /reload or log out to save this run. Select Export results to copy a results string to share."] .. "\n" .. (ended and "" or ctx.plan.handoff or "")
             .. (ask and ("\n" .. L["Type /reload now so the game saves the log."]) or ""), GREY)
         y = y + card.context:GetStringHeight() + 12
         if not ended then card.prevBtn:Show() end
         card.exportBtn:ClearAllPoints(); card.exportBtn:SetPoint("BOTTOMLEFT", 12, 12); card.exportBtn:Show()
-        -- Main window goes back to the loaded plan. With no plan loaded it would show the same screen, so Import a plan takes its place.
+        -- Start screen goes back to the loaded plan. With no plan loaded it would show the same screen, so Import a plan takes its place.
         local loaded = App.db.plans[run.addon] or (App.db.ui.lastImport and App.db.plans[App.db.ui.lastImport])
         local second = loaded and card.mainBtn or card.importAgain
         second:ClearAllPoints(); second:SetPoint("LEFT", card.exportBtn, "RIGHT", 6, 0); second:Show()
@@ -1015,12 +1056,12 @@ function refreshCard()
     place(exRow.body, 62, y)
     setText(exRow.body, type(ex) == "table" and ("- " .. table.concat(ex, "\n- ")) or ex, BODY)
     y = y + exRow.body:GetStringHeight() + 10
-    -- Live checks, under a small heading that says CheckThat checks them. A step with none is the player's step.
+    -- Live checks, under a small Automatic checks heading. A step with none is the player's step.
     card.checkStep = nil
     if #required > 0 and open then
         card.checkStep = step.id
         place(card.checksHead, 12, y)
-        setText(card.checksHead, autoLive and L["CheckThat checks and records the result"] or L["CheckThat checks"], GREEN)
+        setText(card.checksHead, autoLive and L["Automatic checks (CheckThat records the result)"] or L["Automatic checks"], GREEN)
         y = y + card.checksHead:GetStringHeight() + 4
         place(card.checks, 12, y); card.checks:Show()
         local items, left = ns.Run.Preview(run, ctx, step.id), App.TimeLeft()
@@ -1037,7 +1078,7 @@ function refreshCard()
         local line
         if rec0.verdict == "inapplicable" then line = L["Does not apply: %s"]:format(rec0.unmet or L["this step is for the other client."])
         elseif last and last.at == "start" then line = L["Recorded: %s (checked by CheckThat when the run started)"]:format(word)
-        elseif last and last.by == "auto" then line = L["Recorded: %s (recorded by CheckThat)"]:format(word)
+        elseif last and last.by == "auto" then line = L["Recorded: %s (by CheckThat)"]:format(word)
         else line = L["Recorded: %s"]:format(word) end
         place(card.recorded, 12, y)
         setText(card.recorded, line .. ((last and last.note) and ("  -  " .. last.note) or ""), holding and GREEN or BODY)
@@ -1051,7 +1092,7 @@ function refreshCard()
         local prev = rec0.attempts[#rec0.attempts - 1]
         for _, o in ipairs(prev and prev.outcomes or {}) do if o.result ~= "pass" and not o.diagnostic then why = o.why; break end end
         place(card.evidence, 12, y)
-        setText(card.evidence, L["Unverified: %s. Repeat the action and press Pass again. Fail or Skip moves on."]:format(why and (WHY[why] or L["see the report"]) or L["no detail"]), AMBER)
+        setText(card.evidence, L["Unverified: %s. Repeat the action and press Pass again. Fail or Skip moves on."]:format(why and Card.Why(why, ctx.plan.addon) or L["no detail"]), AMBER)
         y = y + card.evidence:GetStringHeight() + 6
     end
     y = y + 6
@@ -1109,7 +1150,7 @@ function Card.ChecksText(items, reserve, left, blind)
             else label = L["A matching line in the debug log"] end
         end
         if it.state ~= "met" then allMet = false end
-        local tail = it.state == "later" and ("  " .. L["(checked when you press Pass)"]) or ""
+        local tail = it.state == "later" and ("  " .. L["(checked when the step gets its result)"]) or ""
         lines[#lines + 1] = ICON[it.state] .. " " .. TINT[it.state] .. label .. tail .. "|r"
     end
     local below = {} -- the lines under the checks, set apart from them by one blank line
@@ -1267,7 +1308,7 @@ end
 function Card.MakeMacro()
     if A.InCombat() then ns.Slash.Print(L["Not available in combat."]); return end
     local name = writeMacro((Card.MacroBody()))
-    if name then ns.Slash.Print(L["Macro %s is set. Drag it to a bar and click it."]:format(name)) end
+    if name then ns.Slash.Print(L["Macro %s is ready. Type /macro, drag it to an action bar, and click it."]:format(name)) end
 end
 
 -- With the setting on, keep the CT macro on the current step. Runs on every card refresh, and when the setting
@@ -1284,7 +1325,7 @@ function Card.FollowMacro(fresh)
     local reclaim = fresh or (run and ui.macroRun ~= run.runId)
     local name, changed = writeMacro(body, true, failedOnce, reclaim)
     if name and run then ui.macroRun = run.runId end
-    if name and name ~= before then ns.Slash.Print(L["Macro %s is set. Drag it to a bar and click it."]:format(name)) end
+    if name and name ~= before then ns.Slash.Print(L["Macro %s is ready. Type /macro, drag it to an action bar, and click it."]:format(name)) end
     if name == nil then
         failedOnce = true
         local why = changed or "unknown"

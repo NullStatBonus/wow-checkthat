@@ -158,7 +158,7 @@ function Options.Home(order)
             local id = chosen()
             if not (id and ns.App.OpenAsks(id)) then return end
             ns.App.Log("run open asked " .. id)
-            if ns.App.OpenReplacesRun(id) then return L["Open this run? Your current run leaves the checklist. CheckThat keeps it in the list until newer runs push it out."] end
+            if ns.App.OpenReplacesRun(id) then return L["Open this run? Your current run leaves the checklist and stays in Past runs."] end
             return L["Open this run to look at it? Your current run stays as it is."]
         end,
         disabled = function()
@@ -199,7 +199,7 @@ function Options.Plans(order)
         for addon, rec in pairs(ns.App.db and ns.App.db.plans or {}) do
             local steps = 0
             for _, s in ipairs(rec.plan.sections) do steps = steps + #s.steps end
-            lines[#lines + 1] = L["%s: %s, %d steps, digest %s"]:format(addon, rec.plan.title, steps, tostring(rec.digest))
+            lines[#lines + 1] = L["%s: %s (%d steps, ID %s)"]:format(addon, rec.plan.title, steps, tostring(rec.digest))
         end
         table.sort(lines)
         return #lines > 0 and table.concat(lines, "\n") or L["No plans are imported. Use Import a plan in Home."]
@@ -275,11 +275,11 @@ function Options.Advanced(order)
     gap(g, "g2")
     add(g, "h_selfcheck", { type = "header", name = L["Self-check"] })
     add(g, "loginCheck", {
-        type = "toggle", width = "full", name = L["Check entry points after login"],
+        type = "toggle", width = "full", name = L["Run addon self-checks after login"],
         get = function() return profile().loginCheck end,
         set = function(_, value) profile().loginCheck = value and true or false; ns.App.Log("loginCheck " .. (value and "on" or "off")) end,
     })
-    note(g, "loginCheckHelp", grey(L["After login and outside combat, CheckThat calls the functions your imported plans name and other addons registered. It prints one line in chat. It runs code from those addons, so leave it off unless you test them. It takes effect at the next login."]))
+    note(g, "loginCheckHelp", grey(L["After login and out of combat, CheckThat runs the self-checks that your imported plans name. It prints one line in chat. This runs code from other addons, so leave it off unless you test them. It takes effect at the next login."]))
     gap(g, "g3")
     add(g, "h_debug", { type = "header", name = L["Debug"] })
     add(g, "debug", {
@@ -299,7 +299,7 @@ function Options.About(order)
     add(g, "title", { type = "description", fontSize = "large", width = "full", name = L["CheckThat"] })
     note(g, "version", grey(L["Version %s"]:format(tostring(ns.version))))
     gap(g, "g0")
-    text(g, "what", L["Walks you through the in-game test plans for your addons and records evidence for review."])
+    text(g, "what", L["Guides you through in-game test plans for WoW addons and records evidence for review."])
     gap(g, "g1")
     add(g, "h_cmds", { type = "header", name = L["Commands"] })
     local commands = {

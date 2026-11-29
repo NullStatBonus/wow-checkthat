@@ -11,7 +11,7 @@ A tiny starter addon for CheckThat. It counts bag updates, saves the count and h
 
 ## Try it
 
-You need the CheckThat toolkit and LuaJIT (`ct doctor` says what is missing). Copy the `HelloCT` folder into a work folder. Run every command from the folder that holds `HelloCT`, not from inside it. `ct` is the toolkit's launcher (`tools/ct`); `tools/ct.py` takes the same arguments.
+You need the CheckThat toolkit and LuaJIT (`ct doctor --tools` checks whether Python and LuaJIT are ready). Copy the `HelloCT` folder into a work folder. Run every command from the folder that holds `HelloCT`, not from inside it. `ct` is the toolkit's launcher (`tools/ct`); `tools/ct.py` takes the same arguments.
 
 ```
 ct test HelloCT
