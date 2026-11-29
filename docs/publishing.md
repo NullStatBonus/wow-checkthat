@@ -18,7 +18,7 @@ Releases are built by [BigWigsMods/packager](https://github.com/BigWigsMods/pack
 
 ## Releasing
 
-1. Archive the change and bump `## Version:` in both TOC files (see `CLAUDE.md`), and add a `## X.Y.Z` section to `CHANGELOG.md`.
+1. Archive the change and bump `## Version:` in both TOC files (see `CLAUDE.md`), set `checkthat:` in `docs/agent-integration.md` to the same version, and add a `## X.Y.Z` section to `CHANGELOG.md`.
 2. Commit, then tag the commit `vX.Y.Z` (the version without the `v` must equal the TOC version) and push the tag.
 3. The workflow runs `make test` and `make check`, and checks the tag against both TOC versions with `sh tools/check-version.sh "$GITHUB_REF_NAME"`. It builds the plugin and the toolkit and checks them with `claude plugin validate` (the CLI version is pinned in the workflow: raise it on purpose). Then it packages and uploads to CurseForge and Wago, creates the GitHub release with the addon zip, attaches the toolkit zip, and commits the plugin to the `plugin` branch last. A failed test or check stops the run before anything is published. A failed toolkit validation holds back only the toolkit zip and the plugin: the addon release goes on.
 

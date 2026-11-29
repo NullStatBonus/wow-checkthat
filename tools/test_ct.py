@@ -1792,6 +1792,38 @@ class LogCaps(unittest.TestCase):
 
 class NamedTools(unittest.TestCase):
     """Player docs name only addons CheckThat works with (docs/contracts.md may record what a test machine had)."""
+    def test_agent_integration_doc_matches_the_code(self):
+        # docs/agent-integration.md is what coding agents follow to keep an addon's integration current: its numbers,
+        # its API table and its upgrade rows must follow the code.
+        def read(rel):
+            with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+                return f.read()
+        doc = read("docs/agent-integration.md")
+        block = re.search(r"```ct-integration\n(.*?)```", doc, re.S)
+        self.assertIsNotNone(block, "the ct-integration block is missing")
+        got = dict(re.findall(r"^(\w+): (\S+)$", block.group(1), re.M))
+        facts = read("CheckThat/Model/Facts.lua")
+        api_body = re.search(r"function Facts\.API\(\)(.*?)\n    }\nend", facts, re.S).group(1)
+        want = {
+            "checkthat": re.search(r"^## Version: (\S+)", read("CheckThat/CheckThat_Vanilla.toc"), re.M).group(1),
+            "api": re.search(r"API_VERSION = (\d+)", api_body).group(1),
+            "plan_revision": re.search(r"^Plan\.REV = (\d+)", read("CheckThat/Model/Plan.lua"), re.M).group(1),
+            "offline_level": str(max(int(n) for n in re.search(r'"enum": \[(1, [\d, ]+)\]', read("schema/test-plan.schema.json")).group(1).split(", "))),
+            "ctx_api": re.search(r"local ct = \{ API = (\d+)", read("tools/addon_test.lua")).group(1),
+        }
+        for k, v in want.items():
+            self.assertEqual(got.get(k), v, f"agent-integration.md {k}")
+        self.assertEqual(int(want["plan_revision"]), max(rev for rev, _, _ in ct.PLAN_NEEDS), "Plan.REV and PLAN_NEEDS")
+        functions = set(re.findall(r"^        (\w+) = function", api_body, re.M))
+        listed = set(re.findall(r"^\| \d+ \| `(\w+)\(", doc, re.M))
+        self.assertEqual(listed, functions, "the Public API table lists every function of CheckThat")
+        rows = set(re.findall(r"^\| (\w+ [\d-]+) \|", doc, re.M))
+        for kind, key in (("api", "api"), ("plan", "plan_revision"), ("ctx", "ctx_api")):
+            for n in range(1, int(want[key]) + 1):
+                self.assertIn(f"{kind} {n}", rows, f"Upgrades has no row for {kind} {n}")
+        self.assertIn(f"offline 1-{want['offline_level']}", rows, "Upgrades row for the offline levels")
+        self.assertIn(f"doc {got['doc']}", rows, "Upgrades row for this doc revision")
+
     def test_docs_name_no_unrelated_tool(self):
         import glob
         files = [os.path.join(ROOT, "README.md")] + [p for p in glob.glob(os.path.join(ROOT, "docs", "*.md")) if not p.endswith("contracts.md")]
