@@ -1,0 +1,196 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 620" width="1280" height="620">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b0e14"/>
+      <stop offset="100%" stop-color="#131924"/>
+    </linearGradient>
+    <linearGradient id="cardDark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#161d2a"/>
+      <stop offset="100%" stop-color="#111621"/>
+    </linearGradient>
+    <linearGradient id="goldBar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#d4a44a"/>
+      <stop offset="100%" stop-color="#f2cf7e"/>
+    </linearGradient>
+    <marker id="arrowGold" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d4a44a"/>
+    </marker>
+    <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#5da9ff"/>
+    </marker>
+    <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#46c97a"/>
+    </marker>
+    <style>
+      .title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-weight: 700; fill: #f3f6fc; }
+      .subtitle { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-weight: 400; fill: #9ba8bf; }
+      .section-label { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-weight: 700; letter-spacing: 0.9px; text-transform: uppercase; }
+      .box-title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-weight: 700; font-size: 16px; fill: #eef3fb; }
+      .box-sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-weight: 400; font-size: 13px; fill: #9aa8c0; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12.5px; }
+      .pill { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-weight: 600; font-size: 12px; }
+    </style>
+  </defs>
+
+  <!-- Canvas background -->
+  <rect width="1280" height="620" rx="16" fill="url(#bg)"/>
+  <rect x="1" y="1" width="1278" height="618" rx="15" fill="none" stroke="#253045" stroke-width="2"/>
+
+  <!-- Top Header -->
+  <text x="48" y="54" class="title" font-size="28">How CheckThat Works</text>
+  <text x="48" y="80" class="subtitle" font-size="15">Two halves of one WoW Classic Era &amp; WoW Forever addon testing toolkit</text>
+
+  <!-- Segmented status accent bar top-right -->
+  <g transform="translate(970, 38)">
+    <rect x="0" y="0" width="90" height="8" rx="4" fill="#46c97a"/>
+    <rect x="96" y="0" width="52" height="8" rx="4" fill="#e8b849"/>
+    <rect x="154" y="0" width="38" height="8" rx="4" fill="#e05d5d"/>
+    <rect x="198" y="0" width="64" height="8" rx="4" fill="#3a6ea5"/>
+    <text x="262" y="26" text-anchor="end" class="subtitle" font-size="12">Pass · Partial · Fail · Untested</text>
+  </g>
+
+  <!-- ========================================================= -->
+  <!-- TRACK 1: OFFLINE LUA TESTING (GITHUB CLI TOOLKIT)         -->
+  <!-- ========================================================= -->
+  <rect x="44" y="108" width="1192" height="218" rx="14" fill="#10151f" stroke="#263854" stroke-width="1.5"/>
+  <rect x="44" y="108" width="6" height="218" rx="3" fill="#5da9ff"/>
+
+  <text x="68" y="138" class="section-label" font-size="12.5" fill="#5da9ff">1. Offline Lua Testing — GitHub CLI Toolkit (No WoW Client Needed)</text>
+  <rect x="1038" y="120" width="180" height="24" rx="12" fill="#192a42" stroke="#31527d" stroke-width="1"/>
+  <text x="1128" y="136" text-anchor="middle" class="pill" fill="#8ec5ff">Runs in seconds · CI ready</text>
+
+  <!-- Step 1A: Addon + Tests -->
+  <g transform="translate(68, 158)">
+    <rect width="236" height="142" rx="10" fill="url(#cardDark)" stroke="#2b3a55" stroke-width="1.2"/>
+    <text x="16" y="28" class="box-title">Your Addon &amp; Tests</text>
+    <text x="16" y="52" class="mono" fill="#8ec5ff">MyAddon_Vanilla.toc</text>
+    <text x="16" y="72" class="mono" fill="#8ec5ff">MyAddon_Camelot.toc</text>
+    <text x="16" y="92" class="mono" fill="#a8d5a2">tests/test_*.lua</text>
+    <text x="16" y="120" class="box-sub">Optional CTProbe recordings</text>
+  </g>
+
+  <!-- Arrow 1A -> 1B -->
+  <line x1="308" y1="229" x2="352" y2="229" stroke="#5da9ff" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
+
+  <!-- Step 1B: Fake Client Engine -->
+  <g transform="translate(360, 158)">
+    <rect width="290" height="142" rx="10" fill="url(#cardDark)" stroke="#385a8a" stroke-width="1.5"/>
+    <text x="16" y="28" class="box-title">ct test (Fake Clients)</text>
+    <rect x="16" y="40" width="118" height="22" rx="5" fill="#1b2b44"/>
+    <text x="75" y="55" text-anchor="middle" class="mono" fill="#7fc1ff">Classic Era</text>
+    <rect x="142" y="40" width="132" height="22" rx="5" fill="#232242"/>
+    <text x="208" y="55" text-anchor="middle" class="mono" fill="#b7a6ff">WoW Forever</text>
+    <text x="16" y="84" class="box-sub">• Real API surfaces, enums &amp; events</text>
+    <text x="16" y="104" class="box-sub">• SavedVariables, /reload &amp; combat</text>
+    <text x="16" y="124" class="box-sub">• Lua 5.1 syntax &amp; nil-global checks</text>
+  </g>
+
+  <!-- Arrow 1B -> 1C -->
+  <line x1="654" y1="229" x2="698" y2="229" stroke="#5da9ff" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
+
+  <!-- Step 1C: CTProbe & Plan Checks -->
+  <g transform="translate(706, 158)">
+    <rect width="240" height="142" rx="10" fill="url(#cardDark)" stroke="#2b3a55" stroke-width="1.2"/>
+    <text x="16" y="28" class="box-title">Pre-Run Validation</text>
+    <text x="16" y="54" class="mono" fill="#f2cf7e">ct lines</text>
+    <text x="86" y="54" class="box-sub">log assertions</text>
+    <text x="16" y="78" class="mono" fill="#f2cf7e">ct offline</text>
+    <text x="104" y="78" class="box-sub">scripted checks</text>
+    <text x="16" y="102" class="mono" fill="#f2cf7e">ct replay-flow</text>
+    <text x="132" y="102" class="box-sub">dry-run steps</text>
+    <text x="16" y="126" class="box-sub">Replays live CTProbe mocks</text>
+  </g>
+
+  <!-- Arrow 1C -> 1D -->
+  <line x1="950" y1="229" x2="994" y2="229" stroke="#5da9ff" stroke-width="2.2" marker-end="url(#arrowBlue)"/>
+
+  <!-- Step 1D: Fast Feedback -->
+  <g transform="translate(1002, 158)">
+    <rect width="212" height="142" rx="10" fill="url(#cardDark)" stroke="#2e6b4c" stroke-width="1.4"/>
+    <text x="16" y="28" class="box-title">Instant Feedback</text>
+    <text x="16" y="56" class="box-sub">✓ Catches Era vs. Forever</text>
+    <text x="28" y="74" class="box-sub">API breaks immediately</text>
+    <text x="16" y="98" class="box-sub">✓ Catches Lua 5.1 errors</text>
+    <text x="16" y="122" class="box-sub">✓ Runs locally or in CI</text>
+  </g>
+
+  <!-- ========================================================= -->
+  <!-- TRACK 2: IN-GAME GUIDED TESTING (CHECKTHAT ADDON)         -->
+  <!-- ========================================================= -->
+  <rect x="44" y="346" width="1192" height="234" rx="14" fill="#10151f" stroke="#284738" stroke-width="1.5"/>
+  <rect x="44" y="346" width="6" height="234" rx="3" fill="#46c97a"/>
+
+  <text x="68" y="376" class="section-label" font-size="12.5" fill="#46c97a">2. Guided In-Game Testing — CheckThat Addon (/ct) + Evidence Harvesting</text>
+  <rect x="944" y="358" width="274" height="24" rx="12" fill="#152d22" stroke="#2e6b4c" stroke-width="1"/>
+  <text x="1081" y="374" text-anchor="middle" class="pill" fill="#7be5a3">No automation · Player clicks every action</text>
+
+  <!-- Step 2A: Plan YAML -> !CT1! -->
+  <g transform="translate(68, 396)">
+    <rect width="236" height="158" rx="10" fill="url(#cardDark)" stroke="#2b3a55" stroke-width="1.2"/>
+    <text x="16" y="28" class="box-title">Test Plan &amp; Import</text>
+    <text x="16" y="54" class="mono" fill="#f2cf7e">plans/myaddon.yaml</text>
+    <text x="16" y="76" class="box-sub">↓ ct compile</text>
+    <rect x="16" y="88" width="144" height="24" rx="5" fill="#1d2433" stroke="#364158"/>
+    <text x="26" y="104" class="mono" fill="#d9e3f5">!CT1!eJwL...</text>
+    <text x="16" y="136" class="box-sub">Paste into /ct import</text>
+  </g>
+
+  <!-- Arrow 2A -> 2B -->
+  <line x1="308" y1="475" x2="352" y2="475" stroke="#46c97a" stroke-width="2.2" marker-end="url(#arrowGreen)"/>
+
+  <!-- Step 2B: In-Game Card -->
+  <g transform="translate(360, 396)">
+    <rect width="290" height="158" rx="10" fill="#090b0f" stroke="#46c97a" stroke-width="1.5"/>
+    <text x="16" y="28" class="box-title">In-Game Step Card (/ct)</text>
+    <text x="16" y="54" class="box-sub">• One step at a time, reload-safe</text>
+    <text x="16" y="75" class="box-sub">• Combat-safe Run button &amp; CT macro</text>
+    <text x="16" y="96" class="box-sub">• Live log, fact, state &amp; error checks</text>
+    <text x="16" y="117" class="box-sub">• Categories &amp; visual tracker</text>
+    <!-- Mini verdict buttons -->
+    <rect x="16" y="128" width="56" height="20" rx="4" fill="#1e4d33"/>
+    <text x="44" y="142" text-anchor="middle" class="pill" fill="#7be5a3" font-size="11">Pass</text>
+    <rect x="78" y="128" width="60" height="20" rx="4" fill="#4f3e19"/>
+    <text x="108" y="142" text-anchor="middle" class="pill" fill="#f5d073" font-size="11">Partial</text>
+    <rect x="144" y="128" width="52" height="20" rx="4" fill="#4f1e22"/>
+    <text x="170" y="142" text-anchor="middle" class="pill" fill="#f08b8b" font-size="11">Fail</text>
+    <rect x="202" y="128" width="52" height="20" rx="4" fill="#252c3b"/>
+    <text x="228" y="142" text-anchor="middle" class="pill" fill="#b4c0d4" font-size="11">Skip</text>
+  </g>
+
+  <!-- Arrow 2B -> 2C -->
+  <line x1="654" y1="475" x2="698" y2="475" stroke="#46c97a" stroke-width="2.2" marker-end="url(#arrowGreen)"/>
+
+  <!-- Step 2C: Save & Collect -->
+  <g transform="translate(706, 396)">
+    <rect width="240" height="158" rx="10" fill="url(#cardDark)" stroke="#2b3a55" stroke-width="1.2"/>
+    <text x="16" y="28" class="box-title">Save &amp; Harvest</text>
+    <text x="16" y="54" class="mono" fill="#7be5a3">/reload</text>
+    <text x="76" y="54" class="box-sub">saves run to disk</text>
+    <text x="16" y="78" class="mono" fill="#7be5a3">/ct export</text>
+    <text x="98" y="78" class="box-sub">share results</text>
+    <line x1="16" y1="94" x2="224" y2="94" stroke="#253045" stroke-width="1"/>
+    <text x="16" y="116" class="mono" fill="#f2cf7e">ct collect</text>
+    <text x="16" y="138" class="box-sub">Pulls SavedVariables + shots</text>
+  </g>
+
+  <!-- Arrow 2C -> 2D -->
+  <line x1="950" y1="475" x2="994" y2="475" stroke="#46c97a" stroke-width="2.2" marker-end="url(#arrowGreen)"/>
+
+  <!-- Step 2D: Reports & Insights -->
+  <g transform="translate(1002, 396)">
+    <rect width="212" height="158" rx="10" fill="url(#cardDark)" stroke="#7a5e28" stroke-width="1.4"/>
+    <text x="16" y="28" class="box-title">Reports &amp; Trends</text>
+    <text x="16" y="54" class="mono" fill="#f2cf7e">ct report</text>
+    <text x="90" y="54" class="box-sub">MD / JSON / JUnit</text>
+    <text x="16" y="78" class="mono" fill="#f2cf7e">ct diff</text>
+    <text x="80" y="78" class="box-sub">regressions</text>
+    <text x="16" y="102" class="mono" fill="#f2cf7e">ct trend</text>
+    <text x="88" y="102" class="box-sub">flaky steps</text>
+    <text x="16" y="126" class="mono" fill="#f2cf7e">ct browse</text>
+    <text x="94" y="126" class="box-sub">TUI viewer</text>
+    <text x="16" y="146" class="box-sub">+ coverage &amp; drift checks</text>
+  </g>
+
+  <!-- Footer -->
+  <text x="48" y="604" class="subtitle" font-size="12.5">CurseForge / Wago: install CheckThat to run plans in-game  ·  GitHub (NullStatBonus/wow-checkthat): CLI toolkit, docs &amp; recipes</text>
+</svg>

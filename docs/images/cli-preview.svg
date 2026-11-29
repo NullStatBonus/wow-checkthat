@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 680" width="1280" height="680">
+  <defs>
+    <linearGradient id="outerBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b0e14"/>
+      <stop offset="100%" stop-color="#131924"/>
+    </linearGradient>
+    <style>
+      .hdr { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-weight: 700; fill: #f3f6fc; }
+      .sub { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-weight: 400; fill: #9ba8bf; }
+      .win-title { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13px; fill: #96a4bd; }
+      .term { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 14px; }
+      .badge { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-weight: 600; font-size: 12px; }
+    </style>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1280" height="680" rx="16" fill="url(#outerBg)"/>
+  <rect x="1" y="1" width="1278" height="678" rx="15" fill="none" stroke="#253045" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="44" y="48" class="hdr" font-size="25">Offline CLI Toolkit Preview</text>
+  <text x="44" y="72" class="sub" font-size="14.5">Catch Classic Era vs. WoW Forever API splits in seconds, then harvest in-game runs into CI reports</text>
+
+  <!-- ========================================================= -->
+  <!-- LEFT TERMINAL: ct test                                    -->
+  <!-- ========================================================= -->
+  <g transform="translate(44, 96)">
+    <rect width="636" height="544" rx="12" fill="#0c1017" stroke="#2a364d" stroke-width="1.5"/>
+    <!-- Window chrome -->
+    <path d="M 12 0 H 624 A 12 12 0 0 1 636 12 V 38 H 0 V 12 A 12 12 0 0 1 12 0 Z" fill="#161d2b"/>
+    <circle cx="22" cy="19" r="5.5" fill="#e05d5d"/>
+    <circle cx="40" cy="19" r="5.5" fill="#e8b849"/>
+    <circle cx="58" cy="19" r="5.5" fill="#46c97a"/>
+    <text x="318" y="24" text-anchor="middle" class="win-title">ct test — Classic Era &amp; WoW Forever</text>
+
+    <!-- Terminal lines -->
+    <g transform="translate(20, 68)">
+      <text x="0" y="0" class="term" fill="#7b8aa6">$</text>
+      <text x="16" y="0" class="term" fill="#f2f6ff" font-weight="700">ct test MyAddon</text>
+
+      <!-- Era passing -->
+      <text x="0" y="34" class="term" fill="#46c97a" font-weight="700">ok</text>
+      <text x="44" y="34" class="term" fill="#7fc1ff">era</text>
+      <text x="122" y="34" class="term" fill="#8b9ab5">tests/test_bags.lua</text>
+      <text x="296" y="34" class="term" fill="#dce5f5">counts bag updates</text>
+
+      <text x="0" y="58" class="term" fill="#46c97a" font-weight="700">ok</text>
+      <text x="44" y="58" class="term" fill="#7fc1ff">era</text>
+      <text x="122" y="58" class="term" fill="#8b9ab5">tests/test_bags.lua</text>
+      <text x="296" y="58" class="term" fill="#dce5f5">survives /reload</text>
+
+      <text x="0" y="82" class="term" fill="#46c97a" font-weight="700">ok</text>
+      <text x="44" y="82" class="term" fill="#7fc1ff">era</text>
+      <text x="122" y="82" class="term" fill="#8b9ab5">tests/test_item.lua</text>
+      <text x="296" y="82" class="term" fill="#dce5f5">reads item tooltip</text>
+
+      <text x="0" y="106" class="term" fill="#46c97a" font-weight="700">ok</text>
+      <text x="44" y="106" class="term" fill="#7fc1ff">era</text>
+      <text x="122" y="106" class="term" fill="#8b9ab5">tests/test_lock.lua</text>
+      <text x="296" y="106" class="term" fill="#dce5f5">hides panel in combat</text>
+
+      <!-- Forever passing + split catch -->
+      <text x="0" y="140" class="term" fill="#46c97a" font-weight="700">ok</text>
+      <text x="44" y="140" class="term" fill="#b7a6ff">forever</text>
+      <text x="122" y="140" class="term" fill="#8b9ab5">tests/test_bags.lua</text>
+      <text x="296" y="140" class="term" fill="#dce5f5">counts bag updates</text>
+
+      <text x="0" y="164" class="term" fill="#46c97a" font-weight="700">ok</text>
+      <text x="44" y="164" class="term" fill="#b7a6ff">forever</text>
+      <text x="122" y="164" class="term" fill="#8b9ab5">tests/test_bags.lua</text>
+      <text x="296" y="164" class="term" fill="#dce5f5">survives /reload</text>
+
+      <!-- Highlighted failure box -->
+      <rect x="-8" y="176" width="612" height="84" rx="7" fill="#261318" stroke="#6e2832" stroke-width="1"/>
+      <text x="0" y="198" class="term" fill="#f06b6b" font-weight="700">FAIL</text>
+      <text x="44" y="198" class="term" fill="#b7a6ff">forever</text>
+      <text x="122" y="198" class="term" fill="#e8b8b8">tests/test_item.lua</text>
+      <text x="296" y="198" class="term" fill="#ffd9d9">reads item tooltip</text>
+      <text x="16" y="222" class="term" fill="#f5a3a3">MyAddon/Item.lua:42: attempt to call global</text>
+      <text x="16" y="244" class="term" fill="#f5a3a3">'GetItemInfo' (a nil value) — use C_Item.GetItemInfo</text>
+
+      <text x="0" y="286" class="term" fill="#46c97a" font-weight="700">ok</text>
+      <text x="44" y="286" class="term" fill="#b7a6ff">forever</text>
+      <text x="122" y="286" class="term" fill="#8b9ab5">tests/test_lock.lua</text>
+      <text x="296" y="286" class="term" fill="#dce5f5">hides panel in combat</text>
+
+      <!-- Nil-read report -->
+      <line x1="0" y1="308" x2="596" y2="308" stroke="#222d42" stroke-width="1"/>
+      <text x="0" y="334" class="term" fill="#e8b849">forever: Globals read as nil (interface 16001):</text>
+      <text x="16" y="358" class="term" fill="#d4b46a">Absent from census for build 1.60.1: GetItemInfo</text>
+
+      <text x="0" y="394" class="term" fill="#dce5f5">test: </text>
+      <text x="54" y="394" class="term" fill="#46c97a" font-weight="700">7 passed</text>
+      <text x="124" y="394" class="term" fill="#dce5f5">, </text>
+      <text x="140" y="394" class="term" fill="#f06b6b" font-weight="700">1 failed</text>
+      <text x="218" y="394" class="term" fill="#7b8aa6">(0.18s)</text>
+
+      <!-- Pill note -->
+      <rect x="0" y="418" width="596" height="36" rx="7" fill="#131c2b" stroke="#273a59"/>
+      <text x="14" y="441" class="badge" fill="#8ec5ff">Caught before opening WoW — real client API surfaces &amp; Lua 5.1 scan</text>
+    </g>
+  </g>
+
+  <!-- ========================================================= -->
+  <!-- RIGHT TERMINAL: ct collect & ct report                    -->
+  <!-- ========================================================= -->
+  <g transform="translate(700, 96)">
+    <rect width="536" height="544" rx="12" fill="#0c1017" stroke="#2a364d" stroke-width="1.5"/>
+    <!-- Window chrome -->
+    <path d="M 12 0 H 524 A 12 12 0 0 1 536 12 V 38 H 0 V 12 A 12 12 0 0 1 12 0 Z" fill="#161d2b"/>
+    <circle cx="22" cy="19" r="5.5" fill="#e05d5d"/>
+    <circle cx="40" cy="19" r="5.5" fill="#e8b849"/>
+    <circle cx="58" cy="19" r="5.5" fill="#46c97a"/>
+    <text x="268" y="24" text-anchor="middle" class="win-title">ct collect &amp; ct report — In-Game Evidence</text>
+
+    <!-- Terminal lines -->
+    <g transform="translate(20, 68)">
+      <text x="0" y="0" class="term" fill="#7b8aa6">$</text>
+      <text x="16" y="0" class="term" fill="#f2f6ff" font-weight="700">ct collect &amp;&amp; ct report --strict</text>
+
+      <text x="0" y="32" class="term" fill="#9ba8bf">Collected 1 new run (MyAddon v1.4.2, Forever)</text>
+      <text x="0" y="54" class="term" fill="#9ba8bf">Matched 2 screenshots to step attempts</text>
+
+      <line x1="0" y1="72" x2="496" y2="72" stroke="#222d42" stroke-width="1"/>
+
+      <text x="0" y="100" class="term" fill="#f2cf7e" font-weight="700"># MyAddon Release Plan (v1.4.2)</text>
+      <text x="0" y="124" class="term" fill="#9ba8bf">Client: WoW Forever (16001) · Lua errors: 0</text>
+
+      <!-- Summary bar -->
+      <rect x="0" y="142" width="320" height="10" rx="5" fill="#46c97a"/>
+      <rect x="324" y="142" width="52" height="10" rx="5" fill="#e8b849"/>
+      <rect x="380" y="142" width="44" height="10" rx="5" fill="#e05d5d"/>
+      <rect x="428" y="142" width="68" height="10" rx="5" fill="#2c3952"/>
+
+      <text x="0" y="178" class="term" fill="#46c97a">PASS</text>
+      <text x="58" y="178" class="term" fill="#8b9ab5">core.load</text>
+      <text x="172" y="178" class="term" fill="#dce5f5">addon loads cleanly (auto)</text>
+
+      <text x="0" y="202" class="term" fill="#46c97a">PASS</text>
+      <text x="58" y="202" class="term" fill="#8b9ab5">bags.count</text>
+      <text x="172" y="202" class="term" fill="#dce5f5">fact count=14 verified</text>
+
+      <text x="0" y="226" class="term" fill="#46c97a">PASS</text>
+      <text x="58" y="226" class="term" fill="#8b9ab5">bags.reload</text>
+      <text x="172" y="226" class="term" fill="#dce5f5">value {bagCount} kept</text>
+
+      <text x="0" y="250" class="term" fill="#e8b849">UNVER</text>
+      <text x="58" y="250" class="term" fill="#d4b46a">ui.tooltip</text>
+      <text x="172" y="250" class="term" fill="#f5d073">no matching log line</text>
+
+      <text x="0" y="274" class="term" fill="#f06b6b">FAIL</text>
+      <text x="58" y="274" class="term" fill="#e8b8b8">combat.lock</text>
+      <text x="172" y="274" class="term" fill="#f5a3a3">frame stayed visible</text>
+      <text x="172" y="296" class="term" fill="#8b9ab5">↳ observed: frame-shown = true</text>
+
+      <line x1="0" y1="316" x2="496" y2="316" stroke="#222d42" stroke-width="1"/>
+      <text x="0" y="342" class="term" fill="#dce5f5">Summary: </text>
+      <text x="82" y="342" class="term" fill="#46c97a" font-weight="700">12 pass</text>
+      <text x="148" y="342" class="term" fill="#dce5f5">, </text>
+      <text x="164" y="342" class="term" fill="#e8b849" font-weight="700">1 unverified</text>
+      <text x="272" y="342" class="term" fill="#dce5f5">, </text>
+      <text x="288" y="342" class="term" fill="#f06b6b" font-weight="700">1 fail</text>
+
+      <text x="0" y="370" class="term" fill="#8b9ab5">Also exports: --format markdown | json | junit</text>
+      <text x="0" y="392" class="term" fill="#8b9ab5">Compare versions: ct diff · ct trend · ct drift</text>
+
+      <!-- Pill note -->
+      <rect x="0" y="418" width="496" height="36" rx="7" fill="#13251d" stroke="#295941"/>
+      <text x="14" y="441" class="badge" fill="#7be5a3">Objective evidence from real in-game runs — ready for CI</text>
+    </g>
+  </g>
+</svg>

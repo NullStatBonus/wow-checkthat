@@ -4,9 +4,13 @@
 
 ## CheckThat
 
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/images/banner.png)
+
 CheckThat (`/ct`) is the in-game runner for a complete World of Warcraft Classic Era and WoW Forever addon testing toolkit. It turns manual test checklists into a compact in-game card that walks through one step at a time while automatically checking your addon's debug logs, reported facts, game state, and Lua errors.
 
 CheckThat never plays for you. Every in-game action stays a real player click or keypress.
+
+![How CheckThat Works: offline Lua testing with the GitHub CLI toolkit and guided in-game testing with the CheckThat addon](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/images/workflow.png)
 
 - **Building an addon?** Pair this addon with the open-source CLI toolkit on GitHub (`https://github.com/NullStatBonus/wow-checkthat`) to run fast offline Lua unit tests (`ct test`), catch Era vs. Forever API splits, record real Blizzard API answers, and generate CI reports. Start with the [10-minute Quick Start](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/getting-started.md) or the [Testing Cookbook](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/recipes.md).
 - **Testing an addon in WoW?** Install CheckThat, type `/ct import`, and paste the `!CT1!` plan string an author sent you—or pick **CheckThat self-test (built-in)** to try it right away. You do not need any external tools.
@@ -14,6 +18,8 @@ CheckThat never plays for you. Every in-game action stays a real player click or
 ### For addon developers (GitHub toolkit)
 
 This addon is half of CheckThat. The companion developer toolkit lives on GitHub: https://github.com/NullStatBonus/wow-checkthat
+
+![Offline CLI Toolkit Preview showing ct test catching a Classic Era vs. WoW Forever API split and ct collect / ct report summarizing in-game run evidence](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/images/cli-preview.png)
 
 - **Fast offline Lua unit tests (`ct test`).** Load your addon's `.toc` files in a fake Classic Era and WoW Forever client and test in seconds without opening WoW. Tests run against each client's measured API surfaces, enums, events, widgets, and templates—immediately catching Era vs. Forever breaks such as `GetItemInfo` vs. `C_Item.GetItemInfo`.
 - **Real addon lifecycles offline.** Simulate TOC load order, `SavedVariables`, `/reload`, character switching (`SavedVariablesPerCharacter`), combat lockdown, `[combat]`/`[mod]` state drivers, `C_Timer`, `OnUpdate`, `StaticPopup_Show`, chat filters, slash commands, scanning tooltips, and async item-data loading.
