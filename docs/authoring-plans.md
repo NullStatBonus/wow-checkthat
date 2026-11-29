@@ -259,6 +259,8 @@ It prints a warning when the card visits a step a second time so you can confirm
 
 Because `ct replay-flow` synthesizes expected log lines itself (`evidence assumed`), it proves step flow—not that your addon actually writes those lines. It warns `evidence not derived` for checks it cannot synthesize (such as a pattern with a back-reference).
 
+It warns `fragile log window` for a step whose absence or upper-count check (`absent`, `count.max`, `count.exactly`) reads a log with a `cap` when the step's window was not exact, or was exact only because the log held fewer lines than its cap with less than a margin to spare. The margin is a tenth of the cap and at least 10 lines. In the game your addon writes more lines than the replay does, so such a check can turn unverified there: raise the log's cap, give the step's window a distinctive line before the action, or log entries with changing times. The warning does not change the exit code.
+
 To verify that your addon's Lua source actually contains every asserted log line and fact key, run:
 
 ```sh

@@ -2603,6 +2603,25 @@ class InstallSkill(unittest.TestCase):
         self.assertIn("== classic-era", text); self.assertIn("== forever-camelot", text)
         self.assertNotIn("no client ran", text)
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_replay_flow_names_a_step_whose_window_sits_near_the_cap(self):
+        # #260: an absence check exact only because the log is below its cap, with fewer than the margin to spare.
+        def plan(cap):
+            p = good(); p["logs"]["debug"]["cap"] = cap
+            steps = p["sections"][0]["steps"]
+            steps[0]["assertions"] = [{"kind": "log", "source": "debug", "contains": "x", "count": {"exactly": 8}}]
+            steps[1]["verify"] = ["player", "assertions"]
+            steps[1]["assertions"] = [{"kind": "log", "source": "debug", "contains": "x", "label": "x"},
+                                      {"kind": "log", "source": "debug", "contains": "boom", "absent": True, "label": "no boom"}]
+            return p
+        code, text = ct.replay_flow(plan(12))
+        self.assertEqual(code, 0, text)
+        self.assertIn('warning: a.2: fragile log window (debug) for the check "no boom": the window was exact only because '
+                      "the log held 9 of its 12 lines, 3 to spare (margin 10)", text)
+        code, text = ct.replay_flow(plan(300))
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("fragile", text)
+
     def test_failed_dependency_install_keeps_the_earlier_copy(self):
         with tempfile.TemporaryDirectory() as d:
             dest = os.path.join(d, "ct-test-plan")
