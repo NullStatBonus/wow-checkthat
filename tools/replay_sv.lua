@@ -24,7 +24,7 @@ if not plan then fail(err) end
 
 local env = {}
 for i = 2, #arg do
-    local chunk, e = loadfile(arg[i])
+    local chunk, e = loadfile(arg[i], "t")
     if not chunk then fail(e) end
     setfenv(chunk, env)
     local ok, e2 = pcall(chunk)

@@ -3070,6 +3070,66 @@ class SVReader(unittest.TestCase):
             with self.assertRaises(ct.SVError, msg=bad):
                 self.read(bad)
 
+    def both(self, text):
+        """(python text, luajit text or None when luajit is missing, luajit return code) for the same bytes."""
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "X.lua")
+            with open(p, "wb") as fh:
+                fh.write(text if isinstance(text, bytes) else text.encode())
+            py = ct.sv_text(p)
+            r = subprocess.run(["luajit", os.path.join(ROOT, "tools", "sv2json.lua"), p], capture_output=True, text=True)
+            return py, r
+
+    PARITY = [
+        # 1: a child that drops (deeper than 30) leaves a gap, so the table is an object, not an array
+        ("sparse after a dropped first element", "A = " + "{" * 30 + "{{}, 2}" + "}" * 30, "[" * 30 + '{"2":2}' + "]" * 30),
+        ("array kept when the dropped one is last", "A = " + "{" * 30 + "{1, {}}" + "}" * 30, "[" * 30 + "[1]" + "]" * 30),
+        # 2: one tostring for two keys
+        ("number and string key", 'A = { [1] = "a", ["1"] = "b" }', '{"A":{"1":"b"}}'),
+        ("string key written first", 'A = { ["1"] = "b", [1] = "a" }', '{"A":{"1":"b"}}'),
+        ("collision with a neighbour", 'A = { [1] = "a", ["1"] = "b", [2] = "c" }', '{"A":{"1":"b","2":"c"}}'),
+        ("boolean and string key", 'A = { [true] = 1, ["true"] = 2 }', '{"A":{"true":2}}'),
+        ("two numbers with one text", 'A = { [1e15] = "lo", [1000000000000001] = "hi" }', '{"A":{"1e+15":"hi"}}'),
+        # 3: backslash then a line break
+        ("backslash CRLF", b'A = "a\\\r\nb"', '{"A":"a\\nb"}'),
+        ("backslash LFCR", b'A = "a\\\n\rb"', '{"A":"a\\nb"}'),
+        ("backslash CR", b'A = "a\\\rb"', '{"A":"a\\nb"}'),
+        ("backslash LF", b'A = "a\\\nb"', '{"A":"a\\nb"}'),
+        ("backslash CR then LF-less text", b'A = "a\\\rb\\\nc"', '{"A":"a\\nb\\nc"}'),
+    ]
+
+    def test_dropped_children_keys_and_line_breaks_give_one_result(self):
+        for name, text, want in self.PARITY:
+            py = self.read(text)
+            self.assertEqual(py, want if want.startswith("{") else '{"A":%s}' % want, name)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_luajit_reader_gives_the_same_result_on_those_inputs(self):
+        for name, text, _ in self.PARITY:
+            py, r = self.both(text)
+            self.assertEqual(r.returncode, 0, "%s: %s" % (name, r.stderr))
+            self.assertEqual(py + "\n", r.stdout, name)
+
+    def test_a_raw_carriage_return_in_a_string_fails(self):
+        with self.assertRaises(ct.SVError):
+            self.read(b'A = "a\rb"')
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_luajit_readers_refuse_bytecode(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "X.lua")
+            made = subprocess.run(["luajit", "-b", "-", p], input=b"A = 1\n", capture_output=True)
+            self.assertEqual(made.returncode, 0, made.stderr)
+            with open(p, "rb") as fh:
+                self.assertTrue(fh.read().startswith(b"\x1bLJ"))
+            plan = os.path.join(d, "plan.json")
+            with open(plan, "w") as fh:
+                fh.write("{}")
+            for cmd in (["tools/sv2json.lua", p], ["tools/replay_sv.lua", plan, p]):
+                r = subprocess.run(["luajit", os.path.join(ROOT, cmd[0])] + cmd[1:], capture_output=True, text=True)
+                self.assertNotEqual(r.returncode, 0, cmd[0])
+                self.assertIn("wrong mode", r.stderr, cmd[0])
+
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_same_json_as_luajit_on_every_fixture(self):
         for path in self.FIXTURES:

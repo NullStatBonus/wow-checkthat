@@ -2151,7 +2151,7 @@ class _SVParser:
             if c == q:
                 self.i += 1
                 return bytes(out)
-            if c == 10:
+            if c == 10 or c == 13:
                 self.fail("unfinished string")
             if c != 92:
                 out.append(c); self.i += 1; continue
@@ -2159,7 +2159,12 @@ class _SVParser:
             e = s[self.i] if self.i < len(s) else None
             if e is None:
                 self.fail("unfinished string")
-            if e in _SV_ESC:
+            if e in (10, 13):   # backslash and a line break: LF, CR, CRLF or LFCR is one newline, as in Lua 5.1
+                self.i += 1
+                if self.i < len(s) and s[self.i] in (10, 13) and s[self.i] != e:
+                    self.i += 1
+                out.append(10)
+            elif e in _SV_ESC:
                 out.append(_SV_ESC[e]); self.i += 1
             elif 48 <= e <= 57:
                 m = re.compile(rb"\d{1,3}").match(s, self.i)
@@ -2291,11 +2296,19 @@ def _sv_norm(v, depth):
         return v
     if depth > 30:
         return None
-    if _sv_is_array(v):
-        pairs = [(float(i), v[float(i)]) for i in range(1, len(v) + 1)]
-    else:
-        pairs = [(_sv_tostring(k), x) for k, x in v.items()]
-    return {k: n for k, x in pairs if (n := _sv_norm(x, depth + 1)) is not None}
+    # Children first: a table is an array only when the keys that survive are exactly 1..N (as in sv2json.lua).
+    kept = {k: n for k, x in v.items() if (n := _sv_norm(x, depth + 1)) is not None}
+    if _sv_is_array(kept):
+        return kept
+    # Two keys with one tostring ([1] and ["1"]): a string key beats a number, a number beats a boolean, the greater number wins.
+    def rank(k):
+        return (2, 0) if isinstance(k, bytes) else (0, 0) if isinstance(k, tuple) else (1, k)
+    out, best = {}, {}
+    for k, x in kept.items():
+        s = _sv_tostring(k)
+        if s not in best or rank(k) > best[s]:
+            best[s], out[s] = rank(k), x
+    return out
 
 _SV_JESC = {34: '\\"', 92: "\\\\", 8: "\\b", 12: "\\f", 10: "\\n", 13: "\\r", 9: "\\t"}
 
