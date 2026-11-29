@@ -11,6 +11,7 @@ Quick fixes for the most common CheckThat errors and warnings.
 | `Globals read as nil in this run` lists your saved variable | [Nil-read report lists a saved variable](#globals-read-as-nil-in-this-run-lists-your-saved-variable) |
 | Step stays `unverified` in WoW or in the report | [Steps stuck `unverified`](#steps-stuck-unverified) |
 | No **Run** button on a step card in WoW | [Missing Run button in WoW](#missing-run-button-on-a-step-card-in-wow) |
+| A test passes or fails differently after updating | [Test behaves differently at the newest level](#a-test-passes-or-fails-differently-at-the-newest-level) |
 | Addon version, CheckThat version, or plan digest warning | [Version-mismatch and stale-plan warnings](#version-mismatch-and-stale-plan-warnings) |
 | Warning that updates replace the `evidence` folder | [Installed-copy evidence folder warning](#installed-copy-evidence-folder-warning) |
 
@@ -150,7 +151,7 @@ Globals read as nil in this run (interface 11509):
 - `debug` is nil in addon code.
 - `date()` reads the virtual clock in UTC.
 
-**Fix:** mock what your addon needs from the game, or keep an offline block at its older `level` until you update it ([Older offline levels](authoring-plans.md#older-offline-levels)).
+**Fix:** mock what your addon needs from the game, or keep an offline block at its older `level` until you update it ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
 
 ## Version-mismatch and stale-plan warnings
 

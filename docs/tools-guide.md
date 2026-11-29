@@ -46,7 +46,7 @@ CheckThat combines fast fake-client tests with real in-game plans and evidence r
 ## What CheckThat does not do
 
 - It never runs plan text as code.
-- In game it reads the real WoW API. Only `ct test` and `ct offline` replace calls with mocks or recorded answers ([Check addon code offline](authoring-plans.md#check-addon-code-offline)).
+- In game it reads the real WoW API. Only `ct test` and `ct offline` replace calls with mocks or recorded answers ([Offline plan checks and recordings](offline-and-recordings.md#check-addon-code-offline)).
 - It never sends input. Every protected action stays a real click or keypress by the player.
 
 ## Better with: optional addons

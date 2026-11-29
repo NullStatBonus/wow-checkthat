@@ -3644,8 +3644,8 @@ class GoldenPlans(unittest.TestCase):
 
 
 CT_DOCS = ("skills/ct-test-plan/SKILL.md", "skills/ct-verify/SKILL.md", "README.md", "docs/getting-started.md", "docs/setup.md",
-           "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md", "docs/addon-tests.md", "docs/authoring-plans.md",
-           "docs/debug-logging.md", "docs/harvesting.md", "docs/skills.md")
+           "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md", "docs/addon-tests.md", "docs/recipes.md",
+           "docs/authoring-plans.md", "docs/offline-and-recordings.md", "docs/debug-logging.md", "docs/harvesting.md", "docs/skills.md")
 STOP_WORDS = {"is", "in", "and", "runs", "to", "for", "from", "with", "or", "the", "a", "on", "commands"}
 
 
@@ -4181,7 +4181,8 @@ class ReadmeSkills(unittest.TestCase):
 
     def test_the_command_checks_cover_the_readme_and_every_author_doc(self):
         for path in ("README.md", "docs/getting-started.md", "docs/setup.md", "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md",
-                     "docs/addon-tests.md", "docs/authoring-plans.md", "docs/debug-logging.md", "docs/harvesting.md", "docs/skills.md"):
+                     "docs/addon-tests.md", "docs/recipes.md", "docs/authoring-plans.md", "docs/offline-and-recordings.md", "docs/debug-logging.md",
+                     "docs/harvesting.md", "docs/skills.md"):
             self.assertIn(path, CT_DOCS)
 
 

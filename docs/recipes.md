@@ -1,0 +1,184 @@
+# Testing cookbook
+
+Copy-pasteable `ct test` recipes for the problems WoW Classic addon developers hit most often. Each snippet runs on both Classic Era and WoW Forever with `ct test MyAddon` ([Test your addon's Lua](addon-tests.md)).
+
+## 1. Test an Era vs. Forever API split
+
+Blizzard moved many globals into `C_*` namespaces on WoW Forever (for example, `GetItemInfo` exists on Era while Forever uses `C_Item.GetItemInfo`). Check `ct.client` at file scope so you only mock the API that exists on the running client—mocking a missing function fails the load.
+
+```lua
+-- MyAddon/tests/test_item_api.lua
+local ct = ...
+
+local itemApi = ct.client == "forever" and "C_Item.GetItemInfo" or "GetItemInfo"
+
+ct.test("reads item name on both clients", {
+    mocks = {
+        [itemApi] = {
+            { args = { 6948 }, returns = { "Hearthstone", "|cffffffff|Hitem:6948|h[Hearthstone]|h|r", 1 } },
+        },
+    },
+}, function(ctx)
+    ctx.eq(ctx.ns.GetItemName(6948), "Hearthstone", "item name")
+    ctx.eq(ctx.mockCalls(itemApi), 1, "mock called once")
+end)
+
+ct.test("uses Forever game rules when available", { clients = { "forever" } }, function(ctx)
+    ctx.mock("C_GameRules.IsGameRuleActive", { returns = { true } })
+    ctx.eq(ctx.ns.IsRPRealm(), true, "RP rule active on Forever")
+end)
+```
+
+## 2. Test async item-data loading (`uncachedItems`)
+
+Items that are not yet cached return `nil` on the first `GetItemInfo` / `C_Item.GetItemInfo` call and arrive asynchronously via `GET_ITEM_INFO_RECEIVED`, `ITEM_DATA_LOAD_RESULT`, or `Item:CreateFromItemID(id):ContinueOnItemLoad(fn)`. Use `uncachedItems` and `ctx.advance(0)` to deliver the response on the same frame before the clock advances.
+
+```lua
+-- MyAddon/tests/test_async_item.lua
+local ct = ...
+
+ct.test("retries after uncached item data arrives", {
+    uncachedItems = { 13262 },
+}, function(ctx)
+    local loaded = false
+    local item = Item:CreateFromItemID(13262)
+    item:ContinueOnItemLoad(function()
+        loaded = true
+    end)
+
+    -- Callbacks never fire synchronously, even if cached.
+    ctx.eq(loaded, false, "not loaded yet")
+
+    -- Deliver queued item data in the same frame.
+    ctx.advance(0)
+    ctx.eq(loaded, true, "callback ran after item load")
+end)
+
+ct.test("handles a failed item load cleanly", {
+    uncachedItems = { 999999 },
+}, function(ctx)
+    ctx.fire("ITEM_DATA_LOAD_RESULT", 999999, false)
+    ctx.eq(ctx.ns.LastError, nil, "no crash on failed item load")
+end)
+```
+
+## 3. Test combat lockdown and `[combat]` / `[mod]` state drivers
+
+`ctx.combat(true)` fires `PLAYER_REGEN_DISABLED`, sets `InCombatLockdown()` to `true`, and immediately updates `[combat]` state drivers. `ctx.modifier("shift", true)` updates `IsShiftKeyDown()`, fires `MODIFIER_STATE_CHANGED`, and updates `[mod:shift]` drivers.
+
+```lua
+-- MyAddon/tests/test_combat.lua
+local ct = ...
+
+ct.test("hides action panel in combat and restores it afterward", function(ctx)
+    local panel = ctx.ns.panel
+    ctx.eq(panel:IsShown(), true, "visible out of combat")
+
+    ctx.combat(true)
+    ctx.eq(InCombatLockdown(), true, "in combat lockdown")
+    ctx.eq(panel:IsShown(), false, "state driver hid panel in combat")
+
+    ctx.combat(false)
+    ctx.eq(InCombatLockdown(), false, "left combat")
+    ctx.eq(panel:IsShown(), true, "panel returns after combat")
+end)
+
+ct.test("Shift modifier toggles tooltip detail state", function(ctx)
+    ctx.modifier("shift", true)
+    ctx.eq(IsShiftKeyDown(), true, "Shift held")
+    ctx.modifier("shift", false)
+    ctx.eq(IsShiftKeyDown(), false, "Shift released")
+end)
+```
+
+## 4. Test SavedVariables migrations, `/reload`, and character switching
+
+Seed older saved data with `savedVariables`, trigger a `/reload` with `ctx.reload()`, and switch characters with `perCharacter` + `ctx.reload({ character = ... })` to verify account-wide vs. per-character persistence.
+
+```lua
+-- MyAddon/tests/test_persistence.lua
+local ct = ...
+
+ct.test("migrates v1 saved variables and keeps them across /reload", {
+    savedVariables = {
+        MyAddonDB = { schemaVersion = 1, enabled = true },
+    },
+}, function(ctx)
+    ctx.eq(MyAddonDB.schemaVersion, 2, "migrated on login")
+    ctx.eq(MyAddonDB.enabled, true, "existing setting preserved")
+
+    ctx.reload()
+    ctx.eq(MyAddonDB.schemaVersion, 2, "migration survives reload")
+end)
+
+ct.test("keeps account data shared and per-character data separate", {
+    savedVariables = {
+        MyAddonDB = { sharedNote = "hello" },
+        MyAddonCharDB = { role = "main" },
+    },
+    perCharacter = {
+        ["Alt-Realm"] = { MyAddonCharDB = { role = "alt" } },
+    },
+}, function(ctx)
+    MyAddonDB.sharedNote = "updated"
+    ctx.reload({ character = { name = "Alt" } })
+
+    ctx.eq(UnitName("player"), "Alt", "logged in as Alt")
+    ctx.eq(MyAddonCharDB.role, "alt", "Alt keeps its own per-character data")
+    ctx.eq(MyAddonDB.sharedNote, "updated", "account data carried over")
+end)
+```
+
+## 5. Test slash commands, chat output, and chat filters
+
+Use `ctx.slash` to invoke your addon's slash handler just like the chat edit box, `ctx.said()` to inspect chat output (including `print` and filtered `CHAT_MSG_` lines), and `ctx.sent()` to verify outgoing `SendChatMessage` calls.
+
+```lua
+-- MyAddon/tests/test_chat.lua
+local ct = ...
+
+ct.test("/my status prints a summary line to chat", function(ctx)
+    ctx.slash("/my status")
+    local lines = ctx.said()
+    ctx.ok(#lines > 0, "printed at least one line")
+    ctx.ok(lines[#lines]:find("MyAddon:", 1, true), "chat line starts with addon prefix")
+end)
+
+ct.test("chat filter hides matching whisper lines", function(ctx)
+    ctx.fire("CHAT_MSG_WHISPER", "secret keyword", "Bob-Realm", "", "", "Bob-Realm", "", 0, 0, "", 0, 1, "Player-1-0001", 0, false, false, false, false)
+    for _, line in ipairs(ctx.said()) do
+        ctx.ok(not line:find("secret keyword", 1, true), "filtered line did not reach chat")
+    end
+end)
+```
+
+## 6. Record a real WoW API call with CTProbe and replay it
+
+Instead of hand-guessing multi-return Blizzard APIs, capture the real values once in game with CTProbe ([Record your own calls](offline-and-recordings.md#record-your-own-calls)):
+
+1. Copy `CTProbe` into `Interface/AddOns/`, log in, and run:
+   ```text
+   /ctp record C_Item.GetItemNameByID(6948)
+   /reload
+   ```
+2. Export the recording into your repo:
+   ```sh
+   ct recordings --src "<WoW>/_forever_/WTF/Account/<acct>/SavedVariables/CTProbe.lua" -o MyAddon/recordings --merge
+   ```
+3. Replay it in `ct test MyAddon --recordings MyAddon/recordings`:
+
+```lua
+-- MyAddon/tests/test_recorded_api.lua
+local ct = ...
+
+ct.test("replays recorded item name on Forever", {
+    clients = { "forever" },
+    mocks = {
+        ["C_Item.GetItemNameByID"] = { { recording = "C_Item.GetItemNameByID(6948)" } },
+    },
+}, function(ctx)
+    ctx.eq(C_Item.GetItemNameByID(6948), "Hearthstone", "recorded answer")
+end)
+```
+
+To change a mock mid-test (for example, money dropping after a purchase), call `ctx.mock("GetMoney", { returns = { 990000 } })` inside the test function.

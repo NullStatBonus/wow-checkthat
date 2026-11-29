@@ -143,7 +143,7 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Check: the card opens on the next step.
    Log: `[ct] status requested`, then `[ct] step self.secure pass auto evidence matched` before the card is shown.
 8. **Export window covers the Run button.** On the Export results step, click Run (or type `/ct export`).
-   Check: the results window opens over the card and the Run button is hidden behind it. Clicking the window does not press Run. The window has a title bar and a scroll box, and its status line says to press Ctrl+A, then Ctrl+C, like the KeepThat, DontDoThat and ClosestVendor report windows. Typing in the box changes nothing.
+   Check: the results window opens over the card and the Run button is hidden behind it. Clicking the window does not press Run. The window has a title bar and a scroll box, and its status line says to press Ctrl+A, then Ctrl+C. Typing in the box changes nothing.
    Log: none; on screen only.
 9. **Run button leaves with its step.** Finish the run on the Export results step, then fight a training dummy until combat ends.
    Check: the results screen shows no Run button, before and after the fight.
@@ -156,12 +156,12 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Check: chat says "No run is open, so the test fact was not recorded."
    Log: no second `recorded CheckThat selftest` line. A new `/ct log` report still holds `Facts: 1, last: [CheckThat] selftest=1`.
 
-12. **A screenshot inside a step reaches the report.** Setup: a plan with a step that has `screenshot: true`, a run on the Windows PC with the game folder mounted on the Mac. Open that step, press Print Screen once, then press Pass. On the Mac, type `tools/ct.py collect --wow <game folder> --verbose`.
-    Check: `collect` says "1 new screenshots". It does not say a screenshot matched no attempt. If it does, it names the gap in seconds: that gap is the time difference between the two computers.
-    Log: `evidence/runs/<run id>/shots/` holds `<step id>__<file name>`, and `report` lists it under the step (see issue 95).
-13. **The run names the version under test.** Setup: KeepThat is installed and enabled, and its plan is imported. Start a run for KeepThat, then type `/reload`.
+12. **A screenshot inside a step reaches the report.** Setup: a plan with a step that has `screenshot: true` (for example, running WoW on one machine with the game folder mounted on another). Open that step, press Print Screen once, then press Pass. Run `ct collect --wow <game folder> --verbose`.
+    Check: `collect` says "1 new screenshots". It does not say a screenshot matched no attempt. If it does, it names the gap in seconds: that gap is the clock difference between the two computers.
+    Log: `evidence/runs/<run id>/shots/` holds `<step id>__<file name>`, and `report` lists it under the step.
+13. **The run names the version under test.** Setup: another addon (such as `HelloCT`) is installed and enabled, and its plan is imported. Start a run for that addon, then type `/reload`.
     Check: the run starts and the card opens as usual.
-    Log: the run in `CheckThatDB.global.runs` holds `formatRev = 3` and `targetVersion` equal to the `## Version:` line of `KeepThat.toc`.
+    Log: the run in `CheckThatDB.global.runs` holds the current `formatRev` and `targetVersion` equal to the `## Version:` line of the tested addon's TOC.
 14. **A step for another class, and a step checked at run start.** On a character that is not a Mage, import `build/checkthat-0.21.ct` and play it past "Checked when the run starts".
    Check: the card never shows "A step for a Mage" or "Checked when the run starts". With the back arrow, the Mage step says it does not apply, with the reason, and the other says CheckThat checked it when the run started.
    Log: `[ct] step ct2100.mage inapplicable: This step is for a Mage.` The report shows `attempt 1: pass at run start` for ct2100.start and "not for this character" for ct2100.mage.
