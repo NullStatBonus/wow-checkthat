@@ -66,6 +66,9 @@ class Validate(unittest.TestCase):
         self.assertTrue(any(grow in e for e in errors(cap, {"kind": "log", "source": "debug", "pattern": "^{npc} and {npc}$"})))
         self.assertTrue(any(grow in e for e in errors(cap, {"kind": "fact", "source": "debug", "addon": "A", "key": "k", "op": "matches", "value": "{npc}{npc}"})))
         self.assertEqual(errors(cap, {"kind": "log", "source": "debug", "contains": "{npc} and {npc}"}), [])
+        wide = 197 - 2 * ct.CAPTURE_LEN   # 200 characters once filled, but each é is two bytes, as the game counts (#347)
+        self.assertTrue(any(grow in e for e in errors(cap, {"kind": "log", "source": "debug", "pattern": "^" + "é" * wide + " {npc}$"})))
+        self.assertEqual(errors(cap, {"kind": "log", "source": "debug", "pattern": "^" + "e" * wide + " {npc}$"}), [], "200 bytes is the limit, not over it")
         plan_lua = Path(ROOT, "CheckThat", "Model", "Plan.lua").read_text(encoding="utf-8")
         self.assertEqual(ct.CAPTURE_LEN, int(re.search(r"Plan\.CAPTURE_LEN = (\d+)", plan_lua).group(1)))
 
@@ -1165,6 +1168,17 @@ class NativeText(unittest.TestCase):
         self.assertEqual(st["cleanup"], "Type |cff99ccff/kt reset|r.", "from-md converts it")
         self.assertEqual(ct.cleanup_warnings(p), [])
 
+    def test_markdown_in_a_category_title_or_intro_is_rejected_and_converted(self):
+        p = cats()
+        p["categories"][0]["title"] = "The `bank`"
+        p["categories"][1]["intro"] = "Open the **bank**."
+        self.assertEqual([k for b, k, _ in ct.display_fields(p) if b in p["categories"]], ["title", "title", "intro"])
+        self.assertTrue(any(e.startswith("markdown in category one title") for e in ct.validate(p)), ct.validate(p))
+        ct.nativize(p)
+        self.assertEqual(p["categories"][0]["title"], "The bank", "a title is plain text")
+        self.assertEqual(p["categories"][1]["intro"], "Open the |cffffd100bank|r.")
+        self.assertEqual(ct.validate(p), [])
+
     def test_shipped_plans_have_no_markdown(self):
         import glob
         for path in glob.glob(os.path.join(ROOT, "plans", "**", "*.yaml"), recursive=True) + [os.path.join(ROOT, "tests", "fixtures", "keepthat.yaml")]:
@@ -1866,6 +1880,10 @@ class AgentContract(unittest.TestCase):
         }
         for k, v in want.items():
             self.assertEqual(got.get(k), v, f"agent-integration.md {k}")
+        # The toolkit's own copy, which ct validate compares a stamp with, is the block's numbers (#336).
+        for key, name in (("doc", "doc"), ("api", "api"), ("plan", "plan_revision"), ("offline", "offline_level"), ("ctx", "ctx_api")):
+            self.assertEqual(str(ct.CONTRACT[key]), got[name], "ct.CONTRACT " + key)
+        self.assertEqual(ct.CONTRACT_URL, self.RAW + "docs/agent-integration.md")
         self.assertEqual(int(want["plan_revision"]), max(rev for rev, _, _ in ct.PLAN_NEEDS), "Plan.REV and PLAN_NEEDS")
         functions = set(re.findall(r"^        (\w+) = function", api_body, re.M))
         since = {name: int(n) for n, name in re.findall(r"^\| (\d+) \| `(\w+)\(", doc, re.M)}
@@ -2074,6 +2092,18 @@ class PlanSkill(unittest.TestCase):
         self.assertIn("errors, since the run started", "\n".join(ct.check_lines({"outcomes": [o]})))
         self.assertIn("errors, whole log", "\n".join(ct.check_lines({"outcomes": [dict(o, since=None, scope="session")]})))
         self.assertFalse(ct.outcome_ok(dict(o, since="forever")))
+        at = {"outcomes": [dict(o, hits=[{"n": 1, "line": "boom"}])], "excerpt": {"errors": ["boom", "two"]}}
+        shown = "\n".join(ct.attempt_lines(at, [], {}, {}, set()))
+        self.assertIn("      boom", shown); self.assertNotIn("    > boom", shown, "a run-scoped hit counts from the run start, not the excerpt")
+
+    def test_unchecked_lines_are_kept_validated_and_shown(self):
+        o = {"result": "unverified", "rule": 'absent: pattern "x+y+"', "source": "debug", "scope": "attempt", "window": 9, "matched": 0, "unchecked": 2}
+        self.assertTrue(ct.outcome_ok(o))
+        for bad in ("bad", 0, True, 1.5):
+            self.assertFalse(ct.outcome_ok(dict(o, unchecked=bad)), bad)
+        self.assertEqual(ct.outcome_view(1, o)["unchecked"], 2)
+        self.assertIn("2 not checked (they took too long)", "\n".join(ct.check_lines({"outcomes": [o]})))
+        self.assertNotIn("not checked", "\n".join(ct.check_lines({"outcomes": [dict(o, unchecked=None)]})))
 
     def test_first_step_without_a_version_check_warns(self):
         p = good()
@@ -3040,6 +3070,66 @@ class SVReader(unittest.TestCase):
             with self.assertRaises(ct.SVError, msg=bad):
                 self.read(bad)
 
+    def both(self, text):
+        """(python text, luajit text or None when luajit is missing, luajit return code) for the same bytes."""
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "X.lua")
+            with open(p, "wb") as fh:
+                fh.write(text if isinstance(text, bytes) else text.encode())
+            py = ct.sv_text(p)
+            r = subprocess.run(["luajit", os.path.join(ROOT, "tools", "sv2json.lua"), p], capture_output=True, text=True)
+            return py, r
+
+    PARITY = [
+        # 1: a child that drops (deeper than 30) leaves a gap, so the table is an object, not an array
+        ("sparse after a dropped first element", "A = " + "{" * 30 + "{{}, 2}" + "}" * 30, "[" * 30 + '{"2":2}' + "]" * 30),
+        ("array kept when the dropped one is last", "A = " + "{" * 30 + "{1, {}}" + "}" * 30, "[" * 30 + "[1]" + "]" * 30),
+        # 2: one tostring for two keys
+        ("number and string key", 'A = { [1] = "a", ["1"] = "b" }', '{"A":{"1":"b"}}'),
+        ("string key written first", 'A = { ["1"] = "b", [1] = "a" }', '{"A":{"1":"b"}}'),
+        ("collision with a neighbour", 'A = { [1] = "a", ["1"] = "b", [2] = "c" }', '{"A":{"1":"b","2":"c"}}'),
+        ("boolean and string key", 'A = { [true] = 1, ["true"] = 2 }', '{"A":{"true":2}}'),
+        ("two numbers with one text", 'A = { [1e15] = "lo", [1000000000000001] = "hi" }', '{"A":{"1e+15":"hi"}}'),
+        # 3: backslash then a line break
+        ("backslash CRLF", b'A = "a\\\r\nb"', '{"A":"a\\nb"}'),
+        ("backslash LFCR", b'A = "a\\\n\rb"', '{"A":"a\\nb"}'),
+        ("backslash CR", b'A = "a\\\rb"', '{"A":"a\\nb"}'),
+        ("backslash LF", b'A = "a\\\nb"', '{"A":"a\\nb"}'),
+        ("backslash CR then LF-less text", b'A = "a\\\rb\\\nc"', '{"A":"a\\nb\\nc"}'),
+    ]
+
+    def test_dropped_children_keys_and_line_breaks_give_one_result(self):
+        for name, text, want in self.PARITY:
+            py = self.read(text)
+            self.assertEqual(py, want if want.startswith("{") else '{"A":%s}' % want, name)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_luajit_reader_gives_the_same_result_on_those_inputs(self):
+        for name, text, _ in self.PARITY:
+            py, r = self.both(text)
+            self.assertEqual(r.returncode, 0, "%s: %s" % (name, r.stderr))
+            self.assertEqual(py + "\n", r.stdout, name)
+
+    def test_a_raw_carriage_return_in_a_string_fails(self):
+        with self.assertRaises(ct.SVError):
+            self.read(b'A = "a\rb"')
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_luajit_readers_refuse_bytecode(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "X.lua")
+            made = subprocess.run(["luajit", "-b", "-", p], input=b"A = 1\n", capture_output=True)
+            self.assertEqual(made.returncode, 0, made.stderr)
+            with open(p, "rb") as fh:
+                self.assertTrue(fh.read().startswith(b"\x1bLJ"))
+            plan = os.path.join(d, "plan.json")
+            with open(plan, "w") as fh:
+                fh.write("{}")
+            for cmd in (["tools/sv2json.lua", p], ["tools/replay_sv.lua", plan, p]):
+                r = subprocess.run(["luajit", os.path.join(ROOT, cmd[0])] + cmd[1:], capture_output=True, text=True)
+                self.assertNotEqual(r.returncode, 0, cmd[0])
+                self.assertIn("wrong mode", r.stderr, cmd[0])
+
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_same_json_as_luajit_on_every_fixture(self):
         for path in self.FIXTURES:
@@ -3263,6 +3353,78 @@ class Doctor(unittest.TestCase):
             self.assertEqual(ct.main(["doctor", "--wow", d]), 1)
             self.assertEqual(ct.main(["doctor", "--wow", self.game()]), 0)
         self.assertIn("collect would find nothing", out.getvalue())
+
+class StampLag(unittest.TestCase):
+    # #336: validate and doctor --tools warn when the addon's AGENTS.md stamp is older than this toolkit's contract.
+    NOW = ", ".join("%s %d" % (k, ct.CONTRACT[k]) for k in ("doc", "api", "plan", "offline", "ctx")) if hasattr(ct, "CONTRACT") else ""
+
+    def repo(self, d, text, name="AGENTS.md", sub="src/addon"):
+        os.makedirs(os.path.join(d, ".git"))
+        os.makedirs(os.path.join(d, sub))
+        with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+            f.write(text)
+        return os.path.join(d, sub)
+
+    def test_older_numbers_are_named_with_the_contract_url(self):
+        with tempfile.TemporaryDirectory() as d:
+            start = self.repo(d, "# A\n\n## CheckThat\n\nCheckThat integration: doc 3, api 4, plan 2, offline 7, ctx 0\n")
+            out = ct.stamp_warnings(start)
+        self.assertEqual(len(out), 1, out)
+        self.assertIn("doc 3 (toolkit %d)" % ct.CONTRACT["doc"], out[0])
+        self.assertIn("plan 2 (toolkit %d)" % ct.CONTRACT["plan"], out[0])
+        self.assertIn("ctx 0 (toolkit %d)" % ct.CONTRACT["ctx"], out[0])
+        self.assertNotIn("api 4", out[0])
+        self.assertNotIn("offline", out[0])
+        self.assertIn(ct.CONTRACT_URL, out[0])
+
+    def test_current_missing_and_newer_stamps_stay_silent(self):
+        for text in ("CheckThat integration: " + self.NOW + "\n", "no stamp here\n",
+                     "CheckThat integration: doc 99, api 99, plan 99, offline 99, ctx 99\n"):
+            with tempfile.TemporaryDirectory() as d:
+                self.assertEqual(ct.stamp_warnings(self.repo(d, text)), [], text)
+
+    def test_claude_md_is_read_when_agents_md_is_missing_and_the_search_stops_at_the_repository(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(len(ct.stamp_warnings(self.repo(d, "CheckThat integration: doc 1, api 1, plan 1, offline 1, ctx 1\n", name="CLAUDE.md"))), 1)
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "AGENTS.md"), "w") as f:   # above the repository root: not this addon's
+                f.write("CheckThat integration: doc 1, api 1, plan 1, offline 1, ctx 1\n")
+            repo = os.path.join(d, "repo")
+            os.makedirs(os.path.join(repo, ".git"))
+            self.assertEqual(ct.stamp_warnings(repo), [])
+
+    def test_outside_a_repository_only_the_starting_folder_is_read(self):
+        stamp = "CheckThat integration: doc 1, api 1, plan 1, offline 1, ctx 1\n"
+        with tempfile.TemporaryDirectory() as d:   # a folder of addon checkouts, not itself a repository
+            with open(os.path.join(d, "AGENTS.md"), "w", encoding="utf-8") as f:
+                f.write(stamp)
+            child = os.path.join(d, "plans"); os.makedirs(child)
+            self.assertEqual(ct.stamp_warnings(child), [], "a parent outside any repository is not this addon's")
+            self.assertEqual(len(ct.stamp_warnings(d)), 1, "the starting folder is still read")
+
+    def test_validate_prints_the_warning_and_keeps_its_exit_code(self):
+        with tempfile.TemporaryDirectory() as d:
+            start = self.repo(d, "CheckThat integration: doc 1, api 1, plan 1, offline 1, ctx 1\n")
+            path = os.path.join(start, "plan.yaml")
+            with open(path, "w") as f:
+                f.write(json.dumps(good()))
+            old, buf = os.getcwd(), io.StringIO()
+            os.chdir(start)
+            try:
+                with contextlib.redirect_stdout(buf):
+                    rc = ct.main(["validate", path])
+            finally:
+                os.chdir(old)
+        self.assertEqual(rc, 0, buf.getvalue())
+        self.assertIn("warning: AGENTS.md says", buf.getvalue())
+        self.assertTrue(buf.getvalue().rstrip().endswith("ok"), buf.getvalue())
+
+    def test_doctor_tools_section_names_the_stale_stamp(self):
+        with tempfile.TemporaryDirectory() as d:
+            start = self.repo(d, "CheckThat integration: doc 1, api 1, plan 1, offline 1, ctx 1\n")
+            lines = "\n".join(ct.tools_lines(which=lambda n: "/bin/luajit", find_spec=lambda m: object(), cwd=start))
+        self.assertIn("AGENTS.md says", lines)
+
 
 class ToolSetup(unittest.TestCase):
     """ct setup, the per-user Python, the ct doctor tools section and the LuaJIT hint."""
@@ -4075,6 +4237,54 @@ class LinesCheck(unittest.TestCase):
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = ct.main(list(argv))
         return code, out.getvalue(), err.getvalue()
+
+    def test_literal_runs_are_every_plain_part_in_order(self):
+        # #344
+        self.assertEqual(ct.literal_runs("^items: vendor .* %-> flagged$"), ["items: vendor ", " -> flagged"])
+        self.assertEqual(ct.literal_runs("^%[a%] (x)-?%d+ done$"), ["[a] ", "x", " done"])
+        self.assertEqual(ct.literal_runs("[xyz]+"), [])
+
+    def test_a_pattern_needs_every_literal_run_in_order_on_one_line(self):
+        # #344: the longest run alone was found through an unrelated literal in another file
+        line = lambda s: {"kind": "log", "source": "debug", "pattern": s}
+        d = self.src(**{"A.lua": 'Log("items: vendor " .. name .. " kept")\nLog(("vendor learned: %s (npc %d)"):format(n, id))\n'
+                                 'Log(("trigger %s%s%s (bags=%s free)"):format(a, b, c, d))\nLog("toast", ("shown %d times"):format(n))\n'
+                                 'Log(("sold: %s -> %s"):format(a, b))\nmark("flagged")\n',
+                        "B.lua": 'x = " -> flagged"\n'})
+        plan = self.plan_for(line("^items: vendor .* %-> flagged$"), line("^vendor learned: .- %(npc (%d+)%)"),
+                             line("^trigger go sell %(bags=%d+ free%)$"), line("^%[toast%] shown %d+ times$"),
+                             line("^sold: .- %-> flagged$"), line("^items: vendor .* kept$"))
+        partial = []
+        found, missing = ct.lines_check(plan, d, partial=partial)
+        self.assertEqual([m[2] for m in missing], [])
+        self.assertEqual([p[2] for p in partial], ["items: vendor "], "' -> flagged' is only in another file")
+        self.assertEqual(len(found), 6, "the old result stands without all_runs")
+        found, missing = ct.lines_check(plan, d, all_runs=True)
+        self.assertEqual([m[2] for m in missing], ["items: vendor "])
+        self.assertEqual(len(found), 5)
+
+    def test_a_run_inside_a_placeholder_alone_is_not_found(self):
+        line = lambda s: {"kind": "log", "source": "debug", "pattern": s}
+        d = self.src(**{"A.lua": 'Log(("items: vendor %s"):format(x))\n'})
+        found, missing = ct.lines_check(self.plan_for(line("^items: vendor .* %-> flagged$")), d, all_runs=True)
+        self.assertEqual([m[2] for m in missing], ["items: vendor "])
+
+    def test_lines_cli_reports_a_partly_found_pattern_and_all_runs_counts_it(self):
+        import yaml
+        d = self.src(**{"A.lua": 'Log("items: vendor " .. name)\nx = "-> flagged"\n', "B.lua": 'y = 1\n'})
+        plan = dict(self.plan_for({"kind": "log", "source": "debug", "pattern": "^items: vendor .* %-> flagged$"},
+                                  {"kind": "log", "source": "debug", "pattern": "^popup: (cancel|allow)$"}), ct=1)
+        plan_file = os.path.join(d, "p.yaml")
+        with open(plan_file, "w") as f: yaml.safe_dump(plan, f)
+        code, out, _ = self.cli("lines", plan_file, "--addon-src", d)
+        self.assertEqual(code, 0)
+        self.assertIn("lines: 1 found in the source, 1 not found", out)
+        self.assertIn("  partly found  s.1  items: vendor : 'items: vendor '", out)
+        self.assertIn("Lua patterns have no alternation", out)
+        self.assertEqual(self.cli("lines", plan_file, "--addon-src", d, "--strict")[0], 1, "the alternation line is missing")
+        code, out, _ = self.cli("lines", plan_file, "--addon-src", d, "--all-runs")
+        self.assertIn("lines: 0 found in the source, 2 not found", out)
+        self.assertNotIn("partly found", out)
 
     def test_dollar_and_caret_are_anchors_only_at_the_ends(self):
         self.assertEqual(ct.literal_run("^foo$bar$"), "foo$bar")
@@ -5274,6 +5484,14 @@ class Results(unittest.TestCase):
         self.assertEqual(cases["g"].find("skipped").get("message"), "category not picked")
         self.assertIsNone(cases["d"].find("failure")); self.assertIn("slow", cases["d"].find("system-out").text)
 
+    def test_junit_keeps_the_unchecked_count(self):
+        from xml.etree import ElementTree as ET
+        o = {"result": "unverified", "rule": 'absent: pattern "x"', "shape": 'absent: pattern "…"', "why": "too long", "kind": "log", "source": "debug", "window": 9, "matched": 0, "unchecked": 2}
+        run = self.run_with({"a": {"verdict": "unverified", "attempts": [{"n": 1, "verdict": "unverified", "outcomes": [o]}]}})
+        case = next(c for c in ET.fromstring(ct.report_junit(run)).iter("testcase") if c.get("name") == "a")
+        self.assertIn("2 not checked (they took too long)", case.find("failure").text)
+        self.assertEqual(json.loads(ct.report_json(run))["runs"][0]["steps"][0]["checks"][0]["outcomes"][0]["unchecked"], 2)
+
     def test_json_totals_and_ok(self):
         d = json.loads(ct.report_json(self.run_with(self.steps())))
         self.assertEqual(d["format"], ct.JSON_FORMAT)
@@ -6179,6 +6397,54 @@ class Coverage(unittest.TestCase):
         data = self.cov(p, extra=("--evidence", "--dest", d))[1]
         self.assertEqual(self.by(data, "commands")["alpha"]["result"], "never-run")
         self.assertEqual(self.by(data, "commands")["beta"]["result"], None)
+
+
+class JsonInvalidUtf8(unittest.TestCase):
+    """The Lua and Python encoders give the same text for the same bytes (#351)."""
+    CASES = [
+        ([255,255,255,255], "fffd fffd fffd fffd"),
+        ([244,144,128,128], "fffd fffd fffd fffd"),
+        ([237,160,128], "fffd fffd fffd"),
+        ([97,195,120], "a fffd x"),
+        ([195,34], "fffd Q"),
+        ([192,128], "fffd fffd"),
+        ([224,128,128], "fffd fffd fffd"),
+        ([240,128,128,128], "fffd fffd fffd fffd"),
+        ([226,130], "fffd fffd"),
+        ([128], "fffd"),
+        ([195,169], "00e9"),
+        ([240,159,152,128], "d83d de00"),
+        ([244,143,191,191], "dbff dfff"),
+        ([237,159,191], "d7ff"),
+        ([238,128,128], "e000"),
+        ([97,226,130,172,98], "a 20ac b"),
+    ]
+
+    @staticmethod
+    def want(toks):
+        out = []
+        for t in toks.split(" "):
+            if t == "Q":
+                out.append(chr(92) + '"')
+            elif re.fullmatch("[0-9a-f]{4}", t):
+                out.append(chr(92) + "u" + t)
+            else:
+                out.append(t)
+        return '"' + "".join(out) + '"'
+
+    def test_python_encoder(self):
+        for raw, toks in self.CASES:
+            with self.subTest(raw=raw):
+                self.assertEqual(ct._sv_enc_string(bytes(raw)), self.want(toks))
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit not installed")
+    def test_lua_encoder_matches(self):
+        for raw, toks in self.CASES:
+            with self.subTest(raw=raw):
+                src = ('local ns = {}; assert(loadfile("CheckThat/Model/Json.lua"))("x", ns);'
+                       'io.write(ns.Json.Encode(string.char(%s)))' % ",".join(map(str, raw)))
+                out = subprocess.run(["luajit", "-e", src], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+                self.assertEqual(out, self.want(toks))
 
 
 if __name__ == "__main__":

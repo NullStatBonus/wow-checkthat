@@ -132,7 +132,8 @@ Run these steps from the folder that holds your addon folder (for example the pa
    - the plan has more than 25 steps or a section has more than 10 (each `cases` entry counts as a step);
    - player-facing text (`action.text`, `setup`, `expect`) refers to a step by number or id instead of what the player did (add `on purpose` in `notes` if the game itself displays the id);
    - the first step's version check accepts an older build than the TOC's `## Version:` (when `--addon-src` is passed or `offline.toc` exists);
-   - a plan that sets `purpose` puts a slash command in `action.text` or `expect`, mentions logs in `expect`, or exceeds 12 steps on a `foundation` plan.
+   - a plan that sets `purpose` puts a slash command in `action.text` or `expect`, mentions logs in `expect`, or exceeds 12 steps on a `foundation` plan;
+   - the `CheckThat integration:` stamp in the addon's `AGENTS.md` (or `CLAUDE.md`) is older than the toolkit's [integration contract](agent-integration.md). It looks in the current folder and its parents up to the one with `.git`, and names each number that is behind. It says nothing when there is no stamp. `ct doctor --tools` prints the same warning. Neither changes the exit code.
 
 3. **Run offline checks and dry-run the flow.**
 
@@ -290,7 +291,9 @@ ct lines plans/myaddon.yaml --addon-src MyAddon --strict
 - At least 8 characters, and half the line, come from the format string's own text.
 - Every character is proven: at least 3 come from the format string's own text, and each `%s` or `%q` prints a whole string quoted in the same file. `Log("popup: %s", kind)` with `answer("cancel")` in that file proves `popup: cancel`. A value from another file, a number, `tostring(...)` or a trailing comment proves nothing, and neither does a line made from a format such as `"%s %s"`.
 
-`ct lines` cannot tell which value reaches which placeholder, so a quoted value proves any `%s` of its file. For a pattern, it checks only the longest literal run (#344). Without `--strict`, it prints missing lines and exits `0`; with `--strict`, any miss exits `1`.
+`ct lines` cannot tell which value reaches which placeholder, so a quoted value proves any `%s` of its file. Without `--strict`, it prints missing lines and exits `0`; with `--strict`, any miss exits `1`.
+
+A pattern is found by its longest literal run. When it has more runs, such as `items: vendor ` and ` -> flagged` in `^items: vendor .* %-> flagged$`, `ct lines` also looks for one source line that holds them all in order. A format conversion on that line can stand for the pattern's wildcards, and a leading `[tag]` can be a quoted tag in that file. A pattern that fails this second test prints as `partly found` and still counts as found. Add `--all-runs` to count it as not found. A message built over several source lines or from a value in another file is `partly found` even when the addon writes it, so check such a line by hand. Lua patterns have no alternation: `^popup: (cancel|allow)$` matches only the text `popup: cancel|allow`, and `ct lines` says so when it misses one. Write one check for each choice.
 
 Assert a line from its start, not a fragment of its end. `pattern: '^items: vendor .* %-> flagged$'` matches only the line you mean; `contains: '-> flagged'` also matches any other line that ends that way, such as a debug probe's.
 

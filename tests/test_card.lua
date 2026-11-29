@@ -420,6 +420,18 @@ test("rerun asks first and reopens only when the player accepts", function()
     _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM.OnAccept()
     T.eq(said[2], "Reopened 2 steps in Cat 1."); ns.Slash.Print = print0
 end)
+test("the Reopened chat line escapes a colored category title once (#349)", function()
+    local run = startCats(2)
+    verdict(run, "s1a", "pass")
+    _G.StaticPopup_Show = function() end
+    local title = ns.Slash.Esc("|cffffd100Cat 1|r") -- as App.RerunCount returns it
+    ns.Card.ConfirmRerun("c1", 1, title)
+    local said = {}
+    local print0 = ns.Slash.Print; ns.Slash.Print = function(m) said[#said + 1] = m end
+    T.finally(function() ns.Slash.Print = print0 end)
+    _G.StaticPopupDialogs.WOWCHECKTHAT_CONFIRM.OnAccept()
+    T.eq(said[1], "Reopened 1 step in ||cffffd100Cat 1||r.")
+end)
 test("rerun failed asks about the failed steps and says nothing when none failed", function()
     local run = startCats(2)
     local said = {}
@@ -484,6 +496,21 @@ test("the opacity setting reaches the overall bar and hides the tracker at zero 
     T.eq(card.barBack.shown, true); T.eq(card.barBack.calls.SetAlpha[1], 0.5)
     ns.addon.db.profile.card.textOpacity = 100
     ns.Card.ApplyAppearance()
+end)
+
+test("the opacity settings reach an open picker before a run is drawn (#355)", function()
+    ns.addon.db.profile.card.collapsed = false
+    assert(ns.App.ImportPlan(assert(ns.Codec.Encode(catPlan(30)))))
+    ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil; ns.App.db.ui.cleared = nil
+    ns.Card.Show(); ns.Card.Refresh()
+    local card = _G.CheckThatCard
+    rawset(card, "drawn", false) -- a fresh login: no run step or summary drawn yet
+    card.chooseBtn.scripts.OnClick(card.chooseBtn)
+    local pk = _G.CheckThatPicker
+    T.finally(function() ns.addon.db.profile.card.textOpacity = 100; ns.Card.ApplyAppearance(); pk:Hide() end)
+    ns.addon.db.profile.card.textOpacity = 50
+    ns.Card.ApplyAppearance()
+    T.eq(pk.rows[1].label.calls.SetAlpha[1], 0.5)
 end)
 
 test("with more than eight categories the card offers the picker, which pages and shares the picked set", function()
@@ -859,6 +886,39 @@ test("a hidden card does not pause on an automatic result", function()
     kt("went"); T.ok(ns.Card.AutoSettle())
     ns.Card.Show()
     T.eq(card.title.text, "Step b")
+end)
+
+test("an auto step settles after /ct pass with the card closed on the manual step before it (#345)", function()
+    local auto = { id = "b", title = "Auto", auto = true, action = { kind = "wait-event", text = "Go." }, expect = "e",
+        verify = { "assertions" }, assertions = { { kind = "log", source = "debug", contains = "went" } } }
+    local run, card = runPlan({ manual("a"), auto, manual("c") })
+    T.finally(function() st.timers = {} end)
+    local function rounds(n) for _ = 1, n do local q = st.timers; st.timers = {}; for _, fn in ipairs(q) do fn() end end end
+    card.ticking = false; st.timers = {}; ns.Card.Show() -- earlier tests drop queued timers: start the loop afresh
+    card:Hide(); rounds(2)
+    T.eq(card.ticking, false, "the loop stopped: the card is closed on a manual step")
+    _G.SlashCmdList["ACECONSOLE_CT"]("pass")
+    T.eq(select(3, ns.App.Current()).id, "b")
+    kt("went"); rounds(2)
+    T.eq(run.steps.b.verdict, "pass", "the step settles with the card still closed")
+    T.eq(select(3, ns.App.Current()).id, "c"); T.ok(not card:IsShown())
+    rounds(2); T.eq(card.ticking, false, "the loop stops again on the manual step")
+end)
+
+test("an auto step still times out after /ct pass with the card closed on the manual step before it (#345)", function()
+    local auto = { id = "b", title = "Auto", auto = true, timeout = 5, action = { kind = "wait-event", text = "Go." }, expect = "e",
+        verify = { "assertions" }, assertions = { { kind = "log", source = "debug", contains = "never" } } }
+    local run, card = runPlan({ manual("a"), auto, manual("c") })
+    local real = ns.App.env.time
+    T.finally(function() ns.App.env.time = real; st.timers = {} end)
+    local function rounds(n) for _ = 1, n do local q = st.timers; st.timers = {}; for _, fn in ipairs(q) do fn() end end end
+    card.ticking = false; st.timers = {}; ns.Card.Show()
+    card:Hide(); rounds(2)
+    T.eq(card.ticking, false, "the loop stopped: the card is closed on a manual step")
+    _G.SlashCmdList["ACECONSOLE_CT"]("pass")
+    ns.App.env.time = function() return (real and real() or 0) + 100 end
+    rounds(1)
+    T.eq(run.steps.b.verdict, "unverified", "the timeout records the result with the card still closed")
 end)
 
 test("a result the player records pauses the card too: one result word, who recorded it, the note, and nothing else", function()

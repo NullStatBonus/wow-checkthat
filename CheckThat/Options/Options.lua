@@ -212,7 +212,14 @@ function Options.Plans(order)
     add(g, "remove", { type = "execute", name = L["Remove plan"],
         confirm = function() return L["Remove this plan? Runs and results stay."] end,
         disabled = function() return not Options.state.remove or not (ns.App.db and ns.App.db.plans[Options.state.remove]) end,
-        func = function() ns.App.db.plans[Options.state.remove] = nil; Options.state.remove = nil; Options.Notify() end })
+        func = function()
+            local addon = Options.state.remove
+            ns.App.RemovePlan(addon)
+            if Options.state.pick == addon then Options.state.pick = nil end
+            Options.state.remove = nil
+            if ns.Card and ns.Card.Refresh then ns.Card.Refresh() end -- an open Start screen of the plan goes at once
+            Options.Notify()
+        end })
     return g
 end
 
