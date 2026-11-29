@@ -137,6 +137,10 @@ While an auto step has an open attempt, the runner SHALL re-read the required as
 - **WHEN** the awaited log line appears while an auto step is open and the card is hidden
 - **THEN** the step records pass with evidence matched and claim auto, and the next step is current
 
+#### Scenario: Card closed before the auto step
+- **WHEN** the player closes the card on a manual step, records it with `/ct pass`, and the next step is an auto step whose awaited line then appears
+- **THEN** the step records pass with claim auto while the card stays closed
+
 #### Scenario: Line appears
 - **WHEN** the awaited log line appears while an auto step is open
 - **THEN** the step records pass with evidence matched and claim auto, without a button press

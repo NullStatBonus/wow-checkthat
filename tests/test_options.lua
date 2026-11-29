@@ -129,6 +129,24 @@ test("plans page lists and removes plans; runs stay", function()
     T.ok(ns.App.db.plans.DontDoThat == nil)
     T.ok(ns.App.Current(), "run still resolves its plan from the store")
 end)
+test("removing a plan clears its Start screen, refreshes the card and logs it (#350)", function()
+    local f = io.open("build/dontdothat.ct"); local s = f:read("*a"); f:close()
+    T.ok(ns.App.ImportPlan(s))
+    local ui = ns.App.db.ui
+    ui.pendingStart = "DontDoThat"; ui.lastImport = "DontDoThat"; ns.Options.state.pick = "DontDoThat"
+    local refreshed = 0
+    H.stub(ns.Card, "Refresh", function() refreshed = refreshed + 1 end)
+    H.stub(ns.addon.db.profile, "debug", true)
+    local g = ns.Options.Plans(2)
+    ns.Options.state.remove = "DontDoThat"
+    g.args.remove.func()
+    T.ok(ns.App.db.plans.DontDoThat == nil)
+    T.eq(ui.pendingStart, nil); T.eq(ui.lastImport, nil); T.eq(ns.Options.state.pick, nil)
+    T.eq(refreshed, 1, "the card redraws at once")
+    local logged
+    for _, e in ipairs(ns.Log.Entries()) do if e.msg:find("plan removed DontDoThat", 1, true) then logged = true end end
+    T.ok(logged, "the debug log says the plan was removed")
+end)
 test("home start button needs an imported plan", function()
     local g = ns.Options.Home(1)
     ns.Options.state.pick = nil

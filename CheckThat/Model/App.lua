@@ -777,7 +777,8 @@ function App.JudgeAtStart(run, ctx, ids)
         end
     end
     -- One sound for the batch (#229); UI/Sound.lua sets the hook.
-    if first and App.OnStartPasses then pcall(App.OnStartPasses, n, first) end
+    -- complete: the batch settled the run's last open step. The judged run, not App.Current(), which can differ in a rerun.
+    if first and App.OnStartPasses then pcall(App.OnStartPasses, n, first, ns.Run.CurrentId(run) == nil) end
     return n
 end
 
@@ -955,6 +956,18 @@ function App.ClearPlan(runId)
     App.PrunePlans()
     App.Log("plan cleared " .. run.addon)
     return run
+end
+
+-- Settings > Plans > Remove plan: forget the loaded plan. Runs keep their stored copy, and the recent list keeps it
+-- so it can be imported again.
+function App.RemovePlan(addon)
+    if not App.db.plans[addon] then return nil end
+    App.db.plans[addon] = nil
+    local ui = App.db.ui
+    if ui.pendingStart == addon then ui.pendingStart = nil end
+    if ui.lastImport == addon then ui.lastImport = nil end
+    App.Log("plan removed " .. addon)
+    return true
 end
 
 function App.Undo()

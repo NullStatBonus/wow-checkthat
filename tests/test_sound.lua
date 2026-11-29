@@ -129,6 +129,23 @@ test("steps that pass when the run starts play one chime together", function()
     T.ok(logged("sound chime-up for v1"))
 end)
 
+test("start-time passes that finish the run play finish (#354)", function()
+    listen()
+    _G.KeepThatDB = { global = { log = { "[kt] ready" } } }
+    local function async(id)
+        return { id = id, title = id, auto = true, async = true, action = { kind = "manual", text = "Wait." }, expect = "e",
+            verify = { "assertions" }, assertions = { { kind = "log", source = "debug", contains = "ready" } } }
+    end
+    local p = { kind = "plan", ct = 1, addon = "KeepThat", title = "Start",
+        logs = { debug = { global = "KeepThatDB", path = "global.log", format = "strings" } },
+        sections = { { id = "s", title = "S", steps = { async("v1"), async("v2") } } } }
+    ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
+    assert(ns.App.ImportPlan(assert(ns.Codec.Encode(p))))
+    assert(ns.App.Start("KeepThat"))
+    T.same(names(), { "finish" })
+    T.ok(logged("sound finish for v1"))
+end)
+
 test("Play result sounds off plays and logs nothing; /ct sound still plays", function()
     listen()
     ns.Settings.Set("card.sound", "off")

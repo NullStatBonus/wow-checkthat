@@ -50,6 +50,8 @@ The import window is titled "Import a plan", with the hint "Paste a plan string 
 
 Debug log: `plan cleared <addon>`.
 
+**Remove plan** in Settings > Plans removes a loaded plan and keeps its runs, their results and the recent list. An open Start screen of that plan goes at once. Debug log: `plan removed <addon>`.
+
 ## End run
 
 Choose End run in the card menu, or type `/ct end`. CheckThat asks first, also when no step has a result yet.
@@ -98,7 +100,7 @@ When a step gets its result, CheckThat plays one short sound of its own (`CheckT
 | `chime-up`, two rising notes | CheckThat records a pass by itself. Steps that pass when the run starts play it once together. |
 | `chime-down`, two falling notes | CheckThat records a fail by itself, such as a count that went over. |
 | `attention`, two blips | A result is unverified: an automatic step reached its time limit, or you pressed Pass and the evidence is missing. |
-| `finish`, three rising notes | The run's last open step gets its result. It plays in place of that result's sound. |
+| `finish`, three rising notes | The run's last open step gets its result. It plays in place of that result's sound, also when the passes at run start leave no open step. |
 
 - **Play result sounds** in Appearance (`/ct set card.sound off`) turns them off. The debug report shows `card.sound`. A change of any card setting logs `setting <key> = <value>`, such as `setting card.sound = false`.
 - Each sound played logs `sound <name> for <step id>`. With the setting off nothing plays and nothing is logged.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.2
+
+- Fixed: **Automatic steps with the card closed.** Before, an automatic step did not finish when you closed the card first. It now finishes.
+- Fixed: **The rerun message.** Before, chat showed extra bars in a colored category name. Chat now shows the name correctly.
+- Fixed: **The finish sound at run start.** Before, a run that finished when it started played the wrong sound. It now plays the finish sound.
+- Fixed: **Opacity in Choose categories.** Before, the opacity settings did not change that open window before a run. They now change it at once.
+- Fixed: **Remove a plan.** Before, the card kept the start screen of a removed plan. The card now updates at once.
+
 ## 1.1.1
 
 - Changed: **The card menu.** The control in the card header is now Menu. Run is only the button that runs the commands of a step.
