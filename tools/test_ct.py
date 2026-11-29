@@ -1790,26 +1790,38 @@ class LogCaps(unittest.TestCase):
         self.assertGreaterEqual(checked, 7)
 
 
-class NamedTools(unittest.TestCase):
-    """Player docs name only addons CheckThat works with (docs/contracts.md may record what a test machine had)."""
-    def test_agent_integration_doc_matches_the_code(self):
-        # docs/agent-integration.md is what coding agents follow to keep an addon's integration current: its numbers,
-        # its API table and its upgrade rows must follow the code.
-        def read(rel):
-            with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
-                return f.read()
-        doc = read("docs/agent-integration.md")
+class AgentContract(unittest.TestCase):
+    # docs/agent-integration.md is what coding agents follow to keep an addon's CheckThat integration current. Its numbers,
+    # limits, links, commands and code must follow the code, so each part is checked here, and its code blocks are run.
+    RAW = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/"
+
+    @staticmethod
+    def read(rel):
+        with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+            return f.read()
+
+    def doc(self):
+        return self.read("docs/agent-integration.md")
+
+    def blocks(self, lang):
+        # Fenced blocks, also the ones indented under a list item, with that indent removed.
+        out = []
+        for indent, body in re.findall(r"^( *)```%s\n(.*?)^\1```" % lang, self.doc(), re.M | re.S):
+            out.append("\n".join(l[len(indent):] for l in body.splitlines()) + "\n")
+        return out
+
+    def test_numbers_and_rows_match_the_code(self):
+        doc = self.doc()
         block = re.search(r"```ct-integration\n(.*?)```", doc, re.S)
         self.assertIsNotNone(block, "the ct-integration block is missing")
         got = dict(re.findall(r"^(\w+): (\S+)$", block.group(1), re.M))
-        facts = read("CheckThat/Model/Facts.lua")
-        api_body = re.search(r"function Facts\.API\(\)(.*?)\n    }\nend", facts, re.S).group(1)
+        api_body = re.search(r"function Facts\.API\(\)(.*?)\n    }\nend", self.read("CheckThat/Model/Facts.lua"), re.S).group(1)
         want = {
-            "checkthat": re.search(r"^## Version: (\S+)", read("CheckThat/CheckThat_Vanilla.toc"), re.M).group(1),
+            "checkthat": re.search(r"^## Version: (\S+)", self.read("CheckThat/CheckThat_Vanilla.toc"), re.M).group(1),
             "api": re.search(r"API_VERSION = (\d+)", api_body).group(1),
-            "plan_revision": re.search(r"^Plan\.REV = (\d+)", read("CheckThat/Model/Plan.lua"), re.M).group(1),
-            "offline_level": str(max(int(n) for n in re.search(r'"enum": \[(1, [\d, ]+)\]', read("schema/test-plan.schema.json")).group(1).split(", "))),
-            "ctx_api": re.search(r"local ct = \{ API = (\d+)", read("tools/addon_test.lua")).group(1),
+            "plan_revision": re.search(r"^Plan\.REV = (\d+)", self.read("CheckThat/Model/Plan.lua"), re.M).group(1),
+            "offline_level": str(max(int(n) for n in re.search(r'"enum": \[(1, [\d, ]+)\]', self.read("schema/test-plan.schema.json")).group(1).split(", "))),
+            "ctx_api": re.search(r"local ct = \{ API = (\d+)", self.read("tools/addon_test.lua")).group(1),
         }
         for k, v in want.items():
             self.assertEqual(got.get(k), v, f"agent-integration.md {k}")
@@ -1821,9 +1833,102 @@ class NamedTools(unittest.TestCase):
         for kind, key in (("api", "api"), ("plan", "plan_revision"), ("ctx", "ctx_api")):
             for n in range(1, int(want[key]) + 1):
                 self.assertIn(f"{kind} {n}", rows, f"Upgrades has no row for {kind} {n}")
+        for n in range(1, int(got["doc"]) + 1):
+            self.assertIn(f"doc {n}", rows, f"Upgrades has no row for doc {n}")
         self.assertIn(f"offline 1-{want['offline_level']}", rows, "Upgrades row for the offline levels")
-        self.assertIn(f"doc {got['doc']}", rows, "Upgrades row for this doc revision")
+        self.assertIsNone(re.search(r"(?<!offline_)level: \d", doc), "name the level as offline_level, so only the block above holds the number")
 
+    def test_limits_match_the_code(self):
+        doc = self.doc()
+        def num(path, table, key):
+            return int(re.search(r"local %s = \{[^}]*\b%s = (\d+)" % (table, key), self.read(path)).group(1))
+        facts, entries = "CheckThat/Model/Facts.lua", "CheckThat/Model/Entries.lua"
+        phrases = [
+            "`addon` 1-%d of" % num(facts, "Facts", "NAME"), "`key` 1-%d of" % num(facts, "Facts", "KEY"),
+            "string up to %d characters" % num(facts, "Facts", "VALUE"), "%d facts per addon per second" % num(facts, "Facts", "RATE"),
+            "%d kept. Pass" % num(facts, "Facts", "MAX"), "`name` (1-%d of" % num(entries, "Entries", "ENTRY"),
+            "at most %d text" % num(entries, "Entries", "ARGS"), "the fact keeps %d characters" % num(entries, "Entries", "TEXT"),
+            "%d kept) and blocked" % num("CheckThat/Model/Errors.lua", "Errors", "MAX"),
+            "(%d kept). A plan" % num("CheckThat/Model/Blocked.lua", "Blocked", "MAX"),
+            "Declares 1-%s slash prefixes" % re.search(r"^Plan\.COMMANDS_MAX = (\d+)", self.read("CheckThat/Model/Plan.lua"), re.M).group(1),
+            re.search(r'Entries\.COMBAT = "([^"]+)"', self.read(entries)).group(1),
+        ]
+        for p in phrases:
+            self.assertIn(p, doc, "the Public API table says the code's limit")
+        deny = re.findall(r'\["(/\w+)"\]', re.search(r"^Plan\.DENY = \{(.*?)\}\n", self.read("CheckThat/Model/Plan.lua"), re.M | re.S).group(1))
+        inspectors = {"/eventtrace", "/etrace", "/framestack", "/fstack", "/tinspect", "/tableinspect"}
+        for c in deny:
+            if c not in inspectors:
+                self.assertIn("`%s`" % c, doc, "the Commands row names each denied command")
+
+    def test_links_name_files_that_exist(self):
+        doc = self.doc()
+        for path in re.findall(re.escape(self.RAW) + r"([\w./-]+[\w/])", doc):
+            self.assertTrue(os.path.exists(os.path.join(ROOT, path)), f"{path} in a raw link")
+        for path in re.findall(r"\]\(([\w-]+\.md)(?:#[\w-]+)?\)", doc):
+            self.assertTrue(os.path.exists(os.path.join(ROOT, "docs", path)), f"docs/{path}")
+
+    def test_verify_commands_and_flags_exist(self):
+        def help_of(cmd):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    ct.main([cmd, "--help"])
+            return buf.getvalue()
+        lines = [l.split() for b in self.blocks("sh") for l in b.splitlines() if l.startswith("ct ")]
+        self.assertTrue(lines, "the Verify block lists ct commands")
+        lines.append(["ct", "doctor", "--tools"])
+        for words in lines:
+            flags = set(re.findall(r"(?<![\w-])(--?[A-Za-z][\w-]*)", help_of(words[1])))
+            for w in words[2:]:
+                if w.startswith("-"):
+                    self.assertIn(w, flags, f"ct {words[1]} has {w}")
+
+    def plan_from_examples(self):
+        import yaml
+        blocks = self.blocks("yaml")
+        steps = [yaml.safe_load(b)[0] for b in blocks if b.startswith("- id:")]
+        logs = [yaml.safe_load(b)["logs"] for b in blocks if b.startswith("logs:")]
+        self.assertEqual((len(steps), len(logs)), (2, 1), "the version step, the no-Lua-error step and the log sources")
+        return {"ct": 1, "kind": "plan", "addon": "MyAddon", "title": "Contract examples", "logs": logs[0],
+                "sections": [{"id": "s1", "title": "Examples", "steps": steps}]}
+
+    def test_plan_examples_validate(self):
+        self.assertEqual(ct.validate(self.plan_from_examples()), [])
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_plan_examples_replay_and_templates_run_in_ct_test(self):
+        import yaml
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        plan = os.path.join(d, "plan.yaml")
+        with open(plan, "w") as f: f.write(yaml.safe_dump(self.plan_from_examples()))
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            self.assertEqual(ct.main(["replay-flow", plan]), 0, buf.getvalue())
+        lua = self.blocks("lua")
+        bridge = [b for b in lua if "CheckThatBridge.lua" in b]
+        tests = [b for b in lua if b.startswith("local ct = ...")]
+        self.assertEqual((len(bridge), len(tests)), (1, 1), "the bridge file and the integration tests")
+        addon = os.path.join(d, "MyAddon"); os.makedirs(addon)
+        for toc, interface in (("MyAddon_Vanilla.toc", 11509), ("MyAddon_Camelot.toc", 16001)):
+            with open(os.path.join(addon, toc), "w") as f:
+                f.write("## Interface: %d\n## Title: MyAddon\n## Version: 1.2.3\nCore.lua\nCheckThatBridge.lua\n" % interface)
+        with open(os.path.join(addon, "Core.lua"), "w") as f:
+            f.write("local _, ns = ...\nns.VERSION_NUMBER = 10203\nfunction ns.EnterTestMode() ns.test = true end\nfunction ns.LeaveTestMode() ns.test = false end\n")
+        with open(os.path.join(addon, "CheckThatBridge.lua"), "w") as f: f.write(bridge[0])
+        body = tests[0].replace("    -- trigger the behavior that reports a fact, then:\n", '    ctx.ns.Fact("hits", 1)\n')
+        self.assertNotEqual(body, tests[0], "the fact test still has its placeholder line")
+        tdir = os.path.join(d, "tests"); os.makedirs(tdir)
+        with open(os.path.join(tdir, "test_checkthat.lua"), "w") as f: f.write(body)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+            code = ct.main(["test", addon, "--tests", tdir])
+        self.assertEqual(code, 0, buf.getvalue())
+        self.assertGreaterEqual(len(re.findall(r"^ok\s", buf.getvalue(), re.M)), 2 * 5, buf.getvalue())
+
+
+class NamedTools(unittest.TestCase):
+    """Player docs name only addons CheckThat works with (docs/contracts.md may record what a test machine had)."""
     def test_docs_name_no_unrelated_tool(self):
         import glob
         files = [os.path.join(ROOT, "README.md")] + [p for p in glob.glob(os.path.join(ROOT, "docs", "*.md")) if not p.endswith("contracts.md")]
