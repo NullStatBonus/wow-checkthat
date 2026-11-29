@@ -1,13 +1,13 @@
 # CheckThat integration contract for coding agents
 
-This file is for coding agents, not for people. An addon author points an agent at it with one instruction, such as "Bring this addon's CheckThat integration up to date with https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md". The agent then reads the addon's repository, compares it with this contract, and adds or updates everything below that the addon lacks. People should read [Make your addon testable](debug-logging.md) and [Add CheckThat to an existing addon](adopting.md) instead.
+This file is for coding agents, not for people. An addon author points an agent at it with one instruction, such as "Bring this addon's CheckThat integration up to date with https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md". The agent then reads the addon's repository, compares it with this contract, and adds or updates everything below that the addon lacks. People should read [Make your addon testable](debug-logging.md) and [Add CheckThat to an existing addon](adopting.md) instead. `examples/HelloCT` is a 30-line starter for people; it is not a model of this contract.
 
 Fetch this file fresh each time from the URL above. Its numbers change when CheckThat adds to its contract, and a test in the CheckThat repository fails until this file matches the code.
 
 ## Current contract
 
 ```ct-integration
-doc: 2
+doc: 3
 checkthat: 1.1.1
 api: 4
 plan_revision: 4
@@ -22,36 +22,51 @@ ctx_api: 1
 | `api` | `CheckThat.API_VERSION` in game and in `ct test`. | The bridge file. |
 | `plan_revision` | Newest plan format revision. `ct compile` writes `needs:` for it. | `plans/*.yaml`. |
 | `offline_level` | Newest `offline.level` of a plan's offline block. | `offline:` blocks. |
-| `ctx_api` | `ct.API` in `ct test` files: the `ctx` hook API. | `tests/test_*.lua`. |
+| `ctx_api` | `ct.API` in `ct test` files: the `ctx` hook API. | `ct test` files. |
+
+### Which CheckThat each feature needs
+
+A tester's CheckThat must be at least this version for a plan to import, and the author's toolkit at least this version for `ct` to accept it.
+
+| Feature | CheckThat |
+| --- | --- |
+| api 1 (`Report`) | 0.9.0 |
+| api 2 (`Entry`) | 0.18.0 |
+| api 3 (`OnRun`, `ActiveRun`) and api 4 (`Commands`) | 1.0.0 |
+| plan revision 2 (`commands:`) | 1.0.0 |
+| plan revisions 3 and 4 (`within`, the state probes, `call:` on a player step, `capture`) | 1.1.0 |
+| offline level 7, `ct test` and ctx 1 | 1.1.0 (toolkit) |
 
 ## Procedure
 
-Do these steps in order. Stop and ask the author only where a step says so.
+Do these steps in order. Stop and ask the author where a step says so.
 
-1. **Read the stamp.** Look in the addon repository's `AGENTS.md` (or `CLAUDE.md`) for a `## CheckThat` section with the line `CheckThat integration: doc <n>, api <n>, plan <n>, offline <n>, ctx <n>`. No stamp means every number is 0: do a full integration.
-2. **Inventory the addon.** Find the TOC files, the debug log (its saved variable, path, format `strings` or `entries`, and buffer cap), every existing `CheckThat` reference, the slash commands (`SLASH_<NAME><n>` globals), `plans/`, `tests/` and any CI file.
+0. **Check the tools.** Run `ct doctor --tools`. Its first line names the toolkit, such as `tools: CheckThat 1.1.1`. If that version is older than `checkthat:` above, stop and ask the author to update the toolkit ([setup.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/setup.md)). Do not apply a row the installed tools reject. Never run plain `ct doctor`: it reads the author's game folders and prints account and character names.
+1. **Read the stamp.** Look in the addon repository's `AGENTS.md` (or `CLAUDE.md` when there is no `AGENTS.md`) for the line `CheckThat integration: doc <n>, api <n>, plan <n>, offline <n>, ctx <n>`. No stamp means every number is 0. The stamp records the contract the integration was last checked against, not the level each offline block declares.
+2. **Inventory the addon.** Find the TOC files, the debug log (its saved variable, path, format `strings` or `entries`, buffer cap, and whether it is per character), every existing `CheckThat` reference and integration file, the slash commands (`SLASH_<NAME><n>` globals), `plans/` and each plan's hooks file (`plans/<name>.hooks.lua`), every folder that holds `ct test` files (files that name `ct.test`), any other test harness, `Makefile` targets that run `ct`, CI files, and `.gitignore`. **Ask the author** before you add a slash command, a saved variable, a setting or a debug log the addon does not have, and before a change that raises a plan's `needs` (see the table above).
 3. **Apply each upgrade** in [Upgrades](#upgrades) whose number is above the stamp, oldest first.
 4. **Check the invariants** in [Rules](#rules) across the whole integration, not only what you changed.
-5. **Run the gate** in [Verify](#verify). Fix every finding. Do not claim success for a command you could not run: say which one and why.
-6. **Write the stamp** with the numbers from [Current contract](#current-contract), and the `AGENTS.md` section from [Agent instructions for the addon](#agent-instructions-for-the-addon).
-7. **Report** what you added, what you changed, which in-game checks are still owed, and the plan to give a tester (`build/<name>.ct`).
+5. **Run the gate** in [Verify](#verify). Fix every finding the Verify notes do not tell you to report instead.
+6. **Write the stamp** with the numbers from [Current contract](#current-contract), and the `AGENTS.md` section from [Agent instructions for the addon](#agent-instructions-for-the-addon). Write it only when every Verify command that applies ran and passed. Otherwise keep the old stamp and say what is still open.
+7. **Report** what you added, what you changed, what you could not run and why, which in-game checks are still owed, the plan to give a tester (`build/<name>.ct`), and the oldest CheckThat that plan imports into (the table above, from its `needs`).
 
 ## Rules
 
 These hold at every contract number. A change that breaks one is wrong even when every command passes.
 
-- **CheckThat is optional.** The addon behaves the same for a player without CheckThat. Guard every call: `if CheckThat and CheckThat.Report then ... end`. Test the `missing` and `late` cases (see [Tests](#tests)).
+- **CheckThat is optional.** The addon behaves the same for a player without CheckThat, also one who removed it during a run. Guard every call: `if CheckThat and CheckThat.Report then ... end`. Test the `missing` and `late` cases (see [Tests](#tests)).
 - **Detect features by name, not by number.** Check that the function exists (`CheckThat.Commands`), as in the bridge file. Use `API_VERSION` only for a log line or a test. Never branch on the client's name: check whether a game function exists.
-- **One bridge file.** Put every `CheckThat.*` call in one file (`<Addon>/CheckThatBridge.lua`) listed in every TOC. Add `## OptionalDeps: CheckThat` to every TOC.
+- **One integration file.** Put every `CheckThat.*` call in one file listed in every TOC. A new one is `<Addon>/CheckThatBridge.lua`; an existing single integration file keeps its name and place. Register at `PLAYER_LOGIN`, which works in any load order. `## OptionalDeps: CheckThat` is optional: add it only when the addon needs the `CheckThat` global while its files load, and only when its testers run CheckThat 1.0.0 or newer (older CheckThat lists some addons in its own `OptionalDeps`). If the addon finds CheckThat from `ADDON_LOADED`, keep a login check too.
 - **Every call is cheap and never raises.** Each API function returns `true` or `false` (or `nil` for `ActiveRun`) and never raises, so it needs no `pcall`. An addon that wraps its calls in `pcall` anyway, to turn its integration off cleanly, keeps that design. Do not retry on `false`. `Report` returns `false` whenever no run is open: ignore that. For `Entry`, `OnRun` and `Commands`, log a `false` once in the addon's debug log.
 - **No personal data.** Log lines, facts and entry results never hold character names, realm names, BattleTags, chat text or guild names. They reach exported results.
-- **No input automation.** A plan never clicks, presses keys or runs protected actions for the player. Slash commands in a plan come from the addon's own declared commands. Never add `/run`, `/script`, `/dump` or `/console`.
+- **No input automation.** A plan never clicks, presses keys or runs protected actions for the player. Slash commands in a plan come from the addon's own commands. Never add `/run`, `/script`, `/dump` or `/console`.
 - **Stable log lines.** Plans match log text. Rewording a checked line is a plan change in the same commit, checked with `ct lines --strict`.
 - **Stable step ids.** Never rename, renumber or reuse a step id in a plan. Add new ids.
 - **Plan text is not Markdown.** Player-visible plan text uses WoW color codes (`|cff99ccff/my debug on|r`), never backticks or `**`.
 - **Unit tests before plans.** Prove logic with `ct test` in the fake client. Keep plan steps for what only the game shows: drawing, protected actions, real server data.
 - **Prefer automatic steps.** A step that a log line, a fact or an entry proves is an `auto` step. A player-judged step is for what only eyes on screen can confirm.
-- **Keep generated files out of Git.** `build/`, `evidence/` and `.ct.env` are ignored.
+- **Keep the addon's own design.** Where the addon already meets a rule another way (its own test settings, its own harness, a pinned CheckThat in CI), keep it. Change only what this contract asks for.
+- **Keep generated files out of Git.** `build/`, `evidence/` and `.ct.env` are in `.gitignore`.
 
 ## Public API
 
@@ -60,17 +75,17 @@ These hold at every contract number. A change that breaks one is wrong even when
 | Since api | Function | Returns | Contract |
 | --- | --- | --- | --- |
 | 1 | `Report(addon, key, value)` | boolean | Records `[addon] key=value` in `CheckThatDB.global.facts` while a run is open; `false` and nothing recorded otherwise. `addon` 1-32 of `A-Za-z0-9_-`; `key` 1-48 of those and `.`; `value` a boolean, a finite number, or a string up to 120 characters with no control characters. 30 facts per addon per second; 300 kept. Pass numbers as numbers. |
-| 2 | `Entry(addon, name, fn)` | boolean | Stores `fn` under `name` (1-42 of `A-Za-z0-9_-.`). A plan step with `call: { addon, entry, args }` calls it once when the step opens, outside combat, and records the fact `[addon] entry.<name>=<result>`. `args` holds at most 8 text, number or boolean values. Return a number, a boolean or short text: the fact keeps 100 characters, and several return values are joined with commas. A throw or a call in combat is recorded as the fact (`threw: ...`, `refused: in combat`), not raised. `ct offline` and `ctx.entry` call it too. |
+| 2 | `Entry(addon, name, fn)` | boolean | Stores `fn` under `name` (1-42 of `A-Za-z0-9_-.`). A plan step with `call: { addon, entry, args }` calls it once when the step opens and records the fact `[addon] entry.<name>=<result>`. A call that opens in combat records `refused: in combat` and runs again when combat ends. `args` holds at most 8 text, number or boolean values. Return a number, a boolean or short text: the fact keeps 100 characters, several return values are joined with commas, and no return value is `(none)`. A throw is recorded as the fact (`threw: ...`), not raised. `ct offline` and `ctx.entry` call it too. |
 | 3 | `OnRun(addon, fn)` | boolean | One callback per addon; a later call replaces it. `fn("start", info)` and `fn("end", info)` for the current character's open run of a plan for this addon, in `pcall`. `info`: `plan`, `digest`, `runId`, and on `end` a `reason` of `ended`, `replaced` or `deleted`. A reload sends no `end`; `start` comes again after it, so `start` must be safe twice. `Report` inside `end` records nothing. |
-| 3 | `ActiveRun(addon)` | string or nil | The plan title of the current character's open run for this addon, else `nil`. Call it at login to undo test settings left from a run that ended while the addon was off. |
-| 4 | `Commands(addon, list)` | boolean | Declares 1-8 slash prefixes (`{ "/my" }`); a later call replaces the list. Each prefix is one word after the slash (letters, digits, `_`). A denied command (`/run`, `/script`, `/dump`, `/console`, `/reload`, the debug tools) or a command CheckThat ships for another known addon makes the whole call `false`. A plan for the addon may then offer these commands as Run buttons. List the same prefixes under the plan's `commands:`. |
+| 3 | `ActiveRun(addon)` | string or nil | The plan title of the current character's open run for this addon, else `nil`. Call it at login to undo test settings left from a run that ended while the addon was off. Without CheckThat there is no `ActiveRun`: undo them then too. |
+| 4 | `Commands(addon, list)` | boolean | Declares 1-8 slash prefixes (`{ "/my" }`); a later call replaces the list. Each prefix is one word after the slash (letters, digits, `_`). A denied command makes the whole call `false`: `/run`, `/script`, `/dump`, `/console`, `/reload`, `/reloadui`, `/macro`, `/api`, `/logout`, `/quit`, `/exit`, `/camp` and the frame and event inspectors. So does a command CheckThat ships for another known addon. A plan for the addon may then offer these commands as Run buttons. |
 | 1 | `API_VERSION` | number | The api number. It only rises, and only when something is added. |
 
 CheckThat also records, with no call from the addon, while a run is open: Lua errors in `CheckThatDB.global.errors` (`<time>.<n> [<addon>] <message>`, 100 kept) and blocked or forbidden actions in `CheckThatDB.global.blocked` (50 kept). A plan reads both as quiet `strings` logs. Full contract: [contracts.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/contracts.md).
 
 ## Bridge file
 
-Start from this file. Keep only the parts the addon uses, and keep every guard.
+Start from this file for a new integration. Keep only the parts the addon uses, and keep every guard.
 
 ```lua
 -- <Addon>/CheckThatBridge.lua: every CheckThat call of this addon. Each is guarded, so the addon works without CheckThat.
@@ -78,7 +93,10 @@ local addonName, ns = ...
 
 local function register()
     local CT = CheckThat
-    if not CT then return end
+    if not CT then
+        if ns.LeaveTestMode then ns.LeaveTestMode() end -- CheckThat was removed or turned off: no run can be open
+        return
+    end
     if CT.Commands then CT.Commands(addonName, { "/my" }) end
     if CT.Entry then
         -- major*10000 + minor*100 + patch, for the version step of every plan
@@ -89,10 +107,10 @@ local function register()
             if event == "start" then ns.EnterTestMode(info.plan) else ns.LeaveTestMode() end
         end)
     end
-    if CT.ActiveRun and not CT.ActiveRun(addonName) then ns.LeaveTestMode() end
+    if CT.ActiveRun and not CT.ActiveRun(addonName) and ns.LeaveTestMode then ns.LeaveTestMode() end
 end
 
--- With OptionalDeps, CheckThat loads first. Registering at PLAYER_LOGIN also covers a TOC without it.
+-- Registering at PLAYER_LOGIN works whether CheckThat loads before or after this addon.
 local f = CreateFrame("Frame")
 f:RegisterEvent("PLAYER_LOGIN")
 f:SetScript("OnEvent", register)
@@ -102,14 +120,14 @@ function ns.Fact(key, value)
 end
 ```
 
-- The addon's folder name (`addonName`) is the plan's `addon:` and the name every call uses. It must be 1-32 of `A-Za-z0-9_-`. A name with `.` or `!` gets `false` from every call: tell the author instead of using another name.
+- The addon's folder name (`addonName`) is the plan's `addon:` and the name every call uses. It must be 1-32 of `A-Za-z0-9_-`. A name with `.` or `!` gets `false` from `Report`, `Entry`, `OnRun` and `ActiveRun`; plans on the addon's own debug log and `Commands` still work. Integrate with those and tell the author.
 - Call `ns.Fact` at the decision point for a typed result that has no log line, or whose number a plan compares (`between`, `ge`).
-- `EnterTestMode` and `LeaveTestMode` are the addon's own; add them only when a plan needs test settings. `LeaveTestMode` must be safe when not in test mode.
+- `EnterTestMode` and `LeaveTestMode` are the addon's own; add them only when a plan needs test settings, and ask the author first. `LeaveTestMode` must be safe when not in test mode.
 - Read the version number from the TOC (`C_AddOns.GetAddOnMetadata` or `GetAddOnMetadata`, whichever exists) or keep it beside the TOC version, and test that they match.
 
 ## Debug log
 
-A plan proves most steps from the addon's debug log. The addon needs one before a plan can have automatic steps.
+A plan proves most steps from the addon's debug log. The addon needs one before a plan can have automatic steps; ask the author before you add one.
 
 - Off by default, with `/<cmd> debug on`, `/<cmd> debug off`, `/<cmd> log` (a copyable window) and `/<cmd> log clear`. Hard failures that turn a feature off are logged even when debug is off.
 - A bounded list in saved variables (a few hundred lines), oldest dropped first. Format `strings` (`"[area] text"`) or `entries` (`{ t = <epoch seconds>, msg = "[area] text" }`). Only `entries` supports `within` timing in a sequence.
@@ -120,10 +138,10 @@ Details and examples: [debug-logging.md](https://raw.githubusercontent.com/NullS
 
 ## Plans
 
-A plan is `plans/<addon>.yaml`, compiled with `ct compile` to `build/<addon>.ct`, a `!CT1!` string the tester imports with `/ct import`.
+A plan is `plans/<name>.yaml`, compiled with `ct compile` to `build/<name>.ct`, a `!CT1!` string the tester imports with `/ct import`.
 
 - Write and revise plans with the `ct-test-plan` skill when it is installed ([skills.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/skills.md)); read finished runs with `ct-verify`. Without the skills, follow [authoring-plans.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/authoring-plans.md) and validate with the format in [test-plan.schema.json](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/schema/test-plan.schema.json).
-- **First step: the version check.** With a `version` entry, an `auto` step that calls it and checks the fact. `value` is the version under test as `major*10000 + minor*100 + patch` (1.2.3 is 10203):
+- **First step: the version check.** With a `version` entry, an `auto` step that calls it and checks the fact. `value` is the version under test as `major*10000 + minor*100 + patch` (1.2.3 is 10203); raise it with each release (`ct validate --addon-src` warns when it is older than the TOC):
   ```yaml
   - id: my.version
     title: Check the MyAddon version
@@ -136,7 +154,7 @@ A plan is `plans/<addon>.yaml`, compiled with `ct compile` to `build/<addon>.ct`
     - { kind: fact, source: facts, addon: MyAddon, key: entry.version, op: ge, value: 10203 }
   ```
   Without a `version` entry, a player step that reads the version in the AddOns list.
-- **Last step: no Lua errors.** A step that checks the quiet `errors` source with `scope: run`, `absent: true` and `pattern: "%[<Addon>%]"`. As an `auto` step it needs a `timeout`, because an absence is judged at the end; a step the player judges needs none:
+- **Last step: no Lua errors.** A step that checks the quiet `errors` source with `scope: run`, `absent: true` and `contains: "[<Addon>]"`. Use `contains`, not a pattern: `-` in an addon name is a pattern character. As an `auto` step it needs a `timeout`, because an absence is judged at the end; a step the player judges needs none:
   ```yaml
   - id: my.errors
     title: No Lua errors
@@ -146,7 +164,7 @@ A plan is `plans/<addon>.yaml`, compiled with `ct compile` to `build/<addon>.ct`
     timeout: 5
     verify: [assertions]
     assertions:
-    - { kind: log, source: errors, pattern: "%[MyAddon%]", absent: true, scope: run }
+    - { kind: log, source: errors, contains: "[MyAddon]", absent: true, scope: run }
   ```
 - Log sources for CheckThat's own lists:
   ```yaml
@@ -156,13 +174,14 @@ A plan is `plans/<addon>.yaml`, compiled with `ct compile` to `build/<addon>.ct`
     blocked: { global: CheckThatDB, path: global.blocked, format: strings, quiet: true, cap: 50 }
   ```
 - Leave `needs:` out of the YAML; `ct compile` writes it from the keys the plan uses.
+- `commands:` lists the addon's slash prefixes so its steps get Run buttons. It raises the plan's `needs` to 2 (CheckThat 1.0.0). When CheckThat already ships a list for the addon, Run buttons work without it: add it only when the author accepts that minimum.
 - Keep a plan short: about 25 steps, 10 a section. Split large addons into a foundation plan and feature plans.
 
 ## Tests
 
-`ct test <AddonFolder> --tests tests` runs `tests/test_*.lua` in a fake Era and Forever client. Each test file starts with `local ct = ...`. Reference: [addon-tests.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/addon-tests.md).
+`ct test <AddonFolder> --tests <folder>` runs the `test_*.lua` files that name `ct.test` in a fake Era and Forever client. Each test file starts with `local ct = ...`. Reference: [addon-tests.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/addon-tests.md).
 
-Cover the integration itself with these tests, and keep them passing:
+Cover the integration itself with these tests, and keep them passing. Use the `Report` test only when the addon calls `Report`, and the test-mode test only when it has test settings:
 
 ```lua
 local ct = ...
@@ -183,26 +202,35 @@ end)
 ct.test("works without CheckThat", { checkThat = "missing" }, function(ctx)
     -- the same behavior as above, with no error
 end)
+ct.test("leaves test mode when CheckThat is gone", { checkThat = "missing" }, function(ctx)
+    -- give savedVariables in the options that hold test mode on, then check it is off after login
+end)
 ```
 
-Add an `offline:` block to a plan only when the plan's steps need the fake client to replay addon code (`ct offline`). New blocks declare `level: 7`, the `offline_level` above. Reference: [offline-and-recordings.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/offline-and-recordings.md).
+Add an `offline:` block to a plan only when the plan's steps need the fake client to replay addon code (`ct offline`). New blocks declare the `offline_level` above. `offline.toc` and `offline.tocs.era` and `.forever` are paths from the repository root, such as `<AddonFolder>/<Addon>_Vanilla.toc`, so the block runs on any clone and in CI. Reference: [offline-and-recordings.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/offline-and-recordings.md).
 
 ## Verify
 
-Run each command that applies, from the addon repository root, and fix every finding:
+Run each command that applies, from the addon repository root, and fix every finding except those the notes below say to report:
 
 ```sh
-ct test <AddonFolder> --tests tests
-ct validate plans/<addon>.yaml --addon-src <AddonFolder>
-ct lines plans/<addon>.yaml --addon-src <AddonFolder> --strict
-ct replay-flow plans/<addon>.yaml
-ct offline plans/<addon>.yaml --addons . --client both    # only for a plan with an offline: block
-ct compile plans/<addon>.yaml -o build/<addon>.ct
+ct test <AddonFolder> --tests <ct test folder>
+ct validate plans/<name>.yaml --addon-src <AddonFolder>
+ct lines plans/<name>.yaml --addon-src <AddonFolder> --strict
+ct replay-flow plans/<name>.yaml --hooks plans/<name>.hooks.lua
+ct offline plans/<name>.yaml --addons . --client both
+ct compile plans/<name>.yaml -o build/<name>.ct
 ```
 
-`ct` comes from the toolkit or plugin install ([setup.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/setup.md)). `ct doctor` shows the Python and LuaJIT it finds. Never point the addon's scripts or CI at a local CheckThat checkout. CI may clone CheckThat at a pinned commit or tag; raise the pin when the contract changes. In CI, run the same commands; see [adopting.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/adopting.md) for the job layout.
+- `--tests` is the folder that holds the addon's `ct test` files (`tests`, `tests/ct`, ...). Run once for each such folder.
+- Leave out `--hooks` when `plans/<name>.hooks.lua` does not exist.
+- Run `ct offline` only for a plan with an `offline:` block. `--client both` needs `offline.tocs`; without it, leave the option out.
+- A `ct lines` miss on a line the addon builds from a format string (`Log("popup: %s", kind)`) is not a defect: do not change the addon or weaken the check. Report it.
+- A finding that comes from the addon's own design (see Rules) is reported, not "fixed".
 
-Done means: every command above passes, the TOCs list `## OptionalDeps: CheckThat` and the bridge file, the stamp matches [Current contract](#current-contract), and the report names each in-game check still owed.
+`ct` comes from the toolkit or plugin install ([setup.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/setup.md)). `ct doctor --tools` shows the toolkit version, Python and LuaJIT. Never point the addon's scripts or CI at a local CheckThat checkout. CI may clone CheckThat at a pinned commit or tag; raise the pin when the contract changes. See [adopting.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/adopting.md) for the CI job layout.
+
+Done means: every command above that applies ran and passed (or its finding is reported as a note allows), every TOC lists the integration file, the stamp matches [Current contract](#current-contract), and the report names each in-game check still owed.
 
 ## Upgrades
 
@@ -210,31 +238,32 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 
 | Upgrade | What to add |
 | --- | --- |
-| doc 1 | The stamp, the `AGENTS.md` section, the bridge file, the four integration tests, the version step first and the no-Lua-error step last in every plan. |
+| doc 1 | The stamp, the `AGENTS.md` section, the integration file, the integration tests, the version step first and the no-Lua-error step last in every plan. |
 | doc 2 | Nothing to add. `pcall` around CheckThat calls and a CI clone of CheckThat at a pinned commit are allowed: keep them where the addon has them. |
+| doc 3 | The no-Lua-error step uses `contains: "[<Addon>]"`. The integration file undoes test settings when CheckThat is missing, with its test. `offline.toc` and `offline.tocs` are paths from the repository root. The `AGENTS.md` section has the "before CheckThat work" bullet. `OptionalDeps: CheckThat` and `commands:` are optional (see Rules and Plans): keep them where the addon has them. |
 | api 1 | `Report` for typed results; a `facts` log source in plans that check them. |
-| api 2 | A `version` entry and any entry a plan `call:` needs. Register entries at `PLAYER_LOGIN`. |
+| api 2 | A `version` entry and any entry a plan `call:` needs. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
-| api 4 | `Commands` with the addon's slash prefixes, and the same list in each plan's `commands:`. |
+| api 4 | `Commands` with the addon's slash prefixes. |
 | plan 1 | A plan per addon under `plans/`, compiled to `build/`. |
-| plan 2 | `commands:` in each plan, so steps get Run buttons. |
+| plan 2 | `commands:` in a plan when the author accepts CheckThat 1.0.0 as the minimum. |
 | plan 3 | Use `within` for timing in a sequence on an `entries` log, and the `money`, `bag-free-slots`, `item-count` and `frame-text` state probes in place of player steps that read those values. |
 | plan 4 | Use the `bind-location` and `in-combat` probes, `call:` on a step the player judges when an entry proves part of it, and `capture` to carry a value from one step to a later one. |
-| offline 1-7 | New offline blocks declare the current level. Raise an existing block's level only when its tests still pass at the new level: each level checks more (see the level table in offline-and-recordings.md). |
+| offline 1-7 | New offline blocks declare the current level. Raise an existing block's level and run it: when it fails, fix the block, or the addon when the failure is a real defect; when neither is right, keep the old level and name it in the report. |
 | ctx 1 | `ct test` files that use `ctx` as documented in addon-tests.md. |
 
 ## Agent instructions for the addon
 
-Write this section into the addon repository's `AGENTS.md` (create the file if needed; keep `CLAUDE.md` pointing at it). Replace the placeholders, and keep the stamp line exact so the next run of this procedure can read it.
+Put this section in the addon repository's `AGENTS.md` (or `CLAUDE.md` when the repository has only that). If a `## CheckThat` section exists, put the stamp line and the two bullets about the contract first in it, keep the rest, and change only lines this contract contradicts. Replace the placeholders, and keep the stamp line exact so the next run of this procedure can read it.
 
 ```markdown
 ## CheckThat
 
 CheckThat integration: doc <doc>, api <api>, plan <plan_revision>, offline <offline_level>, ctx <ctx_api>
 
-To update the integration, follow https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md.
-
-- All CheckThat calls live in <Addon>/CheckThatBridge.lua and are guarded; the addon works without CheckThat.
-- plans/<addon>.yaml is the plan of record. Update it in the same change as any log line, fact or entry it checks. Never rename a step id.
-- Before handing a plan to a tester, run: ct test <AddonFolder> --tests tests; ct validate, ct lines --strict, ct replay-flow and ct compile on each plan.
+- To update the integration, follow https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md.
+- Before any change to the CheckThat integration file, a plan or a ct test, fetch that file and compare its ct-integration block with the stamp above. If any number there is higher, follow its Procedure first.
+- All CheckThat calls live in <integration file> and are guarded; the addon works without CheckThat.
+- plans/<name>.yaml is the plan of record. Update it in the same change as any log line, fact or entry it checks. Never rename a step id.
+- Before handing a plan to a tester, run the Verify commands of that file on each plan.
 ```
