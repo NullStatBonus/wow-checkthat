@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. CheckThat is a WoW Classic addon (Lua) that walks a tester through the in-game test plans of other addons and records evidence for review. It supports WoW Forever and Classic Era.
+Thanks for helping. CheckThat tests World of Warcraft Classic Era and Forever addons in two ways: fast offline Lua tests in a fake client (`ct test`, `ct offline`), and an in-game addon (`/ct`) that walks a tester through test plans and records evidence for review.
 
 ## Getting set up
 
@@ -36,7 +36,7 @@ To draft a plan for a change or review finished runs, use the `ct-test-plan` and
 
 ## Versions and releases
 
-- Bump `## Version:` in **both** TOC files to the same value when a change's specs are applied. Before 1.0.0 a new capability or user-visible feature raises the minor number and a fix to existing behavior raises the patch number.
+- Bump `## Version:` in **both** TOC files to the same value when addon code under `CheckThat/` changes and specs are applied. Follow semantic versioning (patch for a fix, minor for a new capability or player-visible feature, major for a breaking change to saved settings or data). Changes that touch only tools, tests, skills, docs, or CI do not bump the version.
 - Add a `## X.Y.Z` section to `CHANGELOG.md`.
 - Releases are tagged `vX.Y.Z` on the commit that carries the bump; see `docs/publishing.md`. Maintainers publish.
 - For maintaining CheckThat's own plans, client census, bundled recordings, run-results format revisions, and built-in log sources, see [Maintain CheckThat](docs/maintaining.md).

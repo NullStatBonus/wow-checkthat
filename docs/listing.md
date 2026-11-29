@@ -1,59 +1,56 @@
 # CurseForge and Wago listing
 
-**Summary:** Walk through an addon's in-game test plan, tick off each step, and collect evidence for review.
+**Summary:** Test WoW Classic Era & Forever addons: guided in-game plans with automatic evidence checks, plus a fast offline Lua test toolkit on GitHub.
 
 ## CheckThat
 
-CheckThat turns a long manual test plan into a short checklist. A card shows one step at a time: what to do, what to expect and what comes next. It reads the debug log of the addon under test and records whether the evidence matched. It never plays for you. Every action stays your own click or keypress.
+CheckThat (`/ct`) is the in-game runner for a complete World of Warcraft Classic Era and WoW Forever addon testing toolkit. It turns manual test checklists into a compact in-game card that walks through one step at a time while automatically checking your addon's debug logs, reported facts, game state, and Lua errors.
 
-### Features
+CheckThat never plays for you. Every in-game action stays a real player click or keypress.
 
-- Import a plan from a pasted string, pick a recent plan, or try the built-in self-test. Export your results as a string. A plan with a text pattern Lua cannot read is refused, and a log line that takes too long to match leaves its check unverified.
-- Copy each command from its own box, or click Run to run the step's commands. CheckThat never sends input for you.
-- Mark each step Pass, Partial, Fail or Skip. Move back and forth between steps. Redo a step.
-- Tick off each action of a step as you do it. See what CheckThat checks itself: checks turn green as the addon's debug log shows your action.
-- After each result, the card shows it in one large word, then fades to the next step.
-- A short sound of CheckThat's own tells you each result, also while the card is hidden: a soft blip for your own result, a rising chime when CheckThat passes a step, a falling one when it fails one, two blips when a step needs you, and three rising notes at the end. Turn them off in Appearance.
-- Steps for one class or profession do not apply to other characters, and startup checks pass when the run starts.
-- Steps marked automatic record their own result when the addon's debug log shows your action, and fail or stay open at a time limit. Your clicks still win.
-- An addon under test can learn when a run starts or ends, so it can restore its own test settings.
-- An addon under test can report a fact with `CheckThat.Report`, and a plan or an automatic step checks it like a log line.
-- Group a plan's steps into categories. Pick the categories to run when you start, add one later, jump to one, take one out while it has no result, or run one again. A bar and a Categories window show each category in blue, yellow, red or green, and say the result in words. Open a category in the window to see its steps and jump to one.
-- Check fact values (range, tolerance, type, list), how many times an event occurred, the seconds between two log lines, and that no Lua error appeared.
-- Check your money, free bag slots, how many of an item you carry, what a frame says, where your Hearthstone is bound, or whether you are in combat, without the addon logging it.
-- Keep a value one step matched and check that a later step sees the same value, also after a reload.
-- Keep your place through `/reload`.
-- Reopen, export or delete an older run from Past runs on the Home page. Choose how many runs to keep in Advanced.
-- End a run you will not finish from the Run menu in the card header or with `/ct end`. The results stay for export. The same menu imports another plan or clears the current plan.
-- Set card size, opacity and position. Share settings between characters, or give each character its own, on the Profiles page.
-- Better with (all optional): BugGrabber and BugSack for error capture, and the addon you test. See "Which command proves what" in the docs folder.
-- The start screen names the variables a plan reads, so you know what a results string can include before you start. `/ct start` takes the addon name in any letter case.
-- Commands: `/ct`, `/ct settings`, `/ct import`, `/ct start <addon>`, `/ct categories`, `/ct run <category or step id>`, `/ct rerun <category or failed>`, `/ct end`, `/ct export`, `/ct log`, `/ct census`. `/checkthat` works the same as `/ct`.
+- **Building an addon?** Pair this addon with the open-source CLI toolkit on GitHub (`https://github.com/NullStatBonus/wow-checkthat`) to run fast offline Lua unit tests (`ct test`), catch Era vs. Forever API splits, record real Blizzard API answers, and generate CI reports. Start with the [10-minute Quick Start](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/getting-started.md) or the [Testing Cookbook](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/recipes.md).
+- **Testing an addon in WoW?** Install CheckThat, type `/ct import`, and paste the `!CT1!` plan string an author sent you—or pick **CheckThat self-test (built-in)** to try it right away. You do not need any external tools.
 
-### For addon developers
+### For addon developers (GitHub toolkit)
 
-CheckThat is half of a toolkit. The other half lives on GitHub: https://github.com/NullStatBonus/wow-checkthat
+This addon is half of CheckThat. The companion developer toolkit lives on GitHub: https://github.com/NullStatBonus/wow-checkthat
 
-- **Fast Lua tests (`ct test`).** Run your addon's own Lua unit tests in a fake Classic Era and Forever client without opening WoW, with real API surfaces, load order, saved variables, mocks, and combat simulation.
-- **Plan tools.** Write a plan in YAML, then validate and compile it to the string players import. Run it offline in a fake game client before anyone plays it. Collect the saved results and verify them against the plan.
-- **Plan format.** The schema and the rules for steps, checks, categories and the commands a plan may offer.
-- **Integration API.** Report facts with `CheckThat.Report`, register entry points that a plan step calls with `CheckThat.Entry`, learn when a run starts or ends with `CheckThat.OnRun`, and declare your addon's commands with `CheckThat.Commands`. These names are stable from 1.0.0.
-- **Skills** that draft a test plan for a change and read a finished run back against its plan.
-- **Install without cloning.** In Claude Code, add the marketplace with `claude plugin marketplace add NullStatBonus/wow-checkthat`. For any other agent, download the toolkit zip from a GitHub release.
+- **Fast offline Lua unit tests (`ct test`).** Load your addon's `.toc` files in a fake Classic Era and WoW Forever client and test in seconds without opening WoW. Tests run against each client's measured API surfaces, enums, events, widgets, and templates—immediately catching Era vs. Forever breaks such as `GetItemInfo` vs. `C_Item.GetItemInfo`.
+- **Real addon lifecycles offline.** Simulate TOC load order, `SavedVariables`, `/reload`, character switching (`SavedVariablesPerCharacter`), combat lockdown, `[combat]`/`[mod]` state drivers, `C_Timer`, `OnUpdate`, `StaticPopup_Show`, chat filters, slash commands, scanning tooltips, and async item-data loading.
+- **Automatic Lua 5.1 & nil-read checks.** Scans every file your TOC loads for LuaJIT syntax that WoW's Lua 5.1 rejects, and flags globals read as `nil` to surface typos early.
+- **Replay real Blizzard API answers (CTProbe).** Capture live return values once in game with the bundled CTProbe addon (`/ctp record`) and replay them as offline mocks in `ct test` and `ct offline` instead of hand-guessing multi-return APIs.
+- **YAML test plans & pre-run checks.** Write in-game plans in YAML, validate log assertions against your Lua source (`ct lines`), dry-run step flows on both clients (`ct replay-flow`), and compile compact `!CT1!` import strings (`ct compile`).
+- **Evidence harvesting & CI reports.** Collect WoW's saved variables (`ct collect`) into Markdown, JSON, or JUnit XML reports (`ct report --strict`), catch regressions (`ct diff`), track flaky steps across versions (`ct trend`), measure command/setting/spec coverage (`ct coverage`), compare offline predictions against live runs (`ct drift`), or inspect runs in an interactive terminal viewer (`ct browse`).
+- **Stable public Lua integration API.** Publish typed facts (`CheckThat.Report`), expose callable test functions (`CheckThat.Entry`), toggle test settings automatically when runs start or end (`CheckThat.OnRun`, `CheckThat.ActiveRun`), and declare slash commands (`CheckThat.Commands`)—all optional and safe to guard when CheckThat is not installed.
+- **Optional coding-agent skills.** Draft plans and verify collected runs with `ct-test-plan` and `ct-verify`. Install without cloning via the Claude Code plugin (`claude plugin marketplace add NullStatBonus/wow-checkthat`) or the agent-neutral toolkit zip attached to each GitHub release.
 
-Start with [Test your addon with CheckThat](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/getting-started.md) (`docs/getting-started.md` in the repository) to run your first tests in under 10 minutes. Report problems and ask for features in the GitHub issues.
+**Developer guides on GitHub:**
+- [10-minute Quick Start (`HelloCT`)](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/getting-started.md)
+- [Test your addon's Lua (`ct test`)](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/addon-tests.md)
+- [Testing Cookbook (copy-pasteable recipes)](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/recipes.md)
+- [Write an in-game plan](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/authoring-plans.md)
+- [Offline plan checks & CTProbe recordings](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/offline-and-recordings.md)
+- [Make your addon testable](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/debug-logging.md)
+- [Which command proves what](https://github.com/NullStatBonus/wow-checkthat/blob/main/docs/tools-guide.md)
+
+### In-game test runner features
+
+- **Guided step card.** Shows one step at a time—collapsible setup, action checklist checkboxes, copyable command boxes, expected result, and live checks that turn green as your addon logs activity. Survives `/reload` and keeps your place.
+- **Automatic & player-judged verification.** Mark steps **Pass**, **Partial**, **Fail**, or **Skip**, move back/forward, undo, or redo. Automatic steps record their own pass/fail when checks settle (or wait for a timeout); startup (`async`) steps settle at run start; class/profession steps skip cleanly on other characters. Your click always wins.
+- **Rich evidence checks.** Verify exact or pattern log lines, ordered log sequences with `within` timing limits, typed addon facts (`between`, `approx`, `type`, `in`, counts), values captured in one step and checked in a later step (`capture`, even across `/reload`), and addon entry-point calls.
+- **Live game state, Lua errors & blocked actions.** Check money, free bag slots, item counts, frame visibility/text, Hearthstone bind location, and combat state without custom logging. Automatically records Lua errors (with short call stacks) and blocked/forbidden actions while a run is open.
+- **Combat-safe Run button & optional CT macro.** Click **Run** to execute up to four allowed step commands in order (automatically hidden in combat). Optionally keep a `CT` macro synced to the current step so you can play through a plan with one macro key and optional verdict key bindings.
+- **Categories & visual tracker.** Group steps into categories, pick which ones to run at start, jump to open steps, or rerun one category or all failed/unverified steps. A segmented progress bar and movable Categories window (`/ct tracker`) color-code each category and list every step.
+- **Clear result feedback & cues.** Each result flashes briefly before fading to the next step, accompanied by distinct optional sounds (playable even while the card is hidden; toggle in Appearance) and amber post-step cleanup reminders.
+- **Run history, transparency & profiles.** Reopen, export, or delete stored runs from **Past runs** on Home. Before starting, the start screen lists which addon variables a plan reads and which slash commands it offers. Customize scale, pure-black background opacity, text opacity, and per-character or shared Ace profiles.
+- **Commands:** `/ct`, `/ct settings`, `/ct import`, `/ct start <addon>`, `/ct categories`, `/ct tracker`, `/ct run <category or step id>`, `/ct rerun <category or failed>`, `/ct end`, `/ct export`, `/ct log`, `/ct census` (`/checkthat` works the same as `/ct`).
 
 ### Good to know
 
-- A plan is written for the addon it tests, in the plan format in the project repository.
-- Results are saved when the game reloads or logs out.
-- Each run saves the version of the addon you test, so reports can compare runs across addon versions.
-- CheckThat keeps the newest 20 runs by default and deletes the oldest ones first. The run on your card always stays. Change the number in Advanced.
-- Works on WoW Classic Era and WoW Forever. Install it like any addon: put the `CheckThat` folder in `Interface/AddOns/`.
-- Run is not available in combat. CheckThat shows it again when combat ends.
-- CheckThat records Lua errors only while a run is open. It passes every error to the previous handler, names the addon in each line, and sets its handler again if another addon takes it. BugGrabber is optional: with it CheckThat reads its list instead.
-- A plan with more than 8 categories shows one bar on the card. Pick its categories with the Choose categories button or on the Home page, 24 at a time.
-- Pass, Partial, Fail and Skip have optional key bindings. No key is set by default.
-- An optional setting keeps the CT macro on the current step's commands, so a key and the result keys can play a whole plan.
-- Blue on the tracker means untested. Yellow means partial or unverified.
-- Automatic steps record a result also while the card is hidden. They pause while the game interface is hidden. They read logs and never send input.
+- Works on **WoW Classic Era** and **WoW Forever**. Install like any addon by placing the `CheckThat` folder in `Interface/AddOns/`.
+- Results are saved to disk when you `/reload` or log out, along with the tested addon's version for cross-version comparisons.
+- Keeps the newest 20 runs by default (configurable from 5 to 100 in Advanced); any character's active run is never deleted.
+- The **Run** button hides automatically in combat and returns when combat ends. Steps never automate input, and `/script`, `/run`, and `/dump` are always blocked.
+- Better with (all optional): **BugGrabber** and **BugSack** for full error displays—CheckThat detects BugGrabber automatically and gives the same error and blocked-action checks with or without it.
+- Optional key bindings for Pass, Partial, Fail, and Skip live under **Key Bindings > AddOns > CheckThat** (unbound by default).
+- Report bugs or request features in the [GitHub issues](https://github.com/NullStatBonus/wow-checkthat/issues).

@@ -1,11 +1,38 @@
 # CheckThat
 
-CheckThat (`/ct`) tests World of Warcraft Classic Era and Forever addons in two ways: fast offline Lua tests in a fake client, and guided in-game test plans that check your addon's logs and facts.
+CheckThat (`/ct`) is a testing toolkit for World of Warcraft Classic Era and WoW Forever addons: **fast offline Lua unit tests** in a real-surface fake client, and **guided in-game test plans** that verify your addon's logs, facts, and game state automatically.
 
-CheckThat never plays for you. Every game action stays a real click or keypress. The runner shows text to copy, a button you click, and reads logs and state.
+CheckThat never plays for you. Every in-game action stays a real click or keypress. The runner shows text to copy, a button you click, and reads logs and state.
 
 - **Building an addon?** Start with [Test your addon with CheckThat](docs/getting-started.md) to run fast Lua tests (`ct test`) and build your first in-game plan in under 10 minutes.
-- **Running a test plan in WoW?** Follow [Running a test plan in WoW](#running-a-test-plan-in-wow) below. You do not need Python, LuaJIT, or any build tools.
+- **Running a test plan in WoW?** Jump to [Running a test plan in WoW](#running-a-test-plan-in-wow) below. You do not need Python, LuaJIT, or any build tools.
+
+## Why WoW addon developers use CheckThat
+
+- **Catch Classic Era vs. WoW Forever breaks in seconds.** `ct test` loads your TOC files against each client's measured API surfaces, enums, events, widgets, and templates—spotting `GetItemInfo` vs. `C_Item.GetItemInfo` splits before you open WoW.
+- **Catch Lua 5.1 syntax bugs automatically.** Scans every file your TOC loads for LuaJIT extensions that WoW's Lua 5.1 rejects.
+- **Test real addon lifecycles without logging in.** Simulate `ADDON_LOADED` / `PLAYER_LOGIN`, `/reload`, character switching (`SavedVariablesPerCharacter`), combat lockdown, `[combat]` state drivers, `C_Timer`, `OnUpdate`, `StaticPopup_Show`, chat filters, slash commands, scanning tooltips, and async item loading.
+- **Replay real Blizzard API answers.** Record live return values with CTProbe (`/ctp record`) and replay them as offline mocks instead of guessing return shapes.
+- **Get objective evidence from in-game testing.** Replace "looks fine" with guided checklists that check debug logs, reported facts, game state, and Lua errors—then collect runs into Markdown, JSON, or JUnit CI reports.
+
+```lua
+-- MyAddon/tests/test_bags.lua — run on both Classic Era and Forever with: ct test MyAddon
+local ct = ...
+
+ct.test("counts bag updates and survives /reload", function(ctx)
+    ctx.fire("BAG_UPDATE", 0)
+    ctx.eq(MyAddonDB.bags, 1, "bag count")
+    ctx.reload()
+    ctx.eq(MyAddonDB.bags, 1, "bag count after reload")
+end)
+
+ct.test("pauses work in combat", function(ctx)
+    ctx.combat(true)
+    ctx.eq(InCombatLockdown(), true, "in combat")
+end)
+```
+
+See [Testing cookbook](docs/recipes.md) for copy-pasteable recipes covering Era/Forever splits, async item loads, combat drivers, saved-variable migrations, chat filters, and CTProbe recordings.
 
 ## Running a test plan in WoW
 
@@ -19,6 +46,16 @@ To collect saved runs and build reports on your computer, see [Collect evidence]
 
 ## Features
 
+### Offline Lua testing & CI
+
+- **Fast Lua tests (`ct test`).** Load your addon's TOC in a fake Era and Forever client with real API surfaces, load order, saved variables, mocks, combat, virtual clock, and nil-read reports. [Details](docs/addon-tests.md)
+- **Offline plan checks & recordings (`ct offline`, `ct recordings`).** Script fake-client checks inside a plan YAML, write Lua hooks, and replay real WoW API calls captured with CTProbe. [Details](docs/offline-and-recordings.md)
+- **Plan validation & flow checks (`ct validate`, `ct lines`, `ct replay-flow`).** Validate plan YAML, check that asserted log lines exist in Lua source, and dry-run step flow on both clients before opening WoW. [Details](docs/authoring-plans.md)
+- **Evidence reports & CI (`ct collect`, `ct report`, `ct diff`, `ct trend`, `ct drift`, `ct coverage`, `ct browse`).** Harvest saved runs into Markdown, JSON, or JUnit XML, spot regressions and flaky steps, measure coverage, and compare offline predictions against live runs. [Details](docs/harvesting.md)
+- **Coding-agent skills.** `ct-test-plan` and `ct-verify` (also available as a Claude Code plugin) draft plans and review collected runs. [Details](docs/skills.md)
+
+### In-game test runner
+
 - **Card.** One step at a time: what to do (a checklist with copy boxes), what to expect, and what CheckThat checks. Back, next, and undo. [Details](docs/features.md#step-card)
 - **Run button.** Runs the step's allowed commands in order. Hidden during combat. [Details](docs/features.md#run-button)
 - **Log evidence.** Reads the addon's debug log and marks each check met or not. Failed or unverified steps keep the first new log lines for the report. [Details](docs/features.md#saved-log-positions)
@@ -26,13 +63,13 @@ To collect saved runs and build reports on your computer, see [Collect evidence]
 - **Automatic steps.** Steps marked `auto` record their own result when checks pass or fail; `async` steps run at run start. Your click still wins. [Details](docs/features.md#automatic-steps)
 - **Steps for one character.** Limits a step to a specific class or profession; other characters mark it inapplicable. [Details](docs/features.md#steps-for-one-character)
 - **Run start and end.** Addons can register `CheckThat.OnRun` to set up and restore test state when a run starts or stops. [Details](docs/features.md#run-start-and-end)
-- **Entry points.** Addons can register functions with `CheckThat.Entry` so a step calls them and checks the result, also a step you judge yourself. [Details](docs/features.md#entry-points)
+- **Entry points.** Addons can register functions with `CheckThat.Entry` so a step calls them and checks the result, also on a step you judge yourself. [Details](docs/features.md#entry-points)
 - **Values from an earlier step.** A pattern check can keep the value it matched (`capture`), and a later step's check reads it as `{name}`, also after `/reload`. [Details](docs/features.md#values-from-an-earlier-step)
 - **Facts from other addons.** Addons can publish named facts with `CheckThat.Report` so a plan checks values directly. [Details](docs/features.md#facts-from-other-addons)
-- **Run menu.** Import a plan, end the run, or clear the plan from the card header. [Details](docs/features.md#run-menu)
+- **Card menu.** The Menu control in the card header imports a plan, ends the run, or clears the plan. [Details](docs/features.md#card-menu)
 - **Past runs.** Home lists stored runs so you can reopen, export, or delete one. [Details](docs/features.md#past-runs)
 - **Categories and tracker.** Group steps into categories, pick them at start, jump to one, or rerun one. The bar and Categories window (`/ct tracker`) color each category blue, yellow, red, green, or grey. [Details](docs/features.md#categories-and-the-tracker)
-- **Unit-test checks.** Check fact values (range, tolerance, type, list, pattern), event counts, and that no Lua error appeared. [Details](docs/features.md#unit-test-checks)
+- **Unit-test checks.** Check fact values (range, tolerance, type, list, pattern), event counts, and that no Lua error or blocked action appeared. [Details](docs/features.md#unit-test-checks)
 - **Game state checks.** Read money, free bag slots, item counts, frame visibility, frame text, where your Hearthstone is bound, or whether you are in combat. Hidden values read as unknown, never zero. [Details](docs/features.md#unit-test-checks)
 - **Result sounds.** Distinct sounds for each result, even while the card is hidden. Turn them off with **Play result sounds** in Appearance. [Details](docs/features.md#result-sounds)
 - **Reload safe.** Your run and current step survive `/reload`.
@@ -53,8 +90,8 @@ To collect saved runs and build reports on your computer, see [Collect evidence]
 | `/ct log`, `/ct log clear` | Open the debug report in a copyable window. Clear the log after confirmation. |
 | `/ct import` | Paste a plan string, or choose the built-in self-test or a recent plan. |
 | `/ct start <addon>` | Start a run for an imported plan. The addon name works in any letter case. |
-| `/ct end` | End the current run after confirmation. The card also has **End run** in its Run menu. |
-| `/ct pass`, `/ct partial [note]`, `/ct fail [note]`, `/ct skip [note]` | Record the result of the current step. Partial means it mostly works. |
+| `/ct end` | End the current run after confirmation. The card also has **End run** in its Menu. |
+| `/ct pass`, `/ct partial [note]`, `/ct fail [note]`, `/ct skip [note]` | Record the result of the current step. Partial means it mostly works. Point at a result button on the card to read what it means. |
 | `/ct undo` | Undo the last result. |
 | `/ct back`, `/ct next` | Move to the previous or next step. The card also has `<` and `>` buttons. |
 | `/ct export` | Show the results string. |
@@ -85,7 +122,7 @@ Open settings with `/ct settings`, or Esc, Options, AddOns, CheckThat.
 | Home | Current run (categories with their state, open the checklist, export results), Start a run (import a plan, pick a plan, pick categories, Start run), and Past runs. |
 | Plans | Remove a plan. |
 | Appearance | Size and opacity, position, Lock position, Reset position, and **Play result sounds** (on by default). |
-| Advanced | **Runs to keep**, **Keep the CT macro on the current step** (off by default; see [Macro that follows the step](docs/features.md#macro-that-follows-the-step)), **Check entry points after login** (off by default; see [Entry points](docs/features.md#entry-points)), and Debug (record debug information, show the debug report). |
+| Advanced | **Runs to keep**, **Keep the CT macro on the current step** (off by default; see [Macro that follows the step](docs/features.md#macro-that-follows-the-step)), **Run addon self-checks after login** (off by default; see [Entry points](docs/features.md#entry-points)), and Debug (record debug information, show the debug report). |
 | About | The command list and help. |
 | Profiles | The profile in use, and **Manage profiles**: choose, create, copy, reset, or delete a profile. Characters can share a profile or each use their own. Plans, runs, and the debug log stay the same across profiles. |
 
@@ -118,7 +155,9 @@ Chat names the profile at each login (`Profile in use: <name>.`) and at each swi
 - [Set up the tools](docs/setup.md): install the toolkit zip, Claude Code plugin, or checkout; Python, LuaJIT, `ct` on `PATH`, and your WoW folder.
 - [Which command proves what](docs/tools-guide.md): decision table, plain-language glossary, optional addons, and stable commands.
 - [Test your addon's Lua](docs/addon-tests.md): run fast unit tests in the fake client with `ct test`.
-- [Write a plan](docs/authoring-plans.md): plan format, checks, offline blocks, recordings, and compiling plans.
+- [Testing cookbook](docs/recipes.md): copy-pasteable `ct test` recipes for Era/Forever splits, async item loading, combat drivers, saved-variable migrations, chat filters, and CTProbe recordings.
+- [Write a plan](docs/authoring-plans.md): plan YAML cheat sheet, steps, checks, probes, categories, coverage, and compiling plans.
+- [Offline plan checks and recordings](docs/offline-and-recordings.md): `offline:` blocks, Lua hooks, recording real WoW API calls with CTProbe, and offline levels.
 - [Make your addon testable](docs/debug-logging.md): debug log patterns and guarded `CheckThat` calls (`Report`, `Entry`, `Commands`, `OnRun`).
 - [Collect evidence](docs/harvesting.md): `collect`, `status`, `report`, `show`, `browse`, `diff`, `trend`, `drift`, and `coverage`.
 - [Add CheckThat to an existing addon](docs/adopting.md): repository layout, CI recipes, and optional agent instructions.
@@ -146,11 +185,11 @@ make test      # build, luajit tests, python tests
 make check     # packaging and version checks
 make mutate    # on demand: mutate CheckThat/ and list changes the Lua tests miss (LIMIT=300, FILES='CheckThat/Core/*.lua')
 luajit tests/replay_plan.lua build/<plan>.ct   # play a compiled plan in the fake client
-.venv/bin/python tools/ct.py replay plans/<plan>.yaml --sv <fixture dir>   # judge log checks against saved variables, no game
-.venv/bin/python tools/ct.py offline plans/<plan>.yaml   # run a plan's offline block, no game; --client era|forever|both
-.venv/bin/python tools/ct.py replay-flow plans/<plan>.yaml   # play a plan on each client
-.venv/bin/python tools/ct.py lines plans/<plan>.yaml --addon-src <addon folder>   # check asserted log lines and facts in source
-.venv/bin/python tools/ct.py report --addon-src <addon folder> --plan plans/<plan>.yaml   # report with version and plan checks
+ct replay plans/<plan>.yaml --sv <fixture dir> # judge log checks against saved variables, no game
+ct offline plans/<plan>.yaml                   # run a plan's offline block, no game; --client era|forever|both
+ct replay-flow plans/<plan>.yaml               # play a plan on each client
+ct lines plans/<plan>.yaml --addon-src <addon folder>   # check asserted log lines and facts in source
+ct report --addon-src <addon folder> --plan plans/<plan>.yaml   # report with version and plan checks
 ```
 
 Requirements live in `openspec/`. Release steps are in [docs/publishing.md](docs/publishing.md).

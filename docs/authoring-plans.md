@@ -2,11 +2,23 @@
 
 A CheckThat plan is a YAML file that defines the in-game steps a tester runs in WoW, the evidence CheckThat verifies automatically, and an optional `offline:` block for fake-client checks. `ct compile` turns the YAML file into a `!CT1!` string that CheckThat imports in game.
 
-All commands below use `ct` ([Set up the tools](setup.md)).
+All commands below use `ct` ([Set up the tools](setup.md)). For `offline:` blocks, Lua hooks, and recording real WoW API calls with CTProbe, see [Offline plan checks and recordings](offline-and-recordings.md).
+
+## Quick YAML cheat sheet
+
+| Feature | YAML keys | Notes |
+| --- | --- | --- |
+| **Step actions** | `action: { kind: manual \| copy-slash \| wait-event, text, commands }` | `text` can be a string or a 2–6 item checklist (`manual`). Max 4 commands behind **Run**. |
+| **Step options** | `auto: true`, `timeout: 5..300`, `async: true`, `reload: after_action`, `screenshot: true`, `cleanup`, `clients`, `cases` | `async: true` checks once at run start; `cases` expands `{{var}}` templates. |
+| **Log check** | `kind: log`, `source`, `equals` \| `contains` \| `pattern`, `absent`, `count: { min \| max \| exactly }`, `scope: attempt \| session \| run`, `capture` | `capture: name` carries a matched value to `{name}` in later steps. |
+| **Ordered log check** | `kind: log-sequence`, `source`, `sequence: [{ contains \| equals \| pattern, within }]` | `within: 1..600` seconds requires `format: entries` timestamps. |
+| **Fact check** | `kind: fact`, `source: facts`, `addon`, `key`, `op`, `value`, `tolerance`, `which: last \| any \| all`, `count` | Operators: `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `between`, `approx`, `in`, `matches`, `contains`, `type`, `exists`, `missing`. |
+| **Game state probe** | `kind: state`, `probe`, `op`, `value` | Probes: `addon-loaded`, `global-value`, `frame-shown`, `money`, `bag-free-slots`, `item-count`, `frame-text`, `bind-location`, `in-combat`. |
+| **Entry call** | `call: { addon, entry, args }` | Works on `auto` and player-judged steps; records `[addon] entry.<name>=<result>`. |
 
 ## Minimal plan
 
-Here is a minimal two-step plan for the `HelloCT` starter addon (`examples/HelloCT/plans/hello.yaml`). It checks the addon version first, tests a live bag update second, and includes an `offline:` block at `level: 7`:
+Here is the two-step plan from the `HelloCT` starter addon (`examples/HelloCT/plans/hello.yaml`). It checks the addon version and resets the counter first, tests a live bag update second, and includes an `offline:` block at `level: 7`:
 
 ```yaml
 ct: 1
@@ -14,9 +26,8 @@ kind: plan
 addon: HelloCT
 title: HelloCT in-game test plan
 purpose: feature
-preamble: >-
-  Play any character on either client, out of combat. Install HelloCT beside
-  CheckThat. The first step checks the version; stop there if it fails.
+preamble: |-
+  Play any character on either client, out of combat. Install HelloCT beside CheckThat. The first step checks the version, because an older copy gives results that mean nothing, and sets the bag count to 0. Stop there if it fails.
 commands:
 - /hello
 logs:
@@ -40,8 +51,8 @@ sections:
     title: Check the HelloCT version
     action:
       kind: copy-slash
-      text: /hello
-    expect: Chat shows a line that starts with HelloCT. The card records the result by itself.
+      text: /hello reset
+    expect: 'Chat shows "HelloCT: 0 bag updates". The card records the result by itself. If the step fails, stop and copy HelloCT 0.1.0 into the game again.'
     verify:
     - assertions
     auto: true
@@ -54,6 +65,13 @@ sections:
       op: ge
       value: 100
       label: HelloCT is 0.1.0 or newer
+    - kind: fact
+      source: facts
+      addon: HelloCT
+      key: bags
+      op: eq
+      value: 0
+      label: The bag count starts again from 0
   - id: hello.bags
     title: Move an item in your bags, then count
     action:
@@ -61,7 +79,7 @@ sections:
       text: Open your bags and move any item to another slot. Then click Run.
       commands:
       - /hello
-    expect: Chat says "HelloCT:" and a count of 1 or more. The card records the result by itself.
+    expect: Chat says "HelloCT:" and a number of bag updates that is 1 or more. The card records the result by itself.
     verify:
     - assertions
     auto: true
@@ -235,7 +253,7 @@ commands: [/my, /myaddon]
 ```
 
 - Each prefix is one word after `/`, up to 8 prefixes. Listing `/my` allows `/my` and any subcommand like `/my debug on`.
-- `ct validate` and in-game import always reject `/run`, `/script`, `/dump`, `/console` (except `scriptErrors 0|1`), game debug tools (`/fstack`, `/etrace`, `/tinspect`, `/api`), `/macro`, `/logout`, `/quit`, and `/camp`. Plans for other addons also cannot list or use the slash commands CheckThat reserves for CheckThat, KeepThat, DontDoThat, or ClosestVendor. Any step command whose prefix is not listed fails `ct validate` with `list its prefix in commands`.
+- `ct validate` and in-game import always reject `/run`, `/script`, `/dump`, `/console` (except `scriptErrors 0|1`), game debug tools (`/fstack`, `/etrace`, `/tinspect`, `/api`), `/macro`, `/logout`, `/quit`, and `/camp`. Plans for other addons also cannot list or use slash commands reserved for CheckThat or its built-in addon profiles. Any step command whose prefix is not listed fails `ct validate` with `list its prefix in commands`.
 - In game, CheckThat offers a listed prefix as a **Run** button or in the `CT` macro only when WoW confirms your addon registered that `SLASH_<NAME>1` global, or when your addon declares its prefixes with `CheckThat.Commands("MyAddon", { "/my", "/myaddon" })` ([Make your addon testable](debug-logging.md#declare-slash-commands)). Commands owned by another addon or by Blizzard are never offered as buttons, though the tester can still type them.
 - The start screen lists which commands are offered and which are not, and `/ct log` prints `plan commands offered: ...; not offered: ...`.
 - `commands:` requires plan revision 2; `ct compile` writes `needs: 2` automatically.
@@ -289,156 +307,16 @@ Notes on `ct replay`:
 
 ## Check addon code offline
 
-A plan can include a top-level `offline:` block. `ct offline` loads your addon's TOC files in the fake WoW client and runs the scripted checks (needs LuaJIT):
+A plan can include a top-level `offline:` block that loads your addon's TOC files in the fake WoW client (`ct offline`), runs scripted steps or Lua hooks, and replays recorded Blizzard API answers from CTProbe (`ct recordings`). `ct compile` strips `offline:` before sending the plan to WoW.
 
-```sh
-ct offline plans/myaddon.yaml --addons . --client both
-ct offline plans/myaddon.yaml --addons . --client both -o build/offline.xml
-```
+See [Offline plan checks and recordings](offline-and-recordings.md) for the full guide:
 
-- **Where `--addons` points.** Pass `--addons .` when running from the folder that holds your addon folder. By default, `--addons` points to the folder above the CheckThat repository in a git checkout, or to the folder above your current working directory when running from an installed copy. Paths in `toc`, `tocs`, `hooks`, and `recordings` cannot escape `--addons` with `..`.
-- **Clients and builds.** Declare `tocs: { era: ..., forever: ... }` and pass `--client era`, `--client forever`, or `--client both` (`both` prefixes each case with `era:` or `forever:`). Without `--client`, `ct offline` runs `offline.toc` once. Pass `--build <build>` on a single-client run when several local census builds share an interface and you want to split the nil-read report by build.
-- **Output and exit codes.** `ct offline` prints JUnit XML (or writes it to `-o`), prints the nil-read report, and exits `0` on pass, `1` on a failed step, or `2` when the plan has no `offline:` block or cannot start.
-- **Compiled plans.** `ct compile` strips the `offline:` block completely, so WoW never receives it and editing it does not change the plan digest.
-- **Trust.** `ct offline` runs your addon's Lua with your user permissions. Only run it on addons and plans you trust.
+- [Check addon code offline](offline-and-recordings.md#check-addon-code-offline) — `tocs`, `level: 7`, `mocks`, `groups`, `reload`, `uncachedItems`, `character`, and `perCharacter`
+- [Lua hooks](offline-and-recordings.md#lua-hooks) — `hooks:` files and `ctx` helpers
+- [Record your own calls](offline-and-recordings.md#record-your-own-calls) — capturing real WoW API answers with CTProbe
+- [Offline block reference](offline-and-recordings.md#offline-block-reference) and [Older offline levels](offline-and-recordings.md#older-offline-levels)
 
-```yaml
-offline:
-  toc: MyAddon/MyAddon_Vanilla.toc
-  level: 7
-  tocs:
-    era: MyAddon/MyAddon_Vanilla.toc
-    forever: MyAddon/MyAddon_Camelot.toc
-  mocks:
-    C_Item.GetItemInfo:
-    - { args: [6948], returns: [Hearthstone] }
-    - { returns: [Other Item] }
-  steps:
-  - label: Name comes from the mock
-    call: { addon: MyAddon, entry: item_name, args: [6948] }
-    returns: [Hearthstone]
-  - { event: { name: BAG_UPDATE, args: [0] } }
-  - { mockCalls: { api: C_Item.GetItemInfo, count: 1 } }
-```
-
-Always declare `level: 7` on new offline blocks. At `level: 7`, an offline block can use:
-
-- **Real client API surfaces and widgets.** Only functions that exist on the target client are defined (for example, `GetItemInfo` is `nil` on Forever, which uses `C_Item.GetItemInfo`). Standard Lua aliases (`strsub`, `tinsert`, `mod`), degree trig functions, and Blizzard helpers (`Mixin`, `CreateFromMixins`, `CopyTable`, `tContains`, `strtrim`, `strjoin`, `tostringall`, `date`) work; at level 7 they and many more answer as the game's do ([What the fake client models](addon-tests.md#what-the-fake-client-models)). Core widget types expose only their real methods, and common templates (`BackdropTemplate`, `UIPanelButtonTemplate`, `UIPanelScrollFrameTemplate`, `UICheckButtonTemplate`, `UIDropDownMenuTemplate`, `GameTooltipTemplate`) include their mixin methods and child keys.
-- **Frames, helpers and game data (level 7).** Frames, events, combat, the clock and Blizzard's Lua helpers answer as the game's do, and the fake client has each client's measured values, enums, tables and named frames. The details are in [What the fake client models](addon-tests.md#what-the-fake-client-models); a hook step sees the same. Levels 5 and 6 keep the answers they had before level 7.
-- **Item data, characters and per-character saved variables (level 7).** `uncachedItems: [6948]` starts those items with no item data: `GetItemInfo` answers nothing for them until the data comes in, as in the game in the same frame after the code that asked: the fake client delivers before its clock moves (the next `wait` step or `ctx.advance`, or inside one after the timers of a frame and before the next frame). `GetItemInfo` fires `GET_ITEM_INFO_RECEIVED`, and `C_Item.RequestLoadItemDataByID` fires `ITEM_DATA_LOAD_RESULT`. `character: { name: Main, realm: Far Away }` sets who logs in (default `Tester` on `Realm`). `perCharacter` gives other characters' `SavedVariablesPerCharacter` values, keyed `Name-Realm`; a hook's `ctx.reload({ character = { name = "Alt" } })` logs in as that character, with the account variables carried over:
-
-  ```yaml
-  offline:
-    toc: MyAddon/MyAddon_Vanilla.toc
-    level: 7
-    uncachedItems: [6948]
-    savedVariables: { MyAddonDB: { shared: 1 }, MyAddonCharDB: { who: main } }
-    perCharacter: { Alt-Realm: { MyAddonCharDB: { who: alt } } }
-    hooks: MyAddon/tests/offline_hooks.lua
-    steps: [ { hook: switch_character } ]
-  ```
-- **Load order, `savedVariables`, `reload`, and `groups`.** Files load before `savedVariables` and login events (`ADDON_LOADED`, `VARIABLES_LOADED`, `PLAYER_LOGIN`, `PLAYER_ENTERING_WORLD`, `SPELLS_CHANGED`). Use `{ reload: true }` to test persistence across a reload, or replace `steps` with `groups` to give each test case its own fresh load, `savedVariables`, and mock overrides:
-
-  ```yaml
-  offline:
-    toc: MyAddon/MyAddon_Vanilla.toc
-    level: 7
-    mocks: { GetMoney: { returns: [0] } }
-    groups:
-    - label: Rich
-      mocks: { GetMoney: { returns: [100000] } }
-      savedVariables: { MyAddonDB: { warn: true } }
-      steps: [ { call: { addon: MyAddon, entry: can_buy }, returns: [true] } ]
-    - label: Poor
-      steps: [ { call: { addon: MyAddon, entry: can_buy }, returns: [false] } ]
-  ```
-
-- **Events, virtual clock, tooltips, mocks, and entry calls.** Fire real client events (`event`), advance `C_Timer` callbacks on a virtual clock (`wait`), check `GameTooltip` lines (`tooltip`), mock game APIs or replay in-game recordings (`mocks`, `recordings`), and call functions registered with `CheckThat.Entry` (`call`, checking `returns` or `throws`).
-- **Drift predictions (`predicts`) and spec coverage (`covers`).** Map plan step ids to offline step ids (for example `predicts: { my.step: [offline.1, offline.2.1] }`) so `ct drift` can compare offline predictions against real in-game runs ([Drift ledger](harvesting.md#drift-ledger)). If the plan uses `covers:`, pass `--specs <folder>` when your specs are not in the nearest `openspec/specs`.
-
-For exact rules and fake-client limits, see [Offline block reference](#offline-block-reference) below.
-
-### Lua hooks
-
-When YAML data steps are not enough—for example to inspect `ctx.ns`, toggle combat, call internal functions directly, or run custom assertions—add a `hooks:` file to `offline:` (path relative to `--addons`). `ct compile` strips `offline:`, so hook files never ship in plan strings.
-
-```yaml
-offline:
-  toc: MyAddon/MyAddon_Vanilla.toc
-  level: 7
-  hooks: MyAddon/tests/offline_hooks.lua
-  steps:
-  - { event: { name: BAG_UPDATE, args: [0] } }
-  - label: The bag handler counted the update
-    hook: bag_count
-    returns: [1]
-  - { hook: block_in_combat, throws: "in combat" }
-```
-
-```lua
--- MyAddon/tests/offline_hooks.lua
-return {
-    bag_count = function(ctx)
-        return ctx.ns.bagUpdates
-    end,
-    block_in_combat = function(ctx)
-        ctx.combat(true)
-        ctx.ns.DoProtectedWork()
-    end,
-}
-```
-
-A `hook` step calls `hooks[name](ctx, ...args)` and supports `args`, `returns`, and `throws` just like `call`. Hooks run with Lua's full standard library, while addon handlers triggered by `ctx.fire` or `ctx.advance` still run in the restricted WoW sandbox. Nil reads inside your hook file are excluded from the addon's nil-read report.
-
-See [The `ctx` reference](addon-tests.md#the-ctx-reference) for every field and helper on `ctx` (a plan hook can use every field except `ctx.run`). To write standalone Lua unit tests outside a plan using the same `ctx`, use `ct test` ([Test your addon's Lua](addon-tests.md)).
-
-### Record your own calls
-
-When your addon calls a WoW API that is not in the bundled recordings, capture real answers in game using **CTProbe** (a helper addon bundled with the CheckThat tools; not distributed on CurseForge or Wago).
-
-Run these steps from your addon repository (or the parent folder passed to `--addons`):
-
-1. **Install CTProbe.** Copy the `CTProbe` folder into your client's `Interface/AddOns/` folder and log in. Find `CTProbe` inside your CheckThat install:
-   - **Toolkit zip:** `<skills-dir>/ct-test-plan/ct/tools/ctprobe/CTProbe`
-   - **Claude Code plugin:** `~/.claude/plugins/cache/checkthat/checkthat/<version>/skills/plan/ct/tools/ctprobe/CTProbe`
-   - **CheckThat checkout:** `tools/ctprobe/CTProbe`
-2. **Record calls in game.** Type `/ctp record C_Item.GetItemNameByID(6948)` (one command per call). Chat confirms each recorded call.
-3. **Save.** Type `/reload` and log out so WoW writes `CTProbe.lua`.
-4. **Export to JSON.**
-
-   ```sh
-   ct recordings --src "<game folder>/_classic_era_/WTF/Account/<account>/SavedVariables/CTProbe.lua" -o MyAddon/recordings --merge
-   ```
-
-   `ct recordings` detects the client from the recorded build and writes `MyAddon/recordings/era.json` or `forever.json`. `--merge` preserves previously recorded calls. Check any `left out` lines in the output.
-5. **Reference in your plan or tests.** Set `recordings: MyAddon/recordings` in your `offline:` block (or pass `--recordings MyAddon/recordings` to `ct test`), and mock with `{ recording: "C_Item.GetItemNameByID(6948)" }`.
-
-For plans targeting both clients, record and export once on Era and once on Forever.
-
-- **Allowed calls:** The function's final name must start with `Get`, `Is`, `Has`, `Can`, `Num`, or `Unit` (excluding `GetQuestReward`). Arguments may be numbers, `true`, `false`, `nil`, quoted strings, or bare words. Nothing executes as arbitrary code.
-- **Excluded automatically:** Calls that raised errors, calls with a `nil` argument, calls on `player` or player party members, and personal values (character name, realm, GUID, money outside window scenes). Target an NPC instead of a player. Item links have character level, specialization, and unique ID stripped.
-- **Before sharing recordings:** Avoid personal names in arguments and review the exported JSON.
-
-For details on bundled recordings and contributing calls back to CheckThat, see [Maintain CheckThat](maintaining.md#bundled-recordings) and [Contribute a call the bundled recordings lack](maintaining.md#contribute-a-call-the-bundled-recordings-lack).
-
-### Offline block reference
-
-Detailed rules and fake-client limits for `offline:` blocks at the current level (7):
-
-- **Group step IDs and labels.** Without `groups`, `ct offline` names step N `offline.N`. With `groups`, step N of group G is named `offline.G.N` and labeled `<group label>: <step label>`. Use these exact IDs in `offline.predicts`. Each group starts from a fresh load with its own `savedVariables` (falling back to the block's), its own mock overrides, and zeroed mock call counts.
-- **Load order and saved variables.** `## SavedVariables` and `## SavedVariablesPerCharacter` are `nil` while your `.lua` files run (unless `## LoadSavedVariablesFirst: 1` is set), then populated from `savedVariables` before `ADDON_LOADED`, `VARIABLES_LOADED`, `PLAYER_LOGIN`, `PLAYER_ENTERING_WORLD` (`true, false`), and `SPELLS_CHANGED` fire. `IsLoggedIn()` is `false` until `PLAYER_LOGIN`. Register `CheckThat.Entry` callbacks at `PLAYER_LOGIN` (or add `## OptionalDeps: CheckThat` in your TOC). Naming a saved variable not declared in the TOC fails the load step. Because JSON object keys are strings, test numeric table keys across a `reload` step.
-- **Reload behavior and gotchas.** `{ reload: true }` fires `PLAYER_LEAVING_WORLD`, `ADDONS_UNLOADING` (`false`), and `PLAYER_LOGOUT`, serializes saved variables (keeping strings, numbers, booleans, and tables without functions or metatables), wipes addon globals/frames/entries, and reloads your addon fresh with `PLAYER_ENTERING_WORLD` (`false, true`). Mocks are re-installed and keep their call counts.
-  - Shared table references come back as separate tables after a reload.
-  - A self-reference (a table referring to itself or an enclosing table) is dropped during reload serialization.
-  - Reload runs in the same Lua process: `_G` and the standard library tables (`string`, `table`, `math`, `bit`, `coroutine`) are restored, so changes made elsewhere—such as to a metatable—can still leak across a reload.
-- **Events (`RegisterEvent` and `RegisterUnitEvent`).** `RegisterEvent` and `RegisterUnitEvent` raise if an event does not exist on the target client. `RegisterUnitEvent(event, unit, ...)` delivers the event only when its first argument matches a registered unit—for example, `RegisterUnitEvent(event, "player")` reaches your addon only when the first argument is `"player"`. An `event` step fails the load step before any file runs if the client lacks the event or if `args` has too few or too many values for a documented event (for example `{ event: { name: BAG_UPDATE, args: [0] } }`).
-- **Virtual clock (`wait`).** `GetTime()` starts at `1` and `time()` at `1764028800`; `time({ year = ... })` converts a date table. `{ wait: <seconds> }` advances both clocks and runs due `C_Timer.After`, `NewTimer`, and `NewTicker` callbacks in due-time order (then creation order). Timers created during a `wait` run in that same `wait` if they come due. `NewTimer` and `NewTicker` return a handle with `Cancel()` and `IsCancelled()`. A callback that raises fails the `wait` step, and more than 100,000 callbacks in one `wait` also fail the step (catching runaway 0-second timers). The clock carries forward across `reload` (while pending timers are cleared) and resets to `1` in each `group`. Below level 7, `OnUpdate` scripts do not run; at level 7 the clock moves in frames of 1/32 second and runs them ([What the fake client models](addon-tests.md#what-the-fake-client-models)).
-- **Mocks and the allow list.** From `level: 5`, you can mock any function on the target client's surface except core Lua functions (`loadstring`, `pcall`, `string.format`, `strsub`, and similar) and the fake client's frame, taint, combat, error, and timer primitives (`CreateFrame`, `hooksecurefunc`, `issecurevariable`, `InCombatLockdown`, `C_Timer.*`, and others). Below `level: 5`, only a closed built-in list of item, money, unit, vendor, trainer, and auction APIs can be mocked. Mocking a disallowed function fails the load step with `"mock <name> is not on the allow list"`, and a plan cannot extend the allow list. Mocking a function the target client lacks also fails the load step. Set `mockAfterLoad: true` to install mocks after files load (preserving file-scope `local f = f` captures). Table arguments match by value, and table returns are copied per call. Use `{ recording: "<call>" }` (not combined with `args` or `returns`) to replay recorded game answers. A group gives its own mocks to a fresh load; to change a mock's answers between the steps of one load, call `ctx.mock` in a hook step.
-- **Tooltip lines and hooks (`tooltip`).** `GameTooltip` tracks lines added with `AddLine`, `AddDoubleLine`, `SetText`, `ClearLines`, `NumLines`, and `SetOwner`. Check them with `{ tooltip: { lines: 3 } }`, `{ tooltip: { contains: "Sell price" } }`, or `{ tooltip: { line: 2, equals: "Title" } }` (matching left or right text on double lines). On Era, `GameTooltip:HookScript("OnTooltipSetItem", fn)` runs when `SetHyperlink` or `SetItemByID` sets an item; on Forever, registering `OnTooltipSetItem` raises and `TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, fn)` runs `fn(tooltip, data)` instead.
-- **Global taint limits.** Replacing a game global marks it insecure to `issecurevariable` permanently—even if you restore the original value later. Use `hooksecurefunc` to hook without tainting. Mocking a game global also taints it. Limits: globals are checked after every step and when `issecurevariable` is called, so replacing and restoring a global within a single step with no check in between goes unseen. Table fields remain secure, and protected calls do not raise `ADDON_ACTION_BLOCKED` offline; verify those in game.
-- **Script budget, hidden globals, Lua 5.1 scan, and TOC loading.** Event handlers and timer callbacks run under an instruction budget (1 per instruction, 20 per call, failing above 100,000,000 with `"script ran too long"`). `call:` steps, the load step, and slash handlers have no script budget. While addon code runs, `io`, `os`, `jit`, `ffi`, `require`, `package`, `loadfile`, and `dofile` are `nil`, and from level 5 so is `debug` (neither client's census has it). Before loading, CheckThat scans every file the TOC loads (including XML and libraries) for LuaJIT-only syntax that WoW's Lua 5.1 rejects (`goto`, `::label::`, `\x`/`\z`/`\u{}` escapes, `LL`/`ULL`/`i` suffixes, hex floats, binary literals, numeric underscores, nested `[[ ]]`). CheckThat loads `.lua` files and follows `.xml` `<Script>` and `<Include>` entries in order (skipping comments); XML frame templates and inline `<Script>` bodies do not execute.
-- **How a `hooks:` file fails.** A missing file, a file that fails to load or raises when run, a file that does not return a table of functions, a `hook:` step whose name is missing from that table, or a `hook:` step without `offline.hooks` all fail the load step before any addon file runs. The hooks file executes only after the other load checks pass.
-- **Nil-read report and `--build`.** CheckThat lists every global read as `nil` by your addon's own files (excluding `Libs/`, `Libraries/`, and your `hooks:` file). This report is advisory and never fails a run. When local census manifests (`tests/manifests/*.json`) match the interface, `ct offline` splits nil reads into present in that build's census, set by addon code, and absent from it. When several builds share an interface, names stay unclassified until you pass `--build <build>` (run with `--client era` or `--client forever` rather than `--client both`, because `--build` names one build).
+For standalone Lua unit tests outside a plan YAML, use `ct test` ([Test your addon's Lua](addon-tests.md)).
 
 ## Call an entry from a step
 
@@ -695,17 +573,3 @@ logs:
 ```
 
 With `auto: true`, the step passes automatically when your addon reports the fact after the step opens.
-
-## Older offline levels
-
-New plans always use `level: 7`. Older plans keep their declared `offline.level` so stricter fake-client checks do not break existing tests:
-
-| Level | What it adds |
-| --- | --- |
-| 1 (default when omitted) | Baseline fake client (`GetBuildInfo` returns `11507`, `issecurevariable` returns `false` for every name). `ct offline` prints a warning. |
-| 2 | Reads `## Interface:` from the TOC for `GetBuildInfo`; `issecurevariable` returns `true` for fake-client globals and `false` for addon globals. |
-| 3 | Real TOC load order, `savedVariables`, `reload` steps, and `groups`. |
-| 4 | Client event lists with payload validation, plus virtual clock and `wait` steps (`C_Timer`). |
-| 5 | Client API and widget surfaces, `tocs` (`--client`), `recordings`, `tooltip` steps and hook paths, Lua `hooks`, script-time budget, and broad API mocking. |
-| 6 | Persistent taint tracking for replaced or mocked game globals. |
-| 7 (current) | Frames, events, combat, addon metadata and clocks that answer as the game's do, the game's own Lua helpers, and the client's measured game data: values, strings, enums, the tables beyond `C_` and named frames. Dialogs (`StaticPopup_Show`), chat output, slash commands and message filters, attributes and state drivers, tooltip text regions, item data that loads later (`uncachedItems`), and other characters (`character`, `perCharacter`). |

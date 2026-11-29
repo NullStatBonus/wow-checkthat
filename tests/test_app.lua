@@ -100,7 +100,7 @@ test("a plan's own commands are offered only when the game says the addon under 
     App.CommandsCheck(plan, true)
     T.eq(App.MacroText(st1, plan), "/my debug on", "registered by the addon under test: offered")
     T.eq(App.MacroText(st2, plan), nil, "registered by another addon: never offered")
-    T.eq(App.CommandsNote(plan), "This plan may offer these commands: /my. Not offered, because the addon under test has not registered them: /oth.")
+    T.eq(App.CommandsNote(plan), "Run buttons: /my.\nNo Run button, as the addon has not registered them: /oth.")
     local logged = {}
     H.stub(App, "Log", function(m) logged[#logged + 1] = m end)
     T.ok(App.Start("MyAddon"))
@@ -416,7 +416,7 @@ test("PlanReads lists each log global and each value-reading probe once, sorted,
     T.same(App.PlanReads(p), { "DontDoThatDB", "KeepThatDB", "TipFrame", "ZetaVar" })
     T.same(App.PlanReads({ sections = {} }), {})
     T.eq(App.ReadsNote({ sections = {} }), nil, "a plan that reads nothing has no note")
-    T.eq(App.ReadsNote(p), "This plan reads these variables: DontDoThatDB, KeepThatDB, TipFrame, ZetaVar. A results string can include what they hold.")
+    T.eq(App.ReadsNote(p), "Reads: DontDoThatDB, KeepThatDB, TipFrame, ZetaVar. A results string can include what they hold.")
     for i = 1, 8 do p.logs["n" .. i] = { global = "Aaa" .. i, path = "x" } end
     local note = App.ReadsNote(p)
     T.ok(note:find("Aaa1, Aaa2, Aaa3, Aaa4, Aaa5, Aaa6, and 6 more.", 1, true), "six names, then a count: " .. note)
@@ -716,7 +716,7 @@ test("OpenRun shows an ended run, refuses another character's unfinished run", f
     App.OpenRun(live.runId); T.eq(App.Current().runId, live.runId, "opening the current run returns to it")
     env.UnitName = function() return "Other" end
     local r, err = App.OpenRun(live.runId)
-    T.ok(r == nil and err:find("another character"), err)
+    T.ok(r == nil and err:find("still open on " .. live.character, 1, true) and err:find("Log in on that character", 1, true), err)
     T.ok(App.OpenRun(ids[2]), "an ended run opens for anyone")
     local r2, err2 = App.OpenRun("nope")
     T.ok(r2 == nil and err2:find("no run"), err2)

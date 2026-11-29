@@ -52,7 +52,7 @@ test("smoke: the card says who checks the step and shows live checks and navigat
     T.ok(not card.checksHead.shown, "a manual step shows no checks heading and no banner")
     ns.App.Verdict("pass"); ns.App.Verdict("pass")        -- s1.1, s2.1 are manual
     ns.Card.Refresh()
-    T.ok(card.checksHead.shown and card.checksHead.text == "CheckThat checks", "checks heading: " .. tostring(card.checksHead.text))
+    T.ok(card.checksHead.shown and card.checksHead.text == "Automatic checks", "checks heading: " .. tostring(card.checksHead.text))
     T.ok(card.checks.text:find("Bag and bank hooks started"), "check label shown: " .. tostring(card.checks.text))
     T.ok(card.checks.text:find("ReadyCheck%-Waiting"), "waiting icon")
     KeepThatDB.global.log[#KeepThatDB.global.log + 1] = "[blizzard] hooked ContainerFrame"
@@ -80,16 +80,16 @@ test("smoke: importing a plan after a finished run restarts the flow", function(
     for _ = 1, 20 do ns.Card.Refresh(); if not select(3, ns.App.Current()) then break end; ns.App.Verdict("skip") end
     T.ok(select(3, ns.App.Current()) == nil, "first run is complete")
     ns.Card.Show(); ns.Card.Refresh()
-    -- results screen: Export and a Main window button
+    -- results screen: Export and a Start screen button
     local card = _G.CheckThatCard
-    T.ok(card.exportBtn.shown and card.mainBtn.shown, "Export results and Main window shown")
+    T.ok(card.exportBtn.shown and card.mainBtn.shown, "Export results and Start screen shown")
     local opened
     local realOpen = ns.Options.Open
     ns.Options.Open = function(page) opened = page end
     card.mainBtn.scripts.OnClick()
     ns.Options.Open = realOpen
-    T.eq(opened, nil, "Main window stays on the floating card, not the settings window")
-    T.ok(card.start.shown and card.importAgain.shown, "Main window shows the start screen with Start run and Import a plan")
+    T.eq(opened, nil, "Start screen stays on the floating card, not the settings window")
+    T.ok(card.start.shown and card.importAgain.shown, "Start screen shows the start screen with Start run and Import a plan")
     T.ok(not card.resume.shown and not card.exportBtn.shown, "a finished run has nothing to resume")
     ns.App.db.ui.pendingStart = nil; ns.Card.Refresh()
     T.ok(not _G.CheckThatCard.start.shown, "no Start button on the finished run")
@@ -187,10 +187,10 @@ test("smoke: a reload request on the last step tells the player to type /reload 
     ns.Card.Refresh()
     T.ok(_G.CheckThatCard.context.text:find("Type /reload now", 1, true), "the results screen asks for a reload")
     ns.App.db.ui.shareReload = nil; ns.Card.Refresh()
-    T.ok(not _G.CheckThatCard.context.text:find("/reload", 1, true), "and stops once the request is cleared")
+    T.ok(not _G.CheckThatCard.context.text:find("Type /reload now", 1, true), "and stops once the request is cleared")
     -- a request from another run, or a stale one from before a reload, is ignored
     ns.App.db.ui.shareReload = "some-other-run"; ns.Card.Refresh()
-    T.ok(not _G.CheckThatCard.context.text:find("/reload", 1, true))
+    T.ok(not _G.CheckThatCard.context.text:find("Type /reload now", 1, true))
     ns.App.Init(ns.App.db, ns.App.env)
     T.eq(ns.App.db.ui.shareReload, nil, "loading again clears a pending reload request")
 end)
@@ -226,7 +226,7 @@ test("smoke: an auto step passes by itself, shows its countdown and waits while 
     assert(ns.App.ImportPlan(assert(ns.Codec.Encode(p)))); ns.App.Start("KeepThat")
     ns.Card.Show()
     local card = _G.CheckThatCard
-    T.eq(card.checksHead.text, "CheckThat checks and records the result", "auto heading")
+    T.eq(card.checksHead.text, "Automatic checks (CheckThat records the result)", "auto heading")
     T.ok(card.checks.text:find("records the result in 30 s"), "countdown: " .. tostring(card.checks.text))
     T.ok(card.checks.text:find("|r\n\nCheckThat records the result in 30 s", 1, true), "a blank line above the countdown: " .. tostring(card.checks.text))
     T.eq(ns.Card.AutoSettle(), nil, "nothing recorded before the line")
@@ -237,7 +237,7 @@ test("smoke: an auto step passes by itself, shows its countdown and waits while 
     T.ok(card.title.text:find("Second"), "card shows the next step")
     T.ok(card.rows[2].body.text:find("CheckThat records the result when the checks below are met"), "wait-event wording: " .. tostring(card.rows[2].body.text))
     card.prevBtn.scripts.OnClick()
-    T.ok(card.recorded.text:find("recorded by CheckThat"), "settled step is marked: " .. tostring(card.recorded.text))
+    T.ok(card.recorded.text:find("(by CheckThat)", 1, true), "settled step is marked: " .. tostring(card.recorded.text))
     card.nextBtn.scripts.OnClick()
     -- a hidden card still settles an open auto step, from the loop it left running
     card:Hide()
@@ -308,7 +308,7 @@ test("smoke: after an automatic unverified result the card stops promising autom
     assert(ns.App.ImportPlan(assert(ns.Codec.Encode(p)))); ns.App.Start("KeepThat")
     ns.Card.Show()
     local card = _G.CheckThatCard
-    T.eq(card.checksHead.text, "CheckThat checks and records the result", "promise before the timeout")
+    T.eq(card.checksHead.text, "Automatic checks (CheckThat records the result)", "promise before the timeout")
     local realTime = ns.App.env.time
     ns.App.env.time = function() return (realTime and realTime() or 0) + 100 end
     ns.Card.AutoSettle()
@@ -316,7 +316,7 @@ test("smoke: after an automatic unverified result the card stops promising autom
     local run = select(1, ns.App.Current())
     T.eq(run.steps["t.1"].verdict, "unverified")
     ns.Card.Refresh()
-    T.eq(card.checksHead.text, "CheckThat checks", "no promise on the retry")
+    T.eq(card.checksHead.text, "Automatic checks", "no promise on the retry")
     T.ok(card.rows[2].body.text:find("press Pass"), "tells the player to press Pass: " .. tostring(card.rows[2].body.text))
     T.ok(not card.checks.text:find("records the result in"), "no countdown on the retry")
 end)
@@ -391,12 +391,12 @@ test("smoke: the Run button shows only with a step that has commands, and is hid
     s.Hide = nil
     rawset(_G, "RegisterStateDriver", realRegister); rawset(_G, "UnregisterStateDriver", realRelease)
 end)
-test("smoke: End run from the Run menu asks first, then closes the run and shows its results", function()
+test("smoke: End run from the card menu asks first, then closes the run and shows its results", function()
     ns.App.db.currentByChar = {}; ns.App.db.ui.pendingStart = nil
     local run = ns.App.Start("KeepThat")
     ns.Card.Show(); ns.Card.Refresh()
     local card = _G.CheckThatCard
-    T.ok(card.headBtn.shown, "the Run menu is on the title while a run is active")
+    T.ok(card.headBtn.shown, "the card menu is on the title while a run is active")
     ns.App.Verdict("skip"); ns.Card.Refresh()
     st.popup = nil
     card.headBtn.scripts.OnClick(card.headBtn) -- the stub client has no menu API: the click asks directly
@@ -411,9 +411,9 @@ test("smoke: End run from the Run menu asks first, then closes the run and shows
     T.ok(run2.endedAt, "confirmed: the run ended")
     ns.Card.Refresh()
     T.eq(card.title.text, "Run ended")
-    T.ok(card.exportBtn.shown and card.mainBtn.shown, "Export results and Main window stay")
+    T.ok(card.exportBtn.shown and card.mainBtn.shown, "Export results and Start screen stay")
     T.ok(not card.undo.shown and not card.prevBtn.shown and not card.resume.shown, "no Undo, back or Resume")
-    T.ok(not card.headBtn.shown, "no Run menu on an ended run")
+    T.ok(not card.headBtn.shown, "no card menu on an ended run")
     local lines = ns.Slash.Run("end", { endRun = function() error("must not ask") end })
     T.ok(lines[1]:find("already ended"), lines[1])
     T.ok(ns.Slash.Run("pass", { verdict = function(c, n) local _, err = ns.App.Verdict(c, n); return { err } end })[1]:find("has ended"))

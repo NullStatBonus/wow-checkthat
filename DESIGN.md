@@ -1,24 +1,33 @@
 # CheckThat presentation and interaction design
 
-CheckThat follows the shared presentation contract documented in KeepThat's `DESIGN.md` (v1). This file records how CheckThat applies it. **Shared** means a common design vocabulary, not shared SavedVariables or a required runtime library.
+This document defines CheckThat's visual, interaction, and help-text contract for in-game windows, the checklist card, settings pages, and slash commands.
 
 ## 1. Product principles
 
-1. **Explain each decision.** State the page purpose, settings scope and next action. Keep the text short.
-2. **Stay recognizably native.** Use Ace and Blizzard controls and tooltip chrome. Do not reskin the game.
-3. **Keep the interface compact.** The checklist card is small, movable and collapsible. It must not cover the thing under test.
-4. **Use color for meaning.** Name a result as well as coloring it. Amber means missing evidence, not an error.
+1. **Explain each decision.** State the page purpose, settings scope, and next action. Keep the text short.
+2. **Stay recognizably native.** Use Ace3 and Blizzard controls and tooltip chrome. Do not reskin the game.
+3. **Keep the interface compact.** The checklist card is small, movable, and collapsible. It must not cover the thing under test.
+4. **Use color for meaning.** Name a result as well as coloring it. Amber means missing evidence or a post-step cleanup reminder, not an error.
 5. **Preserve player choices.** Disabled controls keep their values. Switching profile copies nothing.
-6. **Never play for the player.** Every protected action is a player click or keypress.
+6. **Never play for the player.** Every protected action stays a real player click or keypress.
 7. **Remain independently installable.** Missing APIs and other addons give an explained fallback, not a Lua error.
 
 ### Help text: ASD-STE100
 
-Write help text as in KeepThat's `DESIGN.md`: one instruction per sentence, command verb first, at most 20 words per instruction, active voice, the same word for the same control, no contractions. Troubleshooting reads: **record, repeat the problem, show the report, press Ctrl+A then Ctrl+C, turn recording off.**
+Write player-facing help text using ASD-STE100 Simplified Technical English:
+
+- One instruction or fact per sentence.
+- Command verb first for instructions.
+- At most 20 words per sentence.
+- Active voice and simple tenses.
+- The exact same word for the same control everywhere.
+- No contractions, no Markdown, and no internal jargon.
+
+Standard troubleshooting wording: **Turn recording on. Repeat the problem. Open the report. Press Ctrl+A, then Ctrl+C to copy it. Turn recording off.**
 
 ## 2. Settings window
 
-AceConfig/AceGUI with a tree and a scrolling content pane.
+AceConfig/AceGUI with a tree navigation sidebar and a scrolling content pane.
 
 | Element | Decision |
 | --- | --- |
@@ -28,51 +37,73 @@ AceConfig/AceGUI with a tree and a scrolling content pane.
 | Sliders | 1.5 Ace control widths |
 | Action buttons | Standard width; longer labels 1.5 widths |
 | Booleans | Checkbox, full width |
-| Body text | Full width, neutral #DDDDDD, wrapped |
-| Secondary text | Grey #AAAAAA, small |
+| Body text | Full width, neutral `#DDDDDD`, wrapped |
+| Secondary text | Grey `#AAAAAA`, small |
 
-The same pages are registered in the game's Settings window.
+The same pages are registered in the game's Options > AddOns > CheckThat tree.
 
 ### Pages
 
 | Order | Page | Purpose |
 | --- | --- | --- |
-| 1 | Home | Current run with its categories, start a run with the categories to test, import a plan, export results |
-| 2 | Plans | Imported plans and removal |
-| 3 | Appearance | Card scale, background opacity, text opacity, lock, reset position |
-| 4 | Advanced | Runs to keep, the CT macro, the self-check, and debug recording and report |
-| 5 | About | Name, version, purpose and commands |
-| 6 | Profiles | The profile in use and the standard AceDBOptions-3.0 control, inline |
+| 1 | Home | Current run with its categories, open the checklist, export results; start a run (import, pick plan, pick categories, Start run); Past runs (open, export, delete) |
+| 2 | Plans | Imported plans (title, step count, ID) and removal |
+| 3 | Appearance | Card scale, background opacity, text opacity, position (Lock position, Reset position), and Play result sounds |
+| 4 | Advanced | Runs to keep (5–100, default 20), Keep the CT macro on the current step, Run addon self-checks after login, and Debug recording/report |
+| 5 | About | Name, version, purpose, key commands, and `/ct help` topics |
+| 6 | Profiles | Current profile and the standard AceDBOptions-3.0 control inline under **Manage profiles** |
 
 Every page works when opened directly (`/ct settings <page>`). Each page starts with a heading, a purpose of one or two short sentences, then sections per task.
 
 ### Scope
 
-Settings use the shared Default profile until the player chooses another on the Profiles page. It holds the standard AceDBOptions-3.0 control (choose, create, copy, reset, delete) under "Manage profiles", as DontDoThat does. Each login and each switch names the profile in chat. A switch, copy or reset keeps the debug switch. Plans, runs and the log are account-wide and never copied between profiles.
+Settings use the shared **Default** profile until the player chooses another on the Profiles page. Profiles holds the standard AceDBOptions-3.0 control (choose, create, copy, reset, delete) inline under **Manage profiles**. Each login prints `Profile in use: <name>.` and each profile switch prints `Profile changed. Profile in use: <name>.` in chat. A switch, copy, or reset preserves the debug recording switch so active troubleshooting is never interrupted. Plans, runs, **Runs to keep**, and the debug log are account-wide and never copied between profiles.
 
 ## 3. The checklist card
 
-- Importing a plan opens the window with the plan title, its step count and Start run. The import screen has a text box and a "Recent plans" dropdown (up to 8, newest first); choosing one needs no paste.
-- Layout, top to bottom: header (step number, collapse, close), a 3 unit progress bar filled by resolved steps, the step title (largest and heaviest text), a Setup line that folds (setup, preamble and section intro; it opens by itself the first time a step shows in a run), Do in a 62 unit label column as a sentence or one standard checkbox (UICheckButtonTemplate, 24 units) for each listed action, the step's commands in read-only boxes under Do with Run next to the first, a grey hint line (Reloaded, Print Screen, reload request), Expect as a sentence or one short line for each listed result, the checks list under a small heading, an amber evidence line only when evidence is missing, an "+ Add note" line that opens the note field, and a pinned row of Pass, Partial (mostly works), Fail, Skip and Undo (24 high; Reload joins the row only when a step asks for it). The secure button is labelled Run and sits inside the card beside the first command.
-- A step with required checks lists them under a small green heading, "CheckThat checks" ("CheckThat checks and records the result" on an auto step). The checks tick live with the stock ReadyCheck icons; on an auto step the list ends with the seconds left when the step has a timeout, and a settled step reads "Recorded: Pass (recorded by CheckThat)". A step without checks shows no heading and no banner: it is the player's step. The action checkboxes are the player's own record and never a result. < and > in the header move between steps; a finished step shows what was recorded with a Redo button.
-- After every result that moves the run on, the player's or CheckThat's, the card keeps the recorded step on screen and fades to the next step over 3 seconds (card alpha from 1 down to 0.4). It shows only the title, the result as one word in the title font and its color (Passed green, Partial amber, Failed red, Skipped grey), "Recorded by you" or "Recorded by CheckThat", and the note. A press ends the pause; a result press during it records nothing. No pause on an unverified result, or when the card is collapsed or hidden. `Card.ResultCue(verdict, by)` runs when a pause starts: the place for result sounds (#229).
-- Fonts are stock Blizzard: the title uses GameFontHighlightLarge two points larger with an outline (a font object made with CreateFont; game fonts have no bold weight), GameFontHighlight #DDDDDD (Do, Expect), GameFontHighlightSmall #AAAAAA (header, labels, hints, Setup and Add note). Amber means missing evidence only.
-- Collapsed, the card is a 280 wide strip with the step title and number. When the run is complete it shows passed, partial, failed and skipped counts, the plan handoff, Export results and Main window (the card start screen with Start run and Import a plan; there is no Reload here).
-- Default position right of center, 380 wide; draggable; the position is saved; Lock position stops dragging; Reset position restores it.
-- Fill is pure black at the chosen opacity; nothing is drawn at 0. Text opacity is separate.
-- **Tracker.** With two to eight categories the 3 unit bar becomes one segment per category in plan order. A caption under it names the overall result in words ("1 failed · 3 of 8 passed") and a **Categories** control opens a second movable window with one row per category (color, title, state in words, passed, failed and open counts; no overall count in its header; 14 rows, then the mouse wheel or page buttons). A click on a row offers add, go to first open step and rerun with a question. Segments show a tooltip and take no click. More than eight categories show one bar on the card. The window follows the card's opacity. Colors: blue for untested (the card's progress blue), yellow for partial or unverified (missing evidence, as elsewhere), red for failed, green for passed, grey for all skipped or not picked. The tracker follows the text opacity and draws nothing at zero.
-- One step at a time: Setup, Do (with copy boxes, one command per box), Expect, Next. Pass, Fail, Skip and Undo stay in fixed places. The note opens from "+ Add note" above them.
-- The secure Run button is its own top-level frame, created, changed and shown only out of combat. A state driver hides it for the whole of combat.
-- Evidence capture arms when the step appears, before the player acts.
+- **Start screen and import.** Importing a plan opens the card with the plan title, the step count for this game client, privacy/command notices on separate lines (`Reads: ...`, `Run buttons: ...`, `No Run button, as the addon has not registered them: ...`), category checkboxes (or **Choose categories** when there are more than 8 categories), and **Start run**. The import window has a paste box whose hint names the **Choose a plan** dropdown listing **CheckThat self-test (built-in)** first, followed by up to 8 recent plans newest first.
+- **Step layout (top to bottom):**
+  1. Header: CheckThat title, **Menu** button (Import..., End run..., Clear plan...; not called Run, which names only the command button), `<` / `>` step navigation, collapse (`-`/`+`), and close.
+  2. Progress bar (3 units high) filled by resolved steps, plus category segments and caption when a plan has 2–8 categories and a **Categories** button to open the Categories window.
+  3. Step title (largest and heaviest text; up to 2 lines expanded, 1 line collapsed with `...` and a full-title hover tooltip).
+  4. Optional amber cleanup reminder from the previous step (`First, after the last step: ...`).
+  5. Folding Setup line (setup, preamble at run start, and section intro; opens automatically on first visit). Blocked requirements stay visible outside it.
+  6. **Do** in a 62-unit label column as a sentence, or one standard checkbox (`UICheckButtonTemplate`, 24 units) per listed action (player's own checklist; ticks never record a result).
+  7. Command copy boxes (up to 4 read-only boxes) under **Do**, with the secure **Run** button anchored beside the first command.
+  8. Grey hint line (Reloaded, Print Screen, reload request, or macro-too-long notice).
+  9. **Expect** as a sentence or one short line per listed result.
+  10. Required checks under a small green heading: **Automatic checks** (or **Automatic checks (CheckThat records the result)** on an `auto` step). A check judged at the result shows `(checked when the step gets its result)`. Live checks use stock ReadyCheck icons; an `auto` step with a timeout shows seconds remaining. Steps without checks show no heading.
+  11. Amber evidence line only when evidence is missing (`Unverified: <reason in plain words>...`; a debug-log hint names the addon under test; an unknown reason says `check /ct log for details`), or amber error-detection warning when nothing can detect Lua errors.
+  12. `+ Add note` link that opens the per-attempt note field.
+  13. Pinned verdict row (24 units high): **Pass**, **Partial**, **Fail**, **Skip**, and **Undo**. Each result button has a one-sentence `GameTooltip` on hover that says what the result means (optional key bindings under Key Bindings > AddOns > CheckThat, unbound by default).
+- **Finished step view.** Navigating back to a finished step shows what was recorded (and whether CheckThat recorded it automatically or at run start), plus a **Redo this step** button (except for inapplicable steps).
+- **Result pause and cues.** After every result that advances the run (while the card is shown and expanded, and not unverified), the card holds the step title, the result as one large colored word (`Passed` green, `Partial` amber, `Failed` red, `Skipped` grey), `"Recorded by you"` or `"Recorded by CheckThat"`, any note, and any post-step `Then:` cleanup in amber, fading from alpha `1.0` to `0.4` over 3 seconds before showing the next step. Clicking `<`/`>` ends the pause; a verdict press during the pause advances without judging the next step. `Card.ResultCue(verdict, by)` plays a distinct bundled sound (`tick`, `chime-up`, `chime-down`, `attention`, `finish`) on the SFX channel—including while the card is hidden or collapsed—controlled by **Play result sounds** (`card.sound`, on by default).
+- **Fonts.** Stock Blizzard fonts: the title uses `GameFontHighlightLarge` 2 points larger with an outline (via `CreateFont`, falling back to `GameFontHighlightLarge` if unavailable), `GameFontHighlight` (`#DDDDDD`) for Do and Expect, and `GameFontHighlightSmall` (`#AAAAAA`) for headers, labels, hints, Setup, and Add note.
+- **Collapsed and completed states.** Collapsed, the card is a 280-wide strip showing the step title. When a run ends or completes, the card shows passed, partial, failed, and skipped counts, handoff text, **Export results**, and **Start screen** (or **Import a plan** after Clear plan). The text leads with `/reload` or log out to save the run.
+- **Window chrome and opacity.** Default position right of center, 380 wide, draggable, position saved; **Lock position** disables dragging and **Reset position** restores it. Background fill is pure black at the chosen opacity; nothing (no fill, border, or texture) is drawn at `0`. Text opacity is independent and applies to card text and tracker graphics.
+- **Tracker and Categories window.** With 2–8 categories, the 3-unit bar splits into one segment per category in plan order, showing green/yellow/red portions side by side over a dim-blue (untested) or grey track, with hover tooltips only (no click). Above 8 categories, the card shows a single overall bar. Clicking **Categories** (or `/ct tracker`) opens a movable secondary window (14 rows per page, mouse wheel and `<`/`>` paging, expandable `+`/`-` step rows, row action menu, remembers open state and position across `/reload`). Colors: blue = untested / in progress, yellow = partial or unverified, red = failed, green = passed, grey = all skipped or not picked.
+- **Combat safety.** The secure **Run** button is its own top-level frame anchored to `UIParent`, created and updated only out of combat, with a `[combat] hide; show` state driver while a step has allowed commands. Evidence capture arms when the step appears, before the player acts.
 
 ## 4. Commands and diagnostics
 
-The common vocabulary: `settings [page]`, `help [topic]`, `status [topic]`, `get`, `set`, `debug on|off`, `log`, `log clear`. CheckThat adds the runner commands (`import`, `start`, `pass`, `partial`, `fail`, `skip`, `undo`, `back`, `next`, `export`, `macro`, `reload`, `categories`, `run`, `rerun`, `selftest`).
+All commands work under `/ct` and `/checkthat`:
 
-UI and commands share validators in `Core/Settings.lua`. Unknown keys, bad values and surplus input are rejected without writes. CheckThat's public keys are `card.scale`, `card.background-opacity`, `card.text-opacity` and `card.locked`. The report lists every saved setting, the run status, failures and the recorded lines.
+- **Core settings & diagnostics:** `settings [page]`, `help [topic]`, `status [topic]`, `get <key>`, `set <key> <value>`, `debug on|off`, `log`, `log clear`, `version`.
+- **Runner & categories:** `import`, `start <addon>`, `end`, `pass`, `partial [note]`, `fail [note]`, `skip [note]`, `undo`, `back`, `next`, `export`, `macro`, `reload`, `categories`, `tracker`, `run <category or step id>`, `rerun <category or failed>`.
+- **Developer/internal commands:** `macrorun <step id>`, `fact`, `selftest facts|error`, `sound <name>`, `census`.
 
-## 5. Reuse boundaries and validation
+UI and commands share validators in `CheckThat/Core/Settings.lua`. Unknown keys, bad values, and surplus input are rejected without writes. Public setting keys are:
 
-Adopt the shared terms and contracts locally. Record intentional differences with their reason: CheckThat has no Move/Done/Cancel transaction (the card is dragged and locked) and no previews or demo, because it has nothing to preview.
+- `card.scale` (`50`–`200`)
+- `card.background-opacity` (`0`–`100`)
+- `card.text-opacity` (`0`–`100`)
+- `card.locked` (`on` or `off`)
+- `card.sound` (`on` or `off`)
 
-Validation: `make test`, `make check` and strict OpenSpec validation. `test_smoke` loads the whole TOC with the real Ace libraries; `test_options` validates the tree with AceConfig. These do not replace checks on a client: see `docs/test-plan.md`.
+The debug report (`/ct log`) prints every saved setting, the active profile, stored run/plan counts, saved-data revision, active run status, plan reads/commands, error/blocked counts, failures, and recorded debug lines.
+
+## 5. Intentional choices and validation
+
+- **Direct drag-and-lock.** The card is dragged directly and locked via **Lock position**, rather than using a separate Move/Done/Cancel edit mode.
+- **No preview/demo mode.** Importing the built-in self-test (**CheckThat self-test (built-in)** in `/ct import`) lets players inspect and try the real checklist safely.
+- **Automated validation.** `make test`, `make check`, and strict OpenSpec validation. `tests/test_smoke.lua` loads the whole TOC with the real Ace3 libraries; `tests/test_options.lua` validates the settings tree with AceConfig; `tests/test_combat.lua` exercises protected-frame rules; `tests/test_locale.lua` enforces localization rules; `tests/test_readme.lua` verifies the README command list. Live client checks are listed in [docs/test-plan.md](docs/test-plan.md).
