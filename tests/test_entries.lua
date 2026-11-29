@@ -1329,4 +1329,353 @@ test("the strict levels hide the debug library from addon code, and a hook still
     end), "returned [table, nil]")
 end)
 
+
+-- Level 7, group B (#287, #302, #303, #304, #305, #306): the game's dialogs, chat, drivers, item data, tooltip text and characters.
+local CAMELOT_TOC, LIFE_TOC = "tests/fixtures/MockAddon/MockAddon_Camelot.toc", "tests/fixtures/MockAddon/Life.toc"
+-- One hook step with more of the spec (uncachedItems, character, savedVariables, mocks).
+local function hookWith(spec, fn)
+    local s = { toc = HOOK_TOC, level = 7, steps = { { hook = "t" } } }
+    for k, v in pairs(spec) do s[k] = v end
+    local r = Runner.run(s, { hooks = { t = fn } })
+    return r.steps[1].ok, tostring(r.steps[1].detail), r
+end
+
+test("level 7: StaticPopup_Show gives a dialog frame, its buttons run OnAccept and OnCancel, and level 6 keeps the stub", function()
+    local function popup(ctx)
+        local log = {}
+        StaticPopupDialogs.CT_ASK = { text = "Sell %s for %d?", button1 = "Yes", button2 = "No",
+            OnShow = function(self, data) log[#log + 1] = "show " .. tostring(data) end,
+            OnAccept = function(self, data, data2) log[#log + 1] = "accept " .. tostring(data) .. " " .. tostring(data2) end,
+            OnCancel = function(self, data, reason) log[#log + 1] = "cancel " .. tostring(data) .. " " .. tostring(reason) end,
+            OnHide = function(self, data) log[#log + 1] = "hide " .. tostring(data) end }
+        local d = StaticPopup_Show("CT_ASK", "Linen", 5, "d1")
+        if not d then return "nil" end
+        d.data2 = "two"
+        local first = table.concat({ d:GetName(), d.which, d.data, d.Text:GetText(), tostring(d:IsShown()), tostring(StaticPopup1Button1:IsShown()),
+            tostring(StaticPopup1Button3:IsShown()), tostring(StaticPopup_FindVisible("CT_ASK") == d), tostring((StaticPopup_Visible("CT_ASK"))) }, ",")
+        StaticPopup1Button1:Click()
+        local after = tostring(d:IsShown())
+        StaticPopup_Show("CT_ASK", "Wool", 1, "d2")
+        StaticPopup1Button2:Click()
+        StaticPopupDialogs.CT_KEEP = { text = "", button1 = "Keep", OnAccept = function() return true end }
+        local k = StaticPopup_Show("CT_KEEP", "plain text")
+        StaticPopup1Button1:Click()
+        local raised = select(2, pcall(StaticPopup_Show, "CT_NOPE"))
+        return first, after, table.concat(log, "|"), k:GetName() .. "=" .. k.Text:GetText() .. "=" .. tostring(k:IsShown()), tostring(raised):match("Dialog CT_NOPE does not exist") ~= nil
+    end
+    T.eq(returned(7, popup), "returned [StaticPopup1,CT_ASK,d1,Sell Linen for 5?,true,true,false,true,StaticPopup1, false, "
+        .. "show d1|accept d1 two|hide d1|show d2|cancel d2 clicked|hide d2, StaticPopup1=plain text=true, true]")
+    T.eq(returned(6, popup), "returned [nil]", "level 6: StaticPopup_Show stores the dialog and returns nil")
+end)
+
+test("level 7: exclusive, reuse, four slots, Hide, Escape and a timeout on the virtual clock, also in combat", function()
+    local function rules(ctx)
+        local log = {}
+        local function dlg(extra)
+            local t = { text = "x", button1 = "OK", OnCancel = function(self, data, reason) log[#log + 1] = tostring(data) .. ":" .. tostring(reason) end }
+            for k, v in pairs(extra or {}) do t[k] = v end
+            return t
+        end
+        StaticPopupDialogs.CT_EX1 = dlg({ exclusive = true })
+        StaticPopupDialogs.CT_EX2 = dlg({ exclusive = true })
+        StaticPopupDialogs.CT_MULTI = dlg({ multiple = true, hideOnEscape = true })
+        StaticPopupDialogs.CT_TIMED = dlg({ timeout = 2 })
+        StaticPopup_Show("CT_EX1", nil, nil, "a")
+        StaticPopup_Show("CT_EX2", nil, nil, "b") -- cancels the shown exclusive one
+        local again = StaticPopup_Show("CT_EX2", nil, nil, "c") -- exclusive cancels it first, so the first frame is free again
+        local m1, m2 = StaticPopup_Show("CT_MULTI", nil, nil, 1), StaticPopup_Show("CT_MULTI", nil, nil, 2)
+        local full = StaticPopup_Show("CT_TIMED", nil, nil, "t") -- the fourth frame
+        local none = StaticPopup_Show("CT_EX1", nil, nil, "e") -- cancels CT_EX2 (exclusive), then takes its frame
+        StaticPopupDialogs.CT_FIFTH = dlg()
+        StaticPopup_Show("CT_FIFTH", nil, nil, "f") -- no frame left: OnCancel(nil, data), nil
+        local fifth = StaticPopup_FindVisible("CT_FIFTH")
+        StaticPopup_Hide("CT_MULTI", 2)
+        local hid = tostring(m2:IsShown()) .. "/" .. tostring(m1:IsShown()) .. "/" .. tostring(StaticPopup_FindVisible("CT_MULTI", 1) == m1)
+        local esc = StaticPopup_EscapePressed()
+        ctx.combat(true)
+        ctx.advance(1); local before = tostring(full:IsShown())
+        ctx.advance(1.5)
+        return table.concat(log, ","), again:GetName(), none and none:GetName(), tostring(fifth), hid, esc, before, tostring(full:IsShown())
+    end
+    T.eq(returned(7, rules), "returned [a:override,b:override,c:override,f:nil,1:clicked,t:timeout, StaticPopup1, StaticPopup1, nil, false/true/true, 1, true, false]")
+end)
+
+test("level 7: Escape runs a dialog's OnEscape on Forever and its OnCancel on Era", function()
+    local function esc(ctx)
+        local seen
+        StaticPopupDialogs.CT_ESC = { text = "x", hideOnEscape = true,
+            OnEscape = function(_, _, why) seen = "escape " .. why end, OnCancel = function(_, _, why) seen = "cancel " .. why end }
+        StaticPopup_Show("CT_ESC")
+        StaticPopup_EscapePressed()
+        return seen
+    end
+    T.eq(returned(7, esc), "returned [cancel clicked]")
+    T.eq(returned(7, esc, CAMELOT_TOC), "returned [escape clicked]")
+end)
+
+test("level 7: print and AddMessage reach ctx.said, ctx.slash runs a command, SendChatMessage is recorded, filters run; level 6 has none", function()
+    local function chat(ctx)
+        local hooked = {}
+        hooksecurefunc(DEFAULT_CHAT_FRAME, "AddMessage", function(_, text) hooked[#hooked + 1] = text end)
+        print("a", 1, nil)
+        DEFAULT_CHAT_FRAME:AddMessage("|cffff0000red|r", 1, 0, 0)
+        local got
+        SLASH_CTMOCK1, SLASH_CTMOCK2 = "/ctmock", "/ctm"
+        SlashCmdList.CTMOCK = function(msg, box) got = msg .. "|" .. tostring(box == ChatFrame1EditBox) end
+        ctx.slash("/CTM   hello there  ")
+        local unknown = select(2, pcall(ctx.slash, "/nobody here"))
+        SendChatMessage("hi", "SAY")
+        C_ChatInfo.SendChatMessage("psst", "WHISPER", nil, "Friend")
+        local drop = function(_, _, msg) return msg == "spam" end
+        ChatFrame_AddMessageEventFilter("CHAT_MSG_SYSTEM", drop)
+        ChatFrame_AddMessageEventFilter("CHAT_MSG_SYSTEM", drop) -- the same function once
+        ChatFrame_AddMessageEventFilter("CHAT_MSG_SYSTEM", function(_, _, msg, ...) if msg == "old" then return false, "new", ... end end)
+        local args = {}
+        for i = 1, ctx.client == "forever" and 17 or 16 do args[i] = "" end
+        args[15] = false -- arg16 set skips the message (ChatFrameOverrides)
+        ctx.fire("CHAT_MSG_SYSTEM", "spam", unpack(args))
+        ctx.fire("CHAT_MSG_SYSTEM", "old", unpack(args))
+        ctx.fire("CHAT_MSG_SYSTEM", "plain", unpack(args))
+        local sent = ctx.sent()
+        return table.concat(ctx.said(), ","), table.concat(hooked, ","), got, tostring(unknown):match("no addon owns /nobody") ~= nil,
+            sent[1].message .. ":" .. sent[1].chatType, sent[2].target, DEFAULT_CHAT_FRAME == ChatFrame1
+    end
+    T.eq(returned(7, chat), "returned [a 1 nil,|cffff0000red|r,new,plain, a 1 nil,|cffff0000red|r,new,plain, hello there|true, true, hi:SAY, Friend, true]")
+    T.eq(returned(7, chat, CAMELOT_TOC), "returned [a 1 nil,|cffff0000red|r,new,plain, a 1 nil,|cffff0000red|r,new,plain, hello there|true, true, hi:SAY, Friend, true]")
+    T.eq(returned(6, function(ctx)
+        return select(2, pcall(ctx.said)):match("needs offline level 7") ~= nil, rawget(_G, "ChatFrame1") == nil
+    end), "returned [true, true]", "level 6: no ChatFrame1 and no ctx.said")
+end)
+
+test("level 7: SetAttribute runs OnAttributeChanged, and state and attribute drivers follow combat and modifiers on the manager's frames", function()
+    local function drivers(ctx)
+        local log = {}
+        local f = CreateFrame("Frame", "CTDriven", UIParent, "SecureHandlerStateTemplate")
+        f:SetScript("OnAttributeChanged", function(_, name, value) log[#log + 1] = name .. "=" .. tostring(value) end)
+        f:SetAttribute("Foo", 1); f:SetAttribute("foo", 1)
+        local foo = f:GetAttribute("FOO")
+        local mods = {}
+        local m = CreateFrame("Frame"); m:RegisterEvent("MODIFIER_STATE_CHANGED")
+        m:SetScript("OnEvent", function(_, _, key, down) mods[#mods + 1] = key .. down end)
+        RegisterStateDriver(f, "visibility", "[combat] hide; show")
+        RegisterAttributeDriver(f, "mode", "[mod:shift/ctrl] 1; [stealth] stealth; 2")
+        RegisterStateDriver(f, "page", "[nocombat,nomod] calm; busy")
+        local at0 = table.concat({ tostring(f:IsShown()), tostring(f:GetAttribute("mode")), type(f:GetAttribute("mode")), f:GetAttribute("state-page") }, "/")
+        ctx.combat(true)
+        local sameFrame = tostring(f:IsShown()) -- the manager resolves on its next frame
+        ctx.advance(1 / 32)
+        local inCombat = tostring(f:IsShown()) .. "/" .. f:GetAttribute("state-page") .. "/" .. tostring(f:GetAttribute("statehidden"))
+        ctx.combat(false); ctx.advance(1 / 32)
+        ctx.modifier("shift", true); ctx.modifier("shift", true)
+        local shiftNow = IsShiftKeyDown()
+        ctx.advance(1 / 32)
+        local shifted = tostring(f:GetAttribute("mode"))
+        ctx.modifier("shift", false); ctx.advance(1 / 32)
+        f:Hide() -- a script hides it; the visibility driver shows it again within 0.2 seconds
+        ctx.advance(0.25)
+        local reshown = tostring(f:IsShown())
+        UnregisterStateDriver(f, "page")
+        ctx.combat(true); ctx.advance(1 / 32)
+        local kept = f:GetAttribute("state-page")
+        return #log, foo, at0, sameFrame, inCombat, shiftNow, shifted, table.concat(mods, ","), reshown, kept, SecureCmdOptionParse("[unknown] a; b")
+    end
+    local got = returned(7, drivers)
+    T.ok(got:find("^returned %[%d+, 1, true/2/number/calm, true, false/busy/true, true, 1, LSHIFT1,LSHIFT0, true, calm, b%]$"), got)
+    T.eq(returned(6, function(ctx)
+        local f = CreateFrame("Frame")
+        local changed = 0
+        f:SetScript("OnAttributeChanged", function() changed = changed + 1 end)
+        f:SetAttribute("x", 1)
+        RegisterStateDriver(f, "visibility", "[combat] hide; show")
+        ctx.combat(true)
+        return changed, f:IsShown()
+    end), "returned [0, false]", "level 6: no OnAttributeChanged, and the driver hides the frame at once")
+end)
+
+test("level 7: OnAttributeChanged gets the lower-case name on every SetAttribute, and a protected frame still refuses it in combat", function()
+    T.eq(returned(7, function(ctx)
+        local f = CreateFrame("Frame", nil, UIParent, "SecureFrameTemplate")
+        local names = {}
+        f:SetScript("OnAttributeChanged", function(_, name) names[#names + 1] = name end)
+        f:SetAttribute("Type", "macro"); f:SetAttribute("type", "macro")
+        ctx.combat(true)
+        local ok = pcall(f.SetAttribute, f, "type", "spell")
+        return table.concat(names, ","), ok, f:GetAttribute("TYPE")
+    end), "returned [type,type, false, macro]")
+end)
+
+test("level 7: an uncached item answers nothing until the next advance, then its events fire and Item:ContinueOnItemLoad calls back", function()
+    local ok, detail = hookWith({ uncachedItems = { 6948 }, mocks = { GetItemInfo = { returns = { "Hearthstone", "|Hitem:6948|h[Hearthstone]|h" } } } }, function(ctx)
+        local seen = {}
+        local f = CreateFrame("Frame")
+        f:RegisterEvent("GET_ITEM_INFO_RECEIVED"); f:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+        f:SetScript("OnEvent", function(_, ev, id, success) seen[#seen + 1] = ev .. ":" .. id .. ":" .. tostring(success) end)
+        local first = tostring((GetItemInfo(6948))) .. "/" .. tostring(C_Item.IsItemDataCachedByID(6948))
+        local item = Item:CreateFromItemID(6948)
+        local calls = {}
+        item:ContinueOnItemLoad(function(...) calls[#calls + 1] = select("#", ...) end)
+        local cancel = Item:CreateFromItemID(6948):ContinueWithCancelOnItemLoad(function() calls[#calls + 1] = "cancelled ran" end)
+        local cancelled = cancel()
+        local sync = #calls
+        local other = Item:CreateFromItemID(25)
+        other:ContinueOnItemLoad(function() calls[#calls + 1] = "cached" end) -- has data: still not at once
+        local before = #calls
+        ctx.advance(0)
+        local after = table.concat({ tostring((GetItemInfo(6948))), tostring(item:IsItemDataCached()), tostring(item:GetItemName()), tostring(cancel()) }, "/")
+        local raised = select(2, pcall(item.ContinueOnItemLoad, item, "not a function"))
+        return first, cancelled, sync, before, table.concat(seen, ","), table.concat(calls, ","), after, tostring(raised):match("Usage") ~= nil, ctx.mockCalls("GetItemInfo")
+    end)
+    T.ok(ok, detail)
+    T.eq(detail, "returned [nil/false, true, 0, 0, GET_ITEM_INFO_RECEIVED:6948:true,ITEM_DATA_LOAD_RESULT:6948:true,ITEM_DATA_LOAD_RESULT:25:true, 0,cached, Hearthstone/true/Hearthstone/false, true, 2]")
+    -- Forever: the callback gets (id, success), and C_Item.GetItemInfo is gated as well
+    ok, detail = hookWith({ toc = CAMELOT_TOC, uncachedItems = { 6948 }, mocks = { ["C_Item.GetItemInfo"] = { returns = { "Hearthstone" } } } }, function(ctx)
+        local got
+        Item:CreateFromItemID(6948):ContinueOnItemLoad(function(...) got = table.concat({ tostring((...)), tostring(select(2, ...)) }, ",") end)
+        local first = tostring((C_Item.GetItemInfo(6948)))
+        ctx.advance(0)
+        return first, got, (C_Item.GetItemInfo(6948))
+    end)
+    T.ok(ok, detail); T.eq(detail, "returned [nil, 6948,true, Hearthstone]")
+end)
+
+test("level 7: item data that came in stays across a reload, and uncachedItems needs level 7 and a list of ids", function()
+    local ok, detail = hookWith({ uncachedItems = { 7, 8 }, mocks = { GetItemInfo = { returns = { "Seven" } } } }, function(ctx)
+        GetItemInfo(7); ctx.advance(0); ctx.reload()
+        return (GetItemInfo(7)), (GetItemInfo(8))
+    end)
+    T.ok(ok, detail); T.eq(detail, "returned [Seven, nil]", "7 came in before the reload; 8 still has no data")
+    local r = Runner.run({ toc = HOOK_TOC, level = 6, uncachedItems = { 7 }, steps = {} })
+    T.ok(not r.ok and r.steps[1].detail:find("uncachedItems needs offline level 7", 1, true), tostring(r.steps[1].detail))
+    r = Runner.run({ toc = HOOK_TOC, level = 7, uncachedItems = { "7" }, steps = {} })
+    T.ok(not r.ok and r.steps[1].detail:find("uncachedItems is a list of item ids", 1, true), tostring(r.steps[1].detail))
+end)
+
+test("level 7: tooltip lines fill TextLeftN and TextRightN, ClearLines hides them, GetItem answers, OnTooltipCleared runs", function()
+    local function tip(ctx)
+        local cleared = 0
+        GameTooltip:HookScript("OnTooltipCleared", function() cleared = cleared + 1 end)
+        GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+        GameTooltip:SetText("Title", 1, 1, 1)
+        GameTooltip:AddLine("plain")
+        GameTooltip:AddDoubleLine("L", "R", 0, 1, 0, 1, 0, 0)
+        GameTooltip:Show()
+        local r, g, b = GameTooltipTextLeft2:GetTextColor()
+        local rr = select(1, GameTooltipTextRight3:GetTextColor())
+        local lines = table.concat({ GameTooltip:NumLines(), GameTooltipTextLeft1:GetText(), GameTooltipTextLeft2:GetText(), GameTooltipTextLeft3:GetText(),
+            GameTooltipTextRight3:GetText(), "[" .. GameTooltipTextRight2:GetText() .. "]", tostring(GameTooltipTextRight2:IsShown()), r .. "," .. g .. "," .. b, rr,
+            tostring(GameTooltip.TextLeft1 == GameTooltipTextLeft1) }, "/")
+        GameTooltip:ClearLines()
+        local cl = table.concat({ GameTooltip:NumLines(), tostring(GameTooltipTextLeft1:IsShown()), GameTooltipTextLeft1:GetText() }, "/")
+        GameTooltip:SetItemByID(6948)
+        local name, link = GameTooltip:GetItem()
+        GameTooltip:Hide()
+        local gone = tostring((GameTooltip:GetItem())) .. "/" .. GameTooltip:NumLines()
+        local scan = CreateFrame("GameTooltip", "CTScanTip", UIParent, "GameTooltipTemplate")
+        scan:SetOwner(UIParent, "ANCHOR_NONE")
+        for i = 1, 10 do scan:AddLine("line " .. i) end
+        return lines, cl, name, link, gone, CTScanTipTextLeft10:GetText(), cleared
+    end
+    local mocks = { GetItemInfo = { returns = { "Hearthstone", "|Hitem:6948|h[Hearthstone]|h" } } }
+    local ok, detail = hookWith({ mocks = mocks }, tip)
+    T.ok(ok, detail)
+    T.eq(detail, "returned [3/Title/plain/L/R/[]/false/1,0.82,0/1/true, 0/false/Title, Hearthstone, |Hitem:6948|h[Hearthstone]|h, nil/0, line 10, 5]")
+    T.eq(returned(7, function() return rawget(_G, "GameTooltipTextLeft3") == nil, GameTooltipTextLeft2 ~= nil end, CAMELOT_TOC), "returned [true, true]",
+        "Forever's template has two pairs; the third comes with a third line")
+    T.eq(returned(6, function()
+        local n = 0
+        GameTooltip:SetScript("OnTooltipCleared", function() n = n + 1 end)
+        GameTooltip:SetText("x"); GameTooltip:ClearLines()
+        return n, rawget(_G, "GameTooltipTextLeft1") == nil
+    end), "returned [0, true]", "level 6: no text regions and no OnTooltipCleared")
+end)
+
+test("level 7: a second character on reload gets its own per-character saved variables and shares the account ones", function()
+    local seen = {}
+    local ok, detail = hookWith({ toc = LIFE_TOC, savedVariables = { MockLifeDB = { from = "account" }, MockLifeChar = { who = "main", logins = 0 } },
+        perCharacter = { ["Alt-Realm"] = { MockLifeChar = { who = "alt", logins = 0 } } } }, function(ctx)
+        seen[#seen + 1] = table.concat({ UnitName("player"), GetRealmName(), MockLifeChar.who, MockLifeDB.from }, "/")
+        MockLifeDB.from = "changed"
+        ctx.reload({ character = { name = "Alt" } })
+        seen[#seen + 1] = table.concat({ UnitName("player"), GetRealmName(), MockLifeChar.who, MockLifeDB.from, MockLifeDB.logout }, "/")
+        MockLifeChar.who = "alt2"
+        ctx.reload({ character = { name = "Third", realm = "Other Realm" } })
+        seen[#seen + 1] = table.concat({ UnitName("player"), GetRealmName(), GetNormalizedRealmName(), tostring(MockLifeChar.who), MockLifeChar.logins }, "/")
+        ctx.reload({ character = { name = "Alt", realm = "Realm" } })
+        seen[#seen + 1] = MockLifeChar.who
+        ctx.reload({ character = { name = "Tester", realm = "Realm" } })
+        seen[#seen + 1] = MockLifeChar.who
+    end)
+    T.ok(ok, detail)
+    same(seen, { "Tester/Realm/main/account", "Alt/Realm/alt/changed/1", "Third/Other Realm/OtherRealm/nil/1", "alt2", "main" })
+    ok, detail = hookWith({ toc = LIFE_TOC, character = { name = "Main", realm = "Far Away" } }, function() return UnitName("player"), GetRealmName(), (UnitFullName("player")) end)
+    T.ok(ok, detail); T.eq(detail, "returned [Main, Far Away, Main]")
+    local r = Runner.run({ toc = LIFE_TOC, level = 7, perCharacter = { ["Alt-Realm"] = { MockLifeDB = {} } }, steps = {} })
+    T.ok(r.steps[1].detail:find("perCharacter names MockLifeDB, which the TOC does not declare as SavedVariablesPerCharacter", 1, true), r.steps[1].detail)
+    r = Runner.run({ toc = LIFE_TOC, level = 6, character = { name = "Main" }, steps = {} })
+    T.ok(r.steps[1].detail:find("character needs offline level 7", 1, true), r.steps[1].detail)
+    T.ok(select(2, hookAt(6, function(ctx) ctx.reload({ character = { name = "Alt" } }) end, LIFE_TOC)):find("needs offline level 7", 1, true))
+end)
+
+
+test("level 7: ChatFrame1 is not counted as the addon's frame, and its registration is real", function()
+    local function args(ctx) local a = {}; for i = 1, ctx.client == "forever" and 17 or 16 do a[i] = "" end; a[15] = false; return a end
+    local function chat(ctx)
+        local a = args(ctx)
+        local n0 = ctx.fire("CHAT_MSG_WHISPER", "hi", unpack(a))
+        local f = CreateFrame("Frame"); f:RegisterEvent("CHAT_MSG_WHISPER"); f:SetScript("OnEvent", function() end)
+        local n1 = ctx.fire("CHAT_MSG_WHISPER", "again", unpack(a))
+        local reg = ChatFrame1:IsEventRegistered("CHAT_MSG_SYSTEM")
+        ChatFrame1:UnregisterEvent("CHAT_MSG_SYSTEM")
+        ctx.fire("CHAT_MSG_SYSTEM", "unheard", unpack(a))
+        local after = ChatFrame1:IsEventRegistered("CHAT_MSG_SYSTEM")
+        ChatFrame1:UnregisterAllEvents()
+        ctx.fire("CHAT_MSG_WHISPER", "gone", unpack(a))
+        return n0, n1, reg, after, table.concat(ctx.said(), ","), ChatFrame1:IsEventRegistered("CHAT_MSG_ADDON")
+    end
+    T.eq(returned(7, chat), "returned [0, 1, true, false, hi,again, false]")
+    T.eq(returned(7, chat, CAMELOT_TOC), "returned [0, 1, true, false, hi,again, false]")
+    local a = {}; for i = 1, 16 do a[i] = "" end; a[15] = false
+    local r = Runner.run({ toc = HOOK_TOC, level = 7, steps = { { event = { name = "CHAT_MSG_WHISPER", args = { "hi", unpack(a) } } } } })
+    T.ok(not r.ok and r.steps[1].detail:find("no frame registered CHAT_MSG_WHISPER", 1, true), tostring(r.steps[1].detail))
+end)
+
+test("level 7: a dialog has GameDialogMixin's getters, Forever's GetExtraButton too", function()
+    local function getters()
+        StaticPopupDialogs.CT_GET = { text = "x", button1 = "OK" }
+        local d = StaticPopup_Show("CT_GET")
+        d:GetEditBox():SetText("typed")
+        local text = d:GetEditBoxText()
+        d:Hide()
+        return d:GetButton1() == StaticPopup1Button1, d:GetButton4() == StaticPopup1Button4, d:GetButtons()[2] == StaticPopup1Button2,
+            d:GetButton(5), d:GetEditBox() == StaticPopup1EditBox, text, d:GetEditBoxText(), d:GetTextFontString() == d.Text,
+            rawget(d, "GetExtraButton") and d:GetExtraButton() == StaticPopup1ExtraButton
+    end
+    T.eq(returned(7, getters), "returned [true, true, true, nil, true, typed, , true, nil]")
+    T.eq(returned(7, getters, CAMELOT_TOC), "returned [true, true, true, nil, true, typed, , true, true]")
+end)
+
+test("level 7: ContinueOnItemLoad on an item with no id raises the client's Usage error", function()
+    local function bad()
+        local e1 = select(2, pcall(function() Item:CreateFromItemLink("garbage"):ContinueOnItemLoad(function() end) end))
+        local e2 = select(2, pcall(function() Item:CreateFromItemID(5):ContinueWithCancelOnItemLoad(7) end))
+        return tostring(e1):match("Usage: .*"), tostring(e2):match("Usage: .*")
+    end
+    T.eq(returned(7, bad), "returned [Usage: NonEmptyItem:ContinueOnLoad(callbackFunction), Usage: NonEmptyItem:ContinueOnLoad(callbackFunction)]")
+    T.eq(returned(7, bad, CAMELOT_TOC), "returned [Usage: NonEmptyItem:ContinueOnItemLoad(callbackFunction) invalid itemLink: <garbage>, "
+        .. "Usage: NonEmptyItem:ContinueWithCancelOnItemLoad(callbackFunction): invalid callbackFunction]")
+end)
+
+test("level 7: item data asked for inside an advance comes in at the next frame of that advance", function()
+    local ok, detail = hookWith({ uncachedItems = { 6948 }, mocks = { GetItemInfo = { returns = { "Hearthstone" } } } }, function(ctx)
+        local got, eventAt
+        local f = CreateFrame("Frame"); f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+        f:SetScript("OnEvent", function() eventAt = GetTime() end)
+        C_Timer.After(0.1, function() got = tostring((GetItemInfo(6948))) end)
+        C_Timer.After(0.5, function() got = got .. "/" .. tostring((GetItemInfo(6948))) end)
+        ctx.advance(1)
+        return got, eventAt > 1.1 and eventAt < 1.2
+    end)
+    T.ok(ok, detail); T.eq(detail, "returned [nil/Hearthstone, true]")
+end)
+
 finish()

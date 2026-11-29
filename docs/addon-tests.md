@@ -101,7 +101,7 @@ Put test files in `<addon>/tests/` (or the folder you pass to `--tests`) named `
 
 ### Test options: saved variables, mocks, combat, and clients
 
-The optional second argument to `ct.test` accepts `savedVariables`, `mocks`, `clients`, and `checkThat`:
+The optional second argument to `ct.test` accepts `savedVariables`, `mocks`, `clients`, `checkThat`, `uncachedItems`, `character`, and `perCharacter`:
 
 ```lua
 local ct = ...
@@ -127,6 +127,21 @@ end)
 ```
 
 - **`savedVariables` and `mocks`** use the same shape as an offline block ([Check addon code offline](authoring-plans.md#check-addon-code-offline)). Mocks are installed before your addon loads. A `{ recording = "..." }` mock reads bundled recordings plus your own folder when you pass `--recordings DIR`.
+- **`uncachedItems`, `character` and `perCharacter`** use the same shape as an offline block ([Item data, characters and per-character saved variables](authoring-plans.md#check-addon-code-offline)): item ids that start with no item data, who logs in first, and the `SavedVariablesPerCharacter` values of other characters, keyed `Name-Realm`:
+
+```lua
+ct.test("each character keeps its own list", {
+    savedVariables = { MyAddonDB = { shared = 1 }, MyAddonCharDB = { who = "main" } },
+    perCharacter = { ["Alt-Realm"] = { MyAddonCharDB = { who = "alt" } } },
+}, function(ctx)
+    MyAddonDB.shared = 2
+    ctx.reload({ character = { name = "Alt" } })
+    ctx.eq(UnitName("player"), "Alt", "logged in as the alt")
+    ctx.eq(MyAddonCharDB.who, "alt", "the alt's own list")
+    ctx.eq(MyAddonDB.shared, 2, "account data carried over")
+end)
+```
+
 - **`clients`** restricts a test to specific clients (for example `clients = { "forever" }`). On other clients the test is left out silently. If every test is left out on all running clients, `ct test` exits `2`.
 - **`ct.client` and `ct.interface`** tell you which client (`"era"` or `"forever"`) and TOC interface number the file is running against. Read them at file scope when mocks or recordings differ by client—mocking a function that the running client does not have fails the load:
 
@@ -218,11 +233,15 @@ Exit codes:
 | `ctx.combat(on)` | Enters (`true`) or leaves (`false`) combat, as the fake client models it. At level 7 entering fires PLAYER_REGEN_DISABLED, then `InCombatLockdown()` turns true; leaving turns it false, then fires PLAYER_REGEN_ENABLED. No event fires when the state does not change. Raises when a handler raises, after the state changed. |
 | `ctx.advance(seconds)` | Moves the clock and runs the timers that come due. At level 7 it also runs `OnUpdate` once a frame ([What the fake client models](#what-the-fake-client-models)). Returns how many timers ran; raises when a timer or an `OnUpdate` script raises. |
 | `ctx.mockCalls(api)` | Number of times the mock for `api` has been called in this test or group. |
+| `ctx.said()` | Level 7. The lines added to the chat so far, in order, with color codes kept: `print`, `DEFAULT_CHAT_FRAME:AddMessage`, and the `CHAT_MSG_` events your message filters let through. Returns a copy. |
+| `ctx.slash(line)` | Level 7. Types a slash command, such as `ctx.slash("/hello  count")`, as the chat box does: the command matches a `SLASH_<NAME><n>` global in any case, and the handler gets the rest of the line trimmed (`"count"`) and `ChatFrame1EditBox`. It runs as addon code. Raises when no addon owns the command or the handler raises. Chat types (`/s`), emotes and Blizzard's own commands are not modeled. |
+| `ctx.sent()` | Level 7. The `SendChatMessage` and `C_ChatInfo.SendChatMessage` calls so far, each `{ message, chatType, language, target }`. Nothing is sent, so no chat event comes back. |
+| `ctx.modifier(key, down)` | Level 7. Presses (`true`) or lets go (`false`) `"shift"`, `"ctrl"` or `"alt"`: `IsShiftKeyDown` and the others answer it, `MODIFIER_STATE_CHANGED` fires (`"LSHIFT"`, `1` or `0`), and state drivers update on the next frame. |
 | `ctx.eq(got, want, what)` | Raises `what: expected want, got got` when `got ~= want`. The error starts with your test file and line number. |
 | `ctx.same(got, want, what)` | Deep-compares tables (including cyclic tables) and raises with the first differing path, such as `t.a.b: expected 2, got 1`. |
 | `ctx.ok(value, what)` | Raises `what: expected a true value, got value` when `value` is `false` or `nil`. |
 | `ctx.raises(fn, text, what)` | Calls `fn` and raises unless `fn` raises an error containing plain `text` (or any error when `text` is `nil`). Returns the error string. |
-| `ctx.reload()` | Simulates `/reload`: fires logout events, serializes saved variables, and reloads your addon fresh. `ctx.ns` points to the new namespace afterward. Raises if a handler raises. |
+| `ctx.reload(options)` | Simulates `/reload`: fires logout events, serializes saved variables, and reloads your addon fresh. `ctx.ns` points to the new namespace afterward. Raises if a handler raises. At level 7, `ctx.reload({ character = { name = "Alt", realm = "Realm" } })` logs in as another character: account saved variables carry over, per-character ones are kept for the old character and come from the new one's store (`perCharacter`, or nothing). The realm defaults to the current one. |
 | `ctx.entry(name, ...)` | Calls an entry your addon registered under its own name with `CheckThat.Entry`, running as addon code, and returns its values. Returns `nil` when no such entry exists. Raises if the entry raises or during combat. |
 | `ctx.reports()` | Returns a list of `[addon] key=value` strings recorded by `CheckThat.Report` in the current load. |
 | `ctx.run(event, info)` | `ct test` only. `"start"` opens a run of a plan for your addon; `"end"` ends it, firing your `CheckThat.OnRun` callback, updating `CheckThat.ActiveRun`, and turning `CheckThat.Report` on or off. `info` may set `plan` (default `"Test plan"`), `digest`, `runId`, `addon` (default yours), and `reason` for `"end"` (`"ended"`, `"replaced"`, or `"deleted"`). Starting a run while one is open ends the first with `"replaced"`. An open run survives `ctx.reload()`, firing `"start"` again when your addon registers. Raises if `OnRun` raises, if `"end"` is called with no open run, or if called from an offline plan hook. |
@@ -235,6 +254,13 @@ Exit codes:
 - **Clock and combat.** `ctx.advance` moves the clock in frames of 1/32 second: the timers due run first, then `OnUpdate` of every visible frame, so `ctx.advance(1)` is 32 frames. `ctx.combat(true)` fires `PLAYER_REGEN_DISABLED` before `InCombatLockdown()` turns true, and `ctx.combat(false)` fires `PLAYER_REGEN_ENABLED` after it turns false. `GetTimePreciseSec`, `debugprofilestop` and `date` follow the virtual clock; `date` reads it in UTC.
 - **Blizzard's Lua helpers.** `wipe`, `strsplit`, `strtrim`, `strjoin`, `CopyTable`, `tContains`, `tInvert`, `Clamp`, `Round`, `GenerateClosure`, `CreateColor` and the others work as Blizzard's source and the wiki say. `securecall` calls the function; an error goes to the error handler, and the fake client's own handler raises it again, so the test fails with it.
 - **Measured game data.** Each client's values and text (`WOW_PROJECT_ID`, `ERR_NOT_IN_COMBAT`), every enum (`Enum.GameRule.RPRuleset` is 214 on Forever and nil on Era), tables such as `SOUNDKIT` and `RAID_CLASS_COLORS`, and named frames such as `Minimap` and `ChatFrame1`, as the census measured them. A function inside such a table, and `C_GameRules.IsGameRuleActive`, returns nothing unless your test mocks it. The text is the English client's.
+- **Dialogs.** `StaticPopup_Show(which, text1, text2, data)` returns the frame `StaticPopup1` to `StaticPopup4` with `which`, `data` and its text, runs `OnShow`, and returns nil with all four in use (after `OnCancel(nil, data)`). `StaticPopup1Button1:Click()` runs `OnAccept(self, data, data2)` and `StaticPopup1Button2:Click()` runs `OnCancel(self, data, "clicked")`; the dialog hides unless the handler returns true. `StaticPopup_Hide`, `StaticPopup_FindVisible`, `StaticPopup_Visible` and `StaticPopup_EscapePressed` (`hideOnEscape`; `OnEscape` on Forever) work, `exclusive` and reuse of the same `which` cancel with `"override"`, and a `timeout` runs out on the virtual clock with `"timeout"`. Dialogs are not protected, so they show and answer in combat. A dialog has `GetButton1` to `GetButton4`, `GetButton`, `GetButtons`, `GetEditBox` (`StaticPopup1EditBox`; only its text is kept, and it is cleared when the dialog hides), `GetEditBoxText` and `GetTextFontString`, and on Forever `GetExtraButton`.
+- **Chat and slash commands.** `DEFAULT_CHAT_FRAME` is `ChatFrame1`; `print` goes through it, so a hook on its `AddMessage` sees `print` output. `ChatFrame1` registers the client's `CHAT_MSG_` events (`IsEventRegistered`, `UnregisterEvent` and `UnregisterAllEvents` work on it), gets the ones you fire and runs the message filters (`ChatFrame_AddMessageEventFilter`): a filter that returns true hides the message, one that returns `false, newText, ...` changes it. Read the chat with `ctx.said()`, type a command with `ctx.slash`, and read `SendChatMessage` calls with `ctx.sent()`.
+- **Attributes and state drivers.** `SetAttribute` runs `OnAttributeChanged(self, name, value)` on every call, with the name in lower case (attribute names ignore case). `RegisterStateDriver`, `RegisterAttributeDriver`, `UnregisterStateDriver` and `UnregisterAttributeDriver` read `[combat]`, `[nocombat]`, `[mod]`, `[mod:shift/ctrl]` and `[nomod]`; any other conditional is false. As in the game, a driver resolves when it is registered, then on the next frame after a combat or modifier change and every 0.2 seconds, so call `ctx.advance` after `ctx.combat`. A `visibility` driver shows or hides the frame and sets `statehidden`; another state sets `state-<name>`. Secure handlers (`SecureHandlerWrapScript`) and the restricted environment are not modeled.
+- **Tooltip text.** A named tooltip, `GameTooltip` or your own `CreateFrame("GameTooltip", "MyScanTip", UIParent, "GameTooltipTemplate")`, fills `<name>TextLeftN` and `<name>TextRightN` as lines are added: `GetText`, `GetTextColor` and `IsShown` answer. `NumLines` counts them, `ClearLines` hides them, and `GetItem` answers the name and link after `SetItemByID` or `SetHyperlink`. `OnTooltipCleared` runs on `ClearLines`, `SetOwner`, `SetText`, the `Set*` item calls and `Hide`.
+- **Blizzard's frames do not count as yours.** `ctx.fire` returns, and an event step counts, only the frames your addon made: a `CHAT_MSG_` event that only `ChatFrame1` registered returns 0 and fails an event step with "no frame registered".
+- **Item data that loads later.** With `uncachedItems`, `GetItemInfo` and `C_Item.GetItemInfo` answer nothing for those ids and ask for the data; at the next frame of the virtual clock (the start of the next `ctx.advance`, even `ctx.advance(0)`, or the next 1/32-second frame inside one) `GET_ITEM_INFO_RECEIVED` and `ITEM_DATA_LOAD_RESULT` fire and the item answers, so a timer or `OnUpdate` that asks during `ctx.advance(1)` sees the data a frame later. `ContinueOnItemLoad` on an item with no item id raises the client's `Usage:` error. `C_Item.IsItemDataCachedByID`, `C_Item.RequestLoadItemDataByID`, `Item:CreateFromItemID`, `ContinueOnItemLoad` and `ContinueWithCancelOnItemLoad` work as Blizzard's `ObjectAPI/Item.lua` does: the callback never runs at once, not even for an item with data.
+- **Characters.** `UnitName("player")`, `GetRealmName`, `GetNormalizedRealmName` and `UnitFullName` follow `character` and `ctx.reload({ character = ... })`.
 - **Addon metadata and hidden libraries.** `C_AddOns.GetAddOnMetadata` reads your TOC's `Title`, `Notes`, `Author`, `Version` and `X-` fields, and `C_AddOns.IsAddOnLoaded` knows your addon and CheckThat. `debug`, `io`, `os` and `require` are nil in your addon's code; your test function still has them.
 
 What is measured, read from Blizzard's source, or taken from the wiki is in [contracts](contracts.md). An offline block in a plan keeps the level it declares ([Older offline levels](authoring-plans.md#older-offline-levels)).
