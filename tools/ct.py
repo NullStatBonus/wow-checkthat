@@ -1394,6 +1394,11 @@ def replay_flow(plan, hooks=None, requirements=None):
 def literal_run(pat):
     """The longest run of plain characters a Lua pattern must contain, or "". A character before *, ? or - may be absent. ^ is an
     anchor only first and $ only last; elsewhere they are plain characters."""
+    return max(literal_runs(pat) or [""], key=len)
+
+
+def literal_runs(pat):
+    """Every run of plain characters a Lua pattern must contain, in order and not empty (#344). See literal_run."""
     runs, cur, i, n = [], "", 0, len(pat)
     def end():
         nonlocal cur
@@ -1418,7 +1423,9 @@ def literal_run(pat):
                 j += 2 if pat[j] == "%" else 1
             i = min(j, n - 1) + 1
             lit = None
-        elif c in "().":
+        elif c in "()":  # a capture's bounds take no quantifier
+            i += 1; end(); continue
+        elif c == ".":
             i += 1; lit = None
         else:
             lit = c; i += 1
@@ -1432,12 +1439,13 @@ def literal_run(pat):
         if q == "+":
             i += 1; end()
     end()
-    return max(runs, key=len)
+    return [r for r in runs if r]
 
 
-def asserted_lines(plan):
+def asserted_lines(plan, runs=False):
     """[(step id, label, text to find in the addon source)] for each required log line and fact key a plan asserts. CheckThat's own
-    lines ([ct] ...) are skipped; a fact is the addon's own when it names another addon than CheckThat."""
+    lines ([ct] ...) are skipped; a fact is the addon's own when it names another addon than CheckThat. With runs, each item also
+    holds (pattern, its literal runs) for a pattern, else None."""
     out = []
     logs = plan.get("logs") or {}
     names = plan_captures(plan)
@@ -1457,12 +1465,16 @@ def asserted_lines(plan):
                 own = (logs.get(a.get("source")) or {}).get("global") == "CheckThatDB"
                 items = (a.get("sequence") or [a]) if a.get("kind") in ("log", "log-sequence") else []
                 for it in items:
-                    text = unfilled(it.get("equals") or it.get("contains") or "") or (literal_run(unfilled(it["pattern"], True)) if it.get("pattern") else "")
+                    text = unfilled(it.get("equals") or it.get("contains") or "")
+                    pat = None
+                    if not text and it.get("pattern"):
+                        parts = literal_runs(unfilled(it["pattern"], True))
+                        text, pat = max(parts or [""], key=len), (it["pattern"], parts)
                     if text.startswith("[ct] ") and own:
                         continue
-                    out.append((st["id"], a.get("label") or text, text))
+                    out.append((st["id"], a.get("label") or text, text) + ((pat,) if runs else ()))
                 if a.get("kind") == "fact" and a.get("key") and a.get("addon") != "CheckThat":
-                    out.append((st["id"], a.get("label") or a["key"], a["key"]))
+                    out.append((st["id"], a.get("label") or a["key"], a["key"]) + ((None,) if runs else ()))
     return out
 
 
@@ -1597,10 +1609,83 @@ def format_match(text, toks, values=(), starts=None):
                 dp[i + 1][p + 1] = k + 1
     return max(dp[L]) >= FORMAT_VALUE_LITERAL_MIN
 
-def lines_check(plan, src):
+def run_end(run, toks, pos, starts):
+    """The first token after the earliest place at or after token pos where toks can print run, or None. A conversion prints any text,
+    or a whole value (starts is value_starts(run, the file's values)) for a %s or %q. At least one character, and half the run, must be
+    the token list's own literal text or such a value."""
+    n, L = len(toks), len(run)
+    conv = lambda t: t is None or t is STR_CONV
+    dp = [{} for _ in range(L + 1)]  # characters read -> {next token: (proven characters, literal characters)}
+    def put(i, p, v):
+        if dp[i].get(p, (-1, -1)) < v:
+            dp[i][p] = v
+    for p in range(pos, n + 1):
+        put(0, p, (0, 0))
+    for i in range(L + 1):
+        for p in range(pos, n):  # a conversion may also print nothing
+            if p in dp[i] and conv(toks[p]):
+                put(i, p + 1, dp[i][p])
+        if i == L:
+            break
+        for p, (s, l) in list(dp[i].items()):
+            if p >= n:
+                continue
+            t = toks[p]
+            if conv(t):
+                put(i + 1, p, (s, l))
+                if t is STR_CONV:
+                    for ln in starts.get(i, ()):
+                        if i + ln <= L:
+                            put(i + ln, p + 1, (s + ln, l))
+            elif t == run[i]:
+                put(i + 1, p + 1, (s + 1, l + 1))
+    ok = [p for p, (s, l) in dp[L].items() if l >= 1 and 2 * s >= L]
+    return min(ok) if ok else None
+
+def runs_in_order(runs, units):
+    """True when one unit holds every run in order. A unit is (source line, its tokens or None, the file's quoted values): the line
+    is tried as plain text first, then, when it holds a format conversion, as tokens (see run_end)."""
+    for line, toks, values in units:
+        i = 0
+        for r in runs:
+            j = line.find(r, i)
+            if j < 0:
+                break
+            i = j + len(r)
+        else:
+            return True
+        if toks is None:
+            continue
+        p = 0
+        for r in runs:
+            p = run_end(r, toks, p, value_starts(r, values))
+            if p is None:
+                break
+        else:
+            return True
+    return False
+
+def line_tokens(line):
+    """A source line as format tokens (see format_tokens), or None when it holds no conversion."""
+    if not FORMAT_CONV.search(line.replace("%%", "")):
+        return None
+    toks, last = [], 0
+    for c in FORMAT_CONV.finditer(line):
+        toks += list(line[last:c.start()])
+        conv = c.group(0)
+        toks.append("%" if conv == "%%" else STR_CONV if conv[-1] in "sq" else None)
+        last = c.end()
+    return toks + list(line[last:])
+
+ALTERNATION = re.compile(r"\([^()]*\|[^()]*\)")
+
+def lines_check(plan, src, all_runs=False, partial=None):
     """Which asserted log lines and fact keys no Lua file of the addon contains. The whole line is tried first. A line built from a
     format string, a concatenation or two strings (a log tag and its message) matches when the tag sits in quotes in a file that holds most of the
-    message's words, so a miss is a warning to check by hand, not proof. Returns (found, missing)."""
+    message's words, so a miss is a warning to check by hand, not proof. Returns (found, missing).
+    A pattern is tried by its longest literal run. When it has more runs, one source line must also hold all of them in order (#344),
+    a format conversion standing for the pattern's wildcards; a leading [tag] may instead be a quoted tag in that line's file. A
+    pattern found only by its longest run goes into partial (a list, when given), and into missing with all_runs."""
     files = addon_source(src)
     formats = [(format_tokens([f]), quoted_values(f)) for f in files]  # per file: its format strings and its quoted values
     found, missing = [], []
@@ -1633,8 +1718,31 @@ def lines_check(plan, src):
                 if not words or sum(w in f for w in words) * 2 >= len(words):
                     return True
         return False
-    for sid, label, text in asserted_lines(plan):
-        (found if present(text) else missing).append((sid, label, text))
+    units = None
+    def every_run(runs):
+        nonlocal units
+        if units is None:
+            units = [[(l, line_tokens(l), values) for l in f.split("\n")] for f, (_, values) in zip(files, formats)]
+        runs = list(runs)
+        m = re.match(r"^\[([^\]]+)\] ?", runs[0])
+        for f, fu in zip(files, units):
+            if runs_in_order(runs, fu):
+                return True
+            if m and ('"%s"' % m.group(1) in f or "'%s'" % m.group(1) in f):
+                rest = [runs[0][m.end():]] + runs[1:]
+                if runs_in_order([r for r in rest if r], fu):
+                    return True
+        return False
+    for sid, label, text, pat in asserted_lines(plan, runs=True):
+        item = (sid, label, text)
+        if not present(text):
+            missing.append(item)
+        elif pat and len(pat[1]) > 1 and not every_run(pat[1]):
+            if partial is not None:
+                partial.append(item)
+            (missing if all_runs else found).append(item)
+        else:
+            found.append(item)
     return found, missing
 
 
@@ -4124,7 +4232,7 @@ def main(argv=None):
     p = sub.add_parser("replay", help="judge a plan's log and fact checks against a saved-variables fixture folder or a collected run (needs luajit)"); p.add_argument("plan"); p.add_argument("--sv", help="folder with the SavedVariables *.lua files and an optional fixture.json"); p.add_argument("--run", help="a collected run id: use the saved-variable copies collected with its newest revision"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"), help="evidence folder for --run"); p.add_argument("-o")
     p = sub.add_parser("offline", help="run a plan's offline block (mocks, entry calls, fake events) in the fake client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts; the plan's toc is read from inside it (default: the folder above this repository, or above the current folder when ct.py runs from an installed skill)"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--build", help="split the nil-read report with the census of this build (tests/manifests/*.json); needed when the interface matches several builds"); p.add_argument("--client", choices=("era", "forever", "both"), help="run the block with the TOC of offline.tocs for that client; both runs it twice and prefixes each case with its client. Without it the block runs once with offline.toc, as before")
     p = sub.add_parser("replay-flow", help="play a plan's steps in the fake client and report plan mistakes (needs luajit). Log lines the plan expects are written by the replay: it checks the plan, not the addon"); p.add_argument("plan"); p.add_argument("--hooks", help="Lua hooks file for steps that need more than a Pass (see docs/authoring-plans.md)"); p.add_argument("--specs", help=specs_help)
-    p = sub.add_parser("lines", help="check that each log line and fact key a plan asserts appears in the addon's Lua source"); p.add_argument("plan"); p.add_argument("--addon-src", dest="addon_src", required=True, help="the addon's folder (the one with its TOC)"); p.add_argument("--strict", action="store_true", help="exit 1 when a line is missing")
+    p = sub.add_parser("lines", help="check that each log line and fact key a plan asserts appears in the addon's Lua source"); p.add_argument("plan"); p.add_argument("--addon-src", dest="addon_src", required=True, help="the addon's folder (the one with its TOC)"); p.add_argument("--strict", action="store_true", help="exit 1 when a line is missing"); p.add_argument("--all-runs", dest="all_runs", action="store_true", help="count a pattern as not found unless one source line holds every literal part of it in order")
     p = sub.add_parser("decode", help="print the JSON inside a !CT1! plan or run string, or a file that holds one"); p.add_argument("string_or_file")
     p = sub.add_parser("from-md", help="convert a Markdown test plan into a draft plan file to review"); p.add_argument("md"); p.add_argument("--addon", required=True, help="the addon's folder name; the log sources of %s are filled in, any other addon's are left for you to write" % ", ".join(sorted(LOGS))); p.add_argument("-o", required=True)
     p = sub.add_parser("sv2json", help="print a saved-variables .lua file as JSON"); p.add_argument("file")
@@ -4251,10 +4359,17 @@ def main(argv=None):
         return code
     if a.cmd == "lines":
         plan = load_yaml(a.plan)
-        found, missing = lines_check(plan, a.addon_src)
+        partial = []
+        found, missing = lines_check(plan, a.addon_src, all_runs=a.all_runs, partial=partial)
         print("lines: %d found in the source, %d not found" % (len(found), len(missing)))
+        pats = {(sid, text): p for sid, _, text, p in asserted_lines(plan, runs=True) if p}
         for sid, label, text in missing:
             print("  not found  %s  %s: %r" % (sid, label, text))
+            if ALTERNATION.search((pats.get((sid, text)) or ("",))[0]):
+                print("    Lua patterns have no alternation: (a|b) matches the text a|b. Write one check for each choice.")
+        if not a.all_runs:
+            for sid, label, text in partial:
+                print("  partly found  %s  %s: %r (no one source line holds every literal part in order; --all-runs counts it as not found)" % (sid, label, text))
         return 1 if missing and a.strict else 0
     if a.cmd == "offline":
         plan = load_yaml(a.plan)

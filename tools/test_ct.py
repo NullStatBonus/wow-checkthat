@@ -4102,6 +4102,54 @@ class LinesCheck(unittest.TestCase):
             code = ct.main(list(argv))
         return code, out.getvalue(), err.getvalue()
 
+    def test_literal_runs_are_every_plain_part_in_order(self):
+        # #344
+        self.assertEqual(ct.literal_runs("^items: vendor .* %-> flagged$"), ["items: vendor ", " -> flagged"])
+        self.assertEqual(ct.literal_runs("^%[a%] (x)-?%d+ done$"), ["[a] ", "x", " done"])
+        self.assertEqual(ct.literal_runs("[xyz]+"), [])
+
+    def test_a_pattern_needs_every_literal_run_in_order_on_one_line(self):
+        # #344: the longest run alone was found through an unrelated literal in another file
+        line = lambda s: {"kind": "log", "source": "debug", "pattern": s}
+        d = self.src(**{"A.lua": 'Log("items: vendor " .. name .. " kept")\nLog(("vendor learned: %s (npc %d)"):format(n, id))\n'
+                                 'Log(("trigger %s%s%s (bags=%s free)"):format(a, b, c, d))\nLog("toast", ("shown %d times"):format(n))\n'
+                                 'Log(("sold: %s -> %s"):format(a, b))\nmark("flagged")\n',
+                        "B.lua": 'x = " -> flagged"\n'})
+        plan = self.plan_for(line("^items: vendor .* %-> flagged$"), line("^vendor learned: .- %(npc (%d+)%)"),
+                             line("^trigger go sell %(bags=%d+ free%)$"), line("^%[toast%] shown %d+ times$"),
+                             line("^sold: .- %-> flagged$"), line("^items: vendor .* kept$"))
+        partial = []
+        found, missing = ct.lines_check(plan, d, partial=partial)
+        self.assertEqual([m[2] for m in missing], [])
+        self.assertEqual([p[2] for p in partial], ["items: vendor "], "' -> flagged' is only in another file")
+        self.assertEqual(len(found), 6, "the old result stands without all_runs")
+        found, missing = ct.lines_check(plan, d, all_runs=True)
+        self.assertEqual([m[2] for m in missing], ["items: vendor "])
+        self.assertEqual(len(found), 5)
+
+    def test_a_run_inside_a_placeholder_alone_is_not_found(self):
+        line = lambda s: {"kind": "log", "source": "debug", "pattern": s}
+        d = self.src(**{"A.lua": 'Log(("items: vendor %s"):format(x))\n'})
+        found, missing = ct.lines_check(self.plan_for(line("^items: vendor .* %-> flagged$")), d, all_runs=True)
+        self.assertEqual([m[2] for m in missing], ["items: vendor "])
+
+    def test_lines_cli_reports_a_partly_found_pattern_and_all_runs_counts_it(self):
+        import yaml
+        d = self.src(**{"A.lua": 'Log("items: vendor " .. name)\nx = "-> flagged"\n', "B.lua": 'y = 1\n'})
+        plan = dict(self.plan_for({"kind": "log", "source": "debug", "pattern": "^items: vendor .* %-> flagged$"},
+                                  {"kind": "log", "source": "debug", "pattern": "^popup: (cancel|allow)$"}), ct=1)
+        plan_file = os.path.join(d, "p.yaml")
+        with open(plan_file, "w") as f: yaml.safe_dump(plan, f)
+        code, out, _ = self.cli("lines", plan_file, "--addon-src", d)
+        self.assertEqual(code, 0)
+        self.assertIn("lines: 1 found in the source, 1 not found", out)
+        self.assertIn("  partly found  s.1  items: vendor : 'items: vendor '", out)
+        self.assertIn("Lua patterns have no alternation", out)
+        self.assertEqual(self.cli("lines", plan_file, "--addon-src", d, "--strict")[0], 1, "the alternation line is missing")
+        code, out, _ = self.cli("lines", plan_file, "--addon-src", d, "--all-runs")
+        self.assertIn("lines: 0 found in the source, 2 not found", out)
+        self.assertNotIn("partly found", out)
+
     def test_dollar_and_caret_are_anchors_only_at_the_ends(self):
         self.assertEqual(ct.literal_run("^foo$bar$"), "foo$bar")
         self.assertEqual(ct.literal_run("a^b"), "a^b")

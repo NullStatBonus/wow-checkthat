@@ -290,7 +290,9 @@ ct lines plans/myaddon.yaml --addon-src MyAddon --strict
 - At least 8 characters, and half the line, come from the format string's own text.
 - Every character is proven: at least 3 come from the format string's own text, and each `%s` or `%q` prints a whole string quoted in the same file. `Log("popup: %s", kind)` with `answer("cancel")` in that file proves `popup: cancel`. A value from another file, a number, `tostring(...)` or a trailing comment proves nothing, and neither does a line made from a format such as `"%s %s"`.
 
-`ct lines` cannot tell which value reaches which placeholder, so a quoted value proves any `%s` of its file. For a pattern, it checks only the longest literal run (#344). Without `--strict`, it prints missing lines and exits `0`; with `--strict`, any miss exits `1`.
+`ct lines` cannot tell which value reaches which placeholder, so a quoted value proves any `%s` of its file. Without `--strict`, it prints missing lines and exits `0`; with `--strict`, any miss exits `1`.
+
+A pattern is found by its longest literal run. When it has more runs, such as `items: vendor ` and ` -> flagged` in `^items: vendor .* %-> flagged$`, `ct lines` also looks for one source line that holds them all in order. A format conversion on that line can stand for the pattern's wildcards, and a leading `[tag]` can be a quoted tag in that file. A pattern that fails this second test prints as `partly found` and still counts as found. Add `--all-runs` to count it as not found. A message built over several source lines or from a value in another file is `partly found` even when the addon writes it, so check such a line by hand. Lua patterns have no alternation: `^popup: (cancel|allow)$` matches only the text `popup: cancel|allow`, and `ct lines` says so when it misses one. Write one check for each choice.
 
 Assert a line from its start, not a fragment of its end. `pattern: '^items: vendor .* %-> flagged$'` matches only the line you mean; `contains: '-> flagged'` also matches any other line that ends that way, such as a debug probe's.
 
