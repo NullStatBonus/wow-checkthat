@@ -1275,9 +1275,17 @@ STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+)
 
 def stamp_warnings(start=None):
     """Messages for an addon whose AGENTS.md (or CLAUDE.md) stamp is older than CONTRACT. Looks in the folder and each parent up to the
-    one with .git, AGENTS.md first. Silent without a stamp or when every number is current. Never raises: an unreadable file is skipped."""
+    one with .git, AGENTS.md first; outside a repository, only the folder itself, so a parent that holds other checkouts is never read.
+    Silent without a stamp or when every number is current. Never raises: an unreadable file is skipped."""
     d = os.path.abspath(start or os.getcwd())
-    while True:
+    dirs = [d]
+    while not os.path.exists(os.path.join(dirs[-1], ".git")):
+        parent = os.path.dirname(dirs[-1])
+        if parent == dirs[-1]:
+            dirs = [d]   # no repository above: read only where the command runs
+            break
+        dirs.append(parent)
+    for d in dirs:
         for name in ("AGENTS.md", "CLAUDE.md"):
             try:
                 with open(os.path.join(d, name), encoding="utf-8") as f:
@@ -1287,10 +1295,7 @@ def stamp_warnings(start=None):
             if m:
                 behind = ["%s %d (toolkit %d)" % (k, int(n), CONTRACT[k]) for k, n in zip(("doc", "api", "plan", "offline", "ctx"), m.groups()) if int(n) < CONTRACT[k]]
                 return ["%s says %s: older than this toolkit's integration contract. Follow %s to bring the addon up to date" % (name, ", ".join(behind), CONTRACT_URL)] if behind else []
-        parent = os.path.dirname(d)
-        if os.path.exists(os.path.join(d, ".git")) or parent == d:
-            return []
-        d = parent
+    return []
 
 
 def tools_version():

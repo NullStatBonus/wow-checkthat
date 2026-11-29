@@ -3393,6 +3393,15 @@ class StampLag(unittest.TestCase):
             os.makedirs(os.path.join(repo, ".git"))
             self.assertEqual(ct.stamp_warnings(repo), [])
 
+    def test_outside_a_repository_only_the_starting_folder_is_read(self):
+        stamp = "CheckThat integration: doc 1, api 1, plan 1, offline 1, ctx 1\n"
+        with tempfile.TemporaryDirectory() as d:   # a folder of addon checkouts, not itself a repository
+            with open(os.path.join(d, "AGENTS.md"), "w", encoding="utf-8") as f:
+                f.write(stamp)
+            child = os.path.join(d, "plans"); os.makedirs(child)
+            self.assertEqual(ct.stamp_warnings(child), [], "a parent outside any repository is not this addon's")
+            self.assertEqual(len(ct.stamp_warnings(d)), 1, "the starting folder is still read")
+
     def test_validate_prints_the_warning_and_keeps_its_exit_code(self):
         with tempfile.TemporaryDirectory() as d:
             start = self.repo(d, "CheckThat integration: doc 1, api 1, plan 1, offline 1, ctx 1\n")

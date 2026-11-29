@@ -518,6 +518,10 @@ The steps to record a call (install CTProbe, `/ctp record <call>`, `ct recording
 - **WHEN** the command runs in a subfolder
 - **THEN** it reads `AGENTS.md`, then `CLAUDE.md`, in each folder up to the first one that holds `.git`, and uses the first stamp it finds
 
+#### Scenario: Outside a repository
+- **WHEN** the command runs in a folder that no `.git` folder holds, below a parent whose `AGENTS.md` has an old stamp
+- **THEN** it reads only the folder it runs in and prints no warning for the parent's stamp
+
 #### Scenario: No stamp or a current one
 - **WHEN** the repository has no stamp line, or every number is at least the toolkit's
 - **THEN** no stamp warning is printed
