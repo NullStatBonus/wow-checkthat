@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.1.1
+
+- Changed: **The card menu.** The control in the card header is now Menu. Run is only the button that runs the commands of a step.
+- Changed: **Help on the result buttons.** Point at Pass, Partial, Fail or Skip. A tooltip tells you what the result means.
+- Changed: **Automatic checks.** The checks heading now says Automatic checks. A result that CheckThat recorded says "by CheckThat".
+- Changed: **The end of a run.** The second button is now Start screen. The card tells you to type /reload or log out to save the run.
+- Changed: **The start screen.** What a plan reads and the commands that it offers are now on separate lines.
+- Changed: **Settings words.** The Plans page shows an ID for each plan. The self-check setting is now "Run addon self-checks after login".
+- Fixed: **Unverified reasons.** Before, most unverified steps said only "see the report". The card now gives the reason in plain words.
+- Fixed: **Debug hints.** Before, "turn debug on" looked like the CheckThat setting. The hint now names the addon that you test.
+- Fixed: **Chat after a result command.** Before, chat could say "Step unverified (unverified)." Chat now says two clear sentences.
+- Fixed: **Steps for another class.** Before, the Categories window said "not for this client". It now says "does not apply".
+- Fixed: **A press during the pause.** Before, chat did not say what happened to the press. Chat now says that it recorded no result.
+- Fixed: **A run of another character.** Before, the message did not name the character. It now names the character and tells you how to continue.
+
 ## 1.1.0
 
 - New: **A gap between two log lines.** A sequence check can name the seconds it allows between two lines. A log that keeps no time for its lines leaves the check unverified.
