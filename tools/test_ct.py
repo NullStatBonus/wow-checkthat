@@ -6263,5 +6263,53 @@ class Coverage(unittest.TestCase):
         self.assertEqual(self.by(data, "commands")["beta"]["result"], None)
 
 
+class JsonInvalidUtf8(unittest.TestCase):
+    """The Lua and Python encoders give the same text for the same bytes (#351)."""
+    CASES = [
+        ([255,255,255,255], "fffd fffd fffd fffd"),
+        ([244,144,128,128], "fffd fffd fffd fffd"),
+        ([237,160,128], "fffd fffd fffd"),
+        ([97,195,120], "a fffd x"),
+        ([195,34], "fffd Q"),
+        ([192,128], "fffd fffd"),
+        ([224,128,128], "fffd fffd fffd"),
+        ([240,128,128,128], "fffd fffd fffd fffd"),
+        ([226,130], "fffd fffd"),
+        ([128], "fffd"),
+        ([195,169], "00e9"),
+        ([240,159,152,128], "d83d de00"),
+        ([244,143,191,191], "dbff dfff"),
+        ([237,159,191], "d7ff"),
+        ([238,128,128], "e000"),
+        ([97,226,130,172,98], "a 20ac b"),
+    ]
+
+    @staticmethod
+    def want(toks):
+        out = []
+        for t in toks.split(" "):
+            if t == "Q":
+                out.append(chr(92) + '"')
+            elif re.fullmatch("[0-9a-f]{4}", t):
+                out.append(chr(92) + "u" + t)
+            else:
+                out.append(t)
+        return '"' + "".join(out) + '"'
+
+    def test_python_encoder(self):
+        for raw, toks in self.CASES:
+            with self.subTest(raw=raw):
+                self.assertEqual(ct._sv_enc_string(bytes(raw)), self.want(toks))
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit not installed")
+    def test_lua_encoder_matches(self):
+        for raw, toks in self.CASES:
+            with self.subTest(raw=raw):
+                src = ('local ns = {}; assert(loadfile("CheckThat/Model/Json.lua"))("x", ns);'
+                       'io.write(ns.Json.Encode(string.char(%s)))' % ",".join(map(str, raw)))
+                out = subprocess.run(["luajit", "-e", src], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+                self.assertEqual(out, self.want(toks))
+
+
 if __name__ == "__main__":
     unittest.main()

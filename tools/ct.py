@@ -2273,23 +2273,25 @@ def _sv_norm(v, depth):
 _SV_JESC = {34: '\\"', 92: "\\\\", 8: "\\b", 12: "\\f", 10: "\\n", 13: "\\r", 9: "\\t"}
 
 def _sv_utf8cp(s, i):
-    c, n = s[i], len(s)
+    # Same rule as utf8cp in CheckThat/Model/Json.lua: any invalid sequence gives U+FFFD and
+    # advances one byte.
+    c = s[i]
     if c < 0x80:
         return c, 1
-    if c >= 0xF0:
-        if i + 3 >= n:
-            return 0xFFFD, 1
-        a, b, d = s[i + 1:i + 4]
-        return ((c % 8) * 262144) + ((a % 64) * 4096) + ((b % 64) * 64) + (d % 64), 4
-    if c >= 0xE0:
-        if i + 2 >= n:
-            return 0xFFFD, 1
-        a, b = s[i + 1:i + 3]
-        return ((c % 16) * 4096) + ((a % 64) * 64) + (b % 64), 3
-    if c >= 0xC0:
-        if i + 1 >= n:
-            return 0xFFFD, 1
-        return ((c % 32) * 64) + (s[i + 1] % 64), 2
+    t = s[i + 1:i + 4]
+
+    def cont(k, lo=0x80, hi=0xBF):
+        return len(t) > k and lo <= t[k] <= hi
+
+    if 0xC2 <= c <= 0xDF:
+        if cont(0):
+            return ((c % 32) * 64) + (t[0] % 64), 2
+    elif 0xE0 <= c <= 0xEF:
+        if cont(0, 0xA0 if c == 0xE0 else 0x80, 0x9F if c == 0xED else 0xBF) and cont(1):
+            return ((c % 16) * 4096) + ((t[0] % 64) * 64) + (t[1] % 64), 3
+    elif 0xF0 <= c <= 0xF4:
+        if cont(0, 0x90 if c == 0xF0 else 0x80, 0x8F if c == 0xF4 else 0xBF) and cont(1) and cont(2):
+            return ((c % 8) * 262144) + ((t[0] % 64) * 4096) + ((t[1] % 64) * 64) + (t[2] % 64), 4
     return 0xFFFD, 1
 
 def _sv_enc_string(s):

@@ -6,6 +6,7 @@
 - Fixed: **The rerun message.** Before, chat showed extra bars in a colored category name. Chat now shows the name correctly.
 - Fixed: **The finish sound at run start.** Before, a run that finished when it started played the wrong sound. It now plays the finish sound.
 - Fixed: **Opacity in Choose categories.** Before, the opacity settings did not change that open window before a run. They now change it at once.
+- Fixed: **Cut text in an export.** Before, text cut in the middle of a character could make an export that CheckThat could not read. It now shows a replacement mark for each bad byte.
 - Fixed: **Remove a plan.** Before, the card kept the start screen of a removed plan. The card now updates at once.
 
 ## 1.1.1

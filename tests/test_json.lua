@@ -19,4 +19,39 @@ test("json depth limit", function()
     local s = string.rep("[", 100) .. string.rep("]", 100)
     T.ok(ns.Json.Decode(s) == nil, "too deep")
 end)
+test("json encodes invalid UTF-8 as U+FFFD, one byte at a time (#351)", function()
+    local function enc(bytes, toks)
+        local out = {}
+        for _, t in ipairs(toks) do
+            if t == "Q" then out[#out + 1] = "\\" .. '"'
+            elseif t:match("^%x%x%x%x$") then out[#out + 1] = "\\" .. "u" .. t
+            else out[#out + 1] = t end
+        end
+        return '"' .. table.concat(out) .. '"'
+    end
+    local cases = {
+        { { 255,255,255,255 }, { "fffd", "fffd", "fffd", "fffd" } },
+        { { 244,144,128,128 }, { "fffd", "fffd", "fffd", "fffd" } },
+        { { 237,160,128 }, { "fffd", "fffd", "fffd" } },
+        { { 97,195,120 }, { "a", "fffd", "x" } },
+        { { 195,34 }, { "fffd", "Q" } },
+        { { 192,128 }, { "fffd", "fffd" } },
+        { { 224,128,128 }, { "fffd", "fffd", "fffd" } },
+        { { 240,128,128,128 }, { "fffd", "fffd", "fffd", "fffd" } },
+        { { 226,130 }, { "fffd", "fffd" } },
+        { { 128 }, { "fffd" } },
+        { { 195,169 }, { "00e9" } },
+        { { 240,159,152,128 }, { "d83d", "de00" } },
+        { { 244,143,191,191 }, { "dbff", "dfff" } },
+        { { 237,159,191 }, { "d7ff" } },
+        { { 238,128,128 }, { "e000" } },
+        { { 97,226,130,172,98 }, { "a", "20ac", "b" } },
+    }
+    for _, c in ipairs(cases) do
+        local s = string.char(unpack(c[1]))
+        local want = enc(c[1], c[2])
+        T.eq(ns.Json.Encode(s), want, "bytes " .. table.concat(c[1], ","))
+        T.ok(ns.Json.Decode(want) ~= nil, "output decodes " .. want)
+    end
+end)
 finish()
