@@ -892,6 +892,70 @@ test("ctx.ok and ctx.raises fail with what was wrong, and ctx.raises returns the
     T.eq(ok4, true); T.ok(tostring(got):find("in combat", 1, true), tostring(got))
 end)
 
+-- #309: ctx.mock replaces a mock's answers while the test runs.
+test("ctx.mock changes a mock's answers from the next call, for a capture too, and across a reload", function()
+    local seen = {}
+    local r = tested(function(ctx)
+        local captured = GetMoney -- a capture of the mock in place keeps working and sees the new answers
+        seen.before = ctx.ns.Money()
+        ctx.mock("GetMoney", { returns = { 990000 } })
+        seen.after, seen.captured = ctx.ns.Money(), captured()
+        seen.calls = ctx.mockCalls("GetMoney")
+        ctx.mock("GetMoney", { { args = { "x" }, returns = { 1 } }, { returns = { 2 } } })
+        seen.list = { GetMoney("x"), GetMoney() }
+        ctx.reload()
+        seen.reloaded, seen.calls2 = ctx.ns.Money(), ctx.mockCalls("GetMoney")
+    end, { mocks = { GetMoney = { returns = { 5 } } } })
+    T.ok(r.ok, tostring(r.steps[1] and r.steps[1].detail))
+    same(seen, { before = 5, after = 990000, captured = 990000, calls = 3, list = { 1, 2 }, reloaded = 2, calls2 = 6 })
+end)
+
+test("ctx.mock mocks a name not mocked before and reads a recording", function()
+    local seen = {}
+    local r = tested(function(ctx)
+        ctx.mock("GetMoney", { returns = { 7 } })
+        seen.money = ctx.ns.Money()
+        ctx.mock("GetItemInfo", { { recording = "GetItemInfo(6948)" } })
+        seen.item = GetItemInfo(6948)
+    end)
+    T.ok(r.ok, tostring(r.steps[1] and r.steps[1].detail))
+    same(seen, { money = 7, item = "Hearthstone" })
+end)
+
+test("the uncached item gate goes over a mock ctx.mock sets", function()
+    local seen = {}
+    local r = tested(function(ctx)
+        ctx.mock("GetItemInfo", { returns = { "Hearthstone" } })
+        seen.first = GetItemInfo(6948) or "none"
+        ctx.advance(0)
+        seen.after = GetItemInfo(6948)
+    end, { uncachedItems = { 6948 } })
+    T.ok(r.ok, tostring(r.steps[1] and r.steps[1].detail))
+    same(seen, { first = "none", after = "Hearthstone" })
+end)
+
+test("ctx.mock raises for a name off the allow list, one the client lacks, and a bad shape", function()
+    local errs = {}
+    local r = tested(function(ctx)
+        errs.unlisted = ctx.raises(function() ctx.mock("CreateFrame", { returns = {} }) end)
+        errs.absent = ctx.raises(function() ctx.mock("NoSuchGameCall", { returns = { 1 } }) end)
+        errs.shape = ctx.raises(function() ctx.mock("GetMoney", 5) end)
+        errs.key = ctx.raises(function() ctx.mock("GetMoney", { retruns = { 1 } }) end)
+        errs.mixed = ctx.raises(function() ctx.mock("GetItemInfo", { recording = "GetItemInfo(6948)", returns = { 1 } }) end)
+        errs.norec = ctx.raises(function() ctx.mock("GetItemInfo", { recording = "GetItemInfo(1)" }) end)
+        errs.name = ctx.raises(function() ctx.mock(nil, {}) end)
+    end)
+    T.ok(r.ok, tostring(r.steps[1] and r.steps[1].detail))
+    local function has(k, text) T.ok(tostring(errs[k]):find(text, 1, true), k .. ": " .. tostring(errs[k])) end
+    has("unlisted", "ctx.mock: mock CreateFrame is not on the allow list")
+    has("absent", "ctx.mock: mock NoSuchGameCall: the era client has no such function")
+    has("shape", "ctx.mock: the answers of GetMoney are a table")
+    has("key", "unknown key retruns")
+    has("mixed", "a recording cannot be combined with args or returns")
+    has("norec", "no recording GetItemInfo(1) for the era client")
+    has("name", "the first value is the function's name")
+end)
+
 test("a hooks table from ct test needs the named function, and a plan block still needs its hooks file", function()
     local r = Runner.run({ toc = TESTED, level = Runner.LEVEL, steps = { { hook = "nope" } } }, { hooks = { t = function() end }, hooksFile = "x/test_a.lua" })
     T.eq(r.ok, false); T.ok(r.steps[1].detail:find("hook nope is not in x/test_a.lua", 1, true), r.steps[1].detail)
@@ -1652,8 +1716,8 @@ test("level 7: ChatFrame1 is not counted as the addon's frame, and its registrat
         ctx.fire("CHAT_MSG_WHISPER", "gone", unpack(a))
         return n0, n1, reg, after, table.concat(ctx.said(), ","), ChatFrame1:IsEventRegistered("CHAT_MSG_ADDON")
     end
-    T.eq(returned(7, chat), "returned [0, 1, true, false, hi,again, false]")
-    T.eq(returned(7, chat, CAMELOT_TOC), "returned [0, 1, true, false, hi,again, false]")
+    T.eq(returned(7, chat), "returned [0, 1, true, false,  whispers: hi, whispers: again, false]", "a whisper with no sender (#310)")
+    T.eq(returned(7, chat, CAMELOT_TOC), "returned [0, 1, true, false,  whispers: hi, whispers: again, false]")
     local a = {}; for i = 1, 16 do a[i] = "" end; a[15] = false
     local r = Runner.run({ toc = HOOK_TOC, level = 7, steps = { { event = { name = "CHAT_MSG_WHISPER", args = { "hi", unpack(a) } } } } })
     T.ok(not r.ok and r.steps[1].detail:find("no frame registered CHAT_MSG_WHISPER", 1, true), tostring(r.steps[1].detail))
@@ -1818,6 +1882,82 @@ test("level 7: each way of asking for item data fires the event the game fires, 
     T.ok(ok, detail); T.eq(detail, want, "Era: the second info call has data, so nothing fires")
     ok, detail = hookWith({ toc = CAMELOT_TOC, uncachedItems = { 7, 8, 9 }, mocks = { ["C_Item.GetItemInfo"] = { returns = { "Thing" } } } }, ways)
     T.ok(ok, detail); T.eq(detail, want, "Forever")
+end)
+
+test("level 7: ChatFrame1 adds the line Blizzard's chat handler builds: the sender's link, the flag, the channel (#310)", function()
+    local function chat(ctx)
+        local function fire(ev, text, sender, a)
+            local args = { sender, "", "", "", "", 0, 0, "", 0, 7, nil, 0, false, false, false, false }
+            for i, v in pairs(a or {}) do args[i] = v end
+            ctx.fire(ev, text, unpack(args, 1, ctx.client == "forever" and 17 or 16))
+        end
+        fire("CHAT_MSG_SAY", "hello", "Bob-Realm") -- the player's realm is Realm
+        fire("CHAT_MSG_WHISPER", "psst 100%", "Ann-Far", { [5] = "AFK" })
+        fire("CHAT_MSG_GUILD", "gg", "Cy-Far")
+        fire("CHAT_MSG_SYSTEM", "You are now away.", "")
+        fire("CHAT_MSG_CHANNEL", "wts", "Dee-Realm", { [3] = "2. Trade - City", [7] = 2 })
+        fire("CHAT_MSG_EMOTE", "waves", "Bob-Realm")
+        fire("CHAT_MSG_WHISPER", "gm here", "Gm", { [5] = "GM" })
+        fire("CHAT_MSG_YELL", "a     b", "Bob-Realm")
+        return table.concat(ctx.said(), "\n")
+    end
+    local want = table.concat({
+        "returned [|Hplayer:Bob-Realm:7:SAY:|h[Bob]|h says: hello",
+        "<AFK>|Hplayer:Ann-Far:7:WHISPER:ANN-FAR|h[Ann-Far]|h whispers: psst 100%",
+        "|Hchannel:GUILD|h[Guild]|h |Hplayer:Cy-Far:7:GUILD:|h[Cy]|h: gg",
+        "You are now away.",
+        "|Hchannel:channel:2|h[2. Trade - City]|h |Hplayer:Dee-Realm:7:CHANNEL:2|h[Dee]|h: wts",
+        "|Hplayer:Bob-Realm:7:EMOTE:|hBob|h waves",
+        "|Hplayer:Bob-Realm:7:YELL:|h[Bob]|h yells: a    b]" }, "\n")
+    T.eq(returned(7, chat), want)
+    T.eq(returned(7, chat, CAMELOT_TOC), (want:gsub("<AFK>", "<Away>")), "Forever's CHAT_FLAG_AFK is <Away>")
+end)
+
+test("level 7: a failed item load reaches ContinueOnItemLoad: Era drops the callback, Forever calls it with false (#310)", function()
+    local function load(ctx)
+        local got = {}
+        local f = CreateFrame("Frame"); f:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+        f:SetScript("OnEvent", function(_, _, id, ok) got[#got + 1] = "frame:" .. id .. ":" .. tostring(ok) end)
+        Item:CreateFromItemID(6948):ContinueOnItemLoad(function(...) got[#got + 1] = "cb:" .. select("#", ...) .. ":" .. tostring(select(2, ...)) end)
+        ctx.fire("ITEM_DATA_LOAD_RESULT", 6948, false) -- the server has no such item (wiki: Event ITEM_DATA_LOAD_RESULT)
+        return table.concat(got, ",")
+    end
+    local ok, detail = hookWith({ uncachedItems = { 6948 } }, load)
+    T.ok(ok, detail); T.eq(detail, "returned [frame:6948:false]", "Era: Item.lua drops the callbacks of a failed load")
+    ok, detail = hookWith({ toc = CAMELOT_TOC, uncachedItems = { 6948 } }, load)
+    T.ok(ok, detail); T.eq(detail, "returned [cb:2:false,frame:6948:false]", "Forever: the callback gets (id, false) before the addon's frame")
+end)
+
+test("level 7: the ctrl and alt forms and the right-side forms of [mod] follow the left key ctx.modifier presses (#310)", function()
+    local function mods(ctx)
+        local out = {}
+        local function read() return SecureCmdOptionParse("[mod:rctrl] rc; [mod:lctrl] lc; [mod:ralt] ra; [mod:alt] a; [mod:rshift] rs; [mod] m; none") end
+        out[#out + 1] = read()
+        ctx.modifier("ctrl", true); out[#out + 1] = read() .. "/" .. tostring(IsLeftControlKeyDown()) .. "/" .. tostring(IsRightControlKeyDown())
+        ctx.modifier("ctrl", false); ctx.modifier("alt", true); out[#out + 1] = read() .. "/" .. tostring(IsLeftAltKeyDown())
+        ctx.modifier("alt", false); ctx.modifier("shift", true); out[#out + 1] = read() .. "/" .. tostring(IsRightShiftKeyDown())
+        return table.concat(out, ",")
+    end
+    T.eq(returned(7, mods), "returned [none,lc/true/false,a/true,m/false]")
+    T.eq(returned(7, mods, CAMELOT_TOC), "returned [none,lc/true/false,a/true,m/false]")
+end)
+
+test("level 7: OnTooltipCleared runs when SetText or SetHyperlink replaces lines, not for ClearLines on an empty tooltip (#310)", function()
+    local function tip(ctx)
+        local n, steps = 0, {}
+        GameTooltip:HookScript("OnTooltipCleared", function() n = n + 1 end)
+        local function step(fn, ...) local was = n; fn(GameTooltip, ...); steps[#steps + 1] = n - was end
+        GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+        step(GameTooltip.ClearLines) -- empty: nothing to clear
+        GameTooltip:AddLine("a"); step(GameTooltip.SetText, "b")
+        step(GameTooltip.SetHyperlink, "item:6948")
+        -- an item with no item info: GetItem answers the link's own text (unmeasured, chosen)
+        GameTooltip:SetHyperlink("|cffffffff|Hitem:6948::::::::::::::::|h[Hearthstone]|h|r")
+        local name, link = GameTooltip:GetItem()
+        return table.concat(steps, " "), name, link
+    end
+    local ok, detail = hookWith({ uncachedItems = { 6948 } }, tip)
+    T.ok(ok, detail); T.eq(detail, "returned [0 1 1, Hearthstone, |cffffffff|Hitem:6948::::::::::::::::|h[Hearthstone]|h|r]")
 end)
 
 test("level 7: ChatFrame1 registers the measured CHAT_MSG_ events of each client and gets a chat event before the addon's frame", function()

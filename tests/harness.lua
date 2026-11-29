@@ -268,8 +268,9 @@ end
 -- a value; the first clause with a true bracket wins, a clause with none always wins, nothing matching gives nil. Inside a bracket
 -- every comma-separated conditional must hold. The fake client knows combat and mod/modifier (with :shift, :ctrl, :alt and the
 -- side forms :lshift, :rshift, :lctrl, :rctrl, :lalt, :ralt, joined by "/"), each with a "no" form; a target (@unit, target=) is
--- skipped. Any other conditional is false (a choice: issue #306). ctx.modifier presses the left key, so [mod:lshift] holds with
--- [mod:shift] (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1) and [mod:rshift] does not.
+-- skipped. Any other conditional is false (a choice: issue #306), also a mod:<action> such as mod:SELFCAST. ctx.modifier presses the
+-- left key, so [mod:lshift] holds with [mod:shift] (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1) and [mod:rshift] does not:
+-- the wiki's "Macro conditionals" reads mod:rshift as the right Shift key, and the same for lctrl, rctrl, lalt and ralt (#310).
 local KNOWN_COND = { combat = true, mod = true, modifier = true }
 local function condTrue(tok, st)
     tok = tok:match("^%s*(.-)%s*$")
@@ -424,8 +425,9 @@ local REAL = {
 -- ClearLines, Hide, SetOwner or SetItemByID clears a tooltip that has lines, and not when the tooltip is empty (SetOwner and
 -- SetHyperlink on an empty one); GetItem's name is the item info's, not the link's [Name] text. The fake client counts a tooltip
 -- set to an item as having lines (the game adds the item's lines; the fake adds none), and also runs OnTooltipCleared when SetText
--- or SetHyperlink clears one with lines (not measured: the probe called them on empty tooltips only). For an item with no item
--- info, GetItem falls back to the link's text (not measured).
+-- or SetHyperlink replaces the lines of one (the probe called them on empty tooltips only; the wiki's "Widget script handlers" says
+-- it runs when the content is cleared, and an empty tooltip has none, so ClearLines on one runs nothing). For an item with no item
+-- info, GetItem answers the link's own text (unmeasured, chosen: neither the source nor the wiki says).
 local function tipStatic(frames)
     local t = frames.surface and frames.surface.templates and frames.surface.templates.GameTooltipTemplate
     if not t then return 8 end
@@ -661,6 +663,86 @@ function H.isChatEvent(ev, client)
     return not skips[ev]
 end
 
+-- The line ChatFrame1 adds for a chat event (#310), as ChatFrameMixin:MessageEventHandler builds it after the filters
+-- (Blizzard_ChatFrameBase, era Classic/ChatFrameOverrides.lua 162-512 / forever Mainline/ChatFrameOverrides.lua 296-688; the helpers in
+-- Shared/ChatFrameUtil.lua and Blizzard_SharedXML/LinkUtil.lua). Returns nil for a message the game does not add.
+-- From the source: SYSTEM, LOOT, MONEY, SKILL, COMBAT_*, SPELL_*, BG_SYSTEM_* and the like add arg1 as it is. A message with a sender
+-- (SAY, YELL, WHISPER, WHISPER_INFORM, PARTY, RAID, GUILD, OFFICER, EMOTE, CHANNEL and the rest) is the client's CHAT_<TYPE>_GET
+-- format with the AFK, DND or GM flag and a player link, "|Hplayer:<arg2>:<arg11>:<chat group>:<target>|h[<name>]|h", then the
+-- text with "%" doubled and runs of five or more spaces cut to four; a channel message gets "|Hchannel:channel:<arg8>|h[<arg4>]|h "
+-- in front. The name drops the realm as Ambiguate does (wiki: "none" drops the player's own realm, "guild" drops any realm). A
+-- GM whisper is not added. ACHIEVEMENT, IGNORED, FILTERED, RESTRICTED and PING use their own strings.
+-- Not modeled (each needs state the fake client does not keep; unmeasured, chosen): the class colour of the name, the language
+-- header (as if every message is in the player's language), timestamps (the default "none"), the mobile icon for arg14, raid icon
+-- expressions, the GUIDE and NEWCOMER tags, the chat frame's channel list (every channel message is shown), and the channel
+-- notices, channel list and Battle.net toasts, which add arg1 as it is. The colour of the line is not kept in ctx.said.
+local CHAT_PLAIN = { SYSTEM = true, SKILL = true, CURRENCY = true, MONEY = true, OPENING = true, TRADESKILLS = true, PET_INFO = true,
+    TARGETICONS = true, BN_WHISPER_PLAYER_OFFLINE = true, LOOT = true, CHANNEL_LIST = true, CHANNEL_NOTICE = true,
+    CHANNEL_NOTICE_USER = true, BN_INLINE_TOAST_ALERT = true, BN_INLINE_TOAST_BROADCAST = true, BN_INLINE_TOAST_BROADCAST_INFORM = true }
+local CHAT_GROUP = {} -- CHAT_INVERTED_CATEGORY_LIST (Shared/ChatFrameConstants.lua 120-135, the same on both)
+for group, list in pairs({ PARTY = { "PARTY_LEADER", "PARTY_GUIDE", "MONSTER_PARTY" }, RAID = { "RAID_LEADER", "RAID_WARNING" },
+    GUILD = { "GUILD_ACHIEVEMENT", "GUILD_ITEM_LOOTED" }, WHISPER = { "WHISPER_INFORM", "AFK", "DND" },
+    CHANNEL = { "CHANNEL_JOIN", "CHANNEL_LEAVE", "CHANNEL_NOTICE", "CHANNEL_USER", "CHANNEL_NOTICE_USER" },
+    INSTANCE_CHAT = { "INSTANCE_CHAT_LEADER" }, BN_WHISPER = { "BN_WHISPER_INFORM" } }) do
+    for _, t in ipairs(list) do CHAT_GROUP[t] = group end
+end
+function H.chatLine(event, ...)
+    local arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13 = ...
+    local kind = event:sub(10)
+    if type(arg1) ~= "string" then return arg1 end
+    if CHAT_PLAIN[kind] or kind:sub(1, 7) == "COMBAT_" or kind:sub(1, 6) == "SPELL_" or kind:sub(1, 10) == "BG_SYSTEM_" then return arg1 end
+    if kind == "WHISPER" and arg6 == "GM" then return nil end -- the GMChat addon shows it (era 181-183)
+    local sender = type(arg2) == "string" and arg2 or ""
+    -- Ambiguate (C; wiki "API Ambiguate"), "guild" for GUILD and "none" else (ChatFrameUtil.GetDecoratedSenderName, era 977-1020 /
+    -- forever 1076): in guild chat the sender is in the player's guild, so any realm goes; else only the player's own.
+    local name = sender
+    local realmName = rawget(_G, "GetNormalizedRealmName") and _G.GetNormalizedRealmName()
+    if kind == "GUILD" then name = sender:match("^([^%-]+)%-") or sender
+    elseif realmName and sender:sub(-#realmName - 1) == "-" .. realmName then name = sender:sub(1, -#realmName - 2) end
+    local function link(display, lineID, group, target) -- GetPlayerLink (LinkUtil.lua era 151-158 / forever 154-161) and LinkUtil.FormatLink
+        if lineID or group or target then
+            return table.concat({ "|Hplayer", sender, lineID or 0, group or 0, target or "" }, ":") .. "|h" .. display .. "|h"
+        end
+        return "|Hplayer:" .. sender .. "|h" .. display .. "|h"
+    end
+    if kind:sub(1, 11) == "ACHIEVEMENT" or kind:sub(1, 17) == "GUILD_ACHIEVEMENT" then return (arg1:format(link("[" .. name .. "]"))) end
+    if kind == "IGNORED" then return (rawget(_G, "CHAT_IGNORED") or "%s"):format(sender) end
+    if kind == "FILTERED" then return (rawget(_G, "CHAT_FILTERED") or "%s"):format(sender) end
+    if kind == "RESTRICTED" then return rawget(_G, "CHAT_RESTRICTED_TRIAL") or arg1 end
+    local key = rawget(_G, "CHAT_" .. kind .. "_GET") or "" -- ChatFrameUtil.GetOutMessageFormatKey
+    if kind == "PING" then return key:format(sender) .. arg1 end -- forever 430-441
+    -- the message formatter (era 395-501 / forever 559-678)
+    local pflag = "" -- ChatFrameUtil.GetPFlag (era 254-275 / forever 326-347)
+    if arg6 == "GM" or arg6 == "DEV" then pflag = "|TInterface\\ChatFrame\\UI-ChatIcon-Blizz:12:20:0:0:32:16:4:28:0:16|t "
+    elseif type(arg6) == "string" and arg6 ~= "" and arg6 ~= "GUIDE" and arg6 ~= "NEWCOMER" then pflag = rawget(_G, "CHAT_FLAG_" .. arg6) or "" end
+    local showLink = not (kind:sub(1, 7) == "MONSTER" or kind:sub(1, 9) == "RAID_BOSS")
+    local msg = arg1
+    if showLink then msg = msg:gsub("%%", "%%%%") end
+    msg = msg:gsub("     +", "    ") -- RemoveExtraSpaces
+    local emote = kind == "EMOTE" or kind == "TEXT_EMOTE"
+    local display = emote and name or ("[%s]"):format(name)
+    local group = CHAT_GROUP[kind] or kind
+    local target -- FCFManager_GetChatTarget (era Classic/FloatingChatFrame.lua 2280-2292 / forever Mainline 2784)
+    if group == "CHANNEL" then target = tostring(arg8)
+    elseif group == "WHISPER" or group == "BN_WHISPER" then target = sender:sub(1, 2) ~= "|K" and sender:upper() or sender end
+    local playerLink
+    if kind == "COMMUNITIES_CHANNEL" then playerLink = display
+    elseif kind == "BN_WHISPER" or kind == "BN_WHISPER_INFORM" then -- GetBNPlayerLink (LinkUtil.lua era 160-162)
+        playerLink = table.concat({ "|HBNplayer", sender, tostring(arg13), arg11 or 0, group, target or "" }, ":") .. "|h" .. display .. "|h"
+    else playerLink = link(display, arg11, group, target) end
+    local out
+    if not showLink or sender == "" then
+        if kind == "TEXT_EMOTE" then out = msg else out = (key .. msg):format(pflag .. sender, sender) end
+    elseif kind == "EMOTE" then out = (key .. msg):format(pflag .. playerLink)
+    elseif kind == "TEXT_EMOTE" then out = msg:gsub(sender, pflag .. playerLink, 1)
+    elseif kind == "GUILD_ITEM_LOOTED" then out = msg:gsub("$s", link(display), 1)
+    else out = (key .. msg):format(pflag .. playerLink) end
+    if type(arg4) == "string" and #arg4 > 0 then -- the channel, ChatFrameUtil.ResolvePrefixedChannelName (era 51-54)
+        out = "|Hchannel:channel:" .. tostring(arg8) .. "|h[" .. arg4 .. "]|h " .. out
+    end
+    return out
+end
+
 -- The level 7 parts of H.stubClient (opts.widgets). It runs before H.applySurface, which drops any of these the client lacks.
 function H.level7(st, opts)
     local frames = st.frames
@@ -720,9 +802,8 @@ function H.level7(st, opts)
     _G.ChatFrameUtil = cu
     _G.ChatFrame_AddMessageEventFilter, _G.ChatFrame_RemoveMessageEventFilter = cu.AddMessageEventFilter, cu.RemoveMessageEventFilter
     -- ChatFrame1 gets the CHAT_MSG_ events (ChatFrameOverrides.lua, era Classic/ 170-191 / forever Mainline/ 300-328): a message with
-    -- arg16 set is skipped, the filters run, and one not discarded is added. Measured (CTProbe v11): ChatFrame1 gets a chat event
-    -- before an addon's frame (it is made first here), and registers the events H.isChatEvent names. Guess (#298, not measured): the
-    -- line it adds is arg1 as it is (the game adds the sender and channel and the colour of ChatTypeInfo).
+    -- arg16 set is skipped, the filters run, and one not discarded is added as H.chatLine builds it. Measured (CTProbe v11):
+    -- ChatFrame1 gets a chat event before an addon's frame (it is made first here), and registers the events H.isChatEvent names.
     -- ChatFrame1 is Blizzard's frame (_blizzard): the offline runner gives it the level 7 event registration, registers it for the
     -- client's CHAT_MSG_ events (H.isChatEvent), and leaves it out of the frames an event step or ctx.fire counts.
     rawset(cf, "events", {})
@@ -732,7 +813,8 @@ function H.level7(st, opts)
         if (select(16, ...)) then return true end
         local r = { _G.ChatFrameUtil.ProcessMessageEventFilters(self, event, ...) }
         if r[1] then return true end
-        self:AddMessage(r[2])
+        local line = H.chatLine(event, unpack(r, 2, 15))
+        if line ~= nil then self:AddMessage(line) end
     end
     -- SendChatMessage and C_ChatInfo.SendChatMessage (ChatInfoDocumentation.lua; the global is a forwarder in
     -- Blizzard_DeprecatedChatInfo/Deprecated_ChatInfo.lua:8-10 on both): the fake client records the call (st.sent) and sends nothing,
@@ -807,6 +889,12 @@ function H.level7(st, opts)
     _G.IsControlKeyDown = function() return st.mods.ctrl end
     _G.IsAltKeyDown = function() return st.mods.alt end
     _G.IsModifierKeyDown = function() return st.mods.shift or st.mods.ctrl or st.mods.alt end
+    -- ctx.modifier presses the left key (MODIFIER_STATE_CHANGED names LSHIFT, LCTRL or LALT), so the left forms answer the key and
+    -- the right ones false (wiki: API IsLeftShiftKeyDown and the others, Macro conditionals' mod:lshift, mod:rshift, ...).
+    for key, Name in pairs({ shift = "Shift", ctrl = "Control", alt = "Alt" }) do
+        _G["IsLeft" .. Name .. "KeyDown"] = function() return st.mods[key] end
+        _G["IsRight" .. Name .. "KeyDown"] = function() return false end
+    end
     function st.setModifier(key, down) st.mods[key] = down and true or false; st.wakeDrivers() end
 
     -- Dialogs (#287): Blizzard_StaticPopup/StaticPopup.lua (SP, era / forever lines) and Blizzard_StaticPopup_Game/GameDialog.lua and
@@ -1028,8 +1116,7 @@ function H.level7(st, opts)
         if not p then p = { id = id }; st.items.pending[id] = p; st.items.order[#st.items.order + 1] = p end
         if load then p.load = true else p.info = true end
     end
-    st.requestItem = request
-    local listener = {} -- ItemEventListener: item id to its callbacks (era Item.lua:255-306 / forever AsyncCallbackSystem.lua:30-85)
+    st.requestItem = request    local listener = {} -- ItemEventListener: item id to its callbacks (era Item.lua:255-306 / forever AsyncCallbackSystem.lua:30-85)
     local function dispatch(id, success)
         local list = listener[id]
         if not list then return end
@@ -1043,6 +1130,8 @@ function H.level7(st, opts)
         end
         for k in pairs(list) do list[k] = nil end -- a cancel after this answers false
     end
+    -- An ITEM_DATA_LOAD_RESULT a test fires (a failed load, success false) reaches the listener too, before the addon's frames.
+    st.itemLoadResult = dispatch
     function st.deliverItems()
         local order = st.items.order
         if #order == 0 then return end
@@ -1065,7 +1154,7 @@ function H.level7(st, opts)
     item.IsItemDataCachedByID = function(x) local id = itemId(x); return not (id and st.items.uncached[id]) end
     _G.C_Item = item
     -- The gate: wraps the item info functions the client has now (mocks included), so an uncached item answers nothing.
-    function st.gateItems()
+    function st.gateItems(only) -- only: gate this one name (a mock ctx.mock just set), else all of them
         local function gate(f)
             if type(f) ~= "function" then return f end
             return function(x, ...)
@@ -1074,10 +1163,12 @@ function H.level7(st, opts)
                 return f(x, ...)
             end
         end
-        if rawget(_G, "GetItemInfo") then rawset(_G, "GetItemInfo", gate(rawget(_G, "GetItemInfo"))) end
+        if (not only or only == "GetItemInfo") and rawget(_G, "GetItemInfo") then rawset(_G, "GetItemInfo", gate(rawget(_G, "GetItemInfo"))) end
         local ci2 = rawget(_G, "C_Item")
         if type(ci2) == "table" then
-            for _, k in ipairs({ "GetItemInfo", "GetItemNameByID", "GetItemQualityByID" }) do if ci2[k] then ci2[k] = gate(ci2[k]) end end
+            for _, k in ipairs({ "GetItemInfo", "GetItemNameByID", "GetItemQualityByID" }) do
+                if (not only or only == "C_Item." .. k) and ci2[k] then ci2[k] = gate(ci2[k]) end
+            end
         end
     end
     -- Item and ItemMixin (Blizzard_ObjectAPI, era Classic/Item.lua / forever Mainline/Item.lua): CreateFromItemID needs a number and

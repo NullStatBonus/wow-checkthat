@@ -973,6 +973,19 @@ class AddonTests(unittest.TestCase):
         self.assertIn("test: 2 passed, 0 failed", out, "both clients")
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_ctx_mock_changes_a_mocks_answers_while_the_test_runs(self):
+        code, out, _ = self.run_test(self.folder({"tests/test_mock.lua":
+            'local ct = ...\nct.test("money drops", { mocks = { GetMoney = { returns = { 1000000 } } } }, function(ctx)\n'
+            '    ctx.eq(ctx.ns.Money(), 1000000, "before")\n'
+            '    ctx.mock("GetMoney", { returns = { 990000 } }); ctx.fire("PLAYER_MONEY")\n'
+            '    ctx.eq(ctx.ns.Money(), 990000, "after"); ctx.eq(ctx.mockCalls("GetMoney"), 2, "calls")\nend)\n'
+            'ct.test("off the list", function(ctx) ctx.mock("CreateFrame", { returns = {} }) end)\n'}), "--name", "o")
+        self.assertEqual(code, 1, out)
+        self.assertIn("ok    era      tests/test_mock.lua  money drops", out)
+        self.assertIn("ok    forever  tests/test_mock.lua  money drops", out)
+        self.assertIn("off the list: ", out); self.assertIn("ctx.mock: mock CreateFrame is not on the allow list", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_load_failure_and_a_test_files_own_nil_reads(self):
         code, out, _ = self.run_test(self.folder({"tests/test_load.lua":
             'local ct = ...\nlocal x = NotAGlobalAnywhere\n'
