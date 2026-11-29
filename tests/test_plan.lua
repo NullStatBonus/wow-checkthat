@@ -406,6 +406,12 @@ test("capture: a name on a pattern check, named once, read only by a later step 
     T.eq(two({ kind = "log", source = "debug", contains = "{npc}" }, { kind = "log", source = "debug", contains = "{npc}" }), "", "a plan with no capture keeps its braces")
     T.ok(two(use, cap):find("reads {npc} before a step captures it", 1, true), "read before the capture")
     T.ok(two({ kind = "log", source = "debug", pattern = "npc (%d+)", capture = "npc", contains = nil }, { kind = "log", source = "debug", pattern = "x {npc}", capture = "npc" }):find("capture npc is named twice", 1, true))
+    T.eq(two(cap, { kind = "log", source = "debug", pattern = "^kept " .. ("x"):rep(30) .. " {npc}$" }), "", "a pattern that stays within 200 once filled")
+    T.ok(two(cap, { kind = "log", source = "debug", pattern = "^{npc} and {npc}$" }):find("can be longer than 200 characters once filled", 1, true), "two values in one pattern")
+    T.ok(two(cap, { kind = "log", source = "debug", pattern = "^kept " .. ("x"):rep(40) .. " {npc}$" }):find("can be longer than 200 characters once filled", 1, true), "a long pattern")
+    T.ok(two(cap, { kind = "log-sequence", source = "debug", sequence = { { pattern = "{npc}{npc}" } } }):find("once filled", 1, true), "a sequence item")
+    T.ok(two(cap, { kind = "fact", source = "debug", addon = "A", key = "k", op = "matches", value = "{npc}{npc}" }):find("once filled", 1, true), "a matches value")
+    T.eq(two(cap, { kind = "log", source = "debug", contains = "{npc} and {npc}" }), "", "contains has no limit to grow past")
     for _, bad in ipairs({ "1npc", "n pc", ("n"):rep(33), 5 }) do
         T.ok(two({ kind = "log", source = "debug", pattern = "x", capture = bad }, use):find("capture must be a name", 1, true), tostring(bad))
     end

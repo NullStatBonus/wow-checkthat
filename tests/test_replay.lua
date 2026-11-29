@@ -65,6 +65,40 @@ test("a within check in attempt scope replays and settles (#280)", function()
     T.eq(#out.problems, 0, table.concat(out.problems, "; "))
 end)
 
+test("a call refused in combat runs again when combat ends, and the step then passes (#225)", function()
+    fresh()
+    local fact = { kind = "fact", source = "facts", addon = "CheckThat", key = "entry.selftest.add", op = "eq", value = 5, label = "five" }
+    local s = assert(ns.Codec.Encode({ ct = 1, kind = "plan", addon = "CheckThat", title = "t",
+        logs = { facts = { global = "CheckThatDB", path = "global.facts", format = "strings" } },
+        sections = { { id = "s", title = "S", steps = {
+            step("fight", { auto = true, timeout = 30, verify = { "assertions" }, assertions = { { kind = "state", probe = "in-combat", op = "eq", value = true } } }),
+            step("call", { verify = { "player", "assertions" }, call = { addon = "CheckThat", entry = "selftest.add", args = { 2, 3 } }, assertions = { fact } }),
+        } } } }))
+    local seen = {}
+    local out = Replay.run(ns, s, { hooks = { action = {
+        fight = function(R)
+            R.env.InCombat = function() return true end
+            R.env.InCombatLockdown = function() return true end -- the dispatcher sees the same combat as the probe
+            local a = R.App.AutoSettle()
+            assert(a and a.verdict == "pass", "the fight step passes in combat")
+        end,
+        call = function(R)
+            local rec = R.ns.App.OpenRecord().steps.call
+            local a = rec.attempts[#rec.attempts]
+            seen.wait, seen.first = a.callWait, R.env.CheckThatDB.global.facts[#R.env.CheckThatDB.global.facts]
+            R.env.InCombat = function() return false end
+            R.env.InCombatLockdown = function() return false end -- PLAYER_REGEN_ENABLED: the card refreshes
+            R.App.Begin()
+            seen.after = R.env.CheckThatDB.global.facts[#R.env.CheckThatDB.global.facts]
+            seen.result = R.press("pass")
+        end } } })
+    T.eq(#out.problems, 0, table.concat(out.problems, "; "))
+    T.eq(seen.wait, true, "the call opened in combat and waits")
+    T.eq(seen.first, "[CheckThat] entry.selftest.add=refused: in combat")
+    T.eq(seen.after, "[CheckThat] entry.selftest.add=5", "called again after combat")
+    T.eq(seen.result.verdict, "pass")
+end)
+
 test("a step that asserts its own result line is a problem", function()
     local out = Replay.run(ns, plan({ step("a", { verify = { "assertions" }, assertions = { log("[ct] step a pass") } }) }))
     T.ok(has(out.problems, "asserts the line its own result writes"), "named")

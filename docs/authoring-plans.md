@@ -471,6 +471,7 @@ A step the player judges can call an entry too. The entry runs when the step ope
   - { kind: fact, source: facts, addon: MyAddon, key: entry.window, op: contains, value: bagspace }
 ```
 
+- A call that opens in combat is refused, and CheckThat calls again in the same attempt once combat ends.
 - A call on a step that is not `auto` requires plan revision 4; `ct compile` writes `needs: 4` automatically.
 
 ## Carry a value to a later step
@@ -493,10 +494,11 @@ assertions:
 
 Good to know:
 - The value is the first capture of the pattern on the last matching line, or the whole match when the pattern has no capture. It is kept only when the check passes in a recorded result.
-- `{name}` works in `equals`, `contains`, `pattern` (the value is escaped) and `value`. A `value` that is only `'{name}'` compares as a fact value: `5102` is a number.
+- `{name}` works in `equals`, `contains`, `pattern` (the value is escaped) and `value`. A filled `value` compares as the type of what the check reads: a number for a number fact or global, `true`/`false` for a boolean, and text for `contains`, `matches`, `frame-text`, `bind-location` and text globals.
+- A pattern (or `matches` value) that reads `{name}` must stay within 200 characters with each value at its longest (80 characters, 160 once escaped). Validation refuses a longer one; use `contains` or `equals` instead.
 - Only names the plan captures are placeholders; other `{text}` stays literal. A name is captured once in a plan, and only a later step may read it.
 - `capture` needs a `log` check with `pattern`, without `absent` or `count`. Names are a letter followed by letters, digits or `_`, at most 32 characters.
-- The value belongs to the run and survives `/reload`. Undo of the capturing step takes it back. A check whose value is missing is unverified, never a pass.
+- The value belongs to the run and survives `/reload`. Only a capturing step with a pass or partial result gives it: Undo, a rerun or a Redo that does not pass takes it back. A check whose value is missing is unverified, never a pass.
 - `ct replay-flow` writes the filled line, `ct replay` carries the value from step to step, and `ct lines` looks for the literal part of a line that holds `{name}`.
 - `capture` requires plan revision 4; `ct compile` writes `needs: 4` automatically.
 

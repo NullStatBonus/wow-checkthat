@@ -241,6 +241,10 @@
      "minimum": 1,
      "description": "The format revision this attempt was finished in. Absent in an attempt saved before 0.15.0."
     },
+    "callWait": {
+     "type": "boolean",
+     "description": "Since formatRev 8. True on an attempt whose entry call was refused in combat and has not run again yet. CheckThat calls the entry again in the same attempt when combat ends (#225). Absent otherwise."
+    },
     "captures": {
      "type": "object",
      "additionalProperties": { "type": "string", "maxLength": 80 },

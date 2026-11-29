@@ -570,7 +570,7 @@ local function describeFact(a, lines, cands, op, result)
     local d = baseDetail(a)
     d.window = #lines
     local okpos, badpos = {}, {}
-    for k, c in ipairs(cands) do if op(c.v, a.value, a) then okpos[#okpos + 1] = k else badpos[#badpos + 1] = k end end
+    for k, c in ipairs(cands) do if op(c.v, Evidence.AsTarget(a, c.v), a) then okpos[#okpos + 1] = k else badpos[#badpos + 1] = k end end
     d.matched = #okpos
     local function pick(ks, from)
         local pos = {}
@@ -614,7 +614,7 @@ function Evidence.CheckFact(a, snapshots, plan, env, wantDetail)
             if found == nil then return nil, why end
             return found
         end
-        return op(v, a.value, a) and true or false
+        return op(v, Evidence.AsTarget(a, v), a) and true or false
     end
     local r, why
     local verdicts, open, unchecked = {}, nil, 0
@@ -680,7 +680,7 @@ function Evidence.CheckState(a, env, wantDetail)
         local root = a.probe == "global-value" and a.path and (env or _G)[a.name]
         if type(root) ~= "table" then return "unverified", "value unavailable", d end
     elseif x == nil and (a.op ~= "exists" or GAME_READ[a.probe]) then return "unverified", "value unavailable", d end -- a game read never guesses
-    return op(x, a.value, a) and "pass" or "fail", nil, d
+    return op(x, Evidence.AsTarget(a, x), a) and "pass" or "fail", nil, d
 end
 
 -- Values carried from one step to a later one (#225). A log check with a pattern may name a capture: when it passes, the
@@ -740,7 +740,8 @@ local function copyDeep(v)
 end
 
 -- The check with each {name} the plan captures replaced by its value in caps ({ name = text }). A pattern gets the value with
--- its magic characters escaped; a value that is only "{name}" reads as a fact value does (a number, true, false or text).
+-- its magic characters escaped. A value stays text; valueFilled marks it, so the check compares it as the type of what it reads
+-- (Evidence.AsTarget): a number for a number, true or false for a boolean, text for text.
 -- Returns the check itself when it uses no capture, or nil and the first name that has no value.
 function Evidence.Fill(a, plan, caps)
     local uses = Evidence.Uses(a, plan)
@@ -752,8 +753,7 @@ function Evidence.Fill(a, plan, caps)
     local names = Evidence.CaptureNames(plan)
     eachText(b, function(box, k, isPattern, isValue)
         local s = box[k]
-        local whole = s:match("^{([%w_]+)}$")
-        if isValue and not isPattern and whole and names[whole] then box[k] = Evidence.ParseValue(caps[whole]); return end
+        if isValue then b.valueFilled = true end
         box[k] = s:gsub("{([%w_]+)}", function(n)
             if not names[n] then return nil end
             local v = caps[n]
@@ -761,6 +761,30 @@ function Evidence.Fill(a, plan, caps)
         end)
     end)
     return b
+end
+
+-- A filled value v (text) as the type of x, the value a check read, so a captured "5102" equals a fact 5102 and a frame's
+-- text "5102" alike. A list is converted item by item. Text that does not read as that type stays text, which never equals it.
+local function asType(v, x)
+    if type(v) ~= "string" then return v end
+    if type(x) == "number" then
+        local p = Evidence.ParseValue(v)
+        return type(p) == "number" and p or v
+    end
+    if type(x) == "boolean" then
+        if v == "true" then return true elseif v == "false" then return false end
+    end
+    return v
+end
+local AS_TEXT = { contains = true, matches = true, type = true, exists = true, missing = true } -- operators that read text or no value
+function Evidence.AsTarget(a, x)
+    if not a.valueFilled or AS_TEXT[a.op] then return a.value end
+    if type(a.value) == "table" then
+        local o = {}
+        for i, v in ipairs(a.value) do o[i] = asType(v, x) end
+        return o
+    end
+    return asType(a.value, x)
 end
 
 -- Why a check that reads a capture without a value cannot be judged.
@@ -780,7 +804,7 @@ function Evidence.Captured(a, snapshots, plan, env)
         if type(l) == "string" and patternFinds(l, a.pattern) then
             local ok, v = pcall(string.match, l, a.pattern)
             if not ok or v == nil then return nil end
-            return cut(tostring(v), Evidence.VALUE_LEN)
+            return cut(tostring(v), ns.Plan.CAPTURE_LEN or Evidence.VALUE_LEN)
         end
     end
     return nil

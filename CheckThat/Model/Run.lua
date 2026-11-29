@@ -506,15 +506,18 @@ function Run.Goto(run, delta)
     return run.current
 end
 
--- The values the steps of this run captured (#225): { name = text }. Each step's latest attempt with a result counts, so Undo
--- takes its values back. A name two steps capture holds the value of the later step in the run's order. Empty when none.
+-- The values the steps of this run captured (#225): { name = text }. Only a step whose result is pass or partial supplies its
+-- values, from the attempt that holds that result: a pending, unverified, failed or skipped step (after Undo, a rerun, or a Redo
+-- that did not pass) supplies none. A name two steps capture holds the value of the later step in the run's order. Empty when none.
+local GIVES = { pass = true, partial = true }
 function Run.Captures(run)
     local caps = {}
     for _, id in ipairs(run and run.order or {}) do
         local rec = run.steps[id]
-        local atts = rec and rec.attempts or {}
+        local atts = rec and GIVES[rec.verdict] and rec.attempts or {}
         for i = #atts, 1, -1 do
             if atts[i].verdict then
+                if not GIVES[atts[i].verdict] then break end
                 for k, v in pairs(type(atts[i].captures) == "table" and atts[i].captures or {}) do
                     if type(v) == "string" then caps[k] = v end
                 end
@@ -602,7 +605,6 @@ function Run.Verdict(run, ctx, id, verdict, note, by, holdUnlessMet)
         end
     end
     if holdUnlessMet and (anyFail or anyUnverified) then a.outcomes = nil; return nil end
-    a.captures = took -- the values this attempt's passing capture checks took (formatRev 8); absent when none
     -- A pass needs every required assertion to match. Contradicting evidence fails; missing evidence is unverified.
     local needsAssert = false
     for _, v in ipairs(step.verify) do if v == "assertions" then needsAssert = true end end
@@ -615,6 +617,8 @@ function Run.Verdict(run, ctx, id, verdict, note, by, holdUnlessMet)
     end
     a.claimed, a.by = verdict, by
     a.verdict, a.note, a.finished = effective, note, ctx.now
+    -- The values this attempt's passing capture checks took (formatRev 8), kept only with a pass or partial result; absent otherwise.
+    a.captures = GIVES[effective] and took or nil
     a.formatRev = Run.FORMAT_REV -- the format this attempt was written in (a run can hold attempts of several versions)
     -- A failed or unverified attempt keeps the log lines that arrived while it was open, so a reviewer need not find
     -- them in a log that may have rolled since.

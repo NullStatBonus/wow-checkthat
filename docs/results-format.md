@@ -42,7 +42,7 @@ Runs saved before `formatRev` existed have no `formatRev` stamp. The table below
 
 | formatRev | Since | Adds |
 | --- | --- | --- |
-| 8 | 1.1.0 | `captures` on a finished attempt: `{ name = text }`, the values its passing `capture` checks took (plan revision 4). Absent when none. A later step of the run reads them as `{name}`. |
+| 8 | 1.1.0 | `callWait: true` on an attempt whose entry call was refused in combat and has not run again yet. `captures` on a finished attempt with a pass or partial result: `{ name = text }`, the values its passing `capture` checks took (plan revision 4). Absent when none. A later step of the run reads them as `{name}`. |
 | 7 | 1.0.0 | `times` in a saved log position (an attempt's or the run's `snapshots`): timestamps of the tail lines of an `entries` log. Saved variables only, like `snapshots`. |
 | 6 | 1.0.0 | `ticks` on an attempt (per-action tick timestamp or `false`). `at: "start"` on an attempt judged at run start (`async` step). `unmet` on an inapplicable step record. `unchecked` on a non-passing check when a pattern exceeded its step budget. |
 | 5 | 1.0.0 | `since: "run"` on a non-passing check for `scope: run` (`scope` is then absent). `snapshots` on a run in saved variables only (omitted from export strings and finished runs). |

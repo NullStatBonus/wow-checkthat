@@ -47,6 +47,9 @@ Plan.CLASSES = { WARRIOR = true, PALADIN = true, HUNTER = true, ROGUE = true, PR
     MAGE = true, WARLOCK = true, MONK = true, DRUID = true, DEMONHUNTER = true, EVOKER = true }
 Plan.LIST_MIN, Plan.LIST_MAX = 2, 6 -- items in a list of actions or results
 Plan.CAPTURE_MAX = 32 -- the longest name a capture may give (#225)
+-- The longest value a capture keeps. In a pattern each character can take two once escaped, so a pattern that reads {name} must stay
+-- within PATTERN_MAX with every value at 2 * CAPTURE_LEN: the filled pattern is then always one the matcher runs.
+Plan.CAPTURE_LEN = 80
 
 local function isStr(v) return type(v) == "string" and v ~= "" end
 
@@ -411,6 +414,31 @@ local function checkCaptures(plan, errs)
         end
     end
     if n == 0 then return end
+    -- How long a pattern can get once filled: each {name} the plan captures at its longest value, escaped.
+    local function longest(p)
+        local len = #p
+        for name in p:gmatch("{([%w_]+)}") do
+            if at[name] then len = len - #name - 2 + 2 * Plan.CAPTURE_LEN end
+        end
+        return len
+    end
+    for _, st in ipairs(steps) do
+        for _, a in ipairs(type(st.assertions) == "table" and st.assertions or {}) do
+            if type(a) == "table" then
+                local pats = {}
+                if type(a.pattern) == "string" then pats[#pats + 1] = a.pattern end
+                for _, m in ipairs(type(a.sequence) == "table" and a.sequence or {}) do
+                    if type(m) == "table" and type(m.pattern) == "string" then pats[#pats + 1] = m.pattern end
+                end
+                if a.op == "matches" and type(a.value) == "string" then pats[#pats + 1] = a.value end
+                for _, p in ipairs(pats) do
+                    if longest(p) > Plan.PATTERN_MAX then
+                        errs[#errs + 1] = ("step %s: a pattern with a captured value can be longer than %d characters once filled (each value can take %d escaped): use contains or equals, or a shorter pattern"):format(tostring(st.id), Plan.PATTERN_MAX, 2 * Plan.CAPTURE_LEN)
+                    end
+                end
+            end
+        end
+    end
     for i, st in ipairs(steps) do
         local said = {}
         for _, a in ipairs(type(st.assertions) == "table" and st.assertions or {}) do

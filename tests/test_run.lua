@@ -57,6 +57,35 @@ test("a check that reads a capture no step took is unverified, and Undo takes th
     local a = R.Verdict(run, ctx, "keep", "pass")
     T.eq(a.verdict, "unverified"); T.eq(a.outcomes[1].why, "no value for {npc}: no step of this run captured it")
 end)
+test("only a step whose result is pass or partial supplies its value: a fail, a rerun or a Redo that did not pass take it back (#225)", function()
+    local run, ctx, env = mkCapture()
+    local learn = ctx.plan.sections[1].steps[1]
+    learn.assertions[2] = { kind = "log", source = "debug", contains = "and saved" }
+    R.Begin(run, ctx, "learn")
+    env.DB.log[#env.DB.log + 1] = "vendor learned: Bob (npc 5102), new"
+    local a = R.Verdict(run, ctx, "learn", "pass")
+    T.eq(a.verdict, "unverified", "the other check is missing"); T.eq(a.captures, nil, "an unverified attempt keeps no value")
+    T.same(R.Captures(run), {})
+    learn.assertions[2] = nil
+    R.Begin(run, ctx, "learn")
+    env.DB.log[#env.DB.log + 1] = "vendor learned: Bob (npc 5102), new"
+    T.eq(R.Verdict(run, ctx, "learn", "pass").verdict, "pass")
+    T.same(R.Captures(run), { npc = "5102" })
+    T.ok(R.Rerun(run, ctx, "s"))
+    T.same(R.Captures(run), {}, "a rerun reopens the step: its value is gone")
+    R.Begin(run, ctx, "learn")
+    env.DB.log[#env.DB.log + 1] = "vendor learned: Bob (npc 5102), new"
+    R.Verdict(run, ctx, "learn", "pass")
+    R.Begin(run, ctx, "learn") -- Redo
+    T.same(R.Captures(run), { npc = "5102" }, "while the Redo is open the pass stands")
+    T.eq(R.Verdict(run, ctx, "learn", "fail").verdict, "fail")
+    T.same(R.Captures(run), {}, "a Redo that failed: no value, also not the older pass")
+    local atts = run.steps.learn.attempts
+    atts[#atts].captures = { npc = "9" } -- a failed attempt that kept a value (as 1f4c5e8 wrote it), under a step record that says pass
+    run.steps.learn.verdict = "pass"
+    T.same(R.Captures(run), {}, "only the attempt that holds the result counts")
+end)
+
 test("a capture check that does not pass keeps no value (#225)", function()
     local run, ctx, env = mkCapture()
     R.Begin(run, ctx, "learn")

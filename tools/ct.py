@@ -364,7 +364,7 @@ PLAN_NEEDS = [(2, "commands", lambda p: "commands" in p), (3, "within", _uses_wi
               (4, "capture", _uses_capture)]
 
 # Values carried from one step to a later one (#225): the same rules as checkCaptures in CheckThat/Model/Plan.lua.
-CAPTURE_NAME, CAPTURE_MAX = re.compile(r"[A-Za-z][A-Za-z0-9_]*"), 32
+CAPTURE_NAME, CAPTURE_MAX, CAPTURE_LEN = re.compile(r"[A-Za-z][A-Za-z0-9_]*"), 32, 80   # CAPTURE_LEN: Plan.CAPTURE_LEN, the longest kept value
 PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_]+)\}")
 
 def capture_texts(a):
@@ -402,6 +402,17 @@ def check_captures(plan, errs):
                     at[c] = i
     if not at:
         return
+    def longest(p):
+        """How long a pattern can get once each {name} the plan captures holds its longest value, escaped (two characters each)."""
+        return len(p) - sum(len(m.group(0)) - 2 * CAPTURE_LEN for m in PLACEHOLDER.finditer(p) if m.group(1) in at)
+    for st in steps:
+        for a in st.get("assertions") or []:
+            pats = [a["pattern"]] if isinstance(a.get("pattern"), str) else []
+            pats += [m["pattern"] for m in (a.get("sequence") or []) if isinstance(m, dict) and isinstance(m.get("pattern"), str)]
+            if a.get("op") == "matches" and isinstance(a.get("value"), str):
+                pats.append(a["value"])
+            if any(longest(p) > PATTERN_MAX for p in pats):
+                errs.append("%s: a pattern with a captured value can be longer than %d characters once filled (each value can take %d escaped): use contains or equals, or a shorter pattern" % (st["id"], PATTERN_MAX, 2 * CAPTURE_LEN))
     for i, st in enumerate(steps):
         said = set()
         for a in st.get("assertions") or []:

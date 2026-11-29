@@ -140,6 +140,39 @@ test("a player step whose entry returns another value fails when the player pass
     T.eq(a.verdict, "fail"); T.eq(a.evidence, "contradicts")
 end)
 
+test("a call refused in combat runs again when combat ends, in the same attempt, for an auto and a player step (#225)", function()
+    for _, auto in ipairs({ true, false }) do
+        local p = auto and plan({ addon = "KeepThat", entry = "add", args = { 2, 3 } }, "[KeepThat] entry.add=5")
+            or playerPlan({ addon = "KeepThat", entry = "add", args = { 2, 3 } }, { kind = "fact", source = "facts", addon = "KeepThat", key = "entry.add", op = "eq", value = 5 })
+        local db = boot(p); register()
+        assert(App.ImportPlan(assert(ns.Codec.Encode(p)))); assert(App.Start("KeepThat"))
+        combat = true
+        local a = App.Begin()
+        T.eq(calls, 0, "not called in combat"); T.eq(db.facts[1], "[KeepThat] entry.add=refused: in combat")
+        T.eq(a.callWait, true, "the attempt waits for the end of combat")
+        App.Begin(); if auto then T.eq(App.AutoSettle(), nil) end
+        T.eq(calls, 0, "still in combat: no second call"); T.eq(#db.facts, 1, "and no second refused fact")
+        combat = false
+        if auto then
+            local r = App.AutoSettle()
+            T.eq(calls, 1, "called after combat"); T.eq(r and r.verdict, "pass", "auto: the retried fact settles the step")
+        else
+            App.Begin() -- the card's refresh after PLAYER_REGEN_ENABLED
+            T.eq(calls, 1, "called after combat, in the same attempt"); T.eq(a.callWait, nil)
+            App.Begin(); T.eq(calls, 1, "once")
+            T.eq(App.Verdict("pass").verdict, "pass", "player: judged with the retried fact")
+        end
+    end
+end)
+
+test("a player's result after combat runs the waiting call before it is judged (#225)", function()
+    local p = playerPlan({ addon = "KeepThat", entry = "add", args = { 2, 3 } }, { kind = "fact", source = "facts", addon = "KeepThat", key = "entry.add", op = "eq", value = 5 })
+    boot(p); register()
+    assert(App.ImportPlan(assert(ns.Codec.Encode(p)))); assert(App.Start("KeepThat"))
+    combat = true; App.Begin(); combat = false
+    T.eq(App.Verdict("pass").verdict, "pass"); T.eq(calls, 1)
+end)
+
 test("a 42 character entry name records its fact, and a longer one is refused", function()
     local p = plan({ addon = "KeepThat", entry = ("n"):rep(42) }, "x")
     local db = boot(p)

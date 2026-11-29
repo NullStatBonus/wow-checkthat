@@ -60,6 +60,12 @@ class Validate(unittest.TestCase):
         self.assertTrue(errors(dict(cap, capture="1npc"), use), "the schema refuses a bad name")
         self.assertTrue(any("capture needs a log check with a pattern" in e for e in errors(dict(cap, count={"min": 1}), use)))
         self.assertTrue(errors({"kind": "log", "source": "debug", "contains": "x", "capture": "npc"}, use))
+        grow = "can be longer than 200 characters once filled"
+        self.assertEqual(errors(cap, {"kind": "log", "source": "debug", "pattern": "^kept " + "x" * 30 + " {npc}$"}), [])
+        self.assertTrue(any(grow in e for e in errors(cap, {"kind": "log", "source": "debug", "pattern": "^{npc} and {npc}$"})))
+        self.assertTrue(any(grow in e for e in errors(cap, {"kind": "fact", "source": "debug", "addon": "A", "key": "k", "op": "matches", "value": "{npc}{npc}"})))
+        self.assertEqual(errors(cap, {"kind": "log", "source": "debug", "contains": "{npc} and {npc}"}), [])
+        self.assertEqual(ct.CAPTURE_LEN, int(re.search(r"Plan\.CAPTURE_LEN = (\d+)", open(os.path.join(ROOT, "CheckThat", "Model", "Plan.lua")).read()).group(1)))
 
     def test_the_state_probe_id_and_bag_have_the_bounds_the_game_reads(self):
         def errors(extra):
@@ -1700,6 +1706,27 @@ class ReplayFixture(unittest.TestCase):
         self.assertEqual(self.results(cap, self.log(equals="{what}"))[0], ["pass", "fail"], "the value, not the placeholder")
         res, _ = self.results(self.log(pattern="^nothing (%a+)$", capture="what"), self.log(contains="{what}"))
         self.assertEqual(res, ["fail", "skipped"], "no value: the later check is not judged")
+
+    def test_a_captured_value_comes_from_the_runs_own_record_when_the_fixture_has_it(self):
+        cap, use = self.log(pattern="^second (%a+) done$", capture="what"), self.log(contains="second {what} done")
+        def with_run(steps):
+            d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+            shutil.copy(os.path.join(self.FIXTURE, "KeepThatDB.lua"), d)
+            with open(os.path.join(d, "CheckThatDB.lua"), "w") as f:
+                f.write('CheckThatDB = { global = { runs = { ["old"] = { addon = "KeepThat", started = 1, steps = { ["r.1"] = { verdict = "pass", attempts = { { n = 1, verdict = "pass", captures = { what = "thing" } } } } } },'
+                        ' ["new"] = { addon = "KeepThat", started = 9, steps = %s } } } }\n' % steps)
+            return [i["result"] for i in ct.replay_plan(self.plan(cap, use), d)[0]]
+        self.assertEqual(with_run('{ ["r.1"] = { verdict = "pass", attempts = { { n = 1, verdict = "pass", captures = { what = "other" } } } } }'), ["pass", "fail"],
+                         "the newest run's value, not the last match in the saved log")
+        self.assertEqual(with_run('{ ["r.1"] = { verdict = "fail", attempts = { { n = 1, verdict = "fail" } } } }'), ["pass", "skipped"],
+                         "the run's step did not pass: no value")
+        self.assertEqual(with_run('{}'), ["pass", "pass"], "a run without the step: the saved log")
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        shutil.copy(os.path.join(self.FIXTURE, "KeepThatDB.lua"), d)
+        with open(os.path.join(d, "CheckThatDB.lua"), "w") as f:   # the run started after every line: its own window is empty
+            f.write('CheckThatDB = { global = { runs = { r = { addon = "KeepThat", started = 9, steps = {}, snapshots = { debug = { n = 3, tail = { "[kt] loaded", "second thing done", "[kt] bag=4" } } } } } } }\n')
+        res = [i["result"] for i in ct.replay_plan(self.plan(self.log(pattern="^%[kt%] (%a+)", capture="what"), self.log(contains="{what}")), d)[0]]
+        self.assertEqual(res, ["pass", "skipped"], "the run's own window holds no matching line, so there is no value")
 
     def test_a_typo_in_a_check_fails_and_the_corrected_plan_passes(self):
         self.assertEqual(self.results(self.log(contains="second thng done"))[0], ["fail"])
