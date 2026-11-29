@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 3
+doc: 4
 checkthat: 1.1.1
 api: 4
 plan_revision: 4
@@ -54,7 +54,7 @@ Do these steps in order. Stop and ask the author where a step says so.
 
 These hold at every contract number. A change that breaks one is wrong even when every command passes.
 
-- **CheckThat is optional.** The addon behaves the same for a player without CheckThat, also one who removed it during a run. Guard every call: `if CheckThat and CheckThat.Report then ... end`. Test the `missing` and `late` cases (see [Tests](#tests)).
+- **CheckThat is optional.** The addon behaves the same for a player without CheckThat, also one who removed it during a run, or one with an older CheckThat. Guard every call: `if CheckThat and CheckThat.Report then ... end`. Test the `missing` and `late` cases, and `{ api = n }` below the newest function the addon calls when the installed `ct test` accepts it (see [Tests](#tests)).
 - **Detect features by name, not by number.** Check that the function exists (`CheckThat.Commands`), as in the bridge file. Use `API_VERSION` only for a log line or a test. Never branch on the client's name: check whether a game function exists.
 - **One integration file.** Put every `CheckThat.*` call in one file listed in every TOC. A new one is `<Addon>/CheckThatBridge.lua`; an existing single integration file keeps its name and place. Register at `PLAYER_LOGIN`, which works in any load order. `## OptionalDeps: CheckThat` is optional: add it only when the addon needs the `CheckThat` global while its files load, and only when its testers run CheckThat 1.0.0 or newer (older CheckThat lists some addons in its own `OptionalDeps`). If the addon finds CheckThat from `ADDON_LOADED`, keep a login check too.
 - **Every call is cheap and never raises.** Each API function returns `true` or `false` (or `nil` for `ActiveRun`) and never raises, so it needs no `pcall`. An addon that wraps its calls in `pcall` anyway, to turn its integration off cleanly, keeps that design. Do not retry on `false`. `Report` returns `false` whenever no run is open: ignore that. For `Entry`, `OnRun` and `Commands`, log a `false` once in the addon's debug log.
@@ -120,7 +120,7 @@ function ns.Fact(key, value)
 end
 ```
 
-- The addon's folder name (`addonName`) is the plan's `addon:` and the name every call uses. It must be 1-32 of `A-Za-z0-9_-`. A name with `.` or `!` gets `false` from `Report`, `Entry`, `OnRun` and `ActiveRun`; plans on the addon's own debug log and `Commands` still work. Integrate with those and tell the author.
+- The addon's folder name (`addonName`) is the plan's `addon:` and the name every call uses. It must be 1-32 of `A-Za-z0-9_-`. A longer name, or one with `.` or `!`, gets `false` from `Report`, `Entry`, `OnRun` and `ActiveRun`. `Commands` follows the plan's name rule (up to 64 characters, `.` and `!` allowed), so it and plans on the addon's own debug log still work. Integrate with those and tell the author.
 - Call `ns.Fact` at the decision point for a typed result that has no log line, or whose number a plan compares (`between`, `ge`).
 - `EnterTestMode` and `LeaveTestMode` are the addon's own; add them only when a plan needs test settings, and ask the author first. `LeaveTestMode` must be safe when not in test mode.
 - Read the version number from the TOC (`C_AddOns.GetAddOnMetadata` or `GetAddOnMetadata`, whichever exists) or keep it beside the TOC version, and test that they match.
@@ -205,6 +205,9 @@ end)
 ct.test("leaves test mode when CheckThat is gone", { checkThat = "missing" }, function(ctx)
     -- give savedVariables in the options that hold test mode on, then check it is off after login
 end)
+ct.test("works with an older CheckThat", { checkThat = { api = 3 } }, function(ctx)
+    -- the API level below the newest function the bridge calls (3 when it calls Commands): no error
+end)
 ```
 
 Add an `offline:` block to a plan only when the plan's steps need the fake client to replay addon code (`ct offline`). New blocks declare the `offline_level` above. `offline.toc` and `offline.tocs.era` and `.forever` are paths from the repository root, such as `<AddonFolder>/<Addon>_Vanilla.toc`, so the block runs on any clone and in CI. Reference: [offline-and-recordings.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/offline-and-recordings.md).
@@ -241,6 +244,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 1 | The stamp, the `AGENTS.md` section, the integration file, the integration tests, the version step first and the no-Lua-error step last in every plan. |
 | doc 2 | Nothing to add. `pcall` around CheckThat calls and a CI clone of CheckThat at a pinned commit are allowed: keep them where the addon has them. |
 | doc 3 | The no-Lua-error step uses `contains: "[<Addon>]"`. The integration file undoes test settings when CheckThat is missing, with its test. `offline.toc` and `offline.tocs` are paths from the repository root. The `AGENTS.md` section has the "before CheckThat work" bullet. `OptionalDeps: CheckThat` and `commands:` are optional (see Rules and Plans): keep them where the addon has them. |
+| doc 4 | A `ct test` with `checkThat = { api = n }` one level below the newest function the integration calls. A toolkit whose `ct test` refuses `{ api = n }` predates it: skip that test and report it. |
 | api 1 | `Report` for typed results; a `facts` log source in plans that check them. |
 | api 2 | A `version` entry and any entry a plan `call:` needs. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |

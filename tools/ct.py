@@ -1641,6 +1641,11 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None):
     toc = os.path.realpath(os.path.join(root, toc_name))
     if os.path.commonpath([root, toc]) != root:
         raise ValueError("toc %s leaves the addons folder %s" % (toc_name, addons))
+    if not os.path.isfile(toc):   # without this the runner loads no TOC and blames the saved variables (#338)
+        raise ValueError("%s %s was not found under --addons %s. --addons is the folder the path starts from: by default the folder above "
+                         "this repository, or above the current folder for an installed copy. Run from the folder the path starts from with "
+                         "--addons ., or make the path start from the addon repository (MyAddon/MyAddon_Vanilla.toc)"
+                         % ("offline.tocs." + client if client else "offline.toc", toc_name, addons))
     spec = dict(block, toc=toc)
     if block.get("recordings"):   # the addon's own recordings folder (#214), held inside the addons folder like the toc
         rec = os.path.realpath(os.path.join(root, block["recordings"]))

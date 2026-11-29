@@ -29,6 +29,9 @@ local loadfile = loadfile -- read now: the fake client hides it from addon code,
 
 -- The newest offline level. A plan without a level runs at level 1, so its results do not change.
 Runner.LEVEL = 7
+-- The CheckThat API level each public function came in (docs/agent-integration.md, "Since api"). ct test's checkThat = { api = n }
+-- leaves out every function above n. tools/test_ct.py fails when Facts.API() has a function this list lacks.
+Runner.API_SINCE = { Report = 1, Entry = 2, OnRun = 3, ActiveRun = 3, Commands = 4 }
 
 -- The APIs a spec may mock. The runner owns this list; a spec cannot add to it. A name here needs a test.
 Runner.MOCKABLE = {}
@@ -245,6 +248,14 @@ function Runner.run(spec, opts)
     local host = {}
     for _, n in ipairs(hiddenNames(true)) do host[n] = rawget(_G, n) end
     opts = opts or {}
+    local ctApi -- ct test's checkThat = { api = n }: CheckThat loads early with the API of level n only (#339)
+    if type(opts.checkThat) == "table" then
+        ctApi = opts.checkThat.api
+        local copy = {}
+        for k, v in pairs(opts) do copy[k] = v end
+        copy.checkThat = "early"
+        opts = copy
+    end
     local root = opts.root or "."
     local jns = {}
     assert(loadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
@@ -438,6 +449,19 @@ function Runner.run(spec, opts)
             local stored = store(addon, ename, fn)
             if stored then entries[addon] = entries[addon] or {}; entries[addon][ename] = fn end
             return stored
+        end
+        if ctApi then
+            if ctApi > api.API_VERSION then
+                error(("checkThat = { api = %d }: CheckThat's API goes up to %d"):format(ctApi, api.API_VERSION), 0)
+            end
+            for k in pairs(api) do
+                if k ~= "API_VERSION" then
+                    local since = Runner.API_SINCE[k]
+                    if not since then error(("checkThat = { api = n }: the API level of CheckThat.%s is not known (Runner.API_SINCE)"):format(k), 0) end
+                    if since > ctApi then api[k] = nil end
+                end
+            end
+            api.API_VERSION = ctApi
         end
         return api
     end
