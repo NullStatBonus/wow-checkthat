@@ -34,8 +34,14 @@ function ct.test(name, options, fn)
         if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character or perCharacter)"):format(name, tostring(k)), 2) end
     end
     local order = (options or {}).checkThat
-    if order ~= nil and not LOAD_ORDER[order] then
-        error(("ct.test %q: checkThat is \"early\", \"late\" or \"missing\", got %s"):format(name, tostring(order)), 2)
+    if type(order) == "table" then -- { api = n }: CheckThat's API as an older version had it (#339)
+        local api, bad = order.api, false
+        for k in pairs(order) do if k ~= "api" then bad = true end end
+        if bad or type(api) ~= "number" or api < 1 or api % 1 ~= 0 then
+            error(("ct.test %q: checkThat = { api = n } takes only api, a whole number from 1"):format(name), 2)
+        end
+    elseif order ~= nil and not LOAD_ORDER[order] then
+        error(("ct.test %q: checkThat is \"early\", \"late\", \"missing\" or { api = n }, got %s"):format(name, tostring(order)), 2)
     end
     local clients = (options or {}).clients
     if clients ~= nil then
