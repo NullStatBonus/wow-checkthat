@@ -300,9 +300,9 @@ Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
 4. **Save.** Type `/reload`.
    Check: the game reloads.
    Log: in `CTProbe.lua`, `CTProbeDB.fixtures["UnitLevel(target)"]` holds the NPC's level, there is no `BuyMerchantItem(1)` entry, and `CTProbeDB.fixtures["UnitName(player)"].typeOnly` is true with no value. `<ct>/tools/ct recordings --src "<that CTProbe.lua>" -o <scratch folder>` writes `UnitLevel(target)` and lists `UnitName(player)` as left out.
-5. **Measure the fake client's guesses (#298).** Install `tools/ctprobe/CTProbe` and `tools/ctprobe/!CTEarly`, log in and type `/ctp item 19019`.
-   Check: within 8 seconds chat names the item events that came in, or says none came.
-   Log: chat line `item 19019: events ... ; ContinueOnItemLoad ... ; again with data: ...`; `CTProbeDB.measure.items` holds the run with `cachedBefore` and each event's `dt` and `frames`.
+5. **Measure the fake client's guesses (#298).** Install `tools/ctprobe/CTProbe` and `tools/ctprobe/!CTEarly`, log in and type `/ctp item 13262`.
+   Check: within 6 seconds chat names the item events that came in, or says none came.
+   Log: chat line `item 13262 (info): events ...`; `CTProbeDB.measure.items` holds the run with `cachedBefore` false and each event's `dt` and `frames`. Repeat with `/ctp item 17782 request` and `/ctp item 18563 continue`.
 6. **Scan a tooltip.** Type `/ctp tooltip scan`.
    Check: chat says how many text lines the tooltip had before use, and which calls cleared it.
    Log: chat line `tooltip scan: N TextLeft and N TextRight regions before use; OnTooltipCleared on ...`; `CTProbeDB.measure.tooltip.steps`.
@@ -311,10 +311,7 @@ Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
    Log: chat lines `measure: modifier presses recorded` and `measure: combat order recorded`; `CTProbeDB.measure.combat.order` lists `PLAYER_REGEN_DISABLED` and `driver combat=on` with `lockdown` and `frame`.
 8. **What is left.** Type `/ctp measure` after six chat lines have come in.
    Check: chat says it is waiting for nothing.
-   Log: chat line `measure: waiting for: nothing`.
+   Log: chat lines `measure: ChatFrame1 is registered now for N of 70` and `measure: waiting for: nothing`; `CTProbeDB.measure.chat.reads` and `updateChatWindows` give when the registration was read and when UPDATE_CHAT_WINDOWS came.
 9. **CheckThat's global for an earlier addon (#286).** Log out and in again.
-   Check: chat shows a `!CTEarly` line about CheckThat at load and at login.
-   Log: `CTEarlyDB.runs` (in `!CTEarly.lua`) last entry: `atCheckThatLoaded.global`, `nextFrame.global`, `atLogin.global` and `fileScope.aceAddon`.
-10. **With another Ace3 addon first (#286).** Turn on any addon that embeds Ace3 and sorts before CheckThat, then log out and in.
-   Check: chat shows the `!CTEarly` line again.
-   Log: a new last entry in `CTEarlyDB.runs` with `fileScope.aceAddon` or `aceBeforeCheckThat` true, and its `atCheckThatLoaded.global`.
+   Check: chat shows a `!CTEarly` line about CheckThat for a frame made before AceAddon's and one made after.
+   Log: `CTEarlyDB.runs` (in `!CTEarly.lua`) last entry: `frames.before.global`, `frames.after.global`, `nextFrame.global`, `atLogin.global` and `fileScope.aceFrame` false.

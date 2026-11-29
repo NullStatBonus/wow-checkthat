@@ -3882,7 +3882,7 @@ class BuildToolkit(unittest.TestCase):
             self.assertEqual(sorted({n.split("/")[0] for n in names}), ["ct-test-plan", "ct-verify"])
             for probe in ("CTProbe.lua", "CTProbe_Vanilla.toc", "CTProbe_Camelot.toc"):   # the probe that records a developer's own calls (#214)
                 self.assertIn("ct-test-plan/ct/tools/ctprobe/CTProbe/" + probe, names)
-            for probe in ("!CTEarly.lua", "!CTEarly_Vanilla.toc", "!CTEarly_Camelot.toc"):   # the load-order probe (#286)
+            for probe in ("!CTEarly.lua", "!CTEarlyAfter.lua", "!CTEarly_Vanilla.toc", "!CTEarly_Camelot.toc", "Libs/LibStub/LibStub.lua", "Libs/AceAddon-3.0/AceAddon-3.0.lua"):   # the load-order probe (#286)
                 self.assertIn("ct-test-plan/ct/tools/ctprobe/!CTEarly/" + probe, names)
             ct = os.path.join(skills, "ct-test-plan", "ct")
             with open(os.path.join(ct, "VERSION")) as f:

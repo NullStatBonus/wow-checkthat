@@ -720,7 +720,7 @@ test("v10: the automatic readings fill CTProbeDB.measure at load and login with 
     T.eq(m.color.classColors.GenerateHexColor, "function")
     T.eq(m.drivers.combat, "registered")
     T.ok(has("automatic readings done; Click on a hidden button ran OnClick=false"), tostring(has("automatic")))
-    T.ok(has("ChatFrame1 is registered for"), "the chat registration line")
+    T.ok(m.chat.reads.PLAYER_LOGIN and m.chat.login, "the chat registration is read at login")
 end)
 
 test("v10: combat records the events and the [combat] driver in order with InCombatLockdown, then stops", function()
@@ -755,29 +755,45 @@ test("v10: Shift presses record MODIFIER_STATE_CHANGED's payload and the [mod] d
     T.eq(#m.modifier.presses, 8, "a ninth change is not recorded")
 end)
 
-test("v10: /ctp item records the first answer, each item event with its delay and frames, ContinueOnItemLoad, and a second request", function()
+test("v10: /ctp item asks one way per run and records each item event with its delay and frames", function()
     local st, _, m = probe7()
-    st.items.uncached[19019] = true
+    for _, id in ipairs({ 13262, 17782, 18563 }) do st.items.uncached[id] = true end
     st.gateItems()
-    SlashCmdList.CTPROBE("item 19019")
+    local requests = 0
+    local realRequest = C_Item.RequestLoadItemDataByID
+    C_Item.RequestLoadItemDataByID = function(...) requests = requests + 1; return realRequest(...) end
+    SlashCmdList.CTPROBE("item 13262")
     local r = m.items[1]
-    T.eq(r.id, 19019); T.eq(r.cachedBefore, false); T.eq(r.firstInfo.n, 0, "an uncached item answers nothing first")
-    T.ok(has("item 19019: cached before false"))
+    T.eq(r.mode, "info"); T.eq(r.cachedBefore, false); T.eq(r.firstInfo.n, 0, "an uncached item answers nothing first")
+    T.ok(has("item 13262 (info): cached before false"))
     SlashCmdList.CTPROBE("item 6948")
     T.ok(has("a run is still waiting"), "one run at a time")
     st.advance(8)
+    T.eq(requests, 0, "info mode asks through GetItemInfo only"); T.eq(r.request, nil); T.eq(r.continue, nil); T.eq(r.again, nil)
     local names = {}
     for _, e in ipairs(r.events) do names[#names + 1] = e.event .. "(" .. e.success .. ")" end
-    T.same(names, { "GET_ITEM_INFO_RECEIVED(true)", "ITEM_DATA_LOAD_RESULT(true)" })
+    T.same(names, { "GET_ITEM_INFO_RECEIVED(true)", "ITEM_DATA_LOAD_RESULT(true)" }, "the fake client's guess for GetItemInfo")
     T.ok(r.events[1].frames >= 0 and r.events[1].dtGetTime >= 0, "frames and GetTime delta")
-    T.ok(r.continue and r.continue.dt, "ContinueOnItemLoad called back")
     T.eq(r.final.cached, true)
+    T.ok(has("item 13262 (info): events GET_ITEM_INFO_RECEIVED(true)"), tostring(has("(info): events")))
+
+    SlashCmdList.CTPROBE("item 17782 request")
+    r = m.items[2]
+    T.eq(r.mode, "request"); T.eq(r.firstInfo, nil, "request mode does not call GetItemInfo"); T.eq(requests, 1)
+    st.advance(8)
+    T.eq(requests, 2, "and requests once more after 5 s, with the data in")
     T.eq(#r.again.events, 1); T.eq(r.again.events[1].event, "ITEM_DATA_LOAD_RESULT", "a request for an item with data")
     T.ok(has("again with data: ITEM_DATA_LOAD_RESULT"), tostring(has("again with data")))
-    SlashCmdList.CTPROBE("item 6948 request")
-    T.eq(m.items[2].mode, "request"); T.eq(m.items[2].firstInfo, nil, "request mode does not call GetItemInfo")
-    SlashCmdList.CTPROBE("item x")
-    T.ok(has("write an item id"))
+
+    C_Item.RequestLoadItemDataByID = realRequest
+    SlashCmdList.CTPROBE("item 18563 continue")
+    r = m.items[3]
+    T.eq(r.mode, "continue"); T.eq(r.firstInfo, nil)
+    st.advance(8)
+    T.ok(r.continue and r.continue.dt, "ContinueOnItemLoad called back"); T.eq(r.again, nil)
+    T.ok(has("item 18563 (continue): events") and has("ContinueOnItemLoad "), tostring(has("(continue)")))
+    SlashCmdList.CTPROBE("item x"); T.ok(has("write an item id"))
+    SlashCmdList.CTPROBE("item 5 later"); T.eq(#m.items, 3, "an unknown way to ask starts no run")
 end)
 
 test("v10: item runs are kept across a reload; the session readings are replaced", function()
@@ -806,84 +822,132 @@ test("v10: /ctp tooltip scan records the regions, which calls clear the tooltip,
     T.ok(m, "measure table")
 end)
 
-test("v10: chat order compares ChatFrame1 with the probe's frame, by event name only, and stops at six", function()
-    local _, fire = probe7()
+test("v10: a renamed link that SetHyperlink refuses is a failed step, and GetItem is not read for it", function()
+    probe7()
+    SlashCmdList.CTPROBE("tooltip scan")
+    local tip = _G.CTProbeScanTip
+    local real = tip.SetHyperlink
+    rawset(tip, "SetHyperlink", function(self, link) if link:find("Renamed", 1, true) then error("bad link") end return real(self, link) end)
+    SlashCmdList.CTPROBE("tooltip scan")
+    local t = CTProbeDB.measure.tooltip
+    T.ok(t.renamedLink.error and t.renamedLink.error:find("bad link", 1, true), tostring(t.renamedLink.error))
+    T.eq(t.renamedLink.nameIsItemInfo, nil); T.eq(t.renamedLink.nameIsLinkText, nil)
+    T.eq(t.renamedLink.staleNameType, "nil", "the item from the step before was cleared first")
+end)
+
+test("v10: the chat order frame starts after UPDATE_CHAT_WINDOWS, compares by event name only, and stops at six", function()
+    local st, fire = probe7()
     local cf = _G.ChatFrame1
-    for _ = 1, 8 do
+    local function chat()
         if cf.scripts.OnEvent then cf.scripts.OnEvent(cf, "CHAT_MSG_SYSTEM", "someone's text") end
         for _, hook in ipairs(cf.hooks.OnEvent or {}) do hook(cf, "CHAT_MSG_SYSTEM", "someone's text") end
         fire("CHAT_MSG_SYSTEM", "someone's text")
     end
-    local o = CTProbeDB.measure.chat.order
-    T.eq(#o, 6); T.same(o[1], { event = "CHAT_MSG_SYSTEM", first = "ChatFrame1" })
+    chat()
+    local c = CTProbeDB.measure.chat
+    T.eq(#c.order, 0, "nothing is compared before ChatFrame1 has registered its chat events")
+    fire("UPDATE_CHAT_WINDOWS"); st.advance(0.1)
+    T.eq(c.updateChatWindows[1].afterLogin, true, "when UPDATE_CHAT_WINDOWS came, against PLAYER_LOGIN")
+    T.eq(c.orderStart.after, "UPDATE_CHAT_WINDOWS"); T.ok(c.reads.UPDATE_CHAT_WINDOWS and c.reads.PLAYER_LOGIN, "the registration is read at both")
+    for _ = 1, 8 do chat() end
+    T.eq(#c.order, 6); T.same(c.order[1], { event = "CHAT_MSG_SYSTEM", first = "ChatFrame1" })
     for _, l in ipairs(CTProbeDB.log) do T.ok(not l:find("someone", 1, true), "no chat text is kept") end
 end)
 
-test("v10: /ctp measure lists what is done and what still waits, and the !CTEarly result", function()
+test("v10: without UPDATE_CHAT_WINDOWS the order frame starts 10 s after login", function()
+    local st = probe7()
+    st.advance(11)
+    T.eq(CTProbeDB.measure.chat.orderStart.after, "10 s after PLAYER_LOGIN")
+end)
+
+test("v10: /ctp measure reads the chat registration now, lists what is done and what still waits, and the !CTEarly result", function()
     probe7()
     SlashCmdList.CTPROBE("measure")
     T.ok(has("measure: done: frame defaults, events, addons, colours, button, chat registration"), tostring(has("measure: done")))
+    T.ok(has("ChatFrame1 is registered now for"), "the registration at measure time")
+    T.ok(CTProbeDB.measure.chat.reads.measure, "and its reading")
     T.ok(has("waiting for: chat order (0 of 6"), tostring(has("waiting for")))
-    T.ok(has("combat (enter combat, then leave it)") and has("item (/ctp item <id>)") and has("tooltip (/ctp tooltip scan)"))
+    T.ok(has("combat (enter combat, then leave it)") and has("item info (/ctp item <id>)") and has("item request (/ctp item <id> request)")
+        and has("item continue (/ctp item <id> continue)") and has("tooltip (/ctp tooltip scan)"))
     T.ok(has("!CTEarly is not loaded"))
-    _G.CTEarlyDB = { runs = { { fileScope = { aceAddon = false }, atCheckThatLoaded = { global = false }, atLogin = { global = true } } } }
+    _G.CTEarlyDB = { runs = { { fileScope = { aceFrame = false }, frames = { before = { global = false }, after = { global = true } } } } }
     SlashCmdList.CTPROBE("measure")
-    T.ok(has("!CTEarly: CheckThat global at its ADDON_LOADED false, at PLAYER_LOGIN true; AceAddon at its file scope false"))
+    T.ok(has("!CTEarly: CheckThat global at ADDON_LOADED for the frame made before AceAddon's false, after it true; AceAddon's frame existed before false"))
     _G.CTEarlyDB = nil
 end)
 
--- #286: !CTEarly loads before CheckThat and records when CheckThat's global appears.
-local EARLY = "tools/ctprobe/!CTEarly/!CTEarly.lua"
-local function early(withAce)
+-- #286: !CTEarly loads before CheckThat and records when CheckThat's global appears, for a frame made before AceAddon's frame and one after.
+local EARLY_DIR = "tools/ctprobe/!CTEarly/"
+local EARLY_FILES = { "!CTEarly.lua", "Libs/LibStub/LibStub.lua", "Libs/AceAddon-3.0/AceAddon-3.0.lua", "!CTEarlyAfter.lua" }
+local function early()
     local restore = H.snapshot()
     T.finally(restore)
     local st = H.stubClient({ client = "era", clock = {} })
-    _G.CTEarlyDB, _G.CheckThat = nil, nil
-    if withAce then _G.LibStub = function(name, silent) if name == "AceAddon-3.0" then return { GetAddon = function(_, n) return n == "CheckThat" and rawget(_G, "CheckThat") or nil end }, 13 end end
-    else _G.LibStub = nil end
-    assert(loadfile(EARLY))("!CTEarly", {})
-    local f
-    for _, x in ipairs(st.frames) do if rawget(x, "scripts") and x.scripts.OnEvent then f = x end end
-    local function fire(e, ...) f.scripts.OnEvent(f, e, ...) end
-    return st, fire
+    local create = _G.CreateFrame
+    _G.CreateFrame = function(...)
+        local f = create(...)
+        f.events = {}
+        rawset(f, "RegisterEvent", function(self, ev) self.events[ev] = true end)
+        return f
+    end
+    _G.CTEarlyDB, _G.CheckThat, _G.LibStub, _G.AceAddon30Frame = nil, nil, nil, nil
+    local ns = {}
+    for _, path in ipairs(EARLY_FILES) do assert(loadfile(EARLY_DIR .. path))("!CTEarly", ns) end
+    local function fire(e, ...) -- in the order the frames registered
+        for _, f in ipairs(st.frames) do
+            if rawget(f, "events") and f.events[e] and rawget(f, "scripts") and f.scripts.OnEvent then f.scripts.OnEvent(f, e, ...) end
+        end
+    end
+    return st, fire, ns
 end
 
-test("#286: the !CTEarly files are Lua 5.1, sort before CheckThat and have both TOC files", function()
-    T.same(L51.check(EARLY), {}, "Lua 5.1 findings")
+test("#286: the !CTEarly files are Lua 5.1, sort before CheckThat and list the embedded libraries in load order in both TOC files", function()
+    for _, path in ipairs({ "!CTEarly.lua", "!CTEarlyAfter.lua" }) do T.same(L51.check(EARLY_DIR .. path), {}, path) end
     T.ok("!CTEarly" < "CheckThat" and ("!CTEarly"):lower() < ("CheckThat"):lower(), "sorts first both ways")
+    local want = {}
+    for _, p in ipairs(EARLY_FILES) do want[#want + 1] = (p:gsub("/", "\\")) end
     for _, toc in ipairs({ "Vanilla", "Camelot" }) do
-        local f = assert(io.open("tools/ctprobe/!CTEarly/!CTEarly_" .. toc .. ".toc")); local text = f:read("*a"); f:close()
+        local f = assert(io.open(EARLY_DIR .. "!CTEarly_" .. toc .. ".toc")); local text = f:read("*a"); f:close()
         local g = assert(io.open("tools/ctprobe/CTProbe/CTProbe_" .. toc .. ".toc")); local probeToc = g:read("*a"); g:close()
         T.eq(text:match("## Interface: (%d+)"), probeToc:match("## Interface: (%d+)"), toc .. " interface matches CTProbe's")
-        T.ok(text:find("## SavedVariables: CTEarlyDB", 1, true) and text:find("\n!CTEarly.lua", 1, true), toc)
+        T.ok(text:find("## SavedVariables: CTEarlyDB", 1, true), toc)
+        local files = {}
+        for line in text:gmatch("[^\n]+") do if not line:find("^##") then files[#files + 1] = line end end
+        T.same(files, want, toc .. " file order")
+    end
+    for _, lib in ipairs({ "LibStub/LibStub.lua", "AceAddon-3.0/AceAddon-3.0.lua" }) do
+        local a = assert(io.open(EARLY_DIR .. "Libs/" .. lib)); local x = a:read("*a"); a:close()
+        local b = assert(io.open("CheckThat/Libs/" .. lib)); local y = b:read("*a"); b:close()
+        T.ok(x == y, lib .. " is CheckThat's copy")
     end
 end)
 
-test("#286: !CTEarly records the CheckThat global at its ADDON_LOADED and at PLAYER_LOGIN, and AceAddon at file scope", function()
-    local st, fire = early(false)
+test("#286: in one login, the frame made before AceAddon's sees no CheckThat global and the frame after it does", function()
+    local st, fire = early()
     fire("ADDON_LOADED", "!CTEarly"); fire("ADDON_LOADED", "Other")
-    fire("ADDON_LOADED", "CheckThat") -- the pessimistic order: the global is set after this frame's handler
-    _G.CheckThat = {}
+    local addon = LibStub("AceAddon-3.0"):NewAddon("CheckThat") -- CheckThat's files run: OnInitialize sets the global (CheckThat/Core/Addon.lua)
+    function addon:OnInitialize() _G.CheckThat = self end
+    fire("ADDON_LOADED", "CheckThat")
     st.advance(0.1)
     fire("PLAYER_LOGIN")
     local r = CTEarlyDB.runs[1]
-    T.eq(r.fileScope.aceAddon, false); T.eq(r.fileScope.libStub, "nil")
-    T.eq(r.atCheckThatLoaded.global, false); T.eq(r.nextFrame.global, true); T.eq(r.atLogin.global, true)
-    T.eq(r.addonsBefore, 2, "its own load and one other")
-    T.eq(r.aceBeforeCheckThat, false)
-    T.ok(st.said[#st.said]:find("CheckThat global at its ADDON_LOADED false, at PLAYER_LOGIN true; AceAddon at this file's scope false", 1, true), st.said[#st.said])
+    T.eq(r.version, 2)
+    T.eq(r.fileScope.aceAddon, false); T.eq(r.fileScope.libStub, "nil"); T.eq(r.fileScope.aceFrame, false, "no AceAddon frame before this addon's libraries")
+    T.eq(r.afterLibs.aceFrame, true); T.eq(r.afterLibs.aceAddon, true)
+    T.eq(r.frames.before.global, false, "the fake client dispatches in registration order")
+    T.eq(r.frames.after.global, true); T.eq(r.frames.after.aceKnowsCheckThat, true)
+    T.ok(r.frames.before.seq < r.frames.after.seq)
+    T.eq(r.nextFrame.global, true); T.eq(r.atLogin.global, true)
+    T.eq(r.addonsBefore, 2, "its own load and one other"); T.eq(r.aceBeforeCheckThat, true, "AceAddon came with this addon")
+    T.ok(st.said[#st.said]:find("frame made before AceAddon's false, after it true; at PLAYER_LOGIN true; AceAddon's frame existed before false", 1, true), st.said[#st.said])
 end)
 
-test("#286: with AceAddon at its file scope, !CTEarly says so, and keeps the last ten runs", function()
-    local _, fire = early(true)
+test("#286: !CTEarly keeps the last ten runs", function()
+    local _, fire = early()
     _G.CTEarlyDB = { runs = {} }
     for i = 1, 10 do CTEarlyDB.runs[i] = { old = i } end
-    fire("ADDON_LOADED", "!CTEarly"); _G.CheckThat = {}; fire("ADDON_LOADED", "CheckThat")
-    local runs = CTEarlyDB.runs
-    T.eq(#runs, 10); T.eq(runs[1].old, 2, "the oldest run goes")
-    local r = runs[10]
-    T.eq(r.fileScope.aceAddon, true); T.eq(r.fileScope.aceAddonMinor, 13)
-    T.eq(r.atCheckThatLoaded.global, true); T.eq(r.atCheckThatLoaded.aceKnowsCheckThat, true)
+    fire("ADDON_LOADED", "!CTEarly")
+    T.eq(#CTEarlyDB.runs, 10); T.eq(CTEarlyDB.runs[1].old, 2, "the oldest run goes"); T.eq(CTEarlyDB.runs[10].version, 2)
 end)
 
 finish()

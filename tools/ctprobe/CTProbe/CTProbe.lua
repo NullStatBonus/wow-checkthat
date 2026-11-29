@@ -744,21 +744,32 @@ do
             M.chat.order[#M.chat.order + 1] = { event = e, first = other == "chat" and "ChatFrame1" or "probe" }
         end
     end
-    local function chatLogin()
+    local function chatRead(when) -- ChatFrame1 registers most chat events at UPDATE_CHAT_WINDOWS, per the player's chat tab settings
         local cf = rawget(_G, "ChatFrame1")
         if not (cf and cf.IsEventRegistered) then M.chat.error = "no ChatFrame1"; return end
-        M.chat.registered, M.chat.notRegistered = {}, {}
-        local yes = 0
+        local registered, missing, yes = {}, {}, 0
         for _, e in ipairs(CHAT) do
             local ok, r = pcall(cf.IsEventRegistered, cf, e)
-            M.chat.registered[e] = ok and (r and true or false) or "error"
-            if ok and r then yes = yes + 1 else M.chat.notRegistered[#M.chat.notRegistered + 1] = e end
+            registered[e] = ok and (r and true or false) or "error"
+            if ok and r then yes = yes + 1 else missing[#missing + 1] = e end
         end
-        M.chat.registeredCount = yes
-        if cf.HookScript then
-            hooked = pcall(cf.HookScript, cf, "OnEvent", function(_, e) orderSeen("chat", e) end)
-        end
-        say(("measure: ChatFrame1 is registered for %d of %d CHAT_MSG_ events; not for %s"):format(yes, #CHAT, table.concat(M.chat.notRegistered, " ")))
+        M.chat.reads = M.chat.reads or {}
+        M.chat.reads[when] = { count = yes, t = now(), frame = frameNo, seq = nextSeq() }
+        M.chat.registered, M.chat.notRegistered, M.chat.registeredCount, M.chat.readAt = registered, missing, yes, when
+        return yes, missing
+    end
+    local cof -- the order frame: made after ChatFrame1 has registered its chat events (the frame after the first UPDATE_CHAT_WINDOWS)
+    local function startOrder(why)
+        if cof then return end
+        cof = CreateFrame("Frame")
+        for _, e in ipairs(ORDER_EVENTS) do pcall(cof.RegisterEvent, cof, e) end
+        cof:SetScript("OnEvent", function(self, e)
+            orderSeen("probe", e)
+            if #M.chat.order >= ORDER_MAX then self:UnregisterAllEvents() end
+        end)
+        local cf = rawget(_G, "ChatFrame1")
+        if cf and cf.HookScript then hooked = pcall(cf.HookScript, cf, "OnEvent", function(_, e) orderSeen("chat", e) end) end
+        M.chat.orderStart = { after = why, t = now(), frame = frameNo, seq = nextSeq(), hooked = hooked }
     end
 
     -- Combat: the order of PLAYER_REGEN_DISABLED, PLAYER_REGEN_ENABLED and a [combat] state driver on a plain frame, with
@@ -788,9 +799,10 @@ do
         end
     end
 
-    -- Items: /ctp item <id> [request]. Records the first answer, the cache flag, the request and every GET_ITEM_INFO_RECEIVED and
-    -- ITEM_DATA_LOAD_RESULT for that id with the time and the frames since the request; ContinueOnItemLoad's callback the same way.
-    -- 5 s later the item is read again and requested a second time, now with its data, for 2 s more.
+    -- Items: /ctp item <id> [request|continue]. One way of asking per run, so the events answer that way alone: info calls only
+    -- GetItemInfo, request only C_Item.RequestLoadItemDataByID, continue only Item:CreateFromItemID(id):ContinueOnItemLoad. Every
+    -- GET_ITEM_INFO_RECEIVED and ITEM_DATA_LOAD_RESULT for the id is kept with its payload, the time and the frames since the ask.
+    -- 5 s later the cache flag is read again; a request run then requests the item a second time, now with its data, for 2 s more.
     local items -- CTProbeDB.measure.items, a list of runs kept across sessions
     local run, phase
     local function cached(id) local r = callShape(C_Item and C_Item.IsItemDataCachedByID, id); return r[1] and r[1].value end
@@ -805,46 +817,58 @@ do
         local list = phase == "again" and run.again.events or run.events
         list[#list + 1] = { event = e, success = tostring(success), dt = now() - run.t0, dtGetTime = realGetTime() - run.g0, frames = frameNo - run.f0, seq = nextSeq() }
     end
+    local MODES = { [""] = "info", info = "info", request = "request", continue = "continue" }
+    local function itemDone()
+        local names = {}
+        for _, ev in ipairs(run.events) do names[#names + 1] = ("%s(%s) %.3fs %df"):format(ev.event, ev.success, ev.dt, ev.frames) end
+        local extra = ""
+        if run.mode == "continue" then
+            extra = "; ContinueOnItemLoad " .. (run.continue and run.continue.dt and ("%.3fs %df"):format(run.continue.dt, run.continue.frames) or "no callback")
+        elseif run.mode == "request" then
+            local again = {}
+            for _, ev in ipairs(run.again.events) do again[#again + 1] = ev.event end
+            extra = "; again with data: " .. (#again > 0 and table.concat(again, ", ") or "no event")
+        end
+        say(("item %d (%s): events %s%s. /reload to save"):format(run.id, run.mode, #names > 0 and table.concat(names, ", ") or "none", extra))
+        run, phase = nil, nil
+    end
     local function itemCmd(arg)
         if not CTProbeDB then say("item: saved variables are not loaded yet") return end
-        local id, mode = arg:match("^(%d+)%s*(%a*)$")
+        local id, word = arg:match("^(%d+)%s*(%a*)$")
         id = tonumber(id)
-        if not id then say("item: write an item id, such as /ctp item 19019, or /ctp item 19019 request") return end
+        local mode = word and MODES[word]
+        if not (id and mode) then say("item: write an item id and a way to ask, such as /ctp item 13262, /ctp item 17782 request or /ctp item 18563 continue") return end
         if run then say("item: a run is still waiting; try again in a few seconds") return end
         local req = C_Item and C_Item.RequestLoadItemDataByID
-        run = { id = id, mode = mode == "request" and "request" or "info", build = table.concat({ GetBuildInfo() }, " "), events = {} }
+        run = { id = id, mode = mode, build = table.concat({ GetBuildInfo() }, " "), events = {} }
         run.cachedBefore = cached(id)
         run.t0, run.g0, run.f0, phase = now(), realGetTime(), frameNo, "first"
-        if run.mode == "info" then run.firstInfo = info(id); run.cachedAfterInfo = cached(id) end
-        run.request = callShape(req, id)
-        local ItemApi = rawget(_G, "Item")
-        if ItemApi and ItemApi.CreateFromItemID then
-            local ok, err = pcall(function()
-                ItemApi:CreateFromItemID(id):ContinueOnItemLoad(function(...)
-                    if not run then return end
-                    run.continue = { n = select("#", ...), dt = now() - run.t0, dtGetTime = realGetTime() - run.g0, frames = frameNo - run.f0, seq = nextSeq(), phase = phase }
+        if mode == "info" then run.firstInfo = info(id); run.cachedAfterInfo = cached(id)
+        elseif mode == "request" then run.request = callShape(req, id)
+        else
+            local ItemApi = rawget(_G, "Item")
+            if ItemApi and ItemApi.CreateFromItemID then
+                local ok, err = pcall(function()
+                    ItemApi:CreateFromItemID(id):ContinueOnItemLoad(function(...)
+                        if not run then return end
+                        run.continue = { n = select("#", ...), dt = now() - run.t0, dtGetTime = realGetTime() - run.g0, frames = frameNo - run.f0, seq = nextSeq(), phase = phase }
+                    end)
                 end)
-            end)
-            if not ok then run.continue = { error = tostring(err) } end
-        else run.continue = { missing = true } end
+                if not ok then run.continue = { error = tostring(err) } end
+            else run.continue = { missing = true } end
+        end
         items[#items + 1] = run
         while #items > 10 do table.remove(items, 1) end
-        say(("item %d: cached before %s; %s; request %s; waiting 5 s"):format(id, tostring(run.cachedBefore),
-            run.firstInfo and ("%s gave %d values first"):format(run.firstInfo.call, run.firstInfo.n or 0) or "GetItemInfo not called", run.request.error and "raised" or "made"))
+        say(("item %d (%s): cached before %s%s; waiting 5 s"):format(id, mode, tostring(run.cachedBefore),
+            run.firstInfo and ("; %s gave %d values first"):format(run.firstInfo.call, run.firstInfo.n or 0) or ""))
         C_Timer.After(5, function()
-            run.final = { info = info(id), cached = cached(id) }
-            run.again = { cachedBefore = cached(id), events = {}, t0 = now() }
+            run.final = { cached = cached(id) }
+            if mode == "info" then run.final.info = info(id) end
+            if mode ~= "request" then itemDone() return end
+            run.again = { cachedBefore = run.final.cached, events = {} }
             run.t0, run.g0, run.f0, phase = now(), realGetTime(), frameNo, "again"
             run.again.request = callShape(req, id)
-            C_Timer.After(2, function()
-                local names = {}
-                for _, ev in ipairs(run.events) do names[#names + 1] = ("%s(%s) %.3fs %df"):format(ev.event, ev.success, ev.dt, ev.frames) end
-                local again = {}
-                for _, ev in ipairs(run.again.events) do again[#again + 1] = ev.event end
-                say(("item %d: events %s; ContinueOnItemLoad %s; again with data: %s. /reload to save"):format(id, #names > 0 and table.concat(names, ", ") or "none",
-                    run.continue and run.continue.dt and ("%.3fs %df"):format(run.continue.dt, run.continue.frames) or "no callback", #again > 0 and table.concat(again, ", ") or "no event"))
-                run, phase = nil, nil
-            end)
+            C_Timer.After(2, itemDone)
         end)
     end
 
@@ -901,9 +925,15 @@ do
         if tip.SetItemByID then step("SetItemByID", tip.SetItemByID, id); T.getItemByID = item() else T.getItemByID = { missing = true } end
         local real = (rawget(_G, "GetItemInfo") or (C_Item and C_Item.GetItemInfo))
         local realName = real and select(2, pcall(real, id))
+        pcall(tip.ClearLines, tip); pcall(tip.Hide, tip); pcall(tip.SetOwner, tip, WorldFrame, "ANCHOR_NONE") -- so the item from before cannot answer GetItem
+        local _, stale = pcall(tip.GetItem, tip)
         step("SetHyperlink renamed link", tip.SetHyperlink, ("|cffffffff|Hitem:%d::::::::::::::::|h[CTProbe Renamed]|h|r"):format(id))
-        local _, n2 = pcall(tip.GetItem, tip)
-        T.renamedLink = { nameIsLinkText = n2 == "CTProbe Renamed", nameIsItemInfo = realName ~= nil and n2 == realName, nameType = type(n2) }
+        local renamed = T.steps[#T.steps]
+        if renamed.error then T.renamedLink = { error = renamed.error, staleNameType = type(stale) }
+        else
+            local _, n2 = pcall(tip.GetItem, tip)
+            T.renamedLink = { nameIsLinkText = n2 == "CTProbe Renamed", nameIsItemInfo = realName ~= nil and n2 == realName, nameType = type(n2), staleNameType = type(stale) }
+        end
         step("Hide at end", tip.Hide)
         CTProbeDB.measure.tooltip = T
         local fired = {}
@@ -913,15 +943,9 @@ do
     end
 
     local mf = CreateFrame("Frame")
-    for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "MODIFIER_STATE_CHANGED", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT" }) do
+    for _, e in ipairs({ "PLAYER_LOGIN", "UPDATE_CHAT_WINDOWS", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "MODIFIER_STATE_CHANGED", "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT" }) do
         pcall(mf.RegisterEvent, mf, e)
     end
-    local cof = CreateFrame("Frame") -- the chat order: registered at file scope, after Blizzard's ChatFrame1
-    for _, e in ipairs(ORDER_EVENTS) do pcall(cof.RegisterEvent, cof, e) end
-    cof:SetScript("OnEvent", function(self, e)
-        orderSeen("probe", e)
-        if #M.chat.order >= ORDER_MAX then self:UnregisterAllEvents() end
-    end)
     mf:SetScript("OnEvent", function(self, e, ...)
         if e == "PLAYER_LOGIN" then
             M.addons.login = isLoaded("CTProbe")
@@ -930,8 +954,16 @@ do
             M.color.classColors = { type = type(rcc), warrior = type(w), GenerateHexColor = w and type(w.GenerateHexColor), GetRGB = w and type(w.GetRGB),
                 WrapTextInColorCode = w and type(w.WrapTextInColorCode), colorStr = w and w.colorStr, metatable = w and type(getmetatable(w)) }
             M.color.GetClassColor = callShape(rawget(_G, "GetClassColor"), "WARRIOR")
-            clicks(); chatLogin(); drivers()
+            M.chat.login = { t = now(), frame = frameNo, seq = nextSeq() }
+            chatRead("PLAYER_LOGIN")
+            C_Timer.After(10, function() startOrder("10 s after PLAYER_LOGIN") end) -- in case UPDATE_CHAT_WINDOWS came before this frame registered
+            clicks(); drivers()
             say(("measure: v%d automatic readings done; Click on a hidden button ran OnClick=%s. /ctp measure lists what is left"):format(VERSION, tostring(M.button.hidden.ran)))
+        elseif e == "UPDATE_CHAT_WINDOWS" then
+            M.chat.updateChatWindows = M.chat.updateChatWindows or {}
+            local list = M.chat.updateChatWindows
+            if #list < 3 then list[#list + 1] = { t = now(), frame = frameNo, seq = nextSeq(), afterLogin = M.chat.login ~= nil } end
+            if #list == 1 then C_Timer.After(0, function() chatRead("UPDATE_CHAT_WINDOWS"); startOrder("UPDATE_CHAT_WINDOWS") end) end -- after ChatFrame1's own handler
         elseif e == "PLAYER_REGEN_DISABLED" or e == "PLAYER_REGEN_ENABLED" then
             combatNote(e)
             if e == "PLAYER_REGEN_ENABLED" and not combatEnded then
@@ -959,19 +991,26 @@ do
     measureStatus = function()
         local done, wait = { "frame defaults", "events", "addons", "colours" }, {}
         if M.button then done[#done + 1] = "button" else wait[#wait + 1] = "button (log in)" end
-        if M.chat.registered then done[#done + 1] = "chat registration" else wait[#wait + 1] = "chat registration (log in)" end
+        local yes, missing = chatRead("measure")
+        if yes then say(("measure: ChatFrame1 is registered now for %d of %d CHAT_MSG_ events (it follows the chat tab settings); not for %s"):format(yes, #CHAT, table.concat(missing, " "))) end
+        if yes then done[#done + 1] = "chat registration" else wait[#wait + 1] = "chat registration (no ChatFrame1)" end
         if #M.chat.order >= ORDER_MAX then done[#done + 1] = "chat order" else wait[#wait + 1] = ("chat order (%d of %d chat lines; any chat line counts)"):format(#M.chat.order, ORDER_MAX) end
         if M.combat.done then done[#done + 1] = "combat" else wait[#wait + 1] = "combat (enter combat, then leave it)" end
         if #M.modifier.presses >= MOD_MAX then done[#done + 1] = "Shift" else wait[#wait + 1] = ("Shift (%d of %d key changes; press and release Shift)"):format(#M.modifier.presses, MOD_MAX) end
-        if #(items or {}) > 0 then done[#done + 1] = ("item (%d runs)"):format(#items) else wait[#wait + 1] = "item (/ctp item <id>)" end
+        local modes = {}
+        for _, r in ipairs(items or {}) do modes[r.mode] = true end
+        for _, m in ipairs({ "info", "request", "continue" }) do
+            if modes[m] then done[#done + 1] = "item " .. m else wait[#wait + 1] = ("item %s (/ctp item <id>%s)"):format(m, m == "info" and "" or " " .. m) end
+        end
         if CTProbeDB and CTProbeDB.measure and CTProbeDB.measure.tooltip then done[#done + 1] = "tooltip" else wait[#wait + 1] = "tooltip (/ctp tooltip scan)" end
         say("measure: done: " .. table.concat(done, ", "))
         say("measure: waiting for: " .. (#wait > 0 and table.concat(wait, "; ") or "nothing"))
         local early = rawget(_G, "CTEarlyDB")
         local last = type(early) == "table" and type(early.runs) == "table" and early.runs[#early.runs]
         if last then
-            say(("measure: !CTEarly: CheckThat global at its ADDON_LOADED %s, at PLAYER_LOGIN %s; AceAddon at its file scope %s"):format(
-                tostring(last.atCheckThatLoaded and last.atCheckThatLoaded.global), tostring(last.atLogin and last.atLogin.global), tostring(last.fileScope and last.fileScope.aceAddon)))
+            local fr = last.frames or {}
+            say(("measure: !CTEarly: CheckThat global at ADDON_LOADED for the frame made before AceAddon's %s, after it %s; AceAddon's frame existed before %s"):format(
+                tostring(fr.before and fr.before.global), tostring(fr.after and fr.after.global), tostring(last.fileScope and last.fileScope.aceFrame)))
         else say("measure: !CTEarly is not loaded (see tools/ctprobe/README.md for #286)") end
     end
 end

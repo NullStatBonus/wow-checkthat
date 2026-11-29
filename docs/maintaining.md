@@ -77,7 +77,7 @@ Vendor, trainer, and auction calls return nothing unless their window is open, s
 
 ### Measure the fake client's guesses
 
-CTProbe v10 also measures what the level 7 fake client guesses (#298): new-frame defaults, combat and state-driver order, item data events, scanning tooltips, `ChatFrame1`'s chat events, `MODIFIER_STATE_CHANGED` and `Click` on a hidden button, in `CTProbeDB.measure`. The `!CTEarly` probe beside it records when CheckThat's global appears for an addon that loads first (#286). Follow the session script in [`tools/ctprobe/README.md`](../tools/ctprobe/README.md) on Era and Forever, then record the results in `docs/contracts.md`.
+CTProbe v10 also measures what the level 7 fake client guesses (#298): new-frame defaults, combat and state-driver order, item data events, scanning tooltips, `ChatFrame1`'s chat events, `MODIFIER_STATE_CHANGED` and `Click` on a hidden button, in `CTProbeDB.measure`. The `!CTEarly` probe beside it records when CheckThat's global appears for an addon that loads first, for a frame made before AceAddon's frame and one made after, in one login (#286). Follow the session script in [`tools/ctprobe/README.md`](../tools/ctprobe/README.md) on Era and Forever, then record the results in `docs/contracts.md`.
 
 ### Contribute a call the bundled recordings lack
 
