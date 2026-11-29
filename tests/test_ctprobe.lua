@@ -706,20 +706,24 @@ end
 
 test("v10: the automatic readings fill CTProbeDB.measure at load and login with plain data", function()
     local _, _, m = probe7()
-    T.eq(m.version, 11)
-    T.eq(m.color.GenerateHexColor[1].value, "33ff00cc", "r=1 g=0 b=0.8 a=0.2 reads the order and case")
-    T.eq(m.button.hidden.ran, false, "the fake client ignores Click on a hidden button")
+    T.eq(m.version, 12)
+    T.eq(m.color.GenerateHexColor[1].value, "ffff00cc", "r=1 g=0 b=0.8 a=0.2: alpha is ignored (measured, v11)")
+    T.eq(m.button.hidden.ran, true, "Click runs OnClick on a hidden button (measured, v11)")
     T.eq(m.button.visible.ran, true); T.eq(m.button.visible.button, "LeftButton")
     T.eq(m.button.hiddenParent.isVisible, false)
     T.eq(m.defaults.CheckButton.GetChecked[1].type, "boolean"); T.eq(m.defaults.CheckButton.GetChecked[1].value, false, "a false answer is kept, not dropped")
     T.eq(m.defaults.Slider.GetValue[1].value, 0); T.eq(m.defaults.Frame.GetAlpha[1].value, 1)
     T.ok(m.events.PLAYER_LOGIN.n >= 1 and m.events.BAG_UPDATE_afterUnregister.n >= 1, "IsEventRegistered after RegisterAllEvents, and after one UnregisterEvent")
     T.eq(type(m.chat.registeredCount), "number"); T.eq(m.chat.registered.CHAT_MSG_SAY, true)
+    rawset(ChatFrame1, "IsEventRegistered", function(_, e) return e ~= "CHAT_MSG_ADDON" end)
+    SlashCmdList.CTPROBE("measure")
+    T.eq(m.chat.registered.CHAT_MSG_ADDON, false, "v12: an event ChatFrame1 does not get reads false (v11 wrote \"error\")")
+    T.eq(m.chat.registered.CHAT_MSG_SAY, true)
     T.ok(m.addons.fileScope and m.addons.addonLoaded and m.addons.login, "IsAddOnLoaded is read at file scope, ADDON_LOADED and PLAYER_LOGIN")
     T.ok(m.addons.unknown, "the answer for an unknown addon")
     T.eq(m.color.classColors.GenerateHexColor, "function")
     T.eq(m.drivers.combat, "registered")
-    T.ok(has("automatic readings done; Click on a hidden button ran OnClick=false"), tostring(has("automatic")))
+    T.ok(has("automatic readings done; Click on a hidden button ran OnClick=true"), tostring(has("automatic")))
     T.ok(m.chat.reads.PLAYER_LOGIN and m.chat.login, "the chat registration is read at login")
 end)
 
@@ -749,7 +753,7 @@ test("v10: Shift presses record MODIFIER_STATE_CHANGED's payload and the [mod] d
     T.same({ m.modifier.presses[1].key, m.modifier.presses[1].keyType, m.modifier.presses[1].down, m.modifier.presses[1].downType }, { "LSHIFT", "string", "1", "number" })
     local shift, lshift = 0, 0
     for _, d in ipairs(m.modifier.drivers) do if d.attribute == "state-shift" then shift = shift + 1 elseif d.attribute == "state-lshift" then lshift = lshift + 1 end end
-    T.ok(shift >= 2, "[mod:shift] changes with Shift"); T.eq(lshift, 1, "the fake client counts [mod:lshift] as false: only its first value")
+    T.ok(shift >= 2, "[mod:shift] changes with Shift"); T.ok(lshift >= 2, "[mod:lshift] changes with left Shift (measured, v11)")
     T.ok(has("modifier presses recorded"))
     fire("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
     T.eq(#m.modifier.presses, 8, "a ninth change is not recorded")
@@ -772,7 +776,7 @@ test("v10: /ctp item asks one way per run and records each item event with its d
     T.eq(requests, 0, "info mode asks through GetItemInfo only"); T.eq(r.request, nil); T.eq(r.continue, nil); T.eq(r.again, nil)
     local names = {}
     for _, e in ipairs(r.events) do names[#names + 1] = e.event .. "(" .. e.success .. ")" end
-    T.same(names, { "GET_ITEM_INFO_RECEIVED(true)", "ITEM_DATA_LOAD_RESULT(true)" }, "the fake client's guess for GetItemInfo")
+    T.same(names, { "GET_ITEM_INFO_RECEIVED(true)" }, "GetItemInfo fires GET_ITEM_INFO_RECEIVED only (measured, v11)")
     T.ok(r.events[1].frames >= 0 and r.events[1].dtGetTime >= 0, "frames and GetTime delta")
     T.eq(r.final.cached, true)
     T.ok(has("item 13262 (info): events GET_ITEM_INFO_RECEIVED(true)"), tostring(has("(info): events")))
@@ -830,9 +834,11 @@ test("v10: /ctp tooltip scan records the regions, which calls clear the tooltip,
     T.eq(t.leftBefore, 8, "Era's template makes eight pairs"); T.eq(t.rightBefore, 8)
     local by = {}
     for _, s in ipairs(t.steps) do by[s.call] = s; T.eq(s.error, nil, s.call) end
-    T.ok(by.ClearLines.cleared > 0 and by.Hide.cleared > 0, "the fake client's guesses")
-    T.eq(by.AddLine.cleared, 0)
-    T.eq(t.right2.GetText[1].value, "", "AddLine leaves the right text empty")
+    local cleared = {}
+    for _, s in ipairs(t.steps) do cleared[#cleared + 1] = s.cleared end
+    T.same(cleared, { 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 1 }, "OnTooltipCleared per step, as measured on both clients (v11)")
+    T.eq(t.right2.GetText[1].type, "nil", "AddLine leaves the right text nil (measured, v11)")
+    T.eq(t.left1AfterClear[1].type, "nil"); T.eq(t.left1AfterHide[1].type, "nil")
     T.eq(t.getItemHyperlink.linkType, "string"); T.eq(t.getItemHyperlink.linkHasId, true)
     T.ok(t.renamedLink.nameIsLinkText ~= nil)
     T.ok(has("tooltip scan: 8 TextLeft and 8 TextRight regions before use; OnTooltipCleared on"))

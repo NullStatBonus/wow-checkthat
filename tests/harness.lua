@@ -152,8 +152,9 @@ function COLOR:GetRGBAsBytes() return byte(self.r), byte(self.g), byte(self.b) e
 function COLOR:GetRGBAAsBytes() return byte(self.r), byte(self.g), byte(self.b), byte(self.a or 1) end
 function COLOR:IsRGBEqualTo(o) return self.r == o.r and self.g == o.g and self.b == o.b end
 function COLOR:IsEqualTo(o) return self:IsRGBEqualTo(o) and self.a == o.a end
--- C_ColorUtil.GenerateTextColorCode is C: alpha first, in lower case, as the game's class colour strings read (not measured)
-function COLOR:GenerateHexColor() return ("%02x%02x%02x%02x"):format(byte(self.a or 1), byte(self.r), byte(self.g), byte(self.b)) end
+-- GenerateHexColor ignores alpha: "ff", then rrggbb in lower case. CreateColor(1, 0, 0.8, 0.2) gives "ffff00cc", the markup
+-- "|cffff00cc" and GenerateHexColorNoAlpha "FF00CC" (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1).
+function COLOR:GenerateHexColor() return ("ff%02x%02x%02x"):format(byte(self.r), byte(self.g), byte(self.b)) end
 function COLOR:GenerateHexColorNoAlpha() return ("%.2X%.2X%.2X"):format(self:GetRGBAsBytes()) end
 function COLOR:GenerateHexColorMarkup() return "|c" .. self:GenerateHexColor() end
 function COLOR:WrapTextInColorCode(text) return "|c" .. self:GenerateHexColor() .. text .. "|r" end
@@ -186,7 +187,8 @@ local LEVEL6_HELPERS = {
 LEVEL6_HELPERS.strsplit = function(d, s, n) local out = {}; for part in (s .. d):gmatch("(.-)" .. d:gsub("%p", "%%%0")) do out[#out + 1] = part end; return unpack(out) end
 LEVEL6_HELPERS.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
 
--- Era's RAID_CLASS_COLORS (Blizzard_SharedXML/Vanilla/ClassColors.lua). Forever builds its table from C_ClassColor, which is not modelled.
+-- Era's RAID_CLASS_COLORS (Blizzard_SharedXML/Vanilla/ClassColors.lua). Forever builds its table from C_ClassColor; the fake client
+-- takes Forever's from the census (H.applySurface).
 local ERA_CLASS_COLORS = { HUNTER = { 0.67, 0.83, 0.45 }, WARLOCK = { 0.53, 0.53, 0.93 }, PRIEST = { 1.0, 1.0, 1.0 }, PALADIN = { 0.96, 0.55, 0.73 },
     MAGE = { 0.25, 0.78, 0.92 }, ROGUE = { 1.0, 0.96, 0.41 }, DRUID = { 1.0, 0.49, 0.04 }, SHAMAN = { 0.96, 0.55, 0.73 }, WARRIOR = { 0.78, 0.61, 0.43 },
     DEATHKNIGHT = { 0.77, 0.12, 0.23 }, MONK = { 0.0, 1.00, 0.59 }, DEMONHUNTER = { 0.64, 0.19, 0.79 } }
@@ -264,8 +266,10 @@ end
 
 -- SecureCmdOptionParse (C; warcraft.wiki.gg "Secure command options"): clauses split by ";", each zero or more [conditions] and
 -- a value; the first clause with a true bracket wins, a clause with none always wins, nothing matching gives nil. Inside a bracket
--- every comma-separated conditional must hold. The fake client knows combat and mod/modifier (with :shift, :ctrl, :alt, joined by
--- "/"), each with a "no" form; a target (@unit, target=) is skipped. Any other conditional is false (a choice: issue #306).
+-- every comma-separated conditional must hold. The fake client knows combat and mod/modifier (with :shift, :ctrl, :alt and the
+-- side forms :lshift, :rshift, :lctrl, :rctrl, :lalt, :ralt, joined by "/"), each with a "no" form; a target (@unit, target=) is
+-- skipped. Any other conditional is false (a choice: issue #306). ctx.modifier presses the left key, so [mod:lshift] holds with
+-- [mod:shift] (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1) and [mod:rshift] does not.
 local KNOWN_COND = { combat = true, mod = true, modifier = true }
 local function condTrue(tok, st)
     tok = tok:match("^%s*(.-)%s*$")
@@ -283,7 +287,10 @@ local function condTrue(tok, st)
         if arg == "" then v = (mods.shift or mods.ctrl or mods.alt) and true or false
         else
             v = false
-            for key in arg:gmatch("[^/]+") do if mods[key:lower()] then v = true end end
+            for key in arg:gmatch("[^/]+") do
+                local side, base = key:lower():match("^%s*([lr]?)(%a+)%s*$")
+                if base and mods[base] and side ~= "r" then v = true end
+            end
         end
     end
     if neg then return not v end
@@ -330,7 +337,13 @@ local function getAttr(f, name)
 end
 H.setAttr = setAttr
 
-local NORMAL_COLOR = { 1, 0.82, 0 } -- wiki (API GameTooltip:AddLine): a line without a colour is NORMAL_FONT_COLOR
+-- A tooltip line without a colour reads NORMAL_FONT_COLOR as the font string stores it (measured, CTProbe v11): green 209/255 on
+-- Era 1.15.9 and 210/255 on Forever 1.60.1, as GetTextColor answers them.
+local NORMAL_COLOR = { era = { 1, 0.81960791349411, 0 }, forever = { 1, 0.82352942228317, 0 } }
+local function normalColor(frames)
+    local client = frames and frames.surface and frames.surface.client
+    return NORMAL_COLOR[client] or NORMAL_COLOR.era
+end
 -- The item id in an item id, an item link or "item:n" text, or nil.
 local function itemId(x)
     if type(x) == "number" then return x end
@@ -369,9 +382,14 @@ local REAL = {
     -- level 7: attribute names are case-insensitive and SetAttribute runs OnAttributeChanged (setAttr, above)
     GetAttribute = function(self, a) return getAttr(self, a) end,
     SetAttribute = function(self, a, v) setAttr(self, a, v) end,
-    -- Button:Click() runs OnClick(self, "LeftButton", false), as a player's click does (GameDialog.lua era 44-45 checks those values).
-    -- Guess (#298): a button that is not visible ignores the click.
-    Click = function(self, button, down) if visible(self) then runScript(self, "OnClick", button or "LeftButton", down and true or false) end end,
+    -- Button:Click() runs OnClick(self, "LeftButton", false), as a player's click does (GameDialog.lua era 44-45 checks those values),
+    -- also on a hidden button and on a shown one with a hidden parent (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1).
+    Click = function(self, button, down) runScript(self, "OnClick", button or "LeftButton", down and true or false) end,
+    -- A font string with no text reads nil (measured, CTProbe v11); another frame keeps the stub's "" (an edit box).
+    GetText = function(self)
+        if self.kind == "FontString" then return self.text end
+        return self.text or ""
+    end,
     -- A font string's colour: white until set (the tooltip fonts are 1, 1, 1, Blizzard_Fonts_Shared/Shared/FontStyles.xml:314-319).
     SetTextColor = function(self, r, g, b, a) ws(self).color = { r, g, b, a } end,
     GetTextColor = function(self)
@@ -400,11 +418,14 @@ local REAL = {
 -- TextLeftN and TextRightN: the template makes them hidden (era Blizzard_SharedXML/Classic/GameTooltipTemplate.xml:25-104, eight
 -- pairs; forever Blizzard_SharedXML/SharedTooltipTemplates.xml:35-46, two), and the fake client makes the next ones when a line needs
 -- them, as the game does in C. AddLine, AddDoubleLine and SetText show the lines: GetText and GetTextColor answer the text and
--- colour, NORMAL_FONT_COLOR without one (wiki: API GameTooltip:AddLine); a line with no right text hides TextRightN and leaves it
--- with no text (Blizzard's own reader checks for nil or "", Blizzard_SharedXMLGame/Tooltip/TooltipUtil.lua:67-77). ClearLines hides
--- the lines and keeps their text (wiki: API GameTooltip:ClearLines). GetItem answers name and link (wiki: API GameTooltip:GetItem).
--- Guesses (#298): OnTooltipCleared runs on ClearLines, SetOwner, SetText, SetHyperlink, SetItemByID and on hiding a shown tooltip
--- (which also clears it); GetItem's name and link come from the item info, or the link's own text.
+-- colour, NORMAL_FONT_COLOR without one (wiki: API GameTooltip:AddLine). Measured (CTProbe v11, Era 1.15.9 and Forever 1.60.1, a
+-- private GameTooltipTemplate tooltip): a line with no right text hides TextRightN and leaves its text nil; ClearLines and hiding a
+-- shown tooltip clear it, and TextLeft1:GetText() reads nil after either; SetText shows a hidden tooltip; OnTooltipCleared runs when
+-- ClearLines, Hide, SetOwner or SetItemByID clears a tooltip that has lines, and not when the tooltip is empty (SetOwner and
+-- SetHyperlink on an empty one); GetItem's name is the item info's, not the link's [Name] text. The fake client counts a tooltip
+-- set to an item as having lines (the game adds the item's lines; the fake adds none), and also runs OnTooltipCleared when SetText
+-- or SetHyperlink clears one with lines (not measured: the probe called them on empty tooltips only). For an item with no item
+-- info, GetItem falls back to the link's text (not measured).
 local function tipStatic(frames)
     local t = frames.surface and frames.surface.templates and frames.surface.templates.GameTooltipTemplate
     if not t then return 8 end
@@ -428,22 +449,26 @@ local function tipSync(tip)
     for i, l in ipairs(lines) do
         local left, right = tipRegion(tip, "Left", i), tipRegion(tip, "Right", i)
         left.text, left.shown = l.left, true
-        ws(left).color = l.color or NORMAL_COLOR
+        ws(left).color = l.color or normalColor(rawget(tip, "_frames"))
         if l.right ~= nil then
             right.text, right.shown = l.right, true
-            ws(right).color = l.rightColor or NORMAL_COLOR
+            ws(right).color = l.rightColor or normalColor(rawget(tip, "_frames"))
         else
             right.text, right.shown = nil, false
         end
     end
-    for i = #lines + 1, upto do tipRegion(tip, "Left", i).shown = false; tipRegion(tip, "Right", i).shown = false end
+    for i = #lines + 1, upto do
+        local left, right = tipRegion(tip, "Left", i), tipRegion(tip, "Right", i)
+        left.shown, right.shown, left.text, right.text = false, false, nil, nil
+    end
     rawset(tip, "_regions", math.max(upto, #lines))
 end
 local function tipReset(tip)
+    local had = #tip.lines > 0 or rawget(tip, "_item") ~= nil
     tip.lines = {}
     rawset(tip, "_item", nil)
     tipSync(tip)
-    runScript(tip, "OnTooltipCleared")
+    if had then runScript(tip, "OnTooltipCleared") end
 end
 local TOOLTIP7 = setmetatable({
     AddLine = function(self, ...) TOOLTIP.AddLine(self, ...); tipSync(self) end,
@@ -452,12 +477,13 @@ local TOOLTIP7 = setmetatable({
         if left == nil and right == nil then return end
         TOOLTIP.AddDoubleLine(self, left, right, ...); tipSync(self)
     end,
-    SetText = function(self, ...) tipReset(self); TOOLTIP.SetText(self, ...); tipSync(self) end,
+    SetText = function(self, ...) tipReset(self); TOOLTIP.SetText(self, ...); tipSync(self); setShown(self, true) end,
     ClearLines = function(self) tipReset(self) end,
     SetOwner = function(self, owner) self.owner = owner; tipReset(self) end,
     SetHyperlink = function(self, link)
         tipReset(self)
-        if type(link) == "string" and link:find("item:", 1, true) then rawset(self, "_item", { link = link }); H.itemTooltipSet(self) end
+        -- an item link shows a hidden tooltip (measured, CTProbe v11: SetHyperlink after Hide and SetOwner)
+        if type(link) == "string" and link:find("item:", 1, true) then rawset(self, "_item", { link = link }); H.itemTooltipSet(self); setShown(self, true) end
     end,
     SetItemByID = function(self, id) tipReset(self); rawset(self, "_item", { id = id }); H.itemTooltipSet(self) end,
     GetItem = function(self)
@@ -615,9 +641,24 @@ function H.taint(st)
     end
 end
 
--- Whether ChatFrame1 registers this event (a guess, #298): every CHAT_MSG_ event but the addon message ones.
-function H.isChatEvent(ev)
-    return type(ev) == "string" and ev:sub(1, 9) == "CHAT_MSG_" and ev ~= "CHAT_MSG_ADDON" and ev ~= "CHAT_MSG_ADDON_LOGGED"
+-- The CHAT_MSG_ events of each client's event list that ChatFrame1 is not registered for after UPDATE_CHAT_WINDOWS, with the
+-- default chat tabs (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1): it gets the other 48 on Era and 57 on Forever. The set
+-- follows the player's chat tab settings in game. CHAT_MSG_ADDON and CHAT_MSG_ADDON_LOGGED are never registered.
+local CHAT_SKIPS = {
+    era = { "CHAT_MSG_ADDON", "CHAT_MSG_ADDON_LOGGED", "CHAT_MSG_BN", "CHAT_MSG_BN_INLINE_TOAST_CONVERSATION", "CHAT_MSG_COMBAT_FACTION_CHANGE",
+        "CHAT_MSG_COMBAT_HONOR_GAIN", "CHAT_MSG_COMBAT_MISC_INFO", "CHAT_MSG_COMBAT_XP_GAIN", "CHAT_MSG_GUILD_ITEM_LOOTED", "CHAT_MSG_LOOT",
+        "CHAT_MSG_MONEY", "CHAT_MSG_OPENING", "CHAT_MSG_PET_BATTLE_COMBAT_LOG", "CHAT_MSG_PET_INFO", "CHAT_MSG_PING", "CHAT_MSG_SKILL",
+        "CHAT_MSG_TARGETICONS", "CHAT_MSG_TRADESKILLS", "CHAT_MSG_VOICE_TEXT" },
+    forever = { "CHAT_MSG_ADDON", "CHAT_MSG_ADDON_LOGGED", "CHAT_MSG_BN", "CHAT_MSG_BN_INLINE_TOAST_CONVERSATION", "CHAT_MSG_CHANNEL_LEAVE_PREVENTED",
+        "CHAT_MSG_COMBAT_MISC_INFO", "CHAT_MSG_COMBAT_XP_GAIN", "CHAT_MSG_OPENING", "CHAT_MSG_PET_BATTLE_COMBAT_LOG", "CHAT_MSG_PET_INFO",
+        "CHAT_MSG_TARGETICONS", "CHAT_MSG_TRADESKILLS", "CHAT_MSG_VOICE_TEXT" },
+}
+for client, list in pairs(CHAT_SKIPS) do local s = {}; for _, ev in ipairs(list) do s[ev] = true end; CHAT_SKIPS[client] = s end
+-- Whether ChatFrame1 registers this CHAT_MSG_ event on the client ("era" or "forever"; another client skips the addon ones only).
+function H.isChatEvent(ev, client)
+    if type(ev) ~= "string" or ev:sub(1, 9) ~= "CHAT_MSG_" then return false end
+    local skips = CHAT_SKIPS[client] or { CHAT_MSG_ADDON = true, CHAT_MSG_ADDON_LOGGED = true }
+    return not skips[ev]
 end
 
 -- The level 7 parts of H.stubClient (opts.widgets). It runs before H.applySurface, which drops any of these the client lacks.
@@ -679,9 +720,9 @@ function H.level7(st, opts)
     _G.ChatFrameUtil = cu
     _G.ChatFrame_AddMessageEventFilter, _G.ChatFrame_RemoveMessageEventFilter = cu.AddMessageEventFilter, cu.RemoveMessageEventFilter
     -- ChatFrame1 gets the CHAT_MSG_ events (ChatFrameOverrides.lua, era Classic/ 170-191 / forever Mainline/ 300-328): a message with
-    -- arg16 set is skipped, the filters run, and one not discarded is added. Guesses (#298): ChatFrame1 gets every CHAT_MSG_ event but
-    -- CHAT_MSG_ADDON and CHAT_MSG_ADDON_LOGGED, and the line it adds is arg1 as it is (the game adds the sender and channel and the
-    -- colour of ChatTypeInfo).
+    -- arg16 set is skipped, the filters run, and one not discarded is added. Measured (CTProbe v11): ChatFrame1 gets a chat event
+    -- before an addon's frame (it is made first here), and registers the events H.isChatEvent names. Guess (#298, not measured): the
+    -- line it adds is arg1 as it is (the game adds the sender and channel and the colour of ChatTypeInfo).
     -- ChatFrame1 is Blizzard's frame (_blizzard): the offline runner gives it the level 7 event registration, registers it for the
     -- client's CHAT_MSG_ events (H.isChatEvent), and leaves it out of the frames an event step or ctx.fire counts.
     rawset(cf, "events", {})
@@ -711,8 +752,11 @@ function H.level7(st, opts)
     -- (163-164). resolveDriver (95-117): state-visibility "show" shows the frame and clears statehidden, "hide" hides it and sets
     -- statehidden, every pass; another attribute is set only when the value changes, "nil" clears it and a number text becomes a
     -- number. The manager (SecureStateDriverManager, hidden until the first driver, 150-154 and 179) resolves every driver on its
-    -- OnUpdate every 0.2 seconds (63, 119-140), and at once on the next frame after combat or a modifier key changes (its events set
-    -- the timer to 0, 142-144 and 185-196). Unregistering removes the driver only (18-21, 155-161): the attribute and the frame stay
+    -- OnUpdate every 0.2 seconds (63, 119-140), and after combat or a modifier key changes (its events set the timer to 0, 142-144
+    -- and 185-196). Measured (CTProbe v11, Era 1.15.9 and Forever 1.60.1): a [combat] driver changes in the same frame as
+    -- PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED, after the event and with InCombatLockdown() already true on entering; [mod:shift]
+    -- and [mod:lshift] change in the same frame as MODIFIER_STATE_CHANGED, after it. So ctx.combat and ctx.modifier resolve the
+    -- drivers right after the event handlers (st.resolveDrivers), as the manager's OnUpdate does later in that frame. Unregistering removes the driver only (18-21, 155-161): the attribute and the frame stay
     -- as they are. Drivers resolve in the order they were registered (the game uses pairs: a choice).
     local drivers = {}
     local function resolve(d)
@@ -736,6 +780,7 @@ function H.level7(st, opts)
         if timer <= 0 then timer = 0.2; st.tick() end
     end
     function st.wakeDrivers() timer = 0 end
+    function st.resolveDrivers() timer = 0.2; st.tick() end
     function st.setCombat(v) st.combat = v and true or false; st.wakeDrivers() end
     _G.RegisterAttributeDriver = function(f, attribute, values)
         if attribute == nil or values == nil or tostring(attribute):sub(1, 1) == "_" then return end
@@ -964,18 +1009,24 @@ function H.level7(st, opts)
     end
 
     -- Item data that loads later (#304). The item ids in st.items.uncached have no data: GetItemInfo and C_Item.GetItemInfo answer
-    -- nothing for them and ask for it (wiki: API GetItemInfo), as C_Item.RequestLoadItemDataByID does. At the start of the next
-    -- frame of the virtual clock (the next st.advance, or the next 1/32 s frame inside one) the data is in: GET_ITEM_INFO_RECEIVED(id, true), then ITEM_DATA_LOAD_RESULT(id, true) fire. A request for an item
-    -- with data fires ITEM_DATA_LOAD_RESULT(id, true) only, which ContinueOnItemLoad needs (it never checks the cache: era
-    -- Blizzard_ObjectAPI/Classic/Item.lua:271-275 / forever AsyncCallbackSystem.lua:47-56). Guesses (#298): the next frame rather than
-    -- a later one, both events and their order, success always true, and the request for an item with data. The runner sets
+    -- nothing for them and ask for it (wiki: API GetItemInfo), as C_Item.RequestLoadItemDataByID does. Measured (CTProbe v11, Era
+    -- 1.15.9 and Forever 1.60.1): GetItemInfo on an uncached item fires GET_ITEM_INFO_RECEIVED(id, true) only;
+    -- C_Item.RequestLoadItemDataByID fires ITEM_DATA_LOAD_RESULT(id, true) only, also for an item that has data, which
+    -- ContinueOnItemLoad needs (it never checks the cache: era Blizzard_ObjectAPI/Classic/Item.lua:271-275 / forever
+    -- AsyncCallbackSystem.lua:47-56); its callback runs before an addon's frame gets the event. The events came 1 to 3 ms later with
+    -- GetTime unchanged (the same frame), once on Era 1 frame (9 ms) and once 3 frames (25 ms) later. The fake client delivers before
+    -- the virtual clock moves: at the start of the next st.advance, after the timers of a frame, and before the next frame, so the
+    -- handler reads the GetTime of the call that asked. It cannot deliver inside the call that asked: the game's events come after
+    -- the script that asked has returned. A timer later in the same frame can see no data yet (in game it could too). The runner sets
     -- st.fireEvent; the gate on the item info functions is st.gateItems (after mocks).
     st.items = { uncached = {}, pending = {}, order = {} }
+    -- load: C_Item.RequestLoadItemDataByID (ITEM_DATA_LOAD_RESULT, with data or not); else the item info functions
+    -- (GET_ITEM_INFO_RECEIVED, only for an item with no data).
     local function request(id, load)
-        if not id then return end
+        if not id or (not load and not st.items.uncached[id]) then return end
         local p = st.items.pending[id]
         if not p then p = { id = id }; st.items.pending[id] = p; st.items.order[#st.items.order + 1] = p end
-        if st.items.uncached[id] then p.info = true; p.load = true elseif load then p.load = true end
+        if load then p.load = true else p.info = true end
     end
     st.requestItem = request
     local listener = {} -- ItemEventListener: item id to its callbacks (era Item.lua:255-306 / forever AsyncCallbackSystem.lua:30-85)
@@ -1001,7 +1052,7 @@ function H.level7(st, opts)
             st.items.uncached[p.id] = nil
             if p.info then local n, err = fire("GET_ITEM_INFO_RECEIVED", p.id, true); if not n then return err end end
             if p.load then
-                dispatch(p.id, true) -- Blizzard's listener registered before any addon frame (a choice)
+                dispatch(p.id, true) -- Blizzard's listener gets the event before an addon frame (measured, CTProbe v11)
                 local n, err = fire("ITEM_DATA_LOAD_RESULT", p.id, true)
                 if not n then return err end
             end
@@ -1477,6 +1528,19 @@ function H.applySurface(st, surface)
         end
         rawset(_G, "RAID_CLASS_COLORS", colors)
     end
+    -- Forever's RAID_CLASS_COLORS without the census's game data: its measured colours, each with ColorMixin's methods copied in and
+    -- no metatable, as both clients have them (measured, CTProbe v11). With the game data H.applyGameData builds the same table.
+    if st.frames.real and surface.client == "forever" and not st.gameData and surface.functions.GetClassColor and rawget(_G, "RAID_CLASS_COLORS") == nil then
+        local colors = {}
+        for path, c in pairs(surface.game and surface.game.fields or {}) do
+            local class = path:match("^RAID_CLASS_COLORS%.([%u]+)$")
+            if class and c.r then
+                colors[class] = HELPERS.Mixin({}, COLOR)
+                colors[class].r, colors[class].g, colors[class].b, colors[class].colorStr = c.r, c.g, c.b, c.colorStr
+            end
+        end
+        if next(colors) then rawset(_G, "RAID_CLASS_COLORS", colors) end
+    end
     local enum = {} -- a new table: an Enum an earlier client made stays as it was, so H.snapshot can put it back
     for k, v in pairs(rawget(_G, "Enum") or {}) do enum[k] = v end
     rawset(_G, "Enum", enum)
@@ -1570,8 +1634,9 @@ function H.clock(st, clock)
     st.maxCallbacks = 100000
     function st.advance(seconds)
         local target, ran, firstErr = st.now + math.max(seconds or 0, 0), 0, nil
-        -- Level 7: item data asked for before this frame comes in at its start (H.level7): first at the start of the advance, then at
-        -- the start of each later frame, so a timer or OnUpdate that asked in one frame sees the data from the next.
+        -- Level 7: item data that was asked for comes in before the clock moves (H.level7): at the start of the advance, after the
+        -- timers due in each frame (before its OnUpdate scripts) and at the start of each later frame, so the event handler reads
+        -- the GetTime of the timer or OnUpdate that asked.
         local function deliver()
             if not st.beforeAdvance then return end
             local ok, err = pcall(st.beforeAdvance)
@@ -1628,12 +1693,13 @@ function H.clock(st, clock)
         else
             local frames = math.ceil((target - st.now) / st.frameStep - 1e-9) -- whole frames, the last one shorter when seconds is not a multiple
             local start = st.now
-            if frames <= 0 then runDue(target) end -- a wait of 0 still runs the timers due now (C_Timer.After(0, fn)), and no OnUpdate
+            if frames <= 0 then runDue(target); deliver() end -- a wait of 0 still runs the timers due now (C_Timer.After(0, fn)), and no OnUpdate
             for i = 1, frames do
                 local stop = math.min(start + i * st.frameStep, target)
                 local before = math.max(start + (i - 1) * st.frameStep, start)
                 if i > 1 then deliver() end
                 if not runDue(stop) then break end
+                deliver()
                 st.now = stop
                 onUpdate(stop - before)
             end
@@ -1649,19 +1715,17 @@ H.FRAME_STEP = 1 / 32
 
 -- Level 7: C_AddOns.GetAddOnMetadata and C_AddOns.IsAddOnLoaded (and the older globals, on a client that has them) answer for the
 -- addons in list: { name =, fields = H.tocFields(toc), state = function() return loadedOrLoading, loaded end }. Names and fields
--- are matched without regard to case. Only Title, Notes, Author, Version and X- fields are read, and C_AddOns.GetAddOnMetadata
--- raises for an addon not in the list (wiki: API C_AddOns.GetAddOnMetadata). Any other addon is not loaded.
+-- are matched without regard to case. Only Title, Notes, Author, Version and X- fields are read. Measured (CTProbe v11, Era 1.15.9
+-- and Forever 1.60.1): keys ignore case (TITLE, title, x-ctprobe), Interface and SavedVariables read nil though the TOC has them,
+-- a key with no TOC line reads nil, and an addon not installed answers one nil without an error. Any other addon is not loaded.
 function H.addons(list)
     local byName = {}
     for _, a in ipairs(list) do byName[a.name:lower()] = a end
     local function find(n) return type(n) == "string" and byName[n:lower()] or nil end
-    local function meta(raises)
+    local function meta()
         return function(n, field)
             local a = find(n)
-            if not a then
-                if raises then error(("Invalid AddOn name %s"):format(tostring(n)), 2) end
-                return nil
-            end
+            if not a then return nil end
             local k = type(field) == "string" and field:lower() or ""
             if k == "title" or k == "notes" or k == "author" or k == "version" or k:sub(1, 2) == "x-" then return a.fields[k] end
             return nil
@@ -1675,10 +1739,10 @@ function H.addons(list)
     end
     local ca = rawget(_G, "C_AddOns")
     if type(ca) == "table" then
-        if ca.GetAddOnMetadata then ca.GetAddOnMetadata = meta(true) end
+        if ca.GetAddOnMetadata then ca.GetAddOnMetadata = meta() end
         if ca.IsAddOnLoaded then ca.IsAddOnLoaded = loaded end
     end
-    if rawget(_G, "GetAddOnMetadata") then rawset(_G, "GetAddOnMetadata", meta(false)) end
+    if rawget(_G, "GetAddOnMetadata") then rawset(_G, "GetAddOnMetadata", meta()) end
     if rawget(_G, "IsAddOnLoaded") then rawset(_G, "IsAddOnLoaded", loaded) end
 end
 

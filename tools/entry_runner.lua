@@ -611,9 +611,10 @@ function Runner.run(spec, opts)
                 rawset(f, "UnregisterAllEvents", function(self) self.events = {}; rawset(self, "units", nil); unitOrder[self] = nil end)
                 -- After RegisterAllEvents an UnregisterEvent of one event does not stop it (wiki, patch 8.0.1): the flag is apart from the names.
                 rawset(f, "RegisterAllEvents", function(self) self.events[ALL_EVENTS] = true end)
-                -- true and the units RegisterUnitEvent named, in their order; false for an event the frame does not get
+                -- true and the units RegisterUnitEvent named, in their order; false for an event the frame does not get, and for one
+                -- it gets only through RegisterAllEvents (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1: BAG_UPDATE and PLAYER_LOGIN)
                 rawset(f, "IsEventRegistered", function(self, ev)
-                    if not (self.events[ev] or self.events[ALL_EVENTS]) then return false end
+                    if not self.events[ev] then return false end
                     local order = unitOrder[self] and unitOrder[self][ev]
                     if order then return true, unpack(order) end
                     return true
@@ -630,7 +631,7 @@ function Runner.run(spec, opts)
         local cf = real and rawget(_G, "ChatFrame1")
         if type(cf) == "table" and rawget(cf, "_blizzard") then
             registration(cf)
-            for ev in pairs(events or {}) do if H.isChatEvent(ev) then cf.events[ev] = true end end
+            for ev in pairs(events or {}) do if H.isChatEvent(ev, surface and surface.client) then cf.events[ev] = true end end
         end
         if opts.prepare then opts.prepare(H, st) end
         if real then -- level 7: item data that comes in fires its events at the addon's frames; the group's uncached items
@@ -748,8 +749,10 @@ function Runner.run(spec, opts)
                 return n
             end,
             -- Level 7: entering combat fires PLAYER_REGEN_DISABLED while InCombatLockdown() is still false, then locks; leaving unlocks,
-            -- then fires PLAYER_REGEN_ENABLED (wiki: API InCombatLockdown; not measured). No event fires when the state does not change.
-            -- A handler that raises raises here, after the state changed. Below level 7 only the state changes.
+            -- then fires PLAYER_REGEN_ENABLED. The state drivers resolve right after the event, in the same call (measured, CTProbe v11,
+            -- Era 1.15.9 and Forever 1.60.1: a [combat] driver changes in the same frame, after the event). No event fires when the
+            -- state does not change. A handler that raises raises here, after the state and the drivers changed. Below level 7 only
+            -- the state changes.
             combat = function(on)
                 on = on and true or false
                 if not real then return cur.st.setCombat(on) end
@@ -762,6 +765,7 @@ function Runner.run(spec, opts)
                     cur.st.setCombat(false)
                     n, ferr = asAddon(fire, "PLAYER_REGEN_ENABLED")
                 end
+                asAddon(cur.st.resolveDrivers)
                 if not n then error(("%s handler threw %s"):format(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED", tostring(ferr)), 2) end
             end,
             advance = function(seconds)
@@ -811,8 +815,9 @@ function Runner.run(spec, opts)
                 if not r[1] then error(("slash command %s threw %s"):format(command, tostring(r[2])), 2) end
             end,
             -- Level 7 (#306): presses (true) or lets go (false) shift, ctrl or alt. IsShiftKeyDown and the others answer it,
-            -- MODIFIER_STATE_CHANGED fires with ("LSHIFT", "LCTRL" or "LALT", 1 or 0) (wiki: MODIFIER_STATE_CHANGED), and the state
-            -- drivers resolve again on the next frame. Nothing fires when the key is already so.
+            -- MODIFIER_STATE_CHANGED fires with ("LSHIFT", "LCTRL" or "LALT", 1 or 0), two values, and the state drivers resolve right
+            -- after it, in the same call (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1, for Shift: IsShiftKeyDown already
+            -- answers in the handler, and [mod:shift] and [mod:lshift] change in the same frame). Nothing fires when the key is already so.
             modifier = function(key, down)
                 if not real then error("ctx.modifier needs offline level 7", 2) end
                 local names = { shift = "LSHIFT", ctrl = "LCTRL", alt = "LALT" }
@@ -821,6 +826,7 @@ function Runner.run(spec, opts)
                 if cur.st.mods[key] == down then return end
                 cur.st.setModifier(key, down)
                 local n, ferr = asAddon(fire, "MODIFIER_STATE_CHANGED", names[key], down and 1 or 0)
+                asAddon(cur.st.resolveDrivers)
                 if not n then error(("MODIFIER_STATE_CHANGED handler threw %s"):format(tostring(ferr)), 2) end
             end,
             eq = function(got, want, what)

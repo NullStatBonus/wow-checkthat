@@ -145,7 +145,8 @@ Globals read as nil in this run (interface 11509):
 
 **Cause:** level 7 answers as the game does ([What the fake client models](addon-tests.md#what-the-fake-client-models)):
 - A function inside a measured game table (`C_GameRules.IsGameRuleActive`, `Settings.*`) returns nothing until you mock it.
-- `ctx.advance` runs `OnUpdate`, and `ctx.combat` fires `PLAYER_REGEN_DISABLED` and `PLAYER_REGEN_ENABLED`.
+- `ctx.advance` runs `OnUpdate`, and `ctx.combat` fires `PLAYER_REGEN_DISABLED` and `PLAYER_REGEN_ENABLED`. A `[combat]` state driver applies in the same `ctx.combat` call, after your handlers, as in the game.
+- `Click()` runs `OnClick` on a hidden button, a tooltip line reads nil after `ClearLines` or `Hide`, and `IsEventRegistered` is false after `RegisterAllEvents` alone, as in the game.
 - `debug` is nil in addon code.
 - `date()` reads the virtual clock in UTC.
 
