@@ -51,7 +51,7 @@ Each step SHALL have a stable `id` independent of numbering, `title`, `action`, 
 - **THEN** validation fails
 
 ### Requirement: Assertions and probes are typed
-Assertions SHALL be `log` (named log source, one of equals, contains, pattern, with scope attempt, run or session, optional absent), `log-sequence` (ordered matchers), or `state` (probe from a closed registry: addon-loaded, global-value, frame-shown; operator; value). Scope `attempt` reads the lines written after the step's attempt opened, `run` the lines written after the current run started (across `/reload`), and `session` the whole retained log. Any assertion MAY be `diagnostic`, recorded but never gating. `verify` SHALL be a set of `player`, `assertions`, `reviewer`; `assertions` requires assertions to exist and vice versa; `reviewer` requires reviewer text kept verbatim.
+Assertions SHALL be `log` (named log source, one of equals, contains, pattern, with scope attempt, run or session, optional absent, optional `capture`), `log-sequence` (ordered matchers, and an item after the first MAY give `within`), or `state` (probe from a closed registry: addon-loaded, global-value, frame-shown, money, bag-free-slots, item-count, frame-text, bind-location, in-combat; operator; value). A `state` assertion MAY give `name` (an addon, a global or a frame), `path` (a dotted field of a table global), `id` (the item of `item-count`, a number) and `bag` (the one bag of `bag-free-slots`, a whole number). Scope `attempt` reads the lines written after the step's attempt opened, `run` the lines written after the current run started (across `/reload`), and `session` the whole retained log. Any assertion MAY be `diagnostic`, recorded but never gating. `verify` SHALL be a set of `player`, `assertions`, `reviewer`; `assertions` requires assertions to exist and vice versa; `reviewer` requires reviewer text kept verbatim.
 
 #### Scenario: Unknown probe
 - **WHEN** an assertion names a probe absent from the registry
@@ -68,6 +68,53 @@ Assertions SHALL be `log` (named log source, one of equals, contains, pattern, w
 #### Scenario: Unknown scope
 - **WHEN** an assertion sets `scope: forever`
 - **THEN** validation fails with "bad scope"
+
+### Requirement: A sequence item may name a gap
+
+An item of a `log-sequence` after the first MAY give `within`: the whole number of seconds, 1 to 600, within which its line SHALL be written after the line matched by the item before it. `ct validate`, `ct compile` and plan import SHALL refuse `within` on the first item, a `within` that is not a whole number, and a value below 1 or above 600. The check SHALL read the time of every line of its window; a source that keeps no time for its lines, and a window with a line whose time cannot be read, SHALL leave the check unverified with "this log keeps no time for these lines, so a within check cannot be judged". When the lines appear in order but a gap is longer than its `within`, the check SHALL be unverified with "sequence stopped at item N", where N is the first item with no line it could place after a placed line of the item before it, and never failed. A window whose times run back SHALL leave the check unverified. The window SHALL be the same in every scope: `attempt` and `run` read the times of the lines after their saved position. An earlier line of an item that leaves too little time SHALL NOT fail a check that a later line of the same item satisfies. A plan that gives `within` SHALL need plan revision 3: `ct compile` SHALL write `needs: 3`, and a reader of revision 2 SHALL refuse the plan with "needs a newer CheckThat".
+
+#### Scenario: Two lines in time
+- **WHEN** a sequence's second item gives `within: 2` and its line is written 2 seconds after the first item's line
+- **THEN** the check passes
+
+#### Scenario: A line too late
+- **WHEN** the second line is written 3 seconds after the first
+- **THEN** the check is unverified with "sequence stopped at item 2"
+
+#### Scenario: A log with no times
+- **WHEN** the source's lines carry no time
+- **THEN** the check is unverified and never passes
+
+#### Scenario: Attempt scope
+- **WHEN** a sequence with `within` has the default `attempt` scope and the log held lines before the attempt opened
+- **THEN** the check reads the times of the new lines only, and passes when they are in time
+
+#### Scenario: The first item
+- **WHEN** the first item of a sequence gives `within`
+- **THEN** validation fails
+
+### Requirement: The game state probes are read-only and never guess
+`money` SHALL read `GetMoney()`, the balance in copper. `bag-free-slots` SHALL read `C_Container.GetContainerNumFreeSlots`, or the older global `GetContainerNumFreeSlots`, summed over bags 0 to 4, or for the one `bag` (0 to 4) the assertion names. `item-count` SHALL read `C_Item.GetItemCount`, or the older global `GetItemCount`, for the item `id` names, in the bags only. `frame-text` SHALL read a named frame's `GetText` and cut it to 80 characters. A probe SHALL answer nil for a missing function, a raising call and a value the game hides (`issecretvalue`), and a nil answer SHALL leave the check unverified whatever the operator, `exists` too; `frame-text` SHALL also answer nil for a value that is not text, and a `bag-free-slots` sum SHALL be nil when one bag cannot be read. No probe SHALL be protected, change any state, or write anything. `ct validate`, plan import and the schema SHALL refuse `item-count` without a numeric `id`, an `id` that is not a whole number of 0 or more, and a `bag` that is not a whole number from 0 to 4. A failed `money` check SHALL NOT save the amount it read. The `money`, `bag-free-slots`, `item-count` and `frame-text` probes are plan revision 3: `ct compile` SHALL write `needs: 3` for a plan with a state check that names one.
+
+#### Scenario: Money
+- **WHEN** a state assertion names `money` with `op: ge` and `value: 100`
+- **THEN** the check passes with at least 100 copper, and is unverified when the game cannot say
+
+#### Scenario: One bag unknown
+- **WHEN** one of bags 0 to 4 cannot be read
+- **THEN** a `bag-free-slots` sum is unverified, never a smaller number
+
+#### Scenario: Item without an id
+- **WHEN** a state assertion names `item-count` and gives no numeric `id`
+- **THEN** validation fails
+
+#### Scenario: Frame text
+- **WHEN** a state assertion names `frame-text` for a frame that says `Bank`, with `op: eq` and `value: Bank`
+- **THEN** the check passes, and a missing or empty frame leaves it unverified
+
+#### Scenario: A new probe needs revision 3
+- **WHEN** a plan whose only addition is a `money` state check is compiled, and another plan checks only `addon-loaded`
+- **THEN** the first compiles with `needs: 3`, so CheckThat 1.0.0 says it needs a newer CheckThat, and the second compiles with no `needs`
 
 ### Requirement: Existing plans map without loss
 Each legacy checklist item SHALL map to one step whose `expect` is its `Check:` text. `Log: none` SHALL map to `verify: [player]`. Any other `Log:` text SHALL be kept verbatim as `reviewer`, and literal log lines SHALL become diagnostic assertions until a human promotes them. The plan's preamble prose SHALL map to `preamble`.
@@ -301,7 +348,7 @@ Validation, in the compiler and on import, SHALL reject the id `failed` as a cat
 - **THEN** validation prints a warning and exits zero
 
 ### Requirement: Plan may carry an offline block
-A plan MAY hold a top-level `offline` object with `toc`, optional `tocs` (an object with `era` and `forever` TOC paths, at least one), `mocks`, `mockAfterLoad`, `level` (1 to 6), `savedVariables` and `recordings` (the addon's recordings folder, a path inside the addons folder like `toc`), and either `steps` or `groups`. Each step is one of a `call` (addon, entry, literal `args`) with `returns` or `throws`, an `event` (name, literal `args`), a `mockCalls` count, `reload: true`, `wait` (seconds, 0 to 86400), or a `tooltip` check (`lines` as a count, or `equals` or `contains` text with an optional `line`). `predicts` (optional) maps a plan step id to a non-empty list of offline step ids (`offline.N`, or `offline.G.N` in a group); validation SHALL fail an id that names no plan step or no offline step. `savedVariables` maps a global name to a literal value. A mock entry holds `args` and `returns`, or instead a `recording` (a label such as `GetItemInfo(6948)`) that takes both from a recorded call for the client the block runs on; it SHALL NOT hold `recording` with `args` or `returns`. Each group holds `steps` and optional `label`, `mocks` and `savedVariables`. `reload`, `groups` and `savedVariables` SHALL be valid only with `level` 3 or more, `wait` only with `level: 4`, and `tocs`, `recordings`, `tooltip` steps and a mock `recording` only with `level: 5`. The runner SHALL pass a `tooltip` step when the lines on `GameTooltip` match and fail it with the lines it found when they do not. A `tooltip` step holds `lines`, or `equals` or `contains` (not both) with an optional `line`, and no other mix. `ct.py offline --client` reads `tocs`; without that option only `toc` runs, and a plan without `tocs` validates and runs as before. Validation SHALL reject any other shape. Compile SHALL remove the block, so the compiled string and its digest do not contain it.
+A plan MAY hold a top-level `offline` object with `toc`, optional `tocs` (an object with `era` and `forever` TOC paths, at least one), `mocks`, `mockAfterLoad`, `level` (1 to 7), `savedVariables`, `recordings` (the addon's recordings folder, a path inside the addons folder like `toc`), `hooks` (the addon's Lua hooks file, a path inside the addons folder like `toc`), `uncachedItems` (a list of item ids, each a whole number from 1), `character` (`name` without a hyphen and an optional `realm`) and `perCharacter` (an object that maps `Name-Realm` to an object of global names and literal values), and either `steps` or `groups`. Each step is one of a `call` (addon, entry, literal `args`) with `returns` or `throws`, an `event` (name, literal `args`), a `mockCalls` count, a `hook` (a function name in the hooks file, with literal `args` and `returns` or `throws`), `reload: true`, `wait` (seconds, 0 to 86400), or a `tooltip` check (`lines` as a count, or `equals` or `contains` text with an optional `line`). `predicts` (optional) maps a plan step id to a non-empty list of offline step ids (`offline.N`, or `offline.G.N` in a group); validation SHALL fail an id that names no plan step or no offline step. `savedVariables` maps a global name to a literal value. A mock entry holds `args` and `returns`, or instead a `recording` (a label such as `GetItemInfo(6948)`) that takes both from a recorded call for the client the block runs on; it SHALL NOT hold `recording` with `args` or `returns`. Each group holds `steps` and optional `label`, `mocks` and `savedVariables`. `reload`, `groups` and `savedVariables` SHALL be valid only with `level` 3 or more, `wait` only with `level: 4`, and `tocs`, `recordings`, `hooks`, `tooltip` and `hook` steps and a mock `recording` only with `level: 5`, and `uncachedItems`, `character` and `perCharacter` only with `level: 7`. The runner SHALL pass a `tooltip` step when the lines on `GameTooltip` match and fail it with the lines it found when they do not. A `tooltip` step holds `lines`, or `equals` or `contains` (not both) with an optional `line`, and no other mix. `ct.py offline --client` reads `tocs`; without that option only `toc` runs, and a plan without `tocs` validates and runs as before. Validation SHALL reject any other shape. Compile SHALL remove the block, so the compiled string and its digest do not contain it.
 
 #### Scenario: Valid block
 - **WHEN** a plan holds an offline block with one call step
@@ -316,7 +363,7 @@ A plan MAY hold a top-level `offline` object with `toc`, optional `tocs` (an obj
 - **THEN** both compiled strings are equal
 
 #### Scenario: Offline level
-- **WHEN** an offline block says `level: 6`, and another says `level: 7`
+- **WHEN** an offline block says `level: 7`, and another says `level: 8`
 - **THEN** validation passes the first and fails the second
 
 #### Scenario: One TOC for each client
@@ -351,6 +398,10 @@ A plan MAY hold a top-level `offline` object with `toc`, optional `tocs` (an obj
 - **WHEN** a block at level 3 holds a `wait` step, in its steps or in a group
 - **THEN** validation fails
 
+#### Scenario: Level 7 keys
+- **WHEN** a level 7 block holds `uncachedItems: [6948]`, `character: { name: Main, realm: Far Away }` and `perCharacter: { Alt-Realm: { AltDB: { n: 1 } } }`, and another holds any of them at level 6, an empty `uncachedItems`, a `character` without `name`, or a `perCharacter` key without a hyphen
+- **THEN** validation passes the first and fails the others
+
 #### Scenario: Steps and groups
 - **WHEN** a block holds both `steps` and `groups`
 - **THEN** validation fails
@@ -359,12 +410,24 @@ A plan MAY hold a top-level `offline` object with `toc`, optional `tocs` (an obj
 - **WHEN** a level 5 block holds `recordings: MyAddon/recordings`, another holds it at level 4, and another holds `recordings: ../elsewhere`
 - **THEN** validation passes the first and fails the second, and `ct.py offline` refuses the third because it leaves the addons folder
 
+#### Scenario: Hook steps
+- **WHEN** a level 5 block holds `hooks: MyAddon/tests/offline_hooks.lua` and a step `{ hook: rows, returns: [3] }`, another holds a `hook` step at level 4, another a `hook` step with both `returns` and `throws`, and another a `hook` step with no `hooks`
+- **THEN** validation passes the first and fails the others
+
 ### Requirement: Step may call an entry
-A step MAY hold `call: {addon, entry, args}` only when it is an auto step. `addon` and `entry` SHALL be names of the same form as a fact's addon and key, and `args` SHALL be a list of at most 8 strings, numbers or booleans. Validation SHALL reject any other field or shape, in the game and in the tools.
+A step MAY hold `call: {addon, entry, args}`, an auto step or a step the player judges. `addon` and `entry` SHALL be names of the same form as a fact's addon and key, and `args` SHALL be a list of at most 8 strings, numbers or booleans. Validation SHALL reject any other field or shape, in the game and in the tools. The entry SHALL run once when the step's attempt opens, outside combat. A call refused in combat SHALL run again in the same attempt once combat ends, before the step's checks are next judged, and the attempt SHALL record `callWait` while it waits; on a player step its fact SHALL be judged with the step's other checks when the player gives a result. A call on a step that is not auto is plan revision 4: `ct compile` SHALL write `needs: 4` for it.
 
 #### Scenario: Call on a manual step
-- **WHEN** a step has `call` and is not auto
-- **THEN** validation fails
+- **WHEN** a step with `verify: [player, assertions]` has `call: {addon: KeepThat, entry: add, args: [2, 3]}` and a fact check `entry.add eq 5`
+- **THEN** validation passes, the entry runs once when the step opens, and the player's Pass records a pass with evidence matched
+
+#### Scenario: A wrong answer on a player step
+- **WHEN** the same step checks `entry.add eq 6`
+- **THEN** the player's Pass records a fail
+
+#### Scenario: A call that opens in combat
+- **WHEN** a step with a call opens while the player is in combat, and combat then ends
+- **THEN** the first fact is `refused: in combat`, the attempt holds `callWait`, the entry runs again in the same attempt, and the step is judged with the new fact
 
 ### Requirement: Tools reject unknown fields and the game ignores them
 The schema SHALL set `additionalProperties: false`, so `ct.py` rejects an unknown field. `Plan.Validate` in the game SHALL ignore a field it does not know, so a field meant only for the tools never stops an import.
@@ -588,3 +651,37 @@ A plan's `clients` SHALL accept `era` and `forever` as names for `classic-era` a
 #### Scenario: Short name in a section
 - **WHEN** a section has `clients: [era]` and the plan is compiled
 - **THEN** each step of the section has `clients: [classic-era]`
+
+### Requirement: The hearthstone and combat probes
+`bind-location` SHALL read `GetBindLocation()`, the place the Hearthstone is bound to, as text cut to 80 characters. `in-combat` SHALL read `InCombatLockdown()` as true or false. Each SHALL answer nil for a missing function, a raising call, a value the game hides (`issecretvalue`) and an answer of the wrong type, and a nil answer SHALL leave the check unverified whatever the operator. Neither SHALL be protected, change any state, or write anything. Both probes are plan revision 4: `ct compile` SHALL write `needs: 4` for a plan with a state check that names one.
+
+#### Scenario: Out of combat
+- **WHEN** a state assertion names `in-combat` with `op: eq` and `value: false`, and the game says the player is not in combat
+- **THEN** the check passes, and it is unverified when the game cannot say
+
+#### Scenario: Hearthstone place
+- **WHEN** a state assertion names `bind-location` with `op: eq` and `value: Goldshire`, and the game answers `Ironforge`
+- **THEN** the check fails and its outcome holds `observed: Ironforge`
+
+### Requirement: A check may carry a value to a later step
+A `log` assertion with a `pattern` MAY give `capture`, a name of a letter then up to 31 letters, digits or `_`. It SHALL NOT combine with `absent` or `count`. When the check passes in a recorded result, CheckThat SHALL keep the first capture of its pattern on the last matching line of its window (the whole match when the pattern has none), cut to 80 characters, on the attempt as `captures`. A check of a later step SHALL read it as `{name}` in `equals`, `contains`, `pattern` (with its magic characters escaped), and a fact or state `value`; a filled value SHALL compare as the type of what the check reads (a number for a number, true or false for a boolean, text for text and for `contains` and `matches`). A pattern or `matches` value that reads a capture SHALL stay within 200 characters with each value at 160 characters (80, escaped), or validation SHALL refuse it. Only a name the plan captures SHALL be a placeholder. Only a capturing step whose result is pass or partial SHALL give its value, from the attempt that holds that result, and the value SHALL survive `/reload`. A check that reads a capture with no value SHALL be unverified with "no value for {name}: no step of this run captured it". Validation SHALL refuse a bad name, a capture on another kind of check, a name captured twice, and a check that reads a name in or before the step that captures it. `capture` is plan revision 4.
+
+#### Scenario: A value kept across a reload
+- **WHEN** a step's check `pattern: '^%[ct%] run exported (%S+)$'` with `capture: runid` passes, the player reloads, and a later step checks `equals: '[ct] resumed run {runid} after load'`
+- **THEN** the later check passes only for the line with the same run id
+
+#### Scenario: No value
+- **WHEN** the capturing step was undone or rerun, its check did not pass, or its result is fail, unverified or skip (also after a Redo that did not pass)
+- **THEN** the later check is unverified and says that no step of this run captured the value
+
+#### Scenario: Read too early
+- **WHEN** a step reads `{npc}` and only a later step captures `npc`
+- **THEN** validation fails
+
+#### Scenario: A plan without capture
+- **WHEN** a plan without `capture` checks `contains: '{npc}'`
+- **THEN** the check looks for the text `{npc}` as before, and `ct compile` writes no `needs` for it
+
+#### Scenario: A filled value keeps the type of what it is compared with
+- **WHEN** a captured `007` is compared with `eq` to a frame's text `007`, and a captured `5102` to a fact `5102`
+- **THEN** both pass: the text stays text, and the number compares as a number

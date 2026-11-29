@@ -6,6 +6,193 @@ local rawprint = print
 -- Read once: a strict client (H.applySurface) removes loadfile and dofile, as the game has neither.
 local loadfile = loadfile
 local osdate, osclock, ostime0 = os.date, os.clock, os.time
+local debug = debug -- read now: a strict run hides debug from addon code, and the nil-read hook and debugstack still need it
+
+-- Plain helpers the game defines and addons rely on: a stub that returns nothing would break them. The Lua ones follow
+-- Blizzard_SharedXMLBase (TableUtil, MathUtil, FunctionUtil, Color, EnvironmentUtil) and Blizzard_SharedXML/ColorUtil; the C ones
+-- (wipe, strsplit, strtrim, strjoin, strconcat) follow the wiki's pages for them (docs/contracts.md).
+local function argError(n, fname, want, v)
+    error(("bad argument #%d to '%s' (%s expected, got %s)"):format(n, fname, want, type(v) == "nil" and "no value" or type(v)), 3)
+end
+local function str(n, fname, v) -- what a C string argument takes: a string, or a number as its text
+    if type(v) == "number" then return tostring(v) end
+    if type(v) ~= "string" then argError(n, fname, "string", v) end
+    return v
+end
+local function charSet(chars) return "[" .. chars:gsub("[%]%^%-%%]", "%%%0") .. "]" end
+local COLOR = {} -- ColorMixin
+local HELPERS = {
+    Mixin = function(o, ...) for i = 1, select("#", ...) do for k, v in pairs((select(i, ...))) do o[k] = v end end; return o end,
+    -- CopyTable(settings, shallow): a deep copy unless shallow; a table inside itself recurses until the stack runs out, as the game's does
+    CopyTable = function(t, shallow)
+        local function copy(s)
+            local c = {}
+            for k, v in pairs(s) do if type(v) == "table" and not shallow then c[k] = copy(v) else c[k] = v end end
+            return c
+        end
+        return copy(t)
+    end,
+    tContains = function(t, v) for _, x in pairs(t) do if x == v then return true end end; return false end,
+    tIndexOf = function(t, v) for i, x in ipairs(t) do if x == v then return i end end end,
+    tInvert = function(t) local out = {}; for k, v in pairs(t) do out[v] = k end; return out end,
+    tDeleteItem = function(t, v)
+        local size = #t
+        for i = size, 1, -1 do if t[i] == v then table.remove(t, i) end end
+        return size - #t
+    end,
+    tInsertUnique = function(t, v)
+        for _, x in pairs(t) do if x == v then return nil end end
+        table.insert(t, v)
+        return #t
+    end,
+    tAppendAll = function(t, list) for _, v in ipairs(list) do table.insert(t, v) end end,
+    tUnorderedRemove = function(t, i) if i ~= #t then t[i] = t[#t] end; table.remove(t) end,
+    tFilter = function(t, pred, isIndexTable)
+        local out = {}
+        if isIndexTable then for _, v in ipairs(t) do if pred(v) then out[#out + 1] = v end end
+        else for k, v in pairs(t) do if pred(v) then out[k] = v end end end
+        return out
+    end,
+    -- wipe(t): empties t in place and returns it; the metatable stays
+    wipe = function(t)
+        if type(t) ~= "table" then argError(1, "wipe", "table", t) end
+        for k in pairs(t) do t[k] = nil end
+        return t
+    end,
+    -- strsplit(delimiters, text[, pieces]): every byte of delimiters splits; the last piece keeps the rest once there are pieces
+    strsplit = function(d, s, pieces)
+        d, s = str(1, "strsplit", d), str(2, "strsplit", s)
+        if d == "" then return s end
+        local set, out, at = charSet(d), {}, 1
+        while not pieces or #out < pieces - 1 do
+            local i = s:find(set, at)
+            if not i then break end
+            out[#out + 1] = s:sub(at, i - 1)
+            at = i + 1
+        end
+        out[#out + 1] = s:sub(at)
+        return unpack(out, 1, #out)
+    end,
+    -- strtrim(text[, chars]): chars defaults to space, tab, return and newline
+    strtrim = function(s, chars)
+        s = str(1, "strtrim", s)
+        local set = charSet(chars ~= nil and str(2, "strtrim", chars) or " \t\r\n")
+        if set == "[]" then return s end
+        return (s:gsub("^" .. set .. "+", ""):gsub(set .. "+$", ""))
+    end,
+    strjoin = function(sep, ...)
+        sep = str(1, "strjoin", sep)
+        local parts = {}
+        for i = 1, select("#", ...) do parts[i] = str(i + 1, "strjoin", (select(i, ...))) end
+        return table.concat(parts, sep)
+    end,
+    strconcat = function(...)
+        local parts = {}
+        for i = 1, select("#", ...) do parts[i] = str(i, "strconcat", (select(i, ...))) end
+        return table.concat(parts)
+    end,
+    tostringall = function(...) local t = { n = select("#", ...), ... }; for i = 1, t.n do t[i] = tostring(t[i]) end; return unpack(t, 1, t.n) end,
+    date = function(...) return osdate(...) end,
+    debugstack = function() return debug.traceback("", 2) end,
+    GetTimePreciseSec = function() return osclock() end,
+    debugprofilestop = function() return osclock() * 1000 end,
+    -- The game's trig functions work in degrees.
+    sin = function(d) return math.sin(math.rad(d)) end, cos = function(d) return math.cos(math.rad(d)) end,
+    tan = function(d) return math.tan(math.rad(d)) end, asin = function(x) return math.deg(math.asin(x)) end,
+    acos = function(x) return math.deg(math.acos(x)) end, atan = function(x) return math.deg(math.atan(x)) end,
+    atan2 = function(y, x) return math.deg(math.atan2(y, x)) end,
+    -- MathUtil (Era's Lua; Forever aliases its C math.clamp, math.round, math.lerp and math.saturate, not measured to differ)
+    Clamp = function(v, lo, hi) if v > hi then return hi elseif v < lo then return lo end; return v end,
+    Saturate = function(v) if v > 1 then return 1 elseif v < 0 then return 0 end; return v end,
+    Lerp = function(a, b, t) return (1 - t) * a + t * b end,
+    Round = function(v) if v < 0 then return math.ceil(v - 0.5) end; return math.floor(v + 0.5) end,
+    PercentageBetween = function(v, a, b) if a == b then return 0 end; return (v - a) / (b - a) end,
+    nop = function() end,
+    -- GenerateClosure(f, ...) binds up to five values before the call's own; with more it makes nothing (the game also asserts)
+    GenerateClosure = function(f, ...)
+        local n, bound = select("#", ...), { ... }
+        if n > 5 then return nil end
+        return function(...)
+            local args = {}
+            for i = 1, n do args[i] = bound[i] end
+            for i = 1, select("#", ...) do args[n + i] = (select(i, ...)) end
+            return f(unpack(args, 1, n + select("#", ...)))
+        end
+    end,
+    GenerateFlatClosure = function(f, ...)
+        local n, bound = select("#", ...), { ... }
+        if n > 5 then return nil end
+        return function() return f(unpack(bound, 1, n)) end
+    end,
+    -- CreateColor(r, g, b, a): a ColorMixin object; a defaults to 1
+    CreateColor = function(r, g, b, a)
+        local c = {}
+        for k, v in pairs(rawget(_G, "ColorMixin") or COLOR) do c[k] = v end
+        c:OnLoad(r, g, b, a)
+        return c
+    end,
+    -- GetClassColor(classFilename): r, g, b and the colour string from RAID_CLASS_COLORS, or white
+    GetClassColor = function(class)
+        local colors = rawget(_G, "RAID_CLASS_COLORS")
+        local c = type(colors) == "table" and colors[class]
+        if c then return c.r, c.g, c.b, c.colorStr end
+        return 1, 1, 1, "ffffffff"
+    end,
+}
+HELPERS.CreateFromMixins = function(...) return HELPERS.Mixin({}, ...) end
+HELPERS.ClampedPercentageBetween = function(v, a, b) return HELPERS.Saturate(HELPERS.PercentageBetween(v, a, b)) end
+HELPERS.CreateAndInitFromMixin = function(mixin, ...) local o = HELPERS.CreateFromMixins(mixin); o:Init(...); return o end
+local function byte(x) return HELPERS.Round(x * 255) end
+function COLOR:OnLoad(r, g, b, a) self:SetRGBA(r, g, b, a) end
+function COLOR:SetRGBA(r, g, b, a) self.r, self.g, self.b, self.a = r, g, b, a or 1 end
+function COLOR:SetRGB(r, g, b) self:SetRGBA(r, g, b, nil) end
+function COLOR:GetRGB() return self.r, self.g, self.b end
+function COLOR:GetRGBA() return self.r, self.g, self.b, self.a end
+function COLOR:GetRGBAsBytes() return byte(self.r), byte(self.g), byte(self.b) end
+function COLOR:GetRGBAAsBytes() return byte(self.r), byte(self.g), byte(self.b), byte(self.a or 1) end
+function COLOR:IsRGBEqualTo(o) return self.r == o.r and self.g == o.g and self.b == o.b end
+function COLOR:IsEqualTo(o) return self:IsRGBEqualTo(o) and self.a == o.a end
+-- GenerateHexColor ignores alpha: "ff", then rrggbb in lower case. CreateColor(1, 0, 0.8, 0.2) gives "ffff00cc", the markup
+-- "|cffff00cc" and GenerateHexColorNoAlpha "FF00CC" (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1).
+function COLOR:GenerateHexColor() return ("ff%02x%02x%02x"):format(byte(self.r), byte(self.g), byte(self.b)) end
+function COLOR:GenerateHexColorNoAlpha() return ("%.2X%.2X%.2X"):format(self:GetRGBAsBytes()) end
+function COLOR:GenerateHexColorMarkup() return "|c" .. self:GenerateHexColor() end
+function COLOR:WrapTextInColorCode(text) return "|c" .. self:GenerateHexColor() .. text .. "|r" end
+H.HELPERS, H.ColorMixin = HELPERS, COLOR
+
+-- Levels 5 and 6 keep the helpers they had before level 7 (backward compatibility, AGENTS.md): the same set, with the older
+-- CopyTable (it stops at a table inside itself), strtrim, strjoin, strsplit and wipe. Level 7 has HELPERS.
+local function copyTable(t, seen)
+    if type(t) ~= "table" then return t end
+    seen = seen or {}
+    if seen[t] then return seen[t] end
+    local c = {}; seen[t] = c
+    for k, v in pairs(t) do c[k] = copyTable(v, seen) end
+    return c
+end
+local LEVEL6_HELPERS = {
+    Mixin = HELPERS.Mixin, CreateFromMixins = HELPERS.CreateFromMixins, tContains = HELPERS.tContains, tostringall = HELPERS.tostringall,
+    CopyTable = function(t) return copyTable(t) end,
+    strtrim = function(s, chars)
+        chars = chars and ("[" .. chars:gsub("[%]%^%-%%]", "%%%0") .. "]") or "%s"
+        return (s:gsub("^" .. chars .. "+", ""):gsub(chars .. "+$", ""))
+    end,
+    strjoin = function(sep, ...) return table.concat({ ... }, sep) end,
+    date = function(...) return osdate(...) end,
+    debugstack = function() return debug.traceback("", 2) end,
+    GetTimePreciseSec = function() return osclock() end,
+    debugprofilestop = function() return osclock() * 1000 end,
+    sin = HELPERS.sin, cos = HELPERS.cos, tan = HELPERS.tan, asin = HELPERS.asin, acos = HELPERS.acos, atan = HELPERS.atan, atan2 = HELPERS.atan2,
+}
+LEVEL6_HELPERS.strsplit = function(d, s, n) local out = {}; for part in (s .. d):gmatch("(.-)" .. d:gsub("%p", "%%%0")) do out[#out + 1] = part end; return unpack(out) end
+LEVEL6_HELPERS.wipe = function(t) for k in pairs(t) do t[k] = nil end return t end
+
+-- Era's RAID_CLASS_COLORS (Blizzard_SharedXML/Vanilla/ClassColors.lua). Forever builds its table from C_ClassColor; the fake client
+-- takes Forever's from the census (H.applySurface).
+local ERA_CLASS_COLORS = { HUNTER = { 0.67, 0.83, 0.45 }, WARLOCK = { 0.53, 0.53, 0.93 }, PRIEST = { 1.0, 1.0, 1.0 }, PALADIN = { 0.96, 0.55, 0.73 },
+    MAGE = { 0.25, 0.78, 0.92 }, ROGUE = { 1.0, 0.96, 0.41 }, DRUID = { 1.0, 0.49, 0.04 }, SHAMAN = { 0.96, 0.55, 0.73 }, WARRIOR = { 0.78, 0.61, 0.43 },
+    DEATHKNIGHT = { 0.77, 0.12, 0.23 }, MONK = { 0.0, 1.00, 0.59 }, DEMONHUNTER = { 0.64, 0.19, 0.79 } }
+
 
 -- A frame made from a Secure*Template is protected. Insecure code may not change it in combat, and the game
 -- refuses to anchor it to anything but the screen (measured on Forever, docs/contracts.md).
@@ -25,7 +212,7 @@ end
 
 local stubFrame
 -- A GameTooltip frame keeps the lines an addon adds (self.lines = { { left =, right =, color = {r, g, b} } }) and starts hidden,
--- as the game's tooltip does. Not modelled: whether a Set* call shows it, argument checks, the TextLeftN regions and the hook path (#151).
+-- as the game's tooltip does. Not modelled: whether a Set* call shows it and argument checks. Level 7 adds the TextLeftN regions (TOOLTIP7).
 local TOOLTIP = {
     AddLine = function(self, text, r, g, b, wrap) self.lines[#self.lines + 1] = { left = text, color = r and { r, g, b }, wrap = wrap } end,
     AddDoubleLine = function(self, left, right, lr, lg, lb, rr, rg, rb) self.lines[#self.lines + 1] = { left = left, right = right, color = lr and { lr, lg, lb }, rightColor = rr and { rr, rg, rb } } end,
@@ -72,7 +259,247 @@ function H.tooltipLines(tip)
     return out
 end
 
+
+-- Offline level 7: the game's dialogs, chat, secure drivers, item data and tooltip text, modeled from Blizzard's UI source on
+-- both clients (wow-ui-source, classic_era 1.15.9 and forever 1.60.1, read 2026-11-28; "era:line / forever:line" below) and,
+-- where the game does it in C, from warcraft.wiki.gg. A rule marked "guess" is neither: it is in issue #298's list.
+
+-- SecureCmdOptionParse (C; warcraft.wiki.gg "Secure command options"): clauses split by ";", each zero or more [conditions] and
+-- a value; the first clause with a true bracket wins, a clause with none always wins, nothing matching gives nil. Inside a bracket
+-- every comma-separated conditional must hold. The fake client knows combat and mod/modifier (with :shift, :ctrl, :alt and the
+-- side forms :lshift, :rshift, :lctrl, :rctrl, :lalt, :ralt, joined by "/"), each with a "no" form; a target (@unit, target=) is
+-- skipped. Any other conditional is false (a choice: issue #306), also a mod:<action> such as mod:SELFCAST. ctx.modifier presses the
+-- left key, so [mod:lshift] holds with [mod:shift] (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1) and [mod:rshift] does not:
+-- the wiki's "Macro conditionals" reads mod:rshift as the right Shift key, and the same for lctrl, rctrl, lalt and ralt (#310).
+local KNOWN_COND = { combat = true, mod = true, modifier = true }
+local function condTrue(tok, st)
+    tok = tok:match("^%s*(.-)%s*$")
+    if tok == "" or tok:sub(1, 1) == "@" or tok:match("^target%s*=") then return true end
+    local name, arg = tok:match("^([%a]+)%s*:?%s*(.-)$")
+    if not name then return false end
+    name = name:lower()
+    local neg = false
+    if not KNOWN_COND[name] and name:sub(1, 2) == "no" and KNOWN_COND[name:sub(3)] then neg, name = true, name:sub(3) end
+    if not KNOWN_COND[name] then return false end
+    local v
+    if name == "combat" then v = st.combat and true or false
+    else
+        local mods = st.mods or {}
+        if arg == "" then v = (mods.shift or mods.ctrl or mods.alt) and true or false
+        else
+            v = false
+            for key in arg:gmatch("[^/]+") do
+                local side, base = key:lower():match("^%s*([lr]?)(%a+)%s*$")
+                if base and mods[base] and side ~= "r" then v = true end
+            end
+        end
+    end
+    if neg then return not v end
+    return v
+end
+function H.optionParse(text, st)
+    if type(text) ~= "string" then return nil end
+    for clause in (text .. ";"):gmatch("([^;]*);") do
+        if clause:match("%S") then
+            local rest, groups = clause, {}
+            while true do
+                local g, after = rest:match("^%s*%[([^%]]*)%](.*)$")
+                if not g then break end
+                groups[#groups + 1] = g; rest = after
+            end
+            local hit = #groups == 0
+            for _, g in ipairs(groups) do
+                local all = true
+                for tok in (g .. ","):gmatch("([^,]*),") do if not condTrue(tok, st) then all = false; break end end
+                if all then hit = true; break end
+            end
+            if hit then return (rest:match("^%s*(.-)%s*$")) end
+        end
+    end
+    return nil
+end
+
+-- A script and then its hooks, as Show and Hide run them.
+local function runScript(f, ev, ...)
+    if f.scripts[ev] then f.scripts[ev](f, ...) end
+    for _, fn in ipairs(f.hooks[ev] or {}) do fn(f, ...) end
+end
+-- SetAttribute at level 7 (wiki: API Frame:SetAttribute, UIHANDLER OnAttributeChanged): the name is case-insensitive (kept in lower
+-- case), and OnAttributeChanged(self, name, value) runs on every call, also when the value is the same (wiki). The secure code of the
+-- fake client (the state driver manager) sets attributes through this too, past the combat rule a protected frame has.
+local function setAttr(f, name, value)
+    if type(name) == "string" then name = name:lower() end
+    f.attrs[name] = value
+    runScript(f, "OnAttributeChanged", name, value)
+end
+local function getAttr(f, name)
+    if type(name) == "string" then name = name:lower() end
+    return f.attrs[name]
+end
+H.setAttr = setAttr
+
+-- A tooltip line without a colour reads NORMAL_FONT_COLOR as the font string stores it (measured, CTProbe v11): green 209/255 on
+-- Era 1.15.9 and 210/255 on Forever 1.60.1, as GetTextColor answers them.
+local NORMAL_COLOR = { era = { 1, 0.81960791349411, 0 }, forever = { 1, 0.82352942228317, 0 } }
+local function normalColor(frames)
+    local client = frames and frames.surface and frames.surface.client
+    return NORMAL_COLOR[client] or NORMAL_COLOR.era
+end
+-- The item id in an item id, an item link or "item:n" text, or nil.
+local function itemId(x)
+    if type(x) == "number" then return x end
+    if type(x) == "string" then return tonumber(x:match("item:(%-?%d+)") or x:match("^%s*(%d+)%s*$")) end
+end
+H.itemId = itemId
+-- What the client's item info answers for an item (GetItemInfo where it is a global, else C_Item.GetItemInfo), mocks and the
+-- uncached gate included.
+local function itemInfo(x)
+    local f = rawget(_G, "GetItemInfo") or (type(rawget(_G, "C_Item")) == "table" and _G.C_Item.GetItemInfo)
+    if type(f) ~= "function" then return nil end
+    return f(x)
+end
+
+
+-- Level 7 (frames.real): a frame's widget state, kept off its own fields so an addon's self.parent or self.alpha stays its own.
+local W = setmetatable({}, { __mode = "k" })
+local function ws(f) local s = W[f]; if not s then s = {}; W[f] = s end; return s end
+-- Shown, with every parent shown too (the game's IsVisible). A loop of parents counts as hidden.
+local function visible(f)
+    local seen = {}
+    while f do
+        if seen[f] or not rawget(f, "shown") then return false end
+        seen[f] = true
+        f = W[f] and W[f].parent
+    end
+    return true
+end
+H.visible = visible
+local function clampAlpha(a) a = tonumber(a) or 1; if a < 0 then return 0 elseif a > 1 then return 1 end; return a end
+-- The getters level 7 answers with the right types; below it they are the chainable stub. The rest of a frame stays as it was.
+local REAL = {
+    GetName = function(self) return rawget(self, "name") end,
+    GetParent = function(self) return W[self] and W[self].parent end,
+    SetParent = function(self, p) if type(p) == "string" then p = rawget(_G, p) end; ws(self).parent = p end,
+    -- level 7: attribute names are case-insensitive and SetAttribute runs OnAttributeChanged (setAttr, above)
+    GetAttribute = function(self, a) return getAttr(self, a) end,
+    SetAttribute = function(self, a, v) setAttr(self, a, v) end,
+    -- Button:Click() runs OnClick(self, "LeftButton", false), as a player's click does (GameDialog.lua era 44-45 checks those values),
+    -- also on a hidden button and on a shown one with a hidden parent (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1).
+    Click = function(self, button, down) runScript(self, "OnClick", button or "LeftButton", down and true or false) end,
+    -- A font string with no text reads nil (measured, CTProbe v11); another frame keeps the stub's "" (an edit box).
+    GetText = function(self)
+        if self.kind == "FontString" then return self.text end
+        return self.text or ""
+    end,
+    -- A font string's colour: white until set (the tooltip fonts are 1, 1, 1, Blizzard_Fonts_Shared/Shared/FontStyles.xml:314-319).
+    SetTextColor = function(self, r, g, b, a) ws(self).color = { r, g, b, a } end,
+    GetTextColor = function(self)
+        local c = W[self] and W[self].color or { 1, 1, 1 }
+        return c[1], c[2], c[3], c[4] or 1
+    end,
+    GetScript = function(self, ev) return self.scripts[ev] end,
+    -- SetScript replaces the handler and clears the hooks on it (wiki: ScriptRegion:HookScript)
+    SetScript = function(self, ev, fn) self.scripts[ev] = fn; self.hooks[ev] = nil end,
+    GetAlpha = function(self) return W[self] and W[self].alpha or 1 end,
+    SetAlpha = function(self, a) ws(self).alpha = clampAlpha(a) end,
+    GetScale = function(self) return W[self] and W[self].scale or 1 end,
+    SetScale = function(self, s) ws(self).scale = tonumber(s) or 1 end,
+    GetID = function(self) return W[self] and W[self].id or 0 end,
+    SetID = function(self, id) ws(self).id = tonumber(id) or 0 end,
+    GetChecked = function(self) return W[self] and W[self].checked or false end,
+    SetChecked = function(self, v) ws(self).checked = v and true or false end,
+    GetValue = function(self) return W[self] and W[self].value or 0 end,
+    SetValue = function(self, v) ws(self).value = tonumber(v) or 0 end,
+    IsProtected = function(self) return self.protected, self.protected end,
+    IsVisible = function(self) return visible(self) end,
+}
+
+
+-- Tooltip text at level 7 (#303). A named tooltip has the font strings <name>TextLeftN and <name>TextRightN, also as its keys
+-- TextLeftN and TextRightN: the template makes them hidden (era Blizzard_SharedXML/Classic/GameTooltipTemplate.xml:25-104, eight
+-- pairs; forever Blizzard_SharedXML/SharedTooltipTemplates.xml:35-46, two), and the fake client makes the next ones when a line needs
+-- them, as the game does in C. AddLine, AddDoubleLine and SetText show the lines: GetText and GetTextColor answer the text and
+-- colour, NORMAL_FONT_COLOR without one (wiki: API GameTooltip:AddLine). Measured (CTProbe v11, Era 1.15.9 and Forever 1.60.1, a
+-- private GameTooltipTemplate tooltip): a line with no right text hides TextRightN and leaves its text nil; ClearLines and hiding a
+-- shown tooltip clear it, and TextLeft1:GetText() reads nil after either; SetText shows a hidden tooltip; OnTooltipCleared runs when
+-- ClearLines, Hide, SetOwner or SetItemByID clears a tooltip that has lines, and not when the tooltip is empty (SetOwner and
+-- SetHyperlink on an empty one); GetItem's name is the item info's, not the link's [Name] text. The fake client counts a tooltip
+-- set to an item as having lines (the game adds the item's lines; the fake adds none), and also runs OnTooltipCleared when SetText
+-- or SetHyperlink replaces the lines of one (the probe called them on empty tooltips only; the wiki's "Widget script handlers" says
+-- it runs when the content is cleared, and an empty tooltip has none, so ClearLines on one runs nothing). For an item with no item
+-- info, GetItem answers the link's own text (unmeasured, chosen: neither the source nor the wiki says).
+local function tipStatic(frames)
+    local t = frames.surface and frames.surface.templates and frames.surface.templates.GameTooltipTemplate
+    if not t then return 8 end
+    local n = 0
+    for k in pairs(t.keys) do local i = tonumber(k:match("^TextLeft(%d+)$")); if i and i > n then n = i end end
+    return n
+end
+local function tipRegion(tip, side, i)
+    local key = "Text" .. side .. i
+    local r = rawget(tip, key)
+    if r then return r end
+    local name = rawget(tip, "name")
+    r = stubFrame(rawget(tip, "_frames"), nil, name and (name .. key) or nil, "FontString", tip)
+    r.shown = false
+    rawset(tip, key, r)
+    if name then rawset(_G, name .. key, r) end -- also over a census frame of that name made earlier
+    return r
+end
+local function tipSync(tip)
+    local lines, upto = tip.lines, rawget(tip, "_regions") or 0
+    for i, l in ipairs(lines) do
+        local left, right = tipRegion(tip, "Left", i), tipRegion(tip, "Right", i)
+        left.text, left.shown = l.left, true
+        ws(left).color = l.color or normalColor(rawget(tip, "_frames"))
+        if l.right ~= nil then
+            right.text, right.shown = l.right, true
+            ws(right).color = l.rightColor or normalColor(rawget(tip, "_frames"))
+        else
+            right.text, right.shown = nil, false
+        end
+    end
+    for i = #lines + 1, upto do
+        local left, right = tipRegion(tip, "Left", i), tipRegion(tip, "Right", i)
+        left.shown, right.shown, left.text, right.text = false, false, nil, nil
+    end
+    rawset(tip, "_regions", math.max(upto, #lines))
+end
+local function tipReset(tip)
+    local had = #tip.lines > 0 or rawget(tip, "_item") ~= nil
+    tip.lines = {}
+    rawset(tip, "_item", nil)
+    tipSync(tip)
+    if had then runScript(tip, "OnTooltipCleared") end
+end
+local TOOLTIP7 = setmetatable({
+    AddLine = function(self, ...) TOOLTIP.AddLine(self, ...); tipSync(self) end,
+    -- wiki (API GameTooltip:AddDoubleLine): with no text it adds nothing
+    AddDoubleLine = function(self, left, right, ...)
+        if left == nil and right == nil then return end
+        TOOLTIP.AddDoubleLine(self, left, right, ...); tipSync(self)
+    end,
+    SetText = function(self, ...) tipReset(self); TOOLTIP.SetText(self, ...); tipSync(self); setShown(self, true) end,
+    ClearLines = function(self) tipReset(self) end,
+    SetOwner = function(self, owner) self.owner = owner; tipReset(self) end,
+    SetHyperlink = function(self, link)
+        tipReset(self)
+        -- an item link shows a hidden tooltip (measured, CTProbe v11: SetHyperlink after Hide and SetOwner)
+        if type(link) == "string" and link:find("item:", 1, true) then rawset(self, "_item", { link = link }); H.itemTooltipSet(self); setShown(self, true) end
+    end,
+    SetItemByID = function(self, id) tipReset(self); rawset(self, "_item", { id = id }); H.itemTooltipSet(self) end,
+    GetItem = function(self)
+        local it = rawget(self, "_item")
+        if not it then return nil end
+        local name, link = itemInfo(it.id or it.link)
+        if it.id then return name, link end
+        return name or it.link:match("|h%[(.-)%]|h"), link or it.link
+    end,
+    Hide = function(self) local was = self.shown; setShown(self, false); if was then tipReset(self) end end,
+}, { __index = TOOLTIP })
+
 local function member(frames, k)
+    if frames.real and REAL[k] then return REAL[k] end
     if k == "SetScript" then return function(self, ev, fn) self.scripts[ev] = fn end end
     if k == "HookScript" then
         return function(self, ev, fn)
@@ -80,10 +507,20 @@ local function member(frames, k)
             if ev == "OnTooltipSetItem" and rawget(self, "lines") and frames.surface and frames.surface.tooltipHooks == "processor" then
                 error('Frame:HookScript(): GameTooltip doesn\'t have a "OnTooltipSetItem" script', 2)
             end
+            -- Level 7: a hook on a script with no handler is the handler (wiki: "equivalent to SetScript"), and it returns true.
+            if frames.real and not self.scripts[ev] then self.scripts[ev] = fn; return true end
             self.hooks[ev] = self.hooks[ev] or {}; table.insert(self.hooks[ev], fn)
+            if frames.real then return true end
         end
     end
     if k == "SetAttribute" then return function(self, a, v) self.attrs[a] = v end end
+    -- Level 7: whether the widget type has a script handler, from the census (each kind's HasScript, measured 2026-11-28).
+    if k == "HasScript" and frames.scripts then
+        return function(self, n)
+            for _, s in ipairs(frames.scripts[self.kind or "Frame"] or frames.scripts.Frame or {}) do if s == n then return true end end
+            return false
+        end
+    end
     if k == "Show" then return function(self) setShown(self, true) end end
     if k == "Hide" then return function(self) setShown(self, false) end end
     if k == "IsShown" or k == "IsVisible" then return function(self) return self.shown end end
@@ -94,8 +531,9 @@ local function member(frames, k)
     if k == "SetText" then return function(self, v) self.text = v end end
     if k == "SetShown" then return function(self, v) setShown(self, v) end end
     if k == "GetWidth" or k == "GetHeight" then return function() return 100 end end
-    if k == "CreateFontString" then return function() return stubFrame(frames, nil, nil, "FontString") end end
-    if k == "CreateTexture" then return function() return stubFrame(frames, nil, nil, "Texture") end end
+    -- Level 7: a region has its name and its frame as parent
+    if k == "CreateFontString" then return function(self, n) return stubFrame(frames, nil, frames.real and n or nil, "FontString", self) end end
+    if k == "CreateTexture" then return function(self, n) return stubFrame(frames, nil, frames.real and n or nil, "Texture", self) end end
     if k == "CreateAnimationGroup" then return function() return stubFrame(frames) end end
     -- chainable: GetNormalTexture():SetTexCoord() works. The last arguments of each call are kept in .calls.
     return function(self, ...)
@@ -131,22 +569,23 @@ end
 -- kind is the widget type. With a client surface (frames.surface, see H.stubClient), a frame of a listed type has only that
 -- type's methods, plus those of its templates when the surface lists every one: any other name reads nil, so a call to it
 -- fails as in the game. A frame of a type the surface does not list, or from a template it does not list, takes any method.
-function stubFrame(frames, template, name, kind)
+function stubFrame(frames, template, name, kind, parent)
     local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, template = template, name = name, kind = kind }
+    if frames.real and parent then ws(f).parent = parent end
     f.protected = (template and template:find("Secure", 1, true)) and true or false
     frames[#frames + 1] = f
     if type(kind) == "string" and kind:lower() == "gametooltip" then f.lines = {}; f.shown = false; rawset(f, "_frames", frames) end
     local methods = frames.surface and type(kind) == "string" and frames.surface.widgetsByLower[kind:lower()]
     local keys
     if methods and template then methods, keys = H.templateMethods(frames.surface, kind, template) end
-    return setmetatable(f, { __index = function(t, k)
+    local made = setmetatable(f, { __index = function(t, k)
         if keys and keys[k] then -- a child the template makes (Text, ScrollBar): a frame of its own, kept on this one
-            local child = stubFrame(frames)
+            local child = stubFrame(frames, nil, nil, nil, t)
             rawset(t, k, child)
             return child
         end
         if methods and not methods[k] then return nil end
-        local fn = rawget(f, "lines") and TOOLTIP[k] or member(frames, k)
+        local fn = rawget(f, "lines") and (frames.real and TOOLTIP7 or TOOLTIP)[k] or member(frames, k)
         if not (f.protected and BLOCKED_IN_COMBAT[k]) then return fn end
         return function(self, ...)
             if inCombat() then
@@ -160,6 +599,10 @@ function stubFrame(frames, template, name, kind)
             return fn(self, ...)
         end
     end })
+    if frames.real and rawget(f, "lines") then -- level 7: the template's hidden text regions (tipRegion)
+        for i = 1, tipStatic(frames) do tipRegion(made, "Left", i); tipRegion(made, "Right", i) end
+    end
+    return made
 end
 
 -- Taint of global names (offline level 6, measured in game, docs/contracts.md): a game global that addon code replaces reads as
@@ -200,6 +643,609 @@ function H.taint(st)
     end
 end
 
+-- The CHAT_MSG_ events of each client's event list that ChatFrame1 is not registered for after UPDATE_CHAT_WINDOWS, with the
+-- default chat tabs (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1): it gets the other 48 on Era and 57 on Forever. The set
+-- follows the player's chat tab settings in game. CHAT_MSG_ADDON and CHAT_MSG_ADDON_LOGGED are never registered.
+local CHAT_SKIPS = {
+    era = { "CHAT_MSG_ADDON", "CHAT_MSG_ADDON_LOGGED", "CHAT_MSG_BN", "CHAT_MSG_BN_INLINE_TOAST_CONVERSATION", "CHAT_MSG_COMBAT_FACTION_CHANGE",
+        "CHAT_MSG_COMBAT_HONOR_GAIN", "CHAT_MSG_COMBAT_MISC_INFO", "CHAT_MSG_COMBAT_XP_GAIN", "CHAT_MSG_GUILD_ITEM_LOOTED", "CHAT_MSG_LOOT",
+        "CHAT_MSG_MONEY", "CHAT_MSG_OPENING", "CHAT_MSG_PET_BATTLE_COMBAT_LOG", "CHAT_MSG_PET_INFO", "CHAT_MSG_PING", "CHAT_MSG_SKILL",
+        "CHAT_MSG_TARGETICONS", "CHAT_MSG_TRADESKILLS", "CHAT_MSG_VOICE_TEXT" },
+    forever = { "CHAT_MSG_ADDON", "CHAT_MSG_ADDON_LOGGED", "CHAT_MSG_BN", "CHAT_MSG_BN_INLINE_TOAST_CONVERSATION", "CHAT_MSG_CHANNEL_LEAVE_PREVENTED",
+        "CHAT_MSG_COMBAT_MISC_INFO", "CHAT_MSG_COMBAT_XP_GAIN", "CHAT_MSG_OPENING", "CHAT_MSG_PET_BATTLE_COMBAT_LOG", "CHAT_MSG_PET_INFO",
+        "CHAT_MSG_TARGETICONS", "CHAT_MSG_TRADESKILLS", "CHAT_MSG_VOICE_TEXT" },
+}
+for client, list in pairs(CHAT_SKIPS) do local s = {}; for _, ev in ipairs(list) do s[ev] = true end; CHAT_SKIPS[client] = s end
+-- Whether ChatFrame1 registers this CHAT_MSG_ event on the client ("era" or "forever"; another client skips the addon ones only).
+function H.isChatEvent(ev, client)
+    if type(ev) ~= "string" or ev:sub(1, 9) ~= "CHAT_MSG_" then return false end
+    local skips = CHAT_SKIPS[client] or { CHAT_MSG_ADDON = true, CHAT_MSG_ADDON_LOGGED = true }
+    return not skips[ev]
+end
+
+-- The line ChatFrame1 adds for a chat event (#310), as ChatFrameMixin:MessageEventHandler builds it after the filters
+-- (Blizzard_ChatFrameBase, era Classic/ChatFrameOverrides.lua 162-512 / forever Mainline/ChatFrameOverrides.lua 296-688; the helpers in
+-- Shared/ChatFrameUtil.lua and Blizzard_SharedXML/LinkUtil.lua). Returns nil for a message the game does not add.
+-- From the source: SYSTEM, LOOT, MONEY, SKILL, COMBAT_*, SPELL_*, BG_SYSTEM_* and the like add arg1 as it is. A message with a sender
+-- (SAY, YELL, WHISPER, WHISPER_INFORM, PARTY, RAID, GUILD, OFFICER, EMOTE, CHANNEL and the rest) is the client's CHAT_<TYPE>_GET
+-- format with the AFK, DND or GM flag and a player link, "|Hplayer:<arg2>:<arg11>:<chat group>:<target>|h[<name>]|h", then the
+-- text with "%" doubled and runs of five or more spaces cut to four; a channel message gets "|Hchannel:channel:<arg8>|h[<arg4>]|h "
+-- in front. The name drops the realm as Ambiguate does (wiki: "none" drops the player's own realm, "guild" drops any realm). A
+-- GM whisper is not added. ACHIEVEMENT, IGNORED, FILTERED, RESTRICTED and PING use their own strings.
+-- Not modeled (each needs state the fake client does not keep; unmeasured, chosen): the class colour of the name, the language
+-- header (as if every message is in the player's language), timestamps (the default "none"), the mobile icon for arg14, raid icon
+-- expressions, the GUIDE and NEWCOMER tags, the chat frame's channel list (every channel message is shown), and the channel
+-- notices, channel list and Battle.net toasts, which add arg1 as it is. The colour of the line is not kept in ctx.said.
+local CHAT_PLAIN = { SYSTEM = true, SKILL = true, CURRENCY = true, MONEY = true, OPENING = true, TRADESKILLS = true, PET_INFO = true,
+    TARGETICONS = true, BN_WHISPER_PLAYER_OFFLINE = true, LOOT = true, CHANNEL_LIST = true, CHANNEL_NOTICE = true,
+    CHANNEL_NOTICE_USER = true, BN_INLINE_TOAST_ALERT = true, BN_INLINE_TOAST_BROADCAST = true, BN_INLINE_TOAST_BROADCAST_INFORM = true }
+local CHAT_GROUP = {} -- CHAT_INVERTED_CATEGORY_LIST (Shared/ChatFrameConstants.lua 120-135, the same on both)
+for group, list in pairs({ PARTY = { "PARTY_LEADER", "PARTY_GUIDE", "MONSTER_PARTY" }, RAID = { "RAID_LEADER", "RAID_WARNING" },
+    GUILD = { "GUILD_ACHIEVEMENT", "GUILD_ITEM_LOOTED" }, WHISPER = { "WHISPER_INFORM", "AFK", "DND" },
+    CHANNEL = { "CHANNEL_JOIN", "CHANNEL_LEAVE", "CHANNEL_NOTICE", "CHANNEL_USER", "CHANNEL_NOTICE_USER" },
+    INSTANCE_CHAT = { "INSTANCE_CHAT_LEADER" }, BN_WHISPER = { "BN_WHISPER_INFORM" } }) do
+    for _, t in ipairs(list) do CHAT_GROUP[t] = group end
+end
+function H.chatLine(event, ...)
+    local arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12, arg13 = ...
+    local kind = event:sub(10)
+    if type(arg1) ~= "string" then return arg1 end
+    if CHAT_PLAIN[kind] or kind:sub(1, 7) == "COMBAT_" or kind:sub(1, 6) == "SPELL_" or kind:sub(1, 10) == "BG_SYSTEM_" then return arg1 end
+    if kind == "WHISPER" and arg6 == "GM" then return nil end -- the GMChat addon shows it (era 181-183)
+    local sender = type(arg2) == "string" and arg2 or ""
+    -- Ambiguate (C; wiki "API Ambiguate"), "guild" for GUILD and "none" else (ChatFrameUtil.GetDecoratedSenderName, era 977-1020 /
+    -- forever 1076): in guild chat the sender is in the player's guild, so any realm goes; else only the player's own.
+    local name = sender
+    local realmName = rawget(_G, "GetNormalizedRealmName") and _G.GetNormalizedRealmName()
+    if kind == "GUILD" then name = sender:match("^([^%-]+)%-") or sender
+    elseif realmName and sender:sub(-#realmName - 1) == "-" .. realmName then name = sender:sub(1, -#realmName - 2) end
+    local function link(display, lineID, group, target) -- GetPlayerLink (LinkUtil.lua era 151-158 / forever 154-161) and LinkUtil.FormatLink
+        if lineID or group or target then
+            return table.concat({ "|Hplayer", sender, lineID or 0, group or 0, target or "" }, ":") .. "|h" .. display .. "|h"
+        end
+        return "|Hplayer:" .. sender .. "|h" .. display .. "|h"
+    end
+    if kind:sub(1, 11) == "ACHIEVEMENT" or kind:sub(1, 17) == "GUILD_ACHIEVEMENT" then return (arg1:format(link("[" .. name .. "]"))) end
+    if kind == "IGNORED" then return (rawget(_G, "CHAT_IGNORED") or "%s"):format(sender) end
+    if kind == "FILTERED" then return (rawget(_G, "CHAT_FILTERED") or "%s"):format(sender) end
+    if kind == "RESTRICTED" then return rawget(_G, "CHAT_RESTRICTED_TRIAL") or arg1 end
+    local key = rawget(_G, "CHAT_" .. kind .. "_GET") or "" -- ChatFrameUtil.GetOutMessageFormatKey
+    if kind == "PING" then return key:format(sender) .. arg1 end -- forever 430-441
+    -- the message formatter (era 395-501 / forever 559-678)
+    local pflag = "" -- ChatFrameUtil.GetPFlag (era 254-275 / forever 326-347)
+    if arg6 == "GM" or arg6 == "DEV" then pflag = "|TInterface\\ChatFrame\\UI-ChatIcon-Blizz:12:20:0:0:32:16:4:28:0:16|t "
+    elseif type(arg6) == "string" and arg6 ~= "" and arg6 ~= "GUIDE" and arg6 ~= "NEWCOMER" then pflag = rawget(_G, "CHAT_FLAG_" .. arg6) or "" end
+    local showLink = not (kind:sub(1, 7) == "MONSTER" or kind:sub(1, 9) == "RAID_BOSS")
+    local msg = arg1
+    if showLink then msg = msg:gsub("%%", "%%%%") end
+    msg = msg:gsub("     +", "    ") -- RemoveExtraSpaces
+    local emote = kind == "EMOTE" or kind == "TEXT_EMOTE"
+    local display = emote and name or ("[%s]"):format(name)
+    local group = CHAT_GROUP[kind] or kind
+    local target -- FCFManager_GetChatTarget (era Classic/FloatingChatFrame.lua 2280-2292 / forever Mainline 2784)
+    if group == "CHANNEL" then target = tostring(arg8)
+    elseif group == "WHISPER" or group == "BN_WHISPER" then target = sender:sub(1, 2) ~= "|K" and sender:upper() or sender end
+    local playerLink
+    if kind == "COMMUNITIES_CHANNEL" then playerLink = display
+    elseif kind == "BN_WHISPER" or kind == "BN_WHISPER_INFORM" then -- GetBNPlayerLink (LinkUtil.lua era 160-162)
+        playerLink = table.concat({ "|HBNplayer", sender, tostring(arg13), arg11 or 0, group, target or "" }, ":") .. "|h" .. display .. "|h"
+    else playerLink = link(display, arg11, group, target) end
+    local out
+    if not showLink or sender == "" then
+        if kind == "TEXT_EMOTE" then out = msg else out = (key .. msg):format(pflag .. sender, sender) end
+    elseif kind == "EMOTE" then out = (key .. msg):format(pflag .. playerLink)
+    elseif kind == "TEXT_EMOTE" then out = msg:gsub(sender, pflag .. playerLink, 1)
+    elseif kind == "GUILD_ITEM_LOOTED" then out = msg:gsub("$s", link(display), 1)
+    else out = (key .. msg):format(pflag .. playerLink) end
+    if type(arg4) == "string" and #arg4 > 0 then -- the channel, ChatFrameUtil.ResolvePrefixedChannelName (era 51-54)
+        out = "|Hchannel:channel:" .. tostring(arg8) .. "|h[" .. arg4 .. "]|h " .. out
+    end
+    return out
+end
+
+-- The level 7 parts of H.stubClient (opts.widgets). It runs before H.applySurface, which drops any of these the client lacks.
+function H.level7(st, opts)
+    local frames = st.frames
+    local function errorHandler(err) local h = _G.geterrorhandler and _G.geterrorhandler(); if type(h) == "function" then h(err) end end
+
+    -- Chat (#302). DEFAULT_CHAT_FRAME is ChatFrame1 (Blizzard_ChatFrameBase/Shared/ChatFrameUtil.lua:19 / :19). ChatFrame1's kind is the
+    -- census's (Frame); AddMessage(text, r, g, b, id) keeps the text in the chat (st.said) and the whole line in st.chat.
+    st.chat, st.sent = {}, {}
+    local cf = stubFrame(frames, nil, "ChatFrame1", "Frame", _G.UIParent)
+    cf.kind = "Frame"
+    rawset(cf, "AddMessage", function(_, text, r, g, b, id)
+        st.said[#st.said + 1] = text
+        st.chat[#st.chat + 1] = { text = text, r = r, g = g, b = b, id = id }
+    end)
+    local eb = stubFrame(frames, nil, "ChatFrame1EditBox", "EditBox", cf)
+    eb.chatFrame = cf
+    cf.editBox = eb
+    _G.ChatFrame1, _G.ChatFrame1EditBox, _G.DEFAULT_CHAT_FRAME = cf, eb, cf
+    -- print (Blizzard_PrintHandler/Blizzard_PrintHandler.lua:66-95 on both): the handler joins tostringall(...) with spaces and adds
+    -- it to DEFAULT_CHAT_FRAME, with no colour; an error in the handler goes to the error handler. setprinthandler takes a function.
+    local printHandler = function(...)
+        local msg = table.concat({ HELPERS.tostringall(...) }, " ")
+        if _G.DEFAULT_CHAT_FRAME then _G.DEFAULT_CHAT_FRAME:AddMessage(msg) end
+    end
+    _G.print = function(...)
+        local ok, err = pcall(printHandler, ...)
+        if not ok then errorHandler(err) end
+    end
+    _G.setprinthandler = function(fn) if type(fn) ~= "function" then error("Invalid print handler", 2) end; printHandler = fn end
+    _G.getprinthandler = function() return printHandler end
+    -- Message event filters (Blizzard_ChatFrameBase/Shared/ChatFrameFilters.lua, era 112-124 and 138-208 / forever 7 lines lower,
+    -- ChatFrameUtil.AddMessageEventFilter at 195 / 202): filters run per event in the order they were added, the same function once;
+    -- each gets (chatFrame, event, arg1..arg14) through securecallfunction. A true first return discards the message; otherwise a
+    -- true second return replaces arg1..arg14 with the returns after it. ChatFrame_AddMessageEventFilter and
+    -- ChatFrame_RemoveMessageEventFilter are the deprecated names (Blizzard_DeprecatedChatInfo/Deprecated_ChatFrame.lua:51, 76).
+    local filters = {}
+    local cu = {}
+    for k, v in pairs(rawget(_G, "ChatFrameUtil") or {}) do cu[k] = v end
+    function cu.AddMessageEventFilter(event, fn)
+        filters[event] = filters[event] or {}
+        for _, f in ipairs(filters[event]) do if f == fn then return end end
+        table.insert(filters[event], fn)
+    end
+    function cu.RemoveMessageEventFilter(event, fn)
+        for i, f in ipairs(filters[event] or {}) do if f == fn then table.remove(filters[event], i); return end end
+    end
+    function cu.ProcessMessageEventFilters(chatFrame, event, ...)
+        local args = { n = select("#", ...), ... }
+        for _, fn in ipairs(filters[event] or {}) do
+            local call = rawget(_G, "securecallfunction") or function(f, ...) return f(...) end
+            local r = { call(fn, chatFrame, event, unpack(args, 1, 14)) }
+            if r[1] then return true, unpack(args, 1, 14) end
+            if r[2] then for i = 1, 14 do args[i] = r[i + 1] end end
+        end
+        return false, unpack(args, 1, 14)
+    end
+    _G.ChatFrameUtil = cu
+    _G.ChatFrame_AddMessageEventFilter, _G.ChatFrame_RemoveMessageEventFilter = cu.AddMessageEventFilter, cu.RemoveMessageEventFilter
+    -- ChatFrame1 gets the CHAT_MSG_ events (ChatFrameOverrides.lua, era Classic/ 170-191 / forever Mainline/ 300-328): a message with
+    -- arg16 set is skipped, the filters run, and one not discarded is added as H.chatLine builds it. Measured (CTProbe v11):
+    -- ChatFrame1 gets a chat event before an addon's frame (it is made first here), and registers the events H.isChatEvent names.
+    -- ChatFrame1 is Blizzard's frame (_blizzard): the offline runner gives it the level 7 event registration, registers it for the
+    -- client's CHAT_MSG_ events (H.isChatEvent), and leaves it out of the frames an event step or ctx.fire counts.
+    rawset(cf, "events", {})
+    rawset(cf, "_blizzard", true)
+    cf.scripts.OnEvent = function(self, event, ...)
+        if type(event) ~= "string" or event:sub(1, 8) ~= "CHAT_MSG" then return end
+        if (select(16, ...)) then return true end
+        local r = { _G.ChatFrameUtil.ProcessMessageEventFilters(self, event, ...) }
+        if r[1] then return true end
+        local line = H.chatLine(event, unpack(r, 2, 15))
+        if line ~= nil then self:AddMessage(line) end
+    end
+    -- SendChatMessage and C_ChatInfo.SendChatMessage (ChatInfoDocumentation.lua; the global is a forwarder in
+    -- Blizzard_DeprecatedChatInfo/Deprecated_ChatInfo.lua:8-10 on both): the fake client records the call (st.sent) and sends nothing,
+    -- so no CHAT_MSG_ event comes back.
+    local function send(message, chatType, languageID, target)
+        st.sent[#st.sent + 1] = { message = message, chatType = chatType, language = languageID, target = target }
+    end
+    _G.SendChatMessage = send
+    local ci = {}
+    for k, v in pairs(rawget(_G, "C_ChatInfo") or {}) do ci[k] = v end
+    ci.SendChatMessage = send
+    _G.C_ChatInfo = ci
+
+    -- Attributes and state drivers (#306): Blizzard_RestrictedAddOnEnvironment/SecureStateDriver.lua, the same lines on both clients.
+    -- RegisterStateDriver(f, state, values) is RegisterAttributeDriver(f, "state-" .. state, values) (26-32). A nil attribute or values,
+    -- or an attribute starting with "_", does nothing (8-13); values "" removes the driver (160-161). Registering resolves it at once
+    -- (163-164). resolveDriver (95-117): state-visibility "show" shows the frame and clears statehidden, "hide" hides it and sets
+    -- statehidden, every pass; another attribute is set only when the value changes, "nil" clears it and a number text becomes a
+    -- number. The manager (SecureStateDriverManager, hidden until the first driver, 150-154 and 179) resolves every driver on its
+    -- OnUpdate every 0.2 seconds (63, 119-140), and after combat or a modifier key changes (its events set the timer to 0, 142-144
+    -- and 185-196). Measured (CTProbe v11, Era 1.15.9 and Forever 1.60.1): a [combat] driver changes in the same frame as
+    -- PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED, after the event and with InCombatLockdown() already true on entering; [mod:shift]
+    -- and [mod:lshift] change in the same frame as MODIFIER_STATE_CHANGED, after it. So ctx.combat and ctx.modifier resolve the
+    -- drivers right after the event handlers (st.resolveDrivers), as the manager's OnUpdate does later in that frame. Unregistering removes the driver only (18-21, 155-161): the attribute and the frame stay
+    -- as they are. Drivers resolve in the order they were registered (the game uses pairs: a choice).
+    local drivers = {}
+    local function resolve(d)
+        local f, attribute = d.frame, d.attribute
+        local v = H.optionParse(d.values, st)
+        if attribute == "state-visibility" then
+            if v == "show" then setShown(f, true); setAttr(f, "statehidden", nil)
+            elseif v == "hide" then setShown(f, false); setAttr(f, "statehidden", true) end
+        elseif v ~= nil then
+            if v == "nil" then v = nil else v = tonumber(v) or v end
+            if v ~= getAttr(f, attribute) then setAttr(f, attribute, v) end
+        end
+    end
+    local mgr = stubFrame(frames, nil, "SecureStateDriverManager", "Frame", _G.UIParent)
+    mgr.kind, mgr.protected, mgr.shown = "Frame", true, false
+    _G.SecureStateDriverManager = mgr
+    local timer = 0
+    function st.tick() for _, d in ipairs(drivers) do resolve(d) end end
+    mgr.scripts.OnUpdate = function(_, elapsed)
+        timer = timer - elapsed
+        if timer <= 0 then timer = 0.2; st.tick() end
+    end
+    function st.wakeDrivers() timer = 0 end
+    function st.resolveDrivers() timer = 0.2; st.tick() end
+    function st.setCombat(v) st.combat = v and true or false; st.wakeDrivers() end
+    _G.RegisterAttributeDriver = function(f, attribute, values)
+        if attribute == nil or values == nil or tostring(attribute):sub(1, 1) == "_" then return end
+        setShown(mgr, true)
+        for i, d in ipairs(drivers) do
+            if d.frame == f and d.attribute == attribute then table.remove(drivers, i); break end
+        end
+        if values == "" then return end
+        local d = { frame = f, attribute = attribute, values = values }
+        drivers[#drivers + 1] = d
+        resolve(d)
+    end
+    _G.UnregisterAttributeDriver = function(f, attribute)
+        for i = #drivers, 1, -1 do
+            if drivers[i].frame == f and (attribute == nil or drivers[i].attribute == attribute) then table.remove(drivers, i) end
+        end
+    end
+    _G.RegisterStateDriver = function(f, state, values) return _G.RegisterAttributeDriver(f, "state-" .. tostring(state), values) end
+    _G.UnregisterStateDriver = function(f, state) return _G.UnregisterAttributeDriver(f, "state-" .. tostring(state)) end
+    _G.SecureCmdOptionParse = function(text) return H.optionParse(text, st) end
+    -- Modifier keys (ctx.modifier): IsShiftKeyDown, IsControlKeyDown, IsAltKeyDown and IsModifierKeyDown answer true or false.
+    st.mods = { shift = false, ctrl = false, alt = false }
+    _G.IsShiftKeyDown = function() return st.mods.shift end
+    _G.IsControlKeyDown = function() return st.mods.ctrl end
+    _G.IsAltKeyDown = function() return st.mods.alt end
+    _G.IsModifierKeyDown = function() return st.mods.shift or st.mods.ctrl or st.mods.alt end
+    -- ctx.modifier presses the left key (MODIFIER_STATE_CHANGED names LSHIFT, LCTRL or LALT), so the left forms answer the key and
+    -- the right ones false (wiki: API IsLeftShiftKeyDown and the others, Macro conditionals' mod:lshift, mod:rshift, ...).
+    for key, Name in pairs({ shift = "Shift", ctrl = "Control", alt = "Alt" }) do
+        _G["IsLeft" .. Name .. "KeyDown"] = function() return st.mods[key] end
+        _G["IsRight" .. Name .. "KeyDown"] = function() return false end
+    end
+    function st.setModifier(key, down) st.mods[key] = down and true or false; st.wakeDrivers() end
+
+    -- Dialogs (#287): Blizzard_StaticPopup/StaticPopup.lua (SP, era / forever lines) and Blizzard_StaticPopup_Game/GameDialog.lua and
+    -- .xml (GD). Four frames StaticPopup1 to StaticPopup4 (GD.xml era 334-349 / forever 348-363), hidden, with Button1 to Button4
+    -- (StaticPopup1Button1, ids 1 to 4) and ExtraButton (id 5) whose OnClick calls StaticPopup_OnClick(dialog, id) (GD era 42-48 /
+    -- forever 52-58). No frame is protected and no StaticPopup code reads combat, so a dialog shows and answers in combat too.
+    local dialogs, shown = {}, {} -- shown: the shown dialogs, in the order they were shown (shownDialogFrames)
+    local function info(d) return d.which and _G.StaticPopupDialogs[d.which] end
+    local function cancelAndHide(d, reason) -- SP 262-276 / 293-307: Hide first, then OnCancel(dialog, data, reason)
+        d:Hide()
+        local i = info(d)
+        if i and i.OnCancel then i.OnCancel(d, d.data, reason) end
+    end
+    for n = 1, 4 do
+        local name = "StaticPopup" .. n
+        local d = stubFrame(frames, nil, name, "Frame", _G.UIParent)
+        d.kind, d.shown = "Frame", false
+        ws(d).id = n
+        local text = stubFrame(frames, nil, name .. "Text", "FontString", d)
+        d.Text = text
+        local box = stubFrame(frames, nil, nil, "Frame", d)
+        d.ButtonContainer = box
+        box.Buttons = {}
+        -- The edit box StaticPopupNEditBox (a census frame): kept hidden; only its text is modeled (cleared when the dialog hides,
+        -- StaticPopup_OnHide SP 598-604 / forever 630-).
+        local edit = stubFrame(frames, nil, name .. "EditBox", "EditBox", d)
+        edit.shown = false
+        d.EditBox = edit
+        rawset(_G, name .. "EditBox", edit)
+        local function button(id, bname)
+            local b = stubFrame(frames, nil, bname, "Button", box)
+            ws(b).id = id
+            b.scripts.OnClick = function(self) _G.StaticPopup_OnClick(d, self:GetID()) end
+            rawset(_G, bname, b)
+            return b
+        end
+        for b = 1, 4 do box["Button" .. b] = button(b, name .. "Button" .. b); box.Buttons[b] = box["Button" .. b] end
+        d.ExtraButton = button(5, name .. "ExtraButton")
+        d.ExtraButton.shown = false
+        rawset(d, "GetText", function(self) return self.Text:GetText() end) -- GD era 670 / forever 736
+        rawset(d, "SetFormattedText", function(self, fmt, ...) self.Text:SetText(fmt:format(...)) end) -- GD era 674
+        -- GameDialogMixin's getters (GD era 513-552 / forever 574-617): GetEditBox, GetEditBoxText, GetButton1 to GetButton4,
+        -- GetButton(index) (ButtonContainer.Buttons[index], so 5 is nil), GetButtons and GetTextFontString; Forever also GetExtraButton.
+        -- Not modeled: GetItemFrame and GetExtraFrame (the item and extra frames).
+        rawset(d, "GetEditBox", function(self) return self.EditBox end)
+        rawset(d, "GetEditBoxText", function(self) local e = self:GetEditBox(); return e and e:GetText() or "" end)
+        rawset(d, "GetButton", function(self, i) return self.ButtonContainer.Buttons[i] end)
+        for b = 1, 4 do rawset(d, "GetButton" .. b, function(self) return self:GetButton(b) end) end
+        rawset(d, "GetButtons", function(self) return self.ButtonContainer.Buttons end)
+        rawset(d, "GetTextFontString", function(self) return self.Text end)
+        if st.surface and st.surface.client == "forever" then rawset(d, "GetExtraButton", function(self) return self.ExtraButton end) end
+        -- OnShow, OnHide and OnUpdate call StaticPopup_OnShow, StaticPopup_OnHide and StaticPopup_OnUpdate (GD era 678-708 / forever 744-770).
+        d.scripts.OnShow = function(self)
+            for i, x in ipairs(shown) do if x == self then table.remove(shown, i) end end
+            shown[#shown + 1] = self
+            _G.StaticPopup_OnShow(self)
+        end
+        d.scripts.OnHide = function(self)
+            for i = #shown, 1, -1 do if shown[i] == self then table.remove(shown, i) end end -- SP 67-72 StaticPopup_CollapseTable
+            _G.StaticPopup_OnHide(self)
+        end
+        d.scripts.OnUpdate = function(self, elapsed) _G.StaticPopup_OnUpdate(self, elapsed) end
+        rawset(_G, name, d)
+        rawset(_G, name .. "Text", text)
+        dialogs[n] = d
+    end
+    -- StaticPopup_OnShow (SP 555-561 / 591-): dialogInfo.OnShow(dialog, data). StaticPopup_OnHide (SP 581-596 / 630-): the
+    -- customOnHideScript once, then dialogInfo.OnHide(dialog, data). Neither runs OnCancel.
+    _G.StaticPopup_OnShow = function(d) local i = info(d); if i and i.OnShow then i.OnShow(d, d.data) end end
+    _G.StaticPopup_OnHide = function(d)
+        if d.customOnHideScript then local fn = d.customOnHideScript; d.customOnHideScript = nil; fn(d) end
+        local i = info(d)
+        if i and i.OnHide then i.OnHide(d, d.data) end
+        if d:GetEditBox() then d:GetEditBox():SetText("") end
+    end
+    -- StaticPopup_OnUpdate (SP 449-460 / 481-): a timeout counts down on the virtual clock; at 0 the dialog is cancelled with
+    -- "timeout" unless timeoutInformationalOnly. A timeout of 0 never runs out.
+    _G.StaticPopup_OnUpdate = function(d, elapsed)
+        local i = info(d)
+        if i and (d.timeleft or 0) > 0 then
+            d.timeleft = math.max(d.timeleft - elapsed, 0)
+            if d.timeleft <= 0 and not i.timeoutInformationalOnly then cancelAndHide(d, "timeout") end
+        end
+    end
+    -- StaticPopup_FindVisible (SP 126-138 / 156-): a shown dialog of which, matching data only for a "multiple" dialog.
+    _G.StaticPopup_FindVisible = function(which, data)
+        local i = _G.StaticPopupDialogs[which]
+        if not i then return nil end
+        for _, d in ipairs(shown) do if d.which == which and (not i.multiple or d.data == data) then return d end end
+        return nil
+    end
+    -- StaticPopup_Visible (SP 140-151 / 179-): the name and frame of a shown dialog of which.
+    _G.StaticPopup_Visible = function(which)
+        for _, d in ipairs(shown) do if d.which == which then return d:GetName(), d end end
+        return nil
+    end
+    -- StaticPopup_Show (SP 278-399 / 309-): an unknown which raises; OnAccept with OnButton1, or OnCancel with OnButton2, raises.
+    -- exclusive cancels the first shown exclusive dialog (StaticPopup_HideExclusive, SP 925-937 / 988-), cancels cancels the dialogs of
+    -- that which, both with "override". A shown dialog of the same which (FindVisible) is cancelled ("override", or only hidden with
+    -- noCancelOnReuse) and its frame used again; else the first hidden frame. With all four in use OnCancel(nil, data) runs and Show
+    -- returns nil. The frame gets which, data, timeleft (timeout or 0), hideOnEscape, exclusive and the custom OnHide; its text is
+    -- text_arg1 when text is "" and else text formatted with text_arg1 and text_arg2 (GD era 110-118 / forever 124); a button shows
+    -- when its buttonN text is set and DisplayButtonN, when there is one, says so (GD era 3-18, 281-305 / forever 319-). Not modeled:
+    -- the whileDead and cinematic show conditions (the fake player is alive), the edit box, money and item frames, and sounds.
+    _G.StaticPopup_Show = function(which, text1, text2, data, insertedFrame, customOnHideScript)
+        local i = _G.StaticPopupDialogs[which]
+        if not i then error("Dialog " .. tostring(which) .. " does not exist.", 2) end
+        if i.OnAccept and i.OnButton1 then error("Dialog " .. tostring(which) .. " cannot have both OnAccept and OnButton1", 2) end
+        if i.OnCancel and i.OnButton2 then error("Dialog " .. tostring(which) .. " cannot have both OnCancel and OnButton2", 2) end
+        if i.exclusive then
+            for _, d in ipairs(shown) do if d.exclusive then cancelAndHide(d, "override"); break end end
+        end
+        if i.cancels then
+            for k = #shown, 1, -1 do local d = shown[k]; if d and d.which == i.cancels then cancelAndHide(d, "override") end end
+        end
+        local d = _G.StaticPopup_FindVisible(which, data)
+        if d then
+            if not i.noCancelOnReuse then cancelAndHide(d, "override") else d:Hide() end
+        else
+            for _, x in ipairs(dialogs) do if not x.shown then d = x; break end end
+        end
+        if not d then
+            if i.OnCancel then i.OnCancel(nil, data) end
+            return nil
+        end
+        d.which, d.dialogInfo, d.data, d.timeleft = which, i, data, i.timeout or 0
+        d.hideOnEscape, d.exclusive, d.enterClicksFirstButton = i.hideOnEscape, i.exclusive, i.enterClicksFirstButton
+        d.insertedFrame, d.customOnHideScript = insertedFrame, customOnHideScript
+        if i.text == "" then d.Text:SetText(text1)
+        elseif type(i.text) == "string" then d.Text:SetText(i.text:format(text1, text2)) end
+        d.Text.text_arg1, d.Text.text_arg2 = text1, text2
+        for b = 1, 4 do
+            local btn, label = d.ButtonContainer["Button" .. b], i["button" .. b]
+            local can = i["DisplayButton" .. b]
+            local on = label ~= nil and (not can or can(d, d.data)) and true or false
+            btn.shown = on
+            if on then btn:SetText(label) end
+        end
+        d:Show()
+        return d
+    end
+    -- StaticPopup_Hide (SP 418-430 / 450-): every shown dialog of which, newest first, when data is nil or the dialog's; OnHide runs,
+    -- OnCancel does not.
+    _G.StaticPopup_Hide = function(which, data)
+        for k = #shown, 1, -1 do
+            local d = shown[k]
+            if d and d.which == which and (not data or data == d.data) then d:Hide() end
+        end
+    end
+    -- StaticPopup_OnClick (SP 644-708 / 695-): nothing for a hidden dialog. With selectCallbackByIndex, button 1 OnAccept or OnButton1,
+    -- 2 OnCancel or OnButton2, 3 OnButton3, 4 OnButton4, 5 OnExtraButton, each (dialog, data, "clicked"), and the dialog hides unless
+    -- it returns true (no handler: it stays). Otherwise 1 runs OnAccept or OnButton1 (dialog, data, data2), 3 OnAlt (dialog, data,
+    -- "clicked"), 5 OnExtraButton (dialog, data, data2), and 2 and 4 OnCancel (dialog, data, "clicked"); it hides unless OnAccept or
+    -- OnCancel returned true, or it was button 3 with noCloseOnAlt, and only while it still shows the same which.
+    _G.StaticPopup_OnClick = function(d, index)
+        if not d:IsShown() then return end
+        local which = d.which
+        local i = _G.StaticPopupDialogs[which]
+        if not i then return nil end
+        if i.selectCallbackByIndex then
+            local fn = ({ i.OnAccept or i.OnButton1, i.OnCancel or i.OnButton2, i.OnButton3, i.OnButton4, i.OnExtraButton })[index]
+            if fn then
+                local keep = fn(d, d.data, "clicked")
+                if not keep and which == d.which then d:Hide() end
+            end
+            return
+        end
+        local hide = true
+        if index == 1 then
+            local fn = i.OnAccept or i.OnButton1
+            if fn then hide = not fn(d, d.data, d.data2) end
+        elseif index == 3 then
+            if i.OnAlt then i.OnAlt(d, d.data, "clicked") end
+        elseif index == 5 then
+            if i.OnExtraButton then i.OnExtraButton(d, d.data, d.data2) end
+        else
+            if i.OnCancel then hide = not i.OnCancel(d, d.data, "clicked") end
+        end
+        if hide and which == d.which and (index ~= 3 or not i.noCloseOnAlt) then d:Hide() end
+    end
+    -- StaticPopup_EscapePressed (SP 781-798 / 846-861): every shown hideOnEscape dialog, newest first: era runs OnCancel(dialog, data,
+    -- "clicked") unless noCancelOnEscape; Forever runs OnEscape when the dialog has one, else the same OnCancel
+    -- (StaticPopup_CallEscapeHandler, forever 793-799); then it hides. Returns 1 when one closed, else nil.
+    local forever = st.surface and st.surface.client == "forever"
+    _G.StaticPopup_EscapePressed = function()
+        local closed
+        for k = #shown, 1, -1 do
+            local d = shown[k]
+            if d and d.hideOnEscape then
+                local i = info(d)
+                if i then
+                    if forever and i.OnEscape then i.OnEscape(d, d.data, "clicked")
+                    elseif i.OnCancel and not i.noCancelOnEscape then i.OnCancel(d, d.data, "clicked") end
+                end
+                d:Hide()
+                closed = 1
+            end
+        end
+        return closed
+    end
+
+    -- Item data that loads later (#304). The item ids in st.items.uncached have no data: GetItemInfo and C_Item.GetItemInfo answer
+    -- nothing for them and ask for it (wiki: API GetItemInfo), as C_Item.RequestLoadItemDataByID does. Measured (CTProbe v11, Era
+    -- 1.15.9 and Forever 1.60.1): GetItemInfo on an uncached item fires GET_ITEM_INFO_RECEIVED(id, true) only;
+    -- C_Item.RequestLoadItemDataByID fires ITEM_DATA_LOAD_RESULT(id, true) only, also for an item that has data, which
+    -- ContinueOnItemLoad needs (it never checks the cache: era Blizzard_ObjectAPI/Classic/Item.lua:271-275 / forever
+    -- AsyncCallbackSystem.lua:47-56); its callback runs before an addon's frame gets the event. The events came 1 to 3 ms later with
+    -- GetTime unchanged (the same frame), once on Era 1 frame (9 ms) and once 3 frames (25 ms) later. The fake client delivers before
+    -- the virtual clock moves: at the start of the next st.advance, after the timers of a frame, and before the next frame, so the
+    -- handler reads the GetTime of the call that asked. It cannot deliver inside the call that asked: the game's events come after
+    -- the script that asked has returned. A timer later in the same frame can see no data yet (in game it could too). The runner sets
+    -- st.fireEvent; the gate on the item info functions is st.gateItems (after mocks).
+    st.items = { uncached = {}, pending = {}, order = {} }
+    -- load: C_Item.RequestLoadItemDataByID (ITEM_DATA_LOAD_RESULT, with data or not); else the item info functions
+    -- (GET_ITEM_INFO_RECEIVED, only for an item with no data).
+    local function request(id, load)
+        if not id or (not load and not st.items.uncached[id]) then return end
+        local p = st.items.pending[id]
+        if not p then p = { id = id }; st.items.pending[id] = p; st.items.order[#st.items.order + 1] = p end
+        if load then p.load = true else p.info = true end
+    end
+    st.requestItem = request    local listener = {} -- ItemEventListener: item id to its callbacks (era Item.lua:255-306 / forever AsyncCallbackSystem.lua:30-85)
+    local function dispatch(id, success)
+        local list = listener[id]
+        if not list then return end
+        listener[id] = nil
+        for _, cb in ipairs(list) do
+            if cb ~= -1 and (success or forever) then -- era drops the callbacks of a failed load (Item.lua:255-266)
+                local ok, err
+                if forever then ok, err = pcall(cb, id, success) else ok, err = pcall(cb) end
+                if not ok then errorHandler(err) end
+            end
+        end
+        for k in pairs(list) do list[k] = nil end -- a cancel after this answers false
+    end
+    -- An ITEM_DATA_LOAD_RESULT a test fires (a failed load, success false) reaches the listener too, before the addon's frames.
+    st.itemLoadResult = dispatch
+    function st.deliverItems()
+        local order = st.items.order
+        if #order == 0 then return end
+        st.items.order, st.items.pending = {}, {}
+        local fire = st.fireEvent or function() return 0 end
+        for _, p in ipairs(order) do
+            st.items.uncached[p.id] = nil
+            if p.info then local n, err = fire("GET_ITEM_INFO_RECEIVED", p.id, true); if not n then return err end end
+            if p.load then
+                dispatch(p.id, true) -- Blizzard's listener gets the event before an addon frame (measured, CTProbe v11)
+                local n, err = fire("ITEM_DATA_LOAD_RESULT", p.id, true)
+                if not n then return err end
+            end
+        end
+    end
+    st.beforeAdvance = st.deliverItems
+    local item = {}
+    for k, v in pairs(rawget(_G, "C_Item") or {}) do item[k] = v end
+    item.RequestLoadItemDataByID = function(x) request(itemId(x), true) end
+    item.IsItemDataCachedByID = function(x) local id = itemId(x); return not (id and st.items.uncached[id]) end
+    _G.C_Item = item
+    -- The gate: wraps the item info functions the client has now (mocks included), so an uncached item answers nothing.
+    function st.gateItems(only) -- only: gate this one name (a mock ctx.mock just set), else all of them
+        local function gate(f)
+            if type(f) ~= "function" then return f end
+            return function(x, ...)
+                local id = itemId(x)
+                if id and st.items.uncached[id] then request(id, false); return end
+                return f(x, ...)
+            end
+        end
+        if (not only or only == "GetItemInfo") and rawget(_G, "GetItemInfo") then rawset(_G, "GetItemInfo", gate(rawget(_G, "GetItemInfo"))) end
+        local ci2 = rawget(_G, "C_Item")
+        if type(ci2) == "table" then
+            for _, k in ipairs({ "GetItemInfo", "GetItemNameByID", "GetItemQualityByID" }) do
+                if (not only or only == "C_Item." .. k) and ci2[k] then ci2[k] = gate(ci2[k]) end
+            end
+        end
+    end
+    -- Item and ItemMixin (Blizzard_ObjectAPI, era Classic/Item.lua / forever Mainline/Item.lua): CreateFromItemID needs a number and
+    -- CreateFromItemLink a string (era 33-49 / forever 31-47). The fake client answers from what it knows, not through
+    -- C_Item.DoesItemExistByID and GetItemInfoInstant: an item with an id or link is not empty, and the name, link, quality and icon
+    -- come from the item info (nil until the data is in). IsItemDataCached is C_Item.IsItemDataCachedByID (era 216-225 / forever 293-302).
+    -- ContinueOnItemLoad never calls back at once: it asks for the data and the callback runs when ITEM_DATA_LOAD_RESULT comes (era
+    -- 233-306: every call asks, the callback gets no values; forever AsyncCallbackSystem.lua:47-85: the first waiter asks, the callback
+    -- gets (id, success)). ContinueWithCancelOnItemLoad returns a function that cancels it and answers whether it did (era 277-290 /
+    -- forever 58-68).
+    local mixin = {}
+    function mixin:Clear() self.itemID, self.itemLink = nil, nil end
+    function mixin:SetItemID(id) self:Clear(); self.itemID = id end
+    function mixin:SetItemLink(link) self:Clear(); self.itemLink = link end
+    function mixin:GetStaticBackingItem() return self.itemLink or self.itemID end
+    -- IsItemEmpty is not C_Item.DoesItemExistByID (era 80-86 / forever 138-144): an item is empty when no item id can be read from it.
+    function mixin:IsItemEmpty() return self:GetItemID() == nil end
+    function mixin:GetItemID() return self.itemID or itemId(self.itemLink) end
+    function mixin:GetItemLink() return self.itemLink or select(2, itemInfo(self.itemID)) end
+    function mixin:GetItemName() return (itemInfo(self:GetStaticBackingItem())) end
+    function mixin:GetItemQuality() return (select(3, itemInfo(self:GetStaticBackingItem()))) end
+    function mixin:GetItemIcon() return (select(10, itemInfo(self:GetStaticBackingItem()))) end
+    function mixin:IsItemDataCached()
+        if self:IsItemEmpty() then return true end
+        return _G.C_Item.IsItemDataCachedByID(self:GetStaticBackingItem())
+    end
+    function mixin:IsDataEvictable() return true end
+    -- The checks before waiting: era raises one Usage text for a callback that is not a function and for an empty item (era
+    -- 233-239); Forever's ValidateForContinueOnItemLoad names the method and what is wrong (forever 309-327).
+    local function wait(self, cb, method)
+        if forever then
+            if type(cb) ~= "function" then error(("Usage: NonEmptyItem:%s(callbackFunction): invalid callbackFunction"):format(method), 3) end
+            if self:IsItemEmpty() then
+                if self.itemLink then error(("Usage: NonEmptyItem:%s(callbackFunction) invalid itemLink: <%s>"):format(method, self.itemLink), 3) end
+                if self.itemID then error(("Usage: NonEmptyItem:%s(callbackFunction) invalid itemID: <%d>"):format(method, self.itemID), 3) end
+                error(("Usage: NonEmptyItem:%s(callbackFunction): invalid item"):format(method), 3)
+            end
+        elseif type(cb) ~= "function" or self:IsItemEmpty() then
+            error("Usage: NonEmptyItem:ContinueOnLoad(callbackFunction)", 3)
+        end
+        local id = self:GetItemID()
+        listener[id] = listener[id] or {}
+        local list = listener[id]
+        list[#list + 1] = cb
+        if not forever or #list == 1 then _G.C_Item.RequestLoadItemDataByID(id) end
+        return list, #list
+    end
+    function mixin:ContinueOnItemLoad(cb) wait(self, cb, "ContinueOnItemLoad") end
+    function mixin:ContinueWithCancelOnItemLoad(cb)
+        local list, n = wait(self, cb, "ContinueWithCancelOnItemLoad")
+        return function()
+            if #list == 0 or list[n] == -1 then return false end
+            list[n] = -1
+            return true
+        end
+    end
+    local itemApi = {}
+    for k, v in pairs(rawget(_G, "Item") or {}) do itemApi[k] = v end
+    function itemApi:CreateFromItemID(id)
+        if type(id) ~= "number" then error("Usage: Item:CreateFromItemID(itemID)", 2) end
+        local o = HELPERS.CreateFromMixins(mixin); o:SetItemID(id); return o
+    end
+    function itemApi:CreateFromItemLink(link)
+        if type(link) ~= "string" then error("Usage: Item:CreateFromItemLink(itemLink)", 2) end
+        local o = HELPERS.CreateFromMixins(mixin); o:SetItemLink(link); return o
+    end
+    _G.ItemMixin, _G.Item = mixin, itemApi
+
+    -- The character (#305): UnitName, UnitNameUnmodified, UnitFullName, GetRealmName and GetNormalizedRealmName follow opts.name and
+    -- opts.realm. The normalized realm has no spaces or hyphens (wiki: API GetNormalizedRealmName).
+    local realm = opts.realm or "Realm"
+    local norm = (realm:gsub("[%s%-]", ""))
+    _G.GetRealmName = function() return realm end
+    _G.GetNormalizedRealmName = function() return norm end
+    _G.UnitFullName = function() return opts.name or "Tester", norm end
+end
+
 -- A stub game client: enough API for the real Ace libraries and the addon files to load and run.
 function H.stubClient(opts)
     opts = opts or {}
@@ -207,7 +1253,14 @@ function H.stubClient(opts)
     local surface = opts.client
     if type(surface) == "string" then surface = assert(H.clientSurface(surface)) end
     st.frames.surface, st.surface = surface, surface
-    _G.CreateFrame = function(kind, name, _, template) local f = stubFrame(st.frames, template, name, kind); if name then _G[name] = f end; return f end
+    st.frames.real = opts.widgets and true or false -- offline level 7: widget getters answer with the right types
+    st.gameData = opts.gameData and true or false -- offline level 7: the census's values, tables and frames (H.applySurface)
+    _G.CreateFrame = function(kind, name, parent, template)
+        if type(parent) == "string" then parent = rawget(_G, parent) end
+        local f = stubFrame(st.frames, template, name, kind, parent)
+        if name then _G[name] = f end
+        return f
+    end
     _G.UIParent = stubFrame(st.frames, nil, nil, "Frame")
     _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) st.said[#st.said + 1] = m end }
     _G.InCombatLockdown = function() return st.combat end
@@ -261,10 +1314,25 @@ _G.issecurevariable = function(t, k)
     if st.secure and st.secure[name] then return true end
     return false, "Addon"
 end
-    _G.securecallfunction = function(f, ...) return f(...) end
+    -- securecall(fn or a global's name, ...) and securecallfunction(fn, ...) return what fn returns. An error does not reach the caller:
+    -- it goes to the error handler and the call returns nothing (wiki: API securecall). The fake client's default handler raises it
+    -- again, so a test still sees it; an addon's own handler (seterrorhandler) gets it and the caller goes on.
+    local function secureDone(ok, ...)
+        if ok then return ... end
+        st.errors[#st.errors + 1] = tostring((...))
+        handler((...))
+    end
+    local function secureRun(fn, ...) return secureDone(pcall(fn, ...)) end
+    _G.securecall = function(f, ...)
+        if type(f) == "string" then f = rawget(_G, f) end
+        return secureRun(f, ...)
+    end
+    _G.securecallfunction = function(f, ...) return secureRun(f, ...) end
+    -- secureexecuterange(t, fn, ...) calls fn(key, value, ...) for each pair; an error goes to the handler and the next pair runs
+    _G.secureexecuterange = function(t, fn, ...) for k, v in pairs(t) do secureRun(fn, k, v, ...) end end
     _G.print = function(...) st.said[#st.said + 1] = table.concat({ ... }, " ") end
-    _G.strsplit = _G.strsplit or function(d, s, n) local out = {}; for part in (s .. d):gmatch("(.-)" .. d:gsub("%p", "%%%0")) do out[#out + 1] = part end; return unpack(out) end
-    _G.wipe = _G.wipe or function(t) for k in pairs(t) do t[k] = nil end return t end
+    local helpers = opts.widgets and HELPERS or LEVEL6_HELPERS -- level 7 has the game's own strsplit and wipe
+    _G.strsplit, _G.wipe = helpers.strsplit, helpers.wipe
     _G.UnitFactionGroup = function() return "Alliance", "Alliance" end
     _G.UnitClass = function() return "Warrior", "WARRIOR", 1 end
     _G.UnitRace = function() return "Human", "Human", 1 end
@@ -279,7 +1347,9 @@ end
     _G.tinsert, _G.tremove = table.insert, table.remove
     _G.format = string.format
     _G.max, _G.min, _G.floor = math.max, math.min, math.floor
+    if opts.widgets then H.level7(st, opts) end -- before the surface, which drops what the client lacks
     if surface then H.applySurface(st, surface) end
+    if opts.addons then H.addons(opts.addons) end
     if opts.taint then H.taint(st) end
     st.secure = {}
     for k in pairs(_G) do st.secure[k] = true end
@@ -408,45 +1478,21 @@ function H.clientSurface(client, root)
     s.tooltipHooks = m.tooltipHooks -- "script" (OnTooltipSetItem) or "processor" (TooltipDataProcessor); measured, docs/contracts.md
     s.templates = {}
     for name, t in pairs(m.templates or {}) do s.templates[name] = { methods = set(t.methods or {}), keys = set(t.keys or {}) } end
+    -- The census rev 2 data (offline level 7: H.stubClient({ gameData = true })): the game's values, strings, enums, the tables
+    -- beyond C_ (member types, fields one level down, number keys as "#n"), named frames, scripts and template names.
+    s.game = {}
+    for _, k in ipairs({ "values", "strings", "enums", "tables", "keyed", "fields", "nested", "frames", "scripts", "templateNames" }) do s.game[k] = m[k] end
     s.widgetsByLower = {}
     for w, list in pairs(m.widgets) do s.widgets[w] = set(list); s.widgetsByLower[w:lower()] = s.widgets[w] end -- CreateFrame("frame") works
     return s
 end
 
--- Plain helpers the game defines in Lua and addons rely on: a stub that returns nothing would break them.
-local function copyTable(t, seen)
-    if type(t) ~= "table" then return t end
-    seen = seen or {}
-    if seen[t] then return seen[t] end
-    local c = {}; seen[t] = c
-    for k, v in pairs(t) do c[k] = copyTable(v, seen) end
-    return c
-end
-local HELPERS = {
-    Mixin = function(o, ...) for i = 1, select("#", ...) do for k, v in pairs((select(i, ...))) do o[k] = v end end; return o end,
-    CopyTable = function(t) return copyTable(t) end,
-    tContains = function(t, v) for _, x in pairs(t) do if x == v then return true end end; return false end,
-    strtrim = function(s, chars)
-        chars = chars and ("[" .. chars:gsub("[%]%^%-%%]", "%%%0") .. "]") or "%s"
-        return (s:gsub("^" .. chars .. "+", ""):gsub(chars .. "+$", ""))
-    end,
-    strjoin = function(sep, ...) return table.concat({ ... }, sep) end,
-    tostringall = function(...) local t = { n = select("#", ...), ... }; for i = 1, t.n do t[i] = tostring(t[i]) end; return unpack(t, 1, t.n) end,
-    date = function(...) return osdate(...) end,
-    debugstack = function() return debug.traceback("", 2) end,
-    GetTimePreciseSec = function() return osclock() end,
-    debugprofilestop = function() return osclock() * 1000 end,
-    -- The game's trig functions work in degrees.
-    sin = function(d) return math.sin(math.rad(d)) end, cos = function(d) return math.cos(math.rad(d)) end,
-    tan = function(d) return math.tan(math.rad(d)) end, asin = function(x) return math.deg(math.asin(x)) end,
-    acos = function(x) return math.deg(math.acos(x)) end, atan = function(x) return math.deg(math.atan(x)) end,
-    atan2 = function(y, x) return math.deg(math.atan2(y, x)) end,
-}
-HELPERS.CreateFromMixins = function(...) return HELPERS.Mixin({}, ...) end
 
 -- What the game's own Lua aliases are: strsub is string.sub, tinsert is table.insert, floor is math.floor, mod is math.fmod.
-local function luaAlias(name)
-    if HELPERS[name] then return HELPERS[name] end
+-- helpers: HELPERS (level 7, the default) or LEVEL6_HELPERS.
+local function luaAlias(name, helpers)
+    helpers = helpers or HELPERS
+    if helpers[name] then return helpers[name] end
     if name == "mod" then return math.fmod end
     if name == "strrev" then return string.reverse end
     if name == "getn" then return table.getn end
@@ -475,6 +1521,70 @@ function H.luaFunction(name)
     if ns then return LUA_TABLES[ns] == true end
     return LUA_BASE[name] == true or LUA_TABLES[name] == true or (not HELPERS[name] and luaAlias(name) ~= nil)
 end
+-- Offline level 7: the census's game data (H.clientSurface s.game). A global the fake client or an earlier step already set
+-- stays as it is. Values and strings become globals. Each table beyond C_ is built from its member types: a function is a
+-- stub that returns nothing, a table member is built one level down (nested), and the fields give its numbers, booleans
+-- and strings; a number key "#n" becomes the number n. A named frame is made of its measured kind the first time it is
+-- read, with its child keys, so the 9000 to 15000 frames cost nothing until a test reads one.
+function H.applyGameData(st, game, generic)
+    for k, v in pairs(game.values or {}) do if rawget(_G, k) == nil then rawset(_G, k, v) end end
+    for k, v in pairs(game.strings or {}) do if rawget(_G, k) == nil then rawset(_G, k, v) end end
+    local fields, nested, keyed = game.fields or {}, game.nested or {}, game.keyed or {}
+    local function key(k) local n = type(k) == "string" and k:match("^#(%-?%d+)$"); return n and tonumber(n) or k end
+    -- The game's own helpers in Lua's tables, where the fake client has them (Forever's math.clamp is Clamp), and ColorMixin's
+    -- methods on a colour (RAID_CLASS_COLORS.WARRIOR): a stub that returns nothing would break the addon where the game works.
+    local REAL = { math = { clamp = HELPERS.Clamp, round = HELPERS.Round, lerp = HELPERS.Lerp, saturate = HELPERS.Saturate },
+        table = { contains = HELPERS.tContains, indexof = HELPERS.tIndexOf, wipe = HELPERS.wipe },
+        string = { split = HELPERS.strsplit, trim = HELPERS.strtrim, join = HELPERS.strjoin } }
+    local function fill(path, types, out, depth)
+        local colour = types and types.WrapTextInColorCode == "function" and fields[path] and fields[path].r ~= nil
+        for k, t in pairs(types or {}) do
+            local kk = key(k)
+            if rawget(out, kk) == nil then
+                local real = (REAL[path] and REAL[path][k]) or (colour and COLOR[k])
+                if t == "function" and real then rawset(out, kk, real)
+                elseif t == "function" then rawset(out, kk, generic(path .. "." .. k))
+                elseif t == "table" and depth < 2 then rawset(out, kk, fill(path .. "." .. k, nested[path .. "." .. k], {}, depth + 1)) end
+            end
+        end
+        for k, v in pairs(fields[path] or {}) do local kk = key(k); if rawget(out, kk) == nil then rawset(out, kk, v) end end
+        return out
+    end
+    local names = {}
+    for name in pairs(game.tables or {}) do names[name] = true end
+    for name in pairs(keyed) do names[name] = true end -- a table with number keys only (ITEM_QUALITY_COLORS)
+    for name in pairs(names) do
+        local t = rawget(_G, name)
+        if t == nil then t = {}; rawset(_G, name, t) end
+        if type(t) == "table" and rawget(t, 0) == nil then
+            fill(name, (game.tables or {})[name], t, 1)
+            if keyed[name] then fill(name, keyed[name], t, 1) end
+        end
+    end
+    local frames, widgets = game.frames or {}, st.surface and st.surface.widgets or {}
+    if next(frames) then
+        local old = getmetatable(_G)
+        local oldIndex = old and old.__index
+        local mt = {}
+        for k, v in pairs(old or {}) do mt[k] = v end
+        mt.__index = function(t, k)
+            local f = type(k) == "string" and frames[k]
+            if f and f.kind then
+                -- Any method: Blizzard adds methods in Lua (ChatFrame1:AddMessage), which a widget type's list does not hold.
+                local fr = stubFrame(st.frames, nil, k, nil)
+                fr.kind = f.kind -- the measured kind, for GetObjectType and HasScript
+                if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
+                for _, ck in ipairs(f.keys or {}) do rawset(fr, ck, stubFrame(st.frames, nil, nil, nil, fr)) end -- kind not measured: any method
+                rawset(t, k, fr)
+                return fr
+            end
+            if type(oldIndex) == "function" then return oldIndex(t, k) elseif type(oldIndex) == "table" then return oldIndex[k] end
+        end
+        setmetatable(_G, mt)
+    end
+    st.frames.scripts = game.scripts
+end
+
 function H.applySurface(st, surface)
     st.generated = {}
     local function generic(name) st.generated[name] = true; return function() end end
@@ -485,7 +1595,7 @@ function H.applySurface(st, surface)
         if type(k) == "string" and type(v) == "table" and k:match("^C_") and not surface.namespaces[k] then rawset(_G, k, nil) end
     end
     for name in pairs(surface.functions) do
-        if rawget(_G, name) == nil then rawset(_G, name, luaAlias(name) or generic(name)) end
+        if rawget(_G, name) == nil then rawset(_G, name, luaAlias(name, st.frames.real and HELPERS or LEVEL6_HELPERS) or generic(name)) end
     end
     for ns, members in pairs(surface.namespaces) do
         -- A new table: the one an earlier fake client made stays as it was, so H.snapshot can put it back.
@@ -494,13 +1604,52 @@ function H.applySurface(st, surface)
         for k in pairs(members) do if t[k] == nil then t[k] = generic(ns .. "." .. k) end end
         rawset(_G, ns, t)
     end
+    -- The game's string and table libraries carry its C helpers too (wiki: string.split, string.trim, string.join, table.wipe). H.snapshot
+    -- puts the library tables back after a run.
+    -- Level 7 only (backward compatibility): levels 5 and 6 keep what they had before.
+    for lib, names in pairs(st.frames.real and { [string] = { split = "strsplit", trim = "strtrim", join = "strjoin" }, [table] = { wipe = "wipe" } } or {}) do
+        for k, g in pairs(names) do if surface.functions[g] then lib[k] = HELPERS[g] end end
+    end
+    if st.frames.real and surface.functions.CreateColor and rawget(_G, "ColorMixin") == nil then rawset(_G, "ColorMixin", HELPERS.Mixin({}, COLOR)) end
+    if st.frames.real and surface.client == "era" and surface.functions.GetClassColor and rawget(_G, "RAID_CLASS_COLORS") == nil then
+        local colors = {}
+        for class, c in pairs(ERA_CLASS_COLORS) do
+            colors[class] = HELPERS.CreateColor(c[1], c[2], c[3])
+            colors[class].colorStr = colors[class]:GenerateHexColor()
+        end
+        rawset(_G, "RAID_CLASS_COLORS", colors)
+    end
+    -- Forever's RAID_CLASS_COLORS without the census's game data: its measured colours, each with ColorMixin's methods copied in and
+    -- no metatable, as both clients have them (measured, CTProbe v11). With the game data H.applyGameData builds the same table.
+    if st.frames.real and surface.client == "forever" and not st.gameData and surface.functions.GetClassColor and rawget(_G, "RAID_CLASS_COLORS") == nil then
+        local colors = {}
+        for path, c in pairs(surface.game and surface.game.fields or {}) do
+            local class = path:match("^RAID_CLASS_COLORS%.([%u]+)$")
+            if class and c.r then
+                colors[class] = HELPERS.Mixin({}, COLOR)
+                colors[class].r, colors[class].g, colors[class].b, colors[class].colorStr = c.r, c.g, c.b, c.colorStr
+            end
+        end
+        if next(colors) then rawset(_G, "RAID_CLASS_COLORS", colors) end
+    end
+    local enum = {} -- a new table: an Enum an earlier client made stays as it was, so H.snapshot can put it back
+    for k, v in pairs(rawget(_G, "Enum") or {}) do enum[k] = v end
+    rawset(_G, "Enum", enum)
+    local game = st.gameData and surface.game or nil
+    -- Offline level 7: every enum with its measured values (census of 2026-11-28).
+    if game and game.enums then
+        for name, vals in pairs(game.enums) do local e = {}; for k, v in pairs(vals) do e[k] = v end; enum[name] = e end
+    end
+    -- Without measured enums: Enum.GameRule holds only the rules AceDB-3.0 reads for the Forever character key (#288),
+    -- with the values from warcraft.wiki.gg (the census of 2026-11-28 measured the same on Forever).
+    if surface.namespaces.C_GameRules then
+        enum.GameRule = enum.GameRule or { HardcoreRuleset = 10, PvPRuleset = 213, RPRuleset = 214 }
+    end
+    if game then H.applyGameData(st, game, generic) end
     -- A client on the processor path (surface.tooltipHooks) has TooltipDataProcessor; one on the script path has none (measured).
     if surface.tooltipHooks == "processor" then
         st.frames.postCalls = {}
-        local enum = {} -- a new table: an Enum an earlier client made stays as it was, so H.snapshot can put it back
-        for k, v in pairs(rawget(_G, "Enum") or {}) do enum[k] = v end
         enum.TooltipDataType = enum.TooltipDataType or { Item = 0 }
-        rawset(_G, "Enum", enum)
         rawset(_G, "TooltipDataProcessor", {
             AddTooltipPostCall = function(kind, fn)
                 if type(fn) ~= "function" then error("Usage: TooltipDataProcessor.AddTooltipPostCall(tooltipType, postCall)", 2) end
@@ -555,43 +1704,150 @@ function H.clock(st, clock)
         NewTicker = function(seconds, fn, iterations) return handle(seconds, fn, iterations) end,
     }
     st.timers = st.queue
+    -- Level 7 (clock.precise): GetTimePreciseSec, debugprofilestop and date read the virtual clock too. GetTimePreciseSec is 0 at
+    -- GetTime 1; debugprofilestop counts milliseconds from debugprofilestart, or from GetTime 1; date formats the virtual time() in UTC,
+    -- so a test gets the same text on every machine.
+    if clock.precise then
+        _G.GetTimePreciseSec = function() return st.now - 1 end
+        _G.debugprofilestart = function() st.profileStart = st.now end
+        _G.debugprofilestop = function() return (st.now - (st.profileStart or 1)) * 1000 end
+        _G.date = function(fmt, t)
+            fmt = fmt == nil and "%c" or fmt
+            if type(fmt) == "string" and fmt:sub(1, 1) ~= "!" then fmt = "!" .. fmt end
+            return osdate(fmt, t or (epoch + math.floor(st.now - 1)))
+        end
+    end
+    -- Level 7 (clock.frameStep): the clock moves in frames of that many seconds, and after each frame every visible frame's OnUpdate
+    -- script runs with (self, elapsed), then its hooks. The timers due in a frame run before its OnUpdate scripts.
+    st.frameStep = clock.frameStep
     -- Returns the number of callbacks run, and the first error a callback raised (the others still run, as in the game).
     -- A wait stops after st.maxCallbacks callbacks with an error, so timers that keep making 0-second timers cannot hang it.
     st.maxCallbacks = 100000
     function st.advance(seconds)
         local target, ran, firstErr = st.now + math.max(seconds or 0, 0), 0, nil
-        while true do
-            local best, bi
-            for i, t in ipairs(st.queue) do
-                if t.due <= target and (not best or t.due < best.due or (t.due == best.due and t.seq < best.seq)) then best, bi = t, i end
-            end
-            if not best then break end
-            if ran >= st.maxCallbacks then
-                firstErr = firstErr or ("timers ran %d times in one wait: use a shorter wait, or look for a timer that keeps making 0-second timers"):format(ran)
-                break
-            end
-            table.remove(st.queue, bi)
-            local h = best.handle
-            if not (h and h.cancelled) then
-                st.now = math.max(st.now, best.due)
-                ran = ran + 1
-                local ok, err = H.budgeted(st.scriptBudget, best.fn, h)
-                if not ok and not firstErr then firstErr = tostring(err) end
-                if h and not h.cancelled then
-                    if h.left then h.left = h.left - 1 end
-                    if not h.left or h.left > 0 then
-                        st.seq = st.seq + 1
-                        best.due, best.seq = st.now + math.max(best.every, 0.0001), st.seq -- a 0-second ticker still moves on
-                        st.queue[#st.queue + 1] = best
-                    else
-                        h.cancelled = true
+        -- Level 7: item data that was asked for comes in before the clock moves (H.level7): at the start of the advance, after the
+        -- timers due in each frame (before its OnUpdate scripts) and at the start of each later frame, so the event handler reads
+        -- the GetTime of the timer or OnUpdate that asked.
+        local function deliver()
+            if not st.beforeAdvance then return end
+            local ok, err = pcall(st.beforeAdvance)
+            if (not ok or err) and not firstErr then firstErr = tostring(err) end
+        end
+        deliver()
+        local function onUpdate(elapsed)
+            for _, f in ipairs(st.frames) do -- ipairs: a frame an OnUpdate script makes runs from the next frame
+                local fn = f.scripts.OnUpdate
+                if fn and visible(f) then
+                    local ok, err = H.budgeted(st.scriptBudget, fn, f, elapsed)
+                    if not ok and not firstErr then firstErr = tostring(err) end
+                    for _, hook in ipairs(f.hooks.OnUpdate or {}) do
+                        ok, err = H.budgeted(st.scriptBudget, hook, f, elapsed)
+                        if not ok and not firstErr then firstErr = tostring(err) end
                     end
                 end
+            end
+        end
+        -- Runs the timers due by upto; returns false when the callback limit stopped the wait.
+        local function runDue(upto)
+            while true do
+                local best, bi
+                for i, t in ipairs(st.queue) do
+                    if t.due <= upto and (not best or t.due < best.due or (t.due == best.due and t.seq < best.seq)) then best, bi = t, i end
+                end
+                if not best then return true end
+                if ran >= st.maxCallbacks then
+                    firstErr = firstErr or ("timers ran %d times in one wait: use a shorter wait, or look for a timer that keeps making 0-second timers"):format(ran)
+                    return false
+                end
+                table.remove(st.queue, bi)
+                local h = best.handle
+                if not (h and h.cancelled) then
+                    st.now = math.max(st.now, best.due)
+                    ran = ran + 1
+                    local ok, err = H.budgeted(st.scriptBudget, best.fn, h)
+                    if not ok and not firstErr then firstErr = tostring(err) end
+                    if h and not h.cancelled then
+                        if h.left then h.left = h.left - 1 end
+                        if not h.left or h.left > 0 then
+                            st.seq = st.seq + 1
+                            best.due, best.seq = st.now + math.max(best.every, 0.0001), st.seq -- a 0-second ticker still moves on
+                            st.queue[#st.queue + 1] = best
+                        else
+                            h.cancelled = true
+                        end
+                    end
+                end
+            end
+        end
+        if not st.frameStep then
+            runDue(target)
+        else
+            local frames = math.ceil((target - st.now) / st.frameStep - 1e-9) -- whole frames, the last one shorter when seconds is not a multiple
+            local start = st.now
+            if frames <= 0 then runDue(target); deliver() end -- a wait of 0 still runs the timers due now (C_Timer.After(0, fn)), and no OnUpdate
+            for i = 1, frames do
+                local stop = math.min(start + i * st.frameStep, target)
+                local before = math.max(start + (i - 1) * st.frameStep, start)
+                if i > 1 then deliver() end
+                if not runDue(stop) then break end
+                deliver()
+                st.now = stop
+                onUpdate(stop - before)
             end
         end
         st.now = target
         return ran, firstErr
     end
+end
+
+-- Offline level 7: the virtual clock moves in frames of this many seconds, and OnUpdate scripts run once a frame. 1/32 s adds up
+-- exactly in binary, so 32 frames are one second.
+H.FRAME_STEP = 1 / 32
+
+-- Level 7: C_AddOns.GetAddOnMetadata and C_AddOns.IsAddOnLoaded (and the older globals, on a client that has them) answer for the
+-- addons in list: { name =, fields = H.tocFields(toc), state = function() return loadedOrLoading, loaded end }. Names and fields
+-- are matched without regard to case. Only Title, Notes, Author, Version and X- fields are read. Measured (CTProbe v11, Era 1.15.9
+-- and Forever 1.60.1): keys ignore case (TITLE, title, x-ctprobe), Interface and SavedVariables read nil though the TOC has them,
+-- a key with no TOC line reads nil, and an addon not installed answers one nil without an error. Any other addon is not loaded.
+function H.addons(list)
+    local byName = {}
+    for _, a in ipairs(list) do byName[a.name:lower()] = a end
+    local function find(n) return type(n) == "string" and byName[n:lower()] or nil end
+    local function meta()
+        return function(n, field)
+            local a = find(n)
+            if not a then return nil end
+            local k = type(field) == "string" and field:lower() or ""
+            if k == "title" or k == "notes" or k == "author" or k == "version" or k:sub(1, 2) == "x-" then return a.fields[k] end
+            return nil
+        end
+    end
+    local function loaded(n)
+        local a = find(n)
+        if not a then return false, false end
+        local loading, done = a.state()
+        return loading and true or false, done and true or false
+    end
+    local ca = rawget(_G, "C_AddOns")
+    if type(ca) == "table" then
+        if ca.GetAddOnMetadata then ca.GetAddOnMetadata = meta() end
+        if ca.IsAddOnLoaded then ca.IsAddOnLoaded = loaded end
+    end
+    if rawget(_G, "GetAddOnMetadata") then rawset(_G, "GetAddOnMetadata", meta()) end
+    if rawget(_G, "IsAddOnLoaded") then rawset(_G, "IsAddOnLoaded", loaded) end
+end
+
+-- Every "## Key: Value" line of a TOC, keyed by the key in lower case; the first line for a key wins. nil when the file cannot be read.
+function H.tocFields(toc)
+    local f = io.open(toc, "r")
+    if not f then return nil end
+    local text = f:read("*a"); f:close()
+    local out = {}
+    for l in (text .. "\n"):gmatch("([^\r\n]*)[\r\n]") do
+        local key, value = l:match("^%s*##%s*([^:]-)%s*:%s*(.-)%s*$")
+        if key and key ~= "" and out[key:lower()] == nil then out[key:lower()] = value end
+    end
+    return out
 end
 
 -- What a TOC says about saved variables: the names on its SavedVariables and SavedVariablesPerCharacter lines, in order,
@@ -600,12 +1856,13 @@ function H.tocMeta(toc)
     local f = io.open(toc, "r")
     if not f then return nil end
     local text = f:read("*a"); f:close()
-    local meta, seen = { savedVariables = {}, savedVariablesFirst = false }, {}
+    local meta, seen = { savedVariables = {}, savedVariablesFirst = false, perCharacter = {} }, {}
     for l in (text .. "\n"):gmatch("([^\r\n]*)[\r\n]") do
         local key, value = l:match("^%s*##%s*([%w]+)%s*:%s*(.-)%s*$")
         if key == "SavedVariables" or key == "SavedVariablesPerCharacter" then
             for n in value:gmatch("[^,%s]+") do
                 if not seen[n] then seen[n] = true; meta.savedVariables[#meta.savedVariables + 1] = n end
+                if key == "SavedVariablesPerCharacter" then meta.perCharacter[#meta.perCharacter + 1] = n end
             end
         elseif key == "LoadSavedVariablesFirst" then
             meta.savedVariablesFirst = value == "1"
@@ -621,6 +1878,7 @@ local LIBRARY_TABLES = { "string", "table", "math", "bit", "coroutine" }
 function H.snapshot()
     local function copy(t) local c = {}; for k, v in next, t do c[k] = v end; return c end
     local g = copy(_G)
+    local gmt = getmetatable(_G) -- level 7 makes named frames on first read through _G's metatable: put the old one back
     local libs = {}
     for _, n in ipairs(LIBRARY_TABLES) do if type(g[n]) == "table" then libs[g[n]] = copy(g[n]) end end
     -- A LibStub loaded before the snapshot keeps its registry: copy the tables a library registers in as well.
@@ -639,6 +1897,7 @@ function H.snapshot()
     end
     return function()
         put(_G, g)
+        setmetatable(_G, gmt)
         for t, c in pairs(libs) do put(t, c) end
     end
 end
@@ -667,6 +1926,9 @@ end
 H.DEFAULT_BUDGET = 100000000
 local CALL_COST, COUNT_STEP = 20, 100
 local budgetActive = false
+-- Read now: the offline runner hides jit (and may hide debug) from addon code, and a budgeted call can start while they are hidden.
+-- Without jit.off a compiled loop never reaches the hook.
+local debug, jit = debug, rawget(_G, "jit")
 local HARNESS_SRC = debug.getinfo(1, "S").short_src
 function H.budgeted(budget, fn, ...)
     -- A nested call (a handler that fires another budgeted callback) is counted by the outer call, so it is a plain pcall.

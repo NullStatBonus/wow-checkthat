@@ -1,0 +1,347 @@
+# Feature reference
+
+How each CheckThat feature behaves. The README has the short version. Debug log lines are the proof a reviewer reads in `/ct log`.
+
+## Run button
+
+A step that lists commands, and only allowed ones, gets a Run button that runs them in order. The button is hidden during combat and set up again when combat ends.
+
+- A step with more commands than the card has copy boxes (four) gets no button, so no command runs unseen.
+- `/script` and `/dump` are not allowed.
+- There is no separate Reload button. A step that asks for a reload shows Run beside its `/reload` command. A step without that command, and a plan that asks to share the log after a reload, tell you to type `/reload`.
+
+## Macro that follows the step
+
+With **Keep the CT macro on the current step** on (Advanced, off by default), CheckThat rewrites the `CT` macro each time the card shows a different step. A player drags `CT` to a bar, binds a key to it and plays a plan with a macro key and the result keys.
+
+- The macro starts with a marker line, `/ct macrorun <step id>`, then the step's commands. It never holds `/ct pass` or another result command, so every result is still the player's own key. The marker names the step the macro was written for. `/ct macro` writes the same body. The Run button never runs the marker.
+- When the macro key runs, the marker compares its step with the step on the card. A match logs `macro run <step id>` and prints nothing. Another step prints "This macro is for step X. The card shows step Y." and logs `macro stale X card Y`. That happens after combat moved the step, with the setting off, or after you edited the macro and left the marker. The macro cannot stop its other lines, so the commands still run. The marker line only makes the press visible. If you delete the marker, nothing is logged. Evidence needs debug recording on. A plan reads these lines to show that the tester pressed the macro and when it was out of date. Each stale press is also counted as `macroStale` on the step record the card showed, and `ct.py report` and `ct.py diff` show the count.
+- A step with no usable commands gets `/ct status` after the marker. A step with commands that no macro can hold (more than four lines, or marker and commands over 255 characters, or not allowed) gets the marker and `/ct status`, and the card says "This step has no macro: its commands do not fit in one."
+- CheckThat never changes a macro in combat. After combat the first card refresh writes the macro for the step then shown.
+- CheckThat writes only a macro it made. If you edit `CT`, it leaves that macro alone for the rest of the run and makes no second one. A new run, or ticking the setting again, takes the macro back while its first line is still the marker, so a stale macro recovers. It also takes back a macro that holds only `/ct status`, the text CheckThat writes when no step is open. Bodies compare without trailing spaces or new lines, because the game can hand a body back with them. If the game does not take an edit, chat says so once: delete `CT` in the Macros window, and CheckThat makes a new one. Delete the marker line to keep the macro for good. `/ct macro` makes a new one.
+- CheckThat makes a macro when you turn the setting on and it has none of its own, and prints its name. The name is `CT`, or `CT2` to `CT9` when you already own `CT`. It prints one chat line if no slot is free.
+- A result command in a step (`/ct pass`, `/checkthat fail`) never goes in the macro. The macro holds `/ct status` instead.
+- The setting is in the debug report as `macroFollow`.
+
+Debug log: `macroFollow on` and `off`, `macro set <step id>` each time the macro text changes, `macro not set <step id>: <reason>` once for each new reason a rewrite failed (`changed by the player`, `edit not taken`, `no free name`, `create failed`), `macro run <step id>` and `macro stale <macro step id> card <card step id>` when the macro key runs.
+
+## Run menu
+
+While a run is active, the card header shows a Run control with a small arrow, next to the "CheckThat" title. It highlights when you point at it. Click it for three items:
+
+- **Import...** opens the same box as the Import a plan button, with the built-in self-test and your recent plans. It leaves the run alone until you import or pick a plan.
+- **End run...** see [End run](#end-run).
+- **Clear plan...** see [Clear plan](#clear-plan).
+
+A client without a menu API has no Clear plan, and a click on Run asks to end the run directly.
+
+## Clear plan
+
+Choose Clear plan... in the Run menu. CheckThat names the plan and asks first. If you agree:
+
+- The run ends as with End run.
+- The plan leaves your loaded plans and your recent list.
+- The recorded results stay. The card shows "Run ended" with Export results, and the results string still works. The stored copy of the plan stays for the ended run.
+- The ended card offers Import a plan in place of Main window.
+
+The start screen shows the plan title as its heading, with the count of steps this game client runs and "Ready to test. Select Start run." under it. A plan with no step for this client says "This plan is not for this game client. None of its steps run here." in amber, lists no categories and turns Start run off. With no plan the heading reads "No plan yet" and the line under it says "Select Import a plan to try the built-in self-test or paste a plan string." The start screen is always full width, also when a run is minimized, and its first button sits at the left edge. Under the step count a grey line lists the variables the plan reads: each log source's `global`, each `global-value` check's name and each `frame-text` check's name, sorted, up to six and then "and N more". It reads "This plan reads these variables: KeepThatDB, OtherAddonDB. A results string can include what they hold." A `frame-shown` check is not listed: it saves only whether the frame is shown. A plan that reads none shows no line.
+
+The import window is titled "Import a plan". Its "Choose a plan" list starts with "CheckThat self-test (built-in)", then the recent plans, newest first, each as "Title (Addon)" on one line: a title longer than 48 characters is cut with "...". When the game's AceGUI window cannot open, a plain window takes its place with a "Choose a plan" button at the bottom left; its list buttons keep each entry on one line, cut with "...", and the debug log says `import window: plain window, AceGUI failed: <error>`. The self-test is the compiled `plans/selftest.yaml`, shipped in `Model/BuiltIn.lua`. Choosing it imports it at once, with the same checks as a pasted string, and the string never shows in the box. An imported self-test is not listed a second time under the recent plans, and importing it again reuses the stored copy. Nothing offers the self-test outside the import window: no popup, no login message and no first-run prompt. The debug log has `imported plan CheckThat digest <digest>`, as for a pasted plan.
+
+Debug log: `plan cleared <addon>`.
+
+## End run
+
+Choose End run in the Run menu, or type `/ct end`. CheckThat asks first, also when no step has a result yet.
+
+- An ended run keeps every result, note and attempt. Steps without a result stay as they were.
+- The card shows "Run ended" with Export results and Main window, and takes no verdict, Undo or Resume.
+- The export string, `/ct status run` and the debug report mark the run ended. The saved run holds an `endedAt` time. A run saved before this feature has none and reads as not ended.
+- Start the plan again for a new run.
+
+Debug log: `run ended <run id>`.
+
+## Past runs
+
+Home lists every stored run under Past runs, newest first. A row is short so the list stays inside the window: the date and time, the plan title (cut after 24 characters), the character name without its realm, and the pass, fail and open counts as three numbers. A run that has ended shows ", ended" after the counts. The list stays hidden while no run is stored.
+
+Pick a run, then choose:
+
+- **Open run.**
+  - An ended run shows its results on the card, read-only. Your current run stays as it was. Start a run, or open the current run, to return to it.
+  - An unfinished run of your own becomes the current run. If another run of yours is active, CheckThat asks you to accept first. That run leaves the card and stays in the list until newer runs push it out.
+  - Opening the current run asks nothing.
+  - The attempt that the opened run left open starts again, so lines that came from other runs do not count.
+  - A run that has not ended and belongs to another character cannot be opened, only exported or deleted.
+- **Export run.** Shows the results string. The line under it says "The results include your character and realm name.": every run records `character` as `Name-Realm`.
+- **Delete run.** Names the run in full and asks first.
+
+Debug log: `run open asked <id>`, `run opened <id>`, `run delete asked <id>`, `run deleted <id>`, `run pruned <id>` and `run exported <id>`. A cancelled question leaves no `run opened` line.
+
+## Profiles
+
+Settings live in an Ace profile. Every character starts on the shared **Default** profile. The Profiles page (`/ct settings profiles`) names the profile in use and holds the standard Ace control, **Manage profiles**:
+
+- **Existing profiles** switches this character to another profile. **New** makes one with default settings. **Copy from** copies another profile's settings into the current one. **Reset profile** sets the current one back to defaults. **Delete a profile** removes any profile but the one in use. A character that used it goes back to Default at its next login.
+- A character profile from the old "Use separate settings for this character" checkbox is named for the character (`Name - Realm`) and shows in the list.
+- Plans, runs, the debug log and **Runs to keep** are account-wide and do not change with the profile.
+
+Each login prints "Profile in use: <name>.", so a profile deleted on another character does not go unseen. A switch prints "Profile changed. Profile in use: <name>." and logs `profile changed to <name>`. Copy, reset and delete log `profile copied from <name>`, `profile reset` and `profile deleted <name>`. Debug recording keeps its value across a switch, a copy and a reset, so a problem report goes on. A bar in a profile name shows as typed. The card, the CT macro and the settings pages show the new profile's values at once, also after a copy or a reset. `/ct status` says "Profile in use: <name>.", and the debug report prints `profile = <name>` under Settings.
+
+## Result sounds
+
+When a step gets its result, CheckThat plays one short sound of its own (`CheckThat/Media/Sounds`), so a tester who watches the game hears what happened. The sounds play on the game's sound effects channel, so its volume and mute apply, and they play while the card is hidden or collapsed too.
+
+| Sound | When |
+| --- | --- |
+| `tick`, a soft blip | You record Pass, Partial, Fail or Skip (a button, a key or `/ct pass`). |
+| `chime-up`, two rising notes | CheckThat records a pass by itself. Steps that pass when the run starts play it once together. |
+| `chime-down`, two falling notes | CheckThat records a fail by itself, such as a count that went over. |
+| `attention`, two blips | A result is unverified: an automatic step reached its time limit, or you pressed Pass and the evidence is missing. |
+| `finish`, three rising notes | The run's last open step gets its result. It plays in place of that result's sound. |
+
+- **Play result sounds** in Appearance (`/ct set card.sound off`) turns them off. The debug report shows `card.sound`. A change of any card setting logs `setting <key> = <value>`, such as `setting card.sound = false`.
+- Each sound played logs `sound <name> for <step id>`. With the setting off nothing plays and nothing is logged.
+- `/ct sound <name>` plays one sound, also with the setting off, and logs `sound <name> for preview`.
+- `tools/make_sounds.py` makes the sounds from a few notes each. They last 0.09 to 0.44 seconds.
+
+## Runs to keep
+
+Advanced sets how many runs CheckThat keeps (5 to 100, default 20), for all profiles.
+
+- The oldest runs go first. The current run of any character always stays.
+- CheckThat deletes the extra runs when you start a run, not while you move the slider. It deletes them whether or not they were exported, and chat names each one: "Deleted the oldest run (<plan title>) to keep 20." The debug log has `run pruned <id>`.
+- A plan copy that no run, loaded plan or recent plan uses is deleted when you import or clear a plan, delete a run, or a run is pruned.
+
+The debug report prints `Stored: <n> runs (limit <n>), <n> plan copies`, and the log reads `report requested: Stored: ...`.
+
+A plan for an addon CheckThat does not know lists the addon's command prefixes in `commands` ([Write a plan](authoring-plans.md#commands-of-the-addon-under-test)). The start screen says "This plan may offer these commands: ..." and, for a prefix the addon under test has not registered in the game, "Not offered, because the addon under test has not registered them: ...". The check runs again at each start and logs `plan commands offered: <list>; not offered: <list>`, then one line for each prefix with how the game answered: `plan command /ctp: SLASH_CTPROBE1 by CTProbe`, `plan command /help: SLASH_HELP1 secure`, or why there is no owner (`no SLASH_ global holds it (<n> keys)`, `no issecurevariable`). The game keeps most of `SlashCmdList` in the table behind it (its metatable's `__index`), so CheckThat reads both. An addon that calls `CheckThat.Commands` logs `commands declared by <addon>: <n>`. The debug report shows `Plan commands: offered <list>; not offered <list>` for the run's plan.
+
+The saved data carries its shape revision, `CheckThatDB.global.dbRev` (1 today). Saved data from 0.21.0 or older has none and gets `dbRev = 1` at the next load, with no other change; the log reads `saved data rev 0 -> 1`. Data written by a newer CheckThat keeps its higher revision: an older version reads it as it can and never lowers the number, and the log says `saved data rev <n> is newer; left as it is`. The debug report prints `Saved data: rev <n>`, and adds `(newer than this version's <n>, left as it is)` in that case. A later change of shape adds a migration step from one revision to the next and never deletes data it cannot rebuild.
+
+## Saved log positions
+
+When a step opens, CheckThat saves where each log that the step checks stands: its length and its last 12 lines. It saves no other log.
+
+- A step that checks a log without a saved position stays unverified. It never counts the whole log as new.
+- A full log drops its oldest line with every new line. This is normal and CheckThat still finds where the step opened.
+- Only when the last lines it saved are all the same line (a flood) can it not show that a line is absent. A "must not appear" check then stays unverified unless the line is there (then it fails).
+- A plan can say how many lines a log keeps (`cap` on the log source). A log that holds fewer lines has never dropped one, so where the step opened is certain, also when the last lines are alike. CheckThat's own lists have caps: errors 100, facts 300. The sample and full plans for KeepThat (300), DontDoThat (500), ClosestVendor (300) and CheckThat (300) declare the cap of the addon's debug log, so an absence check or an exact count on those logs can pass while the log holds fewer lines. `tools/ct.py from-md` adds the same caps. Source lines are in `docs/contracts.md`.
+- When the last lines it saved appear more than once in the log (a repeated run leaves the same lines), CheckThat takes the last one as where the step opened and marks the position as not exact. A line that must appear can still pass. A "must not appear" check or an exact count stays unverified.
+- A step's `cleanup` shows in amber after the step has a result: "Then: <cleanup>" under a held result, and "First, after the last step: <cleanup>" at the top of the next step until that step has a result. It is saved in `ui.cleanup`, so a reload keeps it. The debug log says `cleanup of <step id> shown next`.
+- A log of `{ t, msg }` entries (format `entries`, each entry with a number `t`) keeps the times of those saved lines too. A line then matches only at the same time, so a repeated block no longer hides where the step opened, also when the log is full. The position is exact unless the saved lines all have one time or the log's clock ran back. A long plan can then prove an absence or an upper count late in a run (#158).
+- A log that keeps a known number of lines (`cap`) and is full cannot show that nothing new arrived when it again reads the saved last lines: the new lines may have pushed the old ones out. An absence check stays unverified then.
+- Runs saved by an earlier version keep working.
+- **Excerpt.** When an attempt records fail or unverified, CheckThat keeps the first 20 new lines (each cut to 200 characters) of every log the step checks, as `excerpt` on the attempt. A log that cannot be read, or whose start is lost, adds none. A pass keeps none. A run keeps at most about 60 000 bytes of them and of the check hit text below: the oldest attempts lose theirs first, so an export stays under its 2 MB limit. The results string stays version 1: the field is added, and older readers ignore it. `tools/ct.py report` prints the lines under the attempt. Debug lines can hold private data, so check an excerpt before you share a results string.
+
+## Version of the addon under test
+
+When a run starts, CheckThat reads the `Version` line of the TOC file of the plan's addon (not its own) and saves it as `targetVersion` on the run. It lets a tool name the addon version a result belongs to: `ct.py diff` shows it in its header and `ct.py trend --by target` names each column by it. The key is missing when the addon is not installed, has no version or the client cannot say. It is never the text "unknown", and a tool reads a missing key as unknown. A run that is reopened or continued keeps the version it started with. `writerVersion` is the version of CheckThat and is a different key (see [Results format](results-format.md)).
+
+## Which lines decided a check
+
+A check that did not pass says what it looked at, so a reviewer or another tool can name the log lines that decided it. CheckThat saves this on the outcome of the attempt (the same read the check judged, so the lines cannot differ from the result). The results string stays version 1 and every key is optional (see [Results format](results-format.md) for the version numbers and the rules for a tool that reads a run): a run saved by an earlier version has none of them, and a tool reads that as unknown, never as zero.
+
+| Key | Meaning |
+| --- | --- |
+| `kind` | `log`, `log-sequence`, `fact` or `state`. |
+| `scope` | `attempt` (the lines after the step opened) or `session` (the whole retained log). Logs and facts only. |
+| `since` | `run` for a check that read the lines after the run started (a plan's `scope: run`); then `scope` is absent. |
+| `source` | The log source the check read. |
+| `label` | The label the plan gave the check, if any. |
+| `rule` | What the check required, in words, at most 120 characters: `absent: contains "FAILED"`, `count at most 1: pattern "ERR"`, `sequence of 3 lines`, `fact [KT] level eq 3, all`. It holds the plan's literals, which can be a log line. |
+| `shape` | The same rule with the plan's literals left out: `absent: contains "…"`, `fact [KT] level eq …`. Safe to show where log text is not. |
+| `window` | How many lines the check looked at. |
+| `matched` | How many matched: lines, facts that pass the operator, or sequence items found in a row. Missing when the window was lost. |
+| `unchecked` | How many lines or facts a pattern could not be run on because they took too long (see Patterns). They are neither matches nor misses. Missing when there were none. |
+| `hits` | At most 3 of `{ n, line }`: `n` counts from 1 inside the window, `line` is the text cut to 200 characters. A sequence hit also has `item`, a fact hit also has `value`. |
+| `stoppedAt` | A sequence: the first item that was not found. |
+| `observed` | A state check: the value it read, cut to 80 characters. |
+| `trimmed` | `true` when the hit text was dropped to keep the run small, so a missing `hits` is not "nothing matched". |
+
+- **Which hits.** A forbidden line: the first lines that match. A count over its bound: the first line past the bound, then those after it. A sequence: the last item reached. A fact with `last`: the last fact. With `all`: the first facts that broke the operator, even when later ones passed. With `any`: the last facts that were rejected. With `missing`: the facts that arrived. A line that was never there (unverified, no match) has `matched: 0` and no `hits`.
+- **Which outcomes.** Every outcome that is not a pass, also in an attempt that passed (a failing diagnostic never gates it). Passing outcomes keep none of these keys, and the check does not build them.
+- **Position and excerpt.** For `scope: attempt` the position `n` is the same position as line `n` of the excerpt of that source, when `n` is 20 or less. Hits carry their own text, so a hit past line 20 is still shown.
+- **Size.** Hit text and `observed` count toward the byte budget of a run with the excerpt, for every attempt that kept them (also a passing one). The oldest attempts lose them first, keep `rule`, `shape`, `matched`, `window` and `why`, and set `trimmed` on each check that lost text.
+- **Privacy.** A results string names the character and realm (`character`), and the export window says so. Hit lines and values come from debug logs and can hold private data, as the excerpt can. A plan may read any global of any addon, and the `observed` value, the hits and the excerpts hold what it read. The start screen lists those variables before you start, and the debug report shows `Plan reads: <names>` for the run on the card (`none` when it reads none). Check a results string before you share it. `ct.py report --format json|junit` gives the `shape` as the rule, and leaves line text, values and the full rule out unless you add `--lines`.
+- **Contract.** `schema/run-results.schema.json` describes the run record. `tools/ct.py` rejects a revision whose hits are malformed and names it in `status`.
+
+## Time between two lines
+
+A `log-sequence` check matches lines in order. An item after the first can also give `within`: the whole seconds its line may come after the line of the item before it. The check then reads each line's time, which the `entries` format keeps; CheckThat's own debug log is one.
+
+Good to know:
+
+- A line that came too late, a line that did not come, and a source that keeps no time for its lines all leave the check unverified, never failed. The card gives the reason "sequence stopped at item N", where N is the item whose line it could not place.
+- `within` is 1 to 600 whole seconds, and only an item after the first may give it.
+- A plan that uses it needs plan revision 3. An older CheckThat refuses the plan and says so.
+
+## Step card
+
+- **Title.** The step title is the strongest text: the game's large font, two points larger, with an outline. Without `CreateFont` the stock large font stays.
+- **Setup.** Setup, the plan's preamble at the start and the section intro sit in one line that folds. It opens by itself the first time a step shows in a run. Blocked requirements stay outside it.
+- **Do.** One sentence, or one checkbox for each listed action. A click on the box or its text ticks it. Ticks are yours: they never record a result, and Pass needs none. A finished step shows its ticks read-only. Without the checkbox template a text box shows `[ ]` or `[x]`. Debug log: `step <id> action <n> ticked` or `cleared`.
+- **Hints.** Under Do: Reloaded after a reload, Print Screen, the reload request and the macro that does not fit. A reload marks the open run of your character, also while the card shows a past run from Past runs. Chat then reports that run, and the debug log says `resumed run <id> after load`.
+- **Expect.** One sentence, or one short line for each listed result.
+- **Checks.** A step with required checks lists them under a small green "CheckThat checks" heading ("CheckThat checks and records the result" on an automatic step). A step with none is yours and shows no heading.
+- **Note.** "+ Add note" until you click it. A note you typed stays with the attempt.
+- **Pause after each result.** When you or CheckThat record a result and the run moves on, while the card is shown and expanded, the card keeps that step on screen and fades to the next step over 3 seconds. It shows only the step title, the result in one large word in its color (Passed, Partial, Failed, Skipped), "Recorded by you" or "Recorded by CheckThat", and the note. The next step opens, and an auto step's timer starts, when it shows. A click on < or > ends the pause. A result key or button during the pause records nothing and says so in chat, so a double press never judges the next step. An unverified result, a collapsed card and a hidden card do not pause. Debug log: `card holds <id> for 3 s`, and `result <verdict> ignored: the card was showing a result`.
+
+## Steps for one character
+
+A requirement with `class` or `profession` and `unmet: inapplicable` makes a step inapplicable on a character that does not match. CheckThat checks it when the step opens, records no attempt, and moves on. The step leaves progress, like a step for the other client. Going back to it shows "Does not apply:" and the requirement's text, with no Redo: a rerun of its category checks it again. It keeps its place when you add or remove a category. Unknown data counts as met. Debug log: `step <id> inapplicable: <text>`. The run saves the text as `unmet` on the step.
+
+## Automatic steps
+
+A plan step can set `auto: true`. It must verify by assertions only (no `player`) and have at least one required check. A check that something did not happen (an absence, a missing fact, a count of exactly or at most n) needs a `timeout`.
+
+- While the card is shown, CheckThat re-reads the checks twice a second and records the pass itself when every required check is met.
+- A step can also set `timeout` (5 to 300 seconds, counted from when the step opens, also across `/reload`). When the time runs out, a contradicted check records fail and missing evidence records unverified. A check that is wrong for a moment and then right passes.
+- A check that something did not happen cannot be shown the moment it holds, as more could arrive. The step waits for its timeout and records pass if the check still holds. It records fail at once when the check can no longer hold, such as a third report when it needs exactly two. The card shows the seconds left.
+- CheckThat only reads the logs and state the card already shows. It never sends input or runs a command.
+- Pass, Fail, Skip and Undo still work and win if you press them first.
+- The card says "recorded by CheckThat" on a step recorded this way.
+- A hidden game interface, or a Start screen for another plan, stops recording until the run shows again. A hidden card does not stop it.
+- After an automatic unverified result the step waits for you and does not retry by itself.
+- A step with `async: true` is judged once when the run starts (or a rerun reopens it), against the whole retained log. A pass is recorded then, the attempt carries `at: "start"`, and the card goes past it. Going back to it shows "checked by CheckThat when the run started". A step that does not pass at start settles on its turn. The window is the whole retained log, also lines from earlier sessions, so use a check only this build can meet (a `version` fact with `eq`, a state probe). Undo or Redo reads the whole log again. A category you add during a run has its async steps judged when it joins. Debug log: `step <id> pass auto at start evidence matched`.
+- The `wait-event` action kind is valid only on an auto step. The card shows "Wait. CheckThat records the result when the checks below are met." unless the step has its own text.
+
+Debug log: `step <id> <verdict> auto evidence <result>`. The report adds `auto=<count>` to the counts and marks the step.
+
+## Facts from other addons
+
+An addon under test can tell CheckThat what it did. CheckThat records the fact as one log line, and a plan checks it like any other log line.
+
+```lua
+if CheckThat and CheckThat.Report then CheckThat.Report("KeepThat", "bagFull", true) end
+```
+
+- `CheckThat.Report(addon, key, value)` records `[addon] key=value` and returns true. It records nothing and returns false when no run is open or an argument is not valid. It never raises an error.
+- `addon` is 1 to 32 letters, digits, `_` or `-`. `key` is 1 to 48 of the same plus `.`. `value` is a string of up to 120 characters with no control characters, a finite number or a boolean. Tables and functions are refused.
+- One addon can record 30 facts a second. Facts over that are dropped. The list keeps the newest 300 lines.
+- `/ct version` prints the CheckThat version. With a run open it also reports the fact `[CheckThat] version=<major*10000 + minor*100 + patch>`, so 0.17.0 is `version=1700`. A plan starts with a step that runs it and checks `op: ge` against its own version, because a game that loads an older copy of the addon gives results that mean nothing. With no run open it only prints.
+- `/ct fact` reports the fact `[CheckThat] selftest=1` through the same call. The self-test step "Report a fact" runs it with the Run button, so a plan can test the API with one click. With no run open it says so and records nothing.
+- `CheckThat.Entry(addon, name, fn)` registers a function a plan step can call (see [Entry points](#entry-points)). It returns true when it stores the entry.
+- `CheckThat.API_VERSION` is 3. Later versions only add to the API. A call that works now keeps working.
+- CheckThat keeps the lines in `CheckThatDB.global.facts`. A plan reads them as a log: `global: CheckThatDB`, `path: global.facts`, `format: strings`. See [Write a plan](authoring-plans.md#facts-from-the-addon-under-test).
+- A step counts only the facts reported after it opened. A fact is data and CheckThat never runs it.
+
+Debug log: `facts recorded <addon> <key>` and `facts dropped ...` with the reason. The report adds `Facts: <count>, last: <line>`.
+
+### Entry points
+
+An addon can expose a function for a test to call:
+
+```lua
+local f = CreateFrame("Frame")
+f:RegisterEvent("PLAYER_LOGIN")
+f:SetScript("OnEvent", function()
+    if CheckThat and CheckThat.Entry then CheckThat.Entry("KeepThat", "add", function(a, b) return a + b end) end
+end)
+```
+
+- Register when the player logs in, not at file scope: an addon that CheckThat lists as optional loads before CheckThat, so `CheckThat.Entry` does not exist yet at file scope. Use `PLAYER_LOGIN`. CheckThat refuses a bad name (up to 32 letters, digits, `_` or `-` for the addon and up to 42 for the entry) or a value that is not a function. A registration while a run is open is fine: a run survives `/reload`.
+- A step names the entry in `call: {addon: KeepThat, entry: add, args: [2, 3]}`. Arguments are text, numbers or booleans. CheckThat calls it when the step opens, outside combat, and never calls anything the addon did not register. On an auto step the fact settles the step. On a step you judge (not `auto`), the card shows the fact's check as met before you decide, and your Pass is judged with it and the step's other checks: a wrong answer turns Pass into Fail. A plan with a call on a step that is not auto needs plan revision 4.
+- The outcome is the fact `[KeepThat] entry.add=5`. Several returns join with commas. Other outcomes: `(none)`, `threw: <text>`, `not registered`, `refused: in combat`. The step checks it as any fact line.
+- A step that stays open across a reload does not call again.
+- A call that opens in combat is refused (`refused: in combat`), and the attempt waits (`callWait` in the run record). When combat ends, CheckThat calls the entry again in the same attempt: at the card's next refresh, at the next automatic check, or before your result is judged. The newer fact then decides the step.
+- **Check entry points after login** (settings page, off by default) calls the entries that the auto steps of your imported plans name, about 3 seconds after login and never in combat. It records no fact and opens no run. It prints one chat line, such as `Self-check: 2 of 3 entry checks matched. First miss: <step>: <line>`. A step matches when it has a required `equals` or `contains` log check and all of them hold. A step whose check reads a value an earlier step captures (`{name}`) is skipped, as no run holds the value. It runs code that other addons registered, so leave it off unless you test them. The setting is in the debug report as `loginCheck`.
+
+Debug log: `self-check: <matched> of <total> entry checks matched`, `self-check skipped: in combat`, `loginCheck on` and `off`, `entries registered <addon>.<name>`, `entries called <addon>.<name>: <result>` and `entries refused ...`. A call refused in combat logs `step <id> call waits for the end of combat`, and its second call `step <id> call again after combat`.
+
+### Values from an earlier step
+
+A `log` check with a `pattern` can keep the value it matched for a later step: `capture: npc`. When the check passes in a recorded result, CheckThat keeps the first capture of the pattern on the last matching line (the whole match when the pattern has no capture), cut to 80 characters. A check of a later step reads it as `{npc}` in `equals`, `contains`, `pattern` or `value`.
+
+- In a `pattern` the value's magic characters are escaped, so `5.1` matches only `5.1`. A pattern (or a `matches` value) that reads a value must stay within 200 characters with each value at its longest, 160 characters escaped; validation refuses it otherwise, so use `contains` or `equals` for a long line.
+- A filled `value` compares as the type of what the check reads: with a fact or a global that holds a number, `5102` is the number 5102; with `true` or `false`, a boolean; with text (`frame-text`, `bind-location`, a text global, `contains`, `matches`), it stays text, so `007` stays `007`.
+- Only a name the plan captures is replaced. Any other `{text}` stays as it is.
+- The value belongs to the run. It is saved on the attempt (`captures`), so it survives `/reload`. Only a capturing step whose result is pass or partial gives its value, from the attempt that holds that result. Undo, a rerun, or a Redo that does not pass takes the value back; a step that failed or is unverified gives none.
+- A check that reads a value no step of this run took is unverified with "no value for {npc}: no step of this run captured it". The card shows it as not met.
+- Validation refuses a name that is not a letter followed by letters, digits or `_` (at most 32), a `capture` on a check that is not a `log` pattern or that has `absent` or `count`, a name captured twice, and a check that reads a name in or before the step that captures it. A plan that uses `capture` needs plan revision 4.
+
+Debug log: `step <id> captured <name>=<value>` after the result that kept it. The value is also in the run record as `captures` on the attempt.
+
+### Run start and end
+
+An addon can learn when a run of its plan starts and stops, so it can set up and restore its own test state:
+
+```lua
+CheckThat.OnRun("KeepThat", function(event, info)
+    if event == "start" then --[[ put your test settings in place ]] else --[[ restore them ]] end
+end)
+```
+
+- `CheckThat.OnRun(addon, fn)` returns true when it stores `fn`. A second call for the same addon replaces the first. A bad name or a value that is not a function returns false. Call it when the player logs in.
+- `event` is `"start"` or `"end"`. `info` is a new table each time with `plan` (the plan title), `digest`, `runId` and, for `end`, `reason`. The reason is `ended` (End run or Clear plan), `replaced` (another run took the card) or `deleted`.
+- Only runs of a plan that names the addon call it, and only the open run of the current character. `end` comes before the `start` of the run that replaces it.
+- `start` also comes when the tester opens an unfinished run again, and once when the addon registers while its run is already open. After a reload it can come again for the same run, so make it safe to run twice. A reload never sends `end`.
+- CheckThat calls the function after it saves the run, in `pcall`. A Lua error in it goes to the debug log, and to the Lua error list while a run is open. The run is not changed.
+- `CheckThat.ActiveRun(addon)` returns the plan title of the open run of that addon, or nil. Use it at login to restore state that a run left behind when the addon was not loaded.
+
+Debug log: `runevents registered run callback <addon>`, `runevents called <addon> start`, `runevents called <addon> end <reason>`, `runevents failed <addon> <event>`, `runevents callback error <addon>: <text>` and `runevents refused a run callback ...`.
+
+## Categories and the tracker
+
+Key bindings: Pass, Partial, Fail and Skip are in Key Bindings under AddOns, CheckThat. They record the same result as the card buttons, with the note typed on the card, and no key is set by default. A key does nothing, and says so in chat, when the card is hidden or shows no step with buttons. Keys never send a protected action. With debug on, a key writes `[ct] key <result>` before it records, or `[ct] key <result> ignored: card not visible` when it does nothing.
+
+A plan groups its steps into categories. A plan that declares none uses each section as a category, so every plan has them.
+
+- **Choose.** The Home page and the card start screen list the plan's categories with a checkbox each, all checked. Clear the ones you do not want. A plan with one category shows no list. The card start screen lists up to 8 categories. A plan with more shows "N of M categories picked" and a Choose categories button. The button opens a window with the same checkboxes, 14 rows a page, that scrolls with the mouse wheel or the < and > page buttons. Home lists 24 at a time with Previous page and Next page. Both lists change the same choice.
+- **Not picked.** A step in a category you did not pick is deselected. It is not offered, it does not count as open and it cannot fail the run. The report lists it apart from skipped steps.
+- **Categories window.** The Categories control on the card, or `/ct tracker`, opens a second window. It has one row for each category with a colored square, the title, the state in words, and how many steps passed, failed and are still open. It has no overall count of its own: each row has its own, and the card's caption has the total. It lists up to 14 rows. A longer list scrolls with the mouse wheel or the < and > page buttons, and a line says which rows show. A row has an arrow and a hint: click it for actions. Where the game has no context menu, a click shows a small list with one button per action; Esc closes the list and leaves the window open. A plus button at the left of a row lists the steps of that category in plan order, with each result in words and a mark, also for a category that is not picked or a step that is not for this client. The minus button closes the list. The window keeps its top edge and grows downward. Rows start closed and stay as you left them while the run is on the card. A click on a step row shows that step on the card; it changes no result and picks no category. Steps that are not in the run show but do nothing when clicked. The paging counts step rows like category rows. Esc closes the window. Move it by dragging. It remembers its place and comes back after a reload if it was open. It uses the card's background and text opacity, and draws nothing at zero.
+- **Add or go.** Click a row in the window. Add to run adds a category you did not pick and keeps your place. Go to first open step moves you to it. `/ct run <category>` does both. `/ct run <step id>` shows one step.
+- **Remove from run.** Remove from run (a row menu item) takes a picked category out of the run. It shows only for a category with no result. It refuses when a step of the category has a finished attempt, so no result is lost, and when it is the last picked category; a line says why. The shown step stays unless it was in the removed category, then the card moves to the next open step. Add to run brings it back. Log: `select <id>` and `deselect <id>`.
+- **Rerun.** Rerun category (a row menu item, and `/ct rerun <category>`) asks first, then reopens the steps that have a result. Earlier attempts stay in the export. Undo no longer reaches those steps. A step that Undo or a rerun reopened carries `reopened` in its saved record until it gets a new result or leaves the run. The report shows it as "awaiting retry", also when Undo removed the step's only attempt.
+- **Rerun failed.** `/ct rerun failed`, and the row menu item Rerun failed and unverified steps in all categories, asks first and then reopens every picked step whose result is fail or unverified, in every category. Passed steps stay. `failed` is reserved: a plan cannot use it as a category id, or as a section id when it declares no categories. The question and the message use the singular for one step.
+- **Tracker.** With two to eight categories the card shows one bar segment each in plan order, and a caption such as "1 failed · 3 of 8 passed" (or "2 partial", "1 unverified", "untested", "in progress", "passed", "all skipped" in front). With more than eight it shows one bar for the whole run. Use the Categories window to see each category. Point at a segment to read its category in words. The segments only show a tooltip. They never take a click. A segment shows what happened to its steps: green for passed, yellow for partial or unverified and red for failed, side by side, so one failure among six passes is mostly green with a red end. What is left shows the track: dim blue while steps are untested, grey otherwise, and dark grey for a category you did not pick.
+- **Colors.** Red: a step failed. Yellow: a step is partial or unverified. Green: every step has a result and one passed. Blue: some steps are still untested, whether or not others have results (the words say "untested" or "in progress"). Grey: every step skipped. A category you did not pick is shown dim. The same words and counts show on the Home page and in `/ct categories`.
+- **Text opacity.** The tracker follows the card's text opacity. At zero it draws nothing.
+
+Debug log: `trigger <category|step> <name>: step <id>`, `undo <step id>: reopened`, `verdict refused <step id>: step has a result`, `select <category>`, `rerun <category or failed>: <n> steps reopened`, `tracker open`, `tracker expand <category>`, `tracker collapse <category>`, `show step <id>`. The report adds `Categories: overall <state>` and one line for each category.
+
+## Unit-test checks
+
+A step can check more than a log line. Every check is data. Nothing in a plan runs.
+
+- **Fact values.** `kind: fact` reads the facts an addon reports with `CheckThat.Report`. A value is a boolean for `true` and `false`, a number when it reads as one, else text. Operators: `eq`, `ne`, `gt`, `ge`, `lt`, `le`, `between` (two numbers, ends included), `approx` (with `tolerance`), `in` (a list), `matches` (a pattern, held to the same rules as a log `pattern`: see [Write a plan](authoring-plans.md#unit-test-checks)), `contains`, `type` (number, boolean or string), `exists` and `missing`. If no matching fact arrived, the check is unverified. Facts that break the operator fail. `which` is `last` (default), `any` or `all`.
+- **Counts.** `count: { exactly: 2 }`, `min` or `max` on a `log` or `fact` check. Too many fails. Too few is unverified, as the line can still arrive. A count that allows none follows the rules of an absence check. A check that is judged at the verdict (an upper-bound count, an absence, a missing fact) shows as failed on the card as soon as it can no longer pass, such as a third report when the step needs exactly two. A count of exactly n, an absence and a check that a fact is missing need a log whose last twelve lines are mostly different, or a log of `{ t, msg }` entries whose times change, so the start of the step can be found. A plan that checks them should report something that changes on each call. The self-test adds a `seq` fact for this. An automatic step cannot use `exactly` or `max`, as more can arrive later.
+- **Quiet sources.** A log source with `quiet: true` treats no new lines as a result, so an absence check or a count of zero can pass.
+- **State operators.** `state` checks accept the same new operators.
+- **State probes.** A `state` check reads one value and changes nothing. The probes: `addon-loaded` (an addon folder), `global-value` (a global, or a dotted `path` into it), `frame-shown` (a named frame), `money` (copper), `bag-free-slots` (bags 0 to 4 summed, or the one `bag`, 0 to 4), `item-count` (one item in your bags, by `id`), `frame-text` (a named frame's text, cut to 80 characters), `bind-location` (the place your Hearthstone is bound to, as text, cut to 80 characters) and `in-combat` (true or false). `bind-location` and `in-combat` need plan revision 4. A value the game does not answer or hides (a secret value) leaves the check unverified, never 0 or false; a free-slot sum with one unreadable bag is unverified. `frame-text` reads text only. None of the reads is protected, so they answer in combat. Bank bags are not read: their numbers differ between the clients. A failed `money` check does not save the amount. A `frame-text` name is listed on the start screen as a `global-value` name is, because what it says can reach the results string.
+- **Patterns.** A log `pattern`, a sequence item's `pattern` and a `matches` value are Lua patterns of up to 200 characters. Import and `ct.py validate` refuse one that Lua cannot read (an open `(` or `[`, a lone `%`, a back reference to a capture that is not there) or that holds a NUL byte (write `%z`; Lua 5.1 ends a pattern at a NUL). A plan stored before this can still hold one: its check is never run and is unverified with the reason "pattern opens a capture it does not close ... it was not run" (an absence or a count of at most n does not pass either). A line is matched whole, in one of three ways. A pattern with no special character is a plain search. A pattern with at most one `*`, `+` or `-` (a leading `.*` or `.-` does not count, and is dropped: only the first position is tried), at most three `?` and no back reference runs `string.find` on a line of up to 2000 characters when its estimated work is at most 4000000 (at most about 4.5 ms measured). Everything else runs in CheckThat's own matcher (`Model/Pattern.lua`, a port of the Lua 5.1 one), which finds what `string.find` finds and counts its steps (one for each item matched, character tested or set item read). When a line takes more than 40000 steps (2 to 7 ms measured: a pattern with several wildcards or big sets on a long line of repeated text), the line is left unchecked: it is neither a match nor a miss. A check that needed it (an absence, a count with a maximum, a positive match with no other matching line, a sequence, a `matches` fact or state) is unverified with "a log line took too long to check with this pattern", never pass and never fail. A match on another line still passes; for a fact with `which: any`, a value that matched wins, and with `which: all`, a value that broke the operator decides. One card refresh may spend 150000 steps on lines it has not seen (about 11 to 18 ms; a native call is charged what it is worth in steps). A result that CheckThat records (a verdict, an automatic pass, a timeout) has no allowance: it judges every line, so a saved result never says "still checking". When that is spent, the rest of the lines are "pending": the check is unverified with "still checking the log (the card tries again)" and the next refresh goes on. The answer for each pattern and line is kept (two generations of 20000 pairs; the older one is dropped when the newer one is full at the start of an evaluation), so a refresh over lines already seen costs nothing. `equals` and `contains` are plain searches.
+- **Plan checks at import.** The plan check also refuses a field of the wrong type (a log source, requirement, preamble, handoff, intro, setup, label or matcher that is not what it must be), so a hand-made string is rejected at import and never stored.
+- **Blocked actions.** While a run is open CheckThat records each `ADDON_ACTION_BLOCKED`, `ADDON_ACTION_FORBIDDEN`, `MACRO_ACTION_BLOCKED` and `MACRO_ACTION_FORBIDDEN` event as one line in `CheckThatDB.global.blocked`: the time, a counter, the addon the game named in brackets (`macro` for a macro event), the event and the function (50 kept, 10 a second). It listens for the events itself, so the list is the same with or without BugGrabber, and BugGrabber's copies of these events are not Lua errors: they stay out of `global.errors`, so a "no Lua error" step gives the same result on every install. A plan reads the list as a quiet `strings` source (`absent: true` for "nothing was blocked", `contains: "[MyAddon]"` for one addon). Taint can make the game name another addon than the one whose code ran; the line says what the game said. A client without one of the events skips it. The log reads `<event> <function> by <addon>`, and the debug report `Blocked actions: <n> recorded`.
+- **Lua errors.** While a run is open CheckThat records each Lua error as one line in `CheckThatDB.global.errors` (the time, a counter, the addon in brackets, then the message cut to 200 characters; 100 kept, 30 a second). The addon is the name in `Interface\AddOns\<Name>\` in the message, or `?` when there is no path. A library an addon carries has that addon's path; a library loaded as its own addon has its own name. A plan checks one addon with `contains: "[KeepThat]"` or `pattern`. The time and counter make every line different, so a check that no error appeared can find where the step began. It chains to the handler that was set before, so other addons still see the error. BugGrabber makes `seterrorhandler` do nothing once it has the slot. Then CheckThat reads BugGrabber's list and records one line for each rise of an error counter, so a repeated error counts too. When nothing records errors (no handler of ours and no BugGrabber), judging a result adds a line that says so, and a no-error check fails. A plan reads the list as a quiet `strings` source: an absence check is "no Lua error", a `contains` check is "this error happened". The first error of each step also keeps its call stack in `CheckThatDB.global.errorStacks` (one line, same time and counter as its error line, cut to 600 characters, 20 kept, never the locals). With BugGrabber holding the slot, the stack is the one BugGrabber stored. `/ct log` shows the newest as `Last error stack:`. When another addon takes the error handler after CheckThat, CheckThat sets its own again (at most once a second, from the card refresh and before a result is judged). A step that reads the error list shows the amber line "CheckThat cannot detect new Lua errors." on the card while nothing records errors, and lays the card out again when it comes or goes. Limits: an error that another handler swallowed before CheckThat took the slot back is not recorded, and while CheckThat cannot see errors the line it adds is tagged `[CheckThat]`, so a check for one other addon's name can still pass (the amber line says so).
+- **Self-test commands.** `/ct selftest facts` reports a level, a ratio and two hits. `/ct selftest error` passes a test message to the error handler. The game may show its error window.
+
+Debug log: `errors recorded an error`, `errors dropped errors: over 30 a second` and `errors another addon took the error handler: set ours again` (the first five times a run). The report adds `Errors: <count> recorded, handler: current|replaced|blocked|off`.
+
+## Client census
+
+`/ct census` records what the running client provides, so the author tools know which names the game has (`ct census` turns it into a manifest: [Maintain CheckThat](maintaining.md#client-census)). It changes no setting and calls no game action. It creates a few hidden sample frames, which disappear at reload. It records:
+
+- every global name the game itself defines, with its Lua type, read with `rawget`, so no game metatable runs. A global last written by addon code (the game's `issecurevariable` says it is not secure) goes to a separate `insecure` list with its type and no members, so another addon's saved variables never add members, and a game name that an addon replaced is not lost. The log line counts these as addon names;
+- the members (name and type) of each API namespace and public table, one level deep, read with `next`, so no game metatable runs. A table counts when its name starts with a capital letter (`C_AddOns`, `Enum`, `MenuUtil`) and it is not a frame (a frame has a userdata in slot 0). A member another addon added is left out. A table with more than 2000 members is cut there and its name goes to `truncated`. A member key that is not a plain identifier is left out of this list, so a character name used as a key never lands in it (a whole-number key is recorded apart). A table with no such member is not listed;
+- the method names of sample widgets (not sorted in the game; `ct.py` sorts them) (Frame, Button, EditBox, Cooldown, FontString, Texture and others), read from the metatable of one hidden frame with no name for each type. A type the game refuses to create goes to `unavailable`. The sample frames stay until you reload, because the game cannot free a frame;
+- the folder names of the loaded addons (`addons`).
+
+It also records what the fake client of the author tools needs to answer as the game does:
+
+- the game's values and text: number and boolean globals, and string globals whose names start with a capital letter (in the game's language);
+- the values of each enum, and the numbers, booleans and short strings of each table, one level further down too (`RAID_CLASS_COLORS.WARRIOR`), with tables the game keeps behind a metatable (`SlashCmdList`) read through it;
+- each named frame's type, whether it is protected, and its child keys; the scripts each widget type has; and the XML template names. Nothing is created to read them.
+
+**Privacy.** Any value or name that holds your character, realm, guild or BattleTag name as a whole word is left out, and a member another addon replaced is kept apart from the game's. The census takes several minutes on Forever and pauses in combat. What each saved key holds is in [Maintain CheckThat](maintaining.md#client-census).
+
+When the client has no `issecurevariable`, or it does not accept a table, the census cannot tell the game's names from an addon's. It then keeps every name, marks itself `unfiltered`, and ends its log line with "unfiltered". A table whose member check gives no answer for a real key is marked the same way (the member is kept). `ct.py census` then drops the global names that start with a loaded addon's folder name.
+
+The walk takes small steps. Each step is one read of the game: a global name, a type, or one member of a table. A frame takes about 8 ms of reads when the client has a clock, otherwise 250 reads, so a large table is read over several frames (2000 members at most for each table). A client with no timers (or one that refuses them) does the whole walk in one pass and stops at combat; it is never left busy. If the game's names cannot be read (the global table changed during the walk), the walk stops, the saved census stays as it was, and the chat says "The client census could not read the game's names. The saved census is unchanged." It does not start in combat ("Run /ct census after combat ends."). When combat starts during the walk it waits, and carries on when combat ends. A second `/ct census` while one runs says "A client census is already running." The start says "Client census started. Wait for the completion message before you reload or log out." The end says "Client census complete. Type /reload or log out to save it."
+
+The result goes to `CheckThatDB.global.census`, one census for each client (the newest, with its `build`, for example `1.15.9.70576`), only when the walk is complete. A run that stops early (reload, logout) stores nothing and leaves the older census as it was. A new complete census replaces it, whatever its build. A census saved in the older one-for-each-build shape is dropped when the addon loads.
+
+Debug log: `[census] enums <n> with <v> values` and `[census] values <n> strings <s> fields <f> nested <d> frames <r> templates <t> skipped <k>` come just before the done line. `[census] started <build>`, `[census] paused for combat` (once for each pause), `[census] resumed`, `[census] failed names unreadable` (the walk stopped and kept the older census) and `[census] done <build> <n> globals <m> tables <k> widget types <a> addon` (`<a>` counts the globals other addons defined; " unfiltered" follows when the client could not tell).
+
+## Long titles
+
+A title that does not fit stays inside the card and ends with "...". The minimized card shows it on one line and shows the whole title when you point at it. The expanded card allows two lines. A single word that is wider than the card is cut too.

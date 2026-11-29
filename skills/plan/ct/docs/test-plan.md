@@ -1,4 +1,6 @@
-# In-game test plan
+# CheckThat's own in-game test plan
+
+These are CheckThat's own manual release checks, not a template for other addons. To write a test plan for your addon, see [Write a plan](authoring-plans.md).
 
 `make test` covers the plan format, evidence checks, run logic, settings and commands against a fake game. This plan keeps only what needs a live client: drawing, protected buttons, reload resume and saved variables.
 
@@ -167,7 +169,26 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
    Check: under "N steps. Ready to test. Select Start run." a grey line says "This plan reads these variables: CheckThatDB. A results string can include what they hold."
    Log: after you select Start run and type `/ct log`, the report shows `Plan reads: CheckThatDB`.
 
+16. **A line within a few seconds of the one before it.** Setup: debug recording is on, and a plan step runs one secure macro that holds `/ct debug on` and then `/ct status`, with a `log-sequence` check on CheckThat's own log (format `entries`) whose second item gives `within: 5`.
+    Check: the step's check is met when you click Run.
+    Log: the attempt's check has `rule: sequence of 2 lines`; a check that did not pass has `stoppedAt: 2`.
+
+17. **Your money and free bag space.** Setup: a character with at least 1 copper and one free slot in its bags, and a plan step with two `state` checks: `probe: money, op: ge, value: 1` and `probe: bag-free-slots, op: ge, value: 1`.
+    Check: both of the step's checks are met before you press anything.
+    Log: when a check does not pass, its detail has `rule: money ge 1` or `rule: bag-free-slots ge 1`. To prove a failed money check keeps no amount, add a `diagnostic: true` check `probe: money, op: le, value: 0`: its outcome has `rule: money le 0` and no `observed` (`plans/checkthat-1.1.yaml` does this).
+
+18. **Your Hearthstone and combat.** Setup: a character whose Hearthstone is bound to an inn, near a weak enemy creature, and `build/checkthat-1.1-probes-captures.ct` imported and started. Play it to "A check while you fight", the step before the last, then attack the creature.
+    Check: "Your Hearthstone's place, out of combat" records a pass by itself before you fight, and "A check while you fight" records a pass by itself while you fight.
+    Log: `[ct] step ct1101.state pass auto evidence matched` and `[ct] step ct1101.combat pass auto evidence matched`. The diagnostic outcome of ct1101.state has `rule: in-combat eq true` and `observed: false`.
+19. **A call on a step you judge.** Setup: the same run, on "A call on a step you judge". Select Pass when both checks are met.
+    Check: both checks are met as soon as the step opens, and Pass records a pass.
+    Log: `[entries] called CheckThat.selftest.add: 5`, `[ct] step ct1101.call pass evidence matched` and `[ct] step ct1101.call captured sum=5`.
+20. **A value from before a reload.** Setup: the same run, on "Keep the run's id". Type `/ct export`, close the box, then press Run on "The same run after a reload".
+    Check: after the reload the card records "The same run after a reload" and "A value from an earlier step" as passed by themselves.
+    Log: `[ct] step ct1101.export captured runid=<run id>`, then `[ct] resumed run <run id> after load` with the same id, and `[ct] step ct1101.carry pass auto evidence matched`. The run's attempt of ct1101.export holds `captures.runid`.
+
 ## 5. Categories and unit-test checks
+
 
 Import `build/selftest.ct` first (`/ct import`). It has 16 steps in five categories: Card and Run button, Log evidence, Facts, Unit checks and Lua errors.
 
@@ -268,10 +289,10 @@ Turn debug on with `/ct debug on` before step 1.
    Log: `[census] started <build>`.
 2. **Let it finish.** Wait for the next chat line.
    Check: chat says the census is complete and tells you to type /reload. No Lua error window shows.
-   Log: `[census] done <build> <n> globals <m> tables <k> widget types <a> addon`, with `<a>` above 0 (CheckThat's own globals count there).
+   Log: `[census] values <n> strings <s> fields <f> nested <d> frames <r> templates <t> skipped <k>` with each count above 0 but skipped, then `[census] done <build> <n> globals <m> tables <k> widget types <a> addon`, with `<a>` above 0 (CheckThat's own globals count there).
 3. **Save it.** Type `/reload`.
    Check: the game reloads with no Lua error window.
-   Log: `CheckThatDB.global.census` holds this build and has no CheckThat global (for example `CheckThatDB`) in `globals`. `ct.py census` writes a manifest for it.
+   Log: `CheckThatDB.global.census` holds this build, `rev = 2`, and has no CheckThat global (for example `CheckThatDB`) in `globals`. `ct.py census` writes a manifest for it. A search of the manifest for the tester's character, realm and guild names finds none.
 
 ## 8. Recording a call (CTProbe)
 
@@ -289,3 +310,18 @@ Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
 4. **Save.** Type `/reload`.
    Check: the game reloads.
    Log: in `CTProbe.lua`, `CTProbeDB.fixtures["UnitLevel(target)"]` holds the NPC's level, there is no `BuyMerchantItem(1)` entry, and `CTProbeDB.fixtures["UnitName(player)"].typeOnly` is true with no value. `<ct>/tools/ct recordings --src "<that CTProbe.lua>" -o <scratch folder>` writes `UnitLevel(target)` and lists `UnitName(player)` as left out.
+5. **Measure the fake client's guesses (#298).** Install `tools/ctprobe/CTProbe` and `tools/ctprobe/!CTEarly`, log in and type `/ctp item 13262`.
+   Check: within 6 seconds chat names the item events that came in, or says none came.
+   Log: chat line `item 13262 (info): events ...`; `CTProbeDB.measure.items` holds the run with `cachedBefore` false and each event's `dt` and `frames`. Repeat with `/ctp item 17782 request` and `/ctp item 18563 continue`.
+6. **Scan a tooltip.** Type `/ctp tooltip scan`.
+   Check: chat says how many text lines the tooltip had before use, and which calls cleared it.
+   Log: chat line `tooltip scan: N TextLeft and N TextRight regions before use; OnTooltipCleared on ...`; `CTProbeDB.measure.tooltip.steps`.
+7. **Combat and Shift.** Press and release Shift four times, then fight a weak creature and leave combat.
+   Check: chat says the modifier presses and the combat order were recorded.
+   Log: chat lines `measure: modifier presses recorded` and `measure: combat order recorded`; `CTProbeDB.measure.combat.order` lists `PLAYER_REGEN_DISABLED` and `driver combat=on` with `lockdown` and `frame`.
+8. **What is left.** Type `/ctp measure` after any chat line has come in.
+   Check: chat says it is waiting for nothing.
+   Log: chat lines `measure: ChatFrame1 is registered now for N of 70` and `measure: waiting for: nothing`; `CTProbeDB.measure.chat.reads` and `updateChatWindows` give when the registration was read and when UPDATE_CHAT_WINDOWS came.
+9. **CheckThat's global for an earlier addon (#286).** Log out and in again.
+   Check: chat shows a `!CTEarly` line about CheckThat for a frame made before AceAddon's and one made after.
+   Log: `CTEarlyDB.runs` (in `!CTEarly.lua`) last entry: `frames.before.global`, `frames.after.global`, `nextFrame.global`, `atLogin.global` and `fileScope.aceFrame` false.

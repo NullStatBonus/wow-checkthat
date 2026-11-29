@@ -46,14 +46,15 @@ end
 -- time, and a tail whose times are not all equal finds one place: a log's clock does not run back, so the same
 -- lines at the same times cannot be written again later. That boundary is exact even in a full ring with repeated
 -- blocks (#158). A tail written within one tick of the clock falls back to the rules without times.
+-- Returns the new lines, whether the boundary is exact, and the index in current of the first new line.
 function Evidence.NewLines(snapshot, current, cap, times)
     if not current then return nil end
     if snapshot and (snapshot.unavailable or snapshot.norun) then return nil end -- unreadable when the step (or run) opened, or no run position
-    if not snapshot then return current, true end
+    if not snapshot then return current, true, 1 end
     -- A position is { n = length, tail = last lines }; runs saved before it hold the whole log as an array.
     local n = snapshot.tail and snapshot.n or #snapshot
     local tail = snapshot.tail or snapshot
-    if not n or n == 0 then return current, true end
+    if not n or n == 0 then return current, true, 1 end
     local k = math.min(Evidence.TAIL, n) -- a long tail: startup blocks repeat every session, so a short one is ambiguous
     local tl = #tail
     local st = snapshot.tail and snapshot.times
@@ -87,7 +88,7 @@ function Evidence.NewLines(snapshot, current, cap, times)
         -- Timed: the place found is the only one, unless the clock ran back (two places found).
         local out = {}
         for i = last + 1, #current do out[#out + 1] = current[i] end
-        return out, found <= 1
+        return out, found <= 1, last + 1
     end
     -- A log that keeps cap lines and holds fewer has never dropped one, so a boundary at the snapshot position is
     -- certain, however alike the lines are.
@@ -97,7 +98,7 @@ function Evidence.NewLines(snapshot, current, cap, times)
     if cap and last == n and #current >= cap then exact = false end
     local out = {}
     for i = last + 1, #current do out[#out + 1] = current[i] end
-    return out, exact
+    return out, exact, last + 1
 end
 
 -- Where an assertion's window starts: the attempt's own position of the source, or for scope run a copy of the
@@ -252,7 +253,8 @@ local function ruleOf(a, lit)
         r = ("fact [%s] %s %s %s"):format(cut(a.addon, 30), cut(a.key, 40), tostring(a.op), lit and cut(valText(a.value), 40) or "…")
         if a.count then r = r .. ", count " .. countText(a.count) elseif a.which then r = r .. ", " .. tostring(a.which) end
     else
-        r = ("%s %s %s %s"):format(tostring(a.probe), cut(a.name or "", 40), tostring(a.op), lit and cut(valText(a.value), 40) or "…")
+        local what = a.name or (a.id ~= nil and ("id " .. tostring(a.id))) or (a.bag ~= nil and ("bag " .. tostring(a.bag))) or ""
+        r = (what ~= "" and "%s %s %s %s" or "%s%s %s %s"):format(tostring(a.probe), what ~= "" and cut(what, 40) or "", tostring(a.op), lit and cut(valText(a.value), 40) or "…")
     end
     return cut(r, Evidence.RULE_LEN)
 end
@@ -378,7 +380,15 @@ local ops = {
 }
 Evidence.Ops = ops
 
--- Closed registry of read-only probes. env supplies the game (or a fake).
+-- One number a probe reads: a missing function, a raising call or any other answer reads nil, never a guess.
+local function readNumber(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, v = pcall(fn, ...)
+    if not ok or type(v) ~= "number" then return nil end
+    return v
+end
+
+-- Closed registry of read-only probes. env supplies the game (or a fake). A value the game hides reads nil, never a guess.
 function Evidence.Probe(a, env)
     env = env or _G
     if a.probe == "addon-loaded" then
@@ -401,6 +411,55 @@ function Evidence.Probe(a, env)
         if not ok then return nil end
         return shown
     end
+    if a.probe == "money" then
+        return readNumber(env.GetMoney)
+    elseif a.probe == "bag-free-slots" then
+        local read = env.ContainerFreeSlots
+        if type(read) ~= "function" then return nil end
+        if a.bag ~= nil then return readNumber(read, a.bag) end
+        local total = 0
+        for bag = 0, 4 do
+            local free = readNumber(read, bag)
+            if free == nil then return nil end -- one bag unreadable: the sum is unknown, never a smaller number
+            total = total + free
+        end
+        return total
+    elseif a.probe == "item-count" then
+        if type(a.id) ~= "number" then return nil end
+        return readNumber(env.ItemCount, a.id)
+    elseif a.probe == "frame-text" then
+        -- env.FrameText (the adapter) also reads a hidden value as nil. The cut is inside the guard too, so nothing can raise outside it.
+        local ok, text = pcall(function()
+            local t
+            if type(env.FrameText) == "function" then
+                t = env.FrameText(a.name)
+            else
+                local f = env[a.name]
+                if type(f) ~= "table" or type(f.GetText) ~= "function" then return nil end
+                t = f:GetText()
+            end
+            if type(t) ~= "string" then return nil end
+            return cut(t, Evidence.VALUE_LEN)
+        end)
+        if not ok then return nil end
+        return text
+    elseif a.probe == "bind-location" then
+        -- env.BindLocation (the adapter) reads GetBindLocation; a value that is not text reads nil.
+        local ok, text = pcall(function()
+            local t = type(env.BindLocation) == "function" and env.BindLocation() or nil
+            if type(t) ~= "string" then return nil end
+            return cut(t, Evidence.VALUE_LEN)
+        end)
+        if not ok then return nil end
+        return text
+    elseif a.probe == "in-combat" then
+        -- env.InCombat (the adapter) reads InCombatLockdown: true or false, never a guess when the game cannot say.
+        local read = env.InCombat
+        if type(read) ~= "function" then return nil end
+        local ok, v = pcall(read)
+        if not ok or type(v) ~= "boolean" then return nil end
+        return v
+    end
 end
 
 -- Ordered matches: each item must appear after the previous one in the attempt window.
@@ -416,8 +475,17 @@ function Evidence.CheckSequence(a, snapshots, plan, env, wantDetail)
         local problem = positionProblem(a, snapshots)
         if problem then return bad(problem) end
     end
-    local lines = a.scope == "session" and current or Evidence.NewLines(snapshots and snapshots[posKey(a)], current, src.cap, times)
+    local lines, first
+    if a.scope == "session" then
+        lines, first = current, 1
+    else
+        local _
+        lines, _, first = Evidence.NewLines(snapshots and snapshots[posKey(a)], current, src.cap, times) -- the second value is whether the boundary is exact
+    end
     if not lines then return bad("log rolled over; evidence lost") end
+    for _, m in ipairs(type(a.sequence) == "table" and a.sequence or {}) do
+        if type(m) == "table" and m.within ~= nil then return Evidence.CheckTimedSequence(a, lines, first, times, wantDetail) end
+    end
     local want, lastAt = 1, nil
     local skipped, unchecked = nil, 0
     for i, l in ipairs(lines) do
@@ -439,13 +507,70 @@ function Evidence.CheckSequence(a, snapshots, plan, env, wantDetail)
     return "unverified", skipped and skipReason(skipped) or ("sequence stopped at item %d"):format(want), d
 end
 
+-- A timed log-sequence: an item's within (whole seconds) holds its line to at most that many seconds after the line of
+-- the item before it. The chain goes forward: each item keeps every line it can reach from a placed line of the item
+-- before it, paired with the latest such line (the one that leaves the least time), so an early match that leaves too
+-- little time gives way to a later one. The first item with no reachable line is where the sequence stopped. A log that
+-- keeps no time for every line of the window, or whose clock runs back in it, cannot judge the check: it is unverified.
+function Evidence.CheckTimedSequence(a, lines, first, times, wantDetail)
+    local open, unchecked = nil, 0 -- lines a pattern could not be run on, as in the untimed path: not counted as misses
+    local function detail(matched, stopped)
+        if not wantDetail then return nil end
+        local d = baseDetail(a)
+        d.window, d.matched = #lines, matched
+        if stopped then d.stoppedAt = stopped end
+        if unchecked > 0 then d.unchecked = unchecked end
+        return d
+    end
+    local function stop(item, matched) -- a line left unchecked may have matched, so its reason wins, as in CheckSequence
+        return "unverified", open and skipReason(open) or ("sequence stopped at item %d"):format(item), detail(matched, item)
+    end
+    local function bad(why) return "unverified", why, detail(0) end
+    local at
+    if times then
+        at = {}
+        for i = 1, #lines do
+            local t = times[(first or 1) + i - 1]
+            if type(t) ~= "number" then at = nil; break end
+            at[i] = t
+        end
+    end
+    if not at then return bad("this log keeps no time for these lines, so a within check cannot be judged") end
+    for i = 2, #at do
+        if at[i] < at[i - 1] then return bad("this log's clock runs back in these lines, so a within check cannot be judged") end
+    end
+    local hits = {}
+    for k, m in ipairs(a.sequence) do
+        local mine = {}
+        for i, line in ipairs(lines) do
+            local hit, left = lineMatches(m, line)
+            if hit then mine[#mine + 1] = i elseif left then open = worse(open, left); unchecked = unchecked + 1 end
+        end
+        hits[k] = mine
+    end
+    local last = #a.sequence
+    local placed = hits[1] -- the lines each item can end on, in order
+    if #placed == 0 then return stop(1, 0) end
+    for k = 2, last do
+        local gap = a.sequence[k].within
+        local now, p = {}, 0
+        for _, j in ipairs(hits[k]) do
+            while p < #placed and placed[p + 1] < j do p = p + 1 end -- placed[p]: the latest placed line before j
+            if p > 0 and (not gap or at[j] - at[placed[p]] <= gap) then now[#now + 1] = j end
+        end
+        if #now == 0 then return stop(k, k - 1) end
+        placed = now
+    end
+    return "pass", nil, detail(last)
+end
+
 -- A fact assertion. No fact is unverified, facts that break the operator fail. With count, the facts that pass
 -- the operator are counted. The operator missing passes when no fact arrived.
 local function describeFact(a, lines, cands, op, result)
     local d = baseDetail(a)
     d.window = #lines
     local okpos, badpos = {}, {}
-    for k, c in ipairs(cands) do if op(c.v, a.value, a) then okpos[#okpos + 1] = k else badpos[#badpos + 1] = k end end
+    for k, c in ipairs(cands) do if op(c.v, Evidence.AsTarget(a, c.v), a) then okpos[#okpos + 1] = k else badpos[#badpos + 1] = k end end
     d.matched = #okpos
     local function pick(ks, from)
         local pos = {}
@@ -489,7 +614,7 @@ function Evidence.CheckFact(a, snapshots, plan, env, wantDetail)
             if found == nil then return nil, why end
             return found
         end
-        return op(v, a.value, a) and true or false
+        return op(v, Evidence.AsTarget(a, v), a) and true or false
     end
     local r, why
     local verdicts, open, unchecked = {}, nil, 0
@@ -535,6 +660,8 @@ function Evidence.CheckFact(a, snapshots, plan, env, wantDetail)
     return r, why, detail
 end
 
+-- Probes that read the game: nil is a value the game did not give, never "not there", so exists cannot judge it.
+local GAME_READ = { money = true, ["bag-free-slots"] = true, ["item-count"] = true, ["frame-text"] = true, ["bind-location"] = true, ["in-combat"] = true }
 function Evidence.CheckState(a, env, wantDetail)
     local d = wantDetail and baseDetail(a) or nil -- cheap: no log scan; dropped by the caller for a pass
     if not ns.Plan.PROBES[a.probe] then return "unverified", "unknown probe", d end
@@ -547,12 +674,140 @@ function Evidence.CheckState(a, env, wantDetail)
         local found, why = safeFind(x, a.value)
         if found == nil then return "unverified", skipReason(why), d end
     end
-    if d and x ~= nil then d.observed = type(x) == "table" and "table" or cut(tostring(x), Evidence.VALUE_LEN) end
+    -- The player's money is personal (CTProbe records it by type only), so a check of it never saves the amount.
+    if d and x ~= nil and a.probe ~= "money" then d.observed = type(x) == "table" and "table" or cut(tostring(x), Evidence.VALUE_LEN) end
     if a.op == "missing" then -- a path that is not there, in a global that is
         local root = a.probe == "global-value" and a.path and (env or _G)[a.name]
         if type(root) ~= "table" then return "unverified", "value unavailable", d end
-    elseif x == nil and a.op ~= "exists" then return "unverified", "value unavailable", d end
-    return op(x, a.value, a) and "pass" or "fail", nil, d
+    elseif x == nil and (a.op ~= "exists" or GAME_READ[a.probe]) then return "unverified", "value unavailable", d end -- a game read never guesses
+    return op(x, Evidence.AsTarget(a, x), a) and "pass" or "fail", nil, d
+end
+
+-- Values carried from one step to a later one (#225). A log check with a pattern may name a capture: when it passes, the
+-- value its pattern captured (the first capture, or the whole match when the pattern has none) on the last matching line
+-- of its window is kept on the attempt. A later step's check reads it as {name} in equals, contains, pattern or value.
+-- Only a name the plan captures is a placeholder: any other {text} stays as it is, so a plan without capture is unchanged.
+local namesCache = setmetatable({}, { __mode = "k" })
+-- The set of names the plan's checks capture (empty when none).
+function Evidence.CaptureNames(plan)
+    if type(plan) ~= "table" then return {} end
+    local hit = namesCache[plan]
+    if hit then return hit end
+    hit = {}
+    for _, sec in ipairs(type(plan.sections) == "table" and plan.sections or {}) do
+        for _, st in ipairs(type(sec) == "table" and type(sec.steps) == "table" and sec.steps or {}) do
+            for _, a in ipairs(type(st) == "table" and type(st.assertions) == "table" and st.assertions or {}) do
+                if type(a) == "table" and type(a.capture) == "string" then hit[a.capture] = true end
+            end
+        end
+    end
+    namesCache[plan] = hit
+    return hit
+end
+
+local FILLED = { "equals", "contains", "pattern" }
+-- Calls fn(text, isPattern, set) for each text of a check that may hold a placeholder; set(new) replaces it in a copy.
+local function eachText(a, fn)
+    for _, k in ipairs(FILLED) do if type(a[k]) == "string" then fn(a, k, k == "pattern") end end
+    if type(a.sequence) == "table" then
+        for _, m in ipairs(a.sequence) do
+            if type(m) == "table" then for _, k in ipairs(FILLED) do if type(m[k]) == "string" then fn(m, k, k == "pattern") end end end
+        end
+    end
+    if a.kind == "fact" or a.kind == "state" then
+        if type(a.value) == "string" then fn(a, "value", a.op == "matches", true) end
+        if type(a.value) == "table" then for i, v in ipairs(a.value) do if type(v) == "string" then fn(a.value, i, false, true) end end end
+    end
+end
+
+-- The capture names a check reads, in order, each once.
+function Evidence.Uses(a, plan)
+    local names, out, seen = Evidence.CaptureNames(plan), {}, {}
+    if type(a) ~= "table" or not next(names) then return out end
+    eachText(a, function(box, k)
+        for n in box[k]:gmatch("{([%w_]+)}") do
+            if names[n] and not seen[n] then seen[n] = true; out[#out + 1] = n end
+        end
+    end)
+    return out
+end
+
+local function copyDeep(v)
+    if type(v) ~= "table" then return v end
+    local o = {}
+    for k, x in pairs(v) do o[k] = copyDeep(x) end
+    return o
+end
+
+-- The check with each {name} the plan captures replaced by its value in caps ({ name = text }). A pattern gets the value with
+-- its magic characters escaped. A value stays text; valueFilled marks it, so the check compares it as the type of what it reads
+-- (Evidence.AsTarget): a number for a number, true or false for a boolean, text for text.
+-- Returns the check itself when it uses no capture, or nil and the first name that has no value.
+function Evidence.Fill(a, plan, caps)
+    local uses = Evidence.Uses(a, plan)
+    if #uses == 0 then return a end
+    for _, n in ipairs(uses) do
+        if type(caps) ~= "table" or type(caps[n]) ~= "string" then return nil, n end
+    end
+    local b = copyDeep(a)
+    local names = Evidence.CaptureNames(plan)
+    eachText(b, function(box, k, isPattern, isValue)
+        local s = box[k]
+        if isValue then b.valueFilled = true end
+        box[k] = s:gsub("{([%w_]+)}", function(n)
+            if not names[n] then return nil end
+            local v = caps[n]
+            return isPattern and v:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0") or v
+        end)
+    end)
+    return b
+end
+
+-- A filled value v (text) as the type of x, the value a check read, so a captured "5102" equals a fact 5102 and a frame's
+-- text "5102" alike. A list is converted item by item. Text that does not read as that type stays text, which never equals it.
+local function asType(v, x)
+    if type(v) ~= "string" then return v end
+    if type(x) == "number" then
+        local p = Evidence.ParseValue(v)
+        return type(p) == "number" and p or v
+    end
+    if type(x) == "boolean" then
+        if v == "true" then return true elseif v == "false" then return false end
+    end
+    return v
+end
+local AS_TEXT = { contains = true, matches = true, type = true, exists = true, missing = true } -- operators that read text or no value
+function Evidence.AsTarget(a, x)
+    if not a.valueFilled or AS_TEXT[a.op] then return a.value end
+    if type(a.value) == "table" then
+        local o = {}
+        for i, v in ipairs(a.value) do o[i] = asType(v, x) end
+        return o
+    end
+    return asType(a.value, x)
+end
+
+-- Why a check that reads a capture without a value cannot be judged.
+function Evidence.NoValue(name)
+    return ("no value for {%s}: no step of this run captured it"):format(tostring(name))
+end
+
+-- The value a passing capture check took: the first capture of its pattern on the last matching line of its window, or the
+-- whole match when the pattern has none. Control characters become spaces; cut to VALUE_LEN. nil when no line matches.
+-- Only a line Pattern.Find already matched within its budget is matched again for the value.
+function Evidence.Captured(a, snapshots, plan, env)
+    if type(a) ~= "table" or a.kind ~= "log" or type(a.pattern) ~= "string" or a.absent or ns.Plan.PatternProblem(a.pattern) then return nil end
+    local lines = window(a, snapshots, plan, env)
+    if not lines then return nil end
+    for i = #lines, 1, -1 do
+        local l = lines[i]
+        if type(l) == "string" and patternFinds(l, a.pattern) then
+            local ok, v = pcall(string.match, l, a.pattern)
+            if not ok or v == nil then return nil end
+            return cut(tostring(v), ns.Plan.CAPTURE_LEN or Evidence.VALUE_LEN)
+        end
+    end
+    return nil
 end
 
 -- Result, reason and, with wantDetail, the record of what the check looked at (see describeLog).
@@ -563,19 +818,24 @@ local function check(a, snapshots, plan, env, wantDetail)
     return Evidence.CheckState(a, env, wantDetail)
 end
 -- What records a result judges every line: no allowance, so a result never says "still checking" (only the live card does, in Preview).
-function Evidence.Check(a, snapshots, plan, env, wantDetail)
-    return ns.Pattern.Unmetered(check, a, snapshots, plan, env, wantDetail)
+-- caps: the values earlier steps of the run captured ({ name = text }); a check that reads one with no value is unverified.
+function Evidence.Check(a, snapshots, plan, env, wantDetail, caps)
+    local b, missing = Evidence.Fill(a, plan, caps)
+    if not b then return "unverified", Evidence.NoValue(missing), wantDetail and baseDetail(a) or nil end
+    return ns.Pattern.Unmetered(check, b, snapshots, plan, env, wantDetail)
 end
 
 -- Live view of the required checks of a step, without recording anything. Each item:
 -- { label, state } where state is "met", "waiting", "bad" or "later" (an absence check is judged when the verdict is recorded).
-local function preview(step, snapshots, plan, env)
+local function preview(step, snapshots, plan, env, caps)
     local items = {}
-    for _, a in ipairs(step.assertions or {}) do
-        if not a.diagnostic then
-            local item = { assertion = a, label = a.label }
-            local upper = type(a.count) == "table" and (a.count.exactly ~= nil or a.count.max ~= nil)
-            if a.absent or upper or (a.kind == "fact" and a.op == "missing") then
+    for _, given in ipairs(step.assertions or {}) do
+        if not given.diagnostic then
+            local a = Evidence.Fill(given, plan, caps)
+            local item = { assertion = given, label = given.label }
+            local upper = a and type(a.count) == "table" and (a.count.exactly ~= nil or a.count.max ~= nil)
+            if not a then item.state = "waiting" -- a capture it reads has no value yet: never met, never bad
+            elseif a.absent or upper or (a.kind == "fact" and a.op == "missing") then
                 -- Judged at the verdict, but a line that already broke it cannot be taken back: show that at once.
                 item.state = check(a, snapshots, plan, env) == "fail" and "bad" or "later"
                 item.timed = true -- an automatic step judges it when its timeout ends
@@ -588,8 +848,8 @@ local function preview(step, snapshots, plan, env)
     end
     return items
 end
-function Evidence.Preview(step, snapshots, plan, env)
-    return ns.Pattern.Pass(preview, step, snapshots, plan, env)
+function Evidence.Preview(step, snapshots, plan, env, caps)
+    return ns.Pattern.Pass(preview, step, snapshots, plan, env, caps)
 end
 
 Evidence.EXCERPT, Evidence.EXCERPT_LEN = 20, 200 -- lines kept for each source of a failed attempt, and their length

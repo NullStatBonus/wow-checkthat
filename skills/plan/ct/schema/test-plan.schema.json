@@ -213,7 +213,8 @@
             "not": {
               "anyOf": [
                 { "required": ["tocs"] },
-                { "required": ["recordings"] }
+                { "required": ["recordings"] },
+                { "required": ["hooks"] }
               ]
             }
           }
@@ -295,9 +296,7 @@
                   "properties": {
                     "steps": {
                       "contains": {
-                        "required": [
-                          "tooltip"
-                        ]
+                        "anyOf": [{ "required": ["tooltip"] }, { "required": ["hook"] }]
                       }
                     }
                   }
@@ -312,9 +311,7 @@
                         "properties": {
                           "steps": {
                             "contains": {
-                              "required": [
-                                "tooltip"
-                              ]
+                              "anyOf": [{ "required": ["tooltip"] }, { "required": ["hook"] }]
                             }
                           }
                         }
@@ -325,12 +322,49 @@
               ]
             }
           }
+        },
+        {
+          "if": {
+            "not": {
+              "required": [
+                "level"
+              ],
+              "properties": {
+                "level": {
+                  "minimum": 7
+                }
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                { "required": ["uncachedItems"] },
+                { "required": ["character"] },
+                { "required": ["perCharacter"] }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              { "required": ["steps"], "properties": { "steps": { "contains": { "required": ["hook"] } } } },
+              { "required": ["groups"], "properties": { "groups": { "contains": { "properties": { "steps": { "contains": { "required": ["hook"] } } } } } } }
+            ]
+          },
+          "then": { "required": ["hooks"] }
         }
       ],
       "properties": {
         "toc": {
           "type": "string",
           "minLength": 1
+        },
+        "hooks": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Level 5. The addon's own Lua hooks file, a path inside the addons folder as for toc (for example MyAddon/tests/offline_hooks.lua). It returns a table of functions that hook steps call as fn(ctx, ...). Local code the developer writes; compile drops the offline block, so a plan string never carries it."
         },
         "recordings": {
           "type": "string",
@@ -356,6 +390,33 @@
         "mockAfterLoad": {
           "type": "boolean"
         },
+        "uncachedItems": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "integer", "minimum": 1 },
+          "description": "Level 7. Item ids with no item data at the start of each group: GetItemInfo and C_Item.GetItemInfo answer nothing for them and ask for the data, C_Item.IsItemDataCachedByID answers false, and the data comes in before the virtual clock moves, after the code that asked (the next wait or ctx.advance, or inside one after the timers of a frame and before the next frame): GetItemInfo fires GET_ITEM_INFO_RECEIVED, C_Item.RequestLoadItemDataByID fires ITEM_DATA_LOAD_RESULT (measured in game). Data that came in stays across a reload."
+        },
+        "character": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name"],
+          "description": "Level 7. The character that logs in at the start of each group (default name Tester, realm Realm): UnitName, GetRealmName and GetNormalizedRealmName answer it.",
+          "properties": {
+            "name": { "type": "string", "minLength": 1, "pattern": "^[^-]+$" },
+            "realm": { "type": "string", "minLength": 1 }
+          }
+        },
+        "perCharacter": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "Level 7. What the saved-variables file of other characters holds: Name-Realm mapped to the SavedVariablesPerCharacter globals of that character and their values. The first character's entry goes over savedVariables. A hook's ctx.reload({ character = { name =, realm = } }) logs in as another character: the account variables carry over and the per-character ones come from that character's store.",
+          "propertyNames": { "pattern": "^[^-]+-.+$" },
+          "additionalProperties": {
+            "type": "object",
+            "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+          }
+        },
         "predicts": {
           "type": "object",
           "minProperties": 1,
@@ -368,8 +429,8 @@
           }
         },
         "level": {
-          "enum": [1, 2, 3, 4, 5, 6],
-          "description": "Offline level the plan opts in to. No level is level 1, the first fake-client answers. Level 2: GetBuildInfo gives the TOC interface and issecurevariable knows the game names. Level 3: the game's load order (saved variables, ADDON_LOADED, PLAYER_LOGIN, PLAYER_ENTERING_WORLD), reload steps, groups and savedVariables. Level 4: the client's event list (RegisterEvent and event steps) and a virtual clock (GetTime, time, C_Timer) with wait steps. Level 5: the client's real surface (only its game functions, its build, frames with only their type's methods). Level 6: taint of the game's global names (issecurevariable reads a name that addon code replaced as insecure, and it stays so after the original is put back; hooksecurefunc does not taint)."
+          "enum": [1, 2, 3, 4, 5, 6, 7],
+          "description": "Offline level the plan opts in to. No level is level 1, the first fake-client answers. Level 2: GetBuildInfo gives the TOC interface and issecurevariable knows the game names. Level 3: the game's load order (saved variables, ADDON_LOADED, PLAYER_LOGIN, PLAYER_ENTERING_WORLD), reload steps, groups and savedVariables. Level 4: the client's event list (RegisterEvent and event steps) and a virtual clock (GetTime, time, C_Timer) with wait steps. Level 5: the client's real surface (only its game functions, its build, frames with only their type's methods). Level 6: taint of the game's global names (issecurevariable reads a name that addon code replaced as insecure, and it stays so after the original is put back; hooksecurefunc does not taint). Level 7: frames answer as the game's do (GetName, GetParent, GetAttribute, GetScript and the other getters; UnregisterAllEvents, RegisterAllEvents and IsEventRegistered; OnEvent hooks after the handler; OnUpdate on the virtual clock), combat fires PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED, C_AddOns answers from the TOC, GetTimePreciseSec, debugprofilestop and date follow the virtual clock, StaticPopup_Show shows a dialog frame (StaticPopup1 to StaticPopup4) whose buttons and timeout work, print and chat events reach ChatFrame1 through the message filters, SendChatMessage is recorded, SetAttribute runs OnAttributeChanged, state and attribute drivers read combat and modifier keys, tooltips fill their TextLeftN and TextRightN font strings, the Item mixin waits for item data, and uncachedItems, character and perCharacter are read."
         },
         "savedVariables": {
           "type": "object",
@@ -459,6 +520,38 @@
           "type": "array",
           "items": {
             "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "hook"
+                ],
+                "description": "Level 5. Calls hooks[hook](ctx, ...args) from the block's hooks file, judged as a call step.",
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "hook": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                  },
+                  "args": {
+                    "type": "array"
+                  },
+                  "returns": {
+                    "type": "array"
+                  },
+                  "throws": {
+                    "type": "string"
+                  }
+                },
+                "not": {
+                  "required": [
+                    "returns",
+                    "throws"
+                  ]
+                }
+              },
               {
                 "type": "object",
                 "additionalProperties": false,
@@ -904,6 +997,12 @@
           "type": "string",
           "maxLength": 200,
           "description": "A Lua pattern of up to 200 characters, matched against the whole line. The validators reject one that Lua cannot read (an open ( or [, a lone %, a back reference to no capture, a NUL byte). A line that takes too long to match leaves the check unverified."
+        },
+        "within": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600,
+          "description": "A sequence item after the first: the whole seconds after the line of the item before it, within which this item's line must be written. The validators refuse it on the first item. The log must keep a time for every line of the window, or the check is unverified."
         }
       }
     },
@@ -981,6 +1080,11 @@
                 "session"
               ]
             },
+            "capture": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$",
+              "description": "Plan revision 4 (#225). A name for the value this pattern check captures when it passes: the first capture of the pattern on the last matching line, or the whole match. A later step's check reads it as {name} in equals, contains, pattern or value. Needs a pattern; not with absent or count. Each name once in a plan, read only by a later step. Only a step with a pass or partial result gives its value. A pattern or matches value that reads {name} must stay within 200 characters with each value at 160 (80, escaped); a filled value compares as the type of what the check reads."
+            },
             "absent": {
               "type": "boolean"
             },
@@ -1050,7 +1154,13 @@
               "enum": [
                 "addon-loaded",
                 "global-value",
-                "frame-shown"
+                "frame-shown",
+                "money",
+                "bag-free-slots",
+                "item-count",
+                "frame-text",
+                "bind-location",
+                "in-combat"
               ]
             },
             "name": {
@@ -1059,6 +1169,8 @@
             "path": {
               "type": "string"
             },
+            "id": { "type": "integer", "minimum": 0, "description": "The item of an item-count check." },
+            "bag": { "type": "integer", "minimum": 0, "maximum": 4, "description": "The one bag of a bag-free-slots check, 0 (the backpack) to 4. Leave it out to sum bags 0 to 4." },
             "op": {
               "enum": [
                 "eq",
@@ -1092,7 +1204,6 @@
     },
     "step": {
       "type": "object",
-      "dependentSchemas": { "call": { "required": ["auto"], "properties": { "auto": { "const": true } } } },
       "additionalProperties": false,
       "required": [
         "id",
@@ -1194,7 +1305,7 @@
             "addon",
             "entry"
           ],
-          "description": "An auto step calls an entry the addon registered with CheckThat.Entry when the step opens, outside combat. The outcome is a fact line [addon] entry.<entry>=<result>, so assert on it as a fact log. Literal arguments only.",
+          "description": "The step calls an entry the addon registered with CheckThat.Entry when the step opens, outside combat. The outcome is a fact line [addon] entry.<entry>=<result>, so assert on it as a fact log. Literal arguments only. On an auto step the fact settles the step; on a player step (plan revision 4, #225) it is judged with the step's other checks when the player gives a result.",
           "properties": {
             "addon": {
               "type": "string",

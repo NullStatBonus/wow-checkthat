@@ -17,9 +17,18 @@
 -- Mocks are set before the addon loads (a file-scope "local f = f" then sees them) unless mockAfterLoad is set,
 -- and the earlier values come back when the run ends. Every step result says whether mocks were in play.
 local Runner = {}
+-- CheckThat.Commands' checks (App.DeclareCommands in CheckThat/Model/App.lua, which needs the whole addon), on CheckThat's own Plan
+-- rules. tests/test_app.lua checks that both give the same answers.
+function Runner.declareCommands(Plan, addon, list)
+    if type(addon) ~= "string" or #addon > Plan.ADDON_MAX or not addon:match(Plan.ADDON_NAME) then return false end
+    if type(list) ~= "table" or #list == 0 or #list > Plan.COMMANDS_MAX then return false end
+    for _, c in ipairs(list) do if Plan.CommandProblem(c, addon) then return false end end
+    return true
+end
+local loadfile = loadfile -- read now: the fake client hides it from addon code, and CheckThat's modules load during a load
 
 -- The newest offline level. A plan without a level runs at level 1, so its results do not change.
-Runner.LEVEL = 6
+Runner.LEVEL = 7
 
 -- The APIs a spec may mock. The runner owns this list; a spec cannot add to it. A name here needs a test.
 Runner.MOCKABLE = {}
@@ -51,7 +60,12 @@ function Runner.mockable(api, surface, H)
     return not (H.luaFunction(api) or Runner.UNMOCKABLE[api] or (ns and Runner.UNMOCKABLE[ns .. "."]))
 end
 
-local function pathJoin(root, p) return p:sub(1, 1) == "/" and p or (root .. "/" .. p) end
+-- An absolute path (/x, C:\x, C:/x or \\server\x) is kept; any other is under root.
+local function pathJoin(root, p)
+    if p:sub(1, 1) == "/" or p:match("^%a:[/\\]") or p:sub(1, 2) == "\\\\" then return p end
+    return root .. "/" .. p
+end
+Runner.pathJoin = pathJoin
 
 local function deepEq(a, b)
     if type(a) ~= type(b) then return false end
@@ -75,6 +89,8 @@ local function show(list)
 end
 
 local function pack(...) return { n = select("#", ...), ... } end
+-- A frame's events table holds this key after RegisterAllEvents (level 7); an event name can never equal it.
+local ALL_EVENTS = {}
 
 -- Mocks. A mock replaces one global (or one field of a table global) with a function that answers from rules.
 local function walk(path, create)
@@ -98,12 +114,19 @@ local function copyValue(v)
     return c
 end
 
-local function makeMock(rules, counts, api)
-    if rules.returns or rules.args then rules = { rules } end
+-- One rule ({ args, returns }) or a list of them, as a list.
+local function ruleList(rules)
+    if rules.returns or rules.args then return { rules } end
+    return rules
+end
+
+-- box.rules is read at each call, so ctx.mock can change the answers of a mock already in place: a file-scope capture of the
+-- mock sees the change too.
+local function makeMock(box, counts, api)
     return function(...)
         counts[api] = (counts[api] or 0) + 1
         local args = pack(...)
-        for _, rule in ipairs(rules) do
+        for _, rule in ipairs(box.rules) do
             local ok = true
             for i, want in ipairs(rule.args or {}) do
                 if not deepEq(args[i], want) then ok = false; break end
@@ -117,12 +140,16 @@ local function makeMock(rules, counts, api)
     end
 end
 
-local function applyMocks(mocks, counts, saved)
-    for api, rules in pairs(mocks or {}) do
-        local t, key = walk(api, true)
-        saved[#saved + 1] = { t = t, key = key, old = t[key] }
-        t[key] = makeMock(rules, counts, api)
-    end
+-- boxes maps each mocked name to the box its mock reads (see makeMock).
+local function applyMock(api, rules, counts, saved, boxes)
+    local t, key = walk(api, true)
+    saved[#saved + 1] = { t = t, key = key, old = t[key] }
+    boxes[api] = { rules = ruleList(rules) }
+    t[key] = makeMock(boxes[api], counts, api)
+end
+
+local function applyMocks(mocks, counts, saved, boxes)
+    for api, rules in pairs(mocks or {}) do applyMock(api, rules, counts, saved, boxes) end
 end
 
 local function restoreMocks(saved)
@@ -159,11 +186,20 @@ end
 -- What the game gives no addon: file, process and JIT access. Hidden while the addon's code runs; a guard such as
 -- "if io then" sees nil and a call fails with Lua's own message.
 Runner.HIDDEN = { "io", "os", "jit", "ffi", "require", "package", "loadfile", "dofile" }
-local function hideGlobals()
+-- At the strict levels (5 and up) the debug library is hidden too: neither client's census has a debug global.
+Runner.HIDDEN_STRICT = { "debug" }
+local function hiddenNames(strict)
+    if not strict then return Runner.HIDDEN end
+    local list = {}
+    for _, n in ipairs(Runner.HIDDEN) do list[#list + 1] = n end
+    for _, n in ipairs(Runner.HIDDEN_STRICT) do list[#list + 1] = n end
+    return list
+end
+local function hideGlobals(names)
     local saved = {}
-    for _, n in ipairs(Runner.HIDDEN) do saved[n] = rawget(_G, n); rawset(_G, n, nil) end
+    for _, n in ipairs(names) do saved[n] = rawget(_G, n); rawset(_G, n, nil) end
     -- every name goes back, nil included: an addon that assigned one (such as ffi) must not leak it to the host
-    return function() for _, n in ipairs(Runner.HIDDEN) do rawset(_G, n, saved[n]) end end
+    return function() for _, n in ipairs(names) do rawset(_G, n, saved[n]) end end
 end
 
 local function tocInterface(path)
@@ -205,6 +241,9 @@ end
 -- fake client is built, so a test can add the "real" values a mock will replace. opts.loaded(ns, st, n) runs after
 -- load n of the addon (1 for the first, then once for each reload or group), so a test can drive the addon's own code.
 function Runner.run(spec, opts)
+    -- The host's own values of the hidden names, taken before a level 5 surface strips require, dofile and loadfile: a hook gets them all.
+    local host = {}
+    for _, n in ipairs(hiddenNames(true)) do host[n] = rawget(_G, n) end
     opts = opts or {}
     local root = opts.root or "."
     local jns = {}
@@ -212,6 +251,8 @@ function Runner.run(spec, opts)
     local _, _, _, _, H = dofile(root .. "/tests/harness.lua")()
     local Lua51 = dofile(root .. "/tools/lua51_check.lua")
     local tocPath = pathJoin(root, spec.toc)
+    -- The TOC's interface: its first number, or the one ct test names for the client it runs (opts, never a plan's key).
+    local function tocIface() return opts.interface or tocInterface(tocPath) end
     -- Offline level: what a plan opted in to. Level 1 (no level) keeps the fake client's first answers: interface 11507
     -- and issecurevariable false for every name. Level 2 answers with the TOC's interface and the secure game names.
     -- Level 3 adds the game's load order: saved variables, login events, reload and groups. Level 4 adds the client's
@@ -222,6 +263,8 @@ function Runner.run(spec, opts)
     local lifecycle = level >= 3
     local timed = level >= 4
     local strict = level >= 5
+    local real = level >= 7 -- level 7: widget getters, event registration, OnUpdate, combat events, addon metadata and the profiling clocks
+    local hidden = hiddenNames(strict)
     local groups = spec.groups or { { steps = spec.steps } }
     local grouped = spec.groups ~= nil
     local needs3
@@ -239,18 +282,66 @@ function Runner.run(spec, opts)
         for _, s in ipairs(g.steps or {}) do if s.tooltip ~= nil then needs5 = "a tooltip step" end end
     end
     if spec.recordings ~= nil then needs5 = needs5 or "recordings" end
+    -- Level 7 keys (#304, #305): uncachedItems, character and perCharacter.
+    local needs7
+    for _, k in ipairs({ "uncachedItems", "character", "perCharacter" }) do if spec[k] ~= nil and not needs7 then needs7 = k end end
+    -- Lua hooks (#273's first slice): the developer's own file, named by the block and loaded once before the addon. A hook step calls
+    -- hooks[name](ctx, ...). The names are checked here, so a typo fails the load step before any addon file runs.
+    local hookNames = {}
+    for _, g in ipairs(groups) do
+        for _, s in ipairs(g.steps or {}) do if s.hook ~= nil then hookNames[#hookNames + 1] = s.hook end end
+    end
+    if spec.hooks ~= nil then needs5 = needs5 or "hooks" end
+    if #hookNames > 0 then needs5 = needs5 or "a hook step" end
+    local hooks
+    local function loadHooks() -- after the other load checks pass, so the file runs only for a load that goes ahead; returns an error or nil
+        if spec.hooks == nil and #hookNames == 0 then return nil end
+        local hooksErr
+        if type(opts.hooks) == "table" then -- ct test (tools/addon_test.lua): the test file's functions, never a plan's
+            hooks = opts.hooks
+            for _, n in ipairs(hookNames) do
+                if type(hooks[n]) ~= "function" then return ("hook %s is not in %s"):format(tostring(n), tostring(opts.hooksFile)) end
+            end
+            return nil
+        end
+        if type(spec.hooks) ~= "string" then
+            hooksErr = "a hook step needs a hooks file (offline.hooks)"
+        else
+            local chunk, lerr = loadfile(pathJoin(root, spec.hooks))
+            local ok, t = false, lerr
+            if chunk then ok, t = pcall(chunk) end
+            if not chunk then hooksErr = ("hooks %s cannot be loaded: %s"):format(spec.hooks, tostring(lerr))
+            elseif not ok then hooksErr = ("hooks %s raised %s"):format(spec.hooks, tostring(t))
+            elseif type(t) ~= "table" then hooksErr = ("hooks %s returned %s, not a table of functions"):format(spec.hooks, type(t))
+            else
+                hooks = t
+                for _, n in ipairs(hookNames) do
+                    if type(t[n]) ~= "function" then hooksErr = ("hook %s is not in %s"):format(tostring(n), spec.hooks); break end
+                end
+            end
+        end
+        return hooksErr
+    end
     -- Level 5: the client's real surface (tools/clients/<client>.json): only its game functions, its build, and frames
     -- with only their widget type's methods. A mock of a function the client lacks would hide the gap: it fails the load.
     local surface, surfaceErr
     if strict then
-        local n = tocInterface(tocPath) or 11507
+        local n = tocIface() or 11507
         surface, surfaceErr = H.clientSurface(n >= 16000 and "forever" or "era", root)
     end
     -- Level 4: the events of the client the TOC names (below interface 16000 Era, from 16000 Forever), from Blizzard's
     -- generated API documentation and the events Blizzard's own code registers. An event step is checked before load.
     local events, eventsErr
+    -- What is wrong with firing name with nargs values on this client (level 4), or nil. who names the step or ctx.fire.
+    local function eventProblem(evName, nargs, who)
+        local e = events and events[evName]
+        if not e then return ("the client has no event %s"):format(tostring(evName)) end
+        if e.payload and (nargs > e.payload or nargs < e.required) then
+            return ("%s carries %d value(s), %d of them always, and %s gives %d"):format(evName, e.payload, e.required, who, nargs)
+        end
+    end
     if timed then
-        local n = tocInterface(tocPath) or 11507
+        local n = tocIface() or 11507
         local client = n >= 16000 and "forever" or "era"
         local f = io.open(root .. "/tools/events/" .. client .. ".json", "r")
         if f then
@@ -261,15 +352,7 @@ function Runner.run(spec, opts)
         for _, g in ipairs(groups) do
             for _, s in ipairs(g.steps or {}) do
                 local ev = s.event
-                if ev and events and not eventsErr then
-                    local e = events[ev.name]
-                    local nargs = #(ev.args or {})
-                    if not e then
-                        eventsErr = ("the client has no event %s"):format(tostring(ev.name))
-                    elseif e.payload and (nargs > e.payload or nargs < e.required) then
-                        eventsErr = ("%s carries %d value(s), %d of them always, and the step gives %d"):format(ev.name, e.payload, e.required, nargs)
-                    end
-                end
+                if ev and events and not eventsErr then eventsErr = eventProblem(ev.name, #(ev.args or {}), "the step") end
             end
         end
     end
@@ -280,18 +363,84 @@ function Runner.run(spec, opts)
     local function checkDeclared(sv) for n in pairs(sv or {}) do if not undeclared and not declared[n] then undeclared = n end end end
     checkDeclared(spec.savedVariables)
     for _, g in ipairs(groups) do checkDeclared(g.savedVariables) end
+    -- Level 7 (#305): the character that logs in first, the saved variables of other characters, and item ids without data.
+    local perChar = {} -- the names on the TOC's SavedVariablesPerCharacter lines
+    for _, n in ipairs(meta and meta.perCharacter or {}) do perChar[n] = true end
+    local function charProblem(c, what)
+        if type(c) ~= "table" or type(c.name) ~= "string" or c.name == "" or c.name:find("-", 1, true)
+            or (c.realm ~= nil and (type(c.realm) ~= "string" or c.realm == "")) then
+            return ("%s is { name = text without a hyphen, realm = text }, the realm optional"):format(what)
+        end
+    end
+    local charErr
+    if spec.character ~= nil then charErr = charProblem(spec.character, "character") end
+    if not charErr and spec.perCharacter ~= nil then
+        if type(spec.perCharacter) ~= "table" then charErr = "perCharacter maps Name-Realm to saved variables" end
+        for key, vars in pairs(type(spec.perCharacter) == "table" and spec.perCharacter or {}) do
+            if charErr then break end
+            if type(key) ~= "string" or not key:match("^[^%-]+%-.+$") or type(vars) ~= "table" then
+                charErr = "perCharacter maps Name-Realm to saved variables"
+            else
+                for n in pairs(vars) do
+                    if not perChar[n] then charErr = ("perCharacter names %s, which the TOC does not declare as SavedVariablesPerCharacter"):format(tostring(n)); break end
+                end
+            end
+        end
+    end
+    if not charErr and spec.uncachedItems ~= nil then
+        local u = spec.uncachedItems
+        local bad = type(u) ~= "table"
+        for _, id in pairs(type(u) == "table" and u or {}) do if type(id) ~= "number" or id < 1 or id % 1 ~= 0 then bad = true end end
+        if bad then charErr = "uncachedItems is a list of item ids" end
+    end
+    local function charKey(c) return c.name .. "-" .. c.realm end
+    local curChar -- level 7: { name, realm } of the character logged in now
+    local charStore -- level 7: the per-character saved variables of each character of the group, by Name-Realm
+    local groupItems -- level 7: the uncached item ids of the group (a set); data that came in stays across a reload
 
     local restoreGlobals = H.snapshot()
     local plainCreate, oldCT -- what the run puts back at the end: the stub client's CreateFrame and CheckThat after prepare
-    local name = spec.toc:match("([^/]+)/[^/]+%.toc$") or spec.toc:match("([^/]+)%.toc$") or "Addon" -- the game passes the folder name
-    local folder = tocPath:match("^(.*)/[^/]+$") or "."
+    -- The game passes the folder name; ct test names the addon from its TOC files (opts.addonName), as a checkout's folder may differ.
+    local name = opts.addonName or spec.toc:match("([^/\\]+)[/\\][^/\\]+%.toc$") or spec.toc:match("([^/\\]+)%.toc$") or "Addon"
+    local folder = tocPath:match("^(.*)[/\\][^/\\]+$") or "."
     -- ADDON_LOADED's second value: whether the addon folder holds Bindings.xml. ADDONS_UNLOADING gets closingClient false.
-    local hasBindings = false
+    local hasBindings, ctBindings = false, false
     do local f = io.open(folder .. "/Bindings.xml"); if f then f:close(); hasBindings = true end end
+    do local f = io.open(root .. "/CheckThat/Bindings.xml"); if f then f:close(); ctBindings = true end end -- for ct test's late CheckThat
     local reports, results, nilSeen = {}, {}, {}
     local interface
-    local cur = {} -- the current load: st, entries, saved mocks, counts, unhide, stopNil
+    local cur = {} -- the current load: st, entries, saved mocks, counts, unhide, stopNil, facts, api, runEvents
     local loads = 0
+    -- ct test (opts.checkThat): the run ctx.run opened, in RunEvents' shape. It lives outside the load, so it stays open across a reload.
+    local openRun
+    local ctModules -- CheckThat's own Plan, Facts, Entries and RunEvents, compiled once
+    -- The table the game gives as the global CheckThat (Facts.API), built from CheckThat's own modules for each load, as the game loads
+    -- CheckThat again at a reload. Entry also keeps the function for ctx.entry.
+    local function realCheckThat()
+        if not ctModules then
+            ctModules = {}
+            for _, m in ipairs({ "Plan", "Facts", "Entries", "RunEvents" }) do
+                ctModules[#ctModules + 1] = assert(loadfile(root .. "/CheckThat/Model/" .. m .. ".lua"))
+            end
+        end
+        local cns = {}
+        for _, chunk in ipairs(ctModules) do chunk("CheckThat", cns) end
+        local Plan = cns.Plan
+        -- An OnRun error goes to CheckThat's error list in game; here ctx.run and ctx.reload raise with it.
+        cns.Errors = { Record = function(msg) cur.runErrs[#cur.runErrs + 1] = (tostring(msg):gsub("^run callback: ", "")) end }
+        cns.App = { DeclareCommands = function(addon, list) return Runner.declareCommands(Plan, addon, list) end }
+        cns.Facts.Bind(cur.facts, function() return math.floor(cur.st.now or 0) end, function() return openRun ~= nil end)
+        cns.RunEvents.Bind(function() return openRun end)
+        cur.runEvents = cns.RunEvents
+        local api = cns.Facts.API()
+        local store, entries = api.Entry, cur.entries
+        api.Entry = function(addon, ename, fn)
+            local stored = store(addon, ename, fn)
+            if stored then entries[addon] = entries[addon] or {}; entries[addon][ename] = fn end
+            return stored
+        end
+        return api
+    end
 
     local allMocks = {}
     for api in pairs(spec.mocks or {}) do allMocks[api] = true end
@@ -305,30 +454,34 @@ function Runner.run(spec, opts)
     -- run by ct.py recordings) for the client the TOC names. The entry is filled in place: makeMock then reads it like any other.
     local recErr, recFileErr
     local recPaths = {} -- the files a recording label is looked up in, for the error
+    -- Returns why the entry cannot be filled, or nil.
     local function fill(api, entry)
         if type(entry) ~= "table" or not entry.recording then return end
         local label = entry.recording
-        if entry.args ~= nil or entry.returns ~= nil then recErr = recErr or ("mock %s: a recording cannot be combined with args or returns"):format(api); return end
-        if not surface then recErr = recErr or ("mock %s: a recording needs offline level 5"):format(api); return end
-        local bare = label:gsub("^%l+:", "", 1) -- a scene name ("gear:", recording rev 3) comes before the call
-        if bare:sub(1, #api + 1) ~= api .. "(" then recErr = recErr or ("mock %s: the recording %s is for another function"):format(api, label); return end
+        if entry.args ~= nil or entry.returns ~= nil then return ("mock %s: a recording cannot be combined with args or returns"):format(api) end
+        if not surface then return ("mock %s: a recording needs offline level 5"):format(api) end
+        local bare = tostring(label):gsub("^%l+:", "", 1) -- a scene name ("gear:", recording rev 3) comes before the call
+        if bare:sub(1, #api + 1) ~= api .. "(" then return ("mock %s: the recording %s is for another function"):format(api, tostring(label)) end
         local call = surface.recordings and surface.recordings.calls and surface.recordings.calls[label]
-        if recFileErr then recErr = recErr or recFileErr; return end
+        if recFileErr then return recFileErr end
         if not call then
-            recErr = recErr or ("mock %s: no recording %s for the %s client (%s)"):format(api, label, surface.client, table.concat(recPaths, " or "))
-            return
+            return ("mock %s: no recording %s for the %s client (%s)"):format(api, tostring(label), surface.client, table.concat(recPaths, " or "))
         end
         local function copy(list) local c = {}; for i, v in pairs(list or {}) do c[i] = v end; return c end -- the recording stays as it was read
         entry.recording, entry.args, entry.returns, entry.n = nil, copy(call.args), copy(call.returns), call.n
         for _, i in ipairs(call.nils or {}) do entry.returns[i] = nil end -- the JSON has no null: a nil return is listed in nils
     end
+    local function fillOne(api, v)
+        if type(v) ~= "table" then return end
+        local e = fill(api, v)
+        for _, entry in ipairs(v) do e = e or fill(api, entry) end
+        return e
+    end
     local function fillMocks(mocks)
-        for api, v in pairs(mocks or {}) do
-            if type(v) == "table" then
-                fill(api, v)
-                for _, entry in ipairs(v) do fill(api, entry) end
-            end
-        end
+        local names = {}
+        for api in pairs(mocks or {}) do names[#names + 1] = api end
+        table.sort(names)
+        for _, api in ipairs(names) do recErr = recErr or fillOne(api, mocks[api]) end
     end
     -- The bundled recordings, then the addon's own folder (spec.recordings, #214): for the same label the addon's entry wins.
     -- A folder without the client's file adds nothing.
@@ -348,31 +501,46 @@ function Runner.run(spec, opts)
         surface.recordings = { calls = calls }
     end
     fillMocks(spec.mocks); for _, g in ipairs(groups) do fillMocks(g.mocks) end
+    local function clientHas(api) -- whether the level 5 surface lists api
+        local ns, member = api:match("^([^%.]+)%.(.+)$")
+        return ns and surface.namespaces[ns] and surface.namespaces[ns][member] or (not ns and surface.functions[api])
+    end
     local absent
     if surface then
         for _, api in ipairs(mockNames) do
-            local ns, member = api:match("^([^%.]+)%.(.+)$")
-            local has = ns and surface.namespaces[ns] and surface.namespaces[ns][member] or (not ns and surface.functions[api])
-            if not has then absent = api; break end
+            if not clientHas(api) then absent = api; break end
         end
     end
 
     local function stopLoad()
         if cur.unhide then cur.unhide(); cur.unhide = nil end
-        if cur.stopNil then for _, n in ipairs(cur.stopNil()) do nilSeen[n] = true end; cur.stopNil = nil end
+        if cur.stopNil then
+            for _, n in ipairs(cur.stopNil()) do
+                if not (opts.checkThat and n == "CheckThat") then nilSeen[n] = true end -- ct test chose whether CheckThat is there
+            end
+            cur.stopNil = nil
+        end
         if cur.saved then restoreMocks(cur.saved); cur.saved = nil end
     end
 
     -- Fires an event at each frame that registered it. Returns the number of frames, or nil and the error.
     local function fire(ev, ...)
         local fired = 0
+        -- level 7: Blizzard's item listener (ObjectAPI Item.lua) is registered for ITEM_DATA_LOAD_RESULT and gets it first (#310)
+        if ev == "ITEM_DATA_LOAD_RESULT" and cur.st.itemLoadResult then cur.st.itemLoadResult(...) end
         for _, f in ipairs(cur.st.frames) do -- ipairs: a frame a handler creates gets the event too, as before
             local evs, units = rawget(f, "events"), rawget(f, "units")
             local forUnit = not (units and units[ev]) or units[ev][(...)]
-            if type(evs) == "table" and evs[ev] and forUnit and f.scripts.OnEvent then
+            if type(evs) == "table" and (evs[ev] or evs[ALL_EVENTS]) and forUnit and f.scripts.OnEvent then
                 local ok, err = H.budgeted(strict and H.DEFAULT_BUDGET or nil, f.scripts.OnEvent, f, ev, ...) -- the script-time budget is level 5
-                fired = fired + 1
+                if not rawget(f, "_blizzard") then fired = fired + 1 end -- level 7: Blizzard's ChatFrame1 is not one of the addon's frames
                 if not ok then return nil, tostring(err) end
+                if real then -- level 7: HookScript("OnEvent") hooks run after the handler, in the order they were added
+                    for _, hook in ipairs(f.hooks.OnEvent or {}) do
+                        ok, err = H.budgeted(strict and H.DEFAULT_BUDGET or nil, hook, f, ev, ...)
+                        if not ok then return nil, tostring(err) end
+                    end
+                end
             end
         end
         return fired
@@ -384,16 +552,40 @@ function Runner.run(spec, opts)
             { "PLAYER_ENTERING_WORLD", not reloading, reloading and true or false, n = 3 }, { "SPELLS_CHANGED" } }
         for _, e in ipairs(events) do
             if e[1] == "PLAYER_LOGIN" then cur.st.loggedIn = true end
+            if e[1] == "ADDON_LOADED" then cur.addonDone = true end -- level 7's IsAddOnLoaded: finished as its ADDON_LOADED fires
             local n, err = fire(unpack(e, 1, e.n or #e)) -- exactly the values the game passes: none for VARIABLES_LOADED
             if not n then return false, ("%s handler threw %s"):format(e[1], err) end
+            if e[1] == "ADDON_LOADED" and opts.checkThat == "late" then
+                -- CheckThat loads after the addon. In game it sets its global in its own ADDON_LOADED handler (AceAddon's OnInitialize);
+                -- which frame gets that event first is not measured, so the addon's handlers get it before the global is there.
+                cur.checkThatDone = true
+                n, err = fire("ADDON_LOADED", "CheckThat", ctBindings)
+                if not n then return false, ("ADDON_LOADED handler threw %s"):format(err) end
+                _G.CheckThat = cur.api
+            end
         end
         return true
     end
 
     local clockStart -- GetTime goes on across a reload; a group starts again at 1
+    -- Level 7: the addons C_AddOns answers for. The addon is loading from its first file and loaded once its files and saved
+    -- variables are in, as its ADDON_LOADED fires; CheckThat is loaded before the addon, after it ("late", once its own
+    -- ADDON_LOADED fires) or not installed ("missing"). An offline block's fake CheckThat counts as loaded before the addon.
+    local function addonList()
+        local list = { { name = name, fields = H.tocFields(tocPath) or {}, state = function() return true, cur.addonDone == true end } }
+        if opts.checkThat ~= "missing" and name:lower() ~= "checkthat" then
+            local ctToc = root .. "/CheckThat/CheckThat_" .. (surface and surface.client == "forever" and "Camelot" or "Vanilla") .. ".toc"
+            list[2] = { name = "CheckThat", fields = H.tocFields(ctToc) or {}, state = function()
+                local on = opts.checkThat ~= "late" or cur.checkThatDone == true
+                return on, on
+            end }
+        end
+        return list
+    end
     local function client()
-        local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocInterface(tocPath) or nil, allInsecure = level < 2, loggedIn = not lifecycle,
-            clock = timed and { start = clockStart } or nil, client = surface })
+        local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
+            clock = timed and { start = clockStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real,
+            addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm })
         interface = select(4, _G.GetBuildInfo())
         return st
     end
@@ -403,12 +595,14 @@ function Runner.run(spec, opts)
         if loads > 0 then stopLoad(); restoreGlobals() end
         loads = loads + 1
         local st = client()
-        cur = { st = st, entries = {}, counts = counts, saved = {}, mocks = mocks }
+        cur = { st = st, entries = {}, counts = counts, saved = {}, boxes = {}, mocks = mocks, facts = {}, runErrs = {} }
         plainCreate = _G.CreateFrame
         -- What the shared fake client lacked: a record of the events a frame registered.
+        local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
         local create = _G.CreateFrame
-        _G.CreateFrame = function(...)
-            local f = create(...)
+        local registration -- the event registration methods of a frame, set on each frame CreateFrame makes and on ChatFrame1
+        _G.CreateFrame = function(...) return registration(create(...)) end
+        registration = function(f)
             f.events = {}
             rawset(f, "RegisterEvent", function(self, ev) self.events[ev] = true end)
             if lifecycle then rawset(f, "UnregisterEvent", function(self, ev) self.events[ev] = nil end) end
@@ -417,21 +611,58 @@ function Runner.run(spec, opts)
                     if not events[ev] then error(("Frame:RegisterEvent(): Attempt to register unknown event \"%s\""):format(tostring(ev)), 3) end
                     self.events[ev] = true
                 end
-                rawset(f, "RegisterEvent", function(self, ev) register(self, ev); local u = rawget(self, "units"); if u then u[ev] = nil end end)
+                rawset(f, "RegisterEvent", function(self, ev)
+                    register(self, ev)
+                    local u = rawget(self, "units"); if u then u[ev] = nil end
+                    if unitOrder[self] then unitOrder[self][ev] = nil end
+                end)
                 -- A unit event reaches the frame only for its units: the first value of the event names the unit.
                 rawset(f, "RegisterUnitEvent", function(self, ev, ...)
                     register(self, ev)
-                    local units = {}
-                    for i = 1, select("#", ...) do local u = select(i, ...); if u then units[u] = true end end
+                    local units, order = {}, {}
+                    for i = 1, select("#", ...) do local u = select(i, ...); if u and not units[u] then units[u] = true; order[#order + 1] = u end end
                     if next(units) then local u = rawget(self, "units") or {}; rawset(self, "units", u); u[ev] = units end
+                    unitOrder[self] = unitOrder[self] or {}
+                    unitOrder[self][ev] = order[1] and order or nil
+                end)
+            end
+            if real then -- level 7: the rest of the game's event registration (wiki: Frame:UnregisterAllEvents, RegisterAllEvents, IsEventRegistered)
+                rawset(f, "UnregisterAllEvents", function(self) self.events = {}; rawset(self, "units", nil); unitOrder[self] = nil end)
+                -- After RegisterAllEvents an UnregisterEvent of one event does not stop it (wiki, patch 8.0.1): the flag is apart from the names.
+                rawset(f, "RegisterAllEvents", function(self) self.events[ALL_EVENTS] = true end)
+                -- true and the units RegisterUnitEvent named, in their order; false for an event the frame does not get, and for one
+                -- it gets only through RegisterAllEvents (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1: BAG_UPDATE and PLAYER_LOGIN)
+                rawset(f, "IsEventRegistered", function(self, ev)
+                    if not self.events[ev] then return false end
+                    local order = unitOrder[self] and unitOrder[self][ev]
+                    if order then return true, unpack(order) end
+                    return true
+                end)
+                rawset(f, "UnregisterEvent", function(self, ev)
+                    self.events[ev] = nil
+                    local u = rawget(self, "units"); if u then u[ev] = nil end
+                    if unitOrder[self] then unitOrder[self][ev] = nil end
                 end)
             end
             return f
         end
+        -- Level 7: Blizzard's ChatFrame1 registers the client's chat events, with the same registration methods as an addon's frame.
+        local cf = real and rawget(_G, "ChatFrame1")
+        if type(cf) == "table" and rawget(cf, "_blizzard") then
+            registration(cf)
+            for ev in pairs(events or {}) do if H.isChatEvent(ev, surface and surface.client) then cf.events[ev] = true end end
+        end
         if opts.prepare then opts.prepare(H, st) end
+        if real then -- level 7: item data that comes in fires its events at the addon's frames; the group's uncached items
+            st.fireEvent = function(ev, ...) return fire(ev, ...) end
+            st.items.uncached = groupItems or st.items.uncached
+        end
         oldCT = _G.CheckThat
-        local entries = cur.entries
-        _G.CheckThat = {
+        local entries, facts = cur.entries, cur.facts
+        if opts.checkThat then -- ct test: CheckThat's own API, there before the addon (early), after it (late) or not at all (missing)
+            cur.api = opts.checkThat ~= "missing" and realCheckThat() or nil
+            _G.CheckThat = opts.checkThat == "early" and cur.api or nil
+        else _G.CheckThat = {
             PROTOTYPE = true,
             Entry = function(addon, ename, fn)
                 -- The same rules as CheckThat.Entry in the game (CheckThat/Model/Entries.lua).
@@ -442,8 +673,13 @@ function Runner.run(spec, opts)
                 return true
             end,
             API_VERSION = 2,
-            Report = function(addon, key, value) reports[#reports + 1] = ("[%s] %s=%s"):format(addon, key, tostring(value)); return true end,
-        }
+            Report = function(addon, key, value)
+                local line = ("[%s] %s=%s"):format(addon, key, tostring(value))
+                reports[#reports + 1] = line
+                facts[#facts + 1] = line
+                return true
+            end,
+        } end
         local function assign()
             for n, v in pairs(sv or {}) do rawset(_G, n, savedCopy(v)) end
         end
@@ -451,16 +687,29 @@ function Runner.run(spec, opts)
             for n in pairs(declared) do rawset(_G, n, nil) end
             if meta.savedVariablesFirst then assign() end
         end
-        cur.stopNil = H.recordNilReads({ "@" .. folder .. "/" }, { "/libs/", "/libraries/" })
-        cur.unhide = hideGlobals()
+        local skip = { "/libs/", "/libraries/" }
+        local hooksFile = opts.hooksFile or spec.hooks -- ct test names its test file in opts.hooksFile
+        if type(hooksFile) == "string" then -- a hooks file inside the addon folder is test code: its nil reads are not the addon's
+            local hp = pathJoin(root, hooksFile)
+            if hp:sub(1, #folder + 1) == folder .. "/" then skip[#skip + 1] = "/" .. hp:sub(#folder + 2):lower() end
+        end
+        if type(opts.testDir) == "string" then -- ct test: the addon's whole tests folder (helpers too) is test code
+            local td = pathJoin(root, opts.testDir)
+            if td:sub(1, #folder + 1) == folder .. "/" then skip[#skip + 1] = "/" .. td:sub(#folder + 2):lower() .. "/" end
+        end
+        cur.stopNil = H.recordNilReads({ "@" .. folder .. "/" }, skip)
+        cur.unhide = hideGlobals(hidden)
         local ns = {}
+        cur.ns = ns -- a hook's ctx.ns: the namespace of this load
         local ok, err
         local lok, lerr = xpcall(function()
             if spec.mockAfterLoad then
                 ok, err = runChunks(chunks, name, ns)
-                applyMocks(mocks, counts, cur.saved)
+                applyMocks(mocks, counts, cur.saved, cur.boxes)
+                if real then st.gateItems() end
             else
-                applyMocks(mocks, counts, cur.saved)
+                applyMocks(mocks, counts, cur.saved, cur.boxes)
+                if real then st.gateItems() end -- the uncached item gate goes over the mocks
                 ok, err = runChunks(chunks, name, ns)
             end
             if ok and lifecycle then
@@ -472,13 +721,278 @@ function Runner.run(spec, opts)
         if ok and opts.loaded then -- test code: it runs with the hidden globals back, and its error fails the load
             cur.unhide()
             local cok, cerr = xpcall(function() opts.loaded(ns, st, loads) end, debug.traceback)
-            cur.unhide = hideGlobals()
+            cur.unhide = hideGlobals(hidden)
             if not cok then return false, "opts.loaded failed: " .. tostring(cerr) end
         end
         return ok, err
     end
 
+    -- The hook context (ctx), the first public fake-client API: fields are only added, never removed or changed in meaning.
+    -- A hook is test code, so the globals hidden from addon code are back while it runs.
+    -- While a hook runs the hidden names hold the host's values (lend); the addon's own values, such as an ffi it set, go back after
+    -- it (giveBack). Addon code a hook runs through ctx.fire and ctx.advance gets the addon's values for that time (asAddon).
+    local lent
+    local function lend() lent = {}; for _, n in ipairs(hidden) do lent[n] = rawget(_G, n); rawset(_G, n, host[n]) end end
+    local function giveBack() for _, n in ipairs(hidden) do rawset(_G, n, lent[n]) end; lent = nil end
+    local function asAddon(f, ...)
+        if not lent then return f(...) end -- already addon code: a handler or timer that ctx.fire or ctx.advance runs
+        giveBack()
+        local r = pack(pcall(f, ...))
+        lend()
+        if not r[1] then error(r[2], 0) end
+        return unpack(r, 2, r.n)
+    end
+    local reloadNow -- the game's reload, as a reload step does it; set once chunks is known
+    local function ctxFor(counts, mocks)
+        local function differ(a, b, path, seen)
+            if type(a) ~= type(b) or type(a) ~= "table" then
+                if a ~= b then return path, a, b end
+                return nil
+            end
+            if seen[a] == b then return nil end -- a table that refers back to itself is compared once
+            seen[a] = b
+            for k, v in pairs(b) do local p, x, y = differ(a[k], v, path .. "." .. tostring(k), seen); if p then return p, x, y end end
+            for k, v in pairs(a) do if b[k] == nil then return path .. "." .. tostring(k), v, nil end end
+            return nil
+        end
+        local ctx
+        ctx = {
+            ns = cur.ns, client = surface and surface.client, level = level,
+            fire = function(ev, ...)
+                if events then -- level 4 and up: the same check as an event step
+                    local p = eventProblem(ev, select("#", ...), "ctx.fire")
+                    if p then error(p, 2) end
+                end
+                local n, ferr = asAddon(fire, ev, ...)
+                if not n then error(("%s handler threw %s"):format(tostring(ev), tostring(ferr)), 2) end
+                return n
+            end,
+            -- Level 7: entering combat fires PLAYER_REGEN_DISABLED while InCombatLockdown() is still false, then locks; leaving unlocks,
+            -- then fires PLAYER_REGEN_ENABLED. The state drivers resolve right after the event, in the same call (measured, CTProbe v11,
+            -- Era 1.15.9 and Forever 1.60.1: a [combat] driver changes in the same frame, after the event). No event fires when the
+            -- state does not change. A handler that raises raises here, after the state and the drivers changed. Below level 7 only
+            -- the state changes.
+            combat = function(on)
+                on = on and true or false
+                if not real then return cur.st.setCombat(on) end
+                if on == cur.st.combat then return end
+                local n, ferr
+                if on then
+                    n, ferr = asAddon(fire, "PLAYER_REGEN_DISABLED")
+                    cur.st.setCombat(true)
+                else
+                    cur.st.setCombat(false)
+                    n, ferr = asAddon(fire, "PLAYER_REGEN_ENABLED")
+                end
+                asAddon(cur.st.resolveDrivers)
+                if not n then error(("%s handler threw %s"):format(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED", tostring(ferr)), 2) end
+            end,
+            advance = function(seconds)
+                local ran, werr = asAddon(cur.st.advance, seconds)
+                if werr then error(("a timer callback threw %s"):format(tostring(werr)), 2) end
+                return ran
+            end,
+            mockCalls = function(api) return counts[api] or 0 end,
+            -- #309: replace the answers of a mock while the test runs, with the shapes and allow list of a block's mocks (a rule, a list
+            -- of rules, { recording = ... }). It applies from the next call and keeps the call count; a mock already in place keeps its
+            -- function, so a file-scope capture of it sees the new answers. The new answers stay for the rest of the test or group,
+            -- across a reload. A name not mocked before is mocked from now on: a capture made earlier keeps the old function.
+            mock = function(api, rules)
+                if type(api) ~= "string" or api == "" then error("ctx.mock: the first value is the function's name, such as \"GetMoney\"", 2) end
+                if not Runner.mockable(api, surface, H) then error(("ctx.mock: mock %s is not on the allow list"):format(api), 2) end
+                if surface and not clientHas(api) then error(("ctx.mock: mock %s: the %s client has no such function"):format(api, surface.client), 2) end
+                if type(rules) ~= "table" then error(("ctx.mock: the answers of %s are a table such as { returns = { 1 } }"):format(api), 2) end
+                local function copyRule(r)
+                    if type(r) ~= "table" then error(("ctx.mock: each rule of %s is a table such as { args = { 1 }, returns = { 2 } }"):format(api), 3) end
+                    for k, v in pairs(r) do
+                        if k ~= "args" and k ~= "returns" and k ~= "recording" then error(("ctx.mock: a rule of %s has an unknown key %s (args, returns or recording)"):format(api, tostring(k)), 3) end
+                        if k ~= "recording" and type(v) ~= "table" then error(("ctx.mock: %s of %s is a list"):format(k, api), 3) end
+                    end
+                    return { args = r.args and copyValue(r.args), returns = r.returns and copyValue(r.returns), recording = r.recording }
+                end
+                local copy
+                if rules.args or rules.returns or rules.recording then copy = copyRule(rules)
+                else
+                    copy = {}
+                    for k in pairs(rules) do
+                        if type(k) == "string" then error(("ctx.mock: a rule of %s has an unknown key %s (args, returns or recording)"):format(api, k), 2) end
+                        if type(k) ~= "number" or k < 1 or k > #rules or k % 1 ~= 0 then error(("ctx.mock: the answers of %s are a rule or a list of rules"):format(api), 2) end
+                    end
+                    for i = 1, #rules do copy[i] = copyRule(rules[i]) end
+                end
+                local ferr = fillOne(api, copy)
+                if ferr then error("ctx.mock: " .. ferr, 2) end
+                mocks[api] = copy -- a reload installs the new answers
+                local box = cur.boxes and cur.boxes[api]
+                if box then box.rules = ruleList(copy); return end
+                applyMock(api, copy, counts, cur.saved, cur.boxes)
+                if real then cur.st.gateItems(api) end -- the uncached item gate goes over the new mock
+            end,
+            -- Level 7 (#302): the chat. said() is the lines added to the chat so far (print, DEFAULT_CHAT_FRAME:AddMessage, chat events
+            -- the filters let through), a copy, with colour codes kept. sent() is the SendChatMessage calls, each { message, chatType,
+            -- language, target }. slash("/cmd args") runs the slash command as the chat edit box does (ChatFrameEditBox.lua ParseText,
+            -- era 206-281 / forever 218-293): the command is the text up to the first space, matched in upper case against each
+            -- SLASH_<NAME><n> of SlashCmdList (ChatFrameUtil.ImportListToHash, era 717-736 / forever 809-828), and the handler gets
+            -- the rest without leading and trailing spaces, and ChatFrame1EditBox. It raises when no addon owns the command. Chat types
+            -- (/s), emotes and Blizzard's secure commands are not modeled.
+            said = function()
+                if not real then error("ctx.said needs offline level 7", 2) end
+                local c = {}
+                for i, l in ipairs(cur.st.said) do c[i] = l end
+                return c
+            end,
+            sent = function()
+                if not real then error("ctx.sent needs offline level 7", 2) end
+                local c = {}
+                for i, m in ipairs(cur.st.sent or {}) do c[i] = { message = m.message, chatType = m.chatType, language = m.language, target = m.target } end
+                return c
+            end,
+            slash = function(line)
+                if not real then error("ctx.slash needs offline level 7", 2) end
+                if type(line) ~= "string" then error("ctx.slash: the line is text such as \"/cmd args\"", 2) end
+                local command = line:match("^(/[^%s]+)")
+                if not command then error(("ctx.slash: %q does not start with a slash command"):format(line), 2) end
+                local msg = line:sub(#command + 2):match("^%s*(.-)%s*$")
+                local want, handler = command:upper(), nil
+                local list = rawget(_G, "SlashCmdList")
+                for key, fn in pairs(type(list) == "table" and list or {}) do
+                    local i = 1
+                    while type(key) == "string" do
+                        local tag = rawget(_G, "SLASH_" .. key .. i)
+                        if tag == nil then break end
+                        if type(tag) == "string" and tag:upper() == want and not handler then handler = fn end
+                        i = i + 1
+                    end
+                end
+                if type(handler) ~= "function" then error(("ctx.slash: no addon owns %s (no SLASH_<NAME><n> global names it with a SlashCmdList entry)"):format(command), 2) end
+                local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, handler, msg, rawget(_G, "ChatFrame1EditBox")))
+                if not r[1] then error(("slash command %s threw %s"):format(command, tostring(r[2])), 2) end
+            end,
+            -- Level 7 (#306): presses (true) or lets go (false) shift, ctrl or alt. IsShiftKeyDown and the others answer it,
+            -- MODIFIER_STATE_CHANGED fires with ("LSHIFT", "LCTRL" or "LALT", 1 or 0), two values, and the state drivers resolve right
+            -- after it, in the same call (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1, for Shift: IsShiftKeyDown already
+            -- answers in the handler, and [mod:shift] and [mod:lshift] change in the same frame). Nothing fires when the key is already so.
+            modifier = function(key, down)
+                if not real then error("ctx.modifier needs offline level 7", 2) end
+                local names = { shift = "LSHIFT", ctrl = "LCTRL", alt = "LALT" }
+                if not names[key] then error('ctx.modifier: the key is "shift", "ctrl" or "alt", got ' .. tostring(key), 2) end
+                down = down and true or false
+                if cur.st.mods[key] == down then return end
+                cur.st.setModifier(key, down)
+                local n, ferr = asAddon(fire, "MODIFIER_STATE_CHANGED", names[key], down and 1 or 0)
+                asAddon(cur.st.resolveDrivers)
+                if not n then error(("MODIFIER_STATE_CHANGED handler threw %s"):format(tostring(ferr)), 2) end
+            end,
+            eq = function(got, want, what)
+                if got ~= want then error(("%s: expected %s, got %s"):format(what or "value", tostring(want), tostring(got)), 2) end
+            end,
+            same = function(got, want, what)
+                local p, x, y = differ(got, want, what or "value", {})
+                if p then error(("%s: expected %s, got %s"):format(p, tostring(y), tostring(x)), 2) end
+            end,
+            ok = function(v, what)
+                if not v then error(("%s: expected a true value, got %s"):format(what or "value", tostring(v)), 2) end
+            end,
+            -- fn must raise, with the plain text in its error when text is given. Returns the error.
+            raises = function(fn, text, what)
+                local rok, rerr = pcall(fn)
+                if rok then error(("%s: expected an error, the call returned"):format(what or "raises"), 2) end
+                if text ~= nil and not tostring(rerr):find(tostring(text), 1, true) then
+                    error(("%s: expected an error containing %q, got %q"):format(what or "raises", tostring(text), tostring(rerr)), 2)
+                end
+                return rerr
+            end,
+            -- Calls the entry the addon registered under its name, as addon code, and returns its values; nil when there is none.
+            entry = function(ename, ...)
+                local fn = cur.entries[name] and cur.entries[name][ename]
+                if not fn then return nil end
+                local ic = rawget(_G, "InCombatLockdown")
+                if ic and ic() then error(("entry %s is refused in combat, as a plan's call is"):format(tostring(ename)), 2) end
+                local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, ...)) -- the script-time budget, as for a handler
+                if not r[1] then error(("entry %s threw %s"):format(tostring(ename), tostring(r[2])), 2) end
+                return unpack(r, 2, r.n)
+            end,
+            -- The fact lines Report recorded in this load (with ct test, only while a run is open, as in game).
+            reports = function()
+                local c = {}
+                for i, l in ipairs(cur.facts or {}) do c[i] = l end
+                return c
+            end,
+            -- Opens ("start") or ends ("end") a run of a plan for the addon, as CheckThat does in game: OnRun gets the event, ActiveRun
+            -- answers, Report records. A start while a run is open ends that one first ("replaced").
+            run = function(event, info)
+                if not opts.checkThat then error("ctx.run needs CheckThat's own API, which ct test gives; an offline block has the older fake", 2) end
+                if event ~= "start" and event ~= "end" then error('ctx.run: the event is "start" or "end", got ' .. tostring(event), 2) end
+                if info ~= nil and type(info) ~= "table" then error("ctx.run: info is a table", 2) end
+                info = info or {}
+                local before, reason = openRun, "replaced"
+                if event == "start" then
+                    openRun = { addon = info.addon or name, planTitle = info.plan or "Test plan", planDigest = info.digest or "00000000",
+                        runId = info.runId or "ct-test-1" }
+                else
+                    if not openRun then error("ctx.run: no run is open", 2) end
+                    reason = info.reason or "ended"
+                    if reason ~= "ended" and reason ~= "replaced" and reason ~= "deleted" then
+                        error("ctx.run: the reason is ended, replaced or deleted, got " .. tostring(reason), 2)
+                    end
+                    openRun = nil
+                end
+                local errs = #cur.runErrs
+                if cur.api then
+                    local cok, cerr = asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, cur.runEvents.Changed, before, openRun, reason)
+                    if not cok then error("the addon's OnRun function raised " .. tostring(cerr), 2) end
+                end
+                if #cur.runErrs > errs then error("the addon's OnRun function raised " .. table.concat(cur.runErrs, "; ", errs + 1), 2) end
+            end,
+            -- The game's reload, as a reload step does it (hooks run at level 5 and up): ctx.ns then names the new load's namespace.
+            reload = function(how)
+                if not lent then error("ctx.reload runs from the test or hook itself, not from a handler or timer it fires", 2) end
+                local character
+                if how ~= nil then -- level 7: { character = { name =, realm = } } logs in as that character (realm: the current one)
+                    if type(how) ~= "table" then error("ctx.reload: the option is a table, such as { character = { name = \"Alt\" } }", 2) end
+                    if how.character ~= nil then
+                        if not real then error("ctx.reload with a character needs offline level 7", 2) end
+                        local c = how.character
+                        if type(c) == "table" and c.realm == nil and curChar then c = { name = c.name, realm = curChar.realm } end
+                        local p = charProblem(c, "ctx.reload: character")
+                        if p then error(p, 2) end
+                        character = { name = c.name, realm = c.realm }
+                    end
+                end
+                local rok, rerr = asAddon(reloadNow, mocks, counts, character)
+                if not rok then error("the reload failed: " .. tostring(rerr), 2) end
+                ctx.ns = cur.ns
+                -- An open run sends start again when the addon registers in the new load.
+                if #(cur.runErrs or {}) > 0 then error("the addon's OnRun function raised at the reload: " .. table.concat(cur.runErrs, "; "), 2) end
+            end,
+        }
+        return ctx
+    end
+    local function runHook(name, args, counts, mocks)
+        lend()
+        local r = pack(pcall(hooks[name], ctxFor(counts, mocks), unpack(args, 1, #args)))
+        giveBack()
+        return r
+    end
+
     local chunks, loadErr
+    reloadNow = function(mocks, counts, character)
+        for _, ev in ipairs({ { "PLAYER_LEAVING_WORLD" }, { "ADDONS_UNLOADING", false }, { "PLAYER_LOGOUT" } }) do -- measured order
+            local n, ferr = fire(unpack(ev, 1, #ev))
+            if not n then return false, ("%s handler threw %s"):format(ev[1], ferr) end
+        end
+        clockStart = cur.st.now
+        local saved = {}
+        for n in pairs(declared) do saved[n] = savedCopy(rawget(_G, n)) end
+        if character then -- level 7: the per-character variables go to this character's store, the next character's come back
+            local mine = {}
+            for n in pairs(perChar) do mine[n] = saved[n]; saved[n] = nil end
+            charStore[charKey(curChar)] = mine
+            curChar = character
+            for n, v in pairs(charStore[charKey(curChar)] or {}) do saved[n] = savedCopy(v) end
+        end
+        return load(chunks, mocks, counts, saved, true)
+    end
     if badLevel then
         loadErr = ("offline level %s is not supported (this runner knows 1 to %d)"):format(tostring(spec.level), Runner.LEVEL)
     elseif spec.groups and spec.steps then
@@ -491,6 +1005,10 @@ function Runner.run(spec, opts)
         loadErr = ("%s needs offline level 4"):format(needs4)
     elseif needs5 and level < 5 then
         loadErr = ("%s needs offline level 5"):format(needs5)
+    elseif needs7 and level < 7 then
+        loadErr = ("%s needs offline level 7"):format(needs7)
+    elseif charErr then
+        loadErr = charErr
     elseif eventsErr then
         loadErr = eventsErr
     elseif surfaceErr then
@@ -504,7 +1022,8 @@ function Runner.run(spec, opts)
     elseif absent then
         loadErr = ("mock %s: the %s client has no such function"):format(absent, surface.client)
     else
-        chunks, loadErr = compileToc(Lua51, H, tocPath)
+        loadErr = loadHooks()
+        if not loadErr then chunks, loadErr = compileToc(Lua51, H, tocPath) end
     end
     if not chunks then -- no load: the fake client is still built once, as before, for the caller's prepare
         cur = { st = client() }
@@ -527,8 +1046,24 @@ function Runner.run(spec, opts)
         local counts = {}
         mockCalls[gi] = counts
         clockStart = nil
+        local sv = g.savedVariables or spec.savedVariables
+        if real then -- level 7: each group starts with the block's character and stores, and its uncached item ids
+            local c = spec.character or {}
+            curChar = { name = c.name or "Tester", realm = c.realm or "Realm" }
+            charStore = {}
+            for key, vars in pairs(type(spec.perCharacter) == "table" and spec.perCharacter or {}) do charStore[key] = vars end
+            local mine = charStore[charKey(curChar)]
+            if mine then -- the first character's own store goes over savedVariables
+                local merged = {}
+                for n, v in pairs(sv or {}) do merged[n] = v end
+                for n, v in pairs(mine) do merged[n] = v end
+                sv = merged
+            end
+            groupItems = {}
+            for _, id in ipairs(type(spec.uncachedItems) == "table" and spec.uncachedItems or {}) do groupItems[id] = true end
+        end
         local ok, err = false, loadErr
-        if chunks then ok, err = load(chunks, mocks, counts, g.savedVariables or spec.savedVariables, false) end
+        if chunks then ok, err = load(chunks, mocks, counts, sv, false) end
         if not ok then
             add(0, "load", false, err)
             if not chunks then break end
@@ -573,22 +1108,24 @@ function Runner.run(spec, opts)
                     if werr then add(i, "wait", false, ("a timer callback threw %s"):format(werr))
                     else add(i, "wait", true, ("waited %ss, ran %d timer callback(s)"):format(tostring(step.wait), ran)) end
                 elseif step.reload then
-                    local rok, rerr = true, nil
-                    for _, ev in ipairs({ { "PLAYER_LEAVING_WORLD" }, { "ADDONS_UNLOADING", false }, { "PLAYER_LOGOUT" } }) do -- measured order
-                        local n, ferr = fire(unpack(ev, 1, #ev))
-                        ev = ev[1]
-                        if not n then rok, rerr = false, ("%s handler threw %s"):format(ev, ferr); break end
-                    end
-                    if rok then
-                        clockStart = cur.st.now
-                        local saved = {}
-                        for n in pairs(declared) do saved[n] = savedCopy(rawget(_G, n)) end
-                        rok, rerr = load(chunks, mocks, counts, saved, true)
-                    end
+                    local rok, rerr = reloadNow(mocks, counts)
                     add(i, "reload", rok, rok and "reloaded" or rerr)
                     if not rok then
                         for j = i + 1, #steps do add(j, "skipped", false, "not run: the reload failed") end
                         break
+                    end
+                elseif step.hook ~= nil then
+                    local r = runHook(step.hook, step.args or {}, counts, mocks)
+                    if step.throws ~= nil then
+                        if r[1] then add(i, "hook", false, "expected a throw, got " .. show({ n = r.n - 1, unpack(r, 2, r.n) }))
+                        elseif tostring(r[2]):find(step.throws, 1, true) then add(i, "hook", true, tostring(r[2]))
+                        else add(i, "hook", false, ("threw %q, expected text %q"):format(tostring(r[2]), step.throws)) end
+                    elseif not r[1] then
+                        add(i, "hook", false, "threw " .. tostring(r[2]))
+                    else
+                        local got = { n = r.n - 1, unpack(r, 2, r.n) }
+                        if step.returns == nil or sameList(got, step.returns) then add(i, "hook", true, "returned " .. show(got))
+                        else add(i, "hook", false, ("returned %s, expected %s"):format(show(got), show(step.returns))) end
                     end
                 elseif step.tooltip then
                     local t, lines = step.tooltip, H.tooltipLines(rawget(_G, "GameTooltip"))
@@ -618,7 +1155,7 @@ function Runner.run(spec, opts)
                         else add(i, "tooltip", false, ("no line %s %q; the lines are %s"):format(t.equals ~= nil and "equals" or "contains", t.equals or t.contains, show(shown))) end
                     end
                 else
-                    add(i, "unknown", false, "step has no call, event, mockCalls, wait, tooltip or reload")
+                    add(i, "unknown", false, "step has no call, event, mockCalls, wait, tooltip, hook or reload")
                 end
             end
             end, tostring)

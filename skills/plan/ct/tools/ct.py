@@ -312,8 +312,115 @@ def expand_cases(plan):
 # checks). Revision 1 is the plan format as of 0.21.0. Each addition to the plan format raises both and adds a rule here: (revision, what, test),
 # where test(plan) is true when the plan uses the addition. compile writes "needs" from the rules, so an older CheckThat refuses the plan
 # with "needs a newer CheckThat" instead of skipping a check it does not know.
-PLAN_REV = 2
-PLAN_NEEDS = [(2, "commands", lambda p: "commands" in p)]
+def _uses_within(plan):
+    """True when a log-sequence item of the plan gives within, the plan format addition of revision 3."""
+    for sec in plan.get("sections") or []:
+        for st in sec.get("steps") or []:
+            for a in st.get("assertions") or []:
+                if isinstance(a, dict) and a.get("kind") == "log-sequence":
+                    for m in a.get("sequence") or []:
+                        if isinstance(m, dict) and "within" in m:
+                            return True
+    return False
+
+
+def _uses_new_probes(plan):
+    """True when a state check of the plan reads money, bag-free-slots, item-count or frame-text, the probes of revision 3 (#67)."""
+    for sec in plan.get("sections") or []:
+        for st in sec.get("steps") or []:
+            for a in st.get("assertions") or []:
+                if isinstance(a, dict) and a.get("kind") == "state" and a.get("probe") in ("money", "bag-free-slots", "item-count", "frame-text"):
+                    return True
+    return False
+
+
+def _assertions(plan):
+    for sec in plan.get("sections") or []:
+        for st in sec.get("steps") or []:
+            for a in st.get("assertions") or []:
+                if isinstance(a, dict):
+                    yield st, a
+
+
+def _uses_rev4_probes(plan):
+    """True when a state check of the plan reads bind-location or in-combat, the probes of revision 4 (#67)."""
+    return any(a.get("kind") == "state" and a.get("probe") in ("bind-location", "in-combat") for _, a in _assertions(plan))
+
+
+def _uses_player_call(plan):
+    """True when a step that is not auto names a call, which revision 4 allows (#225)."""
+    return any(isinstance(st, dict) and "call" in st and st.get("auto") is not True
+               for sec in plan.get("sections") or [] for st in sec.get("steps") or [])
+
+
+def _uses_capture(plan):
+    """True when a check of the plan captures a value for a later step (#225)."""
+    return any("capture" in a for _, a in _assertions(plan))
+
+
+PLAN_REV = 4
+PLAN_NEEDS = [(2, "commands", lambda p: "commands" in p), (3, "within", _uses_within), (3, "the money, bag-free-slots, item-count or frame-text probe", _uses_new_probes),
+              (4, "the bind-location or in-combat probe", _uses_rev4_probes), (4, "a call on a step that is not auto", _uses_player_call),
+              (4, "capture", _uses_capture)]
+
+# Values carried from one step to a later one (#225): the same rules as checkCaptures in CheckThat/Model/Plan.lua.
+CAPTURE_NAME, CAPTURE_MAX, CAPTURE_LEN = re.compile(r"[A-Za-z][A-Za-z0-9_]*"), 32, 80   # CAPTURE_LEN: Plan.CAPTURE_LEN, the longest kept value
+PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_]+)\}")
+
+def capture_texts(a):
+    """Each text of a check that may read a capture as {name}: equals, contains, pattern (also of sequence items) and a value."""
+    boxes = [a] + [m for m in (a.get("sequence") or []) if isinstance(m, dict)]
+    for b in boxes:
+        for k in ("equals", "contains", "pattern"):
+            if isinstance(b.get(k), str):
+                yield b[k]
+    v = a.get("value")
+    for x in (v if isinstance(v, list) else [v]):
+        if isinstance(x, str):
+            yield x
+
+def plan_captures(plan):
+    """The set of names the plan's checks capture."""
+    return {a["capture"] for _, a in _assertions(plan) if isinstance(a.get("capture"), str)}
+
+def check_captures(plan, errs):
+    """A capture is a name on a log check with a pattern, named once, and only a later step reads it."""
+    at, steps = {}, [st for sec in plan.get("sections") or [] for st in sec.get("steps") or []]
+    for i, st in enumerate(steps):
+        for a in st.get("assertions") or []:
+            if "capture" not in a:
+                continue
+            c = a["capture"]
+            if not (isinstance(c, str) and len(c) <= CAPTURE_MAX and CAPTURE_NAME.fullmatch(c)):
+                errs.append("%s: capture must be a name: a letter, then letters, digits or _, at most %d" % (st["id"], CAPTURE_MAX))
+            if a.get("kind") != "log" or not isinstance(a.get("pattern"), str) or a.get("absent") or "count" in a:
+                errs.append("%s: capture needs a log check with a pattern, not absent and with no count" % st["id"])
+            if isinstance(c, str):
+                if c in at:
+                    errs.append("%s: capture %s is named twice in the plan" % (st["id"], c))
+                else:
+                    at[c] = i
+    if not at:
+        return
+    def longest(p):
+        """How long a pattern can get once each {name} the plan captures holds its longest value, escaped (two characters each)."""
+        return len(p) - sum(len(m.group(0)) - 2 * CAPTURE_LEN for m in PLACEHOLDER.finditer(p) if m.group(1) in at)
+    for st in steps:
+        for a in st.get("assertions") or []:
+            pats = [a["pattern"]] if isinstance(a.get("pattern"), str) else []
+            pats += [m["pattern"] for m in (a.get("sequence") or []) if isinstance(m, dict) and isinstance(m.get("pattern"), str)]
+            if a.get("op") == "matches" and isinstance(a.get("value"), str):
+                pats.append(a["value"])
+            if any(longest(p) > PATTERN_MAX for p in pats):
+                errs.append("%s: a pattern with a captured value can be longer than %d characters once filled (each value can take %d escaped): use contains or equals, or a shorter pattern" % (st["id"], PATTERN_MAX, 2 * CAPTURE_LEN))
+    for i, st in enumerate(steps):
+        said = set()
+        for a in st.get("assertions") or []:
+            for text in capture_texts(a):
+                for name in PLACEHOLDER.findall(text):
+                    if name in at and at[name] >= i and name not in said:
+                        said.add(name)
+                        errs.append("%s: reads {%s} before a step captures it: capture it in an earlier step" % (st["id"], name))
 
 def plan_needs(plan):
     """(revision, what): the highest revision the plan's keys need, and the addition that needs it (None for revision 1)."""
@@ -443,16 +550,22 @@ def validate(plan, requirements=None):
                     errs.append("%s: unknown log source %s" % (sid, a["source"]))
                 if a["kind"] in ("fact", "state"):
                     check_op(a, sid, errs)
+                if a["kind"] == "state" and a.get("probe") == "item-count" and not is_num(a.get("id")):
+                    errs.append("%s: item-count needs an id, a number" % sid)  # the schema holds id and bag to their types
                 if a["kind"] in ("fact", "log"):
                     check_count(a, sid, errs)
                     c = a.get("count") or {}
                 if a["kind"] == "log":
                     check_matcher(a, sid, "log assertion", errs)
-                for m in a.get("sequence", []) if a["kind"] == "log-sequence" else []:
+                for i, m in enumerate(a.get("sequence", []) if a["kind"] == "log-sequence" else []):
                     check_matcher(m, sid, "sequence item", errs)
+                    if isinstance(m, dict) and "within" in m and i == 0:
+                        # The schema types within as a whole number, 1 to 600; a position in the sequence is not its job.
+                        errs.append("%s: the first sequence item has no earlier line, so within does not apply" % sid)
                 own = "[ct] step %s " % sid   # the game judges a result before it writes this line
                 if a["kind"] == "log" and (own in a.get("contains", "") or a.get("equals", "").startswith(own)):
                     errs.append("%s: asserts its own result line (%s...); the game judges the result before it writes the line, so check it on a later step with scope run" % (sid, own))
+    check_captures(plan, errs)
     block = plan.get("offline") or {}
     if block.get("predicts"):
         have = offline_step_ids(block)
@@ -1105,6 +1218,13 @@ def default_addons():
     return os.path.dirname(ROOT) if os.path.exists(os.path.join(ROOT, ".git")) else os.path.dirname(os.getcwd())
 
 
+def write_out(path, text):
+    """Write text to a file the user named with -o or --out, creating the folders above it."""
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
 def run_luajit(cmd, cwd=None, timeout=None):
     try:
         return subprocess.run(["luajit"] + cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout)
@@ -1222,7 +1342,7 @@ def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform
     else:
         lines.append("  Python packages: PyYAML and jsonschema found")
     lj = which("luajit")
-    lines.append("  luajit: %s" % lj if lj else "  luajit: not found. replay, replay-flow, offline, drift and coverage --harness need it. Install it with: %s" % luajit_hint(platform, which))
+    lines.append("  luajit: %s" % lj if lj else "  luajit: not found. replay, replay-flow, offline, drift, test and coverage --harness need it. Install it with: %s" % luajit_hint(platform, which))
     return lines
 
 
@@ -1313,6 +1433,15 @@ def asserted_lines(plan):
     lines ([ct] ...) are skipped; a fact is the addon's own when it names another addon than CheckThat."""
     out = []
     logs = plan.get("logs") or {}
+    names = plan_captures(plan)
+    def unfilled(text, pattern=False):
+        """A text with a capture's {name} in it: the value is the addon's own at run time, so look for the longest literal part (#225)."""
+        if not names or not PLACEHOLDER.search(text):
+            return text
+        if pattern:
+            return PLACEHOLDER.sub(lambda m: "." if m.group(1) in names else m.group(0), text)
+        parts = re.split(r"\{(?:%s)\}" % "|".join(map(re.escape, sorted(names))), text)
+        return max((p.strip() for p in parts), key=len)
     for sec in merge_sections(plan).get("sections", []):
         for st in sec.get("steps", []):
             for a in st.get("assertions") or []:
@@ -1321,7 +1450,7 @@ def asserted_lines(plan):
                 own = (logs.get(a.get("source")) or {}).get("global") == "CheckThatDB"
                 items = (a.get("sequence") or [a]) if a.get("kind") in ("log", "log-sequence") else []
                 for it in items:
-                    text = it.get("equals") or it.get("contains") or (literal_run(it["pattern"]) if it.get("pattern") else "")
+                    text = unfilled(it.get("equals") or it.get("contains") or "") or (literal_run(unfilled(it["pattern"], True)) if it.get("pattern") else "")
                     if text.startswith("[ct] ") and own:
                         continue
                     out.append((st["id"], a.get("label") or text, text))
@@ -1482,9 +1611,10 @@ def nil_read_report(interface, names, manifests, build=None):
 
 
 OFFLINE_LEVEL_WARNING = ("warning: the offline block has no level, so it runs at level 1 (interface 11507, issecurevariable false). "
-                         "Add level: 6 for the newer answers: the client's real build and secure names, its own functions and "
+                         "Add level: 7 for the newer answers: the client's real build and secure names, its own functions and "
                          "frame methods, the game's load order (saved variables, login events, reload), its event list, "
-                         "timers on a virtual clock (wait steps), and the taint of game globals.")
+                         "timers on a virtual clock (wait steps), the taint of game globals, and frames that answer as the "
+                         "game's do (getters, OnUpdate, combat events, addon metadata).")
 
 
 def offline_plan(plan, addons, requirements=None, info=None, client=None):
@@ -1507,7 +1637,7 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None):
     if client:
         toc_name = (block.get("tocs") or {}).get(client)
         if not toc_name:
-            raise ValueError("the offline block has no tocs.%s: add it, or run without --client" % client)
+            raise ValueError("the offline block has no tocs.%s. Its offline.toc is %s: run without --client to use it, or add tocs.%s: %s under offline.tocs" % (client, block["toc"], client, block["toc"]))
     toc = os.path.realpath(os.path.join(root, toc_name))
     if os.path.commonpath([root, toc]) != root:
         raise ValueError("toc %s leaves the addons folder %s" % (toc_name, addons))
@@ -1517,6 +1647,11 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None):
         if os.path.commonpath([root, rec]) != root:
             raise ValueError("recordings %s leaves the addons folder %s" % (block["recordings"], addons))
         spec["recordings"] = rec
+    if block.get("hooks"):   # the addon's own Lua hooks file (#273), held inside the addons folder like the toc
+        hooks = os.path.realpath(os.path.join(root, block["hooks"]))
+        if os.path.commonpath([root, hooks]) != root:
+            raise ValueError("hooks %s leaves the addons folder %s" % (block["hooks"], addons))
+        spec["hooks"] = hooks
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "spec.json")
         with open(path, "w", encoding="utf-8") as f:
@@ -1545,6 +1680,138 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None):
     if not res["ok"] and not any(i["result"] == "fail" for i in items):
         items.append({"step": "offline.0", "label": "run", "result": "fail", "why": "a step produced no result"})
     return items
+
+
+def toc_interfaces(path):
+    """The ## Interface: numbers of a TOC file (a comma list gives several), or [] when it names none."""
+    with open(path, encoding="utf-8-sig", errors="replace") as f:
+        for line in f:
+            m = re.match(r"##\s*Interface\s*:\s*(.*)", line)
+            if m:
+                return [int(n) for n in re.findall(r"\d+", m.group(1))]
+    return []
+
+# The TOC suffixes each modelled client reads first (CheckThat ships _Vanilla and _Camelot).
+TOC_SUFFIXES = {"era": ("vanilla", "classic"), "forever": ("camelot",)}
+TEST_TIMEOUT = 300   # seconds for one test file on one client: a test that never ends fails instead of hanging ct test
+
+def toc_client(n):
+    """The client the fake client models for an interface number: Era 10000-15999, Forever 16000-19999, otherwise None."""
+    return "era" if 10000 <= n < 16000 else "forever" if 16000 <= n < 20000 else None
+
+def addon_tocs(folder):
+    """{client: {"toc", "interface", "addon"}} for the TOCs in an addon folder. The interface decides the client; a comma list counts
+    for each number. The addon's name is the folder's when a TOC is named after it, else the name all TOC names share (a checkout's
+    folder may differ). When TOCs compete for a client, a suffix the client reads (_Vanilla, _Camelot) wins, then any suffix, then the
+    plain name, then name order. Raises ValueError when the TOC names share no addon name."""
+    tocs = [n for n in sorted(os.listdir(folder)) if n.lower().endswith(".toc") and os.path.isfile(os.path.join(folder, n))]
+    stems = [n[:-4] for n in tocs]
+    if not stems:
+        return {}
+    def fits(name):
+        return all(s.lower() == name.lower() or (s.lower().startswith(name.lower()) and s[len(name)] in "_-") for s in stems)
+    base = os.path.basename(os.path.normpath(folder))
+    name = base if fits(base) else os.path.commonprefix(stems).rstrip("_-")
+    if not name or not fits(name):
+        raise ValueError("the TOC files in %s (%s) share no addon name: name them after the addon, such as MyAddon_Vanilla.toc" % (folder, ", ".join(tocs)))
+    out = {}
+    for toc, stem in zip(tocs, stems):
+        suffix = stem[len(name) + 1:].lower()
+        for n in toc_interfaces(os.path.join(folder, toc)):
+            cl = toc_client(n)
+            if not cl:
+                continue
+            rank = 2 if suffix in TOC_SUFFIXES[cl] else 1 if suffix else 0
+            if cl not in out or rank > out[cl][0]:
+                out[cl] = (rank, {"toc": os.path.join(folder, toc), "interface": n, "addon": name})
+    return {cl: v for cl, (_, v) in out.items()}
+
+# A file that names ct.test (as a word: not subject.test) is a ct test file; any other test file is for another runner.
+CT_TEST_NAMED = re.compile(r"(?<![\w.])ct\.test\b")
+
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None):
+    """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
+    its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
+    "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files]}. Raises ValueError for a folder that
+    cannot be tested."""
+    if not os.path.exists(os.path.join(ROOT, "tools", "addon_test.lua")):
+        raise ValueError("test needs tools/addon_test.lua (missing): reinstall the tools")
+    folder = os.path.realpath(folder)
+    if not os.path.isdir(folder):
+        raise ValueError("%s is not a folder" % folder)
+    tocs = addon_tocs(folder)
+    if not tocs:
+        raise ValueError("%s has no .toc file with an ## Interface: line for Era (10000-15999) or Forever (16000-19999): run ct test in the addon's folder, or name it" % folder)
+    if client:
+        if client not in tocs:
+            raise ValueError("%s has no TOC for %s (its TOCs are for %s)" % (folder, client, ", ".join(sorted(tocs))))
+        tocs = {client: tocs[client]}
+    if tests:   # a repo that keeps its tests outside the folder it ships
+        tests_dir = os.path.realpath(tests)
+        if not os.path.isdir(tests_dir):
+            raise ValueError("%s is not a folder" % tests)
+    else:
+        tests_dir = os.path.join(folder, "tests")
+    # test_x.lua or x_test.lua. A file that never names ct.test belongs to another runner (such as the addon's own harness): it is skipped.
+    pat = glob.escape(tests_dir)
+    named = sorted(p for p in set(glob.glob(os.path.join(pat, "test_*.lua")) + glob.glob(os.path.join(pat, "*_test.lua"))) if os.path.isfile(p))
+    files, skipped = [], []
+    for path in named:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                (files if CT_TEST_NAMED.search(f.read()) else skipped).append(path)
+        except OSError as e:
+            raise ValueError("cannot read %s: %s" % (path, e))
+    if not files:
+        where = tests_dir if tests else os.path.join(folder, "tests")
+        if skipped:
+            raise ValueError("%s has %d test file(s), and none calls ct.test: they are for another runner. Put ct tests in their own files (docs/addon-tests.md)" % (where, len(skipped)))
+        raise ValueError("%s has no test_*.lua or *_test.lua: write one (docs/addon-tests.md)" % where)
+    if recordings:
+        recordings = os.path.realpath(recordings)
+    def shown(p):   # inside the addon folder: from it; elsewhere: from the current folder, or whole when that is another drive
+        try:
+            return os.path.relpath(p, folder if p.startswith(folder + os.sep) else os.getcwd())
+        except ValueError:
+            return p
+    results, outputs, nil_reads, left = [], {}, {}, 0
+    with tempfile.TemporaryDirectory() as d:
+        job, out = os.path.join(d, "job.json"), os.path.join(d, "result.json")
+        for cl in ("era", "forever"):
+            if cl not in tocs:
+                continue
+            names, interface = set(), None
+            for path in files:
+                t = tocs[cl]
+                with open(job, "w", encoding="utf-8") as f:
+                    json.dump({k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
+                                                 "testDir": tests_dir, "name": name, "recordings": recordings}.items() if v}, f)
+                if os.path.exists(out):
+                    os.remove(out)
+                rel = shown(path)
+                try:
+                    r = run_luajit([os.path.join(ROOT, "tools", "addon_test.lua"), job], folder, TEST_TIMEOUT)
+                    printed = (r.stdout or "") + (r.stderr or "")
+                except subprocess.TimeoutExpired as e:
+                    r, printed = None, e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+                try:
+                    with open(out, encoding="utf-8") as f:
+                        res = json.load(f)
+                except (OSError, ValueError):
+                    why = "ran longer than %d seconds, so it was stopped" % TEST_TIMEOUT if r is None else "the runner wrote no result"
+                    res, printed = {"error": why, "tests": []}, printed
+                if printed.strip():
+                    outputs[(cl, rel)] = printed
+                if res.get("error"):
+                    results.append({"client": cl, "file": rel, "name": None, "ok": False, "detail": res["error"]})
+                for t in res.get("tests") or []:
+                    results.append({"client": cl, "file": rel, "name": t["name"], "ok": bool(t.get("ok")), "detail": t.get("detail") or ""})
+                left += res.get("leftOut") or 0
+                names.update(res.get("nilReads") or [])
+                interface = interface or res.get("interface")
+            if interface:   # no test reached a load: no report to give
+                nil_reads[cl] = (interface, names)
+    return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "clients": [c for c in ("era", "forever") if c in tocs]}
 
 
 FLAVOR = {"classic-era": "era", "forever-camelot": "forever"}
@@ -2085,8 +2352,62 @@ def probe_recordings(sv_path):
     build = ".".join(str(x) for x in values[:2])
     return client, {"format": RECORDING_FORMAT, "rev": RECORDING_REV, "client": client, "build": build, "calls": calls}, skipped
 
+def recording_shape(call):
+    """What a recording entry says about a call: its arguments, how many values it returned, which of them were nil and the type of
+    each other one. Two entries with the same shape describe the same call; their values may still differ."""
+    return (call.get("args"), call.get("n"), sorted(call.get("nils") or []), [_rtype(v) for v in call.get("returns") or []])
+
+def bundled_recording(client):
+    """The calls of tools/recordings/<client>.json, or {} when these tools carry no recording for that client."""
+    path = os.path.join(ROOT, "tools", "recordings", client + ".json")
+    if not os.path.isfile(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return json.load(f).get("calls") or {}
+
+def contribution(client, rec):
+    """(slice, lines) for a maintainer's review of a run: the recorded calls the bundled recording lacks or holds in another shape, and
+    that fit signatures.json. A call that is already there is named, and so is one that does not fit its signature: that one needs a
+    look at the signature before it can go in, so it stays out. The slice holds the calls alone, with the client and build of the run, and never `GetBuildInfo`, which the build line
+    carries already."""
+    sigs, structures = load_signatures(True)
+    bundled = bundled_recording(client)
+    take, lines = {}, []
+    for label, call in sorted(rec["calls"].items()):
+        if call.get("api") == "GetBuildInfo":   # the client detector, not a call a plan mocks: the slice names the build instead
+            continue
+        problems = signature_problems(client, label, call, sigs, structures)
+        if problems:
+            lines.append(("differs from signature", label, problems[0]))
+            continue
+        was = bundled.get(label)
+        if was is None:
+            take[label] = call; lines.append(("new", label, ""))
+        elif recording_shape(was) != recording_shape(call):
+            take[label] = call; lines.append(("changes", label, "the bundled entry has another shape"))
+        else:
+            lines.append(("already recorded", label, ""))
+    return {"client": client, "build": rec["build"], "calls": take}, lines
+
+def cmd_contribute(client, rec, skipped):
+    """Print what a run offers the bundled recordings between markers, as a pull request body (docs/harvesting.md). Writes no file."""
+    part, lines = contribution(client, rec)
+    print("contribute: %d calls for %s (build %s), %d to send" % (len(rec["calls"]), client, rec["build"], len(part["calls"])))
+    for kind, label, why in lines:
+        print("  %-22s %s%s" % (kind, label, ": " + why if why else ""))
+    for label, why in skipped:
+        print("  left out               %s: %s" % (label, why))
+    if not part["calls"]:
+        print("contribute: nothing new: every call this run recorded is in tools/recordings/%s.json already" % client)
+        return 0
+    print("contribute: paste what is between the markers into a pull request against tools/recordings/%s.json, after the checklist in docs/harvesting.md" % client)
+    print("---8<--- contribute:%s" % client)
+    print(json.dumps(part, indent=1, sort_keys=True))
+    print("---8<---")
+    return 0
+
 def cmd_recordings(a):
-    if not a.out and not os.path.exists(os.path.join(ROOT, ".git")):   # an installed copy: an update replaces it, recordings and all
+    if not a.out and not a.contribute and not os.path.exists(os.path.join(ROOT, ".git")):   # an installed copy: an update replaces it, recordings and all
         print("error: these tools are an installed copy, which an update replaces: pass -o with a folder in your addon's repository "
               "(for example -o MyAddon/recordings) and name it in the plan's offline.recordings", file=sys.stderr)
         return 2
@@ -2094,6 +2415,8 @@ def cmd_recordings(a):
         client, rec, skipped = probe_recordings(a.src)
     except (OSError, ValueError) as e:
         print("error: %s" % e, file=sys.stderr); return 2
+    if a.contribute:   # a review of what this run offers the bundled recordings: nothing is written
+        return cmd_contribute(client, rec, skipped)
     out = a.out or os.path.join(ROOT, "tools", "recordings")
     os.makedirs(out, exist_ok=True)
     path = os.path.join(out, client + ".json")
@@ -2331,7 +2654,14 @@ def doctor_report(src=None, wow=None, env=None, want=(WATCH, ())):
     return lines, found
 
 
+def tools_ready(which=shutil.which, find_spec=importlib.util.find_spec):
+    """True when Python has PyYAML and jsonschema and LuaJIT is on the PATH."""
+    return all(find_spec(m) is not None for m in ("yaml", "jsonschema")) and bool(which("luajit"))
+
 def cmd_doctor(a):
+    if getattr(a, "tools", False):   # the tools section alone: saved variables play no part in the answer
+        print("\n".join(tools_lines()))
+        return 0 if tools_ready() else 1
     plan = getattr(a, "plan", None)
     lines, found = doctor_report(getattr(a, "src", None), getattr(a, "wow", None), want=sv_wanted(load_yaml(plan)) if plan else (WATCH, ()))
     print("\n".join(lines + [""] + tools_lines()))
@@ -2359,7 +2689,60 @@ def census_manifest(rec):
             "widgets": {k: sorted(v) for k, v in dict_of(rec.get("widgets")).items() if isinstance(v, list)},
             "unavailable": sorted(rec["unavailable"]) if isinstance(rec.get("unavailable"), list) else [],
             "truncated": sorted(x for x in rec["truncated"] if isinstance(x, str)) if isinstance(rec.get("truncated"), list) else [],
-            **({"unfiltered": True} if rec.get("unfiltered") else {})}
+            **({"unfiltered": True} if rec.get("unfiltered") else {}), **census_rev2(rec, own)}
+
+CENSUS_SEP, CENSUS_END = "\x1f", "\x1e"   # Census.SEP and Census.END: a packed list is "name" SEP "value" END for each entry
+
+def census_unpack(chunks):
+    """{name: value} from a packed census list (strings, templates): a list of saved strings."""
+    out = {}
+    for c in chunks if isinstance(chunks, list) else []:
+        if not isinstance(c, str):
+            continue
+        for entry in c.split(CENSUS_END):
+            if CENSUS_SEP in entry:
+                name, value = entry.split(CENSUS_SEP, 1)
+                out[name] = value
+    return out
+
+def census_frame(text):
+    """{kind, protected?, keys?} from one saved frame entry: "<kind>[,protected][;key,key...]", or "forbidden"."""
+    if not isinstance(text, str):
+        return None
+    if text == "forbidden":
+        return {"forbidden": True}
+    head, _, keys = text.partition(";")
+    kind, _, flag = head.partition(",")
+    f = {"kind": kind}
+    if flag == "protected":
+        f["protected"] = True
+    if keys:
+        f["keys"] = keys.split(",")
+    return f
+
+def census_rev2(rec, own):
+    """The rev 2 keys of a census record (Census.lua), decoded, for the manifest. Empty for an older record."""
+    if not isinstance(rec.get("rev"), (int, float)) or rec["rev"] < 2:
+        return {}
+    def dict_of(v):
+        return v if isinstance(v, dict) else {}
+    scalar = lambda v: isinstance(v, (int, float, bool, str))
+    def maps(v, ok):   # {table or path: {key: value}}, the keys and values of each kept as they are
+        return {k: {kk: vv for kk, vv in dict_of(m).items() if ok(vv)} for k, m in dict_of(v).items() if not own(k.split(".")[0])}
+    frames = {k: census_frame(v) for k, v in dict_of(rec.get("frames")).items() if not own(k)}
+    return {"rev": 2, "locale": rec.get("locale"),
+            "values": {k: v for k, v in dict_of(rec.get("values")).items() if isinstance(v, (int, float, bool)) and not own(k)},
+            "strings": {k: v for k, v in census_unpack(rec.get("strings")).items() if not own(k)},
+            "enums": maps(rec.get("enums"), lambda v: isinstance(v, (int, float))),
+            "keyed": maps(rec.get("keyed"), lambda v: isinstance(v, str)),
+            "fields": maps(rec.get("fields"), scalar),
+            "nested": maps(rec.get("nested"), lambda v: isinstance(v, str)),
+            "insecureMembers": {k: v for k, v in dict_of(rec.get("insecureMembers")).items() if isinstance(v, str)},
+            "proxies": sorted(x for x in rec.get("proxies") or [] if isinstance(x, str)) if isinstance(rec.get("proxies"), list) else [],
+            "frames": {k: v for k, v in frames.items() if v},
+            "scripts": {k: list(v) for k, v in dict_of(rec.get("scripts")).items() if isinstance(v, list)},
+            "templates": census_unpack(rec.get("templates")),
+            "skipped": sorted(x for x in rec.get("skipped") or [] if isinstance(x, str)) if isinstance(rec.get("skipped"), list) else []}
 
 def census_records(files):
     """{build: record} from the CheckThat saved-variables files, each holding one census (the newest of its client).
@@ -2417,6 +2800,13 @@ def census_diff(old_path, new_path):
             d.update({"member %s.%s" % (t, k): v for k, v in members.items()})
         for w, methods in (m.get("widgets") or {}).items():
             d.update({"method %s:%s" % (w, k): "function" for k in methods})
+        # rev 2 manifests: values, strings and enum values compare by value; frames by kind; templates by type.
+        d.update({"value %s" % k: repr(v) for k, v in (m.get("values") or {}).items()})
+        d.update({"string %s" % k: repr(v) for k, v in (m.get("strings") or {}).items()})
+        for e, vals in (m.get("enums") or {}).items():
+            d.update({"enum %s.%s" % (e, k): repr(v) for k, v in vals.items()})
+        d.update({"frame %s" % k: (f or {}).get("kind", "forbidden" if (f or {}).get("forbidden") else "?") for k, f in (m.get("frames") or {}).items()})
+        d.update({"template %s" % k: v or "-" for k, v in (m.get("templates") or {}).items()})
         return d
     a, b = names(old), names(new)
     lines = ["+ %s (%s)" % (k, b[k]) for k in sorted(b.keys() - a.keys())]
@@ -3019,7 +3409,7 @@ JSON_FORMAT = 1
 # maintainer tools: their help says the output may change.
 # from-md, sv2json and drift are stable because the shipped skills run them.
 STABLE_COMMANDS = ("validate", "compile", "coverage", "replay", "offline", "replay-flow", "lines", "decode", "from-md", "sv2json",
-                   "collect", "doctor", "drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings")
+                   "collect", "doctor", "drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test")
 MAINTAINER_COMMANDS = ("census",)
 MAINTAINER_NOTE = "maintainer tool, output may change: "
 
@@ -3605,6 +3995,15 @@ def load_env(paths=None):
                     os.environ.setdefault(key, os.path.expanduser(val))
 
 
+def installed_dest_warning(a):
+    """A warning when a command uses the default evidence folder of an installed bundle, which an update replaces; else None."""
+    uses = {"collect", "status", "report", "import-results", "show", "browse", "diff", "trend", "drift"}
+    if not (a.cmd in uses or (a.cmd == "replay" and a.run) or (a.cmd == "coverage" and a.evidence)):
+        return None
+    if getattr(a, "dest", None) != os.path.join(ROOT, "evidence") or os.path.exists(os.path.join(ROOT, ".git")):
+        return None
+    return "warning: these tools are an installed copy, and an update replaces its evidence folder (%s). Pass --dest with a folder of your own to keep the evidence" % a.dest
+
 def main(argv=None):
     for st in (sys.stdout, sys.stderr):   # a Windows console may use a legacy code page
         if hasattr(st, "reconfigure"):
@@ -3614,8 +4013,8 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     specs_help = "folder of the addon's openspec specs that covers names are checked against (default: the nearest openspec/specs above the plan)"
     toc_help = "the addon's folder (the one with its TOC): warn when the version step accepts an older build than its ## Version:. Without it the plan's offline.toc is read when that file exists"
-    p = sub.add_parser("validate"); p.add_argument("plan"); p.add_argument("--specs", help=specs_help); p.add_argument("--addon-src", dest="addon_src", help=toc_help)
-    p = sub.add_parser("compile"); p.add_argument("plan"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--addon-src", dest="addon_src", help=toc_help)
+    p = sub.add_parser("validate", help="check a plan file against the plan format and print its section and step counts"); p.add_argument("plan"); p.add_argument("--specs", help=specs_help); p.add_argument("--addon-src", dest="addon_src", help=toc_help)
+    p = sub.add_parser("compile", help="turn a plan file into the !CT1! string the game imports (to stdout, or to -o)"); p.add_argument("plan"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--addon-src", dest="addon_src", help=toc_help)
     p = sub.add_parser("coverage", help="list the addon's slash subcommands, settings and spec requirements that the plans cover or leave unused (reads the addon's Lua source)"); p.add_argument("plans", nargs="+")
     p.add_argument("--addon-src", dest="addon_src", required=True, help="the addon's folder (the one with its TOC): Slash*.lua gives the subcommands, its option tables the setting keys")
     p.add_argument("--specs", help="requirements: folder of the addon's openspec specs (default: openspec/specs next to the addon folder, when it exists)")
@@ -3627,21 +4026,22 @@ def main(argv=None):
     p = sub.add_parser("offline", help="run a plan's offline block (mocks, entry calls, fake events) in the fake client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts; the plan's toc is read from inside it (default: the folder above this repository, or above the current folder when ct.py runs from an installed skill)"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--build", help="split the nil-read report with the census of this build (tests/manifests/*.json); needed when the interface matches several builds"); p.add_argument("--client", choices=("era", "forever", "both"), help="run the block with the TOC of offline.tocs for that client; both runs it twice and prefixes each case with its client. Without it the block runs once with offline.toc, as before")
     p = sub.add_parser("replay-flow", help="play a plan's steps in the fake client and report plan mistakes (needs luajit). Log lines the plan expects are written by the replay: it checks the plan, not the addon"); p.add_argument("plan"); p.add_argument("--hooks", help="Lua hooks file for steps that need more than a Pass (see docs/authoring-plans.md)"); p.add_argument("--specs", help=specs_help)
     p = sub.add_parser("lines", help="check that each log line and fact key a plan asserts appears in the addon's Lua source"); p.add_argument("plan"); p.add_argument("--addon-src", dest="addon_src", required=True, help="the addon's folder (the one with its TOC)"); p.add_argument("--strict", action="store_true", help="exit 1 when a line is missing")
-    p = sub.add_parser("decode"); p.add_argument("string_or_file")
-    p = sub.add_parser("from-md"); p.add_argument("md"); p.add_argument("--addon", required=True, help="the addon's folder name; the log sources of %s are filled in, any other addon's are left for you to write" % ", ".join(sorted(LOGS))); p.add_argument("-o", required=True)
-    p = sub.add_parser("sv2json"); p.add_argument("file")
-    p = sub.add_parser("collect"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; collects _classic_era_ and _forever_ (WTF and Screenshots)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
+    p = sub.add_parser("decode", help="print the JSON inside a !CT1! plan or run string, or a file that holds one"); p.add_argument("string_or_file")
+    p = sub.add_parser("from-md", help="convert a Markdown test plan into a draft plan file to review"); p.add_argument("md"); p.add_argument("--addon", required=True, help="the addon's folder name; the log sources of %s are filled in, any other addon's are left for you to write" % ", ".join(sorted(LOGS))); p.add_argument("-o", required=True)
+    p = sub.add_parser("sv2json", help="print a saved-variables .lua file as JSON"); p.add_argument("file")
+    p = sub.add_parser("collect", help="copy the saved variables (and screenshots) the game wrote into the evidence folder"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; collects _classic_era_ and _forever_ (WTF and Screenshots)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
     p.add_argument("--shots", default=os.environ.get("CT_SHOTS"), help="folder with game screenshots (default: Screenshots next to --src, if it exists)")
     p.add_argument("--plan", help="plan file: collect the saved variables it reads (logs.*.global, its addon) and CheckThat's own, not the default four addons")
     p.add_argument("--shot-slack", dest="shot_slack", type=float, default=2, help="seconds a screenshot may lie outside an attempt's window and still match it (default 2)")
     p.add_argument("--verbose", action="store_true", help="name each screenshot that matched no attempt, with the nearest step and the gap in seconds")
     p.add_argument("--all-shots", dest="all_shots", action="store_true", help="copy screenshots that matched no attempt to runs/<id>/unassigned-shots/ of the nearest run")
     p = sub.add_parser("setup", help="create the per-user Python environment with the tools' requirements (PyYAML, jsonschema) that the ct launcher and the skills use; needs Python 3 with venv and network access once")
-    p = sub.add_parser("doctor", help="say where collect looks for saved variables, what it finds, the file times and the likely reason for a miss (reads folder listings only)"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder"); p.add_argument("--plan", help="look for the files collect --plan would copy")
-    p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/authoring-plans.md, Record your own calls)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)")
+    p = sub.add_parser("doctor", help="say where collect looks for saved variables, what it finds, the file times and the likely reason for a miss (reads folder listings only)"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder"); p.add_argument("--plan", help="look for the files collect --plan would copy"); p.add_argument("--tools", action="store_true", help="check only Python, its packages and LuaJIT (exit 0 when ready); saved variables are not read")
+    p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/authoring-plans.md, Record your own calls)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
+    p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships")
     p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
-    p = sub.add_parser("report"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--expect-version", dest="expect_version", help="warn about a run that tested another version of the addon (default: the ## Version: of the TOC from --addon-src or the --plan file's offline.toc)"); p.add_argument("--addon-src", dest="addon_src", help="the addon's folder (the one with its TOC): its ## Version: is the expected version when --expect-version is not given"); p.add_argument("--plan", dest="plan_file", help="warn about a run made from another version of this plan file")
+    p = sub.add_parser("report", help="summarize the collected runs: pass, fail and unverified steps (md, json or junit)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--expect-version", dest="expect_version", help="warn about a run that tested another version of the addon (default: the ## Version: of the TOC from --addon-src or the --plan file's offline.toc)"); p.add_argument("--addon-src", dest="addon_src", help="the addon's folder (the one with its TOC): its ## Version: is the expected version when --expect-version is not given"); p.add_argument("--plan", dest="plan_file", help="warn about a run made from another version of this plan file")
     p.add_argument("--format", choices=("md", "json", "junit"), default="md", help="md also writes REPORT.md; json and junit go to stdout (or --out)")
     p.add_argument("--strict", action="store_true", help="exit 1 when any step failed or is unverified, there are no runs, or a revision could not be read")
     p.add_argument("--lines", action="store_true", help="put the log lines that decided each check (and values the checks saw) in json and junit; they can hold private data")
@@ -3652,13 +4052,16 @@ def main(argv=None):
     p = sub.add_parser("browse", help="open the read-only evidence viewer (needs a terminal and Textual: requirements-tui.txt)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
     p = sub.add_parser("status", help="check what the evidence folder holds: readable revisions, conflicts, sizes"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--json", action="store_true")
     p.add_argument("--watch", action="store_true", help="print status again every --interval seconds until Ctrl-C"); p.add_argument("--interval", type=float, default=5)
-    p = sub.add_parser("import-results"); p.add_argument("string_or_file"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
+    p = sub.add_parser("import-results", help="add the run record from a /ct export string (or a file that holds one) to the evidence folder"); p.add_argument("string_or_file"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
     p = sub.add_parser("diff", help="compare two finished runs step by step: regressed, fixed, newly-unverified, still-failing, not-comparable, added, removed"); p.add_argument("a", help="run id (or part of it) to compare from"); p.add_argument("b", help="run id (or part of it) to compare to"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
     p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--strict", action="store_true", help="exit 1 when a step regressed"); p.add_argument("--include-open", dest="include_open", action="store_true", help="allow a run that has not ended")
     p = sub.add_parser("trend", help="one row for each step, one column for each finished run of a plan, with flaky steps marked"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--addon"); p.add_argument("--title", help="plan title")
     p.add_argument("--by", choices=("client", "character", "build", "version", "target"), help="name each column by this value of its run (version is the CheckThat version that wrote it, target is the version of the addon under test)"); p.add_argument("--last", type=int, help="only the newest N runs of each plan")
     p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--include-open", dest="include_open", action="store_true", help="add runs that have not ended")
     a = ap.parse_args(argv)
+    w = installed_dest_warning(a)
+    if w:
+        print(w, file=sys.stderr)
 
     if a.cmd == "setup":
         return cmd_setup()
@@ -3712,7 +4115,7 @@ def main(argv=None):
             print("error: the compiled plan is %d characters; the game imports at most %d. Split it into a plan set, or shorten its text" % (len(s), MAX_ENCODED), file=sys.stderr)
             return 1
         if a.o:
-            open(a.o, "w", encoding="utf-8").write(s + "\n")
+            write_out(a.o, s + "\n")
         else:
             print(s)
         return 0
@@ -3735,7 +4138,7 @@ def main(argv=None):
         print("replay: %d passed, %d failed, %d not judged offline" % (n("pass"), n("fail"), n("skipped")), file=sys.stderr)
         xml = replay_junit(plan, items)
         if a.o:
-            open(a.o, "w", encoding="utf-8").write(xml)
+            write_out(a.o, xml)
         else:
             print(xml, end="")
         return 1 if n("fail") else 0
@@ -3785,9 +4188,39 @@ def main(argv=None):
         print(report, end="", file=sys.stderr)
         xml = replay_junit(plan, items, props, report)
         if a.o:
-            open(a.o, "w", encoding="utf-8").write(xml)
+            write_out(a.o, xml)
         else:
             print(xml, end="")
+        return 1 if bad else 0
+    if a.cmd == "test":
+        try:
+            got = addon_tests(a.folder, None if a.client == "both" else a.client, a.name, a.recordings, a.tests)
+        except ValueError as e:
+            print("error:", e, file=sys.stderr); return 2
+        res = got["results"]
+        if not any(r["name"] for r in res) and all(r["ok"] for r in res):
+            ran = " or ".join(got["clients"])
+            if got["leftOut"]:
+                print("error: no test runs on %s: every test%s has clients without it" % (ran, " that matches %r" % a.name if a.name else ""), file=sys.stderr); return 2
+            if a.name:
+                print("error: no test matches %r" % a.name, file=sys.stderr); return 2
+        for i, r in enumerate(res):
+            what = "%s  %s" % (r["file"], r["name"]) if r["name"] else r["file"]
+            print("%-5s %-8s %s%s" % ("ok" if r["ok"] else "FAIL", r["client"], what, "" if r["ok"] else ": " + r["detail"]))
+            key = (r["client"], r["file"])
+            if key in got["outputs"] and (i + 1 == len(res) or (res[i + 1]["client"], res[i + 1]["file"]) != key):   # what the file wrote, after its lines
+                for line in got["outputs"][key].rstrip("\n").split("\n"):
+                    print("      | " + line)
+        manifests = census_manifests()
+        for cl in ("era", "forever"):
+            if cl in got["nilReads"]:
+                interface, names = got["nilReads"][cl]
+                rep, _ = nil_read_report(interface, names, manifests)
+                print("%s: %s" % (cl, rep), end="")
+        if got["skipped"]:
+            print("skipped %d file(s) that do not call ct.test: %s" % (len(got["skipped"]), ", ".join(got["skipped"][:5]) + (", ..." if len(got["skipped"]) > 5 else "")))
+        bad = sum(not r["ok"] for r in res)
+        print("test: %d passed, %d failed" % (len(res) - bad, bad))
         return 1 if bad else 0
     if a.cmd == "decode":
         s = a.string_or_file
@@ -3798,6 +4231,7 @@ def main(argv=None):
     if a.cmd == "from-md":
         import yaml
         plan = nativize(from_md(a.md, a.addon))
+        os.makedirs(os.path.dirname(os.path.abspath(a.o)), exist_ok=True)
         with open(a.o, "w", encoding="utf-8") as f:
             f.write("# Draft converted from %s. Review assertions, then promote diagnostic ones.\n" % os.path.basename(a.md))
             yaml.safe_dump(plan, f, sort_keys=False, allow_unicode=True, width=100)
@@ -3876,7 +4310,7 @@ def main(argv=None):
         else:
             txt = (report_json if a.format == "json" else report_junit)(runs, a.dest, a.stacks, a.lines)
         if a.out and a.format != "md":
-            open(a.out, "w", encoding="utf-8").write(txt)
+            write_out(a.out, txt)
         else:
             print(txt)
         if a.strict and skipped:
