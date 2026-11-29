@@ -1,4 +1,5 @@
 import asyncio, json, os, shutil, sys, tempfile, unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ct, ct_tui
@@ -202,7 +203,7 @@ class Logic(unittest.TestCase):
 
     def test_browse_is_the_same_viewer_and_refuses_without_a_terminal(self):
         import io, contextlib
-        with contextlib.redirect_stderr(io.StringIO()):
+        with mock.patch("sys.stdin.isatty", return_value=False), mock.patch("sys.stdout.isatty", return_value=False), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(ct.main(["browse", "--dest", self.d]), 2)
 
     def test_without_a_terminal_it_prints_the_cli_commands_and_does_not_load_textual(self):
@@ -210,7 +211,7 @@ class Logic(unittest.TestCase):
         saved = sys.modules.get("textual", "absent"); sys.modules["textual"] = None   # an import of it would fail
         err = io.StringIO()
         try:
-            with contextlib.redirect_stderr(err):
+            with mock.patch("sys.stdin.isatty", return_value=False), mock.patch("sys.stdout.isatty", return_value=False), contextlib.redirect_stderr(err):
                 code = ct_tui.main(["--dest", self.d])
         finally:
             if saved == "absent":
@@ -218,6 +219,13 @@ class Logic(unittest.TestCase):
             else:
                 sys.modules["textual"] = saved
         self.assertEqual(code, 2); self.assertIn("needs a terminal", err.getvalue()); self.assertIn("status --dest", err.getvalue()); self.assertIn("report --failed-only", err.getvalue())
+
+    def test_with_a_terminal_but_without_textual_it_prints_the_install_command(self):
+        import io, contextlib
+        err = io.StringIO()
+        with mock.patch("sys.stdin.isatty", return_value=True), mock.patch("sys.stdout.isatty", return_value=True), mock.patch.dict(sys.modules, {"textual": None}), contextlib.redirect_stderr(err):
+            code = ct_tui.main(["--dest", self.d])
+        self.assertEqual(code, 2); self.assertIn("needs Textual", err.getvalue()); self.assertIn("requirements-tui.txt", err.getvalue())
 
 
 @unittest.skipUnless(HAVE_TEXTUAL, "Textual (and Rich) is not installed")
