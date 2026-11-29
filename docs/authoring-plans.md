@@ -285,7 +285,14 @@ To verify that your addon's Lua source actually contains every asserted log line
 ct lines plans/myaddon.yaml --addon-src MyAddon --strict
 ```
 
-`ct lines` matches literal strings, tagged lines, runtime-concatenated lines (longest literal run of 8+ characters), and `string.format` strings across placeholders (when at least 8 characters and half the line come from the format string), across `equals`, `contains`, and plain parts of `pattern`. Without `--strict`, it prints missing lines and exits `0`; with `--strict`, any miss exits `1`.
+`ct lines` matches literal strings, tagged lines, runtime-concatenated lines (longest literal run of 8+ characters), and `string.format` strings across placeholders, across `equals`, `contains`, and plain parts of `pattern`. A format string proves a line in one of two ways:
+
+- At least 8 characters, and half the line, come from the format string's own text.
+- Every character is proven: at least 3 come from the format string's own text, and each `%s` or `%q` prints a whole string quoted in the same file. `Log("popup: %s", kind)` with `answer("cancel")` in that file proves `popup: cancel`. A value from another file, a number, `tostring(...)` or a trailing comment proves nothing, and neither does a line made from a format such as `"%s %s"`.
+
+`ct lines` cannot tell which value reaches which placeholder, so a quoted value proves any `%s` of its file. For a pattern, it checks only the longest literal run (#344). Without `--strict`, it prints missing lines and exits `0`; with `--strict`, any miss exits `1`.
+
+Assert a line from its start, not a fragment of its end. `pattern: '^items: vendor .* %-> flagged$'` matches only the line you mean; `contains: '-> flagged'` also matches any other line that ends that way, such as a debug probe's.
 
 ## Check a plan against saved variables
 
