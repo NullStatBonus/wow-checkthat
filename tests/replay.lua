@@ -10,7 +10,23 @@
 -- hooks.action[stepId]  = function(R) ... end            does what the step asks instead of the default; R.App, R.ns,
 --                                                        R.feed(step), R.press(verdict) and R.step are available
 -- hooks.revisits[stepId] = true                          the card shows this step again on purpose, and its text covers it
+--
+-- A step whose absence or upper-count check reads a log with a cap warns "fragile log window" (#260) when its window was
+-- not exact, or was exact only because the log held fewer lines than its cap with less than Replay.margin(cap) to spare.
+-- In the game the addon writes more lines than the replay does, so such a check can turn unverified there.
 local Replay = {}
+
+-- Lines a capped log must have to spare before a window that is exact only below the cap counts as safe: a tenth of the
+-- cap, and at least 10 lines.
+Replay.MARGIN = 10
+function Replay.margin(cap) return math.max(Replay.MARGIN, math.ceil(cap / 10)) end
+
+-- A check the boundary decides: an absence, or a count with an upper bound, read from the attempt's or the run's position.
+local function boundaryCheck(a)
+    if a.kind ~= "log" or a.diagnostic or a.scope == "session" then return false end
+    local c = type(a.count) == "table" and a.count or nil
+    return a.absent or (c ~= nil and (c.exactly ~= nil or c.max ~= nil))
+end
 
 local function tocVersion(path)
     local f = io.open(path); if not f then return "0.0.0" end
@@ -127,6 +143,48 @@ function Replay.run(ns, planString, opts)
     local run = App.Start(opts.addon or imported.addon or "CheckThat")
     if not run then ns.Run.Unmet = realUnmet; problem("the run did not start"); return out end
     db.log.enabled = true
+
+    -- Watch every log window the judge takes. The snapshot it starts from is in the open attempt of one step; that names the
+    -- step and the position key, and so the checks that read it.
+    local realNewLines, fragile, fragileOrder = ns.Evidence.NewLines, {}, {}
+    local function noteWindow(snapshot, current, cap, times, lines, exact)
+        for _, id in ipairs(run.order) do
+            local rec = run.steps[id]
+            local att = rec and rec.attempts[#rec.attempts]
+            for key, snap in pairs(att and att.snapshots or {}) do
+                if snap == snapshot then
+                    local _, wctx = App.Current()
+                    local st = ns.Run.stepOf(wctx, id)
+                    local label
+                    for _, a in ipairs(st and st.assertions or {}) do
+                        if boundaryCheck(a) and ns.Evidence.PosKey(a) == key then label = label or a.label end
+                    end
+                    if not label or fragile[id .. "\0" .. key] then return end
+                    local why
+                    if exact == false then
+                        why = "the window was not exact"
+                    else
+                        local _, bare = realNewLines(snapshot, current, nil, times)
+                        local spare = cap - #current
+                        if not bare and spare < Replay.margin(cap) then
+                            why = ("the window was exact only because the log held %d of its %d lines, %d to spare (margin %d)"):format(#current, cap, spare, Replay.margin(cap))
+                        end
+                    end
+                    if why then
+                        fragile[id .. "\0" .. key] = true
+                        fragileOrder[#fragileOrder + 1] = ("%s: fragile log window (%s) for the check \"%s\": %s. An extra line in the game can leave it unverified"):format(id, key, tostring(label), why)
+                    end
+                    return
+                end
+            end
+        end
+    end
+    ns.Evidence.NewLines = function(snapshot, current, cap, times)
+        local lines, exact, first = realNewLines(snapshot, current, cap, times)
+        cap = tonumber(cap)
+        if lines and snapshot and cap then noteWindow(snapshot, current, cap, times, lines, exact) end
+        return lines, exact, first
+    end
 
     local R = { App = App, ns = ns, env = env } -- env: the fake game, for a hook that writes a log line itself
     local _, ctx0 = App.Current()
@@ -260,6 +318,8 @@ function Replay.run(ns, planString, opts)
         ::continue::
     end
     ns.Run.Unmet = realUnmet
+    ns.Evidence.NewLines = realNewLines
+    for _, w in ipairs(fragileOrder) do warn(w) end
 
     if #assumed > 0 then
         out.warnings[#out.warnings + 1] = "evidence assumed: the replay made up the lines and facts that " .. #assumed .. " check(s) look for in the plan's own log source. It proves the plan flow, not that the addon writes them"
