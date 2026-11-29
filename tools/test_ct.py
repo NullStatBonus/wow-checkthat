@@ -990,8 +990,35 @@ class AddonTests(unittest.TestCase):
         self.assertIn("FAIL  forever  tests/test_a_raises.lua: the test file raised", out); self.assertIn("setup broke", out)
         self.assertIn("tests/test_b_empty.lua: the test file registers no test (ct.test)", out)
         self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character or perCharacter)", out)
-        self.assertIn('checkThat is "early", "late" or "missing", got sometimes', out)
+        self.assertIn('checkThat is "early", "late", "missing" or { api = n }, got sometimes', out)
         self.assertIn("test: 10 passed, 4 failed", out, "the other files still ran")
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_check_that_api_n_leaves_out_the_newer_functions(self):
+        # #339: an addon tests its guard for a function an older CheckThat lacks. The fixture asks for OnRun before it hooks in,
+        # and calls Commands without a guard, so api 2 finds it "too old" and api 3 shows the missing guard.
+        body = '''local ct = ...
+ct.test("api 2", { checkThat = { api = 2 } }, function(ctx)
+    ctx.eq(CheckThat.API_VERSION, 2, "API_VERSION"); ctx.ok(CheckThat.Entry and CheckThat.Report, "Entry and Report")
+    ctx.eq(CheckThat.OnRun, nil, "OnRun"); ctx.eq(CheckThat.ActiveRun, nil, "ActiveRun"); ctx.eq(CheckThat.Commands, nil, "Commands")
+    ctx.eq(ctx.ns.ct.api, "too old", "the addon's own check")
+end)
+ct.test("api 3", { checkThat = { api = 3 } }, function(ctx) end)
+ct.test("api 4", { checkThat = { api = 4 } }, function(ctx)
+    ctx.eq(CheckThat.API_VERSION, 4, "API_VERSION"); ctx.eq(ctx.ns.ct.commands, true, "Commands")
+end)
+ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) end)
+'''
+        code, out, _ = self.run_test(self.folder({"tests/test_api.lua": body}), "--client", "era", "--name", "api")
+        self.assertEqual(code, 1, out)
+        self.assertIn("ok    era      tests/test_api.lua  api 2", out)
+        self.assertIn("ok    era      tests/test_api.lua  api 4", out)
+        self.assertRegex(out, r"FAIL  era      tests/test_api.lua  api 3: .*Commands", "the unguarded Commands call fails at api 3")
+        self.assertIn("checkThat = { api = 99 }: CheckThat's API goes up to 4", out)
+        bad = 'local ct = ...\nct.test("x", { checkThat = { api = 0 } }, function() end)\nct.test("y", { checkThat = { level = 3 } }, function() end)\n'
+        code, out, _ = self.run_test(self.folder({"tests/test_bad.lua": bad}), "--client", "era", "--name", "x")
+        self.assertEqual(code, 1, out)
+        self.assertIn("checkThat = { api = n } takes only api, a whole number from 1", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_the_level_7_options_reach_the_fake_client(self):
@@ -1208,6 +1235,18 @@ class OfflineBlock(unittest.TestCase):
             self.run_plan(lambda o: o.update(toc="../../../../../../etc/hosts"))
         with self.assertRaises(ValueError):
             self.run_plan(lambda o: o.update(toc="/etc/hosts"))
+
+    def test_a_toc_that_is_not_there_is_named_before_the_run(self):
+        # #338: without the check the runner loads no TOC and blames the saved variables.
+        addons = os.path.dirname(os.path.dirname(self.PLAN))
+        with self.assertRaises(ValueError) as e:
+            self.run_plan(lambda o: o.update(toc="other-folder/MyAddon/MyAddon_Vanilla.toc"))
+        self.assertIn("offline.toc other-folder/MyAddon/MyAddon_Vanilla.toc was not found under --addons " + addons, str(e.exception))
+        self.assertNotIn("savedVariables", str(e.exception))
+        p = self.plan(lambda o: o.update(level=7, tocs={"era": o["toc"], "forever": "other-folder/MyAddon/MyAddon_Camelot.toc"}))
+        with self.assertRaises(ValueError) as e:
+            ct.offline_plan(p, addons, client="forever")
+        self.assertIn("offline.tocs.forever other-folder/MyAddon/MyAddon_Camelot.toc was not found", str(e.exception))
 
     def test_each_action_takes_only_its_own_fields(self):
         ev = lambda o: o["steps"].append({"event": {"name": "MERCHANT_SHOW"}, "throws": "x"})
@@ -1827,8 +1866,10 @@ class AgentContract(unittest.TestCase):
             self.assertEqual(got.get(k), v, f"agent-integration.md {k}")
         self.assertEqual(int(want["plan_revision"]), max(rev for rev, _, _ in ct.PLAN_NEEDS), "Plan.REV and PLAN_NEEDS")
         functions = set(re.findall(r"^        (\w+) = function", api_body, re.M))
-        listed = set(re.findall(r"^\| \d+ \| `(\w+)\(", doc, re.M))
-        self.assertEqual(listed, functions, "the Public API table lists every function of CheckThat")
+        since = {name: int(n) for n, name in re.findall(r"^\| (\d+) \| `(\w+)\(", doc, re.M)}
+        self.assertEqual(set(since), functions, "the Public API table lists every function of CheckThat")
+        runner = dict((k, int(v)) for k, v in re.findall(r"(\w+) = (\d+)", re.search(r"^Runner\.API_SINCE = \{(.*?)\}", self.read("tools/entry_runner.lua"), re.M).group(1)))
+        self.assertEqual(runner, since, "Runner.API_SINCE (ct test's checkThat = { api = n }) and the table's Since api column")
         rows = set(re.findall(r"^\| (\w+ [\d-]+) \|", doc, re.M))
         for kind, key in (("api", "api"), ("plan", "plan_revision"), ("ctx", "ctx_api")):
             for n in range(1, int(want[key]) + 1):
