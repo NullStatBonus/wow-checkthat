@@ -170,6 +170,15 @@ class Logic(unittest.TestCase):
         plain = ct_tui.detail_text("R-h", r, "a")
         self.assertIn('check 1 (required, fail): absent: contains "FAILED"', plain); self.assertIn("line 2: [kt] FAILED [x] one", plain)
 
+    def test_a_run_scoped_check_says_so_and_marks_no_excerpt_line_and_unchecked_lines_show(self):
+        o = {"result": "fail", "rule": "absent: a line", "kind": "log", "source": "debug", "since": "run", "window": 5, "matched": 1, "unchecked": 3,
+             "hits": [{"n": 1, "line": "one"}]}
+        rec = {"verdict": "fail", "attempts": [at(1, "fail", outcomes=[o], excerpt={"debug": ["one", "two"]})]}
+        shown = ct_tui.render_plain(ct_tui.detail_render(ct_tui.detail_data("R-s", run("R-s", {"a": rec}, 8000), "a")))
+        self.assertIn("debug, since the run started", shown)
+        self.assertIn("3 not checked (they took too long)", shown)
+        self.assertIn("  1   one", shown); self.assertNotIn("  1 ▶ one", shown)
+
     def test_a_run_saved_before_categories_excerpts_and_check_detail_still_shows_everywhere(self):
         legacy = {"runId": "Old-1", "planTitle": "old", "addon": "KeepThat", "revision": 4, "started": 1000, "order": ["a", "b", "c"],
                   "steps": {"a": {"verdict": "fail", "attempts": [{"n": 1, "verdict": "fail", "note": "broke", "outcomes": [{"result": "fail"}, {"result": "unverified", "why": "no matching log line"}]}]},

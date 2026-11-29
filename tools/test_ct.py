@@ -66,6 +66,9 @@ class Validate(unittest.TestCase):
         self.assertTrue(any(grow in e for e in errors(cap, {"kind": "log", "source": "debug", "pattern": "^{npc} and {npc}$"})))
         self.assertTrue(any(grow in e for e in errors(cap, {"kind": "fact", "source": "debug", "addon": "A", "key": "k", "op": "matches", "value": "{npc}{npc}"})))
         self.assertEqual(errors(cap, {"kind": "log", "source": "debug", "contains": "{npc} and {npc}"}), [])
+        wide = 197 - 2 * ct.CAPTURE_LEN   # 200 characters once filled, but each é is two bytes, as the game counts (#347)
+        self.assertTrue(any(grow in e for e in errors(cap, {"kind": "log", "source": "debug", "pattern": "^" + "é" * wide + " {npc}$"})))
+        self.assertEqual(errors(cap, {"kind": "log", "source": "debug", "pattern": "^" + "e" * wide + " {npc}$"}), [], "200 bytes is the limit, not over it")
         plan_lua = Path(ROOT, "CheckThat", "Model", "Plan.lua").read_text(encoding="utf-8")
         self.assertEqual(ct.CAPTURE_LEN, int(re.search(r"Plan\.CAPTURE_LEN = (\d+)", plan_lua).group(1)))
 
@@ -1165,6 +1168,17 @@ class NativeText(unittest.TestCase):
         self.assertEqual(st["cleanup"], "Type |cff99ccff/kt reset|r.", "from-md converts it")
         self.assertEqual(ct.cleanup_warnings(p), [])
 
+    def test_markdown_in_a_category_title_or_intro_is_rejected_and_converted(self):
+        p = cats()
+        p["categories"][0]["title"] = "The `bank`"
+        p["categories"][1]["intro"] = "Open the **bank**."
+        self.assertEqual([k for b, k, _ in ct.display_fields(p) if b in p["categories"]], ["title", "title", "intro"])
+        self.assertTrue(any(e.startswith("markdown in category one title") for e in ct.validate(p)), ct.validate(p))
+        ct.nativize(p)
+        self.assertEqual(p["categories"][0]["title"], "The bank", "a title is plain text")
+        self.assertEqual(p["categories"][1]["intro"], "Open the |cffffd100bank|r.")
+        self.assertEqual(ct.validate(p), [])
+
     def test_shipped_plans_have_no_markdown(self):
         import glob
         for path in glob.glob(os.path.join(ROOT, "plans", "**", "*.yaml"), recursive=True) + [os.path.join(ROOT, "tests", "fixtures", "keepthat.yaml")]:
@@ -2074,6 +2088,18 @@ class PlanSkill(unittest.TestCase):
         self.assertIn("errors, since the run started", "\n".join(ct.check_lines({"outcomes": [o]})))
         self.assertIn("errors, whole log", "\n".join(ct.check_lines({"outcomes": [dict(o, since=None, scope="session")]})))
         self.assertFalse(ct.outcome_ok(dict(o, since="forever")))
+        at = {"outcomes": [dict(o, hits=[{"n": 1, "line": "boom"}])], "excerpt": {"errors": ["boom", "two"]}}
+        shown = "\n".join(ct.attempt_lines(at, [], {}, {}, set()))
+        self.assertIn("      boom", shown); self.assertNotIn("    > boom", shown, "a run-scoped hit counts from the run start, not the excerpt")
+
+    def test_unchecked_lines_are_kept_validated_and_shown(self):
+        o = {"result": "unverified", "rule": 'absent: pattern "x+y+"', "source": "debug", "scope": "attempt", "window": 9, "matched": 0, "unchecked": 2}
+        self.assertTrue(ct.outcome_ok(o))
+        for bad in ("bad", 0, True, 1.5):
+            self.assertFalse(ct.outcome_ok(dict(o, unchecked=bad)), bad)
+        self.assertEqual(ct.outcome_view(1, o)["unchecked"], 2)
+        self.assertIn("2 not checked (they took too long)", "\n".join(ct.check_lines({"outcomes": [o]})))
+        self.assertNotIn("not checked", "\n".join(ct.check_lines({"outcomes": [dict(o, unchecked=None)]})))
 
     def test_first_step_without_a_version_check_warns(self):
         p = good()
@@ -5273,6 +5299,14 @@ class Results(unittest.TestCase):
         self.assertEqual(cases["c"].find("failure").get("type"), "unverified")
         self.assertEqual(cases["g"].find("skipped").get("message"), "category not picked")
         self.assertIsNone(cases["d"].find("failure")); self.assertIn("slow", cases["d"].find("system-out").text)
+
+    def test_junit_keeps_the_unchecked_count(self):
+        from xml.etree import ElementTree as ET
+        o = {"result": "unverified", "rule": 'absent: pattern "x"', "shape": 'absent: pattern "…"', "why": "too long", "kind": "log", "source": "debug", "window": 9, "matched": 0, "unchecked": 2}
+        run = self.run_with({"a": {"verdict": "unverified", "attempts": [{"n": 1, "verdict": "unverified", "outcomes": [o]}]}})
+        case = next(c for c in ET.fromstring(ct.report_junit(run)).iter("testcase") if c.get("name") == "a")
+        self.assertIn("2 not checked (they took too long)", case.find("failure").text)
+        self.assertEqual(json.loads(ct.report_json(run))["runs"][0]["steps"][0]["checks"][0]["outcomes"][0]["unchecked"], 2)
 
     def test_json_totals_and_ok(self):
         d = json.loads(ct.report_json(self.run_with(self.steps())))

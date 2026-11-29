@@ -76,7 +76,8 @@ OPERATORS = [
     ("cmp", re.compile(r"(?<![=~<>-])(<=|>=|<|>)(?![=<>])"), _swap({"<=": ">", ">=": "<", "<": ">=", ">": "<="})),
     ("andor", re.compile(r"\b(and|or)\b"), _swap({"and": "or", "or": "and"})),
     ("bool", re.compile(r"\b(true|false)\b"), _swap({"true": "false", "false": "true"})),
-    ("register", re.compile(r"^[ \t]*[\w.:]*RegisterEvent\([^()\n]*\)[ \t]*$", re.M), lambda m: re.match(r"[ \t]*", m.group(0)).group(0) + "local _ = nil"),
+    # (?=\r?$): a file with CRLF line endings (a Windows checkout) keeps its \r and still matches
+    ("register", re.compile(r"^[ \t]*[\w.:]*RegisterEvent\([^()\n]*\)[ \t]*(?=\r?$)", re.M), lambda m: re.match(r"[ \t]*", m.group(0)).group(0) + "local _ = nil"),
     ("return-nil", re.compile(r"\breturn\s+(?!nil\b|end\b)([^\n]*?)(?=\s*(?:end\b|else\b|elseif\b|$))", re.M), lambda m: "return nil"),
     ("if-true", re.compile(r"\bif\s+(.+?)\s+then\b"), lambda m: "if true then"),
     ("if-false", re.compile(r"\bif\s+(.+?)\s+then\b"), lambda m: "if false then"),

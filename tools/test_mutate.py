@@ -35,6 +35,7 @@ class Mutate(unittest.TestCase):
         self.assertEqual({m["line"] for m in ms}, {4, 5, 7}, "lines 1 and 2 hold only a comment and a string")
         self.assertIn(("eq", "==", "~="), {(m["op"], m["before"], m["after"]) for m in ms})
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_tested_change_is_killed_and_an_untested_one_survives(self):
         d = self.project()
         code, out, err = self.run_main("--root", d, "--runner", "luajit tests/test_a.lua", "--format", "json", "--jobs", "2")
@@ -47,6 +48,15 @@ class Mutate(unittest.TestCase):
         self.assertNotIn((4, "eq"), left, "the test notices x == 1 turned into x ~= 1")
         self.assertEqual(r["run"], r["killed"] + r["survived"])
 
+    def test_a_file_with_windows_line_endings_gets_every_operator(self):
+        d = self.project()
+        for name in ("A.lua", "B.lua"):   # a Windows checkout writes CRLF
+            p = os.path.join(d, "CheckThat", "Core", name)
+            with open(p, encoding="utf-8") as f: text = f.read()
+            with open(p, "w", encoding="utf-8", newline="\r\n") as f: f.write(text)
+        by = {(m["file"][-5:], m["op"]): m for m in mutate.mutants(d)}
+        self.assertEqual(by[("B.lua", "register")]["after"], "local _ = nil")
+
     def test_each_operator_makes_its_change(self):
         d = self.project()
         by = {(m["file"][-5:], m["op"]): m for m in mutate.mutants(d)}
@@ -56,6 +66,7 @@ class Mutate(unittest.TestCase):
         self.assertIn("return nil", by[("A.lua", "return-nil")]["after"])
         self.assertEqual(by[("A.lua", "bool")]["after"] in ("false", "true"), True)
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_mutant_that_does_not_compile_is_neither_killed_nor_survived(self):
         d = self.project()
         bad = [m for m in mutate.mutants(d, ["CheckThat/Core/B.lua"]) if m["op"] == "return-nil" and m["line"] == 2]
@@ -71,6 +82,7 @@ class Mutate(unittest.TestCase):
         code, out, err = self.run_main("--root", d, "--runner", "no-such-binary-xyz tests/test_a.lua")
         self.assertEqual(code, 2); self.assertIn("cannot run no-such-binary-xyz", err)
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_suite_that_fails_before_any_change_is_an_error(self):
         d = self.project('error("broken from the start")\n')
         code, out, err = self.run_main("--root", d, "--runner", "luajit tests/test_a.lua")

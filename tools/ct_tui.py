@@ -188,15 +188,16 @@ def detail_render(d):
         body.append(t)
         if len(outs) > MAX_CHECK_ROWS:
             body.append(Text("... %d more checks" % (len(outs) - MAX_CHECK_ROWS), style="dim"))
-    marked = {}   # source -> positions of the lines that decided a check (attempt scope: the excerpt starts at the same line 1)
+    marked = {}   # source -> positions of the lines that decided a check (attempt scope only: the excerpt starts at the same line 1)
     for i, o in enumerate(outs, 1):
         if o.get("result") == "pass" or not o.get("rule"):
             continue
         rc = COLORS.get(o.get("result"), "white")
         t = Text(o["rule"], style="bold")
-        bits = [o.get("source") and "%s%s" % (o["source"], ", whole log" if o.get("scope") == "session" else "")]
+        bits = [o.get("source") and o["source"] + ct.check_where(o)]
         if o.get("matched") is not None and o.get("window") is not None:
             bits.append("%d of %d line%s matched" % (o["matched"], o["window"], "" if o["window"] == 1 else "s"))
+        bits.append(ct.unchecked_text(o))
         if o.get("stoppedAt") is not None:
             bits.append("stopped at item %d" % o["stoppedAt"])
         if o.get("trimmed"):
@@ -213,7 +214,7 @@ def detail_render(d):
             if h.get("value") is not None:
                 t.append("   value %s" % h["value"], style="dim")
         body.append(Panel(t, title=Text("check %d - %s%s" % (i, o.get("result"), " (diagnostic)" if o.get("diagnostic") else "")), title_align="left", border_style=rc))
-        if o.get("scope") != "session":
+        if ct.marks_excerpt(o):
             marked.setdefault(o.get("source"), set()).update(h["n"] for h in o.get("hits") or [])
     for src, lines in sorted((at.get("excerpt") or {}).items()):
         txt = Text()

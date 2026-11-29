@@ -403,8 +403,8 @@ def check_captures(plan, errs):
     if not at:
         return
     def longest(p):
-        """How long a pattern can get once each {name} the plan captures holds its longest value, escaped (two characters each)."""
-        return len(p) - sum(len(m.group(0)) - 2 * CAPTURE_LEN for m in PLACEHOLDER.finditer(p) if m.group(1) in at)
+        """How many bytes a pattern can take once each {name} the plan captures holds its longest value, escaped (two bytes each)."""
+        return len(p.encode("utf-8")) - sum(len(m.group(0)) - 2 * CAPTURE_LEN for m in PLACEHOLDER.finditer(p) if m.group(1) in at)   # bytes, as the game counts (#347)
     for st in steps:
         for a in st.get("assertions") or []:
             pats = [a["pattern"]] if isinstance(a.get("pattern"), str) else []
@@ -467,7 +467,8 @@ def validate(plan, requirements=None):
         if key == "cleanup":
             continue  # shown since #247; a plan that validated before keeps validating, cleanup_warnings says it
         if any(isinstance(s, str) and MARKDOWN.search(s) for s in lines_of(box[key])):
-            errs.append("markdown in %s: use native color codes (|cffffd100text|r), not backticks or **" % key)
+            where = "category %s %s" % (box.get("id"), key) if any(box is c for c in plan.get("categories") or []) else key   # as Plan.lua names it
+            errs.append("markdown in %s: use native color codes (|cffffd100text|r), not backticks or **" % where)
             break
     for c in plan.get("commands") or []:
         why = command_problem(c, addon)
@@ -939,6 +940,12 @@ def display_fields(plan):
     for k in ("preamble", "handoff"):
         if k in plan:
             yield plan, k, "rich"
+    for cat in plan.get("categories") or []:
+        if isinstance(cat, dict):
+            if "title" in cat:
+                yield cat, "title", "plain"
+            if "intro" in cat:
+                yield cat, "intro", "rich"
     for sec in plan.get("sections", []):
         yield sec, "title", "plain"
         if "intro" in sec:
@@ -3079,7 +3086,7 @@ def outcome_ok(o):
         return False
     return all(o.get(k) is None or isinstance(o[k], str) for k in CHECK_STRINGS) \
         and all(o.get(k) is None or (isinstance(o[k], int) and not isinstance(o[k], bool) and o[k] >= 0) for k in ("matched", "window")) \
-        and (o.get("stoppedAt") is None or _pos(o.get("stoppedAt")))
+        and (o.get("stoppedAt") is None or _pos(o.get("stoppedAt"))) and (o.get("unchecked") is None or _pos(o.get("unchecked")))
 
 SUPPORTED_MAJOR = 1   # the `ct` of the run record this tool reads (CheckThat/Model/Run.lua Run.MAJOR); a higher one is refused, never guessed at
 
@@ -3231,7 +3238,7 @@ def step_table(r, only=None):
     return ["  ".join(c.ljust(widths[i]) for i, c in enumerate(row[:4])) + ("  " + row[4] if row[4] else "") for row in rows]
 
 
-CHECK_KEYS = ("kind", "scope", "since", "source", "label", "matched", "window", "stoppedAt", "trimmed")
+CHECK_KEYS = ("kind", "scope", "since", "source", "label", "matched", "window", "unchecked", "stoppedAt", "trimmed")
 
 def outcome_view(index, o, lines=False):
     """One check outcome as plain data for other tools. Line text, values and observed state are left out unless lines is set,
@@ -3253,15 +3260,29 @@ def outcome_view(index, o, lines=False):
         v["observed"] = o["observed"]
     return v
 
+def check_where(o):
+    """The words after a check's source that say which lines it read: the whole log, the lines since the run started, or
+    (nothing) the attempt's new lines. The report and ct browse both use it (#348)."""
+    return ", whole log" if o.get("scope") == "session" else ", since the run started" if o.get("since") == "run" else ""
+
+def marks_excerpt(o):
+    """Whether a check's hit positions count from the attempt's first new line, as the excerpt's do."""
+    return o.get("scope") != "session" and o.get("since") != "run"
+
+def unchecked_text(o):
+    """The lines or facts a pattern could not be run on, or None when there were none."""
+    return "%d not checked (they took too long)" % o["unchecked"] if o.get("unchecked") else None
+
 def check_lines(at):
     """The checks of an attempt that did not pass, with what they looked at: rule, counts and the lines that decided them."""
     out = []
     for i, o in enumerate(at.get("outcomes") or [], 1):
         if o.get("result") == "pass" or not o.get("rule"):
             continue
-        bits = [o.get("source") and "%s%s" % (o["source"], ", whole log" if o.get("scope") == "session" else ", since the run started" if o.get("since") == "run" else "")]
+        bits = [o.get("source") and o["source"] + check_where(o)]
         if o.get("matched") is not None and o.get("window") is not None:
             bits.append("%d of %d line%s matched" % (o["matched"], o["window"], "" if o["window"] == 1 else "s"))
+        bits.append(unchecked_text(o))
         if o.get("stoppedAt") is not None:
             bits.append("stopped at item %d" % o["stoppedAt"])
         if o.get("trimmed"):
@@ -3293,7 +3314,7 @@ def attempt_lines(at, stack_keys, errs, stacks, ambiguous):
     out.extend(check_lines(at))
     marked = {}   # source -> positions of the lines that decided a check, within the new lines the excerpt starts from
     for o in at.get("outcomes") or []:
-        if o.get("result") != "pass" and o.get("scope") != "session" and o.get("since") != "run":   # their positions count from elsewhere
+        if o.get("result") != "pass" and marks_excerpt(o):   # other positions count from elsewhere
             marked.setdefault(o.get("source"), set()).update(h["n"] for h in o.get("hits") or [])
     for src, lines in sorted((at.get("excerpt") or {}).items()):
         out.append("    log %s, %d new line%s:" % (src, len(lines), "" if len(lines) == 1 else "s"))
@@ -3522,6 +3543,7 @@ def report_junit(runs, dest=None, with_stacks=False, with_lines=False):
                     for o in last:
                         if o["result"] != "pass" and not o["diagnostic"] and o.get("rule"):
                             counts = " [%d of %d lines matched]" % (o["matched"], o["window"]) if o.get("matched") is not None and o.get("window") is not None else ""
+                            counts += " [%s]" % unchecked_text(o) if o.get("unchecked") else ""
                             body.append("check %d (%s): %s%s%s" % (o["index"], o["result"], o["rule"], counts, " - " + o["why"] if o.get("why") else ""))
                             if o.get("observed") is not None:
                                 body.append("  saw: %s" % o["observed"])
