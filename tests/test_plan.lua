@@ -380,6 +380,8 @@ test("the game state probes validate, and item-count needs a numeric id", functi
         { kind = "state", probe = "bag-free-slots", bag = 4, op = "ge", value = 0 },
         { kind = "state", probe = "item-count", id = 6948, op = "ge", value = 1 },
         { kind = "state", probe = "frame-text", name = "F", op = "exists" },
+        { kind = "state", probe = "bind-location", op = "exists" },
+        { kind = "state", probe = "in-combat", op = "eq", value = false },
     }) do T.eq(#ns.Plan.Validate(with(a)), 0, table.concat(ns.Plan.Validate(with(a)), ";")) end
     badA({ kind = "state", probe = "item-count", op = "exists" }, "item-count needs an id, a number")
     badA({ kind = "state", probe = "item-count", id = "6948", op = "exists" }, "id must be a whole number, 0 or more")
@@ -388,6 +390,29 @@ test("the game state probes validate, and item-count needs a numeric id", functi
     badA({ kind = "state", probe = "bag-free-slots", bag = 1.5, op = "exists" }, "bag must be a whole number, 0 to 4")
     badA({ kind = "state", probe = "bag-free-slots", bag = -1, op = "exists" }, "bag must be a whole number, 0 to 4")
     badA({ kind = "state", probe = "bag-free-slots", bag = 5, op = "exists" }, "bag must be a whole number, 0 to 4")
+end)
+
+test("capture: a name on a pattern check, named once, read only by a later step (#225)", function()
+    local function two(first, second)
+        local p = good()
+        local s = p.sections[1].steps
+        s[1].verify, s[1].assertions = { "player", "assertions" }, { first }
+        s[2].verify, s[2].assertions = { "player", "assertions" }, { second }
+        return table.concat(ns.Plan.Validate(p), "; ")
+    end
+    local cap = { kind = "log", source = "debug", pattern = "npc (%d+)", capture = "npc" }
+    local use = { kind = "log", source = "debug", contains = "npc {npc}" }
+    T.eq(two(cap, use), "", "a later step reads it")
+    T.eq(two({ kind = "log", source = "debug", contains = "{npc}" }, { kind = "log", source = "debug", contains = "{npc}" }), "", "a plan with no capture keeps its braces")
+    T.ok(two(use, cap):find("reads {npc} before a step captures it", 1, true), "read before the capture")
+    T.ok(two({ kind = "log", source = "debug", pattern = "npc (%d+)", capture = "npc", contains = nil }, { kind = "log", source = "debug", pattern = "x {npc}", capture = "npc" }):find("capture npc is named twice", 1, true))
+    for _, bad in ipairs({ "1npc", "n pc", ("n"):rep(33), 5 }) do
+        T.ok(two({ kind = "log", source = "debug", pattern = "x", capture = bad }, use):find("capture must be a name", 1, true), tostring(bad))
+    end
+    for _, a in ipairs({ { kind = "log", source = "debug", contains = "x", capture = "n" }, { kind = "log", source = "debug", pattern = "x", absent = true, capture = "n" },
+        { kind = "log", source = "debug", pattern = "x", count = { min = 1 }, capture = "n" }, { kind = "state", probe = "money", op = "ge", value = 1, capture = "n" } }) do
+        T.ok(two(a, use):find("capture needs a log check with a pattern", 1, true), a.kind)
+    end
 end)
 
 test("count is refused on assertions that cannot count, so an import cannot crash the card", function()

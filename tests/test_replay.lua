@@ -190,6 +190,17 @@ test("the 1.1 plan replays with no problem, and its state step needs the game's 
     T.ok(#plain.problems > 0, "without the game's answers the state step stays unverified")
 end)
 
+test("the 1.1 probes and captures plan replays: a player step's call, a value kept across a reload (#67, #225)", function()
+    local f = io.open("build/checkthat-1.1-probes-captures.ct", "rb"); local s = f:read("*a"); f:close()
+    local out = Replay.run(ns, s, { hooks = dofile("tests/replay/checkthat-1.1-probes-captures.lua") })
+    T.eq(#out.problems, 0, table.concat(out.problems, "; "))
+    for _, line in ipairs({ "ct1101.combat        pass (auto)", "ct1101.call          pass", "ct1101.reload        pass (auto)", "ct1101.carry         pass (auto)" }) do
+        T.ok(has(out.trace, line), line .. ": " .. table.concat(out.trace, " | "))
+    end
+    local plain = Replay.run(ns, s)
+    T.ok(#plain.problems > 0, "without the game's answers the state steps stay unverified")
+end)
+
 test("the plan's own addon counts as loaded", function()
     local out = Replay.run(ns, otherPlan({ auto("a", { { kind = "state", probe = "addon-loaded", name = "KeepThat", op = "eq", value = true, scope = "attempt", label = "loaded" } }) }))
     T.eq(#out.problems, 0, table.concat(out.problems, "; "))

@@ -14,6 +14,66 @@ local function mk()
     local ctx = { plan = plan, client = "classic-era", build = "1.15", character = "X", now = 100, env = env, planDigest = "d" }
     return R.New(ctx), ctx, env
 end
+-- #225: a step captures a value, a later step reads it as {npc}.
+local function mkCapture()
+    local plan = { kind = "plan", ct = 1, addon = "KeepThat", title = "t",
+        logs = { debug = { global = "DB", path = "log", format = "strings" } },
+        sections = { { id = "s", title = "S", steps = {
+            { id = "learn", title = "A", action = { kind = "manual", text = "t" }, expect = "e", verify = { "player", "assertions" },
+              assertions = { { kind = "log", source = "debug", pattern = "^vendor learned: .- %(npc (%d+)%)", capture = "npc" } } },
+            { id = "keep", title = "B", action = { kind = "manual", text = "t" }, expect = "e", verify = { "player", "assertions" },
+              assertions = { { kind = "log", source = "debug", contains = "kept npc {npc}" } } },
+        } } } }
+    local env = { DB = { log = { "old" } } }
+    local ctx = { plan = plan, client = "classic-era", build = "1.15", character = "X", now = 100, env = env, planDigest = "d" }
+    return R.New(ctx), ctx, env
+end
+test("a passing capture check keeps its value on the attempt, and a later step's check reads it (#225)", function()
+    local run, ctx, env = mkCapture()
+    R.Begin(run, ctx, "learn")
+    env.DB.log[#env.DB.log + 1] = "vendor learned: Bob (npc 5102), new"
+    local a = R.Verdict(run, ctx, "learn", "pass")
+    T.eq(a.verdict, "pass"); T.same(a.captures, { npc = "5102" })
+    T.same(R.Captures(run), { npc = "5102" })
+    R.Begin(run, ctx, "learn") -- a retry that is still open keeps the value of the attempt that has a result
+    T.same(R.Captures(run), { npc = "5102" }, "an open retry")
+    table.remove(run.steps.learn.attempts)
+    R.Begin(run, ctx, "keep")
+    env.DB.log[#env.DB.log + 1] = "kept npc 5103"
+    T.eq(R.Preview(run, ctx, "keep")[1].state, "waiting", "another npc does not match")
+    env.DB.log[#env.DB.log + 1] = "kept npc 5102"
+    T.eq(R.Preview(run, ctx, "keep")[1].state, "met")
+    T.eq(R.Verdict(run, ctx, "keep", "pass").verdict, "pass")
+end)
+test("a check that reads a capture no step took is unverified, and Undo takes the value back (#225)", function()
+    local run, ctx, env = mkCapture()
+    R.Begin(run, ctx, "learn")
+    env.DB.log[#env.DB.log + 1] = "vendor learned: Bob (npc 5102), new"
+    R.Verdict(run, ctx, "learn", "pass")
+    T.ok(R.Undo(run, ctx, "learn"))
+    T.same(R.Captures(run), {}, "the undone attempt's value is gone")
+    R.Begin(run, ctx, "keep")
+    env.DB.log[#env.DB.log + 1] = "kept npc 5102"
+    local a = R.Verdict(run, ctx, "keep", "pass")
+    T.eq(a.verdict, "unverified"); T.eq(a.outcomes[1].why, "no value for {npc}: no step of this run captured it")
+end)
+test("a capture check that does not pass keeps no value (#225)", function()
+    local run, ctx, env = mkCapture()
+    R.Begin(run, ctx, "learn")
+    env.DB.log[#env.DB.log + 1] = "nothing learned"
+    local a = R.Verdict(run, ctx, "learn", "pass")
+    T.eq(a.verdict, "unverified"); T.eq(a.captures, nil)
+end)
+test("a saved run from before captures (formatRev 7) reads as having none, and a saved value survives a reload (#225)", function()
+    local run, ctx, env = mkCapture()
+    T.same(R.Captures({ order = { "learn" }, steps = { learn = { verdict = "pass", attempts = { { n = 1, verdict = "pass", formatRev = 7 } } } } }), {}, "the old shape")
+    R.Begin(run, ctx, "learn")
+    env.DB.log[#env.DB.log + 1] = "vendor learned: Bob (npc 77), new"
+    R.Verdict(run, ctx, "learn", "pass")
+    local saved = ns.Json.Decode(assert(ns.Json.Encode(R.Export(run)))) -- what the saved variables give back after /reload
+    T.same(R.Captures(saved), { npc = "77" })
+    T.eq(R.FORMAT_REV, 8)
+end)
 test("a new run is stamped with Run.MAJOR, not a literal (#252)", function()
     T.eq((mk()).ct, R.MAJOR)
     H.stub(R, "MAJOR", 9)

@@ -5,7 +5,8 @@
 -- PLAN.json is the plan as ct.py compiles it (cases expanded, sections merged). Each FIXTURE.lua is a SavedVariables file.
 -- Every check reads the whole log, as scope session does: the step's own window is not in the fixture. A check that
 -- needs that window to pass (absent, exactly, max, a fact that is missing) never passes here: it is "skipped". It can
--- still fail, when the whole log already contradicts it. A state probe needs the game and is "skipped".
+-- still fail, when the whole log already contradicts it. A state probe needs the game and is "skipped". A capture check that passes
+-- keeps its value for the later checks that read it as {name}; one that reads a capture no check took is "skipped".
 local here = arg[0]:match("^(.*)/tools/[^/]*$") or "."
 local ns = {}
 assert(loadfile(here .. "/CheckThat/Model/Json.lua"))("CheckThat", ns)
@@ -38,7 +39,11 @@ local function label(a)
     return a.label or (a.kind .. " " .. tostring(a.equals or a.contains or a.pattern or a.key or a.probe or ""))
 end
 
-local function judge(a)
+-- The values the plan's capture checks took, in step order (#225): a later check reads them as {name}.
+local caps = {}
+local function judge(given)
+    local a, missing = Evidence.Fill(given, plan, caps)
+    if not a then return "skipped", Evidence.NoValue(missing) end
     if a.kind == "state" then return "skipped", "a state probe needs the game" end
     local src = plan.logs and plan.logs[a.source]
     if not (src and Evidence.ReadLog(src, env)) then return "skipped", "the fixture does not hold this log" end
@@ -46,6 +51,7 @@ local function judge(a)
     for k, v in pairs(a) do b[k] = v end
     b.scope = "session"
     local r, why = Evidence.Check(b, nil, plan, env)
+    if r == "pass" and type(a.capture) == "string" then caps[a.capture] = Evidence.Captured(b, nil, plan, env) end
     if r == "pass" then
         if needsWindow(a) then return "skipped", "not judged offline: this check needs the step's own window" end
         return "pass"

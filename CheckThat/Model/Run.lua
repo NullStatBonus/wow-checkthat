@@ -18,7 +18,7 @@ end
 -- The format of the saved run record (docs/results-format.md). MAJOR is the `ct` key: it rises only for a change that breaks a
 -- reader (a key removed, renamed or given another meaning), and a CheckThat that knows an older major leaves such a run alone.
 -- FORMAT_REV rises with every additive change (a new optional key). It only ever goes up on a run.
-Run.MAJOR, Run.FORMAT_REV = 1, 7
+Run.MAJOR, Run.FORMAT_REV = 1, 8 -- 8: captures on an attempt (#225)
 
 -- An absent ct is a run from before it was kept. Any present ct that is not a whole number from 1 up to MAJOR is a run this version
 -- cannot read: a higher major, but also a text, a fraction or a table, which a writer that knows more may use.
@@ -506,12 +506,31 @@ function Run.Goto(run, delta)
     return run.current
 end
 
+-- The values the steps of this run captured (#225): { name = text }. Each step's latest attempt with a result counts, so Undo
+-- takes its values back. A name two steps capture holds the value of the later step in the run's order. Empty when none.
+function Run.Captures(run)
+    local caps = {}
+    for _, id in ipairs(run and run.order or {}) do
+        local rec = run.steps[id]
+        local atts = rec and rec.attempts or {}
+        for i = #atts, 1, -1 do
+            if atts[i].verdict then
+                for k, v in pairs(type(atts[i].captures) == "table" and atts[i].captures or {}) do
+                    if type(v) == "string" then caps[k] = v end
+                end
+                break
+            end
+        end
+    end
+    return caps
+end
+
 -- Live checks of the current attempt for the card.
 function Run.Preview(run, ctx, id)
     local step, rec = stepOf(ctx, id), run.steps[id]
     if not (step and rec) then return {} end
     local a = rec.attempts[#rec.attempts]
-    return ns.Evidence.Preview(step, a and not a.verdict and a.snapshots or nil, ctx.plan, ctx.env)
+    return ns.Evidence.Preview(step, a and not a.verdict and a.snapshots or nil, ctx.plan, ctx.env, Run.Captures(run))
 end
 
 function Run.IndexOf(run, id)
@@ -528,7 +547,7 @@ function Run.AutoSettle(run, ctx, id, note)
     local a = rec.attempts[#rec.attempts]
     if not a or a.verdict or a.noauto then return nil end
     local allMet, hasTimed, broke = true, false, false
-    local items = ns.Evidence.Preview(step, a.snapshots, ctx.plan, ctx.env)
+    local items = ns.Evidence.Preview(step, a.snapshots, ctx.plan, ctx.env, Run.Captures(run))
     for _, it in ipairs(items) do
         if it.timed then
             hasTimed = true
@@ -564,9 +583,14 @@ function Run.Verdict(run, ctx, id, verdict, note, by, holdUnlessMet)
     if not a or a.verdict then a = Run.Begin(run, ctx, id) end
     a.outcomes = {}
     local anyFail, anyUnverified, required = false, false, 0
+    local caps, took = Run.Captures(run), nil
     if verdict ~= "skip" then
         for i, as in ipairs(step.assertions or {}) do
-            local r, why, detail = ns.Evidence.Check(as, a.snapshots, ctx.plan, ctx.env, true)
+            local r, why, detail = ns.Evidence.Check(as, a.snapshots, ctx.plan, ctx.env, true, caps)
+            if r == "pass" and type(as.capture) == "string" then
+                local v = ns.Evidence.Captured(ns.Evidence.Fill(as, ctx.plan, caps), a.snapshots, ctx.plan, ctx.env)
+                if v then took = took or {}; took[as.capture] = v end
+            end
             local o = { result = r, why = why, diagnostic = as.diagnostic or nil }
             -- A check that did not pass keeps what it looked at (also in a passing attempt: a diagnostic never gates it).
             if r ~= "pass" and detail then for k, v in pairs(detail) do o[k] = v end end
@@ -578,6 +602,7 @@ function Run.Verdict(run, ctx, id, verdict, note, by, holdUnlessMet)
         end
     end
     if holdUnlessMet and (anyFail or anyUnverified) then a.outcomes = nil; return nil end
+    a.captures = took -- the values this attempt's passing capture checks took (formatRev 8); absent when none
     -- A pass needs every required assertion to match. Contradicting evidence fails; missing evidence is unverified.
     local needsAssert = false
     for _, v in ipairs(step.verify) do if v == "assertions" then needsAssert = true end end

@@ -80,7 +80,7 @@ CheckThat captures Lua errors (`CheckThatDB.global.errors`) and blocked actions 
 
 ## Expose entry points
 
-Register a function with `CheckThat.Entry` so an automatic in-game step (`call:`) or an `offline:` block can invoke it by name and check its return value:
+Register a function with `CheckThat.Entry` so an in-game step (`call:`) or an `offline:` block can invoke it by name and check its return value:
 
 ```lua
 if CheckThat and CheckThat.Entry then
@@ -92,7 +92,7 @@ end
 
 - `CheckThat.Entry(addon, name, fn)` returns `true` when stored and `false` on an invalid name or non-function. It never raises.
 - `addon` is 1–32 characters (`A-Z`, `a-z`, `0-9`, `_`, `-`). `name` is 1–42 characters (the same characters plus `.`, as in `selftest.add`).
-- In WoW, an `auto: true` step with `call: { addon: MyAddon, entry: count }` calls the function once when the step opens (outside combat) and records the result as the fact `[MyAddon] entry.count=<result>`.
+- In WoW, a step with `call: { addon: MyAddon, entry: count }` (an `auto: true` step, or one the player judges) calls the function once when the step opens (outside combat) and records the result as the fact `[MyAddon] entry.count=<result>`.
 - In `ct offline` and `ct test`, `call:` steps and `ctx.entry("count")` invoke the same registered function directly.
 
 ## Declare slash commands

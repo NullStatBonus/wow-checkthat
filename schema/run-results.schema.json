@@ -240,6 +240,11 @@
      "type": "integer",
      "minimum": 1,
      "description": "The format revision this attempt was finished in. Absent in an attempt saved before 0.15.0."
+    },
+    "captures": {
+     "type": "object",
+     "additionalProperties": { "type": "string", "maxLength": 80 },
+     "description": "Since formatRev 8. The values the passing capture checks of this attempt took, by name (plan revision 4, #225). A later step of the run reads them as {name}. Absent when none."
     }
    }
   },

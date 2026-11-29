@@ -1080,6 +1080,11 @@
                 "session"
               ]
             },
+            "capture": {
+              "type": "string",
+              "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$",
+              "description": "Plan revision 4 (#225). A name for the value this pattern check captures when it passes: the first capture of the pattern on the last matching line, or the whole match. A later step's check reads it as {name} in equals, contains, pattern or value. Needs a pattern; not with absent or count. Each name once in a plan, read only by a later step."
+            },
             "absent": {
               "type": "boolean"
             },
@@ -1153,7 +1158,9 @@
                 "money",
                 "bag-free-slots",
                 "item-count",
-                "frame-text"
+                "frame-text",
+                "bind-location",
+                "in-combat"
               ]
             },
             "name": {
@@ -1197,7 +1204,6 @@
     },
     "step": {
       "type": "object",
-      "dependentSchemas": { "call": { "required": ["auto"], "properties": { "auto": { "const": true } } } },
       "additionalProperties": false,
       "required": [
         "id",
@@ -1299,7 +1305,7 @@
             "addon",
             "entry"
           ],
-          "description": "An auto step calls an entry the addon registered with CheckThat.Entry when the step opens, outside combat. The outcome is a fact line [addon] entry.<entry>=<result>, so assert on it as a fact log. Literal arguments only.",
+          "description": "The step calls an entry the addon registered with CheckThat.Entry when the step opens, outside combat. The outcome is a fact line [addon] entry.<entry>=<result>, so assert on it as a fact log. Literal arguments only. On an auto step the fact settles the step; on a player step (plan revision 4, #225) it is judged with the step's other checks when the player gives a result.",
           "properties": {
             "addon": {
               "type": "string",

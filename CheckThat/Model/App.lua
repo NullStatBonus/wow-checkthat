@@ -723,7 +723,8 @@ function App.Begin()
     local last = rec and rec.attempts[#rec.attempts]
     local fresh = not (last and not last.verdict) -- a reload keeps its open attempt and its call
     local a = opening(run, step, function() return ns.Run.Begin(run, ctx, step.id) end)
-    if fresh and step.call and step.auto and a and not a.noauto and ns.Entries then ns.Entries.Run(step.call) end
+    -- An auto step or a player step (#225) calls its entry once, when its attempt opens; the fact is judged with its other checks.
+    if fresh and step.call and a and not a.noauto and ns.Entries then ns.Entries.Run(step.call) end
     return a, step
 end
 
@@ -732,6 +733,12 @@ local function logResult(step, a)
     for _, o in ipairs(a.outcomes or {}) do if o.result ~= "pass" and not o.diagnostic then why = o.why; break end end
     App.Log(("step %s %s%s%s%s%s"):format(step.id, a.verdict, a.by == "auto" and " auto" or "", a.at == "start" and " at start" or "",
         a.evidence and (" evidence " .. a.evidence) or "", why and (": " .. why) or ""))
+    if type(a.captures) == "table" then -- the values a later step reads as {name} (#225), sorted by name
+        local names = {}
+        for k in pairs(a.captures) do names[#names + 1] = k end
+        table.sort(names)
+        for _, k in ipairs(names) do App.Log(("step %s captured %s=%s"):format(step.id, k, tostring(a.captures[k]))) end
+    end
 end
 
 -- Async steps are judged when the run starts (or after a rerun), before any of them opens. Logs each pass.
@@ -818,7 +825,7 @@ function App.AutoSettle(note)
     return a, step
 end
 
--- Calls every entry that an imported plan's auto step names and compares its fact line with the step's log checks.
+-- Calls every entry that a step of an imported plan names and compares its fact line with the step's log checks.
 -- Needs no run: nothing is recorded. Returns checked, matched, and the first miss as "step id: line" (nil when none).
 -- A step counts as matched when it has at least one required equals or contains check and all of them hold.
 function App.SelfCheck()
@@ -830,7 +837,7 @@ function App.SelfCheck()
         local plan = App.db.plans[addon].plan
         for _, sec in ipairs(plan and plan.sections or {}) do
             for _, st in ipairs(sec.steps or {}) do
-                if st.auto and st.call and ns.Entries then
+                if st.call and ns.Entries then
                     total = total + 1
                     local line = ("[%s] entry.%s=%s"):format(st.call.addon, st.call.entry, ns.Entries.Outcome(st.call))
                     -- Only a plain equals or contains check on the facts list can be judged here. Anything else

@@ -36,6 +36,31 @@ class Validate(unittest.TestCase):
                                                        "sequence": [{"contains": "a"}, {"contains": "b", "within": 2}]}]
         self.assertEqual(ct.plan_needs(p), (3, "within"), "compile writes needs: 3 for within")
 
+    def test_the_bind_location_and_in_combat_probes_need_revision_4(self):
+        for probe in ("bind-location", "in-combat"):
+            p = good()
+            p["sections"][0]["steps"][0]["assertions"] = [{"kind": "state", "probe": probe, "op": "exists"}]
+            self.assertEqual(ct.validate(p), [], probe)
+            self.assertEqual(ct.plan_needs(p), (4, "the bind-location or in-combat probe"), probe)
+
+    def test_capture_is_a_name_on_a_pattern_check_read_only_by_a_later_step(self):
+        def errors(first, second):
+            p = good()
+            s = p["sections"][0]["steps"]
+            s[0]["assertions"], s[1]["verify"], s[1]["assertions"] = [first], ["player", "assertions"], [second]
+            return ct.validate(p)
+        cap = {"kind": "log", "source": "debug", "pattern": "npc (%d+)", "capture": "npc"}
+        use = {"kind": "log", "source": "debug", "contains": "npc {npc}"}
+        self.assertEqual(errors(cap, use), [])
+        p = good(); p["sections"][0]["steps"][0]["assertions"] = [cap]
+        self.assertEqual(ct.plan_needs(p), (4, "capture"))
+        self.assertEqual(errors({"kind": "log", "source": "debug", "contains": "{npc}"}, use), [], "a plan with no capture keeps its braces")
+        self.assertTrue(any("reads {npc} before a step captures it" in e for e in errors(use, cap)))
+        self.assertTrue(any("capture npc is named twice" in e for e in errors(cap, dict(cap, pattern="x {npc}"))))
+        self.assertTrue(errors(dict(cap, capture="1npc"), use), "the schema refuses a bad name")
+        self.assertTrue(any("capture needs a log check with a pattern" in e for e in errors(dict(cap, count={"min": 1}), use)))
+        self.assertTrue(errors({"kind": "log", "source": "debug", "contains": "x", "capture": "npc"}, use))
+
     def test_the_state_probe_id_and_bag_have_the_bounds_the_game_reads(self):
         def errors(extra):
             p = good()
@@ -1633,8 +1658,15 @@ class EntryCall(unittest.TestCase):
         self.assertEqual(ct.validate(p), [])
         self.assertEqual(ct.merge_sections(p)["sections"][0]["steps"][0]["call"]["entry"], "add")
 
-    def test_a_call_needs_an_auto_step_literal_args_and_known_fields(self):
-        self.assertTrue(ct.validate(self.plan({"addon": "KeepThat", "entry": "add"}, auto=False)))
+    def test_a_call_on_a_player_step_is_valid_and_needs_revision_4(self):
+        p = self.plan({"addon": "KeepThat", "entry": "add"}, auto=False)
+        p["sections"][0]["steps"][0]["verify"] = ["player", "assertions"]
+        self.assertEqual(ct.validate(p), [], "a player step may call an entry (#225)")
+        self.assertEqual(ct.plan_needs(p), (4, "a call on a step that is not auto"))
+        self.assertEqual(ct.plan_needs(self.plan({"addon": "KeepThat", "entry": "add"})), (1, None), "an auto step's call stays revision 1")
+        self.assertTrue(any("needs plan revision 4" in e for e in ct.validate(dict(p, needs=3))), "needs below what the call needs")
+
+    def test_a_call_needs_literal_args_and_known_fields(self):
         self.assertTrue(ct.validate(self.plan({"addon": "KeepThat", "entry": "add", "args": [1, 2, 3, 4, 5, 6, 7, 8, 9]})))
         self.assertTrue(ct.validate(self.plan({"addon": "KeepThat", "entry": "add", "args": [{}]})))
         self.assertTrue(ct.validate(self.plan({"addon": "KeepThat", "entry": "add", "extra": 1})))
@@ -1661,6 +1693,13 @@ class ReplayFixture(unittest.TestCase):
     def results(self, *assertions, **kw):
         items, notes = ct.replay_plan(self.plan(*assertions), self.FIXTURE, **kw)
         return [i["result"] for i in items], notes
+
+    def test_a_captured_value_is_read_by_a_later_check(self):
+        cap = self.log(pattern="^second (%a+) done$", capture="what")
+        self.assertEqual(self.results(cap, self.log(contains="second {what} done"))[0], ["pass", "pass"])
+        self.assertEqual(self.results(cap, self.log(equals="{what}"))[0], ["pass", "fail"], "the value, not the placeholder")
+        res, _ = self.results(self.log(pattern="^nothing (%a+)$", capture="what"), self.log(contains="{what}"))
+        self.assertEqual(res, ["fail", "skipped"], "no value: the later check is not judged")
 
     def test_a_typo_in_a_check_fails_and_the_corrected_plan_passes(self):
         self.assertEqual(self.results(self.log(contains="second thng done"))[0], ["fail"])
@@ -3706,6 +3745,18 @@ class LinesCheck(unittest.TestCase):
         self.assertEqual(ct.literal_run("^%[a%] (x)-?%d+ done$"), " done")
         self.assertEqual(ct.literal_run("^abc?def$"), "def")
         self.assertEqual(ct.literal_run("[xyz]+"), "")
+
+    def test_a_captured_value_in_a_line_is_looked_for_by_its_literal_part(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "A.lua"), "w") as f:
+                f.write('Log(("vendor learned: %s (npc %d)"):format(n, id))\nLog("kept the vendor after reload " .. id)\n')
+            plan = {"sections": [{"steps": [{"id": "s.1", "assertions": [
+                {"kind": "log", "source": "debug", "pattern": "^vendor learned: .- %(npc (%d+)%)", "capture": "npc"}]},
+                {"id": "s.2", "assertions": [{"kind": "log", "source": "debug", "contains": "kept the vendor after reload {npc}"},
+                                             {"kind": "log", "source": "debug", "pattern": "^kept the vendor after reload {npc}$"}]}]}]}
+            found, missing = ct.lines_check(plan, d)
+            self.assertEqual(missing, [])
+            self.assertEqual([f[2] for f in found][1:], ["kept the vendor after reload", "kept the vendor after reload "])
 
     def test_a_line_the_source_lacks_is_reported(self):
         with tempfile.TemporaryDirectory() as d:

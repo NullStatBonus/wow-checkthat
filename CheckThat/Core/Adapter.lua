@@ -56,6 +56,18 @@ function Adapter.Env()
         end)
         return ok and t or nil
     end
+    -- The bind-location and in-combat probes (#67): text and true or false, and nil when the game does not answer or hides it.
+    env.BindLocation = function()
+        local v = call("GetBindLocation")
+        return type(v) == "string" and v or nil
+    end
+    env.InCombat = function()
+        local f = _G.InCombatLockdown
+        if type(f) ~= "function" then return nil end
+        local ok, r = pcall(f)
+        if not ok or secret(r) then return nil end
+        return r and true or false
+    end
     -- Missing or failing reads as in combat: nothing may run when the game cannot say.
     env.InCombatLockdown = function()
         local f = _G.InCombatLockdown

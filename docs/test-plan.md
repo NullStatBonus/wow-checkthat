@@ -177,6 +177,16 @@ Setup: copy `CheckThat/` into `Interface/AddOns/`, type `/console scriptErrors 1
     Check: both of the step's checks are met before you press anything.
     Log: when a check does not pass, its detail has `rule: money ge 1` or `rule: bag-free-slots ge 1`. To prove a failed money check keeps no amount, add a `diagnostic: true` check `probe: money, op: le, value: 0`: its outcome has `rule: money le 0` and no `observed` (`plans/checkthat-1.1.yaml` does this).
 
+18. **Your Hearthstone and combat.** Setup: a character whose Hearthstone is bound to an inn, near a weak enemy creature, and `build/checkthat-1.1-probes-captures.ct` imported and started. Play it to "A check while you fight", then attack the creature.
+    Check: "Your Hearthstone's place, out of combat" records a pass by itself before you fight, and "A check while you fight" records a pass by itself while you fight.
+    Log: `[ct] step ct1101.state pass auto evidence matched` and `[ct] step ct1101.combat pass auto evidence matched`. The diagnostic outcome of ct1101.state has `rule: in-combat eq true` and `observed: false`.
+19. **A call on a step you judge.** Setup: the same run, on "A call on a step you judge". Select Pass when both checks are met.
+    Check: both checks are met as soon as the step opens, and Pass records a pass.
+    Log: `[entries] called CheckThat.selftest.add: 5`, `[ct] step ct1101.call pass evidence matched` and `[ct] step ct1101.call captured sum=5`.
+20. **A value from before a reload.** Setup: the same run, on "Keep the run's id". Type `/ct export`, close the box, then press Run on "The same run after a reload".
+    Check: after the reload the card records "The same run after a reload" and "A value from an earlier step" as passed by themselves.
+    Log: `[ct] step ct1101.export captured runid=<run id>`, then `[ct] resumed run <run id> after load` with the same id, and `[ct] step ct1101.carry pass auto evidence matched`. The run's attempt of ct1101.export holds `captures.runid`.
+
 ## 5. Categories and unit-test checks
 
 

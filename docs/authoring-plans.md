@@ -132,7 +132,7 @@ Run these steps from the folder that holds your addon folder (for example the pa
    ct compile plans/myaddon.yaml -o build/myaddon.ct
    ```
 
-   `ct compile -o` creates any missing parent folders automatically (such as `build/`). When a plan uses keys added in newer plan revisions (`commands`, `within`, or the `money`/`bag-free-slots`/`item-count`/`frame-text` probes), `ct compile` stamps `needs: <revision>` automatically so an older CheckThat addon refuses the plan cleanly instead of skipping an unknown check. Leave `needs` out of your YAML; `ct validate` rejects a `needs` value that is too low for the plan's keys or higher than your tools understand.
+   `ct compile -o` creates any missing parent folders automatically (such as `build/`). When a plan uses keys added in newer plan revisions (`commands`, `within`, the `money`/`bag-free-slots`/`item-count`/`frame-text` probes, the `bind-location`/`in-combat` probes, `call` on a step that is not `auto`, or `capture`), `ct compile` stamps `needs: <revision>` automatically so an older CheckThat addon refuses the plan cleanly instead of skipping an unknown check. Leave `needs` out of your YAML; `ct validate` rejects a `needs` value that is too low for the plan's keys or higher than your tools understand.
 
 5. **Import and run in WoW.** Copy your addon and `CheckThat` into `Interface/AddOns/` and log in. Type `/ct import`, paste the contents of `build/myaddon.ct`, and select **Start run** (or type `/ct start MyAddon`). To try CheckThat by itself before running your own plan, choose **CheckThat self-test (built-in)** in `/ct import`.
 
@@ -442,7 +442,7 @@ Detailed rules and fake-client limits for `offline:` blocks at the current level
 
 ## Call an entry from a step
 
-An `auto` step can call a function your addon registered with `CheckThat.Entry` ([Make your addon testable](debug-logging.md#expose-entry-points)) and check the resulting fact line:
+A step can call a function your addon registered with `CheckThat.Entry` ([Make your addon testable](debug-logging.md#expose-entry-points)) and check the resulting fact line:
 
 ```yaml
 - id: my.add
@@ -456,7 +456,49 @@ An `auto` step can call a function your addon registered with `CheckThat.Entry` 
   - { kind: log, source: facts, equals: '[MyAddon] entry.add=5' }
 ```
 
-The plan must define the `facts` log source, and `call` is only valid on `auto: true` steps. The same entry can be called offline in an `offline:` block.
+The plan must define the `facts` log source. The same entry can be called offline in an `offline:` block.
+
+A step the player judges can call an entry too. The entry runs when the step opens, and the card shows its check as met before the player decides. The player's Pass is judged with the fact and the step's other checks, so a wrong answer turns Pass into Fail:
+
+```yaml
+- id: my.window
+  title: The status window shows the low bag space row
+  action: { kind: manual, text: Open the status window. }
+  expect: The window shows the row. Select Pass.
+  verify: [player, assertions]
+  call: { addon: MyAddon, entry: window }
+  assertions:
+  - { kind: fact, source: facts, addon: MyAddon, key: entry.window, op: contains, value: bagspace }
+```
+
+- A call on a step that is not `auto` requires plan revision 4; `ct compile` writes `needs: 4` automatically.
+
+## Carry a value to a later step
+
+A `log` check with a `pattern` can keep the value it matched with `capture: <name>`. A later step's check reads it as `{name}`:
+
+```yaml
+# step 1.3
+assertions:
+- kind: log
+  source: debug
+  pattern: '^vendor learned: .- %(npc (%d+)%)'
+  capture: npc
+# step 6.2, after /reload
+assertions:
+- kind: log
+  source: debug
+  contains: 'vendor kept: npc {npc}'
+```
+
+Good to know:
+- The value is the first capture of the pattern on the last matching line, or the whole match when the pattern has no capture. It is kept only when the check passes in a recorded result.
+- `{name}` works in `equals`, `contains`, `pattern` (the value is escaped) and `value`. A `value` that is only `'{name}'` compares as a fact value: `5102` is a number.
+- Only names the plan captures are placeholders; other `{text}` stays literal. A name is captured once in a plan, and only a later step may read it.
+- `capture` needs a `log` check with `pattern`, without `absent` or `count`. Names are a letter followed by letters, digits or `_`, at most 32 characters.
+- The value belongs to the run and survives `/reload`. Undo of the capturing step takes it back. A check whose value is missing is unverified, never a pass.
+- `ct replay-flow` writes the filled line, `ct replay` carries the value from step to step, and `ct lines` looks for the literal part of a line that holds `{name}`.
+- `capture` requires plan revision 4; `ct compile` writes `needs: 4` automatically.
 
 ## Check what the plans cover
 
@@ -524,6 +566,8 @@ A `state` check reads a live value from WoW and compares it using fact operators
 | `bag-free-slots` | Free slots across bags 0–4 summed, or one bag with `bag: 0..4`. |
 | `item-count` | Count of an item in bags by item `id`. |
 | `frame-text` | Text of a named frame (`name`), truncated to 80 characters. |
+| `bind-location` | The place your Hearthstone is bound to, as text, truncated to 80 characters. |
+| `in-combat` | Whether you are in combat: `true` or `false`. |
 
 ```yaml
 assertions:
@@ -554,7 +598,8 @@ Good to know:
 - On Era, `bag-free-slots` includes specialized bags (quivers, ammo pouches, soul bags).
 - Failed `money` checks never save the observed copper amount in results.
 - `frame-text` frames are listed on the start screen alongside globals because their text can appear in results.
-- `money`, `bag-free-slots`, `item-count`, and `frame-text` require plan revision 3 (`needs: 3`).
+- `money`, `bag-free-slots`, `item-count`, and `frame-text` require plan revision 3 (`needs: 3`); `bind-location` and `in-combat` require revision 4 (`needs: 4`).
+- `in-combat` answers unknown, never `false`, when the game cannot say. Use it to prove a step ran in or out of combat.
 
 ## Categories
 

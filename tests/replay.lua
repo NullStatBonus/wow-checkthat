@@ -208,7 +208,10 @@ function Replay.run(ns, planString, opts)
     end
     local function lineOf(a) return a.equals or a.contains or (a.pattern and sample(a.pattern)) end
     function R.feed(step)
-        for _, a in ipairs(step.assertions or {}) do
+        for _, given in ipairs(step.assertions or {}) do
+            -- A check that reads a capture (#225) gets the value an earlier step took, so the line written is the one it looks for.
+            local a, missing = ns.Evidence.Fill(given, ctx0.plan, ns.Run.Captures(run))
+            if not a then warn(step.id .. ": the check \"" .. tostring(given.label) .. "\" reads {" .. tostring(missing) .. "}, which no earlier step captured"); a = given end
             local c = type(a.count) == "table" and a.count or nil
             local none = c and (c.exactly == 0 or c.max == 0) -- "must not appear": write nothing
             if not a.diagnostic and not a.absent and a.op ~= "missing" and not none then

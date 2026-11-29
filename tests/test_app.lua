@@ -19,6 +19,25 @@ local function boot()
     App.Init(db, env)
     return db, env
 end
+test("a step that captures a value writes it to the debug log (#225)", function()
+    local db, env = boot()
+    local p = plan()
+    local s = p.sections[1].steps
+    s[1].reload, s[1].assertions = nil, { { kind = "log", source = "debug", pattern = "npc (%d+)", capture = "npc" } }
+    s[2].verify, s[2].assertions = { "player", "assertions" }, { { kind = "log", source = "debug", contains = "kept {npc}" } }
+    assert(App.ImportPlan(assert(ns.Codec.Encode(p)))); assert(App.Start("KeepThat"))
+    db.log.enabled = true
+    App.Begin()
+    local log = env.KeepThatDB.global.log
+    log[#log + 1] = "learned npc 5102"
+    T.eq(App.Verdict("pass").verdict, "pass")
+    local found
+    for _, e in ipairs(db.log.entries) do if e.msg == "[ct] step kt.1 captured npc=5102" then found = true end end
+    T.ok(found, "the debug log names the value")
+    App.Begin(); log[#log + 1] = "kept 5102"
+    T.eq(App.Verdict("pass").verdict, "pass")
+end)
+
 test("app import stores plan, rejects bad ones without state change", function()
     local db = boot()
     local s = assert(ns.Codec.Encode(plan()))

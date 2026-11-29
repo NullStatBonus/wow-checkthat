@@ -37,7 +37,7 @@ CheckThat combines fast fake-client tests with real in-game plans and evidence r
   - **Unverified:** The tester clicked Pass (or an auto step checked), but required evidence was missing or could not be proved (for example, no matching log line appeared or debug logging was off).
   - **Contradicted:** A required check explicitly failed even though the tester clicked Pass or Partial. Reports classify a contradicted step as `fail`.
 - **Fact:** A named value your addon sends during a run with `CheckThat.Report("MyAddon", "key", value)`. A plan checks facts directly without parsing free-form log text.
-- **Entry:** A function your addon registers with `CheckThat.Entry("MyAddon", "name", fn)` so an automatic step or an offline block can call it and check its return value.
+- **Entry:** A function your addon registers with `CheckThat.Entry("MyAddon", "name", fn)` so a plan step or an offline block can call it and check its return value.
 - **Offline block:** An optional `offline:` section in a plan YAML that loads your addon's TOC in the fake client, mocks WoW APIs, fires events, and checks return values with `ct offline`. `ct compile` removes it before sending the plan to WoW.
 - **Offline level:** A number (`1` to `7`) in `offline.level` that opts a plan into stricter fake-client checks. New plans use `level: 7` (real client API surfaces, load order, events, virtual clock, global taint, frames that answer as the game's do, and the client's measured game data). Older plans keep their existing level so updates do not break them.
 - **Recording:** Real WoW API return values captured in game with CTProbe (`/ctp record`) and converted by `ct recordings` into JSON files that `ct test` and `ct offline` replay as mocks.
