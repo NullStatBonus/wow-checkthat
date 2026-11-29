@@ -1,4 +1,5 @@
 import contextlib, glob, io, json, os, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock, zipfile, zlib
+from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ct
 
@@ -65,7 +66,8 @@ class Validate(unittest.TestCase):
         self.assertTrue(any(grow in e for e in errors(cap, {"kind": "log", "source": "debug", "pattern": "^{npc} and {npc}$"})))
         self.assertTrue(any(grow in e for e in errors(cap, {"kind": "fact", "source": "debug", "addon": "A", "key": "k", "op": "matches", "value": "{npc}{npc}"})))
         self.assertEqual(errors(cap, {"kind": "log", "source": "debug", "contains": "{npc} and {npc}"}), [])
-        self.assertEqual(ct.CAPTURE_LEN, int(re.search(r"Plan\.CAPTURE_LEN = (\d+)", open(os.path.join(ROOT, "CheckThat", "Model", "Plan.lua")).read()).group(1)))
+        plan_lua = Path(ROOT, "CheckThat", "Model", "Plan.lua").read_text(encoding="utf-8")
+        self.assertEqual(ct.CAPTURE_LEN, int(re.search(r"Plan\.CAPTURE_LEN = (\d+)", plan_lua).group(1)))
 
     def test_the_state_probe_id_and_bag_have_the_bounds_the_game_reads(self):
         def errors(extra):
@@ -200,7 +202,7 @@ class Compile(unittest.TestCase):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             code = ct.main(["compile", src, "-o", out])
-        return code, (open(out).read().strip() if code == 0 else err.getvalue())
+        return code, (Path(out).read_text(encoding="utf-8").strip() if code == 0 else err.getvalue())
 
     def test_the_new_state_probes_compile_to_needs_3_and_the_old_ones_do_not(self):
         probes = {"money": {}, "bag-free-slots": {}, "item-count": {"id": 6948}, "frame-text": {"name": "MyAddonFrame"}}
@@ -326,10 +328,10 @@ class BuiltIn(unittest.TestCase):
         out = os.path.join(d, "selftest.ct")
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(ct.main(["compile", os.path.join(ROOT, "plans", "selftest.yaml"), "-o", out]), 0)
-        lua = open(os.path.join(ROOT, "CheckThat", "Model", "BuiltIn.lua"), encoding="utf-8").read()
+        lua = Path(ROOT, "CheckThat", "Model", "BuiltIn.lua").read_text(encoding="utf-8")
         shipped = re.search(r'selftest = "([^"]*)"', lua)
         self.assertIsNotNone(shipped, "CheckThat/Model/BuiltIn.lua holds no selftest string")
-        self.assertTrue(shipped.group(1) == open(out).read().strip(),
+        self.assertTrue(shipped.group(1) == Path(out).read_text(encoding="utf-8").strip(),
                         "CheckThat/Model/BuiltIn.lua differs from plans/selftest.yaml: run make builtin")
 
 

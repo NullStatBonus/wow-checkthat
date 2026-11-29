@@ -1,6 +1,7 @@
 """The result sounds the addon ships (#229): each one the code names is there, is a real Ogg Vorbis file, is short and small.
 Reads the Ogg pages itself, so the test needs nothing beyond the standard library."""
 import os, re, struct, unittest
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOUNDS = os.path.join(ROOT, "CheckThat", "Media", "Sounds")
@@ -8,7 +9,7 @@ SOUNDS = os.path.join(ROOT, "CheckThat", "Media", "Sounds")
 
 def ogg_vorbis_seconds(path):
     """Length in seconds from the Vorbis identification header's rate and the last page's granule position."""
-    data = open(path, "rb").read()
+    data = Path(path).read_bytes()
     if data[:4] != b"OggS":
         raise ValueError("not an Ogg file")
     seg = data[26]
