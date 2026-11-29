@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 1
+doc: 2
 checkthat: 1.1.1
 api: 4
 plan_revision: 4
@@ -43,7 +43,7 @@ These hold at every contract number. A change that breaks one is wrong even when
 - **CheckThat is optional.** The addon behaves the same for a player without CheckThat. Guard every call: `if CheckThat and CheckThat.Report then ... end`. Test the `missing` and `late` cases (see [Tests](#tests)).
 - **Detect features by name, not by number.** Check that the function exists (`CheckThat.Commands`), as in the bridge file. Use `API_VERSION` only for a log line or a test. Never branch on the client's name: check whether a game function exists.
 - **One bridge file.** Put every `CheckThat.*` call in one file (`<Addon>/CheckThatBridge.lua`) listed in every TOC. Add `## OptionalDeps: CheckThat` to every TOC.
-- **Every call is cheap and never raises.** Each API function returns `true` or `false` (or `nil` for `ActiveRun`) and never raises. Do not wrap it in `pcall`. Do not retry on `false`. `Report` returns `false` whenever no run is open: ignore that. For `Entry`, `OnRun` and `Commands`, log a `false` once in the addon's debug log.
+- **Every call is cheap and never raises.** Each API function returns `true` or `false` (or `nil` for `ActiveRun`) and never raises, so it needs no `pcall`. An addon that wraps its calls in `pcall` anyway, to turn its integration off cleanly, keeps that design. Do not retry on `false`. `Report` returns `false` whenever no run is open: ignore that. For `Entry`, `OnRun` and `Commands`, log a `false` once in the addon's debug log.
 - **No personal data.** Log lines, facts and entry results never hold character names, realm names, BattleTags, chat text or guild names. They reach exported results.
 - **No input automation.** A plan never clicks, presses keys or runs protected actions for the player. Slash commands in a plan come from the addon's own declared commands. Never add `/run`, `/script`, `/dump` or `/console`.
 - **Stable log lines.** Plans match log text. Rewording a checked line is a plan change in the same commit, checked with `ct lines --strict`.
@@ -200,7 +200,7 @@ ct offline plans/<addon>.yaml --addons . --client both    # only for a plan with
 ct compile plans/<addon>.yaml -o build/<addon>.ct
 ```
 
-`ct` comes from the toolkit or plugin install ([setup.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/setup.md)). `ct doctor` shows the Python and LuaJIT it finds. Never point the addon's scripts or CI at a CheckThat checkout. In CI, run the same commands; see [adopting.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/adopting.md) for the job layout.
+`ct` comes from the toolkit or plugin install ([setup.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/setup.md)). `ct doctor` shows the Python and LuaJIT it finds. Never point the addon's scripts or CI at a local CheckThat checkout. CI may clone CheckThat at a pinned commit or tag; raise the pin when the contract changes. In CI, run the same commands; see [adopting.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/adopting.md) for the job layout.
 
 Done means: every command above passes, the TOCs list `## OptionalDeps: CheckThat` and the bridge file, the stamp matches [Current contract](#current-contract), and the report names each in-game check still owed.
 
@@ -211,6 +211,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | Upgrade | What to add |
 | --- | --- |
 | doc 1 | The stamp, the `AGENTS.md` section, the bridge file, the four integration tests, the version step first and the no-Lua-error step last in every plan. |
+| doc 2 | Nothing to add. `pcall` around CheckThat calls and a CI clone of CheckThat at a pinned commit are allowed: keep them where the addon has them. |
 | api 1 | `Report` for typed results; a `facts` log source in plans that check them. |
 | api 2 | A `version` entry and any entry a plan `call:` needs. Register entries at `PLAYER_LOGIN`. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
