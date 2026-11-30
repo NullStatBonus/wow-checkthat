@@ -5,7 +5,7 @@ local ns = {}
 assert(loadfile(here .. "/CheckThat/Model/Json.lua"))("CheckThat", ns)
 
 local env = {}
-local chunk, err = loadfile(path)
+local chunk, err = loadfile(path, "t") -- text only: a bytecode chunk does not load
 if not chunk then io.stderr:write(err, "\n"); os.exit(1) end
 setfenv(chunk, env)
 local ok, e = pcall(chunk)
@@ -17,14 +17,26 @@ local function norm(v, depth)
         return v
     end
     if depth > 30 then return nil end
-    local n, isArr = 0, true
-    for _ in pairs(v) do n = n + 1 end
-    for i = 1, n do if v[i] == nil then isArr = false; break end end
-    local out = {}
-    if isArr then
-        for i = 1, n do out[i] = norm(v[i], depth + 1) end
-    else
-        for k, x in pairs(v) do out[tostring(k)] = norm(x, depth + 1) end
+    -- Children first: a table is an array only when the keys that survive are exactly 1..N.
+    local kept, n = {}, 0
+    for k, x in pairs(v) do
+        local y = norm(x, depth + 1)
+        if y ~= nil then kept[k] = y; n = n + 1 end
+    end
+    local isArr = true
+    for i = 1, n do if kept[i] == nil then isArr = false; break end end
+    if isArr then return kept end
+    -- Two keys with one tostring ([1] and ["1"]): a string key beats a number, a number beats a boolean, the greater number wins.
+    local out, winner, rank = {}, {}, {}
+    for k, y in pairs(kept) do
+        local t = type(k)
+        local r = (t == "string" and 2) or (t == "number" and 1) or (t == "boolean" and 0) or nil
+        if r then
+            local s = tostring(k)
+            if winner[s] == nil or r > rank[s] or (r == 1 and rank[s] == 1 and k > winner[s]) then
+                winner[s], rank[s], out[s] = k, r, y
+            end
+        end
     end
     return out
 end

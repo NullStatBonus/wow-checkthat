@@ -403,8 +403,8 @@ def check_captures(plan, errs):
     if not at:
         return
     def longest(p):
-        """How long a pattern can get once each {name} the plan captures holds its longest value, escaped (two characters each)."""
-        return len(p) - sum(len(m.group(0)) - 2 * CAPTURE_LEN for m in PLACEHOLDER.finditer(p) if m.group(1) in at)
+        """How many bytes a pattern can take once each {name} the plan captures holds its longest value, escaped (two bytes each)."""
+        return len(p.encode("utf-8")) - sum(len(m.group(0)) - 2 * CAPTURE_LEN for m in PLACEHOLDER.finditer(p) if m.group(1) in at)   # bytes, as the game counts (#347)
     for st in steps:
         for a in st.get("assertions") or []:
             pats = [a["pattern"]] if isinstance(a.get("pattern"), str) else []
@@ -467,7 +467,8 @@ def validate(plan, requirements=None):
         if key == "cleanup":
             continue  # shown since #247; a plan that validated before keeps validating, cleanup_warnings says it
         if any(isinstance(s, str) and MARKDOWN.search(s) for s in lines_of(box[key])):
-            errs.append("markdown in %s: use native color codes (|cffffd100text|r), not backticks or **" % key)
+            where = "category %s %s" % (box.get("id"), key) if any(box is c for c in plan.get("categories") or []) else key   # as Plan.lua names it
+            errs.append("markdown in %s: use native color codes (|cffffd100text|r), not backticks or **" % where)
             break
     for c in plan.get("commands") or []:
         why = command_problem(c, addon)
@@ -939,6 +940,12 @@ def display_fields(plan):
     for k in ("preamble", "handoff"):
         if k in plan:
             yield plan, k, "rich"
+    for cat in plan.get("categories") or []:
+        if isinstance(cat, dict):
+            if "title" in cat:
+                yield cat, "title", "plain"
+            if "intro" in cat:
+                yield cat, "intro", "rich"
     for sec in plan.get("sections", []):
         yield sec, "title", "plain"
         if "intro" in sec:
@@ -1260,6 +1267,37 @@ def venv_python(venv, platform=None):
     return os.path.join(venv, "Scripts", "python.exe") if (platform or sys.platform).startswith("win") else os.path.join(venv, "bin", "python")
 
 
+# The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
+CONTRACT = {"doc": 5, "api": 4, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 7, "ctx": 1}
+CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
+STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
+
+
+def stamp_warnings(start=None):
+    """Messages for an addon whose AGENTS.md (or CLAUDE.md) stamp is older than CONTRACT. Looks in the folder and each parent up to the
+    one with .git, AGENTS.md first; outside a repository, only the folder itself, so a parent that holds other checkouts is never read.
+    Silent without a stamp or when every number is current. Never raises: an unreadable file is skipped."""
+    d = os.path.abspath(start or os.getcwd())
+    dirs = [d]
+    while not os.path.exists(os.path.join(dirs[-1], ".git")):
+        parent = os.path.dirname(dirs[-1])
+        if parent == dirs[-1]:
+            dirs = [d]   # no repository above: read only where the command runs
+            break
+        dirs.append(parent)
+    for d in dirs:
+        for name in ("AGENTS.md", "CLAUDE.md"):
+            try:
+                with open(os.path.join(d, name), encoding="utf-8") as f:
+                    m = STAMP_RE.search(f.read())
+            except (OSError, UnicodeDecodeError):
+                continue
+            if m:
+                behind = ["%s %d (toolkit %d)" % (k, int(n), CONTRACT[k]) for k, n in zip(("doc", "api", "plan", "offline", "ctx"), m.groups()) if int(n) < CONTRACT[k]]
+                return ["%s says %s: older than this toolkit's integration contract. Follow %s to bring the addon up to date" % (name, ", ".join(behind), CONTRACT_URL)] if behind else []
+    return []
+
+
 def tools_version():
     """This tools bundle's version: VERSION in an installed bundle, the TOC's ## Version: in a checkout, else None."""
     for name in ("VERSION", os.path.join("CheckThat", "CheckThat_Vanilla.toc")):
@@ -1333,7 +1371,7 @@ def cmd_setup(prefix=None, venv=None, run=subprocess.run, env=None):
     return code
 
 
-def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform=None):
+def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform=None, cwd=None):
     """The tools section of ct doctor: the tools version, the Python in use and its packages, and LuaJIT, each miss with its fix."""
     lines = ["tools: CheckThat %s at %s" % (tools_version() or "(unknown version)", ROOT), "  python: %s" % sys.executable]
     missing = [pkg for mod, pkg in (("yaml", "PyYAML"), ("jsonschema", "jsonschema")) if find_spec(mod) is None]
@@ -1343,6 +1381,7 @@ def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform
         lines.append("  Python packages: PyYAML and jsonschema found")
     lj = which("luajit")
     lines.append("  luajit: %s" % lj if lj else "  luajit: not found. replay, replay-flow, offline, drift, test and coverage --harness need it. Install it with: %s" % luajit_hint(platform, which))
+    lines += ["  warning: " + w for w in stamp_warnings(cwd)]
     return lines
 
 
@@ -1387,6 +1426,11 @@ def replay_flow(plan, hooks=None, requirements=None):
 def literal_run(pat):
     """The longest run of plain characters a Lua pattern must contain, or "". A character before *, ? or - may be absent. ^ is an
     anchor only first and $ only last; elsewhere they are plain characters."""
+    return max(literal_runs(pat) or [""], key=len)
+
+
+def literal_runs(pat):
+    """Every run of plain characters a Lua pattern must contain, in order and not empty (#344). See literal_run."""
     runs, cur, i, n = [], "", 0, len(pat)
     def end():
         nonlocal cur
@@ -1411,7 +1455,9 @@ def literal_run(pat):
                 j += 2 if pat[j] == "%" else 1
             i = min(j, n - 1) + 1
             lit = None
-        elif c in "().":
+        elif c in "()":  # a capture's bounds take no quantifier
+            i += 1; end(); continue
+        elif c == ".":
             i += 1; lit = None
         else:
             lit = c; i += 1
@@ -1425,12 +1471,13 @@ def literal_run(pat):
         if q == "+":
             i += 1; end()
     end()
-    return max(runs, key=len)
+    return [r for r in runs if r]
 
 
-def asserted_lines(plan):
+def asserted_lines(plan, runs=False):
     """[(step id, label, text to find in the addon source)] for each required log line and fact key a plan asserts. CheckThat's own
-    lines ([ct] ...) are skipped; a fact is the addon's own when it names another addon than CheckThat."""
+    lines ([ct] ...) are skipped; a fact is the addon's own when it names another addon than CheckThat. With runs, each item also
+    holds (pattern, its literal runs) for a pattern, else None."""
     out = []
     logs = plan.get("logs") or {}
     names = plan_captures(plan)
@@ -1450,12 +1497,16 @@ def asserted_lines(plan):
                 own = (logs.get(a.get("source")) or {}).get("global") == "CheckThatDB"
                 items = (a.get("sequence") or [a]) if a.get("kind") in ("log", "log-sequence") else []
                 for it in items:
-                    text = unfilled(it.get("equals") or it.get("contains") or "") or (literal_run(unfilled(it["pattern"], True)) if it.get("pattern") else "")
+                    text = unfilled(it.get("equals") or it.get("contains") or "")
+                    pat = None
+                    if not text and it.get("pattern"):
+                        parts = literal_runs(unfilled(it["pattern"], True))
+                        text, pat = max(parts or [""], key=len), (it["pattern"], parts)
                     if text.startswith("[ct] ") and own:
                         continue
-                    out.append((st["id"], a.get("label") or text, text))
+                    out.append((st["id"], a.get("label") or text, text) + ((pat,) if runs else ()))
                 if a.get("kind") == "fact" and a.get("key") and a.get("addon") != "CheckThat":
-                    out.append((st["id"], a.get("label") or a["key"], a["key"]))
+                    out.append((st["id"], a.get("label") or a["key"], a["key"]) + ((None,) if runs else ()))
     return out
 
 
@@ -1590,10 +1641,83 @@ def format_match(text, toks, values=(), starts=None):
                 dp[i + 1][p + 1] = k + 1
     return max(dp[L]) >= FORMAT_VALUE_LITERAL_MIN
 
-def lines_check(plan, src):
+def run_end(run, toks, pos, starts):
+    """The first token after the earliest place at or after token pos where toks can print run, or None. A conversion prints any text,
+    or a whole value (starts is value_starts(run, the file's values)) for a %s or %q. At least one character, and half the run, must be
+    the token list's own literal text or such a value."""
+    n, L = len(toks), len(run)
+    conv = lambda t: t is None or t is STR_CONV
+    dp = [{} for _ in range(L + 1)]  # characters read -> {next token: (proven characters, literal characters)}
+    def put(i, p, v):
+        if dp[i].get(p, (-1, -1)) < v:
+            dp[i][p] = v
+    for p in range(pos, n + 1):
+        put(0, p, (0, 0))
+    for i in range(L + 1):
+        for p in range(pos, n):  # a conversion may also print nothing
+            if p in dp[i] and conv(toks[p]):
+                put(i, p + 1, dp[i][p])
+        if i == L:
+            break
+        for p, (s, l) in list(dp[i].items()):
+            if p >= n:
+                continue
+            t = toks[p]
+            if conv(t):
+                put(i + 1, p, (s, l))
+                if t is STR_CONV:
+                    for ln in starts.get(i, ()):
+                        if i + ln <= L:
+                            put(i + ln, p + 1, (s + ln, l))
+            elif t == run[i]:
+                put(i + 1, p + 1, (s + 1, l + 1))
+    ok = [p for p, (s, l) in dp[L].items() if l >= 1 and 2 * s >= L]
+    return min(ok) if ok else None
+
+def runs_in_order(runs, units):
+    """True when one unit holds every run in order. A unit is (source line, its tokens or None, the file's quoted values): the line
+    is tried as plain text first, then, when it holds a format conversion, as tokens (see run_end)."""
+    for line, toks, values in units:
+        i = 0
+        for r in runs:
+            j = line.find(r, i)
+            if j < 0:
+                break
+            i = j + len(r)
+        else:
+            return True
+        if toks is None:
+            continue
+        p = 0
+        for r in runs:
+            p = run_end(r, toks, p, value_starts(r, values))
+            if p is None:
+                break
+        else:
+            return True
+    return False
+
+def line_tokens(line):
+    """A source line as format tokens (see format_tokens), or None when it holds no conversion."""
+    if not FORMAT_CONV.search(line.replace("%%", "")):
+        return None
+    toks, last = [], 0
+    for c in FORMAT_CONV.finditer(line):
+        toks += list(line[last:c.start()])
+        conv = c.group(0)
+        toks.append("%" if conv == "%%" else STR_CONV if conv[-1] in "sq" else None)
+        last = c.end()
+    return toks + list(line[last:])
+
+ALTERNATION = re.compile(r"\([^()]*\|[^()]*\)")
+
+def lines_check(plan, src, all_runs=False, partial=None):
     """Which asserted log lines and fact keys no Lua file of the addon contains. The whole line is tried first. A line built from a
     format string, a concatenation or two strings (a log tag and its message) matches when the tag sits in quotes in a file that holds most of the
-    message's words, so a miss is a warning to check by hand, not proof. Returns (found, missing)."""
+    message's words, so a miss is a warning to check by hand, not proof. Returns (found, missing).
+    A pattern is tried by its longest literal run. When it has more runs, one source line must also hold all of them in order (#344),
+    a format conversion standing for the pattern's wildcards; a leading [tag] may instead be a quoted tag in that line's file. A
+    pattern found only by its longest run goes into partial (a list, when given), and into missing with all_runs."""
     files = addon_source(src)
     formats = [(format_tokens([f]), quoted_values(f)) for f in files]  # per file: its format strings and its quoted values
     found, missing = [], []
@@ -1626,8 +1750,31 @@ def lines_check(plan, src):
                 if not words or sum(w in f for w in words) * 2 >= len(words):
                     return True
         return False
-    for sid, label, text in asserted_lines(plan):
-        (found if present(text) else missing).append((sid, label, text))
+    units = None
+    def every_run(runs):
+        nonlocal units
+        if units is None:
+            units = [[(l, line_tokens(l), values) for l in f.split("\n")] for f, (_, values) in zip(files, formats)]
+        runs = list(runs)
+        m = re.match(r"^\[([^\]]+)\] ?", runs[0])
+        for f, fu in zip(files, units):
+            if runs_in_order(runs, fu):
+                return True
+            if m and ('"%s"' % m.group(1) in f or "'%s'" % m.group(1) in f):
+                rest = [runs[0][m.end():]] + runs[1:]
+                if runs_in_order([r for r in rest if r], fu):
+                    return True
+        return False
+    for sid, label, text, pat in asserted_lines(plan, runs=True):
+        item = (sid, label, text)
+        if not present(text):
+            missing.append(item)
+        elif pat and len(pat[1]) > 1 and not every_run(pat[1]):
+            if partial is not None:
+                partial.append(item)
+            (missing if all_runs else found).append(item)
+        else:
+            found.append(item)
     return found, missing
 
 
@@ -2009,7 +2156,7 @@ class _SVParser:
             if c == q:
                 self.i += 1
                 return bytes(out)
-            if c == 10:
+            if c == 10 or c == 13:
                 self.fail("unfinished string")
             if c != 92:
                 out.append(c); self.i += 1; continue
@@ -2017,7 +2164,12 @@ class _SVParser:
             e = s[self.i] if self.i < len(s) else None
             if e is None:
                 self.fail("unfinished string")
-            if e in _SV_ESC:
+            if e in (10, 13):   # backslash and a line break: LF, CR, CRLF or LFCR is one newline, as in Lua 5.1
+                self.i += 1
+                if self.i < len(s) and s[self.i] in (10, 13) and s[self.i] != e:
+                    self.i += 1
+                out.append(10)
+            elif e in _SV_ESC:
                 out.append(_SV_ESC[e]); self.i += 1
             elif 48 <= e <= 57:
                 m = re.compile(rb"\d{1,3}").match(s, self.i)
@@ -2149,32 +2301,42 @@ def _sv_norm(v, depth):
         return v
     if depth > 30:
         return None
-    if _sv_is_array(v):
-        pairs = [(float(i), v[float(i)]) for i in range(1, len(v) + 1)]
-    else:
-        pairs = [(_sv_tostring(k), x) for k, x in v.items()]
-    return {k: n for k, x in pairs if (n := _sv_norm(x, depth + 1)) is not None}
+    # Children first: a table is an array only when the keys that survive are exactly 1..N (as in sv2json.lua).
+    kept = {k: n for k, x in v.items() if (n := _sv_norm(x, depth + 1)) is not None}
+    if _sv_is_array(kept):
+        return kept
+    # Two keys with one tostring ([1] and ["1"]): a string key beats a number, a number beats a boolean, the greater number wins.
+    def rank(k):
+        return (2, 0) if isinstance(k, bytes) else (0, 0) if isinstance(k, tuple) else (1, k)
+    out, best = {}, {}
+    for k, x in kept.items():
+        s = _sv_tostring(k)
+        if s not in best or rank(k) > best[s]:
+            best[s], out[s] = rank(k), x
+    return out
 
 _SV_JESC = {34: '\\"', 92: "\\\\", 8: "\\b", 12: "\\f", 10: "\\n", 13: "\\r", 9: "\\t"}
 
 def _sv_utf8cp(s, i):
-    c, n = s[i], len(s)
+    # Same rule as utf8cp in CheckThat/Model/Json.lua: any invalid sequence gives U+FFFD and
+    # advances one byte.
+    c = s[i]
     if c < 0x80:
         return c, 1
-    if c >= 0xF0:
-        if i + 3 >= n:
-            return 0xFFFD, 1
-        a, b, d = s[i + 1:i + 4]
-        return ((c % 8) * 262144) + ((a % 64) * 4096) + ((b % 64) * 64) + (d % 64), 4
-    if c >= 0xE0:
-        if i + 2 >= n:
-            return 0xFFFD, 1
-        a, b = s[i + 1:i + 3]
-        return ((c % 16) * 4096) + ((a % 64) * 64) + (b % 64), 3
-    if c >= 0xC0:
-        if i + 1 >= n:
-            return 0xFFFD, 1
-        return ((c % 32) * 64) + (s[i + 1] % 64), 2
+    t = s[i + 1:i + 4]
+
+    def cont(k, lo=0x80, hi=0xBF):
+        return len(t) > k and lo <= t[k] <= hi
+
+    if 0xC2 <= c <= 0xDF:
+        if cont(0):
+            return ((c % 32) * 64) + (t[0] % 64), 2
+    elif 0xE0 <= c <= 0xEF:
+        if cont(0, 0xA0 if c == 0xE0 else 0x80, 0x9F if c == 0xED else 0xBF) and cont(1):
+            return ((c % 16) * 4096) + ((t[0] % 64) * 64) + (t[1] % 64), 3
+    elif 0xF0 <= c <= 0xF4:
+        if cont(0, 0x90 if c == 0xF0 else 0x80, 0x8F if c == 0xF4 else 0xBF) and cont(1) and cont(2):
+            return ((c % 8) * 262144) + ((t[0] % 64) * 4096) + ((t[1] % 64) * 64) + (t[2] % 64), 4
     return 0xFFFD, 1
 
 def _sv_enc_string(s):
@@ -3079,7 +3241,7 @@ def outcome_ok(o):
         return False
     return all(o.get(k) is None or isinstance(o[k], str) for k in CHECK_STRINGS) \
         and all(o.get(k) is None or (isinstance(o[k], int) and not isinstance(o[k], bool) and o[k] >= 0) for k in ("matched", "window")) \
-        and (o.get("stoppedAt") is None or _pos(o.get("stoppedAt")))
+        and (o.get("stoppedAt") is None or _pos(o.get("stoppedAt"))) and (o.get("unchecked") is None or _pos(o.get("unchecked")))
 
 SUPPORTED_MAJOR = 1   # the `ct` of the run record this tool reads (CheckThat/Model/Run.lua Run.MAJOR); a higher one is refused, never guessed at
 
@@ -3231,7 +3393,7 @@ def step_table(r, only=None):
     return ["  ".join(c.ljust(widths[i]) for i, c in enumerate(row[:4])) + ("  " + row[4] if row[4] else "") for row in rows]
 
 
-CHECK_KEYS = ("kind", "scope", "since", "source", "label", "matched", "window", "stoppedAt", "trimmed")
+CHECK_KEYS = ("kind", "scope", "since", "source", "label", "matched", "window", "unchecked", "stoppedAt", "trimmed")
 
 def outcome_view(index, o, lines=False):
     """One check outcome as plain data for other tools. Line text, values and observed state are left out unless lines is set,
@@ -3253,15 +3415,29 @@ def outcome_view(index, o, lines=False):
         v["observed"] = o["observed"]
     return v
 
+def check_where(o):
+    """The words after a check's source that say which lines it read: the whole log, the lines since the run started, or
+    (nothing) the attempt's new lines. The report and ct browse both use it (#348)."""
+    return ", whole log" if o.get("scope") == "session" else ", since the run started" if o.get("since") == "run" else ""
+
+def marks_excerpt(o):
+    """Whether a check's hit positions count from the attempt's first new line, as the excerpt's do."""
+    return o.get("scope") != "session" and o.get("since") != "run"
+
+def unchecked_text(o):
+    """The lines or facts a pattern could not be run on, or None when there were none."""
+    return "%d not checked (they took too long)" % o["unchecked"] if o.get("unchecked") else None
+
 def check_lines(at):
     """The checks of an attempt that did not pass, with what they looked at: rule, counts and the lines that decided them."""
     out = []
     for i, o in enumerate(at.get("outcomes") or [], 1):
         if o.get("result") == "pass" or not o.get("rule"):
             continue
-        bits = [o.get("source") and "%s%s" % (o["source"], ", whole log" if o.get("scope") == "session" else ", since the run started" if o.get("since") == "run" else "")]
+        bits = [o.get("source") and o["source"] + check_where(o)]
         if o.get("matched") is not None and o.get("window") is not None:
             bits.append("%d of %d line%s matched" % (o["matched"], o["window"], "" if o["window"] == 1 else "s"))
+        bits.append(unchecked_text(o))
         if o.get("stoppedAt") is not None:
             bits.append("stopped at item %d" % o["stoppedAt"])
         if o.get("trimmed"):
@@ -3293,7 +3469,7 @@ def attempt_lines(at, stack_keys, errs, stacks, ambiguous):
     out.extend(check_lines(at))
     marked = {}   # source -> positions of the lines that decided a check, within the new lines the excerpt starts from
     for o in at.get("outcomes") or []:
-        if o.get("result") != "pass" and o.get("scope") != "session" and o.get("since") != "run":   # their positions count from elsewhere
+        if o.get("result") != "pass" and marks_excerpt(o):   # other positions count from elsewhere
             marked.setdefault(o.get("source"), set()).update(h["n"] for h in o.get("hits") or [])
     for src, lines in sorted((at.get("excerpt") or {}).items()):
         out.append("    log %s, %d new line%s:" % (src, len(lines), "" if len(lines) == 1 else "s"))
@@ -3522,6 +3698,7 @@ def report_junit(runs, dest=None, with_stacks=False, with_lines=False):
                     for o in last:
                         if o["result"] != "pass" and not o["diagnostic"] and o.get("rule"):
                             counts = " [%d of %d lines matched]" % (o["matched"], o["window"]) if o.get("matched") is not None and o.get("window") is not None else ""
+                            counts += " [%s]" % unchecked_text(o) if o.get("unchecked") else ""
                             body.append("check %d (%s): %s%s%s" % (o["index"], o["result"], o["rule"], counts, " - " + o["why"] if o.get("why") else ""))
                             if o.get("observed") is not None:
                                 body.append("  saw: %s" % o["observed"])
@@ -4102,7 +4279,7 @@ def main(argv=None):
     p = sub.add_parser("replay", help="judge a plan's log and fact checks against a saved-variables fixture folder or a collected run (needs luajit)"); p.add_argument("plan"); p.add_argument("--sv", help="folder with the SavedVariables *.lua files and an optional fixture.json"); p.add_argument("--run", help="a collected run id: use the saved-variable copies collected with its newest revision"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence"), help="evidence folder for --run"); p.add_argument("-o")
     p = sub.add_parser("offline", help="run a plan's offline block (mocks, entry calls, fake events) in the fake client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts; the plan's toc is read from inside it (default: the folder above this repository, or above the current folder when ct.py runs from an installed skill)"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--build", help="split the nil-read report with the census of this build (tests/manifests/*.json); needed when the interface matches several builds"); p.add_argument("--client", choices=("era", "forever", "both"), help="run the block with the TOC of offline.tocs for that client; both runs it twice and prefixes each case with its client. Without it the block runs once with offline.toc, as before")
     p = sub.add_parser("replay-flow", help="play a plan's steps in the fake client and report plan mistakes (needs luajit). Log lines the plan expects are written by the replay: it checks the plan, not the addon"); p.add_argument("plan"); p.add_argument("--hooks", help="Lua hooks file for steps that need more than a Pass (see docs/authoring-plans.md)"); p.add_argument("--specs", help=specs_help)
-    p = sub.add_parser("lines", help="check that each log line and fact key a plan asserts appears in the addon's Lua source"); p.add_argument("plan"); p.add_argument("--addon-src", dest="addon_src", required=True, help="the addon's folder (the one with its TOC)"); p.add_argument("--strict", action="store_true", help="exit 1 when a line is missing")
+    p = sub.add_parser("lines", help="check that each log line and fact key a plan asserts appears in the addon's Lua source"); p.add_argument("plan"); p.add_argument("--addon-src", dest="addon_src", required=True, help="the addon's folder (the one with its TOC)"); p.add_argument("--strict", action="store_true", help="exit 1 when a line is missing"); p.add_argument("--all-runs", dest="all_runs", action="store_true", help="count a pattern as not found unless one source line holds every literal part of it in order")
     p = sub.add_parser("decode", help="print the JSON inside a !CT1! plan or run string, or a file that holds one"); p.add_argument("string_or_file")
     p = sub.add_parser("from-md", help="convert a Markdown test plan into a draft plan file to review"); p.add_argument("md"); p.add_argument("--addon", required=True, help="the addon's folder name; the log sources of %s are filled in, any other addon's are left for you to write" % ", ".join(sorted(LOGS))); p.add_argument("-o", required=True)
     p = sub.add_parser("sv2json", help="print a saved-variables .lua file as JSON"); p.add_argument("file")
@@ -4149,6 +4326,8 @@ def main(argv=None):
             print("error:", e)
         if not errs:
             print_warnings(plan, plan_toc(plan, a.addon_src))
+            for w in stamp_warnings():
+                print("warning: " + w)
         print("ok" if not errs else "%d errors" % len(errs))
         return 1 if errs else 0
     if a.cmd == "coverage":
@@ -4229,10 +4408,17 @@ def main(argv=None):
         return code
     if a.cmd == "lines":
         plan = load_yaml(a.plan)
-        found, missing = lines_check(plan, a.addon_src)
+        partial = []
+        found, missing = lines_check(plan, a.addon_src, all_runs=a.all_runs, partial=partial)
         print("lines: %d found in the source, %d not found" % (len(found), len(missing)))
+        pats = {(sid, text): p for sid, _, text, p in asserted_lines(plan, runs=True) if p}
         for sid, label, text in missing:
             print("  not found  %s  %s: %r" % (sid, label, text))
+            if ALTERNATION.search((pats.get((sid, text)) or ("",))[0]):
+                print("    Lua patterns have no alternation: (a|b) matches the text a|b. Write one check for each choice.")
+        if not a.all_runs:
+            for sid, label, text in partial:
+                print("  partly found  %s  %s: %r (no one source line holds every literal part in order; --all-runs counts it as not found)" % (sid, label, text))
         return 1 if missing and a.strict else 0
     if a.cmd == "offline":
         plan = load_yaml(a.plan)

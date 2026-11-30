@@ -74,6 +74,7 @@ function Card.ApplyAppearance()
     for _, t in ipairs(card.barParts) do t:SetAlpha(ta) end
     if card.caption then card.caption:SetAlpha(ta) end
     if ns.Tracker then ns.Tracker.ApplyAppearance() end
+    if ns.Picker then ns.Picker.Appearance() end -- also before a run is drawn (#355)
     if card.barMode then card.barBack:SetAlpha(ta); card.barFill:SetAlpha(ta) end
     -- Nothing is drawn at zero: redraw so a hidden or shown tracker follows the setting at once.
     if card.drawn and card:IsShown() and Card.Refresh then Card.Refresh() end
@@ -696,8 +697,8 @@ function Card.ConfirmRerun(id, n, title)
         if not reopened then ns.Slash.Print(why)
         elseif id == ns.Run.FAILED then
             ns.Slash.Print(reopened == 1 and L["Reopened 1 failed or unverified step."] or L["Reopened %d failed or unverified steps."]:format(reopened))
-        elseif reopened == 1 then ns.Slash.Print(L["Reopened 1 step in %s."]:format(ns.Slash.Esc(title)))
-        else ns.Slash.Print(L["Reopened %d steps in %s."]:format(reopened, ns.Slash.Esc(title))) end
+        elseif reopened == 1 then ns.Slash.Print(L["Reopened 1 step in %s."]:format(title)) -- App.RerunCount escaped it for chat
+        else ns.Slash.Print(L["Reopened %d steps in %s."]:format(reopened, title)) end
         Card.Refresh()
     end)
     if not shown then ns.Slash.Print(L["The confirmation window is not available. The run stays as it is."]) end
@@ -798,9 +799,10 @@ function Card.Settled(step, verdict, by)
     if card:IsShown() and not cfg().collapsed then pcall(Card.Hold, step.id, verdict, by) end
 end
 
-local refreshCard
+local refreshCard, kick
 function Card.Refresh()
     refreshCard()
+    kick() -- the step may have changed to an auto step while the card was closed (#345)
     if ns.Tracker then ns.Tracker.Refresh() end
     if ns.Picker then
         if not (card and card.chooseBtn:IsShown()) then ns.Picker.Hide() end -- only the start screen of a plan with many categories uses it
@@ -1187,8 +1189,8 @@ function Card.UpdateChecks()
     end
 end
 
--- Auto steps: the runner records the result itself once the checks say so. It reads only, and only while the card
--- is shown. An error here is logged and never stops the loop.
+-- Auto steps: the runner records the result itself once the checks say so. It reads only, with the card shown or
+-- hidden, but not while the game UI is hidden. An error here is logged and never stops the loop.
 function Card.AutoSettle()
     if not card then return nil end
     -- A shown card is visible only while the game UI is shown. A hidden card settles unless the game UI is hidden too.
@@ -1221,7 +1223,7 @@ local function openAuto()
     return run and step and step.auto
 end
 
--- Runs while the card is shown or an auto step is current. Stops itself otherwise; Card.Refresh restarts it.
+-- Runs while the card is shown or an auto step is current. Stops itself otherwise; Card.Show and Card.Refresh restart it.
 local function tick()
     if not (card and (card:IsShown() or openAuto())) then if card then card.ticking = false end return end
     Card.AutoSettle()
@@ -1229,8 +1231,8 @@ local function tick()
     A.After(0.5, tick)
 end
 
-local function kick()
-    if card and not card.ticking then card.ticking = true; A.After(0.5, tick) end
+function kick()
+    if card and not card.ticking and (card:IsShown() or openAuto()) then card.ticking = true; A.After(0.5, tick) end
 end
 
 function Card.Show()

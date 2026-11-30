@@ -7,21 +7,28 @@ local MAX_DEPTH = 40
 
 local esc = { ['"'] = '\\"', ['\\'] = '\\\\', ['\b'] = '\\b', ['\f'] = '\\f', ['\n'] = '\\n', ['\r'] = '\\r', ['\t'] = '\\t' }
 
+-- One code point of UTF-8 at s[i]. Any invalid sequence (bad lead or continuation byte, overlong
+-- form, surrogate, above U+10FFFF, truncation) gives U+FFFD and advances one byte.
+local function cont(b) return b and b >= 0x80 and b <= 0xBF end
+
 local function utf8cp(s, i)
     local c = s:byte(i)
     if c < 0x80 then return c, 1 end
-    if c >= 0xF0 then
-        local a, b, d = s:byte(i + 1, i + 3)
-        if not (a and b and d) then return 0xFFFD, 1 end
-        return ((c % 8) * 262144) + ((a % 64) * 4096) + ((b % 64) * 64) + (d % 64), 4
-    elseif c >= 0xE0 then
-        local a, b = s:byte(i + 1, i + 2)
-        if not (a and b) then return 0xFFFD, 1 end
-        return ((c % 16) * 4096) + ((a % 64) * 64) + (b % 64), 3
-    elseif c >= 0xC0 then
-        local a = s:byte(i + 1)
-        if not a then return 0xFFFD, 1 end
-        return ((c % 32) * 64) + (a % 64), 2
+    local a, b, d = s:byte(i + 1, i + 3)
+    if c >= 0xC2 and c <= 0xDF then
+        if cont(a) then return ((c % 32) * 64) + (a % 64), 2 end
+    elseif c >= 0xE0 and c <= 0xEF then
+        local lo = (c == 0xE0) and 0xA0 or 0x80
+        local hi = (c == 0xED) and 0x9F or 0xBF
+        if a and a >= lo and a <= hi and cont(b) then
+            return ((c % 16) * 4096) + ((a % 64) * 64) + (b % 64), 3
+        end
+    elseif c >= 0xF0 and c <= 0xF4 then
+        local lo = (c == 0xF0) and 0x90 or 0x80
+        local hi = (c == 0xF4) and 0x8F or 0xBF
+        if a and a >= lo and a <= hi and cont(b) and cont(d) then
+            return ((c % 8) * 262144) + ((a % 64) * 4096) + ((b % 64) * 64) + (d % 64), 4
+        end
     end
     return 0xFFFD, 1
 end

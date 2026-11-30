@@ -50,6 +50,8 @@ The import window is titled "Import a plan", with the hint "Paste a plan string 
 
 Debug log: `plan cleared <addon>`.
 
+**Remove plan** in Settings > Plans removes a loaded plan and keeps its runs, their results and the recent list. An open Start screen of that plan goes at once. Debug log: `plan removed <addon>`.
+
 ## End run
 
 Choose End run in the card menu, or type `/ct end`. CheckThat asks first, also when no step has a result yet.
@@ -98,7 +100,7 @@ When a step gets its result, CheckThat plays one short sound of its own (`CheckT
 | `chime-up`, two rising notes | CheckThat records a pass by itself. Steps that pass when the run starts play it once together. |
 | `chime-down`, two falling notes | CheckThat records a fail by itself, such as a count that went over. |
 | `attention`, two blips | A result is unverified: an automatic step reached its time limit, or you pressed Pass and the evidence is missing. |
-| `finish`, three rising notes | The run's last open step gets its result. It plays in place of that result's sound. |
+| `finish`, three rising notes | The run's last open step gets its result. It plays in place of that result's sound, also when the passes at run start leave no open step. |
 
 - **Play result sounds** in Appearance (`/ct set card.sound off`) turns them off. The debug report shows `card.sound`. A change of any card setting logs `setting <key> = <value>`, such as `setting card.sound = false`.
 - Each sound played logs `sound <name> for <step id>`. With the setting off nothing plays and nothing is logged.
@@ -172,7 +174,9 @@ A check that did not pass says what it looked at, so a reviewer or another tool 
 - **Which outcomes.** Every outcome that is not a pass, also in an attempt that passed (a failing diagnostic never gates it). Passing outcomes keep none of these keys, and the check does not build them.
 - **Position and excerpt.** For `scope: attempt` the position `n` is the same position as line `n` of the excerpt of that source, when `n` is 20 or less. Hits carry their own text, so a hit past line 20 is still shown.
 - **Size.** Hit text and `observed` count toward the byte budget of a run with the excerpt, for every attempt that kept them (also a passing one). The oldest attempts lose them first, keep `rule`, `shape`, `matched`, `window` and `why`, and set `trimmed` on each check that lost text.
+- **In the tools.** `ct report` and `ct browse` say "since the run started" after the source of a run-scoped check and mark no excerpt line for it, because its positions count from the run start. They show `unchecked` as "N not checked (they took too long)", and `ct report --format json|junit` keeps it.
 - **Privacy.** A results string names the character and realm (`character`), and the export window says so. Hit lines and values come from debug logs and can hold private data, as the excerpt can. A plan may read any global of any addon, and the `observed` value, the hits and the excerpts hold what it read. The start screen lists those variables before you start, and the debug report shows `Plan reads: <names>` for the run on the card (`none` when it reads none). Check a results string before you share it. `ct report --format json|junit` gives the `shape` as the rule, and leaves line text, values and the full rule out unless you add `--lines`.
+- **Cut text.** The JSON encoders (the addon's and `tools/ct.py`'s) read only well-formed UTF-8. A stray, truncated, overlong or surrogate byte sequence gives U+FFFD for each byte and keeps the ASCII after it, so the export always decodes. Text from the game is valid UTF-8, so this only affects text cut in the middle of a character.
 - **Contract.** `schema/run-results.schema.json` describes the run record. `ct` rejects a revision whose hits are malformed and names it in `status`.
 
 ## Time between two lines
@@ -264,7 +268,7 @@ Debug log: `self-check: <matched> of <total> entry checks matched`, `self-check 
 
 A `log` check with a `pattern` can keep the value it matched for a later step: `capture: npc`. When the check passes in a recorded result, CheckThat keeps the first capture of the pattern on the last matching line (the whole match when the pattern has no capture), cut to 80 characters. A check of a later step reads it as `{npc}` in `equals`, `contains`, `pattern` or `value`.
 
-- In a `pattern` the value's magic characters are escaped, so `5.1` matches only `5.1`. A pattern (or a `matches` value) that reads a value must stay within 200 characters with each value at its longest, 160 characters escaped; validation refuses it otherwise, so use `contains` or `equals` for a long line.
+- In a `pattern` the value's magic characters are escaped, so `5.1` matches only `5.1`. A pattern (or a `matches` value) that reads a value must stay within 200 bytes with each value at its longest, 160 characters escaped (a letter such as é takes two bytes); validation refuses it otherwise, so use `contains` or `equals` for a long line.
 - A filled `value` compares as the type of what the check reads: with a fact or a global that holds a number, `5102` is the number 5102; with `true` or `false`, a boolean; with text (`frame-text`, `bind-location`, a text global, `contains`, `matches`), it stays text, so `007` stays `007`.
 - Only a name the plan captures is replaced. Any other `{text}` stays as it is.
 - The value belongs to the run. It is saved on the attempt (`captures`), so it survives `/reload`. Only a capturing step whose result is pass or partial gives its value, from the attempt that holds that result. Undo, a rerun, or a Redo that does not pass takes the value back; a step that failed or is unverified gives none.

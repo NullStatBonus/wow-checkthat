@@ -59,5 +59,7 @@ end
 
 -- Steps that passed when the run started play one chime for the batch.
 if ns.App then
-    ns.App.OnStartPasses = function(n, firstId) if n > 0 then Sound.Cue("chime-up", firstId) end end
+    ns.App.OnStartPasses = function(n, firstId, complete)
+        if n > 0 then Sound.Cue(Sound.For("pass", "auto", complete), firstId) end
+    end
 end
