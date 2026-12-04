@@ -3986,6 +3986,7 @@ class GoldenPlans(unittest.TestCase):
 
 
 CT_DOCS = ("skills/ct-test-plan/SKILL.md", "skills/ct-verify/SKILL.md", "README.md", "docs/getting-started.md", "docs/setup.md",
+           "docs/settings.md", "docs/commands.md", "docs/faq.md",
            "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md", "docs/addon-tests.md", "docs/recipes.md",
            "docs/authoring-plans.md", "docs/offline-and-recordings.md", "docs/debug-logging.md", "docs/harvesting.md", "docs/skills.md")
 STOP_WORDS = {"is", "in", "and", "runs", "to", "for", "from", "with", "or", "the", "a", "on", "commands"}
