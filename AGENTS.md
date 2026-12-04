@@ -4,15 +4,15 @@
 
 When player-visible behavior, a setting, or a command changes, update the supporting docs in the same change.
 
-- Cover affected features, settings, commands, and “Good to know” limits in `README.md`. Keep the README short: one or two lines for each feature. Put how a feature behaves, with its debug log lines, in `docs/features.md`. Plan writing is in `docs/authoring-plans.md`, evidence collection in `docs/harvesting.md` and the skills in `docs/skills.md`.
+- Keep `README.md` as a short landing page (headline features, quick start, and essential commands only). Put detailed settings in `docs/settings.md`, full slash commands in `docs/commands.md`, “Good to know” limits and edge cases in `docs/faq.md` (and error fixes in `docs/troubleshooting.md`), and how a feature behaves with its debug log lines in `docs/features.md`. Plan writing is in `docs/authoring-plans.md`, evidence collection in `docs/harvesting.md` and the skills in `docs/skills.md`.
 - Update `docs/agent-integration.md` (the contract coding agents follow to integrate an addon) when the public API, the plan revision, the newest offline level, the `ct test` `ctx` API, the released version or an integration rule changes. Raise its `doc` number when a rule changes, and add an Upgrades row for each new number. `tools/test_ct.py` fails until it matches the code.
 - Update the CurseForge/Wago text in `docs/listing.md`. Update its summary when the headline behavior changes.
 - Name only addons and tools CheckThat integrates with. `tools/test_ct.py` fails when the README or `docs/` names an unrelated one.
 - Update `docs/test-plan.md` with the relevant manual checks. Keep section numbers unique and in order.
-- Document every new setting in the README and include its value in the debug report.
+- Document every new setting in `docs/settings.md` and include its value in the debug report.
 - Check the report with `/ct log`.
 - Record what a client or another addon provides in `docs/contracts.md` whenever a probe or source review measures it.
-- `tests/test_readme.lua` checks the README command list.
+- `tests/test_readme.lua` checks the command list in `docs/commands.md`.
 - Keep `schema/test-plan.schema.json` and the plan format specs (`openspec/specs/test-plan-format/`) in step with `CheckThat/Model/Plan.lua` and `tools/ct.py`.
 
 ## Testing
@@ -69,7 +69,7 @@ When player-visible behavior, a setting, or a command changes, update the suppor
 - Set the same `## Version:` in `CheckThat/CheckThat_Vanilla.toc` and `CheckThat/CheckThat_Camelot.toc`. These are the only files that hard-code the addon version. Set `checkthat:` in `docs/agent-integration.md` to the same version in the bump commit.
 - Before 1.0, bump minor for a new capability or player-visible feature and patch for a fix or modification to existing behavior. From 1.0 onward, follow semantic versioning. Breaking saved settings or data requires a major bump from 1.0 onward.
 - Archive before committing, pushing, or opening a PR for the change. Keep the code, synced specs, archive, and (for addon code changes) the version bump and matching `## X.Y.Z` changelog section in the same commit. Name the new version in the commit message when there is one. A change still active in `openspec/changes/` is ineligible for commit.
-- Write `CHANGELOG.md` at archive, only for a version bump. Order entries by `New:`, `Changed:`, `Fixed:`, and `Removed:`. Bold the main item. For each fix, say what players saw before. Write each entry as one short `- ` bullet line in ASD-STE100 Simplified Technical English. Use active voice, simple tenses, common words, one fact per sentence, and at most 20 words per sentence. Describe what players see. Put settings-page, debug-report, and implementation details in the README.
+- Write `CHANGELOG.md` at archive, only for a version bump. Order entries by `New:`, `Changed:`, `Fixed:`, and `Removed:`. Bold the main item. For each fix, say what players saw before. Write each entry as one short `- ` bullet line in ASD-STE100 Simplified Technical English. Use active voice, simple tenses, common words, one fact per sentence, and at most 20 words per sentence. Describe what players see. Put settings-page, debug-report, and implementation details in the `docs/` guides (`docs/settings.md`, `docs/features.md`).
 - Tag a release only when the TOC version changed. If the TOC version is the same as the last tag, do not tag, publish or release.
 - To publish an addon release, tag the archive commit `vX.Y.Z`, matching the TOC version, and push the tag as described in `docs/publishing.md`.
 
