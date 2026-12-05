@@ -1758,7 +1758,8 @@ end
     if st.level8 and surface then -- offline level 8: default answers and Blizzard's Lua helpers (#370, #371)
         st.installed = H.level8(st, { client = surface.client, st = st, addons = opts.addons, events = opts.events, profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs),
-            qualityColors = surface.qualityColors, level9 = st.level9, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand })
+            qualityColors = surface.qualityColors, level9 = st.level9, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
+            combatLog = function() return st.combatLog end })
         st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
     end
     if opts.taint then H.taint(st) end
@@ -2785,6 +2786,45 @@ function H.functionReturns(client)
     return cache[client], (package.loaded["checkthat.functionArgs"] or {})[client], (package.loaded["checkthat.functionArrays"] or {})[client]
 end
 
+-- Level 9: the wiki signatures of the globals the documentation lacks (tools/clients/undocumented-returns.json), read once. Returns the
+-- entries of one client in the shape of function-returns.json: returns { path = { { type, nilable }, ... } }, args { path = { { name, type } } },
+-- and voids { path = true } for a function the wiki lists with no return. A lookup-by-id entry gets an index argument, so it stays a stub.
+function H.undocumentedReturns(client)
+    local cache = package.loaded["checkthat.undocumentedReturns"]
+    if not cache then
+        cache = {}
+        local jns = {}
+        local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
+        local f = io.open(here .. "/../tools/clients/undocumented-returns.json", "r")
+        if chunk and f then
+            chunk("CheckThat", jns)
+            local data = jns.Json.Decode(f:read("*a"))
+            cache = type(data) == "table" and type(data.clients) == "table" and data.clients or {}
+        end
+        if f then f:close() end
+        package.loaded["checkthat.undocumentedReturns"] = cache
+    end
+    local out = { returns = {}, args = {}, voids = {} }
+    for path, e in pairs(cache[client] or {}) do
+        local spec = {}
+        for i, r in ipairs(e.returns or {}) do spec[i] = { r[2], r[3] == true } end
+        out.returns[path] = spec
+        local allNil = true
+        for _, r in ipairs(spec) do if not r[2] then allNil = false end end
+        local byIndex = e.lookup
+        for _, x in ipairs(e.args or {}) do
+            local n = tostring(x[1]):lower() -- the rule of looksUp in tests/fake_typed.lua
+            if n:sub(-5) == "index" or n == "slot" or n == "line" then byIndex = true end
+        end
+        if allNil and not byIndex then out.voids[path] = true end -- no return, or nothing that cannot be nil
+        local a = {}
+        for i, x in ipairs(e.args or {}) do a[i] = { x[1], x[2] } end
+        if e.lookup then a[#a + 1] = { "id", "luaIndex" } end
+        out.args[path] = a
+    end
+    return out
+end
+
 -- Offline level 8 (#370, #371): installs tests/fake_defaults.lua and tests/fake_blizzard.lua. A def goes in only where the client has
 -- the name and level 7 left a stub that answers nothing (st.generated); a table def fills the members of the client's table.
 -- env: see tests/fake_defaults.lua. Returns the names installed.
@@ -2857,7 +2897,18 @@ function H.level8(st, env)
         end
         local typed = loadfile(here .. "/fake_typed.lua")
         if typed and returns then
-            for _, path in ipairs(typed()(st, returns, args, arrays)) do st.installedFrom[path] = "fake_typed.lua"; installed[#installed + 1] = path end
+            -- The undocumented globals (wiki signatures) join the documented ones; a documented entry wins.
+            local u = H.undocumentedReturns(env.client)
+            local r2, a2 = {}, {}
+            for p, v in pairs(u.returns) do r2[p] = v end
+            for p, v in pairs(u.args) do a2[p] = v end
+            for p, v in pairs(returns) do r2[p] = v end
+            for p, v in pairs(args or {}) do a2[p] = v end
+            for _, path in ipairs(typed()(st, r2, a2, arrays, u.voids)) do
+                -- An undocumented function whose idle answer is nothing is told apart for the coverage report (#394).
+                st.installedFrom[path] = u.voids[path] and not returns[path] and "fake_typed.lua (nothing)" or "fake_typed.lua"
+                installed[#installed + 1] = path
+            end
         end
     end
     return installed

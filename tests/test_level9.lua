@@ -1060,5 +1060,56 @@ test("level 9: UIDropDownMenuTemplate has its Button child; level 8 keeps the ol
     T.ok(s8.ok and tostring(s8.detail):find("returned [false", 1, true), tostring(s8.detail))
 end)
 -- === end of fix/l9-409 (cont.) ===
+-- === feat/l9-undoc: undocumented globals (wiki signatures, tools/clients/undocumented-returns.json) ===
+test("level 9: an undocumented number answers its typed default, level 8 answers nothing (feat/l9-undoc)", function()
+    local function f() return GetParryChance(), GetCritChance() end
+    T.eq(ok(9, f), "returned [0, 0]")
+    T.eq(ok(8, f), "returned [nil]")
+end)
+
+test("level 9: an undocumented function the wiki lists with no return counts as answered, marked defaulted (feat/l9-undoc)", function()
+    local _, r = ok(9, function() return CloseLoot() end)
+    local found
+    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "CloseLoot" then found = e end end
+    T.ok(found and found.defaulted, "defaulted entry")
+end)
+
+test("level 9: an undocumented lookup by index or by id stays a stub, so a loop that reads until nil ends (feat/l9-undoc)", function()
+    T.eq(ok(9, function() return GetLootSlotLink(1), GetAchievementInfo and GetAchievementInfo(5) end), "returned [nil, nil]")
+end)
+
+test("level 9: a naked idle character has no gear, no auras, no quests, no form and no gold (feat/l9-undoc)", function()
+    local function f()
+        return GetInventoryItemLink("player", 16), GetInventoryItemID("player", 16), GetInventoryItemTexture("player", 16),
+            UnitAura("player", 1), GetNumQuestLogEntries(), GetShapeshiftForm(), GetNumShapeshiftForms(), GetMoney()
+    end
+    T.eq(ok(9, f), "returned [nil, nil, nil, nil, 0, 0, 0, 0]")
+end)
+
+test("level 9: CombatLogGetCurrentEventInfo answers the payload of the last combat log event a hook fired (feat/l9-undoc)", function()
+    local function f(ctx)
+        local before = { CombatLogGetCurrentEventInfo() }
+        ctx.fire("COMBAT_LOG_EVENT_UNFILTERED", 1, "SPELL_DAMAGE", false, "guid")
+        local a, b, c, d = CombatLogGetCurrentEventInfo()
+        return #before, a, b, c, d
+    end
+    T.eq(ok(9, f), "returned [0, 1, SPELL_DAMAGE, false, guid]")
+end)
+
+test("level 9: an undocumented nilable value stays nil: the first return of GetUnitSpeed is a number, a link is not (feat/l9-undoc)", function()
+    T.eq(ok(9, function() return GetUnitSpeed("player") end), "returned [0, 0, 0, 0]")
+end)
+
+test("the undocumented data file reads in the shape the harness expects", function()
+    local u = H.undocumentedReturns("era")
+    T.same(u.returns.GetMoney, { { "number", false } })
+    T.ok(u.voids.CloseLoot, "a function with no return is a void")
+    T.ok(u.voids.GetLootSlotLink == nil, "an index lookup stays a stub")
+    T.ok(u.voids.GetInventoryItemLink, "a function whose returns can all be nil answers nothing")
+    T.ok(not u.voids.GetMoney, "a number that cannot be nil is typed")
+    T.same(u.args.GetLootSlotLink, { { "index", "number" } })
+    T.eq(#H.undocumentedReturns("nothing").returns, 0)
+end)
+-- === end of feat/l9-undoc ===
 
 finish()
