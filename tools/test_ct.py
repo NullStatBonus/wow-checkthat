@@ -928,12 +928,12 @@ class AddonTests(unittest.TestCase):
     def test_a_test_can_keep_level_7(self):
         d = self.folder({"tests/test_level.lua": 'local ct = ...\n'
                          'ct.test("seven", { level = 7 }, function(ctx) ctx.eq(ctx.level, 7, "level"); ctx.eq(type(getmetatable(CreateFrame("Frame")).__index), "function", "level 7 frames") end)\n'
-                         'ct.test("newest", function(ctx) ctx.eq(ctx.level, 8, "level") end)\n',
-                         "tests/test_level_bad.lua": 'local ct = ...\nct.test("bad", { level = 9 }, function() end)\n'})
+                         'ct.test("newest", function(ctx) ctx.eq(ctx.level, 9, "level") end)\n',
+                         "tests/test_level_bad.lua": 'local ct = ...\nct.test("bad", { level = 10 }, function() end)\n'})
         code, out, _ = self.run_test(d, "--client", "era")
         self.assertIn("ok    era      tests/test_level.lua  seven", out)
         self.assertIn("ok    era      tests/test_level.lua  newest", out)
-        self.assertIn("level is a whole number from 7 to 8", out)
+        self.assertIn("level is a whole number from 7 to 9", out)
 
     def test_the_toc_for_each_client_comes_from_its_interface_and_a_suffix_wins(self):
         self.assertEqual(self.tocs({"MyAddon.toc": "## Interface: 11507, 16001", "MyAddon_Camelot.toc": "## Interface: 16001", "Other.txt": "## Interface: 11507"}),
@@ -1483,8 +1483,8 @@ class OfflineBlock(unittest.TestCase):
         self.assertNotIn("matches multiple builds", out.stderr)
         self.assertEqual(self.run_cli(both, "--build", "9.9").returncode, 2)
 
-    def test_schema_accepts_levels_1_to_8_only(self):
-        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, False), (0, False), ("2", False)):
+    def test_schema_accepts_levels_1_to_9_only(self):
+        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, True), (10, False), (0, False), ("2", False)):
             p = self.plan(lambda o: o.__setitem__("level", lv))
             self.assertEqual(not ct.validate(p), ok, lv)
 
