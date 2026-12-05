@@ -645,12 +645,17 @@ return function(env)
         if extent > 0 then return self:GetVisibleExtent() / extent end
         return 0
     end
-    function SB:GetPanExtentPercentage()
+    function SB:CalculatePanExtentPercentage()
         local range = self:GetDerivedScrollRange()
         if range > 0 then return self:GetPanExtent() / range end
         return 0
     end
-    SB.CalculatePanExtentPercentage = SB.GetPanExtentPercentage
+    -- ScrollController.lua: the pan percentage a box or bar keeps (default 0.1) and the wheel's share of it.
+    function SB:GetPanExtentPercentage() return self.panExtentPercentage or 0.1 end
+    function SB:SetPanExtentPercentage(p) self.panExtentPercentage = math.max(0, math.min(1, p)) end
+    function SB:GetWheelPanPercentage() return math.max(0, math.min(1, self:GetPanExtentPercentage() * (self.wheelPanScalar or 2.0))) end
+    function SB:IsAtBegin() return math.abs(self:GetScrollPercentage()) < 1e-6 end
+    function SB:IsAtEnd() return math.abs(self:GetScrollPercentage() - 1) < 1e-6 end
     function SB:CalculateScrollPercentage()
         local range = self:GetDerivedScrollRange()
         if range > 0 then return self:GetDerivedScrollOffset() / range end
@@ -736,6 +741,36 @@ return function(env)
     defs.ScrollBoxListMixin = SL
 
     defs.ScrollBoxMixin = fromMixins(SB)
+
+    -- ScrollBarMixin (Blizzard_SharedXML/Shared/Scroll/ScrollBar.lua): the getters and setters that keep a value. Nothing is drawn
+    -- or interpolated; a bar starts at 0 with a visible extent of 0 (no scrollable extent), as the source's getters answer.
+    local SBar = {}
+    for _, name in ipairs({ "GetScrollPercentage", "SetScrollPercentage", "GetPanExtentPercentage", "SetPanExtentPercentage",
+        "GetWheelPanPercentage", "IsAtBegin", "IsAtEnd", "IsScrollAllowed", "SetScrollAllowed", "IsHorizontal" }) do SBar[name] = SB[name] end
+    function SBar:OnLoad() SB.OnLoad(self) end
+    function SBar:Init(visible, pan)
+        self:SetScrollPercentage(0); self:SetPanExtentPercentage(pan or 0.1); self:SetVisibleExtentPercentage(visible or 0)
+    end
+    function SBar:SetVisibleExtentPercentage(p) self.visibleExtentPercentage = math.max(0, math.min(1, p)) end
+    function SBar:GetVisibleExtentPercentage() return self.visibleExtentPercentage or 0 end
+    function SBar:ScrollToBegin() self:SetScrollPercentage(0) end
+    function SBar:ScrollToEnd() self:SetScrollPercentage(1) end
+    function SBar:HasScrollableExtent()
+        local p = self:GetVisibleExtentPercentage()
+        return p > 1e-6 and p < 1 - 1e-6
+    end
+    function SBar:CanInterpolateScroll() return false end
+    defs.ScrollBarMixin = SBar
+
+    -- Blizzard_DeprecatedActionBar/Deprecated_ActionBar.lua (forever and era): the global bar-index getters call C_ActionBar (#410).
+    for _, name in ipairs({ "GetBonusBarIndex", "GetExtraBarIndex", "GetMultiCastBarIndex", "GetOverrideBarIndex", "GetTempShapeshiftBarIndex",
+        "GetVehicleBarIndex" }) do
+        defs[name] = function(...)
+            local c = rawget(_G, "C_ActionBar")
+            local fn = type(c) == "table" and c[name]
+            if type(fn) == "function" then return fn(...) end
+        end
+    end
     defs["ScrollUtil.InitScrollBoxListWithScrollBar"] = function(scrollBox, scrollBar, view)
         scrollBox.view, scrollBox.scrollBar = view, scrollBar
     end
@@ -1409,6 +1444,10 @@ return function(env)
                 return function() i = i + 1; return list[i] end
             end
             M.dataProviders, M.dataProviderEventsCount, M.pinTemplateTypes = {}, {}, {}
+            -- Blizzard_WorldMap/Blizzard_WorldMap.lua:106 (OnLoad, forever 1.60.1): the quest log's width. Level 9 only (frames9).
+            M.questLogWidth = 333
+            -- Blizzard_WorldMap.lua:450 (OnLoad): the overlay frames an addon adds to; a map has none at first.
+            M.overlayFrames = {}
             return M
         end
         env.frames9 = { WorldMapFrame = newMap() }
