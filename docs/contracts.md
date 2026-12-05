@@ -210,7 +210,7 @@ What `tests/harness.lua`, `tests/fake_defaults.lua`, `tests/fake_blizzard.lua`, 
 | XML frames, virtual templates, `KeyValues`, children by `parentKey` and `parentArray`, handlers by `method`, `function` or inline body, `<Script>` bodies, `OnLoad` last | Source (Blizzard's XML), wiki (XML schema). Blizzard's templates: `tools/templates_from_source.lua` writes `tools/clients/templates.json`; their inline bodies do not run. |
 | The character: `Player-0000-00000001`, level 60, male, alone, in Stormwind City (uiMapID 1453), resting, out of an instance | Chosen. UiMapIDs from the wiki. Map rectangles are chosen. |
 | 1920x1080 screen, cursor at its center, 60 frames a second, Windows, release build, no regional unique names | Chosen. |
-| CVar defaults | A built-in list (wiki: Console variables) until the census measures them (#369). |
+| CVar defaults, the answers of the census's closed list of functions (the kind of build), fonts and item quality colours | Measured by the census (rev 3, #369) when the client slice has them; until a 1.2.0 census is sliced, the built-in list (wiki: Console variables) and the chosen values above. |
 | `issecretvalue` false, `canaccessvalue` true | Wiki (Secret values): an addon's own values. |
 | `RegisterAddonMessagePrefix` 0 on Forever, true on Era; `SendAddonMessage` recorded for `ctx.addonSent` | Wiki (API C_ChatInfo.RegisterAddonMessagePrefix, SendAddonMessage). |
 | The Settings API keeps settings in their tables and runs value-changed callbacks | Source (`Blizzard_Settings_Shared`). Nothing is drawn. |

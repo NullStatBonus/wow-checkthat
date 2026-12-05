@@ -3144,7 +3144,35 @@ def census_rev2(rec, own):
             "frames": {k: v for k, v in frames.items() if v},
             "scripts": {k: list(v) for k, v in dict_of(rec.get("scripts")).items() if isinstance(v, list)},
             "templates": census_unpack(rec.get("templates")),
-            "skipped": sorted(x for x in rec.get("skipped") or [] if isinstance(x, str)) if isinstance(rec.get("skipped"), list) else []}
+            "skipped": sorted(x for x in rec.get("skipped") or [] if isinstance(x, str)) if isinstance(rec.get("skipped"), list) else [],
+            **census_rev3(rec)}
+
+
+def census_rev3(rec):
+    """The rev 3 keys of a census record (#369): returns {name: [values]} (None for a nil), cvars {name: default}, fonts
+    {name: [path, size, flags]} and qualityColors {"q": [r, g, b, hex]}. Empty for an older record."""
+    if not isinstance(rec.get("rev"), (int, float)) or rec["rev"] < 3:
+        return {}
+    def seq(v):   # a Lua list read back: a list, or a dict with "1".."n" keys
+        if isinstance(v, list):
+            return v
+        if isinstance(v, dict):
+            n = int(v.get("n") or max([int(k) for k in v if str(k).isdigit()] or [0]))
+            return [v.get(str(i), v.get(i)) for i in range(1, n + 1)]
+        return []
+    scalar = lambda x: x is None or isinstance(x, (int, float, bool, str))
+    returns = {}
+    for name, r in (rec.get("returns") or {}).items():
+        vals = seq(r)
+        if all(scalar(x) for x in vals):
+            returns[name] = vals
+    fonts = {k: seq(v) for k, v in (rec.get("fonts") or {}).items() if len(seq(v)) == 3}
+    qc = rec.get("qualityColors")
+    if isinstance(qc, list):   # keys 1..8 with no 0 read back as a list: its first entry is quality 1
+        quality = {str(i): seq(v) for i, v in enumerate(qc, 1) if len(seq(v)) == 4}
+    else:
+        quality = {str(k): seq(v) for k, v in (qc or {}).items() if len(seq(v)) == 4}
+    return {"rev": 3, "returns": returns, "cvars": census_unpack(rec.get("cvars")), "fonts": fonts, "qualityColors": quality}
 
 def census_records(files):
     """{build: record} from the CheckThat saved-variables files, each holding one census (the newest of its client).

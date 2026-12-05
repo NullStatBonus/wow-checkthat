@@ -160,6 +160,31 @@ test("census reads use rawget and next, skip frames, and fail to nil", function(
     _G.CensusProbe, _G.CensusFrame = nil, nil
 end)
 
+test("census rev 3 reads: no-argument answers, CVar defaults, fonts and quality colours, each guarded (#369)", function()
+    H.stub(_G, "IsMacClient", function() return false end)
+    H.stub(_G, "GetPhysicalScreenSize", function() return 2560, 1440 end)
+    H.stub(_G, "C_GameRules", { IsHardcoreActive = function() return true end })
+    H.stub(_G, "Broken", function() error("boom") end)
+    H.stub(_G, "Tabled", function() return {} end)
+    local r = A.CensusReturns({ "IsMacClient", "GetPhysicalScreenSize", "C_GameRules.IsHardcoreActive", "Broken", "Missing", "Tabled" })
+    T.same(r, { IsMacClient = { n = 1, false }, GetPhysicalScreenSize = { n = 2, 2560, 1440 }, ["C_GameRules.IsHardcoreActive"] = { n = 1, true } },
+        "a raising, missing or table answer is left out")
+    H.stub(_G, "NilFirst", function() return nil, 5 end)
+    H.stub(_G, "OneNil", function() return nil end)
+    T.same(A.CensusReturns({ "NilFirst", "OneNil" }), { NilFirst = { n = 2, [2] = 5 }, OneNil = { n = 1 } }, "a nil answer is counted")
+    H.stub(_G, "C_Console", { GetAllCommands = function() return { { command = "minimapZoom", commandType = 0 }, { command = "reload", commandType = 1 } } end })
+    H.stub(_G, "C_CVar", { GetCVarDefault = function(n) return n == "minimapZoom" and "0" or nil end })
+    T.same(A.CensusCVarNames(), { "minimapZoom" }, "only CVars")
+    T.eq(A.CensusCVarDefault("minimapZoom"), "0"); T.eq(A.CensusCVarDefault("nope"), nil)
+    H.stub(_G, "C_Console", nil)
+    T.eq(A.CensusCVarNames(), nil, "a client that cannot list them")
+    H.stub(_G, "CTFontA", { GetFont = function() return "Fonts\\A.TTF", 12, "OUTLINE" end })
+    H.stub(_G, "CTFontB", { GetFont = function() error("no") end })
+    T.same(A.CensusFonts({ "CTFontA", "CTFontB", "CTFontMissing" }), { CTFontA = { "Fonts\\A.TTF", 12, "OUTLINE" } })
+    H.stub(_G, "C_Item", { GetItemQualityColor = function(q) if q == 3 then return 0, 0.44, 0.87, "ff0070dd" elseif q == 4 then return 1, "x", 1, "ff" end end })
+    T.same(A.CensusQualityColors(), { [3] = { 0, 0.44, 0.87, "ff0070dd" } })
+end)
+
 test("census skips what an addon defined when issecurevariable can tell, and cuts a huge table", function()
     local isv = _G.issecurevariable
     local g = { CensusMine = true }

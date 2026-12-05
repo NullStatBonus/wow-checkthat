@@ -84,7 +84,7 @@ function Adapter.Env()
         return loaded and true or false
     end
     -- Reads for the client census (Model/Census.lua); the functions are below.
-    for _, name in ipairs({ "After", "Clock", "CensusNextKey", "CensusType", "CensusOpen", "CensusMember", "CensusEnumOpen", "CensusEnumMember", "CensusOpenPath", "CensusFrame", "CensusScripts", "CensusTemplates", "CensusWidget", "CensusWidgetKinds", "LoadedAddons", "SlashOwner" }) do
+    for _, name in ipairs({ "After", "Clock", "CensusNextKey", "CensusType", "CensusOpen", "CensusMember", "CensusEnumOpen", "CensusEnumMember", "CensusOpenPath", "CensusFrame", "CensusScripts", "CensusTemplates", "CensusWidget", "CensusWidgetKinds", "LoadedAddons", "SlashOwner", "CensusReturns", "CensusCVarNames", "CensusCVarDefault", "CensusFonts", "CensusQualityColors" }) do
         env[name] = function(...) return Adapter[name](...) end
     end
     return setmetatable(env, { __index = _G })
@@ -406,6 +406,86 @@ function Adapter.CensusTemplates()
     end
     return out
 end
+-- Census rev 3 (#369): values the same for every player. A function by its name ("IsMacClient", "C_GameRules.IsHardcoreActive"),
+-- read with rawget table by table so no metamethod runs.
+local function gameFunction(name)
+    local t, last = _G, nil
+    for part in name:gmatch("[^%.]+") do
+        if type(t) ~= "table" then return nil end
+        last = rawget(t, part)
+        t = last
+    end
+    return type(last) == "function" and last or nil
+end
+-- What each named function answers with no arguments: { [name] = { n = count, [i] = value } }, numbers, booleans and strings
+-- only (another value is left out of the list). A function the client lacks or that raises is left out.
+function Adapter.CensusReturns(names)
+    local out = {}
+    for _, name in ipairs(names or {}) do
+        local f = gameFunction(name)
+        if f then
+            local function collect(ok, ...) -- select("#") counts trailing and inner nils, which # on a table does not
+                if not ok then return end
+                local rec, keep = { n = select("#", ...) }, true
+                for i = 1, rec.n do
+                    local v = select(i, ...)
+                    local tv = type(v)
+                    if tv == "number" or tv == "boolean" or tv == "string" then rec[i] = v elseif v ~= nil then keep = false end
+                end
+                if keep then out[name] = rec end
+            end
+            collect(pcall(f))
+        end
+    end
+    return out
+end
+-- The names of the console variables, or nil when the client cannot list them (one read).
+function Adapter.CensusCVarNames()
+    local console = _G.C_Console
+    local all = type(console) == "table" and console.GetAllCommands
+    if type(all) ~= "function" then return nil end
+    local ok, list = pcall(all)
+    if not ok or type(list) ~= "table" then return nil end
+    local kind = _G.Enum and _G.Enum.ConsoleCommandType and _G.Enum.ConsoleCommandType.Cvar or 0
+    local out = {}
+    for _, c in ipairs(list) do
+        if type(c) == "table" and c.commandType == kind and type(c.command) == "string" then out[#out + 1] = c.command end
+    end
+    return out
+end
+-- One console variable's default, never what the player set; nil when it cannot be read.
+function Adapter.CensusCVarDefault(name)
+    local cvar = _G.C_CVar
+    local default = (type(cvar) == "table" and cvar.GetCVarDefault) or _G.GetCVarDefault
+    if type(default) ~= "function" then return nil end
+    local ok, v = pcall(default, name)
+    if ok and type(v) == "string" then return v end
+    return nil
+end
+-- The font of each named font object: { [name] = { path, size, flags } }.
+function Adapter.CensusFonts(names)
+    local out = {}
+    for _, name in ipairs(names or {}) do
+        local obj = rawget(_G, name)
+        if type(obj) == "table" then
+            local ok, path, size, flags = pcall(function() return obj:GetFont() end)
+            if ok and type(path) == "string" and type(size) == "number" then out[name] = { path, size, type(flags) == "string" and flags or "" } end
+        end
+    end
+    return out
+end
+-- The colour of each item quality 0 to 8: { [q] = { r, g, b, hex } }.
+function Adapter.CensusQualityColors()
+    local f = (_G.C_Item and _G.C_Item.GetItemQualityColor) or _G.GetItemQualityColor
+    if type(f) ~= "function" then return nil end
+    local out = {}
+    for q = 0, 8 do
+        local ok, r, g, b, hex = pcall(f, q)
+        if ok and type(r) == "number" and type(g) == "number" and type(b) == "number" and type(hex) == "string" then out[q] = { r, g, b, hex } end
+    end
+    return out
+end
+
 -- The folder names of the loaded addons, or nil when the client cannot list them.
 function Adapter.LoadedAddons()
     local ns_ = _G.C_AddOns or {}
