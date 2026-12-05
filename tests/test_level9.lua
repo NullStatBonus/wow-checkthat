@@ -619,4 +619,17 @@ test("level 8: LoadAddOn loads no load-on-demand addon", function()
 end)
 -- === end of load on demand ===
 
+-- === loop until nil (fix/l9-regress-timeouts) ===
+test("level 9: a loop that reads a typed-default function until it answers nil ends", function()
+    local _, r = ok(9, function()
+        if not GetSpecializationInfoForClassID then return "missing" end
+        local n = 0
+        while GetSpecializationInfoForClassID(1, n + 1) ~= nil do n = n + 1; if n > 100000 then return "endless" end end
+        return n
+    end)
+    local detail = r.steps[#r.steps].detail
+    T.eq(detail, "returned [1000]")
+end)
+-- === end of loop until nil ===
+
 finish()

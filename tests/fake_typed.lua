@@ -66,10 +66,17 @@ return function(st, returns)
         local g = st.generated and st.generated[path]
         return g ~= nil and g ~= true and current(path) == g and not (st.installedFrom and st.installedFrom[path])
     end
+    -- A loop that reads "until the function answers nil" (an index past the end) never ends on a typed default, which is never nil.
+    -- After END_OF_LIST distinct argument lists a path answers nothing, as a list that ran out does.
+    local END_OF_LIST = 1000
     local function answer(path, values, n)
+        local seen, count = {}, 0
         return function(...)
             local on = st.onDefault
             if on then on(path, ...) end
+            local key = table.concat({ tostring((...)), tostring(select("#", ...) > 1 and (select(select("#", ...), ...)) or "") }, "\1")
+            if count >= END_OF_LIST then return end
+            if not seen[key] then seen[key] = true; count = count + 1 end
             return unpack(values, 1, n)
         end
     end
