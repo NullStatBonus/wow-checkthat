@@ -446,4 +446,35 @@ test("level 9: an empty action slot, no season and no guild answer nothing but t
 end)
 -- === end of idle character ===
 
+-- === load on demand (feat/l9-lod) === #400
+local LOADER = FX .. "L9Loader/L9Loader_Vanilla.toc"
+local function lodRun(level)
+    local seen
+    local r = Runner.run({ toc = LOADER, level = level, steps = { { hook = "t" } } }, { hooks = { t = function(ctx)
+        local R = rawget(_G, "L9_LOADER")
+        local function s(v) local o = {} for i = 1, #v do o[i] = tostring(v[i]) end return table.concat(o, "/") end
+        seen = table.concat({ s(R.first), s(R.second), tostring(R.global), s(R.loaded), s(R.legacy), s(R.plain), s(R.bad), s(R.none),
+            tostring(rawget(_G, "L9_LOD_CHILD")), tostring(rawget(_G, "L9_LOD_SELF")), table.concat(rawget(_G, "L9_LOD_EVENTS") or {}, ","),
+            tostring(C_AddOns.IsAddOnLoaded("L9LodDep")), tostring(C_AddOns.DoesAddOnExist("L9Lod")) }, " | ")
+        return seen
+    end } })
+    return r, r.steps[#r.steps]
+end
+test("level 9: LoadAddOn loads a load-on-demand sibling, its dependency first, and fires ADDON_LOADED once", function()
+    local r, s = lodRun(9)
+    T.ok(s.ok, tostring(s.detail))
+    T.eq(s.detail:match("returned %[(.*)%]"),
+        "true | true | dep first, 2 | true/true | true | false/NOT_DEMAND_LOADED | false/CORRUPT | false/MISSING | true | true | L9Lod,L9LodChild | true | true")
+    local warned = false
+    for _, w in ipairs(r.warnings or {}) do if w:find("L9BadLod", 1, true) then warned = true end end
+    T.ok(warned, "a compile error in the load-on-demand addon is a run warning")
+end)
+test("level 8: LoadAddOn loads no load-on-demand addon", function()
+    local _, s = lodRun(8)
+    T.ok(s.ok, tostring(s.detail))
+    T.ok(not s.detail:find("dep first", 1, true) and not s.detail:find("L9LodDep", 1, true), s.detail) -- level 8 answers nothing and loads nothing
+    T.eq(rawget(_G, "L9_LOD_CHILD"), nil)
+end)
+-- === end of load on demand ===
+
 finish()
