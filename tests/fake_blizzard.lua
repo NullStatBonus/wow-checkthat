@@ -369,20 +369,7 @@ return function(env)
         end
         return p
     end
-    -- Blizzard_SharedXMLBase/Pools.lua PoolCollectionBaseMixin: CreatePool takes the arguments of GetOrCreatePool; a template with
-    -- no pool enumerates nothing (nop) and releases nothing.
-    Coll.CreatePool = Coll.GetOrCreatePool
     function Coll:GetPool(template, specialization) return self.pools[collKey(template, specialization)] end
-    function Coll:HasPool(poolKey) return self.pools[poolKey] ~= nil end
-    function Coll:ReleaseAllByTemplate(template, specialization)
-        local p = self:GetPool(template, specialization)
-        if p then p:ReleaseAll() end
-    end
-    function Coll:EnumerateActiveByTemplate(template, specialization)
-        local p = self:GetPool(template, specialization)
-        if p then return p:EnumerateActive() end
-        return function() end
-    end
     function Coll:Acquire(template, specialization)
         local p = assert(self:GetPool(template, specialization), "no pool for this template")
         return p:Acquire()
@@ -605,235 +592,9 @@ return function(env)
         v:SetPadding(top, bottom, left, right, spacing)
         return v
     end
-    -- Level 9 (#410): ScrollBoxBaseMixin, ScrollBoxListMixin and ScrollBoxMixin, the methods that answer a value
-    -- (wow-ui-source Blizzard_SharedXML/Shared/Scroll/ScrollBox.lua, ScrollController.lua; era and forever alike). Nothing is laid out:
-    -- the derived extent is 0, so a percentage is 0 as in the source and a box has no scrollable extent. ScrollUtil.* is not here.
-    local function box(self) return self.view end
-    local function padding(self, side, getter)
-        local view = box(self)
-        local p = view and view.GetPadding and view:GetPadding()
-        if p then
-            if type(p[getter]) == "function" then return p[getter](p) end
-            return p[side] or 0
-        end
-        return 0
-    end
-    local SB = {}
-    function SB:OnLoad()
-        self.isScrollController, self.panExtentPercentage, self.allowScroll = true, 0.1, true
-        self.wheelPanScalar = self.wheelPanScalar or 2.0
-    end
-    function SB:Init(view) self:SetView(view); self:ScrollToBegin() end
-    function SB:SetView(view)
-        if not view then error("ScrollBoxBaseMixin:SetView requires a valid view.") end
-        self.view = view
-    end
-    function SB:GetView() return self.view end
-    function SB:HasView() return self.view ~= nil end
-    function SB:GetScrollTarget() return self.ScrollTarget end
-    function SB:IsHorizontal() return self.isHorizontal == true or (self.view ~= nil and self.view.isHorizontal == true) end
-    function SB:GetScrollPercentage() return self.scrollPercentage or 0 end
-    function SB:SetScrollPercentage(p)
-        p = math.max(0, math.min(1, p))
-        self.scrollPercentage = p
-    end
-    function SB:ScrollToBegin() self:SetScrollPercentage(0) end
-    function SB:ScrollToEnd() self:SetScrollPercentage(1) end
-    function SB:IsScrollAllowed() return self.allowScroll ~= false end
-    function SB:SetScrollAllowed(allow) self.allowScroll = allow end
-    function SB:CanInterpolateScroll() return self.canInterpolateScroll == true end
-    function SB:GetPanExtent() local v = box(self); return v and v.GetPanExtent and v:GetPanExtent(self) or 0 end
-    function SB:SetPanExtent(e) local v = box(self); if v and v.SetPanExtent then v:SetPanExtent(e) end end
-    function SB:GetExtent() return 0 end
-    function SB:GetVisibleExtent()
-        local e = self:IsHorizontal() and self:GetWidth() or self:GetHeight()
-        return math.floor((e or 0) + 0.5)
-    end
-    function SB:GetDerivedExtent() return 0 end
-    function SB:RecalculateDerivedExtent() return 0 end
-    function SB:GetDerivedScrollRange() return math.max(0, self:GetDerivedExtent() - self:GetVisibleExtent()) end
-    function SB:GetDerivedScrollOffset() return self:GetDerivedScrollRange() * self:GetScrollPercentage() end
-    function SB:GetVisibleExtentPercentage()
-        local extent = self:GetDerivedExtent()
-        if extent > 0 then return self:GetVisibleExtent() / extent end
-        return 0
-    end
-    function SB:CalculatePanExtentPercentage()
-        local range = self:GetDerivedScrollRange()
-        if range > 0 then return self:GetPanExtent() / range end
-        return 0
-    end
-    -- ScrollController.lua: the pan percentage a box or bar keeps (default 0.1) and the wheel's share of it.
-    function SB:GetPanExtentPercentage() return self.panExtentPercentage or 0.1 end
-    function SB:SetPanExtentPercentage(p) self.panExtentPercentage = math.max(0, math.min(1, p)) end
-    function SB:GetWheelPanPercentage() return math.max(0, math.min(1, self:GetPanExtentPercentage() * (self.wheelPanScalar or 2.0))) end
-    function SB:IsAtBegin() return math.abs(self:GetScrollPercentage()) < 1e-6 end
-    function SB:IsAtEnd() return math.abs(self:GetScrollPercentage() - 1) < 1e-6 end
-    function SB:CalculateScrollPercentage()
-        local range = self:GetDerivedScrollRange()
-        if range > 0 then return self:GetDerivedScrollOffset() / range end
-        return 0
-    end
-    function SB:HasScrollableExtent()
-        local p = self:GetVisibleExtentPercentage()
-        return p > 1e-6 and p < 1 - 1e-6 -- MathUtil.Epsilon
-    end
-    function SB:ScrollToOffset(offset)
-        local range = self:GetDerivedScrollRange()
-        if range > 0 then self:SetScrollPercentage(offset / range) end
-    end
-    function SB:SetAlignmentOverlapIgnored(i) self.alignmentOverlapIgnored = i end
-    function SB:IsAlignmentOverlapIgnored() return self.alignmentOverlapIgnored end
-    function SB:SetEdgeFadeLength(length)
-        length = math.abs(length)
-        self.edgeFade = self:IsHorizontal() and { x = length, y = 0 } or { x = 0, y = length }
-    end
-    function SB:HasEdgeFade() return self.edgeFade ~= nil end
-    function SB:ClearEdgeFade() self.edgeFade = nil end
-    function SB:CalculateEdgeFade()
-        local first, second = 1, 1
-        local offset = self:GetScrollPercentage()
-        if offset < 0.15 then first = offset / 0.15 end
-        if offset > 0.85 then second = 1 - (offset - 0.85) / 0.15 end
-        return math.max(0, math.min(1, first)), math.max(0, math.min(1, second))
-    end
-    function SB:ShouldUseShadowsForEdgeFade() return self.alwaysUseShadowsForEdgeFade or not self:HasEdgeFade() end
-    function SB:SetUseShadowsForEdgeFade(use) self.alwaysUseShadowsForEdgeFade = use end
-    function SB:SetPadding(p) local v = box(self); if v and v.SetPadding then v:SetPadding(p) end end
-    function SB:GetPadding() local v = box(self); return v and v.GetPadding and v:GetPadding() or nil end
-    function SB:GetLeftPadding() return padding(self, "left", "GetLeft") end
-    function SB:GetTopPadding() return padding(self, "top", "GetTop") end
-    function SB:GetRightPadding() return padding(self, "right", "GetRight") end
-    function SB:GetBottomPadding() return padding(self, "bottom", "GetBottom") end
-    function SB:GetUpperPadding() return self:IsHorizontal() and self:GetLeftPadding() or self:GetTopPadding() end
-    function SB:GetLowerPadding() return self:IsHorizontal() and self:GetRightPadding() or self:GetBottomPadding() end
-    function SB:GetExtentPadding() return self:GetUpperPadding() + self:GetLowerPadding() end
-    -- No frame is acquired offline: a view's frames are none.
-    function SB:GetFrames() return {} end
-    function SB:GetFrameCount() return 0 end
-    function SB:FindFrame() return nil end
-    function SB:FindFrameByPredicate() return nil end
-    defs.ScrollBoxBaseMixin = SB
-
-    local SL = fromMixins(SB)
-    local function provider(self)
-        local v = box(self)
-        return v and v.GetDataProvider and v:GetDataProvider() or nil
-    end
-    function SL:Init(view) self:Flush(); SB.Init(self, view) end
-    function SL:Flush() end
-    function SL:ForEachFrame() end
-    function SL:ReverseForEachFrame() end
-    function SL:EnumerateFrames() return function() end end
-    function SL:ReinitializeFrames() end
-    function SL:GetDataProvider() return provider(self) end
-    function SL:HasDataProvider() return provider(self) ~= nil end
-    function SL:RemoveDataProvider() local v = box(self); if v then v.dataProvider = nil end end
-    function SL:FlushDataProvider() local p = provider(self); if p then p:Flush() end end
-    function SL:SetDataProvider(dp, retainScrollPosition)
-        local v = box(self)
-        if not v then error("A view is required before assigning the data provider.") end
-        v:SetDataProvider(dp)
-        if not retainScrollPosition then self:ScrollToBegin() end
-    end
-    function SL:GetDataProviderSize() local p = provider(self); return p and p:GetSize() or 0 end
-    function SL:ForEachElementData(fn) local p = provider(self); if p then p:ForEach(fn) end end
-    function SL:ReverseForEachElementData(fn) local p = provider(self); if p then p:ReverseForEach(fn) end end
-    function SL:EnumerateDataProviderEntireRange() local p = provider(self); return p and p:Enumerate() or function() end end
-    function SL:EnumerateDataProvider(a, b) local p = provider(self); return p and p:Enumerate(a, b) or function() end end
-    function SL:FindElementData(i) local p = provider(self); return p and p:Find(i) end
-    function SL:FindElementDataByPredicate(pred) local p = provider(self); return p and p:FindElementDataByPredicate(pred) end
-    function SL:FindElementDataIndex(d) local p = provider(self); if p then return (p:FindIndex(d)) end end
-    function SL:FindElementDataIndexByPredicate(pred) local p = provider(self); return p and p:FindIndexByPredicate(pred) end
-    function SL:FindByPredicate(pred) local p = provider(self); if p then return p:FindByPredicate(pred) end end
-    function SL:FindFrameElementDataIndex() return nil end
-    function SL:ContainsElementDataByPredicate(pred) local p = provider(self); return p ~= nil and p:ContainsByPredicate(pred) end
-    function SL:GetDataIndexBegin() return 0 end
-    function SL:GetDataIndexEnd() return 0 end
-    function SL:IsVirtualized() return true end
-    defs.ScrollBoxListMixin = SL
-
-    defs.ScrollBoxMixin = fromMixins(SB)
-
-    -- ScrollBarMixin (Blizzard_SharedXML/Shared/Scroll/ScrollBar.lua): the getters and setters that keep a value. Nothing is drawn
-    -- or interpolated; a bar starts at 0 with a visible extent of 0 (no scrollable extent), as the source's getters answer.
-    local SBar = {}
-    for _, name in ipairs({ "GetScrollPercentage", "SetScrollPercentage", "GetPanExtentPercentage", "SetPanExtentPercentage",
-        "GetWheelPanPercentage", "IsAtBegin", "IsAtEnd", "IsScrollAllowed", "SetScrollAllowed", "IsHorizontal" }) do SBar[name] = SB[name] end
-    function SBar:OnLoad() SB.OnLoad(self) end
-    function SBar:Init(visible, pan)
-        self:SetScrollPercentage(0); self:SetPanExtentPercentage(pan or 0.1); self:SetVisibleExtentPercentage(visible or 0)
-    end
-    function SBar:SetVisibleExtentPercentage(p) self.visibleExtentPercentage = math.max(0, math.min(1, p)) end
-    function SBar:GetVisibleExtentPercentage() return self.visibleExtentPercentage or 0 end
-    function SBar:ScrollToBegin() self:SetScrollPercentage(0) end
-    function SBar:ScrollToEnd() self:SetScrollPercentage(1) end
-    function SBar:HasScrollableExtent()
-        local p = self:GetVisibleExtentPercentage()
-        return p > 1e-6 and p < 1 - 1e-6
-    end
-    function SBar:CanInterpolateScroll() return false end
-    -- ScrollBar.lua: GetTrack answers self.Track and GetThumb its Thumb (the XML's parentKey children).
-    function SBar:GetTrack() return self.Track end
-    function SBar:GetThumb() local t = self:GetTrack(); return t and t.Thumb end
-    defs.ScrollBarMixin = SBar
-
-    -- Blizzard_DeprecatedActionBar/Deprecated_ActionBar.lua (forever and era): the global bar-index getters call C_ActionBar (#410).
-    for _, name in ipairs({ "GetBonusBarIndex", "GetExtraBarIndex", "GetMultiCastBarIndex", "GetOverrideBarIndex", "GetTempShapeshiftBarIndex",
-        "GetVehicleBarIndex" }) do
-        defs[name] = function(...)
-            local c = rawget(_G, "C_ActionBar")
-            local fn = type(c) == "table" and c[name]
-            if type(fn) == "function" then return fn(...) end
-        end
-    end
     defs["ScrollUtil.InitScrollBoxListWithScrollBar"] = function(scrollBox, scrollBar, view)
         scrollBox.view, scrollBox.scrollBar = view, scrollBar
     end
-    -- Blizzard_SharedXML/Shared/Scroll/ScrollUtil.lua: the helpers an addon calls on a ScrollBox. Nothing is laid out or dragged.
-    -- A behavior object (drag, selection) keeps what its Set* methods are given and answers it from Get*/Is*; any other method of
-    -- it does nothing and answers nothing (unmeasured, chosen: the source's behaviors are large and need a drawn ScrollBox).
-    local function behavior()
-        local b, kept = {}, {}
-        return setmetatable(b, { __index = function(_, k)
-            if type(k) ~= "string" then return nil end
-            local what = k:match("^Set(%w+)$")
-            if what then return function(self, ...) kept[what] = (...); return self end end
-            if k:match("^Get") or k:match("^Is") then
-                local key = k:match("^Get(%w+)$") or k:match("^Is(%w+)$")
-                return function() return kept[key] end
-            end
-            return function() end
-        end })
-    end
-    local function onScrollBox(scrollBox, scrollBar, view)
-        scrollBox.view, scrollBox.scrollBar = view, scrollBar
-    end
-    defs["ScrollUtil.InitScrollBoxWithScrollBar"] = onScrollBox
-    defs["ScrollUtil.RegisterScrollBoxWithScrollBar"] = function(scrollBox, scrollBar) onScrollBox(scrollBox, scrollBar, scrollBox.view) end
-    defs["ScrollUtil.InitScrollBar"] = function() end
-    defs["ScrollUtil.InitScrollFrameWithScrollBar"] = function(scrollFrame, scrollBar) scrollFrame.scrollBar = scrollBar end
-    defs["ScrollUtil.InitScrollingMessageFrameWithScrollBar"] = function(messageFrame, scrollBar) messageFrame.scrollBar = scrollBar end
-    defs["ScrollUtil.AddManagedScrollBarVisibilityBehavior"] = function() return behavior() end
-    defs["ScrollUtil.AddResizableChildrenBehavior"] = function() end
-    defs["ScrollUtil.AddSelectionBehavior"] = function() return behavior() end
-    defs["ScrollUtil.AddLinearDragBehavior"] = function() return behavior() end
-    defs["ScrollUtil.AddTreeDragBehavior"] = function() return behavior() end
-    -- InitDefaultLinearDragBehavior and InitDefaultTreeDragBehavior add the behavior and set its area margin and callbacks (source
-    -- lines 1583-1594); the tree one sets the margin 5 itself.
-    defs["ScrollUtil.InitDefaultLinearDragBehavior"] = function() return behavior() end
-    defs["ScrollUtil.InitDefaultTreeDragBehavior"] = function() local b = behavior(); b:SetAreaIntersectMargin(5); return b end
-    -- A frame callback is registered with the ScrollBox's own RegisterCallback when it has one (a ScrollBox made from the census has
-    -- none, and no frame is ever made, so the callback never runs).
-    local function frameCallback(event)
-        return function(scrollBox, callback, owner)
-            local reg = type(scrollBox) == "table" and scrollBox.RegisterCallback
-            if type(reg) == "function" then pcall(reg, scrollBox, event, callback, owner) end
-        end
-    end
-    defs["ScrollUtil.AddInitializedFrameCallback"] = frameCallback("OnInitializedFrame")
-    defs["ScrollUtil.AddAcquiredFrameCallback"] = frameCallback("OnAcquiredFrame")
-    defs["ScrollUtil.AddReleasedFrameCallback"] = frameCallback("OnReleasedFrame")
 
     ---------------------------------------------------------------- Font objects
     -- The Font widget (wiki "UIOBJECT Font"): CreateFont(name) answers a table with the getters and setters; nothing is loaded or drawn.
@@ -1321,11 +1082,264 @@ return function(env)
     end
     defs.SecondsFormatter, defs.SecondsFormatterConstants, defs.SecondsFormatterMixin = SF, SFC, SFM
 
+    -- The level 9 (#410) definitions above (the bar-index getters, the ScrollBox and ScrollBar mixins, the ScrollUtil helpers) answer
+    -- only at level 9: below it the names stay what main had (tests/test_level8_golden.lua). Level 9 sets them again further down.
+    if not env.level9 then
+        for _, name in ipairs({ "GetBonusBarIndex", "GetExtraBarIndex", "GetMultiCastBarIndex", "GetOverrideBarIndex", "GetTempShapeshiftBarIndex",
+            "GetVehicleBarIndex", "ScrollBarMixin", "ScrollBoxBaseMixin", "ScrollBoxListMixin", "ScrollBoxMixin",
+            "ScrollUtil.AddAcquiredFrameCallback", "ScrollUtil.AddInitializedFrameCallback", "ScrollUtil.AddLinearDragBehavior",
+            "ScrollUtil.AddManagedScrollBarVisibilityBehavior", "ScrollUtil.AddReleasedFrameCallback", "ScrollUtil.AddResizableChildrenBehavior",
+            "ScrollUtil.AddSelectionBehavior", "ScrollUtil.AddTreeDragBehavior", "ScrollUtil.InitDefaultLinearDragBehavior",
+            "ScrollUtil.InitDefaultTreeDragBehavior", "ScrollUtil.InitScrollBar", "ScrollUtil.InitScrollBoxWithScrollBar",
+            "ScrollUtil.InitScrollFrameWithScrollBar", "ScrollUtil.InitScrollingMessageFrameWithScrollBar",
+            "ScrollUtil.RegisterScrollBoxWithScrollBar" }) do defs[name] = nil end
+    end
+
     ---------------------------------------------------------------- Offline level 9 (#385-#393)
     -- Everything below answers only at level 9: levels 1-8 keep the stubs the census made (AGENTS.md, Compatibility).
     local before9 = {}
     for k, v in pairs(defs) do before9[k] = v end
     if env.level9 then
+        -- Moved here from before the gate (review): pool collection extras and ScrollBox/ScrollUtil answer only at level 9.
+        -- Blizzard_SharedXMLBase/Pools.lua PoolCollectionBaseMixin: CreatePool takes the arguments of GetOrCreatePool; a template with
+        -- no pool enumerates nothing (nop) and releases nothing.
+        Coll.CreatePool = Coll.GetOrCreatePool
+        function Coll:HasPool(poolKey) return self.pools[poolKey] ~= nil end
+        function Coll:ReleaseAllByTemplate(template, specialization)
+            local p = self:GetPool(template, specialization)
+            if p then p:ReleaseAll() end
+        end
+        function Coll:EnumerateActiveByTemplate(template, specialization)
+            local p = self:GetPool(template, specialization)
+            if p then return p:EnumerateActive() end
+            return function() end
+        end
+        -- Level 9 (#410): ScrollBoxBaseMixin, ScrollBoxListMixin and ScrollBoxMixin, the methods that answer a value
+        -- (wow-ui-source Blizzard_SharedXML/Shared/Scroll/ScrollBox.lua, ScrollController.lua; era and forever alike). Nothing is laid out:
+        -- the derived extent is 0, so a percentage is 0 as in the source and a box has no scrollable extent. ScrollUtil.* is not here.
+        local function box(self) return self.view end
+        local function padding(self, side, getter)
+            local view = box(self)
+            local p = view and view.GetPadding and view:GetPadding()
+            if p then
+                if type(p[getter]) == "function" then return p[getter](p) end
+                return p[side] or 0
+            end
+            return 0
+        end
+        local SB = {}
+        function SB:OnLoad()
+            self.isScrollController, self.panExtentPercentage, self.allowScroll = true, 0.1, true
+            self.wheelPanScalar = self.wheelPanScalar or 2.0
+        end
+        function SB:Init(view) self:SetView(view); self:ScrollToBegin() end
+        function SB:SetView(view)
+            if not view then error("ScrollBoxBaseMixin:SetView requires a valid view.") end
+            self.view = view
+        end
+        function SB:GetView() return self.view end
+        function SB:HasView() return self.view ~= nil end
+        function SB:GetScrollTarget() return self.ScrollTarget end
+        function SB:IsHorizontal() return self.isHorizontal == true or (self.view ~= nil and self.view.isHorizontal == true) end
+        function SB:GetScrollPercentage() return self.scrollPercentage or 0 end
+        function SB:SetScrollPercentage(p)
+            p = math.max(0, math.min(1, p))
+            self.scrollPercentage = p
+        end
+        function SB:ScrollToBegin() self:SetScrollPercentage(0) end
+        function SB:ScrollToEnd() self:SetScrollPercentage(1) end
+        function SB:IsScrollAllowed() return self.allowScroll ~= false end
+        function SB:SetScrollAllowed(allow) self.allowScroll = allow end
+        function SB:CanInterpolateScroll() return self.canInterpolateScroll == true end
+        function SB:GetPanExtent() local v = box(self); return v and v.GetPanExtent and v:GetPanExtent(self) or 0 end
+        function SB:SetPanExtent(e) local v = box(self); if v and v.SetPanExtent then v:SetPanExtent(e) end end
+        function SB:GetExtent() return 0 end
+        function SB:GetVisibleExtent()
+            local e = self:IsHorizontal() and self:GetWidth() or self:GetHeight()
+            return math.floor((e or 0) + 0.5)
+        end
+        function SB:GetDerivedExtent() return 0 end
+        function SB:RecalculateDerivedExtent() return 0 end
+        function SB:GetDerivedScrollRange() return math.max(0, self:GetDerivedExtent() - self:GetVisibleExtent()) end
+        function SB:GetDerivedScrollOffset() return self:GetDerivedScrollRange() * self:GetScrollPercentage() end
+        function SB:GetVisibleExtentPercentage()
+            local extent = self:GetDerivedExtent()
+            if extent > 0 then return self:GetVisibleExtent() / extent end
+            return 0
+        end
+        function SB:CalculatePanExtentPercentage()
+            local range = self:GetDerivedScrollRange()
+            if range > 0 then return self:GetPanExtent() / range end
+            return 0
+        end
+        -- ScrollController.lua: the pan percentage a box or bar keeps (default 0.1) and the wheel's share of it.
+        function SB:GetPanExtentPercentage() return self.panExtentPercentage or 0.1 end
+        function SB:SetPanExtentPercentage(p) self.panExtentPercentage = math.max(0, math.min(1, p)) end
+        function SB:GetWheelPanPercentage() return math.max(0, math.min(1, self:GetPanExtentPercentage() * (self.wheelPanScalar or 2.0))) end
+        function SB:IsAtBegin() return math.abs(self:GetScrollPercentage()) < 1e-6 end
+        function SB:IsAtEnd() return math.abs(self:GetScrollPercentage() - 1) < 1e-6 end
+        function SB:CalculateScrollPercentage()
+            local range = self:GetDerivedScrollRange()
+            if range > 0 then return self:GetDerivedScrollOffset() / range end
+            return 0
+        end
+        function SB:HasScrollableExtent()
+            local p = self:GetVisibleExtentPercentage()
+            return p > 1e-6 and p < 1 - 1e-6 -- MathUtil.Epsilon
+        end
+        function SB:ScrollToOffset(offset)
+            local range = self:GetDerivedScrollRange()
+            if range > 0 then self:SetScrollPercentage(offset / range) end
+        end
+        function SB:SetAlignmentOverlapIgnored(i) self.alignmentOverlapIgnored = i end
+        function SB:IsAlignmentOverlapIgnored() return self.alignmentOverlapIgnored end
+        function SB:SetEdgeFadeLength(length)
+            length = math.abs(length)
+            self.edgeFade = self:IsHorizontal() and { x = length, y = 0 } or { x = 0, y = length }
+        end
+        function SB:HasEdgeFade() return self.edgeFade ~= nil end
+        function SB:ClearEdgeFade() self.edgeFade = nil end
+        function SB:CalculateEdgeFade()
+            local first, second = 1, 1
+            local offset = self:GetScrollPercentage()
+            if offset < 0.15 then first = offset / 0.15 end
+            if offset > 0.85 then second = 1 - (offset - 0.85) / 0.15 end
+            return math.max(0, math.min(1, first)), math.max(0, math.min(1, second))
+        end
+        function SB:ShouldUseShadowsForEdgeFade() return self.alwaysUseShadowsForEdgeFade or not self:HasEdgeFade() end
+        function SB:SetUseShadowsForEdgeFade(use) self.alwaysUseShadowsForEdgeFade = use end
+        function SB:SetPadding(p) local v = box(self); if v and v.SetPadding then v:SetPadding(p) end end
+        function SB:GetPadding() local v = box(self); return v and v.GetPadding and v:GetPadding() or nil end
+        function SB:GetLeftPadding() return padding(self, "left", "GetLeft") end
+        function SB:GetTopPadding() return padding(self, "top", "GetTop") end
+        function SB:GetRightPadding() return padding(self, "right", "GetRight") end
+        function SB:GetBottomPadding() return padding(self, "bottom", "GetBottom") end
+        function SB:GetUpperPadding() return self:IsHorizontal() and self:GetLeftPadding() or self:GetTopPadding() end
+        function SB:GetLowerPadding() return self:IsHorizontal() and self:GetRightPadding() or self:GetBottomPadding() end
+        function SB:GetExtentPadding() return self:GetUpperPadding() + self:GetLowerPadding() end
+        -- No frame is acquired offline: a view's frames are none.
+        function SB:GetFrames() return {} end
+        function SB:GetFrameCount() return 0 end
+        function SB:FindFrame() return nil end
+        function SB:FindFrameByPredicate() return nil end
+        defs.ScrollBoxBaseMixin = SB
+
+        local SL = fromMixins(SB)
+        local function provider(self)
+            local v = box(self)
+            return v and v.GetDataProvider and v:GetDataProvider() or nil
+        end
+        function SL:Init(view) self:Flush(); SB.Init(self, view) end
+        function SL:Flush() end
+        function SL:ForEachFrame() end
+        function SL:ReverseForEachFrame() end
+        function SL:EnumerateFrames() return function() end end
+        function SL:ReinitializeFrames() end
+        function SL:GetDataProvider() return provider(self) end
+        function SL:HasDataProvider() return provider(self) ~= nil end
+        function SL:RemoveDataProvider() local v = box(self); if v then v.dataProvider = nil end end
+        function SL:FlushDataProvider() local p = provider(self); if p then p:Flush() end end
+        function SL:SetDataProvider(dp, retainScrollPosition)
+            local v = box(self)
+            if not v then error("A view is required before assigning the data provider.") end
+            v:SetDataProvider(dp)
+            if not retainScrollPosition then self:ScrollToBegin() end
+        end
+        function SL:GetDataProviderSize() local p = provider(self); return p and p:GetSize() or 0 end
+        function SL:ForEachElementData(fn) local p = provider(self); if p then p:ForEach(fn) end end
+        function SL:ReverseForEachElementData(fn) local p = provider(self); if p then p:ReverseForEach(fn) end end
+        function SL:EnumerateDataProviderEntireRange() local p = provider(self); return p and p:Enumerate() or function() end end
+        function SL:EnumerateDataProvider(a, b) local p = provider(self); return p and p:Enumerate(a, b) or function() end end
+        function SL:FindElementData(i) local p = provider(self); return p and p:Find(i) end
+        function SL:FindElementDataByPredicate(pred) local p = provider(self); return p and p:FindElementDataByPredicate(pred) end
+        function SL:FindElementDataIndex(d) local p = provider(self); if p then return (p:FindIndex(d)) end end
+        function SL:FindElementDataIndexByPredicate(pred) local p = provider(self); return p and p:FindIndexByPredicate(pred) end
+        function SL:FindByPredicate(pred) local p = provider(self); if p then return p:FindByPredicate(pred) end end
+        function SL:FindFrameElementDataIndex() return nil end
+        function SL:ContainsElementDataByPredicate(pred) local p = provider(self); return p ~= nil and p:ContainsByPredicate(pred) end
+        function SL:GetDataIndexBegin() return 0 end
+        function SL:GetDataIndexEnd() return 0 end
+        function SL:IsVirtualized() return true end
+        defs.ScrollBoxListMixin = SL
+
+        defs.ScrollBoxMixin = fromMixins(SB)
+
+        -- ScrollBarMixin (Blizzard_SharedXML/Shared/Scroll/ScrollBar.lua): the getters and setters that keep a value. Nothing is drawn
+        -- or interpolated; a bar starts at 0 with a visible extent of 0 (no scrollable extent), as the source's getters answer.
+        local SBar = {}
+        for _, name in ipairs({ "GetScrollPercentage", "SetScrollPercentage", "GetPanExtentPercentage", "SetPanExtentPercentage",
+            "GetWheelPanPercentage", "IsAtBegin", "IsAtEnd", "IsScrollAllowed", "SetScrollAllowed", "IsHorizontal" }) do SBar[name] = SB[name] end
+        function SBar:OnLoad() SB.OnLoad(self) end
+        function SBar:Init(visible, pan)
+            self:SetScrollPercentage(0); self:SetPanExtentPercentage(pan or 0.1); self:SetVisibleExtentPercentage(visible or 0)
+        end
+        function SBar:SetVisibleExtentPercentage(p) self.visibleExtentPercentage = math.max(0, math.min(1, p)) end
+        function SBar:GetVisibleExtentPercentage() return self.visibleExtentPercentage or 0 end
+        function SBar:ScrollToBegin() self:SetScrollPercentage(0) end
+        function SBar:ScrollToEnd() self:SetScrollPercentage(1) end
+        function SBar:HasScrollableExtent()
+            local p = self:GetVisibleExtentPercentage()
+            return p > 1e-6 and p < 1 - 1e-6
+        end
+        function SBar:CanInterpolateScroll() return false end
+        -- ScrollBar.lua: GetTrack answers self.Track and GetThumb its Thumb (the XML's parentKey children).
+        function SBar:GetTrack() return self.Track end
+        function SBar:GetThumb() local t = self:GetTrack(); return t and t.Thumb end
+        defs.ScrollBarMixin = SBar
+
+        -- Blizzard_DeprecatedActionBar/Deprecated_ActionBar.lua (forever and era): the global bar-index getters call C_ActionBar (#410).
+        for _, name in ipairs({ "GetBonusBarIndex", "GetExtraBarIndex", "GetMultiCastBarIndex", "GetOverrideBarIndex", "GetTempShapeshiftBarIndex",
+            "GetVehicleBarIndex" }) do
+            defs[name] = function(...)
+                local c = rawget(_G, "C_ActionBar")
+                local fn = type(c) == "table" and c[name]
+                if type(fn) == "function" then return fn(...) end
+            end
+        end
+        -- Blizzard_SharedXML/Shared/Scroll/ScrollUtil.lua: the helpers an addon calls on a ScrollBox. Nothing is laid out or dragged.
+        -- A behavior object (drag, selection) keeps what its Set* methods are given and answers it from Get*/Is*; any other method of
+        -- it does nothing and answers nothing (unmeasured, chosen: the source's behaviors are large and need a drawn ScrollBox).
+        local function behavior()
+            local b, kept = {}, {}
+            return setmetatable(b, { __index = function(_, k)
+                if type(k) ~= "string" then return nil end
+                local what = k:match("^Set(%w+)$")
+                if what then return function(self, ...) kept[what] = (...); return self end end
+                if k:match("^Get") or k:match("^Is") then
+                    local key = k:match("^Get(%w+)$") or k:match("^Is(%w+)$")
+                    return function() return kept[key] end
+                end
+                return function() end
+            end })
+        end
+        local function onScrollBox(scrollBox, scrollBar, view)
+            scrollBox.view, scrollBox.scrollBar = view, scrollBar
+        end
+        defs["ScrollUtil.InitScrollBoxWithScrollBar"] = onScrollBox
+        defs["ScrollUtil.RegisterScrollBoxWithScrollBar"] = function(scrollBox, scrollBar) onScrollBox(scrollBox, scrollBar, scrollBox.view) end
+        defs["ScrollUtil.InitScrollBar"] = function() end
+        defs["ScrollUtil.InitScrollFrameWithScrollBar"] = function(scrollFrame, scrollBar) scrollFrame.scrollBar = scrollBar end
+        defs["ScrollUtil.InitScrollingMessageFrameWithScrollBar"] = function(messageFrame, scrollBar) messageFrame.scrollBar = scrollBar end
+        defs["ScrollUtil.AddManagedScrollBarVisibilityBehavior"] = function() return behavior() end
+        defs["ScrollUtil.AddResizableChildrenBehavior"] = function() end
+        defs["ScrollUtil.AddSelectionBehavior"] = function() return behavior() end
+        defs["ScrollUtil.AddLinearDragBehavior"] = function() return behavior() end
+        defs["ScrollUtil.AddTreeDragBehavior"] = function() return behavior() end
+        -- InitDefaultLinearDragBehavior and InitDefaultTreeDragBehavior add the behavior and set its area margin and callbacks (source
+        -- lines 1583-1594); the tree one sets the margin 5 itself.
+        defs["ScrollUtil.InitDefaultLinearDragBehavior"] = function() return behavior() end
+        defs["ScrollUtil.InitDefaultTreeDragBehavior"] = function() local b = behavior(); b:SetAreaIntersectMargin(5); return b end
+        -- A frame callback is registered with the ScrollBox's own RegisterCallback when it has one (a ScrollBox made from the census has
+        -- none, and no frame is ever made, so the callback never runs).
+        local function frameCallback(event)
+            return function(scrollBox, callback, owner)
+                local reg = type(scrollBox) == "table" and scrollBox.RegisterCallback
+                if type(reg) == "function" then pcall(reg, scrollBox, event, callback, owner) end
+            end
+        end
+        defs["ScrollUtil.AddInitializedFrameCallback"] = frameCallback("OnInitializedFrame")
+        defs["ScrollUtil.AddAcquiredFrameCallback"] = frameCallback("OnAcquiredFrame")
+        defs["ScrollUtil.AddReleasedFrameCallback"] = frameCallback("OnReleasedFrame")
         local function createInit(mixin, ...)
             local o = fromMixins(mixin)
             if o.Init then o:Init(...) end

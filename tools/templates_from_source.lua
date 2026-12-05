@@ -15,7 +15,6 @@ assert(loadfile(here .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
 local X = dofile(here .. "/tests/fake_xml.lua")
 -- An <Animations><AnimationGroup parentKey="flashAnim"> is a child of its frame; a template that has one gets the new definition
 -- under "v9" (only level 9 reads it), so level 8 keeps its entry.
-X.animations = true
 
 local function strip(d)
     local scripts = {}
@@ -91,7 +90,7 @@ local function read(checkout, client, previous)
     p:close()
     local all = {}
     for _, text in ipairs(files) do
-        for _, item in ipairs(X.items(X.parse(text))) do
+        for _, item in ipairs(X.items(X.parse(text), nil, true)) do
             local d = item.def
             if item.kind == "widget" and d.virtual and d.name and all[d.name] == nil then all[d.name] = strip(d); baseTypes(d) end
         end
