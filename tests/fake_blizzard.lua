@@ -1314,6 +1314,33 @@ return function(env)
             v:SetElementIndent(indent or 10)
             return v
         end
+        -- ScrollBoxGridView.lua (ScrollBoxListGridViewMixin:Init(stride, top, bottom, left, right, horizontalSpacing, verticalSpacing),
+        -- SetStride, GetStride, SetStrideExtent (a number above 0 or nil, else an error), GetStrideExtent, SetGridLayoutDirection) and
+        -- ScrollBoxBiaxalView (GetHorizontalSpacing, GetVerticalSpacing). The width-based stride needs a drawn scroll target, so
+        -- GetStride answers the stride set (unmeasured, chosen). Nothing is laid out.
+        local Grid = fromMixins(View)
+        function Grid:SetStride(stride) self.stride = stride end
+        function Grid:GetStride() return self.stride end
+        function Grid:SetStrideExtent(extent)
+            if extent ~= nil then
+                if type(extent) ~= "number" then error("SetStrideExtent expected a numeric extent or nil.") end
+                if extent <= 0 then error("SetStrideExtent expected extent > 0.") end
+            end
+            self.strideExtent = extent
+        end
+        function Grid:GetStrideExtent() return self.strideExtent end
+        function Grid:GetHorizontalSpacing() return self.horizontalSpacing or 0 end
+        function Grid:GetVerticalSpacing() return self.verticalSpacing or 0 end
+        function Grid:SetGridLayoutDirection(direction) self.direction = direction end
+        function Grid:GetGridLayoutDirection() return self.direction end
+        defs.ScrollBoxListGridViewMixin = Grid
+        defs.CreateScrollBoxListGridView = function(stride, top, bottom, left, right, horizontalSpacing, verticalSpacing)
+            local v = fromMixins(Grid)
+            v:SetPadding(top, bottom, left, right, horizontalSpacing)
+            v.horizontalSpacing, v.verticalSpacing = horizontalSpacing, verticalSpacing
+            v:SetStride(stride or 1)
+            return v
+        end
         defs.CreateScrollBoxLinearView = function(top, bottom, left, right, spacing)
             local v = fromMixins(View)
             v:SetPadding(top, bottom, left, right, spacing)

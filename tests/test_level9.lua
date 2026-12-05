@@ -740,6 +740,7 @@ test("level 9: a loop over the answered idle functions ends (docobj)", function(
     T.eq(ok(9, function() return IsKeyDown and IsKeyDown("A"), C_PlayerInfo.IsConnected and C_PlayerInfo.IsConnected("x") end, FOREVER),
         "returned [false, false]")
 end)
+
 -- ===== fix/l9-405: XML and region engine semantics (#405) =====
 local X405 = FX .. "L9Xml405/L9Xml405_Vanilla.toc"
 
@@ -839,5 +840,74 @@ test("fix/l9-410 level 9: a walk down a same-named key ends (frame.NineSlice.Nin
     end, FOREVER), "returned [true]")
 end)
 -- === end of census frames of measured kind ===
+
+-- ===== #407: typed arrays, spec groups, loaded item names (branch fix/l9-407) =====
+
+test("#407 level 9: a documented non-nilable list answers a fresh empty table, level 8 answers nothing", function()
+    local function f()
+        local a, b = C_PartyInfo.GetAvailableLootMethods(), C_PartyInfo.GetAvailableLootMethods()
+        a[1] = "x"
+        local n = 0
+        for _ in ipairs(b) do n = n + 1 end
+        return type(a), #b, n, a ~= b
+    end
+    T.eq(ok(9, f, FOREVER), "returned [table, 0, 0, true]")
+    T.eq(ok(8, function() return C_PartyInfo.GetAvailableLootMethods() end, FOREVER), "returned []")
+end)
+
+test("#407 level 9: GetNumSpecGroups and GetActiveSpecGroup answer 1 where the client has them", function()
+    local function f() return GetNumSpecGroups and GetNumSpecGroups(), C_SpecializationInfo.GetActiveSpecGroup() end
+    T.eq(ok(9, f, FOREVER), "returned [1, 1]")
+    T.eq(ok(8, function() return GetNumSpecGroups and GetNumSpecGroups() end, FOREVER), "returned [nil]")
+end)
+
+test("#407 level 9: after Item:ContinueOnItemLoad a loaded item has a name, before it has none", function()
+    local function f(ctx)
+        local before = C_Item.GetItemNameByID(6948)
+        local item = Item:CreateFromItemID(6948)
+        local called
+        item:ContinueOnItemLoad(function() called = C_Item.GetItemNameByID(6948) end)
+        ctx.advance(0)
+        local name = C_Item.GetItemNameByID(6948)
+        return before, called, name, C_Item.GetItemNameByID(7073)
+    end
+    T.eq(ok(9, f, FOREVER), "returned [nil, Item 6948, Item 6948]")
+    T.eq(ok(8, function(ctx)
+        Item:CreateFromItemID(6948):ContinueOnItemLoad(function() end); ctx.advance(0); return C_Item.GetItemNameByID(6948)
+    end, FOREVER), "returned []")
+    local function g(ctx)
+        Item:CreateFromItemID(6948):ContinueOnItemLoad(function() end); ctx.advance(0)
+        return (GetItemInfo(6948))
+    end
+    T.eq(ok(9, g, ERA), "returned [Item 6948]")
+end)
+
+test("#407 function-returns.json lists the documented arrays, and an older file without the key still loads", function()
+    local _, _, arrays = H.functionReturns("forever")
+    T.same(arrays["C_PartyInfo.GetAvailableLootMethods"], { 1 })
+    local st, calls = { generated = {} }, nil
+    rawset(_G, "C_Fake", { Rows = function() end }); st.generated["C_Fake.Rows"] = C_Fake.Rows
+    T.finally(function() rawset(_G, "C_Fake", nil) end)
+    local paths = dofile("tests/fake_typed.lua")(st, { ["C_Fake.Rows"] = { { "table", false, "struct" } } }, nil, nil)
+    T.eq(#paths, 0, "no arrays key: a table stays nil")
+end)
+
+test("#405 level 9: a file an XML names is looked for from the addon folder when it is not beside the XML; level 8 skips it", function()
+    local function f() return L9FromAddonRoot end
+    local ROOTTOC = FX .. "L9Xml405/L9Xml405Root_Vanilla.toc"
+    T.eq(ok(9, f, ROOTTOC), "returned [true]")
+    T.eq(ok(8, f, ROOTTOC), "returned [nil]")
+end)
+
+test("#405 level 9: CreateScrollBoxListGridView keeps stride, padding and spacing; SetStrideExtent checks its argument", function()
+    local function f()
+        local v = CreateScrollBoxListGridView(3, 1, 2, 3, 4, 5, 6)
+        v:SetElementInitializer("X", function() end)
+        local bad = pcall(v.SetStrideExtent, v, 0)
+        v:SetStrideExtent(40)
+        return v:GetStride(), v:GetStrideExtent(), v:GetHorizontalSpacing(), v:GetVerticalSpacing(), bad, v:GetPadding().top
+    end
+    T.eq(ok(9, f), "returned [3, 40, 5, 6, false, 1]")
+end)
 
 finish()
