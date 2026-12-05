@@ -84,7 +84,7 @@ function Adapter.Env()
         return loaded and true or false
     end
     -- Reads for the client census (Model/Census.lua); the functions are below.
-    for _, name in ipairs({ "After", "Clock", "CensusNextKey", "CensusType", "CensusOpen", "CensusMember", "CensusEnumOpen", "CensusEnumMember", "CensusOpenPath", "CensusFrame", "CensusScripts", "CensusTemplates", "CensusWidget", "CensusWidgetKinds", "LoadedAddons", "SlashOwner", "CensusReturns", "CensusCVarDefaults", "CensusFonts", "CensusQualityColors" }) do
+    for _, name in ipairs({ "After", "Clock", "CensusNextKey", "CensusType", "CensusOpen", "CensusMember", "CensusEnumOpen", "CensusEnumMember", "CensusOpenPath", "CensusFrame", "CensusScripts", "CensusTemplates", "CensusWidget", "CensusWidgetKinds", "LoadedAddons", "SlashOwner", "CensusReturns", "CensusCVarNames", "CensusCVarDefault", "CensusFonts", "CensusQualityColors" }) do
         env[name] = function(...) return Adapter[name](...) end
     end
     return setmetatable(env, { __index = _G })
@@ -439,24 +439,28 @@ function Adapter.CensusReturns(names)
     end
     return out
 end
--- Each console variable's default: { [name] = default }, or nil when the client cannot list them. Only the defaults are read,
--- never what the player set.
-function Adapter.CensusCVarDefaults()
-    local console, cvar = _G.C_Console, _G.C_CVar
+-- The names of the console variables, or nil when the client cannot list them (one read).
+function Adapter.CensusCVarNames()
+    local console = _G.C_Console
     local all = type(console) == "table" and console.GetAllCommands
-    local default = (type(cvar) == "table" and cvar.GetCVarDefault) or _G.GetCVarDefault
-    if type(all) ~= "function" or type(default) ~= "function" then return nil end
+    if type(all) ~= "function" then return nil end
     local ok, list = pcall(all)
     if not ok or type(list) ~= "table" then return nil end
     local kind = _G.Enum and _G.Enum.ConsoleCommandType and _G.Enum.ConsoleCommandType.Cvar or 0
     local out = {}
     for _, c in ipairs(list) do
-        if type(c) == "table" and c.commandType == kind and type(c.command) == "string" then
-            local ok2, v = pcall(default, c.command)
-            if ok2 and type(v) == "string" then out[c.command] = v end
-        end
+        if type(c) == "table" and c.commandType == kind and type(c.command) == "string" then out[#out + 1] = c.command end
     end
     return out
+end
+-- One console variable's default, never what the player set; nil when it cannot be read.
+function Adapter.CensusCVarDefault(name)
+    local cvar = _G.C_CVar
+    local default = (type(cvar) == "table" and cvar.GetCVarDefault) or _G.GetCVarDefault
+    if type(default) ~= "function" then return nil end
+    local ok, v = pcall(default, name)
+    if ok and type(v) == "string" then return v end
+    return nil
 end
 -- The font of each named font object: { [name] = { path, size, flags } }.
 function Adapter.CensusFonts(names)
@@ -477,7 +481,7 @@ function Adapter.CensusQualityColors()
     local out = {}
     for q = 0, 8 do
         local ok, r, g, b, hex = pcall(f, q)
-        if ok and type(r) == "number" and type(hex) == "string" then out[q] = { r, g, b, hex } end
+        if ok and type(r) == "number" and type(g) == "number" and type(b) == "number" and type(hex) == "string" then out[q] = { r, g, b, hex } end
     end
     return out
 end

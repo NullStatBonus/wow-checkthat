@@ -288,13 +288,15 @@ test("level 8: the census's measured answers, CVar defaults, fonts and quality c
     local restore = H.snapshot()
     T.finally(restore)
     local surf = H.clientSurface("forever")
-    surf.returns = { GetPhysicalScreenSize = { n = 2, v = { 2560, 1440 } }, IsMacClient = { n = 1, v = { true } } }
+    surf.returns = { GetPhysicalScreenSize = { n = 2, v = { ["1"] = 2560, ["2"] = 1440 } }, IsMacClient = { n = 1, v = { ["1"] = true } },
+        GetNumGroupMembers = { n = 2, v = { ["2"] = 5 } } }
     surf.cvars = { minimapZoom = "2" }
     surf.fonts = { GameFontNormal = { "Fonts\\ARIALN.TTF", 14, "" } }
     surf.qualityColors = { ["3"] = { 0.1, 0.2, 0.3, "ff112233" } }
     H.stubClient({ client = surf, widgets = true, gameData = true, level8 = true })
     local w, h = GetPhysicalScreenSize()
     T.eq(w, 2560); T.eq(h, 1440); T.eq(IsMacClient(), true)
+    T.eq(select("#", GetNumGroupMembers()), 2, "a measured nil is kept"); T.eq(select(2, GetNumGroupMembers()), 5)
     T.eq(GetCVar("minimapZoom"), "2")
     T.eq((GameFontNormal:GetFont()), "Fonts\\ARIALN.TTF")
     T.eq(select(4, C_Item.GetItemQualityColor(3)), "ff112233")

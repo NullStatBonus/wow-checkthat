@@ -3356,7 +3356,10 @@ class Census(unittest.TestCase):
         self.assertEqual(m["qualityColors"]["0"], [0.62, 0.62, 0.62, "ff9d9d9d"])
         import client_slice
         g = client_slice.game_data(dict(m, rev=3))
-        self.assertEqual(g["returns"]["GetPhysicalScreenSize"], {"n": 2, "v": [2560, 1440]}, "a count keeps trailing nils")
+        self.assertEqual(g["returns"]["GetPhysicalScreenSize"], {"n": 2, "v": {"1": 2560, "2": 1440}})
+        g2 = client_slice.game_data(dict(m, rev=3, returns={"OneNil": [None], "NilFirst": [None, 5]}))
+        self.assertEqual(g2["returns"], {"NilFirst": {"n": 2, "v": {"2": 5}}, "OneNil": {"n": 1, "v": {}}}, "a nil is no JSON null; the count keeps it")
+        self.assertNotIn("null", json.dumps(g2["returns"]))
         self.assertEqual((g["cvars"], g["fonts"]["GameFontNormal"][1]), ({"minimapZoom": "0", "rotateMinimap": "0"}, 12))
         self.assertNotIn("returns", client_slice.game_data(dict(m, rev=2)), "a rev 2 census has no rev 3 keys")
         # quality 0 missing: the reader gives 1..8 as a list, and quality 1 stays "1"

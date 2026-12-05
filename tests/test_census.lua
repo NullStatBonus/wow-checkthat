@@ -237,6 +237,22 @@ test("rev 2: the values of number, boolean and upper-case string globals, withou
     T.ok(has(t.logged, "[census] values 2 strings 3 fields 3 nested 4 frames 2 templates 2 skipped 1"), table.concat(t.logged, " | "))
 end)
 
+test("rev 3: the CVar defaults are read within the walk's budget, a step at a time", function()
+    local t = fake(full())
+    local names = {}
+    for i = 1, 1000 do names[i] = "cvar" .. i end
+    local inTick, maxInTick = 0, 0
+    t.env.CensusCVarNames = function() return names end
+    t.env.CensusCVarDefault = function() inTick = inTick + 1; if inTick > maxInTick then maxInTick = inTick end; return "0" end
+    local after = t.env.After
+    t.env.After = function(sec, fn) return after(sec, function() inTick = 0; fn() end) end
+    ns.Census.Start(); t.pump()
+    local n = 0
+    for _ in pairs(unpackList(t.db.census.cvars)) do n = n + 1 end
+    T.eq(n, 1000, "every CVar read")
+    T.ok(maxInTick <= ns.Census.BUDGET_READS, "at most one budget of CVar reads in one frame: " .. maxInTick)
+end)
+
 test("rev 3: the fixed answers, CVar defaults, fonts and quality colours, without private text; rtable is listed", function()
     local w = full()
     w.globals.rtable = {}; w.tables.rtable = { pairs = "function" }
@@ -247,9 +263,15 @@ test("rev 3: the fixed answers, CVar defaults, fonts and quality colours, withou
         asked = names
         return { IsBetaBuild = { n = 1, false }, GetExpansionLevel = { n = 1, 0 }, GetServerExpansionLevel = { n = 1, "Tester's" } }
     end
-    t.env.CensusCVarDefaults = function() return { minimapZoom = "0", ["Tester"] = "1" } end
+    local cvarReads = 0
+    t.env.CensusCVarNames = function() return { "minimapZoom", "Tester" } end
+    t.env.CensusCVarDefault = function(n) cvarReads = cvarReads + 1; return ({ minimapZoom = "0", Tester = "1" })[n] end
     local fontsAsked
-    t.env.CensusFonts = function(names) fontsAsked = names; return { GameFontNormal = { "Fonts\\FRIZQT__.TTF", 12, "" } } end
+    t.env.CensusFonts = function(names)
+        fontsAsked = names
+        return { GameFontNormal = { "Fonts\\FRIZQT__.TTF", 12, "" }, GameFontSmall = { "Fonts\\Tester.TTF", 10, "" },
+            GameFontHighlight = { "Interface\\AddOns\\SomeAddon\\x.ttf", 12, "" } }
+    end
     t.env.CensusQualityColors = function() return { [3] = { 0, 0.44, 0.87, "ff0070dd" } } end
     ns.Census.Start(); t.pump()
     local c = t.db.census
@@ -266,6 +288,9 @@ test("rev 3: the fixed answers, CVar defaults, fonts and quality colours, withou
     T.eq(cv.minimapZoom, "0"); T.eq(cv.Tester, nil, "a CVar named after the player is left out")
     T.same(c.fonts.GameFontNormal, { "Fonts\\FRIZQT__.TTF", 12, "" })
     T.same(fontsAsked, { "GameFontNormal" }, "the font objects among the named frames")
+    T.eq(c.fonts.GameFontSmall, nil, "a font path naming the player is left out")
+    T.eq(c.fonts.GameFontHighlight, nil, "an addon's font is not the game's")
+    T.eq(cvarReads, 2, "one read for each CVar")
     T.same(c.qualityColors[3], { 0, 0.44, 0.87, "ff0070dd" })
     T.ok(c.tables.rtable and c.tables.rtable.pairs == "function", "a lower-case table the game makes")
     T.ok(has(t.logged, "[census] returns 2 cvars 1 fonts 1"), table.concat(t.logged, " | "))

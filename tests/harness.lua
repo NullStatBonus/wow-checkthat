@@ -2428,8 +2428,9 @@ function H.level8(st, env)
     end
     -- The census's measured answers (#369) win over the chosen ones: they go in after the modules below.
     local measured = {}
-    for name, rec in pairs(st.surface and st.surface.returns or {}) do -- { n = count, v = values } (tools/client_slice.py)
-        local vals, n = rec.v or {}, rec.n or 0
+    for name, rec in pairs(st.surface and st.surface.returns or {}) do -- { n = count, v = { ["1"] = value, ... } } (tools/client_slice.py)
+        local vals, n = {}, rec.n or 0
+        for k, v in pairs(rec.v or {}) do local i = tonumber(k); if i then vals[i] = v end end
         measured[name] = function() return unpack(vals, 1, n) end
     end
     for _, file in ipairs({ "fake_blizzard.lua", "fake_defaults.lua", "fake_encoding.lua" }) do

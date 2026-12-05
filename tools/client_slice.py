@@ -90,7 +90,8 @@ def game_data(manifest):
         "proxies": sorted(manifest.get("proxies") or []),
         "locale": manifest.get("locale"),
         # rev 3 (#369): fixed client values for offline level 8
-        **({"returns": {k: {"n": len(v), "v": v} for k, v in sorted((manifest.get("returns") or {}).items())}, "cvars": dict(sorted((manifest.get("cvars") or {}).items())),
+        **({"returns": {k: {"n": len(v), "v": {str(i + 1): x for i, x in enumerate(v) if x is not None}}   # no JSON null: positions as keys
+                     for k, v in sorted((manifest.get("returns") or {}).items())}, "cvars": dict(sorted((manifest.get("cvars") or {}).items())),
             "fonts": {k: v for k, v in sorted((manifest.get("fonts") or {}).items()) if not own(k)},
             "qualityColors": dict(sorted((manifest.get("qualityColors") or {}).items()))} if (manifest.get("rev") or 1) >= 3 else {}),
     }
