@@ -1392,6 +1392,16 @@ function Runner.run(spec, opts)
             local all = {}
             for _, w in ipairs(warnings or {}) do all[#all + 1] = w end
             for _, w in ipairs(runWarnings) do all[#all + 1] = w end
+            -- Level 9: a key, call or number the model guessed with no client data behind it, once per name (a typo answers silently)
+            local guessedSaid = {}
+            for _, c in ipairs(madeClients) do
+                for _, n in ipairs(c.frames.guessed9 or {}) do
+                    if not guessedSaid[n] then
+                        guessedSaid[n] = true
+                        all[#all + 1] = ("guessed: %s is in no client data"):format(n)
+                    end
+                end
+            end
             -- Level 8 and up (#391): a template a frame names that neither the addon nor the client data knows, once per name
             local said = {}
             for _, c in ipairs(madeClients) do

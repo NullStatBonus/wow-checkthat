@@ -1727,4 +1727,38 @@ test("fix/l9-last: UnitNameUnmodified answers a non-nil realm cstring at level 9
     T.eq(ok(8, function() local n, r = UnitNameUnmodified("player"); return n, r end), "returned [Tester, nil]")
 end)
 -- === end of fix/l9-last ===
+
+-- fix/review-guess: a key, call or number default the model guessed is a run warning, once per name; level 8 has none
+test("level 9: a typo on a census frame is a guessed warning, once per name (fix/review-guess)", function()
+    local function f()
+        local a = GameMenuFrame.Tilte
+        local b = GameMenuFrame.Tilte
+        local c = GameMenuFrame.NoSuchThing.Deeper.Deepest
+        local n = GameMenuFrame:GetBogusCount() + 1
+        GameMenuFrame:Layout()
+        return n
+    end
+    local r = at(9, f, FOREVER)
+    local seen, count = {}, 0
+    for _, w in ipairs(r.warnings) do if w:find("^guessed: ") then seen[w] = (seen[w] or 0) + 1; count = count + 1 end end
+    T.eq(seen["guessed: GameMenuFrame.Tilte is in no client data"], 1)
+    T.eq(seen["guessed: GameMenuFrame.NoSuchThing is in no client data"], 1)
+    T.eq(seen["guessed: GameMenuFrame.NoSuchThing.Deeper is in no client data"], 1)
+    T.eq(seen["guessed: GameMenuFrame.NoSuchThing.Deeper.Deepest is in no client data"], 1)
+    T.eq(seen["guessed: GameMenuFrame.GetBogusCount() is in no client data"], 1)
+    T.ok(count >= 5, count)
+end)
+
+test("level 9: a call on a guessed frame is a guessed warning (fix/review-guess)", function()
+    local r = at(9, function() GameMenuFrame.NoSuchThing() end, FOREVER)
+    local hit
+    for _, w in ipairs(r.warnings) do if w == "guessed: GameMenuFrame.NoSuchThing() is in no client data" then hit = true end end
+    T.ok(hit, "call warned")
+end)
+
+test("level 8 makes no guessed warning, as on main (fix/review-guess)", function()
+    local r = at(8, function() return GameMenuFrame.Tilte end, FOREVER)
+    for _, w in ipairs(r.warnings) do T.ok(not w:find("^guessed:"), w) end
+end)
+
 finish()

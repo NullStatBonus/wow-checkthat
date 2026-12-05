@@ -767,6 +767,21 @@ local REGION_KINDS = { texture = true, fontstring = true, line = true, masktextu
 -- Level 9 (#399): a frame answered for a key the data does not hold (guessed) is no child the game has: GetChildren skips it, or a
 -- walk that reads a few keys on every frame (ControlsIn: SearchBox, FilterButton) makes eight children per frame, to any depth.
 H.guessedKeys = setmetatable({}, { __mode = "k" })
+-- Level 9 (fix/review-guess): the name a guessed frame was read by, and every key, call or number default the model made up with no
+-- client data behind it, once per name in frames.guessed9, for the runner's warning. A typo (GameMenuFrame.Tilte) answers as
+-- a frame, so only this record tells the author.
+H.guessPath = setmetatable({}, { __mode = "k" })
+function H.noteGuess(frames, self, k)
+    local base = rawget(self, "name") or H.guessPath[self]
+    local label = (base and tostring(base) or "?") .. (k:sub(1, 1) == "(" and "" or ".") .. tostring(k)
+    frames.guessed9 = frames.guessed9 or {}
+    frames.seenGuess9 = frames.seenGuess9 or {}
+    if not frames.seenGuess9[label] then
+        frames.seenGuess9[label] = true
+        frames.guessed9[#frames.guessed9 + 1] = label
+    end
+    return label
+end
 -- The frames of a parent come from an index built once and grown with the frame list (a walk over a large tree scanned the whole list
 -- for every frame); SetParent drops it.
 local function childrenOf(frames, self, regions)
@@ -952,8 +967,8 @@ local function sharedMeta(frames, kind, census)
             -- A guessed child frame has no child of its own name: frame.NineSlice:FadeRegions walks frame.NineSlice.NineSlice... for
             -- ever otherwise (EllesmereUIBlizzardSkin WindowEngine FadeRegions); a NineSlice frame has no NineSlice (#410).
             if frames.keyFrame(k) and not SMF9[k] then
-                if H.guessedKeys[self] == k then return nil end
-                local c = stubFrame(frames, nil, nil, nil, self)
+                if H.guessedKeys[self] == k then return nil end                local c = stubFrame(frames, nil, nil, nil, self)
+                H.guessPath[c] = H.noteGuess(frames, self, k)
                 H.guessedKeys[c] = k
                 H.keyedMixin(k, c)
                 rawset(self, k, c)
@@ -963,6 +978,7 @@ local function sharedMeta(frames, kind, census)
             -- compare a number with a table, so a stub cannot stand in for it (#410).
             if type(k) == "string" and k:match("^Get") and not frames.widgetMethod(k)
                 and k:match("%u[%l%d]*$") and NUMBER_SUFFIX9[k:match("(%u[%l%d]*)$")] then
+                H.noteGuess(frames, self, k .. "()")
                 local fn = function() return 0 end
                 rawset(self, k, fn)
                 return fn
@@ -974,7 +990,9 @@ local function sharedMeta(frames, kind, census)
         -- table has a metatable that guesses (#410).
         mt = { __factory = function(frame)
             local methods = setmetatable({}, { __index = function(_, k) return guess(frame, k) end })
-            return { __index = methods, __call = function() return stubFrame(frames) end }
+            -- A call on a guessed frame stays a chainable stub: Blizzard adds methods in Lua (SettingsPanel.Container:MarkDirty), which the
+            -- census cannot name. Each call is recorded as guessed.
+            return { __index = methods, __call = function(callee) H.noteGuess(frames, callee, "()"); return stubFrame(frames) end }
         end }
     end
     frames.meta8[key] = mt
