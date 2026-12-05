@@ -136,10 +136,12 @@ local function cborEncode(v)
             else double(x) end
         elseif t == "string" then head(3, #x); out[#out + 1] = x
         elseif t == "table" then
-            local n = #x
-            local count = 0
-            for _ in pairs(x) do count = count + 1 end
-            if count == n then head(4, n); for i = 1, n do enc(x[i]) end
+            -- an array only when its keys are exactly 1 to n (# alone can count over a hole and hide a named key)
+            local count, array = 0, true
+            for k in pairs(x) do count = count + 1; if type(k) ~= "number" or k % 1 ~= 0 or k < 1 then array = false end end
+            if array then for i = 1, count do if x[i] == nil then array = false end end end
+            local n = count
+            if array then head(4, n); for i = 1, n do enc(x[i]) end
             else head(5, count); for k, w in pairs(x) do enc(k); enc(w) end end
         else error("cannot serialize a " .. t) end
     end

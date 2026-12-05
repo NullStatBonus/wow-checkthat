@@ -180,8 +180,12 @@ local function compileToc(Lua51, H, path, tocOpts)
         if type(file) == "table" and file.widget then
             local def = file.widget
             chunk = function() H.xmlWidget(def) end
-        elseif type(file) == "table" then
-            chunk, lerr = loadstring(file.script, "@" .. file.file)
+        elseif type(file) == "table" then -- an inline <Script> body: scanned and read as a .lua file is
+            for _, m in ipairs(Lua51.checkText(file.script, file.file .. " <Script>")) do
+                if Lua51.isWarning(m) then warnings[#warnings + 1] = m else found[#found + 1] = m end
+            end
+            if #found > 0 then return false, table.concat(found, "; ") end
+            chunk, lerr = loadstring(Lua51.fixText(file.script), "@" .. file.file)
         elseif fix[file] then
             local f = assert(io.open(file, "rb")); local text = f:read("*a"); f:close()
             chunk, lerr = loadstring(Lua51.fixText(text), "@" .. file)
@@ -436,6 +440,7 @@ function Runner.run(spec, opts)
     local reports, results, nilSeen, emptySeen = {}, {}, {}, {}
     local interface
     local deps = {} -- level 8: the addons the TOC needs first, each { name, chunks, toc, saved } (#368)
+    local runWarnings = {} -- level 8: what went wrong while a dependency loaded; the addon loads on (#368)
     local cur = {} -- the current load: st, entries, saved mocks, counts, unhide, stopNil, facts, api, runEvents
     local loads = 0
     -- ct test (opts.checkThat): the run ctx.run opened, in RunEvents' shape. It lives outside the load, so it stays open across a reload.
@@ -764,7 +769,13 @@ function Runner.run(spec, opts)
                 for _, d in ipairs(deps) do
                     for _, n in ipairs(d.saved) do rawset(_G, n, nil) end -- empty before its files run, so their defaults stay (as the addon's own)
                     local dok, derr = runChunks(d.chunks, d.name, {})
-                    if not dok then return false, ("the dependency %s raised %s"):format(d.name, derr) end
+                    -- the game goes on loading after an error in another addon's file: a warning, and the addon still loads
+                    if not dok then
+                        local w = ("the dependency %s raised %s"):format(d.name, derr)
+                        local dup = false
+                        for _, x in ipairs(runWarnings) do if x == w then dup = true end end
+                        if not dup then runWarnings[#runWarnings + 1] = w end
+                    end
                     d.done = true -- loaded once its ADDON_LOADED fires, as the addon itself (level 7)
                     if lifecycle then
                         local n, ferr = fire("ADDON_LOADED", d.name, false)
@@ -1063,19 +1074,25 @@ function Runner.run(spec, opts)
             for _, d in ipairs(H.tocDeps(toc, surface.client)) do
                 local lower = d.name:lower()
                 if not seen[lower] and lower ~= "checkthat" and not lower:match("^blizzard_") then
-                    seen[lower] = true
                     local dfolder = tocOpts.root .. "/" .. d.name
                     local dtoc = H.pickToc(dfolder, d.name, surface.client)
                     if not dtoc and d.required then
                         return ("the TOC needs the addon %s, which is not in %s: put its folder next to the addon's"):format(d.name, tocOpts.root)
                     end
+                    if dtoc then seen[lower] = true end -- a missing optional one stays unseen: a later TOC may require it
                     if dtoc then
                         local derr = visit(dtoc)
                         if derr then return derr end
                         local dchunks, cerr = compileToc(Lua51, H, dtoc, { client = surface.client, root = tocOpts.root, warnings = tocOpts.warnings, xml = true })
-                        if not dchunks then return ("%s: %s"):format(d.name, tostring(cerr)) end
+                        -- a dependency that does not compile is not loaded: the addon loads without it, as in the game, with a warning
+                        if not dchunks then
+                            tocOpts.warnings[#tocOpts.warnings + 1] = ("the dependency %s does not load, so the addon loads without it: %s"):format(d.name, tostring(cerr))
+                            if d.required then return ("the TOC needs the addon %s, which does not load: %s"):format(d.name, tostring(cerr)) end
+                        end
+                        if dchunks then
                         local dmeta = H.tocMeta(dtoc) or { savedVariables = {} }
                         list[#list + 1] = { name = d.name, chunks = dchunks, toc = dtoc, saved = dmeta.savedVariables }
+                        end
                     end
                 end
             end
@@ -1294,7 +1311,12 @@ function Runner.run(spec, opts)
     local steps = 0
     for _, r in ipairs(results) do if r.step > 0 then steps = steps + 1 end end
     if chunks and steps ~= want then ok = false end
-    return { ok = ok, level = level, interface = interface, nilReads = nilReads, emptyCalls = emptyCalls, warnings = warnings or {}, mocks = mockNames,
+    return { ok = ok, level = level, interface = interface, nilReads = nilReads, emptyCalls = emptyCalls, warnings = (function()
+            local all = {}
+            for _, w in ipairs(warnings or {}) do all[#all + 1] = w end
+            for _, w in ipairs(runWarnings) do all[#all + 1] = w end
+            return all
+        end)(), mocks = mockNames,
         mockCalls = grouped and mockCalls or mockCalls[1] or {}, reports = reports, steps = results }, jns.Json
 end
 
