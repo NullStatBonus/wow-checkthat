@@ -874,16 +874,7 @@ local function sharedMeta(frames, kind, census)
         -- table has a metatable that guesses (#410).
         mt = { __factory = function(frame)
             local methods = setmetatable({}, { __index = function(_, k) return guess(frame, k) end })
-            -- A method the fake cannot name answers a stub frame where the game answers a number (GetValidFrameLevel,
-            -- GetSettingValue): it reads as 0 in arithmetic and comparisons, and as "" in a concatenation (#410).
-            local function zero(a, b) return (rawequal(a, frame) and 0 or a), (rawequal(b, frame) and 0 or b) end
-            local function num(op) return function(a, b) a, b = zero(a, b); return op(type(a) == "table" and 0 or a, type(b) == "table" and 0 or b) end end
-            return { __index = methods, __call = function() return stubFrame(frames) end,
-                __add = num(function(a, b) return a + b end), __sub = num(function(a, b) return a - b end),
-                __mul = num(function(a, b) return a * b end), __div = num(function(a, b) return a / b end),
-                __mod = num(function(a, b) return a % b end), __unm = function() return 0 end,
-                __lt = num(function(a, b) return a < b end), __le = num(function(a, b) return a <= b end),
-                __concat = function(a, b) return (type(a) == "table" and "" or tostring(a)) .. (type(b) == "table" and "" or tostring(b)) end }
+            return { __index = methods, __call = function() return stubFrame(frames) end }
         end }
     end
     frames.meta8[key] = mt
@@ -963,6 +954,10 @@ function stubFrame(frames, template, name, kind, parent, census)
             stubFrame(frames, nil, nil, "Texture", made)
         end
         for k in pairs(keys or {}) do rawset(f, k, stubFrame(frames, nil, nil, nil, made)) end -- the template's children, made now
+        -- Level 9 (fix/l9-idle2): the intrinsic ItemButton makes its icon, Count and overlay regions (tests/fake_blizzard.lua), first.
+        -- Level 9: every frame and region carries [0], its userdata handle in the game (OPie's Kindred asserts handler[0] on a frame).
+        if frames.l9 and rawget(f, 0) == nil then rawset(f, 0, newproxy()) end
+        if frames.l9 and kind == "ItemButton" and frames.templates8 and frames.templates8.ItemButton then H.applyTemplates(frames, made, "ItemButton") end
         if template and not frames.building then
             H.applyTemplates(frames, made, template)
             if frames.l9 and type(template) == "string" then H.applyRoot(frames, made, parent, nil, template) end -- #405
@@ -2963,6 +2958,7 @@ function H.level8(st, env)
             end
         end
         st.frames.widgets9 = env.widgets9
+        if env.after9 then env.after9() end
         if env.templates9 and st.frames.templates8 then st.frames.templates8 = setmetatable(env.templates9, { __index = st.frames.templates8 }) end
     end
     -- Level 9 (#385): documented functions nothing above answers get their typed default (tests/fake_typed.lua).

@@ -880,12 +880,12 @@ test("fix/l9-410 level 9: a chat frame has the font methods, a ScrollBar has its
     end, FOREVER), "returned [function, 0, 0, false, table, table, table, 333]")
 end)
 
-test("fix/l9-410 level 9: a stub a method answers reads as a number in arithmetic; a number getter answers 0", function()
+test("fix/l9-410 level 9: a number getter answers 0; a stub frame is no number", function()
     T.eq(ok(9, function()
         local frame = CreateFrame("ItemButton")
         local v = frame:UpdateSomething()
-        return v + 1, 2 * v, -v, ("x" .. v), frame:GetSettingValue(3) > 0, frame:GetValidFrameLevel("X") + 1, type(frame:GetWidth())
-    end, FOREVER), "returned [1, 0, 0, x, false, 1, number]")
+        return frame:GetSettingValue(3) > 0, frame:GetValidFrameLevel("X") + 1, type(frame:GetWidth()), pcall(function() return v + 1 end)
+    end, FOREVER), "returned [false, 1, number, false]")
 end)
 test("fix/l9-410 level 9: a ScrollingMessageFrame and a chat frame keep ScrollingMessageFrameMixin's values", function()
     T.eq(ok(9, function()
@@ -1194,4 +1194,84 @@ test("level 9: CreateFrame fills in $parent from the nearest named ancestor; lev
     T.eq(ok(8, f), "returned [$parentBox nil table false]")
 end)
 -- === end of $parent ===
+
+-- === fix/l9-idle2: idle character's money, channels, spellbook, currency; ItemButton regions; ChatFrame hash tables; ScrollFrame pan extent ===
+test("level 9: GetMoneyString builds the gold, silver and copper texture string; level 8 answers nothing", function()
+    local function f()
+        return GetMoneyString(1234567, true), GetMoneyString(0), GetMoneyString(0, false, false, true), GetMoneyString(100000000, true, true)
+    end
+    local d = ok(9, f, FOREVER)
+    T.ok(d:find("123|TInterface\\MoneyFrame\\UI-GoldIcon:0:0:2:0|t 45|TInterface\\MoneyFrame\\UI-SilverIcon:0:0:2:0|t 67|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t", 1, true), d)
+    T.ok(d:find("0|TInterface\\MoneyFrame\\UI-CopperIcon:0:0:2:0|t, 0|TInterface\\MoneyFrame\\UI-GoldIcon", 1, true), d) -- zero: copper alone, then gold
+    T.eq((ok(8, function() return GetMoneyString(1234567, true) end, FOREVER)), "returned []")
+end)
+
+test("level 9: GetMoneyString separates thousands of gold with commas", function()
+    local d = ok(9, function() return (GetMoneyString(12345670000, true):match("^([%d,]+)|T")) end, FOREVER)
+    T.eq(d, "returned [1,234,567]")
+end)
+
+test("level 9: an idle character has no channel and no currency; level 8 answers nothing", function()
+    local f = function() return GetNumDisplayChannels(), GetCurrencyListSize and GetCurrencyListSize() end
+    T.eq(ok(9, f, ERA), "returned [0, 0]")
+    T.eq(ok(8, f, ERA), "returned [nil, nil]")
+end)
+
+test("level 9: a spell the idle character has not learned is in no spellbook slot", function()
+    local f = function() return C_SpellBook.FindSpellBookSlotForSpell(1234) == nil end
+    T.eq(ok(9, f, FOREVER), "returned [true]")
+end)
+
+test("level 9: an ItemButton has the icon, Count and overlay regions of Blizzard's template; level 8 has none", function()
+    local f = function()
+        local b = CreateFrame("ItemButton", "CTL9Item", UIParent)
+        local t = { type(b.icon), type(b.Count), type(b.IconBorder), type(b.IconOverlay2), type(b.searchOverlay) }
+        if type(b.icon) == "table" then b.icon:SetAlpha(1) end
+        return table.concat(t, ","), tostring(CTL9ItemIconTexture == b.icon)
+    end
+    T.eq(ok(9, f, FOREVER), "returned [table,table,table,table,table, true]")
+    local d = ok(8, f, FOREVER)
+    T.ok(not d:find("^returned %[table,"), d)
+end)
+
+test("level 9: an ItemButton made with an addon template keeps its icon region", function()
+    local f = function()
+        local b = CreateFrame("ItemButton", nil, UIParent, "BackdropTemplate")
+        return type(b.icon)
+    end
+    T.eq(ok(9, f, FOREVER), "returned [table]")
+end)
+
+test("level 9: hash_ChatTypeInfoList maps a slash command's upper-case text to its key, hash_EmoteTokenList an emote", function()
+    local f = function()
+        return type(hash_ChatTypeInfoList), hash_ChatTypeInfoList["/S"], type(hash_EmoteTokenList), type(hash_SlashCmdList), next(hash_SlashCmdList) == nil
+    end
+    local d = ok(9, f, FOREVER)
+    T.eq(d, "returned [table, SAY, table, table, true]")
+    T.eq(ok(8, function() return type(hash_ChatTypeInfoList) end, FOREVER), "returned [nil]")
+end)
+
+test("level 9: a ScrollFrameTemplate frame has a ScrollBar, GetPanExtent (30) and SetPanExtent; level 8 has no SetPanExtent", function()
+    local f = function()
+        local s = CreateFrame("ScrollFrame", nil, UIParent, "ScrollFrameTemplate")
+        local first = s:GetPanExtent()
+        s:SetPanExtent(7)
+        return type(s.ScrollBar), first, s:GetPanExtent()
+    end
+    T.eq(ok(9, f, FOREVER), "returned [table, 30, 7]")
+    local _, s8 = at(8, f, FOREVER)
+    T.ok(not s8.ok, "level 8 raises")
+end)
+
+test("level 9: every frame carries [0], its userdata handle", function()
+    local f = function() return type(CreateFrame("Frame")[0]), type(UIParent:CreateTexture()[0]) end
+    T.eq(ok(9, f, FOREVER), "returned [userdata, userdata]")
+    T.eq(ok(8, f, FOREVER), "returned [nil, nil]")
+end)
+
+test("level 9: a census frame's key that ends in Button is a child button, not a method", function()
+    local f = function() return type(WorldMapFrame.BorderFrame.CloseButton) end
+    T.eq(ok(9, f, FOREVER), "returned [table]")
+end)
+-- === end of fix/l9-idle2 ===
 finish()

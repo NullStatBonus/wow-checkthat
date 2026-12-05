@@ -65,6 +65,10 @@ class ScanTest(unittest.TestCase):
         f = self.scan("local max = math.max\nlocal function g(UnitName) return UnitName end\nfor GetItemInfo in x do end")
         self.assertNotIn("api", f)
 
+    def test_a_table_key_is_not_a_game_name(self):
+        self.assertNotIn("api", self.scan("local t = { UnitName = 1 }"))
+        self.assertEqual(self.scan("if a == UnitName then end")["api"], {"UnitName"})
+
     def test_an_alias_of_the_global_counts(self):
         self.assertEqual(self.scan("local GetItemInfo = GetItemInfo")["api"], {"GetItemInfo"})
 
