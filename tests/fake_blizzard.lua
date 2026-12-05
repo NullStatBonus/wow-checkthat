@@ -1938,6 +1938,85 @@ return function(env)
         function DB:IsMenuOpen() return false end
         env.widgets9 = { dropdownbutton = DB }
 
+        -- === Small objects (feat/l9-docobj): the duration, formatter, config and calculator objects documented in
+        -- Blizzard_APIDocumentationGenerated (LuaDurationObjectAPI, NumericRuleFormatterAPI, DurationTextBindingObjectAPI, AbbreviateConfigAPI,
+        -- UnitHealPredictionCalculatorAPI). Unmeasured and chosen: the real ones are userdata the client keeps; these are tables with the
+        -- documented methods and an idle answer (a zero duration, no heals). A method the documentation lacks stays missing.
+        local function getTime() local g = rawget(_G, "GetTime"); return type(g) == "function" and g() or 0 end
+        local DUR, durState = {}, setmetatable({}, { __mode = "k" })
+        DUR.__index = DUR
+        local function newDuration()
+            local o = setmetatable({}, DUR)
+            durState[o] = { start = 0, total = 0, mod = 1 }
+            return o
+        end
+        local function durElapsed(o)
+            local s = durState[o]
+            if s.total <= 0 then return 0 end
+            return math.max(0, math.min(s.total, (getTime() - s.start) * s.mod))
+        end
+        function DUR:SetTimeFromStart(start, duration, mod) durState[self] = { start = start or 0, total = duration or 0, mod = mod or 1 } end
+        function DUR:SetTimeFromEnd(finish, duration, mod) durState[self] = { start = (finish or 0) - (duration or 0), total = duration or 0, mod = mod or 1 } end
+        function DUR:SetTimeSpan(start, finish) durState[self] = { start = start or 0, total = (finish or 0) - (start or 0), mod = 1 } end
+        function DUR:Reset() durState[self] = { start = 0, total = 0, mod = 1 } end
+        DUR.SetToDefaults = DUR.Reset
+        function DUR:Assign(other) local s = durState[other]; if s then durState[self] = { start = s.start, total = s.total, mod = s.mod } end end
+        function DUR:Copy() local o = newDuration(); o:Assign(self); return o end
+        function DUR:GetStartTime() return durState[self].start end
+        function DUR:GetEndTime() local s = durState[self]; return s.start + s.total end
+        function DUR:GetTotalDuration() return durState[self].total end
+        function DUR:GetModRate() return durState[self].mod end
+        function DUR:GetElapsedDuration() return durElapsed(self) end
+        function DUR:GetRemainingDuration() return durState[self].total - durElapsed(self) end
+        function DUR:GetElapsedPercent() local t = durState[self].total; return t > 0 and durElapsed(self) / t or 0 end
+        function DUR:GetRemainingPercent() local t = durState[self].total; return t > 0 and 1 - durElapsed(self) / t or 0 end
+        function DUR:IsZero() return durState[self].total == 0 end
+        function DUR:HasStarted() local s = durState[self]; return s.total > 0 and getTime() >= s.start end
+        function DUR:HasExpired() local s = durState[self]; return s.total > 0 and getTime() >= s.start + s.total end
+        function DUR:IsActive() return self:HasStarted() and not self:HasExpired() end
+        function DUR:HasSecretValues() return false end
+        function DUR:GetClockTime() return getTime() end
+        function DUR:GetClock() return nil end
+        function DUR:SetClock() end
+        for _, m in ipairs({ "EvaluateElapsedDuration", "EvaluateElapsedPercent", "EvaluateRemainingDuration", "EvaluateRemainingPercent",
+            "EvaluateTotalDuration" }) do DUR[m] = function() return 0 end end
+        for _, m in ipairs({ "FormatElapsedDuration", "FormatRemainingDuration", "FormatTotalDuration" }) do DUR[m] = function() return "" end end
+        defs["C_DurationUtil.CreateDuration"] = newDuration
+        -- A spell on no cooldown has a zero duration (wiki: API C_Spell.GetSpellCooldownDuration).
+        defs["C_Spell.GetSpellCooldownDuration"] = function() return newDuration() end
+
+        -- A bag of Set*/Get* pairs: SetX stores, GetX answers the stored value or getDefault; Is/Has/Can answer false until Enable.
+        local function bag(getDefault, extra)
+            local v, o = {}, {}
+            return setmetatable(o, { __index = function(self, key)
+                if extra and extra[key] then return extra[key] end
+                local kind, rest = key:match("^(%u[a-z]+)(%u.*)$")
+                if kind == "Set" then return function(_, value) v[rest] = value end end
+                if kind == "Get" then return function() if v[rest] == nil then return getDefault end; return v[rest] end end
+                if kind == "Is" or kind == "Can" then return function() return v[rest] or false end end
+                if kind == "Has" then return function() return false end end
+                if key == "Enable" or key == "Disable" then return function() v.Enabled = key == "Enable" end end
+                if key == "Reset" or key == "SetToDefaults" or key == "ClearTextColorCurve" then return function() v = {} end end
+                if key == "UpdateFontString" then return function() end end
+                if key == "Copy" then return function() return bag(getDefault, extra) end end
+            end })
+        end
+        defs["C_DurationUtil.CreateDurationTextBinding"] = function() return bag(nil) end
+        defs["CreateAbbreviateConfig"] = function(data) local o = bag(nil); o:SetAbbreviateNumberData(data); return o end
+        defs["CreateUnitHealPredictionCalculator"] = function() return bag(0) end
+        -- NumericRuleFormatter: the breakpoints are kept; FormatNumber writes the plain number (the real one applies the rules).
+        defs["C_StringUtil.CreateNumericRuleFormatter"] = function()
+            local points = {}
+            local o = {}
+            function o:AddBreakpoint(bp) points[#points + 1] = bp end
+            function o:ClearBreakpoints() points = {} end
+            function o:GetBreakpoints() return points end
+            function o:SetBreakpoints(list) points = list or {} end
+            function o:Copy() local c = defs["C_StringUtil.CreateNumericRuleFormatter"](); c:SetBreakpoints({ unpack(points) }); return c end
+            function o:FormatNumber(n) return tostring(n) end
+            return o
+        end
+
         -- The names this block sets: a census answer for one of them (nothing, as the stub gave) does not replace it (H.level8).
         env.level9Names = {}
         for k, v in pairs(defs) do if before9[k] ~= v then env.level9Names[k] = true end end
