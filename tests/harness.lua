@@ -605,7 +605,7 @@ end
 -- "$parentText" and reads them back through _G). Levels 1-8 keep the name only on the real client and set no global.
 function H.makeRegion(frames, parent, n, kind)
     if not frames.l9 then return stubFrame(frames, nil, frames.real and n or nil, kind, parent) end
-    local name = type(n) == "string" and (n:gsub("%$[pP]arent", rawget(parent, "name") or "")) or nil
+    local name = type(n) == "string" and H.expandParent((n:gsub("%$Parent", "$parent")), parent) or nil
     local r = stubFrame(frames, nil, name, kind, parent)
     if name then rawset(_G, name, r) end
     return r
@@ -874,6 +874,19 @@ local function noteUnknownTemplate(frames, template)
     end
 end
 
+-- Level 9 (#406): "$parent" in the name of a frame or region is the parent's name; an unnamed parent hands it on to the nearest named
+-- ancestor. Blizzard's UI writes CreateFrame("Frame", "$parentFoo", parent) and parent:CreateFontString("$parentText"); DBM-GUI looks up
+-- _G["DBM_GUI_OptionsFramePanelContainer"] for a child of an unnamed wrapper, and DBM-StatusBarTimers _G[bar:GetName() .. "BarName"].
+-- Unmeasured for an unnamed parent (DBM relies on it working).
+function H.expandParent(name, parent)
+    if type(name) ~= "string" or not name:find("$parent", 1, true) then return name end
+    local p, pname = parent, nil
+    while type(p) == "table" and not pname do
+        pname = rawget(p, "name") or (p == rawget(_G, "UIParent") and "UIParent") or nil
+        if not pname then p = type(p.GetParent) == "function" and p:GetParent() or nil end
+    end
+    return (name:gsub("%$parent", function() return pname or "" end))
+end
 function stubFrame(frames, template, name, kind, parent, census)
     if template and frames.l8 and type(template) == "string" then noteUnknownTemplate(frames, template) end
     local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, template = template, name = name, kind = kind }
@@ -1646,6 +1659,7 @@ function H.stubClient(opts)
     st.gameData = opts.gameData and true or false -- offline level 7: the census's values, tables and frames (H.applySurface)
     _G.CreateFrame = function(kind, name, parent, template)
         if type(parent) == "string" then parent = rawget(_G, parent) end
+        if st.frames.l9 then name = H.expandParent(name, parent) end
         local f = stubFrame(st.frames, template, name, kind, parent)
         if name then _G[name] = f end
         return f

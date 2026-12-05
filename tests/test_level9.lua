@@ -1122,4 +1122,43 @@ test("level 9: <ui>, <script> and <include> in lower case load their files; leve
     T.eq(ok(8, f, FX .. "L9LowerXml/L9LowerXml_Vanilla.toc"), "returned [nil]")
 end)
 -- === end of lower-case XML tags ===
+
+-- === ButtonGroup (fix/l9-406) ===
+test("level 9: CreateRadioButtonGroup selects one button at a time and fires Selected and Unselected; level 8 answers nothing", function()
+    local f = function()
+        local g = CreateRadioButtonGroup()
+        local a, b = CreateFrame("Button"), CreateFrame("Button")
+        for _, x in ipairs({ a, b }) do -- a template button: the mixin and its OnClick
+            for k, v in pairs(SelectableButtonMixin) do x[k] = v end
+            x:SetScript("OnClick", x.OnClick)
+        end
+        g:AddButton(a); g:AddButton(b)
+        local log = {}
+        g:RegisterCallback("Selected", function(_, btn, i) log[#log + 1] = "S" .. i end)
+        g:RegisterCallback("Unselected", function(_, btn, i) log[#log + 1] = "U" .. i end)
+        g:SelectAtIndex(1); g:SelectAtIndex(2)
+        a:GetScript("OnClick")(a) -- a click on the first button selects it
+        local before = #g:GetSelectedButtons()
+        a:GetScript("OnClick")(a) -- the selected button cannot be deselected in a radio group
+        return table.concat(log, ",") .. " n=" .. before .. "/" .. #g:GetSelectedButtons() .. " " .. tostring(g:GetButtonIndex(b))
+    end
+    T.eq(ok(9, f), "returned [S1,U1,S2,U2,S1 n=1/1 2]")
+    local _, s = at(8, f)
+    T.ok(not (s.detail or ""):find("S1", 1, true), "level 8 keeps the stub")
+end)
+-- === end of ButtonGroup ===
+
+-- === $parent in a CreateFrame name (fix/l9-406) ===
+test("level 9: CreateFrame fills in $parent from the nearest named ancestor; level 8 keeps the literal name", function()
+    local f = function()
+        local top = CreateFrame("Frame", "L9Top", UIParent)
+        local wrap = CreateFrame("Frame", nil, top)
+        local child = CreateFrame("ScrollFrame", "$parentBox", wrap)
+        local fs = child:CreateFontString("$parentText", "OVERLAY")
+        return tostring(child:GetName()) .. " " .. type(_G.L9TopBox) .. " " .. type(_G["$parentBox"]) .. " " .. tostring(_G.L9TopBoxText == fs)
+    end
+    T.eq(ok(9, f), "returned [L9TopBox table nil true]")
+    T.eq(ok(8, f), "returned [$parentBox nil table false]")
+end)
+-- === end of $parent ===
 finish()
