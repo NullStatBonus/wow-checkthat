@@ -768,7 +768,7 @@ end)
 
 test("v10: the automatic readings fill CTProbeDB.measure at load and login with plain data", function()
     local _, _, m = probe7()
-    T.eq(m.version, 15)
+    T.eq(m.version, 16)
     T.eq(m.color.GenerateHexColor[1].value, "ffff00cc", "r=1 g=0 b=0.8 a=0.2: alpha is ignored (measured, v11)")
     T.eq(m.button.hidden.ran, true, "Click runs OnClick on a hidden button (measured, v11)")
     T.eq(m.button.visible.ran, true); T.eq(m.button.visible.button, "LeftButton")
@@ -1153,6 +1153,157 @@ test("/ctp shapes: the built-in list holds only reads", function()
         end
     end
     T.eq(n, 150)
+end)
+
+-- ==== /ctp values (v16): the measured half of the fake client's answers ====
+local function runValues(st)
+    SlashCmdList.CTPROBE("values")
+    for _ = 1, 3000 do st.advance(1 / 32) end
+    T.ok(has("functions recorded; /reload to save"), "the summary line")
+    local key = next(CTProbeDB.values)
+    return CTProbeDB.values[key], key
+end
+
+test("/ctp values records numbers, booleans and tables of them, spread over frames, one run at a time", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    local calls = 0
+    _G.UnitLevel = function(u) calls = calls + 1; if u == "player" then return 60 end end
+    _G.GetNumGroupMembers = function() calls = calls + 1; return 0, false, nil end
+    _G.C_Item = { GetItemInfoInstant = function(id) calls = calls + 1; return id, { 1, 2.5, { true } }, nil, 7 end }
+    SlashCmdList.CTPROBE("values")
+    st.advance(1 / 32)
+    local recorded = 0
+    for _, fns in pairs(CTProbeDB.values[next(CTProbeDB.values)]) do for _ in pairs(fns) do recorded = recorded + 1 end end
+    T.ok(calls <= 20 and recorded >= 1 and recorded <= 20, "one frame makes only a few calls: " .. recorded)
+    T.eq(has("values: "), nil, "the summary waits for the last frame")
+    SlashCmdList.CTPROBE("values")
+    T.ok(has("a run is still going"), "a second run does not start over the first")
+    for _ = 1, 3000 do st.advance(1 / 32) end
+    T.ok(has("functions recorded; /reload to save"), "the summary line")
+    local key = next(CTProbeDB.values)
+    local v = CTProbeDB.values[key]
+    T.same(v.UnitLevel.player, { n = 1, v = { 60 } })
+    T.same(v.UnitLevel.target, { n = 0, v = {} }, "a call that returns nothing has no position")
+    T.same(v.GetNumGroupMembers[""], { n = 3, v = { 0, false } }, "nil keeps its place, false is a value")
+    T.same(v["C_Item.GetItemInfoInstant"]["6948"], { n = 4, v = { 6948, { 1, 2.5, { true } }, nil, 7 } })
+    T.eq(CTProbeDB.valuesInfo[key].toc, 11509)
+    T.eq(v.GetItemInfo, nil, "a function the client lacks is not recorded")
+end)
+
+test("/ctp values keeps only strings the game writes, and no name of a unit, the realm or the guild", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    _G.TESTGLOBAL = "Something the game says" -- a global string
+    _G.LOCALIZED_CLASS_NAMES_MALE = { WARRIOR = "Warrior" }
+    CTProbeDB.harvest = { maps = { [1] = { name = "Elwynn Forest" } }, spells = { [133] = { name = "Fireball" } }, items = {} }
+    _G.UnitName = function(u) if u == "player" then return "Playername", nil elseif u == "target" then return "Targetname", "Realmx" end end
+    _G.GetRealmName = function() return "Realmname" end
+    _G.GetGuildInfo = function() return "Guildname" end
+    _G.TESTNAMEGLOBAL = "Playername" -- a game string equal to a character name is still never recorded
+    _G.UnitClassBase = function(u)
+        if u == "player" then return "WARRIOR", "Warrior", "Playername" end
+        if u == "target" then return "Targetname", "Realmx", "Guildname", "Realmname" end
+        if u == "pet" then return "Something the game says", "Fireball", "Elwynn Forest", "Interface\\Icons\\INV_Misc_Bag_08" end
+        if u == "party1" then return "|cff112233", "Player-3726-0A1B2C3D", "Creature-0-4372-0-123-456-0000ABCD", "Free text of a chat" end
+        if u == "focus" then return "Sound\\Music\\x.mp3", "chat: hello", ("x"):rep(300), "" end
+    end
+    local v = runValues(st)
+    T.same(v.UnitClassBase.player.v, { "WARRIOR", "Warrior", { redacted = true, len = 10 } }, "a class name and an enum token stay, the name goes")
+    T.same(v.UnitClassBase.target.v, { { redacted = true, len = 10 }, { redacted = true, len = 6 }, { redacted = true, len = 9 }, { redacted = true, len = 9 } },
+        "unit, realm and guild names are redacted with their length")
+    T.same(v.UnitClassBase.pet.v, { "Something the game says", "Fireball", "Elwynn Forest", "Interface\\Icons\\INV_Misc_Bag_08" }, "game strings and a texture path stay")
+    T.same(v.UnitClassBase.party1.v, { "|cff112233", "Player-0-00000000", "Player-0-00000000", { redacted = true, len = 19 } },
+        "a colour code stays, a GUID becomes the placeholder, free text is redacted")
+    T.same(v.UnitClassBase.focus.v, { "Sound\\Music\\x.mp3", { redacted = true, len = 11 }, { redacted = true, len = 300 }, { redacted = true, len = 0 } })
+    -- nothing recorded anywhere holds a private string
+    local function walk(t)
+        for k, x in pairs(t) do
+            T.ok(type(k) ~= "string" or not k:find("name"), "no private key")
+            if type(x) == "table" then walk(x)
+            elseif type(x) == "string" then for _, bad in ipairs({ "Playername", "Targetname", "Realm", "Guildname", "3726", "0A1B2C3D", "chat" }) do T.ok(not x:find(bad, 1, true), x) end end
+        end
+    end
+    walk(v)
+end)
+
+test("/ctp values drops a table entry that is not a field name, and keeps the others", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    _G.UnitArmor = function(u)
+        if u == "player" then return { Bobbyname = 1, itemLevel = 5, ["ENUM_KEY"] = true, list = { 1, 2, 3 } } end
+        if u == "target" then return { 1, 2, extra = 3 } end -- mixed keys: not kept
+        if u == "pet" then return { [1] = 1, [3] = 3 } end -- a gap: not kept
+    end
+    local v = runValues(st)
+    T.same(v.UnitArmor.player, { n = 1, v = { { itemLevel = 5, ENUM_KEY = true, list = { 1, 2, 3 } } } })
+    T.same(v.UnitArmor.target, { err = true })
+    T.same(v.UnitArmor.pet, { err = true })
+end)
+
+test("/ctp values stores { err = true } for a call that raised and for a value it cannot keep", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    _G.UnitArmor = function(u)
+        if u == "player" then error("a failing call with Secretname") end
+        if u == "target" then return function() end end
+        if u == "pet" then return 0 / 0 end
+        if u == "focus" then return 1 / 0 end
+        if u == "mouseover" then local t = {}; t.a = t; return t end -- a cycle: too deep
+        if u == "party1" then local t = {}; for i = 1, 400 do t[i] = i end; return t end -- too many entries
+    end
+    _G.IsMounted = function() return io end -- a userdata or table of the system: not a value
+    local v = runValues(st)
+    for _, k in ipairs({ "player", "target", "pet", "focus", "mouseover", "party1" }) do T.same(v.UnitArmor[k], { err = true }, k) end
+    T.same(v.IsMounted[""], { err = true })
+    local function walk(t) for k, x in pairs(t) do if type(x) == "table" then walk(x) else T.ok(not tostring(x):find("Secret"), "no message") end end end
+    walk(v)
+end)
+
+test("/ctp values ignores a global that names other functions", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    local called = 0
+    _G.AbandonQuest = function() called = called + 1 end
+    _G.CTProbeValueNames = "AbandonQuest"
+    _G.VALUE_NAMES = "AbandonQuest"
+    local v = runValues(st)
+    T.eq(called, 0, "a name outside the fixed list is never called")
+    T.eq(v.AbandonQuest, nil)
+end)
+
+test("/ctp values: a template is the argument list, units after unit functions, ids after item and spell functions", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    local seen = {}
+    local function rec(name) return function(...) local t = pack and nil; local a = { ... }; for i = 1, select("#", ...) do a[i] = tostring(a[i]) end; seen[name] = seen[name] or {}; seen[name][table.concat(a, ",")] = true; return 1 end end
+    _G.UnitIsPVP = rec("UnitIsPVP"); _G.UnitBuff = rec("UnitBuff"); _G.IsUsableSpell = rec("IsUsableSpell")
+    _G.GetInventoryItemID = rec("GetInventoryItemID"); _G.UnitGUID = function(u) return "Player-1-AAAA" .. u:len() end
+    _G.C_Map = { GetMapInfo = rec("GetMapInfo") }
+    _G.GetNumBindings = rec("GetNumBindings")
+    runValues(st)
+    T.ok(seen.UnitIsPVP.mouseover and seen.UnitIsPVP["player,target"], "unit tokens and pairs")
+    T.ok(seen.UnitBuff["player,1,HELPFUL"] and seen.UnitBuff["party1,1,HARMFUL"], "aura filters")
+    T.ok(seen.IsUsableSpell["133"] and seen.IsUsableSpell["133,target"], "spell ids")
+    T.ok(seen.GetInventoryItemID["player,19"] and seen.GetInventoryItemID["1"], "slots")
+    T.ok(seen.GetNumBindings[""] and seen.GetNumBindings["1,2"], "the generic templates")
+    T.eq(seen.GetNumBindings["player,target"], nil, "unit pairs only after a unit function")
+    local rows = CTProbeDB.values[next(CTProbeDB.values)]
+    T.ok(rows.UnitIsPVP.player and rows.UnitIsPVP["player,target"], "the key is the argument list")
+end)
+
+test("/ctp values: the built-in list holds only reads, is unique and names nothing private", function()
+    local f = assert(io.open(PATH)); local text = f:read("*a"); f:close()
+    local list = assert(text:match("local VALUE_NAMES = %[%[\n(.-)%]%]"))
+    local n, seen = 0, {}
+    for name in list:gmatch("%S+") do
+        n = n + 1
+        T.ok(not seen[name], name .. " twice"); seen[name] = true
+        local last = name:match("([^%.]+)$")
+        T.ok(name:find("^[%w_]+$") or name:find("^C_%w+%.%w+$"), name)
+        T.ok(last:find("^Get%u") or last:find("^Is%u") or last:find("^Has%u") or last:find("^Can%u") or last:find("^Unit%u") or last:find("^Num%u")
+            or last:find("^Find%u") or last:find("^Should%u") or last:find("^Does%u") or last:find("^Are%u"), name)
+        -- a function that acts has a verb for a name (the prefix rule above); these Get reads act or hold what the tester wrote
+        for _, bad in ipairs({ "Mail", "Inbox", "Chat", "BN", "BattleNet", "FriendList", "GetFriendInfo", "Whisper", "Roster", "GetMoney", "GetChannel", "Realm",
+            "PVPName", "UnitName", "GetUnitName", "GuildInfo", "Clipboard", "Password", "Email", "GetQuestReward", "CombatLog" }) do
+            T.ok(not name:find(bad, 1, true), name .. " is private or acts (" .. bad .. ")")
+        end
+    end
+    T.ok(n > 500, "the list is the measured gap: " .. n)
 end)
 
 finish()

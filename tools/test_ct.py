@@ -5231,6 +5231,114 @@ class ShapesImport(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(d, "m.json")))
 
 
+
+class ValuesImport(unittest.TestCase):
+    """ct.py values: the return values /ctp values saved become tools/clients/measured-values.json, with every string checked again."""
+    SV = '''CTProbeDB = {
+["values"] = { ["1.15.9.70576"] = {
+["UnitClassBase"] = {
+ ["player"] = { ["n"] = 2, ["v"] = { "WARRIOR", "Warrior" } },
+ ["target"] = { ["n"] = 2, ["v"] = { { ["redacted"] = true, ["len"] = 7 }, "Abandon Quest" } },
+ ["pet"] = { ["n"] = 3, ["v"] = { [1] = "Player-0-00000000", [3] = "Not a game string" } },
+ ["party1"] = { ["err"] = true },
+},
+["GetNumGroupMembers"] = { [""] = { ["n"] = 3, ["v"] = { 0, false } }, ["1"] = { ["n"] = 0, ["v"] = {} } },
+["C_Item.GetItemInfoInstant"] = { ["6948"] = { ["n"] = 2, ["v"] = { 6948, { ["itemLevel"] = 5, ["list"] = { 1, 2.5 }, ["ENUM"] = true } } } },
+["UnitArmor"] = { ["player"] = { ["n"] = 1, ["v"] = { "Interface\\\\Icons\\\\INV_Misc_Bag_08" } }, ["focus"] = { ["n"] = 1, ["v"] = { "|cff112233" } } },
+} },
+["valuesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 } },
+}
+'''
+
+    def run_values(self, text, out, expect=0):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "CTProbe.lua")
+        with open(path, "w") as f: f.write(text)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ct.main(["values", "--src", path, "-o", out]), expect)
+        return buf.getvalue()
+
+    def test_values_are_kept_and_a_string_the_game_does_not_write_is_redacted(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "clients", "measured-values.json")
+        self.assertIn("era 4 functions", self.run_values(self.SV, out))
+        with open(out) as f: data = json.load(f)
+        era = data["clients"]["era"]
+        fns = era["functions"]
+        self.assertEqual(data["format"], 1)
+        self.assertEqual(era["build"], "1.15.9.70576")
+        self.assertEqual(fns["UnitClassBase"]["player"], {"n": 2, "v": {"1": "WARRIOR", "2": "Warrior"}}, "an enum token and a class name stay")
+        self.assertEqual(fns["UnitClassBase"]["target"]["v"], {"1": {"redacted": True, "len": 7}, "2": "Abandon Quest"}, "a global string stays")
+        self.assertEqual(fns["UnitClassBase"]["pet"]["v"], {"1": "Player-0-00000000", "3": {"redacted": True, "len": 17}}, "the GUID placeholder stays, other text goes")
+        self.assertNotIn("party1", fns["UnitClassBase"], "a call that raised says nothing")
+        self.assertEqual(fns["GetNumGroupMembers"][""], {"n": 3, "v": {"1": 0, "2": False}})
+        self.assertEqual(fns["C_Item.GetItemInfoInstant"]["6948"]["v"]["2"], {"itemLevel": 5, "list": [1, 2.5], "ENUM": True})
+        self.assertEqual(fns["UnitArmor"]["player"]["v"], {"1": "Interface\\Icons\\INV_Misc_Bag_08"})
+        self.assertEqual(fns["UnitArmor"]["focus"]["v"], {"1": "|cff112233"})
+        self.assertNotIn("Not a game string", json.dumps(data))
+
+    def test_a_string_that_leaked_past_the_probe_is_redacted_here(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "m.json")
+        text = self.SV.replace('"WARRIOR", "Warrior"', '"Someplayername", "Guild of Tests"')
+        msg = self.run_values(text, out)
+        self.assertIn("strings redacted", msg)
+        with open(out) as f: raw = f.read()
+        self.assertNotIn("Someplayername", raw); self.assertNotIn("Guild of Tests", raw)
+        self.assertEqual(json.loads(raw)["clients"]["era"]["functions"]["UnitClassBase"]["player"]["v"], {"1": {"redacted": True, "len": 14}, "2": {"redacted": True, "len": 14}})
+
+    def test_a_second_run_adds_and_the_richer_template_stays(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "m.json")
+        with open(out, "w") as f:
+            json.dump({"format": 1, "clients": {"era": {"build": "1", "functions": {"GetOld": {"": {"n": 1, "v": {"1": 5}}},
+                "GetNumGroupMembers": {"": {"n": 5, "v": {"1": 9}}, "0": {"n": 1, "v": {"1": 1}}}}},
+                "forever": {"build": "2", "functions": {"GetOther": {"": {"n": 0, "v": {}}}}}}}, f)
+        self.run_values(self.SV, out)
+        with open(out) as f: data = json.load(f)
+        era = data["clients"]["era"]["functions"]
+        self.assertIn("GetOld", era); self.assertIn("GetOther", data["clients"]["forever"]["functions"])
+        self.assertEqual(era["GetNumGroupMembers"][""]["n"], 5, "the record with more returns stays")
+        self.assertIn("0", era["GetNumGroupMembers"]); self.assertEqual(era["GetNumGroupMembers"]["1"]["n"], 0, "a template the old file lacked is added")
+        self.assertEqual(data["clients"]["era"]["build"], "1.15.9.70576")
+        out2 = os.path.join(d, "f.json")
+        self.run_values(self.SV.replace("11509", "16001"), out2)
+        with open(out2) as f: self.assertIn("UnitClassBase", json.load(f)["clients"]["forever"]["functions"], "an interface from 16000 is Forever")
+
+    def refused(self, body, info='["1.15.9.70576"] = { ["toc"] = 11509 }'):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "m.json")
+        self.run_values('CTProbeDB = {\n["values"] = { ["1.15.9.70576"] = {\n%s\n} },\n["valuesInfo"] = { %s },\n}\n' % (body, info), out, expect=2)
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_bad_import_is_refused_not_a_crash(self):
+        self.refused('["GetNoSuchThing"] = { [""] = { ["n"] = 0, ["v"] = {} } },')
+        self.refused('["AbandonQuest"] = { [""] = { ["n"] = 0, ["v"] = {} } },')
+        self.refused('["UnitLevel"] = { ["weird"] = { ["n"] = 0, ["v"] = {} } },')
+        self.refused('["UnitLevel"] = { ["player,player,player,player"] = { ["n"] = 0, ["v"] = {} } },')
+        self.refused('["UnitLevel"] = { ["Bobbyname"] = { ["n"] = 0, ["v"] = {} } },')
+        self.refused('["UnitLevel"] = { ["player"] = { ["n"] = 1, ["v"] = { 1, 2 } } },')
+        self.refused('["UnitLevel"] = { ["player"] = { ["n"] = 100, ["v"] = {} } },')
+        self.refused('["UnitLevel"] = { ["player"] = { ["n"] = 1.5, ["v"] = {} } },')
+        self.refused('["UnitLevel"] = { ["player"] = 5 },')
+        self.refused('["UnitLevel"] = { ["player"] = { ["n"] = 1 } },'.replace('["n"] = 1 }', '["n"] = 1, ["v"] = { { ["Bobbyname"] = 1 } } }'))
+        self.refused('["UnitLevel"] = { ["player"] = { ["n"] = 1, ["v"] = { { { { { 1 } } } } } } },')
+        self.refused('["UnitLevel"] = { ["player"] = { ["n"] = 1, ["v"] = { ["x"] = 5 } } },')
+        self.refused('["UnitLevel"] = { ["player"] = { ["n"] = 1, ["v"] = { [2] = 5 } } },')
+
+    def test_a_file_without_values_is_refused(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        self.run_values('CTProbeDB = { ["version"] = 16 }\n', os.path.join(d, "m.json"), expect=2)
+
+    def test_the_names_and_tokens_are_the_probe_lists(self):
+        names = ct.probe_value_names()
+        self.assertGreater(len(names), 500)
+        self.assertNotIn("AbandonQuest", names)
+        toks = ct.probe_value_tokens()
+        for t in ("player", "guid:target", "133", "6948", "1415", "HELPFUL", "uiScale", "19"):
+            self.assertIn(t, toks)
+
 class StableCommands(unittest.TestCase):
     """#251: each command is stable or a maintainer tool, the docs list the stable ones, and every JSON file has format."""
     def subcommands(self):

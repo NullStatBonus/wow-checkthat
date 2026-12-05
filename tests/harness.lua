@@ -3205,7 +3205,38 @@ function H.level8(st, env)
             end
         end
     end
+    -- Level 9 (feat/ctprobe-values): what the game answered on a tester's client (tools/clients/measured-values.json, ct.py values) replaces a typed
+    -- default, a stub and a chosen answer that is not a model (tests/fake_measured.lua).
+    if st.level9 then
+        local measured9 = H.measuredValues(env.client)
+        local fn = measured9 and loadfile(here .. "/fake_measured.lua")
+        if fn then for _, path in ipairs(fn()(st, measured9)) do installed[#installed + 1] = path end end
+    end
     return installed
+end
+
+-- Level 9: the measured return values of one client (tools/clients/measured-values.json, written by ct.py values), read once. A test sets
+-- package.loaded["checkthat.measuredValuesFile"] to read another file (a test: tests/fixtures/measured-values.json; the entry runner makes its
+-- own harness, so the setting lives in package.loaded); nil when the client has none.
+function H.measuredValues(client)
+    local file = package.loaded["checkthat.measuredValuesFile"] or (here .. "/../tools/clients/measured-values.json")
+    package.loaded["checkthat.measuredValues"] = package.loaded["checkthat.measuredValues"] or {}
+    local cache = package.loaded["checkthat.measuredValues"]
+    if cache[file] == nil then
+        cache[file] = false
+        local f = io.open(file, "r")
+        local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
+        if f and chunk then
+            local jns = {}
+            chunk("CheckThat", jns)
+            local ok, data = pcall(jns.Json.Decode, f:read("*a"))
+            if ok and type(data) == "table" and type(data.clients) == "table" then cache[file] = data.clients end
+        end
+        if f then f:close() end
+    end
+    local all = cache[file]
+    local entry = all and all[client]
+    return type(entry) == "table" and entry.functions or nil
 end
 
 -- Every "## Key: Value" line of a TOC, keyed by the key in lower case; the first line for a key wins. nil when the file cannot be read.

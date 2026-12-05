@@ -2,6 +2,7 @@
 -- and, where an answer changed, at level 8 to show the old answer stays.
 local ns, test, T, finish, H = dofile("tests/harness.lua")()
 local Runner = dofile("tools/entry_runner.lua")
+local FAKE_MEASURED = dofile("tests/fake_measured.lua") -- the entry runner hides dofile after the first run
 
 local FX = "tests/fixtures/Level9/"
 local ERA, FOREVER = "tests/fixtures/MockAddon/Hook.toc", "tests/fixtures/MockAddon/MockAddon_Camelot.toc"
@@ -1759,4 +1760,61 @@ test("fix/l9-last: UnitNameUnmodified answers a non-nil realm cstring at level 9
     T.eq(ok(8, function() local n, r = UnitNameUnmodified("player"); return n, r end), "returned [Tester, nil]")
 end)
 -- === end of fix/l9-last ===
+-- ==== feat/ctprobe-values: measured return values (tests/fake_measured.lua, tools/clients/measured-values.json) ====
+local MV = "tests/fixtures/measured-values.json"
+local function withMeasured(path)
+    local old = package.loaded["checkthat.measuredValuesFile"]
+    package.loaded["checkthat.measuredValuesFile"] = path
+    T.finally(function() package.loaded["checkthat.measuredValuesFile"] = old end)
+end
+
+test("feat/ctprobe-values level 9: a typed default or a chosen answer becomes the measured one; level 8 keeps its answer", function()
+    withMeasured(MV)
+    local function f() return IsMounted(), GetNumShapeshiftForms(), GetShapeshiftForm(), IsFlying(), UnitAttackPower("player") end
+    T.eq(ok(9, f), "returned [true, 3, 2, true, 10, 20, 30]")
+    T.eq(ok(8, f), "returned [nil, nil, nil, nil]", "level 8 answers nothing for all but the first")
+end)
+
+test("feat/ctprobe-values level 9: the exact template answers, and a call after the template reads the nearest one", function()
+    withMeasured(MV)
+    T.eq(ok(9, function() return UnitArmor("player") end), "returned [1234, xxxxx]", "a redacted string is x repeated")
+    T.eq(ok(9, function() return UnitArmor("party1") end), "returned [1234, xxxxx]", "party1 is no template: the nearest with returns answers")
+    T.eq(ok(9, function() return UnitArmor("target") end), "returned []", "a template that answered nothing answers nothing")
+    T.eq(ok(9, function() return IsMounted("player") end), "returned [true]", "one argument more than the template: still the nearest")
+    T.eq(ok(9, function() return GetUnitSpeed("player", 1) end), "returned [1]")
+    T.eq(ok(9, function() return GetUnitSpeed("target", 1) end), "returned [1]", "the arguments of the nearest template are like")
+    T.eq(ok(9, function() return UnitAttackPower("player", 1, 2, 3) end), "returned [0, 0, 0]", "three arguments too many: the answer from before")
+end)
+
+test("feat/ctprobe-values level 9: a state model keeps its answer (bags, quests, the character, the clock)", function()
+    withMeasured(MV)
+    T.eq(ok(9, function() return C_Container.GetContainerNumSlots(0) end), "returned [16]", "a typed bag count")
+    T.eq(ok(9, function() return GetNumQuestLogEntries() end), "returned [0, 0]", "a chosen quest count")
+    T.eq(ok(9, function() return UnitLevel("player") end), "returned [60]", "the idle character's level")
+    T.ok(ok(9, function() return GetTime() ~= 99 end) == "returned [true]", "the virtual clock")
+end)
+
+test("feat/ctprobe-values level 9: a table answer is a new table for each call, and the client picks its own entry", function()
+    withMeasured(MV)
+    T.eq(ok(9, function()
+        local a, b, c, d, e, f, g = C_Item.GetItemInfoInstant(6948)
+        c[2].a[1] = 100
+        local _, _, c2 = C_Item.GetItemInfoInstant(6948)
+        return a, b, #c, c2[2].a[1], g.itemLevel, g.ENUM, d
+    end), "returned [6948, xxxx, 2, 1, 5, true, nil]")
+    T.eq(ok(9, function() return UnitArmor("player") end, FOREVER), "returned [4321]", "Forever has its own measurement")
+end)
+
+test("feat/ctprobe-values level 9: a measured function is marked measured-values, a file without the client is ignored", function()
+    withMeasured(MV)
+    local st = H.stubClient({ client = assert(H.clientSurface("era", ".")), widgets = true, gameData = true, level8 = true, level9 = true })
+    T.eq(st.installedFrom["IsMounted"], "measured-values")
+    T.eq(st.installedFrom["UnitLevel"], "fake_defaults.lua")
+    T.eq(H.measuredValues("camelot"), nil, "no such client")
+    withMeasured("tests/fixtures/no-such-file.json")
+    T.eq(H.measuredValues("era"), nil, "no file: nothing measured")
+    T.same(FAKE_MEASURED({ installedFrom = {}, generated = {} }, nil), {}, "no data installs nothing")
+end)
+-- === end of feat/ctprobe-values ===
+
 finish()

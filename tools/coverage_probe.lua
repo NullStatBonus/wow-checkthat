@@ -14,7 +14,7 @@ local st = H.stubClient({ client = surface, widgets = true, gameData = true, lev
     clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
 local from = st.installedFrom or {}
 local SOURCE_CLASS = { ["fake_defaults.lua"] = "defaulted", ["fake_blizzard.lua"] = "modeled", ["fake_encoding.lua"] = "modeled", ["fake_typed.lua"] = "defaulted", ["fake_typed.lua (nothing)"] = "defaulted",
-    census = "measured" }
+    census = "measured", ["measured-values"] = "measured" }
 local function recorded()
     local f = io.open("tools/recordings/" .. client .. ".json", "r")
     if not f then return {} end

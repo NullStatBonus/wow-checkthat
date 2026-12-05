@@ -2,7 +2,7 @@
 -- The game runs this file first and loads the saved variables afterwards, then fires ADDON_LOADED. A CTProbeDB made here
 -- would be replaced by the table from disk, and every line written to the old one would be lost. So the saved table is
 -- only touched in ADDON_LOADED (see the event handler below).
-local VERSION = 15 -- v15: /ctp shapes records the count and Lua types of what the most-used undocumented read-only functions return, in CTProbeDB.shapes; /ctp harvest items <first> <last> records item names and other data that is the same for every player. v14: measure.gameTypes records which AllowLoadGameType values loaded in the CTProbeGameType companion (#406); measure.timers (an After(0) made inside an After(0) and inside an OnUpdate, #388), measure.debugstack (#389) and measure.virtualFont (#390); measure.addons.checkThat holds C_AddOns.GetAddOnMetadata for each TOC field of CheckThat (Title, Notes, Author, Version, Interface, SavedVariables, OptionalDeps, Category, IconTexture, Group, X- fields and others), and measure.chatFrame ChatFrame1's object type (#393). v13: /ctp harvest maps and /ctp harvest spells <first> <last> fill CTProbeDB.harvest, game data that is the same for every player (#373). v12: a CHAT_MSG_ event ChatFrame1 does not get reads false in measure.chat.registered (v11 wrote "error" for it, and for a call that failed). v11: completed combat, Shift, chat order and tooltip readings survive a relog. v10: /ctp measure, /ctp item <id>, /ctp tooltip scan and automatic readings of the level 7 guesses in CTProbeDB.measure (#298); !CTEarly beside it (#286). v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
+local VERSION = 16 -- v16: /ctp values records, in CTProbeDB.values, the return values of the read-only game functions the fake client still answers with typed or chosen values (numbers, booleans, tables of those, and only the strings the game itself writes). v15: /ctp shapes records the count and Lua types of what the most-used undocumented read-only functions return, in CTProbeDB.shapes; /ctp harvest items <first> <last> records item names and other data that is the same for every player. v14: measure.gameTypes records which AllowLoadGameType values loaded in the CTProbeGameType companion (#406); measure.timers (an After(0) made inside an After(0) and inside an OnUpdate, #388), measure.debugstack (#389) and measure.virtualFont (#390); measure.addons.checkThat holds C_AddOns.GetAddOnMetadata for each TOC field of CheckThat (Title, Notes, Author, Version, Interface, SavedVariables, OptionalDeps, Category, IconTexture, Group, X- fields and others), and measure.chatFrame ChatFrame1's object type (#393). v13: /ctp harvest maps and /ctp harvest spells <first> <last> fill CTProbeDB.harvest, game data that is the same for every player (#373). v12: a CHAT_MSG_ event ChatFrame1 does not get reads false in measure.chat.registered (v11 wrote "error" for it, and for a call that failed). v11: completed combat, Shift, chat order and tooltip readings survive a relog. v10: /ctp measure, /ctp item <id>, /ctp tooltip scan and automatic readings of the level 7 guesses in CTProbeDB.measure (#298); !CTEarly beside it (#286). v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
 local log -- CTProbeDB.log, set in ADDON_LOADED
 local measureLoaded, measureItem, measureScan, measureStatus -- the v10 measurements (#298), set further down
 local early = {} -- lines made before ADDON_LOADED, written to the log when it arrives
@@ -1348,6 +1348,339 @@ local function shapes()
     end)
 end
 
+-- /ctp values (v16): what the read-only game functions the fake client still answers with typed or chosen values return on this
+-- character, so the fake client can answer with a measured value (tests/harness.lua, installedFrom "measured-values"). The names
+-- are the fixed list below, local so no global can change which functions run: the corpus's most-used Get, Is, Has, Can, Num and Unit
+-- reads (three or more addon families), none that acts on anything. Each is called in pcall with a few fixed argument lists
+-- (templates: the key is the argument list, "" for none: unit tokens, small numbers, ids from VALUE_SPELLS, VALUE_ITEMS and VALUE_MAPS, CVar names from
+-- VALUE_CVARS, and "guid:<unit>" for a GUID). CTProbeDB.values[build][name][template] = { n = count, v = { [i] = value } }, spread
+-- over frames. PRIVACY: a number (finite), a boolean or nil is kept; a table of those is kept to three levels. A string is kept only
+-- when it is a GUID (written as the placeholder "Player-0-00000000"), an enum-like token, a colour code, a file path of the game
+-- (Interface, Fonts, Sound, Textures), a game string (the value of a global string, a class name, a name from the harvest in
+-- CTProbeDB.harvest) and not the name of a unit in use, the realm, the guild or the BattleTag. Every other string is stored as
+-- { redacted = true, len = n }. A table key must look like a field name (lower case first, or an enum token), else the entry is
+-- dropped. A function, a userdata or a table that does not fit makes the template { err = true }. ct.py values re-checks it all.
+local VALUE_NAMES = [[
+C_ActionBar.GetActionChargeDuration C_ActionBar.GetActionCharges C_ActionBar.GetActionCooldown
+C_ActionBar.GetActionCooldownDuration C_ActionBar.GetActionDisplayCount
+C_ActionBar.GetActionLossOfControlCooldownDuration C_ActionBar.GetActionLossOfControlCooldownInfo
+C_ActionBar.GetActionTexture C_ActionBar.HasAction C_ActionBar.IsActionInRange C_ActionBar.IsAssistedCombatAction
+C_AddOns.DoesAddOnExist C_AddOns.GetAddOnEnableState C_AddOns.GetAddOnInfo C_AddOns.GetNumAddOns
+C_AddOns.IsAddOnLoadOnDemand C_ArtifactUI.IsEquippedArtifactDisabled C_AssistedCombat.GetNextCastSpell
+C_AzeriteItem.FindActiveAzeriteItem C_AzeriteItem.GetAzeriteItemXPInfo C_AzeriteItem.GetPowerLevel
+C_AzeriteItem.IsAzeriteItemAtMaxLevel C_AzeriteItem.IsAzeriteItemEnabled C_CVar.GetCVar C_CVar.GetCVarBitfield
+C_CVar.GetCVarBool C_CVar.GetCVarDefault C_CVar.GetCVarInfo C_ChallengeMode.GetActiveChallengeMapID
+C_ChallengeMode.GetActiveKeystoneInfo C_ChallengeMode.GetAffixInfo C_ChallengeMode.GetDungeonScoreRarityColor
+C_ChallengeMode.GetMapTable C_ChallengeMode.GetMapUIInfo C_ChallengeMode.GetOverallDungeonScore
+C_ChallengeMode.GetSlottedKeystoneInfo C_ChallengeMode.GetSpecificDungeonOverallScoreRarityColor
+C_ChallengeMode.HasSlottedKeystone C_ChallengeMode.IsChallengeModeActive C_ClassColor.GetClassColor
+C_ClassTalents.GetActiveConfigID C_ClassTalents.GetConfigIDsBySpecID C_ClassTalents.GetLastSelectedSavedConfigID
+C_Container.GetContainerItemCooldown C_Container.GetContainerItemID C_Container.GetContainerItemInfo
+C_Container.GetContainerItemLink C_Container.GetContainerItemQuestInfo C_Container.GetContainerNumFreeSlots
+C_Container.GetContainerNumSlots C_Container.GetItemCooldown C_ContentTracking.GetTrackedIDs
+C_CooldownViewer.GetCooldownViewerCooldownInfo C_CooldownViewer.IsCooldownViewerAvailable C_CreatureInfo.GetClassInfo
+C_CreatureInfo.GetRaceInfo C_CurrencyInfo.GetCoinTextureString C_CurrencyInfo.GetCurrencyInfo
+C_DateAndTime.GetCurrentCalendarTime C_DateAndTime.GetSecondsUntilDailyReset C_EditMode.GetLayouts
+C_EncounterJournal.GetSectionInfo C_EncounterTimeline.GetEventInfo C_EncounterTimeline.GetEventList
+C_EncounterTimeline.GetEventState C_EncounterTimeline.GetEventTimeRemaining C_EncounterTimeline.GetViewType
+C_EncounterTimeline.HasActiveEvents C_EncounterTimeline.IsFeatureAvailable C_Engraving.GetRuneForEquipmentSlot
+C_Engraving.IsEngravingEnabled C_EquipmentSet.GetEquipmentSetIDs C_EquipmentSet.GetEquipmentSetInfo
+C_EventUtils.IsEventValid C_GameRules.IsGameRuleActive C_GameRules.IsHardcoreActive C_GossipInfo.GetActiveQuests
+C_GossipInfo.GetAvailableQuests C_GossipInfo.GetFriendshipReputation C_GossipInfo.GetNumActiveQuests
+C_GossipInfo.GetNumAvailableQuests C_GossipInfo.GetOptions C_HouseEditor.IsHouseEditorActive
+C_IncomingSummon.HasIncomingSummon C_InputInterfaceStyle.GetCurrentStyle C_InstanceEncounter.IsEncounterInProgress
+C_InstanceEncounter.IsEncounterSuppressingRelease C_Item.CanScrapItem C_Item.DoesItemExist C_Item.DoesItemExistByID
+C_Item.GetCurrentItemLevel C_Item.GetDetailedItemLevelInfo C_Item.GetItemClassInfo C_Item.GetItemCooldown
+C_Item.GetItemCount C_Item.GetItemFamily C_Item.GetItemGem C_Item.GetItemIDByGUID C_Item.GetItemIDForItemInfo
+C_Item.GetItemIcon C_Item.GetItemIconByID C_Item.GetItemInfo C_Item.GetItemInfoInstant C_Item.GetItemLink
+C_Item.GetItemLinkByGUID C_Item.GetItemNameByID C_Item.GetItemQualityByID C_Item.GetItemQualityColor
+C_Item.GetItemSetInfo C_Item.GetItemSpell C_Item.GetItemStats C_Item.GetItemSubClassInfo C_Item.IsBound
+C_Item.IsBoundToAccountUntilEquip C_Item.IsConsumableItem C_Item.IsCosmeticItem C_Item.IsCurrentItem
+C_Item.IsEquippableItem C_Item.IsEquippedItem C_Item.IsItemInRange C_Item.IsItemKeystoneByID C_Item.IsLocked
+C_Item.IsUsableItem C_LFGList.GetActivityInfoTable C_LFGList.GetSearchResultInfo C_LootHistory.GetItem
+C_LootHistory.GetNumItems C_LootHistory.GetPlayerInfo C_LossOfControl.GetActiveLossOfControlData
+C_LossOfControl.GetActiveLossOfControlDataCount C_Map.CanSetUserWaypointOnMap C_Map.GetAreaInfo
+C_Map.GetBestMapForUnit C_Map.GetMapArtLayers C_Map.GetMapChildrenInfo C_Map.GetMapGroupID
+C_Map.GetMapGroupMembersInfo C_Map.GetMapInfo C_Map.GetMapRectOnMap C_Map.GetMapWorldSize C_Map.GetPlayerMapPosition
+C_Map.GetWorldPosFromMapPos C_MapExplorationInfo.GetExploredMapTextures C_Minimap.GetNumTrackingTypes
+C_Minimap.GetTrackingInfo C_Minimap.GetViewRadius C_MountJournal.GetMountInfoByID
+C_MythicPlus.GetOwnedKeystoneChallengeMapID C_MythicPlus.GetOwnedKeystoneLevel C_NamePlate.GetNamePlateForUnit
+C_NamePlate.GetNamePlates C_PartyInfo.GetLootMethod C_PetBattles.IsInBattle C_PetInfo.GetPetFoodTypes
+C_PetInfo.GetPetHappiness C_PlayerInfo.GetContentDifficultyCreatureForPlayer
+C_PlayerInfo.GetContentDifficultyQuestForPlayer C_PlayerInfo.GetPlayerMythicPlusRatingSummary C_PvP.GetScoreInfo
+C_PvP.GetZonePVPInfo C_PvP.IsWarModeDesired C_QuestLog.GetAllCompletedQuestIDs C_QuestLog.GetInfo
+C_QuestLog.GetLogIndexForQuestID C_QuestLog.GetMaxNumQuestsCanAccept C_QuestLog.GetNextWaypointText
+C_QuestLog.GetNumQuestLogEntries C_QuestLog.GetQuestInfo C_QuestLog.GetQuestObjectives C_QuestLog.GetQuestTagInfo
+C_QuestLog.GetQuestWatchType C_QuestLog.GetSelectedQuest C_QuestLog.GetTitleForQuestID C_QuestLog.IsComplete
+C_QuestLog.IsFailed C_QuestLog.IsOnQuest C_QuestLog.IsPushableQuest C_QuestLog.IsQuestFlaggedCompleted
+C_Reputation.GetFactionDataByID C_Reputation.GetGuildFactionData C_Reputation.GetWatchedFactionData
+C_RestrictedActions.IsAddOnRestrictionActive C_Scenario.GetStepInfo C_ScenarioInfo.GetCriteriaInfo
+C_Seasons.GetActiveSeason C_Seasons.HasActiveSeason C_Secrets.CanCompareUnitTokens C_Secrets.GetSpellAuraSecrecy
+C_Secrets.HasSecretRestrictions C_Secrets.ShouldAurasBeSecret C_Secrets.ShouldCooldownsBeSecret
+C_Secrets.ShouldUnitIdentityBeSecret C_SpecializationInfo.GetActiveSpecGroup
+C_SpecializationInfo.GetAllSelectedPvpTalentIDs C_SpecializationInfo.GetInspectSpecialization
+C_SpecializationInfo.GetNumSpecializationsForClassID C_SpecializationInfo.GetPvpTalentSlotInfo
+C_SpecializationInfo.GetSpecialization C_SpecializationInfo.GetSpecializationInfo C_SpecializationInfo.GetTalentInfo
+C_Spell.DoesSpellExist C_Spell.GetOverrideSpell C_Spell.GetSchoolString C_Spell.GetSpellCastCount
+C_Spell.GetSpellChargeDuration C_Spell.GetSpellCharges C_Spell.GetSpellCooldown C_Spell.GetSpellDescription
+C_Spell.GetSpellIDForSpellIdentifier C_Spell.GetSpellInfo C_Spell.GetSpellLink
+C_Spell.GetSpellLossOfControlCooldownInfo C_Spell.GetSpellMaxCumulativeAuraApplications C_Spell.GetSpellName
+C_Spell.GetSpellPowerCost C_Spell.GetSpellSubtext C_Spell.GetSpellTexture C_Spell.IsAutoRepeatSpell
+C_Spell.IsCurrentSpell C_Spell.IsSpellDataCached C_Spell.IsSpellHarmful C_Spell.IsSpellHelpful
+C_Spell.IsSpellImportant C_Spell.IsSpellInRange C_Spell.IsSpellPassive C_Spell.IsSpellUsable
+C_SpellActivationOverlay.IsSpellOverlayed C_SpellBook.FindSpellBookSlotForSpell C_SpellBook.GetNumSpellBookSkillLines
+C_SpellBook.GetSpellBookItemInfo C_SpellBook.GetSpellBookItemName C_SpellBook.GetSpellBookItemTexture
+C_SpellBook.GetSpellBookItemType C_SpellBook.GetSpellBookSkillLineInfo C_SpellBook.HasPetSpells
+C_SpellBook.IsSpellInSpellBook C_SpellBook.IsSpellKnown C_SpellBook.IsSpellKnownOrInSpellBook C_StorePublic.IsEnabled
+C_Texture.GetAtlasInfo C_TooltipInfo.GetHyperlink C_TooltipInfo.GetUnit C_ToyBox.GetToyInfo C_Traits.GetConfigInfo
+C_Traits.GetDefinitionInfo C_Traits.GetEntryInfo C_Traits.GetGroupCurrencyInfo C_Traits.GetGroupDisplayInfoByTreeID
+C_Traits.GetNodeInfo C_Traits.GetTreeInfo C_Traits.GetTreeNodes C_UIFileAsset.IsKnownFile
+C_UnitAuras.GetAuraDataByAuraInstanceID C_UnitAuras.GetAuraDataByIndex C_UnitAuras.GetAuraDataBySlot
+C_UnitAuras.GetAuraDataBySpellName C_UnitAuras.GetAuraDispelTypeColor C_UnitAuras.GetAuraDuration
+C_UnitAuras.GetAuraSlots C_UnitAuras.GetBuffDataByIndex C_UnitAuras.GetDebuffDataByIndex
+C_UnitAuras.GetPlayerAuraBySpellID C_UnitAuras.GetUnitAuraBySpellID C_UnitAuras.GetUnitAuras
+C_UnitAuras.IsAuraFilteredOutByInstanceID C_XMLUtil.GetTemplateInfo CanExitVehicle CanInspect CanMerchantRepair
+DoesTemplateExist FindSpellBookSlotBySpellID GetAchievementCriteriaInfo GetAchievementInfo GetAchievementLink
+GetAchievementNumCriteria GetActionCharges GetActionCooldown GetActionInfo GetActionLossOfControlCooldown
+GetActiveQuestID GetActiveTalentGroup GetActiveTitle GetArenaOpponentSpec GetArmorPenetration GetAvailableQuestInfo
+GetAvailableTitle GetAverageItemLevel GetBattlefieldPortExpiration GetBattlefieldScore GetBattlefieldStatus
+GetBindLocation GetBinding GetBindingAction GetBindingFromClick GetBindingKey GetBindingName GetBindingText
+GetBlockChance GetCVar GetCVarBool GetCVarDefault GetClassInfo GetCoinTextureString GetCombatRating
+GetCombatRatingBonus GetComboPoints GetCraftDisplaySkillLine GetCraftInfo GetCraftItemLink GetCraftNumReagents
+GetCraftReagentInfo GetCraftReagentItemLink GetCritChance GetCurrentBindingSet GetCurrentCombatTextEventInfo
+GetCurrentKeyBoardFocus GetCursorInfo GetDetailedItemLevelInfo GetDifficultyColor GetDifficultyInfo GetDodgeChance
+GetExpansionLevel GetExpertise GetExpertisePercent GetFactionInfo GetFactionInfoByID GetFileIDFromPath GetFlyoutInfo
+GetFlyoutSlotInfo GetFramerate GetGameTime GetGroupPreviewTalentPointsSpent GetGuildBankItemInfo GetHaste
+GetHitModifier GetInspectSpecialization GetInstanceInfo GetInventoryItemCooldown GetInventoryItemCount
+GetInventoryItemDurability GetInventoryItemID GetInventoryItemLink GetInventoryItemQuality GetInventoryItemTexture
+GetInventorySlotInfo GetItemCount GetItemIcon GetItemInfoInstant GetItemQualityColor GetItemStats GetLifesteal
+GetLooseMacroIcons GetLooseMacroItemIcons GetLootRollItemInfo GetLootRollItemLink GetLootRollTimeLeft GetLootSlotInfo
+GetLootSlotLink GetLootSlotType GetLootSpecialization GetMacroIcons GetMacroItemIcons GetMacroSpell GetManaRegen
+GetMasteryEffect GetMaxLevelForExpansionLevel GetMaxLevelForPlayerExpansion GetMaxPlayerLevel GetMeleeHaste
+GetMinimapZoneText GetMirrorTimerInfo GetMirrorTimerProgress GetModifiedClick GetMouseFoci GetNetStats
+GetNumActiveQuests GetNumArenaOpponentSpecs GetNumAvailableQuests GetNumBattlefieldScores GetNumBindings GetNumClasses
+GetNumCrafts GetNumGroupMembers GetNumGuildBankTabs GetNumGuildMembers GetNumLootItems GetNumMacros GetNumQuestChoices
+GetNumQuestLeaderBoards GetNumQuestLogEntries GetNumQuestWatches GetNumShapeshiftForms GetNumSkillLines
+GetNumSpecGroups GetNumSpecializations GetNumSpellTabs GetNumSubgroupMembers GetNumTalentGroups GetNumTalentTabs
+GetNumTalents GetNumTradeSkills GetParryChance GetPartyAssignment GetPetActionCooldown GetPetActionInfo
+GetPetExperience GetPhysicalScreenSize GetPlayerFacing GetPlayerInfoByGUID GetPowerRegen GetPrimaryTalentTree
+GetProfessionInfo GetProfessions GetPvpTalentInfoByID GetQuestID GetQuestIndexForWatch GetQuestItemInfo
+GetQuestItemLink GetQuestLink GetQuestLogIndexByID GetQuestLogItemLink GetQuestLogLeaderBoard GetQuestLogRewardMoney
+GetQuestLogRewardXP GetQuestLogSelection GetQuestLogSpecialItemInfo GetQuestLogTitle GetQuestProgressBarPercent
+GetQuestsCompleted GetRaidTargetIndex GetRangedCritChance GetRangedHaste GetReadyCheckStatus GetRealZoneText
+GetRepairAllCost GetRestState GetRuneCooldown GetRuneType GetScreenHeight GetScreenWidth GetServerTime
+GetShapeshiftForm GetShapeshiftFormCooldown GetShapeshiftFormID GetShapeshiftFormInfo GetShieldBlock GetSkillLineInfo
+GetSpecializationInfoByID GetSpecializationInfoForClassID GetSpecializationRole GetSpellBaseCooldown
+GetSpellBonusDamage GetSpellBonusHealing GetSpellBookItemInfo GetSpellBookItemName GetSpellBookItemTexture
+GetSpellCharges GetSpellCooldown GetSpellCount GetSpellCritChance GetSpellHitModifier GetSpellInfo GetSpellLink
+GetSpellPenetration GetSpellPowerCost GetSpellSubtext GetSpellTabInfo GetSpellTexture GetSubZoneText
+GetTalentGroupRole GetTalentInfo GetTalentInfoByID GetTalentLink GetTalentTabInfo GetText GetThreatStatusColor
+GetTickTime GetTotemDuration GetTotemInfo GetTrackingTexture GetTradeSkillInfo GetTradeSkillItemLink GetTradeSkillLine
+GetTradeSkillNumReagents GetTradeSkillReagentInfo GetTradeSkillReagentItemLink GetUnitChargedPowerPoints
+GetUnitEmpowerHoldAtMaxTime GetUnitEmpowerStageDuration GetUnitPowerBarInfo GetUnitPowerBarInfoByID GetUnitSpeed
+GetUnitTotalModifiedMaxHealthPercent GetUnspentTalentPoints GetValueOrCallFunction GetVersatilityBonus
+GetWeaponEnchantInfo GetXPExhaustion GetZoneText HasArtifactEquipped HasLFGRestrictions HasPetSpells HasPetUI
+IsActiveBattlefieldArena IsArenaSkirmish IsCurrentSpell IsEveryoneAssistant IsFalling IsFlying IsGuildMember IsInGroup
+IsInGuild IsInInstance IsInRaid IsItemInRange IsMacClient IsMetaKeyDown IsModifiedClick IsMounted IsMouseButtonDown
+IsPassiveSpell IsPlayerAtEffectiveMaxLevel IsPlayerMoving IsPlayerSpell IsQuestCompletable IsQuestWatched IsResting
+IsSecureCmd IsSpellInRange IsSpellKnown IsSpellKnownOrOverridesKnown IsStealthed IsSwimming IsTradeskillTrainer
+IsTrialAccount IsUsableSpell IsWindowsClient IsXPUserDisabled UnitAffectingCombat UnitArmor UnitAttackBothHands
+UnitAttackPower UnitAttackSpeed UnitAura UnitBattlePetLevel UnitBuff UnitCanAssist UnitCanAttack UnitCastingDuration
+UnitCastingInfo UnitChannelDuration UnitChannelInfo UnitClassBase UnitClassification UnitCreatureFamily
+UnitCreatureType UnitDamage UnitDebuff UnitDefense UnitDefenseSkill UnitDetailedThreatSituation UnitDistanceSquared
+UnitEffectiveLevel UnitEmpoweredChannelDuration UnitEmpoweredStagePercentages UnitExists UnitGUID
+UnitGetDetailedHealPrediction UnitGetIncomingHeals UnitGetTotalAbsorbs UnitGetTotalHealAbsorbs UnitGroupRolesAssigned
+UnitHasEffectivelyTankAura UnitHasIncomingResurrection UnitHasLFGDeserter UnitHasLFGRandomCooldown UnitHasPowerType
+UnitHasRelicSlot UnitHasVehiclePlayerFrameUI UnitHasVehicleUI UnitHealth UnitHealthMax UnitHealthMissing
+UnitHealthPercent UnitHonor UnitHonorLevel UnitHonorMax UnitInBattleground UnitInParty UnitInPartyIsAI UnitInPhase
+UnitInRaid UnitInRange UnitInVehicle UnitIsAFK UnitIsBattlePet UnitIsBattlePetCompanion UnitIsBossMob UnitIsCharmed
+UnitIsConnected UnitIsCorpse UnitIsDND UnitIsDead UnitIsDeadOrGhost UnitIsEnemy UnitIsFeignDeath UnitIsFriend
+UnitIsGameObject UnitIsGhost UnitIsGroupAssistant UnitIsGroupLeader UnitIsInMyGuild UnitIsLieutenant UnitIsMercenary
+UnitIsOtherPlayersPet UnitIsPVP UnitIsPVPFreeForAll UnitIsPVPSanctuary UnitIsPlayer UnitIsQuestBoss UnitIsSameServer
+UnitIsTapDenied UnitIsUnit UnitIsVisible UnitIsWildBattlePet UnitLevel UnitOnTaxi UnitPVPRank UnitPhaseReason
+UnitPlayerControlled UnitPlayerOrPetInParty UnitPlayerOrPetInRaid UnitPosition UnitPower UnitPowerBarID
+UnitPowerDisplayMod UnitPowerMax UnitPowerMissing UnitPowerPercent UnitPowerType UnitPvpClassification
+UnitRangedAttack UnitRangedAttackPower UnitRangedDamage UnitReaction UnitResistance UnitSelectionColor
+UnitSelectionType UnitSex UnitSpellHaste UnitSpellTargetClass UnitStagger UnitStat UnitThreatPercentageOfLead
+UnitThreatSituation UnitTokenFromGUID UnitUsingVehicle UnitWatchRegistered UnitXP UnitXPMax
+]]
+local VALUE_SPELLS, VALUE_ITEMS, VALUE_MAPS = { 133, 6603, 1459 }, { 6948, 2589, 25 }, { 1415, 1414, 1429 } -- ids the game has on both clients
+local VALUE_CVARS = { "uiScale", "useUiScale", "Sound_EnableAllSound", "autoLootDefault", "scriptErrors" }
+local VALUE_UNITS = { "player", "target", "pet", "party1", "focus", "mouseover" }
+local VALUE_PER_FRAME = 20
+local VALUE_MAX_RETURNS, VALUE_MAX_ENTRIES, VALUE_MAX_DEPTH = 40, 300, 3
+local valueRun -- the running scan, nil when none runs
+local function valueJobs(name)
+    local jobs, seen = {}, {}
+    local function add(...)
+        local t = { ... }
+        local k = table.concat(t, ",")
+        if not seen[k] then seen[k] = true; jobs[#jobs + 1] = t end
+    end
+    add(); add("player"); add("target"); add("0"); add("1"); add("2"); add("1", "1"); add("1", "2"); add("player", "1")
+    local unitFn = name:find("^Unit") or name:find("^GetUnit") or name:find("%.Unit") or name:find("%.GetUnit")
+    if unitFn then
+        for _, u in ipairs(VALUE_UNITS) do add(u); add(u, "1") end
+        add("player", "target"); add("player", "pet"); add("target", "player")
+    end
+    if name:find("Aura", 1, true) or name:find("Buff", 1, true) then
+        for _, u in ipairs(VALUE_UNITS) do add(u, "1", "HELPFUL"); add(u, "1", "HARMFUL") end
+    end
+    if name:find("Inventory", 1, true) then -- equipment slots 1 to 19, alone and after a unit
+        for slot = 1, 19 do add(tostring(slot)); add("player", tostring(slot)) end
+    end
+    if name:find("Container", 1, true) or name:find("Bag", 1, true) then add("0", "1"); add("0", "2"); add("1", "1"); add("4", "1") end
+    if name:find("Spell", 1, true) or name:find("Aura", 1, true) or name:find("Cooldown", 1, true) or name:find("Talent", 1, true) or name:find("Action", 1, true) then
+        for _, id in ipairs(VALUE_SPELLS) do add(tostring(id)); add(tostring(id), "target"); add(tostring(id), "player") end
+    end
+    if name:find("Item", 1, true) or name:find("Merchant", 1, true) then
+        for _, id in ipairs(VALUE_ITEMS) do add(tostring(id)); add(tostring(id), "1") end
+    end
+    if name:find("Map", 1, true) or name:find("Zone", 1, true) or name:find("Area", 1, true) or name:find("Position", 1, true) then
+        for _, id in ipairs(VALUE_MAPS) do add(tostring(id)); add(tostring(id), "1") end
+    end
+    if name:find("GUID", 1, true) then add("guid:player"); add("guid:target"); add("guid:pet") end
+    if name:find("CVar", 1, true) then for _, c in ipairs(VALUE_CVARS) do add(c) end end
+    return jobs
+end
+local function valueArgs(tokens)
+    local args = {}
+    for i, tok in ipairs(tokens) do
+        local unit = tok:match("^guid:(.+)$")
+        if unit then args[i] = UnitGUID(unit) elseif tok:match("^%d+$") then args[i] = tonumber(tok) else args[i] = tok end
+    end
+    return args, #tokens
+end
+local function valueResolve(path)
+    local t = _G
+    for part in path:gmatch("[^%.]+") do
+        if type(t) ~= "table" then return nil end
+        t = t[part]
+    end
+    return type(t) == "function" and t or nil
+end
+-- The strings a value may keep: the game's own (global string values, class names, harvest names).
+local function valueAllowed()
+    local set = {}
+    for k, v in pairs(_G) do
+        if type(k) == "string" and type(v) == "string" and #v <= 500 and k:find("^[A-Z][A-Z0-9_]+$") then set[v] = true end
+    end
+    for _, g in ipairs({ "LOCALIZED_CLASS_NAMES_MALE", "LOCALIZED_CLASS_NAMES_FEMALE" }) do
+        local t = rawget(_G, g)
+        if type(t) == "table" then for _, v in pairs(t) do if type(v) == "string" then set[v] = true end end end
+    end
+    local h = CTProbeDB and CTProbeDB.harvest
+    if type(h) == "table" then
+        for _, group in ipairs({ "maps", "spells", "items" }) do
+            if type(h[group]) == "table" then for _, row in pairs(h[group]) do if type(row) == "table" and type(row.name) == "string" then set[row.name] = true end end end
+        end
+    end
+    return set
+end
+-- The names this character, its units, realm, guild and BattleTag use: never recorded, even when a game string says the same.
+local function valueForbidden(set)
+    local function add(s) if type(s) == "string" and s ~= "" then set[s] = true end end
+    local function try(fn, ...) if type(fn) == "function" then local r = pack(pcall(fn, ...)); if r[1] then for i = 2, r.n do add(r[i]) end end end end
+    for _, u in ipairs(VALUE_UNITS) do try(UnitName, u); try(GetUnitName, u, true); try(UnitFullName, u); try(UnitPVPName, u) end
+    try(GetRealmName); try(GetNormalizedRealmName); try(GetGuildInfo, "player")
+    if type(BNGetInfo) == "function" then
+        local r = pack(pcall(BNGetInfo))
+        if r[1] then for i = 2, r.n do add(r[i]); if type(r[i]) == "string" then add(r[i]:match("^(.-)#")) end end end
+    end
+end
+local GUID_PLACEHOLDER = "Player-0-00000000"
+local function valueString(s, allowed, forbidden)
+    if forbidden[s] then return { redacted = true, len = #s } end
+    if s:find("^%a+%-%d+%-[%x%-]+$") then return GUID_PLACEHOLDER end
+    if #s <= 200 and (s:find("^[A-Z0-9_]+$") or s:find("^|c%x%x%x%x%x%x%x%x$") or s == "|r") then return s end
+    if #s <= 260 and s:find("^[%w_%-%.\\/ ]+$") and s:find("^[A-Za-z]+[\\/]") and (s:find("^Interface[\\/]") or s:find("^Fonts[\\/]") or s:find("^Sound[\\/]") or s:find("^Textures[\\/]")) then return s end
+    if allowed[s] then return s end
+    return { redacted = true, len = #s }
+end
+-- One value for CTProbeDB.values, or nil, "why" when it cannot be kept (the template becomes { err = true }).
+local function valueEncode(v, depth, budget, allowed, forbidden)
+    local ty = type(v)
+    if ty == "boolean" then return v end
+    if ty == "number" then
+        if v ~= v or v == math.huge or v == -math.huge then return nil, "number" end
+        return v
+    end
+    if ty == "string" then return valueString(v, allowed, forbidden) end
+    if ty ~= "table" then return nil, ty end
+    if depth > VALUE_MAX_DEPTH then return nil, "depth" end
+    local out, count, ints, strs = {}, 0, 0, 0
+    for k, x in pairs(v) do
+        budget.left = budget.left - 1
+        if budget.left < 0 then return nil, "size" end
+        if type(k) == "number" and k >= 1 and k % 1 == 0 then ints = ints + 1
+        elseif type(k) == "string" and #k <= 32 and (k:find("^[a-z_][%w_]*$") or k:find("^[A-Z][A-Z0-9_]*$")) then strs = strs + 1
+        elseif type(k) == "string" then k = nil -- not a field name (maybe a person's name): the entry is dropped
+        else return nil, "key" end
+        if k ~= nil then
+            local e, why = valueEncode(x, depth + 1, budget, allowed, forbidden)
+            if e == nil and x ~= nil then return nil, why end
+            out[k] = e
+            count = count + 1
+        end
+    end
+    if ints > 0 and (strs > 0 or ints ~= count or #v ~= ints) then return nil, "keys" end
+    return out
+end
+local function values()
+    if valueRun then say("values: a run is still going, " .. valueRun.left .. " calls left") return end
+    CTProbeDB = CTProbeDB or {}
+    local v, b, _, toc = GetBuildInfo()
+    local key = tostring(v) .. "." .. tostring(b)
+    CTProbeDB.values = CTProbeDB.values or {}
+    CTProbeDB.valuesInfo = CTProbeDB.valuesInfo or {}
+    local db = {}
+    CTProbeDB.values[key] = db -- a fresh run of this build replaces the one before it
+    CTProbeDB.valuesInfo[key] = { toc = toc, locale = GetLocale and GetLocale() or nil }
+    local allowed, forbidden = valueAllowed(), {}
+    local queue, funcs = {}, 0
+    for name in VALUE_NAMES:gmatch("%S+") do -- fixed: no global can change which functions are called
+        if valueResolve(name) then
+            funcs = funcs + 1
+            db[name] = {}
+            for _, tokens in ipairs(valueJobs(name)) do queue[#queue + 1] = { name = name, tokens = tokens } end
+        end
+    end
+    local f = CreateFrame("Frame")
+    local i = 0
+    valueRun = { left = #queue }
+    f:SetScript("OnUpdate", function(self)
+        valueForbidden(forbidden) -- units change while the scan runs
+        for _ = 1, VALUE_PER_FRAME do
+            i = i + 1
+            local job = queue[i]
+            if not job then
+                self:SetScript("OnUpdate", nil)
+                valueRun = nil
+                say(("values: %d functions recorded; /reload to save"):format(funcs))
+                return
+            end
+            local fn = valueResolve(job.name)
+            local rec = { err = true }
+            local ok = pcall(function()
+                local args, n = valueArgs(job.tokens)
+                local r = pack(pcall(fn, unpack(args, 1, n)))
+                if not r[1] or r.n - 1 > VALUE_MAX_RETURNS then return end
+                local got, budget = {}, { left = VALUE_MAX_ENTRIES }
+                for p = 2, r.n do
+                    if r[p] ~= nil then
+                        local e = valueEncode(r[p], 1, budget, allowed, forbidden)
+                        if e == nil then return end
+                        got[p - 1] = e
+                    end
+                end
+                rec = { n = r.n - 1, v = got }
+            end)
+            db[job.name][table.concat(job.tokens, ",")] = ok and rec or { err = true }
+            valueRun.left = #queue - i
+        end
+    end)
+end
+
 SLASH_CTPROBE1 = "/ctp"
 SlashCmdList.CTPROBE = function(msg)
     if msg == "build" then build()
@@ -1363,9 +1696,10 @@ SlashCmdList.CTPROBE = function(msg)
     elseif msg:match("^record%s+[%a_][%w_%.]*%s*%(") then recordOne(msg:match("^record%s+(.+)$"))
     elseif msg:match("^budget") then budget(msg:match("^budget%s*(%S*)"))
     elseif msg == "shapes" then shapes()
+    elseif msg == "values" then values()
     elseif msg:match("^harvest") then harvest(msg:match("^harvest%s*(.-)%s*$"))
     elseif msg == "life" then
         for _, l in ipairs(log or early) do if l:find("life", 1, true) then print(l) end end -- the whole log, all sessions
     elseif msg:match("^taint") then taint(msg:match("^taint%s*(%S*)"))
-    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, harvest, shapes, life, clear") end
+    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, harvest, shapes, values, life, clear") end
 end
