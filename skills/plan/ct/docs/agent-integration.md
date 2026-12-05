@@ -7,12 +7,12 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 5
-checkthat: 1.1.2
+doc: 6
+checkthat: 1.2.0
 api: 4
 plan_revision: 4
-offline_level: 7
-ctx_api: 1
+offline_level: 8
+ctx_api: 2
 ```
 
 | Key | Meaning | Where the addon meets it |
@@ -36,6 +36,7 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | plan revision 2 (`commands:`) | 1.0.0 |
 | plan revisions 3 and 4 (`within`, the state probes, `call:` on a player step, `capture`) | 1.1.0 |
 | offline level 7, `ct test` and ctx 1 | 1.1.0 (toolkit) |
+| offline level 8 and ctx 2 (`ctx.addonSent`, `ct.test` option `level`) | 1.2.0 (toolkit) |
 
 ## Procedure
 
@@ -58,6 +59,7 @@ These hold at every contract number. A change that breaks one is wrong even when
 - **Detect features by name, not by number.** Check that the function exists (`CheckThat.Commands`), as in the bridge file. Use `API_VERSION` only for a log line or a test. Never branch on the client's name: check whether a game function exists.
 - **One integration file.** Put every `CheckThat.*` call in one file listed in every TOC. A new one is `<Addon>/CheckThatBridge.lua`; an existing single integration file keeps its name and place. Register at `PLAYER_LOGIN`, which works in any load order. `## OptionalDeps: CheckThat` is optional: add it only when the addon needs the `CheckThat` global while its files load, and only when its testers run CheckThat 1.0.0 or newer (older CheckThat lists some addons in its own `OptionalDeps`). If the addon finds CheckThat from `ADDON_LOADED`, keep a login check too.
 - **Every call is cheap and never raises.** Each API function returns `true` or `false` (or `nil` for `ActiveRun`) and never raises, so it needs no `pcall`. An addon that wraps its calls in `pcall` anyway, to turn its integration off cleanly, keeps that design. Do not retry on `false`. `Report` returns `false` whenever no run is open: ignore that. For `Entry`, `OnRun` and `Commands`, log a `false` once in the addon's debug log.
+- **Test settings never outlive a run.** This applies when the addon changes the player's settings for a run (`EnterTestMode`). At the start, it puts the player's settings aside in its saved variables, with the `runId` that turned test mode on. It does that once per run: a second `start` for the same run (after a `/reload`) keeps the copy it has. It gives back exactly that copy, and drops changes made during the run, on every `end` (`ended`, `replaced` or `deleted`) and at login when `ActiveRun` is `nil`, when CheckThat is missing, or when CheckThat has no `OnRun`. Data the addon records (counts, learned places, history) is not a setting and stays. Test settings that the player turned on by hand, with no run marker, stay on. An addon whose runs change no settings needs none of this. Prove it with `ct test` (see [Tests](#tests)): no plan step can see what happens at the end of its own run.
 - **No personal data.** Log lines, facts and entry results never hold character names, realm names, BattleTags, chat text or guild names. They reach exported results.
 - **No input automation.** A plan never clicks, presses keys or runs protected actions for the player. Slash commands in a plan come from the addon's own commands. Never add `/run`, `/script`, `/dump` or `/console`.
 - **Stable log lines.** Plans match log text. Rewording a checked line is a plan change in the same commit, checked with `ct lines --strict`.
@@ -104,10 +106,11 @@ local function register()
     end
     if CT.OnRun then
         CT.OnRun(addonName, function(event, info)
-            if event == "start" then ns.EnterTestMode(info.plan) else ns.LeaveTestMode() end
+            if event == "start" then ns.EnterTestMode(info.plan, info.runId) else ns.LeaveTestMode() end
         end)
     end
-    if CT.ActiveRun and not CT.ActiveRun(addonName) and ns.LeaveTestMode then ns.LeaveTestMode() end
+    -- No open run, or a CheckThat without the run hook: give back what an earlier run left
+if ns.LeaveTestMode and not (CT.OnRun and CT.ActiveRun and CT.ActiveRun(addonName)) then ns.LeaveTestMode() end
 end
 
 -- Registering at PLAYER_LOGIN works whether CheckThat loads before or after this addon.
@@ -122,7 +125,7 @@ end
 
 - The addon's folder name (`addonName`) is the plan's `addon:` and the name every call uses. It must be 1-32 of `A-Za-z0-9_-`. A longer name, or one with `.` or `!`, gets `false` from `Report`, `Entry`, `OnRun` and `ActiveRun`. `Commands` follows the plan's name rule (up to 64 characters, `.` and `!` allowed), so it and plans on the addon's own debug log still work. Integrate with those and tell the author.
 - Call `ns.Fact` at the decision point for a typed result that has no log line, or whose number a plan compares (`between`, `ge`).
-- `EnterTestMode` and `LeaveTestMode` are the addon's own; add them only when a plan needs test settings, and ask the author first. `LeaveTestMode` must be safe when not in test mode.
+- `EnterTestMode` and `LeaveTestMode` are the addon's own; add them only when a plan needs test settings, and ask the author first. `LeaveTestMode` must be safe when not in test mode, and must leave test settings alone that no run turned on (see Rules).
 - Read the version number from the TOC (`C_AddOns.GetAddOnMetadata` or `GetAddOnMetadata`, whichever exists) or keep it beside the TOC version, and test that they match.
 
 ## Debug log
@@ -202,11 +205,41 @@ end)
 ct.test("works without CheckThat", { checkThat = "missing" }, function(ctx)
     -- the same behavior as above, with no error
 end)
-ct.test("leaves test mode when CheckThat is gone", { checkThat = "missing" }, function(ctx)
-    -- give savedVariables in the options that hold test mode on, then check it is off after login
-end)
 ct.test("works with an older CheckThat", { checkThat = { api = 3 } }, function(ctx)
     -- the API level below the newest function the bridge calls (3 when it calls Commands): no error
+end)
+```
+
+When the addon has test settings, add these tests too. `MyAddonCharDB`, `cfg`, `testRun` and `saved` stand for the addon's own saved variable, its settings table, its run marker and the copy it puts aside; use the addon's names. Compare the whole settings table, not one key:
+
+```lua
+local ct = ...
+local function own() return { threshold = 7, sound = false } end -- the player's settings, not the defaults
+local function left(run) -- what a run that ended while the addon was off leaves behind
+    return { MyAddonCharDB = { cfg = { threshold = 2, sound = true }, testRun = run, saved = { cfg = own() } } }
+end
+for _, reason in ipairs({ "ended", "replaced", "deleted" }) do
+    ct.test("the run end gives the player's settings back: " .. reason, { savedVariables = { MyAddonCharDB = { cfg = own() } } }, function(ctx)
+        ctx.run("start", { plan = "Test plan" })
+        ctx.ok(MyAddonCharDB.testRun, "test settings on")
+        MyAddonCharDB.cfg.threshold = 99 -- a change during the run is dropped
+        ctx.reload() -- CheckThat sends start again: the copy put aside stays the player's
+        ctx.run("end", { reason = reason })
+        ctx.same(MyAddonCharDB.cfg, own(), "the player's own settings")
+        ctx.eq(MyAddonCharDB.testRun, nil, "no run marker")
+    end)
+end
+ct.test("a login with no run open gives back what a run left", { savedVariables = left("r1") }, function(ctx)
+    ctx.same(MyAddonCharDB.cfg, own(), "the player's own settings")
+end)
+ct.test("a login without CheckThat gives back what a run left", { checkThat = "missing", savedVariables = left("r1") }, function(ctx)
+    ctx.same(MyAddonCharDB.cfg, own(), "the player's own settings")
+end)
+ct.test("a CheckThat without the run hook gives back what a run left", { checkThat = { api = 2 }, savedVariables = left("r1") }, function(ctx)
+    ctx.same(MyAddonCharDB.cfg, own(), "the player's own settings")
+end)
+ct.test("test settings turned on by hand stay on", { checkThat = "missing", savedVariables = left(nil) }, function(ctx)
+    ctx.eq(MyAddonCharDB.cfg.threshold, 2, "test settings kept")
 end)
 ```
 
@@ -247,6 +280,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 3 | The no-Lua-error step uses `contains: "[<Addon>]"`. The integration file undoes test settings when CheckThat is missing, with its test. `offline.toc` and `offline.tocs` are paths from the repository root. The `AGENTS.md` section has the "before CheckThat work" bullet. `OptionalDeps: CheckThat` and `commands:` are optional (see Rules and Plans): keep them where the addon has them. |
 | doc 4 | A `ct test` with `checkThat = { api = n }` one level below the newest function the integration calls. A toolkit whose `ct test` refuses `{ api = n }` predates it: skip that test and report it. |
 | doc 5 | Run `ct lines --strict` again: a format-string line whose value the same file quotes is now found, so drop it from the report. Rewrite a `contains` on the end of a log line as a `pattern` from the line's start. Stop ignoring the exit code of `ct lines --strict` where that only hid such misses. A toolkit that still misses them predates doc 5: keep the report. |
+| doc 6 | When the addon has test settings: meet the rule "Test settings never outlive a run" and add the test-settings tests from [Tests](#tests). Test settings that a run turned on but a hand toggle also controls follow the run marker. An addon without test settings has nothing to add. |
 | api 1 | `Report` for typed results; a `facts` log source in plans that check them. |
 | api 2 | A `version` entry and any entry a plan `call:` needs. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
@@ -255,7 +289,8 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | plan 2 | `commands:` in a plan when the author accepts CheckThat 1.0.0 as the minimum. |
 | plan 3 | Use `within` for timing in a sequence on an `entries` log, and the `money`, `bag-free-slots`, `item-count` and `frame-text` state probes in place of player steps that read those values. |
 | plan 4 | Use the `bind-location` and `in-combat` probes, `call:` on a step the player judges when an entry proves part of it, and `capture` to carry a value from one step to a later one. |
-| offline 1-7 | New offline blocks declare the current level. Raise an existing block's level and run it: when it fails, fix the block, or the addon when the failure is a real defect; when neither is right, keep the old level and name it in the report. |
+| offline 1-8 | New offline blocks declare the current level. Raise an existing block's level and run it: when it fails, fix the block, or the addon when the failure is a real defect; when neither is right, keep the old level and name it in the report. For level 8: put each addon the TOC names in `## Dependencies` or `## OptionalDeps` beside the addon folder under `--addons` (a required one that is missing fails the load). Raise blocks to the current `offline_level` and run `ct offline` and `ct test`: level 8 gives default answers, so drop mocks that only stood in for them, and read the answered-nothing list for the rest. A `ct test` that depends on a level 7 answer keeps `{ level = 7 }` in its options and names it in the report. |
+| ctx 2 | `ctx.addonSent()` for addon messages, `ct.test` option `level`. Nothing to change unless a test sends addon messages. |
 | ctx 1 | `ct test` files that use `ctx` as documented in addon-tests.md. |
 
 ## Agent instructions for the addon

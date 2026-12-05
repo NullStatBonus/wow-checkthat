@@ -18,7 +18,7 @@ All commands below use `ct` ([Set up the tools](setup.md)). For `offline:` block
 
 ## Minimal plan
 
-Here is the two-step plan from the `HelloCT` starter addon (`examples/HelloCT/plans/hello.yaml`). It checks the addon version and resets the counter first, tests a live bag update second, and includes an `offline:` block at `level: 7`:
+Here is the two-step plan from the `HelloCT` starter addon (`examples/HelloCT/plans/hello.yaml`). It checks the addon version and resets the counter first, tests a live bag update second, and includes an `offline:` block at `level: 8`:
 
 ```yaml
 ct: 1
@@ -94,7 +94,7 @@ sections:
       label: At least one bag update was counted
 offline:
   toc: HelloCT/HelloCT_Vanilla.toc
-  level: 7
+  level: 8
   tocs:
     era: HelloCT/HelloCT_Vanilla.toc
     forever: HelloCT/HelloCT_Camelot.toc
@@ -240,7 +240,7 @@ A plan that assumes default settings fails for testers who customized them, and 
 - Provide a toggle command (for example `/my testsettings on` and `off`) that saves the character's real settings and frame positions aside, activates fresh test defaults, and restores the real settings on `off`. Keep the mode active across `/reload` and print a chat notice at login while it is active.
 - Before swapping settings, close open dialogs, previews, or pending callbacks, and write one debug log line for the swap rather than one per setting.
 - In the plan's setup step, run commands in this order: turn debug logging on, enable `testsettings on`, then `/reload`. Assert the debug-on line, login line, and active test-settings line. Turn debug logging on first so no lines are dropped.
-- In the plan's final step (or via `CheckThat.OnRun` in [Make your addon testable](debug-logging.md#react-to-run-start-and-end)), restore the tester's settings and assert the restore line.
+- With `CheckThat.OnRun` ([Make your addon testable](debug-logging.md#react-to-run-start-and-end)), the run start turns test settings on and every run end gives the tester's settings back. Prove the restore with `ct test`; no plan step can see the end of its own run. Without `OnRun`, the plan's final step turns the mode off and asserts the restore line.
 
 Subcommands under your addon's slash prefix require no special configuration—listing `/my` in `commands:` allows `/my testsettings on` and `/my testsettings off`.
 
@@ -321,7 +321,7 @@ A plan can include a top-level `offline:` block that loads your addon's TOC file
 
 See [Offline plan checks and recordings](offline-and-recordings.md) for the full guide:
 
-- [Check addon code offline](offline-and-recordings.md#check-addon-code-offline) — `tocs`, `level: 7`, `mocks`, `groups`, `reload`, `uncachedItems`, `character`, and `perCharacter`
+- [Check addon code offline](offline-and-recordings.md#check-addon-code-offline) — `tocs`, `level: 8`, `mocks`, `groups`, `reload`, `uncachedItems`, `character`, and `perCharacter`
 - [Lua hooks](offline-and-recordings.md#lua-hooks) — `hooks:` files and `ctx` helpers
 - [Record your own calls](offline-and-recordings.md#record-your-own-calls) — capturing real WoW API answers with CTProbe
 - [Offline block reference](offline-and-recordings.md#offline-block-reference) and [Older offline levels](offline-and-recordings.md#older-offline-levels)

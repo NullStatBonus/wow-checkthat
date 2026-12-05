@@ -5,7 +5,8 @@
 --   JOB: { "toc": path, "file": path, "out": path, "client": "era"|"forever"?, "interface": n?, "addon": name?, "testDir": path?, "name": text?,
 --          "recordings": folder? }
 --
--- Writes { "format": 1, "file", "interface", "tests": [ { "name", "ok", "detail" } ], "nilReads": [names], "leftOut": n, "error"? } to JOB.out, so
+-- Writes { "format": 1, "file", "interface", "tests": [ { "name", "ok", "detail" } ], "nilReads": [names], "leftOut": n, "error"?,
+-- "emptyCalls": [ { "name", "count", "args"? } ], "warnings": [text] } to JOB.out, so
 -- what the test file writes to stdout stays its own, and exits 1 when a test fails or the file cannot run. The test file runs with the
 -- user's permissions, as a hooks file does.
 local here = arg[0]:match("^(.*)[/\\]tools[/\\][^/\\]*$") or "."
@@ -18,20 +19,21 @@ local f = assert(io.open(arg[1], "r"))
 local job = assert(Json.Decode(f:read("*a")))
 f:close()
 
-local OPTIONS = { mocks = true, savedVariables = true, checkThat = true, clients = true, uncachedItems = true, character = true, perCharacter = true }
+local OPTIONS = { mocks = true, savedVariables = true, checkThat = true, clients = true, uncachedItems = true, character = true, perCharacter = true,
+    level = true }
 local CLIENTS = { era = true, forever = true }
 local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckThat's global is there (docs/addon-tests.md)
 local tests = {}
 -- The test file's `...`: fields are only added, never removed or changed in meaning.
 -- client and interface say which client this run of the file is for, so a file can pick its mocks before it registers tests.
-local ct = { API = 1, client = job.client, interface = job.interface }
+local ct = { API = 2, client = job.client, interface = job.interface } -- 2: ctx.addonSent and the level option (offline level 8)
 function ct.test(name, options, fn)
     if fn == nil then fn, options = options, nil end
     if type(name) ~= "string" or name == "" then error("ct.test: the first value is the test's name", 2) end
     if type(fn) ~= "function" then error(("ct.test %q: the last value is the test function"):format(name), 2) end
     if options ~= nil and type(options) ~= "table" then error(("ct.test %q: the options are a table"):format(name), 2) end
     for k in pairs(options or {}) do
-        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character or perCharacter)"):format(name, tostring(k)), 2) end
+        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter or level)"):format(name, tostring(k)), 2) end
     end
     local order = (options or {}).checkThat
     if type(order) == "table" then -- { api = n }: CheckThat's API as an older version had it (#339)
@@ -42,6 +44,10 @@ function ct.test(name, options, fn)
         end
     elseif order ~= nil and not LOAD_ORDER[order] then
         error(("ct.test %q: checkThat is \"early\", \"late\", \"missing\" or { api = n }, got %s"):format(name, tostring(order)), 2)
+    end
+    local lvl = (options or {}).level -- an older offline level a test keeps (ct test runs the newest by default)
+    if lvl ~= nil and (type(lvl) ~= "number" or lvl % 1 ~= 0 or lvl < 7 or lvl > Runner.LEVEL) then
+        error(("ct.test %q: level is a whole number from 7 to %d"):format(name, Runner.LEVEL), 2)
     end
     local clients = (options or {}).clients
     if clients ~= nil then
@@ -55,7 +61,7 @@ function ct.test(name, options, fn)
     tests[#tests + 1] = { name = name, options = options or {}, fn = fn }
 end
 
-local out = { format = 1, file = job.file, tests = {}, nilReads = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
+local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, warnings = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
 local function finish(code)
     local of = assert(io.open(job.out, "w"))
     of:write(Json.Encode(out), "\n")
@@ -71,7 +77,7 @@ local ok, err = pcall(chunk, ct)
 if not ok then out.error = "the test file raised " .. tostring(err); finish(1) end
 if #tests == 0 then out.error = "the test file registers no test (ct.test)"; finish(1) end
 
-local seen, failed = {}, false
+local seen, failed, empty, warned = {}, false, {}, {}
 for _, t in ipairs(tests) do
     local forClient = true -- a test with clients runs only on those clients
     if t.options.clients and job.client then
@@ -81,7 +87,7 @@ for _, t in ipairs(tests) do
     local named = not job.name or t.name:find(job.name, 1, true)
     if named and not forClient then out.leftOut = out.leftOut + 1 end
     if forClient and named then
-        local spec = { toc = job.toc, level = Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables,
+        local spec = { toc = job.toc, level = t.options.level or Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables,
             uncachedItems = t.options.uncachedItems, character = t.options.character, perCharacter = t.options.perCharacter,
             recordings = job.recordings, steps = { { hook = "test" } } }
         local rok, r = pcall(Runner.run, spec, { root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
@@ -92,6 +98,10 @@ for _, t in ipairs(tests) do
         else
             out.interface = out.interface or r.interface
             for _, n in ipairs(r.nilReads or {}) do seen[n] = true end
+            for _, e in ipairs(r.emptyCalls or {}) do
+                if empty[e.name] then empty[e.name].count = empty[e.name].count + e.count else empty[e.name] = e end
+            end
+            for _, w in ipairs(r.warnings or {}) do if not warned[w] then warned[w] = true; out.warnings[#out.warnings + 1] = w end end
             res.ok = r.ok
             for _, s in ipairs(r.steps) do
                 if not s.ok then res.detail = (s.kind == "load" and "the addon did not load: " or "") .. tostring(s.detail); break end
@@ -103,4 +113,6 @@ for _, t in ipairs(tests) do
 end
 for n in pairs(seen) do out.nilReads[#out.nilReads + 1] = n end
 table.sort(out.nilReads)
+for _, e in pairs(empty) do out.emptyCalls[#out.emptyCalls + 1] = e end
+table.sort(out.emptyCalls, function(a, b) return a.name < b.name end)
 finish(failed and 1 or 0)

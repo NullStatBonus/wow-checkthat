@@ -1,0 +1,1086 @@
+-- Real behavior for Blizzard's pure-Lua UI helpers, for the fake client's offline level 8 (#371).
+-- return function(env) -> defs: a global path ("CreateFramePool", "LinkUtil.RegisterLinkHandler") mapped to its value.
+-- The harness installs a def only where the client has that name and nothing real set it.
+-- Other globals (CreateFrame, C_AddOns, GameTooltip, colors) are read at call time: the fake client is built after this file loads.
+-- Source: Blizzard_SharedXMLBase, Blizzard_SharedXML, Blizzard_UIPanelTemplates (era and forever). Own compact code, same behavior.
+-- A choice the source does not settle says "(unmeasured, chosen)".
+local unpack = unpack or table.unpack
+local floor, ceil, sqrt = math.floor, math.ceil, math.sqrt
+
+-- CreateFromMixins / Mixin of Blizzard_SharedXMLBase/Mixin.lua, kept local so this file needs no global.
+local function mix(o, ...)
+    for i = 1, select("#", ...) do for k, v in pairs((select(i, ...))) do o[k] = v end end
+    return o
+end
+local function fromMixins(...) return mix({}, ...) end
+local function noop() end
+-- A call that fails the way the game reports it: through the error handler, without stopping the caller (assertsafe).
+local function soft(msg)
+    local get = _G.geterrorhandler
+    local h = get and get()
+    if h then h(msg) end
+end
+-- Calls obj:method(...) when obj has it (the fake frames may lack a child region or a method).
+local function call(obj, method, ...)
+    local t = type(obj)
+    if (t == "table" or t == "userdata") and type(obj[method]) == "function" then return obj[method](obj, ...) end
+end
+local function split(sep, text, max)
+    local out, from = {}, 1
+    while not max or #out < max - 1 do
+        local a, b = text:find(sep, from, true)
+        if not a then break end
+        out[#out + 1] = text:sub(from, a - 1); from = b + 1
+    end
+    out[#out + 1] = text:sub(from)
+    return unpack(out)
+end
+
+return function(env)
+    local era = env.client == "era"
+    local defs = {}
+
+    ---------------------------------------------------------------- TableUtil
+    -- Blizzard_SharedXMLBase/TableUtil.lua. Forever aliases most of these to table.keys, table.values and so on; same results here.
+    local function tIndexOf(t, v) for i, x in ipairs(t) do if x == v then return i end end end
+    local function tContains(t, v) for _, x in pairs(t) do if x == v then return true end end return false end
+    local function GetKeysArray(t) local o = {} for k in pairs(t) do o[#o + 1] = k end return o end
+    local function GetValuesArray(t) local o = {} for _, v in pairs(t) do o[#o + 1] = v end return o end
+    local function SafePack(...) local t = { ... }; t.n = select("#", ...); return t end
+    defs.tIndexOf, defs.tContains, defs.GetKeysArray, defs.GetValuesArray, defs.SafePack = tIndexOf, tContains, GetKeysArray, GetValuesArray, SafePack
+    defs.SafeUnpack = function(t, startIndex) return unpack(t, startIndex or 1, t.n) end
+    defs.GetPairsArray = function(t) local o = {} for k, v in pairs(t) do o[#o + 1] = { key = k, value = v } end return o end
+    defs.tInvert = function(t) local o = {} for k, v in pairs(t) do o[v] = k end return o end
+    defs.tFilter = function(t, pred, isIndexTable)
+        local o = {}
+        if isIndexTable then
+            for _, v in ipairs(t) do if pred(v) then o[#o + 1] = v end end
+        else
+            for k, v in pairs(t) do if pred(v) then o[k] = v end end
+        end
+        return o
+    end
+    defs.tAppendAll = function(t, added) for _, v in ipairs(added) do table.insert(t, v) end end
+    defs.CopyValuesAsKeys = function(t) local o = {} for _, v in ipairs(t) do o[v] = v end return o end
+    defs.ContainsIf = function(t, pred) for _, v in pairs(t) do if pred(v) then return true end end return false end
+    defs.FindInTableIf = function(t, pred) for k, v in pairs(t) do if pred(v) then return k, v end end end
+    -- Moves the last element into the freed slot (tUnorderedRemove = table.removeunordered).
+    defs.tUnorderedRemove = function(t, index)
+        local n = #t
+        if index < 1 or index > n then return nil end
+        local v = t[index]
+        t[index] = t[n]; t[n] = nil
+        return v
+    end
+    -- Removes the first element equal to item; true when one went (tDeleteItem = table.removevalue; return value unmeasured, chosen).
+    defs.tDeleteItem = function(t, item)
+        local i = tIndexOf(t, item)
+        if i then table.remove(t, i) return true end
+        return false
+    end
+    -- Deep on values to depth, shallow on keys; a key only on the right side makes them differ.
+    local function tCompare(a, b, depth)
+        depth = depth or 1
+        for k, v in pairs(a) do
+            if type(v) == "table" then
+                local o = b[k]
+                if type(o) ~= "table" then return false end
+                if depth > 1 and not tCompare(v, o, depth - 1) then return false end
+            elseif v ~= b[k] then
+                return false
+            end
+        end
+        for k in pairs(b) do if a[k] == nil then return false end end
+        return true
+    end
+    defs.tCompare = tCompare
+    defs.TableIsEmpty = function(t) return next(t) == nil end
+    defs.CountTable = function(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
+    defs.GetOrCreateTableEntry = function(t, key, default)
+        local cur = t[key]
+        local isNew = cur == nil
+        if isNew then
+            if default ~= nil then cur = default else cur = {} end
+            t[key] = cur
+        end
+        return cur, isNew
+    end
+    defs.CreateTableEnumerator = function(t, minIndex, maxIndex)
+        minIndex = minIndex and (minIndex - 1) or 0
+        maxIndex = maxIndex or math.huge
+        return function(tbl, i)
+            i = i + 1
+            if i <= maxIndex and tbl[i] ~= nil then return i, tbl[i] end
+        end, t, minIndex
+    end
+
+    ---------------------------------------------------------------- CallbackRegistryMixin
+    -- Blizzard_SharedXMLBase/CallbackRegistry.lua. Per event: a list of { owner, func, bound args }; one entry per owner.
+    -- The game keeps these in tables keyed by owner and iterates unordered; a list keeps the order stable (unmeasured, chosen).
+    local ownerCounter = 0
+    local CBR = {}
+    local function entries(self, event, make)
+        local e = self.callbacks[event]
+        if not e and make then e = {}; self.callbacks[event] = e end
+        return e
+    end
+    function CBR:OnLoad()
+        self.callbacks = {}
+        self.executingEvents = {}
+    end
+    function CBR:SetUndefinedEventsAllowed(allowed) self.isUndefinedEventAllowed = allowed end
+    function CBR:GenerateCallbackEvents(eventTable)
+        if not self.Event then self.Event = {} end
+        if type(eventTable) ~= "table" then error("CallbackRegistryMixin:GenerateCallbackEvents 'eventTable' requires table type.") end
+        for _, name in ipairs(eventTable) do
+            if self.Event[name] then error(string.format("CallbackRegistryMixin:GenerateCallbackEvents: event '%s' already exists.", name)) end
+            self.Event[name] = name
+        end
+    end
+    function CBR:UnregisterCallback(event, owner)
+        if type(event) ~= "string" then error("CallbackRegistryMixin:UnregisterCallback 'event' requires string type.") end
+        if owner == nil then error("CallbackRegistryMixin:UnregisterCallback 'owner' is required.") end
+        local e = self.callbacks and self.callbacks[event]
+        if e then
+            for i = #e, 1, -1 do if e[i].owner == owner then table.remove(e, i) end end
+        end
+    end
+    -- Returns the owner (a number from a counter when none is given). The callback runs as func(owner, ...bound, ...event args).
+    function CBR:RegisterCallback(event, func, owner, ...)
+        if type(event) ~= "string" then error("CallbackRegistryMixin::RegisterCallback 'event' requires string type.") end
+        if type(func) ~= "function" then error("CallbackRegistryMixin::RegisterCallback 'func' requires function type.") end
+        if owner == nil then
+            ownerCounter = ownerCounter + 1; owner = ownerCounter
+        elseif type(owner) == "number" then
+            error("CallbackRegistryMixin:RegisterCallback 'owner' as number is reserved internally.")
+        end
+        self:UnregisterCallback(event, owner) -- an owner has one callback per event
+        local e = entries(self, event, true)
+        e[#e + 1] = { owner = owner, func = func, bound = SafePack(...) }
+        return owner
+    end
+    function CBR:RegisterCallbackWithHandle(event, func, owner, ...)
+        owner = self:RegisterCallback(event, func, owner, ...)
+        local cbr = self
+        return { Unregister = function() cbr:UnregisterCallback(event, owner) end }
+    end
+    -- Callbacks run through securecallfunction: an error goes to the error handler and the rest still run.
+    function CBR:TriggerEvent(event, ...)
+        if type(event) ~= "string" then error("CallbackRegistryMixin:TriggerEvent 'event' requires string type.") end
+        if not self.isUndefinedEventAllowed and not (self.Event and self.Event[event]) then
+            error(string.format("CallbackRegistryMixin:TriggerEvent event '%s' doesn't exist.", event))
+        end
+        local e = self.callbacks and self.callbacks[event]
+        if not e then return end
+        local snapshot = {}
+        for i, entry in ipairs(e) do snapshot[i] = entry end
+        local n = select("#", ...)
+        local args = { ... }
+        for _, entry in ipairs(snapshot) do
+            local still = false
+            for _, cur in ipairs(e) do if cur == entry then still = true break end end
+            if still then -- one removed by an earlier callback does not run
+                local all, c = { entry.owner }, 1
+                for i = 1, entry.bound.n do c = c + 1; all[c] = entry.bound[i] end
+                for i = 1, n do c = c + 1; all[c] = args[i] end
+                local ok, err = pcall(entry.func, unpack(all, 1, c))
+                if not ok then soft(err) end
+            end
+        end
+    end
+    function CBR:UnregisterEvents() self.callbacks = {} end
+    function CBR:UnregisterEventsByEventTable(eventTable)
+        if type(eventTable) ~= "table" then error("CallbackRegistryMixin:UnregisterEventsByEventTable 'eventTable' requires table type.") end
+        for event in pairs(eventTable) do self.callbacks[event] = nil end
+    end
+    function CBR:HasRegistrantsForEvent(event)
+        local e = self.callbacks and self.callbacks[event]
+        return e ~= nil and #e > 0
+    end
+    function CBR.DoesFrameHaveEvent(frame, event) return frame.Event and frame.Event[event] end
+    defs.CallbackRegistryMixin = CBR
+
+    ---------------------------------------------------------------- EventRegistry / EventUtil
+    -- Blizzard_SharedXMLBase/GlobalCallbackRegistry.lua: one hidden frame registers each frame event once (counted) and
+    -- passes it to TriggerEvent. The frame is made on first use, as CreateFrame is not there at load.
+    local ER = fromMixins(CBR)
+    ER:OnLoad(); ER:SetUndefinedEventsAllowed(true)
+    ER.frameEventCounts = {}
+    function ER:RegisterFrameEvent(frameEvent)
+        if not self.frameEventFrame then
+            local f = _G.CreateFrame("Frame")
+            f:SetScript("OnEvent", function(_, event, ...) ER:TriggerEvent(event, ...) end)
+            self.frameEventFrame = f
+        end
+        local n = self.frameEventCounts[frameEvent] or 0
+        if n == 0 then self.frameEventFrame:RegisterEvent(frameEvent) end
+        self.frameEventCounts[frameEvent] = n + 1
+    end
+    function ER:UnregisterFrameEvent(frameEvent)
+        local n = self.frameEventCounts[frameEvent] or 0
+        if n == 1 and self.frameEventFrame then self.frameEventFrame:UnregisterEvent(frameEvent) end
+        self.frameEventCounts[frameEvent] = math.max(n - 1, 0)
+    end
+    function ER:RegisterFrameEventAndCallback(frameEvent, ...)
+        self:RegisterFrameEvent(frameEvent)
+        return self:RegisterCallback(frameEvent, ...)
+    end
+    function ER:RegisterFrameEventAndCallbackWithHandle(frameEvent, ...)
+        self:RegisterFrameEvent(frameEvent)
+        local h = self:RegisterCallbackWithHandle(frameEvent, ...)
+        local reg = self
+        return { Unregister = function() reg:UnregisterFrameEvent(frameEvent); h:Unregister() end }
+    end
+    function ER:UnregisterFrameEventAndCallback(frameEvent, ...)
+        self:UnregisterFrameEvent(frameEvent)
+        self:UnregisterCallback(frameEvent, ...)
+    end
+    defs.EventRegistry = ER
+
+    -- Blizzard_SharedXML/EventUtil.lua.
+    local EU = {}
+    -- The callback gets the event's payload; extra arguments must equal the payload's first values (ADDON_LOADED's addon name).
+    function EU.RegisterOnceFrameEventAndCallback(frameEvent, callback, ...)
+        local handle
+        local required = SafePack(...)
+        handle = ER:RegisterFrameEventAndCallbackWithHandle(frameEvent, function(_, ...)
+            for i = 1, required.n do if select(i, ...) ~= required[i] then return end end
+            handle:Unregister()
+            callback(...)
+        end)
+    end
+    -- C_AddOns.IsAddOnLoaded answers (loadedOrLoading, loaded); a client that answers one value is read as loaded (unmeasured, chosen).
+    function EU.ContinueOnAddOnLoaded(addOnName, callback)
+        local ca = _G.C_AddOns
+        local f = (ca and ca.IsAddOnLoaded) or _G.IsAddOnLoaded
+        local a, b
+        if f then a, b = f(addOnName) end
+        if b == nil then b = a end
+        if b then callback() return end
+        EU.RegisterOnceFrameEventAndCallback("ADDON_LOADED", callback, addOnName)
+    end
+    function EU.ContinueOnPlayerLogin(callback)
+        if _G.IsLoggedIn and _G.IsLoggedIn() then callback() return end
+        EU.RegisterOnceFrameEventAndCallback("PLAYER_LOGIN", callback)
+    end
+    -- Calls callback once every listed event has fired (the game also asserts each event name is valid; not here).
+    function EU.ContinueAfterAllEvents(callback, ...)
+        local seen, owner = {}, {}
+        local events = { ... }
+        local function done() for _, e in ipairs(events) do if not seen[e] then return false end end return true end
+        for _, event in ipairs(events) do
+            seen[event] = false
+            ER:RegisterFrameEventAndCallback(event, function()
+                seen[event] = true
+                ER:UnregisterFrameEventAndCallback(event, owner)
+                if done() then callback() end
+            end, owner)
+        end
+    end
+    defs.EventUtil = EU
+
+    ---------------------------------------------------------------- Pools
+    -- Blizzard_SharedXMLBase/Pools.lua. The secure variants add proxies and taint rules; offline they are the plain pool.
+    local Pool = {}
+    Pool.__index = Pool
+    -- Acquire: a free object, or a new one that goes through the resetter once with new = true.
+    function Pool:Acquire()
+        if self.numActive == self.capacity then return nil, false end
+        local obj = table.remove(self.inactive)
+        local new = obj == nil
+        if new then
+            obj = self.createFunc(self)
+            assert(type(obj) == "table")
+            self.resetFunc(self, obj, new)
+        end
+        self.active[obj] = true
+        self.numActive = self.numActive + 1
+        return obj, new
+    end
+    function Pool:IsActive(obj) return self.active[obj] ~= nil end
+    -- Releasing an object that is not active reports through the error handler and returns false.
+    function Pool:Release(obj, canFailToFindObject)
+        local active = self:IsActive(obj)
+        if not canFailToFindObject and not active then
+            soft(("Attempted to release inactive object '%s'"):format(tostring(obj)))
+        end
+        if active then
+            self.resetFunc(self, obj)
+            table.insert(self.inactive, obj)
+            self.active[obj] = nil
+            self.numActive = self.numActive - 1
+        end
+        return active
+    end
+    function Pool:ReleaseAll() for obj in pairs(self.active) do self:Release(obj) end end
+    function Pool:EnumerateActive() return pairs(self.active) end
+    function Pool:EnumerateInactive() return ipairs(self.inactive) end
+    function Pool:GetNumActive() return self.numActive end
+    function Pool:GetNextActive(current) return next(self.active, current) end
+    function Pool:GetTemplate() return self.template end
+    local function newPool(createFunc, resetFunc, capacity)
+        local p = setmetatable({ createFunc = createFunc, resetFunc = resetFunc or noop, active = {}, inactive = {}, numActive = 0,
+            capacity = capacity or math.huge }, Pool)
+        if p.capacity ~= math.huge then -- Reserve: make the objects now
+            for _ = 1, p.capacity do p:Acquire() end
+            p:ReleaseAll()
+        end
+        return p
+    end
+    defs.Pool_HideAndClearAnchors = function(pool, region) region:Hide(); region:ClearAllPoints() end
+    defs.Pool_HideAndSetToDefaults = function(pool, region) region:SetToDefaults(); region:Hide() end
+    local hideAndClear = defs.Pool_HideAndClearAnchors
+    local function regionPool(template, create, resetFunc, capacity)
+        local p = newPool(create, resetFunc or hideAndClear, capacity)
+        p.template = template
+        return p
+    end
+    local function framePool(frameType, parent, template, resetFunc, forbidden, postCreate, capacity)
+        local function create()
+            local make = forbidden and _G.CreateForbiddenFrame or _G.CreateFrame
+            local f = make(frameType, nil, parent, template)
+            if postCreate then postCreate(f) end
+            return f
+        end
+        return regionPool(template, create, resetFunc, capacity)
+    end
+    local function texturePool(parent, layer, subLayer, template, resetFunc, capacity)
+        return regionPool(template, function() return parent:CreateTexture(nil, layer, template, subLayer) end, resetFunc, capacity)
+    end
+    local function fontStringPool(parent, layer, subLayer, template, resetFunc, capacity)
+        return regionPool(template, function() return parent:CreateFontString(nil, layer, template, subLayer) end, resetFunc, capacity)
+    end
+    local function maskPool(parent, layer, subLayer, template, resetFunc, capacity)
+        return regionPool(template, function() return parent:CreateMaskTexture(nil, layer, template, subLayer) end, resetFunc, capacity)
+    end
+    -- A frame pool collection keeps one frame pool per template (and specialization): Acquire(template) takes from it.
+    local Coll = {}
+    Coll.__index = Coll
+    local function collKey(template, specialization) return tostring(template) .. "|" .. tostring(specialization) end
+    function Coll:GetOrCreatePool(frameType, parent, template, resetFunc, forbidden, specialization, capacity)
+        local key = collKey(template, specialization)
+        local p = self.pools[key]
+        if not p then
+            local post
+            if type(specialization) == "function" then post = specialization
+            elseif type(specialization) == "table" then post = function(f) mix(f, specialization) end end -- (unmeasured, chosen: mixin only)
+            p = framePool(frameType, parent, template, resetFunc, forbidden, post, capacity)
+            self.pools[key] = p; self.order[#self.order + 1] = p
+        end
+        return p
+    end
+    function Coll:GetPool(template, specialization) return self.pools[collKey(template, specialization)] end
+    function Coll:Acquire(template, specialization)
+        local p = assert(self:GetPool(template, specialization), "no pool for this template")
+        return p:Acquire()
+    end
+    function Coll:Release(obj)
+        for _, p in ipairs(self.order) do if p:IsActive(obj) then return p:Release(obj) end end
+        soft(("Attempted to release object '%s' that doesn't belong to this pool"):format(tostring(obj)))
+        return false
+    end
+    function Coll:ReleaseAll() for _, p in ipairs(self.order) do p:ReleaseAll() end end
+    function Coll:GetNumActive() local n = 0 for _, p in ipairs(self.order) do n = n + p:GetNumActive() end return n end
+    function Coll:EnumerateActive()
+        local list = {}
+        for _, p in ipairs(self.order) do for obj in p:EnumerateActive() do list[#list + 1] = obj end end
+        local i = 0
+        return function() i = i + 1; if list[i] then return list[i], true end end
+    end
+    local function newColl() return setmetatable({ pools = {}, order = {} }, Coll) end
+    defs.CreateObjectPool = newPool
+    defs.CreateSecureObjectPool = newPool
+    defs.CreateUnsecuredObjectPool = newPool
+    defs.CreateFramePool = framePool
+    defs.CreateSecureFramePool = framePool
+    defs.CreateTexturePool, defs.CreateSecureTexturePool = texturePool, texturePool
+    defs.CreateFontStringPool, defs.CreateSecureFontStringPool = fontStringPool, fontStringPool
+    defs.CreateMaskTexturePool, defs.CreateSecureMaskTexturePool = maskPool, maskPool
+    defs.CreateUnsecuredTexturePool = texturePool
+    defs.CreateUnsecuredFontStringPool = fontStringPool
+    defs.CreateUnsecuredMaskTexturePool = maskPool
+    -- Unsecured frame pool: (frameType, parent, template, resetFunc, capacity), no forbidden flag.
+    defs.CreateUnsecuredFramePool = function(frameType, parent, template, resetFunc, capacity)
+        return framePool(frameType, parent, template, resetFunc, false, nil, capacity)
+    end
+    defs.CreateUnsecuredRegionPoolInstance = regionPool
+    defs.CreateFramePoolCollection, defs.CreateSecureFramePoolCollection, defs.CreateUnsecuredFramePoolCollection = newColl, newColl, newColl
+
+    ---------------------------------------------------------------- Vector2D
+    -- Blizzard_SharedXML/Vector2D.lua. Cross keeps the source's quirk: it stores the scalar in x and clears y.
+    local V = {}
+    local function V_cross(lx, ly, rx, ry) return lx * ry - ly * rx end
+    function V:OnLoad(x, y) self:SetXY(x, y) end
+    function V:IsEqualTo(o) return self.x == o.x and self.y == o.y end
+    function V:GetXY() return self.x, self.y end
+    function V:SetXY(x, y) self.x = x; self.y = y end
+    function V:ScaleBy(s) self:SetXY(self.x * s, self.y * s) return self end
+    function V:DivideBy(s) self:SetXY(self.x / s, self.y / s) return self end
+    function V:Add(o) self:SetXY(self.x + o.x, self.y + o.y) return self end
+    function V:Subtract(o) self:SetXY(self.x - o.x, self.y - o.y) return self end
+    function V:Cross(o) self:SetXY(V_cross(self.x, self.y, o:GetXY())) return self end
+    function V:Dot(o) return self.x * o.x + self.y * o.y end
+    function V:IsZero() return self.x == 0 and self.y == 0 end
+    function V:GetLengthSquared() return self.x * self.x + self.y * self.y end
+    function V:GetLength() return sqrt(self:GetLengthSquared()) end
+    function V:Normalize() local l = self:GetLength() self:SetXY(self.x / l, self.y / l) return self end
+    function V:Clone() return defs.CreateVector2D(self:GetXY()) end
+    defs.Vector2DMixin = V
+    defs.CreateVector2D = function(x, y) local v = fromMixins(V); v:OnLoad(x, y); return v end
+    defs.Vector2D_Add = function(lx, ly, rx, ry) return lx + rx, ly + ry end
+    defs.Vector2D_Subtract = function(lx, ly, rx, ry) return lx - rx, ly - ry end
+    defs.Vector2D_ScaleBy = function(s, x, y) return x * s, y * s end
+    defs.Vector2D_DivideBy = function(d, x, y) return x / d, y / d end
+    defs.Vector2D_Dot = function(lx, ly, rx, ry) return lx * rx + ly * ry end
+    defs.Vector2D_Cross = V_cross
+    defs.Vector2D_GetLength = function(x, y) return sqrt(x * x + y * y) end
+
+    ---------------------------------------------------------------- LinkUtil
+    -- Blizzard_SharedXML/LinkUtil.lua.
+    local handlers = {}
+    defs["LinkUtil.RegisterLinkHandler"] = function(linkType, handler)
+        if type(linkType) ~= "string" then soft(("attempted to register an invalid link type '%s'"):format(tostring(linkType))) return end
+        if handlers[linkType] ~= nil then soft(("attempted to register a duplicate link handler for '%s'"):format(linkType)) return end
+        handlers[linkType] = handler
+    end
+    defs["LinkUtil.IsLinkHandlerRegistered"] = function(linkType) return handlers[linkType] ~= nil end
+    defs.LinkProcessorResponse = { Unhandled = 1, Handled = 2 }
+    defs["LinkUtil.SplitLinkData"] = function(data)
+        local linkType, options = split(":", data, 2)
+        return linkType, options or ""
+    end
+    defs["LinkUtil.ProcessLink"] = function(link, text, contextData)
+        local linkType, options = defs["LinkUtil.SplitLinkData"](link)
+        local fn = handlers[linkType]
+        if not fn then return defs.LinkProcessorResponse.Unhandled end
+        local response = fn(link, text, { type = linkType, options = options }, contextData)
+        if response == nil then response = defs.LinkProcessorResponse.Handled end
+        return response
+    end
+    defs["LinkUtil.FormatLink"] = function(linkType, text, ...)
+        local link = table.concat({ ("|H%s"):format(linkType), ... }, ":")
+        if text then return link .. ("|h%s|h"):format(text) end
+        return link .. "|h"
+    end
+    defs["LinkUtil.SplitLink"] = function(link) return link:match("^|H(.+)|h(.*)|h$") end
+    defs["LinkUtil.SplitLinkOptions"] = function(options) return split(":", options) end
+    -- First link in the text: linkType, linkOptions, displayText.
+    defs["LinkUtil.ExtractLink"] = function(text) return text:match("|H([^:]*):([^|]*)|h(.*)|h") end
+    defs["LinkUtil.IsLinkType"] = function(link, matchType) return (defs["LinkUtil.ExtractLink"](link)) == matchType end
+
+    ---------------------------------------------------------------- DataProvider and scroll view
+    -- Blizzard_SharedXML/DataProvider.lua: a list that triggers OnInsert, OnRemove, OnSizeChanged, OnSort and OnMove.
+    local DP = fromMixins(CBR)
+    DP:GenerateCallbackEvents({ "OnSizeChanged", "OnInsert", "OnRemove", "OnSort", "OnMove" })
+    local EV = DP.Event
+    function DP:Init(tbl)
+        CBR.OnLoad(self)
+        self.collection = {}
+        if tbl then self:InsertTable(tbl) end
+    end
+    function DP:IsVirtual() return false end
+    function DP:Enumerate(a, b) return defs.CreateTableEnumerator(self.collection, a, b) end
+    function DP:ReverseEnumerate()
+        local c = self.collection
+        return function(_, i) i = i - 1; if c[i] ~= nil then return i, c[i] end end, c, #c + 1
+    end
+    function DP:GetCollection() return self.collection end
+    function DP:GetSize() return #self.collection end
+    function DP:IsEmpty() return #self.collection == 0 end
+    function DP:HasSortComparator() return self.sortComparator ~= nil end
+    local function insertInternal(self, data, index)
+        if index == nil then
+            table.insert(self.collection, data); index = #self.collection
+        else
+            table.insert(self.collection, index, data)
+        end
+        self:TriggerEvent(EV.OnInsert, index, data, self:HasSortComparator())
+    end
+    function DP:Sort(comparator)
+        local c = self.sortComparator or comparator
+        if c then table.sort(self.collection, c); self:TriggerEvent(EV.OnSort) end
+    end
+    function DP:InsertAtIndex(data, index)
+        insertInternal(self, data, index)
+        self:TriggerEvent(EV.OnSizeChanged, self:HasSortComparator())
+        self:Sort()
+    end
+    function DP:Insert(...)
+        local n = select("#", ...)
+        for i = 1, n do insertInternal(self, (select(i, ...))) end
+        if n > 0 then self:TriggerEvent(EV.OnSizeChanged, self:HasSortComparator()) end
+        self:Sort()
+    end
+    function DP:InsertTableRange(tbl, from, to)
+        if to - from < 0 then return end
+        for i = from, to do insertInternal(self, tbl[i]) end
+        self:TriggerEvent(EV.OnSizeChanged, self:HasSortComparator())
+        self:Sort()
+    end
+    function DP:InsertTable(tbl) self:InsertTableRange(tbl, 1, #tbl) end
+    function DP:RemoveIndexRange(from, to)
+        local before = #self.collection
+        from = math.max(1, from); to = math.min(before, to)
+        while to >= from do
+            local data = self.collection[to]
+            table.remove(self.collection, to)
+            self:TriggerEvent(EV.OnRemove, data, to)
+            to = to - 1
+        end
+        if #self.collection ~= before then self:TriggerEvent(EV.OnSizeChanged, false) end
+    end
+    function DP:RemoveIndex(i) self:RemoveIndexRange(i, i) end
+    -- Removes each value (last argument first); returns the index of the last one removed.
+    function DP:Remove(...)
+        local removed, before = nil, #self.collection
+        for i = select("#", ...), 1, -1 do
+            local data = select(i, ...)
+            local index = tIndexOf(self.collection, data)
+            if index then
+                table.remove(self.collection, index)
+                self:TriggerEvent(EV.OnRemove, data, index)
+                removed = index
+            end
+        end
+        if #self.collection ~= before then self:TriggerEvent(EV.OnSizeChanged, false) end
+        return removed
+    end
+    function DP:SetSortComparator(comparator, skipSort)
+        self.sortComparator = comparator
+        if not skipSort then self:Sort() end
+    end
+    function DP:ClearSortComparator() self.sortComparator = nil end
+    function DP:Find(index) return self.collection[index] end
+    function DP:FindLast() return self.collection[#self.collection] end
+    function DP:FindIndex(data)
+        for i, v in ipairs(self.collection) do if v == data then return i, v end end
+    end
+    function DP:FindByPredicate(pred)
+        for i, v in ipairs(self.collection) do if pred(v) then return i, v end end
+    end
+    function DP:FindElementDataByPredicate(pred) local _, v = self:FindByPredicate(pred) return v end
+    function DP:FindIndexByPredicate(pred) local i = self:FindByPredicate(pred) return i end
+    function DP:ContainsByPredicate(pred) return self:FindByPredicate(pred) ~= nil end
+    function DP:ForEach(fn) for _, v in ipairs(self.collection) do fn(v) end end
+    function DP:ReverseForEach(fn) for _, v in self:ReverseEnumerate() do fn(v) end end
+    function DP:Flush()
+        local old = self.collection
+        self.collection = {}
+        for i, v in ipairs(old) do self:TriggerEvent(EV.OnRemove, v, i) end
+        self:TriggerEvent(EV.OnSizeChanged, false)
+    end
+    defs.DataProviderMixin = DP
+    defs.CreateDataProvider = function(tbl) local p = fromMixins(DP); p:Init(tbl); return p end
+
+    -- Blizzard_SharedXML/Shared/Scroll/ScrollBoxLinearView.lua: the view keeps what an addon sets; nothing is drawn offline (unmeasured, chosen).
+    local View = {}
+    function View:SetPadding(top, bottom, left, right, spacing)
+        self.padding = { top = top, bottom = bottom, left = left, right = right, spacing = spacing }
+    end
+    function View:GetPadding() return self.padding end
+    function View:SetElementExtent(extent) self.elementExtent = extent end
+    function View:GetElementExtent() return self.elementExtent end
+    function View:SetElementExtentCalculator(fn) self.elementExtentCalculator = fn end
+    function View:SetElementInitializer(template, initializer) self.template, self.initializer = template, initializer end
+    function View:SetElementFactory(fn) self.elementFactory = fn end
+    function View:SetElementResetter(fn) self.elementResetter = fn end
+    function View:SetDataProvider(dp) self.dataProvider = dp end
+    function View:GetDataProvider() return self.dataProvider end
+    function View:ForEachFrame() end
+    defs.CreateScrollBoxListLinearView = function(top, bottom, left, right, spacing)
+        local v = fromMixins(View)
+        v:SetPadding(top, bottom, left, right, spacing)
+        return v
+    end
+    defs["ScrollUtil.InitScrollBoxListWithScrollBar"] = function(scrollBox, scrollBar, view)
+        scrollBox.view, scrollBox.scrollBar = view, scrollBar
+    end
+
+    ---------------------------------------------------------------- Font objects
+    -- The Font widget (wiki "UIOBJECT Font"): CreateFont(name) answers a table with the getters and setters; nothing is loaded or drawn.
+    local Font = {}
+    Font.__index = Font
+    local function fontString(self) return self.fontPath, self.fontSize, self.fontFlags end
+    function Font:SetFont(path, size, flags) self.fontPath, self.fontSize, self.fontFlags = path, size, flags or "" return true end
+    function Font:GetFont() return fontString(self) end
+    function Font:SetTextColor(r, g, b, a) self.textColor = { r, g, b, a or 1 } end
+    function Font:GetTextColor() return unpack(self.textColor, 1, 4) end
+    function Font:SetShadowColor(r, g, b, a) self.shadowColor = { r, g, b, a or 1 } end
+    function Font:GetShadowColor() return unpack(self.shadowColor, 1, 4) end
+    function Font:SetShadowOffset(x, y) self.shadowOffset = { x, y } end
+    function Font:GetShadowOffset() return self.shadowOffset[1], self.shadowOffset[2] end
+    function Font:SetJustifyH(v) self.justifyH = v end
+    function Font:GetJustifyH() return self.justifyH end
+    function Font:SetJustifyV(v) self.justifyV = v end
+    function Font:GetJustifyV() return self.justifyV end
+    function Font:SetSpacing(v) self.spacing = v end
+    function Font:GetSpacing() return self.spacing end
+    function Font:GetName() return self.fontName end
+    function Font:GetObjectType() return "Font" end
+    function Font:IsObjectType(t) return t == "Font" or t == "FontInstance" or t == "Object" end
+    -- Copies every property the other font answers for (an object or the name of a global font).
+    function Font:CopyFontObject(other)
+        if type(other) == "string" then other = _G[other] end
+        if type(other) ~= "table" then return end
+        local path, size, flags = call(other, "GetFont")
+        if path then self:SetFont(path, size, flags) end
+        local function take(getter, setter)
+            local r = { call(other, getter) }
+            if r[1] ~= nil then self[setter](self, unpack(r)) end
+        end
+        take("GetTextColor", "SetTextColor"); take("GetShadowColor", "SetShadowColor"); take("GetShadowOffset", "SetShadowOffset")
+        take("GetJustifyH", "SetJustifyH"); take("GetJustifyV", "SetJustifyV"); take("GetSpacing", "SetSpacing")
+    end
+    Font.SetFontObject = Font.CopyFontObject
+    -- A new font is Friz Quadrata 12, white, no shadow, centered (unmeasured, chosen; the game's defaults come from the font file).
+    defs.CreateFont = function(name)
+        local f = setmetatable({ fontName = name, fontPath = "Fonts\\FRIZQT__.TTF", fontSize = 12, fontFlags = "",
+            textColor = { 1, 1, 1, 1 }, shadowColor = { 0, 0, 0, 0 }, shadowOffset = { 0, 0 }, justifyH = "CENTER", justifyV = "MIDDLE",
+            spacing = 0 }, Font)
+        if name then _G[name] = f end
+        return f
+    end
+
+    ---------------------------------------------------------------- PanelTemplates
+    -- era: Blizzard_SharedXML/Classic/SharedUIPanelTemplates.lua; forever: Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.lua.
+    -- Child regions are found as tab.Key or the global TabNameKey; a missing region or method is skipped (the fake frames may lack them).
+    local function part(tab, key)
+        local r = tab[key]
+        if r ~= nil then return r end
+        local n = call(tab, "GetName")
+        if type(n) == "string" then return _G[n .. key] end
+    end
+    local function width(o) local w = call(o, "GetWidth") return type(w) == "number" and w or 0 end
+    local function getTab(frame, i)
+        local tabs = frame.Tabs
+        if tabs and tabs[i] then return tabs[i] end
+        local n = call(frame, "GetName")
+        if type(n) == "string" then return _G[n .. "Tab" .. i] end
+    end
+    local ACTIVE = era and "Disabled" or "Active" -- the highlighted look: LeftActive (forever), LeftDisabled (era)
+    local function showParts(tab, sides, show)
+        for _, s in ipairs(sides) do call(part(tab, s), show and "Show" or "Hide") end
+    end
+    local BASE = { "Left", "Middle", "Right" }
+    local LOOK = { ACTIVE == "Active" and "LeftActive" or "LeftDisabled", ACTIVE == "Active" and "MiddleActive" or "MiddleDisabled",
+        ACTIVE == "Active" and "RightActive" or "RightDisabled" }
+    local function placeText(tab, x, y, top)
+        if tab.isTopTab and not era then y = -y - top end
+        local text = part(tab, "Text")
+        call(text, "SetPoint", "CENTER", tab, "CENTER", x or 0, y)
+    end
+    local function hideTooltip(tab)
+        local tip = _G.GameTooltip
+        if call(tip, "IsOwned", tab) then call(tip, "Hide") end
+    end
+    defs.PanelTemplates_DeselectTab = function(tab)
+        showParts(tab, BASE, true)
+        call(tab, "Enable")
+        placeText(tab, tab.deselectedTextX, tab.deselectedTextY or 2, 6)
+        showParts(tab, LOOK, false)
+    end
+    defs.PanelTemplates_SelectTab = function(tab)
+        showParts(tab, BASE, false)
+        call(tab, "Disable")
+        call(tab, "SetDisabledFontObject", _G.GameFontHighlightSmall)
+        placeText(tab, tab.selectedTextX, tab.selectedTextY or -3, 7)
+        showParts(tab, LOOK, true)
+        hideTooltip(tab)
+    end
+    -- (the end of the source's disabled state is cut from this reading: the highlighted look is hidden, unmeasured, chosen)
+    defs.PanelTemplates_SetDisabledTabState = function(tab)
+        showParts(tab, BASE, true)
+        call(tab, "Disable")
+        call(tab, "SetDisabledFontObject", _G.GameFontDisableSmall)
+        placeText(tab, tab.deselectedTextX, tab.deselectedTextY or 2, 6)
+        showParts(tab, LOOK, false)
+    end
+    defs.PanelTemplates_UpdateTabs = function(frame)
+        if not frame.selectedTab then return end
+        for i = 1, frame.numTabs or 0 do
+            local tab = getTab(frame, i)
+            if tab then
+                if tab.isDisabled then defs.PanelTemplates_SetDisabledTabState(tab)
+                elseif i == frame.selectedTab then defs.PanelTemplates_SelectTab(tab)
+                else defs.PanelTemplates_DeselectTab(tab) end
+            end
+        end
+    end
+    defs.PanelTemplates_SetTab = function(frame, id)
+        frame.selectedTab = id
+        defs.PanelTemplates_UpdateTabs(frame)
+    end
+    defs.PanelTemplates_GetSelectedTab = function(frame) return frame.selectedTab end
+    defs.PanelTemplates_Tab_OnClick = function(self, frame) defs.PanelTemplates_SetTab(frame, self:GetID()) end
+    -- era keeps only the count; forever also chains the tabs 3 points apart.
+    defs.PanelTemplates_SetNumTabs = function(frame, numTabs)
+        frame.numTabs = numTabs
+        if not era then
+            for i = 2, numTabs do
+                local last, this = getTab(frame, i - 1), getTab(frame, i)
+                if last and this then call(this, "SetPoint", "TOPLEFT", last, "TOPRIGHT", 3, 0) end
+            end
+        end
+    end
+    defs.PanelTemplates_DisableTab = function(frame, index)
+        local tab = getTab(frame, index)
+        if tab then tab.isDisabled = 1 end
+        defs.PanelTemplates_UpdateTabs(frame)
+    end
+    defs.PanelTemplates_EnableTab = function(frame, index)
+        local tab = getTab(frame, index)
+        if tab then
+            tab.isDisabled = nil
+            call(tab, "SetDisabledFontObject", _G.GameFontHighlightSmall)
+        end
+        defs.PanelTemplates_UpdateTabs(frame)
+    end
+    defs.PanelTemplates_SetTabEnabled = function(frame, index, enabled)
+        if enabled then defs.PanelTemplates_EnableTab(frame, index) else defs.PanelTemplates_DisableTab(frame, index) end
+    end
+    defs.PanelTemplates_HideTab = function(frame, index) call(getTab(frame, index), "Hide") end
+    defs.PanelTemplates_ShowTab = function(frame, index) call(getTab(frame, index), "Show") end
+    -- The width the tab takes: forever from the text plus 20 and padding, bounded by min and max; era from the text plus padding (24 by default).
+    defs.PanelTemplates_TabResize = function(tab, padding, absoluteSize, minWidth, maxWidth, absoluteTextSize)
+        local text = part(tab, "Text")
+        if era then
+            local left = part(tab, "Left") or tab.leftTexture
+            local sides = 2 * width(left)
+            local textWidth
+            if absoluteTextSize then textWidth = absoluteTextSize else call(text, "SetWidth", 0); textWidth = width(text) end
+            local w, tabWidth
+            if absoluteSize then
+                if absoluteSize < sides then w, tabWidth = 1, sides else w, tabWidth = absoluteSize - sides, absoluteSize end
+                call(text, "SetWidth", w)
+            else
+                w = textWidth + (padding or 24)
+                if maxWidth and w > maxWidth then w = maxWidth + (padding or 24); call(text, "SetWidth", w) else call(text, "SetWidth", 0) end
+                if minWidth and w < minWidth then w = minWidth end
+                tabWidth = w + sides
+            end
+            call(part(tab, "Middle") or tab.middleTexture, "SetWidth", w)
+            call(part(tab, "MiddleDisabled"), "SetWidth", w)
+            call(tab, "SetWidth", tabWidth)
+            call(tab.HighlightTexture or part(tab, "HighlightTexture"), "SetWidth", tabWidth)
+            return
+        end
+        call(text, "SetWidth", absoluteTextSize or 0)
+        local sw = call(text, "GetStringWidth")
+        local textWidth = type(sw) == "number" and sw or 0
+        local w = textWidth + 20 + (padding or 0)
+        local sides = width(part(tab, "Left")) + width(part(tab, "Right"))
+        minWidth = minWidth or sides
+        if absoluteSize then
+            if absoluteSize < sides then w = sides else w = absoluteSize end
+            textWidth = w - 20 - (padding or 0)
+        elseif maxWidth and w > maxWidth then
+            w = maxWidth; textWidth = w - 20 - (padding or 0)
+        elseif minWidth and w < minWidth then
+            w = minWidth; textWidth = w - 20 - (padding or 0)
+        end
+        call(text, "SetWidth", textWidth)
+        call(tab, "SetWidth", w)
+    end
+
+    ---------------------------------------------------------------- Tooltip helpers
+    -- Blizzard_SharedXML/SharedTooltipTemplates.lua. Colors are the game's font colors, read when called (fallbacks: the game's values).
+    local function color(name, r, g, b)
+        return _G[name] or { GetRGB = function() return r, g, b end }
+    end
+    local function AddColoredLine(tooltip, text, c, wrap, leftOffset)
+        local r, g, b = c:GetRGB()
+        if wrap == nil then wrap = true end
+        tooltip:AddLine(text, r, g, b, wrap, leftOffset)
+    end
+    defs.GameTooltip_AddColoredLine = AddColoredLine
+    defs.GameTooltip_AddBlankLinesToTooltip = function(tooltip, n)
+        if n ~= nil then for _ = 1, n do tooltip:AddLine(" ") end end
+    end
+    defs.GameTooltip_AddBlankLineToTooltip = function(tooltip) defs.GameTooltip_AddBlankLinesToTooltip(tooltip, 1) end
+    defs.GameTooltip_SetTitle = function(tooltip, text, overrideColor, wrap)
+        tooltip:ClearLines()
+        AddColoredLine(tooltip, text, overrideColor or color("HIGHLIGHT_FONT_COLOR", 1, 1, 1), wrap)
+    end
+    defs.GameTooltip_AddNormalLine = function(t, text, wrap, off) AddColoredLine(t, text, color("NORMAL_FONT_COLOR", 1, 0.82, 0), wrap, off) end
+    defs.GameTooltip_AddHighlightLine = function(t, text, wrap, off) AddColoredLine(t, text, color("HIGHLIGHT_FONT_COLOR", 1, 1, 1), wrap, off) end
+    defs.GameTooltip_AddErrorLine = function(t, text, wrap, off) AddColoredLine(t, text, color("RED_FONT_COLOR", 1, 0.1, 0.1), wrap, off) end
+    defs.GameTooltip_AddInstructionLine = function(t, text, wrap, off) AddColoredLine(t, text, color("GREEN_FONT_COLOR", 0.1, 1, 0.1), wrap, off) end
+    defs.GameTooltip_AddDisabledLine = function(t, text, wrap, off) AddColoredLine(t, text, color("DISABLED_FONT_COLOR", 0.5, 0.5, 0.5), wrap, off) end
+    defs.GameTooltip_AddBodyLine = defs.GameTooltip_AddNormalLine
+    -- The OnLeave handler (the source is in FrameXML, not in the checkout): hides the shared tooltip.
+    defs.GameTooltip_Hide = function() call(_G.GameTooltip, "Hide") end
+
+    ---------------------------------------------------------------- UI panels
+    -- ShowUIPanel / HideUIPanel (UIParent.lua): no panel layout offline, just Show and Hide (unmeasured, chosen).
+    defs.ShowUIPanel = function(frame) if frame then frame:Show() end end
+    defs.HideUIPanel = function(frame) if frame then frame:Hide() end end
+
+    ---------------------------------------------------------------- Numbers, time, names
+    local function sep() return _G.LARGE_NUMBER_SEPERATOR or "," end
+    -- Wiki "API BreakUpLargeNumbers": groups the last two triples of the whole part ("1234,567,890"); under 1000 it keeps two decimals,
+    -- cut not rounded. Trailing zeros are dropped (unmeasured, chosen). Negative numbers are not supported by the game either.
+    defs.BreakUpLargeNumbers = function(n)
+        n = tonumber(n) or 0
+        if n < 1000 then
+            local cut = floor(n * 100) / 100
+            local s = string.format("%.2f", cut):gsub("0+$", ""):gsub("%.$", "")
+            return (s:gsub("%.", _G.DECIMAL_SEPERATOR or "."))
+        end
+        local s = string.format("%d", floor(n))
+        local out = s:sub(-3)
+        local rest = s:sub(1, -4)
+        if #rest > 0 then out = rest:sub(-3) .. sep() .. out; rest = rest:sub(1, -4) end
+        if #rest > 0 then out = rest .. sep() .. out end
+        return out
+    end
+    -- Blizzard_SharedXML/FormattingUtil.lua: every group of three gets the separator.
+    defs.FormatLargeNumber = function(amount)
+        amount = tostring(amount)
+        local len = amount:len()
+        local out = ""
+        for i = 4, len, 3 do out = sep() .. amount:sub(-(i - 1), -(i - 3)) .. out end
+        return amount:sub(1, (len % 3 == 0) and 3 or (len % 3)) .. out
+    end
+
+    -- Blizzard_SharedXML/TimeUtil.lua SecondsToTime (era and forever read the same). The game's format strings are used when the
+    -- client has them; else the enUS text. The |4singular:plural; escape is resolved here, as the game does when it draws text.
+    local function unit(name, fallback, n)
+        local s = (_G[name] or fallback):format(n)
+        return (s:gsub("|4([^:;]*):([^;]*);", function(one, many) return n == 1 and one or many end))
+    end
+    defs.SecondsToTime = function(seconds, noSeconds, notAbbreviated, maxCount, roundUp)
+        local DAY, HOUR, MIN = _G.SECONDS_PER_DAY or 86400, _G.SECONDS_PER_HOUR or 3600, _G.SECONDS_PER_MIN or 60
+        local delim = _G.TIME_UNIT_DELIMITER or " "
+        local time, count = "", 0
+        seconds = roundUp and ceil(seconds) or floor(seconds)
+        maxCount = maxCount or 2
+        local threshold = maxCount > 1 and 1.0 or 1.5 -- one term only: 1.5 min/hr/day before the next unit
+        local function step(size, abbr, abbrFallback, full, fullFallback)
+            local n = (count == maxCount and roundUp) and ceil(seconds / size) or floor(seconds / size)
+            if time ~= "" then time = time .. delim end
+            time = time .. (notAbbreviated and unit(full, fullFallback, n) or unit(abbr, abbrFallback, n))
+            seconds = seconds % size
+        end
+        if seconds >= DAY * threshold then
+            count = count + 1; step(DAY, "DAYS_ABBR", "%d |4Day:Days;", "D_DAYS", "%d |4Day:Days;")
+        end
+        if count < maxCount and seconds >= HOUR * threshold then
+            count = count + 1; step(HOUR, "HOURS_ABBR", "%d |4Hr:Hr;", "D_HOURS", "%d |4Hour:Hours;")
+        end
+        if count < maxCount and seconds >= MIN * threshold then
+            count = count + 1; step(MIN, "MINUTES_ABBR", "%d |4Min:Min;", "D_MINUTES", "%d |4Minute:Minutes;")
+        end
+        if count < maxCount and seconds > 0 and not noSeconds then
+            if time ~= "" then time = time .. delim end
+            time = time .. (notAbbreviated and unit("D_SECONDS", "%d |4Second:Seconds;", seconds) or unit("SECONDS_ABBR", "%d |4Sec:Sec;", seconds))
+        end
+        return time
+    end
+
+    -- Wiki "API Ambiguate" table. A name with no realm is on the player's realm. The guild is not known offline, so the
+    -- "other guild" column applies (unmeasured, chosen). mail and craftingorder keep the realm; a realm-less name gets the player's.
+    defs.Ambiguate = function(fullName, context)
+        local name, realm = fullName:match("^(.-)%-(.+)$")
+        if not name then name = fullName end
+        local mine
+        if _G.GetNormalizedRealmName then mine = _G.GetNormalizedRealmName() end
+        if mine == nil and _G.GetRealmName then mine = (_G.GetRealmName() or ""):gsub("[%s%-]", "") end
+        local same = realm == nil or realm == mine
+        if context == "short" then return name end
+        if context == "mail" or context == "craftingorder" then
+            realm = realm or mine
+            return realm and (name .. "-" .. realm) or name
+        end
+        if same then return name end
+        return name .. "-" .. realm
+    end
+
+    ---------------------------------------------------------------- Texture markup
+    -- Blizzard_SharedXMLBase/TextureUtil.lua (era and forever read the same): the |T and |A escapes a font string draws.
+    defs.CreateSimpleTextureMarkup = function(file, width, height, xOffset, yOffset)
+        return ("|T%s:%d:%d:%d:%d|t"):format(file, height or width, width, xOffset or 0, yOffset or 0)
+    end
+    defs.CreateTextureMarkup = function(file, fileWidth, fileHeight, width, height, left, right, top, bottom, xOffset, yOffset)
+        return ("|T%s:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d|t"):format(file, height, width, xOffset or 0, yOffset or 0, fileWidth, fileHeight,
+            left * fileWidth, right * fileWidth, top * fileHeight, bottom * fileHeight)
+    end
+    -- Any vertex color adds all three (a missing red or green is 0; a missing blue stays nil and fails the format, as in the game).
+    defs.CreateAtlasMarkup = function(atlasName, width, height, offsetX, offsetY, rVertexColor, gVertexColor, bVertexColor)
+        if rVertexColor or gVertexColor or bVertexColor then
+            return ("|A:%s:%d:%d:%d:%d:%d:%d:%d|a"):format(atlasName, height or 0, width or 0, offsetX or 0, offsetY or 0,
+                rVertexColor or 0, gVertexColor or 0, bVertexColor)
+        end
+        return ("|A:%s:%d:%d:%d:%d|a"):format(atlasName, height or 0, width or 0, offsetX or 0, offsetY or 0)
+    end
+
+    ---------------------------------------------------------------- PixelUtil
+    -- Blizzard_SharedXML/PixelUtil.lua (era and forever read the same). Sizes snap to whole screen pixels.
+    local PU = {}
+    -- 768 UI units tall over the physical height; a client with no GetPhysicalScreenSize is 1024x768 (unmeasured, chosen).
+    function PU.GetPixelToUIUnitFactor()
+        local height = 768
+        if _G.GetPhysicalScreenSize then
+            local _, h = _G.GetPhysicalScreenSize()
+            height = h
+        end
+        return 768.0 / height
+    end
+    function PU.GetNearestPixelSize(uiUnitSize, layoutScale, minPixels)
+        if uiUnitSize == 0 and (not minPixels or minPixels == 0) then return 0 end
+        local factor = PU.GetPixelToUIUnitFactor()
+        local numPixels = floor((uiUnitSize * layoutScale) / factor + 0.5) -- Round
+        if minPixels then
+            if uiUnitSize < 0.0 then
+                if numPixels > -minPixels then numPixels = -minPixels end
+            elseif numPixels < minPixels then
+                numPixels = minPixels
+            end
+        end
+        return numPixels * factor / layoutScale
+    end
+    function PU.ConvertPixelsToUI(desiredPixels, layoutScale) return PU.GetNearestPixelSize(desiredPixels, layoutScale) end
+    -- A region with no GetEffectiveScale is scale 1 (unmeasured, chosen).
+    local function scaleOf(region) return call(region, "GetEffectiveScale") or 1 end
+    function PU.SetWidth(region, width, minPixels) region:SetWidth(PU.GetNearestPixelSize(width, scaleOf(region), minPixels)) end
+    function PU.SetHeight(region, height, minPixels) region:SetHeight(PU.GetNearestPixelSize(height, scaleOf(region), minPixels)) end
+    function PU.SetSize(region, width, height, minWidthPixels, minHeightPixels)
+        PU.SetWidth(region, width, minWidthPixels)
+        PU.SetHeight(region, height, minHeightPixels)
+    end
+    function PU.SetPoint(region, point, relativeTo, relativePoint, offsetX, offsetY, minOffsetXPixels, minOffsetYPixels)
+        region:SetPoint(point, relativeTo, relativePoint, PU.GetNearestPixelSize(offsetX, scaleOf(region), minOffsetXPixels),
+            PU.GetNearestPixelSize(offsetY, scaleOf(region), minOffsetYPixels))
+    end
+    -- Not in the checkout: passes the value to SetValue unchanged (unmeasured, chosen).
+    function PU.SetStatusBarValue(statusBar, value) statusBar:SetValue(value) end
+    defs.PixelUtil = PU
+
+    ---------------------------------------------------------------- SecondsFormatter
+    -- Blizzard_SharedXML/TimeUtil.lua (era and forever read the same). Strings come from _G when the client has them, else enUS.
+    local SF = {
+        Abbreviation = { None = 1, Truncate = 2, OneLetter = 3 },
+        Interval = { Seconds = 1, Minutes = 2, Hours = 3, Days = 4 },
+    }
+    local SFC = { ZeroApproximationThreshold = 0, ConvertToLower = true, DontConvertToLower = false, RoundUpLastUnit = true,
+        DontRoundUpLastUnit = false, RoundUpIntervals = true, DontRoundUpIntervals = false }
+    -- per interval: seconds, then the _G names and enUS fallbacks of the none, truncated and one-letter strings
+    local UNITS = {
+        { 1, { "D_SECONDS", "%d |4Second:Seconds;" }, { "SECONDS_ABBR", "%d |4Sec:Sec;" }, { "SECOND_ONELETTER_ABBR", "%d s" } },
+        { 60, { "D_MINUTES", "%d |4Minute:Minutes;" }, { "MINUTES_ABBR", "%d |4Min:Min;" }, { "MINUTE_ONELETTER_ABBR", "%d m" } },
+        { 3600, { "D_HOURS", "%d |4Hour:Hours;" }, { "HOURS_ABBR", "%d |4Hr:Hr;" }, { "HOUR_ONELETTER_ABBR", "%d h" } },
+        { 86400, { "D_DAYS", "%d |4Day:Days;" }, { "DAYS_ABBR", "%d |4Day:Days;" }, { "DAY_ONELETTER_ABBR", "%d d" } },
+    }
+    local function describe(interval)
+        local u = UNITS[interval]
+        if not u then return nil end
+        local fmt = {}
+        for i = 1, 3 do fmt[i] = _G[u[i + 1][1]] or u[i + 1][2] end
+        return { seconds = u[1], formatString = fmt }
+    end
+    SF.IntervalDescription = {}
+    for i = 1, #UNITS do SF.IntervalDescription[i] = describe(i) end
+    -- The game draws |4one:many; by the number before it; text built here resolves it for the number it formats.
+    local function expand(text, n)
+        return (text:gsub("|4([^:;]*):([^;]*);", function(one, many) return n == 1 and one or many end))
+    end
+    local SFM = {}
+    function SFM:Init(approximationSeconds, defaultAbbreviation, roundUpLastUnit, convertToLower, roundUpIntervals)
+        self:SetApproximationSeconds(approximationSeconds or 0)
+        self:SetMinInterval(SF.Interval.Seconds)
+        self:SetDefaultAbbreviation(defaultAbbreviation or SF.Abbreviation.None)
+        self:SetCanRoundUpLastUnit(roundUpLastUnit or SFC.DontRoundUpLastUnit)
+        self:SetCanRoundUpIntervals(roundUpIntervals or SFC.DontRoundUpIntervals)
+        self:SetDesiredUnitCount(2)
+        self:SetStripIntervalWhitespace(false)
+        self:SetConvertToLower(convertToLower or false)
+    end
+    function SFM:SetStripIntervalWhitespace(strip) self.stripIntervalWhitespace = strip end
+    function SFM:GetStripIntervalWhitespace() return self.stripIntervalWhitespace end
+    function SFM:SetConvertToLower(v) self.convertToLower = v end
+    function SFM:GetMaxInterval() return #UNITS end
+    function SFM:GetIntervalDescription(interval) return describe(interval) end
+    function SFM:GetIntervalSeconds(interval) local d = describe(interval) return d and d.seconds or nil end
+    function SFM:CanApproximate(seconds) return seconds > 0 and seconds < self:GetApproximationSeconds() end
+    function SFM:SetDefaultAbbreviation(v) self.defaultAbbreviation = v end
+    function SFM:GetDefaultAbbreviation() return self.defaultAbbreviation end
+    function SFM:SetApproximationSeconds(v) self.approximationSeconds = v end
+    function SFM:GetApproximationSeconds() return self.approximationSeconds end
+    function SFM:SetCanRoundUpLastUnit(v) self.roundUpLastUnit = v end
+    function SFM:CanRoundUpLastUnit() return self.roundUpLastUnit end
+    function SFM:SetCanRoundUpIntervals(v) self.roundUpIntervals = v end
+    function SFM:CanRoundUpIntervals() return self.roundUpIntervals end
+    function SFM:SetDesiredUnitCount(v) self.unitCount = v end
+    function SFM:GetDesiredUnitCount() return self.unitCount end
+    function SFM:SetMinInterval(v) self.minInterval = v end
+    function SFM:GetMinInterval() return self.minInterval end
+    function SFM:GetFormatString(interval, abbreviation, convertToLower)
+        local text = describe(interval).formatString[abbreviation]
+        if convertToLower then text = text:lower() end
+        if (_G.TIME_UTIL_WHITE_SPACE_STRIPPABLE ~= false) and self:GetStripIntervalWhitespace() then text = text:gsub(" ", "") end
+        return text
+    end
+    function SFM:FormatZero(abbreviation, convertToLower)
+        local text = self:GetFormatString(self:GetMinInterval(0), abbreviation, convertToLower)
+        return expand(text, 0):format(0)
+    end
+    function SFM:FormatMillseconds(ms, abbreviation) return self:Format(ms / 1000, abbreviation) end
+    -- Format: the largest units first, up to the desired count; the last unit rounds up when asked; under the approximation
+    -- threshold it is "< 2 minutes". (The game's own text for "<" is LESS_THAN_OPERAND, enUS "< %s".)
+    function SFM:Format(seconds, abbreviation)
+        if seconds == nil then return "" end
+        seconds = ceil(seconds)
+        abbreviation = abbreviation or self:GetDefaultAbbreviation()
+        if seconds <= 0 then return self:FormatZero(abbreviation, self.convertToLower) end
+        local minInterval, maxInterval = self:GetMinInterval(seconds), self:GetMaxInterval()
+        if self:CanApproximate(seconds) then
+            local interval = math.max(minInterval, SF.Interval.Minutes)
+            while interval < maxInterval do
+                if seconds > self:GetIntervalSeconds(interval + 1) then interval = interval + 1 else break end
+            end
+            local n = ceil(seconds / self:GetIntervalSeconds(interval))
+            local unit = expand(self:GetFormatString(interval, abbreviation, self.convertToLower), n):format(n)
+            return (_G.LESS_THAN_OPERAND or "< %s"):format(unit)
+        end
+        local output, appended = "", 0
+        local desired = self:GetDesiredUnitCount(seconds)
+        local units = {}
+        for _, v in pairs(SF.Interval) do units[v] = 0 end
+        local current = maxInterval
+        while appended < desired and current >= minInterval do
+            local size = self:GetIntervalSeconds(current)
+            if seconds >= size then
+                appended = appended + 1
+                local quotient = seconds / size
+                if self:CanRoundUpLastUnit() and (minInterval == current or appended == desired) then
+                    units[current] = ceil(quotient)
+                else
+                    units[current] = floor(quotient)
+                end
+                seconds = math.fmod(seconds, size)
+            end
+            current = current - 1
+        end
+        if self:CanRoundUpIntervals() then -- 60 minutes become 1 hour, inside the shown band
+            for interval, value in ipairs(units) do
+                if value == self:GetIntervalSeconds(interval) then -- the source compares the count with the unit's seconds
+                    if interval + 1 <= maxInterval then
+                        units[interval + 1] = units[interval + 1] + 1
+                        units[interval] = 0
+                    end
+                end
+            end
+        end
+        for interval = #units, 1, -1 do
+            local value = units[interval]
+            if value > 0 then
+                if output ~= "" then output = output .. (_G.TIME_UNIT_DELIMITER or " ") end
+                output = output .. expand(self:GetFormatString(interval, abbreviation, self.convertToLower), value):format(value)
+            end
+        end
+        if output == "" then return self:FormatZero(abbreviation, self.convertToLower) end -- no acceptable form
+        return output
+    end
+    defs.SecondsFormatter, defs.SecondsFormatterConstants, defs.SecondsFormatterMixin = SF, SFC, SFM
+
+    return defs
+end

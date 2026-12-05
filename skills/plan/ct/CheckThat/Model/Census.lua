@@ -16,6 +16,12 @@ Census.FIELD_LEN = 500    -- a longer string member is left out
 Census.CHUNK = 400        -- packed entries in one saved string: the saved file stays far below Lua's limit of distinct constants
 -- Packed lists: "name" .. SEP .. "value" .. END for each entry. A value holding either byte is left out.
 Census.SEP, Census.END = "\31", "\30"
+-- Census rev 3 (#369): the functions whose no-argument answers depend only on the client build, so they are the same for every
+-- player of it: the kind of build. Nothing that depends on the machine (platform, screen), the region, the realm (game rules,
+-- seasons, level cap, server expansion), the account (its expansion level) or the character.
+Census.RETURNS = { "IsBetaBuild", "IsTestBuild", "IsPublicBuild", "GetClassicExpansionLevel", "IsUsingLegacyAuctionClient" }
+-- Lower-case tables the game makes that addons read (rtable: the restricted environment's table helpers).
+Census.LOWER_TABLES = { rtable = true }
 -- Lua's own tables the game provides, read for their member names (the game adds wipe, split, trim and the like).
 local LUA_LIBS = { string = true, table = true, math = true, bit = true, coroutine = true }
 
@@ -41,7 +47,7 @@ local function buildKey()
 end
 
 -- A table worth listing: an API namespace (C_*, Enum) or a named public table (MenuUtil). All start with a capital.
-local function wanted(name) return name:find("^%u") ~= nil end
+local function wanted(name) return name:find("^%u") ~= nil or Census.LOWER_TABLES[name] == true end
 
 local function identifier(k) return type(k) == "string" and k:find("^[%a_][%w_]*$") ~= nil end
 
@@ -100,12 +106,68 @@ local function abort(reason)
     return true
 end
 
+-- Rev 3 (#369): after the walk, one read for each call: the CVar names, then one CVar default, then the closed list of answers,
+-- the fonts and the quality colours. Returns false when nothing is left. A value holding private text is left out, as every
+-- census text is; a font path under Interface\AddOns is an addon's, not the game's, and is left out too.
+local function fixedStep()
+    local s = state
+    if not s.fixed then
+        s.fixed = { i = 0, names = env.CensusCVarNames and env.CensusCVarNames() or {}, nCVars = 0 }
+        s.cvars, s.cvarsBuf = {}, {}
+        return true
+    end
+    local fx = s.fixed
+    if fx.i < #fx.names then
+        fx.i = fx.i + 1
+        local name = fx.names[fx.i]
+        local v = env.CensusCVarDefault and env.CensusCVarDefault(name)
+        if type(v) == "string" and keepText(s, name, Census.FIELD_LEN) and keepText(s, v, Census.STRING_LEN) then
+            pack(s, "cvars", name, v); fx.nCVars = fx.nCVars + 1
+        end
+        return true
+    end
+    if fx.returns == nil then
+        local returns = env.CensusReturns and env.CensusReturns(Census.RETURNS) or {}
+        for name, rec in pairs(returns) do
+            for i = 1, rec.n or 0 do if type(rec[i]) == "string" and not keepText(s, rec[i], Census.FIELD_LEN) then returns[name] = nil end end
+        end
+        fx.returns = returns
+        return true
+    end
+    if fx.fonts == nil then
+        local fontNames = {}
+        for name, f in pairs(s.frames) do -- "Kind;keys" or "Kind,protected" (frameRecord)
+            local kind = type(f) == "string" and f:match("^([^;,]+)") or (type(f) == "table" and f.kind)
+            if kind == "Font" then fontNames[#fontNames + 1] = name end
+        end
+        local fonts = env.CensusFonts and env.CensusFonts(fontNames) or {}
+        for name, f in pairs(fonts) do
+            local path = type(f) == "table" and f[1]
+            if type(path) ~= "string" or not keepText(s, path, Census.FIELD_LEN) or path:lower():gsub("\\", "/"):find("^interface/addons/") then
+                fonts[name] = nil
+            end
+        end
+        fx.fonts = fonts
+        return true
+    end
+    if not fx.qualityRead then
+        fx.qualityRead = true
+        fx.quality = env.CensusQualityColors and env.CensusQualityColors() or nil
+        flush(s, "cvars")
+        return true
+    end
+    return false
+end
+
 local function finish()
     local s = state
     local nTables, nWidgets = 0, 0
     for _ in pairs(s.tables) do nTables = nTables + 1 end
     for _ in pairs(s.widgets) do nWidgets = nWidgets + 1 end
     flush(s, "strings"); flush(s, "templates")
+    -- Rev 3 (#369): the fixed values, read by fixedStep within the walk's budget.
+    local fx = s.fixed or {}
+    local returns, fonts, quality, nCVars = fx.returns or {}, fx.fonts or {}, fx.quality, fx.nCVars or 0
     local function some(t) return next(t) and t or nil end
     local nValues, nFields, nNested, nFrames = 0, 0, 0, 0
     for _ in pairs(s.values) do nValues = nValues + 1 end
@@ -119,13 +181,21 @@ local function finish()
         rev = 2, locale = env.GetLocale and env.GetLocale() or nil, values = some(s.values), strings = some(s.strings),
         keyed = some(s.keyed), fields = some(s.fields), nested = some(s.nested), insecureMembers = some(s.insecureMembers),
         proxies = s.proxies[1] and s.proxies or nil, frames = some(s.frames), scripts = some(s.scripts),
-        templates = s.templates[1] and s.templates or nil, skipped = s.skipped[1] and s.skipped or nil }
+        templates = s.templates[1] and s.templates or nil, skipped = s.skipped[1] and s.skipped or nil,
+        -- Added for offline level 8 (rev 3, #369): the answers of Census.RETURNS, CVar defaults (packed as strings are), fonts
+        -- and item quality colours.
+        returns = some(returns), cvars = s.cvars[1] and s.cvars or nil, fonts = some(fonts), qualityColors = quality and some(quality) or nil }
+    db.census.rev = 3
     state = nil
     local nEnums = 0
     for _ in pairs(s.enums) do nEnums = nEnums + 1 end
     log(("enums %d with %d values"):format(nEnums, s.nEnumValues))
     log(("values %d strings %d fields %d nested %d frames %d templates %d skipped %d"):format(nValues, s.nStrings, nFields, nNested,
         nFrames, s.nTemplates, #s.skipped))
+    local nReturns, nFonts = 0, 0
+    for _ in pairs(returns) do nReturns = nReturns + 1 end
+    for _ in pairs(fonts) do nFonts = nFonts + 1 end
+    log(("returns %d cvars %d fonts %d"):format(nReturns, nCVars, nFonts))
     log(("done %s %d globals %d tables %d widget types %d addon%s"):format(s.build, s.nGlobals, nTables, nWidgets, s.nAddon,
         s.unfiltered and " unfiltered" or ""))
     if s.onDone then s.onDone() end
@@ -313,7 +383,9 @@ function Census.Tick()
     if state.paused then state.paused = false; log("resumed") end
     local t0, n = env.Clock and env.Clock(), 0
     while true do
-        if not step() then return finish() end
+        if not state.walked then
+            if not step() and state then state.walked = true end -- the table walk is done: the fixed values come next
+        elseif not fixedStep() then return finish() end
         if not state then return end -- aborted
         if state.sync then
             if env.InCombatLockdown() then state = nil; return end

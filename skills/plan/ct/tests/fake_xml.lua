@@ -1,0 +1,173 @@
+-- Offline level 8 (#374): reads the UI XML of Blizzard's templates and of an addon. parse(text) gives the element tree;
+-- widgets(tree) gives each widget element as a definition the fake client builds a frame from:
+--   { type, name, parentKey, parentArray, inherits, virtual, intrinsic, parent, mixin = {..}, keyValues = { {key, value, type} },
+--     scripts = { {handler, body, func, method, inherit} }, children = { definitions }, font = {..} }
+-- Children are the elements under <Frames> and the textures and font strings under <Layers>. Layout (<Anchors>, <Size>) is
+-- not kept. Lua 5.1 only: the module runs in the fake client and in the maintainer tool.
+local M = {}
+
+local ENT = { lt = "<", gt = ">", amp = "&", quot = '"', apos = "'" }
+local function unescape(s)
+    return (s:gsub("&(#?x?%w+);", function(e)
+        if ENT[e] then return ENT[e] end
+        local n = e:match("^#x(%x+)$")
+        if n then return string.char(tonumber(n, 16) % 256) end
+        n = e:match("^#(%d+)$")
+        if n then return string.char(tonumber(n) % 256) end
+    end))
+end
+
+-- An element: { tag, attrs = {name = value}, children = {elements}, text }. Comments, the declaration and DOCTYPE are skipped;
+-- CDATA is text. Returns the root's children, or nil and an error.
+function M.parse(text)
+    local root = { tag = "#root", attrs = {}, children = {} }
+    local stack, pos, n = { root }, 1, #text
+    while pos <= n do
+        local lt = text:find("<", pos, true)
+        local top = stack[#stack]
+        if not lt then
+            local t = text:sub(pos)
+            if t:match("%S") then top.text = (top.text or "") .. unescape(t) end
+            break
+        end
+        if lt > pos then
+            local t = text:sub(pos, lt - 1)
+            if t:match("%S") then top.text = (top.text or "") .. unescape(t) end
+        end
+        if text:sub(lt, lt + 3) == "<!--" then
+            local e = text:find("-->", lt + 4, true)
+            pos = (e or n) + 3
+        elseif text:sub(lt, lt + 8) == "<![CDATA[" then
+            local e = text:find("]]>", lt + 9, true)
+            top.text = (top.text or "") .. text:sub(lt + 9, (e or n + 1) - 1)
+            pos = (e or n) + 3
+        elseif text:sub(lt, lt + 1) == "<?" or text:sub(lt, lt + 1) == "<!" then
+            local e = text:find(">", lt, true)
+            pos = (e or n) + 1
+        elseif text:sub(lt, lt + 1) == "</" then
+            local e = text:find(">", lt, true)
+            local tag = text:sub(lt + 2, (e or n) - 1):match("^%s*([%w_:%.%-]+)")
+            if #stack > 1 then
+                -- close up to the matching tag (a stray close tag is skipped)
+                for i = #stack, 2, -1 do
+                    if stack[i].tag == tag then for _ = #stack, i, -1 do stack[#stack] = nil end; break end
+                end
+            end
+            pos = (e or n) + 1
+        else
+            -- a start tag: attribute values may hold ">" inside quotes
+            local p, tag = lt + 1, nil
+            tag = text:match("^([%w_:%.%-]+)", p)
+            if not tag then pos = lt + 1
+            else
+                p = p + #tag
+                local el = { tag = tag, attrs = {}, children = {} }
+                local selfClose = false
+                while p <= n do
+                    local ws = text:match("^%s+", p)
+                    if ws then p = p + #ws end
+                    local c = text:sub(p, p)
+                    if c == ">" then p = p + 1; break end
+                    if text:sub(p, p + 1) == "/>" then selfClose = true; p = p + 2; break end
+                    local k = text:match("^([%w_:%.%-]+)", p)
+                    if not k then p = p + 1
+                    else
+                        p = p + #k
+                        local eq = text:match("^%s*=%s*", p)
+                        if eq then
+                            p = p + #eq
+                            local q = text:sub(p, p)
+                            if q == '"' or q == "'" then
+                                local e = text:find(q, p + 1, true) or n
+                                el.attrs[k] = unescape(text:sub(p + 1, e - 1))
+                                p = e + 1
+                            else
+                                local v = text:match("^[^%s>]+", p) or ""
+                                el.attrs[k] = unescape(v); p = p + #v
+                            end
+                        else el.attrs[k] = "true" end
+                    end
+                end
+                top.children[#top.children + 1] = el
+                if not selfClose then stack[#stack + 1] = el end
+                pos = p
+            end
+        end
+    end
+    return root.children
+end
+
+local WIDGETS = {}
+for w in ("Frame Button CheckButton EditBox ScrollFrame Slider StatusBar GameTooltip Cooldown ColorSelect MessageFrame "
+    .. "ScrollingMessageFrame SimpleHTML Model PlayerModel DressUpModel ModelScene Browser Minimap MovieFrame EventFrame "
+    .. "DropdownButton ItemButton ContainerFrameItemButton UnitButton WorldFrame CinematicModel TabardModel "
+    .. "Texture FontString MaskTexture Line Font FontFamily OffScreenFrame ArchaeologyDigSiteFrame QuestPOIFrame ScenarioPOIFrame"):gmatch("%S+") do
+    WIDGETS[w] = true
+end
+M.WIDGETS = WIDGETS
+local REGION = { Texture = true, FontString = true, MaskTexture = true, Line = true }
+
+local function list(s)
+    local out = {}
+    for v in tostring(s or ""):gmatch("[^,%s]+") do out[#out + 1] = v end
+    return out
+end
+local function bool(v) return v == "true" end
+
+-- A widget element (and its children) as a definition.
+local function widget(el)
+    local a = el.attrs
+    local d = { type = el.tag, name = a.name, parentKey = a.parentKey, parentArray = a.parentArray, inherits = a.inherits,
+        virtual = bool(a.virtual), intrinsic = bool(a.intrinsic), parent = a.parent, mixin = list(a.mixin),
+        secureMixin = list(a.secureMixin), keyValues = {}, scripts = {}, children = {}, hidden = bool(a.hidden),
+        text = a.text, id = a.id and tonumber(a.id) or nil }
+    for _, m in ipairs(d.secureMixin) do d.mixin[#d.mixin + 1] = m end
+    if el.tag == "Font" or el.tag == "FontString" then d.font = { font = a.font, height = a.height, outline = a.outline } end
+    for _, c in ipairs(el.children) do
+        if c.tag == "KeyValues" then
+            for _, kv in ipairs(c.children) do
+                if kv.tag == "KeyValue" then d.keyValues[#d.keyValues + 1] = { kv.attrs.key, kv.attrs.value, kv.attrs.type, kv.attrs.keyType } end
+            end
+        elseif c.tag == "Scripts" then
+            for _, s in ipairs(c.children) do
+                d.scripts[#d.scripts + 1] = { handler = s.tag, body = s.text, func = s.attrs["function"], method = s.attrs.method,
+                    inherit = s.attrs.inherit }
+            end
+        elseif c.tag == "Frames" then
+            for _, f in ipairs(c.children) do if WIDGETS[f.tag] then d.children[#d.children + 1] = widget(f) end end
+        elseif c.tag == "Layers" then
+            for _, layer in ipairs(c.children) do
+                for _, r in ipairs(layer.children) do if WIDGETS[r.tag] then d.children[#d.children + 1] = widget(r) end end
+            end
+        elseif REGION[c.tag] or (c.tag:match("Texture$") and WIDGETS[c.tag] == nil and c.attrs.parentKey) then
+            -- a button's NormalTexture, HighlightTexture and the like: a region under its own tag
+            local r = widget(c); r.type = "Texture"; r.parentKey = r.parentKey or c.tag
+            d.children[#d.children + 1] = r
+        elseif c.tag == "ButtonText" or c.tag == "NormalFont" then
+            local r = widget(c); r.type = "FontString"; r.parentKey = r.parentKey or (c.tag == "ButtonText" and "Text" or nil)
+            if c.tag == "ButtonText" then d.children[#d.children + 1] = r end
+        elseif WIDGETS[c.tag] and c.tag ~= "Font" then
+            d.children[#d.children + 1] = widget(c) -- a scroll child, a thumb texture
+        end
+    end
+    return d
+end
+
+-- The widget elements at the top of a file, in order, with the file's <Script> and <Include> elements between them:
+-- { kind = "widget", def } or { kind = "script", file = path or nil, body = text or nil } or { kind = "include", file }.
+function M.items(tree)
+    local out = {}
+    local function walk(children)
+        for _, el in ipairs(children) do
+            if el.tag == "Ui" or el.tag == "UI" then walk(el.children)
+            elseif el.tag == "Script" then out[#out + 1] = { kind = "script", file = el.attrs.file, body = el.text }
+            elseif el.tag == "Include" then out[#out + 1] = { kind = "include", file = el.attrs.file }
+            elseif WIDGETS[el.tag] then out[#out + 1] = { kind = "widget", def = widget(el) }
+            end
+        end
+    end
+    walk(tree)
+    return out
+end
+
+return M

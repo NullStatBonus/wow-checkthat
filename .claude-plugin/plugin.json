@@ -1,6 +1,6 @@
 {
   "name": "checkthat",
-  "version": "1.1.2+65cf4b4dd24e",
+  "version": "1.2.0+8ed96c33a2e2",
   "description": "Draft CheckThat test plans and read finished runs back against them.",
   "license": "MIT"
 }

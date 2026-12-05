@@ -1,0 +1,74 @@
+# CheckThat — Commands
+
+![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
+
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **Commands** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+
+---
+
+`/checkthat` is the long form of `/ct` and takes the same arguments.
+
+## Everyday commands
+
+| Command | What it does |
+| --- | --- |
+| `/ct` | Open or close the checklist card. |
+| `/ct settings [page]` | Open settings: `home`, `plans`, `appearance`, `advanced`, `about`, `profiles`. |
+| `/ct help [topic]` | Help for `appearance`, `diagnostics`, and `runs`. |
+| `/ct status [topic]` | Show the run status, the settings, or both. Topics: `run`, `settings`. |
+| `/ct get <key>`, `/ct set <key> <value>` | Read or change a card setting (see [Settings keys](#settings-keys-ct-get--ct-set) below). |
+| `/ct import` | Paste a plan string, or choose the built-in self-test or a recent plan. |
+| `/ct start <addon>` | Start a run for an imported plan. The addon name works in any letter case. |
+| `/ct end` | End the current run after confirmation. The card also has **End run** in its Menu. |
+| `/ct pass`, `/ct partial [note]`, `/ct fail [note]`, `/ct skip [note]` | Record the result of the current step. Partial means it mostly works. Point at a result button on the card to read what it means. |
+| `/ct undo` | Undo the last result. |
+| `/ct back`, `/ct next` | Move to the previous or next step. The card also has `<` and `>` buttons. |
+| `/ct export` | Show the results string. |
+| `/ct macro` | Create a macro for the current step. With **Keep the CT macro on the current step** on, the macro follows each step. |
+| `/ct categories` | List each category of the run with its state and its passed, failed, and open counts. |
+| `/ct tracker` | Open or close the Categories window. Click a row to add it, jump to its first open step, or rerun it; click `+` to list its steps. |
+| `/ct run <category or step id>` | Show the first open step of a category (adding it if not picked), or show one step. |
+| `/ct rerun <category or failed>` | Reopen the steps of a category, or every failed or unverified step with `failed`. Earlier attempts stay in the export. |
+| `/ct version` | Show the CheckThat version. During a run it also reports the `version` fact so a plan can check for a minimum version. |
+| `/ct reload` | Reload the interface so saved variables are written. |
+
+## Debug & bug-report commands
+
+| Command | What it does |
+| --- | --- |
+| `/ct debug on`, `/ct debug off` | Record or stop the debug log. |
+| `/ct log`, `/ct log clear` | Open the debug report in a copyable window. Clear the log after confirmation. |
+
+See [Reporting a problem](faq.md#reporting-a-problem) for step-by-step bug-report instructions.
+
+## Settings keys (`/ct get` & `/ct set`)
+
+| Key | Valid values | Default |
+| --- | --- | --- |
+| `card.scale` | Whole numbers `50`–`200` | `100` |
+| `card.background-opacity` | Whole numbers `0`–`100` | `90` |
+| `card.text-opacity` | Whole numbers `0`–`100` | `100` |
+| `card.locked` | `on` or `off` | `off` |
+| `card.sound` | `on` or `off` | `on` |
+
+Example:
+
+```text
+/ct set card.background-opacity 80
+```
+
+## Tester & developer commands
+
+The self-test and the tools use these commands. They work, but they are not stable: a later version may change or move them.
+
+| Command | What it does |
+| --- | --- |
+| `/ct macrorun <step id>` | First line of the CT macro (see `/ct macro`). Compares the id with the step on the card and logs `macro run` or `macro stale`. Records no result. |
+| `/ct selftest facts`, `/ct selftest error` | Report typed test facts, or raise a test error, for the self-test plan. |
+| `/ct fact` | Report a test fact during a run. Used by the self-test. |
+| `/ct sound <name>` | Play one result sound: `tick`, `chime-up`, `chime-down`, `attention`, or `finish`. Plays even with **Play result sounds** off. |
+| `/ct census` | Record what this game client provides (globals and their values, the game's text, API tables, enums, named frames, widget methods and scripts, templates) in saved variables for `ct census`. Refuses in combat and waits while you fight. |
+
+## Command-line (`ct`) tools
+
+For offline Lua testing, plan validation, and evidence harvesting commands (`ct test`, `ct offline`, `ct validate`, `ct collect`, `ct report`, and more), see [Which command proves what](tools-guide.md).

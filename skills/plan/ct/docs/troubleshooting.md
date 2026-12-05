@@ -11,6 +11,8 @@ Quick fixes for the most common CheckThat errors and warnings.
 | `Globals read as nil in this run` lists your saved variable | [Nil-read report lists a saved variable](#globals-read-as-nil-in-this-run-lists-your-saved-variable) |
 | Step stays `unverified` in WoW or in the report | [Steps stuck `unverified`](#steps-stuck-unverified) |
 | No **Run** button on a step card in WoW | [Missing Run button in WoW](#missing-run-button-on-a-step-card-in-wow) |
+| A game value is `nil` in a test; `answered nothing` lines | [A value from the game is nil](#a-value-from-the-game-is-nil-in-a-test) |
+| `warning: ... Lua 5.1 reads \M as the letter M` | [Escape warning](#an-addon-file-has-an-escape-warning) |
 | A test passes or fails differently after updating | [Test behaves differently at the newest level](#a-test-passes-or-fails-differently-at-the-newest-level) |
 | Addon version, CheckThat version, or plan digest warning | [Version-mismatch and stale-plan warnings](#version-mismatch-and-stale-plan-warnings) |
 | Warning that updates replace the `evidence` folder | [Installed-copy evidence folder warning](#installed-copy-evidence-folder-warning) |
@@ -140,9 +142,25 @@ Globals read as nil in this run (interface 11509):
 
 **Fix:** Leave combat, keep each step to four commands or fewer, and list your addon's prefixes in `commands:` in the plan. Call `CheckThat.Commands("MyAddon", { "/my" })` when your addon loads only when it registers its commands another way, or for CheckThat 1.0 ([Commands of the addon under test](authoring-plans.md#commands-of-the-addon-under-test)). In game, `/ct log` shows `plan commands offered: ...; not offered: ...`.
 
+## A value from the game is nil in a test
+
+**Symptom:** a test fails with `attempt to index a nil value` or `attempt to perform arithmetic on a nil value` on a value your addon read from the game.
+
+**Cause:** most client functions exist offline but answer nothing. The `answered nothing` lines after the run name each one your addon called.
+
+**Fix:** mock the function in the test, or record it in game: run `ct recordings --suggest` for the `/ctp record` lines ([Answered-nothing report](offline-and-recordings.md#answered-nothing-report)).
+
+## An addon file has an escape warning
+
+**Symptom:** `warning: <file>:<line>: Lua 5.1 reads \M as the letter M, LuaJIT rejects the file.`
+
+**Cause:** the string holds a backslash before a letter with no escape meaning, such as `"Interface\Icons\X"`. The game reads it as the letter and drops the backslash, so the path is probably wrong in game too.
+
+**Fix:** write `\\` (or `/`) where you meant a path separator. The file still loads offline, with the string the game makes.
+
 ## A test passes or fails differently at the newest level
 
-**Symptom:** after updating the tools, `ct test` or an offline block at `level: 7` behaves differently.
+**Symptom:** after updating the tools, `ct test` or an offline block at `level: 7` or `level: 8` behaves differently.
 
 **Cause:** level 7 answers as the game does ([What the fake client models](addon-tests.md#what-the-fake-client-models)):
 - A function inside a measured game table (`C_GameRules.IsGameRuleActive`, `Settings.*`) returns nothing until you mock it.
@@ -151,7 +169,13 @@ Globals read as nil in this run (interface 11509):
 - `debug` is nil in addon code.
 - `date()` reads the virtual clock in UTC.
 
-**Fix:** mock what your addon needs from the game, or keep an offline block at its older `level` until you update it ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
+Level 8 also changes:
+- Functions that answered nothing now have default answers (`UnitGUID("player")`, `GetCVar`, `C_AddOns.GetNumAddOns`, the Settings API), and frame methods answer their documented types. A test that expected `nil` from one of them sees the default.
+- A key that is no method of a widget reads `nil` instead of a function.
+- The addons your TOC names in `## Dependencies` load first and must be beside your addon folder; a required one that is missing fails the load.
+- Your XML frames are made, and their `OnLoad` runs.
+
+**Fix:** mock what your addon needs from the game, give `ct.test` the option `{ level = 7 }` for a test that needs the older answers, or keep an offline block at its older `level` until you update it ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
 
 ## Version-mismatch and stale-plan warnings
 

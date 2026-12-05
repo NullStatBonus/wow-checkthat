@@ -1,6 +1,6 @@
 # Test your addon's Lua
 
-`ct test` runs Lua unit tests for your addon in a fake WoW Classic client—without opening the game. You get each client's measured functions, enums, events, load order, saved variables, combat lockdown, dialogs, chat, tooltips, virtual clock, and the nil-read report. Each test gets a fresh load of your addon on every client your TOC files target.
+`ct test` runs Lua unit tests for your addon in a fake WoW Classic client—without opening the game. You get each client's measured functions, enums, events, load order, saved variables, combat lockdown, dialogs, chat, tooltips, virtual clock, the nil-read report, and a report of the game calls that answered nothing ([Answered-nothing report](offline-and-recordings.md#answered-nothing-report)). Each test gets a fresh load of your addon on every client your TOC files target.
 
 `ct test` needs LuaJIT (`ct doctor --tools` checks your setup; see [Set up the tools](setup.md)). For copy-pasteable patterns (Era vs. Forever API splits, async item loads, combat drivers, character switching, chat filters, and CTProbe recordings), see the [Testing cookbook](recipes.md).
 
@@ -101,7 +101,7 @@ Put test files in `<addon>/tests/` (or the folder you pass to `--tests`) named `
 
 ### Test options: saved variables, mocks, combat, and clients
 
-The optional second argument to `ct.test` accepts `savedVariables`, `mocks`, `clients`, `checkThat`, `uncachedItems`, `character`, and `perCharacter`:
+The optional second argument to `ct.test` accepts `savedVariables`, `mocks`, `clients`, `checkThat`, `uncachedItems`, `character`, `perCharacter`, and `level`:
 
 ```lua
 local ct = ...
@@ -159,6 +159,8 @@ ct.test("Forever uses C_Item.GetItemInfo", { clients = { "forever" } }, function
     ctx.ok(C_Item and C_Item.GetItemInfo, "C_Item.GetItemInfo exists")
 end)
 ```
+
+- **`level`** keeps a test at an older offline level (7 to the newest). `ct test` runs the newest level (8), whose default answers, dependencies and XML frames can change what a test sees; a test written for level 7 answers keeps `{ level = 7 }` until you update it ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
 
 ## Test your CheckThat integration
 
@@ -237,6 +239,7 @@ Exit codes:
 | `ctx.mock(api, answers)` | Replaces or adds a mock for `api` from the next call (for example `ctx.mock("GetMoney", { returns = { 990000 } })`). Accepts a single rule, a list of rules, or `{ recording = "..." }`. Keeps existing call counts and updates file-scope local captures; survives `ctx.reload()`. Raises for disallowed or missing client functions. |
 | `ctx.said()` | Lines added to chat so far, in order, with color codes kept: `print`, `DEFAULT_CHAT_FRAME:AddMessage`, and `CHAT_MSG_` events your message filters let through. Returns a copy. |
 | `ctx.slash(line)` | Runs a slash command (such as `ctx.slash("/hello  count")`) like the chat box: matches `SLASH_<NAME><n>` case-insensitively and passes the trimmed remainder (`"count"`) and `ChatFrame1EditBox` to the handler as addon code. Raises if no addon owns the command or the handler raises. |
+| `ctx.addonSent()` | Level 8: addon messages sent so far (`C_ChatInfo.SendAddonMessage` and its kin), each `{ prefix, message, chatType, target }`. Nothing is sent, so no `CHAT_MSG_ADDON` comes back. |
 | `ctx.sent()` | Recorded `SendChatMessage` and `C_ChatInfo.SendChatMessage` calls so far, each `{ message, chatType, language, target }`. Nothing is sent, so no chat event comes back. |
 | `ctx.modifier(key, down)` | Presses (`true`) or releases (`false`) `"shift"`, `"ctrl"`, or `"alt"`: updates `IsShiftKeyDown` etc., fires `MODIFIER_STATE_CHANGED` (`"LSHIFT"`, `1` or `0`), and updates state drivers in the same call. |
 | `ctx.eq(got, want, what)` | Raises `what: expected want, got got` when `got ~= want`. The error starts with your test file and line number. |
@@ -254,10 +257,10 @@ Exit codes:
 
 | Area | Modeled in `ct test` | Test in live WoW instead |
 | --- | --- | --- |
-| **Client APIs & data** | Per-client globals, `C_` namespaces, `Enum.*`, `SOUNDKIT`, `RAID_CLASS_COLORS`, `WOW_PROJECT_ID`, localized enUS strings, named frames, and Blizzard Lua helpers (`CopyTable`, `strsplit`, `strtrim`, `Mixin`, `GenerateClosure`, `CreateColor`, etc.). | Real server return values (unless recorded with CTProbe) and non-enUS localized strings. |
-| **TOC & Lua 5.1** | Real TOC load order, XML `<Script>`/`<Include>`, `C_AddOns.GetAddOnMetadata`/`IsAddOnLoaded`, hidden `io`/`os`/`debug`/`require`, and Lua 5.1 syntax scan. | XML `<Frame>` layout templates and inline `<Script>` bodies. |
+| **Client APIs & data** | Level 8 default answers: an idle character in Stormwind City (unit, group, map, screen), CVars, the Settings API, `C_AddOns`, addon messages, `C_EncodingUtil`, Blizzard's Lua helpers (`CallbackRegistryMixin`, pools, `CreateFont`, `CreateDataProvider`). Per-client globals, `C_` namespaces, `Enum.*`, `SOUNDKIT`, `RAID_CLASS_COLORS`, `WOW_PROJECT_ID`, localized enUS strings, named frames, and Blizzard Lua helpers (`CopyTable`, `strsplit`, `strtrim`, `Mixin`, `GenerateClosure`, `CreateColor`, etc.). | Real server return values (unless recorded with CTProbe) and non-enUS localized strings. |
+| **TOC & Lua 5.1** | Real TOC load order, XML `<Script>`/`<Include>`, `C_AddOns.GetAddOnMetadata`/`IsAddOnLoaded`, hidden `io`/`os`/`debug`/`require`, and Lua 5.1 syntax scan. Level 8: dependencies loaded first from sibling folders, TOC load conditions and variables, XML frames, virtual templates, inline handlers and `<Script>` bodies. | XML layout (`<Anchors>`, `<Size>`). |
 | **SavedVariables & reload** | Account and per-character SavedVariables, `/reload` lifecycle (`PLAYER_LEAVING_WORLD`, `ADDONS_UNLOADING`, `PLAYER_LOGOUT`, `PLAYER_ENTERING_WORLD`), and character switching (`perCharacter`). | Disk persistence across full client restarts. |
-| **Frames & events** | Real widget methods/getters, `RegisterEvent`/`RegisterUnitEvent`/`RegisterAllEvents`, `HookScript("OnEvent")`, `Click()`, per-client event existence & payload arity, and common templates (`BackdropTemplate`, `UIPanelButtonTemplate`, etc.). | On-screen rendering, pixel layout, fonts, and mouseover hit-testing. |
+| **Frames & events** | Real widget methods/getters (level 8: every documented method answers its type, one metatable per widget type), Blizzard's templates' children and mixins (level 8), `RegisterEvent`/`RegisterUnitEvent`/`RegisterAllEvents`, `HookScript("OnEvent")`, `Click()`, per-client event existence & payload arity, and common templates (`BackdropTemplate`, `UIPanelButtonTemplate`, etc.). | On-screen rendering, pixel layout, fonts, and mouseover hit-testing. |
 | **Clock & combat** | Virtual clock (`1/32` s frames), `C_Timer`, visible `OnUpdate`, `PLAYER_REGEN_DISABLED`/`ENABLED`, `InCombatLockdown()`, `SetAttribute`/`OnAttributeChanged`, and `[combat]`/`[mod]` state drivers. | Protected frame execution, `ADDON_ACTION_BLOCKED` taint paths, and `SecureHandlerWrapScript` restricted environments. |
 | **Dialogs & chat** | `StaticPopup_Show` (slots 1–4, buttons, editbox, timeouts, escape, exclusive/override), `ChatFrame1` default `CHAT_MSG_` routing, `ChatFrame_AddMessageEventFilter`, `ctx.slash`, `ctx.said`, and `ctx.sent`. | Blizzard built-in slash commands (`/s`, emotes), real chat server delivery, and class colors/timestamps in chat formatting. |
 | **Tooltips & item cache** | Named scanning tooltips (`TextLeftN`/`TextRightN`, colors, `NumLines`, `ClearLines`, `OnTooltipCleared`, `GetItem`), Era `OnTooltipSetItem` vs. Forever `TooltipDataProcessor`, and async item loading (`uncachedItems`, `GET_ITEM_INFO_RECEIVED`, `ITEM_DATA_LOAD_RESULT`, `Item:CreateFromItemID` / `ContinueOnItemLoad`). | Real item tooltip lines generated by the server/client for an item ID. |
@@ -286,5 +289,5 @@ Exit codes:
 - **`ctx.entry` ambiguity.** `ctx.entry` returns `nil` both when an entry is missing and when it returns nothing. Check the boolean return value of `CheckThat.Entry(...)` to confirm registration succeeded.
 - **Sandbox boundaries.** Your test function runs with Lua's standard libraries (`io`, `os`, `require`, etc.). Addon code invoked by `ctx.fire`, `ctx.advance`, `ctx.slash`, and `ctx.reload` runs in the restricted WoW environment without those libraries. A function you call directly from a test (such as `SlashCmdList["HELLOCT"]()`) runs with the test's libraries.
 - **Trust.** `ct test` executes your addon and test Lua with your user permissions. Only run it on code you trust.
-- **Stability.** `ct test`, `ct.API` (`1`), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
+- **Stability.** `ct test`, `ct.API` (`2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
 - **What unit tests do not replace.** Keep a short in-game plan ([Write a plan](authoring-plans.md)) for UI layout, protected buttons, combat interactions, and live server behavior.

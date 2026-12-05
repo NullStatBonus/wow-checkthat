@@ -27,7 +27,7 @@ The census takes several minutes on Forever and pauses in combat. The debug log 
 ```
 
 - `census` reads `CheckThat.lua` from SavedVariables (using the same search rules as `collect`) and writes `tests/manifests/<client>-<build>.json` (`era` for interface below `16000`, `forever` for `16000` and above). Each file stores only the newest census of its client. If no census is found, it exits `1`.
-- A manifest records `format`, `client`, `build`, `interface`, `date`, `addons`, `globals`, `tables`, `widgets`, `unavailable`, `truncated` (tables cut at 2000 members), and `unfiltered: true` if the client could not distinguish all game globals from addon globals. A census from 1.1.0 on adds `rev: 2`, `locale`, `values`, `strings` (unpacked), `enums`, `keyed`, `fields`, `nested`, `insecureMembers`, `proxies`, `frames` (`{kind, protected, keys}` or `{forbidden}`), `scripts`, `templates` (name to type) and `skipped` ([Client census](features.md#client-census)).
+- A manifest records `format`, `client`, `build`, `interface`, `date`, `addons`, `globals`, `tables`, `widgets`, `unavailable`, `truncated` (tables cut at 2000 members), and `unfiltered: true` if the client could not distinguish all game globals from addon globals. A census from 1.1.0 on adds `rev: 2`, `locale`, `values`, `strings` (unpacked), `enums`, `keyed`, `fields`, `nested`, `insecureMembers`, `proxies`, `frames` (`{kind, protected, keys}` or `{forbidden}`), `scripts`, `templates` (name to type) and `skipped` ([Client census](features.md#client-census)). A census from 1.2.0 on adds `rev: 3`, `returns` (name to the list of values), `cvars` (name to default), `fonts` (name to path, size, flags) and `qualityColors` ("0" to "8" to r, g, b, hex); the slice carries them as offline level 8's measured answers (`returns` as `{n, v}`, so a trailing nil is kept).
 - `--diff OLD NEW` prints `+` (added), `-` (removed), and `~ name: old -> new` (type changed) across globals, table members, and widget methods, and for a rev 2 manifest also values, strings, enum values, frame kinds and templates.
 - Raw manifests stay local (git-ignored) because they list loaded addons and addon globals. To update the committed fake-client surfaces in `tools/clients/<client>.json`:
 
@@ -59,6 +59,10 @@ The census takes several minutes on Forever and pauses in combat. The debug log 
 Addon authors can record their own calls with CTProbe and `-o` ([Record your own calls](offline-and-recordings.md#record-your-own-calls)). This section documents maintaining CheckThat's bundled `tools/recordings/<client>.json` files.
 
 In a CheckThat checkout, `.venv/bin/python tools/ct.py recordings --src <CTProbe.lua>` writes `tools/recordings/<client>.json` directly (determining `era` or `forever` from the recorded `GetBuildInfo()`). It strips character level, specialization, and unique IDs from item links, blanks auction bidder/seller fields, and drops calls that errored, took `nil` arguments, targeted `player`, returned functions or truncated tables (>32 keys or depth >3), or were recorded by type only. A test verifies no committed recording names a character or realm.
+
+### Harvesting game data (level 8)
+
+`/ctp harvest maps` and `/ctp harvest spells <first> <last>` (CTProbe v13, #373) record the map tree and spell names and icons. `ct.py recordings --src <CTProbe.lua>` writes `tools/recordings/<client>-maps.json` and `<client>-spells.json` (`format` 1; only names, types, parents, instances, world rectangles and icons). Run it once per client build and check the file sizes before a pull request. The session script is in [`tools/ctprobe/README.md`](../tools/ctprobe/README.md).
 
 ### Recording window scenes in game
 

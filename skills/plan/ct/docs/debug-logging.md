@@ -129,6 +129,7 @@ end
 - `event` is `"start"` or `"end"`. `info` is a table with `plan` (plan title), `digest`, `runId`, and for `"end"`, `reason` (`"ended"`, `"replaced"`, or `"deleted"`).
 - **Survives `/reload`.** A reload or logout never sends `"end"`; CheckThat sends `"start"` again after reload when your callback registers, so make your `"start"` handler safe to run twice.
 - **Check at login.** `CheckThat.ActiveRun("MyAddon")` returns the active plan title for the current character (or `nil`). Call it at login to clean up leftover test settings if a run ended while your addon was disabled.
+- **Give back exactly what the player had.** Put the player's settings aside once per run, with the run's `runId`, and give that copy back on every `"end"` and at login when no run is open or CheckThat is missing. Leave test settings alone that the player turned on by hand. Prove it with `ct test`, comparing the whole settings table: no plan step can see the end of its own run. The full rule is in the [integration contract](agent-integration.md#rules).
 - **Facts at end.** CheckThat closes the run before firing `"end"`, so `CheckThat.Report` called inside an `"end"` handler is ignored.
 
 ## Checklist for an addon author

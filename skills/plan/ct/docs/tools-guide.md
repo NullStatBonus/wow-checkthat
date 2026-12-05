@@ -21,6 +21,7 @@ CheckThat combines fast fake-client tests with real in-game plans and evidence r
 | Re-judge a plan's log and fact checks against a saved-variables fixture or collected run | `ct replay` | No (uses saved data) | Yes |
 | Find slash commands, settings, or spec requirements no plan or unit test covers | `ct coverage` | No (optional `--evidence`) | Only with `--harness` |
 | Capture real WoW API return values to replay as offline mocks | `/ctp record` + `ct recordings` | Yes (once to record) | No |
+| List the `/ctp record` lines for the calls your tests saw answer nothing | `ct recordings --suggest` | No | No |
 | Check Python, LuaJIT, and where `ct collect` looks for saved variables | `ct doctor --tools`, `ct doctor` | Only without `--tools` | No |
 
 ## Glossary
@@ -39,7 +40,7 @@ CheckThat combines fast fake-client tests with real in-game plans and evidence r
 - **Fact:** A named value your addon sends during a run with `CheckThat.Report("MyAddon", "key", value)`. A plan checks facts directly without parsing free-form log text.
 - **Entry:** A function your addon registers with `CheckThat.Entry("MyAddon", "name", fn)` so a plan step or an offline block can call it and check its return value.
 - **Offline block:** An optional `offline:` section in a plan YAML that loads your addon's TOC in the fake client, mocks WoW APIs, fires events, and checks return values with `ct offline`. `ct compile` removes it before sending the plan to WoW.
-- **Offline level:** A number (`1` to `7`) in `offline.level` that opts a plan into stricter fake-client checks. New plans use `level: 7` (real client API surfaces, load order, events, virtual clock, global taint, frames that answer as the game's do, and the client's measured game data). Older plans keep their existing level so updates do not break them.
+- **Offline level:** A number (`1` to `8`) in `offline.level` that opts a plan into stricter fake-client checks. New plans use `level: 8` (real client API surfaces, load order, events, virtual clock, global taint, frames that answer as the game's do, and the client's measured game data). Older plans keep their existing level so updates do not break them.
 - **Recording:** Real WoW API return values captured in game with CTProbe (`/ctp record`) and converted by `ct recordings` into JSON files that `ct test` and `ct offline` replay as mocks.
 - **Era vs Forever:** The two WoW Classic clients CheckThat models. **Classic Era** (`era`, `_classic_era_`, TOC interface `10000`–`15999`, `_Vanilla.toc` / `_Classic.toc`) and **WoW Forever** (`forever`, `_forever_`, TOC interface `16000`–`19999`, `_Camelot.toc`).
 
