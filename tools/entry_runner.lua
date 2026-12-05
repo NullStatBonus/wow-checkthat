@@ -161,21 +161,29 @@ end
 
 -- Loads every file a TOC lists (following its XML files, see H.tocFiles), with the addon's own (name, ns) arguments.
 -- The Lua 5.1 scanner (tools/lua51_check.lua) runs over every file first: LuaJIT accepts syntax the game rejects.
+-- An escape the game reads as a plain letter (\x, \M) is a warning, not a failure (#375): the file loads with the string
+-- Lua 5.1 makes of it (Lua51.fixText). Returns chunks, nil, warnings or false, err.
 local function compileToc(Lua51, H, path)
     local files, err = H.tocFiles(path)
     if not files then return false, err end
-    local found = {}
+    local found, warnings, fix = {}, {}, {}
     for _, file in ipairs(files) do
-        for _, m in ipairs(Lua51.check(file)) do found[#found + 1] = m end
+        for _, m in ipairs(Lua51.check(file)) do
+            if Lua51.isWarning(m) then warnings[#warnings + 1] = m; fix[file] = true else found[#found + 1] = m end
+        end
     end
     if #found > 0 then return false, table.concat(found, "; ") end
     local chunks = {}
     for _, file in ipairs(files) do
-        local chunk, lerr = loadfile(file)
+        local chunk, lerr
+        if fix[file] then
+            local f = assert(io.open(file, "rb")); local text = f:read("*a"); f:close()
+            chunk, lerr = loadstring(Lua51.fixText(text), "@" .. file)
+        else chunk, lerr = loadfile(file) end
         if not chunk then return false, lerr end
         chunks[#chunks + 1] = chunk
     end
-    return chunks
+    return chunks, nil, warnings
 end
 
 local function runChunks(chunks, name, ns)
@@ -418,7 +426,7 @@ function Runner.run(spec, opts)
     local hasBindings, ctBindings = false, false
     do local f = io.open(folder .. "/Bindings.xml"); if f then f:close(); hasBindings = true end end
     do local f = io.open(root .. "/CheckThat/Bindings.xml"); if f then f:close(); ctBindings = true end end -- for ct test's late CheckThat
-    local reports, results, nilSeen = {}, {}, {}
+    local reports, results, nilSeen, emptySeen = {}, {}, {}, {}
     local interface
     local cur = {} -- the current load: st, entries, saved mocks, counts, unhide, stopNil, facts, api, runEvents
     local loads = 0
@@ -543,6 +551,13 @@ function Runner.run(spec, opts)
                 if not (opts.checkThat and n == "CheckThat") then nilSeen[n] = true end -- ct test chose whether CheckThat is there
             end
             cur.stopNil = nil
+        end
+        if cur.stopEmpty then
+            for _, e in ipairs(cur.stopEmpty()) do
+                local seen = emptySeen[e.name]
+                if seen then seen.count = seen.count + e.count else emptySeen[e.name] = e end
+            end
+            cur.stopEmpty = nil
         end
         if cur.saved then restoreMocks(cur.saved); cur.saved = nil end
     end
@@ -722,6 +737,10 @@ function Runner.run(spec, opts)
             if td:sub(1, #folder + 1) == folder .. "/" then skip[#skip + 1] = "/" .. td:sub(#folder + 2):lower() .. "/" end
         end
         cur.stopNil = H.recordNilReads({ "@" .. folder .. "/" }, skip)
+        -- Calls that answered nothing (#372): the addon's libraries count too (a library's call fails the addon), test code does not.
+        local testSkip = {}
+        for i = 3, #skip do testSkip[#testSkip + 1] = skip[i] end
+        cur.stopEmpty = H.recordEmptyCalls(cur.st, { "@" .. folder .. "/" }, testSkip)
         cur.unhide = hideGlobals(hidden)
         local ns = {}
         cur.ns = ns -- a hook's ctx.ns: the namespace of this load
@@ -999,7 +1018,7 @@ function Runner.run(spec, opts)
         return r
     end
 
-    local chunks, loadErr
+    local chunks, loadErr, warnings
     reloadNow = function(mocks, counts, character)
         for _, ev in ipairs({ { "PLAYER_LEAVING_WORLD" }, { "ADDONS_UNLOADING", false }, { "PLAYER_LOGOUT" } }) do -- measured order
             local n, ferr = fire(unpack(ev, 1, #ev))
@@ -1047,7 +1066,7 @@ function Runner.run(spec, opts)
         loadErr = ("mock %s: the %s client has no such function"):format(absent, surface.client)
     else
         loadErr = loadHooks()
-        if not loadErr then chunks, loadErr = compileToc(Lua51, H, tocPath) end
+        if not loadErr then chunks, loadErr, warnings = compileToc(Lua51, H, tocPath) end
     end
     if not chunks then -- no load: the fake client is still built once, as before, for the caller's prepare
         cur = { st = client() }
@@ -1196,6 +1215,9 @@ function Runner.run(spec, opts)
     local nilReads = {}
     for n in pairs(nilSeen) do nilReads[#nilReads + 1] = n end
     table.sort(nilReads)
+    local emptyCalls = {}
+    for _, e in pairs(emptySeen) do emptyCalls[#emptyCalls + 1] = e end
+    table.sort(emptyCalls, function(a, b) return a.name < b.name end)
     local ok = true
     for _, r in ipairs(results) do if not r.ok then ok = false end end
     local want = 0
@@ -1203,7 +1225,7 @@ function Runner.run(spec, opts)
     local steps = 0
     for _, r in ipairs(results) do if r.step > 0 then steps = steps + 1 end end
     if chunks and steps ~= want then ok = false end
-    return { ok = ok, level = level, interface = interface, nilReads = nilReads, mocks = mockNames,
+    return { ok = ok, level = level, interface = interface, nilReads = nilReads, emptyCalls = emptyCalls, warnings = warnings or {}, mocks = mockNames,
         mockCalls = grouped and mockCalls or mockCalls[1] or {}, reports = reports, steps = results }, jns.Json
 end
 

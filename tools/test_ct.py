@@ -802,6 +802,33 @@ class ContributeRecordings(unittest.TestCase):
         self.assertEqual(sorted(part["calls"]), ["C_Container.GetContainerNumSlots(0)", "C_Item.GetItemInfo(6948)", "GetFlag(true, 5)"],
                          "an installed copy carries no recording to compare with, so every call the run fits is offered")
 
+class EmptyCalls(unittest.TestCase):
+    """#372: the "answered nothing" report and the /ctp record lines it suggests."""
+
+    def test_call_text_writes_lua_literals_or_marks_unknown_arguments(self):
+        self.assertEqual(ct.call_text({"name": "GetCVar", "args": ["minimapZoom"]}), 'GetCVar("minimapZoom")')
+        self.assertEqual(ct.call_text({"name": "C_Map.GetMapInfo", "args": [1415, True, 2.5]}), "C_Map.GetMapInfo(1415, true, 2.5)")
+        self.assertEqual(ct.call_text({"name": "IsInGroup", "args": {}}), "IsInGroup()", "an empty Lua table comes back as a dict: no arguments")
+        self.assertEqual(ct.call_text({"name": "UnitAura"}), "UnitAura(...)", "arguments that were not plain")
+
+    def test_merge_adds_counts_and_keeps_the_first_arguments(self):
+        got = ct.merge_empty_calls([{"name": "GetCVar", "count": 2, "args": ["a"]}], [{"name": "GetCVar", "count": 1, "args": ["b"]}, {"name": "A", "count": 1}])
+        self.assertEqual(got, [{"name": "A", "count": 1}, {"name": "GetCVar", "count": 3, "args": ["a"]}])
+
+    def test_report_lists_the_most_called_first_and_is_empty_without_calls(self):
+        self.assertEqual(ct.empty_call_report([]), "")
+        text = ct.empty_call_report([{"name": "A", "count": 1, "args": []}, {"name": "GetCVar", "count": 4, "args": ["x"]}])
+        self.assertIn("answered nothing: 2 game function(s)", text)
+        self.assertLess(text.index("GetCVar"), text.index("  A "))
+
+    def test_probe_lines_keep_what_ctprobe_records_and_say_why_the_rest_is_left_out(self):
+        lines, left = ct.probe_lines([{"name": "GetCVar", "count": 1, "args": ["minimapZoom"]}, {"name": "PlaySound", "count": 1, "args": [5]},
+                                      {"name": "UnitLevel", "count": 1, "args": ["player"]}, {"name": "C_Item.GetItemInfo", "count": 1},
+                                      {"name": "GetQuestReward", "count": 1, "args": [1]}])
+        self.assertEqual(lines, ['/ctp record GetCVar("minimapZoom")'])
+        self.assertEqual([n for n, _ in left], ["PlaySound", "UnitLevel", "C_Item.GetItemInfo", "GetQuestReward"])
+
+
 class AddonTests(unittest.TestCase):
     """ct test (#273): a developer's own tests/test_*.lua run in the fake client for each client the addon has a TOC for."""
 
@@ -827,6 +854,21 @@ class AddonTests(unittest.TestCase):
         for name, line in files.items():
             with open(os.path.join(a, name), "w") as f: f.write(line + "\n")
         return {k: (os.path.basename(v["toc"]), v["interface"], v["addon"]) for k, v in ct.addon_tocs(a).items()}
+
+    def test_ct_test_prints_escape_warnings_and_what_answered_nothing(self):
+        d = self.folder({"Extra.lua": 'local _, ns = ...\nns.p = "a\\Mb"\nns.z = GetCVar("minimapZoom")\n',
+                         "tests/test_extra.lua": 'local ct = ...\nct.test("p", function(ctx) ctx.eq(ctx.ns.p, "aMb", "p") end)\n'})
+        for toc in glob.glob(os.path.join(d, "*.toc")):
+            with open(toc, "a") as f: f.write("Extra.lua\n")
+        code, out, _ = self.run_test(d, "--name", "p")
+        self.assertEqual(code, 0, out)
+        self.assertIn("warning: ", out)
+        self.assertIn("Lua 5.1 reads \\M", out)
+        self.assertIn('first: GetCVar("minimapZoom")', out)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ct.main(["recordings", "--suggest", d, "--client", "era"]), 0)
+        self.assertIn('/ctp record GetCVar("minimapZoom")', buf.getvalue())
 
     def test_the_toc_for_each_client_comes_from_its_interface_and_a_suffix_wins(self):
         self.assertEqual(self.tocs({"MyAddon.toc": "## Interface: 11507, 16001", "MyAddon_Camelot.toc": "## Interface: 16001", "Other.txt": "## Interface: 11507"}),

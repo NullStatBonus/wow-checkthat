@@ -1888,6 +1888,8 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None):
     if info is not None:
         info["interface"] = res.get("interface")
         info["nilReads"] = list((res.get("nilReads") or {}).values()) if isinstance(res.get("nilReads"), dict) else list(res.get("nilReads") or [])
+        info["emptyCalls"] = as_list(res.get("emptyCalls"))
+        info["warnings"] = as_list(res.get("warnings"))
     items = []
     for s in res["steps"]:
         g = s.get("group")
@@ -1953,6 +1955,75 @@ def addon_tocs(folder):
 # A file that names ct.test (as a word: not subject.test) is a ct test file; any other test file is for another runner.
 CT_TEST_NAMED = re.compile(r"(?<![\w.])ct\.test\b")
 
+def as_list(v):
+    """A runner list: the Lua JSON encoder writes an empty table as {}, so an empty list can come back as a dict."""
+    return v if isinstance(v, list) else []
+
+
+def merge_empty_calls(old, new):
+    """Adds the counts of new to old ({name, count, args?} lists, #372); the first call's arguments stay."""
+    by = {e["name"]: dict(e) for e in old}
+    for e in new:
+        if e["name"] in by:
+            by[e["name"]]["count"] += e.get("count", 0)
+        else:
+            by[e["name"]] = dict(e)
+    return [by[n] for n in sorted(by)]
+
+
+def plain_args(e):
+    """The first call's arguments as a list, or None when they were not plain. An empty Lua table comes back as {}."""
+    args = e.get("args")
+    if isinstance(args, dict) and not args:
+        return []
+    return args if isinstance(args, list) else None
+
+
+def call_text(e):
+    """A call as Lua text from an emptyCalls entry: GetCVar("minimapZoom"), or the bare name when its arguments were not plain."""
+    args = plain_args(e)
+    if args is None:
+        return e["name"] + "(...)"
+    def lit(v):
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        if isinstance(v, (int, float)):
+            return str(int(v)) if float(v).is_integer() else repr(v)
+        return json.dumps(v)
+    return "%s(%s)" % (e["name"], ", ".join(lit(v) for v in args))
+
+
+def empty_call_report(calls):
+    """The advisory "answered nothing" list (#372): game functions the addon called that the fake client has no answer for."""
+    if not calls:
+        return ""
+    lines = ["answered nothing: %d game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):" % len(calls)]
+    for e in sorted(calls, key=lambda e: (-e.get("count", 0), e["name"])):
+        lines.append("  %-50s %4dx  first: %s" % (e["name"], e.get("count", 0), call_text(e)))
+    return "\n".join(lines) + "\n"
+
+
+# What CTProbe's /ctp record accepts (tools/ctprobe/CTProbe/CTProbe.lua QUERY and ACTS): the last part of the name reads as a query.
+PROBE_QUERY = re.compile(r"(?:^|\.)(?:Get|Is|Has|Can|Num|Unit)[A-Z]\w*$")
+PROBE_ACTS = {"GetQuestReward"}
+
+
+def probe_lines(calls):
+    """The /ctp record lines for the calls CTProbe can record (plain arguments, a query name, no player unit). Returns (lines, left out)."""
+    lines, left = [], []
+    for e in calls:
+        name = e["name"]
+        last = name.rsplit(".", 1)[-1]
+        if not PROBE_QUERY.search(name) or last in PROBE_ACTS:
+            left.append((name, "CTProbe records only read-only calls (Get, Is, Has, Can, Num or Unit names)")); continue
+        if plain_args(e) is None:
+            left.append((name, "its first call had arguments that are not plain numbers, text or booleans")); continue
+        if any(isinstance(v, str) and v.lower() in ("player", "pet") for v in plain_args(e)):
+            left.append((name, "it reads your own character, which recordings leave out: mock it")); continue
+        lines.append("/ctp record " + call_text(e))
+    return lines, left
+
+
 def addon_tests(folder, client=None, name=None, recordings=None, tests=None):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
@@ -1998,7 +2069,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None):
             return os.path.relpath(p, folder if p.startswith(folder + os.sep) else os.getcwd())
         except ValueError:
             return p
-    results, outputs, nil_reads, left = [], {}, {}, 0
+    results, outputs, nil_reads, left, empty, warned = [], {}, {}, 0, {}, {}
     with tempfile.TemporaryDirectory() as d:
         job, out = os.path.join(d, "job.json"), os.path.join(d, "result.json")
         for cl in ("era", "forever"):
@@ -2032,10 +2103,14 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None):
                     results.append({"client": cl, "file": rel, "name": t["name"], "ok": bool(t.get("ok")), "detail": t.get("detail") or ""})
                 left += res.get("leftOut") or 0
                 names.update(res.get("nilReads") or [])
+                empty[cl] = merge_empty_calls(empty.get(cl, []), as_list(res.get("emptyCalls")))
+                warned.setdefault(cl, [])
+                warned[cl] += [w for w in as_list(res.get("warnings")) if w not in warned[cl]]
                 interface = interface or res.get("interface")
             if interface:   # no test reached a load: no report to give
                 nil_reads[cl] = (interface, names)
-    return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "clients": [c for c in ("era", "forever") if c in tocs]}
+    return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "clients": [c for c in ("era", "forever") if c in tocs],
+            "emptyCalls": empty, "warnings": warned}
 
 
 FLAVOR = {"classic-era": "era", "forever-camelot": "forever"}
@@ -2645,7 +2720,34 @@ def cmd_contribute(client, rec, skipped):
     print("---8<---")
     return 0
 
+def cmd_suggest(a):
+    """ct recordings --suggest FOLDER (#372): run the addon's ct tests and print the /ctp record lines for what answered nothing."""
+    try:
+        got = addon_tests(a.suggest, None if a.client == "both" else a.client, None, None, a.tests)
+    except ValueError as e:
+        print("error:", e, file=sys.stderr); return 2
+    any_line = False
+    for cl in ("era", "forever"):
+        calls = got["emptyCalls"].get(cl)
+        if not calls:
+            continue
+        lines, left = probe_lines(calls)
+        print("%s: type these in game on %s, one at a time, then /reload and run ct recordings --src <CTProbe.lua> -o <folder> --merge:" % (cl, "Classic Era" if cl == "era" else "WoW Forever"))
+        for l in lines:
+            print("  " + l)
+        for n, why in left:
+            print("  left out %s: %s" % (n, why))
+        any_line = any_line or bool(lines)
+    if not any_line:
+        print("suggest: nothing to record: no call that answered nothing can be recorded with CTProbe")
+    return 0
+
+
 def cmd_recordings(a):
+    if getattr(a, "suggest", None):
+        return cmd_suggest(a)
+    if not a.src:
+        print("error: recordings needs --src (the CTProbe.lua file) or --suggest FOLDER", file=sys.stderr); return 2
     if not a.out and not a.contribute and not os.path.exists(os.path.join(ROOT, ".git")):   # an installed copy: an update replaces it, recordings and all
         print("error: these tools are an installed copy, which an update replaces: pass -o with a folder in your addon's repository "
               "(for example -o MyAddon/recordings) and name it in the plan's offline.recordings", file=sys.stderr)
@@ -4291,7 +4393,7 @@ def main(argv=None):
     p.add_argument("--all-shots", dest="all_shots", action="store_true", help="copy screenshots that matched no attempt to runs/<id>/unassigned-shots/ of the nearest run")
     p = sub.add_parser("setup", help="create the per-user Python environment with the tools' requirements (PyYAML, jsonschema) that the ct launcher and the skills use; needs Python 3 with venv and network access once")
     p = sub.add_parser("doctor", help="say where collect looks for saved variables, what it finds, the file times and the likely reason for a miss (reads folder listings only)"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder"); p.add_argument("--plan", help="look for the files collect --plan would copy"); p.add_argument("--tools", action="store_true", help="check only Python, its packages and LuaJIT (exit 0 when ready); saved variables are not read")
-    p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/authoring-plans.md, Record your own calls)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o")
+    p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/authoring-plans.md, Record your own calls)"); p.add_argument("--src", help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o"); p.add_argument("--suggest", metavar="FOLDER", help="run the addon's ct tests in FOLDER and print the /ctp record lines for the game calls that answered nothing (#372); writes no file"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="with --suggest: one client only"); p.add_argument("--tests", metavar="DIR", help="with --suggest: the addon's ct tests folder, as for ct test --tests")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
     p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships")
     p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
@@ -4423,7 +4525,7 @@ def main(argv=None):
     if a.cmd == "offline":
         plan = load_yaml(a.plan)
         clients = {"era": ["era"], "forever": ["forever"], "both": ["era", "forever"]}.get(getattr(a, "client", None), [None])
-        items, props, report = [], {}, ""
+        items, props, report, warnings, empty_report = [], {}, "", [], ""
         if len(clients) > 1 and a.build:
             print("error: --build names one build, and --client both runs two clients with different builds: run each client with --client era or forever", file=sys.stderr); return 2
         try:
@@ -4442,6 +4544,9 @@ def main(argv=None):
                     if info.get("interface"): props["interface"] = info["interface"]
                     if build: props["build"] = build
                 items += got; report += rep
+                warnings += [w for w in info.get("warnings") or [] if w not in warnings]
+                er = empty_call_report(info.get("emptyCalls") or [])
+                empty_report += ("%s: %s" % (cl, er)) if er and len(clients) > 1 else er
         except (ValueError, RuntimeError) as e:
             print("error:", e, file=sys.stderr); return 2
         bad = sum(i["result"] == "fail" for i in items)
@@ -4449,6 +4554,9 @@ def main(argv=None):
         if "level" not in plan["offline"]:
             print(OFFLINE_LEVEL_WARNING, file=sys.stderr)
         print(report, end="", file=sys.stderr)
+        for w in warnings:
+            print("warning: " + w, file=sys.stderr)
+        print(empty_report, end="", file=sys.stderr)
         xml = replay_junit(plan, items, props, report)
         if a.o:
             write_out(a.o, xml)
@@ -4480,6 +4588,11 @@ def main(argv=None):
                 interface, names = got["nilReads"][cl]
                 rep, _ = nil_read_report(interface, names, manifests)
                 print("%s: %s" % (cl, rep), end="")
+            for w in got["warnings"].get(cl, []):
+                print("%s: warning: %s" % (cl, w))
+            er = empty_call_report(got["emptyCalls"].get(cl, []))
+            if er:
+                print("%s: %s" % (cl, er), end="")
         if got["skipped"]:
             print("skipped %d file(s) that do not call ct.test: %s" % (len(got["skipped"]), ", ".join(got["skipped"][:5]) + (", ..." if len(got["skipped"]) > 5 else "")))
         bad = sum(not r["ok"] for r in res)

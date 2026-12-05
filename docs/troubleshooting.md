@@ -11,6 +11,8 @@ Quick fixes for the most common CheckThat errors and warnings.
 | `Globals read as nil in this run` lists your saved variable | [Nil-read report lists a saved variable](#globals-read-as-nil-in-this-run-lists-your-saved-variable) |
 | Step stays `unverified` in WoW or in the report | [Steps stuck `unverified`](#steps-stuck-unverified) |
 | No **Run** button on a step card in WoW | [Missing Run button in WoW](#missing-run-button-on-a-step-card-in-wow) |
+| A game value is `nil` in a test; `answered nothing` lines | [A value from the game is nil](#a-value-from-the-game-is-nil-in-a-test) |
+| `warning: ... Lua 5.1 reads \M as the letter M` | [Escape warning](#an-addon-file-has-an-escape-warning) |
 | A test passes or fails differently after updating | [Test behaves differently at the newest level](#a-test-passes-or-fails-differently-at-the-newest-level) |
 | Addon version, CheckThat version, or plan digest warning | [Version-mismatch and stale-plan warnings](#version-mismatch-and-stale-plan-warnings) |
 | Warning that updates replace the `evidence` folder | [Installed-copy evidence folder warning](#installed-copy-evidence-folder-warning) |
@@ -139,6 +141,22 @@ Globals read as nil in this run (interface 11509):
 - Your addon's slash prefix is missing from the plan's `commands:` list, or WoW could not confirm that your addon owns that slash command. A standard `SLASH_MYADDON1 = "/my"` registration is found on its own (CheckThat 1.1.0 and later).
 
 **Fix:** Leave combat, keep each step to four commands or fewer, and list your addon's prefixes in `commands:` in the plan. Call `CheckThat.Commands("MyAddon", { "/my" })` when your addon loads only when it registers its commands another way, or for CheckThat 1.0 ([Commands of the addon under test](authoring-plans.md#commands-of-the-addon-under-test)). In game, `/ct log` shows `plan commands offered: ...; not offered: ...`.
+
+## A value from the game is nil in a test
+
+**Symptom:** a test fails with `attempt to index a nil value` or `attempt to perform arithmetic on a nil value` on a value your addon read from the game.
+
+**Cause:** most client functions exist offline but answer nothing. The `answered nothing` lines after the run name each one your addon called.
+
+**Fix:** mock the function in the test, or record it in game: run `ct recordings --suggest` for the `/ctp record` lines ([Answered-nothing report](offline-and-recordings.md#answered-nothing-report)).
+
+## An addon file has an escape warning
+
+**Symptom:** `warning: <file>:<line>: Lua 5.1 reads \M as the letter M, LuaJIT rejects the file.`
+
+**Cause:** the string holds a backslash before a letter with no escape meaning, such as `"Interface\Icons\X"`. The game reads it as the letter and drops the backslash, so the path is probably wrong in game too.
+
+**Fix:** write `\\` (or `/`) where you meant a path separator. The file still loads offline, with the string the game makes.
 
 ## A test passes or fails differently at the newest level
 
