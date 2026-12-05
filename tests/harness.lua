@@ -1744,14 +1744,18 @@ end
 -- Records the calls to the client's stubs that answer nothing (H.applySurface) made by code under prefixes (sources
 -- "@<folder>/"), less the paths that contain an exclude. The returned function stops it and gives a list of
 -- { name, count, args } sorted by name; args are the first call's arguments when all are numbers, strings or booleans (at most 4).
+-- Level 9 (#385): a call that a typed default answered (tests/fake_typed.lua, st.onDefault) is recorded too, marked defaulted.
 function H.recordEmptyCalls(st, prefixes, excludes)
     local seen = {}
-    st.onEmpty = function(name, ...)
+    local hear
+    st.onEmpty = function(name, ...) return hear(name, false, ...) end
+    st.onDefault = function(name, ...) return hear(name, true, ...) end
+    hear = function(name, defaulted, ...)
         -- The first file frame above the stub decides: test code is skipped, anything else counts. A tail call (return GetCVar(x))
         -- leaves no frame for its caller in LuaJIT, so a runner frame there means the addon's caller was lost: it counts too.
         local src
-        for level = 3, 12 do -- 1 this function, 2 the stub, 3 its caller
-            local info = debug.getinfo(level, "S")
+        for level = 3, 12 do -- 1 hear, 2 onEmpty or onDefault, 3 the stub, 4 its caller (level + 1 below)
+            local info = debug.getinfo(level + 1, "S")
             if not info then break end
             if (info.source or ""):sub(1, 1) == "@" then src = info.source; break end
         end
@@ -1775,12 +1779,13 @@ function H.recordEmptyCalls(st, prefixes, excludes)
                 if (t == "number" and v == v and v ~= math.huge and v ~= -math.huge) or t == "string" or t == "boolean" then args[i] = v else plain = false end
             end
             if plain and n <= 4 then e.args = args end
+            if defaulted then e.defaulted = true end
             seen[name] = e
         end
         e.count = e.count + 1
     end
     return function()
-        st.onEmpty = nil
+        st.onEmpty, st.onDefault = nil, nil
         local list = {}
         for _, e in pairs(seen) do list[#list + 1] = e end
         table.sort(list, function(a, b) return a.name < b.name end)
@@ -2438,6 +2443,25 @@ function H.harvestData(client, dirs)
     return any and out or nil
 end
 
+-- Level 9 (#385): the documented return types of the client's functions (tools/clients/function-returns.json), read once.
+function H.functionReturns(client)
+    local cache = package.loaded["checkthat.functionReturns"]
+    if not cache then
+        cache = {}
+        local jns = {}
+        local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
+        local f = io.open(here .. "/../tools/clients/function-returns.json", "r")
+        if chunk and f then
+            chunk("CheckThat", jns)
+            local data = jns.Json.Decode(f:read("*a"))
+            cache = type(data) == "table" and data.clients or {}
+        end
+        if f then f:close() end
+        package.loaded["checkthat.functionReturns"] = cache
+    end
+    return cache[client]
+end
+
 -- Offline level 8 (#370, #371): installs tests/fake_defaults.lua and tests/fake_blizzard.lua. A def goes in only where the client has
 -- the name and level 7 left a stub that answers nothing (st.generated); a table def fills the members of the client's table.
 -- env: see tests/fake_defaults.lua. Returns the names installed.
@@ -2487,6 +2511,14 @@ function H.level8(st, env)
         end
     end
     for name, fn in pairs(measured) do put(name, fn, "census") end
+    -- Level 9 (#385): documented functions nothing above answers get their typed default (tests/fake_typed.lua).
+    if st.level9 then
+        local returns = H.functionReturns(env.client)
+        local typed = loadfile(here .. "/fake_typed.lua")
+        if typed and returns then
+            for _, path in ipairs(typed()(st, returns)) do st.installedFrom[path] = "fake_typed.lua"; installed[#installed + 1] = path end
+        end
+    end
     return installed
 end
 

@@ -1967,6 +1967,8 @@ def merge_empty_calls(old, new):
     for e in new:
         if e["name"] in by:
             by[e["name"]]["count"] += e.get("count", 0)
+            if e.get("defaulted"):
+                by[e["name"]]["defaulted"] = True
         else:
             by[e["name"]] = dict(e)
     return [by[n] for n in sorted(by)]
@@ -2000,7 +2002,9 @@ def empty_call_report(calls):
         return ""
     lines = ["answered nothing: %d game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):" % len(calls)]
     for e in sorted(calls, key=lambda e: (-e.get("count", 0), e["name"])):
-        lines.append("  %-50s %4dx  first: %s" % (e["name"], e.get("count", 0), call_text(e)))
+        # Level 9 (#385): a typed default answered it (0, false or ""), so the test may pass on a chosen value.
+        mark = "  (typed default)" if e.get("defaulted") else ""
+        lines.append("  %-50s %4dx  first: %s%s" % (e["name"], e.get("count", 0), call_text(e), mark))
     return "\n".join(lines) + "\n"
 
 
