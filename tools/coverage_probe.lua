@@ -10,10 +10,10 @@ local client, namesPath = arg[1], arg[2]
 local H = select(5, dofile("tests/harness.lua")())
 local surface = assert(H.clientSurface(client, "."))
 local addons = { { name = "CoverageProbe", fields = { title = "CoverageProbe", version = "1" }, state = function() return true, true end } }
-local st = H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, taint = true, addons = addons,
+local st = H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, taint = true, addons = addons, uiSource = H.uiSourceDir(client),
     clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
 local from = st.installedFrom or {}
-local SOURCE_CLASS = { ["fake_defaults.lua"] = "defaulted", ["fake_blizzard.lua"] = "modeled", ["fake_encoding.lua"] = "modeled", ["fake_typed.lua"] = "defaulted", ["fake_typed.lua (nothing)"] = "defaulted",
+local SOURCE_CLASS = { ["fake_defaults.lua"] = "defaulted", ["fake_blizzard.lua"] = "modeled", ["fake_encoding.lua"] = "modeled", ["fake_typed.lua"] = "defaulted", ["fake_typed.lua (nothing)"] = "defaulted", ["blizzard-ui"] = "modeled",
     census = "measured" }
 -- A source ending in "(nothing)" is a function the fake client answers with nothing on purpose; it counts as defaulted whatever its file.
 local function sourceClass(src)
@@ -33,7 +33,7 @@ local rec = recorded()
 local lookup
 local function fnClass(path)
     local src = from[path]
-    if src then return sourceClass(src) or "modeled", src end
+    if src then return sourceClass(src) or "modeled", src == "blizzard-ui" and "Blizzard UI Lua" or src end
     local stub = st.generated[path]
     if stub and lookup(path) == stub then
         if rec[path] then return "measured", "recordings" end
@@ -84,13 +84,15 @@ function classify.tables(name)
     if from[name] then return sourceClass(from[name]) or "modeled", from[name] end
     local v = rawget(_G, name)
     if type(v) ~= "table" then return v == nil and "missing" or "measured", "" end
-    local stubs, fns = 0, 0
+    local stubs, fns, real = 0, 0, 0
     for k, f in pairs(v) do
         if type(f) == "function" then
             fns = fns + 1
             if st.generated[name .. "." .. k] == f then stubs = stubs + 1 end
+            if from[name .. "." .. k] == "blizzard-ui" then real = real + 1 end
         end
     end
+    if real > 0 and stubs == 0 then return "modeled", "Blizzard UI Lua" end
     if fns > 0 and stubs == fns then return "stub", "census table, methods answer nothing" end
     if stubs > 0 then return "measured", "census table, some methods answer nothing" end
     return "measured", "census table"

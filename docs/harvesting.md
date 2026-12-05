@@ -95,6 +95,7 @@ Global keys: `e` exports the current view (Markdown, JSON, or JUnit; press `s` t
 - `CT_WOW` — WoW install folder (same as `--wow`)
 - `CT_WTF` — single `WTF` folder (same as `--src`)
 - `CT_SHOTS` — screenshots folder (same as `--shots`)
+- `CT_UI_SOURCE_ERA`, `CT_UI_SOURCE_FOREVER` — folders with a local copy of the Blizzard UI source for the offline fake client (optional; [offline and recordings](offline-and-recordings.md#run-blizzards-own-ui-lua-optional))
 
 ## Screenshots
 

@@ -1371,6 +1371,22 @@ def cmd_setup(prefix=None, venv=None, run=subprocess.run, env=None):
     return code
 
 
+UI_SOURCE_VARS = (("CT_UI_SOURCE_ERA", "era"), ("CT_UI_SOURCE_FOREVER", "forever"))
+
+def ui_source_lines(env=None):
+    """The optional Blizzard UI source of the offline fake client (CT_UI_SOURCE_ERA, CT_UI_SOURCE_FOREVER; docs/tools-guide.md): one line
+    for each variable that is set, saying whether the folder holds Interface/AddOns/Blizzard_SharedXMLBase. Nothing is printed when none is set."""
+    env = os.environ if env is None else env
+    lines = []
+    for var, client in UI_SOURCE_VARS:
+        path = env.get(var)
+        if not path:
+            continue
+        root = next((os.path.join(path, sub) for sub in ("Interface/AddOns", "AddOns", "")
+                     if os.path.isfile(os.path.join(path, sub, "Blizzard_SharedXMLBase", "Blizzard_SharedXMLBase.toc"))), None)
+        lines.append("  %s: %s%s" % (var, path, "" if root else " (no Blizzard_SharedXMLBase folder in it: the %s fake client ignores it)" % client))
+    return lines
+
 def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform=None, cwd=None):
     """The tools section of ct doctor: the tools version, the Python in use and its packages, and LuaJIT, each miss with its fix."""
     lines = ["tools: CheckThat %s at %s" % (tools_version() or "(unknown version)", ROOT), "  python: %s" % sys.executable]
@@ -1381,6 +1397,7 @@ def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform
         lines.append("  Python packages: PyYAML and jsonschema found")
     lj = which("luajit")
     lines.append("  luajit: %s" % lj if lj else "  luajit: not found. replay, replay-flow, offline, drift, test and coverage --harness need it. Install it with: %s" % luajit_hint(platform, which))
+    lines += ui_source_lines()
     lines += ["  warning: " + w for w in stamp_warnings(cwd)]
     return lines
 

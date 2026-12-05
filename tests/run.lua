@@ -21,7 +21,7 @@ end
 local failed, skipped, ran = {}, 0, 0
 for _, file in ipairs(files) do
     local arg2 = testName and (" '" .. testName:gsub("'", "'\\''") .. "'") or ""
-    local p = io.popen("luajit " .. file .. arg2 .. " 2>&1; echo EXIT:$?")
+    local p = io.popen("env -u CT_UI_SOURCE_ERA -u CT_UI_SOURCE_FOREVER luajit " .. file .. arg2 .. " 2>&1; echo EXIT:$?")
     local out = p:read("*a")
     p:close()
     local code = tonumber(out:match("EXIT:(%d+)%s*$"))
