@@ -621,6 +621,17 @@ local REAL8 = {
     GetRegions = function(self) return childrenOf(rawget(self, "_frames8"), self, true) end,
     GetNumChildren = function(self) return select("#", childrenOf(rawget(self, "_frames8"), self, false)) end,
     GetNumRegions = function(self) return select("#", childrenOf(rawget(self, "_frames8"), self, true)) end,
+    -- A font object or font string keeps its font; a census font object answers its measured font (#369).
+    SetFont = function(self, path, size, flags) ws(self).font = { path, size, flags or "" }; return true end,
+    GetFont = function(self)
+        local f = W[self] and W[self].font
+        if not f then
+            local fonts = rawget(self, "_frames8") and rawget(self, "_frames8").fonts
+            f = fonts and rawget(self, "name") and fonts[rawget(self, "name")]
+        end
+        if f then return f[1], f[2], f[3] end
+        return "Fonts\\FRIZQT__.TTF", 12, "" -- (unmeasured, chosen: the game's default font)
+    end,
     GetEffectiveScale = function(self)
         local s, f, seen = 1, self, {}
         while f and not seen[f] do seen[f] = true; s = s * (W[f] and W[f].scale or 1); f = W[f] and W[f].parent end
@@ -1462,7 +1473,9 @@ end
     if opts.addons then H.addons(opts.addons) end
     if st.level8 and surface then -- offline level 8: default answers and Blizzard's Lua helpers (#370, #371)
         st.installed = H.level8(st, { client = surface.client, st = st, addons = opts.addons, events = opts.events, profile = opts.profile,
-            cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs) })
+            cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs),
+            qualityColors = surface.qualityColors })
+        st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
     end
     if opts.taint then H.taint(st) end
     st.secure = {}
@@ -1785,6 +1798,8 @@ function H.clientSurface(client, root)
     -- beyond C_ (member types, fields one level down, number keys as "#n"), named frames, scripts and template names.
     s.game = {}
     for _, k in ipairs({ "values", "strings", "enums", "tables", "keyed", "fields", "nested", "frames", "scripts", "templateNames" }) do s.game[k] = m[k] end
+    -- Census rev 3 (#369): the measured fixed values offline level 8 answers with.
+    s.cvars, s.returns, s.fonts, s.qualityColors = m.cvars, m.returns, m.fonts, m.qualityColors
     s.widgetsByLower = {}
     for w, list in pairs(m.widgets) do s.widgets[w] = set(list); s.widgetsByLower[w:lower()] = s.widgets[w] end -- CreateFrame("frame") works
     -- Offline level 8 (#374): Blizzard's virtual templates (tools/templates_from_source.lua).
@@ -2342,6 +2357,12 @@ function H.level8(st, env)
             if type(f) == "table" and rawget(f, key) == nil then rawset(f, key, make); installed[#installed + 1] = path end
         end
     end
+    -- The census's measured answers (#369) win over the chosen ones: they go in after the modules below.
+    local measured = {}
+    for name, rec in pairs(st.surface and st.surface.returns or {}) do -- { n = count, v = values } (tools/client_slice.py)
+        local vals, n = rec.v or {}, rec.n or 0
+        measured[name] = function() return unpack(vals, 1, n) end
+    end
     for _, file in ipairs({ "fake_blizzard.lua", "fake_defaults.lua", "fake_encoding.lua" }) do
         local chunk = loadfile(here .. "/" .. file)
         if chunk then
@@ -2353,6 +2374,7 @@ function H.level8(st, env)
             for _, path in ipairs(names) do put(path, defs[path]) end
         end
     end
+    for name, fn in pairs(measured) do put(name, fn) end
     return installed
 end
 

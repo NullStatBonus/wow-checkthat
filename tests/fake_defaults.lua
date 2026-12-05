@@ -315,7 +315,11 @@ return function(env)
     d.SendAddonMessage = sendAddon
 
     -- Items: quality colours and class names, the same for every player.
-    local function qualityColor(q) local c = QUALITY[q]; if c then return c[1], c[2], c[3], c[4] end end
+    local measuredQuality = env.qualityColors -- the census's colours (#369), keyed "0" to "8"
+    local function qualityColor(q)
+        local c = measuredQuality and measuredQuality[tostring(q)] or QUALITY[q]
+        if c then return c[1], c[2], c[3], c[4] end
+    end
     d["C_Item.GetItemQualityColor"] = qualityColor
     d.GetItemQualityColor = qualityColor
     d["C_Item.GetItemClassInfo"] = function(id) return ITEM_CLASS[id] end

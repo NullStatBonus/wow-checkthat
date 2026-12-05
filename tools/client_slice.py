@@ -89,6 +89,10 @@ def game_data(manifest):
         "templateNames": {n: t for n, t in sorted((manifest.get("templates") or {}).items()) if not own(n)},
         "proxies": sorted(manifest.get("proxies") or []),
         "locale": manifest.get("locale"),
+        # rev 3 (#369): fixed client values for offline level 8
+        **({"returns": {k: {"n": len(v), "v": v} for k, v in sorted((manifest.get("returns") or {}).items())}, "cvars": dict(sorted((manifest.get("cvars") or {}).items())),
+            "fonts": {k: v for k, v in sorted((manifest.get("fonts") or {}).items()) if not own(k)},
+            "qualityColors": dict(sorted((manifest.get("qualityColors") or {}).items()))} if (manifest.get("rev") or 1) >= 3 else {}),
     }
 
 

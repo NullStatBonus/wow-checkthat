@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- New: **A census of fixed client values.** `/ct census` also records console variable defaults, fonts, item quality colours and the screen size. It also records some values that are the same for every player. It records no value that you set.
+- New: **Offline level 8 in the author tools.** Offline tests load an addon's dependencies and XML frames. The test client also answers as a character in Stormwind City.
+- New: **A list of the game calls that gave no answer.** `ct test` and `ct offline` name each game call that gave no answer. `ct recordings --suggest` gives the CTProbe lines that record them.
+- New: **Map and spell data from CTProbe.** `/ctp harvest` records the map tree and spell names. Offline tests use them.
+- Fixed: **Backslashes in addon text.** Before, an offline test stopped at a file that the game loads, such as one with "Interface\Icons". The test now loads the file and gives a warning.
+
 ## 1.1.2
 
 - Fixed: **Automatic steps with the card closed.** Before, an automatic step did not finish when you closed the card first. It now finishes.

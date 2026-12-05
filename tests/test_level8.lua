@@ -199,6 +199,24 @@ test("level 8: a Blizzard template gives its children and mixin values", functio
     end, FX .. "L8Xml/L8Xml_Camelot.toc"), "returned [true, table, OnScroll]")
 end)
 
+-- #369
+test("level 8: the census's measured answers, CVar defaults, fonts and quality colours win over the chosen ones", function()
+    local restore = H.snapshot()
+    T.finally(restore)
+    local surf = H.clientSurface("forever")
+    surf.returns = { GetPhysicalScreenSize = { n = 2, v = { 2560, 1440 } }, IsMacClient = { n = 1, v = { true } } }
+    surf.cvars = { minimapZoom = "2" }
+    surf.fonts = { GameFontNormal = { "Fonts\\ARIALN.TTF", 14, "" } }
+    surf.qualityColors = { ["3"] = { 0.1, 0.2, 0.3, "ff112233" } }
+    H.stubClient({ client = surf, widgets = true, gameData = true, level8 = true })
+    local w, h = GetPhysicalScreenSize()
+    T.eq(w, 2560); T.eq(h, 1440); T.eq(IsMacClient(), true)
+    T.eq(GetCVar("minimapZoom"), "2")
+    T.eq((GameFontNormal:GetFont()), "Fonts\\ARIALN.TTF")
+    T.eq(select(4, C_Item.GetItemQualityColor(3)), "ff112233")
+    T.eq(select(4, C_Item.GetItemQualityColor(4)), "ffa335ee", "a quality the census lacks keeps the built-in colour")
+end)
+
 -- #373
 test("level 8: harvested maps and spells from the addon's recordings folder answer C_Map and C_Spell", function()
     local d = ok(8, function()

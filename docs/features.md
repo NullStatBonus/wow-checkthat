@@ -347,7 +347,8 @@ It also records what the fake client of the author tools needs to answer as the 
 
 - the game's values and text: number and boolean globals, and string globals whose names start with a capital letter (in the game's language);
 - the values of each enum, and the numbers, booleans and short strings of each table, one level further down too (`RAID_CLASS_COLORS.WARRIOR`), with tables the game keeps behind a metatable (`SlashCmdList`) read through it;
-- each named frame's type, whether it is protected, and its child keys; the scripts each widget type has; and the XML template names. Nothing is created to read them.
+- each named frame's type, whether it is protected, and its child keys; the scripts each widget type has; and the XML template names. Nothing is created to read them;
+- the values that are the same for every player and that addons read at load (rev 3, for offline level 8): what a closed list of functions answers with no arguments (the platform, the build, the region, the screen size and scale, the level limits, the game mode), each console variable's default (never the value you set), each font object's font, the item quality colours, and the `rtable` helpers table.
 
 **Privacy.** Any value or name that holds your character, realm, guild or BattleTag name as a whole word is left out, and a member another addon replaced is kept apart from the game's. The census takes several minutes on Forever and pauses in combat. What each saved key holds is in [Maintain CheckThat](maintaining.md#client-census).
 
@@ -357,7 +358,7 @@ The walk takes small steps. Each step is one read of the game: a global name, a 
 
 The result goes to `CheckThatDB.global.census`, one census for each client (the newest, with its `build`, for example `1.15.9.70576`), only when the walk is complete. A run that stops early (reload, logout) stores nothing and leaves the older census as it was. A new complete census replaces it, whatever its build. A census saved in the older one-for-each-build shape is dropped when the addon loads.
 
-Debug log: `[census] enums <n> with <v> values` and `[census] values <n> strings <s> fields <f> nested <d> frames <r> templates <t> skipped <k>` come just before the done line. `[census] started <build>`, `[census] paused for combat` (once for each pause), `[census] resumed`, `[census] failed names unreadable` (the walk stopped and kept the older census) and `[census] done <build> <n> globals <m> tables <k> widget types <a> addon` (`<a>` counts the globals other addons defined; " unfiltered" follows when the client could not tell).
+Debug log: `[census] enums <n> with <v> values`, `[census] values <n> strings <s> fields <f> nested <d> frames <r> templates <t> skipped <k>` and `[census] returns <n> cvars <c> fonts <f>` come just before the done line. `[census] started <build>`, `[census] paused for combat` (once for each pause), `[census] resumed`, `[census] failed names unreadable` (the walk stopped and kept the older census) and `[census] done <build> <n> globals <m> tables <k> widget types <a> addon` (`<a>` counts the globals other addons defined; " unfiltered" follows when the client could not tell).
 
 ## Long titles
 

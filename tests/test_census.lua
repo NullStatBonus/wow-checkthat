@@ -223,7 +223,7 @@ test("rev 2: the values of number, boolean and upper-case string globals, withou
     local t = fake(full())
     ns.Census.Start(); t.pump()
     local c = t.db.census
-    T.eq(c.rev, 2); T.eq(c.locale, "enUS")
+    T.eq(c.rev, 3); T.eq(c.locale, "enUS")
     T.eq(c.values.WOW_PROJECT_ID, 2); T.eq(c.values.IS_ON, true)
     local s = unpackList(c.strings)
     T.eq(s.ERR_NOPE, "You cannot do that.")
@@ -235,6 +235,36 @@ test("rev 2: the values of number, boolean and upper-case string globals, withou
     T.eq(s.CUSTOM_TEXT, "a testers' custom", "a whole word only")
     T.eq(c.globals.Tester, nil, "a global named after the player is left out")
     T.ok(has(t.logged, "[census] values 2 strings 3 fields 3 nested 4 frames 2 templates 2 skipped 1"), table.concat(t.logged, " | "))
+end)
+
+test("rev 3: the fixed answers, CVar defaults, fonts and quality colours, without private text; rtable is listed", function()
+    local w = full()
+    w.globals.rtable = {}; w.tables.rtable = { pairs = "function" }
+    w.globals.GameFontNormal = {}; w.tables.GameFontNormal = {}; w.frames.GameFontNormal = true; w.frameInfo.GameFontNormal = { kind = "Font" }
+    local t = fake(w)
+    local asked
+    t.env.CensusReturns = function(names)
+        asked = names
+        return { IsMacClient = { n = 1, false }, GetPhysicalScreenSize = { n = 2, 2560, 1440 }, GetCurrentRegionName = { n = 1, "Tester's" } }
+    end
+    t.env.CensusCVarDefaults = function() return { minimapZoom = "0", ["Tester"] = "1" } end
+    local fontsAsked
+    t.env.CensusFonts = function(names) fontsAsked = names; return { GameFontNormal = { "Fonts\\FRIZQT__.TTF", 12, "" } } end
+    t.env.CensusQualityColors = function() return { [3] = { 0, 0.44, 0.87, "ff0070dd" } } end
+    ns.Census.Start(); t.pump()
+    local c = t.db.census
+    T.eq(c.rev, 3)
+    T.same(asked, ns.Census.RETURNS, "the closed list")
+    T.same(c.returns.GetPhysicalScreenSize, { n = 2, 2560, 1440 })
+    T.eq(c.returns.IsMacClient[1], false)
+    T.eq(c.returns.GetCurrentRegionName, nil, "an answer naming the player is left out")
+    local cv = unpackList(c.cvars)
+    T.eq(cv.minimapZoom, "0"); T.eq(cv.Tester, nil, "a CVar named after the player is left out")
+    T.same(c.fonts.GameFontNormal, { "Fonts\\FRIZQT__.TTF", 12, "" })
+    T.same(fontsAsked, { "GameFontNormal" }, "the font objects among the named frames")
+    T.same(c.qualityColors[3], { 0, 0.44, 0.87, "ff0070dd" })
+    T.ok(c.tables.rtable and c.tables.rtable.pairs == "function", "a lower-case table the game makes")
+    T.ok(has(t.logged, "[census] returns 2 cvars 1 fonts 1"), table.concat(t.logged, " | "))
 end)
 
 test("rev 2: fields, number keys, a second level, proxies, replaced members and Lua's tables", function()

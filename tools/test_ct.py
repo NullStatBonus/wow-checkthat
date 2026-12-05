@@ -3309,6 +3309,26 @@ class Census(unittest.TestCase):
         with open(out.strip()) as fh: m1 = json.load(fh)
         self.assertFalse({"rev", "values", "strings", "frames"} & set(m1))
 
+    def test_rev3_keys_are_decoded_and_the_slice_carries_them(self):
+        # #369: fixed client values for offline level 8
+        rev3 = ('["rev"] = 3, ["returns"] = {["GetPhysicalScreenSize"] = {["n"] = 2, 2560, 1440}, ["IsMacClient"] = {["n"] = 1, false}}, '
+                '["cvars"] = {"minimapZoom\\0310\\030rotateMinimap\\0310\\030"}, ["fonts"] = {["GameFontNormal"] = {"Fonts\\\\F.TTF", 12, ""}}, '
+                '["qualityColors"] = {[0] = {0.62, 0.62, 0.62, "ff9d9d9d"}, [3] = {0, 0.44, 0.87, "ff0070dd"}}, ')
+        d = self.tree(self.BODY.replace('["unavailable"] = {}', rev3 + '["unavailable"] = {}'))
+        code, out, _ = self.run_census(self.args(d))
+        with open(out.strip()) as fh: m = json.load(fh)
+        self.assertEqual(m["rev"], 3)
+        self.assertEqual(m["returns"], {"GetPhysicalScreenSize": [2560, 1440], "IsMacClient": [False]})
+        self.assertEqual(m["cvars"], {"minimapZoom": "0", "rotateMinimap": "0"})
+        self.assertEqual(m["fonts"], {"GameFontNormal": ["Fonts\\F.TTF", 12, ""]})
+        self.assertEqual(m["qualityColors"]["3"], [0, 0.44, 0.87, "ff0070dd"])
+        self.assertEqual(m["qualityColors"]["0"], [0.62, 0.62, 0.62, "ff9d9d9d"])
+        import client_slice
+        g = client_slice.game_data(dict(m, rev=3))
+        self.assertEqual(g["returns"]["GetPhysicalScreenSize"], {"n": 2, "v": [2560, 1440]}, "a count keeps trailing nils")
+        self.assertEqual((g["cvars"], g["fonts"]["GameFontNormal"][1]), ({"minimapZoom": "0", "rotateMinimap": "0"}, 12))
+        self.assertNotIn("returns", client_slice.game_data(dict(m, rev=2)), "a rev 2 census has no rev 3 keys")
+
     def test_diff_compares_rev2_values(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
         def write(name, m):
