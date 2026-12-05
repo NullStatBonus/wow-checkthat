@@ -911,7 +911,8 @@ class AddonTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_ct_test_prints_escape_warnings_and_what_answered_nothing(self):
         d = self.folder({"Extra.lua": 'local _, ns = ...\nns.p = "a\\Mb"\nns.z = C_Item.GetItemNameByID(6948)\n',
-                         "tests/test_extra.lua": 'local ct = ...\nct.test("p", function(ctx) ctx.eq(ctx.ns.p, "aMb", "p") end)\n'})
+                         # Level 8: GetItemNameByID answers nothing there; level 9 models it (#407).
+                         "tests/test_extra.lua": 'local ct = ...\nct.test("p", { level = 8 }, function(ctx) ctx.eq(ctx.ns.p, "aMb", "p") end)\n'})
         for toc in glob.glob(os.path.join(d, "*.toc")):
             with open(toc, "a") as f: f.write("Extra.lua\n")
         code, out, _ = self.run_test(d, "--name", "p")
