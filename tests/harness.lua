@@ -2788,6 +2788,9 @@ end
 H.DEFAULT_BUDGET = 100000000
 local CALL_COST, COUNT_STEP = 20, 100
 local budgetActive = false
+-- Level 9 (#400): the runner's own work for a load-on-demand addon (reading the TOC, the Lua 5.1 scan, compiling) is not the
+-- script's: while this is set the hook counts nothing. The addon's files run counted.
+H.budgetPaused = false
 -- Read now: the offline runner hides jit (and may hide debug) from addon code, and a budgeted call can start while they are hidden.
 -- Without jit.off a compiled loop never reaches the hook.
 local debug, jit = debug, rawget(_G, "jit")
@@ -2804,6 +2807,7 @@ function H.budgeted(budget, fn, ...)
     -- It never raises in this file's own code or in a C function, so it cannot fire after fn returns, while the hook is
     -- being taken off: the error always lands inside the script.
     debug.sethook(function(ev)
+        if H.budgetPaused then return end
         spent = spent + (ev == "count" and COUNT_STEP or CALL_COST)
         if spent > budget then
             local where = debug.getinfo(2, "S")

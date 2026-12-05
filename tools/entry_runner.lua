@@ -1144,7 +1144,9 @@ function Runner.run(spec, opts)
         end
         local hid = not lent
         if hid then cur.unhide() end
+        H.budgetPaused = true
         local pok, reason, why = pcall(prepare)
+        H.budgetPaused = false
         if hid then cur.unhide = hideGlobals(hidden) end
         if not pok then warn(("the load-on-demand addon %s does not load: %s"):format(n, tostring(reason))); return false, "CORRUPT" end
         if reason then
