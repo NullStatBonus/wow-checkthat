@@ -3146,6 +3146,10 @@ function H.level8(st, env)
         for k, v in pairs(rec.v or {}) do local i = tonumber(k); if i then vals[i] = v end end
         measured[name] = function() return unpack(vals, 1, n) end
     end
+    -- Level 9: a call the fake defaults answer with nothing on purpose reaches the answered-nothing report (st.onDefault, set while a
+    -- run records) and is sourced "<file> (nothing)", which the coverage report counts apart.
+    env.onDefault = function(path, ...) local on = st.onDefault; if on then return on(path, ...) end end
+    env.nothingNames = {}
     for _, file in ipairs({ "fake_blizzard.lua", "fake_defaults.lua", "fake_encoding.lua" }) do
         local chunk = loadfile(here .. "/" .. file)
         if chunk then
@@ -3154,7 +3158,7 @@ function H.level8(st, env)
             local names = {}
             for path in pairs(defs) do names[#names + 1] = path end
             table.sort(names) -- a table before its members
-            for _, path in ipairs(names) do put(path, defs[path], file) end
+            for _, path in ipairs(names) do put(path, defs[path], (file == "fake_defaults.lua" and env.nothingNames[path] ~= nil and env.nothingNames[path] == defs[path]) and file .. " (nothing)" or file) end
         end
     end
     for name, fn in pairs(measured) do

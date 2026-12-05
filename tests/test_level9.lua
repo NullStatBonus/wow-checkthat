@@ -1727,4 +1727,26 @@ test("fix/l9-last: UnitNameUnmodified answers a non-nil realm cstring at level 9
     T.eq(ok(8, function() local n, r = UnitNameUnmodified("player"); return n, r end), "returned [Tester, nil]")
 end)
 -- === end of fix/l9-last ===
+-- fix/review-defs: a function answered with nothing (or an empty list) on purpose reaches the answered-nothing report, marked defaulted
+test("level 9: fake_defaults answers of nothing and of an empty list are in the answered-nothing report, marked defaulted", function()
+    -- a tail call, as the existing typed-default test makes it: the report counts the runner frame as the caller
+    local function reported(name, f, expect)
+        local d, r = ok(9, f, FOREVER)
+        T.ok(d:match(expect), d)
+        local found
+        for _, e in ipairs(r.emptyCalls or {}) do if e.name == name then found = e end end
+        T.ok(found and found.defaulted, name)
+    end
+    reported("C_TooltipInfo.GetUnit", function() return C_TooltipInfo.GetUnit("player") end, "^returned %[%]$")
+    reported("C_NamePlate.GetNamePlates", function() return C_NamePlate.GetNamePlates() end, "^returned %[table")
+end)
+
+test("level 9: H.level8 sources a fake_defaults nothing answer as '(nothing)' and a real answer plainly", function()
+    local st = H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
+        clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
+    T.eq(st.installedFrom["C_TooltipInfo.GetUnit"], "fake_defaults.lua (nothing)")
+    T.eq(st.installedFrom["C_NamePlate.GetNamePlates"], "fake_defaults.lua (nothing)")
+    T.eq(st.installedFrom["GetPlayerFacing"], "fake_defaults.lua")
+end)
+
 finish()

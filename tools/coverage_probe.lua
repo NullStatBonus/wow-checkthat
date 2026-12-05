@@ -15,6 +15,11 @@ local st = H.stubClient({ client = surface, widgets = true, gameData = true, lev
 local from = st.installedFrom or {}
 local SOURCE_CLASS = { ["fake_defaults.lua"] = "defaulted", ["fake_blizzard.lua"] = "modeled", ["fake_encoding.lua"] = "modeled", ["fake_typed.lua"] = "defaulted", ["fake_typed.lua (nothing)"] = "defaulted",
     census = "measured" }
+-- A source ending in "(nothing)" is a function the fake client answers with nothing on purpose; it counts as defaulted whatever its file.
+local function sourceClass(src)
+    if type(src) == "string" and src:sub(-9) == "(nothing)" then return "defaulted" end
+    return SOURCE_CLASS[src]
+end
 local function recorded()
     local f = io.open("tools/recordings/" .. client .. ".json", "r")
     if not f then return {} end
@@ -28,7 +33,7 @@ local rec = recorded()
 local lookup
 local function fnClass(path)
     local src = from[path]
-    if src then return SOURCE_CLASS[src] or "modeled", src end
+    if src then return sourceClass(src) or "modeled", src end
     local stub = st.generated[path]
     if stub and lookup(path) == stub then
         if rec[path] then return "measured", "recordings" end
@@ -66,7 +71,7 @@ function classify.widgetMethods(name) return H.memberClass(st.frames, name), "wi
 function classify.frames(name)
     local raw = rawget(_G, name)
     if raw ~= nil then
-        if from[name] then return SOURCE_CLASS[from[name]] or "modeled", from[name] end
+        if from[name] then return sourceClass(from[name]) or "modeled", from[name] end
         return "modeled", "harness"
     end
     if lookup(name) ~= nil then return "measured", "census frame" end
@@ -76,7 +81,7 @@ end
 local MODELED_TABLES = { SlashCmdList = true, StaticPopupDialogs = true, UISpecialFrames = true }
 function classify.tables(name)
     if MODELED_TABLES[name] then return "modeled", "harness" end
-    if from[name] then return SOURCE_CLASS[from[name]] or "modeled", from[name] end
+    if from[name] then return sourceClass(from[name]) or "modeled", from[name] end
     local v = rawget(_G, name)
     if type(v) ~= "table" then return v == nil and "missing" or "measured", "" end
     local stubs, fns = 0, 0

@@ -325,4 +325,28 @@ test("level 8: without harvested data the built-in map tree answers and a spell 
     T.eq(d["C_Spell.GetSpellName"](133), nil)
 end)
 
+-- Review (fix/review-defs): what level 9 added to the pool collection, the ScrollBox mixins, ScrollUtil and the Settings category stays
+-- out of level 8, which answers as on main.
+test("level 8 keeps main's answers: no pool collection extras, ScrollBox mixin answers or ScrollUtil behavior", function()
+    local function f()
+        local c = CreateFramePoolCollection()
+        local box = {}
+        ScrollUtil.InitScrollBoxWithScrollBar(box, {}, { tag = "view" })
+        local behavior = ScrollUtil.AddSelectionBehavior(box)
+        return type(c.CreatePool), type(c.HasPool), type(c.ReleaseAllByTemplate), type(c.EnumerateActiveByTemplate),
+            tostring(box.view and box.view.tag), type(behavior), tostring(ScrollBoxListMixin.IsVirtualized and ScrollBoxListMixin.IsVirtualized())
+    end
+    T.eq(ok(8, f, FOREVER), "returned [nil, nil, nil, nil, nil, nil, nil]")
+    T.eq(ok(9, f, FOREVER), "returned [function, function, function, function, view, table, true]")
+end)
+
+test("level 8 keeps main's answers: a settings category has no SettingsCategoryMixin methods", function()
+    local function f()
+        local c = Settings.RegisterCanvasLayoutCategory(CreateFrame("Frame"), "Spoken")
+        return type(c.GetID), type(c.SetExpanded), type(c.HasSubcategories), type(c.GetOrder), type(c.CreateSubcategory)
+    end
+    T.eq(ok(8, f, FOREVER), "returned [function, nil, nil, nil, nil]")
+    T.eq(ok(9, f, FOREVER), "returned [function, function, function, function, function]")
+end)
+
 finish()

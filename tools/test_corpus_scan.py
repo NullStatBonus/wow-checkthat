@@ -104,6 +104,29 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(m["headline"]["answered"], 0.75)  # events are not in the headline
         self.assertEqual(cov.uncovered(usage, classes, 5), [(1, "api", "B", "stub", "")])
 
+    def test_classifier_failure_is_unanswered(self):
+        usage = {"api": {"A": [1, 1, 0], "B": [1, 1, 0], "C": [2, 2, 0]}}
+        classes = {("api", "A"): ("modeled", ""), ("api", "B"): ("error", "boom"), ("api", "C"): ("unknown", "")}
+        m = cov.measure(usage, "era", classes)
+        self.assertEqual(m["headline"]["weight"], 4)
+        self.assertEqual(m["headline"]["answered"], 0.25)
+        self.assertEqual(m["headline"]["classes"]["stub"], 3)
+        self.assertEqual(m["unclassified"], 1)  # only the failure is a warning; an unknown name is a stub
+
+    def test_three_shares(self):
+        usage = {"api": {"A": [4, 4, 0], "B": [2, 2, 0], "C": [2, 2, 0], "D": [2, 2, 0]}}
+        classes = {("api", "A"): ("modeled", "fake_blizzard.lua"), ("api", "B"): ("defaulted", "fake_defaults.lua"),
+                   ("api", "C"): ("defaulted", "fake_defaults.lua (nothing)"), ("api", "D"): ("stub", "census name")}
+        m = cov.measure(usage, "era", classes)
+        self.assertEqual(m["calls"]["substantive"], 0.4)
+        self.assertEqual(m["calls"]["defaultedOnly"], 0.2)
+        self.assertEqual(m["calls"]["emptyOnPurpose"], 0.2)
+
+    def test_probe_counts_a_nothing_source_as_defaulted(self):
+        got = cov.probe("forever", [("cApi", "C_TooltipInfo.GetUnit"), ("api", "GetPlayerFacing")])
+        self.assertEqual(got[("cApi", "C_TooltipInfo.GetUnit")], ("defaulted", "fake_defaults.lua (nothing)"))
+        self.assertEqual(got[("api", "GetPlayerFacing")][0], "defaulted")
+
 
 if __name__ == "__main__":
     unittest.main()
