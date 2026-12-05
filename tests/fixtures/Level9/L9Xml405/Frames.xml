@@ -1,0 +1,16 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <!-- Fixture (#405): a virtual root that sets parentArray, parentKey, hidden and setAllPoints, and instances that inherit it. -->
+    <Frame name="L9RootTemplate" virtual="true" parentArray="Layouts" hidden="true" setAllPoints="true"/>
+    <Frame name="L9KeyedTemplate" virtual="true" parentKey="Keyed"/>
+    <Frame name="L9ChainTemplate" inherits="L9KeyedTemplate" virtual="true"/>
+    <Frame name="L9Host">
+        <Frames>
+            <Frame inherits="L9RootTemplate"/>
+            <Frame inherits="L9RootTemplate" hidden="false"/>
+            <Frame inherits="L9ChainTemplate"/>
+            <Frame inherits="L9KeyedTemplate" parentKey="Own"/>
+            <frame parentkey="Lower" PARENTARRAY="Lowers"/>
+            <DropdownButton parentkey="Menu"/>
+        </Frames>
+    </Frame>
+</Ui>

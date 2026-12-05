@@ -1092,7 +1092,7 @@ function Runner.run(spec, opts)
                         H.addonRoots[(dfolder:gsub("^%./", ""))] = dfolder:match("[^/\\]+$") -- its files' debugstack paths too (#389)
                         local derr = visit(dtoc)
                         if derr then return derr end
-                        local dchunks, cerr = compileToc(Lua51, H, dtoc, { client = surface.client, root = tocOpts.root, warnings = tocOpts.warnings, xml = true })
+                        local dchunks, cerr = compileToc(Lua51, H, dtoc, { client = surface.client, root = tocOpts.root, warnings = tocOpts.warnings, xml = true, xmlCaseless = l9 })
                         -- a dependency that does not compile is not loaded: the addon loads without it, as in the game, with a warning
                         if not dchunks then
                             tocOpts.warnings[#tocOpts.warnings + 1] = ("the dependency %s does not load, so the addon loads without it: %s"):format(d.name, tostring(cerr))
@@ -1131,7 +1131,7 @@ function Runner.run(spec, opts)
             if tostring((H.tocFields(dtoc) or {}).loadondemand) ~= "1" then return "NOT_DEMAND_LOADED" end
             local seen = { [name:lower()] = true, [n:lower()] = true }
             for _, a in ipairs(curList) do seen[a.name:lower()] = true end
-            local tocOpts = { client = surface.client, root = root, warnings = runWarnings, xml = true }
+            local tocOpts = { client = surface.client, root = root, warnings = runWarnings, xml = true, xmlCaseless = l9 }
             local derr, cerr, chunks
             ldeps, derr = loadDeps(tocOpts, dtoc, seen)
             if not ldeps then return "DEP_MISSING", derr end
@@ -1218,7 +1218,7 @@ function Runner.run(spec, opts)
     else
         loadErr = loadHooks()
         -- Level 8 (#368): the TOC's directives and variables for the client, sibling folders, a missing file skipped with a warning.
-        local tocOpts = l8 and surface and { client = surface.client, root = folder:match("^(.*)[/\\][^/\\]+$") or "..", warnings = {}, xml = true } or nil
+        local tocOpts = l8 and surface and { client = surface.client, root = folder:match("^(.*)[/\\][^/\\]+$") or "..", warnings = {}, xml = true, xmlCaseless = l9 } or nil
         if not loadErr then chunks, loadErr, warnings = compileToc(Lua51, H, tocPath, tocOpts) end
         if chunks and tocOpts then deps, loadErr = loadDeps(tocOpts); deps = deps or {} end
         if loadErr then chunks = nil end
