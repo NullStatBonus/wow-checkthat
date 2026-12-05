@@ -759,19 +759,22 @@ local FONTABLE9 = { SetFont = true, GetFont = true, SetFontObject = true, GetFon
 -- mixin methods read as such a name too (GameMenuFrame.Layout, WorldMapFrame.Minimize), and the census cannot tell them apart.
 -- hooksecurefunc on one reads it as the method it is (see H.taint).
 H.guessedKeys = setmetatable({}, { __mode = "k" })
-local function sharedMeta(frames, kind)
+local function sharedMeta(frames, kind, census)
     frames.meta8 = frames.meta8 or {}
-    local key = tostring(kind):lower()
+    census = census and frames.l9 and type(kind) == "string" -- level 9 (#410): a census frame of a measured kind
+    local key = (census and "census9:" or "") .. tostring(kind):lower()
     local mt = frames.meta8[key]
     if mt then return mt end
     -- A key that is no method of the widget type reads nil, as in the game (level 7 answered any key with a stub method). A
     -- frame of no known type keeps answering any key. A level 8 model counts only where the census gives the type the method.
     local allowed = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower and frames.surface.widgetsByLower[kind:lower()]
+    -- Level 9 (#410): a type the census lists with no method at all (Minimap) is a type it did not measure.
+    if frames.l9 and allowed and next(allowed) == nil then allowed = nil end
     local index = setmetatable({}, { __index = function(t, k)
         if type(k) ~= "string" then return nil end
         local w9 = frames.l9 and frames.widgets9 and frames.widgets9[key] -- level 9 (feat/l9-helpers): DropdownButton:SetupMenu and its mixin
         if w9 and w9[k] then return w9[k] end
-        if allowed and not allowed[k] and not UNIVERSAL8[k] and not (frames.l9 and key == "scrollingmessageframe" and FONTABLE9[k]) then return nil end
+        if allowed and not allowed[k] and not UNIVERSAL8[k] and not census and not (frames.l9 and key == "scrollingmessageframe" and FONTABLE9[k]) then return nil end
         local fn = function(self, ...)
             local real = (type(self) == "table" and rawget(self, "lines") and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k] or member(frames, k)
             if type(self) == "table" and self.protected and BLOCKED_IN_COMBAT[k] then
@@ -796,8 +799,18 @@ local function sharedMeta(frames, kind)
     -- as a frame, since a child frame is read as Parent.Child.Grandchild (SettingsPanel.Container.SettingsList) and the census lists
     -- keys one level down only. A name that starts like a method (SetX, GetX, OnX) stays a method, and a call on a frame answers
     -- a chainable stub, so a Blizzard mixin method the census cannot name works too.
-    if frames.l9 and kind == nil and not allowed then
+    -- #410: a frame of unknown kind, or a census frame (its kind is measured), answers a function only for a method-shaped key
+    -- (capitalised: Blizzard adds methods in Lua, ChatFrame1:AddMessage) and nil for a lower-case or underscore field
+    -- (frame.healthBar, btn._textOverlay): the game answers a table or nil there, never a method.
+    if frames.l9 and (not allowed or census) then
         mt = { __index = function(self, k)
+            if allowed and (allowed[k] or UNIVERSAL8[k]) then return index[k] end
+            local w9 = frames.widgets9 and frames.widgets9[key]
+            if w9 and w9[k] then return index[k] end -- DropdownButton:SetupMenu
+            if type(k) == "string" and not k:match("^%u") then return nil end
+            -- A census frame of a measured kind has no method of another widget type (FriendsTooltip is a plain Frame made from
+            -- TooltipBackdropTemplate, Blizzard_FriendsFrame/*/FriendsFrame.xml: no NumLines): nil, not a stub.
+            if census and allowed and frames.widgetMethod(k) then return nil end
             if frames.keyFrame(k) then
                 local c = stubFrame(frames, nil, nil, nil, self)
                 H.guessedKeys[c] = true
@@ -847,7 +860,7 @@ local function noteUnknownTemplate(frames, template)
     end
 end
 
-function stubFrame(frames, template, name, kind, parent)
+function stubFrame(frames, template, name, kind, parent, census)
     if template and frames.l8 and type(template) == "string" then noteUnknownTemplate(frames, template) end
     local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, template = template, name = name, kind = kind }
     if frames.real and parent then ws(f).parent = parent end
@@ -859,7 +872,7 @@ function stubFrame(frames, template, name, kind, parent)
     if methods and template then methods, keys = H.templateMethods(frames.surface, kind, template) end
     if frames.l8 then
         rawset(f, "_frames8", frames)
-        local mt = sharedMeta(frames, kind)
+        local mt = sharedMeta(frames, kind, census)
         local made = setmetatable(f, mt)
         -- The census's template methods the type lacks (BackdropTemplate's SetBackdrop) go on the frame, as a mixin puts them.
         local typeSet = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower[kind:lower()]
@@ -1410,7 +1423,7 @@ function H.level7(st, opts)
     -- handler reads the GetTime of the call that asked. It cannot deliver inside the call that asked: the game's events come after
     -- the script that asked has returned. A timer later in the same frame can see no data yet (in game it could too). The runner sets
     -- st.fireEvent; the gate on the item info functions is st.gateItems (after mocks).
-    st.items = { uncached = {}, pending = {}, order = {} }
+    st.items = { uncached = {}, pending = {}, order = {}, loaded = {} }
     -- load: C_Item.RequestLoadItemDataByID (ITEM_DATA_LOAD_RESULT, with data or not); else the item info functions
     -- (GET_ITEM_INFO_RECEIVED, only for an item with no data).
     local function request(id, load)
@@ -1442,6 +1455,7 @@ function H.level7(st, opts)
         local fire = st.fireEvent or function() return 0 end
         for _, p in ipairs(order) do
             st.items.uncached[p.id] = nil
+            st.items.loaded[p.id] = true -- level 9 (#407): the item has a name from now on
             if p.info then local n, err = fire("GET_ITEM_INFO_RECEIVED", p.id, true); if not n then return err end end
             if p.load then
                 dispatch(p.id, true) -- Blizzard's listener gets the event before an addon frame (measured, CTProbe v11)
@@ -1463,6 +1477,16 @@ function H.level7(st, opts)
             return function(x, ...)
                 local id = itemId(x)
                 if id and st.items.uncached[id] then request(id, false); return end
+                if st.level9 and id and st.items.loaded[id] then
+                    -- Level 9 (#407): an item whose data has loaded has a name (wiki: API GetItemInfo, ITEM_DATA_LOAD_RESULT). The name is
+                    -- the harvested one (st.harvestedItems, id to name) if there is one, else a placeholder; unmeasured, chosen.
+                    local r = { n = select("#", f(x, ...)), f(x, ...) }
+                    if r[1] == nil or r[1] == "" then
+                        r[1] = (st.harvestedItems and st.harvestedItems[id]) or ("Item " .. id)
+                        if r.n < 1 then r.n = 1 end
+                    end
+                    return unpack(r, 1, r.n)
+                end
                 return f(x, ...)
             end
         end
@@ -1566,13 +1590,16 @@ function H.stubClient(opts)
         -- no verb a method starts with.
         local VERB = "^(Set|Get|Is|Has|On|Update|Refresh|Init|Enable|Disable|Register|Unregister|Create|Add|Remove|Clear|Reset|Select|Toggle|Release|Acquire|Apply|Show|Hide|Open|Close)%u"
         local known
+        local function load()
+            if known then return end
+            known = {}
+            for _, set in pairs(surface and surface.widgets or {}) do for n in pairs(set) do known[n] = true end end
+            for n in pairs(UNIVERSAL8) do known[n] = true end
+        end
+        st.frames.widgetMethod = function(k) load(); return known[k] == true end
         st.frames.keyFrame = function(k)
             if type(k) ~= "string" or not k:match("^%u") then return false end
-            if not known then
-                known = {}
-                for _, set in pairs(surface and surface.widgets or {}) do for n in pairs(set) do known[n] = true end end
-                for n in pairs(UNIVERSAL8) do known[n] = true end
-            end
+            load()
             if known[k] then return false end
             for verb in VERB:match("%((.-)%)"):gmatch("[^|]+") do
                 if k:sub(1, #verb) == verb and k:sub(#verb + 1, #verb + 1):match("%u") then return false end
@@ -2139,7 +2166,8 @@ function H.applyGameData(st, game, generic)
             local f = type(k) == "string" and frames[k]
             if f and f.kind then
                 -- Any method: Blizzard adds methods in Lua (ChatFrame1:AddMessage), which a widget type's list does not hold.
-                local fr = stubFrame(st.frames, nil, k, nil)
+                -- Level 9 (#410): the measured kind goes to stubFrame, so the widget type, its typed methods and the tooltip model apply.
+                local fr = stubFrame(st.frames, nil, k, st.frames.l9 and f.kind or nil, nil, true)
                 fr.kind = f.kind -- the measured kind, for GetObjectType and HasScript
                 if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
                 for _, ck in ipairs(f.keys or {}) do
@@ -2703,11 +2731,12 @@ function H.functionReturns(client)
             local data = jns.Json.Decode(f:read("*a"))
             cache = type(data) == "table" and data.clients or {}
             package.loaded["checkthat.functionArgs"] = type(data) == "table" and data.args or {} -- optional key: older files have none
+            package.loaded["checkthat.functionArrays"] = type(data) == "table" and data.arrays or {} -- optional key (#407)
         end
         if f then f:close() end
         package.loaded["checkthat.functionReturns"] = cache
     end
-    return cache[client], (package.loaded["checkthat.functionArgs"] or {})[client]
+    return cache[client], (package.loaded["checkthat.functionArgs"] or {})[client], (package.loaded["checkthat.functionArrays"] or {})[client]
 end
 
 -- Offline level 8 (#370, #371): installs tests/fake_defaults.lua and tests/fake_blizzard.lua. A def goes in only where the client has
@@ -2774,10 +2803,15 @@ function H.level8(st, env)
     end
     -- Level 9 (#385): documented functions nothing above answers get their typed default (tests/fake_typed.lua).
     if st.level9 then
-        local returns, args = H.functionReturns(env.client)
+        local returns, args, arrays = H.functionReturns(env.client)
+        local harvested = type(env.data) == "table" and env.data.items or nil
+        if type(harvested) == "table" then
+            st.harvestedItems = {}
+            for id, v in pairs(harvested) do st.harvestedItems[tonumber(id) or id] = type(v) == "table" and v.name or v end
+        end
         local typed = loadfile(here .. "/fake_typed.lua")
         if typed and returns then
-            for _, path in ipairs(typed()(st, returns, args)) do st.installedFrom[path] = "fake_typed.lua"; installed[#installed + 1] = path end
+            for _, path in ipairs(typed()(st, returns, args, arrays)) do st.installedFrom[path] = "fake_typed.lua"; installed[#installed + 1] = path end
         end
     end
     return installed
