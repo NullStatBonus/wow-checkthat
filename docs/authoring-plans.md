@@ -18,7 +18,7 @@ All commands below use `ct` ([Set up the tools](setup.md)). For `offline:` block
 
 ## Minimal plan
 
-Here is the two-step plan from the `HelloCT` starter addon (`examples/HelloCT/plans/hello.yaml`). It checks the addon version and resets the counter first, tests a live bag update second, and includes an `offline:` block at `level: 7`:
+Here is the two-step plan from the `HelloCT` starter addon (`examples/HelloCT/plans/hello.yaml`). It checks the addon version and resets the counter first, tests a live bag update second, and includes an `offline:` block at `level: 8`:
 
 ```yaml
 ct: 1
@@ -94,7 +94,7 @@ sections:
       label: At least one bag update was counted
 offline:
   toc: HelloCT/HelloCT_Vanilla.toc
-  level: 7
+  level: 8
   tocs:
     era: HelloCT/HelloCT_Vanilla.toc
     forever: HelloCT/HelloCT_Camelot.toc
@@ -321,7 +321,7 @@ A plan can include a top-level `offline:` block that loads your addon's TOC file
 
 See [Offline plan checks and recordings](offline-and-recordings.md) for the full guide:
 
-- [Check addon code offline](offline-and-recordings.md#check-addon-code-offline) — `tocs`, `level: 7`, `mocks`, `groups`, `reload`, `uncachedItems`, `character`, and `perCharacter`
+- [Check addon code offline](offline-and-recordings.md#check-addon-code-offline) — `tocs`, `level: 8`, `mocks`, `groups`, `reload`, `uncachedItems`, `character`, and `perCharacter`
 - [Lua hooks](offline-and-recordings.md#lua-hooks) — `hooks:` files and `ctx` helpers
 - [Record your own calls](offline-and-recordings.md#record-your-own-calls) — capturing real WoW API answers with CTProbe
 - [Offline block reference](offline-and-recordings.md#offline-block-reference) and [Older offline levels](offline-and-recordings.md#older-offline-levels)

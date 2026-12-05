@@ -1,0 +1,4 @@
+## Interface: 11509
+## Title: L8Broken
+## Notes: Fixture: an addon whose file raises (#368). Not shipped.
+Broken.lua

@@ -160,7 +160,7 @@ Globals read as nil in this run (interface 11509):
 
 ## A test passes or fails differently at the newest level
 
-**Symptom:** after updating the tools, `ct test` or an offline block at `level: 7` behaves differently.
+**Symptom:** after updating the tools, `ct test` or an offline block at `level: 7` or `level: 8` behaves differently.
 
 **Cause:** level 7 answers as the game does ([What the fake client models](addon-tests.md#what-the-fake-client-models)):
 - A function inside a measured game table (`C_GameRules.IsGameRuleActive`, `Settings.*`) returns nothing until you mock it.
@@ -169,7 +169,13 @@ Globals read as nil in this run (interface 11509):
 - `debug` is nil in addon code.
 - `date()` reads the virtual clock in UTC.
 
-**Fix:** mock what your addon needs from the game, or keep an offline block at its older `level` until you update it ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
+Level 8 also changes:
+- Functions that answered nothing now have default answers (`UnitGUID("player")`, `GetCVar`, `C_AddOns.GetNumAddOns`, the Settings API), and frame methods answer their documented types. A test that expected `nil` from one of them sees the default.
+- A key that is no method of a widget reads `nil` instead of a function.
+- The addons your TOC names in `## Dependencies` load first and must be beside your addon folder; a required one that is missing fails the load.
+- Your XML frames are made, and their `OnLoad` runs.
+
+**Fix:** mock what your addon needs from the game, give `ct.test` the option `{ level = 7 }` for a test that needs the older answers, or keep an offline block at its older `level` until you update it ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
 
 ## Version-mismatch and stale-plan warnings
 

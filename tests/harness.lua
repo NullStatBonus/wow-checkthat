@@ -6,6 +6,8 @@ local rawprint = print
 -- Read once: a strict client (H.applySurface) removes loadfile and dofile, as the game has neither.
 local loadfile = loadfile
 local osdate, osclock, ostime0 = os.date, os.clock, os.time
+-- The folder of this file: the level 8 modules (fake_*.lua) sit beside it.
+local here = (debug.getinfo(1, "S").source:match("^@(.*)[/\\][^/\\]+$") or ".")
 local debug = debug -- read now: a strict run hides debug from addon code, and the nil-read hook and debugstack still need it
 
 -- Plain helpers the game defines and addons rely on: a stub that returns nothing would break them. The Lua ones follow
@@ -498,6 +500,36 @@ local TOOLTIP7 = setmetatable({
     Hide = function(self) local was = self.shown; setShown(self, false); if was then tipReset(self) end end,
 }, { __index = TOOLTIP })
 
+-- Offline level 8 (#367): the value a documented widget method answers when nothing set it, from its return types
+-- (tools/clients/widget-returns.json, Blizzard's generated API documentation). A number is 0, or 1 for a scale, alpha or colour;
+-- a bool is false, or true from a setter (its success); a string is "" (a point "CENTER", a layer "ARTWORK"); a nilable return is nil; a widget is a stub widget;
+-- anything else (a table, a vector) is nil. A method that returns nothing returns nothing.
+local WIDGET_TYPES = { ScriptRegion = true, CScriptObject = true }
+local function defaultReturn(frames, method, rtype, nilable)
+    if nilable then return nil end
+    if rtype == "bool" then return method:match("^Set") ~= nil end -- a setter's success (SetTexture, SetFont): it worked
+    if rtype == "FramePoint" then return "CENTER" end
+    if rtype == "DrawLayer" then return "ARTWORK" end
+    if rtype == "string" or rtype == "cstring" or rtype == "textureAtlas" or rtype == "TBFFlags" or rtype == "FileAsset" then return "" end
+    if rtype:match("^Simple") or WIDGET_TYPES[rtype] then return stubFrame(frames) end
+    if rtype == "number" or rtype == "uiUnit" or rtype == "size" or rtype == "luaIndex" or rtype == "normalizedValue" or rtype == "fileID"
+        or rtype:match("^Seconds") or rtype:match("^Duration") or rtype == "FrameTime" then
+        if method:find("Scale", 1, true) or method:find("Alpha", 1, true) or method:find("Color", 1, true) then return 1 end
+        return 0
+    end
+    return nil
+end
+local function typedMember(frames, k)
+    local spec = frames.returns and frames.returns[k]
+    if not spec then return nil end
+    return function(self, ...)
+        rawset(self, "calls", rawget(self, "calls") or {})
+        self.calls[k] = { n = select("#", ...), ... }
+        local out = {}
+        for i, r in ipairs(spec) do out[i] = defaultReturn(frames, k, r[1], r[2]) end
+        return unpack(out, 1, #spec)
+    end
+end
 local function member(frames, k)
     if frames.real and REAL[k] then return REAL[k] end
     if k == "SetScript" then return function(self, ev, fn) self.scripts[ev] = fn end end
@@ -535,6 +567,9 @@ local function member(frames, k)
     if k == "CreateFontString" then return function(self, n) return stubFrame(frames, nil, frames.real and n or nil, "FontString", self) end end
     if k == "CreateTexture" then return function(self, n) return stubFrame(frames, nil, frames.real and n or nil, "Texture", self) end end
     if k == "CreateAnimationGroup" then return function() return stubFrame(frames) end end
+    -- Level 8: a documented method answers its typed default (#367).
+    local typed = frames.l8 and typedMember(frames, k)
+    if typed then return typed end
     -- chainable: GetNormalTexture():SetTexCoord() works. The last arguments of each call are kept in .calls.
     return function(self, ...)
         rawset(self, "calls", rawget(self, "calls") or {})
@@ -566,6 +601,100 @@ function H.templateMethods(surface, kind, template)
     return set, keys
 end
 
+-- Level 8: the frames whose parent is this one, in the order they were made (GetChildren: frames; GetRegions: textures and
+-- font strings).
+local REGION_KINDS = { texture = true, fontstring = true, line = true, masktexture = true }
+local function childrenOf(frames, self, regions)
+    local out = {}
+    for _, f in ipairs(frames) do
+        if W[f] and W[f].parent == self and (REGION_KINDS[tostring(f.kind):lower()] or false) == regions then out[#out + 1] = f end
+    end
+    return unpack(out)
+end
+-- The widget types each type is (wiki: Widget API, the type hierarchy): IsObjectType("Frame") is true for a Button.
+local WIDGET_PARENT = { button = "frame", checkbutton = "button", editbox = "frame", scrollframe = "frame", slider = "frame",
+    statusbar = "frame", cooldown = "frame", gametooltip = "frame", colorselect = "frame", messageframe = "frame",
+    scrollingmessageframe = "frame", simplehtml = "frame", model = "frame", playermodel = "model", dressupmodel = "playermodel",
+    tabardmodel = "playermodel", cinematicmodel = "playermodel", modelscene = "frame", eventframe = "frame", dropdownbutton = "button",
+    itembutton = "button", minimap = "frame", movieframe = "frame", browser = "frame", frame = "region", texture = "region",
+    masktexture = "texture", line = "texture", fontstring = "region", region = "scriptregion", scriptregion = "object",
+    animationgroup = "object", animation = "object", font = "object" }
+-- Methods every widget has, whatever its type's census lists.
+local UNIVERSAL8 = { GetObjectType = true, IsObjectType = true }
+local REAL8 = {
+    GetObjectType = function(self) return self.kind or "Frame" end,
+    IsObjectType = function(self, t)
+        if type(t) ~= "string" then return false end
+        local want, k, seen = t:lower(), tostring(self.kind or "Frame"):lower(), {}
+        while k and not seen[k] do
+            if k == want then return true end
+            seen[k] = true
+            k = WIDGET_PARENT[k]
+        end
+        return false
+    end,
+    GetChildren = function(self) return childrenOf(rawget(self, "_frames8"), self, false) end,
+    GetRegions = function(self) return childrenOf(rawget(self, "_frames8"), self, true) end,
+    GetNumChildren = function(self) return select("#", childrenOf(rawget(self, "_frames8"), self, false)) end,
+    GetNumRegions = function(self) return select("#", childrenOf(rawget(self, "_frames8"), self, true)) end,
+    -- What a setter stored, its getter answers (a frame never sized is 0 by 0; unmeasured, chosen).
+    SetSize = function(self, w, h) local s = ws(self); s.w, s.h = tonumber(w) or 0, tonumber(h) or 0 end,
+    SetWidth = function(self, w) ws(self).w = tonumber(w) or 0 end,
+    SetHeight = function(self, h) ws(self).h = tonumber(h) or 0 end,
+    GetWidth = function(self) return W[self] and W[self].w or 0 end,
+    GetHeight = function(self) return W[self] and W[self].h or 0 end,
+    GetSize = function(self) return W[self] and W[self].w or 0, W[self] and W[self].h or 0 end,
+    SetMinMaxValues = function(self, lo, hi) local s = ws(self); s.lo, s.hi = tonumber(lo) or 0, tonumber(hi) or 0 end,
+    GetMinMaxValues = function(self) return W[self] and W[self].lo or 0, W[self] and W[self].hi or 0 end,
+    SetTexture = function(self, tex) ws(self).texture = tex; return true end,
+    GetTexture = function(self) return W[self] and W[self].texture end,
+    SetScrollChild = function(self, c) ws(self).scrollChild = c end,
+    GetScrollChild = function(self) return W[self] and W[self].scrollChild end,
+    GetEffectiveScale = function(self)
+        local s, f, seen = 1, self, {}
+        while f and not seen[f] do seen[f] = true; s = s * (W[f] and W[f].scale or 1); f = W[f] and W[f].parent end
+        return s
+    end,
+}
+-- Level 8 (#367): one metatable per widget type, as in the game: its __index is a table of the type's methods, so
+-- getmetatable(f).__index.SetScript(other, ...) works and a method put there reaches every frame of the type, whatever its
+-- templates (a template's methods go on the frame itself). Each method looks at the frame it is called on (a tooltip's lines,
+-- a protected frame in combat) when it runs.
+local function sharedMeta(frames, kind)
+    frames.meta8 = frames.meta8 or {}
+    local key = tostring(kind):lower()
+    local mt = frames.meta8[key]
+    if mt then return mt end
+    -- A key that is no method of the widget type reads nil, as in the game (level 7 answered any key with a stub method). A
+    -- frame of no known type keeps answering any key. A level 8 model counts only where the census gives the type the method.
+    local allowed = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower and frames.surface.widgetsByLower[kind:lower()]
+    local index = setmetatable({}, { __index = function(t, k)
+        if type(k) ~= "string" then return nil end
+        if allowed and not allowed[k] and not UNIVERSAL8[k] then return nil end
+        local fn = function(self, ...)
+            local real = (type(self) == "table" and rawget(self, "lines") and TOOLTIP7[k]) or REAL8[k] or member(frames, k)
+            if type(self) == "table" and self.protected and BLOCKED_IN_COMBAT[k] then
+                if inCombat() then
+                    error(("Interface action failed because of an AddOn: %s on protected frame %s in combat"):format(k, tostring(self.name)), 2)
+                end
+            end
+            -- Level 8: a protected frame anchors to any frame; one anchored to a font string ignores the call without an error
+            -- (wiki: API ScriptRegionResizing SetPoint, Details). Level 7 raised for any frame but UIParent.
+            if k == "SetPoint" and type(self) == "table" and self.protected then
+                local rel = select(2, ...)
+                if type(rel) == "string" then rel = rawget(_G, rel) end
+                if type(rel) == "table" and tostring(rel.kind):lower() == "fontstring" then return end
+            end
+            return real(self, ...)
+        end
+        rawset(t, k, fn)
+        return fn
+    end })
+    mt = { __index = index }
+    frames.meta8[key] = mt
+    return mt
+end
+
 -- kind is the widget type. With a client surface (frames.surface, see H.stubClient), a frame of a listed type has only that
 -- type's methods, plus those of its templates when the surface lists every one: any other name reads nil, so a call to it
 -- fails as in the game. A frame of a type the surface does not list, or from a template it does not list, takes any method.
@@ -578,6 +707,20 @@ function stubFrame(frames, template, name, kind, parent)
     local methods = frames.surface and type(kind) == "string" and frames.surface.widgetsByLower[kind:lower()]
     local keys
     if methods and template then methods, keys = H.templateMethods(frames.surface, kind, template) end
+    if frames.l8 then
+        rawset(f, "_frames8", frames)
+        local mt = sharedMeta(frames, kind)
+        local made = setmetatable(f, mt)
+        -- The census's template methods the type lacks (BackdropTemplate's SetBackdrop) go on the frame, as a mixin puts them.
+        local typeSet = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower[kind:lower()]
+        if methods and typeSet and methods ~= typeSet then
+            for k in pairs(methods) do if not typeSet[k] and rawget(f, k) == nil then rawset(f, k, member(frames, k)) end end
+        end
+        for k in pairs(keys or {}) do rawset(f, k, stubFrame(frames, nil, nil, nil, made)) end -- the template's children, made now
+        if template and not frames.building then H.applyTemplates(frames, made, template) end
+        if rawget(f, "lines") then for i = 1, tipStatic(frames) do tipRegion(made, "Left", i); tipRegion(made, "Right", i) end end
+        return made
+    end
     local made = setmetatable(f, { __index = function(t, k)
         if keys and keys[k] then -- a child the template makes (Text, ScrollBar): a frame of its own, kept on this one
             local child = stubFrame(frames, nil, nil, nil, t)
@@ -1254,6 +1397,12 @@ function H.stubClient(opts)
     if type(surface) == "string" then surface = assert(H.clientSurface(surface)) end
     st.frames.surface, st.surface = surface, surface
     st.frames.real = opts.widgets and true or false -- offline level 7: widget getters answer with the right types
+    st.level8 = opts.level8 and true or false -- offline level 8: typed widget methods, one metatable per widget type (#367)
+    st.frames.l8 = st.level8 and st.frames.real
+    st.frames.returns = st.frames.l8 and surface and surface.widgetReturns or nil
+    st.frames.templates8 = st.frames.l8 and surface and surface.templates8 or nil
+    st.frames.addonTemplates = {} -- level 8: the virtual frames an addon's XML defines (#374)
+    if st.frames.l8 then H.activeFrames = st.frames end
     st.gameData = opts.gameData and true or false -- offline level 7: the census's values, tables and frames (H.applySurface)
     _G.CreateFrame = function(kind, name, parent, template)
         if type(parent) == "string" then parent = rawget(_G, parent) end
@@ -1350,6 +1499,10 @@ end
     if opts.widgets then H.level7(st, opts) end -- before the surface, which drops what the client lacks
     if surface then H.applySurface(st, surface) end
     if opts.addons then H.addons(opts.addons) end
+    if st.level8 and surface then -- offline level 8: default answers and Blizzard's Lua helpers (#370, #371)
+        st.installed = H.level8(st, { client = surface.client, st = st, addons = opts.addons, events = opts.events, profile = opts.profile,
+            cvars = surface.cvars, addonsRoot = opts.addonsRoot })
+    end
     if opts.taint then H.taint(st) end
     st.secure = {}
     for k in pairs(_G) do st.secure[k] = true end
@@ -1385,14 +1538,154 @@ end
 -- The Lua files a TOC loads, in order, following Script and Include entries of the XML files it lists (paths
 -- relative to each XML file, as in the game). Returns nil, err for a path that leaves the addon folder or an XML
 -- file that cannot be read; the whole list is built before anything runs.
-function H.tocFiles(toc)
+-- Offline level 8 (#368): what the TOC's variables and inline directives read on each client (wiki: TOC format, Variables and
+-- Inline directives). Era is the vanilla game type in the classic family, Forever the camelot type in the mainline family.
+H.TOC_GAME = {
+    era = { game = "Vanilla", family = "Classic", types = { vanilla = true, classic = true } },
+    forever = { game = "Camelot", family = "Mainline", types = { camelot = true, forever = true, mainline = true } },
+}
+local KNOWN_GAME_TYPES = {}
+for t in ("standard forever camelot mists cata wrath tbc vanilla plunderstorm wowhack mainline classic"):gmatch("%a+") do KNOWN_GAME_TYPES[t] = true end
+-- A TOC line with its [Variable]s filled in and its [Directive value]s read. Returns the line without them, or nil when a
+-- directive leaves the line out on this client (an AllowLoadGameType that names known types but not this one, an
+-- ExcludeLoadGameType that names it, an AllowLoadTextLocale without the locale, Glue or Secure only).
+function H.tocLine(line, client, locale)
+    local g = H.TOC_GAME[client] or H.TOC_GAME.era
+    locale = locale or "enUS"
+    local keep = true
+    local text = line:gsub("%[%s*([%a]+)%s*([^%]]*)%]", function(name, value)
+        local n = name:lower()
+        local list = {}
+        for v in value:gmatch("[^,%s]+") do list[#list + 1] = v:lower() end
+        if n == "family" and value == "" then return g.family end
+        if n == "game" and value == "" then return g.game end
+        if (n == "textlocale" or n == "regionaltextlocale") and value == "" then return locale end
+        if n == "allowloadgametype" then
+            local known, hit = false, false
+            for _, v in ipairs(list) do if KNOWN_GAME_TYPES[v] then known = true end; if g.types[v] then hit = true end end
+            if known and not hit then keep = false end
+            return ""
+        elseif n == "excludeloadgametype" then
+            for _, v in ipairs(list) do if g.types[v] then keep = false end end
+            return ""
+        elseif n == "allowloadtextlocale" then
+            local hit = false
+            for _, v in ipairs(list) do if v == locale:lower() then hit = true end end
+            if not hit then keep = false end
+            return ""
+        elseif n == "allowload" then
+            if list[1] == "glue" then keep = false end
+            return ""
+        elseif n == "allowloadenvironment" then
+            if list[1] == "secure" then keep = false end
+            return ""
+        elseif n == "bootstrap" or n == "loadintoenvironment" then
+            return ""
+        end
+        return nil -- not a directive: the text stays (a file name with brackets)
+    end)
+    if not keep then return nil end
+    return text
+end
+
+-- Offline level 8 (#368): the addons a TOC needs first, in order: { name, required } for each name on a Dependencies,
+-- RequiredDeps or Dep* line (required) and on an OptionalDeps line (optional), after the line's inline directives.
+function H.tocDeps(toc, client, locale)
+    local f = io.open(toc, "r")
+    if not f then return {} end
+    local text = f:read("*a"); f:close()
+    local out, seen = {}, {}
+    for l in (text .. "\n"):gmatch("([^\r\n]*)[\r\n]") do
+        local line = H.tocLine(l, client, locale)
+        local key, value = (line or ""):match("^%s*##%s*([^:]-)%s*:%s*(.-)%s*$")
+        key = key and key:lower()
+        local required = key and (key == "dependencies" or key == "requireddeps" or key:match("^dep") ~= nil)
+        if key and (required or key == "optionaldeps") then
+            for n in value:gmatch("[^,%s]+") do
+                if not seen[n:lower()] then seen[n:lower()] = true; out[#out + 1] = { name = n, required = required } end
+            end
+        end
+    end
+    return out
+end
+
+-- The TOC the client loads from an addon folder (wiki: TOC format, client suffixes): Era reads name_Vanilla.toc, then
+-- name_Classic.toc; Forever reads name_Camelot.toc, name_Forever.toc, then name_Mainline.toc; then name.toc. nil when none is there.
+function H.pickToc(folder, name, client)
+    local suffixes = client == "forever" and { "_Camelot", "_Forever", "_Mainline", "" } or { "_Vanilla", "_Classic", "" }
+    for _, s in ipairs(suffixes) do
+        local p = folder .. "/" .. name .. s .. ".toc"
+        local f = io.open(p, "r")
+        if f then f:close(); return p end
+    end
+    return nil
+end
+
+-- tests/fake_xml.lua, read once.
+local xmlModule
+function H.xmlModule()
+    if not xmlModule then xmlModule = assert(loadfile(here .. "/fake_xml.lua"))() end
+    return xmlModule
+end
+
+-- Folds "a/./b" and "a/x/../b"; a path that climbs above its start keeps its leading "..".
+local function foldPath(p)
+    local parts = {}
+    for seg in p:gmatch("[^/]+") do
+        if seg == ".." and #parts > 0 and parts[#parts] ~= ".." then parts[#parts] = nil
+        elseif seg ~= "." then parts[#parts + 1] = seg end
+    end
+    return (p:sub(1, 1) == "/" and "/" or "") .. table.concat(parts, "/")
+end
+
+-- opts (offline level 8, #368): client and locale for H.tocLine; root, the folder that holds the addon folders (a path may
+-- reach a sibling addon folder, never above root); warnings, a list that gets one line per file the TOC lists and the disk
+-- lacks (the game skips such a file). Without opts the rules of levels 1 to 7 hold: no directives, no "..", a missing XML fails.
+function H.tocFiles(toc, opts)
     local out = {}
     local function bad(p) return p:find("..", 1, true) or p:match("^[/\\]") or p:match("^%a:") end
+    local rootFolded = opts and opts.root and foldPath((opts.root:gsub("\\", "/")))
+    local function inside(path)
+        local f = foldPath(path)
+        return rootFolded and f:sub(1, #rootFolded + 1) == rootFolded .. "/" and not f:find("/../", 1, true)
+    end
     local function add(base, rel)
         rel = rel:gsub("\\", "/"):gsub("^%s+", ""):gsub("%s+$", "")
-        if bad(rel) then return nil, "a TOC file path leaves the addon folder: " .. rel end
+        if rel == "" then return true end
+        if bad(rel) then
+            if not (opts and opts.root and not rel:match("^[/\\]") and not rel:match("^%a:") and inside(base .. "/" .. rel)) then
+                return nil, "a TOC file path leaves the addon folder: " .. rel
+            end
+        end
         local path = base .. "/" .. rel
-        if path:match("%.xml$") then
+        if opts and opts.root then path = foldPath(path) end
+        if opts and opts.warnings then
+            local probe = io.open(path)
+            if not probe then
+                opts.warnings[#opts.warnings + 1] = ("%s lists %s, which does not exist: the game skips it"):format(toc, rel)
+                return true
+            end
+            probe:close()
+        end
+        if path:match("%.xml$") and opts and opts.xml then
+            -- Level 8 (#374): the file's widgets and inline <Script> bodies load in order with its Script and Include files.
+            local f = io.open(path)
+            if not f then return nil, "cannot read " .. path end
+            local text = f:read("*a"); f:close()
+            local X = H.xmlModule()
+            local xdir = path:match("^(.*)/[^/]+$")
+            for _, item in ipairs(X.items(X.parse(text))) do
+                if item.kind == "widget" then
+                    H.compileXmlScripts(item.def, path, opts.warnings)
+                    out[#out + 1] = { widget = item.def, file = path }
+                elseif item.file then
+                    local ok, err = add(xdir, item.file)
+                    if not ok then return nil, err end
+                elseif item.body and item.body:match("%S") then
+                    out[#out + 1] = { script = item.body, file = path }
+                end
+            end
+        elseif path:match("%.xml$") then
             local f = io.open(path)
             if not f then return nil, "cannot read " .. path end
             local xml = f:read("*a"):gsub("<!%-%-.-%-%->", ""); f:close()
@@ -1412,17 +1705,16 @@ function H.tocFiles(toc)
     for line in io.lines(toc) do
         line = line:gsub("\r", "")
         if line:match("%S") and not line:match("^%s*#") then
-            local ok, err = add(dir, line)
-            if not ok then return nil, err end
+            if opts and opts.client then line = H.tocLine(line, opts.client, opts.locale) end
+            if line then
+                local ok, err = add(dir, line)
+                if not ok then return nil, err end
+            end
         end
     end
     return out
 end
 
--- Loads every file a TOC lists, in order, following embeds.xml Script/Include entries.
--- Records the global names that code read as nil. prefixes lists debug source prefixes ("@path/to/folder/") of the
--- code to watch; excludes lists lower-case path pieces to leave out (such as "/libs/"), matched without regard to case. Only string keys count. Returns stop(): it
--- removes the hook, gives back _G's earlier metatable and returns the sorted list of names.
 -- Records the calls to the client's stubs that answer nothing (H.applySurface) made by code under prefixes (sources
 -- "@<folder>/"), less the paths that contain an exclude. The returned function stops it and gives a list of
 -- { name, count, args } sorted by name; args are the first call's arguments when all are numbers, strings or booleans (at most 4).
@@ -1470,6 +1762,10 @@ function H.recordEmptyCalls(st, prefixes, excludes)
     end
 end
 
+-- Loads every file a TOC lists, in order, following embeds.xml Script/Include entries.
+-- Records the global names that code read as nil. prefixes lists debug source prefixes ("@path/to/folder/") of the
+-- code to watch; excludes lists lower-case path pieces to leave out (such as "/libs/"), matched without regard to case. Only string keys count. Returns stop(): it
+-- removes the hook, gives back _G's earlier metatable and returns the sorted list of names.
 function H.recordNilReads(prefixes, excludes)
     local seen, old = {}, getmetatable(_G)
     local function watched(src) -- excludes are matched in the path below the watched folder, not above it
@@ -1531,6 +1827,18 @@ function H.clientSurface(client, root)
     for _, k in ipairs({ "values", "strings", "enums", "tables", "keyed", "fields", "nested", "frames", "scripts", "templateNames" }) do s.game[k] = m[k] end
     s.widgetsByLower = {}
     for w, list in pairs(m.widgets) do s.widgets[w] = set(list); s.widgetsByLower[w:lower()] = s.widgets[w] end -- CreateFrame("frame") works
+    -- Offline level 8 (#374): Blizzard's virtual templates (tools/templates_from_source.lua).
+    local tf = io.open(root .. "/tools/clients/templates.json", "r")
+    if tf then
+        local t = jns.Json.Decode(tf:read("*a")); tf:close()
+        s.templates8 = t and t.clients and t.clients[client]
+    end
+    -- Offline level 8 (#367): each documented widget method's return types (tools/widget_returns.lua).
+    local rf = io.open(root .. "/tools/clients/widget-returns.json", "r")
+    if rf then
+        local r = jns.Json.Decode(rf:read("*a")); rf:close()
+        s.widgetReturns = r and r.clients and r.clients[client]
+    end
     return s
 end
 
@@ -1883,6 +2191,212 @@ function H.addons(list)
     end
     if rawget(_G, "GetAddOnMetadata") then rawset(_G, "GetAddOnMetadata", meta()) end
     if rawget(_G, "IsAddOnLoaded") then rawset(_G, "IsAddOnLoaded", loaded) end
+end
+
+-- Offline level 8 (#374): builds a frame from its templates as the game does: each template's inherited templates first, then
+-- its mixins (a global table's members, copied), its key values, its child frames and regions (made with their own templates,
+-- kept on the frame by parentKey and parentArray, and as a global by name with $parent filled in), and its script handlers (a
+-- method of the frame, a global function, or an addon's inline handler). The OnLoad handlers run last, once the whole frame
+-- is built; an error in one is kept in frames.templateErrors and the frame stays (unmeasured, chosen). Templates come from the
+-- addon's XML first, then Blizzard's (tools/clients/templates.json). A template neither has leaves the frame as it was.
+local HANDLER_ARGS = { OnEvent = "self, event, ...", OnUpdate = "self, elapsed", OnClick = "self, button, down", OnEnter = "self, motion",
+    OnLeave = "self, motion", OnMouseDown = "self, button", OnMouseUp = "self, button, upInside", OnValueChanged = "self, value, userInput",
+    OnTextChanged = "self, userInput", OnAttributeChanged = "self, name, value", OnSizeChanged = "self, width, height",
+    OnMouseWheel = "self, delta", OnDragStart = "self, button", OnKeyDown = "self, key", OnKeyUp = "self, key", OnChar = "self, text",
+    OnTooltipSetItem = "self", OnHyperlinkClick = "self, link, text, button", OnHyperlinkEnter = "self, link, text",
+    OnEnterPressed = "self", OnEscapePressed = "self", OnEditFocusGained = "self", OnEditFocusLost = "self" }
+local function kvValue(value, vtype)
+    if vtype == "number" then return tonumber(value) end
+    if vtype == "boolean" then return value == "true" end
+    if vtype == "global" then return rawget(_G, value) end
+    if vtype == "nil" then return nil end
+    return value
+end
+-- onLoads: { order = {frames}, fn = {[frame] = handler} }: one OnLoad per frame; a later definition (the frame's own after its
+-- template's) replaces it unless it says inherit="prepend" or "append" (wiki: XML Scripts, inherit).
+local function newOnLoads() return { order = {}, fn = {} } end
+local function runOnLoads(onLoads, onError)
+    for _, fr in ipairs(onLoads.order) do
+        local ok, err = pcall(onLoads.fn[fr], fr)
+        if not ok then onError(err) end
+    end
+end
+function H.applyTemplates(frames, f, templates, onLoads)
+    local top = onLoads == nil
+    onLoads = onLoads or newOnLoads()
+    local seen = {}
+    local applyDef
+    local function applyName(name, depth)
+        if depth > 20 or seen[name] then return end
+        seen[name] = true
+        local def = frames.addonTemplates[name] or (frames.templates8 and frames.templates8[name])
+        if def then applyDef(def, depth) end
+    end
+    function applyDef(def, depth)
+        for name in tostring(def.inherits or ""):gmatch("[^,%s]+") do applyName(name, depth + 1) end
+        for _, m in ipairs(def.mixin or {}) do
+            local t = rawget(_G, m)
+            if type(t) == "table" then for k, v in pairs(t) do rawset(f, k, v) end end
+        end
+        for _, kv in ipairs(def.keyValues or {}) do
+            local key = kv[4] == "number" and tonumber(kv[1]) or kv[1]
+            if key ~= nil then rawset(f, key, kvValue(kv[2], kv[3])) end
+        end
+        if def.id then local fn = f.SetID; if type(fn) == "function" then fn(f, def.id) end end
+        for _, c in ipairs(def.children or {}) do H.xmlChild(frames, f, c, onLoads) end
+        for _, s in ipairs(def.scripts or {}) do
+            local fn
+            if s.method then fn = function(self, ...) local m = self[s.method]; if type(m) == "function" then return m(self, ...) end end
+            elseif s.func then fn = function(...) local g = rawget(_G, s.func); if type(g) == "function" then return g(...) end end
+            elseif s.compiled then fn = s.compiled end
+            if fn then
+                if s.handler == "OnLoad" then
+                    local before = onLoads.fn[f]
+                    if not before then onLoads.order[#onLoads.order + 1] = f; onLoads.fn[f] = fn
+                    elseif s.inherit == "prepend" then onLoads.fn[f] = function(...) fn(...); return before(...) end
+                    elseif s.inherit == "append" then onLoads.fn[f] = function(...) before(...); return fn(...) end
+                    else onLoads.fn[f] = fn end
+                elseif s.inherit == "append" and f.scripts[s.handler] then
+                    local before = f.scripts[s.handler]
+                    f.scripts[s.handler] = function(...) before(...); return fn(...) end
+                elseif s.inherit == "prepend" and f.scripts[s.handler] then
+                    local after = f.scripts[s.handler]
+                    f.scripts[s.handler] = function(...) fn(...); return after(...) end
+                else f.scripts[s.handler] = fn end
+            end
+        end
+    end
+    for name in tostring(templates or ""):gmatch("[^,%s]+") do applyName(name, 0) end
+    if top then
+        runOnLoads(onLoads, function(err) frames.templateErrors = frames.templateErrors or {}; table.insert(frames.templateErrors, tostring(err)) end)
+    end
+end
+-- Makes a frame for a template child or an XML widget. A frame goes through the client's CreateFrame, so the runner's event
+-- registration reaches it as it does a frame addon code makes; a texture or font string is a region of its parent. The
+-- templates are applied by the caller.
+local XML_REGIONS = { texture = true, fontstring = true, masktexture = true, line = true }
+local function xmlMake(frames, template, name, kind, parent)
+    frames.building = true
+    local f
+    local create = rawget(_G, "CreateFrame")
+    if not XML_REGIONS[tostring(kind):lower()] and type(create) == "function" then
+        local ok, made = pcall(create, kind, name, parent, template)
+        f = ok and made or nil
+    end
+    f = f or stubFrame(frames, template, name, kind, parent)
+    frames.building = false
+    return f
+end
+-- One child of a template or an XML frame: made with its own templates, then its inline definition.
+function H.xmlChild(frames, parent, c, onLoads)
+    local pname = rawget(parent, "name")
+    local name = c.name and (pname and c.name:gsub("%$[pP]arent", pname) or (not c.name:find("$", 1, true) and c.name)) or nil
+    local child = xmlMake(frames, c.inherits, name, c.type, parent)
+    if c.inherits then H.applyTemplates(frames, child, c.inherits, onLoads) end
+    H.applyTemplates(frames, child, nil, onLoads)
+    local inline = { mixin = c.mixin, keyValues = c.keyValues, children = c.children, scripts = c.scripts, id = c.id }
+    frames.addonTemplates["\0inline"] = inline
+    H.applyTemplates(frames, child, "\0inline", onLoads)
+    frames.addonTemplates["\0inline"] = nil
+    if c.hidden then child.shown = false end
+    if c.text and c.type == "FontString" then child.text = rawget(_G, c.text) or c.text end
+    if c.parentKey then rawset(parent, c.parentKey, child) end
+    if c.parentArray then
+        local arr = rawget(parent, c.parentArray) or {}
+        arr[#arr + 1] = child
+        rawset(parent, c.parentArray, arr)
+    end
+    if name then rawset(_G, name, child) end
+    return child
+end
+-- An addon's XML widget at load time (#374): a virtual one becomes a template; any other is made now, with its parent, its
+-- templates and its inline definition, and its OnLoad runs. A Font element makes a font object (CreateFont, #371).
+function H.xmlWidget(def)
+    local frames = H.activeFrames
+    if not frames then return end
+    if def.virtual then if def.name then frames.addonTemplates[def.name] = def end; return end
+    if def.type == "Font" or def.type == "FontFamily" then
+        local mk = rawget(_G, "CreateFont")
+        if type(mk) == "function" and def.name then
+            local font = mk(def.name)
+            local from = def.inherits and rawget(_G, def.inherits)
+            if type(font) == "table" and type(from) == "table" and font.CopyFontObject then pcall(font.CopyFontObject, font, from) end
+        end
+        return
+    end
+    local parent = def.parent and rawget(_G, def.parent) or (def.type ~= "GameTooltip" and rawget(_G, "UIParent")) or nil
+    local onLoads = newOnLoads()
+    local name = def.name and def.name:gsub("%$[pP]arent", parent and rawget(parent, "name") or "") or nil
+    local f = xmlMake(frames, def.inherits, name, def.type, parent)
+    if name then rawset(_G, name, f) end
+    if def.inherits then H.applyTemplates(frames, f, def.inherits, onLoads) end
+    frames.addonTemplates["\0inline"] = { mixin = def.mixin, keyValues = def.keyValues, children = def.children, scripts = def.scripts, id = def.id }
+    H.applyTemplates(frames, f, "\0inline", onLoads)
+    frames.addonTemplates["\0inline"] = nil
+    if def.hidden then f.shown = false end
+    runOnLoads(onLoads, function(err) error(err, 0) end) -- an addon's own OnLoad error is the addon's: it fails the load
+    return f
+end
+-- Compiles the inline handler bodies of an addon's XML definition (and its children) as the game does: function(<handler's
+-- arguments>) <body> end, named after the file so the nil-read report and the error lines point at it.
+-- The body is read with Lua 5.1's string escapes (tools/lua51_check.lua fixText), as a .lua file is. Each finding and a body that
+-- does not compile go to warnings (a list), and that handler is left out, as the game leaves it out with an error.
+local lua51
+function H.compileXmlScripts(def, file, warnings)
+    lua51 = lua51 or dofile(here .. "/../tools/lua51_check.lua")
+    for _, s in ipairs(def.scripts or {}) do
+        if s.body and s.body:match("%S") and not s.method and not s.func then
+            for _, m in ipairs(lua51.checkText(s.body, file .. " <" .. tostring(s.handler) .. ">")) do
+                if warnings then warnings[#warnings + 1] = m end
+            end
+            local body = lua51.fixText(s.body)
+            local chunk, err = loadstring("return function(" .. (HANDLER_ARGS[s.handler] or "self, ...") .. ") " .. body .. "\nend", "@" .. file)
+            if chunk then s.compiled = chunk()
+            elseif warnings then warnings[#warnings + 1] = ("%s: the %s handler does not compile, so it is left out: %s"):format(file, tostring(s.handler), tostring(err)) end
+        end
+    end
+    for _, c in ipairs(def.children or {}) do H.compileXmlScripts(c, file, warnings) end
+end
+
+-- Offline level 8 (#370, #371): installs tests/fake_defaults.lua and tests/fake_blizzard.lua. A def goes in only where the client has
+-- the name and level 7 left a stub that answers nothing (st.generated); a table def fills the members of the client's table.
+-- env: see tests/fake_defaults.lua. Returns the names installed.
+function H.level8(st, env)
+    local installed = {}
+    local function put(path, value)
+        local ns, member = path:match("^([^%.]+)%.(.+)$")
+        if ns then
+            local t = rawget(_G, ns)
+            if type(t) == "table" and st.generated[path] then rawset(t, member, value); installed[#installed + 1] = path end
+        elseif type(value) == "table" and type(rawget(_G, path)) == "table" then
+            local t = rawget(_G, path)
+            for k, v in pairs(value) do if t[k] == nil or st.generated[path .. "." .. k] then rawset(t, k, v) end end
+            installed[#installed + 1] = path
+        elseif st.generated[path] then
+            rawset(_G, path, value); installed[#installed + 1] = path
+        end
+    end
+    -- Tables Blizzard's frames make in their OnLoad, which the census reads as frames' keys only (Blizzard_MapCanvas
+    -- MapCanvasMixin:OnLoad sets pinPools; AddonCompartment.lua sets registeredAddons).
+    for path, make in pairs({ ["WorldMapFrame.pinPools"] = {}, ["AddonCompartmentFrame.registeredAddons"] = {} }) do
+        local fname, key = path:match("^([^%.]+)%.(.+)$")
+        if st.surface and st.surface.game and st.surface.game.frames and st.surface.game.frames[fname] then
+            local f = _G[fname] -- made on first read
+            if type(f) == "table" and rawget(f, key) == nil then rawset(f, key, make); installed[#installed + 1] = path end
+        end
+    end
+    for _, file in ipairs({ "fake_blizzard.lua", "fake_defaults.lua", "fake_encoding.lua" }) do
+        local chunk = loadfile(here .. "/" .. file)
+        if chunk then
+            env.loadfile, env.root, env.io = loadfile, here:match("^(.*)[/\\]tests$") or ".", io
+            local defs = chunk()(env)
+            local names = {}
+            for path in pairs(defs) do names[#names + 1] = path end
+            table.sort(names) -- a table before its members
+            for _, path in ipairs(names) do put(path, defs[path]) end
+        end
+    end
+    return installed
 end
 
 -- Every "## Key: Value" line of a TOC, keyed by the key in lower case; the first line for a key wins. nil when the file cannot be read.

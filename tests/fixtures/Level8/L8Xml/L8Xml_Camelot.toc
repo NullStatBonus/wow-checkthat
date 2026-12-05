@@ -1,0 +1,5 @@
+## Interface: 16001
+## Title: L8Xml
+## Notes: Fixture: frames from XML and templates (#374). Not shipped.
+Xml.lua
+Frames.xml

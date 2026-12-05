@@ -1,0 +1,5 @@
+## Interface: 11509
+## Title: L8OptThenReq
+## Notes: Fixture: an optional dependency that another dependency requires (#368). Not shipped.
+## OptionalDeps: L8NotInstalled, L8NeedsMissing
+Main.lua

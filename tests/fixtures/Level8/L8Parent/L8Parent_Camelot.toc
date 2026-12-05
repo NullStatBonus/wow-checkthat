@@ -1,0 +1,5 @@
+## Interface: 16001
+## Title: L8Parent
+## Notes: Fixture: an addon another depends on (#368). Not shipped.
+## SavedVariables: L8ParentDB
+Parent.lua
