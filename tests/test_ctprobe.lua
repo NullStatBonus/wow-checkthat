@@ -788,6 +788,7 @@ test("v10: the automatic readings fill CTProbeDB.measure at load and login with 
         T.ok(m.addons.checkThat[key], "a reading for CheckThat's " .. key)
     end
     T.ok(m.addons.checkThatOld, "the older global is read too")
+    T.ok(m.gameTypes and type(m.gameTypes.loaded) == "table" and m.gameTypes.companionLoaded, "#406: the game types the companion loaded are recorded")
     T.ok(m.chatFrame and m.chatFrame.objectType and m.chatFrame.setFont, "ChatFrame1's object type and SetFont are read")
     T.eq(m.color.classColors.GenerateHexColor, "function")
     T.eq(m.drivers.combat, "registered")
