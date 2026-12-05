@@ -373,4 +373,77 @@ test("level 8: GameTooltip:IsOwned keeps its old answer, a stub widget", functio
 end)
 -- === end of #386, #392 and the Blizzard tables ===
 
+-- === idle character (feat/l9-idle) ===
+-- Answers of the idle character for the most-used functions the coverage report listed as stubs (tests/fake_defaults.lua).
+-- Level 8 keeps its stubs, which answer nothing.
+test("level 9: C_AddOns.LoadAddOn loads an installed addon and answers MISSING for the rest", function()
+    local f = function() return C_AddOns.LoadAddOn("CheckThat"), select("#", C_AddOns.LoadAddOn("Blizzard_Nothing")), select(2, C_AddOns.LoadAddOn("Blizzard_Nothing")) end
+    T.eq(ok(9, f), "returned [true, 2, MISSING]")
+    T.eq(ok(8, function() return select("#", C_AddOns.LoadAddOn("CheckThat")) end), "returned [0]")
+end)
+
+test("level 9: nothing is on cooldown", function()
+    local function f()
+        local info = C_Spell.GetSpellCooldown(133)
+        return table.concat({ GetSpellCooldown(133) }, ","), info.startTime, info.duration, tostring(info.isEnabled), info.modRate,
+            table.concat({ GetActionCooldown(1) }, ","), select("#", GetSpellCooldown())
+    end
+    T.eq(ok(9, f, ERA), "returned [0,0,1,1, 0, 0, true, 1, 0,0,1,1, 0]")
+    T.eq(ok(8, function() return select("#", GetSpellCooldown(133)) end, ERA), "returned [0]")
+end)
+
+test("level 9: the experience bar starts empty and the next level has a size", function()
+    T.eq(ok(9, function() return UnitXP("player"), UnitXPMax("player") > 0, UnitXPMax("target") end, ERA), "returned [0, true, 0]")
+    T.eq(ok(8, function() return select("#", UnitXP("player")) end, ERA), "returned [0]")
+end)
+
+test("level 9: the spellbook has one empty General tab", function()
+    local function f()
+        local name, _, offset, num = GetSpellTabInfo(1)
+        return GetNumSpellTabs(), name, offset, num, GetSpellTabInfo(2), GetSpellBookItemName(1, "spell")
+    end
+    T.eq(ok(9, f, ERA), "returned [1, General, 0, 0, nil, nil]")
+    T.eq(ok(8, function() return select("#", GetNumSpellTabs()) end, ERA), "returned [0]")
+end)
+
+test("level 9: Era has three talent trees with no points", function()
+    local function f()
+        local out = {}
+        for i = 1, GetNumTalentTabs() do local name, _, points = GetTalentTabInfo(i); out[#out + 1] = name .. points end
+        return table.concat(out, ","), GetTalentTabInfo(4)
+    end
+    T.eq(ok(9, f, ERA), "returned [Arms0,Fury0,Protection0]")
+    T.eq(ok(8, function() return select("#", GetTalentTabInfo(1)) end, ERA), "returned [0]")
+end)
+
+test("level 9: a key binding an addon sets stays until it clears it", function()
+    local function f()
+        local btn = CreateFrame("Button", "IdleBtn")
+        local before = GetBindingAction("F")
+        local r1 = SetBinding("shift-ctrl-f", "TOGGLEWORLDMAP")
+        local r2 = SetBindingClick("G", "IdleBtn")
+        local act, key = GetBindingAction("CTRL-SHIFT-F"), GetBindingKey("TOGGLEWORLDMAP")
+        local click, byClick = GetBindingAction("G"), GetBindingKey("CLICK IdleBtn:LeftButton")
+        SetBinding("CTRL-SHIFT-F")
+        SetOverrideBindingClick(btn, true, "H", "IdleBtn", "RightButton")
+        local plain, over = GetBindingAction("H"), GetBindingAction("H", true)
+        ClearOverrideBindings(btn)
+        local cleared = GetBindingAction("H", true)
+        SaveBindings(GetCurrentBindingSet())
+        SetBinding("G")
+        local gone = GetBindingAction("G")
+        LoadBindings(1)
+        return before == "", r1, r2, act, key, click, byClick, GetBindingAction("CTRL-SHIFT-F") == "", plain == "", over, cleared == "", gone == "", GetBindingAction("G"), GetCurrentBindingSet()
+    end
+    T.eq(ok(9, f, ERA), "returned [true, true, true, TOGGLEWORLDMAP, CTRL-SHIFT-F, CLICK IdleBtn:LeftButton, G, true, true, CLICK IdleBtn:RightButton, true, true, CLICK IdleBtn:LeftButton, 1]")
+    T.eq(ok(8, function() return select("#", GetBindingKey("X")), select("#", GetCurrentBindingSet()) end, ERA), "returned [0, 0]")
+end)
+
+test("level 9: an empty action slot, no season and no guild answer nothing but the season number", function()
+    local function f() return GetActionInfo(1), C_Seasons.GetActiveSeason(), GetGuildInfo("player"), select("#", GetGuildInfo("player")) end
+    T.eq(ok(9, f, ERA), "returned [nil, 0, nil, 1]")
+    T.eq(ok(8, function() return select("#", GetActionInfo(1)), select("#", C_Seasons.GetActiveSeason()), select("#", GetGuildInfo("player")) end, ERA), "returned [0, 0, 0]")
+end)
+-- === end of idle character ===
+
 finish()
