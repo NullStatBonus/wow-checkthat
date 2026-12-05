@@ -334,3 +334,6 @@ Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
 11. **TOC fields and chat window (CTProbe v14).** On the same login, type `/ctp measure`.
    Check: chat says the readings for TOC fields and `ChatFrame1` are complete.
    Log: in `CTProbeDB.measure`, what `C_AddOns.GetAddOnMetadata` answers for a TOC field written in another case (`title` for `Title`) and for a field the TOC lacks, and the `CHAT_MSG_` events `ChatFrame1` is registered for, as in check 8.
+12. **Shapes of undocumented calls (CTProbe v15).** Log in with only CheckThat and CTProbe enabled and type `/ctp shapes`.
+   Check: within a few seconds chat says how many functions were recorded and to reload; the game does not freeze or show a script error. After `/reload`, run `ct shapes --src <that CTProbe.lua>` and it names the client and the function count.
+   Log: chat line `shapes: N functions recorded; /reload to save`; `CTProbeDB.shapes["<version>.<build>"]` holds, for each function, templates with `n` and `t` (only type names, `true` or `false`), and `tools/clients/measured-shapes.json` holds the same functions with `args`, `n` and `types` and no strings from the game.

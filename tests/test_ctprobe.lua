@@ -768,7 +768,7 @@ end)
 
 test("v10: the automatic readings fill CTProbeDB.measure at load and login with plain data", function()
     local _, _, m = probe7()
-    T.eq(m.version, 14)
+    T.eq(m.version, 15)
     T.eq(m.color.GenerateHexColor[1].value, "ffff00cc", "r=1 g=0 b=0.8 a=0.2: alpha is ignored (measured, v11)")
     T.eq(m.button.hidden.ran, true, "Click runs OnClick on a hidden button (measured, v11)")
     T.eq(m.button.visible.ran, true); T.eq(m.button.visible.button, "LeftButton")
@@ -1041,6 +1041,50 @@ test("#286: !CTEarly keeps the last ten runs", function()
     for i = 1, 10 do CTEarlyDB.runs[i] = { old = i } end
     fire("ADDON_LOADED", "!CTEarly")
     T.eq(#CTEarlyDB.runs, 10); T.eq(CTEarlyDB.runs[1].old, 2, "the oldest run goes"); T.eq(CTEarlyDB.runs[10].version, 2)
+end)
+
+test("/ctp shapes records the count and the types of read-only returns, spread over frames, and never a value", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    local calls = 0
+    _G.GetInventoryItemLink = function(unit, slot) calls = calls + 1; if slot == 16 then return "|cff|Hitem:1|h[Secret Sword]|h|r" end end
+    _G.UnitClassification = function() calls = calls + 1; return "elite", true, nil, 42 end
+    _G.GetContainerItemInfo = function(bag, slot) calls = calls + 1; if bag == 0 and slot == 1 then return 133, 5, false end end
+    _G.GetMoney = function() error("a failing call") end
+    _G.CTProbeShapeNames = "GetInventoryItemLink UnitClassification GetContainerItemInfo GetMoney NoSuchFunction"
+    SlashCmdList.CTPROBE("shapes")
+    st.advance(1 / 32)
+    T.ok(calls >= 1 and calls <= 10, "one frame makes only a few calls: " .. calls)
+    T.eq(has("shapes: "), nil, "the summary waits for the last frame")
+    SlashCmdList.CTPROBE("shapes")
+    T.ok(has("a run is still going"), "a second run does not start over the first")
+    for _ = 1, 20 do st.advance(1 / 32) end
+    T.ok(has("shapes: 4 functions recorded; /reload to save"), "the summary line ")
+    local key = next(CTProbeDB.shapes)
+    local s = CTProbeDB.shapes[key]
+    T.same(s.UnitClassification[""], { n = 4, t = { "string", "true", "nil", "number" } })
+    T.same(s.GetInventoryItemLink["player,slot:16"], { n = 1, t = { "string" } })
+    T.same(s.GetInventoryItemLink["slot:3"], { n = 0, t = {} }, "a call that returns nothing has no position")
+    T.same(s.GetContainerItemInfo["bag:0,1"], { n = 3, t = { "number", "number", "false" } })
+    T.eq(s.GetContainerItemInfo["slot:1"], nil, "only inventory functions get slots")
+    T.same(s.GetMoney["1"], { err = true }, "a call that raised keeps no message")
+    T.eq(s.NoSuchFunction, nil, "a name the client lacks is skipped")
+    T.eq(CTProbeDB.shapesInfo[key].toc, 11509)
+    local function walk(t) for k, v in pairs(t) do T.ok(not tostring(k):find("Secret"), "no value in a key"); if type(v) == "table" then walk(v) elseif type(v) == "string" then T.ok(not v:find("Secret") and not v:find("|"), v) end end end
+    walk(s)
+end)
+
+test("/ctp shapes: the built-in list holds only reads", function()
+    local f = assert(io.open(PATH)); local text = f:read("*a"); f:close()
+    local list = assert(text:match("local SHAPE_NAMES = %[%[\n(.-)%]%]"))
+    local n = 0
+    for name in list:gmatch("%S+") do
+        n = n + 1
+        T.ok(name:find("^%a+$") and (name:find("^Get") or name:find("^Is") or name:find("^Has") or name:find("^Can") or name:find("^Unit") or name:find("^Num")), name)
+        for _, bad in ipairs({ "Set", "Use", "Buy", "Cast", "Send", "Delete", "Pickup", "Accept", "Decline", "Request", "Click", "Join", "Leave", "Invite", "Abandon", "Cancel", "Reset", "Toggle", "Start", "Stop", "Open", "Close", "Confirm", "Reward", "InboxText", "Take", "Equip", "Sell" }) do
+            T.ok(not name:find(bad, 1, true), name .. " acts (" .. bad .. ")")
+        end
+    end
+    T.eq(n, 150)
 end)
 
 finish()

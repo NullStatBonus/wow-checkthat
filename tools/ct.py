@@ -2792,6 +2792,62 @@ def write_harvest(sv_path, out):
     return written
 
 
+SHAPE_ORDER = ("", "player", "target", "1", "0", "1,1")   # the first template that answered with a value is the one kept; slots and bags after these
+
+def probe_shapes(sv_path):
+    """{client: {name: {"args": template, "n": count, "types": [...]}}} from the CTProbeDB.shapes that /ctp shapes saved. Only counts and Lua
+    types are in the saved table, so nothing personal can be here. A function whose every call raised is left out; one that never
+    returned a value is kept with n 0 and args "none". The client comes from the interface number of the build, as for harvests."""
+    db = sv_json(sv_path).get("CTProbeDB")
+    shapes = db.get("shapes") if isinstance(db, dict) else None
+    if not isinstance(shapes, dict):
+        return {}
+    info = db.get("shapesInfo") if isinstance(db.get("shapesInfo"), dict) else {}
+    out = {}
+    for build, fns in shapes.items():
+        toc = (info.get(build) or {}).get("toc")
+        if not isinstance(toc, (int, float)) or not isinstance(fns, dict):
+            raise ValueError("%s: the shapes of build %s have no interface number, so the client is unknown" % (sv_path, build))
+        got = out.setdefault("forever" if toc >= 16000 else "era", {})
+        for name, templates in fns.items():
+            if not isinstance(templates, dict):
+                continue
+            ok = {k: v for k, v in templates.items() if isinstance(v, dict) and isinstance(v.get("n"), (int, float)) and isinstance(v.get("t"), (dict, list, type(None)))}
+            if not ok:
+                continue
+            order = [k for k in SHAPE_ORDER if k in ok] + sorted(k for k in ok if k not in SHAPE_ORDER)
+            pick = next((k for k in order if ok[k]["n"] > 0), None)
+            if pick is None:
+                got[name] = {"args": "none", "n": 0, "types": []}
+                continue
+            t = ok[pick].get("t") or []
+            types = [t[str(i)] if isinstance(t, dict) else t[i - 1] for i in range(1, int(ok[pick]["n"]) + 1)] if t else []
+            got[name] = {"args": pick, "n": int(ok[pick]["n"]), "types": types}
+    return out
+
+def cmd_shapes(a):
+    try:
+        found = probe_shapes(a.src)
+    except (OSError, ValueError) as e:
+        print("error: %s" % e, file=sys.stderr); return 2
+    if not found:
+        print("error: %s holds no CTProbeDB.shapes: run /ctp shapes in the game, then /reload" % a.src, file=sys.stderr); return 2
+    path = a.out or os.path.join(ROOT, "tools", "clients", "measured-shapes.json")
+    data = {"format": 1, "clients": {}}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+        if isinstance(old, dict) and isinstance(old.get("clients"), dict):
+            data["clients"] = old["clients"]   # additive: a function this run did not measure keeps its entry
+    for client, fns in found.items():
+        data["clients"].setdefault(client, {}).update(fns)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, indent=0, sort_keys=True); f.write("\n")
+    print("shapes: %s -> %s" % (", ".join("%s %d functions" % (k, len(v)) for k, v in sorted(found.items())), path))
+    return 0
+
+
 def cmd_recordings(a):
     if getattr(a, "suggest", None):
         return cmd_suggest(a)
@@ -3870,7 +3926,7 @@ JSON_FORMAT = 1
 # from-md, sv2json and drift are stable because the shipped skills run them.
 STABLE_COMMANDS = ("validate", "compile", "coverage", "replay", "offline", "replay-flow", "lines", "decode", "from-md", "sv2json",
                    "collect", "doctor", "drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test")
-MAINTAINER_COMMANDS = ("census",)
+MAINTAINER_COMMANDS = ("census", "shapes")
 MAINTAINER_NOTE = "maintainer tool, output may change: "
 
 def report_json(runs, dest=None, with_stacks=False, with_lines=False):
@@ -4499,6 +4555,7 @@ def main(argv=None):
     p = sub.add_parser("setup", help="create the per-user Python environment with the tools' requirements (PyYAML, jsonschema) that the ct launcher and the skills use; needs Python 3 with venv and network access once")
     p = sub.add_parser("doctor", help="say where collect looks for saved variables, what it finds, the file times and the likely reason for a miss (reads folder listings only)"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder"); p.add_argument("--plan", help="look for the files collect --plan would copy"); p.add_argument("--tools", action="store_true", help="check only Python, its packages and LuaJIT (exit 0 when ready); saved variables are not read")
     p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/authoring-plans.md, Record your own calls)"); p.add_argument("--src", help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o"); p.add_argument("--suggest", metavar="FOLDER", help="run the addon's ct tests in FOLDER and print the /ctp record lines for the game calls that answered nothing (#372); writes no file"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="with --suggest: one client only"); p.add_argument("--tests", metavar="DIR", help="with --suggest: the addon's ct tests folder, as for ct test --tests")
+    p = sub.add_parser("shapes", help=MAINTAINER_NOTE + "merge the counts and types that /ctp shapes saved (CTProbe.lua after /reload) into tools/clients/measured-shapes.json, one entry for each undocumented read-only function"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-shapes.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
     p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships")
     p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
@@ -4728,6 +4785,8 @@ def main(argv=None):
         return 0
     if a.cmd == "recordings":
         return cmd_recordings(a)
+    if a.cmd == "shapes":
+        return cmd_shapes(a)
     if a.cmd == "doctor":
         return cmd_doctor(a)
     if a.cmd == "collect":
