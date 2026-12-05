@@ -1654,4 +1654,77 @@ test("level 9: GetWeaponEnchantInfo answers false for each slot in forever", fun
 end)
 -- === end of Blizzard Lua ports, second batch ===
 
+-- === fix/l9-last: ScrollFrame scroll child, restricted tables, restricted-environment functions, UnitNameUnmodified ===
+test("fix/l9-last level 9: a census ScrollFrame answers GetScrollChild with its XML ScrollChild frame, level 8 with nothing", function()
+    local function f()
+        local c = ItemTextScrollFrame:GetScrollChild()
+        return c ~= nil and c:GetName(), c ~= nil and rawequal(c:GetParent(), ItemTextScrollFrame)
+    end
+    T.eq(ok(9, f, FOREVER), "returned [ItemTextPageScrollChild, true]")
+    T.eq(ok(8, function() return ItemTextScrollFrame:GetScrollChild() == nil end, FOREVER), "returned [true]")
+    T.eq(ok(9, function()
+        local other = CreateFrame("Frame")
+        ItemTextScrollFrame:SetScrollChild(other)
+        return rawequal(ItemTextScrollFrame:GetScrollChild(), other)
+    end, FOREVER), "returned [true]")
+end)
+
+test("fix/l9-last: frame-fields.json records the ScrollChild name (s), also for a ScrollFrame nested in another frame", function()
+    local jns = {}
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", jns)
+    local fh = assert(io.open("tools/clients/frame-fields.json", "r"))
+    local data = jns.Json.Decode(fh:read("*a")); fh:close()
+    T.eq(data.format, 1)
+    T.eq(data.clients.forever.ItemTextScrollFrame.s, "ItemTextPageScrollChild")
+    T.eq(data.clients.forever.ItemTextScrollFrame.t, "ScrollFrame")
+    T.eq(data.clients.era.QuestLogDetailScrollFrame.s, "QuestLogDetailScrollChildFrame")
+end)
+
+test("fix/l9-last: a ScrollBar answers GetTrack and GetThumb from its Track and Thumb keys", function()
+    T.eq(ok(9, function()
+        local bar = CreateFrame("Frame")
+        bar.Track = CreateFrame("Frame"); bar.Track.Thumb = CreateFrame("Frame")
+        for k, v in pairs(ScrollBarMixin) do bar[k] = v end
+        return rawequal(bar:GetTrack(), bar.Track), rawequal(bar:GetThumb(), bar.Track.Thumb)
+    end, FOREVER), "returned [true, true]")
+end)
+
+local function snippet(body)
+    local f = CreateFrame("Frame", nil, nil, "SecureHandlerBaseTemplate")
+    f:Execute(body)
+    return f, GetManagedEnvironment(f)
+end
+
+test("fix/l9-last level 9: newtable() makes a restricted table, a userdata outside the environment and a table inside", function()
+    T.eq(ok(9, function()
+        local f, env = snippet("T = newtable(10, 20, 30); N = type(T); L = #T; S = strmatch('ab1', '%d')")
+        return type(env.T), env.N, env.L, env.T[2], env.S, rtable.type(env.T)
+    end, FOREVER), "returned [userdata, table, 3, 20, 1, table]")
+end)
+
+test("fix/l9-last level 9: restricted tables work with the restricted pairs, ipairs, next, unpack, wipe, insert and rtgsub", function()
+    T.eq(ok(9, function()
+        local f, env = snippet([[T = newtable("a", "b"); tinsert(T, "c"); local s = ""
+            for i, v in ipairs(T) do s = s .. i .. v end
+            for k in pairs(newtable(1)) do s = s .. "k" .. k end
+            R = s .. select("#", unpack(T)) .. tostring(next(T) == 1)
+            C = copytable(T); C[1] = "z"; W = wipe(newtable(1, 2))
+            local map = newtable(); map.x = "1"; G = rtgsub("x-y", "%a", map)]])
+        return env.R, env.T[1], env.C[1], rtable.next(env.W), env.G, type(env.C)
+    end, FOREVER), "returned [1a2b3ck13true, a, z, nil, 1-y, userdata]")
+end)
+
+test("fix/l9-last level 9: a Ware-style handle writes into the restricted table it reads back (a table, not the function written)", function()
+    T.eq(ok(9, function()
+        local f, env = snippet("A = newtable(); A.inner = newtable(1)")
+        local inner = env.A.inner
+        return type(inner), inner[1]
+    end, FOREVER), "returned [userdata, 1]")
+end)
+
+test("fix/l9-last: UnitNameUnmodified answers a non-nil realm cstring at level 9, nil at level 8", function()
+    T.eq(ok(9, function() local n, r = UnitNameUnmodified("player"); return n, r end), "returned [Tester, ]")
+    T.eq(ok(8, function() local n, r = UnitNameUnmodified("player"); return n, r end), "returned [Tester, nil]")
+end)
+-- === end of fix/l9-last ===
 finish()

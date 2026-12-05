@@ -773,6 +773,9 @@ return function(env)
         return p > 1e-6 and p < 1 - 1e-6
     end
     function SBar:CanInterpolateScroll() return false end
+    -- ScrollBar.lua: GetTrack answers self.Track and GetThumb its Thumb (the XML's parentKey children).
+    function SBar:GetTrack() return self.Track end
+    function SBar:GetThumb() local t = self:GetTrack(); return t and t.Thumb end
     defs.ScrollBarMixin = SBar
 
     -- Blizzard_DeprecatedActionBar/Deprecated_ActionBar.lua (forever and era): the global bar-index getters call C_ActionBar (#410).
