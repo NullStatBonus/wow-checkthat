@@ -852,6 +852,10 @@ function Runner.run(spec, opts)
                 -- Level 9: the client fires COMBAT_LOG_EVENT_UNFILTERED with no value; the payload is what CombatLogGetCurrentEventInfo
                 -- answers (wiki: API CombatLogGetCurrentEventInfo). ctx.fire keeps its values for that call and gives the handlers none.
                 if ev == "COMBAT_LOG_EVENT_UNFILTERED" and cur.st.level9 then
+                    if events then -- the level 4 check first (the event must exist); the payload is no event value, so it counts none
+                        local p = eventProblem(ev, 0, "ctx.fire")
+                        if p then error(p, 2) end
+                    end
                     cur.st.combatLog = { n = select("#", ...), ... }
                     local n, ferr = asAddon(fire, ev)
                     if not n then error(("%s handler threw %s"):format(tostring(ev), tostring(ferr)), 2) end
@@ -1150,12 +1154,22 @@ function Runner.run(spec, opts)
             ldeps[#ldeps + 1] = { name = n, chunks = chunks, toc = dtoc, saved = meta.savedVariables }
             for _, d in ipairs(ldeps) do d.fields = H.tocFields(d.toc) or {} end
         end
+        -- The host's globals are visible only while prepare reads the folder. Addon code that calls this keeps the values it gave the
+        -- hidden names (ffi, say): they go back after the host's come off. A hook (lent) already has the host's values.
         local hid = not lent
-        if hid then cur.unhide() end
+        local mine
+        if hid then
+            mine = {}
+            for _, n in ipairs(hidden) do mine[n] = rawget(_G, n) end
+            cur.unhide()
+        end
         H.budgetPaused = true
         local pok, reason, why = pcall(prepare)
         H.budgetPaused = false
-        if hid then cur.unhide = hideGlobals(hidden) end
+        if hid then
+            cur.unhide = hideGlobals(hidden)
+            for _, n in ipairs(hidden) do rawset(_G, n, mine[n]) end
+        end
         if not pok then warn(("the load-on-demand addon %s does not load: %s"):format(n, tostring(reason))); return false, "CORRUPT" end
         if reason then
             if why then warn(("the load-on-demand addon %s does not load: %s"):format(n, tostring(why))) end
@@ -1168,11 +1182,12 @@ function Runner.run(spec, opts)
         lodSeen[n:lower()] = true
         for _, d in ipairs(ldeps) do
             for _, sv in ipairs(d.saved) do rawset(_G, sv, nil) end
-            local rok, rerr = runChunks(d.chunks, d.name, {})
+            -- Through asAddon: from a hook (lent) the chunks and the ADDON_LOADED handlers still run without the host's globals.
+            local rok, rerr = asAddon(runChunks, d.chunks, d.name, {})
             if not rok then warn(("the load-on-demand addon %s raised %s"):format(d.name, tostring(rerr))) end
             d.done = true
             if lifecycle then
-                local fn, ferr = fire("ADDON_LOADED", d.name, false)
+                local fn, ferr = asAddon(fire, "ADDON_LOADED", d.name, false)
                 if not fn then warn(("ADDON_LOADED handler threw %s"):format(tostring(ferr))) end
             end
         end

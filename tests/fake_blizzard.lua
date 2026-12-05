@@ -1082,6 +1082,19 @@ return function(env)
     end
     defs.SecondsFormatter, defs.SecondsFormatterConstants, defs.SecondsFormatterMixin = SF, SFC, SFM
 
+    -- The level 9 (#410) definitions above (the bar-index getters, the ScrollBox and ScrollBar mixins, the ScrollUtil helpers) answer
+    -- only at level 9: below it the names stay what main had (tests/test_level8_golden.lua). Level 9 sets them again further down.
+    if not env.level9 then
+        for _, name in ipairs({ "GetBonusBarIndex", "GetExtraBarIndex", "GetMultiCastBarIndex", "GetOverrideBarIndex", "GetTempShapeshiftBarIndex",
+            "GetVehicleBarIndex", "ScrollBarMixin", "ScrollBoxBaseMixin", "ScrollBoxListMixin", "ScrollBoxMixin",
+            "ScrollUtil.AddAcquiredFrameCallback", "ScrollUtil.AddInitializedFrameCallback", "ScrollUtil.AddLinearDragBehavior",
+            "ScrollUtil.AddManagedScrollBarVisibilityBehavior", "ScrollUtil.AddReleasedFrameCallback", "ScrollUtil.AddResizableChildrenBehavior",
+            "ScrollUtil.AddSelectionBehavior", "ScrollUtil.AddTreeDragBehavior", "ScrollUtil.InitDefaultLinearDragBehavior",
+            "ScrollUtil.InitDefaultTreeDragBehavior", "ScrollUtil.InitScrollBar", "ScrollUtil.InitScrollBoxWithScrollBar",
+            "ScrollUtil.InitScrollFrameWithScrollBar", "ScrollUtil.InitScrollingMessageFrameWithScrollBar",
+            "ScrollUtil.RegisterScrollBoxWithScrollBar" }) do defs[name] = nil end
+    end
+
     ---------------------------------------------------------------- Offline level 9 (#385-#393)
     -- Everything below answers only at level 9: levels 1-8 keep the stubs the census made (AGENTS.md, Compatibility).
     local before9 = {}
