@@ -185,7 +185,9 @@ local function finish()
         -- Added for offline level 8 (rev 3, #369): the answers of Census.RETURNS, CVar defaults (packed as strings are), fonts
         -- and item quality colours.
         returns = some(returns), cvars = s.cvars[1] and s.cvars or nil, fonts = some(fonts), qualityColors = quality and some(quality) or nil }
-    db.census.rev = 3
+    db.census.rev = 4
+    -- Added for offline level 9 (rev 4, #393): the type a frame's own metatable names, where it differs from its kind.
+    db.census.objTypes = some(s.objTypes)
     state = nil
     local nEnums = 0
     for _ in pairs(s.enums) do nEnums = nEnums + 1 end
@@ -343,6 +345,7 @@ local function step()
         elseif f and identifier(f.kind) then
             local keys = {}
             for _, k in ipairs(f.keys or {}) do if identifier(k) and not private(s, k) then keys[#keys + 1] = k end end
+            if identifier(f.objType) and f.objType ~= f.kind then s.objTypes[name] = f.objType end -- rev 4 (#393)
             s.frames[name] = f.kind .. (f.protected and ",protected" or "") .. (keys[1] and ";" .. table.concat(keys, ",") or "")
         end
     elseif s.phase == "widgets" then
@@ -430,7 +433,7 @@ function Census.Start(onDone, onFail)
     state = { phase = "keys", build = build, toc = toc, date = env.date and env.date("%Y-%m-%d") or nil, onDone = onDone, onFail = onFail, names = {}, candidates = {},
         globals = {}, insecure = {}, tables = {}, widgets = {}, unavailable = {}, truncated = {}, nGlobals = 0, nAddon = 0, enums = {}, nEnumValues = 0,
         values = {}, strings = {}, stringsBuf = {}, nStrings = 0, templates = {}, templatesBuf = {}, nTemplates = 0, fields = {}, keyed = {},
-        nested = {}, nestedQueue = {}, insecureMembers = {}, proxies = {}, frameNames = {}, frames = {}, scripts = {}, skipped = {},
+        nested = {}, nestedQueue = {}, insecureMembers = {}, proxies = {}, frameNames = {}, frames = {}, objTypes = {}, scripts = {}, skipped = {},
         private = privateWords(),
         kinds = env.CensusWidgetKinds() or {} } -- a type CreateFrame refuses goes to "unavailable"
     log("started " .. build)

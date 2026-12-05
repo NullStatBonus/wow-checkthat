@@ -84,6 +84,7 @@ def game_data(manifest):
         "keyed": {t: dict(sorted(m.items())) for t, m in sorted((manifest.get("keyed") or {}).items()) if not own(t)},
         "fields": {p: dict(sorted(m.items())) for p, m in sorted((manifest.get("fields") or {}).items()) if not own(p) and not p.startswith("C_")},
         "nested": {p: dict(sorted(m.items())) for p, m in sorted((manifest.get("nested") or {}).items()) if not own(p) and not p.startswith("C_")},
+        # rev 4 (#393): a frame carries "objType" (the type its metatable names) where it differs from its kind
         "frames": {n: f for n, f in sorted((manifest.get("frames") or {}).items()) if not own(n) and not f.get("forbidden")},
         "scripts": {k: sorted(v) for k, v in sorted((manifest.get("scripts") or {}).items())},
         "templateNames": {n: t for n, t in sorted((manifest.get("templates") or {}).items()) if not own(n)},

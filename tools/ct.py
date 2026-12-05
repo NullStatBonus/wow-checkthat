@@ -3136,6 +3136,9 @@ def census_rev2(rec, own):
     def maps(v, ok):   # {table or path: {key: value}}, the keys and values of each kept as they are
         return {k: {kk: vv for kk, vv in dict_of(m).items() if ok(vv)} for k, m in dict_of(v).items() if not own(k.split(".")[0])}
     frames = {k: census_frame(v) for k, v in dict_of(rec.get("frames")).items() if not own(k)}
+    for k, t in census_rev4(rec).get("objTypes", {}).items():   # rev 4 (#393): the metatable's type, on the frame entry
+        if isinstance(frames.get(k), dict) and "kind" in frames[k]:
+            frames[k]["objType"] = t
     return {"rev": 2, "locale": rec.get("locale"),
             "values": {k: v for k, v in dict_of(rec.get("values")).items() if isinstance(v, (int, float, bool)) and not own(k)},
             "strings": {k: v for k, v in census_unpack(rec.get("strings")).items() if not own(k)},
@@ -3149,7 +3152,15 @@ def census_rev2(rec, own):
             "scripts": {k: list(v) for k, v in dict_of(rec.get("scripts")).items() if isinstance(v, list)},
             "templates": census_unpack(rec.get("templates")),
             "skipped": sorted(x for x in rec.get("skipped") or [] if isinstance(x, str)) if isinstance(rec.get("skipped"), list) else [],
-            **census_rev3(rec)}
+            **census_rev3(rec), **({"rev": 4} if census_rev4(rec) else {})}
+
+def census_rev4(rec):
+    """The rev 4 key of a census record (#393): objTypes {frame name: the type its metatable names}, set on the frame entry as
+    "objType" in the manifest (only where it differs from the kind). The frames keep their rev 3 shape. Empty for an older record."""
+    if not isinstance(rec.get("rev"), (int, float)) or rec["rev"] < 4:
+        return {}
+    types = rec.get("objTypes")
+    return {"objTypes": {k: v for k, v in (types.items() if isinstance(types, dict) else []) if isinstance(v, str)}}
 
 
 def census_rev3(rec):

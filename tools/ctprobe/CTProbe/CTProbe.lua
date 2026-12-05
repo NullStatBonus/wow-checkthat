@@ -2,7 +2,7 @@
 -- The game runs this file first and loads the saved variables afterwards, then fires ADDON_LOADED. A CTProbeDB made here
 -- would be replaced by the table from disk, and every line written to the old one would be lost. So the saved table is
 -- only touched in ADDON_LOADED (see the event handler below).
-local VERSION = 13 -- v13: /ctp harvest maps and /ctp harvest spells <first> <last> fill CTProbeDB.harvest, game data that is the same for every player (#373). v12: a CHAT_MSG_ event ChatFrame1 does not get reads false in measure.chat.registered (v11 wrote "error" for it, and for a call that failed). v11: completed combat, Shift, chat order and tooltip readings survive a relog. v10: /ctp measure, /ctp item <id>, /ctp tooltip scan and automatic readings of the level 7 guesses in CTProbeDB.measure (#298); !CTEarly beside it (#286). v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
+local VERSION = 14 -- v14: measure.timers (an After(0) made inside an After(0) and inside an OnUpdate, #388), measure.debugstack (#389) and measure.virtualFont (#390); measure.addons.checkThat holds C_AddOns.GetAddOnMetadata for each TOC field of CheckThat (Title, Notes, Author, Version, Interface, SavedVariables, OptionalDeps, Category, IconTexture, Group, X- fields and others), and measure.chatFrame ChatFrame1's object type (#393). v13: /ctp harvest maps and /ctp harvest spells <first> <last> fill CTProbeDB.harvest, game data that is the same for every player (#373). v12: a CHAT_MSG_ event ChatFrame1 does not get reads false in measure.chat.registered (v11 wrote "error" for it, and for a call that failed). v11: completed combat, Shift, chat order and tooltip readings survive a relog. v10: /ctp measure, /ctp item <id>, /ctp tooltip scan and automatic readings of the level 7 guesses in CTProbeDB.measure (#298); !CTEarly beside it (#286). v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
 local log -- CTProbeDB.log, set in ADDON_LOADED
 local measureLoaded, measureItem, measureScan, measureStatus -- the v10 measurements (#298), set further down
 local early = {} -- lines made before ADDON_LOADED, written to the log when it arrives
@@ -659,6 +659,57 @@ do
     M.addons.meta = {}
     for _, key in ipairs({ "Title", "title", "TITLE", "Notes", "X-CTProbe", "x-ctprobe", "SavedVariables", "Interface", "Author", "Version", "Dependencies", "IconTexture" }) do
         M.addons.meta[key] = callShape(CA and CA.GetAddOnMetadata, "CTProbe", key)
+    end
+    -- #393: CheckThat's own TOC has every field; which ones the game returns (the wiki lists more than the fake answers).
+    M.addons.checkThat = {}
+    for _, key in ipairs({ "Title", "Notes", "Author", "Version", "Interface", "SavedVariables", "OptionalDeps", "Dependencies", "RequiredDeps", "Category", "Group",
+        "IconTexture", "IconAtlas", "X-Curse-Project-ID", "x-wago-id", "X-NoSuchField" }) do
+        M.addons.checkThat[key] = callShape(CA and CA.GetAddOnMetadata, "CheckThat", key)
+    end
+    M.addons.checkThatOld = callShape(rawget(_G, "GetAddOnMetadata"), "CheckThat", "Title") -- the older global, when a client has it
+    -- #393: what ChatFrame1 is (the census read "Frame"): its own GetObjectType, and whether it has a ScrollingMessageFrame's SetFont.
+    local cf = rawget(_G, "ChatFrame1")
+    M.chatFrame = { objectType = method(cf, "GetObjectType"), setFont = type(cf and cf.SetFont), setFontObject = type(cf and cf.SetFontObject),
+        addMessage = type(cf and cf.AddMessage) }
+    -- #388: does a C_Timer.After(0) made inside a timer callback (or an OnUpdate handler) run in the same drawn frame? frameNo counts OnUpdates.
+    M.timers = {}
+    do
+        local function record(key, first, second)
+            M.timers[key] = { frame1 = first.frame, frame2 = second.frame, time1 = first.time, time2 = second.time, sameFrame = first.frame == second.frame,
+                sameTime = first.time == second.time }
+        end
+        C_Timer.After(0, function()
+            local first = { frame = frameNo, time = now() }
+            C_Timer.After(0, function() record("afterInAfter", first, { frame = frameNo, time = now() }) end)
+        end)
+        local once = CreateFrame("Frame")
+        once:SetScript("OnUpdate", function(self)
+            self:SetScript("OnUpdate", nil)
+            local first = { frame = frameNo, time = now() }
+            C_Timer.After(0, function() record("afterInOnUpdate", first, { frame = frameNo, time = now() }) end)
+        end)
+    end
+    -- #389: the text debugstack returns from a nested call in this file (a -> b -> debugstack), as the game wrote it.
+    M.debugstack = {}
+    do
+        local function b()
+            local ok1, s1 = pcall(debugstack, 1, 5, 5)
+            local ok2, s2 = pcall(debugstack, 1, 1, 0)
+            M.debugstack.nested = { ok = ok1, type = type(s1), text = type(s1) == "string" and s1 or nil }
+            M.debugstack.one = { ok = ok2, type = type(s2), text = type(s2) == "string" and s2 or nil }
+            return true
+        end
+        local function a() local r = b(); return r end
+        a()
+    end
+    -- #390: does <Font name="CTProbeVirtualFont" inherits="GameFontNormal" virtual="true"/> (CTProbeFont.xml) make a global?
+    do
+        local f = rawget(_G, "CTProbeVirtualFont")
+        M.virtualFont = { type = type(f) }
+        if type(f) == "table" then
+            M.virtualFont.getFont = callShape(f.GetFont, f)
+            M.virtualFont.objectType = callShape(f.GetObjectType, f)
+        end
     end
     M.addons.unknown = callShape(CA and CA.GetAddOnMetadata, "CTProbeNoSuchAddon", "Title") -- the error text for an addon not installed
 

@@ -1022,8 +1022,11 @@ function H.level7(st, opts)
     -- Chat (#302). DEFAULT_CHAT_FRAME is ChatFrame1 (Blizzard_ChatFrameBase/Shared/ChatFrameUtil.lua:19 / :19). ChatFrame1's kind is the
     -- census's (Frame); AddMessage(text, r, g, b, id) keeps the text in the chat (st.said) and the whole line in st.chat.
     st.chat, st.sent = {}, {}
-    local cf = stubFrame(frames, nil, "ChatFrame1", "Frame", _G.UIParent)
-    cf.kind = "Frame"
+    -- Level 9 (#393): the object type the census measured for it (ScrollingMessageFrame), so it has that type's methods.
+    local measured = st.level9 and st.surface and st.surface.game and st.surface.game.frames and st.surface.game.frames.ChatFrame1
+    local cfKind = measured and measured.objType or "Frame"
+    local cf = stubFrame(frames, nil, "ChatFrame1", cfKind, _G.UIParent)
+    cf.kind = cfKind
     rawset(cf, "AddMessage", function(_, text, r, g, b, id)
         st.said[#st.said + 1] = text
         st.chat[#st.chat + 1] = { text = text, r = r, g = g, b = b, id = id }
@@ -1526,6 +1529,7 @@ function H.stubClient(opts)
     st.frames.surface, st.surface = surface, surface
     st.frames.real = opts.widgets and true or false -- offline level 7: widget getters answer with the right types
     st.level8 = opts.level8 and true or false -- offline level 8: typed widget methods, one metatable per widget type (#367)
+    st.level9 = opts.level9 and true or false -- offline level 9: a named frame has its measured object type (#393)
     st.frames.l8 = st.level8 and st.frames.real
     st.level9 = st.level8 and opts.level9 and true or false -- offline level 9 (#385-#393): needs level 8
     st.frames.l9 = st.level9 and st.frames.l8
@@ -1656,7 +1660,7 @@ end
     _G.max, _G.min, _G.floor = math.max, math.min, math.floor
     if opts.widgets then H.level7(st, opts) end -- before the surface, which drops what the client lacks
     if surface then H.applySurface(st, surface) end
-    if opts.addons then H.addons(opts.addons) end
+    if opts.addons then H.addons(opts.addons, st.level9) end
     if st.level8 and surface then -- offline level 8: default answers and Blizzard's Lua helpers (#370, #371)
         st.installed = H.level8(st, { client = surface.client, st = st, addons = opts.addons, events = opts.events, profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs),
@@ -2094,7 +2098,7 @@ function H.applyGameData(st, game, generic)
             if f and f.kind then
                 -- Any method: Blizzard adds methods in Lua (ChatFrame1:AddMessage), which a widget type's list does not hold.
                 local fr = stubFrame(st.frames, nil, k, nil)
-                fr.kind = f.kind -- the measured kind, for GetObjectType and HasScript
+                fr.kind = st.level9 and f.objType or f.kind -- the measured kind (level 9: the metatable's object type, #393), for GetObjectType and HasScript
                 if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
                 for _, ck in ipairs(f.keys or {}) do
                     -- Level 9 (#391): Blizzard names a child by its parent ($parentMoneyFrame, ContainerFrame1MoneyFrame): when the census
@@ -2345,7 +2349,10 @@ H.FRAME_STEP = 1 / 32
 -- are matched without regard to case. Only Title, Notes, Author, Version and X- fields are read. Measured (CTProbe v11, Era 1.15.9
 -- and Forever 1.60.1): keys ignore case (TITLE, title, x-ctprobe), Interface and SavedVariables read nil though the TOC has them,
 -- a key with no TOC line reads nil, and an addon not installed answers one nil without an error. Any other addon is not loaded.
-function H.addons(list)
+-- level9 (#393): any "## Key: Value" line of the TOC answers, whatever the key (Interface, SavedVariables, Category, IconTexture, Group...).
+-- That is the wiki's (warcraft.wiki.gg/wiki/API_GetAddOnMetadata: "Returns the TOC metadata field of an addon", the list of fields it
+-- gives); CTProbe v14 (measure.addons.checkThat) measures which fields the game returns, and docs/contracts.md holds the answer.
+function H.addons(list, level9)
     local byName = {}
     for _, a in ipairs(list) do byName[a.name:lower()] = a end
     local function find(n) return type(n) == "string" and byName[n:lower()] or nil end
@@ -2354,6 +2361,7 @@ function H.addons(list)
             local a = find(n)
             if not a then return nil end
             local k = type(field) == "string" and field:lower() or ""
+            if level9 then return a.fields[k] end
             if k == "title" or k == "notes" or k == "author" or k == "version" or k:sub(1, 2) == "x-" then return a.fields[k] end
             return nil
         end
