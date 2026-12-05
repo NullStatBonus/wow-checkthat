@@ -26,7 +26,7 @@ CheckThat never plays for you. Every in-game action stays a real click or keypre
 1. Download or clone this repository.
 2. Copy the `CheckThat/` folder into your WoW AddOns directory:
    - **Classic Era:** `World of Warcraft/_classic_era_/Interface/AddOns/`
-   - **WoW Forever:** `World of Warcraft/_classic_beta_/Interface/AddOns/`
+   - **WoW Forever:** `World of Warcraft/_forever_/Interface/AddOns/`
 3. Restart WoW (or `/reload`) and confirm **CheckThat** is enabled in the AddOns list.
 
 </details>
