@@ -334,3 +334,6 @@ Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
 11. **TOC fields and chat window (CTProbe v14).** On the same login, type `/ctp measure`.
    Check: chat says the readings for TOC fields and `ChatFrame1` are complete.
    Log: in `CTProbeDB.measure`, what `C_AddOns.GetAddOnMetadata` answers for a TOC field written in another case (`title` for `Title`) and for a field the TOC lacks, and the `CHAT_MSG_` events `ChatFrame1` is registered for, as in check 8.
+12. **Game types in TOC lines (CTProbe v14, #406).** Copy the `CTProbeGameType` folder beside `CTProbe` (from `tools/ctprobe`), log in and type `/reload` once so the saved file holds the reading.
+   Check: nothing to see in game; the addon list shows CTProbeGameType loaded.
+   Log: `CTProbeDB.measure.gameTypes.loaded` names each game type whose file loaded (`standard`, `forever`, `camelot`, `mainline`, `classic`, `vanilla`, `tbc`, `wrath`, `cata`, `mists`, `nosuchtype`, `notstandard`). It replaces the wiki-sourced row in `docs/contracts.md` (level 9 TOC game types).

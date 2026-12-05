@@ -669,4 +669,28 @@ test("level 9: the runner's own work while a load-on-demand addon loads is not c
     T.eq(H.budgetPaused, false)
 end)
 
+-- === AllowLoadGameType on each client (fix/l9-406) ===
+test("AllowLoadGameType: Forever reads camelot, forever and mainline but not standard; the companion TOC loads what the wiki says (#406)", function()
+    local toc = assert(io.open("tools/ctprobe/CTProbeGameType/CTProbeGameType_Camelot.toc")):read("*a")
+    local function loaded(client)
+        local set = {}
+        for line in toc:gmatch("[^\r\n]+") do
+            if line:find("^Types") then
+                local kept = H.tocLine(line, client)
+                if kept then set[line:match("Types\\(%a+)%.lua")] = true end
+            end
+        end
+        return set
+    end
+    local f = loaded("forever")
+    for _, k in ipairs({ "camelot", "forever", "mainline", "notstandard", "nosuchtype" }) do T.ok(f[k], "forever loads " .. k) end
+    for _, k in ipairs({ "standard", "classic", "vanilla", "tbc", "wrath", "cata", "mists" }) do T.ok(not f[k], "forever skips " .. k) end
+    local e = loaded("era")
+    for _, k in ipairs({ "classic", "vanilla", "notstandard", "nosuchtype" }) do T.ok(e[k], "era loads " .. k) end
+    for _, k in ipairs({ "standard", "forever", "camelot", "mainline", "tbc" }) do T.ok(not e[k], "era skips " .. k) end
+end)
+test("AllowLoadGameType: a file for standard only is skipped on Forever (the DBM LibKeystone line)", function()
+    T.eq(H.tocLine("Libs\\LibKeystone\\LibKeystone.lua [AllowLoadGameType standard]", "forever"), nil)
+end)
+-- === end of AllowLoadGameType ===
 finish()
