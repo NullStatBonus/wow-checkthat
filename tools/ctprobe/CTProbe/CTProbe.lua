@@ -2,7 +2,7 @@
 -- The game runs this file first and loads the saved variables afterwards, then fires ADDON_LOADED. A CTProbeDB made here
 -- would be replaced by the table from disk, and every line written to the old one would be lost. So the saved table is
 -- only touched in ADDON_LOADED (see the event handler below).
-local VERSION = 12 -- v12: a CHAT_MSG_ event ChatFrame1 does not get reads false in measure.chat.registered (v11 wrote "error" for it, and for a call that failed). v11: completed combat, Shift, chat order and tooltip readings survive a relog. v10: /ctp measure, /ctp item <id>, /ctp tooltip scan and automatic readings of the level 7 guesses in CTProbeDB.measure (#298); !CTEarly beside it (#286). v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
+local VERSION = 13 -- v13: /ctp harvest maps and /ctp harvest spells <first> <last> fill CTProbeDB.harvest, game data that is the same for every player (#373). v12: a CHAT_MSG_ event ChatFrame1 does not get reads false in measure.chat.registered (v11 wrote "error" for it, and for a call that failed). v11: completed combat, Shift, chat order and tooltip readings survive a relog. v10: /ctp measure, /ctp item <id>, /ctp tooltip scan and automatic readings of the level 7 guesses in CTProbeDB.measure (#298); !CTEarly beside it (#286). v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
 local log -- CTProbeDB.log, set in ADDON_LOADED
 local measureLoaded, measureItem, measureScan, measureStatus -- the v10 measurements (#298), set further down
 local early = {} -- lines made before ADDON_LOADED, written to the log when it arrives
@@ -1022,6 +1022,83 @@ do
     end
 end
 
+-- /ctp harvest (#373): game data that is the same for every player, for the fake client's level 8 answers. It reads only: no
+-- character, realm or money is stored. CTProbeDB.harvest = { build, maps = { [id] = { name, mapType, parent, instance, rect } },
+-- spells = { [id] = { name, icon } } }. A map's rect is its world top, left, width and height from GetWorldPosFromMapPos at 0,0 and
+-- 1,1. Spells are read a batch at a time on a timer so the game does not freeze; /ctp harvest status says how far it got.
+local HARVEST_BATCH = 500
+local function harvestDB()
+    CTProbeDB = CTProbeDB or {}
+    CTProbeDB.harvest = CTProbeDB.harvest or {}
+    local h = CTProbeDB.harvest
+    h.build = { GetBuildInfo() }
+    return h
+end
+local function vec(x, y)
+    local v = CreateVector2D and CreateVector2D(x, y)
+    return v or { x = x, y = y, GetXY = function(self) return self.x, self.y end }
+end
+local function harvestMaps()
+    if not (C_Map and C_Map.GetMapInfo and C_Map.GetMapChildrenInfo) then say("harvest: this client has no C_Map") return end
+    local h = harvestDB()
+    h.maps = {}
+    local n = 0
+    local function add(id)
+        if h.maps[id] then return end
+        local info = C_Map.GetMapInfo(id)
+        if not info then return end
+        local m = { name = info.name, mapType = info.mapType, parent = info.parentMapID }
+        local ok, inst, p0 = pcall(C_Map.GetWorldPosFromMapPos, id, vec(0, 0))
+        local ok2, _, p1 = pcall(C_Map.GetWorldPosFromMapPos, id, vec(1, 1))
+        if ok and ok2 and p0 and p1 then
+            local top, left = p0:GetXY()
+            local bottom, right = p1:GetXY()
+            m.instance, m.rect = inst, { top, left, left - right, top - bottom }
+        end
+        h.maps[id] = m
+        n = n + 1
+        for _, c in ipairs(C_Map.GetMapChildrenInfo(id) or {}) do add(c.mapID) end
+    end
+    for _, root in ipairs({ 946, 947 }) do add(root) end
+    say(("harvest: %d maps. /reload to save them"):format(n))
+end
+local function harvestSpells(first, last)
+    first, last = tonumber(first), tonumber(last)
+    if not (first and last and last >= first) then say("harvest: write the spell id range, such as /ctp harvest spells 1 60000") return end
+    local h = harvestDB()
+    h.spells = h.spells or {}
+    local name = C_Spell and C_Spell.GetSpellName or function(id) return (GetSpellInfo(id)) end
+    local icon = C_Spell and C_Spell.GetSpellTexture or GetSpellTexture or function(id) return select(3, GetSpellInfo(id)) end
+    local id, found = first, 0
+    local function batch()
+        local stop = math.min(id + HARVEST_BATCH - 1, last)
+        for s = id, stop do
+            local ok, n = pcall(name, s)
+            if ok and type(n) == "string" and n ~= "" then
+                local ok2, ic = pcall(icon, s)
+                h.spells[s] = { name = n, icon = ok2 and ic or nil }
+                found = found + 1
+            end
+        end
+        id = stop + 1
+        h.spellsNext = id <= last and id or nil
+        if id <= last then C_Timer.After(0, batch) else say(("harvest: spells %d to %d done, %d found. /reload to save them"):format(first, last, found)) end
+    end
+    batch()
+end
+local function harvest(arg)
+    local what, a, b = (arg or ""):match("^(%S*)%s*(%S*)%s*(%S*)")
+    if what == "maps" then harvestMaps()
+    elseif what == "spells" then harvestSpells(a, b)
+    elseif what == "status" then
+        local h = CTProbeDB and CTProbeDB.harvest or {}
+        local nm, ns = 0, 0
+        for _ in pairs(h.maps or {}) do nm = nm + 1 end
+        for _ in pairs(h.spells or {}) do ns = ns + 1 end
+        say(("harvest: %d maps, %d spells%s"):format(nm, ns, h.spellsNext and (", spells still running at " .. h.spellsNext) or ""))
+    else say("harvest: /ctp harvest maps, /ctp harvest spells <first> <last>, /ctp harvest status") end
+end
+
 SLASH_CTPROBE1 = "/ctp"
 SlashCmdList.CTPROBE = function(msg)
     if msg == "build" then build()
@@ -1036,8 +1113,9 @@ SlashCmdList.CTPROBE = function(msg)
     elseif msg == "record" then record()
     elseif msg:match("^record%s+[%a_][%w_%.]*%s*%(") then recordOne(msg:match("^record%s+(.+)$"))
     elseif msg:match("^budget") then budget(msg:match("^budget%s*(%S*)"))
+    elseif msg:match("^harvest") then harvest(msg:match("^harvest%s*(.-)%s*$"))
     elseif msg == "life" then
         for _, l in ipairs(log or early) do if l:find("life", 1, true) then print(l) end end -- the whole log, all sessions
     elseif msg:match("^taint") then taint(msg:match("^taint%s*(%S*)"))
-    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, life, clear") end
+    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, harvest, life, clear") end
 end

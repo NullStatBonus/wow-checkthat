@@ -60,6 +60,10 @@ Addon authors can record their own calls with CTProbe and `-o` ([Record your own
 
 In a CheckThat checkout, `.venv/bin/python tools/ct.py recordings --src <CTProbe.lua>` writes `tools/recordings/<client>.json` directly (determining `era` or `forever` from the recorded `GetBuildInfo()`). It strips character level, specialization, and unique IDs from item links, blanks auction bidder/seller fields, and drops calls that errored, took `nil` arguments, targeted `player`, returned functions or truncated tables (>32 keys or depth >3), or were recorded by type only. A test verifies no committed recording names a character or realm.
 
+### Harvesting game data (level 8)
+
+`/ctp harvest maps` and `/ctp harvest spells <first> <last>` (CTProbe v13, #373) record the map tree and spell names and icons. `ct.py recordings --src <CTProbe.lua>` writes `tools/recordings/<client>-maps.json` and `<client>-spells.json` (`format` 1; only names, types, parents, instances, world rectangles and icons). Run it once per client build and check the file sizes before a pull request. The session script is in [`tools/ctprobe/README.md`](../tools/ctprobe/README.md).
+
 ### Recording window scenes in game
 
 Vendor, trainer, and auction calls return nothing unless their window is open, so CTProbe captures them via window events:

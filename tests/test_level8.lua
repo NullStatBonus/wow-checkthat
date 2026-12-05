@@ -199,4 +199,18 @@ test("level 8: a Blizzard template gives its children and mixin values", functio
     end, FX .. "L8Xml/L8Xml_Camelot.toc"), "returned [true, table, OnScroll]")
 end)
 
+-- #373
+test("level 8: harvested maps and spells from the addon's recordings folder answer C_Map and C_Spell", function()
+    local d = ok(8, function()
+        local kids = C_Map.GetMapChildrenInfo(1415)
+        return C_Map.GetMapInfo(1426).name, #kids, C_Map.GetMapInfo(1453), C_Spell.GetSpellName(133), C_Spell.GetSpellTexture(133),
+            C_Spell.GetSpellName(134)
+    end, FOREVER, { recordings = "tests/fixtures/Level8/recordings" })
+    T.eq(d, "returned [Dun Morogh, 1, nil, Fireball, 135812, nil]", "the harvested tree replaces the built-in one")
+end)
+
+test("level 8: without harvested data the built-in map tree answers and a spell answers nothing", function()
+    T.eq(ok(8, function() return C_Map.GetMapInfo(1453).name, C_Spell.GetSpellName(133) end, FOREVER), "returned [Stormwind City, nil]")
+end)
+
 finish()

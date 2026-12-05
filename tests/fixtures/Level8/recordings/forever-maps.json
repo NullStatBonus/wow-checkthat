@@ -1,0 +1,1 @@
+{"format":1,"client":"forever","build":"1.60.1","maps":{"947":{"name":"Azeroth","mapType":0,"parent":0},"1415":{"name":"Eastern Kingdoms","mapType":2,"parent":947,"instance":0,"rect":[4000,5000,20000,16000]},"1426":{"name":"Dun Morogh","mapType":3,"parent":1415,"instance":0,"rect":[-3000,-1000,5000,3500]}}}

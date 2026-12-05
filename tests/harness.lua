@@ -1462,7 +1462,7 @@ end
     if opts.addons then H.addons(opts.addons) end
     if st.level8 and surface then -- offline level 8: default answers and Blizzard's Lua helpers (#370, #371)
         st.installed = H.level8(st, { client = surface.client, st = st, addons = opts.addons, events = opts.events, profile = opts.profile,
-            cvars = surface.cvars, addonsRoot = opts.addonsRoot })
+            cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs) })
     end
     if opts.taint then H.taint(st) end
     st.secure = {}
@@ -2287,6 +2287,32 @@ function H.compileXmlScripts(def, file)
         end
     end
     for _, c in ipairs(def.children or {}) do H.compileXmlScripts(c, file) end
+end
+
+-- Offline level 8 (#373): the game data CTProbe's /ctp harvest recorded (ct recordings writes <client>-maps.json and
+-- <client>-spells.json): the bundled ones in tools/recordings, then each folder in dirs (an addon's own recordings), a later
+-- entry replacing an earlier one. Returns { maps = { [id] = ... }, spells = { [id] = ... } } with number keys, or nil.
+function H.harvestData(client, dirs)
+    local jns = {}
+    local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
+    if not chunk then return nil end
+    chunk("CheckThat", jns)
+    local out, any = { maps = {}, spells = {} }, false
+    local folders = { here .. "/../tools/recordings" }
+    for _, d in ipairs(dirs or {}) do folders[#folders + 1] = d end
+    for _, d in ipairs(folders) do
+        for _, kind in ipairs({ "maps", "spells" }) do
+            local f = io.open(d .. "/" .. client .. "-" .. kind .. ".json", "r")
+            if f then
+                local data = jns.Json.Decode(f:read("*a")); f:close()
+                for k, v in pairs(type(data) == "table" and data[kind] or {}) do
+                    local id = tonumber(k)
+                    if id then out[kind][id] = v; any = true end
+                end
+            end
+        end
+    end
+    return any and out or nil
 end
 
 -- Offline level 8 (#370, #371): installs tests/fake_defaults.lua and tests/fake_blizzard.lua. A def goes in only where the client has
