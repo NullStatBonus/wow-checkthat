@@ -747,6 +747,25 @@ local function probe7(db)
     return st, fire, CTProbeDB.measure
 end
 
+test("v14 (#388, #389, #390): timer order, the debugstack text and the virtual font are recorded", function()
+    local st, _, m = probe7()
+    st.advance(0.5)
+    for _, k in ipairs({ "afterInAfter", "afterInOnUpdate" }) do
+        T.eq(type(m.timers[k]), "table", k .. " was recorded")
+        T.eq(type(m.timers[k].sameFrame), "boolean", k)
+        T.eq(type(m.timers[k].frame1), "number", k)
+    end
+    T.eq(m.debugstack.nested.type, "string"); T.ok(m.debugstack.nested.text:find("CTProbe", 1, true), "the stack names CTProbe's file")
+    T.eq(m.debugstack.one.type, "string", "debugstack(1, 1, 0) is read too")
+    T.eq(m.virtualFont.type, "nil", "the fake client has no CTProbeFont.xml global; the game answers in the session")
+    for _, toc in ipairs({ "Vanilla", "Camelot" }) do
+        local f = assert(io.open("tools/ctprobe/CTProbe/CTProbe_" .. toc .. ".toc")); local text = f:read("*a"); f:close()
+        T.ok(text:find("CTProbeFont.xml\nCTProbe.lua", 1, true), toc .. " TOC lists the font file before the Lua file")
+    end
+    local x = assert(io.open("tools/ctprobe/CTProbe/CTProbeFont.xml")); local xml = x:read("*a"); x:close()
+    T.ok(xml:find('name="CTProbeVirtualFont" inherits="GameFontNormal" virtual="true"', 1, true))
+end)
+
 test("v10: the automatic readings fill CTProbeDB.measure at load and login with plain data", function()
     local _, _, m = probe7()
     T.eq(m.version, 14)

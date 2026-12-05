@@ -4,4 +4,5 @@
 ## SavedVariables: CTProbeDB
 ## X-CTProbe: measure
 
+CTProbeFont.xml
 CTProbe.lua
