@@ -870,6 +870,7 @@ class AddonTests(unittest.TestCase):
             self.assertEqual(ct.main(["recordings", "--suggest", d, "--client", "forever"]), 0)
         self.assertIn('/ctp record C_Spell.GetSpellName(133)', buf.getvalue())
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_test_can_keep_level_7(self):
         d = self.folder({"tests/test_level.lua": 'local ct = ...\n'
                          'ct.test("seven", { level = 7 }, function(ctx) ctx.eq(ctx.level, 7, "level"); ctx.eq(type(getmetatable(CreateFrame("Frame")).__index), "function", "level 7 frames") end)\n'
