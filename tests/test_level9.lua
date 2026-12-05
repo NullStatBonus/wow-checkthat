@@ -446,4 +446,146 @@ test("level 9: an empty action slot, no season and no guild answer nothing but t
 end)
 -- === end of idle character ===
 
+-- === Blizzard Lua helpers (feat/l9-helpers) ===
+-- Ports of getglobal, FauxScrollFrame_*, MouseIsOver, UIDropDownMenu_*, ChatEdit_InsertLink, CloseSpecialWindows, AuraUtil,
+-- ItemLocation, MinimalSliderWithSteppersMixin, MenuVariants and DropdownButton:SetupMenu. Level 8 keeps the stubs (answer nothing).
+local HB = { { "era", ERA }, { "forever", FOREVER } }
+local function helpers(name, fn, expect, old)
+    test(name, function()
+        for _, c in ipairs(HB) do
+            T.eq((ok(9, fn, c[2])), expect, c[1])
+            if old ~= nil then T.eq((ok(8, fn, c[2])), old, c[1] .. " at level 8") end
+        end
+    end)
+end
+
+helpers("level 9: getglobal and setglobal read and write a global", function()
+    setglobal("CTHelperVar", 5)
+    return getglobal("CTHelperVar"), CTHelperVar, getglobal("NoSuchGlobalAtAll")
+end, "returned [5, 5, nil]", "returned [nil, nil]")
+
+helpers("level 9: FauxScrollFrame offset, update and vertical scroll", function()
+    local f = CreateFrame("ScrollFrame")
+    local before = FauxScrollFrame_GetOffset(f)
+    FauxScrollFrame_SetOffset(f, 4)
+    local set = FauxScrollFrame_GetOffset(f)
+    local updated
+    FauxScrollFrame_OnVerticalScroll(f, 40, 16, function(self) updated = FauxScrollFrame_GetOffset(self) end)
+    local show = FauxScrollFrame_Update(f, 30, 10, 16)
+    local hide = FauxScrollFrame_Update(f, 5, 10, 16)
+    return before, set, updated, show, hide, f:IsShown()
+end, "returned [0, 4, 3, 1, nil, false]", "returned [nil, nil, nil, nil, nil, true]")
+
+helpers("level 9: CloseSpecialWindows hides the shown frames named in UISpecialFrames", function()
+    local a = CreateFrame("Frame", "CTHelperSpecialA"); a:Show()
+    local b = CreateFrame("Frame", "CTHelperSpecialB")
+    UISpecialFrames = { "CTHelperSpecialA", "CTHelperSpecialB" }
+    local first = CloseSpecialWindows()
+    local second = CloseSpecialWindows()
+    return first, second, a:IsShown()
+end, "returned [1, nil, false]", "returned [nil, nil, true]")
+
+helpers("level 9: ChatEdit_InsertLink is false when no chat edit box is active", function()
+    return ChatEdit_InsertLink("|cff0070dd|Hitem:6948::::::::1:::::|h[Hearthstone]|h|r"), ChatEdit_InsertLink()
+end, "returned [false, false]", "returned [nil]")
+
+test("level 9: MouseIsOver is false for a region the mouse is not over (era)", function()
+    T.eq((ok(9, function() return MouseIsOver(CreateFrame("Frame")), MouseIsOver(CreateFrame("Frame"), 1, -1, -1, 1) end)), "returned [false, false]")
+    T.eq((ok(8, function() return select("#", MouseIsOver(CreateFrame("Frame"))) end)), "returned [0]")
+end)
+
+helpers("level 9: UIDropDownMenu records buttons, text, width and the selected value", function()
+    local dd = CreateFrame("Frame", "CTHelperDropDown", UIParent)
+    local seen
+    UIDropDownMenu_Initialize(dd, function(self, level, menuList)
+        seen = level
+        local info = UIDropDownMenu_CreateInfo()
+        info.text, info.value = "One", 1
+        UIDropDownMenu_AddButton(info)
+        info = UIDropDownMenu_CreateInfo()
+        info.text, info.value = "Two", 2
+        UIDropDownMenu_AddButton(info, 1)
+    end)
+    UIDropDownMenu_SetWidth(dd, 100)
+    UIDropDownMenu_SetSelectedValue(dd, 2)
+    local text, value = UIDropDownMenu_GetText(dd), UIDropDownMenu_GetSelectedValue(dd)
+    UIDropDownMenu_DisableDropDown(dd)
+    local off = dd.dropDownEnabled
+    UIDropDownMenu_EnableDropDown(dd)
+    UIDropDownMenu_SetText(dd, "Custom")
+    return seen, #dd.dropDownButtons[1], dd.dropDownButtons[1][2].text, text, value, off, dd.dropDownEnabled, UIDropDownMenu_GetText(dd), dd:GetWidth()
+end, "returned [nil, 2, Two, Two, 2, false, true, Custom, 150]")
+
+helpers("level 9: AuraUtil finds nothing on an idle character and unpacks aura data", function()
+    local calls = 0
+    AuraUtil.ForEachAura("player", "HELPFUL", nil, function() calls = calls + 1 end)
+    local found = AuraUtil.FindAuraByName("Power Word: Fortitude", "player")
+    local byPredicate = AuraUtil.FindAura(function() return true end, "player", "HARMFUL")
+    local name, icon, count = AuraUtil.UnpackAuraData({ name = "A", icon = 1, applications = 2, points = {} })
+    return calls, found, byPredicate, name, icon, count, AuraUtil.UnpackAuraData(nil), AuraUtil.CreateFilterString("HELPFUL", "PLAYER")
+end, "returned [0, nil, nil, A, 1, 2, nil, HELPFUL|PLAYER]", "returned [0, nil, nil, nil, nil, nil, nil]")
+
+helpers("level 9: AuraUtil.ForEachAura stops when the callback answers true", function()
+    local data = { { name = "A" }, { name = "B" }, { name = "C" } }
+    local real = C_UnitAuras
+    local seen = {}
+    C_UnitAuras = setmetatable({
+        GetAuraSlots = function(_, _, _, token) if not token then return nil, 1, 2, 3 end end,
+        GetAuraDataBySlot = function(_, slot) return data[slot] end,
+        GetAuraDataBySpellName = function(_, n) for _, a in ipairs(data) do if a.name == n then return a end end end,
+    }, { __index = real })
+    AuraUtil.ForEachAura("player", "HELPFUL", nil, function(name) seen[#seen + 1] = name; return name == "B" end)
+    local byName = AuraUtil.FindAuraByName("C", "player")
+    C_UnitAuras = real
+    return table.concat(seen, ","), byName
+end, "returned [A,B, C]", "returned [, nil]")
+
+helpers("level 9: ItemLocation from a bag slot and an equipment slot", function()
+    local bag = ItemLocation:CreateFromBagAndSlot(0, 3)
+    local eq = ItemLocation:CreateFromEquipmentSlot(16)
+    local empty = ItemLocation:CreateEmpty()
+    local b, s = bag:GetBagAndSlot()
+    return b, s, bag:IsBagAndSlot(), bag:IsEquipmentSlot(), eq:GetEquipmentSlot(), eq:IsEquipmentSlot(), empty:HasAnyLocation(),
+        bag:IsEqualTo(ItemLocation:CreateFromBagAndSlot(0, 3)), bag:IsEqualTo(eq), bag:IsEqualToBagAndSlot(0, 4), bag:IsValid() == true
+end, "returned [0, 3, true, false, 16, true, false, true, false, false, false]")
+
+helpers("level 9: MinimalSliderWithSteppersMixin keeps the value and calls OnValueChanged", function()
+    local s = CreateFromMixins(MinimalSliderWithSteppersMixin)
+    s:Init(5, 0, 10, 10)
+    local got = {}
+    s:RegisterCallback(MinimalSliderWithSteppersMixin.Event.OnValueChanged, function(owner, v) got[#got + 1] = v end, s)
+    s:SetValue(7)
+    s:SetValue(7)
+    local lo, hi = s:GetMinMaxValues()
+    return s:GetValue(), table.concat(got, ","), lo, hi, MinimalSliderWithSteppersMixin.Label.Top
+end, "returned [7, 7, 0, 10, 3]")
+
+helpers("level 9: MenuVariants has the shared constants", function()
+    return MenuVariants.DisabledHighlightOpacity, type(MenuVariants.GetDefaultMenuMixin())
+end, "returned [0.4, table]")
+
+helpers("level 9: DropdownButton:SetupMenu runs the generator with a root description", function()
+    local d = CreateFrame("DropdownButton", nil, UIParent)
+    d:Hide()
+    local order = {}
+    d:SetupMenu(function(owner, root)
+        order[#order + 1] = owner == d and "owner" or "other"
+        root:CreateTitle("Pick")
+        root:CreateButton("One", function() end)
+    end)
+    local shownEarly = #order
+    d:GenerateMenu()
+    local desc = d:GetMenuDescription()
+    return shownEarly, table.concat(order, ","), desc and #desc.elements, d:HasElements(), desc.elements[2].text
+end, "returned [0, owner, 2, true, One]")
+test("level 9: DropdownButton:SetupMenu runs the generator at once for a shown dropdown", function()
+    for _, c in ipairs(HB) do
+        T.eq((ok(9, function() local n = 0; CreateFrame("DropdownButton", nil, UIParent):SetupMenu(function() n = n + 1 end); return n end, c[2])), "returned [1]", c[1])
+    end
+end)
+test("level 8: the stubbed helpers keep answering nothing", function()
+    T.eq((ok(8, function() return CreateFrame("Frame", "CTL8DD", UIParent).dropDownButtons, UIDropDownMenu_Initialize(CreateFrame("Frame", "CTL8DD2", UIParent), function() end), ItemLocation:CreateFromBagAndSlot(0, 3) end)), "returned [nil, nil]")
+end)
+-- === end of Blizzard Lua helpers ===
+
 finish()
