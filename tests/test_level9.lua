@@ -669,4 +669,27 @@ test("level 9: the runner's own work while a load-on-demand addon loads is not c
     T.eq(H.budgetPaused, false)
 end)
 
+-- === fix/l9-409: errors that reach the error handler ===
+local function handled(r) local n = {} for _, w in ipairs(r.warnings or {}) do if w:find("reached the error handler", 1, true) then n[#n + 1] = w end end return n end
+test("an error that reaches the default handler is a warning at every level, and the step still passes (#409)", function()
+    for _, lv in ipairs({ 5, 8, 9 }) do
+        local r, s = at(lv, function()
+            xpcall(function() error("boom409", 0) end, geterrorhandler())
+            xpcall(function() error("viaxpcall409", 0) end, geterrorhandler())
+            CallErrorHandler("called409")
+        end)
+        local w = handled(r)
+        T.ok(#w >= 2, "level " .. lv .. ": " .. #w)
+        T.ok(table.concat(w, "\n"):find("viaxpcall409", 1, true), "xpcall")
+    end
+end)
+test("CallErrorHandler calls the current handler; an addon's own handler gets it and nothing is warned (#409)", function()
+    local seen
+    local r, s = at(9, function() seterrorhandler(function(e) seen = e; return "h" end); return CallErrorHandler("mine409") end)
+    T.eq(seen, "mine409")
+    T.eq(#handled(r), 0)
+    T.ok(s.ok, tostring(s.detail))
+end)
+-- === end of fix/l9-409 ===
+
 finish()

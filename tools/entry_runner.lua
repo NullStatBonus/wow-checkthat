@@ -1394,6 +1394,17 @@ function Runner.run(spec, opts)
                     end
                 end
             end
+            -- Every level (#409, report only): an error that reached the default error handler, once per message and place.
+            local seenErr = {}
+            for _, c in ipairs(madeClients) do
+                for _, e in ipairs(c.handled or {}) do
+                    local key = e.message .. "\0" .. e.stack
+                    if not seenErr[key] then
+                        seenErr[key] = true
+                        all[#all + 1] = ("an error reached the error handler, so part of the addon did not run: %s%s"):format(e.message, e.stack ~= "" and (" (" .. e.stack .. ")") or "")
+                    end
+                end
+            end
             return all
         end)(), mocks = mockNames,
         mockCalls = grouped and mockCalls or mockCalls[1] or {}, reports = reports, steps = results }, jns.Json

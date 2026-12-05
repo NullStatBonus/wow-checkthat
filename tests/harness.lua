@@ -1594,10 +1594,25 @@ function H.stubClient(opts)
     _G.StaticPopupDialogs = {}
     _G.StaticPopup_Show = function(which) st.popup = _G.StaticPopupDialogs[which] end
     -- The error handler is one global slot, as in the game: seterrorhandler replaces it.
-    local handler = function(e) error(e, 0) end
+    -- It also records each error that reaches it (#409): the runner reports them as warnings, as the game's own handler shows them.
+    st.handled = {}
+    local handler = function(e)
+        local msg = tostring(e)
+        local frames = {}
+        for line in (debug and debug.traceback and debug.traceback("", 2) or ""):gmatch("\n%s*([^\n]+)") do
+            if line ~= "stack traceback:" and not line:find("tests/harness.lua", 1, true) and not line:find("[C]: in function 'error'", 1, true) then
+                frames[#frames + 1] = line:gsub("^%.*[^%s]*/Interface/AddOns/", "")
+                if #frames == 4 then break end
+            end
+        end
+        if #st.handled < 50 then st.handled[#st.handled + 1] = { message = msg, stack = table.concat(frames, " <- ") } end
+        error(e, 0)
+    end
     st.errors = {}
     _G.geterrorhandler = function() return handler end
     _G.seterrorhandler = function(fn) handler = fn end
+    -- CallErrorHandler(...) calls the current handler with its arguments and returns what it returns (wiki: API CallErrorHandler).
+    _G.CallErrorHandler = function(...) return handler(...) end
     _G.GetTime = function() return 1 end
     st.timers = {}
     _G.C_Timer = { After = function(_, fn) st.timers[#st.timers + 1] = fn end } -- queued; a test runs them
