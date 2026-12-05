@@ -424,15 +424,17 @@ function Adapter.CensusReturns(names)
     for _, name in ipairs(names or {}) do
         local f = gameFunction(name)
         if f then
-            local r = { pcall(f) }
-            if r[1] then
-                local rec, keep = { n = #r - 1 }, true
-                for i = 2, #r do
-                    local v, tv = r[i], type(r[i])
-                    if tv == "number" or tv == "boolean" or tv == "string" then rec[i - 1] = v elseif v ~= nil then keep = false end
+            local function collect(ok, ...) -- select("#") counts trailing and inner nils, which # on a table does not
+                if not ok then return end
+                local rec, keep = { n = select("#", ...) }, true
+                for i = 1, rec.n do
+                    local v = select(i, ...)
+                    local tv = type(v)
+                    if tv == "number" or tv == "boolean" or tv == "string" then rec[i] = v elseif v ~= nil then keep = false end
                 end
                 if keep then out[name] = rec end
             end
+            collect(pcall(f))
         end
     end
     return out

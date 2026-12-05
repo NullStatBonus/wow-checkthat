@@ -16,13 +16,11 @@ Census.FIELD_LEN = 500    -- a longer string member is left out
 Census.CHUNK = 400        -- packed entries in one saved string: the saved file stays far below Lua's limit of distinct constants
 -- Packed lists: "name" .. SEP .. "value" .. END for each entry. A value holding either byte is left out.
 Census.SEP, Census.END = "\31", "\30"
--- Census rev 3 (#369): the functions whose no-argument answers are the same for every player and that addons read at load:
--- the platform, the build, the region, the screen and the game's level limits. Nothing about the character or the account.
-Census.RETURNS = { "IsMacClient", "IsWindowsClient", "IsLinuxClient", "IsBetaBuild", "IsTestBuild", "IsPublicBuild",
-    "RegionalUniqueNamesEnabled", "GetCurrentRegion", "GetCurrentRegionName", "GetPhysicalScreenSize", "GetScreenWidth",
-    "GetScreenHeight", "GetScreenDPIScale", "GetMaxPlayerLevel", "GetExpansionLevel", "GetClassicExpansionLevel",
-    "GetServerExpansionLevel", "GetMaxLevelForPlayerExpansion", "IsUsingLegacyAuctionClient", "GetDefaultScale",
-    "C_GameRules.IsHardcoreActive", "C_GameRules.GetActiveGameMode", "C_Seasons.HasActiveSeason", "C_Seasons.GetActiveSeason" }
+-- Census rev 3 (#369): the functions whose no-argument answers depend only on the client build, so they are the same for every
+-- player of it: the kind of build and the expansion. Nothing that depends on the machine (platform, screen), the region, the
+-- realm (game rules, seasons, level cap), the character or the account.
+Census.RETURNS = { "IsBetaBuild", "IsTestBuild", "IsPublicBuild", "GetExpansionLevel", "GetClassicExpansionLevel",
+    "GetServerExpansionLevel", "IsUsingLegacyAuctionClient" }
 -- Lower-case tables the game makes that addons read (rtable: the restricted environment's table helpers).
 Census.LOWER_TABLES = { rtable = true }
 -- Lua's own tables the game provides, read for their member names (the game adds wipe, split, trim and the like).

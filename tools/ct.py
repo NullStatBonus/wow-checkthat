@@ -3165,9 +3165,11 @@ def census_rev3(rec):
         if all(scalar(x) for x in vals):
             returns[name] = vals
     fonts = {k: seq(v) for k, v in (rec.get("fonts") or {}).items() if len(seq(v)) == 3}
-    quality = {str(k): seq(v) for k, v in (rec.get("qualityColors") or {}).items() if len(seq(v)) == 4}
-    if isinstance(rec.get("qualityColors"), list):   # q 0 is a key, so the SV reader may read 1..8 as a list
-        quality = {str(i): seq(v) for i, v in enumerate(rec["qualityColors"]) if len(seq(v)) == 4}
+    qc = rec.get("qualityColors")
+    if isinstance(qc, list):   # keys 1..8 with no 0 read back as a list: its first entry is quality 1
+        quality = {str(i): seq(v) for i, v in enumerate(qc, 1) if len(seq(v)) == 4}
+    else:
+        quality = {str(k): seq(v) for k, v in (qc or {}).items() if len(seq(v)) == 4}
     return {"rev": 3, "returns": returns, "cvars": census_unpack(rec.get("cvars")), "fonts": fonts, "qualityColors": quality}
 
 def census_records(files):

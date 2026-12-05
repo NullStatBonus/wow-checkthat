@@ -245,7 +245,7 @@ test("rev 3: the fixed answers, CVar defaults, fonts and quality colours, withou
     local asked
     t.env.CensusReturns = function(names)
         asked = names
-        return { IsMacClient = { n = 1, false }, GetPhysicalScreenSize = { n = 2, 2560, 1440 }, GetCurrentRegionName = { n = 1, "Tester's" } }
+        return { IsBetaBuild = { n = 1, false }, GetExpansionLevel = { n = 1, 0 }, GetServerExpansionLevel = { n = 1, "Tester's" } }
     end
     t.env.CensusCVarDefaults = function() return { minimapZoom = "0", ["Tester"] = "1" } end
     local fontsAsked
@@ -255,9 +255,13 @@ test("rev 3: the fixed answers, CVar defaults, fonts and quality colours, withou
     local c = t.db.census
     T.eq(c.rev, 3)
     T.same(asked, ns.Census.RETURNS, "the closed list")
-    T.same(c.returns.GetPhysicalScreenSize, { n = 2, 2560, 1440 })
-    T.eq(c.returns.IsMacClient[1], false)
-    T.eq(c.returns.GetCurrentRegionName, nil, "an answer naming the player is left out")
+    T.same(c.returns.GetExpansionLevel, { n = 1, 0 })
+    T.eq(c.returns.IsBetaBuild[1], false)
+    T.eq(c.returns.GetServerExpansionLevel, nil, "an answer naming the player is left out")
+    for _, n in ipairs(ns.Census.RETURNS) do
+        T.ok(not n:find("Screen", 1, true) and not n:find("Region", 1, true) and not n:find("GameRules", 1, true) and not n:find("Seasons", 1, true),
+            n .. " depends on the machine, region or realm")
+    end
     local cv = unpackList(c.cvars)
     T.eq(cv.minimapZoom, "0"); T.eq(cv.Tester, nil, "a CVar named after the player is left out")
     T.same(c.fonts.GameFontNormal, { "Fonts\\FRIZQT__.TTF", 12, "" })

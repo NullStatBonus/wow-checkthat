@@ -3345,6 +3345,9 @@ class Census(unittest.TestCase):
         self.assertEqual(g["returns"]["GetPhysicalScreenSize"], {"n": 2, "v": [2560, 1440]}, "a count keeps trailing nils")
         self.assertEqual((g["cvars"], g["fonts"]["GameFontNormal"][1]), ({"minimapZoom": "0", "rotateMinimap": "0"}, 12))
         self.assertNotIn("returns", client_slice.game_data(dict(m, rev=2)), "a rev 2 census has no rev 3 keys")
+        # quality 0 missing: the reader gives 1..8 as a list, and quality 1 stays "1"
+        q = ct.census_rev3({"rev": 3, "qualityColors": [[1, 1, 1, "ffffffff"], [0.12, 1, 0, "ff1eff00"]]})["qualityColors"]
+        self.assertEqual(q, {"1": [1, 1, 1, "ffffffff"], "2": [0.12, 1, 0, "ff1eff00"]})
 
     def test_diff_compares_rev2_values(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)

@@ -169,6 +169,9 @@ test("census rev 3 reads: no-argument answers, CVar defaults, fonts and quality 
     local r = A.CensusReturns({ "IsMacClient", "GetPhysicalScreenSize", "C_GameRules.IsHardcoreActive", "Broken", "Missing", "Tabled" })
     T.same(r, { IsMacClient = { n = 1, false }, GetPhysicalScreenSize = { n = 2, 2560, 1440 }, ["C_GameRules.IsHardcoreActive"] = { n = 1, true } },
         "a raising, missing or table answer is left out")
+    H.stub(_G, "NilFirst", function() return nil, 5 end)
+    H.stub(_G, "OneNil", function() return nil end)
+    T.same(A.CensusReturns({ "NilFirst", "OneNil" }), { NilFirst = { n = 2, [2] = 5 }, OneNil = { n = 1 } }, "a nil answer is counted")
     H.stub(_G, "C_Console", { GetAllCommands = function() return { { command = "minimapZoom", commandType = 0 }, { command = "reload", commandType = 1 } } end })
     H.stub(_G, "C_CVar", { GetCVarDefault = function(n) return n == "minimapZoom" and "0" or nil end })
     T.same(A.CensusCVarDefaults(), { minimapZoom = "0" }, "only CVars, by their defaults")

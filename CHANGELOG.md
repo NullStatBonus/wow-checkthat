@@ -2,7 +2,7 @@
 
 ## 1.2.0
 
-- New: **A census of fixed client values.** `/ct census` also records console variable defaults, fonts, item quality colours and the screen size. It also records some values that are the same for every player. It records no value that you set.
+- New: **A census of fixed client values.** `/ct census` also records console variable defaults, fonts, item quality colours and the kind of game build. It records no value that you set.
 - New: **Offline level 8 in the author tools.** Offline tests load an addon's dependencies and XML frames. The test client also answers as a character in Stormwind City.
 - New: **A list of the game calls that gave no answer.** `ct test` and `ct offline` name each game call that gave no answer. `ct recordings --suggest` gives the CTProbe lines that record them.
 - New: **Map and spell data from CTProbe.** `/ctp harvest` records the map tree and spell names. Offline tests use them.
