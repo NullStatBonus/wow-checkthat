@@ -669,4 +669,13 @@ test("level 9: the runner's own work while a load-on-demand addon loads is not c
     T.eq(H.budgetPaused, false)
 end)
 
+-- feat/ctprobe-shapes: the harvested items (tools/recordings/<client>-items.json) reach env.data.items, the shape the level 9 loaded item names read.
+test("feat/ctprobe-shapes: H.harvestData reads <client>-items.json beside maps and spells", function()
+    local dir = os.tmpname(); os.remove(dir); os.execute("mkdir -p " .. dir)
+    local f = assert(io.open(dir .. "/era-items.json", "w")); f:write('{"format":1,"client":"era","build":"1","items":{"6948":{"name":"Hearthstone","icon":134414}}}'); f:close()
+    local data = H.harvestData("era", { dir })
+    T.eq(data.items[6948].name, "Hearthstone"); T.eq(data.items[6948].icon, 134414)
+    os.execute("rm -rf " .. dir)
+end)
+
 finish()

@@ -496,6 +496,18 @@ class Recordings(unittest.TestCase):
         client, data, _ = ct.probe_harvest(path)
         self.assertEqual({k: v["name"] for k, v in data["spells"].items()}, {"1": "One", "2": "Two", "3": "Three"})
 
+    def test_harvested_items_keep_only_game_data(self):
+        d, path = self.make('''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },
+["items"] = { [6948] = { ["name"] = "Hearthstone", ["quality"] = 1, ["level"] = 1, ["equipLoc"] = "", ["icon"] = 134414, ["classID"] = 15, ["subClassID"] = 0, ["link"] = "x" } } } }
+''')
+        out = os.path.join(d, "rec")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["recordings", "--src", path, "-o", out]), 0)
+        with open(os.path.join(out, "era-items.json")) as f: items = json.load(f)
+        self.assertEqual((items["format"], items["client"]), (1, "era"))
+        self.assertEqual(items["items"]["6948"], {"name": "Hearthstone", "quality": 1, "level": 1, "equipLoc": "", "icon": 134414, "classID": 15, "subClassID": 0})
+        self.assertFalse(os.path.exists(os.path.join(out, "era-maps.json")), "no maps, no maps file")
+
     def test_an_installed_copy_needs_o_for_a_harvest(self):
         d, path = self.make(self.HARVEST)
         real = os.path.exists

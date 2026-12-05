@@ -2588,9 +2588,9 @@ function H.harvestData(client, dirs)
     for _, d in ipairs(dirs or {}) do folders[#folders + 1] = d end
     local mergedKey = client .. "\0" .. table.concat(folders, "\0")
     if harvestCache[mergedKey] ~= nil then return harvestCache[mergedKey] or nil end
-    local out, any = { maps = {}, spells = {} }, false
+    local out, any = { maps = {}, spells = {}, items = {} }, false
     for _, d in ipairs(folders) do
-        for _, kind in ipairs({ "maps", "spells" }) do
+        for _, kind in ipairs({ "maps", "spells", "items" }) do
             local path = d .. "/" .. client .. "-" .. kind .. ".json"
             local entries = harvestCache[path]
             if entries == nil then

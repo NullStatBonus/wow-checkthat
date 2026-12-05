@@ -337,3 +337,6 @@ Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
 12. **Shapes of undocumented calls (CTProbe v15).** Log in with only CheckThat and CTProbe enabled and type `/ctp shapes`.
    Check: within a few seconds chat says how many functions were recorded and to reload; the game does not freeze or show a script error. After `/reload`, run `ct shapes --src <that CTProbe.lua>` and it names the client and the function count.
    Log: chat line `shapes: N functions recorded; /reload to save`; `CTProbeDB.shapes["<version>.<build>"]` holds, for each function, templates with `n` and `t` (only type names, `true` or `false`), and `tools/clients/measured-shapes.json` holds the same functions with `args`, `n` and `types` and no strings from the game.
+13. **Harvest items (CTProbe v15).** On the same login type `/ctp harvest items 1 5000`, wait for the chat line, then `/reload`.
+   Check: chat says how many items were found out of 5000 and to reload; the game does not freeze.
+   Log: chat line `harvest: items 1 to 5000 done, N found. /reload to save them`; `CTProbeDB.harvest.items` holds name, quality, level, equipLoc, icon, classID and subClassID for each item and nothing about the character; `ct recordings --src <that CTProbe.lua> -o <scratch folder>` writes `<client>-items.json`.

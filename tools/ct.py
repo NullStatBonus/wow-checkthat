@@ -2752,7 +2752,7 @@ def cmd_suggest(a):
 
 
 def probe_harvest(sv_path):
-    """(client, {"maps": {...}, "spells": {...}}, build) from the CTProbeDB.harvest that /ctp harvest saved (#373), or None when the file
+    """(client, {"maps": {...}, "spells": {...}, "items": {...}}, build) from the CTProbeDB.harvest that /ctp harvest saved (#373), or None when the file
     has none. Map and spell ids become string keys; each entry keeps only the fields the fake client reads (names, types, parents,
     instances, world rectangles, icons): game data that is the same for every player."""
     db = sv_json(sv_path).get("CTProbeDB")
@@ -2771,18 +2771,19 @@ def probe_harvest(sv_path):
                 out[str(int(k))] = {f: v[f] for f in keep if f in v}
         return out
     data = {"maps": entries(h.get("maps"), ("name", "mapType", "parent", "instance", "rect")),
-            "spells": entries(h.get("spells"), ("name", "icon"))}
+            "spells": entries(h.get("spells"), ("name", "icon")),
+            "items": entries(h.get("items"), ("name", "quality", "level", "equipLoc", "icon", "classID", "subClassID"))}
     return client, data, str(build[0])
 
 
 def write_harvest(sv_path, out):
-    """Writes <out>/<client>-maps.json and <client>-spells.json from the CTProbe harvest; returns the paths written."""
+    """Writes <out>/<client>-maps.json, <client>-spells.json and <client>-items.json from the CTProbe harvest; returns the paths written."""
     got = probe_harvest(sv_path)
     if not got:
         return []
     client, data, build = got
     written = []
-    for kind in ("maps", "spells"):
+    for kind in ("maps", "spells", "items"):
         if not data[kind]:
             continue
         path = os.path.join(out, "%s-%s.json" % (client, kind))

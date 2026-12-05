@@ -1075,8 +1075,8 @@ end
 
 -- /ctp harvest (#373): game data that is the same for every player, for the fake client's level 8 answers. It reads only: no
 -- character, realm or money is stored. CTProbeDB.harvest = { build, maps = { [id] = { name, mapType, parent, instance, rect } },
--- spells = { [id] = { name, icon } } }. A map's rect is its world top, left, width and height from GetWorldPosFromMapPos at 0,0 and
--- 1,1. Spells are read a batch at a time on a timer so the game does not freeze; /ctp harvest status says how far it got.
+-- spells = { [id] = { name, icon } }, items = { [id] = { name, quality, level, equipLoc, icon, classID, subClassID } } }. A map's rect is its world top, left, width and height from GetWorldPosFromMapPos at 0,0 and
+-- 1,1. Items: see harvestItems. Spells are read a batch at a time on a timer so the game does not freeze; /ctp harvest status says how far it got.
 local HARVEST_BATCH = 500
 -- The harvest of this build: one from another build is dropped, so no entry is labelled with a build that did not read it.
 local function harvestDB()
@@ -1146,18 +1146,94 @@ local function harvestSpells(first, last)
     end
     batch()
 end
+-- /ctp harvest items <first> <last>: per item id, only what is the same for every player: name, quality, item level, equip location, icon file
+-- and class and subclass ids, in h.items[id]. An id the client does not cache is asked for with C_Item.RequestLoadItemDataByID and read when
+-- ITEM_DATA_LOAD_RESULT (or GET_ITEM_INFO_RECEIVED where a client sends that) names it. Batches of ITEM_BATCH ids run on a timer; after the
+-- last one the scan waits until nothing is pending or 3 s pass without an answer. h.itemsNext says where a stopped scan stands.
+local ITEM_BATCH = 300
+local itemRun = 0
+local itemEvents
+local itemPending = {} -- id -> true, for the running scan
+local function itemInfo(id)
+    local get = C_Item and C_Item.GetItemInfo or GetItemInfo
+    local inst = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    local ok, name, _, quality, level, _, _, _, _, equipLoc, icon = pcall(get, id)
+    if not (ok and type(name) == "string" and name ~= "") then return nil end
+    local e = { name = name, quality = quality, level = level, equipLoc = equipLoc, icon = icon }
+    if inst then
+        local ok2, _, _, _, _, iconI, classID, subClassID = pcall(inst, id)
+        if ok2 then e.icon = e.icon or iconI; e.classID = classID; e.subClassID = subClassID end
+    end
+    return e
+end
+local function harvestItems(first, last)
+    first, last = tonumber(first), tonumber(last)
+    if not (first and last and last >= first) then say("harvest: write the item id range, such as /ctp harvest items 1 60000") return end
+    local h = harvestDB()
+    h.items = h.items or {}
+    itemRun = itemRun + 1
+    local run = itemRun
+    itemPending = {}
+    local found, id, idle = 0, first, 0
+    if not itemEvents then
+        itemEvents = CreateFrame("Frame")
+        for _, ev in ipairs({ "ITEM_DATA_LOAD_RESULT", "GET_ITEM_INFO_RECEIVED" }) do pcall(itemEvents.RegisterEvent, itemEvents, ev) end
+    end
+    itemEvents:SetScript("OnEvent", function(_, ev, got, success)
+        if itemPending[got] and run == itemRun then
+            if ev == "ITEM_DATA_LOAD_RESULT" and success == false then itemPending[got] = nil; idle = 0 return end -- no such item
+            local e = itemInfo(got)
+            if e then h.items[got] = e; found = found + 1; itemPending[got] = nil; idle = 0 end
+        end
+    end)
+    local request = C_Item and C_Item.RequestLoadItemDataByID
+    local function finish()
+        itemEvents:SetScript("OnEvent", nil)
+        for pid in pairs(itemPending) do h.items[pid] = nil end -- never answered: not an item of this client
+        itemPending = {}
+        h.itemsNext = nil
+        say(("harvest: items %d to %d done, %d found. /reload to save them"):format(first, last, found))
+    end
+    local function settle()
+        if run ~= itemRun then return end
+        if next(itemPending) == nil or idle >= 3 then finish() return end
+        idle = idle + 1
+        C_Timer.After(1, settle)
+    end
+    local function batch()
+        if run ~= itemRun then return end -- a newer scan took over
+        local stop = math.min(id + ITEM_BATCH - 1, last)
+        for i = id, stop do
+            local e = itemInfo(i)
+            if e then h.items[i] = e; found = found + 1
+            else
+                h.items[i] = nil
+                if request then
+                    pcall(request, i)
+                    itemPending[i] = true
+                end
+            end
+        end
+        id = stop + 1
+        h.itemsNext = id <= last and id or nil
+        if id <= last then C_Timer.After(0, batch) else settle() end
+    end
+    batch()
+end
 local function harvest(arg)
     local what, a, b = (arg or ""):match("^(%S*)%s*(%S*)%s*(%S*)")
     if what == "maps" then harvestMaps()
     elseif what == "spells" then harvestSpells(a, b)
+    elseif what == "items" then harvestItems(a, b)
     elseif what == "status" then
         local h = CTProbeDB and CTProbeDB.harvest or {}
-        local nm, ns = 0, 0
+        local nm, ns, ni = 0, 0, 0
         for _ in pairs(h.maps or {}) do nm = nm + 1 end
         for _ in pairs(h.spells or {}) do ns = ns + 1 end
+        for _ in pairs(h.items or {}) do ni = ni + 1 end
         local running = spellRun > 0 and h.spellsNext -- spellsNext from a session before a /reload is not a running scan
-        say(("harvest: %d maps, %d spells%s"):format(nm, ns, running and (", spells still running at " .. h.spellsNext) or (h.spellsNext and (", a scan stopped at " .. h.spellsNext) or "")))
-    else say("harvest: /ctp harvest maps, /ctp harvest spells <first> <last>, /ctp harvest status") end
+        say(("harvest: %d maps, %d spells, %d items%s"):format(nm, ns, ni, running and (", spells still running at " .. h.spellsNext) or (h.spellsNext and (", a scan stopped at " .. h.spellsNext) or "") .. (h.itemsNext and (", an item scan stopped at " .. h.itemsNext) or "")))
+    else say("harvest: /ctp harvest maps, /ctp harvest spells <first> <last>, /ctp harvest items <first> <last>, /ctp harvest status") end
 end
 
 -- /ctp shapes (v15): what the most-used undocumented read-only functions return, by shape only. The names are the top of the

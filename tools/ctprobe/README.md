@@ -50,7 +50,7 @@ The three items (Corrupted Ashbringer, Talisman of Binding Shard, Bindings of th
 
 Game data that is the same for every player, which the fake client's level 8 answers from. Run on Era and on Forever, with only CTProbe loaded:
 
-1. `/ctp harvest maps`. Chat says how many maps it read.
+1. `/ctp harvest maps`. Chat says how many maps it read. `/ctp harvest items 1 60000` (v15) reads 300 item ids a batch, asks for uncached items and waits for them to load; run it again with the next range when `/ctp harvest status` names a stopped scan.
 2. `/ctp harvest spells 1 60000` (Forever reaches higher ids; `/ctp harvest spells 60001 500000` there). It reads 500 ids a frame; `/ctp harvest status` says how far it got.
 3. `/reload` and log out, then `ct recordings --src <CTProbe.lua>`. In a checkout it writes `tools/recordings/<client>-maps.json` and `<client>-spells.json`; review the size and open a pull request. An addon author can pass `-o MyAddon/recordings` and name that folder in `offline.recordings` or `ct test --recordings`.
 

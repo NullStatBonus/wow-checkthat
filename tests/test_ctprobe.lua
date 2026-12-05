@@ -1043,6 +1043,37 @@ test("#286: !CTEarly keeps the last ten runs", function()
     T.eq(#CTEarlyDB.runs, 10); T.eq(CTEarlyDB.runs[1].old, 2, "the oldest run goes"); T.eq(CTEarlyDB.runs[10].version, 2)
 end)
 
+test("/ctp harvest items keeps game data only, asks for uncached items and reads them on the load event", function()
+    local st, fire = probe({ client = "forever", widgets = true })
+    local cached = { [6948] = { "Hearthstone", "|Hitem:6948|h", 1, 1, 1, "Miscellaneous", "Junk", 1, "", 134414, 0, 15, 0 } }
+    local late = { [2092] = { "Worn Dagger", "|Hitem:2092|h", 1, 3, 1, "Weapon", "Dagger", 1, "INVTYPE_WEAPONMAINHAND", 135641, 0, 2, 15 } }
+    local requested = {}
+    local loaded = {}
+    _G.C_Item = {
+        GetItemInfo = function(id) local r = cached[id] or loaded[id]; if r then return unpack(r) end end,
+        GetItemInfoInstant = function(id) local r = cached[id] or loaded[id] or late[id]; if r then return id, r[6], r[7], r[9], r[10], r[12], r[13] end end,
+        RequestLoadItemDataByID = function(id) requested[#requested + 1] = id end,
+    }
+    SlashCmdList.CTPROBE("harvest items 2090 7000")
+    local h = CTProbeDB.harvest
+    T.same(h.items[6948], nil, "the first batch has not reached 6948")
+    st.advance(0.1); st.advance(0.1)
+    T.same(h.items[6948], { name = "Hearthstone", quality = 1, level = 1, equipLoc = "", icon = 134414, classID = 15, subClassID = 0 })
+    T.ok(#requested > 1000, "uncached ids are requested")
+    T.eq(h.items[2092], nil, "an item that has not loaded is not stored yet")
+    loaded[2092] = late[2092]
+    fire("ITEM_DATA_LOAD_RESULT", 2092, true)
+    T.eq(h.items[2092].name, "Worn Dagger", "read on the load event")
+    T.eq(h.items[2092].equipLoc, "INVTYPE_WEAPONMAINHAND")
+    for id = 2090, 7000 do if id ~= 2092 and id ~= 6948 then fire("ITEM_DATA_LOAD_RESULT", id, false) end end
+    st.advance(1.1)
+    T.ok(has("items 2090 to 7000 done, 2 found"), "the summary line once nothing is pending")
+    T.eq(h.itemsNext, nil)
+    for _, v in pairs(h.items) do for k, x in pairs(v) do T.ok(type(x) == "number" or k == "name" or k == "equipLoc", k) end end
+    SlashCmdList.CTPROBE("harvest status")
+    T.ok(has("2 items"), "status counts the items")
+end)
+
 test("/ctp shapes records the count and the types of read-only returns, spread over frames, and never a value", function()
     local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
     local calls = 0
