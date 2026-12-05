@@ -26,7 +26,7 @@ ANSWERED = ("modeled", "measured", "defaulted")
 CLASSES = ANSWERED + ("stub", "missing")
 # The categories the headline number weighs: what an addon calls or reads. Events, scripts, XML and Lua features are reported
 # beside it (a test fires an event or runs a script; XML and Lua features are not names the fake client answers).
-HEADLINE = ("api", "cApi", "widgetMethods", "frames", "tables", "templates", "enums", "values", "strings")
+HEADLINE = ("api", "cApi", "widgetMethods", "hooks", "frames", "tables", "templates", "enums", "values", "strings")
 # The calls an addon makes: the stricter number, since values and strings come whole from the census.
 CALLS = ("api", "cApi", "widgetMethods")
 

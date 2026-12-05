@@ -57,6 +57,11 @@ function classify.cApi(name)
     if lookup(name) == nil then return "missing", "" end
     return fnClass(name)
 end
+-- A hooksecurefunc target needs the global function to exist; what it answers does not matter to the hook.
+function classify.hooks(name)
+    if type(rawget(_G, name)) == "function" then return "modeled", "exists for hooksecurefunc" end
+    return "missing", ""
+end
 function classify.widgetMethods(name) return H.memberClass(st.frames, name), "widget" end
 function classify.frames(name)
     local raw = rawget(_G, name)
