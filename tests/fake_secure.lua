@@ -1,0 +1,316 @@
+-- Offline level 9 (#408): the secure handler functions of Blizzard_RestrictedAddOnEnvironment/SecureHandlers.lua and the
+-- inline handlers of SecureHandlerTemplates.xml, ported from the forever and classic_era sources (read, not copied whole).
+-- What is modeled: SecureHandler_OnLoad (Execute, WrapScript, UnwrapScript, SetFrameRef on the frame), the OnClick, OnSimpleEvent,
+-- OnMouseUpDown, OnMouseWheel, StateOnAttributeChanged and AttributeOnAttributeChanged handlers, SecureHandlerExecute,
+-- SecureHandlerWrapScript, SecureHandlerUnwrapScript, SecureHandlerSetFrameRef, GetFrameHandle, GetFrameHandleFrame and
+-- GetManagedEnvironment. A snippet runs in a plain table environment (the header's managed environment) with self and owner
+-- as frame handles (GetAttribute, SetAttribute, GetName, GetID, GetParent, GetFrameRef, Show, Hide, IsShown, IsVisible,
+-- GetWidth, GetHeight, IsProtected). Not modeled: the restricted environment's other functions, the drag handlers' cursor
+-- pickup, taint, and the secure state driver's own snippets. Returns install(st, H).
+return function(st, H)
+    local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == "function" and type(f.SetScript) == "function" end
+    local handles, frameOf, envs = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+    local function inCombat() return _G.InCombatLockdown and _G.InCombatLockdown() end
+    local function soft(err) local h = _G.geterrorhandler and _G.geterrorhandler(); if h then pcall(h, err) end end
+
+    local Handle = {}
+    Handle.__index = Handle
+    local function handleOf(f)
+        if not isFrame(f) then return nil end
+        local h = handles[f]
+        if not h then h = setmetatable({}, Handle); handles[f] = h; frameOf[h] = f end
+        return h
+    end
+    local function unwrapValue(v) return v end
+    function Handle:GetAttribute(name) return frameOf[self]:GetAttribute(name) end
+    function Handle:SetAttribute(name, value) H.setAttr(frameOf[self], name, unwrapValue(value)) end
+    function Handle:GetName() return frameOf[self]:GetName() end
+    function Handle:GetID() return frameOf[self]:GetID() end
+    function Handle:GetParent() local p = frameOf[self]:GetParent(); return p and handleOf(p) or nil end
+    function Handle:GetFrameRef(label) return frameOf[self]:GetAttribute("frameref-" .. tostring(label)) end
+    function Handle:Show() H.setShown(frameOf[self], true) end
+    function Handle:Hide() H.setShown(frameOf[self], false) end
+    function Handle:IsShown() return frameOf[self]:IsShown() end
+    function Handle:IsVisible() return frameOf[self]:IsVisible() end
+    function Handle:GetWidth() return frameOf[self]:GetWidth() end
+    function Handle:GetHeight() return frameOf[self]:GetHeight() end
+    function Handle:IsProtected() return frameOf[self]:IsProtected() end
+    -- The binding methods of a handle (RestrictedFrames.lua) change override bindings, which the fake client does not keep.
+    for _, m in ipairs({ "ClearBindings", "ClearBinding", "SetBinding", "SetBindingClick", "SetBindingSpell", "SetBindingMacro", "SetBindingItem" }) do
+        Handle[m] = function() end
+    end
+    -- Any other method a frame has runs on the frame (Enable, Disable, SetPoint, ...), with a handle argument as its frame.
+    local plainIndex = Handle.__index
+    Handle.__index = function(h, k)
+        local own = plainIndex[k]
+        if own ~= nil then return own end
+        local f = frameOf[h]
+        if f and type(k) == "string" and type(f[k]) == "function" then
+            return function(self, ...)
+                local args = { ... }
+                for i = 1, select("#", ...) do if frameOf[args[i]] then args[i] = frameOf[args[i]] end end
+                return f[k](f, unpack(args, 1, select("#", ...)))
+            end
+        end
+    end
+
+    _G.GetFrameHandle = function(frame, noError)
+        local h = handleOf(frame)
+        if not h and not noError then error("Invalid frame handle", 2) end
+        return h
+    end
+    _G.GetFrameHandleFrame = function(handle) return frameOf[handle] end
+    -- The functions of the restricted environment (RestrictedExecution.lua, LOCAL_Restricted_Global_Functions and the table
+    -- namespace) and the string, math and select helpers the client adds to it. Its tables are plain tables here.
+    local function newtable() return {} end
+    local wipe
+    local function copytable(t) local c = {}; for k, v in pairs(t) do c[k] = type(v) == "table" and copytable(v) or v end; return c end
+    wipe = function(t) for k in pairs(t) do t[k] = nil end; return t end
+    local rtable = { newtable = newtable, copytable = copytable, pairs = pairs, ipairs = ipairs, next = next, unpack = unpack, wipe = wipe,
+        insert = table.insert, remove = table.remove, sort = table.sort, concat = table.concat, maxn = table.maxn, type = type }
+    _G.rtable = rtable -- RestrictedTables.lua: the restricted-table functions an addon's own code may call
+    local BASE = { math = math, string = string, tonumber = tonumber, tostring = tostring, select = select, strsplit = function(...) return _G.strsplit(...) end,
+        strjoin = function(...) return _G.strjoin(...) end, strtrim = function(...) return _G.strtrim(...) end, newtable = newtable, copytable = copytable, pairs = pairs, ipairs = ipairs, next = next,
+        unpack = unpack, wipe = wipe, tinsert = table.insert, tremove = table.remove, type = type,
+        table = { maxn = table.maxn, insert = table.insert, remove = table.remove, sort = table.sort, concat = table.concat, wipe = wipe, new = newtable } }
+    _G.GetManagedEnvironment = function(frame, create)
+        local e = envs[frame]
+        if not e and create then e = setmetatable({}, { __index = BASE }); e._G = e; envs[frame] = e end
+        return e
+    end
+    -- C_Widget.IsFrameWidget(object): true for a frame
+    if type(_G.C_Widget) ~= "table" then _G.C_Widget = {} end
+    _G.C_Widget.IsFrameWidget = function(o) return isFrame(o) end
+
+    -- CallRestrictedClosure(self, signature, env, owner handle, body, self handle, ...): the snippet is the body of a function
+    -- whose parameters the signature names; an error goes to the error handler and the call returns nothing.
+    local cache = {}
+    local function closure(self, signature, env, controlHandle, body, selfHandle, ...)
+        local key = signature .. "\0" .. body
+        local fn = cache[key]
+        if not fn then
+            local err
+            -- RestrictedExecution.lua line 79: the body is the body of a function whose parameters the signature names
+            local maker
+            maker, err = loadstring("return function (" .. signature .. ") " .. body .. "\nend", "=*:snippet")
+            fn = maker and maker()
+            if not fn then soft(err); return end
+            cache[key] = fn
+        end
+        env.owner = controlHandle
+        setfenv(fn, env)
+        local out = { pcall(fn, selfHandle, ...) }
+        if not out[1] then soft(out[2]); return end
+        return unpack(out, 2)
+    end
+    -- Handle methods that run snippets or list children (RestrictedFrames.lua HANDLE:Run, RunFor, RunAttribute, ChildUpdate, GetChildren)
+    function Handle:Run(body, ...)
+        local f = frameOf[self]
+        if type(body) ~= "string" then error("Invalid function body") end
+        return closure(f, "self,...", _G.GetManagedEnvironment(f, true), self, body, self, ...)
+    end
+    function Handle:RunFor(other, body, ...)
+        local f = frameOf[self]
+        if other ~= nil and not frameOf[other] then error("Invalid handle for other frame") end
+        if type(body) ~= "string" then error("Invalid function body") end
+        return closure(f, "self,...", _G.GetManagedEnvironment(f, true), self, body, other, ...)
+    end
+    function Handle:RunAttribute(attr, ...)
+        local f = frameOf[self]
+        local body = f:GetAttribute(attr)
+        if type(body) ~= "string" then error("Invalid snippet body") end
+        return closure(f, "self,...", _G.GetManagedEnvironment(f, true), self, body, self, ...)
+    end
+    local function childHandles(f)
+        local out = {}
+        for _, c in ipairs({ type(f.GetChildren) == "function" and f:GetChildren() or nil }) do
+            if handleOf(c) then out[#out + 1] = handleOf(c) end
+        end
+        return out
+    end
+    function Handle:GetChildren() return unpack(childHandles(frameOf[self])) end
+    function Handle:GetChildList(tbl)
+        for _, h in ipairs(childHandles(frameOf[self])) do tbl[#tbl + 1] = h end
+        return tbl
+    end
+    function Handle:ChildUpdate(id, message)
+        local f = frameOf[self]
+        local attr = id ~= nil and "_childupdate-" .. tostring(id) or nil
+        for _, h in ipairs(childHandles(f)) do
+            local c = frameOf[h]
+            if c:IsProtected() then
+                local body = attr and c:GetAttribute(attr)
+                if body == nil then body = c:GetAttribute("_childupdate") end
+                if type(body) == "string" then closure(c, "self,scriptid,message", _G.GetManagedEnvironment(f, true), self, body, h, id ~= nil and tostring(id) or nil, message) end
+            end
+        end
+    end
+    local function selfExecute(self, signature, body, ...)
+        if type(body) ~= "string" then return end
+        local h = handleOf(self)
+        if not h then error("Invalid 'self' frame handle") end
+        return closure(self, signature, _G.GetManagedEnvironment(self, true), h, body, h, ...)
+    end
+    local function otherExecute(header, self, signature, body, ...)
+        if type(body) ~= "string" then return end
+        local control = handleOf(header)
+        if not control then return (error("Invalid 'header' frame handle")) end
+        local h = handleOf(self)
+        if not h then return end
+        return closure(self, signature, _G.GetManagedEnvironment(header, true), control, body, h, ...)
+    end
+
+    function _G.SecureHandler_OnSimpleEvent(self, attr)
+        local body = self:GetAttribute(attr)
+        if body then selfExecute(self, "self", body) end
+    end
+    function _G.SecureHandler_OnClick(self, attr, button, down)
+        local body = self:GetAttribute(attr)
+        if body then selfExecute(self, "self,button,down", body, button, down) end
+    end
+    function _G.SecureHandler_OnMouseUpDown(self, attr, button)
+        local body = self:GetAttribute(attr)
+        if body then selfExecute(self, "self,button", body, button) end
+    end
+    function _G.SecureHandler_OnMouseWheel(self, attr, delta)
+        local body = self:GetAttribute(attr)
+        if body then selfExecute(self, "self,delta", body, delta) end
+    end
+    function _G.SecureHandler_OnDragEvent(self, attr, button)
+        local body = self:GetAttribute(attr)
+        if body then selfExecute(self, "self,button,kind,value,...", body, button) end
+    end
+    function _G.SecureHandler_StateOnAttributeChanged(self, name, value)
+        local id = name:match("^state%-(.+)")
+        if id then
+            local body = self:GetAttribute("_onstate-" .. id)
+            if body then selfExecute(self, "self,stateid,newstate", body, id, value) end
+        end
+    end
+    function _G.SecureHandler_AttributeOnAttributeChanged(self, name, value)
+        if name:match("^_") then return end
+        local body = self:GetAttribute("_onattributechanged")
+        if body then selfExecute(self, "self,name,value", body, name, value) end
+    end
+
+    -- Wrapped scripts: preBody runs in the header's environment before the frame's own handler, postBody after it.
+    local wrapped = setmetatable({}, { __mode = "k" }) -- wrapper function -> { orig, header, pre, post }
+    local function eligible(f) return not inCombat() or f:IsProtected() end
+    local function callOrig(w, self, ...)
+        if type(w.orig) == "function" then local ok, err = pcall(w.orig, self, ...); if not ok then soft(err) end end
+    end
+    local SIMPLE = { OnShow = { "self", "self,message" }, OnHide = { "self", "self,message" }, OnMouseWheel = { "self,offset", "self,message,offset" },
+        OnDragStart = { "self,button,kind,value,...", "self,message,button" }, OnReceiveDrag = { "self,button,kind,value,...", "self,message,button" } }
+    local function makeWrapper(script, w)
+        local fn
+        if script == "OnClick" or script == "OnDoubleClick" or script == "PreClick" or script == "PostClick" then
+            fn = function(self, button, down, ...)
+                local message, newbutton
+                if eligible(self) then
+                    newbutton, message = otherExecute(w.header, self, "self,button,down", w.pre, button, down)
+                    if newbutton == false then return end
+                    if newbutton then button = tostring(newbutton) end
+                end
+                callOrig(w, self, button, down, ...)
+                if w.post and message ~= nil then otherExecute(w.header, self, "self,message,button,down", w.post, message, button, down) end
+            end
+        elseif script == "OnEnter" or script == "OnLeave" then
+            fn = function(self, motion, ...)
+                local allow, message
+                local run = true
+                if script == "OnEnter" then if motion then H.setAttr(self, "_wrapentered", true) else run = false end
+                else if motion and self:GetAttribute("_wrapentered") then H.setAttr(self, "_wrapentered", nil) else run = false end end
+                if run and eligible(self) then
+                    allow, message = otherExecute(w.header, self, "self", w.pre)
+                    if allow == false then return end
+                end
+                callOrig(w, self, motion, ...)
+                if w.post and message ~= nil then otherExecute(w.header, self, "self,message", w.post, message) end
+            end
+        elseif script == "OnAttributeChanged" then
+            fn = function(self, name, value, ...)
+                local allow, message
+                if not name:match("^_") and eligible(self) then
+                    allow, message = otherExecute(w.header, self, "self,name,value", w.pre, name, value)
+                    if allow == false then return end
+                end
+                callOrig(w, self, name, value, ...)
+                if w.post and message ~= nil then otherExecute(w.header, self, "self,message,name,value", w.post, message, name, value) end
+            end
+        elseif SIMPLE[script] then
+            fn = function(self, ...)
+                local allow, message
+                if eligible(self) then
+                    allow, message = otherExecute(w.header, self, SIMPLE[script][1], w.pre, ...)
+                    if allow == false then return end
+                end
+                callOrig(w, self, ...)
+                if w.post and message ~= nil then otherExecute(w.header, self, SIMPLE[script][2], w.post, message, ...) end
+            end
+        end
+        return fn
+    end
+
+    local function check(frame, what) if not isFrame(frame) then error(what, 3) end end
+    local function api() if inCombat() then error("Cannot use SecureHandlers API during combat", 3) end end
+    local function explicit(frame) local _, e = frame:IsProtected(); return e end
+    function _G.SecureHandlerExecute(frame, body)
+        check(frame, "Invalid header frame")
+        if not explicit(frame) then error("Header frame must be explicitly protected", 2) end
+        if type(body) ~= "string" then error("Invalid body", 2) end
+        api()
+        selfExecute(frame, "self", body)
+    end
+    function _G.SecureHandlerSetFrameRef(frame, label, ref)
+        check(frame, "Invalid frame")
+        if type(label) ~= "string" then error("Invalid body", 2) end
+        check(ref, "Invalid reference frame")
+        api()
+        H.setAttr(frame, "frameref-" .. label, handleOf(ref))
+    end
+    function _G.SecureHandlerWrapScript(frame, script, header, preBody, postBody)
+        check(frame, "Invalid frame")
+        if type(script) ~= "string" then error("Invalid script id", 2) end
+        if header then check(header, "Invalid header frame") end
+        if not header or not explicit(header) then error("Header frame must be explicitly protected", 2) end
+        if type(preBody) ~= "string" then error("Invalid pre-handler body", 2) end
+        if postBody ~= nil and type(postBody) ~= "string" then error("Invalid post-handler body", 2) end
+        api()
+        if not frame:HasScript(script) then error("Frame does not support script '" .. script .. "'", 2) end
+        local w = { orig = frame:GetScript(script), header = header, pre = preBody, post = postBody }
+        local fn = makeWrapper(script, w)
+        if not fn then error("Unsupported script type '" .. script .. "'", 2) end
+        wrapped[fn] = w
+        frame:SetScript(script, fn)
+    end
+    function _G.SecureHandlerUnwrapScript(frame, script)
+        check(frame, "Invalid frame")
+        if type(script) ~= "string" then error("Invalid script id", 2) end
+        api()
+        if not frame:HasScript(script) then error("Frame does not support script '" .. script .. "'", 2) end
+        local w = wrapped[frame:GetScript(script)]
+        if not w then return end
+        frame:SetScript(script, w.orig)
+        return w.header, w.pre, w.post
+    end
+    function _G.SecureHandler_OnLoad(self)
+        self.Execute = function(s, body) return _G.SecureHandlerExecute(s, body) end
+        self.WrapScript = function(s, frame, script, pre, post) return _G.SecureHandlerWrapScript(frame, script, s, pre, post) end
+        self.UnwrapScript = function(s, frame, script) return _G.SecureHandlerUnwrapScript(frame, script) end
+        self.SetFrameRef = function(s, id, frame) return _G.SecureHandlerSetFrameRef(s, id, frame) end
+    end
+
+    -- The handlers the XML templates have as inline bodies (SecureHandlerTemplates.xml), which the template data drops.
+    local function s(attr, fn) return function(self, ...) return _G[fn](self, attr, ...) end end
+    return {
+        SecureHandlerClickTemplate = { OnClick = function(self, button, down) _G.SecureHandler_OnClick(self, "_onclick", button, down) end },
+        SecureHandlerDoubleClickTemplate = { OnDoubleClick = function(self, button) _G.SecureHandler_OnClick(self, "_ondoubleclick", button) end },
+        SecureHandlerDragTemplate = { OnDragStart = function(self, button) _G.SecureHandler_OnDragEvent(self, "_ondragstart", button) end,
+            OnReceiveDrag = function(self) _G.SecureHandler_OnDragEvent(self, "_onreceivedrag") end },
+        SecureHandlerShowHideTemplate = { OnShow = s("_onshow", "SecureHandler_OnSimpleEvent"), OnHide = s("_onhide", "SecureHandler_OnSimpleEvent") },
+        SecureHandlerMouseUpDownTemplate = { OnMouseUp = function(self, button) _G.SecureHandler_OnMouseUpDown(self, "_onmouseup", button) end,
+            OnMouseDown = function(self, button) _G.SecureHandler_OnMouseUpDown(self, "_onmousedown", button) end },
+        SecureHandlerMouseWheelTemplate = { OnMouseWheel = function(self, delta) _G.SecureHandler_OnMouseWheel(self, "_onmousewheel", delta) end },
+        SecureHandlerEnterLeaveTemplate = { OnEnter = s("_onenter", "SecureHandler_OnSimpleEvent"), OnLeave = s("_onleave", "SecureHandler_OnSimpleEvent") },
+    }
+end

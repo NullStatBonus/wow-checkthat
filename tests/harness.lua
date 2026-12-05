@@ -398,6 +398,7 @@ local function getAttr(f, name)
     return f.attrs[name]
 end
 H.setAttr = setAttr
+H.setShown = function(f, v) return setShown(f, v) end
 
 -- A tooltip line without a colour reads NORMAL_FONT_COLOR as the font string stores it (measured, CTProbe v11): green 209/255 on
 -- Era 1.15.9 and 210/255 on Forever 1.60.1, as GetTextColor answers them.
@@ -444,6 +445,8 @@ local REAL = {
     -- level 7: attribute names are case-insensitive and SetAttribute runs OnAttributeChanged (setAttr, above)
     GetAttribute = function(self, a) return getAttr(self, a) end,
     SetAttribute = function(self, a, v) setAttr(self, a, v) end,
+    -- Frame:SetAttributeNoHandler (wiki: API Frame:SetAttributeNoHandler) sets the attribute and runs no OnAttributeChanged script.
+    SetAttributeNoHandler = function(self, a, v) if type(a) == "string" then a = a:lower() end; self.attrs[a] = v end,
     -- Button:Click() runs OnClick(self, "LeftButton", false), as a player's click does (GameDialog.lua era 44-45 checks those values),
     -- also on a hidden button and on a shown one with a hidden parent (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1).
     Click = function(self, button, down) runScript(self, "OnClick", button or "LeftButton", down and true or false) end,
@@ -1541,6 +1544,9 @@ function H.stubClient(opts)
     st.level9 = st.level8 and opts.level9 and true or false -- offline level 9 (#385-#393): needs level 8
     st.frames.l9 = st.level9 and st.frames.l8
     if st.frames.l9 then
+        -- Level 9 (#408): the secure handler functions and the handlers SecureHandler*Template frames have (tests/fake_secure.lua).
+        local secure = loadfile(here .. "/fake_secure.lua")
+        if secure then st.frames.secureScripts = secure()(st, H) end
         -- Level 9 (#391): whether a key on a frame of no known type is a child frame: capitalised, no method of any widget type, and
         -- no verb a method starts with.
         local VERB = "^(Set|Get|Is|Has|On|Update|Refresh|Init|Enable|Disable|Register|Unregister|Create|Add|Remove|Clear|Reset|Select|Toggle|Release|Acquire|Apply|Show|Hide|Open|Close)%u"
@@ -1568,6 +1574,13 @@ function H.stubClient(opts)
             surface.templates8Old = setmetatable({}, { __index = function(_, n) local d = all[n]; if d and not d.since then return d end end })
         end
         st.frames.templates8 = surface.templates8Old
+    elseif st.frames.templates8 then
+        -- A level 8 template whose source has children the entry lacks (DropDownToggleButton, #408) carries them under "v9".
+        if not surface.templates9 then
+            local all = surface.templates8
+            surface.templates9 = setmetatable({}, { __index = function(_, n) local d = all[n]; return d and d.v9 or d end })
+        end
+        st.frames.templates8 = surface.templates9
     end
     st.frames.addonTemplates = {} -- level 8: the virtual frames an addon's XML defines (#374)
     if st.frames.l8 then H.activeFrames = st.frames end
@@ -2457,6 +2470,9 @@ function H.applyTemplates(frames, f, templates, onLoads)
         end
         if def.id then local fn = f.SetID; if type(fn) == "function" then fn(f, def.id) end end
         for _, c in ipairs(def.children or {}) do H.xmlChild(frames, f, c, onLoads) end
+        for handler, fn in pairs(frames.secureScripts and def.name and frames.secureScripts[def.name] or {}) do
+            if not f.scripts[handler] then f.scripts[handler] = fn end
+        end
         for _, s in ipairs(def.scripts or {}) do
             local fn
             if s.method then fn = function(self, ...) local m = self[s.method]; if type(m) == "function" then return m(self, ...) end end
