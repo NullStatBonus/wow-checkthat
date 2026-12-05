@@ -1529,7 +1529,6 @@ function H.stubClient(opts)
     st.frames.surface, st.surface = surface, surface
     st.frames.real = opts.widgets and true or false -- offline level 7: widget getters answer with the right types
     st.level8 = opts.level8 and true or false -- offline level 8: typed widget methods, one metatable per widget type (#367)
-    st.level9 = opts.level9 and true or false -- offline level 9: a named frame has its measured object type (#393)
     st.frames.l8 = st.level8 and st.frames.real
     st.level9 = st.level8 and opts.level9 and true or false -- offline level 9 (#385-#393): needs level 8
     st.frames.l9 = st.level9 and st.frames.l8
