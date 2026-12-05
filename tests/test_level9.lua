@@ -693,4 +693,13 @@ test("AllowLoadGameType: a file for standard only is skipped on Forever (the DBM
     T.eq(H.tocLine("Libs\\LibKeystone\\LibKeystone.lua [AllowLoadGameType standard]", "forever"), nil)
 end)
 -- === end of AllowLoadGameType ===
+
+-- === lower-case <script> and <include> in XML (fix/l9-406) ===
+-- DBM's LibLatency.xml and LibDurability.xml are written <script file=...>; DBM-Core needs both libraries, and the game loads them.
+test("level 9: <ui>, <script> and <include> in lower case load their files; level 8 skips them", function()
+    local f = function() return L9LOWER end
+    T.eq(ok(9, f, FX .. "L9LowerXml/L9LowerXml_Vanilla.toc"), "returned [11]")
+    T.eq(ok(8, f, FX .. "L9LowerXml/L9LowerXml_Vanilla.toc"), "returned [nil]")
+end)
+-- === end of lower-case XML tags ===
 finish()

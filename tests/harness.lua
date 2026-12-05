@@ -1848,7 +1848,7 @@ function H.tocFiles(toc, opts)
             local text = f:read("*a"); f:close()
             local X = H.xmlModule()
             local xdir = path:match("^(.*)/[^/]+$")
-            for _, item in ipairs(X.items(X.parse(text))) do
+            for _, item in ipairs(X.items(X.parse(text), opts.l9)) do
                 if item.kind == "widget" then
                     H.compileXmlScripts(item.def, path, opts.warnings)
                     out[#out + 1] = { widget = item.def, file = path }
@@ -1865,6 +1865,7 @@ function H.tocFiles(toc, opts)
             local xml = f:read("*a"):gsub("<!%-%-.-%-%->", ""); f:close()
             local dir = path:match("^(.*)/[^/]+$")
             for kind, file in xml:gmatch('<(%a+)%s+file="([^"]+)"') do
+                if opts and opts.l9 then kind = kind:sub(1, 1):upper() .. kind:sub(2):lower() end -- level 9 (#406): <script> and <include> in lower case
                 if kind == "Script" or kind == "Include" then
                     local ok, err = add(dir, file)
                     if not ok then return nil, err end
