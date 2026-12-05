@@ -1083,6 +1083,7 @@ function Runner.run(spec, opts)
                     end
                     if dtoc then seen[lower] = true end -- a missing optional one stays unseen: a later TOC may require it
                     if dtoc then
+                        H.addonRoots[(dfolder:gsub("^%./", ""))] = dfolder:match("[^/\\]+$") -- its files' debugstack paths too (#389)
                         local derr = visit(dtoc)
                         if derr then return derr end
                         local dchunks, cerr = compileToc(Lua51, H, dtoc, { client = surface.client, root = tocOpts.root, warnings = tocOpts.warnings, xml = true })
