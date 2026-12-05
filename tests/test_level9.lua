@@ -1161,4 +1161,124 @@ test("level 9: CreateFrame fills in $parent from the nearest named ancestor; lev
     T.eq(ok(8, f), "returned [$parentBox nil table false]")
 end)
 -- === end of $parent ===
+-- === feat/l9-undoc2: more undocumented globals and the GameTooltip widget methods ===
+test("level 9: UnitStat answers the base stats of the profile's level, level 8 answers nothing (feat/l9-undoc2)", function()
+    local function f()
+        local lvl = UnitLevel("player")
+        local s1, e1, p1, n1 = UnitStat("player", 1)
+        local s3 = UnitStat("player", 3)
+        return lvl, s1, e1, p1, n1, s3 > 0, UnitStat("target", 1), UnitStat("player", 9)
+    end
+    local d = ok(9, f)
+    local lvl = tonumber(d:match("returned %[(%d+),"))
+    T.eq(d, ("returned [%d, %d, %d, 0, 0, true, nil]"):format(lvl, math.floor(23 + 1.5 * (lvl - 1)), math.floor(23 + 1.5 * (lvl - 1))))
+    T.eq(ok(8, function() return UnitStat("player", 1) end), "returned []")
+    T.eq(ok(9, function() return UnitDefense("player") end), "returned [300, 0]")
+end)
+
+test("level 9: an idle character has no new mail, no ready check, no title, no focus and no meta key (feat/l9-undoc2)", function()
+    local function f()
+        return HasNewMail(), IsMetaKeyDown(), GetCurrentKeyBoardFocus(), GetReadyCheckStatus("player"), UnitBuff("player", 1), UnitDebuff("player", 1),
+            GetActiveTitle and GetActiveTitle(1), GetAvailableTitle and GetAvailableTitle(1), GetQuestLogSelection(), GetNumGuildBankTabs()
+    end
+    T.eq(ok(9, f), "returned [false, false, nil, nil, nil, nil, nil, nil, 0, 0]")
+    T.eq(ok(8, function() return HasNewMail() end), "returned []")
+end)
+
+test("level 9: an undocumented action that returns nothing counts as answered (feat/l9-undoc2)", function()
+    for _, name in ipairs({ "SelectActiveQuest", "EJ_SelectTier", "SetChatWindowAlpha" }) do
+        local _, r = ok(9, function() return _G[name](1) end)
+        local found
+        for _, e in ipairs(r.emptyCalls or {}) do if e.name == name then found = e end end
+        T.ok(found and found.defaulted, name .. " is a defaulted entry")
+    end
+end)
+
+test("level 9: EnumerateFrames walks the frames in the order they were made and ends with nil (feat/l9-undoc2)", function()
+    local function f()
+        local a, b = CreateFrame("Frame"), CreateFrame("Frame")
+        local f1, seenA, seenB, n = EnumerateFrames(), false, false, 0
+        while f1 do
+            n = n + 1
+            if f1 == a then seenA = true elseif f1 == b then seenB = true end
+            f1 = EnumerateFrames(f1)
+        end
+        return seenA, seenB, n >= 2, EnumerateFrames(b)
+    end
+    T.eq(ok(9, f), "returned [true, true, true, nil]")
+    T.eq(ok(8, function() return EnumerateFrames() end), "returned []")
+end)
+
+test("level 9: undocumented list and string helpers answer tables and compares (feat/l9-undoc2)", function()
+    local function f()
+        local parts = strsplittable(",", "a,b,c")
+        local limited = strsplittable(",", "a,b,c", 2)
+        local t = FillLocalizedClassList({})
+        return #GetSpellPowerCost(133), #parts, parts[3], #limited, limited[2], strcmputf8i("ABC", "abc"), strcmputf8i("a", "b"), strcmputf8i("b", "a"),
+            type(t), next(GetQuestsCompleted()), #GetCategoryList(), difftime(10, 4)
+    end
+    T.eq(ok(9, f), "returned [0, 3, c, 2, b,c, 0, -1, 1, table, nil, 0, 6]")
+end)
+
+local TIPSPELL = { mocks = { GetSpellInfo = { args = { 133 }, returns = { "Fireball" } } } }
+test("level 9: GameTooltip:SetSpellByID fills the first line with the spell name and GetSpell answers name, id (feat/l9-undoc2)", function()
+    local function f()
+        GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+        GameTooltip:SetSpellByID(133)
+        local n, id = GameTooltip:GetSpell()
+        local line, count, shown = GameTooltip:GetName() and _G[GameTooltip:GetName() .. "TextLeft1"]:GetText(), GameTooltip:NumLines(), GameTooltip:IsShown()
+        GameTooltip:SetSpellByID(999999)
+        return n, id, line, count, shown, GameTooltip:GetSpell(), GameTooltip:NumLines()
+    end
+    T.eq(ok(9, f, nil, TIPSPELL), "returned [Fireball, 133, Fireball, 1, true, nil, 0]")
+end)
+
+test("level 9: an empty slot, bag slot, action or aura shows nothing in the tooltip and GetUnit answers nil, nil (feat/l9-undoc2)", function()
+    local function f()
+        GameTooltip:SetText("old")
+        local has = GameTooltip:SetInventoryItem("player", 16)
+        local a = GameTooltip:NumLines()
+        GameTooltip:SetText("old")
+        GameTooltip:SetBagItem(0, 1)
+        local b = GameTooltip:NumLines()
+        GameTooltip:SetText("old")
+        GameTooltip:SetAction(1)
+        GameTooltip:SetText("old")
+        GameTooltip:SetUnitAura("player", 1)
+        GameTooltip:SetUnitBuffByAuraInstanceID("player", 1)
+        GameTooltip:SetUnitDebuffByAuraInstanceID("player", 1)
+        return has, a, b, GameTooltip:NumLines(), select("#", GameTooltip:GetUnit()), (GameTooltip:GetUnit())
+    end
+    T.eq(ok(9, f), "returned [false, 0, 0, 0, 2, nil]")
+end)
+
+test("level 9: GameTooltip keeps its padding and anchor type, appends to the title and fades out (feat/l9-undoc2)", function()
+    local function f()
+        local p0 = { GameTooltip:GetPadding() }
+        GameTooltip:SetPadding(1, 2, 3, 4)
+        local r, b, l, t = GameTooltip:GetPadding()
+        local anchor0 = GameTooltip:GetAnchorType()
+        GameTooltip:SetAnchorType("ANCHOR_CURSOR", 5, 6)
+        local anchor1 = GameTooltip:GetAnchorType()
+        GameTooltip:AppendText("x")
+        local none = GameTooltip:NumLines()
+        GameTooltip:SetText("Title")
+        GameTooltip:AppendText(" (rank 2)")
+        GameTooltip:AddLine("body")
+        GameTooltip:AddTexture("icon")
+        local title = _G[GameTooltip:GetName() .. "TextLeft1"]:GetText()
+        GameTooltip:FadeOut()
+        return #p0, r, b, l, t, anchor0, anchor1, none, title, GameTooltip:IsShown()
+    end
+    T.eq(ok(9, f), "returned [4, 1, 2, 3, 4, ANCHOR_NONE, ANCHOR_CURSOR, 0, Title (rank 2), false]")
+end)
+
+test("level 9: SetOwner sets the anchor type of the tooltip (feat/l9-undoc2)", function()
+    T.eq(ok(9, function() GameTooltip:SetOwner(UIParent, "ANCHOR_RIGHT"); return GameTooltip:GetAnchorType() end), "returned [ANCHOR_RIGHT]")
+end)
+
+test("level 8: the GameTooltip widget methods keep answering as stub widgets (feat/l9-undoc2)", function()
+    T.eq(ok(8, function() return type(GameTooltip:GetSpell()), type(GameTooltip:SetInventoryItem("player", 1)) end), "returned [table, table]")
+end)
+-- === end of feat/l9-undoc2 ===
 finish()
