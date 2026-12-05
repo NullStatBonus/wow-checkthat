@@ -1,0 +1,380 @@
+{
+ "format": 1,
+ "note": "Public addon repositories the corpus scan reads (tools/corpus_scan.py). Pinned to a commit so a scan can be repeated. Addon code is downloaded to build/corpus and never committed.",
+ "repos": [
+  {
+   "repo": "Questie/Questie",
+   "ref": "84fb343c35a1d00c5af5d983a39e6f27f246b180"
+  },
+  {
+   "repo": "WeakAuras/WeakAuras2",
+   "ref": "3692082f6f38cdce727bfc5019e2a10fbebdb482"
+  },
+  {
+   "repo": "DeadlyBossMods/DeadlyBossMods",
+   "ref": "047b66e76d5643eb5df927411bf4bcadf4e8a64f"
+  },
+  {
+   "repo": "BigWigsMods/BigWigs",
+   "ref": "1fedf062fef6d2b39d8056416e0dcff4cc0ece93"
+  },
+  {
+   "repo": "Tercioo/Details-Damage-Meter",
+   "ref": "1b6a2e6f6d7021c0aa2017dff34180050fc935be"
+  },
+  {
+   "repo": "Tercioo/Plater-Nameplates",
+   "ref": "dcb547e3472a9889dcaec7d7fab1824ebb5029bc"
+  },
+  {
+   "repo": "Nevcairiel/Bartender4",
+   "ref": "135355b5a59f1985cbb14dc177509f9fdebca6b6"
+  },
+  {
+   "repo": "Nevcairiel/ShadowedUnitFrames",
+   "ref": "dcd7fc4eb50fcb1d929484de278b43f40cf0e7a5"
+  },
+  {
+   "repo": "Nevcairiel/HandyNotes",
+   "ref": "438a54761c0bbf949abd6e60cac05967f47b15e4"
+  },
+  {
+   "repo": "Nevcairiel/Mapster",
+   "ref": "6e0410ca82e208d24a0e3cd097a8a06dade3c711"
+  },
+  {
+   "repo": "Nevcairiel/HereBeDragons",
+   "ref": "90a7b2d8c065010dfb866e2b6bd56f5bc930029b",
+   "library": true
+  },
+  {
+   "repo": "Nevcairiel/GatherMate2",
+   "ref": "0d5bc6b161f2738285b127cc355a26f0fa6d9b59"
+  },
+  {
+   "repo": "tullamods/OmniCC",
+   "ref": "81e0891abd044516f0a300fc6043f9870e99f96a"
+  },
+  {
+   "repo": "tullamods/Dominos",
+   "ref": "934029b803a20a5bac71d7c8299154ed0830f9ab"
+  },
+  {
+   "repo": "tullamods/tullaRange",
+   "ref": "e2dddb6fa7576ff83d71b34771988add491f993d"
+  },
+  {
+   "repo": "tullamods/tullaCTC",
+   "ref": "a20c99c2eab0305613c7f3e85acf332bd264301f"
+  },
+  {
+   "repo": "Jaliborc/Bagnon",
+   "ref": "a31ef86a4ed518533384d959daaf61cbdd174d7d"
+  },
+  {
+   "repo": "SFX-WoW/Masque",
+   "ref": "638ede870223a8fa6a3d248410e566903f3ab3d3"
+  },
+  {
+   "repo": "Stanzilla/AdvancedInterfaceOptions",
+   "ref": "7fa425bad3f08cbd500cd044abe31b3d269ec422"
+  },
+  {
+   "repo": "Stanzilla/LibCustomGlow",
+   "ref": "68ffec5c7e6557dd35659529f07b8807ca43601f",
+   "library": true
+  },
+  {
+   "repo": "ascott18/TellMeWhen",
+   "ref": "0849c45be6793d2c3d414ee7b1abd33902fabfbb"
+  },
+  {
+   "repo": "Snakybo/Clicked",
+   "ref": "2a40c2ab8846ca118823d2b6d7e3fe678d961e3a"
+  },
+  {
+   "repo": "enderneko/Cell",
+   "ref": "2fbdca82e79d22d6ae4c8fb4e9ea2148aeaf0df7"
+  },
+  {
+   "repo": "Aviana/LunaUnitFrames",
+   "ref": "4fa3b0f7c663ddc5ff9dcf72b99188e61de09c93"
+  },
+  {
+   "repo": "max-ri/Guidelime",
+   "ref": "07d634a34cf5e53ae067e49700ef544fbad5b85e"
+  },
+  {
+   "repo": "RagedUnicorn/wow-classic-gearmenu",
+   "ref": "d2fa1665d2e2863cae1e754a188bff35249eac7c"
+  },
+  {
+   "repo": "coolmodi/SpellCalc",
+   "ref": "c6b53a7c07c90d7f7c261f8aa71b5a3e9d5ebd6c"
+  },
+  {
+   "repo": "fusionpit/WhatsTraining",
+   "ref": "d96f4fd65ede97184cb8f76f96d0aded78dfc408"
+  },
+  {
+   "repo": "BreakBB/ExtendedCharacterStats",
+   "ref": "c48ccf8cab7ef4171209aa49fcdf49b07e83600c"
+  },
+  {
+   "repo": "b-morgan/Skillet-Classic",
+   "ref": "8f0671ca5c6ffc109733bd2cfa02802b9e9debf6"
+  },
+  {
+   "repo": "Xuerian/XLoot",
+   "ref": "b6b4e9307a6609792995812022e2dd61eefd8b66"
+  },
+  {
+   "repo": "moody/Dejunk",
+   "ref": "04bafd5e411441ef5b51bb8ed10d208f2d7758f5"
+  },
+  {
+   "repo": "Hekili/hekili",
+   "ref": "36daec382e6557fd57a263bbfb060856ef9fe9d8"
+  },
+  {
+   "repo": "Vysci/LFG-Bulletin-Board",
+   "ref": "21eed2d0f8477ef6e2d549f6b846b09dc8e7b356"
+  },
+  {
+   "repo": "d4kir92/MoveAny",
+   "ref": "4c57ca8094986df307ef22a200faa492bd551be4"
+  },
+  {
+   "repo": "WoWUIDev/Ace3",
+   "ref": "8767719942600158bd696f759391a6e0af8ad2b6",
+   "library": true
+  },
+  {
+   "repo": "oUF-wow/oUF",
+   "ref": "62ecd01560d25cc38f230afc92f790e6534515c7"
+  },
+  {
+   "repo": "RealUI/RealUI",
+   "ref": "dae1bdc89ae5b7b9ff940543742309fe5f7b43b6"
+  },
+  {
+   "repo": "Karl-HeinzSchneider/WoW-DragonflightUI",
+   "ref": "f59cbc3f7010ef692fb983c7c3c848c4b70f56ce"
+  },
+  {
+   "repo": "raethkcj/RatingBuster",
+   "ref": "6cfe12580903b71b0ad648b598d899dca31d425e"
+  },
+  {
+   "repo": "Syiana/SUI",
+   "ref": "575273f5b7dd18153aa443568615fe7dac111d1b"
+  },
+  {
+   "repo": "sylvanaar/prat-3-0",
+   "ref": "6978fc805bff74a62d91b9c0a793031a208f93c5"
+  },
+  {
+   "repo": "spamwax/EavesDrop",
+   "ref": "ef6f5ea97a9785a6d7ff2d4708d02c5e4beb679f"
+  },
+  {
+   "repo": "Ravendwyr/Chinchilla",
+   "ref": "290d5e5cd6cac95ecbe60e4b1c59b6dc6d4d70c0"
+  },
+  {
+   "repo": "LenweSaralonde/Musician",
+   "ref": "66d23ee3b88d85060e545ae2fdb1e20bc8ad72db"
+  },
+  {
+   "repo": "sfmict/HidingBar",
+   "ref": "2b4055a435a75d82e2a07ffc4147d298329e4534"
+  },
+  {
+   "repo": "zerbiniandrea/BuffReminders",
+   "ref": "8d22a953aa5c413111429b574ddcd23d9bc41b74"
+  },
+  {
+   "repo": "Hoizame/AtlasLootClassic",
+   "ref": "8e99341e4e779328460bf7684c0d5b22ce50ddf1"
+  },
+  {
+   "repo": "michaelnpsp/Grid2",
+   "ref": "2a153000f9d20283a658a14ebcfac8103e56747b"
+  },
+  {
+   "repo": "Kiatra/BlizzMove",
+   "ref": "e2d78d2a2fbf00452ab1445eab826b9697446cff"
+  },
+  {
+   "repo": "RestedXP/RXPGuides",
+   "ref": "2f49adf6282f0b28c462d269dd34746b3944518a"
+  },
+  {
+   "repo": "sylvanaar/wow-instant-messenger",
+   "ref": "acacc74e0448b1b63e6243dbbf3dc5dbec9dc05b"
+  },
+  {
+   "repo": "TimothyLuke/GSE-Advanced-Macro-Compiler",
+   "ref": "979d4f71338fa566129d2b3549690e3d15039b28"
+  },
+  {
+   "repo": "rgd87/NugRunning",
+   "ref": "635cd7c0c7264d02c90f0f05ecd10fe6644a422d"
+  },
+  {
+   "repo": "rgd87/Aptechka",
+   "ref": "be02f6a13807d704a54b6db2db7868958d57bad9"
+  },
+  {
+   "repo": "rgd87/NugEnergy",
+   "ref": "7cd96dbd8925a7b7b9f4e9ecf34c699e30b8f4e0"
+  },
+  {
+   "repo": "tekkub/libdatabroker-1-1",
+   "ref": "1a63ede0248c11aa1ee415187c1f9c9489ce3e02",
+   "library": true
+  },
+  {
+   "repo": "SafeteeWoW/LibDeflate",
+   "ref": "afc3b78d12fb3bcfa6b21e5332031ad3d7572e19",
+   "library": true
+  },
+  {
+   "repo": "rossnichols/LibSerialize",
+   "ref": "aa6e50dddad28f8dfa6c27c9b1e15ae40262b4a5",
+   "library": true
+  },
+  {
+   "repo": "funkydude/BugSack",
+   "ref": "ee0fab31460d39e22f9a2d14149cd674366fef20"
+  },
+  {
+   "repo": "brittyazel/DevTool",
+   "ref": "55fe559db5986b7ed75578d444351370db030f6f"
+  },
+  {
+   "repo": "tukui-org/ElvUI",
+   "ref": "ef77e8dc9342ee87e75b0d94f150141e67e40eb4"
+  },
+  {
+   "repo": "RealUI/Aurora",
+   "ref": "c5b65078507778d2d7e0dc859555773f63c7e884"
+  },
+  {
+   "repo": "rusty-key/spoken-wow",
+   "ref": "2d854c791806b937cfacebe1f0280dd0a8930035"
+  },
+  {
+   "repo": "DustinChecketts/WideQuestLogPlus",
+   "ref": "4987af0d68b7447b6b570644e258b2f4f7b59410"
+  },
+  {
+   "repo": "Anonomit/LootReserve",
+   "ref": "d0afcf1c559cc0ad9b8cfb0d03edbe2bb29f1a5d"
+  },
+  {
+   "repo": "Road-block/Reputable",
+   "ref": "7aadff4a94277b58eac1177cd6488fd6cdf9d730"
+  },
+  {
+   "repo": "cloudbells/FieldGuide",
+   "ref": "7c99af349382293c6a15370a3206edd2e47d3cf4"
+  },
+  {
+   "repo": "fusionpit/ClassTrainerPlus",
+   "ref": "ab29bac82f586a09f468fdeff580ae11c9edf96e"
+  },
+  {
+   "repo": "refaim/MissingCrafts",
+   "ref": "e702ce7d781d68c2ead5f8223e59689edb8cfc91"
+  },
+  {
+   "repo": "Torhal/NPCScan",
+   "ref": "c5b9d61d06d4590d2e6f6b85be6fb43fd08539d1"
+  },
+  {
+   "repo": "Grimsbain/nPlates",
+   "ref": "0bbafdf90030fba7e308c834fbe0507690e9e922"
+  },
+  {
+   "repo": "TheKrowi/Krowi_AchievementFilter",
+   "ref": "f35c4534bcbe2d485a95eb4ff1702303fefb22cd"
+  },
+  {
+   "repo": "exochron/MountJournalEnhanced",
+   "ref": "58562dad034e283971bf44ce3f7c2570fa5bd6a3"
+  },
+  {
+   "repo": "Bodify/BetterBlizzPlates",
+   "ref": "14a4ffcedac906e7447b20bf36847b3537418cee"
+  },
+  {
+   "repo": "Bodify/BetterBlizzFrames",
+   "ref": "0668d398e7eaa4c0d40ad5c473a3ec3b077ddb53"
+  },
+  {
+   "repo": "1onar/KeyUI",
+   "ref": "1da417edb59b5e9f566997fdbf9d52678b939bad"
+  },
+  {
+   "repo": "noyanbaykal/UIChanges",
+   "ref": "2535dfe2dddfef7fb107d038ea73b1ba80c71899"
+  },
+  {
+   "repo": "Luckyone961/LuckyoneUI",
+   "ref": "b67e55c6a1130e26d14027fd432566a27d62e0dd"
+  },
+  {
+   "repo": "eltreum0/eltruism",
+   "ref": "f58842c13fc37f108cd7bd379a274c0ea05868fb"
+  },
+  {
+   "repo": "Twintop/TwintopInsanityBar",
+   "ref": "d03f9dcced08187c069ff8e905820975e5c405c3"
+  },
+  {
+   "repo": "DanderBot/DandersFrames",
+   "ref": "f8caabffcfad37870a3044efd480ff51c8f82dba"
+  },
+  {
+   "repo": "MrFox42/minarch",
+   "ref": "be19bf00fba7f4a860d4219410ab75991aeb0871"
+  },
+  {
+   "repo": "NinerBull/AccWideUILayoutSelection",
+   "ref": "731004f6662a45bdb78f37d4f04033b5a3f33dbd"
+  },
+  {
+   "repo": "martinbjeldbak/Shotta",
+   "ref": "fd1ad59fddfc217eb5a52a53a302bcb27f6fcb63"
+  },
+  {
+   "repo": "funkydude/BasicChatMods",
+   "ref": "5be793bade7743834b3fae361638f86aa370d31d"
+  },
+  {
+   "repo": "phanx-wow/PhanxChat",
+   "ref": "7395fda024b24b1a5dd948779f2ed846052e721b"
+  },
+  {
+   "repo": "Nevcairiel/Quartz",
+   "ref": "e50d51834910eba548ff54c324e67501f7f97395"
+  },
+  {
+   "repo": "BigWigsMods/Capping",
+   "ref": "16f6a40a7cecda99b5321909e53057e4f0037390"
+  },
+  {
+   "repo": "zorker/rothui",
+   "ref": "9a9ce9744ce404991fc06066291614fe1765ee20"
+  },
+  {
+   "repo": "wardz/ClassicCastbars",
+   "ref": "2718e2b1900dbf1ae4f2795ddb205cacab055a64"
+  },
+  {
+   "repo": "Haleth/FreeUI",
+   "ref": "b7b7feee19898b7c0983cfef1a0274629eca165c"
+  }
+ ]
+}

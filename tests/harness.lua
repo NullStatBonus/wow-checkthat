@@ -709,6 +709,17 @@ end
 -- kind is the widget type. With a client surface (frames.surface, see H.stubClient), a frame of a listed type has only that
 -- type's methods, plus those of its templates when the surface lists every one: any other name reads nil, so a call to it
 -- fails as in the game. A frame of a type the surface does not list, or from a template it does not list, takes any method.
+-- Coverage report (#394, tools/coverage.py): how the newest fake client answers widget method k. "modeled": it keeps or uses state;
+-- "defaulted": a fixed or typed default; "stub": any method, answering a chainable stub.
+local MEMBER_MODELED = { SetScript = true, HookScript = true, SetAttribute = true, HasScript = true, Show = true, Hide = true, IsShown = true,
+    IsVisible = true, GetText = true, SetText = true, SetShown = true, CreateFontString = true, CreateTexture = true }
+local MEMBER_CONSTANT = { GetPoint = true, GetStringHeight = true, GetStringWidth = true, GetWidth = true, GetHeight = true, CreateAnimationGroup = true }
+function H.memberClass(frames, k)
+    if REAL8[k] or TOOLTIP7[k] or (frames.real and REAL[k]) or MEMBER_MODELED[k] then return "modeled" end
+    if MEMBER_CONSTANT[k] or (frames.returns and frames.returns[k]) then return "defaulted" end
+    return "stub"
+end
+
 function stubFrame(frames, template, name, kind, parent)
     local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, template = template, name = name, kind = kind }
     if frames.real and parent then ws(f).parent = parent end
@@ -1958,7 +1969,12 @@ end
 function H.applySurface(st, surface)
     st.generated = {}
     -- A stub that answers nothing. st.onEmpty (H.recordEmptyCalls) hears each call, for the "answered nothing" report (#372).
-    local function generic(name) st.generated[name] = true; return function(...) local on = st.onEmpty; if on then on(name, ...) end end end
+    -- st.generated[name] is the stub itself, so the coverage report (#394) can tell a stub that a later module replaced.
+    local function generic(name)
+        local fn = function(...) local on = st.onEmpty; if on then on(name, ...) end end
+        st.generated[name] = fn
+        return fn
+    end
     for k, v in pairs(_G) do -- also what an earlier fake client or load in this process left behind
         -- Lua's base functions stay unless the client lacks them too (dofile, load, loadfile, module, require).
         local base = LUA_BASE[k] and not surface.lacksBase[k]
@@ -2425,17 +2441,20 @@ end
 -- env: see tests/fake_defaults.lua. Returns the names installed.
 function H.level8(st, env)
     local installed = {}
-    local function put(path, value)
+    st.installedFrom = {} -- path -> the file that installed it, or "census" (the coverage report, #394)
+    local function put(path, value, from)
         local ns, member = path:match("^([^%.]+)%.(.+)$")
         if ns then
             local t = rawget(_G, ns)
-            if type(t) == "table" and st.generated[path] then rawset(t, member, value); installed[#installed + 1] = path end
+            if type(t) == "table" and st.generated[path] then rawset(t, member, value); installed[#installed + 1] = path; st.installedFrom[path] = from end
         elseif type(value) == "table" and type(rawget(_G, path)) == "table" then
             local t = rawget(_G, path)
-            for k, v in pairs(value) do if t[k] == nil or st.generated[path .. "." .. k] then rawset(t, k, v) end end
-            installed[#installed + 1] = path
+            for k, v in pairs(value) do
+                if t[k] == nil or st.generated[path .. "." .. k] then rawset(t, k, v); st.installedFrom[path .. "." .. k] = from end
+            end
+            installed[#installed + 1] = path; st.installedFrom[path] = from
         elseif st.generated[path] then
-            rawset(_G, path, value); installed[#installed + 1] = path
+            rawset(_G, path, value); installed[#installed + 1] = path; st.installedFrom[path] = from
         end
     end
     -- Tables Blizzard's frames make in their OnLoad, which the census reads as frames' keys only (Blizzard_MapCanvas
@@ -2462,10 +2481,10 @@ function H.level8(st, env)
             local names = {}
             for path in pairs(defs) do names[#names + 1] = path end
             table.sort(names) -- a table before its members
-            for _, path in ipairs(names) do put(path, defs[path]) end
+            for _, path in ipairs(names) do put(path, defs[path], file) end
         end
     end
-    for name, fn in pairs(measured) do put(name, fn) end
+    for name, fn in pairs(measured) do put(name, fn, "census") end
     return installed
 end
 

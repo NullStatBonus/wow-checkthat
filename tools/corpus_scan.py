@@ -1,0 +1,484 @@
+#!/usr/bin/env python3
+"""Corpus scan (#395): rank the game API, events, templates and helpers by how many addons use them.
+
+Reads addon source statically; it never runs addon code. The corpus is the pinned list in tools/corpus.json (public
+repositories, each at a commit). Sources are fetched to build/corpus (git-ignored). The output, tools/clients/usage.json,
+holds only game-defined names (matched against the client census slices) and counts: never addon code or addon names.
+
+  python3 tools/corpus_scan.py fetch            # download the pinned corpus (sparse: .lua, .xml, .toc, .pkgmeta)
+  python3 tools/corpus_scan.py scan             # write tools/clients/usage.json
+  python3 tools/corpus_scan.py scan --local DIR --out build/usage-local.json   # an AddOns folder instead (each folder a family)
+"""
+import argparse
+import concurrent.futures
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+CORPUS = os.path.join(HERE, "corpus.json")
+CACHE = os.path.join(ROOT, "build", "corpus")
+OUT = os.path.join(HERE, "clients", "usage.json")
+CLIENTS = ("era", "forever")
+FORMAT = 1
+
+# ---------------------------------------------------------------- Lua lexing
+
+
+TOKEN = re.compile(r"""--\[(=*)\[|--[^\n]*|\[(=*)\[|"((?:\\.|[^"\\\n])*)"?|'((?:\\.|[^'\\\n])*)'?""")
+
+
+def lex_lua(src):
+    """Splits Lua source into code (comments dropped, each string literal replaced by a placeholder) and the literals."""
+    out, strings, i, n = [], [], 0, len(src)
+    while True:
+        m = TOKEN.search(src, i)
+        if not m:
+            out.append(src[i:])
+            break
+        out.append(src[i:m.start()])
+        tok = m.group(0)
+        if m.group(1) is not None or m.group(2) is not None:
+            eq = m.group(1) if m.group(1) is not None else m.group(2)
+            end = src.find("]" + eq + "]", m.end())
+            stop = n if end < 0 else end + len(eq) + 2
+            if m.group(2) is not None:
+                strings.append(src[m.end():stop - len(eq) - 2 if end >= 0 else n])
+                out.append(' "\x00%d" ' % (len(strings) - 1))
+            else:
+                out.append(" ")
+            i = stop
+            continue
+        if tok.startswith("--"):
+            out.append(" ")
+        else:
+            strings.append(m.group(3) if m.group(3) is not None else m.group(4))
+            out.append(' "\x00%d" ' % (len(strings) - 1))
+        i = m.end()
+    return "".join(out), strings
+
+
+STR = re.compile(r'"\x00(\d+)"')
+
+
+def call_args(code, start):
+    """The top-level arguments of the call whose "(" is at start, as raw text."""
+    depth, args, cur, i = 0, [], [], start
+    while i < len(code):
+        c = code[i]
+        if c in "([{":
+            depth += 1
+            if depth == 1:
+                i += 1
+                continue
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                args.append("".join(cur).strip())
+                return args
+        elif c == "," and depth == 1:
+            args.append("".join(cur).strip())
+            cur = []
+            i += 1
+            continue
+        cur.append(c)
+        i += 1
+    return args
+
+
+def literal(arg, strings):
+    m = STR.fullmatch(arg.strip())
+    return strings[int(m.group(1))] if m else None
+
+
+# ---------------------------------------------------------------- census names
+
+
+def load_census(client):
+    with open(os.path.join(HERE, "clients", client + ".json"), encoding="utf-8") as f:
+        d = json.load(f)
+    with open(os.path.join(HERE, "events", client + ".json"), encoding="utf-8") as f:
+        ev = json.load(f)
+    events = set()
+    for v in ev.values():
+        if isinstance(v, (list, dict)):
+            events.update(k for k in v if isinstance(k, str))
+    templates = set(d.get("templateNames") or {})
+    try:
+        with open(os.path.join(HERE, "clients", "templates.json"), encoding="utf-8") as f:
+            templates.update((json.load(f).get("clients", {}).get(client) or {}).keys())
+    except OSError:
+        pass
+    methods = set()
+    for ms in (d.get("widgets") or {}).values():
+        methods.update(ms)
+    scripts = set()
+    for ss in (d.get("scripts") or {}).values():
+        scripts.update(ss)
+    return {
+        "functions": set(d.get("functions") or []),
+        "namespaces": {k: set(v) for k, v in (d.get("namespaces") or {}).items()},
+        "frames": set(d.get("frames") or {}),
+        "tables": set(d.get("tables") or {}),
+        "values": set(d.get("values") or {}),
+        "strings": set(d.get("strings") or {}),
+        "enums": set(d.get("enums") or {}),
+        "events": events,
+        "templates": templates,
+        "methods": methods,
+        "scripts": scripts,
+    }
+
+
+# ---------------------------------------------------------------- extraction
+
+# Lua's own standard library: LuaJIT answers these, so they say nothing about the fake client's coverage.
+LUA_STD = set("""assert collectgarbage error getmetatable ipairs next pairs pcall print rawequal rawget rawlen rawset select
+setmetatable tonumber tostring type unpack xpcall require module load loadfile dofile gcinfo newproxy _G _VERSION
+table math string bit coroutine os io debug""".split())
+
+LOCAL = re.compile(r"(?<![.:\w])local\s+(?:function\s+)?([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)")
+ALIAS = re.compile(r"(?<![.:\w])local\s+([A-Za-z_]\w*)\s*=\s*(?:_G\s*\.\s*)?\1\b(?!\s*[.:\[(])")
+FOR_IN = re.compile(r"(?<![.:\w])for\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s+in\b")
+FOR_NUM = re.compile(r"(?<![.:\w])for\s+([A-Za-z_]\w*)\s*=")
+PARAMS = re.compile(r"(?<![.:\w])function\b[\w\s.:]*\(([\w\s,]*)")
+IDENT = re.compile(r"(?<![.:\w])([A-Za-z_]\w*)")
+CNS = re.compile(r"(?<![.:\w])(C_\w+)\s*\.\s*([A-Za-z_]\w*)")
+ENUM = re.compile(r"(?<![.:\w])Enum\s*\.\s*([A-Za-z_]\w*)")
+GDOT = re.compile(r"(?<![.:\w])_G\s*\.\s*([A-Za-z_]\w*)")
+METHOD = re.compile(r":\s*([A-Za-z_]\w*)\s*\(")
+CREATE = re.compile(r"(?<![.:\w])CreateFrame\s*\(")
+SCRIPT_CALL = re.compile(r":\s*(?:SetScript|HookScript)\s*\(")
+HOOK = re.compile(r"(?<![.:\w])hooksecurefunc\s*\(")
+LUA_FEATURES = {
+    "debugstack": re.compile(r"(?<![.:\w])debugstack\s*\("),
+    "goto": re.compile(r"(?<![.:\w])goto\s+[A-Za-z_]"),
+    "getfenv/setfenv": re.compile(r"(?<![.:\w])[gs]etfenv\s*\("),
+    "loadstring": re.compile(r"(?<![.:\w])loadstring\s*\("),
+    "securecall": re.compile(r"(?<![.:\w])securecall\s*\("),
+    "hooksecurefunc": HOOK,
+    "coroutine": re.compile(r"(?<![.:\w])coroutine\s*\."),
+}
+POSITIONAL = re.compile(r"%\d+\$")
+
+XML_TAG = re.compile(r"<\s*([A-Za-z]\w*)")
+XML_ATTR = re.compile(r'\b(inherits|mixin|parentKey|parentArray|virtual|intrinsic|secureMixin)\s*=\s*"([^"]*)"')
+XML_SCRIPT = re.compile(r"<\s*(On[A-Z]\w*|PostClick|PreClick)\b")
+
+
+def scan_lua(src, census, found):
+    code, strings = lex_lua(src)
+    cat = found.setdefault
+    for m in CNS.finditer(code):
+        ns, member = m.group(1), m.group(2)
+        if member in census["namespaces"].get(ns, ()):
+            cat("cApi", set()).add(ns + "." + member)
+    for m in ENUM.finditer(code):
+        if m.group(1) in census["enums"]:
+            cat("enums", set()).add(m.group(1))
+    # A name the file declares local is the file's own, unless it is an alias of the global (local max = max).
+    decls = LOCAL.findall(code) + FOR_IN.findall(code) + FOR_NUM.findall(code) + PARAMS.findall(code)
+    own = {n.strip() for decl in decls for n in decl.split(",") if n.strip()} - set(ALIAS.findall(code))
+    names = (set(IDENT.findall(code)) - own) | set(GDOT.findall(code))
+    for name in names - LUA_STD:
+        if name in census["functions"]:
+            cat("api", set()).add(name)
+        elif name in census["frames"]:
+            cat("frames", set()).add(name)
+        elif name in census["tables"]:
+            cat("tables", set()).add(name)
+        elif name in census["values"]:
+            cat("values", set()).add(name)
+        elif name in census["strings"]:
+            cat("strings", set()).add(name)
+    for m in METHOD.finditer(code):
+        if m.group(1) in census["methods"]:
+            cat("widgetMethods", set()).add(m.group(1))
+    for s in strings:
+        if s in census["events"]:
+            cat("events", set()).add(s)
+        if POSITIONAL.search(s):
+            cat("lua", set()).add("format positional %n$")
+    for m in CREATE.finditer(code):
+        args = call_args(code, m.end() - 1)
+        if len(args) >= 4:
+            t = literal(args[3], strings)
+            for name in (t or "").split(","):
+                if name.strip() in census["templates"]:
+                    cat("templates", set()).add(name.strip())
+    for m in SCRIPT_CALL.finditer(code):
+        args = call_args(code, m.end() - 1)
+        s = args and literal(args[0], strings)
+        if s and s in census["scripts"]:
+            cat("scripts", set()).add(s)
+    for m in HOOK.finditer(code):
+        args = call_args(code, m.end() - 1)
+        for a in args[:2]:
+            s = literal(a, strings)
+            if s and s in census["functions"]:
+                cat("api", set()).add(s)
+    for feature, rx in LUA_FEATURES.items():
+        if rx.search(code):
+            cat("lua", set()).add(feature)
+
+
+def scan_xml(src, census, found):
+    src = re.sub(r"<!--.*?-->", " ", src, flags=re.S)
+    cat = found.setdefault
+    for tag in XML_TAG.findall(src):
+        cat("xml", set()).add("<%s>" % tag)
+    for key, value in XML_ATTR.findall(src):
+        if key == "virtual" and value.lower() == "true":
+            cat("xml", set()).add('virtual="true"')
+        elif key in ("inherits",):
+            for name in value.split(","):
+                if name.strip() in census["templates"]:
+                    cat("templates", set()).add(name.strip())
+        elif key in ("mixin", "secureMixin"):
+            for name in value.split(","):
+                if name.strip() in census["tables"]:
+                    cat("tables", set()).add(name.strip())
+        else:
+            cat("xml", set()).add(key + "=")
+    for name in XML_SCRIPT.findall(src):
+        if name in census["scripts"]:
+            cat("scripts", set()).add(name)
+    # Inline Lua in <Script> and handler bodies.
+    for body in re.findall(r"<\s*(?:Script|On[A-Z]\w*|PostClick|PreClick)\b[^>]*>(.*?)</", src, flags=re.S):
+        scan_lua(body.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace("&quot;", '"'), census, found)
+
+
+# ---------------------------------------------------------------- families and libraries
+
+LIBDIR = re.compile(r"(?:^|/)(?:libs?|libraries|externals?)/([^/]+)/", re.I)
+INTERFACE = re.compile(r"^\s*##\s*Interface\s*:\s*(.+)$", re.M | re.I)
+
+
+def lib_key(name):
+    name = re.sub(r"[-_.]?\d+([._-]\d+)*$", "", name.strip().lower())
+    return re.sub(r"[^a-z0-9]", "", name)
+
+
+def toc_clients(tocs):
+    """Which clients a family targets, from its TOC files: Era is an interface of 115xx; Forever is 160xx or the _Camelot or
+    _Forever suffix."""
+    out = set()
+    for path, text in tocs:
+        base = os.path.basename(path).lower()
+        nums = []
+        for line in INTERFACE.findall(text):
+            nums += [int(x) for x in re.findall(r"\d+", line)]
+        if any(11500 <= v < 11600 for v in nums):
+            out.add("era")
+        if any(16000 <= v < 17000 for v in nums) or re.search(r"[-_](camelot|forever)\.toc$", base):
+            out.add("forever")
+    return out
+
+
+def walk(folder):
+    for dirpath, dirnames, filenames in os.walk(folder):
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        for fn in filenames:
+            if fn.lower().endswith((".lua", ".xml", ".toc")) or fn == ".pkgmeta":
+                p = os.path.join(dirpath, fn)
+                yield os.path.relpath(p, folder).replace(os.sep, "/"), p
+
+
+def read(p):
+    with open(p, encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def scan_family(folder, census_by_client, library=False):
+    """One family: its direct use per client, the libraries it bundles (key -> use per client), the library names it
+    references and the clients its TOC files target."""
+    direct = {c: {} for c in census_by_client}
+    libs, refs, tocs = {}, set(), []
+    for rel, p in walk(folder):
+        low = rel.lower()
+        if low.endswith(".toc"):
+            tocs.append((rel, read(p)))
+            refs.update(lib_key(m) for m in LIBDIR.findall(read(p)))
+            continue
+        if low.endswith(".pkgmeta") or low.endswith("embeds.xml"):
+            refs.update(lib_key(m) for m in LIBDIR.findall(read(p)))
+        if rel == ".pkgmeta":
+            continue
+        m = LIBDIR.search(rel)
+        if library and not m:
+            top = rel.split("/")[0] if "/" in rel else os.path.basename(folder.rstrip("/"))
+            key = lib_key(top)
+        else:
+            key = lib_key(m.group(1)) if m else None
+        src = read(p)
+        for client, census in census_by_client.items():
+            found = libs.setdefault(key, {}).setdefault(client, {}) if key else direct[client]
+            (scan_xml if low.endswith(".xml") else scan_lua)(src, census, found)
+    return {"direct": direct, "libs": libs, "refs": refs | set(libs) - {None}, "clients": toc_clients(tocs)}
+
+
+def merge(into, found):
+    for cat, names in found.items():
+        into.setdefault(cat, set()).update(names)
+
+
+def rank(families, libraries, census_by_client):
+    """usage[client][category][name] = [uses, direct, libs]: uses counts the families whose own code or bundled or
+    referenced libraries use the name; direct counts their own code only; libs counts the libraries that use it."""
+    usage, counts = {}, {}
+    for client in census_by_client:
+        table = {}
+        members = [f for f in families if client in f["clients"]]
+        counts[client] = len(members)
+        for fam in members:
+            seen = {}
+            merge(seen, fam["direct"][client])
+            direct_names = {(c, n) for c, ns in fam["direct"][client].items() for n in ns}
+            for key in fam["refs"]:
+                lib = libraries.get(key)
+                if lib and client in lib:
+                    merge(seen, lib[client])
+            for cat, names in seen.items():
+                for name in names:
+                    row = table.setdefault(cat, {}).setdefault(name, [0, 0, 0])
+                    row[0] += 1
+                    if (cat, name) in direct_names:
+                        row[1] += 1
+        for lib in libraries.values():
+            for cat, names in (lib.get(client) or {}).items():
+                for name in names:
+                    table.setdefault(cat, {}).setdefault(name, [0, 0, 0])[2] += 1
+        usage[client] = {cat: dict(sorted(rows.items(), key=lambda kv: (-kv[1][0], -kv[1][2], kv[0])))
+                         for cat, rows in sorted(table.items())}
+    return usage, counts
+
+
+def collect(folders, census_by_client):
+    families, libraries = [], {}
+    for folder, library in folders:
+        fam = scan_family(folder, census_by_client, library)
+        for key, per_client in fam["libs"].items():
+            if key is None:
+                continue
+            lib = libraries.setdefault(key, {})
+            for client, found in per_client.items():
+                merge(lib.setdefault(client, {}), found)
+        if library:
+            continue
+        if not fam["clients"]:
+            continue
+        families.append(fam)
+    return families, libraries
+
+
+# ---------------------------------------------------------------- fetch
+
+
+def repo_dir(repo):
+    return os.path.join(CACHE, repo.replace("/", "__"))
+
+
+def fetch_one(entry):
+    d = repo_dir(entry["repo"])
+    stamp = os.path.join(d, ".ct-ref")
+    if os.path.exists(stamp) and read(stamp).strip() == entry["ref"]:
+        return entry["repo"], "cached"
+    os.makedirs(d, exist_ok=True)
+    run = lambda *a: subprocess.run(["git", "-C", d, *a], check=True, capture_output=True, text=True)
+    if not os.path.isdir(os.path.join(d, ".git")):
+        run("init", "-q")
+        run("remote", "add", "origin", "https://github.com/%s.git" % entry["repo"])
+    run("sparse-checkout", "set", "--no-cone", "*.lua", "*.xml", "*.toc", "*.TOC", "/.pkgmeta")
+    run("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", entry["ref"])
+    run("checkout", "-q", "--force", "FETCH_HEAD")
+    with open(stamp, "w") as f:
+        f.write(entry["ref"] + "\n")
+    return entry["repo"], "fetched"
+
+
+def load_corpus():
+    with open(CORPUS, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def cmd_fetch(args):
+    entries = load_corpus()["repos"]
+    failed = []
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        futures = {pool.submit(fetch_one, e): e for e in entries}
+        for fut in concurrent.futures.as_completed(futures):
+            try:
+                repo, state = fut.result()
+                print(state, repo)
+            except subprocess.CalledProcessError as exc:
+                failed.append(futures[fut]["repo"])
+                print("failed", futures[fut]["repo"], (exc.stderr or "").strip()[:200], file=sys.stderr)
+    return 1 if failed else 0
+
+
+def cmd_scan(args):
+    census = {c: load_census(c) for c in CLIENTS}
+    if args.local:
+        folders = []
+        for root in args.local:
+            folders += [(os.path.join(root, d), False) for d in sorted(os.listdir(root))
+                        if os.path.isdir(os.path.join(root, d)) and not d.startswith(".")]
+        source = "local AddOns folders"
+        out = args.out or os.path.join(ROOT, "build", "usage-local.json")
+    else:
+        corpus = load_corpus()
+        folders = []
+        for e in corpus["repos"]:
+            d = repo_dir(e["repo"])
+            if not os.path.isdir(d):
+                print("not fetched (run fetch first):", e["repo"], file=sys.stderr)
+                return 1
+            folders.append((d, bool(e.get("library"))))
+        source = "tools/corpus.json (%d repositories)" % len(folders)
+        out = args.out or OUT
+    families, libraries = collect(folders, census)
+    usage, counts = rank(families, libraries, census)
+    doc = {"format": FORMAT, "source": source, "families": counts, "libraries": len(libraries),
+           "columns": ["uses", "direct", "libs"], "usage": usage}
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(dumps(doc))
+    print("wrote", os.path.relpath(out, ROOT), "families", counts, "libraries", len(libraries))
+    return 0
+
+
+def dumps(doc):
+    """JSON with one name per line, so a new scan diffs by name."""
+    head = {k: v for k, v in doc.items() if k != "usage"}
+    lines = [json.dumps(head, sort_keys=True)[:-1] + ', "usage": {']
+    clients = list(doc["usage"].items())
+    for ci, (client, cats) in enumerate(clients):
+        lines.append(' %s: {' % json.dumps(client))
+        cat_items = list(cats.items())
+        for ki, (cat, rows) in enumerate(cat_items):
+            lines.append('  %s: {' % json.dumps(cat))
+            row_items = list(rows.items())
+            for ri, (name, row) in enumerate(row_items):
+                lines.append('   %s: %s%s' % (json.dumps(name, ensure_ascii=False), json.dumps(row), "," if ri < len(row_items) - 1 else ""))
+            lines.append('  }' + ("," if ki < len(cat_items) - 1 else ""))
+        lines.append(' }' + ("," if ci < len(clients) - 1 else ""))
+    lines.append("}}")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("fetch", help="download the pinned corpus to build/corpus")
+    s = sub.add_parser("scan", help="rank game names by use")
+    s.add_argument("--local", action="append", help="an AddOns folder to scan instead of the corpus (each folder a family)")
+    s.add_argument("--out", help="output path (default tools/clients/usage.json; build/usage-local.json with --local)")
+    args = p.parse_args(argv)
+    return {"fetch": cmd_fetch, "scan": cmd_scan}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
