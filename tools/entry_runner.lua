@@ -638,11 +638,13 @@ function Runner.run(spec, opts)
         end
         return list
     end
+    local madeClients = {} -- the fake clients of every load, for the templates no data knows (#391)
     local function client()
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
             clock = timed and { start = clockStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil,
             addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm })
         interface = select(4, _G.GetBuildInfo())
+        madeClients[#madeClients + 1] = st
         return st
     end
 
@@ -1316,6 +1318,16 @@ function Runner.run(spec, opts)
             local all = {}
             for _, w in ipairs(warnings or {}) do all[#all + 1] = w end
             for _, w in ipairs(runWarnings) do all[#all + 1] = w end
+            -- Level 8 and up (#391): a template a frame names that neither the addon nor the client data knows, once per name
+            local said = {}
+            for _, c in ipairs(madeClients) do
+                for _, n in ipairs(c.frames.unknownTemplates or {}) do
+                    if not said[n] then
+                        said[n] = true
+                        all[#all + 1] = ("the template %s is not defined by the addon or known to the client data, so a frame made from it lacks what the template gives"):format(n)
+                    end
+                end
+            end
             return all
         end)(), mocks = mockNames,
         mockCalls = grouped and mockCalls or mockCalls[1] or {}, reports = reports, steps = results }, jns.Json

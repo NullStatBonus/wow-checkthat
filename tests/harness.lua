@@ -702,6 +702,20 @@ local function sharedMeta(frames, kind)
         return fn
     end })
     mt = { __index = index }
+    -- Level 9 (#391): a frame of no known type (a key the census lists, a template's child) answers a key that is no widget method
+    -- as a frame, since a child frame is read as Parent.Child.Grandchild (SettingsPanel.Container.SettingsList) and the census lists
+    -- keys one level down only. A name that starts like a method (SetX, GetX, OnX) stays a method, and a call on a frame answers
+    -- a chainable stub, so a Blizzard mixin method the census cannot name works too.
+    if frames.l9 and kind == nil and not allowed then
+        mt = { __index = function(self, k)
+            if frames.keyFrame(k) then
+                local c = stubFrame(frames, nil, nil, nil, self)
+                rawset(self, k, c)
+                return c
+            end
+            return index[k]
+        end, __call = function() return stubFrame(frames) end }
+    end
     frames.meta8[key] = mt
     return mt
 end
@@ -720,7 +734,27 @@ function H.memberClass(frames, k)
     return "stub"
 end
 
+-- Level 8 (#391): a template name neither an addon's XML, Blizzard's templates (tools/templates_from_source.lua) nor the census
+-- (templateNames, templates) holds is kept once, in order, for the runner's warning.
+local function noteUnknownTemplate(frames, template)
+    local surface = frames.surface
+    local game = surface and surface.game
+    if not (game and game.templateNames) then return end
+    for name in template:gmatch("[^,%s]+") do
+        if not (frames.addonTemplates[name] or (frames.templates8 and frames.templates8[name]) or (surface.templates8 and surface.templates8[name])
+                or game.templateNames[name] or (surface.templates and surface.templates[name])) then
+            frames.unknownTemplates = frames.unknownTemplates or {}
+            frames.seenUnknown = frames.seenUnknown or {}
+            if not frames.seenUnknown[name] then
+                frames.seenUnknown[name] = true
+                frames.unknownTemplates[#frames.unknownTemplates + 1] = name
+            end
+        end
+    end
+end
+
 function stubFrame(frames, template, name, kind, parent)
+    if template and frames.l8 and type(template) == "string" then noteUnknownTemplate(frames, template) end
     local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, template = template, name = name, kind = kind }
     if frames.real and parent then ws(f).parent = parent end
     f.protected = (template and template:find("Secure", 1, true)) and true or false
@@ -1423,8 +1457,35 @@ function H.stubClient(opts)
     st.frames.l8 = st.level8 and st.frames.real
     st.level9 = st.level8 and opts.level9 and true or false -- offline level 9 (#385-#393): needs level 8
     st.frames.l9 = st.level9 and st.frames.l8
+    if st.frames.l9 then
+        -- Level 9 (#391): whether a key on a frame of no known type is a child frame: capitalised, no method of any widget type, and
+        -- no verb a method starts with.
+        local VERB = "^(Set|Get|Is|Has|On|Update|Refresh|Init|Enable|Disable|Register|Unregister|Create|Add|Remove|Clear|Reset|Select|Toggle|Release|Acquire|Apply|Show|Hide|Open|Close)%u"
+        local known
+        st.frames.keyFrame = function(k)
+            if type(k) ~= "string" or not k:match("^%u") then return false end
+            if not known then
+                known = {}
+                for _, set in pairs(surface and surface.widgets or {}) do for n in pairs(set) do known[n] = true end end
+                for n in pairs(UNIVERSAL8) do known[n] = true end
+            end
+            if known[k] then return false end
+            for verb in VERB:match("%((.-)%)"):gmatch("[^|]+") do
+                if k:sub(1, #verb) == verb and k:sub(#verb + 1, #verb + 1):match("%u") then return false end
+            end
+            return true
+        end
+    end
     st.frames.returns = st.frames.l8 and surface and surface.widgetReturns or nil
     st.frames.templates8 = st.frames.l8 and surface and surface.templates8 or nil
+    -- Level 9 (#391): a template carrying "since": 9 (tools/templates_from_source.lua) is answered at level 9 only.
+    if st.frames.templates8 and not st.frames.l9 then
+        if not surface.templates8Old then
+            local all = surface.templates8
+            surface.templates8Old = setmetatable({}, { __index = function(_, n) local d = all[n]; if d and not d.since then return d end end })
+        end
+        st.frames.templates8 = surface.templates8Old
+    end
     st.frames.addonTemplates = {} -- level 8: the virtual frames an addon's XML defines (#374)
     if st.frames.l8 then H.activeFrames = st.frames end
     st.gameData = opts.gameData and true or false -- offline level 7: the census's values, tables and frames (H.applySurface)
@@ -1957,7 +2018,13 @@ function H.applyGameData(st, game, generic)
                 local fr = stubFrame(st.frames, nil, k, nil)
                 fr.kind = f.kind -- the measured kind, for GetObjectType and HasScript
                 if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
-                for _, ck in ipairs(f.keys or {}) do rawset(fr, ck, stubFrame(st.frames, nil, nil, nil, fr)) end -- kind not measured: any method
+                for _, ck in ipairs(f.keys or {}) do
+                    -- Level 9 (#391): Blizzard names a child by its parent ($parentMoneyFrame, ContainerFrame1MoneyFrame): when the census
+                    -- measured that frame, the key is that frame, with its kind and its own keys.
+                    local named = st.frames.l9 and frames[k .. ck]
+                    if named and named.kind and type(ck) == "string" then rawset(fr, ck, t[k .. ck])
+                    else rawset(fr, ck, stubFrame(st.frames, nil, nil, nil, fr)) end -- kind not measured: any method
+                end
                 rawset(t, k, fr)
                 return fr
             end
