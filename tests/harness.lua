@@ -1020,8 +1020,9 @@ end
 -- Unmeasured for an unnamed parent (DBM relies on it working).
 function H.expandParent(name, parent)
     if type(name) ~= "string" or not name:find("$parent", 1, true) then return name end
-    local p, pname = parent, nil
-    while type(p) == "table" and not pname do
+    local p, pname, seen = parent, nil, {}
+    while type(p) == "table" and not pname and not seen[p] do -- a parent chain that loops back ends the walk
+        seen[p] = true
         pname = rawget(p, "name") or (p == rawget(_G, "UIParent") and "UIParent") or nil
         if not pname then p = type(p.GetParent) == "function" and p:GetParent() or nil end
     end
@@ -1648,18 +1649,27 @@ function H.level7(st, opts)
     item.IsItemDataCachedByID = function(x) local id = itemId(x); return not (id and st.items.uncached[id]) end
     _G.C_Item = item
     -- The gate: wraps the item info functions the client has now (mocks included), so an uncached item answers nothing.
+    local function packed(...) return { n = select("#", ...), ... } end
     function st.gateItems(only) -- only: gate this one name (a mock ctx.mock just set), else all of them
-        local function gate(f)
+        -- nameFirst: the function's first answer is the item's name (GetItemInfo, GetItemNameByID), so a loaded item answers a name.
+        local function gate(f, name, nameFirst)
             if type(f) ~= "function" then return f end
             return function(x, ...)
                 local id = itemId(x)
                 if id and st.items.uncached[id] then request(id, false); return end
-                if st.level9 and id and st.items.loaded[id] then
+                if st.level9 and nameFirst and id and st.items.loaded[id] then
                     -- Level 9 (#407): an item whose data has loaded has a name (wiki: API GetItemInfo, ITEM_DATA_LOAD_RESULT). The name is
                     -- the harvested one (st.harvestedItems, id to name) if there is one, else a placeholder; unmeasured, chosen.
-                    local r = { n = select("#", f(x, ...)), f(x, ...) }
+                    -- One call; the answer keeps its length. The placeholder is a default, so the answered-nothing report marks it.
+                    local r = packed(f(x, ...))
                     if r[1] == nil or r[1] == "" then
-                        r[1] = (st.harvestedItems and st.harvestedItems[id]) or ("Item " .. id)
+                        local harvested = st.harvestedItems and st.harvestedItems[id]
+                        if harvested then r[1] = harvested
+                        else
+                            r[1] = "Item " .. id
+                            local on = st.onDefault -- called from here, so the report's caller is the addon's frame
+                            if on then on(name, x, ...) end
+                        end
                         if r.n < 1 then r.n = 1 end
                     end
                     return unpack(r, 1, r.n)
@@ -1667,11 +1677,11 @@ function H.level7(st, opts)
                 return f(x, ...)
             end
         end
-        if (not only or only == "GetItemInfo") and rawget(_G, "GetItemInfo") then rawset(_G, "GetItemInfo", gate(rawget(_G, "GetItemInfo"))) end
+        if (not only or only == "GetItemInfo") and rawget(_G, "GetItemInfo") then rawset(_G, "GetItemInfo", gate(rawget(_G, "GetItemInfo"), "GetItemInfo", true)) end
         local ci2 = rawget(_G, "C_Item")
         if type(ci2) == "table" then
             for _, k in ipairs({ "GetItemInfo", "GetItemNameByID", "GetItemQualityByID" }) do
-                if (not only or only == "C_Item." .. k) and ci2[k] then ci2[k] = gate(ci2[k]) end
+                if (not only or only == "C_Item." .. k) and ci2[k] then ci2[k] = gate(ci2[k], "C_Item." .. k, k ~= "GetItemQualityByID") end
             end
         end
     end
@@ -1844,9 +1854,13 @@ function H.stubClient(opts)
     local handler = function(e)
         local msg = tostring(e)
         local frames = {}
-        for line in (debug and debug.traceback and debug.traceback("", 2) or ""):gmatch("\n%s*([^\n]+)") do
-            if line ~= "stack traceback:" and not line:find("tests/harness.lua", 1, true) and not line:find("[C]: in function 'error'", 1, true) then
-                frames[#frames + 1] = line:gsub("^%.*[^%s]*/Interface/AddOns/", "")
+        -- The game's path for each frame (gamePath), not a path on this machine: the warning goes into reports and run records.
+        for level = 2, 40 do
+            local i = debug.getinfo(level, "Sln")
+            if not i then break end
+            local src = i.source or ""
+            if i.what ~= "C" and not src:find("tests/harness.lua", 1, true) then
+                frames[#frames + 1] = ("%s:%d: in function %s"):format(gamePath(src), i.currentline, i.name and ("'" .. i.name .. "'") or ("<" .. gamePath(src) .. ":" .. tostring(i.linedefined) .. ">"))
                 if #frames == 4 then break end
             end
         end
@@ -1857,7 +1871,9 @@ function H.stubClient(opts)
     _G.geterrorhandler = function() return handler end
     _G.seterrorhandler = function(fn) handler = fn end
     -- CallErrorHandler(...) calls the current handler with its arguments and returns what it returns (wiki: API CallErrorHandler).
-    _G.CallErrorHandler = function(...) return handler(...) end
+    -- Level 9 only: below it the name is what the census made of it (a stub that answers nothing), as on main.
+    if st.level9 then _G.CallErrorHandler = function(...) return handler(...) end
+    else _G.CallErrorHandler = nil end
     _G.GetTime = function() return 1 end
     st.timers = {}
     _G.C_Timer = { After = function(_, fn) st.timers[#st.timers + 1] = fn end } -- queued; a test runs them
@@ -1924,7 +1940,9 @@ end
     st.loggedIn = opts.loggedIn ~= false -- offline level 3 starts logged out and logs in at PLAYER_LOGIN
     _G.IsLoggedIn = function() return st.loggedIn end
     _G.tinsert, _G.tremove = table.insert, table.remove
-    string.format = H.gameFormat -- the game patches the string library (#389); addon code and "%1$s":format() read it too
+    -- Level 9 (#389): the game patches the string library; addon code and "%1$s":format() read it too. Below it the host's own
+    -- string.format stays, so "%1$s" raises as on main.
+    string.format = st.level9 and H.gameFormat or rawFormat
     _G.format = string.format
     _G.max, _G.min, _G.floor = math.max, math.min, math.floor
     if opts.widgets then H.level7(st, opts) end -- before the surface, which drops what the client lacks
@@ -2103,7 +2121,8 @@ function H.tocFiles(toc, opts)
             else
                 local alt = tocDir .. "/" .. rel
                 if opts.root then alt = foldPath(alt) end
-                local far = io.open(alt)
+                -- every candidate is held to the same rule as the first: a path that climbs ("..") stays inside the addons root
+                local far = (not bad(rel) or inside(alt)) and io.open(alt)
                 if far then far:close(); path = alt end
             end
         end
@@ -2491,6 +2510,10 @@ function H.applySurface(st, surface)
     end
     for name in pairs(surface.functions) do
         if rawget(_G, name) == nil then rawset(_G, name, luaAlias(name, st.frames.real and HELPERS or LEVEL6_HELPERS) or generic(name)) end
+    end
+    -- Level 9 (#389) answers debugstack in the game's line form; below it the traceback text stays, as on main.
+    if surface.functions.debugstack then
+        rawset(_G, "debugstack", st.level9 and function(...) return H.debugstack(...) end or function() return debug.traceback("", 2) end)
     end
     for ns, members in pairs(surface.namespaces) do
         -- A new table: the one an earlier fake client made stays as it was, so H.snapshot can put it back.
