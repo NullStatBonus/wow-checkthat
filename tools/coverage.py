@@ -9,6 +9,9 @@ Reads the usage ranking of the corpus scan (tools/clients/usage.json, tools/corp
 
 Classes: modeled (keeps state or behaves), measured (census, harvest or recordings), defaulted (a chosen or typed default),
 stub (answers nothing), missing (the fake client lacks the name). "Answered" is modeled + measured + defaulted.
+A name the probe could not classify (class "error" or "unknown") counts as a stub, and the report warns. A source ending in
+"(nothing)" is a function answered with nothing on purpose (class defaulted). The report shows three shares of the calls:
+substantive (modeled + measured), defaulted (without the nothing ones) and nothing on purpose.
 The result goes to build/coverage/<client>.json; the previous one becomes the baseline for the diff.
 """
 import argparse
@@ -51,6 +54,7 @@ def probe(client, names):
 
 def measure(usage, client, classes):
     cats = {}
+    unclassified = []
     for cat, rows in usage.items():
         tally = {c: 0 for c in CLASSES}
         total = 0
@@ -59,6 +63,10 @@ def measure(usage, client, classes):
             if not weight:
                 continue
             cls = classes.get((cat, name), ("missing", ""))[0]
+            if cls not in CLASSES:  # "error" (a classifier failure) or "unknown": unanswered, never dropped from the weight
+                if cls == "error":
+                    unclassified.append((cat, name))
+                cls = "stub"
             tally[cls] = tally.get(cls, 0) + weight
             total += weight
         cats[cat] = {"weight": total, "classes": tally,
@@ -67,12 +75,22 @@ def measure(usage, client, classes):
         head = {c: sum(cats[k]["classes"].get(c, 0) for k in keys if k in cats) for c in CLASSES}
         weight = sum(head.values())
         return {"weight": weight, "classes": head, "answered": round(sum(head[c] for c in ANSWERED) / weight, 4) if weight else None}
-    # Calls answered on purpose with nothing (an undocumented function whose idle answer is nothing): counted as answered, shown apart.
-    empty = sum(row[0] for cat in CALLS for name, row in (usage.get(cat) or {}).items()
-                if "(nothing)" in classes.get((cat, name), ("", ""))[1])
-    calls = total(CALLS)
-    calls["emptyOnPurpose"] = round(empty / calls["weight"], 4) if calls["weight"] else None
-    return {"headline": total(HEADLINE), "calls": calls, "categories": cats}
+    # Calls answered on purpose with nothing (a function whose idle answer is nothing or an empty list): counted as answered, shown
+    # apart. The three shares of a total: substantive (modeled + measured), defaulted (a chosen or typed answer, without the
+    # nothing ones) and nothing on purpose; with the stub and missing shares they add up to 1.
+    def shares(keys, out):
+        def is_nothing(cat, name):
+            return "(nothing)" in classes.get((cat, name), ("", ""))[1]
+        empty = sum(row[0] for cat in keys for name, row in (usage.get(cat) or {}).items() if is_nothing(cat, name))
+        w = out["weight"]
+        c = out["classes"]
+        out["emptyOnPurpose"] = round(empty / w, 4) if w else None
+        out["substantive"] = round((c["modeled"] + c["measured"]) / w, 4) if w else None
+        out["defaultedOnly"] = round((c["defaulted"] - empty) / w, 4) if w else None
+        return out
+    calls = shares(CALLS, total(CALLS))
+    headline = shares(HEADLINE, total(HEADLINE))
+    return {"headline": headline, "calls": calls, "categories": cats, "unclassified": len(unclassified)}
 
 
 def uncovered(usage, classes, top):
@@ -97,8 +115,12 @@ def report(client, families, result, prev, top_rows):
     if prev and prev.get("headline", {}).get("answered") is not None and h["answered"] is not None:
         delta = "  (%+.1f points since the last run)" % (100 * (h["answered"] - prev["headline"]["answered"]))
     lines.append("  answered, weighted by use: %s%s" % (pct(h["answered"]), delta))
-    lines.append("  calls answered (api, cApi, widgetMethods): %s (of which answered with nothing on purpose: %s)"
-                 % (pct(result["calls"]["answered"]), pct(result["calls"].get("emptyOnPurpose"))))
+    lines.append("  calls answered (api, cApi, widgetMethods): %s" % pct(result["calls"]["answered"]))
+    lines.append("    substantive (modeled + measured): %s   defaulted (without nothing): %s   nothing on purpose: %s"
+                 % (pct(result["calls"].get("substantive")), pct(result["calls"].get("defaultedOnly")),
+                    pct(result["calls"].get("emptyOnPurpose"))))
+    if result.get("unclassified"):
+        lines.append("  WARNING: the probe failed on %d names (counted as stubs)" % result["unclassified"])
     lines.append("  %-14s %7s  %s" % ("category", "answered", "  ".join("%9s" % c for c in CLASSES)))
     for cat, c in sorted(result["categories"].items()):
         w = c["weight"] or 1

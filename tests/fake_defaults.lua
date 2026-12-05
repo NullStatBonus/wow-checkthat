@@ -385,32 +385,34 @@ return function(env)
         function c:SetName(n) self.name = n end
         function c:GetParentCategory() return self.parent end
         function c:GetSubcategories() return self.subcategories end
-        -- SettingsCategoryMixin's other methods (wow-ui-source Blizzard_Settings_Shared/Blizzard_Category.lua, Forever 1.60.1 and
-        -- Era 1.15.9; #410): an addon calls category:SetExpanded(true) and the like on the category it registered.
-        c.order = c.ID
-        function c:GetOrder() return self.order end
-        function c:SetOrder(o) self.order = o end
-        function c:SetParentCategory(p) self.parent = p end
-        function c:HasParentCategory() return self:GetParentCategory() ~= nil end
-        function c:HasSubcategories() return #self.subcategories > 0 end
-        function c:GetQualifiedName() -- SETTINGS_SUBCATEGORY_FMT is not in the source checkouts: the format is chosen
-            local p = self:GetParentCategory()
-            if p then return (_G.SETTINGS_SUBCATEGORY_FMT or "%s > %s"):format(self:GetName(), p:GetName()) end
-            return self:GetName()
+        if env.level9 then
+            -- SettingsCategoryMixin's other methods (wow-ui-source Blizzard_Settings_Shared/Blizzard_Category.lua, Forever 1.60.1 and
+            -- Era 1.15.9; #410): an addon calls category:SetExpanded(true) and the like on the category it registered.
+            c.order = c.ID
+            function c:GetOrder() return self.order end
+            function c:SetOrder(o) self.order = o end
+            function c:SetParentCategory(p) self.parent = p end
+            function c:HasParentCategory() return self:GetParentCategory() ~= nil end
+            function c:HasSubcategories() return #self.subcategories > 0 end
+            function c:GetQualifiedName() -- SETTINGS_SUBCATEGORY_FMT is not in the source checkouts: the format is chosen
+                local p = self:GetParentCategory()
+                if p then return (_G.SETTINGS_SUBCATEGORY_FMT or "%s > %s"):format(self:GetName(), p:GetName()) end
+                return self:GetName()
+            end
+            function c:SetCategorySet(s) self.categorySet = s end
+            function c:GetCategorySet()
+                if self.categorySet then return self.categorySet end
+                local p = self:GetParentCategory()
+                if p then return p:GetCategorySet() end
+            end
+            function c:CreateSubcategory(n) return (category(n, nil, self)) end
+            function c:SetCategoryTutorialInfo(tooltip, callback) self.tutorial = { tooltip = tooltip, callback = callback } end
+            function c:GetCategoryTutorialInfo() return self.tutorial end
+            function c:SetExpanded(e) self.expanded = e end
+            function c:IsExpanded() return self.expanded end
+            function c:ShouldSortAlphabetically() return self.shouldSortAlphabetically end
+            function c:SetShouldSortAlphabetically(s) self.shouldSortAlphabetically = s end
         end
-        function c:SetCategorySet(s) self.categorySet = s end
-        function c:GetCategorySet()
-            if self.categorySet then return self.categorySet end
-            local p = self:GetParentCategory()
-            if p then return p:GetCategorySet() end
-        end
-        function c:CreateSubcategory(n) return (category(n, nil, self)) end
-        function c:SetCategoryTutorialInfo(tooltip, callback) self.tutorial = { tooltip = tooltip, callback = callback } end
-        function c:GetCategoryTutorialInfo() return self.tutorial end
-        function c:SetExpanded(e) self.expanded = e end
-        function c:IsExpanded() return self.expanded end
-        function c:ShouldSortAlphabetically() return self.shouldSortAlphabetically end
-        function c:SetShouldSortAlphabetically(s) self.shouldSortAlphabetically = s end
         if parent then table.insert(parent.subcategories, c) end
         categories[#categories + 1] = c
         return c, anyObject({ frame = frame })
@@ -492,8 +494,19 @@ return function(env)
         -- standing in a city with no target, no group, no nameplates, no cast and nothing on cooldown. nil is the documented answer
         -- when the thing is absent (the wiki pages of each function say so); each is an explicit function so the coverage report
         -- counts it as answered.
-        local function nothing() end
-        local function empty() return {} end
+        -- Each of them tells the answered-nothing report about the call (env.onDefault, set by H.level8 while a run records), and
+        -- env.nothingNames lets H.level8 mark the source "fake_defaults.lua (nothing)" so the coverage report counts it apart.
+        env.nothingNames = env.nothingNames or {}
+        local function nothing(name)
+            local fn = function(...) if env.onDefault then env.onDefault(name, ...) end end
+            env.nothingNames[name] = fn
+            return fn
+        end
+        local function empty(name)
+            local fn = function(...) if env.onDefault then env.onDefault(name, ...) end; return {} end
+            env.nothingNames[name] = fn
+            return fn
+        end
         -- The player's health and power are full (UnitHealth above); a percent is 0 to 100 and an absent unit has none.
         d.UnitHealthPercent = function(u) if isPlayer(u) then return 100 end; return 0 end
         d.UnitPowerPercent = function(u) if isPlayer(u) then return 100 end; return 0 end
@@ -504,7 +517,7 @@ return function(env)
         d.UnitGetIncomingHeals = function(u) if isPlayer(u) then return 0 end end
         for _, name in ipairs({ "UnitThreatSituation", "UnitThreatPercentageOfLead", "UnitCastingDuration", "UnitChannelDuration",
             "UnitEmpoweredChannelDuration", "UnitEmpoweredStagePercentages", "UnitPhaseReason", "UnitPvpClassification", "UnitBattlePetLevel",
-            "GetRaidTargetIndex", "GetUnitChargedPowerPoints", "GetUnitPowerBarInfoByID", "GetXPExhaustion" }) do d[name] = nothing end
+            "GetRaidTargetIndex", "GetUnitChargedPowerPoints", "GetUnitPowerBarInfoByID", "GetXPExhaustion" }) do d[name] = nothing(name) end
         d.GetPlayerFacing = function() return 0 end -- facing north
         d.GetMirrorTimerProgress = function() return 0 end
 
@@ -532,11 +545,11 @@ return function(env)
             "C_Reputation.GetWatchedFactionData", "C_Reputation.GetFactionDataByID", "C_BattleNet.GetGameAccountInfoByID",
             "C_BattleNet.GetAccountInfoByID", "C_GossipInfo.GetFriendshipReputation", "C_EncounterJournal.GetSectionInfo",
             "C_LFGList.GetSearchResultInfo", "C_LFGList.GetActivityInfoTable", "C_XMLUtil.GetTemplateInfo", "C_TooltipInfo.GetHyperlink",
-            "C_TooltipInfo.GetUnit" }) do d[name] = nothing end
+            "C_TooltipInfo.GetUnit" }) do d[name] = nothing(name) end
         -- Lists: nothing to list (nameplates, gossip, equipment sets, chat bubbles, spell costs, pvp talents, quest objectives).
         for _, name in ipairs({ "C_NamePlate.GetNamePlates", "C_GossipInfo.GetOptions", "C_GossipInfo.GetAvailableQuests",
             "C_GossipInfo.GetActiveQuests", "C_EquipmentSet.GetEquipmentSetIDs", "C_ChatBubbles.GetAllChatBubbles", "C_Spell.GetSpellPowerCost",
-            "C_SpecializationInfo.GetAllSelectedPvpTalentIDs", "C_QuestLog.GetQuestObjectives" }) do d[name] = empty end
+            "C_SpecializationInfo.GetAllSelectedPvpTalentIDs", "C_QuestLog.GetQuestObjectives" }) do d[name] = empty(name) end
         d["C_IncomingSummon.IncomingSummonStatus"] = function() return 0 end -- SummonStatus.None
         d["C_EditMode.GetLayouts"] = function() return { layouts = {}, activeLayout = 1 } end
         -- CurrencyInfo (wiki: API C_CurrencyInfo.GetCurrencyInfo): a currency the character never earned: zero of it.
@@ -594,7 +607,7 @@ return function(env)
             "C_AzeriteEssence.GetEssenceInfo", "C_AreaPoiInfo.GetAreaPOIForMap", "PlayerGetTimerunningSeasonID", "GetResSicknessDuration",
             "C_VoiceChat.GetMemberGUID", "C_UnitAuras.GetAuraBaseDuration", "C_SuperTrack.GetSuperTrackedQuestID",
             "C_Soulbinds.GetSoulbindData", "C_PvP.GetMatchPVPStatColumns",
-        }) do d[name] = nothing end
+        }) do d[name] = nothing(name) end
         for _, name in ipairs({
             "C_EncounterTimeline.GetEventList", "C_ChallengeMode.GetMapTable", "C_MapExplorationInfo.GetExploredMapTextures",
             "C_Map.GetMapArtLayers", "C_MountJournal.GetMountIDs", "C_UnitAuras.GetUnitAuras", "C_QuestLog.GetAllCompletedQuestIDs",
@@ -607,7 +620,7 @@ return function(env)
             "C_MapExplorationInfo.GetExploredAreaIDsAtPosition", "C_DeathRecap.GetRecapEvents", "C_DamageMeter.GetAvailableCombatSessions",
             "C_Club.GetSubscribedClubs", "C_AzeriteEssence.GetMilestones", "C_AzeriteEssence.GetEssences",
             "C_AssistedCombat.GetRotationSpells",
-        }) do d[name] = empty end
+        }) do d[name] = empty(name) end
         for _, name in ipairs({ "IsKeyDown", "C_Item.IsCosmeticItem", "C_PlayerInfo.IsConnected", "C_QuestLog.ReadyForTurnIn", "UnitIsBattlePet" }) do d[name] = function() return false end end
         d["C_CurveUtil.EvaluateColorFromBoolean"] = function(b, ifTrue, ifFalse) if b then return ifTrue end; return ifFalse end
         -- The table form (wiki: API C_Spell.GetSpellCooldown, SpellCooldownInfo).
