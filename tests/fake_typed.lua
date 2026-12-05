@@ -55,7 +55,8 @@ local HAND = {
 local function looksUp(spec)
     for _, a in ipairs(spec or {}) do
         local name = tostring(a[1]):lower()
-        if a[2] == "luaIndex" or name:sub(-5) == "index" or name == "slot" or name == "line" then return true end
+        -- An optional index (nilable: UnitPowerType(unit [, index])) does not make the call a lookup.
+        if a[3] ~= true and (a[2] == "luaIndex" or name:sub(-5) == "index" or name == "slot" or name == "line") then return true end
     end
     return false
 end
@@ -115,6 +116,14 @@ return function(st, returns, args, arrays, voids)
             installed[#installed + 1] = path
         end
     end
+    -- What the idle character answers with nothing on purpose (#394 reports these apart): a lookup by index into its lists, which
+    -- are empty (their counts answer 0), and a documented function that returns nothing.
+    local nothing = {}
+    for path, spec in pairs(returns or {}) do
+        if stub(path) and (looksUp(args and args[path]) or #spec == 0) then
+            if put(path, answer(path, {}, 0)) then installed[#installed + 1] = path; nothing[path] = true end
+        end
+    end
     for path, spec in pairs(returns or {}) do
         if stub(path) and not looksUp(args and args[path]) then
             local values, any = {}, false
@@ -126,9 +135,12 @@ return function(st, returns, args, arrays, voids)
                 if values[i] ~= nil then any = true end
             end
             local void = not any and voids and voids[path]
-            if (any or void) and put(path, answer(path, values, void and 0 or #spec)) then installed[#installed + 1] = path end
+            if (any or void) and put(path, answer(path, values, void and 0 or #spec)) then
+                installed[#installed + 1] = path
+                if void then nothing[path] = true end
+            end
         end
     end
     table.sort(installed)
-    return installed
+    return installed, nothing
 end

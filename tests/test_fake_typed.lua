@@ -44,14 +44,15 @@ test("a stub answers its documented non-nilable number, bool and string", functi
     T.eq(GetCount(), 0)
 end)
 
-test("a nilable return, a table, a structure, an enumeration and no return stay nil", function()
+test("a nilable return, a table, a structure and an enumeration stay nil; no return is answered with nothing, on purpose", function()
     local st = fake()
-    local installed = install(st, RETURNS)
+    local installed, nothing = install(st, RETURNS)
     T.eq(C_Fake.Maybe(), nil)
     T.eq(C_Fake.Rows(), nil)
     T.eq(C_Fake.Kind(), nil)
     T.eq(select("#", C_Fake.Nothing()), 0)
-    for _, p in ipairs(installed) do T.ok(p ~= "C_Fake.Maybe" and p ~= "C_Fake.Rows" and p ~= "C_Fake.Kind" and p ~= "C_Fake.Nothing") end
+    for _, p in ipairs(installed) do T.ok(p ~= "C_Fake.Maybe" and p ~= "C_Fake.Rows" and p ~= "C_Fake.Kind") end
+    T.ok(nothing["C_Fake.Nothing"], "a documented function with no return is answered with nothing, marked so")
 end)
 
 test("a function with several returns keeps their positions", function()
@@ -147,13 +148,16 @@ test("a function that takes an index into a list stays a stub; one that does not
     local all = {}
     for k, v in pairs(RETURNS) do all[k] = v end
     all["C_Fake.Name"] = RETURNS["C_Fake.Name"]
-    local installed = install(st, all, ARGS)
+    local installed, nothing = install(st, all, ARGS)
     local seen = {}
     for _, p in ipairs(installed) do seen[p] = true end
-    T.ok(not seen["C_Fake.NumSlots"] and not seen["C_Fake.Flag"] and not seen["C_Fake.Name"] and not seen.GetCount)
-    T.eq(C_Fake.NumSlots(1), nil)
+    -- A lookup into the idle character's empty lists answers nothing, on purpose, so a loop that reads until nil ends.
+    T.ok(nothing["C_Fake.NumSlots"] and nothing["C_Fake.Flag"] and nothing["C_Fake.Name"] and nothing.GetCount)
+    T.eq(select("#", C_Fake.NumSlots(1)), 0)
     T.eq(GetCount(1), nil)
-    T.ok(seen["C_Fake.Mixed"]) -- no arguments listed: answered as before
+    T.ok(seen["C_Fake.Mixed"] and not nothing["C_Fake.Mixed"]) -- no arguments listed: answered as before
+    install(fake(), RETURNS, { GetCount = { { "index", "number", true } } })
+    T.eq(GetCount(), 0, "an optional index is no lookup")
     T.eq(C_Fake.Mixed(), "")
 end)
 

@@ -2904,9 +2904,10 @@ function H.level8(st, env)
             for p, v in pairs(u.args) do a2[p] = v end
             for p, v in pairs(returns) do r2[p] = v end
             for p, v in pairs(args or {}) do a2[p] = v end
-            for _, path in ipairs(typed()(st, r2, a2, arrays, u.voids)) do
-                -- An undocumented function whose idle answer is nothing is told apart for the coverage report (#394).
-                st.installedFrom[path] = u.voids[path] and not returns[path] and "fake_typed.lua (nothing)" or "fake_typed.lua"
+            local paths, nothing = typed()(st, r2, a2, arrays, u.voids)
+            for _, path in ipairs(paths) do
+                -- A function whose idle answer is nothing is told apart for the coverage report (#394).
+                st.installedFrom[path] = nothing and nothing[path] and "fake_typed.lua (nothing)" or "fake_typed.lua"
                 installed[#installed + 1] = path
             end
         end

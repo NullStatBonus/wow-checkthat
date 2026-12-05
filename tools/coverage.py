@@ -67,7 +67,12 @@ def measure(usage, client, classes):
         head = {c: sum(cats[k]["classes"].get(c, 0) for k in keys if k in cats) for c in CLASSES}
         weight = sum(head.values())
         return {"weight": weight, "classes": head, "answered": round(sum(head[c] for c in ANSWERED) / weight, 4) if weight else None}
-    return {"headline": total(HEADLINE), "calls": total(CALLS), "categories": cats}
+    # Calls answered on purpose with nothing (an undocumented function whose idle answer is nothing): counted as answered, shown apart.
+    empty = sum(row[0] for cat in CALLS for name, row in (usage.get(cat) or {}).items()
+                if "(nothing)" in classes.get((cat, name), ("", ""))[1])
+    calls = total(CALLS)
+    calls["emptyOnPurpose"] = round(empty / calls["weight"], 4) if calls["weight"] else None
+    return {"headline": total(HEADLINE), "calls": calls, "categories": cats}
 
 
 def uncovered(usage, classes, top):
@@ -92,7 +97,8 @@ def report(client, families, result, prev, top_rows):
     if prev and prev.get("headline", {}).get("answered") is not None and h["answered"] is not None:
         delta = "  (%+.1f points since the last run)" % (100 * (h["answered"] - prev["headline"]["answered"]))
     lines.append("  answered, weighted by use: %s%s" % (pct(h["answered"]), delta))
-    lines.append("  calls answered (api, cApi, widgetMethods): %s" % pct(result["calls"]["answered"]))
+    lines.append("  calls answered (api, cApi, widgetMethods): %s (of which answered with nothing on purpose: %s)"
+                 % (pct(result["calls"]["answered"]), pct(result["calls"].get("emptyOnPurpose"))))
     lines.append("  %-14s %7s  %s" % ("category", "answered", "  ".join("%9s" % c for c in CLASSES)))
     for cat, c in sorted(result["categories"].items()):
         w = c["weight"] or 1
