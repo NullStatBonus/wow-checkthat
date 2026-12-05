@@ -1,0 +1,4 @@
+## Interface: 11509
+## Title: L9Stack
+## Notes: Fixture: debugstack path and positional format in addon code (#389). Not shipped.
+Stack.lua
