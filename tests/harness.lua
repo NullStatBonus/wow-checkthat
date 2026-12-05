@@ -1917,7 +1917,9 @@ end
     _G.strlenutf8 = function(s) return #s end
     _G.GetCurrentRegion = _G.GetCurrentRegion or function() return 1 end
     _G.GetCurrentRegionName = function() return "US" end
-    _G.UnitNameUnmodified = function() return opts.name or "Tester", nil end
+    -- Level 9 (fix/l9-last): unitServer is a non-nil cstring in Blizzard's API documentation (UnitDocumentation.lua), "" for no server;
+    -- OPie concatenates it ("4E-" .. first .. " " .. last). Levels 1-8 keep nil.
+    _G.UnitNameUnmodified = function() return opts.name or "Tester", st.level9 and "" or nil end
     _G.GetNormalizedRealmName = function() return "Realm" end
     st.loggedIn = opts.loggedIn ~= false -- offline level 3 starts logged out and logs in at PLAYER_LOGIN
     _G.IsLoggedIn = function() return st.loggedIn end
@@ -2443,6 +2445,15 @@ local function fieldValue9(v)
 end
 function H.applyFields9(frames, fr, node)
     if type(node) ~= "table" then return end
+    -- Level 9 (fix/l9-last): a ScrollFrame answers GetScrollChild with its XML <ScrollChild> frame when the census names it
+    -- (ItemTextScrollFrame: ItemTextPageScrollChild, Blizzard_UIPanels_Game ItemTextFrame.xml). SetScrollChild still replaces it.
+    if node.s and ws(fr).scrollChild == nil then
+        local child = _G[node.s] -- a census frame is made on demand by the _G metatable
+        if type(child) == "table" and child ~= fr then
+            ws(fr).scrollChild = child
+            if ws(child).parent == nil then ws(child).parent = fr end -- SetScrollChild parents it to the scroll frame
+        end
+    end
     for k, v in pairs(node.f or {}) do
         if rawget(fr, k) == nil then rawset(fr, k, fieldValue9(v)) end
     end

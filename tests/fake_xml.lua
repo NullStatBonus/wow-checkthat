@@ -198,6 +198,11 @@ local function widget(el)
         elseif c.tag == "ButtonText" or c.tag == "NormalFont" then
             local r = widget(c); r.type = "FontString"; r.parentKey = r.parentKey or (c.tag == "ButtonText" and "Text" or nil)
             if c.tag == "ButtonText" then d.children[#d.children + 1] = r end
+        elseif c.tag == "ScrollChild" then
+            -- Level 9 (fix/l9-last): the frame GetScrollChild answers. Only its name is kept; the element stays out of the children.
+            for _, f in ipairs(c.children) do
+                if WIDGETS[f.tag] and f.attrs.name and not d.scrollChildName then d.scrollChildName = f.attrs.name end
+            end
         elseif WIDGETS[c.tag] and c.tag ~= "Font" then
             d.children[#d.children + 1] = widget(c) -- a scroll child, a thumb texture
         end

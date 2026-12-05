@@ -61,18 +61,66 @@ return function(st, H)
     end
     _G.GetFrameHandleFrame = function(handle) return frameOf[handle] end
     -- The functions of the restricted environment (RestrictedExecution.lua, LOCAL_Restricted_Global_Functions and the table
-    -- namespace) and the string, math and select helpers the client adds to it. Its tables are plain tables here.
-    local function newtable() return {} end
+    -- namespace) and the string, math and select helpers the client adds to it.
+    -- Level 9 (fix/l9-last): a table the restricted environment makes is a restricted table, a userdata to code outside it
+    -- (RestrictedTables, C code: type() inside the environment says "table", outside says "userdata"). OPie's Ware reads such a
+    -- table through C_Widget-style handles by checking type(v) == "userdata" (Ware.lua wrapValue), so a plain table here made
+    -- its handle write into a plain table. The restricted functions below take the proxy and work on the table behind it.
+    -- newtable(...) fills the array with its arguments, as OPie's Kindred needs (newtable(frame, attr, values, key)).
+    local backing = setmetatable({}, { __mode = "k" })
+    local proto = newproxy(true)
+    local pmt = getmetatable(proto)
+    pmt.__index = function(p, k) return backing[p][k] end
+    pmt.__newindex = function(p, k, v) backing[p][k] = v end -- a nil key raises "table index is nil", as a table does
+    pmt.__len = function(p) return #backing[p] end
+    local function raw(t) return backing[t] or t end
+    local function newtable(...)
+        local p = newproxy(proto)
+        backing[p] = { ... }
+        return p
+    end
     local wipe
-    local function copytable(t) local c = {}; for k, v in pairs(t) do c[k] = type(v) == "table" and copytable(v) or v end; return c end
-    wipe = function(t) for k in pairs(t) do t[k] = nil end; return t end
-    local rtable = { newtable = newtable, copytable = copytable, pairs = pairs, ipairs = ipairs, next = next, unpack = unpack, wipe = wipe,
-        insert = table.insert, remove = table.remove, sort = table.sort, concat = table.concat, maxn = table.maxn, type = type }
+    local function copytable(t)
+        local c = {}
+        for k, v in pairs(raw(t)) do c[k] = (type(v) == "table" or backing[v]) and copytable(v) or v end
+        local p = newproxy(proto); backing[p] = c
+        return p
+    end
+    wipe = function(t) local r = raw(t); for k in pairs(r) do r[k] = nil end; return t end
+    local rtable = { newtable = newtable, copytable = copytable, wipe = wipe,
+        pairs = function(t) return pairs(raw(t)) end, ipairs = function(t) return ipairs(raw(t)) end,
+        next = function(t, k) return next(raw(t), k) end, unpack = function(t, ...) return unpack(raw(t), ...) end,
+        insert = function(t, ...) return table.insert(raw(t), ...) end, remove = function(t, ...) return table.remove(raw(t), ...) end,
+        sort = function(t, ...) return table.sort(raw(t), ...) end, concat = function(t, ...) return table.concat(raw(t), ...) end,
+        maxn = function(t) return table.maxn(raw(t)) end,
+        -- gsub whose replacement may be a restricted table (RestrictedTables.lua rtgsub)
+        rtgsub = function(s, pattern, repl, n) return string.gsub(s, pattern, raw(repl), n) end,
+        type = function(v) if backing[v] then return "table" end return type(v) end }
     _G.rtable = rtable -- RestrictedTables.lua: the restricted-table functions an addon's own code may call
     local BASE = { math = math, string = string, tonumber = tonumber, tostring = tostring, select = select, strsplit = function(...) return _G.strsplit(...) end,
-        strjoin = function(...) return _G.strjoin(...) end, strtrim = function(...) return _G.strtrim(...) end, newtable = newtable, copytable = copytable, pairs = pairs, ipairs = ipairs, next = next,
-        unpack = unpack, wipe = wipe, tinsert = table.insert, tremove = table.remove, type = type,
-        table = { maxn = table.maxn, insert = table.insert, remove = table.remove, sort = table.sort, concat = table.concat, wipe = wipe, new = newtable } }
+        strjoin = function(...) return _G.strjoin(...) end, strtrim = function(...) return _G.strtrim(...) end, newtable = newtable, copytable = copytable,
+        pairs = rtable.pairs, ipairs = rtable.ipairs, next = rtable.next, unpack = rtable.unpack, wipe = wipe, tinsert = rtable.insert, tremove = rtable.remove,
+        type = rtable.type, rtgsub = rtable.rtgsub,
+        table = { maxn = rtable.maxn, insert = rtable.insert, remove = rtable.remove, sort = rtable.sort, concat = rtable.concat, wipe = wipe, new = newtable } }
+    -- RestrictedEnvironment.lua RESTRICTED_FUNCTIONS_SCOPE and DIRECT_MACRO_CONDITIONAL_NAMES: the string, math and macro-conditional globals
+    -- a snippet calls by name (OPie's snippets call strmatch). Each is the client's own global when it has one, read at the call.
+    local SCOPE = {}
+    for name in ([[rawtype format gmatch gsub strbyte strchar strcmputf8i strconcat strfind strjoin strlen strlenutf8 strlower strmatch strrep
+        strrev strsplit strsub strtrim strupper abs acos asin atan atan2 ceil cos deg exp floor frexp ldexp log log10 max min mod rad random
+        sin tan SecureCmdOptionParse GetShapeshiftForm IsStealthed UnitExists UnitIsDead UnitIsGhost UnitPlayerOrPetInParty
+        UnitPlayerOrPetInRaid IsRightAltKeyDown IsLeftAltKeyDown IsAltKeyDown IsRightControlKeyDown IsLeftControlKeyDown IsControlKeyDown
+        IsLeftShiftKeyDown IsRightShiftKeyDown IsShiftKeyDown IsModifierKeyDown IsModifiedClick GetMouseButtonClicked IsMounted IsSwimming
+        IsSubmerged IsFlying IsFlyableArea IsAdvancedFlyableArea IsDrivableArea IsIndoors IsOutdoors CanExitVehicle]]):gmatch("%S+") do
+        SCOPE[name] = true
+    end
+    local MATH_ALIAS = { mod = "fmod" }
+    setmetatable(BASE, { __index = function(_, k)
+        if not SCOPE[k] then return nil end
+        if k == "rawtype" then return type end
+        local fn = rawget(_G, k)
+        if fn == nil then fn = math[MATH_ALIAS[k] or k] end
+        return fn
+    end })
     -- RestrictedEnvironment.lua (forever 1.60.1) ENV.RegisterAttributeDriver, UnregisterAttributeDriver, RegisterStateDriver,
     -- UnregisterStateDriver, RegisterUnitWatch, UnregisterUnitWatch: the snippet gives a frame handle, and the call goes to the global
     -- function of the same name with that handle's frame (the fake client's own state drivers). OPie's Kindred snippet calls them.

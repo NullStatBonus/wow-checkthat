@@ -2,7 +2,7 @@
 -- Reads every .xml and .lua under <branch>/Interface/AddOns of a wow-ui-source checkout (classic_era for era, forever for
 -- forever) and, for each non-virtual named frame the census lists (tools/clients/<client>.json "frames"), writes
 -- tools/clients/frame-fields.json: { "format": 1, "clients": { client: { FrameName: node } } } with
---   node = { "t": widget type, "p": parent frame name (top level only), "f": { field = value }, "c": { parentKey = node } }, or only the type string for a bare child
+--   node = { "t": widget type, "p": parent frame name (top level only), "s": the name of its <ScrollChild> frame, "f": { field = value }, "c": { parentKey = node } }, or only the type string for a bare child
 -- "c" holds the parentKey children of the XML (and of the templates it inherits), nested as deep as the XML goes (the census lists
 -- one level only). "f" holds what the frame's mixins assign on self at the top of OnLoad or Init with a simple constructor, and
 -- its KeyValues. A value is a number, a boolean, a string, or an array [ "CreateFramePoolCollection" ] naming a constructor
@@ -52,6 +52,10 @@ local function scanLua(text, bodies, parents)
             local m, sep, name = line:match("^function%s+([%w_]+)([:.])([%w_]+)%(")
             if m and sep == ":" then
                 cur = {}; bodies[m] = bodies[m] or {}; bodies[m][name] = cur
+            else
+                -- a global function an XML <OnLoad function="X"/> names: function QuestFrameGreetingPanel_OnLoad(self) (fix/l9-last)
+                local g = line:match("^function%s+([%w_]+)%(self[,)]")
+                if g then cur = {}; bodies[g] = bodies[g] or {}; bodies[g].OnLoad = cur end
             end
             local mx, args = line:match("^([%w_]+)%s*=%s*CreateFromMixins%(([^)]*)%)")
             if mx then
@@ -81,13 +85,23 @@ local function read(checkout, client)
         end
     end
     p:close()
-    local virtual, named = {}, {}
+    local virtual, named, nested = {}, {}, {}
+    -- a named ScrollFrame inside another frame (ItemTextScrollFrame in ItemTextFrame): only its ScrollChild is recorded
+    local function walkNested(d, depth)
+        for _, c in ipairs(d.children or {}) do
+            if c.type == "ScrollFrame" and c.name and not c.name:find("$", 1, true) and not c.virtual and c.scrollChildName then
+                nested[c.name] = nested[c.name] or { t = "ScrollFrame", s = c.scrollChildName }
+            end
+            if depth < 8 then walkNested(c, depth + 1) end
+        end
+    end
     for _, text in ipairs(xml) do
         for _, item in ipairs(X.items(X.parse(text))) do
             local d = item.def
             if item.kind == "widget" and d.name and not d.name:find("$", 1, true) then
                 if d.virtual then virtual[d.name] = virtual[d.name] or d else named[d.name] = named[d.name] or d end
             end
+            if item.kind == "widget" then walkNested(d, 0) end
         end
     end
     local function fieldsOf(mixin, into, seen)
@@ -101,11 +115,16 @@ local function read(checkout, client)
         if depth > MAXDEPTH then return end
         for n in tostring(d.inherits or ""):gmatch("[^,%s]+") do if virtual[n] then collect(virtual[n], acc, depth + 1) end end
         for _, m in ipairs(d.mixin or {}) do acc.mixins[#acc.mixins + 1] = m end
+        for _, sc in ipairs(d.scripts or {}) do
+            if sc.handler == "OnLoad" and sc.func and sc.func ~= "" then acc.mixins[#acc.mixins + 1] = sc.func end
+        end
         for _, kv in ipairs(d.keyValues or {}) do
             local v = kv[2]
             if kv[3] == "number" then v = tonumber(v) elseif kv[3] == "boolean" then v = v == "true" end
             if v ~= nil and not kv[4] and type(v) ~= "string" then acc.kv[kv[1]] = v end
         end
+        -- <ScrollChild><Frame name="X"/></ScrollChild>: the frame GetScrollChild answers (fix/l9-last)
+        if d.scrollChildName and not acc.scroll then acc.scroll = d.scrollChildName end
         for _, c in ipairs(d.children or {}) do
             if c.parentKey and not c.parentArray then
                 acc.kids[c.parentKey] = acc.kids[c.parentKey] or {}
@@ -123,7 +142,8 @@ local function read(checkout, client)
         if depth < MAXDEPTH then for k, l in pairs(acc.kids) do n.c[k] = node(l, depth + 1) end end
         if next(n.f) == nil then n.f = nil end
         if next(n.c) == nil then n.c = nil end
-        if not n.f and not n.c then return n.t end -- a bare child is its type
+        n.s = acc.scroll
+        if not n.f and not n.c and not n.s then return n.t end -- a bare child is its type
         return n
     end
     local census = jns.Json.Decode(readAll(here .. "/tools/clients/" .. client .. ".json") or "{}")
@@ -138,6 +158,7 @@ local function read(checkout, client)
                 n.p = d.parent
             end
             if type(n) == "table" then out[name] = n end
+        elseif nested[name] then out[name] = nested[name]
         end
     end
     return out
