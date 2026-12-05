@@ -1,0 +1,19 @@
+{
+"build": "1.15.9",
+"client": "era",
+"format": 1,
+"maps": {
+"1415": {
+"instance": 0,
+"mapType": 2,
+"name": "Eastern Kingdoms",
+"parent": 947,
+"rect": [
+4000,
+5000,
+20000,
+16000
+]
+}
+}
+}

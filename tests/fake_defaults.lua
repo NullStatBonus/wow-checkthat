@@ -287,7 +287,8 @@ return function(env)
     d.GetAddOnInfo = d["C_AddOns.GetAddOnInfo"]
     d["C_AddOns.DoesAddOnExist"] = function(n) return find(n) ~= nil end
     d["C_AddOns.GetAddOnEnableState"] = function(n) if find(type(n) == "string" and n or nil) or find(n) then return 2 end; return 0 end
-    d.GetAddOnEnableState = function(a, b) return d["C_AddOns.GetAddOnEnableState"](type(a) == "string" and a or b) end
+    -- The older global takes (character, addon); with one argument it is the addon (wiki: API GetAddOnEnableState).
+    d.GetAddOnEnableState = function(a, b) if b ~= nil then return d["C_AddOns.GetAddOnEnableState"](b) end; return d["C_AddOns.GetAddOnEnableState"](a) end
     d["C_AddOns.IsAddOnLoadOnDemand"] = function() return false end
     d["C_AddOns.EnableAddOn"] = function() end
     d["C_AddOns.DisableAddOn"] = function() end
@@ -397,8 +398,10 @@ return function(env)
         if type(tbl) == "table" then
             return setting(variable, name, default, function() return tbl[key] end, function(v) tbl[key] = v end, vtype)
         end
+        -- the older form: (category, name, variable, variableType, defaultValue) arrives as variable = name, key = variable,
+        -- tbl = variableType, vtype = defaultValue
         local box = {}
-        return setting(key, variable, name, function() return box.v end, function(v) box.v = v end, tbl)
+        return setting(key, variable, vtype, function() return box.v end, function(v) box.v = v end, tbl)
     end
     d["Settings.RegisterProxySetting"] = function(cat, variable, vtype, name, default, getter, setter)
         return setting(variable, name, default, getter or function() end, setter or function() end, vtype)

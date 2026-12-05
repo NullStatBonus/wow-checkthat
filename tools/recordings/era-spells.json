@@ -1,0 +1,11 @@
+{
+"build": "1.15.9",
+"client": "era",
+"format": 1,
+"spells": {
+"133": {
+"icon": 135812,
+"name": "Fireball"
+}
+}
+}
