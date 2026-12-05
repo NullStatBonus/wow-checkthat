@@ -431,6 +431,8 @@ return function(env)
         -- installed and already loading or loaded, so they answer true; any other name is not installed: false, "MISSING".
         d["C_AddOns.LoadAddOn"] = function(n)
             if find(n) then return true end
+            -- level 9 (#400): the runner loads a load-on-demand folder beside the addon; without it nothing else is installed
+            if env.loadOnDemand then return env.loadOnDemand(n) end
             return false, "MISSING"
         end
         d.LoadAddOn = d["C_AddOns.LoadAddOn"]

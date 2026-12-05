@@ -56,12 +56,32 @@ end
 
 return function(st, returns)
     local installed = {}
-    local function stub(path) return st.generated and st.generated[path] and not (st.installedFrom and st.installedFrom[path]) end
+    local function current(path)
+        local ns, member = path:match("^([^.]+)%.(.+)$")
+        if ns then local t = rawget(_G, ns); return type(t) == "table" and rawget(t, member) or nil end
+        return rawget(_G, path)
+    end
+    -- Still the stub H.applySurface made (st.generated holds it): a model, a mock or a later level's answer replaced it otherwise.
+    local function stub(path)
+        local g = st.generated and st.generated[path]
+        return g ~= nil and g ~= true and current(path) == g and not (st.installedFrom and st.installedFrom[path])
+    end
     local function answer(path, values, n)
         return function(...)
             local on = st.onDefault
             if on then on(path, ...) end
             return unpack(values, 1, n)
+        end
+    end
+    -- The hand answers first: a typed default then finds the name answered.
+    for path, fn in pairs(HAND) do
+        if stub(path) then
+            put(path, function(...)
+                local on = st.onDefault
+                if on then on(path, ...) end
+                return fn(...)
+            end)
+            installed[#installed + 1] = path
         end
     end
     for path, spec in pairs(returns or {}) do
@@ -72,16 +92,6 @@ return function(st, returns)
                 if values[i] ~= nil then any = true end
             end
             if any and put(path, answer(path, values, #spec)) then installed[#installed + 1] = path end
-        end
-    end
-    for path, fn in pairs(HAND) do
-        if stub(path) then
-            put(path, function(...)
-                local on = st.onDefault
-                if on then on(path, ...) end
-                return fn(...)
-            end)
-            installed[#installed + 1] = path
         end
     end
     table.sort(installed)

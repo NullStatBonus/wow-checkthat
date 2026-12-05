@@ -1658,11 +1658,11 @@ end
     _G.max, _G.min, _G.floor = math.max, math.min, math.floor
     if opts.widgets then H.level7(st, opts) end -- before the surface, which drops what the client lacks
     if surface then H.applySurface(st, surface) end
-    if opts.addons then H.addons(opts.addons) end
+    local claimedByAddons = opts.addons and H.addons(opts.addons) or {}
     if st.level8 and surface then -- offline level 8: default answers and Blizzard's Lua helpers (#370, #371)
         st.installed = H.level8(st, { client = surface.client, st = st, addons = opts.addons, events = opts.events, profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs),
-            qualityColors = surface.qualityColors, level9 = st.level9 })
+            qualityColors = surface.qualityColors, level9 = st.level9, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand })
         st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
     end
     if opts.taint then H.taint(st) end
@@ -2348,9 +2348,15 @@ H.FRAME_STEP = 1 / 32
 -- and Forever 1.60.1): keys ignore case (TITLE, title, x-ctprobe), Interface and SavedVariables read nil though the TOC has them,
 -- a key with no TOC line reads nil, and an addon not installed answers one nil without an error. Any other addon is not loaded.
 function H.addons(list)
-    local byName = {}
+    local byName, claimed = {}, {}
     for _, a in ipairs(list) do byName[a.name:lower()] = a end
-    local function find(n) return type(n) == "string" and byName[n:lower()] or nil end
+    local function find(n)
+        if type(n) ~= "string" then return nil end
+        if not byName[n:lower()] then -- the list grows when a load-on-demand addon loads (level 9, #400)
+            for _, a in ipairs(list) do byName[a.name:lower()] = a end
+        end
+        return byName[n:lower()]
+    end
     local function meta()
         return function(n, field)
             local a = find(n)
@@ -2368,11 +2374,12 @@ function H.addons(list)
     end
     local ca = rawget(_G, "C_AddOns")
     if type(ca) == "table" then
-        if ca.GetAddOnMetadata then ca.GetAddOnMetadata = meta() end
-        if ca.IsAddOnLoaded then ca.IsAddOnLoaded = loaded end
+        if ca.GetAddOnMetadata then ca.GetAddOnMetadata = meta(); claimed[#claimed + 1] = "C_AddOns.GetAddOnMetadata" end
+        if ca.IsAddOnLoaded then ca.IsAddOnLoaded = loaded; claimed[#claimed + 1] = "C_AddOns.IsAddOnLoaded" end
     end
-    if rawget(_G, "GetAddOnMetadata") then rawset(_G, "GetAddOnMetadata", meta()) end
-    if rawget(_G, "IsAddOnLoaded") then rawset(_G, "IsAddOnLoaded", loaded) end
+    if rawget(_G, "GetAddOnMetadata") then rawset(_G, "GetAddOnMetadata", meta()); claimed[#claimed + 1] = "GetAddOnMetadata" end
+    if rawget(_G, "IsAddOnLoaded") then rawset(_G, "IsAddOnLoaded", loaded); claimed[#claimed + 1] = "IsAddOnLoaded" end
+    return claimed -- the paths now answered here, so no later default replaces them
 end
 
 -- Offline level 8 (#374): builds a frame from its templates as the game does: each template's inherited templates first, then
@@ -2615,6 +2622,7 @@ end
 function H.level8(st, env)
     local installed = {}
     st.installedFrom = {} -- path -> the file that installed it, or "census" (the coverage report, #394)
+    for _, p in ipairs(env.claimed or {}) do st.installedFrom[p] = "addons" end -- level 7's answers: no typed default replaces them
     local function put(path, value, from)
         local ns, member = path:match("^([^%.]+)%.(.+)$")
         if ns then

@@ -624,6 +624,8 @@ function Runner.run(spec, opts)
     -- Level 7: the addons C_AddOns answers for. The addon is loading from its first file and loaded once its files and saved
     -- variables are in, as its ADDON_LOADED fires; CheckThat is loaded before the addon, after it ("late", once its own
     -- ADDON_LOADED fires) or not installed ("missing"). An offline block's fake CheckThat counts as loaded before the addon.
+    local lodLoad -- level 9 (#400): loads a load-on-demand sibling addon on LoadAddOn; set after loadDeps
+    local curList, lodSeen -- the list the current client answers for, and the lower-case names of the load-on-demand addons loaded
     local function addonList()
         local list = { { name = name, fields = H.tocFields(tocPath) or {}, state = function() return true, cur.addonDone == true end } }
         if opts.checkThat ~= "missing" and name:lower() ~= "checkthat" then
@@ -636,12 +638,13 @@ function Runner.run(spec, opts)
         for _, d in ipairs(deps) do -- level 8: a dependency is loaded before the addon
             list[#list + 1] = { name = d.name, fields = H.tocFields(d.toc) or {}, state = function() return true, d.done == true end }
         end
+        curList, lodSeen = list, {} -- a reload unloads the load-on-demand addons
         return list
     end
     local madeClients = {} -- the fake clients of every load, for the templates no data knows (#391)
     local function client()
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
-            clock = timed and { start = clockStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil,
+            clock = timed and { start = clockStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
             addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm })
         interface = select(4, _G.GetBuildInfo())
         madeClients[#madeClients + 1] = st
@@ -1072,8 +1075,9 @@ function Runner.run(spec, opts)
     local chunks, loadErr, warnings
     -- Level 8 (#368): each dependency found as a sibling folder, its own dependencies first; CheckThat (the run decides) and
     -- Blizzard's addons are left out. A required one that is missing fails the load; an optional one is skipped.
-    local function loadDeps(tocOpts)
-        local list, seen = {}, { [name:lower()] = true }
+    local function loadDeps(tocOpts, startToc, seen)
+        local list = {}
+        seen = seen or { [name:lower()] = true }
         local function visit(toc)
             for _, d in ipairs(H.tocDeps(toc, surface.client)) do
                 local lower = d.name:lower()
@@ -1102,9 +1106,67 @@ function Runner.run(spec, opts)
                 end
             end
         end
-        local err = visit(tocPath)
+        local err = visit(startToc or tocPath)
         if err then return nil, err end
         return list
+    end
+
+    -- Level 9 (#400): C_AddOns.LoadAddOn of a folder beside the addon whose TOC says "## LoadOnDemand: 1" compiles and runs it as
+    -- a dependency is (its own dependencies first, saved variables empty), then fires its ADDON_LOADED. Answers loaded, reason
+    -- (wiki: API C_AddOns.LoadAddOn: "MISSING", "NOT_DEMAND_LOADED", "CORRUPT", "DEP_MISSING"). Called only for a name the
+    -- run's addon list does not hold, so a second call, or a call from the addon being loaded, never gets here.
+    lodLoad = function(n)
+        if type(n) ~= "string" or n == "" or n:find("[/\\]") or n:sub(1, 1) == "." or not surface or not curList then return false, "MISSING" end
+        local function warn(w)
+            for _, x in ipairs(runWarnings) do if x == w then return end end
+            runWarnings[#runWarnings + 1] = w
+        end
+        local root = folder:match("^(.*)[/\\][^/\\]+$") or ".."
+        local ldeps
+        -- Reads the folder as the runner: addon code runs with io hidden, so it is back for this (a hook's call already has it).
+        local function prepare()
+            local dfolder = root .. "/" .. n
+            local dtoc = H.pickToc(dfolder, n, surface.client)
+            if not dtoc then return "MISSING" end
+            if tostring((H.tocFields(dtoc) or {}).loadondemand) ~= "1" then return "NOT_DEMAND_LOADED" end
+            local seen = { [name:lower()] = true, [n:lower()] = true }
+            for _, a in ipairs(curList) do seen[a.name:lower()] = true end
+            local tocOpts = { client = surface.client, root = root, warnings = runWarnings, xml = true }
+            local derr, cerr, chunks
+            ldeps, derr = loadDeps(tocOpts, dtoc, seen)
+            if not ldeps then return "DEP_MISSING", derr end
+            chunks, cerr = compileToc(Lua51, H, dtoc, tocOpts)
+            if not chunks then return "CORRUPT", cerr end
+            H.addonRoots[(dfolder:gsub("^%./", ""))] = dfolder:match("[^/\\]+$")
+            local meta = H.tocMeta(dtoc) or { savedVariables = {} }
+            ldeps[#ldeps + 1] = { name = n, chunks = chunks, toc = dtoc, saved = meta.savedVariables }
+            for _, d in ipairs(ldeps) do d.fields = H.tocFields(d.toc) or {} end
+        end
+        local hid = not lent
+        if hid then cur.unhide() end
+        local pok, reason, why = pcall(prepare)
+        if hid then cur.unhide = hideGlobals(hidden) end
+        if not pok then warn(("the load-on-demand addon %s does not load: %s"):format(n, tostring(reason))); return false, "CORRUPT" end
+        if reason then
+            if why then warn(("the load-on-demand addon %s does not load: %s"):format(n, tostring(why))) end
+            return false, reason
+        end
+        for _, d in ipairs(ldeps) do
+            d.done = false
+            curList[#curList + 1] = { name = d.name, fields = d.fields, state = function() return true, d.done == true end }
+        end
+        lodSeen[n:lower()] = true
+        for _, d in ipairs(ldeps) do
+            for _, sv in ipairs(d.saved) do rawset(_G, sv, nil) end
+            local rok, rerr = runChunks(d.chunks, d.name, {})
+            if not rok then warn(("the load-on-demand addon %s raised %s"):format(d.name, tostring(rerr))) end
+            d.done = true
+            if lifecycle then
+                local fn, ferr = fire("ADDON_LOADED", d.name, false)
+                if not fn then warn(("ADDON_LOADED handler threw %s"):format(tostring(ferr))) end
+            end
+        end
+        return true
     end
     reloadNow = function(mocks, counts, character)
         for _, ev in ipairs({ { "PLAYER_LEAVING_WORLD" }, { "ADDONS_UNLOADING", false }, { "PLAYER_LOGOUT" } }) do -- measured order

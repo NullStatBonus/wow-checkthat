@@ -268,7 +268,7 @@ What `tests/harness.lua`, `tests/fake_typed.lua`, `tests/fake_blizzard.lua` and 
   - A `<Font name="X" virtual="true">` in addon XML makes the global font object X, as Blizzard's FontStyles.xml fonts do. Level 9 only; unmeasured in an addon.
   - A parent that is no table (a function an addon passed) ends the `IsVisible` walk. Crash fix, no level.
 - **Offline fake client, level 9 idle character answers (`tests/fake_defaults.lua`).** All unmeasured and chosen (the census has no return for them); the wiki gives the shape. Level 8 keeps its stubs.
-  - `C_AddOns.LoadAddOn`/`LoadAddOn`: `true` for an addon in the run's list (it is already loading or loaded), else `false, "MISSING"`. Blizzard load-on-demand addons are not in the list.
+  - `C_AddOns.LoadAddOn`/`LoadAddOn`: `true` for an addon in the run's list (it is already loading or loaded). A folder beside the addon whose TOC says `## LoadOnDemand: 1` is loaded as a dependency is (its dependencies first, its `ADDON_LOADED` fired, then listed as loaded) and answers `true`; a folder without it answers `false, "NOT_DEMAND_LOADED"`, a compile error `false, "CORRUPT"` (and a run warning), any other name `false, "MISSING"`. Wiki: API C_AddOns.LoadAddOn. Blizzard load-on-demand addons are not in the list.
   - `GetSpellCooldown`, `GetActionCooldown`: `0, 0, 1, 1`; `GetItemCooldown`: `0, 0, 1`; `C_Spell.GetSpellCooldown`: `{ startTime = 0, duration = 0, isEnabled = true, modRate = 1 }`. No argument: nothing.
   - `UnitXP`: 0. `UnitXPMax("player")`: level * 1000 (chosen; the real table differs). Other units: 0.
   - Spellbook: `GetNumSpellTabs` 1; `GetSpellTabInfo(1)` is `"General", icon, 0, 0`; `GetSpellBookItemInfo` and `GetSpellBookItemName` answer nothing.
