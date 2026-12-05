@@ -862,7 +862,7 @@ test("level 4: a run that fails before load puts the global table back", functio
 end)
 
 test("level 5: the client's real surface, picked by the TOC's interface", function()
-    allOk(run({ toc = CLOCK, level = 5, steps = { c("typo", nil, { true, "70576" }), c("has", { "GetItemInfo" }, { "function" }) } }))
+    allOk(run({ toc = CLOCK, level = 5, steps = { c("typo", nil, { true, "71313" }), c("has", { "GetItemInfo" }, { "function" }) } }))
     allOk(run({ toc = CLOCK, level = 4, steps = { c("typo", nil, { false, "63000" }) } }))
     local r = run({ toc = HIDDEN_TOC, level = 5, steps = {} })
     T.ok(r.ok); T.eq(r.interface, 16001)
