@@ -304,18 +304,25 @@ test("level 8: the census's measured answers, CVar defaults, fonts and quality c
 end)
 
 -- #373
-test("level 8: harvested maps and spells from the addon's recordings folder answer C_Map and C_Spell", function()
+test("level 8: an addon's recordings folder adds harvested maps and spells to the bundled ones", function()
     local d = ok(8, function()
-        local kids = C_Map.GetMapChildrenInfo(1415)
-        return C_Map.GetMapInfo(1426).name, #kids, C_Map.GetMapInfo(1453), C_Spell.GetSpellName(133), C_Spell.GetSpellTexture(133),
-            C_Spell.GetSpellName(134)
+        local kids = {}
+        for _, c in ipairs(C_Map.GetMapChildrenInfo(1415)) do kids[c.mapID] = true end
+        return C_Map.GetMapInfo(99999).name, kids[99999] == true, C_Map.GetMapInfo(1453).name, C_Spell.GetSpellName(9999999), C_Spell.GetSpellName(133)
     end, FOREVER, { recordings = "tests/fixtures/Level8/recordings" })
-    T.eq(d, "returned [Dun Morogh, 1, nil, Fireball, 135812, nil]", "the harvested tree replaces the built-in one")
+    T.eq(d, "returned [CT Test Map, true, Stormwind City, CT Test Spell, Fireball]")
 end)
 
-test("level 8: without harvested data the built-in map tree answers and a spell answers nothing, on both clients", function()
-    T.eq(ok(8, function() return C_Map.GetMapInfo(1453).name, C_Spell.GetSpellName(133) end, FOREVER), "returned [Stormwind City, nil]")
-    T.eq(ok(8, function() return C_Map.GetMapInfo(C_Map.GetBestMapForUnit("player")).name end), "returned [Stormwind City]")
+test("level 8: the bundled harvest answers maps and spells on both clients", function()
+    T.eq(ok(8, function() return C_Map.GetMapInfo(1453).name, C_Spell.GetSpellName(133), C_Spell.GetSpellName(999999999) end, FOREVER),
+        "returned [Stormwind City, Fireball, nil]")
+    T.eq(ok(8, function() return C_Map.GetMapInfo(C_Map.GetBestMapForUnit("player")).name, (GetSpellInfo(133)) end), "returned [Stormwind City, Fireball]")
+end)
+
+test("level 8: without harvested data the built-in map tree answers and a spell answers nothing", function()
+    local d = dofile("tests/fake_defaults.lua")({ st = {}, client = "era" })
+    T.eq(d["C_Map.GetMapInfo"](1453).name, "Stormwind City")
+    T.eq(d["C_Spell.GetSpellName"](133), nil)
 end)
 
 finish()

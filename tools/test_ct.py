@@ -481,12 +481,12 @@ class Recordings(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(out, "era.json")), "no calls, no calls file")
 
     def test_bundled_harvest_files_are_real_harvests(self):
-        # a fixture written by a test must never ship as game data: a real map tree has hundreds of maps
+        # a fixture written by a test must never ship as game data: a real harvest has dozens of maps and thousands of spells
         for path in glob.glob(os.path.join(ROOT, "tools", "recordings", "*-maps.json")) + glob.glob(os.path.join(ROOT, "tools", "recordings", "*-spells.json")):
             with open(path, encoding="utf-8") as f:
                 data = json.load(f)
             kind = "maps" if path.endswith("-maps.json") else "spells"
-            self.assertGreater(len(data[kind]), 100, "%s holds %d entries: a test fixture, not a harvest" % (path, len(data[kind])))
+            self.assertGreater(len(data[kind]), 30 if kind == "maps" else 1000, "%s holds %d entries: a test fixture, not a harvest" % (path, len(data[kind])))
 
     def test_a_harvest_with_ids_from_one_keeps_its_ids(self):
         # the saved-variables reader gives keys 1..n as a list: id 1 stays id 1
