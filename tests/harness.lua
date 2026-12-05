@@ -1888,8 +1888,8 @@ function H.recordEmptyCalls(st, prefixes, excludes)
         -- The first file frame above the stub decides: test code is skipped, anything else counts. A tail call (return GetCVar(x))
         -- leaves no frame for its caller in LuaJIT, so a runner frame there means the addon's caller was lost: it counts too.
         local src
-        for level = 3, 12 do -- 1 hear, 2 onEmpty or onDefault, 3 the stub, 4 its caller (level + 1 below)
-            local info = debug.getinfo(level + 1, "S")
+        for level = 3, 12 do -- 1 hear (onEmpty and onDefault tail-call it, leaving no frame), 2 the stub, 3 its caller
+            local info = debug.getinfo(level, "S")
             if not info then break end
             if (info.source or ""):sub(1, 1) == "@" then src = info.source; break end
         end
