@@ -214,12 +214,12 @@ def scan_lua(src, census, found):
         s = args and literal(args[0], strings)
         if s and s in census["scripts"]:
             cat("scripts", set()).add(s)
+    # hooksecurefunc("Name", fn) needs the global to exist, not to answer: a hook target is its own category.
     for m in HOOK.finditer(code):
         args = call_args(code, m.end() - 1)
-        for a in args[:2]:
-            s = literal(a, strings)
-            if s and s in census["functions"]:
-                cat("api", set()).add(s)
+        s = args and literal(args[0], strings)
+        if s and s in census["functions"]:
+            cat("hooks", set()).add(s)
     for feature, rx in LUA_FEATURES.items():
         if rx.search(code):
             cat("lua", set()).add(feature)
