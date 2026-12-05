@@ -1268,7 +1268,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 5, "api": 4, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 7, "ctx": 1}
+CONTRACT = {"doc": 6, "api": 4, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 7, "ctx": 1}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 

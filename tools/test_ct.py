@@ -1957,6 +1957,24 @@ class AgentContract(unittest.TestCase):
     def test_plan_examples_validate(self):
         self.assertEqual(ct.validate(self.plan_from_examples()), [])
 
+    # A reference addon that meets "Test settings never outlive a run", for the contract's test templates.
+    TEST_MODE = """local _, ns = ...
+ns.VERSION_NUMBER = 10203
+local function copy(t) local c = {} for k, v in pairs(t) do c[k] = v end return c end
+function ns.EnterTestMode(_, runId)
+    MyAddonCharDB = MyAddonCharDB or { cfg = {} }
+    local db = MyAddonCharDB
+    if db.testRun == runId then return end -- start again after a reload: keep the copy
+    db.saved, db.testRun = { cfg = copy(db.cfg) }, runId or true
+    db.cfg = { threshold = 2, sound = true }
+end
+function ns.LeaveTestMode()
+    local db = MyAddonCharDB
+    if not (db and db.testRun) then return end -- test settings turned on by hand stay
+    db.cfg, db.saved, db.testRun = db.saved.cfg, nil, nil
+end
+"""
+
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_plan_examples_replay_and_templates_run_in_ct_test(self):
         import yaml
@@ -1969,23 +1987,24 @@ class AgentContract(unittest.TestCase):
         lua = self.blocks("lua")
         bridge = [b for b in lua if "CheckThatBridge.lua" in b]
         tests = [b for b in lua if b.startswith("local ct = ...")]
-        self.assertEqual((len(bridge), len(tests)), (1, 1), "the bridge file and the integration tests")
+        self.assertEqual((len(bridge), len(tests)), (1, 2), "the bridge file, the integration tests and the test-settings tests")
         addon = os.path.join(d, "MyAddon"); os.makedirs(addon)
         for toc, interface in (("MyAddon_Vanilla.toc", 11509), ("MyAddon_Camelot.toc", 16001)):
             with open(os.path.join(addon, toc), "w") as f:
-                f.write("## Interface: %d\n## Title: MyAddon\n## Version: 1.2.3\nCore.lua\nCheckThatBridge.lua\n" % interface)
+                f.write("## Interface: %d\n## Title: MyAddon\n## Version: 1.2.3\n## SavedVariablesPerCharacter: MyAddonCharDB\nCore.lua\nCheckThatBridge.lua\n" % interface)
         with open(os.path.join(addon, "Core.lua"), "w") as f:
-            f.write("local _, ns = ...\nns.VERSION_NUMBER = 10203\nfunction ns.EnterTestMode() ns.test = true end\nfunction ns.LeaveTestMode() ns.test = false end\n")
+            f.write(self.TEST_MODE)
         with open(os.path.join(addon, "CheckThatBridge.lua"), "w") as f: f.write(bridge[0])
         body = tests[0].replace("    -- trigger the behavior that reports a fact, then:\n", '    ctx.ns.Fact("hits", 1)\n')
         self.assertNotEqual(body, tests[0], "the fact test still has its placeholder line")
         tdir = os.path.join(d, "tests"); os.makedirs(tdir)
         with open(os.path.join(tdir, "test_checkthat.lua"), "w") as f: f.write(body)
+        with open(os.path.join(tdir, "test_testsettings.lua"), "w") as f: f.write(tests[1])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
             code = ct.main(["test", addon, "--tests", tdir])
         self.assertEqual(code, 0, buf.getvalue())
-        self.assertGreaterEqual(len(re.findall(r"^ok\s", buf.getvalue(), re.M)), 2 * 5, buf.getvalue())
+        self.assertGreaterEqual(len(re.findall(r"^ok\s", buf.getvalue(), re.M)), 2 * (5 + 7), buf.getvalue())
 
 
 class NamedTools(unittest.TestCase):
