@@ -25,6 +25,13 @@ end
 local HAND = {
     -- The key ring is gone from clients that have the function: no slots.
     GetKeyRingSize = function() return 0 end,
+    -- An idle character (#396): the backpack's 16 slots (wiki: Backpack) and no other bag equipped. Unmeasured, chosen.
+    ["C_Container.GetContainerNumSlots"] = function(bag) return bag == 0 and 16 or 0 end,
+    ["C_Container.GetContainerNumFreeSlots"] = function(bag) return bag == 0 and 16 or 0, 0 end,
+    GetContainerNumSlots = function(bag) return bag == 0 and 16 or 0 end,
+    GetContainerNumFreeSlots = function(bag) return bag == 0 and 16 or 0, 0 end,
+    -- No skill lines: an undocumented count on Era (#396). Unmeasured, chosen.
+    GetNumSkillLines = function() return 0 end,
     -- A table of class tokens to localized names, from the census strings (LOCALIZED_CLASS_NAMES_MALE or _FEMALE); nil without them.
     LocalizedClassList = function(female)
         local names = rawget(_G, female and "LOCALIZED_CLASS_NAMES_FEMALE" or "LOCALIZED_CLASS_NAMES_MALE")
