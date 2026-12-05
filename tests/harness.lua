@@ -753,6 +753,8 @@ local function sharedMeta(frames, kind)
     local allowed = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower and frames.surface.widgetsByLower[kind:lower()]
     local index = setmetatable({}, { __index = function(t, k)
         if type(k) ~= "string" then return nil end
+        local w9 = frames.l9 and frames.widgets9 and frames.widgets9[key] -- level 9 (feat/l9-helpers): DropdownButton:SetupMenu and its mixin
+        if w9 and w9[k] then return w9[k] end
         if allowed and not allowed[k] and not UNIVERSAL8[k] and not (frames.l9 and key == "scrollingmessageframe" and FONTABLE9[k]) then return nil end
         local fn = function(self, ...)
             local real = (type(self) == "table" and rawget(self, "lines") and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k] or member(frames, k)
@@ -2665,6 +2667,7 @@ function H.level8(st, env)
                 for k, v in pairs(members) do rawset(f, k, v); installed[#installed + 1] = fname .. "." .. k; st.installedFrom[fname .. "." .. k] = "fake_blizzard.lua" end
             end
         end
+        st.frames.widgets9 = env.widgets9
         if env.templates9 and st.frames.templates8 then st.frames.templates8 = setmetatable(env.templates9, { __index = st.frames.templates8 }) end
     end
     -- Level 9 (#385): documented functions nothing above answers get their typed default (tests/fake_typed.lua).

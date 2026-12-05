@@ -1600,6 +1600,344 @@ return function(env)
             spell:SetSpellID(spellID)
             return spell
         end
+
+        ------------------------------------------------------------ Blizzard Lua helpers (feat/l9-helpers)
+        -- Small ports of the helpers addons call most. Nothing is drawn: a frame method this block calls is skipped when the frame lacks it.
+        -- getglobal, setglobal: Blizzard_Deprecated/Shared/Deprecated_12_1_0.lua (_G[var] and _G[var] = val; the wiki lists both as Lua 5.0 era aliases).
+        defs.getglobal = function(var) return _G[var] end
+        defs.setglobal = function(var, value) _G[var] = value end
+
+        -- FauxScrollFrame_*: Blizzard_SharedXML/SecureScrollTemplates.lua (era and forever, deprecated). The child frames are looked up as the
+        -- source does, by the frame's name (FooScrollBar, FooScrollChildFrame, FooScrollBarScrollUpButton); a missing child is skipped.
+        local function fauxChildren(frame)
+            local name = call(frame, "GetName")
+            local bar = (name and _G[name .. "ScrollBar"]) or (type(frame) == "table" and rawget(frame, "ScrollBar")) or nil
+            local barName = call(bar, "GetName")
+            return bar, name and _G[name .. "ScrollChildFrame"] or nil,
+                barName and _G[barName .. "ScrollUpButton"] or nil, barName and _G[barName .. "ScrollDownButton"] or nil
+        end
+        defs.FauxScrollFrame_GetChildFrames = fauxChildren
+        defs.FauxScrollFrame_Update = function(frame, numItems, numToDisplay, buttonHeight, button, smallWidth, bigWidth, highlightFrame,
+                smallHighlightWidth, bigHighlightWidth, alwaysShowScrollBar)
+            local bar, child, up, down = fauxChildren(frame)
+            local showScrollBar
+            if numItems > numToDisplay or alwaysShowScrollBar then
+                call(frame, "Show"); showScrollBar = 1
+            else
+                call(bar, "SetValue", 0); call(frame, "Hide")
+            end
+            if call(frame, "IsShown") == true then
+                local frameHeight, childHeight = 0, 0
+                if numItems > 0 then
+                    frameHeight = math.max((numItems - numToDisplay) * buttonHeight, 0)
+                    childHeight = numItems * buttonHeight
+                    call(child, "Show")
+                else
+                    call(child, "Hide")
+                end
+                call(bar, "SetMinMaxValues", 0, math.max((numItems - numToDisplay) * buttonHeight, 0))
+                call(bar, "SetValueStep", buttonHeight)
+                call(bar, "SetStepsPerPage", numToDisplay - 1)
+                call(child, "SetHeight", childHeight)
+                local value = call(bar, "GetValue")
+                if type(value) ~= "number" then value = 0 end
+                call(up, value == 0 and "Disable" or "Enable")
+                call(down, (value - frameHeight) == 0 and "Disable" or "Enable")
+                if highlightFrame then call(highlightFrame, "SetWidth", smallHighlightWidth) end
+                if button then for i = 1, numToDisplay do call(_G[button .. i], "SetWidth", smallWidth) end end
+            else
+                if highlightFrame then call(highlightFrame, "SetWidth", bigHighlightWidth) end
+                if button then for i = 1, numToDisplay do call(_G[button .. i], "SetWidth", bigWidth) end end
+            end
+            return showScrollBar
+        end
+        defs.FauxScrollFrame_OnVerticalScroll = function(self, value, itemHeight, updateFunction)
+            call((fauxChildren(self)), "SetValue", value)
+            self.offset = math.floor((value / itemHeight) + 0.5)
+            if updateFunction then updateFunction(self) end
+        end
+        defs.FauxScrollFrame_GetOffset = function(frame) return frame.offset or 0 end
+        defs.FauxScrollFrame_SetOffset = function(frame, offset) frame.offset = offset end
+
+        -- MouseIsOver (era): region:IsMouseOver(top, bottom, left, right). The mouse is never over a region offline, so an unmodeled
+        -- IsMouseOver answers false (unmeasured, chosen).
+        defs.MouseIsOver = function(region, topOffset, bottomOffset, leftOffset, rightOffset)
+            return call(region, "IsMouseOver", topOffset, bottomOffset, leftOffset, rightOffset) == true
+        end
+        -- CloseSpecialWindows: Blizzard_UIParentPanelManager/Shared/UIParentPanelManager.lua (hides each shown frame named in UISpecialFrames).
+        defs.CloseSpecialWindows = function()
+            local found
+            for _, value in pairs(_G.UISpecialFrames or {}) do
+                local frame = _G[value]
+                if frame and call(frame, "IsShown") == true then call(frame, "Hide"); found = 1 end
+            end
+            return found
+        end
+        -- ChatEdit_InsertLink = ChatFrameUtil.InsertLink (Blizzard_DeprecatedChatInfo/Deprecated_ChatFrame.lua): no text or no active
+        -- chat edit box answers false; an idle character has none.
+        defs.ChatEdit_InsertLink = function(text)
+            if not text then return false end
+            local getActive = _G.ChatEdit_GetActiveWindow
+            local active = type(getActive) == "function" and getActive() or nil
+            if type(active) == "table" and type(active.Insert) == "function" then active:Insert(text); return true end
+            return false
+        end
+
+        -- UIDropDownMenu_*: Blizzard_SharedXML/Mainline/UIDropDownMenu.lua (Initialize, CreateInfo, AddButton, SetText, GetText, SetWidth,
+        -- SetSelectedValue, GetSelectedValue, EnableDropDown, DisableDropDown) in a no-draw form. The buttons AddButton adds are recorded in
+        -- the list frame.dropDownButtons[level] of the menu being initialized (unmeasured, chosen: the game fills DropDownList<level>).
+        local DD_PADDING = 25 -- UIDROPDOWNMENU_DEFAULT_WIDTH_PADDING
+        local function ddChild(frame, key)
+            local name = call(frame, "GetName")
+            return (name and _G[name .. key]) or (type(frame) == "table" and rawget(frame, key)) or nil
+        end
+        local function ddRefresh(frame, useValue)
+            for _, info in ipairs((frame.dropDownButtons or {})[1] or {}) do
+                if (frame.selectedValue ~= nil and info.value == frame.selectedValue) or (frame.selectedID and info.ctIndex == frame.selectedID) then
+                    defs.UIDropDownMenu_SetText(frame, useValue and info.value or info.text)
+                    return
+                end
+            end
+        end
+        defs.UIDropDownMenu_CreateInfo = function() return {} end
+        defs.UIDropDownMenu_Initialize = function(frame, initFunction, displayMode, level, menuList)
+            frame.menuList = menuList
+            frame.displayMode = displayMode
+            frame.dropDownButtons = {}
+            _G.UIDROPDOWNMENU_INIT_MENU = frame
+            if initFunction then
+                frame.initialize = initFunction
+                initFunction(frame, level, frame.menuList)
+            end
+        end
+        defs.UIDropDownMenu_AddButton = function(info, level)
+            level = level or 1
+            local menu = _G.UIDROPDOWNMENU_INIT_MENU
+            if type(menu) ~= "table" then return end
+            menu.dropDownButtons = menu.dropDownButtons or {}
+            local list = menu.dropDownButtons[level] or {}
+            menu.dropDownButtons[level] = list
+            local copy = {}
+            for k, v in pairs(info or {}) do copy[k] = v end
+            copy.ctIndex = #list + 1
+            list[#list + 1] = copy
+        end
+        defs.UIDropDownMenu_SetText = function(frame, text)
+            local child = ddChild(frame, "Text")
+            if child then call(child, "SetText", text) else frame.dropDownText = text end
+        end
+        defs.UIDropDownMenu_GetText = function(frame)
+            local child = ddChild(frame, "Text")
+            if child then return call(child, "GetText") end
+            return frame.dropDownText
+        end
+        defs.UIDropDownMenu_SetWidth = function(frame, width, padding)
+            call(ddChild(frame, "Middle"), "SetWidth", width)
+            call(frame, "SetWidth", width + (padding or DD_PADDING * 2))
+            call(ddChild(frame, "Text"), "SetWidth", padding and width or width - DD_PADDING)
+            frame.noResize = 1
+        end
+        defs.UIDropDownMenu_SetSelectedValue = function(frame, value, useValue)
+            frame.selectedName, frame.selectedID, frame.selectedValue = nil, nil, value
+            ddRefresh(frame, useValue)
+        end
+        defs.UIDropDownMenu_SetSelectedID = function(frame, id, useValue)
+            frame.selectedID, frame.selectedName, frame.selectedValue = id, nil, nil
+            ddRefresh(frame, useValue)
+        end
+        defs.UIDropDownMenu_GetSelectedValue = function(frame) return frame.selectedValue end
+        local function ddEnabled(frame, enabled)
+            frame.dropDownEnabled = enabled
+            call(ddChild(frame, "Button"), enabled and "Enable" or "Disable")
+        end
+        defs.UIDropDownMenu_EnableDropDown = function(frame) ddEnabled(frame, true) end
+        defs.UIDropDownMenu_DisableDropDown = function(frame) ddEnabled(frame, false) end
+
+        -- AuraUtil: Blizzard_FrameXMLUtil/AuraUtil.lua (live; era reads C_UnitAuras the same way). UnpackAuraData, FindAura,
+        -- FindAuraByName and ForEachAura over C_UnitAuras: an idle character has no auras, so a loop never calls back.
+        local function provider(name)
+            local c = _G.C_UnitAuras
+            local fn = type(c) == "table" and c[name]
+            return type(fn) == "function" and fn or nil
+        end
+        local function unpackAura(a)
+            if not a then return nil end
+            return a.name, a.icon, a.applications, a.dispelName, a.duration, a.expirationTime, a.sourceUnit, a.isStealable,
+                a.nameplateShowPersonal, a.spellId, a.canApplyAura, a.isBossAura, a.isFromPlayerOrPlayerPet, a.nameplateShowAll,
+                a.timeMod, unpack(a.points or {})
+        end
+        local function auraAt(unit, index, filter)
+            local get = provider("GetAuraDataByIndex")
+            local a = get and get(unit, index, filter)
+            return type(a) == "table" and a or nil
+        end
+        defs["AuraUtil.UnpackAuraData"] = unpackAura
+        defs["AuraUtil.FindAura"] = function(predicate, unit, filter, arg1, arg2, arg3)
+            local index = 1
+            while true do
+                local packed = { unpackAura(auraAt(unit, index, filter)) }
+                if packed[1] == nil then return nil end
+                if predicate(arg1, arg2, arg3, unpack(packed)) then return unpack(packed) end
+                index = index + 1
+            end
+        end
+        defs["AuraUtil.FindAuraByName"] = function(auraName, unit, filter)
+            local get = provider("GetAuraDataBySpellName")
+            local a = get and get(unit, auraName, filter)
+            return unpackAura(type(a) == "table" and a or nil)
+        end
+        defs["AuraUtil.ForEachAura"] = function(unit, filter, batchSize, func, usePackedAura)
+            if batchSize and batchSize <= 0 then return end
+            local slots, bySlot = provider("GetAuraSlots"), provider("GetAuraDataBySlot")
+            if slots and bySlot then
+                local token
+                repeat
+                    local out = { slots(unit, filter, batchSize, token) }
+                    token = out[1]
+                    for i = 2, #out do
+                        local a = bySlot(unit, out[i])
+                        if type(a) == "table" then
+                            local done
+                            if usePackedAura then done = func(a) else done = func(unpackAura(a)) end
+                            if done then return end
+                        end
+                    end
+                until token == nil
+                return
+            end
+            local index = 1 -- a client with no slot API: walk the aura indexes (unmeasured, chosen)
+            while true do
+                local a = auraAt(unit, index, filter)
+                if not a then return end
+                local done
+                if usePackedAura then done = func(a) else done = func(unpackAura(a)) end
+                if done then return end
+                index = index + 1
+            end
+        end
+        defs["AuraUtil.CreateFilterString"] = function(...) return table.concat({ ... }, "|") end
+
+        -- ItemLocation and ItemLocationMixin: Blizzard_ObjectAPI/Classic/ItemLocation.lua (era) and Mainline/ItemLocation.lua (forever), same
+        -- code. IsValid asks C_Item.DoesItemExist, so an idle character's slots are not valid.
+        local ILM = {}
+        function ILM:Clear() self.bagID, self.slotIndex, self.equipmentSlotIndex = nil, nil, nil end
+        function ILM:SetBagAndSlot(bagID, slotIndex) self:Clear(); self.bagID = bagID; self.slotIndex = slotIndex end
+        function ILM:GetBagAndSlot() return self.bagID, self.slotIndex end
+        function ILM:SetEquipmentSlot(equipmentSlotIndex) self:Clear(); self.equipmentSlotIndex = equipmentSlotIndex end
+        function ILM:GetEquipmentSlot() return self.equipmentSlotIndex end
+        function ILM:IsEquipmentSlot() return self.equipmentSlotIndex ~= nil end
+        function ILM:IsBagAndSlot() return self.bagID ~= nil and self.slotIndex ~= nil end
+        function ILM:HasAnyLocation() return self:IsEquipmentSlot() or self:IsBagAndSlot() end
+        function ILM:IsValid()
+            local c = _G.C_Item
+            local exists = type(c) == "table" and c.DoesItemExist
+            if type(exists) == "function" then return exists(self) end
+        end
+        function ILM:IsEqualToBagAndSlot(otherBagID, otherSlotIndex)
+            local bagID, slotIndex = self:GetBagAndSlot()
+            if bagID and slotIndex then return bagID == otherBagID and slotIndex == otherSlotIndex end
+            return false
+        end
+        function ILM:IsEqualToEquipmentSlot(other)
+            local slot = self:GetEquipmentSlot()
+            if slot then return slot == other end
+            return false
+        end
+        function ILM:IsEqualTo(other)
+            if other then
+                local bagID, slotIndex = self:GetBagAndSlot()
+                if bagID and slotIndex then
+                    local otherBag, otherSlot = other:GetBagAndSlot()
+                    return bagID == otherBag and slotIndex == otherSlot
+                end
+                local slot = self:GetEquipmentSlot()
+                if slot then return slot == other:GetEquipmentSlot() end
+                return not other:HasAnyLocation()
+            end
+            return false
+        end
+        defs.ItemLocationMixin = ILM
+        defs["ItemLocation.CreateEmpty"] = function() return fromMixins(ILM) end
+        defs["ItemLocation.CreateFromBagAndSlot"] = function(_, bagID, slotIndex)
+            local l = fromMixins(ILM); l:SetBagAndSlot(bagID, slotIndex); return l
+        end
+        defs["ItemLocation.CreateFromEquipmentSlot"] = function(_, slot)
+            local l = fromMixins(ILM); l:SetEquipmentSlot(slot); return l
+        end
+        defs["ItemLocation.ApplyLocationToTooltip"] = function(_, location, tooltip)
+            if location:IsEquipmentSlot() then call(tooltip, "SetInventoryItem", "player", location:GetEquipmentSlot())
+            elseif location:IsBagAndSlot() then call(tooltip, "SetBagItem", location:GetBagAndSlot()) end
+        end
+
+        -- MinimalSliderWithSteppersMixin: Blizzard_SharedXML/Shared/Slider/MinimalSlider.lua. Init(value, min, max, steps, formatters),
+        -- SetValue, GetValue, SetEnabled and the OnValueChanged callback, without the Slider, Back and Forward frames: the value
+        -- lives on the mixin and is also set on self.Slider when the frame has one. Callbacks go through CallbackRegistryMixin when
+        -- the frame has loaded it, and otherwise through RegisterCallback and TriggerEvent kept here.
+        local MSM = {}
+        function MSM:RegisterCallback(event, fn, owner)
+            self.ctCallbacks = self.ctCallbacks or {}
+            local list = self.ctCallbacks[event] or {}
+            self.ctCallbacks[event] = list
+            list[#list + 1] = { fn = fn, owner = owner }
+            return owner
+        end
+        function MSM:TriggerEvent(event, ...)
+            for _, c in ipairs((self.ctCallbacks or {})[event] or {}) do
+                if c.owner ~= nil then c.fn(c.owner, ...) else c.fn(...) end
+            end
+        end
+        function MSM:Init(value, minValue, maxValue, steps, formatters)
+            self.minValue, self.maxValue, self.valueStep, self.value = minValue, maxValue, (maxValue - minValue) / steps, value
+            self.formatters = formatters
+            call(self.Slider, "SetMinMaxValues", minValue, maxValue)
+            call(self.Slider, "SetValueStep", self.valueStep)
+            call(self.Slider, "SetValue", value)
+        end
+        function MSM:SetValue(value)
+            if value == self.value then return end
+            self.value = value
+            call(self.Slider, "SetValue", value)
+            self:TriggerEvent("OnValueChanged", value)
+        end
+        function MSM:GetValue() return self.value end
+        function MSM:GetMinMaxValues() return self.minValue, self.maxValue end
+        function MSM:SetEnabled(enabled) self.ctEnabled = enabled end
+        function MSM:IsEnabled() return self.ctEnabled ~= false end
+        defs.MinimalSliderWithSteppersMixin = MSM
+        defs.CreateMinimalSliderFormatter = function(labelType, value)
+            if value == nil then return function(v) return v end end
+            if type(value) == "function" then return value end
+            return function() return value end
+        end
+
+        -- MenuVariants: Blizzard_Menu/MenuVariants.lua. The shared constants and the sound kits; the menu mixin getters ask game specific
+        -- code (the file errors "Requires implementation in game specific version"), so they answer an empty mixin offline.
+        defs["MenuVariants.DisabledHighlightOpacity"] = 0.4
+        defs["MenuVariants.GearButtonTexture"] = [[Interface\WorldMap\GEAR_64GREY]]
+        defs["MenuVariants.CancelButtonTexture"] = [[Interface\Buttons\UI-GroupLoot-Pass-Up]]
+        defs["MenuVariants.GetDefaultMenuMixin"] = function() return {} end
+        defs["MenuVariants.GetDefaultContextMenuMixin"] = function() return {} end
+
+        -- DropdownButton:SetupMenu(generator): Blizzard_Menu/DropdownButton.lua. The generator runs through Menu.PopulateDescription with a
+        -- root description from MenuUtil.CreateRootMenuDescription at once when the dropdown is shown, and at GenerateMenu otherwise.
+        local DB = {}
+        function DB:GenerateMenu()
+            if not self.menuGenerator then return end
+            local root = defs["MenuUtil.CreateRootMenuDescription"](self.menuMixin)
+            populate(self.menuGenerator, self, root)
+            self.menuDescription = root
+        end
+        function DB:SetupMenu(generator)
+            assert(type(generator) == "function", "DropdownButtonMixin:SetupMenu(generator): argument is not a function.")
+            self.menuGenerator = generator
+            if call(self, "IsShown") == true then self:GenerateMenu() end
+        end
+        function DB:GetMenuDescription() return self.menuDescription end
+        function DB:HasElements() return self.menuDescription and #self.menuDescription.elements > 0 or false end
+        function DB:ClearMenuState() self.menuDescription, self.menuGenerator = nil, nil end
+        function DB:IsMenuOpen() return false end
+        env.widgets9 = { dropdownbutton = DB }
+
         -- The names this block sets: a census answer for one of them (nothing, as the stub gave) does not replace it (H.level8).
         env.level9Names = {}
         for k, v in pairs(defs) do if before9[k] ~= v then env.level9Names[k] = true end end
