@@ -762,9 +762,9 @@ function Runner.run(spec, opts)
             local function runDeps()
                 for _, d in ipairs(deps) do d.done = false end
                 for _, d in ipairs(deps) do
+                    for _, n in ipairs(d.saved) do rawset(_G, n, nil) end -- empty before its files run, so their defaults stay (as the addon's own)
                     local dok, derr = runChunks(d.chunks, d.name, {})
                     if not dok then return false, ("the dependency %s raised %s"):format(d.name, derr) end
-                    for _, n in ipairs(d.saved) do rawset(_G, n, nil) end
                     d.done = true -- loaded once its ADDON_LOADED fires, as the addon itself (level 7)
                     if lifecycle then
                         local n, ferr = fire("ADDON_LOADED", d.name, false)
