@@ -38,9 +38,26 @@ local SINCE = 9
 -- A tag a file declares virtual or intrinsic (<ContainedAlertFrame virtual="true">) is a widget for this tool.
 local NOT_WIDGET = { Anchor = true, Anchors = true, Size = true, Frames = true, Layers = true, Layer = true, Scripts = true, KeyValues = true,
     KeyValue = true, Animations = true, Include = true, Script = true, Ui = true, UI = true }
+local STANDARD = {} -- the widget types the XML reader knows without the source (tests/fake_xml.lua)
+for w in pairs(X.WIDGETS) do STANDARD[w] = true end
+local INTRINSIC = {} -- an intrinsic's name -> the tag it derives from
 local function addCustomTags(text)
+    for tag, name in text:gmatch('<(%w+)%s+name="([%w_]+)"[^>]-intrinsic="true"') do if NOT_WIDGET[tag] == nil and name ~= tag and not STANDARD[name] then INTRINSIC[name] = tag end end
     for tag in text:gmatch('<([%w_]+)[^>]-virtual="true"') do if not NOT_WIDGET[tag] then X.WIDGETS[tag] = true end end
     for tag in text:gmatch('<([%w_]+)[^>]-intrinsic="true"') do if not NOT_WIDGET[tag] then X.WIDGETS[tag] = true end end
+    -- An intrinsic is named by its name attribute, not its tag (<Button name="DropDownToggleButton" intrinsic="true">), and
+    -- is a widget type derived from that tag (Blizzard_SharedXML/DropDownToggleButton.xml); a child of that type is a widget (#408).
+    for name in text:gmatch('<[%w_]+[^>]-name="([%w_]+)"[^>]-intrinsic="true"') do if not NOT_WIDGET[name] then X.WIDGETS[name] = true end end
+    for name in text:gmatch('<[%w_]+[^>]-intrinsic="true"[^>]-name="([%w_]+)"') do if not NOT_WIDGET[name] then X.WIDGETS[name] = true end end
+end
+
+-- A frame of an intrinsic type is made as the widget type it derives from (an EventEditBox is an EditBox, a DropDownToggleButton
+-- a Button), so it has that type's methods; the intrinsic's own name stays in "intrinsicType".
+local function baseTypes(def)
+    local base = INTRINSIC[def.type]
+    while base and INTRINSIC[base] do base = INTRINSIC[base] end
+    if base then def.intrinsicType, def.type = def.type, base end
+    for _, c in ipairs(def.children or {}) do baseTypes(c) end
 end
 
 local function names(def, into)
@@ -73,7 +90,7 @@ local function read(checkout, client, previous)
     for _, text in ipairs(files) do
         for _, item in ipairs(X.items(X.parse(text))) do
             local d = item.def
-            if item.kind == "widget" and d.virtual and d.name and all[d.name] == nil then all[d.name] = strip(d) end
+            if item.kind == "widget" and d.virtual and d.name and all[d.name] == nil then all[d.name] = strip(d); baseTypes(d) end
         end
     end
     -- the census's names and what they inherit
@@ -89,7 +106,16 @@ local function read(checkout, client, previous)
     local out = {}
     for n, d in pairs(previous or {}) do out[n] = d end
     for n in pairs(want) do
-        if all[n] and out[n] == nil then all[n].since = SINCE; out[n] = all[n] end
+        if all[n] and (out[n] == nil or out[n].since) then all[n].since = SINCE; out[n] = all[n] end
+    end
+    -- A template level 8 already holds keeps its entry; where the source now has children it lacks (an intrinsic child such as
+    -- DropDownToggleButton), the new definition goes under "v9", which only level 9 reads (tests/harness.lua).
+    for n, d in pairs(out) do
+        if not d.since and all[n] then
+            local old = d.v9; d.v9 = nil
+            local a, b = jns.Json.Encode(d), jns.Json.Encode(all[n])
+            if a ~= b then all[n].since = nil; d.v9 = all[n] else d.v9 = old and nil end
+        end
     end
     return out
 end

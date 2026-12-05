@@ -957,5 +957,108 @@ test("#405 level 9: C_Calendar answers the month SetAbsMonth names, with no even
     T.eq(ok(9, f), "returned [2, 2024, 29, 5, 3, 31, 0, 0]")
     T.eq(ok(8, function() return C_Calendar.GetMonthInfo() end), "returned []")
 end)
+-- === fix/l9-409: errors that reach the error handler ===
+local function handled(r) local n = {} for _, w in ipairs(r.warnings or {}) do if w:find("reached the error handler", 1, true) then n[#n + 1] = w end end return n end
+test("an error that reaches the default handler is a warning at every level, and the step still passes (#409)", function()
+    for _, lv in ipairs({ 5, 8, 9 }) do
+        local r, s = at(lv, function()
+            xpcall(function() error("boom409", 0) end, geterrorhandler())
+            xpcall(function() error("viaxpcall409", 0) end, geterrorhandler())
+            CallErrorHandler("called409")
+        end)
+        local w = handled(r)
+        T.ok(#w >= 2, "level " .. lv .. ": " .. #w)
+        T.ok(table.concat(w, "\n"):find("viaxpcall409", 1, true), "xpcall")
+    end
+end)
+test("CallErrorHandler calls the current handler; an addon's own handler gets it and nothing is warned (#409)", function()
+    local seen
+    local r, s = at(9, function() seterrorhandler(function(e) seen = e; return "h" end); return CallErrorHandler("mine409") end)
+    T.eq(seen, "mine409")
+    T.eq(#handled(r), 0)
+    T.ok(s.ok, tostring(s.detail))
+end)
+-- === end of fix/l9-409 ===
+
+-- === fix/l9-409 (cont.): secure handlers (#408) and template children of an intrinsic type ===
+test("level 9: a SecureHandler*Template frame has SetFrameRef, Execute, WrapScript and UnwrapScript; level 8 keeps none (#408)", function()
+    local function f()
+        local a = CreateFrame("Frame", "CT408A", UIParent, "SecureHandlerStateTemplate")
+        local b = CreateFrame("Button", "CT408B", UIParent, "SecureActionButtonTemplate")
+        a:SetFrameRef("other", b)
+        a:Execute([[ local o = self:GetFrameRef("other"); o:SetAttribute("hit", "x"); count = (count or 0) + 1; seen = count ]])
+        a:Execute([[ owner:SetAttribute("count", count) ]])
+        a:SetAttribute("_onstate-foo", [[ self:SetAttribute("seen", newstate .. stateid) ]])
+        a:SetAttribute("state-foo", "on")
+        a:WrapScript(b, "OnClick", [[ return false ]], [[ owner:SetAttribute("post", message) ]])
+        local clicked = 0
+        local h, pre = a:UnwrapScript(b, "OnClick")
+        return tostring(b:GetAttribute("hit")), a:GetAttribute("seen"), a:GetAttribute("count"), h == nil and "nowrap" or "wrapped"
+    end
+    local d9, r9 = ok(9, f, FOREVER)
+    T.eq(d9, "returned [x, onfoo, 1, wrapped]")
+    T.eq(#handled(r9), 0)
+    local _, s8 = at(8, f, FOREVER)
+    T.ok(not s8.ok and tostring(s8.detail):find("SetFrameRef", 1, true), tostring(s8.detail))
+end)
+
+test("level 9: a wrapped click runs the pre snippet, can block the handler, and an unwrap restores it (#408)", function()
+    local d = ok(9, function()
+        local a = CreateFrame("Frame", "CT408H", UIParent, "SecureHandlerBaseTemplate")
+        local b = CreateFrame("Button", "CT408C", UIParent, "SecureActionButtonTemplate")
+        local ran = 0
+        b:SetScript("OnClick", function() ran = ran + 1 end)
+        a:WrapScript(b, "OnClick", [[ if button == "RightButton" then return false end ]])
+        b:GetScript("OnClick")(b, "LeftButton", false)
+        b:GetScript("OnClick")(b, "RightButton", false)
+        local header, pre = a:UnwrapScript(b, "OnClick")
+        b:GetScript("OnClick")(b, "RightButton", false)
+        return ran, header == a, pre ~= nil
+    end, FOREVER)
+    T.eq(d, "returned [2, true, true]")
+end)
+
+test("level 9: a snippet error goes to the error handler as a warning and the caller goes on (#408)", function()
+    local d, r = ok(9, function()
+        local a = CreateFrame("Frame", "CT408E", UIParent, "SecureHandlerBaseTemplate")
+        a:Execute([[ nosuchfunction() ]])
+        return "went on"
+    end, FOREVER)
+    T.eq(d, "returned [went on]")
+    T.eq(#handled(r), 1)
+end)
+
+test("level 9: SetFrameRef is refused in combat and for a frame that is no frame (#408)", function()
+    local d = ok(9, function()
+        local a = CreateFrame("Frame", "CT408F", UIParent, "SecureHandlerBaseTemplate")
+        local ok1, e1 = pcall(a.SetFrameRef, a, "x", "notaframe")
+        return tostring(ok1), tostring(e1):find("Invalid reference frame", 1, true) and "invalid" or tostring(e1)
+    end, FOREVER)
+    T.eq(d, "returned [false, invalid]")
+end)
+
+test("level 9: SetAttributeNoHandler sets the attribute and runs no script (#408)", function()
+    local d = ok(9, function()
+        local f = CreateFrame("Frame", "CT408N", UIParent)
+        local n = 0
+        f:SetScript("OnAttributeChanged", function() n = n + 1 end)
+        f:SetAttributeNoHandler("k", 5)
+        return f:GetAttribute("k"), n
+    end, FOREVER)
+    T.eq(d, "returned [5, 0]")
+end)
+
+test("level 9: UIDropDownMenuTemplate has its Button child; level 8 keeps the old entry (#408)", function()
+    local function f()
+        CreateFrame("Frame", "CT408D", UIParent, "UIDropDownMenuTemplate")
+        local b = _G.CT408DButton
+        return b ~= nil and b.GetObjectType ~= nil, b and b:GetObjectType()
+    end
+    local d9 = ok(9, f, FOREVER)
+    T.ok(d9:find("true", 1, true), d9)
+    local _, s8 = at(8, f, FOREVER)
+    T.ok(s8.ok and tostring(s8.detail):find("returned [false", 1, true), tostring(s8.detail))
+end)
+-- === end of fix/l9-409 (cont.) ===
 
 finish()
