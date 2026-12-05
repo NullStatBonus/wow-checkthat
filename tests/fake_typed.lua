@@ -66,7 +66,10 @@ local function put(path, fn)
     return true
 end
 
-return function(st, returns, args)
+-- voids, when given, is { path = true } for an undocumented function (tools/clients/undocumented-returns.json) whose idle answer is nothing:
+-- the wiki lists no return, or every return can be nil and the function takes no index or id. It is installed as a function that
+-- answers nothing, so the call counts as answered (defaulted).
+return function(st, returns, args, voids)
     local installed = {}
     local function current(path)
         local ns, member = path:match("^([^.]+)%.(.+)$")
@@ -103,7 +106,8 @@ return function(st, returns, args)
                 values[i] = typed(r[1], r[2], r[3])
                 if values[i] ~= nil then any = true end
             end
-            if any and put(path, answer(path, values, #spec)) then installed[#installed + 1] = path end
+            local void = not any and voids and voids[path]
+            if (any or void) and put(path, answer(path, values, void and 0 or #spec)) then installed[#installed + 1] = path end
         end
     end
     table.sort(installed)

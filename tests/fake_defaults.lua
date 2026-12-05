@@ -564,6 +564,29 @@ return function(env)
 
         -- No guild (wiki: API GetGuildInfo: nil when the unit is in no guild).
         d.GetGuildInfo = function() return nil end
+
+        -- The undocumented globals with a chosen answer (feat/l9-undoc; tools/clients/undocumented-returns.json has the wiki
+        -- signatures). Each is (unmeasured, chosen) where it says so.
+        -- A naked character (unmeasured, chosen): no item in any slot (wiki: API GetInventoryItemLink, GetInventoryItemID,
+        -- GetInventoryItemTexture: nil when the slot is empty), no gold (wiki: API GetMoney: copper), no auras (wiki: API UnitAura:
+        -- nil when no aura is at the index), no quests (wiki: API GetNumQuestLogEntries: numEntries, numQuests), not shapeshifted
+        -- (wiki: API GetShapeshiftForm: 0 when in no form; GetNumShapeshiftForms: 0 without forms).
+        d.GetMoney = function() return 0 end
+        d.GetInventoryItemLink = function() return nil end
+        d.GetInventoryItemID = function() return nil end
+        d.GetInventoryItemTexture = function() return nil end
+        d.UnitAura = function() return nil end
+        d.GetNumQuestLogEntries = function() return 0, 0 end
+        d.GetShapeshiftForm = function() return 0 end
+        d.GetNumShapeshiftForms = function() return 0 end
+        -- A unit that is not a boss or elite (wiki: API UnitClassification: "normal" among worldboss, elite, rare, ...).
+        d.UnitClassification = function(u) if isPlayer(u) then return "normal" end end
+        -- The payload of the last COMBAT_LOG_EVENT_UNFILTERED a test fired (wiki: API CombatLogGetCurrentEventInfo, which the client
+        -- fires the event without arguments for); nothing before one is fired.
+        d.CombatLogGetCurrentEventInfo = function()
+            local p = env.combatLog and env.combatLog()
+            if p then return unpack(p, 1, p.n) end
+        end
     end
 
     return d

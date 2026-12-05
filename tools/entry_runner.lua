@@ -849,6 +849,14 @@ function Runner.run(spec, opts)
         ctx = {
             ns = cur.ns, client = surface and surface.client, level = level,
             fire = function(ev, ...)
+                -- Level 9: the client fires COMBAT_LOG_EVENT_UNFILTERED with no value; the payload is what CombatLogGetCurrentEventInfo
+                -- answers (wiki: API CombatLogGetCurrentEventInfo). ctx.fire keeps its values for that call and gives the handlers none.
+                if ev == "COMBAT_LOG_EVENT_UNFILTERED" and cur.st.level9 then
+                    cur.st.combatLog = { n = select("#", ...), ... }
+                    local n, ferr = asAddon(fire, ev)
+                    if not n then error(("%s handler threw %s"):format(tostring(ev), tostring(ferr)), 2) end
+                    return n
+                end
                 if events then -- level 4 and up: the same check as an event step
                     local p = eventProblem(ev, select("#", ...), "ctx.fire")
                     if p then error(p, 2) end
