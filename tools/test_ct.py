@@ -2796,6 +2796,7 @@ class InstallSkill(unittest.TestCase):
     BUNDLE = ("tools/ct.py", "schema/test-plan.schema.json", "CONTRIBUTING.md",
               "openspec/specs/test-plan-format/spec.md", "CheckThat/Model/Plan.lua", "CheckThat/Model/Json.lua", "CheckThat/Model/Evidence.lua", "CheckThat/UI/Card.lua", "CheckThat/CheckThat_Vanilla.toc", "tools/sv2json.lua", "tools/replay_sv.lua",
               "tools/ct", "tools/ct.cmd", "tools/entry_runner.lua", "tools/addon_test.lua", "tests/harness.lua", "tests/replay.lua", "tests/replay_plan.lua",
+              "tests/fake_xml.lua", "tests/fake_defaults.lua", "tests/fake_blizzard.lua", "tests/fake_encoding.lua", "tools/clients/widget-returns.json", "tools/clients/templates.json",
               "requirements.txt", "tools/ct_tui.py", "requirements-tui.txt", "tools/events/era.json", "tools/events/forever.json", "tools/clients/era.json", "tools/clients/forever.json",
               "tests/manifests/README.md") + tuple("docs/" + n for n in sorted(os.listdir(os.path.join(ROOT, "docs"))) if n.endswith(".md"))
     VERIFY = os.path.join(ROOT, "skills", "ct-verify")

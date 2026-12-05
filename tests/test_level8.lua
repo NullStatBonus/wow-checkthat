@@ -78,6 +78,10 @@ test("level 8: a dependency loads first from its sibling folder, with its ADDON_
     T.eq(ok(8, function(ctx) return ctx.ns.game, ctx.ns.only end, FX .. "L8Child/L8Child_Camelot.toc"), "returned [Camelot, camelot]")
 end)
 
+test("level 8: a dependency keeps the saved-variable default its own file set", function()
+    T.eq(ok(8, function(ctx) return ctx.ns.parent.dbAtAddonLoaded end, FX .. "L8Child/L8Child_Vanilla.toc"), "returned [true]")
+end)
+
 test("level 8: a file the TOC lists and the disk lacks is skipped with a warning", function()
     local _, r = ok(8, function() return true end, FX .. "L8Child/L8Child_Vanilla.toc")
     local found
@@ -141,6 +145,14 @@ test("level 8: the installed addons, addon messages and events have answers", fu
     end, FOREVER), "returned [true, MockAddon, 0, true, 1, hello, true, false, false]")
 end)
 
+test("level 8: the older GetAddOnEnableState(character, addon) reads the addon, not the character", function()
+    -- Neither client in the census has the older global; a client that has it gets this def.
+    local d = dofile("tests/fake_defaults.lua")({ st = {}, client = "era", addons = { { name = "MockAddon", fields = {} } } })
+    T.eq(d.GetAddOnEnableState("Tester", "MockAddon"), 2)
+    T.eq(d.GetAddOnEnableState("MockAddon"), 2)
+    T.eq(d.GetAddOnEnableState("Tester", "Missing"), 0)
+end)
+
 test("level 8: the Settings API keeps a setting in its table and runs the change callback (#361)", function()
     T.eq(ok(8, function()
         local db, changed = {}, nil
@@ -151,8 +163,9 @@ test("level 8: the Settings API keeps a setting in its table and runs the change
         s:SetValue(false)
         Settings.CreateCheckbox(cat, s, "tip"):AddShownPredicate(function() end)
         Settings.RegisterAddOnCategory(cat)
-        return before, db.on, changed, cat:GetName()
-    end, FOREVER), "returned [true, false, false, CT]")
+        local old = Settings.RegisterAddOnSetting(cat, "Show icon", "CT_ICON", "boolean", true) -- the older form
+        return before, db.on, changed, cat:GetName(), old:GetValue()
+    end, FOREVER), "returned [true, false, false, CT, true]")
 end)
 
 test("level 8: C_EncodingUtil round-trips Base64, Deflate and CBOR", function()
