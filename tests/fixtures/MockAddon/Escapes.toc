@@ -1,0 +1,4 @@
+## Interface: 16001
+## Title: Escapes
+## Notes: Fixture: string escapes Lua 5.1 reads as a plain letter (#375), and game calls that answer nothing (#372). Not shipped.
+Escapes.lua
