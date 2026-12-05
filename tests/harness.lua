@@ -441,7 +441,12 @@ local function clampAlpha(a) a = tonumber(a) or 1; if a < 0 then return 0 elseif
 local REAL = {
     GetName = function(self) return rawget(self, "name") end,
     GetParent = function(self) return W[self] and W[self].parent end,
-    SetParent = function(self, p) if type(p) == "string" then p = rawget(_G, p) end; ws(self).parent = p end,
+    SetParent = function(self, p)
+        if type(p) == "string" then p = rawget(_G, p) end
+        ws(self).parent = p
+        local fr = rawget(self, "_frames8")
+        if fr then rawset(fr, "childIndex", nil) end
+    end,
     -- level 7: attribute names are case-insensitive and SetAttribute runs OnAttributeChanged (setAttr, above)
     GetAttribute = function(self, a) return getAttr(self, a) end,
     SetAttribute = function(self, a, v) setAttr(self, a, v) end,
@@ -759,10 +764,26 @@ end
 -- Level 8: the frames whose parent is this one, in the order they were made (GetChildren: frames; GetRegions: textures and
 -- font strings).
 local REGION_KINDS = { texture = true, fontstring = true, line = true, masktexture = true }
+-- Level 9 (#399): a frame answered for a key the data does not hold (guessed) is no child the game has: GetChildren skips it, or a
+-- walk that reads a few keys on every frame (ControlsIn: SearchBox, FilterButton) makes eight children per frame, to any depth.
+H.guessedKeys = setmetatable({}, { __mode = "k" })
+-- The frames of a parent come from an index built once and grown with the frame list (a walk over a large tree scanned the whole list
+-- for every frame); SetParent drops it.
 local function childrenOf(frames, self, regions)
+    local ix = rawget(frames, "childIndex")
+    if not ix then ix = { n = 0, kids = {} }; rawset(frames, "childIndex", ix) end
+    for i = ix.n + 1, #frames do
+        local w = W[frames[i]]
+        if w and w.parent ~= nil then
+            local l = ix.kids[w.parent]
+            if not l then l = {}; ix.kids[w.parent] = l end
+            l[#l + 1] = frames[i]
+        end
+    end
+    ix.n = #frames
     local out = {}
-    for _, f in ipairs(frames) do
-        if W[f] and W[f].parent == self and (REGION_KINDS[tostring(f.kind):lower()] or false) == regions then out[#out + 1] = f end
+    for _, f in ipairs(ix.kids[self] or {}) do
+        if W[f] and not H.guessedKeys[f] and W[f].parent == self and (REGION_KINDS[tostring(f.kind):lower()] or false) == regions then out[#out + 1] = f end
     end
     return unpack(out)
 end
@@ -855,7 +876,6 @@ local FONTABLE9 = { SetFont = true, GetFont = true, SetFontObject = true, GetFon
 -- Level 9: the frames sharedMeta made for a key it only guessed is a child frame (a capitalised name no verb starts). Blizzard's
 -- mixin methods read as such a name too (GameMenuFrame.Layout, WorldMapFrame.Minimize), and the census cannot tell them apart.
 -- hooksecurefunc on one reads it as the method it is (see H.taint).
-H.guessedKeys = setmetatable({}, { __mode = "k" })
 -- Level 9 (#410): a child named ScrollBox is Blizzard's WowScrollBoxList (or WowScrollBox) by parentKey convention, and the census
 -- lost its template: it takes the ScrollBox methods (tests/fake_blizzard.lua) so its values (CalculateEdgeFade) are numbers.
 function H.keyedMixin(key, frame)
@@ -1768,6 +1788,7 @@ function H.stubClient(opts)
             return true
         end
     end
+    st.frames.fields9 = st.frames.l9 and surface and surface.frameFields9 or nil
     st.frames.returns = st.frames.l8 and surface and surface.widgetReturns or nil
     st.frames.templates8 = st.frames.l8 and surface and surface.templates8 or nil
     -- Level 9 (#391): a template carrying "since": 9 (tools/templates_from_source.lua) is answered at level 9 only.
@@ -2254,6 +2275,12 @@ function H.clientSurface(client, root)
     s.widgetsByLower = {}
     for w, list in pairs(m.widgets) do s.widgets[w] = set(list); s.widgetsByLower[w:lower()] = s.widgets[w] end -- CreateFrame("frame") works
     -- Offline level 8 (#374): Blizzard's virtual templates (tools/templates_from_source.lua).
+    -- Offline level 9 (#399): the fields and nested keys of Blizzard's named frames (tools/frame_fields_from_source.lua).
+    local ff = io.open(root .. "/tools/clients/frame-fields.json", "r")
+    if ff then
+        local t = jns.Json.Decode(ff:read("*a")); ff:close()
+        s.frameFields9 = t and t.clients and t.clients[client]
+    end
     local tf = io.open(root .. "/tools/clients/templates.json", "r")
     if tf then
         local t = jns.Json.Decode(tf:read("*a")); tf:close()
@@ -2355,7 +2382,9 @@ function H.applyGameData(st, game, generic)
                 -- Level 9 (#410): the measured kind goes to stubFrame, so the widget type, its typed methods and the tooltip model apply.
                 local fr = stubFrame(st.frames, nil, k, st.frames.l9 and f.kind or nil, nil, true)
                 fr.kind = f.kind -- the measured kind, for GetObjectType and HasScript
+                rawset(t, k, fr) -- before its keys and parent: a child that reads its parent (Level 9) finds this one
                 if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
+                local data9 = st.frames.l9 and st.frames.fields9 and st.frames.fields9[k]
                 for _, ck in ipairs(f.keys or {}) do
                     -- Level 9 (#391): Blizzard names a child by its parent ($parentMoneyFrame, ContainerFrame1MoneyFrame): when the census
                     -- measured that frame, the key is that frame, with its kind and its own keys.
@@ -2367,6 +2396,20 @@ function H.applyGameData(st, game, generic)
                         rawset(fr, ck, child)
                     end
                 end
+                if data9 then H.applyFields9(st.frames, fr, data9) end
+                -- Level 9 (#399): GetParent of a census frame is its XML parent, or else the census frame whose name it starts with
+                -- (ChatFrame2EditBox: $parentEditBox of ChatFrame2).
+                if st.frames.l9 and ws(fr).parent == nil then
+                    local pn = type(data9) == "table" and data9.p or nil
+                    if not pn then
+                        for i = #k - 1, 1, -1 do
+                            local sub = k:sub(1, i)
+                            if type(frames[sub]) == "table" and frames[sub].kind then pn = sub; break end
+                        end
+                    end
+                    local parent = pn and pn ~= k and t[pn]
+                    if type(parent) == "table" then ws(fr).parent = parent end
+                end
                 rawset(t, k, fr)
                 return fr
             end
@@ -2375,6 +2418,42 @@ function H.applyGameData(st, game, generic)
         setmetatable(_G, mt)
     end
     st.frames.scripts = game.scripts
+end
+
+-- Level 9 (#399): a census frame's fields and nested keys from Blizzard's source (tools/frame_fields_from_source.lua). A node is
+-- its widget type or { t, f = fields, c = children }. A field is a number, boolean, string, or { "CreateX" } for the constructor
+-- called with no arguments ("{}": an empty table); Blizzard's OnLoad sets it on self (CharacterFrameSidePaneMixin:OnLoad).
+-- What the census or an earlier step put on the frame stays.
+local function fieldValue9(v)
+    if type(v) ~= "table" then return v end
+    if v[1] == "{}" then return {} end
+    local make = type(v[1]) == "string" and rawget(_G, v[1]) -- rawget: not a census global made on demand
+    if type(make) == "function" then
+        local ok, obj = pcall(make)
+        if ok then return obj end
+    end
+    return {}
+end
+function H.applyFields9(frames, fr, node)
+    if type(node) ~= "table" then return end
+    for k, v in pairs(node.f or {}) do
+        if rawget(fr, k) == nil then rawset(fr, k, fieldValue9(v)) end
+    end
+    for key, sub in pairs(node.c or {}) do
+        local child = rawget(fr, key)
+        local t = type(sub) == "table" and sub.t or sub
+        if child == nil then
+            if t == "Texture" then child = fr:CreateTexture()
+            elseif t == "FontString" then child = fr:CreateFontString()
+            elseif t == "MaskTexture" then child = fr:CreateMaskTexture()
+            else
+                child = stubFrame(frames, nil, nil, t, fr)
+                H.keyedMixin(key, child)
+            end
+            rawset(fr, key, child)
+        end
+        if type(child) == "table" and type(sub) == "table" then H.applyFields9(frames, child, sub) end
+    end
 end
 
 function H.applySurface(st, surface)

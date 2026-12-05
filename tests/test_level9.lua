@@ -1394,4 +1394,77 @@ test("level 8: the GameTooltip widget methods keep answering as stub widgets (fe
     T.eq(ok(8, function() return type(GameTooltip:GetSpell()), type(GameTooltip:SetInventoryItem("player", 1)) end), "returned [table, table]")
 end)
 -- === end of feat/l9-undoc2 ===
+-- === census frames: fields and nested keys from Blizzard's source (fix/l9-399) === #399
+test("fix/l9-399 level 9: SkillsFrame.SkillDetailFrame has the rowPools its OnLoad makes; level 8 has none", function()
+    local function f()
+        local d = SkillsFrame.SkillDetailFrame
+        local n = 0
+        for _ in d.rowPools:EnumerateActiveByTemplate("CharacterFrameSidePaneCategoryTemplate") do n = n + 1 end
+        return type(d.rowPools), n, d.layoutIndex
+    end
+    local detail = ok(9, f, FOREVER)
+    T.ok(detail:find("table, 0", 1, true), detail)
+    T.eq(ok(8, function() return type(SkillsFrame.SkillDetailFrame.rowPools) end, FOREVER), "returned [function]")
+end)
+
+test("fix/l9-399 level 9: a parentKey chain of the XML is real frames and regions of their type", function()
+    T.eq(ok(9, function()
+        local d = SkillsFrame.SkillDetailFrame
+        return d.Content:GetObjectType(), d.Title:GetObjectType(), d.Divider:GetObjectType(), d.Description.ScrollBox:GetObjectType()
+    end, FOREVER), "returned [Frame, FontString, Texture, Frame]")
+end)
+
+test("fix/l9-399: a frame pool collection has CreatePool, HasPool and the by-template calls of Pools.lua", function()
+    T.eq(ok(9, function()
+        local c = CreateFramePoolCollection()
+        c:CreatePool("Frame", UIParent, nil)
+        local n = 0
+        for _ in c:EnumerateActiveByTemplate("NoSuchTemplate") do n = n + 1 end
+        c:ReleaseAllByTemplate("NoSuchTemplate")
+        local f = c:Acquire(nil)
+        return n, c:GetNumActive(), type(f)
+    end), "returned [0, 1, table]")
+end)
+
+test("fix/l9-399 level 9: frame.CloseButton is a key, not a method, and GetChildren leaves out a guessed key", function()
+    T.eq(ok(9, function()
+        local f = SkillsFrame
+        local before = f:GetNumChildren()
+        local cb, sb = f.CloseButton, f.SearchBox
+        return type(cb), type(sb), f:GetNumChildren() == before
+    end, FOREVER), "returned [table, table, true]")
+    T.eq(ok(8, function() return type(SkillsFrame.CloseButton) end, FOREVER), "returned [function]")
+end)
+
+test("fix/l9-399: SetParent moves a frame in GetChildren", function()
+    T.eq(ok(9, function()
+        local a, b = CreateFrame("Frame"), CreateFrame("Frame")
+        local c = CreateFrame("Frame", nil, a)
+        local x = a:GetNumChildren()
+        c:SetParent(b)
+        return x, a:GetNumChildren(), b:GetNumChildren(), select(1, b:GetChildren()) == c
+    end), "returned [1, 0, 1, true]")
+end)
+
+test("fix/l9-399 level 9: GetParent of a census frame is its XML parent or the census frame it is named after", function()
+    T.eq(ok(9, function() return rawequal(ChatFrame2EditBox:GetParent(), ChatFrame2), rawequal(AddFriendFrame:GetParent(), UIParent) end, FOREVER), "returned [true, true]")
+    T.eq(ok(8, function() return ChatFrame2EditBox:GetParent() == nil end, FOREVER), "returned [true]")
+end)
+
+test("fix/l9-399: frame-fields.json keeps format 1, a node is a type or { t, f, c }", function()
+    local f = assert(io.open("tools/clients/frame-fields.json", "r"))
+    local m = dofile("tests/harness.lua") and nil
+    f:close()
+    local jns = {}
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", jns)
+    local fh = assert(io.open("tools/clients/frame-fields.json", "r"))
+    local data = jns.Json.Decode(fh:read("*a")); fh:close()
+    T.eq(data.format, 1)
+    local node = data.clients.forever.SkillsFrame.c.SkillDetailFrame
+    T.eq(type(node), "table")
+    T.eq(node.f.rowPools[1], "CreateFramePoolCollection")
+    T.eq(node.c.Content.f.spacing, 2)
+    T.eq(data.clients.forever.SkillsFrame.c.ScrollBox ~= nil, true)
+end)
+-- === end of census frame fields ===
 finish()
