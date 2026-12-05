@@ -62,6 +62,14 @@ return function(env)
     local mapID = p.mapID or 1453
     local zone = p.zone or "Stormwind City"
     local d = {}
+    -- #373: the harvested map tree replaces the small built-in one; harvested spells give names and icons.
+    local data = env.data or {}
+    local MAPS = MAPS
+    if data.maps and next(data.maps) then
+        MAPS = {}
+        for id, m in pairs(data.maps) do MAPS[id] = { name = m.name, mapType = m.mapType, parentMapID = m.parent or 0, instance = m.instance, rect = m.rect } end
+    end
+    local spells = data.spells or {}
     local function isPlayer(u) return type(u) == "string" and u:lower() == "player" end
 
     -- The character (wiki: API UnitGUID, UnitLevel, UnitExists). Another unit is not there: no target, no group.
@@ -98,6 +106,18 @@ return function(env)
     d.IsResting = function() return true end -- a capital city is a rest area
     d.GetMaxPlayerLevel = function() return 60 end
     d.IsSpellKnown = function() return false end
+    -- Spells (#373): a harvested spell has its name and icon; any other answers nothing, as an id the client lacks does.
+    local function spell(id) return type(id) == "number" and spells[id] or nil end
+    d["C_Spell.GetSpellName"] = function(id) local s = spell(id); return s and s.name end
+    d["C_Spell.GetSpellTexture"] = function(id) local s = spell(id); if s then return s.icon, s.icon end end
+    d["C_Spell.DoesSpellExist"] = function(id) return spell(id) ~= nil end
+    d["C_Spell.GetSpellInfo"] = function(id)
+        local s = spell(id)
+        if s then return { name = s.name, iconID = s.icon, originalIconID = s.icon, castTime = 0, minRange = 0, maxRange = 0, spellID = id } end
+    end
+    -- Era's GetSpellInfo: name, rank, icon, castTime, minRange, maxRange, spellID (wiki: API GetSpellInfo)
+    d.GetSpellInfo = function(id) local s = spell(id); if s then return s.name, nil, s.icon, 0, 0, 0, id end end
+    d.GetSpellTexture = function(id) local s = spell(id); return s and s.icon end
     d.IsPlayerSpell = function() return false end
     d["C_SpellBook.IsSpellKnown"] = function() return false end
     d["C_SpellBook.IsSpellInSpellBook"] = function() return false end

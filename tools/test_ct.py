@@ -455,6 +455,55 @@ class Recordings(unittest.TestCase):
         with open(path, "w") as f: f.write(text or self.SV)
         return d, path
 
+    HARVEST = '''CTProbeDB = {
+["harvest"] = {
+["build"] = { "1.15.9", "70576", "Nov 1 2026", 11509 },
+["maps"] = { [1415] = { ["name"] = "Eastern Kingdoms", ["mapType"] = 2, ["parent"] = 947, ["instance"] = 0, ["rect"] = { 4000, 5000, 20000, 16000 }, ["extra"] = 1 } },
+["spells"] = { [133] = { ["name"] = "Fireball", ["icon"] = 135812 } },
+},
+}
+'''
+
+    def test_a_harvest_becomes_the_maps_and_spells_files(self):
+        # #373: /ctp harvest data, with no recorded calls in the file
+        d, path = self.make(self.HARVEST)
+        out = os.path.join(d, "rec")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(ct.main(["recordings", "--src", path, "-o", out]), 0)
+        with open(os.path.join(out, "era-maps.json")) as f: maps = json.load(f)
+        with open(os.path.join(out, "era-spells.json")) as f: spells = json.load(f)
+        self.assertEqual(maps["maps"]["1415"], {"name": "Eastern Kingdoms", "mapType": 2, "parent": 947, "instance": 0, "rect": [4000, 5000, 20000, 16000]},
+                         "only the fields the fake client reads")
+        self.assertEqual((maps["format"], maps["client"], maps["build"]), (1, "era", "1.15.9"))
+        self.assertEqual(spells["spells"]["133"], {"name": "Fireball", "icon": 135812})
+        self.assertIn("era-maps.json", buf.getvalue())
+        self.assertFalse(os.path.exists(os.path.join(out, "era.json")), "no calls, no calls file")
+
+    def test_bundled_harvest_files_are_real_harvests(self):
+        # a fixture written by a test must never ship as game data: a real map tree has hundreds of maps
+        for path in glob.glob(os.path.join(ROOT, "tools", "recordings", "*-maps.json")) + glob.glob(os.path.join(ROOT, "tools", "recordings", "*-spells.json")):
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            kind = "maps" if path.endswith("-maps.json") else "spells"
+            self.assertGreater(len(data[kind]), 100, "%s holds %d entries: a test fixture, not a harvest" % (path, len(data[kind])))
+
+    def test_a_harvest_with_ids_from_one_keeps_its_ids(self):
+        # the saved-variables reader gives keys 1..n as a list: id 1 stays id 1
+        d, path = self.make('''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },
+["spells"] = { [1] = { ["name"] = "One" }, [2] = { ["name"] = "Two" }, [3] = { ["name"] = "Three" } } } }
+''')
+        client, data, _ = ct.probe_harvest(path)
+        self.assertEqual({k: v["name"] for k, v in data["spells"].items()}, {"1": "One", "2": "Two", "3": "Three"})
+
+    def test_an_installed_copy_needs_o_for_a_harvest(self):
+        d, path = self.make(self.HARVEST)
+        real = os.path.exists
+        with unittest.mock.patch("os.path.exists", lambda p: False if p.endswith(".git") else real(p)), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(ct.main(["recordings", "--src", path]), 2)
+        self.assertIn("installed copy", err.getvalue())
+
     def test_calls_become_a_recording_and_personal_ones_are_left_out(self):
         d, path = self.make()
         client, rec, skipped = ct.probe_recordings(path)
@@ -861,7 +910,7 @@ class AddonTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_ct_test_prints_escape_warnings_and_what_answered_nothing(self):
-        d = self.folder({"Extra.lua": 'local _, ns = ...\nns.p = "a\\Mb"\nns.z = C_Spell.GetSpellName(133)\n',
+        d = self.folder({"Extra.lua": 'local _, ns = ...\nns.p = "a\\Mb"\nns.z = C_Item.GetItemNameByID(6948)\n',
                          "tests/test_extra.lua": 'local ct = ...\nct.test("p", function(ctx) ctx.eq(ctx.ns.p, "aMb", "p") end)\n'})
         for toc in glob.glob(os.path.join(d, "*.toc")):
             with open(toc, "a") as f: f.write("Extra.lua\n")
@@ -869,11 +918,11 @@ class AddonTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("warning: ", out)
         self.assertIn("Lua 5.1 reads \\M", out)
-        self.assertIn('first: C_Spell.GetSpellName(133)', out)
+        self.assertIn('first: C_Item.GetItemNameByID(6948)', out)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             self.assertEqual(ct.main(["recordings", "--suggest", d, "--client", "forever"]), 0)
-        self.assertIn('/ctp record C_Spell.GetSpellName(133)', buf.getvalue())
+        self.assertIn('/ctp record C_Item.GetItemNameByID(6948)', buf.getvalue())
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_test_can_keep_level_7(self):

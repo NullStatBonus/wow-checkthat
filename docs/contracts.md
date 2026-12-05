@@ -218,6 +218,7 @@ What `tests/harness.lua`, `tests/fake_defaults.lua`, `tests/fake_blizzard.lua`, 
 | `C_EncodingUtil`: Base64, hex, Deflate and Zlib (LibDeflate), CBOR, JSON; Gzip answers nil | Wiki and `EncodingUtilDocumentation.lua`. Gzip not modeled. |
 | `C_UIFileAsset.IsKnownFile` and `GetFileIDFromPath`: an addon path is known when the file is on disk; any other game path is known | Chosen. The file ID is a stable hash. |
 | Blizzard's Lua helpers (`CallbackRegistryMixin`, `EventRegistry`, `EventUtil`, pools, `Vector2DMixin`, table helpers, `LinkUtil`, `CreateDataProvider`, `CreateScrollBoxListLinearView`, `CreateFont`, `PanelTemplates_*`, `GameTooltip_*`, `PixelUtil`, `SecondsFormatterMixin`, `CreateAtlasMarkup`, `BreakUpLargeNumbers`, `SecondsToTime`, `Ambiguate`) | Source; each def in `tests/fake_blizzard.lua` names its file. A ScrollBox draws nothing. |
+| Maps and spells from `tools/recordings/<client>-maps.json` and `-spells.json` (CTProbe `/ctp harvest`, #373) replace the built-in map tree and give spell names and icons; without them a spell answers nothing | Measured in game when the files are there; the harvest itself is not yet run for 1.15.9 and 1.60.1. |
 | `WorldMapFrame.pinPools` and `AddonCompartmentFrame.registeredAddons` start as empty tables | Source (`MapCanvasMixin:OnLoad`, `AddonCompartment.lua`). |
 
 ## Pending in-game

@@ -2746,11 +2746,69 @@ def cmd_suggest(a):
     return 0
 
 
+def probe_harvest(sv_path):
+    """(client, {"maps": {...}, "spells": {...}}, build) from the CTProbeDB.harvest that /ctp harvest saved (#373), or None when the file
+    has none. Map and spell ids become string keys; each entry keeps only the fields the fake client reads (names, types, parents,
+    instances, world rectangles, icons): game data that is the same for every player."""
+    db = sv_json(sv_path).get("CTProbeDB")
+    h = isinstance(db, dict) and db.get("harvest")
+    if not isinstance(h, dict):
+        return None
+    build = h.get("build") if isinstance(h.get("build"), list) else []
+    if len(build) < 4 or not isinstance(build[3], (int, float)):
+        raise ValueError("%s has a CTProbeDB.harvest without the build, so the client is unknown" % sv_path)
+    client = "forever" if build[3] >= 16000 else "era"
+    def entries(t, keep):
+        out = {}
+        # keys 1..n read back as a list: its first entry is id 1
+        for k, v in (t or {}).items() if isinstance(t, dict) else enumerate(t or [], 1):
+            if isinstance(v, dict) and str(k).lstrip("-").isdigit():
+                out[str(int(k))] = {f: v[f] for f in keep if f in v}
+        return out
+    data = {"maps": entries(h.get("maps"), ("name", "mapType", "parent", "instance", "rect")),
+            "spells": entries(h.get("spells"), ("name", "icon"))}
+    return client, data, str(build[0])
+
+
+def write_harvest(sv_path, out):
+    """Writes <out>/<client>-maps.json and <client>-spells.json from the CTProbe harvest; returns the paths written."""
+    got = probe_harvest(sv_path)
+    if not got:
+        return []
+    client, data, build = got
+    written = []
+    for kind in ("maps", "spells"):
+        if not data[kind]:
+            continue
+        path = os.path.join(out, "%s-%s.json" % (client, kind))
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump({"format": 1, "client": client, "build": build, kind: data[kind]}, f, indent=0, sort_keys=True); f.write("\n")
+        written.append((path, len(data[kind])))
+    return written
+
+
 def cmd_recordings(a):
     if getattr(a, "suggest", None):
         return cmd_suggest(a)
     if not a.src:
         print("error: recordings needs --src (the CTProbe.lua file) or --suggest FOLDER", file=sys.stderr); return 2
+    harvested = None
+    try:
+        harvested = probe_harvest(a.src)
+    except (OSError, ValueError) as e:
+        print("error: %s" % e, file=sys.stderr); return 2
+    if harvested and not a.contribute:   # #373: game data from /ctp harvest, beside the recorded calls
+        if not a.out and not os.path.exists(os.path.join(ROOT, ".git")):   # an installed copy: an update replaces its folder
+            print("error: these tools are an installed copy, which an update replaces: pass -o with a folder in your addon's repository "
+                  "(for example -o MyAddon/recordings) and name it in the plan's offline.recordings", file=sys.stderr)
+            return 2
+        out = a.out or os.path.join(ROOT, "tools", "recordings")
+        os.makedirs(out, exist_ok=True)
+        for path, n in write_harvest(a.src, out):
+            print("recordings: %d entries -> %s" % (n, path))
+        db = sv_json(a.src).get("CTProbeDB") or {}
+        if not isinstance(db.get("fixtures"), dict):
+            return 0
     if not a.out and not a.contribute and not os.path.exists(os.path.join(ROOT, ".git")):   # an installed copy: an update replaces it, recordings and all
         print("error: these tools are an installed copy, which an update replaces: pass -o with a folder in your addon's repository "
               "(for example -o MyAddon/recordings) and name it in the plan's offline.recordings", file=sys.stderr)

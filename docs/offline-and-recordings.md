@@ -138,6 +138,8 @@ For plans targeting both clients, record and export once on Era and once on Fore
 - **Excluded automatically:** Calls that raised errors, calls with a `nil` argument, calls on `player` or player party members, and personal values (character name, realm, GUID, money outside window scenes). Target an NPC instead of a player. Item links have character level, specialization, and unique ID stripped.
 - **Before sharing recordings:** Avoid personal names in arguments and review the exported JSON.
 
+**Game data (level 8).** CTProbe's `/ctp harvest maps` and `/ctp harvest spells <first> <last>` read the map tree and spell names and icons, and `ct recordings` writes them as `<client>-maps.json` and `<client>-spells.json` beside the recorded calls. At level 8 the fake client answers `C_Map.GetMapInfo`, `GetMapChildrenInfo`, `GetWorldPosFromMapPos`, `C_Spell.GetSpellName`, `GetSpellTexture` and `GetSpellInfo` from them: first the bundled files in `tools/recordings`, then your `offline.recordings` folder. Without them it knows a small map tree around Stormwind City and no spell ([tools/ctprobe/README.md](../tools/ctprobe/README.md)).
+
 For details on bundled recordings and contributing calls back to CheckThat, see [Maintain CheckThat](maintaining.md#bundled-recordings) and [Contribute a call the bundled recordings lack](maintaining.md#contribute-a-call-the-bundled-recordings-lack).
 
 ## Offline block reference

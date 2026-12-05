@@ -72,6 +72,49 @@ test("/ctp record stores the read-only calls, and personal values by type only",
     T.ok(CTProbeDB.fixturesBuild:find("%d+%.%d+%.%d+"), CTProbeDB.fixturesBuild)
 end)
 
+test("/ctp harvest maps walks the map tree and stores names, types, parents and world rectangles; spells run in batches", function()
+    local st = probe({ client = "forever" })
+    local MAPS = { [947] = { name = "Azeroth", mapType = 0, parentMapID = 0 }, [1415] = { name = "Eastern Kingdoms", mapType = 2, parentMapID = 947 } }
+    _G.C_Map = {
+        GetMapInfo = function(id) return MAPS[id] end,
+        GetMapChildrenInfo = function(id) if id == 947 then return { { mapID = 1415 } } end; return {} end,
+        GetWorldPosFromMapPos = function(id, v)
+            if id ~= 1415 then return nil end
+            local x, y = v:GetXY()
+            return 0, { GetXY = function() return 4000 - y * 16000, 5000 - x * 20000 end }
+        end,
+    }
+    _G.C_Spell = { GetSpellName = function(id) if id == 133 then return "Fireball" end end, GetSpellTexture = function() return 135812 end }
+    SlashCmdList.CTPROBE("harvest maps")
+    local h = CTProbeDB.harvest
+    T.same(h.maps[1415], { name = "Eastern Kingdoms", mapType = 2, parent = 947, instance = 0, rect = { 4000, 5000, 20000, 16000 } })
+    T.eq(h.maps[947].rect, nil, "a map with no world position has no rectangle")
+    T.ok(has("harvest: 2 maps"), "the summary line")
+    SlashCmdList.CTPROBE("harvest spells 1 1200")
+    T.eq(h.spellsNext, 501, "the first batch only; the next waits for a timer")
+    st.advance(0.1)
+    T.same(h.spells[133], { name = "Fireball", icon = 135812 })
+    T.eq(h.spellsNext, nil, "done")
+    T.ok(has("spells 1 to 1200 done, 1 found"))
+    T.eq(type(h.build[1]), "string", "the build is kept to tell the client")
+    -- a second scan replaces a spell the client no longer has, and a scan started over another stops the first
+    _G.C_Spell.GetSpellName = function() return nil end
+    SlashCmdList.CTPROBE("harvest spells 100 1300")
+    SlashCmdList.CTPROBE("harvest spells 133 133")
+    st.advance(0.1)
+    T.eq(h.spells[133], nil, "the old Fireball entry is gone")
+    T.ok(has("spells 133 to 133 done"), "the newer scan finished")
+    T.eq(has("spells 100 to 1300 done"), nil, "the older scan stopped")
+end)
+
+test("/ctp harvest drops a harvest of another build", function()
+    probe({ client = "forever", db = { harvest = { build = { "0.0.1", "1", "x", 16001 }, spells = { [133] = { name = "Old" } } } } })
+    _G.C_Spell = { GetSpellName = function() return nil end, GetSpellTexture = function() end }
+    SlashCmdList.CTPROBE("harvest spells 1 1")
+    T.eq(CTProbeDB.harvest.spells[133], nil, "nothing of the other build is kept")
+    T.ok(CTProbeDB.harvest.build[1] ~= "0.0.1")
+end)
+
 test("/ctp tooltip logs the state after each step and what fired", function()
     local st = probe({})
     SlashCmdList.CTPROBE("tooltip")
@@ -706,7 +749,7 @@ end
 
 test("v10: the automatic readings fill CTProbeDB.measure at load and login with plain data", function()
     local _, _, m = probe7()
-    T.eq(m.version, 12)
+    T.eq(m.version, 13)
     T.eq(m.color.GenerateHexColor[1].value, "ffff00cc", "r=1 g=0 b=0.8 a=0.2: alpha is ignored (measured, v11)")
     T.eq(m.button.hidden.ran, true, "Click runs OnClick on a hidden button (measured, v11)")
     T.eq(m.button.visible.ran, true); T.eq(m.button.visible.button, "LeftButton")
