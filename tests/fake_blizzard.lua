@@ -1543,8 +1543,80 @@ return function(env)
             local box = def.children and def.children[1]
             if box and box.parentKey == "ScrollBox" and not box.children then
                 box.children = { { type = "EditBox", parentKey = "EditBox", keyValues = { { "scrollable", "true", "boolean" } } } }
-                env.templates9 = { ScrollingEditBoxTemplate = def }
+                env.templates9 = env.templates9 or {}
+                env.templates9.ScrollingEditBoxTemplate = def
             end
+        end
+
+        ------------------------------------------------------------ ItemButton (fix/l9-idle2)
+        -- Blizzard_ItemButton/Shared/ItemButtonTemplate.xml (forever 1.60.1): the intrinsic <Button name="ItemButton"> makes the
+        -- regions an item button's code reads: icon (Texture parentKey "icon"), Count, Stock, searchOverlay, ItemContextOverlay,
+        -- IconBorder, IconOverlay and IconOverlay2. The census frame type has none of them, so BaganatorRetailBagSlotButtonMixin's
+        -- self.icon:SetAlpha(1) read nil. H.stubFrame applies this template to every frame made with the type "ItemButton".
+        env.templates9 = env.templates9 or {}
+        env.templates9.ItemButton = { name = "ItemButton", type = "Button", children = {
+            { type = "MaskTexture", parentKey = "Mask" },
+            { type = "Texture", name = "$parentIconTexture", parentKey = "icon" },
+            { type = "FontString", name = "$parentCount", parentKey = "Count", hidden = true, inherits = "NumberFontNormal" },
+            { type = "FontString", name = "$parentStock", parentKey = "Stock", hidden = true, inherits = "NumberFontNormalYellow" },
+            { type = "Texture", name = "$parentSearchOverlay", parentKey = "searchOverlay", hidden = true },
+            { type = "Texture", parentKey = "ItemContextOverlay", hidden = true },
+            { type = "Texture", parentKey = "IconBorder", hidden = true },
+            { type = "Texture", parentKey = "IconOverlay", hidden = true },
+            { type = "Texture", parentKey = "IconOverlay2", hidden = true },
+        } }
+
+        ------------------------------------------------------------ ChatFrame hash tables
+        -- Blizzard_ChatFrameBase/Shared/SlashCommandsRegistry.lua makes hash_SlashCmdList, hash_EmoteTokenList and hash_ChatTypeInfoList
+        -- empty; ChatFrameUtil.lua ImportAllListsToHash fills hash_ChatTypeInfoList with the upper-cased text of each SLASH_<key><n>
+        -- of every ChatTypeInfo type and slash command (tag -> key), and ImportEmoteTokensToHash maps the upper-cased EMOTE<i>_CMD<j> to
+        -- EMOTE<i>_TOKEN up to MAXEMOTEINDEX (forever 1.60.1, classic_era 1.15.9). The census has the strings but not these tables; the
+        -- harness calls this after the strings are in (H.level8). OPie reads hash_ChatTypeInfoList at load. The slash commands an
+        -- addon registers later are not added: the game imports them when the chat edit box parses a line.
+        env.after9 = function()
+            local g = _G
+            if rawget(g, "hash_SlashCmdList") == nil then rawset(g, "hash_SlashCmdList", {}) end
+            if rawget(g, "hash_ChatTypeInfoList") == nil then
+                local hash = {}
+                for name, value in pairs(g) do
+                    if type(name) == "string" and type(value) == "string" then
+                        local key = name:match("^SLASH_(.+)%d+$")
+                        if key then hash[value:upper()] = key end
+                    end
+                end
+                rawset(g, "hash_ChatTypeInfoList", hash)
+            end
+            if rawget(g, "hash_EmoteTokenList") == nil then
+                local hash = {}
+                for i = 1, tonumber(rawget(g, "MAXEMOTEINDEX")) or 0 do
+                    local token = rawget(g, "EMOTE" .. i .. "_TOKEN")
+                    local j = 1
+                    local cmd = rawget(g, "EMOTE" .. i .. "_CMD" .. j)
+                    while token and cmd do
+                        hash[cmd:upper()] = token
+                        j = j + 1
+                        cmd = rawget(g, "EMOTE" .. i .. "_CMD" .. j)
+                    end
+                end
+                rawset(g, "hash_EmoteTokenList", hash)
+            end
+        end
+
+        ------------------------------------------------------------ ScrollFrameTemplate
+        -- Blizzard_SharedXML/SecureUIPanelTemplates.lua ScrollFrame_OnLoad and Shared/Scroll/ScrollUtil.lua
+        -- InitScrollFrameWithScrollBar (forever 1.60.1): the template's OnLoad makes the ScrollBar and the frame gets GetPanExtent and
+        -- SetPanExtent (30 at first). Leatrix_Maps calls scrollFrame:SetPanExtent(rowHeight). Nothing is laid out.
+        defs["ScrollUtil.InitScrollFrameWithScrollBar"] = function(scrollFrame, scrollBar)
+            scrollFrame.scrollBar = scrollBar
+            scrollFrame.GetPanExtent = function(self) return self.panExtent end
+            scrollFrame.SetPanExtent = function(self, panExtent) self.panExtent = panExtent end
+            scrollFrame:SetPanExtent(30)
+        end
+        defs.ScrollFrame_OnLoad = function(self)
+            if self.noScrollBar then return end
+            local bar = _G.CreateFrame("EventFrame", nil, self, self.scrollBarTemplate or _G.SCROLL_FRAME_SCROLL_BAR_TEMPLATE)
+            self.ScrollBar = bar
+            _G.ScrollUtil.InitScrollFrameWithScrollBar(self, bar)
         end
 
         ------------------------------------------------------------ BackdropTemplateMixin

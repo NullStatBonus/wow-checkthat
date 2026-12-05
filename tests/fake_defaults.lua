@@ -754,6 +754,41 @@ return function(env)
             local p = env.combatLog and env.combatLog()
             if p then return unpack(p, 1, p.n) end
         end
+
+        -- fix/l9-idle2. No chat channel is joined (wiki: API GetNumDisplayChannels: the count of channels in the list; a count the
+        -- addon loops to, Plumber's "for localID = 1, GetNumDisplayChannels()"). Unmeasured, chosen: 0.
+        d.GetNumDisplayChannels = function() return 0 end
+        -- GetMoneyString(money, separateThousands, checkGoldThreshold, showZeroAsGold, color) of Blizzard_SharedXML/FormattingUtil.lua
+        -- (forever 1.60.1; era 1.15.9 has the first two arguments): the gold, silver and copper parts as texture strings, a part left out
+        -- when it is 0 (copper alone when the money is 0). Colorblind mode is off. An addon gsubs the result (Baganator).
+        local function commas(n)
+            local s = tostring(math.floor(n))
+            local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+            return (out:gsub("^,", ""))
+        end
+        d.GetMoneyString = function(money, separateThousands, checkGoldThreshold, showZeroAsGold, color)
+            if type(money) ~= "number" then return nil end
+            local gold = math.floor(money / 10000)
+            local silver = math.floor((money - gold * 10000) / 100)
+            local copper = money % 100
+            local G = rawget(_G, "GOLD_AMOUNT_TEXTURE") or "%d|TInterface\\MoneyFrame\\UI-GoldIcon:%d:%d:2:0|t"
+            local GS = rawget(_G, "GOLD_AMOUNT_TEXTURE_STRING") or "%s|TInterface\\MoneyFrame\\UI-GoldIcon:%d:%d:2:0|t"
+            local S = rawget(_G, "SILVER_AMOUNT_TEXTURE") or "%d|TInterface\\MoneyFrame\\UI-SilverIcon:%d:%d:2:0|t"
+            local C = rawget(_G, "COPPER_AMOUNT_TEXTURE") or "%d|TInterface\\MoneyFrame\\UI-CopperIcon:%d:%d:2:0|t"
+            local goldString = separateThousands and GS:format(commas(gold), 0, 0) or G:format(gold, 0, 0)
+            local silverString, copperString = S:format(silver, 0, 0), C:format(copper, 0, 0)
+            local wrap = function(s) return color and color.WrapTextInColorCode and color:WrapTextInColorCode(s) or s end
+            if showZeroAsGold and money == 0 then return wrap(goldString) end
+            local constants = rawget(_G, "Constants")
+            local limit = type(constants) == "table" and type(constants.MoneyFormattingConstants) == "table"
+                and constants.MoneyFormattingConstants.GOLD_REWARD_THRESHOLD_TO_HIDE_COPPER
+            if checkGoldThreshold and type(limit) == "number" and gold > limit then copper = 0 end
+            local text, sep = "", ""
+            if gold > 0 then text = goldString; sep = " " end
+            if silver > 0 then text = text .. sep .. silverString; sep = " " end
+            if copper > 0 or text == "" then text = text .. sep .. copperString end
+            return wrap(text)
+        end
     end
 
     return d
