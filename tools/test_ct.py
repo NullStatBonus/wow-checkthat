@@ -3367,6 +3367,18 @@ class Census(unittest.TestCase):
         q = ct.census_rev3({"rev": 3, "qualityColors": [[1, 1, 1, "ffffffff"], [0.12, 1, 0, "ff1eff00"]]})["qualityColors"]
         self.assertEqual(q, {"1": [1, 1, 1, "ffffffff"], "2": [0.12, 1, 0, "ff1eff00"]})
 
+    def test_rev4_objtypes_land_on_the_frame_entry_and_old_records_read_as_before(self):
+        # #393: a frame's metatable type, only where it differs from its kind
+        rec = {"rev": 4, "frames": {"ChatFrame1": "Frame;buttonFrame", "UIParent": "Frame"}, "objTypes": {"ChatFrame1": "ScrollingMessageFrame"}}
+        f = ct.census_rev2(rec, lambda n: False)["frames"]
+        self.assertEqual(f["ChatFrame1"], {"kind": "Frame", "keys": ["buttonFrame"], "objType": "ScrollingMessageFrame"})
+        self.assertEqual(f["UIParent"], {"kind": "Frame"})
+        old = ct.census_rev2(dict(rec, rev=3), lambda n: False)["frames"]
+        self.assertEqual(old["ChatFrame1"], {"kind": "Frame", "keys": ["buttonFrame"]}, "a rev 3 record has no objType")
+        import client_slice
+        g = client_slice.game_data({"rev": 4, "frames": {"ChatFrame1": {"kind": "Frame", "objType": "ScrollingMessageFrame"}}})
+        self.assertEqual(g["frames"]["ChatFrame1"]["objType"], "ScrollingMessageFrame")
+
     def test_diff_compares_rev2_values(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
         def write(name, m):

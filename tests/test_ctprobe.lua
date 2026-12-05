@@ -749,7 +749,7 @@ end
 
 test("v10: the automatic readings fill CTProbeDB.measure at load and login with plain data", function()
     local _, _, m = probe7()
-    T.eq(m.version, 13)
+    T.eq(m.version, 14)
     T.eq(m.color.GenerateHexColor[1].value, "ffff00cc", "r=1 g=0 b=0.8 a=0.2: alpha is ignored (measured, v11)")
     T.eq(m.button.hidden.ran, true, "Click runs OnClick on a hidden button (measured, v11)")
     T.eq(m.button.visible.ran, true); T.eq(m.button.visible.button, "LeftButton")
@@ -764,6 +764,12 @@ test("v10: the automatic readings fill CTProbeDB.measure at load and login with 
     T.eq(m.chat.registered.CHAT_MSG_SAY, true)
     T.ok(m.addons.fileScope and m.addons.addonLoaded and m.addons.login, "IsAddOnLoaded is read at file scope, ADDON_LOADED and PLAYER_LOGIN")
     T.ok(m.addons.unknown, "the answer for an unknown addon")
+    -- #393: one reading per TOC field of CheckThat (the fake answers what it answers; the keys are what a tester gets back), and ChatFrame1's type.
+    for _, key in ipairs({ "Title", "Version", "Author", "Interface", "SavedVariables", "OptionalDeps", "Category", "Group", "IconTexture", "X-Curse-Project-ID" }) do
+        T.ok(m.addons.checkThat[key], "a reading for CheckThat's " .. key)
+    end
+    T.ok(m.addons.checkThatOld, "the older global is read too")
+    T.ok(m.chatFrame and m.chatFrame.objectType and m.chatFrame.setFont, "ChatFrame1's object type and SetFont are read")
     T.eq(m.color.classColors.GenerateHexColor, "function")
     T.eq(m.drivers.combat, "registered")
     T.ok(has("automatic readings done; Click on a hidden button ran OnClick=true"), tostring(has("automatic")))

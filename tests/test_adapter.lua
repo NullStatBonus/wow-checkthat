@@ -256,7 +256,13 @@ test("census rev 2 reads: scalar values, proxy tables, a second level, frames, s
     local child = { [0] = newproxy() }
     local methods = { IsForbidden = function() return false end, GetObjectType = function() return "Button" end, IsProtected = function() return true end }
     H.stub(_G, "CT_TEST_FRAME", setmetatable({ [0] = newproxy(), Icon = child, label = "text" }, { __index = methods }))
-    T.same(A.CensusFrame("CT_TEST_FRAME"), { kind = "Button", protected = true, keys = { "Icon" } }, "frame differs")
+    T.same(A.CensusFrame("CT_TEST_FRAME"), { kind = "Button", objType = "Button", protected = true, keys = { "Icon" } }, "frame differs")
+    -- #393: the type the metatable's GetObjectType names, when the frame's own lookup answers another (a mixin put one on it)
+    local meta = { IsForbidden = function() return false end, GetObjectType = function() return "ScrollingMessageFrame" end }
+    H.stub(_G, "CT_TEST_CHAT", setmetatable({ [0] = newproxy(), GetObjectType = function() return "Frame" end }, { __index = meta }))
+    T.same(A.CensusFrame("CT_TEST_CHAT"), { kind = "Frame", objType = "ScrollingMessageFrame" }, "chat frame differs")
+    H.stub(_G, "CT_TEST_CHAT2", setmetatable({ [0] = newproxy() }, { __index = { GetObjectType = function() error("no") end } }))
+    T.eq(A.CensusFrame("CT_TEST_CHAT2"), nil, "a failing GetObjectType gives no frame")
     H.stub(_G, "CT_TEST_FORBIDDEN", setmetatable({ [0] = newproxy() }, { __index = { IsForbidden = function() return true end,
         GetObjectType = function() error("forbidden") end } }))
     T.same(A.CensusFrame("CT_TEST_FORBIDDEN"), { forbidden = true }, "forbidden differs")

@@ -223,7 +223,7 @@ test("rev 2: the values of number, boolean and upper-case string globals, withou
     local t = fake(full())
     ns.Census.Start(); t.pump()
     local c = t.db.census
-    T.eq(c.rev, 3); T.eq(c.locale, "enUS")
+    T.eq(c.rev, 4); T.eq(c.locale, "enUS")
     T.eq(c.values.WOW_PROJECT_ID, 2); T.eq(c.values.IS_ON, true)
     local s = unpackList(c.strings)
     T.eq(s.ERR_NOPE, "You cannot do that.")
@@ -275,7 +275,7 @@ test("rev 3: the fixed answers, CVar defaults, fonts and quality colours, withou
     t.env.CensusQualityColors = function() return { [3] = { 0, 0.44, 0.87, "ff0070dd" } } end
     ns.Census.Start(); t.pump()
     local c = t.db.census
-    T.eq(c.rev, 3)
+    T.eq(c.rev, 4)
     T.same(asked, ns.Census.RETURNS, "the closed list")
     T.same(c.returns.GetExpansionLevel, { n = 1, 0 })
     T.eq(c.returns.IsBetaBuild[1], false)
@@ -312,6 +312,23 @@ test("rev 2: fields, number keys, a second level, proxies, replaced members and 
     T.eq(c.tables.C_AddOns.LoadAddOn, nil, "and not as the game's")
     T.same(c.proxies, { "SlashCmdList" }); T.eq(c.tables.SlashCmdList.HELP, "function")
     T.eq(c.tables.string.split, "function", "Lua's own tables are read for the members the game adds")
+end)
+
+test("rev 4: a frame's metatable type is kept where it differs from its kind (#393)", function()
+    local w = full()
+    w.frames.ChatFrame1, w.frames.Same = true, true
+    w.globals.ChatFrame1, w.globals.Same = {}, {}
+    w.tables.ChatFrame1, w.tables.Same = {}, {}
+    w.frameInfo.ChatFrame1 = { kind = "Frame", objType = "ScrollingMessageFrame" }
+    w.frameInfo.Same = { kind = "Frame", objType = "Frame" }
+    local t = fake(w)
+    ns.Census.Start(); t.pump()
+    local c = t.db.census
+    T.same(c.objTypes, { ChatFrame1 = "ScrollingMessageFrame" }, "only a differing type; the frame string keeps its rev 3 shape")
+    T.eq(c.frames.ChatFrame1, "Frame")
+    local t2 = fake(full())
+    ns.Census.Start(); t2.pump()
+    T.eq(t2.db.census.objTypes, nil, "no type to add: no key")
 end)
 
 test("rev 2: frames, scripts and templates", function()
