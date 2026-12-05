@@ -480,6 +480,14 @@ class Recordings(unittest.TestCase):
         self.assertIn("era-maps.json", buf.getvalue())
         self.assertFalse(os.path.exists(os.path.join(out, "era.json")), "no calls, no calls file")
 
+    def test_bundled_harvest_files_are_real_harvests(self):
+        # a fixture written by a test must never ship as game data: a real map tree has hundreds of maps
+        for path in glob.glob(os.path.join(ROOT, "tools", "recordings", "*-maps.json")) + glob.glob(os.path.join(ROOT, "tools", "recordings", "*-spells.json")):
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            kind = "maps" if path.endswith("-maps.json") else "spells"
+            self.assertGreater(len(data[kind]), 100, "%s holds %d entries: a test fixture, not a harvest" % (path, len(data[kind])))
+
     def test_a_harvest_with_ids_from_one_keeps_its_ids(self):
         # the saved-variables reader gives keys 1..n as a list: id 1 stays id 1
         d, path = self.make('''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },
@@ -867,6 +875,10 @@ class EmptyCalls(unittest.TestCase):
                                       {"name": "UnitLevel", "count": 1, "args": ["player"]}, {"name": "C_Item.GetItemInfo", "count": 1},
                                       {"name": "GetQuestReward", "count": 1, "args": [1]}])
         self.assertEqual(lines, ['/ctp record GetCVar("minimapZoom")'])
+        lines2, left2 = ct.probe_lines([{"name": "GetSpellInfo", "count": 1, "args": ["Éclair"]}, {"name": "GetX", "count": 1, "args": ['a"b']},
+                                      {"name": "GetY", "count": 1, "args": ["a\\b"]}])
+        self.assertEqual(lines2, ['/ctp record GetSpellInfo("Éclair")'], "text as it is, no JSON escape")
+        self.assertEqual([n for n, _ in left2], ["GetX", "GetY"])
         self.assertEqual([n for n, _ in left], ["PlaySound", "UnitLevel", "C_Item.GetItemInfo", "GetQuestReward"])
 
 

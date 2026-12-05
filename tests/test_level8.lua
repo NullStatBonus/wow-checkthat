@@ -111,6 +111,63 @@ test("H.tocLine reads variables and load conditions for each client", function()
     T.eq(H.tocLine("[name].lua", "era"), "[name].lua", "a bracket that is no directive stays")
 end)
 
+test("level 8: an optional dependency that raises leaves a warning and the addon loads", function()
+    local d, r = ok(8, function(ctx) return ctx.ns.loaded end, FX .. "L8WithBroken/L8WithBroken_Vanilla.toc")
+    T.eq(d, "returned [true]")
+    local found
+    for _, w in ipairs(r.warnings) do if w:find("the dependency L8Broken raised", 1, true) then found = true end end
+    T.ok(found, table.concat(r.warnings, " | "))
+end)
+
+test("level 8: an optional dependency that is missing is still checked when another dependency requires it", function()
+    local r = at(8, function() return true end, FX .. "L8OptThenReq/L8OptThenReq_Vanilla.toc")
+    T.eq(r.ok, false)
+    T.ok(r.steps[1].detail:find("needs the addon L8NotInstalled", 1, true), r.steps[1].detail)
+end)
+
+test("level 8: IsObjectType follows the widget types, and a census type without a method has none", function()
+    T.eq(ok(8, function()
+        local b, cb, t = CreateFrame("Button"), CreateFrame("CheckButton"), CreateFrame("Frame"):CreateTexture()
+        return b:IsObjectType("Frame"), cb:IsObjectType("Button"), t:IsObjectType("Region"), t:IsObjectType("Frame"),
+            CreateFrame("Frame").SetFont == nil, t.GetChildren == nil
+    end), "returned [true, true, true, false, true, true]")
+end)
+
+test("level 8: a method put on a plain frame's type reaches a frame made from a template", function()
+    T.eq(ok(8, function()
+        getmetatable(CreateFrame("Frame")).__index.CTShared = function() return "shared" end
+        local f = CreateFrame("Frame", nil, nil, "BackdropTemplate")
+        return f:CTShared(), type(f.SetBackdrop)
+    end, FOREVER), "returned [shared, function]")
+end)
+
+test("level 8: a getter answers what its setter stored", function()
+    T.eq(ok(8, function()
+        local f = CreateFrame("Frame"); f:SetSize(10, 20)
+        local s = CreateFrame("Slider"); s:SetMinMaxValues(1, 5)
+        local t = f:CreateTexture(); t:SetTexture("abc")
+        local w, h = f:GetSize()
+        local lo, hi = s:GetMinMaxValues()
+        return w, h, f:GetWidth(), lo, hi, t:GetTexture()
+    end), "returned [10, 20, 10, 1, 5, abc]")
+end)
+
+test("level 8: CBOR keeps a named key beside list keys with a hole", function()
+    T.eq(ok(8, function()
+        local t = { 1, 2, 3, 4 }
+        t[2] = nil; t.kind = "record"
+        local back = C_EncodingUtil.DeserializeCBOR(C_EncodingUtil.SerializeCBOR(t))
+        return back.kind, back[1], back[2], back[4]
+    end, FOREVER), "returned [record, 1, nil, 4]")
+end)
+
+test("level 8: an empty census CVar list keeps the built-in defaults", function()
+    local d = dofile("tests/fake_defaults.lua")({ st = {}, client = "forever", cvars = {} })
+    T.eq(d.GetCVar("minimapZoom"), "0")
+    local d2 = dofile("tests/fake_defaults.lua")({ st = {}, client = "forever", cvars = { minimapZoom = "3" } })
+    T.eq(d2.GetCVar("minimapZoom"), "3", "a measured default wins")
+end)
+
 -- #370
 test("level 8: the character, the place and the group have default answers, and level 7 answers nothing", function()
     local function f()
@@ -204,6 +261,20 @@ test("level 8: an addon's XML frames, templates, inline handlers and Script load
     T.eq(d, "returned [from template, 7, mixin, 1, hello from L8XmlFrame, true, 1, true, BAG_UPDATE, true]")
 end)
 
+test("level 8: XML frames get events, a frame's own OnLoad replaces its template's, and inline handlers read as Lua 5.1", function()
+    local d, r = ok(8, function(ctx)
+        ctx.fire("PLAYER_TARGET_CHANGED")
+        return L8XmlEventSeen, L8XmlOwnLoad, L8XmlLoads, rawget(L8XmlOwn, "loadedBy"), L8XmlPath
+    end, FX .. "L8Xml/L8Xml_Vanilla.toc")
+    T.eq(d, "returned [PLAYER_TARGET_CHANGED, own, 1, nil, InterfaceIcons]", "the template's OnLoad ran for L8XmlFrame only")
+    local broken, escape
+    for _, w in ipairs(r.warnings) do
+        if w:find("OnLoad handler does not compile", 1, true) then broken = true end
+        if w:find("Lua 5.1 reads", 1, true) then escape = true end
+    end
+    T.ok(broken and escape, table.concat(r.warnings, " | "))
+end)
+
 test("level 8: a Blizzard template gives its children and mixin values", function()
     T.eq(ok(8, function()
         local s = L8XmlSearch
@@ -240,8 +311,9 @@ test("level 8: harvested maps and spells from the addon's recordings folder answ
     T.eq(d, "returned [Dun Morogh, 1, nil, Fireball, 135812, nil]", "the harvested tree replaces the built-in one")
 end)
 
-test("level 8: without harvested data the built-in map tree answers and a spell answers nothing", function()
+test("level 8: without harvested data the built-in map tree answers and a spell answers nothing, on both clients", function()
     T.eq(ok(8, function() return C_Map.GetMapInfo(1453).name, C_Spell.GetSpellName(133) end, FOREVER), "returned [Stormwind City, nil]")
+    T.eq(ok(8, function() return C_Map.GetMapInfo(C_Map.GetBestMapForUnit("player")).name end), "returned [Stormwind City]")
 end)
 
 finish()

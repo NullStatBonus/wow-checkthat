@@ -152,6 +152,15 @@ test("the run lists the game calls that answered nothing, with counts and the fi
     T.eq(by.IsInGroup.count, 1, "a call from an entry counts")
 end)
 
+test("a call with a number JSON cannot hold keeps no arguments, and the result still encodes (#372)", function()
+    local r, Json = Runner.run({ toc = "tests/fixtures/MockAddon/Escapes.toc", level = 7, steps = { { call = { addon = "MockAddon", entry = "inf" } } } })
+    local seen
+    for _, e in ipairs(r.emptyCalls) do if e.name == "GetNumGroupMembers" then seen = e end end
+    T.ok(seen, "the call is listed")
+    T.eq(seen.args, nil, "inf is no plain argument")
+    T.ok(Json.Encode(r), "the result encodes")
+end)
+
 test("calls a hooks file makes are not the addon's (#372)", function()
     local r = Runner.run({ toc = "tests/fixtures/MockAddon/Escapes.toc", level = 7, steps = { { hook = "probe" } } },
         { hooks = { probe = function() GetCVar("fromTest") end }, hooksFile = "tests/test_entries.lua" })

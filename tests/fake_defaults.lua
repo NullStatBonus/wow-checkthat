@@ -235,7 +235,10 @@ return function(env)
 
     -- Settings: a CVar store with the client's defaults; SetCVar fires CVAR_UPDATE (wiki: CVAR_UPDATE).
     st.cvars = st.cvars or {}
-    local defaults = env.cvars or BUILTIN_CVARS
+    -- the census's defaults (#369) over the built-in ones, so an empty or partial census list keeps the built-in answers
+    local defaults = {}
+    for k, v in pairs(BUILTIN_CVARS) do defaults[k] = v end
+    for k, v in pairs(env.cvars or {}) do defaults[k] = v end
     local function key(n) return type(n) == "string" and n:lower() or n end
     local function get(n)
         local k = key(n)

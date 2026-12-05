@@ -97,6 +97,22 @@ test("/ctp harvest maps walks the map tree and stores names, types, parents and 
     T.eq(h.spellsNext, nil, "done")
     T.ok(has("spells 1 to 1200 done, 1 found"))
     T.eq(type(h.build[1]), "string", "the build is kept to tell the client")
+    -- a second scan replaces a spell the client no longer has, and a scan started over another stops the first
+    _G.C_Spell.GetSpellName = function() return nil end
+    SlashCmdList.CTPROBE("harvest spells 100 1300")
+    SlashCmdList.CTPROBE("harvest spells 133 133")
+    st.advance(0.1)
+    T.eq(h.spells[133], nil, "the old Fireball entry is gone")
+    T.ok(has("spells 133 to 133 done"), "the newer scan finished")
+    T.eq(has("spells 100 to 1300 done"), nil, "the older scan stopped")
+end)
+
+test("/ctp harvest drops a harvest of another build", function()
+    probe({ client = "forever", db = { harvest = { build = { "0.0.1", "1", "x", 16001 }, spells = { [133] = { name = "Old" } } } } })
+    _G.C_Spell = { GetSpellName = function() return nil end, GetSpellTexture = function() end }
+    SlashCmdList.CTPROBE("harvest spells 1 1")
+    T.eq(CTProbeDB.harvest.spells[133], nil, "nothing of the other build is kept")
+    T.ok(CTProbeDB.harvest.build[1] ~= "0.0.1")
 end)
 
 test("/ctp tooltip logs the state after each step and what fired", function()
