@@ -839,6 +839,31 @@ test("fix/l9-410 level 9: a walk down a same-named key ends (frame.NineSlice.Nin
         return n < 50
     end, FOREVER), "returned [true]")
 end)
+test("fix/l9-410 level 9: a ScrollBox answers its values (ScrollBox.lua)", function()
+    local function f()
+        local sb = CreateFrame("Frame", nil, UIParent, "WowScrollBoxList")
+        local a, b = sb:CalculateEdgeFade()
+        local before = sb:HasScrollableExtent()
+        local ok1, err = pcall(sb.SetDataProvider, sb, CreateDataProvider({ 1 }))
+        local view = CreateScrollBoxListLinearView(1, 2, 3, 4, 0)
+        sb:Init(view)
+        sb:SetDataProvider(CreateDataProvider({ "a", "b", "c" }))
+        sb:ScrollToEnd()
+        local p1 = sb:GetScrollPercentage()
+        local c, d = sb:CalculateEdgeFade()
+        sb:ScrollToBegin()
+        return a, b, before, ok1, sb:GetVisibleExtentPercentage(), sb:GetDerivedScrollRange(), sb:GetDerivedExtent(), p1, c, d,
+            sb:GetDataProviderSize(), sb:FindElementDataByPredicate(function(v) return v == "b" end), sb:GetScrollPercentage(),
+            sb:GetTopPadding(), sb:GetRightPadding(), sb:HasEdgeFade(), sb:GetDataProvider():GetSize()
+    end
+    T.eq(ok(9, f, FOREVER), "returned [0, 1, false, false, 0, 0, 0, 1, 1, 0, 3, b, 0, 1, 4, false, 3]")
+end)
+test("fix/l9-410 level 9: a child key named ScrollBox has the ScrollBox methods", function()
+    T.eq(ok(9, function()
+        local sb = SettingsPanel.Container.SettingsList.ScrollBox
+        return sb:CalculateEdgeFade()
+    end, FOREVER), "returned [0, 1]")
+end)
 -- === end of census frames of measured kind ===
 
 -- ===== #407: typed arrays, spec groups, loaded item names (branch fix/l9-407) =====

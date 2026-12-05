@@ -759,6 +759,13 @@ local FONTABLE9 = { SetFont = true, GetFont = true, SetFontObject = true, GetFon
 -- mixin methods read as such a name too (GameMenuFrame.Layout, WorldMapFrame.Minimize), and the census cannot tell them apart.
 -- hooksecurefunc on one reads it as the method it is (see H.taint).
 H.guessedKeys = setmetatable({}, { __mode = "k" })
+-- Level 9 (#410): a child named ScrollBox is Blizzard's WowScrollBoxList (or WowScrollBox) by parentKey convention, and the census
+-- lost its template: it takes the ScrollBox methods (tests/fake_blizzard.lua) so its values (CalculateEdgeFade) are numbers.
+function H.keyedMixin(key, frame)
+    if key ~= "ScrollBox" then return end
+    local m = rawget(_G, "ScrollBoxListMixin")
+    if type(m) == "table" then for k, v in pairs(m) do rawset(frame, k, v) end end
+end
 local function sharedMeta(frames, kind, census)
     frames.meta8 = frames.meta8 or {}
     census = census and frames.l9 and type(kind) == "string" -- level 9 (#410): a census frame of a measured kind
@@ -817,6 +824,7 @@ local function sharedMeta(frames, kind, census)
                 if H.guessedKeys[self] == k then return nil end
                 local c = stubFrame(frames, nil, nil, nil, self)
                 H.guessedKeys[c] = k
+                H.keyedMixin(k, c)
                 rawset(self, k, c)
                 return c
             end
@@ -2178,7 +2186,11 @@ function H.applyGameData(st, game, generic)
                     -- measured that frame, the key is that frame, with its kind and its own keys.
                     local named = st.frames.l9 and frames[k .. ck]
                     if named and named.kind and type(ck) == "string" then rawset(fr, ck, t[k .. ck])
-                    else rawset(fr, ck, stubFrame(st.frames, nil, nil, nil, fr)) end -- kind not measured: any method
+                    else
+                        local child = stubFrame(st.frames, nil, nil, nil, fr) -- kind not measured: any method
+                        if st.frames.l9 then H.keyedMixin(ck, child) end
+                        rawset(fr, ck, child)
+                    end
                 end
                 rawset(t, k, fr)
                 return fr
