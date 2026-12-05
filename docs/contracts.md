@@ -247,3 +247,11 @@ What `tests/harness.lua`, `tests/fake_defaults.lua`, `tests/fake_blizzard.lua`, 
   - `debugstack(start, count1, count2)` returns one line per frame, `[Interface/AddOns/<Folder>/<file>]:<line>: in function ...`, with `...` between the first count1 and last count2 lines. The path form is the one BugGrabber's kept stack shows (measured on Forever 1.60.1, above). The wiki page API debugstack gives only the `file.lua:2: in function a` example. The exact text of the function part is unmeasured. No level.
   - A `<Font name="X" virtual="true">` in addon XML makes the global font object X, as Blizzard's FontStyles.xml fonts do. Level 9 only; unmeasured in an addon.
   - A parent that is no table (a function an addon passed) ends the `IsVisible` walk. Crash fix, no level.
+- **Offline fake client, level 9 idle character answers (`tests/fake_defaults.lua`).** All unmeasured and chosen (the census has no return for them); the wiki gives the shape. Level 8 keeps its stubs.
+  - `C_AddOns.LoadAddOn`/`LoadAddOn`: `true` for an addon in the run's list (it is already loading or loaded), else `false, "MISSING"`. Blizzard load-on-demand addons are not in the list.
+  - `GetSpellCooldown`, `GetActionCooldown`: `0, 0, 1, 1`; `GetItemCooldown`: `0, 0, 1`; `C_Spell.GetSpellCooldown`: `{ startTime = 0, duration = 0, isEnabled = true, modRate = 1 }`. No argument: nothing.
+  - `UnitXP`: 0. `UnitXPMax("player")`: level * 1000 (chosen; the real table differs). Other units: 0.
+  - Spellbook: `GetNumSpellTabs` 1; `GetSpellTabInfo(1)` is `"General", icon, 0, 0`; `GetSpellBookItemInfo` and `GetSpellBookItemName` answer nothing.
+  - Era talents: `GetNumTalentTabs` 3; `GetTalentTabInfo(1..3)` are the Warrior trees Arms, Fury and Protection with 0 points. A real client with a different class differs.
+  - Key bindings: none bound at first; `SetBinding*`, `SetOverrideBinding*`, `GetBindingKey`, `GetBindingAction` (empty string when unbound; `checkOverride` reads override bindings), `ClearOverrideBindings`, `SaveBindings`, `LoadBindings` keep what an addon sets; `GetCurrentBindingSet` is 1 (account bindings).
+  - `GetActionInfo`: nothing (empty bars). `C_Seasons.GetActiveSeason`: `Enum.SeasonID.NoSeason` (0). `GetGuildInfo`: nothing (no guild).
