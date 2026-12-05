@@ -1423,8 +1423,8 @@ class OfflineBlock(unittest.TestCase):
         self.assertNotIn("matches multiple builds", out.stderr)
         self.assertEqual(self.run_cli(both, "--build", "9.9").returncode, 2)
 
-    def test_schema_accepts_levels_1_to_7_only(self):
-        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True), (8, False), (0, False), ("2", False)):
+    def test_schema_accepts_levels_1_to_8_only(self):
+        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, False), (0, False), ("2", False)):
             p = self.plan(lambda o: o.__setitem__("level", lv))
             self.assertEqual(not ct.validate(p), ok, lv)
 
@@ -3433,7 +3433,7 @@ class StampLag(unittest.TestCase):
 
     def test_older_numbers_are_named_with_the_contract_url(self):
         with tempfile.TemporaryDirectory() as d:
-            start = self.repo(d, "# A\n\n## CheckThat\n\nCheckThat integration: doc 3, api 4, plan 2, offline 7, ctx 0\n")
+            start = self.repo(d, "# A\n\n## CheckThat\n\nCheckThat integration: doc 3, api 4, plan 2, offline %d, ctx 0\n" % ct.CONTRACT["offline"])
             out = ct.stamp_warnings(start)
         self.assertEqual(len(out), 1, out)
         self.assertIn("doc 3 (toolkit %d)" % ct.CONTRACT["doc"], out[0])

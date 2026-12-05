@@ -11,7 +11,7 @@ doc: 6
 checkthat: 1.1.2
 api: 4
 plan_revision: 4
-offline_level: 7
+offline_level: 8
 ctx_api: 1
 ```
 
@@ -36,6 +36,7 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | plan revision 2 (`commands:`) | 1.0.0 |
 | plan revisions 3 and 4 (`within`, the state probes, `call:` on a player step, `capture`) | 1.1.0 |
 | offline level 7, `ct test` and ctx 1 | 1.1.0 (toolkit) |
+| offline level 8 | 1.2.0 (toolkit) |
 
 ## Procedure
 
@@ -288,7 +289,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | plan 2 | `commands:` in a plan when the author accepts CheckThat 1.0.0 as the minimum. |
 | plan 3 | Use `within` for timing in a sequence on an `entries` log, and the `money`, `bag-free-slots`, `item-count` and `frame-text` state probes in place of player steps that read those values. |
 | plan 4 | Use the `bind-location` and `in-combat` probes, `call:` on a step the player judges when an entry proves part of it, and `capture` to carry a value from one step to a later one. |
-| offline 1-7 | New offline blocks declare the current level. Raise an existing block's level and run it: when it fails, fix the block, or the addon when the failure is a real defect; when neither is right, keep the old level and name it in the report. |
+| offline 1-8 | New offline blocks declare the current level. Raise an existing block's level and run it: when it fails, fix the block, or the addon when the failure is a real defect; when neither is right, keep the old level and name it in the report. |
 | ctx 1 | `ct test` files that use `ctx` as documented in addon-tests.md. |
 
 ## Agent instructions for the addon
