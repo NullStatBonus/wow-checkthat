@@ -2,6 +2,7 @@
 function Square(x) return "fixture-square" end
 function CopyValuesAsKeys() return "fixture-copy" end
 AuraUtil = {}
+AuraUtil.fixtureState = { count = 1 } -- state of an object Blizzard set up
 function AuraUtil.ForEachAura() return "fixture-aura" end
 AuraUtil.FindAura = GetHaste -- an alias of a stub
 function AuraUtil.NotInTheCensus() return "fixture-extra" end

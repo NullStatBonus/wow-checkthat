@@ -16,6 +16,10 @@
 -- a hand port skips them: Blizzard's definition wins where the source has one, the hand port stays where it does not.
 -- Utility addons only: no UI panel runs, and a file that creates a frame while it loads is skipped.
 local M = {}
+local ioerr, dbgtb = io.stderr, debug.traceback
+local inert = setmetatable({}, { __index = function(t, k) if type(k) ~= "number" then return t end end, __call = function(t) return t end, __newindex = function() end })
+local loadingNow = false -- a function that answered inert while a file loaded answers nothing afterwards, as the stub does
+local function inertCall() if loadingNow then return inert end end
 
 -- Non-panel addons: helpers, mixins, colours and utility tables. A panel (Blizzard_AuctionHouseUI and the like) is never read.
 -- Read into the sandbox so a file finds its helpers; only names defined in M.INSTALL addons reach the fake client. The others
@@ -113,18 +117,62 @@ end
 -- Runs every indexed file in the sandbox. Returns the sandbox table E (what the files defined) and { loaded = {...}, skipped = { id = error } }.
 function M.sandbox(index, st)
     local loading, journal = true, nil
+    loadingNow = true
     local E = {}
     local proxy = setmetatable({}, { __index = function(_, k) local v = rawget(E, k); if v == nil then v = _G[k] end return v end,
         __newindex = function(_, k, v) E[k] = v end })
-    -- A file that makes a frame while it loads (CallbackRegistry's secure attribute delegate, event listeners) leans on the game's
-    -- frame and secure machinery, which a throwaway frame cannot stand in for: the file is skipped and its names keep the hand ports.
-    -- At run time CreateFrame is the fake client's own.
-    local function blocked() error("a frame is made while the file loads (CreateFrame)", 2) end
+    -- Load-time answers for what the game's engine gives a file as it loads (chosen, not measured; docs/contracts.md): a function the
+    -- census only stubs answers an inert value (a table that is empty to ipairs, callable, and a valid table key), so a file that
+    -- builds a table from it goes on; a missing Enum member is a number. At run time the fake client answers as it does.
+    local isStub = {}
+    for _, fn in pairs(st.generated or {}) do isStub[fn] = true end
+    local views = {}
+    local function view(tbl)
+        local v = views[tbl]
+        if not v then
+            v = setmetatable({}, { __index = function(_, k)
+                local x = tbl[k]
+                if type(x) == "function" and isStub[x] then return inertCall end
+                return x
+            end, __newindex = tbl })
+            views[tbl] = v
+        end
+        return v
+    end
+    local enumIds, enumView = 0, nil
+    local function enumOf(real)
+        return setmetatable({}, { __index = function(t, k)
+            local x = real and real[k]
+            if x == nil then enumIds = enumIds + 1; x = enumIds; rawset(t, k, x) end
+            return x
+        end })
+    end
+    local enumViews = {}
+    local engine = {
+        -- Wraps a function so secure code can call it (a plain pass-through: no taint is modelled here).
+        CreateSecureDelegate = function(fn) return function(...) return fn(...) end end,
+        GetCurrentEnvironment = function() return {} end, -- the game returns the global table; a scratch one keeps what a file stores in it out of the fake client
+    }
     setmetatable(E, {
         __index = function(_, k)
             if k == "_G" then return proxy end
-            if loading and k == "CreateFrame" then return blocked end
-            return _G[k]
+            local e = engine[k]
+            if e ~= nil and (rawget(_G, k) == nil or isStub[rawget(_G, k)]) then return e end
+            local v = _G[k]
+            if loading then
+                if type(v) == "table" and type(k) == "string" and k:match("^C_") then return view(v) end
+                if type(v) == "function" and isStub[v] then return inertCall end
+                if k == "Enum" then
+                    enumView = enumView or setmetatable({}, { __index = function(t, name)
+                        local real = type(v) == "table" and v[name] or nil
+                        local m = enumViews[name]
+                        if not m then m = real and type(real) == "table" and setmetatable({}, { __index = function(_, x) local y = real[x]; if y == nil then enumIds = enumIds + 1; y = enumIds end return y end }) or enumOf(real); enumViews[name] = m end
+                        return m
+                    end })
+                    return enumView
+                end
+            end
+            return v
         end,
         __newindex = function(t, k, v)
             if loading then
@@ -157,6 +205,7 @@ function M.sandbox(index, st)
         pending = retry
     end
     loading = false
+    loadingNow = false
     return E, report
 end
 
@@ -171,6 +220,7 @@ function M.load(st, folder, client)
         st.generated[path] = nil
         st.installedFrom[path] = "blizzard-ui"
         installed[#installed + 1] = path
+        if os.getenv("UIS_TRACE") then local inner = value; value = function(...) local r = { xpcall(inner, function(e) ioerr:write("TRACE ", path, ": ", tostring(e), " isv=", tostring(st.uiSource.env.issecretvalue), " ", tostring(st.uiSource.env.issecretvalue(0)), "\n", dbgtb("", 2), "\n"); return e end, ...) }; if not r[1] then error(r[2], 0) end; return unpack(r, 2) end end
         return value
     end
     -- A line like "GetCVar = C_CVar.GetCVar" copies whatever that name holds while the file loads, here a census stub: not a definition.
@@ -183,19 +233,25 @@ function M.load(st, folder, client)
         local value, target = rawget(E, name), rawget(_G, name)
         local files = index.byName[name]
         if not M.INSTALL[files[#files]:match("^[^/]+")] then value = nil end -- the last file to define a name wins, as in the game
-        if type(value) == "function" and isStub[value] then -- an alias of a stub: no definition
+        if type(value) == "function" and (isStub[value] or value == inertCall) then -- an alias of a stub: no definition
         elseif type(value) == "function" and type(target) == "function" and st.generated[name] == target then
             rawset(_G, name, take(name, value))
         elseif type(value) == "table" and type(target) == "table" and value ~= target then
             for member, fn in pairs(value) do
+                if type(member) ~= "string" or fn == inertCall then goto continue end
+                -- An object Blizzard made and set up (EventRegistry: callbackTables, executingEvents) hands its state to the census table.
+                if type(fn) ~= "function" and fn ~= nil and (rawget(target, member) == nil or (type(fn) == "table" and type(rawget(target, member)) == "table")) then
+                    rawset(target, member, fn); goto continue
+                end
                 local path = name .. "." .. member
                 if type(fn) == "function" and not isStub[fn] and type(target[member]) == "function" and st.generated[path] == target[member] then
                     rawset(target, member, take(path, fn))
                 end
+                ::continue::
             end
         end
     end
-    st.uiSource = { folder = folder, client = client, files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
+    st.uiSource = { env = E, folder = folder, client = client, files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
     return installed
 end
 
