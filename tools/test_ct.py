@@ -2760,7 +2760,8 @@ class ClientSlice(unittest.TestCase):
         for client, interface in (("era", 11509), ("forever", 16001)):
             with open(os.path.join(ROOT, "tools", "clients", client + ".json"), encoding="utf-8") as f:
                 s = json.load(f)
-            game = ["values", "strings", "enums", "tables", "keyed", "fields", "nested", "frames", "scripts", "templateNames", "proxies", "locale"]
+            game = ["values", "strings", "enums", "tables", "keyed", "fields", "nested", "frames", "scripts", "templateNames", "proxies", "locale",
+                    "returns", "cvars", "fonts", "qualityColors"]   # rev 3 (#369)
             self.assertEqual(list(s), self.KEYS + game + ["tooltipHooks", "templates"], client)   # templates: added by tools/template_slice.py, read from Blizzard's source
             self.assertTrue(all(isinstance(v, (int, float, bool)) for v in s["values"].values()), "values are numbers and booleans")
             self.assertTrue(all(isinstance(v, str) for v in s["strings"].values()))

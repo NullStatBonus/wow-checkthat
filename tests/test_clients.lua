@@ -87,7 +87,7 @@ test("the surfaces differ where the clients differ", function()
     restore()
     H.stubClient({ client = "era" })
     T.eq(type(GetItemInfo), "function")
-    T.eq(select(2, GetBuildInfo()), "70576")
+    T.eq(select(2, GetBuildInfo()), "71313")
 end)
 
 test("under a client surface GameTooltip records the lines an addon adds, and a plain frame is no tooltip", function()
