@@ -328,3 +328,9 @@ Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
 9. **CheckThat's global for an earlier addon (#286).** Log out and in again.
    Check: chat shows a `!CTEarly` line about CheckThat for a frame made before AceAddon's and one made after.
    Log: `CTEarlyDB.runs` (in `!CTEarly.lua`) last entry: `frames.before.global`, `frames.after.global`, `nextFrame.global`, `atLogin.global` and `fileScope.aceFrame` false.
+10. **Timers, stack text and fonts (CTProbe v14, #387 to #389).** Log in and type `/ctp measure`.
+   Check: chat says the readings for timers, the stack text and the virtual font are complete.
+   Log: in `CTProbeDB.measure`, whether `C_Timer.After(0, fn)` made in a timer callback ran in the same frame or the next (frame counts), the lines `debugstack()` returned from an addon file (the path form and the function text), and that a `<Font name=... virtual="true">` in an addon's XML made a global font object. These replace the unmeasured rows in `docs/contracts.md` (Pending in-game, level 9 core fixes).
+11. **TOC fields and chat window (CTProbe v14).** On the same login, type `/ctp measure`.
+   Check: chat says the readings for TOC fields and `ChatFrame1` are complete.
+   Log: in `CTProbeDB.measure`, what `C_AddOns.GetAddOnMetadata` answers for a TOC field written in another case (`title` for `Title`) and for a field the TOC lacks, and the `CHAT_MSG_` events `ChatFrame1` is registered for, as in check 8.

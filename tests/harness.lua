@@ -753,6 +753,8 @@ local function sharedMeta(frames, kind)
     local allowed = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower and frames.surface.widgetsByLower[kind:lower()]
     local index = setmetatable({}, { __index = function(t, k)
         if type(k) ~= "string" then return nil end
+        local w9 = frames.l9 and frames.widgets9 and frames.widgets9[key] -- level 9 (feat/l9-helpers): DropdownButton:SetupMenu and its mixin
+        if w9 and w9[k] then return w9[k] end
         if allowed and not allowed[k] and not UNIVERSAL8[k] and not (frames.l9 and key == "scrollingmessageframe" and FONTABLE9[k]) then return nil end
         local fn = function(self, ...)
             local real = (type(self) == "table" and rawget(self, "lines") and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k] or member(frames, k)
@@ -1659,11 +1661,11 @@ end
     _G.max, _G.min, _G.floor = math.max, math.min, math.floor
     if opts.widgets then H.level7(st, opts) end -- before the surface, which drops what the client lacks
     if surface then H.applySurface(st, surface) end
-    if opts.addons then H.addons(opts.addons, st.level9) end
+    local claimedByAddons = opts.addons and H.addons(opts.addons, st.level9) or {}
     if st.level8 and surface then -- offline level 8: default answers and Blizzard's Lua helpers (#370, #371)
         st.installed = H.level8(st, { client = surface.client, st = st, addons = opts.addons, events = opts.events, profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs),
-            qualityColors = surface.qualityColors, level9 = st.level9 })
+            qualityColors = surface.qualityColors, level9 = st.level9, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand })
         st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
     end
     if opts.taint then H.taint(st) end
@@ -2352,9 +2354,15 @@ H.FRAME_STEP = 1 / 32
 -- That is the wiki's (warcraft.wiki.gg/wiki/API_GetAddOnMetadata: "Returns the TOC metadata field of an addon", the list of fields it
 -- gives); CTProbe v14 (measure.addons.checkThat) measures which fields the game returns, and docs/contracts.md holds the answer.
 function H.addons(list, level9)
-    local byName = {}
+    local byName, claimed = {}, {}
     for _, a in ipairs(list) do byName[a.name:lower()] = a end
-    local function find(n) return type(n) == "string" and byName[n:lower()] or nil end
+    local function find(n)
+        if type(n) ~= "string" then return nil end
+        if not byName[n:lower()] then -- the list grows when a load-on-demand addon loads (level 9, #400)
+            for _, a in ipairs(list) do byName[a.name:lower()] = a end
+        end
+        return byName[n:lower()]
+    end
     local function meta()
         return function(n, field)
             local a = find(n)
@@ -2373,11 +2381,12 @@ function H.addons(list, level9)
     end
     local ca = rawget(_G, "C_AddOns")
     if type(ca) == "table" then
-        if ca.GetAddOnMetadata then ca.GetAddOnMetadata = meta() end
-        if ca.IsAddOnLoaded then ca.IsAddOnLoaded = loaded end
+        if ca.GetAddOnMetadata then ca.GetAddOnMetadata = meta(); claimed[#claimed + 1] = "C_AddOns.GetAddOnMetadata" end
+        if ca.IsAddOnLoaded then ca.IsAddOnLoaded = loaded; claimed[#claimed + 1] = "C_AddOns.IsAddOnLoaded" end
     end
-    if rawget(_G, "GetAddOnMetadata") then rawset(_G, "GetAddOnMetadata", meta()) end
-    if rawget(_G, "IsAddOnLoaded") then rawset(_G, "IsAddOnLoaded", loaded) end
+    if rawget(_G, "GetAddOnMetadata") then rawset(_G, "GetAddOnMetadata", meta()); claimed[#claimed + 1] = "GetAddOnMetadata" end
+    if rawget(_G, "IsAddOnLoaded") then rawset(_G, "IsAddOnLoaded", loaded); claimed[#claimed + 1] = "IsAddOnLoaded" end
+    return claimed -- the paths now answered here, so no later default replaces them
 end
 
 -- Offline level 8 (#374): builds a frame from its templates as the game does: each template's inherited templates first, then
@@ -2620,6 +2629,7 @@ end
 function H.level8(st, env)
     local installed = {}
     st.installedFrom = {} -- path -> the file that installed it, or "census" (the coverage report, #394)
+    for _, p in ipairs(env.claimed or {}) do st.installedFrom[p] = "addons" end -- level 7's answers: no typed default replaces them
     local function put(path, value, from)
         local ns, member = path:match("^([^%.]+)%.(.+)$")
         if ns then
@@ -2672,6 +2682,7 @@ function H.level8(st, env)
                 for k, v in pairs(members) do rawset(f, k, v); installed[#installed + 1] = fname .. "." .. k; st.installedFrom[fname .. "." .. k] = "fake_blizzard.lua" end
             end
         end
+        st.frames.widgets9 = env.widgets9
         if env.templates9 and st.frames.templates8 then st.frames.templates8 = setmetatable(env.templates9, { __index = st.frames.templates8 }) end
     end
     -- Level 9 (#385): documented functions nothing above answers get their typed default (tests/fake_typed.lua).

@@ -26,10 +26,10 @@ local function fake(extra)
     local ns = {}
     for _, k in ipairs({ "NumSlots", "Flag", "Name", "Maybe", "Rows", "Kind", "Nothing", "Mixed", "Mocked", "Modelled" }) do
         ns[k] = function() end
-        st.generated["C_Fake." .. k] = true
+        st.generated["C_Fake." .. k] = ns[k] -- the stub itself, as H.applySurface keeps it
     end
     rawset(_G, "C_Fake", ns)
-    rawset(_G, "GetCount", function() end); st.generated.GetCount = true
+    rawset(_G, "GetCount", function() end); st.generated.GetCount = rawget(_G, "GetCount")
     for k, v in pairs(extra or {}) do st[k] = v end
     T.finally(function() rawset(_G, "C_Fake", nil); rawset(_G, "GetCount", nil); rawset(_G, "GetKeyRingSize", nil); rawset(_G, "LocalizedClassList", nil) end)
     return st, calls
@@ -94,8 +94,8 @@ test("hand answers: GetKeyRingSize is 0 and LocalizedClassList reads the census 
     install(st, RETURNS)
     T.eq(rawget(_G, "GetKeyRingSize"), nil)
     T.eq(rawget(_G, "LocalizedClassList"), nil)
-    st.generated.GetKeyRingSize = true; st.generated.LocalizedClassList = true
     rawset(_G, "GetKeyRingSize", function() end); rawset(_G, "LocalizedClassList", function() end)
+    st.generated.GetKeyRingSize = rawget(_G, "GetKeyRingSize"); st.generated.LocalizedClassList = rawget(_G, "LocalizedClassList")
     rawset(_G, "LOCALIZED_CLASS_NAMES_MALE", { WARRIOR = "Warrior" })
     rawset(_G, "LOCALIZED_CLASS_NAMES_FEMALE", { WARRIOR = "Warrior (f)" })
     T.finally(function() rawset(_G, "LOCALIZED_CLASS_NAMES_MALE", nil); rawset(_G, "LOCALIZED_CLASS_NAMES_FEMALE", nil) end)

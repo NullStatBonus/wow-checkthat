@@ -227,6 +227,26 @@ What `tests/harness.lua`, `tests/fake_defaults.lua`, `tests/fake_blizzard.lua`, 
 | Maps and spells from `tools/recordings/<client>-maps.json` and `-spells.json` (CTProbe `/ctp harvest`, #373) replace the built-in map tree and give spell names and icons; without them a spell answers nothing | Measured 2026-12-05 with CTProbe v13: Era 1.15.9.71313 (52 maps, 27,680 spells) and Forever 1.60.1.71309 (57 maps, 23,076 spells). The tree holds the open world, capitals and battlegrounds; dungeons are not children of a continent and are not in it. |
 | `WorldMapFrame.pinPools` and `AddonCompartmentFrame.registeredAddons` start as empty tables | Source (`MapCanvasMixin:OnLoad`, `AddonCompartment.lua`). |
 
+## Fake client at offline level 9 (2026-12-05)
+
+What `tests/harness.lua`, `tests/fake_typed.lua`, `tests/fake_blizzard.lua` and `tools/entry_runner.lua` add at level 9 (#385 to #393, #396), and where each answer comes from. "Source" is Blizzard's UI source (wow-ui-source, classic_era 1.15.9 and forever 1.60.1). "Chosen" is neither measured nor documented; a census or a CTProbe reading can replace it. A mock always wins. Level 8 and below keep their old answers.
+
+| Behavior | Basis |
+| --- | --- |
+| A documented game function that nothing else models answers a typed default by its documented return types: a number 0, a boolean false, a string `""`; a nilable value, a table, a structure, an enumeration and a type the fake client does not know stay nil; a function with no returns answers nothing. A mock, a measured answer and a modeled one win over it. The answered-nothing report lists such a call and marks it `(typed default)` | Source: `Blizzard_APIDocumentationGenerated` (`tools/function_returns.lua` writes `tools/clients/function-returns.json`, kept to functions the client census has). The values are chosen. |
+| An idle character has bags (the 16-slot backpack: `GetContainerNumSlots(0)` is 16 and any other bag 0) and no skill lines (`GetNumSkillLines()` is 0) | Wiki (Backpack) for the 16 slots; chosen and unmeasured. |
+| A timer made while a frame's timers run (`C_Timer.After`, `NewTimer`, `NewTicker`, also with 0 seconds) runs from the next frame on | The issue's report of the game; unmeasured (see Pending in-game below). |
+| An addon's `<Font name="X" virtual="true">` makes the font object X | Source (Blizzard's `FontStyles.xml`); unmeasured in an addon. |
+| The census's child keys, and the deeper keys of a census frame, are frames | The census's frame data. Unmeasured beyond it. |
+| About 1,300 more of Blizzard's templates are built (`tools/clients/templates.json` entries with `"since": 9`) | Source: `tools/templates_from_source.lua`. An addon that names a template no data holds gets a warning on the run. |
+| `WorldMapFrame` has data providers and pins (`AddDataProvider`, `RemoveDataProvider`, `AcquirePin`, `RemoveAllPinsByTemplate`) | Source (`MapCanvasMixin`, `MapCanvas_DataProviderBase`). Nothing is drawn. |
+| Curve objects (`C_CurveUtil`) and `ScrollBox` tree list views with a pan extent | Source and `CurveUtilDocumentation.lua`. A ScrollBox draws nothing. |
+| `BackdropTemplateMixin`, `MenuUtil` and `Menu`, `AnchorUtil`, the `Spell` mixin | Source; each def in `tests/fake_blizzard.lua` names its file. |
+| `GameTooltip:IsOwned`, a `ScrollingMessageFrame`'s font methods | Source and the wiki (Widget API). |
+| `GetAddOnMetadata` reads any TOC field, whatever the case of the key | Wiki (API C_AddOns.GetAddOnMetadata); the case rule is unmeasured (see Pending in-game). |
+| `string.format` accepts `%n$` positional arguments; `debugstack` names a file `Interface/AddOns/<Folder>/<file>`; the `IsVisible` walk ends at a parent that is no table | Every level. See "Offline fake client, level 9 core fixes" under Pending in-game. |
+| More Blizzard Lua helpers (`UIDropDownMenu`, `FauxScrollFrame`, `AuraUtil` and others) and more idle-character answers (cooldowns, XP, spellbook tabs, key bindings) | Source or chosen; each def in `tests/fake_blizzard.lua` and `tests/fake_defaults.lua` names its basis. |
+
 ## Pending in-game
 
 - **The fake client's level 7 guesses (#298): measured.** CTProbe v11, Era 1.15.9 and Forever 1.60.1 answered the combat and driver order, `MODIFIER_STATE_CHANGED`, the item data events and their timing, `Click` on hidden buttons, `ColorMixin` and the class colours, `RegisterAllEvents`, the frame defaults, `C_AddOns`, `ChatFrame1`'s events and order, and the scanning tooltip; the rows above say what each measured. The details the sessions left (#310) are settled from the source and the wiki without a session: the text `ChatFrame1` adds (source, Message filters row), `OnTooltipCleared` for `SetText`, `SetHyperlink` and an empty `ClearLines` (wiki, Tooltip text row), `[mod:rshift]` and the `ctrl` and `alt` forms (wiki, State drivers row), a failed item load (source and wiki, Item data row) and `RegisterAllEvents` delivery (wiki, the `RegisterAllEvents` row). Unmeasured and chosen: `GetItem` for an item with no data, and the chat details the Message filters row lists.
@@ -251,3 +271,11 @@ What `tests/harness.lua`, `tests/fake_defaults.lua`, `tests/fake_blizzard.lua`, 
   - `debugstack(start, count1, count2)` returns one line per frame, `[Interface/AddOns/<Folder>/<file>]:<line>: in function ...`, with `...` between the first count1 and last count2 lines. The path form is the one BugGrabber's kept stack shows (measured on Forever 1.60.1, above). The wiki page API debugstack gives only the `file.lua:2: in function a` example. The exact text of the function part is unmeasured. No level.
   - A `<Font name="X" virtual="true">` in addon XML makes the global font object X, as Blizzard's FontStyles.xml fonts do. Level 9 only; unmeasured in an addon.
   - A parent that is no table (a function an addon passed) ends the `IsVisible` walk. Crash fix, no level.
+- **Offline fake client, level 9 idle character answers (`tests/fake_defaults.lua`).** All unmeasured and chosen (the census has no return for them); the wiki gives the shape. Level 8 keeps its stubs.
+  - `C_AddOns.LoadAddOn`/`LoadAddOn`: `true` for an addon in the run's list (it is already loading or loaded). A folder beside the addon whose TOC says `## LoadOnDemand: 1` is loaded as a dependency is (its dependencies first, its `ADDON_LOADED` fired, then listed as loaded) and answers `true`; a folder without it answers `false, "NOT_DEMAND_LOADED"`, a compile error `false, "CORRUPT"` (and a run warning), any other name `false, "MISSING"`. Wiki: API C_AddOns.LoadAddOn. Blizzard load-on-demand addons are not in the list.
+  - `GetSpellCooldown`, `GetActionCooldown`: `0, 0, 1, 1`; `GetItemCooldown`: `0, 0, 1`; `C_Spell.GetSpellCooldown`: `{ startTime = 0, duration = 0, isEnabled = true, modRate = 1 }`. No argument: nothing.
+  - `UnitXP`: 0. `UnitXPMax("player")`: level * 1000 (chosen; the real table differs). Other units: 0.
+  - Spellbook: `GetNumSpellTabs` 1; `GetSpellTabInfo(1)` is `"General", icon, 0, 0`; `GetSpellBookItemInfo` and `GetSpellBookItemName` answer nothing.
+  - Era talents: `GetNumTalentTabs` 3; `GetTalentTabInfo(1..3)` are the Warrior trees Arms, Fury and Protection with 0 points. A real client with a different class differs.
+  - Key bindings: none bound at first; `SetBinding*`, `SetOverrideBinding*`, `GetBindingKey`, `GetBindingAction` (empty string when unbound; `checkOverride` reads override bindings), `ClearOverrideBindings`, `SaveBindings`, `LoadBindings` keep what an addon sets; `GetCurrentBindingSet` is 1 (account bindings).
+  - `GetActionInfo`: nothing (empty bars). `C_Seasons.GetActiveSeason`: `Enum.SeasonID.NoSeason` (0). `GetGuildInfo`: nothing (no guild).

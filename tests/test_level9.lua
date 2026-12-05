@@ -373,4 +373,250 @@ test("level 8: GameTooltip:IsOwned keeps its old answer, a stub widget", functio
 end)
 -- === end of #386, #392 and the Blizzard tables ===
 
+-- === idle character (feat/l9-idle) ===
+-- Answers of the idle character for the most-used functions the coverage report listed as stubs (tests/fake_defaults.lua).
+-- Level 8 keeps its stubs, which answer nothing.
+test("level 9: C_AddOns.LoadAddOn loads an installed addon and answers MISSING for the rest", function()
+    local f = function() return C_AddOns.LoadAddOn("CheckThat"), select("#", C_AddOns.LoadAddOn("Blizzard_Nothing")), select(2, C_AddOns.LoadAddOn("Blizzard_Nothing")) end
+    T.eq(ok(9, f), "returned [true, 2, MISSING]")
+    T.eq(ok(8, function() return select("#", C_AddOns.LoadAddOn("CheckThat")) end), "returned [0]")
+end)
+
+test("level 9: nothing is on cooldown", function()
+    local function f()
+        local info = C_Spell.GetSpellCooldown(133)
+        return table.concat({ GetSpellCooldown(133) }, ","), info.startTime, info.duration, tostring(info.isEnabled), info.modRate,
+            table.concat({ GetActionCooldown(1) }, ","), select("#", GetSpellCooldown())
+    end
+    T.eq(ok(9, f, ERA), "returned [0,0,1,1, 0, 0, true, 1, 0,0,1,1, 0]")
+    T.eq(ok(8, function() return select("#", GetSpellCooldown(133)) end, ERA), "returned [0]")
+end)
+
+test("level 9: the experience bar starts empty and the next level has a size", function()
+    T.eq(ok(9, function() return UnitXP("player"), UnitXPMax("player") > 0, UnitXPMax("target") end, ERA), "returned [0, true, 0]")
+    T.eq(ok(8, function() return select("#", UnitXP("player")) end, ERA), "returned [0]")
+end)
+
+test("level 9: the spellbook has one empty General tab", function()
+    local function f()
+        local name, _, offset, num = GetSpellTabInfo(1)
+        return GetNumSpellTabs(), name, offset, num, GetSpellTabInfo(2), GetSpellBookItemName(1, "spell")
+    end
+    T.eq(ok(9, f, ERA), "returned [1, General, 0, 0, nil, nil]")
+    T.eq(ok(8, function() return select("#", GetNumSpellTabs()) end, ERA), "returned [0]")
+end)
+
+test("level 9: Era has three talent trees with no points", function()
+    local function f()
+        local out = {}
+        for i = 1, GetNumTalentTabs() do local name, _, points = GetTalentTabInfo(i); out[#out + 1] = name .. points end
+        return table.concat(out, ","), GetTalentTabInfo(4)
+    end
+    T.eq(ok(9, f, ERA), "returned [Arms0,Fury0,Protection0]")
+    T.eq(ok(8, function() return select("#", GetTalentTabInfo(1)) end, ERA), "returned [0]")
+end)
+
+test("level 9: a key binding an addon sets stays until it clears it", function()
+    local function f()
+        local btn = CreateFrame("Button", "IdleBtn")
+        local before = GetBindingAction("F")
+        local r1 = SetBinding("shift-ctrl-f", "TOGGLEWORLDMAP")
+        local r2 = SetBindingClick("G", "IdleBtn")
+        local act, key = GetBindingAction("CTRL-SHIFT-F"), GetBindingKey("TOGGLEWORLDMAP")
+        local click, byClick = GetBindingAction("G"), GetBindingKey("CLICK IdleBtn:LeftButton")
+        SetBinding("CTRL-SHIFT-F")
+        SetOverrideBindingClick(btn, true, "H", "IdleBtn", "RightButton")
+        local plain, over = GetBindingAction("H"), GetBindingAction("H", true)
+        ClearOverrideBindings(btn)
+        local cleared = GetBindingAction("H", true)
+        SaveBindings(GetCurrentBindingSet())
+        SetBinding("G")
+        local gone = GetBindingAction("G")
+        LoadBindings(1)
+        return before == "", r1, r2, act, key, click, byClick, GetBindingAction("CTRL-SHIFT-F") == "", plain == "", over, cleared == "", gone == "", GetBindingAction("G"), GetCurrentBindingSet()
+    end
+    T.eq(ok(9, f, ERA), "returned [true, true, true, TOGGLEWORLDMAP, CTRL-SHIFT-F, CLICK IdleBtn:LeftButton, G, true, true, CLICK IdleBtn:RightButton, true, true, CLICK IdleBtn:LeftButton, 1]")
+    T.eq(ok(8, function() return select("#", GetBindingKey("X")), select("#", GetCurrentBindingSet()) end, ERA), "returned [0, 0]")
+end)
+
+test("level 9: an empty action slot, no season and no guild answer nothing but the season number", function()
+    local function f() return GetActionInfo(1), C_Seasons.GetActiveSeason(), GetGuildInfo("player"), select("#", GetGuildInfo("player")) end
+    T.eq(ok(9, f, ERA), "returned [nil, 0, nil, 1]")
+    T.eq(ok(8, function() return select("#", GetActionInfo(1)), select("#", C_Seasons.GetActiveSeason()), select("#", GetGuildInfo("player")) end, ERA), "returned [0, 0, 0]")
+end)
+-- === end of idle character ===
+
+-- === Blizzard Lua helpers (feat/l9-helpers) ===
+-- Ports of getglobal, FauxScrollFrame_*, MouseIsOver, UIDropDownMenu_*, ChatEdit_InsertLink, CloseSpecialWindows, AuraUtil,
+-- ItemLocation, MinimalSliderWithSteppersMixin, MenuVariants and DropdownButton:SetupMenu. Level 8 keeps the stubs (answer nothing).
+local HB = { { "era", ERA }, { "forever", FOREVER } }
+local function helpers(name, fn, expect, old)
+    test(name, function()
+        for _, c in ipairs(HB) do
+            T.eq((ok(9, fn, c[2])), expect, c[1])
+            if old ~= nil then T.eq((ok(8, fn, c[2])), old, c[1] .. " at level 8") end
+        end
+    end)
+end
+
+helpers("level 9: getglobal and setglobal read and write a global", function()
+    setglobal("CTHelperVar", 5)
+    return getglobal("CTHelperVar"), CTHelperVar, getglobal("NoSuchGlobalAtAll")
+end, "returned [5, 5, nil]", "returned [nil, nil]")
+
+helpers("level 9: FauxScrollFrame offset, update and vertical scroll", function()
+    local f = CreateFrame("ScrollFrame")
+    local before = FauxScrollFrame_GetOffset(f)
+    FauxScrollFrame_SetOffset(f, 4)
+    local set = FauxScrollFrame_GetOffset(f)
+    local updated
+    FauxScrollFrame_OnVerticalScroll(f, 40, 16, function(self) updated = FauxScrollFrame_GetOffset(self) end)
+    local show = FauxScrollFrame_Update(f, 30, 10, 16)
+    local hide = FauxScrollFrame_Update(f, 5, 10, 16)
+    return before, set, updated, show, hide, f:IsShown()
+end, "returned [0, 4, 3, 1, nil, false]", "returned [nil, nil, nil, nil, nil, true]")
+
+helpers("level 9: CloseSpecialWindows hides the shown frames named in UISpecialFrames", function()
+    local a = CreateFrame("Frame", "CTHelperSpecialA"); a:Show()
+    local b = CreateFrame("Frame", "CTHelperSpecialB")
+    UISpecialFrames = { "CTHelperSpecialA", "CTHelperSpecialB" }
+    local first = CloseSpecialWindows()
+    local second = CloseSpecialWindows()
+    return first, second, a:IsShown()
+end, "returned [1, nil, false]", "returned [nil, nil, true]")
+
+helpers("level 9: ChatEdit_InsertLink is false when no chat edit box is active", function()
+    return ChatEdit_InsertLink("|cff0070dd|Hitem:6948::::::::1:::::|h[Hearthstone]|h|r"), ChatEdit_InsertLink()
+end, "returned [false, false]", "returned [nil]")
+
+test("level 9: MouseIsOver is false for a region the mouse is not over (era)", function()
+    T.eq((ok(9, function() return MouseIsOver(CreateFrame("Frame")), MouseIsOver(CreateFrame("Frame"), 1, -1, -1, 1) end)), "returned [false, false]")
+    T.eq((ok(8, function() return select("#", MouseIsOver(CreateFrame("Frame"))) end)), "returned [0]")
+end)
+
+helpers("level 9: UIDropDownMenu records buttons, text, width and the selected value", function()
+    local dd = CreateFrame("Frame", "CTHelperDropDown", UIParent)
+    local seen
+    UIDropDownMenu_Initialize(dd, function(self, level, menuList)
+        seen = level
+        local info = UIDropDownMenu_CreateInfo()
+        info.text, info.value = "One", 1
+        UIDropDownMenu_AddButton(info)
+        info = UIDropDownMenu_CreateInfo()
+        info.text, info.value = "Two", 2
+        UIDropDownMenu_AddButton(info, 1)
+    end)
+    UIDropDownMenu_SetWidth(dd, 100)
+    UIDropDownMenu_SetSelectedValue(dd, 2)
+    local text, value = UIDropDownMenu_GetText(dd), UIDropDownMenu_GetSelectedValue(dd)
+    UIDropDownMenu_DisableDropDown(dd)
+    local off = dd.dropDownEnabled
+    UIDropDownMenu_EnableDropDown(dd)
+    UIDropDownMenu_SetText(dd, "Custom")
+    return seen, #dd.dropDownButtons[1], dd.dropDownButtons[1][2].text, text, value, off, dd.dropDownEnabled, UIDropDownMenu_GetText(dd), dd:GetWidth()
+end, "returned [nil, 2, Two, Two, 2, false, true, Custom, 150]")
+
+helpers("level 9: AuraUtil finds nothing on an idle character and unpacks aura data", function()
+    local calls = 0
+    AuraUtil.ForEachAura("player", "HELPFUL", nil, function() calls = calls + 1 end)
+    local found = AuraUtil.FindAuraByName("Power Word: Fortitude", "player")
+    local byPredicate = AuraUtil.FindAura(function() return true end, "player", "HARMFUL")
+    local name, icon, count = AuraUtil.UnpackAuraData({ name = "A", icon = 1, applications = 2, points = {} })
+    return calls, found, byPredicate, name, icon, count, AuraUtil.UnpackAuraData(nil), AuraUtil.CreateFilterString("HELPFUL", "PLAYER")
+end, "returned [0, nil, nil, A, 1, 2, nil, HELPFUL|PLAYER]", "returned [0, nil, nil, nil, nil, nil, nil]")
+
+helpers("level 9: AuraUtil.ForEachAura stops when the callback answers true", function()
+    local data = { { name = "A" }, { name = "B" }, { name = "C" } }
+    local real = C_UnitAuras
+    local seen = {}
+    C_UnitAuras = setmetatable({
+        GetAuraSlots = function(_, _, _, token) if not token then return nil, 1, 2, 3 end end,
+        GetAuraDataBySlot = function(_, slot) return data[slot] end,
+        GetAuraDataBySpellName = function(_, n) for _, a in ipairs(data) do if a.name == n then return a end end end,
+    }, { __index = real })
+    AuraUtil.ForEachAura("player", "HELPFUL", nil, function(name) seen[#seen + 1] = name; return name == "B" end)
+    local byName = AuraUtil.FindAuraByName("C", "player")
+    C_UnitAuras = real
+    return table.concat(seen, ","), byName
+end, "returned [A,B, C]", "returned [, nil]")
+
+helpers("level 9: ItemLocation from a bag slot and an equipment slot", function()
+    local bag = ItemLocation:CreateFromBagAndSlot(0, 3)
+    local eq = ItemLocation:CreateFromEquipmentSlot(16)
+    local empty = ItemLocation:CreateEmpty()
+    local b, s = bag:GetBagAndSlot()
+    return b, s, bag:IsBagAndSlot(), bag:IsEquipmentSlot(), eq:GetEquipmentSlot(), eq:IsEquipmentSlot(), empty:HasAnyLocation(),
+        bag:IsEqualTo(ItemLocation:CreateFromBagAndSlot(0, 3)), bag:IsEqualTo(eq), bag:IsEqualToBagAndSlot(0, 4), bag:IsValid() == true
+end, "returned [0, 3, true, false, 16, true, false, true, false, false, false]")
+
+helpers("level 9: MinimalSliderWithSteppersMixin keeps the value and calls OnValueChanged", function()
+    local s = CreateFromMixins(MinimalSliderWithSteppersMixin)
+    s:Init(5, 0, 10, 10)
+    local got = {}
+    s:RegisterCallback(MinimalSliderWithSteppersMixin.Event.OnValueChanged, function(owner, v) got[#got + 1] = v end, s)
+    s:SetValue(7)
+    s:SetValue(7)
+    local lo, hi = s:GetMinMaxValues()
+    return s:GetValue(), table.concat(got, ","), lo, hi, MinimalSliderWithSteppersMixin.Label.Top
+end, "returned [7, 7, 0, 10, 3]")
+
+helpers("level 9: MenuVariants has the shared constants", function()
+    return MenuVariants.DisabledHighlightOpacity, type(MenuVariants.GetDefaultMenuMixin())
+end, "returned [0.4, table]")
+
+helpers("level 9: DropdownButton:SetupMenu runs the generator with a root description", function()
+    local d = CreateFrame("DropdownButton", nil, UIParent)
+    d:Hide()
+    local order = {}
+    d:SetupMenu(function(owner, root)
+        order[#order + 1] = owner == d and "owner" or "other"
+        root:CreateTitle("Pick")
+        root:CreateButton("One", function() end)
+    end)
+    local shownEarly = #order
+    d:GenerateMenu()
+    local desc = d:GetMenuDescription()
+    return shownEarly, table.concat(order, ","), desc and #desc.elements, d:HasElements(), desc.elements[2].text
+end, "returned [0, owner, 2, true, One]")
+test("level 9: DropdownButton:SetupMenu runs the generator at once for a shown dropdown", function()
+    for _, c in ipairs(HB) do
+        T.eq((ok(9, function() local n = 0; CreateFrame("DropdownButton", nil, UIParent):SetupMenu(function() n = n + 1 end); return n end, c[2])), "returned [1]", c[1])
+    end
+end)
+test("level 8: the stubbed helpers keep answering nothing", function()
+    T.eq((ok(8, function() return CreateFrame("Frame", "CTL8DD", UIParent).dropDownButtons, UIDropDownMenu_Initialize(CreateFrame("Frame", "CTL8DD2", UIParent), function() end), ItemLocation:CreateFromBagAndSlot(0, 3) end)), "returned [nil, nil]")
+end)
+-- === end of Blizzard Lua helpers ===
+
+-- === load on demand (feat/l9-lod) === #400
+local LOADER = FX .. "L9Loader/L9Loader_Vanilla.toc"
+local function lodRun(level)
+    local seen
+    local r = Runner.run({ toc = LOADER, level = level, steps = { { hook = "t" } } }, { hooks = { t = function(ctx)
+        local R = rawget(_G, "L9_LOADER")
+        local function s(v) local o = {} for i = 1, #v do o[i] = tostring(v[i]) end return table.concat(o, "/") end
+        seen = table.concat({ s(R.first), s(R.second), tostring(R.global), s(R.loaded), s(R.legacy), s(R.plain), s(R.bad), s(R.none),
+            tostring(rawget(_G, "L9_LOD_CHILD")), tostring(rawget(_G, "L9_LOD_SELF")), table.concat(rawget(_G, "L9_LOD_EVENTS") or {}, ","),
+            tostring(C_AddOns.IsAddOnLoaded("L9LodDep")), tostring(C_AddOns.DoesAddOnExist("L9Lod")) }, " | ")
+        return seen
+    end } })
+    return r, r.steps[#r.steps]
+end
+test("level 9: LoadAddOn loads a load-on-demand sibling, its dependency first, and fires ADDON_LOADED once", function()
+    local r, s = lodRun(9)
+    T.ok(s.ok, tostring(s.detail))
+    T.eq(s.detail:match("returned %[(.*)%]"),
+        "true | true | dep first, 2 | true/true | true | false/NOT_DEMAND_LOADED | false/CORRUPT | false/MISSING | true | true | L9Lod,L9LodChild | true | true")
+    local warned = false
+    for _, w in ipairs(r.warnings or {}) do if w:find("L9BadLod", 1, true) then warned = true end end
+    T.ok(warned, "a compile error in the load-on-demand addon is a run warning")
+end)
+test("level 8: LoadAddOn loads no load-on-demand addon", function()
+    local _, s = lodRun(8)
+    T.ok(s.ok, tostring(s.detail))
+    T.ok(not s.detail:find("dep first", 1, true) and not s.detail:find("L9LodDep", 1, true), s.detail) -- level 8 answers nothing and loads nothing
+    T.eq(rawget(_G, "L9_LOD_CHILD"), nil)
+end)
+-- === end of load on demand ===
+
 finish()

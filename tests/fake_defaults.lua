@@ -424,5 +424,147 @@ return function(env)
         return c
     end
 
+    -- === Level 9 idle character (feat/l9-idle): the most-used functions the coverage report listed as stubs. Every answer is
+    -- (unmeasured, chosen) unless it says otherwise; the census has no return for any of them. Level 8 keeps its stubs.
+    if env.level9 then
+        -- C_AddOns.LoadAddOn(name) -> loaded, reason (wiki: API C_AddOns.LoadAddOn). The run's addons (the list above) are
+        -- installed and already loading or loaded, so they answer true; any other name is not installed: false, "MISSING".
+        d["C_AddOns.LoadAddOn"] = function(n)
+            if find(n) then return true end
+            -- level 9 (#400): the runner loads a load-on-demand folder beside the addon; without it nothing else is installed
+            if env.loadOnDemand then return env.loadOnDemand(n) end
+            return false, "MISSING"
+        end
+        d.LoadAddOn = d["C_AddOns.LoadAddOn"]
+
+        -- Cooldowns: nothing is on cooldown (wiki: API GetSpellCooldown, GetItemCooldown, GetActionCooldown: start 0 and duration 0
+        -- mean ready, enabled 1, modRate 1). A missing argument is no spell: nothing.
+        local function ready(...) if (...) ~= nil then return 0, 0, 1, 1 end end
+        d.GetSpellCooldown = ready
+        d.GetItemCooldown = function(i) if i ~= nil then return 0, 0, 1 end end
+        d.GetActionCooldown = ready
+        -- The table form (wiki: API C_Spell.GetSpellCooldown, SpellCooldownInfo).
+        d["C_Spell.GetSpellCooldown"] = function(id)
+            if id ~= nil then return { startTime = 0, duration = 0, isEnabled = true, modRate = 1 } end
+        end
+        d["C_Item.GetItemCooldown"] = d.GetItemCooldown
+
+        -- Experience (wiki: API UnitXP, UnitXPMax): the character starts its level with 0 points; the next level costs
+        -- level * 1000 points. Another unit has none.
+        d.UnitXP = function() return 0 end
+        d.UnitXPMax = function(u) if isPlayer(u) then return level * 1000 end; return 0 end
+
+        -- The spellbook: the idle character has learned nothing, so one General tab with no spells (wiki: API GetSpellTabInfo:
+        -- name, texture, offset, numSpells). No item answers: an index past the last spell is nil.
+        d.GetNumSpellTabs = function() return 1 end
+        d.GetSpellTabInfo = function(i)
+            if i == 1 then return "General", "Interface\\Icons\\INV_Misc_QuestionMark", 0, 0 end
+        end
+        d.GetSpellBookItemInfo = function() return nil end
+        d.GetSpellBookItemName = function() return nil end
+
+        -- Talents on Era (wiki: API GetTalentTabInfo: name, iconTexture, pointsSpent, fileName, previewPointsSpent): the Warrior's
+        -- three trees with no points.
+        local TREES = { { "Arms", "Interface\\Icons\\Ability_Rogue_Eviscerate", "WarriorArms" },
+            { "Fury", "Interface\\Icons\\Ability_Warrior_InnerRage", "WarriorFury" },
+            { "Protection", "Interface\\Icons\\Ability_Warrior_DefensiveStance", "WarriorProtection" } }
+        d.GetNumTalentTabs = function() return #TREES end
+        d.GetTalentTabInfo = function(i)
+            local t = TREES[i]
+            if t then return t[1], t[2], 0, t[3], 0 end
+        end
+
+        -- Key bindings (wiki: API SetBinding, SetBindingClick, GetBindingKey, GetBindingAction, SetOverrideBinding,
+        -- ClearOverrideBindings, SaveBindings, LoadBindings, GetCurrentBindingSet). No key is bound at first. A binding an addon
+        -- sets stays until it clears it. Keys are upper case with the modifiers in the order ALT, CTRL, SHIFT.
+        local bound, order, saved, overrides = {}, {}, nil, {}
+        local function normalize(key)
+            if type(key) ~= "string" or key == "" then return nil end
+            local mods, rest = {}, key:upper()
+            while true do
+                local m, r = rest:match("^(%u+)%-(.+)$")
+                if m == "ALT" or m == "CTRL" or m == "SHIFT" then mods[m] = true; rest = r else break end
+            end
+            local out = {}
+            for _, m in ipairs({ "ALT", "CTRL", "SHIFT" }) do if mods[m] then out[#out + 1] = m end end
+            out[#out + 1] = rest
+            return table.concat(out, "-")
+        end
+        local function unbind(key)
+            if bound[key] then
+                bound[key] = nil
+                for i, k in ipairs(order) do if k == key then table.remove(order, i); break end end
+            end
+        end
+        local function setBinding(key, command)
+            key = normalize(key)
+            if not key then return false end
+            unbind(key)
+            if type(command) == "string" and command ~= "" then bound[key] = command; order[#order + 1] = key end
+            return true
+        end
+        d.SetBinding = setBinding
+        d.SetBindingClick = function(key, name, button)
+            if type(name) ~= "string" then return false end
+            return setBinding(key, "CLICK " .. name .. ":" .. (button or "LeftButton"))
+        end
+        d.SetBindingSpell = function(key, spell) return setBinding(key, "SPELL " .. tostring(spell)) end
+        d.SetBindingItem = function(key, item) return setBinding(key, "ITEM " .. tostring(item)) end
+        d.SetBindingMacro = function(key, macro) return setBinding(key, "MACRO " .. tostring(macro)) end
+        d.GetBindingKey = function(command)
+            local keys = {}
+            for _, k in ipairs(order) do if bound[k] == command then keys[#keys + 1] = k end end
+            return unpack(keys)
+        end
+        -- An unbound key answers the empty string (wiki: API GetBindingAction). checkOverride looks at override bindings first.
+        d.GetBindingAction = function(key, checkOverride)
+            key = normalize(key)
+            if checkOverride then
+                for _, o in pairs(overrides) do if o[key] then return o[key] end end
+            end
+            return key and bound[key] or ""
+        end
+        -- An override binding belongs to an owner (a frame) and goes with ClearOverrideBindings(owner).
+        local function override(owner, key, command)
+            key = normalize(key)
+            if owner == nil or not key then return end
+            overrides[owner] = overrides[owner] or {}
+            overrides[owner][key] = command
+        end
+        d.SetOverrideBinding = function(owner, _, key, command) override(owner, key, command) end
+        d.SetOverrideBindingClick = function(owner, _, key, name, button)
+            if type(name) == "string" then override(owner, key, "CLICK " .. name .. ":" .. (button or "LeftButton")) end
+        end
+        d.SetOverrideBindingSpell = function(owner, _, key, spell) override(owner, key, "SPELL " .. tostring(spell)) end
+        d.SetOverrideBindingItem = function(owner, _, key, item) override(owner, key, "ITEM " .. tostring(item)) end
+        d.SetOverrideBindingMacro = function(owner, _, key, macro) override(owner, key, "MACRO " .. tostring(macro)) end
+        d.ClearOverrideBindings = function(owner) overrides[owner] = nil end
+        -- SaveBindings keeps the current bindings; LoadBindings brings the saved ones back. 1 is the account set (ACCOUNT_BINDINGS).
+        d.SaveBindings = function()
+            saved = { bound = {}, order = { unpack(order) } }
+            for k, v in pairs(bound) do saved.bound[k] = v end
+        end
+        d.LoadBindings = function()
+            bound, order = {}, {}
+            if saved then
+                for k, v in pairs(saved.bound) do bound[k] = v end
+                order = { unpack(saved.order) }
+            end
+        end
+        d.GetCurrentBindingSet = function() return 1 end
+
+        -- An empty action bar slot answers nothing (wiki: API GetActionInfo).
+        d.GetActionInfo = function() return nil end
+
+        -- A realm without a season (wiki: Enum.SeasonID NoSeason is 0).
+        d["C_Seasons.GetActiveSeason"] = function()
+            local e = rawget(_G, "Enum")
+            return type(e) == "table" and type(e.SeasonID) == "table" and e.SeasonID.NoSeason or 0
+        end
+
+        -- No guild (wiki: API GetGuildInfo: nil when the unit is in no guild).
+        d.GetGuildInfo = function() return nil end
+    end
+
     return d
 end

@@ -1268,7 +1268,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 6, "api": 4, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 2}
+CONTRACT = {"doc": 7, "api": 4, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 2}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -1830,11 +1830,12 @@ def nil_read_report(interface, names, manifests, build=None):
 
 
 OFFLINE_LEVEL_WARNING = ("warning: the offline block has no level, so it runs at level 1 (interface 11507, issecurevariable false). "
-                         "Add level: 8 for the newer answers: the client's real build and secure names, its own functions and "
+                         "Add level: 9 for the newer answers: the client's real build and secure names, its own functions and "
                          "frame methods, the game's load order (saved variables, login events, reload), its event list, "
                          "timers on a virtual clock (wait steps), the taint of game globals, frames that answer as the "
                          "game's do (getters, OnUpdate, combat events, addon metadata), the addon's dependencies and XML "
-                         "frames, and default answers for the character and the client.")
+                         "frames, default answers for the character and the client, typed defaults for documented "
+                         "functions, and Blizzard's frame state and Lua helpers.")
 
 
 def offline_plan(plan, addons, requirements=None, info=None, client=None):
