@@ -884,7 +884,7 @@ test("fix/l9-410 level 9: a number getter answers 0; a stub frame is no number",
     T.eq(ok(9, function()
         local frame = CreateFrame("ItemButton")
         local v = frame:UpdateSomething()
-        return frame:GetSettingValue(3) > 0, frame:GetValidFrameLevel("X") + 1, type(frame:GetWidth()), pcall(function() return v + 1 end)
+        return frame:GetSettingValue(3) > 0, frame:GetValidFrameLevel("X") + 1, type(frame:GetWidth()), (pcall(function() return v + 1 end))
     end, FOREVER), "returned [false, 1, number, false]")
 end)
 test("fix/l9-410 level 9: a ScrollingMessageFrame and a chat frame keep ScrollingMessageFrameMixin's values", function()
