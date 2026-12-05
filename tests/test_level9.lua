@@ -1184,4 +1184,13 @@ test("level 9: CreateFrame fills in $parent from the nearest named ancestor; lev
     T.eq(ok(8, f), "returned [$parentBox nil table false]")
 end)
 -- === end of $parent ===
+-- feat/ctprobe-shapes: the harvested items (tools/recordings/<client>-items.json) reach env.data.items, the shape the level 9 loaded item names read.
+test("feat/ctprobe-shapes: H.harvestData reads <client>-items.json beside maps and spells", function()
+    local dir = os.tmpname(); os.remove(dir); os.execute("mkdir -p " .. dir)
+    local f = assert(io.open(dir .. "/era-items.json", "w")); f:write('{"format":1,"client":"era","build":"1","items":{"6948":{"name":"Hearthstone","icon":134414}}}'); f:close()
+    local data = H.harvestData("era", { dir })
+    T.eq(data.items[6948].name, "Hearthstone"); T.eq(data.items[6948].icon, 134414)
+    os.execute("rm -rf " .. dir)
+end)
+
 finish()

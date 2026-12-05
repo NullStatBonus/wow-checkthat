@@ -496,6 +496,18 @@ class Recordings(unittest.TestCase):
         client, data, _ = ct.probe_harvest(path)
         self.assertEqual({k: v["name"] for k, v in data["spells"].items()}, {"1": "One", "2": "Two", "3": "Three"})
 
+    def test_harvested_items_keep_only_game_data(self):
+        d, path = self.make('''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },
+["items"] = { [6948] = { ["name"] = "Hearthstone", ["quality"] = 1, ["level"] = 1, ["equipLoc"] = "", ["icon"] = 134414, ["classID"] = 15, ["subClassID"] = 0, ["link"] = "x" } } } }
+''')
+        out = os.path.join(d, "rec")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["recordings", "--src", path, "-o", out]), 0)
+        with open(os.path.join(out, "era-items.json")) as f: items = json.load(f)
+        self.assertEqual((items["format"], items["client"]), (1, "era"))
+        self.assertEqual(items["items"]["6948"], {"name": "Hearthstone", "quality": 1, "level": 1, "equipLoc": "", "icon": 134414, "classID": 15, "subClassID": 0})
+        self.assertFalse(os.path.exists(os.path.join(out, "era-maps.json")), "no maps, no maps file")
+
     def test_an_installed_copy_needs_o_for_a_harvest(self):
         d, path = self.make(self.HARVEST)
         real = os.path.exists
@@ -5132,6 +5144,56 @@ class ClientNames(unittest.TestCase):
         steps = ct.merge_sections(p)["sections"][0]["steps"]
         self.assertEqual(steps[0]["clients"], ["classic-era"], "a section's short name is written long")
         self.assertEqual(steps[1]["clients"], ["forever-camelot"], "and duplicates collapse")
+
+
+class ShapesImport(unittest.TestCase):
+    """ct.py shapes: the counts and types /ctp shapes saved become tools/clients/measured-shapes.json."""
+    SV = '''CTProbeDB = {
+["shapes"] = { ["1.15.9.70576"] = {
+["UnitClassification"] = { [""] = { ["n"] = 0, ["t"] = {} }, ["player"] = { ["n"] = 4, ["t"] = { "string", "true", "nil", "number" } }, ["target"] = { ["err"] = true } },
+["GetInventoryItemLink"] = { [""] = { ["n"] = 0, ["t"] = {} }, ["slot:3"] = { ["n"] = 1, ["t"] = { "string" } }, ["slot:1"] = { ["n"] = 1, ["t"] = { "nil" } } },
+["GetNumGuildMembers"] = { [""] = { ["n"] = 0, ["t"] = {} }, ["1"] = { ["n"] = 0, ["t"] = {} } },
+["IsBroken"] = { [""] = { ["err"] = true } },
+} },
+["shapesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 } },
+}
+'''
+
+    def run_shapes(self, text, out, expect=0):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "CTProbe.lua")
+        with open(path, "w") as f: f.write(text)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ct.main(["shapes", "--src", path, "-o", out]), expect)
+        return buf.getvalue()
+
+    def test_the_first_template_that_answered_is_kept(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "clients", "measured-shapes.json")
+        self.assertIn("era 3 functions", self.run_shapes(self.SV, out))
+        with open(out) as f: data = json.load(f)
+        era = data["clients"]["era"]
+        self.assertEqual(data["format"], 1)
+        self.assertEqual(era["UnitClassification"], {"args": "player", "n": 4, "types": ["string", "true", "nil", "number"]})
+        self.assertEqual(era["GetInventoryItemLink"], {"args": "slot:1", "n": 1, "types": ["nil"]}, "slots are tried in name order after the plain templates")
+        self.assertEqual(era["GetNumGuildMembers"], {"args": "none", "n": 0, "types": []})
+        self.assertNotIn("IsBroken", era, "a function whose every call raised says nothing")
+
+    def test_a_second_run_adds_and_keeps_what_it_did_not_measure(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "m.json")
+        with open(out, "w") as f: json.dump({"format": 1, "clients": {"era": {"GetOld": {"args": "", "n": 1, "types": ["number"]}}, "forever": {"GetOther": {"args": "", "n": 0, "types": []}}}}, f)
+        self.run_shapes(self.SV.replace("11509", "16001"), out)
+        with open(out) as f: data = json.load(f)
+        self.assertIn("GetOld", data["clients"]["era"]); self.assertIn("GetOther", data["clients"]["forever"])
+        self.assertIn("UnitClassification", data["clients"]["forever"], "an interface from 16000 is Forever")
+        self.assertNotIn("UnitClassification", data["clients"]["era"])
+
+    def test_a_file_without_shapes_is_refused(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        self.run_shapes('CTProbeDB = { ["version"] = 15 }\n', os.path.join(d, "m.json"), expect=2)
+        self.assertFalse(os.path.exists(os.path.join(d, "m.json")))
 
 
 class StableCommands(unittest.TestCase):

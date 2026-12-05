@@ -2,7 +2,7 @@
 -- The game runs this file first and loads the saved variables afterwards, then fires ADDON_LOADED. A CTProbeDB made here
 -- would be replaced by the table from disk, and every line written to the old one would be lost. So the saved table is
 -- only touched in ADDON_LOADED (see the event handler below).
-local VERSION = 14 -- v14: measure.gameTypes records which AllowLoadGameType values loaded in the CTProbeGameType companion (#406); measure.timers (an After(0) made inside an After(0) and inside an OnUpdate, #388), measure.debugstack (#389) and measure.virtualFont (#390); measure.addons.checkThat holds C_AddOns.GetAddOnMetadata for each TOC field of CheckThat (Title, Notes, Author, Version, Interface, SavedVariables, OptionalDeps, Category, IconTexture, Group, X- fields and others), and measure.chatFrame ChatFrame1's object type (#393). v13: /ctp harvest maps and /ctp harvest spells <first> <last> fill CTProbeDB.harvest, game data that is the same for every player (#373). v12: a CHAT_MSG_ event ChatFrame1 does not get reads false in measure.chat.registered (v11 wrote "error" for it, and for a call that failed). v11: completed combat, Shift, chat order and tooltip readings survive a relog. v10: /ctp measure, /ctp item <id>, /ctp tooltip scan and automatic readings of the level 7 guesses in CTProbeDB.measure (#298); !CTEarly beside it (#286). v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
+local VERSION = 15 -- v15: /ctp shapes records the count and Lua types of what the most-used undocumented read-only functions return, in CTProbeDB.shapes; /ctp harvest items <first> <last> records item names and other data that is the same for every player. v14: measure.gameTypes records which AllowLoadGameType values loaded in the CTProbeGameType companion (#406); measure.timers (an After(0) made inside an After(0) and inside an OnUpdate, #388), measure.debugstack (#389) and measure.virtualFont (#390); measure.addons.checkThat holds C_AddOns.GetAddOnMetadata for each TOC field of CheckThat (Title, Notes, Author, Version, Interface, SavedVariables, OptionalDeps, Category, IconTexture, Group, X- fields and others), and measure.chatFrame ChatFrame1's object type (#393). v13: /ctp harvest maps and /ctp harvest spells <first> <last> fill CTProbeDB.harvest, game data that is the same for every player (#373). v12: a CHAT_MSG_ event ChatFrame1 does not get reads false in measure.chat.registered (v11 wrote "error" for it, and for a call that failed). v11: completed combat, Shift, chat order and tooltip readings survive a relog. v10: /ctp measure, /ctp item <id>, /ctp tooltip scan and automatic readings of the level 7 guesses in CTProbeDB.measure (#298); !CTEarly beside it (#286). v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
 local log -- CTProbeDB.log, set in ADDON_LOADED
 local measureLoaded, measureItem, measureScan, measureStatus -- the v10 measurements (#298), set further down
 local early = {} -- lines made before ADDON_LOADED, written to the log when it arrives
@@ -1081,8 +1081,8 @@ end
 
 -- /ctp harvest (#373): game data that is the same for every player, for the fake client's level 8 answers. It reads only: no
 -- character, realm or money is stored. CTProbeDB.harvest = { build, maps = { [id] = { name, mapType, parent, instance, rect } },
--- spells = { [id] = { name, icon } } }. A map's rect is its world top, left, width and height from GetWorldPosFromMapPos at 0,0 and
--- 1,1. Spells are read a batch at a time on a timer so the game does not freeze; /ctp harvest status says how far it got.
+-- spells = { [id] = { name, icon } }, items = { [id] = { name, quality, level, equipLoc, icon, classID, subClassID } } }. A map's rect is its world top, left, width and height from GetWorldPosFromMapPos at 0,0 and
+-- 1,1. Items: see harvestItems. Spells are read a batch at a time on a timer so the game does not freeze; /ctp harvest status says how far it got.
 local HARVEST_BATCH = 500
 -- The harvest of this build: one from another build is dropped, so no entry is labelled with a build that did not read it.
 local function harvestDB()
@@ -1152,18 +1152,194 @@ local function harvestSpells(first, last)
     end
     batch()
 end
+-- /ctp harvest items <first> <last>: per item id, only what is the same for every player: name, quality, item level, equip location, icon file
+-- and class and subclass ids, in h.items[id]. An id the client does not cache is asked for with C_Item.RequestLoadItemDataByID and read when
+-- ITEM_DATA_LOAD_RESULT (or GET_ITEM_INFO_RECEIVED where a client sends that) names it. Batches of ITEM_BATCH ids run on a timer; after the
+-- last one the scan waits until nothing is pending or 3 s pass without an answer. h.itemsNext says where a stopped scan stands.
+local ITEM_BATCH = 300
+local itemRun = 0
+local itemEvents
+local itemPending = {} -- id -> true, for the running scan
+local function itemInfo(id)
+    local get = C_Item and C_Item.GetItemInfo or GetItemInfo
+    local inst = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    local ok, name, _, quality, level, _, _, _, _, equipLoc, icon = pcall(get, id)
+    if not (ok and type(name) == "string" and name ~= "") then return nil end
+    local e = { name = name, quality = quality, level = level, equipLoc = equipLoc, icon = icon }
+    if inst then
+        local ok2, _, _, _, _, iconI, classID, subClassID = pcall(inst, id)
+        if ok2 then e.icon = e.icon or iconI; e.classID = classID; e.subClassID = subClassID end
+    end
+    return e
+end
+local function harvestItems(first, last)
+    first, last = tonumber(first), tonumber(last)
+    if not (first and last and last >= first) then say("harvest: write the item id range, such as /ctp harvest items 1 60000") return end
+    local h = harvestDB()
+    h.items = h.items or {}
+    itemRun = itemRun + 1
+    local run = itemRun
+    itemPending = {}
+    local found, id, idle = 0, first, 0
+    if not itemEvents then
+        itemEvents = CreateFrame("Frame")
+        for _, ev in ipairs({ "ITEM_DATA_LOAD_RESULT", "GET_ITEM_INFO_RECEIVED" }) do pcall(itemEvents.RegisterEvent, itemEvents, ev) end
+    end
+    itemEvents:SetScript("OnEvent", function(_, ev, got, success)
+        if itemPending[got] and run == itemRun then
+            if ev == "ITEM_DATA_LOAD_RESULT" and success == false then itemPending[got] = nil; idle = 0 return end -- no such item
+            local e = itemInfo(got)
+            if e then h.items[got] = e; found = found + 1; itemPending[got] = nil; idle = 0 end
+        end
+    end)
+    local request = C_Item and C_Item.RequestLoadItemDataByID
+    local function finish()
+        itemEvents:SetScript("OnEvent", nil)
+        for pid in pairs(itemPending) do h.items[pid] = nil end -- never answered: not an item of this client
+        itemPending = {}
+        h.itemsNext = nil
+        say(("harvest: items %d to %d done, %d found. /reload to save them"):format(first, last, found))
+    end
+    local function settle()
+        if run ~= itemRun then return end
+        if next(itemPending) == nil or idle >= 3 then finish() return end
+        idle = idle + 1
+        C_Timer.After(1, settle)
+    end
+    local function batch()
+        if run ~= itemRun then return end -- a newer scan took over
+        local stop = math.min(id + ITEM_BATCH - 1, last)
+        for i = id, stop do
+            local e = itemInfo(i)
+            if e then h.items[i] = e; found = found + 1
+            else
+                h.items[i] = nil
+                if request then
+                    pcall(request, i)
+                    itemPending[i] = true
+                end
+            end
+        end
+        id = stop + 1
+        h.itemsNext = id <= last and id or nil
+        if id <= last then C_Timer.After(0, batch) else settle() end
+    end
+    batch()
+end
 local function harvest(arg)
     local what, a, b = (arg or ""):match("^(%S*)%s*(%S*)%s*(%S*)")
     if what == "maps" then harvestMaps()
     elseif what == "spells" then harvestSpells(a, b)
+    elseif what == "items" then harvestItems(a, b)
     elseif what == "status" then
         local h = CTProbeDB and CTProbeDB.harvest or {}
-        local nm, ns = 0, 0
+        local nm, ns, ni = 0, 0, 0
         for _ in pairs(h.maps or {}) do nm = nm + 1 end
         for _ in pairs(h.spells or {}) do ns = ns + 1 end
+        for _ in pairs(h.items or {}) do ni = ni + 1 end
         local running = spellRun > 0 and h.spellsNext -- spellsNext from a session before a /reload is not a running scan
-        say(("harvest: %d maps, %d spells%s"):format(nm, ns, running and (", spells still running at " .. h.spellsNext) or (h.spellsNext and (", a scan stopped at " .. h.spellsNext) or "")))
-    else say("harvest: /ctp harvest maps, /ctp harvest spells <first> <last>, /ctp harvest status") end
+        say(("harvest: %d maps, %d spells, %d items%s"):format(nm, ns, ni, running and (", spells still running at " .. h.spellsNext) or (h.spellsNext and (", a scan stopped at " .. h.spellsNext) or "") .. (h.itemsNext and (", an item scan stopped at " .. h.itemsNext) or "")))
+    else say("harvest: /ctp harvest maps, /ctp harvest spells <first> <last>, /ctp harvest items <first> <last>, /ctp harvest status") end
+end
+
+-- /ctp shapes (v15): what the most-used undocumented read-only functions return, by shape only. The names are the top of the
+-- corpus ranking of calls the fake client does not document; each is a Get, Is, Has, Can, Unit or Num read that acts on nothing.
+-- Each is called in pcall with a few fixed argument lists, and CTProbeDB.shapes[build][name][template] = { n = count, t = { type per
+-- position } } keeps only the count and the Lua type of each return (a boolean as "true" or "false", a missing one as "nil"): never a
+-- string, number, link or name, so nothing personal is saved. A call that raised stores { err = true } with no message. The calls are
+-- spread over frames so the game does not stop the script. ct.py shapes turns the saved table into tools/clients/measured-shapes.json.
+local SHAPE_NAMES = [[
+GetInventoryItemLink GetInventoryItemID GetInventoryItemTexture GetShapeshiftFormInfo
+GetSpecializationInfoByID GetPartyAssignment GetLootSlotLink GetPetActionInfo GetQuestLogItemLink
+GetNumQuestLeaderBoards GetNumShapeshiftForms GetShapeshiftForm GetRaidRosterInfo GetSpecializationRole
+GetQuestItemLink GetAchievementInfo GetClassInfo GetText GetQuestLogLeaderBoard GetNumClasses
+GetNumGuildMembers GetActiveTitle GetNumQuestChoices GetNumAvailableQuests GetNumActiveQuests
+GetInventoryItemQuality GetCurrentKeyBoardFocus GetChannelName GetShapeshiftFormID GetNumSpecializations
+GetPetActionCooldown GetLootSlotInfo GetGuildRosterInfo GetBattlefieldStatus GetAchievementNumCriteria
+GetAchievementCriteriaInfo GetQuestID GetLootRollItemInfo GetChannelList GetFlyoutSlotInfo GetFlyoutInfo
+UnitAura GetQuestLogTitle GetMoney GetCombatRatingBonus GetNumMacros GetNumBindings GetInventoryItemDurability
+GetInboxHeaderInfo GetBinding GetAvailableTitle GetAvailableQuestInfo GetArenaOpponentSpec HasPetUI
+GetReadyCheckStatus UnitClassification GetWeaponEnchantInfo GetSpellCritChance GetSpellBonusHealing
+GetSpellBonusDamage GetCritChance GetMacroSpell IsSpellKnownOrOverridesKnown GetShapeshiftFormCooldown
+HasNewMail GetNumArenaOpponentSpecs UnitRangedDamage UnitAttackPower IsSpellInRange GetUnitSpeed
+GetRangedCritChance GetPlayerFacing GetInventorySlotInfo IsActiveBattlefieldArena GetRepairAllCost
+GetQuestLink GetNumBattlefieldScores GetLootRollTimeLeft GetLootRollItemLink GetInboxNumItems
+GetBattlefieldPortExpiration GetAverageItemLevel GetAchievementLink CanMerchantRepair UnitStat
+UnitRangedAttackPower UnitAttackSpeed GetTalentInfo GetRuneCooldown GetParryChance GetNumQuestLogEntries
+GetManaRegen GetItemCount GetDodgeChance GetComboPoints GetBlockChance IsQuestCompletable GetProfessions
+GetProfessionInfo GetNumGuildBankTabs GetLootSlotType GetInventoryItemCooldown GetInventoryItemCount
+UnitIsTapDenied UnitIsFeignDeath UnitInVehicle UnitHasVehicleUI UnitDefense UnitBuff UnitArmor IsItemInRange
+IsFlying GetSpellHitModifier GetHitModifier GetCombatRating GetArmorPenetration GetActiveTalentGroup
+GetGuildBankItemInfo GetTalentInfoByID GetSpellBaseCooldown GetPetActionSlotUsable GetNumLanguages
+GetLanguageByIndex GetLFGQueueStats GetInboxItem GetFramesRegisteredForEvent CanGuildBankRepair
+UnitHasIncomingResurrection GetPetExperience IsMounted IsMetaKeyDown GetSpellSubtext GetSpellPowerCost
+GetSpellLink GetSpellCharges GetQuestLogSelection GetNumTalents GetNumQuestWatches GetItemInfoInstant GetHaste
+GetCoinTextureString IsGuildMember GetTalentLink GetQuestLogSpecialItemInfo GetQuestItemInfo
+GetMerchantItemCostItem GetGuildBankTabInfo GetGuildBankItemLink GetCurrentGuildBankTab GetCategoryList
+]]
+local SHAPE_PER_FRAME = 10
+local shapeRun -- the frame of the running scan, nil when none runs
+local function shapeJobs(name)
+    local jobs = {}
+    local function add(key, ...) jobs[#jobs + 1] = { key = key, args = pack(...) } end
+    add("")
+    add("player", "player")
+    add("target", "target")
+    add("1", 1)
+    add("0", 0)
+    add("1,1", 1, 1)
+    if name:find("Inventory", 1, true) then -- equipment slots 1 to 19, alone and after a unit
+        for slot = 1, 19 do add("slot:" .. slot, slot); add("player,slot:" .. slot, "player", slot) end
+    end
+    if name:find("Container", 1, true) or name:find("Bag", 1, true) then add("bag:0,1", 0, 1) end
+    return jobs
+end
+local function shapeOf(...)
+    local n = select("#", ...)
+    local t = {}
+    for i = 1, n do
+        local v = select(i, ...)
+        local ty = type(v)
+        t[i] = ty == "boolean" and tostring(v) or ty
+    end
+    return { n = n, t = t }
+end
+local function shapes()
+    if shapeRun then say("shapes: a run is still going, " .. shapeRun.left .. " calls left") return end
+    CTProbeDB = CTProbeDB or {}
+    local v, b, _, toc = GetBuildInfo()
+    local key = tostring(v) .. "." .. tostring(b)
+    CTProbeDB.shapes = CTProbeDB.shapes or {}
+    CTProbeDB.shapesInfo = CTProbeDB.shapesInfo or {}
+    local db = {}
+    CTProbeDB.shapes[key] = db -- a fresh run of this build replaces the one before it
+    CTProbeDB.shapesInfo[key] = { toc = toc }
+    local queue, funcs = {}, 0
+    for name in (rawget(_G, "CTProbeShapeNames") or SHAPE_NAMES):gmatch("%S+") do -- the global is for the probe's own test
+        if type(_G[name]) == "function" then
+            funcs = funcs + 1
+            db[name] = {}
+            for _, j in ipairs(shapeJobs(name)) do queue[#queue + 1] = { name = name, key = j.key, args = j.args } end
+        end
+    end
+    local f = CreateFrame("Frame")
+    local i = 0
+    shapeRun = { left = #queue }
+    f:SetScript("OnUpdate", function(self)
+        for _ = 1, SHAPE_PER_FRAME do
+            i = i + 1
+            local job = queue[i]
+            if not job then
+                self:SetScript("OnUpdate", nil)
+                shapeRun = nil
+                say(("shapes: %d functions recorded; /reload to save"):format(funcs))
+                return
+            end
+            local r = pack(pcall(_G[job.name], unpack(job.args, 1, job.args.n)))
+            db[job.name][job.key] = r[1] and shapeOf(unpack(r, 2, r.n)) or { err = true }
+            shapeRun.left = #queue - i
+        end
+    end)
 end
 
 SLASH_CTPROBE1 = "/ctp"
@@ -1180,9 +1356,10 @@ SlashCmdList.CTPROBE = function(msg)
     elseif msg == "record" then record()
     elseif msg:match("^record%s+[%a_][%w_%.]*%s*%(") then recordOne(msg:match("^record%s+(.+)$"))
     elseif msg:match("^budget") then budget(msg:match("^budget%s*(%S*)"))
+    elseif msg == "shapes" then shapes()
     elseif msg:match("^harvest") then harvest(msg:match("^harvest%s*(.-)%s*$"))
     elseif msg == "life" then
         for _, l in ipairs(log or early) do if l:find("life", 1, true) then print(l) end end -- the whole log, all sessions
     elseif msg:match("^taint") then taint(msg:match("^taint%s*(%S*)"))
-    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, harvest, life, clear") end
+    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, harvest, shapes, life, clear") end
 end

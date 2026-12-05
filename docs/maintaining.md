@@ -62,7 +62,7 @@ In a CheckThat checkout, `.venv/bin/python tools/ct.py recordings --src <CTProbe
 
 ### Harvesting game data (level 8)
 
-`/ctp harvest maps` and `/ctp harvest spells <first> <last>` (CTProbe v13, #373) record the map tree and spell names and icons. `ct.py recordings --src <CTProbe.lua>` writes `tools/recordings/<client>-maps.json` and `<client>-spells.json` (`format` 1; only names, types, parents, instances, world rectangles and icons). Run it once per client build and check the file sizes before a pull request. The session script is in [`tools/ctprobe/README.md`](../tools/ctprobe/README.md).
+`/ctp harvest maps`, `/ctp harvest spells <first> <last>` (CTProbe v13, #373) and `/ctp harvest items <first> <last>` (v15) record the map tree, spell names and icons, and item names, quality, item level, equip location, icon and class ids. An item the client has not cached is requested and read when its data loads; the scan ends when nothing is pending or 3 seconds pass without an answer. `ct.py recordings --src <CTProbe.lua>` writes `tools/recordings/<client>-maps.json`, `<client>-spells.json` and `<client>-items.json` (`format` 1; only names, types, parents, instances, world rectangles, icons and item fields that are the same for every player). Run it once per client build and check the file sizes before a pull request. The session script is in [`tools/ctprobe/README.md`](../tools/ctprobe/README.md).
 
 ### Rank the game API by addon use and measure coverage (level 9)
 
@@ -93,7 +93,7 @@ Vendor, trainer, and auction calls return nothing unless their window is open, s
 
 ### Measure the fake client's guesses
 
-CTProbe v10 also measures what the level 7 fake client guesses (#298): new-frame defaults, combat and state-driver order, item data events, scanning tooltips, `ChatFrame1`'s chat events, `MODIFIER_STATE_CHANGED` and `Click` on a hidden button, in `CTProbeDB.measure`. The `!CTEarly` probe beside it records when CheckThat's global appears for an addon that loads first, for a frame made before AceAddon's frame and one made after, in one login (#286). Follow the session script in [`tools/ctprobe/README.md`](../tools/ctprobe/README.md) on Era and Forever, then record the results in `docs/contracts.md`.
+CTProbe v10 also measures what the level 7 fake client guesses (#298): new-frame defaults, combat and state-driver order, item data events, scanning tooltips, `ChatFrame1`'s chat events, `MODIFIER_STATE_CHANGED` and `Click` on a hidden button, in `CTProbeDB.measure`. The `!CTEarly` probe beside it records when CheckThat's global appears for an addon that loads first, for a frame made before AceAddon's frame and one made after, in one login (#286). CTProbe v15 adds `/ctp shapes`: the count and Lua type of what about 150 undocumented read-only functions return (never a value), saved in `CTProbeDB.shapes`. After `/reload`, `tools/ct shapes --src <CTProbe.lua>` merges it into `tools/clients/measured-shapes.json` (`format` 1, `clients.<era|forever>.<Name>` with `args`, `n` and `types`); run it on Era and Forever. A later run only adds or replaces functions. Follow the session script in [`tools/ctprobe/README.md`](../tools/ctprobe/README.md) on Era and Forever, then record the results in `docs/contracts.md`.
 
 ### Contribute a call the bundled recordings lack
 
