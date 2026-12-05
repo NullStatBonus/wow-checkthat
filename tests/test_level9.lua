@@ -669,4 +669,76 @@ test("level 9: the runner's own work while a load-on-demand addon loads is not c
     T.eq(H.budgetPaused, false)
 end)
 
+-- === feat/l9-docobj: documented functions that answer nilable values, tables and objects ===
+test("level 9: unit queries answer for the player and for a unit that is not there (docobj)", function()
+    local function f()
+        return UnitHealthPercent("player"), UnitHealthPercent("target"), UnitPowerPercent("player"), UnitReaction("player", "player"),
+            UnitReaction("target", "player") == nil, UnitThreatSituation("player") == nil, UnitCastingDuration("player") == nil,
+            UnitChannelDuration("player") == nil, GetRaidTargetIndex("player") == nil, UnitTokenFromGUID(UnitGUID("player")),
+            UnitTokenFromGUID("Creature-0") == nil, GetPlayerFacing(), GetXPExhaustion() == nil
+    end
+    T.eq(ok(9, f, FOREVER), "returned [100, 0, 100, 5, true, true, true, true, true, player, true, 0, true]")
+    T.eq(ok(8, function() return UnitHealthPercent("player") end, FOREVER), "returned []")
+end)
+
+test("level 9: the nameplate, range and item lookups answer nil and the list functions answer an empty table (docobj)", function()
+    local function f()
+        return C_NamePlate.GetNamePlateForUnit("target") == nil, C_Spell.IsSpellInRange(133, "target") == nil,
+            C_Item.IsItemInRange(6948, "target") == nil, C_Item.GetItemIconByID(6948) == nil, C_Spell.GetSpellCharges(133) == nil,
+            #C_NamePlate.GetNamePlates(), #C_GossipInfo.GetOptions(), #C_EquipmentSet.GetEquipmentSetIDs(), #C_Spell.GetSpellPowerCost(133),
+            C_UnitAuras.GetPlayerAuraBySpellID(133) == nil, C_QuestLog.GetLogIndexForQuestID(1) == nil
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, true, true, true, true, 0, 0, 0, 0, true, true]")
+end)
+
+test("level 9: a class colour comes from RAID_CLASS_COLORS and an unknown class has none (docobj)", function()
+    local function f()
+        local c = C_ClassColor.GetClassColor("DRUID")
+        local none = C_ClassColor.GetClassColor("NOTACLASS")
+        return c and c.r, c and c.g, none == nil, c and type(c.GetRGB)
+    end
+    T.eq(ok(9, f, FOREVER), "returned [1, 0.48627451062202, true, function]")
+end)
+
+test("level 9: a currency the character never earned has zero quantity (docobj)", function()
+    local function f()
+        local i = C_CurrencyInfo.GetCurrencyInfo(1792)
+        return i.quantity, i.maxQuantity, i.discovered, C_CurrencyInfo.GetCurrencyInfo("x") == nil
+    end
+    T.eq(ok(9, f, FOREVER), "returned [0, 0, false, true]")
+end)
+
+test("level 9: a duration object keeps its span, a spell off cooldown has a zero one (docobj)", function()
+    local function f()
+        local z = C_Spell.GetSpellCooldownDuration(133)
+        local dur = C_DurationUtil.CreateDuration()
+        local now = GetTime()
+        dur:SetTimeFromStart(now - 2, 10)
+        local c = dur:Copy()
+        return z:IsZero(), z:HasExpired(), z:GetRemainingDuration(), dur:GetTotalDuration(), dur:IsActive(), dur:HasExpired(),
+            math.floor(dur:GetRemainingDuration() + 0.5), c:GetTotalDuration(), dur:GetEndTime() - dur:GetStartTime()
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, false, 0, 10, true, false, 8, 10, 10]")
+end)
+
+test("level 9: the numeric rule formatter, abbreviate config, text binding and heal calculator keep what they are given (docobj)", function()
+    local function f()
+        local fm = C_StringUtil.CreateNumericRuleFormatter()
+        fm:AddBreakpoint({ breakpoint = 1000 })
+        local cfg = CreateAbbreviateConfig({ { breakpoint = 1 } })
+        local bind = C_DurationUtil.CreateDurationTextBinding()
+        bind:SetExpiredText("gone")
+        local calc = CreateUnitHealPredictionCalculator()
+        calc:SetIncomingHealClampMode(2)
+        return #fm:GetBreakpoints(), fm:FormatNumber(5), #cfg:GetAbbreviateNumberData(), bind:GetExpiredText(), bind:IsEnabled(),
+            calc:GetIncomingHealClampMode(), calc:GetTotalIncomingHeals(), calc:HasSecretValues(), bind.NotAMethod == nil
+    end
+    T.eq(ok(9, f, FOREVER), "returned [1, 5, 1, gone, false, 2, 0, false, true]")
+end)
+
+test("level 9: a loop over the answered idle functions ends (docobj)", function()
+    T.eq(ok(9, function() return IsKeyDown and IsKeyDown("A"), C_PlayerInfo.IsConnected and C_PlayerInfo.IsConnected("x") end, FOREVER),
+        "returned [false, false]")
+end)
+
 finish()
