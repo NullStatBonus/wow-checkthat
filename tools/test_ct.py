@@ -5154,7 +5154,7 @@ class ShapesImport(unittest.TestCase):
 ["UnitClassification"] = { [""] = { ["n"] = 0, ["t"] = {} }, ["player"] = { ["n"] = 4, ["t"] = { "string", "true", "nil", "number" } }, ["target"] = { ["err"] = true } },
 ["GetInventoryItemLink"] = { [""] = { ["n"] = 0, ["t"] = {} }, ["slot:3"] = { ["n"] = 1, ["t"] = { "string" } }, ["slot:1"] = { ["n"] = 1, ["t"] = { "nil" } } },
 ["GetNumGuildMembers"] = { [""] = { ["n"] = 0, ["t"] = {} }, ["1"] = { ["n"] = 0, ["t"] = {} } },
-["IsBroken"] = { [""] = { ["err"] = true } },
+["GetMoney"] = { [""] = { ["err"] = true } },
 } },
 ["shapesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 } },
 }
@@ -5179,7 +5179,7 @@ class ShapesImport(unittest.TestCase):
         self.assertEqual(era["UnitClassification"], {"args": "player", "n": 4, "types": ["string", "true", "nil", "number"]})
         self.assertEqual(era["GetInventoryItemLink"], {"args": "slot:1", "n": 1, "types": ["nil"]}, "slots are tried in name order after the plain templates")
         self.assertEqual(era["GetNumGuildMembers"], {"args": "none", "n": 0, "types": []})
-        self.assertNotIn("IsBroken", era, "a function whose every call raised says nothing")
+        self.assertNotIn("GetMoney", era, "a function whose every call raised says nothing")
 
     def test_a_second_run_adds_and_keeps_what_it_did_not_measure(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
@@ -5190,6 +5190,40 @@ class ShapesImport(unittest.TestCase):
         self.assertIn("GetOld", data["clients"]["era"]); self.assertIn("GetOther", data["clients"]["forever"])
         self.assertIn("UnitClassification", data["clients"]["forever"], "an interface from 16000 is Forever")
         self.assertNotIn("UnitClassification", data["clients"]["era"])
+
+    def refused(self, body, info='["1.15.9.70576"] = { ["toc"] = 11509 }'):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "m.json")
+        self.run_shapes('CTProbeDB = {\n["shapes"] = { ["1.15.9.70576"] = {\n%s\n} },\n["shapesInfo"] = { %s },\n}\n' % (body, info), out, expect=2)
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_bad_import_is_refused_not_a_crash(self):
+        self.refused('["GetNoSuchThing"] = { [""] = { ["n"] = 0, ["t"] = {} } },')
+        self.refused('["GetMoney"] = { ["weird"] = { ["n"] = 0, ["t"] = {} } },')
+        self.refused('["GetMoney"] = { ["slot:20"] = { ["n"] = 0, ["t"] = {} } },')
+        self.refused('["GetMoney"] = { [""] = { ["n"] = 2, ["t"] = { "number" } } },')
+        self.refused('["GetMoney"] = { [""] = { ["n"] = 1, ["t"] = { "number", "string" } } },')
+        self.refused('["GetMoney"] = { [""] = { ["n"] = 1, ["t"] = { "|cffSecret" } } },')
+        self.refused('["GetMoney"] = { [""] = { ["n"] = 1, ["t"] = { "boolean" } } },')
+        self.refused('["GetMoney"] = { [""] = { ["n"] = 1 } },')
+        self.refused('["GetMoney"] = { [""] = { ["n"] = 1.5, ["t"] = { "number" } } },')
+        self.refused('["GetMoney"] = { [""] = { ["n"] = 100000000, ["t"] = {} } },')
+        self.refused('["GetMoney"] = { [""] = 5 },')
+
+    def test_a_later_run_that_saw_less_keeps_the_richer_measurement(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "m.json")
+        self.run_shapes(self.SV, out)
+        empty = self.SV.replace('["UnitClassification"] = { [""] = { ["n"] = 0, ["t"] = {} }, ["player"] = { ["n"] = 4, ["t"] = { "string", "true", "nil", "number" } }, ["target"] = { ["err"] = true } },',
+                                '["UnitClassification"] = { [""] = { ["n"] = 0, ["t"] = {} } },')
+        self.assertNotEqual(empty, self.SV)
+        self.run_shapes(empty, out)
+        with open(out) as f: era = json.load(f)["clients"]["era"]
+        self.assertEqual(era["UnitClassification"]["n"], 4, "an empty later run does not overwrite")
+        bigger = self.SV.replace('"string", "true", "nil", "number" }', '"string", "true", "nil", "number", "table" }').replace('["n"] = 4,', '["n"] = 5,')
+        self.run_shapes(bigger, out)
+        with open(out) as f: era = json.load(f)["clients"]["era"]
+        self.assertEqual(era["UnitClassification"]["n"], 5, "a larger count replaces")
 
     def test_a_file_without_shapes_is_refused(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)

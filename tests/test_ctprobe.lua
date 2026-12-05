@@ -1080,29 +1080,65 @@ test("/ctp shapes records the count and the types of read-only returns, spread o
     local calls = 0
     _G.GetInventoryItemLink = function(unit, slot) calls = calls + 1; if slot == 16 then return "|cff|Hitem:1|h[Secret Sword]|h|r" end end
     _G.UnitClassification = function() calls = calls + 1; return "elite", true, nil, 42 end
-    _G.GetContainerItemInfo = function(bag, slot) calls = calls + 1; if bag == 0 and slot == 1 then return 133, 5, false end end
     _G.GetMoney = function() error("a failing call") end
-    _G.CTProbeShapeNames = "GetInventoryItemLink UnitClassification GetContainerItemInfo GetMoney NoSuchFunction"
     SlashCmdList.CTPROBE("shapes")
     st.advance(1 / 32)
     T.ok(calls >= 1 and calls <= 10, "one frame makes only a few calls: " .. calls)
     T.eq(has("shapes: "), nil, "the summary waits for the last frame")
     SlashCmdList.CTPROBE("shapes")
     T.ok(has("a run is still going"), "a second run does not start over the first")
-    for _ = 1, 20 do st.advance(1 / 32) end
-    T.ok(has("shapes: 4 functions recorded; /reload to save"), "the summary line ")
+    for _ = 1, 400 do st.advance(1 / 32) end
+    T.ok(has("functions recorded; /reload to save"), "the summary line ")
     local key = next(CTProbeDB.shapes)
     local s = CTProbeDB.shapes[key]
     T.same(s.UnitClassification[""], { n = 4, t = { "string", "true", "nil", "number" } })
     T.same(s.GetInventoryItemLink["player,slot:16"], { n = 1, t = { "string" } })
     T.same(s.GetInventoryItemLink["slot:3"], { n = 0, t = {} }, "a call that returns nothing has no position")
-    T.same(s.GetContainerItemInfo["bag:0,1"], { n = 3, t = { "number", "number", "false" } })
-    T.eq(s.GetContainerItemInfo["slot:1"], nil, "only inventory functions get slots")
     T.same(s.GetMoney["1"], { err = true }, "a call that raised keeps no message")
-    T.eq(s.NoSuchFunction, nil, "a name the client lacks is skipped")
+    T.eq(s.GetContainerItemInfo, nil, "a function not on the fixed list is never called")
     T.eq(CTProbeDB.shapesInfo[key].toc, 11509)
     local function walk(t) for k, v in pairs(t) do T.ok(not tostring(k):find("Secret"), "no value in a key"); if type(v) == "table" then walk(v) elseif type(v) == "string" then T.ok(not v:find("Secret") and not v:find("|"), v) end end end
     walk(s)
+end)
+
+test("/ctp shapes ignores a global that names other functions", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    local called = 0
+    _G.AbandonQuest = function() called = called + 1 end
+    _G.CTProbeShapeNames = "AbandonQuest"
+    SlashCmdList.CTPROBE("shapes")
+    for _ = 1, 400 do st.advance(1 / 32) end
+    T.eq(called, 0, "a name outside the fixed list is never called")
+    T.eq(CTProbeDB.shapes[next(CTProbeDB.shapes)].AbandonQuest, nil)
+end)
+
+test("/ctp harvest items and spells take whole ids from 1 to 1,000,000 with first not after last", function()
+    probe({ client = "forever", widgets = true })
+    _G.C_Item = { GetItemInfo = function() end }
+    for _, r in ipairs({ "1 1e20", "0 5", "-3 5", "1.5 9", "1 1000001", "9 2", "x y", "5" }) do
+        for _, what in ipairs({ "items", "spells" }) do
+            SlashCmdList.CTPROBE("harvest " .. what .. " " .. r)
+            T.eq(CTProbeDB.harvest and CTProbeDB.harvest[what], nil, what .. " " .. r .. " starts no scan")
+        end
+    end
+    T.ok(has("write the item id range"), "the usage line")
+    SlashCmdList.CTPROBE("harvest items 1 1000000")
+    T.ok(CTProbeDB.harvest.items, "the bound itself is allowed")
+end)
+
+test("/ctp harvest items keeps an old row when an item gives no answer, and drops it when the client says it is missing", function()
+    local st, fire = probe({ client = "forever", widgets = true })
+    _G.C_Item = { GetItemInfo = function() end, RequestLoadItemDataByID = function() end }
+    local old = { name = "Old Name", quality = 1, level = 1, equipLoc = "", icon = 1, classID = 0, subClassID = 0 }
+    CTProbeDB.harvest = { build = { GetBuildInfo() }, maps = {}, spells = {}, items = { [10] = old, [11] = old } }
+    SlashCmdList.CTPROBE("harvest items 10 11")
+    local h = CTProbeDB.harvest
+    T.eq(h.items[10] and h.items[10].name, "Old Name", "a cache miss keeps the row until an answer")
+    fire("ITEM_DATA_LOAD_RESULT", 11, false)
+    T.eq(h.items[11], nil, "the client says item 11 does not exist")
+    st.advance(5)
+    T.eq(h.items[10] and h.items[10].name, "Old Name", "a timeout is not proof that the item is gone")
+    T.ok(has("1 did not answer in time"), "the summary names the silent item")
 end)
 
 test("/ctp shapes: the built-in list holds only reads", function()

@@ -1125,9 +1125,15 @@ local function harvestMaps()
     for _, root in ipairs({ 946, 947 }) do add(root) end
     say(("harvest: %d maps. /reload to save them"):format(n))
 end
-local function harvestSpells(first, last)
+local HARVEST_MAX_ID = 1000000
+local function harvestRange(first, last) -- positive whole ids up to HARVEST_MAX_ID, first <= last; nil otherwise
     first, last = tonumber(first), tonumber(last)
-    if not (first and last and last >= first) then say("harvest: write the spell id range, such as /ctp harvest spells 1 60000") return end
+    if not (first and last and first >= 1 and last >= first and last <= HARVEST_MAX_ID and first % 1 == 0 and last % 1 == 0) then return nil end
+    return first, last
+end
+local function harvestSpells(first, last)
+    first, last = harvestRange(first, last)
+    if not first then say("harvest: write the spell id range, such as /ctp harvest spells 1 60000") return end
     local h = harvestDB()
     h.spells = h.spells or {}
     spellRun = spellRun + 1
@@ -1173,8 +1179,8 @@ local function itemInfo(id)
     return e
 end
 local function harvestItems(first, last)
-    first, last = tonumber(first), tonumber(last)
-    if not (first and last and last >= first) then say("harvest: write the item id range, such as /ctp harvest items 1 60000") return end
+    first, last = harvestRange(first, last)
+    if not first then say("harvest: write the item id range, such as /ctp harvest items 1 60000") return end
     local h = harvestDB()
     h.items = h.items or {}
     itemRun = itemRun + 1
@@ -1187,7 +1193,7 @@ local function harvestItems(first, last)
     end
     itemEvents:SetScript("OnEvent", function(_, ev, got, success)
         if itemPending[got] and run == itemRun then
-            if ev == "ITEM_DATA_LOAD_RESULT" and success == false then itemPending[got] = nil; idle = 0 return end -- no such item
+            if ev == "ITEM_DATA_LOAD_RESULT" and success == false then itemPending[got] = nil; h.items[got] = nil; idle = 0 return end -- the client says there is no such item
             local e = itemInfo(got)
             if e then h.items[got] = e; found = found + 1; itemPending[got] = nil; idle = 0 end
         end
@@ -1195,10 +1201,11 @@ local function harvestItems(first, last)
     local request = C_Item and C_Item.RequestLoadItemDataByID
     local function finish()
         itemEvents:SetScript("OnEvent", nil)
-        for pid in pairs(itemPending) do h.items[pid] = nil end -- never answered: not an item of this client
+        local silent = 0
+        for _ in pairs(itemPending) do silent = silent + 1 end -- no answer in time: an old row stays, it is not proof the item is gone
         itemPending = {}
         h.itemsNext = nil
-        say(("harvest: items %d to %d done, %d found. /reload to save them"):format(first, last, found))
+        say(("harvest: items %d to %d done, %d found%s. /reload to save them"):format(first, last, found, silent > 0 and (", " .. silent .. " did not answer in time") or ""))
     end
     local function settle()
         if run ~= itemRun then return end
@@ -1213,7 +1220,6 @@ local function harvestItems(first, last)
             local e = itemInfo(i)
             if e then h.items[i] = e; found = found + 1
             else
-                h.items[i] = nil
                 if request then
                     pcall(request, i)
                     itemPending[i] = true
@@ -1315,7 +1321,7 @@ local function shapes()
     CTProbeDB.shapes[key] = db -- a fresh run of this build replaces the one before it
     CTProbeDB.shapesInfo[key] = { toc = toc }
     local queue, funcs = {}, 0
-    for name in (rawget(_G, "CTProbeShapeNames") or SHAPE_NAMES):gmatch("%S+") do -- the global is for the probe's own test
+    for name in SHAPE_NAMES:gmatch("%S+") do -- fixed: no global can change which functions are called
         if type(_G[name]) == "function" then
             funcs = funcs + 1
             db[name] = {}

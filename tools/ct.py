@@ -2795,6 +2795,46 @@ def write_harvest(sv_path, out):
 
 SHAPE_ORDER = ("", "player", "target", "1", "0", "1,1")   # the first template that answered with a value is the one kept; slots and bags after these
 
+PROBE_LUA = os.path.join(ROOT, "tools", "ctprobe", "CTProbe", "CTProbe.lua")
+SHAPE_TYPES = ("nil", "number", "string", "table", "function", "userdata", "thread", "true", "false")
+SHAPE_MAX_N = 100
+SHAPE_KEY = re.compile(r"^(player,)?slot:(\d+)$")
+
+def probe_shape_names():
+    """The fixed function list of CTProbe's /ctp shapes, read from CTProbe.lua."""
+    with open(PROBE_LUA, encoding="utf-8") as f:
+        m = re.search(r"local SHAPE_NAMES = \[\[\n(.*?)\]\]", f.read(), re.S)
+    return set(m.group(1).split()) if m else set()
+
+def _shape_template_ok(key):
+    if key in SHAPE_ORDER or key == "bag:0,1":
+        return True
+    m = SHAPE_KEY.match(key)
+    return bool(m) and 1 <= int(m.group(2)) <= 19
+
+def _shape_entry(where, v):
+    """Check one saved template result: a bounded whole n and exactly n type names. Returns (n, types), or None for a call that raised."""
+    if not isinstance(v, dict):
+        raise ValueError("%s: not a table" % where)
+    n = v.get("n")
+    if n is None and v.get("err") is True:
+        return None
+    if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= SHAPE_MAX_N:
+        raise ValueError("%s: n must be a whole number from 0 to %d" % (where, SHAPE_MAX_N))
+    t = v.get("t")
+    if t is None:
+        t = []
+    if isinstance(t, dict):
+        if set(t) != {str(i) for i in range(1, n + 1)}:
+            raise ValueError("%s: the type list must hold exactly %d entries" % (where, n))
+        t = [t[str(i)] for i in range(1, n + 1)]
+    if not isinstance(t, list) or len(t) != n:
+        raise ValueError("%s: the type list must hold exactly %d entries" % (where, n))
+    for x in t:
+        if not isinstance(x, str) or x not in SHAPE_TYPES:
+            raise ValueError("%s: %r is not a Lua type name or true/false" % (where, x))
+    return n, t
+
 def probe_shapes(sv_path):
     """{client: {name: {"args": template, "n": count, "types": [...]}}} from the CTProbeDB.shapes that /ctp shapes saved. Only counts and Lua
     types are in the saved table, so nothing personal can be here. A function whose every call raised is left out; one that never
@@ -2810,10 +2850,19 @@ def probe_shapes(sv_path):
         if not isinstance(toc, (int, float)) or not isinstance(fns, dict):
             raise ValueError("%s: the shapes of build %s have no interface number, so the client is unknown" % (sv_path, build))
         got = out.setdefault("forever" if toc >= 16000 else "era", {})
+        names = probe_shape_names()
         for name, templates in fns.items():
+            if name not in names:
+                raise ValueError("%s: %r is not on CTProbe's list of functions" % (sv_path, name))
             if not isinstance(templates, dict):
-                continue
-            ok = {k: v for k, v in templates.items() if isinstance(v, dict) and isinstance(v.get("n"), (int, float)) and isinstance(v.get("t"), (dict, list, type(None)))}
+                raise ValueError("%s: %s has no table of results" % (sv_path, name))
+            ok = {}
+            for k, v in templates.items():
+                if not _shape_template_ok(k):
+                    raise ValueError("%s: %s has an unknown template %r" % (sv_path, name, k))
+                e = _shape_entry("%s: %s[%s]" % (sv_path, name, k), v)
+                if e:
+                    ok[k] = {"n": e[0], "t": e[1]}
             if not ok:
                 continue
             order = [k for k in SHAPE_ORDER if k in ok] + sorted(k for k in ok if k not in SHAPE_ORDER)
@@ -2821,9 +2870,7 @@ def probe_shapes(sv_path):
             if pick is None:
                 got[name] = {"args": "none", "n": 0, "types": []}
                 continue
-            t = ok[pick].get("t") or []
-            types = [t[str(i)] if isinstance(t, dict) else t[i - 1] for i in range(1, int(ok[pick]["n"]) + 1)] if t else []
-            got[name] = {"args": pick, "n": int(ok[pick]["n"]), "types": types}
+            got[name] = {"args": pick, "n": ok[pick]["n"], "types": ok[pick]["t"]}
     return out
 
 def cmd_shapes(a):
@@ -2841,7 +2888,13 @@ def cmd_shapes(a):
         if isinstance(old, dict) and isinstance(old.get("clients"), dict):
             data["clients"] = old["clients"]   # additive: a function this run did not measure keeps its entry
     for client, fns in found.items():
-        data["clients"].setdefault(client, {}).update(fns)
+        have = data["clients"].setdefault(client, {})
+        for name, new in fns.items():
+            old = have.get(name)
+            old_n = old.get("n") if isinstance(old, dict) else None
+            if isinstance(old_n, int) and not isinstance(old_n, bool) and old_n > new["n"]:
+                continue   # the richer measurement stays: a later run that saw less (or nothing) does not overwrite it
+            have[name] = new
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(data, f, indent=0, sort_keys=True); f.write("\n")
