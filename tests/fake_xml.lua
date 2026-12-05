@@ -166,6 +166,25 @@ local function widget(el)
                 d.scripts[#d.scripts + 1] = { handler = s.tag, body = s.text, func = s.attrs["function"], method = s.attrs.method,
                     inherit = s.attrs.inherit }
             end
+        elseif c.tag == "Animations" then
+            -- Offline level 9 (fix/l9-idle2): an <AnimationGroup parentKey="flashAnim"> is a child of its frame, its <Alpha>,
+            -- <Translation> ... children are animations under their own parentKey (Blizzard_ItemButton ContainerFrameItemButtonTemplate).
+            -- Levels 1-8 skip Animations, as before (M.animations is on for the template tool and for level 9 addon XML).
+            if M.animations then
+                for _, g in ipairs(c.children) do
+                    if g.tag == "AnimationGroup" then
+                        local gd = { type = "AnimationGroup", name = g.attrs.name, parentKey = g.attrs.parentKey, parentArray = g.attrs.parentArray,
+                            inherits = g.attrs.inherits, mixin = {}, keyValues = {}, scripts = {}, children = {} }
+                        for _, an in ipairs(g.children) do
+                            if an.tag ~= "Scripts" and an.tag ~= "KeyValues" then
+                                gd.children[#gd.children + 1] = { type = an.tag, name = an.attrs.name, parentKey = an.attrs.parentKey, inherits = an.attrs.inherits,
+                                    mixin = {}, keyValues = {}, scripts = {}, children = {} }
+                            end
+                        end
+                        d.children[#d.children + 1] = gd
+                    end
+                end
+            end
         elseif c.tag == "Frames" then
             for _, f in ipairs(c.children) do if WIDGETS[f.tag] then d.children[#d.children + 1] = widget(f) end end
         elseif c.tag == "Layers" then
@@ -192,6 +211,8 @@ end
 -- LibDurability.xml are written <script file=...> and DBM needs both libraries in the game. Level 8 and below skip them.
 function M.items(tree, caseless)
     local out = {}
+    local was = M.animations
+    if caseless then M.animations = true end -- level 9 reads <Animations>
     local function walk(children)
         for _, el in ipairs(children) do
             local tag = caseless and ({ ui = "Ui", script = "Script", include = "Include" })[el.tag:lower()] or el.tag
@@ -203,6 +224,7 @@ function M.items(tree, caseless)
         end
     end
     walk(tree)
+    M.animations = was
     return out
 end
 

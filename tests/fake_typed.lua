@@ -35,6 +35,10 @@ local HAND = {
     GetNumSkillLines = function() return 0 end,
     -- No currency is listed on an idle character (an undocumented count; Syndicator's "while index < GetCurrencyListSize()"). Unmeasured, chosen.
     GetCurrencyListSize = function() return 0 end,
+    -- An empty slot has no quest: the documented ContainerItemQuestInfo structure with isQuestItem and isActive false and no questID
+    -- (wiki: API C_Container.GetContainerItemQuestInfo). A structure is nil by the typed rules, and Baganator reads its fields.
+    ["C_Container.GetContainerItemQuestInfo"] = function() return { isQuestItem = false, isActive = false } end,
+    GetContainerItemQuestInfo = function() return { isQuestItem = false, isActive = false } end,
     -- A spell the idle character has not learned is in no spellbook slot: nil, not slot 0 (wiki: API C_SpellBook.FindSpellBookSlotForSpell,
     -- "slotIndex: luaIndex?" is nil when the spell is not found). Decursive tests the slot for truth. fix/l9-idle2.
     ["C_SpellBook.FindSpellBookSlotForSpell"] = function() return nil end,

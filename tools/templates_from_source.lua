@@ -13,6 +13,9 @@ local here = arg[0]:match("^(.*)/tools/[^/]*$") or "."
 local jns = {}
 assert(loadfile(here .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
 local X = dofile(here .. "/tests/fake_xml.lua")
+-- An <Animations><AnimationGroup parentKey="flashAnim"> is a child of its frame; a template that has one gets the new definition
+-- under "v9" (only level 9 reads it), so level 8 keeps its entry.
+X.animations = true
 
 local function strip(d)
     local scripts = {}

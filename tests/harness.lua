@@ -726,7 +726,7 @@ local function member(frames, k)
     if k == "CreateTexture" then return function(self, n) return H.makeRegion(frames, self, n, "Texture") end end
     if frames.l9 and k == "CreateMaskTexture" then return function(self, n) return H.makeRegion(frames, self, n, "MaskTexture") end end
     if frames.l9 and k == "CreateLine" then return function(self, n) return H.makeRegion(frames, self, n, "Line") end end
-    if k == "CreateAnimationGroup" then return function() return stubFrame(frames) end end
+    if k == "CreateAnimationGroup" then return function(self) if frames.l9 then return H.makeAnimGroup(frames, self) end return stubFrame(frames) end end
     -- Level 8: a documented method answers its typed default (#367).
     local typed = frames.l8 and typedMember(frames, k)
     if typed then return typed end
@@ -921,6 +921,13 @@ local function sharedMeta(frames, kind, census)
         rawset(t, k, fn)
         return fn
     end })
+    -- Level 9 (fix/l9-idle2): the game's metatable __index of a widget type is a table holding every method of the type, and an addon
+    -- reads it with next (OPie's exui copies it to build its own object API, then calls f:SetWidth on the result). The lazy table
+    -- lists only the methods read so far, so every method the census gives the type is made now.
+    if frames.l9 and allowed then
+        for k in pairs(allowed) do local _ = index[k] end
+        for k in pairs(UNIVERSAL8) do local _ = index[k] end
+    end
     mt = { __index = index }
     -- Level 9 (#391): a frame of no known type (a key the census lists, a template's child) answers a key that is no widget method
     -- as a frame, since a child frame is read as Parent.Child.Grandchild (SettingsPanel.Container.SettingsList) and the census lists
@@ -2808,7 +2815,41 @@ end
 -- registration reaches it as it does a frame addon code makes; a texture or font string is a region of its parent. The
 -- templates are applied by the caller.
 local XML_REGIONS = { texture = true, fontstring = true, masktexture = true, line = true }
+-- Level 9 (fix/l9-idle2): an animation group keeps whether it plays. Play starts it (OnPlay), Pause holds it, Stop and Finish end it
+-- (OnStop, OnFinished). Blizzard's wiki: AnimationGroup:Play, Stop, Pause, Finish, IsPlaying, IsPaused, IsDone. Nothing is timed: a
+-- started group stays playing until the addon stops or finishes it (unmeasured, chosen).
+function H.makeAnimGroup(frames, parent)
+    local g = stubFrame(frames, nil, nil, nil, parent)
+    local state = { playing = false, paused = false, done = false, looping = "NONE" }
+    local function fire(name, ...)
+        local fn = rawget(g, "scripts") and g.scripts[name]
+        if type(fn) == "function" then
+            local ok, err = pcall(fn, g, ...)
+            if not ok then local h = rawget(_G, "geterrorhandler"); if type(h) == "function" then h()(err) end end
+        end
+    end
+    rawset(g, "Play", function() state.playing, state.paused, state.done = true, false, false; fire("OnPlay") end)
+    rawset(g, "Pause", function() if state.playing then state.playing, state.paused = false, true; fire("OnPause") end end)
+    rawset(g, "Stop", function()
+        local was = state.playing or state.paused
+        state.playing, state.paused, state.done = false, false, false
+        if was then fire("OnStop"); fire("OnFinished", true) end
+    end)
+    rawset(g, "Finish", function()
+        local was = state.playing or state.paused
+        state.playing, state.paused, state.done = false, false, true
+        if was then fire("OnFinished", false) end
+    end)
+    rawset(g, "IsPlaying", function() return state.playing end)
+    rawset(g, "IsPaused", function() return state.paused end)
+    rawset(g, "IsDone", function() return state.done end)
+    rawset(g, "IsPendingFinish", function() return false end)
+    rawset(g, "SetLooping", function(_, v) state.looping = v end)
+    rawset(g, "GetLooping", function() return state.looping end)
+    return g
+end
 local function xmlMake(frames, template, name, kind, parent)
+    if frames.l9 and kind == "AnimationGroup" then return H.makeAnimGroup(frames, parent) end
     frames.building = true
     local f
     local create = rawget(_G, "CreateFrame")
@@ -3074,7 +3115,13 @@ function H.level8(st, env)
     end
     -- Tables Blizzard's frames make in their OnLoad, which the census reads as frames' keys only (Blizzard_MapCanvas
     -- MapCanvasMixin:OnLoad sets pinPools; AddonCompartment.lua sets registeredAddons).
-    for path, make in pairs({ ["WorldMapFrame.pinPools"] = {}, ["AddonCompartmentFrame.registeredAddons"] = {} }) do
+    local onLoadTables = { ["WorldMapFrame.pinPools"] = {}, ["AddonCompartmentFrame.registeredAddons"] = {} }
+    -- Level 9 (fix/l9-idle2): WorldMapMixin:OnLoad sets self.questLogWidth = 333 (Blizzard_WorldMap/Blizzard_WorldMap.lua:106, forever
+    -- 1.60.1; classic_era 1.15.9 has no such field). Leatrix_Maps adds it to a width when the quest log is shown.
+    if st.level9 and env.client == "forever" then onLoadTables["WorldMapFrame.questLogWidth"] = 333 end
+    -- WorldMapMixin:OnLoad also sets self.overlayFrames = {} (Blizzard_WorldMap.lua:450; the Cata and Wrath files of classic_era too).
+    if st.level9 then onLoadTables["WorldMapFrame.overlayFrames"] = {} end
+    for path, make in pairs(onLoadTables) do
         local fname, key = path:match("^([^%.]+)%.(.+)$")
         if st.surface and st.surface.game and st.surface.game.frames and st.surface.game.frames[fname] then
             local f = _G[fname] -- made on first read

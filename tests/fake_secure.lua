@@ -73,6 +73,17 @@ return function(st, H)
         strjoin = function(...) return _G.strjoin(...) end, strtrim = function(...) return _G.strtrim(...) end, newtable = newtable, copytable = copytable, pairs = pairs, ipairs = ipairs, next = next,
         unpack = unpack, wipe = wipe, tinsert = table.insert, tremove = table.remove, type = type,
         table = { maxn = table.maxn, insert = table.insert, remove = table.remove, sort = table.sort, concat = table.concat, wipe = wipe, new = newtable } }
+    -- RestrictedEnvironment.lua (forever 1.60.1) ENV.RegisterAttributeDriver, UnregisterAttributeDriver, RegisterStateDriver,
+    -- UnregisterStateDriver, RegisterUnitWatch, UnregisterUnitWatch: the snippet gives a frame handle, and the call goes to the global
+    -- function of the same name with that handle's frame (the fake client's own state drivers). OPie's Kindred snippet calls them.
+    for _, name in ipairs({ "RegisterAttributeDriver", "UnregisterAttributeDriver", "RegisterStateDriver", "UnregisterStateDriver",
+            "RegisterUnitWatch", "UnregisterUnitWatch" }) do
+        BASE[name] = function(handle, ...)
+            local f = frameOf[handle]
+            local fn = _G[name]
+            if f and type(fn) == "function" then return fn(f, ...) end
+        end
+    end
     _G.GetManagedEnvironment = function(frame, create)
         local e = envs[frame]
         if not e and create then e = setmetatable({}, { __index = BASE }); e._G = e; envs[frame] = e end
