@@ -1706,7 +1706,8 @@ function H.recordEmptyCalls(st, prefixes, excludes)
             for i = 1, n do
                 local v = select(i, ...)
                 local t = type(v)
-                if t == "number" or t == "string" or t == "boolean" then args[i] = v else plain = false end
+                -- a number must be finite: the result is JSON, which has no inf or nan
+                if (t == "number" and v == v and v ~= math.huge and v ~= -math.huge) or t == "string" or t == "boolean" then args[i] = v else plain = false end
             end
             if plain and n <= 4 then e.args = args end
             seen[name] = e
