@@ -132,6 +132,47 @@ test("a file that uses goto fails the load step with file:line text", function()
     T.ok(r.steps[1].detail:find("Goto.lua:3: Lua 5.1 rejects goto", 1, true), r.steps[1].detail)
 end)
 
+test("an escape the game reads as a letter loads with Lua 5.1's string and gives a warning (#375)", function()
+    local r = run({ toc = "tests/fixtures/MockAddon/Escapes.toc", level = 7, steps = {
+        { call = { addon = "MockAddon", entry = "escapes" }, returns = { "InterfaceMinimapBorder", "x41" } } } })
+    T.eq(r.ok, true, r.steps[1].detail)
+    T.eq(#r.warnings, 3, table.concat(r.warnings, " | "))
+    T.ok(r.warnings[1]:find("Escapes.lua:3: Lua 5.1 reads \\M", 1, true), r.warnings[1])
+    T.ok(r.warnings[3]:find("Escapes.lua:4: Lua 5.1 reads \\x", 1, true), r.warnings[3])
+end)
+
+test("the run lists the game calls that answered nothing, with counts and the first call's arguments (#372)", function()
+    local r = run({ toc = "tests/fixtures/MockAddon/Escapes.toc", level = 7, mocks = { ["C_Map.GetMapInfo"] = { returns = { { name = "Orgrimmar" } } } },
+        steps = { { call = { addon = "MockAddon", entry = "zoom" } } } })
+    local by = {}
+    for _, e in ipairs(r.emptyCalls) do by[e.name] = e end
+    T.eq(by.GetCVar.count, 2, "two calls")
+    T.same(by.GetCVar.args, { "minimapZoom" }, "the first call's arguments")
+    T.eq(by["C_Map.GetMapInfo"], nil, "a mocked function answers, so it is not listed")
+    T.eq(by.IsInGroup.count, 1, "a call from an entry counts")
+end)
+
+test("a call with a number JSON cannot hold keeps no arguments, and the result still encodes (#372)", function()
+    local r, Json = Runner.run({ toc = "tests/fixtures/MockAddon/Escapes.toc", level = 7, steps = { { call = { addon = "MockAddon", entry = "inf" } } } })
+    local seen
+    for _, e in ipairs(r.emptyCalls) do if e.name == "GetNumGroupMembers" then seen = e end end
+    T.ok(seen, "the call is listed")
+    T.eq(seen.args, nil, "inf is no plain argument")
+    T.ok(Json.Encode(r), "the result encodes")
+end)
+
+test("calls a hooks file makes are not the addon's (#372)", function()
+    local r = Runner.run({ toc = "tests/fixtures/MockAddon/Escapes.toc", level = 7, steps = { { hook = "probe" } } },
+        { hooks = { probe = function() GetCVar("fromTest") end }, hooksFile = "tests/test_entries.lua" })
+    T.eq(r.ok, true)
+    local n = 0
+    for _, e in ipairs(r.emptyCalls) do
+        if e.name == "GetCVar" then n = e.count end
+        T.ok(not (e.args and e.args[1] == "fromTest"), "the test's call is not counted")
+    end
+    T.eq(n, 2, "the addon's two file-scope calls only")
+end)
+
 test("io is hidden from addon code: a guard sees nil, a call fails, and the globals come back", function()
     local realIo, realOs = io, os
     local r = run({ toc = HIDDEN_TOC, steps = {

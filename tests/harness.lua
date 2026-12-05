@@ -1423,6 +1423,53 @@ end
 -- Records the global names that code read as nil. prefixes lists debug source prefixes ("@path/to/folder/") of the
 -- code to watch; excludes lists lower-case path pieces to leave out (such as "/libs/"), matched without regard to case. Only string keys count. Returns stop(): it
 -- removes the hook, gives back _G's earlier metatable and returns the sorted list of names.
+-- Records the calls to the client's stubs that answer nothing (H.applySurface) made by code under prefixes (sources
+-- "@<folder>/"), less the paths that contain an exclude. The returned function stops it and gives a list of
+-- { name, count, args } sorted by name; args are the first call's arguments when all are numbers, strings or booleans (at most 4).
+function H.recordEmptyCalls(st, prefixes, excludes)
+    local seen = {}
+    st.onEmpty = function(name, ...)
+        -- The first file frame above the stub decides: test code is skipped, anything else counts. A tail call (return GetCVar(x))
+        -- leaves no frame for its caller in LuaJIT, so a runner frame there means the addon's caller was lost: it counts too.
+        local src
+        for level = 3, 12 do -- 1 this function, 2 the stub, 3 its caller
+            local info = debug.getinfo(level, "S")
+            if not info then break end
+            if (info.source or ""):sub(1, 1) == "@" then src = info.source; break end
+        end
+        local mine = false
+        for _, p in ipairs(prefixes) do
+            if src and src:sub(1, #p) == p then
+                mine = true
+                local rest = "/" .. src:sub(#p + 1):lower()
+                for _, x in ipairs(excludes or {}) do if rest:find(x, 1, true) then return end end
+            end
+        end
+        if not mine and src and not (src:find("tests/harness.lua", 1, true) or src:find("tools/entry_runner.lua", 1, true)) then return end
+        local e = seen[name]
+        if not e then
+            e = { name = name, count = 0 }
+            local n, args, plain = select("#", ...), {}, true
+            for i = 1, n do
+                local v = select(i, ...)
+                local t = type(v)
+                -- a number must be finite: the result is JSON, which has no inf or nan
+                if (t == "number" and v == v and v ~= math.huge and v ~= -math.huge) or t == "string" or t == "boolean" then args[i] = v else plain = false end
+            end
+            if plain and n <= 4 then e.args = args end
+            seen[name] = e
+        end
+        e.count = e.count + 1
+    end
+    return function()
+        st.onEmpty = nil
+        local list = {}
+        for _, e in pairs(seen) do list[#list + 1] = e end
+        table.sort(list, function(a, b) return a.name < b.name end)
+        return list
+    end
+end
+
 function H.recordNilReads(prefixes, excludes)
     local seen, old = {}, getmetatable(_G)
     local function watched(src) -- excludes are matched in the path below the watched folder, not above it
@@ -1587,7 +1634,8 @@ end
 
 function H.applySurface(st, surface)
     st.generated = {}
-    local function generic(name) st.generated[name] = true; return function() end end
+    -- A stub that answers nothing. st.onEmpty (H.recordEmptyCalls) hears each call, for the "answered nothing" report (#372).
+    local function generic(name) st.generated[name] = true; return function(...) local on = st.onEmpty; if on then on(name, ...) end end end
     for k, v in pairs(_G) do -- also what an earlier fake client or load in this process left behind
         -- Lua's base functions stay unless the client lacks them too (dofile, load, loadfile, module, require).
         local base = LUA_BASE[k] and not surface.lacksBase[k]

@@ -5,7 +5,8 @@
 --   JOB: { "toc": path, "file": path, "out": path, "client": "era"|"forever"?, "interface": n?, "addon": name?, "testDir": path?, "name": text?,
 --          "recordings": folder? }
 --
--- Writes { "format": 1, "file", "interface", "tests": [ { "name", "ok", "detail" } ], "nilReads": [names], "leftOut": n, "error"? } to JOB.out, so
+-- Writes { "format": 1, "file", "interface", "tests": [ { "name", "ok", "detail" } ], "nilReads": [names], "leftOut": n, "error"?,
+-- "emptyCalls": [ { "name", "count", "args"? } ], "warnings": [text] } to JOB.out, so
 -- what the test file writes to stdout stays its own, and exits 1 when a test fails or the file cannot run. The test file runs with the
 -- user's permissions, as a hooks file does.
 local here = arg[0]:match("^(.*)[/\\]tools[/\\][^/\\]*$") or "."
@@ -55,7 +56,7 @@ function ct.test(name, options, fn)
     tests[#tests + 1] = { name = name, options = options or {}, fn = fn }
 end
 
-local out = { format = 1, file = job.file, tests = {}, nilReads = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
+local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, warnings = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
 local function finish(code)
     local of = assert(io.open(job.out, "w"))
     of:write(Json.Encode(out), "\n")
@@ -71,7 +72,7 @@ local ok, err = pcall(chunk, ct)
 if not ok then out.error = "the test file raised " .. tostring(err); finish(1) end
 if #tests == 0 then out.error = "the test file registers no test (ct.test)"; finish(1) end
 
-local seen, failed = {}, false
+local seen, failed, empty, warned = {}, false, {}, {}
 for _, t in ipairs(tests) do
     local forClient = true -- a test with clients runs only on those clients
     if t.options.clients and job.client then
@@ -92,6 +93,10 @@ for _, t in ipairs(tests) do
         else
             out.interface = out.interface or r.interface
             for _, n in ipairs(r.nilReads or {}) do seen[n] = true end
+            for _, e in ipairs(r.emptyCalls or {}) do
+                if empty[e.name] then empty[e.name].count = empty[e.name].count + e.count else empty[e.name] = e end
+            end
+            for _, w in ipairs(r.warnings or {}) do if not warned[w] then warned[w] = true; out.warnings[#out.warnings + 1] = w end end
             res.ok = r.ok
             for _, s in ipairs(r.steps) do
                 if not s.ok then res.detail = (s.kind == "load" and "the addon did not load: " or "") .. tostring(s.detail); break end
@@ -103,4 +108,6 @@ for _, t in ipairs(tests) do
 end
 for n in pairs(seen) do out.nilReads[#out.nilReads + 1] = n end
 table.sort(out.nilReads)
+for _, e in pairs(empty) do out.emptyCalls[#out.emptyCalls + 1] = e end
+table.sort(out.emptyCalls, function(a, b) return a.name < b.name end)
 finish(failed and 1 or 0)

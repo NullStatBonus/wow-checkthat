@@ -1,6 +1,9 @@
 -- Lua 5.1 scanner. The game runs Lua 5.1; LuaJIT, which runs the tests, accepts more. This finds what differs:
 --   goto and ::labels::            rejected by Lua 5.1
 --   \x \z \u{ in a short string    Lua 5.1 reads them as the plain letter, LuaJIT reads an escape
+--   \M (any unknown escape)        Lua 5.1 reads the plain letter, LuaJIT rejects the file
+-- The escape findings are warnings (M.isWarning): the game loads such a file. M.fixText(text) gives the text as the game reads
+-- it, so the fake client can load the file with Lua 5.1's strings.
 --   LL, ULL and i number suffixes  Lua 5.1 rejects the number, LuaJIT reads a 64-bit or imaginary number
 --   [[ inside a [[ ]] string or comment   Lua 5.1 rejects the nesting; use [=[ ]=] (LuaJIT accepts it)
 -- Module: local L = dofile("tools/lua51_check.lua"); L.check(path) and L.checkText(text, name) give a list of
@@ -19,10 +22,18 @@ for w in ("and break do else elseif end false for function if in local nil not o
 local ENDS = {}
 for w in ("then do else end repeat true false nil string number ) ] } ... ; ::"):gmatch("%S+") do ENDS[w] = true end
 
+-- The escapes Lua 5.1 knows (a backslash then one of these, a digit or a line end); any other is read as the plain letter.
+local KNOWN_ESCAPE = { a = true, b = true, f = true, n = true, r = true, t = true, v = true, ["\\"] = true, ['"'] = true, ["'"] = true, ["\n"] = true }
+
+-- Whether a finding is a warning: the game loads the code, with a string that may not be what the author meant.
+function M.isWarning(msg) return msg:find(": Lua 5.1 reads \\", 1, true) ~= nil end
+
+-- checkText(text, name): findings, then the positions (in the text with line ends made \n) of the backslashes Lua 5.1 drops,
+-- then that text.
 function M.checkText(text, name)
     name = name or "?"
     text = text:gsub("\r\n", "\n"):gsub("\n\r", "\n"):gsub("\r", "\n") -- Lua counts \r\n, \n\r and a lone \r as one line end
-    local out = {}
+    local out, drops = {}, {}
     local line, pos, n = 1, 1, #text
     local prev -- the last token: a name, keyword, or symbol
     local function add(msg) out[#out + 1] = ("%s:%d: %s"):format(name, line, msg) end
@@ -65,7 +76,11 @@ function M.checkText(text, name)
                     local nx = text:sub(p + 1, p + 1)
                     if nx == "x" then add("Lua 5.1 reads \\x as the letter x, LuaJIT reads a hex byte. Use \\ddd for this byte.")
                     elseif nx == "z" then add("Lua 5.1 reads \\z as the letter z, LuaJIT skips the white space after it. Write the string on one line.")
-                    elseif nx == "u" and text:sub(p + 2, p + 2) == "{" then add("Lua 5.1 reads \\u as the letter u, LuaJIT reads a code point. Use \\ddd bytes for this character.") end
+                    elseif nx == "u" and text:sub(p + 2, p + 2) == "{" then add("Lua 5.1 reads \\u as the letter u, LuaJIT reads a code point. Use \\ddd bytes for this character.")
+                    elseif nx ~= "" and not KNOWN_ESCAPE[nx] and not nx:match("%d") then
+                        add(("Lua 5.1 reads \\%s as the letter %s, LuaJIT rejects the file. Write \\\\ for a backslash."):format(nx, nx))
+                    end
+                    if nx ~= "" and not KNOWN_ESCAPE[nx] and not nx:match("%d") then drops[#drops + 1] = p end
                     if nx == "\n" then line = line + 1 end
                     p = p + 2
                 elseif d == c or d == "\n" then break
@@ -110,7 +125,17 @@ function M.checkText(text, name)
         elseif text:sub(pos, pos + 1) == ".." then pos = pos + 2; prev = ".."
         else pos = pos + 1; prev = c end
     end
-    return out
+    return out, drops, text
+end
+
+-- The text as Lua 5.1 reads it: each escape Lua 5.1 reads as a plain letter loses its backslash. Lines stay where they were.
+function M.fixText(text)
+    local _, drops, norm = M.checkText(text, "?")
+    if #drops == 0 then return norm end
+    local parts, from = {}, 1
+    for _, p in ipairs(drops) do parts[#parts + 1] = norm:sub(from, p - 1); from = p + 1 end
+    parts[#parts + 1] = norm:sub(from)
+    return table.concat(parts)
 end
 
 local function readFile(path)
