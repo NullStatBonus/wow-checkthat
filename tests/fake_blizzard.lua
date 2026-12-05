@@ -592,9 +592,197 @@ return function(env)
         v:SetPadding(top, bottom, left, right, spacing)
         return v
     end
+    -- Level 9 (#410): ScrollBoxBaseMixin, ScrollBoxListMixin and ScrollBoxMixin, the methods that answer a value
+    -- (wow-ui-source Blizzard_SharedXML/Shared/Scroll/ScrollBox.lua, ScrollController.lua; era and forever alike). Nothing is laid out:
+    -- the derived extent is 0, so a percentage is 0 as in the source and a box has no scrollable extent. ScrollUtil.* is not here.
+    local function box(self) return self.view end
+    local function padding(self, side, getter)
+        local view = box(self)
+        local p = view and view.GetPadding and view:GetPadding()
+        if p then
+            if type(p[getter]) == "function" then return p[getter](p) end
+            return p[side] or 0
+        end
+        return 0
+    end
+    local SB = {}
+    function SB:OnLoad()
+        self.isScrollController, self.panExtentPercentage, self.allowScroll = true, 0.1, true
+        self.wheelPanScalar = self.wheelPanScalar or 2.0
+    end
+    function SB:Init(view) self:SetView(view); self:ScrollToBegin() end
+    function SB:SetView(view)
+        if not view then error("ScrollBoxBaseMixin:SetView requires a valid view.") end
+        self.view = view
+    end
+    function SB:GetView() return self.view end
+    function SB:HasView() return self.view ~= nil end
+    function SB:GetScrollTarget() return self.ScrollTarget end
+    function SB:IsHorizontal() return self.isHorizontal == true or (self.view ~= nil and self.view.isHorizontal == true) end
+    function SB:GetScrollPercentage() return self.scrollPercentage or 0 end
+    function SB:SetScrollPercentage(p)
+        p = math.max(0, math.min(1, p))
+        self.scrollPercentage = p
+    end
+    function SB:ScrollToBegin() self:SetScrollPercentage(0) end
+    function SB:ScrollToEnd() self:SetScrollPercentage(1) end
+    function SB:IsScrollAllowed() return self.allowScroll ~= false end
+    function SB:SetScrollAllowed(allow) self.allowScroll = allow end
+    function SB:CanInterpolateScroll() return self.canInterpolateScroll == true end
+    function SB:GetPanExtent() local v = box(self); return v and v.GetPanExtent and v:GetPanExtent(self) or 0 end
+    function SB:SetPanExtent(e) local v = box(self); if v and v.SetPanExtent then v:SetPanExtent(e) end end
+    function SB:GetExtent() return 0 end
+    function SB:GetVisibleExtent()
+        local e = self:IsHorizontal() and self:GetWidth() or self:GetHeight()
+        return math.floor((e or 0) + 0.5)
+    end
+    function SB:GetDerivedExtent() return 0 end
+    function SB:RecalculateDerivedExtent() return 0 end
+    function SB:GetDerivedScrollRange() return math.max(0, self:GetDerivedExtent() - self:GetVisibleExtent()) end
+    function SB:GetDerivedScrollOffset() return self:GetDerivedScrollRange() * self:GetScrollPercentage() end
+    function SB:GetVisibleExtentPercentage()
+        local extent = self:GetDerivedExtent()
+        if extent > 0 then return self:GetVisibleExtent() / extent end
+        return 0
+    end
+    function SB:GetPanExtentPercentage()
+        local range = self:GetDerivedScrollRange()
+        if range > 0 then return self:GetPanExtent() / range end
+        return 0
+    end
+    SB.CalculatePanExtentPercentage = SB.GetPanExtentPercentage
+    function SB:CalculateScrollPercentage()
+        local range = self:GetDerivedScrollRange()
+        if range > 0 then return self:GetDerivedScrollOffset() / range end
+        return 0
+    end
+    function SB:HasScrollableExtent()
+        local p = self:GetVisibleExtentPercentage()
+        return p > 1e-6 and p < 1 - 1e-6 -- MathUtil.Epsilon
+    end
+    function SB:ScrollToOffset(offset)
+        local range = self:GetDerivedScrollRange()
+        if range > 0 then self:SetScrollPercentage(offset / range) end
+    end
+    function SB:SetAlignmentOverlapIgnored(i) self.alignmentOverlapIgnored = i end
+    function SB:IsAlignmentOverlapIgnored() return self.alignmentOverlapIgnored end
+    function SB:SetEdgeFadeLength(length)
+        length = math.abs(length)
+        self.edgeFade = self:IsHorizontal() and { x = length, y = 0 } or { x = 0, y = length }
+    end
+    function SB:HasEdgeFade() return self.edgeFade ~= nil end
+    function SB:ClearEdgeFade() self.edgeFade = nil end
+    function SB:CalculateEdgeFade()
+        local first, second = 1, 1
+        local offset = self:GetScrollPercentage()
+        if offset < 0.15 then first = offset / 0.15 end
+        if offset > 0.85 then second = 1 - (offset - 0.85) / 0.15 end
+        return math.max(0, math.min(1, first)), math.max(0, math.min(1, second))
+    end
+    function SB:ShouldUseShadowsForEdgeFade() return self.alwaysUseShadowsForEdgeFade or not self:HasEdgeFade() end
+    function SB:SetUseShadowsForEdgeFade(use) self.alwaysUseShadowsForEdgeFade = use end
+    function SB:SetPadding(p) local v = box(self); if v and v.SetPadding then v:SetPadding(p) end end
+    function SB:GetPadding() local v = box(self); return v and v.GetPadding and v:GetPadding() or nil end
+    function SB:GetLeftPadding() return padding(self, "left", "GetLeft") end
+    function SB:GetTopPadding() return padding(self, "top", "GetTop") end
+    function SB:GetRightPadding() return padding(self, "right", "GetRight") end
+    function SB:GetBottomPadding() return padding(self, "bottom", "GetBottom") end
+    function SB:GetUpperPadding() return self:IsHorizontal() and self:GetLeftPadding() or self:GetTopPadding() end
+    function SB:GetLowerPadding() return self:IsHorizontal() and self:GetRightPadding() or self:GetBottomPadding() end
+    function SB:GetExtentPadding() return self:GetUpperPadding() + self:GetLowerPadding() end
+    -- No frame is acquired offline: a view's frames are none.
+    function SB:GetFrames() return {} end
+    function SB:GetFrameCount() return 0 end
+    function SB:FindFrame() return nil end
+    function SB:FindFrameByPredicate() return nil end
+    defs.ScrollBoxBaseMixin = SB
+
+    local SL = fromMixins(SB)
+    local function provider(self)
+        local v = box(self)
+        return v and v.GetDataProvider and v:GetDataProvider() or nil
+    end
+    function SL:Init(view) self:Flush(); SB.Init(self, view) end
+    function SL:Flush() end
+    function SL:ForEachFrame() end
+    function SL:ReverseForEachFrame() end
+    function SL:EnumerateFrames() return function() end end
+    function SL:ReinitializeFrames() end
+    function SL:GetDataProvider() return provider(self) end
+    function SL:HasDataProvider() return provider(self) ~= nil end
+    function SL:RemoveDataProvider() local v = box(self); if v then v.dataProvider = nil end end
+    function SL:FlushDataProvider() local p = provider(self); if p then p:Flush() end end
+    function SL:SetDataProvider(dp, retainScrollPosition)
+        local v = box(self)
+        if not v then error("A view is required before assigning the data provider.") end
+        v:SetDataProvider(dp)
+        if not retainScrollPosition then self:ScrollToBegin() end
+    end
+    function SL:GetDataProviderSize() local p = provider(self); return p and p:GetSize() or 0 end
+    function SL:ForEachElementData(fn) local p = provider(self); if p then p:ForEach(fn) end end
+    function SL:ReverseForEachElementData(fn) local p = provider(self); if p then p:ReverseForEach(fn) end end
+    function SL:EnumerateDataProviderEntireRange() local p = provider(self); return p and p:Enumerate() or function() end end
+    function SL:EnumerateDataProvider(a, b) local p = provider(self); return p and p:Enumerate(a, b) or function() end end
+    function SL:FindElementData(i) local p = provider(self); return p and p:Find(i) end
+    function SL:FindElementDataByPredicate(pred) local p = provider(self); return p and p:FindElementDataByPredicate(pred) end
+    function SL:FindElementDataIndex(d) local p = provider(self); if p then return (p:FindIndex(d)) end end
+    function SL:FindElementDataIndexByPredicate(pred) local p = provider(self); return p and p:FindIndexByPredicate(pred) end
+    function SL:FindByPredicate(pred) local p = provider(self); if p then return p:FindByPredicate(pred) end end
+    function SL:FindFrameElementDataIndex() return nil end
+    function SL:ContainsElementDataByPredicate(pred) local p = provider(self); return p ~= nil and p:ContainsByPredicate(pred) end
+    function SL:GetDataIndexBegin() return 0 end
+    function SL:GetDataIndexEnd() return 0 end
+    function SL:IsVirtualized() return true end
+    defs.ScrollBoxListMixin = SL
+
+    defs.ScrollBoxMixin = fromMixins(SB)
     defs["ScrollUtil.InitScrollBoxListWithScrollBar"] = function(scrollBox, scrollBar, view)
         scrollBox.view, scrollBox.scrollBar = view, scrollBar
     end
+    -- Blizzard_SharedXML/Shared/Scroll/ScrollUtil.lua: the helpers an addon calls on a ScrollBox. Nothing is laid out or dragged.
+    -- A behavior object (drag, selection) keeps what its Set* methods are given and answers it from Get*/Is*; any other method of
+    -- it does nothing and answers nothing (unmeasured, chosen: the source's behaviors are large and need a drawn ScrollBox).
+    local function behavior()
+        local b, kept = {}, {}
+        return setmetatable(b, { __index = function(_, k)
+            if type(k) ~= "string" then return nil end
+            local what = k:match("^Set(%w+)$")
+            if what then return function(self, ...) kept[what] = (...); return self end end
+            if k:match("^Get") or k:match("^Is") then
+                local key = k:match("^Get(%w+)$") or k:match("^Is(%w+)$")
+                return function() return kept[key] end
+            end
+            return function() end
+        end })
+    end
+    local function onScrollBox(scrollBox, scrollBar, view)
+        scrollBox.view, scrollBox.scrollBar = view, scrollBar
+    end
+    defs["ScrollUtil.InitScrollBoxWithScrollBar"] = onScrollBox
+    defs["ScrollUtil.RegisterScrollBoxWithScrollBar"] = function(scrollBox, scrollBar) onScrollBox(scrollBox, scrollBar, scrollBox.view) end
+    defs["ScrollUtil.InitScrollBar"] = function() end
+    defs["ScrollUtil.InitScrollFrameWithScrollBar"] = function(scrollFrame, scrollBar) scrollFrame.scrollBar = scrollBar end
+    defs["ScrollUtil.InitScrollingMessageFrameWithScrollBar"] = function(messageFrame, scrollBar) messageFrame.scrollBar = scrollBar end
+    defs["ScrollUtil.AddManagedScrollBarVisibilityBehavior"] = function() return behavior() end
+    defs["ScrollUtil.AddResizableChildrenBehavior"] = function() end
+    defs["ScrollUtil.AddSelectionBehavior"] = function() return behavior() end
+    defs["ScrollUtil.AddLinearDragBehavior"] = function() return behavior() end
+    defs["ScrollUtil.AddTreeDragBehavior"] = function() return behavior() end
+    -- InitDefaultLinearDragBehavior and InitDefaultTreeDragBehavior add the behavior and set its area margin and callbacks (source
+    -- lines 1583-1594); the tree one sets the margin 5 itself.
+    defs["ScrollUtil.InitDefaultLinearDragBehavior"] = function() return behavior() end
+    defs["ScrollUtil.InitDefaultTreeDragBehavior"] = function() local b = behavior(); b:SetAreaIntersectMargin(5); return b end
+    -- A frame callback is registered with the ScrollBox's own RegisterCallback when it has one (a ScrollBox made from the census has
+    -- none, and no frame is ever made, so the callback never runs).
+    local function frameCallback(event)
+        return function(scrollBox, callback, owner)
+            local reg = type(scrollBox) == "table" and scrollBox.RegisterCallback
+            if type(reg) == "function" then pcall(reg, scrollBox, event, callback, owner) end
+        end
+    end
+    defs["ScrollUtil.AddInitializedFrameCallback"] = frameCallback("OnInitializedFrame")
+    defs["ScrollUtil.AddAcquiredFrameCallback"] = frameCallback("OnAcquiredFrame")
+    defs["ScrollUtil.AddReleasedFrameCallback"] = frameCallback("OnReleasedFrame")
 
     ---------------------------------------------------------------- Font objects
     -- The Font widget (wiki "UIOBJECT Font"): CreateFont(name) answers a table with the getters and setters; nothing is loaded or drawn.
@@ -1314,6 +1502,33 @@ return function(env)
             v:SetElementIndent(indent or 10)
             return v
         end
+        -- ScrollBoxGridView.lua (ScrollBoxListGridViewMixin:Init(stride, top, bottom, left, right, horizontalSpacing, verticalSpacing),
+        -- SetStride, GetStride, SetStrideExtent (a number above 0 or nil, else an error), GetStrideExtent, SetGridLayoutDirection) and
+        -- ScrollBoxBiaxalView (GetHorizontalSpacing, GetVerticalSpacing). The width-based stride needs a drawn scroll target, so
+        -- GetStride answers the stride set (unmeasured, chosen). Nothing is laid out.
+        local Grid = fromMixins(View)
+        function Grid:SetStride(stride) self.stride = stride end
+        function Grid:GetStride() return self.stride end
+        function Grid:SetStrideExtent(extent)
+            if extent ~= nil then
+                if type(extent) ~= "number" then error("SetStrideExtent expected a numeric extent or nil.") end
+                if extent <= 0 then error("SetStrideExtent expected extent > 0.") end
+            end
+            self.strideExtent = extent
+        end
+        function Grid:GetStrideExtent() return self.strideExtent end
+        function Grid:GetHorizontalSpacing() return self.horizontalSpacing or 0 end
+        function Grid:GetVerticalSpacing() return self.verticalSpacing or 0 end
+        function Grid:SetGridLayoutDirection(direction) self.direction = direction end
+        function Grid:GetGridLayoutDirection() return self.direction end
+        defs.ScrollBoxListGridViewMixin = Grid
+        defs.CreateScrollBoxListGridView = function(stride, top, bottom, left, right, horizontalSpacing, verticalSpacing)
+            local v = fromMixins(Grid)
+            v:SetPadding(top, bottom, left, right, horizontalSpacing)
+            v.horizontalSpacing, v.verticalSpacing = horizontalSpacing, verticalSpacing
+            v:SetStride(stride or 1)
+            return v
+        end
         defs.CreateScrollBoxLinearView = function(top, bottom, left, right, spacing)
             local v = fromMixins(View)
             v:SetPadding(top, bottom, left, right, spacing)
@@ -1937,6 +2152,201 @@ return function(env)
         function DB:ClearMenuState() self.menuDescription, self.menuGenerator = nil, nil end
         function DB:IsMenuOpen() return false end
         env.widgets9 = { dropdownbutton = DB }
+
+        -- === Small objects (feat/l9-docobj): the duration, formatter, config and calculator objects documented in
+        -- Blizzard_APIDocumentationGenerated (LuaDurationObjectAPI, NumericRuleFormatterAPI, DurationTextBindingObjectAPI, AbbreviateConfigAPI,
+        -- UnitHealPredictionCalculatorAPI). Unmeasured and chosen: the real ones are userdata the client keeps; these are tables with the
+        -- documented methods and an idle answer (a zero duration, no heals). A method the documentation lacks stays missing.
+        local function getTime() local g = rawget(_G, "GetTime"); return type(g) == "function" and g() or 0 end
+        local DUR, durState = {}, setmetatable({}, { __mode = "k" })
+        DUR.__index = DUR
+        local function newDuration()
+            local o = setmetatable({}, DUR)
+            durState[o] = { start = 0, total = 0, mod = 1 }
+            return o
+        end
+        local function durElapsed(o)
+            local s = durState[o]
+            if s.total <= 0 then return 0 end
+            return math.max(0, math.min(s.total, (getTime() - s.start) * s.mod))
+        end
+        function DUR:SetTimeFromStart(start, duration, mod) durState[self] = { start = start or 0, total = duration or 0, mod = mod or 1 } end
+        function DUR:SetTimeFromEnd(finish, duration, mod) durState[self] = { start = (finish or 0) - (duration or 0), total = duration or 0, mod = mod or 1 } end
+        function DUR:SetTimeSpan(start, finish) durState[self] = { start = start or 0, total = (finish or 0) - (start or 0), mod = 1 } end
+        function DUR:Reset() durState[self] = { start = 0, total = 0, mod = 1 } end
+        DUR.SetToDefaults = DUR.Reset
+        function DUR:Assign(other) local s = durState[other]; if s then durState[self] = { start = s.start, total = s.total, mod = s.mod } end end
+        function DUR:Copy() local o = newDuration(); o:Assign(self); return o end
+        function DUR:GetStartTime() return durState[self].start end
+        function DUR:GetEndTime() local s = durState[self]; return s.start + s.total end
+        function DUR:GetTotalDuration() return durState[self].total end
+        function DUR:GetModRate() return durState[self].mod end
+        function DUR:GetElapsedDuration() return durElapsed(self) end
+        function DUR:GetRemainingDuration() return durState[self].total - durElapsed(self) end
+        function DUR:GetElapsedPercent() local t = durState[self].total; return t > 0 and durElapsed(self) / t or 0 end
+        function DUR:GetRemainingPercent() local t = durState[self].total; return t > 0 and 1 - durElapsed(self) / t or 0 end
+        function DUR:IsZero() return durState[self].total == 0 end
+        function DUR:HasStarted() local s = durState[self]; return s.total > 0 and getTime() >= s.start end
+        function DUR:HasExpired() local s = durState[self]; return s.total > 0 and getTime() >= s.start + s.total end
+        function DUR:IsActive() return self:HasStarted() and not self:HasExpired() end
+        function DUR:HasSecretValues() return false end
+        function DUR:GetClockTime() return getTime() end
+        function DUR:GetClock() return nil end
+        function DUR:SetClock() end
+        for _, m in ipairs({ "EvaluateElapsedDuration", "EvaluateElapsedPercent", "EvaluateRemainingDuration", "EvaluateRemainingPercent",
+            "EvaluateTotalDuration" }) do DUR[m] = function() return 0 end end
+        for _, m in ipairs({ "FormatElapsedDuration", "FormatRemainingDuration", "FormatTotalDuration" }) do DUR[m] = function() return "" end end
+        defs["C_DurationUtil.CreateDuration"] = newDuration
+        -- A spell on no cooldown has a zero duration (wiki: API C_Spell.GetSpellCooldownDuration).
+        defs["C_Spell.GetSpellCooldownDuration"] = function() return newDuration() end
+
+        -- A bag of Set*/Get* pairs: SetX stores, GetX answers the stored value or getDefault; Is/Has/Can answer false until Enable.
+        local function bag(getDefault, extra)
+            local v, o = {}, {}
+            return setmetatable(o, { __index = function(self, key)
+                if extra and extra[key] then return extra[key] end
+                local kind, rest = key:match("^(%u[a-z]+)(%u.*)$")
+                if kind == "Set" then return function(_, value) v[rest] = value end end
+                if kind == "Get" then return function() if v[rest] == nil then return getDefault end; return v[rest] end end
+                if kind == "Is" or kind == "Can" then return function() return v[rest] or false end end
+                if kind == "Has" then return function() return false end end
+                if key == "Enable" or key == "Disable" then return function() v.Enabled = key == "Enable" end end
+                if key == "Reset" or key == "SetToDefaults" or key == "ClearTextColorCurve" then return function() v = {} end end
+                if key == "UpdateFontString" then return function() end end
+                if key == "Copy" then return function() return bag(getDefault, extra) end end
+            end })
+        end
+        defs["C_DurationUtil.CreateDurationTextBinding"] = function() return bag(nil) end
+        defs["CreateAbbreviateConfig"] = function(data) local o = bag(nil); o:SetAbbreviateNumberData(data); return o end
+        defs["CreateUnitHealPredictionCalculator"] = function() return bag(0) end
+        -- NumericRuleFormatter: the breakpoints are kept; FormatNumber writes the plain number (the real one applies the rules).
+        defs["C_StringUtil.CreateNumericRuleFormatter"] = function()
+            local points = {}
+            local o = {}
+            function o:AddBreakpoint(bp) points[#points + 1] = bp end
+            function o:ClearBreakpoints() points = {} end
+            function o:GetBreakpoints() return points end
+            function o:SetBreakpoints(list) points = list or {} end
+            function o:Copy() local c = defs["C_StringUtil.CreateNumericRuleFormatter"](); c:SetBreakpoints({ unpack(points) }); return c end
+            function o:FormatNumber(n) return tostring(n) end
+            return o
+        end
+
+        ------------------------------------------------------------ ButtonGroup (fix/l9-406)
+        -- Blizzard_SharedXML/SelectableButton.lua and ButtonGroup.lua (forever 1.60.1 and classic_era 1.15.9, identical): CreateRadioButtonGroup,
+        -- CreateButtonGroup and CreateDeselectableRadioButtonGroup, with the mixins they use. The census stubs answered nothing, so DBM-GUI's
+        -- `frame.tabsGroup = CreateRadioButtonGroup()` was nil. A button joins a group by AddButton and needs the SelectableButtonMixin methods
+        -- (the real templates mix them in; a plain fake button gets them from the group, as a harmless addition).
+        local SB = {}
+        function SB:OnLoad() self.selected = false end
+        function SB:Reset() self.CanChangeSelectionOverride = nil; self.selected = false end
+        function SB:OnClick() return self:SetSelected(not self:IsSelected()) end
+        function SB:CanChangeSelection(newSelected)
+            if self:IsSelected() == newSelected then return false end
+            if self.SelectionChangeInterrupt then return self.SelectionChangeInterrupt(self, newSelected) end
+            return true
+        end
+        function SB:SetSelectionChangeInterrupt(callback) self.SelectionChangeInterrupt = callback end
+        function SB:IsSelected() return not not self.selected end
+        function SB:SetSelected(newSelected)
+            if self:CanChangeSelection(newSelected) then self:SetSelectedState(newSelected); self:OnSelected(newSelected) end
+        end
+        function SB:OnSelected() end
+        function SB:SetSelectedState(newSelected) self.selected = newSelected end
+        defs.SelectableButtonMixin = SB
+        local function selectable(button) -- a button made without the template: the group's calls still work
+            for k, v in pairs(SB) do if button[k] == nil then button[k] = v end end
+        end
+
+        local BG = fromMixins(CBR)
+        BG:GenerateCallbackEvents({ "Selected", "Unselected" })
+        function BG:Init() CBR.OnLoad(self); self.buttons = {} end
+        function BG:SetShown(shown) for _, b in ipairs(self.buttons) do b:SetShown(shown) end end
+        function BG:AddButton(button) self:AddInternal(button) end
+        function BG:AddButtons(buttons) for _, b in ipairs(buttons) do self:AddInternal(b) end end
+        function BG:AddInternal(button, func, group)
+            selectable(button)
+            self.buttons[#self.buttons + 1] = button
+            local previous = button:GetScript("OnClick")
+            assert(not button.previousOnClickScript)
+            button.previousOnClickScript = previous
+            button:SetScript("OnClick", function(_, mouseButton)
+                local was = button:IsSelected()
+                if previous then previous(button, mouseButton) end
+                local changed = was ~= button:IsSelected()
+                if not previous or changed then func(group, button, button:IsSelected()) end
+            end)
+        end
+        function BG:RemoveButton(button) self:RemoveInternal(button) end
+        function BG:RemoveButtons(buttons)
+            if buttons == self.buttons then self:RemoveAllButtons() else for _, b in ipairs(buttons) do self:RemoveInternal(b) end end
+        end
+        function BG:RemoveInternal(button)
+            defs.tDeleteItem(self.buttons, button)
+            button:SetScript("OnClick", button.previousOnClickScript)
+            button.previousOnClickScript = nil
+        end
+        function BG:SetButtons(buttons) self:RemoveAllButtons(); self:AddButtons(buttons) end
+        function BG:RemoveAllButtons() for i = #self.buttons, 1, -1 do self:RemoveInternal(self.buttons[i]) end end
+        function BG:GetButtons() return self.buttons end
+        function BG:Reset() self:RemoveAllButtons(); self:UnregisterEvents(); self.callbacks = {} end
+        function BG:FindButtonByPredicate(pred) for _, b in ipairs(self.buttons) do if pred(b) then return b end end end
+        function BG:GetButtonsByPredicate(pred)
+            local out = {}
+            for _, b in ipairs(self.buttons) do if pred(b) then out[#out + 1] = b end end
+            return out
+        end
+        function BG:Unselect(button) self:UnselectAtIndex(self:GetButtonIndex(button)) end
+        function BG:Select(button) self:SelectAtIndex(self:GetButtonIndex(button)) end
+        function BG:SelectAtIndex(index) self:SetSelectedAtIndex(index, true) end
+        function BG:UnselectAtIndex(index) self:SetSelectedAtIndex(index, false) end
+        function BG:SetSelectedAtIndex(index, selected)
+            local button = self:GetAtIndex(index)
+            if button then
+                local was = button:IsSelected()
+                button:SetSelected(selected)
+                if was ~= button:IsSelected() then self:OnSelectionChange(button, selected) end
+            end
+        end
+        function BG:GetSelectedButtons() return self:GetButtonsByPredicate(function(b) return b:IsSelected() end) end
+        function BG:GetButtonIndex(button) return tIndexOf(self.buttons, button) end
+        function BG:GetAtIndex(index) return self.buttons[index] end
+        defs.ButtonGroupBaseMixin = BG
+
+        local BGM = fromMixins(BG)
+        function BGM:OnSelectionChange(button, newSelected)
+            self:TriggerEvent(newSelected and BG.Event.Selected or BG.Event.Unselected, button, self:GetButtonIndex(button))
+        end
+        function BGM:AddInternal(button) BG.AddInternal(self, button, self.OnSelectionChange, self) end
+        defs.ButtonGroupMixin = BGM
+        defs.CreateButtonGroup = function() return createInit(BGM) end
+
+        local RBG = fromMixins(BG)
+        function RBG:CanChangeSelection(button, newSelected) return not (not newSelected and #self:GetSelectedButtons() == 1) end
+        function RBG:OnSelectionChange(button, newSelected)
+            for _, selected in ipairs(self:GetSelectedButtons()) do
+                if selected ~= button then
+                    selected:SetSelected(false)
+                    self:TriggerEvent(BG.Event.Unselected, selected, self:GetButtonIndex(selected))
+                end
+            end
+            self:TriggerEvent(newSelected and BG.Event.Selected or BG.Event.Unselected, button, self:GetButtonIndex(button))
+        end
+        function RBG:AddInternal(button)
+            selectable(button)
+            button:SetSelectionChangeInterrupt(function(...) return self:CanChangeSelection(...) end)
+            BG.AddInternal(self, button, self.OnSelectionChange, self)
+        end
+        function RBG:RemoveInternal(button)
+            button:SetSelectionChangeInterrupt(nil)
+            BG.RemoveInternal(self, button)
+        end
+        defs.RadioButtonGroupMixin = RBG
+        local DRBG = fromMixins(RBG)
+        function DRBG:CanChangeSelection() return true end
+        defs.DeselectableRadioButtonGroupMixin = DRBG
+        defs.CreateRadioButtonGroup = function() return createInit(RBG) end
+        defs.CreateDeselectableRadioButtonGroup = function() return createInit(DRBG) end
 
         -- The names this block sets: a census answer for one of them (nothing, as the stub gave) does not replace it (H.level8).
         env.level9Names = {}

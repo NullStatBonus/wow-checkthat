@@ -849,6 +849,14 @@ function Runner.run(spec, opts)
         ctx = {
             ns = cur.ns, client = surface and surface.client, level = level,
             fire = function(ev, ...)
+                -- Level 9: the client fires COMBAT_LOG_EVENT_UNFILTERED with no value; the payload is what CombatLogGetCurrentEventInfo
+                -- answers (wiki: API CombatLogGetCurrentEventInfo). ctx.fire keeps its values for that call and gives the handlers none.
+                if ev == "COMBAT_LOG_EVENT_UNFILTERED" and cur.st.level9 then
+                    cur.st.combatLog = { n = select("#", ...), ... }
+                    local n, ferr = asAddon(fire, ev)
+                    if not n then error(("%s handler threw %s"):format(tostring(ev), tostring(ferr)), 2) end
+                    return n
+                end
                 if events then -- level 4 and up: the same check as an event step
                     local p = eventProblem(ev, select("#", ...), "ctx.fire")
                     if p then error(p, 2) end
@@ -1092,7 +1100,7 @@ function Runner.run(spec, opts)
                         H.addonRoots[(dfolder:gsub("^%./", ""))] = dfolder:match("[^/\\]+$") -- its files' debugstack paths too (#389)
                         local derr = visit(dtoc)
                         if derr then return derr end
-                        local dchunks, cerr = compileToc(Lua51, H, dtoc, { client = surface.client, root = tocOpts.root, warnings = tocOpts.warnings, xml = true })
+                        local dchunks, cerr = compileToc(Lua51, H, dtoc, { client = surface.client, root = tocOpts.root, warnings = tocOpts.warnings, xml = true, xmlCaseless = l9, l9 = l9 })
                         -- a dependency that does not compile is not loaded: the addon loads without it, as in the game, with a warning
                         if not dchunks then
                             tocOpts.warnings[#tocOpts.warnings + 1] = ("the dependency %s does not load, so the addon loads without it: %s"):format(d.name, tostring(cerr))
@@ -1131,7 +1139,7 @@ function Runner.run(spec, opts)
             if tostring((H.tocFields(dtoc) or {}).loadondemand) ~= "1" then return "NOT_DEMAND_LOADED" end
             local seen = { [name:lower()] = true, [n:lower()] = true }
             for _, a in ipairs(curList) do seen[a.name:lower()] = true end
-            local tocOpts = { client = surface.client, root = root, warnings = runWarnings, xml = true }
+            local tocOpts = { client = surface.client, root = root, warnings = runWarnings, xml = true, xmlCaseless = l9, l9 = l9 }
             local derr, cerr, chunks
             ldeps, derr = loadDeps(tocOpts, dtoc, seen)
             if not ldeps then return "DEP_MISSING", derr end
@@ -1218,7 +1226,7 @@ function Runner.run(spec, opts)
     else
         loadErr = loadHooks()
         -- Level 8 (#368): the TOC's directives and variables for the client, sibling folders, a missing file skipped with a warning.
-        local tocOpts = l8 and surface and { client = surface.client, root = folder:match("^(.*)[/\\][^/\\]+$") or "..", warnings = {}, xml = true } or nil
+        local tocOpts = l8 and surface and { client = surface.client, root = folder:match("^(.*)[/\\][^/\\]+$") or "..", warnings = {}, xml = true, xmlCaseless = l9, l9 = l9 } or nil
         if not loadErr then chunks, loadErr, warnings = compileToc(Lua51, H, tocPath, tocOpts) end
         if chunks and tocOpts then deps, loadErr = loadDeps(tocOpts); deps = deps or {} end
         if loadErr then chunks = nil end
@@ -1391,6 +1399,17 @@ function Runner.run(spec, opts)
                     if not said[n] then
                         said[n] = true
                         all[#all + 1] = ("the template %s is not defined by the addon or known to the client data, so a frame made from it lacks what the template gives"):format(n)
+                    end
+                end
+            end
+            -- Every level (#409, report only): an error that reached the default error handler, once per message and place.
+            local seenErr = {}
+            for _, c in ipairs(madeClients) do
+                for _, e in ipairs(c.handled or {}) do
+                    local key = e.message .. "\0" .. e.stack
+                    if not seenErr[key] then
+                        seenErr[key] = true
+                        all[#all + 1] = ("an error reached the error handler, so part of the addon did not run: %s%s"):format(e.message, e.stack ~= "" and (" (" .. e.stack .. ")") or "")
                     end
                 end
             end

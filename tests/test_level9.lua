@@ -669,4 +669,496 @@ test("level 9: the runner's own work while a load-on-demand addon loads is not c
     T.eq(H.budgetPaused, false)
 end)
 
+-- === feat/l9-docobj: documented functions that answer nilable values, tables and objects ===
+test("level 9: unit queries answer for the player and for a unit that is not there (docobj)", function()
+    local function f()
+        return UnitHealthPercent("player"), UnitHealthPercent("target"), UnitPowerPercent("player"), UnitReaction("player", "player"),
+            UnitReaction("target", "player") == nil, UnitThreatSituation("player") == nil, UnitCastingDuration("player") == nil,
+            UnitChannelDuration("player") == nil, GetRaidTargetIndex("player") == nil, UnitTokenFromGUID(UnitGUID("player")),
+            UnitTokenFromGUID("Creature-0") == nil, GetPlayerFacing(), GetXPExhaustion() == nil
+    end
+    T.eq(ok(9, f, FOREVER), "returned [100, 0, 100, 5, true, true, true, true, true, player, true, 0, true]")
+    T.eq(ok(8, function() return UnitHealthPercent("player") end, FOREVER), "returned []")
+end)
+
+test("level 9: the nameplate, range and item lookups answer nil and the list functions answer an empty table (docobj)", function()
+    local function f()
+        return C_NamePlate.GetNamePlateForUnit("target") == nil, C_Spell.IsSpellInRange(133, "target") == nil,
+            C_Item.IsItemInRange(6948, "target") == nil, C_Item.GetItemIconByID(6948) == nil, C_Spell.GetSpellCharges(133) == nil,
+            #C_NamePlate.GetNamePlates(), #C_GossipInfo.GetOptions(), #C_EquipmentSet.GetEquipmentSetIDs(), #C_Spell.GetSpellPowerCost(133),
+            C_UnitAuras.GetPlayerAuraBySpellID(133) == nil, C_QuestLog.GetLogIndexForQuestID(1) == nil
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, true, true, true, true, 0, 0, 0, 0, true, true]")
+end)
+
+test("level 9: a class colour comes from RAID_CLASS_COLORS and an unknown class has none (docobj)", function()
+    local function f()
+        local c = C_ClassColor.GetClassColor("DRUID")
+        local none = C_ClassColor.GetClassColor("NOTACLASS")
+        return c and c.r, c and c.g, none == nil, c and type(c.GetRGB)
+    end
+    T.eq(ok(9, f, FOREVER), "returned [1, 0.48627451062202, true, function]")
+end)
+
+test("level 9: a currency the character never earned has zero quantity (docobj)", function()
+    local function f()
+        local i = C_CurrencyInfo.GetCurrencyInfo(1792)
+        return i.quantity, i.maxQuantity, i.discovered, C_CurrencyInfo.GetCurrencyInfo("x") == nil
+    end
+    T.eq(ok(9, f, FOREVER), "returned [0, 0, false, true]")
+end)
+
+test("level 9: a duration object keeps its span, a spell off cooldown has a zero one (docobj)", function()
+    local function f()
+        local z = C_Spell.GetSpellCooldownDuration(133)
+        local dur = C_DurationUtil.CreateDuration()
+        local now = GetTime()
+        dur:SetTimeFromStart(now - 2, 10)
+        local c = dur:Copy()
+        return z:IsZero(), z:HasExpired(), z:GetRemainingDuration(), dur:GetTotalDuration(), dur:IsActive(), dur:HasExpired(),
+            math.floor(dur:GetRemainingDuration() + 0.5), c:GetTotalDuration(), dur:GetEndTime() - dur:GetStartTime()
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, false, 0, 10, true, false, 8, 10, 10]")
+end)
+
+test("level 9: the numeric rule formatter, abbreviate config, text binding and heal calculator keep what they are given (docobj)", function()
+    local function f()
+        local fm = C_StringUtil.CreateNumericRuleFormatter()
+        fm:AddBreakpoint({ breakpoint = 1000 })
+        local cfg = CreateAbbreviateConfig({ { breakpoint = 1 } })
+        local bind = C_DurationUtil.CreateDurationTextBinding()
+        bind:SetExpiredText("gone")
+        local calc = CreateUnitHealPredictionCalculator()
+        calc:SetIncomingHealClampMode(2)
+        return #fm:GetBreakpoints(), fm:FormatNumber(5), #cfg:GetAbbreviateNumberData(), bind:GetExpiredText(), bind:IsEnabled(),
+            calc:GetIncomingHealClampMode(), calc:GetTotalIncomingHeals(), calc:HasSecretValues(), bind.NotAMethod == nil
+    end
+    T.eq(ok(9, f, FOREVER), "returned [1, 5, 1, gone, false, 2, 0, false, true]")
+end)
+
+test("level 9: a loop over the answered idle functions ends (docobj)", function()
+    T.eq(ok(9, function() return IsKeyDown and IsKeyDown("A"), C_PlayerInfo.IsConnected and C_PlayerInfo.IsConnected("x") end, FOREVER),
+        "returned [false, false]")
+end)
+
+-- ===== fix/l9-405: XML and region engine semantics (#405) =====
+local X405 = FX .. "L9Xml405/L9Xml405_Vanilla.toc"
+
+test("#405 level 9: a virtual root's parentArray, hidden and parentKey reach an instance that does not set them", function()
+    local function f()
+        local h = L9Host
+        return #h.Layouts, h.Layouts[1]:IsShown(), h.Layouts[2]:IsShown(), type(h.Keyed), type(h.Own), h.Keyed ~= h.Own
+    end
+    T.eq(ok(9, f, X405), "returned [2, false, true, table, table, true]")
+    local function g() return L9Host.Layouts, L9Host.Keyed end
+    T.eq(ok(8, g, X405), "returned [nil, nil]")
+end)
+
+test("#405 level 9: a Lua CreateFrame with a template applies the template's parentArray to the parent", function()
+    local function f()
+        local p = CreateFrame("Frame")
+        CreateFrame("Frame", nil, p, "L9RootTemplate")
+        return p.Layouts and #p.Layouts, p.Layouts and p.Layouts[1]:IsShown()
+    end
+    T.eq(ok(9, f, X405), "returned [1, false]")
+    T.eq(ok(8, f, X405), "returned [nil, nil]")
+end)
+
+test("#405 level 9: element and attribute names are read without regard to case, and DropdownButton is a Button", function()
+    local function f()
+        local h = L9Host
+        return type(h.Lower), type(h.Lowers) == "table" and #h.Lowers, type(h.Menu), h.Menu and h.Menu:IsObjectType("Button")
+    end
+    T.eq(ok(9, f, X405), "returned [table, 1, table, true]")
+    T.eq(ok(8, f, X405), "returned [function, false, nil, nil]")
+end)
+
+test("#405 level 9: a named texture or font string is a global with $parent filled in; level 8 sets none", function()
+    local function f()
+        local p = CreateFrame("Frame", "L9Named")
+        local fs = p:CreateFontString("$parentText")
+        local tx = p:CreateTexture("L9Tex")
+        local mk = p:CreateMaskTexture("$parentMask")
+        return L9NamedText == fs, fs:GetName(), L9Tex == tx, L9NamedMask == mk, tx:GetObjectType(), mk:GetObjectType()
+    end
+    T.eq(ok(9, f), "returned [true, L9NamedText, true, true, Texture, MaskTexture]")
+    T.eq(ok(8, function() local p = CreateFrame("Frame", "L9Named"); p:CreateFontString("$parentText"); return L9NamedText end), "returned [nil]")
+end)
+
+test("#405 level 9: an EditBox has a text font string and a caret texture; level 8 has none", function()
+    local function f()
+        local eb = CreateFrame("EditBox")
+        local a, b = eb:GetRegions()
+        return eb:GetNumRegions(), a and a:GetObjectType(), b and b:GetObjectType()
+    end
+    T.eq(ok(9, f), "returned [2, FontString, Texture]")
+    T.eq(ok(8, f), "returned [0, nil, nil]")
+end)
+-- === census frames of measured kind (fix/l9-410) === #410
+test("fix/l9-410 level 9: a census tooltip has the tooltip model and a census frame has its widget type", function()
+    local f = function()
+        return type(ItemRefTooltip:NumLines()), ItemRefTooltip:GetObjectType(), type(PlayerFrame.healthBar), type(PlayerFrame._textOverlay),
+            type(PlayerFrame.SetAlpha), type(PlayerFrame.UpdateSomething)
+    end
+    T.eq(ok(9, f, FOREVER), "returned [number, GameTooltip, nil, nil, function, function]")
+    T.ok(ok(8, function() return type(PlayerFrame.healthBar) end, FOREVER):find("function", 1, true), "level 8 keeps the stub")
+end)
+
+test("fix/l9-410 level 9: a frame of unknown kind answers a function for a method-shaped key only", function()
+    T.eq(ok(9, function()
+        local f = CreateFrame("ItemButton")
+        return type(f.count), type(f._x), type(f:GetFoo()), type(f.UpdateFoo), type(f.Border)
+    end, FOREVER), "returned [nil, nil, table, function, table]")
+end)
+test("fix/l9-410 level 9: Minimap, a type the census lists with no method, keeps the Frame methods", function()
+    T.eq(ok(9, function() return type(Minimap.SetScript), type(Minimap.HookScript), type(Minimap._x) end, FOREVER), "returned [function, function, nil]")
+end)
+
+test("fix/l9-410 level 9: a census Frame has no method of another widget type (FriendsTooltip:NumLines)", function()
+    T.eq(ok(9, function() return type(FriendsTooltip.NumLines), type(FriendsTooltip.UpdateFoo), type(FriendsTooltip.SetAlpha) end, FOREVER),
+        "returned [nil, function, function]")
+end)
+
+test("fix/l9-410: a registered settings category has SettingsCategoryMixin's methods", function()
+    local function f()
+        local c = Settings.RegisterCanvasLayoutCategory(CreateFrame("Frame"), "Spoken")
+        c:SetExpanded(true)
+        local sub = Settings.RegisterCanvasLayoutSubcategory(c, CreateFrame("Frame"), "Page")
+        local v = Settings.RegisterVerticalLayoutCategory("V")
+        v:SetShouldSortAlphabetically(true)
+        return c:IsExpanded(), sub:HasParentCategory(), c:HasSubcategories(), v:ShouldSortAlphabetically(), c:GetOrder() == c:GetID(),
+            sub:GetQualifiedName() ~= nil, c:CreateSubcategory("X"):GetParentCategory() == c
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, true, true, true, true, true, true]")
+    T.eq(ok(9, f, ERA), "returned [true, true, true, true, true, true, true]")
+end)
+test("fix/l9-410 level 9: a walk down a same-named key ends (frame.NineSlice.NineSlice)", function()
+    T.eq(ok(9, function()
+        local f, n = FriendsTooltip, 0
+        while f.NineSlice and n < 50 do f = f.NineSlice; n = n + 1 end
+        return n < 50
+    end, FOREVER), "returned [true]")
+end)
+test("fix/l9-410 level 9: a ScrollBox answers its values (ScrollBox.lua)", function()
+    local function f()
+        local sb = CreateFrame("Frame", nil, UIParent, "WowScrollBoxList")
+        local a, b = sb:CalculateEdgeFade()
+        local before = sb:HasScrollableExtent()
+        local ok1, err = pcall(sb.SetDataProvider, sb, CreateDataProvider({ 1 }))
+        local view = CreateScrollBoxListLinearView(1, 2, 3, 4, 0)
+        sb:Init(view)
+        sb:SetDataProvider(CreateDataProvider({ "a", "b", "c" }))
+        sb:ScrollToEnd()
+        local p1 = sb:GetScrollPercentage()
+        local c, d = sb:CalculateEdgeFade()
+        sb:ScrollToBegin()
+        return a, b, before, ok1, sb:GetVisibleExtentPercentage(), sb:GetDerivedScrollRange(), sb:GetDerivedExtent(), p1, c, d,
+            sb:GetDataProviderSize(), sb:FindElementDataByPredicate(function(v) return v == "b" end), sb:GetScrollPercentage(),
+            sb:GetTopPadding(), sb:GetRightPadding(), sb:HasEdgeFade(), sb:GetDataProvider():GetSize()
+    end
+    T.eq(ok(9, f, FOREVER), "returned [0, 1, false, false, 0, 0, 0, 1, 1, 0, 3, b, 0, 1, 4, false, 3]")
+end)
+test("fix/l9-410 level 9: a child key named ScrollBox has the ScrollBox methods", function()
+    T.eq(ok(9, function()
+        local sb = SettingsPanel.Container.SettingsList.ScrollBox
+        return sb:CalculateEdgeFade()
+    end, FOREVER), "returned [0, 1]")
+end)
+-- === end of census frames of measured kind ===
+
+-- ===== #407: typed arrays, spec groups, loaded item names (branch fix/l9-407) =====
+
+test("#407 level 9: a documented non-nilable list answers a fresh empty table, level 8 answers nothing", function()
+    local function f()
+        local a, b = C_PartyInfo.GetAvailableLootMethods(), C_PartyInfo.GetAvailableLootMethods()
+        a[1] = "x"
+        local n = 0
+        for _ in ipairs(b) do n = n + 1 end
+        return type(a), #b, n, a ~= b
+    end
+    T.eq(ok(9, f, FOREVER), "returned [table, 0, 0, true]")
+    T.eq(ok(8, function() return C_PartyInfo.GetAvailableLootMethods() end, FOREVER), "returned []")
+end)
+
+test("#407 level 9: GetNumSpecGroups and GetActiveSpecGroup answer 1 where the client has them", function()
+    local function f() return GetNumSpecGroups and GetNumSpecGroups(), C_SpecializationInfo.GetActiveSpecGroup() end
+    T.eq(ok(9, f, FOREVER), "returned [1, 1]")
+    T.eq(ok(8, function() return GetNumSpecGroups and GetNumSpecGroups() end, FOREVER), "returned [nil]")
+end)
+
+test("#407 level 9: after Item:ContinueOnItemLoad a loaded item has a name, before it has none", function()
+    local function f(ctx)
+        local before = C_Item.GetItemNameByID(6948)
+        local item = Item:CreateFromItemID(6948)
+        local called
+        item:ContinueOnItemLoad(function() called = C_Item.GetItemNameByID(6948) end)
+        ctx.advance(0)
+        local name = C_Item.GetItemNameByID(6948)
+        return before, called, name, C_Item.GetItemNameByID(7073)
+    end
+    T.eq(ok(9, f, FOREVER), "returned [nil, Item 6948, Item 6948]")
+    T.eq(ok(8, function(ctx)
+        Item:CreateFromItemID(6948):ContinueOnItemLoad(function() end); ctx.advance(0); return C_Item.GetItemNameByID(6948)
+    end, FOREVER), "returned []")
+    local function g(ctx)
+        Item:CreateFromItemID(6948):ContinueOnItemLoad(function() end); ctx.advance(0)
+        return (GetItemInfo(6948))
+    end
+    T.eq(ok(9, g, ERA), "returned [Item 6948]")
+end)
+
+test("#407 function-returns.json lists the documented arrays, and an older file without the key still loads", function()
+    local _, _, arrays = H.functionReturns("forever")
+    T.same(arrays["C_PartyInfo.GetAvailableLootMethods"], { 1 })
+    local st, calls = { generated = {} }, nil
+    rawset(_G, "C_Fake", { Rows = function() end }); st.generated["C_Fake.Rows"] = C_Fake.Rows
+    T.finally(function() rawset(_G, "C_Fake", nil) end)
+    local paths = dofile("tests/fake_typed.lua")(st, { ["C_Fake.Rows"] = { { "table", false, "struct" } } }, nil, nil)
+    T.eq(#paths, 0, "no arrays key: a table stays nil")
+end)
+
+test("#405 level 9: a file an XML names is looked for from the addon folder when it is not beside the XML; level 8 skips it", function()
+    local function f() return L9FromAddonRoot end
+    local ROOTTOC = FX .. "L9Xml405/L9Xml405Root_Vanilla.toc"
+    T.eq(ok(9, f, ROOTTOC), "returned [true]")
+    T.eq(ok(8, f, ROOTTOC), "returned [nil]")
+end)
+
+test("#405 level 9: CreateScrollBoxListGridView keeps stride, padding and spacing; SetStrideExtent checks its argument", function()
+    local function f()
+        local v = CreateScrollBoxListGridView(3, 1, 2, 3, 4, 5, 6)
+        v:SetElementInitializer("X", function() end)
+        local bad = pcall(v.SetStrideExtent, v, 0)
+        v:SetStrideExtent(40)
+        return v:GetStride(), v:GetStrideExtent(), v:GetHorizontalSpacing(), v:GetVerticalSpacing(), bad, v:GetPadding().top
+    end
+    T.eq(ok(9, f), "returned [3, 40, 5, 6, false, 1]")
+end)
+
+test("#405 level 9: ScrollUtil drag behaviors keep what is set; there is no grid drag function", function()
+    local function f()
+        local sb = CreateFrame("Frame")
+        local d = ScrollUtil.InitDefaultLinearDragBehavior(sb)
+        d:SetReorderable(true)
+        d:SetAreaIntersectMargin(4)
+        local tree = ScrollUtil.InitDefaultTreeDragBehavior(sb)
+        ScrollUtil.AddInitializedFrameCallback(sb, function() end, sb)
+        return d:GetReorderable(), d:GetAreaIntersectMargin(), tree:GetAreaIntersectMargin(), ScrollUtil.InitDefaultGridDragBehavior
+    end
+    T.eq(ok(9, f), "returned [true, 4, 5, nil]")
+end)
+
+test("#405 level 9: C_Calendar answers the month SetAbsMonth names, with no events; GetNumPetSources is a count", function()
+    local function f()
+        C_Calendar.SetAbsMonth(2, 2024)
+        local m, n = C_Calendar.GetMonthInfo(), C_Calendar.GetMonthInfo(1)
+        return m.month, m.year, m.numDays, m.firstWeekday, n.month, n.numDays, C_Calendar.GetNumDayEvents(0, 1), C_PetJournal.GetNumPetSources()
+    end
+    T.eq(ok(9, f), "returned [2, 2024, 29, 5, 3, 31, 0, 0]")
+    T.eq(ok(8, function() return C_Calendar.GetMonthInfo() end), "returned []")
+end)
+-- === fix/l9-409: errors that reach the error handler ===
+local function handled(r) local n = {} for _, w in ipairs(r.warnings or {}) do if w:find("reached the error handler", 1, true) then n[#n + 1] = w end end return n end
+test("an error that reaches the default handler is a warning at every level, and the step still passes (#409)", function()
+    for _, lv in ipairs({ 5, 8, 9 }) do
+        local r, s = at(lv, function()
+            xpcall(function() error("boom409", 0) end, geterrorhandler())
+            xpcall(function() error("viaxpcall409", 0) end, geterrorhandler())
+            CallErrorHandler("called409")
+        end)
+        local w = handled(r)
+        T.ok(#w >= 2, "level " .. lv .. ": " .. #w)
+        T.ok(table.concat(w, "\n"):find("viaxpcall409", 1, true), "xpcall")
+    end
+end)
+test("CallErrorHandler calls the current handler; an addon's own handler gets it and nothing is warned (#409)", function()
+    local seen
+    local r, s = at(9, function() seterrorhandler(function(e) seen = e; return "h" end); return CallErrorHandler("mine409") end)
+    T.eq(seen, "mine409")
+    T.eq(#handled(r), 0)
+    T.ok(s.ok, tostring(s.detail))
+end)
+-- === end of fix/l9-409 ===
+
+-- === fix/l9-409 (cont.): secure handlers (#408) and template children of an intrinsic type ===
+test("level 9: a SecureHandler*Template frame has SetFrameRef, Execute, WrapScript and UnwrapScript; level 8 keeps none (#408)", function()
+    local function f()
+        local a = CreateFrame("Frame", "CT408A", UIParent, "SecureHandlerStateTemplate")
+        local b = CreateFrame("Button", "CT408B", UIParent, "SecureActionButtonTemplate")
+        a:SetFrameRef("other", b)
+        a:Execute([[ local o = self:GetFrameRef("other"); o:SetAttribute("hit", "x"); count = (count or 0) + 1; seen = count ]])
+        a:Execute([[ owner:SetAttribute("count", count) ]])
+        a:SetAttribute("_onstate-foo", [[ self:SetAttribute("seen", newstate .. stateid) ]])
+        a:SetAttribute("state-foo", "on")
+        a:WrapScript(b, "OnClick", [[ return false ]], [[ owner:SetAttribute("post", message) ]])
+        local clicked = 0
+        local h, pre = a:UnwrapScript(b, "OnClick")
+        return tostring(b:GetAttribute("hit")), a:GetAttribute("seen"), a:GetAttribute("count"), h == nil and "nowrap" or "wrapped"
+    end
+    local d9, r9 = ok(9, f, FOREVER)
+    T.eq(d9, "returned [x, onfoo, 1, wrapped]")
+    T.eq(#handled(r9), 0)
+    local _, s8 = at(8, f, FOREVER)
+    T.ok(not s8.ok and tostring(s8.detail):find("SetFrameRef", 1, true), tostring(s8.detail))
+end)
+
+test("level 9: a wrapped click runs the pre snippet, can block the handler, and an unwrap restores it (#408)", function()
+    local d = ok(9, function()
+        local a = CreateFrame("Frame", "CT408H", UIParent, "SecureHandlerBaseTemplate")
+        local b = CreateFrame("Button", "CT408C", UIParent, "SecureActionButtonTemplate")
+        local ran = 0
+        b:SetScript("OnClick", function() ran = ran + 1 end)
+        a:WrapScript(b, "OnClick", [[ if button == "RightButton" then return false end ]])
+        b:GetScript("OnClick")(b, "LeftButton", false)
+        b:GetScript("OnClick")(b, "RightButton", false)
+        local header, pre = a:UnwrapScript(b, "OnClick")
+        b:GetScript("OnClick")(b, "RightButton", false)
+        return ran, header == a, pre ~= nil
+    end, FOREVER)
+    T.eq(d, "returned [2, true, true]")
+end)
+
+test("level 9: a snippet error goes to the error handler as a warning and the caller goes on (#408)", function()
+    local d, r = ok(9, function()
+        local a = CreateFrame("Frame", "CT408E", UIParent, "SecureHandlerBaseTemplate")
+        a:Execute([[ nosuchfunction() ]])
+        return "went on"
+    end, FOREVER)
+    T.eq(d, "returned [went on]")
+    T.eq(#handled(r), 1)
+end)
+
+test("level 9: SetFrameRef is refused in combat and for a frame that is no frame (#408)", function()
+    local d = ok(9, function()
+        local a = CreateFrame("Frame", "CT408F", UIParent, "SecureHandlerBaseTemplate")
+        local ok1, e1 = pcall(a.SetFrameRef, a, "x", "notaframe")
+        return tostring(ok1), tostring(e1):find("Invalid reference frame", 1, true) and "invalid" or tostring(e1)
+    end, FOREVER)
+    T.eq(d, "returned [false, invalid]")
+end)
+
+test("level 9: SetAttributeNoHandler sets the attribute and runs no script (#408)", function()
+    local d = ok(9, function()
+        local f = CreateFrame("Frame", "CT408N", UIParent)
+        local n = 0
+        f:SetScript("OnAttributeChanged", function() n = n + 1 end)
+        f:SetAttributeNoHandler("k", 5)
+        return f:GetAttribute("k"), n
+    end, FOREVER)
+    T.eq(d, "returned [5, 0]")
+end)
+
+test("level 9: UIDropDownMenuTemplate has its Button child; level 8 keeps the old entry (#408)", function()
+    local function f()
+        CreateFrame("Frame", "CT408D", UIParent, "UIDropDownMenuTemplate")
+        local b = _G.CT408DButton
+        return b ~= nil and b.GetObjectType ~= nil, b and b:GetObjectType()
+    end
+    local d9 = ok(9, f, FOREVER)
+    T.ok(d9:find("true", 1, true), d9)
+    local _, s8 = at(8, f, FOREVER)
+    T.ok(s8.ok and tostring(s8.detail):find("returned [false", 1, true), tostring(s8.detail))
+end)
+-- === end of fix/l9-409 (cont.) ===
+-- === feat/l9-undoc: undocumented globals (wiki signatures, tools/clients/undocumented-returns.json) ===
+test("level 9: an undocumented number answers its typed default, level 8 answers nothing (feat/l9-undoc)", function()
+    local function f() return GetParryChance(), GetCritChance() end
+    T.eq(ok(9, f), "returned [0, 0]")
+    T.eq(ok(8, f), "returned [nil]")
+end)
+
+test("level 9: an undocumented function the wiki lists with no return counts as answered, marked defaulted (feat/l9-undoc)", function()
+    local _, r = ok(9, function() return CloseLoot() end)
+    local found
+    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "CloseLoot" then found = e end end
+    T.ok(found and found.defaulted, "defaulted entry")
+end)
+
+test("level 9: an undocumented lookup by index or by id stays a stub, so a loop that reads until nil ends (feat/l9-undoc)", function()
+    T.eq(ok(9, function() return GetLootSlotLink(1), GetAchievementInfo and GetAchievementInfo(5) end), "returned [nil, nil]")
+end)
+
+test("level 9: a naked idle character has no gear, no auras, no quests, no form and no gold (feat/l9-undoc)", function()
+    local function f()
+        return GetInventoryItemLink("player", 16), GetInventoryItemID("player", 16), GetInventoryItemTexture("player", 16),
+            UnitAura("player", 1), GetNumQuestLogEntries(), GetShapeshiftForm(), GetNumShapeshiftForms(), GetMoney()
+    end
+    T.eq(ok(9, f), "returned [nil, nil, nil, nil, 0, 0, 0, 0]")
+end)
+
+test("level 9: CombatLogGetCurrentEventInfo answers the payload of the last combat log event a hook fired (feat/l9-undoc)", function()
+    local function f(ctx)
+        local before = { CombatLogGetCurrentEventInfo() }
+        ctx.fire("COMBAT_LOG_EVENT_UNFILTERED", 1, "SPELL_DAMAGE", false, "guid")
+        local a, b, c, d = CombatLogGetCurrentEventInfo()
+        return #before, a, b, c, d
+    end
+    T.eq(ok(9, f), "returned [0, 1, SPELL_DAMAGE, false, guid]")
+end)
+
+test("level 9: an undocumented nilable value stays nil: the first return of GetUnitSpeed is a number, a link is not (feat/l9-undoc)", function()
+    T.eq(ok(9, function() return GetUnitSpeed("player") end), "returned [0, 0, 0, 0]")
+end)
+
+test("the undocumented data file reads in the shape the harness expects", function()
+    local u = H.undocumentedReturns("era")
+    T.same(u.returns.GetMoney, { { "number", false } })
+    T.ok(u.voids.CloseLoot, "a function with no return is a void")
+    T.ok(u.voids.GetLootSlotLink == nil, "an index lookup stays a stub")
+    T.ok(u.voids.GetInventoryItemLink, "a function whose returns can all be nil answers nothing")
+    T.ok(not u.voids.GetMoney, "a number that cannot be nil is typed")
+    T.same(u.args.GetLootSlotLink, { { "index", "number" } })
+    T.eq(#H.undocumentedReturns("nothing").returns, 0)
+end)
+-- === end of feat/l9-undoc ===
+
+-- === end of AllowLoadGameType ===
+
+-- === lower-case <script> and <include> in XML (fix/l9-406) ===
+-- DBM's LibLatency.xml and LibDurability.xml are written <script file=...>; DBM-Core needs both libraries, and the game loads them.
+test("level 9: <ui>, <script> and <include> in lower case load their files; level 8 skips them", function()
+    local f = function() return L9LOWER end
+    T.eq(ok(9, f, FX .. "L9LowerXml/L9LowerXml_Vanilla.toc"), "returned [11]")
+    T.eq(ok(8, f, FX .. "L9LowerXml/L9LowerXml_Vanilla.toc"), "returned [nil]")
+end)
+-- === end of lower-case XML tags ===
+
+-- === ButtonGroup (fix/l9-406) ===
+test("level 9: CreateRadioButtonGroup selects one button at a time and fires Selected and Unselected; level 8 answers nothing", function()
+    local f = function()
+        local g = CreateRadioButtonGroup()
+        local a, b = CreateFrame("Button"), CreateFrame("Button")
+        for _, x in ipairs({ a, b }) do -- a template button: the mixin and its OnClick
+            for k, v in pairs(SelectableButtonMixin) do x[k] = v end
+            x:SetScript("OnClick", x.OnClick)
+        end
+        g:AddButton(a); g:AddButton(b)
+        local log = {}
+        g:RegisterCallback("Selected", function(_, btn, i) log[#log + 1] = "S" .. i end)
+        g:RegisterCallback("Unselected", function(_, btn, i) log[#log + 1] = "U" .. i end)
+        g:SelectAtIndex(1); g:SelectAtIndex(2)
+        a:GetScript("OnClick")(a) -- a click on the first button selects it
+        local before = #g:GetSelectedButtons()
+        a:GetScript("OnClick")(a) -- the selected button cannot be deselected in a radio group
+        return table.concat(log, ",") .. " n=" .. before .. "/" .. #g:GetSelectedButtons() .. " " .. tostring(g:GetButtonIndex(b))
+    end
+    T.eq(ok(9, f), "returned [S1,U1,S2,U2,S1 n=1/1 2]")
+    local _, s = at(8, f)
+    T.ok(not (s.detail or ""):find("S1", 1, true), "level 8 keeps the stub")
+end)
+-- === end of ButtonGroup ===
+
+-- === $parent in a CreateFrame name (fix/l9-406) ===
+test("level 9: CreateFrame fills in $parent from the nearest named ancestor; level 8 keeps the literal name", function()
+    local f = function()
+        local top = CreateFrame("Frame", "L9Top", UIParent)
+        local wrap = CreateFrame("Frame", nil, top)
+        local child = CreateFrame("ScrollFrame", "$parentBox", wrap)
+        local fs = child:CreateFontString("$parentText", "OVERLAY")
+        return tostring(child:GetName()) .. " " .. type(_G.L9TopBox) .. " " .. type(_G["$parentBox"]) .. " " .. tostring(_G.L9TopBoxText == fs)
+    end
+    T.eq(ok(9, f), "returned [L9TopBox table nil true]")
+    T.eq(ok(8, f), "returned [$parentBox nil table false]")
+end)
+-- === end of $parent ===
 finish()

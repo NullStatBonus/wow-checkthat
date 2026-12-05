@@ -343,6 +343,24 @@ return function(env)
         return { year = t.year, month = t.month, monthDay = t.day, weekday = t.wday, hour = t.hour, minute = t.min }
     end
     d["C_DateAndTime.GetCurrentCalendarTime"] = calendar
+    if env.level9 then -- level 9 only (#405)
+        -- C_Calendar.SetAbsMonth(month, year) picks the month and GetMonthInfo(offset) answers CalendarMonthInfo for it, offset months on
+        -- (wiki: API C_Calendar.GetMonthInfo; firstWeekday 1 is Sunday). It starts at the current month. Events: none (typed default 0).
+        local absMonth, absYear
+        local function monthInfo(offset)
+            local now = calendar()
+            if not now then return nil end
+            local idx = (absYear or now.year) * 12 + ((absMonth or now.month) - 1) + (tonumber(offset) or 0)
+            local year, month = math.floor(idx / 12), idx % 12 + 1
+            local first = _G.date("!*t", _G.time({ year = year, month = month, day = 1, hour = 12 }))
+            local last = _G.date("!*t", _G.time({ year = year, month = month + 1, day = 0, hour = 12 }))
+            return { month = month, year = year, numDays = last.day, firstWeekday = first.wday }
+        end
+        d["C_Calendar.GetMonthInfo"] = monthInfo
+        d["C_PetJournal.GetNumPetSources"] = function() return 0 end -- a count a loop reads (unmeasured, chosen: none)
+        d["C_Calendar.GetNumDayEvents"] = function() return 0 end
+        d["C_Calendar.SetAbsMonth"] = function(month, year) absMonth, absYear = tonumber(month), tonumber(year) end
+    end
     d["C_DateAndTime.GetServerTimeLocal"] = function() return _G.time and _G.time() or 0 end
     -- An atlas the client has answers its size; the fake client knows no texture, so every atlas is 16 by 16 (unmeasured, chosen).
     d["C_Texture.GetAtlasInfo"] = function(atlas)
@@ -367,6 +385,32 @@ return function(env)
         function c:SetName(n) self.name = n end
         function c:GetParentCategory() return self.parent end
         function c:GetSubcategories() return self.subcategories end
+        -- SettingsCategoryMixin's other methods (wow-ui-source Blizzard_Settings_Shared/Blizzard_Category.lua, Forever 1.60.1 and
+        -- Era 1.15.9; #410): an addon calls category:SetExpanded(true) and the like on the category it registered.
+        c.order = c.ID
+        function c:GetOrder() return self.order end
+        function c:SetOrder(o) self.order = o end
+        function c:SetParentCategory(p) self.parent = p end
+        function c:HasParentCategory() return self:GetParentCategory() ~= nil end
+        function c:HasSubcategories() return #self.subcategories > 0 end
+        function c:GetQualifiedName() -- SETTINGS_SUBCATEGORY_FMT is not in the source checkouts: the format is chosen
+            local p = self:GetParentCategory()
+            if p then return (_G.SETTINGS_SUBCATEGORY_FMT or "%s > %s"):format(self:GetName(), p:GetName()) end
+            return self:GetName()
+        end
+        function c:SetCategorySet(s) self.categorySet = s end
+        function c:GetCategorySet()
+            if self.categorySet then return self.categorySet end
+            local p = self:GetParentCategory()
+            if p then return p:GetCategorySet() end
+        end
+        function c:CreateSubcategory(n) return (category(n, nil, self)) end
+        function c:SetCategoryTutorialInfo(tooltip, callback) self.tutorial = { tooltip = tooltip, callback = callback } end
+        function c:GetCategoryTutorialInfo() return self.tutorial end
+        function c:SetExpanded(e) self.expanded = e end
+        function c:IsExpanded() return self.expanded end
+        function c:ShouldSortAlphabetically() return self.shouldSortAlphabetically end
+        function c:SetShouldSortAlphabetically(s) self.shouldSortAlphabetically = s end
         if parent then table.insert(parent.subcategories, c) end
         categories[#categories + 1] = c
         return c, anyObject({ frame = frame })
@@ -443,6 +487,129 @@ return function(env)
         d.GetSpellCooldown = ready
         d.GetItemCooldown = function(i) if i ~= nil then return 0, 0, 1 end end
         d.GetActionCooldown = ready
+
+        -- === Documented functions that answer nilable values or tables (feat/l9-docobj). All unmeasured, chosen: an idle character
+        -- standing in a city with no target, no group, no nameplates, no cast and nothing on cooldown. nil is the documented answer
+        -- when the thing is absent (the wiki pages of each function say so); each is an explicit function so the coverage report
+        -- counts it as answered.
+        local function nothing() end
+        local function empty() return {} end
+        -- The player's health and power are full (UnitHealth above); a percent is 0 to 100 and an absent unit has none.
+        d.UnitHealthPercent = function(u) if isPlayer(u) then return 100 end; return 0 end
+        d.UnitPowerPercent = function(u) if isPlayer(u) then return 100 end; return 0 end
+        -- UnitReaction(unit, otherUnit): 5 is friendly (wiki: API UnitReaction); a unit that does not exist has no reaction.
+        d.UnitReaction = function(a, b) if isPlayer(a) and isPlayer(b) then return 5 end end
+        d.UnitRealmRelationship = function(u) if isPlayer(u) then return 1 end end -- 1 is the same realm
+        d.UnitTokenFromGUID = function(g) if g ~= nil and g == guid then return "player" end end
+        d.UnitGetIncomingHeals = function(u) if isPlayer(u) then return 0 end end
+        for _, name in ipairs({ "UnitThreatSituation", "UnitThreatPercentageOfLead", "UnitCastingDuration", "UnitChannelDuration",
+            "UnitEmpoweredChannelDuration", "UnitEmpoweredStagePercentages", "UnitPhaseReason", "UnitPvpClassification", "UnitBattlePetLevel",
+            "GetRaidTargetIndex", "GetUnitChargedPowerPoints", "GetUnitPowerBarInfoByID", "GetXPExhaustion" }) do d[name] = nothing end
+        d.GetPlayerFacing = function() return 0 end -- facing north
+        d.GetMirrorTimerProgress = function() return 0 end
+
+        -- A class colour from RAID_CLASS_COLORS (wiki: API C_ClassColor.GetClassColor): a ColorMixin, nil for an unknown class.
+        d["C_ClassColor.GetClassColor"] = function(file)
+            local c = type(file) == "string" and type(rawget(_G, "RAID_CLASS_COLORS")) == "table" and _G.RAID_CLASS_COLORS[file]
+            if type(c) == "table" and type(_G.CreateColor) == "function" then return _G.CreateColor(c.r, c.g, c.b, c.a) end
+        end
+        -- C_CreatureInfo.GetClassInfo(classID): ClassInfo { className, classFile, classID } from GetClassInfo, nil for an unknown id.
+        d["C_CreatureInfo.GetClassInfo"] = function(id)
+            if type(_G.GetClassInfo) ~= "function" then return nil end
+            local name, file, cid = _G.GetClassInfo(id)
+            if name then return { className = name, classFile = file, classID = cid } end
+        end
+
+        -- No target, no nameplates, no open dialog, no talents tree loaded, no auras by id.
+        for _, name in ipairs({ "C_NamePlate.GetNamePlateForUnit", "C_Spell.IsSpellInRange", "C_Item.IsItemInRange", "C_Spell.GetSpellCharges",
+            "C_Spell.GetSpellChargeDuration", "C_Spell.GetSpellLossOfControlCooldownInfo", "C_Item.GetItemIconByID", "C_Item.GetItemNameByID",
+            "C_Item.GetItemQualityByID", "C_Item.GetCurrentItemLevel", "C_Item.GetItemFamily", "C_UnitAuras.GetPlayerAuraBySpellID",
+            "C_UnitAuras.GetAuraDataByAuraInstanceID", "C_UnitAuras.GetAuraDataBySpellName", "C_UnitAuras.GetUnitAuraBySpellID",
+            "C_Traits.GetConfigInfo", "C_Traits.GetNodeInfo", "C_Traits.GetEntryInfo", "C_Traits.GetDefinitionInfo", "C_Traits.GetTreeNodes",
+            "C_Traits.GetGroupDisplayInfoByTreeID", "C_Traits.GetGroupCurrencyInfo", "C_ClassTalents.GetActiveConfigID",
+            "C_SpecializationInfo.GetTalentInfo", "C_QuestLog.GetLogIndexForQuestID", "C_QuestLog.GetTitleForQuestID",
+            "C_ChallengeMode.GetActiveChallengeMapID", "C_AzeriteItem.FindActiveAzeriteItem", "C_Map.GetMapGroupMembersInfo",
+            "C_Reputation.GetWatchedFactionData", "C_Reputation.GetFactionDataByID", "C_BattleNet.GetGameAccountInfoByID",
+            "C_BattleNet.GetAccountInfoByID", "C_GossipInfo.GetFriendshipReputation", "C_EncounterJournal.GetSectionInfo",
+            "C_LFGList.GetSearchResultInfo", "C_LFGList.GetActivityInfoTable", "C_XMLUtil.GetTemplateInfo", "C_TooltipInfo.GetHyperlink",
+            "C_TooltipInfo.GetUnit" }) do d[name] = nothing end
+        -- Lists: nothing to list (nameplates, gossip, equipment sets, chat bubbles, spell costs, pvp talents, quest objectives).
+        for _, name in ipairs({ "C_NamePlate.GetNamePlates", "C_GossipInfo.GetOptions", "C_GossipInfo.GetAvailableQuests",
+            "C_GossipInfo.GetActiveQuests", "C_EquipmentSet.GetEquipmentSetIDs", "C_ChatBubbles.GetAllChatBubbles", "C_Spell.GetSpellPowerCost",
+            "C_SpecializationInfo.GetAllSelectedPvpTalentIDs", "C_QuestLog.GetQuestObjectives" }) do d[name] = empty end
+        d["C_IncomingSummon.IncomingSummonStatus"] = function() return 0 end -- SummonStatus.None
+        d["C_EditMode.GetLayouts"] = function() return { layouts = {}, activeLayout = 1 } end
+        -- CurrencyInfo (wiki: API C_CurrencyInfo.GetCurrencyInfo): a currency the character never earned: zero of it.
+        d["C_CurrencyInfo.GetCurrencyInfo"] = function(id)
+            if type(id) ~= "number" then return nil end
+            return { name = "Currency " .. id, description = "", isHeader = false, isHeaderExpanded = false, isTypeUnused = false,
+                isShowInBackpack = false, quantity = 0, trackedQuantity = 0, iconFileID = 0, maxQuantity = 0, canEarnPerWeek = false,
+                quantityEarnedThisWeek = 0, isTradeable = false, quality = 1, maxWeeklyQuantity = 0, totalEarned = 0, discovered = false,
+                useTotalEarnedForMaxQty = false }
+        end
+        -- The bool picks one of two colour values (wiki: API C_CurveUtil.EvaluateColorValueFromBoolean).
+        d["C_CurveUtil.EvaluateColorValueFromBoolean"] = function(b, ifTrue, ifFalse) if b then return ifTrue end; return ifFalse end
+
+        -- More idle answers from the same report (feat/l9-docobj). Nothing is open, tracked, queued or selected: a lookup of one thing
+        -- answers nil, a list is empty, and a plain yes-or-no is no. The encounter, damage meter, scenario, widget, club and
+        -- collection systems have no data on an idle character.
+        for _, name in ipairs({
+            "C_CreatureInfo.GetRaceInfo", "C_Secrets.GetSpellAuraSecrecy", "C_EncounterTimeline.GetEventTimeRemaining",
+            "C_EncounterTimeline.GetEventState", "C_EncounterTimeline.GetEventInfo",
+            "C_ChallengeMode.GetSpecificDungeonOverallScoreRarityColor", "C_BattleNet.GetGameAccountInfoByGUID",
+            "C_PartyInfo.GetLootMethod", "C_FriendList.GetFriendInfo", "C_AssistedCombat.GetNextCastSpell", "GetUnitPowerBarInfo",
+            "C_UnitAuras.GetAuraDuration", "C_Traits.GetTreeInfo", "C_Reputation.GetGuildFactionData", "C_Item.GetItemLink",
+            "C_Item.GetItemIcon", "C_EncounterTimeline.GetViewType", "C_CooldownViewer.GetCooldownViewerCooldownInfo",
+            "GetSpecializationSystem", "C_UIWidgetManager.GetScenarioHeaderDelvesWidgetVisualizationInfo",
+            "C_UIWidgetManager.GetIconAndTextWidgetVisualizationInfo", "C_Spell.GetSpellLossOfControlCooldownDuration",
+            "C_Secrets.GetSpellCooldownSecrecy", "C_ScenarioInfo.GetScenarioInfo", "C_RestrictedActions.GetAddOnRestrictionState",
+            "C_Item.GetItemGUID", "C_Housing.GetTrackedHouseGuid", "C_EncounterJournal.GetSectionIconFlags",
+            "C_DeathInfo.GetCorpseMapPosition", "C_DamageMeter.GetCombatSessionFromType", "C_DamageMeter.GetCombatSessionFromID",
+            "C_AssistedCombat.GetActionSpell", "C_AreaPoiInfo.GetAreaPOIInfo", "C_ActionBar.FindAssistedCombatActionButtons",
+            "C_UnitAuras.GetAuraDispelTypeColor", "C_PlayerInfo.GetPlayerMythicPlusRatingSummary",
+            "C_ClassTalents.GetLastSelectedSavedConfigID", "C_ChallengeMode.GetDungeonScoreRarityColor", "C_Texture.GetAtlasElements",
+            "C_SpellBook.FindBaseSpellByID", "C_EditMode.GetAccountSettings", "GetUnitPowerBarStringsByID",
+            "C_UnitAuras.GetCooldownAuraBySpellID", "C_Traits.GetTreeHash", "C_Item.GetItemSpecInfo", "C_Item.GetItemQuality",
+            "C_Item.GetItemName", "C_Item.GetItemMaxStackSizeByID", "C_Item.GetItemMaxStackSize", "C_Item.GetItemInventoryTypeByID",
+            "C_Item.GetItemInventoryType", "C_Item.GetCurrentItemTransmogInfo", "C_Item.GetBaseItemTransmogInfo",
+            "C_Item.GetAppliedItemTransmogInfo", "C_EncounterTimeline.GetTrackType", "C_EncounterTimeline.GetTrackMaxEventDuration",
+            "C_EncounterTimeline.GetTrackInfo", "C_EncounterTimeline.GetEventTrack", "C_EncounterTimeline.GetEventTimer",
+            "C_EncounterTimeline.GetEventTimeElapsed", "C_EncounterTimeline.GetEventHighlightTime", "C_EncounterTimeline.GetCurrentTime",
+            "C_EncounterEvents.GetEventSound", "C_EncounterEvents.GetEventInfo", "C_EncounterEvents.GetEventColor",
+            "C_CooldownViewer.GetCooldownViewerCategorySet", "C_ChallengeMode.GetMapScoreInfo",
+            "C_ChallengeMode.GetChallengeCompletionInfo", "C_QuestLog.GetQuestWatchType", "C_QuestLog.GetQuestTagInfo",
+            "C_PlayerInfo.GetContentDifficultyQuestForPlayer", "C_PlayerInfo.GetContentDifficultyCreatureForPlayer",
+            "C_Item.GetItemLinkByGUID", "C_Item.GetItemIDByGUID", "C_InputInterfaceStyle.GetCurrentStyle", "secretwrap", "UnitCreatureID",
+            "UnitBattlePetType", "GetUnitPowerBarStrings", "C_VoiceChat.GetMemberName",
+            "C_UIWidgetManager.GetTextWithSubtextWidgetVisualizationInfo", "C_UIWidgetManager.GetTextWithStateWidgetVisualizationInfo",
+            "C_UIWidgetManager.GetStatusBarWidgetVisualizationInfo", "C_UIWidgetManager.GetDoubleStatusBarWidgetVisualizationInfo",
+            "C_UIWidgetManager.GetDoubleStateIconRowVisualizationInfo", "C_TransmogCollection.GetSourceInfo",
+            "C_Traits.GetTreeCurrencyInfo", "C_TradeSkillUI.GetItemReagentQualityInfo", "C_SpellBook.FindSpellOverrideByID",
+            "C_ScenarioInfo.GetScenarioStepInfo", "C_MythicPlus.GetSeasonBestForMap", "C_MountJournal.GetMountFromSpell",
+            "C_LFGInfo.GetDungeonInfo", "C_GossipInfo.GetFriendshipReputationRanks", "C_GamePad.GetDeviceMappedState",
+            "C_EncounterTimeline.GetEventColor", "C_DamageMeter.GetSessionDurationSeconds", "C_DamageMeter.GetCombatSessionSourceFromType",
+            "C_DamageMeter.GetCombatSessionSourceFromID", "C_CurrencyInfo.GetCurrencyInfoFromLink", "C_CurrencyInfo.GetBasicCurrencyInfo",
+            "C_CreatureInfo.GetCreatureID", "C_CreatureInfo.GetCreatureFamilyInfo", "C_ClubFinder.GetPlayerClubApplicationStatus",
+            "C_Club.GetInfoFromLastCommunityChatLine", "C_BattleNet.GetAccountInfoByGUID",
+            "C_AzeriteEssence.GetEssenceInfo", "C_AreaPoiInfo.GetAreaPOIForMap", "PlayerGetTimerunningSeasonID", "GetResSicknessDuration",
+            "C_VoiceChat.GetMemberGUID", "C_UnitAuras.GetAuraBaseDuration", "C_SuperTrack.GetSuperTrackedQuestID",
+            "C_Soulbinds.GetSoulbindData", "C_PvP.GetMatchPVPStatColumns",
+        }) do d[name] = nothing end
+        for _, name in ipairs({
+            "C_EncounterTimeline.GetEventList", "C_ChallengeMode.GetMapTable", "C_MapExplorationInfo.GetExploredMapTextures",
+            "C_Map.GetMapArtLayers", "C_MountJournal.GetMountIDs", "C_UnitAuras.GetUnitAuras", "C_QuestLog.GetAllCompletedQuestIDs",
+            "C_Item.GetItemStats", "C_ClassTalents.GetConfigIDsBySpecID", "C_EquipmentSet.GetItemLocations", "C_TaskQuest.GetQuestsOnMap",
+            "C_EncounterTimeline.GetTrackList", "C_EncounterTimeline.GetSortedEventList", "C_EncounterEvents.GetEventList",
+            "C_ChallengeMode.GetGuildLeaders", "C_PetInfo.GetPetFoodTypes", "C_ContentTracking.GetTrackedIDs",
+            "C_Engraving.GetRunesForCategory", "C_Engraving.GetRuneCategories", "GetNetIpTypes", "C_VoiceChat.GetTtsVoices",
+            "C_Traits.GetConfigsByType", "C_TaxiMap.GetAllTaxiNodes", "C_System.GetFrameStack", "C_QuestInfoSystem.GetQuestRewardSpells",
+            "C_MythicPlus.GetRunHistory", "C_MythicPlus.GetCurrentAffixes", "C_MountJournal.GetCollectedDragonridingMounts",
+            "C_MapExplorationInfo.GetExploredAreaIDsAtPosition", "C_DeathRecap.GetRecapEvents", "C_DamageMeter.GetAvailableCombatSessions",
+            "C_Club.GetSubscribedClubs", "C_AzeriteEssence.GetMilestones", "C_AzeriteEssence.GetEssences",
+            "C_AssistedCombat.GetRotationSpells",
+        }) do d[name] = empty end
+        for _, name in ipairs({ "IsKeyDown", "C_Item.IsCosmeticItem", "C_PlayerInfo.IsConnected", "C_QuestLog.ReadyForTurnIn", "UnitIsBattlePet" }) do d[name] = function() return false end end
+        d["C_CurveUtil.EvaluateColorFromBoolean"] = function(b, ifTrue, ifFalse) if b then return ifTrue end; return ifFalse end
         -- The table form (wiki: API C_Spell.GetSpellCooldown, SpellCooldownInfo).
         d["C_Spell.GetSpellCooldown"] = function(id)
             if id ~= nil then return { startTime = 0, duration = 0, isEnabled = true, modRate = 1 } end
@@ -564,6 +731,29 @@ return function(env)
 
         -- No guild (wiki: API GetGuildInfo: nil when the unit is in no guild).
         d.GetGuildInfo = function() return nil end
+
+        -- The undocumented globals with a chosen answer (feat/l9-undoc; tools/clients/undocumented-returns.json has the wiki
+        -- signatures). Each is (unmeasured, chosen) where it says so.
+        -- A naked character (unmeasured, chosen): no item in any slot (wiki: API GetInventoryItemLink, GetInventoryItemID,
+        -- GetInventoryItemTexture: nil when the slot is empty), no gold (wiki: API GetMoney: copper), no auras (wiki: API UnitAura:
+        -- nil when no aura is at the index), no quests (wiki: API GetNumQuestLogEntries: numEntries, numQuests), not shapeshifted
+        -- (wiki: API GetShapeshiftForm: 0 when in no form; GetNumShapeshiftForms: 0 without forms).
+        d.GetMoney = function() return 0 end
+        d.GetInventoryItemLink = function() return nil end
+        d.GetInventoryItemID = function() return nil end
+        d.GetInventoryItemTexture = function() return nil end
+        d.UnitAura = function() return nil end
+        d.GetNumQuestLogEntries = function() return 0, 0 end
+        d.GetShapeshiftForm = function() return 0 end
+        d.GetNumShapeshiftForms = function() return 0 end
+        -- A unit that is not a boss or elite (wiki: API UnitClassification: "normal" among worldboss, elite, rare, ...).
+        d.UnitClassification = function(u) if isPlayer(u) then return "normal" end end
+        -- The payload of the last COMBAT_LOG_EVENT_UNFILTERED a test fired (wiki: API CombatLogGetCurrentEventInfo, which the client
+        -- fires the event without arguments for); nothing before one is fired.
+        d.CombatLogGetCurrentEventInfo = function()
+            local p = env.combatLog and env.combatLog()
+            if p then return unpack(p, 1, p.n) end
+        end
     end
 
     return d

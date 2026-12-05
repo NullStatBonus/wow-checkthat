@@ -33,6 +33,12 @@ local HAND = {
     GetContainerNumFreeSlots = function(bag) return bag == 0 and 16 or 0, 0 end,
     -- No skill lines: an undocumented count on Era (#396). Unmeasured, chosen.
     GetNumSkillLines = function() return 0 end,
+    -- One talent spec group, as a character that has not bought dual spec (LibDualSpec compares the count). Wiki: API GetNumSpecGroups,
+    -- API GetActiveSpecGroup. Unmeasured, chosen (#407). Only where the client has the name.
+    GetNumSpecGroups = function() return 1 end,
+    GetActiveSpecGroup = function() return 1 end,
+    ["C_SpecializationInfo.GetNumSpecGroups"] = function() return 1 end,
+    ["C_SpecializationInfo.GetActiveSpecGroup"] = function() return 1 end,
     -- A table of class tokens to localized names, from the census strings (LOCALIZED_CLASS_NAMES_MALE or _FEMALE); nil without them.
     LocalizedClassList = function(female)
         local names = rawget(_G, female and "LOCALIZED_CLASS_NAMES_FEMALE" or "LOCALIZED_CLASS_NAMES_MALE")
@@ -49,10 +55,15 @@ local HAND = {
 local function looksUp(spec)
     for _, a in ipairs(spec or {}) do
         local name = tostring(a[1]):lower()
-        if a[2] == "luaIndex" or name:sub(-5) == "index" or name == "slot" or name == "line" then return true end
+        -- An optional index (nilable: UnitPowerType(unit [, index])) does not make the call a lookup.
+        if a[3] ~= true and (a[2] == "luaIndex" or name:sub(-5) == "index" or name == "slot" or name == "line") then return true end
     end
     return false
 end
+
+-- A table return the documentation gives an InnerType and does not mark Nilable is a list the game always answers, empty when there
+-- is nothing (wiki: API C_PartyInfo.GetAvailableLootMethods; the "arrays" key of function-returns.json lists them, #407).
+local ARRAY = {}
 
 local function put(path, fn)
     local ns, member = path:match("^([^.]+)%.(.+)$")
@@ -66,7 +77,10 @@ local function put(path, fn)
     return true
 end
 
-return function(st, returns, args)
+-- voids, when given, is { path = true } for an undocumented function (tools/clients/undocumented-returns.json) whose idle answer is nothing:
+-- the wiki lists no return, or every return can be nil and the function takes no index or id. It is installed as a function that
+-- answers nothing, so the call counts as answered (defaulted).
+return function(st, returns, args, arrays, voids)
     local installed = {}
     local function current(path)
         local ns, member = path:match("^([^.]+)%.(.+)$")
@@ -82,7 +96,13 @@ return function(st, returns, args)
         return function(...)
             local on = st.onDefault
             if on then on(path, ...) end
-            return unpack(values, 1, n)
+            local out = {}
+            for i = 1, n do
+                local v = values[i]
+                if v == ARRAY then v = {} end -- a fresh list each call: an addon may add to it
+                out[i] = v
+            end
+            return unpack(out, 1, n)
         end
     end
     -- The hand answers first: a typed default then finds the name answered.
@@ -96,16 +116,31 @@ return function(st, returns, args)
             installed[#installed + 1] = path
         end
     end
+    -- What the idle character answers with nothing on purpose (#394 reports these apart): a lookup by index into its lists, which
+    -- are empty (their counts answer 0), and a documented function that returns nothing.
+    local nothing = {}
+    for path, spec in pairs(returns or {}) do
+        if stub(path) and (looksUp(args and args[path]) or #spec == 0) then
+            if put(path, answer(path, {}, 0)) then installed[#installed + 1] = path; nothing[path] = true end
+        end
+    end
     for path, spec in pairs(returns or {}) do
         if stub(path) and not looksUp(args and args[path]) then
             local values, any = {}, false
+            local isArray = {}
+            for _, i in ipairs(arrays and arrays[path] or {}) do isArray[i] = true end
             for i, r in ipairs(spec) do
                 values[i] = typed(r[1], r[2], r[3])
+                if isArray[i] and not r[2] then values[i] = ARRAY end
                 if values[i] ~= nil then any = true end
             end
-            if any and put(path, answer(path, values, #spec)) then installed[#installed + 1] = path end
+            local void = not any and voids and voids[path]
+            if (any or void) and put(path, answer(path, values, void and 0 or #spec)) then
+                installed[#installed + 1] = path
+                if void then nothing[path] = true end
+            end
         end
     end
     table.sort(installed)
-    return installed
+    return installed, nothing
 end

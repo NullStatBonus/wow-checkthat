@@ -13,7 +13,7 @@ local addons = { { name = "CoverageProbe", fields = { title = "CoverageProbe", v
 local st = H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, taint = true, addons = addons,
     clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
 local from = st.installedFrom or {}
-local SOURCE_CLASS = { ["fake_defaults.lua"] = "defaulted", ["fake_blizzard.lua"] = "modeled", ["fake_encoding.lua"] = "modeled", ["fake_typed.lua"] = "defaulted",
+local SOURCE_CLASS = { ["fake_defaults.lua"] = "defaulted", ["fake_blizzard.lua"] = "modeled", ["fake_encoding.lua"] = "modeled", ["fake_typed.lua"] = "defaulted", ["fake_typed.lua (nothing)"] = "defaulted",
     census = "measured" }
 local function recorded()
     local f = io.open("tools/recordings/" .. client .. ".json", "r")
@@ -56,6 +56,11 @@ function classify.api(name) if rawget(_G, name) == nil then return "missing", ""
 function classify.cApi(name)
     if lookup(name) == nil then return "missing", "" end
     return fnClass(name)
+end
+-- A hooksecurefunc target needs the global function to exist; what it answers does not matter to the hook.
+function classify.hooks(name)
+    if type(rawget(_G, name)) == "function" then return "modeled", "exists for hooksecurefunc" end
+    return "missing", ""
 end
 function classify.widgetMethods(name) return H.memberClass(st.frames, name), "widget" end
 function classify.frames(name)

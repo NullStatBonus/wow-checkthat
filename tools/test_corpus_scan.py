@@ -56,6 +56,11 @@ class ScanTest(unittest.TestCase):
         self.assertEqual(f["enums"], {"PowerType"})
         self.assertIn("format positional %n$", f["lua"])
 
+    def test_a_hooked_global_is_a_hook_not_a_call(self):
+        f = self.scan('hooksecurefunc("GetItemInfo", function() end)')
+        self.assertEqual(f["hooks"], {"GetItemInfo"})
+        self.assertNotIn("api", f)
+
     def test_own_locals_params_and_loop_names_are_not_game_names(self):
         f = self.scan("local max = math.max\nlocal function g(UnitName) return UnitName end\nfor GetItemInfo in x do end")
         self.assertNotIn("api", f)
