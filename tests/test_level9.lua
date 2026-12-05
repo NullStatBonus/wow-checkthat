@@ -193,4 +193,184 @@ test("#391: templates.json keeps its level 8 set: a new entry carries since 9", 
     T.eq(old, 521)
 end)
 
+-- === #386, #392 and the Blizzard tables (branch feat/l9-blizzard-state) ===
+local BOTH = { { "era", ERA }, { "forever", FOREVER } }
+local function both(name, fn, expect, old)
+    test(name, function()
+        for _, c in ipairs(BOTH) do
+            T.eq((ok(9, fn, c[2])), expect, c[1])
+            if old ~= nil then T.eq((ok(8, fn, c[2])), old, c[1] .. " at level 8") end
+        end
+    end)
+end
+
+-- #386: Blizzard_MapCanvas (MapCanvasMixin:AddDataProvider, RemoveDataProvider, AcquirePin; MapCanvas_DataProviderBase.lua)
+local function providers()
+    local p = CreateFromMixins(MapCanvasDataProviderMixin)
+    p.refreshed = 0
+    function p:RefreshAllData() self.refreshed = self.refreshed + 1 end
+    local before = p:GetMap()
+    WorldMapFrame:AddDataProvider(p)
+    local added = p:GetMap() == WorldMapFrame
+    p:RegisterEvent("PLAYER_ENTERING_WORLD")
+    local count = WorldMapFrame.dataProviderEventsCount.PLAYER_ENTERING_WORLD
+    WorldMapFrame:SetMapID(1453)
+    local mapId, refreshed = WorldMapFrame:GetMapID(), p.refreshed
+    WorldMapFrame:RemoveDataProvider(p)
+    return tostring(before), added, count, mapId, refreshed, tostring(p:GetMap()), p.registeredEvents == nil
+end
+both("level 9: WorldMapFrame:AddDataProvider gives the provider its map, and RemoveDataProvider takes it away", providers,
+    "returned [nil, true, 1, 1453, 1, nil, true]")
+test("level 8: AddDataProvider does not give the provider a map", function()
+    T.eq((ok(8, function()
+        local p = CreateFromMixins(MapCanvasDataProviderMixin)
+        WorldMapFrame:AddDataProvider(p)
+        return tostring((p:GetMap()))
+    end)), "returned [nil]")
+end)
+both("level 9: WorldMapFrame pins come from a pool by template, with the pin mixin's map and position", function()
+    local pins = {}
+    local pin = WorldMapFrame:AcquirePin("BackdropTemplate")
+    Mixin(pin, MapCanvasPinMixin)
+    pin:SetPosition(0.25, 0.5)
+    local x, y = pin:GetPosition()
+    local n1, owner = WorldMapFrame:GetNumActivePinsByTemplate("BackdropTemplate"), pin:GetMap() == WorldMapFrame
+    for p in WorldMapFrame:EnumeratePinsByTemplate("BackdropTemplate") do pins[#pins + 1] = p end
+    WorldMapFrame:RemoveAllPinsByTemplate("BackdropTemplate")
+    return n1, owner, x, y, #pins, WorldMapFrame:GetNumActivePinsByTemplate("BackdropTemplate"), tostring(pin.owningMap)
+end, "returned [1, true, 0.25, 0.5, 1, 0, nil]")
+
+-- #392: wiki ScriptObject CurveObject / ColorCurveObject
+both("level 9: C_CurveUtil.CreateCurve answers a curve that evaluates its points", function()
+    local c = C_CurveUtil.CreateCurve()
+    c:AddPoint(1, 10); c:AddPoint(0, 0)
+    local mid, below, above = c:Evaluate(0.5), c:Evaluate(-1), c:Evaluate(2)
+    local count, pt = c:GetPointCount(), c:GetPoint(1)
+    local copy = c:Copy(); c:ClearPoints()
+    return mid, below, above, count, pt.x, copy:GetPointCount(), c:GetPointCount(), c:HasSecretValues(), c:GetType()
+end, "returned [5, 0, 10, 2, 1, 2, 0, false, 0]")
+both("level 9: C_CurveUtil.CreateColorCurve evaluates to a color", function()
+    local c = C_CurveUtil.CreateColorCurve()
+    c:AddPoint(0, CreateColor(1, 0, 0, 1)); c:AddPoint(1, CreateColor(0, 1, 0, 1))
+    local color = c:Evaluate(0.5)
+    local r, g, b, a = c:EvaluateUnpacked(1)
+    return color.r, color.g, r, g, b, a
+end, "returned [0.5, 0.5, 0, 1, 0, 1]")
+test("level 8: C_CurveUtil.CreateCurve answers nothing", function()
+    T.eq((ok(8, function() return select("#", C_CurveUtil.CreateCurve()) end)), "returned [0]")
+end)
+-- Blizzard_SharedXML/Shared/Scroll/ScrollBoxTreeView.lua, ScrollBoxView.lua, ScrollTemplates.xml
+both("level 9: a tree list view keeps its indent, padding and pan extent beside the linear one", function()
+    local v = CreateScrollBoxListTreeListView(12, 1, 2, 3, 4, 5)
+    local d = CreateScrollBoxListTreeListView()
+    v:SetPanExtent(20)
+    local lin = CreateScrollBoxLinearView(0, 1, 0, 0, 0)
+    lin:SetPanExtent(7)
+    return v:GetElementIndent(), v:GetPadding().bottom, v:GetPanExtent(), d:GetElementIndent(), lin:GetPanExtent(), CreateScrollBoxListLinearView():GetPanExtent()
+end, "returned [12, 2, 20, 10, 7, 0]")
+test("level 9: a tree list view and SetPanExtent exist only at level 9", function()
+    T.eq((ok(8, function() return select("#", CreateScrollBoxListTreeListView()), type(CreateScrollBoxListLinearView().SetPanExtent) end)),
+        "returned [0, nil]")
+end)
+both("level 9: ScrollingEditBoxTemplate makes the EditBox inside its ScrollBox", function()
+    local f = CreateFrame("Frame", nil, UIParent, "ScrollingEditBoxTemplate")
+    local box = f.ScrollBox and f.ScrollBox.EditBox
+    return box and box:GetObjectType(), box and box.scrollable, f.ScrollBox and f.ScrollBox.ScrollTarget ~= nil
+end, "returned [EditBox, true, true]", "returned [nil, nil, true]")
+
+-- Backdrop.lua
+both("level 9: BackdropTemplateMixin keeps the backdrop and its colors as Backdrop.lua answers them", function()
+    local f = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+    local none = f:GetBackdrop()
+    f:SetBackdropColor(0, 0, 0, 1)
+    local ignored = f:GetBackdropColor()
+    local info = { bgFile = "bg", edgeSize = 8, insets = { left = 1 } }
+    f:SetBackdrop(info)
+    local r, g, b, a = f:GetBackdropColor()
+    f:SetBackdropColor(0.1, 0.2, 0.3, 0.4)
+    f:SetBackdropBorderColor(0.5, 0.6, 0.7)
+    local got = f:GetBackdrop()
+    local c1, c2, c3, c4 = f:GetBackdropColor()
+    local _, _, _, ba = f:GetBackdropBorderColor()
+    local same = f:HasBackdropInfo(info)
+    f:SetBackdrop(nil)
+    return tostring(none), tostring(ignored), r, a, c1, c4, ba, got.edgeFile == "" and got.edgeSize == 8 and got.insets.left == 1 and got.insets.top == 0 and got.tileEdge, same, tostring(f:GetBackdrop())
+end, "returned [nil, nil, 1, 1, 0.1, 0.4, 1, true, true, nil]")
+
+-- MenuUtil.lua, Menu.lua
+both("level 9: MenuUtil.CreateContextMenu builds a description that records its elements", function()
+    local owner = CreateFrame("Frame")
+    local sel = false
+    local menu = MenuUtil.CreateContextMenu(owner, function(o, root)
+        root:CreateTitle("Title")
+        local b = root:CreateButton("Do it", function() end, "data")
+        b:CreateButton("Sub")
+        root:CreateDivider()
+        root:CreateCheckbox("Check", function() return true end, function() sel = true end)
+        root:CreateRadio("Radio", function() return false end, function() end)
+    end)
+    local texts, n = {}, 0
+    MenuUtil.TraverseMenu(menu.description, function(d) n = n + 1; texts[#texts + 1] = tostring(MenuUtil.GetElementText(d)) end)
+    return menu.owner == owner, n, table.concat(texts, ","), #MenuUtil.GetSelections(menu.description)
+end, "returned [true, 6, Title,Do it,Sub,nil,Check,Radio, 1]")
+both("level 9: Menu.ModifyMenu callbacks run when a tagged menu is populated", function()
+    local seen
+    Menu.ModifyMenu("MENU_TEST", function(owner, description) seen = description:CreateButton("Added") end)
+    local root = MenuUtil.CreateRootMenuDescription()
+    root.tag = "MENU_TEST"
+    Menu.PopulateDescription(function(o, d) d:CreateButton("First") end, nil, root)
+    local _, second = root:EnumerateElementDescriptions()
+    return #root.elements, seen == root.elements[2], MenuUtil.GetElementText(root.elements[1]), (root:SetTag("x"))
+end, "returned [2, true, First, nil]")
+
+-- AnchorUtil.lua
+both("level 9: AnchorUtil anchors and grid layouts place frames as AnchorUtil.lua does", function()
+    local a = CreateAnchor("TOPLEFT", UIParent, nil, 5, 6)
+    local p1, rel, p2, x, y = a:Get()
+    local frames = {}
+    for i = 1, 3 do -- plain tables: the fake frames keep no anchors
+        local f = {}
+        function f:ClearAllPoints() self.pts = {} end
+        function f:SetPoint(...) self.pts[#self.pts + 1] = { ... } end
+        function f:GetPoint(n) return unpack(self.pts[n]) end
+        function f:GetWidth() return 10 end
+        function f:GetHeight() return 10 end
+        frames[i] = f
+    end
+    local layout = AnchorUtil.CreateGridLayout(GridLayoutMixin.Direction.TopLeftToBottomRight, 2, 1, 1)
+    AnchorUtil.GridLayout(frames, a, layout)
+    local pt, _, _, px, py = frames[2]:GetPoint(1)
+    local pt3, _, _, px3, py3 = frames[3]:GetPoint(1)
+    local copy = AnchorUtil.CreateAnchorFromPoint(frames[2], 1)
+    return p1, rel == UIParent, p2, x, y, pt, px, py, px3, py3, copy.x
+end, "returned [TOPLEFT, true, TOPLEFT, 5, 6, TOPLEFT, 16, 6, 5, -5, 16]")
+
+-- Spell.lua
+both("level 9: Spell:CreateFromSpellID gives the harvested name and calls back at once", function()
+    local spell = Spell:CreateFromSpellID(133)
+    local called, name = false, nil
+    spell:ContinueOnSpellLoad(function() called = true; name = spell:GetSpellName() end)
+    local empty = Spell:CreateFromSpellID(999999999)
+    local err = select(2, pcall(empty.ContinueOnSpellLoad, empty, function() end))
+    return spell:GetSpellID(), called, name, spell:IsSpellEmpty(), empty:IsSpellEmpty(), tostring(err):find("Usage: NonEmptySpell") ~= nil
+end, "returned [133, true, Fireball, false, true, true]")
+test("level 8: Spell:CreateFromSpellID answers nothing", function()
+    T.eq((ok(8, function() return select("#", Spell:CreateFromSpellID(133)) end)), "returned [0]")
+end)
+-- PanelTemplates (SharedUIPanelTemplates.lua) hides a tab's tooltip when GameTooltip:IsOwned(tab)
+both("level 9: GameTooltip:IsOwned is true for the owner until the tooltip hides", function()
+    local a, b = CreateFrame("Frame"), CreateFrame("Frame")
+    local before = GameTooltip:IsOwned(a)
+    GameTooltip:SetOwner(a, "ANCHOR_RIGHT")
+    local owned, other, none = GameTooltip:IsOwned(a), GameTooltip:IsOwned(b), GameTooltip:IsOwned()
+    GameTooltip:SetText("x")
+    local shown = GameTooltip:IsOwned(a)
+    GameTooltip:Hide()
+    return before, owned, other, none, shown, GameTooltip:IsOwned(a)
+end, "returned [false, true, false, false, true, false]")
+test("level 8: GameTooltip:IsOwned keeps its old answer, a stub widget", function()
+    T.eq((ok(8, function() local f = CreateFrame("Frame"); GameTooltip:SetOwner(f); return type(GameTooltip:IsOwned(f)) end)), "returned [table]")
+end)
+-- === end of #386, #392 and the Blizzard tables ===
+
 finish()
