@@ -811,9 +811,12 @@ local function sharedMeta(frames, kind, census)
             -- A census frame of a measured kind has no method of another widget type (FriendsTooltip is a plain Frame made from
             -- TooltipBackdropTemplate, Blizzard_FriendsFrame/*/FriendsFrame.xml: no NumLines): nil, not a stub.
             if census and allowed and frames.widgetMethod(k) then return nil end
+            -- A guessed child frame has no child of its own name: frame.NineSlice:FadeRegions walks frame.NineSlice.NineSlice... for
+            -- ever otherwise (EllesmereUIBlizzardSkin WindowEngine FadeRegions); a NineSlice frame has no NineSlice (#410).
             if frames.keyFrame(k) then
+                if H.guessedKeys[self] == k then return nil end
                 local c = stubFrame(frames, nil, nil, nil, self)
-                H.guessedKeys[c] = true
+                H.guessedKeys[c] = k
                 rawset(self, k, c)
                 return c
             end

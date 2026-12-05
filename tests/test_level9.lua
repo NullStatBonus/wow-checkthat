@@ -739,6 +739,7 @@ end)
 test("level 9: a loop over the answered idle functions ends (docobj)", function()
     T.eq(ok(9, function() return IsKeyDown and IsKeyDown("A"), C_PlayerInfo.IsConnected and C_PlayerInfo.IsConnected("x") end, FOREVER),
         "returned [false, false]")
+end)
 -- ===== fix/l9-405: XML and region engine semantics (#405) =====
 local X405 = FX .. "L9Xml405/L9Xml405_Vanilla.toc"
 
@@ -829,6 +830,13 @@ test("fix/l9-410: a registered settings category has SettingsCategoryMixin's met
     end
     T.eq(ok(9, f, FOREVER), "returned [true, true, true, true, true, true, true]")
     T.eq(ok(9, f, ERA), "returned [true, true, true, true, true, true, true]")
+end)
+test("fix/l9-410 level 9: a walk down a same-named key ends (frame.NineSlice.NineSlice)", function()
+    T.eq(ok(9, function()
+        local f, n = FriendsTooltip, 0
+        while f.NineSlice and n < 50 do f = f.NineSlice; n = n + 1 end
+        return n < 50
+    end, FOREVER), "returned [true]")
 end)
 -- === end of census frames of measured kind ===
 
