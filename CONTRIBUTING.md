@@ -2,7 +2,13 @@
 
 Thanks for helping. CheckThat tests World of Warcraft Classic Era and Forever addons in two ways: fast offline Lua tests in a fake client (`ct test`, `ct offline`), and an in-game addon (`/ct`) that walks a tester through test plans and records evidence for review.
 
-## Getting set up
+## Ways to help
+
+- **Report a bug.** Type `/ct debug on`, reproduce the issue, then type `/ct log`, copy the report (`Ctrl+A`, `Ctrl+C`), and attach it to a GitHub issue with your client (Classic Era or WoW Forever) and CheckThat version (`/ct version`).
+- **Translate.** Read [docs/localization.md](docs/localization.md).
+- **Fix or build something.** For anything bigger than a small fix, open an issue first so we agree on the approach.
+
+## Setup
 
 1. Install Python 3 and LuaJIT ([Set up the tools](docs/setup.md)). On Windows, LuaJIT installs with `scoop install luajit`; `make` still needs WSL or Git Bash.
 2. Set up and run the tests:
