@@ -756,6 +756,8 @@ local function sharedMeta(frames, kind, census)
     -- A key that is no method of the widget type reads nil, as in the game (level 7 answered any key with a stub method). A
     -- frame of no known type keeps answering any key. A level 8 model counts only where the census gives the type the method.
     local allowed = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower and frames.surface.widgetsByLower[kind:lower()]
+    -- Level 9 (#410): a type the census lists with no method at all (Minimap) is a type it did not measure.
+    if frames.l9 and allowed and next(allowed) == nil then allowed = nil end
     local index = setmetatable({}, { __index = function(t, k)
         if type(k) ~= "string" then return nil end
         local w9 = frames.l9 and frames.widgets9 and frames.widgets9[key] -- level 9 (feat/l9-helpers): DropdownButton:SetupMenu and its mixin
@@ -794,6 +796,9 @@ local function sharedMeta(frames, kind, census)
             local w9 = frames.widgets9 and frames.widgets9[key]
             if w9 and w9[k] then return index[k] end -- DropdownButton:SetupMenu
             if type(k) == "string" and not k:match("^%u") then return nil end
+            -- A census frame of a measured kind has no method of another widget type (FriendsTooltip is a plain Frame made from
+            -- TooltipBackdropTemplate, Blizzard_FriendsFrame/*/FriendsFrame.xml: no NumLines): nil, not a stub.
+            if census and allowed and frames.widgetMethod(k) then return nil end
             if frames.keyFrame(k) then
                 local c = stubFrame(frames, nil, nil, nil, self)
                 H.guessedKeys[c] = true
@@ -1553,13 +1558,16 @@ function H.stubClient(opts)
         -- no verb a method starts with.
         local VERB = "^(Set|Get|Is|Has|On|Update|Refresh|Init|Enable|Disable|Register|Unregister|Create|Add|Remove|Clear|Reset|Select|Toggle|Release|Acquire|Apply|Show|Hide|Open|Close)%u"
         local known
+        local function load()
+            if known then return end
+            known = {}
+            for _, set in pairs(surface and surface.widgets or {}) do for n in pairs(set) do known[n] = true end end
+            for n in pairs(UNIVERSAL8) do known[n] = true end
+        end
+        st.frames.widgetMethod = function(k) load(); return known[k] == true end
         st.frames.keyFrame = function(k)
             if type(k) ~= "string" or not k:match("^%u") then return false end
-            if not known then
-                known = {}
-                for _, set in pairs(surface and surface.widgets or {}) do for n in pairs(set) do known[n] = true end end
-                for n in pairs(UNIVERSAL8) do known[n] = true end
-            end
+            load()
             if known[k] then return false end
             for verb in VERB:match("%((.-)%)"):gmatch("[^|]+") do
                 if k:sub(1, #verb) == verb and k:sub(#verb + 1, #verb + 1):match("%u") then return false end

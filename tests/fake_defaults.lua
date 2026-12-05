@@ -367,6 +367,32 @@ return function(env)
         function c:SetName(n) self.name = n end
         function c:GetParentCategory() return self.parent end
         function c:GetSubcategories() return self.subcategories end
+        -- SettingsCategoryMixin's other methods (wow-ui-source Blizzard_Settings_Shared/Blizzard_Category.lua, Forever 1.60.1 and
+        -- Era 1.15.9; #410): an addon calls category:SetExpanded(true) and the like on the category it registered.
+        c.order = c.ID
+        function c:GetOrder() return self.order end
+        function c:SetOrder(o) self.order = o end
+        function c:SetParentCategory(p) self.parent = p end
+        function c:HasParentCategory() return self:GetParentCategory() ~= nil end
+        function c:HasSubcategories() return #self.subcategories > 0 end
+        function c:GetQualifiedName() -- SETTINGS_SUBCATEGORY_FMT is not in the source checkouts: the format is chosen
+            local p = self:GetParentCategory()
+            if p then return (_G.SETTINGS_SUBCATEGORY_FMT or "%s > %s"):format(self:GetName(), p:GetName()) end
+            return self:GetName()
+        end
+        function c:SetCategorySet(s) self.categorySet = s end
+        function c:GetCategorySet()
+            if self.categorySet then return self.categorySet end
+            local p = self:GetParentCategory()
+            if p then return p:GetCategorySet() end
+        end
+        function c:CreateSubcategory(n) return (category(n, nil, self)) end
+        function c:SetCategoryTutorialInfo(tooltip, callback) self.tutorial = { tooltip = tooltip, callback = callback } end
+        function c:GetCategoryTutorialInfo() return self.tutorial end
+        function c:SetExpanded(e) self.expanded = e end
+        function c:IsExpanded() return self.expanded end
+        function c:ShouldSortAlphabetically() return self.shouldSortAlphabetically end
+        function c:SetShouldSortAlphabetically(s) self.shouldSortAlphabetically = s end
         if parent then table.insert(parent.subcategories, c) end
         categories[#categories + 1] = c
         return c, anyObject({ frame = frame })
