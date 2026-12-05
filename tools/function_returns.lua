@@ -4,6 +4,9 @@
 --   { "format": 1, "source": {client: "<branch> <build>"}, "clients": { client: { "C_Container.GetContainerNumSlots": [ [type, nilable(, kind)], ... ] } } }
 -- An optional top-level key "args" (added without a new format number; readers that do not know it ignore it):
 --   "args": { client: { "C_Container.GetContainerItemInfo": [ [name, type, nilable], ... ] } }
+-- Another optional top-level key "arrays" (also added without a new format number): the 1-based indices of the table returns that
+-- the documentation gives an InnerType (a list the game always answers, empty or not) and does not mark Nilable:
+--   "arrays": { client: { "C_PartyInfo.GetAvailableLootMethods": [1] } }
 -- It lists the arguments, in order, of each function that has any; a function with none is not in it.
 -- A function with a namespace is keyed "Namespace.Name", a global one "Name". kind is only there when the type is not a plain value:
 -- "struct" for a table, a structure, a mixin or a callback, "enum" for an enumeration. A function the client census does not
@@ -68,14 +71,18 @@ local function read(dir, cen)
     for space, names in pairs(cen.namespaces or {}) do
         for _, name in ipairs(names) do have[space .. "." .. name] = true end
     end
-    local out, args = {}, {}
+    local out, args, arrays = {}, {}, {}
     for _, t in ipairs(all) do
         if t.Type == "System" then
             for _, fn in ipairs(t.Functions or {}) do
                 local key = fn.Name and (t.Namespace and (t.Namespace .. "." .. fn.Name) or fn.Name)
                 if key and have[key] and out[key] == nil then
                     local r = {}
-                    for _, ret in ipairs(fn.Returns or {}) do
+                    for ri, ret in ipairs(fn.Returns or {}) do
+                        if tostring(ret.Type) == "table" and ret.InnerType and not ret.Nilable then
+                            arrays[key] = arrays[key] or {}
+                            arrays[key][#arrays[key] + 1] = ri
+                        end
                         local ty = tostring(ret.Type)
                         local k = kind[ty]
                         if not k and (ty == "table" or ret.InnerType or ret.Mixin) then k = "struct" end
@@ -91,17 +98,17 @@ local function read(dir, cen)
             end
         end
     end
-    return out, args
+    return out, args, arrays
 end
 
-local out, path = { format = 1, source = {}, clients = {}, args = {} }, here .. "/tools/clients/function-returns.json"
+local out, path = { format = 1, source = {}, clients = {}, args = {}, arrays = {} }, here .. "/tools/clients/function-returns.json"
 local i = 1
 while arg[i] do
     if arg[i] == "-o" then path = arg[i + 1]; i = i + 2
     else
         local client, dir = arg[i]:match("^(%w+)=(.+)$")
         assert(client, "usage: luajit tools/function_returns.lua era=<dir> forever=<dir> [-o file]")
-        out.clients[client], out.args[client] = read(dir .. "/Interface/AddOns/Blizzard_APIDocumentationGenerated", census(client))
+        out.clients[client], out.args[client], out.arrays[client] = read(dir .. "/Interface/AddOns/Blizzard_APIDocumentationGenerated", census(client))
         local branch = dir:match("wow%-ui%-source%-([^/\\]*)") or client
         local p = io.popen("git -C '" .. dir:gsub("'", "'\\''") .. "' log -1 --format=%s 2>/dev/null")
         local build = p and p:read("*l") or nil
