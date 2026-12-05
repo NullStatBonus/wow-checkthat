@@ -10,7 +10,7 @@ local client, namesPath = arg[1], arg[2]
 local H = select(5, dofile("tests/harness.lua")())
 local surface = assert(H.clientSurface(client, "."))
 local addons = { { name = "CoverageProbe", fields = { title = "CoverageProbe", version = "1" }, state = function() return true, true end } }
-local st = H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, taint = true, addons = addons,
+local st = H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, taint = true, addons = addons,
     clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
 local from = st.installedFrom or {}
 local SOURCE_CLASS = { ["fake_defaults.lua"] = "defaulted", ["fake_blizzard.lua"] = "modeled", ["fake_encoding.lua"] = "modeled",

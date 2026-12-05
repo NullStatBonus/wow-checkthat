@@ -28,7 +28,7 @@ end
 local loadfile = loadfile -- read now: the fake client hides it from addon code, and CheckThat's modules load during a load
 
 -- The newest offline level. A plan without a level runs at level 1, so its results do not change.
-Runner.LEVEL = 8
+Runner.LEVEL = 9
 -- The CheckThat API level each public function came in (docs/agent-integration.md, "Since api"). ct test's checkThat = { api = n }
 -- leaves out every function above n. tools/test_ct.py fails when Facts.API() has a function this list lacks.
 Runner.API_SINCE = { Report = 1, Entry = 2, OnRun = 3, ActiveRun = 3, Commands = 4 }
@@ -294,6 +294,7 @@ function Runner.run(spec, opts)
     local strict = level >= 5
     local real = level >= 7 -- level 7: widget getters, event registration, OnUpdate, combat events, addon metadata and the profiling clocks
     local l8 = level >= 8 -- level 8: typed widget methods, dependencies and TOC conditions, default answers (#367, #368, #370, #371, #374)
+    local l9 = level >= 9 -- level 9: typed function defaults, next-frame timers, Blizzard frame state (#385, #386, #388, #390-#393)
     local hidden = hiddenNames(strict)
     local groups = spec.groups or { { steps = spec.steps } }
     local grouped = spec.groups ~= nil
@@ -639,7 +640,7 @@ function Runner.run(spec, opts)
     end
     local function client()
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
-            clock = timed and { start = clockStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil,
+            clock = timed and { start = clockStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil,
             addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm })
         interface = select(4, _G.GetBuildInfo())
         return st

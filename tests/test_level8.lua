@@ -18,7 +18,7 @@ local function ok(level, fn, toc, spec)
     return s.detail, r
 end
 
-test("the runner knows level 8", function() T.eq(Runner.LEVEL, 8) end)
+test("the runner knows level 8", function() T.ok(Runner.LEVEL >= 8) end)
 
 -- #367
 test("level 8: an undocumented getter answers its documented type, and level 7 keeps the stub frame", function()
