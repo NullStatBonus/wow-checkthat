@@ -178,6 +178,8 @@ test("census rev 3 reads: no-argument answers, CVar defaults, fonts and quality 
     T.eq(A.CensusCVarDefault("minimapZoom"), "0"); T.eq(A.CensusCVarDefault("nope"), nil)
     H.stub(_G, "C_Console", nil)
     T.eq(A.CensusCVarNames(), nil, "a client that cannot list them")
+    H.stub(_G, "ConsoleGetAllCommands", function() return { { command = "rotateMinimap", commandType = 0 }, { command = "reloadui", commandType = 1 } } end)
+    T.same(A.CensusCVarNames(), { "rotateMinimap" }, "the global the clients have (no C_Console)")
     H.stub(_G, "CTFontA", { GetFont = function() return "Fonts\\A.TTF", 12, "OUTLINE" end })
     H.stub(_G, "CTFontB", { GetFont = function() error("no") end })
     T.same(A.CensusFonts({ "CTFontA", "CTFontB", "CTFontMissing" }), { CTFontA = { "Fonts\\A.TTF", 12, "OUTLINE" } })
