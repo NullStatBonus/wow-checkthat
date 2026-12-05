@@ -22,7 +22,7 @@ test("the runner knows level 9", function() T.eq(Runner.LEVEL, 9) end)
 test("level 9: a documented count answers 0, level 8 answers nothing", function()
     local function f() return C_Container.GetContainerNumSlots(0) end
     T.eq(ok(9, f), "returned [0]")
-    T.eq(ok(8, f), "returned [nil]")
+    T.eq(ok(8, f), "returned []")
 end)
 
 test("level 9: a typed default is in the answered-nothing report, marked defaulted", function()
