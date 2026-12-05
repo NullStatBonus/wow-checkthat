@@ -903,4 +903,27 @@ test("#405 level 9: CreateScrollBoxListGridView keeps stride, padding and spacin
     T.eq(ok(9, f), "returned [3, 40, 5, 6, false, 1]")
 end)
 
+test("#405 level 9: ScrollUtil drag behaviors keep what is set; there is no grid drag function", function()
+    local function f()
+        local sb = CreateFrame("Frame")
+        local d = ScrollUtil.InitDefaultLinearDragBehavior(sb)
+        d:SetReorderable(true)
+        d:SetAreaIntersectMargin(4)
+        local tree = ScrollUtil.InitDefaultTreeDragBehavior(sb)
+        ScrollUtil.AddInitializedFrameCallback(sb, function() end, sb)
+        return d:GetReorderable(), d:GetAreaIntersectMargin(), tree:GetAreaIntersectMargin(), ScrollUtil.InitDefaultGridDragBehavior
+    end
+    T.eq(ok(9, f), "returned [true, 4, 5, nil]")
+end)
+
+test("#405 level 9: C_Calendar answers the month SetAbsMonth names, with no events; GetNumPetSources is a count", function()
+    local function f()
+        C_Calendar.SetAbsMonth(2, 2024)
+        local m, n = C_Calendar.GetMonthInfo(), C_Calendar.GetMonthInfo(1)
+        return m.month, m.year, m.numDays, m.firstWeekday, n.month, n.numDays, C_Calendar.GetNumDayEvents(0, 1), C_PetJournal.GetNumPetSources()
+    end
+    T.eq(ok(9, f), "returned [2, 2024, 29, 5, 3, 31, 0, 0]")
+    T.eq(ok(8, function() return C_Calendar.GetMonthInfo() end), "returned []")
+end)
+
 finish()

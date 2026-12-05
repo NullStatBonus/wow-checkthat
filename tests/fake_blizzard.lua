@@ -595,6 +595,50 @@ return function(env)
     defs["ScrollUtil.InitScrollBoxListWithScrollBar"] = function(scrollBox, scrollBar, view)
         scrollBox.view, scrollBox.scrollBar = view, scrollBar
     end
+    -- Blizzard_SharedXML/Shared/Scroll/ScrollUtil.lua: the helpers an addon calls on a ScrollBox. Nothing is laid out or dragged.
+    -- A behavior object (drag, selection) keeps what its Set* methods are given and answers it from Get*/Is*; any other method of
+    -- it does nothing and answers nothing (unmeasured, chosen: the source's behaviors are large and need a drawn ScrollBox).
+    local function behavior()
+        local b, kept = {}, {}
+        return setmetatable(b, { __index = function(_, k)
+            if type(k) ~= "string" then return nil end
+            local what = k:match("^Set(%w+)$")
+            if what then return function(self, ...) kept[what] = (...); return self end end
+            if k:match("^Get") or k:match("^Is") then
+                local key = k:match("^Get(%w+)$") or k:match("^Is(%w+)$")
+                return function() return kept[key] end
+            end
+            return function() end
+        end })
+    end
+    local function onScrollBox(scrollBox, scrollBar, view)
+        scrollBox.view, scrollBox.scrollBar = view, scrollBar
+    end
+    defs["ScrollUtil.InitScrollBoxWithScrollBar"] = onScrollBox
+    defs["ScrollUtil.RegisterScrollBoxWithScrollBar"] = function(scrollBox, scrollBar) onScrollBox(scrollBox, scrollBar, scrollBox.view) end
+    defs["ScrollUtil.InitScrollBar"] = function() end
+    defs["ScrollUtil.InitScrollFrameWithScrollBar"] = function(scrollFrame, scrollBar) scrollFrame.scrollBar = scrollBar end
+    defs["ScrollUtil.InitScrollingMessageFrameWithScrollBar"] = function(messageFrame, scrollBar) messageFrame.scrollBar = scrollBar end
+    defs["ScrollUtil.AddManagedScrollBarVisibilityBehavior"] = function() return behavior() end
+    defs["ScrollUtil.AddResizableChildrenBehavior"] = function() end
+    defs["ScrollUtil.AddSelectionBehavior"] = function() return behavior() end
+    defs["ScrollUtil.AddLinearDragBehavior"] = function() return behavior() end
+    defs["ScrollUtil.AddTreeDragBehavior"] = function() return behavior() end
+    -- InitDefaultLinearDragBehavior and InitDefaultTreeDragBehavior add the behavior and set its area margin and callbacks (source
+    -- lines 1583-1594); the tree one sets the margin 5 itself.
+    defs["ScrollUtil.InitDefaultLinearDragBehavior"] = function() return behavior() end
+    defs["ScrollUtil.InitDefaultTreeDragBehavior"] = function() local b = behavior(); b:SetAreaIntersectMargin(5); return b end
+    -- A frame callback is registered with the ScrollBox's own RegisterCallback when it has one (a ScrollBox made from the census has
+    -- none, and no frame is ever made, so the callback never runs).
+    local function frameCallback(event)
+        return function(scrollBox, callback, owner)
+            local reg = type(scrollBox) == "table" and scrollBox.RegisterCallback
+            if type(reg) == "function" then pcall(reg, scrollBox, event, callback, owner) end
+        end
+    end
+    defs["ScrollUtil.AddInitializedFrameCallback"] = frameCallback("OnInitializedFrame")
+    defs["ScrollUtil.AddAcquiredFrameCallback"] = frameCallback("OnAcquiredFrame")
+    defs["ScrollUtil.AddReleasedFrameCallback"] = frameCallback("OnReleasedFrame")
 
     ---------------------------------------------------------------- Font objects
     -- The Font widget (wiki "UIOBJECT Font"): CreateFont(name) answers a table with the getters and setters; nothing is loaded or drawn.

@@ -343,6 +343,24 @@ return function(env)
         return { year = t.year, month = t.month, monthDay = t.day, weekday = t.wday, hour = t.hour, minute = t.min }
     end
     d["C_DateAndTime.GetCurrentCalendarTime"] = calendar
+    if env.level9 then -- level 9 only (#405)
+        -- C_Calendar.SetAbsMonth(month, year) picks the month and GetMonthInfo(offset) answers CalendarMonthInfo for it, offset months on
+        -- (wiki: API C_Calendar.GetMonthInfo; firstWeekday 1 is Sunday). It starts at the current month. Events: none (typed default 0).
+        local absMonth, absYear
+        local function monthInfo(offset)
+            local now = calendar()
+            if not now then return nil end
+            local idx = (absYear or now.year) * 12 + ((absMonth or now.month) - 1) + (tonumber(offset) or 0)
+            local year, month = math.floor(idx / 12), idx % 12 + 1
+            local first = _G.date("!*t", _G.time({ year = year, month = month, day = 1, hour = 12 }))
+            local last = _G.date("!*t", _G.time({ year = year, month = month + 1, day = 0, hour = 12 }))
+            return { month = month, year = year, numDays = last.day, firstWeekday = first.wday }
+        end
+        d["C_Calendar.GetMonthInfo"] = monthInfo
+        d["C_PetJournal.GetNumPetSources"] = function() return 0 end -- a count a loop reads (unmeasured, chosen: none)
+        d["C_Calendar.GetNumDayEvents"] = function() return 0 end
+        d["C_Calendar.SetAbsMonth"] = function(month, year) absMonth, absYear = tonumber(month), tonumber(year) end
+    end
     d["C_DateAndTime.GetServerTimeLocal"] = function() return _G.time and _G.time() or 0 end
     -- An atlas the client has answers its size; the fake client knows no texture, so every atlas is 16 by 16 (unmeasured, chosen).
     d["C_Texture.GetAtlasInfo"] = function(atlas)
@@ -572,7 +590,7 @@ return function(env)
             "C_EncounterTimeline.GetEventColor", "C_DamageMeter.GetSessionDurationSeconds", "C_DamageMeter.GetCombatSessionSourceFromType",
             "C_DamageMeter.GetCombatSessionSourceFromID", "C_CurrencyInfo.GetCurrencyInfoFromLink", "C_CurrencyInfo.GetBasicCurrencyInfo",
             "C_CreatureInfo.GetCreatureID", "C_CreatureInfo.GetCreatureFamilyInfo", "C_ClubFinder.GetPlayerClubApplicationStatus",
-            "C_Club.GetInfoFromLastCommunityChatLine", "C_Calendar.GetMonthInfo", "C_BattleNet.GetAccountInfoByGUID",
+            "C_Club.GetInfoFromLastCommunityChatLine", "C_BattleNet.GetAccountInfoByGUID",
             "C_AzeriteEssence.GetEssenceInfo", "C_AreaPoiInfo.GetAreaPOIForMap", "PlayerGetTimerunningSeasonID", "GetResSicknessDuration",
             "C_VoiceChat.GetMemberGUID", "C_UnitAuras.GetAuraBaseDuration", "C_SuperTrack.GetSuperTrackedQuestID",
             "C_Soulbinds.GetSoulbindData", "C_PvP.GetMatchPVPStatColumns",
