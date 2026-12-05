@@ -2758,7 +2758,8 @@ def probe_harvest(sv_path):
     client = "forever" if build[3] >= 16000 else "era"
     def entries(t, keep):
         out = {}
-        for k, v in (t or {}).items() if isinstance(t, dict) else enumerate(t or []):
+        # keys 1..n read back as a list: its first entry is id 1
+        for k, v in (t or {}).items() if isinstance(t, dict) else enumerate(t or [], 1):
             if isinstance(v, dict) and str(k).lstrip("-").isdigit():
                 out[str(int(k))] = {f: v[f] for f in keep if f in v}
         return out
@@ -2795,6 +2796,10 @@ def cmd_recordings(a):
     except (OSError, ValueError) as e:
         print("error: %s" % e, file=sys.stderr); return 2
     if harvested and not a.contribute:   # #373: game data from /ctp harvest, beside the recorded calls
+        if not a.out and not os.path.exists(os.path.join(ROOT, ".git")):   # an installed copy: an update replaces its folder
+            print("error: these tools are an installed copy, which an update replaces: pass -o with a folder in your addon's repository "
+                  "(for example -o MyAddon/recordings) and name it in the plan's offline.recordings", file=sys.stderr)
+            return 2
         out = a.out or os.path.join(ROOT, "tools", "recordings")
         os.makedirs(out, exist_ok=True)
         for path, n in write_harvest(a.src, out):

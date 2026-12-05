@@ -480,6 +480,22 @@ class Recordings(unittest.TestCase):
         self.assertIn("era-maps.json", buf.getvalue())
         self.assertFalse(os.path.exists(os.path.join(out, "era.json")), "no calls, no calls file")
 
+    def test_a_harvest_with_ids_from_one_keeps_its_ids(self):
+        # the saved-variables reader gives keys 1..n as a list: id 1 stays id 1
+        d, path = self.make('''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },
+["spells"] = { [1] = { ["name"] = "One" }, [2] = { ["name"] = "Two" }, [3] = { ["name"] = "Three" } } } }
+''')
+        client, data, _ = ct.probe_harvest(path)
+        self.assertEqual({k: v["name"] for k, v in data["spells"].items()}, {"1": "One", "2": "Two", "3": "Three"})
+
+    def test_an_installed_copy_needs_o_for_a_harvest(self):
+        d, path = self.make(self.HARVEST)
+        real = os.path.exists
+        with unittest.mock.patch("os.path.exists", lambda p: False if p.endswith(".git") else real(p)), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(ct.main(["recordings", "--src", path]), 2)
+        self.assertIn("installed copy", err.getvalue())
+
     def test_calls_become_a_recording_and_personal_ones_are_left_out(self):
         d, path = self.make()
         client, rec, skipped = ct.probe_recordings(path)
