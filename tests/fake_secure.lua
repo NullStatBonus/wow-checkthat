@@ -8,7 +8,16 @@
 -- GetWidth, GetHeight, IsProtected). Not modeled: the restricted environment's other functions, the drag handlers' cursor
 -- pickup, taint, and the secure state driver's own snippets. Returns install(st, H).
 return function(st, H)
-    local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == "function" and type(f.SetScript) == "function" end
+    -- The Lua 5.1 scanner (tools/lua51_check.lua), loaded now while the runner still shows its globals; nil when the file is not there.
+local lua51Scan
+do
+    local src = debug and debug.getinfo and debug.getinfo(1, "S").source or ""
+    local dir = src:match("^@(.*)[/\\][^/\\]+$") or "tests"
+    local chunk = loadfile(dir .. "/../tools/lua51_check.lua") or loadfile("tools/lua51_check.lua")
+    local okLoad, mod = pcall(function() return chunk and chunk() end)
+    if okLoad and type(mod) == "table" and mod.checkText then lua51Scan = mod end
+end
+local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == "function" and type(f.SetScript) == "function" end
     local handles, frameOf, envs = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
     local function inCombat() return _G.InCombatLockdown and _G.InCombatLockdown() end
     local function soft(err) local h = _G.geterrorhandler and _G.geterrorhandler(); if h then pcall(h, err) end end
@@ -40,12 +49,19 @@ return function(st, H)
         Handle[m] = function() end
     end
     -- Any other method a frame has runs on the frame (Enable, Disable, SetPoint, ...), with a handle argument as its frame.
+    -- Only the methods RestrictedFrames.lua lists (forever and classic_era HANDLE:*): any other method of the frame is nil on a handle.
+    local ALLOWED = {}
+    for name in ([[AddToAutoHide CallMethod ClearAllPoints Disable Enable EnableGamePadButton EnableGamePadStick EnableKeyboard EnableMouse
+        GetEffectiveAttribute GetEffectiveScale GetFrameLevel GetFrameStrata GetMousePosition GetNumPoints GetObjectType GetPoint GetRect
+        GetScale IsGamePadButtonEnabled IsGamePadStickEnabled IsKeyboardEnabled IsMouseClickEnabled IsMouseEnabled IsMouseMotionEnabled
+        IsObjectType IsUnderMouse Lower Raise RegisterAutoHide SetAllPoints SetAlpha SetFrameLevel SetFrameStrata SetHeight SetID SetParent
+        SetPoint SetScale SetWidth UnregisterAutoHide]]):gmatch("%S+") do ALLOWED[name] = true end
     local plainIndex = Handle.__index
     Handle.__index = function(h, k)
         local own = plainIndex[k]
         if own ~= nil then return own end
         local f = frameOf[h]
-        if f and type(k) == "string" and type(f[k]) == "function" then
+        if f and ALLOWED[k] and type(f[k]) == "function" then
             return function(self, ...)
                 local args = { ... }
                 for i = 1, select("#", ...) do if frameOf[args[i]] then args[i] = frameOf[args[i]] end end
@@ -138,27 +154,44 @@ return function(st, H)
         return e
     end
     -- C_Widget.IsFrameWidget(object): true for a frame
-    if type(_G.C_Widget) ~= "table" then _G.C_Widget = {} end
-    _G.C_Widget.IsFrameWidget = function(o) return isFrame(o) end
+    -- A copy for this client: the table an earlier client or the test made stays as it was, so H.snapshot puts it back whole.
+    local widget = {}
+    if type(_G.C_Widget) == "table" then for k, v in pairs(_G.C_Widget) do widget[k] = v end end
+    widget.IsFrameWidget = function(o) return isFrame(o) end
+    _G.C_Widget = widget
 
     -- CallRestrictedClosure(self, signature, env, owner handle, body, self handle, ...): the snippet is the body of a function
     -- whose parameters the signature names; an error goes to the error handler and the call returns nothing.
-    local cache = {}
+    -- The maker is cached by signature and body; each environment gets its own closure, so a snippet that runs another snippet
+    -- with the same body in another environment (re-entrant) keeps its own environment. The owner is restored after the call.
+    local makers, closures = {}, setmetatable({}, { __mode = "k" })
+    local scan = lua51Scan
     local function closure(self, signature, env, controlHandle, body, selfHandle, ...)
         local key = signature .. "\0" .. body
-        local fn = cache[key]
-        if not fn then
+        local maker = makers[key]
+        if maker == nil then
+            -- The game runs Lua 5.1: a body LuaJIT accepts and 5.1 rejects (goto, 64-bit numbers) is no snippet
             local err
-            -- RestrictedExecution.lua line 79: the body is the body of a function whose parameters the signature names
-            local maker
-            maker, err = loadstring("return function (" .. signature .. ") " .. body .. "\nend", "=*:snippet")
-            fn = maker and maker()
-            if not fn then soft(err); return end
-            cache[key] = fn
+            for _, msg in ipairs(scan and scan.checkText(body, "snippet") or {}) do
+                if not scan.isWarning(msg) then err = msg; break end
+            end
+            if not err then
+                -- RestrictedExecution.lua line 79: the body is the body of a function whose parameters the signature names
+                maker, err = loadstring("return function (" .. signature .. ") " .. body .. "\nend", "=*:snippet")
+            end
+            if not maker then soft(err); makers[key] = false; return end
+            makers[key] = maker
+        elseif maker == false then
+            return
         end
+        local perEnv = closures[env]
+        if not perEnv then perEnv = {}; closures[env] = perEnv end
+        local fn = perEnv[key]
+        if not fn then fn = maker(); setfenv(fn, env); perEnv[key] = fn end
+        local oldOwner = env.owner
         env.owner = controlHandle
-        setfenv(fn, env)
         local out = { pcall(fn, selfHandle, ...) }
+        env.owner = oldOwner
         if not out[1] then soft(out[2]); return end
         return unpack(out, 2)
     end
@@ -182,7 +215,9 @@ return function(st, H)
     end
     local function childHandles(f)
         local out = {}
-        for _, c in ipairs({ type(f.GetChildren) == "function" and f:GetChildren() or nil }) do
+        local kids = {}
+        if type(f.GetChildren) == "function" then kids = { f:GetChildren() } end
+        for _, c in ipairs(kids) do
             if handleOf(c) then out[#out + 1] = handleOf(c) end
         end
         return out

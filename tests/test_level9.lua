@@ -1727,4 +1727,70 @@ test("fix/l9-last: UnitNameUnmodified answers a non-nil realm cstring at level 9
     T.eq(ok(8, function() local n, r = UnitNameUnmodified("player"); return n, r end), "returned [Tester, nil]")
 end)
 -- === end of fix/l9-last ===
+-- === fix/review-secure: review findings on tests/fake_secure.lua ===
+test("level 9: ChildUpdate and GetChildList reach every child, not the first only (review)", function()
+    local d = ok(9, function()
+        local a = CreateFrame("Frame", "CTRvA", UIParent, "SecureHandlerBaseTemplate")
+        local kids = {}
+        for i = 1, 3 do
+            kids[i] = CreateFrame("Frame", "CTRvK" .. i, a, "SecureHandlerBaseTemplate")
+            kids[i]:SetAttribute("_childupdate", [[ self:SetAttribute("got", "y") ]])
+        end
+        a:Execute([[ self:ChildUpdate("x", "m"); local t = newtable(); self:GetChildList(t); self:SetAttribute("n", #t) ]])
+        return a:GetAttribute("n"), kids[1]:GetAttribute("got"), kids[2]:GetAttribute("got"), kids[3]:GetAttribute("got")
+    end, FOREVER)
+    T.eq(d, "returned [3, y, y, y]")
+end)
+
+test("level 9: a frame handle forwards only the methods RestrictedFrames.lua lists (review)", function()
+    local function f()
+        local a = CreateFrame("Frame", "CTRvF", UIParent, "SecureHandlerBaseTemplate")
+        a:Execute([[ self:SetWidth(50); self:SetAttribute("m", tostring(self.RegisterEvent) .. tostring(self.SetScript) .. tostring(self.SetWidth ~= nil)) ]])
+        return a:GetWidth(), a:GetAttribute("m")
+    end
+    T.eq(ok(9, f, FOREVER), "returned [50, nilniltrue]")
+end)
+
+test("level 9: a snippet with goto, which Lua 5.1 rejects, does not run (review)", function()
+    local d, r = ok(9, function()
+        local a = CreateFrame("Frame", "CTRvG", UIParent, "SecureHandlerBaseTemplate")
+        a:Execute([[ self:SetAttribute("ran", "yes"); goto done; ::done:: ]])
+        return tostring(a:GetAttribute("ran"))
+    end, FOREVER)
+    T.eq(d, "returned [nil]")
+    T.eq(#handled(r), 1)
+end)
+
+test("level 9: a re-entrant snippet with the same body keeps its own environment and owner (review)", function()
+    local d = ok(9, function()
+        local a = CreateFrame("Frame", "CTRvE", UIParent, "SecureHandlerBaseTemplate")
+        local b = CreateFrame("Frame", "CTRvE2", a, "SecureHandlerBaseTemplate")
+        local body = [[ mark = owner:GetName()
+            if self:GetName() == "CTRvE" then (self:GetChildren()):RunAttribute("body") end
+            self:SetAttribute("mark", mark) ]]
+        a:SetAttribute("body", body); b:SetAttribute("body", body)
+        a:Execute(body)
+        a:Execute([[ local h = owner; owner = "custom"; h:Run(""); self:SetAttribute("o", tostring(owner)) ]])
+        return a:GetAttribute("mark"), b:GetAttribute("mark"), a:GetAttribute("o")
+    end, FOREVER)
+    T.eq(d, "returned [CTRvE, CTRvE2, custom]")
+end)
+
+test("level 9: the fake client's C_Widget is a copy; a table the test made keeps its fields (review)", function()
+    local orig = { Marker = 1 }
+    _G.C_Widget = orig
+    local restore = H.snapshot()
+    H.stubClient({ widgets = true, level8 = true, level9 = true, client = "forever" })
+    local made = _G.C_Widget
+    local during = { made ~= orig, made.Marker, type(made.IsFrameWidget) }
+    restore()
+    T.same(during, { true, 1, "function" })
+    T.eq(_G.C_Widget, orig)
+    T.eq(orig.IsFrameWidget, nil)
+end)
+
+test("level 8: a SecureHandler frame has no Execute (review, as on main)", function()
+    T.eq(ok(8, function() return tostring(CreateFrame("Frame", "CTRv8", UIParent, "SecureHandlerBaseTemplate").Execute) end, FOREVER), "returned [nil]")
+end)
+-- === end of fix/review-secure ===
 finish()
