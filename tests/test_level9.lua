@@ -1240,5 +1240,99 @@ test("level 9: a census frame's key that ends in Button is a child button, not a
     local f = function() return type(WorldMapFrame.BorderFrame.CloseButton) end
     T.eq(ok(9, f, FOREVER), "returned [table]")
 end)
+
+-- fix/l9-idle2 (cont.): animation groups, nine-slice panels, quest info, world map fields, secure drivers, widget metatables
+test("level 9: an animation group keeps whether it plays; level 8 answers a frame", function()
+    local f = function()
+        local g = UIParent:CreateAnimationGroup()
+        local log = {}
+        g:SetScript("OnPlay", function() log[#log + 1] = "play" end)
+        g:SetScript("OnFinished", function(_, requested) log[#log + 1] = "fin" .. tostring(requested) end)
+        local a = tostring(g:IsPlaying())
+        g:Play()
+        local b = tostring(g:IsPlaying())
+        g:Stop()
+        local c = tostring(g:IsPlaying())
+        g:Play(); g:Pause()
+        local d = tostring(g:IsPaused())
+        g:Finish()
+        return a .. "," .. b .. "," .. c .. "," .. d .. "," .. tostring(g:IsDone()) .. " " .. table.concat(log, ",")
+    end
+    T.eq(ok(9, f, FOREVER), "returned [false,true,false,true,true play,fintrue,play,finfalse]")
+    T.eq(ok(8, function() local g = UIParent:CreateAnimationGroup(); g:Play(); return tostring(g:IsPlaying()) end, FOREVER), "returned [false]")
+end)
+
+test("level 9: the XML reader keeps an AnimationGroup and its animations as children only when asked", function()
+    local X = dofile("tests/fake_xml.lua")
+    local xml = [[<Ui><Button name="B" virtual="true"><Animations><AnimationGroup parentKey="flashAnim"><Alpha parentKey="a1"/><Alpha/></AnimationGroup></Animations></Button></Ui>]]
+    local function kids(on)
+        X.animations = on
+        local d = X.items(X.parse(xml))[1].def
+        X.animations = nil
+        return d.children
+    end
+    T.eq(#kids(false), 0)
+    local c = kids(true)
+    T.eq(#c, 1); T.eq(c[1].type, "AnimationGroup"); T.eq(c[1].parentKey, "flashAnim"); T.eq(#c[1].children, 2); T.eq(c[1].children[1].parentKey, "a1")
+end)
+
+test("level 9: Blizzard's ContainerFrameItemButtonTemplate has flashAnim and newitemglowAnim (era)", function()
+    local f = function()
+        local b = CreateFrame("Button", "CTL9Cont", UIParent, "ContainerFrameItemButtonTemplate")
+        local before = tostring(b.flashAnim and b.flashAnim:IsPlaying())
+        b.flashAnim:Play()
+        return type(b.flashAnim), type(b.newitemglowAnim), before, tostring(b.flashAnim:IsPlaying())
+    end
+    T.eq(ok(9, f, ERA), "returned [table, table, false, true]")
+    local d = ok(8, function() return type(CreateFrame("Button", "CTL9Cont", UIParent, "ContainerFrameItemButtonTemplate").flashAnim) end, ERA)
+    T.ok(d ~= "returned [table]", d)
+end)
+
+test("level 9: a panel with a layout type makes its nine-slice pieces, so GetRegions is not nil", function()
+    local f = function()
+        local p = CreateFrame("Frame", nil, UIParent)
+        p.layoutType = "TestLayout"
+        local n = CreateFrame("Frame", nil, p, "NineSlicePanelTemplate")
+        return tostring(select("#", n:GetRegions()) >= 9), type(n.TopLeftCorner), type(n.Center)
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, table, table]")
+    local g = function() return tostring(CreateFrame("Frame", nil, UIParent, "NineSlicePanelTemplate"):GetRegions() == nil) end
+    T.eq(ok(9, g, FOREVER), "returned [true]")
+end)
+
+test("level 9: an empty container slot has a quest info table with no quest", function()
+    local f = function() local q = C_Container.GetContainerItemQuestInfo(0, 1); return tostring(q.isQuestItem), tostring(q.isActive), tostring(q.questID) end
+    T.eq(ok(9, f, ERA), "returned [false, false, nil]")
+end)
+
+test("level 9: WorldMapFrame has questLogWidth 333 (forever), overlayFrames and a canvas scale of 1", function()
+    local f = function() return tostring(WorldMapFrame.questLogWidth), type(WorldMapFrame.overlayFrames), tostring(WorldMapFrame:GetCanvasScale()) end
+    T.eq(ok(9, f, FOREVER), "returned [333, table, 1]")
+    local d = ok(8, function() return type(WorldMapFrame.questLogWidth) end, FOREVER)
+    T.ok(d ~= "returned [number]", d)
+end)
+
+test("level 9: a secure snippet can call RegisterAttributeDriver on a frame handle", function()
+    local f = function()
+        local got
+        local old = RegisterAttributeDriver
+        RegisterAttributeDriver = function(frame, attr, values) got = { frame, attr, values } end
+        local a = CreateFrame("Frame", "CTL9Drv", UIParent, "SecureHandlerBaseTemplate")
+        a:Execute([[ RegisterAttributeDriver(self, "state-x", "[combat] a; b") ]])
+        RegisterAttributeDriver = old
+        return tostring(got and got[1] == a), got and got[2], got and got[3]
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, state-x, [combat] a; b]")
+end)
+
+test("level 9: a widget type's metatable __index lists every method, so next() sees SetWidth", function()
+    local f = function()
+        local idx = getmetatable(CreateFrame("Frame")).__index
+        return tostring(type(idx) == "table" and rawget(idx, "SetWidth") ~= nil and rawget(idx, "SetPoint") ~= nil)
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true]")
+    T.eq(ok(8, f, FOREVER), "returned [false]")
+end)
+-- === end of fix/l9-idle2 (cont.) ===
 -- === end of fix/l9-idle2 ===
 finish()

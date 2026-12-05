@@ -1401,6 +1401,9 @@ return function(env)
             function M:GetNumActivePinsByTemplate(template)
                 return self.pinPools[template] and self.pinPools[template]:GetNumActive() or 0
             end
+            -- Blizzard_MapCanvas MapCanvasMixin:GetCanvasScale answers the scroll container's canvas scale, a number; the map is not zoomed (1,
+            -- unmeasured, chosen). Leatrix_Maps divides by it.
+            function M:GetCanvasScale() return 1 end
             function M:SetPinPosition() end -- (unmeasured, chosen: the canvas does not place pins offline)
             function M:EnumerateAllPins()
                 local list = {}
@@ -1599,6 +1602,27 @@ return function(env)
                     end
                 end
                 rawset(g, "hash_EmoteTokenList", hash)
+            end
+        end
+
+        ------------------------------------------------------------ NineSlicePanelMixin (fix/l9-idle2)
+        -- Blizzard_SharedXML/NineSlice.lua (forever 1.60.1; classic_era 1.15.9 alike): NineSlicePanelMixin:OnLoad applies the layout
+        -- named by self.layoutType (or the parent's) with NineSliceUtil.ApplyLayout, which makes one texture per piece, in the order
+        -- TopLeftCorner, TopRightCorner, BottomLeftCorner, BottomRightCorner, TopEdge, BottomEdge, LeftEdge, RightEdge, Center, and keeps
+        -- each as container[pieceName]. The layouts table is Lua the fake does not run, so every layout is nine pieces here
+        -- (unmeasured, chosen: a three-slice layout has fewer). A panel with no layout type makes none. Baganator's classic skin
+        -- tests frame.NineSlice:GetRegions() == nil to tell a classic frame from a retail one.
+        local PIECES = { "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner", "TopEdge", "BottomEdge",
+            "LeftEdge", "RightEdge", "Center" }
+        defs["NineSlicePanelMixin.OnLoad"] = function(self)
+            local layoutType = self.layoutType
+            if layoutType == nil and type(self.GetParent) == "function" then
+                local parent = self:GetParent()
+                layoutType = type(parent) == "table" and rawget(parent, "layoutType") or nil
+            end
+            if layoutType == nil then return end
+            for _, name in ipairs(PIECES) do
+                if rawget(self, name) == nil then rawset(self, name, self:CreateTexture(nil, "BORDER")) end
             end
         end
 
