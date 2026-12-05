@@ -145,7 +145,8 @@ ALIAS = re.compile(r"(?<![.:\w])local\s+([A-Za-z_]\w*)\s*=\s*(?:_G\s*\.\s*)?\1\b
 FOR_IN = re.compile(r"(?<![.:\w])for\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s+in\b")
 FOR_NUM = re.compile(r"(?<![.:\w])for\s+([A-Za-z_]\w*)\s*=")
 PARAMS = re.compile(r"(?<![.:\w])function\b[\w\s.:]*\(([\w\s,]*)")
-IDENT = re.compile(r"(?<![.:\w])([A-Za-z_]\w*)")
+# A name followed by a single "=" is an assignment target or a table key ({ class = ... }): not a read of a game global.
+IDENT = re.compile(r"(?<![.:\w])([A-Za-z_]\w*)\b(?!\s*=(?!=))")
 CNS = re.compile(r"(?<![.:\w])(C_\w+)\s*\.\s*([A-Za-z_]\w*)")
 ENUM = re.compile(r"(?<![.:\w])Enum\s*\.\s*([A-Za-z_]\w*)")
 GDOT = re.compile(r"(?<![.:\w])_G\s*\.\s*([A-Za-z_]\w*)")

@@ -1,0 +1,183 @@
+-- Maintainer tool (#399, offline level 9): the fields and nested keys of Blizzard's named frames, for the census frames.
+-- Reads every .xml and .lua under <branch>/Interface/AddOns of a wow-ui-source checkout (classic_era for era, forever for
+-- forever) and, for each non-virtual named frame the census lists (tools/clients/<client>.json "frames"), writes
+-- tools/clients/frame-fields.json: { "format": 1, "clients": { client: { FrameName: node } } } with
+--   node = { "t": widget type, "p": parent frame name (top level only), "s": the name of its <ScrollChild> frame, "f": { field = value }, "c": { parentKey = node } }, or only the type string for a bare child
+-- "c" holds the parentKey children of the XML (and of the templates it inherits), nested as deep as the XML goes (the census lists
+-- one level only). "f" holds what the frame's mixins assign on self at the top of OnLoad or Init with a simple constructor, and
+-- its KeyValues. A value is a number, a boolean, a string, or an array [ "CreateFramePoolCollection" ] naming a constructor
+-- called with no arguments ("{}" is an empty table). A node written once is never changed by a later level: the file is additive.
+--   luajit tools/frame_fields_from_source.lua era=<checkout> forever=<checkout> [-o tools/clients/frame-fields.json]
+local here = arg[0]:match("^(.*)/tools/[^/]*$") or "."
+local jns = {}
+assert(loadfile(here .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
+local X = dofile(here .. "/tests/fake_xml.lua")
+
+local CTORS = { CreateFramePoolCollection = true, CreateFramePool = true, CreateTexturePool = true, CreateFontStringPool = true,
+    CreateObjectPool = true, CreateDataProvider = true, CreateFromMixins = "{}", CreateSecureFramePoolCollection = "CreateFramePoolCollection" }
+local MAXDEPTH = 5
+
+local function readAll(path)
+    local f = io.open(path, "r"); if not f then return nil end
+    local t = f:read("*a"); f:close(); return t
+end
+
+-- A statement self.key = value on the first indent level of a function body.
+local function fieldValue(v)
+    v = v:gsub("%s*%-%-.*$", ""):gsub(";%s*$", ""):gsub("%s+$", "")
+    if v == "{}" or v == "{ }" then return { "{}" } end
+    if v == "true" then return true elseif v == "false" then return false end
+    local n = tonumber(v); if n then return n end
+    local s = v:match('^"([^"]*)"$') or v:match("^'([^']*)'$"); if s then return s end
+    local c = v:match("^(Create[%w]+)%(")
+    if c and CTORS[c] then return { CTORS[c] == true and c or CTORS[c] } end
+    return nil
+end
+
+local function scanLua(text, bodies, parents)
+    local cur, mixin, method
+    for line in (text .. "\n"):gmatch("(.-)\r?\n") do
+        if cur then
+            if line:match("^end") then cur = nil
+            else
+                local k, v = line:match("^\t([%a_][%w_]*)$") and nil, nil
+                local key, rest = line:match("^\tself%.([%a_][%w_]*)%s*=%s*(.-)%s*$")
+                if not key then key, rest = line:match("^    self%.([%a_][%w_]*)%s*=%s*(.-)%s*$") end
+                if key then
+                    local val = fieldValue(rest)
+                    if val ~= nil then cur[#cur + 1] = { key, val } end
+                end
+            end
+        else
+            local m, sep, name = line:match("^function%s+([%w_]+)([:.])([%w_]+)%(")
+            if m and sep == ":" then
+                cur = {}; bodies[m] = bodies[m] or {}; bodies[m][name] = cur
+            else
+                -- a global function an XML <OnLoad function="X"/> names: function QuestFrameGreetingPanel_OnLoad(self) (fix/l9-last)
+                local g = line:match("^function%s+([%w_]+)%(self[,)]")
+                if g then cur = {}; bodies[g] = bodies[g] or {}; bodies[g].OnLoad = cur end
+            end
+            local mx, args = line:match("^([%w_]+)%s*=%s*CreateFromMixins%(([^)]*)%)")
+            if mx then
+                local list = {}
+                for p in args:gmatch("[%w_]+") do list[#list + 1] = p end
+                parents[mx] = list
+            end
+        end
+    end
+end
+
+local function read(checkout, client)
+    local skip = client == "era" and { "/Mainline/", "/Camelot/" } or { "/Classic/", "/Vanilla/" }
+    local p = assert(io.popen("find '" .. checkout:gsub("'", "'\\''") .. "/Interface/AddOns' -name '*.xml' -o -name '*.lua' | sort"))
+    local xml, bodies, parents = {}, {}, {}
+    for path in p:lines() do
+        local ok = true
+        for _, s in ipairs(skip) do if path:find(s, 1, true) then ok = false end end
+        local text = ok and readAll(path)
+        if text then
+            if path:match("%.xml$") then
+                for tag in text:gmatch('<([%w_]+)[^>]-virtual="true"') do X.WIDGETS[tag] = true end
+                for tag in text:gmatch('<([%w_]+)[^>]-intrinsic="true"') do X.WIDGETS[tag] = true end
+                for name in text:gmatch('<[%w_]+[^>]-name="([%w_]+)"[^>]-intrinsic="true"') do X.WIDGETS[name] = true end
+                xml[#xml + 1] = text
+            else scanLua(text, bodies, parents) end
+        end
+    end
+    p:close()
+    local virtual, named, nested = {}, {}, {}
+    -- a named ScrollFrame inside another frame (ItemTextScrollFrame in ItemTextFrame): only its ScrollChild is recorded
+    local function walkNested(d, depth)
+        for _, c in ipairs(d.children or {}) do
+            if c.type == "ScrollFrame" and c.name and not c.name:find("$", 1, true) and not c.virtual and c.scrollChildName then
+                nested[c.name] = nested[c.name] or { t = "ScrollFrame", s = c.scrollChildName }
+            end
+            if depth < 8 then walkNested(c, depth + 1) end
+        end
+    end
+    for _, text in ipairs(xml) do
+        for _, item in ipairs(X.items(X.parse(text))) do
+            local d = item.def
+            if item.kind == "widget" and d.name and not d.name:find("$", 1, true) then
+                if d.virtual then virtual[d.name] = virtual[d.name] or d else named[d.name] = named[d.name] or d end
+            end
+            if item.kind == "widget" then walkNested(d, 0) end
+        end
+    end
+    local function fieldsOf(mixin, into, seen)
+        if seen[mixin] then return end
+        seen[mixin] = true
+        for _, par in ipairs(parents[mixin] or {}) do fieldsOf(par, into, seen) end
+        local b = bodies[mixin]
+        if b then for _, m in ipairs({ "Init", "OnLoad" }) do for _, kv in ipairs(b[m] or {}) do into[kv[1]] = kv[2] end end end
+    end
+    local function collect(d, acc, depth)
+        if depth > MAXDEPTH then return end
+        for n in tostring(d.inherits or ""):gmatch("[^,%s]+") do if virtual[n] then collect(virtual[n], acc, depth + 1) end end
+        for _, m in ipairs(d.mixin or {}) do acc.mixins[#acc.mixins + 1] = m end
+        for _, sc in ipairs(d.scripts or {}) do
+            if sc.handler == "OnLoad" and sc.func and sc.func ~= "" then acc.mixins[#acc.mixins + 1] = sc.func end
+        end
+        for _, kv in ipairs(d.keyValues or {}) do
+            local v = kv[2]
+            if kv[3] == "number" then v = tonumber(v) elseif kv[3] == "boolean" then v = v == "true" end
+            if v ~= nil and not kv[4] and type(v) ~= "string" then acc.kv[kv[1]] = v end
+        end
+        -- <ScrollChild><Frame name="X"/></ScrollChild>: the frame GetScrollChild answers (fix/l9-last)
+        if d.scrollChildName and not acc.scroll then acc.scroll = d.scrollChildName end
+        for _, c in ipairs(d.children or {}) do
+            if c.parentKey and not c.parentArray then
+                acc.kids[c.parentKey] = acc.kids[c.parentKey] or {}
+                local l = acc.kids[c.parentKey]; l[#l + 1] = c
+            end
+        end
+    end
+    local function node(defs, depth)
+        local acc = { mixins = {}, kv = {}, kids = {} }
+        for _, d in ipairs(defs) do collect(d, acc, 0) end
+        local n = { t = defs[#defs].intrinsicType and defs[#defs].type or defs[#defs].type, f = {}, c = {} }
+        for k, v in pairs(acc.kv) do n.f[k] = v end
+        local seen = {}
+        for _, m in ipairs(acc.mixins) do fieldsOf(m, n.f, seen) end
+        if depth < MAXDEPTH then for k, l in pairs(acc.kids) do n.c[k] = node(l, depth + 1) end end
+        if next(n.f) == nil then n.f = nil end
+        if next(n.c) == nil then n.c = nil end
+        n.s = acc.scroll
+        if not n.f and not n.c and not n.s then return n.t end -- a bare child is its type
+        return n
+    end
+    local census = jns.Json.Decode(readAll(here .. "/tools/clients/" .. client .. ".json") or "{}")
+    local out = {}
+    for name in pairs(census.frames or {}) do
+        local d = named[name]
+        if d then
+            local n = node({ d }, 0)
+            -- the parent="..." of a top-level frame: its GetParent
+            if d.parent and not tostring(d.parent):find("$", 1, true) then
+                if type(n) ~= "table" then n = { t = n } end
+                n.p = d.parent
+            end
+            if type(n) == "table" then out[name] = n end
+        elseif nested[name] then out[name] = nested[name]
+        end
+    end
+    return out
+end
+
+local out, path = { format = 1, clients = {} }, here .. "/tools/clients/frame-fields.json"
+local i = 1
+while arg[i] do
+    if arg[i] == "-o" then path = arg[i + 1]; i = i + 2
+    else
+        local client, dir = arg[i]:match("^(%w+)=(.+)$")
+        assert(client, "usage: luajit tools/frame_fields_from_source.lua era=<checkout> forever=<checkout> [-o file]")
+        out.clients[client] = read(dir, client)
+        i = i + 1
+    end
+end
+local f = assert(io.open(path, "w"))
+local enc, encErr = jns.Json.Encode(out)
+assert(enc, encErr)
+f:write(enc, "\n")
+f:close()
+for c, t in pairs(out.clients) do local n = 0; for _ in pairs(t) do n = n + 1 end; print(("frame fields: %s %d frames"):format(c, n)) end

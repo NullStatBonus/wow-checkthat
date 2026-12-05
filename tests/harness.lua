@@ -441,7 +441,12 @@ local function clampAlpha(a) a = tonumber(a) or 1; if a < 0 then return 0 elseif
 local REAL = {
     GetName = function(self) return rawget(self, "name") end,
     GetParent = function(self) return W[self] and W[self].parent end,
-    SetParent = function(self, p) if type(p) == "string" then p = rawget(_G, p) end; ws(self).parent = p end,
+    SetParent = function(self, p)
+        if type(p) == "string" then p = rawget(_G, p) end
+        ws(self).parent = p
+        local fr = rawget(self, "_frames8")
+        if fr then rawset(fr, "childIndex", nil) end
+    end,
     -- level 7: attribute names are case-insensitive and SetAttribute runs OnAttributeChanged (setAttr, above)
     GetAttribute = function(self, a) return getAttr(self, a) end,
     SetAttribute = function(self, a, v) setAttr(self, a, v) end,
@@ -533,6 +538,7 @@ local function tipReset(tip)
     local had = #tip.lines > 0 or rawget(tip, "_item") ~= nil
     tip.lines = {}
     rawset(tip, "_item", nil)
+    rawset(tip, "_spell", nil)
     tipSync(tip)
     if had then runScript(tip, "OnTooltipCleared") end
 end
@@ -564,11 +570,83 @@ local TOOLTIP7 = setmetatable({
 
 -- Offline level 9: GameTooltip:IsOwned is true for the frame that SetOwner named, until Hide (Blizzard_SharedXML Classic/Mainline
 -- SharedUIPanelTemplates.lua PanelTemplates hides a tab's tooltip when IsOwned(tab); unmeasured, chosen: the wiki gives no more).
-local TOOLTIP9 = {
-    SetOwner = function(self, owner, ...) TOOLTIP7.SetOwner(self, owner, ...); rawset(self, "_owned", true) end,
+local TOOLTIP9
+TOOLTIP9 = {
+    SetOwner = function(self, owner, anchor, x, y)
+        TOOLTIP7.SetOwner(self, owner, anchor, x, y)
+        rawset(self, "_owned", true)
+        rawset(self, "_spell", nil)
+        rawset(self, "_anchor", type(anchor) == "string" and { anchor, x or 0, y or 0 } or nil)
+    end,
     Hide = function(self) TOOLTIP7.Hide(self); rawset(self, "_owned", nil) end,
     IsOwned = function(self, frame) return rawget(self, "_owned") == true and frame ~= nil and self.owner == frame end,
+    -- The anchor SetOwner (or SetAnchorType) gave, "ANCHOR_NONE" before one (wiki: API GameTooltip:SetAnchorType, GetAnchorType; the
+    -- offsets are stored with it). Unmeasured, chosen: the wiki gives no default for the anchor type.
+    SetAnchorType = function(self, anchor, x, y) rawset(self, "_anchor", { anchor, x or 0, y or 0 }) end,
+    GetAnchorType = function(self)
+        local a = rawget(self, "_anchor")
+        if not a then return "ANCHOR_NONE" end
+        return a[1]
+    end,
+    -- SetPadding(right, bottom, left, top) is kept and GetPadding answers it (wiki: API GameTooltip:SetPadding); 0 before one.
+    SetPadding = function(self, right, bottom, left, top) rawset(self, "_padding", { right or 0, bottom or 0, left or 0, top or 0 }) end,
+    GetPadding = function(self)
+        local p = rawget(self, "_padding") or { 0, 0, 0, 0 }
+        return p[1], p[2], p[3], p[4]
+    end,
+    -- AppendText(text) adds the text to the end of the first line (wiki: API GameTooltip:AppendText); an empty tooltip has no line to add to.
+    AppendText = function(self, text)
+        local l = self.lines[1]
+        if not l or text == nil then return end
+        l.left = tostring(l.left or "") .. tostring(text)
+        tipSync(self)
+    end,
+    -- FadeOut hides the tooltip (wiki: API GameTooltip:FadeOut: fades it, and OnHide runs when the fade ends; unmeasured, chosen: here at once).
+    FadeOut = function(self) TOOLTIP9.Hide(self) end,
+    -- AddTexture(texture) puts a texture on the last line (wiki: API GameTooltip:AddTexture); with no line it does nothing.
+    AddTexture = function(self, texture)
+        local l = self.lines[#self.lines]
+        if l then l.texture = texture end
+    end,
+    -- AddFontStrings(left, right) hands the tooltip the font strings of its next line (Blizzard GameTooltip.xml); the fake keeps its own.
+    AddFontStrings = function() end,
+    -- SetSpellByID(id) fills the first line with the spell's name and GetSpell answers it (wiki: API GameTooltip:SetSpellByID, GetSpell;
+    -- the name is the fake client's GetSpellInfo, the harvested one): an id with no name shows nothing and GetSpell answers nothing.
+    SetSpellByID = function(self, id)
+        tipReset(self)
+        local name
+        local c = rawget(_G, "C_Spell")
+        if type(c) == "table" and type(c.GetSpellName) == "function" then name = c.GetSpellName(id) end
+        if name == nil and type(rawget(_G, "GetSpellInfo")) == "function" then
+            local n = GetSpellInfo(id)
+            name = type(n) == "table" and n.name or n
+        end
+        if type(name) ~= "string" or name == "" then return end
+        rawset(self, "_spell", { name = name, id = id })
+        TOOLTIP.SetText(self, name); tipSync(self); setShown(self, true)
+    end,
+    GetSpell = function(self)
+        local s = rawget(self, "_spell")
+        if s then return s.name, s.id end
+    end,
+    -- GetUnit() -> name, unit, guid: nil, nil for a tooltip that shows no unit (wiki: API GameTooltip:GetUnit); the fake sets no unit.
+    GetUnit = function() return nil, nil end,
+    -- An empty slot, an empty bag slot, an empty action and an aura that is not there show nothing and clear the tooltip (wiki: API
+    -- GameTooltip:SetInventoryItem returns hasItem false, SetBagItem, SetAction and SetUnitAura return nothing). The idle character
+    -- carries nothing, has no action and no aura.
+    SetInventoryItem = function(self) tipReset(self); return false end,
+    SetBagItem = function(self) tipReset(self) end,
+    SetAction = function(self) tipReset(self) end,
+    SetUnitAura = function(self) tipReset(self) end,
+    SetUnitBuffByAuraInstanceID = function(self) tipReset(self) end,
+    SetUnitDebuffByAuraInstanceID = function(self) tipReset(self) end,
 }
+-- The other Set* methods that show a thing the idle character does not have show nothing and clear the tooltip (unmeasured, chosen: the
+-- wiki lists each as "Shows the tooltip for ...", and the character has no totem, talent, loot, craft or trade skill open).
+for _, m in ipairs({ "SetUnitBuff", "SetUnitDebuff", "SetUnitAuraByAuraInstanceID", "SetTotem", "SetTalent", "SetSpellBookItem", "SetLootItem",
+    "SetLootRollItem", "SetTradeSkillItem", "SetCraftSpell", "SetCurrencyByID", "SetToyByItemID" }) do
+    TOOLTIP9[m] = function(self) tipReset(self) end
+end
 
 -- Offline level 8 (#367): the value a documented widget method answers when nothing set it, from its return types
 -- (tools/clients/widget-returns.json, Blizzard's generated API documentation). A number is 0, or 1 for a scale, alpha or colour;
@@ -648,7 +726,7 @@ local function member(frames, k)
     if k == "CreateTexture" then return function(self, n) return H.makeRegion(frames, self, n, "Texture") end end
     if frames.l9 and k == "CreateMaskTexture" then return function(self, n) return H.makeRegion(frames, self, n, "MaskTexture") end end
     if frames.l9 and k == "CreateLine" then return function(self, n) return H.makeRegion(frames, self, n, "Line") end end
-    if k == "CreateAnimationGroup" then return function() return stubFrame(frames) end end
+    if k == "CreateAnimationGroup" then return function(self) if frames.l9 then return H.makeAnimGroup(frames, self) end return stubFrame(frames) end end
     -- Level 8: a documented method answers its typed default (#367).
     local typed = frames.l8 and typedMember(frames, k)
     if typed then return typed end
@@ -686,10 +764,26 @@ end
 -- Level 8: the frames whose parent is this one, in the order they were made (GetChildren: frames; GetRegions: textures and
 -- font strings).
 local REGION_KINDS = { texture = true, fontstring = true, line = true, masktexture = true }
+-- Level 9 (#399): a frame answered for a key the data does not hold (guessed) is no child the game has: GetChildren skips it, or a
+-- walk that reads a few keys on every frame (ControlsIn: SearchBox, FilterButton) makes eight children per frame, to any depth.
+H.guessedKeys = setmetatable({}, { __mode = "k" })
+-- The frames of a parent come from an index built once and grown with the frame list (a walk over a large tree scanned the whole list
+-- for every frame); SetParent drops it.
 local function childrenOf(frames, self, regions)
+    local ix = rawget(frames, "childIndex")
+    if not ix then ix = { n = 0, kids = {} }; rawset(frames, "childIndex", ix) end
+    for i = ix.n + 1, #frames do
+        local w = W[frames[i]]
+        if w and w.parent ~= nil then
+            local l = ix.kids[w.parent]
+            if not l then l = {}; ix.kids[w.parent] = l end
+            l[#l + 1] = frames[i]
+        end
+    end
+    ix.n = #frames
     local out = {}
-    for _, f in ipairs(frames) do
-        if W[f] and W[f].parent == self and (REGION_KINDS[tostring(f.kind):lower()] or false) == regions then out[#out + 1] = f end
+    for _, f in ipairs(ix.kids[self] or {}) do
+        if W[f] and not H.guessedKeys[f] and W[f].parent == self and (REGION_KINDS[tostring(f.kind):lower()] or false) == regions then out[#out + 1] = f end
     end
     return unpack(out)
 end
@@ -755,20 +849,41 @@ local REAL8 = {
 -- a protected frame in combat) when it runs.
 -- Level 9: a ScrollingMessageFrame is made in Lua on these clients, from Frame with FontableFrameMixin's methods mixed in
 -- (wow-ui-source Blizzard_SharedXMLBase/ScrollingMessageFrame.lua and FontableFrameMixin.lua), so its census method list lacks them.
+-- Level 9 (#410): ScrollingMessageFrameMixin's public methods (Blizzard_SharedXML/ScrollingMessageFrame.lua); the census lists none of them.
+-- A setter keeps its value and the getter of the same name answers it; any other answers nothing.
+local SMF9 = {}
+for name in ([[GetNumMessages GetMessageInfo ForEachMessage RemoveMessagesByPredicate AdjustMessageColors TransformMessages
+    ForEachVisibleLineText ForEachMessageInfoText SetScrollAllowed IsScrollAllowed ScrollByAmount ScrollUp ScrollDown PageUp PageDown
+    ScrollToTop ScrollToBottom AddOnDisplayRefreshedCallback SetOnScrollChangedCallback GetOnScrollChangedCallback SetOnTextCopiedCallback
+    GetOnTextCopiedCallback SetOnLineRightClickedCallback GetOnLineRightClickedCallback SetScrollOffset GetScrollOffset GetMaxScrollRange
+    GetNumVisibleLines AtTop AtBottom SetMaxLines GetMaxLines GetPagingScrollAmount SetFading GetFading SetTimeVisible GetTimeVisible
+    SetFadeDuration GetFadeDuration Clear SetInsertMode GetInsertMode SetTextCopyable IsTextCopyable IsSelectingText ResetAllFadeTimes
+    BackFillMessage]]):gmatch("%S+") do SMF9[name] = true end
+local function smfMethod(k)
+    local stem = k:match("^Set(.+)")
+    if stem then return function(self, v) rawset(self, "smf_" .. stem, v) end end
+    local g = k:match("^Get(.+)") or k:match("^Is(.+)")
+    if g then
+        local zero = { NumMessages = 0, MaxScrollRange = 0, NumVisibleLines = 0, ScrollOffset = 0, PagingScrollAmount = 1 }
+        return function(self) local v = rawget(self, "smf_" .. g); if v == nil then v = zero[g] end; return v end
+    end
+    if k == "AtTop" or k == "AtBottom" then return function() return true end end
+    return function() end
+end
 local FONTABLE9 = { SetFont = true, GetFont = true, SetFontObject = true, GetFontObject = true, SetTextColor = true, GetTextColor = true,
     SetJustifyH = true, GetJustifyH = true, SetJustifyV = true, GetJustifyV = true, SetShadowColor = true, GetShadowColor = true,
     SetShadowOffset = true, GetShadowOffset = true, SetSpacing = true, GetSpacing = true, SetIndentedWordWrap = true, GetIndentedWordWrap = true }
 -- Level 9: the frames sharedMeta made for a key it only guessed is a child frame (a capitalised name no verb starts). Blizzard's
 -- mixin methods read as such a name too (GameMenuFrame.Layout, WorldMapFrame.Minimize), and the census cannot tell them apart.
 -- hooksecurefunc on one reads it as the method it is (see H.taint).
-H.guessedKeys = setmetatable({}, { __mode = "k" })
 -- Level 9 (#410): a child named ScrollBox is Blizzard's WowScrollBoxList (or WowScrollBox) by parentKey convention, and the census
 -- lost its template: it takes the ScrollBox methods (tests/fake_blizzard.lua) so its values (CalculateEdgeFade) are numbers.
 function H.keyedMixin(key, frame)
-    if key ~= "ScrollBox" then return end
-    local m = rawget(_G, "ScrollBoxListMixin")
+    local m = key == "ScrollBox" and rawget(_G, "ScrollBoxListMixin") or key == "ScrollBar" and rawget(_G, "ScrollBarMixin")
+    if not m then return end
     if type(m) == "table" then for k, v in pairs(m) do rawset(frame, k, v) end end
 end
+local NUMBER_SUFFIX9
 local function sharedMeta(frames, kind, census)
     frames.meta8 = frames.meta8 or {}
     census = census and frames.l9 and type(kind) == "string" -- level 9 (#410): a census frame of a measured kind
@@ -784,9 +899,11 @@ local function sharedMeta(frames, kind, census)
         if type(k) ~= "string" then return nil end
         local w9 = frames.l9 and frames.widgets9 and frames.widgets9[key] -- level 9 (feat/l9-helpers): DropdownButton:SetupMenu and its mixin
         if w9 and w9[k] then return w9[k] end
-        if allowed and not allowed[k] and not UNIVERSAL8[k] and not census and not (frames.l9 and key == "scrollingmessageframe" and FONTABLE9[k]) then return nil end
+        if allowed and not allowed[k] and not UNIVERSAL8[k] and not census and not (frames.l9 and key == "scrollingmessageframe" and (FONTABLE9[k] or SMF9[k])) then return nil end
         local fn = function(self, ...)
-            local real = (type(self) == "table" and rawget(self, "lines") and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k] or member(frames, k)
+            local real = (type(self) == "table" and rawget(self, "lines") and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k]
+                or (frames.l9 and SMF9[k] and type(self) == "table" and (tostring(rawget(self, "kind")):lower() == "scrollingmessageframe"
+                    or tostring(rawget(self, "name")):match("^ChatFrame%d+$")) and smfMethod(k)) or member(frames, k)
             if type(self) == "table" and self.protected and BLOCKED_IN_COMBAT[k] then
                 if inCombat() then
                     error(("Interface action failed because of an AddOn: %s on protected frame %s in combat"):format(k, tostring(self.name)), 2)
@@ -804,6 +921,13 @@ local function sharedMeta(frames, kind, census)
         rawset(t, k, fn)
         return fn
     end })
+    -- Level 9 (fix/l9-idle2): the game's metatable __index of a widget type is a table holding every method of the type, and an addon
+    -- reads it with next (OPie's exui copies it to build its own object API, then calls f:SetWidth on the result). The lazy table
+    -- lists only the methods read so far, so every method the census gives the type is made now.
+    if frames.l9 and allowed then
+        for k in pairs(allowed) do local _ = index[k] end
+        for k in pairs(UNIVERSAL8) do local _ = index[k] end
+    end
     mt = { __index = index }
     -- Level 9 (#391): a frame of no known type (a key the census lists, a template's child) answers a key that is no widget method
     -- as a frame, since a child frame is read as Parent.Child.Grandchild (SettingsPanel.Container.SettingsList) and the census lists
@@ -813,17 +937,21 @@ local function sharedMeta(frames, kind, census)
     -- (capitalised: Blizzard adds methods in Lua, ChatFrame1:AddMessage) and nil for a lower-case or underscore field
     -- (frame.healthBar, btn._textOverlay): the game answers a table or nil there, never a method.
     if frames.l9 and (not allowed or census) then
-        mt = { __index = function(self, k)
+        local function guess(self, k)
             if allowed and (allowed[k] or UNIVERSAL8[k]) then return index[k] end
             local w9 = frames.widgets9 and frames.widgets9[key]
             if w9 and w9[k] then return index[k] end -- DropdownButton:SetupMenu
             if type(k) == "string" and not k:match("^%u") then return nil end
             -- A census frame of a measured kind has no method of another widget type (FriendsTooltip is a plain Frame made from
             -- TooltipBackdropTemplate, Blizzard_FriendsFrame/*/FriendsFrame.xml: no NumLines): nil, not a stub.
-            if census and allowed and frames.widgetMethod(k) then return nil end
+            -- FontableFrameMixin's methods (SetFont...) are on a chat frame of kind Frame, Blizzard_SharedXMLBase/FontableFrameMixin.lua.
+            if census and allowed and frames.widgetMethod(k) and not FONTABLE9[k]
+                and not (rawget(self, "name") and tostring(rawget(self, "name")):match("^ChatFrame%d+$") and SMF9[k]) then
+                return nil
+            end
             -- A guessed child frame has no child of its own name: frame.NineSlice:FadeRegions walks frame.NineSlice.NineSlice... for
             -- ever otherwise (EllesmereUIBlizzardSkin WindowEngine FadeRegions); a NineSlice frame has no NineSlice (#410).
-            if frames.keyFrame(k) then
+            if frames.keyFrame(k) and not SMF9[k] then
                 if H.guessedKeys[self] == k then return nil end
                 local c = stubFrame(frames, nil, nil, nil, self)
                 H.guessedKeys[c] = k
@@ -831,11 +959,23 @@ local function sharedMeta(frames, kind, census)
                 rawset(self, k, c)
                 return c
             end
+            -- A getter of a number Blizzard adds in Lua (GetSettingValue, GetValidFrameLevel) answers 0, not a stub frame: Lua 5.1 cannot
+            -- compare a number with a table, so a stub cannot stand in for it (#410).
+            if type(k) == "string" and k:match("^Get") and not frames.widgetMethod(k)
+                and k:match("%u[%l%d]*$") and NUMBER_SUFFIX9[k:match("(%u[%l%d]*)$")] then
+                local fn = function() return 0 end
+                rawset(self, k, fn)
+                return fn
+            end
             return index[k]
-        end, __call = function() return stubFrame(frames) end,
-            -- getmetatable(f).__index is the table of methods, as in the game (HookPixelSnap reads mk.SetTexture on it): the
-            -- function above stays the working metatable.
-            __metatable = { __index = index } }
+        end
+        -- getmetatable(f).__index is a table of methods, as in the game (HookPixelSnap reads mk.SetTexture on it), and the
+        -- metatable is not protected (a library calls setmetatable(frame, ...), DBM-GUI): each frame gets its own pair, whose method
+        -- table has a metatable that guesses (#410).
+        mt = { __factory = function(frame)
+            local methods = setmetatable({}, { __index = function(_, k) return guess(frame, k) end })
+            return { __index = methods, __call = function() return stubFrame(frames) end }
+        end }
     end
     frames.meta8[key] = mt
     return mt
@@ -900,6 +1040,7 @@ function stubFrame(frames, template, name, kind, parent, census)
     if frames.l8 then
         rawset(f, "_frames8", frames)
         local mt = sharedMeta(frames, kind, census)
+        if mt.__factory then mt = mt.__factory(f) end
         local made = setmetatable(f, mt)
         -- The census's template methods the type lacks (BackdropTemplate's SetBackdrop) go on the frame, as a mixin puts them.
         local typeSet = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower[kind:lower()]
@@ -913,6 +1054,10 @@ function stubFrame(frames, template, name, kind, parent, census)
             stubFrame(frames, nil, nil, "Texture", made)
         end
         for k in pairs(keys or {}) do rawset(f, k, stubFrame(frames, nil, nil, nil, made)) end -- the template's children, made now
+        -- Level 9 (fix/l9-idle2): the intrinsic ItemButton makes its icon, Count and overlay regions (tests/fake_blizzard.lua), first.
+        -- Level 9: every frame and region carries [0], its userdata handle in the game (OPie's Kindred asserts handler[0] on a frame).
+        if frames.l9 and rawget(f, 0) == nil then rawset(f, 0, newproxy()) end
+        if frames.l9 and kind == "ItemButton" and frames.templates8 and frames.templates8.ItemButton then H.applyTemplates(frames, made, "ItemButton") end
         if template and not frames.building then
             H.applyTemplates(frames, made, template)
             if frames.l9 and type(template) == "string" then H.applyRoot(frames, made, parent, nil, template) end -- #405
@@ -1094,11 +1239,16 @@ function H.level7(st, opts)
     -- Chat (#302). DEFAULT_CHAT_FRAME is ChatFrame1 (Blizzard_ChatFrameBase/Shared/ChatFrameUtil.lua:19 / :19). ChatFrame1's kind is the
     -- census's (Frame); AddMessage(text, r, g, b, id) keeps the text in the chat (st.said) and the whole line in st.chat.
     st.chat, st.sent = {}, {}
-    -- Level 9 (#393): the object type the census measured for it (ScrollingMessageFrame), so it has that type's methods.
+    -- Level 9 (#393): the object type the census measured for it, when it measured one; otherwise a Frame.
     local measured = st.level9 and st.surface and st.surface.game and st.surface.game.frames and st.surface.game.frames.ChatFrame1
     local cfKind = measured and measured.objType or "Frame"
     local cf = stubFrame(frames, nil, "ChatFrame1", cfKind, _G.UIParent)
     cf.kind = cfKind
+    -- Level 9 (#410): the chat frame is a Frame with FontableFrameMixin (Blizzard_SharedXMLBase/FontableFrameMixin.lua) mixed in.
+    if frames.l9 then
+        for k in pairs(FONTABLE9) do rawset(cf, k, function(self, ...) return (REAL8[k] or member(frames, k))(self, ...) end) end
+        for k in pairs(SMF9) do rawset(cf, k, smfMethod(k)) end
+    end
     rawset(cf, "AddMessage", function(_, text, r, g, b, id)
         st.said[#st.said + 1] = text
         st.chat[#st.chat + 1] = { text = text, r = r, g = g, b = b, id = id }
@@ -1622,6 +1772,10 @@ function H.stubClient(opts)
         -- Level 9 (#391): whether a key on a frame of no known type is a child frame: capitalised, no method of any widget type, and
         -- no verb a method starts with.
         local VERB = "^(Set|Get|Is|Has|On|Update|Refresh|Init|Enable|Disable|Register|Unregister|Create|Add|Remove|Clear|Reset|Select|Toggle|Release|Acquire|Apply|Show|Hide|Open|Close)%u"
+        NUMBER_SUFFIX9 = { Width = true, Height = true, Level = true, Count = true, Size = true, Value = true, Scale = true, Alpha = true,
+            Percentage = true, Extent = true, Index = true, ID = true, Number = true, Offset = true }
+        local NOUNS9 = { "Button", "Frame", "Text", "Icon", "Bar", "Texture", "Border", "Background", "Highlight", "ScrollBox", "ScrollBar",
+            "Container", "Tab", "Title", "Label", "Header" }
         local known
         local function load()
             if known then return end
@@ -1634,12 +1788,17 @@ function H.stubClient(opts)
             if type(k) ~= "string" or not k:match("^%u") then return false end
             load()
             if known[k] then return false end
+            -- #410: a name that ends in a widget-like noun is a child frame even when it starts with a verb (CloseButton, ShowText).
+            for _, noun in ipairs(NOUNS9) do
+                if #k > #noun and k:sub(-#noun) == noun then return true end
+            end
             for verb in VERB:match("%((.-)%)"):gmatch("[^|]+") do
                 if k:sub(1, #verb) == verb and k:sub(#verb + 1, #verb + 1):match("%u") then return false end
             end
             return true
         end
     end
+    st.frames.fields9 = st.frames.l9 and surface and surface.frameFields9 or nil
     st.frames.returns = st.frames.l8 and surface and surface.widgetReturns or nil
     st.frames.templates8 = st.frames.l8 and surface and surface.templates8 or nil
     -- Level 9 (#391): a template carrying "since": 9 (tools/templates_from_source.lua) is answered at level 9 only.
@@ -1761,7 +1920,9 @@ end
     _G.strlenutf8 = function(s) return #s end
     _G.GetCurrentRegion = _G.GetCurrentRegion or function() return 1 end
     _G.GetCurrentRegionName = function() return "US" end
-    _G.UnitNameUnmodified = function() return opts.name or "Tester", nil end
+    -- Level 9 (fix/l9-last): unitServer is a non-nil cstring in Blizzard's API documentation (UnitDocumentation.lua), "" for no server;
+    -- OPie concatenates it ("4E-" .. first .. " " .. last). Levels 1-8 keep nil.
+    _G.UnitNameUnmodified = function() return opts.name or "Tester", st.level9 and "" or nil end
     _G.GetNormalizedRealmName = function() return "Realm" end
     st.loggedIn = opts.loggedIn ~= false -- offline level 3 starts logged out and logs in at PLAYER_LOGIN
     _G.IsLoggedIn = function() return st.loggedIn end
@@ -2126,6 +2287,12 @@ function H.clientSurface(client, root)
     s.widgetsByLower = {}
     for w, list in pairs(m.widgets) do s.widgets[w] = set(list); s.widgetsByLower[w:lower()] = s.widgets[w] end -- CreateFrame("frame") works
     -- Offline level 8 (#374): Blizzard's virtual templates (tools/templates_from_source.lua).
+    -- Offline level 9 (#399): the fields and nested keys of Blizzard's named frames (tools/frame_fields_from_source.lua).
+    local ff = io.open(root .. "/tools/clients/frame-fields.json", "r")
+    if ff then
+        local t = jns.Json.Decode(ff:read("*a")); ff:close()
+        s.frameFields9 = t and t.clients and t.clients[client]
+    end
     local tf = io.open(root .. "/tools/clients/templates.json", "r")
     if tf then
         local t = jns.Json.Decode(tf:read("*a")); tf:close()
@@ -2229,7 +2396,9 @@ function H.applyGameData(st, game, generic)
                 local kind9 = st.frames.l9 and (f.objType or f.kind) or nil
                 local fr = stubFrame(st.frames, nil, k, kind9, nil, true)
                 fr.kind = kind9 or f.kind -- the measured kind, for GetObjectType and HasScript
+                rawset(t, k, fr) -- before its keys and parent: a child that reads its parent (Level 9) finds this one
                 if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
+                local data9 = st.frames.l9 and st.frames.fields9 and st.frames.fields9[k]
                 for _, ck in ipairs(f.keys or {}) do
                     -- Level 9 (#391): Blizzard names a child by its parent ($parentMoneyFrame, ContainerFrame1MoneyFrame): when the census
                     -- measured that frame, the key is that frame, with its kind and its own keys.
@@ -2241,6 +2410,20 @@ function H.applyGameData(st, game, generic)
                         rawset(fr, ck, child)
                     end
                 end
+                if data9 then H.applyFields9(st.frames, fr, data9) end
+                -- Level 9 (#399): GetParent of a census frame is its XML parent, or else the census frame whose name it starts with
+                -- (ChatFrame2EditBox: $parentEditBox of ChatFrame2).
+                if st.frames.l9 and ws(fr).parent == nil then
+                    local pn = type(data9) == "table" and data9.p or nil
+                    if not pn then
+                        for i = #k - 1, 1, -1 do
+                            local sub = k:sub(1, i)
+                            if type(frames[sub]) == "table" and frames[sub].kind then pn = sub; break end
+                        end
+                    end
+                    local parent = pn and pn ~= k and t[pn]
+                    if type(parent) == "table" then ws(fr).parent = parent end
+                end
                 rawset(t, k, fr)
                 return fr
             end
@@ -2249,6 +2432,51 @@ function H.applyGameData(st, game, generic)
         setmetatable(_G, mt)
     end
     st.frames.scripts = game.scripts
+end
+
+-- Level 9 (#399): a census frame's fields and nested keys from Blizzard's source (tools/frame_fields_from_source.lua). A node is
+-- its widget type or { t, f = fields, c = children }. A field is a number, boolean, string, or { "CreateX" } for the constructor
+-- called with no arguments ("{}": an empty table); Blizzard's OnLoad sets it on self (CharacterFrameSidePaneMixin:OnLoad).
+-- What the census or an earlier step put on the frame stays.
+local function fieldValue9(v)
+    if type(v) ~= "table" then return v end
+    if v[1] == "{}" then return {} end
+    local make = type(v[1]) == "string" and rawget(_G, v[1]) -- rawget: not a census global made on demand
+    if type(make) == "function" then
+        local ok, obj = pcall(make)
+        if ok then return obj end
+    end
+    return {}
+end
+function H.applyFields9(frames, fr, node)
+    if type(node) ~= "table" then return end
+    -- Level 9 (fix/l9-last): a ScrollFrame answers GetScrollChild with its XML <ScrollChild> frame when the census names it
+    -- (ItemTextScrollFrame: ItemTextPageScrollChild, Blizzard_UIPanels_Game ItemTextFrame.xml). SetScrollChild still replaces it.
+    if node.s and ws(fr).scrollChild == nil then
+        local child = _G[node.s] -- a census frame is made on demand by the _G metatable
+        if type(child) == "table" and child ~= fr then
+            ws(fr).scrollChild = child
+            if ws(child).parent == nil then ws(child).parent = fr end -- SetScrollChild parents it to the scroll frame
+        end
+    end
+    for k, v in pairs(node.f or {}) do
+        if rawget(fr, k) == nil then rawset(fr, k, fieldValue9(v)) end
+    end
+    for key, sub in pairs(node.c or {}) do
+        local child = rawget(fr, key)
+        local t = type(sub) == "table" and sub.t or sub
+        if child == nil then
+            if t == "Texture" then child = fr:CreateTexture()
+            elseif t == "FontString" then child = fr:CreateFontString()
+            elseif t == "MaskTexture" then child = fr:CreateMaskTexture()
+            else
+                child = stubFrame(frames, nil, nil, t, fr)
+                H.keyedMixin(key, child)
+            end
+            rawset(fr, key, child)
+        end
+        if type(child) == "table" and type(sub) == "table" then H.applyFields9(frames, child, sub) end
+    end
 end
 
 function H.applySurface(st, surface)
@@ -2607,7 +2835,41 @@ end
 -- registration reaches it as it does a frame addon code makes; a texture or font string is a region of its parent. The
 -- templates are applied by the caller.
 local XML_REGIONS = { texture = true, fontstring = true, masktexture = true, line = true }
+-- Level 9 (fix/l9-idle2): an animation group keeps whether it plays. Play starts it (OnPlay), Pause holds it, Stop and Finish end it
+-- (OnStop, OnFinished). Blizzard's wiki: AnimationGroup:Play, Stop, Pause, Finish, IsPlaying, IsPaused, IsDone. Nothing is timed: a
+-- started group stays playing until the addon stops or finishes it (unmeasured, chosen).
+function H.makeAnimGroup(frames, parent)
+    local g = stubFrame(frames, nil, nil, nil, parent)
+    local state = { playing = false, paused = false, done = false, looping = "NONE" }
+    local function fire(name, ...)
+        local fn = rawget(g, "scripts") and g.scripts[name]
+        if type(fn) == "function" then
+            local ok, err = pcall(fn, g, ...)
+            if not ok then local h = rawget(_G, "geterrorhandler"); if type(h) == "function" then h()(err) end end
+        end
+    end
+    rawset(g, "Play", function() state.playing, state.paused, state.done = true, false, false; fire("OnPlay") end)
+    rawset(g, "Pause", function() if state.playing then state.playing, state.paused = false, true; fire("OnPause") end end)
+    rawset(g, "Stop", function()
+        local was = state.playing or state.paused
+        state.playing, state.paused, state.done = false, false, false
+        if was then fire("OnStop"); fire("OnFinished", true) end
+    end)
+    rawset(g, "Finish", function()
+        local was = state.playing or state.paused
+        state.playing, state.paused, state.done = false, false, true
+        if was then fire("OnFinished", false) end
+    end)
+    rawset(g, "IsPlaying", function() return state.playing end)
+    rawset(g, "IsPaused", function() return state.paused end)
+    rawset(g, "IsDone", function() return state.done end)
+    rawset(g, "IsPendingFinish", function() return false end)
+    rawset(g, "SetLooping", function(_, v) state.looping = v end)
+    rawset(g, "GetLooping", function() return state.looping end)
+    return g
+end
 local function xmlMake(frames, template, name, kind, parent)
+    if frames.l9 and kind == "AnimationGroup" then return H.makeAnimGroup(frames, parent) end
     frames.building = true
     local f
     local create = rawget(_G, "CreateFrame")
@@ -2873,7 +3135,13 @@ function H.level8(st, env)
     end
     -- Tables Blizzard's frames make in their OnLoad, which the census reads as frames' keys only (Blizzard_MapCanvas
     -- MapCanvasMixin:OnLoad sets pinPools; AddonCompartment.lua sets registeredAddons).
-    for path, make in pairs({ ["WorldMapFrame.pinPools"] = {}, ["AddonCompartmentFrame.registeredAddons"] = {} }) do
+    local onLoadTables = { ["WorldMapFrame.pinPools"] = {}, ["AddonCompartmentFrame.registeredAddons"] = {} }
+    -- Level 9 (fix/l9-idle2): WorldMapMixin:OnLoad sets self.questLogWidth = 333 (Blizzard_WorldMap/Blizzard_WorldMap.lua:106, forever
+    -- 1.60.1; classic_era 1.15.9 has no such field). Leatrix_Maps adds it to a width when the quest log is shown.
+    if st.level9 and env.client == "forever" then onLoadTables["WorldMapFrame.questLogWidth"] = 333 end
+    -- WorldMapMixin:OnLoad also sets self.overlayFrames = {} (Blizzard_WorldMap.lua:450; the Cata and Wrath files of classic_era too).
+    if st.level9 then onLoadTables["WorldMapFrame.overlayFrames"] = {} end
+    for path, make in pairs(onLoadTables) do
         local fname, key = path:match("^([^%.]+)%.(.+)$")
         if st.surface and st.surface.game and st.surface.game.frames and st.surface.game.frames[fname] then
             local f = _G[fname] -- made on first read
@@ -2909,6 +3177,7 @@ function H.level8(st, env)
             end
         end
         st.frames.widgets9 = env.widgets9
+        if env.after9 then env.after9() end
         if env.templates9 and st.frames.templates8 then st.frames.templates8 = setmetatable(env.templates9, { __index = st.frames.templates8 }) end
     end
     -- Level 9 (#385): documented functions nothing above answers get their typed default (tests/fake_typed.lua).
