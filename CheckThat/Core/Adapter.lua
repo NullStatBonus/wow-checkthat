@@ -439,10 +439,11 @@ function Adapter.CensusReturns(names)
     end
     return out
 end
--- The names of the console variables, or nil when the client cannot list them (one read).
+-- The names of the console variables, or nil when the client cannot list them (one read). Era 1.15.9 and Forever 1.60.1 have
+-- only the global ConsoleGetAllCommands (measured by the 1.2.0 census, 2026-12-05); a client with C_Console uses that.
 function Adapter.CensusCVarNames()
     local console = _G.C_Console
-    local all = type(console) == "table" and console.GetAllCommands
+    local all = (type(console) == "table" and console.GetAllCommands) or _G.ConsoleGetAllCommands
     if type(all) ~= "function" then return nil end
     local ok, list = pcall(all)
     if not ok or type(list) ~= "table" then return nil end
