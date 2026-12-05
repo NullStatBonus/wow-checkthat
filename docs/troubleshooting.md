@@ -160,7 +160,7 @@ Globals read as nil in this run (interface 11509):
 
 ## A test passes or fails differently at the newest level
 
-**Symptom:** after updating the tools, `ct test` or an offline block at `level: 7` or `level: 8` behaves differently.
+**Symptom:** after updating the tools, `ct test` or an offline block at `level: 7`, `level: 8` or `level: 9` behaves differently.
 
 **Cause:** level 7 answers as the game does ([What the fake client models](addon-tests.md#what-the-fake-client-models)):
 - A function inside a measured game table (`C_GameRules.IsGameRuleActive`, `Settings.*`) returns nothing until you mock it.
@@ -175,7 +175,13 @@ Level 8 also changes:
 - The addons your TOC names in `## Dependencies` load first and must be beside your addon folder; a required one that is missing fails the load.
 - Your XML frames are made, and their `OnLoad` runs.
 
-**Fix:** mock what your addon needs from the game, give `ct.test` the option `{ level = 7 }` for a test that needs the older answers, or keep an offline block at its older `level` until you update it ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
+Level 9 also changes:
+- A documented game function that answered nothing now answers a typed default (0, false, an empty string or nil by its documented return types). The answered-nothing list marks each such call `(typed default)`. A test that expected `nil` from one of them sees the default.
+- An idle character has a 16-slot backpack and no skill lines.
+- A timer made in a timer callback, also with 0 seconds, runs in the next frame, not in the same one.
+- An addon's virtual `<Font>` is a named font object, the census's child keys are frames, and a run warns about a template no data knows.
+
+**Fix:** mock what your addon needs from the game, give `ct.test` the option `{ level = 8 }` (or 7) for a test that needs the older answers, or keep an offline block at its older `level` until you update it ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
 
 ## Version-mismatch and stale-plan warnings
 
