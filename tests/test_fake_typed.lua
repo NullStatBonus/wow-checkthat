@@ -129,6 +129,32 @@ test("the generated file: both clients, the documented examples, the shape the c
         end
     end
     T.same(data.clients.forever["C_SkillInfo.GetNumSkillLines"], { { "number", false } })
+    T.same(data.args.era.GetSpecializationInfoForClassID, { { "classID", "number", false }, { "index", "luaIndex", false }, { "gender", "UnitSex", true } })
+    T.same(data.args.era["C_Container.GetContainerItemInfo"], { { "containerIndex", "BagIndex", false }, { "slotIndex", "luaIndex", false } })
+    T.eq(data.args.era.GetKeyRingSize, nil) -- no arguments: not listed
+end)
+
+test("a function that takes an index into a list stays a stub; one that does not is answered", function()
+    local st = fake()
+    local ARGS = {
+        ["C_Fake.NumSlots"] = { { "containerIndex", "BagIndex", false } },
+        ["C_Fake.Flag"] = { { "n", "luaIndex", false } },
+        ["C_Fake.Name"] = { { "slot", "number", false } },
+        ["C_Fake.Maybe"] = { { "line", "number", false } },
+        ["C_Fake.Kind"] = { { "classID", "number", false }, { "spellID", "number", false } },
+        GetCount = { { "slotIndex", "number", false } },
+    }
+    local all = {}
+    for k, v in pairs(RETURNS) do all[k] = v end
+    all["C_Fake.Name"] = RETURNS["C_Fake.Name"]
+    local installed = install(st, all, ARGS)
+    local seen = {}
+    for _, p in ipairs(installed) do seen[p] = true end
+    T.ok(not seen["C_Fake.NumSlots"] and not seen["C_Fake.Flag"] and not seen["C_Fake.Name"] and not seen.GetCount)
+    T.eq(C_Fake.NumSlots(1), nil)
+    T.eq(GetCount(1), nil)
+    T.ok(seen["C_Fake.Mixed"]) -- no arguments listed: answered as before
+    T.eq(C_Fake.Mixed(), "")
 end)
 
 finish()

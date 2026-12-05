@@ -620,7 +620,7 @@ end)
 -- === end of load on demand ===
 
 -- === loop until nil (fix/l9-regress-timeouts) ===
-test("level 9: a loop that reads a typed-default function until it answers nil ends", function()
+test("level 9: a loop that reads an index-taking function until it answers nil ends at the first call", function()
     local _, r = ok(9, function()
         if not GetSpecializationInfoForClassID then return "missing" end
         local n = 0
@@ -628,7 +628,7 @@ test("level 9: a loop that reads a typed-default function until it answers nil e
         return n
     end)
     local detail = r.steps[#r.steps].detail
-    T.eq(detail, "returned [1000]")
+    T.eq(detail, "returned [0]") -- the first call answers nil: the function takes an index, so it stays a stub
 end)
 -- === end of loop until nil ===
 

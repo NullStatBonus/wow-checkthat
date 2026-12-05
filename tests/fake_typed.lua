@@ -3,7 +3,8 @@
 -- documented return types with the rules of defaultReturn in tests/harness.lua: a non-nilable number 0, a bool false, a string "";
 -- a nilable return, a table, a structure, an enumeration or a type this file does not know stays nil. A function with no value to
 -- answer stays the stub that answers nothing. returns is the "clients" entry of tools/clients/function-returns.json for the
--- client: { ["Namespace.Name"] or ["Name"] = { { type, nilable, kind }, ... } }. A mock always wins: it replaces the stub
+-- client: { ["Namespace.Name"] or ["Name"] = { { type, nilable, kind }, ... } }. args, when given, is the "args" entry of that file for
+-- the client: { path = { { name, type, nilable }, ... } }. A function that takes an index into a list stays a stub (see looksUp). A mock always wins: it replaces the stub
 -- before this runs, or after it.
 --
 -- Each call still reaches the answered-nothing report: it calls st.onDefault(path, ...) when that is set, in place of st.onEmpty
@@ -42,6 +43,17 @@ local HAND = {
     end,
 }
 
+-- An idle character's lists are empty, so a function that looks up an entry BY INDEX has nothing to answer: it stays the stub that
+-- answers nothing (nil), and a loop that reads "until nil" ends at its first call. A function is a lookup when any argument has the
+-- type luaIndex, or a name that ends in "index" (any case: index, slotIndex, containerIndex) or is "slot" or "line".
+local function looksUp(spec)
+    for _, a in ipairs(spec or {}) do
+        local name = tostring(a[1]):lower()
+        if a[2] == "luaIndex" or name:sub(-5) == "index" or name == "slot" or name == "line" then return true end
+    end
+    return false
+end
+
 local function put(path, fn)
     local ns, member = path:match("^([^.]+)%.(.+)$")
     if ns then
@@ -54,7 +66,7 @@ local function put(path, fn)
     return true
 end
 
-return function(st, returns)
+return function(st, returns, args)
     local installed = {}
     local function current(path)
         local ns, member = path:match("^([^.]+)%.(.+)$")
@@ -66,17 +78,10 @@ return function(st, returns)
         local g = st.generated and st.generated[path]
         return g ~= nil and g ~= true and current(path) == g and not (st.installedFrom and st.installedFrom[path])
     end
-    -- A loop that reads "until the function answers nil" (an index past the end) never ends on a typed default, which is never nil.
-    -- After END_OF_LIST distinct argument lists a path answers nothing, as a list that ran out does.
-    local END_OF_LIST = 1000
     local function answer(path, values, n)
-        local seen, count = {}, 0
         return function(...)
             local on = st.onDefault
             if on then on(path, ...) end
-            local key = table.concat({ tostring((...)), tostring(select("#", ...) > 1 and (select(select("#", ...), ...)) or "") }, "\1")
-            if count >= END_OF_LIST then return end
-            if not seen[key] then seen[key] = true; count = count + 1 end
             return unpack(values, 1, n)
         end
     end
@@ -92,7 +97,7 @@ return function(st, returns)
         end
     end
     for path, spec in pairs(returns or {}) do
-        if stub(path) then
+        if stub(path) and not looksUp(args and args[path]) then
             local values, any = {}, false
             for i, r in ipairs(spec) do
                 values[i] = typed(r[1], r[2], r[3])
