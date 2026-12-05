@@ -654,4 +654,19 @@ test("level 9: a loop that reads an index-taking function until it answers nil e
 end)
 -- === end of loop until nil ===
 
+test("level 9: the runner's own work while a load-on-demand addon loads is not charged to the running script (EllesmereUI timer)", function()
+    local function work() for i = 1, 3000 do math.floor(i) end end
+    local ok1 = H.budgeted(20000, function() work() end)
+    T.ok(not ok1, "unpaused work trips a small budget")
+    local ok2, err = H.budgeted(20000, function() H.budgetPaused = true; work(); H.budgetPaused = false end)
+    T.ok(ok2, tostring(err))
+    T.eq(H.budgetPaused, false)
+    local r, s = (function()
+        local rr = Runner.run({ toc = FOREVER, level = 9, steps = { { hook = "t" } } }, { hooks = { t = function() return C_AddOns.LoadAddOn("Nope") end } })
+        return rr, rr.steps[#rr.steps]
+    end)()
+    T.ok(s.ok, tostring(s.detail))
+    T.eq(H.budgetPaused, false)
+end)
+
 finish()
