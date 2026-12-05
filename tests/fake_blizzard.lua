@@ -369,7 +369,20 @@ return function(env)
         end
         return p
     end
+    -- Blizzard_SharedXMLBase/Pools.lua PoolCollectionBaseMixin: CreatePool takes the arguments of GetOrCreatePool; a template with
+    -- no pool enumerates nothing (nop) and releases nothing.
+    Coll.CreatePool = Coll.GetOrCreatePool
     function Coll:GetPool(template, specialization) return self.pools[collKey(template, specialization)] end
+    function Coll:HasPool(poolKey) return self.pools[poolKey] ~= nil end
+    function Coll:ReleaseAllByTemplate(template, specialization)
+        local p = self:GetPool(template, specialization)
+        if p then p:ReleaseAll() end
+    end
+    function Coll:EnumerateActiveByTemplate(template, specialization)
+        local p = self:GetPool(template, specialization)
+        if p then return p:EnumerateActive() end
+        return function() end
+    end
     function Coll:Acquire(template, specialization)
         local p = assert(self:GetPool(template, specialization), "no pool for this template")
         return p:Acquire()
