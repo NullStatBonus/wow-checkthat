@@ -1,8 +1,31 @@
-# CurseForge and Wago listing
+# Store listing
 
-**Summary:** Test WoW Classic Era & Forever addons: guided in-game plans with automatic evidence checks, plus a fast offline Lua test toolkit on GitHub.
+This page has the text and field values for the CurseForge and Wago projects. Both TOC files already have the project IDs (`## X-Curse-Project-ID`, `## X-Wago-ID`). To release, see [publishing.md](publishing.md).
 
-## CheckThat
+## Fields
+
+| Field | Value |
+|---|---|
+| Project name | CheckThat |
+| Slug / URL name | checkthat |
+| Summary (one line, keep under 250 characters) | Test WoW Classic Era & Forever addons: guided in-game plans with automatic evidence checks, plus a fast offline Lua test toolkit on GitHub. |
+| Main category | Development Tools |
+| Additional categories | Libraries, Miscellaneous |
+| Game versions | Classic Era (1.15.x) and WoW Forever (1.60.x). The packager reads `## Interface` from each TOC: 11509 for `CheckThat_Vanilla.toc`, 16001 for `CheckThat_Camelot.toc`. |
+| License | MIT |
+| Source code URL | `https://github.com/NullStatBonus/wow-checkthat` |
+| Issues URL | `https://github.com/NullStatBonus/wow-checkthat/issues` |
+| Relations | Optional: BugGrabber (works standalone without it). Ace3 libraries are bundled. |
+| Tags | testing, developer, qa, unit tests, test plan, debug, logging, classic, forever |
+| Release type | Release (use Beta for pre-release tags) |
+| Changelog | Taken from `CHANGELOG.md` by the packager; nothing to type. |
+| Donations | none |
+
+## Description
+
+Paste this into the description box (CurseForge and Wago both take Markdown or HTML; use the Markdown editor if offered). Image URLs point to `main` on GitHub so they render automatically on both sites once merged.
+
+---
 
 ![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/images/banner.png)
 

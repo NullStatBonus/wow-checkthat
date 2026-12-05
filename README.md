@@ -2,7 +2,7 @@
 
 ![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](docs/images/banner.png)
 
-**[Quick Start](docs/getting-started.md)** · **[Settings](docs/settings.md)** · **[Commands](docs/commands.md)** · **[FAQ & Troubleshooting](docs/faq.md)** · **[Changelog](CHANGELOG.md)**
+**[Quick Start](docs/getting-started.md)** · **[Settings & Setup](docs/settings.md)** · **[Commands](docs/commands.md)** · **[FAQ & Troubleshooting](docs/faq.md)** · **[Changelog](CHANGELOG.md)**
 
 ---
 
@@ -12,7 +12,7 @@ CheckThat never plays for you. Every in-game action stays a real click or keypre
 
 ![How CheckThat Works: offline Lua testing with the GitHub CLI toolkit and guided in-game testing with the CheckThat addon](docs/images/workflow.png)
 
-## Install & Quick Start
+## Install & quick start
 
 - **Building an addon?** Follow the [10-minute Quick Start](docs/getting-started.md) to run offline Lua tests (`ct test`) and build your first in-game plan, or see [Set up the tools](docs/setup.md).
 - **Running a test plan in WoW?** Install **CheckThat** from CurseForge or Wago (no Python, LuaJIT, or build tools needed):
@@ -21,15 +21,17 @@ CheckThat never plays for you. Every in-game action stays a real click or keypre
   3. Type `/reload` (or log out) so WoW saves your run. Use `/ct export` if you need to send results to someone else.
 
 <details>
-<summary>Manual addon installation</summary>
+<summary>Manual installation</summary>
 
 1. Download or clone this repository.
-2. Copy the `CheckThat/` folder into your WoW `Interface/AddOns/` directory.
+2. Copy the `CheckThat/` folder into your WoW AddOns directory:
+   - **Classic Era:** `World of Warcraft/_classic_era_/Interface/AddOns/`
+   - **WoW Forever:** `World of Warcraft/_forever_/Interface/AddOns/`
 3. Restart WoW (or `/reload`) and confirm **CheckThat** is enabled in the AddOns list.
 
 </details>
 
-## Core Features
+## Core features
 
 ### Offline Lua testing & CI
 
@@ -62,7 +64,7 @@ end)
 - **Automatic evidence checks.** Verifies debug log lines (including timed sequences and captured values), typed addon facts (`CheckThat.Report`), entry points (`CheckThat.Entry`), live game state, Lua errors, and blocked actions.
 - **Categories, tracker & feedback.** Filter or rerun categories in `/ct tracker`, review stored runs on Home, and get optional result sounds and key bindings. ([Feature reference](docs/features.md))
 
-## Essential Commands
+## Essential commands
 
 `/checkthat` works the same as `/ct`.
 
@@ -77,16 +79,16 @@ end)
 
 See the full list of in-game and developer commands in [Commands](docs/commands.md).
 
-## Guides & Help
+## Guides & help
 
-### In-Game Runner
-- [Settings & Setup](docs/settings.md) — settings pages, profiles, run retention, and key bindings
-- [Commands](docs/commands.md) — complete `/ct` player and developer slash command reference
-- [FAQ & Troubleshooting](docs/faq.md) — good-to-know limits, combat/macro rules, privacy, and bug reporting
-- [Troubleshooting](docs/troubleshooting.md) — common CLI and in-game errors with causes and fixes
-- [Feature reference](docs/features.md) — detailed in-game behavior and debug log lines
+### In-game runner
+- **[Settings & Setup](docs/settings.md)** — settings pages, profiles, run retention, and key bindings
+- **[Commands](docs/commands.md)** — complete `/ct` player and developer slash command reference
+- **[FAQ & Troubleshooting](docs/faq.md)** — good-to-know limits, combat/macro rules, privacy, and bug reporting
+- **[Troubleshooting](docs/troubleshooting.md)** — common CLI and in-game errors with causes and fixes
+- **[Feature reference](docs/features.md)** — detailed in-game behavior and debug log lines
 
-### Addon Developers
+### Addon developers
 - [10-minute Quick Start](docs/getting-started.md) · [Set up the tools](docs/setup.md) · [Which command proves what](docs/tools-guide.md)
 - [Test your addon's Lua (`ct test`)](docs/addon-tests.md) · [Testing cookbook](docs/recipes.md) · [Offline checks & CTProbe](docs/offline-and-recordings.md)
 - [Write a plan](docs/authoring-plans.md) · [Make your addon testable](docs/debug-logging.md) · [Collect evidence](docs/harvesting.md)
@@ -95,7 +97,7 @@ See the full list of in-game and developer commands in [Commands](docs/commands.
 ### Contributors
 - [Contributing](CONTRIBUTING.md) · [Maintain CheckThat](docs/maintaining.md) · [Release checks](docs/test-plan.md) · [Publishing](docs/publishing.md) · [Localization](docs/localization.md) · [Measured contracts](docs/contracts.md)
 
-## Contributing & License
+## Contributing & license
 
 Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for local setup (`make test`, `make check`), coding conventions, and the pull request workflow.
 

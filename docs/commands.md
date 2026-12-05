@@ -2,15 +2,13 @@
 
 ![CheckThat — WoW Classic Era & Forever Addon Testing Toolkit](images/banner.png)
 
-**[README](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings](settings.md)** · **Commands** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
+**[Overview](../README.md)** · **[Quick Start](getting-started.md)** · **[Settings & Setup](settings.md)** · **Commands** · **[FAQ & Troubleshooting](faq.md)** · **[Changelog](../CHANGELOG.md)**
 
 ---
 
-## In-Game Slash Commands
-
 `/checkthat` is the long form of `/ct` and takes the same arguments.
 
-### Player Commands
+## Everyday commands
 
 | Command | What it does |
 | --- | --- |
@@ -18,9 +16,7 @@
 | `/ct settings [page]` | Open settings: `home`, `plans`, `appearance`, `advanced`, `about`, `profiles`. |
 | `/ct help [topic]` | Help for `appearance`, `diagnostics`, and `runs`. |
 | `/ct status [topic]` | Show the run status, the settings, or both. Topics: `run`, `settings`. |
-| `/ct get <key>`, `/ct set <key> <value>` | Read or change a card setting (`card.scale`, `card.background-opacity`, `card.text-opacity`, `card.locked`, `card.sound`). |
-| `/ct debug on`, `/ct debug off` | Record or stop the debug log. |
-| `/ct log`, `/ct log clear` | Open the debug report in a copyable window. Clear the log after confirmation. |
+| `/ct get <key>`, `/ct set <key> <value>` | Read or change a card setting (see [Settings keys](#settings-keys-ct-get--ct-set) below). |
 | `/ct import` | Paste a plan string, or choose the built-in self-test or a recent plan. |
 | `/ct start <addon>` | Start a run for an imported plan. The addon name works in any letter case. |
 | `/ct end` | End the current run after confirmation. The card also has **End run** in its Menu. |
@@ -36,7 +32,32 @@
 | `/ct version` | Show the CheckThat version. During a run it also reports the `version` fact so a plan can check for a minimum version. |
 | `/ct reload` | Reload the interface so saved variables are written. |
 
-### Developer Commands
+## Debug & bug-report commands
+
+| Command | What it does |
+| --- | --- |
+| `/ct debug on`, `/ct debug off` | Record or stop the debug log. |
+| `/ct log`, `/ct log clear` | Open the debug report in a copyable window. Clear the log after confirmation. |
+
+See [Reporting a problem](faq.md#reporting-a-problem) for step-by-step bug-report instructions.
+
+## Settings keys (`/ct get` & `/ct set`)
+
+| Key | Valid values | Default |
+| --- | --- | --- |
+| `card.scale` | Whole numbers `50`–`200` | `100` |
+| `card.background-opacity` | Whole numbers `0`–`100` | `90` |
+| `card.text-opacity` | Whole numbers `0`–`100` | `100` |
+| `card.locked` | `on` or `off` | `off` |
+| `card.sound` | `on` or `off` | `on` |
+
+Example:
+
+```text
+/ct set card.background-opacity 80
+```
+
+## Tester & developer commands
 
 The self-test and the tools use these commands. They work, but they are not stable: a later version may change or move them.
 
@@ -48,6 +69,6 @@ The self-test and the tools use these commands. They work, but they are not stab
 | `/ct sound <name>` | Play one result sound: `tick`, `chime-up`, `chime-down`, `attention`, or `finish`. Plays even with **Play result sounds** off. |
 | `/ct census` | Record what this game client provides (globals and their values, the game's text, API tables, enums, named frames, widget methods and scripts, templates) in saved variables for `ct census`. Refuses in combat and waits while you fight. |
 
-## Command-Line (`ct`) Tools
+## Command-line (`ct`) tools
 
 For offline Lua testing, plan validation, and evidence harvesting commands (`ct test`, `ct offline`, `ct validate`, `ct collect`, `ct report`, and more), see [Which command proves what](tools-guide.md).
