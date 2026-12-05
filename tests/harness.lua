@@ -2618,11 +2618,12 @@ function H.functionReturns(client)
             chunk("CheckThat", jns)
             local data = jns.Json.Decode(f:read("*a"))
             cache = type(data) == "table" and data.clients or {}
+            package.loaded["checkthat.functionArgs"] = type(data) == "table" and data.args or {} -- optional key: older files have none
         end
         if f then f:close() end
         package.loaded["checkthat.functionReturns"] = cache
     end
-    return cache[client]
+    return cache[client], (package.loaded["checkthat.functionArgs"] or {})[client]
 end
 
 -- Offline level 8 (#370, #371): installs tests/fake_defaults.lua and tests/fake_blizzard.lua. A def goes in only where the client has
@@ -2689,10 +2690,10 @@ function H.level8(st, env)
     end
     -- Level 9 (#385): documented functions nothing above answers get their typed default (tests/fake_typed.lua).
     if st.level9 then
-        local returns = H.functionReturns(env.client)
+        local returns, args = H.functionReturns(env.client)
         local typed = loadfile(here .. "/fake_typed.lua")
         if typed and returns then
-            for _, path in ipairs(typed()(st, returns)) do st.installedFrom[path] = "fake_typed.lua"; installed[#installed + 1] = path end
+            for _, path in ipairs(typed()(st, returns, args)) do st.installedFrom[path] = "fake_typed.lua"; installed[#installed + 1] = path end
         end
     end
     return installed
