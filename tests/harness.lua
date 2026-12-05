@@ -23,6 +23,65 @@ local function str(n, fname, v) -- what a C string argument takes: a string, or 
 end
 local function charSet(chars) return "[" .. chars:gsub("[%]%^%-%%]", "%%%0") .. "]" end
 local COLOR = {} -- ColorMixin
+-- string.format with positional arguments (#389). The game's string.format reads "%2$s %1$s" (wiki: String.format and the
+-- localized strings of the game, e.g. "%1$s of %2$s"); LuaJIT rejects it. Unmeasured: the wiki describes it, no probe has run it.
+-- A format with no "%n$" goes to the real function unchanged.
+local rawFormat = string.format
+function H.gameFormat(fmt, ...)
+    if type(fmt) ~= "string" or not fmt:find("%%%d+%$") then return rawFormat(fmt, ...) end
+    local args, out, picked, p, seq, pos = { n = select("#", ...), ... }, {}, {}, 0, 0, 1
+    while true do
+        local s = fmt:find("%", pos, true)
+        if not s then out[#out + 1] = fmt:sub(pos); break end
+        out[#out + 1] = fmt:sub(pos, s - 1)
+        if fmt:sub(s + 1, s + 1) == "%" then
+            out[#out + 1] = "%%"; pos = s + 2
+        else
+            local n = fmt:match("^(%d+)%$", s + 1)
+            local idx
+            if n then idx = tonumber(n); pos = s + 1 + #n + 1 else seq = seq + 1; idx = seq; pos = s + 1 end
+            if idx < 1 or idx > args.n then error(("bad argument #%d to 'format' (no value)"):format(idx + 1), 2) end
+            p = p + 1; picked[p] = args[idx]
+            out[#out + 1] = "%"
+        end
+    end
+    return rawFormat(table.concat(out), unpack(picked, 1, p))
+end
+-- debugstack(start, count1, count2) in the game's line form (#389): each Lua frame reads "[Interface/AddOns/<Folder>/<file>]:<line>:
+-- in function ...", the form BugGrabber's stack shows (docs/contracts.md, measured on Forever 1.60.1); the wiki page API debugstack
+-- gives only "file.lua:2: in function a" and "..." between the first count1 and last count2 lines. A path under an addon folder the
+-- runner registered in H.addonRoots (folder path -> folder name) is rewritten; any other path stays as it is. Starts at the caller.
+H.addonRoots = {}
+local function gamePath(src)
+    if src:sub(1, 1) ~= "@" then return src end
+    local path = src:sub(2)
+    for root, name in pairs(H.addonRoots) do
+        if path:sub(1, #root + 1) == root .. "/" then return "Interface/AddOns/" .. name .. path:sub(#root + 1) end
+    end
+    local rest = path:match("[/\\]AddOns[/\\](.*)$")
+    return rest and ("Interface/AddOns/" .. rest) or path
+end
+function H.debugstack(start, count1, count2)
+    start, count1, count2 = tonumber(start) or 1, tonumber(count1) or 12, tonumber(count2) or 10
+    local lines, level = {}, 1 + math.max(start, 1)
+    while true do
+        local i = debug.getinfo(level, "Slnf")
+        if not i then break end
+        local name = i.name and ("'" .. i.name .. "'") or ("<" .. gamePath(i.source) .. ":" .. tostring(i.linedefined) .. ">")
+        if i.what == "C" then lines[#lines + 1] = "[C]: in function " .. name
+        else lines[#lines + 1] = ("[%s]:%d: in function %s"):format(gamePath(i.source), i.currentline, name) end
+        level = level + 1
+    end
+    if #lines > count1 + count2 then
+        local cut = {}
+        for k = 1, count1 do cut[#cut + 1] = lines[k] end
+        cut[#cut + 1] = "..."
+        for k = #lines - count2 + 1, #lines do cut[#cut + 1] = lines[k] end
+        lines = cut
+    end
+    return table.concat(lines, "\n") .. (#lines > 0 and "\n" or "")
+end
+
 local HELPERS = {
     Mixin = function(o, ...) for i = 1, select("#", ...) do for k, v in pairs((select(i, ...))) do o[k] = v end end; return o end,
     -- CopyTable(settings, shallow): a deep copy unless shallow; a table inside itself recurses until the stack runs out, as the game's does
@@ -95,7 +154,7 @@ local HELPERS = {
     end,
     tostringall = function(...) local t = { n = select("#", ...), ... }; for i = 1, t.n do t[i] = tostring(t[i]) end; return unpack(t, 1, t.n) end,
     date = function(...) return osdate(...) end,
-    debugstack = function() return debug.traceback("", 2) end,
+    debugstack = function(...) return H.debugstack(...) end,
     GetTimePreciseSec = function() return osclock() end,
     debugprofilestop = function() return osclock() * 1000 end,
     -- The game's trig functions work in degrees.
@@ -181,7 +240,7 @@ local LEVEL6_HELPERS = {
     end,
     strjoin = function(sep, ...) return table.concat({ ... }, sep) end,
     date = function(...) return osdate(...) end,
-    debugstack = function() return debug.traceback("", 2) end,
+    debugstack = function(...) return H.debugstack(...) end,
     GetTimePreciseSec = function() return osclock() end,
     debugprofilestop = function() return osclock() * 1000 end,
     sin = HELPERS.sin, cos = HELPERS.cos, tan = HELPERS.tan, asin = HELPERS.asin, acos = HELPERS.acos, atan = HELPERS.atan, atan2 = HELPERS.atan2,
@@ -368,7 +427,7 @@ local function ws(f) local s = W[f]; if not s then s = {}; W[f] = s end; return 
 -- Shown, with every parent shown too (the game's IsVisible). A loop of parents counts as hidden.
 local function visible(f)
     local seen = {}
-    while f do
+    while type(f) == "table" do -- a parent that is no table (an addon passed a function, #387) ends the walk
         if seen[f] or not rawget(f, "shown") then return false end
         seen[f] = true
         f = W[f] and W[f].parent
@@ -1523,6 +1582,7 @@ end
     st.loggedIn = opts.loggedIn ~= false -- offline level 3 starts logged out and logs in at PLAYER_LOGIN
     _G.IsLoggedIn = function() return st.loggedIn end
     _G.tinsert, _G.tremove = table.insert, table.remove
+    string.format = H.gameFormat -- the game patches the string library (#389); addon code and "%1$s":format() read it too
     _G.format = string.format
     _G.max, _G.min, _G.floor = math.max, math.min, math.floor
     if opts.widgets then H.level7(st, opts) end -- before the surface, which drops what the client lacks
@@ -2082,7 +2142,7 @@ function H.clock(st, clock)
     local function add(seconds, fn, handle, level)
         if type(seconds) ~= "number" or type(fn) ~= "function" then error("Usage: C_Timer(seconds, callback)", level) end
         st.seq = st.seq + 1
-        st.queue[#st.queue + 1] = { due = st.now + math.max(seconds, 0), seq = st.seq, fn = fn, handle = handle, every = seconds }
+        st.queue[#st.queue + 1] = { due = st.now + math.max(seconds, 0), seq = st.seq, fn = fn, handle = handle, every = seconds, frame = st.frameNo }
     end
     local function handle(seconds, fn, iterations)
         if iterations ~= nil and type(iterations) ~= "number" then error("Usage: C_Timer.NewTicker(seconds, callback[, iterations])", 3) end
@@ -2147,11 +2207,13 @@ function H.clock(st, clock)
             end
         end
         -- Runs the timers due by upto; returns false when the callback limit stopped the wait.
+        -- Level 9 (#388): a timer made in a frame, even with a delay of 0, runs from the next frame on (t.frame is the frame that made it).
         local function runDue(upto)
+            st.frameNo = (st.frameNo or 0) + 1
             while true do
                 local best, bi
                 for i, t in ipairs(st.queue) do
-                    if t.due <= upto and (not best or t.due < best.due or (t.due == best.due and t.seq < best.seq)) then best, bi = t, i end
+                    if t.due <= upto and not (st.level9 and t.frame == st.frameNo) and (not best or t.due < best.due or (t.due == best.due and t.seq < best.seq)) then best, bi = t, i end
                 end
                 if not best then return true end
                 if ran >= st.maxCallbacks then
@@ -2169,7 +2231,7 @@ function H.clock(st, clock)
                         if h.left then h.left = h.left - 1 end
                         if not h.left or h.left > 0 then
                             st.seq = st.seq + 1
-                            best.due, best.seq = st.now + math.max(best.every, 0.0001), st.seq -- a 0-second ticker still moves on
+                            best.due, best.seq, best.frame = st.now + math.max(best.every, 0.0001), st.seq, st.frameNo -- a 0-second ticker still moves on
                             st.queue[#st.queue + 1] = best
                         else
                             h.cancelled = true
@@ -2357,8 +2419,11 @@ end
 function H.xmlWidget(def)
     local frames = H.activeFrames
     if not frames then return end
-    if def.virtual then if def.name then frames.addonTemplates[def.name] = def end; return end
-    if def.type == "Font" or def.type == "FontFamily" then
+    -- Level 9 (#390): a virtual Font is a named font object too (Blizzard_Fonts_Shared FontStyles.xml: <Font name="..." virtual="true">
+    -- makes a global font object; the game's virtual flag only matters to frames). Levels 1-8 make no font of it.
+    local font = def.type == "Font" or def.type == "FontFamily"
+    if def.virtual and not (font and frames.l9) then if def.name then frames.addonTemplates[def.name] = def end; return end
+    if font then
         local mk = rawget(_G, "CreateFont")
         if type(mk) == "function" and def.name then
             local font = mk(def.name)

@@ -753,6 +753,7 @@ function Runner.run(spec, opts)
             local td = pathJoin(root, opts.testDir)
             if td:sub(1, #folder + 1) == folder .. "/" then skip[#skip + 1] = "/" .. td:sub(#folder + 2):lower() .. "/" end
         end
+        H.addonRoots[(folder:gsub("^%./", ""))] = folder:match("[^/\\]+$") -- debugstack names the addon's files by its folder (#389)
         cur.stopNil = H.recordNilReads({ "@" .. folder .. "/" }, skip)
         -- Calls that answered nothing (#372): the addon's libraries count too (a library's call fails the addon), test code does not.
         local testSkip = {}
