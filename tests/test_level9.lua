@@ -669,4 +669,97 @@ test("level 9: the runner's own work while a load-on-demand addon loads is not c
     T.eq(H.budgetPaused, false)
 end)
 
+-- === Blizzard Lua ports, second batch (feat/l9-blizzlua) ===
+-- CooldownFrame_*, SetDesaturation, SetRaidTargetIconTexture, difficulty colors, color and math helpers, drop-down toggling, the deprecated
+-- action bar answers and the no-op hook targets. Level 8 keeps the stubs.
+-- A name a client does not have is skipped for that client (a def goes in only where the client has the name); one client must run it.
+local function helpers2(name, guard, fn, expect, old)
+    test(name, function()
+        local ran = 0
+        for _, c in ipairs(HB) do
+            local wrapped = function() if not rawget(_G, guard) then return "missing" end return fn() end
+            local detail = ok(9, wrapped, c[2])
+            if detail ~= "returned [missing]" then
+                ran = ran + 1
+                T.eq(detail, expect, c[1])
+                if old ~= nil then T.eq((ok(8, fn, c[2])), old, c[1] .. " at level 8") end
+            end
+        end
+        T.ok(ran > 0, "no client has " .. guard)
+    end)
+end
+
+helpers("level 9: CooldownFrame_Set starts the cooldown and CooldownFrame_Clear clears it", function()
+    local log = {}
+    local f = { SetDrawEdge = function(_, e) log[#log + 1] = "edge" .. tostring(e) end, SetCooldown = function(_, s, d) log[#log + 1] = "cd" .. s .. "/" .. d end,
+        Clear = function() log[#log + 1] = "clear" end }
+    CooldownFrame_Set(f, 5, 10, 1, true)
+    CooldownFrame_Set(f, 0, 10, 1)
+    CooldownFrame_Clear(f)
+    return table.concat(log, ",")
+end, "returned [edgetrue,cd5/10,clear,clear]", "returned []")
+
+helpers2("level 9: SetDesaturation and SetRaidTargetIconTexture set the texture", "SetDesaturation", function()
+    local got = {}
+    local t = { SetDesaturated = function(_, v) got.d = v end, SetTexCoord = function(_, ...) got.c = table.concat({ ... }, ",") end }
+    SetDesaturation(t, true)
+    SetRaidTargetIconTexture(t, 6)
+    return got.d, got.c
+end, "returned [true, 0.25,0.5,0.25,0.5]", "returned [nil, nil]")
+
+helpers2("level 9: WrapTextInColorCode, CreateColorFromHexString, Wrap, MergeTable, GetClassAtlas", "WrapTextInColorCode", function()
+    local c = CreateColorFromHexString("ff0000ff")
+    local t = { a = 1 }
+    MergeTable(t, { b = 2 })
+    return WrapTextInColorCode("hi", "ffff0000"), c and c.r, c and c.b, c and c.a, Wrap(5, 4), Wrap(0, 4), t.b, GetClassAtlas("MAGE")
+end, "returned [|cffff0000hi|r, 0, 1, 1, 1, 4, 2, classicon-MAGE]", "returned [nil, nil, nil, nil, nil, nil, nil]")
+
+helpers2("level 9: SecondsToTimeAbbrev picks the unit and GetMoneyString joins the coins", "SecondsToTimeAbbrev", function()
+    local a1, n1 = SecondsToTimeAbbrev(30)
+    local a2, n2 = SecondsToTimeAbbrev(7200)
+    local money = GetMoneyString(10203) or ""
+    return n1, n2, money:find("1|T", 1, true) ~= nil and money:find("2|T", 1, true) ~= nil and money:find("3|T", 1, true) ~= nil, (GetMoneyString(0, false, false, true) or ""):find("0|T", 1, true) ~= nil
+end, "returned [30, 2, true, true]", "returned [nil, nil, false, false]")
+
+helpers2("level 9: the difficulty colors follow the level gap", "GetRelativeDifficultyColor", function()
+    local imp = GetRelativeDifficultyColor(10, 15)
+    local very = GetRelativeDifficultyColor(10, 13)
+    local diff = GetRelativeDifficultyColor(10, 10)
+    local triv = GetRelativeDifficultyColor(60, 1)
+    local c1, c2 = GetQuestDifficultyColor(1), GetCreatureDifficultyColor(1)
+    return imp == QuestDifficultyColors.impossible, very == QuestDifficultyColors.verydifficult, diff == QuestDifficultyColors.difficult,
+        triv == QuestDifficultyColors.trivial, c1 ~= nil and c2 ~= nil
+end, "returned [true, true, true, true, true]", "returned [false, false, false, false, false]")
+
+helpers2("level 9: ToggleDropDownMenu opens a menu and fills its buttons, a second call closes it, CloseDropDownMenus closes it", "ToggleDropDownMenu", function()
+    local menu = CreateFrame("Frame")
+    menu.initialize = function(_, level) UIDropDownMenu_AddButton({ text = "One", value = 1 }, level) end
+    ToggleDropDownMenu(1, nil, menu)
+    local open, count = UIDROPDOWNMENU_OPEN_MENU == menu, menu.dropDownButtons and #menu.dropDownButtons[1]
+    ToggleDropDownMenu(1, nil, menu)
+    local closed = UIDROPDOWNMENU_OPEN_MENU == nil
+    ToggleDropDownMenu(1, nil, menu)
+    CloseDropDownMenus()
+    return open, count, closed, UIDROPDOWNMENU_OPEN_MENU == nil
+end, "returned [true, 1, true, true]", "returned [false, nil, true, true]")
+
+helpers2("level 9: an idle character has no action, no weapon enchant and no encounter", "HasAction", function()
+    local usable, nomana = IsUsableAction(1)
+    return HasAction(1), usable, nomana, GetActionTexture(1), GetActionCount(1), IsActionInRange(1), GetBonusBarOffset(), IsEncounterInProgress()
+end, "returned [false, false, false, nil, 0, nil, 0, false]", "returned [nil, nil, nil, nil, nil, nil, nil]")
+
+helpers2("level 9: hook targets and SetItemRef answer without opening anything", "SetItemRef", function()
+    ContainerFrameItemButton_OnClick({}, "LeftButton")
+    SetItemRef("item:6948", "|Hitem:6948|h[Hearthstone]|h", "LeftButton")
+    ToggleCharacter("PaperDollFrame")
+    local ran
+    RunNextFrame(function() ran = true end)
+    return ran, ChatEdit_GetActiveWindow(), HandleModifiedItemClick("x"), type(MergeTable)
+end, "returned [nil, nil, false, function]", "returned [nil, nil, nil, function]")
+
+test("level 9: GetWeaponEnchantInfo answers false for each slot in forever", function()
+    T.eq(ok(9, function() return select("#", GetWeaponEnchantInfo()), (GetWeaponEnchantInfo()) end, FOREVER), "returned [12, false]")
+end)
+-- === end of Blizzard Lua ports, second batch ===
+
 finish()
