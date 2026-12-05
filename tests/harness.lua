@@ -597,6 +597,16 @@ local function typedMember(frames, k)
         return unpack(out, 1, #spec)
     end
 end
+-- A texture or font string of a frame. Level 9 (#405): a name is the region's global name with $parent filled in, as the game
+-- does for a named region (wiki: API Frame CreateFontString / CreateTexture, "name: Global name"; Blizzard's code names regions
+-- "$parentText" and reads them back through _G). Levels 1-8 keep the name only on the real client and set no global.
+function H.makeRegion(frames, parent, n, kind)
+    if not frames.l9 then return stubFrame(frames, nil, frames.real and n or nil, kind, parent) end
+    local name = type(n) == "string" and (n:gsub("%$[pP]arent", rawget(parent, "name") or "")) or nil
+    local r = stubFrame(frames, nil, name, kind, parent)
+    if name then rawset(_G, name, r) end
+    return r
+end
 local function member(frames, k)
     if frames.real and REAL[k] then return REAL[k] end
     if k == "SetScript" then return function(self, ev, fn) self.scripts[ev] = fn end end
@@ -631,8 +641,10 @@ local function member(frames, k)
     if k == "SetShown" then return function(self, v) setShown(self, v) end end
     if k == "GetWidth" or k == "GetHeight" then return function() return 100 end end
     -- Level 7: a region has its name and its frame as parent
-    if k == "CreateFontString" then return function(self, n) return stubFrame(frames, nil, frames.real and n or nil, "FontString", self) end end
-    if k == "CreateTexture" then return function(self, n) return stubFrame(frames, nil, frames.real and n or nil, "Texture", self) end end
+    if k == "CreateFontString" then return function(self, n) return H.makeRegion(frames, self, n, "FontString") end end
+    if k == "CreateTexture" then return function(self, n) return H.makeRegion(frames, self, n, "Texture") end end
+    if frames.l9 and k == "CreateMaskTexture" then return function(self, n) return H.makeRegion(frames, self, n, "MaskTexture") end end
+    if frames.l9 and k == "CreateLine" then return function(self, n) return H.makeRegion(frames, self, n, "Line") end end
     if k == "CreateAnimationGroup" then return function() return stubFrame(frames) end end
     -- Level 8: a documented method answers its typed default (#367).
     local typed = frames.l8 and typedMember(frames, k)
@@ -854,8 +866,17 @@ function stubFrame(frames, template, name, kind, parent)
         if methods and typeSet and methods ~= typeSet then
             for k in pairs(methods) do if not typeSet[k] and rawget(f, k) == nil then rawset(f, k, member(frames, k)) end end
         end
+        -- Level 9 (#405): an EditBox has a text font string and a caret texture of its own, in that order, before any template's
+        -- regions (a frame's GetRegions lists them; Blizzard's InputBoxTemplate regions follow).
+        if frames.l9 and type(kind) == "string" and kind:lower() == "editbox" then
+            stubFrame(frames, nil, nil, "FontString", made)
+            stubFrame(frames, nil, nil, "Texture", made)
+        end
         for k in pairs(keys or {}) do rawset(f, k, stubFrame(frames, nil, nil, nil, made)) end -- the template's children, made now
-        if template and not frames.building then H.applyTemplates(frames, made, template) end
+        if template and not frames.building then
+            H.applyTemplates(frames, made, template)
+            if frames.l9 and type(template) == "string" then H.applyRoot(frames, made, parent, nil, template) end -- #405
+        end
         if rawget(f, "lines") then for i = 1, tipStatic(frames) do tipRegion(made, "Left", i); tipRegion(made, "Right", i) end end
         return made
     end
@@ -1845,7 +1866,7 @@ function H.tocFiles(toc, opts)
             local text = f:read("*a"); f:close()
             local X = H.xmlModule()
             local xdir = path:match("^(.*)/[^/]+$")
-            for _, item in ipairs(X.items(X.parse(text))) do
+            for _, item in ipairs(X.items(X.parse(text, opts.xmlCaseless))) do
                 if item.kind == "widget" then
                     H.compileXmlScripts(item.def, path, opts.warnings)
                     out[#out + 1] = { widget = item.def, file = path }
@@ -2485,6 +2506,46 @@ local function xmlMake(frames, template, name, kind, parent)
     frames.building = false
     return f
 end
+-- Level 9 (#405): the attributes a virtual template sets on its root (parentKey, parentArray, hidden, setAllPoints) reach each
+-- instance that inherits it and does not set them itself. Blizzard's UI.xsd lists them as attributes of every frame element, and
+-- an inherited template's attributes apply to the frame built from it (Blizzard_SharedXML uses parentKey/parentArray on
+-- templates, such as ScrollBar and Layouts-style containers). Each template's own value beats the ones it inherits, and a later
+-- name in an inherits list beats an earlier one.
+function H.rootAttrs(frames, templates)
+    local out, seen = {}, {}
+    local function take(name, depth)
+        if depth > 20 or seen[name] then return end
+        seen[name] = true
+        local def = frames.addonTemplates[name] or (frames.templates8 and frames.templates8[name])
+        if not def then return end
+        for n in tostring(def.inherits or ""):gmatch("[^,%s]+") do take(n, depth + 1) end
+        if def.parentKey then out.parentKey = def.parentKey end
+        if def.parentArray then out.parentArray = def.parentArray end
+        if def.hiddenSet then out.hidden = def.hidden end
+        if def.setAllPoints ~= nil then out.setAllPoints = def.setAllPoints end
+    end
+    for n in tostring(templates or ""):gmatch("[^,%s]+") do take(n, 0) end
+    return out
+end
+-- The frame's own attributes (own may be nil) over the inherited ones, applied to the frame and to its parent.
+function H.applyRoot(frames, f, parent, own, templates)
+    local inh = H.rootAttrs(frames, templates)
+    own = own or {}
+    local key, array = own.parentKey or inh.parentKey, own.parentArray or inh.parentArray
+    local hidden, all = inh.hidden, inh.setAllPoints
+    if own.hiddenSet then hidden = own.hidden end
+    if own.setAllPoints ~= nil then all = own.setAllPoints end
+    if hidden then f.shown = false end
+    if all then local fn = f.SetAllPoints; if type(fn) == "function" then pcall(fn, f) end end
+    if type(parent) == "table" then
+        if key then rawset(parent, key, f) end
+        if array then
+            local arr = rawget(parent, array) or {}
+            arr[#arr + 1] = f
+            rawset(parent, array, arr)
+        end
+    end
+end
 -- One child of a template or an XML frame: made with its own templates, then its inline definition.
 function H.xmlChild(frames, parent, c, onLoads)
     local pname = rawget(parent, "name")
@@ -2496,13 +2557,17 @@ function H.xmlChild(frames, parent, c, onLoads)
     frames.addonTemplates["\0inline"] = inline
     H.applyTemplates(frames, child, "\0inline", onLoads)
     frames.addonTemplates["\0inline"] = nil
-    if c.hidden then child.shown = false end
     if c.text and c.type == "FontString" then child.text = rawget(_G, c.text) or c.text end
-    if c.parentKey then rawset(parent, c.parentKey, child) end
-    if c.parentArray then
-        local arr = rawget(parent, c.parentArray) or {}
-        arr[#arr + 1] = child
-        rawset(parent, c.parentArray, arr)
+    if frames.l9 then
+        H.applyRoot(frames, child, parent, c, c.inherits)
+    else
+        if c.hidden then child.shown = false end
+        if c.parentKey then rawset(parent, c.parentKey, child) end
+        if c.parentArray then
+            local arr = rawget(parent, c.parentArray) or {}
+            arr[#arr + 1] = child
+            rawset(parent, c.parentArray, arr)
+        end
     end
     if name then rawset(_G, name, child) end
     return child
@@ -2534,7 +2599,12 @@ function H.xmlWidget(def)
     frames.addonTemplates["\0inline"] = { mixin = def.mixin, keyValues = def.keyValues, children = def.children, scripts = def.scripts, id = def.id }
     H.applyTemplates(frames, f, "\0inline", onLoads)
     frames.addonTemplates["\0inline"] = nil
-    if def.hidden then f.shown = false end
+    if frames.l9 then
+        -- #405: the template's attributes too (its parentKey and parentArray name a key of the parent frame; the frame's own win)
+        local own = { hidden = def.hidden, hiddenSet = def.hiddenSet, setAllPoints = def.setAllPoints }
+        H.applyRoot(frames, f, nil, own, def.inherits)
+        if parent then H.applyRoot(frames, f, parent, { parentKey = def.parentKey, parentArray = def.parentArray }, def.inherits) end
+    elseif def.hidden then f.shown = false end
     runOnLoads(onLoads, function(err) error(err, 0) end) -- an addon's own OnLoad error is the addon's: it fails the load
     return f
 end

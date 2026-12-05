@@ -19,7 +19,38 @@ end
 
 -- An element: { tag, attrs = {name = value}, children = {elements}, text }. Comments, the declaration and DOCTYPE are skipped;
 -- CDATA is text. Returns the root's children, or nil and an error.
-function M.parse(text)
+-- ci (offline level 9, #405): the game reads element and attribute names without regard to case (parentkey=, <frame>), so a name
+-- is read as its canonical spelling and an attribute is found under any case. Levels 1-8 read the exact case only.
+local CANON
+local function canon(tag)
+    if not CANON then
+        CANON = {}
+        for w in ("Ui UI Frames Layers Layer Scripts KeyValues KeyValue Anchors Anchor Size Script Include Animations Attributes "
+            .. "ButtonText NormalTexture PushedTexture DisabledTexture HighlightTexture NormalFont HighlightFont DisabledFont ThumbTexture "
+            .. "ScrollChild CheckedTexture DisabledCheckedTexture"):gmatch("%S+") do CANON[w:lower()] = w end
+        for w in pairs(M.WIDGETS) do CANON[w:lower()] = w end
+    end
+    return CANON[tag:lower()] or tag
+end
+local function ciAttrs(attrs)
+    return setmetatable(attrs, { __index = function(t, k)
+        if type(k) ~= "string" then return nil end
+        local lk = k:lower()
+        for name, v in pairs(t) do if name:lower() == lk then return v end end
+    end })
+end
+local function ciWalk(children)
+    for _, el in ipairs(children) do
+        el.tag = canon(el.tag); ciAttrs(el.attrs); ciWalk(el.children)
+    end
+end
+
+function M.parse(text, ci)
+    local out = M.parseExact(text)
+    if ci then ciWalk(out) end
+    return out
+end
+function M.parseExact(text)
     local root = { tag = "#root", attrs = {}, children = {} }
     local stack, pos, n = { root }, 1, #text
     while pos <= n do
@@ -120,7 +151,9 @@ local function widget(el)
     local d = { type = el.tag, name = a.name, parentKey = a.parentKey, parentArray = a.parentArray, inherits = a.inherits,
         virtual = bool(a.virtual), intrinsic = bool(a.intrinsic), parent = a.parent, mixin = list(a.mixin),
         secureMixin = list(a.secureMixin), keyValues = {}, scripts = {}, children = {}, hidden = bool(a.hidden),
-        text = a.text, id = a.id and tonumber(a.id) or nil }
+        text = a.text, id = a.id and tonumber(a.id) or nil,
+        -- #405: set only when the element writes it, so an inheriting instance can tell "not set" from false
+        hiddenSet = a.hidden ~= nil or nil, setAllPoints = a.setAllPoints ~= nil and bool(a.setAllPoints) or nil }
     for _, m in ipairs(d.secureMixin) do d.mixin[#d.mixin + 1] = m end
     if el.tag == "Font" or el.tag == "FontString" then d.font = { font = a.font, height = a.height, outline = a.outline } end
     for _, c in ipairs(el.children) do

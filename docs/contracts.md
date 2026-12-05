@@ -241,6 +241,10 @@ What `tests/harness.lua`, `tests/fake_typed.lua`, `tests/fake_blizzard.lua` and 
 | `GameTooltip:IsOwned`, a `ScrollingMessageFrame`'s font methods | Source and the wiki (Widget API). |
 | `GetAddOnMetadata` reads any TOC field, whatever the case of the key | Wiki (API C_AddOns.GetAddOnMetadata); the case rule is unmeasured (see Pending in-game). |
 | `string.format` accepts `%n$` positional arguments; `debugstack` names a file `Interface/AddOns/<Folder>/<file>`; the `IsVisible` walk ends at a parent that is no table | Every level. See "Offline fake client, level 9 core fixes" under Pending in-game. |
+| The attributes a virtual template sets on its root (`parentKey`, `parentArray`, `hidden`, `setAllPoints`) reach each XML child, top-level XML frame and Lua `CreateFrame` made from it, unless the instance sets them; a later name in an `inherits` list beats an earlier one | Source (`UI.xsd` lists them on every frame element; Blizzard_SharedXML templates rely on it). Level 9 only; unmeasured in an addon. |
+| `CreateFontString`, `CreateTexture`, `CreateMaskTexture` and `CreateLine` with a name set the global of that name, with `$parent` filled in (a nameless parent gives ""); the region is named for `GetName` | Wiki (Frame:CreateFontString, "name: global name"); Blizzard code reads `_G["$parentText"]`. Level 9 only, because older levels left the name unset. |
+| An EditBox has two regions of its own, a text font string then a caret texture, ahead of any template's regions (`GetRegions`) | Reported by an addon that reads `select(2, eb:GetRegions())`; the order is unmeasured, chosen. Level 9 only. |
+| Element and attribute names in addon XML are read without regard to case (`parentkey=`, `<frame>`); `DropdownButton` makes a Button-based frame | Reported by an addon that writes them so; unmeasured. Level 9 only. |
 | More Blizzard Lua helpers (`UIDropDownMenu`, `FauxScrollFrame`, `AuraUtil` and others) and more idle-character answers (cooldowns, XP, spellbook tabs, key bindings) | Source or chosen; each def in `tests/fake_blizzard.lua` and `tests/fake_defaults.lua` names its basis. |
 
 ## Pending in-game

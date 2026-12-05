@@ -739,6 +739,58 @@ end)
 test("level 9: a loop over the answered idle functions ends (docobj)", function()
     T.eq(ok(9, function() return IsKeyDown and IsKeyDown("A"), C_PlayerInfo.IsConnected and C_PlayerInfo.IsConnected("x") end, FOREVER),
         "returned [false, false]")
+-- ===== fix/l9-405: XML and region engine semantics (#405) =====
+local X405 = FX .. "L9Xml405/L9Xml405_Vanilla.toc"
+
+test("#405 level 9: a virtual root's parentArray, hidden and parentKey reach an instance that does not set them", function()
+    local function f()
+        local h = L9Host
+        return #h.Layouts, h.Layouts[1]:IsShown(), h.Layouts[2]:IsShown(), type(h.Keyed), type(h.Own), h.Keyed ~= h.Own
+    end
+    T.eq(ok(9, f, X405), "returned [2, false, true, table, table, true]")
+    local function g() return L9Host.Layouts, L9Host.Keyed end
+    T.eq(ok(8, g, X405), "returned [nil, nil]")
+end)
+
+test("#405 level 9: a Lua CreateFrame with a template applies the template's parentArray to the parent", function()
+    local function f()
+        local p = CreateFrame("Frame")
+        CreateFrame("Frame", nil, p, "L9RootTemplate")
+        return p.Layouts and #p.Layouts, p.Layouts and p.Layouts[1]:IsShown()
+    end
+    T.eq(ok(9, f, X405), "returned [1, false]")
+    T.eq(ok(8, f, X405), "returned [nil, nil]")
+end)
+
+test("#405 level 9: element and attribute names are read without regard to case, and DropdownButton is a Button", function()
+    local function f()
+        local h = L9Host
+        return type(h.Lower), type(h.Lowers) == "table" and #h.Lowers, type(h.Menu), h.Menu and h.Menu:IsObjectType("Button")
+    end
+    T.eq(ok(9, f, X405), "returned [table, 1, table, true]")
+    T.eq(ok(8, f, X405), "returned [function, false, nil, nil]")
+end)
+
+test("#405 level 9: a named texture or font string is a global with $parent filled in; level 8 sets none", function()
+    local function f()
+        local p = CreateFrame("Frame", "L9Named")
+        local fs = p:CreateFontString("$parentText")
+        local tx = p:CreateTexture("L9Tex")
+        local mk = p:CreateMaskTexture("$parentMask")
+        return L9NamedText == fs, fs:GetName(), L9Tex == tx, L9NamedMask == mk, tx:GetObjectType(), mk:GetObjectType()
+    end
+    T.eq(ok(9, f), "returned [true, L9NamedText, true, true, Texture, MaskTexture]")
+    T.eq(ok(8, function() local p = CreateFrame("Frame", "L9Named"); p:CreateFontString("$parentText"); return L9NamedText end), "returned [nil]")
+end)
+
+test("#405 level 9: an EditBox has a text font string and a caret texture; level 8 has none", function()
+    local function f()
+        local eb = CreateFrame("EditBox")
+        local a, b = eb:GetRegions()
+        return eb:GetNumRegions(), a and a:GetObjectType(), b and b:GetObjectType()
+    end
+    T.eq(ok(9, f), "returned [2, FontString, Texture]")
+    T.eq(ok(8, f), "returned [0, nil, nil]")
 end)
 
 finish()
