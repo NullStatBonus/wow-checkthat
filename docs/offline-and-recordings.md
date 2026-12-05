@@ -185,6 +185,20 @@ ct recordings --suggest MyAddon            # add --tests DIR or --client era|for
 
 It runs your ct tests and prints one `/ctp record <call>` line per call that CTProbe can record ([Record your own calls](#record-your-own-calls)), and a `left out` line with the reason for each other call (for example, a call that reads your own character, which you mock instead). It writes no file.
 
+## Run Blizzard's own UI Lua (optional)
+
+At level 9 the fake client can run Blizzard's own utility Lua (math, table, colour, aura, item and pool helpers) in place of a stub or a hand-written port. Point it at a local copy of the UI source for each client. Each variable names a folder that holds `Interface/AddOns/Blizzard_*`: a source checkout for that client's branch, or the client's own exported interface files. Put them in `.ct.env` ([Local paths](harvesting.md#local-paths)):
+
+```
+CT_UI_SOURCE_ERA=/path/to/classic-era-ui-source
+CT_UI_SOURCE_FOREVER=/path/to/forever-ui-source
+```
+
+- **Nothing is shipped.** CheckThat does not include or copy the source. Without the variables the fake client answers as before, and `make test` ignores them.
+- **What runs.** Only the utility addons (`Blizzard_SharedXMLBase`, `Blizzard_FrameXMLBase`, `Blizzard_FrameXMLUtil`, `Blizzard_Colors` and a few more). No panel is built. A file that makes a frame while it loads, or fails on something the fake client lacks, is skipped, and its names keep the older answer.
+- **What it replaces.** A name the census lists whose answer is still a stub, or a hand-written port, takes Blizzard's definition. A table keeps its identity and takes the real members the census names. `ct coverage` and `tools/coverage.py` count them as modeled ("Blizzard UI Lua").
+- **Check it.** `ct doctor` lists each variable it finds. `python3 tools/coverage.py` reads the same variables (and `.ct.env`) and shows the change in the report.
+
 ## Older offline levels
 
 New plans always use `level: 9`. Older plans keep their declared `offline.level` so stricter fake-client checks do not break existing tests:

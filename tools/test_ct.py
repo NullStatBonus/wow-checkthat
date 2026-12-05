@@ -3701,6 +3701,17 @@ class ToolSetup(unittest.TestCase):
         self.assertIn("PyYAML and jsonschema found", lines)
         self.assertIn("luajit: /bin/luajit", lines)
 
+    def test_doctor_names_the_blizzard_ui_source_folders_it_can_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            good = os.path.join(d, "good", "Interface", "AddOns", "Blizzard_SharedXMLBase")
+            os.makedirs(good)
+            open(os.path.join(good, "Blizzard_SharedXMLBase.toc"), "w").close()
+            env = {"CT_UI_SOURCE_ERA": os.path.join(d, "good"), "CT_UI_SOURCE_FOREVER": os.path.join(d, "empty")}
+            lines = ct.ui_source_lines(env)
+            self.assertEqual(lines[0], "  CT_UI_SOURCE_ERA: %s" % env["CT_UI_SOURCE_ERA"])
+            self.assertIn("no Blizzard_SharedXMLBase folder in it", lines[1])
+            self.assertEqual(ct.ui_source_lines({}), [])
+
     def test_doctor_exit_code_ignores_luajit(self):
         with tempfile.TemporaryDirectory() as d:
             sv = os.path.join(d, "WTF", "Account", "A", "SavedVariables")

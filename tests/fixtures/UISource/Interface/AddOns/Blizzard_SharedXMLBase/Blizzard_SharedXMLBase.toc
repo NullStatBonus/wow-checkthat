@@ -1,0 +1,12 @@
+## Title: Blizzard_SharedXMLBase
+# A tiny stand-in for a Blizzard UI source (written for the tests, not copied from Blizzard).
+Util.lua
+Frames.lua
+Alias.lua
+Broken.lua
+Retry.lua
+Helper.lua
+Mainline.lua [AllowLoadGameType mainline]
+Classic.lua [AllowLoadGameType classic] [ExcludeLoadGameType camelot]
+[Family]\Family.lua
+Panel.xml

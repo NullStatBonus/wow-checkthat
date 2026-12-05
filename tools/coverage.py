@@ -31,6 +31,24 @@ HEADLINE = ("api", "cApi", "widgetMethods", "hooks", "frames", "tables", "templa
 CALLS = ("api", "cApi", "widgetMethods")
 
 
+def load_env():
+    """Fill unset variables from CT_ENV, ./.ct.env and ~/.checkthat.env (the files tools/ct.py reads), so CT_UI_SOURCE_ERA and
+    CT_UI_SOURCE_FOREVER reach the probe: with a local Blizzard UI source the report counts what its Lua answers (#157)."""
+    for p in (os.environ.get("CT_ENV"), os.path.join(os.getcwd(), ".ct.env"), os.path.expanduser("~/.checkthat.env")):
+        if not p or not os.path.isfile(p):
+            continue
+        with open(p, encoding="utf-8") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                key = key.strip()
+                if key.startswith("export "):
+                    key = key[7:].strip()
+                if key:
+                    os.environ.setdefault(key, os.path.expanduser(val.strip().strip("\"'")))
+
 def probe(client, names):
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
         for cat, name in names:
@@ -118,6 +136,7 @@ def main(argv=None):
     p.add_argument("--top", type=int, default=25)
     p.add_argument("--out", default=OUT)
     args = p.parse_args(argv)
+    load_env()
     with open(args.usage, encoding="utf-8") as f:
         doc = json.load(f)
     os.makedirs(args.out, exist_ok=True)

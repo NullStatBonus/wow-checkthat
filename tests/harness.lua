@@ -1933,7 +1933,7 @@ end
     if st.level8 and surface then -- offline level 8: default answers and Blizzard's Lua helpers (#370, #371)
         st.installed = H.level8(st, { client = surface.client, st = st, addons = opts.addons, events = opts.events, profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs),
-            qualityColors = surface.qualityColors, level9 = st.level9, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
+            qualityColors = surface.qualityColors, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
             combatLog = function() return st.combatLog end })
         st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
     end
@@ -3105,6 +3105,15 @@ end
 -- Offline level 8 (#370, #371): installs tests/fake_defaults.lua and tests/fake_blizzard.lua. A def goes in only where the client has
 -- the name and level 7 left a stub that answers nothing (st.generated); a table def fills the members of the client's table.
 -- env: see tests/fake_defaults.lua. Returns the names installed.
+-- The local Blizzard UI source for a client (#157): given (a folder, or false for none), else CT_UI_SOURCE_ERA / CT_UI_SOURCE_FOREVER from
+-- .ct.env (tools/ct.py puts them in the environment). Unset: nil, and the hand ports stay the answer.
+function H.uiSourceDir(client, given)
+    if given == false then return nil end
+    if type(given) == "string" and given ~= "" then return given end
+    local v = os.getenv(client == "era" and "CT_UI_SOURCE_ERA" or client == "forever" and "CT_UI_SOURCE_FOREVER" or "CT_UI_SOURCE_NONE")
+    return v and v ~= "" and v or nil
+end
+
 function H.level8(st, env)
     local installed = {}
     st.installedFrom = {} -- path -> the file that installed it, or "census" (the coverage report, #394)
@@ -3145,6 +3154,12 @@ function H.level8(st, env)
         local vals, n = {}, rec.n or 0
         for k, v in pairs(rec.v or {}) do local i = tonumber(k); if i then vals[i] = v end end
         measured[name] = function() return unpack(vals, 1, n) end
+    end
+    -- Level 9 (#157): Blizzard's own Lua for the names still census stubs, from a local source (tests/fake_uisource.lua). Before the hand
+    -- ports below: they skip what it installed, so the real definition wins and the hand port stays where there is no source.
+    if st.level9 and env.uiSource then
+        local chunk = loadfile(here .. "/fake_uisource.lua")
+        if chunk then for _, path in ipairs(chunk().load(st, env.uiSource, env.client)) do installed[#installed + 1] = path end end
     end
     for _, file in ipairs({ "fake_blizzard.lua", "fake_defaults.lua", "fake_encoding.lua" }) do
         local chunk = loadfile(here .. "/" .. file)
