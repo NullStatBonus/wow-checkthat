@@ -2376,26 +2376,47 @@ end
 -- Offline level 8 (#373): the game data CTProbe's /ctp harvest recorded (ct recordings writes <client>-maps.json and
 -- <client>-spells.json): the bundled ones in tools/recordings, then each folder in dirs (an addon's own recordings), a later
 -- entry replacing an earlier one. Returns { maps = { [id] = ... }, spells = { [id] = ... } } with number keys, or nil.
+-- A file's decoded entries, read once per process (a spells file is over a megabyte). The runner loads this harness afresh for
+-- each run, so the cache lives in package.loaded, which outlives it.
+local harvestCache = {}
+do
+    local pkg = rawget(_G, "package")
+    if type(pkg) == "table" and type(pkg.loaded) == "table" then
+        pkg.loaded["checkthat.harvestCache"] = pkg.loaded["checkthat.harvestCache"] or {}
+        harvestCache = pkg.loaded["checkthat.harvestCache"]
+    end
+end
 function H.harvestData(client, dirs)
     local jns = {}
     local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
     if not chunk then return nil end
     chunk("CheckThat", jns)
-    local out, any = { maps = {}, spells = {} }, false
     local folders = { here .. "/../tools/recordings" }
     for _, d in ipairs(dirs or {}) do folders[#folders + 1] = d end
+    local mergedKey = client .. "\0" .. table.concat(folders, "\0")
+    if harvestCache[mergedKey] ~= nil then return harvestCache[mergedKey] or nil end
+    local out, any = { maps = {}, spells = {} }, false
     for _, d in ipairs(folders) do
         for _, kind in ipairs({ "maps", "spells" }) do
-            local f = io.open(d .. "/" .. client .. "-" .. kind .. ".json", "r")
-            if f then
-                local data = jns.Json.Decode(f:read("*a")); f:close()
-                for k, v in pairs(type(data) == "table" and data[kind] or {}) do
-                    local id = tonumber(k)
-                    if id then out[kind][id] = v; any = true end
+            local path = d .. "/" .. client .. "-" .. kind .. ".json"
+            local entries = harvestCache[path]
+            if entries == nil then
+                entries = false
+                local f = io.open(path, "r")
+                if f then
+                    local data = jns.Json.Decode(f:read("*a")); f:close()
+                    entries = {}
+                    for k, v in pairs(type(data) == "table" and data[kind] or {}) do
+                        local id = tonumber(k)
+                        if id then entries[id] = v end
+                    end
                 end
+                harvestCache[path] = entries
             end
+            for id, v in pairs(entries or {}) do out[kind][id] = v; any = true end
         end
     end
+    harvestCache[mergedKey] = any and out or false -- shared by every load of this process: the answers only read it
     return any and out or nil
 end
 
