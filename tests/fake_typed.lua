@@ -33,6 +33,12 @@ local HAND = {
     GetContainerNumFreeSlots = function(bag) return bag == 0 and 16 or 0, 0 end,
     -- No skill lines: an undocumented count on Era (#396). Unmeasured, chosen.
     GetNumSkillLines = function() return 0 end,
+    -- No currency is listed on an idle character (an undocumented count; Syndicator's "while index < GetCurrencyListSize()"). Unmeasured, chosen.
+    GetCurrencyListSize = function() return 0 end,
+    -- A spell the idle character has not learned is in no spellbook slot: nil, not slot 0 (wiki: API C_SpellBook.FindSpellBookSlotForSpell,
+    -- "slotIndex: luaIndex?" is nil when the spell is not found). Decursive tests the slot for truth. fix/l9-idle2.
+    ["C_SpellBook.FindSpellBookSlotForSpell"] = function() return nil end,
+    ["C_SpellBook.FindSpellBookSlotBySpellID"] = function() return nil end,
     -- One talent spec group, as a character that has not bought dual spec (LibDualSpec compares the count). Wiki: API GetNumSpecGroups,
     -- API GetActiveSpecGroup. Unmeasured, chosen (#407). Only where the client has the name.
     GetNumSpecGroups = function() return 1 end,

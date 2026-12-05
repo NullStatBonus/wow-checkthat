@@ -913,6 +913,10 @@ function stubFrame(frames, template, name, kind, parent, census)
             stubFrame(frames, nil, nil, "Texture", made)
         end
         for k in pairs(keys or {}) do rawset(f, k, stubFrame(frames, nil, nil, nil, made)) end -- the template's children, made now
+        -- Level 9 (fix/l9-idle2): the intrinsic ItemButton makes its icon, Count and overlay regions (tests/fake_blizzard.lua), first.
+        -- Level 9: every frame and region carries [0], its userdata handle in the game (OPie's Kindred asserts handler[0] on a frame).
+        if frames.l9 and rawget(f, 0) == nil then rawset(f, 0, newproxy()) end
+        if frames.l9 and kind == "ItemButton" and frames.templates8 and frames.templates8.ItemButton then H.applyTemplates(frames, made, "ItemButton") end
         if template and not frames.building then
             H.applyTemplates(frames, made, template)
             if frames.l9 and type(template) == "string" then H.applyRoot(frames, made, parent, nil, template) end -- #405
@@ -1631,6 +1635,10 @@ function H.stubClient(opts)
             if type(k) ~= "string" or not k:match("^%u") then return false end
             load()
             if known[k] then return false end
+            -- A key that ends in "Button" is a child button (CloseButton, MaximizeButton, PrevPageButton), not a verb: Blizzard's
+            -- templates give parentKey "CloseButton" to most panels (ButtonFrameTemplate, PortraitFrameTemplate; Leatrix_Maps reads
+            -- WorldMapFrame.BorderFrame.CloseButton:SetSize). A frame answers a call as a chainable stub (__call), so a method of that shape works too.
+            if k:match("Button$") then return true end
             for verb in VERB:match("%((.-)%)"):gmatch("[^|]+") do
                 if k:sub(1, #verb) == verb and k:sub(#verb + 1, #verb + 1):match("%u") then return false end
             end
@@ -2900,6 +2908,7 @@ function H.level8(st, env)
             end
         end
         st.frames.widgets9 = env.widgets9
+        if env.after9 then env.after9() end
         if env.templates9 and st.frames.templates8 then st.frames.templates8 = setmetatable(env.templates9, { __index = st.frames.templates8 }) end
     end
     -- Level 9 (#385): documented functions nothing above answers get their typed default (tests/fake_typed.lua).
