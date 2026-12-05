@@ -188,13 +188,16 @@ end
 
 -- The widget elements at the top of a file, in order, with the file's <Script> and <Include> elements between them:
 -- { kind = "widget", def } or { kind = "script", file = path or nil, body = text or nil } or { kind = "include", file }.
-function M.items(tree)
+-- caseless (offline level 9, #406): <ui>, <script> and <include> in lower case are read too. DBM's LibLatency.xml and
+-- LibDurability.xml are written <script file=...> and DBM needs both libraries in the game. Level 8 and below skip them.
+function M.items(tree, caseless)
     local out = {}
     local function walk(children)
         for _, el in ipairs(children) do
-            if el.tag == "Ui" or el.tag == "UI" then walk(el.children)
-            elseif el.tag == "Script" then out[#out + 1] = { kind = "script", file = el.attrs.file, body = el.text }
-            elseif el.tag == "Include" then out[#out + 1] = { kind = "include", file = el.attrs.file }
+            local tag = caseless and ({ ui = "Ui", script = "Script", include = "Include" })[el.tag:lower()] or el.tag
+            if tag == "Ui" or tag == "UI" then walk(el.children)
+            elseif tag == "Script" then out[#out + 1] = { kind = "script", file = el.attrs.file, body = el.text }
+            elseif tag == "Include" then out[#out + 1] = { kind = "include", file = el.attrs.file }
             elseif WIDGETS[el.tag] then out[#out + 1] = { kind = "widget", def = widget(el) }
             end
         end

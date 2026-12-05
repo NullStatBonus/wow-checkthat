@@ -1,0 +1,4 @@
+<ui xmlns="http://www.blizzard.com/wow/ui/">
+<script file="Lib.lua"/>
+<include file="More.xml"/>
+</ui>
