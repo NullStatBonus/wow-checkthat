@@ -623,9 +623,16 @@ end)
 test("level 9: getmetatable(f).__index of a census frame is a table of methods (EllesmereUI PixelPerfect)", function()
     local function f()
         local mk = getmetatable(SettingsPanel).__index
-        return type(mk), type(mk.SetTexture)
+        local tx = getmetatable(SettingsPanel:CreateTexture()).__index
+        return type(mk), type(tx.SetTexture)
     end
     T.eq(ok(9, f, FOREVER), "returned [table, function]")
+    -- #410: the metatable is not protected: a library sets its own (DBM-GUI_DropDownNEW).
+    T.eq(ok(9, function()
+        local fr = CreateFrame("ItemButton")
+        setmetatable(fr, { __index = getmetatable(fr).__index })
+        return type(fr.GetFoo), type(fr._x), type(fr.Border)
+    end, FOREVER), "returned [function, nil, table]")
 end)
 
 test("level 9: hooksecurefunc on a mixin method the child-frame guess took for a frame hooks it (GameMenuFrame.Layout, MoveAny)", function()
@@ -863,6 +870,32 @@ test("fix/l9-410 level 9: a child key named ScrollBox has the ScrollBox methods"
         local sb = SettingsPanel.Container.SettingsList.ScrollBox
         return sb:CalculateEdgeFade()
     end, FOREVER), "returned [0, 1]")
+end)
+test("fix/l9-410 level 9: a chat frame has the font methods, a ScrollBar has its getters, a CloseButton key is a frame", function()
+    T.eq(ok(9, function()
+        local sb = SettingsPanel.Container.SettingsList.ScrollBar
+        local c = SettingsPanel.Container
+        return type(ChatFrame1.SetFont), sb:GetVisibleExtentPercentage(), sb:GetScrollPercentage(), sb:HasScrollableExtent(),
+            type(c.CloseButton), type(c.ShowText), type(c.SetTitle), WorldMapFrame.questLogWidth
+    end, FOREVER), "returned [function, 0, 0, false, table, table, table, 333]")
+end)
+
+test("fix/l9-410 level 9: a stub a method answers reads as a number in arithmetic; a number getter answers 0", function()
+    T.eq(ok(9, function()
+        local frame = CreateFrame("ItemButton")
+        local v = frame:UpdateSomething()
+        return v + 1, 2 * v, -v, ("x" .. v), frame:GetSettingValue(3) > 0, frame:GetValidFrameLevel("X") + 1, type(frame:GetWidth())
+    end, FOREVER), "returned [1, 0, 0, x, false, 1, number]")
+end)
+test("fix/l9-410 level 9: a ScrollingMessageFrame and a chat frame keep ScrollingMessageFrameMixin's values", function()
+    T.eq(ok(9, function()
+        local m = CreateFrame("ScrollingMessageFrame")
+        m:SetFading(false); m:SetMaxLines(50); m:SetTimeVisible(12)
+        local c = ChatFrame2
+        c:SetFading(true); c:SetFadeDuration(3)
+        return m:GetFading(), m:GetMaxLines(), m:GetTimeVisible(), c:GetFading(), c:GetFadeDuration(), c:GetNumMessages(), type(c.AtBottom)
+    end, FOREVER), "returned [false, 50, 12, true, 3, 0, function]")
+    T.eq(ok(8, function() return type(CreateFrame("ScrollingMessageFrame").SetFading) end, FOREVER), "returned [nil]")
 end)
 -- === end of census frames of measured kind ===
 

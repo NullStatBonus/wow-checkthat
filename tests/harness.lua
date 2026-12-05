@@ -755,6 +755,27 @@ local REAL8 = {
 -- a protected frame in combat) when it runs.
 -- Level 9: a ScrollingMessageFrame is made in Lua on these clients, from Frame with FontableFrameMixin's methods mixed in
 -- (wow-ui-source Blizzard_SharedXMLBase/ScrollingMessageFrame.lua and FontableFrameMixin.lua), so its census method list lacks them.
+-- Level 9 (#410): ScrollingMessageFrameMixin's public methods (Blizzard_SharedXML/ScrollingMessageFrame.lua); the census lists none of them.
+-- A setter keeps its value and the getter of the same name answers it; any other answers nothing.
+local SMF9 = {}
+for name in ([[GetNumMessages GetMessageInfo ForEachMessage RemoveMessagesByPredicate AdjustMessageColors TransformMessages
+    ForEachVisibleLineText ForEachMessageInfoText SetScrollAllowed IsScrollAllowed ScrollByAmount ScrollUp ScrollDown PageUp PageDown
+    ScrollToTop ScrollToBottom AddOnDisplayRefreshedCallback SetOnScrollChangedCallback GetOnScrollChangedCallback SetOnTextCopiedCallback
+    GetOnTextCopiedCallback SetOnLineRightClickedCallback GetOnLineRightClickedCallback SetScrollOffset GetScrollOffset GetMaxScrollRange
+    GetNumVisibleLines AtTop AtBottom SetMaxLines GetMaxLines GetPagingScrollAmount SetFading GetFading SetTimeVisible GetTimeVisible
+    SetFadeDuration GetFadeDuration Clear SetInsertMode GetInsertMode SetTextCopyable IsTextCopyable IsSelectingText ResetAllFadeTimes
+    BackFillMessage]]):gmatch("%S+") do SMF9[name] = true end
+local function smfMethod(k)
+    local stem = k:match("^Set(.+)")
+    if stem then return function(self, v) rawset(self, "smf_" .. stem, v) end end
+    local g = k:match("^Get(.+)") or k:match("^Is(.+)")
+    if g then
+        local zero = { NumMessages = 0, MaxScrollRange = 0, NumVisibleLines = 0, ScrollOffset = 0, PagingScrollAmount = 1 }
+        return function(self) local v = rawget(self, "smf_" .. g); if v == nil then v = zero[g] end; return v end
+    end
+    if k == "AtTop" or k == "AtBottom" then return function() return true end end
+    return function() end
+end
 local FONTABLE9 = { SetFont = true, GetFont = true, SetFontObject = true, GetFontObject = true, SetTextColor = true, GetTextColor = true,
     SetJustifyH = true, GetJustifyH = true, SetJustifyV = true, GetJustifyV = true, SetShadowColor = true, GetShadowColor = true,
     SetShadowOffset = true, GetShadowOffset = true, SetSpacing = true, GetSpacing = true, SetIndentedWordWrap = true, GetIndentedWordWrap = true }
@@ -765,10 +786,11 @@ H.guessedKeys = setmetatable({}, { __mode = "k" })
 -- Level 9 (#410): a child named ScrollBox is Blizzard's WowScrollBoxList (or WowScrollBox) by parentKey convention, and the census
 -- lost its template: it takes the ScrollBox methods (tests/fake_blizzard.lua) so its values (CalculateEdgeFade) are numbers.
 function H.keyedMixin(key, frame)
-    if key ~= "ScrollBox" then return end
-    local m = rawget(_G, "ScrollBoxListMixin")
+    local m = key == "ScrollBox" and rawget(_G, "ScrollBoxListMixin") or key == "ScrollBar" and rawget(_G, "ScrollBarMixin")
+    if not m then return end
     if type(m) == "table" then for k, v in pairs(m) do rawset(frame, k, v) end end
 end
+local NUMBER_SUFFIX9
 local function sharedMeta(frames, kind, census)
     frames.meta8 = frames.meta8 or {}
     census = census and frames.l9 and type(kind) == "string" -- level 9 (#410): a census frame of a measured kind
@@ -784,9 +806,11 @@ local function sharedMeta(frames, kind, census)
         if type(k) ~= "string" then return nil end
         local w9 = frames.l9 and frames.widgets9 and frames.widgets9[key] -- level 9 (feat/l9-helpers): DropdownButton:SetupMenu and its mixin
         if w9 and w9[k] then return w9[k] end
-        if allowed and not allowed[k] and not UNIVERSAL8[k] and not census and not (frames.l9 and key == "scrollingmessageframe" and FONTABLE9[k]) then return nil end
+        if allowed and not allowed[k] and not UNIVERSAL8[k] and not census and not (frames.l9 and key == "scrollingmessageframe" and (FONTABLE9[k] or SMF9[k])) then return nil end
         local fn = function(self, ...)
-            local real = (type(self) == "table" and rawget(self, "lines") and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k] or member(frames, k)
+            local real = (type(self) == "table" and rawget(self, "lines") and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k]
+                or (frames.l9 and SMF9[k] and type(self) == "table" and (tostring(rawget(self, "kind")):lower() == "scrollingmessageframe"
+                    or tostring(rawget(self, "name")):match("^ChatFrame%d+$")) and smfMethod(k)) or member(frames, k)
             if type(self) == "table" and self.protected and BLOCKED_IN_COMBAT[k] then
                 if inCombat() then
                     error(("Interface action failed because of an AddOn: %s on protected frame %s in combat"):format(k, tostring(self.name)), 2)
@@ -813,17 +837,21 @@ local function sharedMeta(frames, kind, census)
     -- (capitalised: Blizzard adds methods in Lua, ChatFrame1:AddMessage) and nil for a lower-case or underscore field
     -- (frame.healthBar, btn._textOverlay): the game answers a table or nil there, never a method.
     if frames.l9 and (not allowed or census) then
-        mt = { __index = function(self, k)
+        local function guess(self, k)
             if allowed and (allowed[k] or UNIVERSAL8[k]) then return index[k] end
             local w9 = frames.widgets9 and frames.widgets9[key]
             if w9 and w9[k] then return index[k] end -- DropdownButton:SetupMenu
             if type(k) == "string" and not k:match("^%u") then return nil end
             -- A census frame of a measured kind has no method of another widget type (FriendsTooltip is a plain Frame made from
             -- TooltipBackdropTemplate, Blizzard_FriendsFrame/*/FriendsFrame.xml: no NumLines): nil, not a stub.
-            if census and allowed and frames.widgetMethod(k) then return nil end
+            -- FontableFrameMixin's methods (SetFont...) are on a chat frame of kind Frame, Blizzard_SharedXMLBase/FontableFrameMixin.lua.
+            if census and allowed and frames.widgetMethod(k) and not FONTABLE9[k]
+                and not (rawget(self, "name") and tostring(rawget(self, "name")):match("^ChatFrame%d+$") and SMF9[k]) then
+                return nil
+            end
             -- A guessed child frame has no child of its own name: frame.NineSlice:FadeRegions walks frame.NineSlice.NineSlice... for
             -- ever otherwise (EllesmereUIBlizzardSkin WindowEngine FadeRegions); a NineSlice frame has no NineSlice (#410).
-            if frames.keyFrame(k) then
+            if frames.keyFrame(k) and not SMF9[k] then
                 if H.guessedKeys[self] == k then return nil end
                 local c = stubFrame(frames, nil, nil, nil, self)
                 H.guessedKeys[c] = k
@@ -831,11 +859,32 @@ local function sharedMeta(frames, kind, census)
                 rawset(self, k, c)
                 return c
             end
+            -- A getter of a number Blizzard adds in Lua (GetSettingValue, GetValidFrameLevel) answers 0, not a stub frame: Lua 5.1 cannot
+            -- compare a number with a table, so a stub cannot stand in for it (#410).
+            if type(k) == "string" and k:match("^Get") and not frames.widgetMethod(k)
+                and k:match("%u[%l%d]*$") and NUMBER_SUFFIX9[k:match("(%u[%l%d]*)$")] then
+                local fn = function() return 0 end
+                rawset(self, k, fn)
+                return fn
+            end
             return index[k]
-        end, __call = function() return stubFrame(frames) end,
-            -- getmetatable(f).__index is the table of methods, as in the game (HookPixelSnap reads mk.SetTexture on it): the
-            -- function above stays the working metatable.
-            __metatable = { __index = index } }
+        end
+        -- getmetatable(f).__index is a table of methods, as in the game (HookPixelSnap reads mk.SetTexture on it), and the
+        -- metatable is not protected (a library calls setmetatable(frame, ...), DBM-GUI): each frame gets its own pair, whose method
+        -- table has a metatable that guesses (#410).
+        mt = { __factory = function(frame)
+            local methods = setmetatable({}, { __index = function(_, k) return guess(frame, k) end })
+            -- A method the fake cannot name answers a stub frame where the game answers a number (GetValidFrameLevel,
+            -- GetSettingValue): it reads as 0 in arithmetic and comparisons, and as "" in a concatenation (#410).
+            local function zero(a, b) return (rawequal(a, frame) and 0 or a), (rawequal(b, frame) and 0 or b) end
+            local function num(op) return function(a, b) a, b = zero(a, b); return op(type(a) == "table" and 0 or a, type(b) == "table" and 0 or b) end end
+            return { __index = methods, __call = function() return stubFrame(frames) end,
+                __add = num(function(a, b) return a + b end), __sub = num(function(a, b) return a - b end),
+                __mul = num(function(a, b) return a * b end), __div = num(function(a, b) return a / b end),
+                __mod = num(function(a, b) return a % b end), __unm = function() return 0 end,
+                __lt = num(function(a, b) return a < b end), __le = num(function(a, b) return a <= b end),
+                __concat = function(a, b) return (type(a) == "table" and "" or tostring(a)) .. (type(b) == "table" and "" or tostring(b)) end }
+        end }
     end
     frames.meta8[key] = mt
     return mt
@@ -900,6 +949,7 @@ function stubFrame(frames, template, name, kind, parent, census)
     if frames.l8 then
         rawset(f, "_frames8", frames)
         local mt = sharedMeta(frames, kind, census)
+        if mt.__factory then mt = mt.__factory(f) end
         local made = setmetatable(f, mt)
         -- The census's template methods the type lacks (BackdropTemplate's SetBackdrop) go on the frame, as a mixin puts them.
         local typeSet = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower[kind:lower()]
@@ -1100,6 +1150,11 @@ function H.level7(st, opts)
     st.chat, st.sent = {}, {}
     local cf = stubFrame(frames, nil, "ChatFrame1", "Frame", _G.UIParent)
     cf.kind = "Frame"
+    -- Level 9 (#410): the chat frame is a Frame with FontableFrameMixin (Blizzard_SharedXMLBase/FontableFrameMixin.lua) mixed in.
+    if frames.l9 then
+        for k in pairs(FONTABLE9) do rawset(cf, k, function(self, ...) return (REAL8[k] or member(frames, k))(self, ...) end) end
+        for k in pairs(SMF9) do rawset(cf, k, smfMethod(k)) end
+    end
     rawset(cf, "AddMessage", function(_, text, r, g, b, id)
         st.said[#st.said + 1] = text
         st.chat[#st.chat + 1] = { text = text, r = r, g = g, b = b, id = id }
@@ -1623,6 +1678,10 @@ function H.stubClient(opts)
         -- Level 9 (#391): whether a key on a frame of no known type is a child frame: capitalised, no method of any widget type, and
         -- no verb a method starts with.
         local VERB = "^(Set|Get|Is|Has|On|Update|Refresh|Init|Enable|Disable|Register|Unregister|Create|Add|Remove|Clear|Reset|Select|Toggle|Release|Acquire|Apply|Show|Hide|Open|Close)%u"
+        NUMBER_SUFFIX9 = { Width = true, Height = true, Level = true, Count = true, Size = true, Value = true, Scale = true, Alpha = true,
+            Percentage = true, Extent = true, Index = true, ID = true, Number = true, Offset = true }
+        local NOUNS9 = { "Button", "Frame", "Text", "Icon", "Bar", "Texture", "Border", "Background", "Highlight", "ScrollBox", "ScrollBar",
+            "Container", "Tab", "Title", "Label", "Header" }
         local known
         local function load()
             if known then return end
@@ -1635,10 +1694,10 @@ function H.stubClient(opts)
             if type(k) ~= "string" or not k:match("^%u") then return false end
             load()
             if known[k] then return false end
-            -- A key that ends in "Button" is a child button (CloseButton, MaximizeButton, PrevPageButton), not a verb: Blizzard's
-            -- templates give parentKey "CloseButton" to most panels (ButtonFrameTemplate, PortraitFrameTemplate; Leatrix_Maps reads
-            -- WorldMapFrame.BorderFrame.CloseButton:SetSize). A frame answers a call as a chainable stub (__call), so a method of that shape works too.
-            if k:match("Button$") then return true end
+            -- #410: a name that ends in a widget-like noun is a child frame even when it starts with a verb (CloseButton, ShowText).
+            for _, noun in ipairs(NOUNS9) do
+                if #k > #noun and k:sub(-#noun) == noun then return true end
+            end
             for verb in VERB:match("%((.-)%)"):gmatch("[^|]+") do
                 if k:sub(1, #verb) == verb and k:sub(#verb + 1, #verb + 1):match("%u") then return false end
             end
