@@ -93,6 +93,23 @@ def measure(usage, client, classes):
     return {"headline": headline, "calls": calls, "categories": cats, "unclassified": len(unclassified)}
 
 
+def target(usage, classes, min_families):
+    """The release bar (1.3.0): every name in the headline categories that at least min_families addon families use answers with a
+    modeled or measured answer. Returns the share (by name, not weighted) and the names still short of it."""
+    names, gaps = 0, []
+    for cat in HEADLINE:
+        for name, row in (usage.get(cat) or {}).items():
+            if row[0] < min_families:
+                continue
+            names += 1
+            cls, src = classes.get((cat, name), ("missing", ""))
+            if cls not in ("modeled", "measured"):
+                gaps.append((row[0], cat, name, cls, src))
+    gaps.sort(key=lambda g: (-g[0], g[1], g[2]))
+    return {"minFamilies": min_families, "names": names, "substantive": round(1 - len(gaps) / names, 4) if names else None,
+            "gaps": [list(g) for g in gaps]}
+
+
 def uncovered(usage, classes, top):
     rows = []
     for cat in HEADLINE:
@@ -139,6 +156,7 @@ def main(argv=None):
     p.add_argument("--usage", default=USAGE)
     p.add_argument("--top", type=int, default=25)
     p.add_argument("--out", default=OUT)
+    p.add_argument("--min-families", type=int, default=3, help="the release bar counts names at least this many families use")
     args = p.parse_args(argv)
     with open(args.usage, encoding="utf-8") as f:
         doc = json.load(f)
@@ -148,6 +166,7 @@ def main(argv=None):
         names = [(cat, name) for cat, rows in usage.items() for name in rows]
         classes = probe(client, names)
         result = measure(usage, client, classes)
+        result["target"] = target(usage, classes, args.min_families)
         result["items"] = {"%s\t%s" % k: v[0] for k, v in sorted(classes.items())}
         path = os.path.join(args.out, client + ".json")
         prev = None
@@ -157,6 +176,9 @@ def main(argv=None):
             os.replace(path, os.path.join(args.out, client + ".previous.json"))
         with open(path, "w", encoding="utf-8") as f:
             json.dump(result, f, indent=1, sort_keys=True)
+        t = result["target"]
+        print("%s: release bar: %s of %d names used by %d or more families answer modeled or measured (%d short)"
+              % (client, pct(t["substantive"]), t["names"], t["minFamilies"], len(t["gaps"])))
         print(report(client, doc["families"].get(client, 0), result, prev, uncovered(usage, classes, args.top)))
         if prev:
             changed = [(k, prev["items"].get(k), v) for k, v in result["items"].items() if prev.get("items", {}).get(k) != v]

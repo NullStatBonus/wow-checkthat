@@ -128,5 +128,15 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(got[("api", "GetPlayerFacing")][0], "defaulted")
 
 
+class TargetTest(unittest.TestCase):
+    def test_release_bar_counts_names_used_by_enough_families_and_only_modeled_or_measured(self):
+        usage = {"api": {"A": [5, 5, 0], "B": [3, 3, 0], "C": [2, 2, 0]}, "events": {"E": [9, 9, 0]}}
+        classes = {("api", "A"): ("modeled", ""), ("api", "B"): ("defaulted", "fake_typed.lua"), ("api", "C"): ("stub", "")}
+        t = cov.target(usage, classes, 3)
+        self.assertEqual(t["names"], 2)  # C is below the bar; events are not in the headline
+        self.assertEqual(t["substantive"], 0.5)
+        self.assertEqual([g[2] for g in t["gaps"]], ["B"])
+
+
 if __name__ == "__main__":
     unittest.main()
