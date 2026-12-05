@@ -293,8 +293,9 @@ test("level 8: harvested maps and spells from the addon's recordings folder answ
     T.eq(d, "returned [Dun Morogh, 1, nil, Fireball, 135812, nil]", "the harvested tree replaces the built-in one")
 end)
 
-test("level 8: without harvested data the built-in map tree answers and a spell answers nothing", function()
+test("level 8: without harvested data the built-in map tree answers and a spell answers nothing, on both clients", function()
     T.eq(ok(8, function() return C_Map.GetMapInfo(1453).name, C_Spell.GetSpellName(133) end, FOREVER), "returned [Stormwind City, nil]")
+    T.eq(ok(8, function() return C_Map.GetMapInfo(C_Map.GetBestMapForUnit("player")).name end), "returned [Stormwind City]")
 end)
 
 finish()

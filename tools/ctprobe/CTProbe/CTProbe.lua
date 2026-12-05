@@ -1027,13 +1027,19 @@ end
 -- spells = { [id] = { name, icon } } }. A map's rect is its world top, left, width and height from GetWorldPosFromMapPos at 0,0 and
 -- 1,1. Spells are read a batch at a time on a timer so the game does not freeze; /ctp harvest status says how far it got.
 local HARVEST_BATCH = 500
+-- The harvest of this build: one from another build is dropped, so no entry is labelled with a build that did not read it.
 local function harvestDB()
     CTProbeDB = CTProbeDB or {}
-    CTProbeDB.harvest = CTProbeDB.harvest or {}
+    local build = { GetBuildInfo() }
     local h = CTProbeDB.harvest
-    h.build = { GetBuildInfo() }
+    if type(h) ~= "table" or type(h.build) ~= "table" or h.build[1] ~= build[1] or h.build[2] ~= build[2] then
+        h = {}
+        CTProbeDB.harvest = h
+    end
+    h.build = build
     return h
 end
+local spellRun = 0 -- the running spell scan; a new one stops the one before
 local function vec(x, y)
     local v = CreateVector2D and CreateVector2D(x, y)
     return v or { x = x, y = y, GetXY = function(self) return self.x, self.y end }
@@ -1067,10 +1073,13 @@ local function harvestSpells(first, last)
     if not (first and last and last >= first) then say("harvest: write the spell id range, such as /ctp harvest spells 1 60000") return end
     local h = harvestDB()
     h.spells = h.spells or {}
+    spellRun = spellRun + 1
+    local run = spellRun
     local name = C_Spell and C_Spell.GetSpellName or function(id) return (GetSpellInfo(id)) end
     local icon = C_Spell and C_Spell.GetSpellTexture or GetSpellTexture or function(id) return select(3, GetSpellInfo(id)) end
     local id, found = first, 0
     local function batch()
+        if run ~= spellRun then return end -- a newer scan took over
         local stop = math.min(id + HARVEST_BATCH - 1, last)
         for s = id, stop do
             local ok, n = pcall(name, s)
@@ -1078,7 +1087,7 @@ local function harvestSpells(first, last)
                 local ok2, ic = pcall(icon, s)
                 h.spells[s] = { name = n, icon = ok2 and ic or nil }
                 found = found + 1
-            end
+            else h.spells[s] = nil end -- an id the client no longer has drops its old entry
         end
         id = stop + 1
         h.spellsNext = id <= last and id or nil
@@ -1095,7 +1104,8 @@ local function harvest(arg)
         local nm, ns = 0, 0
         for _ in pairs(h.maps or {}) do nm = nm + 1 end
         for _ in pairs(h.spells or {}) do ns = ns + 1 end
-        say(("harvest: %d maps, %d spells%s"):format(nm, ns, h.spellsNext and (", spells still running at " .. h.spellsNext) or ""))
+        local running = spellRun > 0 and h.spellsNext -- spellsNext from a session before a /reload is not a running scan
+        say(("harvest: %d maps, %d spells%s"):format(nm, ns, running and (", spells still running at " .. h.spellsNext) or (h.spellsNext and (", a scan stopped at " .. h.spellsNext) or "")))
     else say("harvest: /ctp harvest maps, /ctp harvest spells <first> <last>, /ctp harvest status") end
 end
 
