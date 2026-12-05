@@ -1841,6 +1841,7 @@ function H.tocFiles(toc, opts)
         local f = foldPath(path)
         return rootFolded and f:sub(1, #rootFolded + 1) == rootFolded .. "/" and not f:find("/../", 1, true)
     end
+    local tocDir = toc:match("^(.*)/[^/]+$") or "."
     local function add(base, rel)
         rel = rel:gsub("\\", "/"):gsub("^%s+", ""):gsub("%s+$", "")
         if rel == "" then return true end
@@ -1851,6 +1852,19 @@ function H.tocFiles(toc, opts)
         end
         local path = base .. "/" .. rel
         if opts and opts.root then path = foldPath(path) end
+        if opts and opts.xmlCaseless and base ~= tocDir then
+            -- Level 9 (#405): a file an XML names that is not beside the XML is looked for from the addon folder. RXPGuides'
+            -- DB/forever.xml names DB/shared.lua and DB/forever/db.lua that way, and the addon works in the game
+            -- (the rule is unmeasured, chosen from that; the file beside the XML wins).
+            local near = io.open(path)
+            if near then near:close()
+            else
+                local alt = tocDir .. "/" .. rel
+                if opts.root then alt = foldPath(alt) end
+                local far = io.open(alt)
+                if far then far:close(); path = alt end
+            end
+        end
         if opts and opts.warnings then
             local probe = io.open(path)
             if not probe then

@@ -739,6 +739,8 @@ end)
 test("level 9: a loop over the answered idle functions ends (docobj)", function()
     T.eq(ok(9, function() return IsKeyDown and IsKeyDown("A"), C_PlayerInfo.IsConnected and C_PlayerInfo.IsConnected("x") end, FOREVER),
         "returned [false, false]")
+end)
+
 -- ===== fix/l9-405: XML and region engine semantics (#405) =====
 local X405 = FX .. "L9Xml405/L9Xml405_Vanilla.toc"
 
@@ -791,6 +793,63 @@ test("#405 level 9: an EditBox has a text font string and a caret texture; level
     end
     T.eq(ok(9, f), "returned [2, FontString, Texture]")
     T.eq(ok(8, f), "returned [0, nil, nil]")
+end)
+-- === census frames of measured kind (fix/l9-410) === #410
+test("fix/l9-410 level 9: a census tooltip has the tooltip model and a census frame has its widget type", function()
+    local f = function()
+        return type(ItemRefTooltip:NumLines()), ItemRefTooltip:GetObjectType(), type(PlayerFrame.healthBar), type(PlayerFrame._textOverlay),
+            type(PlayerFrame.SetAlpha), type(PlayerFrame.UpdateSomething)
+    end
+    T.eq(ok(9, f, FOREVER), "returned [number, GameTooltip, nil, nil, function, function]")
+    T.ok(ok(8, function() return type(PlayerFrame.healthBar) end, FOREVER):find("function", 1, true), "level 8 keeps the stub")
+end)
+
+test("fix/l9-410 level 9: a frame of unknown kind answers a function for a method-shaped key only", function()
+    T.eq(ok(9, function()
+        local f = CreateFrame("ItemButton")
+        return type(f.count), type(f._x), type(f:GetFoo()), type(f.UpdateFoo), type(f.Border)
+    end, FOREVER), "returned [nil, nil, table, function, table]")
+end)
+test("fix/l9-410 level 9: Minimap, a type the census lists with no method, keeps the Frame methods", function()
+    T.eq(ok(9, function() return type(Minimap.SetScript), type(Minimap.HookScript), type(Minimap._x) end, FOREVER), "returned [function, function, nil]")
+end)
+
+test("fix/l9-410 level 9: a census Frame has no method of another widget type (FriendsTooltip:NumLines)", function()
+    T.eq(ok(9, function() return type(FriendsTooltip.NumLines), type(FriendsTooltip.UpdateFoo), type(FriendsTooltip.SetAlpha) end, FOREVER),
+        "returned [nil, function, function]")
+end)
+
+test("fix/l9-410: a registered settings category has SettingsCategoryMixin's methods", function()
+    local function f()
+        local c = Settings.RegisterCanvasLayoutCategory(CreateFrame("Frame"), "Spoken")
+        c:SetExpanded(true)
+        local sub = Settings.RegisterCanvasLayoutSubcategory(c, CreateFrame("Frame"), "Page")
+        local v = Settings.RegisterVerticalLayoutCategory("V")
+        v:SetShouldSortAlphabetically(true)
+        return c:IsExpanded(), sub:HasParentCategory(), c:HasSubcategories(), v:ShouldSortAlphabetically(), c:GetOrder() == c:GetID(),
+            sub:GetQualifiedName() ~= nil, c:CreateSubcategory("X"):GetParentCategory() == c
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, true, true, true, true, true, true]")
+    T.eq(ok(9, f, ERA), "returned [true, true, true, true, true, true, true]")
+end)
+-- === end of census frames of measured kind ===
+
+test("#405 level 9: a file an XML names is looked for from the addon folder when it is not beside the XML; level 8 skips it", function()
+    local function f() return L9FromAddonRoot end
+    local ROOTTOC = FX .. "L9Xml405/L9Xml405Root_Vanilla.toc"
+    T.eq(ok(9, f, ROOTTOC), "returned [true]")
+    T.eq(ok(8, f, ROOTTOC), "returned [nil]")
+end)
+
+test("#405 level 9: CreateScrollBoxListGridView keeps stride, padding and spacing; SetStrideExtent checks its argument", function()
+    local function f()
+        local v = CreateScrollBoxListGridView(3, 1, 2, 3, 4, 5, 6)
+        v:SetElementInitializer("X", function() end)
+        local bad = pcall(v.SetStrideExtent, v, 0)
+        v:SetStrideExtent(40)
+        return v:GetStride(), v:GetStrideExtent(), v:GetHorizontalSpacing(), v:GetVerticalSpacing(), bad, v:GetPadding().top
+    end
+    T.eq(ok(9, f), "returned [3, 40, 5, 6, false, 1]")
 end)
 
 finish()
