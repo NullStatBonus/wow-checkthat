@@ -743,6 +743,10 @@ local REAL8 = {
 local FONTABLE9 = { SetFont = true, GetFont = true, SetFontObject = true, GetFontObject = true, SetTextColor = true, GetTextColor = true,
     SetJustifyH = true, GetJustifyH = true, SetJustifyV = true, GetJustifyV = true, SetShadowColor = true, GetShadowColor = true,
     SetShadowOffset = true, GetShadowOffset = true, SetSpacing = true, GetSpacing = true, SetIndentedWordWrap = true, GetIndentedWordWrap = true }
+-- Level 9: the frames sharedMeta made for a key it only guessed is a child frame (a capitalised name no verb starts). Blizzard's
+-- mixin methods read as such a name too (GameMenuFrame.Layout, WorldMapFrame.Minimize), and the census cannot tell them apart.
+-- hooksecurefunc on one reads it as the method it is (see H.taint).
+H.guessedKeys = setmetatable({}, { __mode = "k" })
 local function sharedMeta(frames, kind)
     frames.meta8 = frames.meta8 or {}
     local key = tostring(kind):lower()
@@ -784,11 +788,15 @@ local function sharedMeta(frames, kind)
         mt = { __index = function(self, k)
             if frames.keyFrame(k) then
                 local c = stubFrame(frames, nil, nil, nil, self)
+                H.guessedKeys[c] = true
                 rawset(self, k, c)
                 return c
             end
             return index[k]
-        end, __call = function() return stubFrame(frames) end }
+        end, __call = function() return stubFrame(frames) end,
+            -- getmetatable(f).__index is the table of methods, as in the game (HookPixelSnap reads mk.SetTexture on it): the
+            -- function above stays the working metatable.
+            __metatable = { __index = index } }
     end
     frames.meta8[key] = mt
     return mt
@@ -890,6 +898,7 @@ function H.taint(st)
         local tbl, name, fn = _G, a, b
         if type(a) == "table" then tbl, name, fn = a, b, c end
         local orig = tbl[name]
+        if type(orig) == "table" and H.guessedKeys[orig] then orig = function() end end -- level 9: a guessed child frame is a mixin method
         if type(name) ~= "string" or type(orig) ~= "function" or type(fn) ~= "function" then
             error('Usage: hooksecurefunc([table,] "function", hookfunc)', 2)
         end
@@ -2616,11 +2625,12 @@ function H.functionReturns(client)
             chunk("CheckThat", jns)
             local data = jns.Json.Decode(f:read("*a"))
             cache = type(data) == "table" and data.clients or {}
+            package.loaded["checkthat.functionArgs"] = type(data) == "table" and data.args or {} -- optional key: older files have none
         end
         if f then f:close() end
         package.loaded["checkthat.functionReturns"] = cache
     end
-    return cache[client]
+    return cache[client], (package.loaded["checkthat.functionArgs"] or {})[client]
 end
 
 -- Offline level 8 (#370, #371): installs tests/fake_defaults.lua and tests/fake_blizzard.lua. A def goes in only where the client has
@@ -2687,10 +2697,10 @@ function H.level8(st, env)
     end
     -- Level 9 (#385): documented functions nothing above answers get their typed default (tests/fake_typed.lua).
     if st.level9 then
-        local returns = H.functionReturns(env.client)
+        local returns, args = H.functionReturns(env.client)
         local typed = loadfile(here .. "/fake_typed.lua")
         if typed and returns then
-            for _, path in ipairs(typed()(st, returns)) do st.installedFrom[path] = "fake_typed.lua"; installed[#installed + 1] = path end
+            for _, path in ipairs(typed()(st, returns, args)) do st.installedFrom[path] = "fake_typed.lua"; installed[#installed + 1] = path end
         end
     end
     return installed

@@ -2,6 +2,9 @@
 -- default answers (tests/fake_typed.lua). Reads every *Documentation.lua of a Blizzard_APIDocumentationGenerated folder of
 -- wow-ui-source (one branch per client: classic_era, forever) with Type "System" and writes tools/clients/function-returns.json:
 --   { "format": 1, "source": {client: "<branch> <build>"}, "clients": { client: { "C_Container.GetContainerNumSlots": [ [type, nilable(, kind)], ... ] } } }
+-- An optional top-level key "args" (added without a new format number; readers that do not know it ignore it):
+--   "args": { client: { "C_Container.GetContainerItemInfo": [ [name, type, nilable], ... ] } }
+-- It lists the arguments, in order, of each function that has any; a function with none is not in it.
 -- A function with a namespace is keyed "Namespace.Name", a global one "Name". kind is only there when the type is not a plain value:
 -- "struct" for a table, a structure, a mixin or a callback, "enum" for an enumeration. A function the client census does not
 -- have (tools/clients/<client>.json: functions, namespaces) is left out. A name two systems document keeps the first one read.
@@ -65,7 +68,7 @@ local function read(dir, cen)
     for space, names in pairs(cen.namespaces or {}) do
         for _, name in ipairs(names) do have[space .. "." .. name] = true end
     end
-    local out = {}
+    local out, args = {}, {}
     for _, t in ipairs(all) do
         if t.Type == "System" then
             for _, fn in ipairs(t.Functions or {}) do
@@ -79,21 +82,26 @@ local function read(dir, cen)
                         r[#r + 1] = k and { ty, ret.Nilable and true or false, k } or { ty, ret.Nilable and true or false }
                     end
                     out[key] = r
+                    local a = {}
+                    for _, arg in ipairs(fn.Arguments or {}) do
+                        a[#a + 1] = { tostring(arg.Name), tostring(arg.Type), (arg.Nilable or arg.Default ~= nil) and true or false }
+                    end
+                    if #a > 0 then args[key] = a end
                 end
             end
         end
     end
-    return out
+    return out, args
 end
 
-local out, path = { format = 1, source = {}, clients = {} }, here .. "/tools/clients/function-returns.json"
+local out, path = { format = 1, source = {}, clients = {}, args = {} }, here .. "/tools/clients/function-returns.json"
 local i = 1
 while arg[i] do
     if arg[i] == "-o" then path = arg[i + 1]; i = i + 2
     else
         local client, dir = arg[i]:match("^(%w+)=(.+)$")
         assert(client, "usage: luajit tools/function_returns.lua era=<dir> forever=<dir> [-o file]")
-        out.clients[client] = read(dir .. "/Interface/AddOns/Blizzard_APIDocumentationGenerated", census(client))
+        out.clients[client], out.args[client] = read(dir .. "/Interface/AddOns/Blizzard_APIDocumentationGenerated", census(client))
         local branch = dir:match("wow%-ui%-source%-([^/\\]*)") or client
         local p = io.popen("git -C '" .. dir:gsub("'", "'\\''") .. "' log -1 --format=%s 2>/dev/null")
         local build = p and p:read("*l") or nil

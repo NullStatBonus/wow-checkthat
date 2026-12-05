@@ -619,4 +619,39 @@ test("level 8: LoadAddOn loads no load-on-demand addon", function()
 end)
 -- === end of load on demand ===
 
+-- fix/l9-regress-loads
+test("level 9: getmetatable(f).__index of a census frame is a table of methods (EllesmereUI PixelPerfect)", function()
+    local function f()
+        local mk = getmetatable(SettingsPanel).__index
+        return type(mk), type(mk.SetTexture)
+    end
+    T.eq(ok(9, f, FOREVER), "returned [table, function]")
+end)
+
+test("level 9: hooksecurefunc on a mixin method the child-frame guess took for a frame hooks it (GameMenuFrame.Layout, MoveAny)", function()
+    local function f()
+        local called = 0
+        local ok1 = pcall(hooksecurefunc, GameMenuFrame, "Layout", function() called = called + 1 end)
+        local fn = type(GameMenuFrame.Layout)
+        GameMenuFrame.Layout(GameMenuFrame)
+        return ok1, fn, called
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, function, 1]")
+    -- a real child frame the addon never read as a method still errors in a hook on a non-function
+    T.eq(ok(9, function() return (pcall(hooksecurefunc, {}, "Nope", function() end)) end, FOREVER), "returned [false]")
+end)
+
+-- === loop until nil (fix/l9-regress-timeouts) ===
+test("level 9: a loop that reads an index-taking function until it answers nil ends at the first call", function()
+    local _, r = ok(9, function()
+        if not GetSpecializationInfoForClassID then return "missing" end
+        local n = 0
+        while GetSpecializationInfoForClassID(1, n + 1) ~= nil do n = n + 1; if n > 100000 then return "endless" end end
+        return n
+    end)
+    local detail = r.steps[#r.steps].detail
+    T.eq(detail, "returned [0]") -- the first call answers nil: the function takes an index, so it stays a stub
+end)
+-- === end of loop until nil ===
+
 finish()
