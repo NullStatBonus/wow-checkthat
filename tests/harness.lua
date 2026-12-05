@@ -947,16 +947,7 @@ local function sharedMeta(frames, kind, census)
         -- table has a metatable that guesses (#410).
         mt = { __factory = function(frame)
             local methods = setmetatable({}, { __index = function(_, k) return guess(frame, k) end })
-            -- A method the fake cannot name answers a stub frame where the game answers a number (GetValidFrameLevel,
-            -- GetSettingValue): it reads as 0 in arithmetic and comparisons, and as "" in a concatenation (#410).
-            local function zero(a, b) return (rawequal(a, frame) and 0 or a), (rawequal(b, frame) and 0 or b) end
-            local function num(op) return function(a, b) a, b = zero(a, b); return op(type(a) == "table" and 0 or a, type(b) == "table" and 0 or b) end end
-            return { __index = methods, __call = function() return stubFrame(frames) end,
-                __add = num(function(a, b) return a + b end), __sub = num(function(a, b) return a - b end),
-                __mul = num(function(a, b) return a * b end), __div = num(function(a, b) return a / b end),
-                __mod = num(function(a, b) return a % b end), __unm = function() return 0 end,
-                __lt = num(function(a, b) return a < b end), __le = num(function(a, b) return a <= b end),
-                __concat = function(a, b) return (type(a) == "table" and "" or tostring(a)) .. (type(b) == "table" and "" or tostring(b)) end }
+            return { __index = methods, __call = function() return stubFrame(frames) end }
         end }
     end
     frames.meta8[key] = mt
