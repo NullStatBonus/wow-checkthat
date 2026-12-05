@@ -2495,6 +2495,185 @@ return function(env)
         defs.DeselectableRadioButtonGroupMixin = DRBG
         defs.CreateRadioButtonGroup = function() return createInit(RBG) end
         defs.CreateDeselectableRadioButtonGroup = function() return createInit(DRBG) end
+        ------------------------------------------------------------ Blizzard Lua ports, second batch (feat/l9-blizzlua)
+        -- Ports of the Blizzard helpers addons call most that the fake client still stubbed. Nothing is drawn; a frame method a port calls
+        -- is skipped when the frame lacks it. A function that opens or toggles a panel does nothing offline (no panel is modeled).
+        local function G(name) return rawget(_G, name) end
+
+        -- Cooldown.lua (Blizzard_FrameXMLUtil/Cooldown.lua, era and forever): CooldownFrame_Set / CooldownFrame_Clear.
+        defs.CooldownFrame_Clear = function(self) call(self, "Clear") end
+        defs.CooldownFrame_Set = function(self, start, duration, enable, forceShowDrawEdge, modRate)
+            if enable and enable ~= 0 and start > 0 and duration > 0 then
+                call(self, "SetDrawEdge", not not forceShowDrawEdge)
+                call(self, "SetCooldown", start, duration, modRate)
+            else
+                defs.CooldownFrame_Clear(self)
+            end
+        end
+        -- SetDesaturation: Blizzard_UIParent/Shared/UIParent.lua (era). SetItemButtonTextureVertexColor: Blizzard_ItemButton/*/ItemButtonTemplate.lua.
+        defs.SetDesaturation = function(texture, desaturation) call(texture, "SetDesaturated", desaturation) end
+        defs.SetItemButtonTextureVertexColor = function(button, r, g, b)
+            if type(button) ~= "table" then return end
+            if type(button.SetItemButtonTextureVertexColor) == "function" then return button:SetItemButtonTextureVertexColor(r, g, b) end
+            local name = call(button, "GetName")
+            call(button.icon or button.Icon or (name and _G[name .. "IconTexture"]), "SetVertexColor", r, g, b)
+        end
+        defs.EditBox_ClearFocus = function(self) call(self, "ClearFocus") end
+        -- SearchBoxTemplate_OnTextChanged: Blizzard_SharedXML/Shared/InputBox/InputBoxTemplates.lua (the clear button and the icon tint).
+        defs.SearchBoxTemplate_OnTextChanged = function(self)
+            if type(self) ~= "table" then return end
+            local empty = call(self, "HasFocus") ~= true and call(self, "GetText") == ""
+            call(self.searchIcon, "SetVertexColor", empty and 0.6 or 1, empty and 0.6 or 1, empty and 0.6 or 1)
+            call(self.clearButton, empty and "Hide" or "Show")
+        end
+        -- SetRaidTargetIconTexture: Blizzard_UnitFrame/Classic/TargetFrame.lua (the 4 x 4 sheet of 64 pixel icons in a 256 pixel texture).
+        defs.SetRaidTargetIconTexture = function(texture, index)
+            index = index - 1
+            local left, top = (index % 4) * 0.25, math.floor(index / 4) * 0.25
+            call(texture, "SetTexCoord", left, left + 0.25, top, top + 0.25)
+        end
+        -- SetClampedTextureRotation: Blizzard_SharedXMLBase/TextureUtil.lua. Only the rotation check and the stored angle (no geometry offline).
+        defs.SetClampedTextureRotation = function(texture, degrees)
+            if degrees ~= 0 and degrees ~= 90 and degrees ~= 180 and degrees ~= 270 then
+                error("SetRotation: rotationDegrees must be 0, 90, 180, or 270")
+            end
+            if type(texture) == "table" then texture.rotationDegrees = degrees end
+        end
+
+        -- Difficulty colors: Blizzard_UIParent/Vanilla/UIParent.lua (era: green range, -2) and Blizzard_FrameXMLUtil/Mainline/DifficultyUtil.lua
+        -- (forever: trivial range, -4). The color tables are the census's QuestDifficultyColors (Blizzard_FrameXMLBase/Constants.lua).
+        local function diffColor(key)
+            local c, h = G("QuestDifficultyColors"), G("QuestDifficultyHighlightColors")
+            return c and c[key], h and h[key]
+        end
+        local function playerLevel() local f = G("UnitLevel"); return f and f("player") or 0 end
+        defs.GetRelativeDifficultyColor = function(unitLevel, challengeLevel)
+            local diff = challengeLevel - unitLevel
+            if diff >= 5 then return diffColor("impossible")
+            elseif diff >= 3 then return diffColor("verydifficult")
+            elseif diff >= (era and -2 or -4) then return diffColor("difficult") end
+            local range = era and G("GetQuestGreenRange") and G("GetQuestGreenRange")() or (G("UnitQuestTrivialLevelRange") and G("UnitQuestTrivialLevelRange")("player"))
+            if -diff <= (range or 0) then return diffColor("standard") end
+            return diffColor("trivial")
+        end
+        defs.GetCreatureDifficultyColor = function(level) return defs.GetRelativeDifficultyColor(playerLevel(), level) end
+        defs.GetQuestDifficultyColor = function(level) return defs.GetRelativeDifficultyColor(playerLevel(), level) end
+
+        -- Blizzard_SharedXMLBase/Color.lua and Blizzard_SharedXML/ColorUtil.lua.
+        defs.WrapTextInColorCode = function(text, colorHexString) return ("|c%s%s|r"):format(colorHexString, text) end
+        defs.CreateColorFromHexString = function(hexColor)
+            if #hexColor == 8 then
+                local function byte(i) return tonumber(hexColor:sub(i, i + 1), 16) / 255 end
+                return _G.CreateColor(byte(3), byte(5), byte(7), byte(1))
+            end
+            soft("CreateColorFromHexString input must be hexadecimal digits in this format: AARRGGBB.")
+        end
+        -- Blizzard_SharedXMLBase: ErrorUtil (CallErrorHandler), MathUtil (Wrap, FrameDeltaLerp), TableUtil (MergeTable), FunctionUtil (RunNextFrame).
+        defs.CallErrorHandler = function(...) local h = _G.geterrorhandler and _G.geterrorhandler(); if h then return h(...) end end
+        defs.Wrap = function(value, max) return (value - 1) % max + 1 end
+        defs.FrameDeltaLerp = function(a, b, amount)
+            local tick = G("GetTickTime") and G("GetTickTime")() or 0
+            return a + (b - a) * math.min(math.max(amount * tick * 60, 0), 1)
+        end
+        defs.MergeTable = function(destination, source) for k, v in pairs(source) do destination[k] = v end end
+        defs.RunNextFrame = function(callback) return _G.C_Timer.After(0, callback) end
+        -- GetAppropriateTooltip (FrameUtil.lua): GameTooltip with a UIParent. SecondsToTimeAbbrev (Blizzard_SharedXML/TimeUtil.lua, deprecated).
+        defs.GetAppropriateTooltip = function() return G("GameTooltip") end
+        defs.SecondsToTimeAbbrev = function(seconds, thresholdOverride)
+            local threshold = thresholdOverride or 1.5
+            local units = { { 86400, "DAY_ONELETTER_ABBR", "%d d" }, { 3600, "HOUR_ONELETTER_ABBR", "%d h" }, { 60, "MINUTE_ONELETTER_ABBR", "%d m" } }
+            for _, u in ipairs(units) do
+                if seconds >= u[1] * threshold then return G(u[2]) or u[3], math.ceil(seconds / u[1]) end
+            end
+            return G("SECOND_ONELETTER_ABBR") or "%d s", seconds
+        end
+        -- GetClassAtlas (Blizzard_SharedXML/SharedConstants.lua) and GetMoneyString (FormattingUtil.lua; the texture strings are Constants.lua's).
+        defs.GetClassAtlas = function(className) return ("classicon-%s"):format(className) end
+        defs.GetMoneyString = function(money, separateThousands, _, showZeroAsGold, color)
+            local gold, silver, copper = math.floor(money / 10000), math.floor(money % 10000 / 100), money % 100
+            local function tex(name, fallback, n) return (G(name) or fallback):format(n, 0, 0) end
+            local goldString = tex("GOLD_AMOUNT_TEXTURE", [[%d|TInterface\MoneyFrame\UI-GoldIcon:%d:%d:2:0|t]], separateThousands and defs.FormatLargeNumber and defs.FormatLargeNumber(gold) or gold)
+            local silverString = tex("SILVER_AMOUNT_TEXTURE", [[%d|TInterface\MoneyFrame\UI-SilverIcon:%d:%d:2:0|t]], silver)
+            local copperString = tex("COPPER_AMOUNT_TEXTURE", [[%d|TInterface\MoneyFrame\UI-CopperIcon:%d:%d:2:0|t]], copper)
+            local parts = {}
+            if showZeroAsGold and money == 0 then parts[1] = goldString
+            else
+                if gold > 0 then parts[#parts + 1] = goldString end
+                if silver > 0 then parts[#parts + 1] = silverString end
+                if copper > 0 or #parts == 0 then parts[#parts + 1] = copperString end
+            end
+            local text = table.concat(parts, " ")
+            return color and call(color, "WrapTextInColorCode", text) or text
+        end
+        defs.UIFrameFadeIn = function(frame, timeToFade, startAlpha, endAlpha)
+            -- UIFrameFade (FrameUtil.lua): the start alpha is set and the frame shown; the fade needs frames to elapse, so none runs offline.
+            if not frame then return end
+            frame.fadeInfo = { mode = "IN", timeToFade = timeToFade, startAlpha = startAlpha or 0, endAlpha = endAlpha or 1 }
+            call(frame, "SetAlpha", frame.fadeInfo.startAlpha); call(frame, "Show")
+        end
+        defs.UIFrameFadeOut = function(frame, timeToFade, startAlpha, endAlpha)
+            if not frame then return end
+            frame.fadeInfo = { mode = "OUT", timeToFade = timeToFade, startAlpha = startAlpha or 1, endAlpha = endAlpha or 0 }
+            call(frame, "SetAlpha", frame.fadeInfo.startAlpha); call(frame, "Show")
+        end
+
+        -- ToggleDropDownMenu / CloseDropDownMenus: Blizzard_SharedXML/*/UIDropDownMenu.lua. UIDROPDOWNMENU_OPEN_MENU names the open menu; opening
+        -- initializes it (the buttons land in frame.dropDownButtons); the same menu again closes it. Nothing is drawn.
+        defs.CloseDropDownMenus = function(level)
+            if (level or 1) <= 1 then _G.UIDROPDOWNMENU_OPEN_MENU = nil end
+        end
+        defs.ToggleDropDownMenu = function(level, value, dropDownFrame, anchorName, xOffset, yOffset, menuList)
+            level = level or 1
+            dropDownFrame = dropDownFrame or _G.UIDROPDOWNMENU_INIT_MENU
+            if level == 1 and _G.UIDROPDOWNMENU_OPEN_MENU == dropDownFrame and dropDownFrame ~= nil then
+                _G.UIDROPDOWNMENU_OPEN_MENU = nil
+                return
+            end
+            if type(dropDownFrame) ~= "table" then return end
+            _G.UIDROPDOWNMENU_MENU_LEVEL, _G.UIDROPDOWNMENU_MENU_VALUE = level, value
+            if level == 1 then _G.UIDROPDOWNMENU_OPEN_MENU = dropDownFrame end
+            if type(dropDownFrame.initialize) == "function" then
+                dropDownFrame.dropDownButtons = dropDownFrame.dropDownButtons or {}
+                dropDownFrame.dropDownButtons[level] = {}
+                _G.UIDROPDOWNMENU_INIT_MENU = dropDownFrame
+                dropDownFrame.initialize(dropDownFrame, level, menuList)
+            end
+        end
+        -- CloseMenus (Blizzard_UIParentPanelManager): closes the drop-down menus and the special windows.
+        defs.CloseMenus = function() defs.CloseDropDownMenus(); defs.CloseSpecialWindows() end
+        defs.SetItemRef = noop -- Blizzard_UIPanels_Game/*/ItemRef.lua: the link handlers show a tooltip; nothing fires offline.
+        defs.GameTooltip_SetDefaultAnchor = function(tooltip, parent) -- Blizzard_SharedXML/SharedTooltipTemplates.lua (era: GameTooltip.lua)
+            call(tooltip, "SetOwner", parent, "ANCHOR_NONE")
+            if type(tooltip) == "table" then tooltip.default = 1 end
+        end
+        defs.HandleModifiedItemClick = function() return false end -- no modifier is held, so no modified click handles the link
+
+        -- Deprecated action bar functions (Blizzard_DeprecatedActionBar, forever; C functions in era). An idle character has no action.
+        for _, name in ipairs({ "HasAction", "IsAttackAction", "IsCurrentAction", "IsAutoRepeatAction", "IsConsumableAction", "IsEquippedAction" }) do
+            defs[name] = function() return false end
+        end
+        defs.IsUsableAction = function() return false, false end
+        defs.IsActionInRange = function() return nil end -- nil: the action has no range requirement
+        defs.GetActionTexture = function() return nil end
+        defs.GetActionText = function() return nil end
+        defs.GetActionCount = function() return 0 end
+        defs.GetBonusBarOffset = function() return 0 end
+        defs.IsEncounterInProgress = function() return false end -- Blizzard_DeprecatedInstanceEncounter; no boss fight is running
+        if not era then -- Blizzard_Deprecated/Shared/Deprecated_12_1_0.lua: false for each of the three weapon slots, the rest nil
+            defs.GetWeaponEnchantInfo = function() return false, nil, nil, nil, false, nil, nil, nil, false, nil, nil, nil end
+        end
+        -- Hook targets and panel openers: they open or click a panel that is not modeled. Each answers what the source returns without one.
+        for _, name in ipairs({
+            "ToggleCharacter", "ToggleBag", "ToggleAllBags", "ToggleFriendsFrame", "ToggleQuestLog", "DevTools_Dump", "RaidNotice_AddMessage",
+            "GameTooltip_ShowCompareItem", "FCF_SetWindowName", "FCF_SetChatWindowFontSize", "ChatFrame_OpenChat", "SelectGossipOption",
+            "CursorUpdate", "QuestRewardItem_OnClick", "PaperDollItemSlotButton_OnClick", "MerchantItemButton_OnClick",
+            "ContainerFrameItemButton_OnClick", "QuestLogTitleButton_OnClick", "QuestLogRewardItem_OnClick", "BankFrameItemButtonGeneric_OnClick",
+            "QuestLog_Update", "QuestLog_UpdateQuestDetails", "MoneyFrame_Update", "MerchantFrame_UpdateMerchantInfo", "PutKeyInKeyRing",
+            "ActionButtonDown", "ScrollingEdit_OnCursorChanged", "SecureHandlerSetFrameRef", "RegisterUnitWatch", "UnregisterUnitWatch",
+            "BNSendGameData", "SetUIPanelAttribute", "SharedTooltip_SetBackdropStyle", "TimerTracker_StartTimerOfType", "UIParentLoadAddOn",
+        }) do defs[name] = noop end
+        defs.ChatEdit_GetActiveWindow = function() return nil end -- no chat edit box is open
+        defs.GetLFGMode = function() return nil end -- not queued
 
         -- The names this block sets: a census answer for one of them (nothing, as the stub gave) does not replace it (H.level8).
         env.level9Names = {}
