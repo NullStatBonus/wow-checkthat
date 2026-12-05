@@ -32,4 +32,17 @@ test("level 9: a typed default is in the answered-nothing report, marked default
     T.ok(found and found.defaulted, "defaulted entry")
 end)
 
+-- ScrollingMessageFrame's FontableFrameMixin methods (#393 follow-up)
+test("level 9: a ScrollingMessageFrame keeps a font, level 8 has no SetFont", function()
+    local function f()
+        local m = CreateFrame("ScrollingMessageFrame")
+        if not m.SetFont then return "none" end
+        m:SetFont("Fonts\\ARIALN.TTF", 14, "")
+        local _, size = m:GetFont()
+        return size
+    end
+    T.eq(ok(9, f), "returned [14]")
+    T.eq(ok(8, f), "returned [none]")
+end)
+
 finish()

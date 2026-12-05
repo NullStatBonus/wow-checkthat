@@ -671,6 +671,11 @@ local REAL8 = {
 -- getmetatable(f).__index.SetScript(other, ...) works and a method put there reaches every frame of the type, whatever its
 -- templates (a template's methods go on the frame itself). Each method looks at the frame it is called on (a tooltip's lines,
 -- a protected frame in combat) when it runs.
+-- Level 9: a ScrollingMessageFrame is made in Lua on these clients, from Frame with FontableFrameMixin's methods mixed in
+-- (wow-ui-source Blizzard_SharedXMLBase/ScrollingMessageFrame.lua and FontableFrameMixin.lua), so its census method list lacks them.
+local FONTABLE9 = { SetFont = true, GetFont = true, SetFontObject = true, GetFontObject = true, SetTextColor = true, GetTextColor = true,
+    SetJustifyH = true, GetJustifyH = true, SetJustifyV = true, GetJustifyV = true, SetShadowColor = true, GetShadowColor = true,
+    SetShadowOffset = true, GetShadowOffset = true, SetSpacing = true, GetSpacing = true, SetIndentedWordWrap = true, GetIndentedWordWrap = true }
 local function sharedMeta(frames, kind)
     frames.meta8 = frames.meta8 or {}
     local key = tostring(kind):lower()
@@ -681,7 +686,7 @@ local function sharedMeta(frames, kind)
     local allowed = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower and frames.surface.widgetsByLower[kind:lower()]
     local index = setmetatable({}, { __index = function(t, k)
         if type(k) ~= "string" then return nil end
-        if allowed and not allowed[k] and not UNIVERSAL8[k] then return nil end
+        if allowed and not allowed[k] and not UNIVERSAL8[k] and not (frames.l9 and key == "scrollingmessageframe" and FONTABLE9[k]) then return nil end
         local fn = function(self, ...)
             local real = (type(self) == "table" and rawget(self, "lines") and TOOLTIP7[k]) or REAL8[k] or member(frames, k)
             if type(self) == "table" and self.protected and BLOCKED_IN_COMBAT[k] then
