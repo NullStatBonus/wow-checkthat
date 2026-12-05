@@ -1389,7 +1389,7 @@ function H.level7(st, opts)
     -- handler reads the GetTime of the call that asked. It cannot deliver inside the call that asked: the game's events come after
     -- the script that asked has returned. A timer later in the same frame can see no data yet (in game it could too). The runner sets
     -- st.fireEvent; the gate on the item info functions is st.gateItems (after mocks).
-    st.items = { uncached = {}, pending = {}, order = {} }
+    st.items = { uncached = {}, pending = {}, order = {}, loaded = {} }
     -- load: C_Item.RequestLoadItemDataByID (ITEM_DATA_LOAD_RESULT, with data or not); else the item info functions
     -- (GET_ITEM_INFO_RECEIVED, only for an item with no data).
     local function request(id, load)
@@ -1421,6 +1421,7 @@ function H.level7(st, opts)
         local fire = st.fireEvent or function() return 0 end
         for _, p in ipairs(order) do
             st.items.uncached[p.id] = nil
+            st.items.loaded[p.id] = true -- level 9 (#407): the item has a name from now on
             if p.info then local n, err = fire("GET_ITEM_INFO_RECEIVED", p.id, true); if not n then return err end end
             if p.load then
                 dispatch(p.id, true) -- Blizzard's listener gets the event before an addon frame (measured, CTProbe v11)
@@ -1442,6 +1443,16 @@ function H.level7(st, opts)
             return function(x, ...)
                 local id = itemId(x)
                 if id and st.items.uncached[id] then request(id, false); return end
+                if st.level9 and id and st.items.loaded[id] then
+                    -- Level 9 (#407): an item whose data has loaded has a name (wiki: API GetItemInfo, ITEM_DATA_LOAD_RESULT). The name is
+                    -- the harvested one (st.harvestedItems, id to name) if there is one, else a placeholder; unmeasured, chosen.
+                    local r = { n = select("#", f(x, ...)), f(x, ...) }
+                    if r[1] == nil or r[1] == "" then
+                        r[1] = (st.harvestedItems and st.harvestedItems[id]) or ("Item " .. id)
+                        if r.n < 1 then r.n = 1 end
+                    end
+                    return unpack(r, 1, r.n)
+                end
                 return f(x, ...)
             end
         end
@@ -2619,11 +2630,12 @@ function H.functionReturns(client)
             local data = jns.Json.Decode(f:read("*a"))
             cache = type(data) == "table" and data.clients or {}
             package.loaded["checkthat.functionArgs"] = type(data) == "table" and data.args or {} -- optional key: older files have none
+            package.loaded["checkthat.functionArrays"] = type(data) == "table" and data.arrays or {} -- optional key (#407)
         end
         if f then f:close() end
         package.loaded["checkthat.functionReturns"] = cache
     end
-    return cache[client], (package.loaded["checkthat.functionArgs"] or {})[client]
+    return cache[client], (package.loaded["checkthat.functionArgs"] or {})[client], (package.loaded["checkthat.functionArrays"] or {})[client]
 end
 
 -- Offline level 8 (#370, #371): installs tests/fake_defaults.lua and tests/fake_blizzard.lua. A def goes in only where the client has
@@ -2690,10 +2702,15 @@ function H.level8(st, env)
     end
     -- Level 9 (#385): documented functions nothing above answers get their typed default (tests/fake_typed.lua).
     if st.level9 then
-        local returns, args = H.functionReturns(env.client)
+        local returns, args, arrays = H.functionReturns(env.client)
+        local harvested = type(env.data) == "table" and env.data.items or nil
+        if type(harvested) == "table" then
+            st.harvestedItems = {}
+            for id, v in pairs(harvested) do st.harvestedItems[tonumber(id) or id] = type(v) == "table" and v.name or v end
+        end
         local typed = loadfile(here .. "/fake_typed.lua")
         if typed and returns then
-            for _, path in ipairs(typed()(st, returns, args)) do st.installedFrom[path] = "fake_typed.lua"; installed[#installed + 1] = path end
+            for _, path in ipairs(typed()(st, returns, args, arrays)) do st.installedFrom[path] = "fake_typed.lua"; installed[#installed + 1] = path end
         end
     end
     return installed
