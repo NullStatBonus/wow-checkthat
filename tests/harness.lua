@@ -533,6 +533,7 @@ local function tipReset(tip)
     local had = #tip.lines > 0 or rawget(tip, "_item") ~= nil
     tip.lines = {}
     rawset(tip, "_item", nil)
+    rawset(tip, "_spell", nil)
     tipSync(tip)
     if had then runScript(tip, "OnTooltipCleared") end
 end
@@ -564,11 +565,83 @@ local TOOLTIP7 = setmetatable({
 
 -- Offline level 9: GameTooltip:IsOwned is true for the frame that SetOwner named, until Hide (Blizzard_SharedXML Classic/Mainline
 -- SharedUIPanelTemplates.lua PanelTemplates hides a tab's tooltip when IsOwned(tab); unmeasured, chosen: the wiki gives no more).
-local TOOLTIP9 = {
-    SetOwner = function(self, owner, ...) TOOLTIP7.SetOwner(self, owner, ...); rawset(self, "_owned", true) end,
+local TOOLTIP9
+TOOLTIP9 = {
+    SetOwner = function(self, owner, anchor, x, y)
+        TOOLTIP7.SetOwner(self, owner, anchor, x, y)
+        rawset(self, "_owned", true)
+        rawset(self, "_spell", nil)
+        rawset(self, "_anchor", type(anchor) == "string" and { anchor, x or 0, y or 0 } or nil)
+    end,
     Hide = function(self) TOOLTIP7.Hide(self); rawset(self, "_owned", nil) end,
     IsOwned = function(self, frame) return rawget(self, "_owned") == true and frame ~= nil and self.owner == frame end,
+    -- The anchor SetOwner (or SetAnchorType) gave, "ANCHOR_NONE" before one (wiki: API GameTooltip:SetAnchorType, GetAnchorType; the
+    -- offsets are stored with it). Unmeasured, chosen: the wiki gives no default for the anchor type.
+    SetAnchorType = function(self, anchor, x, y) rawset(self, "_anchor", { anchor, x or 0, y or 0 }) end,
+    GetAnchorType = function(self)
+        local a = rawget(self, "_anchor")
+        if not a then return "ANCHOR_NONE" end
+        return a[1]
+    end,
+    -- SetPadding(right, bottom, left, top) is kept and GetPadding answers it (wiki: API GameTooltip:SetPadding); 0 before one.
+    SetPadding = function(self, right, bottom, left, top) rawset(self, "_padding", { right or 0, bottom or 0, left or 0, top or 0 }) end,
+    GetPadding = function(self)
+        local p = rawget(self, "_padding") or { 0, 0, 0, 0 }
+        return p[1], p[2], p[3], p[4]
+    end,
+    -- AppendText(text) adds the text to the end of the first line (wiki: API GameTooltip:AppendText); an empty tooltip has no line to add to.
+    AppendText = function(self, text)
+        local l = self.lines[1]
+        if not l or text == nil then return end
+        l.left = tostring(l.left or "") .. tostring(text)
+        tipSync(self)
+    end,
+    -- FadeOut hides the tooltip (wiki: API GameTooltip:FadeOut: fades it, and OnHide runs when the fade ends; unmeasured, chosen: here at once).
+    FadeOut = function(self) TOOLTIP9.Hide(self) end,
+    -- AddTexture(texture) puts a texture on the last line (wiki: API GameTooltip:AddTexture); with no line it does nothing.
+    AddTexture = function(self, texture)
+        local l = self.lines[#self.lines]
+        if l then l.texture = texture end
+    end,
+    -- AddFontStrings(left, right) hands the tooltip the font strings of its next line (Blizzard GameTooltip.xml); the fake keeps its own.
+    AddFontStrings = function() end,
+    -- SetSpellByID(id) fills the first line with the spell's name and GetSpell answers it (wiki: API GameTooltip:SetSpellByID, GetSpell;
+    -- the name is the fake client's GetSpellInfo, the harvested one): an id with no name shows nothing and GetSpell answers nothing.
+    SetSpellByID = function(self, id)
+        tipReset(self)
+        local name
+        local c = rawget(_G, "C_Spell")
+        if type(c) == "table" and type(c.GetSpellName) == "function" then name = c.GetSpellName(id) end
+        if name == nil and type(rawget(_G, "GetSpellInfo")) == "function" then
+            local n = GetSpellInfo(id)
+            name = type(n) == "table" and n.name or n
+        end
+        if type(name) ~= "string" or name == "" then return end
+        rawset(self, "_spell", { name = name, id = id })
+        TOOLTIP.SetText(self, name); tipSync(self); setShown(self, true)
+    end,
+    GetSpell = function(self)
+        local s = rawget(self, "_spell")
+        if s then return s.name, s.id end
+    end,
+    -- GetUnit() -> name, unit, guid: nil, nil for a tooltip that shows no unit (wiki: API GameTooltip:GetUnit); the fake sets no unit.
+    GetUnit = function() return nil, nil end,
+    -- An empty slot, an empty bag slot, an empty action and an aura that is not there show nothing and clear the tooltip (wiki: API
+    -- GameTooltip:SetInventoryItem returns hasItem false, SetBagItem, SetAction and SetUnitAura return nothing). The idle character
+    -- carries nothing, has no action and no aura.
+    SetInventoryItem = function(self) tipReset(self); return false end,
+    SetBagItem = function(self) tipReset(self) end,
+    SetAction = function(self) tipReset(self) end,
+    SetUnitAura = function(self) tipReset(self) end,
+    SetUnitBuffByAuraInstanceID = function(self) tipReset(self) end,
+    SetUnitDebuffByAuraInstanceID = function(self) tipReset(self) end,
 }
+-- The other Set* methods that show a thing the idle character does not have show nothing and clear the tooltip (unmeasured, chosen: the
+-- wiki lists each as "Shows the tooltip for ...", and the character has no totem, talent, loot, craft or trade skill open).
+for _, m in ipairs({ "SetUnitBuff", "SetUnitDebuff", "SetUnitAuraByAuraInstanceID", "SetTotem", "SetTalent", "SetSpellBookItem", "SetLootItem",
+    "SetLootRollItem", "SetTradeSkillItem", "SetCraftSpell", "SetCurrencyByID", "SetToyByItemID" }) do
+    TOOLTIP9[m] = function(self) tipReset(self) end
+end
 
 -- Offline level 8 (#367): the value a documented widget method answers when nothing set it, from its return types
 -- (tools/clients/widget-returns.json, Blizzard's generated API documentation). A number is 0, or 1 for a scale, alpha or colour;

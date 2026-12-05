@@ -789,6 +789,70 @@ return function(env)
             if copper > 0 or text == "" then text = text .. sep .. copperString end
             return wrap(text)
         end
+        -- === More undocumented globals (feat/l9-undoc2; tools/clients/undocumented-returns.json has the signatures). Unmeasured,
+        -- chosen, unless a line cites a source.
+        -- UnitStat(unit, statID) -> stat, effectiveStat, posBuff, negBuff (wiki: API UnitStat; Blizzard_CharacterFrame/Wrath/
+        -- PaperDollFrame.lua:419). The base stats of a naked Human Warrior at the profile's level: level 1 is 23 Strength, 20 Agility,
+        -- 22 Stamina, 20 Intellect, 21 Spirit; each level adds a fixed step (chosen). No buff, no gear. Another unit has no stats.
+        local STAT1, STEP = { 23, 20, 22, 20, 21 }, { 1.5, 1, 1.5, 0.5, 0.5 }
+        d.UnitStat = function(u, id)
+            id = tonumber(id)
+            if not isPlayer(u) or not id or not STAT1[id] then return end
+            local v = math.floor(STAT1[id] + STEP[id] * (level - 1))
+            return v, v, 0, 0
+        end
+        -- UnitDefense(unit) -> base, modifier (wiki: API UnitDefense; PaperDollFrame.lua:635): five per level, no bonus (a Warrior).
+        d.UnitDefense = function(u) if isPlayer(u) then return level * 5, 0 end end
+        -- No unread mail (Blizzard_Minimap Minimap.lua:510 shows the mail icon only when HasNewMail() is true; the wiki has no page).
+        d.HasNewMail = function() return false end
+        d.IsMetaKeyDown = function() return false end
+        -- No edit box has the keyboard (wiki: API GetCurrentKeyBoardFocus: the focused EditBox, nil when none).
+        d.GetCurrentKeyBoardFocus = function() return nil end
+        -- EnumerateFrames(frame) walks every frame the client created in the order of creation: the first one with no argument, the next
+        -- after the given one, and nil after the last (wiki: API EnumerateFrames).
+        d.EnumerateFrames = function(f)
+            local list = st.frames or {}
+            if f == nil then return list[1] end
+            for i = 1, #list do if list[i] == f then return list[i + 1] end end
+        end
+        -- A spell with no cost lists no power cost: an empty table (wiki: API GetSpellPowerCost: costs is a list; Blizzard code walks it
+        -- with ipairs).
+        d.GetSpellPowerCost = function() return {} end
+        -- Lists the game always answers, empty for an idle character: the achievement and statistic categories (Blizzard_LegacySystem
+        -- Blizzard_LegacyChallenges.lua:139 walks the table), the completed quests (a table passed in is filled and returned: wiki:
+        -- API GetQuestsCompleted).
+        d.GetCategoryList = function() return {} end
+        d.GetStatisticsCategoryList = function() return {} end
+        d.GetQuestsCompleted = function(t) return type(t) == "table" and t or {} end
+        d["C_StringUtil.GetDefaultAbbreviationBreakpoints"] = function() return {} end
+        -- FillLocalizedClassList(table [, female]) fills the table with class token -> localized name and returns it (wiki: API
+        -- FillLocalizedClassList), from the census strings; without them the table stays empty.
+        d.FillLocalizedClassList = function(t, female)
+            t = type(t) == "table" and t or {}
+            local names = rawget(_G, female and "LOCALIZED_CLASS_NAMES_FEMALE" or "LOCALIZED_CLASS_NAMES_MALE")
+            if type(names) == "table" then for token, name in pairs(names) do t[token] = name end end
+            return t
+        end
+        -- strsplittable(delimiter, str [, pieces]) -> the pieces in a table; strcmputf8i(a, b) compares ignoring case: below 0, 0 or above 0
+        -- (wiki: API strsplittable, strcmputf8i; the compare is by byte after lower casing, enough for ASCII). difftime(t2, t1) -> t2 - t1.
+        d.strsplittable = function(delim, str, pieces)
+            local out, from = {}, 1
+            if type(delim) ~= "string" or type(str) ~= "string" or delim == "" then return { str } end
+            while not pieces or #out < pieces - 1 do
+                local a, b = str:find(delim, from, true)
+                if not a then break end
+                out[#out + 1] = str:sub(from, a - 1)
+                from = b + 1
+            end
+            out[#out + 1] = str:sub(from)
+            return out
+        end
+        d.strcmputf8i = function(a, b)
+            a, b = tostring(a):lower(), tostring(b):lower()
+            if a == b then return 0 end
+            return a < b and -1 or 1
+        end
+        d.difftime = function(t2, t1) return (tonumber(t2) or 0) - (tonumber(t1) or 0) end
     end
 
     return d
