@@ -1938,6 +1938,122 @@ return function(env)
         function DB:IsMenuOpen() return false end
         env.widgets9 = { dropdownbutton = DB }
 
+        ------------------------------------------------------------ ButtonGroup (fix/l9-406)
+        -- Blizzard_SharedXML/SelectableButton.lua and ButtonGroup.lua (forever 1.60.1 and classic_era 1.15.9, identical): CreateRadioButtonGroup,
+        -- CreateButtonGroup and CreateDeselectableRadioButtonGroup, with the mixins they use. The census stubs answered nothing, so DBM-GUI's
+        -- `frame.tabsGroup = CreateRadioButtonGroup()` was nil. A button joins a group by AddButton and needs the SelectableButtonMixin methods
+        -- (the real templates mix them in; a plain fake button gets them from the group, as a harmless addition).
+        local SB = {}
+        function SB:OnLoad() self.selected = false end
+        function SB:Reset() self.CanChangeSelectionOverride = nil; self.selected = false end
+        function SB:OnClick() return self:SetSelected(not self:IsSelected()) end
+        function SB:CanChangeSelection(newSelected)
+            if self:IsSelected() == newSelected then return false end
+            if self.SelectionChangeInterrupt then return self.SelectionChangeInterrupt(self, newSelected) end
+            return true
+        end
+        function SB:SetSelectionChangeInterrupt(callback) self.SelectionChangeInterrupt = callback end
+        function SB:IsSelected() return not not self.selected end
+        function SB:SetSelected(newSelected)
+            if self:CanChangeSelection(newSelected) then self:SetSelectedState(newSelected); self:OnSelected(newSelected) end
+        end
+        function SB:OnSelected() end
+        function SB:SetSelectedState(newSelected) self.selected = newSelected end
+        defs.SelectableButtonMixin = SB
+        local function selectable(button) -- a button made without the template: the group's calls still work
+            for k, v in pairs(SB) do if button[k] == nil then button[k] = v end end
+        end
+
+        local BG = fromMixins(CBR)
+        BG:GenerateCallbackEvents({ "Selected", "Unselected" })
+        function BG:Init() CBR.OnLoad(self); self.buttons = {} end
+        function BG:SetShown(shown) for _, b in ipairs(self.buttons) do b:SetShown(shown) end end
+        function BG:AddButton(button) self:AddInternal(button) end
+        function BG:AddButtons(buttons) for _, b in ipairs(buttons) do self:AddInternal(b) end end
+        function BG:AddInternal(button, func, group)
+            selectable(button)
+            self.buttons[#self.buttons + 1] = button
+            local previous = button:GetScript("OnClick")
+            assert(not button.previousOnClickScript)
+            button.previousOnClickScript = previous
+            button:SetScript("OnClick", function(_, mouseButton)
+                local was = button:IsSelected()
+                if previous then previous(button, mouseButton) end
+                local changed = was ~= button:IsSelected()
+                if not previous or changed then func(group, button, button:IsSelected()) end
+            end)
+        end
+        function BG:RemoveButton(button) self:RemoveInternal(button) end
+        function BG:RemoveButtons(buttons)
+            if buttons == self.buttons then self:RemoveAllButtons() else for _, b in ipairs(buttons) do self:RemoveInternal(b) end end
+        end
+        function BG:RemoveInternal(button)
+            defs.tDeleteItem(self.buttons, button)
+            button:SetScript("OnClick", button.previousOnClickScript)
+            button.previousOnClickScript = nil
+        end
+        function BG:SetButtons(buttons) self:RemoveAllButtons(); self:AddButtons(buttons) end
+        function BG:RemoveAllButtons() for i = #self.buttons, 1, -1 do self:RemoveInternal(self.buttons[i]) end end
+        function BG:GetButtons() return self.buttons end
+        function BG:Reset() self:RemoveAllButtons(); self:UnregisterEvents(); self.callbacks = {} end
+        function BG:FindButtonByPredicate(pred) for _, b in ipairs(self.buttons) do if pred(b) then return b end end end
+        function BG:GetButtonsByPredicate(pred)
+            local out = {}
+            for _, b in ipairs(self.buttons) do if pred(b) then out[#out + 1] = b end end
+            return out
+        end
+        function BG:Unselect(button) self:UnselectAtIndex(self:GetButtonIndex(button)) end
+        function BG:Select(button) self:SelectAtIndex(self:GetButtonIndex(button)) end
+        function BG:SelectAtIndex(index) self:SetSelectedAtIndex(index, true) end
+        function BG:UnselectAtIndex(index) self:SetSelectedAtIndex(index, false) end
+        function BG:SetSelectedAtIndex(index, selected)
+            local button = self:GetAtIndex(index)
+            if button then
+                local was = button:IsSelected()
+                button:SetSelected(selected)
+                if was ~= button:IsSelected() then self:OnSelectionChange(button, selected) end
+            end
+        end
+        function BG:GetSelectedButtons() return self:GetButtonsByPredicate(function(b) return b:IsSelected() end) end
+        function BG:GetButtonIndex(button) return tIndexOf(self.buttons, button) end
+        function BG:GetAtIndex(index) return self.buttons[index] end
+        defs.ButtonGroupBaseMixin = BG
+
+        local BGM = fromMixins(BG)
+        function BGM:OnSelectionChange(button, newSelected)
+            self:TriggerEvent(newSelected and BG.Event.Selected or BG.Event.Unselected, button, self:GetButtonIndex(button))
+        end
+        function BGM:AddInternal(button) BG.AddInternal(self, button, self.OnSelectionChange, self) end
+        defs.ButtonGroupMixin = BGM
+        defs.CreateButtonGroup = function() return createInit(BGM) end
+
+        local RBG = fromMixins(BG)
+        function RBG:CanChangeSelection(button, newSelected) return not (not newSelected and #self:GetSelectedButtons() == 1) end
+        function RBG:OnSelectionChange(button, newSelected)
+            for _, selected in ipairs(self:GetSelectedButtons()) do
+                if selected ~= button then
+                    selected:SetSelected(false)
+                    self:TriggerEvent(BG.Event.Unselected, selected, self:GetButtonIndex(selected))
+                end
+            end
+            self:TriggerEvent(newSelected and BG.Event.Selected or BG.Event.Unselected, button, self:GetButtonIndex(button))
+        end
+        function RBG:AddInternal(button)
+            selectable(button)
+            button:SetSelectionChangeInterrupt(function(...) return self:CanChangeSelection(...) end)
+            BG.AddInternal(self, button, self.OnSelectionChange, self)
+        end
+        function RBG:RemoveInternal(button)
+            button:SetSelectionChangeInterrupt(nil)
+            BG.RemoveInternal(self, button)
+        end
+        defs.RadioButtonGroupMixin = RBG
+        local DRBG = fromMixins(RBG)
+        function DRBG:CanChangeSelection() return true end
+        defs.DeselectableRadioButtonGroupMixin = DRBG
+        defs.CreateRadioButtonGroup = function() return createInit(RBG) end
+        defs.CreateDeselectableRadioButtonGroup = function() return createInit(DRBG) end
+
         -- The names this block sets: a census answer for one of them (nothing, as the stub gave) does not replace it (H.level8).
         env.level9Names = {}
         for k, v in pairs(defs) do if before9[k] ~= v then env.level9Names[k] = true end end

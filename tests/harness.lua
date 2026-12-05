@@ -631,8 +631,15 @@ local function member(frames, k)
     if k == "SetShown" then return function(self, v) setShown(self, v) end end
     if k == "GetWidth" or k == "GetHeight" then return function() return 100 end end
     -- Level 7: a region has its name and its frame as parent
-    if k == "CreateFontString" then return function(self, n) return stubFrame(frames, nil, frames.real and n or nil, "FontString", self) end end
-    if k == "CreateTexture" then return function(self, n) return stubFrame(frames, nil, frames.real and n or nil, "Texture", self) end end
+    -- Level 9 (#406): a named region is a global too, with $parent filled in (the game makes _G[name] for every named region).
+    local function region(kind) return function(self, n)
+        if frames.l9 then n = H.expandParent(n, self) end
+        local r = stubFrame(frames, nil, frames.real and n or nil, kind, self)
+        if frames.l9 and type(n) == "string" then rawset(_G, n, r) end
+        return r
+    end end
+    if k == "CreateFontString" then return region("FontString") end
+    if k == "CreateTexture" then return region("Texture") end
     if k == "CreateAnimationGroup" then return function() return stubFrame(frames) end end
     -- Level 8: a documented method answers its typed default (#367).
     local typed = frames.l8 and typedMember(frames, k)
@@ -835,6 +842,19 @@ local function noteUnknownTemplate(frames, template)
     end
 end
 
+-- Level 9 (#406): "$parent" in the name of a frame or region is the parent's name; an unnamed parent hands it on to the nearest named
+-- ancestor. Blizzard's UI writes CreateFrame("Frame", "$parentFoo", parent) and parent:CreateFontString("$parentText"); DBM-GUI looks up
+-- _G["DBM_GUI_OptionsFramePanelContainer"] for a child of an unnamed wrapper, and DBM-StatusBarTimers _G[bar:GetName() .. "BarName"].
+-- Unmeasured for an unnamed parent (DBM relies on it working).
+function H.expandParent(name, parent)
+    if type(name) ~= "string" or not name:find("$parent", 1, true) then return name end
+    local p, pname = parent, nil
+    while type(p) == "table" and not pname do
+        pname = rawget(p, "name") or (p == rawget(_G, "UIParent") and "UIParent") or nil
+        if not pname then p = type(p.GetParent) == "function" and p:GetParent() or nil end
+    end
+    return (name:gsub("%$parent", function() return pname or "" end))
+end
 function stubFrame(frames, template, name, kind, parent)
     if template and frames.l8 and type(template) == "string" then noteUnknownTemplate(frames, template) end
     local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, template = template, name = name, kind = kind }
@@ -1577,6 +1597,7 @@ function H.stubClient(opts)
     st.gameData = opts.gameData and true or false -- offline level 7: the census's values, tables and frames (H.applySurface)
     _G.CreateFrame = function(kind, name, parent, template)
         if type(parent) == "string" then parent = rawget(_G, parent) end
+        if st.frames.l9 then name = H.expandParent(name, parent) end
         local f = stubFrame(st.frames, template, name, kind, parent)
         if name then _G[name] = f end
         return f
