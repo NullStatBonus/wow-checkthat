@@ -896,6 +896,7 @@ class AddonTests(unittest.TestCase):
             with open(os.path.join(a, name), "w") as f: f.write(line + "\n")
         return {k: (os.path.basename(v["toc"]), v["interface"], v["addon"]) for k, v in ct.addon_tocs(a).items()}
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_ct_test_prints_escape_warnings_and_what_answered_nothing(self):
         d = self.folder({"Extra.lua": 'local _, ns = ...\nns.p = "a\\Mb"\nns.z = C_Item.GetItemNameByID(6948)\n',
                          "tests/test_extra.lua": 'local ct = ...\nct.test("p", function(ctx) ctx.eq(ctx.ns.p, "aMb", "p") end)\n'})
