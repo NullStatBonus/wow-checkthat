@@ -1082,5 +1082,528 @@ return function(env)
     end
     defs.SecondsFormatter, defs.SecondsFormatterConstants, defs.SecondsFormatterMixin = SF, SFC, SFM
 
+    ---------------------------------------------------------------- Offline level 9 (#385-#393)
+    -- Everything below answers only at level 9: levels 1-8 keep the stubs the census made (AGENTS.md, Compatibility).
+    local before9 = {}
+    for k, v in pairs(defs) do before9[k] = v end
+    if env.level9 then
+        local function createInit(mixin, ...)
+            local o = fromMixins(mixin)
+            if o.Init then o:Init(...) end
+            return o
+        end
+        local function copyTable(t)
+            if type(t) ~= "table" then return t end
+            local o = {}
+            for k, v in pairs(t) do o[k] = copyTable(v) end
+            return o
+        end
+
+        ------------------------------------------------------------ WorldMapFrame data providers (#386)
+        -- Blizzard_MapCanvas/MapCanvas_DataProviderBase.lua (MapCanvasDataProviderMixin, MapCanvasPinMixin) and
+        -- Blizzard_MapCanvas/Blizzard_MapCanvas.lua (MapCanvasMixin: OnLoad, SetMapID, AddDataProvider, AcquirePin ...), era and forever.
+        -- Nothing is drawn: a pin is a frame from a frame pool; positions, scale, nudging and the scroll container are not modeled.
+        local DPM = {}
+        function DPM:OnAdded(owningMap) self.owningMap = owningMap end
+        function DPM:OnRemoved(owningMap)
+            assert(owningMap == self.owningMap)
+            self.owningMap = nil
+            if self.registeredEvents then
+                for event in pairs(self.registeredEvents) do owningMap:UnregisterEvent(event) end
+                self.registeredEvents = nil
+            end
+        end
+        function DPM:GetMap() return self.owningMap end
+        function DPM:OnMapChanged() self:RefreshAllData() end
+        function DPM:RegisterEvent(event)
+            self.registeredEvents = self.registeredEvents or {}
+            if not self.registeredEvents[event] then
+                self.registeredEvents[event] = true
+                self:GetMap():AddDataProviderEvent(event)
+            end
+        end
+        function DPM:UnregisterEvent(event)
+            if self.registeredEvents and self.registeredEvents[event] then
+                self.registeredEvents[event] = nil
+                self:GetMap():RemoveDataProviderEvent(event)
+            end
+        end
+        function DPM:SignalEvent(event, ...)
+            if self.registeredEvents and self.registeredEvents[event] then self:OnEvent(event, ...) end
+        end
+        defs.MapCanvasDataProviderMixin = DPM
+        local PIN = {}
+        function PIN:GetMap() return self.owningMap end
+        function PIN:SetPosition(x, y, insetIndex)
+            self.normalizedX, self.normalizedY, self.insetIndex = x, y, insetIndex
+            self:GetMap():SetPinPosition(self, x, y, insetIndex)
+        end
+        function PIN:GetPosition() return self.normalizedX, self.normalizedY, self.insetIndex end
+        defs.MapCanvasPinMixin = PIN
+
+        -- The members of the census frame (WorldMapFrame): the harness sets them after the modules load (H.level8).
+        local function newMap()
+            local M = {}
+            -- OnLoad keeps these tables (the harness sets pinPools too): a fresh map has none of the above filled.
+            function M:AddDataProvider(dataProvider)
+                self.dataProviders[dataProvider] = true
+                dataProvider:OnAdded(self)
+            end
+            function M:RemoveDataProvider(dataProvider)
+                dataProvider:RemoveAllData()
+                self.dataProviders[dataProvider] = nil
+                dataProvider:OnRemoved(self)
+            end
+            function M:AddDataProviderEvent(event)
+                self.dataProviderEventsCount[event] = (self.dataProviderEventsCount[event] or 0) + 1
+                call(self, "RegisterEvent", event)
+            end
+            function M:RemoveDataProviderEvent(event)
+                local n = self.dataProviderEventsCount[event]
+                if n then
+                    self.dataProviderEventsCount[event] = n - 1
+                    if n - 1 == 0 then self.dataProviderEventsCount[event] = nil; call(self, "UnregisterEvent", event) end
+                end
+            end
+            function M:SetMapID(mapID)
+                if self.mapID ~= mapID then
+                    self.mapID = mapID
+                    for dataProvider in pairs(self.dataProviders) do dataProvider:OnMapChanged() end
+                end
+            end
+            function M:GetMapID()
+                if self.mapID then return self.mapID end
+                local mu = _G.MapUtil
+                if type(mu) == "table" and type(mu.GetDisplayableMapForPlayer) == "function" then return mu.GetDisplayableMapForPlayer() end
+            end
+            function M:SetPinTemplateType(template, kind) self.pinTemplateTypes[template] = kind end
+            function M:GetPinTemplateType(template)
+                local kind = self.pinTemplateTypes[template]
+                if not kind then
+                    local info = _G.C_XMLUtil and _G.C_XMLUtil.GetTemplateInfo and _G.C_XMLUtil.GetTemplateInfo(template)
+                    kind = type(info) == "table" and info.type or "FRAME"
+                    self.pinTemplateTypes[template] = kind
+                end
+                return kind
+            end
+            local function onPinReleased(pool, pin)
+                defs.Pool_HideAndClearAnchors(pool, pin)
+                call(pin, "OnReleased")
+                pin.pinTemplate, pin.owningMap = nil, nil
+            end
+            function M:AcquirePin(template, ...)
+                if not self.pinPools[template] then
+                    self.pinPools[template] = defs.CreateFramePool(self:GetPinTemplateType(template), self, template, onPinReleased)
+                end
+                local pin, new = self.pinPools[template]:Acquire()
+                pin.pinTemplate, pin.owningMap = template, self
+                if new then call(pin, "OnLoad") end
+                call(pin, "Show")
+                call(pin, "OnAcquired", ...)
+                return pin
+            end
+            function M:RemovePin(pin) self.pinPools[pin.pinTemplate]:Release(pin) end
+            function M:RemoveAllPinsByTemplate(template)
+                if self.pinPools[template] then self.pinPools[template]:ReleaseAll() end
+            end
+            function M:EnumeratePinsByTemplate(template)
+                if self.pinPools[template] then return self.pinPools[template]:EnumerateActive() end
+                return noop
+            end
+            function M:GetNumActivePinsByTemplate(template)
+                return self.pinPools[template] and self.pinPools[template]:GetNumActive() or 0
+            end
+            function M:SetPinPosition() end -- (unmeasured, chosen: the canvas does not place pins offline)
+            function M:EnumerateAllPins()
+                local list = {}
+                for _, pool in pairs(self.pinPools) do for pin in pool:EnumerateActive() do list[#list + 1] = pin end end
+                local i = 0
+                return function() i = i + 1; return list[i] end
+            end
+            M.dataProviders, M.dataProviderEventsCount, M.pinTemplateTypes = {}, {}, {}
+            return M
+        end
+        env.frames9 = { WorldMapFrame = newMap() }
+
+        ------------------------------------------------------------ C_CurveUtil objects (#392)
+        -- wiki: ScriptObject CurveObject, ColorCurveObject, CurveObjectBase (AddPoint, ClearPoints, Copy, Evaluate, GetPoint, GetPointCount,
+        -- GetPoints, RemovePoint, SetPoints, SetToDefaults, GetType, SetType, HasSecretValues; EvaluateUnpacked on a color curve).
+        -- The wiki gives no formulas: Evaluate interpolates linearly between the points sorted by x, holds the end values outside
+        -- them, holds the earlier point's value for the Step type, and answers 0 (a color: transparent black) with no point
+        -- (unmeasured, chosen).
+        local function curveType(name, fallback)
+            local e = _G.Enum and _G.Enum.LuaCurveType
+            return e and e[name] or fallback
+        end
+        local function makeCurve(isColor)
+            local C = {}
+            C.__index = C
+            local c = setmetatable({ points = {}, curveType = curveType("Linear", 0) }, C)
+            function C:AddPoint(x, y) self.points[#self.points + 1] = { x = x, y = y } end
+            function C:ClearPoints() self.points = {} end
+            function C:GetPointCount() return #self.points end
+            function C:GetPoint(i) local p = self.points[i]; if p then return { x = p.x, y = p.y } end end
+            function C:GetPoints()
+                local out = {}
+                for i, p in ipairs(self.points) do out[i] = { x = p.x, y = p.y } end
+                return out
+            end
+            function C:RemovePoint(i) table.remove(self.points, i) end
+            function C:SetPoints(points)
+                self.points = {}
+                for i, p in ipairs(points or {}) do self.points[i] = { x = p.x, y = p.y } end
+            end
+            function C:SetToDefaults() self.points = {}; self.curveType = curveType("Linear", 0) end
+            function C:GetType() return self.curveType end
+            function C:SetType(t) self.curveType = t end
+            function C:HasSecretValues() return false end
+            function C:Copy()
+                local o = makeCurve(isColor)
+                o:SetPoints(self.points); o:SetType(self.curveType)
+                return o
+            end
+            local function parts(y)
+                if not isColor then return { y } end
+                local r, g, b, a = call(y, "GetRGBA")
+                return { r or 0, g or 0, b or 0, a or 1 }
+            end
+            local function evaluate(self, x)
+                local pts = {}
+                for i, p in ipairs(self.points) do pts[i] = p end
+                table.sort(pts, function(a, b) return a.x < b.x end)
+                if #pts == 0 then return isColor and { 0, 0, 0, 0 } or { 0 } end
+                if x <= pts[1].x then return parts(pts[1].y) end
+                for i = 2, #pts do
+                    local lo, hi = pts[i - 1], pts[i]
+                    if x <= hi.x then
+                        local a, b = parts(lo.y), parts(hi.y)
+                        if self.curveType == curveType("Step", -1) or hi.x == lo.x then return a end
+                        local t = (x - lo.x) / (hi.x - lo.x)
+                        local out = {}
+                        for k = 1, #a do out[k] = a[k] + (b[k] - a[k]) * t end
+                        return out
+                    end
+                end
+                return parts(pts[#pts].y)
+            end
+            if isColor then
+                function C:EvaluateUnpacked(x) return unpack(evaluate(self, x), 1, 4) end
+                function C:Evaluate(x) return _G.CreateColor(unpack(evaluate(self, x), 1, 4)) end
+            else
+                function C:Evaluate(x) return evaluate(self, x)[1] end
+            end
+            return c
+        end
+        defs["C_CurveUtil.CreateCurve"] = function() return makeCurve(false) end
+        defs["C_CurveUtil.CreateColorCurve"] = function() return makeCurve(true) end
+
+        ------------------------------------------------------------ ScrollBox views (#392)
+        -- Blizzard_SharedXML/Shared/Scroll/ScrollBoxView.lua (SetPanExtent, SetMaxPanExtent), ScrollBoxLinearView.lua (GetPanExtent;
+        -- ScrollBoxLinearViewMixin and CreateScrollBoxLinearView for a ScrollBox with no data provider) and ScrollBoxTreeView.lua
+        -- (ScrollBoxListTreeListViewMixin:Init(indent, top, bottom, left, right, spacing), SetElementIndent, GetElementIndent, indent 10).
+        function View:SetPanExtent(panExtent) self.panExtent = panExtent end
+        function View:SetMaxPanExtent(maxPanExtent) self.maxPanExtent = maxPanExtent end
+        function View:GetPanExtent() return self.panExtent or 0 end
+        local Tree = fromMixins(View)
+        function Tree:SetElementIndent(indent) self.indent = indent end
+        function Tree:GetElementIndent() return self.indent end
+        function Tree:SetElementIndentCalculator(fn) self.elementIndentCalculator = fn end
+        defs.CreateScrollBoxListTreeListView = function(indent, top, bottom, left, right, spacing)
+            local v = fromMixins(Tree)
+            v:SetPadding(top, bottom, left, right, spacing)
+            v:SetElementIndent(indent or 10)
+            return v
+        end
+        defs.CreateScrollBoxLinearView = function(top, bottom, left, right, spacing)
+            local v = fromMixins(View)
+            v:SetPadding(top, bottom, left, right, spacing)
+            return v
+        end
+        -- The census template lost the EditBox that ScrollingEditBoxTemplate makes inside its ScrollBox
+        -- (Blizzard_SharedXML/Shared/Scroll/ScrollTemplates.xml:21-44: an EventEditBox, parentKey EditBox, multiLine, scrollable).
+        local base = env.st and env.st.frames and env.st.frames.templates8
+        local seb = base and base.ScrollingEditBoxTemplate
+        if seb then
+            local def = copyTable(seb)
+            local box = def.children and def.children[1]
+            if box and box.parentKey == "ScrollBox" and not box.children then
+                box.children = { { type = "EditBox", parentKey = "EditBox", keyValues = { { "scrollable", "true", "boolean" } } } }
+                env.templates9 = { ScrollingEditBoxTemplate = def }
+            end
+        end
+
+        ------------------------------------------------------------ BackdropTemplateMixin
+        -- Blizzard_SharedXML/Backdrop.lua. The nine-slice pieces are not made (nothing is drawn): the info and the two colors are kept,
+        -- with the same answers as the source gives for a frame whose backdrop was applied (colors 1, 1, 1, 1; edge size 39 by default).
+        local BD = {}
+        local function hasInfo(info) return type(info) == "table" and (info.edgeFile or info.bgFile) end
+        function BD:OnBackdropLoaded()
+            if self.backdropInfo then
+                if not hasInfo(self.backdropInfo) then self.backdropInfo = nil; return end
+                self:ApplyBackdrop()
+                local r, g, b = 1, 1, 1
+                if self.backdropColor then r, g, b = self.backdropColor:GetRGB() end
+                self:SetBackdropColor(r, g, b, self.backdropColorAlpha or 1)
+                r, g, b = 1, 1, 1
+                if self.backdropBorderColor then r, g, b = self.backdropBorderColor:GetRGB() end
+                self:SetBackdropBorderColor(r, g, b, self.backdropBorderColorAlpha or 1)
+            end
+        end
+        function BD:GetEdgeSize()
+            local size = self.backdropInfo.edgeSize
+            return size and size > 0 and size or 39
+        end
+        function BD:HasBackdropInfo(info) return self.backdropInfo == info end
+        function BD:ClearBackdrop() self.backdropInfo, self.ctBackdropColor, self.ctBackdropBorderColor = nil, nil, nil end
+        function BD:ApplyBackdrop()
+            self.ctBackdropColor, self.ctBackdropBorderColor = { 1, 1, 1, 1 }, { 1, 1, 1, 1 }
+        end
+        function BD:SetBackdrop(info)
+            if info then
+                if self:HasBackdropInfo(info) then return end
+                if not hasInfo(info) then self:ClearBackdrop(); return end
+                self.backdropInfo = info
+                self:ApplyBackdrop()
+            else
+                self:ClearBackdrop()
+            end
+        end
+        function BD:GetBackdrop()
+            local info = self.backdropInfo
+            if not info then return nil end
+            info = copyTable(info)
+            info.bgFile = info.bgFile or ""
+            info.edgeFile = info.edgeFile or ""
+            if info.tile == nil then info.tile = false end
+            if info.tileSize == nil then info.tileSize = 0 end
+            if info.tileEdge == nil then info.tileEdge = true end
+            info.edgeSize = info.edgeSize or self:GetEdgeSize()
+            info.insets = info.insets or {}
+            for _, side in ipairs({ "left", "right", "top", "bottom" }) do info.insets[side] = info.insets[side] or 0 end
+            return info
+        end
+        function BD:SetBackdropColor(r, g, b, a) if self.backdropInfo then self.ctBackdropColor = { r, g, b, a or 1 } end end
+        function BD:GetBackdropColor()
+            local c = self.backdropInfo and self.ctBackdropColor
+            if c then return unpack(c, 1, 4) end
+        end
+        function BD:SetBackdropBorderColor(r, g, b, a) if self.backdropInfo then self.ctBackdropBorderColor = { r, g, b, a or 1 } end end
+        function BD:GetBackdropBorderColor()
+            local c = self.backdropInfo and self.ctBackdropBorderColor
+            if c then return unpack(c, 1, 4) end
+        end
+        defs.BackdropTemplateMixin = BD
+
+        ------------------------------------------------------------ Menu and MenuUtil
+        -- Blizzard_Menu/MenuUtil.lua (CreateRootMenuDescription, CreateContextMenu, the Create* inserters, GetElementText, SetElementText,
+        -- TraverseMenu, GetSelections) and Blizzard_Menu/Menu.lua (Menu.CreateRootMenuDescription, PopulateDescription, ModifyMenu).
+        -- A description records its elements and nothing opens or draws; a method this file does not model answers nothing.
+        local Desc = {}
+        Desc.__index = function(t, k)
+            if Desc[k] ~= nil then return Desc[k] end
+            if type(k) == "string" and k:match("^%u") then return noop end
+        end
+        local function newDesc(kind, text, fields)
+            local d = setmetatable({ kind = kind, text = text, elements = {}, initializers = {} }, Desc)
+            for k, v in pairs(fields or {}) do d[k] = v end
+            return d
+        end
+        function Desc:Insert(child) self.elements[#self.elements + 1] = child; return child end
+        function Desc:EnumerateElementDescriptions() return ipairs(self.elements) end
+        function Desc:AddInitializer(fn) self.initializers[#self.initializers + 1] = fn end
+        function Desc:IsSelected() return type(self.isSelected) == "function" and self.isSelected(self.data) and true or false end
+        local inserters = {
+            CreateTitle = function(text) return newDesc("title", text) end,
+            CreateButton = function(text, callback, data) return newDesc("button", text, { callback = callback, data = data }) end,
+            CreateCheckbox = function(text, isSelected, setSelected, data) return newDesc("checkbox", text, { isSelected = isSelected, setSelected = setSelected, data = data }) end,
+            CreateRadio = function(text, isSelected, setSelected, data) return newDesc("radio", text, { isSelected = isSelected, setSelected = setSelected, data = data }) end,
+            CreateHighlightRadio = function(text, isSelected, setSelected, data) return newDesc("radio", text, { isSelected = isSelected, setSelected = setSelected, data = data }) end,
+            CreateColorSwatch = function(text, callback, colorInfo) return newDesc("colorSwatch", text, { callback = callback, colorInfo = colorInfo }) end,
+            CreateDivider = function() return newDesc("divider") end,
+            CreateSpacer = function() return newDesc("spacer") end,
+            CreateFrame = function() return newDesc("frame") end,
+            CreateTemplate = function(template) return newDesc("template", nil, { template = template }) end,
+        }
+        for key, make in pairs(inserters) do
+            Desc[key] = function(self, ...) return self:Insert(make(...)) end
+        end
+        local modifiers = {} -- Menu.ModifyMenu callbacks by tag
+        local function populate(generator, owner, description, ...)
+            local ok, err = pcall(generator, owner, description, ...)
+            if not ok then soft(err) end
+            local tag = description.tag
+            if tag and modifiers[tag] then
+                for _, callback in ipairs(modifiers[tag]) do
+                    local cok, cerr = pcall(callback, owner, description)
+                    if not cok then soft(cerr) end
+                end
+            end
+        end
+        defs["Menu.CreateRootMenuDescription"] = function(menuMixin) return newDesc("root", nil, { menuMixin = menuMixin }) end
+        defs["Menu.CreateMenuElementDescription"] = function() return newDesc("element") end
+        defs["Menu.PopulateDescription"] = populate
+        defs["Menu.ModifyMenu"] = function(tag, callback)
+            modifiers[tag] = modifiers[tag] or {}
+            table.insert(modifiers[tag], callback)
+        end
+        defs["MenuUtil.CreateRootMenuDescription"] = function(menuMixin) return newDesc("root", nil, { menuMixin = menuMixin }) end
+        for key, make in pairs(inserters) do defs["MenuUtil." .. key] = make end
+        defs["MenuUtil.SetElementText"] = function(description, text) description.text = text end
+        defs["MenuUtil.GetElementText"] = function(description) return description.text end
+        -- Returns a handle holding the description, where the game returns the open menu frame (unmeasured, chosen).
+        defs["MenuUtil.CreateContextMenu"] = function(ownerRegion, generator, ...)
+            local description = newDesc("root")
+            populate(generator, ownerRegion, description, ...)
+            return { description = description, owner = ownerRegion }
+        end
+        local function traverse(description, op, condition)
+            if condition == nil or condition(description) then
+                if op(description) then return true end
+            end
+            for _, child in description:EnumerateElementDescriptions() do
+                if traverse(child, op, condition) then return true end
+            end
+            return false
+        end
+        defs["MenuUtil.TraverseMenu"] = function(description, op, condition)
+            for _, child in description:EnumerateElementDescriptions() do
+                if traverse(child, op, condition) then return true end
+            end
+            return false
+        end
+        defs["MenuUtil.GetSelections"] = function(description, condition)
+            local out = {}
+            local function visit(d)
+                if (condition == nil or condition(d)) and d:IsSelected() then out[#out + 1] = d end
+                for _, child in d:EnumerateElementDescriptions() do visit(child) end
+            end
+            for _, child in description:EnumerateElementDescriptions() do visit(child) end
+            return out
+        end
+
+        ------------------------------------------------------------ AnchorUtil
+        -- Blizzard_SharedXMLBase/AnchorUtil.lua (AnchorMixin, CreateAnchor, GridLayoutMixin, AnchorUtil.*), era and forever.
+        local AM = {}
+        function AM:Init(point, relativeTo, relativePoint, x, y) self:Set(point, relativeTo, relativePoint, x, y) end
+        function AM:Set(point, relativeTo, relativePoint, x, y)
+            self.point, self.relativeTo, self.relativePoint, self.x, self.y = point, relativeTo, relativePoint, x, y
+        end
+        function AM:SetRelativeTo(relativeTo) self.relativeTo = relativeTo end
+        function AM:SetOffsets(x, y) self.x, self.y = x, y end
+        function AM:SetFromPoint(region, pointIndex) self:Set(region:GetPoint(pointIndex)) end
+        function AM:Get() return self.point or "TOPLEFT", self.relativeTo, self.relativePoint or "TOPLEFT", self.x or 0, self.y or 0 end
+        function AM:GetRelativeTo() return self.relativeTo end
+        function AM:SetPoint(region, clearAllPoints)
+            if clearAllPoints then region:ClearAllPoints() end
+            region:SetPoint(self:Get())
+        end
+        function AM:SetPointWithExtraOffset(region, clearAllPoints, extraOffsetX, extraOffsetY)
+            if clearAllPoints then region:ClearAllPoints() end
+            local point, relativeTo, relativePoint, x, y = self:Get()
+            region:SetPoint(point, relativeTo, relativePoint, x + extraOffsetX, y + extraOffsetY)
+        end
+        local function createAnchor(point, relativeTo, relativePoint, x, y)
+            return createInit(AM, point, relativeTo, relativePoint or point, x or 0, y or 0)
+        end
+        local GLM = {}
+        GLM.Direction = {
+            TopLeftToBottomRight = { x = 1, y = -1, point = "TOPLEFT", relativePoint = "TOPRIGHT" },
+            TopRightToBottomLeft = { x = -1, y = -1, point = "TOPRIGHT", relativePoint = "TOPLEFT" },
+            BottomLeftToTopRight = { x = 1, y = -1, point = "BOTTOMLEFT", relativePoint = "BOTTOMRIGHT" },
+            BottomRightToTopLeft = { x = -1, y = 1, point = "BOTTOMRIGHT", relativePoint = "BOTTOMLEFT" },
+            TopLeftToBottomRightVertical = { x = 1, y = -1, isVertical = true, point = "TOPLEFT", relativePoint = "TOPRIGHT" },
+            TopRightToBottomLeftVertical = { x = -1, y = -1, isVertical = true, point = "TOPRIGHT", relativePoint = "TOPLEFT" },
+            BottomLeftToTopRightVertical = { x = 1, y = 1, isVertical = true, point = "BOTTOMLEFT", relativePoint = "BOTTOMRIGHT" },
+            BottomRightToTopLeftVertical = { x = -1, y = 1, isVertical = true, point = "BOTTOMRIGHT", relativePoint = "BOTTOMLEFT" },
+            LeftToRight = { x = 1, y = 0, point = "LEFT", relativePoint = "RIGHT" },
+            RightToLeft = { x = -1, y = 0, point = "RIGHT", relativePoint = "LEFT" },
+            TopToBottom = { x = 0, y = 1, isVertical = true, point = "TOP", relativePoint = "BOTTOM" },
+            BottomToTop = { x = 0, y = -1, isVertical = true, point = "BOTTOM", relativePoint = "TOP" },
+        }
+        function GLM:Init(direction, stride, paddingX, paddingY, horizontalSpacing, verticalSpacing)
+            self.direction = direction or GLM.Direction.TopLeftToBottomRight
+            self.stride, self.paddingX, self.paddingY = stride or 1, paddingX or 0, paddingY or 0
+            self.horizontalSpacing, self.verticalSpacing = horizontalSpacing, verticalSpacing
+        end
+        function GLM:SetCustomOffsetFunction(fn) self.customOffsetFunction = fn end
+        function GLM:GetCustomOffset(row, col)
+            if self.customOffsetFunction then return self.customOffsetFunction(row, col) end
+            return 0, 0
+        end
+        defs.AnchorMixin, defs.GridLayoutMixin, defs.CreateAnchor = AM, GLM, createAnchor
+        defs["AnchorUtil.CreateAnchor"] = createAnchor
+        defs["AnchorUtil.CreateGridLayout"] = function(...) return createInit(GLM, ...) end
+        defs["AnchorUtil.CreateAnchorFromPoint"] = function(region, pointIndex)
+            local anchor = createAnchor()
+            anchor:SetFromPoint(region, pointIndex)
+            return anchor
+        end
+        defs["AnchorUtil.GridLayout"] = function(frames, initialAnchor, layout)
+            if #frames <= 0 then return end
+            local width = layout.horizontalSpacing or frames[1]:GetWidth()
+            local height = layout.verticalSpacing or frames[1]:GetHeight()
+            local direction = layout.direction
+            for i, frame in ipairs(frames) do
+                local row = floor((i - 1) / layout.stride) + 1
+                local col = (i - 1) % layout.stride + 1
+                if direction.isVertical then row, col = col, row end
+                local customX, customY = layout:GetCustomOffset(row, col)
+                local x = (col - 1) * (width + layout.paddingX) * direction.x + customX
+                local y = (row - 1) * (height + layout.paddingY) * direction.y + customY
+                initialAnchor:SetPointWithExtraOffset(frame, true, x, y)
+            end
+        end
+        defs["AnchorUtil.ChainLayout"] = function(frames, initialAnchor, layout, resetAnchorOffsetsAfterInitialAnchor)
+            local anchor = createAnchor(initialAnchor:Get())
+            for _, frame in ipairs(frames) do
+                anchor:SetPoint(frame)
+                local _, _, _, x, y = anchor:Get()
+                if resetAnchorOffsetsAfterInitialAnchor then x, y = 0, 0 end
+                if layout then x = layout.horizontalSpacing or x; y = layout.verticalSpacing or y end
+                local direction = (layout and layout.direction) or GLM.Direction.LeftToRight
+                anchor:Set(direction.point, frame, direction.relativePoint, x, y)
+            end
+        end
+
+        ------------------------------------------------------------ Spell
+        -- Blizzard_ObjectAPI/Classic/Spell.lua (era) and Mainline/Spell.lua (forever): Spell:CreateFromSpellID and SpellMixin. Spell data is
+        -- always cached offline, so ContinueOnSpellLoad calls back at once, as it does for cached data. The name comes from the
+        -- harvested spells (C_Spell.GetSpellName, or GetSpellInfo where the client has no C_Spell.GetSpellName).
+        local SM = {}
+        function SM:SetSpellID(spellID) self:Clear(); self.spellID = spellID end
+        function SM:GetSpellID() return self.spellID end
+        function SM:Clear() self.spellID = nil end
+        function SM:IsSpellEmpty()
+            local id = self:GetSpellID()
+            local exists = _G.C_Spell and _G.C_Spell.DoesSpellExist
+            return not id or not (type(exists) == "function" and exists(id))
+        end
+        function SM:IsSpellDataCached() return true end
+        function SM:GetSpellName()
+            local id = self:GetSpellID()
+            local c = _G.C_Spell
+            if type(c) == "table" and type(c.GetSpellName) == "function" then return (c.GetSpellName(id)) end
+            if type(_G.GetSpellInfo) == "function" then return (_G.GetSpellInfo(id)) end
+        end
+        function SM:ContinueOnSpellLoad(callback)
+            if type(callback) ~= "function" or self:IsSpellEmpty() then error("Usage: NonEmptySpell:ContinueOnLoad(callbackFunction)", 2) end
+            callback()
+        end
+        function SM:ContinueWithCancelOnSpellLoad(callback)
+            if type(callback) ~= "function" or self:IsSpellEmpty() then error("Usage: NonEmptySpell:ContinueWithCancelOnSpellLoad(callbackFunction)", 2) end
+            callback()
+            return noop
+        end
+        defs.SpellMixin = SM
+        defs["Spell.CreateFromSpellID"] = function(_, spellID)
+            local spell = fromMixins(SM)
+            spell:SetSpellID(spellID)
+            return spell
+        end
+        -- The names this block sets: a census answer for one of them (nothing, as the stub gave) does not replace it (H.level8).
+        env.level9Names = {}
+        for k, v in pairs(defs) do if before9[k] ~= v then env.level9Names[k] = true end end
+    end
+
     return defs
 end

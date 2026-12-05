@@ -500,6 +500,14 @@ local TOOLTIP7 = setmetatable({
     Hide = function(self) local was = self.shown; setShown(self, false); if was then tipReset(self) end end,
 }, { __index = TOOLTIP })
 
+-- Offline level 9: GameTooltip:IsOwned is true for the frame that SetOwner named, until Hide (Blizzard_SharedXML Classic/Mainline
+-- SharedUIPanelTemplates.lua PanelTemplates hides a tab's tooltip when IsOwned(tab); unmeasured, chosen: the wiki gives no more).
+local TOOLTIP9 = {
+    SetOwner = function(self, owner, ...) TOOLTIP7.SetOwner(self, owner, ...); rawset(self, "_owned", true) end,
+    Hide = function(self) TOOLTIP7.Hide(self); rawset(self, "_owned", nil) end,
+    IsOwned = function(self, frame) return rawget(self, "_owned") == true and frame ~= nil and self.owner == frame end,
+}
+
 -- Offline level 8 (#367): the value a documented widget method answers when nothing set it, from its return types
 -- (tools/clients/widget-returns.json, Blizzard's generated API documentation). A number is 0, or 1 for a scale, alpha or colour;
 -- a bool is false, or true from a setter (its success); a string is "" (a point "CENTER", a layer "ARTWORK"); a nilable return is nil; a widget is a stub widget;
@@ -683,7 +691,7 @@ local function sharedMeta(frames, kind)
         if type(k) ~= "string" then return nil end
         if allowed and not allowed[k] and not UNIVERSAL8[k] then return nil end
         local fn = function(self, ...)
-            local real = (type(self) == "table" and rawget(self, "lines") and TOOLTIP7[k]) or REAL8[k] or member(frames, k)
+            local real = (type(self) == "table" and rawget(self, "lines") and ((frames.l9 and TOOLTIP9[k]) or TOOLTIP7[k])) or REAL8[k] or member(frames, k)
             if type(self) == "table" and self.protected and BLOCKED_IN_COMBAT[k] then
                 if inCombat() then
                     error(("Interface action failed because of an AddOn: %s on protected frame %s in combat"):format(k, tostring(self.name)), 2)
@@ -715,7 +723,7 @@ local MEMBER_MODELED = { SetScript = true, HookScript = true, SetAttribute = tru
     IsVisible = true, GetText = true, SetText = true, SetShown = true, CreateFontString = true, CreateTexture = true }
 local MEMBER_CONSTANT = { GetPoint = true, GetStringHeight = true, GetStringWidth = true, GetWidth = true, GetHeight = true, CreateAnimationGroup = true }
 function H.memberClass(frames, k)
-    if REAL8[k] or TOOLTIP7[k] or (frames.real and REAL[k]) or MEMBER_MODELED[k] then return "modeled" end
+    if REAL8[k] or TOOLTIP7[k] or (frames.l9 and TOOLTIP9[k]) or (frames.real and REAL[k]) or MEMBER_MODELED[k] then return "modeled" end
     if MEMBER_CONSTANT[k] or (frames.returns and frames.returns[k]) then return "defaulted" end
     return "stub"
 end
@@ -750,7 +758,7 @@ function stubFrame(frames, template, name, kind, parent)
             return child
         end
         if methods and not methods[k] then return nil end
-        local fn = rawget(f, "lines") and (frames.real and TOOLTIP7 or TOOLTIP)[k] or member(frames, k)
+        local fn = rawget(f, "lines") and ((frames.l9 and TOOLTIP9[k]) or (frames.real and TOOLTIP7 or TOOLTIP)[k]) or member(frames, k)
         if not (f.protected and BLOCKED_IN_COMBAT[k]) then return fn end
         return function(self, ...)
             if inCombat() then
@@ -1526,7 +1534,7 @@ end
     if st.level8 and surface then -- offline level 8: default answers and Blizzard's Lua helpers (#370, #371)
         st.installed = H.level8(st, { client = surface.client, st = st, addons = opts.addons, events = opts.events, profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs),
-            qualityColors = surface.qualityColors })
+            qualityColors = surface.qualityColors, level9 = st.level9 })
         st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
     end
     if opts.taint then H.taint(st) end
@@ -2486,7 +2494,18 @@ function H.level8(st, env)
             for _, path in ipairs(names) do put(path, defs[path], file) end
         end
     end
-    for name, fn in pairs(measured) do put(name, fn, "census") end
+    for name, fn in pairs(measured) do
+        if not (env.level9Names and env.level9Names[name]) then put(name, fn, "census") end
+    end
+    if env.level9 then -- offline level 9 (tests/fake_blizzard.lua): members the census frames keep, and templates the census lost children of
+        for fname, members in pairs(env.frames9 or {}) do
+            local f = st.surface and st.surface.game and st.surface.game.frames and st.surface.game.frames[fname] and _G[fname]
+            if type(f) == "table" then
+                for k, v in pairs(members) do rawset(f, k, v); installed[#installed + 1] = fname .. "." .. k; st.installedFrom[fname .. "." .. k] = "fake_blizzard.lua" end
+            end
+        end
+        if env.templates9 and st.frames.templates8 then st.frames.templates8 = setmetatable(env.templates9, { __index = st.frames.templates8 }) end
+    end
     return installed
 end
 
