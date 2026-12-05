@@ -867,6 +867,10 @@ class EmptyCalls(unittest.TestCase):
                                       {"name": "UnitLevel", "count": 1, "args": ["player"]}, {"name": "C_Item.GetItemInfo", "count": 1},
                                       {"name": "GetQuestReward", "count": 1, "args": [1]}])
         self.assertEqual(lines, ['/ctp record GetCVar("minimapZoom")'])
+        lines2, left2 = ct.probe_lines([{"name": "GetSpellInfo", "count": 1, "args": ["Éclair"]}, {"name": "GetX", "count": 1, "args": ['a"b']},
+                                      {"name": "GetY", "count": 1, "args": ["a\\b"]}])
+        self.assertEqual(lines2, ['/ctp record GetSpellInfo("Éclair")'], "text as it is, no JSON escape")
+        self.assertEqual([n for n, _ in left2], ["GetX", "GetY"])
         self.assertEqual([n for n, _ in left], ["PlaySound", "UnitLevel", "C_Item.GetItemInfo", "GetQuestReward"])
 
 

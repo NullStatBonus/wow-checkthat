@@ -1990,7 +1990,7 @@ def call_text(e):
             return "true" if v else "false"
         if isinstance(v, (int, float)):
             return str(int(v)) if float(v).is_integer() else repr(v)
-        return json.dumps(v)
+        return json.dumps(v, ensure_ascii=False)   # the text as it is: CTProbe reads no escape
     return "%s(%s)" % (e["name"], ", ".join(lit(v) for v in args))
 
 
@@ -2019,6 +2019,8 @@ def probe_lines(calls):
             left.append((name, "CTProbe records only read-only calls (Get, Is, Has, Can, Num or Unit names)")); continue
         if plain_args(e) is None:
             left.append((name, "its first call had arguments that are not plain numbers, text or booleans")); continue
+        if any(isinstance(v, str) and ('"' in v or "\\" in v or any(ord(c) < 32 for c in v)) for v in plain_args(e)):
+            left.append((name, "an argument holds a quote, a backslash or a control character, which /ctp record cannot take")); continue
         if any(isinstance(v, str) and v.lower() in ("player", "pet") for v in plain_args(e)):
             left.append((name, "it reads your own character, which recordings leave out: mock it")); continue
         lines.append("/ctp record " + call_text(e))

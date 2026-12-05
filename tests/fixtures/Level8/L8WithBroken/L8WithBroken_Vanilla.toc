@@ -1,0 +1,5 @@
+## Interface: 11509
+## Title: L8WithBroken
+## Notes: Fixture: an optional dependency that raises while it loads (#368). Not shipped.
+## OptionalDeps: L8Broken
+Main.lua

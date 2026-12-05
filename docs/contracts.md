@@ -200,6 +200,8 @@ What `tests/harness.lua`, `tests/fake_defaults.lua`, `tests/fake_blizzard.lua`, 
 | --- | --- |
 | A widget method the fake client does not model answers its documented return types: a number 0 (1 for a scale, alpha or colour), a bool false (true for a `Set` method: its success), a string `""` (`"CENTER"` for a point, `"ARTWORK"` for a layer), a widget a stub widget, a nilable value nil, a table nil; a method with no returns answers nothing | Source: `Blizzard_APIDocumentationGenerated` (`tools/widget_returns.lua` writes `tools/clients/widget-returns.json`). The values are chosen. |
 | One metatable per widget type and template list, its `__index` the type's method table; a key that is no method of the type reads nil | Wiki (Widget API: widgets share one metatable per type). |
+| A setter's value is what its getter answers (`SetSize`/`GetSize`, `SetMinMaxValues`, `SetTexture`, `SetScrollChild`); a frame never sized is 0 by 0 | Chosen. |
+| `IsObjectType` is true for the type and each type it is (a `CheckButton` is a `Button` and a `Frame`) | Wiki (Widget API, type hierarchy). |
 | `GetChildren` and `GetRegions` list what was made with the frame as parent, in order | Wiki (API Frame:GetChildren). The order is chosen. |
 | A protected frame anchors to any frame; anchored to a font string, `SetPoint` does nothing | Wiki (API ScriptRegionResizing SetPoint, Details). Level 7 raised. |
 | Dependencies (`Dependencies`, `RequiredDeps`, `Dep*`, `OptionalDeps`) load first, each with its `ADDON_LOADED`; `IsAddOnLoaded`'s `loaded` turns true at it | Wiki (TOC format). Load order measured for one addon at level 3. A dependency's saved variables start empty: chosen. |

@@ -24,5 +24,26 @@
         </Scripts>
     </Frame>
     <EditBox name="L8XmlSearch" inherits="SearchBoxTemplate"/>
+    <Frame name="L8XmlOwn" inherits="L8XmlTemplate">
+        <Scripts>
+            <OnLoad>L8XmlOwnLoad = "own"</OnLoad>
+        </Scripts>
+    </Frame>
+    <Frame name="L8XmlEvents">
+        <Scripts>
+            <OnLoad>self:RegisterEvent("PLAYER_TARGET_CHANGED")</OnLoad>
+            <OnEvent>L8XmlEventSeen = event</OnEvent>
+        </Scripts>
+    </Frame>
+    <Frame name="L8XmlEscape">
+        <Scripts>
+            <OnLoad>L8XmlPath = "Interface\Icons"</OnLoad>
+        </Scripts>
+    </Frame>
+    <Frame name="L8XmlBroken">
+        <Scripts>
+            <OnLoad>this is not lua</OnLoad>
+        </Scripts>
+    </Frame>
     <Script>L8XmlInlineScript = (L8XmlFrame ~= nil)</Script>
 </Ui>
