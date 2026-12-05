@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: L8Child
+## Notes: Fixture: dependencies, a sibling path, a missing file and load conditions (#368). Not shipped.
+## Dependencies: L8Parent
+## OptionalDeps: L8NotInstalled
+../L8Parent/Shared.lua
+Missing.lua
+[Game]/Game.lua
+OnlyVanilla.lua [AllowLoadGameType vanilla]
+OnlyCamelot.lua [AllowLoadGameType camelot]
+German.lua [AllowLoadTextLocale deDE]
+Child.lua

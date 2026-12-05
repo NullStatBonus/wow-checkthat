@@ -28,7 +28,6 @@ end
 local loadfile = loadfile -- read now: the fake client hides it from addon code, and CheckThat's modules load during a load
 
 -- The newest offline level. A plan without a level runs at level 1, so its results do not change.
--- Level 8 answers as level 7 until the level 8 fake client lands (openspec change offline-level-8).
 Runner.LEVEL = 8
 -- The CheckThat API level each public function came in (docs/agent-integration.md, "Since api"). ct test's checkThat = { api = n }
 -- leaves out every function above n. tools/test_ct.py fails when Facts.API() has a function this list lacks.
@@ -164,20 +163,26 @@ end
 -- The Lua 5.1 scanner (tools/lua51_check.lua) runs over every file first: LuaJIT accepts syntax the game rejects.
 -- An escape the game reads as a plain letter (\x, \M) is a warning, not a failure (#375): the file loads with the string
 -- Lua 5.1 makes of it (Lua51.fixText). Returns chunks, nil, warnings or false, err.
-local function compileToc(Lua51, H, path)
-    local files, err = H.tocFiles(path)
+local function compileToc(Lua51, H, path, tocOpts)
+    local files, err = H.tocFiles(path, tocOpts)
     if not files then return false, err end
-    local found, warnings, fix = {}, {}, {}
+    local found, warnings, fix = {}, tocOpts and tocOpts.warnings or {}, {}
     for _, file in ipairs(files) do
-        for _, m in ipairs(Lua51.check(file)) do
+        if type(file) == "table" then -- level 8 (#374): an XML widget or inline script; its file was scanned as XML
+        else for _, m in ipairs(Lua51.check(file)) do
             if Lua51.isWarning(m) then warnings[#warnings + 1] = m; fix[file] = true else found[#found + 1] = m end
-        end
+        end end
     end
     if #found > 0 then return false, table.concat(found, "; ") end
     local chunks = {}
     for _, file in ipairs(files) do
         local chunk, lerr
-        if fix[file] then
+        if type(file) == "table" and file.widget then
+            local def = file.widget
+            chunk = function() H.xmlWidget(def) end
+        elseif type(file) == "table" then
+            chunk, lerr = loadstring(file.script, "@" .. file.file)
+        elseif fix[file] then
             local f = assert(io.open(file, "rb")); local text = f:read("*a"); f:close()
             chunk, lerr = loadstring(Lua51.fixText(text), "@" .. file)
         else chunk, lerr = loadfile(file) end
@@ -284,6 +289,7 @@ function Runner.run(spec, opts)
     local timed = level >= 4
     local strict = level >= 5
     local real = level >= 7 -- level 7: widget getters, event registration, OnUpdate, combat events, addon metadata and the profiling clocks
+    local l8 = level >= 8 -- level 8: typed widget methods, dependencies and TOC conditions, default answers (#367, #368, #370, #371, #374)
     local hidden = hiddenNames(strict)
     local groups = spec.groups or { { steps = spec.steps } }
     local grouped = spec.groups ~= nil
@@ -429,6 +435,7 @@ function Runner.run(spec, opts)
     do local f = io.open(root .. "/CheckThat/Bindings.xml"); if f then f:close(); ctBindings = true end end -- for ct test's late CheckThat
     local reports, results, nilSeen, emptySeen = {}, {}, {}, {}
     local interface
+    local deps = {} -- level 8: the addons the TOC needs first, each { name, chunks, toc, saved } (#368)
     local cur = {} -- the current load: st, entries, saved mocks, counts, unhide, stopNil, facts, api, runEvents
     local loads = 0
     -- ct test (opts.checkThat): the run ctx.run opened, in RunEvents' shape. It lives outside the load, so it stays open across a reload.
@@ -620,11 +627,14 @@ function Runner.run(spec, opts)
                 return on, on
             end }
         end
+        for _, d in ipairs(deps) do -- level 8: a dependency is loaded before the addon
+            list[#list + 1] = { name = d.name, fields = H.tocFields(d.toc) or {}, state = function() return true, d.done == true end }
+        end
         return list
     end
     local function client()
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
-            clock = timed and { start = clockStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real,
+            clock = timed and { start = clockStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, events = l8 and events or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil,
             addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm })
         interface = select(4, _G.GetBuildInfo())
         return st
@@ -747,14 +757,32 @@ function Runner.run(spec, opts)
         cur.ns = ns -- a hook's ctx.ns: the namespace of this load
         local ok, err
         local lok, lerr = xpcall(function()
+            -- Level 8 (#368): each dependency loads first, as the game loads addons in order: its files, then its ADDON_LOADED.
+            -- Its saved variables start empty. Its globals and frames are its own; the nil-read and empty-call reports stay the addon's.
+            local function runDeps()
+                for _, d in ipairs(deps) do d.done = false end
+                for _, d in ipairs(deps) do
+                    local dok, derr = runChunks(d.chunks, d.name, {})
+                    if not dok then return false, ("the dependency %s raised %s"):format(d.name, derr) end
+                    for _, n in ipairs(d.saved) do rawset(_G, n, nil) end
+                    d.done = true -- loaded once its ADDON_LOADED fires, as the addon itself (level 7)
+                    if lifecycle then
+                        local n, ferr = fire("ADDON_LOADED", d.name, false)
+                        if not n then return false, ("ADDON_LOADED handler threw %s"):format(ferr) end
+                    end
+                end
+                return true
+            end
             if spec.mockAfterLoad then
-                ok, err = runChunks(chunks, name, ns)
+                ok, err = runDeps()
+                if ok then ok, err = runChunks(chunks, name, ns) end
                 applyMocks(mocks, counts, cur.saved, cur.boxes)
                 if real then st.gateItems() end
             else
                 applyMocks(mocks, counts, cur.saved, cur.boxes)
                 if real then st.gateItems() end -- the uncached item gate goes over the mocks
-                ok, err = runChunks(chunks, name, ns)
+                ok, err = runDeps()
+                if ok then ok, err = runChunks(chunks, name, ns) end
             end
             if ok and lifecycle then
                 if not meta.savedVariablesFirst then assign() end
@@ -883,6 +911,13 @@ function Runner.run(spec, opts)
                 if not real then error("ctx.said needs offline level 7", 2) end
                 local c = {}
                 for i, l in ipairs(cur.st.said) do c[i] = l end
+                return c
+            end,
+            -- Level 8 (#370): the addon messages the addon sent (C_ChatInfo.SendAddonMessage and its kin), in order. None arrives.
+            addonSent = function()
+                if not l8 then error("ctx.addonSent needs offline level 8", 2) end
+                local c = {}
+                for i, m in ipairs(cur.st.addonSent or {}) do c[i] = { prefix = m.prefix, message = m.message, chatType = m.chatType, target = m.target } end
                 return c
             end,
             sent = function()
@@ -1020,6 +1055,35 @@ function Runner.run(spec, opts)
     end
 
     local chunks, loadErr, warnings
+    -- Level 8 (#368): each dependency found as a sibling folder, its own dependencies first; CheckThat (the run decides) and
+    -- Blizzard's addons are left out. A required one that is missing fails the load; an optional one is skipped.
+    local function loadDeps(tocOpts)
+        local list, seen = {}, { [name:lower()] = true }
+        local function visit(toc)
+            for _, d in ipairs(H.tocDeps(toc, surface.client)) do
+                local lower = d.name:lower()
+                if not seen[lower] and lower ~= "checkthat" and not lower:match("^blizzard_") then
+                    seen[lower] = true
+                    local dfolder = tocOpts.root .. "/" .. d.name
+                    local dtoc = H.pickToc(dfolder, d.name, surface.client)
+                    if not dtoc and d.required then
+                        return ("the TOC needs the addon %s, which is not in %s: put its folder next to the addon's"):format(d.name, tocOpts.root)
+                    end
+                    if dtoc then
+                        local derr = visit(dtoc)
+                        if derr then return derr end
+                        local dchunks, cerr = compileToc(Lua51, H, dtoc, { client = surface.client, root = tocOpts.root, warnings = tocOpts.warnings, xml = true })
+                        if not dchunks then return ("%s: %s"):format(d.name, tostring(cerr)) end
+                        local dmeta = H.tocMeta(dtoc) or { savedVariables = {} }
+                        list[#list + 1] = { name = d.name, chunks = dchunks, toc = dtoc, saved = dmeta.savedVariables }
+                    end
+                end
+            end
+        end
+        local err = visit(tocPath)
+        if err then return nil, err end
+        return list
+    end
     reloadNow = function(mocks, counts, character)
         for _, ev in ipairs({ { "PLAYER_LEAVING_WORLD" }, { "ADDONS_UNLOADING", false }, { "PLAYER_LOGOUT" } }) do -- measured order
             local n, ferr = fire(unpack(ev, 1, #ev))
@@ -1067,7 +1131,11 @@ function Runner.run(spec, opts)
         loadErr = ("mock %s: the %s client has no such function"):format(absent, surface.client)
     else
         loadErr = loadHooks()
-        if not loadErr then chunks, loadErr, warnings = compileToc(Lua51, H, tocPath) end
+        -- Level 8 (#368): the TOC's directives and variables for the client, sibling folders, a missing file skipped with a warning.
+        local tocOpts = l8 and surface and { client = surface.client, root = folder:match("^(.*)[/\\][^/\\]+$") or "..", warnings = {}, xml = true } or nil
+        if not loadErr then chunks, loadErr, warnings = compileToc(Lua51, H, tocPath, tocOpts) end
+        if chunks and tocOpts then deps, loadErr = loadDeps(tocOpts); deps = deps or {} end
+        if loadErr then chunks = nil end
     end
     if not chunks then -- no load: the fake client is still built once, as before, for the caller's prepare
         cur = { st = client() }

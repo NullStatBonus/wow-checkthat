@@ -1,0 +1,5 @@
+## Interface: 11509
+## Title: L8NeedsMissing
+## Notes: Fixture: a required dependency that is not installed (#368). Not shipped.
+## RequiredDeps: L8NotInstalled
+Child.lua

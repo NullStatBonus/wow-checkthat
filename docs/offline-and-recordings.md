@@ -22,7 +22,7 @@ ct offline plans/myaddon.yaml --addons . --client both -o build/offline.xml
 ```yaml
 offline:
   toc: MyAddon/MyAddon_Vanilla.toc
-  level: 7
+  level: 8
   tocs:
     era: MyAddon/MyAddon_Vanilla.toc
     forever: MyAddon/MyAddon_Camelot.toc
@@ -38,7 +38,11 @@ offline:
   - { mockCalls: { api: C_Item.GetItemInfo, count: 1 } }
 ```
 
-Always declare `level: 7` on new offline blocks. At `level: 7`, an offline block can use:
+Always declare `level: 8` on new offline blocks. At `level: 8`, an offline block can use:
+
+- **Your addon's dependencies and XML.** Each addon your TOC names in `## Dependencies`, `## RequiredDeps` or `## OptionalDeps` loads first, from its folder beside yours under `--addons`, with its own `ADDON_LOADED` (CheckThat and Blizzard's addons are left out). A required one that is missing fails the load step; a missing optional one is skipped. A TOC path may reach a sibling addon folder (`../BagBrother/core.xml`), a file the TOC lists and the disk lacks is skipped with a warning, as the game does, and the TOC's `[Family]`, `[Game]` and `[TextLocale]` variables and `[AllowLoadGameType ...]`, `[ExcludeLoadGameType ...]` and `[AllowLoadTextLocale ...]` conditions apply (Era is `Vanilla` in the `Classic` family, Forever `Camelot` in `Mainline`, locale `enUS`). Your XML files' frames, virtual templates, `<KeyValues>`, children by `parentKey`, inline handlers and `<Script>` bodies load in order, and a frame made from one of Blizzard's templates gets its children and mixins (`SearchBoxTemplate`'s `Instructions`, `MinimalScrollBar`'s `Event`).
+- **Default answers.** The client answers as an idle level 60 character in Stormwind City: `UnitGUID("player")`, `UnitExists`, `UnitLevel`, no group or instance, `C_Map.GetBestMapForUnit` and a small map tree, a 1920x1080 screen, CVars with their defaults (`SetCVar` keeps a value and fires `CVAR_UPDATE`), `issecretvalue` false, the loaded addons in `C_AddOns`, addon message prefixes and sent messages (`ctx.addonSent()`), the Settings API, item quality colors and class names, `C_EncodingUtil` (Base64, Deflate and Zlib, CBOR, JSON) and Blizzard's Lua helpers (`CallbackRegistryMixin`, `EventRegistry`, pools, `CreateVector2D`, `CreateFont`, `CreateDataProvider`, `PanelTemplates_*`, `SecondsFormatterMixin` and more). A mock always wins over a default. Docs: [contracts.md](contracts.md#fake-client-at-offline-level-8-2026-12-05) lists each chosen value.
+- **Widgets that answer their types.** A widget method the fake client does not model answers the type Blizzard documents for it (`GetFrameLevel()` a number, `SetTexture()` true, `IsMouseOver()` false), `getmetatable(frame).__index` is the widget type's method table shared by every frame of the type, a key that is no method reads `nil`, `GetChildren` and `GetRegions` list what was made with the frame as parent, and a protected frame anchors to any frame out of combat.
 
 - **Real client API surfaces, widgets, and measured game data.** Only functions, enums, tables, and named frames that exist on the target client are defined (for example, `GetItemInfo` is `nil` on Forever, which uses `C_Item.GetItemInfo`). Standard Lua aliases, Blizzard helpers, dialogs, chat, state drivers, and scanning tooltips work as documented in [What the fake client models](addon-tests.md#what-the-fake-client-models).
 - **Item data, characters, and per-character saved variables.** `uncachedItems: [6948]` starts those items with no cached data (`GetItemInfo` queues `GET_ITEM_INFO_RECEIVED`, and `C_Item.RequestLoadItemDataByID` queues `ITEM_DATA_LOAD_RESULT`, delivered in the same frame before the clock moves on the next `wait` or `ctx.advance`). `character: { name: Main, realm: Far Away }` sets who logs in (default `Tester` on `Realm`). `perCharacter` gives other characters' `SavedVariablesPerCharacter` values keyed `Name-Realm`; a hook's `ctx.reload({ character = { name = "Alt" } })` switches characters while carrying account saved variables over:
@@ -46,7 +50,7 @@ Always declare `level: 7` on new offline blocks. At `level: 7`, an offline block
   ```yaml
   offline:
     toc: MyAddon/MyAddon_Vanilla.toc
-    level: 7
+    level: 8
     uncachedItems: [6948]
     savedVariables: { MyAddonDB: { shared: 1 }, MyAddonCharDB: { who: main } }
     perCharacter: { Alt-Realm: { MyAddonCharDB: { who: alt } } }
@@ -59,7 +63,7 @@ Always declare `level: 7` on new offline blocks. At `level: 7`, an offline block
   ```yaml
   offline:
     toc: MyAddon/MyAddon_Vanilla.toc
-    level: 7
+    level: 8
     mocks: { GetMoney: { returns: [0] } }
     groups:
     - label: Rich
@@ -80,7 +84,7 @@ When YAML data steps are not enough—for example to inspect `ctx.ns`, toggle co
 ```yaml
 offline:
   toc: MyAddon/MyAddon_Vanilla.toc
-  level: 7
+  level: 8
   hooks: MyAddon/tests/offline_hooks.lua
   steps:
   - { event: { name: BAG_UPDATE, args: [0] } }
@@ -138,7 +142,7 @@ For details on bundled recordings and contributing calls back to CheckThat, see 
 
 ## Offline block reference
 
-Detailed rules and fake-client limits for `offline:` blocks at the current level (7):
+Detailed rules and fake-client limits for `offline:` blocks at the current level (8):
 
 - **Group step IDs and labels.** Without `groups`, `ct offline` names step N `offline.N`. With `groups`, step N of group G is named `offline.G.N` and labeled `<group label>: <step label>`. Use these exact IDs in `offline.predicts`. Each group starts from a fresh load with its own `savedVariables` (falling back to the block's), its own mock overrides, and zeroed mock call counts.
 - **Load order and saved variables.** `## SavedVariables` and `## SavedVariablesPerCharacter` are `nil` while your `.lua` files run (unless `## LoadSavedVariablesFirst: 1` is set), then populated from `savedVariables` before `ADDON_LOADED`, `VARIABLES_LOADED`, `PLAYER_LOGIN`, `PLAYER_ENTERING_WORLD` (`true, false`), and `SPELLS_CHANGED` fire. `IsLoggedIn()` is `false` until `PLAYER_LOGIN`. Register `CheckThat.Entry` callbacks at `PLAYER_LOGIN` (or add `## OptionalDeps: CheckThat` in your TOC). Naming a saved variable not declared in the TOC fails the load step. Because JSON object keys are strings, test numeric table keys across a `reload` step.
@@ -151,7 +155,7 @@ Detailed rules and fake-client limits for `offline:` blocks at the current level
 - **Mocks and the allow list.** From `level: 5`, you can mock any function on the target client's surface except core Lua functions (`loadstring`, `pcall`, `string.format`, `strsub`, and similar) and the fake client's frame, taint, combat, error, and timer primitives (`CreateFrame`, `hooksecurefunc`, `issecurevariable`, `InCombatLockdown`, `C_Timer.*`, and others). Below `level: 5`, only a closed built-in list of item, money, unit, vendor, trainer, and auction APIs can be mocked. Mocking a disallowed function fails the load step with `"mock <name> is not on the allow list"`, and a plan cannot extend the allow list. Mocking a function the target client lacks also fails the load step. Set `mockAfterLoad: true` to install mocks after files load (preserving file-scope `local f = f` captures). Table arguments match by value, and table returns are copied per call. Use `{ recording: "<call>" }` (not combined with `args` or `returns`) to replay recorded game answers. A group gives its own mocks to a fresh load; to change a mock's answers between the steps of one load, call `ctx.mock` in a hook step.
 - **Tooltip lines and hooks (`tooltip`).** `GameTooltip` tracks lines added with `AddLine`, `AddDoubleLine`, `SetText`, `ClearLines`, `NumLines`, and `SetOwner`. Check them with `{ tooltip: { lines: 3 } }`, `{ tooltip: { contains: "Sell price" } }`, or `{ tooltip: { line: 2, equals: "Title" } }` (matching left or right text on double lines). On Era, `GameTooltip:HookScript("OnTooltipSetItem", fn)` runs when `SetHyperlink` or `SetItemByID` sets an item; on Forever, registering `OnTooltipSetItem` raises and `TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, fn)` runs `fn(tooltip, data)` instead.
 - **Global taint limits.** Replacing a game global marks it insecure to `issecurevariable` permanently—even if you restore the original value later. Use `hooksecurefunc` to hook without tainting. Mocking a game global also taints it. Limits: globals are checked after every step and when `issecurevariable` is called, so replacing and restoring a global within a single step with no check in between goes unseen. Table fields remain secure, and protected calls do not raise `ADDON_ACTION_BLOCKED` offline; verify those in game.
-- **Script budget, hidden globals, Lua 5.1 scan, and TOC loading.** Event handlers and timer callbacks run under an instruction budget (1 per instruction, 20 per call, failing above 100,000,000 with `"script ran too long"`). `call:` steps, the load step, and slash handlers have no script budget. While addon code runs, `io`, `os`, `jit`, `ffi`, `require`, `package`, `loadfile`, and `dofile` are `nil`, and from level 5 so is `debug` (neither client's census has it). Before loading, CheckThat scans every file the TOC loads (including XML and libraries) for LuaJIT-only syntax that WoW's Lua 5.1 rejects (`goto`, `::label::`, `LL`/`ULL`/`i` suffixes, hex floats, binary literals, numeric underscores, nested `[[ ]]`), which fails the load step. String escapes that Lua 5.1 reads as the plain letter (`\x`, `\z`, `\u{}`, and unknown ones such as `"Interface\Icons"`) are warnings: the game loads the file, so CheckThat loads it with the same string the game makes (the backslash dropped) and prints `warning: <file>:<line>: Lua 5.1 reads \M as the letter M ...`. Write `\\` where you meant a backslash. CheckThat loads `.lua` files and follows `.xml` `<Script>` and `<Include>` entries in order (skipping comments); XML frame templates and inline `<Script>` bodies do not execute.
+- **Script budget, hidden globals, Lua 5.1 scan, and TOC loading.** Event handlers and timer callbacks run under an instruction budget (1 per instruction, 20 per call, failing above 100,000,000 with `"script ran too long"`). `call:` steps, the load step, and slash handlers have no script budget. While addon code runs, `io`, `os`, `jit`, `ffi`, `require`, `package`, `loadfile`, and `dofile` are `nil`, and from level 5 so is `debug` (neither client's census has it). Before loading, CheckThat scans every file the TOC loads (including XML and libraries) for LuaJIT-only syntax that WoW's Lua 5.1 rejects (`goto`, `::label::`, `LL`/`ULL`/`i` suffixes, hex floats, binary literals, numeric underscores, nested `[[ ]]`), which fails the load step. String escapes that Lua 5.1 reads as the plain letter (`\x`, `\z`, `\u{}`, and unknown ones such as `"Interface\Icons"`) are warnings: the game loads the file, so CheckThat loads it with the same string the game makes (the backslash dropped) and prints `warning: <file>:<line>: Lua 5.1 reads \M as the letter M ...`. Write `\\` where you meant a backslash. CheckThat loads `.lua` files and follows `.xml` `<Script>` and `<Include>` entries in order (skipping comments). From level 8 it also builds the XML's frames and templates and runs inline `<Script>` bodies and handlers; below level 8 they do not execute.
 - **How a `hooks:` file fails.** A missing file, a file that fails to load or raises when run, a file that does not return a table of functions, a `hook:` step whose name is missing from that table, or a `hook:` step without `offline.hooks` all fail the load step before any addon file runs. The hooks file executes only after the other load checks pass.
 - **Nil-read report and `--build`.** CheckThat lists every global read as `nil` by your addon's own files (excluding `Libs/`, `Libraries/`, and your `hooks:` file). This report is advisory and never fails a run. When local census manifests (`tests/manifests/*.json`) match the interface, `ct offline` splits nil reads into present in that build's census, set by addon code, and absent from it. When several builds share an interface, names stay unclassified until you pass `--build <build>` (run with `--client era` or `--client forever` rather than `--client both`, because `--build` names one build).
 
@@ -177,7 +181,7 @@ It runs your ct tests and prints one `/ctp record <call>` line per call that CTP
 
 ## Older offline levels
 
-New plans always use `level: 7`. Older plans keep their declared `offline.level` so stricter fake-client checks do not break existing tests:
+New plans always use `level: 8`. Older plans keep their declared `offline.level` so stricter fake-client checks do not break existing tests:
 
 | Level | What it adds |
 | --- | --- |
@@ -187,4 +191,5 @@ New plans always use `level: 7`. Older plans keep their declared `offline.level`
 | 4 | Client event lists with payload validation, plus virtual clock and `wait` steps (`C_Timer`). |
 | 5 | Client API and widget surfaces, `tocs` (`--client`), `recordings`, `tooltip` steps and hook paths, Lua `hooks`, script-time budget, and broad API mocking. |
 | 6 | Persistent taint tracking for replaced or mocked game globals. |
-| 7 (current) | Frames, events, combat, addon metadata, and clocks that answer as the game's do, Blizzard's Lua helpers, and measured game data (values, strings, enums, tables beyond `C_`, named frames). Dialogs (`StaticPopup_Show`), chat output, slash commands, message filters, attributes and state drivers, tooltip text regions, async item data (`uncachedItems`), and character switching (`character`, `perCharacter`). |
+| 7 | Frames, events, combat, addon metadata, and clocks that answer as the game's do, Blizzard's Lua helpers, and measured game data (values, strings, enums, tables beyond `C_`, named frames). Dialogs (`StaticPopup_Show`), chat output, slash commands, message filters, attributes and state drivers, tooltip text regions, async item data (`uncachedItems`), and character switching (`character`, `perCharacter`). |
+| 8 (current) | Dependencies from sibling folders, TOC conditions and variables, XML frames and Blizzard's templates, typed widget methods and one metatable per widget type, and default answers for the character, the place, settings, addons, addon messages, encoding and Blizzard's Lua helpers. |

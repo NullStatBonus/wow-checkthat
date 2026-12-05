@@ -1,0 +1,202 @@
+-- Offline level 8: typed widget methods (#367), dependencies and TOC conditions (#368), default answers (#370), Blizzard's
+-- Lua helpers (#371) and frames from templates and XML (#374). Each test runs a hook at level 8 and, where an answer changed, at
+-- level 7 to show the old answer stays.
+local ns, test, T, finish, H = dofile("tests/harness.lua")()
+local Runner = dofile("tools/entry_runner.lua")
+
+local FX = "tests/fixtures/Level8/"
+local ERA, FOREVER = "tests/fixtures/MockAddon/Hook.toc", "tests/fixtures/MockAddon/MockAddon_Camelot.toc"
+local function at(level, fn, toc, spec)
+    local s = { toc = toc or ERA, level = level, steps = { { hook = "t" } } }
+    for k, v in pairs(spec or {}) do s[k] = v end
+    local r = Runner.run(s, { hooks = { t = fn } })
+    return r, r.steps[#r.steps]
+end
+local function ok(level, fn, toc, spec)
+    local r, s = at(level, fn, toc, spec)
+    T.ok(s and s.ok, tostring(s and s.detail))
+    return s.detail, r
+end
+
+test("the runner knows level 8", function() T.eq(Runner.LEVEL, 8) end)
+
+-- #367
+test("level 8: an undocumented getter answers its documented type, and level 7 keeps the stub frame", function()
+    local function f()
+        local fr = CreateFrame("Frame")
+        local fs = fr:CreateFontString()
+        return type(fr:GetFrameLevel()), type(fr:GetEffectiveScale()), type(fs:GetLineHeight()), type(fr:IsMouseOver()), fr:GetObjectType()
+    end
+    T.eq(ok(8, f), "returned [number, number, number, boolean, Frame]")
+    T.ok(ok(7, f):find("^returned %[table, "), "level 7: the stub frame")
+end)
+
+test("level 8: a setter that reports success answers true, and a method with no returns answers nothing", function()
+    T.eq(ok(8, function() local t = CreateFrame("Frame"):CreateTexture(); return t:SetTexture("x"), select("#", t:SetSize(1, 2)) end),
+        "returned [true, 0]")
+end)
+
+test("level 8: getmetatable(frame).__index is the type's method table, shared by every frame of the type", function()
+    T.eq(ok(8, function()
+        local a, b = CreateFrame("Frame"), CreateFrame("Frame")
+        local idx = getmetatable(a).__index
+        local h = function() end
+        idx.SetScript(b, "OnShow", h)
+        idx.CTHello = function(self) return "hi" end
+        return type(idx), getmetatable(a) == getmetatable(b), b:GetScript("OnShow") == h, b:CTHello()
+    end), "returned [table, true, true, hi]")
+    T.eq(ok(7, function() return type(getmetatable(CreateFrame("Frame")).__index) end), "returned [function]")
+end)
+
+test("level 8: a key that is no method of the widget reads nil, and GetChildren gives the frames made with it as parent", function()
+    T.eq(ok(8, function()
+        local p = CreateFrame("Frame")
+        local c1, c2 = CreateFrame("Button", nil, p), CreateFrame("Frame", nil, p)
+        p:CreateTexture()
+        return p.notAMethod, select("#", p:GetChildren()), (p:GetChildren()) == c1, select("#", p:GetRegions())
+    end), "returned [nil, 2, true, 1]")
+end)
+
+test("level 8: a protected frame anchors to a frame out of combat, and level 7 still raises", function()
+    local function f()
+        local b = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+        b:SetPoint("CENTER", CreateFrame("Frame"), "CENTER")
+        return true
+    end
+    T.eq(ok(8, f), "returned [true]")
+    local _, s = at(7, f)
+    T.ok(not s.ok and s.detail:find("Cannot anchor protected frames to regions", 1, true), s.detail)
+end)
+
+-- #368
+test("level 8: a dependency loads first from its sibling folder, with its ADDON_LOADED, and is loaded only after it", function()
+    local d = ok(8, function(ctx)
+        local n = ctx.ns
+        return n.parent ~= nil, n.parent.loadedDuring, n.parentLoaded, n.parent.events, n.shared, n.game, n.only, n.german
+    end, FX .. "L8Child/L8Child_Vanilla.toc")
+    T.eq(d, "returned [true, false, true, L8Parent;L8Child;, true, Vanilla, vanilla, nil]", "loaded is the second value of IsAddOnLoaded")
+    T.eq(ok(8, function(ctx) return ctx.ns.game, ctx.ns.only end, FX .. "L8Child/L8Child_Camelot.toc"), "returned [Camelot, camelot]")
+end)
+
+test("level 8: a file the TOC lists and the disk lacks is skipped with a warning", function()
+    local _, r = ok(8, function() return true end, FX .. "L8Child/L8Child_Vanilla.toc")
+    local found
+    for _, w in ipairs(r.warnings) do if w:find("Missing.lua, which does not exist: the game skips it", 1, true) then found = true end end
+    T.ok(found, table.concat(r.warnings, " | "))
+end)
+
+test("level 8: a required dependency that is not installed fails the load; level 7 loads the addon alone", function()
+    local r = at(8, function() return true end, FX .. "L8NeedsMissing/L8NeedsMissing_Vanilla.toc")
+    T.eq(r.ok, false)
+    T.ok(r.steps[1].detail:find("needs the addon L8NotInstalled", 1, true), r.steps[1].detail)
+    local r7 = at(7, function() return true end, FX .. "L8NeedsMissing/L8NeedsMissing_Vanilla.toc")
+    T.eq(r7.ok, true)
+end)
+
+test("level 7 keeps refusing a TOC path into a sibling folder", function()
+    local r = at(7, function() return true end, FX .. "L8Child/L8Child_Vanilla.toc")
+    T.ok(r.steps[1].detail:find("leaves the addon folder", 1, true), r.steps[1].detail)
+end)
+
+test("H.tocLine reads variables and load conditions for each client", function()
+    T.eq(H.tocLine("a/[Family]/[Game]/[TextLocale].lua", "forever"), "a/Mainline/Camelot/enUS.lua")
+    T.eq(H.tocLine("x.lua [AllowLoadGameType standard, camelot]", "era"), nil)
+    T.eq(H.tocLine("x.lua [AllowLoadGameType futuregame]", "era"), "x.lua ", "only unknown types: the line stays (wiki)")
+    T.eq(H.tocLine("x.lua [ExcludeLoadGameType vanilla]", "era"), nil)
+    T.eq(H.tocLine("x.lua [AllowLoad Glue]", "era"), nil)
+    T.eq(H.tocLine("[name].lua", "era"), "[name].lua", "a bracket that is no directive stays")
+end)
+
+-- #370
+test("level 8: the character, the place and the group have default answers, and level 7 answers nothing", function()
+    local function f()
+        return UnitGUID("player"), UnitExists("player"), UnitExists("target"), UnitLevel("player"), IsInGroup(), GetNumGroupMembers(),
+            (IsInInstance()), C_Map.GetBestMapForUnit("player"), C_Map.GetMapInfo(1453).name, (GetPhysicalScreenSize())
+    end
+    T.eq(ok(8, f, FOREVER), "returned [Player-0000-00000001, true, false, 60, false, 0, false, 1453, Stormwind City, 1920]")
+    T.eq(ok(7, function() return select("#", UnitGUID("player")) end, FOREVER), "returned [0]")
+end)
+
+test("level 8: CVars answer their defaults, SetCVar keeps a value and fires CVAR_UPDATE", function()
+    T.eq(ok(8, function(ctx)
+        local seen
+        local f = CreateFrame("Frame"); f:RegisterEvent("CVAR_UPDATE"); f:SetScript("OnEvent", function(_, _, name) seen = name end)
+        local before = GetCVar("minimapZoom")
+        SetCVar("minimapZoom", 3)
+        return before, GetCVar("MINIMAPZOOM"), GetCVarBool("minimapZoom"), seen
+    end, FOREVER), "returned [0, 3, true, minimapZoom]")
+end)
+
+test("level 8: a mock wins over a default", function()
+    T.eq(ok(8, function() return UnitLevel("player") end, FOREVER, { mocks = { UnitLevel = { returns = { 12 } } } }), "returned [12]")
+end)
+
+test("level 8: the installed addons, addon messages and events have answers", function()
+    T.eq(ok(8, function(ctx)
+        local reg = C_ChatInfo.RegisterAddonMessagePrefix("CTL8")
+        C_ChatInfo.SendAddonMessage("CTL8", "hello", "PARTY")
+        local sent = ctx.addonSent()
+        return C_AddOns.GetNumAddOns() >= 1, (C_AddOns.GetAddOnInfo(1)), reg, C_ChatInfo.IsAddonMessagePrefixRegistered("CTL8"),
+            #sent, sent[1].message, C_EventUtils.IsEventValid("BAG_UPDATE"), C_EventUtils.IsEventValid("NOT_AN_EVENT"), issecretvalue(1)
+    end, FOREVER), "returned [true, MockAddon, 0, true, 1, hello, true, false, false]")
+end)
+
+test("level 8: the Settings API keeps a setting in its table and runs the change callback (#361)", function()
+    T.eq(ok(8, function()
+        local db, changed = {}, nil
+        local cat = Settings.RegisterVerticalLayoutCategory("CT")
+        local s = Settings.RegisterAddOnSetting(cat, "CT_ON", "on", db, "boolean", "On", true)
+        s:SetValueChangedCallback(function(_, v) changed = v end)
+        local before = s:GetValue()
+        s:SetValue(false)
+        Settings.CreateCheckbox(cat, s, "tip"):AddShownPredicate(function() end)
+        Settings.RegisterAddOnCategory(cat)
+        return before, db.on, changed, cat:GetName()
+    end, FOREVER), "returned [true, false, false, CT]")
+end)
+
+test("level 8: C_EncodingUtil round-trips Base64, Deflate and CBOR", function()
+    T.eq(ok(8, function()
+        local E = C_EncodingUtil
+        local packed = E.EncodeBase64(E.CompressString(E.SerializeCBOR({ 1, "two", { three = 3 } })))
+        local back = E.DeserializeCBOR(E.DecompressString(E.DecodeBase64(packed)))
+        return back[1], back[2], back[3].three
+    end, FOREVER), "returned [1, two, 3]")
+end)
+
+-- #371
+test("level 8: Blizzard's Lua helpers work through the client", function()
+    T.eq(ok(8, function()
+        local reg = CreateFromMixins(CallbackRegistryMixin)
+        reg:OnLoad(); reg:GenerateCallbackEvents({ "Ping" })
+        local got
+        reg:RegisterCallback("Ping", function(_, v) got = v end, {})
+        reg:TriggerEvent("Ping", 5)
+        local pool = CreateFramePool("Frame")
+        local fr = pool:Acquire()
+        local v = CreateVector2D(3, 4)
+        local font = CreateFont("CTL8Font")
+        return got, pool:GetNumActive(), type(fr), v:GetLength(), CTL8Font == font, #GetKeysArray({ a = 1, b = 2 })
+    end, FOREVER), "returned [5, 1, table, 5, true, 2]")
+end)
+
+-- #374
+test("level 8: an addon's XML frames, templates, inline handlers and Script load in order", function()
+    local d = ok(8, function()
+        local f = L8XmlFrame
+        f.scripts.OnEvent(f, "BAG_UPDATE")
+        return f.kind, f.size, f.loadedBy, L8XmlLoads, f:Hello(), f.Title ~= nil, #f.Regions, L8XmlFrameClose == f.Close, L8XmlLastEvent,
+            L8XmlInlineScript
+    end, FX .. "L8Xml/L8Xml_Vanilla.toc")
+    T.eq(d, "returned [from template, 7, mixin, 1, hello from L8XmlFrame, true, 1, true, BAG_UPDATE, true]")
+end)
+
+test("level 8: a Blizzard template gives its children and mixin values", function()
+    T.eq(ok(8, function()
+        local s = L8XmlSearch
+        local bar = CreateFrame("EventFrame", nil, UIParent, "MinimalScrollBar")
+        return s.Instructions ~= nil, type(bar.Event), bar.Event and bar.Event.OnScroll
+    end, FX .. "L8Xml/L8Xml_Camelot.toc"), "returned [true, table, OnScroll]")
+end)
+
+finish()

@@ -1,0 +1,28 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <!-- Fixture (#374): a virtual template, a frame made from it, inline handlers and children by parentKey. -->
+    <Frame name="L8XmlTemplate" virtual="true" mixin="L8XmlMixin">
+        <KeyValues>
+            <KeyValue key="kind" value="from template" type="string"/>
+            <KeyValue key="size" value="7" type="number"/>
+        </KeyValues>
+        <Layers>
+            <Layer level="ARTWORK">
+                <FontString parentKey="Title" inherits="GameFontNormal" text="Hi"/>
+                <Texture parentKey="Icon" parentArray="Regions"/>
+            </Layer>
+        </Layers>
+        <Frames>
+            <Button name="$parentClose" parentKey="Close" inherits="UIPanelCloseButton"/>
+        </Frames>
+        <Scripts>
+            <OnLoad method="OnLoad"/>
+        </Scripts>
+    </Frame>
+    <Frame name="L8XmlFrame" inherits="L8XmlTemplate" parent="UIParent">
+        <Scripts>
+            <OnEvent>L8XmlLastEvent = event</OnEvent>
+        </Scripts>
+    </Frame>
+    <EditBox name="L8XmlSearch" inherits="SearchBoxTemplate"/>
+    <Script>L8XmlInlineScript = (L8XmlFrame ~= nil)</Script>
+</Ui>

@@ -856,7 +856,7 @@ class AddonTests(unittest.TestCase):
         return {k: (os.path.basename(v["toc"]), v["interface"], v["addon"]) for k, v in ct.addon_tocs(a).items()}
 
     def test_ct_test_prints_escape_warnings_and_what_answered_nothing(self):
-        d = self.folder({"Extra.lua": 'local _, ns = ...\nns.p = "a\\Mb"\nns.z = GetCVar("minimapZoom")\n',
+        d = self.folder({"Extra.lua": 'local _, ns = ...\nns.p = "a\\Mb"\nns.z = C_Spell.GetSpellName(133)\n',
                          "tests/test_extra.lua": 'local ct = ...\nct.test("p", function(ctx) ctx.eq(ctx.ns.p, "aMb", "p") end)\n'})
         for toc in glob.glob(os.path.join(d, "*.toc")):
             with open(toc, "a") as f: f.write("Extra.lua\n")
@@ -864,11 +864,21 @@ class AddonTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("warning: ", out)
         self.assertIn("Lua 5.1 reads \\M", out)
-        self.assertIn('first: GetCVar("minimapZoom")', out)
+        self.assertIn('first: C_Spell.GetSpellName(133)', out)
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            self.assertEqual(ct.main(["recordings", "--suggest", d, "--client", "era"]), 0)
-        self.assertIn('/ctp record GetCVar("minimapZoom")', buf.getvalue())
+            self.assertEqual(ct.main(["recordings", "--suggest", d, "--client", "forever"]), 0)
+        self.assertIn('/ctp record C_Spell.GetSpellName(133)', buf.getvalue())
+
+    def test_a_test_can_keep_level_7(self):
+        d = self.folder({"tests/test_level.lua": 'local ct = ...\n'
+                         'ct.test("seven", { level = 7 }, function(ctx) ctx.eq(ctx.level, 7, "level"); ctx.eq(type(getmetatable(CreateFrame("Frame")).__index), "function", "level 7 frames") end)\n'
+                         'ct.test("newest", function(ctx) ctx.eq(ctx.level, 8, "level") end)\n',
+                         "tests/test_level_bad.lua": 'local ct = ...\nct.test("bad", { level = 9 }, function() end)\n'})
+        code, out, _ = self.run_test(d, "--client", "era")
+        self.assertIn("ok    era      tests/test_level.lua  seven", out)
+        self.assertIn("ok    era      tests/test_level.lua  newest", out)
+        self.assertIn("level is a whole number from 7 to 8", out)
 
     def test_the_toc_for_each_client_comes_from_its_interface_and_a_suffix_wins(self):
         self.assertEqual(self.tocs({"MyAddon.toc": "## Interface: 11507, 16001", "MyAddon_Camelot.toc": "## Interface: 16001", "Other.txt": "## Interface: 11507"}),
@@ -1036,7 +1046,7 @@ class AddonTests(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  forever  tests/test_a_raises.lua: the test file raised", out); self.assertIn("setup broke", out)
         self.assertIn("tests/test_b_empty.lua: the test file registers no test (ct.test)", out)
-        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character or perCharacter)", out)
+        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter or level)", out)
         self.assertIn('checkThat is "early", "late", "missing" or { api = n }, got sometimes', out)
         self.assertIn("test: 10 passed, 4 failed", out, "the other files still ran")
 
