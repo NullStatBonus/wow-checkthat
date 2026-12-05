@@ -669,4 +669,22 @@ test("level 9: the runner's own work while a load-on-demand addon loads is not c
     T.eq(H.budgetPaused, false)
 end)
 
+-- === census frames of measured kind (fix/l9-410) === #410
+test("fix/l9-410 level 9: a census tooltip has the tooltip model and a census frame has its widget type", function()
+    local f = function()
+        return type(ItemRefTooltip:NumLines()), ItemRefTooltip:GetObjectType(), type(PlayerFrame.healthBar), type(PlayerFrame._textOverlay),
+            type(PlayerFrame.SetAlpha), type(PlayerFrame.UpdateSomething)
+    end
+    T.eq(ok(9, f, FOREVER), "returned [number, GameTooltip, nil, nil, function, function]")
+    T.ok(ok(8, function() return type(PlayerFrame.healthBar) end, FOREVER):find("function", 1, true), "level 8 keeps the stub")
+end)
+
+test("fix/l9-410 level 9: a frame of unknown kind answers a function for a method-shaped key only", function()
+    T.eq(ok(9, function()
+        local f = CreateFrame("ItemButton")
+        return type(f.count), type(f._x), type(f:GetFoo()), type(f.UpdateFoo), type(f.Border)
+    end, FOREVER), "returned [nil, nil, table, function, table]")
+end)
+-- === end of census frames of measured kind ===
+
 finish()
