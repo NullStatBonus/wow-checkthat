@@ -65,7 +65,7 @@ CheckThat needs no other addon. These optional addons improve it when installed,
 - `CT_UI_SOURCE_ERA` for the Classic Era fake client.
 - `CT_UI_SOURCE_FOREVER` for the Forever fake client.
 
-At offline level 9 the fake client runs Blizzard's own utility Lua from that folder in place of stubs and hand ports. Nothing is copied into CheckThat, and `ct doctor` lists each folder it finds. See [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
+At offline level 9, the fake client runs Blizzard's utility Lua from that folder in place of stubs and hand ports. Nothing is copied into CheckThat. Run `ct doctor` to list each folder it finds. See [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
 
 ## Stable commands
 
@@ -95,4 +95,4 @@ From 1.0 these `tools/ct.py` commands keep their arguments and output: a change 
 - `recordings`
 - `test`
 
-`census` and `shapes` are maintainer tools. Their help starts with "maintainer tool, output may change". The census manifests and the recordings have their own `format`. `from-md` writes a plan and `sv2json` prints saved variables as they are, so their output follows the plan format and the game's data. `decode` prints the plan or run as it is, and those carry `ct` and `formatRev` ([Results format](results-format.md)). The evidence folder's bookkeeping file `refused.json` is not a promise. `sv2json` and the reader inside `collect` give the same JSON: a table is an array only when its surviving keys are exactly 1 to N, a string key beats a number key with the same text (`["1"]` over `[1]`), and a bytecode file does not load.
+`census`, `shapes` and `values` are maintainer tools. Their help starts with "maintainer tool, output may change". The census manifests and the recordings have their own `format`. `from-md` writes a plan and `sv2json` prints saved variables as they are, so their output follows the plan format and the game's data. `decode` prints the plan or run as it is, and those carry `ct` and `formatRev` ([Results format](results-format.md)). The evidence folder's bookkeeping file `refused.json` is not a promise. `sv2json` and the reader inside `collect` give the same JSON: a table is an array only when its surviving keys are exactly 1 to N, a string key beats a number key with the same text (`["1"]` over `[1]`), and a bytecode file does not load.

@@ -40,7 +40,7 @@ offline:
 
 Always declare `level: 9` on new offline blocks. At `level: 9`, an offline block can use everything level 8 gives (below), and:
 
-- **Level 9 answers.** A documented game function that nothing models answers a typed default (a number 0, a boolean false, an empty string, or nil for a nilable value or a table), and the answered-nothing report marks such a call `(typed default)`: the step ran on a chosen value, so mock or record the call when a step depends on its answer. An idle character has bags (the 16-slot backpack) and no skill lines. A timer made inside a timer callback runs in the next frame, also with 0 seconds. An addon's virtual `<Font>` becomes a named font object. The census's child keys and the deeper keys of its frames are frames, about 1,300 more of Blizzard's templates are built, and `WorldMapFrame` has data providers and pins. Curve objects (`C_CurveUtil`), `ScrollBox` tree views, `BackdropTemplateMixin`, `MenuUtil`, `AnchorUtil`, the `Spell` mixin, `GameTooltip:IsOwned`, a `ScrollingMessageFrame`'s font methods and any TOC field from `GetAddOnMetadata` (the key in any case) work. More Blizzard Lua helpers (such as `UIDropDownMenu`, `FauxScrollFrame` and `AuraUtil`) and more idle-character answers (such as cooldowns, experience, spellbook tabs and key bindings) are added at this level too. A run warns about a template no data knows. Docs: [contracts.md](contracts.md#fake-client-at-offline-level-9-2026-12-05).
+- **Level 9 answers.** Unmodeled documented game functions return typed defaults (`0`, `false`, `""`, or `nil`). The answered-nothing report marks each call `(typed default)`: mock or record the call when a step depends on its answer. Level 9 also adds character and `C_*` state models (`ctx.character`, `ctx.state`), a 16-slot backpack with no skill lines, next-frame nested timers, virtual `<Font>` objects, census child frames, about 1,300 more Blizzard templates (with warnings for unknown templates), `WorldMapFrame` data providers and pins, `C_CurveUtil`, `ScrollBox` tree views, `BackdropTemplateMixin`, `MenuUtil`, `AnchorUtil`, `SpellMixin`, `GameTooltip:IsOwned`, `ScrollingMessageFrame` font methods, case-insensitive `GetAddOnMetadata`, and additional Blizzard helpers. See [contracts.md](contracts.md#fake-client-at-offline-level-9-2026-12-05).
 
 At `level: 8` an offline block can use:
 
@@ -187,17 +187,17 @@ It runs your ct tests and prints one `/ctp record <call>` line per call that CTP
 
 ## Run Blizzard's own UI Lua (optional)
 
-At level 9 the fake client can run Blizzard's own utility Lua (math, table, colour, aura, item and pool helpers) in place of a stub or a hand-written port. Point it at a local copy of the UI source for each client. Each variable names a folder that holds `Interface/AddOns/Blizzard_*`: a source checkout for that client's branch, or the client's own exported interface files. Put them in `.ct.env` ([Local paths](harvesting.md#local-paths)):
+At level 9, the fake client can run Blizzard's utility Lua (math, table, color, aura, item, and pool helpers) in place of stubs or hand-written ports. Point it at a local copy of the UI source for each client. Each variable names a folder holding `Interface/AddOns/Blizzard_*`: a source checkout for that client's branch, or the client's exported interface files. Add them to `.ct.env` ([Local paths](harvesting.md#local-paths)):
 
 ```
 CT_UI_SOURCE_ERA=/path/to/classic-era-ui-source
 CT_UI_SOURCE_FOREVER=/path/to/forever-ui-source
 ```
 
-- **Nothing is shipped.** CheckThat does not include or copy the source. Without the variables the fake client answers as before, and `make test` ignores them.
-- **What runs.** The utility addons (`Blizzard_SharedXMLBase`, `Blizzard_SharedXML`, `Blizzard_FrameXMLBase`, `Blizzard_FrameXMLUtil`, `Blizzard_Colors` and a few more) run in a sandbox that reads through to the fake client. No panel is built. A frame a file makes while it loads is the fake client's own. A file that fails on something the fake client lacks is skipped, and its names keep the older answer. The widget files (scroll bars, scroll boxes, help tips, tooltips) install too: the fake client reads the source's intrinsic frame types (`EventFrame`, `EventButton`) and fires a child's OnLoad before its parent's, so their mixins find the frames they expect.
-- **What it replaces.** A name the census lists whose answer is still a stub, or a hand-written port, takes Blizzard's definition. A table keeps its identity and takes the real members the census names. `ct coverage` and `tools/coverage.py` count them as modeled ("Blizzard UI Lua").
-- **Check it.** `ct doctor` lists each variable it finds. `python3 tools/coverage.py` reads the same variables (and `.ct.env`) and shows the change in the report.
+- **Nothing is shipped.** CheckThat never copies or ships Blizzard source files. Without these variables, the fake client runs as before, and `make test` ignores them.
+- **What runs.** Utility addons (`Blizzard_SharedXMLBase`, `Blizzard_SharedXML`, `Blizzard_FrameXMLBase`, `Blizzard_FrameXMLUtil`, `Blizzard_Colors`, and others) run in a sandbox backed by the fake client. No panel is built. Files that fail on missing engine behavior are skipped, keeping the older answer. Widget files (scroll bars, scroll boxes, help tips, tooltips) install too: the fake client reads source intrinsic types (`EventFrame`, `EventButton`) and runs child `OnLoad` handlers before parent `OnLoad` handlers.
+- **What it replaces.** Blizzard definitions replace census stubs and hand-written ports. Census tables keep their identity and gain real members. `tools/coverage.py` counts installed names as modeled (`"Blizzard UI Lua"`).
+- **Check it.** `ct doctor` lists each configured folder. `python3 tools/coverage.py` reads the same variables and reports the coverage change.
 
 ## Older offline levels
 

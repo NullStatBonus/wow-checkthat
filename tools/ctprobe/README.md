@@ -36,7 +36,7 @@ Install by copying the `CTProbe` folder into the game's `Interface/AddOns` folde
 
 One session per client, Era and Forever. Install `CTProbe` and `!CTEarly` (both folders), with CheckThat and no other addon.
 
-1. Log in. Chat shows `measure: v13 automatic readings done` and the `!CTEarly` line. Readings that wait for an action (combat, Shift, chat order, tooltip) are kept once complete, so a relog does not lose them.
+1. Log in. Chat shows `measure: v18 automatic readings done` (the number is the CTProbe version) and the `!CTEarly` line. Readings that wait for an action (combat, Shift, chat order, tooltip) are kept once complete, so a relog does not lose them.
 2. Type `/ctp item 13262`, wait 6 seconds.
 3. Type `/ctp item 17782 request`, wait 8 seconds.
 4. Type `/ctp item 18563 continue`, wait 6 seconds.
@@ -56,9 +56,9 @@ The three items (Corrupted Ashbringer, Talisman of Binding Shard, Bindings of th
 
 `tests/test_ctprobe.lua` runs every command in the fake client, so the probe itself is tested; it does not test what the game answers. `../wow-ctprobe/CTProbe` is an installed copy: copy the folder again after a change.
 
-## One command for everything (v17)
+## One command for everything (v18)
 
-One session per client, standing still in a city, out of combat, with only CTProbe loaded: type `/ctp collect`. It runs the measure status, the harvests, `/ctp shapes`, `/ctp values` and `/ctp measure widgets` in order, in parts. After each part it prints x: type `/reload`, wait for the login, then `/ctp collect` again. Forever has at most 10 parts and Era 5. The last part ends with `collect: done; /reload to save`. If the game crashes, only the part that was running is lost; `/ctp collect status` shows where it stands. Then `/reload`, log out and run `ct recordings --src <that CTProbe.lua>`, `ct shapes --src ...` and `ct values --src ...`. To make the atlas list again from Blizzard's UI source: `python3 tools/ctprobe/gen_atlas_names.py <wow-ui-source folders>`.
+Run one session per client while standing still in a city, out of combat, with only CTProbe loaded. Type `/ctp collect`. It runs measure status, harvests, `/ctp shapes`, `/ctp values`, and `/ctp measure widgets` in bounded parts. After each part it prints `collect: part N of M saved in memory; type /reload, then /ctp collect (K parts left)`: type `/reload`, wait for login, and run `/ctp collect` again. Forever runs at most 10 parts and Era at most 5. The last part prints `collect: done; /reload to save`. If the client crashes, only the active part is lost; `/ctp collect status` shows saved progress. After the final `/reload`, log out and run `ct recordings --src <CTProbe.lua>`, `ct shapes --src <CTProbe.lua>`, and `ct values --src <CTProbe.lua>`. To rebuild the atlas list from Blizzard's UI source, run `python3 tools/ctprobe/gen_atlas_names.py <wow-ui-source folders>`.
 
 The v17 values also read exact returns for `C_GameRules` (every `Enum.GameRule` value), the specialization calls (each class id, spec index and spec group), `C_Map.GetAreaInfo`, `GetMapGroupID`, `GetMapGroupMembersInfo` (ids of the harvested maps), the daily reset beside the server time, `C_ChatInfo.GetChannelShortcutForChannelID` (ids of the default channels only; no channel name is saved), `C_Minimap.GetViewRadius` at each zoom (your zoom is put back) and `SecondsFormatterMixin.Format` for 0, 5, 59, 60, 93, 3600, 3700 and 90000 seconds in each abbreviation mode, with and without a maximum interval.
 
@@ -84,4 +84,19 @@ Nothing personal is read: map names, types, parents, instances and world rectang
 
 ## Versions
 
-v18 makes `/ctp collect` work in parts (a bounded batch, then `/reload` and `/ctp collect`), packs harvested rows into strings and slows the Forever item requests. v17 adds `/ctp collect`, `/ctp harvest atlases|traits|itemclasses|spellflags`, `/ctp measure widgets`, more item fields and more exact return values. v2 measured the combat state driver, anchoring protected frames and taint from a replaced global (issue 98). v3 adds the measurements the offline fake client still lacks. v4 adds armed window capture. v5 records two of each window (a gear vendor, a class trainer), money and item info beside them, and auction links (#240). v7 lets the last update of an opening win, skips trainer header rows, records the trainer's kind and filter, waits for complete auction rows, clears old window rows at arm, and adds `/ctp record status`. v8 keeps table returns three levels deep, stores table arguments, and records Forever's auction house (`browse`, `itemsearch`, `commodity`) (#234). v9 adds `/ctp record <call>` (#214). v10 adds `/ctp measure`, `/ctp item`, `/ctp tooltip scan` and the automatic readings of the level 7 guesses (#298), and `!CTEarly` (#286), which embeds LibStub and AceAddon-3.0 to time both load orders in one login. v11 keeps the completed combat, Shift, chat order and tooltip readings across a relog; the #298 sessions ran it. v12 records a `CHAT_MSG_` event that `ChatFrame1` does not get as `false` in `measure.chat.registered`: v11 wrote `"error"` for it, as for a call that failed. v14 reads `C_AddOns.GetAddOnMetadata` for each TOC field of CheckThat (`measure.addons.checkThat`: Title, Notes, Author, Version, Interface, SavedVariables, OptionalDeps, Category, Group, IconTexture, `X-` fields and a field that does not exist) and `ChatFrame1:GetObjectType()` with its `SetFont` (`measure.chatFrame`) (#393). v14 also records in `measure` whether an `After(0)` made inside an `After(0)` callback or an `OnUpdate` handler runs in the same frame (`timers`, #388), the exact `debugstack(1, 5, 5)` and `debugstack(1, 1, 0)` text from a nested call (`debugstack`, #389), and what `<Font name="CTProbeVirtualFont" inherits="GameFontNormal" virtual="true"/>` in `CTProbeFont.xml` makes (`virtualFont`, #390). v16 adds `/ctp values` (feat/ctprobe-values). v13 adds `/ctp harvest maps` and `/ctp harvest spells <first> <last>` (#373).
+- **v2:** measured the combat state driver, anchoring protected frames, and taint from a replaced global (#98).
+- **v3:** added lifecycle order, tooltip hooks, `hooksecurefunc` taint, script time, and fixtures.
+- **v4:** added armed window capture.
+- **v5:** recorded two of each window (gear vendor, class trainer), money and item info beside them, and auction links (#240).
+- **v7:** kept the last update per opening, skipped trainer headers, recorded trainer kind and filter, waited for complete auction rows, cleared old rows on arm, and added `/ctp record status`.
+- **v8:** kept table returns three levels deep, stored table arguments, and recorded Forever's auction house (`browse`, `itemsearch`, `commodity`) (#234).
+- **v9:** added `/ctp record <call>` (#214).
+- **v10:** added `/ctp measure`, `/ctp item`, `/ctp tooltip scan`, automatic level 7 readings (#298), and `!CTEarly` (#286).
+- **v11:** kept completed combat, Shift, chat order, and tooltip readings across relogs.
+- **v12:** recorded unregistered `CHAT_MSG_` events as `false` in `measure.chat.registered` instead of `"error"`.
+- **v13:** added `/ctp harvest maps` and `/ctp harvest spells <first> <last>` (#373).
+- **v14:** added `measure.addons.checkThat`, `measure.chatFrame` (#393), `measure.timers` (#388), `measure.debugstack` (#389), `measure.virtualFont` (#390), and `measure.gameTypes` (#406).
+- **v15:** added `/ctp shapes` and `/ctp harvest items <first> <last>`.
+- **v16:** added `/ctp values`.
+- **v17:** added `/ctp collect`, `/ctp harvest atlases|traits|itemclasses|spellflags`, `/ctp measure widgets`, extended item fields, and exact return values.
+- **v18:** partitioned `/ctp collect` into bounded batches with `/reload` prompts, packed harvested rows into JSON strings, and paced Forever item requests.

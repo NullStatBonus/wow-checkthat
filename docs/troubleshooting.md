@@ -176,12 +176,12 @@ Level 8 also changes:
 - Your XML frames are made, and their `OnLoad` runs.
 
 Level 9 also changes:
-- A documented game function that answered nothing now answers a typed default (0, false, an empty string or nil by its documented return types). The answered-nothing list marks each such call `(typed default)`. A test that expected `nil` from one of them sees the default.
-- An idle character has a 16-slot backpack and no skill lines.
-- A timer made in a timer callback, also with 0 seconds, runs in the next frame, not in the same one.
-- An addon's virtual `<Font>` is a named font object, the census's child keys are frames, and a run warns about a template no data knows.
+- Documented game functions that previously returned nothing now return typed defaults (`0`, `false`, `""`, or `nil`). The answered-nothing list marks each call `(typed default)`. Tests that expect `nil` now see the default.
+- An idle character starts with a 16-slot backpack and no skill lines.
+- A timer created inside a timer callback (even with 0 seconds) runs on the next frame.
+- An addon's virtual `<Font>` creates a named font object. Census child keys are frames, and unknown templates log a warning.
 
-**Fix:** mock what your addon needs from the game, give `ct.test` the option `{ level = 8 }` (or 7) for a test that needs the older answers, or keep an offline block at its older `level` until you update it ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
+**Fix:** mock what your addon needs from the game, pass `{ level = 8 }` (or `7`) to `ct.test` for tests that expect older answers, or keep an offline block at its older `level` until you update it ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
 
 ## Version-mismatch and stale-plan warnings
 
