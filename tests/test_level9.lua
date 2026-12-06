@@ -1117,9 +1117,9 @@ test("level 9: an undocumented number answers its typed default, level 8 answers
 end)
 
 test("level 9: an undocumented function the wiki lists with no return counts as answered, marked defaulted (feat/l9-undoc)", function()
-    local _, r = ok(9, function() return CloseLoot() end)
+    local _, r = ok(9, function() return AcceptDuel() end)
     local found
-    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "CloseLoot" then found = e end end
+    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "AcceptDuel" then found = e end end
     T.ok(found and found.defaulted, "defaulted entry")
 end)
 
@@ -1145,8 +1145,8 @@ test("level 9: CombatLogGetCurrentEventInfo answers the payload of the last comb
     T.eq(ok(9, f), "returned [0, 1, SPELL_DAMAGE, false, guid]")
 end)
 
-test("level 9: an undocumented nilable value stays nil: the first return of GetUnitSpeed is a number, a link is not (feat/l9-undoc)", function()
-    T.eq(ok(9, function() return GetUnitSpeed("player") end), "returned [0, 0, 0, 0]")
+test("level 9: an undocumented nilable value stays nil: the first return of UnitSelectionColor is a number, a link is not (feat/l9-undoc)", function()
+    T.eq(ok(9, function() return UnitSelectionColor("player") end), "returned [0, 0, 0, 0]")
 end)
 
 test("the undocumented data file reads in the shape the harness expects", function()
@@ -1408,7 +1408,7 @@ test("level 9: an idle character has no new mail, no ready check, no title, no f
 end)
 
 test("level 9: an undocumented action that returns nothing counts as answered (feat/l9-undoc2)", function()
-    for _, name in ipairs({ "SelectActiveQuest", "EJ_SelectTier", "SetChatWindowAlpha" }) do
+    for _, name in ipairs({ "AbandonSkill", "AcceptTrade", "SetChatWindowAlpha" }) do
         local _, r = ok(9, function() return _G[name](1) end)
         local found
         for _, e in ipairs(r.emptyCalls or {}) do if e.name == name then found = e end end
@@ -2950,5 +2950,257 @@ test("level 8: ctx.moveCursor needs level 9", function()
     T.ok(not s.ok and tostring(s.detail):find("needs offline level 9", 1, true), tostring(s.detail))
 end)
 -- === end of feat/l9-widgetstate (second part) ===
+-- === feat/bar-api: API answers that read the state (casting, cursor, stats, quest giver, loot, pvp, bindings, census data) ===
+-- Each test sets the state with ctx.character and reads the answer the function gives; level 8 keeps its old answer where one test shows it.
+test("level 9 bar-api: UnitCastingInfo and UnitChannelInfo answer from the casting state, and the cast events fire", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_STOP")
+        local idle = J(UnitCastingInfo("target"), UnitChannelInfo("target"))
+        ctx.character({ target = { name = "Mage", class = "MAGE", hostile = true },
+            casting = { target = { name = "Fireball", spellID = 133, duration = 3, elapsed = 1, notInterruptible = true, targetName = "Tester", targetClass = "WARRIOR" },
+                player = { name = "Arcane Missiles", spellID = 5143, duration = 5, channel = true } } })
+        local n, _, _, s, e, trade, castID, noInt, id = UnitCastingInfo("target")
+        local cn, _, _, cs, ce, _, cNoInt, cid = UnitChannelInfo("player")
+        local now = math.floor(GetTime() * 1000 + 0.5)
+        local mid = J(n, e - s, now - s, trade, castID ~= nil, noInt, id, UnitChannelInfo("target"), cn, ce - cs, cNoInt, cid, UnitCastingInfo("player"),
+            UnitSpellTargetName("target"), UnitSpellTargetClass("target"))
+        ctx.character({ casting = false })
+        return idle .. "#" .. mid .. "#" .. J(UnitCastingInfo("target"), UnitChannelInfo("player")) .. "#" .. table.concat(got, ",")
+    end, FOREVER), "returned [nil|nil#Fireball|3000|1000|false|true|true|133|nil|Arcane Missiles|5000|false|5143|nil|Tester|WARRIOR#nil|nil#UNIT_SPELLCAST_CHANNEL_START|player|nil|5143,UNIT_SPELLCAST_START|target|Cast-3-0-0-0-133-0000000000|133,UNIT_SPELLCAST_STOP|target|Cast-3-0-0-0-133-0000000000|133]")
+end)
+
+test("level 9 bar-api: an empowered cast answers its stages and hold time", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ casting = { player = { name = "Fire Breath", spellID = 357208, duration = 3.5, channel = true, empower = { stages = { 1, 0.75, 0.75 }, hold = 1 } } } })
+        local _, _, _, _, _, _, _, _, empowered, stages = UnitChannelInfo("player")
+        return J(empowered, stages, GetUnitEmpowerStageDuration("player", 0), GetUnitEmpowerStageDuration("player", 2), GetUnitEmpowerStageDuration("player", 5),
+            GetUnitEmpowerHoldAtMaxTime("player"), GetUnitEmpowerHoldAtMaxTime("target"))
+    end, FOREVER), "returned [true|3|1000|750|0|1000|0]")
+    charError({ casting = { player = {} } }, "casting: player is")
+end)
+
+test("level 9 bar-api: the cursor keeps what is picked up, an action swap goes through the cursor, a bag takes the item", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("CURSOR_CHANGED", "ACTIONBAR_SLOT_CHANGED", "BAG_UPDATE")
+        ctx.character({ known = { 78 }, bags = { [0] = { slots = {} } }, actionbars = { [3] = { type = "item", id = 118 } } })
+        local a = J(CursorHasItem(), GetCursorInfo())
+        PickupSpell(78)
+        local b = J(CursorHasItem(), GetCursorInfo())
+        PlaceAction(3) -- the spell goes in the slot, the item the slot held comes onto the cursor
+        local c = J(GetActionInfo(3), CursorHasItem(), GetCursorInfo())
+        PutItemInBackpack()
+        local d = J(CursorHasItem(), C_Container.GetContainerNumFreeSlots(0), (C_Container.GetContainerItemInfo(0, 1) or {}).itemID)
+        PickupAction(3)
+        ClearCursor()
+        return table.concat({ a, b, c, d, J(GetCursorInfo(), HasAction(3)), table.concat(got, ",") }, "#")
+    end, ERA), "returned [false|nil#false|spell|1|spell|78#spell|true|item|118||cffffffff|Hitem:118:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Item 118]|h|r#false|15|118#nil|false#BAG_UPDATE|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,BAG_UPDATE|0,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,CURSOR_CHANGED]")
+end)
+
+test("level 9 bar-api: unit flags, absorbs, range, interact distance, threat and the GUID registry answer from the unit state", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ player = { guid = nil, role = "TANK" },
+            target = { name = "Defias", level = 12, hostile = true, tapDenied = true, feignDeath = true, absorb = 40, healAbsorb = 5, distance = 20,
+                threatDetail = { tanking = true, status = 3, scaledPct = 100, rawPct = 90, value = 1234 }, family = "Wolf", familyID = 1 },
+            group = { type = "party", members = { { name = "Anna", class = "PRIEST", outOfRange = true, readyCheck = "ready", mainTank = true, health = 30, maxHealth = 100, mana = nil, vehicle = true },
+                { name = "Bob", class = "MAGE", guid = "Player-0000-0000BEEF" } } } })
+        local _, _, _, _, _, name = GetPlayerInfoByGUID("Player-0000-0000BEEF")
+        return table.concat({ J(UnitIsTapDenied("target"), UnitIsFeignDeath("target"), UnitIsTapDenied("party1"), UnitGetTotalAbsorbs("target"), UnitGetTotalHealAbsorbs("target")),
+            J(UnitInRange("party1"), UnitInRange("party2"), UnitInRange("player"), UnitInRange("target")),
+            J(CheckInteractDistance("target", 1), CheckInteractDistance("target", 3), UnitDistanceSquared("target"), UnitDistanceSquared("focus")),
+            J(UnitDetailedThreatSituation("target")), J(UnitDetailedThreatSituation("party1")), J(GetThreatStatusColor(3)),
+            J(UnitCreatureFamily("target"), UnitPVPName("party1"), UnitHealthMissing("party1"), UnitInVehicle("party1"), UnitHasVehicleUI("party2")),
+            J(GetPartyAssignment("MAINTANK", "party1"), GetPartyAssignment("MAINTANK", "party2"), GetPartyAssignment("MAINASSIST", "party1"), GetReadyCheckStatus("party1")),
+            J(name, select(2, GetPlayerInfoByGUID("Player-0000-0000BEEF")), GetPlayerInfoByGUID("nope"), UnitNameFromGUID and UnitNameFromGUID("Player-0000-0000BEEF")) }, "#")
+    end, FOREVER), "returned [true|true|false|40|5#false|true|true|false|false#true|false|400|0|false#true|3|100|90|1234#nil#1|0|0#Wolf|Anna|70|true|false#true|false|false|ready#Bob|MAGE|nil|Bob]")
+end)
+
+test("level 9 bar-api: UnitSetRole, TargetUnit and SetRaidTarget change the state and fire their events", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("PLAYER_ROLES_ASSIGNED", "PLAYER_TARGET_CHANGED", "RAID_TARGET_UPDATE")
+        ctx.character({ group = { type = "party", members = { { name = "Anna", class = "PRIEST" } } } })
+        UnitSetRole("party1", "HEALER")
+        TargetUnit("party1")
+        SetRaidTarget("target", 8)
+        local a = J(UnitGroupRolesAssigned("party1"), UnitName("target"), GetRaidTargetIndex("target"), GetRaidTargetIndex("player"))
+        SetRaidTarget("target", 0)
+        return a .. "#" .. J(GetRaidTargetIndex("target")) .. "#" .. table.concat(got, ",")
+    end, ERA), "returned [HEALER|Anna|8##PLAYER_ROLES_ASSIGNED,PLAYER_TARGET_CHANGED,RAID_TARGET_UPDATE,RAID_TARGET_UPDATE]")
+end)
+
+test("level 9 bar-api: combat statistics, speed and the player's conditions answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(GetSpellCritChance(2), GetCombatRating(1), GetHaste(), GetExpertise(), UnitAttackPower("player"), UnitArmor("player"), IsFlying(), GetComboPoints("player", "target"))
+        ctx.character({ stats = { spellCrit = { [2] = 7.5, default = 1 }, rating = { [1] = 80 }, haste = 12, expertiseList = { 3, 4, 5 },
+            attackPower = { 100, 20, -5 }, armorList = { 500, 900, 900, 0, 0 }, spellDamage = { [4] = 30 }, resistance = { [2] = { 0, 40, 40, 0 } } },
+            player = { flying = true, mounted = true, comboPoints = 4, swimming = false, moving = true, currentSpeed = 14, runSpeed = 7 } })
+        return idle .. "#" .. J(GetSpellCritChance(2), GetSpellCritChance(3), GetCombatRating(1), GetCombatRating(2), GetHaste(), GetExpertise()) ..
+            "#" .. J(UnitAttackPower("player"), UnitArmor("player")) .. "#" .. J(GetSpellBonusDamage(4), UnitResistance("player", 2)) ..
+            "#" .. J(IsFlying(), IsMounted(), IsSwimming(), IsPlayerMoving(), GetComboPoints("player", "target"), GetUnitSpeed("player"), select(2, GetUnitSpeed("player")), select(4, GetUnitSpeed("player")), GetUnitSpeed("target"))
+    end, FOREVER), "returned [0|0|0|0|0|0|false|0#7.5|1|80|0|12|3|4|5#100|500|900|900|0|0#30|0|40|40|0#true|true|false|true|4|14|7|4.722222|0|0|0|0]")
+end)
+
+test("level 9 bar-api: forms, runes and totems answer from the player's lists", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(GetNumShapeshiftForms(), GetShapeshiftForm(), GetShapeshiftFormID(), GetTotemInfo(1))
+        ctx.character({ player = { forms = { { name = "Bear Form", spellID = 5487, formID = 5, icon = 132276 }, { name = "Cat Form", spellID = 768, formID = 1, active = true } },
+            runes = { { start = 10, duration = 10, ready = false, type = 1 } }, totems = { [1] = { name = "Searing Totem", start = 5, duration = 60 } } },
+            cooldowns = { spells = { [768] = { start = 100, duration = 1.5 } } } })
+        return idle .. "#" .. J(GetNumShapeshiftForms(), GetShapeshiftForm(), GetShapeshiftFormID(), GetShapeshiftFormInfo(2)) .. "#" .. J(GetShapeshiftFormCooldown(2)) ..
+            "#" .. J(GetRuneCooldown(1), GetRuneType(1), GetRuneCooldown(2)) .. "#" .. J(GetTotemInfo(1)) .. "#" .. J(GetTotemInfo(2))
+    end, ERA), "returned [0|0|nil|false||0|0|nil#2|2|1|134400|Cat Form|true|true|768#100|1.5|1#10|1#true|Searing Totem|5|60|134400#false||0|0|nil]")
+end)
+
+test("level 9 bar-api: the quest giver, the quest log and a turn in answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("QUEST_DETAIL", "QUEST_ACCEPTED", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_TURNED_IN", "QUEST_FINISHED", "PLAYER_MONEY")
+        local idle = J(GetNumAvailableQuests(), GetNumActiveQuests(), GetQuestID(), IsQuestCompletable(), GetNumQuestChoices())
+        ctx.character({ questgiver = { available = { { id = 100, title = "Wolves", level = 5, rewardMoney = 300, rewardXP = 450, choices = { 2589, 2592 } } },
+            active = { { id = 200, title = "Sacks", completable = true, rewardMoney = 50 } } },
+            quests = { { id = 200, title = "Sacks", level = 4, objectives = { { text = "Sack 1/1", done = true } } } } })
+        local a = J(GetNumAvailableQuests(), GetNumActiveQuests(), GetAvailableTitle(1), GetActiveTitle(1), GetAvailableQuestInfo(1))
+        SelectAvailableQuest(1)
+        local b = J(GetQuestID(), GetNumQuestChoices(), GetQuestItemInfo("choice", 1), GetQuestItemLink("choice", 2))
+        AcceptQuest()
+        local c = J(GetNumAvailableQuests(), GetNumQuestLogEntries(), GetQuestID())
+        SelectActiveQuest(1)
+        local d = J(GetQuestID(), IsQuestCompletable(), GetActiveQuestID and GetActiveQuestID(1))
+        CompleteQuest()
+        GetQuestReward()
+        local e = J(GetNumActiveQuests(), GetNumQuestLogEntries(), GetMoney(), C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(200))
+        SelectQuestLogEntry(1)
+        return table.concat({ idle, a, b, c, d, e, table.concat(got, ",") }, "#")
+    end, ERA), "returned [0|0|0|false|0#1|1|Wolves|Sacks|false|0|false|false|100#100|2|Item 2589||cffffffff|Hitem:2592:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Item 2592]|h|r#0|2|0#200|true|nil#0|1|50|true#QUEST_DETAIL,QUEST_ACCEPTED|2|100,QUEST_FINISHED,QUEST_PROGRESS,QUEST_COMPLETE,PLAYER_MONEY,QUEST_TURNED_IN|200|0|50,QUEST_FINISHED]")
+end)
+
+test("level 9 bar-api: a quest with a reward choice is not turned in without the choice; the quest log entry reads its rewards and XP", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ questgiver = { available = {}, active = { { id = 7, title = "Choose", completable = true, choices = { 2589, 2592 }, rewardMoney = 10 } } },
+            quests = { { id = 7, title = "Choose", objectives = {}, rewardXP = 900, rewards = { { id = 2589, count = 2 } }, watched = true } } })
+        SelectActiveQuest(1)
+        GetQuestReward(nil)
+        local kept = GetNumQuestLogEntries()
+        GetQuestReward(2)
+        local logged = J(GetNumQuestLogEntries(), GetMoney())
+        ctx.character({ quests = { { id = 7, title = "Choose", objectives = {}, rewardXP = 900, rewards = { { id = 2589, count = 2 } }, watched = true } } })
+        SelectQuestLogEntry(1)
+        local a = J(GetQuestLogRewardXP(), GetQuestLogItemLink("reward", 1) ~= nil, GetQuestLogItemLink("reward", 2), IsQuestWatched(1))
+        RemoveQuestWatch(1)
+        return J(kept, logged, a, IsQuestWatched(1))
+    end, ERA), "returned [1|0|10|900|true|nil|true|false]")
+end)
+
+test("level 9 bar-api: loot slots, loot rolls and a repair answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("LOOT_SLOT_CLEARED", "LOOT_CLOSED", "CANCEL_LOOT_ROLL", "START_LOOT_ROLL", "PLAYER_MONEY")
+        ctx.character({ loot = { 2589, { money = 150 }, { id = 2592, count = 2 } }, money = 100,
+            lootRolls = { { item = 2592, timeLeft = 30000, canNeed = false, bop = true } },
+            equipment = { [1] = { id = 12640, durability = 20, maxDurability = 60, repairCost = 5 } }, merchant = { canRepair = true } })
+        local a = J(GetLootSlotType(1), GetLootSlotType(2), GetLootSlotType(3), GetLootSlotType(4))
+        LootSlot(1); LootSlot(2)
+        local b = J(LootSlotHasItem(1), GetLootSlotLink(1), GetMoney(), C_Container.GetContainerNumFreeSlots(0), GetNumLootItems(), GetLootSlotType(1))
+        local c = J(GetLootRollItemInfo(1)) .. "|" .. J(GetLootRollTimeLeft(1), GetLootRollItemLink(1) ~= nil, GetLootRollTimeLeft(2))
+        RollOnLoot(1, 2)
+        local d = J(GetLootRollTimeLeft(1), CanMerchantRepair())
+        CloseLoot()
+        local before = GetMoney()
+        RepairAllItems()
+        return table.concat({ a, b, c, d, J(GetNumLootItems(), before, GetMoney(), GetInventoryItemDurability(1)), table.concat(got, ",") }, "#")
+    end, ERA), "returned [1|2|1|0#false|nil|250|15|3|0#134400|Item 2592|1|1|true|false|true|false|30000|true|0#0|true#0|250|50|60|60#PLAYER_MONEY,START_LOOT_ROLL|1|30000,LOOT_SLOT_CLEARED|1,PLAYER_MONEY,LOOT_SLOT_CLEARED|2,CANCEL_LOOT_ROLL|1,LOOT_CLOSED,PLAYER_MONEY]")
+end)
+
+test("level 9 bar-api: crafts, battlegrounds, arena opponents, bindings, channels, Battle.net friends, mirror timers and the Encounter Journal selection", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(GetNumCrafts(), GetBattlefieldStatus(1), GetNumBattlefieldScores(), GetNumBindings(), GetModifiedClick("AUTOLOOTTOGGLE"), GetChannelName(1), BNGetNumFriends(),
+            GetMirrorTimerInfo(1), GetNumMacros())
+        ctx.character({ craft = { name = "Enchanting", recipes = { { name = "Enchant Bracer", reagents = { { 2589, 2 } }, item = 2592 } } },
+            tradeskill = { name = "Tailoring", rank = 5, max = 75, recipes = { { name = "Linen Bag", reagents = { { 2589, 6 } }, item = 4238 } } },
+            pvp = { queues = { { status = "queued", mapName = "Warsong Gulch", instanceID = 0, teamSize = 0, expires = 5000 } },
+                scores = { { name = "Anna", killingBlows = 2, honorableKills = 5, deaths = 1, faction = 1, class = "Priest", classToken = "PRIEST" } }, arena = { { specID = 62, gender = 3 } } },
+            bindings = { list = { { command = "ACTIONBUTTON1", category = "ACTIONBAR", key1 = "1" } }, modifiedClick = { AUTOLOOTTOGGLE = "SHIFT" } },
+            channels = { { name = "General - Elwynn Forest", instanceID = 1 }, { name = "Trade" } }, bnet = { friends = { { online = true, favorite = true }, {} } },
+            mirror = { { timer = "BREATH", value = 30000, max = 60000, scale = -1, label = "Breath" } },
+            macros = { { name = "Heal", body = "/cast Flash Heal" }, { name = "Mine", body = "#showtooltip\n/cast [@mouseover] Smite", character = true } }, known = { 2061, 585 },
+            spellbook = { tabs = { { name = "General", spells = { 2061, 585 } } } } })
+        SetModifiedClick("SELFCAST", "ALT")
+        EJ_SelectTier(3); EJ_SelectInstance(63)
+        return table.concat({ idle, J(GetNumCrafts(), GetCraftInfo(1)), J(GetCraftNumReagents(1), GetCraftReagentInfo(1, 1)), J(GetCraftItemLink(1) ~= nil, GetCraftReagentItemLink(1, 1) ~= nil, GetCraftDisplaySkillLine()),
+            J(GetTradeSkillItemLink(1) ~= nil, GetTradeSkillReagentItemLink(1, 1) ~= nil), J(GetBattlefieldStatus(1)), J(GetBattlefieldPortExpiration(1), GetNumBattlefieldScores(), GetBattlefieldScore(1)),
+            J(GetNumArenaOpponentSpecs(), GetArenaOpponentSpec(1)), J(GetNumBindings(), GetBinding(1), GetModifiedClick("AUTOLOOTTOGGLE"), GetModifiedClick("SELFCAST")),
+            J(GetChannelName(2), GetChannelName("General - Elwynn Forest"), GetChannelName(3), GetChannelList()), J(BNGetNumFriends()), J(GetMirrorTimerInfo(1)),
+            J(GetNumMacros(), GetMacroInfo(1), GetMacroInfo(121), GetMacroSpell(1), GetMacroSpell(121)), J(EJ_GetCurrentTier()) }, "#")
+    end, ERA), "returned [0|none|0|0|NONE|0|0|UNKNOWN|0|0#1|Enchant Bracer||optimal|0|false|0|0#1|Item 2589|134400|2|0#true|true|Enchanting#true|true#queued|Warsong Gulch|0|0|0|0|false#5000|1|Anna|2|5|1|0|1|0|nil|Priest|PRIEST|0|0#1|62|3#1|ACTIONBUTTON1|SHIFT|ALT#2|1|0|1|General - Elwynn Forest|false|2|Trade|false#2|1|1|1#BREATH|30000|60000|-1|0|Breath#1|Heal|Mine|2061|585#3]")
+end)
+
+test("level 9 bar-api: macros and spells go on the cursor, a spell link and sub text answer from the spellbook", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ macros = { { name = "Heal", body = "/cast Flash Heal" } }, known = { 2061 },
+            spellbook = { tabs = { { name = "General", spells = { 2061, { id = 585, rank = "Rank 2", passive = false }, { id = 20580, passive = true } } } } } })
+        PickupMacro(1)
+        local a = J(GetCursorInfo())
+        PickupSpellBookItem(2, "spell")
+        local b = J(GetCursorInfo())
+        PickupSpell("Spell 20580")
+        ClearCursor()
+        local link, id = GetSpellLink(585)
+        return table.concat({ a, b, J(link, id), J(GetSpellSubtext(585), IsPassiveSpell(20580), IsPassiveSpell(585), IsUsableSpell(2061), IsUsableSpell(9999), IsSpellKnownOrOverridesKnown(2061)) }, "#")
+    end, ERA), "returned [macro|1#spell|2|spell|585#|cff71d5ff|Hspell:585:0|h[Smite]|h|r|585#Rank 2|true|false|true|false|true]")
+end)
+
+test("level 9 bar-api: the pet's actions, experience and spells answer from the pet state", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(PetHasActionBar(), GetPetActionInfo(1), HasPetSpells(), GetPetExperience())
+        ctx.character({ pet = { name = "Rex", actions = { { name = "Attack", texture = 132152, active = true, autoCastAllowed = false, spellID = 1 } }, spells = 4, xp = 50, xpMax = 200 },
+            cooldowns = { petactions = { [1] = { start = 10, duration = 5 } } } })
+        PickupPetAction(1)
+        return idle .. "#" .. J(PetHasActionBar(), GetPetActionInfo(1), GetPetActionInfo(2), HasPetSpells(), GetPetExperience(), GetPetActionCooldown(1), GetCursorInfo())
+    end, ERA), "returned [false|nil|nil|0|0#true|Attack|nil|4|50|10|petaction|1]")
+end)
+
+test("level 9 bar-api: the census gives the classes, the expansion, number abbreviation, coin strings and GetText", function()
+    T.eq(ok(9, function()
+        return J(GetNumClasses(), GetClassInfo(1), GetClassInfo(11), GetClassInfo(6), GetClassInfo(99)) .. "#" .. J(AbbreviateNumbers(999), AbbreviateNumbers(1000), AbbreviateNumbers(1234), AbbreviateNumbers(15500), AbbreviateNumbers(1250000),
+            AbbreviateNumbers(25000000), AbbreviateNumbers(123456789)) .. "#" .. (J(GetCoinTextureString(0), GetCoinTextureString(12345, 12), GetCoinTextureString(30000)):gsub("\\", "/")) .. "#" ..
+            J(GetText("FACTION_STANDING_LABEL1", 2), GetText("FACTION_STANDING_LABEL1", 3), GetText("NOT_A_TOKEN"), GetExpansionLevel(), GetMaxLevelForPlayerExpansion(),
+            ClassicExpansionAtLeast and ClassicExpansionAtLeast(0), DoesTemplateExist and DoesTemplateExist("NoSuchTemplate"))
+    end, ERA), "returned [9|Warrior|Druid|nil#999|1K|1.2K|15K|1.2M|25M|12M#0|TInterface/MoneyFrame/UI-CopperIcon:14:14:2:0|t|1|TInterface/MoneyFrame/UI-GoldIcon:12:12:2:0|t 23|TInterface/MoneyFrame/UI-SilverIcon:12:12:2:0|t 45|TInterface/MoneyFrame/UI-CopperIcon:12:12:2:0|t|3|TInterface/MoneyFrame/UI-GoldIcon:14:14:2:0|t#Hated|Hated|nil|0|60|true|false]")
+    T.eq(ok(8, function() return J(UnitCastingInfo("player"), GetNumClasses(), AbbreviateNumbers(1234)) end, ERA), "returned [nil|nil]")
+end)
+
+test("level 9 bar-api: the spec groups, a title, the net stats, the time played and a screenshot answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("TIME_PLAYED_MSG", "SCREENSHOT_SUCCEEDED", "PLAYER_ALIVE")
+        local idle = J(GetNumTalentGroups(), GetActiveTalentGroup(), GetNetStats(), IsTrialAccount(), LoggingCombat(), GetBindLocation())
+        ctx.character({ player = { net = { bandwidthIn = 1.5, latencyHome = 30, latencyWorld = 45 }, timePlayed = { total = 1000, level = 60 }, trial = true, bindLocation = "Goldshire",
+            dead = true }, talents = { groups = 2, activeGroup = 2, tabs = { { name = "Arms", talents = { { name = "Deflection", rank = 3, maxRank = 5, id = 9 } } }, { name = "Fury", talents = {} } } } })
+        RequestTimePlayed(); Screenshot(); LoggingCombat(true); RepopMe()
+        return idle .. "#" .. J(GetNumTalentGroups(), GetActiveTalentGroup(), GetNetStats(), IsTrialAccount(), LoggingCombat(), GetBindLocation(), GetPrimaryTalentTree(), UnitIsGhost("player"), UnitIsDead("player")) ..
+            "#" .. table.concat(got, ",")
+    end, ERA), "returned [1|1|0|false|false|#2|2|1.5|true|true|Goldshire|1|true|false#TIME_PLAYED_MSG|1000|60,SCREENSHOT_SUCCEEDED,PLAYER_ALIVE]")
+end)
+
+test("level 9 bar-api: a clean state gives the old idle answers and a bad area raises", function()
+    charError({ questgiver = { available = { {} } } }, "needs a title")
+    charError({ macros = { {} } }, "needs a name")
+    charError({ lootRolls = { {} } }, "needs an item")
+    T.eq(ok(9, function(ctx)
+        ctx.character({ casting = { player = { name = "X", spellID = 1 } }, questgiver = { available = { { title = "A" } } }, cursor = { type = "item", id = 2589 } })
+        ctx.character({ reset = true })
+        return J(UnitCastingInfo("player"), GetNumAvailableQuests(), CursorHasItem(), GetCursorInfo())
+    end, ERA), "returned [nil|0|false|nil]")
+end)
+test("level 9 bar-api: abandoning a quest, weapon enchants, inspect range and the guild invite setting answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ quests = { { id = 1, title = "A", objectives = {} }, { id = 2, title = "B", objectives = {} } },
+            player = { weaponEnchants = { main = { expires = 600000, charges = 0, id = 1 } } },
+            target = { name = "Anna", class = "PRIEST", distance = 20 }, focus = { name = "Far", class = "MAGE", distance = 40 }, mouseover = { name = "Wolf", distance = 5 } })
+        SelectQuestLogEntry(1); SetAbandonQuest(); AbandonQuest()
+        local before = J(GetWeaponEnchantInfo())
+        ctx.character({ player = { weaponEnchants = false } })
+        SetAutoDeclineGuildInvites(true)
+        return J((GetNumQuestLogEntries()), (GetQuestLogTitle(1))) .. "#" .. before .. "#" .. J(GetWeaponEnchantInfo()) .. "#" ..
+            J(CanInspect("target"), CanInspect("focus"), CanInspect("mouseover"), CanInspect("nobody")) .. "#" .. J(GetAutoDeclineGuildInvites and GetAutoDeclineGuildInvites())
+    end, ERA), "returned [1|B#true|600000|0|1|false|0|0|0|false|0|0|0#false|0|0|0|false|0|0|0|false|0|0|0#true|false|false|false#true]")
+end)
+-- === end of feat/bar-api ===
 
 finish()
