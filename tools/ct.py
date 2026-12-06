@@ -2863,6 +2863,35 @@ def _widget_clean(v, key="", depth=0):
         return out
     return None
 
+PACKED_KINDS = ("items", "spells", "spellflags", "atlases", "itemsInstant")
+
+
+def _unpack_rows(h):
+    """A copy of the CTProbeDB.harvest table with each packed row decoded. CTProbe v18 keeps a harvested row as one string of JSON text (a table with
+    fields, or a list); a v17 row is the table itself and stays as it is. A string that is no JSON row is dropped, so a bad row never reaches a file."""
+    out = dict(h)
+    for kind in PACKED_KINDS:
+        t = h.get(kind)
+        if isinstance(t, dict):
+            pairs = t.items()
+        elif isinstance(t, list):
+            pairs = enumerate(t, 1)
+        else:
+            continue
+        rows = {}
+        for k, v in pairs:
+            if isinstance(v, str):
+                try:
+                    v = json.loads(v)
+                except ValueError:
+                    continue
+                if not isinstance(v, (dict, list)):
+                    continue
+            rows[str(k)] = v
+        out[kind] = rows
+    return out
+
+
 def probe_harvest(sv_path):
     """(client, data, build) from the CTProbeDB.harvest that /ctp harvest saved (#373) and the CTProbeDB.measure.widgets that /ctp measure widgets saved,
     or None when the file has neither. data holds the kinds in HARVEST_KINDS, keyed by id (maps, spells, items, spellflags) or name (atlases); items may
@@ -2873,6 +2902,7 @@ def probe_harvest(sv_path):
     widgets = db.get("measure", {}).get("widgets") if isinstance(db, dict) and isinstance(db.get("measure"), dict) else None
     if not isinstance(h, dict):
         h = {}
+    h = _unpack_rows(h)
     if not h and not isinstance(widgets, dict):
         return None
     build = h.get("build") if isinstance(h.get("build"), list) else (widgets.get("build") if isinstance(widgets, dict) and isinstance(widgets.get("build"), list) else [])
