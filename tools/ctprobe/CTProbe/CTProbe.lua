@@ -1608,12 +1608,12 @@ C_SpellBook.GetSpellBookItemType C_SpellBook.GetSpellBookSkillLineInfo C_SpellBo
 C_SpellBook.IsSpellInSpellBook C_SpellBook.IsSpellKnown C_SpellBook.IsSpellKnownOrInSpellBook C_StorePublic.IsEnabled
 C_Texture.GetAtlasInfo C_TooltipInfo.GetHyperlink C_TooltipInfo.GetUnit C_ToyBox.GetToyInfo C_Traits.GetConfigInfo
 C_Traits.GetDefinitionInfo C_Traits.GetEntryInfo C_Traits.GetGroupCurrencyInfo C_Traits.GetGroupDisplayInfoByTreeID
-C_Traits.GetNodeInfo C_Traits.GetTreeInfo C_Traits.GetTreeNodes C_UIFileAsset.IsKnownFile
+C_Traits.GetNodeInfo C_Traits.GenerateImportString C_Traits.GetTreeInfo C_Traits.GetTreeNodes C_UIFileAsset.IsKnownFile
 C_UnitAuras.GetAuraDataByAuraInstanceID C_UnitAuras.GetAuraDataByIndex C_UnitAuras.GetAuraDataBySlot
 C_UnitAuras.GetAuraDataBySpellName C_UnitAuras.GetAuraDispelTypeColor C_UnitAuras.GetAuraDuration
 C_UnitAuras.GetAuraSlots C_UnitAuras.GetBuffDataByIndex C_UnitAuras.GetDebuffDataByIndex
 C_UnitAuras.GetPlayerAuraBySpellID C_UnitAuras.GetUnitAuraBySpellID C_UnitAuras.GetUnitAuras
-C_UnitAuras.IsAuraFilteredOutByInstanceID C_XMLUtil.GetTemplateInfo CanExitVehicle CanInspect CanMerchantRepair
+C_UnitAuras.IsAuraFilteredOutByInstanceID C_XMLUtil.GetTemplateInfo CanExitVehicle CanInspect ConsoleGetAllCommands CanMerchantRepair
 DoesTemplateExist FindSpellBookSlotBySpellID GetAchievementCriteriaInfo GetAchievementInfo GetAchievementLink
 GetAchievementNumCriteria GetActionCharges GetActionCooldown GetActionInfo GetActionLossOfControlCooldown
 GetActiveQuestID GetActiveTalentGroup GetActiveTitle GetArenaOpponentSpec GetArmorPenetration GetAvailableQuestInfo
@@ -1910,19 +1910,29 @@ local function valueEncode(v, depth, budget, allowed, forbidden)
     if ints > 0 and (strs > 0 or ints ~= count or #v ~= ints) then return nil, "keys" end
     return out
 end
-local function values(onDone)
+-- v18, Forever: /ctp collect reads a short fixed list in parts of 10 functions (the client crashed in a full run). names is that part (each
+-- must be on VALUE_NAMES); merge adds to the CTProbeDB.values of this build instead of replacing it.
+local function values(onDone, names, merge)
     if valueRun then say("values: a run is still going, " .. valueRun.left .. " calls left") return end
     CTProbeDB = CTProbeDB or {}
     local v, b, _, toc = GetBuildInfo()
     local key = tostring(v) .. "." .. tostring(b)
     CTProbeDB.values = CTProbeDB.values or {}
     CTProbeDB.valuesInfo = CTProbeDB.valuesInfo or {}
-    local db = {}
+    local db = merge and CTProbeDB.values[key] or {}
     CTProbeDB.values[key] = db -- a fresh run of this build replaces the one before it
     CTProbeDB.valuesInfo[key] = { toc = toc, locale = GetLocale and GetLocale() or nil }
     local allowed, forbidden = valueAllowed(), {}
     local queue, funcs = {}, 0
-    for name in VALUE_NAMES:gmatch("%S+") do -- fixed: no global can change which functions are called
+    local fixed = {}
+    for name in VALUE_NAMES:gmatch("%S+") do fixed[#fixed + 1] = name end -- fixed: no global can change which functions are called
+    if names then
+        local on = {}
+        for _, n in ipairs(fixed) do on[n] = true end
+        fixed = {}
+        for _, n in ipairs(names) do if on[n] then fixed[#fixed + 1] = n end end
+    end
+    for _, name in ipairs(fixed) do
         if valueResolve(name) then
             funcs = funcs + 1
             db[name] = {}
@@ -2468,6 +2478,26 @@ local function flagStage(st, done, again)
         if more then st.pos = last + 1; again() else done() end
     end)
 end
+-- v18: on Forever the values stage reads only these functions, ten to a part (a full run crashed the client in stage 10). The list is fixed.
+local FOREVER_VALUE_NAMES = {}
+for name in ([[
+GetSpecializationInfoByID GetSpecializationInfoForClassID GetAchievementInfo GetPvpTalentInfoByID GetUnitTotalModifiedMaxHealthPercent
+C_Item.GetItemSubClassInfo GetAchievementCriteriaInfo GetAchievementNumCriteria UnitHasPowerType C_Minimap.GetViewRadius
+C_Spell.GetSpellCastCount GetUnitPowerBarInfoByID UnitPowerDisplayMod C_Item.GetItemStats C_Item.IsBoundToAccountUntilEquip
+C_SpecializationInfo.GetPvpTalentSlotInfo C_Traits.GenerateImportString ConsoleGetAllCommands GetAchievementLink GetDifficultyInfo
+GetLooseMacroIcons GetLooseMacroItemIcons GetMacroIcons GetMacroItemIcons GetUnitPowerBarInfo HasLFGRestrictions
+C_CooldownViewer.GetCooldownViewerCooldownInfo C_EncounterTimeline.IsFeatureAvailable C_InputInterfaceStyle.GetCurrentStyle
+C_Item.CanScrapItem C_Item.GetItemClassInfo C_Item.IsCosmeticItem C_Map.GetMapArtLayers C_MapExplorationInfo.GetExploredMapTextures
+C_PetInfo.GetPetFoodTypes C_PlayerInfo.GetContentDifficultyCreatureForPlayer C_PlayerInfo.GetContentDifficultyQuestForPlayer
+C_QuestLog.GetQuestTagInfo
+]]):gmatch("%S+") do FOREVER_VALUE_NAMES[#FOREVER_VALUE_NAMES + 1] = name end
+local VALUE_PART = 10
+local function foreverClient() local _, _, _, toc = GetBuildInfo(); return (tonumber(toc) or 0) >= 16000 end
+local function valuePartNames(pos) -- the functions of the values part that starts at pos
+    local out = {}
+    for i = pos or 1, math.min((pos or 1) + VALUE_PART - 1, #FOREVER_VALUE_NAMES) do out[#out + 1] = FOREVER_VALUE_NAMES[i] end
+    return out
+end
 local STAGES = {
     { "measure", function(_, done) measureStatus(); done() end },
     { "maps", function(_, done) harvestMaps(); done() end },
@@ -2477,19 +2507,33 @@ local STAGES = {
     { "spells", chunked("spells", SPELL_PART, harvestSpells), part = true }, -- spellflags reads the spells this stage harvested
     { "spellflags", flagStage, part = true },
     { "itemclasses", function(_, done) harvestItemClasses(done) end },
-        { "traits", function(_, done) -- v18: one read, no waiting for the talent window (InitializeViewLoadout crashed Forever)
-        if InCombatLockdown() then C_Timer.After(2, function() harvestTraits(function() done() end) end) return end
-        harvestTraits(function() done() end)
-    end },
+    { "traits", function(_, done) -- v18: one read, no waiting for the talent window (InitializeViewLoadout crashed Forever)
+        local function fin() done(not foreverClient()) end -- on Forever the part ends here, so the traits are saved before the next stage
+        if InCombatLockdown() then C_Timer.After(2, function() harvestTraits(fin) end) return end
+        harvestTraits(fin)
+    end, part = true },
     -- the harvests run before values and shapes, so the names they saved are strings the game writes and values keeps them
-    { "shapes", function(_, done) whenFree(function() return shapeRun end, function() shapes(done) end) end, part = true },
-    { "values", function(_, done) whenFree(function() return valueRun end, function() values(done) end) end, part = true },
+    { "shapes", function(_, done)
+        if foreverClient() then say("collect: shapes skipped on this client"); done(true) return end
+        whenFree(function() return shapeRun end, function() shapes(done) end)
+    end, part = true },
+    { "values", function(st, done, again)
+        if not foreverClient() then whenFree(function() return valueRun end, function() values(done) end) return end
+        local pos = st.pos or 1
+        local names = valuePartNames(pos)
+        say("collect: values part reads " .. table.concat(names, " "))
+        whenFree(function() return valueRun end, function()
+            values(function() if pos + VALUE_PART > #FOREVER_VALUE_NAMES then done() else st.pos = pos + VALUE_PART; again() end end, names, pos > 1)
+        end)
+    end, part = true },
 }
 local function stageIndex(name) for i, s in ipairs(STAGES) do if s[1] == name then return i end end end
 -- How many parts the whole run has. The spell flags are counted from the harvested spells once the spells are in; before that, one part
 -- for each spell part (about one spell id in five is a spell).
 local function collectParts()
-    local n = math.ceil(collectMax("items") / ITEM_PART) + math.ceil(collectMax("spells") / SPELL_PART) + 1 + 1
+    local n = math.ceil(collectMax("items") / ITEM_PART) + math.ceil(collectMax("spells") / SPELL_PART)
+    if foreverClient() then n = n + 1 + math.ceil(#FOREVER_VALUE_NAMES / VALUE_PART) -- the traits part, no shapes, the values parts
+    else n = n + 1 + 1 end
     local st = CTProbeDB.collect
     local flags
     if st and st.stage and st.stage > stageIndex("spells") then flags = math.ceil(countRows(CTProbeDB.harvest and CTProbeDB.harvest.spells) / FLAG_PART) end
@@ -2529,7 +2573,7 @@ local function collectRun()
         if batchEnded then st.part = (st.part or 0) + 1 end
         C_Timer.After(0, collectRun)
     end
-    local ok, err = pcall(stage[2], st, function() st.pos = nil; st.stage = st.stage + 1; after(stage.part) end, function() after(true) end)
+    local ok, err = pcall(stage[2], st, function(noPart) st.pos = nil; st.stage = st.stage + 1; after(stage.part and not noPart) end, function() after(true) end)
     if not ok then
         release()
         say(("collect: stage %s failed (%s); it goes on with the next one"):format(stage[1], tostring(err)))
@@ -2554,6 +2598,7 @@ local function collect(arg)
             local part = st.part or 0
             say(("collect: %s; %d of %d parts saved; next is part %d, stage %d of %d (%s)"):format(st.running and "running" or "stopped", part, collectParts(), part + 1, st.stage, #STAGES, STAGES[st.stage][1]))
             say("collect: " .. collectSaved())
+            if foreverClient() and STAGES[st.stage][1] == "values" then say("collect: the next values part reads " .. table.concat(valuePartNames(st.pos), " ")) end
         elseif st and st.stage then say("collect: done; " .. collectSaved())
         else say("collect: nothing running") end
     else

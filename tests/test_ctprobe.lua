@@ -1301,7 +1301,9 @@ test("/ctp values: the built-in list holds only reads, is unique and names nothi
         T.ok(not seen[name], name .. " twice"); seen[name] = true
         local last = name:match("([^%.]+)$")
         -- v17: read through a wrapper that changes nothing. The channel read gets default-channel ids only (no name is saved); the formatter builds its own object.
-        local V17 = { ["C_ChatInfo.GetChannelShortcutForChannelID"] = true, ["SecondsFormatterMixin.Format"] = true }
+        local V17 = { ["C_ChatInfo.GetChannelShortcutForChannelID"] = true, ["SecondsFormatterMixin.Format"] = true,
+            -- v18, asked for on Forever: both only read (the import string and the console command list are redacted by the string rule)
+            ["C_Traits.GenerateImportString"] = true, ["ConsoleGetAllCommands"] = true }
         T.ok(name:find("^[%w_]+$") or name:find("^C_%w+%.%w+$") or V17[name], name)
         T.ok(V17[name] or last:find("^Get%u") or last:find("^Is%u") or last:find("^Has%u") or last:find("^Can%u") or last:find("^Unit%u") or last:find("^Num%u")
             or last:find("^Find%u") or last:find("^Should%u") or last:find("^Does%u") or last:find("^Are%u"), name)
@@ -1588,7 +1590,52 @@ test("v18: a whole run is at most 5 parts on Era and 10 on Forever, and each par
     T.ok(has("(3 parts left)") and has("(2 parts left)") and has("(1 part left)"))
     local st2 = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
     SlashCmdList.CTPROBE("collect")
-    T.ok(has("part 1 of 10."), "Forever: the whole run is announced as 10 parts (3 items, 2 spells, about 3 spell flags, shapes, values)")
+    T.ok(has("part 1 of 13."), "Forever: 3 items, 2 spells, about 3 spell flags, traits, 4 values parts (no shapes)")
+end)
+
+test("v18: on Forever shapes are skipped, traits end their part, and values run ten functions a part and merge", function()
+    local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    CTProbeDB.collectRange = { items = 10, spells = 10 }
+    for _, n in ipairs({ "GetSpecializationInfoByID", "GetAchievementInfo", "C_Item.GetItemClassInfo", "C_QuestLog.GetQuestTagInfo", "ConsoleGetAllCommands", "GetMacroIcons" }) do
+        local ns, fn = n:match("^(C_%w+)%.(%w+)$")
+        if ns then _G[ns] = rawget(_G, ns) or {}; _G[ns][fn] = function() return 1 end else _G[n] = function() return 1 end end
+    end
+    local seen = {}
+    local function valuesNow() local v = CTProbeDB.values and CTProbeDB.values[next(CTProbeDB.values)]; local c = 0; for _ in pairs(v or {}) do c = c + 1 end return c end
+    local traitsStop
+    local parts = collectAll(st, 40, function(n)
+        local stage = CTProbeDB.collect.stage
+        if stage == 10 and not traitsStop then traitsStop = CTProbeDB.collect.part end -- the part that ended with the traits
+        seen[#seen + 1] = valuesNow()
+    end)
+    T.ok(has("collect: shapes skipped on this client"), "one line says shapes are skipped")
+    T.eq(CTProbeDB.shapes, nil, "no shapes were read")
+    T.ok(traitsStop, "the traits part ended before stage 10")
+    T.ok(parts, "the run ends")
+    T.ok(has("collect: values part reads GetSpecializationInfoByID"), "each values part names its functions in the log")
+    T.ok(has("C_QuestLog.GetQuestTagInfo"), "the last part names its functions")
+    local v = CTProbeDB.values[next(CTProbeDB.values)]
+    T.ok(v.GetSpecializationInfoByID and v.GetAchievementInfo, "the first part's functions are still there after the later parts")
+    T.ok(v["C_QuestLog.GetQuestTagInfo"] and v["C_Item.GetItemClassInfo"], "the later parts are merged in")
+    T.eq(v.UnitArmor, nil, "only the fixed Forever list is read")
+    local grew = false
+    for i = 2, #seen do if seen[i] >= seen[i - 1] then grew = true else grew = false; break end end
+    T.ok(grew, "later parts never drop earlier values")
+end)
+
+test("v18: on Forever collect status names the functions of the next values part", function()
+    local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    CTProbeDB.collect = { stage = 11, part = 5, running = false, pos = 11 }
+    SlashCmdList.CTPROBE("collect status")
+    T.ok(has("collect: the next values part reads C_Spell.GetSpellCastCount GetUnitPowerBarInfoByID UnitPowerDisplayMod"), "status names the functions that start at 11")
+end)
+
+test("v18: on Era shapes and values run whole and traits do not end a part", function()
+    local st = collectClientRun()
+    local stops = {}
+    collectAll(st, 40, function() stops[#stops + 1] = CTProbeDB.collect.stage end)
+    T.eq(has("collect: shapes skipped on this client"), nil)
+    T.eq(#stops, 4, "five parts, the last one ends with the done line")
 end)
 
 test("v18: /ctp collect pauses in combat and goes on when the combat ends", function()
