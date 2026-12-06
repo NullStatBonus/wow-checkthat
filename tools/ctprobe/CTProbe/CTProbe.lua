@@ -2,9 +2,11 @@
 -- The game runs this file first and loads the saved variables afterwards, then fires ADDON_LOADED. A CTProbeDB made here
 -- would be replaced by the table from disk, and every line written to the old one would be lost. So the saved table is
 -- only touched in ADDON_LOADED (see the event handler below).
-local VERSION = 16 -- v16: /ctp values records, in CTProbeDB.values, the return values of the read-only game functions the fake client still answers with typed or chosen values (numbers, booleans, tables of those, and only the strings the game itself writes). v15: /ctp shapes records the count and Lua types of what the most-used undocumented read-only functions return, in CTProbeDB.shapes; /ctp harvest items <first> <last> records item names and other data that is the same for every player. v14: measure.gameTypes records which AllowLoadGameType values loaded in the CTProbeGameType companion (#406); measure.timers (an After(0) made inside an After(0) and inside an OnUpdate, #388), measure.debugstack (#389) and measure.virtualFont (#390); measure.addons.checkThat holds C_AddOns.GetAddOnMetadata for each TOC field of CheckThat (Title, Notes, Author, Version, Interface, SavedVariables, OptionalDeps, Category, IconTexture, Group, X- fields and others), and measure.chatFrame ChatFrame1's object type (#393). v13: /ctp harvest maps and /ctp harvest spells <first> <last> fill CTProbeDB.harvest, game data that is the same for every player (#373). v12: a CHAT_MSG_ event ChatFrame1 does not get reads false in measure.chat.registered (v11 wrote "error" for it, and for a call that failed). v11: completed combat, Shift, chat order and tooltip readings survive a relog. v10: /ctp measure, /ctp item <id>, /ctp tooltip scan and automatic readings of the level 7 guesses in CTProbeDB.measure (#298); !CTEarly beside it (#286). v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
+local ctNS = select(2, ...) or {} -- the addon's private table: AtlasNames.lua puts its list in ctNS.atlasNames
+local VERSION = 17 -- v17: /ctp harvest atlases, traits, itemclasses and spellflags <first> <last> (static game data, CTProbeDB.harvest), /ctp harvest items records more static fields, /ctp measure widgets (CTProbeDB.measure.widgets), /ctp collect runs every reading in order and resumes after a /reload, /ctp values has more exact-return entries. v16: /ctp values records, in CTProbeDB.values, the return values of the read-only game functions the fake client still answers with typed or chosen values (numbers, booleans, tables of those, and only the strings the game itself writes). v15: /ctp shapes records the count and Lua types of what the most-used undocumented read-only functions return, in CTProbeDB.shapes; /ctp harvest items <first> <last> records item names and other data that is the same for every player. v14: measure.gameTypes records which AllowLoadGameType values loaded in the CTProbeGameType companion (#406); measure.timers (an After(0) made inside an After(0) and inside an OnUpdate, #388), measure.debugstack (#389) and measure.virtualFont (#390); measure.addons.checkThat holds C_AddOns.GetAddOnMetadata for each TOC field of CheckThat (Title, Notes, Author, Version, Interface, SavedVariables, OptionalDeps, Category, IconTexture, Group, X- fields and others), and measure.chatFrame ChatFrame1's object type (#393). v13: /ctp harvest maps and /ctp harvest spells <first> <last> fill CTProbeDB.harvest, game data that is the same for every player (#373). v12: a CHAT_MSG_ event ChatFrame1 does not get reads false in measure.chat.registered (v11 wrote "error" for it, and for a call that failed). v11: completed combat, Shift, chat order and tooltip readings survive a relog. v10: /ctp measure, /ctp item <id>, /ctp tooltip scan and automatic readings of the level 7 guesses in CTProbeDB.measure (#298); !CTEarly beside it (#286). v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
 local log -- CTProbeDB.log, set in ADDON_LOADED
 local measureLoaded, measureItem, measureScan, measureStatus -- the v10 measurements (#298), set further down
+local collectResume -- v17: /ctp collect picks up after a /reload, set further down
 local early = {} -- lines made before ADDON_LOADED, written to the log when it arrives
 local realGetTime = GetTime -- say() reads the clock through this, so a hook on GetTime from /ctp taint hookerror cannot reach the log
 local function say(msg)
@@ -98,6 +100,7 @@ ev:SetScript("OnEvent", function(_, e, ...)
     elseif e == "PLAYER_LOGIN" then
         life(e, ...)
         build()
+        if collectResume then collectResume() end
         say("v" .. VERSION .. " loaded. /ctp measure, item <id>, tooltip scan, taint run, tooltip, budget, record, record <call>, record arm, life")
     elseif e == "PLAYER_REGEN_DISABLED" then
         shows = 0
@@ -1046,6 +1049,7 @@ do
         if old.modifier and #(old.modifier.presses or {}) >= MOD_MAX then M.modifier = old.modifier end
         if old.chat and #(old.chat.order or {}) >= ORDER_MAX then M.chat.order = old.chat.order end
         if old.tooltip then M.tooltip = old.tooltip end
+        if old.widgets then M.widgets = old.widgets end -- v17: the widget readings are slow to repeat, and a collect run spans reloads
         CTProbeDB.measure = M
         M.build = table.concat({ GetBuildInfo() }, " ")
         M.items = keep
@@ -1111,6 +1115,15 @@ local function harvestMaps()
         local info = C_Map.GetMapInfo(id)
         if not info then return end
         local m = { name = info.name, mapType = info.mapType, parent = info.parentMapID }
+        if type(info.areaID) == "number" then m.areaID = info.areaID end -- only when this client's map info carries one
+        local okg, group = pcall(C_Map.GetMapGroupID, id)
+        if okg and type(group) == "number" then
+            m.group = group
+            local okm, members = pcall(C_Map.GetMapGroupMembersInfo, group)
+            for _, mem in ipairs(okm and type(members) == "table" and members or {}) do
+                if type(mem) == "table" and mem.mapID == id and type(mem.relativeHeightIndex) == "number" then m.groupIndex = mem.relativeHeightIndex end
+            end
+        end
         local ok, inst, p0 = pcall(C_Map.GetWorldPosFromMapPos, id, vec(0, 0))
         local ok2, _, p1 = pcall(C_Map.GetWorldPosFromMapPos, id, vec(1, 1))
         if ok and ok2 and p0 and p1 then
@@ -1131,7 +1144,7 @@ local function harvestRange(first, last) -- positive whole ids up to HARVEST_MAX
     if not (first and last and first >= 1 and last >= first and last <= HARVEST_MAX_ID and first % 1 == 0 and last % 1 == 0) then return nil end
     return first, last
 end
-local function harvestSpells(first, last)
+local function harvestSpells(first, last, onDone)
     first, last = harvestRange(first, last)
     if not first then say("harvest: write the spell id range, such as /ctp harvest spells 1 60000") return end
     local h = harvestDB()
@@ -1154,7 +1167,7 @@ local function harvestSpells(first, last)
         end
         id = stop + 1
         h.spellsNext = id <= last and id or nil
-        if id <= last then C_Timer.After(0, batch) else say(("harvest: spells %d to %d done, %d found. /reload to save them"):format(first, last, found)) end
+        if id <= last then C_Timer.After(0, batch) else say(("harvest: spells %d to %d done, %d found. /reload to save them"):format(first, last, found)); if onDone then onDone() end end
     end
     batch()
 end
@@ -1166,19 +1179,53 @@ local ITEM_BATCH = 300
 local itemRun = 0
 local itemEvents
 local itemPending = {} -- id -> true, for the running scan
-local function itemInfo(id)
+local function plainNumbers(t) -- a table of field name = number, copied
+    local out, n = {}, 0
+    for k, v in pairs(type(t) == "table" and t or {}) do
+        if type(k) == "string" and k:find("^[A-Z][A-Z0-9_]*$") and type(v) == "number" and v == v and n < 60 then out[k] = v; n = n + 1 end
+    end
+    return next(out) and out or nil
+end
+local function itemInfo(id, instantOnly)
     local get = C_Item and C_Item.GetItemInfo or GetItemInfo
     local inst = C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
-    local ok, name, _, quality, level, _, _, _, _, equipLoc, icon = pcall(get, id)
-    if not (ok and type(name) == "string" and name ~= "") then return nil end
-    local e = { name = name, quality = quality, level = level, equipLoc = equipLoc, icon = icon }
+    local r = pack(pcall(get, id))
+    local name = r[2]
+    if not (r[1] and type(name) == "string" and name ~= "") then return nil end
+    local e = { name = name, quality = r[4], level = r[5], equipLoc = r[10], icon = r[11] }
+    local nils = {}
+    for p = 2, r.n do if r[p] == nil then nils[#nils + 1] = p - 1 end end
+    e.nReturns = r.n - 1 -- v17: how many values the client returns, and which of them are nil
+    if #nils > 0 then e.nilReturns = nils end
     if inst then
         local ok2, _, _, _, _, iconI, classID, subClassID = pcall(inst, id)
         if ok2 then e.icon = e.icon or iconI; e.classID = classID; e.subClassID = subClassID end
     end
+    -- v17: static fields only, read by item id. Never an owner, a GUID, a unique or suffix id, a random enchant, or a bound or locked state.
+    e.family = try("C_Item.GetItemFamily", id) or try("GetItemFamily", id)
+    e.stats = plainNumbers(try("C_Item.GetItemStats", "item:" .. id) or try("GetItemStats", "item:" .. id))
+    local spellName, spellID = try("C_Item.GetItemSpell", id)
+    if spellName == nil and spellID == nil then spellName, spellID = try("GetItemSpell", id) end
+    e.spellName, e.spellID = spellName, spellID
+    local usable, noMana = try("C_Item.IsUsableItem", id)
+    if usable == nil then usable, noMana = try("IsUsableItem", id) end
+    e.usable, e.noMana = usable, noMana -- what the idle character at the probe's login can use
+    e.set = try("C_Item.GetItemSetInfo", id) or try("GetItemSetInfo", id)
+    e.isKeystone = try("C_Item.IsItemKeystoneByID", id)
     return e
 end
-local function harvestItems(first, last)
+-- An id the client knows by GetItemInfoInstant only (no name yet): the seven values, kept apart in h.itemsInstant.
+local function itemInstant(id)
+    local r = pack(try(C_Item and C_Item.GetItemInfoInstant and "C_Item.GetItemInfoInstant" or "GetItemInfoInstant", id))
+    if type(r[1]) ~= "number" then return nil end
+    local e = {}
+    for p = 1, math.min(r.n, 7) do
+        local v = r[p]
+        if type(v) == "number" or type(v) == "string" and #v <= 80 then e[p] = v end
+    end
+    return { n = math.min(r.n, 7), v = e }
+end
+local function harvestItems(first, last, onDone)
     first, last = harvestRange(first, last)
     if not first then say("harvest: write the item id range, such as /ctp harvest items 1 60000") return end
     local h = harvestDB()
@@ -1195,7 +1242,7 @@ local function harvestItems(first, last)
         if itemPending[got] and run == itemRun then
             if ev == "ITEM_DATA_LOAD_RESULT" and success == false then itemPending[got] = nil; h.items[got] = nil; idle = 0 return end -- the client says there is no such item
             local e = itemInfo(got)
-            if e then h.items[got] = e; found = found + 1; itemPending[got] = nil; idle = 0 end
+            if e then h.items[got] = e; found = found + 1; itemPending[got] = nil; idle = 0; if h.itemsInstant then h.itemsInstant[got] = nil end end
         end
     end)
     local request = C_Item and C_Item.RequestLoadItemDataByID
@@ -1206,6 +1253,7 @@ local function harvestItems(first, last)
         itemPending = {}
         h.itemsNext = nil
         say(("harvest: items %d to %d done, %d found%s. /reload to save them"):format(first, last, found, silent > 0 and (", " .. silent .. " did not answer in time") or ""))
+        if onDone then onDone() end
     end
     local function settle()
         if run ~= itemRun then return end
@@ -1220,6 +1268,9 @@ local function harvestItems(first, last)
             local e = itemInfo(i)
             if e then h.items[i] = e; found = found + 1
             else
+                local ins = itemInstant(i)
+                h.itemsInstant = h.itemsInstant or {}
+                h.itemsInstant[i] = ins -- nil drops an old row
                 if request then
                     pcall(request, i)
                     itemPending[i] = true
@@ -1232,9 +1283,14 @@ local function harvestItems(first, last)
     end
     batch()
 end
+local harvestAtlases, harvestTraits, harvestItemClasses, harvestSpellFlags -- v17, defined with /ctp collect below
 local function harvest(arg)
     local what, a, b = (arg or ""):match("^(%S*)%s*(%S*)%s*(%S*)")
     if what == "maps" then harvestMaps()
+    elseif what == "atlases" then harvestAtlases()
+    elseif what == "traits" then harvestTraits()
+    elseif what == "itemclasses" then harvestItemClasses()
+    elseif what == "spellflags" then harvestSpellFlags(a, b)
     elseif what == "spells" then harvestSpells(a, b)
     elseif what == "items" then harvestItems(a, b)
     elseif what == "status" then
@@ -1244,8 +1300,11 @@ local function harvest(arg)
         for _ in pairs(h.spells or {}) do ns = ns + 1 end
         for _ in pairs(h.items or {}) do ni = ni + 1 end
         local running = spellRun > 0 and h.spellsNext -- spellsNext from a session before a /reload is not a running scan
+        local extra = {}
+        for _, k in ipairs({ "atlases", "spellflags", "itemsInstant" }) do local n = 0; for _ in pairs(h[k] or {}) do n = n + 1 end; extra[#extra + 1] = ("%d %s"):format(n, k) end
+        say(("harvest: %s, traits %s, item classes %s"):format(table.concat(extra, ", "), tostring(h.traits ~= nil), tostring(h.itemclasses ~= nil)))
         say(("harvest: %d maps, %d spells, %d items%s"):format(nm, ns, ni, running and (", spells still running at " .. h.spellsNext) or (h.spellsNext and (", a scan stopped at " .. h.spellsNext) or "") .. (h.itemsNext and (", an item scan stopped at " .. h.itemsNext) or "")))
-    else say("harvest: /ctp harvest maps, /ctp harvest spells <first> <last>, /ctp harvest items <first> <last>, /ctp harvest status") end
+    else say("harvest: /ctp harvest maps, spells <first> <last>, items <first> <last>, spellflags <first> <last>, atlases, traits, itemclasses, status") end
 end
 
 -- /ctp shapes (v15): what the most-used undocumented read-only functions return, by shape only. The names are the top of the
@@ -1310,7 +1369,7 @@ local function shapeOf(...)
     end
     return { n = n, t = t }
 end
-local function shapes()
+local function shapes(onDone)
     if shapeRun then say("shapes: a run is still going, " .. shapeRun.left .. " calls left") return end
     CTProbeDB = CTProbeDB or {}
     local v, b, _, toc = GetBuildInfo()
@@ -1339,6 +1398,7 @@ local function shapes()
                 self:SetScript("OnUpdate", nil)
                 shapeRun = nil
                 say(("shapes: %d functions recorded; /reload to save"):format(funcs))
+                if onDone then onDone() end
                 return
             end
             local r = pack(pcall(_G[job.name], unpack(job.args, 1, job.args.n)))
@@ -1503,6 +1563,7 @@ UnitPowerDisplayMod UnitPowerMax UnitPowerMissing UnitPowerPercent UnitPowerType
 UnitRangedAttack UnitRangedAttackPower UnitRangedDamage UnitReaction UnitResistance UnitSelectionColor
 UnitSelectionType UnitSex UnitSpellHaste UnitSpellTargetClass UnitStagger UnitStat UnitThreatPercentageOfLead
 UnitThreatSituation UnitTokenFromGUID UnitUsingVehicle UnitWatchRegistered UnitXP UnitXPMax
+C_GameRules.GetGameRuleAsFloat C_SpecializationInfo.GetNumSpecGroups C_ChatInfo.GetChannelShortcutForChannelID SecondsFormatterMixin.Format
 ]]
 local VALUE_SPELLS, VALUE_ITEMS, VALUE_MAPS = { 133, 6603, 1459 }, { 6948, 2589, 25 }, { 1415, 1414, 1429 } -- ids the game has on both clients
 local VALUE_CVARS = { "uiScale", "useUiScale", "Sound_EnableAllSound", "autoLootDefault", "scriptErrors" }
@@ -1510,12 +1571,122 @@ local VALUE_UNITS = { "player", "target", "pet", "party1", "focus", "mouseover" 
 local VALUE_PER_FRAME = 20
 local VALUE_MAX_RETURNS, VALUE_MAX_ENTRIES, VALUE_MAX_DEPTH = 40, 300, 3
 local valueRun -- the running scan, nil when none runs
+-- v17 (values): exact-return entries. VALUE_EXTRA gives a function its own argument lists (ids from the harvest or the game's enums); only = true
+-- drops the generic lists. VALUE_WRAP reads one value through a small wrapper that makes no change the player can see (the minimap zoom is
+-- put back) and is used only when the client has the function or table it needs. Channel ids come from GetChannelList and are kept only for
+-- the client's default channels; no channel name is saved.
+local VALUE_EXTRA, VALUE_WRAP
+local function valueLookup(path)
+    local t = _G
+    for part in path:gmatch("[^%.]+") do
+        if type(t) ~= "table" then return nil end
+        t = t[part]
+    end
+    return t
+end
+local function tokenRange(a, b) local t = {}; for i = a, b do t[#t + 1] = { tostring(i) } end return t end
+local function harvestIds(group, field, limit)
+    local h = CTProbeDB and CTProbeDB.harvest
+    local seen, ids = {}, {}
+    for id, row in pairs(type(h) == "table" and type(h[group]) == "table" and h[group] or {}) do
+        local v = field and type(row) == "table" and row[field] or (not field and id) or nil
+        if type(v) == "number" and v >= 0 and v % 1 == 0 and v <= 9999999 and not seen[v] then seen[v] = true; ids[#ids + 1] = v end
+    end
+    table.sort(ids)
+    local out = {}
+    for i = 1, math.min(#ids, limit or 300) do out[i] = { tostring(ids[i]) } end
+    return out
+end
+local function gameRuleTokens()
+    local t, seen = {}, {}
+    local e = rawget(_G, "Enum")
+    for _, v in pairs(type(e) == "table" and type(e.GameRule) == "table" and e.GameRule or {}) do
+        if type(v) == "number" and v >= 0 and v % 1 == 0 and v <= 9999999 and not seen[v] then seen[v] = true; t[#t + 1] = v end
+    end
+    table.sort(t)
+    for i, v in ipairs(t) do t[i] = { tostring(v) } end
+    return t
+end
+local DEFAULT_CHANNELS = { "GENERAL", "TRADE", "LOCAL_DEFENSE", "WORLD_DEFENSE", "LOOK_FOR_GROUP", "LOOKING_FOR_GROUP", "LOCALDEFENSE", "GUILD_RECRUITMENT_CHANNEL" }
+local function channelTokens()
+    local list, t = rawget(_G, "GetChannelList"), {}
+    if type(list) ~= "function" then return t end
+    local r = pack(pcall(list))
+    if not r[1] then return t end
+    local defaults = {}
+    for _, g in ipairs(DEFAULT_CHANNELS) do local s = rawget(_G, g); if type(s) == "string" and s ~= "" then defaults[#defaults + 1] = s end end
+    for i = 2, r.n, 3 do
+        local id, name = r[i], r[i + 1]
+        if type(id) == "number" and id % 1 == 0 and id >= 1 and id <= 99 and type(name) == "string" then
+            for _, d in ipairs(defaults) do
+                if name:sub(1, #d) == d then t[#t + 1] = { tostring(id) }; break end
+            end
+        end
+    end
+    return t
+end
+local FORMAT_SECONDS = { 0, 5, 59, 60, 93, 3600, 3700, 90000 }
+local function formatTokens()
+    local t = {}
+    for _, s in ipairs(FORMAT_SECONDS) do
+        for abbr = 1, 3 do
+            t[#t + 1] = { tostring(s), tostring(abbr) }
+            t[#t + 1] = { tostring(s), tostring(abbr), "2" } -- SetMaxInterval(2): minutes
+        end
+    end
+    return t
+end
+local AREA_FALLBACK = { 1, 12, 14, 141, 215, 1519, 1537, 1637, 1657 }
+VALUE_EXTRA = {
+    ["C_GameRules.IsGameRuleActive"] = { jobs = gameRuleTokens, only = true },
+    ["C_GameRules.GetGameRuleAsFloat"] = { jobs = gameRuleTokens, only = true },
+    ["C_SpecializationInfo.GetNumSpecializationsForClassID"] = { jobs = function() return tokenRange(1, 13) end, only = true },
+    ["C_SpecializationInfo.GetSpecializationInfo"] = { jobs = function() return tokenRange(1, 6) end, only = true },
+    ["C_Map.GetAreaInfo"] = { jobs = function()
+        local t = harvestIds("maps", "areaID", 300)
+        if #t == 0 then for _, a in ipairs(AREA_FALLBACK) do t[#t + 1] = { tostring(a) } end end
+        return t
+    end, only = true },
+    ["C_Map.GetMapGroupID"] = { jobs = function() local t = harvestIds("maps", nil, 300); if #t == 0 then for _, id in ipairs(VALUE_MAPS) do t[#t + 1] = { tostring(id) } end end return t end, only = true },
+    ["C_Map.GetMapGroupMembersInfo"] = { jobs = function() return harvestIds("maps", "group", 300) end, only = true },
+    ["C_ChatInfo.GetChannelShortcutForChannelID"] = { jobs = channelTokens, only = true },
+    ["C_Minimap.GetViewRadius"] = { jobs = function() return tokenRange(0, 5) end, only = true },
+    ["SecondsFormatterMixin.Format"] = { jobs = formatTokens, only = true },
+}
+VALUE_WRAP = {
+    ["C_DateAndTime.GetSecondsUntilDailyReset"] = { need = "C_DateAndTime.GetSecondsUntilDailyReset", fn = function()
+        local reset = C_DateAndTime.GetSecondsUntilDailyReset() -- read together with the server time, so the reset moment can be worked out
+        return reset, rawget(_G, "GetServerTime") and GetServerTime() or nil
+    end },
+    ["C_Minimap.GetViewRadius"] = { need = "C_Minimap.GetViewRadius", fn = function(zoom)
+        local m = rawget(_G, "Minimap")
+        if not (type(m) == "table" and m.GetZoom and m.SetZoom) then return C_Minimap.GetViewRadius() end
+        local old = m:GetZoom()
+        m:SetZoom(zoom)
+        local ok, r = pcall(C_Minimap.GetViewRadius)
+        m:SetZoom(old) -- the player's zoom comes back
+        if not ok then error(r, 0) end
+        return r
+    end },
+    ["SecondsFormatterMixin.Format"] = { need = "SecondsFormatterMixin", text = true, fn = function(seconds, abbr, maxInterval)
+        local mixin = rawget(_G, "SecondsFormatterMixin")
+        local f = rawget(_G, "CreateFromMixins") and CreateFromMixins(mixin) or setmetatable({}, { __index = mixin })
+        f:Init(0, abbr)
+        if maxInterval and f.SetMaxInterval then f:SetMaxInterval(maxInterval) end
+        return f:Format(seconds, abbr)
+    end },
+}
 local function valueJobs(name)
     local jobs, seen = {}, {}
     local function add(...)
         local t = { ... }
         local k = table.concat(t, ",")
         if not seen[k] then seen[k] = true; jobs[#jobs + 1] = t end
+    end
+    local extra = VALUE_EXTRA[name]
+    if extra then
+        for _, t in ipairs(extra.jobs()) do add(unpack(t)) end
+        if extra.only then return jobs end
     end
     add(); add("player"); add("target"); add("0"); add("1"); add("2"); add("1", "1"); add("1", "2"); add("player", "1")
     local unitFn = name:find("^Unit") or name:find("^GetUnit") or name:find("%.Unit") or name:find("%.GetUnit")
@@ -1552,11 +1723,9 @@ local function valueArgs(tokens)
     return args, #tokens
 end
 local function valueResolve(path)
-    local t = _G
-    for part in path:gmatch("[^%.]+") do
-        if type(t) ~= "table" then return nil end
-        t = t[part]
-    end
+    local w = VALUE_WRAP[path]
+    if w then return valueLookup(w.need) ~= nil and w.fn or nil end
+    local t = valueLookup(path)
     return type(t) == "function" and t or nil
 end
 -- The strings a value may keep: the game's own (global string values, class names, harvest names).
@@ -1626,7 +1795,7 @@ local function valueEncode(v, depth, budget, allowed, forbidden)
     if ints > 0 and (strs > 0 or ints ~= count or #v ~= ints) then return nil, "keys" end
     return out
 end
-local function values()
+local function values(onDone)
     if valueRun then say("values: a run is still going, " .. valueRun.left .. " calls left") return end
     CTProbeDB = CTProbeDB or {}
     local v, b, _, toc = GetBuildInfo()
@@ -1657,6 +1826,7 @@ local function values()
                 self:SetScript("OnUpdate", nil)
                 valueRun = nil
                 say(("values: %d functions recorded; /reload to save"):format(funcs))
+                if onDone then onDone() end
                 return
             end
             local fn = valueResolve(job.name)
@@ -1665,6 +1835,10 @@ local function values()
                 local args, n = valueArgs(job.tokens)
                 local r = pack(pcall(fn, unpack(args, 1, n)))
                 if not r[1] or r.n - 1 > VALUE_MAX_RETURNS then return end
+                local wrap = VALUE_WRAP[job.name]
+                if wrap and wrap.text then -- a formatter writes the game's own words, with the numbers in them
+                    for p = 2, r.n do if type(r[p]) == "string" and #r[p] <= 40 and r[p]:find("^[%w %.<>%-]*$") then allowed[r[p]] = true end end
+                end
                 local got, budget = {}, { left = VALUE_MAX_ENTRIES }
                 for p = 2, r.n do
                     if r[p] ~= nil then
@@ -1681,6 +1855,542 @@ local function values()
     end)
 end
 
+
+-- ---- v17: static game data for the fake client (atlases, traits, item classes, spell flags) and widget behaviour ------------------------------
+-- Everything below reads game data that is the same for every player, and writes no character, realm, guild, money, chat or unit name.
+-- A talent or trait reading never copies a rank, a loadout or a config name (only the fields named in the code). The runs spread their calls over
+-- frames and wait while the player is in combat.
+local v17Runs = {}
+local function v17Start(key) v17Runs[key] = (v17Runs[key] or 0) + 1; local mine = v17Runs[key]; return function() return v17Runs[key] == mine end end
+local function spread(list, per, step, finish, alive)
+    local i = 0
+    local function batch()
+        if not alive() then return end
+        if InCombatLockdown() then C_Timer.After(1, batch) return end -- paused in combat
+        local stop = math.min(i + per, #list)
+        for k = i + 1, stop do pcall(step, list[k]) end
+        i = stop
+        if i < #list then C_Timer.After(0, batch) else finish() end
+    end
+    batch()
+end
+local function isnum(v) return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge end
+local function gamePath(s) return type(s) == "string" and #s <= 260 and s:find("^[%w_%-%.\\/ ]+$") and (s:find("^Interface[\\/]") or s:find("^Textures[\\/]") or s:find("^Fonts[\\/]")) and s or nil end
+local function fileValue(v) if isnum(v) then return v end return gamePath(v) end
+
+local ATLAS_PER_FRAME = 200
+harvestAtlases = function(onDone)
+    local get = C_Texture and C_Texture.GetAtlasInfo or rawget(_G, "GetAtlasInfo")
+    if type(get) ~= "function" then say("harvest: this client has no C_Texture.GetAtlasInfo"); if onDone then onDone() end return end
+    local list = {}
+    for name in tostring(ctNS.atlasNames or ""):gmatch("[^\r\n]+") do list[#list + 1] = name end
+    if #list == 0 then say("harvest: AtlasNames.lua holds no names; it is generated by tools/ctprobe/gen_atlas_names.py"); if onDone then onDone() end return end
+    local h = harvestDB()
+    h.atlases = {}
+    local found = 0
+    spread(list, ATLAS_PER_FRAME, function(name)
+        local ok, info = pcall(get, name)
+        if not (ok and type(info) == "table") then return end
+        local e = {}
+        for _, k in ipairs({ "width", "height", "leftTexCoord", "rightTexCoord", "topTexCoord", "bottomTexCoord" }) do if isnum(info[k]) then e[k] = info[k] end end
+        for _, k in ipairs({ "tilesHorizontally", "tilesVertically" }) do if type(info[k]) == "boolean" then e[k] = info[k] end end
+        local rs = info.rawSize
+        if type(rs) == "table" then
+            local x, y = rs.x or rs.width, rs.y or rs.height
+            if isnum(x) and isnum(y) then e.rawSize = { x = x, y = y } end
+        end
+        e.file, e.filename = fileValue(info.file), fileValue(info.filename)
+        h.atlases[name] = e
+        found = found + 1
+    end, function()
+        say(("harvest: %d of %d atlas names answered. /reload to save them"):format(found, #list))
+        if onDone then onDone() end
+    end, v17Start("atlases"))
+end
+
+local function gfnExists(path) local t = _G; for part in path:gmatch("[^%.]+") do if type(t) ~= "table" then return false end t = t[part] end return type(t) == "function" end
+local function traitIcon(v) return fileValue(v) end
+local function legacyTraits(t)
+    local n = try("GetNumTalentTabs")
+    if type(n) ~= "number" or n < 1 then return end
+    t.tabs = {}
+    for tab = 1, math.min(n, 5) do
+        local name, icon, _, background = try("GetTalentTabInfo", tab) -- the third value is the character's points: never read into the record
+        local row = { name = type(name) == "string" and name or nil, icon = traitIcon(icon), background = gamePath(background), talents = {} }
+        local count = try("GetNumTalents", tab)
+        for i = 1, math.min(type(count) == "number" and count or 0, 60) do
+            local r = pack(try("GetTalentInfo", tab, i)) -- 1 name, 2 icon, 3 tier, 4 column, 5 rank (skipped), 6 maxRank, 7 exceptional
+            local p = pack(try("GetTalentPrereqs", tab, i)) -- tier, column, learnable, repeated
+            local pre = {}
+            for k = 1, p.n, 3 do if isnum(p[k]) and isnum(p[k + 1]) then pre[#pre + 1] = { tier = p[k], column = p[k + 1] } end end
+            row.talents[i] = { name = type(r[1]) == "string" and r[1] or nil, icon = traitIcon(r[2]), tier = isnum(r[3]) and r[3] or nil, column = isnum(r[4]) and r[4] or nil,
+                maxRank = isnum(r[6]) and r[6] or nil, exceptional = type(r[7]) == "boolean" and r[7] or nil, prereqs = #pre > 0 and pre or nil }
+        end
+        t.tabs[tab] = row
+    end
+end
+local function modernTraits(t)
+    local classes = try("GetNumClasses")
+    if not (type(classes) == "number" and gfnExists("C_ClassTalents.GetTraitTreeForSpec")) then return end
+    local cfg = Constants and Constants.TraitConsts and Constants.TraitConsts.VIEW_TRAIT_CONFIG_ID
+    t.specs, t.entries, t.definitions = {}, {}, {}
+    for classID = 1, classes do
+        local specs = try("C_SpecializationInfo.GetNumSpecializationsForClassID", classID) or try("GetNumSpecializationsForClassID", classID)
+        for i = 1, math.min(type(specs) == "number" and specs or 0, 4) do
+            local specID, name, _, icon, role = try("GetSpecializationInfoForClassID", classID, i)
+            local treeID = isnum(specID) and try("C_ClassTalents.GetTraitTreeForSpec", specID)
+            if isnum(specID) then
+                local spec = { classID = classID, index = i, name = type(name) == "string" and name or nil, icon = traitIcon(icon),
+                    role = type(role) == "string" and role:find("^[A-Z_]+$") and role or nil, treeID = isnum(treeID) and treeID or nil, nodes = {} }
+                local nodes = isnum(treeID) and try("C_Traits.GetTreeNodes", treeID)
+                for k, nodeID in ipairs(type(nodes) == "table" and nodes or {}) do
+                    if k > 300 then break end
+                    local info = cfg and try("C_Traits.GetNodeInfo", cfg, nodeID)
+                    local row = {}
+                    if type(info) == "table" and info.ID == nodeID then
+                        for _, f in ipairs({ "type", "maxRanks", "posX", "posY", "flags" }) do if isnum(info[f]) then row[f] = info[f] end end -- never currentRank, activeRank or ranksPurchased
+                        local ents = {}
+                        for j, eid in ipairs(type(info.entryIDs) == "table" and info.entryIDs or {}) do
+                            if j > 8 then break end
+                            if isnum(eid) then
+                                ents[#ents + 1] = eid
+                                local ei = try("C_Traits.GetEntryInfo", cfg, eid)
+                                if type(ei) == "table" and not t.entries[eid] then
+                                    t.entries[eid] = { definitionID = isnum(ei.definitionID) and ei.definitionID or nil, type = isnum(ei.type) and ei.type or nil, maxRanks = isnum(ei.maxRanks) and ei.maxRanks or nil }
+                                    local def = isnum(ei.definitionID) and try("C_Traits.GetDefinitionInfo", ei.definitionID)
+                                    if type(def) == "table" and isnum(def.spellID) then t.definitions[ei.definitionID] = { spellID = def.spellID } end
+                                end
+                            end
+                        end
+                        row.entryIDs = #ents > 0 and ents or nil
+                    end
+                    spec.nodes[nodeID] = row
+                end
+                t.specs[specID] = spec
+            end
+        end
+    end
+end
+harvestTraits = function(onDone)
+    local h = harvestDB()
+    local t = {}
+    pcall(legacyTraits, t)
+    pcall(modernTraits, t)
+    h.traits = (t.tabs or t.specs) and t or nil
+    say(h.traits and ("harvest: traits: %s. /reload to save them"):format(t.tabs and "talent tabs" or "trait trees") or "harvest: this client answers no talent or trait data")
+    if onDone then onDone() end
+end
+
+harvestItemClasses = function(onDone)
+    local h = harvestDB()
+    local classes, n = {}, 0
+    for classID = 0, 24 do
+        local name = try("C_Item.GetItemClassInfo", classID) or try("GetItemClassInfo", classID)
+        if type(name) == "string" and name ~= "" then
+            local row = { name = name, sub = {} }
+            for sub = 0, 40 do
+                local r = pack(try("C_Item.GetItemSubClassInfo", classID, sub))
+                if r.n == 0 or type(r[1]) ~= "string" then r = pack(try("GetItemSubClassInfo", classID, sub)) end
+                if type(r[1]) == "string" and r[1] ~= "" then row.sub[sub] = { name = r[1] }
+                    if type(r[2]) == "boolean" then row.sub[sub].isArmorType = r[2] end
+                    n = n + 1 end
+            end
+            classes[classID] = row
+        end
+    end
+    h.itemclasses = next(classes) and classes or nil
+    say(("harvest: item classes: %d subclasses. /reload to save them"):format(n))
+    if onDone then onDone() end
+end
+
+local SPELLFLAG_PER_FRAME = 100
+local function spellCall(cname, gname, ...)
+    local f = C_Spell and C_Spell[cname]
+    if type(f) ~= "function" then f = rawget(_G, gname) end
+    if type(f) ~= "function" then return end
+    local r = pack(pcall(f, ...))
+    if r[1] then return unpack(r, 2, r.n) end
+end
+local function spellFlags(id)
+    local e = {}
+    e.passive = spellCall("IsSpellPassive", "IsPassiveSpell", id)
+    e.harmful = spellCall("IsSpellHarmful", "IsHarmfulSpell", id)
+    e.helpful = spellCall("IsSpellHelpful", "IsHelpfulSpell", id)
+    e.hasRange = spellCall("SpellHasRange", "SpellHasRange", id)
+    e.autoRepeat = spellCall("IsAutoRepeatSpell", "IsAutoRepeatSpell", id)
+    e.important = spellCall("IsSpellImportant", "IsSpellImportant", id)
+    local usable, noMana = spellCall("IsSpellUsable", "IsUsableSpell", id)
+    e.usable, e.noMana = usable, noMana
+    local sub = spellCall("GetSpellSubtext", "GetSpellSubtext", id)
+    if type(sub) == "string" and sub ~= "" and #sub <= 80 then e.subtext = sub end
+    local desc = spellCall("GetSpellDescription", "GetSpellDescription", id)
+    if type(desc) == "string" and desc ~= "" and #desc <= 1000 then e.description = desc end -- game text; the probe keeps what the client returns
+    local cd, gcd = spellCall("GetSpellBaseCooldown", "GetSpellBaseCooldown", id)
+    if isnum(cd) then e.baseCooldown = cd end
+    if isnum(gcd) then e.baseGcd = gcd end
+    local cost = spellCall("GetSpellPowerCost", "GetSpellPowerCost", id)
+    if type(cost) == "table" then
+        local list = {}
+        for i, c in ipairs(cost) do
+            if i > 6 then break end
+            if type(c) == "table" then
+                local row = {}
+                for _, k in ipairs({ "type", "cost", "minCost", "costPercent", "costPerSec" }) do if isnum(c[k]) then row[k] = c[k] end end
+                list[#list + 1] = row
+            end
+        end
+        e.powerCost = list
+    end
+    local stacks = spellCall("GetSpellMaxCumulativeAuraApplications", "GetSpellMaxCumulativeAuraApplications", id)
+    if isnum(stacks) then e.maxStacks = stacks end
+    local count = spellCall("GetSpellCastCount", "GetSpellCount", id)
+    if count ~= nil then e.castCountType = type(count) end -- how many casts the bags allow is the character's, so only the type is kept
+    return e
+end
+harvestSpellFlags = function(first, last, onDone)
+    first, last = harvestRange(first, last)
+    if not first then say("harvest: write the spell id range, such as /ctp harvest spellflags 1 60000"); return end
+    local h = harvestDB()
+    h.spellflags = h.spellflags or {}
+    local ids = {}
+    for id in pairs(h.spells or {}) do if type(id) == "number" and id >= first and id <= last then ids[#ids + 1] = id end end
+    table.sort(ids)
+    local schools = {}
+    local gs = rawget(_G, "GetSchoolString")
+    if type(gs) == "function" then
+        for mask = 1, 127 do local ok, s = pcall(gs, mask); if ok and type(s) == "string" and s ~= "" and #s <= 60 then schools[mask] = s end end
+        h.schoolStrings = schools
+    end
+    local n = 0
+    spread(ids, SPELLFLAG_PER_FRAME, function(id) h.spellflags[id] = spellFlags(id); n = n + 1 end, function()
+        say(("harvest: spell flags %d to %d done, %d spells. /reload to save them"):format(first, last, n))
+        if onDone then onDone() end
+    end, v17Start("spellflags"))
+end
+
+-- /ctp measure widgets (v17): new-frame defaults and behaviours, in CTProbeDB.measure.widgets. A value is a number, a boolean, an enum token
+-- (strata, anchor points), or { object = type } for a game object and { type = t } for anything else; the cursor sections keep booleans only.
+local function wplain(v)
+    local ty = type(v)
+    if ty == "number" then if isnum(v) then return v end return { type = "number" } end
+    if ty == "boolean" then return v end
+    if ty == "string" then if #v <= 40 and v:find("^[A-Z][A-Z0-9_]*$") then return v end return { type = "string", len = #v } end
+    if ty == "table" then
+        local ok, ot = pcall(function() return v.GetObjectType and v:GetObjectType() end)
+        if ok and type(ot) == "string" then return { object = ot } end
+        return { type = "table" }
+    end
+    return { type = ty }
+end
+local function wread(obj, name, ...)
+    local ok0, f = pcall(function() return obj and obj[name] end)
+    if not (ok0 and type(f) == "function") then return { missing = true } end
+    local r = pack(pcall(f, obj, ...))
+    if not r[1] then return { error = true } end
+    local o = { n = r.n - 1 }
+    for i = 2, r.n do if r[i] ~= nil then o[i - 1] = wplain(r[i]) end end
+    return o
+end
+local function wnew(ty, parent)
+    local ok, f = pcall(CreateFrame, ty, nil, parent or UIParent)
+    return ok and f or nil
+end
+local function wreads(obj, names, out)
+    out = out or {}
+    for _, n in ipairs(names) do out[n] = wread(obj, n) end
+    return out
+end
+local WIDGET_TYPES = { "Frame", "Button", "CheckButton", "EditBox", "Slider", "ScrollFrame", "StatusBar", "Cooldown" }
+local WIDGET_SECTIONS = {}
+local function wsection(name, fn) WIDGET_SECTIONS[#WIDGET_SECTIONS + 1] = { name = name, fn = fn } end
+wsection("defaults", function(W)
+    W.defaults = {}
+    for _, ty in ipairs(WIDGET_TYPES) do
+        local f = wnew(ty)
+        W.defaults[ty] = f and wreads(f, { "IsMouseEnabled", "IsKeyboardEnabled", "IsMouseWheelEnabled", "IsMovable", "IsResizable", "IsClampedToScreen", "IsUserPlaced" }) or { missing = true }
+        if f then pcall(f.Hide, f) end
+    end
+end)
+wsection("levels", function(W)
+    local L = {}
+    local plain = wnew("Frame")
+    L.underUIParent = plain and { level = wread(plain, "GetFrameLevel"), strata = wread(plain, "GetFrameStrata") } or { missing = true }
+    L.uiParent = { level = wread(UIParent, "GetFrameLevel"), strata = wread(UIParent, "GetFrameStrata") }
+    local parent = wnew("Frame")
+    if parent then
+        pcall(parent.SetFrameStrata, parent, "DIALOG"); pcall(parent.SetFrameLevel, parent, 7)
+        local child = wnew("Frame", parent)
+        L.underDialog7 = child and { level = wread(child, "GetFrameLevel"), strata = wread(child, "GetFrameStrata") } or { missing = true }
+        pcall(parent.SetFrameStrata, parent, "TOOLTIP")
+        L.afterParentStrata = child and { strata = wread(child, "GetFrameStrata"), level = wread(child, "GetFrameLevel") } or { missing = true }
+        pcall(parent.SetFrameLevel, parent, 20)
+        L.afterParentLevel = child and { level = wread(child, "GetFrameLevel") } or { missing = true }
+        pcall(parent.Hide, parent)
+    end
+    if plain then pcall(plain.Hide, plain) end
+    W.levels = L
+end)
+wsection("textures", function(W)
+    local T = {}
+    local function texture(f, m)
+        local r = wread(f, m)
+        if r.missing or r.error then return r end
+        return { n = r.n, isNil = r[1] == nil, object = type(r[1]) == "table" and r[1].object or nil }
+    end
+    for ty, methods in pairs({ Button = { "GetNormalTexture", "GetHighlightTexture", "GetPushedTexture", "GetDisabledTexture" },
+        CheckButton = { "GetNormalTexture", "GetHighlightTexture", "GetPushedTexture", "GetDisabledTexture", "GetCheckedTexture", "GetDisabledCheckedTexture" },
+        Slider = { "GetThumbTexture" }, StatusBar = { "GetStatusBarTexture" } }) do
+        local f = wnew(ty)
+        T[ty] = {}
+        for _, m in ipairs(methods) do T[ty][m] = f and texture(f, m) or { missing = true } end
+        if f then pcall(f.Hide, f) end
+    end
+    W.textures = T
+end)
+local WIDGET_LONG = "The quick brown fox jumps over the lazy dog and keeps running"
+local WIDGET_TEXTS = { { "empty", "" }, { "abcd", "abcd" }, { "twoLines", "abcd\nefgh" }, { "long", WIDGET_LONG } }
+wsection("fontstrings", function(W)
+    local F = {}
+    local host = wnew("Frame")
+    local fs = host and host.CreateFontString and host:CreateFontString(nil, "OVERLAY")
+    if not fs then W.fontstrings = { missing = true } return end
+    for _, size in ipairs({ 10, 12, 20 }) do
+        local row = {}
+        pcall(fs.SetFont, fs, "Fonts\\FRIZQT__.TTF", size, "")
+        pcall(fs.SetWidth, fs, 0)
+        for _, t in ipairs(WIDGET_TEXTS) do
+            pcall(fs.SetText, fs, t[2])
+            row[t[1]] = { width = wread(fs, "GetStringWidth"), height = wread(fs, "GetStringHeight"), lines = wread(fs, "GetNumLines"),
+                unbounded = wread(fs, "GetUnboundedStringWidth"), letters = wread(fs, "GetNumLetters") }
+        end
+        pcall(fs.SetText, fs, WIDGET_LONG)
+        pcall(fs.SetWidth, fs, 60)
+        for _, wrap in ipairs({ true, false }) do
+            pcall(fs.SetWordWrap, fs, wrap)
+            row[wrap and "width60Wrap" or "width60NoWrap"] = { width = wread(fs, "GetStringWidth"), lines = wread(fs, "GetNumLines"), truncated = wread(fs, "IsTruncated") }
+        end
+        F[tostring(size)] = row
+    end
+    pcall(host.Hide, host)
+    W.fontstrings = F
+end)
+wsection("geometry", function(W)
+    local G = {}
+    local function rect(f) return { left = wread(f, "GetLeft"), bottom = wread(f, "GetBottom"), right = wread(f, "GetRight"), top = wread(f, "GetTop"), rect = wread(f, "GetRect"), center = wread(f, "GetCenter") } end
+    local a = wnew("Frame")
+    if a then
+        pcall(a.SetScale, a, 2); pcall(a.SetSize, a, 100, 50); pcall(a.SetPoint, a, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", 10, 20)
+        local b = wnew("Frame")
+        if b then pcall(b.SetSize, b, 20, 20); pcall(b.SetPoint, b, "LEFT", a, "RIGHT", 0, 0) end
+        G.scaled = rect(a)
+        G.anchoredToScaled = b and { left = wread(b, "GetLeft") } or { missing = true }
+        local loose = wnew("Frame")
+        G.unanchored = loose and { point = wread(loose, "GetPoint"), numPoints = wread(loose, "GetNumPoints"), left = wread(loose, "GetLeft"), rect = wread(loose, "GetRect") } or { missing = true }
+        G.uiParent = { left = wread(UIParent, "GetLeft"), rect = wread(UIParent, "GetRect") }
+        W.geometry = G
+        C_Timer.After(0.1, function() -- a second reading after a frame: does the client lay out at once or on the next frame?
+            G.scaledLater = rect(a)
+            G.anchoredToScaledLater = b and { left = wread(b, "GetLeft") } or { missing = true }
+            for _, f in ipairs({ a, b, loose }) do if f then pcall(f.Hide, f) end end
+        end)
+    else W.geometry = { missing = true } end
+end)
+wsection("cursor", function(W)
+    local C = {}
+    local f = wnew("Frame")
+    local foci = rawget(_G, "GetMouseFoci")
+    local list = type(foci) == "function" and select(2, pcall(foci))
+    C.mouseFoci = type(list) == "table" and { n = #list, first = list[1] and wplain(list[1]) or nil } or { missing = type(foci) ~= "function" }
+    local focus = rawget(_G, "GetMouseFocus")
+    if type(focus) == "function" then local ok, o = pcall(focus); C.mouseFocus = ok and o ~= nil and wplain(o) or { isNil = ok and o == nil } end
+    local x, y = nil, nil
+    if rawget(_G, "GetCursorPosition") then local ok, cx, cy = pcall(GetCursorPosition); if ok then x, y = cx, cy end end
+    local sw, sh = rawget(_G, "GetScreenWidth") and GetScreenWidth(), rawget(_G, "GetScreenHeight") and GetScreenHeight()
+    local scale = wread(UIParent, "GetEffectiveScale")
+    local s = scale[1]
+    C.cursorPosition = { numbers = isnum(x) and isnum(y), insideScreenWidth = isnum(x) and isnum(sw) and x <= sw or nil,
+        insideScaledScreenWidth = isnum(x) and isnum(sw) and type(s) == "number" and x <= sw * s or nil,
+        insideScreenHeight = isnum(y) and isnum(sh) and y <= sh or nil, insideScaledScreenHeight = isnum(y) and isnum(sh) and type(s) == "number" and y <= sh * s or nil }
+    if f and isnum(x) and isnum(y) and type(s) == "number" and s > 0 then
+        pcall(f.SetSize, f, 10, 10); pcall(f.ClearAllPoints, f)
+        pcall(f.SetPoint, f, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", x / s - 11, y / s - 5) -- the right edge is 1 pixel left of the cursor
+        C.nearEdge = { isMouseOver = wread(f, "IsMouseOver"), pad2Right = wread(f, "IsMouseOver", 0, 0, 0, 2), padMinus2Right = wread(f, "IsMouseOver", 0, 0, 0, -2),
+            pad2All = wread(f, "IsMouseOver", 2, -2, -2, 2) }
+        pcall(f.SetPoint, f, "BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0) -- far corner again: away from the cursor in a normal setup
+        pcall(f.ClearAllPoints, f); pcall(f.SetPoint, f, "TOPRIGHT", UIParent, "TOPRIGHT", 0, 0)
+        C.awayFromCursor = { isMouseOver = wread(f, "IsMouseOver") }
+    end
+    if f then pcall(f.Hide, f) end
+    W.cursor = C
+end)
+wsection("security", function(W)
+    local S = {}
+    local frame = wnew("Frame")
+    local function reads(obj)
+        local row = {}
+        for _, m in ipairs({ "IsForbidden", "HasSecretValues", "CanBeAccessedInContext", "IsAnchoringRestricted" }) do
+            row[m] = wread(obj, m) -- this file is addon code, so the call is already made from tainted code
+            local f = obj and obj[m]
+            local sc = rawget(_G, "securecall")
+            if type(f) == "function" and type(sc) == "function" then
+                local r = pack(pcall(sc, f, obj))
+                row[m .. "ViaSecurecall"] = r[1] and wplain(r[2]) or { error = true }
+            end
+        end
+        local issecure = rawget(_G, "issecure")
+        if type(issecure) == "function" then row.callSiteSecure = select(2, pcall(issecure)) end
+        return row
+    end
+    S.addonFrame = frame and reads(frame) or { missing = true }
+    S.gameTooltip = rawget(_G, "GameTooltip") and reads(GameTooltip) or { missing = true }
+    if frame then pcall(frame.Hide, frame) end
+    W.security = S
+end)
+wsection("playermodel", function(W)
+    local m = wnew("PlayerModel")
+    if not m then W.playermodel = { missing = true } return end
+    local P = {}
+    local function snap() return { displayInfo = wread(m, "GetDisplayInfo"), fileID = wread(m, "GetModelFileID"), unitGUIDType = wread(m, "GetModelUnitGUID") } end
+    P.before = snap()
+    pcall(m.SetDisplayInfo, m, 5); P.afterDisplayInfo5 = snap()
+    pcall(m.SetModel, m, 123); P.afterModel123 = snap()
+    pcall(m.SetModel, m, "path.m2"); P.afterModelPath = snap()
+    pcall(m.ClearModel, m); P.afterClear = snap()
+    pcall(m.Hide, m)
+    W.playermodel = P
+end)
+wsection("simplehtml", function(W)
+    local H = {}
+    for _, fixed in ipairs({ true, false }) do
+        local h = wnew("SimpleHTML")
+        if not h then W.simplehtml = { missing = true } return end
+        pcall(h.SetFont, h, "p", "Fonts\\FRIZQT__.TTF", 12, ""); pcall(h.SetFont, h, "Fonts\\FRIZQT__.TTF", 12, "")
+        if fixed then pcall(h.SetWidth, h, 200) end
+        pcall(h.SetHeight, h, 200)
+        local row = {}
+        for _, n in ipairs({ 1, 2, 5 }) do
+            pcall(h.SetText, h, "<html><body>" .. ("<p>Line of text</p>"):rep(n) .. "</body></html>")
+            row[tostring(n)] = wread(h, "GetContentHeight")
+        end
+        H[fixed and "fixedWidth" or "noWidth"] = row
+        pcall(h.Hide, h)
+    end
+    W.simplehtml = H
+end)
+local widgetRunning = false
+local function measureWidgets(onDone)
+    if widgetRunning then say("measure: the widget readings are still running") return end
+    local meas = CTProbeDB and CTProbeDB.measure
+    if not meas then say("measure: saved variables are not loaded yet") return end
+    widgetRunning = true
+    local W = { version = VERSION, build = { GetBuildInfo() } }
+    meas.widgets = W
+    W.sections = {}
+    local i = 0
+    local function nextSection()
+        if InCombatLockdown() then C_Timer.After(1, nextSection) return end
+        i = i + 1
+        local s = WIDGET_SECTIONS[i]
+        if not s then
+            widgetRunning = false
+            say(("measure: widgets: %d sections recorded; /reload to save"):format(#W.sections))
+            if onDone then onDone() end
+            return
+        end
+        local ok, err = pcall(s.fn, W)
+        W.sections[#W.sections + 1] = s.name
+        if not ok then W[s.name] = { error = true } end
+        C_Timer.After(0, nextSection)
+    end
+    nextSection()
+end
+
+-- /ctp collect (v17): every reading in order, spread over frames, safe in a city (reads only), paused in combat, and resumable. The state is
+-- CTProbeDB.collect = { running, stage, pos }; after a /reload the run goes on from the stage it was in (a chunk that was running starts again).
+local COLLECT_RANGE = { era = { items = 60000, spells = 100000 }, forever = { items = 260000, spells = 500000 } } -- the highest ids a run asks for
+local ITEM_CHUNK, SPELL_CHUNK = 5000, 25000
+local function collectClient() local _, _, _, toc = GetBuildInfo(); return (tonumber(toc) or 0) >= 16000 and "forever" or "era" end
+local function chunked(field, size, run) -- one stage in id chunks; st.pos is where the next chunk starts
+    return function(st, done, again)
+        local max = (CTProbeDB.collectRange or COLLECT_RANGE[collectClient()])[field] -- collectRange is for the tests
+        local first = st.pos or 1
+        local last = math.min(first + size - 1, max)
+        run(first, last, function()
+            if last >= max then done() else st.pos = last + 1; again() end
+        end)
+    end
+end
+local function whenFree(busy, go) -- wait until a run that is still going has ended
+    if busy() then C_Timer.After(1, function() whenFree(busy, go) end) else go() end
+end
+local STAGES = {
+    { "measure", function(_, done) measureStatus(); done() end },
+    { "shapes", function(_, done) whenFree(function() return shapeRun end, function() shapes(done) end) end },
+    { "values", function(_, done) whenFree(function() return valueRun end, function() values(done) end) end },
+    { "maps", function(_, done) harvestMaps(); done() end },
+    { "items", chunked("items", ITEM_CHUNK, harvestItems) },
+    { "spells", chunked("spells", SPELL_CHUNK, harvestSpells) }, -- spellflags reads the spells this stage harvested
+    { "spellflags", chunked("spells", SPELL_CHUNK, harvestSpellFlags) },
+    { "itemclasses", function(_, done) harvestItemClasses(done) end },
+    { "atlases", function(_, done) harvestAtlases(done) end },
+    { "traits", function(_, done) harvestTraits(done) end },
+    { "widgets", function(_, done) measureWidgets(done) end },
+}
+local collectBusy, collectPaused = false, false
+local function collectRun()
+    local st = CTProbeDB and CTProbeDB.collect
+    if not (st and st.running) or collectBusy then return end
+    if InCombatLockdown() then
+        if not collectPaused then collectPaused = true; say("collect: paused in combat; it goes on when the combat ends") end
+        C_Timer.After(2, collectRun)
+        return
+    end
+    collectPaused = false
+    local stage = STAGES[st.stage]
+    if not stage then
+        st.running = false
+        say("collect: done; /reload to save")
+        return
+    end
+    collectBusy = true
+    if not st.pos then say(("collect: stage %d of %d: %s"):format(st.stage, #STAGES, stage[1])) end
+    local function release() collectBusy = false end
+    local ok, err = pcall(stage[2], st, function() release(); st.pos = nil; st.stage = st.stage + 1; C_Timer.After(0, collectRun) end,
+        function() release(); C_Timer.After(0, collectRun) end)
+    if not ok then
+        release()
+        say(("collect: stage %s failed (%s); it goes on with the next one"):format(stage[1], tostring(err)))
+        st.pos = nil; st.stage = st.stage + 1
+        C_Timer.After(0, collectRun)
+    end
+end
+local function collect(arg)
+    CTProbeDB = CTProbeDB or {}
+    local st = CTProbeDB.collect
+    if arg == "stop" then
+        if st then st.running = false end
+        collectBusy = false
+        say("collect: stopped. /ctp collect starts again at the stage it stopped in; /ctp collect reset starts over")
+    elseif arg == "status" then
+        if st and st.running then say(("collect: running, stage %d of %d (%s)"):format(st.stage, #STAGES, STAGES[st.stage] and STAGES[st.stage][1] or "end"))
+        elseif st and st.stage and STAGES[st.stage] then say(("collect: stopped at stage %d of %d (%s)"):format(st.stage, #STAGES, STAGES[st.stage][1]))
+        else say("collect: nothing running") end
+    else
+        if arg == "reset" or not st or (st.stage and not STAGES[st.stage]) then st = { stage = 1 }; CTProbeDB.collect = st end
+        if st.running and collectBusy then say("collect: already running") return end
+        st.running = true
+        say(("collect: v%d starts at stage %d of %d. Stay in a safe place; it pauses in combat. The last line says when it is done"):format(VERSION, st.stage, #STAGES))
+        collectRun()
+    end
+end
+collectResume = function()
+    local st = CTProbeDB and CTProbeDB.collect
+    if st and st.running then
+        say(("collect: going on at stage %d of %d after the reload"):format(st.stage or 1, #STAGES))
+        C_Timer.After(5, collectRun)
+    end
+end
+
 SLASH_CTPROBE1 = "/ctp"
 SlashCmdList.CTPROBE = function(msg)
     if msg == "build" then build()
@@ -1689,6 +2399,8 @@ SlashCmdList.CTPROBE = function(msg)
     elseif msg == "tooltip" then tooltip()
     elseif msg:match("^tooltip scan") then measureScan(msg:match("^tooltip scan%s*(%S*)"))
     elseif msg == "measure" then measureStatus()
+    elseif msg == "measure widgets" then measureWidgets()
+    elseif msg:match("^collect") then collect(msg:match("^collect%s*(%S*)"))
     elseif msg:match("^item") then measureItem(msg:match("^item%s*(.-)%s*$"))
     elseif msg == "record arm" or msg:match("^record arm ") then arm(msg:match("^record arm%s+(.+)$"))
     elseif msg == "record status" then status()
@@ -1701,5 +2413,5 @@ SlashCmdList.CTPROBE = function(msg)
     elseif msg == "life" then
         for _, l in ipairs(log or early) do if l:find("life", 1, true) then print(l) end end -- the whole log, all sessions
     elseif msg:match("^taint") then taint(msg:match("^taint%s*(%S*)"))
-    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, harvest, shapes, values, life, clear") end
+    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, harvest, shapes, values, collect, life, clear") end
 end

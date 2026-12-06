@@ -5232,6 +5232,133 @@ class ShapesImport(unittest.TestCase):
 
 
 
+class HarvestV17(unittest.TestCase):
+    """CTProbe v17: atlases, spell flags, traits, item classes, item extras and widget readings become tools/recordings files, kept to named fields."""
+    SV = '''CTProbeDB = {
+["harvest"] = {
+["build"] = { "1.60.1", "71139", "Dec 1 2026", 16001 },
+["atlases"] = { ["good-atlas"] = { ["width"] = 32, ["height"] = 16, ["rawSize"] = { ["x"] = 64, ["y"] = 32 }, ["tilesVertically"] = true, ["file"] = 12345, ["filename"] = "Interface\\\\Foo\\\\Bar", ["owner"] = "Thrall" },
+  ["bad name with spaces"] = { ["width"] = 1 }, ["path-atlas"] = { ["width"] = 2, ["file"] = "C:\\\\Users\\\\me\\\\x.blp" } },
+["spellflags"] = { [133] = { ["passive"] = false, ["harmful"] = true, ["subtext"] = "Rank 1", ["baseCooldown"] = 0, ["castCountType"] = "number",
+  ["powerCost"] = { { ["type"] = 0, ["cost"] = 30, ["name"] = "Mana" } }, ["owner"] = "Thrall" } },
+["schoolStrings"] = { [4] = "Fire" },
+["traits"] = { ["tabs"] = { { ["name"] = "Arms", ["points"] = 31, ["talents"] = { { ["name"] = "T1", ["tier"] = 1, ["column"] = 2, ["maxRank"] = 5, ["rank"] = 3 } } } },
+  ["specs"] = { [71] = { ["name"] = "Arms", ["nodes"] = { [10] = { ["maxRanks"] = 3, ["currentRank"] = 2, ["entryIDs"] = { 20 } } }, ["loadout"] = "Mine" } } },
+["itemclasses"] = { [2] = { ["name"] = "Weapon", ["sub"] = { [7] = { ["name"] = "Swords", ["isArmorType"] = false } } } },
+["items"] = { [25] = { ["name"] = "Sword", ["quality"] = 2, ["nReturns"] = 13, ["nilReturns"] = { 11 }, ["stats"] = { ["ITEM_MOD_STRENGTH_SHORT"] = 5, ["lower"] = 1 },
+  ["spellName"] = "Spell", ["spellID"] = 4242, ["usable"] = true, ["noMana"] = false, ["set"] = "Set Name", ["isKeystone"] = false, ["guid"] = "Item-1-2-3", ["unique"] = 99 } },
+["itemsInstant"] = { [26] = { ["n"] = 7, ["v"] = { 26, "Armor", "Cloth", "INVTYPE_CHEST", 135001, 4, 1 } } },
+},
+["measure"] = { ["widgets"] = { ["version"] = 17, ["build"] = { "1.60.1", "71139", "Dec 1 2026", 16001 }, ["sections"] = { "defaults" },
+  ["defaults"] = { ["Frame"] = { ["IsMouseEnabled"] = { ["n"] = 1, [1] = false } } }, ["levels"] = { ["uiParent"] = { ["strata"] = { ["n"] = 1, [1] = "MEDIUM" } } },
+  ["cursor"] = { ["cursorPosition"] = { ["numbers"] = true }, ["leak"] = "a player name", ["x"] = 123.5 } } },
+}
+'''
+
+    def run_recordings(self, text=None):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "CTProbe.lua")
+        with open(path, "w") as f: f.write(text or self.SV)
+        out = os.path.join(d, "rec")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["recordings", "--src", path, "-o", out]), 0)
+        return out
+
+    def read(self, out, name):
+        with open(os.path.join(out, name), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_atlases_keep_the_named_fields_and_a_game_path_only(self):
+        out = self.run_recordings()
+        a = self.read(out, "forever-atlases.json")
+        self.assertEqual((a["format"], a["client"], a["build"]), (1, "forever", "1.60.1"))
+        self.assertEqual(a["atlases"]["good-atlas"], {"width": 32, "height": 16, "rawSize": {"x": 64, "y": 32}, "tilesVertically": True, "file": 12345, "filename": "Interface\\Foo\\Bar"})
+        self.assertEqual(a["atlases"]["path-atlas"], {"width": 2}, "a path that is not the game's is dropped")
+        self.assertNotIn("bad name with spaces", a["atlases"], "a name that does not look like an atlas name is dropped")
+
+    def test_spell_flags_keep_the_named_fields_and_the_school_strings(self):
+        s = self.read(self.run_recordings(), "forever-spellflags.json")
+        self.assertEqual(s["spellflags"]["133"], {"passive": False, "harmful": True, "subtext": "Rank 1", "baseCooldown": 0, "castCountType": "number", "powerCost": [{"type": 0, "cost": 30}]})
+        self.assertEqual(s["schoolStrings"], {"4": "Fire"})
+
+    def test_traits_never_keep_a_rank_a_point_count_or_a_loadout(self):
+        t = self.read(self.run_recordings(), "forever-traits.json")["traits"]
+        self.assertEqual(t["tabs"]["1"], {"name": "Arms", "talents": {"1": {"name": "T1", "tier": 1, "column": 2, "maxRank": 5}}})
+        self.assertEqual(t["specs"]["71"], {"name": "Arms", "nodes": {"10": {"maxRanks": 3, "entryIDs": [20]}}})
+        text = json.dumps(t)
+        for leaked in ("points", "rank\"", "currentRank", "loadout", "Mine"):
+            self.assertNotIn(leaked, text)
+
+    def test_item_classes_and_item_extras_are_kept_and_an_owner_or_unique_id_is_not(self):
+        out = self.run_recordings()
+        c = self.read(out, "forever-itemclasses.json")["itemclasses"]
+        self.assertEqual(c["2"], {"name": "Weapon", "sub": {"7": {"name": "Swords", "isArmorType": False}}})
+        items = self.read(out, "forever-items.json")
+        self.assertEqual(items["items"]["25"], {"name": "Sword", "quality": 2, "nReturns": 13, "nilReturns": [11], "spellName": "Spell", "spellID": 4242, "usable": True,
+                                                 "noMana": False, "set": "Set Name", "isKeystone": False, "stats": {"ITEM_MOD_STRENGTH_SHORT": 5}})
+        self.assertEqual(items["instant"]["26"], {"n": 7, "v": {"1": 26, "2": "Armor", "3": "Cloth", "4": "INVTYPE_CHEST", "5": 135001, "6": 4, "7": 1}})
+
+    def test_widget_readings_keep_numbers_booleans_and_enum_tokens_only(self):
+        w = self.read(self.run_recordings(), "forever-widgets.json")["widgets"]
+        self.assertEqual(w["defaults"]["Frame"]["IsMouseEnabled"], {"n": 1, "1": False})
+        self.assertEqual(w["levels"]["uiParent"]["strata"]["1"], "MEDIUM")
+        self.assertEqual(w["sections"], ["defaults"])
+        self.assertNotIn("build", w)
+        self.assertNotIn("leak", w["cursor"], "free text is dropped")
+        self.assertEqual(w["cursor"]["cursorPosition"], {"numbers": True})
+
+    def test_widgets_alone_write_a_widgets_file_and_nothing_else(self):
+        text = 'CTProbeDB = { ["measure"] = { ["widgets"] = { ["build"] = { "1.15.9", "70576", "x", 11509 }, ["defaults"] = { ["Frame"] = { ["IsMovable"] = { ["n"] = 1, [1] = false } } } } } }\n'
+        out = self.run_recordings(text)
+        self.assertEqual(sorted(os.listdir(out)), ["era-widgets.json"])
+
+    def test_maps_keep_the_area_group_and_group_index(self):
+        text = 'CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 }, ["maps"] = { [1415] = { ["name"] = "E", ["areaID"] = 12, ["group"] = 7, ["groupIndex"] = 2, ["x"] = 1 } } } }\n'
+        m = self.read(self.run_recordings(text), "era-maps.json")
+        self.assertEqual(m["maps"]["1415"], {"name": "E", "areaID": 12, "group": 7, "groupIndex": 2})
+
+    def test_a_v16_harvest_still_reads_the_same(self):
+        text = '''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },
+["items"] = { [6948] = { ["name"] = "Hearthstone", ["quality"] = 1, ["level"] = 1, ["equipLoc"] = "", ["icon"] = 134414, ["classID"] = 15, ["subClassID"] = 0 } } } }
+'''
+        out = self.run_recordings(text)
+        self.assertEqual(self.read(out, "era-items.json")["items"]["6948"], {"name": "Hearthstone", "quality": 1, "level": 1, "equipLoc": "", "icon": 134414, "classID": 15, "subClassID": 0})
+        self.assertEqual(os.listdir(out), ["era-items.json"])
+
+    def test_values_accept_ids_and_formatter_words_and_still_refuse_other_text(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        sv = '''CTProbeDB = { ["values"] = { ["1.15.9.70576"] = {
+["SecondsFormatterMixin.Format"] = { ["93,2"] = { ["n"] = 1, ["v"] = { "1 min 33 sec" } }, ["90000,3,2"] = { ["n"] = 1, ["v"] = { "25h" } } },
+["C_Map.GetAreaInfo"] = { ["1519"] = { ["n"] = 1, ["v"] = { "Some Secret Name" } } },
+["UnitArmor"] = { ["player"] = { ["n"] = 1, ["v"] = { "1 min 33 sec" } } },
+} }, ["valuesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 } } }
+'''
+        out = os.path.join(d, "v.json")
+        p = os.path.join(d, "CTProbe.lua")
+        with open(p, "w") as f: f.write(sv)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["values", "--src", p, "-o", out]), 0)
+        with open(out) as f: fns = json.load(f)["clients"]["era"]["functions"]
+        self.assertEqual(fns["SecondsFormatterMixin.Format"]["93,2"]["v"], {"1": "1 min 33 sec"})
+        self.assertEqual(fns["C_Map.GetAreaInfo"]["1519"]["v"], {"1": {"redacted": True, "len": 16}}, "a name the game does not write is redacted")
+        self.assertEqual(fns["UnitArmor"]["player"]["v"], {"1": {"redacted": True, "len": 12}}, "the formatter's allowance is for the formatter only")
+
+    def test_the_atlas_name_script_keeps_names_and_refuses_a_missing_folder(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("gen_atlas_names", os.path.join(ROOT, "tools", "ctprobe", "gen_atlas_names.py"))
+        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        with open(os.path.join(d, "a.xml"), "w") as f: f.write('<Texture atlas="ui-good-atlas"/><Texture atlas="has space"/>')
+        with open(os.path.join(d, "b.lua"), "w") as f: f.write('tex:SetAtlas("Lua-Atlas"); x = CreateAtlasMarkup("markup-atlas", 16, 16); y = "Interface\\\\x"; z = format("%s", 1)')
+        self.assertEqual(mod.collect([d]), ["Lua-Atlas", "markup-atlas", "ui-good-atlas"])
+        out = os.path.join(d, "AtlasNames.lua")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(mod.main(["-o", out, d]), 0)
+            self.assertEqual(mod.main(["-o", out, os.path.join(d, "missing")]), 2)
+        with open(out) as f: text = f.read()
+        self.assertIn("ns.atlasNames = [[\nLua-Atlas\n", text)
+
+
 class ValuesImport(unittest.TestCase):
     """ct.py values: the return values /ctp values saved become tools/clients/measured-values.json, with every string checked again."""
     SV = '''CTProbeDB = {

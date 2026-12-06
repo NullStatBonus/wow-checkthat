@@ -2751,15 +2751,116 @@ def cmd_suggest(a):
     return 0
 
 
+HARVEST_KINDS = ("maps", "spells", "items", "atlases", "spellflags", "traits", "itemclasses", "widgets")
+_ATLAS_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-.!:'()]{1,99}$")
+_FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,31}$")
+_WIDGET_TOKEN = re.compile(r"^[A-Z][A-Z0-9_]{0,39}$")
+_GAME_PATH = re.compile(r"^(?:Interface|Textures|Fonts)[\\/][A-Za-z0-9_\-. \\/]{0,250}$")
+CAST_COUNT_TYPES = ("number", "boolean", "string", "table", "nil")
+
+def _is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and v not in (float("inf"), float("-inf"))
+
+def _is_text(v, limit=1000):
+    return isinstance(v, str) and len(v) <= limit and not re.search(r"[\x00-\x08\x0b-\x1f]", v)
+
+def _shape(v, spec):
+    """Copy of v kept to spec, or None. spec: 'n' number, 's' game text, 'b' boolean, 'p' number or game path, 'nl' list of numbers, 'sn' text or number,
+    {field: spec} fixed fields, ('map', spec) id-keyed table, ('list', spec). Any key or value the spec does not name is dropped: a rank, a loadout or
+    a config name that a probe left in a table never reaches a file."""
+    if spec == "n": return v if _is_num(v) else None
+    if spec == "s": return v if _is_text(v) else None
+    if spec == "b": return v if isinstance(v, bool) else None
+    if spec == "p": return v if _is_num(v) or (isinstance(v, str) and _GAME_PATH.match(v)) else None
+    if spec == "sn": return v if _is_num(v) or _is_text(v, 200) else None
+    if spec == "nl":
+        items = list(v.values()) if isinstance(v, dict) else v
+        return [x for x in items if _is_num(x)][:20] if isinstance(items, list) else None
+    if isinstance(spec, tuple) and spec[0] == "map":
+        if isinstance(v, list):
+            v = {str(i): x for i, x in enumerate(v, 1)}
+        if not isinstance(v, dict):
+            return None
+        out = {}
+        for k, x in v.items():
+            if str(k).lstrip("-").isdigit():
+                got = _shape(x, spec[1])
+                if got is not None:
+                    out[str(int(k))] = got
+        return out
+    if isinstance(spec, tuple) and spec[0] == "list":
+        items = list(v.values()) if isinstance(v, dict) else v
+        if not isinstance(items, list):
+            return None
+        return [g for g in (_shape(x, spec[1]) for x in items[:100]) if g is not None]
+    if isinstance(spec, dict):
+        if not isinstance(v, dict):
+            return None
+        out = {}
+        for f, sub in spec.items():
+            if f in v:
+                got = _shape(v[f], sub)
+                if got is not None:
+                    out[f] = got
+        return out
+    return None
+
+ITEM_SPEC = {"name": "s", "quality": "n", "level": "n", "equipLoc": "s", "icon": "p", "classID": "n", "subClassID": "n", "nReturns": "n", "nilReturns": "nl",
+             "family": "n", "spellName": "s", "spellID": "n", "usable": "b", "noMana": "b", "set": "sn", "isKeystone": "b"}
+ATLAS_SPEC = {"width": "n", "height": "n", "leftTexCoord": "n", "rightTexCoord": "n", "topTexCoord": "n", "bottomTexCoord": "n", "tilesHorizontally": "b",
+              "tilesVertically": "b", "rawSize": {"x": "n", "y": "n"}, "file": "p", "filename": "p"}
+SPELLFLAG_SPEC = {"passive": "b", "harmful": "b", "helpful": "b", "hasRange": "b", "autoRepeat": "b", "important": "b", "usable": "b", "noMana": "b", "subtext": "s",
+                  "description": "s", "baseCooldown": "n", "baseGcd": "n", "maxStacks": "n", "castCountType": "s",
+                  "powerCost": ("list", {"type": "n", "cost": "n", "minCost": "n", "costPercent": "n", "costPerSec": "n"})}
+TRAITS_SPEC = {
+    "tabs": ("map", {"name": "s", "icon": "p", "background": "p", "talents": ("map", {"name": "s", "icon": "p", "tier": "n", "column": "n", "maxRank": "n", "exceptional": "b",
+                                                                                      "prereqs": ("list", {"tier": "n", "column": "n"})})}),
+    "specs": ("map", {"classID": "n", "index": "n", "name": "s", "icon": "p", "role": "s", "treeID": "n",
+                      "nodes": ("map", {"type": "n", "maxRanks": "n", "posX": "n", "posY": "n", "flags": "n", "entryIDs": "nl"})}),
+    "entries": ("map", {"definitionID": "n", "type": "n", "maxRanks": "n"}),
+    "definitions": ("map", {"spellID": "n"}),
+}
+ITEMCLASS_SPEC = ("map", {"name": "s", "sub": ("map", {"name": "s", "isArmorType": "b"})})
+
+def _widget_clean(v, key="", depth=0):
+    """A widget reading as it may be kept: numbers, booleans, enum tokens, and the short words the probe writes under type, object and the section list."""
+    if isinstance(v, bool): return v
+    if _is_num(v): return v
+    if isinstance(v, str):
+        if _WIDGET_TOKEN.match(v) or (key in ("type", "object", "sections") and re.match(r"^[A-Za-z0-9_]{1,40}$", v)):
+            return v
+        return None
+    if depth > 8:
+        return None
+    if isinstance(v, list):
+        return [x for x in (_widget_clean(i, key, depth + 1) for i in v[:50]) if x is not None]
+    if isinstance(v, dict):
+        out = {}
+        for k, x in v.items():
+            k = str(k)
+            if not (_FIELD_NAME.match(k) or k.isdigit()):
+                continue
+            got = _widget_clean(x, k, depth + 1)
+            if got is not None:
+                out[k] = got
+        return out
+    return None
+
 def probe_harvest(sv_path):
-    """(client, {"maps": {...}, "spells": {...}, "items": {...}}, build) from the CTProbeDB.harvest that /ctp harvest saved (#373), or None when the file
-    has none. Map and spell ids become string keys; each entry keeps only the fields the fake client reads (names, types, parents,
-    instances, world rectangles, icons): game data that is the same for every player."""
+    """(client, data, build) from the CTProbeDB.harvest that /ctp harvest saved (#373) and the CTProbeDB.measure.widgets that /ctp measure widgets saved,
+    or None when the file has neither. data holds the kinds in HARVEST_KINDS, keyed by id (maps, spells, items, spellflags) or name (atlases); items may
+    carry "instant" (the GetItemInfoInstant row of an id with no item info). Each entry keeps only the fields the fake client reads: game data that is
+    the same for every player. A field a probe left in a table and the specs above do not name never reaches a file."""
     db = sv_json(sv_path).get("CTProbeDB")
     h = isinstance(db, dict) and db.get("harvest")
+    widgets = db.get("measure", {}).get("widgets") if isinstance(db, dict) and isinstance(db.get("measure"), dict) else None
     if not isinstance(h, dict):
+        h = {}
+    if not h and not isinstance(widgets, dict):
         return None
-    build = h.get("build") if isinstance(h.get("build"), list) else []
+    build = h.get("build") if isinstance(h.get("build"), list) else (widgets.get("build") if isinstance(widgets, dict) and isinstance(widgets.get("build"), list) else [])
+    if isinstance(build, dict):
+        build = [build[str(i)] for i in range(1, len(build) + 1) if str(i) in build]
     if len(build) < 4 or not isinstance(build[3], (int, float)):
         raise ValueError("%s has a CTProbeDB.harvest without the build, so the client is unknown" % sv_path)
     client = "forever" if build[3] >= 16000 else "era"
@@ -2770,25 +2871,56 @@ def probe_harvest(sv_path):
             if isinstance(v, dict) and str(k).lstrip("-").isdigit():
                 out[str(int(k))] = {f: v[f] for f in keep if f in v}
         return out
-    data = {"maps": entries(h.get("maps"), ("name", "mapType", "parent", "instance", "rect")),
+    atlases = {}
+    for name, e in (h.get("atlases") or {}).items() if isinstance(h.get("atlases"), dict) else ():
+        if isinstance(name, str) and _ATLAS_NAME.match(name):
+            got = _shape(e, ATLAS_SPEC)
+            if got:
+                atlases[name] = got
+    instant = {}
+    for k, row in (_shape(h.get("itemsInstant"), ("map", {"n": "n", "v": ("map", "sn")})) or {}).items():
+        instant[k] = row
+    data = {"maps": entries(h.get("maps"), ("name", "mapType", "parent", "instance", "rect", "areaID", "group", "groupIndex")),
             "spells": entries(h.get("spells"), ("name", "icon")),
-            "items": entries(h.get("items"), ("name", "quality", "level", "equipLoc", "icon", "classID", "subClassID"))}
+            "items": _shape(h.get("items"), ("map", ITEM_SPEC)) or {},
+            "atlases": atlases,
+            "spellflags": _shape(h.get("spellflags"), ("map", SPELLFLAG_SPEC)) or {},
+            "traits": _shape(h.get("traits"), TRAITS_SPEC) or {},
+            "itemclasses": _shape(h.get("itemclasses"), ITEMCLASS_SPEC) or {},
+            "widgets": {k: v for k, v in (_widget_clean(widgets) or {}).items() if k not in ("build",)} if isinstance(widgets, dict) else {}}
+    # the stats table of an item: upper-case names with numbers
+    for k, e in (h.get("items") or {}).items() if isinstance(h.get("items"), dict) else ():
+        stats = e.get("stats") if isinstance(e, dict) else None
+        if isinstance(stats, dict) and str(k) in data["items"]:
+            clean = {n: x for n, x in stats.items() if isinstance(n, str) and re.match(r"^[A-Z][A-Z0-9_]{0,63}$", n) and _is_num(x)}
+            if clean:
+                data["items"][str(k)]["stats"] = clean
+    if instant:
+        data["instant"] = instant
+    school = _shape(h.get("schoolStrings"), ("map", "s"))
+    if school:
+        data["schoolStrings"] = school
     return client, data, str(build[0])
 
 
 def write_harvest(sv_path, out):
-    """Writes <out>/<client>-maps.json, <client>-spells.json and <client>-items.json from the CTProbe harvest; returns the paths written."""
+    """Writes <out>/<client>-<kind>.json (maps, spells, items, atlases, spellflags, traits, itemclasses, widgets) from the CTProbe harvest; returns the paths written."""
     got = probe_harvest(sv_path)
     if not got:
         return []
     client, data, build = got
     written = []
-    for kind in ("maps", "spells", "items"):
-        if not data[kind]:
+    for kind in HARVEST_KINDS:
+        if not data[kind] and not (kind == "items" and data.get("instant")):
             continue
+        body = {kind: data[kind]}
+        if kind == "items" and data.get("instant"):
+            body["instant"] = data["instant"]
+        if kind == "spellflags" and data.get("schoolStrings"):
+            body["schoolStrings"] = data["schoolStrings"]
         path = os.path.join(out, "%s-%s.json" % (client, kind))
         with open(path, "w", encoding="utf-8", newline="\n") as f:
-            json.dump({"format": 1, "client": client, "build": build, kind: data[kind]}, f, indent=0, sort_keys=True); f.write("\n")
+            json.dump(dict({"format": 1, "client": client, "build": build}, **body), f, indent=0, sort_keys=True); f.write("\n")
         written.append((path, len(data[kind])))
     return written
 
@@ -2933,11 +3065,24 @@ def probe_value_tokens():
     units = re.findall(r'"([^"]+)"', m.group(1)) if m else []
     return toks | set(units) | {"guid:" + u for u in units}
 
+VALUE_FORMATTER_NAMES = ("SecondsFormatterMixin.Format",)
+VALUE_FORMATTER_TEXT = re.compile(r"^[A-Za-z0-9 .<>\-]{0,40}$")
+
+def _value_strings(v, pattern):
+    """Every string in a saved value that matches the pattern."""
+    if isinstance(v, str):
+        return [v] if pattern.match(v) else []
+    if isinstance(v, dict):
+        return [s for x in v.values() for s in _value_strings(x, pattern)]
+    if isinstance(v, list):
+        return [s for x in v for s in _value_strings(x, pattern)]
+    return []
+
 def _value_template_ok(key, tokens):
     if key == "":
         return True
     parts = key.split(",")
-    return len(parts) <= 3 and all(p in tokens for p in parts)
+    return len(parts) <= 3 and all(p in tokens or re.fullmatch(r"\d{1,7}", p) for p in parts)   # v17: the ids of a harvested map, area, game rule or channel
 
 def _game_strings(client):
     """The strings the game itself writes for one client: the census's global string values and class names, the harvested map, spell and item names."""
@@ -3063,7 +3208,10 @@ def probe_values(sv_path):
             for k, rec in templates.items():
                 if not isinstance(k, str) or not _value_template_ok(k, tokens):
                     raise ValueError("%s: %s has an unknown template %r" % (sv_path, name, k))
-                e = _value_entry("%s: %s[%s]" % (sv_path, name, k), rec, game, stats)
+                known = game
+                if name in VALUE_FORMATTER_NAMES:   # v17: a formatter writes the game's own words with the numbers in them
+                    known = game | set(_value_strings(rec, VALUE_FORMATTER_TEXT))
+                e = _value_entry("%s: %s[%s]" % (sv_path, name, k), rec, known, stats)
                 if e:
                     ok[k] = {"n": e[0], "v": e[1]}
             if ok:
