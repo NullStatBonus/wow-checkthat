@@ -5,6 +5,8 @@ local ns, test, T, finish, H = dofile("tests/harness.lua")()
 local L51 = dofile("tools/lua51_check.lua")
 local PATH = "tools/ctprobe/CTProbe/CTProbe.lua"
 
+local PNS -- the private table the probe was loaded with: it holds packRow and unpackRow
+local function row(r) return PNS.unpackRow(r) end -- a harvested row, whether packed (v18) or a table (v17)
 local function probe(opts)
     local restore = H.snapshot()
     T.finally(restore)
@@ -26,7 +28,8 @@ local function probe(opts)
         return f
     end
     _G.CTProbeDB = opts.db -- a reload: the saved variables of the session before
-    assert(loadfile(PATH))("CTProbe", opts.ns or {})
+    PNS = opts.ns or {}
+    assert(loadfile(PATH))("CTProbe", PNS)
     local function fire(e, ...) -- every frame registered for the event, in the order they were made
         for _, f in ipairs(st.frames) do
             if rawget(f, "events") and f.events[e] and rawget(f, "scripts") and f.scripts.OnEvent then f.scripts.OnEvent(f, e, ...) end
@@ -93,7 +96,8 @@ test("/ctp harvest maps walks the map tree and stores names, types, parents and 
     SlashCmdList.CTPROBE("harvest spells 1 1200")
     T.eq(h.spellsNext, 501, "the first batch only; the next waits for a timer")
     st.advance(0.1)
-    T.same(h.spells[133], { name = "Fireball", icon = 135812 })
+    T.same(row(h.spells[133]), { name = "Fireball", icon = 135812 })
+    T.eq(type(h.spells[133]), "string", "v18: a row is one packed string")
     T.eq(h.spellsNext, nil, "done")
     T.ok(has("spells 1 to 1200 done, 1 found"))
     T.eq(type(h.build[1]), "string", "the build is kept to tell the client")
@@ -768,7 +772,7 @@ end)
 
 test("v10: the automatic readings fill CTProbeDB.measure at load and login with plain data", function()
     local _, _, m = probe7()
-    T.eq(m.version, 17)
+    T.eq(m.version, 18)
     T.eq(m.color.GenerateHexColor[1].value, "ffff00cc", "r=1 g=0 b=0.8 a=0.2: alpha is ignored (measured, v11)")
     T.eq(m.button.hidden.ran, true, "Click runs OnClick on a hidden button (measured, v11)")
     T.eq(m.button.visible.ran, true); T.eq(m.button.visible.button, "LeftButton")
@@ -1045,7 +1049,7 @@ test("#286: !CTEarly keeps the last ten runs", function()
 end)
 
 test("/ctp harvest items keeps game data only, asks for uncached items and reads them on the load event", function()
-    local st, fire = probe({ client = "forever", widgets = true })
+    local st, fire = probe({ client = "era", widgets = true }) -- Era keeps the v17 pace; the Forever pace has its own test
     local cached = { [6948] = { "Hearthstone", "|Hitem:6948|h", 1, 1, 1, "Miscellaneous", "Junk", 1, "", 134414, 0, 15, 0 } }
     local late = { [2092] = { "Worn Dagger", "|Hitem:2092|h", 1, 3, 1, "Weapon", "Dagger", 1, "INVTYPE_WEAPONMAINHAND", 135641, 0, 2, 15 } }
     local requested = {}
@@ -1059,18 +1063,18 @@ test("/ctp harvest items keeps game data only, asks for uncached items and reads
     local h = CTProbeDB.harvest
     T.same(h.items[6948], nil, "the first batch has not reached 6948")
     st.advance(0.1); st.advance(0.1)
-    T.same(h.items[6948], { name = "Hearthstone", quality = 1, level = 1, equipLoc = "", icon = 134414, classID = 15, subClassID = 0, nReturns = 13 })
+    T.same(row(h.items[6948]), { name = "Hearthstone", quality = 1, level = 1, equipLoc = "", icon = 134414, classID = 15, subClassID = 0, nReturns = 13 })
     T.ok(#requested > 1000, "uncached ids are requested")
     T.eq(h.items[2092], nil, "an item that has not loaded is not stored yet")
     loaded[2092] = late[2092]
     fire("ITEM_DATA_LOAD_RESULT", 2092, true)
-    T.eq(h.items[2092].name, "Worn Dagger", "read on the load event")
-    T.eq(h.items[2092].equipLoc, "INVTYPE_WEAPONMAINHAND")
+    T.eq(row(h.items[2092]).name, "Worn Dagger", "read on the load event")
+    T.eq(row(h.items[2092]).equipLoc, "INVTYPE_WEAPONMAINHAND")
     for id = 2090, 7000 do if id ~= 2092 and id ~= 6948 then fire("ITEM_DATA_LOAD_RESULT", id, false) end end
     st.advance(1.1)
     T.ok(has("items 2090 to 7000 done, 2 found"), "the summary line once nothing is pending")
     T.eq(h.itemsNext, nil)
-    for _, v in pairs(h.items) do for k, x in pairs(v) do T.ok(type(x) == "number" or k == "name" or k == "equipLoc", k) end end
+    for _, v in pairs(h.items) do for k, x in pairs(row(v)) do T.ok(type(x) == "number" or k == "name" or k == "equipLoc", k) end end
     SlashCmdList.CTPROBE("harvest status")
     T.ok(has("2 items"), "status counts the items")
 end)
@@ -1325,6 +1329,7 @@ test("v17: /ctp harvest atlases records the answer for each name in the companio
     SlashCmdList.CTPROBE("harvest atlases")
     run(st, 3)
     local a = CTProbeDB.harvest.atlases
+    for k, v in pairs(a) do a[k] = row(v) end
     T.same(a["good-atlas"], { width = 32, height = 16, rawSize = { x = 64, y = 32 }, leftTexCoord = 0, rightTexCoord = 0.5, topTexCoord = 0.25, bottomTexCoord = 1,
         tilesHorizontally = false, tilesVertically = true, file = 12345, filename = "Interface\\Foo\\Bar" }, "only the named fields, a game path or a file id")
     T.same(a["tiled-atlas"], { width = 8, height = 8 }, "a file name that is not a game path is dropped")
@@ -1427,11 +1432,11 @@ test("v17: /ctp harvest items records the return count and nils, the static item
     }
     SlashCmdList.CTPROBE("harvest items 25 26")
     st.advance(0.1)
-    local e = CTProbeDB.harvest.items[25]
+    local e = row(CTProbeDB.harvest.items[25])
     T.eq(e.nReturns, 13); T.same(e.nilReturns, { 11 }, "the 11th return is nil")
     T.eq(e.family, 0); T.same(e.stats, { ITEM_MOD_STRENGTH_SHORT = 5 }, "uppercase keys with numbers only")
     T.eq(e.spellName, "Spell Name"); T.eq(e.spellID, 4242); T.eq(e.usable, true); T.eq(e.noMana, false); T.eq(e.set, "Set Name"); T.eq(e.isKeystone, false)
-    T.same(CTProbeDB.harvest.itemsInstant[26], { n = 7, v = { 26, "Armor", "Cloth", "INVTYPE_CHEST", 135001, 4, 1 } }, "an id with no info keeps its instant row")
+    T.same(row(CTProbeDB.harvest.itemsInstant[26]), { n = 7, v = { 26, "Armor", "Cloth", "INVTYPE_CHEST", 135001, 4, 1 } }, "an id with no info keeps its instant row")
     T.eq(CTProbeDB.harvest.itemsInstant[25], nil, "an id with info needs no instant row")
     walk(CTProbeDB.harvest.items, function(v) T.ok(v ~= "Item-1-2-3", "a GUID leaked") end)
     for k in pairs(e) do
@@ -1455,12 +1460,12 @@ test("v17: /ctp harvest spellflags records static flags for harvested ids only, 
     SlashCmdList.CTPROBE("harvest spellflags 1 1000")
     run(st, 3)
     local f = CTProbeDB.harvest.spellflags
-    T.same(f[133], { passive = false, harmful = true, helpful = false, hasRange = true, autoRepeat = false, important = false, usable = true, noMana = false, subtext = "Rank 1",
+    T.same(row(f[133]), { passive = false, harmful = true, helpful = false, hasRange = true, autoRepeat = false, important = false, usable = true, noMana = false, subtext = "Rank 1",
         description = "Hurls a fiery ball.", baseCooldown = 0, baseGcd = 1500, powerCost = { { type = 0, cost = 30, minCost = 30, costPercent = 0, costPerSec = 0 } },
         maxStacks = 1, castCountType = "number" })
     T.ok(f[500] and not f[9000], "the range limits the ids, and an id that was not harvested is not read")
     T.same(CTProbeDB.harvest.schoolStrings, { [4] = "Fire", [6] = "Frostfire" })
-    walk(f, function(v) T.ok(v ~= 17, "the cast count leaked") end)
+    for _, v in pairs(f) do walk(row(v), function(x) T.ok(x ~= 17, "the cast count leaked") end) end
     T.ok(has("spell flags 1 to 1000 done, 2 spells"))
     SlashCmdList.CTPROBE("harvest spellflags 5 1")
     T.ok(has("write the spell id range"))
@@ -1540,24 +1545,53 @@ local function collectClientRun(extra)
     return st, fire
 end
 
-test("v17: /ctp collect runs the readings in order, spreads them over frames, and ends with the done line", function()
+-- v18: one /ctp collect goes as far as the next part ends; a /reload (here: nothing, the state stays) and /ctp collect go on. Returns the number of parts.
+local function collectAll(st, limit, between, untilStage)
+    for n = 1, limit or 200 do
+        SlashCmdList.CTPROBE("collect")
+        for _ = 1, 40000 do
+            if has("collect: done; /reload to save") or CTProbeDB.collect.running == false then break end
+            st.advance(1 / 32)
+        end
+        if has("collect: done; /reload to save") then return n end
+        if between then between(n) end
+        if untilStage and CTProbeDB.collect.stage >= untilStage then return n end
+    end
+end
+
+test("v18: /ctp collect runs the readings in order, in parts that each stop for a reload, and ends with the done line", function()
     local st = collectClientRun()
     SlashCmdList.CTPROBE("collect")
-    T.ok(has("collect: v17 starts at stage 1 of 11"))
-    for _ = 1, 40000 do if has("collect: done; /reload to save") then break end st.advance(1 / 32) end
-    T.ok(has("collect: done; /reload to save"), "the end line")
+    T.ok(has("collect: v18 starts at stage 1 of 11, part 1 of 5"))
+    for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
+    T.ok(has("collect: part 1 of 5 saved in memory; type /reload, then /ctp collect (4 parts left)"), "the first part stops and says what to do")
+    T.eq(has("collect: done; /reload to save"), nil, "it does not run on")
+    T.eq(CTProbeDB.collect.part, 1)
+    local parts = collectAll(st)
+    T.eq(parts, 4, "four more parts: spells, spell flags, shapes, values")
+    T.ok(has("collect: part 4 of 5 saved in memory; type /reload, then /ctp collect (1 part left)"), "one part left reads in the singular")
+    T.eq(has("collect: part 5 of 5"), nil, "the last part ends with the done line instead")
     local order = {}
     for _, l in ipairs(CTProbeDB.log) do local n, name = l:match("collect: stage (%d+) of 11: (%a+)"); if n then order[#order + 1] = name end end
-    T.same(order, { "measure", "maps", "items", "spells", "spellflags", "itemclasses", "atlases", "traits", "shapes", "values", "widgets" })
+    T.same(order, { "measure", "maps", "widgets", "atlases", "items", "spells", "spellflags", "itemclasses", "traits", "shapes", "values" })
     T.eq(CTProbeDB.collect.running, false)
     T.ok(CTProbeDB.measure.widgets, "the widgets stage ran")
     T.ok(CTProbeDB.shapes and CTProbeDB.values, "shapes and values ran")
 end)
 
-test("v17: /ctp collect pauses in combat and goes on when the combat ends", function()
+test("v18: a whole run is at most 5 parts on Era and 10 on Forever, and each part line counts the parts left", function()
+    local st = collectClientRun()
+    CTProbeDB.collectRange = { items = 60000, spells = 100000 }
+    T.eq(collectAll(st), 5, "Era: five parts")
+    T.ok(has("(3 parts left)") and has("(2 parts left)") and has("(1 part left)"))
+    local st2 = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    SlashCmdList.CTPROBE("collect")
+    T.ok(has("part 1 of 10."), "Forever: the whole run is announced as 10 parts (3 items, 2 spells, about 3 spell flags, shapes, values)")
+end)
+
+test("v18: /ctp collect pauses in combat and goes on when the combat ends", function()
     local st = collectClientRun()
     SlashCmdList.CTPROBE("collect")
-    st.advance(0.1)
     st.setCombat(true)
     run(st, 200)
     T.ok(has("collect: paused in combat"), "it says it paused")
@@ -1565,32 +1599,49 @@ test("v17: /ctp collect pauses in combat and goes on when the combat ends", func
     run(st, 200)
     T.eq(CTProbeDB.collect.stage, stage, "no stage starts in combat")
     st.setCombat(false)
-    for _ = 1, 40000 do if has("collect: done; /reload to save") then break end st.advance(1 / 32) end
-    T.ok(has("collect: done; /reload to save"))
+    for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
+    T.ok(has("collect: part 1 of"), "the part ends after the combat")
 end)
 
-test("v17: /ctp collect resumes after a reload at the stage it was in, and stop and status work", function()
+test("v18: after a reload /ctp collect goes on at the next part, never on its own, and status names the part and what is saved", function()
     local st = collectClientRun()
     SlashCmdList.CTPROBE("collect")
-    for _ = 1, 40000 do if CTProbeDB.collect.stage >= 5 then break end st.advance(1 / 32) end
-    local stage = CTProbeDB.collect.stage
-    T.ok(stage >= 5, "the run is past the maps and the first item chunks")
+    for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
     SlashCmdList.CTPROBE("collect status")
-    T.ok(has("collect: running, stage"))
+    T.ok(has("collect: stopped; 1 of 5 parts saved; next is part 2, stage 6 of 11 (spells)"), "status names the part")
+    T.ok(has("collect: saved: "), "status names what is saved")
     local db = CTProbeDB
     local st2, fire2 = probe({ client = "era", widgets = true, db = db, clock = { frameStep = 1 / 32 } })
     CTProbeDB.collectRange = { items = 12000, spells = 30000 }
     fire2("PLAYER_LOGIN")
-    T.ok(has("collect: going on at stage " .. stage), "the login line names the stage")
-    for _ = 1, 40000 do if has("collect: done; /reload to save") then break end st2.advance(1 / 32) end
-    T.ok(has("collect: done; /reload to save"), "the run ends after the reload")
+    run(st2, 400)
+    T.eq(CTProbeDB.collect.running, false, "the reload does not start a part")
+    T.eq(CTProbeDB.collect.stage, 6)
+    SlashCmdList.CTPROBE("collect")
+    T.ok(has("collect: v18 starts at stage 6 of 11, part 2 of 5"), "it goes on with part 2")
+    for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st2.advance(1 / 32) end
+    T.eq(CTProbeDB.collect.part, 2)
     local starts = 0
     for _, l in ipairs(CTProbeDB.log) do if l:find("stage 2 of 11: maps", 1, true) then starts = starts + 1 end end
     T.eq(starts, 1, "a finished stage does not run again")
+    T.ok(collectAll(st2), "the run ends")
+    SlashCmdList.CTPROBE("collect status")
+    T.ok(has("collect: done; saved:"))
     SlashCmdList.CTPROBE("collect stop")
     T.ok(has("collect: stopped"))
-    SlashCmdList.CTPROBE("collect status")
-    T.ok(has("collect: nothing running") or has("collect: stopped at"))
+end)
+
+test("v18: a reload in the middle of a part says so and starts nothing; /ctp collect runs that part again", function()
+    local st = collectClientRun()
+    SlashCmdList.CTPROBE("collect")
+    run(st, 3)
+    T.eq(CTProbeDB.collect.running, true)
+    local db = CTProbeDB
+    local st2, fire2 = probe({ client = "era", widgets = true, db = db, clock = { frameStep = 1 / 32 } })
+    fire2("PLAYER_LOGIN")
+    T.ok(has("collect: part 1 was running when the game reloaded; type /ctp collect to start it again"))
+    run(st2, 400)
+    T.eq(CTProbeDB.collect.part or 0, 0, "no part ran")
 end)
 
 test("v17: /ctp collect stop ends a run, and collect reset starts over", function()
@@ -1601,19 +1652,23 @@ test("v17: /ctp collect stop ends a run, and collect reset starts over", functio
     T.eq(CTProbeDB.collect.running, false)
     local at = CTProbeDB.collect.stage
     SlashCmdList.CTPROBE("collect reset")
-    T.ok(has("starts at stage 1 of 11"), "reset starts at the first stage")
+    T.ok(has("starts at stage 1 of 11, part 1 of"), "reset starts at the first stage")
     SlashCmdList.CTPROBE("collect stop")
     T.ok(at >= 1)
 end)
 
-test("v17: /ctp collect makes the item and spell stages in chunks that name their range", function()
+test("v18: /ctp collect makes the item and spell stages in parts of 20000 and 50000 ids that name their range", function()
     local st = collectClientRun()
-    CTProbeDB.collectRange = { items = 12000, spells = 100 }
-    local ranges = {}
-    SlashCmdList.CTPROBE("collect")
-    for _ = 1, 40000 do if has("collect: done; /reload to save") then break end st.advance(1 / 32) end
-    for _, l in ipairs(CTProbeDB.log) do local a, b = l:match("harvest: items (%d+) to (%d+) done"); if a then ranges[#ranges + 1] = a .. "-" .. b end end
-    T.same(ranges, { "1-5000", "5001-10000", "10001-12000" })
+    CTProbeDB.collectRange = { items = 250000, spells = 600000 }
+    local ranges, spells = {}, {}
+    local parts = collectAll(st, 200, nil, 7)
+    for _, l in ipairs(CTProbeDB.log) do
+        local a, b = l:match("harvest: items (%d+) to (%d+) done"); if a then ranges[#ranges + 1] = a .. "-" .. b end
+        a, b = l:match("harvest: spells (%d+) to (%d+) done"); if a then spells[#spells + 1] = a .. "-" .. b end
+    end
+    T.same(ranges, { "1-100000", "100001-200000", "200001-250000" })
+    T.same(spells, { "1-250000", "250001-500000", "500001-600000" })
+    T.eq(parts, 3 + 3, "three parts of items, three of spells")
 end)
 
 local function valuesRun(setup)
@@ -1708,29 +1763,110 @@ test("v17: /ctp collect asks once for the talent window when the view configurat
     _G.C_SpecializationInfo = { GetNumSpecializationsForClassID = function() return 1 end }
     _G.C_ClassTalents = { GetTraitTreeForSpec = function() return 700 end }
     _G.C_Traits = { GetTreeNodes = function() return { 10 } end, GetNodeInfo = function(c, id) if open then return { ID = id, maxRanks = 2 } end end, GetEntryInfo = function() end, GetDefinitionInfo = function() end }
-    SlashCmdList.CTPROBE("collect")
+    for _ = 1, 8 do
+        SlashCmdList.CTPROBE("collect")
+        for _ = 1, 3000 do if CTProbeDB.collect.running == false or CTProbeDB.collect.stage >= 9 then break end st.advance(1 / 32) end
+        if CTProbeDB.collect.stage >= 9 and CTProbeDB.collect.running then break end
+    end
     for _ = 1, 4000 do st.advance(1 / 32) end
     local asks = 0
     for _, l in ipairs(CTProbeDB.log) do if l:find("collect: open the talent window once", 1, true) then asks = asks + 1 end end
     T.eq(asks, 1, "one chat line, however long it waits")
     T.eq(has("collect: done; /reload to save"), nil, "the run waits at the traits stage")
-    T.eq(CTProbeDB.collect.stage, 8)
+    T.eq(CTProbeDB.collect.stage, 9)
     open = true
-    for _ = 1, 40000 do if has("collect: done; /reload to save") then break end st.advance(1 / 32) end
+    collectAll(st)
     T.ok(has("collect: done; /reload to save"), "it goes on once the data is readable")
     T.eq(CTProbeDB.harvest.traits.specs[71].nodes[10].maxRanks, 2)
 end)
 
 test("v17: /ctp collect asks for no talent window on a client with no trait trees", function()
     local st = collectClientRun()
-    SlashCmdList.CTPROBE("collect")
-    for _ = 1, 40000 do if has("collect: done; /reload to save") then break end st.advance(1 / 32) end
+    collectAll(st, 200, nil, 10)
     T.eq(has("open the talent window"), nil)
+end)
+
+test("v18: a harvested row packs into one string and unpacks to the same table, with quotes, backslashes, control bytes, UTF-8 and gaps", function()
+    probe({})
+    local rows = {
+        { name = 'He said "hi" \\ and\nleft\ttabs\1', icon = 134414, level = 0.1, equipLoc = "", flag = false },
+        { name = "Schl\195\188ssel des K\195\182nigs", stats = { ITEM_MOD_STRENGTH_SHORT = 5 }, nilReturns = { 11, 12 } },
+        { n = 7, v = { [1] = 26, [2] = "Armor", [5] = 135001, [7] = 1 } },
+        { powerCost = { { type = 0, cost = 30 }, { type = 1, cost = 2.5 } }, empty = {} },
+        { big = 1234567890123, neg = -5, tiny = 1e-9 },
+    }
+    for i, r in ipairs(rows) do
+        local s = PNS.packRow(r)
+        T.eq(type(s), "string", "row " .. i .. " is one string")
+        T.same(PNS.unpackRow(s), r, "row " .. i)
+        T.eq(PNS.packRow(r), s, "the same row packs to the same text")
+    end
+    local fn = { name = "x", f = function() end }
+    T.eq(PNS.packRow(fn), fn, "a row that cannot be written as text stays a table")
+    T.same(PNS.unpackRow({ name = "old" }), { name = "old" }, "a v17 table row reads as it is")
+    T.eq(PNS.unpackRow("not a row"), nil, "text that is no row reads as nothing")
+end)
+
+test("v18: the saved rows of a harvest are strings, and a table row from v17 stays readable beside them", function()
+    local st = probe({ client = "era", widgets = true })
+    _G.C_Spell = { GetSpellName = function(id) if id == 133 or id == 134 then return "Fireball" end end, GetSpellTexture = function() return 135812 end }
+    CTProbeDB.harvest = { build = { GetBuildInfo() }, spells = { [133] = { name = "Old", icon = 1 } } }
+    SlashCmdList.CTPROBE("harvest spells 130 140")
+    run(st, 3)
+    local h = CTProbeDB.harvest
+    T.eq(type(h.spells[133]), "string"); T.eq(type(h.spells[134]), "string")
+    T.same(row(h.spells[134]), { name = "Fireball", icon = 135812 })
+    CTProbeDB.harvest.spells[200] = { name = "Old", icon = 2 }
+    T.same(row(h.spells[200]), { name = "Old", icon = 2 })
+    local set = {}
+    -- values keeps the names of the harvest, packed or not
+    SlashCmdList.CTPROBE("values")
+    run(st, 10)
+    T.ok(CTProbeDB.values, "values runs over packed rows")
+end)
+
+test("v18: on Forever the item requests go a few at a time, wait for the answers before the next burst, and give up on silence", function()
+    local st, fire = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    local requested = {}
+    _G.C_Item = {
+        GetItemInfo = function() end,
+        GetItemInfoInstant = function() end,
+        RequestLoadItemDataByID = function(id) requested[#requested + 1] = id end,
+    }
+    SlashCmdList.CTPROBE("harvest items 1 1000")
+    T.ok(#requested > 0 and #requested <= 20, "the first frame asks for at most 20 items: " .. #requested)
+    st.advance(1 / 32) -- the fake clock runs a chain of After(0) timers inside one frame; the game runs one a frame
+    T.ok(#requested > 100 and #requested <= 120, "the requests go on while 100 or fewer wait, and stop soon after: " .. #requested)
+    local held = #requested
+    st.advance(0.05); st.advance(0.05); st.advance(0.05)
+    T.eq(#requested, held, "with more than 100 waiting, no new request goes out")
+    for _, id in ipairs(requested) do fire("ITEM_DATA_LOAD_RESULT", id, false) end
+    st.advance(0.25); st.advance(0.25)
+    T.ok(#requested > held, "the answers clear the wait, and the requests go on")
+    local mark = #requested
+    for _ = 1, 40 do st.advance(0.25) end -- nobody answers: after 3 s the wait is given up
+    T.ok(#requested > mark + 20, "a client that never answers does not stop the scan")
+end)
+
+test("v18: on Era the item requests keep the v17 pace", function()
+    local st = probe({ client = "era", widgets = true })
+    local requested = {}
+    _G.C_Item = { GetItemInfo = function() end, GetItemInfoInstant = function() end, RequestLoadItemDataByID = function(id) requested[#requested + 1] = id end }
+    SlashCmdList.CTPROBE("harvest items 1 1000")
+    T.eq(#requested, 300, "a whole batch of 300 in the first frame")
+end)
+
+test("v18: a part of items nobody answers still ends", function()
+    local st = collectClientRun()
+    _G.C_Item = { GetItemInfo = function() end, GetItemInfoInstant = function() end, RequestLoadItemDataByID = function() end }
+    SlashCmdList.CTPROBE("collect")
+    for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
+    T.ok(has("collect: part 1 of"), "the first part ended")
 end)
 
 test("v17: the probe's TOC files and notes name the new file", function()
     local f = assert(io.open("tools/ctprobe/CTProbe/CTProbe.lua")); local text = f:read("*a"); f:close()
-    T.ok(text:find("local VERSION = 17", 1, true))
+    T.ok(text:find("local VERSION = 18", 1, true))
 end)
 
 

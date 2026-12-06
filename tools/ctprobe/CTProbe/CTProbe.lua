@@ -3,7 +3,7 @@
 -- would be replaced by the table from disk, and every line written to the old one would be lost. So the saved table is
 -- only touched in ADDON_LOADED (see the event handler below).
 local ctNS = select(2, ...) or {} -- the addon's private table: AtlasNames.lua puts its list in ctNS.atlasNames
-local VERSION = 17 -- v17: /ctp harvest atlases, traits, itemclasses and spellflags <first> <last> (static game data, CTProbeDB.harvest), /ctp harvest items records more static fields, /ctp measure widgets (CTProbeDB.measure.widgets), /ctp collect runs every reading in order and resumes after a /reload, /ctp values has more exact-return entries. v16: /ctp values records, in CTProbeDB.values, the return values of the read-only game functions the fake client still answers with typed or chosen values (numbers, booleans, tables of those, and only the strings the game itself writes). v15: /ctp shapes records the count and Lua types of what the most-used undocumented read-only functions return, in CTProbeDB.shapes; /ctp harvest items <first> <last> records item names and other data that is the same for every player. v14: measure.gameTypes records which AllowLoadGameType values loaded in the CTProbeGameType companion (#406); measure.timers (an After(0) made inside an After(0) and inside an OnUpdate, #388), measure.debugstack (#389) and measure.virtualFont (#390); measure.addons.checkThat holds C_AddOns.GetAddOnMetadata for each TOC field of CheckThat (Title, Notes, Author, Version, Interface, SavedVariables, OptionalDeps, Category, IconTexture, Group, X- fields and others), and measure.chatFrame ChatFrame1's object type (#393). v13: /ctp harvest maps and /ctp harvest spells <first> <last> fill CTProbeDB.harvest, game data that is the same for every player (#373). v12: a CHAT_MSG_ event ChatFrame1 does not get reads false in measure.chat.registered (v11 wrote "error" for it, and for a call that failed). v11: completed combat, Shift, chat order and tooltip readings survive a relog. v10: /ctp measure, /ctp item <id>, /ctp tooltip scan and automatic readings of the level 7 guesses in CTProbeDB.measure (#298); !CTEarly beside it (#286). v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
+local VERSION = 18 -- v18: /ctp collect works in parts (one bounded batch, then /reload and /ctp collect to go on), packs harvested rows into strings, and paces item requests on Forever. v17: /ctp harvest atlases, traits, itemclasses and spellflags <first> <last> (static game data, CTProbeDB.harvest), /ctp harvest items records more static fields, /ctp measure widgets (CTProbeDB.measure.widgets), /ctp collect runs every reading in order and resumes after a /reload, /ctp values has more exact-return entries. v16: /ctp values records, in CTProbeDB.values, the return values of the read-only game functions the fake client still answers with typed or chosen values (numbers, booleans, tables of those, and only the strings the game itself writes). v15: /ctp shapes records the count and Lua types of what the most-used undocumented read-only functions return, in CTProbeDB.shapes; /ctp harvest items <first> <last> records item names and other data that is the same for every player. v14: measure.gameTypes records which AllowLoadGameType values loaded in the CTProbeGameType companion (#406); measure.timers (an After(0) made inside an After(0) and inside an OnUpdate, #388), measure.debugstack (#389) and measure.virtualFont (#390); measure.addons.checkThat holds C_AddOns.GetAddOnMetadata for each TOC field of CheckThat (Title, Notes, Author, Version, Interface, SavedVariables, OptionalDeps, Category, IconTexture, Group, X- fields and others), and measure.chatFrame ChatFrame1's object type (#393). v13: /ctp harvest maps and /ctp harvest spells <first> <last> fill CTProbeDB.harvest, game data that is the same for every player (#373). v12: a CHAT_MSG_ event ChatFrame1 does not get reads false in measure.chat.registered (v11 wrote "error" for it, and for a call that failed). v11: completed combat, Shift, chat order and tooltip readings survive a relog. v10: /ctp measure, /ctp item <id>, /ctp tooltip scan and automatic readings of the level 7 guesses in CTProbeDB.measure (#298); !CTEarly beside it (#286). v9: /ctp record <call> records one read-only call a developer names (#214). v8: table returns kept three levels deep, table arguments stored, Forever auction house scenes (browse, itemsearch, commodity) (#234). v7: last update wins per opening, headers skipped, trainer filter and kind recorded, auction waits for complete rows, old window rows cleared at arm, record status (review of #240). v6: one window opening fills one scene; a nil IsTradeskillTrainer is a class trainer. v5: two scenes per window, money, item info for vendor rows, trainer level, auction links (issue 240). v4: armed window capture and candidate items (ctprobe-window-recordings). v2: taint probe (issue 98). v3: lifecycle order (163), tooltip hooks (151), hooksecurefunc taint (154), script time (190), fixtures (153). The saved file carries it, so a stale copy of this addon shows up in CTProbe.lua.
 local log -- CTProbeDB.log, set in ADDON_LOADED
 local measureLoaded, measureItem, measureScan, measureStatus -- the v10 measurements (#298), set further down
 local collectResume -- v17: /ctp collect picks up after a /reload, set further down
@@ -1100,6 +1100,95 @@ local function harvestDB()
     h.build = build
     return h
 end
+-- v18: a harvested row is kept as one string (JSON text, keys sorted) so the saved file holds one constant per row, not a table with fields.
+-- The Python reader (tools/ct.py probe_harvest) reads it and still reads the tables v17 wrote. unpackRow(row) gives a table for either form.
+local JSON_ESC = { ['"'] = '\\"', ["\\"] = "\\\\", ["\n"] = "\\n", ["\r"] = "\\r", ["\t"] = "\\t" }
+local JSON_UNESC = { n = "\n", r = "\r", t = "\t" }
+local function packValue(v, depth)
+    local ty = type(v)
+    if ty == "number" then
+        if v ~= v or v == math.huge or v == -math.huge then error("not finite") end
+        return ("%.17g"):format(v)
+    elseif ty == "boolean" then return tostring(v)
+    elseif ty == "string" then return '"' .. (v:gsub('[%c"\\]', function(c) return JSON_ESC[c] or ("\\u%04x"):format(c:byte()) end)) .. '"'
+    elseif ty == "table" and depth < 6 then
+        local n, count = #v, 0
+        for _ in pairs(v) do count = count + 1 end
+        local out = {}
+        if count == n then
+            for i = 1, n do out[i] = packValue(v[i], depth + 1) end
+            return n == 0 and "{}" or "[" .. table.concat(out, ",") .. "]"
+        end
+        local keys = {}
+        for k in pairs(v) do keys[#keys + 1] = k end
+        table.sort(keys, function(a, b)
+            local na, nb = type(a) == "number", type(b) == "number"
+            if na ~= nb then return na end
+            return a < b
+        end)
+        for i, k in ipairs(keys) do out[i] = packValue(tostring(k), 0) .. ":" .. packValue(v[k], depth + 1) end
+        return "{" .. table.concat(out, ",") .. "}"
+    end
+    error("cannot pack a " .. ty)
+end
+local function packRow(row) -- the string for a row, or the row itself when it holds something that cannot be written as text
+    local ok, s = pcall(packValue, row, 0)
+    return ok and s or row
+end
+local function unpackRow(row)
+    if type(row) ~= "string" then return row end
+    local s, i = row, 1
+    local read
+    local function str()
+        local out = {}
+        i = i + 1
+        while true do
+            local c = s:sub(i, i)
+            if c == "" then error("bad row") end
+            if c == '"' then i = i + 1 return table.concat(out) end
+            if c == "\\" then
+                local n = s:sub(i + 1, i + 1)
+                if n == "u" then out[#out + 1] = string.char(tonumber(s:sub(i + 2, i + 5), 16) % 256); i = i + 6
+                else out[#out + 1] = JSON_UNESC[n] or n; i = i + 2 end
+            else out[#out + 1] = c; i = i + 1 end
+        end
+    end
+    local function skip(c) if s:sub(i, i) ~= c then error("bad row") end i = i + 1 end
+    read = function()
+        local c = s:sub(i, i)
+        if c == '"' then return str()
+        elseif c == "{" then
+            local t = {}
+            i = i + 1
+            if s:sub(i, i) == "}" then i = i + 1 return t end
+            while true do
+                local k = str()
+                skip(":")
+                t[tonumber(k) or k] = read()
+                local d = s:sub(i, i)
+                i = i + 1
+                if d == "}" then return t elseif d ~= "," then error("bad row") end
+            end
+        elseif c == "[" then
+            local t = {}
+            i = i + 1
+            while true do
+                t[#t + 1] = read()
+                local d = s:sub(i, i)
+                i = i + 1
+                if d == "]" then return t elseif d ~= "," then error("bad row") end
+            end
+        elseif s:sub(i, i + 3) == "true" then i = i + 4 return true
+        elseif s:sub(i, i + 4) == "false" then i = i + 5 return false end
+        local num = s:match("^-?[%d%.eE+-]+", i)
+        if not num then error("bad row") end
+        i = i + #num
+        return tonumber(num)
+    end
+    local ok, t = pcall(read)
+    return ok and t or nil
+end
+ctNS.packRow, ctNS.unpackRow = packRow, unpackRow -- the tests read the rows through these
 local spellRun = 0 -- the running spell scan; a new one stops the one before
 local function vec(x, y)
     local v = CreateVector2D and CreateVector2D(x, y)
@@ -1161,7 +1250,7 @@ local function harvestSpells(first, last, onDone)
             local ok, n = pcall(name, s)
             if ok and type(n) == "string" and n ~= "" then
                 local ok2, ic = pcall(icon, s)
-                h.spells[s] = { name = n, icon = ok2 and ic or nil }
+                h.spells[s] = packRow({ name = n, icon = ok2 and ic or nil })
                 found = found + 1
             else h.spells[s] = nil end -- an id the client no longer has drops its old entry
         end
@@ -1178,6 +1267,12 @@ end
 local ITEM_BATCH = 300
 local itemRun = 0
 local itemEvents
+-- v18: how many item data requests one frame makes, and how many may wait for an answer. Forever (a v17 run crashed the game there, most likely
+-- from a flood of item data requests) asks for few at a time; Era keeps its old pace (nil: no limit).
+local function itemPace()
+    local _, _, _, toc = GetBuildInfo()
+    if (tonumber(toc) or 0) >= 16000 then return 20, 100 end
+end
 local itemPending = {} -- id -> true, for the running scan
 local function plainNumbers(t) -- a table of field name = number, copied
     local out, n = {}, 0
@@ -1234,22 +1329,25 @@ local function harvestItems(first, last, onDone)
     local run = itemRun
     itemPending = {}
     local found, id, idle = 0, first, 0
+    local pendingN, waited, lastN = 0, 0, 0
+    local perFrame, maxPending = itemPace()
+    local function pend(i) if not itemPending[i] then itemPending[i] = true; pendingN = pendingN + 1 end end
+    local function unpend(i) if itemPending[i] then itemPending[i] = nil; pendingN = pendingN - 1 end end
     if not itemEvents then
         itemEvents = CreateFrame("Frame")
         for _, ev in ipairs({ "ITEM_DATA_LOAD_RESULT", "GET_ITEM_INFO_RECEIVED" }) do pcall(itemEvents.RegisterEvent, itemEvents, ev) end
     end
     itemEvents:SetScript("OnEvent", function(_, ev, got, success)
         if itemPending[got] and run == itemRun then
-            if ev == "ITEM_DATA_LOAD_RESULT" and success == false then itemPending[got] = nil; h.items[got] = nil; idle = 0 return end -- the client says there is no such item
+            if ev == "ITEM_DATA_LOAD_RESULT" and success == false then unpend(got); h.items[got] = nil; idle = 0 return end -- the client says there is no such item
             local e = itemInfo(got)
-            if e then h.items[got] = e; found = found + 1; itemPending[got] = nil; idle = 0; if h.itemsInstant then h.itemsInstant[got] = nil end end
+            if e then h.items[got] = packRow(e); found = found + 1; unpend(got); idle = 0; if h.itemsInstant then h.itemsInstant[got] = nil end end
         end
     end)
     local request = C_Item and C_Item.RequestLoadItemDataByID
     local function finish()
         itemEvents:SetScript("OnEvent", nil)
-        local silent = 0
-        for _ in pairs(itemPending) do silent = silent + 1 end -- no answer in time: an old row stays, it is not proof the item is gone
+        local silent = pendingN -- no answer in time: an old row stays, it is not proof the item is gone
         itemPending = {}
         h.itemsNext = nil
         say(("harvest: items %d to %d done, %d found%s. /reload to save them"):format(first, last, found, silent > 0 and (", " .. silent .. " did not answer in time") or ""))
@@ -1257,25 +1355,37 @@ local function harvestItems(first, last, onDone)
     end
     local function settle()
         if run ~= itemRun then return end
-        if next(itemPending) == nil or idle >= 3 then finish() return end
+        if pendingN == 0 or idle >= 3 then finish() return end
         idle = idle + 1
         C_Timer.After(1, settle)
     end
     local function batch()
         if run ~= itemRun then return end -- a newer scan took over
+        -- v18, Forever: wait until the answers to the requests so far have come back before the next burst. Answers that stay away for 3 s
+        -- are given up (an id the client never answers for), so the scan cannot stall.
+        if maxPending and pendingN > maxPending then
+            if pendingN < lastN then waited = 0 end
+            lastN = pendingN
+            waited = waited + 1
+            if waited >= 15 then itemPending = {}; pendingN = 0; waited = 0 else C_Timer.After(0.2, batch) return end
+        end
+        waited = 0
         local stop = math.min(id + ITEM_BATCH - 1, last)
+        local asked = 0
         for i = id, stop do
             local e = itemInfo(i)
-            if e then h.items[i] = e; found = found + 1
+            if e then h.items[i] = packRow(e); found = found + 1
             else
                 local ins = itemInstant(i)
                 h.itemsInstant = h.itemsInstant or {}
-                h.itemsInstant[i] = ins -- nil drops an old row
+                h.itemsInstant[i] = ins and packRow(ins) -- nil drops an old row
                 if request then
                     pcall(request, i)
-                    itemPending[i] = true
+                    pend(i)
+                    asked = asked + 1
                 end
             end
+            if perFrame and asked >= perFrame then stop = i; break end
         end
         id = stop + 1
         h.itemsNext = id <= last and id or nil
@@ -1589,6 +1699,7 @@ local function harvestIds(group, field, limit)
     local h = CTProbeDB and CTProbeDB.harvest
     local seen, ids = {}, {}
     for id, row in pairs(type(h) == "table" and type(h[group]) == "table" and h[group] or {}) do
+        row = unpackRow(row)
         local v = field and type(row) == "table" and row[field] or (not field and id) or nil
         if type(v) == "number" and v >= 0 and v % 1 == 0 and v <= 9999999 and not seen[v] then seen[v] = true; ids[#ids + 1] = v end
     end
@@ -1741,7 +1852,7 @@ local function valueAllowed()
     local h = CTProbeDB and CTProbeDB.harvest
     if type(h) == "table" then
         for _, group in ipairs({ "maps", "spells", "items" }) do
-            if type(h[group]) == "table" then for _, row in pairs(h[group]) do if type(row) == "table" and type(row.name) == "string" then set[row.name] = true end end end
+            if type(h[group]) == "table" then for _, row in pairs(h[group]) do row = unpackRow(row); if type(row) == "table" and type(row.name) == "string" then set[row.name] = true end end end
         end
     end
     return set
@@ -1900,7 +2011,7 @@ harvestAtlases = function(onDone)
             if isnum(x) and isnum(y) then e.rawSize = { x = x, y = y } end
         end
         e.file, e.filename = fileValue(info.file), fileValue(info.filename)
-        h.atlases[name] = e
+        h.atlases[name] = packRow(e)
         found = found + 1
     end, function()
         say(("harvest: %d of %d atlas names answered. /reload to save them"):format(found, #list))
@@ -2072,7 +2183,7 @@ harvestSpellFlags = function(first, last, onDone)
         h.schoolStrings = schools
     end
     local n = 0
-    spread(ids, SPELLFLAG_PER_FRAME, function(id) h.spellflags[id] = spellFlags(id); n = n + 1 end, function()
+    spread(ids, SPELLFLAG_PER_FRAME, function(id) h.spellflags[id] = packRow(spellFlags(id)); n = n + 1 end, function()
         say(("harvest: spell flags %d to %d done, %d spells. /reload to save them"):format(first, last, n))
         if onDone then onDone() end
     end, v17Start("spellflags"))
@@ -2315,14 +2426,19 @@ local function measureWidgets(onDone)
     nextSection()
 end
 
--- /ctp collect (v17): every reading in order, spread over frames, safe in a city (reads only), paused in combat, and resumable. The state is
--- CTProbeDB.collect = { running, stage, pos }; after a /reload the run goes on from the stage it was in (a chunk that was running starts again).
+-- /ctp collect (v17, in parts since v18): every reading in order, spread over frames, safe in a city (reads only), paused in combat, and resumable.
+-- WoW writes the saved variables only at /reload or logout, so a long run that ends in a game crash loses all it read (a v17 run on Forever did).
+-- So the run is cut into parts: a part is one bounded batch (items 100000 ids, spells 250000 ids, spell flags 100000 spells, the shapes, the values;
+-- the atlases run with the first items part). A whole Forever run is at most 10 parts and Era 5. After each part the run stops and asks for a /reload; /ctp collect then goes on with the next part. The state is
+-- CTProbeDB.collect = { running, stage, pos, part }: pos is where the next batch of the stage starts (an id) and
+-- part counts the parts finished. The small stages (measure, maps, widgets, atlases, item classes, traits) run in front of the next batch's part.
 local COLLECT_RANGE = { era = { items = 60000, spells = 100000 }, forever = { items = 260000, spells = 500000 } } -- the highest ids a run asks for
-local ITEM_CHUNK, SPELL_CHUNK = 5000, 25000
+local ITEM_PART, SPELL_PART, FLAG_PART = 100000, 250000, 100000 -- Forever: 3 + 2 + about 3 spell flag parts + the shapes + the values: 10 at most; Era: 5
 local function collectClient() local _, _, _, toc = GetBuildInfo(); return (tonumber(toc) or 0) >= 16000 and "forever" or "era" end
+local function collectMax(field) return (CTProbeDB.collectRange or COLLECT_RANGE[collectClient()])[field] end -- collectRange is for the tests
 local function chunked(field, size, run) -- one stage in id chunks; st.pos is where the next chunk starts
     return function(st, done, again)
-        local max = (CTProbeDB.collectRange or COLLECT_RANGE[collectClient()])[field] -- collectRange is for the tests
+        local max = collectMax(field)
         local first = st.pos or 1
         local last = math.min(first + size - 1, max)
         run(first, last, function()
@@ -2333,15 +2449,31 @@ end
 local function whenFree(busy, go) -- wait until a run that is still going has ended
     if busy() then C_Timer.After(1, function() whenFree(busy, go) end) else go() end
 end
+local function countRows(t) local n = 0; for _ in pairs(type(t) == "table" and t or {}) do n = n + 1 end return n end
+-- Spell flags in batches of FLAG_PART harvested spells: st.pos is the first spell id of the next batch.
+local function flagStage(st, done, again)
+    local h = harvestDB()
+    local ids, first = {}, st.pos or 1
+    for id in pairs(h.spells or {}) do if type(id) == "number" and id >= first then ids[#ids + 1] = id end end
+    table.sort(ids)
+    if #ids == 0 then done() return end
+    local last = ids[math.min(#ids, FLAG_PART)]
+    local more = #ids > FLAG_PART
+    ids = nil -- the list of ids is not kept beyond this batch
+    harvestSpellFlags(first, last, function()
+        if more then st.pos = last + 1; again() else done() end
+    end)
+end
 local STAGES = {
     { "measure", function(_, done) measureStatus(); done() end },
     { "maps", function(_, done) harvestMaps(); done() end },
-    { "items", chunked("items", ITEM_CHUNK, harvestItems) },
-    { "spells", chunked("spells", SPELL_CHUNK, harvestSpells) }, -- spellflags reads the spells this stage harvested
-    { "spellflags", chunked("spells", SPELL_CHUNK, harvestSpellFlags) },
+    { "widgets", function(_, done) measureWidgets(done) end },
+    { "atlases", function(_, done) harvestAtlases(done) end }, -- with the first items part
+    { "items", chunked("items", ITEM_PART, harvestItems), part = true },
+    { "spells", chunked("spells", SPELL_PART, harvestSpells), part = true }, -- spellflags reads the spells this stage harvested
+    { "spellflags", flagStage, part = true },
     { "itemclasses", function(_, done) harvestItemClasses(done) end },
-    { "atlases", function(_, done) harvestAtlases(done) end },
-    { "traits", function(_, done) -- if the view configuration stays empty after InitializeViewLoadout, ask for the talent window once and wait for it
+        { "traits", function(_, done) -- if the view configuration stays empty after InitializeViewLoadout, ask for the talent window once and wait for it
         local tries, asked = 0, false
         local function go()
             if InCombatLockdown() then C_Timer.After(2, go) return end
@@ -2355,10 +2487,19 @@ local STAGES = {
         go()
     end },
     -- the harvests run before values and shapes, so the names they saved are strings the game writes and values keeps them
-    { "shapes", function(_, done) whenFree(function() return shapeRun end, function() shapes(done) end) end },
-    { "values", function(_, done) whenFree(function() return valueRun end, function() values(done) end) end },
-    { "widgets", function(_, done) measureWidgets(done) end },
+    { "shapes", function(_, done) whenFree(function() return shapeRun end, function() shapes(done) end) end, part = true },
+    { "values", function(_, done) whenFree(function() return valueRun end, function() values(done) end) end, part = true },
 }
+local function stageIndex(name) for i, s in ipairs(STAGES) do if s[1] == name then return i end end end
+-- How many parts the whole run has. The spell flags are counted from the harvested spells once the spells are in; before that, one part
+-- for each spell part (about one spell id in five is a spell).
+local function collectParts()
+    local n = math.ceil(collectMax("items") / ITEM_PART) + math.ceil(collectMax("spells") / SPELL_PART) + 1 + 1
+    local st = CTProbeDB.collect
+    local flags
+    if st and st.stage and st.stage > stageIndex("spells") then flags = math.ceil(countRows(CTProbeDB.harvest and CTProbeDB.harvest.spells) / FLAG_PART) end
+    return n + math.max(1, flags or math.ceil(collectMax("spells") * 0.6 / FLAG_PART))
+end
 local collectBusy, collectPaused = false, false
 local function collectRun()
     local st = CTProbeDB and CTProbeDB.collect
@@ -2378,14 +2519,33 @@ local function collectRun()
     collectBusy = true
     if not st.pos then say(("collect: stage %d of %d: %s"):format(st.stage, #STAGES, stage[1])) end
     local function release() collectBusy = false end
-    local ok, err = pcall(stage[2], st, function() release(); st.pos = nil; st.stage = st.stage + 1; C_Timer.After(0, collectRun) end,
-        function() release(); C_Timer.After(0, collectRun) end)
+    local function after(batchEnded) -- a batch ended: stop for a reload unless the whole run is over
+        release()
+        if batchEnded and STAGES[st.stage] then
+            st.part = (st.part or 0) + 1
+            st.running = false
+            local gc = rawget(_G, "collectgarbage")
+            if gc then pcall(gc) end -- the batch's temporary tables go before the next part
+            local total = collectParts()
+            local left = math.max(total - st.part, 0)
+            say(("collect: part %d of %d saved in memory; type /reload, then /ctp collect (%d part%s left)"):format(st.part, total, left, left == 1 and "" or "s"))
+            return
+        end
+        if batchEnded then st.part = (st.part or 0) + 1 end
+        C_Timer.After(0, collectRun)
+    end
+    local ok, err = pcall(stage[2], st, function() st.pos = nil; st.stage = st.stage + 1; after(stage.part) end, function() after(true) end)
     if not ok then
         release()
         say(("collect: stage %s failed (%s); it goes on with the next one"):format(stage[1], tostring(err)))
         st.pos = nil; st.stage = st.stage + 1
         C_Timer.After(0, collectRun)
     end
+end
+local function collectSaved() -- what the saved variables hold from the harvest so far
+    local h = CTProbeDB.harvest or {}
+    return ("saved: %d maps, %d items, %d spells, %d spell flags, %d atlases%s"):format(countRows(h.maps), countRows(h.items), countRows(h.spells),
+        countRows(h.spellflags), countRows(h.atlases), CTProbeDB.shapes and CTProbeDB.values and ", shapes and values" or "")
 end
 local function collect(arg)
     CTProbeDB = CTProbeDB or {}
@@ -2395,22 +2555,25 @@ local function collect(arg)
         collectBusy = false
         say("collect: stopped. /ctp collect starts again at the stage it stopped in; /ctp collect reset starts over")
     elseif arg == "status" then
-        if st and st.running then say(("collect: running, stage %d of %d (%s)"):format(st.stage, #STAGES, STAGES[st.stage] and STAGES[st.stage][1] or "end"))
-        elseif st and st.stage and STAGES[st.stage] then say(("collect: stopped at stage %d of %d (%s)"):format(st.stage, #STAGES, STAGES[st.stage][1]))
+        if st and st.stage and STAGES[st.stage] then
+            local part = st.part or 0
+            say(("collect: %s; %d of %d parts saved; next is part %d, stage %d of %d (%s)"):format(st.running and "running" or "stopped", part, collectParts(), part + 1, st.stage, #STAGES, STAGES[st.stage][1]))
+            say("collect: " .. collectSaved())
+        elseif st and st.stage then say("collect: done; " .. collectSaved())
         else say("collect: nothing running") end
     else
-        if arg == "reset" or not st or (st.stage and not STAGES[st.stage]) then st = { stage = 1 }; CTProbeDB.collect = st end
+        if arg == "reset" or not st or (st.stage and not STAGES[st.stage]) then st = { stage = 1, part = 0 }; CTProbeDB.collect = st end
         if st.running and collectBusy then say("collect: already running") return end
         st.running = true
-        say(("collect: v%d starts at stage %d of %d. Stay in a safe place; it pauses in combat. The last line says when it is done"):format(VERSION, st.stage, #STAGES))
+        say(("collect: v%d starts at stage %d of %d, part %d of %d. Stay in a safe place; it pauses in combat. It stops after each part and asks for a /reload"):format(VERSION, st.stage, #STAGES, (st.part or 0) + 1, collectParts()))
         collectRun()
     end
 end
-collectResume = function()
+collectResume = function() -- a /reload while a part ran: the part starts again at /ctp collect, never on its own (a crash must not start a run at login)
     local st = CTProbeDB and CTProbeDB.collect
     if st and st.running then
-        say(("collect: going on at stage %d of %d after the reload"):format(st.stage or 1, #STAGES))
-        C_Timer.After(5, collectRun)
+        st.running = false
+        say(("collect: part %d was running when the game reloaded; type /ctp collect to start it again"):format((st.part or 0) + 1))
     end
 end
 

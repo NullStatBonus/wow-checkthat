@@ -508,6 +508,43 @@ class Recordings(unittest.TestCase):
         self.assertEqual(items["items"]["6948"], {"name": "Hearthstone", "quality": 1, "level": 1, "equipLoc": "", "icon": 134414, "classID": 15, "subClassID": 0})
         self.assertFalse(os.path.exists(os.path.join(out, "era-maps.json")), "no maps, no maps file")
 
+    def test_packed_rows_read_the_same_as_the_tables_v17_wrote(self):
+        # CTProbe v18 keeps each harvested row as one string of JSON text; v17 kept the table. Both must give the same data.
+        old = '''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },
+["spells"] = { [133] = { ["name"] = "Fireball", ["icon"] = 135812 }, [134] = { ["name"] = "Quote \\"x\\"", ["icon"] = 1 } },
+["items"] = { [6948] = { ["name"] = "Hearthstone", ["quality"] = 1, ["level"] = 1, ["equipLoc"] = "", ["icon"] = 134414, ["classID"] = 15, ["subClassID"] = 0,
+["stats"] = { ["ITEM_MOD_STRENGTH_SHORT"] = 5, ["Bad Key"] = 3 }, ["nilReturns"] = { 11, 12 } } },
+["itemsInstant"] = { [26] = { ["n"] = 7, ["v"] = { 26, "Armor", "Cloth", "INVTYPE_CHEST", 135001, 4, 1 } } },
+["spellflags"] = { [133] = { ["passive"] = false, ["harmful"] = true, ["description"] = "Hurls a fiery ball.", ["powerCost"] = { { ["type"] = 0, ["cost"] = 30 } } } },
+["atlases"] = { ["good-atlas"] = { ["width"] = 32, ["height"] = 16, ["rawSize"] = { ["x"] = 64, ["y"] = 32 }, ["file"] = 12345, ["tilesVertically"] = true } } } }
+'''
+        new = '''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },
+["spells"] = { [133] = "{\\"icon\\":135812,\\"name\\":\\"Fireball\\"}", [134] = "{\\"icon\\":1,\\"name\\":\\"Quote \\\\\\"x\\\\\\"\\"}" },
+["items"] = { [6948] = "{\\"classID\\":15,\\"equipLoc\\":\\"\\",\\"icon\\":134414,\\"level\\":1,\\"name\\":\\"Hearthstone\\",\\"nilReturns\\":[11,12],\\"quality\\":1,\\"stats\\":{\\"Bad Key\\":3,\\"ITEM_MOD_STRENGTH_SHORT\\":5},\\"subClassID\\":0}" },
+["itemsInstant"] = { [26] = "{\\"n\\":7,\\"v\\":[26,\\"Armor\\",\\"Cloth\\",\\"INVTYPE_CHEST\\",135001,4,1]}" },
+["spellflags"] = { [133] = "{\\"description\\":\\"Hurls a fiery ball.\\",\\"harmful\\":true,\\"passive\\":false,\\"powerCost\\":[{\\"cost\\":30,\\"type\\":0}]}" },
+["atlases"] = { ["good-atlas"] = "{\\"file\\":12345,\\"height\\":16,\\"rawSize\\":{\\"x\\":64,\\"y\\":32},\\"tilesVertically\\":true,\\"width\\":32}", ["junk"] = "not json" } } }
+'''
+        _, p_old = self.make(old)
+        _, p_new = self.make(new)
+        c1, d1, _ = ct.probe_harvest(p_old)
+        c2, d2, _ = ct.probe_harvest(p_new)
+        self.assertEqual(c1, c2)
+        self.assertEqual(d1, d2, "the packed form and the table form give the same data")
+        self.assertEqual(d2["spells"]["134"]["name"], 'Quote "x"')
+        self.assertEqual(d2["items"]["6948"]["stats"], {"ITEM_MOD_STRENGTH_SHORT": 5}, "a stat that is not an upper-case name is dropped")
+        self.assertEqual(d2["instant"]["26"]["n"], 7)
+        self.assertEqual(d2["spellflags"]["133"]["powerCost"], [{"type": 0, "cost": 30}])
+        self.assertNotIn("junk", d2["atlases"], "text that is no row never reaches a file")
+        self.assertEqual(d2["atlases"]["good-atlas"]["rawSize"], {"x": 64, "y": 32})
+
+    def test_a_packed_harvest_with_ids_from_one_keeps_its_ids(self):
+        d, path = self.make('''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },
+["spells"] = { "{\\"name\\":\\"One\\"}", "{\\"name\\":\\"Two\\"}" } } }
+''')
+        _, data, _ = ct.probe_harvest(path)
+        self.assertEqual({k: v["name"] for k, v in data["spells"].items()}, {"1": "One", "2": "Two"})
+
     def test_an_installed_copy_needs_o_for_a_harvest(self):
         d, path = self.make(self.HARVEST)
         real = os.path.exists
