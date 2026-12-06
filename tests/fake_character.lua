@@ -1549,7 +1549,8 @@ return function(env)
         if s then return ("|cff71d5ff|Hspell:%d:0|h[%s]|h|r"):format(s.id, s.name), s.id end
     end
     d.GetSpellSubtext = function(spell) local s = bookSpell(spell); return s and s.rank end
-    d.IsPassiveSpell = function(spell) local s = bookSpell(spell); return s ~= nil and s.passive and true or false end
+    -- The passive flag a test gave a spell; nil when no state has it (the recorded spell flags answer then, tests/fake_recorded.lua).
+    d.IsPassiveSpell = function(spell) local s = bookSpell(spell); if s and s.passive ~= nil then return s.passive and true or false end; return nil end
     d.IsUsableSpell = function(spell)
         local id = spellFrom(spell)
         if not id or not knows(id) then return false, false end

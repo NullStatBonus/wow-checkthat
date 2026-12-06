@@ -1,0 +1,57 @@
+{
+ "format": 1,
+ "client": "era",
+ "build": [
+  "1.15.9",
+  "1",
+  "",
+  "11509"
+ ],
+ "traits": {
+  "tabs": {
+   "1": {
+    "name": "Fixture Tree",
+    "icon": "Interface\\\\Icons\\\\Fixture",
+    "background": "FixtureBackground",
+    "talents": {
+     "1": {
+      "name": "First",
+      "icon": "Interface\\\\Icons\\\\One",
+      "tier": 1,
+      "column": 2,
+      "maxRank": 5,
+      "exceptional": false
+     },
+     "2": {
+      "name": "Second",
+      "icon": "Interface\\\\Icons\\\\Two",
+      "tier": 2,
+      "column": 2,
+      "maxRank": 1,
+      "exceptional": true,
+      "prereqs": [
+       {
+        "tier": 1,
+        "column": 2
+       }
+      ]
+     }
+    }
+   },
+   "2": {
+    "name": "Other Tree",
+    "icon": "Interface\\\\Icons\\\\Other",
+    "background": "OtherBackground",
+    "talents": {
+     "1": {
+      "name": "Solo",
+      "icon": "Interface\\\\Icons\\\\Solo",
+      "tier": 1,
+      "column": 1,
+      "maxRank": 3
+     }
+    }
+   }
+  }
+ }
+}

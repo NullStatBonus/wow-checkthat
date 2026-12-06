@@ -1,0 +1,49 @@
+{
+ "format": 1,
+ "client": "era",
+ "build": [
+  "1.15.9",
+  "1",
+  "",
+  "11509"
+ ],
+ "items": {
+  "5001": {
+   "name": "Fixture Blade",
+   "quality": 3,
+   "level": 20,
+   "equipLoc": "INVTYPE_WEAPON",
+   "icon": 135349,
+   "classID": 2,
+   "subClassID": 7,
+   "nReturns": 17,
+   "nilReturns": [
+    16
+   ],
+   "family": 0,
+   "spellName": "Fixture Strike",
+   "spellID": 1001,
+   "usable": true,
+   "noMana": false,
+   "set": 99,
+   "isKeystone": false,
+   "stats": {
+    "ITEM_MOD_STRENGTH_SHORT": 4
+   }
+  }
+ },
+ "instant": {
+  "5002": {
+   "n": 7,
+   "v": {
+    "1": 5002,
+    "2": "Fixture Weapon",
+    "3": "Fixture Sword",
+    "4": "INVTYPE_WEAPON",
+    "5": 135350,
+    "6": 2,
+    "7": 7
+   }
+  }
+ }
+}

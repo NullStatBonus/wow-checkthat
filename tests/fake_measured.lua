@@ -12,6 +12,10 @@
 -- argument count first (it must differ by at most one) and then by equal or like arguments (party2 is like party1), more returns
 -- first, then the key; else the answer the function had before. A table is copied for every call. A string the probe redacted is "x"
 -- repeated for its length. The call does not reach st.onDefault: a measured answer is not a default.
+-- v17 (feat/l9-v17-consumers): a function of EXACT answers only where a nearest template would be wrong (a game rule, an area, a channel, a
+-- specialization, a map group: another id is another thing); it answers a template the tester's client recorded and the answer it had before for
+-- any other. Three calls read state the template does not hold and are answered by their own rule (SPECIAL below): the formatter's own abbreviation,
+-- the daily reset (recorded with the server time of the reading) and the minimap zoom.
 
 -- Families whose answers are a state model of the idle character, whatever answered them (typed, chosen): the tester's state would contradict them.
 local STATE = { "Quest", "Container", "Bag", "Backpack", "Inventory", "Equip", "Money", "Skill", "Merchant", "Loot", "Trade", "Group", "Party", "Raid", "Guild" }
@@ -20,8 +24,11 @@ local STATE = { "Quest", "Container", "Bag", "Backpack", "Inventory", "Equip", "
 -- another unit function (UnitArmor) is replaced.
 local MODEL = { "AddOn", "CVar", "Binding", "Spell", "Map", "Item", "Time", "Calendar", "Framerate", "Screen", "Tick", "Clock", "Talent", "Instance", "Zone",
     "Mirror", "Atlas", "File" }
+local EXACT = { "GameRule", "GetAreaInfo", "GetChannelShortcutForChannelID", "Specialization", "MapGroup" }
+local function isExact(path) for _, w in ipairs(EXACT) do if path:find(w, 1, true) then return true end end return false end
 local function isState(path, from)
     local last = path:match("([^%.]+)$")
+    if last:find("MapGroup", 1, true) then return false end -- static map data, not the character's group
     if from == "fake_defaults.lua" and last:find("^Unit") then return true end
     for _, w in ipairs(STATE) do if last:find(w, 1, true) then return true end end
     if from == "fake_defaults.lua" then for _, w in ipairs(MODEL) do if last:find(w, 1, true) then return true end end end
@@ -82,7 +89,58 @@ local function pick(templates, parts)
     return best
 end
 
+local function number(x) return type(x) == "number" and x or nil end
+-- Calls whose answer depends on state the arguments do not hold. Each returns the replacement (or nil to leave the function alone) for the
+-- recorded templates (prepared: { [template] = { n, vals } }) and the function it replaces.
+local SPECIAL = {
+    -- SecondsFormatterMixin:Format(seconds, abbreviation): the template is the seconds and the abbreviation (the formatter's own default when
+    -- the call gives none), and a third part when the formatter has a max interval set. Another input keeps the model's answer.
+    ["SecondsFormatterMixin.Format"] = function(prepared, before, parts)
+        return function(self, seconds, abbreviation, ...)
+            local abbr = abbreviation
+            if abbr == nil and type(self) == "table" then abbr = self.defaultAbbreviation end
+            local max = type(self) == "table" and self.maxInterval or nil
+            local key = max ~= nil and parts(seconds, abbr, max) or parts(seconds, abbr)
+            local rec = prepared[table.concat(key, ",")]
+            if rec and rec.n >= 1 then return rec.vals[1] end
+            return before(self, seconds, abbreviation, ...)
+        end
+    end,
+    -- C_DateAndTime.GetSecondsUntilDailyReset: recorded as (seconds left, server time of the reading). The reset moment is the sum; the answer is
+    -- the time left to the next one, a day apart, from the fake server time.
+    -- A reset hour a test set (ctx.state({ flags = { dailyResetHour = h } }), tests/fake_capi_state.lua) is state and keeps the model's answer.
+    ["C_DateAndTime.GetSecondsUntilDailyReset"] = function(prepared, before, _, st)
+        local rec = prepared[""]
+        if not (rec and number(rec.vals[1]) and number(rec.vals[2])) then return nil end
+        local resetAt = rec.vals[2] + rec.vals[1]
+        return function()
+            local s = st and st.capi and st.capi.get and st.capi.get()
+            if s and type(s.flags) == "table" and s.flags.dailyResetHour ~= nil then return before() end
+            local now = rawget(_G, "GetServerTime") and _G.GetServerTime() or nil
+            if not number(now) then return rec.vals[1] end
+            return (resetAt - now) % 86400
+        end
+    end,
+    -- C_Minimap.GetViewRadius: recorded for each zoom 0 to 5; the answer is the one of the minimap's zoom (0 for a client that has none).
+    ["C_Minimap.GetViewRadius"] = function(prepared, before)
+        return function(...)
+            local m = rawget(_G, "Minimap")
+            local zoom = type(m) == "table" and type(m.GetZoom) == "function" and m:GetZoom() or 0
+            local rec = prepared[("%d"):format(tonumber(zoom) or 0)]
+            if rec and rec.n >= 1 then return rec.vals[1] end
+            return before(...)
+        end
+    end,
+}
 local REPLACES = { ["fake_typed.lua"] = true, ["fake_typed.lua (nothing)"] = true, ["fake_defaults.lua"] = true }
+-- Static game data the harvest or the item database answers (measured too): it keeps its answer, and the measured value of the exact template
+-- fills an answer of nothing (an item id the database lacks).
+local FILLS = { ["item-database"] = true, harvest = true }
+-- C_* state models (tests/fake_capi.lua, tests/fake_capi_state.lua) whose idle answer is game data: the value a test set in the area named here
+-- (ctx.state) wins, then the measured exact template, then the model's own answer.
+local CAPI_AREA = { ["C_Map.GetAreaInfo"] = "areas", ["C_GameRules.IsGameRuleActive"] = "gameRules", ["C_GameRules.GetGameRuleAsFloat"] = "gameRules" }
+-- A special call (SPECIAL below) also feeds these models: the reading's own rule answers for the inputs it recorded.
+local SPECIAL_OVER = { ["fake_blizzard.lua"] = true, ["capi-state"] = true }
 
 return function(st, data)
     local installed = {}
@@ -94,7 +152,13 @@ return function(st, data)
         local from = st.installedFrom and st.installedFrom[path]
         local g = st.generated and st.generated[path]
         local isStub = from == nil and g ~= nil and g ~= true and current == g
-        if type(current) == "function" and type(templates) == "table" and (isStub or REPLACES[from]) and not isState(path, from) then
+        local special = SPECIAL[path]
+        -- A special call also replaces a model that answers it from a fixed table (the formatter of tests/fake_blizzard.lua): only for the
+        -- inputs the tester's client recorded.
+        local fills = FILLS[from] and not special
+        local area = from == "capi-state" and CAPI_AREA[path] or nil
+        local replaceable = fills or area or (isStub or REPLACES[from] or (special and SPECIAL_OVER[from])) and (special or not isState(path, from))
+        if type(current) == "function" and type(templates) == "table" and replaceable then
             local before = current
             local prepared = {}
             for k, rec in pairs(templates) do
@@ -102,15 +166,47 @@ return function(st, data)
                 for pos, x in pairs(rec.v or {}) do if tonumber(pos) then vals[tonumber(pos)] = x end end
                 prepared[k] = { n = n, vals = vals }
             end
-            rawset(holder, key, function(...)
-                local rec = pick(prepared, keyParts(...))
-                if not rec then return before(...) end
-                local out = {}
-                for i = 1, rec.n do out[i] = copy(rec.vals[i]) end
-                return unpack(out, 1, rec.n)
-            end)
-            st.installedFrom[path] = "measured-values"
-            installed[#installed + 1] = path
+            local exact = isExact(path)
+            local replacement
+            if special then
+                replacement = special(prepared, before, keyParts, st)
+            elseif area then
+                replacement = function(a, ...)
+                    local s = st.capi and st.capi.get and st.capi.get()
+                    local set = s and s[area]
+                    if type(set) == "table" and set[a] ~= nil then return before(a, ...) end
+                    local rec = prepared[table.concat(keyParts(a, ...), ",")]
+                    if not rec then return before(a, ...) end
+                    local out = {}
+                    for i = 1, rec.n do out[i] = copy(rec.vals[i]) end
+                    return unpack(out, 1, rec.n)
+                end
+            elseif fills then
+                replacement = function(...)
+                    local got = (function(...) return { n = select("#", ...), ... } end)(before(...))
+                    for i = 1, got.n do if got[i] ~= nil then return unpack(got, 1, got.n) end end -- nothing, or nil only: not known
+                    local rec = prepared[table.concat(keyParts(...), ",")]
+                    if not rec then return end
+                    local out = {}
+                    for i = 1, rec.n do out[i] = copy(rec.vals[i]) end
+                    return unpack(out, 1, rec.n)
+                end
+            else
+                replacement = function(...)
+                    local parts = keyParts(...)
+                    local rec = exact and prepared[table.concat(parts, ",")] or (not exact and pick(prepared, parts)) or nil
+                    if not rec then return before(...) end
+                    local out = {}
+                    for i = 1, rec.n do out[i] = copy(rec.vals[i]) end
+                    return unpack(out, 1, rec.n)
+                end
+            end
+            if replacement then
+                rawset(holder, key, replacement)
+                -- a fill keeps the source of the data that still answers first (the harvest, the item database)
+                if not fills then st.installedFrom[path] = "measured-values" end
+                installed[#installed + 1] = path
+            end
         end
     end
     return installed

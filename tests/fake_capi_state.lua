@@ -368,7 +368,8 @@ return function(env)
             if g == group and not maps[id] then out[#out + 1] = { mapID = id, relativeHeightIndex = 0 } end
         end
         if #out == 0 then return nil end
-        table.sort(out, function(a, b) return a.mapID < b.mapID end)
+        -- the order of the floors (relativeHeightIndex), then the map id (the order tests/fake_recorded.lua chose for the CTProbe v17 maps)
+        table.sort(out, function(a, b) if a.relativeHeightIndex ~= b.relativeHeightIndex then return a.relativeHeightIndex < b.relativeHeightIndex end return a.mapID < b.mapID end)
         return out
     end)
     -- A waypoint goes on a continent, zone or micro map of the tree (UIMapType 2, 3 and 5; unmeasured, chosen).
