@@ -173,7 +173,7 @@ end
 -- holds the file (wow-ui-source: Classic/ and Vanilla/ for Classic Era, Mainline/ for Forever).
 M.FOLDERS = { era = { Family = { "Classic" }, Game = { "Vanilla" } }, forever = { Family = { "Mainline" }, Game = { "Camelot", "Mainline", "Standard" } } }
 function M.luaFiles(folder, addon, toc, gameTypes, client, late)
-    local out, seen = {}, {}
+    local out, seen, xmls = {}, {}, {}
     local X
     local function add(id)
         if not seen[id] then seen[id] = true; out[#out + 1] = id end
@@ -183,6 +183,7 @@ function M.luaFiles(folder, addon, toc, gameTypes, client, late)
         if lower:match("%.lua$") then add(rel)
         elseif lower:match("%.xml$") and not seen["xml:" .. rel] then
             seen["xml:" .. rel] = true
+            xmls[#xmls + 1] = rel
             local text = readFile(folder .. "/" .. addon .. "/" .. rel)
             X = X or (M.loadfile or loadfile)(M.here .. "/fake_xml.lua")()
             local tree = text and X.parse(text)
@@ -203,7 +204,52 @@ function M.luaFiles(folder, addon, toc, gameTypes, client, late)
         end
     end
     for _, rel in ipairs(M.tocFiles(toc, gameTypes, "any", late and resolve or nil)) do walk(rel) end
-    return out
+    return out, xmls
+end
+
+-- The virtual templates of Blizzard's XML that the census only names (CustomAuraContainerTemplate, an AuraContainer): { name, type, inherits, mixin, keyValues,
+-- virtual }, read from the XML the utility and panel addons' TOCs load. Only names in wanted (a set) are read; one scan for each folder, client and set.
+local templateCache = {}
+function M.sourceTemplates(folder, client, wanted)
+    local key = folder .. "|" .. client
+    if templateCache[key] then return templateCache[key] end
+    local found = {}
+    templateCache[key] = found
+    local gameTypes = M.GAME_TYPES[client] or M.GAME_TYPES.forever
+    local X = (M.loadfile or loadfile)(M.here .. "/fake_xml.lua")()
+    local addons = {}
+    for _, a in ipairs(M.ADDONS) do addons[#addons + 1] = a end
+    for _, a in ipairs(M.LATE_ADDONS) do addons[#addons + 1] = a end
+    local function scan(children)
+        for _, el in ipairs(children or {}) do
+            local a = el.attrs or {}
+            if a.virtual == "true" and wanted[a.name] and not found[a.name] then
+                local kvs = {}
+                for _, group in ipairs(el.children or {}) do
+                    if group.tag == "KeyValues" then
+                        for _, kv in ipairs(group.children or {}) do
+                            if kv.tag == "KeyValue" then kvs[#kvs + 1] = { kv.attrs.key, kv.attrs.value, kv.attrs.type, kv.attrs.keyType } end
+                        end
+                    end
+                end
+                found[a.name] = { name = a.name, type = el.tag, inherits = a.inherits, mixin = {}, secureMixin = {}, keyValues = kvs, scripts = {}, children = {}, virtual = true,
+                    mixinNames = a.mixin }
+            end
+            scan(el.children)
+        end
+    end
+    for _, addon in ipairs(addons) do
+        local toc = M.readToc(folder, addon, client, true) or M.readToc(folder, addon, client, false)
+        if toc then
+            local _, xmls = M.luaFiles(folder, addon, toc, gameTypes, client, true)
+            for _, rel in ipairs(xmls) do
+                local text = readFile(folder .. "/" .. addon .. "/" .. rel)
+                local tree = text and text:find("virtual", 1, true) and X.parse(text, true)
+                if tree then scan(tree) end
+            end
+        end
+    end
+    return found
 end
 
 function M.index(folder, client, late)
@@ -225,13 +271,7 @@ function M.index(folder, client, late)
                 local path = folder .. "/" .. addon .. "/" .. rel
                 local text = readFile(path)
                 local id = addon .. "/" .. rel
-                -- Late pass: a file that waits for a load event (ColorManager's VARIABLES_LOADED callback) would run its handler when the fake client fires it
                 if late and M.LATE_SKIP[id] then text = nil end
-                if late and text then
-                    for event in text:gmatch('FrameEventAndCallback%(%s*"([%u_]+)"') do
-                        if event == "VARIABLES_LOADED" or event == "PLAYER_LOGIN" or event == "ADDON_LOADED" or event == "PLAYER_ENTERING_WORLD" then text = nil; break end
-                    end
-                end
                 if text and not index.text[id] then
                     index.files[#index.files + 1] = id
                     index.text[id] = { text = text, path = path }
@@ -276,6 +316,13 @@ function M.sandbox(index, st, late)
         if type(f) == "table" then for _, m in ipairs({ "RegisterEvent", "RegisterUnitEvent", "RegisterAllEvents" }) do rawset(f, m, function() end) end end
         return f
     end
+    local quietRegistry = setmetatable({}, { __index = function(_, name)
+        local real = _G.EventRegistry
+        local v = real[name]
+        if type(v) ~= "function" then return v end
+        if type(name) == "string" and name:find("^Register") then return function() end end
+        return function(_, ...) return v(real, ...) end
+    end })
     local enumIds, enumView = 0, nil
     local function enumOf(real)
         return setmetatable({}, { __index = function(t, k)
@@ -297,6 +344,8 @@ function M.sandbox(index, st, late)
             -- Late pass: a frame a panel file makes at load takes no events, as its XML-built frame would take none here (a handler of a
             -- panel that was never built would run on VARIABLES_LOADED and fail).
             if late and k == "CreateFrame" and type(_G.CreateFrame) == "function" then return quietFrame end
+            -- Late pass: a callback a file registers on EventRegistry for a frame event (ColorManager's VARIABLES_LOADED) would run when the fake client fires it.
+            if late and k == "EventRegistry" and type(_G.EventRegistry) == "table" then return quietRegistry end
             local e = engine[k]
             if e ~= nil and (rawget(_G, k) == nil or isStub[rawget(_G, k)]) then return e end
             local v = _G[k]
@@ -368,6 +417,13 @@ function M.load(st, folder, client, env, late)
     local root = addonsFolder(folder)
     if not root then st.uiSource = { folder = folder, error = "no Interface/AddOns/Blizzard_SharedXMLBase in this folder", installed = {} }; return {} end
     local index = M.index(root, client, late)
+    if late and env and st.surface and st.surface.game and st.surface.game.templateNames then
+        local known = st.surface.templates8 or {}
+        local wanted = {}
+        for name in pairs(st.surface.game.templateNames) do if known[name] == nil then wanted[name] = true end end
+        env.templates9 = env.templates9 or {}
+        for name, tmpl in pairs(M.sourceTemplates(root, client, wanted)) do if env.templates9[name] == nil then env.templates9[name] = tmpl end end
+    end
     if late and #index.files == 0 then return {} end
     -- Intrinsic frame types become templates level 9 reads (an ItemButton hand port already there stays).
     if env and not late then

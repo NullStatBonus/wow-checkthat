@@ -503,6 +503,20 @@ return function(env)
         if type(font) == "table" then font.members = members end
         return font
     end)
+    -- wiki: API C_ChallengeMode.GetDungeonScoreRarityColor(score) and GetSpecificDungeonOverallScoreRarityColor(score): the color of the highest rarity step at or
+    -- under the score. The steps are a season's data: the area challenge.scoreColors = { { score, r, g, b }, ... }. Classic Era has no Mythic+ and the idle
+    -- character has no steps, so the color is nothing (Blizzard's UI falls back to HIGHLIGHT_FONT_COLOR, LFGList.lua:2081).
+    local function rarityColor(score)
+        local s = S()
+        local steps = s and s.challenge and s.challenge.scoreColors
+        if type(score) ~= "number" or type(steps) ~= "table" then return nil end
+        local best
+        for _, step in ipairs(steps) do if score >= step[1] and (not best or step[1] >= best[1]) then best = step end end
+        if best and type(rawget(_G, "CreateColor")) == "function" then return _G.CreateColor(best[2], best[3], best[4], 1) end
+        return nil
+    end
+    def("C_ChallengeMode.GetDungeonScoreRarityColor", rarityColor, true)
+    def("C_ChallengeMode.GetSpecificDungeonOverallScoreRarityColor", rarityColor, true)
     -- wiki: API C_XMLUtil.GetTemplateInfo(name): the template's frame type, size and key values from the census templates the fake client builds from.
     def("C_XMLUtil.GetTemplateInfo", function(name)
         local frames = st.frames
@@ -592,6 +606,16 @@ return function(env)
         local source = info and info.source or ""
         return source:find("Interface/AddOns/Blizzard_", 1, true) ~= nil
     end)
+    -- wiki: API RegisterUnitWatch(frame [, asState]), UnregisterUnitWatch(frame), UnitWatchRegistered(frame): the frames watched for their unit. The
+    -- registry is the area unitWatch (frame to true); the fake client shows no frame by itself, so a watched frame is only recorded.
+    def("RegisterUnitWatch", function(frame, asState)
+        if type(frame) ~= "table" then return end
+        area("unitWatch")[frame] = asState and "state" or true
+    end, "noop")
+    def("UnregisterUnitWatch", function(frame)
+        if type(frame) == "table" then area("unitWatch")[frame] = nil end
+    end, "noop")
+    def("UnitWatchRegistered", function(frame) return type(frame) == "table" and area("unitWatch")[frame] ~= nil end)
     -- Blizzard_StaticPopup (StaticPopup_ForEachShownDialog): calls func(dialog) for each shown StaticPopup frame, in reverse when asked.
     def("StaticPopup_ForEachShownDialog", function(func, reverse)
         if type(func) ~= "function" then return end

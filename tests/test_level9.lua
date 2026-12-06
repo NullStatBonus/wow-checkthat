@@ -4235,4 +4235,40 @@ test("feat/bar-final: the coverage report counts these calls modeled, a mock sti
 end)
 
 
+test("feat/bar-final: a rarity color is the step at or under the score from the season's steps, nothing for an idle character or a low score", function()
+    local f = function(ctx, st)
+        local none = J((C_ChallengeMode.GetSpecificDungeonOverallScoreRarityColor(500)))
+        st.character.state().challenge = { scoreColors = { { 0, 0.5, 0.5, 0.5 }, { 1000, 0, 1, 0 }, { 2000, 0, 0.5, 1 } } }
+        local c, d, e = C_ChallengeMode.GetSpecificDungeonOverallScoreRarityColor(1500), C_ChallengeMode.GetSpecificDungeonOverallScoreRarityColor(2500), C_ChallengeMode.GetSpecificDungeonOverallScoreRarityColor(-1)
+        return J(none, c.g, d.b, e)
+    end
+    T.eq(final(f, ERA), "returned [nil|1|1|nil]")
+    T.eq(final(f, FOREVER), "returned [nil|1|1|nil]")
+end)
+
+test("feat/bar-final: a watched unit frame is registered until it is unregistered", function()
+    T.eq(final(function()
+        local a, b = CreateFrame("Frame"), CreateFrame("Frame")
+        RegisterUnitWatch(a); RegisterUnitWatch(b, true)
+        local both = J(UnitWatchRegistered(a), UnitWatchRegistered(b), UnitWatchRegistered(CreateFrame("Frame")))
+        UnregisterUnitWatch(a)
+        return J(both, UnitWatchRegistered(a), UnitWatchRegistered(b), UnitWatchRegistered(nil))
+    end, FOREVER), "returned [true|true|false|false|true|false]")
+end)
+
+test("feat/bar-final: a template the census names is read from the XML of the source, with its type, parent template and key values", function()
+    local U = dofile("tests/fake_uisource.lua")
+    U.loadfile = loadfile
+    local dir = tmpTree({ ["Blizzard_AuraContainer/Blizzard_AuraContainer.toc"] = "Thing.xml\n",
+        ["Blizzard_AuraContainer/Thing.xml"] = '<Ui><AuraContainer name="CustomThingTemplate" inherits="BaseTemplate" virtual="true"><KeyValues><KeyValue key="a" value="1" type="number"/></KeyValues></AuraContainer>'
+            .. '<Frame name="Other" virtual="true"/><Frame name="NotWanted" virtual="true"/></Ui>' })
+    local got = U.sourceTemplates(dir, "forever", { CustomThingTemplate = true, Other = true, Missing = true })
+    T.eq(got.CustomThingTemplate.type, "AuraContainer")
+    T.eq(got.CustomThingTemplate.inherits, "BaseTemplate")
+    T.same(got.CustomThingTemplate.keyValues, { { "a", "1", "number" } })
+    T.eq(got.Other.type, "Frame")
+    T.eq(got.NotWanted, nil, "a name the census does not list is left")
+    T.eq(got.Missing, nil)
+end)
+
 finish()

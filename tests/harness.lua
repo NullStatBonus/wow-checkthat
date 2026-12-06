@@ -3378,6 +3378,9 @@ end
 function H.uiSourceDir(client, given)
     if given == false then return nil end
     if type(given) == "string" and given ~= "" then return given end
+    -- A test file (luajit tests/test_x.lua) gives the same results whatever the tester's .ct.env sets: only a run that names a folder reads one.
+    local script = type(arg) == "table" and arg[0] or ""
+    if script:match("[/\\]?test_[%w_]*%.lua$") then return nil end
     local v = os.getenv(client == "era" and "CT_UI_SOURCE_ERA" or client == "forever" and "CT_UI_SOURCE_FOREVER" or "CT_UI_SOURCE_NONE")
     return v and v ~= "" and v or nil
 end
@@ -3449,7 +3452,8 @@ function H.level8(st, env)
             for _, path in ipairs(names) do
                 -- feat/bar-final: a model of fake_final.lua replaces a chosen answer of fake_defaults.lua (never a model or a measurement).
                 if file == "fake_final.lua" and env.finalOverride and env.finalOverride[path]
-                    and (st.installedFrom[path] == "fake_defaults.lua" or st.installedFrom[path] == "fake_defaults.lua (nothing)") then
+                    and (st.installedFrom[path] == "fake_defaults.lua" or st.installedFrom[path] == "fake_defaults.lua (nothing)"
+                        or (env.finalOverride[path] == "noop" and st.installedFrom[path] == "fake_blizzard.lua")) then
                     local ns, member = path:match("^([^%.]+)%.(.+)$")
                     local holder = ns and rawget(_G, ns) or _G
                     if type(holder) == "table" then rawset(holder, member or path, defs[path]); st.installedFrom[path] = file; installed[#installed + 1] = path end

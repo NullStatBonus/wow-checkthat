@@ -102,6 +102,8 @@ classify.values, classify.strings = present, present
 function classify.enums(name) return (type(_G.Enum) == "table" and _G.Enum[name] ~= nil) and "measured" or "missing", "census" end
 function classify.templates(name)
     if templates[name] then return "modeled", "templates.json" end
+local overlay = st.frames and st.frames.templates8 and st.frames.templates8[name]
+if overlay then return "modeled", overlay.intrinsic and "UI source (intrinsic)" or "UI source XML" end
     if surface.game and surface.game.templateNames and surface.game.templateNames[name] then return "stub", "name only" end
     return "missing", ""
 end
