@@ -41,7 +41,7 @@ end
 local REPLACES = { ["fake_typed.lua"] = true, ["fake_typed.lua (nothing)"] = true, ["fake_defaults.lua"] = true, ["measured-values"] = true }
 -- A state model (tests/fake_character.lua, tests/fake_capi.lua and its item database) keeps its answer; the recording feeds it: the recorded
 -- answer comes only where the model answers nothing, only nils or an empty list (an id the model has no state or data for).
-local FEEDS = { ["character-state"] = true, ["capi-state"] = true, ["item-database"] = true, harvest = true }
+local FEEDS = { ["fake_final.lua"] = true, ["character-state"] = true, ["capi-state"] = true, ["item-database"] = true, harvest = true }
 local function pack(...) return { n = select("#", ...), ... } end
 local function empty(got)
     for i = 1, got.n do

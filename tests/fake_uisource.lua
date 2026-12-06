@@ -39,7 +39,7 @@ M.ADDONS = { "Blizzard_SharedXMLBase", "Blizzard_SharedXML", "Blizzard_SharedXML
     "Blizzard_Colors", "Blizzard_DebugUtil", "Blizzard_ShakeUtil", "Blizzard_UIParentUtil", "Blizzard_LFGUtil", "Blizzard_TimerunningUtil",
     "Blizzard_StaticPopup", "Blizzard_GamepadSharedUtility", "Blizzard_WeeklyRewardsUtil", "Blizzard_MapCanvasSecureUtil" }
 -- TOC game types each client loads (AllowLoadGameType / ExcludeLoadGameType): classic for Classic Era, mainline and camelot for Forever.
-M.GAME_TYPES = { era = { classic = true }, forever = { mainline = true, camelot = true } }
+M.GAME_TYPES = { era = { classic = true, vanilla = true }, forever = { mainline = true, camelot = true } }
 
 local function readFile(path)
     local f = io.open(path, "rb")
@@ -61,12 +61,12 @@ local function tagList(tag)
 end
 
 -- The Lua files of one TOC in order, for a client's game types. A [Family] or [Game] folder (the game resolves it) is not on disk: skipped.
-function M.tocFiles(text, gameTypes, ext)
+function M.tocFiles(text, gameTypes, ext, resolve)
     ext = ext or "lua"
     local files = {}
     for line in text:gmatch("[^\r\n]+") do
         if not line:match("^%s*#") and line:match("%S") then
-            local path = line:gsub("%s*%[.*$", ""):gsub("^%s+", ""):gsub("%s+$", "")
+            local path = line:gsub("%s+%[.*$", ""):gsub("^%s+", ""):gsub("%s+$", "")
             local allowed, excluded = nil, false
             for name, arg in line:gmatch("%[(%a+)%s+([^%]]*)%]") do
                 if name == "AllowLoadGameType" then
@@ -76,7 +76,8 @@ function M.tocFiles(text, gameTypes, ext)
                     for t in pairs(tagList(arg)) do if gameTypes[t] then excluded = true end end
                 end
             end
-            if path and path:lower():match("%." .. ext .. "$") and allowed ~= false and not excluded and not path:find("%[") then
+            if path and resolve and path:find("%[") then path = resolve(path) end -- [Family] and [Game] folders
+            if path and (ext == "any" and (path:lower():match("%.lua$") or path:lower():match("%.xml$")) or path:lower():match("%." .. ext .. "$")) and allowed ~= false and not excluded and not path:find("%[") then
                 files[#files + 1] = (path:gsub("\\", "/"))
             end
         end
@@ -137,21 +138,106 @@ function M.intrinsics(folder, client)
     return out
 end
 
-function M.index(folder, client)
+-- A client's source folder holds one TOC per addon, or (the Era interface files) one per flavor: Blizzard_SharedXML_Vanilla.toc is the
+-- one Classic Era reads (wow-ui-source, classic_era branch), and a family addon (Blizzard_ItemButton) has _Classic.toc. The plain TOC wins where both exist.
+-- Those addons load in a late pass (M.load with late set): after the hand ports and before the typed defaults, filling only the names that are
+-- still census stubs, so a hand port keeps its answer where the real file needs the XML of a panel the fake client does not build.
+M.TOC_SUFFIX = { era = { "_Vanilla", "_Classic" }, forever = { "_Mainline", "_Camelot" } }
+-- Panel and widget addons the late pass reads for the census names that only they define (MenuTemplates, SetItemButtonTexture, MoneyFrame_SetType,
+-- FCF_OpenNewWindow, AnimateTexCoords, UiMapPoint, HelpPlate). Only their Lua runs, no XML builds a frame, so a function of theirs that needs a
+-- frame the fake client lacks answers nothing, as the census stub did (see the pcall in M.load).
+M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame", "Blizzard_ChatFrameBase", "Blizzard_UIParent",
+    "Blizzard_UIParentPanelManager", "Blizzard_HelpPlate", "Blizzard_ObjectAPI", "Blizzard_ActionBar", "Blizzard_AuraContainer",
+    "Blizzard_PersonalResourceDisplay", "Blizzard_EditMode", "Blizzard_UIPanels_Game", "Blizzard_FrameXML", "Blizzard_UnitFrame",
+    "Blizzard_RaidWarning", "Blizzard_DeprecatedChatInfo", "Blizzard_CharacterFrame" }
+-- Files the late pass does not run: the dropdown button's real mixin checks that its frame has the DropdownButton template's mixin, which a census frame has
+-- not, and reports an error for each one; the hand ports and the census stubs stay the answer for it.
+M.LATE_SKIP = { ["Blizzard_Menu/DropdownButton.lua"] = true }
+M.LATE_SET = {}
+for _, name in ipairs(M.LATE_ADDONS) do M.LATE_SET[name] = true end
+function M.readToc(folder, addon, client, late)
+    local base = folder .. "/" .. addon .. "/" .. addon
+    if not late then return readFile(base .. ".toc") end
+    local plain = readFile(base .. ".toc")
+    if plain then return M.LATE_SET[addon] and plain or nil end
+    for _, suffix in ipairs(M.TOC_SUFFIX[client] or {}) do
+        local toc = readFile(base .. suffix .. ".toc")
+        if toc then return toc end
+    end
+    return nil
+end
+
+-- The Lua files a TOC loads, in order. A TOC lists XML files too, and the XML loads Lua with <Script file> (Blizzard_SharedXML's
+-- VectorLib.xml loads Vector3D.lua): those files join the order where the XML stands, as the game reads them.
+-- The folders a TOC line names with [Family] (the client's UI family) and [Game] (its game flavor): the game picks the folder, here the first that
+-- holds the file (wow-ui-source: Classic/ and Vanilla/ for Classic Era, Mainline/ for Forever).
+M.FOLDERS = { era = { Family = { "Classic" }, Game = { "Vanilla" } }, forever = { Family = { "Mainline" }, Game = { "Camelot", "Mainline", "Standard" } } }
+function M.luaFiles(folder, addon, toc, gameTypes, client, late)
+    local out, seen = {}, {}
+    local X
+    local function add(id)
+        if not seen[id] then seen[id] = true; out[#out + 1] = id end
+    end
+    local function walk(rel) -- rel: a path under the addon folder, with / separators
+        local lower = rel:lower()
+        if lower:match("%.lua$") then add(rel)
+        elseif lower:match("%.xml$") and not seen["xml:" .. rel] then
+            seen["xml:" .. rel] = true
+            local text = readFile(folder .. "/" .. addon .. "/" .. rel)
+            X = X or (M.loadfile or loadfile)(M.here .. "/fake_xml.lua")()
+            local tree = text and X.parse(text)
+            local sub = rel:match("^(.*/)[^/]*$") or ""
+            for _, item in ipairs(tree and X.items(tree, true, false) or {}) do
+                if item.file and (item.kind == "script" or item.kind == "include") then walk(sub .. item.file:gsub("\\", "/")) end
+            end
+        end
+    end
+    local folders = M.FOLDERS[client] or M.FOLDERS.forever
+    local function resolve(path)
+        local kind = path:match("%[(%a+)%]")
+        local list = kind and folders[kind]
+        if not list or select(2, path:gsub("%[", "")) > 1 then return nil end
+        for _, name in ipairs(list) do
+            local try = (path:gsub("%[%a+%]", name):gsub("\\", "/"))
+            if readFile(folder .. "/" .. addon .. "/" .. try) then return try end
+        end
+    end
+    for _, rel in ipairs(M.tocFiles(toc, gameTypes, "any", late and resolve or nil)) do walk(rel) end
+    return out
+end
+
+function M.index(folder, client, late)
     local gameTypes = M.GAME_TYPES[client] or M.GAME_TYPES.forever
     local index = { files = {}, byName = {}, text = {} }
-    for _, addon in ipairs(M.ADDONS) do
-        local toc = readFile(folder .. "/" .. addon .. "/" .. addon .. ".toc")
+    local addons = M.ADDONS
+    if late then addons = {}; for _, a in ipairs(M.ADDONS) do addons[#addons + 1] = a end; for _, a in ipairs(M.LATE_ADDONS) do addons[#addons + 1] = a end end
+    for _, addon in ipairs(addons) do
+        local toc = M.readToc(folder, addon, client, late)
+        local skip = {}
+        if late and not toc then
+            -- An addon the first pass read from its plain TOC: the late pass adds the files of [Family] and [Game] folders it could not resolve.
+            toc = M.readToc(folder, addon, client, false)
+            if toc then for _, rel in ipairs(M.luaFiles(folder, addon, toc, gameTypes, client, false)) do skip[rel] = true end end
+        end
         if toc then
-            for _, rel in ipairs(M.tocFiles(toc, gameTypes)) do
+            for _, rel in ipairs(M.luaFiles(folder, addon, toc, gameTypes, client, late)) do
+              if not skip[rel] then
                 local path = folder .. "/" .. addon .. "/" .. rel
                 local text = readFile(path)
-                if text then
-                    local id = addon .. "/" .. rel
+                local id = addon .. "/" .. rel
+                -- Late pass: a file that waits for a load event (ColorManager's VARIABLES_LOADED callback) would run its handler when the fake client fires it
+                if late and M.LATE_SKIP[id] then text = nil end
+                if late and text then
+                    for event in text:gmatch('FrameEventAndCallback%(%s*"([%u_]+)"') do
+                        if event == "VARIABLES_LOADED" or event == "PLAYER_LOGIN" or event == "ADDON_LOADED" or event == "PLAYER_ENTERING_WORLD" then text = nil; break end
+                    end
+                end
+                if text and not index.text[id] then
                     index.files[#index.files + 1] = id
                     index.text[id] = { text = text, path = path }
                     M.scan(text, id, index.byName)
                 end
+              end
             end
         end
     end
@@ -159,7 +245,7 @@ function M.index(folder, client)
 end
 
 -- Runs every indexed file in the sandbox. Returns the sandbox table E (what the files defined) and { loaded = {...}, skipped = { id = error } }.
-function M.sandbox(index, st)
+function M.sandbox(index, st, late)
     local loading, journal = true, nil
     loadingNow = true
     local E = {}
@@ -185,6 +271,11 @@ function M.sandbox(index, st)
         end
         return v
     end
+    local function quietFrame(...)
+        local f = _G.CreateFrame(...)
+        if type(f) == "table" then for _, m in ipairs({ "RegisterEvent", "RegisterUnitEvent", "RegisterAllEvents" }) do rawset(f, m, function() end) end end
+        return f
+    end
     local enumIds, enumView = 0, nil
     local function enumOf(real)
         return setmetatable({}, { __index = function(t, k)
@@ -203,6 +294,9 @@ function M.sandbox(index, st)
     setmetatable(E, {
         __index = function(_, k)
             if k == "_G" then return proxy end
+            -- Late pass: a frame a panel file makes at load takes no events, as its XML-built frame would take none here (a handler of a
+            -- panel that was never built would run on VARIABLES_LOADED and fail).
+            if late and k == "CreateFrame" and type(_G.CreateFrame) == "function" then return quietFrame end
             local e = engine[k]
             if e ~= nil and (rawget(_G, k) == nil or isStub[rawget(_G, k)]) then return e end
             local v = _G[k]
@@ -239,6 +333,7 @@ function M.sandbox(index, st)
             end
         end })
     local report = { loaded = {}, skipped = {} }
+    local addonTables = {}
     local pending = {}
     for _, id in ipairs(index.files) do pending[#pending + 1] = id end
     for _ = 1, 3 do
@@ -250,7 +345,9 @@ function M.sandbox(index, st)
             if chunk then
                 setfenv(chunk, E)
                 journal = {}
-                ok, err = pcall(chunk, id:match("^[^/]+"), {}) -- the game passes the addon name and a private table
+                local addonName = id:match("^[^/]+")
+                addonTables[addonName] = addonTables[addonName] or {}
+                ok, err = pcall(chunk, addonName, addonTables[addonName]) -- the game passes the addon name and one private table all its files share
                 if not ok then for i = #journal, 1, -1 do rawset(E, journal[i], nil) end end
                 journal = nil
             end
@@ -266,22 +363,28 @@ function M.sandbox(index, st)
 end
 
 -- Installs what the census names. Returns the paths installed.
-function M.load(st, folder, client, env)
+function M.load(st, folder, client, env, late)
     M.loadfile = env and env.loadfile or loadfile
     local root = addonsFolder(folder)
     if not root then st.uiSource = { folder = folder, error = "no Interface/AddOns/Blizzard_SharedXMLBase in this folder", installed = {} }; return {} end
-    local index = M.index(root, client)
+    local index = M.index(root, client, late)
+    if late and #index.files == 0 then return {} end
     -- Intrinsic frame types become templates level 9 reads (an ItemButton hand port already there stays).
-    if env then
+    if env and not late then
         env.templates9 = env.templates9 or {}
         for name, tmpl in pairs(M.intrinsics(root, client)) do if env.templates9[name] == nil then env.templates9[name] = tmpl end end
     end
-    local E, report = M.sandbox(index, st)
+    local E, report = M.sandbox(index, st, late)
     local installed = {}
     local function take(path, value)
         st.generated[path] = nil
         st.installedFrom[path] = "blizzard-ui"
         installed[#installed + 1] = path
+        if late and type(value) == "function" then -- a panel function that needs a frame no XML built answers nothing, as the stub did
+            local inner = value
+            local function pass(ok, ...) if ok then return ... end end
+            value = function(...) return pass(pcall(inner, ...)) end
+        end
         if os.getenv("UIS_TRACE") then local inner = value; value = function(...) local r = { xpcall(inner, function(e) ioerr:write("TRACE ", path, ": ", tostring(e), " isv=", tostring(st.uiSource.env.issecretvalue), " ", tostring(st.uiSource.env.issecretvalue(0)), "\n", dbgtb("", 2), "\n"); return e end, ...) }; if not r[1] then error(r[2], 0) end; return unpack(r, 2) end end
         return value
     end
@@ -319,7 +422,7 @@ function M.load(st, folder, client, env)
     -- A census frame that has CallbackRegistryMixin (a ScrollBox of a Blizzard panel) is made without the XML OnLoad that sets its callback tables up:
     -- the first use sets them up, as the game's OnLoad has by then.
     local reg = rawget(_G, "CallbackRegistryMixin")
-    if type(reg) == "table" and type(reg.OnLoad) == "function" then
+    if not late and type(reg) == "table" and type(reg.OnLoad) == "function" then
         local onLoad, wrapped = reg.OnLoad, {}
         for member, fn in pairs(reg) do
             if type(fn) == "function" and member ~= "OnLoad" and member ~= "GenerateCallbackEvents" then
@@ -336,6 +439,11 @@ function M.load(st, folder, client, env)
             if type(t) == "table" and wrapped[rawget(t, member)] then rawset(t, member, wrapped[rawget(t, member)]) end
         end
         for member, fn in pairs(reg) do if wrapped[fn] then reg[member] = wrapped[fn] end end
+    end
+    if late then
+        st.uiSource = st.uiSource or { folder = folder, client = client, installed = {} }
+        st.uiSource.late = { files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
+        return installed
     end
     st.uiSource = { env = E, folder = folder, client = client, files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
     return installed
