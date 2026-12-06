@@ -2548,7 +2548,7 @@ class RunReplay(unittest.TestCase):
         mine = [self.copy(self.ACC + "/91/Testchar3-Realm/SavedVariables/KeepThat", self.keepthat("[kt] old"), 0),
                 self.copy(self.ACC + "/91/Testchar3-Realm/SavedVariables/KeepThat", self.keepthat("[kt] second thing done"), 101),
                 self.copy(self.ACC + "/91/Testchar3-Realm/SavedVariables/KeepThat", self.keepthat("[kt] later"), 200)]
-        other = self.copy(self.ACC + "/91/Banksy-Redmoor/SavedVariables/KeepThat", self.keepthat("[kt] other character"), 101)
+        other = self.copy(self.ACC + "/91/Banksy-Testrealm/SavedVariables/KeepThat", self.keepthat("[kt] other character"), 101)
         acct = self.copy(self.ACC + "/SavedVariables/DontDoThat", 'DontDoThatDB = {}\n', -5000)
         era = self.copy("_classic_era_/WTF/Account/ACC/SavedVariables/DontDoThat", 'DontDoThatDB = {}\n', 100)
         return {"ct": (a, b, c), "mine": mine, "other": other, "acct": acct, "era": era}
@@ -2583,7 +2583,7 @@ class RunReplay(unittest.TestCase):
         self.assertFalse(m(["Test Realm", "Testchar2"], "Testchar2-Firemaw"))
         self.assertTrue(m(["91", "Testchar3-Realm"], "Testchar3-?"), "a realm of ? matches on the name")
         self.assertTrue(m(["Firemaw", "Testchar3"], "Testchar3-?"))
-        self.assertFalse(m(["91", "Banksy-Redmoor"], "Testchar3-Realm"))
+        self.assertFalse(m(["91", "Banksy-Testrealm"], "Testchar3-Realm"))
         self.assertFalse(m([], "Testchar3-Realm"))
         self.assertEqual(ct.sv_copy_parts("_classic_era___WTF__Account__ACC__Test Realm__Testchar2__SavedVariables__KeepThat.0123456789.lua"),
                          ("_classic_era___WTF__Account__ACC", ["Test Realm", "Testchar2"], "KeepThat"))
