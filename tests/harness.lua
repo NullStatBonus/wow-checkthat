@@ -451,7 +451,6 @@ local REAL = {
     GetAttribute = function(self, a) return getAttr(self, a) end,
     SetAttribute = function(self, a, v) setAttr(self, a, v) end,
     -- Frame:SetAttributeNoHandler (wiki: API Frame:SetAttributeNoHandler) sets the attribute and runs no OnAttributeChanged script.
-    SetAttributeNoHandler = function(self, a, v) if type(a) == "string" then a = a:lower() end; self.attrs[a] = v end,
     -- Button:Click() runs OnClick(self, "LeftButton", false), as a player's click does (GameDialog.lua era 44-45 checks those values),
     -- also on a hidden button and on a shown one with a hidden parent (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1).
     Click = function(self, button, down) runScript(self, "OnClick", button or "LeftButton", down and true or false) end,
@@ -692,7 +691,10 @@ end
 -- Level 9 (feat/l9-widgetstate): setters keep their state and getters answer it (tests/fake_widgetstate.lua).
 H.state9 = assert(loadfile(here .. "/fake_widgetstate.lua"))({ H = H, W = W, ws = ws, runScript = runScript, visible = visible })
 H.moveCursor = H.state9.moveCursor -- level 9: put the cursor over a frame, or at a point (tests/fake_widgetstate.lua)
+-- Level 9 only (levels 7 and 8 keep the stub: the attribute stays unset).
+local function setAttributeNoHandler9(self, a, v) if type(a) == "string" then a = a:lower() end; self.attrs[a] = v end
 local function member(frames, k)
+    if frames.l9 and frames.real and k == "SetAttributeNoHandler" then return setAttributeNoHandler9 end
     if frames.real and REAL[k] then return REAL[k] end
     -- Level 9 (feat/l9-v17-consumers): a method the measured widget readings (tests/fake_recorded.lua, st.measuredWidgets) answer; a method
     -- a model above answers (REAL8, the tooltip tables) never gets here.
@@ -1085,7 +1087,7 @@ function stubFrame(frames, template, name, kind, parent, census)
         -- The census's template methods the type lacks (BackdropTemplate's SetBackdrop) go on the frame, as a mixin puts them.
         local typeSet = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower[kind:lower()]
         if methods and typeSet and methods ~= typeSet then
-            for k in pairs(methods) do if not typeSet[k] and rawget(f, k) == nil then rawset(f, k, member(frames, k)) end end
+            for k in pairs(methods) do if not typeSet[k] and rawget(f, k) == nil then rawset(f, k, (frames.l9 and rawget(f, "lines") and TOOLTIP9[k]) or member(frames, k)) end end
         end
         -- Level 9 (#405): an EditBox has a text font string and a caret texture of its own, in that order, before any template's
         -- regions (a frame's GetRegions lists them; Blizzard's InputBoxTemplate regions follow).
@@ -1907,6 +1909,12 @@ function H.stubClient(opts)
     -- The error handler is one global slot, as in the game: seterrorhandler replaces it.
     -- It also records each error that reaches it (#409): the runner reports them as warnings, as the game's own handler shows them.
     st.handled = {}
+    -- A path outside the addon roots is cut to its file name: no path of this machine goes into a report.
+    local function reportPath(src)
+        local p = gamePath(src)
+        if p:find("^[/\\]") or p:find("^%a:[/\\]") then return p:match("[^/\\]*$") end
+        return p
+    end
     local handler = function(e)
         local msg = tostring(e)
         local frames = {}
@@ -1916,7 +1924,7 @@ function H.stubClient(opts)
             if not i then break end
             local src = i.source or ""
             if i.what ~= "C" and not src:find("tests/harness.lua", 1, true) then
-                frames[#frames + 1] = ("%s:%d: in function %s"):format(gamePath(src), i.currentline, i.name and ("'" .. i.name .. "'") or ("<" .. gamePath(src) .. ":" .. tostring(i.linedefined) .. ">"))
+                frames[#frames + 1] = ("%s:%d: in function %s"):format(reportPath(src), i.currentline, i.name and ("'" .. i.name .. "'") or ("<" .. reportPath(src) .. ":" .. tostring(i.linedefined) .. ">"))
                 if #frames == 4 then break end
             end
         end
@@ -2428,20 +2436,22 @@ function H.applyGameData(st, game, generic)
     local function key(k) local n = type(k) == "string" and k:match("^#(%-?%d+)$"); return n and tonumber(n) or k end
     -- The game's own helpers in Lua's tables, where the fake client has them (Forever's math.clamp is Clamp), and ColorMixin's
     -- methods on a colour (RAID_CLASS_COLORS.WARRIOR): a stub that returns nothing would break the addon where the game works.
-    local REAL = { math = { clamp = HELPERS.Clamp, round = HELPERS.Round, lerp = HELPERS.Lerp, saturate = HELPERS.Saturate,
+    local REAL = { math = { clamp = HELPERS.Clamp, round = HELPERS.Round, lerp = HELPERS.Lerp, saturate = HELPERS.Saturate },
+        table = { contains = HELPERS.tContains, indexof = HELPERS.tIndexOf, wipe = HELPERS.wipe },
+        string = { split = HELPERS.strsplit, trim = HELPERS.strtrim, join = HELPERS.strjoin } }
+    -- Level 9 only: below it these stay the generic stub, as on main.
+    local REAL9 = { math = {
             -- Forever's C math (wiki: math library additions; Blizzard_SharedXMLBase/MathUtil.lua aliases them): normalize is PercentageBetween, sign is -1, 0 or 1,
             -- wrap folds a value into the half-open interval [min, max).
             normalize = HELPERS.PercentageBetween, sign = function(v) return v > 0 and 1 or (v < 0 and -1 or 0) end,
             wrap = function(v, lo, hi) if hi == lo then return lo end return lo + (v - lo) % (hi - lo) end },
-        table = { count = function(t) local n = 0; for _ in pairs(t) do n = n + 1 end; return n end, -- Forever's C table.count: the number of entries
-            contains = HELPERS.tContains, indexof = HELPERS.tIndexOf, wipe = HELPERS.wipe },
-        string = { split = HELPERS.strsplit, trim = HELPERS.strtrim, join = HELPERS.strjoin } }
+        table = { count = function(t) local n = 0; for _ in pairs(t) do n = n + 1 end; return n end } } -- Forever's C table.count: the number of entries
     local function fill(path, types, out, depth)
         local colour = types and types.WrapTextInColorCode == "function" and fields[path] and fields[path].r ~= nil
         for k, t in pairs(types or {}) do
             local kk = key(k)
             if rawget(out, kk) == nil then
-                local real = (REAL[path] and REAL[path][k]) or (colour and COLOR[k])
+                local real = (REAL[path] and REAL[path][k]) or (st.level9 and REAL9[path] and REAL9[path][k]) or (colour and COLOR[k])
                 if t == "function" and real then rawset(out, kk, real)
                 elseif t == "function" then rawset(out, kk, generic(path .. "." .. k))
                 elseif t == "table" and depth < 2 then rawset(out, kk, fill(path .. "." .. k, nested[path .. "." .. k], {}, depth + 1)) end
@@ -2934,7 +2944,11 @@ function H.applyTemplates(frames, f, templates, onLoads)
         for name in tostring(def.inherits or ""):gmatch("[^,%s]+") do applyName(name, depth + 1) end
         for _, m in ipairs(def.mixin or {}) do
             local t = rawget(_G, m)
-            if type(t) == "table" then for k, v in pairs(t) do rawset(f, k, v) end end
+            if type(t) == "table" then
+                -- Level 9: a tooltip keeps its own model for the methods it has (the census mixin only holds stubs of them).
+                local tip9 = frames.l9 and rawget(f, "lines") ~= nil
+                for k, v in pairs(t) do if not (tip9 and TOOLTIP9[k]) then rawset(f, k, v) end end
+            end
         end
         for _, kv in ipairs(def.keyValues or {}) do
             local key = kv[4] == "number" and tonumber(kv[1]) or kv[1]

@@ -438,24 +438,25 @@ function Runner.run(spec, opts)
     local charStore -- level 7: the per-character saved variables of each character of the group, by Name-Realm
     -- Level 9: the character state (tests/fake_character.lua). The states a test set (spec.state, then each ctx.character call) are replayed
     -- on every load, with no events, so a reload keeps the character.
-    local characterSpecs = {}
-    if l9 and spec.state ~= nil then characterSpecs[1] = spec.state end
-    local function replayCharacter(st)
-        if not (l9 and st.character) then return end
-        for _, c in ipairs(characterSpecs) do
-            local ok, err = pcall(st.character.set, c)
-            if not ok then error(tostring(err), 0) end
+    -- One history for ctx.character and ctx.state, replayed in the order they were written (two writes to the same state keep their order),
+    -- and started again for each group.
+    local stateHistory = {}
+    local function resetStateHistory()
+        stateHistory = {}
+        if l9 and spec.state ~= nil then stateHistory[1] = { "character", spec.state } end
+    end
+    resetStateHistory()
+    local function replayState(st)
+        if not l9 then return end
+        for _, h in ipairs(stateHistory) do
+            local model = st[h[1]]
+            if model then
+                local ok, err = pcall(model.set, h[2])
+                if not ok then error(tostring(err), 0) end
+            end
         end
     end
     -- Level 9 (feat/bar-capi): ctx.state keeps the other C_* state (st.capi: game rules, mounts, equipment sets, gossip, ...). Replayed like the character.
-    local capiSpecs = {}
-    local function replayCapi(st)
-        if not (l9 and st.capi) then return end
-        for _, c in ipairs(capiSpecs) do
-            local ok, err = pcall(st.capi.set, c)
-            if not ok then error(tostring(err), 0) end
-        end
-    end
     local groupItems -- level 7: the uncached item ids of the group (a set); data that came in stays across a reload
 
     local restoreGlobals = H.snapshot()
@@ -687,8 +688,7 @@ function Runner.run(spec, opts)
         loads = loads + 1
         local st = client()
         cur = { st = st, entries = {}, counts = counts, saved = {}, boxes = {}, mocks = mocks, facts = {}, runErrs = {} }
-        replayCharacter(st)
-        replayCapi(st)
+        replayState(st)
         plainCreate = _G.CreateFrame
         -- What the shared fake client lacked: a record of the events a frame registered.
         local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
@@ -993,7 +993,7 @@ function Runner.run(spec, opts)
                 if type(c) ~= "table" then error("ctx.character: the state is a table such as { money = 5000, target = { name = \"Defias\" } }", 2) end
                 local ok, evs = pcall(cur.st.character.set, c)
                 if not ok then error(tostring(evs), 2) end
-                characterSpecs[#characterSpecs + 1] = c
+                stateHistory[#stateHistory + 1] = { "character", c }
                 for _, x in ipairs(evs) do
                     if not events or events[x[1]] then
                         local n, ferr = asAddon(fire, x[1], unpack(x, 2, x.n))
@@ -1010,7 +1010,7 @@ function Runner.run(spec, opts)
                 if type(c) ~= "table" then error("ctx.state: the state is a table such as { warMode = true, mounts = { ... } }", 2) end
                 local ok, evs = pcall(cur.st.capi.set, c)
                 if not ok then error(tostring(evs), 2) end
-                capiSpecs[#capiSpecs + 1] = c
+                stateHistory[#stateHistory + 1] = { "capi", c }
                 for _, x in ipairs(evs) do
                     if not events or events[x[1]] then
                         local n, ferr = asAddon(fire, x[1], unpack(x, 2, x.n))
@@ -1341,6 +1341,7 @@ function Runner.run(spec, opts)
         local counts = {}
         mockCalls[gi] = counts
         clockStart = nil
+        resetStateHistory()
         local sv = g.savedVariables or spec.savedVariables
         if real then -- level 7: each group starts with the block's character and stores, and its uncached item ids
             local c = spec.character or {}
@@ -1493,7 +1494,7 @@ function Runner.run(spec, opts)
             end
             -- Level 8 and up (#391): a template a frame names that neither the addon nor the client data knows, once per name
             local said = {}
-            for _, c in ipairs(madeClients) do
+            for _, c in ipairs(l9 and madeClients or {}) do -- level 9 only: levels 1 to 8 report what main reports
                 for _, n in ipairs(c.frames.unknownTemplates or {}) do
                     if not said[n] then
                         said[n] = true
@@ -1503,7 +1504,7 @@ function Runner.run(spec, opts)
             end
             -- Every level (#409, report only): an error that reached the default error handler, once per message and place.
             local seenErr = {}
-            for _, c in ipairs(madeClients) do
+            for _, c in ipairs(l9 and madeClients or {}) do -- level 9 only
                 for _, e in ipairs(c.handled or {}) do
                     local key = e.message .. "\0" .. e.stack
                     if not seenErr[key] then

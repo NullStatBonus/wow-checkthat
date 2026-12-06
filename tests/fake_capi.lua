@@ -39,7 +39,12 @@ return function(env)
         local out = {}
         for _, a in ipairs(AREAS) do
             if spec[a] ~= nil then
-                S[a] = copy(spec[a])
+                -- false clears: a table area goes back to an empty table and a number area to 1, where the readers index or count them
+                local v = spec[a]
+                if v == false then
+                    if a == "gameRules" then v = {} elseif a == "specGroup" or a == "numSpecGroups" then v = 1 end
+                end
+                S[a] = copy(v)
                 if FIRES[a] then out[#out + 1] = { FIRES[a], n = 1 } end
             end
         end

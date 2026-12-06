@@ -349,4 +349,33 @@ test("level 8 keeps main's answers: a settings category has no SettingsCategoryM
     T.eq(ok(9, f, FOREVER), "returned [function, function, function, function, function]")
 end)
 
+test("level 8 keeps main's answers: SetAttributeNoHandler stores nothing below level 9", function()
+    local function f()
+        local fr = CreateFrame("Frame", "CT8NoHandler", UIParent)
+        fr:SetAttributeNoHandler("probe", 42)
+        return tostring(fr:GetAttribute("probe"))
+    end
+    T.eq(ok(8, f, FOREVER), "returned [nil]")
+    T.eq(ok(9, f, FOREVER), "returned [42]")
+end)
+
+test("level 8 keeps main's answers: table.count, math.sign, math.normalize and math.wrap stay the stub below level 9", function()
+    local function f() return tostring(table.count and table.count({ 1, 2, 3 })), tostring(math.sign and math.sign(-4)), tostring(math.wrap and math.wrap(7, 0, 5)) end
+    T.eq(ok(8, f, FOREVER), "returned [nil, nil, nil]")
+    T.eq(ok(9, f, FOREVER), "returned [3, -1, 2]")
+end)
+
+test("level 8 keeps main's warnings: no error-handler or unknown-template warning below level 9", function()
+    local function f()
+        CreateFrame("Frame", nil, UIParent, "CTNoSuchTemplateXYZ")
+        pcall(geterrorhandler(), "boom")
+    end
+    local r8 = at(8, f, FOREVER)
+    local r9 = at(9, f, FOREVER)
+    local function has(r, text) for _, w in ipairs(r.warnings or {}) do if w:find(text, 1, true) then return true end end return false end
+    T.eq(has(r8, "error handler") or has(r8, "CTNoSuchTemplateXYZ"), false)
+    T.eq(has(r9, "error handler"), true)
+    T.eq(has(r9, "CTNoSuchTemplateXYZ"), true)
+end)
+
 finish()

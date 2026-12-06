@@ -1,0 +1,21 @@
+{
+ "format": 1,
+ "clients": {
+  "era": {
+   "build": "fixture",
+   "functions": {
+    "GetBindingName": {
+     "player": {
+      "n": 1,
+      "v": {
+       "1": {
+        "redacted": true,
+        "len": 6
+       }
+      }
+     }
+    }
+   }
+  }
+ }
+}

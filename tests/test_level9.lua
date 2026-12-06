@@ -208,8 +208,10 @@ test("#391: a template nothing knows is one warning per name, at level 8 and 9; 
         local _, r = ok(level, f)
         local n, text = 0, ""
         for _, w in ipairs(r.warnings) do if w:find("template", 1, true) then n = n + 1; text = text .. w .. "\n" end end
+        if level == 8 then T.eq(n, 0, "level 8 keeps main's report: no unknown-template warning"); goto continue end
         T.eq(n, 2, text)
         T.ok(text:find("CTNoSuchTemplate", 1, true) and text:find("CTOtherMissing", 1, true) and not text:find("ChatConfig", 1, true), text)
+        ::continue::
     end
     local _, r7 = ok(7, function() CreateFrame("Frame", nil, UIParent, "CTNoSuchTemplate") end)
     for _, w in ipairs(r7.warnings) do T.ok(not w:find("CTNoSuchTemplate", 1, true), w) end
@@ -1032,8 +1034,11 @@ test("an error that reaches the default handler is a warning at every level, and
             if lv == 9 then CallErrorHandler("called409") end
         end)
         local w = handled(r)
-        T.ok(#w >= 2, "level " .. lv .. ": " .. #w)
-        T.ok(table.concat(w, "\n"):find("viaxpcall409", 1, true), "xpcall")
+        if lv < 9 then T.eq(#w, 0, "level " .. lv .. " keeps main's report: no handler warning")
+        else
+            T.ok(#w >= 2, "level " .. lv .. ": " .. #w)
+            T.ok(table.concat(w, "\n"):find("viaxpcall409", 1, true), "xpcall")
+        end
     end
 end)
 test("CallErrorHandler calls the current handler; an addon's own handler gets it and nothing is warned (#409)", function()
@@ -1810,7 +1815,7 @@ end)
 test("feat/ctprobe-values level 9: the exact template answers, and a call after the template reads the nearest one", function()
     withMeasured(MV)
     T.eq(ok(9, function() return UnitNumPowerBarTimers("player") end), "returned [1234, xxxxx]", "a redacted string is x repeated")
-    T.eq(ok(9, function() return UnitNumPowerBarTimers("party1") end), "returned [1234, xxxxx]", "party1 is no template: the nearest with returns answers")
+    T.eq(ok(9, function() return UnitNumPowerBarTimers("party1") end), "returned [0]", "party1 is no template: the redacted string of another argument is never the answer, so the prior answer stays")
     T.eq(ok(9, function() return UnitNumPowerBarTimers("target") end), "returned []", "a template that answered nothing answers nothing")
     T.eq(ok(9, function() return IsIndoors("player") end), "returned [true]", "one argument more than the template: still the nearest")
     T.eq(ok(9, function() return UnitHasPowerType("player", 1) end), "returned [1]")
@@ -2047,7 +2052,8 @@ end)
 
 -- The error handler warning names the game's path, not a path on this machine
 test("review-core: the handler warning gives the Interface/AddOns path of the addon's file at levels 8 and 9", function()
-    for _, lv in ipairs({ 8, 9 }) do
+    T.eq(#handled(at(8, function() end, FX .. "L9Handler/L9Handler_Vanilla.toc")), 0, "level 8 keeps main's report")
+    for _, lv in ipairs({ 9 }) do
         local r = at(lv, function() end, FX .. "L9Handler/L9Handler_Vanilla.toc")
         local w = handled(r)
         T.eq(#w, 1, "level " .. lv)
@@ -4481,6 +4487,73 @@ local text = fh:read("*a"); fh:close()
 T.ok(text:find('"QuestFrameGreetingPanel":', 1, true), "nested named frame present")
 T.ok(text:find('"titleButtonPool":["CreateFramePool"]', 1, true), "its OnLoad field")
 T.ok(text:find('"m":["ScrollBoxSelectorMixin"]', 1, true) or text:find('"ScrollBoxSelectorMixin"', 1, true), "mixin names kept")
+end)
+
+test("review: ctx.state and ctx.character replay in the order written, and a group starts with no state of the one before", function()
+    T.eq(ok(9, function(ctx)
+        ctx.state({ gossip = { options = { { name = "A", gossipOptionID = 1 } } } })
+        ctx.character({ gossip = { options = { { name = "B", gossipOptionID = 2 } } } })
+        local before = C_GossipInfo.GetOptions()[1].name
+        ctx.reload()
+        return J(before, C_GossipInfo.GetOptions()[1].name)
+    end, FOREVER), "returned [B|B]")
+    local r = Runner.run({ toc = ERA, level = 9, groups = { { steps = { { hook = "set" } } }, { steps = { { hook = "read" } } } } },
+        { hooks = { set = function(ctx) ctx.character({ money = 123 }) end, read = function() return GetMoney() end } })
+    T.eq(r.steps[#r.steps].detail, "returned [0]")
+end)
+
+test("review: ctx.state with gameRules = false clears to an empty table, and the game rule reads false", function()
+    T.eq(ok(9, function(ctx)
+        ctx.state({ gameRules = { [1] = true } })
+        ctx.state({ gameRules = false })
+        return J(C_GameRules.IsGameRuleActive(1), C_SpecializationInfo and 1 or 1)
+    end, FOREVER), "returned [false|1]")
+end)
+
+test("review: a measured template answers only its own id; another id keeps the answer it had", function()
+    withMeasured(MV18)
+    local function f(ctx, st)
+        return J(C_Item.IsCosmeticItem(6948), C_Item.IsCosmeticItem(99999), (C_QuestLog.GetQuestTagInfo(2) or {}).tagName)
+    end
+    T.eq(withState(9, f, FOREVER), "returned [true|false|nil]")
+end)
+
+test("review: a redacted measured string is never the answer for another argument", function()
+    withMeasured("tests/fixtures/measured-values-review.json")
+    T.eq(withState(9, function() return J(GetBindingName("player"), GetBindingName("TOGGLEBACKPACK") == "xxxxxx") end, ERA), "returned [xxxxxx|false]")
+end)
+
+test("review: a recorded nil or count never clears or cuts a value the item model gave", function()
+    local d = ok(9, function() return J(select(2, pcall(function() local _, _, q = C_Item.GetItemInfo(12640); return q end)), select("#", C_Item.GetItemInfo(12640)) >= 14) end,
+        ERA, { recordings = "tests/fixtures/Level9RecNil" })
+    T.eq(d, "returned [4|true]")
+end)
+
+test("review: a frame with a function, a table or a region as parent does not raise, and SetParent moves the level and strata it follows", function()
+    local function f()
+        local tex = CreateFrame("Frame"):CreateTexture()
+        local a = CreateFrame("Frame", nil, function() end)
+        local b = CreateFrame("Frame", nil, {})
+        local c = CreateFrame("Frame", nil, tex)
+        local okAll = select(1, pcall(function() return a:GetFrameStrata(), b:GetFrameLevel(), c:GetFrameStrata(), c:GetFrameLevel() end))
+        local dialog = CreateFrame("Frame")
+        dialog:SetFrameStrata("DIALOG"); dialog:SetFrameLevel(7)
+        local moved = CreateFrame("Frame")
+        moved:SetParent(dialog)
+        return tostring(okAll), moved:GetFrameStrata(), moved:GetFrameLevel()
+    end
+    T.eq(ok(9, f, nil, REC), "returned [true, DIALOG, 8]")
+end)
+
+test("review: a tooltip made with a template keeps the level 9 tooltip model for the methods the template lists", function()
+    local function f()
+        C_Spell.GetSpellName = function() return "Fireball" end
+        local tip = CreateFrame("GameTooltip", "CTReviewTip", UIParent, "GameTooltipTemplate")
+        tip:SetOwner(UIParent, "ANCHOR_NONE")
+        tip:SetSpellByID(133)
+        return tip:NumLines() > 0, select(2, tip:GetSpell()) == 133
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, true]")
 end)
 
 finish()
