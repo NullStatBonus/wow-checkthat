@@ -1114,7 +1114,7 @@ class AddonTests(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  forever  tests/test_a_raises.lua: the test file raised", out); self.assertIn("setup broke", out)
         self.assertIn("tests/test_b_empty.lua: the test file registers no test (ct.test)", out)
-        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter or level)", out)
+        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level or state)", out)
         self.assertIn('checkThat is "early", "late", "missing" or { api = n }, got sometimes', out)
         self.assertIn("test: 10 passed, 4 failed", out, "the other files still ran")
 
@@ -3724,6 +3724,17 @@ class ToolSetup(unittest.TestCase):
         lines = "\n".join(ct.tools_lines(which=lambda n: "/bin/luajit", find_spec=lambda m: object()))
         self.assertIn("PyYAML and jsonschema found", lines)
         self.assertIn("luajit: /bin/luajit", lines)
+
+    def test_doctor_names_the_blizzard_ui_source_folders_it_can_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            good = os.path.join(d, "good", "Interface", "AddOns", "Blizzard_SharedXMLBase")
+            os.makedirs(good)
+            open(os.path.join(good, "Blizzard_SharedXMLBase.toc"), "w").close()
+            env = {"CT_UI_SOURCE_ERA": os.path.join(d, "good"), "CT_UI_SOURCE_FOREVER": os.path.join(d, "empty")}
+            lines = ct.ui_source_lines(env)
+            self.assertEqual(lines[0], "  CT_UI_SOURCE_ERA: %s" % env["CT_UI_SOURCE_ERA"])
+            self.assertIn("no Blizzard_SharedXMLBase folder in it", lines[1])
+            self.assertEqual(ct.ui_source_lines({}), [])
 
     def test_doctor_exit_code_ignores_luajit(self):
         with tempfile.TemporaryDirectory() as d:

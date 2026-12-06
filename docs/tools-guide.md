@@ -58,6 +58,15 @@ CheckThat needs no other addon. These optional addons improve it when installed,
 - **BugSack.** Displays the same Lua errors with full call stacks and local variables. CheckThat keeps only a short stack and never stores locals.
 - **The addon under test.** Its debug log and facts provide the evidence for a plan. CheckThat itself has no required dependencies and lists only BugGrabber under `OptionalDeps`.
 
+## Optional: Blizzard UI source for the offline fake client
+
+`ct offline`, `ct test`, `ct drift` and `tools/coverage.py` read two optional variables from the environment, `$CT_ENV`, `.ct.env` or `~/.checkthat.env`. Each names a folder that holds `Interface/AddOns/Blizzard_*`:
+
+- `CT_UI_SOURCE_ERA` for the Classic Era fake client.
+- `CT_UI_SOURCE_FOREVER` for the Forever fake client.
+
+At offline level 9 the fake client runs Blizzard's own utility Lua from that folder in place of stubs and hand ports. Nothing is copied into CheckThat, and `ct doctor` lists each folder it finds. See [Run Blizzard's own UI Lua](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
+
 ## Stable commands
 
 From 1.0 these `tools/ct.py` commands keep their arguments and output: a change only adds. `doctor --tools`, `-o` and `--out` creating missing folders, and the installed-copy `--dest` warning (on stderr) are such additions. Each JSON output and each JSON file they write for a reader has `"format": 1`. It rises only when a key changes meaning or goes. A new key does not raise it, so ignore keys you do not know.

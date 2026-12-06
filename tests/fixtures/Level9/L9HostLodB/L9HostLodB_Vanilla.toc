@@ -1,0 +1,5 @@
+## Interface: 11509
+## Title: L9HostLodB
+## Notes: Fixture for load on demand (review-core). Not shipped.
+## LoadOnDemand: 1
+Host.lua

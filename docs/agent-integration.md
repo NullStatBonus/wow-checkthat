@@ -12,7 +12,7 @@ checkthat: 1.2.0
 api: 4
 plan_revision: 4
 offline_level: 9
-ctx_api: 2
+ctx_api: 3
 ```
 
 | Key | Meaning | Where the addon meets it |
@@ -37,7 +37,7 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | plan revisions 3 and 4 (`within`, the state probes, `call:` on a player step, `capture`) | 1.1.0 |
 | offline level 7, `ct test` and ctx 1 | 1.1.0 (toolkit) |
 | offline level 8 and ctx 2 (`ctx.addonSent`, `ct.test` option `level`) | 1.2.0 (toolkit) |
-| offline level 9 | The first toolkit release after 1.2.0 (toolkit) |
+| offline level 9 and ctx 3 (`ctx.character`, `ct.test` option `state`) | The first toolkit release after 1.2.0 (toolkit) |
 
 ## Procedure
 
@@ -292,6 +292,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | plan 3 | Use `within` for timing in a sequence on an `entries` log, and the `money`, `bag-free-slots`, `item-count` and `frame-text` state probes in place of player steps that read those values. |
 | plan 4 | Use the `bind-location` and `in-combat` probes, `call:` on a step the player judges when an entry proves part of it, and `capture` to carry a value from one step to a later one. |
 | offline 1-9 | New offline blocks declare the current level. Raise an existing block's level and run it: when it fails, fix the block, or the addon when the failure is a real defect; when neither is right, keep the old level and name it in the report. For level 8: put each addon the TOC names in `## Dependencies` or `## OptionalDeps` beside the addon folder under `--addons` (a required one that is missing fails the load). Raise blocks to the current `offline_level` and run `ct offline` and `ct test`: level 8 gives default answers, so drop mocks that only stood in for them, and read the answered-nothing list for the rest. A `ct test` that depends on a level 7 answer keeps `{ level = 7 }` in its options and names it in the report. Level 9 answers a documented game function with a typed default (0, false, an empty string or nil) where level 8 answered nothing; the answered-nothing list marks each such call `(typed default)`: a test that passes on one still proves nothing about the real answer, so mock it or record it. |
+| ctx 3 | `ctx.character({ ... })` and the `state` option of `ct.test` fill the idle character (gear, bags, auras, quests, spellbook, talents, action bars, group, target, money, reputation, skills, mail, guild, currencies, cooldowns) the level 9 fake client answers from, and fire the matching events. Replace a mock of `GetInventoryItemLink`, `UnitName("target")` or `GetNumGroupMembers` with it when a test fills the same state. Nothing to change otherwise. |
 | ctx 2 | `ctx.addonSent()` for addon messages, `ct.test` option `level`. Nothing to change unless a test sends addon messages. |
 | ctx 1 | `ct test` files that use `ctx` as documented in addon-tests.md. |
 

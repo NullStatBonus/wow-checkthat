@@ -32,9 +32,10 @@ test("level 9: an idle character has a 16-slot backpack and no skill lines (#396
 end)
 
 test("level 9: a typed default is in the answered-nothing report, marked defaulted", function()
-    local _, r = ok(9, function() return C_Container.GetContainerNumSlots(0) end)
+    -- (the backpack count is modeled now, feat/l9-charstate: it answers from the character state, so another typed default stands in)
+    local _, r = ok(9, function() return GetTabardCreationCost() end, ERA)
     local found
-    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "C_Container.GetContainerNumSlots" then found = e end end
+    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "GetTabardCreationCost" then found = e end end
     T.ok(found and found.defaulted, "defaulted entry")
 end)
 
@@ -105,8 +106,16 @@ test("string.format and format take positional arguments in the game's order", f
             string.format("%d-%s", 1, "p"), select("#", pcall(string.format, "%3$s", 1, 2))
     end
     T.eq(ok(9, f), "returned [x of 3, r r, b%a, 1-p, 2]")
-    T.eq(ok(8, f), "returned [x of 3, r r, b%a, 1-p, 2]")
     T.raises(function() H.gameFormat("%3$s", 1, 2) end, "bad argument #4 to 'format' (no value)")
+end)
+test("level 8: string.format keeps the host's own rule, so a positional format raises as on main (review-core)", function()
+    local function f()
+        local ok1 = pcall(string.format, "%2$s of %1$d", 3, "x")
+        local ok2 = pcall(format, "%1$s", "a")
+        return ok1, ok2, string.format("%d-%s", 1, "p"), rawequal(string.format, format)
+    end
+    T.eq(ok(8, f), "returned [false, false, 1-p, true]")
+    T.eq(ok(9, f), "returned [true, true, 1-p, true]")
 end)
 
 test("debugstack gives the game's Interface/AddOns/<Folder>/<file> path for the addon's file", function()
@@ -114,7 +123,13 @@ test("debugstack gives the game's Interface/AddOns/<Folder>/<file> path for the 
     local d = ok(9, f, FX .. "L9Stack/L9Stack_Vanilla.toc")
     T.ok(d:find("[Interface/AddOns/L9Stack/Stack.lua]:1:", 1, true), d)
     T.ok(d:find("b a", 1, true), d)
-    T.ok(ok(8, f, FX .. "L9Stack/L9Stack_Vanilla.toc"):find("[Interface/AddOns/L9Stack/Stack.lua]:1:", 1, true))
+end)
+test("level 8: debugstack keeps the traceback text of main, with no [Interface/AddOns/...] line (review-core)", function()
+    local f = function() return debugstack(1, 6, 0) end
+    local d9, d8 = ok(9, f), ok(8, f)
+    T.ok(d9:find("%[[^%]]*%]:%d+: in function"), d9)
+    T.ok(d8:find("in function", 1, true), d8)
+    T.ok(not d8:find("[Interface/AddOns", 1, true) and not d8:find("%[[^%]]*%]:%d+: in function"), d8)
 end)
 
 test("debugstack cuts to count1 first lines, a ... line, and count2 last lines", function()
@@ -681,18 +696,19 @@ end)
 test("level 9: unit queries answer for the player and for a unit that is not there (docobj)", function()
     local function f()
         return UnitHealthPercent("player"), UnitHealthPercent("target"), UnitPowerPercent("player"), UnitReaction("player", "player"),
-            UnitReaction("target", "player") == nil, UnitThreatSituation("player") == nil, UnitCastingDuration("player") == nil,
-            UnitChannelDuration("player") == nil, GetRaidTargetIndex("player") == nil, UnitTokenFromGUID(UnitGUID("player")),
+            UnitReaction("target", "player") == nil, UnitThreatSituation("player") == nil, UnitCastingDuration("player"):IsZero(),
+            UnitChannelDuration("player"):IsZero(), GetRaidTargetIndex("player") == nil, UnitTokenFromGUID(UnitGUID("player")),
             UnitTokenFromGUID("Creature-0") == nil, GetPlayerFacing(), GetXPExhaustion() == nil
     end
     T.eq(ok(9, f, FOREVER), "returned [100, 0, 100, 5, true, true, true, true, true, player, true, 0, true]")
     T.eq(ok(8, function() return UnitHealthPercent("player") end, FOREVER), "returned []")
 end)
 
+-- 1006948: an item no data knows (6948 is in the recordings since feat/bar-capi, so it answers its icon).
 test("level 9: the nameplate, range and item lookups answer nil and the list functions answer an empty table (docobj)", function()
     local function f()
         return C_NamePlate.GetNamePlateForUnit("target") == nil, C_Spell.IsSpellInRange(133, "target") == nil,
-            C_Item.IsItemInRange(6948, "target") == nil, C_Item.GetItemIconByID(6948) == nil, C_Spell.GetSpellCharges(133) == nil,
+            C_Item.IsItemInRange(6948, "target") == nil, C_Item.GetItemIconByID(1006948) == nil, C_Spell.GetSpellCharges(133) == nil,
             #C_NamePlate.GetNamePlates(), #C_GossipInfo.GetOptions(), #C_EquipmentSet.GetEquipmentSetIDs(), #C_Spell.GetSpellPowerCost(133),
             C_UnitAuras.GetPlayerAuraBySpellID(133) == nil, C_QuestLog.GetLogIndexForQuestID(1) == nil
     end
@@ -922,23 +938,23 @@ end)
 
 test("#407 level 9: after Item:ContinueOnItemLoad a loaded item has a name, before it has none", function()
     local function f(ctx)
-        local before = C_Item.GetItemNameByID(6948)
-        local item = Item:CreateFromItemID(6948)
+        local before = C_Item.GetItemNameByID(1006948)
+        local item = Item:CreateFromItemID(1006948)
         local called
-        item:ContinueOnItemLoad(function() called = C_Item.GetItemNameByID(6948) end)
+        item:ContinueOnItemLoad(function() called = C_Item.GetItemNameByID(1006948) end)
         ctx.advance(0)
-        local name = C_Item.GetItemNameByID(6948)
+        local name = C_Item.GetItemNameByID(1006948)
         return before, called, name, C_Item.GetItemNameByID(7073)
     end
-    T.eq(ok(9, f, FOREVER), "returned [nil, Item 6948, Item 6948]")
+    T.eq(ok(9, f, FOREVER), "returned [nil, Item 1006948, Item 1006948]")
     T.eq(ok(8, function(ctx)
-        Item:CreateFromItemID(6948):ContinueOnItemLoad(function() end); ctx.advance(0); return C_Item.GetItemNameByID(6948)
+        Item:CreateFromItemID(1006948):ContinueOnItemLoad(function() end); ctx.advance(0); return C_Item.GetItemNameByID(1006948)
     end, FOREVER), "returned []")
     local function g(ctx)
-        Item:CreateFromItemID(6948):ContinueOnItemLoad(function() end); ctx.advance(0)
-        return (GetItemInfo(6948))
+        Item:CreateFromItemID(1006948):ContinueOnItemLoad(function() end); ctx.advance(0)
+        return (GetItemInfo(1006948)), (GetItemInfo(6948))
     end
-    T.eq(ok(9, g, ERA), "returned [Item 6948]")
+    T.eq(ok(9, g, ERA), "returned [Item 1006948, Hearthstone]") -- a recorded item has its measured name
 end)
 
 test("#407 function-returns.json lists the documented arrays, and an older file without the key still loads", function()
@@ -998,7 +1014,7 @@ test("an error that reaches the default handler is a warning at every level, and
         local r, s = at(lv, function()
             xpcall(function() error("boom409", 0) end, geterrorhandler())
             xpcall(function() error("viaxpcall409", 0) end, geterrorhandler())
-            CallErrorHandler("called409")
+            if lv == 9 then CallErrorHandler("called409") end
         end)
         local w = handled(r)
         T.ok(#w >= 2, "level " .. lv .. ": " .. #w)
@@ -1102,9 +1118,9 @@ test("level 9: an undocumented number answers its typed default, level 8 answers
 end)
 
 test("level 9: an undocumented function the wiki lists with no return counts as answered, marked defaulted (feat/l9-undoc)", function()
-    local _, r = ok(9, function() return CloseLoot() end)
+    local _, r = ok(9, function() return AcceptDuel() end)
     local found
-    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "CloseLoot" then found = e end end
+    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "AcceptDuel" then found = e end end
     T.ok(found and found.defaulted, "defaulted entry")
 end)
 
@@ -1130,8 +1146,8 @@ test("level 9: CombatLogGetCurrentEventInfo answers the payload of the last comb
     T.eq(ok(9, f), "returned [0, 1, SPELL_DAMAGE, false, guid]")
 end)
 
-test("level 9: an undocumented nilable value stays nil: the first return of GetUnitSpeed is a number, a link is not (feat/l9-undoc)", function()
-    T.eq(ok(9, function() return GetUnitSpeed("player") end), "returned [0, 0, 0, 0]")
+test("level 9: an undocumented nilable value stays nil: the first return of UnitSelectionColor is a number, a link is not (feat/l9-undoc)", function()
+    T.eq(ok(9, function() return UnitSelectionColor("player") end), "returned [0, 0, 0, 0]")
 end)
 
 test("the undocumented data file reads in the shape the harness expects", function()
@@ -1332,12 +1348,11 @@ test("level 9: the XML reader keeps an AnimationGroup and its animations as chil
     local X = dofile("tests/fake_xml.lua")
     local xml = [[<Ui><Button name="B" virtual="true"><Animations><AnimationGroup parentKey="flashAnim"><Alpha parentKey="a1"/><Alpha/></AnimationGroup></Animations></Button></Ui>]]
     local function kids(on)
-        X.animations = on
-        local d = X.items(X.parse(xml))[1].def
-        X.animations = nil
+        local d = X.items(X.parse(xml), nil, on)[1].def
         return d.children
     end
     T.eq(#kids(false), 0)
+    T.eq(X.animations, nil, "no module flag: the argument decides")
     local c = kids(true)
     T.eq(#c, 1); T.eq(c[1].type, "AnimationGroup"); T.eq(c[1].parentKey, "flashAnim"); T.eq(#c[1].children, 2); T.eq(c[1].children[1].parentKey, "a1")
 end)
@@ -1426,7 +1441,7 @@ test("level 9: an idle character has no new mail, no ready check, no title, no f
 end)
 
 test("level 9: an undocumented action that returns nothing counts as answered (feat/l9-undoc2)", function()
-    for _, name in ipairs({ "SelectActiveQuest", "EJ_SelectTier", "SetChatWindowAlpha" }) do
+    for _, name in ipairs({ "AbandonSkill", "AcceptTrade", "SetChatWindowAlpha" }) do
         local _, r = ok(9, function() return _G[name](1) end)
         local found
         for _, e in ipairs(r.emptyCalls or {}) do if e.name == name then found = e end end
@@ -1816,5 +1831,1929 @@ test("feat/ctprobe-values level 9: a measured function is marked measured-values
     T.same(FAKE_MEASURED({ installedFrom = {}, generated = {} }, nil), {}, "no data installs nothing")
 end)
 -- === end of feat/ctprobe-values ===
+
+-- fix/review-guess: a key, call or number default the model guessed is a run warning, once per name; level 8 has none
+test("level 9: a typo on a census frame is a guessed warning, once per name (fix/review-guess)", function()
+    local function f()
+        local a = GameMenuFrame.Tilte
+        local b = GameMenuFrame.Tilte
+        local c = GameMenuFrame.NoSuchThing.Deeper.Deepest
+        local n = GameMenuFrame:GetBogusCount() + 1
+        GameMenuFrame:Layout()
+        return n
+    end
+    local r = at(9, f, FOREVER)
+    local seen, count = {}, 0
+    for _, w in ipairs(r.warnings) do if w:find("^guessed: ") then seen[w] = (seen[w] or 0) + 1; count = count + 1 end end
+    T.eq(seen["guessed: GameMenuFrame.Tilte is in no client data"], 1)
+    T.eq(seen["guessed: GameMenuFrame.NoSuchThing is in no client data"], 1)
+    T.eq(seen["guessed: GameMenuFrame.NoSuchThing.Deeper is in no client data"], 1)
+    T.eq(seen["guessed: GameMenuFrame.NoSuchThing.Deeper.Deepest is in no client data"], 1)
+    T.eq(seen["guessed: GameMenuFrame.GetBogusCount() is in no client data"], 1)
+    T.ok(count >= 5, count)
+end)
+
+test("level 9: a call on a guessed frame is a guessed warning (fix/review-guess)", function()
+    local r = at(9, function() GameMenuFrame.NoSuchThing() end, FOREVER)
+    local hit
+    for _, w in ipairs(r.warnings) do if w == "guessed: GameMenuFrame.NoSuchThing() is in no client data" then hit = true end end
+    T.ok(hit, "call warned")
+end)
+
+test("level 8 makes no guessed warning, as on main (fix/review-guess)", function()
+    local r = at(8, function() return GameMenuFrame.Tilte end, FOREVER)
+    for _, w in ipairs(r.warnings) do T.ok(not w:find("^guessed:"), w) end
+end)
+
+-- === fix/review-secure: review findings on tests/fake_secure.lua ===
+test("level 9: ChildUpdate and GetChildList reach every child, not the first only (review)", function()
+    local d = ok(9, function()
+        local a = CreateFrame("Frame", "CTRvA", UIParent, "SecureHandlerBaseTemplate")
+        local kids = {}
+        for i = 1, 3 do
+            kids[i] = CreateFrame("Frame", "CTRvK" .. i, a, "SecureHandlerBaseTemplate")
+            kids[i]:SetAttribute("_childupdate", [[ self:SetAttribute("got", "y") ]])
+        end
+        a:Execute([[ self:ChildUpdate("x", "m"); local t = newtable(); self:GetChildList(t); self:SetAttribute("n", #t) ]])
+        return a:GetAttribute("n"), kids[1]:GetAttribute("got"), kids[2]:GetAttribute("got"), kids[3]:GetAttribute("got")
+    end, FOREVER)
+    T.eq(d, "returned [3, y, y, y]")
+end)
+
+test("level 9: a frame handle forwards only the methods RestrictedFrames.lua lists (review)", function()
+    local function f()
+        local a = CreateFrame("Frame", "CTRvF", UIParent, "SecureHandlerBaseTemplate")
+        a:Execute([[ self:SetWidth(50); self:SetAttribute("m", tostring(self.RegisterEvent) .. tostring(self.SetScript) .. tostring(self.SetWidth ~= nil)) ]])
+        return a:GetWidth(), a:GetAttribute("m")
+    end
+    T.eq(ok(9, f, FOREVER), "returned [50, nilniltrue]")
+end)
+
+test("level 9: a snippet with goto, which Lua 5.1 rejects, does not run (review)", function()
+    local d, r = ok(9, function()
+        local a = CreateFrame("Frame", "CTRvG", UIParent, "SecureHandlerBaseTemplate")
+        a:Execute([[ self:SetAttribute("ran", "yes"); goto done; ::done:: ]])
+        return tostring(a:GetAttribute("ran"))
+    end, FOREVER)
+    T.eq(d, "returned [nil]")
+    T.eq(#handled(r), 1)
+end)
+
+test("level 9: a re-entrant snippet with the same body keeps its own environment and owner (review)", function()
+    local d = ok(9, function()
+        local a = CreateFrame("Frame", "CTRvE", UIParent, "SecureHandlerBaseTemplate")
+        local b = CreateFrame("Frame", "CTRvE2", a, "SecureHandlerBaseTemplate")
+        local body = [[ mark = owner:GetName()
+            if self:GetName() == "CTRvE" then (self:GetChildren()):RunAttribute("body") end
+            self:SetAttribute("mark", mark) ]]
+        a:SetAttribute("body", body); b:SetAttribute("body", body)
+        a:Execute(body)
+        a:Execute([[ local h = owner; owner = "custom"; h:Run(""); self:SetAttribute("o", tostring(owner)) ]])
+        return a:GetAttribute("mark"), b:GetAttribute("mark"), a:GetAttribute("o")
+    end, FOREVER)
+    T.eq(d, "returned [CTRvE, CTRvE2, custom]")
+end)
+
+test("level 9: the fake client's C_Widget is a copy; a table the test made keeps its fields (review)", function()
+    local orig = { Marker = 1 }
+    _G.C_Widget = orig
+    local restore = H.snapshot()
+    H.stubClient({ widgets = true, level8 = true, level9 = true, client = "forever" })
+    local made = _G.C_Widget
+    local during = { made ~= orig, made.Marker, type(made.IsFrameWidget) }
+    restore()
+    T.same(during, { true, 1, "function" })
+    T.eq(_G.C_Widget, orig)
+    T.eq(orig.IsFrameWidget, nil)
+end)
+
+test("level 8: a SecureHandler frame has no Execute (review, as on main)", function()
+    T.eq(ok(8, function() return tostring(CreateFrame("Frame", "CTRv8", UIParent, "SecureHandlerBaseTemplate").Execute) end, FOREVER), "returned [nil]")
+end)
+-- === end of fix/review-secure ===
+-- fix/review-defs: a function answered with nothing (or an empty list) on purpose reaches the answered-nothing report, marked defaulted
+test("level 9: fake_defaults answers of nothing and of an empty list are in the answered-nothing report, marked defaulted", function()
+    -- a tail call, as the existing typed-default test makes it: the report counts the runner frame as the caller
+    local function reported(name, f, expect)
+        local d, r = ok(9, f, FOREVER)
+        T.ok(d:match(expect), d)
+        local found
+        for _, e in ipairs(r.emptyCalls or {}) do if e.name == name then found = e end end
+        T.ok(found and found.defaulted, name)
+    end
+    reported("C_DeathInfo.GetCorpseMapPosition", function() return C_DeathInfo.GetCorpseMapPosition() end, "^returned %[%]$") -- C_AzeriteItem is modeled since feat/bar-capi
+    reported("C_TaxiMap.GetAllTaxiNodes", function() return C_TaxiMap.GetAllTaxiNodes() end, "^returned %[table")
+end)
+
+test("level 9: H.level8 sources a fake_defaults nothing answer as '(nothing)' and a real answer plainly", function()
+    local restore = H.snapshot() -- a client built here strips dofile and the like from _G: put them back
+    local restore = H.snapshot() -- a client build hides the runner's globals; the tests after this one need them
+    T.finally(restore)
+    local restore = H.snapshot() -- a client made by hand hides globals the next test needs (feat/l9-charstate: a test follows it now)
+    local st = H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
+        clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
+    T.eq(st.installedFrom["C_DeathInfo.GetCorpseMapPosition"], "fake_defaults.lua (nothing)")
+    T.eq(st.installedFrom["C_TaxiMap.GetAllTaxiNodes"], "fake_defaults.lua (nothing)")
+    T.eq(st.installedFrom["GetNumDisplayChannels"], "fake_defaults.lua")
+    restore()
+end)
+
+-- === review-core fixes ===
+-- The XML file fallback: a file an XML names that is not beside it is looked for from the addon folder; that candidate stays inside the root too.
+test("review-core: the XML fallback does not open a file outside the addons root through a .. path", function()
+    local warnings = {}
+    local files = assert(H.tocFiles(FX .. "L9Escape/L9Escape_Vanilla.toc", { root = FX:gsub("/$", ""), xml = true, xmlCaseless = true, l9 = true, warnings = warnings }))
+    for _, f in ipairs(files) do T.ok(not tostring(type(f) == "table" and f.file or f):find("EscapeMe", 1, true), "loaded " .. tostring(f)) end
+    T.ok(warnings[1] and warnings[1]:find("does not exist", 1, true), tostring(warnings[1]))
+    T.ok(io.open("tests/fixtures/EscapeMe.lua"), "the file the .. path reaches exists, so only the check keeps it out")
+end)
+
+-- A parent chain that loops back: $parent stops at the first frame it meets again.
+test("review-core level 9: a $parent name under a parent chain that loops back ends and takes no name from it", function()
+    local f = function()
+        local a = CreateFrame("Frame")
+        local b = CreateFrame("Frame", nil, a)
+        a:SetParent(b)
+        local c = CreateFrame("Frame", "$parentLoopFx", a)
+        return c:GetName()
+    end
+    T.eq(ok(9, f), "returned [LoopFx]")
+end)
+
+-- Item names: one call of the item function, its arity kept, no name for a quality, the placeholder reported as a default.
+test("review-core level 9: a loaded item's name fallback calls the function once, skips GetItemQualityByID and is reported as a default", function()
+    local st
+    local function run(level, tail)
+        local calls = 0
+        local r = Runner.run({ toc = ERA, level = level, steps = { { hook = "t" } } }, { loaded = function(_, s) st = s end, hooks = { t = function()
+            st.items.loaded[1006948] = true
+            C_Item.GetItemNameByID = function() calls = calls + 1 end
+            C_Item.GetItemQualityByID = function() calls = calls + 100 end
+            C_Item.GetItemInfo = function() calls = calls + 10000 end
+            st.gateItems("C_Item.GetItemNameByID"); st.gateItems("C_Item.GetItemQualityByID"); st.gateItems("C_Item.GetItemInfo")
+            local name = C_Item.GetItemNameByID(1006948)
+            local n = select("#", C_Item.GetItemQualityByID(1006948))
+            local n2 = select("#", C_Item.GetItemInfo(1006948))
+            if tail then return C_Item.GetItemNameByID(1006948) end -- a tail call: the report counts a call from the addon's side
+            return name, n, n2, calls
+        end } })
+        return r, r.steps[#r.steps]
+    end
+    local r, s = run(9)
+    T.ok(s.ok, tostring(s.detail))
+    T.eq(s.detail, "returned [Item 1006948, 0, 1, 10101]")
+    local found
+    for _, e in ipairs(select(1, run(9, true)).emptyCalls or {}) do if e.name == "C_Item.GetItemNameByID" then found = e end end
+    T.ok(found and found.defaulted, "the placeholder name is a default in the answered-nothing report")
+    local _, s8 = run(8)
+    T.eq(s8.detail, "returned [nil, 0, 0, 10101]") -- level 8 keeps main: no name, no default
+end)
+
+-- ctx.fire of the combat log event runs the level 4 check first
+test("review-core level 9: ctx.fire of COMBAT_LOG_EVENT_UNFILTERED fails for a client without that event, as at level 8", function()
+    local real = io.open
+    H.stub(io, "open", function(p, ...)
+        if type(p) == "string" and p:find("tools/events/era.json", 1, true) then
+            local f = assert(real(p, "r")); local text = f:read("*a"); f:close()
+            text = assert(text:gsub('"COMBAT_LOG_EVENT_UNFILTERED"%s*:%s*{[^}]*},?', ""), "the event is in the list")
+            return { read = function() return text end, close = function() end }
+        end
+        return real(p, ...)
+    end)
+    for _, lv in ipairs({ 8, 9 }) do
+        local _, s = at(lv, function(ctx) ctx.fire("COMBAT_LOG_EVENT_UNFILTERED", 1, "SPELL_DAMAGE") end)
+        T.ok(not s.ok and tostring(s.detail):find("the client has no event COMBAT_LOG_EVENT_UNFILTERED", 1, true), "level " .. lv .. ": " .. tostring(s.detail))
+    end
+end)
+
+-- The error handler warning names the game's path, not a path on this machine
+test("review-core: the handler warning gives the Interface/AddOns path of the addon's file at levels 8 and 9", function()
+    for _, lv in ipairs({ 8, 9 }) do
+        local r = at(lv, function() end, FX .. "L9Handler/L9Handler_Vanilla.toc")
+        local w = handled(r)
+        T.eq(#w, 1, "level " .. lv)
+        T.ok(w[1]:find("boom-handler-fx", 1, true) and w[1]:find("Interface/AddOns/L9Handler/Handler.lua:1:", 1, true), w[1])
+        T.ok(not w[1]:find("tests/fixtures", 1, true), w[1])
+    end
+end)
+
+test("review-core level 8: CallErrorHandler is the census stub and answers nothing; level 9 calls the handler", function()
+    local f = function() return select("#", CallErrorHandler("x")) end
+    T.eq(ok(8, f), "returned [0]")
+    local seen
+    local _, s = at(9, function() seterrorhandler(function(e) seen = e; return "h" end); return CallErrorHandler("mine") end)
+    T.eq(seen, "mine"); T.eq(s.detail, "returned [h]")
+end)
+
+-- A hook that calls LoadAddOn keeps the host's globals out of the addon's chunks and ADDON_LOADED handler; an addon that calls it keeps its own values
+test("review-core level 9: a load-on-demand addon loaded by a hook or by a handler runs without the host's io, os and require", function()
+    local seen = ok(9, function()
+        local r1 = { C_AddOns.LoadAddOn("L9HostLodA") }
+        local S = L9_HOST_SEEN
+        return r1[1], S["L9HostLodA chunk"], S["L9HostLodA event"], S["L9HostLodB chunk"], S["L9HostLodB event"], L9_HOST_FFI_AFTER, type(io), type(require)
+    end, FX .. "L9HostLoader/L9HostLoader_Vanilla.toc")
+    T.eq(seen, "returned [true, nil/nil/nil, nil/nil/nil, nil/nil/nil, nil/nil/nil, addon's own, table, function]")
+end)
+-- A client built outside Runner.run (and not restored) strips dofile and loadfile from _G: the next run still starts, and its hidden globals come back
+test("review-core: a run starts after a fake client removed dofile and loadfile, and leaves the hidden globals as it found them", function()
+    local restore = H.snapshot()
+    T.finally(restore)
+    H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
+        clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
+    T.eq(rawget(_G, "dofile"), nil, "the setup removed dofile")
+    local before = { io = rawget(_G, "io"), os = rawget(_G, "os"), require = rawget(_G, "require") }
+    local _, s = at(9, function() return type(io), type(dofile) end)
+    T.eq(s.detail, "returned [table, nil]") -- a hook is test code: it has the host's io; the client has no dofile
+    -- the hidden names are the host's again after the run
+    for _, n in ipairs({ "io", "os", "require" }) do T.ok(rawget(_G, n) == before[n], n .. " is back") end
+end)
+-- === end of review-core fixes ===
+-- === feat/l9-uisource (#157): Blizzard's own UI Lua from a local source, for names the census only stubs ===
+local UIS = "tests/fixtures/UISource"
+local uisRestore
+local function uisClient(client, source)
+    if uisRestore then uisRestore() end -- a client leaves its globals behind: each starts from the state before the first
+    uisRestore = H.snapshot()
+    T.finally(function() if uisRestore then uisRestore(); uisRestore = nil end end)
+    local surface = assert(H.clientSurface(client, "."))
+    return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source })
+end
+
+test("feat/l9-uisource: the TOC reader takes a client's game types, drops [Family] paths and keeps order", function()
+    local U = dofile("tests/fake_uisource.lua")
+    local toc = io.open(UIS .. "/Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"):read("*a")
+    local era, forever = U.tocFiles(toc, U.GAME_TYPES.era), U.tocFiles(toc, U.GAME_TYPES.forever)
+    T.same(era, { "Util.lua", "Frames.lua", "Engine.lua", "Alias.lua", "Broken.lua", "Retry.lua", "Helper.lua", "Classic.lua" })
+    T.same(forever, { "Util.lua", "Frames.lua", "Engine.lua", "Alias.lua", "Broken.lua", "Retry.lua", "Helper.lua", "Mainline.lua" })
+end)
+
+test("feat/l9-uisource: the index names the file that defines each top-level function, mixin and utility table", function()
+    local U = dofile("tests/fake_uisource.lua")
+    local index = U.index(UIS .. "/Interface/AddOns", "era")
+    T.same(index.byName.Square, { "Blizzard_SharedXMLBase/Util.lua" })
+    T.same(index.byName.AuraUtil, { "Blizzard_SharedXMLBase/Util.lua" }) -- AuraUtil = {} and AuraUtil.member
+    T.same(index.byName.ApproximatelyEqual, { "Blizzard_SharedXML/Scroll/Widget.lua" })
+    T.eq(index.byName.Sign[1], "Blizzard_SharedXMLBase/Classic.lua")
+    T.eq(index.byName.RoundToSignificantDigits, nil, "a forever-only file is not in the era index")
+end)
+
+test("feat/l9-uisource: no source configured, the hand ports and census stubs stay", function()
+    uisClient("era", nil)
+    T.eq(Square(), nil, "still the census stub")
+    T.ok(CopyValuesAsKeys({ 7 }) ~= "fixture-copy", "the hand port")
+end)
+
+test("feat/l9-uisource: a folder without Blizzard UI files installs nothing and says so", function()
+    local st = uisClient("era", UIS .. "/nowhere")
+    T.eq(Square(), nil)
+    T.ok(st.uiSource.error, "the report names the problem")
+end)
+
+test("feat/l9-uisource: a stub and a hand port give way to the real definition; a table keeps its identity", function()
+    local before = rawget(_G, "AuraUtil")
+    local st = uisClient("era", UIS)
+    T.eq(Square(), "fixture-square", "census stub")
+    T.eq(CopyValuesAsKeys(), "fixture-copy", "hand port")
+    T.eq(st.installedFrom.Square, "blizzard-ui")
+    T.eq(st.installedFrom.CopyValuesAsKeys, "blizzard-ui")
+    T.eq(st.generated.Square, nil, "no longer a stub")
+    T.ok(AuraUtil ~= nil and AuraUtil.ForEachAura() == "fixture-aura", "the census table's member")
+    T.eq(st.installedFrom["AuraUtil.ForEachAura"], "blizzard-ui")
+    T.eq(AuraUtil.NotInTheCensus(), "fixture-extra", "a member the census lacks is added: a mixin gathers its methods from the mixins it builds on")
+    T.ok(st.installedFrom["AuraUtil.FindAura"] ~= "blizzard-ui", "a member that aliases a stub is no definition: the hand port stays")
+    T.eq(FixtureOnlyName, nil, "a name the census lacks stays out")
+    T.eq(st.generated["AuraUtil.ForEachAura"], nil)
+end)
+
+test("feat/l9-uisource: a read-only addon stays out; a frame-making, failing or aliasing file installs nothing; a later helper is found", function()
+    local st = uisClient("era", UIS)
+    T.eq(ApproximatelyEqual(), "fixture-widget", "a widget file (Scroll) installs too")
+    T.eq(GetValueOrCallFunction(), nil, "an addon the list only reads (Blizzard_StaticPopup) never installs")
+    T.eq(ClampMod(), "fixture-sharedxml", "another Blizzard_SharedXML file installs")
+    T.eq(NegateIf(), "fixture-frame-file", "a file that makes a frame while loading is read: the frame is the fake client's own")
+    T.eq(CalculateDistance(), nil, "an error undoes the file's definitions")
+    T.eq(select(1, ClampDegrees()), nil, "an alias of a stub is no definition")
+    T.eq(st.installedFrom.ClampDegrees, nil)
+    T.eq(CalculateDistanceSq(), "fixture-retry", "Retry.lua ran again after Helper.lua")
+    local skipped = st.uiSource.skipped
+    T.eq(skipped["Blizzard_SharedXMLBase/Frames.lua"], nil)
+    T.ok(skipped["Blizzard_SharedXMLBase/Broken.lua"]:find("fixture failure", 1, true))
+    T.eq(skipped["Blizzard_SharedXMLBase/Retry.lua"], nil)
+end)
+
+test("feat/l9-uisource: the client picks the TOC game types", function()
+    uisClient("forever", UIS)
+    T.eq(RoundToSignificantDigits and RoundToSignificantDigits(), "fixture-mainline")
+    T.eq(Sign and Sign(), nil, "the classic-only file stays out of Forever")
+    uisClient("era", UIS)
+    T.eq(Sign(), "fixture-classic")
+end)
+
+test("feat/l9-uisource: the real function reads the fake client through the sandbox", function()
+    uisClient("era", UIS)
+    T.eq(FixtureCallsGlobals, nil, "not a census name, so not installed")
+end)
+
+test("feat/l9-uisource: the source is level 9 only", function()
+    if uisRestore then uisRestore() end
+    uisRestore = H.snapshot()
+    T.finally(function() if uisRestore then uisRestore(); uisRestore = nil end end)
+    local surface = assert(H.clientSurface("era", "."))
+    H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, uiSource = UIS })
+    T.eq(Square(), nil, "level 8 ignores the source")
+end)
+
+test("feat/l9-uisource: the runner uses opts.uiSource, false turns it off, and the environment is the default", function()
+    local restore = H.snapshot()
+    T.finally(restore)
+    local function run(opts)
+        opts.hooks = { t = function() return Square() end }
+        local r = Runner.run({ toc = ERA, level = 9, steps = { { hook = "t" } } }, opts)
+        local s = r.steps[#r.steps]
+        T.ok(s and s.ok, tostring(s and s.detail))
+        return s.detail
+    end
+    T.eq(run({ uiSource = UIS }), "returned [fixture-square]")
+    T.eq(run({ uiSource = false }), "returned []")
+    T.eq(H.uiSourceDir("era", false), nil)
+    T.eq(H.uiSourceDir("era", "x"), "x")
+    if not (os.getenv("CT_UI_SOURCE_ERA") or os.getenv("CT_UI_SOURCE_FOREVER")) then T.eq(H.uiSourceDir("era"), nil, "unset: no source") end
+end)
+test("feat/l9-uisource: load-time engine answers: CreateSecureDelegate, an inert answer, a number for a missing Enum member", function()
+    local st = uisClient("era", UIS)
+    local wrapped, early, member, later, secret, count, pad = CalculateAngleBetween()
+    T.eq(secret, false, "issecretvalue is false while loading")
+    T.eq(count, 2, "Enum.XMeta.NumValues counts the members of Enum.X the file read")
+    T.eq(pad, nil, "no gamepad state")
+    T.eq(wrapped, "wrapped")
+    T.eq(early, "table", "a census stub answered an inert value while the file loaded")
+    T.eq(member, "number")
+    T.eq(later, 0, "at run time GetHaste answers as the fake client does (its typed default), not inert")
+    T.eq(CreateSecureDelegate, nil, "the engine function is for the sandbox, not the fake client")
+    T.eq(AuraUtil.fixtureState.count, 1, "an object's state reaches the census table")
+    T.eq(st.installedFrom.CalculateAngleBetween, "blizzard-ui")
+end)
+test("feat/l9-uisource: an intrinsic frame type of the source's XML runs its mixin's OnLoad on a frame of that type", function()
+    uisClient("era", UIS)
+    local f = CreateFrame("EventFrame", nil, UIParent)
+    T.eq(rawget(f, "fixtureReady"), true, "OnLoad_Intrinsic ran")
+end)
+
+test("feat/l9-uisource: a child's OnLoad runs before its parent's at level 9, in document order at level 8", function()
+    local function order(level9)
+        local surface = assert(H.clientSurface("era", "."))
+        if uisRestore then uisRestore() end
+        uisRestore = H.snapshot()
+        T.finally(function() if uisRestore then uisRestore(); uisRestore = nil end end)
+        local st = H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = level9 })
+        local seen = {}
+        _G.FxKidLoad = function() seen[#seen + 1] = "kid" end
+        _G.FxParentLoad = function() seen[#seen + 1] = "parent" end
+        -- the OnLoad comes from an inherited template, as ScrollBarBaseTemplate's does, so it is queued before the derived template's children
+        st.frames.addonTemplates.FxBase = { name = "FxBase", scripts = { { handler = "OnLoad", func = "FxParentLoad" } } }
+        st.frames.addonTemplates.FxParent = { name = "FxParent", inherits = "FxBase",
+            children = { { type = "Frame", parentKey = "Kid", scripts = { { handler = "OnLoad", func = "FxKidLoad" } } } } }
+        CreateFrame("Frame", nil, UIParent, "FxParent")
+        return table.concat(seen, ",")
+    end
+    T.eq(order(true), "kid,parent")
+    T.eq(order(false), "parent,kid")
+end)
+test("feat/l9-uisource: C math and table helpers Blizzard's MathUtil aliases, Font:SetIndentedWordWrap, and a template found without regard to case", function()
+    if uisRestore then uisRestore() end
+    uisRestore = H.snapshot()
+    T.finally(function() if uisRestore then uisRestore(); uisRestore = nil end end)
+    H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true })
+    T.eq(math.wrap(370, 0, 360), 10)
+    T.eq(math.sign(-3), -1)
+    T.eq(math.normalize(5, 0, 10), 0.5)
+    T.eq(table.count({ a = 1, b = 2 }), 2)
+    local font = CreateFont("FxFont")
+    font:SetIndentedWordWrap(true)
+    T.eq(font:GetIndentedWordWrap(), true)
+    local f = CreateFrame("Frame", nil, UIParent, "wowtrimscrollbar")
+    T.ok(f.Track ~= nil, "wowtrimscrollbar is WowTrimScrollBar")
+end)
+test("feat/l9-uisource: a census frame whose callback tables were never set up gets them on first use", function()
+    uisClient("era", UIS)
+    local object = {} -- a frame the fake client made without its XML OnLoad
+    T.eq(CallbackRegistryMixin.RegisterCallback(object), true, "OnLoad ran first")
+    T.ok(object.callbackTables ~= nil)
+end)
+-- === end of feat/l9-uisource ===
+-- === feat/l9-widgetstate: a setter keeps its state and the getter of its slot answers it (tests/fake_widgetstate.lua) ===
+test("level 9 widget state: a setter's value is read back by its getter, level 8 answers the typed default", function()
+    local function f()
+        local b = CreateFrame("Button", nil, UIParent)
+        local before = { b:IsMovable(), b:IsEnabled(), b:IsMouseEnabled(), b:GetFrameStrata() }
+        b:SetMovable(true); b:EnableMouse(false); b:Disable(); b:SetFrameStrata("DIALOG"); b:SetClampedToScreen(true)
+        b:EnableKeyboard(true); b:SetFrameLevel(7); b:SetToplevel(true)
+        local mid = { b:IsMovable(), b:IsEnabled(), b:IsMouseEnabled(), b:GetFrameStrata(), b:IsClampedToScreen(), b:IsKeyboardEnabled(), b:GetFrameLevel() }
+        b:Enable(); b:SetEnabled(false)
+        local late = b:IsEnabled()
+        b:SetEnabled(true)
+        return table.concat({ tostring(before[1]), tostring(before[2]), tostring(before[3]), tostring(before[4]) }, ",") .. "|"
+            .. table.concat({ tostring(mid[1]), tostring(mid[2]), tostring(mid[3]), tostring(mid[4]), tostring(mid[5]), tostring(mid[6]), tostring(mid[7]) }, ",")
+            .. "|" .. tostring(late) .. "," .. tostring(b:IsEnabled())
+    end
+    T.eq(ok(9, f, FOREVER), "returned [false,true,true,MEDIUM|true,false,false,DIALOG,true,true,7|false,true]")
+    -- level 8 keeps the typed defaults: nothing was kept
+    T.eq(ok(8, f, FOREVER), "returned [false,false,false,nil|false,false,false,nil,false,false,0|false,false]")
+end)
+
+test("level 9 widget state: font string, texture and bar getters answer what was set, and a new object its default", function()
+    T.eq(ok(9, function()
+        local fs = UIParent:CreateFontString()
+        local a = { fs:GetJustifyH(), fs:GetJustifyV(), select("#", fs:GetShadowOffset()) }
+        fs:SetJustifyH("LEFT"); fs:SetJustifyV("TOP"); fs:SetShadowOffset(1, -1); fs:SetSpacing(3); fs:SetWordWrap(false)
+        local eb = CreateFrame("EditBox", nil, UIParent); eb:SetTextInsets(1, 2, 3, 4)
+        local x, y = fs:GetShadowOffset()
+        local t = UIParent:CreateTexture()
+        local r1, g1, b1, a1 = t:GetVertexColor()
+        t:SetVertexColor(0.5, 0.25, 0.125); t:SetBlendMode("ADD"); t:SetDrawLayer("OVERLAY", 3); t:SetDesaturated(true)
+        local r2, g2, b2, a2 = t:GetVertexColor()
+        local layer, sub = t:GetDrawLayer()
+        local s = CreateFrame("StatusBar", nil, UIParent)
+        s:SetOrientation("VERTICAL"); s:SetStatusBarColor(1, 0, 0)
+        return table.concat({ a[1], a[2], a[3], fs:GetJustifyH(), fs:GetJustifyV(), x, y, fs:GetSpacing(), tostring(fs:CanWordWrap()), table.concat({ eb:GetTextInsets() }, "-"),
+            r1, g1, b1, a1, r2, g2, b2, a2, t:GetBlendMode(), layer, sub, tostring(t:IsDesaturated()), s:GetOrientation(), s:GetStatusBarColor() }, ",")
+    end, FOREVER), "returned [CENTER,MIDDLE,2,LEFT,TOP,1,-1,3,false,1-2-3-4,1,1,1,1,0.5,0.25,0.125,1,ADD,OVERLAY,3,true,VERTICAL,1,0,0,1]")
+end)
+
+test("level 9 widget state: anchors are kept, replaced by point name, cleared, and give the frame's rectangle", function()
+    local function f()
+        local p = CreateFrame("Frame", nil, UIParent)
+        local lonely = { p:GetLeft(), p:GetNumPoints(), select("#", p:GetPoint()) }
+        p:SetSize(100, 50); p:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 10, 20)
+        local c = CreateFrame("Frame", nil, p)
+        c:SetSize(20, 10); c:SetPoint("CENTER")
+        local cx, cy = c:GetCenter()
+        local pt, rel, relPt, x, y = p:GetPoint()
+        local out = { p:GetLeft(), p:GetBottom(), p:GetRight(), p:GetTop(), cx, cy, pt, tostring(rel == UIParent), relPt, x, y, p:GetNumPoints() }
+        p:SetPoint("BOTTOMLEFT", 5, 6)
+        local x2, y2 = select(4, p:GetPoint(1))
+        p:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -5, -5)
+        local n = p:GetNumPoints()
+        local w, h = select(3, p:GetRect())
+        p:ClearAllPoints()
+        local all = CreateFrame("Frame", nil, p); all:SetAllPoints()
+        local ap = all:GetPoint(2)
+        return table.concat({ tostring(lonely[1]), lonely[2], lonely[3], table.concat(out, ","), x2, y2, n, w > 0 and "wide" or "flat", p:GetNumPoints(),
+            tostring(p:GetLeft()), tostring(ap), all:GetNumPoints(), all:GetLeft() == nil and "nil" or "set" }, ";")
+    end
+    T.eq(ok(9, f, FOREVER), "returned [nil;0;0;10,20,110,70,60,45,BOTTOMLEFT,true,BOTTOMLEFT,10,20,1;5;6;2;wide;0;nil;BOTTOMRIGHT;2;nil]")
+    -- level 8 keeps the measured constant GetPoint
+    T.eq(ok(8, function() local p = CreateFrame("Frame"); p:SetPoint("TOP"); return p:GetNumPoints(), (p:GetPoint()) end, FOREVER), "returned [0, CENTER]")
+end)
+
+test("level 9 widget state: text sizes follow the text and the font, a fixed width wraps and truncates", function()
+    T.eq(ok(9, function()
+        local fs = UIParent:CreateFontString()
+        local empty = { fs:GetStringWidth(), fs:GetStringHeight(), 0, fs:GetNumLines() }
+        fs:SetFont("Fonts\\FRIZQT__.TTF", 10, ""); fs:SetText("abcd|cff00ff00efgh|r")
+        local eb = CreateFrame("EditBox"); eb:SetText("abcd|cff00ff00efgh|r")
+        local one = { fs:GetStringWidth(), fs:GetStringHeight(), eb:GetNumLetters(), fs:GetNumLines() }
+        fs:SetFormattedText("%d lines\nof %s", 2, "text")
+        local two = { fs:GetStringWidth(), fs:GetStringHeight(), fs:GetNumLines(), fs:GetText() }
+        fs:SetWidth(20); fs:SetWordWrap(false)
+        local cut = { fs:IsTruncated(), fs:GetStringWidth() > 20, fs:GetUnboundedStringWidth() > 20 }
+        fs:SetWordWrap(true)
+        local wrapped = { fs:IsTruncated(), fs:GetStringWidth(), fs:GetNumLines() }
+        return table.concat({ table.concat(empty, ","), table.concat(one, ","), table.concat(two, ","), tostring(cut[1]), tostring(cut[2]), tostring(cut[3]),
+            tostring(wrapped[1]), wrapped[2], wrapped[3] }, ";")
+    end, FOREVER), "returned [0,0,0,0;40,10,8,1;35,20,2,2 lines" .. "\n" .. "of text;true;true;true;false;20;4]")
+    T.eq(ok(8, function() local fs = UIParent:CreateFontString(); fs:SetText("abcd"); return fs:GetStringWidth() end, FOREVER), "returned [80]")
+end)
+
+test("level 9 widget state: edit box focus moves between boxes and runs the focus scripts; Insert and numbers use the text", function()
+    T.eq(ok(9, function()
+        local log = {}
+        local a, b = CreateFrame("EditBox", nil, UIParent), CreateFrame("EditBox", nil, UIParent)
+        a:SetScript("OnEditFocusGained", function() log[#log + 1] = "a+" end); a:SetScript("OnEditFocusLost", function() log[#log + 1] = "a-" end)
+        b:SetScript("OnEditFocusGained", function() log[#log + 1] = "b+" end)
+        local none = a:HasFocus()
+        a:SetFocus(); a:SetFocus(); local first = { a:HasFocus(), b:HasFocus() } -- a second call keeps focus and runs no script
+        b:SetFocus(); local second = { a:HasFocus(), b:HasFocus() }
+        b:ClearFocus()
+        a:SetText("12"); a:Insert("5")
+        local n = a:GetNumber()
+        a:SetNumber(7)
+        return table.concat({ tostring(none), tostring(first[1]), tostring(first[2]), tostring(second[1]), tostring(second[2]), tostring(b:HasFocus()),
+            table.concat(log, "/"), a:GetText(), n, a:GetNumber() }, ",")
+    end, FOREVER), "returned [false,true,false,false,true,false,a+/a-/b+,7,125,7]")
+end)
+
+test("level 9 widget state: texture coordinates, atlas, masks and the button textures are kept", function()
+    T.eq(ok(9, function()
+        local t = UIParent:CreateTexture()
+        local d = { t:GetTexCoord() }
+        t:SetTexCoord(0.1, 0.9, 0.2, 0.8)
+        local c = { t:GetTexCoord() }
+        t:SetTexCoord(0, 1, 1, 0, 0, 0, 1, 1)
+        local e = { t:GetTexCoord() }
+        t:SetAtlas("bag-border")
+        local m1, m2 = UIParent:CreateMaskTexture(), UIParent:CreateMaskTexture()
+        t:AddMaskTexture(m1); t:AddMaskTexture(m2); t:AddMaskTexture(m1); t:RemoveMaskTexture(m1)
+        local b = CreateFrame("Button", nil, UIParent)
+        b:SetNormalTexture("Interface\\Icons\\X"); b:SetHighlightTexture("Interface\\Icons\\Y", "ADD")
+        local nt, ht = b:GetNormalTexture(), b:GetHighlightTexture()
+        local again = b:GetNormalTexture() == nt
+        b:ClearNormalTexture()
+        return table.concat({ table.concat(d, ""), table.concat(c, ","), table.concat(e, ""), t:GetAtlas(), t:GetNumMaskTextures(), tostring(t:GetMaskTexture(1) == m2),
+            tostring(nt:GetTexture()), ht:GetBlendMode(), tostring(again), tostring(b:GetNormalTexture() ~= nt) }, ";")
+    end, FOREVER), "returned [00011011;0.1,0.2,0.1,0.8,0.9,0.2,0.9,0.8;01100011;bag-border;1;true;Interface\\Icons\\X;ADD;true;true]")
+end)
+
+test("level 9 widget state: events, dragging, animations and ranges answer what was done", function()
+    T.eq(ok(9, function()
+        local f = CreateFrame("Frame", nil, UIParent)
+        local none = f:IsEventRegistered("PLAYER_LOGIN")
+        f:RegisterEvent("PLAYER_LOGIN"); f:RegisterEvent("BAG_UPDATE")
+        local on = f:IsEventRegistered("PLAYER_LOGIN")
+        f:UnregisterEvent("PLAYER_LOGIN")
+        local mid = { f:IsEventRegistered("PLAYER_LOGIN"), f:IsEventRegistered("BAG_UPDATE") }
+        f:UnregisterAllEvents()
+        local d0 = f:IsDragging(); f:StartMoving(); local d1 = f:IsDragging(); f:StopMovingOrSizing(); local d2 = f:IsDragging()
+        local g = f:CreateAnimationGroup()
+        local a1, a2 = g:CreateAnimation("Alpha"), g:CreateAnimation("Translation")
+        a1:SetDuration(0.5); a1:SetOrder(1); a1:SetStartDelay(2)
+        local sf = CreateFrame("ScrollFrame", nil, UIParent); local ch = CreateFrame("Frame", nil, sf)
+        sf:SetSize(100, 100); ch:SetSize(100, 340); sf:SetScrollChild(ch); sf:SetVerticalScroll(50)
+        return table.concat({ tostring(none), tostring(on), tostring(mid[1]), tostring(mid[2]), tostring(f:IsEventRegistered("BAG_UPDATE")),
+            tostring(d0), tostring(d1), tostring(d2), select("#", g:GetAnimations()), a1:GetDuration(), a2:GetDuration(),
+            sf:GetVerticalScrollRange(), sf:GetHorizontalScrollRange(), sf:GetVerticalScroll(), tostring(f:IsMouseOver()), tostring(f:IsForbidden()) }, ",")
+    end, FOREVER), "returned [false,true,false,true,false,false,true,false,2,0.5,0,240,0,50,false,false]")
+end)
+
+test("level 9 widget state: a stored value is the one the setter was given, nilable arguments and defaults included", function()
+    T.eq(ok(9, function()
+        local t = UIParent:CreateTexture()
+        t:SetVertexColor(1, 0, 0)
+        local _, _, _, a = t:GetVertexColor()
+        local f = CreateFrame("Frame", nil, UIParent)
+        f:SetHitRectInsets(1, 2, 3, 4)
+        return a, select(4, f:GetHitRectInsets()), (select(2, f:GetResizeBounds()))
+    end, FOREVER), "returned [1, 4, 0]")
+end)
+
+test("level 9 widget state: every widget method used by three addon families is modeled; level 8 keeps defaulting them", function()
+    local jns = {}
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", jns)
+    local f = assert(io.open("tools/clients/usage.json")); local usage = jns.Json.Decode(f:read("*a")); f:close()
+    local unmodeled = {}
+    for _, client in ipairs({ "era", "forever" }) do
+        local surface = assert(H.clientSurface(client, "."))
+        -- each client build hides the runner's globals, so the globals come back after each
+        local function classes(level9)
+            local back = H.snapshot()
+            local frames = H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = level9, taint = true,
+                clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } }).frames
+            local out = {}
+            for name, row in pairs(usage.usage[client].widgetMethods) do if row[1] >= 3 then out[name] = H.memberClass(frames, name) end end
+            back()
+            return out
+        end
+        local c9, c8 = classes(true), classes(false)
+        local defaulted8 = 0
+        for name, class in pairs(c9) do
+            if class ~= "modeled" then unmodeled[#unmodeled + 1] = client .. ":" .. name end
+            if c8[name] == "defaulted" then defaulted8 = defaulted8 + 1 end
+        end
+        T.ok(defaulted8 > 100, client .. " defaulted at level 8: " .. defaulted8)
+    end
+    table.sort(unmodeled)
+    T.same(unmodeled, {})
+end)
+
+test("widget-returns.json keeps its level 8 keys and adds the state model by addition", function()
+    local jns = {}
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", jns)
+    local f = assert(io.open("tools/clients/widget-returns.json")); local d = jns.Json.Decode(f:read("*a")); f:close()
+    T.eq(d.format, 1)
+    T.same(d.clients.forever.SetAlpha, {})
+    T.same(d.clients.forever.GetAlpha, { { "SingleColorValue", false } })
+    T.same(d.state.forever.SetAlpha, { "s", "Alpha" })
+    T.same(d.state.forever.GetAlpha, { "g", "Alpha" })
+    T.same(d.state.forever.EnableMouse, { "en", "MouseEnabled" })
+    T.same({ d.state.forever.IsMouseEnabled[1], d.state.forever.IsMouseEnabled[2] }, { "g", "MouseEnabled" })
+    T.same(d.state.forever.SetEnabled[3], { ["1"] = false }) -- a documented argument default rides along
+    T.same(d.state.forever.Disable, { "dis", "Enabled" })
+    T.same(d.state.forever.SetSize, { "s", "Size" })
+    T.same(d.state.forever.DoesClipChildren, { "g", "ClipsChildren" })
+    -- a pair needs matching shapes: SetTexCoord (4 values) and GetTexCoord (8) stay apart, and a lone setter keeps its own slot
+    T.same(d.state.forever.SetTexCoord, { "s", "TexCoord!" })
+    T.eq(d.state.forever.GetTexCoord, nil)
+end)
+-- === end of feat/l9-widgetstate ===
+-- === feat/l9-charstate: the character state model (tests/fake_character.lua, ctx.character) ===
+-- Each area: the idle answer, then the answer with a filled state, then the level 8 answer (ctx.character needs level 9).
+local function J(...) local o = {}; for i = 1, select("#", ...) do o[i] = tostring((select(i, ...))) end; return table.concat(o, "|") end
+local function watch(...) -- a frame that records the events it gets
+    local got = {}
+    local f = CreateFrame("Frame")
+    for _, ev in ipairs({ ... }) do f:RegisterEvent(ev) end
+    f:SetScript("OnEvent", function(_, ev, ...) got[#got + 1] = J(ev, ...) end)
+    return got
+end
+local function charError(spec, text)
+    local _, s = at(9, function(ctx) ctx.character(spec) end, ERA)
+    T.eq(s.ok, false)
+    T.ok(tostring(s.detail):find(text, 1, true), tostring(s.detail))
+end
+
+test("level 9 character: the idle character is the same as before (no gear, empty bags, no group, no target)", function()
+    T.eq(ok(9, function()
+        return J(GetInventoryItemLink("player", 1), C_Container.GetContainerNumSlots(0), J(C_Container.GetContainerNumFreeSlots(0)), C_Container.GetContainerNumSlots(1),
+            GetNumGroupMembers(), IsInGroup(), UnitExists("target"), UnitExists("player"), GetMoney(), J(GetNumQuestLogEntries()), GetNumSpellTabs(),
+            UnitName("target"), IsInGuild(), GetNumFactions(), HasNewMail(), GetInboxNumItems(), GetCursorInfo(), GetNumSkillLines(), IsInInstance(),
+            UnitName("player"), UnitHealth("player"), UnitHealth("target"), GetCursorPosition())
+    end, ERA), "returned [nil|16|16|0|0|0|false|false|true|0|0|0|1|nil|false|0|false|0|nil|0|false|Tester|100|0|960|540]")
+end)
+
+test("level 9 character: every function the model answers is installed from character-state", function()
+    local restore = H.snapshot()
+    local st = H.stubClient({ client = assert(H.clientSurface("era", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
+        clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
+    for _, name in ipairs({ "UnitExists", "UnitName", "UnitHealth", "GetInventoryItemLink", "C_Container.GetContainerItemInfo", "UnitAura", "GetQuestLogTitle",
+        "GetSpellBookItemName", "GetActionInfo", "GetRaidRosterInfo", "GetFactionInfo", "GetSkillLineInfo", "GetInboxHeaderInfo", "GetGuildRosterInfo",
+        "GetSpellCooldown", "GetCursorInfo", "GetInstanceInfo", "IsInGroup", "GetMoney" }) do
+        T.eq(st.installedFrom[name], "character-state", name)
+    end
+    T.ok(st.character and st.character.set, "st.character")
+    T.eq(st.installedFrom.GetCVar, "fake_defaults.lua (behavior)")
+    restore()
+end)
+
+test("level 9 character: ctx.character needs level 9, and a bad area or item raises", function()
+    local d8, s8 = at(8, function(ctx) ctx.character({ money = 1 }) end, ERA)
+    T.eq(s8.ok, false)
+    T.ok(tostring(s8.detail):find("needs offline level 9", 1, true), s8.detail)
+    charError({ nonsense = 1 }, "unknown area nonsense")
+    charError({ equipment = { [30] = 1 } }, "not an inventory slot")
+    charError({ equipment = { [1] = "x" } }, "an item is an id")
+    charError({ bags = { [0] = { slots = { [99] = 1 } } } }, "outside its 16 slots")
+    charError({ group = { type = "guild", members = {} } }, "party")
+    charError({ money = -1 }, "number of copper")
+    charError({ auras = { player = { { spellId = 1 } } } }, "needs a name")
+end)
+
+test("level 9 character: equipment answers from the slots and fires its events", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED")
+        ctx.character({ equipment = { [1] = { id = 12640, quality = 4, durability = 30, maxDurability = 60, texture = 133070 }, [16] = 19019 } })
+        local dur, max = GetInventoryItemDurability(1)
+        return J(GetInventoryItemLink("player", 1), GetInventoryItemID("player", 1), GetInventoryItemTexture("player", 1), GetInventoryItemQuality("player", 1),
+            dur, max, GetInventoryItemID("player", 16), GetInventoryItemLink("player", 2), GetInventoryItemID("target", 1), (GetInventorySlotInfo("HEADSLOT")),
+            (GetRepairAllCost()), table.concat(got, ","))
+    end, ERA), "returned [|cffa335ee|Hitem:12640:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Lionheart Helm]|h|r|12640|133070|4|30|60|19019|nil|nil|1|300|PLAYER_EQUIPMENT_CHANGED|1|false,PLAYER_EQUIPMENT_CHANGED|16|false,UNIT_INVENTORY_CHANGED|player]")
+end)
+
+test("level 9 character: bags answer item info, free slots and counts, and fire BAG_UPDATE", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("BAG_UPDATE", "BAG_UPDATE_DELAYED")
+        ctx.character({ bags = { [0] = { slots = { [1] = { id = 2589, count = 20 }, [3] = { id = 2592, count = 5, quality = 1, bound = true } } },
+            [1] = { size = 6, slots = { [2] = { id = 2589, count = 7, locked = true } } } }, equipment = { [15] = 2589 } })
+        local info, one = C_Container.GetContainerItemInfo(0, 3), C_Container.GetContainerItemInfo(1, 2)
+        return J(C_Container.GetContainerNumSlots(0), C_Container.GetContainerNumSlots(1), J(C_Container.GetContainerNumFreeSlots(0)),
+            J(C_Container.GetContainerNumFreeSlots(1)), one.iconFileID, one.stackCount, one.isLocked, one.quality, one.itemID, one.isBound, info.stackCount, info.itemID,
+            info.isBound, C_Container.GetContainerItemID(0, 1), C_Container.GetContainerItemLink(0, 2), C_Item.GetItemCount(2589), C_Item.GetItemCount("Item 2592"),
+            table.concat(got, ","))
+    end, ERA), "returned [16|6|14|0|5|0|134400|7|true|1|2589|false|5|2592|true|2589|nil|28|5|BAG_UPDATE|0,BAG_UPDATE|1,BAG_UPDATE_DELAYED]")
+end)
+
+test("level 9 character: auras answer UnitAura, UnitBuff, UnitDebuff and the C_UnitAuras forms with their filters", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("UNIT_AURA")
+        ctx.character({ target = { name = "Defias Thug", level = 12, hostile = true }, auras = { player = { { name = "Power Word: Fortitude", spellId = 1243, count = 1,
+            duration = 1800, expires = 1900, source = "player" }, { name = "Weakened Soul", spellId = 6788, harmful = true, dispelName = "Magic", duration = 15, expires = 20 },
+            { name = "Arcane Intellect", spellId = 1459, source = "party1" } }, target = { { name = "Rend", harmful = true, spellId = 772, source = "player" } } } })
+        local n1, icon, count = UnitAura("player", 1)
+        local data = C_UnitAuras.GetAuraDataByIndex("player", 2, "HELPFUL")
+        local byName = C_UnitAuras.GetAuraDataBySpellName("player", "Weakened Soul", "HARMFUL")
+        return J(n1, count, (UnitDebuff("player", 1)), (UnitBuff("player", 2)), data.name, data.isHelpful, byName.dispelName, byName.isHarmful, UnitAura("player", 4),
+            (UnitDebuff("target", 1)), UnitBuff("target", 1), #C_UnitAuras.GetUnitAuras("player", "HELPFUL|PLAYER"), C_UnitAuras.GetPlayerAuraBySpellID(1459).auraInstanceID,
+            table.concat(got, ","))
+    end, ERA), "returned [Power Word: Fortitude|1|Weakened Soul|Arcane Intellect|Arcane Intellect|true|Magic|true|nil|Rend|nil|1|3|UNIT_AURA|player,UNIT_AURA|target]")
+end)
+
+test("level 9 character: quests answer the quest log, objectives and watch list", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("QUEST_LOG_UPDATE")
+        ctx.character({ quests = { { title = "Elwynn Forest", header = true },
+            { id = 7, title = "Kobold Camp Cleanup", level = 5, watched = true, objectives = { { text = "Kobold Vermin slain: 3/10", have = 3, need = 10 } } },
+            { id = 33, title = "Wolves Across the Border", level = 3, objectives = { { text = "Wolves slain: 8/8", have = 8, need = 8, done = true } } },
+            completed = { 62 } } })
+        local title, lvl, _, header, _, complete, _, id = GetQuestLogTitle(3)
+        return J(J(GetNumQuestLogEntries()), title, lvl, header, complete, id, GetQuestLogIndexByID(7), GetQuestLogIndexByID(99), GetNumQuestWatches(), GetQuestIndexForWatch(1),
+            GetNumQuestLeaderBoards(2), J(GetQuestLogLeaderBoard(1, 2)), (GetQuestLogTitle(1)), IsQuestComplete(33), IsQuestComplete(7),
+            C_QuestLog.IsQuestFlaggedCompleted(62), C_QuestLog.IsQuestFlaggedCompleted(7), C_QuestLog.IsOnQuest(7), #C_QuestLog.GetQuestObjectives(7), table.concat(got, ","))
+    end, ERA), "returned [3|2|Wolves Across the Border|3|false|1|33|2|0|1|2|1|Kobold Vermin slain: 3/10|monster|false|Elwynn Forest|true|false|true|false|true|1|QUEST_LOG_UPDATE]")
+end)
+
+test("level 9 character: the spellbook, known spells and talents answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("SPELLS_CHANGED")
+        ctx.character({ spellbook = { tabs = { { name = "General", spells = { 78, { id = 100, rank = "Rank 1" } } }, { name = "Arms", spells = { 772 } } } }, known = { 2457 },
+            talents = { tabs = { { name = "Arms", talents = { { name = "Deflection", rank = 2, maxRank = 5, tier = 1, column = 2 } } } }, unspent = 3 } })
+        local name, _, offset, num = GetSpellTabInfo(2)
+        local tab1 = J(GetSpellTabInfo(1))
+        return J(GetNumSpellTabs(), name, offset, num, tab1, J(GetSpellBookItemName(2, "spell")), J(GetSpellBookItemInfo(3, "spell")), IsSpellKnown(772), IsSpellKnown(2457), IsSpellKnown(1),
+            GetNumTalentTabs(), J(GetTalentTabInfo(1)), J(GetTalentInfo(1, 1)), GetUnspentTalentPoints(), table.concat(got, ","))
+    end, ERA), "returned [2|Arms|2|1|General|134400|0|2|Charge|Rank 1|SPELL|772|true|true|false|1|Arms|134400|2|Arms|0|Deflection|134400|1|2|2|5|false|true|2|true|3|SPELLS_CHANGED,SPELLS_CHANGED]")
+end)
+
+test("level 9 character: action bar slots answer type, id, texture and count", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("ACTIONBAR_SLOT_CHANGED")
+        ctx.character({ bags = { [0] = { slots = { [1] = { id = 118, count = 4 } } } }, actionbars = { [1] = { type = "spell", id = 78 }, [2] = { type = "item", id = 118 }, [3] = { type = "macro", id = 1, text = "Sap" } } })
+        return J(J(GetActionInfo(1)), J(GetActionInfo(2)), GetActionInfo(9), HasAction(1), HasAction(9), GetActionTexture(1), GetActionCount(2), GetActionText(3), table.concat(got, ","))
+    end, ERA), "returned [spell|78||item|118||nil|true|false|132282|4|Sap|ACTIONBAR_SLOT_CHANGED|1,ACTIONBAR_SLOT_CHANGED|2,ACTIONBAR_SLOT_CHANGED|3]")
+end)
+
+test("level 9 character: a party answers the roster, roles and unit tokens, and fires GROUP_ROSTER_UPDATE", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("GROUP_ROSTER_UPDATE")
+        ctx.character({ group = { type = "party", members = { { name = "Anna", class = "PRIEST", role = "HEALER", level = 58, health = 40, maxHealth = 80 }, { name = "Bob", class = "MAGE" } } } })
+        return J(IsInGroup(), IsInRaid(), GetNumGroupMembers(), GetNumSubgroupMembers(), UnitName("party1"), select(2, UnitClass("party1")), UnitGroupRolesAssigned("party1"),
+            UnitGroupRolesAssigned("player"), UnitHealth("party1"), UnitHealthMax("party1"), UnitInParty("party2"), UnitInParty("target"), UnitInRaid("party1"), UnitExists("party3"),
+            UnitIsUnit("party1", "party1"), UnitIsUnit("party1", "party2"), UnitIsGroupLeader("player"), UnitLevel("party1"), (got[1]))
+    end, ERA), "returned [true|false|3|2|Anna|PRIEST|HEALER|NONE|40|80|true|false|nil|false|true|false|true|58|GROUP_ROSTER_UPDATE]")
+end)
+
+test("level 9 character: a raid answers GetRaidRosterInfo, raid tokens and ranks", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ group = { type = "raid", player = { subgroup = 2 }, members = { { name = "Lead", class = "WARRIOR", leader = true, subgroup = 1 },
+            { name = "Asst", class = "PALADIN", assist = true, subgroup = 1, dead = true }, { name = "Zed", class = "ROGUE", subgroup = 2, connected = false } } } })
+        return J(IsInRaid(), GetNumGroupMembers(), GetNumSubgroupMembers(), J(GetRaidRosterInfo(1)), J(GetRaidRosterInfo(2)), J(GetRaidRosterInfo(4)), GetRaidRosterInfo(5),
+            UnitName("raid1"), UnitInRaid("player"), UnitInRaid("raid3"), UnitIsGroupLeader("raid1"), UnitIsGroupAssistant("raid2"), UnitIsUnit("raid4", "player"), UnitIsDeadOrGhost("raid2"),
+            UnitIsConnected("raid3"), UnitName("party1"))
+    end, ERA), "returned [true|4|1|Lead|2|1|60|Warrior|WARRIOR|Stormwind City|true|false|nil|false|nil|Tester|0|2|60|Warrior|WARRIOR|Stormwind City|true|false|nil|false|nil|Zed|0|2|60|Rogue|ROGUE|Stormwind City|false|false|nil|false|nil|nil|Lead|1|2|true|false|false|false|true|nil]")
+end)
+
+test("level 9 character: target, focus, mouseover and pet answer UnitName, UnitHealth, reaction and friendliness, and fire their events", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "UPDATE_MOUSEOVER_UNIT", "UNIT_PET")
+        ctx.character({ target = { name = "Defias Thug", level = 12, health = 30, maxHealth = 120, hostile = true, classification = "elite", creatureType = "Humanoid", combat = true },
+            focus = { name = "Friend", class = "DRUID", level = 60 }, mouseover = { name = "Boar", npcID = 3098, level = 2, maxHealth = 50 }, pet = { name = "Rex", level = 40, health = 10 } })
+        local r = J(UnitExists("target"), UnitName("target"), UnitLevel("target"), UnitHealth("target"), UnitHealthMax("target"), UnitIsPlayer("target"), UnitCanAttack("player", "target"),
+            UnitIsFriend("player", "target"), UnitIsEnemy("player", "target"), UnitReaction("target", "player"), UnitClassification("target"), UnitCreatureType("target"),
+            UnitAffectingCombat("target"), UnitIsUnit("target", "player"), UnitIsUnit("target", "target"), UnitName("focus"), select(2, UnitClass("focus")), UnitIsFriend("player", "focus"),
+            UnitName("mouseover"), UnitGUID("mouseover"):match("^Creature%-0%-0%-0%-0%-3098"), UnitName("pet"), UnitHealth("pet"), UnitName("targettarget"), (UnitClass("target")), (UnitRace("target")),
+            UnitTokenFromGUID(UnitGUID("target")))
+        ctx.character({ target = false })
+        return r .. "#" .. J(UnitExists("target"), UnitName("target"), UnitHealth("target"), table.concat(got, ","))
+    end, ERA), "returned [true|Defias Thug|12|30|120|false|true|false|true|2|elite|Humanoid|true|false|true|Friend|DRUID|true|Boar|Creature-0-0-0-0-3098|Rex|10|nil|nil|nil|target#false|nil|0|PLAYER_TARGET_CHANGED,PLAYER_FOCUS_CHANGED,UPDATE_MOUSEOVER_UNIT,UNIT_PET|player,PLAYER_TARGET_CHANGED]")
+end)
+
+test("level 9 character: money, rest, instance, stats and the player's own health answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("PLAYER_MONEY", "UNIT_HEALTH")
+        ctx.character({ money = 12345, rest = { resting = false, id = 2, name = "Normal", multiplier = 1 }, instance = { name = "Deadmines", type = "party", difficultyID = 1, maxPlayers = 5, instanceID = 36 },
+            stats = { crit = 7.5, dodge = 5, meleeHaste = 3 }, player = { health = 40, maxHealth = 200, power = 10, level = 33 } })
+        return J(GetMoney(), IsResting(), J(GetRestState()), J(IsInInstance()), J(GetInstanceInfo()), GetCritChance(), GetDodgeChance(), GetMeleeHaste(), UnitHealth("player"), UnitHealthMax("player"),
+            UnitPower("player"), UnitLevel("player"), UnitIsDeadOrGhost("player"), table.concat(got, ","))
+    end, ERA), "returned [12345|false|2|Normal|1|true|party|Deadmines|party|1|Normal|5|0|false|36|5|nil|7.5|5|3|40|200|10|33|false|UNIT_HEALTH|player,PLAYER_MONEY]")
+end)
+
+test("level 9 character: reputation, skills and professions answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ reputation = { factions = { { name = "Alliance", header = true }, { name = "Stormwind", id = 72, standingID = 6, min = 9000, max = 21000, value = 12000 } }, watched = 2 },
+            skills = { { name = "Professions", header = true }, { name = "Mining", rank = 150, max = 225 } },
+            professions = { prof1 = { name = "Mining", rank = 150, max = 225, skillLine = 186 }, cooking = { name = "Cooking", rank = 30, max = 75 } },
+            tradeskill = { name = "Cooking", recipes = { { name = "Spiced Wolf Meat", reagents = { { id = 12208, count = 2 } } } } } })
+        return J(GetNumFactions(), J(GetFactionInfo(2)), GetNumSkillLines(), J(GetSkillLineInfo(2)), J(GetProfessions()), J(GetProfessionInfo(1)),
+            GetNumTradeSkills(), GetTradeSkillNumReagents(1), J(GetTradeSkillReagentInfo(1, 1)), J(GetTradeSkillLine()))
+    end, ERA), "returned [2|Stormwind||6|9000|21000|12000|false|false|false|false|false|true|false|72|false|false|2|Mining|nil|nil|150|0|0|225|nil|0|0|0|0||1|nil|nil|nil|5|Mining|134400|150|225|0|0|186|0|0|0|1|1|Item 12208|134400|2|0|Cooking|0|0]")
+end)
+
+test("level 9 character: mail, guild, currencies, cooldowns and the cursor answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("UPDATE_PENDING_MAIL", "PLAYER_GUILD_UPDATE", "SPELL_UPDATE_COOLDOWN", "CURSOR_CHANGED")
+        ctx.character({ mail = { { sender = "Auctioneer", subject = "Auction won", money = 500, items = { 2589 } } },
+            guild = { name = "The Few", rank = "Officer", rankIndex = 2, ranks = { "Master", "Co", "Officer" }, members = { { name = "Ann", class = "MAGE", online = true, level = 60 }, { name = "Bo", class = "ROGUE" } },
+                bank = { tabs = { { name = "Tab1", slots = { [3] = { id = 2589, count = 20 } } } }, money = 9000 } },
+            currencies = { list = { { name = "Honor", header = true }, { id = 1901, name = "Honor Points", count = 40, max = 4000 } } },
+            cooldowns = { spells = { [133] = { start = 90, duration = 10 } }, items = { [6948] = { start = 100, duration = 30 } } }, cursor = { type = "item", id = 2589 } })
+        return J(HasNewMail(), J(GetInboxNumItems()), J(GetInboxHeaderInfo(1)), J(GetInboxItem(1, 1)), IsInGuild(), J(GetGuildInfo("player")), J(GetNumGuildMembers()), J(GetGuildRosterInfo(1)),
+            GuildControlGetNumRanks(), GetNumGuildBankTabs(), J(GetGuildBankItemInfo(1, 3)), GetGuildBankMoney(), GetCurrencyListSize(), J(GetCurrencyListInfo(2)),
+            J(GetSpellCooldown(133)), J(C_Container.GetItemCooldown(6948)), J(GetSpellCooldown(1)), C_Spell.GetSpellCooldown(133).duration, J(GetCursorInfo()), table.concat(got, ","))
+    end, ERA), "returned [true|1|1|nil|nil|Auctioneer|Auction won|500|0|30|1|false|false|true|true|false|Item 2589|2589|134400|1|1|true|true|The Few|Officer|2|2|1|1|Ann|Member|1|60|Mage||||true|0|MAGE|0|0|false|false|0|nil|3|1|134400|20|false|false|1|9000|2|Honor Points|false|false|false|false|40|134400|4000|90|10|1|1|100|30|1|0|0|1|1|10|item|2589||cffffffff|Hitem:2589:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Item 2589]|h|r|UPDATE_PENDING_MAIL,PLAYER_GUILD_UPDATE|player,SPELL_UPDATE_COOLDOWN,CURSOR_CHANGED]")
+end)
+
+test("level 9 character: the state stays across ctx.reload, ctx.character() reads it and reset clears it, and the state option sets it up", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ money = 77, target = { name = "Thug" } })
+        ctx.reload()
+        local after = J(GetMoney(), UnitName("target"))
+        local copyOf = ctx.character()
+        ctx.character({ reset = true })
+        return J(after, copyOf.money, GetMoney(), UnitExists("target"))
+    end, ERA), "returned [77|Thug|nil|77|0|false]")
+    T.eq(ok(9, function() return J(GetMoney(), UnitName("target"), IsInGroup()) end, ERA, { state = { money = 9, target = { name = "Boar" } } }), "returned [9|Boar|false]")
+end)
+
+test("level 9 character: Forever answers the same state through its own functions", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ bags = { [0] = { slots = { [1] = { id = 2589, count = 3 } } } }, auras = { player = { { name = "Fortitude", spellId = 21562 } } },
+            quests = { { id = 1, title = "A", objectives = {} } }, spellbook = { tabs = { { name = "General", spells = { 78 } } } }, group = { type = "party", members = { { name = "Anna" } } } })
+        local b = C_Container.GetContainerItemInfo(0, 1)
+        return J(b.stackCount, C_UnitAuras.GetAuraDataByIndex("player", 1).name, C_QuestLog.GetNumQuestLogEntries(), C_QuestLog.GetInfo(1).questID,
+            C_SpellBook.GetNumSpellBookSkillLines(), C_SpellBook.GetSpellBookItemInfo(1, 0).spellID, C_SpellBook.IsSpellKnown(78), IsInGroup(), UnitName("party1"))
+    end, FOREVER), "returned [3|Fortitude|1|1|1|78|true|true|Anna|nil]")
+end)
+
+test("level 9 character: loot, a trainer, inspect, movement, the platform and LearnTalent answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("LOOT_OPENED", "CHARACTER_POINTS_CHANGED")
+        local idle = J(GetNumLootItems(), IsTradeskillTrainer(), IsFalling(), IsWindowsClient(), IsMacClient(), IsPlayerAtEffectiveMaxLevel())
+        ctx.character({ loot = { 2589, { id = 2592, count = 3, quality = 2 }, { money = 150 } }, merchant = { tradeskillTrainer = true },
+            player = { falling = true, platform = "mac", level = 60 }, talents = { tabs = { { name = "Arms", talents = { { name = "Deflection", rank = 0, maxRank = 2 } } } }, unspent = 1 } })
+        LearnTalent(1, 1); LearnTalent(1, 1)
+        NotifyInspect("target")
+        return idle .. "#" .. J(GetNumLootItems(), LootSlotHasItem(1), LootSlotHasItem(3), J(GetLootSlotInfo(2)), IsTradeskillTrainer(), IsFalling(), IsWindowsClient(), IsMacClient(),
+            IsPlayerAtEffectiveMaxLevel(), select(5, GetTalentInfo(1, 1)), GetUnspentTalentPoints(), ctx.character().inspecting, table.concat(got, ","))
+    end, ERA), "returned [0|false|false|true|false|true#3|true|false|134400|Item 2592|3|2|false|true|true|false|true|true|1|0|target|CHARACTER_POINTS_CHANGED|0,LOOT_OPENED|false,CHARACTER_POINTS_CHANGED|-1]")
+end)
+
+test("level 8 character: level 8 keeps its idle answers (a unit that is not there still answers the player's name, the lists answer nothing)", function()
+    T.eq(ok(8, function()
+        return J(UnitName("target"), select("#", GetInventoryItemLink("player", 1)), GetNumGroupMembers(), select("#", C_Container.GetContainerNumSlots(0)), GetMoney(), UnitHealth("target"))
+    end, ERA), "returned [Tester|0|0|0|nil|0]")
+end)
+
+-- === end of feat/l9-charstate ===
+
+-- === feat/bar-capi: item database, event list, game rules, specialization, registries, strings ===
+local function withState(level, fn, toc, spec)
+    local st
+    local r = Runner.run(spec and (function() local s = { toc = toc or ERA, level = level, steps = { { hook = "t" } } }; for k, v in pairs(spec) do s[k] = v end; return s end)()
+        or { toc = toc or ERA, level = level, steps = { { hook = "t" } } }, { loaded = function(_, s) st = s end, hooks = { t = function(ctx) return fn(ctx, st) end } })
+    local s = r.steps[#r.steps]
+    T.ok(s and s.ok, tostring(s and s.detail))
+    return s.detail, r
+end
+
+test("bar-capi: a recorded item answers as recorded, a call without the data asks for it (level 8 keeps nothing)", function()
+    local function f(ctx)
+        local got = watch("GET_ITEM_INFO_RECEIVED")
+        local name, link, quality = C_Item.GetItemInfo(12640)
+        local id, itemType, subType, loc, icon, classID, subClassID = C_Item.GetItemInfoInstant(12640)
+        local before = select("#", C_Item.GetItemInfo(424242))
+        ctx.advance(0)
+        return J(name, quality, id, itemType, subType, loc, icon, classID, subClassID, before, C_Item.GetItemInfo(424242), table.concat(got, ","))
+    end
+    T.eq(ok(9, f), "returned [Lionheart Helm|4|12640|Armor|Plate|INVTYPE_HEAD|133138|4|4|0|Item 424242|GET_ITEM_INFO_RECEIVED|424242|true]")
+    T.eq(ok(8, function() return J(C_Item.GetItemInfo(12640)) end), "returned []")
+end)
+
+test("bar-capi: items a recordings folder holds answer equippable, ranged, consumable and by name", function()
+    local spec = { recordings = "tests/fixtures/Level9/rec" }
+    T.eq(ok(9, function()
+        return J(C_Item.IsEquippableItem(90001), C_Item.IsEquippableItem(90003), C_Item.ItemHasRange(90002), C_Item.ItemHasRange(90001),
+            C_Item.IsConsumableItem(90003), C_Item.IsConsumableItem(90001), C_Item.DoesItemExistByID(90001), C_Item.DoesItemExistByID(5),
+            C_Item.GetItemIDForItemInfo("Test Bow"), C_Item.GetItemIDForItemInfo("item:90003"), C_Item.GetItemIDForItemInfo("|cff|Hitem:90001::::|h[x]|h|r"),
+            C_Item.GetDetailedItemLevelInfo(90001), (C_Item.GetItemInfo("Test Blade")), select(7, C_Item.GetItemInfoInstant(90001)))
+    end, ERA, spec), "returned [true|false|true|false|true|false|true|false|90002|90003|90001|40|Test Blade|8]")
+end)
+
+test("bar-capi: IsEquippedItem answers from the worn items of the character state", function()
+    T.eq(ok(9, function(ctx)
+        local before = C_Item.IsEquippedItem(12640)
+        ctx.character({ equipment = { [1] = 12640 } })
+        local after, other = C_Item.IsEquippedItem(12640), C_Item.IsEquippedItem(12784)
+        ctx.character({ equipment = false })
+        return J(before, after, other, C_Item.IsEquippedItem(12640))
+    end), "returned [false|true|false|false]")
+end)
+
+test("bar-capi: IsEventValid reads the client's event list and the report names it", function()
+    T.eq(ok(9, function() return J(C_EventUtils.IsEventValid("BAG_UPDATE"), C_EventUtils.IsEventValid("NOT_AN_EVENT"), C_EventUtils.IsEventValid(5)) end),
+        "returned [true|false|false]")
+    T.eq(withState(9, function(_, st) return st.installedFrom["C_EventUtils.IsEventValid"] end), "returned [events-list]")
+end)
+
+test("bar-capi: game rules keep what the test sets, by number or by name, and hardcore reads its rule", function()
+    T.eq(withState(9, function(ctx, st)
+        local rule = Enum.GameRule.NoDebuffLimit
+        local before = J(C_GameRules.IsGameRuleActive(rule), C_GameRules.IsHardcoreActive(), C_GameRules.GetGameRuleAsFloat(rule))
+        st.capi.set({ gameRules = { [rule] = true, [Enum.GameRule.HardcoreRuleset] = true, [Enum.GameRule.MicrobarScale] = 0.5 } })
+        return before .. "#" .. J(C_GameRules.IsGameRuleActive(rule), C_GameRules.IsGameRuleActive("NoDebuffLimit"), C_GameRules.IsHardcoreActive(),
+            C_GameRules.GetGameRuleAsFloat(Enum.GameRule.MicrobarScale), C_GameRules.IsGameRuleActive(Enum.GameRule.MacrosDisabled))
+    end, FOREVER), "returned [false|false|0#true|true|true|0.5|false]")
+end)
+
+test("bar-capi: the specialization is the talent tree with the most points, the group comes from the state", function()
+    T.eq(withState(9, function(ctx, st)
+        local idle = J(C_SpecializationInfo.GetSpecialization(), C_SpecializationInfo.GetSpecializationInfo(1))
+        ctx.character({ talents = { tabs = { { name = "Arms", icon = 111, talents = { { name = "a", rank = 3, maxRank = 5 } } },
+            { name = "Fury", icon = 222, talents = { { name = "b", rank = 3, maxRank = 5 } } } } } })
+        local tie = C_SpecializationInfo.GetSpecialization() -- equal points: the first tree
+        ctx.character({ talents = { tabs = { { name = "Arms", icon = 111, talents = { { name = "a", rank = 1, maxRank = 5 } } },
+            { name = "Fury", icon = 222, talents = { { name = "b", rank = 3, maxRank = 5 } } } } } })
+        local spec = C_SpecializationInfo.GetSpecialization()
+        local id, name, _, icon = C_SpecializationInfo.GetSpecializationInfo(spec)
+        local group = J(C_SpecializationInfo.GetActiveSpecGroup(), GetNumSpecGroups())
+        local events = st.capi.set({ specGroup = 2, numSpecGroups = 2 })
+        return idle .. "#" .. J(tie, spec, id, name, icon, group, C_SpecializationInfo.GetActiveSpecGroup(), GetNumSpecGroups(), events[1][1],
+            C_SpecializationInfo.GetNumSpecializationsForClassID(1), C_SpecializationInfo.GetNumSpecializationsForClassID(11))
+    end, FOREVER), "returned [nil|nil#1|2|2|Fury|222|1|1|2|2|ACTIVE_TALENT_GROUP_CHANGED|3|4]")
+end)
+
+test("bar-capi: aura sounds and private aura anchors keep what is added and answer ids", function()
+    T.eq(withState(9, function(ctx, st)
+        local a = C_UnitAuras.AddAuraSound({ unit = "player" }, { soundKitID = 1, throttleSeconds = 2 })
+        local b = C_UnitAuras.AddAuraSound({ unit = "player" }, { soundKitID = 2 })
+        local bad = C_UnitAuras.AddAuraSound({ unit = "player" }, { soundKitID = 3, throttleSeconds = 6 })
+        local p1 = C_UnitAuras.AddPrivateAuraAnchor({ unitToken = "player", auraIndex = 1, parent = CreateFrame("Frame") })
+        local p2 = C_UnitAuras.AddPrivateAuraAnchor({ unitToken = "player" })
+        C_UnitAuras.RemoveAuraSound(a); C_UnitAuras.RemovePrivateAuraAnchor(p1)
+        local s = st.capi.get()
+        return J(a, b, bad, p1, p2, s.auraSounds[a], s.auraSounds[b] and s.auraSounds[b].sound.soundKitID, s.anchors[p1])
+    end, FOREVER), "returned [1|2|nil|1|nil|nil|2|nil]")
+end)
+
+test("bar-capi: encounter timeline script events keep their state on the game's clock", function()
+    T.eq(withState(9, function(ctx)
+        local T = C_EncounterTimeline
+        local none = J(T.HasAnyEvents(), T.HasActiveEvents(), #T.GetEventList())
+        local id = T.AddScriptEvent({ spellID = 1, iconFileID = 2, duration = 5 })
+        local id2 = T.AddScriptEvent({ spellID = 3, iconFileID = 4, duration = 1, paused = true })
+        local live = J(id, id2, T.HasActiveEvents(), T.GetEventState(id), T.GetEventState(id2), T.GetEventInfo(id).spellID, #T.GetEventList())
+        ctx.advance(2)
+        local mid = J(T.GetEventTimeElapsed(id), T.GetEventTimeRemaining(id))
+        ctx.advance(4) -- past the 5 seconds of the event: it has finished by itself
+        mid = mid .. "|" .. J(T.GetEventState(id), T.HasActiveEvents(), T.GetEventTimeRemaining(id))
+        T.FinishScriptEvent(id2); T.CancelScriptEvent(id)
+        local after = J(#T.GetEventList(), T.GetEventState(id), T.GetEventState(id2), T.HasActiveEvents())
+        T.CancelAllScriptEvents()
+        local out = J(T.AddEditModeEvents(), #T.GetEventList())
+        T.CancelEditModeEvents()
+        local ok2 = pcall(T.AddScriptEvent, { spellID = 1 })
+        return J(none, live, mid, after, out, #T.GetEventList(), ok2)
+    end, FOREVER), "returned [false|false|0|1|2|true|0|1|1|2|2|3|2|false|0|1|nil|2|false|30|3|0|false]")
+end)
+
+test("bar-capi: gossip, friends and the flags answer from the state the test sets", function()
+    T.eq(withState(9, function(ctx, st)
+        local idle = J(C_GossipInfo.GetNumActiveQuests(), #C_GossipInfo.GetOptions(), C_FriendList.GetNumFriends(), C_FriendList.IsFriend("Player-1"), C_PvP.IsWarModeDesired(),
+            C_PetBattles.IsInBattle(), C_ChallengeMode.IsChallengeModeActive())
+        local ev = st.capi.set({ gossip = { options = { { gossipOptionID = 7, name = "Train" } }, activeQuests = { { questID = 1 } },
+            availableQuests = { { questID = 2 }, { questID = 3 } } }, friends = { { guid = "Player-1", name = "Ann" } }, warMode = true, petBattle = true, challengeMode = true })
+        C_GossipInfo.SelectOption(7, "x", true); C_GossipInfo.SelectAvailableQuest(3)
+        local list = C_GossipInfo.GetOptions(); list[1].name = "changed"
+        return idle .. "#" .. J(C_GossipInfo.GetNumActiveQuests(), C_GossipInfo.GetNumAvailableQuests(), C_GossipInfo.GetOptions()[1].name, C_FriendList.GetNumFriends(),
+            C_FriendList.IsFriend("Player-1"), C_FriendList.IsFriend("Player-2"), C_PvP.IsWarModeDesired(), C_PetBattles.IsInBattle(), C_ChallengeMode.IsChallengeModeActive(),
+            ctx.character().gossip.selected.id, ctx.character().gossip.selected.available, #ev)
+    end, FOREVER), "returned [0|0|0|false|false|false|false#1|2|Train|1|true|false|true|true|true|7|3|5]")
+end)
+
+test("bar-capi: st.capi.set rejects an unknown area and changes nothing", function()
+    T.eq(withState(9, function(ctx, st)
+        local ok1, err = pcall(st.capi.set, { warMode = true, nope = 1 })
+        return J(ok1, tostring(err):match("unknown area nope") ~= nil, C_PvP.IsWarModeDesired())
+    end, FOREVER), "returned [false|true|false]")
+end)
+
+test("bar-capi: seasons, strings, coin text, school names and spell links compute from census data", function()
+    T.eq(withState(9, function(ctx, st)
+        local f = C_StringUtil.CreateSecondsFormatter()
+        f:SetDesiredUnitCount(1)
+        local f2 = C_StringUtil.CreateSecondsFormatter()
+        return J(C_Seasons.HasActiveSeason(), C_StringUtil.TruncateWhenZero(0.9), C_StringUtil.TruncateWhenZero(12.9), C_StringUtil.WrapString("", "<", ">"),
+            C_StringUtil.WrapString("a", "<", ">"), C_StringUtil.WrapString("a"), f2:Format(93), f2:Format(3700), f:Format(3700), f2:Format(0), f:GetDesiredUnitCount(),
+            C_Spell.GetSchoolString(2), C_Spell.GetSchoolString(3), C_Spell.GetSchoolString(64),
+            (C_CurrencyInfo.GetCoinTextureString(5):gsub("|T.-|t", "T")), (C_CurrencyInfo.GetCoinTextureString(10203):gsub("|T.-|t", "T")), (C_CurrencyInfo.GetCoinTextureString(0):gsub("|T.-|t", "T")))
+    end, ERA), "returned [false||12||<a>|a|1m 33s|1h 1m|1h|0s|1|Holy|nil|Arcane|5T|1T 2T 3T|0T]")
+end)
+
+test("bar-capi: spell links and identifiers come from the harvested spells", function()
+    T.eq(ok(9, function()
+        return J(C_Spell.GetSpellLink(1), C_Spell.GetSpellLink("Charge"), C_Spell.GetSpellIDForSpellIdentifier("Blizzard"), C_Spell.GetSpellIDForSpellIdentifier(10),
+            C_Spell.GetSpellIDForSpellIdentifier("|cff71d5ff|Hspell:100:0|h[Charge]|h|r"), C_Spell.GetSpellIDForSpellIdentifier("No Such Spell"),
+            C_Spell.IsSpellDataCached(100), C_Spell.IsSpellDataCached(99999999), (C_Spell.GetSpellLink(99999999)))
+    end, ERA), "returned [|cff71d5ff|Hspell:1:0|h[Word of Recall (OLD)]|h|r||cff71d5ff|Hspell:100:0|h[Charge]|h|r|10|10|100|nil|true|false|nil]")
+end)
+
+-- === end of feat/bar-capi ===
+
+-- === feat/bar-capi (state): ctx.state and the C_* functions that keep a list, a flag or the character's slots ===
+test("bar-capi state: ctx.state needs level 9, rejects a bad area, returns the state and survives ctx.reload", function()
+    local d8, s8 = at(8, function(ctx) ctx.state({ warMode = true }) end, FOREVER)
+    T.ok(not s8.ok and tostring(s8.detail):find("needs offline level 9"), tostring(s8.detail))
+    T.eq(ok(9, function(ctx)
+        local bad = select(2, pcall(ctx.state, { nope = 1 }))
+        local badType = select(2, pcall(ctx.state, 5))
+        ctx.state({ warMode = true, flags = { houseEditor = true } })
+        ctx.reload()
+        return J(tostring(bad):match("unknown area nope") ~= nil, tostring(badType):match("a table") ~= nil, C_PvP.IsWarModeDesired(), C_HouseEditor.IsHouseEditorActive(), ctx.state().warMode)
+    end, FOREVER), "returned [true|true|true|true|true]")
+end)
+
+test("bar-capi state: ctx.state fires the events of an area at the addon's frames", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("MOUNT_JOURNAL_USABILITY_CHANGED", "NEW_MOUNT_ADDED", "FRIENDLIST_UPDATE")
+        ctx.state({ mounts = { { mountID = 1, name = "Horse", spellID = 458 } }, friends = { { guid = "Player-1" } } })
+        return table.concat(got, ",")
+    end, FOREVER), "returned [FRIENDLIST_UPDATE,NEW_MOUNT_ADDED]")
+end)
+
+test("bar-capi state: picking up and using a bag item locks it, fills the cursor and records the use; the events come next frame", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("ITEM_LOCK_CHANGED", "CURSOR_CHANGED")
+        ctx.character({ bags = { [0] = { slots = { [1] = { id = 2589, count = 3, bound = true } } } } })
+        local loc = { GetBagAndSlot = function() return 0, 1 end, IsBagAndSlot = function() return true end }
+        local empty = { GetBagAndSlot = function() return 0, 2 end, IsBagAndSlot = function() return true end }
+        local before = J(C_Item.DoesItemExist(loc), C_Item.DoesItemExist(empty), C_Item.IsLocked(loc), C_Item.IsBound(loc), C_Item.IsCurrentItem(2589), #got)
+        C_Container.PickupContainerItem(0, 1)
+        local mid = J(C_Item.IsLocked(loc), C_Item.IsCurrentItem(2589), ctx.character().cursor.id, #got)
+        ctx.advance(0)
+        C_Container.UseContainerItem(0, 1)
+        C_Container.PickupContainerItem(0, 2) -- an empty slot changes nothing
+        return before .. "#" .. mid .. "#" .. J(table.concat(got, ","), #ctx.state().used, ctx.state().used[1].id, C_Container.ContainerIDToInventoryID(1), C_Container.ContainerIDToInventoryID(4))
+    end), "returned [true|false|false|true|false|0#true|true|2589|0#ITEM_LOCK_CHANGED|0|1,CURSOR_CHANGED|false|1|1|1|2589|20|23]")
+end)
+
+test("bar-capi state: C_Item.PickupItem fills the cursor, GetItemGem reads the link and the item data", function()
+    T.eq(ok(9, function(ctx)
+        C_Item.PickupItem(12640)
+        local link = "|cffa335ee|Hitem:12784:0:12640:0:0:0:0:0:60|h[x]|h|r"
+        return J(C_Item.IsCurrentItem(12640), C_Item.IsCurrentItem(12784), (C_Item.GetItemGem(link, 1)), C_Item.GetItemGem(link, 2))
+    end), "returned [true|false|Lionheart Helm|nil]")
+end)
+
+test("bar-capi state: the action bar functions answer from the slots of the character", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(C_ActionBar.HasAction(1), C_ActionBar.GetActionTexture(1), C_ActionBar.GetActionCooldown(1), C_ActionBar.GetActionCharges(1), (C_ActionBar.IsActionInRange(1)))
+        ctx.character({ bags = { [0] = { slots = { [1] = { id = 118, count = 12 } } } }, actionbars = { [1] = { type = "spell", id = 78, charges = 2, maxCharges = 3, inRange = false, assisted = true },
+            [2] = { type = "item", id = 118 }, [3] = { type = "macro", id = 1, lossOfControl = { startTime = 5, duration = 3, displayText = "Stun", displayType = 2 } } } })
+        local range1 = C_ActionBar.IsActionInRange(1)
+        C_ActionBar.EnableActionRangeCheck(1, true)
+        local ch = C_ActionBar.GetActionCharges(1)
+        local cd = C_ActionBar.GetActionCooldown(2)
+        local loc = C_ActionBar.GetActionLossOfControlCooldownInfo(3)
+        local out = J(C_ActionBar.HasAction(1), C_ActionBar.HasAction(9), range1, C_ActionBar.IsActionInRange(1), ch.currentCharges, ch.maxCharges, cd.duration, cd.isEnabled,
+            C_ActionBar.IsAssistedCombatAction(1), C_ActionBar.IsAssistedCombatAction(2), C_ActionBar.GetActionDisplayCount(2, 9, "*"), C_ActionBar.GetActionDisplayCount(2, 99, "*"),
+            C_ActionBar.GetActionDisplayCount(1, 9, "*"), loc.displayText, loc.duration, C_ActionBar.GetActionLossOfControlCooldownInfo(9))
+        C_ActionBar.EnableActionRangeCheck(1, false)
+        return idle .. "#" .. out .. "#" .. tostring((C_ActionBar.IsActionInRange(1)))
+    end), "returned [false|nil|nil|nil|nil#true|false|nil|false|2|3|0|true|true|false|*|12||Stun|3#nil]")
+end)
+
+test("bar-capi state: the quest log answers watch, selection, failure and abandon from the quest model", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("QUEST_WATCH_LIST_CHANGED", "QUEST_REMOVED")
+        local function q(name, ...) local f = C_QuestLog[name]; if f then return f(...) end end -- GetQuestInfo is Era's, IsFailed Forever's
+        ctx.character({ quests = { { id = 11, title = "Wolves", objectives = {}, failed = true, pushable = true, waypointText = "Go east" }, { id = 12, title = "Bears", objectives = {} } } })
+        local a = J(q("GetQuestInfo", 11), q("GetQuestInfo", 99), q("IsFailed", 11), q("IsFailed", 12), C_QuestLog.IsPushableQuest(11), C_QuestLog.IsPushableQuest(12),
+            C_QuestLog.GetNextWaypointText(11), C_QuestLog.GetSelectedQuest(), C_QuestLog.GetQuestWatchType(12))
+        local w = J(C_QuestLog.AddQuestWatch(12), C_QuestLog.AddQuestWatch(12), C_QuestLog.AddQuestWatch(99), C_QuestLog.GetQuestWatchType(12) ~= nil)
+        C_QuestLog.RemoveQuestWatch(12)
+        C_QuestLog.SetSelectedQuest(11)
+        local sel = C_QuestLog.GetSelectedQuest()
+        local before = ctx.character().quests and #ctx.character().quests
+        C_QuestLog.AbandonQuest()
+        local left = #ctx.character().quests
+        ctx.advance(0)
+        return a .. "#" .. w .. "#" .. J(before, left, sel, C_QuestLog.GetSelectedQuest(), q("GetQuestInfo", 11), q("GetQuestInfo", 12), q("GetMaxNumQuestsCanAccept") == MAX_QUESTLOG_QUESTS, table.concat(got, ","))
+    end, FOREVER), "returned [nil|nil|true|false|true|false|Go east|0#true|true|false|true#2|1|11|0|nil|nil|true|QUEST_WATCH_LIST_CHANGED|12|true,QUEST_WATCH_LIST_CHANGED|12|false,QUEST_REMOVED|11|false]")
+end)
+
+test("bar-capi state: Era's C_QuestLog.GetQuestInfo answers the title of a quest id, the maximum comes from the census", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ quests = { { id = 11, title = "Wolves", objectives = {} } } })
+        return J(C_QuestLog.GetQuestInfo(11), (C_QuestLog.GetQuestInfo(12)), C_QuestLog.GetMaxNumQuestsCanAccept() == MAX_QUESTLOG_QUESTS)
+    end, ERA), "returned [Wolves|nil|true]")
+end)
+
+test("bar-capi state: equipment sets are a store that compares its items with the worn ones and the bags", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("EQUIPMENT_SETS_CHANGED", "EQUIPMENT_SWAP_FINISHED")
+        ctx.character({ equipment = { [1] = 12640, [16] = 19019 } })
+        C_EquipmentSet.CreateEquipmentSet("Tank", 132345)
+        local id = C_EquipmentSet.GetEquipmentSetID("Tank")
+        local full = J(C_EquipmentSet.GetEquipmentSetInfo(id))
+        ctx.character({ equipment = { [1] = 12640 }, bags = { [0] = { slots = { [1] = 19019 } } } })
+        local part = J(C_EquipmentSet.GetEquipmentSetInfo(id))
+        ctx.character({ equipment = false, bags = false })
+        local lost = J(C_EquipmentSet.GetEquipmentSetInfo(id))
+        C_EquipmentSet.CreateEquipmentSet("Spare")
+        local emptyEquipped = select(4, C_EquipmentSet.GetEquipmentSetInfo(C_EquipmentSet.GetEquipmentSetID("Spare"))) -- a set of nothing is never equipped
+        local ids = C_EquipmentSet.GetEquipmentSetIDs()
+        local used = C_EquipmentSet.UseEquipmentSet(id)
+        C_EquipmentSet.PickupEquipmentSet(id)
+        local cursor = ctx.character().cursor.type
+        C_EquipmentSet.DeleteEquipmentSet(id)
+        ctx.advance(0)
+        return J(full, part, lost) .. "#" .. J(emptyEquipped, #ids, ids[2], used, C_EquipmentSet.UseEquipmentSet(99), cursor, #C_EquipmentSet.GetEquipmentSetIDs(), C_EquipmentSet.GetEquipmentSetID("Tank"),
+            C_EquipmentSet.GetItemIDs(ids[2])[1], (C_EquipmentSet.GetEquipmentSetInfo(99)), table.concat(got, ","))
+    end, FOREVER), "returned [Tank|132345|0|true|2|2|0|0|0|Tank|132345|0|false|2|1|1|0|0|Tank|132345|0|false|2|0|0|2|0#false|2|1|true|false|equipmentset|1|nil|nil|nil|EQUIPMENT_SETS_CHANGED,EQUIPMENT_SETS_CHANGED,EQUIPMENT_SWAP_FINISHED|true|0,EQUIPMENT_SETS_CHANGED]")
+end)
+
+test("bar-capi state: a mount list the test fills answers the journal, and summoning marks one mount active", function()
+    T.eq(ok(9, function(ctx)
+        ctx.state({ mounts = { { mountID = 7, name = "Brown Horse", spellID = 458, icon = 132261, isFavorite = true }, { mountID = 8, name = "Wolf", spellID = 459, isCollected = false } } })
+        local n, ids = C_MountJournal.GetNumMounts(), C_MountJournal.GetMountIDs()
+        local a = J(C_MountJournal.GetMountInfoByID(7))
+        C_MountJournal.SummonByID(8) -- not collected: nothing happens
+        local none = select(4, C_MountJournal.GetMountInfoByID(7))
+        C_MountJournal.SummonByID(7)
+        local on = select(4, C_MountJournal.GetMountInfoByID(7))
+        C_MountJournal.SummonByID(7)
+        return J(n, #ids, ids[2], a, none, on, select(4, C_MountJournal.GetMountInfoByID(7)), (C_MountJournal.GetMountInfoByID(99)), (select(5, C_MountJournal.GetMountInfoByID(8))))
+    end, FOREVER), "returned [2|2|8|Brown Horse|458|132261|false|true|0|true|false|nil|false|true|7|false|false|true|false|nil|false]")
+end)
+
+test("bar-capi state: loss of control, loot history, engraving, keystone, azerite and the scenario read their lists", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(C_LossOfControl.GetActiveLossOfControlDataCount(), C_LossOfControl.GetActiveLossOfControlData(1), C_LootHistory.GetNumItems(), C_LootHistory.GetItem(1),
+            C_Engraving.GetRuneForEquipmentSlot(5), C_MythicPlus.GetOwnedKeystoneLevel(), C_MythicPlus.GetOwnedKeystoneChallengeMapID(), C_AzeriteItem.FindActiveAzeriteItem(),
+            C_AzeriteItem.IsAzeriteItemAtMaxLevel(), C_Scenario.GetStepInfo(), C_ScenarioInfo.GetCriteriaInfo(1))
+        ctx.state({ lossOfControl = { { locType = "STUN", displayText = "Stunned", duration = 4 } },
+            lootHistory = { { rollID = 5, itemLink = "[Sword]", players = { { name = "Ann", class = "MAGE", rollType = 1, roll = 90, isWinner = true }, { name = "Me", isMe = true } }, winnerIdx = 1, isDone = true } },
+            engravings = { enabled = true, [5] = { name = "Rune", equipmentSlot = 5 } }, keystone = { mapID = 375, level = 12 },
+            azerite = { level = 50, xp = 10, totalLevelXP = 100 },
+            scenario = { name = "Brawl", currentStage = 2, numStages = 3, criteria = { { description = "Kill", completed = false, quantity = 1, totalQuantity = 5 } } } })
+        local loc, loot = C_LossOfControl.GetActiveLossOfControlData(1), J(C_LootHistory.GetItem(1))
+        return idle .. "#" .. J(C_LossOfControl.GetActiveLossOfControlDataCount(), loc.locType, C_LootHistory.GetNumItems(), loot, J(C_LootHistory.GetPlayerInfo(1, 1)), J(C_LootHistory.GetPlayerInfo(1, 2)),
+            C_Engraving.IsEngravingEnabled(), C_Engraving.GetRuneForEquipmentSlot(5).name, C_MythicPlus.GetOwnedKeystoneLevel(), C_MythicPlus.GetOwnedKeystoneChallengeMapID(),
+            type(C_AzeriteItem.FindActiveAzeriteItem()), C_AzeriteItem.IsAzeriteItemAtMaxLevel(), J(C_AzeriteItem.GetAzeriteItemXPInfo()), C_AzeriteItem.GetPowerLevel(), C_AzeriteItem.IsAzeriteItemEnabled(),
+            J(C_Scenario.GetStepInfo()), C_ScenarioInfo.GetCriteriaInfo(1).totalQuantity, C_ScenarioInfo.GetCriteriaInfo(2))
+    end, ERA), "returned [0|nil|0|nil|nil|0|0|nil|false|nil|nil#1|STUN|1|5|[Sword]|2|true|1|false|Ann|MAGE|1|90|true|false|Me|nil|nil|nil|false|true|true|Rune|12|375|table|true|10|100|50|true|Brawl|2|3|0|false|false|false|0|0|5|nil]")
+end)
+
+test("bar-capi state: the keystone is slotted into the challenge mode frame, maps and affixes answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("CHALLENGE_MODE_KEYSTONE_SLOTTED")
+        local idle = J(C_ChallengeMode.IsChallengeModeActive(), (C_ChallengeMode.GetActiveChallengeMapID()), C_ChallengeMode.HasSlottedKeystone(), C_ChallengeMode.GetOverallDungeonScore(), #C_ChallengeMode.GetMapTable(), (C_ChallengeMode.GetMapUIInfo(1)))
+        ctx.state({ keystone = { mapID = 375, level = 12, affixes = { 9 } }, challenge = { maps = { [375] = { name = "Mists", timeLimit = 1800, texture = 5, backgroundTexture = 6 }, [376] = { name = "Wake" } },
+            affixes = { [9] = { name = "Tyrannical", description = "More", fileDataID = 77 } }, score = 1234 } })
+        C_ChallengeMode.SlotKeystone()
+        ctx.advance(0)
+        local mid = J(C_ChallengeMode.HasSlottedKeystone(), C_ChallengeMode.GetOverallDungeonScore(), #C_ChallengeMode.GetMapTable(), J(C_ChallengeMode.GetMapUIInfo(375)), J(C_ChallengeMode.GetAffixInfo(9)),
+            (C_ChallengeMode.GetSlottedKeystoneInfo()), #select(2, C_ChallengeMode.GetSlottedKeystoneInfo()), select(3, C_ChallengeMode.GetSlottedKeystoneInfo()), table.concat(got, ","), C_ChallengeMode.IsChallengeModeActive())
+        ctx.state({ challenge = { active = { mapID = 375, level = 12, affixes = { 9 }, wasEnergized = true } } })
+        local level, affixes, energized = C_ChallengeMode.GetActiveKeystoneInfo()
+        return idle .. "#" .. mid .. "#" .. J(C_ChallengeMode.IsChallengeModeActive(), C_ChallengeMode.GetActiveChallengeMapID(), level, affixes[1], energized, C_ChallengeMode.HasSlottedKeystone())
+    end, FOREVER), "returned [false|nil|false|0|0|nil#true|1234|2|Mists|375|1800|5|6|0|Tyrannical|More|77|375|1|12|CHALLENGE_MODE_KEYSTONE_SLOTTED|375|false#true|375|12|9|true|false]")
+end)
+
+test("bar-capi state: Battle.net friends answer by index, id and guid, and a whisper needs a friend", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J((C_BattleNet.GetFriendAccountInfo(1)), C_BattleNet.GetFriendNumGameAccounts(1), C_BattleNet.SendWhisper(1, "hi"))
+        ctx.state({ bnet = { friends = { { account = { bnetAccountID = 5, accountName = "Ann#1", battleTag = "Ann#1" },
+            gameAccounts = { { gameAccountID = 50, characterName = "Annchar", playerGuid = "Player-1" }, { gameAccountID = 51, characterName = "Alt", playerGuid = "Player-2" } } } } },
+            friends = { { guid = "Player-9", name = "Bob", connected = true }, { guid = "Player-8", name = "Cy" } } })
+        local a = C_BattleNet.GetFriendAccountInfo(1)
+        a.battleTag = "changed"
+        return idle .. "#" .. J(C_BattleNet.GetFriendAccountInfo(1).battleTag, C_BattleNet.GetFriendNumGameAccounts(1), C_BattleNet.GetFriendGameAccountInfo(1, 2).characterName, C_BattleNet.GetFriendGameAccountInfo(1, 3),
+            C_BattleNet.GetAccountInfoByID(5).accountName, C_BattleNet.GetAccountInfoByID(6), C_BattleNet.GetGameAccountInfoByID(51).characterName, C_BattleNet.GetGameAccountInfoByGUID("Player-1").gameAccountID,
+            C_BattleNet.GetGameAccountInfoByGUID("x"), C_BattleNet.SendWhisper(5, "hi"), C_BattleNet.SendWhisper(6, "hi"), ctx.state().whispers[1].text,
+            C_FriendList.GetFriendInfoByIndex(1).name, C_FriendList.GetFriendInfoByIndex(1).connected, C_FriendList.GetFriendInfoByIndex(2).connected, (C_FriendList.GetFriendInfoByIndex(3)))
+    end, FOREVER), "returned [nil|0|false#Ann#1|2|Alt|nil|Ann#1|nil|Alt|50|nil|true|false|hi|Bob|true|false|nil]")
+end)
+
+test("bar-capi state: map areas, groups and waypoints read the harvested map tree and the state", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(C_Map.GetAreaInfo(14), C_Map.GetMapGroupID(1411), (C_Map.GetMapGroupMembersInfo(1)))
+        ctx.state({ areas = { [14] = "Durotar" }, mapGroups = { [1411] = 5, [1412] = 5 } })
+        local m = C_Map.GetMapGroupMembersInfo(5)
+        local can = J(C_Map.CanSetUserWaypointOnMap(1411), C_Map.CanSetUserWaypointOnMap(1414), C_Map.CanSetUserWaypointOnMap(1), C_Map.CanSetUserWaypointOnMap(947))
+        local set = J(C_Map.SetUserWaypoint({ uiMapID = 1411, position = { x = .5, y = .5 } }), C_Map.SetUserWaypoint({ uiMapID = 5 }), C_Map.GetUserWaypoint().uiMapID)
+        C_Map.ClearUserWaypoint()
+        local queued = #ctx.state().queue
+        ctx.advance(0)
+        return idle .. "#" .. J(C_Map.GetAreaInfo(14), C_Map.GetMapGroupID(1411), #m, m[1].mapID, m[1].name, m[2].mapID, can, set, C_Map.GetUserWaypoint(), queued, #ctx.state().queue)
+    end, FOREVER), "returned [nil|nil|nil#Durotar|5|2|1411|Durotar|1412|true|true|false|false|true|false|1411|nil|2|0]")
+end)
+
+test("bar-capi state: CVar bit fields read and write the bits of a CVar, the daily reset counts down on the server clock", function()
+    T.eq(ok(9, function(ctx)
+        SetCVar("closedInfoFrames", "5")
+        local a = J(C_CVar.GetCVarBitfield("closedInfoFrames", 1), C_CVar.GetCVarBitfield("closedInfoFrames", 2), C_CVar.GetCVarBitfield("closedInfoFrames", 3), C_CVar.GetCVarBitfield("noSuchCvar", 1))
+        local set = J(C_CVar.SetCVarBitfield("closedInfoFrames", 2, true), C_CVar.SetCVarBitfield("closedInfoFrames", 1, false), C_CVar.SetCVarBitfield("noSuchCvar", 1, true), GetCVar("closedInfoFrames"))
+        local r = C_DateAndTime.GetSecondsUntilDailyReset()
+        local real = GetServerTime
+        GetServerTime = function() return 15 * 3600 end
+        local atReset = C_DateAndTime.GetSecondsUntilDailyReset()
+        GetServerTime = function() return 14 * 3600 + 86400 end
+        local before = C_DateAndTime.GetSecondsUntilDailyReset()
+        ctx.state({ flags = { dailyResetHour = 4 } })
+        local custom = C_DateAndTime.GetSecondsUntilDailyReset()
+        GetServerTime = real
+        return J(a, set, r > 0 and r <= 86400, atReset, before, custom)
+    end, ERA), "returned [true|false|true|nil|true|true|false|6|true|86400|3600|50400]")
+end)
+
+test("bar-capi state: calls that change the game record it, and flags answer from ctx.state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("START_PLAYER_COUNTDOWN", "GUILD_ROSTER_UPDATE", "EDIT_MODE_LAYOUTS_UPDATED")
+        local idle = J(C_PartyInfo.DoCountdown(5), C_ChatInfo.InChatMessagingLockdown(), C_RestrictedActions.IsAddOnRestrictionActive(1), C_Secrets.ShouldUnitIdentityBeSecret("target"),
+            C_Secrets.CanCompareUnitTokens("a", "b"), C_Secrets.ShouldCooldownsBeSecret(), J(C_CooldownViewer.IsCooldownViewerAvailable()), C_InstanceEncounter.IsEncounterInProgress(),
+            C_StorePublic.IsEnabled(), C_SpellActivationOverlay.IsSpellOverlayed(5), C_IncomingSummon.HasIncomingSummon("player"), C_SpellBook.HasPetSpells(), C_PvP.GetZonePVPInfo(), C_Minimap.GetNumTrackingTypes())
+        ctx.state({ flags = { chatLockdown = true, cooldownViewer = true, encounterInProgress = true, store = true }, restrictions = { [1] = true }, secrets = { unitIdentity = true, cooldowns = true },
+            overlays = { 5 }, summons = { player = true }, petSpells = 3, zonePvP = { type = "contested", isFFA = false }, tracking = { { name = "Herbs", active = true } }, toyBox = { [100] = { name = "Ball" } } })
+        ctx.character({ group = { type = "party", members = { { name = "Ann" } } } })
+        local count = C_PartyInfo.DoCountdown(5)
+        C_GuildInfo.GuildRoster(); C_UI.Reload(); C_SettingsUtil.OpenSettingsPanel(3, "x"); C_PartyInfo.InviteUnit("Bob"); C_EditMode.SetActiveLayout(2)
+        ctx.advance(0)
+        local s = ctx.state()
+        return idle .. "#" .. J(count, C_ChatInfo.InChatMessagingLockdown(), C_RestrictedActions.IsAddOnRestrictionActive(1), C_RestrictedActions.IsAddOnRestrictionActive(2), C_Secrets.ShouldUnitIdentityBeSecret("target"),
+            C_Secrets.CanCompareUnitTokens("a", "b"), C_Secrets.ShouldCooldownsBeSecret(), J(C_CooldownViewer.IsCooldownViewerAvailable()), C_InstanceEncounter.IsEncounterInProgress(), C_StorePublic.IsEnabled(),
+            C_SpellActivationOverlay.IsSpellOverlayed(5), C_SpellActivationOverlay.IsSpellOverlayed(6), C_IncomingSummon.HasIncomingSummon("player"), J(C_SpellBook.HasPetSpells()), J(C_PvP.GetZonePVPInfo()),
+            C_Minimap.GetNumTrackingTypes(), C_Minimap.GetTrackingInfo(1).name, J(C_ToyBox.GetToyInfo(100)), s.reloadRequested, s.settingsPanel.category, s.invites[1], C_EditMode.GetLayouts().activeLayout, table.concat(got, ","))
+    end, FOREVER), "returned [false|false|false|false|true|false|false|nil|false|false|false|false|nil|nil|0#true|true|true|false|true|false|true|true||true|true|true|false|true|3|PET|contested|false|nil|1|Herbs|100|Ball|134400|false|false|1|true|3|Bob|2|START_PLAYER_COUNTDOWN|player|5|5,GUILD_ROSTER_UPDATE|false,EDIT_MODE_LAYOUTS_UPDATED]")
+end)
+
+test("bar-capi state: an aura is filtered out by its instance id against HELPFUL, HARMFUL and PLAYER", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ auras = { player = { { name = "Fort", spellId = 21562, isHelpful = true, source = "player" }, { name = "Curse", spellId = 1, harmful = true, isHarmful = true, source = "target" } } } })
+        local f, id1, id2 = C_UnitAuras.IsAuraFilteredOutByInstanceID, C_UnitAuras.GetAuraDataByIndex("player", 1).auraInstanceID, C_UnitAuras.GetAuraDataByIndex("player", 1, "HARMFUL").auraInstanceID
+        return J(f("player", id1, "HELPFUL"), f("player", id1, "HARMFUL"), f("player", id2, "HARMFUL"), f("player", id2, "HARMFUL|PLAYER"), f("player", id1, "HELPFUL|PLAYER"), f("player", 9999, "HELPFUL"))
+    end, FOREVER), "returned [false|true|false|true|false|true]")
+end)
+
+-- === end of feat/bar-capi (state) ===
+-- === feat/bar-defaults: the fake_defaults answers the coverage report counted defaulted now come from state or data ===
+-- The screen from the CVars and the screen area, the character's place from the map tree, the mouse and keyboard from the widget model, raid
+-- markers, the season and the addon list's enable state. The idle answers stay what level 8 and the idle level 9 character answered.
+do
+    local function J(...) local o = {}; for i = 1, select("#", ...) do o[i] = tostring((select(i, ...))) end; return table.concat(o, "|") end
+    local function watch(...)
+        local got = {}
+        local f = CreateFrame("Frame")
+        for _, ev in ipairs({ ... }) do f:RegisterEvent(ev) end
+        f:SetScript("OnEvent", function(_, ev, ...) got[#got + 1] = J(ev, ...) end)
+        return got
+    end
+
+    test("level 9 bar: the idle character keeps its old answers for the screen, the place, the mouse and the season", function()
+        T.eq(ok(9, function()
+            return J(GetScreenWidth(), GetScreenHeight(), GetPhysicalScreenSize(), GetZoneText(), GetRealZoneText(), GetSubZoneText(), GetMinimapZoneText(),
+                C_Map.GetBestMapForUnit("player"), UnitOnTaxi("player"), GetPlayerFacing(), UnitXP("player"), UnitXPMax("player"),
+                IsMouseButtonDown("LeftButton"), #GetMouseFoci(), GetShapeshiftForm(), C_Seasons.GetActiveSeason(), GetFramerate(), IsModifiedClick("CHATLINK"),
+                IsMetaKeyDown(), tostring(GetCurrentKeyBoardFocus()), tostring(GetRaidTargetIndex("player")), GetMaxPlayerLevel())
+        end, ERA), "returned [1920|1080|1920|Stormwind City|Stormwind City||Stormwind City|1453|false|0|0|60000|false|0|0|0|60|false|false|nil|nil|60]")
+    end)
+
+    test("level 9 bar: the screen follows the resolution CVar and the screen area, and the UI scale divides 768 into the height", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED")
+            SetCVar("gxWindowedResolution", "1280x720")
+            local a = J(GetPhysicalScreenSize()) .. "/" .. J(GetScreenWidth(), GetScreenHeight())
+            ctx.character({ screen = { width = 1024, height = 768, uiScale = 0.5, framerate = 144 } })
+            local b = J(GetPhysicalScreenSize()) .. "/" .. J(GetScreenWidth(), GetScreenHeight(), GetFramerate())
+            ctx.character({ screen = false })
+            return a .. "#" .. b .. "#" .. table.concat(got, ",") .. "#" .. J(GetScreenHeight())
+        end, ERA), "returned [1280|720/1280|720#1024|768/2048|1536|144#DISPLAY_SIZE_CHANGED,UI_SCALE_CHANGED,DISPLAY_SIZE_CHANGED,UI_SCALE_CHANGED#720]")
+    end)
+
+    test("level 9 bar: a UI scale CVar sets the screen height when the scale is in use", function()
+        T.eq(ok(9, function()
+            SetCVar("useUiScale", "1"); SetCVar("uiScale", "0.64")
+            return J(GetScreenHeight(), GetScreenWidth())
+        end, ERA), "returned [1200|2133.3333333333]")
+    end)
+
+    test("level 9 bar: the character's map names the zone, gives the position and the world position, and fires the zone events", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED")
+            ctx.character({ location = { mapID = 1411, subzone = "Razor Hill", x = 0.5, y = 0.5, facing = 1.5, taxi = true } })
+            local x, y, z, instance = UnitPosition("player")
+            local pos = C_Map.GetPlayerMapPosition(1411, "player")
+            local kal = C_Map.GetPlayerMapPosition(1414, "player")
+            local off = C_Map.GetPlayerMapPosition(1415, "player") -- another instance
+            local outside = C_Map.GetPlayerMapPosition(1412, "player") -- Mulgore: the same instance, a place the character is not in
+            return J(C_Map.GetBestMapForUnit("player"), GetZoneText(), GetRealZoneText(), GetSubZoneText(), GetMinimapZoneText(), GetPlayerFacing(), UnitOnTaxi("player"),
+                ("%.2f"):format(x), ("%.2f"):format(y), z, instance, ("%.2f"):format(pos.x), ("%.2f"):format(pos.y), ("%.3f"):format(kal.x), ("%.3f"):format(kal.y),
+                tostring(off), tostring(outside)) .. "#" .. table.concat(got, ",")
+        end, ERA), "returned [1411|Durotar|Durotar|Razor Hill|Razor Hill|1.5|true|45.83|-4606.25|0|1|0.50|0.50|0.589|0.520|nil|nil#ZONE_CHANGED_NEW_AREA,ZONE_CHANGED]")
+    end)
+
+    test("level 9 bar: a zone text in the state wins over the map's name, and an unlocated character keeps the idle place", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({ location = { zone = "Elwynn Forest", minimapZone = "Goldshire" } })
+            return J(GetZoneText(), GetRealZoneText(), GetSubZoneText(), GetMinimapZoneText(), C_Map.GetBestMapForUnit("player"), UnitPosition("player") ~= nil)
+        end, ERA), "returned [Elwynn Forest|Elwynn Forest||Goldshire|1453|true]")
+        local _, s = at(9, function(ctx) ctx.character({ location = { mapID = "Durotar" } }) end, ERA)
+        T.eq(s.ok, false)
+        T.ok(tostring(s.detail):find("location.mapID is a number", 1, true), tostring(s.detail))
+    end)
+
+    test("level 9 bar: the mouse buttons held, the frame under the pointer and the edit box with the keyboard come from the state", function()
+        T.eq(ok(9, function(ctx)
+            local low = CreateFrame("Button", nil, UIParent); low:SetSize(100, 100); low:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+            local high = CreateFrame("Button", nil, UIParent); high:SetSize(40, 40); high:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 10, 10)
+            high:SetFrameLevel(low:GetFrameLevel() + 5)
+            local plain = CreateFrame("Frame", nil, UIParent); plain:SetSize(400, 400); plain:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+            local idle = J(IsMouseButtonDown("LeftButton"), #GetMouseFoci())
+            ctx.character({ input = { buttons = { "LeftButton" }, pointer = { 20, 20 } } })
+            local over = GetMouseFoci()[1]
+            local a = J(IsMouseButtonDown("LeftButton"), IsMouseButtonDown(1), IsMouseButtonDown("RightButton"), IsMouseButtonDown(), over == high, GetCursorPosition())
+            ctx.character({ input = { pointer = { 80, 80 } } })
+            local b = J(GetMouseFoci()[1] == low, IsMouseButtonDown())
+            ctx.character({ input = { pointer = { 300, 300 } } })
+            local c = J(#GetMouseFoci())
+            high:Hide()
+            ctx.character({ input = { pointer = { 20, 20 } } })
+            local d = J(GetMouseFoci()[1] == low)
+            local eb = CreateFrame("EditBox", nil, UIParent)
+            eb:SetFocus()
+            local e = J(GetCurrentKeyBoardFocus() == eb)
+            eb:ClearFocus()
+            return idle .. "#" .. a .. "#" .. b .. "#" .. c .. "#" .. d .. "#" .. e .. "#" .. tostring(GetCurrentKeyBoardFocus())
+        end, ERA), "returned [false|0#true|true|false|true|true|20|20#true|false#0#true#true#nil]")
+    end)
+
+    test("level 9 bar: a frame in a higher strata takes the mouse focus over a frame of a higher level", function()
+        T.eq(ok(9, function(ctx)
+            local a = CreateFrame("Button", nil, UIParent); a:SetSize(100, 100); a:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+            local b = CreateFrame("Button", nil, UIParent); b:SetSize(100, 100); b:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+            a:SetFrameStrata("DIALOG"); b:SetFrameStrata("MEDIUM"); b:SetFrameLevel(a:GetFrameLevel() + 10)
+            ctx.character({ input = { pointer = { 5, 5 } } })
+            return J(GetMouseFoci()[1] == a, GetMouseFoci()[1] == b)
+        end, ERA), "returned [true|false]")
+    end)
+
+    test("level 9 bar: a modified click is down when the modifier key it names is down, SetModifiedClick changes the key", function()
+        T.eq(ok(9, function(ctx)
+            local up = J(IsModifiedClick("CHATLINK"), IsModifiedClick("DRESSUP"), IsModifiedClick("FOCUSCAST"), IsModifiedClick(), GetModifiedClick("CHATLINK"), GetModifiedClick("NOSUCH"))
+            ctx.modifier("shift", true)
+            local shift = J(IsModifiedClick("CHATLINK"), IsModifiedClick("DRESSUP"), IsModifiedClick())
+            SetModifiedClick("CHATLINK", "CTRL")
+            local moved = J(IsModifiedClick("CHATLINK"), GetModifiedClick("CHATLINK"))
+            SetModifiedClick("FOCUSCAST", "SHIFT")
+            return up .. "#" .. shift .. "#" .. moved .. "#" .. J(IsModifiedClick("FOCUSCAST"), IsMetaKeyDown())
+        end, ERA), "returned [false|false|false|false|SHIFT-BUTTON1|NONE#true|false|true#false|CTRL#true|false]")
+    end)
+
+    test("level 9 bar: a raid marker sits on one unit, SetRaidTarget moves it and fires RAID_TARGET_UPDATE", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({ target = { name = "Boar" }, markers = { target = 8 } })
+            local got = watch("RAID_TARGET_UPDATE")
+            local a = J(GetRaidTargetIndex("target"), tostring(GetRaidTargetIndex("player")), tostring(GetRaidTargetIndex("focus")))
+            SetRaidTarget("player", 8)
+            local b = J(tostring(GetRaidTargetIndex("target")), GetRaidTargetIndex("player"))
+            SetRaidTarget("player", 0)
+            return a .. "#" .. b .. "#" .. J(tostring(GetRaidTargetIndex("player")), #got)
+        end, ERA), "returned [8|nil|nil#nil|8#nil|2]")
+        local _, s = at(9, function(ctx) ctx.character({ markers = { target = 9 } }) end, ERA)
+        T.eq(s.ok, false)
+        T.ok(tostring(s.detail):find("needs a symbol 1 to 8", 1, true), tostring(s.detail))
+    end)
+
+    test("level 9 bar: the player's xp, season, form, stats, range and item names come from the state", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({ player = { level = 20, xp = 1234, season = "SeasonOfDiscovery", form = 1, forms = 3, maxLevel = 70 },
+                stats = { attributes = { [1] = 77 }, defense = { 100, 5 } },
+                target = { name = "Boar", inRange = true, incomingHeal = 12 },
+                bags = { [0] = { slots = { [1] = { id = 2589, name = "Linen Cloth", quality = 1, texture = 132 } } } } })
+            return J(UnitXP("player"), UnitXPMax("player"), C_Seasons.GetActiveSeason(), GetShapeshiftForm(), GetNumShapeshiftForms(), GetMaxPlayerLevel(),
+                UnitStat("player", 1), tostring(UnitStat("player", 2) ~= nil), UnitDefense("player"), tostring((C_Spell.IsSpellInRange(1, "target"))),
+                tostring((C_Item.IsItemInRange(2589, "target"))), UnitGetIncomingHeals("target"), C_Item.GetItemNameByID(2589), C_Item.GetItemIconByID(2589),
+                C_Item.GetItemQualityByID(2589), tostring((C_Item.GetItemNameByID(999999))))
+        end, ERA), "returned [1234|20000|2|1|3|70|77|true|100|true|true|12|Linen Cloth|132|1|nil]")
+        local _, s = at(9, function(ctx) ctx.character({ player = { season = "NoSuchSeason" } }) end, ERA)
+        T.eq(s.ok, false)
+        T.ok(tostring(s.detail):find("not in Enum.SeasonID", 1, true), tostring(s.detail))
+    end)
+
+    test("level 9 bar: DisableAddOn and EnableAddOn keep a flag per addon; level 8 keeps the old answers", function()
+        local function f()
+            local name = C_AddOns.GetAddOnInfo(1)
+            local a = J(C_AddOns.GetAddOnEnableState(name), select(4, C_AddOns.GetAddOnInfo(name)), tostring(select(5, C_AddOns.GetAddOnInfo(name))))
+            C_AddOns.DisableAddOn(name)
+            local b = J(C_AddOns.GetAddOnEnableState(name), select(4, C_AddOns.GetAddOnInfo(name)), tostring(select(5, C_AddOns.GetAddOnInfo(name))))
+            C_AddOns.EnableAddOn(name)
+            return a .. "#" .. b .. "#" .. J(C_AddOns.GetAddOnEnableState(name), C_AddOns.IsAddOnLoadOnDemand(name))
+        end
+        T.eq(ok(9, f, ERA), "returned [2|true|nil#0|false|DISABLED#2|false]")
+        T.eq(ok(8, f, ERA), "returned [2|true|nil#2|true|nil#2|false]")
+    end)
+
+    test("level 9 bar: GetBindingText joins the census's modifier and key strings, and the binding set follows SaveBindings", function()
+        T.eq(ok(9, function()
+            local text = GetBindingText("ALT-CTRL-ENTER")
+            local want = (ALT_KEY_TEXT or "ALT") .. "-" .. (CTRL_KEY_TEXT or "CTRL") .. "-" .. (KEY_ENTER or "ENTER")
+            local a = J(text == want, GetBindingText("F13") , GetBindingText("X", "NO_SUCH_"), GetBindingText(nil) == "", GetCurrentBindingSet())
+            SaveBindings(2)
+            return a .. "#" .. J(GetCurrentBindingSet())
+        end, ERA), "returned [true|F13|X|true|1#2]")
+    end)
+
+    test("level 9 bar: the coverage report counts the state-backed calls modeled and the harvest-backed ones measured", function()
+        local restore = H.snapshot()
+        T.finally(restore)
+        local st = H.stubClient({ client = assert(H.clientSurface("era", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
+            clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
+        for _, name in ipairs({ "GetScreenHeight", "GetScreenWidth", "GetPhysicalScreenSize", "GetRealZoneText", "GetMouseFoci", "IsMouseButtonDown",
+            "C_Map.GetBestMapForUnit", "UnitOnTaxi", "UnitPosition", "GetRaidTargetIndex", "IsModifiedClick", "UnitXP", "C_Seasons.GetActiveSeason" }) do
+            T.eq(st.installedFrom[name], "character-state", name)
+        end
+        for _, name in ipairs({ "C_AddOns.LoadAddOn", "C_AddOns.GetAddOnInfo", "C_ChatInfo.RegisterAddonMessagePrefix", "CombatLogGetCurrentEventInfo", "GetBindingKey",
+            "SetOverrideBindingClick", "GetBindingText", "C_ClassColor.GetClassColor", "C_UIFileAsset.IsKnownFile" }) do
+            T.eq(st.installedFrom[name], "fake_defaults.lua (behavior)", name)
+        end
+        for _, name in ipairs({ "C_Map.GetMapInfo", "C_Map.GetMapChildrenInfo", "C_Map.GetWorldPosFromMapPos" }) do
+            T.eq(st.installedFrom[name], "harvest", name)
+        end
+    end)
+end
+-- === end of feat/bar-defaults ===
+
+-- === feat/l9-widgetstate (second part): scale in the anchors, the cursor, object security, content height and the model ===
+test("level 9 widget state: a scaled frame's rectangle is in its own units and moves the frames anchored to it", function()
+    T.eq(ok(9, function()
+        local f = CreateFrame("Frame", nil, UIParent)
+        f:SetSize(100, 50); f:SetScale(2); f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 10, 20)
+        local g = CreateFrame("Frame", nil, UIParent)
+        g:SetSize(10, 10); g:SetPoint("LEFT", f, "RIGHT", 0, 0)
+        local kid = CreateFrame("Frame", nil, f)
+        kid:SetSize(10, 10); kid:SetPoint("BOTTOMLEFT", 5, 5)
+        return table.concat({ table.concat({ f:GetRect() }, "-"), f:GetRight(), g:GetLeft(), kid:GetLeft(), kid:GetBottom() }, ",")
+    end, FOREVER), "returned [10-20-100-50,110,220,15,25]")
+end)
+
+test("level 9 widget state: the cursor is over the frame a test moved it to; IsMouseOver reads the rectangle and its offsets", function()
+    T.eq(ok(9, function(ctx)
+        local H = { moveCursor = ctx.moveCursor }
+        local f = CreateFrame("Button", nil, UIParent) -- a plain Frame takes no mouse focus
+        f:SetSize(100, 100); f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+        local out = { tostring(f:IsMouseOver()), tostring(f:IsMouseMotionFocus()), #GetMouseFoci() }
+        H.moveCursor(f)
+        local x, y = GetCursorPosition()
+        out[#out + 1] = tostring(f:IsMouseOver()); out[#out + 1] = tostring(f:IsMouseMotionFocus()); out[#out + 1] = tostring(GetMouseFoci()[1] == f)
+        out[#out + 1] = x .. "-" .. y
+        H.moveCursor(nil, 50, 120)
+        out[#out + 1] = tostring(f:IsMouseOver()); out[#out + 1] = tostring(f:IsMouseOver(30, 0, 0, 0)); out[#out + 1] = tostring(f:IsMouseMotionFocus())
+        H.moveCursor(f); f:Hide()
+        out[#out + 1] = tostring(f:IsMouseOver())
+        H.moveCursor()
+        return table.concat(out, ",")
+    end, FOREVER), "returned [false,false,0,true,true,true,50-50,false,true,false,false]")
+end)
+
+test("level 9 widget state: a forbidden frame restricts anchoring and tainted code cannot access it; secret values stay off", function()
+    T.eq(ok(9, function()
+        local f = CreateFrame("Frame", nil, UIParent)
+        local before = { f:IsForbidden(), f:IsAnchoringRestricted(), f:CanBeAccessedInContext(), f:HasSecretValues() }
+        f:AddForbiddenAspects(1)
+        local was = issecure
+        issecure = function() return false end
+        local tainted = f:CanBeAccessedInContext()
+        issecure = function() return true end
+        local clean = f:CanBeAccessedInContext()
+        issecure = was
+        return table.concat({ tostring(before[1]), tostring(before[2]), tostring(before[3]), tostring(before[4]), tostring(f:IsForbidden()),
+            tostring(f:IsAnchoringRestricted()), tostring(tainted), tostring(clean), tostring(f:HasSecretValues()) }, ",")
+    end, FOREVER), "returned [false,false,true,false,true,true,false,true,false]")
+end)
+
+test("level 9 widget state: content height follows the text, and a model keeps what it shows", function()
+    T.eq(ok(9, function()
+        local h = CreateFrame("SimpleHTML", nil, UIParent)
+        local none = h:GetContentHeight()
+        h:SetText("one\ntwo")
+        local m = CreateFrame("PlayerModel", nil, UIParent)
+        local out = { tostring(m:GetDisplayInfo()), tostring(m:GetModelFileID()) }
+        m:SetDisplayInfo(5)
+        out[#out + 1] = tostring(m:GetDisplayInfo()); m:SetModel(123)
+        out[#out + 1] = tostring(m:GetDisplayInfo()); out[#out + 1] = tostring(m:GetModelFileID())
+        m:SetModel("Creature\\x.m2"); out[#out + 1] = tostring(m:GetModelFileID())
+        m:SetModel(77); m:ClearModel(); out[#out + 1] = tostring(m:GetModelFileID())
+        return none .. "," .. h:GetContentHeight() .. "," .. table.concat(out, ",")
+    end, FOREVER), "returned [0,24,nil,nil,5,nil,123,nil,nil]")
+end)
+test("level 9 widget state: ctx.moveCursor and ctx.character input drive one cursor and one mouse focus rule", function()
+    T.eq(ok(9, function(ctx)
+        local lo = CreateFrame("Button", nil, UIParent); lo:SetSize(100, 100); lo:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+        local hi = CreateFrame("Button", nil, UIParent); hi:SetSize(40, 40); hi:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 10, 10)
+        hi:SetFrameLevel(lo:GetFrameLevel() + 5)
+        ctx.character({ input = { buttons = { "LeftButton" }, pointer = { 20, 20 } } })
+        local a = { tostring(hi:IsMouseOver()), tostring(GetMouseFoci()[1] == hi), tostring(hi:IsMouseMotionFocus()) }
+        ctx.moveCursor(lo) -- the center of lo (50, 50) is under hi too: the topmost frame takes the focus, not the frame moved to
+        local x, y = GetCursorPosition()
+        local b = { x .. "-" .. y, tostring(GetMouseFoci()[1] == hi), tostring(lo:IsMouseOver()), tostring(lo:IsMouseMotionFocus()) }
+        ctx.moveCursor(nil, 80, 80)
+        local c = { tostring(GetMouseFoci()[1] == lo), tostring(IsMouseButtonDown("LeftButton")) }
+        ctx.character({ input = { pointer = { 20, 20 } } })
+        local d = { tostring(GetMouseFoci()[1] == hi), tostring(hi:IsMouseOver()) }
+        ctx.moveCursor()
+        local e = { tostring(#GetMouseFoci()), GetCursorPosition() }
+        return table.concat(a, ",") .. "#" .. table.concat(b, ",") .. "#" .. table.concat(c, ",") .. "#" .. table.concat(d, ",") .. "#" .. table.concat(e, ",")
+    end, FOREVER), "returned [true,true,true#50-50,true,true,false#true,true#true,true#0,960,540]")
+end)
+
+test("level 8: ctx.moveCursor needs level 9", function()
+    local _, s = at(8, function(ctx) return ctx.moveCursor() end, FOREVER)
+    T.ok(not s.ok and tostring(s.detail):find("needs offline level 9", 1, true), tostring(s.detail))
+end)
+-- === end of feat/l9-widgetstate (second part) ===
+-- === feat/bar-api: API answers that read the state (casting, cursor, stats, quest giver, loot, pvp, bindings, census data) ===
+-- Each test sets the state with ctx.character and reads the answer the function gives; level 8 keeps its old answer where one test shows it.
+test("level 9 bar-api: UnitCastingInfo and UnitChannelInfo answer from the casting state, and the cast events fire", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_STOP")
+        local idle = J(UnitCastingInfo("target"), UnitChannelInfo("target"))
+        ctx.character({ target = { name = "Mage", class = "MAGE", hostile = true },
+            casting = { target = { name = "Fireball", spellID = 133, duration = 3, elapsed = 1, notInterruptible = true, targetName = "Tester", targetClass = "WARRIOR" },
+                player = { name = "Arcane Missiles", spellID = 5143, duration = 5, channel = true } } })
+        local n, _, _, s, e, trade, castID, noInt, id = UnitCastingInfo("target")
+        local cn, _, _, cs, ce, _, cNoInt, cid = UnitChannelInfo("player")
+        local now = math.floor(GetTime() * 1000 + 0.5)
+        local mid = J(n, e - s, now - s, trade, castID ~= nil, noInt, id, UnitChannelInfo("target"), cn, ce - cs, cNoInt, cid, UnitCastingInfo("player"),
+            UnitSpellTargetName("target"), UnitSpellTargetClass("target"))
+        ctx.character({ casting = false })
+        return idle .. "#" .. mid .. "#" .. J(UnitCastingInfo("target"), UnitChannelInfo("player")) .. "#" .. table.concat(got, ",")
+    end, FOREVER), "returned [nil|nil#Fireball|3000|1000|false|true|true|133|nil|Arcane Missiles|5000|false|5143|nil|Tester|WARRIOR#nil|nil#UNIT_SPELLCAST_CHANNEL_START|player|nil|5143,UNIT_SPELLCAST_START|target|Cast-3-0-0-0-133-0000000000|133,UNIT_SPELLCAST_STOP|target|Cast-3-0-0-0-133-0000000000|133]")
+end)
+
+test("level 9 bar-api: an empowered cast answers its stages and hold time", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ casting = { player = { name = "Fire Breath", spellID = 357208, duration = 3.5, channel = true, empower = { stages = { 1, 0.75, 0.75 }, hold = 1 } } } })
+        local _, _, _, _, _, _, _, _, empowered, stages = UnitChannelInfo("player")
+        return J(empowered, stages, GetUnitEmpowerStageDuration("player", 0), GetUnitEmpowerStageDuration("player", 2), GetUnitEmpowerStageDuration("player", 5),
+            GetUnitEmpowerHoldAtMaxTime("player"), GetUnitEmpowerHoldAtMaxTime("target"))
+    end, FOREVER), "returned [true|3|1000|750|0|1000|0]")
+    charError({ casting = { player = {} } }, "casting: player is")
+end)
+
+test("level 9 bar-api: the cursor keeps what is picked up, an action swap goes through the cursor, a bag takes the item", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("CURSOR_CHANGED", "ACTIONBAR_SLOT_CHANGED", "BAG_UPDATE")
+        ctx.character({ known = { 78 }, bags = { [0] = { slots = {} } }, actionbars = { [3] = { type = "item", id = 118 } } })
+        local a = J(CursorHasItem(), GetCursorInfo())
+        PickupSpell(78)
+        local b = J(CursorHasItem(), GetCursorInfo())
+        PlaceAction(3) -- the spell goes in the slot, the item the slot held comes onto the cursor
+        local c = J(GetActionInfo(3), CursorHasItem(), GetCursorInfo())
+        PutItemInBackpack()
+        local d = J(CursorHasItem(), C_Container.GetContainerNumFreeSlots(0), (C_Container.GetContainerItemInfo(0, 1) or {}).itemID)
+        PickupAction(3)
+        ClearCursor()
+        return table.concat({ a, b, c, d, J(GetCursorInfo(), HasAction(3)), table.concat(got, ",") }, "#")
+    end, ERA), "returned [false|nil#false|spell|1|spell|78#spell|true|item|118||cffffffff|Hitem:118:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Item 118]|h|r#false|15|118#nil|false#BAG_UPDATE|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,BAG_UPDATE|0,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,CURSOR_CHANGED]")
+end)
+
+test("level 9 bar-api: unit flags, absorbs, range, interact distance, threat and the GUID registry answer from the unit state", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ player = { guid = nil, role = "TANK" },
+            target = { name = "Defias", level = 12, hostile = true, tapDenied = true, feignDeath = true, absorb = 40, healAbsorb = 5, distance = 20,
+                threatDetail = { tanking = true, status = 3, scaledPct = 100, rawPct = 90, value = 1234 }, family = "Wolf", familyID = 1 },
+            group = { type = "party", members = { { name = "Anna", class = "PRIEST", outOfRange = true, readyCheck = "ready", mainTank = true, health = 30, maxHealth = 100, mana = nil, vehicle = true },
+                { name = "Bob", class = "MAGE", guid = "Player-0000-0000BEEF" } } } })
+        local _, _, _, _, _, name = GetPlayerInfoByGUID("Player-0000-0000BEEF")
+        return table.concat({ J(UnitIsTapDenied("target"), UnitIsFeignDeath("target"), UnitIsTapDenied("party1"), UnitGetTotalAbsorbs("target"), UnitGetTotalHealAbsorbs("target")),
+            J(UnitInRange("party1"), UnitInRange("party2"), UnitInRange("player"), UnitInRange("target")),
+            J(CheckInteractDistance("target", 1), CheckInteractDistance("target", 3), UnitDistanceSquared("target"), UnitDistanceSquared("focus")),
+            J(UnitDetailedThreatSituation("target")), J(UnitDetailedThreatSituation("party1")), J(GetThreatStatusColor(3)),
+            J(UnitCreatureFamily("target"), UnitPVPName("party1"), UnitHealthMissing("party1"), UnitInVehicle("party1"), UnitHasVehicleUI("party2")),
+            J(GetPartyAssignment("MAINTANK", "party1"), GetPartyAssignment("MAINTANK", "party2"), GetPartyAssignment("MAINASSIST", "party1"), GetReadyCheckStatus("party1")),
+            J(name, select(2, GetPlayerInfoByGUID("Player-0000-0000BEEF")), GetPlayerInfoByGUID("nope"), UnitNameFromGUID and UnitNameFromGUID("Player-0000-0000BEEF")) }, "#")
+    end, FOREVER), "returned [true|true|false|40|5#false|true|true|false|false#true|false|400|0|false#true|3|100|90|1234#nil#1|0|0#Wolf|Anna|70|true|false#true|false|false|ready#Bob|MAGE|nil|Bob]")
+end)
+
+test("level 9 bar-api: UnitSetRole, TargetUnit and SetRaidTarget change the state and fire their events", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("PLAYER_ROLES_ASSIGNED", "PLAYER_TARGET_CHANGED", "RAID_TARGET_UPDATE")
+        ctx.character({ group = { type = "party", members = { { name = "Anna", class = "PRIEST" } } } })
+        UnitSetRole("party1", "HEALER")
+        TargetUnit("party1")
+        SetRaidTarget("target", 8)
+        local a = J(UnitGroupRolesAssigned("party1"), UnitName("target"), GetRaidTargetIndex("target"), GetRaidTargetIndex("player"))
+        SetRaidTarget("target", 0)
+        return a .. "#" .. J(GetRaidTargetIndex("target")) .. "#" .. table.concat(got, ",")
+    end, ERA), "returned [HEALER|Anna|8|nil#nil#PLAYER_ROLES_ASSIGNED,PLAYER_TARGET_CHANGED,RAID_TARGET_UPDATE,RAID_TARGET_UPDATE]")
+end)
+
+test("level 9 bar-api: combat statistics, speed and the player's conditions answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(GetSpellCritChance(2), GetCombatRating(1), GetHaste(), GetExpertise(), UnitAttackPower("player"), UnitArmor("player"), IsFlying(), GetComboPoints("player", "target"))
+        ctx.character({ stats = { spellCrit = { [2] = 7.5, default = 1 }, rating = { [1] = 80 }, haste = 12, expertiseList = { 3, 4, 5 },
+            attackPower = { 100, 20, -5 }, armorList = { 500, 900, 900, 0, 0 }, spellDamage = { [4] = 30 }, resistance = { [2] = { 0, 40, 40, 0 } } },
+            player = { flying = true, mounted = true, comboPoints = 4, swimming = false, moving = true, currentSpeed = 14, runSpeed = 7 } })
+        return idle .. "#" .. J(GetSpellCritChance(2), GetSpellCritChance(3), GetCombatRating(1), GetCombatRating(2), GetHaste(), GetExpertise()) ..
+            "#" .. J(UnitAttackPower("player"), UnitArmor("player")) .. "#" .. J(GetSpellBonusDamage(4), UnitResistance("player", 2)) ..
+            "#" .. J(IsFlying(), IsMounted(), IsSwimming(), IsPlayerMoving(), GetComboPoints("player", "target"), GetUnitSpeed("player"), select(2, GetUnitSpeed("player")), select(4, GetUnitSpeed("player")), GetUnitSpeed("target"))
+    end, FOREVER), "returned [0|0|0|0|0|0|false|0#7.5|1|80|0|12|3|4|5#100|500|900|900|0|0#30|0|40|40|0#true|true|false|true|4|14|7|4.722222|0|0|0|0]")
+end)
+
+test("level 9 bar-api: forms, runes and totems answer from the player's lists", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(GetNumShapeshiftForms(), GetShapeshiftForm(), GetShapeshiftFormID(), GetTotemInfo(1))
+        ctx.character({ player = { forms = { { name = "Bear Form", spellID = 5487, formID = 5, icon = 132276 }, { name = "Cat Form", spellID = 768, formID = 1, active = true } },
+            runes = { { start = 10, duration = 10, ready = false, type = 1 } }, totems = { [1] = { name = "Searing Totem", start = 5, duration = 60 } } },
+            cooldowns = { spells = { [768] = { start = 100, duration = 1.5 } } } })
+        return idle .. "#" .. J(GetNumShapeshiftForms(), GetShapeshiftForm(), GetShapeshiftFormID(), GetShapeshiftFormInfo(2)) .. "#" .. J(GetShapeshiftFormCooldown(2)) ..
+            "#" .. J(GetRuneCooldown(1), GetRuneType(1), GetRuneCooldown(2)) .. "#" .. J(GetTotemInfo(1)) .. "#" .. J(GetTotemInfo(2))
+    end, ERA), "returned [0|0|nil|false||0|0|nil#2|2|1|134400|Cat Form|true|true|768#100|1.5|1#10|1#true|Searing Totem|5|60|134400#false||0|0|nil]")
+end)
+
+test("level 9 bar-api: the quest giver, the quest log and a turn in answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("QUEST_DETAIL", "QUEST_ACCEPTED", "QUEST_PROGRESS", "QUEST_COMPLETE", "QUEST_TURNED_IN", "QUEST_FINISHED", "PLAYER_MONEY")
+        local idle = J(GetNumAvailableQuests(), GetNumActiveQuests(), GetQuestID(), IsQuestCompletable(), GetNumQuestChoices())
+        ctx.character({ questgiver = { available = { { id = 100, title = "Wolves", level = 5, rewardMoney = 300, rewardXP = 450, choices = { 2589, 2592 } } },
+            active = { { id = 200, title = "Sacks", completable = true, rewardMoney = 50 } } },
+            quests = { { id = 200, title = "Sacks", level = 4, objectives = { { text = "Sack 1/1", done = true } } } } })
+        local a = J(GetNumAvailableQuests(), GetNumActiveQuests(), GetAvailableTitle(1), GetActiveTitle(1), GetAvailableQuestInfo(1))
+        SelectAvailableQuest(1)
+        local b = J(GetQuestID(), GetNumQuestChoices(), GetQuestItemInfo("choice", 1), GetQuestItemLink("choice", 2))
+        AcceptQuest()
+        local c = J(GetNumAvailableQuests(), GetNumQuestLogEntries(), GetQuestID())
+        SelectActiveQuest(1)
+        local d = J(GetQuestID(), IsQuestCompletable(), GetActiveQuestID and GetActiveQuestID(1))
+        CompleteQuest()
+        GetQuestReward()
+        local e = J(GetNumActiveQuests(), GetNumQuestLogEntries(), GetMoney(), C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(200))
+        SelectQuestLogEntry(1)
+        return table.concat({ idle, a, b, c, d, e, table.concat(got, ",") }, "#")
+    end, ERA), "returned [0|0|0|false|0#1|1|Wolves|Sacks|false|0|false|false|100#100|2|Item 2589||cffffffff|Hitem:2592:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Item 2592]|h|r#0|2|0#200|true|nil#0|1|50|true#QUEST_DETAIL,QUEST_ACCEPTED|2|100,QUEST_FINISHED,QUEST_PROGRESS,QUEST_COMPLETE,PLAYER_MONEY,QUEST_TURNED_IN|200|0|50,QUEST_FINISHED]")
+end)
+
+test("level 9 bar-api: a quest with a reward choice is not turned in without the choice; the quest log entry reads its rewards and XP", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ questgiver = { available = {}, active = { { id = 7, title = "Choose", completable = true, choices = { 2589, 2592 }, rewardMoney = 10 } } },
+            quests = { { id = 7, title = "Choose", objectives = {}, rewardXP = 900, rewards = { { id = 2589, count = 2 } }, watched = true } } })
+        SelectActiveQuest(1)
+        GetQuestReward(nil)
+        local kept = GetNumQuestLogEntries()
+        GetQuestReward(2)
+        local logged = J(GetNumQuestLogEntries(), GetMoney())
+        ctx.character({ quests = { { id = 7, title = "Choose", objectives = {}, rewardXP = 900, rewards = { { id = 2589, count = 2 } }, watched = true } } })
+        SelectQuestLogEntry(1)
+        local a = J(GetQuestLogRewardXP(), GetQuestLogItemLink("reward", 1) ~= nil, GetQuestLogItemLink("reward", 2), IsQuestWatched(1))
+        RemoveQuestWatch(1)
+        return J(kept, logged, a, IsQuestWatched(1))
+    end, ERA), "returned [1|0|10|900|true|nil|true|false]")
+end)
+
+test("level 9 bar-api: loot slots, loot rolls and a repair answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("LOOT_SLOT_CLEARED", "LOOT_CLOSED", "CANCEL_LOOT_ROLL", "START_LOOT_ROLL", "PLAYER_MONEY")
+        ctx.character({ loot = { 2589, { money = 150 }, { id = 2592, count = 2 } }, money = 100,
+            lootRolls = { { item = 2592, timeLeft = 30000, canNeed = false, bop = true } },
+            equipment = { [1] = { id = 12640, durability = 20, maxDurability = 60, repairCost = 5 } }, merchant = { canRepair = true } })
+        local a = J(GetLootSlotType(1), GetLootSlotType(2), GetLootSlotType(3), GetLootSlotType(4))
+        LootSlot(1); LootSlot(2)
+        local b = J(LootSlotHasItem(1), GetLootSlotLink(1), GetMoney(), C_Container.GetContainerNumFreeSlots(0), GetNumLootItems(), GetLootSlotType(1))
+        local c = J(GetLootRollItemInfo(1)) .. "|" .. J(GetLootRollTimeLeft(1), GetLootRollItemLink(1) ~= nil, GetLootRollTimeLeft(2))
+        RollOnLoot(1, 2)
+        local d = J(GetLootRollTimeLeft(1), CanMerchantRepair())
+        CloseLoot()
+        local before = GetMoney()
+        RepairAllItems()
+        return table.concat({ a, b, c, d, J(GetNumLootItems(), before, GetMoney(), GetInventoryItemDurability(1)), table.concat(got, ",") }, "#")
+    end, ERA), "returned [1|2|1|0#false|nil|250|15|3|0#134400|Item 2592|1|1|true|false|true|false|30000|true|0#0|true#0|250|50|60|60#PLAYER_MONEY,START_LOOT_ROLL|1|30000,LOOT_SLOT_CLEARED|1,PLAYER_MONEY,LOOT_SLOT_CLEARED|2,CANCEL_LOOT_ROLL|1,LOOT_CLOSED,PLAYER_MONEY]")
+end)
+
+test("level 9 bar-api: crafts, battlegrounds, arena opponents, bindings, channels, Battle.net friends, mirror timers and the Encounter Journal selection", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(GetNumCrafts(), GetBattlefieldStatus(1), GetNumBattlefieldScores(), GetNumBindings(), GetModifiedClick("AUTOLOOTTOGGLE"), GetChannelName(1), BNGetNumFriends(),
+            GetMirrorTimerInfo(1), GetNumMacros())
+        ctx.character({ craft = { name = "Enchanting", recipes = { { name = "Enchant Bracer", reagents = { { 2589, 2 } }, item = 2592 } } },
+            tradeskill = { name = "Tailoring", rank = 5, max = 75, recipes = { { name = "Linen Bag", reagents = { { 2589, 6 } }, item = 4238 } } },
+            pvp = { queues = { { status = "queued", mapName = "Warsong Gulch", instanceID = 0, teamSize = 0, expires = 5000 } },
+                scores = { { name = "Anna", killingBlows = 2, honorableKills = 5, deaths = 1, faction = 1, class = "Priest", classToken = "PRIEST" } }, arena = { { specID = 62, gender = 3 } } },
+            bindings = { list = { { command = "ACTIONBUTTON1", category = "ACTIONBAR", key1 = "1" } }, modifiedClick = { AUTOLOOTTOGGLE = "SHIFT" } },
+            channels = { { name = "General - Elwynn Forest", instanceID = 1 }, { name = "Trade" } }, bnet = { friends = { { online = true, favorite = true }, {} } },
+            mirror = { { timer = "BREATH", value = 30000, max = 60000, scale = -1, label = "Breath" } },
+            macros = { { name = "Heal", body = "/cast Flash Heal" }, { name = "Mine", body = "#showtooltip\n/cast [@mouseover] Smite", character = true } }, known = { 2061, 585 },
+            spellbook = { tabs = { { name = "General", spells = { 2061, 585 } } } } })
+        SetModifiedClick("SELFCAST", "ALT")
+        EJ_SelectTier(3); EJ_SelectInstance(63)
+        return table.concat({ idle, J(GetNumCrafts(), GetCraftInfo(1)), J(GetCraftNumReagents(1), GetCraftReagentInfo(1, 1)), J(GetCraftItemLink(1) ~= nil, GetCraftReagentItemLink(1, 1) ~= nil, GetCraftDisplaySkillLine()),
+            J(GetTradeSkillItemLink(1) ~= nil, GetTradeSkillReagentItemLink(1, 1) ~= nil), J(GetBattlefieldStatus(1)), J(GetBattlefieldPortExpiration(1), GetNumBattlefieldScores(), GetBattlefieldScore(1)),
+            J(GetNumArenaOpponentSpecs(), GetArenaOpponentSpec(1)), J(GetNumBindings(), GetBinding(1), GetModifiedClick("AUTOLOOTTOGGLE"), GetModifiedClick("SELFCAST")),
+            J(GetChannelName(2), GetChannelName("General - Elwynn Forest"), GetChannelName(3), GetChannelList()), J(BNGetNumFriends()), J(GetMirrorTimerInfo(1)),
+            J(GetNumMacros(), GetMacroInfo(1), GetMacroInfo(121), GetMacroSpell(1), GetMacroSpell(121)), J(EJ_GetCurrentTier()) }, "#")
+    end, ERA), "returned [0|none|0|0|SHIFT|0|0|UNKNOWN|0|0#1|Enchant Bracer||optimal|0|false|0|0#1|Item 2589|134400|2|0#true|true|Enchanting#true|true#queued|Warsong Gulch|0|0|0|0|false#5000|1|Anna|2|5|1|0|1|0|nil|Priest|PRIEST|0|0#1|62|3#1|ACTIONBUTTON1|SHIFT|ALT#2|1|0|1|General - Elwynn Forest|false|2|Trade|false#2|1|1|1#BREATH|30000|60000|-1|0|Breath#1|Heal|Mine|2061|585#3]")
+end)
+
+test("level 9 bar-api: macros and spells go on the cursor, a spell link and sub text answer from the spellbook", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ macros = { { name = "Heal", body = "/cast Flash Heal" } }, known = { 2061 },
+            spellbook = { tabs = { { name = "General", spells = { 2061, { id = 585, rank = "Rank 2", passive = false }, { id = 20580, passive = true } } } } } })
+        PickupMacro(1)
+        local a = J(GetCursorInfo())
+        PickupSpellBookItem(2, "spell")
+        local b = J(GetCursorInfo())
+        PickupSpell("Spell 20580")
+        ClearCursor()
+        local link, id = GetSpellLink(585)
+        return table.concat({ a, b, J(link, id), J(GetSpellSubtext(585), IsPassiveSpell(20580), IsPassiveSpell(585), IsUsableSpell(2061), IsUsableSpell(9999), IsSpellKnownOrOverridesKnown(2061)) }, "#")
+    end, ERA), "returned [macro|1#spell|2|spell|585#|cff71d5ff|Hspell:585:0|h[Smite]|h|r|585#Rank 2|true|false|true|false|true]")
+end)
+
+test("level 9 bar-api: the pet's actions, experience and spells answer from the pet state", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(PetHasActionBar(), GetPetActionInfo(1), HasPetSpells(), GetPetExperience())
+        ctx.character({ pet = { name = "Rex", actions = { { name = "Attack", texture = 132152, active = true, autoCastAllowed = false, spellID = 1 } }, spells = 4, xp = 50, xpMax = 200 },
+            cooldowns = { petactions = { [1] = { start = 10, duration = 5 } } } })
+        PickupPetAction(1)
+        return idle .. "#" .. J(PetHasActionBar(), GetPetActionInfo(1), GetPetActionInfo(2), HasPetSpells(), GetPetExperience(), GetPetActionCooldown(1), GetCursorInfo())
+    end, ERA), "returned [false|nil|nil|0|0#true|Attack|nil|4|50|10|petaction|1]")
+end)
+
+test("level 9 bar-api: the census gives the classes, the expansion, number abbreviation, coin strings and GetText", function()
+    T.eq(ok(9, function()
+        return J(GetNumClasses(), GetClassInfo(1), GetClassInfo(11), GetClassInfo(6), GetClassInfo(99)) .. "#" .. J(AbbreviateNumbers(999), AbbreviateNumbers(1000), AbbreviateNumbers(1234), AbbreviateNumbers(15500), AbbreviateNumbers(1250000),
+            AbbreviateNumbers(25000000), AbbreviateNumbers(123456789)) .. "#" .. (J(GetCoinTextureString(0), GetCoinTextureString(12345, 12), GetCoinTextureString(30000)):gsub("\\", "/")) .. "#" ..
+            J(GetText("FACTION_STANDING_LABEL1", 2), GetText("FACTION_STANDING_LABEL1", 3), GetText("NOT_A_TOKEN"), GetExpansionLevel(), GetMaxLevelForPlayerExpansion(),
+            ClassicExpansionAtLeast and ClassicExpansionAtLeast(0), DoesTemplateExist and DoesTemplateExist("NoSuchTemplate"))
+    end, ERA), "returned [9|Warrior|Druid|nil#999|1K|1.2K|15K|1.2M|25M|12M#0|TInterface/MoneyFrame/UI-CopperIcon:14:14:2:0|t|1|TInterface/MoneyFrame/UI-GoldIcon:12:12:2:0|t 23|TInterface/MoneyFrame/UI-SilverIcon:12:12:2:0|t 45|TInterface/MoneyFrame/UI-CopperIcon:12:12:2:0|t|3|TInterface/MoneyFrame/UI-GoldIcon:14:14:2:0|t#Hated|Hated|nil|0|60|true|false]")
+    T.eq(ok(8, function() return J(UnitCastingInfo("player"), GetNumClasses(), AbbreviateNumbers(1234)) end, ERA), "returned [nil|nil]")
+end)
+
+test("level 9 bar-api: the spec groups, a title, the net stats, the time played and a screenshot answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("TIME_PLAYED_MSG", "SCREENSHOT_SUCCEEDED", "PLAYER_ALIVE")
+        local idle = J(GetNumTalentGroups(), GetActiveTalentGroup(), GetNetStats(), IsTrialAccount(), LoggingCombat(), GetBindLocation())
+        ctx.character({ player = { net = { bandwidthIn = 1.5, latencyHome = 30, latencyWorld = 45 }, timePlayed = { total = 1000, level = 60 }, trial = true, bindLocation = "Goldshire",
+            dead = true }, talents = { groups = 2, activeGroup = 2, tabs = { { name = "Arms", talents = { { name = "Deflection", rank = 3, maxRank = 5, id = 9 } } }, { name = "Fury", talents = {} } } } })
+        RequestTimePlayed(); Screenshot(); LoggingCombat(true); RepopMe()
+        return idle .. "#" .. J(GetNumTalentGroups(), GetActiveTalentGroup(), GetNetStats(), IsTrialAccount(), LoggingCombat(), GetBindLocation(), GetPrimaryTalentTree(), UnitIsGhost("player"), UnitIsDead("player")) ..
+            "#" .. table.concat(got, ",")
+    end, ERA), "returned [1|1|0|false|false|#2|2|1.5|true|true|Goldshire|1|true|false#TIME_PLAYED_MSG|1000|60,SCREENSHOT_SUCCEEDED,PLAYER_ALIVE]")
+end)
+
+test("level 9 bar-api: a clean state gives the old idle answers and a bad area raises", function()
+    charError({ questgiver = { available = { {} } } }, "needs a title")
+    charError({ macros = { {} } }, "needs a name")
+    charError({ lootRolls = { {} } }, "needs an item")
+    T.eq(ok(9, function(ctx)
+        ctx.character({ casting = { player = { name = "X", spellID = 1 } }, questgiver = { available = { { title = "A" } } }, cursor = { type = "item", id = 2589 } })
+        ctx.character({ reset = true })
+        return J(UnitCastingInfo("player"), GetNumAvailableQuests(), CursorHasItem(), GetCursorInfo())
+    end, ERA), "returned [nil|0|false|nil]")
+end)
+test("level 9 bar-api: abandoning a quest, weapon enchants, inspect range and the guild invite setting answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ quests = { { id = 1, title = "A", objectives = {} }, { id = 2, title = "B", objectives = {} } },
+            player = { weaponEnchants = { main = { expires = 600000, charges = 0, id = 1 } } },
+            target = { name = "Anna", class = "PRIEST", distance = 20 }, focus = { name = "Far", class = "MAGE", distance = 40 }, mouseover = { name = "Wolf", distance = 5 } })
+        SelectQuestLogEntry(1); SetAbandonQuest(); AbandonQuest()
+        local before = J(GetWeaponEnchantInfo())
+        ctx.character({ player = { weaponEnchants = false } })
+        SetAutoDeclineGuildInvites(true)
+        return J((GetNumQuestLogEntries()), (GetQuestLogTitle(1))) .. "#" .. before .. "#" .. J(GetWeaponEnchantInfo()) .. "#" ..
+            J(CanInspect("target"), CanInspect("focus"), CanInspect("mouseover"), CanInspect("nobody")) .. "#" .. J(GetAutoDeclineGuildInvites and GetAutoDeclineGuildInvites())
+    end, ERA), "returned [1|B#true|600000|0|1|false|0|0|0|false|0|0|0#false|0|0|0|false|0|0|0|false|0|0|0#true|false|false|false#true]")
+end)
+-- === end of feat/bar-api ===
+
+-- === feat/bar-defaults2: casts, nameplates, gossip, the encounter timeline, friends, the group finder, challenge mode, secrets and traits ===
+-- Each area is empty at first and a test fills it with ctx.character; the answers follow the documented shapes.
+do
+    local function J(...) local o = {}; for i = 1, select("#", ...) do o[i] = tostring((select(i, ...))) end; return table.concat(o, "|") end
+    local function watch(...)
+        local got = {}
+        local f = CreateFrame("Frame")
+        for _, ev in ipairs({ ... }) do f:RegisterEvent(ev) end
+        f:SetScript("OnEvent", function(_, ev, ...) got[#got + 1] = J(ev, ...) end)
+        return got
+    end
+    local function nz(...) return tostring((...)) end
+    local function r1(x) return ("%.1f"):format(x) end
+
+    test("level 9 bar2: a unit's cast answers the cast and channel info and the duration objects, and nothing without a cast", function()
+        T.eq(ok(9, function(ctx)
+            local idle = J(nz(UnitCastingInfo("target")), nz(UnitChannelInfo("player")), UnitCastingDuration("player"):IsZero(), UnitChannelDuration("player"):GetTotalDuration())
+            ctx.character({ target = { name = "Boar", cast = { name = "Fireball", spellID = 133, duration = 2.5, elapsed = 0.5, notInterruptible = true } },
+                player = { cast = { name = "Fire Breath", spellID = 357208, channel = true, duration = 3, stages = { 1, 1, 1 }, hold = 1 } } })
+            local name, text, _, startMs, endMs, trade, castID, noInt, spellID = UnitCastingInfo("target")
+            local d = UnitCastingDuration("target")
+            local cname, _, _, _, _, _, cNoInt, cSpell, empowered, nStages = UnitChannelInfo("player")
+            local p, ph = UnitEmpoweredStagePercentages("player"), UnitEmpoweredStagePercentages("player", true)
+            return idle .. "#" .. J(name, text, endMs - startMs, trade, noInt, spellID, nz(UnitChannelInfo("target")), nz(UnitCastingInfo("player"))) .. "#" ..
+                J(d:GetTotalDuration(), r1(d:GetRemainingDuration()), cname, cNoInt, cSpell, empowered, nStages, UnitChannelDuration("player"):GetTotalDuration(),
+                UnitEmpoweredChannelDuration("player"):GetTotalDuration(), UnitEmpoweredChannelDuration("player", true):GetTotalDuration(), #p, r1(p[1] * 3), p[3],
+                r1(ph[1] * 4), ph[3], J(unpack(UnitEmpoweredStageDurations("player"))))
+        end, FOREVER), "returned [nil|nil|true|0#Fireball|Fireball|2500|false|true|133|nil|nil#2.5|2.0|Fire Breath|false|357208|true|3|3|3|4|3|1.0|1|1.0|0.75|1|1|1]")
+    end)
+
+    test("level 9 bar2: a bad cast raises with its shape", function()
+        local _, s = at(9, function(ctx) ctx.character({ target = { name = "Boar", cast = { name = "Fireball" } } }) end, ERA)
+        T.eq(s.ok, false)
+        T.ok(nz(s.detail):find("a cast is { name", 1, true), nz(s.detail))
+    end)
+
+    test("level 9 bar2: a nameplate per listed unit, the added and removed events, and the plate of a unit by token", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED")
+            local idle = J(#C_NamePlate.GetNamePlates(), nz(C_NamePlate.GetNamePlateForUnit("nameplate1")))
+            ctx.character({ nameplates = { { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" }, { name = "Wolf" } },
+                target = { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" } })
+            local plates = C_NamePlate.GetNamePlates()
+            local viaTarget = C_NamePlate.GetNamePlateForUnit("target")
+            local a = J(#plates, plates[2].namePlateUnitToken, plates[2].UnitFrame.unit, UnitName("nameplate2"), viaTarget == plates[1], nz(C_NamePlate.GetNamePlateForUnit("focus")))
+            C_NamePlate.SetNamePlateSize(120, 50)
+            local size = J(C_NamePlate.GetNamePlateSize())
+            ctx.character({ nameplates = {} })
+            return idle .. "#" .. a .. "#" .. size .. "#" .. J(#C_NamePlate.GetNamePlates(), UnitExists("nameplate1")) .. "#" .. table.concat(got, ",")
+        end, ERA), "returned [0|nil#2|nameplate2|nameplate2|Wolf|true|nil#120|50#0|false#NAME_PLATE_UNIT_ADDED|nameplate1,NAME_PLATE_UNIT_ADDED|nameplate2,NAME_PLATE_UNIT_REMOVED|nameplate1,NAME_PLATE_UNIT_REMOVED|nameplate2]")
+    end)
+
+    test("level 9 bar2: gossip options, quests and friendship answer the documented structs and are empty at first", function()
+        T.eq(ok(9, function(ctx)
+            local idle = J(#C_GossipInfo.GetOptions(), #C_GossipInfo.GetAvailableQuests(), #C_GossipInfo.GetActiveQuests(), GetNumAvailableQuests(), C_GossipInfo.GetFriendshipReputation(1).standing)
+            ctx.character({ gossip = { options = { { gossipOptionID = 40, name = "Browse your goods", icon = 130 }, { name = "Train me" } },
+                availableQuests = { { title = "Wolves", questID = 77 } }, activeQuests = { { title = "Boars", questID = 78, isComplete = true } },
+                friendship = { friendshipFactionID = 9, standing = 4200, name = "Friend", text = "Pal" } } })
+            local o = C_GossipInfo.GetOptions()
+            C_GossipInfo.SelectOption(40, "x", true)
+            return idle .. "#" .. J(#o, o[1].name, o[1].orderIndex, o[2].gossipOptionID, o[2].status, #o[1].rewards, C_GossipInfo.GetAvailableQuests()[1].title,
+                C_GossipInfo.GetAvailableQuests()[1].isTrivial, C_GossipInfo.GetActiveQuests()[1].isComplete, GetNumAvailableQuests(), GetNumActiveQuests(),
+                C_GossipInfo.GetNumActiveQuests(), C_GossipInfo.GetFriendshipReputation(9).standing, C_GossipInfo.GetFriendshipReputation(9).maxRep) .. "#" ..
+                J(ctx.character().gossip.selected.id, ctx.character().gossip.selected.confirmed)
+        end, FOREVER), "returned [0|0|0|0|0#2|Browse your goods|0|2|0|0|Wolves|false|true|0|0|1|4200|0#40|true]")
+    end)
+
+    test("level 9 bar2: the encounter timeline lists the events, their state and the time left, and fires the added event", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("ENCOUNTER_TIMELINE_EVENT_ADDED", "ENCOUNTER_TIMELINE_EVENT_REMOVED")
+            local idle = J(#C_EncounterTimeline.GetEventList(), nz(C_EncounterTimeline.GetEventInfo(1)), C_EncounterTimeline.GetViewType())
+            ctx.character({ encounters = { viewType = 1, events = { { id = 5, spellID = 99, spellName = "Cleave", duration = 30, elapsed = 10 },
+                { id = 6, spellName = "Pause", duration = 20, elapsed = 5, state = 1 } } } })
+            local info = C_EncounterTimeline.GetEventInfo(5)
+            local out = J(#C_EncounterTimeline.GetEventList(), info.spellName, info.severity, nz(info.elapsed), C_EncounterTimeline.GetEventState(5), C_EncounterTimeline.GetEventState(6),
+                r1(C_EncounterTimeline.GetEventTimeRemaining(5)), C_EncounterTimeline.GetEventTimeRemaining(6), C_EncounterTimeline.GetViewType(), nz(C_EncounterTimeline.GetEventState(9)))
+            ctx.character({ encounters = { events = {} } })
+            return idle .. "#" .. out .. "#" .. #got
+        end, FOREVER), "returned [0|nil|0#2|Cleave|0|nil|0|1|20.0|15|1|nil#4]")
+    end)
+
+    test("level 9 bar2: friends and Battle.net accounts answer from the social state, empty at first", function()
+        T.eq(ok(9, function(ctx)
+            local idle = J(C_FriendList.GetNumFriends(), BNGetNumFriends(), nz(C_BattleNet.GetAccountInfoByID(1)), nz(C_FriendList.GetFriendInfo("Nobody")))
+            ctx.character({ social = { friends = { { name = "Anna", level = 20, connected = true, className = "Mage" }, { name = "Bob", level = 5 } },
+                bnet = { { bnetAccountID = 11, accountName = "Pal", battleTag = "Pal#0001", games = { { gameAccountID = 21, characterName = "Palchar", isOnline = true, playerGuid = "Player-1-2" } } },
+                    { bnetAccountID = 12, games = {} } } } })
+            local a = C_BattleNet.GetAccountInfoByID(11)
+            return idle .. "#" .. J(C_FriendList.GetNumFriends(), C_FriendList.GetNumOnlineFriends(), C_FriendList.GetFriendInfo("Anna").className, C_FriendList.GetFriendInfo(2).name,
+                C_FriendList.GetFriendInfo("Bob").connected, J(BNGetNumFriends()), a.battleTag, a.gameAccountInfo.characterName, a.gameAccountInfo.clientProgram,
+                C_BattleNet.GetFriendAccountInfo(2).bnetAccountID, C_BattleNet.GetFriendNumGameAccounts(1), C_BattleNet.GetFriendGameAccountInfo(1, 1).gameAccountID,
+                C_BattleNet.GetGameAccountInfoByID(21).isOnline, C_BattleNet.GetGameAccountInfoByGUID("Player-1-2").characterName, nz(C_BattleNet.GetGameAccountInfoByID(99)))
+        end, FOREVER), "returned [0|0|nil|nil#2|1|Mage|Bob|false|2|1|0|0|Pal#0001|Palchar|WoW|12|1|21|true|Palchar|nil]")
+    end)
+
+    test("level 9 bar2: the group finder and challenge mode answer from their areas", function()
+        T.eq(ok(9, function(ctx)
+            local idle = J(nz(C_LFGList.GetActivityInfoTable(5)), nz(C_LFGList.GetSearchResultInfo(1)), nz(C_ChallengeMode.GetActiveChallengeMapID()),
+                C_ChallengeMode.IsChallengeModeActive(), #C_ChallengeMode.GetMapTable(), nz(C_PlayerInfo.GetPlayerMythicPlusRatingSummary("player")))
+            ctx.character({ lfg = { activities = { [5] = { fullName = "Dungeon", shortName = "Dg", categoryID = 2 } },
+                results = { { searchResultID = 3, name = "Group", numMembers = 4, activityIDs = { 5 } } } },
+                challenge = { active = 375, maps = { { id = 375, name = "Mists", timeLimit = 1800, texture = 5 }, { id = 376, name = "Necrotic" } }, rating = { currentSeasonScore = 1500 } } })
+            local nm, id, limit, tex, bg, map = C_ChallengeMode.GetMapUIInfo(375)
+            return idle .. "#" .. J(C_LFGList.GetActivityInfoTable(5).fullName, C_LFGList.GetActivityInfoTable(5).isPvpActivity, C_LFGList.GetSearchResultInfo(3).numMembers,
+                C_LFGList.GetSearchResultInfo(3).isDelisted, nz(C_LFGList.GetSearchResultInfo(4)), C_ChallengeMode.GetActiveChallengeMapID(), C_ChallengeMode.IsChallengeModeActive(),
+                table.concat(C_ChallengeMode.GetMapTable(), ","), nm, id, limit, tex, bg, map, C_PlayerInfo.GetPlayerMythicPlusRatingSummary("player").currentSeasonScore,
+                #C_PlayerInfo.GetPlayerMythicPlusRatingSummary("player").runs)
+        end, FOREVER), "returned [nil|nil|nil|false|0|nil#Dungeon|false|4|false|nil|375|true|375,376|Mists|375|1800|5|0|0|1500|0]")
+    end)
+
+    test("level 9 bar2: secrets are never restricted on the classic client, and follow the secrets area on the other", function()
+        local function f(ctx)
+            local idle = J(C_Secrets.ShouldAurasBeSecret(), C_Secrets.HasSecretRestrictions(), C_Secrets.GetSpellAuraSecrecy(1))
+            ctx.character({ secrets = { auras = true, spellAuras = { [7] = 1 } } })
+            local a = J(C_Secrets.ShouldAurasBeSecret(), C_Secrets.ShouldUnitAuraIndexBeSecret(), C_Secrets.ShouldUnitIdentityBeSecret(), C_Secrets.HasSecretRestrictions(),
+                C_Secrets.GetSpellAuraSecrecy(7), C_Secrets.GetSpellAuraSecrecy(8), issecretvalue(1))
+            ctx.character({ secrets = { all = true } })
+            return idle .. "#" .. a .. "#" .. J(C_Secrets.ShouldUnitIdentityBeSecret(), C_Secrets.CanCompareUnitTokens())
+        end
+        T.eq(ok(9, f, FOREVER), "returned [false|false|0#true|true|false|true|1|0|false#true|false]")
+        T.eq(ok(9, f, ERA), "returned [false|false|0#false|false|false|false|0|0|false#false|true]")
+    end)
+
+    test("level 9 bar2: trait trees, configs and talents answer what a test fills, and nothing before", function()
+        T.eq(ok(9, function(ctx)
+            local idle = J(nz(C_ClassTalents.GetActiveConfigID()), nz(C_Traits.GetConfigInfo(1)), #C_Traits.GetTreeNodes(2), #C_ClassTalents.GetConfigIDsBySpecID(71), #C_SpecializationInfo.GetAllSelectedPvpTalentIDs())
+            ctx.character({ traits = { activeConfigID = 1, configs = { [1] = { ID = 1, name = "Build", treeIDs = { 2 } } }, nodes = { [10] = { ID = 10, ranksPurchased = 1 } },
+                entries = { [20] = { definitionID = 30 } }, definitions = { [30] = { spellID = 99 } }, trees = { [2] = { nodes = { 10 }, info = { ID = 2 } } },
+                bySpec = { [71] = { 1 } }, lastSelected = { [71] = 1 }, pvpTalents = { 5, 6 }, talents = { [8] = { talentID = 8, name = "Sprint" } } } })
+            return idle .. "#" .. J(C_ClassTalents.GetActiveConfigID(), C_Traits.GetConfigInfo(1).name, C_Traits.GetNodeInfo(1, 10).ranksPurchased, C_Traits.GetEntryInfo(1, 20).definitionID,
+                C_Traits.GetDefinitionInfo(30).spellID, C_Traits.GetTreeNodes(2)[1], C_Traits.GetTreeInfo(1, 2).ID, C_ClassTalents.GetConfigIDsBySpecID(71)[1],
+                C_ClassTalents.GetLastSelectedSavedConfigID(71), #C_SpecializationInfo.GetAllSelectedPvpTalentIDs(), C_SpecializationInfo.GetTalentInfo({ talentID = 8 }).name,
+                nz(C_Traits.GetNodeInfo(1, 11)))
+        end, FOREVER), "returned [nil|nil|0|0|0#1|Build|1|30|99|10|2|1|1|2|Sprint|nil]")
+    end)
+
+    test("level 9 bar2: mirror timers, equipment sets, spell costs, loot method, summons, race and tooltip data come from the state", function()
+        T.eq(ok(9, function(ctx)
+            local idle = J(nz(GetMirrorTimerProgress("BREATH")), RegionalUniqueNamesEnabled(), #C_EquipmentSet.GetEquipmentSetIDs(), #C_Spell.GetSpellPowerCost(1), C_PartyInfo.GetLootMethod() == Enum.LootMethod.Personal,
+                C_IncomingSummon.IncomingSummonStatus("player"), UnitRealmRelationship("player"), nz(UnitPvpClassification("player")), nz(UnitPhaseReason("player")))
+            ctx.character({ mirrors = { { timer = "BREATH", value = 30000, maxvalue = 60000, scale = -1, label = "Breath" } }, equipmentSets = { [4] = { name = "Tank" }, [2] = { name = "Heal" } },
+                player = { regionalNames = true, spellCosts = { [1] = { { name = "RAGE", cost = 10, type = 1 } } }, summonStatus = 1, realmRelation = 2, pvpClassification = "FlagCarrierHorde", phaseReason = 1, nextCast = 77 },
+                group = { type = "party", members = { { name = "Anna" } } }, chatBubbles = { 1 }, cooldowns = { spells = { [9] = { charges = { current = 1, max = 2, start = 100, duration = 8 }, lossOfControl = { start = 5, duration = 3 } } } } })
+            local c = C_Spell.GetSpellPowerCost(1)[1]
+            local t = C_TooltipInfo.GetUnit("player")
+            local d = C_Spell.GetSpellChargeDuration(9)
+            return idle .. "#" .. J(GetMirrorTimerProgress("BREATH"), J(GetMirrorTimerInfo(1)), RegionalUniqueNamesEnabled(), table.concat(C_EquipmentSet.GetEquipmentSetIDs(), ","), c.name, c.cost, c.minCost,
+                C_PartyInfo.GetLootMethod() == Enum.LootMethod.Group, C_IncomingSummon.IncomingSummonStatus("player"), UnitRealmRelationship("player"), UnitPvpClassification("player") == Enum.PvPUnitClassification.FlagCarrierHorde,
+                UnitPhaseReason("player"), C_AssistedCombat.GetNextCastSpell(), #C_ChatBubbles.GetAllChatBubbles(), d:GetTotalDuration(), C_Spell.GetSpellLossOfControlCooldownInfo(9).duration,
+                C_Spell.GetSpellLossOfControlCooldownInfo(10).duration, t.type, t.lines[1].leftText == UnitName("player"), nz(C_TooltipInfo.GetUnit("focus")))
+        end, FOREVER), "returned [nil|false|0|0|true|0|1|nil|nil#30000|BREATH|30000|60000|-1|0|Breath|true|2,4|RAGE|10|10|true|1|2|true|1|77|1|8|3|0|2|true|nil]")
+    end)
+end
+-- === end of feat/bar-defaults2 ===
 
 finish()

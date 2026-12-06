@@ -196,6 +196,14 @@ local function compileToc(Lua51, H, path, tocOpts)
     return chunks, nil, warnings
 end
 
+-- The host's loadfile and dofile, taken when this file loads: a fake client built outside Runner.run (H.stubClient with no restore)
+-- strips them from _G, and a run (which loads the harness again) must still start. Run puts them back first.
+local hostLoadfile, hostDofile = loadfile, dofile
+local function restoreHostLoaders()
+    if rawget(_G, "loadfile") == nil then rawset(_G, "loadfile", hostLoadfile) end
+    if rawget(_G, "dofile") == nil then rawset(_G, "dofile", hostDofile) end
+end
+
 local function runChunks(chunks, name, ns)
     for _, chunk in ipairs(chunks) do
         local ok, e = pcall(chunk, name, ns)
@@ -274,11 +282,12 @@ function Runner.run(spec, opts)
         copy.checkThat = "early"
         opts = copy
     end
+    restoreHostLoaders()
     local root = opts.root or "."
     local jns = {}
-    assert(loadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
-    local _, _, _, _, H = dofile(root .. "/tests/harness.lua")()
-    local Lua51 = dofile(root .. "/tools/lua51_check.lua")
+    assert(hostLoadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
+    local _, _, _, _, H = hostDofile(root .. "/tests/harness.lua")()
+    local Lua51 = hostDofile(root .. "/tools/lua51_check.lua")
     local tocPath = pathJoin(root, spec.toc)
     -- The TOC's interface: its first number, or the one ct test names for the client it runs (opts, never a plan's key).
     local function tocIface() return opts.interface or tocInterface(tocPath) end
@@ -427,6 +436,26 @@ function Runner.run(spec, opts)
     local function charKey(c) return c.name .. "-" .. c.realm end
     local curChar -- level 7: { name, realm } of the character logged in now
     local charStore -- level 7: the per-character saved variables of each character of the group, by Name-Realm
+    -- Level 9: the character state (tests/fake_character.lua). The states a test set (spec.state, then each ctx.character call) are replayed
+    -- on every load, with no events, so a reload keeps the character.
+    local characterSpecs = {}
+    if l9 and spec.state ~= nil then characterSpecs[1] = spec.state end
+    local function replayCharacter(st)
+        if not (l9 and st.character) then return end
+        for _, c in ipairs(characterSpecs) do
+            local ok, err = pcall(st.character.set, c)
+            if not ok then error(tostring(err), 0) end
+        end
+    end
+    -- Level 9 (feat/bar-capi): ctx.state keeps the other C_* state (st.capi: game rules, mounts, equipment sets, gossip, ...). Replayed like the character.
+    local capiSpecs = {}
+    local function replayCapi(st)
+        if not (l9 and st.capi) then return end
+        for _, c in ipairs(capiSpecs) do
+            local ok, err = pcall(st.capi.set, c)
+            if not ok then error(tostring(err), 0) end
+        end
+    end
     local groupItems -- level 7: the uncached item ids of the group (a set); data that came in stays across a reload
 
     local restoreGlobals = H.snapshot()
@@ -644,7 +673,7 @@ function Runner.run(spec, opts)
     local madeClients = {} -- the fake clients of every load, for the templates no data knows (#391)
     local function client()
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
-            clock = timed and { start = clockStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
+            clock = timed and { start = clockStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, uiSource = l9 and surface and H.uiSourceDir(surface.client, opts.uiSource) or nil, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
             addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm })
         interface = select(4, _G.GetBuildInfo())
         madeClients[#madeClients + 1] = st
@@ -657,6 +686,8 @@ function Runner.run(spec, opts)
         loads = loads + 1
         local st = client()
         cur = { st = st, entries = {}, counts = counts, saved = {}, boxes = {}, mocks = mocks, facts = {}, runErrs = {} }
+        replayCharacter(st)
+        replayCapi(st)
         plainCreate = _G.CreateFrame
         -- What the shared fake client lacked: a record of the events a frame registered.
         local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
@@ -852,6 +883,10 @@ function Runner.run(spec, opts)
                 -- Level 9: the client fires COMBAT_LOG_EVENT_UNFILTERED with no value; the payload is what CombatLogGetCurrentEventInfo
                 -- answers (wiki: API CombatLogGetCurrentEventInfo). ctx.fire keeps its values for that call and gives the handlers none.
                 if ev == "COMBAT_LOG_EVENT_UNFILTERED" and cur.st.level9 then
+                    if events then -- the level 4 check first (the event must exist); the payload is no event value, so it counts none
+                        local p = eventProblem(ev, 0, "ctx.fire")
+                        if p then error(p, 2) end
+                    end
                     cur.st.combatLog = { n = select("#", ...), ... }
                     local n, ferr = asAddon(fire, ev)
                     if not n then error(("%s handler threw %s"):format(tostring(ev), tostring(ferr)), 2) end
@@ -884,6 +919,12 @@ function Runner.run(spec, opts)
                 end
                 asAddon(cur.st.resolveDrivers)
                 if not n then error(("%s handler threw %s"):format(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED", tostring(ferr)), 2) end
+            end,
+            -- Level 9: moveCursor(frame) puts the cursor at the frame's center with the frame as mouse focus; moveCursor(nil, x, y) puts
+            -- it at a point with none; moveCursor() puts it back at the screen's center.
+            moveCursor = function(frame, x, y)
+                if not cur.st.level9 then error("ctx.moveCursor: needs offline level 9", 2) end
+                H.moveCursor(frame, x, y)
             end,
             advance = function(seconds)
                 local ran, werr = asAddon(cur.st.advance, seconds)
@@ -940,6 +981,42 @@ function Runner.run(spec, opts)
                 return c
             end,
             -- Level 8 (#370): the addon messages the addon sent (C_ChatInfo.SendAddonMessage and its kin), in order. None arrives.
+            -- Level 9: fills the character the fake client answers from (tests/fake_character.lua): equipment, bags, auras, quests, spellbook,
+            -- talents, actionbars, group, target, focus, mouseover, pet, money, reputation, skills, professions, tradeskill, mail, guild,
+            -- currencies, cooldowns, cursor, instance, stats, rest, known, active, merchant. Each area the table names replaces that
+            -- area (false clears it; reset = true clears everything first) and fires its events at the addon's frames, for the events the
+            -- client has. No value returns the state. It stays across ctx.reload.
+            character = function(c)
+                if not l9 then error("ctx.character needs offline level 9", 2) end
+                if c == nil then return cur.st.character.get() end
+                if type(c) ~= "table" then error("ctx.character: the state is a table such as { money = 5000, target = { name = \"Defias\" } }", 2) end
+                local ok, evs = pcall(cur.st.character.set, c)
+                if not ok then error(tostring(evs), 2) end
+                characterSpecs[#characterSpecs + 1] = c
+                for _, x in ipairs(evs) do
+                    if not events or events[x[1]] then
+                        local n, ferr = asAddon(fire, x[1], unpack(x, 2, x.n))
+                        if not n then error(("%s handler threw %s"):format(x[1], tostring(ferr)), 2) end
+                    end
+                end
+            end,
+            -- Level 9: fills the state of the other C_* functions (tests/fake_capi.lua, tests/fake_capi_state.lua). Each area the table
+            -- names replaces that area (false clears it) and fires its events at the addon's frames, as ctx.character does. No value returns
+            -- the live state. It stays across ctx.reload.
+            state = function(c)
+                if not l9 then error("ctx.state needs offline level 9", 2) end
+                if c == nil then return cur.st.capi.get() end
+                if type(c) ~= "table" then error("ctx.state: the state is a table such as { warMode = true, mounts = { ... } }", 2) end
+                local ok, evs = pcall(cur.st.capi.set, c)
+                if not ok then error(tostring(evs), 2) end
+                capiSpecs[#capiSpecs + 1] = c
+                for _, x in ipairs(evs) do
+                    if not events or events[x[1]] then
+                        local n, ferr = asAddon(fire, x[1], unpack(x, 2, x.n))
+                        if not n then error(("%s handler threw %s"):format(x[1], tostring(ferr)), 2) end
+                    end
+                end
+            end,
             addonSent = function()
                 if not l8 then error("ctx.addonSent needs offline level 8", 2) end
                 local c = {}
@@ -1150,12 +1227,22 @@ function Runner.run(spec, opts)
             ldeps[#ldeps + 1] = { name = n, chunks = chunks, toc = dtoc, saved = meta.savedVariables }
             for _, d in ipairs(ldeps) do d.fields = H.tocFields(d.toc) or {} end
         end
+        -- The host's globals are visible only while prepare reads the folder. Addon code that calls this keeps the values it gave the
+        -- hidden names (ffi, say): they go back after the host's come off. A hook (lent) already has the host's values.
         local hid = not lent
-        if hid then cur.unhide() end
+        local mine
+        if hid then
+            mine = {}
+            for _, n in ipairs(hidden) do mine[n] = rawget(_G, n) end
+            cur.unhide()
+        end
         H.budgetPaused = true
         local pok, reason, why = pcall(prepare)
         H.budgetPaused = false
-        if hid then cur.unhide = hideGlobals(hidden) end
+        if hid then
+            cur.unhide = hideGlobals(hidden)
+            for _, n in ipairs(hidden) do rawset(_G, n, mine[n]) end
+        end
         if not pok then warn(("the load-on-demand addon %s does not load: %s"):format(n, tostring(reason))); return false, "CORRUPT" end
         if reason then
             if why then warn(("the load-on-demand addon %s does not load: %s"):format(n, tostring(why))) end
@@ -1168,11 +1255,12 @@ function Runner.run(spec, opts)
         lodSeen[n:lower()] = true
         for _, d in ipairs(ldeps) do
             for _, sv in ipairs(d.saved) do rawset(_G, sv, nil) end
-            local rok, rerr = runChunks(d.chunks, d.name, {})
+            -- Through asAddon: from a hook (lent) the chunks and the ADDON_LOADED handlers still run without the host's globals.
+            local rok, rerr = asAddon(runChunks, d.chunks, d.name, {})
             if not rok then warn(("the load-on-demand addon %s raised %s"):format(d.name, tostring(rerr))) end
             d.done = true
             if lifecycle then
-                local fn, ferr = fire("ADDON_LOADED", d.name, false)
+                local fn, ferr = asAddon(fire, "ADDON_LOADED", d.name, false)
                 if not fn then warn(("ADDON_LOADED handler threw %s"):format(tostring(ferr))) end
             end
         end
@@ -1392,6 +1480,16 @@ function Runner.run(spec, opts)
             local all = {}
             for _, w in ipairs(warnings or {}) do all[#all + 1] = w end
             for _, w in ipairs(runWarnings) do all[#all + 1] = w end
+            -- Level 9: a key, call or number the model guessed with no client data behind it, once per name (a typo answers silently)
+            local guessedSaid = {}
+            for _, c in ipairs(madeClients) do
+                for _, n in ipairs(c.frames.guessed9 or {}) do
+                    if not guessedSaid[n] then
+                        guessedSaid[n] = true
+                        all[#all + 1] = ("guessed: %s is in no client data"):format(n)
+                    end
+                end
+            end
             -- Level 8 and up (#391): a template a frame names that neither the addon nor the client data knows, once per name
             local said = {}
             for _, c in ipairs(madeClients) do

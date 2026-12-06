@@ -62,6 +62,24 @@ return function(env)
     local mapID = p.mapID or 1453
     local zone = p.zone or "Stormwind City"
     local d = {}
+    -- Functions below that keep state or compute their answer (a CVar store, a sound handle counter, a formatter, the census's quality
+    -- colours, a string compare) rather than answer a chosen constant: the coverage report counts them modeled (feat/l9-charstate).
+    env.behaviorNames = {}
+    for _, name in ipairs({ "GetCVar", "GetCVarBool", "GetCVarDefault", "SetCVar", "C_CVar.GetCVar", "C_CVar.GetCVarBool", "C_CVar.GetCVarDefault",
+        "C_CVar.SetCVar", "PlaySound", "PlaySoundFile", "PlayMusic", "issecretvalue", "issecrettable", "canaccessvalue", "canaccesstable",
+        "GetMoneyString", "GetItemQualityColor", "C_Item.GetItemQualityColor", "strcmputf8i",
+        -- feat/bar-defaults: the addon list and its enable state, the addon-message prefix registry, the combat log payload, the binding
+        -- store, and calls that compute their answer from the census's strings, the clock or the files on disk.
+        "C_AddOns.LoadAddOn", "LoadAddOn", "C_AddOns.GetAddOnInfo", "GetAddOnInfo", "C_AddOns.GetNumAddOns", "GetNumAddOns",
+        "C_AddOns.DoesAddOnExist", "C_AddOns.GetAddOnEnableState", "GetAddOnEnableState", "C_AddOns.IsAddOnLoadOnDemand",
+        "C_AddOns.EnableAddOn", "C_AddOns.DisableAddOn", "C_ChatInfo.RegisterAddonMessagePrefix", "C_ChatInfo.IsAddonMessagePrefixRegistered",
+        "C_ChatInfo.GetRegisteredAddonMessagePrefixes", "C_ChatInfo.SendAddonMessage", "C_ChatInfo.SendAddonMessageLogged",
+        "SendAddonMessage", "CombatLogGetCurrentEventInfo", "SetBinding", "SetBindingClick", "SetBindingSpell", "SetBindingItem",
+        "SetBindingMacro", "GetBindingKey", "GetBindingAction", "SetOverrideBinding", "SetOverrideBindingClick", "SetOverrideBindingSpell",
+        "SetOverrideBindingItem", "SetOverrideBindingMacro", "ClearOverrideBindings", "SaveBindings", "LoadBindings", "GetCurrentBindingSet",
+        "GetBindingText", "C_ClassColor.GetClassColor", "C_CreatureInfo.GetClassInfo", "FillLocalizedClassList", "GetServerTime",
+        "C_DateAndTime.GetCurrentCalendarTime", "C_DateAndTime.GetServerTimeLocal", "GetGameTime", "C_DateAndTime.IsDayTime",
+        "C_UIFileAsset.IsKnownFile", "GetFileIDFromPath", "EnumerateFrames", "strsplittable", "difftime" }) do env.behaviorNames[name] = true end
     -- #373: the harvested map tree replaces the small built-in one; harvested spells give names and icons.
     local data = env.data or {}
     local MAPS = MAPS
@@ -70,6 +88,17 @@ return function(env)
         for id, m in pairs(data.maps) do MAPS[id] = { name = m.name, mapType = m.mapType, parentMapID = m.parent or 0, instance = m.instance, rect = m.rect } end
     end
     local spells = data.spells or {}
+    -- A harvested spell answers from the client's own spell data (a measurement): the coverage report counts these measured.
+    env.harvestNames = {}
+    -- The map functions answer from the harvested tree when there is one (they walk or convert its rectangles): measured.
+    if next(data.maps or {}) then
+        for _, name in ipairs({ "C_Map.GetMapInfo", "C_Map.GetMapChildrenInfo", "C_Map.GetWorldPosFromMapPos", "C_Map.GetMapWorldSize",
+            "C_Map.GetMapRectOnMap" }) do env.harvestNames[name] = true end
+    end
+    if next(spells) then
+        for _, name in ipairs({ "GetSpellInfo", "GetSpellTexture", "C_Spell.GetSpellInfo", "C_Spell.GetSpellName", "C_Spell.GetSpellTexture",
+            "C_Spell.DoesSpellExist" }) do env.harvestNames[name] = true end
+    end
     local function isPlayer(u) return type(u) == "string" and u:lower() == "player" end
 
     -- The character (wiki: API UnitGUID, UnitLevel, UnitExists). Another unit is not there: no target, no group.
@@ -282,19 +311,33 @@ return function(env)
     d["C_AddOns.GetNumAddOns"] = function() return #list end
     d.GetNumAddOns = d["C_AddOns.GetNumAddOns"]
     -- name, title, notes, loadable, reason, security, updateAvailable (wiki: API C_AddOns.GetAddOnInfo)
+    -- Level 9: C_AddOns.DisableAddOn and EnableAddOn keep a flag per addon (wiki: API C_AddOns.DisableAddOn); a disabled addon has
+    -- enable state 0 and is not loadable (reason "DISABLED"). Levels 1 to 8 answer as before.
+    local disabled = {}
+    local function off(a) return env.level9 and a ~= nil and disabled[a.name:lower()] == true end
     d["C_AddOns.GetAddOnInfo"] = function(n)
         local a = find(n)
         if not a then return nil end
-        return a.name, a.fields.title or a.name, a.fields.notes, true, nil, "INSECURE", false
+        return a.name, a.fields.title or a.name, a.fields.notes, not off(a), off(a) and "DISABLED" or nil, "INSECURE", false
     end
     d.GetAddOnInfo = d["C_AddOns.GetAddOnInfo"]
     d["C_AddOns.DoesAddOnExist"] = function(n) return find(n) ~= nil end
-    d["C_AddOns.GetAddOnEnableState"] = function(n) if find(type(n) == "string" and n or nil) or find(n) then return 2 end; return 0 end
+    d["C_AddOns.GetAddOnEnableState"] = function(n)
+        local a = find(type(n) == "string" and n or nil) or find(n)
+        if a and not off(a) then return 2 end
+        return 0
+    end
     -- The older global takes (character, addon); with one argument it is the addon (wiki: API GetAddOnEnableState).
     d.GetAddOnEnableState = function(a, b) if b ~= nil then return d["C_AddOns.GetAddOnEnableState"](b) end; return d["C_AddOns.GetAddOnEnableState"](a) end
-    d["C_AddOns.IsAddOnLoadOnDemand"] = function() return false end
-    d["C_AddOns.EnableAddOn"] = function() end
-    d["C_AddOns.DisableAddOn"] = function() end
+    -- Level 9 reads the X-/LoadOnDemand field of the addon's TOC (wiki: TOC format); older levels answer false.
+    d["C_AddOns.IsAddOnLoadOnDemand"] = function(n)
+        local a = env.level9 and find(n)
+        if not a then return false end
+        local v = a.fields.loadondemand or a.fields.LoadOnDemand
+        return v == "1" or v == 1 or v == true
+    end
+    d["C_AddOns.EnableAddOn"] = function(n) local a = env.level9 and find(n); if a then disabled[a.name:lower()] = nil end end
+    d["C_AddOns.DisableAddOn"] = function(n) local a = env.level9 and find(n); if a then disabled[a.name:lower()] = true end end
     d["C_AddOns.GetAddOnDependencies"] = function() end
 
     -- Addon messages: a prefix registers, a message is kept for ctx.addonSent and never arrives (wiki: API
@@ -385,32 +428,34 @@ return function(env)
         function c:SetName(n) self.name = n end
         function c:GetParentCategory() return self.parent end
         function c:GetSubcategories() return self.subcategories end
-        -- SettingsCategoryMixin's other methods (wow-ui-source Blizzard_Settings_Shared/Blizzard_Category.lua, Forever 1.60.1 and
-        -- Era 1.15.9; #410): an addon calls category:SetExpanded(true) and the like on the category it registered.
-        c.order = c.ID
-        function c:GetOrder() return self.order end
-        function c:SetOrder(o) self.order = o end
-        function c:SetParentCategory(p) self.parent = p end
-        function c:HasParentCategory() return self:GetParentCategory() ~= nil end
-        function c:HasSubcategories() return #self.subcategories > 0 end
-        function c:GetQualifiedName() -- SETTINGS_SUBCATEGORY_FMT is not in the source checkouts: the format is chosen
-            local p = self:GetParentCategory()
-            if p then return (_G.SETTINGS_SUBCATEGORY_FMT or "%s > %s"):format(self:GetName(), p:GetName()) end
-            return self:GetName()
+        if env.level9 then
+            -- SettingsCategoryMixin's other methods (wow-ui-source Blizzard_Settings_Shared/Blizzard_Category.lua, Forever 1.60.1 and
+            -- Era 1.15.9; #410): an addon calls category:SetExpanded(true) and the like on the category it registered.
+            c.order = c.ID
+            function c:GetOrder() return self.order end
+            function c:SetOrder(o) self.order = o end
+            function c:SetParentCategory(p) self.parent = p end
+            function c:HasParentCategory() return self:GetParentCategory() ~= nil end
+            function c:HasSubcategories() return #self.subcategories > 0 end
+            function c:GetQualifiedName() -- SETTINGS_SUBCATEGORY_FMT is not in the source checkouts: the format is chosen
+                local p = self:GetParentCategory()
+                if p then return (_G.SETTINGS_SUBCATEGORY_FMT or "%s > %s"):format(self:GetName(), p:GetName()) end
+                return self:GetName()
+            end
+            function c:SetCategorySet(s) self.categorySet = s end
+            function c:GetCategorySet()
+                if self.categorySet then return self.categorySet end
+                local p = self:GetParentCategory()
+                if p then return p:GetCategorySet() end
+            end
+            function c:CreateSubcategory(n) return (category(n, nil, self)) end
+            function c:SetCategoryTutorialInfo(tooltip, callback) self.tutorial = { tooltip = tooltip, callback = callback } end
+            function c:GetCategoryTutorialInfo() return self.tutorial end
+            function c:SetExpanded(e) self.expanded = e end
+            function c:IsExpanded() return self.expanded end
+            function c:ShouldSortAlphabetically() return self.shouldSortAlphabetically end
+            function c:SetShouldSortAlphabetically(s) self.shouldSortAlphabetically = s end
         end
-        function c:SetCategorySet(s) self.categorySet = s end
-        function c:GetCategorySet()
-            if self.categorySet then return self.categorySet end
-            local p = self:GetParentCategory()
-            if p then return p:GetCategorySet() end
-        end
-        function c:CreateSubcategory(n) return (category(n, nil, self)) end
-        function c:SetCategoryTutorialInfo(tooltip, callback) self.tutorial = { tooltip = tooltip, callback = callback } end
-        function c:GetCategoryTutorialInfo() return self.tutorial end
-        function c:SetExpanded(e) self.expanded = e end
-        function c:IsExpanded() return self.expanded end
-        function c:ShouldSortAlphabetically() return self.shouldSortAlphabetically end
-        function c:SetShouldSortAlphabetically(s) self.shouldSortAlphabetically = s end
         if parent then table.insert(parent.subcategories, c) end
         categories[#categories + 1] = c
         return c, anyObject({ frame = frame })
@@ -492,8 +537,19 @@ return function(env)
         -- standing in a city with no target, no group, no nameplates, no cast and nothing on cooldown. nil is the documented answer
         -- when the thing is absent (the wiki pages of each function say so); each is an explicit function so the coverage report
         -- counts it as answered.
-        local function nothing() end
-        local function empty() return {} end
+        -- Each of them tells the answered-nothing report about the call (env.onDefault, set by H.level8 while a run records), and
+        -- env.nothingNames lets H.level8 mark the source "fake_defaults.lua (nothing)" so the coverage report counts it apart.
+        env.nothingNames = env.nothingNames or {}
+        local function nothing(name)
+            local fn = function(...) if env.onDefault then env.onDefault(name, ...) end end
+            env.nothingNames[name] = fn
+            return fn
+        end
+        local function empty(name)
+            local fn = function(...) if env.onDefault then env.onDefault(name, ...) end; return {} end
+            env.nothingNames[name] = fn
+            return fn
+        end
         -- The player's health and power are full (UnitHealth above); a percent is 0 to 100 and an absent unit has none.
         d.UnitHealthPercent = function(u) if isPlayer(u) then return 100 end; return 0 end
         d.UnitPowerPercent = function(u) if isPlayer(u) then return 100 end; return 0 end
@@ -504,7 +560,7 @@ return function(env)
         d.UnitGetIncomingHeals = function(u) if isPlayer(u) then return 0 end end
         for _, name in ipairs({ "UnitThreatSituation", "UnitThreatPercentageOfLead", "UnitCastingDuration", "UnitChannelDuration",
             "UnitEmpoweredChannelDuration", "UnitEmpoweredStagePercentages", "UnitPhaseReason", "UnitPvpClassification", "UnitBattlePetLevel",
-            "GetRaidTargetIndex", "GetUnitChargedPowerPoints", "GetUnitPowerBarInfoByID", "GetXPExhaustion" }) do d[name] = nothing end
+            "GetRaidTargetIndex", "GetUnitChargedPowerPoints", "GetUnitPowerBarInfoByID", "GetXPExhaustion" }) do d[name] = nothing(name) end
         d.GetPlayerFacing = function() return 0 end -- facing north
         d.GetMirrorTimerProgress = function() return 0 end
 
@@ -532,11 +588,11 @@ return function(env)
             "C_Reputation.GetWatchedFactionData", "C_Reputation.GetFactionDataByID", "C_BattleNet.GetGameAccountInfoByID",
             "C_BattleNet.GetAccountInfoByID", "C_GossipInfo.GetFriendshipReputation", "C_EncounterJournal.GetSectionInfo",
             "C_LFGList.GetSearchResultInfo", "C_LFGList.GetActivityInfoTable", "C_XMLUtil.GetTemplateInfo", "C_TooltipInfo.GetHyperlink",
-            "C_TooltipInfo.GetUnit" }) do d[name] = nothing end
+            "C_TooltipInfo.GetUnit" }) do d[name] = nothing(name) end
         -- Lists: nothing to list (nameplates, gossip, equipment sets, chat bubbles, spell costs, pvp talents, quest objectives).
         for _, name in ipairs({ "C_NamePlate.GetNamePlates", "C_GossipInfo.GetOptions", "C_GossipInfo.GetAvailableQuests",
             "C_GossipInfo.GetActiveQuests", "C_EquipmentSet.GetEquipmentSetIDs", "C_ChatBubbles.GetAllChatBubbles", "C_Spell.GetSpellPowerCost",
-            "C_SpecializationInfo.GetAllSelectedPvpTalentIDs", "C_QuestLog.GetQuestObjectives" }) do d[name] = empty end
+            "C_SpecializationInfo.GetAllSelectedPvpTalentIDs", "C_QuestLog.GetQuestObjectives" }) do d[name] = empty(name) end
         d["C_IncomingSummon.IncomingSummonStatus"] = function() return 0 end -- SummonStatus.None
         d["C_EditMode.GetLayouts"] = function() return { layouts = {}, activeLayout = 1 } end
         -- CurrencyInfo (wiki: API C_CurrencyInfo.GetCurrencyInfo): a currency the character never earned: zero of it.
@@ -594,7 +650,7 @@ return function(env)
             "C_AzeriteEssence.GetEssenceInfo", "C_AreaPoiInfo.GetAreaPOIForMap", "PlayerGetTimerunningSeasonID", "GetResSicknessDuration",
             "C_VoiceChat.GetMemberGUID", "C_UnitAuras.GetAuraBaseDuration", "C_SuperTrack.GetSuperTrackedQuestID",
             "C_Soulbinds.GetSoulbindData", "C_PvP.GetMatchPVPStatColumns",
-        }) do d[name] = nothing end
+        }) do d[name] = nothing(name) end
         for _, name in ipairs({
             "C_EncounterTimeline.GetEventList", "C_ChallengeMode.GetMapTable", "C_MapExplorationInfo.GetExploredMapTextures",
             "C_Map.GetMapArtLayers", "C_MountJournal.GetMountIDs", "C_UnitAuras.GetUnitAuras", "C_QuestLog.GetAllCompletedQuestIDs",
@@ -607,7 +663,7 @@ return function(env)
             "C_MapExplorationInfo.GetExploredAreaIDsAtPosition", "C_DeathRecap.GetRecapEvents", "C_DamageMeter.GetAvailableCombatSessions",
             "C_Club.GetSubscribedClubs", "C_AzeriteEssence.GetMilestones", "C_AzeriteEssence.GetEssences",
             "C_AssistedCombat.GetRotationSpells",
-        }) do d[name] = empty end
+        }) do d[name] = empty(name) end
         for _, name in ipairs({ "IsKeyDown", "C_Item.IsCosmeticItem", "C_PlayerInfo.IsConnected", "C_QuestLog.ReadyForTurnIn", "UnitIsBattlePet" }) do d[name] = function() return false end end
         d["C_CurveUtil.EvaluateColorFromBoolean"] = function(b, ifTrue, ifFalse) if b then return ifTrue end; return ifFalse end
         -- The table form (wiki: API C_Spell.GetSpellCooldown, SpellCooldownInfo).
@@ -707,18 +763,38 @@ return function(env)
         d.SetOverrideBindingMacro = function(owner, _, key, macro) override(owner, key, "MACRO " .. tostring(macro)) end
         d.ClearOverrideBindings = function(owner) overrides[owner] = nil end
         -- SaveBindings keeps the current bindings; LoadBindings brings the saved ones back. 1 is the account set (ACCOUNT_BINDINGS).
-        d.SaveBindings = function()
+        local bindingSet = 1 -- 1 is the account set, 2 the character set (wiki: API GetCurrentBindingSet; ACCOUNT_BINDINGS, CHARACTER_BINDINGS)
+        d.SaveBindings = function(set)
+            if set == 1 or set == 2 then bindingSet = set end
             saved = { bound = {}, order = { unpack(order) } }
             for k, v in pairs(bound) do saved.bound[k] = v end
         end
-        d.LoadBindings = function()
+        d.LoadBindings = function(set)
+            if set == 1 or set == 2 then bindingSet = set end
             bound, order = {}, {}
             if saved then
                 for k, v in pairs(saved.bound) do bound[k] = v end
                 order = { unpack(saved.order) }
             end
         end
-        d.GetCurrentBindingSet = function() return 1 end
+        d.GetCurrentBindingSet = function() return bindingSet end
+        -- GetBindingText(binding, prefix, returnAbbr): the localized text of a binding such as "ALT-CTRL-F1". The key comes from the
+        -- census's string KEY_<key> (the prefix argument replaces "KEY_"), the modifiers from ALT_KEY_TEXT, CTRL_KEY_TEXT and
+        -- SHIFT_KEY_TEXT; a name with no string stands for itself. The modifier form is unmeasured, chosen.
+        d.GetBindingText = function(binding, prefix)
+            if type(binding) ~= "string" then return "" end
+            local out, rest = {}, binding
+            while true do
+                local m, r = rest:match("^(%u+)%-(.+)$")
+                if m == "ALT" or m == "CTRL" or m == "SHIFT" then
+                    local label = rawget(_G, m .. "_KEY_TEXT")
+                    out[#out + 1] = (type(label) == "string" and label or m) .. "-"
+                    rest = r
+                else break end
+            end
+            local text = rawget(_G, (type(prefix) == "string" and prefix or "KEY_") .. rest)
+            return table.concat(out) .. (type(text) == "string" and text or rest)
+        end
 
         -- An empty action bar slot answers nothing (wiki: API GetActionInfo).
         d.GetActionInfo = function() return nil end
