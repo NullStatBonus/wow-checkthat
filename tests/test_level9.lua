@@ -3272,11 +3272,11 @@ do
         local st = H.stubClient({ client = assert(H.clientSurface("era", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
             clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
         for _, name in ipairs({ "GetScreenHeight", "GetScreenWidth", "GetPhysicalScreenSize", "GetRealZoneText", "GetMouseFoci", "IsMouseButtonDown",
-            "C_Map.GetBestMapForUnit", "UnitOnTaxi", "UnitPosition", "GetRaidTargetIndex", "IsModifiedClick", "UnitXP", "C_Seasons.GetActiveSeason" }) do
+            "C_Map.GetBestMapForUnit", "UnitOnTaxi", "UnitPosition", "GetRaidTargetIndex", "IsModifiedClick", "UnitXP", "C_Seasons.GetActiveSeason",
+            "GetBindingKey", "GetBindingAction", "GetBindingFromClick", "SetOverrideBindingClick", "SetBinding", "SaveBindings", "GetCurrentBindingSet", "C_KeyBindings.GetBindingByKey" }) do
             T.eq(st.installedFrom[name], "character-state", name)
         end
-        for _, name in ipairs({ "C_AddOns.LoadAddOn", "C_AddOns.GetAddOnInfo", "C_ChatInfo.RegisterAddonMessagePrefix", "CombatLogGetCurrentEventInfo", "GetBindingKey",
-            "SetOverrideBindingClick", "GetBindingText", "C_ClassColor.GetClassColor", "C_UIFileAsset.IsKnownFile" }) do
+        for _, name in ipairs({ "C_AddOns.LoadAddOn", "C_AddOns.GetAddOnInfo", "C_ChatInfo.RegisterAddonMessagePrefix", "CombatLogGetCurrentEventInfo", "GetBindingText", "C_ClassColor.GetClassColor", "C_UIFileAsset.IsKnownFile" }) do
             T.eq(st.installedFrom[name], "fake_defaults.lua (behavior)", name)
         end
         for _, name in ipairs({ "C_Map.GetMapInfo", "C_Map.GetMapChildrenInfo", "C_Map.GetWorldPosFromMapPos" }) do
@@ -4604,6 +4604,27 @@ test("retest-last: an object the addon dropped is finalized while the run's glob
     ok(9, f, FOREVER)
     collectgarbage(); collectgarbage()
     T.eq(seen, "function")
+end)
+
+-- fix/binding-state: ONE binding state answers the whole family; the tester's measured ACTIONBUTTON1 never answers the idle character.
+test("level 9 binding state: one state answers GetBindingFromClick, GetBindingKey, GetBindingAction, GetBindingByKey, GetBinding and the Set calls", function()
+    local script = function(ctx)
+        local idle = J(GetBindingFromClick("LeftButton"), GetBindingAction("1"), GetBindingKey("ACTIONBUTTON1"), C_KeyBindings.GetBindingByKey("ACTIONBUTTON1"), GetNumBindings())
+        ctx.character({ bindings = { list = { { command = "ACTIONBUTTON1", category = "ACTIONBAR", key1 = "1" } } } })
+        local defined = J(GetBindingAction("1"), GetBindingKey("ACTIONBUTTON1"), C_KeyBindings.GetBindingByKey("ACTIONBUTTON1"), GetBinding(1))
+        SetBinding("shift-button1", "ACTIONBUTTON1")
+        ctx.modifier("shift", true)
+        local click = J(GetBindingFromClick("LeftButton"), GetBindingFromClick("RightButton"))
+        ctx.modifier("shift", false)
+        local noMod = GetBindingFromClick("LeftButton")
+        SetBinding("1") -- clears the defined key
+        SetBindingClick("F5", "MyButton", "RightButton")
+        SetOverrideBinding("owner", false, "F6", "ACTIONBUTTON2")
+        local after = J(GetBindingAction("1"), GetBindingAction("F5"), GetBindingAction("F6"), GetBindingAction("F6", true), GetBindingKey("ACTIONBUTTON1"), GetBinding(1))
+        SaveBindings(2); SetBinding("F5"); local cleared = GetBindingAction("F5"); LoadBindings(2)
+        return table.concat({ idle, defined, click, noMod, after, J(cleared, GetBindingAction("F5"), GetCurrentBindingSet()) }, "#")
+    end
+    T.eq(ok(9, script, ERA), "returned [||nil||0#ACTIONBUTTON1|1|1|ACTIONBUTTON1|ACTIONBAR|1|nil#ACTIONBUTTON1|##|CLICK MyButton:RightButton||ACTIONBUTTON2|SHIFT-BUTTON1|ACTIONBUTTON1|ACTIONBAR|SHIFT-BUTTON1|nil#|CLICK MyButton:RightButton|2]")
 end)
 
 finish()
