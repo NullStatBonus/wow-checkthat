@@ -2036,9 +2036,10 @@ test("feat/l9-uisource: a stub and a hand port give way to the real definition; 
     T.eq(st.generated["AuraUtil.ForEachAura"], nil)
 end)
 
-test("feat/l9-uisource: widget files stay out; a frame-making, failing or aliasing file installs nothing; a later helper is found", function()
+test("feat/l9-uisource: a read-only addon stays out; a frame-making, failing or aliasing file installs nothing; a later helper is found", function()
     local st = uisClient("era", UIS)
-    T.eq(ApproximatelyEqual(), nil, "a widget file (Scroll) is read, never installed")
+    T.eq(ApproximatelyEqual(), "fixture-widget", "a widget file (Scroll) installs too")
+    T.eq(GetValueOrCallFunction(), nil, "an addon the list only reads (Blizzard_StaticPopup) never installs")
     T.eq(ClampMod(), "fixture-sharedxml", "another Blizzard_SharedXML file installs")
     T.eq(NegateIf(), "fixture-frame-file", "a file that makes a frame while loading is read: the frame is the fake client's own")
     T.eq(CalculateDistance(), nil, "an error undoes the file's definitions")
@@ -2091,7 +2092,10 @@ test("feat/l9-uisource: the runner uses opts.uiSource, false turns it off, and t
 end)
 test("feat/l9-uisource: load-time engine answers: CreateSecureDelegate, an inert answer, a number for a missing Enum member", function()
     local st = uisClient("era", UIS)
-    local wrapped, early, member, later = CalculateAngleBetween()
+    local wrapped, early, member, later, secret, count, pad = CalculateAngleBetween()
+    T.eq(secret, false, "issecretvalue is false while loading")
+    T.eq(count, 2, "Enum.XMeta.NumValues counts the members of Enum.X the file read")
+    T.eq(pad, nil, "no gamepad state")
     T.eq(wrapped, "wrapped")
     T.eq(early, "table", "a census stub answered an inert value while the file loaded")
     T.eq(member, "number")
@@ -2099,6 +2103,53 @@ test("feat/l9-uisource: load-time engine answers: CreateSecureDelegate, an inert
     T.eq(CreateSecureDelegate, nil, "the engine function is for the sandbox, not the fake client")
     T.eq(AuraUtil.fixtureState.count, 1, "an object's state reaches the census table")
     T.eq(st.installedFrom.CalculateAngleBetween, "blizzard-ui")
+end)
+test("feat/l9-uisource: an intrinsic frame type of the source's XML runs its mixin's OnLoad on a frame of that type", function()
+    uisClient("era", UIS)
+    local f = CreateFrame("EventFrame", nil, UIParent)
+    T.eq(rawget(f, "fixtureReady"), true, "OnLoad_Intrinsic ran")
+end)
+
+test("feat/l9-uisource: a child's OnLoad runs before its parent's at level 9, in document order at level 8", function()
+    local function order(level9)
+        local surface = assert(H.clientSurface("era", "."))
+        if uisRestore then uisRestore() end
+        uisRestore = H.snapshot()
+        T.finally(function() if uisRestore then uisRestore(); uisRestore = nil end end)
+        local st = H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = level9 })
+        local seen = {}
+        _G.FxKidLoad = function() seen[#seen + 1] = "kid" end
+        _G.FxParentLoad = function() seen[#seen + 1] = "parent" end
+        -- the OnLoad comes from an inherited template, as ScrollBarBaseTemplate's does, so it is queued before the derived template's children
+        st.frames.addonTemplates.FxBase = { name = "FxBase", scripts = { { handler = "OnLoad", func = "FxParentLoad" } } }
+        st.frames.addonTemplates.FxParent = { name = "FxParent", inherits = "FxBase",
+            children = { { type = "Frame", parentKey = "Kid", scripts = { { handler = "OnLoad", func = "FxKidLoad" } } } } }
+        CreateFrame("Frame", nil, UIParent, "FxParent")
+        return table.concat(seen, ",")
+    end
+    T.eq(order(true), "kid,parent")
+    T.eq(order(false), "parent,kid")
+end)
+test("feat/l9-uisource: C math and table helpers Blizzard's MathUtil aliases, Font:SetIndentedWordWrap, and a template found without regard to case", function()
+    if uisRestore then uisRestore() end
+    uisRestore = H.snapshot()
+    T.finally(function() if uisRestore then uisRestore(); uisRestore = nil end end)
+    H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true })
+    T.eq(math.wrap(370, 0, 360), 10)
+    T.eq(math.sign(-3), -1)
+    T.eq(math.normalize(5, 0, 10), 0.5)
+    T.eq(table.count({ a = 1, b = 2 }), 2)
+    local font = CreateFont("FxFont")
+    font:SetIndentedWordWrap(true)
+    T.eq(font:GetIndentedWordWrap(), true)
+    local f = CreateFrame("Frame", nil, UIParent, "wowtrimscrollbar")
+    T.ok(f.Track ~= nil, "wowtrimscrollbar is WowTrimScrollBar")
+end)
+test("feat/l9-uisource: a census frame whose callback tables were never set up gets them on first use", function()
+    uisClient("era", UIS)
+    local object = {} -- a frame the fake client made without its XML OnLoad
+    T.eq(CallbackRegistryMixin.RegisterCallback(object), true, "OnLoad ran first")
+    T.ok(object.callbackTables ~= nil)
 end)
 -- === end of feat/l9-uisource ===
 -- === feat/l9-widgetstate: a setter keeps its state and the getter of its slot answers it (tests/fake_widgetstate.lua) ===

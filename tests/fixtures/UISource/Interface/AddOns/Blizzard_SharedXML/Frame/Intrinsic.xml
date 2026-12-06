@@ -1,0 +1,7 @@
+<Ui>
+	<Frame name="EventFrame" mixin="EventFrameMixin" intrinsic="true">
+		<Scripts>
+			<OnLoad method="OnLoad_Intrinsic"/>
+		</Scripts>
+	</Frame>
+</Ui>

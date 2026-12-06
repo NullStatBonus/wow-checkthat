@@ -18,10 +18,11 @@
 -- a hand port skips them: Blizzard's definition wins where the source has one, the hand port stays where it does not.
 -- Utility addons only: no UI panel is built (the panel addons are not read).
 local M = {}
+M.here = debug.getinfo(1, "S").source:match("^@(.*)/[^/]*$") or "tests"
 -- Path fragments of the files whose names are never installed: Blizzard's scroll, input-icon, help-tip and tooltip widgets. Their mixins run an OnLoad
 -- when a frame of a census template is made, the template data lacks the children their code reaches (a scroll bar's steppers and track), and
 -- a real OnLoad fails where a stub did not. Measured: installing them failed 8 of 101 re-test addon loads. They wait for the XML of the source.
-M.EXCLUDE = { "/Scroll/", "/InputIcons/", "HelpTip", "Tooltip" }
+M.EXCLUDE = { "Blizzard_StaticPopup/" }
 function M.excluded(id) for _, p in ipairs(M.EXCLUDE) do if id:find(p, 1, true) then return true end end return false end
 local ioerr, dbgtb = io.stderr, debug.traceback
 local inert = setmetatable({}, { __index = function(t, k) if type(k) ~= "number" then return t end end, __call = function(t) return t end, __newindex = function() end,
@@ -36,7 +37,7 @@ local function inertCall() if loadingNow then return inert end end
 -- Non-panel addons: helpers, mixins, colours and utility tables. A panel (Blizzard_AuctionHouseUI and the like) is never read.
 M.ADDONS = { "Blizzard_SharedXMLBase", "Blizzard_SharedXML", "Blizzard_SharedXMLGame", "Blizzard_FrameXMLBase", "Blizzard_FrameXMLUtil",
     "Blizzard_Colors", "Blizzard_DebugUtil", "Blizzard_ShakeUtil", "Blizzard_UIParentUtil", "Blizzard_LFGUtil", "Blizzard_TimerunningUtil",
-    "Blizzard_GamepadSharedUtility", "Blizzard_WeeklyRewardsUtil", "Blizzard_MapCanvasSecureUtil" }
+    "Blizzard_StaticPopup", "Blizzard_GamepadSharedUtility", "Blizzard_WeeklyRewardsUtil", "Blizzard_MapCanvasSecureUtil" }
 -- TOC game types each client loads (AllowLoadGameType / ExcludeLoadGameType): classic for Classic Era, mainline and camelot for Forever.
 M.GAME_TYPES = { era = { classic = true }, forever = { mainline = true, camelot = true } }
 
@@ -60,7 +61,8 @@ local function tagList(tag)
 end
 
 -- The Lua files of one TOC in order, for a client's game types. A [Family] or [Game] folder (the game resolves it) is not on disk: skipped.
-function M.tocFiles(text, gameTypes)
+function M.tocFiles(text, gameTypes, ext)
+    ext = ext or "lua"
     local files = {}
     for line in text:gmatch("[^\r\n]+") do
         if not line:match("^%s*#") and line:match("%S") then
@@ -74,7 +76,7 @@ function M.tocFiles(text, gameTypes)
                     for t in pairs(tagList(arg)) do if gameTypes[t] then excluded = true end end
                 end
             end
-            if path and path:lower():match("%.lua$") and allowed ~= false and not excluded and not path:find("%[") then
+            if path and path:lower():match("%." .. ext .. "$") and allowed ~= false and not excluded and not path:find("%[") then
                 files[#files + 1] = (path:gsub("\\", "/"))
             end
         end
@@ -98,6 +100,41 @@ function M.scan(text, file, byName)
             if g and g ~= "local" then add(g) end
         end
     end
+end
+
+-- The intrinsic frame types the XML of the utility addons declare (<Button name="EventButton" mixin="EventButtonMixin" intrinsic="true">): a
+-- template of that name with its mixin and the methods its scripts call, which the harness applies to a frame of that type before the
+-- frame's own template (Blizzard_SharedXML/Shared/Frame/EventButton.xml, EventFrame.xml, ...). Returns { [name] = template }.
+function M.intrinsics(folder, client)
+    local X = M.loadfile(M.here .. "/fake_xml.lua")()
+    local gameTypes = M.GAME_TYPES[client] or M.GAME_TYPES.forever
+    local out, seen = {}, {}
+    local function readXml(path)
+        if seen[path] then return end
+        seen[path] = true
+        local text = readFile(path)
+        if not text then return end
+        local tree = X.parse(text)
+        if not tree then return end
+        local dir = path:match("^(.*)/[^/]*$") or "."
+        for _, item in ipairs(X.items(tree, false, false)) do
+            if item.kind == "include" and item.file then readXml(dir .. "/" .. item.file:gsub("\\", "/"))
+            elseif item.kind == "widget" and item.def.intrinsic and item.def.name and out[item.def.name] == nil then
+                local d = item.def
+                local scripts = {}
+                for _, s in ipairs(d.scripts or {}) do
+                    if s.method or s.func then scripts[#scripts + 1] = { handler = s.handler, method = s.method, func = s.func, inherit = s.inherit } end
+                end
+                out[d.name] = { name = d.name, type = d.type, mixin = d.mixin, keyValues = #d.keyValues > 0 and d.keyValues or nil,
+                    scripts = scripts, intrinsic = true, inherits = d.inherits }
+            end
+        end
+    end
+    for _, addon in ipairs(M.ADDONS) do
+        local toc = readFile(folder .. "/" .. addon .. "/" .. addon .. ".toc")
+        if toc then for _, rel in ipairs(M.tocFiles(toc, gameTypes, "xml")) do readXml(folder .. "/" .. addon .. "/" .. rel) end end
+    end
+    return out
 end
 
 function M.index(folder, client)
@@ -134,12 +171,14 @@ function M.sandbox(index, st)
     local isStub = {}
     for _, fn in pairs(st.generated or {}) do isStub[fn] = true end
     local views = {}
-    local function view(tbl)
+    -- Calls whose answer while loading is nothing, not an inert value: the file tests the answer (a gamepad state) before it reads a field.
+    local NOTHING = { ["C_GamePad.GetDeviceMappedState"] = true }
+    local function view(tbl, ns)
         local v = views[tbl]
         if not v then
             v = setmetatable({}, { __index = function(_, k)
                 local x = tbl[k]
-                if type(x) == "function" and isStub[x] then return inertCall end
+                if type(x) == "function" and isStub[x] then return NOTHING[ns .. "." .. tostring(k)] and x or inertCall end
                 return x
             end, __newindex = tbl })
             views[tbl] = v
@@ -158,6 +197,7 @@ function M.sandbox(index, st)
     local engine = {
         -- Wraps a function so secure code can call it (a plain pass-through: no taint is modelled here).
         CreateSecureDelegate = function(fn) return function(...) return fn(...) end end,
+        issecretvalue = function() return false end, -- nothing is secret offline; a file keeps this one as its local copy
         GetCurrentEnvironment = function() return {} end, -- the game returns the global table; a scratch one keeps what a file stores in it out of the fake client
     }
     setmetatable(E, {
@@ -167,10 +207,19 @@ function M.sandbox(index, st)
             if e ~= nil and (rawget(_G, k) == nil or isStub[rawget(_G, k)]) then return e end
             local v = _G[k]
             if loading then
-                if type(v) == "table" and type(k) == "string" and k:match("^C_") then return view(v) end
+                if type(v) == "table" and type(k) == "string" and k:match("^C_") then return view(v, k) end
                 if type(v) == "function" and isStub[v] then return inertCall end
                 if k == "Enum" then
                     enumView = enumView or setmetatable({}, { __index = function(t, name)
+                        local base = type(name) == "string" and name:match("^(.+)Meta$")
+                        if base then -- Enum.XMeta: NumValues, MinValue, MaxValue of Enum.X (what the file has read from it so far, or the real members)
+                            local source = t[base]
+                            local n = 0
+                            local realBase = type(v) == "table" and v[base]
+                            for _ in pairs(type(realBase) == "table" and realBase or source) do n = n + 1 end
+                            local meta = { NumValues = n, MinValue = 0, MaxValue = math.max(n - 1, 0) }
+                            return meta
+                        end
                         local real = type(v) == "table" and v[name] or nil
                         local m = enumViews[name]
                         if not m then m = real and type(real) == "table" and setmetatable({}, { __index = function(_, x) local y = real[x]; if y == nil then enumIds = enumIds + 1; y = enumIds end return y end }) or enumOf(real); enumViews[name] = m end
@@ -217,10 +266,16 @@ function M.sandbox(index, st)
 end
 
 -- Installs what the census names. Returns the paths installed.
-function M.load(st, folder, client)
+function M.load(st, folder, client, env)
+    M.loadfile = env and env.loadfile or loadfile
     local root = addonsFolder(folder)
     if not root then st.uiSource = { folder = folder, error = "no Interface/AddOns/Blizzard_SharedXMLBase in this folder", installed = {} }; return {} end
     local index = M.index(root, client)
+    -- Intrinsic frame types become templates level 9 reads (an ItemButton hand port already there stays).
+    if env then
+        env.templates9 = env.templates9 or {}
+        for name, tmpl in pairs(M.intrinsics(root, client)) do if env.templates9[name] == nil then env.templates9[name] = tmpl end end
+    end
     local E, report = M.sandbox(index, st)
     local installed = {}
     local function take(path, value)
@@ -260,6 +315,27 @@ function M.load(st, folder, client)
                 ::continue::
             end
         end
+    end
+    -- A census frame that has CallbackRegistryMixin (a ScrollBox of a Blizzard panel) is made without the XML OnLoad that sets its callback tables up:
+    -- the first use sets them up, as the game's OnLoad has by then.
+    local reg = rawget(_G, "CallbackRegistryMixin")
+    if type(reg) == "table" and type(reg.OnLoad) == "function" then
+        local onLoad, wrapped = reg.OnLoad, {}
+        for member, fn in pairs(reg) do
+            if type(fn) == "function" and member ~= "OnLoad" and member ~= "GenerateCallbackEvents" then
+                wrapped[fn] = function(self, ...)
+                    if type(self) == "table" and rawget(self, "callbackTables") == nil then onLoad(self) end
+                    return fn(self, ...)
+                end
+            end
+        end
+        -- Every installed table (a mixin built on CallbackRegistryMixin holds the same functions) gets the wrapped ones.
+        for _, path in ipairs(installed) do
+            local ns, member = path:match("^([^%.]+)%.(.+)$")
+            local t = ns and rawget(_G, ns)
+            if type(t) == "table" and wrapped[rawget(t, member)] then rawset(t, member, wrapped[rawget(t, member)]) end
+        end
+        for member, fn in pairs(reg) do if wrapped[fn] then reg[member] = wrapped[fn] end end
     end
     st.uiSource = { env = E, folder = folder, client = client, files = #index.files, loaded = report.loaded, skipped = report.skipped, installed = installed }
     return installed

@@ -615,6 +615,9 @@ return function(env)
     function Font:GetJustifyV() return self.justifyV end
     function Font:SetSpacing(v) self.spacing = v end
     function Font:GetSpacing() return self.spacing end
+    -- Font:SetIndentedWordWrap (wiki: UIOBJECT Font; FontableFrameMixin:SetIndentedWordWrap calls it on its font object)
+    function Font:SetIndentedWordWrap(v) self.indentedWordWrap = v and true or false end
+    function Font:GetIndentedWordWrap() return self.indentedWordWrap or false end
     function Font:GetName() return self.fontName end
     function Font:GetObjectType() return "Font" end
     function Font:IsObjectType(t) return t == "Font" or t == "FontInstance" or t == "Object" end

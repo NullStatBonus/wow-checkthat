@@ -1083,7 +1083,9 @@ function stubFrame(frames, template, name, kind, parent, census)
         -- Level 9 (fix/l9-idle2): the intrinsic ItemButton makes its icon, Count and overlay regions (tests/fake_blizzard.lua), first.
         -- Level 9: every frame and region carries [0], its userdata handle in the game (OPie's Kindred asserts handler[0] on a frame).
         if frames.l9 and rawget(f, 0) == nil then rawset(f, 0, newproxy()) end
-        if frames.l9 and kind == "ItemButton" and frames.templates8 and frames.templates8.ItemButton then H.applyTemplates(frames, made, "ItemButton") end
+        if frames.l9 and kind == "ItemButton" and frames.templates8 and frames.templates8.ItemButton then H.applyTemplates(frames, made, "ItemButton")
+        -- Level 9 with a UI source (#157): a frame of an intrinsic type the source declares (EventFrame, EventButton) takes its mixin and OnLoad.
+        elseif frames.l9 and type(kind) == "string" and frames.templates8 and frames.templates8[kind] and frames.templates8[kind].intrinsic then H.applyTemplates(frames, made, kind) end
         if template and not frames.building then
             H.applyTemplates(frames, made, template)
             if frames.l9 and type(template) == "string" then H.applyRoot(frames, made, parent, nil, template) end -- #405
@@ -1845,7 +1847,17 @@ function H.stubClient(opts)
         -- A level 8 template whose source has children the entry lacks (DropDownToggleButton, #408) carries them under "v9".
         if not surface.templates9 then
             local all = surface.templates8
-            surface.templates9 = setmetatable({}, { __index = function(_, n) local d = all[n]; return d and d.v9 or d end })
+            -- A template is found without regard to case (LiteMount's XML inherits "WoWScrollBoxList" for Blizzard's "WowScrollBoxList",
+            -- and works in the game, #157): the exact name first.
+            local lower
+            surface.templates9 = setmetatable({}, { __index = function(_, n)
+                local d = all[n]
+                if d == nil and type(n) == "string" then
+                    if not lower then lower = {}; for k in pairs(all) do if type(k) == "string" then lower[k:lower()] = k end end end
+                    d = all[lower[n:lower()] or ""]
+                end
+                return d and d.v9 or d
+            end })
         end
         st.frames.templates8 = surface.templates9
     end
@@ -2397,8 +2409,13 @@ function H.applyGameData(st, game, generic)
     local function key(k) local n = type(k) == "string" and k:match("^#(%-?%d+)$"); return n and tonumber(n) or k end
     -- The game's own helpers in Lua's tables, where the fake client has them (Forever's math.clamp is Clamp), and ColorMixin's
     -- methods on a colour (RAID_CLASS_COLORS.WARRIOR): a stub that returns nothing would break the addon where the game works.
-    local REAL = { math = { clamp = HELPERS.Clamp, round = HELPERS.Round, lerp = HELPERS.Lerp, saturate = HELPERS.Saturate },
-        table = { contains = HELPERS.tContains, indexof = HELPERS.tIndexOf, wipe = HELPERS.wipe },
+    local REAL = { math = { clamp = HELPERS.Clamp, round = HELPERS.Round, lerp = HELPERS.Lerp, saturate = HELPERS.Saturate,
+            -- Forever's C math (wiki: math library additions; Blizzard_SharedXMLBase/MathUtil.lua aliases them): normalize is PercentageBetween, sign is -1, 0 or 1,
+            -- wrap folds a value into the half-open interval [min, max).
+            normalize = HELPERS.PercentageBetween, sign = function(v) return v > 0 and 1 or (v < 0 and -1 or 0) end,
+            wrap = function(v, lo, hi) if hi == lo then return lo end return lo + (v - lo) % (hi - lo) end },
+        table = { count = function(t) local n = 0; for _ in pairs(t) do n = n + 1 end; return n end, -- Forever's C table.count: the number of entries
+            contains = HELPERS.tContains, indexof = HELPERS.tIndexOf, wipe = HELPERS.wipe },
         string = { split = HELPERS.strsplit, trim = HELPERS.strtrim, join = HELPERS.strjoin } }
     local function fill(path, types, out, depth)
         local colour = types and types.WrapTextInColorCode == "function" and fields[path] and fields[path].r ~= nil
@@ -2814,8 +2831,28 @@ end
 -- onLoads: { order = {frames}, fn = {[frame] = handler} }: one OnLoad per frame; a later definition (the frame's own after its
 -- template's) replaces it unless it says inherit="prepend" or "append" (wiki: XML Scripts, inherit).
 local function newOnLoads() return { order = {}, fn = {} } end
-local function runOnLoads(onLoads, onError)
-    for _, fr in ipairs(onLoads.order) do
+local function runOnLoads(onLoads, onError, childrenFirst)
+    local order = onLoads.order
+    if childrenFirst and #order > 1 then
+        -- Level 9 (#157): the game fires a child's OnLoad before its parent's (the XML is built bottom up), so a parent's OnLoad finds its
+        -- children set up (ScrollBarMixin:OnLoad calls RegisterCallback on its steppers). Deepest first, a level in document order.
+        local depth, idx = {}, {}
+        for i, fr in ipairs(order) do
+            local d, p, n = 0, fr, 0
+            while p and n < 50 do
+                local gp = type(p) == "table" and rawget(p, "GetParent") or (type(p) == "table" and p.GetParent)
+                local ok, np = pcall(gp or function() end, p)
+                p = ok and np or nil
+                if p then d = d + 1 end
+                n = n + 1
+            end
+            depth[fr], idx[fr] = d, i
+        end
+        order = {}
+        for i, fr in ipairs(onLoads.order) do order[i] = fr end
+        table.sort(order, function(a, b) if depth[a] ~= depth[b] then return depth[a] > depth[b] end return idx[a] < idx[b] end)
+    end
+    for _, fr in ipairs(order) do
         local ok, err = pcall(onLoads.fn[fr], fr)
         if not ok then onError(err) end
     end
@@ -2852,16 +2889,34 @@ function H.applyTemplates(frames, f, templates, onLoads)
             elseif s.func then fn = function(...) local g = rawget(_G, s.func); if type(g) == "function" then return g(...) end end
             elseif s.compiled then fn = s.compiled end
             if fn then
-                if s.handler == "OnLoad" then
+                -- Level 9 (#157): an intrinsic type's handlers (EventButton's OnLoad_Intrinsic) run with the frame's own, the OnLoad first and
+                -- the others after (the XML's intrinsicOrder="postcall"): a later definition no longer replaces them.
+                onLoads.intrinsic = onLoads.intrinsic or {}
+                local mark = onLoads.intrinsic
+                local inherit = s.inherit
+                local key = frames.l9 and (tostring(s.handler) .. "\0") or nil
+                if def.intrinsic and key then
+                    mark[f] = mark[f] or {}
+                    mark[f][s.handler] = fn
+                    if s.handler ~= "OnLoad" then inherit = nil end
+                elseif key and mark[f] and mark[f][s.handler] then
+                    local intrinsicFn = mark[f][s.handler]
+                    local own = fn
+                    if s.handler == "OnLoad" then fn = function(...) intrinsicFn(...); return own(...) end; inherit = nil; onLoads.fn[f] = fn; fn = nil
+                    else fn = function(...) own(...); return intrinsicFn(...) end; inherit = nil; f.scripts[s.handler] = nil end
+                    mark[f][s.handler] = nil
+                end
+                if not fn then -- chained into the OnLoad already queued
+                elseif s.handler == "OnLoad" then
                     local before = onLoads.fn[f]
                     if not before then onLoads.order[#onLoads.order + 1] = f; onLoads.fn[f] = fn
-                    elseif s.inherit == "prepend" then onLoads.fn[f] = function(...) fn(...); return before(...) end
-                    elseif s.inherit == "append" then onLoads.fn[f] = function(...) before(...); return fn(...) end
+                    elseif inherit == "prepend" then onLoads.fn[f] = function(...) fn(...); return before(...) end
+                    elseif inherit == "append" then onLoads.fn[f] = function(...) before(...); return fn(...) end
                     else onLoads.fn[f] = fn end
-                elseif s.inherit == "append" and f.scripts[s.handler] then
+                elseif inherit == "append" and f.scripts[s.handler] then
                     local before = f.scripts[s.handler]
                     f.scripts[s.handler] = function(...) before(...); return fn(...) end
-                elseif s.inherit == "prepend" and f.scripts[s.handler] then
+                elseif inherit == "prepend" and f.scripts[s.handler] then
                     local after = f.scripts[s.handler]
                     f.scripts[s.handler] = function(...) fn(...); return after(...) end
                 else f.scripts[s.handler] = fn end
@@ -2870,7 +2925,7 @@ function H.applyTemplates(frames, f, templates, onLoads)
     end
     for name in tostring(templates or ""):gmatch("[^,%s]+") do applyName(name, 0) end
     if top then
-        runOnLoads(onLoads, function(err) frames.templateErrors = frames.templateErrors or {}; table.insert(frames.templateErrors, tostring(err)) end)
+        runOnLoads(onLoads, function(err) frames.templateErrors = frames.templateErrors or {}; table.insert(frames.templateErrors, tostring(err)) end, frames.l9 and frames.templates8 and true or false)
     end
 end
 -- Makes a frame for a template child or an XML widget. A frame goes through the client's CreateFrame, so the runner's event
@@ -2970,6 +3025,10 @@ function H.xmlChild(frames, parent, c, onLoads)
     local pname = rawget(parent, "name")
     local name = c.name and (pname and c.name:gsub("%$[pP]arent", pname) or (not c.name:find("$", 1, true) and c.name)) or nil
     local child = xmlMake(frames, c.inherits, name, c.type, parent)
+    -- An intrinsic type (EventButton) comes before the template's own: its mixin and OnLoad_Intrinsic, then the child's (#157).
+    if frames.l9 and c.intrinsicType and frames.templates8 and frames.templates8[c.intrinsicType] and frames.templates8[c.intrinsicType].intrinsic then
+        H.applyTemplates(frames, child, c.intrinsicType, onLoads)
+    end
     if c.inherits then H.applyTemplates(frames, child, c.inherits, onLoads) end
     H.applyTemplates(frames, child, nil, onLoads)
     local inline = { mixin = c.mixin, keyValues = c.keyValues, children = c.children, scripts = c.scripts, id = c.id }
@@ -3024,7 +3083,7 @@ function H.xmlWidget(def)
         H.applyRoot(frames, f, nil, own, def.inherits)
         if parent then H.applyRoot(frames, f, parent, { parentKey = def.parentKey, parentArray = def.parentArray }, def.inherits) end
     elseif def.hidden then f.shown = false end
-    runOnLoads(onLoads, function(err) error(err, 0) end) -- an addon's own OnLoad error is the addon's: it fails the load
+    runOnLoads(onLoads, function(err) error(err, 0) end, frames.l9 and frames.templates8 and true or false) -- an addon's own OnLoad error is the addon's: it fails the load
     return f
 end
 -- Compiles the inline handler bodies of an addon's XML definition (and its children) as the game does: function(<handler's
@@ -3281,7 +3340,8 @@ function H.level8(st, env)
     -- ports below: they skip what it installed, so the real definition wins and the hand port stays where there is no source.
     if st.level9 and env.uiSource then
         local chunk = loadfile(here .. "/fake_uisource.lua")
-        if chunk then for _, path in ipairs(chunk().load(st, env.uiSource, env.client)) do installed[#installed + 1] = path end end
+        env.loadfile = loadfile
+        if chunk then for _, path in ipairs(chunk().load(st, env.uiSource, env.client, env)) do installed[#installed + 1] = path end end
     end
     -- Level 9: a call the fake defaults answer with nothing on purpose reaches the answered-nothing report (st.onDefault, set while a
     -- run records) and is sourced "<file> (nothing)", which the coverage report counts apart.
