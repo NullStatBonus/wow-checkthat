@@ -67,7 +67,19 @@ return function(env)
     env.behaviorNames = {}
     for _, name in ipairs({ "GetCVar", "GetCVarBool", "GetCVarDefault", "SetCVar", "C_CVar.GetCVar", "C_CVar.GetCVarBool", "C_CVar.GetCVarDefault",
         "C_CVar.SetCVar", "PlaySound", "PlaySoundFile", "PlayMusic", "issecretvalue", "issecrettable", "canaccessvalue", "canaccesstable",
-        "GetMoneyString", "GetItemQualityColor", "C_Item.GetItemQualityColor", "strcmputf8i" }) do env.behaviorNames[name] = true end
+        "GetMoneyString", "GetItemQualityColor", "C_Item.GetItemQualityColor", "strcmputf8i",
+        -- feat/bar-defaults: the addon list and its enable state, the addon-message prefix registry, the combat log payload, the binding
+        -- store, and calls that compute their answer from the census's strings, the clock or the files on disk.
+        "C_AddOns.LoadAddOn", "LoadAddOn", "C_AddOns.GetAddOnInfo", "GetAddOnInfo", "C_AddOns.GetNumAddOns", "GetNumAddOns",
+        "C_AddOns.DoesAddOnExist", "C_AddOns.GetAddOnEnableState", "GetAddOnEnableState", "C_AddOns.IsAddOnLoadOnDemand",
+        "C_AddOns.EnableAddOn", "C_AddOns.DisableAddOn", "C_ChatInfo.RegisterAddonMessagePrefix", "C_ChatInfo.IsAddonMessagePrefixRegistered",
+        "C_ChatInfo.GetRegisteredAddonMessagePrefixes", "C_ChatInfo.SendAddonMessage", "C_ChatInfo.SendAddonMessageLogged",
+        "SendAddonMessage", "CombatLogGetCurrentEventInfo", "SetBinding", "SetBindingClick", "SetBindingSpell", "SetBindingItem",
+        "SetBindingMacro", "GetBindingKey", "GetBindingAction", "SetOverrideBinding", "SetOverrideBindingClick", "SetOverrideBindingSpell",
+        "SetOverrideBindingItem", "SetOverrideBindingMacro", "ClearOverrideBindings", "SaveBindings", "LoadBindings", "GetCurrentBindingSet",
+        "GetBindingText", "C_ClassColor.GetClassColor", "C_CreatureInfo.GetClassInfo", "FillLocalizedClassList", "GetServerTime",
+        "C_DateAndTime.GetCurrentCalendarTime", "C_DateAndTime.GetServerTimeLocal", "GetGameTime", "C_DateAndTime.IsDayTime",
+        "C_UIFileAsset.IsKnownFile", "GetFileIDFromPath", "EnumerateFrames", "strsplittable", "difftime" }) do env.behaviorNames[name] = true end
     -- #373: the harvested map tree replaces the small built-in one; harvested spells give names and icons.
     local data = env.data or {}
     local MAPS = MAPS
@@ -77,8 +89,13 @@ return function(env)
     end
     local spells = data.spells or {}
     -- A harvested spell answers from the client's own spell data (a measurement): the coverage report counts these measured.
+    env.harvestNames = {}
+    -- The map functions answer from the harvested tree when there is one (they walk or convert its rectangles): measured.
+    if next(data.maps or {}) then
+        for _, name in ipairs({ "C_Map.GetMapInfo", "C_Map.GetMapChildrenInfo", "C_Map.GetWorldPosFromMapPos", "C_Map.GetMapWorldSize",
+            "C_Map.GetMapRectOnMap" }) do env.harvestNames[name] = true end
+    end
     if next(spells) then
-        env.harvestNames = {}
         for _, name in ipairs({ "GetSpellInfo", "GetSpellTexture", "C_Spell.GetSpellInfo", "C_Spell.GetSpellName", "C_Spell.GetSpellTexture",
             "C_Spell.DoesSpellExist" }) do env.harvestNames[name] = true end
     end
@@ -294,19 +311,33 @@ return function(env)
     d["C_AddOns.GetNumAddOns"] = function() return #list end
     d.GetNumAddOns = d["C_AddOns.GetNumAddOns"]
     -- name, title, notes, loadable, reason, security, updateAvailable (wiki: API C_AddOns.GetAddOnInfo)
+    -- Level 9: C_AddOns.DisableAddOn and EnableAddOn keep a flag per addon (wiki: API C_AddOns.DisableAddOn); a disabled addon has
+    -- enable state 0 and is not loadable (reason "DISABLED"). Levels 1 to 8 answer as before.
+    local disabled = {}
+    local function off(a) return env.level9 and a ~= nil and disabled[a.name:lower()] == true end
     d["C_AddOns.GetAddOnInfo"] = function(n)
         local a = find(n)
         if not a then return nil end
-        return a.name, a.fields.title or a.name, a.fields.notes, true, nil, "INSECURE", false
+        return a.name, a.fields.title or a.name, a.fields.notes, not off(a), off(a) and "DISABLED" or nil, "INSECURE", false
     end
     d.GetAddOnInfo = d["C_AddOns.GetAddOnInfo"]
     d["C_AddOns.DoesAddOnExist"] = function(n) return find(n) ~= nil end
-    d["C_AddOns.GetAddOnEnableState"] = function(n) if find(type(n) == "string" and n or nil) or find(n) then return 2 end; return 0 end
+    d["C_AddOns.GetAddOnEnableState"] = function(n)
+        local a = find(type(n) == "string" and n or nil) or find(n)
+        if a and not off(a) then return 2 end
+        return 0
+    end
     -- The older global takes (character, addon); with one argument it is the addon (wiki: API GetAddOnEnableState).
     d.GetAddOnEnableState = function(a, b) if b ~= nil then return d["C_AddOns.GetAddOnEnableState"](b) end; return d["C_AddOns.GetAddOnEnableState"](a) end
-    d["C_AddOns.IsAddOnLoadOnDemand"] = function() return false end
-    d["C_AddOns.EnableAddOn"] = function() end
-    d["C_AddOns.DisableAddOn"] = function() end
+    -- Level 9 reads the X-/LoadOnDemand field of the addon's TOC (wiki: TOC format); older levels answer false.
+    d["C_AddOns.IsAddOnLoadOnDemand"] = function(n)
+        local a = env.level9 and find(n)
+        if not a then return false end
+        local v = a.fields.loadondemand or a.fields.LoadOnDemand
+        return v == "1" or v == 1 or v == true
+    end
+    d["C_AddOns.EnableAddOn"] = function(n) local a = env.level9 and find(n); if a then disabled[a.name:lower()] = nil end end
+    d["C_AddOns.DisableAddOn"] = function(n) local a = env.level9 and find(n); if a then disabled[a.name:lower()] = true end end
     d["C_AddOns.GetAddOnDependencies"] = function() end
 
     -- Addon messages: a prefix registers, a message is kept for ctx.addonSent and never arrives (wiki: API
@@ -732,18 +763,38 @@ return function(env)
         d.SetOverrideBindingMacro = function(owner, _, key, macro) override(owner, key, "MACRO " .. tostring(macro)) end
         d.ClearOverrideBindings = function(owner) overrides[owner] = nil end
         -- SaveBindings keeps the current bindings; LoadBindings brings the saved ones back. 1 is the account set (ACCOUNT_BINDINGS).
-        d.SaveBindings = function()
+        local bindingSet = 1 -- 1 is the account set, 2 the character set (wiki: API GetCurrentBindingSet; ACCOUNT_BINDINGS, CHARACTER_BINDINGS)
+        d.SaveBindings = function(set)
+            if set == 1 or set == 2 then bindingSet = set end
             saved = { bound = {}, order = { unpack(order) } }
             for k, v in pairs(bound) do saved.bound[k] = v end
         end
-        d.LoadBindings = function()
+        d.LoadBindings = function(set)
+            if set == 1 or set == 2 then bindingSet = set end
             bound, order = {}, {}
             if saved then
                 for k, v in pairs(saved.bound) do bound[k] = v end
                 order = { unpack(saved.order) }
             end
         end
-        d.GetCurrentBindingSet = function() return 1 end
+        d.GetCurrentBindingSet = function() return bindingSet end
+        -- GetBindingText(binding, prefix, returnAbbr): the localized text of a binding such as "ALT-CTRL-F1". The key comes from the
+        -- census's string KEY_<key> (the prefix argument replaces "KEY_"), the modifiers from ALT_KEY_TEXT, CTRL_KEY_TEXT and
+        -- SHIFT_KEY_TEXT; a name with no string stands for itself. The modifier form is unmeasured, chosen.
+        d.GetBindingText = function(binding, prefix)
+            if type(binding) ~= "string" then return "" end
+            local out, rest = {}, binding
+            while true do
+                local m, r = rest:match("^(%u+)%-(.+)$")
+                if m == "ALT" or m == "CTRL" or m == "SHIFT" then
+                    local label = rawget(_G, m .. "_KEY_TEXT")
+                    out[#out + 1] = (type(label) == "string" and label or m) .. "-"
+                    rest = r
+                else break end
+            end
+            local text = rawget(_G, (type(prefix) == "string" and prefix or "KEY_") .. rest)
+            return table.concat(out) .. (type(text) == "string" and text or rest)
+        end
 
         -- An empty action bar slot answers nothing (wiki: API GetActionInfo).
         d.GetActionInfo = function() return nil end
