@@ -160,7 +160,7 @@ Globals read as nil in this run (interface 11509):
 
 ## A test passes or fails differently at the newest level
 
-**Symptom:** after updating the tools, `ct test` or an offline block at `level: 7` or `level: 8` behaves differently.
+**Symptom:** after updating the tools, `ct test` or an offline block at `level: 7`, `level: 8` or `level: 9` behaves differently.
 
 **Cause:** level 7 answers as the game does ([What the fake client models](addon-tests.md#what-the-fake-client-models)):
 - A function inside a measured game table (`C_GameRules.IsGameRuleActive`, `Settings.*`) returns nothing until you mock it.
@@ -175,7 +175,13 @@ Level 8 also changes:
 - The addons your TOC names in `## Dependencies` load first and must be beside your addon folder; a required one that is missing fails the load.
 - Your XML frames are made, and their `OnLoad` runs.
 
-**Fix:** mock what your addon needs from the game, give `ct.test` the option `{ level = 7 }` for a test that needs the older answers, or keep an offline block at its older `level` until you update it ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
+Level 9 also changes:
+- Documented game functions that previously returned nothing now return typed defaults (`0`, `false`, `""`, or `nil`). The answered-nothing list marks each call `(typed default)`. Tests that expect `nil` now see the default.
+- An idle character starts with a 16-slot backpack and no skill lines.
+- A timer created inside a timer callback (even with 0 seconds) runs on the next frame.
+- An addon's virtual `<Font>` creates a named font object. Census child keys are frames, and unknown templates log a warning.
+
+**Fix:** mock what your addon needs from the game, pass `{ level = 8 }` (or `7`) to `ct.test` for tests that expect older answers, or keep an offline block at its older `level` until you update it ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
 
 ## Version-mismatch and stale-plan warnings
 

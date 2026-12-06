@@ -295,7 +295,7 @@ Turn debug on with `/ct debug on` before step 1.
    Log: `[census] values <n> strings <s> fields <f> nested <d> frames <r> templates <t> skipped <k>` with each count above 0 but skipped, `[census] returns <n> cvars <c> fonts <f>` with each count above 0, then `[census] done <build> <n> globals <m> tables <k> widget types <a> addon`, with `<a>` above 0 (CheckThat's own globals count there).
 3. **Save it.** Type `/reload`.
    Check: the game reloads with no Lua error window.
-   Log: `CheckThatDB.global.census` holds this build, `rev = 3`, `returns` holds `IsPublicBuild`, `cvars` holds `minimapZoom`, `fonts` holds `GameFontNormal`, `tables` holds `rtable`, and it has no CheckThat global (for example `CheckThatDB`) in `globals`. `ct.py census` writes a manifest for it. A search of the manifest for the tester's character, realm and guild names finds none.
+   Log: `CheckThatDB.global.census` holds this build, `rev = 4`, `objTypes` names the type of `ChatFrame1` when it is not `Frame`, `returns` holds `IsPublicBuild`, `cvars` holds `minimapZoom`, `fonts` holds `GameFontNormal`, `tables` holds `rtable`, and it has no CheckThat global (for example `CheckThatDB`) in `globals`. `ct.py census` writes a manifest for it. A search of the manifest for the tester's character, realm and guild names finds none.
 
 ## 8. Recording a call (CTProbe)
 
@@ -328,3 +328,24 @@ Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
 9. **CheckThat's global for an earlier addon (#286).** Log out and in again.
    Check: chat shows a `!CTEarly` line about CheckThat for a frame made before AceAddon's and one made after.
    Log: `CTEarlyDB.runs` (in `!CTEarly.lua`) last entry: `frames.before.global`, `frames.after.global`, `nextFrame.global`, `atLogin.global` and `fileScope.aceFrame` false.
+10. **Timers, stack text and fonts (CTProbe v14, #387 to #390).** Log in and type `/ctp measure`.
+   Check: chat says the readings for timers, stack text and the virtual font are complete.
+   Log: `CTProbeDB.measure` records `timers` (whether `C_Timer.After(0, fn)` inside a callback ran in the same frame or next), `debugstack` (path form and function text), and `virtualFont` (global font object from `<Font virtual="true">`). These replace the pending measurement rows in `docs/contracts.md`.
+11. **TOC fields and chat window (CTProbe v14, #393).** On the same login, type `/ctp measure`.
+   Check: chat says the readings for TOC fields and `ChatFrame1` are complete.
+   Log: `CTProbeDB.measure.addons.checkThat` records `C_AddOns.GetAddOnMetadata` results across TOC keys and case variants; `CTProbeDB.measure.chatFrame` records `ChatFrame1` object type and registered `CHAT_MSG_` events.
+12. **Game types in TOC lines (CTProbe v14, #406).** Copy `CTProbeGameType` beside `CTProbe` (from `tools/ctprobe`), log in, and type `/reload`.
+   Check: the addon list shows `CTProbeGameType` loaded, with no Lua error window.
+   Log: `CTProbeDB.measure.gameTypes.loaded` lists each game type whose file loaded (`standard`, `forever`, `camelot`, `mainline`, `classic`, `vanilla`, `tbc`, `wrath`, `cata`, `mists`, `nosuchtype`, `notstandard`). Replaces the wiki-sourced TOC game types note in `docs/contracts.md`.
+13. **Shapes of undocumented calls (CTProbe v15).** Log in with only CheckThat and CTProbe enabled, type `/ctp shapes`, wait for the completion line, and type `/reload`.
+   Check: within a few seconds chat says how many functions were recorded and asks you to reload, with no freeze or script error.
+   Log: chat line `shapes: N functions recorded; /reload to save`; `CTProbeDB.shapes["<version>.<build>"]` holds `n` and `t` (type names and booleans only); `ct shapes --src <CTProbe.lua>` reports the client and count and writes `tools/clients/measured-shapes.json` with `args`, `n`, `types` and no game strings.
+14. **Harvest items (CTProbe v15).** On the same login, type `/ctp harvest items 1 5000`, wait for the completion line, and type `/reload`.
+   Check: chat says how many items were found out of 5000 and asks you to reload, with no freeze.
+   Log: chat line `harvest: items 1 to 5000 done, N found. /reload to save them`; `CTProbeDB.harvest.items` holds static item fields and nothing personal; `ct recordings --src <CTProbe.lua> -o <scratch folder>` writes `<client>-items.json`.
+15. **Measured return values (CTProbe v16).** On the same login, with only CheckThat and CTProbe enabled, type `/ctp values`, wait for the completion line, and type `/reload`.
+   Check: within a minute chat says how many functions were recorded and asks you to reload, with no freeze or script error.
+   Log: chat line `values: N functions recorded; /reload to save`; `CTProbeDB.values["<version>.<build>"]` holds templates with `n` and `v`, with personal strings redacted as `{ redacted = true, len = n }`; `ct values --src <CTProbe.lua> -o <scratch file>` reports the client, function count, and redaction count and keeps only census, harvest, or enum strings.
+16. **Collect everything in parts (CTProbe v18).** Stand still in a city, out of combat, with only CTProbe loaded. Type `/ctp collect`. After each reload prompt (at most 10 parts on Forever, 5 on Era), type `/reload` and then `/ctp collect`. Run `/ctp collect status` once mid-run.
+   Check: each part stops and prompts you to reload; `/ctp collect status` shows saved parts; a reload never restarts the run automatically; if Forever prompts you to open the talent window, press N once and close it; the final part announces completion; entering combat pauses collection and resumes after combat; no freeze, crash, or script error occurs.
+   Log: `CTProbeDB.collect.running` is `false` and `part` equals `M`; `CTProbeDB.harvest.items`, `spells`, `spellflags` and `atlases` hold string-packed rows; `traits` and `itemclasses` are present; `CTProbeDB.measure.widgets.sections` lists nine sections; `shapes` and `values` hold their functions; no personal names, loadouts, ranks, or cursor coordinates appear; `ct recordings --src <CTProbe.lua> -o <scratch folder>` writes `<client>-items.json`, `-spells.json`, `-atlases.json`, `-spellflags.json`, `-traits.json`, `-itemclasses.json`, and `-widgets.json`.

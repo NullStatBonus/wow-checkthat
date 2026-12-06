@@ -1081,7 +1081,7 @@ SAME_COLLECT = 60  # seconds of slack: one collect writes its copies within this
 
 def sv_copy_parts(name):
     """(prefix up to and including Account__<name>, the folders after it, the file name) of a collected copy such as
-    _forever___WTF__Account__A__91__Etock-Redmoor__SavedVariables__ClosestVendor.<hash>.lua, or None when the name has no account."""
+    _forever___WTF__Account__A__91__Testchar3-Realm__SavedVariables__ClosestVendor.<hash>.lua, or None when the name has no account."""
     m = SV_COPY.match(name)
     parts = m.group(1).split("__") if m else []
     if "Account" not in parts:
@@ -1268,7 +1268,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 6, "api": 4, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 8, "ctx": 2}
+CONTRACT = {"doc": 7, "api": 4, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 3}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -1371,6 +1371,22 @@ def cmd_setup(prefix=None, venv=None, run=subprocess.run, env=None):
     return code
 
 
+UI_SOURCE_VARS = (("CT_UI_SOURCE_ERA", "era"), ("CT_UI_SOURCE_FOREVER", "forever"))
+
+def ui_source_lines(env=None):
+    """The optional Blizzard UI source of the offline fake client (CT_UI_SOURCE_ERA, CT_UI_SOURCE_FOREVER; docs/tools-guide.md): one line
+    for each variable that is set, saying whether the folder holds Interface/AddOns/Blizzard_SharedXMLBase. Nothing is printed when none is set."""
+    env = os.environ if env is None else env
+    lines = []
+    for var, client in UI_SOURCE_VARS:
+        path = env.get(var)
+        if not path:
+            continue
+        root = next((os.path.join(path, sub) for sub in ("Interface/AddOns", "AddOns", "")
+                     if os.path.isfile(os.path.join(path, sub, "Blizzard_SharedXMLBase", "Blizzard_SharedXMLBase.toc"))), None)
+        lines.append("  %s: %s%s" % (var, path, "" if root else " (no Blizzard_SharedXMLBase folder in it: the %s fake client ignores it)" % client))
+    return lines
+
 def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform=None, cwd=None):
     """The tools section of ct doctor: the tools version, the Python in use and its packages, and LuaJIT, each miss with its fix."""
     lines = ["tools: CheckThat %s at %s" % (tools_version() or "(unknown version)", ROOT), "  python: %s" % sys.executable]
@@ -1381,6 +1397,7 @@ def tools_lines(which=shutil.which, find_spec=importlib.util.find_spec, platform
         lines.append("  Python packages: PyYAML and jsonschema found")
     lj = which("luajit")
     lines.append("  luajit: %s" % lj if lj else "  luajit: not found. replay, replay-flow, offline, drift, test and coverage --harness need it. Install it with: %s" % luajit_hint(platform, which))
+    lines += ui_source_lines()
     lines += ["  warning: " + w for w in stamp_warnings(cwd)]
     return lines
 
@@ -1830,11 +1847,12 @@ def nil_read_report(interface, names, manifests, build=None):
 
 
 OFFLINE_LEVEL_WARNING = ("warning: the offline block has no level, so it runs at level 1 (interface 11507, issecurevariable false). "
-                         "Add level: 8 for the newer answers: the client's real build and secure names, its own functions and "
+                         "Add level: 9 for the newer answers: the client's real build and secure names, its own functions and "
                          "frame methods, the game's load order (saved variables, login events, reload), its event list, "
                          "timers on a virtual clock (wait steps), the taint of game globals, frames that answer as the "
                          "game's do (getters, OnUpdate, combat events, addon metadata), the addon's dependencies and XML "
-                         "frames, and default answers for the character and the client.")
+                         "frames, default answers for the character and the client, typed defaults for documented "
+                         "functions, and Blizzard's frame state and Lua helpers.")
 
 
 def offline_plan(plan, addons, requirements=None, info=None, client=None):
@@ -1967,6 +1985,8 @@ def merge_empty_calls(old, new):
     for e in new:
         if e["name"] in by:
             by[e["name"]]["count"] += e.get("count", 0)
+            if e.get("defaulted"):
+                by[e["name"]]["defaulted"] = True
         else:
             by[e["name"]] = dict(e)
     return [by[n] for n in sorted(by)]
@@ -2000,7 +2020,9 @@ def empty_call_report(calls):
         return ""
     lines = ["answered nothing: %d game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):" % len(calls)]
     for e in sorted(calls, key=lambda e: (-e.get("count", 0), e["name"])):
-        lines.append("  %-50s %4dx  first: %s" % (e["name"], e.get("count", 0), call_text(e)))
+        # Level 9 (#385): a typed default answered it (0, false or ""), so the test may pass on a chosen value.
+        mark = "  (typed default)" if e.get("defaulted") else ""
+        lines.append("  %-50s %4dx  first: %s%s" % (e["name"], e.get("count", 0), call_text(e), mark))
     return "\n".join(lines) + "\n"
 
 
@@ -2746,15 +2768,146 @@ def cmd_suggest(a):
     return 0
 
 
+HARVEST_KINDS = ("maps", "spells", "items", "atlases", "spellflags", "traits", "itemclasses", "widgets")
+_ATLAS_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-.!:'()]{1,99}$")
+_FIELD_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,31}$")
+_WIDGET_TOKEN = re.compile(r"^[A-Z][A-Z0-9_]{0,39}$")
+_GAME_PATH = re.compile(r"^(?:Interface|Textures|Fonts)[\\/][A-Za-z0-9_\-. \\/]{0,250}$")
+CAST_COUNT_TYPES = ("number", "boolean", "string", "table", "nil")
+
+def _is_num(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and v not in (float("inf"), float("-inf"))
+
+def _is_text(v, limit=1000):
+    return isinstance(v, str) and len(v) <= limit and not re.search(r"[\x00-\x08\x0b-\x1f]", v)
+
+def _shape(v, spec):
+    """Copy of v kept to spec, or None. spec: 'n' number, 's' game text, 'b' boolean, 'p' number or game path, 'nl' list of numbers, 'sn' text or number,
+    {field: spec} fixed fields, ('map', spec) id-keyed table, ('list', spec). Any key or value the spec does not name is dropped: a rank, a loadout or
+    a config name that a probe left in a table never reaches a file."""
+    if spec == "n": return v if _is_num(v) else None
+    if spec == "s": return v if _is_text(v) else None
+    if spec == "b": return v if isinstance(v, bool) else None
+    if spec == "p": return v if _is_num(v) or (isinstance(v, str) and _GAME_PATH.match(v)) else None
+    if spec == "sn": return v if _is_num(v) or _is_text(v, 200) else None
+    if spec == "nl":
+        items = list(v.values()) if isinstance(v, dict) else v
+        return [x for x in items if _is_num(x)][:20] if isinstance(items, list) else None
+    if isinstance(spec, tuple) and spec[0] == "map":
+        if isinstance(v, list):
+            v = {str(i): x for i, x in enumerate(v, 1)}
+        if not isinstance(v, dict):
+            return None
+        out = {}
+        for k, x in v.items():
+            if str(k).lstrip("-").isdigit():
+                got = _shape(x, spec[1])
+                if got is not None:
+                    out[str(int(k))] = got
+        return out
+    if isinstance(spec, tuple) and spec[0] == "list":
+        items = list(v.values()) if isinstance(v, dict) else v
+        if not isinstance(items, list):
+            return None
+        return [g for g in (_shape(x, spec[1]) for x in items[:100]) if g is not None]
+    if isinstance(spec, dict):
+        if not isinstance(v, dict):
+            return None
+        out = {}
+        for f, sub in spec.items():
+            if f in v:
+                got = _shape(v[f], sub)
+                if got is not None:
+                    out[f] = got
+        return out
+    return None
+
+ITEM_SPEC = {"name": "s", "quality": "n", "level": "n", "equipLoc": "s", "icon": "p", "classID": "n", "subClassID": "n", "nReturns": "n", "nilReturns": "nl",
+             "family": "n", "spellName": "s", "spellID": "n", "usable": "b", "noMana": "b", "set": "sn", "isKeystone": "b"}
+ATLAS_SPEC = {"width": "n", "height": "n", "leftTexCoord": "n", "rightTexCoord": "n", "topTexCoord": "n", "bottomTexCoord": "n", "tilesHorizontally": "b",
+              "tilesVertically": "b", "rawSize": {"x": "n", "y": "n"}, "file": "p", "filename": "p"}
+SPELLFLAG_SPEC = {"passive": "b", "harmful": "b", "helpful": "b", "hasRange": "b", "autoRepeat": "b", "important": "b", "usable": "b", "noMana": "b", "subtext": "s",
+                  "description": "s", "baseCooldown": "n", "baseGcd": "n", "maxStacks": "n", "castCountType": "s",
+                  "powerCost": ("list", {"type": "n", "cost": "n", "minCost": "n", "costPercent": "n", "costPerSec": "n"})}
+TRAITS_SPEC = {
+    "tabs": ("map", {"name": "s", "icon": "p", "background": "p", "talents": ("map", {"name": "s", "icon": "p", "tier": "n", "column": "n", "maxRank": "n", "exceptional": "b",
+                                                                                      "prereqs": ("list", {"tier": "n", "column": "n"})})}),
+    "specs": ("map", {"classID": "n", "index": "n", "name": "s", "icon": "p", "role": "s", "treeID": "n",
+                      "nodes": ("map", {"type": "n", "maxRanks": "n", "posX": "n", "posY": "n", "flags": "n", "entryIDs": "nl"})}),
+    "entries": ("map", {"definitionID": "n", "type": "n", "maxRanks": "n"}),
+    "definitions": ("map", {"spellID": "n"}),
+}
+ITEMCLASS_SPEC = ("map", {"name": "s", "sub": ("map", {"name": "s", "isArmorType": "b"})})
+
+def _widget_clean(v, key="", depth=0):
+    """A widget reading as it may be kept: numbers, booleans, enum tokens, and the short words the probe writes under type, object and the section list."""
+    if isinstance(v, bool): return v
+    if _is_num(v): return v
+    if isinstance(v, str):
+        if _WIDGET_TOKEN.match(v) or (key in ("type", "object", "sections") and re.match(r"^[A-Za-z0-9_]{1,40}$", v)):
+            return v
+        return None
+    if depth > 8:
+        return None
+    if isinstance(v, list):
+        return [x for x in (_widget_clean(i, key, depth + 1) for i in v[:50]) if x is not None]
+    if isinstance(v, dict):
+        out = {}
+        for k, x in v.items():
+            k = str(k)
+            if not (_FIELD_NAME.match(k) or k.isdigit()):
+                continue
+            got = _widget_clean(x, k, depth + 1)
+            if got is not None:
+                out[k] = got
+        return out
+    return None
+
+PACKED_KINDS = ("items", "spells", "spellflags", "atlases", "itemsInstant")
+
+
+def _unpack_rows(h):
+    """A copy of the CTProbeDB.harvest table with each packed row decoded. CTProbe v18 keeps a harvested row as one string of JSON text (a table with
+    fields, or a list); a v17 row is the table itself and stays as it is. A string that is no JSON row is dropped, so a bad row never reaches a file."""
+    out = dict(h)
+    for kind in PACKED_KINDS:
+        t = h.get(kind)
+        if isinstance(t, dict):
+            pairs = t.items()
+        elif isinstance(t, list):
+            pairs = enumerate(t, 1)
+        else:
+            continue
+        rows = {}
+        for k, v in pairs:
+            if isinstance(v, str):
+                try:
+                    v = json.loads(v)
+                except ValueError:
+                    continue
+                if not isinstance(v, (dict, list)):
+                    continue
+            rows[str(k)] = v
+        out[kind] = rows
+    return out
+
+
 def probe_harvest(sv_path):
-    """(client, {"maps": {...}, "spells": {...}}, build) from the CTProbeDB.harvest that /ctp harvest saved (#373), or None when the file
-    has none. Map and spell ids become string keys; each entry keeps only the fields the fake client reads (names, types, parents,
-    instances, world rectangles, icons): game data that is the same for every player."""
+    """(client, data, build) from the CTProbeDB.harvest that /ctp harvest saved (#373) and the CTProbeDB.measure.widgets that /ctp measure widgets saved,
+    or None when the file has neither. data holds the kinds in HARVEST_KINDS, keyed by id (maps, spells, items, spellflags) or name (atlases); items may
+    carry "instant" (the GetItemInfoInstant row of an id with no item info). Each entry keeps only the fields the fake client reads: game data that is
+    the same for every player. A field a probe left in a table and the specs above do not name never reaches a file."""
     db = sv_json(sv_path).get("CTProbeDB")
     h = isinstance(db, dict) and db.get("harvest")
+    widgets = db.get("measure", {}).get("widgets") if isinstance(db, dict) and isinstance(db.get("measure"), dict) else None
     if not isinstance(h, dict):
+        h = {}
+    h = _unpack_rows(h)
+    if not h and not isinstance(widgets, dict):
         return None
-    build = h.get("build") if isinstance(h.get("build"), list) else []
+    build = h.get("build") if isinstance(h.get("build"), list) else (widgets.get("build") if isinstance(widgets, dict) and isinstance(widgets.get("build"), list) else [])
+    if isinstance(build, dict):
+        build = [build[str(i)] for i in range(1, len(build) + 1) if str(i) in build]
     if len(build) < 4 or not isinstance(build[3], (int, float)):
         raise ValueError("%s has a CTProbeDB.harvest without the build, so the client is unknown" % sv_path)
     client = "forever" if build[3] >= 16000 else "era"
@@ -2765,26 +2918,424 @@ def probe_harvest(sv_path):
             if isinstance(v, dict) and str(k).lstrip("-").isdigit():
                 out[str(int(k))] = {f: v[f] for f in keep if f in v}
         return out
-    data = {"maps": entries(h.get("maps"), ("name", "mapType", "parent", "instance", "rect")),
-            "spells": entries(h.get("spells"), ("name", "icon"))}
+    atlases = {}
+    for name, e in (h.get("atlases") or {}).items() if isinstance(h.get("atlases"), dict) else ():
+        if isinstance(name, str) and _ATLAS_NAME.match(name):
+            got = _shape(e, ATLAS_SPEC)
+            if got:
+                atlases[name] = got
+    instant = {}
+    for k, row in (_shape(h.get("itemsInstant"), ("map", {"n": "n", "v": ("map", "sn")})) or {}).items():
+        instant[k] = row
+    data = {"maps": entries(h.get("maps"), ("name", "mapType", "parent", "instance", "rect", "areaID", "group", "groupIndex")),
+            "spells": entries(h.get("spells"), ("name", "icon")),
+            "items": _shape(h.get("items"), ("map", ITEM_SPEC)) or {},
+            "atlases": atlases,
+            "spellflags": _shape(h.get("spellflags"), ("map", SPELLFLAG_SPEC)) or {},
+            "traits": _shape(h.get("traits"), TRAITS_SPEC) or {},
+            "itemclasses": _shape(h.get("itemclasses"), ITEMCLASS_SPEC) or {},
+            "widgets": {k: v for k, v in (_widget_clean(widgets) or {}).items() if k not in ("build",)} if isinstance(widgets, dict) else {}}
+    # the stats table of an item: upper-case names with numbers
+    for k, e in (h.get("items") or {}).items() if isinstance(h.get("items"), dict) else ():
+        stats = e.get("stats") if isinstance(e, dict) else None
+        if isinstance(stats, dict) and str(k) in data["items"]:
+            clean = {n: x for n, x in stats.items() if isinstance(n, str) and re.match(r"^[A-Z][A-Z0-9_]{0,63}$", n) and _is_num(x)}
+            if clean:
+                data["items"][str(k)]["stats"] = clean
+    if instant:
+        data["instant"] = instant
+    school = _shape(h.get("schoolStrings"), ("map", "s"))
+    if school:
+        data["schoolStrings"] = school
     return client, data, str(build[0])
 
 
 def write_harvest(sv_path, out):
-    """Writes <out>/<client>-maps.json and <client>-spells.json from the CTProbe harvest; returns the paths written."""
+    """Writes <out>/<client>-<kind>.json (maps, spells, items, atlases, spellflags, traits, itemclasses, widgets) from the CTProbe harvest; returns the paths written."""
     got = probe_harvest(sv_path)
     if not got:
         return []
     client, data, build = got
     written = []
-    for kind in ("maps", "spells"):
-        if not data[kind]:
+    for kind in HARVEST_KINDS:
+        if not data[kind] and not (kind == "items" and data.get("instant")):
             continue
+        body = {kind: data[kind]}
+        if kind == "items" and data.get("instant"):
+            body["instant"] = data["instant"]
+        if kind == "spellflags" and data.get("schoolStrings"):
+            body["schoolStrings"] = data["schoolStrings"]
         path = os.path.join(out, "%s-%s.json" % (client, kind))
         with open(path, "w", encoding="utf-8", newline="\n") as f:
-            json.dump({"format": 1, "client": client, "build": build, kind: data[kind]}, f, indent=0, sort_keys=True); f.write("\n")
+            json.dump(dict({"format": 1, "client": client, "build": build}, **body), f, indent=0, sort_keys=True); f.write("\n")
         written.append((path, len(data[kind])))
     return written
+
+
+SHAPE_ORDER = ("", "player", "target", "1", "0", "1,1")   # the first template that answered with a value is the one kept; slots and bags after these
+
+PROBE_LUA = os.path.join(ROOT, "tools", "ctprobe", "CTProbe", "CTProbe.lua")
+SHAPE_TYPES = ("nil", "number", "string", "table", "function", "userdata", "thread", "true", "false")
+SHAPE_MAX_N = 100
+SHAPE_KEY = re.compile(r"^(player,)?slot:(\d+)$")
+
+def probe_shape_names():
+    """The fixed function list of CTProbe's /ctp shapes, read from CTProbe.lua."""
+    with open(PROBE_LUA, encoding="utf-8") as f:
+        m = re.search(r"local SHAPE_NAMES = \[\[\n(.*?)\]\]", f.read(), re.S)
+    return set(m.group(1).split()) if m else set()
+
+def _shape_template_ok(key):
+    if key in SHAPE_ORDER or key == "bag:0,1":
+        return True
+    m = SHAPE_KEY.match(key)
+    return bool(m) and 1 <= int(m.group(2)) <= 19
+
+def _shape_entry(where, v):
+    """Check one saved template result: a bounded whole n and exactly n type names. Returns (n, types), or None for a call that raised."""
+    if not isinstance(v, dict):
+        raise ValueError("%s: not a table" % where)
+    n = v.get("n")
+    if n is None and v.get("err") is True:
+        return None
+    if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= SHAPE_MAX_N:
+        raise ValueError("%s: n must be a whole number from 0 to %d" % (where, SHAPE_MAX_N))
+    t = v.get("t")
+    if t is None:
+        t = []
+    if isinstance(t, dict):
+        if set(t) != {str(i) for i in range(1, n + 1)}:
+            raise ValueError("%s: the type list must hold exactly %d entries" % (where, n))
+        t = [t[str(i)] for i in range(1, n + 1)]
+    if not isinstance(t, list) or len(t) != n:
+        raise ValueError("%s: the type list must hold exactly %d entries" % (where, n))
+    for x in t:
+        if not isinstance(x, str) or x not in SHAPE_TYPES:
+            raise ValueError("%s: %r is not a Lua type name or true/false" % (where, x))
+    return n, t
+
+def probe_shapes(sv_path):
+    """{client: {name: {"args": template, "n": count, "types": [...]}}} from the CTProbeDB.shapes that /ctp shapes saved. Only counts and Lua
+    types are in the saved table, so nothing personal can be here. A function whose every call raised is left out; one that never
+    returned a value is kept with n 0 and args "none". The client comes from the interface number of the build, as for harvests."""
+    db = sv_json(sv_path).get("CTProbeDB")
+    shapes = db.get("shapes") if isinstance(db, dict) else None
+    if not isinstance(shapes, dict):
+        return {}
+    info = db.get("shapesInfo") if isinstance(db.get("shapesInfo"), dict) else {}
+    out = {}
+    for build, fns in shapes.items():
+        toc = (info.get(build) or {}).get("toc")
+        if not isinstance(toc, (int, float)) or not isinstance(fns, dict):
+            raise ValueError("%s: the shapes of build %s have no interface number, so the client is unknown" % (sv_path, build))
+        got = out.setdefault("forever" if toc >= 16000 else "era", {})
+        names = probe_shape_names()
+        for name, templates in fns.items():
+            if name not in names:
+                raise ValueError("%s: %r is not on CTProbe's list of functions" % (sv_path, name))
+            if isinstance(templates, list) and not templates:
+                templates = {}  # an empty Lua table reads back as an empty list: no call answered
+            if not isinstance(templates, dict):
+                raise ValueError("%s: %s has no table of results" % (sv_path, name))
+            ok = {}
+            for k, v in templates.items():
+                if not _shape_template_ok(k):
+                    raise ValueError("%s: %s has an unknown template %r" % (sv_path, name, k))
+                e = _shape_entry("%s: %s[%s]" % (sv_path, name, k), v)
+                if e:
+                    ok[k] = {"n": e[0], "t": e[1]}
+            if not ok:
+                continue
+            order = [k for k in SHAPE_ORDER if k in ok] + sorted(k for k in ok if k not in SHAPE_ORDER)
+            pick = next((k for k in order if ok[k]["n"] > 0), None)
+            if pick is None:
+                got[name] = {"args": "none", "n": 0, "types": []}
+                continue
+            got[name] = {"args": pick, "n": ok[pick]["n"], "types": ok[pick]["t"]}
+    return out
+
+def cmd_shapes(a):
+    try:
+        found = probe_shapes(a.src)
+    except (OSError, ValueError) as e:
+        print("error: %s" % e, file=sys.stderr); return 2
+    if not found:
+        print("error: %s holds no CTProbeDB.shapes: run /ctp shapes in the game, then /reload" % a.src, file=sys.stderr); return 2
+    path = a.out or os.path.join(ROOT, "tools", "clients", "measured-shapes.json")
+    data = {"format": 1, "clients": {}}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+        if isinstance(old, dict) and isinstance(old.get("clients"), dict):
+            data["clients"] = old["clients"]   # additive: a function this run did not measure keeps its entry
+    for client, fns in found.items():
+        have = data["clients"].setdefault(client, {})
+        for name, new in fns.items():
+            old = have.get(name)
+            old_n = old.get("n") if isinstance(old, dict) else None
+            if isinstance(old_n, int) and not isinstance(old_n, bool) and old_n > new["n"]:
+                continue   # the richer measurement stays: a later run that saw less (or nothing) does not overwrite it
+            have[name] = new
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, indent=0, sort_keys=True); f.write("\n")
+    print("shapes: %s -> %s" % (", ".join("%s %d functions" % (k, len(v)) for k, v in sorted(found.items())), path))
+    return 0
+
+
+# ---- ct values: what /ctp values saved (CTProbe v16) --------------------------------------------------------------------------------------
+VALUES_FORMAT = 1
+VALUE_MAX_RETURNS, VALUE_MAX_ENTRIES, VALUE_MAX_DEPTH = 40, 300, 3
+VALUE_PLACEHOLDER = "Player-0-00000000"
+VALUE_KEY = re.compile(r"^(?:[a-z_][A-Za-z0-9_]*|[A-Z][A-Z0-9_]*)$")
+VALUE_PATH = re.compile(r"^(?:Interface|Fonts|Sound|Textures)[\\/][A-Za-z0-9_\-. \\/]*$")
+
+def _probe_lua_text():
+    with open(PROBE_LUA, encoding="utf-8") as f:
+        return f.read()
+
+def probe_value_names():
+    """The fixed function list of CTProbe's /ctp values, read from CTProbe.lua."""
+    m = re.search(r"local VALUE_NAMES = \[\[\n(.*?)\]\]", _probe_lua_text(), re.S)
+    return set(m.group(1).split()) if m else set()
+
+def probe_value_tokens():
+    """The argument tokens a /ctp values template may hold: unit tokens, small numbers, the id lists and CVar names of CTProbe.lua, aura filters, GUID tokens."""
+    text = _probe_lua_text()
+    toks = {"HELPFUL", "HARMFUL"} | {str(i) for i in range(0, 41)}
+    m = re.search(r"local VALUE_SPELLS, VALUE_ITEMS, VALUE_MAPS = \{([^}]*)\}, \{([^}]*)\}, \{([^}]*)\}", text)
+    if m:
+        for g in m.groups():
+            toks |= {x.strip() for x in g.split(",") if x.strip()}
+    m = re.search(r"local VALUE_CVARS = \{([^}]*)\}", text)
+    if m:
+        toks |= set(re.findall(r'"([^"]+)"', m.group(1)))
+    m = re.search(r"local VALUE_UNITS = \{([^}]*)\}", text)
+    units = re.findall(r'"([^"]+)"', m.group(1)) if m else []
+    return toks | set(units) | {"guid:" + u for u in units}
+
+VALUE_FORMATTER_NAMES = ("SecondsFormatterMixin.Format",)
+# A formatter's text is checked by shape, never by trusting the record: numbers, each followed by a time unit word ("1 min 33 sec", "25h", "< 1 Hr").
+_FORMATTER_UNIT = r"(?:s|m|h|d|y|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|yrs?|years?)"
+VALUE_FORMATTER_TEXT = re.compile(r"^(?:[<>] ?)?\d{1,9}(?:\.\d{1,3})? ?%s\.?(?: \d{1,9}(?:\.\d{1,3})? ?%s\.?){0,5}$" % (_FORMATTER_UNIT, _FORMATTER_UNIT), re.IGNORECASE)
+
+def _value_strings(v, pattern):
+    """Every string in a saved value that matches the pattern."""
+    if isinstance(v, str):
+        return [v] if pattern.match(v) else []
+    if isinstance(v, dict):
+        return [s for x in v.values() for s in _value_strings(x, pattern)]
+    if isinstance(v, list):
+        return [s for x in v for s in _value_strings(x, pattern)]
+    return []
+
+def _value_template_ok(key, tokens):
+    if key == "":
+        return True
+    parts = key.split(",")
+    return len(parts) <= 3 and all(p in tokens or re.fullmatch(r"\d{1,7}", p) for p in parts)   # v17: the ids of a harvested map, area, game rule or channel
+
+def _game_strings(client):
+    """The strings the game itself writes for one client: the census's global string values and class names, the harvested map, spell and item names."""
+    out = set()
+    try:
+        with open(os.path.join(ROOT, "tools", "clients", client + ".json"), encoding="utf-8") as f:
+            c = json.load(f)
+    except (OSError, ValueError):
+        c = {}
+    for v in (c.get("strings") or {}).values():
+        if isinstance(v, str):
+            out.add(v)
+    fields = c.get("fields") or {}
+    for g in ("LOCALIZED_CLASS_NAMES_MALE", "LOCALIZED_CLASS_NAMES_FEMALE"):
+        if isinstance(fields.get(g), dict):
+            out |= {v for v in fields[g].values() if isinstance(v, str)}
+    for kind, key in (("maps", "maps"), ("spells", "spells"), ("items", "items")):
+        try:
+            with open(os.path.join(ROOT, "tools", "recordings", "%s-%s.json" % (client, kind)), encoding="utf-8") as f:
+                rows = json.load(f).get(key) or {}
+        except (OSError, ValueError):
+            continue
+        for row in rows.values():
+            n = row.get("name") if isinstance(row, dict) else None
+            if isinstance(n, str):
+                out.add(n)
+    return out
+
+def _value_marker(v):
+    return isinstance(v, dict) and set(v) == {"redacted", "len"} and v["redacted"] is True and isinstance(v["len"], int) \
+        and not isinstance(v["len"], bool) and 0 <= v["len"] <= 100000
+
+def _value_string(s, game, stats):
+    """The string as it may be kept: unchanged when the game writes it (or it is an enum token, colour code, game path or the GUID placeholder), else redacted."""
+    if len(s) <= 200 and (s == VALUE_PLACEHOLDER or re.fullmatch(r"[A-Z0-9_]+", s) or re.fullmatch(r"\|c[0-9A-Fa-f]{8}", s) or s == "|r"):
+        return s
+    if len(s) <= 260 and VALUE_PATH.match(s):
+        return s
+    if s in game:
+        return s
+    stats["redacted"] += 1
+    return {"redacted": True, "len": len(s)}
+
+def _value_check(where, v, depth, budget, game, stats):
+    """Check one saved value and return it as JSON may hold it. A shape the probe never writes is a ValueError (the file is refused)."""
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        if v != v or v in (float("inf"), float("-inf")):
+            raise ValueError("%s: a number that is not finite" % where)
+        return v
+    if isinstance(v, str):
+        return _value_string(v, game, stats)
+    if not isinstance(v, (dict, list)):
+        raise ValueError("%s: not a number, boolean, string or table" % where)
+    if _value_marker(v):
+        return v
+    if depth > VALUE_MAX_DEPTH:
+        raise ValueError("%s: a table deeper than %d levels" % (where, VALUE_MAX_DEPTH))
+    budget[0] -= len(v)
+    if budget[0] < 0:
+        raise ValueError("%s: more than %d entries" % (where, VALUE_MAX_ENTRIES))
+    if isinstance(v, list):
+        return [_value_check("%s[%d]" % (where, i + 1), x, depth + 1, budget, game, stats) for i, x in enumerate(v)]
+    if v and all(isinstance(k, str) and k.isdigit() for k in v):   # a Lua array saved as keys "1" .. "n"
+        if set(v) != {str(i) for i in range(1, len(v) + 1)}:
+            raise ValueError("%s: an array with a gap" % where)
+        return [_value_check("%s[%s]" % (where, i), v[str(i)], depth + 1, budget, game, stats) for i in range(1, len(v) + 1)]
+    out = {}
+    for k, x in v.items():
+        if not isinstance(k, str) or not VALUE_KEY.match(k) or len(k) > 32:
+            raise ValueError("%s: %r is not a field name" % (where, k))
+        out[k] = _value_check("%s.%s" % (where, k), x, depth + 1, budget, game, stats)
+    return out
+
+def _value_entry(where, rec, game, stats):
+    """(n, {position: value}) from one saved template result, or None for a call that raised."""
+    if not isinstance(rec, dict):
+        raise ValueError("%s: not a table" % where)
+    if rec.get("n") is None and rec.get("err") is True:
+        return None
+    n = rec.get("n")
+    if isinstance(n, bool) or not isinstance(n, int) or not 0 <= n <= VALUE_MAX_RETURNS:
+        raise ValueError("%s: n must be a whole number from 0 to %d" % (where, VALUE_MAX_RETURNS))
+    vals = rec.get("v")
+    if vals is None:
+        vals = {}
+    if isinstance(vals, list):
+        vals = {str(i + 1): x for i, x in enumerate(vals)}
+    if not isinstance(vals, dict):
+        raise ValueError("%s: v must be a table" % where)
+    out = {}
+    for k, x in vals.items():
+        if not isinstance(k, str) or not k.isdigit() or not 1 <= int(k) <= n:
+            raise ValueError("%s: position %r is outside the %d returns" % (where, k, n))
+        out[k] = _value_check("%s[%s]" % (where, k), x, 1, [VALUE_MAX_ENTRIES], game, stats)
+    return n, out
+
+# Records that hold a name a player typed or another player's name: dropped whatever the text looks like (an all-capitals name passes the enum-token rule).
+# Kept in step with VALUE_PEOPLE and PEOPLE_TABLE in CTProbe.lua.
+VALUE_PEOPLE_POSITIONS = {
+    "GetBattlefieldScore": (1,), "GetRaidRosterInfo": (1,), "GetGuildRosterInfo": (1,), "GetPlayerInfoByGUID": (5, 6),
+    "C_LootHistory.GetPlayerInfo": (1,), "C_LootHistory.GetItem": (5,), "C_EquipmentSet.GetEquipmentSetInfo": (1,), "C_AddOns.GetAddOnInfo": (1, 2, 3),
+}
+VALUE_PEOPLE_TABLES = ("C_Traits.GetConfigInfo", "C_PvP.GetScoreInfo", "C_Map.GetMapGroupMembersInfo", "C_LootHistory.GetItem")
+VALUE_PEOPLE_FIELDS = ("name", "realm", "guid", "fullName", "playerName", "ownerName", "winner", "owner")
+
+def _strip_people(v):
+    if isinstance(v, dict) and not _value_marker(v):
+        return {k: _strip_people(x) for k, x in v.items() if k not in VALUE_PEOPLE_FIELDS}
+    if isinstance(v, list):
+        return [_strip_people(x) for x in v]
+    return v
+
+def _drop_people(name, entry):
+    """(n, {position: value}) of a per-player reader without the names: the position becomes a redaction marker, a table loses its name fields."""
+    if entry is None:
+        return None
+    n, vals = entry
+    for pos in VALUE_PEOPLE_POSITIONS.get(name, ()):
+        v = vals.get(str(pos))
+        if isinstance(v, str):
+            vals[str(pos)] = {"redacted": True, "len": len(v)}
+    if name in VALUE_PEOPLE_TABLES:
+        vals = {k: _strip_people(x) for k, x in vals.items()}
+    return n, vals
+
+def probe_values(sv_path):
+    """({client: {"build": build, "functions": {name: {template: {"n": n, "v": {position: value}}}}}}, redacted) from the CTProbeDB.values that /ctp values saved.
+    Everything is checked again here: the function must be on CTProbe's fixed list, the template one of its argument lists, and the value a number,
+    boolean, redaction marker or table of those, or a string the game writes (the client's census, maps, spells and items): any other string is redacted."""
+    db = sv_json(sv_path).get("CTProbeDB")
+    saved = db.get("values") if isinstance(db, dict) else None
+    if not isinstance(saved, dict):
+        return {}, 0
+    info = db.get("valuesInfo") if isinstance(db.get("valuesInfo"), dict) else {}
+    names, tokens = probe_value_names(), probe_value_tokens()
+    out, stats = {}, {"redacted": 0}
+    def build_order(item):   # oldest first, so the newest build wins per template and names the client's build
+        return [int(x) if x.isdigit() else 0 for x in re.split(r"[.\s]+", str(item[0]))], str(item[0])
+    for build, fns in sorted(saved.items(), key=build_order):
+        toc = (info.get(build) or {}).get("toc")
+        if not isinstance(toc, (int, float)) or isinstance(toc, bool) or not isinstance(fns, dict):
+            raise ValueError("%s: the values of build %s have no interface number, so the client is unknown" % (sv_path, build))
+        client = "forever" if toc >= 16000 else "era"
+        game = _game_strings(client)
+        out.setdefault(client, {"functions": {}})["build"] = str(build)   # the newest build of the client
+        got = out[client]["functions"]
+        for name, templates in fns.items():
+            if name not in names:
+                raise ValueError("%s: %r is not on CTProbe's list of functions" % (sv_path, name))
+            if isinstance(templates, list) and not templates:
+                templates = {}  # an empty Lua table reads back as an empty list: no call answered
+            if not isinstance(templates, dict):
+                raise ValueError("%s: %s has no table of results" % (sv_path, name))
+            ok = {}
+            for k, rec in templates.items():
+                if not isinstance(k, str) or not _value_template_ok(k, tokens):
+                    raise ValueError("%s: %s has an unknown template %r" % (sv_path, name, k))
+                known = game
+                if name in VALUE_FORMATTER_NAMES:   # v17: a formatter writes the game's own words with the numbers in them
+                    known = game | set(_value_strings(rec, VALUE_FORMATTER_TEXT))
+                e = _drop_people(name, _value_entry("%s: %s[%s]" % (sv_path, name, k), rec, known, stats))
+                if e:
+                    ok[k] = {"n": e[0], "v": e[1]}
+            if ok:
+                got.setdefault(name, {}).update(ok)   # per template: a function another build measured keeps its other templates
+    return out, stats["redacted"]
+
+def merge_values(have, new):
+    """Add the templates of new to have; where both hold a template the one with more returns stays (the later one on a tie)."""
+    for name, templates in new.items():
+        mine = have.setdefault(name, {})
+        for k, rec in templates.items():
+            old = mine.get(k)
+            if isinstance(old, dict) and isinstance(old.get("n"), int) and old["n"] > rec["n"]:
+                continue
+            mine[k] = rec
+
+def cmd_values(a):
+    try:
+        found, redacted = probe_values(a.src)
+    except (OSError, ValueError) as e:
+        print("error: %s" % e, file=sys.stderr); return 2
+    if not found:
+        print("error: %s holds no CTProbeDB.values: run /ctp values in the game, then /reload" % a.src, file=sys.stderr); return 2
+    path = a.out or os.path.join(ROOT, "tools", "clients", "measured-values.json")
+    data = {"format": VALUES_FORMAT, "clients": {}}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+        if isinstance(old, dict) and isinstance(old.get("clients"), dict):
+            data["clients"] = old["clients"]   # additive: a function this run did not measure keeps its entry
+    for client, rec in found.items():
+        have = data["clients"].setdefault(client, {"functions": {}})
+        have["build"] = rec["build"]
+        merge_values(have.setdefault("functions", {}), rec["functions"])
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, indent=0, sort_keys=True); f.write("\n")
+    print("values: %s -> %s (%d strings redacted)" % (", ".join("%s %d functions" % (k, len(v["functions"])) for k, v in sorted(found.items())), path, redacted))
+    return 0
 
 
 def cmd_recordings(a):
@@ -3132,6 +3683,9 @@ def census_rev2(rec, own):
     def maps(v, ok):   # {table or path: {key: value}}, the keys and values of each kept as they are
         return {k: {kk: vv for kk, vv in dict_of(m).items() if ok(vv)} for k, m in dict_of(v).items() if not own(k.split(".")[0])}
     frames = {k: census_frame(v) for k, v in dict_of(rec.get("frames")).items() if not own(k)}
+    for k, t in census_rev4(rec).get("objTypes", {}).items():   # rev 4 (#393): the metatable's type, on the frame entry
+        if isinstance(frames.get(k), dict) and "kind" in frames[k]:
+            frames[k]["objType"] = t
     return {"rev": 2, "locale": rec.get("locale"),
             "values": {k: v for k, v in dict_of(rec.get("values")).items() if isinstance(v, (int, float, bool)) and not own(k)},
             "strings": {k: v for k, v in census_unpack(rec.get("strings")).items() if not own(k)},
@@ -3145,7 +3699,15 @@ def census_rev2(rec, own):
             "scripts": {k: list(v) for k, v in dict_of(rec.get("scripts")).items() if isinstance(v, list)},
             "templates": census_unpack(rec.get("templates")),
             "skipped": sorted(x for x in rec.get("skipped") or [] if isinstance(x, str)) if isinstance(rec.get("skipped"), list) else [],
-            **census_rev3(rec)}
+            **census_rev3(rec), **({"rev": 4} if census_rev4(rec) else {})}
+
+def census_rev4(rec):
+    """The rev 4 key of a census record (#393): objTypes {frame name: the type its metatable names}, set on the frame entry as
+    "objType" in the manifest (only where it differs from the kind). The frames keep their rev 3 shape. Empty for an older record."""
+    if not isinstance(rec.get("rev"), (int, float)) or rec["rev"] < 4:
+        return {}
+    types = rec.get("objTypes")
+    return {"objTypes": {k: v for k, v in (types.items() if isinstance(types, dict) else []) if isinstance(v, str)}}
 
 
 def census_rev3(rec):
@@ -3854,7 +4416,7 @@ JSON_FORMAT = 1
 # from-md, sv2json and drift are stable because the shipped skills run them.
 STABLE_COMMANDS = ("validate", "compile", "coverage", "replay", "offline", "replay-flow", "lines", "decode", "from-md", "sv2json",
                    "collect", "doctor", "drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test")
-MAINTAINER_COMMANDS = ("census",)
+MAINTAINER_COMMANDS = ("census", "shapes", "values")
 MAINTAINER_NOTE = "maintainer tool, output may change: "
 
 def report_json(runs, dest=None, with_stacks=False, with_lines=False):
@@ -4483,6 +5045,8 @@ def main(argv=None):
     p = sub.add_parser("setup", help="create the per-user Python environment with the tools' requirements (PyYAML, jsonschema) that the ct launcher and the skills use; needs Python 3 with venv and network access once")
     p = sub.add_parser("doctor", help="say where collect looks for saved variables, what it finds, the file times and the likely reason for a miss (reads folder listings only)"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder"); p.add_argument("--plan", help="look for the files collect --plan would copy"); p.add_argument("--tools", action="store_true", help="check only Python, its packages and LuaJIT (exit 0 when ready); saved variables are not read")
     p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/authoring-plans.md, Record your own calls)"); p.add_argument("--src", help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o"); p.add_argument("--suggest", metavar="FOLDER", help="run the addon's ct tests in FOLDER and print the /ctp record lines for the game calls that answered nothing (#372); writes no file"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="with --suggest: one client only"); p.add_argument("--tests", metavar="DIR", help="with --suggest: the addon's ct tests folder, as for ct test --tests")
+    p = sub.add_parser("shapes", help=MAINTAINER_NOTE + "merge the counts and types that /ctp shapes saved (CTProbe.lua after /reload) into tools/clients/measured-shapes.json, one entry for each undocumented read-only function"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-shapes.json)")
+    p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
     p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships")
     p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
@@ -4712,6 +5276,10 @@ def main(argv=None):
         return 0
     if a.cmd == "recordings":
         return cmd_recordings(a)
+    if a.cmd == "shapes":
+        return cmd_shapes(a)
+    if a.cmd == "values":
+        return cmd_values(a)
     if a.cmd == "doctor":
         return cmd_doctor(a)
     if a.cmd == "collect":

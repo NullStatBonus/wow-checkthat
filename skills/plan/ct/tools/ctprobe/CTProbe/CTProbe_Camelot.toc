@@ -4,4 +4,6 @@
 ## SavedVariables: CTProbeDB
 ## X-CTProbe: measure
 
+AtlasNames.lua
+CTProbeFont.xml
 CTProbe.lua

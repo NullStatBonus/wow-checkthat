@@ -22,7 +22,7 @@ ct offline plans/myaddon.yaml --addons . --client both -o build/offline.xml
 ```yaml
 offline:
   toc: MyAddon/MyAddon_Vanilla.toc
-  level: 8
+  level: 9
   tocs:
     era: MyAddon/MyAddon_Vanilla.toc
     forever: MyAddon/MyAddon_Camelot.toc
@@ -38,10 +38,14 @@ offline:
   - { mockCalls: { api: C_Item.GetItemInfo, count: 1 } }
 ```
 
-Always declare `level: 8` on new offline blocks. At `level: 8`, an offline block can use:
+Always declare `level: 9` on new offline blocks. At `level: 9`, an offline block can use everything level 8 gives (below), and:
+
+- **Level 9 answers.** Unmodeled documented game functions return typed defaults (`0`, `false`, `""`, or `nil`). The answered-nothing report marks each call `(typed default)`: mock or record the call when a step depends on its answer. Level 9 also adds character and `C_*` state models (`ctx.character`, `ctx.state`), a 16-slot backpack with no skill lines, next-frame nested timers, virtual `<Font>` objects, census child frames, about 1,300 more Blizzard templates (with warnings for unknown templates), `WorldMapFrame` data providers and pins, `C_CurveUtil`, `ScrollBox` tree views, `BackdropTemplateMixin`, `MenuUtil`, `AnchorUtil`, `SpellMixin`, `GameTooltip:IsOwned`, `ScrollingMessageFrame` font methods, case-insensitive `GetAddOnMetadata`, and additional Blizzard helpers. See [contracts.md](contracts.md#fake-client-at-offline-level-9-2026-12-05).
+
+At `level: 8` an offline block can use:
 
 - **Your addon's dependencies and XML.** Each addon your TOC names in `## Dependencies`, `## RequiredDeps` or `## OptionalDeps` loads first, from its folder beside yours under `--addons`, with its own `ADDON_LOADED` (CheckThat and Blizzard's addons are left out). A required one that is missing fails the load step; a missing optional one is skipped; a dependency whose file raises leaves a warning and the addon loads on, as in the game. A TOC path may reach a sibling addon folder (`../MyAddonLib/core.xml`), a file the TOC lists and the disk lacks is skipped with a warning, as the game does, and the TOC's `[Family]`, `[Game]` and `[TextLocale]` variables and `[AllowLoadGameType ...]`, `[ExcludeLoadGameType ...]` and `[AllowLoadTextLocale ...]` conditions apply (Era is `Vanilla` in the `Classic` family, Forever `Camelot` in `Mainline`, locale `enUS`). Your XML files' frames (made through `CreateFrame`, so they get events), virtual templates, `<KeyValues>`, children by `parentKey`, inline handlers and `<Script>` bodies load in order (a frame's own `OnLoad` replaces its template's unless it says `inherit="prepend"` or `"append"`; a handler that does not compile is left out with a warning), and a frame made from one of Blizzard's templates gets its children and mixins (`SearchBoxTemplate`'s `Instructions`, `MinimalScrollBar`'s `Event`).
-- **Default answers.** The client answers as an idle level 60 character in Stormwind City: `UnitGUID("player")`, `UnitExists`, `UnitLevel`, no group or instance, `C_Map.GetBestMapForUnit` and a small map tree, a 1920x1080 screen, CVars with their defaults (`SetCVar` keeps a value and fires `CVAR_UPDATE`), `issecretvalue` false, the loaded addons in `C_AddOns`, addon message prefixes and sent messages (`ctx.addonSent()`), the Settings API, item quality colors and class names, `C_EncodingUtil` (Base64, Deflate and Zlib, CBOR, JSON) and Blizzard's Lua helpers (`CallbackRegistryMixin`, `EventRegistry`, pools, `CreateVector2D`, `CreateFont`, `CreateDataProvider`, `PanelTemplates_*`, `SecondsFormatterMixin` and more). A mock always wins over a default. Docs: [contracts.md](contracts.md#fake-client-at-offline-level-8-2026-12-05) lists each chosen value.
+- **Default answers.** The client answers as an idle level 60 character in Stormwind City: `UnitGUID("player")`, `UnitExists`, `UnitLevel`, no group or instance, `C_Map.GetBestMapForUnit` and a small map tree, a 1920x1080 screen, CVars with their defaults (`SetCVar` keeps a value and fires `CVAR_UPDATE`), `issecretvalue` false, the loaded addons in `C_AddOns`, addon message prefixes and sent messages (`ctx.addonSent()`), the Settings API, item quality colors and class names, `C_EncodingUtil` (Base64, Deflate and Zlib, CBOR, JSON) and Blizzard's Lua helpers (`CallbackRegistryMixin`, `EventRegistry`, pools, `CreateVector2D`, `CreateFont`, `CreateDataProvider`, `PanelTemplates_*`, `SecondsFormatterMixin` and more). At level 9 that character is a state a test fills with [`ctx.character`](addon-tests.md#the-ctx-reference) (gear, bags, auras, quests, spellbook, group, target, money, reputation, mail, guild, cooldowns), and the functions that read it answer from it. A mock always wins over a default. Docs: [contracts.md](contracts.md#fake-client-at-offline-level-8-2026-12-05) lists each chosen value.
 - **Widgets that answer their types.** A widget method the fake client does not model answers the type Blizzard documents for it (`GetFrameLevel()` a number, `SetTexture()` true, `IsMouseOver()` false), `getmetatable(frame).__index` is the widget type's method table shared by every frame of the type, a key that is no method reads `nil`, `GetChildren` and `GetRegions` list what was made with the frame as parent, and a protected frame anchors to any frame out of combat.
 
 - **Real client API surfaces, widgets, and measured game data.** Only functions, enums, tables, and named frames that exist on the target client are defined (for example, `GetItemInfo` is `nil` on Forever, which uses `C_Item.GetItemInfo`). Standard Lua aliases, Blizzard helpers, dialogs, chat, state drivers, and scanning tooltips work as documented in [What the fake client models](addon-tests.md#what-the-fake-client-models).
@@ -50,7 +54,7 @@ Always declare `level: 8` on new offline blocks. At `level: 8`, an offline block
   ```yaml
   offline:
     toc: MyAddon/MyAddon_Vanilla.toc
-    level: 8
+    level: 9
     uncachedItems: [6948]
     savedVariables: { MyAddonDB: { shared: 1 }, MyAddonCharDB: { who: main } }
     perCharacter: { Alt-Realm: { MyAddonCharDB: { who: alt } } }
@@ -63,7 +67,7 @@ Always declare `level: 8` on new offline blocks. At `level: 8`, an offline block
   ```yaml
   offline:
     toc: MyAddon/MyAddon_Vanilla.toc
-    level: 8
+    level: 9
     mocks: { GetMoney: { returns: [0] } }
     groups:
     - label: Rich
@@ -84,7 +88,7 @@ When YAML data steps are not enough—for example to inspect `ctx.ns`, toggle co
 ```yaml
 offline:
   toc: MyAddon/MyAddon_Vanilla.toc
-  level: 8
+  level: 9
   hooks: MyAddon/tests/offline_hooks.lua
   steps:
   - { event: { name: BAG_UPDATE, args: [0] } }
@@ -111,36 +115,125 @@ A `hook` step calls `hooks[name](ctx, ...args)` and supports `args`, `returns`, 
 
 See [The `ctx` reference](addon-tests.md#the-ctx-reference) for every field and helper on `ctx` (a plan hook can use every field except `ctx.run`). To write standalone Lua unit tests outside a plan using the same `ctx`, use `ct test` ([Test your addon's Lua](addon-tests.md)).
 
-## Record your own calls
+<a id="record-your-own-calls"></a>
 
-When your addon calls a WoW API that is not in the bundled recordings, capture real answers in game using **CTProbe** (a helper addon bundled with the CheckThat tools; not distributed on CurseForge or Wago).
+## Record what your addon needs
 
-Run these steps from your addon repository (or the parent folder passed to `--addons`):
+When the fake client does not model a WoW API your addon calls, capture real answers with **CTProbe**. CTProbe is a helper addon bundled with the CheckThat tools. It is not on CurseForge or Wago.
 
-1. **Install CTProbe.** Copy the `CTProbe` folder into your client's `Interface/AddOns/` folder and log in. Find `CTProbe` inside your CheckThat install:
-   - **Toolkit zip:** `<skills-dir>/ct-test-plan/ct/tools/ctprobe/CTProbe`
-   - **Claude Code plugin:** `~/.claude/plugins/cache/checkthat/checkthat/<version>/skills/plan/ct/tools/ctprobe/CTProbe`
-   - **CheckThat checkout:** `tools/ctprobe/CTProbe`
-2. **Record calls in game.** Type `/ctp record C_Item.GetItemNameByID(6948)` (one command per call). Chat confirms each recorded call.
-3. **Save.** Type `/reload` and log out so WoW writes `CTProbe.lua`.
-4. **Export to JSON.**
+Keep the exported recordings inside your own addon repository (for example `MyAddon/recordings`) and commit them with your addon. Follow this loop from your addon repository (or the parent folder passed to `--addons`).
 
-   ```sh
-   ct recordings --src "<game folder>/_classic_era_/WTF/Account/<account>/SavedVariables/CTProbe.lua" -o MyAddon/recordings --merge
-   ```
+<a id="answered-nothing-report"></a>
 
-   `ct recordings` detects the client from the recorded build and writes `MyAddon/recordings/era.json` or `forever.json`. `--merge` preserves previously recorded calls. Check any `left out` lines in the output.
-5. **Reference in your plan or tests.** Set `recordings: MyAddon/recordings` in your `offline:` block (or pass `--recordings MyAddon/recordings` to `ct test`), and mock with `{ recording: "C_Item.GetItemNameByID(6948)" }`.
+### 1. Run `ct test` and read the answered-nothing report
 
-For plans targeting both clients, record and export once on Era and once on Forever.
+Run `ct test` (offline level 9 by default) or `ct offline`. Most client functions exist offline, but they return nothing or a typed default until you mock or record them. After each run, CheckThat lists the functions your addon or its libraries called. It orders them by call count and shows the first call's arguments:
+
+```text
+forever: answered nothing: 2 game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):
+  C_Item.GetItemNameByID                                2x  first: C_Item.GetItemNameByID(6948)  (typed default)
+  C_Map.GetMapInfo                                      1x  first: C_Map.GetMapInfo(1415)
+```
+
+The report is advisory and never changes the test result. CheckThat leaves out calls from your test or hooks file. It also omits mocked functions.
+
+At level 9, documented game functions return a typed default (`0`, `false`, `""`, or `nil`). The report marks them `(typed default)`. Keep a typed default when your test does not depend on the value, such as a guard check. When your code branches on or displays the value, mock or record the call.
+
+### 2. Ask `ct recordings --suggest` what to record
+
+Turn the answered-nothing list into CTProbe commands:
+
+```sh
+ct recordings --suggest MyAddon            # add --tests DIR or --client era|forever as for ct test
+```
+
+This command runs your `ct test` suite and writes no files. It prints one `/ctp record <call>` line for each call CTProbe can record. It also prints a `left out` line with the reason for each other call. For example, mock calls that read your own character instead.
+
+### 3. Install CTProbe
+
+Copy the `CTProbe` folder into your client's `Interface/AddOns/` folder and log in. Find `CTProbe` inside your CheckThat install:
+
+- **Toolkit zip:** `<skills-dir>/ct-test-plan/ct/tools/ctprobe/CTProbe`
+- **Claude Code plugin:** `~/.claude/plugins/cache/checkthat/checkthat/<version>/skills/plan/ct/tools/ctprobe/CTProbe`
+- **CheckThat checkout:** `tools/ctprobe/CTProbe`
+
+### 4. Record in game and `/reload`
+
+Type each `/ctp record <call>` command in WoW chat, one command per call:
+
+```text
+/ctp record C_Item.GetItemNameByID(6948)
+```
+
+Chat confirms each recorded call. Then type `/reload`. WoW writes `SavedVariables/CTProbe.lua` on `/reload`, so you do not need to log out.
+
+For plans or tests that target both clients, record and export once on Era and once on Forever.
+
+### 5. Export with `ct recordings`
+
+Run `ct recordings` against the saved file for each client you recorded on:
+
+```sh
+# Classic Era
+ct recordings --src "<game folder>/_classic_era_/WTF/Account/<account>/SavedVariables/CTProbe.lua" -o MyAddon/recordings --merge
+
+# WoW Forever
+ct recordings --src "<game folder>/_forever_/WTF/Account/<account>/SavedVariables/CTProbe.lua" -o MyAddon/recordings --merge
+```
+
+`ct recordings` detects the client from the recorded build and writes `MyAddon/recordings/era.json` or `MyAddon/recordings/forever.json`. `--merge` keeps previously recorded calls. Check any `left out` lines in the output. Commit `MyAddon/recordings/` with your addon.
+
+### 6. Use the recording in a plan or test
+
+Point your plan or test run at your own recordings folder:
+
+- In a plan's `offline:` block, set `recordings: MyAddon/recordings`.
+- With `ct test`, pass `--recordings MyAddon/recordings`.
+
+CheckThat also ships bundled recordings, and your own folder wins for the same label or ID.
+
+Setting `recordings:` or `--recordings` alone does not make recorded function calls answer. A recorded function call answers only where a plan or test mocks it by name:
+
+- **In a plan's `mocks:`:** `{ recording: "C_Item.GetItemNameByID(6948)" }`
+- **In `ct test` options:** `mocks = { ["C_Item.GetItemNameByID"] = { recording = "C_Item.GetItemNameByID(6948)" } }`
+- **Inside a `ct test` or hook:** `ctx.mock("C_Item.GetItemNameByID", { recording = "C_Item.GetItemNameByID(6948)" })`
+
+### 7. Record other arguments or game situations (scenes)
+
+To record other arguments for the same call, run `/ctp record` again, `/reload`, and export with `--merge`.
+
+Vendor, trainer, and auction calls return nothing unless that game window is open. Run `/ctp record`, then `/ctp record arm` (or `/ctp record arm <scenes>`). Open and close each window, check `/ctp record status`, and `/reload`. CTProbe adds scene prefixes such as `gear:` or `class:` (for example `gear:GetMerchantItemInfo(1)`) so different windows stay separate. See [Recording window scenes in game](maintaining.md#recording-window-scenes-in-game) for the full list of scenes.
+
+### 8. Harvest static game data
+
+Unlike `/ctp record` calls, harvested static game data answers automatically when you set `offline.recordings` or pass `--recordings`. Run `ct recordings -o MyAddon/recordings --merge` after a harvest. It writes `<client>-<kind>.json` into your folder for each harvest you ran in game:
+
+- **Level 8 and 9:**
+  - `/ctp harvest maps` (`<client>-maps.json`): answers `C_Map.GetMapInfo`, `GetMapChildrenInfo`, `GetWorldPosFromMapPos`, `GetMapWorldSize`, and `GetMapRectOnMap`. At level 9, it also answers `C_Map.GetMapGroupID` and `GetMapGroupMembersInfo`. Without it, the fake client knows only a small map tree around Stormwind City.
+  - `/ctp harvest spells <first> <last>` (`<client>-spells.json`): answers `GetSpellInfo`, `GetSpellTexture`, `C_Spell.GetSpellInfo`, `GetSpellName`, `GetSpellTexture`, and `DoesSpellExist`. Without it, the fake client knows no spells.
+- **Level 9 only:**
+  - `/ctp harvest items <first> <last>` (`<client>-items.json`): feeds `GetItemInfo`, `GetItemFamily`, `GetItemSpell`, `IsUsableItem`, `GetItemSetInfo`, `GetItemStats`, `GetItemInfoInstant`, `IsItemKeystoneByID`, and their `C_Item.*` forms.
+  - `/ctp harvest atlases` (`<client>-atlases.json`): answers `C_Texture.GetAtlasInfo`, `GetAtlasInfo`, `CreateAtlasMarkupWithAtlasSize`, and `Texture:SetAtlas`/`GetAtlas`.
+  - `/ctp harvest spellflags <first> <last>` (`<client>-spellflags.json`): answers passive, harmful, helpful, range, auto-repeat, important, usable, subtext, description, base cooldown, power cost, and max-stack spell queries plus `GetSchoolString`.
+  - `/ctp harvest traits` (`<client>-traits.json`): answers Era named talent tabs (`GetTalentInfo` and related calls) and Forever spec trees (`C_ClassTalents.GetTraitTreeForSpec`, `C_Traits.*`, and `GetSpecializationInfoForClassID`).
+  - `/ctp harvest itemclasses` (`<client>-itemclasses.json`): answers `GetItemClassInfo`, `GetItemSubClassInfo`, and their `C_Item.*` forms.
+
+Plain `GetItemInfo` and `C_Item.GetItemInfo` call recordings in your `<client>.json` do not seed the item model automatically. To seed items from your folder, run `/ctp harvest items`. Otherwise, mock the call in your own test or plan with a recording or a value:
+
+```lua
+ctx.mock("C_Item.GetItemInfo", { recording = "C_Item.GetItemInfo(6948)" })
+ctx.mock("C_Item.GetItemInfo", { args = { 6948 }, returns = { "Hearthstone" } })
+```
+
+In a plan's `mocks:` block, write `{ recording: "C_Item.GetItemInfo(6948)" }` or `{ args: [6948], returns: [Hearthstone] }`.
+
+See [`tools/ctprobe/README.md`](../tools/ctprobe/README.md) for harvest ranges and status commands.
+
+### 9. Review before committing
 
 - **Allowed calls:** The function's final name must start with `Get`, `Is`, `Has`, `Can`, `Num`, or `Unit` (excluding `GetQuestReward`). Arguments may be numbers, `true`, `false`, `nil`, quoted strings, or bare words. Nothing executes as arbitrary code.
-- **Excluded automatically:** Calls that raised errors, calls with a `nil` argument, calls on `player` or player party members, and personal values (character name, realm, GUID, money outside window scenes). Target an NPC instead of a player. Item links have character level, specialization, and unique ID stripped.
-- **Before sharing recordings:** Avoid personal names in arguments and review the exported JSON.
-
-**Game data (level 8).** CTProbe's `/ctp harvest maps` and `/ctp harvest spells <first> <last>` read the map tree and spell names and icons, and `ct recordings` writes them as `<client>-maps.json` and `<client>-spells.json` beside the recorded calls. At level 8 the fake client answers `C_Map.GetMapInfo`, `GetMapChildrenInfo`, `GetWorldPosFromMapPos`, `C_Spell.GetSpellName`, `GetSpellTexture` and `GetSpellInfo` from them: first the bundled files in `tools/recordings`, then your `offline.recordings` folder. Without them it knows a small map tree around Stormwind City and no spell ([tools/ctprobe/README.md](../tools/ctprobe/README.md)).
-
-For details on bundled recordings and contributing calls back to CheckThat, see [Maintain CheckThat](maintaining.md#bundled-recordings) and [Contribute a call the bundled recordings lack](maintaining.md#contribute-a-call-the-bundled-recordings-lack).
+- **Excluded automatically:** CTProbe drops calls that raised errors, calls with a `nil` argument, and calls on `player` or party members. It also strips personal values (character name, realm, GUID, money outside window scenes). Target an NPC instead of a player. Item links drop character level, specialization, and unique ID.
+- **Before committing:** Avoid personal names in arguments. Review the exported JSON before you commit `MyAddon/recordings/` with your addon.
 
 ## Offline block reference
 
@@ -153,7 +246,7 @@ Detailed rules and fake-client limits for `offline:` blocks at the current level
   - A self-reference (a table referring to itself or an enclosing table) is dropped during reload serialization.
   - Reload runs in the same Lua process: `_G` and the standard library tables (`string`, `table`, `math`, `bit`, `coroutine`) are restored, so changes made elsewhere—such as to a metatable—can still leak across a reload.
 - **Events (`RegisterEvent` and `RegisterUnitEvent`).** `RegisterEvent` and `RegisterUnitEvent` raise if an event does not exist on the target client. `RegisterUnitEvent(event, unit, ...)` delivers the event only when its first argument matches a registered unit—for example, `RegisterUnitEvent(event, "player")` reaches your addon only when the first argument is `"player"`. An `event` step fails the load step before any file runs if the client lacks the event or if `args` has too few or too many values for a documented event (for example `{ event: { name: BAG_UPDATE, args: [0] } }`).
-- **Virtual clock (`wait`).** `GetTime()` starts at `1` and `time()` at `1764028800`; `time({ year = ... })` converts a date table. `{ wait: <seconds> }` advances both clocks and runs due `C_Timer.After`, `NewTimer`, and `NewTicker` callbacks in due-time order (then creation order). Timers created during a `wait` run in that same `wait` if they come due. `NewTimer` and `NewTicker` return a handle with `Cancel()` and `IsCancelled()`. A callback that raises fails the `wait` step, and more than 100,000 callbacks in one `wait` also fail the step (catching runaway 0-second timers). The clock carries forward across `reload` (while pending timers are cleared) and resets to `1` in each `group`. At level 7 the clock moves in frames of 1/32 second and runs visible `OnUpdate` scripts ([What the fake client models](addon-tests.md#what-the-fake-client-models)); below level 7, `OnUpdate` scripts do not run.
+- **Virtual clock (`wait`).** `GetTime()` starts at `1` and `time()` at `1764028800`; `time({ year = ... })` converts a date table. `{ wait: <seconds> }` advances both clocks and runs due `C_Timer.After`, `NewTimer`, and `NewTicker` callbacks in due-time order (then creation order). Timers created during a `wait` run in that same `wait` if they come due. `NewTimer` and `NewTicker` return a handle with `Cancel()` and `IsCancelled()`. A callback that raises fails the `wait` step, and more than 100,000 callbacks in one `wait` also fail the step (catching runaway 0-second timers). The clock carries forward across `reload` (while pending timers are cleared) and resets to `1` in each `group`. At level 7 the clock moves in frames of 1/32 second and runs visible `OnUpdate` scripts ([What the fake client models](addon-tests.md#what-the-fake-client-models)); below level 7, `OnUpdate` scripts do not run. At level 9 a timer made while a frame's timers run (also `C_Timer.After(0, fn)` inside a callback) runs from the next frame on, as the game does.
 - **Mocks and the allow list.** From `level: 5`, you can mock any function on the target client's surface except core Lua functions (`loadstring`, `pcall`, `string.format`, `strsub`, and similar) and the fake client's frame, taint, combat, error, and timer primitives (`CreateFrame`, `hooksecurefunc`, `issecurevariable`, `InCombatLockdown`, `C_Timer.*`, and others). Below `level: 5`, only a closed built-in list of item, money, unit, vendor, trainer, and auction APIs can be mocked. Mocking a disallowed function fails the load step with `"mock <name> is not on the allow list"`, and a plan cannot extend the allow list. Mocking a function the target client lacks also fails the load step. Set `mockAfterLoad: true` to install mocks after files load (preserving file-scope `local f = f` captures). Table arguments match by value, and table returns are copied per call. Use `{ recording: "<call>" }` (not combined with `args` or `returns`) to replay recorded game answers. A group gives its own mocks to a fresh load; to change a mock's answers between the steps of one load, call `ctx.mock` in a hook step.
 - **Tooltip lines and hooks (`tooltip`).** `GameTooltip` tracks lines added with `AddLine`, `AddDoubleLine`, `SetText`, `ClearLines`, `NumLines`, and `SetOwner`. Check them with `{ tooltip: { lines: 3 } }`, `{ tooltip: { contains: "Sell price" } }`, or `{ tooltip: { line: 2, equals: "Title" } }` (matching left or right text on double lines). On Era, `GameTooltip:HookScript("OnTooltipSetItem", fn)` runs when `SetHyperlink` or `SetItemByID` sets an item; on Forever, registering `OnTooltipSetItem` raises and `TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, fn)` runs `fn(tooltip, data)` instead.
 - **Global taint limits.** Replacing a game global marks it insecure to `issecurevariable` permanently—even if you restore the original value later. Use `hooksecurefunc` to hook without tainting. Mocking a game global also taints it. Limits: globals are checked after every step and when `issecurevariable` is called, so replacing and restoring a global within a single step with no check in between goes unseen. Table fields remain secure, and protected calls do not raise `ADDON_ACTION_BLOCKED` offline; verify those in game.
@@ -161,29 +254,23 @@ Detailed rules and fake-client limits for `offline:` blocks at the current level
 - **How a `hooks:` file fails.** A missing file, a file that fails to load or raises when run, a file that does not return a table of functions, a `hook:` step whose name is missing from that table, or a `hook:` step without `offline.hooks` all fail the load step before any addon file runs. The hooks file executes only after the other load checks pass.
 - **Nil-read report and `--build`.** CheckThat lists every global read as `nil` by your addon's own files (excluding `Libs/`, `Libraries/`, and your `hooks:` file). This report is advisory and never fails a run. When local census manifests (`tests/manifests/*.json`) match the interface, `ct offline` splits nil reads into present in that build's census, set by addon code, and absent from it. When several builds share an interface, names stay unclassified until you pass `--build <build>` (run with `--client era` or `--client forever` rather than `--client both`, because `--build` names one build).
 
-## Answered-nothing report
+## Run Blizzard's own UI Lua (optional)
 
-Most client functions exist offline but answer nothing until you mock or record them. After each run, `ct test` and `ct offline` list the ones your addon (or a library it ships) called, most called first, with the first call's arguments:
+At level 9, the fake client can run Blizzard's utility Lua (math, table, color, aura, item, and pool helpers) in place of stubs or hand-written ports. Point it at a local copy of the UI source for each client. Each variable names a folder holding `Interface/AddOns/Blizzard_*`: a source checkout for that client's branch, or the client's exported interface files. Add them to `.ct.env` ([Local paths](harvesting.md#local-paths)):
 
-```text
-forever: answered nothing: 2 game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):
-  GetCVar                                               2x  first: GetCVar("minimapZoom")
-  C_Map.GetMapInfo                                      1x  first: C_Map.GetMapInfo(1415)
+```
+CT_UI_SOURCE_ERA=/path/to/classic-era-ui-source
+CT_UI_SOURCE_FOREVER=/path/to/forever-ui-source
 ```
 
-The report is advisory and never changes the result. Calls from your test or hooks file are left out, and a mocked function is not listed.
-
-To turn the list into CTProbe commands, run:
-
-```sh
-ct recordings --suggest MyAddon            # add --tests DIR or --client era|forever as for ct test
-```
-
-It runs your ct tests and prints one `/ctp record <call>` line per call that CTProbe can record ([Record your own calls](#record-your-own-calls)), and a `left out` line with the reason for each other call (for example, a call that reads your own character, which you mock instead). It writes no file.
+- **Nothing is shipped.** CheckThat never copies or ships Blizzard source files. Without these variables, the fake client runs as before, and `make test` ignores them.
+- **What runs.** Utility addons (`Blizzard_SharedXMLBase`, `Blizzard_SharedXML`, `Blizzard_FrameXMLBase`, `Blizzard_FrameXMLUtil`, `Blizzard_Colors`, and others) run in a sandbox backed by the fake client. No panel is built. Files that fail on missing engine behavior are skipped, keeping the older answer. Widget files (scroll bars, scroll boxes, help tips, tooltips) install too: the fake client reads source intrinsic types (`EventFrame`, `EventButton`) and runs child `OnLoad` handlers before parent `OnLoad` handlers.
+- **What it replaces.** Blizzard definitions replace census stubs and hand-written ports. Census tables keep their identity and gain real members. `tools/coverage.py` counts installed names as modeled (`"Blizzard UI Lua"`).
+- **Check it.** `ct doctor` lists each configured folder. `python3 tools/coverage.py` reads the same variables and reports the coverage change.
 
 ## Older offline levels
 
-New plans always use `level: 8`. Older plans keep their declared `offline.level` so stricter fake-client checks do not break existing tests:
+New plans always use `level: 9`. Older plans keep their declared `offline.level` so stricter fake-client checks do not break existing tests:
 
 | Level | What it adds |
 | --- | --- |
@@ -194,4 +281,5 @@ New plans always use `level: 8`. Older plans keep their declared `offline.level`
 | 5 | Client API and widget surfaces, `tocs` (`--client`), `recordings`, `tooltip` steps and hook paths, Lua `hooks`, script-time budget, and broad API mocking. |
 | 6 | Persistent taint tracking for replaced or mocked game globals. |
 | 7 | Frames, events, combat, addon metadata, and clocks that answer as the game's do, Blizzard's Lua helpers, and measured game data (values, strings, enums, tables beyond `C_`, named frames). Dialogs (`StaticPopup_Show`), chat output, slash commands, message filters, attributes and state drivers, tooltip text regions, async item data (`uncachedItems`), and character switching (`character`, `perCharacter`). |
-| 8 (current) | Dependencies from sibling folders, TOC conditions and variables, XML frames and Blizzard's templates, typed widget methods and one metatable per widget type, and default answers for the character, the place, settings, addons, addon messages, encoding and Blizzard's Lua helpers. |
+| 8 | Dependencies from sibling folders, TOC conditions and variables, XML frames and Blizzard's templates, typed widget methods and one metatable per widget type, and default answers for the character, the place, settings, addons, addon messages, encoding and Blizzard's Lua helpers. |
+| 9 (current) | Typed default answers for documented game functions (marked `(typed default)` in the answered-nothing report), an idle character's bags and no skill lines, next-frame timers made in a timer callback, virtual fonts, census child keys as frames, about 1,300 more Blizzard templates, `WorldMapFrame` data providers and pins, curve objects, `ScrollBox` tree views, more of Blizzard's Lua helpers and idle-character answers, and any TOC field from `GetAddOnMetadata`. |

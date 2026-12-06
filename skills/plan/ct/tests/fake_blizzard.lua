@@ -615,6 +615,9 @@ return function(env)
     function Font:GetJustifyV() return self.justifyV end
     function Font:SetSpacing(v) self.spacing = v end
     function Font:GetSpacing() return self.spacing end
+    -- Font:SetIndentedWordWrap (wiki: UIOBJECT Font; FontableFrameMixin:SetIndentedWordWrap calls it on its font object)
+    function Font:SetIndentedWordWrap(v) self.indentedWordWrap = v and true or false end
+    function Font:GetIndentedWordWrap() return self.indentedWordWrap or false end
     function Font:GetName() return self.fontName end
     function Font:GetObjectType() return "Font" end
     function Font:IsObjectType(t) return t == "Font" or t == "FontInstance" or t == "Object" end
@@ -1081,6 +1084,1635 @@ return function(env)
         return output
     end
     defs.SecondsFormatter, defs.SecondsFormatterConstants, defs.SecondsFormatterMixin = SF, SFC, SFM
+
+    -- The level 9 (#410) definitions above (the bar-index getters, the ScrollBox and ScrollBar mixins, the ScrollUtil helpers) answer
+    -- only at level 9: below it the names stay what main had (tests/test_level8_golden.lua). Level 9 sets them again further down.
+    if not env.level9 then
+        for _, name in ipairs({ "GetBonusBarIndex", "GetExtraBarIndex", "GetMultiCastBarIndex", "GetOverrideBarIndex", "GetTempShapeshiftBarIndex",
+            "GetVehicleBarIndex", "ScrollBarMixin", "ScrollBoxBaseMixin", "ScrollBoxListMixin", "ScrollBoxMixin",
+            "ScrollUtil.AddAcquiredFrameCallback", "ScrollUtil.AddInitializedFrameCallback", "ScrollUtil.AddLinearDragBehavior",
+            "ScrollUtil.AddManagedScrollBarVisibilityBehavior", "ScrollUtil.AddReleasedFrameCallback", "ScrollUtil.AddResizableChildrenBehavior",
+            "ScrollUtil.AddSelectionBehavior", "ScrollUtil.AddTreeDragBehavior", "ScrollUtil.InitDefaultLinearDragBehavior",
+            "ScrollUtil.InitDefaultTreeDragBehavior", "ScrollUtil.InitScrollBar", "ScrollUtil.InitScrollBoxWithScrollBar",
+            "ScrollUtil.InitScrollFrameWithScrollBar", "ScrollUtil.InitScrollingMessageFrameWithScrollBar",
+            "ScrollUtil.RegisterScrollBoxWithScrollBar" }) do defs[name] = nil end
+    end
+
+    ---------------------------------------------------------------- Offline level 9 (#385-#393)
+    -- Everything below answers only at level 9: levels 1-8 keep the stubs the census made (AGENTS.md, Compatibility).
+    local before9 = {}
+    for k, v in pairs(defs) do before9[k] = v end
+    if env.level9 then
+        -- Moved here from before the gate (review): pool collection extras and ScrollBox/ScrollUtil answer only at level 9.
+        -- Blizzard_SharedXMLBase/Pools.lua PoolCollectionBaseMixin: CreatePool takes the arguments of GetOrCreatePool; a template with
+        -- no pool enumerates nothing (nop) and releases nothing.
+        Coll.CreatePool = Coll.GetOrCreatePool
+        function Coll:HasPool(poolKey) return self.pools[poolKey] ~= nil end
+        function Coll:ReleaseAllByTemplate(template, specialization)
+            local p = self:GetPool(template, specialization)
+            if p then p:ReleaseAll() end
+        end
+        function Coll:EnumerateActiveByTemplate(template, specialization)
+            local p = self:GetPool(template, specialization)
+            if p then return p:EnumerateActive() end
+            return function() end
+        end
+        -- Level 9 (#410): ScrollBoxBaseMixin, ScrollBoxListMixin and ScrollBoxMixin, the methods that answer a value
+        -- (wow-ui-source Blizzard_SharedXML/Shared/Scroll/ScrollBox.lua, ScrollController.lua; era and forever alike). Nothing is laid out:
+        -- the derived extent is 0, so a percentage is 0 as in the source and a box has no scrollable extent. ScrollUtil.* is not here.
+        local function box(self) return self.view end
+        local function padding(self, side, getter)
+            local view = box(self)
+            local p = view and view.GetPadding and view:GetPadding()
+            if p then
+                if type(p[getter]) == "function" then return p[getter](p) end
+                return p[side] or 0
+            end
+            return 0
+        end
+        local SB = {}
+        function SB:OnLoad()
+            self.isScrollController, self.panExtentPercentage, self.allowScroll = true, 0.1, true
+            self.wheelPanScalar = self.wheelPanScalar or 2.0
+        end
+        function SB:Init(view) self:SetView(view); self:ScrollToBegin() end
+        function SB:SetView(view)
+            if not view then error("ScrollBoxBaseMixin:SetView requires a valid view.") end
+            self.view = view
+        end
+        function SB:GetView() return self.view end
+        function SB:HasView() return self.view ~= nil end
+        function SB:GetScrollTarget() return self.ScrollTarget end
+        function SB:IsHorizontal() return self.isHorizontal == true or (self.view ~= nil and self.view.isHorizontal == true) end
+        function SB:GetScrollPercentage() return self.scrollPercentage or 0 end
+        function SB:SetScrollPercentage(p)
+            p = math.max(0, math.min(1, p))
+            self.scrollPercentage = p
+        end
+        function SB:ScrollToBegin() self:SetScrollPercentage(0) end
+        function SB:ScrollToEnd() self:SetScrollPercentage(1) end
+        function SB:IsScrollAllowed() return self.allowScroll ~= false end
+        function SB:SetScrollAllowed(allow) self.allowScroll = allow end
+        function SB:CanInterpolateScroll() return self.canInterpolateScroll == true end
+        function SB:GetPanExtent() local v = box(self); return v and v.GetPanExtent and v:GetPanExtent(self) or 0 end
+        function SB:SetPanExtent(e) local v = box(self); if v and v.SetPanExtent then v:SetPanExtent(e) end end
+        function SB:GetExtent() return 0 end
+        function SB:GetVisibleExtent()
+            local e = self:IsHorizontal() and self:GetWidth() or self:GetHeight()
+            return math.floor((e or 0) + 0.5)
+        end
+        function SB:GetDerivedExtent() return 0 end
+        function SB:RecalculateDerivedExtent() return 0 end
+        function SB:GetDerivedScrollRange() return math.max(0, self:GetDerivedExtent() - self:GetVisibleExtent()) end
+        function SB:GetDerivedScrollOffset() return self:GetDerivedScrollRange() * self:GetScrollPercentage() end
+        function SB:GetVisibleExtentPercentage()
+            local extent = self:GetDerivedExtent()
+            if extent > 0 then return self:GetVisibleExtent() / extent end
+            return 0
+        end
+        function SB:CalculatePanExtentPercentage()
+            local range = self:GetDerivedScrollRange()
+            if range > 0 then return self:GetPanExtent() / range end
+            return 0
+        end
+        -- ScrollController.lua: the pan percentage a box or bar keeps (default 0.1) and the wheel's share of it.
+        function SB:GetPanExtentPercentage() return self.panExtentPercentage or 0.1 end
+        function SB:SetPanExtentPercentage(p) self.panExtentPercentage = math.max(0, math.min(1, p)) end
+        function SB:GetWheelPanPercentage() return math.max(0, math.min(1, self:GetPanExtentPercentage() * (self.wheelPanScalar or 2.0))) end
+        function SB:IsAtBegin() return math.abs(self:GetScrollPercentage()) < 1e-6 end
+        function SB:IsAtEnd() return math.abs(self:GetScrollPercentage() - 1) < 1e-6 end
+        function SB:CalculateScrollPercentage()
+            local range = self:GetDerivedScrollRange()
+            if range > 0 then return self:GetDerivedScrollOffset() / range end
+            return 0
+        end
+        function SB:HasScrollableExtent()
+            local p = self:GetVisibleExtentPercentage()
+            return p > 1e-6 and p < 1 - 1e-6 -- MathUtil.Epsilon
+        end
+        function SB:ScrollToOffset(offset)
+            local range = self:GetDerivedScrollRange()
+            if range > 0 then self:SetScrollPercentage(offset / range) end
+        end
+        function SB:SetAlignmentOverlapIgnored(i) self.alignmentOverlapIgnored = i end
+        function SB:IsAlignmentOverlapIgnored() return self.alignmentOverlapIgnored end
+        function SB:SetEdgeFadeLength(length)
+            length = math.abs(length)
+            self.edgeFade = self:IsHorizontal() and { x = length, y = 0 } or { x = 0, y = length }
+        end
+        function SB:HasEdgeFade() return self.edgeFade ~= nil end
+        function SB:ClearEdgeFade() self.edgeFade = nil end
+        function SB:CalculateEdgeFade()
+            local first, second = 1, 1
+            local offset = self:GetScrollPercentage()
+            if offset < 0.15 then first = offset / 0.15 end
+            if offset > 0.85 then second = 1 - (offset - 0.85) / 0.15 end
+            return math.max(0, math.min(1, first)), math.max(0, math.min(1, second))
+        end
+        function SB:ShouldUseShadowsForEdgeFade() return self.alwaysUseShadowsForEdgeFade or not self:HasEdgeFade() end
+        function SB:SetUseShadowsForEdgeFade(use) self.alwaysUseShadowsForEdgeFade = use end
+        function SB:SetPadding(p) local v = box(self); if v and v.SetPadding then v:SetPadding(p) end end
+        function SB:GetPadding() local v = box(self); return v and v.GetPadding and v:GetPadding() or nil end
+        function SB:GetLeftPadding() return padding(self, "left", "GetLeft") end
+        function SB:GetTopPadding() return padding(self, "top", "GetTop") end
+        function SB:GetRightPadding() return padding(self, "right", "GetRight") end
+        function SB:GetBottomPadding() return padding(self, "bottom", "GetBottom") end
+        function SB:GetUpperPadding() return self:IsHorizontal() and self:GetLeftPadding() or self:GetTopPadding() end
+        function SB:GetLowerPadding() return self:IsHorizontal() and self:GetRightPadding() or self:GetBottomPadding() end
+        function SB:GetExtentPadding() return self:GetUpperPadding() + self:GetLowerPadding() end
+        -- No frame is acquired offline: a view's frames are none.
+        function SB:GetFrames() return {} end
+        function SB:GetFrameCount() return 0 end
+        function SB:FindFrame() return nil end
+        function SB:FindFrameByPredicate() return nil end
+        defs.ScrollBoxBaseMixin = SB
+
+        local SL = fromMixins(SB)
+        local function provider(self)
+            local v = box(self)
+            return v and v.GetDataProvider and v:GetDataProvider() or nil
+        end
+        function SL:Init(view) self:Flush(); SB.Init(self, view) end
+        function SL:Flush() end
+        function SL:ForEachFrame() end
+        function SL:ReverseForEachFrame() end
+        function SL:EnumerateFrames() return function() end end
+        function SL:ReinitializeFrames() end
+        function SL:GetDataProvider() return provider(self) end
+        function SL:HasDataProvider() return provider(self) ~= nil end
+        function SL:RemoveDataProvider() local v = box(self); if v then v.dataProvider = nil end end
+        function SL:FlushDataProvider() local p = provider(self); if p then p:Flush() end end
+        function SL:SetDataProvider(dp, retainScrollPosition)
+            local v = box(self)
+            if not v then error("A view is required before assigning the data provider.") end
+            v:SetDataProvider(dp)
+            if not retainScrollPosition then self:ScrollToBegin() end
+        end
+        function SL:GetDataProviderSize() local p = provider(self); return p and p:GetSize() or 0 end
+        function SL:ForEachElementData(fn) local p = provider(self); if p then p:ForEach(fn) end end
+        function SL:ReverseForEachElementData(fn) local p = provider(self); if p then p:ReverseForEach(fn) end end
+        function SL:EnumerateDataProviderEntireRange() local p = provider(self); return p and p:Enumerate() or function() end end
+        function SL:EnumerateDataProvider(a, b) local p = provider(self); return p and p:Enumerate(a, b) or function() end end
+        function SL:FindElementData(i) local p = provider(self); return p and p:Find(i) end
+        function SL:FindElementDataByPredicate(pred) local p = provider(self); return p and p:FindElementDataByPredicate(pred) end
+        function SL:FindElementDataIndex(d) local p = provider(self); if p then return (p:FindIndex(d)) end end
+        function SL:FindElementDataIndexByPredicate(pred) local p = provider(self); return p and p:FindIndexByPredicate(pred) end
+        function SL:FindByPredicate(pred) local p = provider(self); if p then return p:FindByPredicate(pred) end end
+        function SL:FindFrameElementDataIndex() return nil end
+        function SL:ContainsElementDataByPredicate(pred) local p = provider(self); return p ~= nil and p:ContainsByPredicate(pred) end
+        function SL:GetDataIndexBegin() return 0 end
+        function SL:GetDataIndexEnd() return 0 end
+        function SL:IsVirtualized() return true end
+        defs.ScrollBoxListMixin = SL
+
+        defs.ScrollBoxMixin = fromMixins(SB)
+
+        -- ScrollBarMixin (Blizzard_SharedXML/Shared/Scroll/ScrollBar.lua): the getters and setters that keep a value. Nothing is drawn
+        -- or interpolated; a bar starts at 0 with a visible extent of 0 (no scrollable extent), as the source's getters answer.
+        local SBar = {}
+        for _, name in ipairs({ "GetScrollPercentage", "SetScrollPercentage", "GetPanExtentPercentage", "SetPanExtentPercentage",
+            "GetWheelPanPercentage", "IsAtBegin", "IsAtEnd", "IsScrollAllowed", "SetScrollAllowed", "IsHorizontal" }) do SBar[name] = SB[name] end
+        function SBar:OnLoad() SB.OnLoad(self) end
+        function SBar:Init(visible, pan)
+            self:SetScrollPercentage(0); self:SetPanExtentPercentage(pan or 0.1); self:SetVisibleExtentPercentage(visible or 0)
+        end
+        function SBar:SetVisibleExtentPercentage(p) self.visibleExtentPercentage = math.max(0, math.min(1, p)) end
+        function SBar:GetVisibleExtentPercentage() return self.visibleExtentPercentage or 0 end
+        function SBar:ScrollToBegin() self:SetScrollPercentage(0) end
+        function SBar:ScrollToEnd() self:SetScrollPercentage(1) end
+        function SBar:HasScrollableExtent()
+            local p = self:GetVisibleExtentPercentage()
+            return p > 1e-6 and p < 1 - 1e-6
+        end
+        function SBar:CanInterpolateScroll() return false end
+        -- ScrollBar.lua: GetTrack answers self.Track and GetThumb its Thumb (the XML's parentKey children).
+        function SBar:GetTrack() return self.Track end
+        function SBar:GetThumb() local t = self:GetTrack(); return t and t.Thumb end
+        defs.ScrollBarMixin = SBar
+
+        -- Blizzard_DeprecatedActionBar/Deprecated_ActionBar.lua (forever and era): the global bar-index getters call C_ActionBar (#410).
+        for _, name in ipairs({ "GetBonusBarIndex", "GetExtraBarIndex", "GetMultiCastBarIndex", "GetOverrideBarIndex", "GetTempShapeshiftBarIndex",
+            "GetVehicleBarIndex" }) do
+            defs[name] = function(...)
+                local c = rawget(_G, "C_ActionBar")
+                local fn = type(c) == "table" and c[name]
+                if type(fn) == "function" then return fn(...) end
+            end
+        end
+        -- Blizzard_SharedXML/Shared/Scroll/ScrollUtil.lua: the helpers an addon calls on a ScrollBox. Nothing is laid out or dragged.
+        -- A behavior object (drag, selection) keeps what its Set* methods are given and answers it from Get*/Is*; any other method of
+        -- it does nothing and answers nothing (unmeasured, chosen: the source's behaviors are large and need a drawn ScrollBox).
+        local function behavior()
+            local b, kept = {}, {}
+            return setmetatable(b, { __index = function(_, k)
+                if type(k) ~= "string" then return nil end
+                local what = k:match("^Set(%w+)$")
+                if what then return function(self, ...) kept[what] = (...); return self end end
+                if k:match("^Get") or k:match("^Is") then
+                    local key = k:match("^Get(%w+)$") or k:match("^Is(%w+)$")
+                    return function() return kept[key] end
+                end
+                return function() end
+            end })
+        end
+        local function onScrollBox(scrollBox, scrollBar, view)
+            scrollBox.view, scrollBox.scrollBar = view, scrollBar
+        end
+        defs["ScrollUtil.InitScrollBoxWithScrollBar"] = onScrollBox
+        defs["ScrollUtil.RegisterScrollBoxWithScrollBar"] = function(scrollBox, scrollBar) onScrollBox(scrollBox, scrollBar, scrollBox.view) end
+        defs["ScrollUtil.InitScrollBar"] = function() end
+        defs["ScrollUtil.InitScrollFrameWithScrollBar"] = function(scrollFrame, scrollBar) scrollFrame.scrollBar = scrollBar end
+        defs["ScrollUtil.InitScrollingMessageFrameWithScrollBar"] = function(messageFrame, scrollBar) messageFrame.scrollBar = scrollBar end
+        defs["ScrollUtil.AddManagedScrollBarVisibilityBehavior"] = function() return behavior() end
+        defs["ScrollUtil.AddResizableChildrenBehavior"] = function() end
+        defs["ScrollUtil.AddSelectionBehavior"] = function() return behavior() end
+        defs["ScrollUtil.AddLinearDragBehavior"] = function() return behavior() end
+        defs["ScrollUtil.AddTreeDragBehavior"] = function() return behavior() end
+        -- InitDefaultLinearDragBehavior and InitDefaultTreeDragBehavior add the behavior and set its area margin and callbacks (source
+        -- lines 1583-1594); the tree one sets the margin 5 itself.
+        defs["ScrollUtil.InitDefaultLinearDragBehavior"] = function() return behavior() end
+        defs["ScrollUtil.InitDefaultTreeDragBehavior"] = function() local b = behavior(); b:SetAreaIntersectMargin(5); return b end
+        -- A frame callback is registered with the ScrollBox's own RegisterCallback when it has one (a ScrollBox made from the census has
+        -- none, and no frame is ever made, so the callback never runs).
+        local function frameCallback(event)
+            return function(scrollBox, callback, owner)
+                local reg = type(scrollBox) == "table" and scrollBox.RegisterCallback
+                if type(reg) == "function" then pcall(reg, scrollBox, event, callback, owner) end
+            end
+        end
+        defs["ScrollUtil.AddInitializedFrameCallback"] = frameCallback("OnInitializedFrame")
+        defs["ScrollUtil.AddAcquiredFrameCallback"] = frameCallback("OnAcquiredFrame")
+        defs["ScrollUtil.AddReleasedFrameCallback"] = frameCallback("OnReleasedFrame")
+        local function createInit(mixin, ...)
+            local o = fromMixins(mixin)
+            if o.Init then o:Init(...) end
+            return o
+        end
+        local function copyTable(t)
+            if type(t) ~= "table" then return t end
+            local o = {}
+            for k, v in pairs(t) do o[k] = copyTable(v) end
+            return o
+        end
+
+        ------------------------------------------------------------ WorldMapFrame data providers (#386)
+        -- Blizzard_MapCanvas/MapCanvas_DataProviderBase.lua (MapCanvasDataProviderMixin, MapCanvasPinMixin) and
+        -- Blizzard_MapCanvas/Blizzard_MapCanvas.lua (MapCanvasMixin: OnLoad, SetMapID, AddDataProvider, AcquirePin ...), era and forever.
+        -- Nothing is drawn: a pin is a frame from a frame pool; positions, scale, nudging and the scroll container are not modeled.
+        local DPM = {}
+        function DPM:OnAdded(owningMap) self.owningMap = owningMap end
+        function DPM:OnRemoved(owningMap)
+            assert(owningMap == self.owningMap)
+            self.owningMap = nil
+            if self.registeredEvents then
+                for event in pairs(self.registeredEvents) do owningMap:UnregisterEvent(event) end
+                self.registeredEvents = nil
+            end
+        end
+        function DPM:GetMap() return self.owningMap end
+        function DPM:OnMapChanged() self:RefreshAllData() end
+        function DPM:RegisterEvent(event)
+            self.registeredEvents = self.registeredEvents or {}
+            if not self.registeredEvents[event] then
+                self.registeredEvents[event] = true
+                self:GetMap():AddDataProviderEvent(event)
+            end
+        end
+        function DPM:UnregisterEvent(event)
+            if self.registeredEvents and self.registeredEvents[event] then
+                self.registeredEvents[event] = nil
+                self:GetMap():RemoveDataProviderEvent(event)
+            end
+        end
+        function DPM:SignalEvent(event, ...)
+            if self.registeredEvents and self.registeredEvents[event] then self:OnEvent(event, ...) end
+        end
+        defs.MapCanvasDataProviderMixin = DPM
+        local PIN = {}
+        function PIN:GetMap() return self.owningMap end
+        function PIN:SetPosition(x, y, insetIndex)
+            self.normalizedX, self.normalizedY, self.insetIndex = x, y, insetIndex
+            self:GetMap():SetPinPosition(self, x, y, insetIndex)
+        end
+        function PIN:GetPosition() return self.normalizedX, self.normalizedY, self.insetIndex end
+        defs.MapCanvasPinMixin = PIN
+
+        -- The members of the census frame (WorldMapFrame): the harness sets them after the modules load (H.level8).
+        local function newMap()
+            local M = {}
+            -- OnLoad keeps these tables (the harness sets pinPools too): a fresh map has none of the above filled.
+            function M:AddDataProvider(dataProvider)
+                self.dataProviders[dataProvider] = true
+                dataProvider:OnAdded(self)
+            end
+            function M:RemoveDataProvider(dataProvider)
+                dataProvider:RemoveAllData()
+                self.dataProviders[dataProvider] = nil
+                dataProvider:OnRemoved(self)
+            end
+            function M:AddDataProviderEvent(event)
+                self.dataProviderEventsCount[event] = (self.dataProviderEventsCount[event] or 0) + 1
+                call(self, "RegisterEvent", event)
+            end
+            function M:RemoveDataProviderEvent(event)
+                local n = self.dataProviderEventsCount[event]
+                if n then
+                    self.dataProviderEventsCount[event] = n - 1
+                    if n - 1 == 0 then self.dataProviderEventsCount[event] = nil; call(self, "UnregisterEvent", event) end
+                end
+            end
+            function M:SetMapID(mapID)
+                if self.mapID ~= mapID then
+                    self.mapID = mapID
+                    for dataProvider in pairs(self.dataProviders) do dataProvider:OnMapChanged() end
+                end
+            end
+            function M:GetMapID()
+                if self.mapID then return self.mapID end
+                local mu = _G.MapUtil
+                if type(mu) == "table" and type(mu.GetDisplayableMapForPlayer) == "function" then return mu.GetDisplayableMapForPlayer() end
+            end
+            function M:SetPinTemplateType(template, kind) self.pinTemplateTypes[template] = kind end
+            function M:GetPinTemplateType(template)
+                local kind = self.pinTemplateTypes[template]
+                if not kind then
+                    local info = _G.C_XMLUtil and _G.C_XMLUtil.GetTemplateInfo and _G.C_XMLUtil.GetTemplateInfo(template)
+                    kind = type(info) == "table" and info.type or "FRAME"
+                    self.pinTemplateTypes[template] = kind
+                end
+                return kind
+            end
+            local function onPinReleased(pool, pin)
+                defs.Pool_HideAndClearAnchors(pool, pin)
+                call(pin, "OnReleased")
+                pin.pinTemplate, pin.owningMap = nil, nil
+            end
+            function M:AcquirePin(template, ...)
+                if not self.pinPools[template] then
+                    self.pinPools[template] = defs.CreateFramePool(self:GetPinTemplateType(template), self, template, onPinReleased)
+                end
+                local pin, new = self.pinPools[template]:Acquire()
+                pin.pinTemplate, pin.owningMap = template, self
+                if new then call(pin, "OnLoad") end
+                call(pin, "Show")
+                call(pin, "OnAcquired", ...)
+                return pin
+            end
+            function M:RemovePin(pin) self.pinPools[pin.pinTemplate]:Release(pin) end
+            function M:RemoveAllPinsByTemplate(template)
+                if self.pinPools[template] then self.pinPools[template]:ReleaseAll() end
+            end
+            function M:EnumeratePinsByTemplate(template)
+                if self.pinPools[template] then return self.pinPools[template]:EnumerateActive() end
+                return noop
+            end
+            function M:GetNumActivePinsByTemplate(template)
+                return self.pinPools[template] and self.pinPools[template]:GetNumActive() or 0
+            end
+            -- Blizzard_MapCanvas MapCanvasMixin:GetCanvasScale answers the scroll container's canvas scale, a number; the map is not zoomed (1,
+            -- unmeasured, chosen). Leatrix_Maps divides by it.
+            function M:GetCanvasScale() return 1 end
+            function M:SetPinPosition() end -- (unmeasured, chosen: the canvas does not place pins offline)
+            function M:EnumerateAllPins()
+                local list = {}
+                for _, pool in pairs(self.pinPools) do for pin in pool:EnumerateActive() do list[#list + 1] = pin end end
+                local i = 0
+                return function() i = i + 1; return list[i] end
+            end
+            M.dataProviders, M.dataProviderEventsCount, M.pinTemplateTypes = {}, {}, {}
+            -- Blizzard_WorldMap/Blizzard_WorldMap.lua:106 (OnLoad, forever 1.60.1): the quest log's width. Level 9 only (frames9).
+            M.questLogWidth = 333
+            -- Blizzard_WorldMap.lua:450 (OnLoad): the overlay frames an addon adds to; a map has none at first.
+            M.overlayFrames = {}
+            return M
+        end
+        env.frames9 = { WorldMapFrame = newMap() }
+
+        ------------------------------------------------------------ C_CurveUtil objects (#392)
+        -- wiki: ScriptObject CurveObject, ColorCurveObject, CurveObjectBase (AddPoint, ClearPoints, Copy, Evaluate, GetPoint, GetPointCount,
+        -- GetPoints, RemovePoint, SetPoints, SetToDefaults, GetType, SetType, HasSecretValues; EvaluateUnpacked on a color curve).
+        -- The wiki gives no formulas: Evaluate interpolates linearly between the points sorted by x, holds the end values outside
+        -- them, holds the earlier point's value for the Step type, and answers 0 (a color: transparent black) with no point
+        -- (unmeasured, chosen).
+        local function curveType(name, fallback)
+            local e = _G.Enum and _G.Enum.LuaCurveType
+            return e and e[name] or fallback
+        end
+        local function makeCurve(isColor)
+            local C = {}
+            C.__index = C
+            local c = setmetatable({ points = {}, curveType = curveType("Linear", 0) }, C)
+            function C:AddPoint(x, y) self.points[#self.points + 1] = { x = x, y = y } end
+            function C:ClearPoints() self.points = {} end
+            function C:GetPointCount() return #self.points end
+            function C:GetPoint(i) local p = self.points[i]; if p then return { x = p.x, y = p.y } end end
+            function C:GetPoints()
+                local out = {}
+                for i, p in ipairs(self.points) do out[i] = { x = p.x, y = p.y } end
+                return out
+            end
+            function C:RemovePoint(i) table.remove(self.points, i) end
+            function C:SetPoints(points)
+                self.points = {}
+                for i, p in ipairs(points or {}) do self.points[i] = { x = p.x, y = p.y } end
+            end
+            function C:SetToDefaults() self.points = {}; self.curveType = curveType("Linear", 0) end
+            function C:GetType() return self.curveType end
+            function C:SetType(t) self.curveType = t end
+            function C:HasSecretValues() return false end
+            function C:Copy()
+                local o = makeCurve(isColor)
+                o:SetPoints(self.points); o:SetType(self.curveType)
+                return o
+            end
+            local function parts(y)
+                if not isColor then return { y } end
+                local r, g, b, a = call(y, "GetRGBA")
+                return { r or 0, g or 0, b or 0, a or 1 }
+            end
+            local function evaluate(self, x)
+                local pts = {}
+                for i, p in ipairs(self.points) do pts[i] = p end
+                table.sort(pts, function(a, b) return a.x < b.x end)
+                if #pts == 0 then return isColor and { 0, 0, 0, 0 } or { 0 } end
+                if x <= pts[1].x then return parts(pts[1].y) end
+                for i = 2, #pts do
+                    local lo, hi = pts[i - 1], pts[i]
+                    if x <= hi.x then
+                        local a, b = parts(lo.y), parts(hi.y)
+                        if self.curveType == curveType("Step", -1) or hi.x == lo.x then return a end
+                        local t = (x - lo.x) / (hi.x - lo.x)
+                        local out = {}
+                        for k = 1, #a do out[k] = a[k] + (b[k] - a[k]) * t end
+                        return out
+                    end
+                end
+                return parts(pts[#pts].y)
+            end
+            if isColor then
+                function C:EvaluateUnpacked(x) return unpack(evaluate(self, x), 1, 4) end
+                function C:Evaluate(x) return _G.CreateColor(unpack(evaluate(self, x), 1, 4)) end
+            else
+                function C:Evaluate(x) return evaluate(self, x)[1] end
+            end
+            return c
+        end
+        defs["C_CurveUtil.CreateCurve"] = function() return makeCurve(false) end
+        defs["C_CurveUtil.CreateColorCurve"] = function() return makeCurve(true) end
+
+        ------------------------------------------------------------ ScrollBox views (#392)
+        -- Blizzard_SharedXML/Shared/Scroll/ScrollBoxView.lua (SetPanExtent, SetMaxPanExtent), ScrollBoxLinearView.lua (GetPanExtent;
+        -- ScrollBoxLinearViewMixin and CreateScrollBoxLinearView for a ScrollBox with no data provider) and ScrollBoxTreeView.lua
+        -- (ScrollBoxListTreeListViewMixin:Init(indent, top, bottom, left, right, spacing), SetElementIndent, GetElementIndent, indent 10).
+        function View:SetPanExtent(panExtent) self.panExtent = panExtent end
+        function View:SetMaxPanExtent(maxPanExtent) self.maxPanExtent = maxPanExtent end
+        function View:GetPanExtent() return self.panExtent or 0 end
+        local Tree = fromMixins(View)
+        function Tree:SetElementIndent(indent) self.indent = indent end
+        function Tree:GetElementIndent() return self.indent end
+        function Tree:SetElementIndentCalculator(fn) self.elementIndentCalculator = fn end
+        defs.CreateScrollBoxListTreeListView = function(indent, top, bottom, left, right, spacing)
+            local v = fromMixins(Tree)
+            v:SetPadding(top, bottom, left, right, spacing)
+            v:SetElementIndent(indent or 10)
+            return v
+        end
+        -- ScrollBoxGridView.lua (ScrollBoxListGridViewMixin:Init(stride, top, bottom, left, right, horizontalSpacing, verticalSpacing),
+        -- SetStride, GetStride, SetStrideExtent (a number above 0 or nil, else an error), GetStrideExtent, SetGridLayoutDirection) and
+        -- ScrollBoxBiaxalView (GetHorizontalSpacing, GetVerticalSpacing). The width-based stride needs a drawn scroll target, so
+        -- GetStride answers the stride set (unmeasured, chosen). Nothing is laid out.
+        local Grid = fromMixins(View)
+        function Grid:SetStride(stride) self.stride = stride end
+        function Grid:GetStride() return self.stride end
+        function Grid:SetStrideExtent(extent)
+            if extent ~= nil then
+                if type(extent) ~= "number" then error("SetStrideExtent expected a numeric extent or nil.") end
+                if extent <= 0 then error("SetStrideExtent expected extent > 0.") end
+            end
+            self.strideExtent = extent
+        end
+        function Grid:GetStrideExtent() return self.strideExtent end
+        function Grid:GetHorizontalSpacing() return self.horizontalSpacing or 0 end
+        function Grid:GetVerticalSpacing() return self.verticalSpacing or 0 end
+        function Grid:SetGridLayoutDirection(direction) self.direction = direction end
+        function Grid:GetGridLayoutDirection() return self.direction end
+        defs.ScrollBoxListGridViewMixin = Grid
+        defs.CreateScrollBoxListGridView = function(stride, top, bottom, left, right, horizontalSpacing, verticalSpacing)
+            local v = fromMixins(Grid)
+            v:SetPadding(top, bottom, left, right, horizontalSpacing)
+            v.horizontalSpacing, v.verticalSpacing = horizontalSpacing, verticalSpacing
+            v:SetStride(stride or 1)
+            return v
+        end
+        defs.CreateScrollBoxLinearView = function(top, bottom, left, right, spacing)
+            local v = fromMixins(View)
+            v:SetPadding(top, bottom, left, right, spacing)
+            return v
+        end
+        -- The census template lost the EditBox that ScrollingEditBoxTemplate makes inside its ScrollBox
+        -- (Blizzard_SharedXML/Shared/Scroll/ScrollTemplates.xml:21-44: an EventEditBox, parentKey EditBox, multiLine, scrollable).
+        local base = env.st and env.st.frames and env.st.frames.templates8
+        local seb = base and base.ScrollingEditBoxTemplate
+        if seb then
+            local def = copyTable(seb)
+            local box = def.children and def.children[1]
+            if box and box.parentKey == "ScrollBox" and not box.children then
+                box.children = { { type = "EditBox", parentKey = "EditBox", keyValues = { { "scrollable", "true", "boolean" } } } }
+                env.templates9 = env.templates9 or {}
+                env.templates9.ScrollingEditBoxTemplate = def
+            end
+        end
+
+        ------------------------------------------------------------ ItemButton (fix/l9-idle2)
+        -- Blizzard_ItemButton/Shared/ItemButtonTemplate.xml (forever 1.60.1): the intrinsic <Button name="ItemButton"> makes the
+        -- regions an item button's code reads: icon (Texture parentKey "icon"), Count, Stock, searchOverlay, ItemContextOverlay,
+        -- IconBorder, IconOverlay and IconOverlay2. The census frame type has none of them, so BaganatorRetailBagSlotButtonMixin's
+        -- self.icon:SetAlpha(1) read nil. H.stubFrame applies this template to every frame made with the type "ItemButton".
+        env.templates9 = env.templates9 or {}
+        env.templates9.ItemButton = { name = "ItemButton", type = "Button", children = {
+            { type = "MaskTexture", parentKey = "Mask" },
+            { type = "Texture", name = "$parentIconTexture", parentKey = "icon" },
+            { type = "FontString", name = "$parentCount", parentKey = "Count", hidden = true, inherits = "NumberFontNormal" },
+            { type = "FontString", name = "$parentStock", parentKey = "Stock", hidden = true, inherits = "NumberFontNormalYellow" },
+            { type = "Texture", name = "$parentSearchOverlay", parentKey = "searchOverlay", hidden = true },
+            { type = "Texture", parentKey = "ItemContextOverlay", hidden = true },
+            { type = "Texture", parentKey = "IconBorder", hidden = true },
+            { type = "Texture", parentKey = "IconOverlay", hidden = true },
+            { type = "Texture", parentKey = "IconOverlay2", hidden = true },
+        } }
+
+        ------------------------------------------------------------ ChatFrame hash tables
+        -- Blizzard_ChatFrameBase/Shared/SlashCommandsRegistry.lua makes hash_SlashCmdList, hash_EmoteTokenList and hash_ChatTypeInfoList
+        -- empty; ChatFrameUtil.lua ImportAllListsToHash fills hash_ChatTypeInfoList with the upper-cased text of each SLASH_<key><n>
+        -- of every ChatTypeInfo type and slash command (tag -> key), and ImportEmoteTokensToHash maps the upper-cased EMOTE<i>_CMD<j> to
+        -- EMOTE<i>_TOKEN up to MAXEMOTEINDEX (forever 1.60.1, classic_era 1.15.9). The census has the strings but not these tables; the
+        -- harness calls this after the strings are in (H.level8). OPie reads hash_ChatTypeInfoList at load. The slash commands an
+        -- addon registers later are not added: the game imports them when the chat edit box parses a line.
+        env.after9 = function()
+            local g = _G
+            if rawget(g, "hash_SlashCmdList") == nil then rawset(g, "hash_SlashCmdList", {}) end
+            if rawget(g, "hash_ChatTypeInfoList") == nil then
+                local hash = {}
+                for name, value in pairs(g) do
+                    if type(name) == "string" and type(value) == "string" then
+                        local key = name:match("^SLASH_(.+)%d+$")
+                        if key then hash[value:upper()] = key end
+                    end
+                end
+                rawset(g, "hash_ChatTypeInfoList", hash)
+            end
+            if rawget(g, "hash_EmoteTokenList") == nil then
+                local hash = {}
+                for i = 1, tonumber(rawget(g, "MAXEMOTEINDEX")) or 0 do
+                    local token = rawget(g, "EMOTE" .. i .. "_TOKEN")
+                    local j = 1
+                    local cmd = rawget(g, "EMOTE" .. i .. "_CMD" .. j)
+                    while token and cmd do
+                        hash[cmd:upper()] = token
+                        j = j + 1
+                        cmd = rawget(g, "EMOTE" .. i .. "_CMD" .. j)
+                    end
+                end
+                rawset(g, "hash_EmoteTokenList", hash)
+            end
+        end
+
+        ------------------------------------------------------------ NineSlicePanelMixin (fix/l9-idle2)
+        -- Blizzard_SharedXML/NineSlice.lua (forever 1.60.1; classic_era 1.15.9 alike): NineSlicePanelMixin:OnLoad applies the layout
+        -- named by self.layoutType (or the parent's) with NineSliceUtil.ApplyLayout, which makes one texture per piece, in the order
+        -- TopLeftCorner, TopRightCorner, BottomLeftCorner, BottomRightCorner, TopEdge, BottomEdge, LeftEdge, RightEdge, Center, and keeps
+        -- each as container[pieceName]. The layouts table is Lua the fake does not run, so every layout is nine pieces here
+        -- (unmeasured, chosen: a three-slice layout has fewer). A panel with no layout type makes none. Baganator's classic skin
+        -- tests frame.NineSlice:GetRegions() == nil to tell a classic frame from a retail one.
+        local PIECES = { "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner", "TopEdge", "BottomEdge",
+            "LeftEdge", "RightEdge", "Center" }
+        defs["NineSlicePanelMixin.OnLoad"] = function(self)
+            local layoutType = self.layoutType
+            if layoutType == nil and type(self.GetParent) == "function" then
+                local parent = self:GetParent()
+                layoutType = type(parent) == "table" and rawget(parent, "layoutType") or nil
+            end
+            if layoutType == nil then return end
+            for _, name in ipairs(PIECES) do
+                if rawget(self, name) == nil then rawset(self, name, self:CreateTexture(nil, "BORDER")) end
+            end
+        end
+
+        ------------------------------------------------------------ ScrollFrameTemplate
+        -- Blizzard_SharedXML/SecureUIPanelTemplates.lua ScrollFrame_OnLoad and Shared/Scroll/ScrollUtil.lua
+        -- InitScrollFrameWithScrollBar (forever 1.60.1): the template's OnLoad makes the ScrollBar and the frame gets GetPanExtent and
+        -- SetPanExtent (30 at first). Leatrix_Maps calls scrollFrame:SetPanExtent(rowHeight). Nothing is laid out.
+        defs["ScrollUtil.InitScrollFrameWithScrollBar"] = function(scrollFrame, scrollBar)
+            scrollFrame.scrollBar = scrollBar
+            scrollFrame.GetPanExtent = function(self) return self.panExtent end
+            scrollFrame.SetPanExtent = function(self, panExtent) self.panExtent = panExtent end
+            scrollFrame:SetPanExtent(30)
+        end
+        defs.ScrollFrame_OnLoad = function(self)
+            if self.noScrollBar then return end
+            local bar = _G.CreateFrame("EventFrame", nil, self, self.scrollBarTemplate or _G.SCROLL_FRAME_SCROLL_BAR_TEMPLATE)
+            self.ScrollBar = bar
+            _G.ScrollUtil.InitScrollFrameWithScrollBar(self, bar)
+        end
+
+        ------------------------------------------------------------ BackdropTemplateMixin
+        -- Blizzard_SharedXML/Backdrop.lua. The nine-slice pieces are not made (nothing is drawn): the info and the two colors are kept,
+        -- with the same answers as the source gives for a frame whose backdrop was applied (colors 1, 1, 1, 1; edge size 39 by default).
+        local BD = {}
+        local function hasInfo(info) return type(info) == "table" and (info.edgeFile or info.bgFile) end
+        function BD:OnBackdropLoaded()
+            if self.backdropInfo then
+                if not hasInfo(self.backdropInfo) then self.backdropInfo = nil; return end
+                self:ApplyBackdrop()
+                local r, g, b = 1, 1, 1
+                if self.backdropColor then r, g, b = self.backdropColor:GetRGB() end
+                self:SetBackdropColor(r, g, b, self.backdropColorAlpha or 1)
+                r, g, b = 1, 1, 1
+                if self.backdropBorderColor then r, g, b = self.backdropBorderColor:GetRGB() end
+                self:SetBackdropBorderColor(r, g, b, self.backdropBorderColorAlpha or 1)
+            end
+        end
+        function BD:GetEdgeSize()
+            local size = self.backdropInfo.edgeSize
+            return size and size > 0 and size or 39
+        end
+        function BD:HasBackdropInfo(info) return self.backdropInfo == info end
+        function BD:ClearBackdrop() self.backdropInfo, self.ctBackdropColor, self.ctBackdropBorderColor = nil, nil, nil end
+        function BD:ApplyBackdrop()
+            self.ctBackdropColor, self.ctBackdropBorderColor = { 1, 1, 1, 1 }, { 1, 1, 1, 1 }
+        end
+        function BD:SetBackdrop(info)
+            if info then
+                if self:HasBackdropInfo(info) then return end
+                if not hasInfo(info) then self:ClearBackdrop(); return end
+                self.backdropInfo = info
+                self:ApplyBackdrop()
+            else
+                self:ClearBackdrop()
+            end
+        end
+        function BD:GetBackdrop()
+            local info = self.backdropInfo
+            if not info then return nil end
+            info = copyTable(info)
+            info.bgFile = info.bgFile or ""
+            info.edgeFile = info.edgeFile or ""
+            if info.tile == nil then info.tile = false end
+            if info.tileSize == nil then info.tileSize = 0 end
+            if info.tileEdge == nil then info.tileEdge = true end
+            info.edgeSize = info.edgeSize or self:GetEdgeSize()
+            info.insets = info.insets or {}
+            for _, side in ipairs({ "left", "right", "top", "bottom" }) do info.insets[side] = info.insets[side] or 0 end
+            return info
+        end
+        function BD:SetBackdropColor(r, g, b, a) if self.backdropInfo then self.ctBackdropColor = { r, g, b, a or 1 } end end
+        function BD:GetBackdropColor()
+            local c = self.backdropInfo and self.ctBackdropColor
+            if c then return unpack(c, 1, 4) end
+        end
+        function BD:SetBackdropBorderColor(r, g, b, a) if self.backdropInfo then self.ctBackdropBorderColor = { r, g, b, a or 1 } end end
+        function BD:GetBackdropBorderColor()
+            local c = self.backdropInfo and self.ctBackdropBorderColor
+            if c then return unpack(c, 1, 4) end
+        end
+        defs.BackdropTemplateMixin = BD
+
+        ------------------------------------------------------------ Menu and MenuUtil
+        -- Blizzard_Menu/MenuUtil.lua (CreateRootMenuDescription, CreateContextMenu, the Create* inserters, GetElementText, SetElementText,
+        -- TraverseMenu, GetSelections) and Blizzard_Menu/Menu.lua (Menu.CreateRootMenuDescription, PopulateDescription, ModifyMenu).
+        -- A description records its elements and nothing opens or draws; a method this file does not model answers nothing.
+        local Desc = {}
+        Desc.__index = function(t, k)
+            if Desc[k] ~= nil then return Desc[k] end
+            if type(k) == "string" and k:match("^%u") then return noop end
+        end
+        local function newDesc(kind, text, fields)
+            local d = setmetatable({ kind = kind, text = text, elements = {}, initializers = {} }, Desc)
+            for k, v in pairs(fields or {}) do d[k] = v end
+            return d
+        end
+        function Desc:Insert(child) self.elements[#self.elements + 1] = child; return child end
+        function Desc:EnumerateElementDescriptions() return ipairs(self.elements) end
+        function Desc:AddInitializer(fn) self.initializers[#self.initializers + 1] = fn end
+        function Desc:IsSelected() return type(self.isSelected) == "function" and self.isSelected(self.data) and true or false end
+        local inserters = {
+            CreateTitle = function(text) return newDesc("title", text) end,
+            CreateButton = function(text, callback, data) return newDesc("button", text, { callback = callback, data = data }) end,
+            CreateCheckbox = function(text, isSelected, setSelected, data) return newDesc("checkbox", text, { isSelected = isSelected, setSelected = setSelected, data = data }) end,
+            CreateRadio = function(text, isSelected, setSelected, data) return newDesc("radio", text, { isSelected = isSelected, setSelected = setSelected, data = data }) end,
+            CreateHighlightRadio = function(text, isSelected, setSelected, data) return newDesc("radio", text, { isSelected = isSelected, setSelected = setSelected, data = data }) end,
+            CreateColorSwatch = function(text, callback, colorInfo) return newDesc("colorSwatch", text, { callback = callback, colorInfo = colorInfo }) end,
+            CreateDivider = function() return newDesc("divider") end,
+            CreateSpacer = function() return newDesc("spacer") end,
+            CreateFrame = function() return newDesc("frame") end,
+            CreateTemplate = function(template) return newDesc("template", nil, { template = template }) end,
+        }
+        for key, make in pairs(inserters) do
+            Desc[key] = function(self, ...) return self:Insert(make(...)) end
+        end
+        local modifiers = {} -- Menu.ModifyMenu callbacks by tag
+        local function populate(generator, owner, description, ...)
+            local ok, err = pcall(generator, owner, description, ...)
+            if not ok then soft(err) end
+            local tag = description.tag
+            if tag and modifiers[tag] then
+                for _, callback in ipairs(modifiers[tag]) do
+                    local cok, cerr = pcall(callback, owner, description)
+                    if not cok then soft(cerr) end
+                end
+            end
+        end
+        defs["Menu.CreateRootMenuDescription"] = function(menuMixin) return newDesc("root", nil, { menuMixin = menuMixin }) end
+        defs["Menu.CreateMenuElementDescription"] = function() return newDesc("element") end
+        defs["Menu.PopulateDescription"] = populate
+        defs["Menu.ModifyMenu"] = function(tag, callback)
+            modifiers[tag] = modifiers[tag] or {}
+            table.insert(modifiers[tag], callback)
+        end
+        defs["MenuUtil.CreateRootMenuDescription"] = function(menuMixin) return newDesc("root", nil, { menuMixin = menuMixin }) end
+        for key, make in pairs(inserters) do defs["MenuUtil." .. key] = make end
+        defs["MenuUtil.SetElementText"] = function(description, text) description.text = text end
+        defs["MenuUtil.GetElementText"] = function(description) return description.text end
+        -- Returns a handle holding the description, where the game returns the open menu frame (unmeasured, chosen).
+        defs["MenuUtil.CreateContextMenu"] = function(ownerRegion, generator, ...)
+            local description = newDesc("root")
+            populate(generator, ownerRegion, description, ...)
+            return { description = description, owner = ownerRegion }
+        end
+        local function traverse(description, op, condition)
+            if condition == nil or condition(description) then
+                if op(description) then return true end
+            end
+            for _, child in description:EnumerateElementDescriptions() do
+                if traverse(child, op, condition) then return true end
+            end
+            return false
+        end
+        defs["MenuUtil.TraverseMenu"] = function(description, op, condition)
+            for _, child in description:EnumerateElementDescriptions() do
+                if traverse(child, op, condition) then return true end
+            end
+            return false
+        end
+        defs["MenuUtil.GetSelections"] = function(description, condition)
+            local out = {}
+            local function visit(d)
+                if (condition == nil or condition(d)) and d:IsSelected() then out[#out + 1] = d end
+                for _, child in d:EnumerateElementDescriptions() do visit(child) end
+            end
+            for _, child in description:EnumerateElementDescriptions() do visit(child) end
+            return out
+        end
+
+        ------------------------------------------------------------ AnchorUtil
+        -- Blizzard_SharedXMLBase/AnchorUtil.lua (AnchorMixin, CreateAnchor, GridLayoutMixin, AnchorUtil.*), era and forever.
+        local AM = {}
+        function AM:Init(point, relativeTo, relativePoint, x, y) self:Set(point, relativeTo, relativePoint, x, y) end
+        function AM:Set(point, relativeTo, relativePoint, x, y)
+            self.point, self.relativeTo, self.relativePoint, self.x, self.y = point, relativeTo, relativePoint, x, y
+        end
+        function AM:SetRelativeTo(relativeTo) self.relativeTo = relativeTo end
+        function AM:SetOffsets(x, y) self.x, self.y = x, y end
+        function AM:SetFromPoint(region, pointIndex) self:Set(region:GetPoint(pointIndex)) end
+        function AM:Get() return self.point or "TOPLEFT", self.relativeTo, self.relativePoint or "TOPLEFT", self.x or 0, self.y or 0 end
+        function AM:GetRelativeTo() return self.relativeTo end
+        function AM:SetPoint(region, clearAllPoints)
+            if clearAllPoints then region:ClearAllPoints() end
+            region:SetPoint(self:Get())
+        end
+        function AM:SetPointWithExtraOffset(region, clearAllPoints, extraOffsetX, extraOffsetY)
+            if clearAllPoints then region:ClearAllPoints() end
+            local point, relativeTo, relativePoint, x, y = self:Get()
+            region:SetPoint(point, relativeTo, relativePoint, x + extraOffsetX, y + extraOffsetY)
+        end
+        local function createAnchor(point, relativeTo, relativePoint, x, y)
+            return createInit(AM, point, relativeTo, relativePoint or point, x or 0, y or 0)
+        end
+        local GLM = {}
+        GLM.Direction = {
+            TopLeftToBottomRight = { x = 1, y = -1, point = "TOPLEFT", relativePoint = "TOPRIGHT" },
+            TopRightToBottomLeft = { x = -1, y = -1, point = "TOPRIGHT", relativePoint = "TOPLEFT" },
+            BottomLeftToTopRight = { x = 1, y = -1, point = "BOTTOMLEFT", relativePoint = "BOTTOMRIGHT" },
+            BottomRightToTopLeft = { x = -1, y = 1, point = "BOTTOMRIGHT", relativePoint = "BOTTOMLEFT" },
+            TopLeftToBottomRightVertical = { x = 1, y = -1, isVertical = true, point = "TOPLEFT", relativePoint = "TOPRIGHT" },
+            TopRightToBottomLeftVertical = { x = -1, y = -1, isVertical = true, point = "TOPRIGHT", relativePoint = "TOPLEFT" },
+            BottomLeftToTopRightVertical = { x = 1, y = 1, isVertical = true, point = "BOTTOMLEFT", relativePoint = "BOTTOMRIGHT" },
+            BottomRightToTopLeftVertical = { x = -1, y = 1, isVertical = true, point = "BOTTOMRIGHT", relativePoint = "BOTTOMLEFT" },
+            LeftToRight = { x = 1, y = 0, point = "LEFT", relativePoint = "RIGHT" },
+            RightToLeft = { x = -1, y = 0, point = "RIGHT", relativePoint = "LEFT" },
+            TopToBottom = { x = 0, y = 1, isVertical = true, point = "TOP", relativePoint = "BOTTOM" },
+            BottomToTop = { x = 0, y = -1, isVertical = true, point = "BOTTOM", relativePoint = "TOP" },
+        }
+        function GLM:Init(direction, stride, paddingX, paddingY, horizontalSpacing, verticalSpacing)
+            self.direction = direction or GLM.Direction.TopLeftToBottomRight
+            self.stride, self.paddingX, self.paddingY = stride or 1, paddingX or 0, paddingY or 0
+            self.horizontalSpacing, self.verticalSpacing = horizontalSpacing, verticalSpacing
+        end
+        function GLM:SetCustomOffsetFunction(fn) self.customOffsetFunction = fn end
+        function GLM:GetCustomOffset(row, col)
+            if self.customOffsetFunction then return self.customOffsetFunction(row, col) end
+            return 0, 0
+        end
+        defs.AnchorMixin, defs.GridLayoutMixin, defs.CreateAnchor = AM, GLM, createAnchor
+        defs["AnchorUtil.CreateAnchor"] = createAnchor
+        defs["AnchorUtil.CreateGridLayout"] = function(...) return createInit(GLM, ...) end
+        defs["AnchorUtil.CreateAnchorFromPoint"] = function(region, pointIndex)
+            local anchor = createAnchor()
+            anchor:SetFromPoint(region, pointIndex)
+            return anchor
+        end
+        defs["AnchorUtil.GridLayout"] = function(frames, initialAnchor, layout)
+            if #frames <= 0 then return end
+            local width = layout.horizontalSpacing or frames[1]:GetWidth()
+            local height = layout.verticalSpacing or frames[1]:GetHeight()
+            local direction = layout.direction
+            for i, frame in ipairs(frames) do
+                local row = floor((i - 1) / layout.stride) + 1
+                local col = (i - 1) % layout.stride + 1
+                if direction.isVertical then row, col = col, row end
+                local customX, customY = layout:GetCustomOffset(row, col)
+                local x = (col - 1) * (width + layout.paddingX) * direction.x + customX
+                local y = (row - 1) * (height + layout.paddingY) * direction.y + customY
+                initialAnchor:SetPointWithExtraOffset(frame, true, x, y)
+            end
+        end
+        defs["AnchorUtil.ChainLayout"] = function(frames, initialAnchor, layout, resetAnchorOffsetsAfterInitialAnchor)
+            local anchor = createAnchor(initialAnchor:Get())
+            for _, frame in ipairs(frames) do
+                anchor:SetPoint(frame)
+                local _, _, _, x, y = anchor:Get()
+                if resetAnchorOffsetsAfterInitialAnchor then x, y = 0, 0 end
+                if layout then x = layout.horizontalSpacing or x; y = layout.verticalSpacing or y end
+                local direction = (layout and layout.direction) or GLM.Direction.LeftToRight
+                anchor:Set(direction.point, frame, direction.relativePoint, x, y)
+            end
+        end
+
+        ------------------------------------------------------------ Spell
+        -- Blizzard_ObjectAPI/Classic/Spell.lua (era) and Mainline/Spell.lua (forever): Spell:CreateFromSpellID and SpellMixin. Spell data is
+        -- always cached offline, so ContinueOnSpellLoad calls back at once, as it does for cached data. The name comes from the
+        -- harvested spells (C_Spell.GetSpellName, or GetSpellInfo where the client has no C_Spell.GetSpellName).
+        local SM = {}
+        function SM:SetSpellID(spellID) self:Clear(); self.spellID = spellID end
+        function SM:GetSpellID() return self.spellID end
+        function SM:Clear() self.spellID = nil end
+        function SM:IsSpellEmpty()
+            local id = self:GetSpellID()
+            local exists = _G.C_Spell and _G.C_Spell.DoesSpellExist
+            return not id or not (type(exists) == "function" and exists(id))
+        end
+        function SM:IsSpellDataCached() return true end
+        function SM:GetSpellName()
+            local id = self:GetSpellID()
+            local c = _G.C_Spell
+            if type(c) == "table" and type(c.GetSpellName) == "function" then return (c.GetSpellName(id)) end
+            if type(_G.GetSpellInfo) == "function" then return (_G.GetSpellInfo(id)) end
+        end
+        -- fix/final-regress: the rest of SpellMixin (Blizzard_ObjectAPI Mainline/Spell.lua, Classic/Spell.lua): each reads the spell's data
+        -- through C_Spell, or the global function on a client without it; nil where the client has neither.
+        local function spellData(self, cname, gname)
+            local id = self:GetSpellID()
+            local c = _G.C_Spell
+            if type(c) == "table" and type(c[cname]) == "function" then return (c[cname](id)) end
+            if type(_G[gname]) == "function" then return (_G[gname](id)) end
+        end
+        function SM:GetSpellTexture() return spellData(self, "GetSpellTexture", "GetSpellTexture") end
+        function SM:GetSpellSubtext() return spellData(self, "GetSpellSubtext", "GetSpellSubtext") end
+        function SM:GetSpellDescription() return spellData(self, "GetSpellDescription", "GetSpellDescription") end
+        function SM:IsDataEvictable() return true end
+        function SM:IsRecordDataCached() return self:IsSpellDataCached() end
+        function SM:ContinueWithCancelOnRecordLoad(callback) return self:ContinueWithCancelOnSpellLoad(callback) end
+        function SM:ContinueOnSpellLoad(callback)
+            if type(callback) ~= "function" or self:IsSpellEmpty() then error("Usage: NonEmptySpell:ContinueOnLoad(callbackFunction)", 2) end
+            callback()
+        end
+        function SM:ContinueWithCancelOnSpellLoad(callback)
+            if type(callback) ~= "function" or self:IsSpellEmpty() then error("Usage: NonEmptySpell:ContinueWithCancelOnSpellLoad(callbackFunction)", 2) end
+            callback()
+            return noop
+        end
+        defs.SpellMixin = SM
+        defs["Spell.CreateFromSpellID"] = function(_, spellID)
+            local spell = fromMixins(SM)
+            spell:SetSpellID(spellID)
+            return spell
+        end
+
+        ------------------------------------------------------------ Blizzard Lua helpers (feat/l9-helpers)
+        -- Small ports of the helpers addons call most. Nothing is drawn: a frame method this block calls is skipped when the frame lacks it.
+        -- getglobal, setglobal: Blizzard_Deprecated/Shared/Deprecated_12_1_0.lua (_G[var] and _G[var] = val; the wiki lists both as Lua 5.0 era aliases).
+        defs.getglobal = function(var) return _G[var] end
+        defs.setglobal = function(var, value) _G[var] = value end
+
+        -- FauxScrollFrame_*: Blizzard_SharedXML/SecureScrollTemplates.lua (era and forever, deprecated). The child frames are looked up as the
+        -- source does, by the frame's name (FooScrollBar, FooScrollChildFrame, FooScrollBarScrollUpButton); a missing child is skipped.
+        local function fauxChildren(frame)
+            local name = call(frame, "GetName")
+            local bar = (name and _G[name .. "ScrollBar"]) or (type(frame) == "table" and rawget(frame, "ScrollBar")) or nil
+            local barName = call(bar, "GetName")
+            return bar, name and _G[name .. "ScrollChildFrame"] or nil,
+                barName and _G[barName .. "ScrollUpButton"] or nil, barName and _G[barName .. "ScrollDownButton"] or nil
+        end
+        defs.FauxScrollFrame_GetChildFrames = fauxChildren
+        defs.FauxScrollFrame_Update = function(frame, numItems, numToDisplay, buttonHeight, button, smallWidth, bigWidth, highlightFrame,
+                smallHighlightWidth, bigHighlightWidth, alwaysShowScrollBar)
+            local bar, child, up, down = fauxChildren(frame)
+            local showScrollBar
+            if numItems > numToDisplay or alwaysShowScrollBar then
+                call(frame, "Show"); showScrollBar = 1
+            else
+                call(bar, "SetValue", 0); call(frame, "Hide")
+            end
+            if call(frame, "IsShown") == true then
+                local frameHeight, childHeight = 0, 0
+                if numItems > 0 then
+                    frameHeight = math.max((numItems - numToDisplay) * buttonHeight, 0)
+                    childHeight = numItems * buttonHeight
+                    call(child, "Show")
+                else
+                    call(child, "Hide")
+                end
+                call(bar, "SetMinMaxValues", 0, math.max((numItems - numToDisplay) * buttonHeight, 0))
+                call(bar, "SetValueStep", buttonHeight)
+                call(bar, "SetStepsPerPage", numToDisplay - 1)
+                call(child, "SetHeight", childHeight)
+                local value = call(bar, "GetValue")
+                if type(value) ~= "number" then value = 0 end
+                call(up, value == 0 and "Disable" or "Enable")
+                call(down, (value - frameHeight) == 0 and "Disable" or "Enable")
+                if highlightFrame then call(highlightFrame, "SetWidth", smallHighlightWidth) end
+                if button then for i = 1, numToDisplay do call(_G[button .. i], "SetWidth", smallWidth) end end
+            else
+                if highlightFrame then call(highlightFrame, "SetWidth", bigHighlightWidth) end
+                if button then for i = 1, numToDisplay do call(_G[button .. i], "SetWidth", bigWidth) end end
+            end
+            return showScrollBar
+        end
+        defs.FauxScrollFrame_OnVerticalScroll = function(self, value, itemHeight, updateFunction)
+            call((fauxChildren(self)), "SetValue", value)
+            self.offset = math.floor((value / itemHeight) + 0.5)
+            if updateFunction then updateFunction(self) end
+        end
+        defs.FauxScrollFrame_GetOffset = function(frame) return frame.offset or 0 end
+        defs.FauxScrollFrame_SetOffset = function(frame, offset) frame.offset = offset end
+
+        -- MouseIsOver (era): region:IsMouseOver(top, bottom, left, right). The mouse is never over a region offline, so an unmodeled
+        -- IsMouseOver answers false (unmeasured, chosen).
+        defs.MouseIsOver = function(region, topOffset, bottomOffset, leftOffset, rightOffset)
+            return call(region, "IsMouseOver", topOffset, bottomOffset, leftOffset, rightOffset) == true
+        end
+        -- CloseSpecialWindows: Blizzard_UIParentPanelManager/Shared/UIParentPanelManager.lua (hides each shown frame named in UISpecialFrames).
+        defs.CloseSpecialWindows = function()
+            local found
+            for _, value in pairs(_G.UISpecialFrames or {}) do
+                local frame = _G[value]
+                if frame and call(frame, "IsShown") == true then call(frame, "Hide"); found = 1 end
+            end
+            return found
+        end
+        -- ChatEdit_InsertLink = ChatFrameUtil.InsertLink (Blizzard_DeprecatedChatInfo/Deprecated_ChatFrame.lua): no text or no active
+        -- chat edit box answers false; an idle character has none.
+        defs.ChatEdit_InsertLink = function(text)
+            if not text then return false end
+            local getActive = _G.ChatEdit_GetActiveWindow
+            local active = type(getActive) == "function" and getActive() or nil
+            if type(active) == "table" and type(active.Insert) == "function" then active:Insert(text); return true end
+            return false
+        end
+
+        -- UIDropDownMenu_*: Blizzard_SharedXML/Mainline/UIDropDownMenu.lua (Initialize, CreateInfo, AddButton, SetText, GetText, SetWidth,
+        -- SetSelectedValue, GetSelectedValue, EnableDropDown, DisableDropDown) in a no-draw form. The buttons AddButton adds are recorded in
+        -- the list frame.dropDownButtons[level] of the menu being initialized (unmeasured, chosen: the game fills DropDownList<level>).
+        local DD_PADDING = 25 -- UIDROPDOWNMENU_DEFAULT_WIDTH_PADDING
+        local function ddChild(frame, key)
+            local name = call(frame, "GetName")
+            return (name and _G[name .. key]) or (type(frame) == "table" and rawget(frame, key)) or nil
+        end
+        local function ddRefresh(frame, useValue)
+            for _, info in ipairs((frame.dropDownButtons or {})[1] or {}) do
+                if (frame.selectedValue ~= nil and info.value == frame.selectedValue) or (frame.selectedID and info.ctIndex == frame.selectedID) then
+                    defs.UIDropDownMenu_SetText(frame, useValue and info.value or info.text)
+                    return
+                end
+            end
+        end
+        defs.UIDropDownMenu_CreateInfo = function() return {} end
+        defs.UIDropDownMenu_Initialize = function(frame, initFunction, displayMode, level, menuList)
+            frame.menuList = menuList
+            frame.displayMode = displayMode
+            frame.dropDownButtons = {}
+            _G.UIDROPDOWNMENU_INIT_MENU = frame
+            if initFunction then
+                frame.initialize = initFunction
+                initFunction(frame, level, frame.menuList)
+            end
+        end
+        defs.UIDropDownMenu_AddButton = function(info, level)
+            level = level or 1
+            local menu = _G.UIDROPDOWNMENU_INIT_MENU
+            if type(menu) ~= "table" then return end
+            menu.dropDownButtons = menu.dropDownButtons or {}
+            local list = menu.dropDownButtons[level] or {}
+            menu.dropDownButtons[level] = list
+            local copy = {}
+            for k, v in pairs(info or {}) do copy[k] = v end
+            copy.ctIndex = #list + 1
+            list[#list + 1] = copy
+        end
+        defs.UIDropDownMenu_SetText = function(frame, text)
+            local child = ddChild(frame, "Text")
+            if child then call(child, "SetText", text) else frame.dropDownText = text end
+        end
+        defs.UIDropDownMenu_GetText = function(frame)
+            local child = ddChild(frame, "Text")
+            if child then return call(child, "GetText") end
+            return frame.dropDownText
+        end
+        defs.UIDropDownMenu_SetWidth = function(frame, width, padding)
+            call(ddChild(frame, "Middle"), "SetWidth", width)
+            call(frame, "SetWidth", width + (padding or DD_PADDING * 2))
+            call(ddChild(frame, "Text"), "SetWidth", padding and width or width - DD_PADDING)
+            frame.noResize = 1
+        end
+        defs.UIDropDownMenu_SetSelectedValue = function(frame, value, useValue)
+            frame.selectedName, frame.selectedID, frame.selectedValue = nil, nil, value
+            ddRefresh(frame, useValue)
+        end
+        defs.UIDropDownMenu_SetSelectedID = function(frame, id, useValue)
+            frame.selectedID, frame.selectedName, frame.selectedValue = id, nil, nil
+            ddRefresh(frame, useValue)
+        end
+        defs.UIDropDownMenu_GetSelectedValue = function(frame) return frame.selectedValue end
+        local function ddEnabled(frame, enabled)
+            frame.dropDownEnabled = enabled
+            call(ddChild(frame, "Button"), enabled and "Enable" or "Disable")
+        end
+        defs.UIDropDownMenu_EnableDropDown = function(frame) ddEnabled(frame, true) end
+        defs.UIDropDownMenu_DisableDropDown = function(frame) ddEnabled(frame, false) end
+
+        -- AuraUtil: Blizzard_FrameXMLUtil/AuraUtil.lua (live; era reads C_UnitAuras the same way). UnpackAuraData, FindAura,
+        -- FindAuraByName and ForEachAura over C_UnitAuras: an idle character has no auras, so a loop never calls back.
+        local function provider(name)
+            local c = _G.C_UnitAuras
+            local fn = type(c) == "table" and c[name]
+            return type(fn) == "function" and fn or nil
+        end
+        local function unpackAura(a)
+            if not a then return nil end
+            return a.name, a.icon, a.applications, a.dispelName, a.duration, a.expirationTime, a.sourceUnit, a.isStealable,
+                a.nameplateShowPersonal, a.spellId, a.canApplyAura, a.isBossAura, a.isFromPlayerOrPlayerPet, a.nameplateShowAll,
+                a.timeMod, unpack(a.points or {})
+        end
+        local function auraAt(unit, index, filter)
+            local get = provider("GetAuraDataByIndex")
+            local a = get and get(unit, index, filter)
+            return type(a) == "table" and a or nil
+        end
+        defs["AuraUtil.UnpackAuraData"] = unpackAura
+        defs["AuraUtil.FindAura"] = function(predicate, unit, filter, arg1, arg2, arg3)
+            local index = 1
+            while true do
+                local packed = { unpackAura(auraAt(unit, index, filter)) }
+                if packed[1] == nil then return nil end
+                if predicate(arg1, arg2, arg3, unpack(packed)) then return unpack(packed) end
+                index = index + 1
+            end
+        end
+        defs["AuraUtil.FindAuraByName"] = function(auraName, unit, filter)
+            local get = provider("GetAuraDataBySpellName")
+            local a = get and get(unit, auraName, filter)
+            return unpackAura(type(a) == "table" and a or nil)
+        end
+        defs["AuraUtil.ForEachAura"] = function(unit, filter, batchSize, func, usePackedAura)
+            if batchSize and batchSize <= 0 then return end
+            local slots, bySlot = provider("GetAuraSlots"), provider("GetAuraDataBySlot")
+            if slots and bySlot then
+                local token
+                repeat
+                    local out = { slots(unit, filter, batchSize, token) }
+                    token = out[1]
+                    for i = 2, #out do
+                        local a = bySlot(unit, out[i])
+                        if type(a) == "table" then
+                            local done
+                            if usePackedAura then done = func(a) else done = func(unpackAura(a)) end
+                            if done then return end
+                        end
+                    end
+                until token == nil
+                return
+            end
+            local index = 1 -- a client with no slot API: walk the aura indexes (unmeasured, chosen)
+            while true do
+                local a = auraAt(unit, index, filter)
+                if not a then return end
+                local done
+                if usePackedAura then done = func(a) else done = func(unpackAura(a)) end
+                if done then return end
+                index = index + 1
+            end
+        end
+        defs["AuraUtil.CreateFilterString"] = function(...) return table.concat({ ... }, "|") end
+
+        -- ItemLocation and ItemLocationMixin: Blizzard_ObjectAPI/Classic/ItemLocation.lua (era) and Mainline/ItemLocation.lua (forever), same
+        -- code. IsValid asks C_Item.DoesItemExist, so an idle character's slots are not valid.
+        local ILM = {}
+        function ILM:Clear() self.bagID, self.slotIndex, self.equipmentSlotIndex = nil, nil, nil end
+        function ILM:SetBagAndSlot(bagID, slotIndex) self:Clear(); self.bagID = bagID; self.slotIndex = slotIndex end
+        function ILM:GetBagAndSlot() return self.bagID, self.slotIndex end
+        function ILM:SetEquipmentSlot(equipmentSlotIndex) self:Clear(); self.equipmentSlotIndex = equipmentSlotIndex end
+        function ILM:GetEquipmentSlot() return self.equipmentSlotIndex end
+        function ILM:IsEquipmentSlot() return self.equipmentSlotIndex ~= nil end
+        function ILM:IsBagAndSlot() return self.bagID ~= nil and self.slotIndex ~= nil end
+        function ILM:HasAnyLocation() return self:IsEquipmentSlot() or self:IsBagAndSlot() end
+        function ILM:IsValid()
+            local c = _G.C_Item
+            local exists = type(c) == "table" and c.DoesItemExist
+            if type(exists) == "function" then return exists(self) end
+        end
+        function ILM:IsEqualToBagAndSlot(otherBagID, otherSlotIndex)
+            local bagID, slotIndex = self:GetBagAndSlot()
+            if bagID and slotIndex then return bagID == otherBagID and slotIndex == otherSlotIndex end
+            return false
+        end
+        function ILM:IsEqualToEquipmentSlot(other)
+            local slot = self:GetEquipmentSlot()
+            if slot then return slot == other end
+            return false
+        end
+        function ILM:IsEqualTo(other)
+            if other then
+                local bagID, slotIndex = self:GetBagAndSlot()
+                if bagID and slotIndex then
+                    local otherBag, otherSlot = other:GetBagAndSlot()
+                    return bagID == otherBag and slotIndex == otherSlot
+                end
+                local slot = self:GetEquipmentSlot()
+                if slot then return slot == other:GetEquipmentSlot() end
+                return not other:HasAnyLocation()
+            end
+            return false
+        end
+        defs.ItemLocationMixin = ILM
+        defs["ItemLocation.CreateEmpty"] = function() return fromMixins(ILM) end
+        defs["ItemLocation.CreateFromBagAndSlot"] = function(_, bagID, slotIndex)
+            local l = fromMixins(ILM); l:SetBagAndSlot(bagID, slotIndex); return l
+        end
+        defs["ItemLocation.CreateFromEquipmentSlot"] = function(_, slot)
+            local l = fromMixins(ILM); l:SetEquipmentSlot(slot); return l
+        end
+        defs["ItemLocation.ApplyLocationToTooltip"] = function(_, location, tooltip)
+            if location:IsEquipmentSlot() then call(tooltip, "SetInventoryItem", "player", location:GetEquipmentSlot())
+            elseif location:IsBagAndSlot() then call(tooltip, "SetBagItem", location:GetBagAndSlot()) end
+        end
+
+        -- MinimalSliderWithSteppersMixin: Blizzard_SharedXML/Shared/Slider/MinimalSlider.lua. Init(value, min, max, steps, formatters),
+        -- SetValue, GetValue, SetEnabled and the OnValueChanged callback, without the Slider, Back and Forward frames: the value
+        -- lives on the mixin and is also set on self.Slider when the frame has one. Callbacks go through CallbackRegistryMixin when
+        -- the frame has loaded it, and otherwise through RegisterCallback and TriggerEvent kept here.
+        local MSM = {}
+        function MSM:RegisterCallback(event, fn, owner)
+            self.ctCallbacks = self.ctCallbacks or {}
+            local list = self.ctCallbacks[event] or {}
+            self.ctCallbacks[event] = list
+            list[#list + 1] = { fn = fn, owner = owner }
+            return owner
+        end
+        function MSM:TriggerEvent(event, ...)
+            for _, c in ipairs((self.ctCallbacks or {})[event] or {}) do
+                if c.owner ~= nil then c.fn(c.owner, ...) else c.fn(...) end
+            end
+        end
+        function MSM:Init(value, minValue, maxValue, steps, formatters)
+            self.minValue, self.maxValue, self.valueStep, self.value = minValue, maxValue, (maxValue - minValue) / steps, value
+            self.formatters = formatters
+            call(self.Slider, "SetMinMaxValues", minValue, maxValue)
+            call(self.Slider, "SetValueStep", self.valueStep)
+            call(self.Slider, "SetValue", value)
+        end
+        function MSM:SetValue(value)
+            if value == self.value then return end
+            self.value = value
+            call(self.Slider, "SetValue", value)
+            self:TriggerEvent("OnValueChanged", value)
+        end
+        function MSM:GetValue() return self.value end
+        function MSM:GetMinMaxValues() return self.minValue, self.maxValue end
+        function MSM:SetEnabled(enabled) self.ctEnabled = enabled end
+        function MSM:IsEnabled() return self.ctEnabled ~= false end
+        defs.MinimalSliderWithSteppersMixin = MSM
+        defs.CreateMinimalSliderFormatter = function(labelType, value)
+            if value == nil then return function(v) return v end end
+            if type(value) == "function" then return value end
+            return function() return value end
+        end
+
+        -- MenuVariants: Blizzard_Menu/MenuVariants.lua. The shared constants and the sound kits; the menu mixin getters ask game specific
+        -- code (the file errors "Requires implementation in game specific version"), so they answer an empty mixin offline.
+        defs["MenuVariants.DisabledHighlightOpacity"] = 0.4
+        defs["MenuVariants.GearButtonTexture"] = [[Interface\WorldMap\GEAR_64GREY]]
+        defs["MenuVariants.CancelButtonTexture"] = [[Interface\Buttons\UI-GroupLoot-Pass-Up]]
+        defs["MenuVariants.GetDefaultMenuMixin"] = function() return {} end
+        defs["MenuVariants.GetDefaultContextMenuMixin"] = function() return {} end
+
+        -- DropdownButton:SetupMenu(generator): Blizzard_Menu/DropdownButton.lua. The generator runs through Menu.PopulateDescription with a
+        -- root description from MenuUtil.CreateRootMenuDescription at once when the dropdown is shown, and at GenerateMenu otherwise.
+        local DB = {}
+        function DB:GenerateMenu()
+            if not self.menuGenerator then return end
+            local root = defs["MenuUtil.CreateRootMenuDescription"](self.menuMixin)
+            populate(self.menuGenerator, self, root)
+            self.menuDescription = root
+        end
+        function DB:SetupMenu(generator)
+            assert(type(generator) == "function", "DropdownButtonMixin:SetupMenu(generator): argument is not a function.")
+            self.menuGenerator = generator
+            if call(self, "IsShown") == true then self:GenerateMenu() end
+        end
+        function DB:GetMenuDescription() return self.menuDescription end
+        function DB:HasElements() return self.menuDescription and #self.menuDescription.elements > 0 or false end
+        function DB:ClearMenuState() self.menuDescription, self.menuGenerator = nil, nil end
+        function DB:IsMenuOpen() return false end
+        env.widgets9 = { dropdownbutton = DB }
+
+        -- === Small objects (feat/l9-docobj): the duration, formatter, config and calculator objects documented in
+        -- Blizzard_APIDocumentationGenerated (LuaDurationObjectAPI, NumericRuleFormatterAPI, DurationTextBindingObjectAPI, AbbreviateConfigAPI,
+        -- UnitHealPredictionCalculatorAPI). Unmeasured and chosen: the real ones are userdata the client keeps; these are tables with the
+        -- documented methods and an idle answer (a zero duration, no heals). A method the documentation lacks stays missing.
+        local function getTime() local g = rawget(_G, "GetTime"); return type(g) == "function" and g() or 0 end
+        local DUR, durState = {}, setmetatable({}, { __mode = "k" })
+        DUR.__index = DUR
+        local function newDuration()
+            local o = setmetatable({}, DUR)
+            durState[o] = { start = 0, total = 0, mod = 1 }
+            return o
+        end
+        local function durElapsed(o)
+            local s = durState[o]
+            if s.total <= 0 then return 0 end
+            return math.max(0, math.min(s.total, (getTime() - s.start) * s.mod))
+        end
+        function DUR:SetTimeFromStart(start, duration, mod) durState[self] = { start = start or 0, total = duration or 0, mod = mod or 1 } end
+        function DUR:SetTimeFromEnd(finish, duration, mod) durState[self] = { start = (finish or 0) - (duration or 0), total = duration or 0, mod = mod or 1 } end
+        function DUR:SetTimeSpan(start, finish) durState[self] = { start = start or 0, total = (finish or 0) - (start or 0), mod = 1 } end
+        function DUR:Reset() durState[self] = { start = 0, total = 0, mod = 1 } end
+        DUR.SetToDefaults = DUR.Reset
+        function DUR:Assign(other) local s = durState[other]; if s then durState[self] = { start = s.start, total = s.total, mod = s.mod } end end
+        function DUR:Copy() local o = newDuration(); o:Assign(self); return o end
+        function DUR:GetStartTime() return durState[self].start end
+        function DUR:GetEndTime() local s = durState[self]; return s.start + s.total end
+        function DUR:GetTotalDuration() return durState[self].total end
+        function DUR:GetModRate() return durState[self].mod end
+        function DUR:GetElapsedDuration() return durElapsed(self) end
+        function DUR:GetRemainingDuration() return durState[self].total - durElapsed(self) end
+        function DUR:GetElapsedPercent() local t = durState[self].total; return t > 0 and durElapsed(self) / t or 0 end
+        function DUR:GetRemainingPercent() local t = durState[self].total; return t > 0 and 1 - durElapsed(self) / t or 0 end
+        function DUR:IsZero() return durState[self].total == 0 end
+        function DUR:HasStarted() local s = durState[self]; return s.total > 0 and getTime() >= s.start end
+        function DUR:HasExpired() local s = durState[self]; return s.total > 0 and getTime() >= s.start + s.total end
+        function DUR:IsActive() return self:HasStarted() and not self:HasExpired() end
+        function DUR:HasSecretValues() return false end
+        function DUR:GetClockTime() return getTime() end
+        function DUR:GetClock() return nil end
+        function DUR:SetClock() end
+        for _, m in ipairs({ "EvaluateElapsedDuration", "EvaluateElapsedPercent", "EvaluateRemainingDuration", "EvaluateRemainingPercent",
+            "EvaluateTotalDuration" }) do DUR[m] = function() return 0 end end
+        for _, m in ipairs({ "FormatElapsedDuration", "FormatRemainingDuration", "FormatTotalDuration" }) do DUR[m] = function() return "" end end
+        defs["C_DurationUtil.CreateDuration"] = newDuration
+        -- A spell on no cooldown has a zero duration (wiki: API C_Spell.GetSpellCooldownDuration).
+        defs["C_Spell.GetSpellCooldownDuration"] = function() return newDuration() end
+
+        -- A bag of Set*/Get* pairs: SetX stores, GetX answers the stored value or getDefault; Is/Has/Can answer false until Enable.
+        local function bag(getDefault, extra)
+            local v, o = {}, {}
+            return setmetatable(o, { __index = function(self, key)
+                if extra and extra[key] then return extra[key] end
+                local kind, rest = key:match("^(%u[a-z]+)(%u.*)$")
+                if kind == "Set" then return function(_, value) v[rest] = value end end
+                if kind == "Get" then return function() if v[rest] == nil then return getDefault end; return v[rest] end end
+                if kind == "Is" or kind == "Can" then return function() return v[rest] or false end end
+                if kind == "Has" then return function() return false end end
+                if key == "Enable" or key == "Disable" then return function() v.Enabled = key == "Enable" end end
+                if key == "Reset" or key == "SetToDefaults" or key == "ClearTextColorCurve" then return function() v = {} end end
+                if key == "UpdateFontString" then return function() end end
+                if key == "Copy" then return function() return bag(getDefault, extra) end end
+            end })
+        end
+        defs["C_DurationUtil.CreateDurationTextBinding"] = function() return bag(nil) end
+        defs["CreateAbbreviateConfig"] = function(data) local o = bag(nil); o:SetAbbreviateNumberData(data); return o end
+        defs["CreateUnitHealPredictionCalculator"] = function() return bag(0) end
+        -- NumericRuleFormatter: the breakpoints are kept; FormatNumber writes the plain number (the real one applies the rules).
+        defs["C_StringUtil.CreateNumericRuleFormatter"] = function()
+            local points = {}
+            local o = {}
+            function o:AddBreakpoint(bp) points[#points + 1] = bp end
+            function o:ClearBreakpoints() points = {} end
+            function o:GetBreakpoints() return points end
+            function o:SetBreakpoints(list) points = list or {} end
+            function o:Copy() local c = defs["C_StringUtil.CreateNumericRuleFormatter"](); c:SetBreakpoints({ unpack(points) }); return c end
+            function o:FormatNumber(n) return tostring(n) end
+            return o
+        end
+
+        ------------------------------------------------------------ ButtonGroup (fix/l9-406)
+        -- Blizzard_SharedXML/SelectableButton.lua and ButtonGroup.lua (forever 1.60.1 and classic_era 1.15.9, identical): CreateRadioButtonGroup,
+        -- CreateButtonGroup and CreateDeselectableRadioButtonGroup, with the mixins they use. The census stubs answered nothing, so DBM-GUI's
+        -- `frame.tabsGroup = CreateRadioButtonGroup()` was nil. A button joins a group by AddButton and needs the SelectableButtonMixin methods
+        -- (the real templates mix them in; a plain fake button gets them from the group, as a harmless addition).
+        local SB = {}
+        function SB:OnLoad() self.selected = false end
+        function SB:Reset() self.CanChangeSelectionOverride = nil; self.selected = false end
+        function SB:OnClick() return self:SetSelected(not self:IsSelected()) end
+        function SB:CanChangeSelection(newSelected)
+            if self:IsSelected() == newSelected then return false end
+            if self.SelectionChangeInterrupt then return self.SelectionChangeInterrupt(self, newSelected) end
+            return true
+        end
+        function SB:SetSelectionChangeInterrupt(callback) self.SelectionChangeInterrupt = callback end
+        function SB:IsSelected() return not not self.selected end
+        function SB:SetSelected(newSelected)
+            if self:CanChangeSelection(newSelected) then self:SetSelectedState(newSelected); self:OnSelected(newSelected) end
+        end
+        function SB:OnSelected() end
+        function SB:SetSelectedState(newSelected) self.selected = newSelected end
+        defs.SelectableButtonMixin = SB
+        local function selectable(button) -- a button made without the template: the group's calls still work
+            for k, v in pairs(SB) do if button[k] == nil then button[k] = v end end
+        end
+
+        local BG = fromMixins(CBR)
+        BG:GenerateCallbackEvents({ "Selected", "Unselected" })
+        function BG:Init() CBR.OnLoad(self); self.buttons = {} end
+        function BG:SetShown(shown) for _, b in ipairs(self.buttons) do b:SetShown(shown) end end
+        function BG:AddButton(button) self:AddInternal(button) end
+        function BG:AddButtons(buttons) for _, b in ipairs(buttons) do self:AddInternal(b) end end
+        function BG:AddInternal(button, func, group)
+            selectable(button)
+            self.buttons[#self.buttons + 1] = button
+            local previous = button:GetScript("OnClick")
+            assert(not button.previousOnClickScript)
+            button.previousOnClickScript = previous
+            button:SetScript("OnClick", function(_, mouseButton)
+                local was = button:IsSelected()
+                if previous then previous(button, mouseButton) end
+                local changed = was ~= button:IsSelected()
+                if not previous or changed then func(group, button, button:IsSelected()) end
+            end)
+        end
+        function BG:RemoveButton(button) self:RemoveInternal(button) end
+        function BG:RemoveButtons(buttons)
+            if buttons == self.buttons then self:RemoveAllButtons() else for _, b in ipairs(buttons) do self:RemoveInternal(b) end end
+        end
+        function BG:RemoveInternal(button)
+            defs.tDeleteItem(self.buttons, button)
+            button:SetScript("OnClick", button.previousOnClickScript)
+            button.previousOnClickScript = nil
+        end
+        function BG:SetButtons(buttons) self:RemoveAllButtons(); self:AddButtons(buttons) end
+        function BG:RemoveAllButtons() for i = #self.buttons, 1, -1 do self:RemoveInternal(self.buttons[i]) end end
+        function BG:GetButtons() return self.buttons end
+        function BG:Reset() self:RemoveAllButtons(); self:UnregisterEvents(); self.callbacks = {} end
+        function BG:FindButtonByPredicate(pred) for _, b in ipairs(self.buttons) do if pred(b) then return b end end end
+        function BG:GetButtonsByPredicate(pred)
+            local out = {}
+            for _, b in ipairs(self.buttons) do if pred(b) then out[#out + 1] = b end end
+            return out
+        end
+        function BG:Unselect(button) self:UnselectAtIndex(self:GetButtonIndex(button)) end
+        function BG:Select(button) self:SelectAtIndex(self:GetButtonIndex(button)) end
+        function BG:SelectAtIndex(index) self:SetSelectedAtIndex(index, true) end
+        function BG:UnselectAtIndex(index) self:SetSelectedAtIndex(index, false) end
+        function BG:SetSelectedAtIndex(index, selected)
+            local button = self:GetAtIndex(index)
+            if button then
+                local was = button:IsSelected()
+                button:SetSelected(selected)
+                if was ~= button:IsSelected() then self:OnSelectionChange(button, selected) end
+            end
+        end
+        function BG:GetSelectedButtons() return self:GetButtonsByPredicate(function(b) return b:IsSelected() end) end
+        function BG:GetButtonIndex(button) return tIndexOf(self.buttons, button) end
+        function BG:GetAtIndex(index) return self.buttons[index] end
+        defs.ButtonGroupBaseMixin = BG
+
+        local BGM = fromMixins(BG)
+        function BGM:OnSelectionChange(button, newSelected)
+            self:TriggerEvent(newSelected and BG.Event.Selected or BG.Event.Unselected, button, self:GetButtonIndex(button))
+        end
+        function BGM:AddInternal(button) BG.AddInternal(self, button, self.OnSelectionChange, self) end
+        defs.ButtonGroupMixin = BGM
+        defs.CreateButtonGroup = function() return createInit(BGM) end
+
+        local RBG = fromMixins(BG)
+        function RBG:CanChangeSelection(button, newSelected) return not (not newSelected and #self:GetSelectedButtons() == 1) end
+        function RBG:OnSelectionChange(button, newSelected)
+            for _, selected in ipairs(self:GetSelectedButtons()) do
+                if selected ~= button then
+                    selected:SetSelected(false)
+                    self:TriggerEvent(BG.Event.Unselected, selected, self:GetButtonIndex(selected))
+                end
+            end
+            self:TriggerEvent(newSelected and BG.Event.Selected or BG.Event.Unselected, button, self:GetButtonIndex(button))
+        end
+        function RBG:AddInternal(button)
+            selectable(button)
+            button:SetSelectionChangeInterrupt(function(...) return self:CanChangeSelection(...) end)
+            BG.AddInternal(self, button, self.OnSelectionChange, self)
+        end
+        function RBG:RemoveInternal(button)
+            button:SetSelectionChangeInterrupt(nil)
+            BG.RemoveInternal(self, button)
+        end
+        defs.RadioButtonGroupMixin = RBG
+        local DRBG = fromMixins(RBG)
+        function DRBG:CanChangeSelection() return true end
+        defs.DeselectableRadioButtonGroupMixin = DRBG
+        defs.CreateRadioButtonGroup = function() return createInit(RBG) end
+        defs.CreateDeselectableRadioButtonGroup = function() return createInit(DRBG) end
+        ------------------------------------------------------------ Blizzard Lua ports, second batch (feat/l9-blizzlua)
+        -- Ports of the Blizzard helpers addons call most that the fake client still stubbed. Nothing is drawn; a frame method a port calls
+        -- is skipped when the frame lacks it. A function that opens or toggles a panel does nothing offline (no panel is modeled).
+        local function G(name) return rawget(_G, name) end
+
+        -- Cooldown.lua (Blizzard_FrameXMLUtil/Cooldown.lua, era and forever): CooldownFrame_Set / CooldownFrame_Clear.
+        defs.CooldownFrame_Clear = function(self) call(self, "Clear") end
+        defs.CooldownFrame_Set = function(self, start, duration, enable, forceShowDrawEdge, modRate)
+            if enable and enable ~= 0 and start > 0 and duration > 0 then
+                call(self, "SetDrawEdge", not not forceShowDrawEdge)
+                call(self, "SetCooldown", start, duration, modRate)
+            else
+                defs.CooldownFrame_Clear(self)
+            end
+        end
+        -- SetDesaturation: Blizzard_UIParent/Shared/UIParent.lua (era). SetItemButtonTextureVertexColor: Blizzard_ItemButton/*/ItemButtonTemplate.lua.
+        defs.SetDesaturation = function(texture, desaturation) call(texture, "SetDesaturated", desaturation) end
+        defs.SetItemButtonTextureVertexColor = function(button, r, g, b)
+            if type(button) ~= "table" then return end
+            if type(button.SetItemButtonTextureVertexColor) == "function" then return button:SetItemButtonTextureVertexColor(r, g, b) end
+            local name = call(button, "GetName")
+            call(button.icon or button.Icon or (name and _G[name .. "IconTexture"]), "SetVertexColor", r, g, b)
+        end
+        defs.EditBox_ClearFocus = function(self) call(self, "ClearFocus") end
+        -- SearchBoxTemplate_OnTextChanged: Blizzard_SharedXML/Shared/InputBox/InputBoxTemplates.lua (the clear button and the icon tint).
+        defs.SearchBoxTemplate_OnTextChanged = function(self)
+            if type(self) ~= "table" then return end
+            local empty = call(self, "HasFocus") ~= true and call(self, "GetText") == ""
+            call(self.searchIcon, "SetVertexColor", empty and 0.6 or 1, empty and 0.6 or 1, empty and 0.6 or 1)
+            call(self.clearButton, empty and "Hide" or "Show")
+        end
+        -- SetRaidTargetIconTexture: Blizzard_UnitFrame/Classic/TargetFrame.lua (the 4 x 4 sheet of 64 pixel icons in a 256 pixel texture).
+        defs.SetRaidTargetIconTexture = function(texture, index)
+            index = index - 1
+            local left, top = (index % 4) * 0.25, math.floor(index / 4) * 0.25
+            call(texture, "SetTexCoord", left, left + 0.25, top, top + 0.25)
+        end
+        -- SetClampedTextureRotation: Blizzard_SharedXMLBase/TextureUtil.lua. Only the rotation check and the stored angle (no geometry offline).
+        defs.SetClampedTextureRotation = function(texture, degrees)
+            if degrees ~= 0 and degrees ~= 90 and degrees ~= 180 and degrees ~= 270 then
+                error("SetRotation: rotationDegrees must be 0, 90, 180, or 270")
+            end
+            if type(texture) == "table" then texture.rotationDegrees = degrees end
+        end
+
+        -- Difficulty colors: Blizzard_UIParent/Vanilla/UIParent.lua (era: green range, -2) and Blizzard_FrameXMLUtil/Mainline/DifficultyUtil.lua
+        -- (forever: trivial range, -4). The color tables are the census's QuestDifficultyColors (Blizzard_FrameXMLBase/Constants.lua).
+        local function diffColor(key)
+            local c, h = G("QuestDifficultyColors"), G("QuestDifficultyHighlightColors")
+            return c and c[key], h and h[key]
+        end
+        local function playerLevel() local f = G("UnitLevel"); return f and f("player") or 0 end
+        defs.GetRelativeDifficultyColor = function(unitLevel, challengeLevel)
+            local diff = challengeLevel - unitLevel
+            if diff >= 5 then return diffColor("impossible")
+            elseif diff >= 3 then return diffColor("verydifficult")
+            elseif diff >= (era and -2 or -4) then return diffColor("difficult") end
+            local range = era and G("GetQuestGreenRange") and G("GetQuestGreenRange")() or (G("UnitQuestTrivialLevelRange") and G("UnitQuestTrivialLevelRange")("player"))
+            if -diff <= (range or 0) then return diffColor("standard") end
+            return diffColor("trivial")
+        end
+        defs.GetCreatureDifficultyColor = function(level) return defs.GetRelativeDifficultyColor(playerLevel(), level) end
+        defs.GetQuestDifficultyColor = function(level) return defs.GetRelativeDifficultyColor(playerLevel(), level) end
+
+        -- Blizzard_SharedXMLBase/Color.lua and Blizzard_SharedXML/ColorUtil.lua.
+        defs.WrapTextInColorCode = function(text, colorHexString) return ("|c%s%s|r"):format(colorHexString, text) end
+        defs.CreateColorFromHexString = function(hexColor)
+            if #hexColor == 8 then
+                local function byte(i) return tonumber(hexColor:sub(i, i + 1), 16) / 255 end
+                return _G.CreateColor(byte(3), byte(5), byte(7), byte(1))
+            end
+            soft("CreateColorFromHexString input must be hexadecimal digits in this format: AARRGGBB.")
+        end
+        -- Blizzard_SharedXMLBase: ErrorUtil (CallErrorHandler), MathUtil (Wrap, FrameDeltaLerp), TableUtil (MergeTable), FunctionUtil (RunNextFrame).
+        defs.CallErrorHandler = function(...) local h = _G.geterrorhandler and _G.geterrorhandler(); if h then return h(...) end end
+        defs.Wrap = function(value, max) return (value - 1) % max + 1 end
+        defs.FrameDeltaLerp = function(a, b, amount)
+            local tick = G("GetTickTime") and G("GetTickTime")() or 0
+            return a + (b - a) * math.min(math.max(amount * tick * 60, 0), 1)
+        end
+        defs.MergeTable = function(destination, source) for k, v in pairs(source) do destination[k] = v end end
+        defs.RunNextFrame = function(callback) return _G.C_Timer.After(0, callback) end
+        -- GetAppropriateTooltip (FrameUtil.lua): GameTooltip with a UIParent. SecondsToTimeAbbrev (Blizzard_SharedXML/TimeUtil.lua, deprecated).
+        defs.GetAppropriateTooltip = function() return G("GameTooltip") end
+        defs.SecondsToTimeAbbrev = function(seconds, thresholdOverride)
+            local threshold = thresholdOverride or 1.5
+            local units = { { 86400, "DAY_ONELETTER_ABBR", "%d d" }, { 3600, "HOUR_ONELETTER_ABBR", "%d h" }, { 60, "MINUTE_ONELETTER_ABBR", "%d m" } }
+            for _, u in ipairs(units) do
+                if seconds >= u[1] * threshold then return G(u[2]) or u[3], math.ceil(seconds / u[1]) end
+            end
+            return G("SECOND_ONELETTER_ABBR") or "%d s", seconds
+        end
+        -- GetClassAtlas (Blizzard_SharedXML/SharedConstants.lua) and GetMoneyString (FormattingUtil.lua; the texture strings are Constants.lua's).
+        defs.GetClassAtlas = function(className) return ("classicon-%s"):format(className) end
+        defs.GetMoneyString = function(money, separateThousands, _, showZeroAsGold, color)
+            local gold, silver, copper = math.floor(money / 10000), math.floor(money % 10000 / 100), money % 100
+            local function tex(name, fallback, n) return (G(name) or fallback):format(n, 0, 0) end
+            local goldString = tex("GOLD_AMOUNT_TEXTURE", [[%d|TInterface\MoneyFrame\UI-GoldIcon:%d:%d:2:0|t]], separateThousands and defs.FormatLargeNumber and defs.FormatLargeNumber(gold) or gold)
+            local silverString = tex("SILVER_AMOUNT_TEXTURE", [[%d|TInterface\MoneyFrame\UI-SilverIcon:%d:%d:2:0|t]], silver)
+            local copperString = tex("COPPER_AMOUNT_TEXTURE", [[%d|TInterface\MoneyFrame\UI-CopperIcon:%d:%d:2:0|t]], copper)
+            local parts = {}
+            if showZeroAsGold and money == 0 then parts[1] = goldString
+            else
+                if gold > 0 then parts[#parts + 1] = goldString end
+                if silver > 0 then parts[#parts + 1] = silverString end
+                if copper > 0 or #parts == 0 then parts[#parts + 1] = copperString end
+            end
+            local text = table.concat(parts, " ")
+            return color and call(color, "WrapTextInColorCode", text) or text
+        end
+        defs.UIFrameFadeIn = function(frame, timeToFade, startAlpha, endAlpha)
+            -- UIFrameFade (FrameUtil.lua): the start alpha is set and the frame shown; the fade needs frames to elapse, so none runs offline.
+            if not frame then return end
+            frame.fadeInfo = { mode = "IN", timeToFade = timeToFade, startAlpha = startAlpha or 0, endAlpha = endAlpha or 1 }
+            call(frame, "SetAlpha", frame.fadeInfo.startAlpha); call(frame, "Show")
+        end
+        defs.UIFrameFadeOut = function(frame, timeToFade, startAlpha, endAlpha)
+            if not frame then return end
+            frame.fadeInfo = { mode = "OUT", timeToFade = timeToFade, startAlpha = startAlpha or 1, endAlpha = endAlpha or 0 }
+            call(frame, "SetAlpha", frame.fadeInfo.startAlpha); call(frame, "Show")
+        end
+
+        -- ToggleDropDownMenu / CloseDropDownMenus: Blizzard_SharedXML/*/UIDropDownMenu.lua. UIDROPDOWNMENU_OPEN_MENU names the open menu; opening
+        -- initializes it (the buttons land in frame.dropDownButtons); the same menu again closes it. Nothing is drawn.
+        defs.CloseDropDownMenus = function(level)
+            if (level or 1) <= 1 then _G.UIDROPDOWNMENU_OPEN_MENU = nil end
+        end
+        defs.ToggleDropDownMenu = function(level, value, dropDownFrame, anchorName, xOffset, yOffset, menuList)
+            level = level or 1
+            dropDownFrame = dropDownFrame or _G.UIDROPDOWNMENU_INIT_MENU
+            if level == 1 and _G.UIDROPDOWNMENU_OPEN_MENU == dropDownFrame and dropDownFrame ~= nil then
+                _G.UIDROPDOWNMENU_OPEN_MENU = nil
+                return
+            end
+            if type(dropDownFrame) ~= "table" then return end
+            _G.UIDROPDOWNMENU_MENU_LEVEL, _G.UIDROPDOWNMENU_MENU_VALUE = level, value
+            if level == 1 then _G.UIDROPDOWNMENU_OPEN_MENU = dropDownFrame end
+            if type(dropDownFrame.initialize) == "function" then
+                dropDownFrame.dropDownButtons = dropDownFrame.dropDownButtons or {}
+                dropDownFrame.dropDownButtons[level] = {}
+                _G.UIDROPDOWNMENU_INIT_MENU = dropDownFrame
+                dropDownFrame.initialize(dropDownFrame, level, menuList)
+            end
+        end
+        -- CloseMenus (Blizzard_UIParentPanelManager): closes the drop-down menus and the special windows.
+        defs.CloseMenus = function() defs.CloseDropDownMenus(); defs.CloseSpecialWindows() end
+        defs.SetItemRef = noop -- Blizzard_UIPanels_Game/*/ItemRef.lua: the link handlers show a tooltip; nothing fires offline.
+        defs.GameTooltip_SetDefaultAnchor = function(tooltip, parent) -- Blizzard_SharedXML/SharedTooltipTemplates.lua (era: GameTooltip.lua)
+            call(tooltip, "SetOwner", parent, "ANCHOR_NONE")
+            if type(tooltip) == "table" then tooltip.default = 1 end
+        end
+        defs.HandleModifiedItemClick = function() return false end -- no modifier is held, so no modified click handles the link
+
+        -- Deprecated action bar functions (Blizzard_DeprecatedActionBar, forever; C functions in era). An idle character has no action.
+        for _, name in ipairs({ "HasAction", "IsAttackAction", "IsCurrentAction", "IsAutoRepeatAction", "IsConsumableAction", "IsEquippedAction" }) do
+            defs[name] = function() return false end
+        end
+        defs.IsUsableAction = function() return false, false end
+        defs.IsActionInRange = function() return nil end -- nil: the action has no range requirement
+        defs.GetActionTexture = function() return nil end
+        defs.GetActionText = function() return nil end
+        defs.GetActionCount = function() return 0 end
+        defs.GetBonusBarOffset = function() return 0 end
+        defs.IsEncounterInProgress = function() return false end -- Blizzard_DeprecatedInstanceEncounter; no boss fight is running
+        if not era then -- Blizzard_Deprecated/Shared/Deprecated_12_1_0.lua: false for each of the three weapon slots, the rest nil
+            defs.GetWeaponEnchantInfo = function() return false, nil, nil, nil, false, nil, nil, nil, false, nil, nil, nil end
+        end
+        -- Hook targets and panel openers: they open or click a panel that is not modeled. Each answers what the source returns without one.
+        for _, name in ipairs({
+            "ToggleCharacter", "ToggleBag", "ToggleAllBags", "ToggleFriendsFrame", "ToggleQuestLog", "DevTools_Dump", "RaidNotice_AddMessage",
+            "GameTooltip_ShowCompareItem", "FCF_SetWindowName", "FCF_SetChatWindowFontSize", "ChatFrame_OpenChat", "SelectGossipOption",
+            "CursorUpdate", "QuestRewardItem_OnClick", "PaperDollItemSlotButton_OnClick", "MerchantItemButton_OnClick",
+            "ContainerFrameItemButton_OnClick", "QuestLogTitleButton_OnClick", "QuestLogRewardItem_OnClick", "BankFrameItemButtonGeneric_OnClick",
+            "QuestLog_Update", "QuestLog_UpdateQuestDetails", "MoneyFrame_Update", "MerchantFrame_UpdateMerchantInfo", "PutKeyInKeyRing",
+            "ActionButtonDown", "ScrollingEdit_OnCursorChanged", "SecureHandlerSetFrameRef", "RegisterUnitWatch", "UnregisterUnitWatch",
+            "BNSendGameData", "SetUIPanelAttribute", "SharedTooltip_SetBackdropStyle", "TimerTracker_StartTimerOfType", "UIParentLoadAddOn",
+        }) do defs[name] = noop end
+        defs.ChatEdit_GetActiveWindow = function() return nil end -- no chat edit box is open
+        defs.GetLFGMode = function() return nil end -- not queued
+
+        -- The names this block sets: a census answer for one of them (nothing, as the stub gave) does not replace it (H.level8).
+        env.level9Names = {}
+        for k, v in pairs(defs) do if before9[k] ~= v then env.level9Names[k] = true end end
+    end
 
     return defs
 end

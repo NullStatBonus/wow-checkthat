@@ -4,6 +4,13 @@ Contributor guide for maintaining CheckThat's own plans, client API surfaces, bu
 
 For local environment setup, coding rules, and pull request workflow, see [Contributing](../CONTRIBUTING.md). For tagging releases and publishing the addon, plugin, and toolkit zip, see [Publishing](publishing.md).
 
+## Running the tests
+
+- `make test` is the full suite: build, the Lua tests, then the Python tests. The order matters, because two Python tests read `build/export-runs.json` and `build/hits-run.json`, which two Lua tests write. Each step runs its files or test classes in parallel (`tests/run.lua`, `tools/run_py_tests.py`). `JOBS=N` sets the number of processes (default: the number of cores, at most 8; `JOBS=1` runs one at a time).
+- `make test-fast` is for development: the same Lua suite, then the Python tests that do not start luajit or make. Those tests show as skipped. A test counts as slow when it starts luajit or make by name: directly, through a shell command, or through a child process such as `tools/ct.py`. Run `make test` before you push.
+- `luajit tests/run.lua [-j N] [file-pattern [test-name]]` runs a subset. Each file prints its output as one block when it ends. A file that never reports a result fails the run. `CT_JOBS` sets the number of processes like `-j`.
+- `make mutate` runs each mutant's suite with one test process (`CT_JOBS=1`) because the mutants already run side by side. A suite that runs past `--timeout` is listed as timed out, apart from the killed and surviving mutants.
+
 ## Plans in this repository
 
 - **`plans/<addon>.yaml`** are short sample plans (4 to 7 steps each) compiled by `make build` into `build/*.ct`. KeepThat and ClosestVendor keep their plans of record in their own repositories (`tests/fixtures/keepthat.yaml` is a short test fixture; the Python suite also validates `../wow-keepthat/plans/` when that checkout exists).
@@ -36,7 +43,7 @@ The census takes several minutes on Forever and pauses in combat. The debug log 
       --keep tools/clients/<client>.json --review /tmp/review.txt > /tmp/next.json
   ```
 
-  For a rev 2 census the slice also carries the game data the fake client uses at offline level 7: `values`, `strings`, `enums`, the tables beyond `C_` (`tables`, `keyed`, `fields`, `nested`), `frames`, `scripts`, `templateNames`, `proxies` and `locale`. Names CheckThat, CTProbe or the Ace libraries made are left out, and so is a forbidden frame. Inspect `/tmp/review.txt` (names not confirmed by Blizzard's UI source, plus `functions kept from the previous slice` such as load-on-demand UIs). An `unfiltered` census also requires `--unfiltered-ok` after reviewing the lists. Move the reviewed file to `tools/clients/<client>.json`, then re-apply XML template mixins and the measured tooltip hook path (a new census slice drops both keys):
+  From a rev 4 census a frame entry in the slice can carry `objType`, the type its metatable names, where it differs from its kind (#393). For a rev 2 census the slice also carries the game data the fake client uses at offline level 7: `values`, `strings`, `enums`, the tables beyond `C_` (`tables`, `keyed`, `fields`, `nested`), `frames`, `scripts`, `templateNames`, `proxies` and `locale`. Names CheckThat, CTProbe or the Ace libraries made are left out, and so is a forbidden frame. Inspect `/tmp/review.txt` (names not confirmed by Blizzard's UI source, plus `functions kept from the previous slice` such as load-on-demand UIs). An `unfiltered` census also requires `--unfiltered-ok` after reviewing the lists. Move the reviewed file to `tools/clients/<client>.json`, then re-apply XML template mixins and the measured tooltip hook path (a new census slice drops both keys):
 
   ```sh
   python3 tools/template_slice.py tools/clients/<client>.json <wow-ui-source checkout> \
@@ -56,13 +63,40 @@ The census takes several minutes on Forever and pauses in combat. The debug log 
 
 ## Bundled recordings
 
-Addon authors can record their own calls with CTProbe and `-o` ([Record your own calls](offline-and-recordings.md#record-your-own-calls)). This section documents maintaining CheckThat's bundled `tools/recordings/<client>.json` files.
+Addon authors can record their own calls with CTProbe and `-o` ([Record what your addon needs](offline-and-recordings.md#record-what-your-addon-needs)). This section documents maintaining CheckThat's bundled `tools/recordings/<client>.json` files.
 
 In a CheckThat checkout, `.venv/bin/python tools/ct.py recordings --src <CTProbe.lua>` writes `tools/recordings/<client>.json` directly (determining `era` or `forever` from the recorded `GetBuildInfo()`). It strips character level, specialization, and unique IDs from item links, blanks auction bidder/seller fields, and drops calls that errored, took `nil` arguments, targeted `player`, returned functions or truncated tables (>32 keys or depth >3), or were recorded by type only. A test verifies no committed recording names a character or realm.
 
-### Harvesting game data (level 8)
+### Harvesting game data (levels 8 and 9)
 
-`/ctp harvest maps` and `/ctp harvest spells <first> <last>` (CTProbe v13, #373) record the map tree and spell names and icons. `ct.py recordings --src <CTProbe.lua>` writes `tools/recordings/<client>-maps.json` and `<client>-spells.json` (`format` 1; only names, types, parents, instances, world rectangles and icons). Run it once per client build and check the file sizes before a pull request. The session script is in [`tools/ctprobe/README.md`](../tools/ctprobe/README.md).
+CTProbe harvests static game data that is identical for every player:
+
+- `/ctp harvest maps` and `/ctp harvest spells <first> <last>` (v13, #373) record the map tree and spell names and icons.
+- `/ctp harvest items <first> <last>` (v15, expanded in v17) requests uncached items, waits up to 3 seconds for pending responses, and records static item fields (return count, nil positions, family, stats, spell, usability, set, keystone flag, and `GetItemInfoInstant` fallback rows).
+- `/ctp harvest atlases`, `traits`, `itemclasses`, `spellflags <first> <last>`, and `/ctp measure widgets` (v17) record atlases, static talent trees, item class names, spell flags, and widget defaults.
+- `/ctp collect` (v17, partitioned in v18) runs the full session in bounded parts that each stop for `/reload`. Forever item scans pace to 20 requests per frame. Since v18, harvested rows pack into JSON strings; `ct recordings` reads both v18 strings and v17 tables.
+
+`ct.py recordings --src <CTProbe.lua>` writes `tools/recordings/<client>-maps.json`, `-spells.json`, `-items.json`, `-atlases.json`, `-traits.json`, `-itemclasses.json`, `-spellflags.json`, and `-widgets.json` (`format` 1). It copies only named static fields, so ranks, loadouts, config names, GUIDs, and free text never enter a file. Run it once per client build and check file sizes before a pull request. Regenerate `tools/ctprobe/CTProbe/AtlasNames.lua` with `tools/ctprobe/gen_atlas_names.py` when Blizzard's UI source changes. Follow the session script in [`tools/ctprobe/README.md`](../tools/ctprobe/README.md).
+
+### Measure return values (level 9)
+
+`/ctp values` (CTProbe v16) records read-only game function returns on a tester's character for APIs that still use typed defaults or chosen values. `VALUE_NAMES` in `tools/ctprobe/CTProbe/CTProbe.lua` fixes the function list: unmodeled `api` and `cApi` names used by 3 or more addon families in `tools/clients/usage.json` that only read (`Get`, `Is`, `Has`, `Can`, `Num`, `Find`, `Should`, `Does`, `Are`, `Unit`) and never expose player text. To rebuild it, run `python3 tools/coverage.py` and filter `build/coverage/<client>.json`; `tests/test_ctprobe.lua` checks that the list holds only reads.
+
+After `/reload`, run `ct.py values --src <CTProbe.lua>` to update `tools/clients/measured-values.json`. It rejects unlisted functions or argument templates, keeps numbers, booleans, and tables of them, and redacts any string absent from the client's census, harvests, enum tokens, color codes, game asset paths, or the GUID placeholder. A second import keeps the record with more returns per template. At level 9, `tests/fake_measured.lua` reads this file and `tools/coverage_probe.lua` counts those answers as measured. Run `python3 tools/coverage.py` after an import and review the diff for unexpected strings before opening a pull request.
+
+### Rank the game API by addon use and measure coverage (level 9)
+
+Three maintainer tools decide what the fake client models next. None runs in a player's game, and none runs addon code.
+
+- `python3 tools/corpus_scan.py fetch` downloads the pinned public repositories of `tools/corpus.json` (each at a commit; only `.lua`, `.xml`, `.toc` and `.pkgmeta` files) to `build/corpus`. `python3 tools/corpus_scan.py scan` reads that source statically and writes `tools/clients/usage.json`: for each game-defined name (API functions, `C_` namespaces, widget methods, frames, events, templates, enums and helpers, matched against the client slices) the number of addon families that use it. Addon code and addon names are never written. `scan --local <AddOns folder> --out build/usage-local.json` ranks a folder of your own instead and stays local.
+- `python3 tools/coverage.py [--client era|forever] [--top N]` asks the newest fake client (through `tools/coverage_probe.lua`, `luajit tools/coverage_probe.lua <client> <names file>`) how it answers each ranked name and sorts it into modeled, measured, defaulted (chosen or typed), stub (answers nothing) or missing. It prints the share answered, weighted by use, the top names still uncovered and the change since the last run. It writes `build/coverage/<client>.json`; the previous file is the baseline.
+- `luajit tools/function_returns.lua era=<dir> forever=<dir>` reads the `Blizzard_APIDocumentationGenerated` folder of each wow-ui-source branch and writes `tools/clients/function-returns.json`, the documented return types (and, in the optional `arrays` key, which table returns are lists) of the game functions that level 9's typed defaults (`tests/fake_typed.lua`) answer. `tools/templates_from_source.lua` writes `tools/clients/templates.json` the same way; its entries marked `"since": 9` are the templates level 9 added, and a level 8 entry whose source has more children carries the new definition under `"v9"`.
+
+- `tools/clients/undocumented-returns.json` holds signatures of the most-used globals missing from generated documentation (the `"undocumented"` category in `tools/coverage.py`) for level 9 typed defaults. Entries were collected on 2026-12-05 from warcraft.wiki.gg `API <Name>` pages until remaining undocumented calls fell under 2% of total usage. Each entry has `{ returns = [[name, type, nilable]], args = [[name, type]], wiki = "<page title>" }`; `lookup` marks ID-based lookups. Returns marked `?`, documented as nilable, or returning links, textures, or item IDs are nilable (when the first return is nilable, all are). Hand-written entries derived from Blizzard UI call sites carry `"source": "hand"` and either `wiki` or `blizzard` (`flavor:file:line`). Verify the wiki page by hand when adding new entries.
+
+- `luajit tools/frame_fields_from_source.lua era=<dir> forever=<dir>` reads the XML and Lua of each wow-ui-source branch and writes `tools/clients/frame-fields.json`: for each frame the census names, the fields its mixin `OnLoad` or `Init` sets on `self` with a simple constructor and its `parentKey` children, nested (#399). Offline level 9 reads it.
+
+Committed: `tools/corpus.json`, `tools/clients/usage.json`, `tools/clients/function-returns.json`, `tools/clients/undocumented-returns.json` and `tools/clients/templates.json`. Local only (in `build/`, ignored by Git): the downloaded corpus, the coverage results and any `--local` ranking. Run `scan` again after you change `tools/corpus.json` or a client slice, and review the diff of `usage.json` for names that are not game names. `tools/test_corpus_scan.py` tests the scan and the coverage measure.
 
 ### Recording window scenes in game
 
@@ -81,7 +115,7 @@ Vendor, trainer, and auction calls return nothing unless their window is open, s
 
 ### Measure the fake client's guesses
 
-CTProbe v10 also measures what the level 7 fake client guesses (#298): new-frame defaults, combat and state-driver order, item data events, scanning tooltips, `ChatFrame1`'s chat events, `MODIFIER_STATE_CHANGED` and `Click` on a hidden button, in `CTProbeDB.measure`. The `!CTEarly` probe beside it records when CheckThat's global appears for an addon that loads first, for a frame made before AceAddon's frame and one made after, in one login (#286). Follow the session script in [`tools/ctprobe/README.md`](../tools/ctprobe/README.md) on Era and Forever, then record the results in `docs/contracts.md`.
+CTProbe v10 also measures what the level 7 fake client guesses (#298): new-frame defaults, combat and state-driver order, item data events, scanning tooltips, `ChatFrame1`'s chat events, `MODIFIER_STATE_CHANGED` and `Click` on a hidden button, in `CTProbeDB.measure`. The `!CTEarly` probe beside it records when CheckThat's global appears for an addon that loads first, for a frame made before AceAddon's frame and one made after, in one login (#286). CTProbe v15 adds `/ctp shapes`: the count and Lua type of what about 150 undocumented read-only functions return (never a value), saved in `CTProbeDB.shapes`. After `/reload`, `tools/ct shapes --src <CTProbe.lua>` merges it into `tools/clients/measured-shapes.json` (`format` 1, `clients.<era|forever>.<Name>` with `args`, `n` and `types`); run it on Era and Forever. A later run only adds or replaces functions. Follow the session script in [`tools/ctprobe/README.md`](../tools/ctprobe/README.md) on Era and Forever, then record the results in `docs/contracts.md`.
 
 ### Contribute a call the bundled recordings lack
 
