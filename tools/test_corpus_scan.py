@@ -154,6 +154,14 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(rows["coroutine"], "modeled")
 
 
+class ProbeSourceTest(unittest.TestCase):
+    def test_an_unclassified_source_tag_is_never_counted_as_modeled(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "coverage_probe.lua"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn('sourceClass(src) or "modeled"', text)
+        self.assertNotIn('sourceClass(from[name]) or "modeled"', text)
+
+
 class TargetTest(unittest.TestCase):
     def test_release_bar_counts_names_used_by_enough_families_and_only_modeled_or_measured(self):
         usage = {"api": {"A": [5, 5, 0], "B": [3, 3, 0], "C": [2, 2, 0]}, "events": {"E": [9, 9, 0]}}

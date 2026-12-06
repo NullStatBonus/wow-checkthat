@@ -5406,6 +5406,32 @@ class HarvestV17(unittest.TestCase):
         self.assertEqual(fns["SecondsFormatterMixin.Format"]["93,2"]["v"], {"1": {"redacted": True, "len": 10}}, "a name passed as formatter output is redacted")
         self.assertEqual(fns["SecondsFormatterMixin.Format"]["1,1"]["v"], {"1": "< 1 Min"})
 
+    def test_values_drop_player_named_records_even_when_all_capitals(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        sv = '''CTProbeDB = { ["values"] = { ["1.15.9.70576"] = {
+["C_EquipmentSet.GetEquipmentSetInfo"] = { ["1"] = { ["n"] = 2, ["v"] = { "MYSET", 134400 } } },
+["C_Traits.GetConfigInfo"] = { ["1"] = { ["n"] = 1, ["v"] = { { ["name"] = "RAIDBUILD", ["type"] = 1 } } } },
+["C_AddOns.GetAddOnInfo"] = { ["1"] = { ["n"] = 2, ["v"] = { "MYADDON", "MYADDON" } } },
+} }, ["valuesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 } } }
+'''
+        out = os.path.join(d, "v.json")
+        p = os.path.join(d, "CTProbe.lua")
+        with open(p, "w") as f: f.write(sv)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["values", "--src", p, "-o", out]), 0)
+        with open(out) as f: fns = json.load(f)["clients"]["era"]["functions"]
+        self.assertEqual(fns["C_EquipmentSet.GetEquipmentSetInfo"]["1"]["v"], {"1": {"redacted": True, "len": 5}, "2": 134400})
+        self.assertEqual(fns["C_Traits.GetConfigInfo"]["1"]["v"], {"1": {"type": 1}})
+        self.assertEqual(fns["C_AddOns.GetAddOnInfo"]["1"]["v"], {"1": {"redacted": True, "len": 7}, "2": {"redacted": True, "len": 7}})
+
+    def test_the_probe_and_the_importer_drop_the_same_player_records(self):
+        text = ct._probe_lua_text()
+        m = re.search(r"local VALUE_PEOPLE = \{(.*?)\n\}", text, re.S)
+        probe = set(re.findall(r'\[?"?([A-Za-z_.]+)"?\]? = \{ \d', m.group(1)))
+        self.assertEqual(probe, set(ct.VALUE_PEOPLE_POSITIONS))
+        tables = re.search(r"local PEOPLE_TABLE = \{(.*?)\}", text, re.S).group(1)
+        self.assertEqual(set(re.findall(r'\["([A-Za-z_.]+)"\]', tables)), set(ct.VALUE_PEOPLE_TABLES))
+
     def test_values_of_two_builds_merge_per_template_and_the_newest_build_wins(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
         sv = '''CTProbeDB = { ["values"] = {

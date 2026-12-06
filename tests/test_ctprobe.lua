@@ -1939,6 +1939,15 @@ test("/ctp values never keeps a name from a per-player reader, even when it equa
     T.eq(info.stats.name, nil, "at any depth")
 end)
 
+test("/ctp values drops the name of a player-named record, even in capitals", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    _G.C_EquipmentSet = { GetEquipmentSetInfo = function() return "MYSET", 134400 end }
+    _G.C_Traits = { GetConfigInfo = function() return { name = "RAIDBUILD", type = 1 } end }
+    local v = runValues(st)
+    T.same(v["C_EquipmentSet.GetEquipmentSetInfo"]["1"].v[1], { redacted = true, len = 5 })
+    T.eq(v["C_Traits.GetConfigInfo"]["1"].v[1].name, nil); T.eq(v["C_Traits.GetConfigInfo"]["1"].v[1].type, 1)
+end)
+
 test("/ctp values on Forever reads the fixed list ten functions a part, like /ctp collect", function()
     local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
     _G.UnitLevel = function() return 60 end
@@ -1952,6 +1961,19 @@ test("/ctp values on Forever reads the fixed list ten functions a part, like /ct
     T.eq(v["C_QuestLog.GetQuestTagInfo"], nil, "the last part waits for its own command")
     SlashCmdList.CTPROBE("values 99")
     T.ok(has("this client has"), "a part number out of range is refused")
+end)
+
+test("v18: /ctp collect stop ignores the scan it left running, so no stage is skipped", function()
+    local st = collectClientRun()
+    CTProbeDB.collect = { stage = 10, part = 4, running = false } -- shapes
+    SlashCmdList.CTPROBE("collect")
+    st.advance(1 / 32)
+    SlashCmdList.CTPROBE("collect stop")
+    run(st, 4000)
+    T.eq(CTProbeDB.collect.stage, 10, "the stopped scan's end does not move the stage on")
+    SlashCmdList.CTPROBE("collect")
+    for _ = 1, 4000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
+    T.eq(CTProbeDB.collect.stage, 11, "the restarted run does the shapes once and stops for a reload")
 end)
 
 test("v17: the probe's TOC files and notes name the new file", function()

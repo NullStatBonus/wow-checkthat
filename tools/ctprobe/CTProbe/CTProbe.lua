@@ -1884,6 +1884,7 @@ end
 local VALUE_PEOPLE = {
     GetBattlefieldScore = { 1 }, GetRaidRosterInfo = { 1 }, GetGuildRosterInfo = { 1 }, GetPlayerInfoByGUID = { 5, 6 },
     ["C_LootHistory.GetPlayerInfo"] = { 1 }, ["C_LootHistory.GetItem"] = { 5 },
+    ["C_EquipmentSet.GetEquipmentSetInfo"] = { 1 }, ["C_AddOns.GetAddOnInfo"] = { 1, 2, 3 }, -- names the player typed or an addon folder: all capitals pass the enum rule
 }
 local VALUE_PEOPLE_FIELDS = { name = true, realm = true, guid = true, fullName = true, playerName = true, ownerName = true, winner = true, owner = true }
 local function valueScrub(t, depth) -- a table result of a per-player reader: no name or GUID field, at any depth
@@ -1894,7 +1895,7 @@ local function valueScrub(t, depth) -- a table result of a per-player reader: no
     end
     return out
 end
-local PEOPLE_TABLE = { ["C_PvP.GetScoreInfo"] = true, ["C_Map.GetMapGroupMembersInfo"] = true, ["C_LootHistory.GetItem"] = true }
+local PEOPLE_TABLE = { ["C_Traits.GetConfigInfo"] = true, ["C_PvP.GetScoreInfo"] = true, ["C_Map.GetMapGroupMembersInfo"] = true, ["C_LootHistory.GetItem"] = true }
 local GUID_PLACEHOLDER = "Player-0-00000000"
 local function valueString(s, allowed, forbidden)
     if forbidden[s] then return { redacted = true, len = #s } end
@@ -2539,7 +2540,7 @@ end
 local STAGES = {
     { "measure", function(_, done) measureStatus(); done() end },
     { "maps", function(_, done) harvestMaps(); done() end },
-    { "widgets", function(_, done) measureWidgets(done) end },
+    { "widgets", function(_, done) whenFree(function() return widgetRunning end, function() measureWidgets(done) end) end },
     { "atlases", function(_, done) harvestAtlases(done) end }, -- with the first items part
     { "items", chunked("items", ITEM_PART, harvestItems), part = true },
     { "spells", chunked("spells", SPELL_PART, harvestSpells), part = true }, -- spellflags reads the spells this stage harvested
@@ -2578,6 +2579,7 @@ local function collectParts()
     return n + math.max(1, flags or math.ceil(collectMax("spells") * 0.6 / FLAG_PART))
 end
 local collectBusy, collectPaused = false, false
+local collectGen = 0 -- /ctp collect stop starts a new generation: the callbacks of a scan the stop left running are ignored
 local function collectRun()
     local st = CTProbeDB and CTProbeDB.collect
     if not (st and st.running) or collectBusy then return end
@@ -2595,6 +2597,7 @@ local function collectRun()
     end
     collectBusy = true
     if not st.pos then say(("collect: stage %d of %d: %s"):format(st.stage, #STAGES, stage[1])) end
+    local gen = collectGen
     local function release() collectBusy = false end
     local function after(batchEnded) -- a batch ended: stop for a reload unless the whole run is over
         release()
@@ -2611,7 +2614,9 @@ local function collectRun()
         if batchEnded then st.part = (st.part or 0) + 1 end
         C_Timer.After(0, collectRun)
     end
-    local ok, err = pcall(stage[2], st, function(noPart) st.pos = nil; st.stage = st.stage + 1; after(stage.part and not noPart) end, function() after(true) end)
+    local ok, err = pcall(stage[2], st,
+        function(noPart) if gen ~= collectGen then return end; st.pos = nil; st.stage = st.stage + 1; after(stage.part and not noPart) end,
+        function() if gen ~= collectGen then return end; after(true) end)
     if not ok then
         release()
         say(("collect: stage %s failed (%s); it goes on with the next one"):format(stage[1], tostring(err)))
@@ -2630,6 +2635,7 @@ local function collect(arg)
     if arg == "stop" then
         if st then st.running = false end
         collectBusy = false
+        collectGen = collectGen + 1
         say("collect: stopped. /ctp collect starts again at the stage it stopped in; /ctp collect reset starts over")
     elseif arg == "status" then
         if st and st.stage and STAGES[st.stage] then
