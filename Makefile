@@ -1,10 +1,23 @@
-.PHONY: test test-lua test-py build builtin check install-skill build-plugin build-toolkit mutate
+.PHONY: test test-fast test-lua test-py test-py-fast build builtin check install-skill build-plugin build-toolkit mutate
 
 PY := .venv/bin/python
+# JOBS=N sets the number of parallel test processes for make test and make test-fast (default: the number of cores, at most 8; JOBS=1 runs one at a time).
+JOBS ?=
 SKILL_DIR ?= $(HOME)/.claude/skills
 BIN_DIR ?=
 
-test: build test-lua test-py
+# make test: the whole suite. It runs in order, never in parallel with itself: the Lua tests read the plans make build compiles, and
+# the Python tests read build/export-runs.json and build/hits-run.json that tests/test_export_schema.lua and tests/test_hits.lua write.
+# Inside each step the files (Lua) and the test classes (Python) run in parallel, each in its own process.
+test: build
+	@$(MAKE) --no-print-directory CT_BUILT=1 test-lua
+	@$(MAKE) --no-print-directory test-py
+
+# make test-fast: for development. The Lua suite in parallel, then only the Python tests that do not start luajit or make
+# (the others are skipped). Run make test before you push.
+test-fast: build
+	@$(MAKE) --no-print-directory CT_BUILT=1 test-lua
+	@$(MAKE) --no-print-directory test-py-fast
 
 build:
 	@mkdir -p build
@@ -18,16 +31,20 @@ builtin: build
 	  echo 'local _, ns = ...'; echo ''; echo 'ns.BuiltIn = {'; printf '    selftest = "%s",\n' "$$(tr -d '\n' < build/selftest.ct)"; echo '}'; } > CheckThat/Model/BuiltIn.lua
 
 # luajit tests/run.lua [file-pattern [test-name]] runs a subset (an unmatched test name fails); each file also runs alone: luajit tests/test_json.lua
-test-lua:
-	@luajit tests/run.lua
+test-lua: $(if $(CT_BUILT),,build)
+	@luajit tests/run.lua $(if $(JOBS),-j $(JOBS))
 
 # On demand, never part of make test: change CheckThat/ one small way at a time and list the changes the tests miss.
 # make mutate LIMIT=300 (a seeded sample; LIMIT=0 runs every mutant, about 5500) FILES='CheckThat/Core/*.lua'
 mutate: build
 	@$(PY) tools/mutate.py --limit $(or $(LIMIT),100) $(if $(FILES),--files '$(FILES)')
 
+# After test-lua: two tests read the files the Lua tests write (see test) and skip when they are missing.
 test-py:
-	@PYTHONDONTWRITEBYTECODE=1 $(PY) -m unittest discover -s tools -p 'test_*.py'
+	@PYTHONDONTWRITEBYTECODE=1 $(PY) tools/run_py_tests.py $(if $(JOBS),-j $(JOBS))
+
+test-py-fast:
+	@PYTHONDONTWRITEBYTECODE=1 $(PY) tools/run_py_tests.py --fast $(if $(JOBS),-j $(JOBS))
 
 # Install the ct-test-plan and ct-verify skills with everything they run, outside this checkout: the skill text,
 # a bundle of the plan tools (same layout as the checkout), and a private Python with PyYAML and

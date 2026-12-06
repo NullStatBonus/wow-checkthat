@@ -1,0 +1,392 @@
+-- Offline level 9: regressions found by re-testing real addons.
+-- Split from the former tests/test_level9.lua by area; the helpers every area shares are in tests/level9_helpers.lua.
+local ns, test, T, finish, H = dofile("tests/harness.lua")()
+local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
+local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
+local withMeasured, J, withState, REC, tmpTree, final = W.withMeasured, W.J, W.withState, W.REC, W.tmpTree, W.final
+
+-- === feat/bar-forever-last: a measured value replaces a typed or chosen default, and the macro icons, console commands, trait export, scrapping, account bind and criteria are modeled ===
+local MV18 = "tests/fixtures/measured-values-v18.json"
+
+test("feat/bar-forever-last: a measured value replaces a chosen constant or a chosen nothing of a state family, also an answer of no values; level 8 keeps its answer", function()
+    withMeasured(MV18)
+    local function f(ctx, st)
+        return J(C_Item.IsCosmeticItem(6948), (C_QuestLog.GetQuestTagInfo(1) or {}).tagName, select("#", GetUnitPowerBarInfoByID(1)),
+            st.installedFrom["C_Item.IsCosmeticItem"], st.installedFrom["C_QuestLog.GetQuestTagInfo"], st.installedFrom["GetUnitPowerBarInfoByID"])
+    end
+    T.eq(withState(9, f, FOREVER), "returned [true|Fixture Tag|0|measured-values|measured-values|measured-values]")
+    T.eq(withState(8, function() return J(C_Item.IsCosmeticItem(6948), (C_QuestLog.GetQuestTagInfo(1))) end, FOREVER), "returned [nil|nil]")
+end)
+
+test("feat/bar-forever-last: a state model keeps its answer when a recording names it", function()
+    withMeasured(MV18)
+    T.eq(withState(9, function(_, st) return J(st.installedFrom.UnitArmor) end, FOREVER), "returned [character-state]")
+end)
+
+test("feat/bar-forever-last: the macro icon pickers fill the table with the harvested icons, once each, ascending", function()
+    local function f()
+        local spells, items = GetMacroIcons({}), GetMacroItemIcons({})
+        local sorted = true
+        for i = 2, #spells do if spells[i] <= spells[i - 1] then sorted = false end end
+        for i = 2, #items do if items[i] <= items[i - 1] then sorted = false end end
+        local t = { 1 }
+        GetMacroIcons(t)
+        return J(#spells > 1000, #items > 1000, sorted, type(spells[1]), t[1], t[2] == spells[1], GetMacroIcons(nil))
+    end
+    T.eq(final(f, FOREVER), "returned [true|true|true|number|1|true|nil]")
+    T.eq(withState(8, function() return J(GetMacroIcons({})) end, FOREVER), "returned []")
+end)
+
+test("feat/bar-forever-last: the console commands are the CVars, sorted, and a new CVar joins them", function()
+    T.eq(final(function()
+        local before = ConsoleGetAllCommands()
+        C_CVar.SetCVar("zzFixtureCVar", "1")
+        local after = ConsoleGetAllCommands()
+        local sorted = true
+        for i = 2, #after do if after[i].command:lower() < after[i - 1].command:lower() then sorted = false end end
+        local last = after[#after]
+        return J(#before > 100, #after - #before, sorted, last.command, last.commandType, type(last.help), type(last.category))
+    end, FOREVER), "returned [true|1|true|zzfixturecvar|0|string|number]")
+end)
+
+test("feat/bar-forever-last: the trait export string is empty for no config and the layout of Blizzard's export for a config", function()
+    T.eq(final(function(ctx, st)
+        local none = C_Traits.GenerateImportString(1)
+        st.character.state().traits = { configs = { [7] = { specID = 0, treeIDs = { 5 } }, [8] = { specID = 0, treeIDs = { 5 } } }, trees = { [5] = { nodes = { 11 } } },
+            nodes = { [11] = { ranksPurchased = 1, maxRanks = 1 } } }
+        local full = C_Traits.GenerateImportString(7)
+        st.character.state().traits.nodes[11] = { ranksPurchased = 2, maxRanks = 3 }
+        local partial = C_Traits.GenerateImportString(8)
+        st.character.state().traits.nodes[11] = {}
+        return J(none == "", full, partial, C_Traits.GenerateImportString(7))
+    end, FOREVER), "returned [true|C" .. ("A"):rep(24) .. "M|C" .. ("A"):rep(24) .. "cB|C" .. ("A"):rep(24) .. "A]")
+end)
+
+test("feat/bar-forever-last: scrapping and account bind answer for a bag item by the state and the item record, never for a worn or empty place", function()
+    T.eq(final(function(ctx, st)
+        ctx.character({ bags = { [0] = { slots = { [1] = { id = 2589, count = 1 } } } } })
+        local bag, empty, worn = ItemLocation:CreateFromBagAndSlot(0, 1), ItemLocation:CreateFromBagAndSlot(0, 2), ItemLocation:CreateFromEquipmentSlot(1)
+        local idle = J(C_Item.CanScrapItem(bag), C_Item.IsBoundToAccountUntilEquip(bag))
+        st.character.state().scrapping = { items = { [2589] = true } }
+        local scrap = J(C_Item.CanScrapItem(bag), C_Item.CanScrapItem(empty), C_Item.CanScrapItem(worn), C_Item.CanScrapItem(nil))
+        local real = C_Item.GetItemInfo
+        C_Item.GetItemInfo = function() return "n", "l", 1, 1, 1, "t", "s", 1, "", 1, 1, 0, 0, 8 end
+        local bound = J(C_Item.IsBoundToAccountUntilEquip(bag), C_Item.IsBoundToAccountUntilEquip(empty), C_Item.IsBoundToAccountUntilEquip(worn))
+        C_Item.GetItemInfo = real
+        return J(idle, scrap, bound)
+    end, FOREVER), "returned [false|false|true|false|false|false|true|false|false]")
+end)
+
+test("feat/bar-forever-last: a criterion is read from the achievement state, nil for an unknown achievement or index", function()
+    T.eq(final(function(ctx, st)
+        local none = J(GetAchievementCriteriaInfo(6, 1)) .. "~"
+        st.character.state().achievements = { [6] = { criteria = { { criteriaString = "Kill 5", criteriaType = 0, completed = true, quantity = 5, reqQuantity = 5, criteriaID = 99 } } } }
+        return J(none, J(GetAchievementCriteriaInfo(6, 1)), J(GetAchievementCriteriaInfo(6, 2)), J(GetAchievementCriteriaInfo(7, 1)))
+    end, FOREVER), "returned [nil~|Kill 5|0|true|5|5||0|0|5|99|true|nil|nil]")
+end)
+-- === end of feat/bar-forever-last ===
+-- fix/final-regress: real-addon re-test regressions
+test("fix/final-regress: Button:SetNormalAtlas makes the normal texture, with its atlas (Baganator CurrencyPanel)", function()
+local function f()
+local b = CreateFrame("Button")
+local before = b:GetNormalTexture()
+b:SetNormalAtlas("warbands-icon")
+local t = b:GetNormalTexture()
+return before, t and t:GetObjectType(), t and t:GetAtlas()
+end
+T.eq(ok(9, f, nil, REC), "returned [nil, Texture, warbands-icon]")
+end)
+
+test("fix/final-regress: an XML frame has its Size and Anchors at level 9, as the game sets them before OnLoad (Decursive GetRect)", function()
+local function f()
+local r = { L9Box:GetRect() }
+local kid = L9Box.Kid
+return table.concat(r, ","), L9Box:GetNumPoints(), kid:GetWidth(), kid:GetHeight(), kid:GetLeft(), kid:GetTop()
+end
+local TOC = FX .. "L9Layout/L9Layout_Vanilla.toc"
+T.eq(ok(9, f, TOC), "returned [200,250,20,30, 1, 5, 6, 201, 248]")
+T.eq(ok(8, f, TOC), "returned [0,0,0,0, 0, 0, 0, 0, 0]")
+end)
+
+test("fix/final-regress: a frame anchored twice to a chain of frames finds its rectangle at once (Spoken fade strips)", function()
+local function f()
+local top = CreateFrame("Frame", nil, UIParent)
+top:SetSize(100, 10); top:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
+local prev = top
+for i = 1, 22 do
+local s = CreateFrame("Frame", nil, UIParent)
+s:SetHeight(2)
+s:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, 0)
+s:SetPoint("TOPRIGHT", prev, "BOTTOMRIGHT", 0, 0)
+prev = s
+end
+return prev:GetLeft(), prev:GetRight()
+end
+-- The work is counted in rectangles computed (tests/fake_widgetstate.lua), not in seconds, so the result does not depend on the machine: one for each frame
+-- of the chain (23 of them), where reading every path took 2^22 steps.
+local before = package.loaded["checkthat.testWork"].rectsComputed
+local got = ok(9, f)
+local computed = package.loaded["checkthat.testWork"].rectsComputed - before
+T.ok(computed < 100, "two anchors to the same frame are read once, not once for each path (22 levels): " .. computed .. " rectangles computed")
+T.eq(got, "returned [0, 100]")
+end)
+
+test("fix/final-regress: the fake client's own calls do not use the script budget when it is level 9", function()
+-- H.keyedMixin is the harness's own function; 5000 calls would cost 100000 units of a 70000 budget if counted
+local function work() for _ = 1, 5000 do H.keyedMixin("x", {}) end end
+local was = H.budgetFakeFree
+T.finally(function() H.budgetFakeFree = was end)
+H.budgetFakeFree = false
+T.ok(not H.budgeted(70000, work), "counted: trips")
+H.budgetFakeFree = true
+T.ok(H.budgeted(70000, work), "not counted: runs")
+-- the addon's own work still counts
+T.ok(not H.budgeted(70000, function() local t = {} for _ = 1, 20000 do t[#t + 1] = type(t) end end), "addon work trips")
+end)
+
+test("fix/final-regress: a Spell object answers GetSpellSubtext, GetSpellTexture and GetSpellDescription (WhatsTraining)", function()
+local function f()
+local s = Spell:CreateFromSpellID(1)
+return type(s.GetSpellSubtext), type(s.GetSpellTexture), type(s.GetSpellDescription), pcall(s.GetSpellSubtext, s)
+end
+T.eq(ok(9, f, FOREVER):sub(1, 33), "returned [function, function, fun")
+end)
+
+test("fix/final-regress: GetMerchantNumItems answers 0 with no vendor open (Ellesmere merchant skin)", function()
+T.eq(ok(9, function() return GetMerchantNumItems() end), "returned [0]")
+T.eq(ok(9, function() return GetMerchantNumItems() end, FOREVER), "returned [0]")
+end)
+
+test("fix/final-regress: a nested census child takes the scroll mixins of its node, gets an empty view; a page mixin and a top-level node do not", function()
+local function f()
+ScrollBoxSelectorMixin = { GetStride = function() return 10 end }
+PortraitMixin = { SetTitle = function() end }
+ScrollBoxListMixin = { ForEachFrame = function(self, fn) return self:GetView():ForEachFrame(fn) end,
+GetView = function(self) return rawget(self, "theView") end, SetView = function(self, v) rawset(self, "theView", v) end }
+CreateScrollBoxListLinearView = function() return { ForEachFrame = function() end } end
+local fr = CreateFrame("Frame", nil, UIParent)
+H.applyFields9(H.activeFrames or { l9 = true }, fr, { m = { "ScrollBoxSelectorMixin" }, c = {
+Sel = { t = "Frame", m = { "ScrollBoxSelectorMixin", "PortraitMixin" } },
+ScrollBox = { t = "Frame", m = { "ScrollBoxListMixin" } } } })
+return rawget(fr, "GetStride"), fr.Sel:GetStride(), rawget(fr.Sel, "SetTitle"), fr.ScrollBox:ForEachFrame(function() end), type(fr.ScrollBox:GetView())
+end
+T.eq(ok(9, f, nil, REC), "returned [nil, 10, nil, nil, table]")
+end)
+
+test("fix/final-regress: frame-fields names QuestFrameGreetingPanel and its titleButtonPool; scroll widgets carry m", function()
+local fh = assert(io.open("tools/clients/frame-fields.json", "r"))
+local text = fh:read("*a"); fh:close()
+T.ok(text:find('"QuestFrameGreetingPanel":', 1, true), "nested named frame present")
+T.ok(text:find('"titleButtonPool":["CreateFramePool"]', 1, true), "its OnLoad field")
+T.ok(text:find('"m":["ScrollBoxSelectorMixin"]', 1, true) or text:find('"ScrollBoxSelectorMixin"', 1, true), "mixin names kept")
+end)
+
+test("review: ctx.state and ctx.character replay in the order written, and a group starts with no state of the one before", function()
+    T.eq(ok(9, function(ctx)
+        ctx.state({ gossip = { options = { { name = "A", gossipOptionID = 1 } } } })
+        ctx.character({ gossip = { options = { { name = "B", gossipOptionID = 2 } } } })
+        local before = C_GossipInfo.GetOptions()[1].name
+        ctx.reload()
+        return J(before, C_GossipInfo.GetOptions()[1].name)
+    end, FOREVER), "returned [B|B]")
+    local r = Runner.run({ toc = ERA, level = 9, groups = { { steps = { { hook = "set" } } }, { steps = { { hook = "read" } } } } },
+        { hooks = { set = function(ctx) ctx.character({ money = 123 }) end, read = function() return GetMoney() end } })
+    T.eq(r.steps[#r.steps].detail, "returned [0]")
+end)
+
+test("review: ctx.state with gameRules = false clears to an empty table, and the game rule reads false", function()
+    T.eq(ok(9, function(ctx)
+        ctx.state({ gameRules = { [1] = true } })
+        ctx.state({ gameRules = false })
+        return J(C_GameRules.IsGameRuleActive(1), C_SpecializationInfo and 1 or 1)
+    end, FOREVER), "returned [false|1]")
+end)
+
+test("review: a measured template answers only its own id; another id keeps the answer it had", function()
+    withMeasured(MV18)
+    local function f(ctx, st)
+        return J(C_Item.IsCosmeticItem(6948), C_Item.IsCosmeticItem(99999), (C_QuestLog.GetQuestTagInfo(2) or {}).tagName)
+    end
+    T.eq(withState(9, f, FOREVER), "returned [true|false|nil]")
+end)
+
+test("review: a redacted measured string is never the answer for another argument", function()
+    withMeasured("tests/fixtures/measured-values-review.json")
+    T.eq(withState(9, function() return J(GetBindingName("player"), GetBindingName("TOGGLEBACKPACK") == "xxxxxx") end, ERA), "returned [xxxxxx|false]")
+end)
+
+test("review: a recorded nil or count never clears or cuts a value the item model gave", function()
+    local d = ok(9, function() return J(select(2, pcall(function() local _, _, q = C_Item.GetItemInfo(12640); return q end)), select("#", C_Item.GetItemInfo(12640)) >= 14) end,
+        ERA, { recordings = "tests/fixtures/Level9RecNil" })
+    T.eq(d, "returned [4|true]")
+end)
+
+test("review: a frame with a function, a table or a region as parent does not raise, and SetParent moves the level and strata it follows", function()
+    local function f()
+        local tex = CreateFrame("Frame"):CreateTexture()
+        local a = CreateFrame("Frame", nil, function() end)
+        local b = CreateFrame("Frame", nil, {})
+        local c = CreateFrame("Frame", nil, tex)
+        local okAll = select(1, pcall(function() return a:GetFrameStrata(), b:GetFrameLevel(), c:GetFrameStrata(), c:GetFrameLevel() end))
+        local dialog = CreateFrame("Frame")
+        dialog:SetFrameStrata("DIALOG"); dialog:SetFrameLevel(7)
+        local moved = CreateFrame("Frame")
+        moved:SetParent(dialog)
+        return tostring(okAll), moved:GetFrameStrata(), moved:GetFrameLevel()
+    end
+    T.eq(ok(9, f, nil, REC), "returned [true, DIALOG, 8]")
+end)
+
+test("review: a tooltip made with a template keeps the level 9 tooltip model for the methods the template lists", function()
+    local function f()
+        C_Spell.GetSpellName = function() return "Fireball" end
+        local tip = CreateFrame("GameTooltip", "CTReviewTip", UIParent, "GameTooltipTemplate")
+        tip:SetOwner(UIParent, "ANCHOR_NONE")
+        tip:SetSpellByID(133)
+        return tip:NumLines() > 0, select(2, tip:GetSpell()) == 133
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, true]")
+end)
+
+-- fix/retest-last
+test("retest-last: SELECTED_CHAT_FRAME is the chat frame print writes to, so AddMessage works on it", function()
+    local function f()
+        SELECTED_CHAT_FRAME:AddMessage("hello")
+        return tostring(SELECTED_CHAT_FRAME == DEFAULT_CHAT_FRAME), type(SELECTED_CHAT_FRAME.AddMessage)
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, function]")
+end)
+
+test("retest-last: a button of the census has its Normal and Pushed textures, as its XML gives it; an addon's own button has none", function()
+    withRealData()
+    local function f()
+        local b = CharacterFrame.RightPaneToggleButton
+        local plain = CreateFrame("Button", nil, UIParent)
+        return type(b:GetNormalTexture()), type(b:GetPushedTexture()), tostring(plain:GetNormalTexture())
+    end
+    T.eq(ok(9, f, FOREVER), "returned [table, table, nil]")
+end)
+
+test("retest-last: a button made from a template has the texture parts the template's XML names", function()
+    withRealData()
+    local function f()
+        local c = CreateFrame("CheckButton", nil, UIParent, "UICheckButtonTemplate")
+        local plain = CreateFrame("CheckButton", nil, UIParent)
+        return type(c:GetCheckedTexture()), type(c:GetNormalTexture()), tostring(plain:GetCheckedTexture())
+    end
+    T.eq(ok(9, f, FOREVER), "returned [table, table, nil]")
+end)
+
+test("retest-last: the XML reader keeps a button part under its own tag without a parentKey only when asked", function()
+    local X = dofile("tests/fake_xml.lua")
+    local xml = [[<Ui><CheckButton name="B" virtual="true"><NormalTexture file="x"/><CheckedTexture parentKey="Tick" file="y"/></CheckButton></Ui>]]
+    local off = X.items(X.parse(xml), nil, true)[1].def.children
+    T.eq(#off, 1); T.eq(off[1].parentKey, "Tick")
+    local on = X.items(X.parse(xml), nil, true, true)[1].def.children
+    T.eq(#on, 2); T.eq(on[1].part, "Normal"); T.eq(on[1].parentKey, nil)
+end)
+
+test("retest-last: an object the addon dropped is finalized while the run's globals are still readable", function()
+    local seen
+    local function f()
+        local p = newproxy(true)
+        getmetatable(p).__gc = function() seen = type(InCombatLockdown) end
+        return "made"
+    end
+    ok(9, f, FOREVER)
+    collectgarbage(); collectgarbage()
+    T.eq(seen, "function")
+end)
+
+-- perf/surface-cache: the fake client's own proxies (tests/fake_secure.lua's restricted tables) are not the addon's finalizers, so a run whose
+-- addon makes none ends with no forced full collection; an addon's newproxy(true) still gets one (the test above).
+test("perf/surface-cache: a level 9 run whose addon makes no finalizer forces no full collection", function()
+    local collects, real = 0, collectgarbage
+    H.stub(_G, "collectgarbage", function(what, ...) if what == nil or what == "collect" then collects = collects + 1 end return real(what, ...) end)
+    ok(9, function() return "plain" end, FOREVER)
+    T.eq(collects, 0, "no collect for the fake client's proxies")
+    ok(9, function() local p = newproxy(true); getmetatable(p).__gc = function() end; return "made" end, FOREVER)
+    T.ok(collects > 0, "the addon's own finalizer still gets one")
+end)
+
+-- perf/surface-cache: the recordings over 5 MB (tools/recordings/<client>-items.json, -spellflags.json) are decoded on the first call that needs
+-- them, so a run with no item call opens no items file.
+test("perf/surface-cache: a level 9 run with no item call opens no items file, and an item call reads it", function()
+    withRealData()
+    local shared = package.loaded["checkthat.harvestCache"] -- this file's harness keeps its cache here
+    H.stub(package.loaded, "checkthat.harvestCache", {}) -- a run's harness starts with an empty one
+    local opened, realOpen = {}, io.open
+    H.stub(io, "open", function(p, ...)
+        if type(p) == "string" and p:find("%-items%.json$") then opened[#opened + 1] = p end
+        return realOpen(p, ...)
+    end)
+    local function decoded(name)
+        for k, v in pairs(package.loaded["checkthat.harvestCache"]) do if k:find(name, 1, true) and type(v) == "table" and k:find("^recorded%z") then return k end end
+    end
+    T.eq(ok(9, function() return "plain" end, ERA), "returned [plain]")
+    T.same(opened, {}, "no items file is opened")
+    T.eq(decoded("era-spellflags.json"), nil, "the spell flags are not decoded")
+    -- The calls come from the addon's own code, which runs with io hidden: the first read still opens the files.
+    local dir = tmpTree({ ["Lazy/Lazy.toc"] = "## Interface: 11507\nLazy.lua\n",
+        ["Lazy/Lazy.lua"] = "LazyPassive = tostring(IsPassiveSpell(1)); LazyClass = select(2, GetItemInfoInstant(10006))" })
+    T.eq(ok(9, function() return LazyClass, type(LazyPassive) end, dir .. "/Lazy/Lazy.toc"), "returned [Armor, string]", "the recorded instant row")
+    T.ok(#opened > 0, "the item call read the items file")
+    T.ok(decoded("era-spellflags.json"), "a spell flag call decodes them")
+    -- The first read can come while an addon runs, and a strict client hides io from it: the decode does not read the global io.
+    local saved = {}
+    for k, v in pairs(shared) do saved[k] = v; shared[k] = nil end
+    T.finally(function() for k in pairs(shared) do shared[k] = nil end; for k, v in pairs(saved) do shared[k] = v end end)
+    local harvest, recorded = H.harvestData("era"), H.recordedData("era")
+    local host = rawget(_G, "io")
+    rawset(_G, "io", nil)
+    local readOk, items, flags = pcall(function() return harvest.items, recorded.spellflags end)
+    rawset(_G, "io", host)
+    T.ok(readOk, tostring(items))
+    T.ok(next(items) and next(flags), "both read with io hidden")
+end)
+
+-- perf/surface-cache: the client surface (tools/clients/<client>.json and the files beside it) is decoded once per process; each run gets its own
+-- copy, so what one run writes into its surface does not reach the next.
+test("perf/surface-cache: two runs share one surface decode and a run's change to its surface stays in that run", function()
+    local cache = H.surfaceCache()
+    H.stub(cache, "entries", {})
+    local before = cache.decodes
+    local seen = {}
+    local function run(mutate)
+        Runner.run({ toc = FOREVER, level = 9, steps = { { hook = "t" } } }, { hooks = { t = function() return 1 end }, prepare = function(_, st)
+            seen[#seen + 1] = { leaked = st.surface.functions.LeakedByRunOne, frames = st.surface.game.frames.LeakedFrame }
+            if mutate then st.surface.functions.LeakedByRunOne = true; st.surface.game.frames.LeakedFrame = { kind = "Frame" } end
+        end })
+    end
+    run(true); run(false)
+    T.eq(cache.decodes - before, 1, "one decode for two runs")
+    T.eq(#seen, 2)
+    T.eq(seen[2].leaked, nil, "a function the first run added is not in the second run's surface")
+    T.eq(seen[2].frames, nil, "nor a nested frame entry")
+    local a, b = H.clientSurface("forever", "."), H.clientSurface("forever", ".")
+    T.ok(a ~= b and a.functions ~= b.functions, "each call gets its own copy")
+    T.eq(a.widgetsByLower.frame, a.widgets.Frame, "a copy keeps the tables the surface shares")
+end)
+
+-- fix/binding-state: ONE binding state answers the whole family; the tester's measured ACTIONBUTTON1 never answers the idle character.
+test("level 9 binding state: one state answers GetBindingFromClick, GetBindingKey, GetBindingAction, GetBindingByKey, GetBinding and the Set calls", function()
+    local script = function(ctx)
+        local idle = J(GetBindingFromClick("LeftButton"), GetBindingAction("1"), GetBindingKey("ACTIONBUTTON1"), C_KeyBindings.GetBindingByKey("ACTIONBUTTON1"), GetNumBindings())
+        ctx.character({ bindings = { list = { { command = "ACTIONBUTTON1", category = "ACTIONBAR", key1 = "1" } } } })
+        local defined = J(GetBindingAction("1"), GetBindingKey("ACTIONBUTTON1"), C_KeyBindings.GetBindingByKey("ACTIONBUTTON1"), GetBinding(1))
+        SetBinding("shift-button1", "ACTIONBUTTON1")
+        ctx.modifier("shift", true)
+        local click = J(GetBindingFromClick("LeftButton"), GetBindingFromClick("RightButton"))
+        ctx.modifier("shift", false)
+        local noMod = GetBindingFromClick("LeftButton")
+        SetBinding("1") -- clears the defined key
+        SetBindingClick("F5", "MyButton", "RightButton")
+        SetOverrideBinding("owner", false, "F6", "ACTIONBUTTON2")
+        local after = J(GetBindingAction("1"), GetBindingAction("F5"), GetBindingAction("F6"), GetBindingAction("F6", true), GetBindingKey("ACTIONBUTTON1"), GetBinding(1))
+        SaveBindings(2); SetBinding("F5"); local cleared = GetBindingAction("F5"); LoadBindings(2)
+        return table.concat({ idle, defined, click, noMod, after, J(cleared, GetBindingAction("F5"), GetCurrentBindingSet()) }, "#")
+    end
+    T.eq(ok(9, script, ERA), "returned [||nil||0#ACTIONBUTTON1|1|1|ACTIONBUTTON1|ACTIONBAR|1|nil#ACTIONBUTTON1|##|CLICK MyButton:RightButton||ACTIONBUTTON2|SHIFT-BUTTON1|ACTIONBUTTON1|ACTIONBAR|SHIFT-BUTTON1|nil#|CLICK MyButton:RightButton|2]")
+end)
+
+W.finish()
