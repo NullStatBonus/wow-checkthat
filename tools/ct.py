@@ -1081,7 +1081,7 @@ SAME_COLLECT = 60  # seconds of slack: one collect writes its copies within this
 
 def sv_copy_parts(name):
     """(prefix up to and including Account__<name>, the folders after it, the file name) of a collected copy such as
-    _forever___WTF__Account__A__91__Etock-Redmoor__SavedVariables__ClosestVendor.<hash>.lua, or None when the name has no account."""
+    _forever___WTF__Account__A__91__Testchar3-Realm__SavedVariables__ClosestVendor.<hash>.lua, or None when the name has no account."""
     m = SV_COPY.match(name)
     parts = m.group(1).split("__") if m else []
     if "Account" not in parts:

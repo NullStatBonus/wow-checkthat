@@ -2533,7 +2533,7 @@ class RunReplay(unittest.TestCase):
     def keepthat(*lines):
         return 'KeepThatDB = { ["global"] = { ["log"] = { %s } } }\n' % ", ".join('"%s"' % l for l in lines)
 
-    def store(self, rid="R-1", rev=2, character="Etock-Redmoor", client="forever-camelot"):
+    def store(self, rid="R-1", rev=2, character="Testchar3-Realm", client="forever-camelot"):
         for n in range(1, rev + 1):
             ct.write_revision(self.dest, {"runId": rid, "addon": "KeepThat", "planTitle": "Replay", "revision": n, "client": client, "build": "1",
                                           "character": character, "order": ["r.1"], "steps": {"r.1": {"verdict": "fail", "attempts": []}}})
@@ -2545,9 +2545,9 @@ class RunReplay(unittest.TestCase):
         a = self.copy(self.ACC + "/SavedVariables/CheckThat", self.checkthat("R-1", 1), 0)
         b = self.copy(self.ACC + "/SavedVariables/CheckThat", self.checkthat("R-1", 2), 100)
         c = self.copy(self.ACC + "/SavedVariables/CheckThat", self.checkthat("R-1", 3), 200)
-        mine = [self.copy(self.ACC + "/91/Etock-Redmoor/SavedVariables/KeepThat", self.keepthat("[kt] old"), 0),
-                self.copy(self.ACC + "/91/Etock-Redmoor/SavedVariables/KeepThat", self.keepthat("[kt] second thing done"), 101),
-                self.copy(self.ACC + "/91/Etock-Redmoor/SavedVariables/KeepThat", self.keepthat("[kt] later"), 200)]
+        mine = [self.copy(self.ACC + "/91/Testchar3-Realm/SavedVariables/KeepThat", self.keepthat("[kt] old"), 0),
+                self.copy(self.ACC + "/91/Testchar3-Realm/SavedVariables/KeepThat", self.keepthat("[kt] second thing done"), 101),
+                self.copy(self.ACC + "/91/Testchar3-Realm/SavedVariables/KeepThat", self.keepthat("[kt] later"), 200)]
         other = self.copy(self.ACC + "/91/Banksy-Redmoor/SavedVariables/KeepThat", self.keepthat("[kt] other character"), 101)
         acct = self.copy(self.ACC + "/SavedVariables/DontDoThat", 'DontDoThatDB = {}\n', -5000)
         era = self.copy("_classic_era_/WTF/Account/ACC/SavedVariables/DontDoThat", 'DontDoThatDB = {}\n', 100)
@@ -2571,22 +2571,22 @@ class RunReplay(unittest.TestCase):
     def test_a_file_first_collected_after_the_run_is_used_with_a_warning(self):
         self.store()
         self.copy(self.ACC + "/SavedVariables/CheckThat", self.checkthat("R-1", 2), 0)
-        late = self.copy(self.ACC + "/91/Etock-Redmoor/SavedVariables/KeepThat", self.keepthat("x"), 4000)
+        late = self.copy(self.ACC + "/91/Testchar3-Realm/SavedVariables/KeepThat", self.keepthat("x"), 4000)
         files, notes = ct.run_sv_files(self.dest, "R-1")
         self.assertIn(late, self.names(files))
         self.assertEqual(len(notes), 1); self.assertIn("first collected 1h after the CheckThat copy", notes[0])
 
     def test_character_folders_of_both_clients(self):
         m = ct.character_folder_matches
-        self.assertTrue(m(["91", "Etock-Redmoor"], "Etock-Redmoor"))
-        self.assertTrue(m(["Bloodsail Buccaneers", "Buradrae"], "Buradrae-BloodsailBuccaneers"))
-        self.assertFalse(m(["Bloodsail Buccaneers", "Buradrae"], "Buradrae-Firemaw"))
-        self.assertTrue(m(["91", "Etock-Redmoor"], "Etock-?"), "a realm of ? matches on the name")
-        self.assertTrue(m(["Firemaw", "Etock"], "Etock-?"))
-        self.assertFalse(m(["91", "Banksy-Redmoor"], "Etock-Redmoor"))
-        self.assertFalse(m([], "Etock-Redmoor"))
-        self.assertEqual(ct.sv_copy_parts("_classic_era___WTF__Account__ACC__Bloodsail Buccaneers__Buradrae__SavedVariables__KeepThat.0123456789.lua"),
-                         ("_classic_era___WTF__Account__ACC", ["Bloodsail Buccaneers", "Buradrae"], "KeepThat"))
+        self.assertTrue(m(["91", "Testchar3-Realm"], "Testchar3-Realm"))
+        self.assertTrue(m(["Test Realm", "Testchar2"], "Testchar2-TestRealm"))
+        self.assertFalse(m(["Test Realm", "Testchar2"], "Testchar2-Firemaw"))
+        self.assertTrue(m(["91", "Testchar3-Realm"], "Testchar3-?"), "a realm of ? matches on the name")
+        self.assertTrue(m(["Firemaw", "Testchar3"], "Testchar3-?"))
+        self.assertFalse(m(["91", "Banksy-Redmoor"], "Testchar3-Realm"))
+        self.assertFalse(m([], "Testchar3-Realm"))
+        self.assertEqual(ct.sv_copy_parts("_classic_era___WTF__Account__ACC__Test Realm__Testchar2__SavedVariables__KeepThat.0123456789.lua"),
+                         ("_classic_era___WTF__Account__ACC", ["Test Realm", "Testchar2"], "KeepThat"))
         self.assertIsNone(ct.sv_copy_parts("notes.txt"))
 
     def test_unknown_run_or_one_no_copy_holds_is_an_error(self):
@@ -5285,10 +5285,10 @@ class HarvestV17(unittest.TestCase):
     SV = '''CTProbeDB = {
 ["harvest"] = {
 ["build"] = { "1.60.1", "71139", "Dec 1 2026", 16001 },
-["atlases"] = { ["good-atlas"] = { ["width"] = 32, ["height"] = 16, ["rawSize"] = { ["x"] = 64, ["y"] = 32 }, ["tilesVertically"] = true, ["file"] = 12345, ["filename"] = "Interface\\\\Foo\\\\Bar", ["owner"] = "Thrall" },
+["atlases"] = { ["good-atlas"] = { ["width"] = 32, ["height"] = 16, ["rawSize"] = { ["x"] = 64, ["y"] = 32 }, ["tilesVertically"] = true, ["file"] = 12345, ["filename"] = "Interface\\\\Foo\\\\Bar", ["owner"] = "Testowner" },
   ["bad name with spaces"] = { ["width"] = 1 }, ["path-atlas"] = { ["width"] = 2, ["file"] = "C:\\\\Users\\\\me\\\\x.blp" } },
 ["spellflags"] = { [133] = { ["passive"] = false, ["harmful"] = true, ["subtext"] = "Rank 1", ["baseCooldown"] = 0, ["castCountType"] = "number",
-  ["powerCost"] = { { ["type"] = 0, ["cost"] = 30, ["name"] = "Mana" } }, ["owner"] = "Thrall" } },
+  ["powerCost"] = { { ["type"] = 0, ["cost"] = 30, ["name"] = "Mana" } }, ["owner"] = "Testowner" } },
 ["schoolStrings"] = { [4] = "Fire" },
 ["traits"] = { ["tabs"] = { { ["name"] = "Arms", ["points"] = 31, ["talents"] = { { ["name"] = "T1", ["tier"] = 1, ["column"] = 2, ["maxRank"] = 5, ["rank"] = 3 } } } },
   ["specs"] = { [71] = { ["name"] = "Arms", ["nodes"] = { [10] = { ["maxRanks"] = 3, ["currentRank"] = 2, ["entryIDs"] = { 20 } } }, ["loadout"] = "Mine" } } },

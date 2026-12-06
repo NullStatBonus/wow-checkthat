@@ -1327,7 +1327,7 @@ test("v17: /ctp harvest atlases records the answer for each name in the companio
     local st = probe({ client = "forever", widgets = true, ns = ns })
     _G.C_Texture = { GetAtlasInfo = function(name)
         if name == "good-atlas" then return { width = 32, height = 16, rawSize = { x = 64, y = 32 }, leftTexCoord = 0, rightTexCoord = 0.5, topTexCoord = 0.25, bottomTexCoord = 1,
-            tilesHorizontally = false, tilesVertically = true, file = 12345, filename = "Interface\\Foo\\Bar", ownerName = "Thrall" } end
+            tilesHorizontally = false, tilesVertically = true, file = 12345, filename = "Interface\\Foo\\Bar", ownerName = "Testowner" } end
         if name == "tiled-atlas" then return { width = 8, height = 8, file = "C:\\Users\\someone\\x.blp", filename = "secret path" } end
     end }
     SlashCmdList.CTPROBE("harvest atlases")
