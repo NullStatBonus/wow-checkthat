@@ -3187,7 +3187,7 @@ end)
 test("level 9 widget state: the cursor is over the frame a test moved it to; IsMouseOver reads the rectangle and its offsets", function()
     T.eq(ok(9, function(ctx)
         local H = { moveCursor = ctx.moveCursor }
-        local f = CreateFrame("Frame", nil, UIParent)
+        local f = CreateFrame("Button", nil, UIParent) -- a plain Frame takes no mouse focus
         f:SetSize(100, 100); f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
         local out = { tostring(f:IsMouseOver()), tostring(f:IsMouseMotionFocus()), #GetMouseFoci() }
         H.moveCursor(f)
@@ -3234,6 +3234,26 @@ test("level 9 widget state: content height follows the text, and a model keeps w
         return none .. "," .. h:GetContentHeight() .. "," .. table.concat(out, ",")
     end, FOREVER), "returned [0,24,nil,nil,5,nil,123,nil,nil]")
 end)
+test("level 9 widget state: ctx.moveCursor and ctx.character input drive one cursor and one mouse focus rule", function()
+    T.eq(ok(9, function(ctx)
+        local lo = CreateFrame("Button", nil, UIParent); lo:SetSize(100, 100); lo:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+        local hi = CreateFrame("Button", nil, UIParent); hi:SetSize(40, 40); hi:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 10, 10)
+        hi:SetFrameLevel(lo:GetFrameLevel() + 5)
+        ctx.character({ input = { buttons = { "LeftButton" }, pointer = { 20, 20 } } })
+        local a = { tostring(hi:IsMouseOver()), tostring(GetMouseFoci()[1] == hi), tostring(hi:IsMouseMotionFocus()) }
+        ctx.moveCursor(lo) -- the center of lo (50, 50) is under hi too: the topmost frame takes the focus, not the frame moved to
+        local x, y = GetCursorPosition()
+        local b = { x .. "-" .. y, tostring(GetMouseFoci()[1] == hi), tostring(lo:IsMouseOver()), tostring(lo:IsMouseMotionFocus()) }
+        ctx.moveCursor(nil, 80, 80)
+        local c = { tostring(GetMouseFoci()[1] == lo), tostring(IsMouseButtonDown("LeftButton")) }
+        ctx.character({ input = { pointer = { 20, 20 } } })
+        local d = { tostring(GetMouseFoci()[1] == hi), tostring(hi:IsMouseOver()) }
+        ctx.moveCursor()
+        local e = { tostring(#GetMouseFoci()), GetCursorPosition() }
+        return table.concat(a, ",") .. "#" .. table.concat(b, ",") .. "#" .. table.concat(c, ",") .. "#" .. table.concat(d, ",") .. "#" .. table.concat(e, ",")
+    end, FOREVER), "returned [true,true,true#50-50,true,true,false#true,true#true,true#0,960,540]")
+end)
+
 test("level 8: ctx.moveCursor needs level 9", function()
     local _, s = at(8, function(ctx) return ctx.moveCursor() end, FOREVER)
     T.ok(not s.ok and tostring(s.detail):find("needs offline level 9", 1, true), tostring(s.detail))

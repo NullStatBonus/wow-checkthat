@@ -3382,10 +3382,12 @@ function H.level8(st, env)
             end
         end
         st.frames.widgets9 = env.widgets9
-        -- the cursor and the frame under it (H.moveCursor)
-        if type(rawget(_G, "GetCursorPosition")) == "function" then _G.GetCursorPosition = function() local x, y = H.state9.cursor(); return x, y end end
-        if type(rawget(_G, "GetMouseFoci")) == "function" then _G.GetMouseFoci = function() local _, _, f = H.state9.cursor(); return { f } end end
-        if type(rawget(_G, "GetMouseFocus")) == "function" then _G.GetMouseFocus = function() local _, _, f = H.state9.cursor(); return f end end
+        -- one cursor and one mouse focus (H.moveCursor, ctx.character input): tests/fake_widgetstate.lua; what the character state or the
+        -- defaults answer without a cursor moved stays the answer
+        H.state9.setFrames(st.frames)
+        local prevPos, prevFocus = rawget(_G, "GetCursorPosition"), rawget(_G, "GetMouseFocus")
+        if type(prevPos) == "function" then _G.GetCursorPosition = function() local x, y = H.state9.cursorPixels(); if x then return x, y end; return prevPos() end end
+        if type(prevFocus) == "function" then _G.GetMouseFocus = function() local f = H.state9.mouseFoci()[1]; if f then return f end; return prevFocus() end end
         if env.after9 then env.after9() end
         if env.templates9 and st.frames.templates8 then st.frames.templates8 = setmetatable(env.templates9, { __index = st.frames.templates8 }) end
     end
