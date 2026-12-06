@@ -4606,6 +4606,76 @@ test("retest-last: an object the addon dropped is finalized while the run's glob
     T.eq(seen, "function")
 end)
 
+-- perf/surface-cache: the fake client's own proxies (tests/fake_secure.lua's restricted tables) are not the addon's finalizers, so a run whose
+-- addon makes none ends with no forced full collection; an addon's newproxy(true) still gets one (the test above).
+test("perf/surface-cache: a level 9 run whose addon makes no finalizer forces no full collection", function()
+    local collects, real = 0, collectgarbage
+    H.stub(_G, "collectgarbage", function(what, ...) if what == nil or what == "collect" then collects = collects + 1 end return real(what, ...) end)
+    ok(9, function() return "plain" end, FOREVER)
+    T.eq(collects, 0, "no collect for the fake client's proxies")
+    ok(9, function() local p = newproxy(true); getmetatable(p).__gc = function() end; return "made" end, FOREVER)
+    T.ok(collects > 0, "the addon's own finalizer still gets one")
+end)
+
+-- perf/surface-cache: the recordings over 5 MB (tools/recordings/<client>-items.json, -spellflags.json) are decoded on the first call that needs
+-- them, so a run with no item call opens no items file.
+test("perf/surface-cache: a level 9 run with no item call opens no items file, and an item call reads it", function()
+    withRealData()
+    local shared = package.loaded["checkthat.harvestCache"] -- this file's harness keeps its cache here
+    H.stub(package.loaded, "checkthat.harvestCache", {}) -- a run's harness starts with an empty one
+    local opened, realOpen = {}, io.open
+    H.stub(io, "open", function(p, ...)
+        if type(p) == "string" and p:find("%-items%.json$") then opened[#opened + 1] = p end
+        return realOpen(p, ...)
+    end)
+    local function decoded(name)
+        for k, v in pairs(package.loaded["checkthat.harvestCache"]) do if k:find(name, 1, true) and type(v) == "table" and k:find("^recorded%z") then return k end end
+    end
+    T.eq(ok(9, function() return "plain" end, ERA), "returned [plain]")
+    T.same(opened, {}, "no items file is opened")
+    T.eq(decoded("era-spellflags.json"), nil, "the spell flags are not decoded")
+    -- The calls come from the addon's own code, which runs with io hidden: the first read still opens the files.
+    local dir = tmpTree({ ["Lazy/Lazy.toc"] = "## Interface: 11507\nLazy.lua\n",
+        ["Lazy/Lazy.lua"] = "LazyPassive = tostring(IsPassiveSpell(1)); LazyClass = select(2, GetItemInfoInstant(10006))" })
+    T.eq(ok(9, function() return LazyClass, type(LazyPassive) end, dir .. "/Lazy/Lazy.toc"), "returned [Armor, string]", "the recorded instant row")
+    T.ok(#opened > 0, "the item call read the items file")
+    T.ok(decoded("era-spellflags.json"), "a spell flag call decodes them")
+    -- The first read can come while an addon runs, and a strict client hides io from it: the decode does not read the global io.
+    local saved = {}
+    for k, v in pairs(shared) do saved[k] = v; shared[k] = nil end
+    T.finally(function() for k in pairs(shared) do shared[k] = nil end; for k, v in pairs(saved) do shared[k] = v end end)
+    local harvest, recorded = H.harvestData("era"), H.recordedData("era")
+    local host = rawget(_G, "io")
+    rawset(_G, "io", nil)
+    local readOk, items, flags = pcall(function() return harvest.items, recorded.spellflags end)
+    rawset(_G, "io", host)
+    T.ok(readOk, tostring(items))
+    T.ok(next(items) and next(flags), "both read with io hidden")
+end)
+
+-- perf/surface-cache: the client surface (tools/clients/<client>.json and the files beside it) is decoded once per process; each run gets its own
+-- copy, so what one run writes into its surface does not reach the next.
+test("perf/surface-cache: two runs share one surface decode and a run's change to its surface stays in that run", function()
+    local cache = H.surfaceCache()
+    H.stub(cache, "entries", {})
+    local before = cache.decodes
+    local seen = {}
+    local function run(mutate)
+        Runner.run({ toc = FOREVER, level = 9, steps = { { hook = "t" } } }, { hooks = { t = function() return 1 end }, prepare = function(_, st)
+            seen[#seen + 1] = { leaked = st.surface.functions.LeakedByRunOne, frames = st.surface.game.frames.LeakedFrame }
+            if mutate then st.surface.functions.LeakedByRunOne = true; st.surface.game.frames.LeakedFrame = { kind = "Frame" } end
+        end })
+    end
+    run(true); run(false)
+    T.eq(cache.decodes - before, 1, "one decode for two runs")
+    T.eq(#seen, 2)
+    T.eq(seen[2].leaked, nil, "a function the first run added is not in the second run's surface")
+    T.eq(seen[2].frames, nil, "nor a nested frame entry")
+    local a, b = H.clientSurface("forever", "."), H.clientSurface("forever", ".")
+    T.ok(a ~= b and a.functions ~= b.functions, "each call gets its own copy")
+    T.eq(a.widgetsByLower.frame, a.widgets.Frame, "a copy keeps the tables the surface shares")
+end)
+
 -- fix/binding-state: ONE binding state answers the whole family; the tester's measured ACTIONBUTTON1 never answers the idle character.
 test("level 9 binding state: one state answers GetBindingFromClick, GetBindingKey, GetBindingAction, GetBindingByKey, GetBinding and the Set calls", function()
     local script = function(ctx)

@@ -8,6 +8,7 @@
 -- GetWidth, GetHeight, IsProtected). Not modeled: the restricted environment's other functions, the drag handlers' cursor
 -- pickup, taint, and the secure state driver's own snippets. Returns install(st, H).
 return function(st, H)
+    local newproxy = H.hostNewproxy or newproxy -- the fake client's proxies are not the addon's finalizers (tools/entry_runner.lua counts those)
     -- The Lua 5.1 scanner (tools/lua51_check.lua), loaded now while the runner still shows its globals; nil when the file is not there.
 local lua51Scan
 do

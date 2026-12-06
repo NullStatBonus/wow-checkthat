@@ -199,6 +199,13 @@ end
 -- The host's loadfile and dofile, taken when this file loads: a fake client built outside Runner.run (H.stubClient with no restore)
 -- strips them from _G, and a run (which loads the harness again) must still start. Run puts them back first.
 local hostLoadfile, hostDofile = loadfile, dofile
+-- The harness compiles once per runner (perf/surface-cache); each run still runs it anew, so each run gets its own fake client.
+local harnessChunks = {}
+local function harnessChunk(path)
+    local chunk = harnessChunks[path]
+    if not chunk then chunk = assert(hostLoadfile(path)); harnessChunks[path] = chunk end
+    return chunk
+end
 local function restoreHostLoaders()
     if rawget(_G, "loadfile") == nil then rawset(_G, "loadfile", hostLoadfile) end
     if rawget(_G, "dofile") == nil then rawset(_G, "dofile", hostDofile) end
@@ -286,7 +293,7 @@ function Runner.run(spec, opts)
     local root = opts.root or "."
     local jns = {}
     assert(hostLoadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
-    local _, _, _, _, H = hostDofile(root .. "/tests/harness.lua")()
+    local _, _, _, _, H = harnessChunk(root .. "/tests/harness.lua")()()
     local Lua51 = hostDofile(root .. "/tools/lua51_check.lua")
     local tocPath = pathJoin(root, spec.toc)
     -- The TOC's interface: its first number, or the one ct test names for the client it runs (opts, never a plan's key).
