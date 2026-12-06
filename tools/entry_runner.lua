@@ -447,6 +447,15 @@ function Runner.run(spec, opts)
             if not ok then error(tostring(err), 0) end
         end
     end
+    -- Level 9 (feat/bar-capi): ctx.state keeps the other C_* state (st.capi: game rules, mounts, equipment sets, gossip, ...). Replayed like the character.
+    local capiSpecs = {}
+    local function replayCapi(st)
+        if not (l9 and st.capi) then return end
+        for _, c in ipairs(capiSpecs) do
+            local ok, err = pcall(st.capi.set, c)
+            if not ok then error(tostring(err), 0) end
+        end
+    end
     local groupItems -- level 7: the uncached item ids of the group (a set); data that came in stays across a reload
 
     local restoreGlobals = H.snapshot()
@@ -678,6 +687,7 @@ function Runner.run(spec, opts)
         local st = client()
         cur = { st = st, entries = {}, counts = counts, saved = {}, boxes = {}, mocks = mocks, facts = {}, runErrs = {} }
         replayCharacter(st)
+        replayCapi(st)
         plainCreate = _G.CreateFrame
         -- What the shared fake client lacked: a record of the events a frame registered.
         local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
@@ -983,6 +993,23 @@ function Runner.run(spec, opts)
                 local ok, evs = pcall(cur.st.character.set, c)
                 if not ok then error(tostring(evs), 2) end
                 characterSpecs[#characterSpecs + 1] = c
+                for _, x in ipairs(evs) do
+                    if not events or events[x[1]] then
+                        local n, ferr = asAddon(fire, x[1], unpack(x, 2, x.n))
+                        if not n then error(("%s handler threw %s"):format(x[1], tostring(ferr)), 2) end
+                    end
+                end
+            end,
+            -- Level 9: fills the state of the other C_* functions (tests/fake_capi.lua, tests/fake_capi_state.lua). Each area the table
+            -- names replaces that area (false clears it) and fires its events at the addon's frames, as ctx.character does. No value returns
+            -- the live state. It stays across ctx.reload.
+            state = function(c)
+                if not l9 then error("ctx.state needs offline level 9", 2) end
+                if c == nil then return cur.st.capi.get() end
+                if type(c) ~= "table" then error("ctx.state: the state is a table such as { warMode = true, mounts = { ... } }", 2) end
+                local ok, evs = pcall(cur.st.capi.set, c)
+                if not ok then error(tostring(evs), 2) end
+                capiSpecs[#capiSpecs + 1] = c
                 for _, x in ipairs(evs) do
                     if not events or events[x[1]] then
                         local n, ferr = asAddon(fire, x[1], unpack(x, 2, x.n))

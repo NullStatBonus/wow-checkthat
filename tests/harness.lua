@@ -3289,7 +3289,7 @@ function H.level8(st, env)
     env.nothingNames = {}
     local files = { "fake_blizzard.lua", "fake_defaults.lua", "fake_encoding.lua" }
     if env.level9 then files[#files + 1] = "fake_character.lua" end -- level 9: the character state model (answers FROM st.character)
-    if env.level9 then files[#files + 1] = "fake_capi.lua" end -- level 9: the item database, event list, game rules, registries (feat/bar-capi)
+    if env.level9 then files[#files + 1] = "fake_capi.lua"; files[#files + 1] = "fake_capi_state.lua" end -- level 9: the item database, event list, game rules, registries (feat/bar-capi)
     for _, file in ipairs(files) do
         local chunk = loadfile(here .. "/" .. file)
         if chunk then
@@ -3299,7 +3299,7 @@ function H.level8(st, env)
             for path in pairs(defs) do names[#names + 1] = path end
             table.sort(names) -- a table before its members
             for _, path in ipairs(names) do
-                put(path, defs[path], file == "fake_capi.lua" and env.capiSources and env.capiSources[path]
+                put(path, defs[path], (file == "fake_capi.lua" or file == "fake_capi_state.lua") and env.capiSources and env.capiSources[path]
                     or file == "fake_character.lua" and "character-state"
                     or (file == "fake_defaults.lua" and env.behaviorNames and env.behaviorNames[path]) and "fake_defaults.lua (behavior)"
                     or (file == "fake_defaults.lua" and env.harvestNames and env.harvestNames[path]) and "harvest"
