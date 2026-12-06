@@ -695,8 +695,8 @@ end)
 test("level 9: unit queries answer for the player and for a unit that is not there (docobj)", function()
     local function f()
         return UnitHealthPercent("player"), UnitHealthPercent("target"), UnitPowerPercent("player"), UnitReaction("player", "player"),
-            UnitReaction("target", "player") == nil, UnitThreatSituation("player") == nil, UnitCastingDuration("player") == nil,
-            UnitChannelDuration("player") == nil, GetRaidTargetIndex("player") == nil, UnitTokenFromGUID(UnitGUID("player")),
+            UnitReaction("target", "player") == nil, UnitThreatSituation("player") == nil, UnitCastingDuration("player"):IsZero(),
+            UnitChannelDuration("player"):IsZero(), GetRaidTargetIndex("player") == nil, UnitTokenFromGUID(UnitGUID("player")),
             UnitTokenFromGUID("Creature-0") == nil, GetPlayerFacing(), GetXPExhaustion() == nil
     end
     T.eq(ok(9, f, FOREVER), "returned [100, 0, 100, 5, true, true, true, true, true, player, true, 0, true]")
@@ -1852,8 +1852,8 @@ test("level 9: fake_defaults answers of nothing and of an empty list are in the 
         for _, e in ipairs(r.emptyCalls or {}) do if e.name == name then found = e end end
         T.ok(found and found.defaulted, name)
     end
-    reported("C_TooltipInfo.GetUnit", function() return C_TooltipInfo.GetUnit("player") end, "^returned %[%]$")
-    reported("C_NamePlate.GetNamePlates", function() return C_NamePlate.GetNamePlates() end, "^returned %[table")
+    reported("C_AzeriteItem.FindActiveAzeriteItem", function() return C_AzeriteItem.FindActiveAzeriteItem() end, "^returned %[%]$")
+    reported("C_TaxiMap.GetAllTaxiNodes", function() return C_TaxiMap.GetAllTaxiNodes() end, "^returned %[table")
 end)
 
 test("level 9: H.level8 sources a fake_defaults nothing answer as '(nothing)' and a real answer plainly", function()
@@ -1863,8 +1863,8 @@ test("level 9: H.level8 sources a fake_defaults nothing answer as '(nothing)' an
     local restore = H.snapshot() -- a client made by hand hides globals the next test needs (feat/l9-charstate: a test follows it now)
     local st = H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
         clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
-    T.eq(st.installedFrom["C_TooltipInfo.GetUnit"], "fake_defaults.lua (nothing)")
-    T.eq(st.installedFrom["C_NamePlate.GetNamePlates"], "fake_defaults.lua (nothing)")
+    T.eq(st.installedFrom["C_AzeriteItem.FindActiveAzeriteItem"], "fake_defaults.lua (nothing)")
+    T.eq(st.installedFrom["C_TaxiMap.GetAllTaxiNodes"], "fake_defaults.lua (nothing)")
     T.eq(st.installedFrom["GetNumDisplayChannels"], "fake_defaults.lua")
     restore()
 end)
@@ -3202,5 +3202,160 @@ test("level 9 bar-api: abandoning a quest, weapon enchants, inspect range and th
     end, ERA), "returned [1|B#true|600000|0|1|false|0|0|0|false|0|0|0#false|0|0|0|false|0|0|0|false|0|0|0#true|false|false|false#true]")
 end)
 -- === end of feat/bar-api ===
+
+-- === feat/bar-defaults2: casts, nameplates, gossip, the encounter timeline, friends, the group finder, challenge mode, secrets and traits ===
+-- Each area is empty at first and a test fills it with ctx.character; the answers follow the documented shapes.
+do
+    local function J(...) local o = {}; for i = 1, select("#", ...) do o[i] = tostring((select(i, ...))) end; return table.concat(o, "|") end
+    local function watch(...)
+        local got = {}
+        local f = CreateFrame("Frame")
+        for _, ev in ipairs({ ... }) do f:RegisterEvent(ev) end
+        f:SetScript("OnEvent", function(_, ev, ...) got[#got + 1] = J(ev, ...) end)
+        return got
+    end
+    local function nz(...) return tostring((...)) end
+    local function r1(x) return ("%.1f"):format(x) end
+
+    test("level 9 bar2: a unit's cast answers the cast and channel info and the duration objects, and nothing without a cast", function()
+        T.eq(ok(9, function(ctx)
+            local idle = J(nz(UnitCastingInfo("target")), nz(UnitChannelInfo("player")), UnitCastingDuration("player"):IsZero(), UnitChannelDuration("player"):GetTotalDuration())
+            ctx.character({ target = { name = "Boar", cast = { name = "Fireball", spellID = 133, duration = 2.5, elapsed = 0.5, notInterruptible = true } },
+                player = { cast = { name = "Fire Breath", spellID = 357208, channel = true, duration = 3, stages = { 1, 1, 1 }, hold = 1 } } })
+            local name, text, _, startMs, endMs, trade, castID, noInt, spellID = UnitCastingInfo("target")
+            local d = UnitCastingDuration("target")
+            local cname, _, _, _, _, _, cNoInt, cSpell, empowered, nStages = UnitChannelInfo("player")
+            local p, ph = UnitEmpoweredStagePercentages("player"), UnitEmpoweredStagePercentages("player", true)
+            return idle .. "#" .. J(name, text, endMs - startMs, trade, noInt, spellID, nz(UnitChannelInfo("target")), nz(UnitCastingInfo("player"))) .. "#" ..
+                J(d:GetTotalDuration(), r1(d:GetRemainingDuration()), cname, cNoInt, cSpell, empowered, nStages, UnitChannelDuration("player"):GetTotalDuration(),
+                UnitEmpoweredChannelDuration("player"):GetTotalDuration(), UnitEmpoweredChannelDuration("player", true):GetTotalDuration(), #p, r1(p[1] * 3), p[3],
+                r1(ph[1] * 4), ph[3], J(unpack(UnitEmpoweredStageDurations("player"))))
+        end, FOREVER), "returned [nil|nil|true|0#Fireball|Fireball|2500|false|true|133|nil|nil#2.5|2.0|Fire Breath|false|357208|true|3|3|3|4|3|1.0|1|1.0|0.75|1|1|1]")
+    end)
+
+    test("level 9 bar2: a bad cast raises with its shape", function()
+        local _, s = at(9, function(ctx) ctx.character({ target = { name = "Boar", cast = { name = "Fireball" } } }) end, ERA)
+        T.eq(s.ok, false)
+        T.ok(nz(s.detail):find("a cast is { name", 1, true), nz(s.detail))
+    end)
+
+    test("level 9 bar2: a nameplate per listed unit, the added and removed events, and the plate of a unit by token", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED")
+            local idle = J(#C_NamePlate.GetNamePlates(), nz(C_NamePlate.GetNamePlateForUnit("nameplate1")))
+            ctx.character({ nameplates = { { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" }, { name = "Wolf" } },
+                target = { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" } })
+            local plates = C_NamePlate.GetNamePlates()
+            local viaTarget = C_NamePlate.GetNamePlateForUnit("target")
+            local a = J(#plates, plates[2].namePlateUnitToken, plates[2].UnitFrame.unit, UnitName("nameplate2"), viaTarget == plates[1], nz(C_NamePlate.GetNamePlateForUnit("focus")))
+            C_NamePlate.SetNamePlateSize(120, 50)
+            local size = J(C_NamePlate.GetNamePlateSize())
+            ctx.character({ nameplates = {} })
+            return idle .. "#" .. a .. "#" .. size .. "#" .. J(#C_NamePlate.GetNamePlates(), UnitExists("nameplate1")) .. "#" .. table.concat(got, ",")
+        end, ERA), "returned [0|nil#2|nameplate2|nameplate2|Wolf|true|nil#120|50#0|false#NAME_PLATE_UNIT_ADDED|nameplate1,NAME_PLATE_UNIT_ADDED|nameplate2,NAME_PLATE_UNIT_REMOVED|nameplate1,NAME_PLATE_UNIT_REMOVED|nameplate2]")
+    end)
+
+    test("level 9 bar2: gossip options, quests and friendship answer the documented structs and are empty at first", function()
+        T.eq(ok(9, function(ctx)
+            local idle = J(#C_GossipInfo.GetOptions(), #C_GossipInfo.GetAvailableQuests(), #C_GossipInfo.GetActiveQuests(), GetNumAvailableQuests(), C_GossipInfo.GetFriendshipReputation(1).standing)
+            ctx.character({ gossip = { options = { { gossipOptionID = 40, name = "Browse your goods", icon = 130 }, { name = "Train me" } },
+                availableQuests = { { title = "Wolves", questID = 77 } }, activeQuests = { { title = "Boars", questID = 78, isComplete = true } },
+                friendship = { friendshipFactionID = 9, standing = 4200, name = "Friend", text = "Pal" } } })
+            local o = C_GossipInfo.GetOptions()
+            C_GossipInfo.SelectOption(40, "x", true)
+            return idle .. "#" .. J(#o, o[1].name, o[1].orderIndex, o[2].gossipOptionID, o[2].status, #o[1].rewards, C_GossipInfo.GetAvailableQuests()[1].title,
+                C_GossipInfo.GetAvailableQuests()[1].isTrivial, C_GossipInfo.GetActiveQuests()[1].isComplete, GetNumAvailableQuests(), GetNumActiveQuests(),
+                C_GossipInfo.GetNumActiveQuests(), C_GossipInfo.GetFriendshipReputation(9).standing, C_GossipInfo.GetFriendshipReputation(9).maxRep) .. "#" ..
+                J(ctx.character().gossip.selected.id, ctx.character().gossip.selected.confirmed)
+        end, FOREVER), "returned [0|0|0|0|0#2|Browse your goods|0|2|0|0|Wolves|false|true|1|1|1|4200|0#40|true]")
+    end)
+
+    test("level 9 bar2: the encounter timeline lists the events, their state and the time left, and fires the added event", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("ENCOUNTER_TIMELINE_EVENT_ADDED", "ENCOUNTER_TIMELINE_EVENT_REMOVED")
+            local idle = J(#C_EncounterTimeline.GetEventList(), nz(C_EncounterTimeline.GetEventInfo(1)), C_EncounterTimeline.GetViewType())
+            ctx.character({ encounters = { viewType = 1, events = { { id = 5, spellID = 99, spellName = "Cleave", duration = 30, elapsed = 10 },
+                { id = 6, spellName = "Pause", duration = 20, elapsed = 5, state = 1 } } } })
+            local info = C_EncounterTimeline.GetEventInfo(5)
+            local out = J(#C_EncounterTimeline.GetEventList(), info.spellName, info.severity, nz(info.elapsed), C_EncounterTimeline.GetEventState(5), C_EncounterTimeline.GetEventState(6),
+                r1(C_EncounterTimeline.GetEventTimeRemaining(5)), C_EncounterTimeline.GetEventTimeRemaining(6), C_EncounterTimeline.GetViewType(), nz(C_EncounterTimeline.GetEventState(9)))
+            ctx.character({ encounters = { events = {} } })
+            return idle .. "#" .. out .. "#" .. #got
+        end, FOREVER), "returned [0|nil|0#2|Cleave|0|nil|0|1|20.0|15|1|nil#4]")
+    end)
+
+    test("level 9 bar2: friends and Battle.net accounts answer from the social state, empty at first", function()
+        T.eq(ok(9, function(ctx)
+            local idle = J(C_FriendList.GetNumFriends(), BNGetNumFriends(), nz(C_BattleNet.GetAccountInfoByID(1)), nz(C_FriendList.GetFriendInfo("Nobody")))
+            ctx.character({ social = { friends = { { name = "Anna", level = 20, connected = true, className = "Mage" }, { name = "Bob", level = 5 } },
+                bnet = { { bnetAccountID = 11, accountName = "Pal", battleTag = "Pal#0001", games = { { gameAccountID = 21, characterName = "Palchar", isOnline = true, playerGuid = "Player-1-2" } } },
+                    { bnetAccountID = 12, games = {} } } } })
+            local a = C_BattleNet.GetAccountInfoByID(11)
+            return idle .. "#" .. J(C_FriendList.GetNumFriends(), C_FriendList.GetNumOnlineFriends(), C_FriendList.GetFriendInfo("Anna").className, C_FriendList.GetFriendInfo(2).name,
+                C_FriendList.GetFriendInfo("Bob").connected, J(BNGetNumFriends()), a.battleTag, a.gameAccountInfo.characterName, a.gameAccountInfo.clientProgram,
+                C_BattleNet.GetFriendAccountInfo(2).bnetAccountID, C_BattleNet.GetFriendNumGameAccounts(1), C_BattleNet.GetFriendGameAccountInfo(1, 1).gameAccountID,
+                C_BattleNet.GetGameAccountInfoByID(21).isOnline, C_BattleNet.GetGameAccountInfoByGUID("Player-1-2").characterName, nz(C_BattleNet.GetGameAccountInfoByID(99)))
+        end, FOREVER), "returned [0|0|nil|nil#2|1|Mage|Bob|false|2|1|Pal#0001|Palchar|WoW|12|1|21|true|Palchar|nil]")
+    end)
+
+    test("level 9 bar2: the group finder and challenge mode answer from their areas", function()
+        T.eq(ok(9, function(ctx)
+            local idle = J(nz(C_LFGList.GetActivityInfoTable(5)), nz(C_LFGList.GetSearchResultInfo(1)), nz(C_ChallengeMode.GetActiveChallengeMapID()),
+                C_ChallengeMode.IsChallengeModeActive(), #C_ChallengeMode.GetMapTable(), nz(C_PlayerInfo.GetPlayerMythicPlusRatingSummary("player")))
+            ctx.character({ lfg = { activities = { [5] = { fullName = "Dungeon", shortName = "Dg", categoryID = 2 } },
+                results = { { searchResultID = 3, name = "Group", numMembers = 4, activityIDs = { 5 } } } },
+                challenge = { active = 375, maps = { { id = 375, name = "Mists", timeLimit = 1800, texture = 5 }, { id = 376, name = "Necrotic" } }, rating = { currentSeasonScore = 1500 } } })
+            local nm, id, limit, tex, bg, map = C_ChallengeMode.GetMapUIInfo(375)
+            return idle .. "#" .. J(C_LFGList.GetActivityInfoTable(5).fullName, C_LFGList.GetActivityInfoTable(5).isPvpActivity, C_LFGList.GetSearchResultInfo(3).numMembers,
+                C_LFGList.GetSearchResultInfo(3).isDelisted, nz(C_LFGList.GetSearchResultInfo(4)), C_ChallengeMode.GetActiveChallengeMapID(), C_ChallengeMode.IsChallengeModeActive(),
+                table.concat(C_ChallengeMode.GetMapTable(), ","), nm, id, limit, tex, bg, map, C_PlayerInfo.GetPlayerMythicPlusRatingSummary("player").currentSeasonScore,
+                #C_PlayerInfo.GetPlayerMythicPlusRatingSummary("player").runs)
+        end, FOREVER), "returned [nil|nil|nil|false|0|nil#Dungeon|false|4|false|nil|375|true|375,376|Mists|375|1800|5|0|0|1500|0]")
+    end)
+
+    test("level 9 bar2: secrets are never restricted on the classic client, and follow the secrets area on the other", function()
+        local function f(ctx)
+            local idle = J(C_Secrets.ShouldAurasBeSecret(), C_Secrets.HasSecretRestrictions(), C_Secrets.GetSpellAuraSecrecy(1))
+            ctx.character({ secrets = { auras = true, spellAuras = { [7] = 1 } } })
+            local a = J(C_Secrets.ShouldAurasBeSecret(), C_Secrets.ShouldUnitAuraIndexBeSecret(), C_Secrets.ShouldUnitIdentityBeSecret(), C_Secrets.HasSecretRestrictions(),
+                C_Secrets.GetSpellAuraSecrecy(7), C_Secrets.GetSpellAuraSecrecy(8), issecretvalue(1))
+            ctx.character({ secrets = { all = true } })
+            return idle .. "#" .. a .. "#" .. J(C_Secrets.ShouldUnitIdentityBeSecret(), C_Secrets.CanCompareUnitTokens())
+        end
+        T.eq(ok(9, f, FOREVER), "returned [false|false|0#true|true|false|true|1|0|false#true|false]")
+        T.eq(ok(9, f, ERA), "returned [false|false|0#false|false|false|false|0|0|false#false|true]")
+    end)
+
+    test("level 9 bar2: trait trees, configs and talents answer what a test fills, and nothing before", function()
+        T.eq(ok(9, function(ctx)
+            local idle = J(nz(C_ClassTalents.GetActiveConfigID()), nz(C_Traits.GetConfigInfo(1)), #C_Traits.GetTreeNodes(2), #C_ClassTalents.GetConfigIDsBySpecID(71), #C_SpecializationInfo.GetAllSelectedPvpTalentIDs())
+            ctx.character({ traits = { activeConfigID = 1, configs = { [1] = { ID = 1, name = "Build", treeIDs = { 2 } } }, nodes = { [10] = { ID = 10, ranksPurchased = 1 } },
+                entries = { [20] = { definitionID = 30 } }, definitions = { [30] = { spellID = 99 } }, trees = { [2] = { nodes = { 10 }, info = { ID = 2 } } },
+                bySpec = { [71] = { 1 } }, lastSelected = { [71] = 1 }, pvpTalents = { 5, 6 }, talents = { [8] = { talentID = 8, name = "Sprint" } } } })
+            return idle .. "#" .. J(C_ClassTalents.GetActiveConfigID(), C_Traits.GetConfigInfo(1).name, C_Traits.GetNodeInfo(1, 10).ranksPurchased, C_Traits.GetEntryInfo(1, 20).definitionID,
+                C_Traits.GetDefinitionInfo(30).spellID, C_Traits.GetTreeNodes(2)[1], C_Traits.GetTreeInfo(1, 2).ID, C_ClassTalents.GetConfigIDsBySpecID(71)[1],
+                C_ClassTalents.GetLastSelectedSavedConfigID(71), #C_SpecializationInfo.GetAllSelectedPvpTalentIDs(), C_SpecializationInfo.GetTalentInfo({ talentID = 8 }).name,
+                nz(C_Traits.GetNodeInfo(1, 11)))
+        end, FOREVER), "returned [nil|nil|0|0|0#1|Build|1|30|99|10|2|1|1|2|Sprint|nil]")
+    end)
+
+    test("level 9 bar2: mirror timers, equipment sets, spell costs, loot method, summons, race and tooltip data come from the state", function()
+        T.eq(ok(9, function(ctx)
+            local idle = J(nz(GetMirrorTimerProgress("BREATH")), RegionalUniqueNamesEnabled(), #C_EquipmentSet.GetEquipmentSetIDs(), #C_Spell.GetSpellPowerCost(1), C_PartyInfo.GetLootMethod() == Enum.LootMethod.Personal,
+                C_IncomingSummon.IncomingSummonStatus("player"), UnitRealmRelationship("player"), nz(UnitPvpClassification("player")), nz(UnitPhaseReason("player")))
+            ctx.character({ mirrors = { { timer = "BREATH", value = 30000, maxvalue = 60000, scale = -1, label = "Breath" } }, equipmentSets = { [4] = { name = "Tank" }, [2] = { name = "Heal" } },
+                player = { regionalNames = true, spellCosts = { [1] = { { name = "RAGE", cost = 10, type = 1 } } }, summonStatus = 1, realmRelation = 2, pvpClassification = "FlagCarrierHorde", phaseReason = 1, nextCast = 77 },
+                group = { type = "party", members = { { name = "Anna" } } }, chatBubbles = { 1 }, cooldowns = { spells = { [9] = { charges = { current = 1, max = 2, start = 100, duration = 8 }, lossOfControl = { start = 5, duration = 3 } } } } })
+            local c = C_Spell.GetSpellPowerCost(1)[1]
+            local t = C_TooltipInfo.GetUnit("player")
+            local d = C_Spell.GetSpellChargeDuration(9)
+            return idle .. "#" .. J(GetMirrorTimerProgress("BREATH"), J(GetMirrorTimerInfo(1)), RegionalUniqueNamesEnabled(), table.concat(C_EquipmentSet.GetEquipmentSetIDs(), ","), c.name, c.cost, c.minCost,
+                C_PartyInfo.GetLootMethod() == Enum.LootMethod.Group, C_IncomingSummon.IncomingSummonStatus("player"), UnitRealmRelationship("player"), UnitPvpClassification("player") == Enum.PvPUnitClassification.FlagCarrierHorde,
+                UnitPhaseReason("player"), C_AssistedCombat.GetNextCastSpell(), #C_ChatBubbles.GetAllChatBubbles(), d:GetTotalDuration(), C_Spell.GetSpellLossOfControlCooldownInfo(9).duration,
+                C_Spell.GetSpellLossOfControlCooldownInfo(10).duration, t.type, t.lines[1].leftText == UnitName("player"), nz(C_TooltipInfo.GetUnit("focus")))
+        end, FOREVER), "returned [nil|false|0|0|true|0|1|nil|nil#30000|BREATH|30000|60000|-1|0|Breath|true|2,4|RAGE|10|10|true|1|2|true|1|77|1|8|3|0|2|true|nil]")
+    end)
+end
+-- === end of feat/bar-defaults2 ===
 
 finish()
