@@ -1,5 +1,6 @@
 """Tests for tools/corpus_scan.py and tools/coverage.py (#395, #394)."""
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -133,6 +134,7 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(m["calls"]["defaultedOnly"], 0.2)
         self.assertEqual(m["calls"]["emptyOnPurpose"], 0.2)
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_probe_counts_a_nothing_source_as_defaulted(self):
         # C_TooltipInfo.GetUnit and GetPlayerFacing are modeled from the character state since feat/bar-defaults
         got = cov.probe("forever", [("cApi", "C_DeathInfo.GetCorpseMapPosition"), ("api", "GetNumDisplayChannels")])
@@ -141,6 +143,7 @@ class CoverageTest(unittest.TestCase):
 
 
 class ProbeTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_goto_is_missing_because_the_client_lua_rejects_it(self):
         import subprocess
         with tempfile.TemporaryDirectory() as d:

@@ -88,6 +88,7 @@ class ShardRunner(unittest.TestCase):
         self.assertIn("exited 3 after its tests", out)
         self.assertIn("FAILED", out)
 
+    @unittest.skipUnless(os.name == "posix", "the luajit and make stand-ins on PATH are POSIX shell scripts")
     def test_fast_skips_luajit_or_make_started_through_a_shell_a_child_or_a_caught_error(self):
         code, out = run_in({"test_hidden.py": HIDDEN_SLOW}, "--fast")
         self.assertEqual(code, 0, out)
