@@ -20,20 +20,20 @@ local job = assert(Json.Decode(f:read("*a")))
 f:close()
 
 local OPTIONS = { mocks = true, savedVariables = true, checkThat = true, clients = true, uncachedItems = true, character = true, perCharacter = true,
-    level = true }
+    level = true, state = true }
 local CLIENTS = { era = true, forever = true }
 local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckThat's global is there (docs/addon-tests.md)
 local tests = {}
 -- The test file's `...`: fields are only added, never removed or changed in meaning.
 -- client and interface say which client this run of the file is for, so a file can pick its mocks before it registers tests.
-local ct = { API = 2, client = job.client, interface = job.interface } -- 2: ctx.addonSent and the level option (offline level 8)
+local ct = { API = 3, client = job.client, interface = job.interface } -- 3: ctx.character and the state option (offline level 9); 2: ctx.addonSent and the level option (offline level 8)
 function ct.test(name, options, fn)
     if fn == nil then fn, options = options, nil end
     if type(name) ~= "string" or name == "" then error("ct.test: the first value is the test's name", 2) end
     if type(fn) ~= "function" then error(("ct.test %q: the last value is the test function"):format(name), 2) end
     if options ~= nil and type(options) ~= "table" then error(("ct.test %q: the options are a table"):format(name), 2) end
     for k in pairs(options or {}) do
-        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter or level)"):format(name, tostring(k)), 2) end
+        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level or state)"):format(name, tostring(k)), 2) end
     end
     local order = (options or {}).checkThat
     if type(order) == "table" then -- { api = n }: CheckThat's API as an older version had it (#339)
@@ -88,7 +88,7 @@ for _, t in ipairs(tests) do
     if named and not forClient then out.leftOut = out.leftOut + 1 end
     if forClient and named then
         local spec = { toc = job.toc, level = t.options.level or Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables,
-            uncachedItems = t.options.uncachedItems, character = t.options.character, perCharacter = t.options.perCharacter,
+            uncachedItems = t.options.uncachedItems, state = t.options.state, character = t.options.character, perCharacter = t.options.perCharacter,
             recordings = job.recordings, steps = { { hook = "test" } } }
         local rok, r = pcall(Runner.run, spec, { root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early" })

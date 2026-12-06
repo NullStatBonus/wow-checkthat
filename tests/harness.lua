@@ -3216,7 +3216,9 @@ function H.level8(st, env)
         local chunk = loadfile(here .. "/fake_uisource.lua")
         if chunk then for _, path in ipairs(chunk().load(st, env.uiSource, env.client)) do installed[#installed + 1] = path end end
     end
-    for _, file in ipairs({ "fake_blizzard.lua", "fake_defaults.lua", "fake_encoding.lua" }) do
+    local files = { "fake_blizzard.lua", "fake_defaults.lua", "fake_encoding.lua" }
+    if env.level9 then files[#files + 1] = "fake_character.lua" end -- level 9: the character state model (answers FROM st.character)
+    for _, file in ipairs(files) do
         local chunk = loadfile(here .. "/" .. file)
         if chunk then
             env.loadfile, env.root, env.io = loadfile, here:match("^(.*)[/\\]tests$") or ".", io
@@ -3224,7 +3226,16 @@ function H.level8(st, env)
             local names = {}
             for path in pairs(defs) do names[#names + 1] = path end
             table.sort(names) -- a table before its members
-            for _, path in ipairs(names) do put(path, defs[path], (file == "fake_defaults.lua" and env.nothingNames[path] ~= nil and env.nothingNames[path] == defs[path]) and file .. " (nothing)" or file) end
+            for _, path in ipairs(names) do
+                put(path, defs[path], file == "fake_character.lua" and "character-state"
+                    or (file == "fake_defaults.lua" and env.behaviorNames and env.behaviorNames[path]) and "fake_defaults.lua (behavior)"
+                    or (file == "fake_defaults.lua" and env.harvestNames and env.harvestNames[path]) and "harvest"
+                    or (file == "fake_defaults.lua" and env.nothingNames[path] ~= nil and env.nothingNames[path] == defs[path]) and file .. " (nothing)" or file)
+                -- A function the harness itself defines (UnitName) and the character model wraps: the model answers, the harness answers for the player.
+                if file == "fake_character.lua" and env.characterForce and env.characterForce[path] and not st.generated[path] and type(rawget(_G, path)) == "function" then
+                    rawset(_G, path, defs[path]); installed[#installed + 1] = path; st.installedFrom[path] = "character-state"
+                end
+            end
         end
     end
     for name, fn in pairs(measured) do

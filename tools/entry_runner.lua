@@ -436,6 +436,17 @@ function Runner.run(spec, opts)
     local function charKey(c) return c.name .. "-" .. c.realm end
     local curChar -- level 7: { name, realm } of the character logged in now
     local charStore -- level 7: the per-character saved variables of each character of the group, by Name-Realm
+    -- Level 9: the character state (tests/fake_character.lua). The states a test set (spec.state, then each ctx.character call) are replayed
+    -- on every load, with no events, so a reload keeps the character.
+    local characterSpecs = {}
+    if l9 and spec.state ~= nil then characterSpecs[1] = spec.state end
+    local function replayCharacter(st)
+        if not (l9 and st.character) then return end
+        for _, c in ipairs(characterSpecs) do
+            local ok, err = pcall(st.character.set, c)
+            if not ok then error(tostring(err), 0) end
+        end
+    end
     local groupItems -- level 7: the uncached item ids of the group (a set); data that came in stays across a reload
 
     local restoreGlobals = H.snapshot()
@@ -666,6 +677,7 @@ function Runner.run(spec, opts)
         loads = loads + 1
         local st = client()
         cur = { st = st, entries = {}, counts = counts, saved = {}, boxes = {}, mocks = mocks, facts = {}, runErrs = {} }
+        replayCharacter(st)
         plainCreate = _G.CreateFrame
         -- What the shared fake client lacked: a record of the events a frame registered.
         local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
@@ -953,6 +965,25 @@ function Runner.run(spec, opts)
                 return c
             end,
             -- Level 8 (#370): the addon messages the addon sent (C_ChatInfo.SendAddonMessage and its kin), in order. None arrives.
+            -- Level 9: fills the character the fake client answers from (tests/fake_character.lua): equipment, bags, auras, quests, spellbook,
+            -- talents, actionbars, group, target, focus, mouseover, pet, money, reputation, skills, professions, tradeskill, mail, guild,
+            -- currencies, cooldowns, cursor, instance, stats, rest, known, active, merchant. Each area the table names replaces that
+            -- area (false clears it; reset = true clears everything first) and fires its events at the addon's frames, for the events the
+            -- client has. No value returns the state. It stays across ctx.reload.
+            character = function(c)
+                if not l9 then error("ctx.character needs offline level 9", 2) end
+                if c == nil then return cur.st.character.get() end
+                if type(c) ~= "table" then error("ctx.character: the state is a table such as { money = 5000, target = { name = \"Defias\" } }", 2) end
+                local ok, evs = pcall(cur.st.character.set, c)
+                if not ok then error(tostring(evs), 2) end
+                characterSpecs[#characterSpecs + 1] = c
+                for _, x in ipairs(evs) do
+                    if not events or events[x[1]] then
+                        local n, ferr = asAddon(fire, x[1], unpack(x, 2, x.n))
+                        if not n then error(("%s handler threw %s"):format(x[1], tostring(ferr)), 2) end
+                    end
+                end
+            end,
             addonSent = function()
                 if not l8 then error("ctx.addonSent needs offline level 8", 2) end
                 local c = {}
