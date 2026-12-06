@@ -496,7 +496,13 @@ return function(st, rec, ctx)
         if type(sec) == "table" then
             for _, name in ipairs({ "IsForbidden", "HasSecretValues", "CanBeAccessedInContext", "IsAnchoringRestricted" }) do
                 local v = rv(sec[name], 1)
-                if type(v) == "boolean" then M[name] = function() return v end end
+                -- the widget state model wins on a frame the game forbade (AddForbiddenAspects): the reading is the idle addon frame's
+                if type(v) == "boolean" then
+                    M[name] = function(self)
+                        if type(self.GetForbiddenAspects) == "function" and self:GetForbiddenAspects() ~= 0 then return NO end
+                        return v
+                    end
+                end
             end
         end
         -- Texture getters: nil until the button has a texture of that kind (set), or an object where the game makes one at once.
@@ -519,12 +525,20 @@ return function(st, rec, ctx)
                     if r.isNil == false or (s.tex and s.tex[getter]) then return region(self, getter) end
                     return nil
                 end
-                M[setter] = function(self, tex)
+                M[setter] = function(self, tex, blend)
                     local row = typeRow(w.textures, self)
                     local r = row and row[getter]
                     if type(r) ~= "table" or r.missing or r.error or not frameLike(self) then return NO end
                     local t = region(self, getter)
                     if type(tex) == "string" or type(tex) == "number" then t:SetTexture(tex) end
+                    if blend then t:SetBlendMode(blend) end -- Set<Part>Texture(texture, blendMode): the part keeps the blend mode
+                end
+                -- Clear<Part>Texture drops the part: its getter answers nil again, as the widget state model does
+                local clear = getter:gsub("^Get", "Clear")
+                M[clear] = function(self)
+                    local s = S[self]
+                    if s and s.tex then s.tex[getter] = nil end
+                    return NO
                 end
                 -- Button:SetNormalAtlas (and the Pushed, Highlight, Disabled and Checked ones) make the same texture region and set its
                 -- atlas (wiki: API Button SetNormalAtlas; Blizzard_GroupFinder LFDFrame.xml calls self:SetNormalAtlas then reads the texture).
