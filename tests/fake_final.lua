@@ -641,5 +641,119 @@ return function(env)
         local main = s and s.equipment and s.equipment[16]
         return type(main) == "table" and main.artifactDisabled == true
     end)
+    ---------------------------------------------------------------- macro icons, console commands, trait export, scrapping, bind rules, achievements (feat/bar-forever-last)
+    -- wiki: API GetMacroIcons(icons) / GetMacroItemIcons(icons): the game appends the icon file ids of the macro icon picker to the table and returns it
+    -- (Blizzard_MacroUI: GetMacroIcons( MacroPopupFrame.macroIcons )). The spell icons are the harvested spells'; the item icons the harvested items'.
+    -- Each id once, ascending, so the picker is the same on every run.
+    local function iconList(records)
+        local seen, ids = {}, {}
+        for _, r in pairs(records or {}) do
+            local icon = type(r) == "table" and tonumber(r.icon) or nil
+            if icon and not seen[icon] then seen[icon] = true; ids[#ids + 1] = icon end
+        end
+        table.sort(ids)
+        return ids
+    end
+    local function fillIcons(records)
+        return function(t)
+            if type(t) ~= "table" then return nil end
+            for _, id in ipairs(iconList(records)) do t[#t + 1] = id end
+            return t
+        end
+    end
+    local harvest = env.data or {}
+    def("GetMacroIcons", function(t) return fillIcons(harvest.spells)(t) end)
+    def("GetMacroItemIcons", function(t) return fillIcons(harvest.items)(t) end)
+    -- wiki: API ConsoleGetAllCommands(): a list of ConsoleCommandInfo { command, help, category, commandType }. The CVars are the census's
+    -- (the defaults of the client) and the ones a test or an addon set; each is a Cvar command (Enum.ConsoleCommandType.Cvar, 0) in the Default
+    -- category (Enum.ConsoleCategory.Default). The census holds no help text and no console commands (reloadui, ...): the list has CVars only.
+    -- Sorted by name.
+    def("ConsoleGetAllCommands", function()
+        local names, seen = {}, {}
+        for _, source in ipairs({ env.cvars or {}, st.cvars or {} }) do
+            for name in pairs(source) do
+                if type(name) == "string" and not seen[name:lower()] then seen[name:lower()] = true; names[#names + 1] = name end
+            end
+        end
+        table.sort(names, function(a, b) return a:lower() < b:lower() end)
+        local enum = rawget(_G, "Enum")
+        local typ = type(enum) == "table" and type(enum.ConsoleCommandType) == "table" and enum.ConsoleCommandType.Cvar or 0
+        local cat = type(enum) == "table" and type(enum.ConsoleCategory) == "table" and enum.ConsoleCategory.Default or 5
+        local out = {}
+        for i, name in ipairs(names) do out[i] = { command = name, help = "", category = cat, commandType = typ } end
+        return out
+    end)
+    -- wiki: API C_Traits.GenerateImportString(configID); the layout of Blizzard_ClassTalentImportExport (ClassTalentImportExportMixin:WriteLoadoutContent):
+    -- serialization version 2 (8 bits), specID (16), the tree hash (128 bits), then for every node of the tree in the tree's order: selected (1);
+    -- if selected: purchased (1), partially ranked (1) and its ranks (6), choice node (1) and the chosen entry's index (2). Written little-endian
+    -- six bits to the character of the base64 alphabet. A config the state lacks gives "" (an empty loadout of the idle character has no tree).
+    local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    def("C_Traits.GenerateImportString", function(configID)
+        local tr = S() and S().traits
+        local config = type(tr) == "table" and type(tr.configs) == "table" and tr.configs[configID] or nil
+        if type(config) ~= "table" then return "" end
+        local bits = {}
+        local function put(value, width) for i = 0, width - 1 do bits[#bits + 1] = math.floor(value / 2 ^ i) % 2 end end
+        put(2, 8); put(tonumber(config.specID) or 0, 16)
+        local treeID = type(config.treeIDs) == "table" and config.treeIDs[1] or config.treeID
+        local tree = type(tr.trees) == "table" and tr.trees[treeID] or nil
+        local hash = type(tree) == "table" and type(tree.hash) == "table" and tree.hash or {}
+        for i = 1, 16 do put(tonumber(hash[i]) or 0, 8) end
+        for _, nodeID in ipairs(type(tree) == "table" and tree.nodes or {}) do
+            local node = type(tr.nodes) == "table" and tr.nodes[nodeID] or {}
+            local ranks = tonumber(node.ranksPurchased) or 0
+            if ranks > 0 then
+                put(1, 1); put(1, 1)
+                local max = tonumber(node.maxRanks) or ranks
+                if ranks < max then put(1, 1); put(ranks, 6) else put(0, 1) end
+                local choice = type(node.entryIDs) == "table" and #node.entryIDs > 1
+                if choice then
+                    put(1, 1)
+                    local index = 0
+                    for i, id in ipairs(node.entryIDs) do if node.activeEntry and node.activeEntry.entryID == id then index = i - 1 end end
+                    put(index, 2)
+                else put(0, 1) end
+            else put(0, 1) end
+        end
+        local out = {}
+        for i = 1, #bits, 6 do
+            local v = 0
+            for j = 0, 5 do v = v + (bits[i + j] or 0) * 2 ^ j end
+            out[#out + 1] = B64:sub(v + 1, v + 1)
+        end
+        return table.concat(out)
+    end)
+    -- An ItemLocation names a bag slot or an equipment slot; the item there (nil for an empty place).
+    local function itemAtLocation(loc)
+        if type(loc) ~= "table" then return nil end
+        if loc.equipmentSlotIndex then return itemAt(-1, loc.equipmentSlotIndex) end
+        if loc.bagID and loc.slotIndex then return itemAt(loc.bagID, loc.slotIndex) end
+    end
+    -- wiki: API C_Item.CanScrapItem(itemLoc): true when the item is in a bag and the scrapping state marks its item id scrappable (the character state's
+    -- scrapping area, { items = { [itemID] = true } }). A worn item, an empty place and an item no state names are not (false).
+    def("C_Item.CanScrapItem", function(loc)
+        if type(loc) ~= "table" or loc.equipmentSlotIndex then return false end
+        local id = itemAtLocation(loc)
+        local s = S() and S().scrapping
+        return id ~= nil and type(s) == "table" and type(s.items) == "table" and s.items[id] == true
+    end)
+    -- wiki: API C_Item.IsBoundToAccountUntilEquip(itemLoc): true for an item in a bag that binds to the account until equipped (the bind type of its
+    -- item record is 8, Enum.ItemBind.ToBnetAccountUntilEquipped); a worn item is bound already. False when the record has no bind type.
+    def("C_Item.IsBoundToAccountUntilEquip", function(loc)
+        if type(loc) ~= "table" or loc.equipmentSlotIndex then return false end
+        local id, link = itemAtLocation(loc)
+        if id == nil then return false end
+        return select(14, call("C_Item.GetItemInfo", link or id)) == 8
+    end)
+    -- wiki: API GetAchievementCriteriaInfo(achievementID, criteriaIndex [, countHidden]): criteriaString, criteriaType, completed, quantity,
+    -- reqQuantity, charName, flags, assetID, quantityString, criteriaID, eligible. From the achievements area { [id] = { criteria = { { ...fields } } } };
+    -- nil for an achievement or a criterion the state does not hold.
+    def("GetAchievementCriteriaInfo", function(id, index)
+        local a = S() and S().achievements
+        local c = type(a) == "table" and type(a[id]) == "table" and type(a[id].criteria) == "table" and a[id].criteria[tonumber(index) or 0] or nil
+        if type(c) ~= "table" then return nil end
+        return c.criteriaString or "", c.criteriaType or 0, c.completed and true or false, c.quantity or 0, c.reqQuantity or 0, c.charName or "",
+            c.flags or 0, c.assetID or 0, c.quantityString or tostring(c.quantity or 0), c.criteriaID or index, c.eligible ~= false
+    end)
     return d
 end

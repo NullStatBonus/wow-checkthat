@@ -4271,4 +4271,85 @@ test("feat/bar-final: a template the census names is read from the XML of the so
     T.eq(got.Missing, nil)
 end)
 
+-- === feat/bar-forever-last: a measured value replaces a typed or chosen default, and the macro icons, console commands, trait export, scrapping, account bind and criteria are modeled ===
+local MV18 = "tests/fixtures/measured-values-v18.json"
+
+test("feat/bar-forever-last: a measured value replaces a chosen constant or a chosen nothing of a state family, also an answer of no values; level 8 keeps its answer", function()
+    withMeasured(MV18)
+    local function f(ctx, st)
+        return J(C_Item.IsCosmeticItem(6948), (C_QuestLog.GetQuestTagInfo(1) or {}).tagName, select("#", GetUnitPowerBarInfoByID(1)),
+            st.installedFrom["C_Item.IsCosmeticItem"], st.installedFrom["C_QuestLog.GetQuestTagInfo"], st.installedFrom["GetUnitPowerBarInfoByID"])
+    end
+    T.eq(withState(9, f, FOREVER), "returned [true|Fixture Tag|0|measured-values|measured-values|measured-values]")
+    T.eq(withState(8, function() return J(C_Item.IsCosmeticItem(6948), (C_QuestLog.GetQuestTagInfo(1))) end, FOREVER), "returned [nil|nil]")
+end)
+
+test("feat/bar-forever-last: a state model keeps its answer when a recording names it", function()
+    withMeasured(MV18)
+    T.eq(withState(9, function(_, st) return J(st.installedFrom.UnitArmor) end, FOREVER), "returned [character-state]")
+end)
+
+test("feat/bar-forever-last: the macro icon pickers fill the table with the harvested icons, once each, ascending", function()
+    local function f()
+        local spells, items = GetMacroIcons({}), GetMacroItemIcons({})
+        local sorted = true
+        for i = 2, #spells do if spells[i] <= spells[i - 1] then sorted = false end end
+        for i = 2, #items do if items[i] <= items[i - 1] then sorted = false end end
+        local t = { 1 }
+        GetMacroIcons(t)
+        return J(#spells > 1000, #items > 1000, sorted, type(spells[1]), t[1], t[2] == spells[1], GetMacroIcons(nil))
+    end
+    T.eq(final(f, FOREVER), "returned [true|true|true|number|1|true|nil]")
+    T.eq(withState(8, function() return J(GetMacroIcons({})) end, FOREVER), "returned []")
+end)
+
+test("feat/bar-forever-last: the console commands are the CVars, sorted, and a new CVar joins them", function()
+    T.eq(final(function()
+        local before = ConsoleGetAllCommands()
+        C_CVar.SetCVar("zzFixtureCVar", "1")
+        local after = ConsoleGetAllCommands()
+        local sorted = true
+        for i = 2, #after do if after[i].command:lower() < after[i - 1].command:lower() then sorted = false end end
+        local last = after[#after]
+        return J(#before > 100, #after - #before, sorted, last.command, last.commandType, type(last.help), type(last.category))
+    end, FOREVER), "returned [true|1|true|zzfixturecvar|0|string|number]")
+end)
+
+test("feat/bar-forever-last: the trait export string is empty for no config and the layout of Blizzard's export for a config", function()
+    T.eq(final(function(ctx, st)
+        local none = C_Traits.GenerateImportString(1)
+        st.character.state().traits = { configs = { [7] = { specID = 0, treeIDs = { 5 } }, [8] = { specID = 0, treeIDs = { 5 } } }, trees = { [5] = { nodes = { 11 } } },
+            nodes = { [11] = { ranksPurchased = 1, maxRanks = 1 } } }
+        local full = C_Traits.GenerateImportString(7)
+        st.character.state().traits.nodes[11] = { ranksPurchased = 2, maxRanks = 3 }
+        local partial = C_Traits.GenerateImportString(8)
+        st.character.state().traits.nodes[11] = {}
+        return J(none == "", full, partial, C_Traits.GenerateImportString(7))
+    end, FOREVER), "returned [true|C" .. ("A"):rep(24) .. "M|C" .. ("A"):rep(24) .. "cB|C" .. ("A"):rep(24) .. "A]")
+end)
+
+test("feat/bar-forever-last: scrapping and account bind answer for a bag item by the state and the item record, never for a worn or empty place", function()
+    T.eq(final(function(ctx, st)
+        ctx.character({ bags = { [0] = { slots = { [1] = { id = 2589, count = 1 } } } } })
+        local bag, empty, worn = ItemLocation:CreateFromBagAndSlot(0, 1), ItemLocation:CreateFromBagAndSlot(0, 2), ItemLocation:CreateFromEquipmentSlot(1)
+        local idle = J(C_Item.CanScrapItem(bag), C_Item.IsBoundToAccountUntilEquip(bag))
+        st.character.state().scrapping = { items = { [2589] = true } }
+        local scrap = J(C_Item.CanScrapItem(bag), C_Item.CanScrapItem(empty), C_Item.CanScrapItem(worn), C_Item.CanScrapItem(nil))
+        local real = C_Item.GetItemInfo
+        C_Item.GetItemInfo = function() return "n", "l", 1, 1, 1, "t", "s", 1, "", 1, 1, 0, 0, 8 end
+        local bound = J(C_Item.IsBoundToAccountUntilEquip(bag), C_Item.IsBoundToAccountUntilEquip(empty), C_Item.IsBoundToAccountUntilEquip(worn))
+        C_Item.GetItemInfo = real
+        return J(idle, scrap, bound)
+    end, FOREVER), "returned [false|false|true|false|false|false|true|false|false]")
+end)
+
+test("feat/bar-forever-last: a criterion is read from the achievement state, nil for an unknown achievement or index", function()
+    T.eq(final(function(ctx, st)
+        local none = J(GetAchievementCriteriaInfo(6, 1)) .. "~"
+        st.character.state().achievements = { [6] = { criteria = { { criteriaString = "Kill 5", criteriaType = 0, completed = true, quantity = 5, reqQuantity = 5, criteriaID = 99 } } } }
+        return J(none, J(GetAchievementCriteriaInfo(6, 1)), J(GetAchievementCriteriaInfo(6, 2)), J(GetAchievementCriteriaInfo(7, 1)))
+    end, FOREVER), "returned [nil~|Kill 5|0|true|5|5||0|0|5|99|true|nil|nil]")
+end)
+-- === end of feat/bar-forever-last ===
+
 finish()
