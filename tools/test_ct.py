@@ -5397,6 +5397,12 @@ class ValuesImport(unittest.TestCase):
             self.assertEqual(ct.main(["values", "--src", path, "-o", out]), expect)
         return buf.getvalue()
 
+    def test_a_function_with_no_answers_is_an_empty_table_not_a_refusal(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "clients", "measured-values.json")
+        text = self.SV.replace('["GetNumGroupMembers"] = {', '["UnitIsDead"] = {},\n["GetNumGroupMembers"] = {')
+        self.assertIn("era 4 functions", self.run_values(text, out))  # imported, not refused; nothing to keep for it
+
     def test_values_are_kept_and_a_string_the_game_does_not_write_is_redacted(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
         out = os.path.join(d, "clients", "measured-values.json")
