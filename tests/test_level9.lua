@@ -2288,4 +2288,73 @@ test("widget-returns.json keeps its level 8 keys and adds the state model by add
 end)
 -- === end of feat/l9-widgetstate ===
 
+-- === feat/l9-widgetstate (second part): scale in the anchors, the cursor, object security, content height and the model ===
+test("level 9 widget state: a scaled frame's rectangle is in its own units and moves the frames anchored to it", function()
+    T.eq(ok(9, function()
+        local f = CreateFrame("Frame", nil, UIParent)
+        f:SetSize(100, 50); f:SetScale(2); f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 10, 20)
+        local g = CreateFrame("Frame", nil, UIParent)
+        g:SetSize(10, 10); g:SetPoint("LEFT", f, "RIGHT", 0, 0)
+        local kid = CreateFrame("Frame", nil, f)
+        kid:SetSize(10, 10); kid:SetPoint("BOTTOMLEFT", 5, 5)
+        return table.concat({ table.concat({ f:GetRect() }, "-"), f:GetRight(), g:GetLeft(), kid:GetLeft(), kid:GetBottom() }, ",")
+    end, FOREVER), "returned [10-20-100-50,110,220,15,25]")
+end)
+
+test("level 9 widget state: the cursor is over the frame a test moved it to; IsMouseOver reads the rectangle and its offsets", function()
+    T.eq(ok(9, function(ctx)
+        local H = { moveCursor = ctx.moveCursor }
+        local f = CreateFrame("Frame", nil, UIParent)
+        f:SetSize(100, 100); f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+        local out = { tostring(f:IsMouseOver()), tostring(f:IsMouseMotionFocus()), #GetMouseFoci() }
+        H.moveCursor(f)
+        local x, y = GetCursorPosition()
+        out[#out + 1] = tostring(f:IsMouseOver()); out[#out + 1] = tostring(f:IsMouseMotionFocus()); out[#out + 1] = tostring(GetMouseFoci()[1] == f)
+        out[#out + 1] = x .. "-" .. y
+        H.moveCursor(nil, 50, 120)
+        out[#out + 1] = tostring(f:IsMouseOver()); out[#out + 1] = tostring(f:IsMouseOver(30, 0, 0, 0)); out[#out + 1] = tostring(f:IsMouseMotionFocus())
+        H.moveCursor(f); f:Hide()
+        out[#out + 1] = tostring(f:IsMouseOver())
+        H.moveCursor()
+        return table.concat(out, ",")
+    end, FOREVER), "returned [false,false,0,true,true,true,50-50,false,true,false,false]")
+end)
+
+test("level 9 widget state: a forbidden frame restricts anchoring and tainted code cannot access it; secret values stay off", function()
+    T.eq(ok(9, function()
+        local f = CreateFrame("Frame", nil, UIParent)
+        local before = { f:IsForbidden(), f:IsAnchoringRestricted(), f:CanBeAccessedInContext(), f:HasSecretValues() }
+        f:AddForbiddenAspects(1)
+        local was = issecure
+        issecure = function() return false end
+        local tainted = f:CanBeAccessedInContext()
+        issecure = function() return true end
+        local clean = f:CanBeAccessedInContext()
+        issecure = was
+        return table.concat({ tostring(before[1]), tostring(before[2]), tostring(before[3]), tostring(before[4]), tostring(f:IsForbidden()),
+            tostring(f:IsAnchoringRestricted()), tostring(tainted), tostring(clean), tostring(f:HasSecretValues()) }, ",")
+    end, FOREVER), "returned [false,false,true,false,true,true,false,true,false]")
+end)
+
+test("level 9 widget state: content height follows the text, and a model keeps what it shows", function()
+    T.eq(ok(9, function()
+        local h = CreateFrame("SimpleHTML", nil, UIParent)
+        local none = h:GetContentHeight()
+        h:SetText("one\ntwo")
+        local m = CreateFrame("PlayerModel", nil, UIParent)
+        local out = { tostring(m:GetDisplayInfo()), tostring(m:GetModelFileID()) }
+        m:SetDisplayInfo(5)
+        out[#out + 1] = tostring(m:GetDisplayInfo()); m:SetModel(123)
+        out[#out + 1] = tostring(m:GetDisplayInfo()); out[#out + 1] = tostring(m:GetModelFileID())
+        m:SetModel("Creature\\x.m2"); out[#out + 1] = tostring(m:GetModelFileID())
+        m:SetModel(77); m:ClearModel(); out[#out + 1] = tostring(m:GetModelFileID())
+        return none .. "," .. h:GetContentHeight() .. "," .. table.concat(out, ",")
+    end, FOREVER), "returned [0,24,nil,nil,5,nil,123,nil,nil]")
+end)
+test("level 8: ctx.moveCursor needs level 9", function()
+    local _, s = at(8, function(ctx) return ctx.moveCursor() end, FOREVER)
+    T.ok(not s.ok and tostring(s.detail):find("needs offline level 9", 1, true), tostring(s.detail))
+end)
+-- === end of feat/l9-widgetstate (second part) ===
+
 finish()

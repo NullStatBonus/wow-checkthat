@@ -8,6 +8,7 @@
 -- the documented default of the argument, then the typed default of the documented return type (tests/harness.lua defaultReturn).
 local ctx = ...
 local H, W, ws, runScript = ctx.H, ctx.W, ctx.ws, ctx.runScript
+ctx.visible = ctx.visible or function(f) return rawget(f, "shown") ~= false end
 local unpack = unpack or table.unpack
 local M = {}
 
@@ -133,13 +134,24 @@ local function screen()
 end
 -- The frame's rectangle { l, b, w, h } from its anchors and size, or nil while an anchor leads nowhere (the game's GetLeft is nil for
 -- a frame with no anchors). Scales are not applied (unmeasured, chosen).
+local function effScale(f)
+    local s, seen = 1, {}
+    while type(f) == "table" and not seen[f] do seen[f] = true; s = s * (W[f] and W[f].scale or 1); f = parentOf(f) end
+    return s
+end
+-- Absolute rectangle, in screen units: a size and an anchor offset are in the frame's own scale, so the effective scale of the frame
+-- multiplies them (wiki: API Region GetEffectiveScale); the getters divide it again, as the game answers in the frame's units.
 local function rectOf(self, depth)
     depth = (depth or 0) + 1
     if depth > 25 or type(self) ~= "table" then return nil end
-    if self == rawget(_G, "UIParent") then return screen() end
+    if self == rawget(_G, "UIParent") then
+        local r, s = screen(), effScale(self)
+        return { l = 0, b = 0, w = r.w * s, h = r.h * s }
+    end
+    local sc = effScale(self)
     local pts = slots(self).points
     if not pts or #pts == 0 then return nil end
-    local w, h = W[self] and W[self].w or 0, W[self] and W[self].h or 0
+    local w, h = (W[self] and W[self].w or 0) * sc, (W[self] and W[self].h or 0) * sc
     local left, right, cx, bottom, top, cy
     for _, p in ipairs(pts) do
         local rel = p.rel or parentOf(self) or rawget(_G, "UIParent")
@@ -249,12 +261,12 @@ function X.SetAllPoints(self, rel)
     slots(self).points = { { point = "TOPLEFT", rel = rel, relPoint = "TOPLEFT", x = 0, y = 0 },
         { point = "BOTTOMRIGHT", rel = rel, relPoint = "BOTTOMRIGHT", x = 0, y = 0 } }
 end
-function X.GetLeft(self) local r = rectOf(self); return r and r.l or nil end
-function X.GetRight(self) local r = rectOf(self); return r and r.l + r.w or nil end
-function X.GetBottom(self) local r = rectOf(self); return r and r.b or nil end
-function X.GetTop(self) local r = rectOf(self); return r and r.b + r.h or nil end
-function X.GetCenter(self) local r = rectOf(self); if r then return r.l + r.w / 2, r.b + r.h / 2 end end
-function X.GetRect(self) local r = rectOf(self); if r then return r.l, r.b, r.w, r.h end end
+function X.GetLeft(self) local r = rectOf(self); return r and r.l / effScale(self) or nil end
+function X.GetRight(self) local r = rectOf(self); return r and (r.l + r.w) / effScale(self) or nil end
+function X.GetBottom(self) local r = rectOf(self); return r and r.b / effScale(self) or nil end
+function X.GetTop(self) local r = rectOf(self); return r and (r.b + r.h) / effScale(self) or nil end
+function X.GetCenter(self) local r = rectOf(self); if r then local s = effScale(self); return (r.l + r.w / 2) / s, (r.b + r.h / 2) / s end end
+function X.GetRect(self) local r = rectOf(self); if r then local s = effScale(self); return r.l / s, r.b / s, r.w / s, r.h / s end end
 -- Alpha of the frame and its parents multiplied, up to a frame that ignores its parent's alpha.
 function X.GetEffectiveAlpha(self)
     local a, f, seen = 1, self, {}
@@ -267,8 +279,34 @@ function X.GetEffectiveAlpha(self)
     end
     return a
 end
-function X.IsMouseOver(self) local v = slots(self).mouseOver; return v and true or false end
-function X.IsMouseMotionFocus(self) local v = slots(self).mouseOver; return v and true or false end
+-- The cursor and the frame under it. The fake client's cursor rests at the screen's center over no frame; a test moves it with
+-- H.moveCursor(frame) (to the frame's center, which is then the mouse focus) or H.moveCursor(nil, x, y) (a point, no focus).
+-- IsMouseOver(top, bottom, left, right) is true for a shown frame whose rectangle, grown by the offsets (wiki: API ScriptRegion
+-- IsMouseOver), holds the cursor; GetMouseFoci lists the focus, GetMouseFocus answers it, GetCursorPosition the point (unmeasured, chosen).
+local cursor = { x = nil, y = nil, focus = nil }
+local function cursorXY()
+    if cursor.x then return cursor.x, cursor.y end
+    local s = screen()
+    return s.w / 2, s.h / 2
+end
+function X.IsMouseOver(self, top, bottom, left, right)
+    if not ctx.visible(self) then return false end
+    local r = rectOf(self)
+    local x, y = cursorXY()
+    if not r then return false end
+    return x >= r.l - (left or 0) and x <= r.l + r.w + (right or 0) and y >= r.b - (bottom or 0) and y <= r.b + r.h + (top or 0)
+end
+function X.IsMouseMotionFocus(self) return cursor.focus == self end
+function M.moveCursor(frame, x, y)
+    if frame then
+        local r = rectOf(frame)
+        if r then cursor.x, cursor.y = r.l + r.w / 2, r.b + r.h / 2 else cursor.x, cursor.y = nil, nil end
+        cursor.focus = frame
+    else
+        cursor.x, cursor.y, cursor.focus = x, y, nil
+    end
+end
+function M.cursor() local x, y = cursorXY(); return x, y, cursor.focus end
 -- StartMoving and StartSizing begin a drag, StopMovingOrSizing ends it (wiki: API Frame StartMoving, IsDragging).
 function X.StartMoving(self) record(self, "StartMoving"); slots(self).dragging = true end
 function X.StartSizing(self, ...) record(self, "StartSizing", ...); slots(self).dragging = true end
@@ -285,10 +323,23 @@ function X.GetParentKey(self)
     local p = parentOf(self)
     if type(p) == "table" then for key, v in pairs(p) do if v == self and type(key) == "string" then return key end end end
 end
-function X.IsForbidden(self) return slots(self).forbidden and true or false end
-function X.HasSecretValues(self) return slots(self).secret and true or false end
-function X.CanBeAccessedInContext(self) return not slots(self).secret end
-function X.IsAnchoringRestricted(self) return slots(self).anchoringRestricted and true or false end
+-- Object security (Blizzard_APIDocumentationGenerated SimpleFrameScriptObject, SimpleScriptRegion): a frame is forbidden once the
+-- game's own code forbade it (AddForbiddenAspects with an aspect, SetForbidden(true)); an addon's frame never is. A forbidden
+-- frame restricts anchoring, and CanBeAccessedInContext is false only for tainted code that meets a forbidden or restricted
+-- object. Secret values come from the combat restrictions the classic clients do not start, so HasSecretValues is false.
+local function forbidden(self)
+    local s = slots(self)
+    return (s.forbiddenAspects and s.forbiddenAspects ~= 0) or (s["Forbidden!"] and s["Forbidden!"][1]) and true or false
+end
+function X.AddForbiddenAspects(self, aspects) record(self, "AddForbiddenAspects", aspects); local s = slots(self); s.forbiddenAspects = (s.forbiddenAspects or 0) + (tonumber(aspects) or 0) end
+function X.GetForbiddenAspects(self) return slots(self).forbiddenAspects or 0 end
+function X.IsForbidden(self) return forbidden(self) and true or false end
+function X.HasSecretValues() return false end
+function X.IsAnchoringRestricted(self) return forbidden(self) and true or false end
+function X.CanBeAccessedInContext(self)
+    local tainted = type(rawget(_G, "issecure")) == "function" and not _G.issecure()
+    return not (tainted and forbidden(self))
+end
 function X.CanChangeAttribute(self)
     local inCombat = type(rawget(_G, "InCombatLockdown")) == "function" and _G.InCombatLockdown()
     return not (type(self) == "table" and self.protected and inCombat)
@@ -407,9 +458,28 @@ X.GetDuration = held("Duration!")
 X.GetElapsed = held("Elapsed")
 X.GetCooldownDuration = held("CooldownDuration!")
 X.GetTimerDuration = held("TimerDuration!")
-X.GetContentHeight = held("ContentHeight")
-X.GetDisplayInfo = function(self) local v = slots(self)["DisplayInfo!"]; return v and v[1] or nil end
-X.GetModelFileID = function(self) local v = slots(self)["Model!"]; return v and type(v[1]) == "number" and v[1] or nil end
+-- SimpleHTML's content is its text, a line the font size high, wrapped to the frame's width (wiki: API SimpleHTML GetContentHeight).
+function X.GetContentHeight(self) return lineCount(self) * fontSize(self) end
+-- A model shows one thing at a time: a display id, a creature, a file or a unit; each setter replaces the last and ClearModel ends it
+-- (wiki: API Model SetModel, SetDisplayInfo, SetCreature, ClearModel). GetModelFileID answers a file id and nil for a path.
+local MODEL = { "DisplayInfo!", "Creature!", "Model!", "Unit!" }
+local function showModel(self, slot, ...)
+    local t = slots(self)
+    for _, s in ipairs(MODEL) do t[s] = nil end
+    t[slot] = pack(...)
+end
+function X.SetDisplayInfo(self, id) record(self, "SetDisplayInfo", id); showModel(self, "DisplayInfo!", id) end
+function X.SetCreature(self, id) record(self, "SetCreature", id); showModel(self, "Creature!", id) end
+function X.SetModel(self, file) record(self, "SetModel", file); showModel(self, "Model!", file) end
+function X.SetUnit(self, unit, ...) record(self, "SetUnit", unit, ...); showModel(self, "Unit!", unit, ...) end
+function X.ClearModel(self) record(self, "ClearModel"); showModel(self, "Model!"); slots(self)["Model!"] = nil end
+function X.GetDisplayInfo(self) local v = slots(self)["DisplayInfo!"]; return v and v[1] or nil end
+function X.GetModelFileID(self) local v = slots(self)["Model!"]; return v and type(v[1]) == "number" and v[1] or nil end
+function X.GetModelUnitGUID(self)
+    local v = slots(self)["Unit!"]
+    local f = v and rawget(_G, "UnitGUID")
+    return f and f(v[1]) or nil
+end
 X.GetFontObjectForAlphabet = function(self) local v = slots(self).FontObject; return v and v[1] or nil end
 local function scrollRange(self, h)
     local child = W[self] and W[self].scrollChild

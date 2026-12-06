@@ -898,6 +898,12 @@ function Runner.run(spec, opts)
                 asAddon(cur.st.resolveDrivers)
                 if not n then error(("%s handler threw %s"):format(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED", tostring(ferr)), 2) end
             end,
+            -- Level 9: moveCursor(frame) puts the cursor at the frame's center with the frame as mouse focus; moveCursor(nil, x, y) puts
+            -- it at a point with none; moveCursor() puts it back at the screen's center.
+            moveCursor = function(frame, x, y)
+                if not cur.st.level9 then error("ctx.moveCursor: needs offline level 9", 2) end
+                H.moveCursor(frame, x, y)
+            end,
             advance = function(seconds)
                 local ran, werr = asAddon(cur.st.advance, seconds)
                 if werr then error(("a timer callback threw %s"):format(tostring(werr)), 2) end
