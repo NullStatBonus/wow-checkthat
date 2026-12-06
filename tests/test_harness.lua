@@ -259,4 +259,25 @@ test("securecall calls a function or a global's name and returns its results; an
     T.same(st.errors, { "boom", "quiet", "skip" })
 end)
 
+-- perf/surface-cache: a widget state names other frames (its parent, its anchors) and LuaJIT's weak keys are no ephemerons, so the states
+-- kept every fake client a test made alive to the end of the process. restore() drops the states made since the snapshot.
+test("a fake client's frames and state are collected after restore", function()
+    local alive = setmetatable({}, { __mode = "k" })
+    local function make()
+        local restore = H.snapshot()
+        local st = H.stubClient({ client = "era", widgets = true })
+        local p = CreateFrame("Frame")
+        local c = CreateFrame("Frame", nil, p)
+        c:SetPoint("CENTER", p)
+        p:SetSize(10, 10)
+        alive[st], alive[p], alive[c] = true, true, true
+        restore()
+    end
+    make()
+    collectgarbage(); collectgarbage()
+    local left = 0
+    for _ in pairs(alive) do left = left + 1 end
+    T.eq(left, 0, "nothing of the client stays")
+end)
+
 finish()

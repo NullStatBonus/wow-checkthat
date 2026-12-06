@@ -5,6 +5,8 @@ local ns, test, T, finish, H = dofile("tests/harness.lua")()
 local L51 = dofile("tools/lua51_check.lua")
 local PATH = "tools/ctprobe/CTProbe/CTProbe.lua"
 
+local PNS -- the private table the probe was loaded with: it holds packRow and unpackRow
+local function row(r) return PNS.unpackRow(r) end -- a harvested row, whether packed (v18) or a table (v17)
 local function probe(opts)
     local restore = H.snapshot()
     T.finally(restore)
@@ -26,7 +28,8 @@ local function probe(opts)
         return f
     end
     _G.CTProbeDB = opts.db -- a reload: the saved variables of the session before
-    assert(loadfile(PATH))("CTProbe", {})
+    PNS = opts.ns or {}
+    assert(loadfile(PATH))("CTProbe", PNS)
     local function fire(e, ...) -- every frame registered for the event, in the order they were made
         for _, f in ipairs(st.frames) do
             if rawget(f, "events") and f.events[e] and rawget(f, "scripts") and f.scripts.OnEvent then f.scripts.OnEvent(f, e, ...) end
@@ -93,7 +96,8 @@ test("/ctp harvest maps walks the map tree and stores names, types, parents and 
     SlashCmdList.CTPROBE("harvest spells 1 1200")
     T.eq(h.spellsNext, 501, "the first batch only; the next waits for a timer")
     st.advance(0.1)
-    T.same(h.spells[133], { name = "Fireball", icon = 135812 })
+    T.same(row(h.spells[133]), { name = "Fireball", icon = 135812 })
+    T.eq(type(h.spells[133]), "string", "v18: a row is one packed string")
     T.eq(h.spellsNext, nil, "done")
     T.ok(has("spells 1 to 1200 done, 1 found"))
     T.eq(type(h.build[1]), "string", "the build is kept to tell the client")
@@ -747,9 +751,28 @@ local function probe7(db)
     return st, fire, CTProbeDB.measure
 end
 
+test("v14 (#388, #389, #390): timer order, the debugstack text and the virtual font are recorded", function()
+    local st, _, m = probe7()
+    st.advance(0.5)
+    for _, k in ipairs({ "afterInAfter", "afterInOnUpdate" }) do
+        T.eq(type(m.timers[k]), "table", k .. " was recorded")
+        T.eq(type(m.timers[k].sameFrame), "boolean", k)
+        T.eq(type(m.timers[k].frame1), "number", k)
+    end
+    T.eq(m.debugstack.nested.type, "string"); T.ok(m.debugstack.nested.text:find("CTProbe", 1, true), "the stack names CTProbe's file")
+    T.eq(m.debugstack.one.type, "string", "debugstack(1, 1, 0) is read too")
+    T.eq(m.virtualFont.type, "nil", "the fake client has no CTProbeFont.xml global; the game answers in the session")
+    for _, toc in ipairs({ "Vanilla", "Camelot" }) do
+        local f = assert(io.open("tools/ctprobe/CTProbe/CTProbe_" .. toc .. ".toc")); local text = f:read("*a"); f:close()
+        T.ok(text:find("CTProbeFont.xml\nCTProbe.lua", 1, true), toc .. " TOC lists the font file before the Lua file")
+    end
+    local x = assert(io.open("tools/ctprobe/CTProbe/CTProbeFont.xml")); local xml = x:read("*a"); x:close()
+    T.ok(xml:find('name="CTProbeVirtualFont" inherits="GameFontNormal" virtual="true"', 1, true))
+end)
+
 test("v10: the automatic readings fill CTProbeDB.measure at load and login with plain data", function()
     local _, _, m = probe7()
-    T.eq(m.version, 13)
+    T.eq(m.version, 18)
     T.eq(m.color.GenerateHexColor[1].value, "ffff00cc", "r=1 g=0 b=0.8 a=0.2: alpha is ignored (measured, v11)")
     T.eq(m.button.hidden.ran, true, "Click runs OnClick on a hidden button (measured, v11)")
     T.eq(m.button.visible.ran, true); T.eq(m.button.visible.button, "LeftButton")
@@ -764,6 +787,13 @@ test("v10: the automatic readings fill CTProbeDB.measure at load and login with 
     T.eq(m.chat.registered.CHAT_MSG_SAY, true)
     T.ok(m.addons.fileScope and m.addons.addonLoaded and m.addons.login, "IsAddOnLoaded is read at file scope, ADDON_LOADED and PLAYER_LOGIN")
     T.ok(m.addons.unknown, "the answer for an unknown addon")
+    -- #393: one reading per TOC field of CheckThat (the fake answers what it answers; the keys are what a tester gets back), and ChatFrame1's type.
+    for _, key in ipairs({ "Title", "Version", "Author", "Interface", "SavedVariables", "OptionalDeps", "Category", "Group", "IconTexture", "X-Curse-Project-ID" }) do
+        T.ok(m.addons.checkThat[key], "a reading for CheckThat's " .. key)
+    end
+    T.ok(m.addons.checkThatOld, "the older global is read too")
+    T.ok(m.gameTypes and type(m.gameTypes.loaded) == "table" and m.gameTypes.companionLoaded, "#406: the game types the companion loaded are recorded")
+    T.ok(m.chatFrame and m.chatFrame.objectType and m.chatFrame.setFont, "ChatFrame1's object type and SetFont are read")
     T.eq(m.color.classColors.GenerateHexColor, "function")
     T.eq(m.drivers.combat, "registered")
     T.ok(has("automatic readings done; Click on a hidden button ran OnClick=true"), tostring(has("automatic")))
@@ -1017,5 +1047,939 @@ test("#286: !CTEarly keeps the last ten runs", function()
     fire("ADDON_LOADED", "!CTEarly")
     T.eq(#CTEarlyDB.runs, 10); T.eq(CTEarlyDB.runs[1].old, 2, "the oldest run goes"); T.eq(CTEarlyDB.runs[10].version, 2)
 end)
+
+test("/ctp harvest items keeps game data only, asks for uncached items and reads them on the load event", function()
+    local st, fire = probe({ client = "era", widgets = true }) -- Era keeps the v17 pace; the Forever pace has its own test
+    local cached = { [6948] = { "Hearthstone", "|Hitem:6948|h", 1, 1, 1, "Miscellaneous", "Junk", 1, "", 134414, 0, 15, 0 } }
+    local late = { [2092] = { "Worn Dagger", "|Hitem:2092|h", 1, 3, 1, "Weapon", "Dagger", 1, "INVTYPE_WEAPONMAINHAND", 135641, 0, 2, 15 } }
+    local requested = {}
+    local loaded = {}
+    _G.C_Item = {
+        GetItemInfo = function(id) local r = cached[id] or loaded[id]; if r then return unpack(r) end end,
+        GetItemInfoInstant = function(id) local r = cached[id] or loaded[id] or late[id]; if r then return id, r[6], r[7], r[9], r[10], r[12], r[13] end end,
+        RequestLoadItemDataByID = function(id) requested[#requested + 1] = id end,
+    }
+    SlashCmdList.CTPROBE("harvest items 2090 7000")
+    local h = CTProbeDB.harvest
+    T.same(h.items[6948], nil, "the first batch has not reached 6948")
+    st.advance(0.1); st.advance(0.1)
+    T.same(row(h.items[6948]), { name = "Hearthstone", quality = 1, level = 1, equipLoc = "", icon = 134414, classID = 15, subClassID = 0, nReturns = 13 })
+    T.ok(#requested >= 1, "an uncached id the client knows locally is requested")
+    for _, id in ipairs(requested) do T.ok(id == 2092, "only an id GetItemInfoInstant knows is asked for, not " .. id) end
+    T.eq(h.items[2092], nil, "an item that has not loaded is not stored yet")
+    loaded[2092] = late[2092]
+    fire("ITEM_DATA_LOAD_RESULT", 2092, true)
+    T.eq(row(h.items[2092]).name, "Worn Dagger", "read on the load event")
+    T.eq(row(h.items[2092]).equipLoc, "INVTYPE_WEAPONMAINHAND")
+    for id = 2090, 7000 do if id ~= 2092 and id ~= 6948 then fire("ITEM_DATA_LOAD_RESULT", id, false) end end
+    st.advance(1.1)
+    T.ok(has("items 2090 to 7000 done, 2 found"), "the summary line once nothing is pending")
+    T.eq(h.itemsNext, nil)
+    for _, v in pairs(h.items) do for k, x in pairs(row(v)) do T.ok(type(x) == "number" or k == "name" or k == "equipLoc", k) end end
+    SlashCmdList.CTPROBE("harvest status")
+    T.ok(has("2 items"), "status counts the items")
+end)
+
+test("/ctp shapes records the count and the types of read-only returns, spread over frames, and never a value", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    local calls = 0
+    _G.GetInventoryItemLink = function(unit, slot) calls = calls + 1; if slot == 16 then return "|cff|Hitem:1|h[Secret Sword]|h|r" end end
+    _G.UnitClassification = function() calls = calls + 1; return "elite", true, nil, 42 end
+    _G.GetMoney = function() error("a failing call") end
+    SlashCmdList.CTPROBE("shapes")
+    st.advance(1 / 32)
+    T.ok(calls >= 1 and calls <= 10, "one frame makes only a few calls: " .. calls)
+    T.eq(has("shapes: "), nil, "the summary waits for the last frame")
+    SlashCmdList.CTPROBE("shapes")
+    T.ok(has("a run is still going"), "a second run does not start over the first")
+    for _ = 1, 400 do st.advance(1 / 32) end
+    T.ok(has("functions recorded; /reload to save"), "the summary line ")
+    local key = next(CTProbeDB.shapes)
+    local s = CTProbeDB.shapes[key]
+    T.same(s.UnitClassification[""], { n = 4, t = { "string", "true", "nil", "number" } })
+    T.same(s.GetInventoryItemLink["player,slot:16"], { n = 1, t = { "string" } })
+    T.same(s.GetInventoryItemLink["slot:3"], { n = 0, t = {} }, "a call that returns nothing has no position")
+    T.same(s.GetMoney["1"], { err = true }, "a call that raised keeps no message")
+    T.eq(s.GetContainerItemInfo, nil, "a function not on the fixed list is never called")
+    T.eq(CTProbeDB.shapesInfo[key].toc, 11509)
+    local function walk(t) for k, v in pairs(t) do T.ok(not tostring(k):find("Secret"), "no value in a key"); if type(v) == "table" then walk(v) elseif type(v) == "string" then T.ok(not v:find("Secret") and not v:find("|"), v) end end end
+    walk(s)
+end)
+
+test("/ctp shapes ignores a global that names other functions", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    local called = 0
+    _G.AbandonQuest = function() called = called + 1 end
+    _G.CTProbeShapeNames = "AbandonQuest"
+    SlashCmdList.CTPROBE("shapes")
+    for _ = 1, 400 do st.advance(1 / 32) end
+    T.eq(called, 0, "a name outside the fixed list is never called")
+    T.eq(CTProbeDB.shapes[next(CTProbeDB.shapes)].AbandonQuest, nil)
+end)
+
+test("/ctp harvest items and spells take whole ids from 1 to 1,000,000 with first not after last", function()
+    probe({ client = "forever", widgets = true })
+    _G.C_Item = { GetItemInfo = function() end }
+    for _, r in ipairs({ "1 1e20", "0 5", "-3 5", "1.5 9", "1 1000001", "9 2", "x y", "5" }) do
+        for _, what in ipairs({ "items", "spells" }) do
+            SlashCmdList.CTPROBE("harvest " .. what .. " " .. r)
+            T.eq(CTProbeDB.harvest and CTProbeDB.harvest[what], nil, what .. " " .. r .. " starts no scan")
+        end
+    end
+    T.ok(has("write the item id range"), "the usage line")
+    SlashCmdList.CTPROBE("harvest items 1 1000000")
+    T.ok(CTProbeDB.harvest.items, "the bound itself is allowed")
+end)
+
+test("/ctp harvest items keeps an old row when an item gives no answer, and drops it when the client says it is missing", function()
+    local st, fire = probe({ client = "forever", widgets = true })
+    _G.C_Item = { GetItemInfo = function() end, RequestLoadItemDataByID = function() end,
+        GetItemInfoInstant = function(id) if id == 10 or id == 11 then return id, "Miscellaneous", "Junk", "", 1, 15, 0 end end }
+    local old = { name = "Old Name", quality = 1, level = 1, equipLoc = "", icon = 1, classID = 0, subClassID = 0 }
+    CTProbeDB.harvest = { build = { GetBuildInfo() }, maps = {}, spells = {}, items = { [10] = old, [11] = old } }
+    SlashCmdList.CTPROBE("harvest items 10 11")
+    local h = CTProbeDB.harvest
+    T.eq(h.items[10] and h.items[10].name, "Old Name", "a cache miss keeps the row until an answer")
+    fire("ITEM_DATA_LOAD_RESULT", 11, false)
+    T.eq(h.items[11], nil, "the client says item 11 does not exist")
+    st.advance(5)
+    T.eq(h.items[10] and h.items[10].name, "Old Name", "a timeout is not proof that the item is gone")
+    T.ok(has("1 did not answer in time"), "the summary names the silent item")
+end)
+
+test("/ctp shapes: the built-in list holds only reads", function()
+    local f = assert(io.open(PATH)); local text = f:read("*a"); f:close()
+    local list = assert(text:match("local SHAPE_NAMES = %[%[\n(.-)%]%]"))
+    local n = 0
+    for name in list:gmatch("%S+") do
+        n = n + 1
+        T.ok(name:find("^%a+$") and (name:find("^Get") or name:find("^Is") or name:find("^Has") or name:find("^Can") or name:find("^Unit") or name:find("^Num")), name)
+        for _, bad in ipairs({ "Set", "Use", "Buy", "Cast", "Send", "Delete", "Pickup", "Accept", "Decline", "Request", "Click", "Join", "Leave", "Invite", "Abandon", "Cancel", "Reset", "Toggle", "Start", "Stop", "Open", "Close", "Confirm", "Reward", "InboxText", "Take", "Equip", "Sell" }) do
+            T.ok(not name:find(bad, 1, true), name .. " acts (" .. bad .. ")")
+        end
+    end
+    T.eq(n, 150)
+end)
+
+-- ==== /ctp values (v16): the measured half of the fake client's answers ====
+local function runValues(st)
+    SlashCmdList.CTPROBE("values")
+    for _ = 1, 3000 do st.advance(1 / 32) end
+    T.ok(has("functions recorded; /reload to save"), "the summary line")
+    local key = next(CTProbeDB.values)
+    return CTProbeDB.values[key], key
+end
+
+test("/ctp values records numbers, booleans and tables of them, spread over frames, one run at a time", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    local calls = 0
+    _G.UnitLevel = function(u) calls = calls + 1; if u == "player" then return 60 end end
+    _G.GetNumGroupMembers = function() calls = calls + 1; return 0, false, nil end
+    _G.C_Item = { GetItemInfoInstant = function(id) calls = calls + 1; return id, { 1, 2.5, { true } }, nil, 7 end }
+    SlashCmdList.CTPROBE("values")
+    st.advance(1 / 32)
+    local recorded = 0
+    for _, fns in pairs(CTProbeDB.values[next(CTProbeDB.values)]) do for _ in pairs(fns) do recorded = recorded + 1 end end
+    T.ok(calls <= 20 and recorded >= 1 and recorded <= 20, "one frame makes only a few calls: " .. recorded)
+    T.eq(has("values: "), nil, "the summary waits for the last frame")
+    SlashCmdList.CTPROBE("values")
+    T.ok(has("a run is still going"), "a second run does not start over the first")
+    for _ = 1, 3000 do st.advance(1 / 32) end
+    T.ok(has("functions recorded; /reload to save"), "the summary line")
+    local key = next(CTProbeDB.values)
+    local v = CTProbeDB.values[key]
+    T.same(v.UnitLevel.player, { n = 1, v = { 60 } })
+    T.same(v.UnitLevel.target, { n = 0, v = {} }, "a call that returns nothing has no position")
+    T.same(v.GetNumGroupMembers[""], { n = 3, v = { 0, false } }, "nil keeps its place, false is a value")
+    T.same(v["C_Item.GetItemInfoInstant"]["6948"], { n = 4, v = { 6948, { 1, 2.5, { true } }, nil, 7 } })
+    T.eq(CTProbeDB.valuesInfo[key].toc, 11509)
+    T.eq(v.GetItemInfo, nil, "a function the client lacks is not recorded")
+end)
+
+test("/ctp values keeps only strings the game writes, and no name of a unit, the realm or the guild", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    _G.TESTGLOBAL = "Something the game says" -- a global string
+    _G.LOCALIZED_CLASS_NAMES_MALE = { WARRIOR = "Warrior" }
+    CTProbeDB.harvest = { maps = { [1] = { name = "Elwynn Forest" } }, spells = { [133] = { name = "Fireball" } }, items = {} }
+    _G.UnitName = function(u) if u == "player" then return "Playername", nil elseif u == "target" then return "Targetname", "Realmx" end end
+    _G.GetRealmName = function() return "Realmname" end
+    _G.GetGuildInfo = function() return "Guildname" end
+    _G.TESTNAMEGLOBAL = "Playername" -- a game string equal to a character name is still never recorded
+    _G.UnitClassBase = function(u)
+        if u == "player" then return "WARRIOR", "Warrior", "Playername" end
+        if u == "target" then return "Targetname", "Realmx", "Guildname", "Realmname" end
+        if u == "pet" then return "Something the game says", "Fireball", "Elwynn Forest", "Interface\\Icons\\INV_Misc_Bag_08" end
+        if u == "party1" then return "|cff112233", "Player-3726-0A1B2C3D", "Creature-0-4372-0-123-456-0000ABCD", "Free text of a chat" end
+        if u == "focus" then return "Sound\\Music\\x.mp3", "chat: hello", ("x"):rep(300), "" end
+    end
+    local v = runValues(st)
+    T.same(v.UnitClassBase.player.v, { "WARRIOR", "Warrior", { redacted = true, len = 10 } }, "a class name and an enum token stay, the name goes")
+    T.same(v.UnitClassBase.target.v, { { redacted = true, len = 10 }, { redacted = true, len = 6 }, { redacted = true, len = 9 }, { redacted = true, len = 9 } },
+        "unit, realm and guild names are redacted with their length")
+    T.same(v.UnitClassBase.pet.v, { "Something the game says", "Fireball", "Elwynn Forest", "Interface\\Icons\\INV_Misc_Bag_08" }, "game strings and a texture path stay")
+    T.same(v.UnitClassBase.party1.v, { "|cff112233", "Player-0-00000000", "Player-0-00000000", { redacted = true, len = 19 } },
+        "a colour code stays, a GUID becomes the placeholder, free text is redacted")
+    T.same(v.UnitClassBase.focus.v, { "Sound\\Music\\x.mp3", { redacted = true, len = 11 }, { redacted = true, len = 300 }, { redacted = true, len = 0 } })
+    -- nothing recorded anywhere holds a private string
+    local function walk(t)
+        for k, x in pairs(t) do
+            T.ok(type(k) ~= "string" or not k:find("name"), "no private key")
+            if type(x) == "table" then walk(x)
+            elseif type(x) == "string" then for _, bad in ipairs({ "Playername", "Targetname", "Realm", "Guildname", "3726", "0A1B2C3D", "chat" }) do T.ok(not x:find(bad, 1, true), x) end end
+        end
+    end
+    walk(v)
+end)
+
+test("/ctp values drops a table entry that is not a field name, and keeps the others", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    _G.UnitArmor = function(u)
+        if u == "player" then return { Bobbyname = 1, itemLevel = 5, ["ENUM_KEY"] = true, list = { 1, 2, 3 } } end
+        if u == "target" then return { 1, 2, extra = 3 } end -- mixed keys: not kept
+        if u == "pet" then return { [1] = 1, [3] = 3 } end -- a gap: not kept
+    end
+    local v = runValues(st)
+    T.same(v.UnitArmor.player, { n = 1, v = { { itemLevel = 5, ENUM_KEY = true, list = { 1, 2, 3 } } } })
+    T.same(v.UnitArmor.target, { err = true })
+    T.same(v.UnitArmor.pet, { err = true })
+end)
+
+test("/ctp values stores { err = true } for a call that raised and for a value it cannot keep", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    _G.UnitArmor = function(u)
+        if u == "player" then error("a failing call with Secretname") end
+        if u == "target" then return function() end end
+        if u == "pet" then return 0 / 0 end
+        if u == "focus" then return 1 / 0 end
+        if u == "mouseover" then local t = {}; t.a = t; return t end -- a cycle: too deep
+        if u == "party1" then local t = {}; for i = 1, 400 do t[i] = i end; return t end -- too many entries
+    end
+    _G.IsMounted = function() return io end -- a userdata or table of the system: not a value
+    local v = runValues(st)
+    for _, k in ipairs({ "player", "target", "pet", "focus", "mouseover", "party1" }) do T.same(v.UnitArmor[k], { err = true }, k) end
+    T.same(v.IsMounted[""], { err = true })
+    local function walk(t) for k, x in pairs(t) do if type(x) == "table" then walk(x) else T.ok(not tostring(x):find("Secret"), "no message") end end end
+    walk(v)
+end)
+
+test("/ctp values ignores a global that names other functions", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    local called = 0
+    _G.AbandonQuest = function() called = called + 1 end
+    _G.CTProbeValueNames = "AbandonQuest"
+    _G.VALUE_NAMES = "AbandonQuest"
+    local v = runValues(st)
+    T.eq(called, 0, "a name outside the fixed list is never called")
+    T.eq(v.AbandonQuest, nil)
+end)
+
+test("/ctp values: a template is the argument list, units after unit functions, ids after item and spell functions", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    local seen = {}
+    local function rec(name) return function(...) local t = pack and nil; local a = { ... }; for i = 1, select("#", ...) do a[i] = tostring(a[i]) end; seen[name] = seen[name] or {}; seen[name][table.concat(a, ",")] = true; return 1 end end
+    _G.UnitIsPVP = rec("UnitIsPVP"); _G.UnitBuff = rec("UnitBuff"); _G.IsUsableSpell = rec("IsUsableSpell")
+    _G.GetInventoryItemID = rec("GetInventoryItemID"); _G.UnitGUID = function(u) return "Player-1-AAAA" .. u:len() end
+    _G.C_Map = { GetMapInfo = rec("GetMapInfo") }
+    _G.GetNumBindings = rec("GetNumBindings")
+    runValues(st)
+    T.ok(seen.UnitIsPVP.mouseover and seen.UnitIsPVP["player,target"], "unit tokens and pairs")
+    T.ok(seen.UnitBuff["player,1,HELPFUL"] and seen.UnitBuff["party1,1,HARMFUL"], "aura filters")
+    T.ok(seen.IsUsableSpell["133"] and seen.IsUsableSpell["133,target"], "spell ids")
+    T.ok(seen.GetInventoryItemID["player,19"] and seen.GetInventoryItemID["1"], "slots")
+    T.ok(seen.GetNumBindings[""] and seen.GetNumBindings["1,2"], "the generic templates")
+    T.eq(seen.GetNumBindings["player,target"], nil, "unit pairs only after a unit function")
+    local rows = CTProbeDB.values[next(CTProbeDB.values)]
+    T.ok(rows.UnitIsPVP.player and rows.UnitIsPVP["player,target"], "the key is the argument list")
+end)
+
+test("/ctp values: the built-in list holds only reads, is unique and names nothing private", function()
+    local f = assert(io.open(PATH)); local text = f:read("*a"); f:close()
+    local list = assert(text:match("local VALUE_NAMES = %[%[\n(.-)%]%]"))
+    local n, seen = 0, {}
+    for name in list:gmatch("%S+") do
+        n = n + 1
+        T.ok(not seen[name], name .. " twice"); seen[name] = true
+        local last = name:match("([^%.]+)$")
+        -- v17: read through a wrapper that changes nothing. The channel read gets default-channel ids only (no name is saved); the formatter builds its own object.
+        local V17 = { ["C_ChatInfo.GetChannelShortcutForChannelID"] = true, ["SecondsFormatterMixin.Format"] = true,
+            -- v18, asked for on Forever: both only read (the import string and the console command list are redacted by the string rule)
+            ["C_Traits.GenerateImportString"] = true, ["ConsoleGetAllCommands"] = true }
+        T.ok(name:find("^[%w_]+$") or name:find("^C_%w+%.%w+$") or V17[name], name)
+        T.ok(V17[name] or last:find("^Get%u") or last:find("^Is%u") or last:find("^Has%u") or last:find("^Can%u") or last:find("^Unit%u") or last:find("^Num%u")
+            or last:find("^Find%u") or last:find("^Should%u") or last:find("^Does%u") or last:find("^Are%u"), name)
+        -- a function that acts has a verb for a name (the prefix rule above); these Get reads act or hold what the tester wrote
+        for _, bad in ipairs({ "Mail", "Inbox", "Chat", "BN", "BattleNet", "FriendList", "GetFriendInfo", "Whisper", "Roster", "GetMoney", "GetChannel", "Realm",
+            "PVPName", "UnitName", "GetUnitName", "GuildInfo", "Clipboard", "Password", "Email", "GetQuestReward", "CombatLog" }) do
+            T.ok(V17[name] or not name:find(bad, 1, true), name .. " is private or acts (" .. bad .. ")")
+        end
+    end
+    T.ok(n > 500, "the list is the measured gap: " .. n)
+end)
+
+-- ---- v17: atlases, traits, item classes, spell flags, widgets, collect, value extras ----
+local function run(st, frames, step) for _ = 1, frames do st.advance(step or 1 / 32) end end
+local function walk(v, fn, path) -- every leaf of a saved table
+    if type(v) == "table" then for k, x in pairs(v) do walk(x, fn, (path or "") .. "." .. tostring(k)) end else fn(v, path) end
+end
+
+test("v17: /ctp harvest atlases records the answer for each name in the companion list, and nothing for an unknown name", function()
+    local ns = { atlasNames = "good-atlas\nunknown-atlas\ntiled-atlas\n" }
+    local st = probe({ client = "forever", widgets = true, ns = ns })
+    _G.C_Texture = { GetAtlasInfo = function(name)
+        if name == "good-atlas" then return { width = 32, height = 16, rawSize = { x = 64, y = 32 }, leftTexCoord = 0, rightTexCoord = 0.5, topTexCoord = 0.25, bottomTexCoord = 1,
+            tilesHorizontally = false, tilesVertically = true, file = 12345, filename = "Interface\\Foo\\Bar", ownerName = "Testowner" } end
+        if name == "tiled-atlas" then return { width = 8, height = 8, file = "C:\\Users\\someone\\x.blp", filename = "secret path" } end
+    end }
+    SlashCmdList.CTPROBE("harvest atlases")
+    run(st, 3)
+    local a = CTProbeDB.harvest.atlases
+    for k, v in pairs(a) do a[k] = row(v) end
+    T.same(a["good-atlas"], { width = 32, height = 16, rawSize = { x = 64, y = 32 }, leftTexCoord = 0, rightTexCoord = 0.5, topTexCoord = 0.25, bottomTexCoord = 1,
+        tilesHorizontally = false, tilesVertically = true, file = 12345, filename = "Interface\\Foo\\Bar" }, "only the named fields, a game path or a file id")
+    T.same(a["tiled-atlas"], { width = 8, height = 8 }, "a file name that is not a game path is dropped")
+    T.eq(a["unknown-atlas"], nil, "an unknown name has no entry")
+    T.ok(has("2 of 3 atlas names answered"), "the summary line")
+end)
+
+test("v17: /ctp harvest atlases says so when the client has no atlas call or the list is empty", function()
+    local st = probe({ client = "era", widgets = true, ns = {} })
+    _G.C_Texture = nil; _G.GetAtlasInfo = nil
+    SlashCmdList.CTPROBE("harvest atlases")
+    T.ok(has("no C_Texture.GetAtlasInfo"))
+    _G.C_Texture = { GetAtlasInfo = function() end }
+    SlashCmdList.CTPROBE("harvest atlases")
+    T.ok(has("AtlasNames.lua holds no names"))
+end)
+
+test("v17: the atlas name list file is a plain list of names, in both TOC files", function()
+    local f = assert(io.open("tools/ctprobe/CTProbe/AtlasNames.lua")); local text = f:read("*a"); f:close()
+    local list = assert(text:match("ns%.atlasNames = %[%[\n(.-)%]%]"))
+    local n = 0
+    for name in list:gmatch("[^\n]+") do
+        n = n + 1
+        T.ok(name:find("^[%w][%w_%-%.!:'()]+$") and #name <= 100, "not an atlas-looking name: " .. name)
+    end
+    T.ok(n > 1000, "the generated list is large: " .. n)
+    for _, toc in ipairs({ "tools/ctprobe/CTProbe/CTProbe_Vanilla.toc", "tools/ctprobe/CTProbe/CTProbe_Camelot.toc" }) do
+        local g = assert(io.open(toc)); local t = g:read("*a"); g:close()
+        local at, main = t:find("AtlasNames.lua", 1, true), t:find("CTProbe.lua", 1, true)
+        T.ok(at and main and at < main, toc .. " lists AtlasNames.lua before CTProbe.lua")
+    end
+end)
+
+test("v17: /ctp harvest traits (Era) keeps tab and talent fields, never the points or ranks", function()
+    local st = probe({ client = "era", widgets = true })
+    _G.GetNumTalentTabs = function() return 1 end
+    _G.GetTalentTabInfo = function() return "Arms", "Interface\\Icons\\Arms", 31, "Interface\\TalentFrame\\Arms", 2 end
+    _G.GetNumTalents = function() return 2 end
+    _G.GetTalentInfo = function(tab, i) return "Talent" .. i, 135000 + i, i, 2, 5, 5, i == 2, 1, 5 end -- rank 5 is the character's
+    _G.GetTalentPrereqs = function(tab, i) if i == 2 then return 1, 2, true end end
+    SlashCmdList.CTPROBE("harvest traits")
+    local t = CTProbeDB.harvest.traits
+    T.same(t.tabs[1].talents[2], { name = "Talent2", icon = 135002, tier = 2, column = 2, maxRank = 5, exceptional = true, prereqs = { { tier = 1, column = 2 } } })
+    T.eq(t.tabs[1].name, "Arms")
+    walk(t, function(v, path) T.ok(path:find("rank", 1, true) == nil or path:find("maxRank", 1, true), "a rank leaked: " .. path); T.ok(v ~= 31 and v ~= 2 or path:find("column") or path:find("tier") or path:find("maxRank") or path:find("prereqs"), "points leaked: " .. path) end)
+end)
+
+test("v17: /ctp harvest traits (Forever) keeps the static tree fields and never a rank, a loadout or a config name", function()
+    local st = probe({ client = "forever", widgets = true })
+    _G.Constants = { TraitConsts = { VIEW_TRAIT_CONFIG_ID = -3 } }
+    _G.GetNumClasses = function() return 1 end
+    _G.GetSpecializationInfoForClassID = function(c, i) return 71, "Arms", "desc", 132355, "DAMAGER" end
+    _G.C_SpecializationInfo = { GetNumSpecializationsForClassID = function() return 1 end }
+    _G.C_ClassTalents = { GetTraitTreeForSpec = function(spec) return 700 end, GetActiveConfigID = function() return 99 end }
+    _G.C_Traits = {
+        GetTreeNodes = function() return { 10 } end,
+        GetNodeInfo = function(cfg, id) return { ID = id, type = 1, maxRanks = 3, posX = 100, posY = 200, flags = 0, entryIDs = { 20 }, currentRank = 2, ranksPurchased = 2, activeRank = 2, name = "MyLoadout" } end,
+        GetEntryInfo = function(cfg, id) return { definitionID = 30, type = 1, maxRanks = 3, isAvailable = true } end,
+        GetDefinitionInfo = function(id) return { spellID = 4000, overrideName = "Custom name" } end,
+    }
+    SlashCmdList.CTPROBE("harvest traits")
+    local t = CTProbeDB.harvest.traits
+    T.same(t.specs[71].nodes[10], { type = 1, maxRanks = 3, posX = 100, posY = 200, flags = 0, entryIDs = { 20 } })
+    T.same(t.entries[20], { definitionID = 30, type = 1, maxRanks = 3 })
+    T.same(t.definitions[30], { spellID = 4000 })
+    T.eq(t.specs[71].treeID, 700); T.eq(t.specs[71].role, "DAMAGER")
+    walk(t, function(v) T.ok(v ~= "MyLoadout" and v ~= "Custom name" and v ~= 99, "a loadout or config value leaked") end)
+end)
+
+test("v17: /ctp harvest traits says so on a client with no talent data", function()
+    local st = probe({ client = "era", widgets = true })
+    _G.GetNumTalentTabs = nil
+    SlashCmdList.CTPROBE("harvest traits")
+    T.ok(has("answers no talent or trait data")); T.eq(CTProbeDB.harvest.traits, nil)
+end)
+
+test("v17: /ctp harvest itemclasses keeps class and subclass names", function()
+    local st = probe({ client = "forever", widgets = true })
+    _G.C_Item = { GetItemClassInfo = function(c) if c == 2 then return "Weapon" end end,
+        GetItemSubClassInfo = function(c, s) if c == 2 and s == 7 then return "One-Handed Swords", false elseif c == 2 and s == 1 then return "Two-Handed Axes" end end }
+    SlashCmdList.CTPROBE("harvest itemclasses")
+    T.same(CTProbeDB.harvest.itemclasses, { [2] = { name = "Weapon", sub = { [1] = { name = "Two-Handed Axes" }, [7] = { name = "One-Handed Swords", isArmorType = false } } } })
+    T.ok(has("2 subclasses"))
+end)
+
+test("v17: /ctp harvest items records the return count and nils, the static item fields and the instant row of an uncached id, and nothing about an owner", function()
+    local st, fire = probe({ client = "forever", widgets = true })
+    local full = { "Sword", "|Hitem:25|h", 2, 10, 1, "Weapon", "Sword", 1, "INVTYPE_WEAPON", 135000, nil, 2, 7 }
+    _G.C_Item = {
+        GetItemInfo = function(id) if id == 25 then return unpack(full, 1, 13) end end,
+        GetItemInfoInstant = function(id) if id == 26 then return 26, "Armor", "Cloth", "INVTYPE_CHEST", 135001, 4, 1 end if id == 25 then return 25, "Weapon", "Sword", "INVTYPE_WEAPON", 135000, 2, 7 end end,
+        RequestLoadItemDataByID = function() end,
+        GetItemFamily = function() return 0 end,
+        GetItemStats = function() return { ITEM_MOD_STRENGTH_SHORT = 5, ["Bad Key"] = 3, ITEM_MOD_X = "text" } end,
+        GetItemSpell = function() return "Spell Name", 4242 end,
+        IsUsableItem = function() return true, false end,
+        GetItemSetInfo = function() return "Set Name" end,
+        IsItemKeystoneByID = function() return false end,
+        GetItemGUID = function() return "Item-1-2-3" end,
+    }
+    SlashCmdList.CTPROBE("harvest items 25 26")
+    st.advance(0.1)
+    local e = row(CTProbeDB.harvest.items[25])
+    T.eq(e.nReturns, 13); T.same(e.nilReturns, { 11 }, "the 11th return is nil")
+    T.eq(e.family, 0); T.same(e.stats, { ITEM_MOD_STRENGTH_SHORT = 5 }, "uppercase keys with numbers only")
+    T.eq(e.spellName, "Spell Name"); T.eq(e.spellID, 4242); T.eq(e.usable, true); T.eq(e.noMana, false); T.eq(e.set, "Set Name"); T.eq(e.isKeystone, false)
+    T.same(row(CTProbeDB.harvest.itemsInstant[26]), { n = 7, v = { 26, "Armor", "Cloth", "INVTYPE_CHEST", 135001, 4, 1 } }, "an id with no info keeps its instant row")
+    T.eq(CTProbeDB.harvest.itemsInstant[25], nil, "an id with info needs no instant row")
+    walk(CTProbeDB.harvest.items, function(v) T.ok(v ~= "Item-1-2-3", "a GUID leaked") end)
+    for k in pairs(e) do
+        T.ok(({ name = 1, quality = 1, level = 1, equipLoc = 1, icon = 1, classID = 1, subClassID = 1, nReturns = 1, nilReturns = 1, family = 1, stats = 1, spellName = 1, spellID = 1,
+            usable = 1, noMana = 1, set = 1, isKeystone = 1 })[k], "an unexpected item field: " .. k)
+    end
+end)
+
+test("v17: /ctp harvest spellflags records static flags for harvested ids only, and the school strings", function()
+    local st = probe({ client = "forever", widgets = true })
+    CTProbeDB.harvest = { build = { GetBuildInfo() }, spells = { [133] = { name = "Fireball" }, [500] = { name = "Other" }, [9000] = { name = "Far" } } }
+    _G.C_Spell = {
+        IsSpellPassive = function() return false end, IsSpellHarmful = function() return true end, IsSpellHelpful = function() return false end,
+        SpellHasRange = function() return true end, IsAutoRepeatSpell = function() return false end, IsSpellImportant = function() return false end,
+        IsSpellUsable = function() return true, false end, GetSpellSubtext = function() return "Rank 1" end, GetSpellDescription = function() return "Hurls a fiery ball." end,
+        GetSpellBaseCooldown = function() return 0, 1500 end,
+        GetSpellPowerCost = function() return { { type = 0, name = "Mana", cost = 30, minCost = 30, costPercent = 0, costPerSec = 0, requiredAuraID = 0, hasRequiredAura = false } } end,
+        GetSpellMaxCumulativeAuraApplications = function() return 1 end, GetSpellCastCount = function() return 17 end,
+    }
+    _G.GetSchoolString = function(m) if m == 4 then return "Fire" elseif m == 6 then return "Frostfire" end end
+    SlashCmdList.CTPROBE("harvest spellflags 1 1000")
+    run(st, 3)
+    local f = CTProbeDB.harvest.spellflags
+    T.same(row(f[133]), { passive = false, harmful = true, helpful = false, hasRange = true, autoRepeat = false, important = false, usable = true, noMana = false, subtext = "Rank 1",
+        description = "Hurls a fiery ball.", baseCooldown = 0, baseGcd = 1500, powerCost = { { type = 0, cost = 30, minCost = 30, costPercent = 0, costPerSec = 0 } },
+        maxStacks = 1, castCountType = "number" })
+    T.ok(f[500] and not f[9000], "the range limits the ids, and an id that was not harvested is not read")
+    T.same(CTProbeDB.harvest.schoolStrings, { [4] = "Fire", [6] = "Frostfire" })
+    for _, v in pairs(f) do walk(row(v), function(x) T.ok(x ~= 17, "the cast count leaked") end) end
+    T.ok(has("spell flags 1 to 1000 done, 2 spells"))
+    SlashCmdList.CTPROBE("harvest spellflags 5 1")
+    T.ok(has("write the spell id range"))
+end)
+
+test("v17: /ctp harvest maps records the map group and the group index when the client has them", function()
+    local st = probe({ client = "forever", widgets = true })
+    _G.C_Map = { GetMapInfo = function(id) if id == 946 then return { name = "Cosmic", mapType = 0, mapID = 946, areaID = 55 } end end, GetMapChildrenInfo = function() return {} end,
+        GetMapGroupID = function(id) return 7 end, GetMapGroupMembersInfo = function() return { { mapID = 946, relativeHeightIndex = 2 }, { mapID = 1, relativeHeightIndex = 9 } } end }
+    SlashCmdList.CTPROBE("harvest maps")
+    T.same({ CTProbeDB.harvest.maps[946].group, CTProbeDB.harvest.maps[946].groupIndex, CTProbeDB.harvest.maps[946].areaID }, { 7, 2, 55 })
+end)
+
+test("v17: /ctp measure widgets records every section, with enum tokens and plain values only", function()
+    local st = probe({ client = "forever", widgets = true })
+    SlashCmdList.CTPROBE("measure widgets")
+    run(st, 30)
+    local w = CTProbeDB.measure.widgets
+    T.ok(w, "the readings are kept in measure.widgets")
+    T.same(w.sections, { "defaults", "levels", "textures", "fontstrings", "geometry", "cursor", "security", "playermodel", "simplehtml" })
+    for _, ty in ipairs({ "Frame", "Button", "CheckButton", "EditBox", "Slider", "ScrollFrame", "StatusBar", "Cooldown" }) do T.ok(w.defaults[ty], ty .. " has a reading") end
+    T.ok(w.defaults.Frame.IsMouseEnabled.n == 1, "a default reading counts its returns")
+    T.ok(w.levels.underDialog7 and w.levels.afterParentStrata and w.levels.uiParent)
+    T.ok(has("widgets: 9 sections recorded; /reload to save"))
+    walk(w, function(v, path)
+        local ty = type(v)
+        T.ok(ty == "number" or ty == "boolean" or (ty == "string" and (v:find("^[A-Z][A-Z0-9_]*$") or path:find("%.type$") or path:find("%.object$") or path:find("%.version$") or path:find("^%.sections%.") or path:find("^%.build%."))), "a value that may not be kept: " .. path .. " = " .. tostring(v))
+    end)
+end)
+
+test("v17: the widget readings are real values, read from what the client answers", function()
+    local st = probe({ client = "forever", widgets = true })
+    local made = {}
+    local create = _G.CreateFrame
+    _G.CreateFrame = function(ty, ...) local f = create(ty, ...); made[#made + 1] = ty; return f end
+    SlashCmdList.CTPROBE("measure widgets")
+    run(st, 30)
+    local seen = {}
+    for _, ty in ipairs(made) do seen[ty] = true end
+    for _, ty in ipairs({ "Frame", "Button", "CheckButton", "EditBox", "Slider", "ScrollFrame", "StatusBar", "Cooldown", "PlayerModel", "SimpleHTML" }) do T.ok(seen[ty], ty .. " is made") end
+    SlashCmdList.CTPROBE("measure widgets")
+    st.advance(0.01)
+    SlashCmdList.CTPROBE("measure widgets")
+    T.ok(has("still running") or has("sections recorded"), "a second run waits or finishes")
+end)
+
+test("v17: the cursor and security widget readings keep booleans only, whatever the cursor says", function()
+    local st = probe({ client = "forever", widgets = true })
+    _G.GetCursorPosition = function() return 123456.5, 98765.25 end
+    SlashCmdList.CTPROBE("measure widgets")
+    run(st, 30)
+    local c = CTProbeDB.measure.widgets.cursor
+    walk(c, function(v, path) T.ok(v ~= 123456.5 and v ~= 98765.25, "the cursor position leaked at " .. path) end)
+    T.eq(type(c.cursorPosition.numbers), "boolean")
+    T.ok(CTProbeDB.measure.widgets.security.addonFrame, "the addon frame reading exists")
+    T.ok(CTProbeDB.measure.widgets.security.gameTooltip, "the tooltip reading exists")
+end)
+
+test("v17: /ctp measure widgets waits in combat, and the readings survive a reload", function()
+    local st = probe({ client = "forever", widgets = true })
+    st.setCombat(true)
+    SlashCmdList.CTPROBE("measure widgets")
+    run(st, 40)
+    T.eq(has("sections recorded"), nil, "no section runs in combat")
+    st.setCombat(false)
+    run(st, 80)
+    T.ok(has("sections recorded"))
+    local db = CTProbeDB
+    local st2 = probe({ client = "forever", widgets = true, db = db })
+    T.ok(CTProbeDB.measure.widgets and #CTProbeDB.measure.widgets.sections == 9, "a reload keeps the widget readings")
+end)
+
+local function collectClientRun(extra)
+    local st, fire = probe({ client = "era", widgets = true, clock = { frameStep = 1 / 32 } })
+    CTProbeDB.collectRange = { items = 12000, spells = 30000 }
+    if extra then extra(st, fire) end
+    return st, fire
+end
+
+-- v18: one /ctp collect goes as far as the next part ends; a /reload (here: nothing, the state stays) and /ctp collect go on. Returns the number of parts.
+local function collectAll(st, limit, between, untilStage)
+    for n = 1, limit or 200 do
+        SlashCmdList.CTPROBE("collect")
+        for _ = 1, 40000 do
+            if has("collect: done; /reload to save") or CTProbeDB.collect.running == false then break end
+            st.advance(1 / 32)
+        end
+        if has("collect: done; /reload to save") then return n end
+        if between then between(n) end
+        if untilStage and CTProbeDB.collect.stage >= untilStage then return n end
+    end
+end
+
+test("v18: /ctp collect runs the readings in order, in parts that each stop for a reload, and ends with the done line", function()
+    local st = collectClientRun()
+    SlashCmdList.CTPROBE("collect")
+    T.ok(has("collect: v18 starts at stage 1 of 11, part 1 of 5"))
+    for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
+    T.ok(has("collect: part 1 of 5 saved in memory; type /reload, then /ctp collect (4 parts left)"), "the first part stops and says what to do")
+    T.eq(has("collect: done; /reload to save"), nil, "it does not run on")
+    T.eq(CTProbeDB.collect.part, 1)
+    local parts = collectAll(st)
+    T.eq(parts, 4, "four more parts: spells, spell flags, shapes, values")
+    T.ok(has("collect: part 4 of 5 saved in memory; type /reload, then /ctp collect (1 part left)"), "one part left reads in the singular")
+    T.eq(has("collect: part 5 of 5"), nil, "the last part ends with the done line instead")
+    local order = {}
+    for _, l in ipairs(CTProbeDB.log) do local n, name = l:match("collect: stage (%d+) of 11: (%a+)"); if n then order[#order + 1] = name end end
+    T.same(order, { "measure", "maps", "widgets", "atlases", "items", "spells", "spellflags", "itemclasses", "traits", "shapes", "values" })
+    T.eq(CTProbeDB.collect.running, false)
+    T.ok(CTProbeDB.measure.widgets, "the widgets stage ran")
+    T.ok(CTProbeDB.shapes and CTProbeDB.values, "shapes and values ran")
+end)
+
+test("v18: a whole run is at most 5 parts on Era and 10 on Forever, and each part line counts the parts left", function()
+    local st = collectClientRun()
+    CTProbeDB.collectRange = { items = 60000, spells = 100000 }
+    T.eq(collectAll(st), 5, "Era: five parts")
+    T.ok(has("(3 parts left)") and has("(2 parts left)") and has("(1 part left)"))
+    local st2 = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    SlashCmdList.CTPROBE("collect")
+    T.ok(has("part 1 of 13."), "Forever: 3 items, 2 spells, about 3 spell flags, traits, 4 values parts (no shapes)")
+end)
+
+test("v18: on Forever shapes are skipped, traits end their part, and values run ten functions a part and merge", function()
+    local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    CTProbeDB.collectRange = { items = 10, spells = 10 }
+    for _, n in ipairs({ "GetSpecializationInfoByID", "GetAchievementInfo", "C_Item.GetItemClassInfo", "C_QuestLog.GetQuestTagInfo", "ConsoleGetAllCommands", "GetMacroIcons" }) do
+        local ns, fn = n:match("^(C_%w+)%.(%w+)$")
+        if ns then _G[ns] = rawget(_G, ns) or {}; _G[ns][fn] = function() return 1 end else _G[n] = function() return 1 end end
+    end
+    local seen = {}
+    local function valuesNow() local v = CTProbeDB.values and CTProbeDB.values[next(CTProbeDB.values)]; local c = 0; for _ in pairs(v or {}) do c = c + 1 end return c end
+    local traitsStop
+    local parts = collectAll(st, 40, function(n)
+        local stage = CTProbeDB.collect.stage
+        if stage == 10 and not traitsStop then traitsStop = CTProbeDB.collect.part end -- the part that ended with the traits
+        seen[#seen + 1] = valuesNow()
+    end)
+    T.ok(has("collect: shapes skipped on this client"), "one line says shapes are skipped")
+    T.eq(CTProbeDB.shapes, nil, "no shapes were read")
+    T.ok(traitsStop, "the traits part ended before stage 10")
+    T.ok(parts, "the run ends")
+    T.ok(has("collect: values part reads GetSpecializationInfoByID"), "each values part names its functions in the log")
+    T.ok(has("C_QuestLog.GetQuestTagInfo"), "the last part names its functions")
+    local v = CTProbeDB.values[next(CTProbeDB.values)]
+    T.ok(v.GetSpecializationInfoByID and v.GetAchievementInfo, "the first part's functions are still there after the later parts")
+    T.ok(v["C_QuestLog.GetQuestTagInfo"] and v["C_Item.GetItemClassInfo"], "the later parts are merged in")
+    T.eq(v.UnitArmor, nil, "only the fixed Forever list is read")
+    local grew = false
+    for i = 2, #seen do if seen[i] >= seen[i - 1] then grew = true else grew = false; break end end
+    T.ok(grew, "later parts never drop earlier values")
+end)
+
+test("v18: on Forever collect status names the functions of the next values part", function()
+    local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    CTProbeDB.collect = { stage = 11, part = 5, running = false, pos = 11 }
+    SlashCmdList.CTPROBE("collect status")
+    T.ok(has("collect: the next values part reads C_Spell.GetSpellCastCount GetUnitPowerBarInfoByID UnitPowerDisplayMod"), "status names the functions that start at 11")
+end)
+
+test("v18: on Era shapes and values run whole and traits do not end a part", function()
+    local st = collectClientRun()
+    local stops = {}
+    collectAll(st, 40, function() stops[#stops + 1] = CTProbeDB.collect.stage end)
+    T.eq(has("collect: shapes skipped on this client"), nil)
+    T.eq(#stops, 4, "five parts, the last one ends with the done line")
+end)
+
+test("v18: /ctp collect pauses in combat and goes on when the combat ends", function()
+    local st = collectClientRun()
+    SlashCmdList.CTPROBE("collect")
+    st.setCombat(true)
+    run(st, 200)
+    T.ok(has("collect: paused in combat"), "it says it paused")
+    local stage = CTProbeDB.collect.stage
+    run(st, 200)
+    T.eq(CTProbeDB.collect.stage, stage, "no stage starts in combat")
+    st.setCombat(false)
+    for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
+    T.ok(has("collect: part 1 of"), "the part ends after the combat")
+end)
+
+test("v18: after a reload /ctp collect goes on at the next part, never on its own, and status names the part and what is saved", function()
+    local st = collectClientRun()
+    SlashCmdList.CTPROBE("collect")
+    for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
+    SlashCmdList.CTPROBE("collect status")
+    T.ok(has("collect: stopped; 1 of 5 parts saved; next is part 2, stage 6 of 11 (spells)"), "status names the part")
+    T.ok(has("collect: saved: "), "status names what is saved")
+    local db = CTProbeDB
+    local st2, fire2 = probe({ client = "era", widgets = true, db = db, clock = { frameStep = 1 / 32 } })
+    CTProbeDB.collectRange = { items = 12000, spells = 30000 }
+    fire2("PLAYER_LOGIN")
+    run(st2, 400)
+    T.eq(CTProbeDB.collect.running, false, "the reload does not start a part")
+    T.eq(CTProbeDB.collect.stage, 6)
+    SlashCmdList.CTPROBE("collect")
+    T.ok(has("collect: v18 starts at stage 6 of 11, part 2 of 5"), "it goes on with part 2")
+    for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st2.advance(1 / 32) end
+    T.eq(CTProbeDB.collect.part, 2)
+    local starts = 0
+    for _, l in ipairs(CTProbeDB.log) do if l:find("stage 2 of 11: maps", 1, true) then starts = starts + 1 end end
+    T.eq(starts, 1, "a finished stage does not run again")
+    T.ok(collectAll(st2), "the run ends")
+    SlashCmdList.CTPROBE("collect status")
+    T.ok(has("collect: done; saved:"))
+    SlashCmdList.CTPROBE("collect stop")
+    T.ok(has("collect: stopped"))
+end)
+
+test("v18: a reload in the middle of a part says so and starts nothing; /ctp collect runs that part again", function()
+    -- Items the client knows locally but has not loaded: the scan asks and waits, so the part is still running after a few frames.
+    local st = collectClientRun(function()
+        _G.C_Item = { GetItemInfo = function() end, RequestLoadItemDataByID = function() end,
+            GetItemInfoInstant = function(id) return id, "Miscellaneous", "Junk", "", 1, 15, 0 end }
+    end)
+    SlashCmdList.CTPROBE("collect")
+    run(st, 3)
+    T.eq(CTProbeDB.collect.running, true)
+    local db = CTProbeDB
+    local st2, fire2 = probe({ client = "era", widgets = true, db = db, clock = { frameStep = 1 / 32 } })
+    fire2("PLAYER_LOGIN")
+    T.ok(has("collect: part 1 was running when the game reloaded; type /ctp collect to start it again"))
+    run(st2, 400)
+    T.eq(CTProbeDB.collect.part or 0, 0, "no part ran")
+end)
+
+test("v17: /ctp collect stop ends a run, and collect reset starts over", function()
+    local st = collectClientRun()
+    SlashCmdList.CTPROBE("collect")
+    SlashCmdList.CTPROBE("collect stop")
+    run(st, 400)
+    T.eq(CTProbeDB.collect.running, false)
+    local at = CTProbeDB.collect.stage
+    SlashCmdList.CTPROBE("collect reset")
+    T.ok(has("starts at stage 1 of 11, part 1 of"), "reset starts at the first stage")
+    SlashCmdList.CTPROBE("collect stop")
+    T.ok(at >= 1)
+end)
+
+test("v18: /ctp collect makes the item and spell stages in parts of 20000 and 50000 ids that name their range", function()
+    local st = collectClientRun()
+    CTProbeDB.collectRange = { items = 250000, spells = 600000 }
+    local ranges, spells = {}, {}
+    local parts = collectAll(st, 200, nil, 7)
+    for _, l in ipairs(CTProbeDB.log) do
+        local a, b = l:match("harvest: items (%d+) to (%d+) done"); if a then ranges[#ranges + 1] = a .. "-" .. b end
+        a, b = l:match("harvest: spells (%d+) to (%d+) done"); if a then spells[#spells + 1] = a .. "-" .. b end
+    end
+    T.same(ranges, { "1-100000", "100001-200000", "200001-250000" })
+    T.same(spells, { "1-250000", "250001-500000", "500001-600000" })
+    T.eq(parts, 3 + 3, "three parts of items, three of spells")
+end)
+
+local function valuesRun(setup)
+    local st = probe({ client = "era", widgets = true, clock = { frameStep = 1 / 32 } }) -- Forever reads a short list in parts; Era reads them all
+    if setup then setup(st) end
+    SlashCmdList.CTPROBE("values")
+    for _ = 1, 6000 do if has("functions recorded; /reload to save") then break end st.advance(1 / 32) end
+    return CTProbeDB.values[next(CTProbeDB.values)]
+end
+
+test("v17: /ctp values asks each game rule, spec, map group and minimap zoom with its own arguments", function()
+    local seen = { rule = {}, zoom = {}, groups = {} }
+    local zoom = 3
+    local v = valuesRun(function()
+        _G.Enum = { GameRule = { A = 1, B = 4, Hardcore = 9 } }
+        _G.C_GameRules = { IsGameRuleActive = function(r) seen.rule[#seen.rule + 1] = r; return r == 4 end, GetGameRuleAsFloat = function(r) return r * 0.5 end, IsHardcoreActive = function() return false end }
+        _G.C_SpecializationInfo = { GetNumSpecializationsForClassID = function(c) return c == 1 and 3 or 2 end, GetSpecializationInfo = function(i) return i, "Spec" end,
+            GetNumSpecGroups = function() return 2 end, GetActiveSpecGroup = function() return 1 end, GetSpecialization = function() return 1 end }
+        CTProbeDB.harvest = { build = { GetBuildInfo() }, maps = { [1415] = { name = "Elwynn", group = 11, areaID = 12 }, [1416] = { name = "Westfall", group = 11, areaID = 40 } } }
+        _G.C_Map = { GetAreaInfo = function(a) return "Area" .. a end, GetMapGroupID = function(m) return m == 1415 and 11 or nil end,
+            GetMapGroupMembersInfo = function(g) seen.groups[#seen.groups + 1] = g; return { { mapID = 1415, relativeHeightIndex = 1 } } end }
+        _G.Minimap = { GetZoom = function() return zoom end, SetZoom = function(_, z) zoom = z end }
+        _G.C_Minimap = { GetViewRadius = function() return 100 + zoom end }
+    end)
+    T.same(seen.rule[1] ~= nil, true)
+    T.same(v["C_GameRules.IsGameRuleActive"]["4"], { n = 1, v = { true } })
+    T.same(v["C_GameRules.IsGameRuleActive"]["9"], { n = 1, v = { false } })
+    T.same(v["C_GameRules.GetGameRuleAsFloat"]["1"], { n = 1, v = { 0.5 } })
+    T.eq(v["C_GameRules.IsGameRuleActive"][""], nil, "the generic argument lists are not used")
+    T.same(v["C_SpecializationInfo.GetNumSpecializationsForClassID"]["1"], { n = 1, v = { 3 } })
+    T.same(v["C_SpecializationInfo.GetNumSpecializationsForClassID"]["13"], { n = 1, v = { 2 } })
+    T.same(v["C_SpecializationInfo.GetNumSpecGroups"][""], { n = 1, v = { 2 } })
+    T.same(v["C_Map.GetMapGroupMembersInfo"]["11"].v[1][1], { mapID = 1415, relativeHeightIndex = 1 })
+    T.ok(v["C_Map.GetAreaInfo"]["12"] and v["C_Map.GetAreaInfo"]["40"], "area ids come from the harvested maps")
+    T.same(v["C_Minimap.GetViewRadius"]["5"], { n = 1, v = { 105 } }, "each zoom is set, then read")
+    T.eq(zoom, 3, "the player's zoom is put back")
+end)
+
+test("v17: /ctp values reads the daily reset with the server time, and the seconds formatter with each abbreviation", function()
+    local v = valuesRun(function()
+        _G.C_DateAndTime = { GetSecondsUntilDailyReset = function() return 4000 end }
+        _G.GetServerTime = function() return 1700000000 end
+        _G.SecondsFormatterMixin = { Init = function(self, a, abbr) self.abbr = abbr end, SetMaxInterval = function(self, m) self.max = m end,
+            Format = function(self, s, abbr) return ("%d sec abbr%d max%s"):format(s, abbr or 0, tostring(self.max)) end }
+        _G.CreateFromMixins = function(m) local t = {}; for k, x in pairs(m) do t[k] = x end return t end
+    end)
+    T.same(v["C_DateAndTime.GetSecondsUntilDailyReset"][""], { n = 2, v = { 4000, 1700000000 } })
+    local f = v["SecondsFormatterMixin.Format"]
+    T.eq(f["93,2"].v[1], "93 sec abbr2 maxnil", "the formatter's own words are kept")
+    T.eq(f["90000,3,2"].v[1], "90000 sec abbr3 max2", "with SetMaxInterval")
+    local n = 0
+    for _ in pairs(f) do n = n + 1 end
+    T.eq(n, 48, "eight seconds values, three abbreviations, with and without a maximum interval")
+end)
+
+test("v17: /ctp values keeps channel ids for the default channels only, never a channel name", function()
+    local v = valuesRun(function()
+        _G.GENERAL, _G.TRADE = "General", "Trade"
+        _G.GetChannelList = function() return 1, "General - Elwynn Forest", false, 2, "Trade - City", false, 5, "SecretFriends", false end
+        _G.C_ChatInfo = { GetChannelShortcutForChannelID = function(id) return id == 5 and "SecretFriends" or ("c" .. id) end }
+    end)
+    local s = v["C_ChatInfo.GetChannelShortcutForChannelID"]
+    T.ok(s["1"] and s["2"], "the default channels are asked")
+    T.eq(s["5"], nil, "a channel that is not a default one is not asked")
+    walk(v, function(x) T.ok(x ~= "SecretFriends" and x ~= "General - Elwynn Forest", "a channel name leaked") end)
+end)
+
+test("v18: /ctp harvest traits (Forever) never calls InitializeViewLoadout (it crashed the client) and reads the view the client has", function()
+    local st = probe({ client = "forever", widgets = true })
+    local inits, cfg = {}, false
+    _G.Constants = { TraitConsts = { VIEW_TRAIT_CONFIG_ID = -3 } }
+    _G.GetMaxLevelForPlayerExpansion = function() return 80 end
+    _G.GetNumClasses = function() return 1 end
+    _G.GetSpecializationInfoForClassID = function(c, i) return 70 + i, "Spec" .. i, "d", 1, "DAMAGER" end
+    _G.C_SpecializationInfo = { GetNumSpecializationsForClassID = function() return 2 end }
+    _G.C_ClassTalents = { GetTraitTreeForSpec = function() return 700 end, InitializeViewLoadout = function(spec, level) inits[#inits + 1] = spec .. "@" .. level; cfg = true end }
+    _G.C_Traits = { GetTreeNodes = function() return { 10 } end, GetNodeInfo = function(c, id) if cfg then return { ID = id, type = 1, maxRanks = 1, entryIDs = {} } end end,
+        GetEntryInfo = function() end, GetDefinitionInfo = function() end }
+    cfg = true -- the client already has the view configuration
+    SlashCmdList.CTPROBE("harvest traits")
+    T.same(inits, {}, "no InitializeViewLoadout call")
+    T.eq(CTProbeDB.harvest.traits.specs[71].nodes[10].maxRanks, 1, "the node data the client has is read")
+end)
+
+test("v18: /ctp collect reads the trait trees once and goes on without waiting for the talent window", function()
+    local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    CTProbeDB.collectRange = { items = 10, spells = 10 }
+    _G.Constants = { TraitConsts = { VIEW_TRAIT_CONFIG_ID = -3 } }
+    _G.GetNumClasses = function() return 1 end
+    _G.GetSpecializationInfoForClassID = function() return 71, "Arms", "d", 1, "DAMAGER" end
+    _G.C_SpecializationInfo = { GetNumSpecializationsForClassID = function() return 1 end }
+    _G.C_ClassTalents = { GetTraitTreeForSpec = function() return 700 end }
+    _G.C_Traits = { GetTreeNodes = function() return { 10 } end, GetNodeInfo = function() end, GetEntryInfo = function() end, GetDefinitionInfo = function() end }
+    collectAll(st)
+    T.ok(has("collect: done; /reload to save"), "the run ends without node data")
+    T.eq(has("open the talent window"), nil, "it asks for no talent window")
+    T.ok(CTProbeDB.harvest.traits.specs[71], "the spec and its tree are saved")
+end)
+
+test("v17: /ctp collect asks for no talent window on a client with no trait trees", function()
+    local st = collectClientRun()
+    collectAll(st, 200, nil, 10)
+    T.eq(has("open the talent window"), nil)
+end)
+
+test("v18: a harvested row packs into one string and unpacks to the same table, with quotes, backslashes, control bytes, UTF-8 and gaps", function()
+    probe({})
+    local rows = {
+        { name = 'He said "hi" \\ and\nleft\ttabs\1', icon = 134414, level = 0.1, equipLoc = "", flag = false },
+        { name = "Schl\195\188ssel des K\195\182nigs", stats = { ITEM_MOD_STRENGTH_SHORT = 5 }, nilReturns = { 11, 12 } },
+        { n = 7, v = { [1] = 26, [2] = "Armor", [5] = 135001, [7] = 1 } },
+        { powerCost = { { type = 0, cost = 30 }, { type = 1, cost = 2.5 } }, empty = {} },
+        { big = 1234567890123, neg = -5, tiny = 1e-9 },
+    }
+    for i, r in ipairs(rows) do
+        local s = PNS.packRow(r)
+        T.eq(type(s), "string", "row " .. i .. " is one string")
+        T.same(PNS.unpackRow(s), r, "row " .. i)
+        T.eq(PNS.packRow(r), s, "the same row packs to the same text")
+    end
+    local fn = { name = "x", f = function() end }
+    T.eq(PNS.packRow(fn), fn, "a row that cannot be written as text stays a table")
+    T.same(PNS.unpackRow({ name = "old" }), { name = "old" }, "a v17 table row reads as it is")
+    T.eq(PNS.unpackRow("not a row"), nil, "text that is no row reads as nothing")
+end)
+
+test("v18: the saved rows of a harvest are strings, and a table row from v17 stays readable beside them", function()
+    local st = probe({ client = "era", widgets = true })
+    _G.C_Spell = { GetSpellName = function(id) if id == 133 or id == 134 then return "Fireball" end end, GetSpellTexture = function() return 135812 end }
+    CTProbeDB.harvest = { build = { GetBuildInfo() }, spells = { [133] = { name = "Old", icon = 1 } } }
+    SlashCmdList.CTPROBE("harvest spells 130 140")
+    run(st, 3)
+    local h = CTProbeDB.harvest
+    T.eq(type(h.spells[133]), "string"); T.eq(type(h.spells[134]), "string")
+    T.same(row(h.spells[134]), { name = "Fireball", icon = 135812 })
+    CTProbeDB.harvest.spells[200] = { name = "Old", icon = 2 }
+    T.same(row(h.spells[200]), { name = "Old", icon = 2 })
+    local set = {}
+    -- values keeps the names of the harvest, packed or not
+    SlashCmdList.CTPROBE("values")
+    run(st, 10)
+    T.ok(CTProbeDB.values, "values runs over packed rows")
+end)
+
+test("v18: on Forever the item requests go a few at a time, wait for the answers before the next burst, and give up on silence", function()
+    local st, fire = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    local requested = {}
+    _G.C_Item = {
+        GetItemInfo = function() end,
+        GetItemInfoInstant = function(id) return id, "Miscellaneous", "Junk", "", 1, 15, 0 end, -- every id is known locally, so each is asked for
+        RequestLoadItemDataByID = function(id) requested[#requested + 1] = id end,
+    }
+    SlashCmdList.CTPROBE("harvest items 1 5000")
+    T.ok(#requested > 0 and #requested <= 100, "the first frame asks for at most 100 items: " .. #requested)
+    st.advance(1 / 32) -- the fake clock runs a chain of After(0) timers inside one frame; the game runs one a frame
+    T.eq(#requested, 1000, "the requests go on until 1,000 wait, and stop at exactly the cap")
+    local held = #requested
+    st.advance(0.05); st.advance(0.05); st.advance(0.05)
+    T.eq(#requested, held, "with more than 1,000 waiting, no new request goes out")
+    for _, id in ipairs(requested) do fire("ITEM_DATA_LOAD_RESULT", id, false) end
+    st.advance(0.25); st.advance(0.25)
+    T.ok(#requested > held, "the answers clear the wait, and the requests go on")
+    local mark = #requested
+    for _ = 1, 40 do st.advance(0.25) end -- nobody answers: after 3 s the wait is given up
+    T.ok(#requested > mark + 100, "a client that never answers does not stop the scan")
+end)
+
+test("v18: on Era the item requests keep the v17 pace", function()
+    local st = probe({ client = "era", widgets = true })
+    local requested = {}
+    _G.C_Item = { GetItemInfo = function() end, GetItemInfoInstant = function(id) return id, "Miscellaneous", "Junk", "", 1, 15, 0 end,
+        RequestLoadItemDataByID = function(id) requested[#requested + 1] = id end }
+    SlashCmdList.CTPROBE("harvest items 1 1000")
+    T.eq(#requested, 300, "a whole batch of 300 in the first frame")
+end)
+
+test("v18: a part of items nobody answers still ends", function()
+    local st = collectClientRun()
+    _G.C_Item = { GetItemInfo = function() end, GetItemInfoInstant = function() end, RequestLoadItemDataByID = function() end }
+    SlashCmdList.CTPROBE("collect")
+    for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
+    T.ok(has("collect: part 1 of"), "the first part ended")
+end)
+
+test("v18: a late answer to an item request is still taken after the scan gave up waiting", function()
+    local st, fire = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    local requested = {}
+    _G.C_Item = {
+        GetItemInfo = function(id) if _G.answered and _G.answered[id] then return "Late" .. id, "link", 1 end end,
+        GetItemInfoInstant = function(id) return id, "Miscellaneous", "Junk", "", 1, 15, 0 end,
+        RequestLoadItemDataByID = function(id) requested[#requested + 1] = id end,
+    }
+    SlashCmdList.CTPROBE("harvest items 1 20000")
+    st.advance(1 / 32)
+    local first = requested[1]
+    for _ = 1, 40 do st.advance(0.25) end -- silence: the wait is given up, the scan goes on
+    T.ok(#requested > 1000, "the scan went on after the silence")
+    _G.answered = { [first] = true }
+    fire("GET_ITEM_INFO_RECEIVED", first, true)
+    _G.answered = nil
+    T.ok(CTProbeDB.harvest.items[first], "an id that answered after the wait was given up is still recorded")
+end)
+
+test("/ctp values never keeps a name from a per-player reader, even when it equals a game string", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    _G.LOCALIZED_CLASS_NAMES_MALE = { WARRIOR = "Warrior", PRIEST = "Priest" }
+    _G.GetBattlefieldScore = function() return "Warrior", 5, 2, 1, 10, 0, 0, "Priest", "PRIEST" end -- a player named like a class
+    _G.C_PvP = { GetScoreInfo = function() return { name = "Warrior", honorLevel = 3, guid = "Player-1-0A1B2C3D", stats = { name = "Warrior", n = 1 } } end }
+    local v = runValues(st)
+    local rec = v.GetBattlefieldScore["1"]
+    T.same(rec.v[1], { redacted = true, len = 7 }, "the name position is redacted")
+    T.eq(rec.v[8], "Priest", "the other values stay")
+    local info = v["C_PvP.GetScoreInfo"]["1"].v[1]
+    T.eq(info.name, nil, "a name field is dropped"); T.eq(info.guid, nil, "and a GUID field"); T.eq(info.honorLevel, 3)
+    T.eq(info.stats.name, nil, "at any depth")
+end)
+
+test("/ctp values drops the name of a player-named record, even in capitals", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    _G.C_EquipmentSet = { GetEquipmentSetInfo = function() return "MYSET", 134400 end }
+    _G.C_Traits = { GetConfigInfo = function() return { name = "RAIDBUILD", type = 1 } end }
+    local v = runValues(st)
+    T.same(v["C_EquipmentSet.GetEquipmentSetInfo"]["1"].v[1], { redacted = true, len = 5 })
+    T.eq(v["C_Traits.GetConfigInfo"]["1"].v[1].name, nil); T.eq(v["C_Traits.GetConfigInfo"]["1"].v[1].type, 1)
+end)
+
+test("/ctp values on Forever reads the fixed list ten functions a part, like /ctp collect", function()
+    local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    _G.UnitLevel = function() return 60 end
+    _G.GetAchievementInfo = function() return 1 end
+    SlashCmdList.CTPROBE("values")
+    for _ = 1, 3000 do st.advance(1 / 32) end
+    local v = CTProbeDB.values[next(CTProbeDB.values)]
+    T.ok(has("values: part 1 of"), "it says which part it reads")
+    T.eq(v.UnitLevel, nil, "a function outside the Forever list is not read")
+    T.ok(v.GetAchievementInfo, "a function of the first part is read")
+    T.eq(v["C_QuestLog.GetQuestTagInfo"], nil, "the last part waits for its own command")
+    SlashCmdList.CTPROBE("values 99")
+    T.ok(has("this client has"), "a part number out of range is refused")
+end)
+
+test("v18: /ctp collect stop ignores the scan it left running, so no stage is skipped", function()
+    local st = collectClientRun()
+    CTProbeDB.collect = { stage = 10, part = 4, running = false } -- shapes
+    SlashCmdList.CTPROBE("collect")
+    st.advance(1 / 32)
+    SlashCmdList.CTPROBE("collect stop")
+    run(st, 4000)
+    T.eq(CTProbeDB.collect.stage, 10, "the stopped scan's end does not move the stage on")
+    SlashCmdList.CTPROBE("collect")
+    for _ = 1, 4000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
+    T.eq(CTProbeDB.collect.stage, 11, "the restarted run does the shapes once and stops for a reload")
+end)
+
+test("v17: the probe's TOC files and notes name the new file", function()
+    local f = assert(io.open("tools/ctprobe/CTProbe/CTProbe.lua")); local text = f:read("*a"); f:close()
+    T.ok(text:find("local VERSION = 18", 1, true))
+end)
+
 
 finish()

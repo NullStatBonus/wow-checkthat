@@ -1,0 +1,5 @@
+## Interface: 11509
+## Title: L9LodDep
+## Notes: Fixture for load on demand (#400). Not shipped.
+## LoadOnDemand: 1
+Dep.lua

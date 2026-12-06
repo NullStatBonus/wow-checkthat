@@ -1,0 +1,36 @@
+{
+ "format": 1,
+ "clients": {
+  "forever": {
+   "build": "fixture",
+   "functions": {
+    "C_Item.IsCosmeticItem": {
+     "6948": {
+      "n": 1,
+      "v": {
+       "1": true
+      }
+     }
+    },
+    "C_QuestLog.GetQuestTagInfo": {
+     "1": {
+      "n": 1,
+      "v": {
+       "1": {
+        "tagID": 1,
+        "tagName": "Fixture Tag",
+        "worldQuestType": 0
+       }
+      }
+     }
+    },
+    "GetUnitPowerBarInfoByID": {
+     "1": {
+      "n": 0,
+      "v": {}
+     }
+    }
+   }
+  }
+ }
+}

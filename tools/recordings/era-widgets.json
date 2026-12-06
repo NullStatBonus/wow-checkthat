@@ -1,0 +1,992 @@
+{
+"build": "1.15.9",
+"client": "era",
+"format": 1,
+"widgets": {
+"cursor": {
+"awayFromCursor": {
+"isMouseOver": {
+"1": false,
+"n": 1
+}
+},
+"cursorPosition": {
+"insideScaledScreenHeight": true,
+"insideScaledScreenWidth": true,
+"insideScreenHeight": true,
+"insideScreenWidth": true,
+"numbers": true
+},
+"mouseFoci": {
+"n": 0
+},
+"nearEdge": {
+"isMouseOver": {
+"1": false,
+"n": 1
+},
+"pad2All": {
+"1": true,
+"n": 1
+},
+"pad2Right": {
+"1": true,
+"n": 1
+},
+"padMinus2Right": {
+"1": false,
+"n": 1
+}
+}
+},
+"defaults": {
+"Button": {
+"IsClampedToScreen": {
+"1": false,
+"n": 1
+},
+"IsKeyboardEnabled": {
+"1": false,
+"n": 1
+},
+"IsMouseEnabled": {
+"1": true,
+"n": 1
+},
+"IsMouseWheelEnabled": {
+"1": false,
+"n": 1
+},
+"IsMovable": {
+"1": false,
+"n": 1
+},
+"IsResizable": {
+"1": false,
+"n": 1
+},
+"IsUserPlaced": {
+"1": false,
+"n": 1
+}
+},
+"CheckButton": {
+"IsClampedToScreen": {
+"1": false,
+"n": 1
+},
+"IsKeyboardEnabled": {
+"1": false,
+"n": 1
+},
+"IsMouseEnabled": {
+"1": true,
+"n": 1
+},
+"IsMouseWheelEnabled": {
+"1": false,
+"n": 1
+},
+"IsMovable": {
+"1": false,
+"n": 1
+},
+"IsResizable": {
+"1": false,
+"n": 1
+},
+"IsUserPlaced": {
+"1": false,
+"n": 1
+}
+},
+"Cooldown": {
+"IsClampedToScreen": {
+"1": false,
+"n": 1
+},
+"IsKeyboardEnabled": {
+"1": false,
+"n": 1
+},
+"IsMouseEnabled": {
+"1": false,
+"n": 1
+},
+"IsMouseWheelEnabled": {
+"1": false,
+"n": 1
+},
+"IsMovable": {
+"1": false,
+"n": 1
+},
+"IsResizable": {
+"1": false,
+"n": 1
+},
+"IsUserPlaced": {
+"1": false,
+"n": 1
+}
+},
+"EditBox": {
+"IsClampedToScreen": {
+"1": false,
+"n": 1
+},
+"IsKeyboardEnabled": {
+"1": true,
+"n": 1
+},
+"IsMouseEnabled": {
+"1": true,
+"n": 1
+},
+"IsMouseWheelEnabled": {
+"1": false,
+"n": 1
+},
+"IsMovable": {
+"1": false,
+"n": 1
+},
+"IsResizable": {
+"1": false,
+"n": 1
+},
+"IsUserPlaced": {
+"1": false,
+"n": 1
+}
+},
+"Frame": {
+"IsClampedToScreen": {
+"1": false,
+"n": 1
+},
+"IsKeyboardEnabled": {
+"1": false,
+"n": 1
+},
+"IsMouseEnabled": {
+"1": false,
+"n": 1
+},
+"IsMouseWheelEnabled": {
+"1": false,
+"n": 1
+},
+"IsMovable": {
+"1": false,
+"n": 1
+},
+"IsResizable": {
+"1": false,
+"n": 1
+},
+"IsUserPlaced": {
+"1": false,
+"n": 1
+}
+},
+"ScrollFrame": {
+"IsClampedToScreen": {
+"1": false,
+"n": 1
+},
+"IsKeyboardEnabled": {
+"1": false,
+"n": 1
+},
+"IsMouseEnabled": {
+"1": false,
+"n": 1
+},
+"IsMouseWheelEnabled": {
+"1": false,
+"n": 1
+},
+"IsMovable": {
+"1": false,
+"n": 1
+},
+"IsResizable": {
+"1": false,
+"n": 1
+},
+"IsUserPlaced": {
+"1": false,
+"n": 1
+}
+},
+"Slider": {
+"IsClampedToScreen": {
+"1": false,
+"n": 1
+},
+"IsKeyboardEnabled": {
+"1": false,
+"n": 1
+},
+"IsMouseEnabled": {
+"1": true,
+"n": 1
+},
+"IsMouseWheelEnabled": {
+"1": false,
+"n": 1
+},
+"IsMovable": {
+"1": false,
+"n": 1
+},
+"IsResizable": {
+"1": false,
+"n": 1
+},
+"IsUserPlaced": {
+"1": false,
+"n": 1
+}
+},
+"StatusBar": {
+"IsClampedToScreen": {
+"1": false,
+"n": 1
+},
+"IsKeyboardEnabled": {
+"1": false,
+"n": 1
+},
+"IsMouseEnabled": {
+"1": false,
+"n": 1
+},
+"IsMouseWheelEnabled": {
+"1": false,
+"n": 1
+},
+"IsMovable": {
+"1": false,
+"n": 1
+},
+"IsResizable": {
+"1": false,
+"n": 1
+},
+"IsUserPlaced": {
+"1": false,
+"n": 1
+}
+}
+},
+"fontstrings": {
+"10": {
+"abcd": {
+"height": {
+"1": 10.074074745178,
+"n": 1
+},
+"letters": {
+"missing": true
+},
+"lines": {
+"1": 1,
+"n": 1
+},
+"unbounded": {
+"1": 24.296297073364,
+"n": 1
+},
+"width": {
+"1": 24.296297073364,
+"n": 1
+}
+},
+"empty": {
+"height": {
+"1": 0,
+"n": 1
+},
+"letters": {
+"missing": true
+},
+"lines": {
+"1": 0,
+"n": 1
+},
+"unbounded": {
+"1": 0,
+"n": 1
+},
+"width": {
+"1": 0,
+"n": 1
+}
+},
+"long": {
+"height": {
+"1": 10.074074745178,
+"n": 1
+},
+"letters": {
+"missing": true
+},
+"lines": {
+"1": 1,
+"n": 1
+},
+"unbounded": {
+"1": 320.59259033203,
+"n": 1
+},
+"width": {
+"1": 320.59259033203,
+"n": 1
+}
+},
+"twoLines": {
+"height": {
+"1": 20.148149490356,
+"n": 1
+},
+"letters": {
+"missing": true
+},
+"lines": {
+"1": 2,
+"n": 1
+},
+"unbounded": {
+"1": 29.037040710449,
+"n": 1
+},
+"width": {
+"1": 29.037040710449,
+"n": 1
+}
+},
+"width60NoWrap": {
+"lines": {
+"1": 6,
+"n": 1
+},
+"truncated": {
+"1": true,
+"n": 1
+},
+"width": {
+"1": 320.59259033203,
+"n": 1
+}
+},
+"width60Wrap": {
+"lines": {
+"1": 7,
+"n": 1
+},
+"truncated": {
+"1": false,
+"n": 1
+},
+"width": {
+"1": 320.59259033203,
+"n": 1
+}
+}
+},
+"12": {
+"abcd": {
+"height": {
+"1": 11.851852416992,
+"n": 1
+},
+"letters": {
+"missing": true
+},
+"lines": {
+"1": 1,
+"n": 1
+},
+"unbounded": {
+"1": 27.851852416992,
+"n": 1
+},
+"width": {
+"1": 27.851852416992,
+"n": 1
+}
+},
+"empty": {
+"height": {
+"1": 0,
+"n": 1
+},
+"letters": {
+"missing": true
+},
+"lines": {
+"1": 0,
+"n": 1
+},
+"unbounded": {
+"1": 0,
+"n": 1
+},
+"width": {
+"1": 0,
+"n": 1
+}
+},
+"long": {
+"height": {
+"1": 11.851852416992,
+"n": 1
+},
+"letters": {
+"missing": true
+},
+"lines": {
+"1": 1,
+"n": 1
+},
+"unbounded": {
+"1": 373.33334350586,
+"n": 1
+},
+"width": {
+"1": 373.33334350586,
+"n": 1
+}
+},
+"twoLines": {
+"height": {
+"1": 11.851852416992,
+"n": 1
+},
+"letters": {
+"missing": true
+},
+"lines": {
+"1": 2,
+"n": 1
+},
+"unbounded": {
+"1": 33.777778625488,
+"n": 1
+},
+"width": {
+"1": 33.777778625488,
+"n": 1
+}
+},
+"width60NoWrap": {
+"lines": {
+"1": 7,
+"n": 1
+},
+"truncated": {
+"1": true,
+"n": 1
+},
+"width": {
+"1": 373.33334350586,
+"n": 1
+}
+},
+"width60Wrap": {
+"lines": {
+"1": 7,
+"n": 1
+},
+"truncated": {
+"1": false,
+"n": 1
+},
+"width": {
+"1": 373.33334350586,
+"n": 1
+}
+}
+},
+"20": {
+"abcd": {
+"height": {
+"1": 20.148149490356,
+"n": 1
+},
+"letters": {
+"missing": true
+},
+"lines": {
+"1": 1,
+"n": 1
+},
+"unbounded": {
+"1": 46.222229003906,
+"n": 1
+},
+"width": {
+"1": 46.222229003906,
+"n": 1
+}
+},
+"empty": {
+"height": {
+"1": 0,
+"n": 1
+},
+"letters": {
+"missing": true
+},
+"lines": {
+"1": 0,
+"n": 1
+},
+"unbounded": {
+"1": 0,
+"n": 1
+},
+"width": {
+"1": 0,
+"n": 1
+}
+},
+"long": {
+"height": {
+"1": 20.148149490356,
+"n": 1
+},
+"letters": {
+"missing": true
+},
+"lines": {
+"1": 1,
+"n": 1
+},
+"unbounded": {
+"1": 619.85192871094,
+"n": 1
+},
+"width": {
+"1": 619.85192871094,
+"n": 1
+}
+},
+"twoLines": {
+"height": {
+"1": 20.148149490356,
+"n": 1
+},
+"letters": {
+"missing": true
+},
+"lines": {
+"1": 2,
+"n": 1
+},
+"unbounded": {
+"1": 56.888889312744,
+"n": 1
+},
+"width": {
+"1": 56.888889312744,
+"n": 1
+}
+},
+"width60NoWrap": {
+"lines": {
+"1": 11,
+"n": 1
+},
+"truncated": {
+"1": true,
+"n": 1
+},
+"width": {
+"1": 619.85192871094,
+"n": 1
+}
+},
+"width60Wrap": {
+"lines": {
+"1": 13,
+"n": 1
+},
+"truncated": {
+"1": true,
+"n": 1
+},
+"width": {
+"1": 619.85192871094,
+"n": 1
+}
+}
+}
+},
+"geometry": {
+"anchoredToScaled": {
+"left": {
+"1": 220,
+"n": 1
+}
+},
+"anchoredToScaledLater": {
+"left": {
+"1": 220,
+"n": 1
+}
+},
+"scaled": {
+"bottom": {
+"1": 20,
+"n": 1
+},
+"center": {
+"1": 60.000003814697,
+"2": 44.999996185303,
+"n": 2
+},
+"left": {
+"1": 10,
+"n": 1
+},
+"rect": {
+"1": 10.000000953674,
+"2": 20.000001907349,
+"3": 100,
+"4": 50,
+"n": 4
+},
+"right": {
+"1": 110,
+"n": 1
+},
+"top": {
+"1": 70,
+"n": 1
+}
+},
+"scaledLater": {
+"bottom": {
+"1": 20,
+"n": 1
+},
+"center": {
+"1": 60.000003814697,
+"2": 44.999996185303,
+"n": 2
+},
+"left": {
+"1": 10,
+"n": 1
+},
+"rect": {
+"1": 10.000000953674,
+"2": 20.000001907349,
+"3": 100,
+"4": 50,
+"n": 4
+},
+"right": {
+"1": 110,
+"n": 1
+},
+"top": {
+"1": 70,
+"n": 1
+}
+},
+"uiParent": {
+"left": {
+"1": 0,
+"n": 1
+},
+"rect": {
+"1": 0,
+"2": 0,
+"3": 3034.0744628906,
+"4": 853.33337402344,
+"n": 4
+}
+},
+"unanchored": {
+"left": {
+"n": 0
+},
+"numPoints": {
+"1": 0,
+"n": 1
+},
+"point": {
+"n": 0
+},
+"rect": {
+"n": 0
+}
+}
+},
+"levels": {
+"afterParentLevel": {
+"level": {
+"1": 21,
+"n": 1
+}
+},
+"afterParentStrata": {
+"level": {
+"1": 8,
+"n": 1
+},
+"strata": {
+"1": "TOOLTIP",
+"n": 1
+}
+},
+"uiParent": {
+"level": {
+"1": 0,
+"n": 1
+},
+"strata": {
+"1": "MEDIUM",
+"n": 1
+}
+},
+"underDialog7": {
+"level": {
+"1": 8,
+"n": 1
+},
+"strata": {
+"1": "DIALOG",
+"n": 1
+}
+},
+"underUIParent": {
+"level": {
+"1": 1,
+"n": 1
+},
+"strata": {
+"1": "MEDIUM",
+"n": 1
+}
+}
+},
+"playermodel": {
+"afterClear": {
+"displayInfo": {
+"1": 5,
+"n": 1
+},
+"fileID": {
+"n": 1
+},
+"unitGUIDType": {
+"missing": true
+}
+},
+"afterDisplayInfo5": {
+"displayInfo": {
+"1": 5,
+"n": 1
+},
+"fileID": {
+"n": 1
+},
+"unitGUIDType": {
+"missing": true
+}
+},
+"afterModel123": {
+"displayInfo": {
+"1": 5,
+"n": 1
+},
+"fileID": {
+"1": 123,
+"n": 1
+},
+"unitGUIDType": {
+"missing": true
+}
+},
+"afterModelPath": {
+"displayInfo": {
+"1": 5,
+"n": 1
+},
+"fileID": {
+"n": 1
+},
+"unitGUIDType": {
+"missing": true
+}
+},
+"before": {
+"displayInfo": {
+"1": 0,
+"n": 1
+},
+"fileID": {
+"n": 1
+},
+"unitGUIDType": {
+"missing": true
+}
+}
+},
+"sections": [
+"defaults",
+"levels",
+"textures",
+"fontstrings",
+"geometry",
+"cursor",
+"security",
+"playermodel",
+"simplehtml"
+],
+"security": {
+"addonFrame": {
+"CanBeAccessedInContext": {
+"missing": true
+},
+"HasSecretValues": {
+"1": false,
+"n": 1
+},
+"HasSecretValuesViaSecurecall": {
+"error": true
+},
+"IsAnchoringRestricted": {
+"1": false,
+"n": 1
+},
+"IsForbidden": {
+"1": false,
+"n": 1
+},
+"IsForbiddenViaSecurecall": {
+"error": true
+},
+"callSiteSecure": false
+},
+"gameTooltip": {
+"CanBeAccessedInContext": {
+"missing": true
+},
+"HasSecretValues": {
+"1": false,
+"n": 1
+},
+"HasSecretValuesViaSecurecall": {
+"error": true
+},
+"IsAnchoringRestricted": {
+"1": false,
+"n": 1
+},
+"IsForbidden": {
+"1": false,
+"n": 1
+},
+"IsForbiddenViaSecurecall": {
+"error": true
+},
+"callSiteSecure": false
+}
+},
+"simplehtml": {
+"fixedWidth": {
+"1": {
+"1": 11.851852416992,
+"n": 1
+},
+"2": {
+"1": 23.703704833984,
+"n": 1
+},
+"5": {
+"1": 59.259258270264,
+"n": 1
+}
+},
+"noWidth": {
+"1": {
+"1": 11.851852416992,
+"n": 1
+},
+"2": {
+"1": 23.703704833984,
+"n": 1
+},
+"5": {
+"1": 59.259258270264,
+"n": 1
+}
+}
+},
+"textures": {
+"Button": {
+"GetDisabledTexture": {
+"isNil": true,
+"n": 1
+},
+"GetHighlightTexture": {
+"isNil": true,
+"n": 1
+},
+"GetNormalTexture": {
+"isNil": true,
+"n": 1
+},
+"GetPushedTexture": {
+"isNil": true,
+"n": 1
+}
+},
+"CheckButton": {
+"GetCheckedTexture": {
+"isNil": true,
+"n": 1
+},
+"GetDisabledCheckedTexture": {
+"isNil": true,
+"n": 1
+},
+"GetDisabledTexture": {
+"isNil": true,
+"n": 1
+},
+"GetHighlightTexture": {
+"isNil": true,
+"n": 1
+},
+"GetNormalTexture": {
+"isNil": true,
+"n": 1
+},
+"GetPushedTexture": {
+"isNil": true,
+"n": 1
+}
+},
+"Slider": {
+"GetThumbTexture": {
+"isNil": true,
+"n": 1
+}
+},
+"StatusBar": {
+"GetStatusBarTexture": {
+"isNil": true,
+"n": 1
+}
+}
+},
+"version": 17
+}
+}

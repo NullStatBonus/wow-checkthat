@@ -28,7 +28,7 @@ end
 local loadfile = loadfile -- read now: the fake client hides it from addon code, and CheckThat's modules load during a load
 
 -- The newest offline level. A plan without a level runs at level 1, so its results do not change.
-Runner.LEVEL = 8
+Runner.LEVEL = 9
 -- The CheckThat API level each public function came in (docs/agent-integration.md, "Since api"). ct test's checkThat = { api = n }
 -- leaves out every function above n. tools/test_ct.py fails when Facts.API() has a function this list lacks.
 Runner.API_SINCE = { Report = 1, Entry = 2, OnRun = 3, ActiveRun = 3, Commands = 4 }
@@ -196,6 +196,21 @@ local function compileToc(Lua51, H, path, tocOpts)
     return chunks, nil, warnings
 end
 
+-- The host's loadfile and dofile, taken when this file loads: a fake client built outside Runner.run (H.stubClient with no restore)
+-- strips them from _G, and a run (which loads the harness again) must still start. Run puts them back first.
+local hostLoadfile, hostDofile = loadfile, dofile
+-- The harness compiles once per runner (perf/surface-cache); each run still runs it anew, so each run gets its own fake client.
+local harnessChunks = {}
+local function harnessChunk(path)
+    local chunk = harnessChunks[path]
+    if not chunk then chunk = assert(hostLoadfile(path)); harnessChunks[path] = chunk end
+    return chunk
+end
+local function restoreHostLoaders()
+    if rawget(_G, "loadfile") == nil then rawset(_G, "loadfile", hostLoadfile) end
+    if rawget(_G, "dofile") == nil then rawset(_G, "dofile", hostDofile) end
+end
+
 local function runChunks(chunks, name, ns)
     for _, chunk in ipairs(chunks) do
         local ok, e = pcall(chunk, name, ns)
@@ -274,11 +289,12 @@ function Runner.run(spec, opts)
         copy.checkThat = "early"
         opts = copy
     end
+    restoreHostLoaders()
     local root = opts.root or "."
     local jns = {}
-    assert(loadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
-    local _, _, _, _, H = dofile(root .. "/tests/harness.lua")()
-    local Lua51 = dofile(root .. "/tools/lua51_check.lua")
+    assert(hostLoadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
+    local _, _, _, _, H = harnessChunk(root .. "/tests/harness.lua")()()
+    local Lua51 = hostDofile(root .. "/tools/lua51_check.lua")
     local tocPath = pathJoin(root, spec.toc)
     -- The TOC's interface: its first number, or the one ct test names for the client it runs (opts, never a plan's key).
     local function tocIface() return opts.interface or tocInterface(tocPath) end
@@ -294,6 +310,7 @@ function Runner.run(spec, opts)
     local strict = level >= 5
     local real = level >= 7 -- level 7: widget getters, event registration, OnUpdate, combat events, addon metadata and the profiling clocks
     local l8 = level >= 8 -- level 8: typed widget methods, dependencies and TOC conditions, default answers (#367, #368, #370, #371, #374)
+    local l9 = level >= 9 -- level 9: typed function defaults, next-frame timers, Blizzard frame state (#385, #386, #388, #390-#393)
     local hidden = hiddenNames(strict)
     local groups = spec.groups or { { steps = spec.steps } }
     local grouped = spec.groups ~= nil
@@ -426,9 +443,36 @@ function Runner.run(spec, opts)
     local function charKey(c) return c.name .. "-" .. c.realm end
     local curChar -- level 7: { name, realm } of the character logged in now
     local charStore -- level 7: the per-character saved variables of each character of the group, by Name-Realm
+    -- Level 9: the character state (tests/fake_character.lua). The states a test set (spec.state, then each ctx.character call) are replayed
+    -- on every load, with no events, so a reload keeps the character.
+    -- One history for ctx.character and ctx.state, replayed in the order they were written (two writes to the same state keep their order),
+    -- and started again for each group.
+    local stateHistory = {}
+    local function resetStateHistory()
+        stateHistory = {}
+        if l9 and spec.state ~= nil then stateHistory[1] = { "character", spec.state } end
+    end
+    resetStateHistory()
+    local function replayState(st)
+        if not l9 then return end
+        for _, h in ipairs(stateHistory) do
+            local model = st[h[1]]
+            if model then
+                local ok, err = pcall(model.set, h[2])
+                if not ok then error(tostring(err), 0) end
+            end
+        end
+    end
+    -- Level 9 (feat/bar-capi): ctx.state keeps the other C_* state (st.capi: game rules, mounts, equipment sets, gossip, ...). Replayed like the character.
     local groupItems -- level 7: the uncached item ids of the group (a set); data that came in stays across a reload
 
     local restoreGlobals = H.snapshot()
+    -- Level 9: whether the addon made an object with a finalizer (newproxy(true), the one way Lua 5.1 gives __gc), so the end of the run collects only then.
+    local finalizers = 0
+    if l9 then
+        local realNewproxy = newproxy
+        _G.newproxy = function(a) if a then finalizers = finalizers + 1 end return realNewproxy(a) end
+    end
     local plainCreate, oldCT -- what the run puts back at the end: the stub client's CreateFrame and CheckThat after prepare
     -- The game passes the folder name; ct test names the addon from its TOC files (opts.addonName), as a checkout's folder may differ.
     local name = opts.addonName or spec.toc:match("([^/\\]+)[/\\][^/\\]+%.toc$") or spec.toc:match("([^/\\]+)%.toc$") or "Addon"
@@ -623,6 +667,8 @@ function Runner.run(spec, opts)
     -- Level 7: the addons C_AddOns answers for. The addon is loading from its first file and loaded once its files and saved
     -- variables are in, as its ADDON_LOADED fires; CheckThat is loaded before the addon, after it ("late", once its own
     -- ADDON_LOADED fires) or not installed ("missing"). An offline block's fake CheckThat counts as loaded before the addon.
+    local lodLoad -- level 9 (#400): loads a load-on-demand sibling addon on LoadAddOn; set after loadDeps
+    local curList, lodSeen -- the list the current client answers for, and the lower-case names of the load-on-demand addons loaded
     local function addonList()
         local list = { { name = name, fields = H.tocFields(tocPath) or {}, state = function() return true, cur.addonDone == true end } }
         if opts.checkThat ~= "missing" and name:lower() ~= "checkthat" then
@@ -635,22 +681,27 @@ function Runner.run(spec, opts)
         for _, d in ipairs(deps) do -- level 8: a dependency is loaded before the addon
             list[#list + 1] = { name = d.name, fields = H.tocFields(d.toc) or {}, state = function() return true, d.done == true end }
         end
+        curList, lodSeen = list, {} -- a reload unloads the load-on-demand addons
         return list
     end
+    local madeClients = {} -- the fake clients of every load, for the templates no data knows (#391)
     local function client()
+        H.budgetFakeFree = l9 and true or false
         local st = H.stubClient({ taint = level >= 6, scriptBudget = strict and H.DEFAULT_BUDGET or nil, toc = level >= 2 and tocIface() or nil, allInsecure = level < 2, loggedIn = not lifecycle,
-            clock = timed and { start = clockStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil,
+            clock = timed and { start = clockStart, precise = real, frameStep = real and H.FRAME_STEP or nil } or nil, client = surface, widgets = real, gameData = real, level8 = l8, level9 = l9, uiSource = l9 and surface and H.uiSourceDir(surface.client, opts.uiSource) or nil, events = l8 and events or nil, recordingsDirs = l8 and type(spec.recordings) == "string" and { pathJoin(root, spec.recordings) } or nil, addonsRoot = l8 and (folder:match("^(.*)[/\\][^/\\]+$") or "..") or nil, loadOnDemand = l9 and lodLoad or nil,
             addons = real and addonList() or nil, name = curChar and curChar.name, realm = curChar and curChar.realm })
         interface = select(4, _G.GetBuildInfo())
+        madeClients[#madeClients + 1] = st
         return st
     end
 
     -- One load of the addon. sv is what the saved-variables file holds; mocks and counts belong to the group.
     local function load(chunks, mocks, counts, sv, reloading)
-        if loads > 0 then stopLoad(); restoreGlobals() end
+        if loads > 0 then stopLoad(); restoreGlobals(true) end -- a reload: a frame the test holds keeps its widget state (dropped at the end of the run)
         loads = loads + 1
         local st = client()
         cur = { st = st, entries = {}, counts = counts, saved = {}, boxes = {}, mocks = mocks, facts = {}, runErrs = {} }
+        replayState(st)
         plainCreate = _G.CreateFrame
         -- What the shared fake client lacked: a record of the events a frame registered.
         local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
@@ -752,6 +803,7 @@ function Runner.run(spec, opts)
             local td = pathJoin(root, opts.testDir)
             if td:sub(1, #folder + 1) == folder .. "/" then skip[#skip + 1] = "/" .. td:sub(#folder + 2):lower() .. "/" end
         end
+        H.addonRoots[(folder:gsub("^%./", ""))] = folder:match("[^/\\]+$") -- debugstack names the addon's files by its folder (#389)
         cur.stopNil = H.recordNilReads({ "@" .. folder .. "/" }, skip)
         -- Calls that answered nothing (#372): the addon's libraries count too (a library's call fails the addon), test code does not.
         local testSkip = {}
@@ -842,6 +894,18 @@ function Runner.run(spec, opts)
         ctx = {
             ns = cur.ns, client = surface and surface.client, level = level,
             fire = function(ev, ...)
+                -- Level 9: the client fires COMBAT_LOG_EVENT_UNFILTERED with no value; the payload is what CombatLogGetCurrentEventInfo
+                -- answers (wiki: API CombatLogGetCurrentEventInfo). ctx.fire keeps its values for that call and gives the handlers none.
+                if ev == "COMBAT_LOG_EVENT_UNFILTERED" and cur.st.level9 then
+                    if events then -- the level 4 check first (the event must exist); the payload is no event value, so it counts none
+                        local p = eventProblem(ev, 0, "ctx.fire")
+                        if p then error(p, 2) end
+                    end
+                    cur.st.combatLog = { n = select("#", ...), ... }
+                    local n, ferr = asAddon(fire, ev)
+                    if not n then error(("%s handler threw %s"):format(tostring(ev), tostring(ferr)), 2) end
+                    return n
+                end
                 if events then -- level 4 and up: the same check as an event step
                     local p = eventProblem(ev, select("#", ...), "ctx.fire")
                     if p then error(p, 2) end
@@ -869,6 +933,12 @@ function Runner.run(spec, opts)
                 end
                 asAddon(cur.st.resolveDrivers)
                 if not n then error(("%s handler threw %s"):format(on and "PLAYER_REGEN_DISABLED" or "PLAYER_REGEN_ENABLED", tostring(ferr)), 2) end
+            end,
+            -- Level 9: moveCursor(frame) puts the cursor at the frame's center with the frame as mouse focus; moveCursor(nil, x, y) puts
+            -- it at a point with none; moveCursor() puts it back at the screen's center.
+            moveCursor = function(frame, x, y)
+                if not cur.st.level9 then error("ctx.moveCursor: needs offline level 9", 2) end
+                H.moveCursor(frame, x, y)
             end,
             advance = function(seconds)
                 local ran, werr = asAddon(cur.st.advance, seconds)
@@ -925,6 +995,42 @@ function Runner.run(spec, opts)
                 return c
             end,
             -- Level 8 (#370): the addon messages the addon sent (C_ChatInfo.SendAddonMessage and its kin), in order. None arrives.
+            -- Level 9: fills the character the fake client answers from (tests/fake_character.lua): equipment, bags, auras, quests, spellbook,
+            -- talents, actionbars, group, target, focus, mouseover, pet, money, reputation, skills, professions, tradeskill, mail, guild,
+            -- currencies, cooldowns, cursor, instance, stats, rest, known, active, merchant. Each area the table names replaces that
+            -- area (false clears it; reset = true clears everything first) and fires its events at the addon's frames, for the events the
+            -- client has. No value returns the state. It stays across ctx.reload.
+            character = function(c)
+                if not l9 then error("ctx.character needs offline level 9", 2) end
+                if c == nil then return cur.st.character.get() end
+                if type(c) ~= "table" then error("ctx.character: the state is a table such as { money = 5000, target = { name = \"Defias\" } }", 2) end
+                local ok, evs = pcall(cur.st.character.set, c)
+                if not ok then error(tostring(evs), 2) end
+                stateHistory[#stateHistory + 1] = { "character", c }
+                for _, x in ipairs(evs) do
+                    if not events or events[x[1]] then
+                        local n, ferr = asAddon(fire, x[1], unpack(x, 2, x.n))
+                        if not n then error(("%s handler threw %s"):format(x[1], tostring(ferr)), 2) end
+                    end
+                end
+            end,
+            -- Level 9: fills the state of the other C_* functions (tests/fake_capi.lua, tests/fake_capi_state.lua). Each area the table
+            -- names replaces that area (false clears it) and fires its events at the addon's frames, as ctx.character does. No value returns
+            -- the live state. It stays across ctx.reload.
+            state = function(c)
+                if not l9 then error("ctx.state needs offline level 9", 2) end
+                if c == nil then return cur.st.capi.get() end
+                if type(c) ~= "table" then error("ctx.state: the state is a table such as { warMode = true, mounts = { ... } }", 2) end
+                local ok, evs = pcall(cur.st.capi.set, c)
+                if not ok then error(tostring(evs), 2) end
+                stateHistory[#stateHistory + 1] = { "capi", c }
+                for _, x in ipairs(evs) do
+                    if not events or events[x[1]] then
+                        local n, ferr = asAddon(fire, x[1], unpack(x, 2, x.n))
+                        if not n then error(("%s handler threw %s"):format(x[1], tostring(ferr)), 2) end
+                    end
+                end
+            end,
             addonSent = function()
                 if not l8 then error("ctx.addonSent needs offline level 8", 2) end
                 local c = {}
@@ -1068,8 +1174,9 @@ function Runner.run(spec, opts)
     local chunks, loadErr, warnings
     -- Level 8 (#368): each dependency found as a sibling folder, its own dependencies first; CheckThat (the run decides) and
     -- Blizzard's addons are left out. A required one that is missing fails the load; an optional one is skipped.
-    local function loadDeps(tocOpts)
-        local list, seen = {}, { [name:lower()] = true }
+    local function loadDeps(tocOpts, startToc, seen)
+        local list = {}
+        seen = seen or { [name:lower()] = true }
         local function visit(toc)
             for _, d in ipairs(H.tocDeps(toc, surface.client)) do
                 local lower = d.name:lower()
@@ -1081,9 +1188,10 @@ function Runner.run(spec, opts)
                     end
                     if dtoc then seen[lower] = true end -- a missing optional one stays unseen: a later TOC may require it
                     if dtoc then
+                        H.addonRoots[(dfolder:gsub("^%./", ""))] = dfolder:match("[^/\\]+$") -- its files' debugstack paths too (#389)
                         local derr = visit(dtoc)
                         if derr then return derr end
-                        local dchunks, cerr = compileToc(Lua51, H, dtoc, { client = surface.client, root = tocOpts.root, warnings = tocOpts.warnings, xml = true })
+                        local dchunks, cerr = compileToc(Lua51, H, dtoc, { client = surface.client, root = tocOpts.root, warnings = tocOpts.warnings, xml = true, xmlCaseless = l9, l9 = l9 })
                         -- a dependency that does not compile is not loaded: the addon loads without it, as in the game, with a warning
                         if not dchunks then
                             tocOpts.warnings[#tocOpts.warnings + 1] = ("the dependency %s does not load, so the addon loads without it: %s"):format(d.name, tostring(cerr))
@@ -1097,9 +1205,80 @@ function Runner.run(spec, opts)
                 end
             end
         end
-        local err = visit(tocPath)
+        local err = visit(startToc or tocPath)
         if err then return nil, err end
         return list
+    end
+
+    -- Level 9 (#400): C_AddOns.LoadAddOn of a folder beside the addon whose TOC says "## LoadOnDemand: 1" compiles and runs it as
+    -- a dependency is (its own dependencies first, saved variables empty), then fires its ADDON_LOADED. Answers loaded, reason
+    -- (wiki: API C_AddOns.LoadAddOn: "MISSING", "NOT_DEMAND_LOADED", "CORRUPT", "DEP_MISSING"). Called only for a name the
+    -- run's addon list does not hold, so a second call, or a call from the addon being loaded, never gets here.
+    lodLoad = function(n)
+        if type(n) ~= "string" or n == "" or n:find("[/\\]") or n:sub(1, 1) == "." or not surface or not curList then return false, "MISSING" end
+        local function warn(w)
+            for _, x in ipairs(runWarnings) do if x == w then return end end
+            runWarnings[#runWarnings + 1] = w
+        end
+        local root = folder:match("^(.*)[/\\][^/\\]+$") or ".."
+        local ldeps
+        -- Reads the folder as the runner: addon code runs with io hidden, so it is back for this (a hook's call already has it).
+        local function prepare()
+            local dfolder = root .. "/" .. n
+            local dtoc = H.pickToc(dfolder, n, surface.client)
+            if not dtoc then return "MISSING" end
+            if tostring((H.tocFields(dtoc) or {}).loadondemand) ~= "1" then return "NOT_DEMAND_LOADED" end
+            local seen = { [name:lower()] = true, [n:lower()] = true }
+            for _, a in ipairs(curList) do seen[a.name:lower()] = true end
+            local tocOpts = { client = surface.client, root = root, warnings = runWarnings, xml = true, xmlCaseless = l9, l9 = l9 }
+            local derr, cerr, chunks
+            ldeps, derr = loadDeps(tocOpts, dtoc, seen)
+            if not ldeps then return "DEP_MISSING", derr end
+            chunks, cerr = compileToc(Lua51, H, dtoc, tocOpts)
+            if not chunks then return "CORRUPT", cerr end
+            H.addonRoots[(dfolder:gsub("^%./", ""))] = dfolder:match("[^/\\]+$")
+            local meta = H.tocMeta(dtoc) or { savedVariables = {} }
+            ldeps[#ldeps + 1] = { name = n, chunks = chunks, toc = dtoc, saved = meta.savedVariables }
+            for _, d in ipairs(ldeps) do d.fields = H.tocFields(d.toc) or {} end
+        end
+        -- The host's globals are visible only while prepare reads the folder. Addon code that calls this keeps the values it gave the
+        -- hidden names (ffi, say): they go back after the host's come off. A hook (lent) already has the host's values.
+        local hid = not lent
+        local mine
+        if hid then
+            mine = {}
+            for _, n in ipairs(hidden) do mine[n] = rawget(_G, n) end
+            cur.unhide()
+        end
+        H.budgetPaused = true
+        local pok, reason, why = pcall(prepare)
+        H.budgetPaused = false
+        if hid then
+            cur.unhide = hideGlobals(hidden)
+            for _, n in ipairs(hidden) do rawset(_G, n, mine[n]) end
+        end
+        if not pok then warn(("the load-on-demand addon %s does not load: %s"):format(n, tostring(reason))); return false, "CORRUPT" end
+        if reason then
+            if why then warn(("the load-on-demand addon %s does not load: %s"):format(n, tostring(why))) end
+            return false, reason
+        end
+        for _, d in ipairs(ldeps) do
+            d.done = false
+            curList[#curList + 1] = { name = d.name, fields = d.fields, state = function() return true, d.done == true end }
+        end
+        lodSeen[n:lower()] = true
+        for _, d in ipairs(ldeps) do
+            for _, sv in ipairs(d.saved) do rawset(_G, sv, nil) end
+            -- Through asAddon: from a hook (lent) the chunks and the ADDON_LOADED handlers still run without the host's globals.
+            local rok, rerr = asAddon(runChunks, d.chunks, d.name, {})
+            if not rok then warn(("the load-on-demand addon %s raised %s"):format(d.name, tostring(rerr))) end
+            d.done = true
+            if lifecycle then
+                local fn, ferr = asAddon(fire, "ADDON_LOADED", d.name, false)
+                if not fn then warn(("ADDON_LOADED handler threw %s"):format(tostring(ferr))) end
+            end
+        end
+        return true
     end
     reloadNow = function(mocks, counts, character)
         for _, ev in ipairs({ { "PLAYER_LEAVING_WORLD" }, { "ADDONS_UNLOADING", false }, { "PLAYER_LOGOUT" } }) do -- measured order
@@ -1149,7 +1328,7 @@ function Runner.run(spec, opts)
     else
         loadErr = loadHooks()
         -- Level 8 (#368): the TOC's directives and variables for the client, sibling folders, a missing file skipped with a warning.
-        local tocOpts = l8 and surface and { client = surface.client, root = folder:match("^(.*)[/\\][^/\\]+$") or "..", warnings = {}, xml = true } or nil
+        local tocOpts = l8 and surface and { client = surface.client, root = folder:match("^(.*)[/\\][^/\\]+$") or "..", warnings = {}, xml = true, xmlCaseless = l9, l9 = l9 } or nil
         if not loadErr then chunks, loadErr, warnings = compileToc(Lua51, H, tocPath, tocOpts) end
         if chunks and tocOpts then deps, loadErr = loadDeps(tocOpts); deps = deps or {} end
         if loadErr then chunks = nil end
@@ -1175,6 +1354,7 @@ function Runner.run(spec, opts)
         local counts = {}
         mockCalls[gi] = counts
         clockStart = nil
+        resetStateHistory()
         local sv = g.savedVariables or spec.savedVariables
         if real then -- level 7: each group starts with the block's character and stores, and its uncached item ids
             local c = spec.character or {}
@@ -1297,7 +1477,23 @@ function Runner.run(spec, opts)
     _G.CreateFrame = plainCreate
     -- Level 3 puts the global table back as the run found it, so a later run in the same process starts clean (its
     -- LibStub and libraries included). Levels 1 and 2 leave the fake client in place, as they always did.
-    if lifecycle then restoreGlobals() end
+    if lifecycle then
+        local fake = l9 and finalizers > 0 and (function() local c = {}; for k, v in next, _G do c[k] = v end; return c end)()
+        restoreGlobals()
+        if fake then
+            -- Level 9: an addon's __gc handler (OPie's Ware.lua calls InCombatLockdown) that runs once the run's globals are gone raised
+            -- "ERROR in finalizer" at the end of the process. The objects nothing holds now are finalized here, with the run's globals visible.
+            local gmt = getmetatable(_G)
+            setmetatable(_G, { __index = function(t, k)
+                local v = fake[k]
+                if v ~= nil then return v end
+                local old = gmt and gmt.__index
+                if type(old) == "function" then return old(t, k) elseif type(old) == "table" then return old[k] end
+            end })
+            collectgarbage("collect"); collectgarbage("collect")
+            setmetatable(_G, gmt)
+        end
+    end
     local nilReads = {}
     for n in pairs(nilSeen) do nilReads[#nilReads + 1] = n end
     table.sort(nilReads)
@@ -1315,6 +1511,37 @@ function Runner.run(spec, opts)
             local all = {}
             for _, w in ipairs(warnings or {}) do all[#all + 1] = w end
             for _, w in ipairs(runWarnings) do all[#all + 1] = w end
+            -- Level 9: a key, call or number the model guessed with no client data behind it, once per name (a typo answers silently)
+            local guessedSaid = {}
+            for _, c in ipairs(madeClients) do
+                for _, n in ipairs(c.frames.guessed9 or {}) do
+                    if not guessedSaid[n] then
+                        guessedSaid[n] = true
+                        all[#all + 1] = ("guessed: %s is in no client data"):format(n)
+                    end
+                end
+            end
+            -- Level 8 and up (#391): a template a frame names that neither the addon nor the client data knows, once per name
+            local said = {}
+            for _, c in ipairs(l9 and madeClients or {}) do -- level 9 only: levels 1 to 8 report what main reports
+                for _, n in ipairs(c.frames.unknownTemplates or {}) do
+                    if not said[n] then
+                        said[n] = true
+                        all[#all + 1] = ("the template %s is not defined by the addon or known to the client data, so a frame made from it lacks what the template gives"):format(n)
+                    end
+                end
+            end
+            -- Every level (#409, report only): an error that reached the default error handler, once per message and place.
+            local seenErr = {}
+            for _, c in ipairs(l9 and madeClients or {}) do -- level 9 only
+                for _, e in ipairs(c.handled or {}) do
+                    local key = e.message .. "\0" .. e.stack
+                    if not seenErr[key] then
+                        seenErr[key] = true
+                        all[#all + 1] = ("an error reached the error handler, so part of the addon did not run: %s%s"):format(e.message, e.stack ~= "" and (" (" .. e.stack .. ")") or "")
+                    end
+                end
+            end
             return all
         end)(), mocks = mockNames,
         mockCalls = grouped and mockCalls or mockCalls[1] or {}, reports = reports, steps = results }, jns.Json

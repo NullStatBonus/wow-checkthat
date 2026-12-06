@@ -1,0 +1,445 @@
+{
+ "format": 1,
+ "client": "era",
+ "build": [
+  "1.15.9",
+  "1",
+  "",
+  "11509"
+ ],
+ "widgets": {
+  "defaults": {
+   "Frame": {
+    "IsMouseEnabled": {
+     "1": false,
+     "n": 1
+    },
+    "IsKeyboardEnabled": {
+     "1": false,
+     "n": 1
+    },
+    "IsMouseWheelEnabled": {
+     "1": false,
+     "n": 1
+    },
+    "IsMovable": {
+     "1": false,
+     "n": 1
+    },
+    "IsResizable": {
+     "1": false,
+     "n": 1
+    },
+    "IsClampedToScreen": {
+     "1": false,
+     "n": 1
+    },
+    "IsUserPlaced": {
+     "1": false,
+     "n": 1
+    }
+   },
+   "Button": {
+    "IsMouseEnabled": {
+     "1": true,
+     "n": 1
+    },
+    "IsKeyboardEnabled": {
+     "1": false,
+     "n": 1
+    },
+    "IsMouseWheelEnabled": {
+     "1": false,
+     "n": 1
+    },
+    "IsMovable": {
+     "1": false,
+     "n": 1
+    },
+    "IsResizable": {
+     "1": false,
+     "n": 1
+    },
+    "IsClampedToScreen": {
+     "1": false,
+     "n": 1
+    },
+    "IsUserPlaced": {
+     "1": false,
+     "n": 1
+    }
+   }
+  },
+  "levels": {
+   "underUIParent": {
+    "level": {
+     "1": 1,
+     "n": 1
+    },
+    "strata": {
+     "1": "MEDIUM",
+     "n": 1
+    }
+   },
+   "uiParent": {
+    "level": {
+     "1": 0,
+     "n": 1
+    },
+    "strata": {
+     "1": "MEDIUM",
+     "n": 1
+    }
+   },
+   "underDialog7": {
+    "level": {
+     "1": 8,
+     "n": 1
+    },
+    "strata": {
+     "1": "DIALOG",
+     "n": 1
+    }
+   },
+   "afterParentStrata": {
+    "strata": {
+     "1": "TOOLTIP",
+     "n": 1
+    },
+    "level": {
+     "1": 8,
+     "n": 1
+    }
+   },
+   "afterParentLevel": {
+    "level": {
+     "1": 21,
+     "n": 1
+    }
+   }
+  },
+  "textures": {
+   "Button": {
+    "GetNormalTexture": {
+     "n": 1,
+     "isNil": true
+    },
+    "GetHighlightTexture": {
+     "n": 1,
+     "isNil": true
+    }
+   },
+   "Slider": {
+    "GetThumbTexture": {
+     "n": 1,
+     "isNil": false,
+     "object": "Texture"
+    }
+   }
+  },
+  "fontstrings": {
+   "10": {
+    "empty": {
+     "width": {
+      "1": 0,
+      "n": 1
+     },
+     "height": {
+      "1": 10,
+      "n": 1
+     },
+     "lines": {
+      "1": 0,
+      "n": 1
+     },
+     "unbounded": {
+      "1": 0,
+      "n": 1
+     },
+     "letters": {
+      "1": 0,
+      "n": 1
+     }
+    },
+    "abcd": {
+     "width": {
+      "1": 20,
+      "n": 1
+     },
+     "height": {
+      "1": 10,
+      "n": 1
+     },
+     "lines": {
+      "1": 1,
+      "n": 1
+     },
+     "unbounded": {
+      "1": 20,
+      "n": 1
+     },
+     "letters": {
+      "1": 4,
+      "n": 1
+     }
+    },
+    "long": {
+     "width": {
+      "1": 305,
+      "n": 1
+     },
+     "height": {
+      "1": 10,
+      "n": 1
+     },
+     "lines": {
+      "1": 1,
+      "n": 1
+     },
+     "unbounded": {
+      "1": 305,
+      "n": 1
+     },
+     "letters": {
+      "1": 61,
+      "n": 1
+     }
+    },
+    "width60Wrap": {
+     "width": {
+      "1": 58,
+      "n": 1
+     },
+     "lines": {
+      "1": 6,
+      "n": 1
+     },
+     "truncated": {
+      "1": false,
+      "n": 1
+     }
+    },
+    "width60NoWrap": {
+     "width": {
+      "1": 60,
+      "n": 1
+     },
+     "lines": {
+      "1": 1,
+      "n": 1
+     },
+     "truncated": {
+      "1": true,
+      "n": 1
+     }
+    }
+   },
+   "20": {
+    "empty": {
+     "width": {
+      "1": 0,
+      "n": 1
+     },
+     "height": {
+      "1": 20,
+      "n": 1
+     },
+     "lines": {
+      "1": 0,
+      "n": 1
+     },
+     "unbounded": {
+      "1": 0,
+      "n": 1
+     },
+     "letters": {
+      "1": 0,
+      "n": 1
+     }
+    },
+    "abcd": {
+     "width": {
+      "1": 40,
+      "n": 1
+     },
+     "height": {
+      "1": 20,
+      "n": 1
+     },
+     "lines": {
+      "1": 1,
+      "n": 1
+     },
+     "unbounded": {
+      "1": 40,
+      "n": 1
+     },
+     "letters": {
+      "1": 4,
+      "n": 1
+     }
+    },
+    "long": {
+     "width": {
+      "1": 610,
+      "n": 1
+     },
+     "height": {
+      "1": 20,
+      "n": 1
+     },
+     "lines": {
+      "1": 1,
+      "n": 1
+     },
+     "unbounded": {
+      "1": 610,
+      "n": 1
+     },
+     "letters": {
+      "1": 61,
+      "n": 1
+     }
+    },
+    "width60Wrap": {
+     "width": {
+      "1": 58,
+      "n": 1
+     },
+     "lines": {
+      "1": 12,
+      "n": 1
+     },
+     "truncated": {
+      "1": false,
+      "n": 1
+     }
+    },
+    "width60NoWrap": {
+     "width": {
+      "1": 60,
+      "n": 1
+     },
+     "lines": {
+      "1": 1,
+      "n": 1
+     },
+     "truncated": {
+      "1": true,
+      "n": 1
+     }
+    }
+   }
+  },
+  "cursor": {
+   "mouseFoci": {
+    "n": 1,
+    "first": {
+     "object": "Frame"
+    }
+   }
+  },
+  "security": {
+   "addonFrame": {
+    "IsForbidden": {
+     "1": false,
+     "n": 1
+    },
+    "HasSecretValues": {
+     "1": false,
+     "n": 1
+    }
+   }
+  },
+  "playermodel": {
+   "before": {
+    "displayInfo": {
+     "n": 1
+    },
+    "fileID": {
+     "n": 1
+    },
+    "unitGUIDType": {
+     "n": 1
+    }
+   },
+   "afterDisplayInfo5": {
+    "displayInfo": {
+     "1": 5,
+     "n": 1
+    },
+    "fileID": {
+     "n": 1
+    },
+    "unitGUIDType": {
+     "n": 1
+    }
+   },
+   "afterModel123": {
+    "displayInfo": {
+     "n": 1
+    },
+    "fileID": {
+     "1": 123,
+     "n": 1
+    },
+    "unitGUIDType": {
+     "n": 1
+    }
+   },
+   "afterModelPath": {
+    "displayInfo": {
+     "n": 1
+    },
+    "fileID": {
+     "1": 166,
+     "n": 1
+    },
+    "unitGUIDType": {
+     "n": 1
+    }
+   },
+   "afterClear": {
+    "displayInfo": {
+     "n": 1
+    },
+    "fileID": {
+     "n": 1
+    },
+    "unitGUIDType": {
+     "n": 1
+    }
+   }
+  },
+  "simplehtml": {
+   "fixedWidth": {
+    "1": {
+     "1": 14,
+     "n": 1
+    },
+    "2": {
+     "1": 28,
+     "n": 1
+    },
+    "5": {
+     "1": 70,
+     "n": 1
+    }
+   },
+   "noWidth": {
+    "1": {
+     "1": 15,
+     "n": 1
+    },
+    "2": {
+     "1": 30,
+     "n": 1
+    },
+    "5": {
+     "1": 75,
+     "n": 1
+    }
+   }
+  }
+ }
+}

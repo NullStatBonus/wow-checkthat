@@ -1,0 +1,12 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+  <Frame name="L9Box" parent="UIParent" hidden="true">
+    <Size><AbsDimension x="20" y="30"/></Size>
+    <Anchors><Anchor point="BOTTOMLEFT" relativePoint="BOTTOMLEFT"><Offset><AbsDimension x="200" y="250"/></Offset></Anchor></Anchors>
+    <Frames>
+      <Frame parentKey="Kid">
+        <Size x="5" y="6"/>
+        <Anchors><Anchor point="TOPLEFT" relativeKey="$parent" relativePoint="BOTTOMLEFT" x="1" y="-2"/></Anchors>
+      </Frame>
+    </Frames>
+  </Frame>
+</Ui>

@@ -1,0 +1,21 @@
+{
+ "format": 1,
+ "client": "era",
+ "build": [
+  "1.15.9",
+  "1",
+  "",
+  "11509"
+ ],
+ "items": {
+  "12640": {
+   "name": "Recorded Name",
+   "quality": 3,
+   "level": 1,
+   "nReturns": 2,
+   "nilReturns": [
+    3
+   ]
+  }
+ }
+}

@@ -7,12 +7,12 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 6
-checkthat: 1.2.0
+doc: 7
+checkthat: 1.3.0
 api: 4
 plan_revision: 4
-offline_level: 8
-ctx_api: 2
+offline_level: 9
+ctx_api: 3
 ```
 
 | Key | Meaning | Where the addon meets it |
@@ -37,6 +37,7 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | plan revisions 3 and 4 (`within`, the state probes, `call:` on a player step, `capture`) | 1.1.0 |
 | offline level 7, `ct test` and ctx 1 | 1.1.0 (toolkit) |
 | offline level 8 and ctx 2 (`ctx.addonSent`, `ct.test` option `level`) | 1.2.0 (toolkit) |
+| offline level 9 and ctx 3 (`ctx.character`, `ct.test` option `state`) | 1.3.0 (toolkit) |
 
 ## Procedure
 
@@ -281,6 +282,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 4 | A `ct test` with `checkThat = { api = n }` one level below the newest function the integration calls. A toolkit whose `ct test` refuses `{ api = n }` predates it: skip that test and report it. |
 | doc 5 | Run `ct lines --strict` again: a format-string line whose value the same file quotes is now found, so drop it from the report. Rewrite a `contains` on the end of a log line as a `pattern` from the line's start. Stop ignoring the exit code of `ct lines --strict` where that only hid such misses. A toolkit that still misses them predates doc 5: keep the report. |
 | doc 6 | When the addon has test settings: meet the rule "Test settings never outlive a run" and add the test-settings tests from [Tests](#tests). Test settings that a run turned on but a hand toggle also controls follow the run marker. An addon without test settings has nothing to add. |
+| doc 7 | Raise each offline block to level 9 and re-run `ct offline` and `ct test` (see `offline 1-9`). Check every `(typed default)` entry in the answered-nothing list; mock or record any call a step depends on. Keep level 8 if the toolkit's newest level is 8. |
 | api 1 | `Report` for typed results; a `facts` log source in plans that check them. |
 | api 2 | A `version` entry and any entry a plan `call:` needs. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
@@ -289,7 +291,8 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | plan 2 | `commands:` in a plan when the author accepts CheckThat 1.0.0 as the minimum. |
 | plan 3 | Use `within` for timing in a sequence on an `entries` log, and the `money`, `bag-free-slots`, `item-count` and `frame-text` state probes in place of player steps that read those values. |
 | plan 4 | Use the `bind-location` and `in-combat` probes, `call:` on a step the player judges when an entry proves part of it, and `capture` to carry a value from one step to a later one. |
-| offline 1-8 | New offline blocks declare the current level. Raise an existing block's level and run it: when it fails, fix the block, or the addon when the failure is a real defect; when neither is right, keep the old level and name it in the report. For level 8: put each addon the TOC names in `## Dependencies` or `## OptionalDeps` beside the addon folder under `--addons` (a required one that is missing fails the load). Raise blocks to the current `offline_level` and run `ct offline` and `ct test`: level 8 gives default answers, so drop mocks that only stood in for them, and read the answered-nothing list for the rest. A `ct test` that depends on a level 7 answer keeps `{ level = 7 }` in its options and names it in the report. |
+| offline 1-9 | Declare the current level on new offline blocks. Raise existing blocks and run them: fix the block or fix real addon defects; if neither applies, keep the old level and report it. For level 8, place TOC `## Dependencies` and `## OptionalDeps` addons beside the addon folder under `--addons` (missing required dependencies fail the load), drop mocks replaced by level 8 defaults, and keep `{ level = 7 }` on any `ct test` that requires level 7 answers. For level 9, documented unmodeled functions return typed defaults (`0`, `false`, `""`, or `nil`) and appear as `(typed default)` in the answered-nothing list; mock or record any call a test relies on. |
+| ctx 3 | `ctx.character({ ... })` and `ct.test`'s `state` option populate the level 9 character state (gear, bags, auras, quests, spellbook, talents, action bars, group, target, money, reputation, skills, mail, guild, currencies, cooldowns) and fire matching events. Replace mocks of `GetInventoryItemLink`, `UnitName("target")`, or `GetNumGroupMembers` with it when a test sets the same state. |
 | ctx 2 | `ctx.addonSent()` for addon messages, `ct.test` option `level`. Nothing to change unless a test sends addon messages. |
 | ctx 1 | `ct test` files that use `ctx` as documented in addon-tests.md. |
 

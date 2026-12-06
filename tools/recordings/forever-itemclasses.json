@@ -1,0 +1,487 @@
+{
+"build": "1.60.1",
+"client": "forever",
+"format": 1,
+"itemclasses": {
+"0": {
+"name": "Consumable",
+"sub": {
+"0": {
+"isArmorType": false,
+"name": "Explosives"
+},
+"1": {
+"isArmorType": false,
+"name": "Potions"
+},
+"13": {
+"isArmorType": false,
+"name": "Draughts"
+},
+"14": {
+"isArmorType": false,
+"name": "Devices"
+},
+"15": {
+"isArmorType": false,
+"name": "Temporary"
+},
+"2": {
+"isArmorType": false,
+"name": "Elixirs"
+},
+"3": {
+"isArmorType": false,
+"name": "Flasks"
+},
+"4": {
+"isArmorType": false,
+"name": "Scrolls"
+},
+"5": {
+"isArmorType": false,
+"name": "Food & Drink"
+},
+"6": {
+"isArmorType": false,
+"name": "Permanent"
+},
+"7": {
+"isArmorType": false,
+"name": "Bandages"
+},
+"8": {
+"isArmorType": false,
+"name": "Other"
+}
+}
+},
+"1": {
+"name": "Container",
+"sub": {
+"0": {
+"isArmorType": false,
+"name": "Bag"
+},
+"1": {
+"isArmorType": false,
+"name": "Soul Bag"
+},
+"10": {
+"isArmorType": false,
+"name": "Cooking Bag"
+},
+"11": {
+"isArmorType": false,
+"name": "Reagent Bag"
+},
+"12": {
+"isArmorType": false,
+"name": "Trinket Bag"
+},
+"2": {
+"isArmorType": false,
+"name": "Herb Bag"
+},
+"3": {
+"isArmorType": false,
+"name": "Enchanting Bag"
+},
+"4": {
+"isArmorType": false,
+"name": "Engineering Bag"
+},
+"6": {
+"isArmorType": false,
+"name": "Mining Bag"
+},
+"7": {
+"isArmorType": false,
+"name": "Leatherworking Bag"
+},
+"9": {
+"isArmorType": false,
+"name": "Tackle Box"
+}
+}
+},
+"10": {
+"name": "Money(OBSOLETE)",
+"sub": {
+"0": {
+"isArmorType": false,
+"name": "Money(OBSOLETE)"
+}
+}
+},
+"11": {
+"name": "Quiver",
+"sub": {
+"0": {
+"isArmorType": false,
+"name": "Quiver(OBSOLETE)"
+},
+"1": {
+"isArmorType": false,
+"name": "Quiver(OBSOLETE)"
+},
+"2": {
+"isArmorType": false,
+"name": "Quiver"
+},
+"3": {
+"isArmorType": false,
+"name": "Ammo Pouch"
+}
+}
+},
+"12": {
+"name": "Quest",
+"sub": {
+"0": {
+"isArmorType": false,
+"name": "Quest"
+}
+}
+},
+"13": {
+"name": "Key",
+"sub": {
+"0": {
+"isArmorType": false,
+"name": "Key"
+},
+"1": {
+"isArmorType": false,
+"name": "Lockpick"
+}
+}
+},
+"14": {
+"name": "Permanent(OBSOLETE)",
+"sub": {
+"0": {
+"isArmorType": false,
+"name": "Permanent"
+}
+}
+},
+"15": {
+"name": "Miscellaneous",
+"sub": {
+"0": {
+"isArmorType": false,
+"name": "Junk"
+},
+"1": {
+"isArmorType": false,
+"name": "Reagent"
+},
+"2": {
+"isArmorType": false,
+"name": "Pet"
+},
+"3": {
+"isArmorType": false,
+"name": "Holiday"
+},
+"4": {
+"isArmorType": false,
+"name": "Other"
+},
+"5": {
+"isArmorType": false,
+"name": "Mount"
+}
+}
+},
+"18": {
+"name": "WoW Token",
+"sub": {}
+},
+"2": {
+"name": "Weapon",
+"sub": {
+"0": {
+"isArmorType": false,
+"name": "One-Handed Axes"
+},
+"1": {
+"isArmorType": false,
+"name": "Two-Handed Axes"
+},
+"10": {
+"isArmorType": false,
+"name": "Staves"
+},
+"11": {
+"isArmorType": false,
+"name": "One-Handed Exotics"
+},
+"12": {
+"isArmorType": false,
+"name": "Two-Handed Exotics"
+},
+"13": {
+"isArmorType": false,
+"name": "Fist Weapons"
+},
+"14": {
+"isArmorType": false,
+"name": "Miscellaneous"
+},
+"15": {
+"isArmorType": false,
+"name": "Daggers"
+},
+"16": {
+"isArmorType": false,
+"name": "Thrown"
+},
+"17": {
+"isArmorType": false,
+"name": "Spears"
+},
+"18": {
+"isArmorType": false,
+"name": "Crossbows"
+},
+"19": {
+"isArmorType": false,
+"name": "Wands"
+},
+"2": {
+"isArmorType": false,
+"name": "Bows"
+},
+"20": {
+"isArmorType": false,
+"name": "Fishing Pole"
+},
+"3": {
+"isArmorType": false,
+"name": "Guns"
+},
+"4": {
+"isArmorType": false,
+"name": "One-Handed Maces"
+},
+"5": {
+"isArmorType": false,
+"name": "Two-Handed Maces"
+},
+"6": {
+"isArmorType": false,
+"name": "Polearms"
+},
+"7": {
+"isArmorType": false,
+"name": "One-Handed Swords"
+},
+"8": {
+"isArmorType": false,
+"name": "Two-Handed Swords"
+},
+"9": {
+"isArmorType": false,
+"name": "Warglaives"
+}
+}
+},
+"3": {
+"name": "Jewelry(OBSOLETE)",
+"sub": {
+"0": {
+"isArmorType": false,
+"name": "Jewelry(OBSOLETE)"
+}
+}
+},
+"4": {
+"name": "Armor",
+"sub": {
+"0": {
+"isArmorType": true,
+"name": "Miscellaneous"
+},
+"1": {
+"isArmorType": true,
+"name": "Cloth"
+},
+"2": {
+"isArmorType": true,
+"name": "Leather"
+},
+"3": {
+"isArmorType": true,
+"name": "Mail"
+},
+"4": {
+"isArmorType": true,
+"name": "Plate"
+},
+"5": {
+"isArmorType": false,
+"name": "Cosmetic"
+},
+"6": {
+"isArmorType": false,
+"name": "Shields"
+},
+"7": {
+"isArmorType": false,
+"name": "Librams"
+},
+"8": {
+"isArmorType": false,
+"name": "Idols"
+},
+"9": {
+"isArmorType": false,
+"name": "Totems"
+}
+}
+},
+"5": {
+"name": "Reagent",
+"sub": {
+"0": {
+"isArmorType": false,
+"name": "Reagent"
+}
+}
+},
+"6": {
+"name": "Projectile",
+"sub": {
+"0": {
+"isArmorType": false,
+"name": "Wand(OBSOLETE)"
+},
+"1": {
+"isArmorType": false,
+"name": "Bolt(OBSOLETE)"
+},
+"2": {
+"isArmorType": false,
+"name": "Arrow"
+},
+"3": {
+"isArmorType": false,
+"name": "Bullet"
+},
+"4": {
+"isArmorType": false,
+"name": "Thrown(OBSOLETE)"
+}
+}
+},
+"7": {
+"name": "Trade Goods",
+"sub": {
+"0": {
+"isArmorType": false,
+"name": "Trade Goods (OBSOLETE)"
+},
+"1": {
+"isArmorType": false,
+"name": "Parts"
+},
+"10": {
+"isArmorType": false,
+"name": "Elemental"
+},
+"11": {
+"isArmorType": false,
+"name": "Other"
+},
+"12": {
+"isArmorType": false,
+"name": "Enchanting"
+},
+"2": {
+"isArmorType": false,
+"name": "Explosives (OBSOLETE)"
+},
+"3": {
+"isArmorType": false,
+"name": "Devices (OBSOLETE)"
+},
+"5": {
+"isArmorType": false,
+"name": "Cloth"
+},
+"6": {
+"isArmorType": false,
+"name": "Leather"
+},
+"7": {
+"isArmorType": false,
+"name": "Metal & Stone"
+},
+"8": {
+"isArmorType": false,
+"name": "Cooking"
+},
+"9": {
+"isArmorType": false,
+"name": "Herb"
+}
+}
+},
+"8": {
+"name": "Generic(OBSOLETE)",
+"sub": {
+"0": {
+"isArmorType": false,
+"name": "Generic(OBSOLETE)"
+}
+}
+},
+"9": {
+"name": "Recipe",
+"sub": {
+"0": {
+"isArmorType": false,
+"name": "Book"
+},
+"1": {
+"isArmorType": false,
+"name": "Leatherworking"
+},
+"2": {
+"isArmorType": false,
+"name": "Tailoring"
+},
+"3": {
+"isArmorType": false,
+"name": "Engineering"
+},
+"4": {
+"isArmorType": false,
+"name": "Blacksmithing"
+},
+"5": {
+"isArmorType": false,
+"name": "Cooking"
+},
+"6": {
+"isArmorType": false,
+"name": "Alchemy"
+},
+"7": {
+"isArmorType": false,
+"name": "First Aid"
+},
+"8": {
+"isArmorType": false,
+"name": "Enchanting"
+},
+"9": {
+"isArmorType": false,
+"name": "Fishing"
+}
+}
+}
+}
+}

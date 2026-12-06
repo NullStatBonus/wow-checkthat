@@ -5,9 +5,11 @@
 
 Each mutant is one change to one file of CheckThat/ (Libs is skipped): a comparison flipped, and/or swapped, true/false
 swapped, a RegisterEvent call dropped, a function's return value turned into nil, an `if` condition forced true or false.
-The mutant runs in a private copy of CheckThat/, tests/, tools/, build/, docs/, plans/, schema/ and README.md against `luajit tests/run.lua`. A failing test (or
-a hang past --timeout) kills the mutant. A mutant that leaves every test passing survives: the suite does not check that
-code. The report gives the score (killed / run) and lists the survivors by file and line.
+The mutant runs in a private copy of CheckThat/, tests/, tools/, build/, docs/, plans/, schema/ and README.md against `luajit tests/run.lua`, with
+CT_JOBS=1: the --jobs workers run mutants side by side, so each suite runs its files one at a time. A failing test kills the
+mutant. A mutant that leaves every test passing survives: the suite does not check that code. A run past --timeout is reported
+apart as timed out (a hang the mutant caused, or a machine too slow for the timeout), never as killed. The report gives the
+score (killed / killed + survived) and lists the survivors and the timeouts by file and line.
 
 The run is on demand and takes about 2 seconds per mutant, so --limit picks a seeded random sample of N mutants (the same
 seed gives the same sample). Run `make build` first: some tests read build/*.ct. Mutants that are equal to the original
@@ -23,9 +25,11 @@ import queue
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 COPY = ("CheckThat", "tests", "tools", "build", "docs", "plans", "schema", "README.md")
@@ -126,8 +130,61 @@ def prepare(root, dest):
             shutil.copy(src, os.path.join(dest, d))
 
 
+# The process groups running now: Ctrl-C reaches only this process (each group has its own session), so main kills them.
+LIVE = set()
+LIVE_LOCK = threading.Lock()
+STOPPING = threading.Event()  # set by kill_live: no new command starts
+
+
+def kill_group(p):
+    try:
+        if os.name == "posix":
+            os.killpg(p.pid, signal.SIGKILL)
+        else:
+            p.kill()
+    except OSError:
+        pass
+
+
+def kill_live():
+    """Ends every command run_group started that is still running (main calls it on Ctrl-C)."""
+    STOPPING.set()
+    with LIVE_LOCK:
+        live = list(LIVE)
+    for p in live:
+        kill_group(p)
+
+
+def run_group(cmd, cwd, timeout, env=None):
+    """subprocess.run with a timeout that also ends the command's children. The runner starts luajit through sh, and killing only
+    the runner would leave luajit running: the command gets its own process group and the whole group is killed on a timeout
+    or a Ctrl-C."""
+    kw = {"start_new_session": True} if os.name == "posix" else {}
+    with LIVE_LOCK:
+        if STOPPING.is_set():
+            raise KeyboardInterrupt
+        p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, **kw)
+        LIVE.add(p)
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except (subprocess.TimeoutExpired, KeyboardInterrupt):
+        kill_group(p)
+        p.communicate()
+        raise
+    finally:
+        with LIVE_LOCK:
+            LIVE.discard(p)
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+
+
+def serial_env():
+    """The suite runs its files one at a time in each worker: --jobs already runs mutants side by side."""
+    return dict(os.environ, CT_JOBS="1")
+
+
 def run_one(work, original, mu, timeout, runner):
-    """"killed" when the suite noticed the mutant (a failing file, a crash or a hang), "survived" when every test passed, and
+    """"killed" when the suite noticed the mutant (a failing file or a crash), "survived" when every test passed, "timeout" when the
+    suite ran past the timeout (not a kill: a slow machine looks the same), and
     "invalid" when luajit cannot compile the mutant (a multi-line return cut in two): that says nothing about the tests.
     work is this worker's copy of the project; the mutated file is put back before the call returns."""
     path = os.path.join(work, mu["file"])
@@ -137,9 +194,9 @@ def run_one(work, original, mu, timeout, runner):
         if subprocess.run(["luajit", "-bl", path], capture_output=True, timeout=timeout).returncode != 0:
             return "invalid"
         try:
-            r = subprocess.run(runner, cwd=work, capture_output=True, text=True, timeout=timeout)
+            r = run_group(runner, work, timeout, serial_env())
         except subprocess.TimeoutExpired:
-            return "killed"
+            return "timeout"
         return "killed" if r.returncode != 0 else "survived"
     finally:
         with open(path, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
@@ -148,17 +205,24 @@ def run_one(work, original, mu, timeout, runner):
 
 def report(results, fmt):
     invalid = [r for r in results if r["state"] == "invalid"]
-    results = [r for r in results if r["state"] != "invalid"]
+    timeouts = [r for r in results if r["state"] == "timeout"]
+    results = [r for r in results if r["state"] not in ("invalid", "timeout")]
     killed = [r for r in results if r["state"] == "killed"]
     survivors = [r for r in results if r["state"] == "survived"]
     score = (100.0 * len(killed) / len(results)) if results else 0.0
     if fmt == "json":
-        return json.dumps({"run": len(results), "killed": len(killed), "survived": len(survivors), "invalid": len(invalid), "score": round(score, 1),
-                           "survivors": [{k: r[k] for k in ("file", "line", "op", "before", "after")} for r in survivors]}, indent=1)
-    lines = ["Mutation score: %.1f%% (%d killed of %d run, %d survived%s)" % (score, len(killed), len(results), len(survivors), ", %d skipped: did not compile" % len(invalid) if invalid else "")]
+        row = lambda r: {k: r[k] for k in ("file", "line", "op", "before", "after")}
+        return json.dumps({"run": len(results), "killed": len(killed), "survived": len(survivors), "invalid": len(invalid), "timeout": len(timeouts),
+                           "score": round(score, 1), "survivors": [row(r) for r in survivors], "timeouts": [row(r) for r in timeouts]}, indent=1)
+    lines = ["Mutation score: %.1f%% (%d killed of %d run, %d survived%s%s)" % (score, len(killed), len(results), len(survivors),
+             ", %d timed out" % len(timeouts) if timeouts else "", ", %d skipped: did not compile" % len(invalid) if invalid else "")]
     if survivors:
         lines += ["", "Survivors (the tests passed with this change):"]
         for r in sorted(survivors, key=lambda r: (r["file"], r["line"])):
+            lines.append("  %s:%d  [%s]  %s  ->  %s" % (r["file"], r["line"], r["op"], r["before"][:60], r["after"][:60]))
+    if timeouts:
+        lines += ["", "Timed out (neither killed nor survived; rerun with a longer --timeout):"]
+        for r in sorted(timeouts, key=lambda r: (r["file"], r["line"])):
             lines.append("  %s:%d  [%s]  %s  ->  %s" % (r["file"], r["line"], r["op"], r["before"][:60], r["after"][:60]))
     return "\n".join(lines)
 
@@ -197,13 +261,15 @@ def main(argv=None):
             for n in range(jobs):  # one copy of the project for each worker; a mutant replaces one file in it and puts it back
                 w = os.path.join(tmp, "w%d" % n); os.makedirs(w); prepare(a.root, w); works.append(w)
             for attempt in (1, 2):  # the suite must pass on an unchanged copy, twice (a flaky test would hide survivors as kills)
-                base = subprocess.run(runner, cwd=works[0], capture_output=True, text=True, timeout=a.timeout * 4)
+                base = run_group(runner, works[0], a.timeout * 4, serial_env())
                 if base.returncode != 0:
                     print("error: the suite fails on an unmutated copy (run make build first?):\n" + base.stdout[-1500:] + base.stderr[-500:], file=sys.stderr); return 2
         except subprocess.TimeoutExpired:
             print("error: the unmutated suite timed out", file=sys.stderr); return 2
         except OSError as e:
             print("error: cannot run %s: %s" % (runner[0], e), file=sys.stderr); return 2
+        except KeyboardInterrupt:
+            kill_live(); print("stopped", file=sys.stderr); return 130
         free = queue.Queue()
         for w in works:
             free.put(w)
@@ -213,8 +279,15 @@ def main(argv=None):
                 return run_one(w, original, m, a.timeout, runner)
             finally:
                 free.put(w)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
+        ex = concurrent.futures.ThreadPoolExecutor(max_workers=jobs)
+        try:
             states = list(ex.map(job, ms))
+        except KeyboardInterrupt:
+            ex.shutdown(wait=False, cancel_futures=True)
+            kill_live()
+            ex.shutdown(wait=True)
+            print("stopped", file=sys.stderr); return 130
+        ex.shutdown(wait=True)
     print(report([dict(m, state=s) for m, s in zip(ms, states)], a.format))
     return 0
 

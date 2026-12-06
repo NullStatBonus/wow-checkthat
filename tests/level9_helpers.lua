@@ -1,0 +1,154 @@
+-- Shared by tests/test_level9_*.lua: the runner, the fixtures and the helpers that more than one area uses.
+-- Call it as dofile("tests/level9_helpers.lua")(test, T, H, finish) after loading the harness; end a file with W.finish().
+return function(test, T, H, finish)
+local Runner = dofile("tools/entry_runner.lua")
+local FAKE_MEASURED = dofile("tests/fake_measured.lua") -- the entry runner hides dofile after the first run
+
+-- The tests read their own fixtures, not the committed real data: the real measured values and the real recordings (atlases, spell flags,
+-- traits, item classes, widget readings) would replace what a test sets up. A test that checks the real data opts in with withRealData.
+local NO_MEASURED = "tests/fixtures/measured-values-none.json"
+package.loaded["checkthat.measuredValuesFile"] = NO_MEASURED
+package.loaded["checkthat.recordedBundled"] = false
+local function withRealData()
+    package.loaded["checkthat.measuredValuesFile"] = nil
+    package.loaded["checkthat.recordedBundled"] = nil
+    T.finally(function()
+        package.loaded["checkthat.measuredValuesFile"] = NO_MEASURED
+        package.loaded["checkthat.recordedBundled"] = false
+    end)
+end
+
+local FX = "tests/fixtures/Level9/"
+local ERA, FOREVER = "tests/fixtures/MockAddon/Hook.toc", "tests/fixtures/MockAddon/MockAddon_Camelot.toc"
+local function at(level, fn, toc, spec)
+    local s = { toc = toc or ERA, level = level, steps = { { hook = "t" } } }
+    for k, v in pairs(spec or {}) do s[k] = v end
+    local r = Runner.run(s, { hooks = { t = fn } })
+    return r, r.steps[#r.steps]
+end
+local function ok(level, fn, toc, spec)
+    local r, s = at(level, fn, toc, spec)
+    T.ok(s and s.ok, tostring(s and s.detail))
+    return s.detail, r
+end
+local BOTH = { { "era", ERA }, { "forever", FOREVER } }
+-- both, helpers and helpers2 each describe a hook with its expected answer at level 9 and, for a change, at level 8, on both clients.
+-- They only queue it: W.finish() runs every queued hook as a step of ONE run for each client and level (a client is built once, not
+-- once for each hook), then registers the tests, with their own names, to compare each step with its expected answer. The hooks
+-- share a client, so a hook that leaves a global the next one reads is described with solo = true and runs in a run of its own.
+local queue = {}
+local function queued(name, fn, expect, old, guard, solo)
+    queue[#queue + 1] = { name = name, fn = fn, expect = expect, old = old, guard = guard, solo = solo }
+end
+local function stepsOf(level, toc, list, pick)
+    local hooks, steps, index = {}, {}, {}
+    for i, e in ipairs(list) do
+        local fn = pick(e)
+        if fn then hooks["h" .. i] = fn; steps[#steps + 1] = { hook = "h" .. i }; index[i] = #steps end
+    end
+    if #steps == 0 then return {}, index end
+    local r = Runner.run({ toc = toc, level = level, steps = steps }, { hooks = hooks })
+    local got = {}
+    for _, s in ipairs(r.steps) do got[s.step] = s end
+    return got, index
+end
+local function flush()
+    local list = queue
+    queue = {}
+    local together, alone = {}, {}
+    for _, e in ipairs(list) do if e.solo then alone[#alone + 1] = e else together[#together + 1] = e end end
+    local found = {} -- found[entry][client index][level] = the step result
+    local function record(set, ci, level, pick)
+        local got, index = stepsOf(level, BOTH[ci][2], set, pick)
+        for i, e in ipairs(set) do
+            if index[i] then
+                found[e] = found[e] or {}
+                found[e][ci] = found[e][ci] or {}
+                found[e][ci][level] = got[index[i]] or { ok = false, detail = "the step did not run" }
+            end
+        end
+    end
+    local function wrapped(e) return function() if not rawget(_G, e.guard) then return "missing" end return e.fn() end end
+    for ci = 1, #BOTH do
+        record(together, ci, 9, function(e) return e.guard and wrapped(e) or e.fn end)
+        record(together, ci, 8, function(e) return e.old ~= nil and e.fn or nil end)
+        for _, e in ipairs(alone) do
+            record({ e }, ci, 9, function() return e.guard and wrapped(e) or e.fn end)
+            record({ e }, ci, 8, function() return e.old ~= nil and e.fn or nil end)
+        end
+    end
+    local function detail(e, ci, level)
+        local s = found[e] and found[e][ci] and found[e][ci][level]
+        T.ok(s and s.ok, tostring(s and s.detail))
+        return s.detail
+    end
+    for _, e in ipairs(list) do
+        test(e.name, function()
+            local ran = 0
+            for ci, c in ipairs(BOTH) do
+                local got = detail(e, ci, 9)
+                if not e.guard or got ~= "returned [missing]" then
+                    ran = ran + 1
+                    T.eq(got, e.expect, c[1])
+                    if e.old ~= nil then T.eq(detail(e, ci, 8), e.old, c[1] .. " at level 8") end
+                end
+            end
+            if e.guard then T.ok(ran > 0, "no client has " .. e.guard) end
+        end)
+    end
+end
+local function both(name, fn, expect, old, solo) queued(name, fn, expect, old, nil, solo) end
+local helpers = both
+local function helpers2(name, guard, fn, expect, old, solo) queued(name, fn, expect, old, guard, solo) end
+local function finishAll() flush(); finish() end
+local HB = { { "era", ERA }, { "forever", FOREVER } }
+local HB = BOTH
+local function handled(r) local n = {} for _, w in ipairs(r.warnings or {}) do if w:find("reached the error handler", 1, true) then n[#n + 1] = w end end return n end
+local function snippet(body)
+    local f = CreateFrame("Frame", nil, nil, "SecureHandlerBaseTemplate")
+    f:Execute(body)
+    return f, GetManagedEnvironment(f)
+end
+local function withMeasured(path)
+    local old = package.loaded["checkthat.measuredValuesFile"]
+    package.loaded["checkthat.measuredValuesFile"] = path
+    T.finally(function() package.loaded["checkthat.measuredValuesFile"] = old end)
+end
+local function J(...) local o = {}; for i = 1, select("#", ...) do o[i] = tostring((select(i, ...))) end; return table.concat(o, "|") end
+local function watch(...) -- a frame that records the events it gets
+    local got = {}
+    local f = CreateFrame("Frame")
+    for _, ev in ipairs({ ... }) do f:RegisterEvent(ev) end
+    f:SetScript("OnEvent", function(_, ev, ...) got[#got + 1] = J(ev, ...) end)
+    return got
+end
+local function charError(spec, text)
+    local _, s = at(9, function(ctx) ctx.character(spec) end, ERA)
+    T.eq(s.ok, false)
+    T.ok(tostring(s.detail):find(text, 1, true), tostring(s.detail))
+end
+local function withState(level, fn, toc, spec)
+    local st
+    local r = Runner.run(spec and (function() local s = { toc = toc or ERA, level = level, steps = { { hook = "t" } } }; for k, v in pairs(spec) do s[k] = v end; return s end)()
+        or { toc = toc or ERA, level = level, steps = { { hook = "t" } } }, { loaded = function(_, s) st = s end, hooks = { t = function(ctx) return fn(ctx, st) end } })
+    local s = r.steps[#r.steps]
+    T.ok(s and s.ok, tostring(s and s.detail))
+    return s.detail, r
+end
+local REC = { recordings = "tests/fixtures/Level9Rec" }
+local function tmpTree(files)
+    local dir = os.tmpname()
+    os.remove(dir)
+    os.execute("mkdir -p " .. dir)
+    for path, text in pairs(files) do
+        local sub = path:match("^(.*)/[^/]*$")
+        if sub then os.execute("mkdir -p " .. dir .. "/" .. sub) end
+        local f = assert(io.open(dir .. "/" .. path, "w")); f:write(text); f:close()
+    end
+    return dir
+end
+local function final(fn, toc, spec) return withState(9, fn, toc, spec) end
+return { Runner = Runner, FAKE_MEASURED = FAKE_MEASURED, withRealData = withRealData, FX = FX, ERA = ERA, FOREVER = FOREVER, at = at, ok = ok,
+    both = both, BOTH = BOTH, helpers = helpers, HB = HB, helpers2 = helpers2, finish = finishAll, handled = handled, snippet = snippet, withMeasured = withMeasured, J = J, watch = watch, charError = charError,
+    withState = withState, REC = REC, tmpTree = tmpTree, final = final }
+end

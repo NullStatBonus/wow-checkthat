@@ -2,6 +2,20 @@ import contextlib, glob, io, json, os, re, shutil, subprocess, sys, tempfile, un
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ct
+import hermetic
+
+
+_leave = []
+
+
+def setUpModule():
+    _leave.append(hermetic.enter())   # no ~/.checkthat.env, CT_UI_SOURCE_* or CT_WOW from the developer's machine
+
+
+def tearDownModule():
+    while _leave:
+        _leave.pop()()
+
 
 ROOT = ct.ROOT
 
@@ -496,6 +510,55 @@ class Recordings(unittest.TestCase):
         client, data, _ = ct.probe_harvest(path)
         self.assertEqual({k: v["name"] for k, v in data["spells"].items()}, {"1": "One", "2": "Two", "3": "Three"})
 
+    def test_harvested_items_keep_only_game_data(self):
+        d, path = self.make('''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },
+["items"] = { [6948] = { ["name"] = "Hearthstone", ["quality"] = 1, ["level"] = 1, ["equipLoc"] = "", ["icon"] = 134414, ["classID"] = 15, ["subClassID"] = 0, ["link"] = "x" } } } }
+''')
+        out = os.path.join(d, "rec")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["recordings", "--src", path, "-o", out]), 0)
+        with open(os.path.join(out, "era-items.json")) as f: items = json.load(f)
+        self.assertEqual((items["format"], items["client"]), (1, "era"))
+        self.assertEqual(items["items"]["6948"], {"name": "Hearthstone", "quality": 1, "level": 1, "equipLoc": "", "icon": 134414, "classID": 15, "subClassID": 0})
+        self.assertFalse(os.path.exists(os.path.join(out, "era-maps.json")), "no maps, no maps file")
+
+    def test_packed_rows_read_the_same_as_the_tables_v17_wrote(self):
+        # CTProbe v18 keeps each harvested row as one string of JSON text; v17 kept the table. Both must give the same data.
+        old = '''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },
+["spells"] = { [133] = { ["name"] = "Fireball", ["icon"] = 135812 }, [134] = { ["name"] = "Quote \\"x\\"", ["icon"] = 1 } },
+["items"] = { [6948] = { ["name"] = "Hearthstone", ["quality"] = 1, ["level"] = 1, ["equipLoc"] = "", ["icon"] = 134414, ["classID"] = 15, ["subClassID"] = 0,
+["stats"] = { ["ITEM_MOD_STRENGTH_SHORT"] = 5, ["Bad Key"] = 3 }, ["nilReturns"] = { 11, 12 } } },
+["itemsInstant"] = { [26] = { ["n"] = 7, ["v"] = { 26, "Armor", "Cloth", "INVTYPE_CHEST", 135001, 4, 1 } } },
+["spellflags"] = { [133] = { ["passive"] = false, ["harmful"] = true, ["description"] = "Hurls a fiery ball.", ["powerCost"] = { { ["type"] = 0, ["cost"] = 30 } } } },
+["atlases"] = { ["good-atlas"] = { ["width"] = 32, ["height"] = 16, ["rawSize"] = { ["x"] = 64, ["y"] = 32 }, ["file"] = 12345, ["tilesVertically"] = true } } } }
+'''
+        new = '''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },
+["spells"] = { [133] = "{\\"icon\\":135812,\\"name\\":\\"Fireball\\"}", [134] = "{\\"icon\\":1,\\"name\\":\\"Quote \\\\\\"x\\\\\\"\\"}" },
+["items"] = { [6948] = "{\\"classID\\":15,\\"equipLoc\\":\\"\\",\\"icon\\":134414,\\"level\\":1,\\"name\\":\\"Hearthstone\\",\\"nilReturns\\":[11,12],\\"quality\\":1,\\"stats\\":{\\"Bad Key\\":3,\\"ITEM_MOD_STRENGTH_SHORT\\":5},\\"subClassID\\":0}" },
+["itemsInstant"] = { [26] = "{\\"n\\":7,\\"v\\":[26,\\"Armor\\",\\"Cloth\\",\\"INVTYPE_CHEST\\",135001,4,1]}" },
+["spellflags"] = { [133] = "{\\"description\\":\\"Hurls a fiery ball.\\",\\"harmful\\":true,\\"passive\\":false,\\"powerCost\\":[{\\"cost\\":30,\\"type\\":0}]}" },
+["atlases"] = { ["good-atlas"] = "{\\"file\\":12345,\\"height\\":16,\\"rawSize\\":{\\"x\\":64,\\"y\\":32},\\"tilesVertically\\":true,\\"width\\":32}", ["junk"] = "not json" } } }
+'''
+        _, p_old = self.make(old)
+        _, p_new = self.make(new)
+        c1, d1, _ = ct.probe_harvest(p_old)
+        c2, d2, _ = ct.probe_harvest(p_new)
+        self.assertEqual(c1, c2)
+        self.assertEqual(d1, d2, "the packed form and the table form give the same data")
+        self.assertEqual(d2["spells"]["134"]["name"], 'Quote "x"')
+        self.assertEqual(d2["items"]["6948"]["stats"], {"ITEM_MOD_STRENGTH_SHORT": 5}, "a stat that is not an upper-case name is dropped")
+        self.assertEqual(d2["instant"]["26"]["n"], 7)
+        self.assertEqual(d2["spellflags"]["133"]["powerCost"], [{"type": 0, "cost": 30}])
+        self.assertNotIn("junk", d2["atlases"], "text that is no row never reaches a file")
+        self.assertEqual(d2["atlases"]["good-atlas"]["rawSize"], {"x": 64, "y": 32})
+
+    def test_a_packed_harvest_with_ids_from_one_keeps_its_ids(self):
+        d, path = self.make('''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },
+["spells"] = { "{\\"name\\":\\"One\\"}", "{\\"name\\":\\"Two\\"}" } } }
+''')
+        _, data, _ = ct.probe_harvest(path)
+        self.assertEqual({k: v["name"] for k, v in data["spells"].items()}, {"1": "One", "2": "Two"})
+
     def test_an_installed_copy_needs_o_for_a_harvest(self):
         d, path = self.make(self.HARVEST)
         real = os.path.exists
@@ -885,10 +948,13 @@ class EmptyCalls(unittest.TestCase):
 class AddonTests(unittest.TestCase):
     """ct test (#273): a developer's own tests/test_*.lua run in the fake client for each client the addon has a TOC for."""
 
-    def folder(self, files=None):
+    def folder(self, files=None, bare=False):
+        """The fixture addon plus files. bare leaves out its own tests (10 a client), for a case that writes the test file it needs."""
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
         dest = os.path.join(d, "TestedAddon")
         shutil.copytree(os.path.join(ROOT, "tests", "fixtures", "TestedAddon"), dest)
+        if bare:
+            shutil.rmtree(os.path.join(dest, "tests"))
         for name, text in (files or {}).items():
             path = os.path.join(dest, name)
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -911,10 +977,11 @@ class AddonTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_ct_test_prints_escape_warnings_and_what_answered_nothing(self):
         d = self.folder({"Extra.lua": 'local _, ns = ...\nns.p = "a\\Mb"\nns.z = C_Item.GetItemNameByID(6948)\n',
-                         "tests/test_extra.lua": 'local ct = ...\nct.test("p", function(ctx) ctx.eq(ctx.ns.p, "aMb", "p") end)\n'})
+                         # Level 8: GetItemNameByID answers nothing there; level 9 models it (#407).
+                         "tests/test_extra.lua": 'local ct = ...\nct.test("p", { level = 8 }, function(ctx) ctx.eq(ctx.ns.p, "aMb", "p") end)\n'}, bare=True)
         for toc in glob.glob(os.path.join(d, "*.toc")):
             with open(toc, "a") as f: f.write("Extra.lua\n")
-        code, out, _ = self.run_test(d, "--name", "p")
+        code, out, _ = self.run_test(d, "--client", "era", "--name", "p")
         self.assertEqual(code, 0, out)
         self.assertIn("warning: ", out)
         self.assertIn("Lua 5.1 reads \\M", out)
@@ -928,12 +995,12 @@ class AddonTests(unittest.TestCase):
     def test_a_test_can_keep_level_7(self):
         d = self.folder({"tests/test_level.lua": 'local ct = ...\n'
                          'ct.test("seven", { level = 7 }, function(ctx) ctx.eq(ctx.level, 7, "level"); ctx.eq(type(getmetatable(CreateFrame("Frame")).__index), "function", "level 7 frames") end)\n'
-                         'ct.test("newest", function(ctx) ctx.eq(ctx.level, 8, "level") end)\n',
-                         "tests/test_level_bad.lua": 'local ct = ...\nct.test("bad", { level = 9 }, function() end)\n'})
+                         'ct.test("newest", function(ctx) ctx.eq(ctx.level, 9, "level") end)\n',
+                         "tests/test_level_bad.lua": 'local ct = ...\nct.test("bad", { level = 10 }, function() end)\n'}, bare=True)
         code, out, _ = self.run_test(d, "--client", "era")
         self.assertIn("ok    era      tests/test_level.lua  seven", out)
         self.assertIn("ok    era      tests/test_level.lua  newest", out)
-        self.assertIn("level is a whole number from 7 to 8", out)
+        self.assertIn("level is a whole number from 7 to 9", out)
 
     def test_the_toc_for_each_client_comes_from_its_interface_and_a_suffix_wins(self):
         self.assertEqual(self.tocs({"MyAddon.toc": "## Interface: 11507, 16001", "MyAddon_Camelot.toc": "## Interface: 16001", "Other.txt": "## Interface: 11507"}),
@@ -1084,12 +1151,12 @@ class AddonTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_failing_test_names_the_difference_and_exits_1(self):
-        code, out, _ = self.run_test(self.folder({"tests/test_fail.lua": 'local ct = ...\nct.test("counts twice", function(ctx) ctx.fire("BAG_UPDATE", 0); ctx.eq(ctx.ns.count, 2, "count") end)\n'}), "--client", "era")
+        code, out, _ = self.run_test(self.folder({"tests/test_fail.lua": 'local ct = ...\nct.test("counts twice", function(ctx) ctx.fire("BAG_UPDATE", 0); ctx.eq(ctx.ns.count, 2, "count") end)\n'}, bare=True), "--client", "era")
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  era      tests/test_fail.lua  counts twice: ", out)
         self.assertIn("count: expected 2, got 1", out)
         self.assertNotIn(" forever ", out, "--client era runs one client")
-        self.assertIn("test: 10 passed, 1 failed", out)
+        self.assertIn("test: 0 passed, 1 failed", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_file_that_cannot_run_fails_alone(self):
@@ -1097,13 +1164,14 @@ class AddonTests(unittest.TestCase):
             "tests/test_a_raises.lua": 'local ct = ...\nerror("setup broke")\nct.test("never", function() end)\n',
             "tests/test_b_empty.lua": 'local ct = ...\nif false then ct.test("never", function() end) end\n',
             "tests/test_c_option.lua": 'local ct = ...\nct.test("x", { mock = {} }, function() end)\n',
-            "tests/test_d_order.lua": 'local ct = ...\nct.test("y", { checkThat = "sometimes" }, function() end)\n'}), "--client", "forever")
+            "tests/test_d_order.lua": 'local ct = ...\nct.test("y", { checkThat = "sometimes" }, function() end)\n',
+            "tests/test_e_fine.lua": 'local ct = ...\nct.test("fine", function(ctx) ctx.ok(ctx.ns, "ns") end)\n'}, bare=True), "--client", "forever")
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  forever  tests/test_a_raises.lua: the test file raised", out); self.assertIn("setup broke", out)
         self.assertIn("tests/test_b_empty.lua: the test file registers no test (ct.test)", out)
-        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter or level)", out)
+        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level or state)", out)
         self.assertIn('checkThat is "early", "late", "missing" or { api = n }, got sometimes', out)
-        self.assertIn("test: 10 passed, 4 failed", out, "the other files still ran")
+        self.assertIn("test: 1 passed, 4 failed", out, "the other files still ran")
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_check_that_api_n_leaves_out_the_newer_functions(self):
@@ -1121,7 +1189,7 @@ ct.test("api 4", { checkThat = { api = 4 } }, function(ctx)
 end)
 ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) end)
 '''
-        code, out, _ = self.run_test(self.folder({"tests/test_api.lua": body}), "--client", "era", "--name", "api")
+        code, out, _ = self.run_test(self.folder({"tests/test_api.lua": body}, bare=True), "--client", "era", "--name", "api")
         self.assertEqual(code, 1, out)
         self.assertIn("ok    era      tests/test_api.lua  api 2", out)
         self.assertIn("ok    era      tests/test_api.lua  api 4", out)
@@ -1138,7 +1206,7 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
             'local ct = ...\nct.test("level 7 options", { uncachedItems = { 6948 }, character = { name = "Main", realm = "Far" } }, function(ctx)\n'
             '    ctx.eq(UnitName("player"), "Main", "name"); ctx.eq(GetRealmName(), "Far", "realm")\n'
             '    ctx.eq(C_Item.IsItemDataCachedByID(6948), false, "uncached"); ctx.advance(0)\n'
-            '    print("hi"); local said = ctx.said(); ctx.eq(said[#said], "hi", "chat")\nend)\n'}), "--name", "level 7 options")
+            '    print("hi"); local said = ctx.said(); ctx.eq(said[#said], "hi", "chat")\nend)\n'}, bare=True), "--name", "level 7 options")
         self.assertEqual(code, 0, out)
         self.assertIn("test: 2 passed, 0 failed", out, "both clients")
 
@@ -1149,7 +1217,7 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
             '    ctx.eq(ctx.ns.Money(), 1000000, "before")\n'
             '    ctx.mock("GetMoney", { returns = { 990000 } }); ctx.fire("PLAYER_MONEY")\n'
             '    ctx.eq(ctx.ns.Money(), 990000, "after"); ctx.eq(ctx.mockCalls("GetMoney"), 2, "calls")\nend)\n'
-            'ct.test("off the list", function(ctx) ctx.mock("CreateFrame", { returns = {} }) end)\n'}), "--name", "o")
+            'ct.test("off the list", function(ctx) ctx.mock("CreateFrame", { returns = {} }) end)\n'}, bare=True))
         self.assertEqual(code, 1, out)
         self.assertIn("ok    era      tests/test_mock.lua  money drops", out)
         self.assertIn("ok    forever  tests/test_mock.lua  money drops", out)
@@ -1160,14 +1228,14 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
         code, out, _ = self.run_test(self.folder({"tests/test_load.lua":
             'local ct = ...\nlocal x = NotAGlobalAnywhere\n'
             'ct.test("reads", function(ctx) ctx.ok(NotAGlobalEither == nil) end)\n'
-            'ct.test("absent mock", { mocks = { NoSuchGameCall = { returns = { 1 } } } }, function() end)\n'}), "--client", "era")
+            'ct.test("absent mock", { mocks = { NoSuchGameCall = { returns = { 1 } } } }, function() end)\n'}, bare=True), "--client", "era")
         self.assertEqual(code, 1, out)
         self.assertIn("absent mock: the addon did not load: mock NoSuchGameCall", out)
         self.assertNotIn("NotAGlobal", out, "a test file's nil reads are not the addon's")
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_one_toc_for_both_clients_runs_each_client_and_what_a_file_writes_is_shown(self):
-        f = self.folder({"tests/test_where.lua": 'local ct = ...\nprint("loading")\nct.test("where", function(ctx) io.write(ctx.client, " ", select(4, GetBuildInfo()), "\\n") end)\n'})
+        f = self.folder({"tests/test_where.lua": 'local ct = ...\nprint("loading")\nct.test("where", function(ctx) io.write(ctx.client, " ", select(4, GetBuildInfo()), "\\n") end)\n'}, bare=True)
         for n in ("TestedAddon_Vanilla.toc", "TestedAddon_Camelot.toc"):
             os.remove(os.path.join(f, n))
         with open(os.path.join(f, "TestedAddon.toc"), "w") as t: t.write("## Interface: 11509, 16001\n## SavedVariables: TestedAddonDB\nCore.lua\n")
@@ -1182,32 +1250,32 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
         repo = os.path.join(d, "my-repo")
         shutil.copytree(os.path.join(ROOT, "tests", "fixtures", "TestedAddon"), repo)
-        code, out, _ = self.run_test(repo)
-        self.assertEqual(code, 0, out); self.assertIn("test: 20 passed, 0 failed", out)
+        code, out, _ = self.run_test(repo, "--client", "era", "--name", "saved count")   # the full fixture on both clients runs in test_each_test_runs_once_for_each_client
+        self.assertEqual(code, 0, out); self.assertIn("test: 1 passed, 0 failed", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_helpers_load_from_the_tests_folder_and_their_nil_reads_are_not_the_addons(self):
         code, out, _ = self.run_test(self.folder({
             "tests/helper.lua": "local M = {}\nfunction M.read() return HelperUndefinedGlobal end\nreturn M\n",
             "tests/test_help.lua": 'local ct = ...\nlocal helper = require("helper")\nlocal again = dofile("tests/helper.lua")\n'
-                                   'ct.test("help", function(ctx) ctx.eq(helper.read(), nil); ctx.eq(again.read(), nil) end)\n'}), "--client", "era", "--name", "help")
+                                   'ct.test("help", function(ctx) ctx.eq(helper.read(), nil); ctx.eq(again.read(), nil) end)\n'}, bare=True), "--client", "era", "--name", "help")
         self.assertEqual(code, 0, out)
         self.assertNotIn("HelperUndefinedGlobal", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_test_that_never_ends_is_stopped_and_no_load_gives_no_report(self):
         with unittest.mock.patch.object(ct, "TEST_TIMEOUT", 2):
-            code, out, _ = self.run_test(self.folder({"tests/test_loop.lua": 'local ct = ...\nct.test("loop", function() while true do end end)\n'}), "--client", "era", "--name", "loop")
+            code, out, _ = self.run_test(self.folder({"tests/test_loop.lua": 'local ct = ...\nct.test("loop", function() while true do end end)\n'}, bare=True), "--client", "era", "--name", "loop")
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  era      tests/test_loop.lua: ran longer than 2 seconds, so it was stopped", out)
-        code, out, _ = self.run_test(self.folder({"tests/test_a.lua": 'error("broke")\n'}), "--client", "era", "--name", "nothing here")
+        code, out, _ = self.run_test(self.folder({"tests/test_a.lua": 'error("broke")\n'}, bare=True), "--client", "era", "--name", "nothing here")
         self.assertNotIn("interface None", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_name_narrows_and_a_name_that_matches_nothing_is_an_error(self):
-        code, out, _ = self.run_test(self.folder(), "--name", "saved count")
-        self.assertEqual(code, 0, out); self.assertIn("test: 2 passed, 0 failed", out)
-        code, out, err = self.run_test(self.folder(), "--name", "no such test")
+        code, out, _ = self.run_test(self.folder(), "--client", "era", "--name", "saved count")
+        self.assertEqual(code, 0, out); self.assertIn("test: 1 passed, 0 failed", out)
+        code, out, err = self.run_test(self.folder(), "--client", "era", "--name", "no such test")
         self.assertEqual(code, 2); self.assertIn("no test matches 'no such test'", err)
 
     def test_a_folder_without_tocs_tests_or_the_client_is_an_error(self):
@@ -1483,8 +1551,8 @@ class OfflineBlock(unittest.TestCase):
         self.assertNotIn("matches multiple builds", out.stderr)
         self.assertEqual(self.run_cli(both, "--build", "9.9").returncode, 2)
 
-    def test_schema_accepts_levels_1_to_8_only(self):
-        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, False), (0, False), ("2", False)):
+    def test_schema_accepts_levels_1_to_9_only(self):
+        for lv, ok in ((1, True), (2, True), (3, True), (4, True), (5, True), (6, True), (7, True), (8, True), (9, True), (10, False), (0, False), ("2", False)):
             p = self.plan(lambda o: o.__setitem__("level", lv))
             self.assertEqual(not ct.validate(p), ok, lv)
 
@@ -2109,7 +2177,7 @@ end
         with open(os.path.join(tdir, "test_testsettings.lua"), "w") as f: f.write(tests[1])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            code = ct.main(["test", addon, "--tests", tdir])
+            code = ct.main(["test", addon, "--tests", tdir])   # both clients: the bridge and the templates must run on each
         self.assertEqual(code, 0, buf.getvalue())
         self.assertGreaterEqual(len(re.findall(r"^ok\s", buf.getvalue(), re.M)), 2 * (5 + 7), buf.getvalue())
 
@@ -2483,7 +2551,7 @@ class RunReplay(unittest.TestCase):
     def keepthat(*lines):
         return 'KeepThatDB = { ["global"] = { ["log"] = { %s } } }\n' % ", ".join('"%s"' % l for l in lines)
 
-    def store(self, rid="R-1", rev=2, character="Etock-Redmoor", client="forever-camelot"):
+    def store(self, rid="R-1", rev=2, character="Testchar3-Realm", client="forever-camelot"):
         for n in range(1, rev + 1):
             ct.write_revision(self.dest, {"runId": rid, "addon": "KeepThat", "planTitle": "Replay", "revision": n, "client": client, "build": "1",
                                           "character": character, "order": ["r.1"], "steps": {"r.1": {"verdict": "fail", "attempts": []}}})
@@ -2495,10 +2563,10 @@ class RunReplay(unittest.TestCase):
         a = self.copy(self.ACC + "/SavedVariables/CheckThat", self.checkthat("R-1", 1), 0)
         b = self.copy(self.ACC + "/SavedVariables/CheckThat", self.checkthat("R-1", 2), 100)
         c = self.copy(self.ACC + "/SavedVariables/CheckThat", self.checkthat("R-1", 3), 200)
-        mine = [self.copy(self.ACC + "/91/Etock-Redmoor/SavedVariables/KeepThat", self.keepthat("[kt] old"), 0),
-                self.copy(self.ACC + "/91/Etock-Redmoor/SavedVariables/KeepThat", self.keepthat("[kt] second thing done"), 101),
-                self.copy(self.ACC + "/91/Etock-Redmoor/SavedVariables/KeepThat", self.keepthat("[kt] later"), 200)]
-        other = self.copy(self.ACC + "/91/Banksy-Redmoor/SavedVariables/KeepThat", self.keepthat("[kt] other character"), 101)
+        mine = [self.copy(self.ACC + "/91/Testchar3-Realm/SavedVariables/KeepThat", self.keepthat("[kt] old"), 0),
+                self.copy(self.ACC + "/91/Testchar3-Realm/SavedVariables/KeepThat", self.keepthat("[kt] second thing done"), 101),
+                self.copy(self.ACC + "/91/Testchar3-Realm/SavedVariables/KeepThat", self.keepthat("[kt] later"), 200)]
+        other = self.copy(self.ACC + "/91/Banksy-Testrealm/SavedVariables/KeepThat", self.keepthat("[kt] other character"), 101)
         acct = self.copy(self.ACC + "/SavedVariables/DontDoThat", 'DontDoThatDB = {}\n', -5000)
         era = self.copy("_classic_era_/WTF/Account/ACC/SavedVariables/DontDoThat", 'DontDoThatDB = {}\n', 100)
         return {"ct": (a, b, c), "mine": mine, "other": other, "acct": acct, "era": era}
@@ -2521,22 +2589,22 @@ class RunReplay(unittest.TestCase):
     def test_a_file_first_collected_after_the_run_is_used_with_a_warning(self):
         self.store()
         self.copy(self.ACC + "/SavedVariables/CheckThat", self.checkthat("R-1", 2), 0)
-        late = self.copy(self.ACC + "/91/Etock-Redmoor/SavedVariables/KeepThat", self.keepthat("x"), 4000)
+        late = self.copy(self.ACC + "/91/Testchar3-Realm/SavedVariables/KeepThat", self.keepthat("x"), 4000)
         files, notes = ct.run_sv_files(self.dest, "R-1")
         self.assertIn(late, self.names(files))
         self.assertEqual(len(notes), 1); self.assertIn("first collected 1h after the CheckThat copy", notes[0])
 
     def test_character_folders_of_both_clients(self):
         m = ct.character_folder_matches
-        self.assertTrue(m(["91", "Etock-Redmoor"], "Etock-Redmoor"))
-        self.assertTrue(m(["Bloodsail Buccaneers", "Buradrae"], "Buradrae-BloodsailBuccaneers"))
-        self.assertFalse(m(["Bloodsail Buccaneers", "Buradrae"], "Buradrae-Firemaw"))
-        self.assertTrue(m(["91", "Etock-Redmoor"], "Etock-?"), "a realm of ? matches on the name")
-        self.assertTrue(m(["Firemaw", "Etock"], "Etock-?"))
-        self.assertFalse(m(["91", "Banksy-Redmoor"], "Etock-Redmoor"))
-        self.assertFalse(m([], "Etock-Redmoor"))
-        self.assertEqual(ct.sv_copy_parts("_classic_era___WTF__Account__ACC__Bloodsail Buccaneers__Buradrae__SavedVariables__KeepThat.0123456789.lua"),
-                         ("_classic_era___WTF__Account__ACC", ["Bloodsail Buccaneers", "Buradrae"], "KeepThat"))
+        self.assertTrue(m(["91", "Testchar3-Realm"], "Testchar3-Realm"))
+        self.assertTrue(m(["Test Realm", "Testchar2"], "Testchar2-TestRealm"))
+        self.assertFalse(m(["Test Realm", "Testchar2"], "Testchar2-Firemaw"))
+        self.assertTrue(m(["91", "Testchar3-Realm"], "Testchar3-?"), "a realm of ? matches on the name")
+        self.assertTrue(m(["Firemaw", "Testchar3"], "Testchar3-?"))
+        self.assertFalse(m(["91", "Banksy-Testrealm"], "Testchar3-Realm"))
+        self.assertFalse(m([], "Testchar3-Realm"))
+        self.assertEqual(ct.sv_copy_parts("_classic_era___WTF__Account__ACC__Test Realm__Testchar2__SavedVariables__KeepThat.0123456789.lua"),
+                         ("_classic_era___WTF__Account__ACC", ["Test Realm", "Testchar2"], "KeepThat"))
         self.assertIsNone(ct.sv_copy_parts("notes.txt"))
 
     def test_unknown_run_or_one_no_copy_holds_is_an_error(self):
@@ -2852,7 +2920,7 @@ class InstallSkill(unittest.TestCase):
     BUNDLE = ("tools/ct.py", "schema/test-plan.schema.json", "CONTRIBUTING.md",
               "openspec/specs/test-plan-format/spec.md", "CheckThat/Model/Plan.lua", "CheckThat/Model/Json.lua", "CheckThat/Model/Evidence.lua", "CheckThat/UI/Card.lua", "CheckThat/CheckThat_Vanilla.toc", "tools/sv2json.lua", "tools/replay_sv.lua",
               "tools/ct", "tools/ct.cmd", "tools/entry_runner.lua", "tools/addon_test.lua", "tests/harness.lua", "tests/replay.lua", "tests/replay_plan.lua",
-              "tests/fake_xml.lua", "tests/fake_defaults.lua", "tests/fake_blizzard.lua", "tests/fake_encoding.lua", "tools/clients/widget-returns.json", "tools/clients/templates.json",
+              "tests/fake_xml.lua", "tests/fake_defaults.lua", "tests/fake_blizzard.lua", "tests/fake_encoding.lua", "tools/clients/widget-returns.json", "tools/clients/templates.json", "tools/clients/frame-fields.json",
               "requirements.txt", "tools/ct_tui.py", "requirements-tui.txt", "tools/events/era.json", "tools/events/forever.json", "tools/clients/era.json", "tools/clients/forever.json",
               "tests/manifests/README.md") + tuple("docs/" + n for n in sorted(os.listdir(os.path.join(ROOT, "docs"))) if n.endswith(".md"))
     VERIFY = os.path.join(ROOT, "skills", "ct-verify")
@@ -2973,9 +3041,9 @@ class InstallSkill(unittest.TestCase):
             r = run("offline", os.path.join(fx, "offline-plan", "plan.yaml"), "--addons", fx)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertIn("offline: 5 passed, 0 failed", r.stderr)
-            r = subprocess.run([sys.executable, ctpy, "test"], capture_output=True, text=True, cwd=os.path.join(fx, "TestedAddon"))   # #273: ct test in the addon's folder
+            r = subprocess.run([sys.executable, ctpy, "test", "--client", "era", "--name", "saved count"], capture_output=True, text=True, cwd=os.path.join(fx, "TestedAddon"))   # #273: ct test in the addon's folder (the installed-copy smoke)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            self.assertIn("test: 20 passed, 0 failed", r.stdout)
+            self.assertIn("test: 1 passed, 0 failed", r.stdout)
             self.assertEqual(os.listdir(work), [], "nothing is written to the working folder")
 
     @unittest.skipIf(os.name == "nt", "the launcher is a shell script and the link needs a POSIX shell")
@@ -3367,6 +3435,18 @@ class Census(unittest.TestCase):
         q = ct.census_rev3({"rev": 3, "qualityColors": [[1, 1, 1, "ffffffff"], [0.12, 1, 0, "ff1eff00"]]})["qualityColors"]
         self.assertEqual(q, {"1": [1, 1, 1, "ffffffff"], "2": [0.12, 1, 0, "ff1eff00"]})
 
+    def test_rev4_objtypes_land_on_the_frame_entry_and_old_records_read_as_before(self):
+        # #393: a frame's metatable type, only where it differs from its kind
+        rec = {"rev": 4, "frames": {"ChatFrame1": "Frame;buttonFrame", "UIParent": "Frame"}, "objTypes": {"ChatFrame1": "ScrollingMessageFrame"}}
+        f = ct.census_rev2(rec, lambda n: False)["frames"]
+        self.assertEqual(f["ChatFrame1"], {"kind": "Frame", "keys": ["buttonFrame"], "objType": "ScrollingMessageFrame"})
+        self.assertEqual(f["UIParent"], {"kind": "Frame"})
+        old = ct.census_rev2(dict(rec, rev=3), lambda n: False)["frames"]
+        self.assertEqual(old["ChatFrame1"], {"kind": "Frame", "keys": ["buttonFrame"]}, "a rev 3 record has no objType")
+        import client_slice
+        g = client_slice.game_data({"rev": 4, "frames": {"ChatFrame1": {"kind": "Frame", "objType": "ScrollingMessageFrame"}}})
+        self.assertEqual(g["frames"]["ChatFrame1"]["objType"], "ScrollingMessageFrame")
+
     def test_diff_compares_rev2_values(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
         def write(name, m):
@@ -3699,6 +3779,17 @@ class ToolSetup(unittest.TestCase):
         lines = "\n".join(ct.tools_lines(which=lambda n: "/bin/luajit", find_spec=lambda m: object()))
         self.assertIn("PyYAML and jsonschema found", lines)
         self.assertIn("luajit: /bin/luajit", lines)
+
+    def test_doctor_names_the_blizzard_ui_source_folders_it_can_read(self):
+        with tempfile.TemporaryDirectory() as d:
+            good = os.path.join(d, "good", "Interface", "AddOns", "Blizzard_SharedXMLBase")
+            os.makedirs(good)
+            open(os.path.join(good, "Blizzard_SharedXMLBase.toc"), "w").close()
+            env = {"CT_UI_SOURCE_ERA": os.path.join(d, "good"), "CT_UI_SOURCE_FOREVER": os.path.join(d, "empty")}
+            lines = ct.ui_source_lines(env)
+            self.assertEqual(lines[0], "  CT_UI_SOURCE_ERA: %s" % env["CT_UI_SOURCE_ERA"])
+            self.assertIn("no Blizzard_SharedXMLBase folder in it", lines[1])
+            self.assertEqual(ct.ui_source_lines({}), [])
 
     def test_doctor_exit_code_ignores_luajit(self):
         with tempfile.TemporaryDirectory() as d:
@@ -4804,6 +4895,24 @@ class LoadEnv(unittest.TestCase):
                     os.environ.pop(k, None)
 
 
+    def test_the_suite_does_not_read_the_developers_env_files(self):
+        # ct.main calls load_env: without hermetic.enter a ~/.checkthat.env or ./.ct.env would reach every ct test child
+        for k in hermetic.DROP:
+            self.assertNotIn(k, os.environ)
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, ".ct.env"), "w") as fh:
+                fh.write("CT_T_LEAK=1\nCT_UI_SOURCE_ERA=/nowhere\n")
+            here = os.getcwd()
+            os.chdir(d)
+            try:
+                ct.load_env()
+            finally:
+                os.chdir(here)
+        self.assertNotIn("CT_T_LEAK", os.environ)
+        self.assertNotIn("CT_UI_SOURCE_ERA", os.environ)
+        self.assertEqual(os.path.getsize(os.environ["CT_ENV"]), 0)
+        self.assertTrue(os.environ["HOME"].startswith(tempfile.gettempdir()) or "ct-hermetic-" in os.environ["HOME"])
+
 class PackageRoot(unittest.TestCase):
     def test_no_script_at_the_top_of_the_repository(self):
         # The packager ships every top-level file that .pkgmeta does not ignore, so a script here lands in the addon folder.
@@ -5121,6 +5230,390 @@ class ClientNames(unittest.TestCase):
         self.assertEqual(steps[0]["clients"], ["classic-era"], "a section's short name is written long")
         self.assertEqual(steps[1]["clients"], ["forever-camelot"], "and duplicates collapse")
 
+
+class ShapesImport(unittest.TestCase):
+    """ct.py shapes: the counts and types /ctp shapes saved become tools/clients/measured-shapes.json."""
+    SV = '''CTProbeDB = {
+["shapes"] = { ["1.15.9.70576"] = {
+["UnitClassification"] = { [""] = { ["n"] = 0, ["t"] = {} }, ["player"] = { ["n"] = 4, ["t"] = { "string", "true", "nil", "number" } }, ["target"] = { ["err"] = true } },
+["GetInventoryItemLink"] = { [""] = { ["n"] = 0, ["t"] = {} }, ["slot:3"] = { ["n"] = 1, ["t"] = { "string" } }, ["slot:1"] = { ["n"] = 1, ["t"] = { "nil" } } },
+["GetNumGuildMembers"] = { [""] = { ["n"] = 0, ["t"] = {} }, ["1"] = { ["n"] = 0, ["t"] = {} } },
+["GetMoney"] = { [""] = { ["err"] = true } },
+} },
+["shapesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 } },
+}
+'''
+
+    def run_shapes(self, text, out, expect=0):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "CTProbe.lua")
+        with open(path, "w") as f: f.write(text)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ct.main(["shapes", "--src", path, "-o", out]), expect)
+        return buf.getvalue()
+
+    def test_the_first_template_that_answered_is_kept(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "clients", "measured-shapes.json")
+        self.assertIn("era 3 functions", self.run_shapes(self.SV, out))
+        with open(out) as f: data = json.load(f)
+        era = data["clients"]["era"]
+        self.assertEqual(data["format"], 1)
+        self.assertEqual(era["UnitClassification"], {"args": "player", "n": 4, "types": ["string", "true", "nil", "number"]})
+        self.assertEqual(era["GetInventoryItemLink"], {"args": "slot:1", "n": 1, "types": ["nil"]}, "slots are tried in name order after the plain templates")
+        self.assertEqual(era["GetNumGuildMembers"], {"args": "none", "n": 0, "types": []})
+        self.assertNotIn("GetMoney", era, "a function whose every call raised says nothing")
+
+    def test_a_second_run_adds_and_keeps_what_it_did_not_measure(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "m.json")
+        with open(out, "w") as f: json.dump({"format": 1, "clients": {"era": {"GetOld": {"args": "", "n": 1, "types": ["number"]}}, "forever": {"GetOther": {"args": "", "n": 0, "types": []}}}}, f)
+        self.run_shapes(self.SV.replace("11509", "16001"), out)
+        with open(out) as f: data = json.load(f)
+        self.assertIn("GetOld", data["clients"]["era"]); self.assertIn("GetOther", data["clients"]["forever"])
+        self.assertIn("UnitClassification", data["clients"]["forever"], "an interface from 16000 is Forever")
+        self.assertNotIn("UnitClassification", data["clients"]["era"])
+
+    def refused(self, body, info='["1.15.9.70576"] = { ["toc"] = 11509 }'):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "m.json")
+        self.run_shapes('CTProbeDB = {\n["shapes"] = { ["1.15.9.70576"] = {\n%s\n} },\n["shapesInfo"] = { %s },\n}\n' % (body, info), out, expect=2)
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_bad_import_is_refused_not_a_crash(self):
+        self.refused('["GetNoSuchThing"] = { [""] = { ["n"] = 0, ["t"] = {} } },')
+        self.refused('["GetMoney"] = { ["weird"] = { ["n"] = 0, ["t"] = {} } },')
+        self.refused('["GetMoney"] = { ["slot:20"] = { ["n"] = 0, ["t"] = {} } },')
+        self.refused('["GetMoney"] = { [""] = { ["n"] = 2, ["t"] = { "number" } } },')
+        self.refused('["GetMoney"] = { [""] = { ["n"] = 1, ["t"] = { "number", "string" } } },')
+        self.refused('["GetMoney"] = { [""] = { ["n"] = 1, ["t"] = { "|cffSecret" } } },')
+        self.refused('["GetMoney"] = { [""] = { ["n"] = 1, ["t"] = { "boolean" } } },')
+        self.refused('["GetMoney"] = { [""] = { ["n"] = 1 } },')
+        self.refused('["GetMoney"] = { [""] = { ["n"] = 1.5, ["t"] = { "number" } } },')
+        self.refused('["GetMoney"] = { [""] = { ["n"] = 100000000, ["t"] = {} } },')
+        self.refused('["GetMoney"] = { [""] = 5 },')
+
+    def test_a_later_run_that_saw_less_keeps_the_richer_measurement(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "m.json")
+        self.run_shapes(self.SV, out)
+        empty = self.SV.replace('["UnitClassification"] = { [""] = { ["n"] = 0, ["t"] = {} }, ["player"] = { ["n"] = 4, ["t"] = { "string", "true", "nil", "number" } }, ["target"] = { ["err"] = true } },',
+                                '["UnitClassification"] = { [""] = { ["n"] = 0, ["t"] = {} } },')
+        self.assertNotEqual(empty, self.SV)
+        self.run_shapes(empty, out)
+        with open(out) as f: era = json.load(f)["clients"]["era"]
+        self.assertEqual(era["UnitClassification"]["n"], 4, "an empty later run does not overwrite")
+        bigger = self.SV.replace('"string", "true", "nil", "number" }', '"string", "true", "nil", "number", "table" }').replace('["n"] = 4,', '["n"] = 5,')
+        self.run_shapes(bigger, out)
+        with open(out) as f: era = json.load(f)["clients"]["era"]
+        self.assertEqual(era["UnitClassification"]["n"], 5, "a larger count replaces")
+
+    def test_a_file_without_shapes_is_refused(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        self.run_shapes('CTProbeDB = { ["version"] = 15 }\n', os.path.join(d, "m.json"), expect=2)
+        self.assertFalse(os.path.exists(os.path.join(d, "m.json")))
+
+
+
+class HarvestV17(unittest.TestCase):
+    """CTProbe v17: atlases, spell flags, traits, item classes, item extras and widget readings become tools/recordings files, kept to named fields."""
+    SV = '''CTProbeDB = {
+["harvest"] = {
+["build"] = { "1.60.1", "71139", "Dec 1 2026", 16001 },
+["atlases"] = { ["good-atlas"] = { ["width"] = 32, ["height"] = 16, ["rawSize"] = { ["x"] = 64, ["y"] = 32 }, ["tilesVertically"] = true, ["file"] = 12345, ["filename"] = "Interface\\\\Foo\\\\Bar", ["owner"] = "Testowner" },
+  ["bad name with spaces"] = { ["width"] = 1 }, ["path-atlas"] = { ["width"] = 2, ["file"] = "C:\\\\Users\\\\me\\\\x.blp" } },
+["spellflags"] = { [133] = { ["passive"] = false, ["harmful"] = true, ["subtext"] = "Rank 1", ["baseCooldown"] = 0, ["castCountType"] = "number",
+  ["powerCost"] = { { ["type"] = 0, ["cost"] = 30, ["name"] = "Mana" } }, ["owner"] = "Testowner" } },
+["schoolStrings"] = { [4] = "Fire" },
+["traits"] = { ["tabs"] = { { ["name"] = "Arms", ["points"] = 31, ["talents"] = { { ["name"] = "T1", ["tier"] = 1, ["column"] = 2, ["maxRank"] = 5, ["rank"] = 3 } } } },
+  ["specs"] = { [71] = { ["name"] = "Arms", ["nodes"] = { [10] = { ["maxRanks"] = 3, ["currentRank"] = 2, ["entryIDs"] = { 20 } } }, ["loadout"] = "Mine" } } },
+["itemclasses"] = { [2] = { ["name"] = "Weapon", ["sub"] = { [7] = { ["name"] = "Swords", ["isArmorType"] = false } } } },
+["items"] = { [25] = { ["name"] = "Sword", ["quality"] = 2, ["nReturns"] = 13, ["nilReturns"] = { 11 }, ["stats"] = { ["ITEM_MOD_STRENGTH_SHORT"] = 5, ["lower"] = 1 },
+  ["spellName"] = "Spell", ["spellID"] = 4242, ["usable"] = true, ["noMana"] = false, ["set"] = "Set Name", ["isKeystone"] = false, ["guid"] = "Item-1-2-3", ["unique"] = 99 } },
+["itemsInstant"] = { [26] = { ["n"] = 7, ["v"] = { 26, "Armor", "Cloth", "INVTYPE_CHEST", 135001, 4, 1 } } },
+},
+["measure"] = { ["widgets"] = { ["version"] = 17, ["build"] = { "1.60.1", "71139", "Dec 1 2026", 16001 }, ["sections"] = { "defaults" },
+  ["defaults"] = { ["Frame"] = { ["IsMouseEnabled"] = { ["n"] = 1, [1] = false } } }, ["levels"] = { ["uiParent"] = { ["strata"] = { ["n"] = 1, [1] = "MEDIUM" } } },
+  ["cursor"] = { ["cursorPosition"] = { ["numbers"] = true }, ["leak"] = "a player name", ["x"] = 123.5 } } },
+}
+'''
+
+    def run_recordings(self, text=None):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "CTProbe.lua")
+        with open(path, "w") as f: f.write(text or self.SV)
+        out = os.path.join(d, "rec")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["recordings", "--src", path, "-o", out]), 0)
+        return out
+
+    def read(self, out, name):
+        with open(os.path.join(out, name), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_atlases_keep_the_named_fields_and_a_game_path_only(self):
+        out = self.run_recordings()
+        a = self.read(out, "forever-atlases.json")
+        self.assertEqual((a["format"], a["client"], a["build"]), (1, "forever", "1.60.1"))
+        self.assertEqual(a["atlases"]["good-atlas"], {"width": 32, "height": 16, "rawSize": {"x": 64, "y": 32}, "tilesVertically": True, "file": 12345, "filename": "Interface\\Foo\\Bar"})
+        self.assertEqual(a["atlases"]["path-atlas"], {"width": 2}, "a path that is not the game's is dropped")
+        self.assertNotIn("bad name with spaces", a["atlases"], "a name that does not look like an atlas name is dropped")
+
+    def test_spell_flags_keep_the_named_fields_and_the_school_strings(self):
+        s = self.read(self.run_recordings(), "forever-spellflags.json")
+        self.assertEqual(s["spellflags"]["133"], {"passive": False, "harmful": True, "subtext": "Rank 1", "baseCooldown": 0, "castCountType": "number", "powerCost": [{"type": 0, "cost": 30}]})
+        self.assertEqual(s["schoolStrings"], {"4": "Fire"})
+
+    def test_traits_never_keep_a_rank_a_point_count_or_a_loadout(self):
+        t = self.read(self.run_recordings(), "forever-traits.json")["traits"]
+        self.assertEqual(t["tabs"]["1"], {"name": "Arms", "talents": {"1": {"name": "T1", "tier": 1, "column": 2, "maxRank": 5}}})
+        self.assertEqual(t["specs"]["71"], {"name": "Arms", "nodes": {"10": {"maxRanks": 3, "entryIDs": [20]}}})
+        text = json.dumps(t)
+        for leaked in ("points", "rank\"", "currentRank", "loadout", "Mine"):
+            self.assertNotIn(leaked, text)
+
+    def test_item_classes_and_item_extras_are_kept_and_an_owner_or_unique_id_is_not(self):
+        out = self.run_recordings()
+        c = self.read(out, "forever-itemclasses.json")["itemclasses"]
+        self.assertEqual(c["2"], {"name": "Weapon", "sub": {"7": {"name": "Swords", "isArmorType": False}}})
+        items = self.read(out, "forever-items.json")
+        self.assertEqual(items["items"]["25"], {"name": "Sword", "quality": 2, "nReturns": 13, "nilReturns": [11], "spellName": "Spell", "spellID": 4242, "usable": True,
+                                                 "noMana": False, "set": "Set Name", "isKeystone": False, "stats": {"ITEM_MOD_STRENGTH_SHORT": 5}})
+        self.assertEqual(items["instant"]["26"], {"n": 7, "v": {"1": 26, "2": "Armor", "3": "Cloth", "4": "INVTYPE_CHEST", "5": 135001, "6": 4, "7": 1}})
+
+    def test_widget_readings_keep_numbers_booleans_and_enum_tokens_only(self):
+        w = self.read(self.run_recordings(), "forever-widgets.json")["widgets"]
+        self.assertEqual(w["defaults"]["Frame"]["IsMouseEnabled"], {"n": 1, "1": False})
+        self.assertEqual(w["levels"]["uiParent"]["strata"]["1"], "MEDIUM")
+        self.assertEqual(w["sections"], ["defaults"])
+        self.assertNotIn("build", w)
+        self.assertNotIn("leak", w["cursor"], "free text is dropped")
+        self.assertEqual(w["cursor"]["cursorPosition"], {"numbers": True})
+
+    def test_widgets_alone_write_a_widgets_file_and_nothing_else(self):
+        text = 'CTProbeDB = { ["measure"] = { ["widgets"] = { ["build"] = { "1.15.9", "70576", "x", 11509 }, ["defaults"] = { ["Frame"] = { ["IsMovable"] = { ["n"] = 1, [1] = false } } } } } }\n'
+        out = self.run_recordings(text)
+        self.assertEqual(sorted(os.listdir(out)), ["era-widgets.json"])
+
+    def test_maps_keep_the_area_group_and_group_index(self):
+        text = 'CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 }, ["maps"] = { [1415] = { ["name"] = "E", ["areaID"] = 12, ["group"] = 7, ["groupIndex"] = 2, ["x"] = 1 } } } }\n'
+        m = self.read(self.run_recordings(text), "era-maps.json")
+        self.assertEqual(m["maps"]["1415"], {"name": "E", "areaID": 12, "group": 7, "groupIndex": 2})
+
+    def test_a_v16_harvest_still_reads_the_same(self):
+        text = '''CTProbeDB = { ["harvest"] = { ["build"] = { "1.15.9", "70576", "x", 11509 },
+["items"] = { [6948] = { ["name"] = "Hearthstone", ["quality"] = 1, ["level"] = 1, ["equipLoc"] = "", ["icon"] = 134414, ["classID"] = 15, ["subClassID"] = 0 } } } }
+'''
+        out = self.run_recordings(text)
+        self.assertEqual(self.read(out, "era-items.json")["items"]["6948"], {"name": "Hearthstone", "quality": 1, "level": 1, "equipLoc": "", "icon": 134414, "classID": 15, "subClassID": 0})
+        self.assertEqual(os.listdir(out), ["era-items.json"])
+
+    def test_values_accept_ids_and_formatter_words_and_still_refuse_other_text(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        sv = '''CTProbeDB = { ["values"] = { ["1.15.9.70576"] = {
+["SecondsFormatterMixin.Format"] = { ["93,2"] = { ["n"] = 1, ["v"] = { "1 min 33 sec" } }, ["90000,3,2"] = { ["n"] = 1, ["v"] = { "25h" } } },
+["C_Map.GetAreaInfo"] = { ["1519"] = { ["n"] = 1, ["v"] = { "Some Secret Name" } } },
+["UnitArmor"] = { ["player"] = { ["n"] = 1, ["v"] = { "1 min 33 sec" } } },
+} }, ["valuesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 } } }
+'''
+        out = os.path.join(d, "v.json")
+        p = os.path.join(d, "CTProbe.lua")
+        with open(p, "w") as f: f.write(sv)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["values", "--src", p, "-o", out]), 0)
+        with open(out) as f: fns = json.load(f)["clients"]["era"]["functions"]
+        self.assertEqual(fns["SecondsFormatterMixin.Format"]["93,2"]["v"], {"1": "1 min 33 sec"})
+        self.assertEqual(fns["C_Map.GetAreaInfo"]["1519"]["v"], {"1": {"redacted": True, "len": 16}}, "a name the game does not write is redacted")
+        self.assertEqual(fns["UnitArmor"]["player"]["v"], {"1": {"redacted": True, "len": 12}}, "the formatter's allowance is for the formatter only")
+
+    def test_values_formatter_text_is_checked_by_shape_not_by_the_record(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        sv = '''CTProbeDB = { ["values"] = { ["1.15.9.70576"] = {
+["SecondsFormatterMixin.Format"] = { ["93,2"] = { ["n"] = 1, ["v"] = { "Secretname" } }, ["1,1"] = { ["n"] = 1, ["v"] = { "< 1 Min" } } },
+} }, ["valuesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 } } }
+'''
+        out = os.path.join(d, "v.json")
+        p = os.path.join(d, "CTProbe.lua")
+        with open(p, "w") as f: f.write(sv)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["values", "--src", p, "-o", out]), 0)
+        with open(out) as f: fns = json.load(f)["clients"]["era"]["functions"]
+        self.assertEqual(fns["SecondsFormatterMixin.Format"]["93,2"]["v"], {"1": {"redacted": True, "len": 10}}, "a name passed as formatter output is redacted")
+        self.assertEqual(fns["SecondsFormatterMixin.Format"]["1,1"]["v"], {"1": "< 1 Min"})
+
+    def test_values_drop_player_named_records_even_when_all_capitals(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        sv = '''CTProbeDB = { ["values"] = { ["1.15.9.70576"] = {
+["C_EquipmentSet.GetEquipmentSetInfo"] = { ["1"] = { ["n"] = 2, ["v"] = { "MYSET", 134400 } } },
+["C_Traits.GetConfigInfo"] = { ["1"] = { ["n"] = 1, ["v"] = { { ["name"] = "RAIDBUILD", ["type"] = 1 } } } },
+["C_AddOns.GetAddOnInfo"] = { ["1"] = { ["n"] = 2, ["v"] = { "MYADDON", "MYADDON" } } },
+} }, ["valuesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 } } }
+'''
+        out = os.path.join(d, "v.json")
+        p = os.path.join(d, "CTProbe.lua")
+        with open(p, "w") as f: f.write(sv)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["values", "--src", p, "-o", out]), 0)
+        with open(out) as f: fns = json.load(f)["clients"]["era"]["functions"]
+        self.assertEqual(fns["C_EquipmentSet.GetEquipmentSetInfo"]["1"]["v"], {"1": {"redacted": True, "len": 5}, "2": 134400})
+        self.assertEqual(fns["C_Traits.GetConfigInfo"]["1"]["v"], {"1": {"type": 1}})
+        self.assertEqual(fns["C_AddOns.GetAddOnInfo"]["1"]["v"], {"1": {"redacted": True, "len": 7}, "2": {"redacted": True, "len": 7}})
+
+    def test_the_probe_and_the_importer_drop_the_same_player_records(self):
+        text = ct._probe_lua_text()
+        m = re.search(r"local VALUE_PEOPLE = \{(.*?)\n\}", text, re.S)
+        probe = set(re.findall(r'\[?"?([A-Za-z_.]+)"?\]? = \{ \d', m.group(1)))
+        self.assertEqual(probe, set(ct.VALUE_PEOPLE_POSITIONS))
+        tables = re.search(r"local PEOPLE_TABLE = \{(.*?)\}", text, re.S).group(1)
+        self.assertEqual(set(re.findall(r'\["([A-Za-z_.]+)"\]', tables)), set(ct.VALUE_PEOPLE_TABLES))
+
+    def test_values_of_two_builds_merge_per_template_and_the_newest_build_wins(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        sv = '''CTProbeDB = { ["values"] = {
+["1.15.9.70576"] = { ["UnitLevel"] = { ["player"] = { ["n"] = 1, ["v"] = { 10 } }, ["target"] = { ["n"] = 1, ["v"] = { 11 } } } },
+["1.15.10.80000"] = { ["UnitLevel"] = { ["player"] = { ["n"] = 1, ["v"] = { 20 } } } },
+}, ["valuesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 }, ["1.15.10.80000"] = { ["toc"] = 11510 } } }
+'''
+        out = os.path.join(d, "v.json")
+        p = os.path.join(d, "CTProbe.lua")
+        with open(p, "w") as f: f.write(sv)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["values", "--src", p, "-o", out]), 0)
+        with open(out) as f: era = json.load(f)["clients"]["era"]
+        self.assertEqual(era["build"], "1.15.10.80000", "the newest build names the client")
+        lv = era["functions"]["UnitLevel"]
+        self.assertEqual(lv["player"]["v"], {"1": 20}, "the newer build wins per template")
+        self.assertEqual(lv["target"]["v"], {"1": 11}, "a template only the older build measured stays")
+
+    def test_the_atlas_name_script_keeps_names_and_refuses_a_missing_folder(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("gen_atlas_names", os.path.join(ROOT, "tools", "ctprobe", "gen_atlas_names.py"))
+        mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        with open(os.path.join(d, "a.xml"), "w") as f: f.write('<Texture atlas="ui-good-atlas"/><Texture atlas="has space"/>')
+        with open(os.path.join(d, "b.lua"), "w") as f: f.write('tex:SetAtlas("Lua-Atlas"); x = CreateAtlasMarkup("markup-atlas", 16, 16); y = "Interface\\\\x"; z = format("%s", 1)')
+        self.assertEqual(mod.collect([d]), ["Lua-Atlas", "markup-atlas", "ui-good-atlas"])
+        out = os.path.join(d, "AtlasNames.lua")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(mod.main(["-o", out, d]), 0)
+            self.assertEqual(mod.main(["-o", out, os.path.join(d, "missing")]), 2)
+        with open(out) as f: text = f.read()
+        self.assertIn("ns.atlasNames = [[\nLua-Atlas\n", text)
+
+
+class ValuesImport(unittest.TestCase):
+    """ct.py values: the return values /ctp values saved become tools/clients/measured-values.json, with every string checked again."""
+    SV = '''CTProbeDB = {
+["values"] = { ["1.15.9.70576"] = {
+["UnitClassBase"] = {
+ ["player"] = { ["n"] = 2, ["v"] = { "WARRIOR", "Warrior" } },
+ ["target"] = { ["n"] = 2, ["v"] = { { ["redacted"] = true, ["len"] = 7 }, "Abandon Quest" } },
+ ["pet"] = { ["n"] = 3, ["v"] = { [1] = "Player-0-00000000", [3] = "Not a game string" } },
+ ["party1"] = { ["err"] = true },
+},
+["GetNumGroupMembers"] = { [""] = { ["n"] = 3, ["v"] = { 0, false } }, ["1"] = { ["n"] = 0, ["v"] = {} } },
+["C_Item.GetItemInfoInstant"] = { ["6948"] = { ["n"] = 2, ["v"] = { 6948, { ["itemLevel"] = 5, ["list"] = { 1, 2.5 }, ["ENUM"] = true } } } },
+["UnitArmor"] = { ["player"] = { ["n"] = 1, ["v"] = { "Interface\\\\Icons\\\\INV_Misc_Bag_08" } }, ["focus"] = { ["n"] = 1, ["v"] = { "|cff112233" } } },
+} },
+["valuesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 } },
+}
+'''
+
+    def run_values(self, text, out, expect=0):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "CTProbe.lua")
+        with open(path, "w") as f: f.write(text)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ct.main(["values", "--src", path, "-o", out]), expect)
+        return buf.getvalue()
+
+    def test_a_function_with_no_answers_is_an_empty_table_not_a_refusal(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "clients", "measured-values.json")
+        text = self.SV.replace('["GetNumGroupMembers"] = {', '["UnitIsDead"] = {},\n["GetNumGroupMembers"] = {')
+        self.assertIn("era 4 functions", self.run_values(text, out))  # imported, not refused; nothing to keep for it
+
+    def test_values_are_kept_and_a_string_the_game_does_not_write_is_redacted(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "clients", "measured-values.json")
+        self.assertIn("era 4 functions", self.run_values(self.SV, out))
+        with open(out) as f: data = json.load(f)
+        era = data["clients"]["era"]
+        fns = era["functions"]
+        self.assertEqual(data["format"], 1)
+        self.assertEqual(era["build"], "1.15.9.70576")
+        self.assertEqual(fns["UnitClassBase"]["player"], {"n": 2, "v": {"1": "WARRIOR", "2": "Warrior"}}, "an enum token and a class name stay")
+        self.assertEqual(fns["UnitClassBase"]["target"]["v"], {"1": {"redacted": True, "len": 7}, "2": "Abandon Quest"}, "a global string stays")
+        self.assertEqual(fns["UnitClassBase"]["pet"]["v"], {"1": "Player-0-00000000", "3": {"redacted": True, "len": 17}}, "the GUID placeholder stays, other text goes")
+        self.assertNotIn("party1", fns["UnitClassBase"], "a call that raised says nothing")
+        self.assertEqual(fns["GetNumGroupMembers"][""], {"n": 3, "v": {"1": 0, "2": False}})
+        self.assertEqual(fns["C_Item.GetItemInfoInstant"]["6948"]["v"]["2"], {"itemLevel": 5, "list": [1, 2.5], "ENUM": True})
+        self.assertEqual(fns["UnitArmor"]["player"]["v"], {"1": "Interface\\Icons\\INV_Misc_Bag_08"})
+        self.assertEqual(fns["UnitArmor"]["focus"]["v"], {"1": "|cff112233"})
+        self.assertNotIn("Not a game string", json.dumps(data))
+
+    def test_a_string_that_leaked_past_the_probe_is_redacted_here(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "m.json")
+        text = self.SV.replace('"WARRIOR", "Warrior"', '"Someplayername", "Guild of Tests"')
+        msg = self.run_values(text, out)
+        self.assertIn("strings redacted", msg)
+        with open(out) as f: raw = f.read()
+        self.assertNotIn("Someplayername", raw); self.assertNotIn("Guild of Tests", raw)
+        self.assertEqual(json.loads(raw)["clients"]["era"]["functions"]["UnitClassBase"]["player"]["v"], {"1": {"redacted": True, "len": 14}, "2": {"redacted": True, "len": 14}})
+
+    def test_a_second_run_adds_and_the_richer_template_stays(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "m.json")
+        with open(out, "w") as f:
+            json.dump({"format": 1, "clients": {"era": {"build": "1", "functions": {"GetOld": {"": {"n": 1, "v": {"1": 5}}},
+                "GetNumGroupMembers": {"": {"n": 5, "v": {"1": 9}}, "0": {"n": 1, "v": {"1": 1}}}}},
+                "forever": {"build": "2", "functions": {"GetOther": {"": {"n": 0, "v": {}}}}}}}, f)
+        self.run_values(self.SV, out)
+        with open(out) as f: data = json.load(f)
+        era = data["clients"]["era"]["functions"]
+        self.assertIn("GetOld", era); self.assertIn("GetOther", data["clients"]["forever"]["functions"])
+        self.assertEqual(era["GetNumGroupMembers"][""]["n"], 5, "the record with more returns stays")
+        self.assertIn("0", era["GetNumGroupMembers"]); self.assertEqual(era["GetNumGroupMembers"]["1"]["n"], 0, "a template the old file lacked is added")
+        self.assertEqual(data["clients"]["era"]["build"], "1.15.9.70576")
+        out2 = os.path.join(d, "f.json")
+        self.run_values(self.SV.replace("11509", "16001"), out2)
+        with open(out2) as f: self.assertIn("UnitClassBase", json.load(f)["clients"]["forever"]["functions"], "an interface from 16000 is Forever")
+
+    def refused(self, body, info='["1.15.9.70576"] = { ["toc"] = 11509 }'):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        out = os.path.join(d, "m.json")
+        self.run_values('CTProbeDB = {\n["values"] = { ["1.15.9.70576"] = {\n%s\n} },\n["valuesInfo"] = { %s },\n}\n' % (body, info), out, expect=2)
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_bad_import_is_refused_not_a_crash(self):
+        self.refused('["GetNoSuchThing"] = { [""] = { ["n"] = 0, ["v"] = {} } },')
+        self.refused('["AbandonQuest"] = { [""] = { ["n"] = 0, ["v"] = {} } },')
+        self.refused('["UnitLevel"] = { ["weird"] = { ["n"] = 0, ["v"] = {} } },')
+        self.refused('["UnitLevel"] = { ["player,player,player,player"] = { ["n"] = 0, ["v"] = {} } },')
+        self.refused('["UnitLevel"] = { ["Bobbyname"] = { ["n"] = 0, ["v"] = {} } },')
+        self.refused('["UnitLevel"] = { ["player"] = { ["n"] = 1, ["v"] = { 1, 2 } } },')
+        self.refused('["UnitLevel"] = { ["player"] = { ["n"] = 100, ["v"] = {} } },')
+        self.refused('["UnitLevel"] = { ["player"] = { ["n"] = 1.5, ["v"] = {} } },')
+        self.refused('["UnitLevel"] = { ["player"] = 5 },')
+        self.refused('["UnitLevel"] = { ["player"] = { ["n"] = 1 } },'.replace('["n"] = 1 }', '["n"] = 1, ["v"] = { { ["Bobbyname"] = 1 } } }'))
+        self.refused('["UnitLevel"] = { ["player"] = { ["n"] = 1, ["v"] = { { { { { 1 } } } } } } },')
+        self.refused('["UnitLevel"] = { ["player"] = { ["n"] = 1, ["v"] = { ["x"] = 5 } } },')
+        self.refused('["UnitLevel"] = { ["player"] = { ["n"] = 1, ["v"] = { [2] = 5 } } },')
+
+    def test_a_file_without_values_is_refused(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        self.run_values('CTProbeDB = { ["version"] = 16 }\n', os.path.join(d, "m.json"), expect=2)
+
+    def test_the_names_and_tokens_are_the_probe_lists(self):
+        names = ct.probe_value_names()
+        self.assertGreater(len(names), 500)
+        self.assertNotIn("AbandonQuest", names)
+        toks = ct.probe_value_tokens()
+        for t in ("player", "guid:target", "133", "6948", "1415", "HELPFUL", "uiScale", "19"):
+            self.assertIn(t, toks)
 
 class StableCommands(unittest.TestCase):
     """#251: each command is stable or a maintainer tool, the docs list the stable ones, and every JSON file has format."""

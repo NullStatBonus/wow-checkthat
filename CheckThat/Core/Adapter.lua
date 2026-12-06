@@ -303,6 +303,17 @@ function Adapter.CensusFrame(name)
     local okk, kind = pcall(function() return f:GetObjectType() end)
     if not okk or type(kind) ~= "string" then return nil end
     local okp, protected = pcall(function() return f:IsProtected() end)
+    -- The type the widget's own metatable answers (its GetObjectType, not one a mixin put on the frame), for ChatFrame1 (#393).
+    local objType
+    pcall(function()
+        local mt = getmetatable(f)
+        local idx = type(mt) == "table" and rawget(mt, "__index")
+        local fn = type(idx) == "table" and rawget(idx, "GetObjectType")
+        if type(fn) == "function" then
+            local t = fn(f)
+            if type(t) == "string" then objType = t end
+        end
+    end)
     local keys, seen = {}, 0
     pcall(function()
         for k, v in next, f do
@@ -311,7 +322,7 @@ function Adapter.CensusFrame(name)
             if type(k) == "string" and type(v) == "table" and type(rawget(v, 0)) == "userdata" then keys[#keys + 1] = k end
         end
     end)
-    return { kind = kind, protected = okp and protected and true or nil, keys = keys[1] and keys or nil }
+    return { kind = kind, objType = objType, protected = okp and protected and true or nil, keys = keys[1] and keys or nil }
 end
 -- Opens one enum, Enum[name], for value reads: a handle, or nil when Enum or the enum is not a table or cannot be read.
 function Adapter.CensusEnumOpen(name)

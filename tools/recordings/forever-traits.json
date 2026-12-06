@@ -1,0 +1,83 @@
+{
+"build": "1.60.1",
+"client": "forever",
+"format": 1,
+"traits": {
+"definitions": {},
+"entries": {},
+"specs": {
+"1482": {
+"classID": 8,
+"icon": 626001,
+"index": 1,
+"name": "Mage",
+"nodes": {},
+"role": "DAMAGER",
+"treeID": 1112
+},
+"1485": {
+"classID": 3,
+"icon": 626000,
+"index": 1,
+"name": "Hunter",
+"nodes": {},
+"role": "DAMAGER",
+"treeID": 1091
+},
+"1486": {
+"classID": 2,
+"icon": 626003,
+"index": 1,
+"name": "Paladin",
+"nodes": {},
+"role": "DAMAGER",
+"treeID": 1100
+},
+"1487": {
+"classID": 5,
+"icon": 626004,
+"index": 1,
+"name": "Priest",
+"nodes": {},
+"role": "DAMAGER",
+"treeID": 1114
+},
+"1488": {
+"classID": 4,
+"icon": 626005,
+"index": 1,
+"name": "Rogue",
+"nodes": {},
+"role": "DAMAGER",
+"treeID": 1111
+},
+"1489": {
+"classID": 7,
+"icon": 626006,
+"index": 1,
+"name": "Shaman",
+"nodes": {},
+"role": "DAMAGER",
+"treeID": 1082
+},
+"1490": {
+"classID": 9,
+"icon": 626007,
+"index": 1,
+"name": "Warlock",
+"nodes": {},
+"role": "DAMAGER",
+"treeID": 1116
+},
+"1491": {
+"classID": 1,
+"icon": 626008,
+"index": 1,
+"name": "Warrior",
+"nodes": {},
+"role": "DAMAGER",
+"treeID": 1117
+}
+}
+}
+}

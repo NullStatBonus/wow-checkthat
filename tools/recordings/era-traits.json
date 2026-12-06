@@ -1,0 +1,425 @@
+{
+"build": "1.15.9",
+"client": "era",
+"format": 1,
+"traits": {
+"tabs": {
+"1": {
+"talents": {
+"1": {
+"column": 2,
+"exceptional": true,
+"icon": 132159,
+"maxRank": 5,
+"name": "Improved Aspect of the Monkey",
+"tier": 2
+},
+"10": {
+"column": 2,
+"exceptional": true,
+"icon": 132120,
+"maxRank": 1,
+"name": "Bestial Swiftness",
+"tier": 3
+},
+"11": {
+"column": 3,
+"exceptional": true,
+"icon": 134297,
+"maxRank": 5,
+"name": "Ferocity",
+"tier": 4
+},
+"12": {
+"column": 3,
+"exceptional": true,
+"icon": 134355,
+"maxRank": 3,
+"name": "Thick Hide",
+"tier": 2
+},
+"13": {
+"column": 3,
+"exceptional": true,
+"icon": 132091,
+"maxRank": 5,
+"name": "Unleashed Fury",
+"tier": 3
+},
+"14": {
+"column": 3,
+"exceptional": true,
+"icon": 134296,
+"maxRank": 5,
+"name": "Frenzy",
+"prereqs": [
+{
+"column": 3,
+"tier": 4
+}
+],
+"tier": 6
+},
+"15": {
+"column": 1,
+"exceptional": true,
+"icon": 132150,
+"maxRank": 2,
+"name": "Improved Eyes of the Beast",
+"tier": 2
+},
+"16": {
+"column": 4,
+"exceptional": true,
+"icon": 132163,
+"maxRank": 2,
+"name": "Improved Revive Pet",
+"tier": 2
+},
+"2": {
+"column": 2,
+"exceptional": true,
+"icon": 136076,
+"maxRank": 5,
+"name": "Improved Aspect of the Hawk",
+"tier": 1
+},
+"3": {
+"column": 1,
+"exceptional": true,
+"icon": 132242,
+"maxRank": 2,
+"name": "Pathfinding",
+"tier": 3
+},
+"4": {
+"column": 2,
+"exceptional": true,
+"icon": 132179,
+"maxRank": 2,
+"name": "Improved Mend Pet",
+"tier": 4
+},
+"5": {
+"column": 2,
+"exceptional": true,
+"icon": 132127,
+"maxRank": 1,
+"name": "Bestial Wrath",
+"prereqs": [
+{
+"column": 2,
+"tier": 5
+}
+],
+"tier": 7
+},
+"6": {
+"column": 2,
+"exceptional": true,
+"icon": 132111,
+"maxRank": 1,
+"name": "Intimidation",
+"tier": 5
+},
+"7": {
+"column": 1,
+"exceptional": true,
+"icon": 132121,
+"maxRank": 2,
+"name": "Spirit Bond",
+"tier": 5
+},
+"8": {
+"column": 3,
+"exceptional": true,
+"icon": 136080,
+"maxRank": 5,
+"name": "Endurance Training",
+"tier": 1
+},
+"9": {
+"column": 4,
+"exceptional": true,
+"icon": 136006,
+"maxRank": 2,
+"name": "Bestial Discipline",
+"tier": 5
+}
+}
+},
+"2": {
+"talents": {
+"1": {
+"column": 2,
+"exceptional": true,
+"icon": 135860,
+"maxRank": 5,
+"name": "Improved Concussive Shot",
+"tier": 1
+},
+"10": {
+"column": 3,
+"exceptional": true,
+"icon": 132169,
+"maxRank": 3,
+"name": "Improved Scorpid Sting",
+"tier": 5
+},
+"11": {
+"column": 4,
+"exceptional": true,
+"icon": 132327,
+"maxRank": 3,
+"name": "Hawk Eye",
+"tier": 3
+},
+"12": {
+"column": 1,
+"exceptional": true,
+"icon": 132153,
+"maxRank": 1,
+"name": "Scatter Shot",
+"tier": 5
+},
+"13": {
+"column": 2,
+"exceptional": true,
+"icon": 132329,
+"maxRank": 1,
+"name": "Trueshot Aura",
+"prereqs": [
+{
+"column": 2,
+"tier": 5
+}
+],
+"tier": 7
+},
+"14": {
+"column": 3,
+"exceptional": true,
+"icon": 135615,
+"maxRank": 5,
+"name": "Ranged Weapon Specialization",
+"tier": 6
+},
+"2": {
+"column": 3,
+"exceptional": true,
+"icon": 135865,
+"maxRank": 5,
+"name": "Efficiency",
+"tier": 1
+},
+"3": {
+"column": 2,
+"exceptional": true,
+"icon": 132212,
+"maxRank": 5,
+"name": "Improved Hunter's Mark",
+"tier": 2
+},
+"4": {
+"column": 3,
+"exceptional": true,
+"icon": 132312,
+"maxRank": 5,
+"name": "Lethal Shots",
+"tier": 2
+},
+"5": {
+"column": 1,
+"exceptional": true,
+"icon": 135130,
+"maxRank": 1,
+"name": "Aimed Shot",
+"tier": 3
+},
+"6": {
+"column": 2,
+"exceptional": true,
+"icon": 132218,
+"maxRank": 5,
+"name": "Improved Arcane Shot",
+"tier": 3
+},
+"7": {
+"column": 2,
+"exceptional": true,
+"icon": 132330,
+"maxRank": 3,
+"name": "Barrage",
+"tier": 5
+},
+"8": {
+"column": 2,
+"exceptional": true,
+"icon": 132204,
+"maxRank": 5,
+"name": "Improved Serpent Sting",
+"tier": 4
+},
+"9": {
+"column": 3,
+"exceptional": true,
+"icon": 132271,
+"maxRank": 5,
+"name": "Mortal Shots",
+"prereqs": [
+{
+"column": 3,
+"tier": 2
+}
+],
+"tier": 4
+}
+}
+},
+"3": {
+"talents": {
+"1": {
+"column": 2,
+"exceptional": true,
+"icon": 135942,
+"maxRank": 3,
+"name": "Humanoid Slaying",
+"tier": 1
+},
+"10": {
+"column": 3,
+"exceptional": true,
+"icon": 132336,
+"maxRank": 1,
+"name": "Counterattack",
+"prereqs": [
+{
+"column": 3,
+"tier": 3
+}
+],
+"tier": 5
+},
+"11": {
+"column": 2,
+"exceptional": true,
+"icon": 135881,
+"maxRank": 3,
+"name": "Killer Instinct",
+"tier": 5
+},
+"12": {
+"column": 1,
+"exceptional": true,
+"icon": 132149,
+"maxRank": 2,
+"name": "Trap Mastery",
+"tier": 4
+},
+"13": {
+"column": 2,
+"exceptional": true,
+"icon": 135125,
+"maxRank": 1,
+"name": "Wyvern Sting",
+"prereqs": [
+{
+"column": 2,
+"tier": 5
+}
+],
+"tier": 7
+},
+"14": {
+"column": 2,
+"exceptional": true,
+"icon": 132277,
+"maxRank": 2,
+"name": "Savage Strikes",
+"tier": 2
+},
+"15": {
+"column": 2,
+"exceptional": true,
+"icon": 136223,
+"maxRank": 5,
+"name": "Survivalist",
+"tier": 3
+},
+"16": {
+"column": 1,
+"exceptional": true,
+"icon": 134154,
+"maxRank": 3,
+"name": "Monster Slaying",
+"tier": 1
+},
+"2": {
+"column": 3,
+"exceptional": true,
+"icon": 136047,
+"maxRank": 5,
+"name": "Lightning Reflexes",
+"tier": 6
+},
+"3": {
+"column": 1,
+"exceptional": true,
+"icon": 136100,
+"maxRank": 5,
+"name": "Entrapment",
+"tier": 2
+},
+"4": {
+"column": 3,
+"exceptional": true,
+"icon": 132309,
+"maxRank": 5,
+"name": "Improved Wing Clip",
+"tier": 2
+},
+"5": {
+"column": 1,
+"exceptional": true,
+"icon": 136106,
+"maxRank": 2,
+"name": "Clever Traps",
+"tier": 3
+},
+"6": {
+"column": 3,
+"exceptional": true,
+"icon": 132369,
+"maxRank": 1,
+"name": "Deterrence",
+"tier": 3
+},
+"7": {
+"column": 4,
+"exceptional": true,
+"icon": 132293,
+"maxRank": 2,
+"name": "Improved Feign Death",
+"tier": 4
+},
+"8": {
+"column": 2,
+"exceptional": true,
+"icon": 132219,
+"maxRank": 3,
+"name": "Surefooted",
+"tier": 4
+},
+"9": {
+"column": 3,
+"exceptional": true,
+"icon": 132269,
+"maxRank": 5,
+"name": "Deflection",
+"tier": 1
+}
+}
+}
+}
+}
+}

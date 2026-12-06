@@ -1,0 +1,4 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <!-- #390: a virtual Font. CTProbe.lua records whether the game makes a global of it (measure.virtualFont). -->
+    <Font name="CTProbeVirtualFont" inherits="GameFontNormal" virtual="true"/>
+</Ui>

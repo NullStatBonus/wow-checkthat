@@ -1,0 +1,12 @@
+<Ui>
+	<Frame name="EventFrame" mixin="EventFrameMixin" intrinsic="true">
+		<Scripts>
+			<OnLoad method="OnLoad_Intrinsic"/>
+		</Scripts>
+	</Frame>
+	<Frame name="FixtureBoxFrame" intrinsic="true">
+		<Frames>
+			<Frame parentKey="Holder" setAllPoints="true"/>
+		</Frames>
+	</Frame>
+</Ui>

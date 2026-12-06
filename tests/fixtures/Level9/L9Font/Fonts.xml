@@ -1,0 +1,5 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <!-- Fixture (#390): a virtual font and one that inherits it. -->
+    <Font name="L9BaseFont" inherits="GameFontNormal" virtual="true"/>
+    <Font name="L9ChildFont" inherits="L9BaseFont" virtual="true"/>
+</Ui>

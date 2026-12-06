@@ -717,8 +717,34 @@ local function slowLine(p)
     if p:find("a?", 1, true) and not p:find(".-", 1, true) then return string.rep("a", 60) end
     return string.rep("a", 400)
 end
-test("a line that takes too long is unverified, quickly: never pass and never fail", function()
-    local started = os.clock()
+-- Work outside the matcher, counted in instructions (100 at a time, the JIT off so compiled loops are counted): the step counts above
+-- bound Pattern.Search, this bounds the rest of a judgment (reading lines, building the snapshot, the retries), which a wall clock did.
+local function outsideCost(fn)
+    local real, inSearch, spent = ns.Pattern.Search, false, 0
+    rawset(ns.Pattern, "Search", function(...)
+        inSearch = true
+        local a, b, c = real(...)
+        inSearch = false
+        return a, b, c
+    end)
+    local jitlib = rawget(_G, "jit")
+    if jitlib then jitlib.flush(); jitlib.off() end
+    debug.sethook(function() if not inSearch then spent = spent + 100 end end, "", 100)
+    local ok, err = pcall(fn)
+    debug.sethook()
+    if jitlib then jitlib.on() end
+    rawset(ns.Pattern, "Search", real)
+    if not ok then error(err, 0) end
+    return spent
+end
+test("a line that takes too long is unverified, within the step budget: never pass and never fail", function()
+    local real, over, worst = ns.Pattern.Search, 0, 0
+    H.stub(ns.Pattern, "Search", function(...)
+        local found, why, steps = real(...)
+        if found == nil then over = over + 1 end
+        if steps > worst then worst = steps end
+        return found, why, steps
+    end)
     for _, pat in ipairs(SLOW) do
         local line = slowLine(pat)
         local r, why = judged({ kind = "log", source = "f", pattern = pat }, { line })
@@ -734,17 +760,46 @@ test("a line that takes too long is unverified, quickly: never pass and never fa
         local viaState = { kind = "state", probe = "global-value", name = "DB", path = "s", op = "matches", value = pat }
         T.eq((E.CheckState(viaState, { DB = { s = line } })), "unverified", "a state value")
     end
-    T.ok(os.clock() - started < 3, "all of it took " .. (os.clock() - started) .. " s")
+    T.ok(over > 0, "the matcher ran out of budget")
+    T.ok(worst <= ns.Pattern.BUDGET + 1, "no line cost more than the budget: " .. worst .. " steps")
 end)
 test("a pattern that starts with .* or .- is judged exactly even on a flood: the leading repeat is dropped", function()
-    local started = os.clock()
+    local real, over, worst = ns.Pattern.Search, 0, 0
+    H.stub(ns.Pattern, "Search", function(...)
+        local found, why, steps = real(...)
+        if found == nil then over = over + 1 end
+        if steps > worst then worst = steps end
+        return found, why, steps
+    end)
     local flood = string.rep("a", 1000)
     for _, pat in ipairs({ ".-" .. string.rep("a", 190) .. "b", ".-%b()", ".*b", "(.*)b" }) do
         local want = string.find(flood, pat) ~= nil
         T.eq((judged({ kind = "log", source = "f", pattern = pat }, { flood })), want and "pass" or "unverified", pat:sub(1, 20))
         T.eq((judged({ kind = "log", source = "f", pattern = pat, absent = true }, { flood })), want and "fail" or "pass", pat:sub(1, 20) .. " absent")
     end
-    T.ok(os.clock() - started < 1)
+    T.eq(over, 0, "no flood line ran out of budget")
+    T.ok(worst < ns.Pattern.BUDGET / 4, "the dropped repeat keeps the cost far below the budget: " .. worst .. " steps")
+end)
+test("a judgment's work outside the matcher stays bounded on a line too slow to match and on a flood", function()
+    -- measured: 2000 to 4000 instructions for each slow pattern, 1200 to 6300 for each flood pattern
+    for _, pat in ipairs(SLOW) do
+        local line = slowLine(pat)
+        local c = outsideCost(function()
+            judged({ kind = "log", source = "f", pattern = pat }, { line })
+            judged({ kind = "log", source = "f", pattern = pat, absent = true }, { line })
+            local seq = { kind = "log-sequence", source = "f", sequence = { { pattern = pat } } }
+            E.CheckSequence(seq, snapOf(seq, fenv({ "old" })), fplan, fenv({ "old", line }))
+        end)
+        T.ok(c <= 20000, pat:sub(1, 20) .. ": " .. c .. " instructions outside the matcher")
+    end
+    local flood = string.rep("a", 1000)
+    for _, pat in ipairs({ ".-" .. string.rep("a", 190) .. "b", ".-%b()", ".*b", "(.*)b" }) do
+        local c = outsideCost(function()
+            judged({ kind = "log", source = "f", pattern = pat }, { flood })
+            judged({ kind = "log", source = "f", pattern = pat, absent = true }, { flood })
+        end)
+        T.ok(c <= 30000, pat:sub(1, 20) .. " on a flood: " .. c .. " instructions outside the matcher")
+    end
 end)
 test("a match on another line still passes, and what was shown still fails", function()
     local pat = "a.-a.-a.-a.-Z"

@@ -18,7 +18,7 @@ local function ok(level, fn, toc, spec)
     return s.detail, r
 end
 
-test("the runner knows level 8", function() T.eq(Runner.LEVEL, 8) end)
+test("the runner knows level 8", function() T.ok(Runner.LEVEL >= 8) end)
 
 -- #367
 test("level 8: an undocumented getter answers its documented type, and level 7 keeps the stub frame", function()
@@ -323,6 +323,59 @@ test("level 8: without harvested data the built-in map tree answers and a spell 
     local d = dofile("tests/fake_defaults.lua")({ st = {}, client = "era" })
     T.eq(d["C_Map.GetMapInfo"](1453).name, "Stormwind City")
     T.eq(d["C_Spell.GetSpellName"](133), nil)
+end)
+
+-- Review (fix/review-defs): what level 9 added to the pool collection, the ScrollBox mixins, ScrollUtil and the Settings category stays
+-- out of level 8, which answers as on main.
+test("level 8 keeps main's answers: no pool collection extras, ScrollBox mixin answers or ScrollUtil behavior", function()
+    local function f()
+        local c = CreateFramePoolCollection()
+        local box = {}
+        ScrollUtil.InitScrollBoxWithScrollBar(box, {}, { tag = "view" })
+        local behavior = ScrollUtil.AddSelectionBehavior(box)
+        return type(c.CreatePool), type(c.HasPool), type(c.ReleaseAllByTemplate), type(c.EnumerateActiveByTemplate),
+            tostring(box.view and box.view.tag), type(behavior), tostring(ScrollBoxListMixin.IsVirtualized and ScrollBoxListMixin.IsVirtualized())
+    end
+    T.eq(ok(8, f, FOREVER), "returned [nil, nil, nil, nil, nil, nil, nil]")
+    T.eq(ok(9, f, FOREVER), "returned [function, function, function, function, view, table, true]")
+end)
+
+test("level 8 keeps main's answers: a settings category has no SettingsCategoryMixin methods", function()
+    local function f()
+        local c = Settings.RegisterCanvasLayoutCategory(CreateFrame("Frame"), "Spoken")
+        return type(c.GetID), type(c.SetExpanded), type(c.HasSubcategories), type(c.GetOrder), type(c.CreateSubcategory)
+    end
+    T.eq(ok(8, f, FOREVER), "returned [function, nil, nil, nil, nil]")
+    T.eq(ok(9, f, FOREVER), "returned [function, function, function, function, function]")
+end)
+
+test("level 8 keeps main's answers: SetAttributeNoHandler stores nothing below level 9", function()
+    local function f()
+        local fr = CreateFrame("Frame", "CT8NoHandler", UIParent)
+        fr:SetAttributeNoHandler("probe", 42)
+        return tostring(fr:GetAttribute("probe"))
+    end
+    T.eq(ok(8, f, FOREVER), "returned [nil]")
+    T.eq(ok(9, f, FOREVER), "returned [42]")
+end)
+
+test("level 8 keeps main's answers: table.count, math.sign, math.normalize and math.wrap stay the stub below level 9", function()
+    local function f() return tostring(table.count and table.count({ 1, 2, 3 })), tostring(math.sign and math.sign(-4)), tostring(math.wrap and math.wrap(7, 0, 5)) end
+    T.eq(ok(8, f, FOREVER), "returned [nil, nil, nil]")
+    T.eq(ok(9, f, FOREVER), "returned [3, -1, 2]")
+end)
+
+test("level 8 keeps main's warnings: no error-handler or unknown-template warning below level 9", function()
+    local function f()
+        CreateFrame("Frame", nil, UIParent, "CTNoSuchTemplateXYZ")
+        pcall(geterrorhandler(), "boom")
+    end
+    local r8 = at(8, f, FOREVER)
+    local r9 = at(9, f, FOREVER)
+    local function has(r, text) for _, w in ipairs(r.warnings or {}) do if w:find(text, 1, true) then return true end end return false end
+    T.eq(has(r8, "error handler") or has(r8, "CTNoSuchTemplateXYZ"), false)
+    T.eq(has(r9, "error handler"), true)
+    T.eq(has(r9, "CTNoSuchTemplateXYZ"), true)
 end)
 
 finish()

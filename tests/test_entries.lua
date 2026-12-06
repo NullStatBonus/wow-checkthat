@@ -121,9 +121,10 @@ test("without a level the run keeps level 1: interface 11507 and every name inse
 end)
 
 test("an unknown level fails the load step and runs no addon file", function()
-    local r = run({ toc = TOC, level = 9, steps = { { call = { addon = "MockAddon", entry = "add", args = { 1, 1 } }, returns = { 2 } } } })
+    local bad = Runner.LEVEL + 1
+    local r = run({ toc = TOC, level = bad, steps = { { call = { addon = "MockAddon", entry = "add", args = { 1, 1 } }, returns = { 2 } } } })
     T.eq(r.ok, false)
-    T.ok(r.steps[1].detail:find("offline level 9 is not supported", 1, true), r.steps[1].detail)
+    T.ok(r.steps[1].detail:find(("offline level %d is not supported"):format(bad), 1, true), r.steps[1].detail)
 end)
 
 test("a file that uses goto fails the load step with file:line text", function()
@@ -906,6 +907,18 @@ test("ctx.reload keeps the saved variables, gives a new load and moves ctx.ns to
     end, { savedVariables = { TestedAddonDB = { runs = 1 } } })
     T.ok(r.ok, tostring(r.steps[1] and r.steps[1].detail))
     same(seen, { before = 2, after = 3, moved = true })
+end)
+
+test("a frame the test holds across ctx.reload keeps its widget state", function()
+    local seen = {}
+    local r = tested(function(ctx)
+        local f = CreateFrame("Frame")
+        f:SetSize(37, 41); f:SetAlpha(0.5)
+        ctx.reload()
+        seen.w, seen.h, seen.a = f:GetWidth(), f:GetHeight(), f:GetAlpha()
+    end)
+    T.ok(r.ok, tostring(r.steps[1] and r.steps[1].detail))
+    same(seen, { w = 37, h = 41, a = 0.5 })
 end)
 
 test("ctx.reload raises with the handler's error when the logout fails", function()
