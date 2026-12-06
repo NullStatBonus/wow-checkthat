@@ -77,24 +77,35 @@ return function(env)
     end
 
     -- ===== items: the item database =====
-    local db, byName = {}, {}
-    for id, rec in pairs((env.data or {}).items or {}) do
-        id = tonumber(id)
-        if id and type(rec) == "table" and (type(rec.info) == "table" or type(rec.instant) == "table") then
-            db[id] = rec
-            local n = rec.info and rec.info[1]
-            if type(n) == "string" then byName[n:lower()] = id end
+    -- Built on the first item call: the harvested items are decoded only when a call asks for one (perf/surface-cache).
+    local db, byName
+    local function itemDb()
+        if not db then
+            local all = (env.data or {}).items
+            local whole = type(env.data) ~= "table" or rawget(env.data, "items") ~= nil -- a partial build (a decode failed) is read again
+            local d2, n2 = {}, {}
+            db, byName = d2, n2
+            for id, rec in pairs(all or {}) do
+                id = tonumber(id)
+                if id and type(rec) == "table" and (type(rec.info) == "table" or type(rec.instant) == "table") then
+                    db[id] = rec
+                    local n = rec.info and rec.info[1]
+                    if type(n) == "string" then byName[n:lower()] = id end
+                end
+            end
+            if not whole then db, byName = nil, nil; return d2, n2 end
         end
+        return db, byName
     end
     local function itemId(x)
         if type(x) == "number" then return x end
         if type(x) == "string" then
             local n = tonumber(x:match("item:(%-?%d+)") or x:match("^%s*(%d+)%s*$"))
             if n then return n end
-            return byName[x:lower()]
+            return (select(2, itemDb()))[x:lower()]
         end
     end
-    local function infoOf(id) local r = id and db[id]; return r and r.info end
+    local function infoOf(id) local r = id and itemDb()[id]; return r and r.info end
     api.item = function(x) return infoOf(itemId(x)) end -- for tests/fake_capi_state.lua: the recorded item info, or nil
     -- Wiki: API GetItemInfo. An item that is not cached answers nothing and the client asks for it; GET_ITEM_INFO_RECEIVED follows.
     local function miss(x, id)
@@ -113,7 +124,7 @@ return function(env)
     def("GetItemInfo", getItemInfo, "item-database")
     local function instant(x)
         local id = itemId(x)
-        local r = id and db[id]
+        local r = id and itemDb()[id]
         if not r then return nil end
         if r.instant then local i = r.instant; return unpack(i, 1, 7) end
         local i = r.info
@@ -121,7 +132,7 @@ return function(env)
     end
     def("C_Item.GetItemInfoInstant", instant, "item-database")
     def("GetItemInfoInstant", instant, "item-database")
-    def("C_Item.DoesItemExistByID", function(x) local id = itemId(x); return id ~= nil and (db[id] ~= nil or (st.items and st.items.loaded[id]) == true) end, "item-database")
+    def("C_Item.DoesItemExistByID", function(x) local id = itemId(x); return id ~= nil and (itemDb()[id] ~= nil or (st.items and st.items.loaded[id]) == true) end, "item-database")
     def("C_Item.GetItemIDForItemInfo", function(x) return itemId(x) end, "item-database")
     def("C_Item.IsEquippableItem", function(x)
         local id = itemId(x)

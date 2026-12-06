@@ -2,6 +2,20 @@ import contextlib, glob, io, json, os, re, shutil, subprocess, sys, tempfile, un
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ct
+import hermetic
+
+
+_leave = []
+
+
+def setUpModule():
+    _leave.append(hermetic.enter())   # no ~/.checkthat.env, CT_UI_SOURCE_* or CT_WOW from the developer's machine
+
+
+def tearDownModule():
+    while _leave:
+        _leave.pop()()
+
 
 ROOT = ct.ROOT
 
@@ -934,10 +948,13 @@ class EmptyCalls(unittest.TestCase):
 class AddonTests(unittest.TestCase):
     """ct test (#273): a developer's own tests/test_*.lua run in the fake client for each client the addon has a TOC for."""
 
-    def folder(self, files=None):
+    def folder(self, files=None, bare=False):
+        """The fixture addon plus files. bare leaves out its own tests (10 a client), for a case that writes the test file it needs."""
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
         dest = os.path.join(d, "TestedAddon")
         shutil.copytree(os.path.join(ROOT, "tests", "fixtures", "TestedAddon"), dest)
+        if bare:
+            shutil.rmtree(os.path.join(dest, "tests"))
         for name, text in (files or {}).items():
             path = os.path.join(dest, name)
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -961,10 +978,10 @@ class AddonTests(unittest.TestCase):
     def test_ct_test_prints_escape_warnings_and_what_answered_nothing(self):
         d = self.folder({"Extra.lua": 'local _, ns = ...\nns.p = "a\\Mb"\nns.z = C_Item.GetItemNameByID(6948)\n',
                          # Level 8: GetItemNameByID answers nothing there; level 9 models it (#407).
-                         "tests/test_extra.lua": 'local ct = ...\nct.test("p", { level = 8 }, function(ctx) ctx.eq(ctx.ns.p, "aMb", "p") end)\n'})
+                         "tests/test_extra.lua": 'local ct = ...\nct.test("p", { level = 8 }, function(ctx) ctx.eq(ctx.ns.p, "aMb", "p") end)\n'}, bare=True)
         for toc in glob.glob(os.path.join(d, "*.toc")):
             with open(toc, "a") as f: f.write("Extra.lua\n")
-        code, out, _ = self.run_test(d, "--name", "p")
+        code, out, _ = self.run_test(d, "--client", "era", "--name", "p")
         self.assertEqual(code, 0, out)
         self.assertIn("warning: ", out)
         self.assertIn("Lua 5.1 reads \\M", out)
@@ -979,7 +996,7 @@ class AddonTests(unittest.TestCase):
         d = self.folder({"tests/test_level.lua": 'local ct = ...\n'
                          'ct.test("seven", { level = 7 }, function(ctx) ctx.eq(ctx.level, 7, "level"); ctx.eq(type(getmetatable(CreateFrame("Frame")).__index), "function", "level 7 frames") end)\n'
                          'ct.test("newest", function(ctx) ctx.eq(ctx.level, 9, "level") end)\n',
-                         "tests/test_level_bad.lua": 'local ct = ...\nct.test("bad", { level = 10 }, function() end)\n'})
+                         "tests/test_level_bad.lua": 'local ct = ...\nct.test("bad", { level = 10 }, function() end)\n'}, bare=True)
         code, out, _ = self.run_test(d, "--client", "era")
         self.assertIn("ok    era      tests/test_level.lua  seven", out)
         self.assertIn("ok    era      tests/test_level.lua  newest", out)
@@ -1134,12 +1151,12 @@ class AddonTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_failing_test_names_the_difference_and_exits_1(self):
-        code, out, _ = self.run_test(self.folder({"tests/test_fail.lua": 'local ct = ...\nct.test("counts twice", function(ctx) ctx.fire("BAG_UPDATE", 0); ctx.eq(ctx.ns.count, 2, "count") end)\n'}), "--client", "era")
+        code, out, _ = self.run_test(self.folder({"tests/test_fail.lua": 'local ct = ...\nct.test("counts twice", function(ctx) ctx.fire("BAG_UPDATE", 0); ctx.eq(ctx.ns.count, 2, "count") end)\n'}, bare=True), "--client", "era")
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  era      tests/test_fail.lua  counts twice: ", out)
         self.assertIn("count: expected 2, got 1", out)
         self.assertNotIn(" forever ", out, "--client era runs one client")
-        self.assertIn("test: 10 passed, 1 failed", out)
+        self.assertIn("test: 0 passed, 1 failed", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_file_that_cannot_run_fails_alone(self):
@@ -1147,13 +1164,14 @@ class AddonTests(unittest.TestCase):
             "tests/test_a_raises.lua": 'local ct = ...\nerror("setup broke")\nct.test("never", function() end)\n',
             "tests/test_b_empty.lua": 'local ct = ...\nif false then ct.test("never", function() end) end\n',
             "tests/test_c_option.lua": 'local ct = ...\nct.test("x", { mock = {} }, function() end)\n',
-            "tests/test_d_order.lua": 'local ct = ...\nct.test("y", { checkThat = "sometimes" }, function() end)\n'}), "--client", "forever")
+            "tests/test_d_order.lua": 'local ct = ...\nct.test("y", { checkThat = "sometimes" }, function() end)\n',
+            "tests/test_e_fine.lua": 'local ct = ...\nct.test("fine", function(ctx) ctx.ok(ctx.ns, "ns") end)\n'}, bare=True), "--client", "forever")
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  forever  tests/test_a_raises.lua: the test file raised", out); self.assertIn("setup broke", out)
         self.assertIn("tests/test_b_empty.lua: the test file registers no test (ct.test)", out)
         self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level or state)", out)
         self.assertIn('checkThat is "early", "late", "missing" or { api = n }, got sometimes', out)
-        self.assertIn("test: 10 passed, 4 failed", out, "the other files still ran")
+        self.assertIn("test: 1 passed, 4 failed", out, "the other files still ran")
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_check_that_api_n_leaves_out_the_newer_functions(self):
@@ -1171,7 +1189,7 @@ ct.test("api 4", { checkThat = { api = 4 } }, function(ctx)
 end)
 ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) end)
 '''
-        code, out, _ = self.run_test(self.folder({"tests/test_api.lua": body}), "--client", "era", "--name", "api")
+        code, out, _ = self.run_test(self.folder({"tests/test_api.lua": body}, bare=True), "--client", "era", "--name", "api")
         self.assertEqual(code, 1, out)
         self.assertIn("ok    era      tests/test_api.lua  api 2", out)
         self.assertIn("ok    era      tests/test_api.lua  api 4", out)
@@ -1188,7 +1206,7 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
             'local ct = ...\nct.test("level 7 options", { uncachedItems = { 6948 }, character = { name = "Main", realm = "Far" } }, function(ctx)\n'
             '    ctx.eq(UnitName("player"), "Main", "name"); ctx.eq(GetRealmName(), "Far", "realm")\n'
             '    ctx.eq(C_Item.IsItemDataCachedByID(6948), false, "uncached"); ctx.advance(0)\n'
-            '    print("hi"); local said = ctx.said(); ctx.eq(said[#said], "hi", "chat")\nend)\n'}), "--name", "level 7 options")
+            '    print("hi"); local said = ctx.said(); ctx.eq(said[#said], "hi", "chat")\nend)\n'}, bare=True), "--name", "level 7 options")
         self.assertEqual(code, 0, out)
         self.assertIn("test: 2 passed, 0 failed", out, "both clients")
 
@@ -1199,7 +1217,7 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
             '    ctx.eq(ctx.ns.Money(), 1000000, "before")\n'
             '    ctx.mock("GetMoney", { returns = { 990000 } }); ctx.fire("PLAYER_MONEY")\n'
             '    ctx.eq(ctx.ns.Money(), 990000, "after"); ctx.eq(ctx.mockCalls("GetMoney"), 2, "calls")\nend)\n'
-            'ct.test("off the list", function(ctx) ctx.mock("CreateFrame", { returns = {} }) end)\n'}), "--name", "o")
+            'ct.test("off the list", function(ctx) ctx.mock("CreateFrame", { returns = {} }) end)\n'}, bare=True))
         self.assertEqual(code, 1, out)
         self.assertIn("ok    era      tests/test_mock.lua  money drops", out)
         self.assertIn("ok    forever  tests/test_mock.lua  money drops", out)
@@ -1210,14 +1228,14 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
         code, out, _ = self.run_test(self.folder({"tests/test_load.lua":
             'local ct = ...\nlocal x = NotAGlobalAnywhere\n'
             'ct.test("reads", function(ctx) ctx.ok(NotAGlobalEither == nil) end)\n'
-            'ct.test("absent mock", { mocks = { NoSuchGameCall = { returns = { 1 } } } }, function() end)\n'}), "--client", "era")
+            'ct.test("absent mock", { mocks = { NoSuchGameCall = { returns = { 1 } } } }, function() end)\n'}, bare=True), "--client", "era")
         self.assertEqual(code, 1, out)
         self.assertIn("absent mock: the addon did not load: mock NoSuchGameCall", out)
         self.assertNotIn("NotAGlobal", out, "a test file's nil reads are not the addon's")
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_one_toc_for_both_clients_runs_each_client_and_what_a_file_writes_is_shown(self):
-        f = self.folder({"tests/test_where.lua": 'local ct = ...\nprint("loading")\nct.test("where", function(ctx) io.write(ctx.client, " ", select(4, GetBuildInfo()), "\\n") end)\n'})
+        f = self.folder({"tests/test_where.lua": 'local ct = ...\nprint("loading")\nct.test("where", function(ctx) io.write(ctx.client, " ", select(4, GetBuildInfo()), "\\n") end)\n'}, bare=True)
         for n in ("TestedAddon_Vanilla.toc", "TestedAddon_Camelot.toc"):
             os.remove(os.path.join(f, n))
         with open(os.path.join(f, "TestedAddon.toc"), "w") as t: t.write("## Interface: 11509, 16001\n## SavedVariables: TestedAddonDB\nCore.lua\n")
@@ -1232,32 +1250,32 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
         repo = os.path.join(d, "my-repo")
         shutil.copytree(os.path.join(ROOT, "tests", "fixtures", "TestedAddon"), repo)
-        code, out, _ = self.run_test(repo)
-        self.assertEqual(code, 0, out); self.assertIn("test: 20 passed, 0 failed", out)
+        code, out, _ = self.run_test(repo, "--client", "era", "--name", "saved count")   # the full fixture on both clients runs in test_each_test_runs_once_for_each_client
+        self.assertEqual(code, 0, out); self.assertIn("test: 1 passed, 0 failed", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_helpers_load_from_the_tests_folder_and_their_nil_reads_are_not_the_addons(self):
         code, out, _ = self.run_test(self.folder({
             "tests/helper.lua": "local M = {}\nfunction M.read() return HelperUndefinedGlobal end\nreturn M\n",
             "tests/test_help.lua": 'local ct = ...\nlocal helper = require("helper")\nlocal again = dofile("tests/helper.lua")\n'
-                                   'ct.test("help", function(ctx) ctx.eq(helper.read(), nil); ctx.eq(again.read(), nil) end)\n'}), "--client", "era", "--name", "help")
+                                   'ct.test("help", function(ctx) ctx.eq(helper.read(), nil); ctx.eq(again.read(), nil) end)\n'}, bare=True), "--client", "era", "--name", "help")
         self.assertEqual(code, 0, out)
         self.assertNotIn("HelperUndefinedGlobal", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_a_test_that_never_ends_is_stopped_and_no_load_gives_no_report(self):
         with unittest.mock.patch.object(ct, "TEST_TIMEOUT", 2):
-            code, out, _ = self.run_test(self.folder({"tests/test_loop.lua": 'local ct = ...\nct.test("loop", function() while true do end end)\n'}), "--client", "era", "--name", "loop")
+            code, out, _ = self.run_test(self.folder({"tests/test_loop.lua": 'local ct = ...\nct.test("loop", function() while true do end end)\n'}, bare=True), "--client", "era", "--name", "loop")
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  era      tests/test_loop.lua: ran longer than 2 seconds, so it was stopped", out)
-        code, out, _ = self.run_test(self.folder({"tests/test_a.lua": 'error("broke")\n'}), "--client", "era", "--name", "nothing here")
+        code, out, _ = self.run_test(self.folder({"tests/test_a.lua": 'error("broke")\n'}, bare=True), "--client", "era", "--name", "nothing here")
         self.assertNotIn("interface None", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_name_narrows_and_a_name_that_matches_nothing_is_an_error(self):
-        code, out, _ = self.run_test(self.folder(), "--name", "saved count")
-        self.assertEqual(code, 0, out); self.assertIn("test: 2 passed, 0 failed", out)
-        code, out, err = self.run_test(self.folder(), "--name", "no such test")
+        code, out, _ = self.run_test(self.folder(), "--client", "era", "--name", "saved count")
+        self.assertEqual(code, 0, out); self.assertIn("test: 1 passed, 0 failed", out)
+        code, out, err = self.run_test(self.folder(), "--client", "era", "--name", "no such test")
         self.assertEqual(code, 2); self.assertIn("no test matches 'no such test'", err)
 
     def test_a_folder_without_tocs_tests_or_the_client_is_an_error(self):
@@ -2159,7 +2177,7 @@ end
         with open(os.path.join(tdir, "test_testsettings.lua"), "w") as f: f.write(tests[1])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            code = ct.main(["test", addon, "--tests", tdir])
+            code = ct.main(["test", addon, "--tests", tdir])   # both clients: the bridge and the templates must run on each
         self.assertEqual(code, 0, buf.getvalue())
         self.assertGreaterEqual(len(re.findall(r"^ok\s", buf.getvalue(), re.M)), 2 * (5 + 7), buf.getvalue())
 
@@ -3023,9 +3041,9 @@ class InstallSkill(unittest.TestCase):
             r = run("offline", os.path.join(fx, "offline-plan", "plan.yaml"), "--addons", fx)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertIn("offline: 5 passed, 0 failed", r.stderr)
-            r = subprocess.run([sys.executable, ctpy, "test"], capture_output=True, text=True, cwd=os.path.join(fx, "TestedAddon"))   # #273: ct test in the addon's folder
+            r = subprocess.run([sys.executable, ctpy, "test", "--client", "era", "--name", "saved count"], capture_output=True, text=True, cwd=os.path.join(fx, "TestedAddon"))   # #273: ct test in the addon's folder (the installed-copy smoke)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            self.assertIn("test: 20 passed, 0 failed", r.stdout)
+            self.assertIn("test: 1 passed, 0 failed", r.stdout)
             self.assertEqual(os.listdir(work), [], "nothing is written to the working folder")
 
     @unittest.skipIf(os.name == "nt", "the launcher is a shell script and the link needs a POSIX shell")
@@ -4876,6 +4894,24 @@ class LoadEnv(unittest.TestCase):
                 for k in ("CT_T_ONE", "CT_T_TWO", "CT_T_THREE", "CT_T_SET"):
                     os.environ.pop(k, None)
 
+
+    def test_the_suite_does_not_read_the_developers_env_files(self):
+        # ct.main calls load_env: without hermetic.enter a ~/.checkthat.env or ./.ct.env would reach every ct test child
+        for k in hermetic.DROP:
+            self.assertNotIn(k, os.environ)
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, ".ct.env"), "w") as fh:
+                fh.write("CT_T_LEAK=1\nCT_UI_SOURCE_ERA=/nowhere\n")
+            here = os.getcwd()
+            os.chdir(d)
+            try:
+                ct.load_env()
+            finally:
+                os.chdir(here)
+        self.assertNotIn("CT_T_LEAK", os.environ)
+        self.assertNotIn("CT_UI_SOURCE_ERA", os.environ)
+        self.assertEqual(os.path.getsize(os.environ["CT_ENV"]), 0)
+        self.assertTrue(os.environ["HOME"].startswith(tempfile.gettempdir()) or "ct-hermetic-" in os.environ["HOME"])
 
 class PackageRoot(unittest.TestCase):
     def test_no_script_at_the_top_of_the_repository(self):

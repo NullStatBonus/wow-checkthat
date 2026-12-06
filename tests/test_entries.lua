@@ -909,6 +909,18 @@ test("ctx.reload keeps the saved variables, gives a new load and moves ctx.ns to
     same(seen, { before = 2, after = 3, moved = true })
 end)
 
+test("a frame the test holds across ctx.reload keeps its widget state", function()
+    local seen = {}
+    local r = tested(function(ctx)
+        local f = CreateFrame("Frame")
+        f:SetSize(37, 41); f:SetAlpha(0.5)
+        ctx.reload()
+        seen.w, seen.h, seen.a = f:GetWidth(), f:GetHeight(), f:GetAlpha()
+    end)
+    T.ok(r.ok, tostring(r.steps[1] and r.steps[1].detail))
+    same(seen, { w = 37, h = 41, a = 0.5 })
+end)
+
 test("ctx.reload raises with the handler's error when the logout fails", function()
     local r = tested(function(ctx)
         local f = CreateFrame("Frame")

@@ -11,6 +11,10 @@ local H, W, ws, runScript = ctx.H, ctx.W, ctx.ws, ctx.runScript
 ctx.visible = ctx.visible or function(f) return rawget(f, "shown") ~= false end
 local unpack = unpack or table.unpack
 local M = {}
+-- A work count for tests, shared by every fake client of the process (a runner loads its own harness for each run): not a model of the game.
+local work = package.loaded["checkthat.testWork"] or {}
+package.loaded["checkthat.testWork"] = work
+work.rectsComputed = work.rectsComputed or 0
 
 local function pack(...) return { n = select("#", ...), ... } end
 local function slots(self)
@@ -155,6 +159,7 @@ local function rectOf(self, depth, memo)
     return r
 end
 computeRect = function(self, depth, memo)
+    work.rectsComputed = work.rectsComputed + 1
     if self == rawget(_G, "UIParent") then
         local r, s = screen(), effScale(self)
         return { l = 0, b = 0, w = r.w * s, h = r.h * s }

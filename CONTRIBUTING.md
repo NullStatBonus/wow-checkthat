@@ -15,7 +15,7 @@ Thanks for helping. CheckThat tests World of Warcraft Classic Era and Forever ad
 
    ```
    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-   make test     # build plan strings, Lua tests, Python tests
+   make test     # build plan strings, Lua tests, Python tests (in parallel; make test-fast skips the slow Python tests)
    make check    # TOC, embeds and version checks; CI and the release workflow run the same
    ```
 

@@ -4,6 +4,13 @@ Contributor guide for maintaining CheckThat's own plans, client API surfaces, bu
 
 For local environment setup, coding rules, and pull request workflow, see [Contributing](../CONTRIBUTING.md). For tagging releases and publishing the addon, plugin, and toolkit zip, see [Publishing](publishing.md).
 
+## Running the tests
+
+- `make test` is the full suite: build, the Lua tests, then the Python tests. The order matters, because two Python tests read `build/export-runs.json` and `build/hits-run.json`, which two Lua tests write. Each step runs its files or test classes in parallel (`tests/run.lua`, `tools/run_py_tests.py`). `JOBS=N` sets the number of processes (default: the number of cores, at most 8; `JOBS=1` runs one at a time).
+- `make test-fast` is for development: the same Lua suite, then the Python tests that do not start luajit or make. Those tests show as skipped. A test counts as slow when it starts luajit or make by name: directly, through a shell command, or through a child process such as `tools/ct.py`. Run `make test` before you push.
+- `luajit tests/run.lua [-j N] [file-pattern [test-name]]` runs a subset. Each file prints its output as one block when it ends. A file that never reports a result fails the run. `CT_JOBS` sets the number of processes like `-j`.
+- `make mutate` runs each mutant's suite with one test process (`CT_JOBS=1`) because the mutants already run side by side. A suite that runs past `--timeout` is listed as timed out, apart from the killed and surviving mutants.
+
 ## Plans in this repository
 
 - **`plans/<addon>.yaml`** are short sample plans (4 to 7 steps each) compiled by `make build` into `build/*.ct`. KeepThat and ClosestVendor keep their plans of record in their own repositories (`tests/fixtures/keepthat.yaml` is a short test fixture; the Python suite also validates `../wow-keepthat/plans/` when that checkout exists).
