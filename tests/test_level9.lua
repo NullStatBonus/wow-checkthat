@@ -706,7 +706,7 @@ end)
 test("level 9: the nameplate, range and item lookups answer nil and the list functions answer an empty table (docobj)", function()
     local function f()
         return C_NamePlate.GetNamePlateForUnit("target") == nil, C_Spell.IsSpellInRange(133, "target") == nil,
-            C_Item.IsItemInRange(6948, "target") == nil, C_Item.GetItemIconByID(6948) == nil, C_Spell.GetSpellCharges(133) == nil,
+            C_Item.IsItemInRange(6948, "target") == nil, C_Item.GetItemIconByID(1006948) == nil, C_Spell.GetSpellCharges(133) == nil,
             #C_NamePlate.GetNamePlates(), #C_GossipInfo.GetOptions(), #C_EquipmentSet.GetEquipmentSetIDs(), #C_Spell.GetSpellPowerCost(133),
             C_UnitAuras.GetPlayerAuraBySpellID(133) == nil, C_QuestLog.GetLogIndexForQuestID(1) == nil
     end
@@ -2694,6 +2694,244 @@ test("bar-capi: spell links and identifiers come from the harvested spells", fun
 end)
 
 -- === end of feat/bar-capi ===
+
+-- === feat/bar-capi (state): ctx.state and the C_* functions that keep a list, a flag or the character's slots ===
+test("bar-capi state: ctx.state needs level 9, rejects a bad area, returns the state and survives ctx.reload", function()
+    local d8, s8 = at(8, function(ctx) ctx.state({ warMode = true }) end, FOREVER)
+    T.ok(not s8.ok and tostring(s8.detail):find("needs offline level 9"), tostring(s8.detail))
+    T.eq(ok(9, function(ctx)
+        local bad = select(2, pcall(ctx.state, { nope = 1 }))
+        local badType = select(2, pcall(ctx.state, 5))
+        ctx.state({ warMode = true, flags = { houseEditor = true } })
+        ctx.reload()
+        return J(tostring(bad):match("unknown area nope") ~= nil, tostring(badType):match("a table") ~= nil, C_PvP.IsWarModeDesired(), C_HouseEditor.IsHouseEditorActive(), ctx.state().warMode)
+    end, FOREVER), "returned [true|true|true|true|true]")
+end)
+
+test("bar-capi state: ctx.state fires the events of an area at the addon's frames", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("MOUNT_JOURNAL_USABILITY_CHANGED", "NEW_MOUNT_ADDED", "FRIENDLIST_UPDATE")
+        ctx.state({ mounts = { { mountID = 1, name = "Horse", spellID = 458 } }, friends = { { guid = "Player-1" } } })
+        return table.concat(got, ",")
+    end, FOREVER), "returned [FRIENDLIST_UPDATE,NEW_MOUNT_ADDED]")
+end)
+
+test("bar-capi state: picking up and using a bag item locks it, fills the cursor and records the use; the events come next frame", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("ITEM_LOCK_CHANGED", "CURSOR_CHANGED")
+        ctx.character({ bags = { [0] = { slots = { [1] = { id = 2589, count = 3, bound = true } } } } })
+        local loc = { GetBagAndSlot = function() return 0, 1 end, IsBagAndSlot = function() return true end }
+        local empty = { GetBagAndSlot = function() return 0, 2 end, IsBagAndSlot = function() return true end }
+        local before = J(C_Item.DoesItemExist(loc), C_Item.DoesItemExist(empty), C_Item.IsLocked(loc), C_Item.IsBound(loc), C_Item.IsCurrentItem(2589), #got)
+        C_Container.PickupContainerItem(0, 1)
+        local mid = J(C_Item.IsLocked(loc), C_Item.IsCurrentItem(2589), ctx.character().cursor.id, #got)
+        ctx.advance(0)
+        C_Container.UseContainerItem(0, 1)
+        C_Container.PickupContainerItem(0, 2) -- an empty slot changes nothing
+        return before .. "#" .. mid .. "#" .. J(table.concat(got, ","), #ctx.state().used, ctx.state().used[1].id, C_Container.ContainerIDToInventoryID(1), C_Container.ContainerIDToInventoryID(4))
+    end), "returned [true|false|false|true|false|0#true|true|2589|0#ITEM_LOCK_CHANGED|0|1,CURSOR_CHANGED|false|1|1|1|2589|20|23]")
+end)
+
+test("bar-capi state: C_Item.PickupItem fills the cursor, GetItemGem reads the link and the item data", function()
+    T.eq(ok(9, function(ctx)
+        C_Item.PickupItem(12640)
+        local link = "|cffa335ee|Hitem:12784:0:12640:0:0:0:0:0:60|h[x]|h|r"
+        return J(C_Item.IsCurrentItem(12640), C_Item.IsCurrentItem(12784), (C_Item.GetItemGem(link, 1)), C_Item.GetItemGem(link, 2))
+    end), "returned [true|false|Lionheart Helm|nil]")
+end)
+
+test("bar-capi state: the action bar functions answer from the slots of the character", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(C_ActionBar.HasAction(1), C_ActionBar.GetActionTexture(1), C_ActionBar.GetActionCooldown(1), C_ActionBar.GetActionCharges(1), (C_ActionBar.IsActionInRange(1)))
+        ctx.character({ bags = { [0] = { slots = { [1] = { id = 118, count = 12 } } } }, actionbars = { [1] = { type = "spell", id = 78, charges = 2, maxCharges = 3, inRange = false, assisted = true },
+            [2] = { type = "item", id = 118 }, [3] = { type = "macro", id = 1, lossOfControl = { startTime = 5, duration = 3, displayText = "Stun", displayType = 2 } } } })
+        local range1 = C_ActionBar.IsActionInRange(1)
+        C_ActionBar.EnableActionRangeCheck(1, true)
+        local ch = C_ActionBar.GetActionCharges(1)
+        local cd = C_ActionBar.GetActionCooldown(2)
+        local loc = C_ActionBar.GetActionLossOfControlCooldownInfo(3)
+        local out = J(C_ActionBar.HasAction(1), C_ActionBar.HasAction(9), range1, C_ActionBar.IsActionInRange(1), ch.currentCharges, ch.maxCharges, cd.duration, cd.isEnabled,
+            C_ActionBar.IsAssistedCombatAction(1), C_ActionBar.IsAssistedCombatAction(2), C_ActionBar.GetActionDisplayCount(2, 9, "*"), C_ActionBar.GetActionDisplayCount(2, 99, "*"),
+            C_ActionBar.GetActionDisplayCount(1, 9, "*"), loc.displayText, loc.duration, C_ActionBar.GetActionLossOfControlCooldownInfo(9))
+        C_ActionBar.EnableActionRangeCheck(1, false)
+        return idle .. "#" .. out .. "#" .. tostring((C_ActionBar.IsActionInRange(1)))
+    end), "returned [false|nil|nil|nil|nil#true|false|nil|false|2|3|0|true|true|false|*|12||Stun|3#nil]")
+end)
+
+test("bar-capi state: the quest log answers watch, selection, failure and abandon from the quest model", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("QUEST_WATCH_LIST_CHANGED", "QUEST_REMOVED")
+        local function q(name, ...) local f = C_QuestLog[name]; if f then return f(...) end end -- GetQuestInfo is Era's, IsFailed Forever's
+        ctx.character({ quests = { { id = 11, title = "Wolves", objectives = {}, failed = true, pushable = true, waypointText = "Go east" }, { id = 12, title = "Bears", objectives = {} } } })
+        local a = J(q("GetQuestInfo", 11), q("GetQuestInfo", 99), q("IsFailed", 11), q("IsFailed", 12), C_QuestLog.IsPushableQuest(11), C_QuestLog.IsPushableQuest(12),
+            C_QuestLog.GetNextWaypointText(11), C_QuestLog.GetSelectedQuest(), C_QuestLog.GetQuestWatchType(12))
+        local w = J(C_QuestLog.AddQuestWatch(12), C_QuestLog.AddQuestWatch(12), C_QuestLog.AddQuestWatch(99), C_QuestLog.GetQuestWatchType(12) ~= nil)
+        C_QuestLog.RemoveQuestWatch(12)
+        C_QuestLog.SetSelectedQuest(11)
+        local sel = C_QuestLog.GetSelectedQuest()
+        local before = ctx.character().quests and #ctx.character().quests
+        C_QuestLog.AbandonQuest()
+        local left = #ctx.character().quests
+        ctx.advance(0)
+        return a .. "#" .. w .. "#" .. J(before, left, sel, C_QuestLog.GetSelectedQuest(), q("GetQuestInfo", 11), q("GetQuestInfo", 12), q("GetMaxNumQuestsCanAccept") == MAX_QUESTLOG_QUESTS, table.concat(got, ","))
+    end, FOREVER), "returned [nil|nil|true|false|true|false|Go east|0#true|true|false|true#2|1|11|0|nil|nil|true|QUEST_WATCH_LIST_CHANGED|12|true,QUEST_WATCH_LIST_CHANGED|12|false,QUEST_REMOVED|11|false]")
+end)
+
+test("bar-capi state: Era's C_QuestLog.GetQuestInfo answers the title of a quest id, the maximum comes from the census", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ quests = { { id = 11, title = "Wolves", objectives = {} } } })
+        return J(C_QuestLog.GetQuestInfo(11), (C_QuestLog.GetQuestInfo(12)), C_QuestLog.GetMaxNumQuestsCanAccept() == MAX_QUESTLOG_QUESTS)
+    end, ERA), "returned [Wolves|nil|true]")
+end)
+
+test("bar-capi state: equipment sets are a store that compares its items with the worn ones and the bags", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("EQUIPMENT_SETS_CHANGED", "EQUIPMENT_SWAP_FINISHED")
+        ctx.character({ equipment = { [1] = 12640, [16] = 19019 } })
+        C_EquipmentSet.CreateEquipmentSet("Tank", 132345)
+        local id = C_EquipmentSet.GetEquipmentSetID("Tank")
+        local full = J(C_EquipmentSet.GetEquipmentSetInfo(id))
+        ctx.character({ equipment = { [1] = 12640 }, bags = { [0] = { slots = { [1] = 19019 } } } })
+        local part = J(C_EquipmentSet.GetEquipmentSetInfo(id))
+        ctx.character({ equipment = false, bags = false })
+        local lost = J(C_EquipmentSet.GetEquipmentSetInfo(id))
+        C_EquipmentSet.CreateEquipmentSet("Spare")
+        local emptyEquipped = select(4, C_EquipmentSet.GetEquipmentSetInfo(C_EquipmentSet.GetEquipmentSetID("Spare"))) -- a set of nothing is never equipped
+        local ids = C_EquipmentSet.GetEquipmentSetIDs()
+        local used = C_EquipmentSet.UseEquipmentSet(id)
+        C_EquipmentSet.PickupEquipmentSet(id)
+        local cursor = ctx.character().cursor.type
+        C_EquipmentSet.DeleteEquipmentSet(id)
+        ctx.advance(0)
+        return J(full, part, lost) .. "#" .. J(emptyEquipped, #ids, ids[2], used, C_EquipmentSet.UseEquipmentSet(99), cursor, #C_EquipmentSet.GetEquipmentSetIDs(), C_EquipmentSet.GetEquipmentSetID("Tank"),
+            C_EquipmentSet.GetItemIDs(ids[2])[1], (C_EquipmentSet.GetEquipmentSetInfo(99)), table.concat(got, ","))
+    end, FOREVER), "returned [Tank|132345|0|true|2|2|0|0|0|Tank|132345|0|false|2|1|1|0|0|Tank|132345|0|false|2|0|0|2|0#false|2|1|true|false|equipmentset|1|nil|nil|nil|EQUIPMENT_SETS_CHANGED,EQUIPMENT_SETS_CHANGED,EQUIPMENT_SWAP_FINISHED|true|0,EQUIPMENT_SETS_CHANGED]")
+end)
+
+test("bar-capi state: a mount list the test fills answers the journal, and summoning marks one mount active", function()
+    T.eq(ok(9, function(ctx)
+        ctx.state({ mounts = { { mountID = 7, name = "Brown Horse", spellID = 458, icon = 132261, isFavorite = true }, { mountID = 8, name = "Wolf", spellID = 459, isCollected = false } } })
+        local n, ids = C_MountJournal.GetNumMounts(), C_MountJournal.GetMountIDs()
+        local a = J(C_MountJournal.GetMountInfoByID(7))
+        C_MountJournal.SummonByID(8) -- not collected: nothing happens
+        local none = select(4, C_MountJournal.GetMountInfoByID(7))
+        C_MountJournal.SummonByID(7)
+        local on = select(4, C_MountJournal.GetMountInfoByID(7))
+        C_MountJournal.SummonByID(7)
+        return J(n, #ids, ids[2], a, none, on, select(4, C_MountJournal.GetMountInfoByID(7)), (C_MountJournal.GetMountInfoByID(99)), (select(5, C_MountJournal.GetMountInfoByID(8))))
+    end, FOREVER), "returned [2|2|8|Brown Horse|458|132261|false|true|0|true|false|nil|false|true|7|false|false|true|false|nil|false]")
+end)
+
+test("bar-capi state: loss of control, loot history, engraving, keystone, azerite and the scenario read their lists", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(C_LossOfControl.GetActiveLossOfControlDataCount(), C_LossOfControl.GetActiveLossOfControlData(1), C_LootHistory.GetNumItems(), C_LootHistory.GetItem(1),
+            C_Engraving.GetRuneForEquipmentSlot(5), C_MythicPlus.GetOwnedKeystoneLevel(), C_MythicPlus.GetOwnedKeystoneChallengeMapID(), C_AzeriteItem.FindActiveAzeriteItem(),
+            C_AzeriteItem.IsAzeriteItemAtMaxLevel(), C_Scenario.GetStepInfo(), C_ScenarioInfo.GetCriteriaInfo(1))
+        ctx.state({ lossOfControl = { { locType = "STUN", displayText = "Stunned", duration = 4 } },
+            lootHistory = { { rollID = 5, itemLink = "[Sword]", players = { { name = "Ann", class = "MAGE", rollType = 1, roll = 90, isWinner = true }, { name = "Me", isMe = true } }, winnerIdx = 1, isDone = true } },
+            engravings = { enabled = true, [5] = { name = "Rune", equipmentSlot = 5 } }, keystone = { mapID = 375, level = 12 },
+            azerite = { level = 50, xp = 10, totalLevelXP = 100 },
+            scenario = { name = "Brawl", currentStage = 2, numStages = 3, criteria = { { description = "Kill", completed = false, quantity = 1, totalQuantity = 5 } } } })
+        local loc, loot = C_LossOfControl.GetActiveLossOfControlData(1), J(C_LootHistory.GetItem(1))
+        return idle .. "#" .. J(C_LossOfControl.GetActiveLossOfControlDataCount(), loc.locType, C_LootHistory.GetNumItems(), loot, J(C_LootHistory.GetPlayerInfo(1, 1)), J(C_LootHistory.GetPlayerInfo(1, 2)),
+            C_Engraving.IsEngravingEnabled(), C_Engraving.GetRuneForEquipmentSlot(5).name, C_MythicPlus.GetOwnedKeystoneLevel(), C_MythicPlus.GetOwnedKeystoneChallengeMapID(),
+            type(C_AzeriteItem.FindActiveAzeriteItem()), C_AzeriteItem.IsAzeriteItemAtMaxLevel(), J(C_AzeriteItem.GetAzeriteItemXPInfo()), C_AzeriteItem.GetPowerLevel(), C_AzeriteItem.IsAzeriteItemEnabled(),
+            J(C_Scenario.GetStepInfo()), C_ScenarioInfo.GetCriteriaInfo(1).totalQuantity, C_ScenarioInfo.GetCriteriaInfo(2))
+    end, ERA), "returned [0|nil|0|nil|nil|0|0|nil|false|nil|nil#1|STUN|1|5|[Sword]|2|true|1|false|Ann|MAGE|1|90|true|false|Me|nil|nil|nil|false|true|true|Rune|12|375|table|true|10|100|50|true|Brawl|2|3|0|false|false|false|0|0|5|nil]")
+end)
+
+test("bar-capi state: the keystone is slotted into the challenge mode frame, maps and affixes answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("CHALLENGE_MODE_KEYSTONE_SLOTTED")
+        local idle = J(C_ChallengeMode.IsChallengeModeActive(), (C_ChallengeMode.GetActiveChallengeMapID()), C_ChallengeMode.HasSlottedKeystone(), C_ChallengeMode.GetOverallDungeonScore(), #C_ChallengeMode.GetMapTable(), (C_ChallengeMode.GetMapUIInfo(1)))
+        ctx.state({ keystone = { mapID = 375, level = 12, affixes = { 9 } }, challenge = { maps = { [375] = { name = "Mists", timeLimit = 1800, texture = 5, backgroundTexture = 6 }, [376] = { name = "Wake" } },
+            affixes = { [9] = { name = "Tyrannical", description = "More", fileDataID = 77 } }, score = 1234 } })
+        C_ChallengeMode.SlotKeystone()
+        ctx.advance(0)
+        local mid = J(C_ChallengeMode.HasSlottedKeystone(), C_ChallengeMode.GetOverallDungeonScore(), #C_ChallengeMode.GetMapTable(), J(C_ChallengeMode.GetMapUIInfo(375)), J(C_ChallengeMode.GetAffixInfo(9)),
+            (C_ChallengeMode.GetSlottedKeystoneInfo()), #select(2, C_ChallengeMode.GetSlottedKeystoneInfo()), select(3, C_ChallengeMode.GetSlottedKeystoneInfo()), table.concat(got, ","), C_ChallengeMode.IsChallengeModeActive())
+        ctx.state({ challenge = { active = { mapID = 375, level = 12, affixes = { 9 }, wasEnergized = true } } })
+        local level, affixes, energized = C_ChallengeMode.GetActiveKeystoneInfo()
+        return idle .. "#" .. mid .. "#" .. J(C_ChallengeMode.IsChallengeModeActive(), C_ChallengeMode.GetActiveChallengeMapID(), level, affixes[1], energized, C_ChallengeMode.HasSlottedKeystone())
+    end, FOREVER), "returned [false|nil|false|0|0|nil#true|1234|2|Mists|375|1800|5|6|375|Tyrannical|More|77|375|1|12|CHALLENGE_MODE_KEYSTONE_SLOTTED|375|false#true|375|12|9|true|false]")
+end)
+
+test("bar-capi state: Battle.net friends answer by index, id and guid, and a whisper needs a friend", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J((C_BattleNet.GetFriendAccountInfo(1)), C_BattleNet.GetFriendNumGameAccounts(1), C_BattleNet.SendWhisper(1, "hi"))
+        ctx.state({ bnet = { friends = { { account = { bnetAccountID = 5, accountName = "Ann#1", battleTag = "Ann#1" },
+            gameAccounts = { { gameAccountID = 50, characterName = "Annchar", playerGuid = "Player-1" }, { gameAccountID = 51, characterName = "Alt", playerGuid = "Player-2" } } } } },
+            friends = { { guid = "Player-9", name = "Bob", connected = true }, { guid = "Player-8", name = "Cy" } } })
+        local a = C_BattleNet.GetFriendAccountInfo(1)
+        a.battleTag = "changed"
+        return idle .. "#" .. J(C_BattleNet.GetFriendAccountInfo(1).battleTag, C_BattleNet.GetFriendNumGameAccounts(1), C_BattleNet.GetFriendGameAccountInfo(1, 2).characterName, C_BattleNet.GetFriendGameAccountInfo(1, 3),
+            C_BattleNet.GetAccountInfoByID(5).accountName, C_BattleNet.GetAccountInfoByID(6), C_BattleNet.GetGameAccountInfoByID(51).characterName, C_BattleNet.GetGameAccountInfoByGUID("Player-1").gameAccountID,
+            C_BattleNet.GetGameAccountInfoByGUID("x"), C_BattleNet.SendWhisper(5, "hi"), C_BattleNet.SendWhisper(6, "hi"), ctx.state().whispers[1].text,
+            C_FriendList.GetFriendInfoByIndex(1).name, C_FriendList.GetFriendInfoByIndex(1).connected, C_FriendList.GetFriendInfoByIndex(2).connected, (C_FriendList.GetFriendInfoByIndex(3)))
+    end, FOREVER), "returned [nil|0|false#Ann#1|2|Alt|nil|Ann#1|nil|Alt|50|nil|true|false|hi|Bob|true|false|nil]")
+end)
+
+test("bar-capi state: map areas, groups and waypoints read the harvested map tree and the state", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(C_Map.GetAreaInfo(14), C_Map.GetMapGroupID(1411), (C_Map.GetMapGroupMembersInfo(1)))
+        ctx.state({ areas = { [14] = "Durotar" }, mapGroups = { [1411] = 5, [1412] = 5 } })
+        local m = C_Map.GetMapGroupMembersInfo(5)
+        local can = J(C_Map.CanSetUserWaypointOnMap(1411), C_Map.CanSetUserWaypointOnMap(1414), C_Map.CanSetUserWaypointOnMap(1), C_Map.CanSetUserWaypointOnMap(947))
+        local set = J(C_Map.SetUserWaypoint({ uiMapID = 1411, position = { x = .5, y = .5 } }), C_Map.SetUserWaypoint({ uiMapID = 5 }), C_Map.GetUserWaypoint().uiMapID)
+        C_Map.ClearUserWaypoint()
+        local queued = #ctx.state().queue
+        ctx.advance(0)
+        return idle .. "#" .. J(C_Map.GetAreaInfo(14), C_Map.GetMapGroupID(1411), #m, m[1].mapID, m[1].name, m[2].mapID, can, set, C_Map.GetUserWaypoint(), queued, #ctx.state().queue)
+    end, FOREVER), "returned [nil|nil|nil#Durotar|5|2|1411|Durotar|1412|true|true|false|false|true|false|1411|nil|2|0]")
+end)
+
+test("bar-capi state: CVar bit fields read and write the bits of a CVar, the daily reset counts down on the server clock", function()
+    T.eq(ok(9, function(ctx)
+        SetCVar("closedInfoFrames", "5")
+        local a = J(C_CVar.GetCVarBitfield("closedInfoFrames", 1), C_CVar.GetCVarBitfield("closedInfoFrames", 2), C_CVar.GetCVarBitfield("closedInfoFrames", 3), C_CVar.GetCVarBitfield("noSuchCvar", 1))
+        local set = J(C_CVar.SetCVarBitfield("closedInfoFrames", 2, true), C_CVar.SetCVarBitfield("closedInfoFrames", 1, false), C_CVar.SetCVarBitfield("noSuchCvar", 1, true), GetCVar("closedInfoFrames"))
+        local r = C_DateAndTime.GetSecondsUntilDailyReset()
+        local real = GetServerTime
+        GetServerTime = function() return 15 * 3600 end
+        local atReset = C_DateAndTime.GetSecondsUntilDailyReset()
+        GetServerTime = function() return 14 * 3600 + 86400 end
+        local before = C_DateAndTime.GetSecondsUntilDailyReset()
+        ctx.state({ flags = { dailyResetHour = 4 } })
+        local custom = C_DateAndTime.GetSecondsUntilDailyReset()
+        GetServerTime = real
+        return J(a, set, r > 0 and r <= 86400, atReset, before, custom)
+    end, ERA), "returned [true|false|true|nil|true|true|false|6|true|86400|3600|50400]")
+end)
+
+test("bar-capi state: calls that change the game record it, and flags answer from ctx.state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("START_PLAYER_COUNTDOWN", "GUILD_ROSTER_UPDATE", "EDIT_MODE_LAYOUTS_UPDATED")
+        local idle = J(C_PartyInfo.DoCountdown(5), C_ChatInfo.InChatMessagingLockdown(), C_RestrictedActions.IsAddOnRestrictionActive(1), C_Secrets.ShouldUnitIdentityBeSecret("target"),
+            C_Secrets.CanCompareUnitTokens("a", "b"), C_Secrets.ShouldCooldownsBeSecret(), J(C_CooldownViewer.IsCooldownViewerAvailable()), C_InstanceEncounter.IsEncounterInProgress(),
+            C_StorePublic.IsEnabled(), C_SpellActivationOverlay.IsSpellOverlayed(5), C_IncomingSummon.HasIncomingSummon("player"), C_SpellBook.HasPetSpells(), C_PvP.GetZonePVPInfo(), C_Minimap.GetNumTrackingTypes())
+        ctx.state({ flags = { chatLockdown = true, cooldownViewer = true, encounterInProgress = true, store = true }, restrictions = { [1] = true }, secrets = { unitIdentity = true, cooldowns = true },
+            overlays = { 5 }, summons = { player = true }, petSpells = 3, zonePvP = { type = "contested", isFFA = false }, tracking = { { name = "Herbs", active = true } }, toyBox = { [100] = { name = "Ball" } } })
+        ctx.character({ group = { type = "party", members = { { name = "Ann" } } } })
+        local count = C_PartyInfo.DoCountdown(5)
+        C_GuildInfo.GuildRoster(); C_UI.Reload(); C_SettingsUtil.OpenSettingsPanel(3, "x"); C_PartyInfo.InviteUnit("Bob"); C_EditMode.SetActiveLayout(2)
+        ctx.advance(0)
+        local s = ctx.state()
+        return idle .. "#" .. J(count, C_ChatInfo.InChatMessagingLockdown(), C_RestrictedActions.IsAddOnRestrictionActive(1), C_RestrictedActions.IsAddOnRestrictionActive(2), C_Secrets.ShouldUnitIdentityBeSecret("target"),
+            C_Secrets.CanCompareUnitTokens("a", "b"), C_Secrets.ShouldCooldownsBeSecret(), J(C_CooldownViewer.IsCooldownViewerAvailable()), C_InstanceEncounter.IsEncounterInProgress(), C_StorePublic.IsEnabled(),
+            C_SpellActivationOverlay.IsSpellOverlayed(5), C_SpellActivationOverlay.IsSpellOverlayed(6), C_IncomingSummon.HasIncomingSummon("player"), J(C_SpellBook.HasPetSpells()), J(C_PvP.GetZonePVPInfo()),
+            C_Minimap.GetNumTrackingTypes(), C_Minimap.GetTrackingInfo(1).name, J(C_ToyBox.GetToyInfo(100)), s.reloadRequested, s.settingsPanel.category, s.invites[1], C_EditMode.GetLayouts().activeLayout, table.concat(got, ","))
+    end, FOREVER), "returned [false|false|false|false|true|false|false|nil|false|false|false|false|nil|nil|0#true|true|true|false|true|false|true|true||true|true|true|false|true|3|PET|contested|false|nil|1|Herbs|100|Ball|134400|false|false|1|true|3|Bob|2|START_PLAYER_COUNTDOWN|player|5|5,GUILD_ROSTER_UPDATE|false,EDIT_MODE_LAYOUTS_UPDATED]")
+end)
+
+test("bar-capi state: an aura is filtered out by its instance id against HELPFUL, HARMFUL and PLAYER", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ auras = { player = { { name = "Fort", spellId = 21562, isHelpful = true, source = "player" }, { name = "Curse", spellId = 1, harmful = true, isHarmful = true, source = "target" } } } })
+        local f, id1, id2 = C_UnitAuras.IsAuraFilteredOutByInstanceID, C_UnitAuras.GetAuraDataByIndex("player", 1).auraInstanceID, C_UnitAuras.GetAuraDataByIndex("player", 1, "HARMFUL").auraInstanceID
+        return J(f("player", id1, "HELPFUL"), f("player", id1, "HARMFUL"), f("player", id2, "HARMFUL"), f("player", id2, "HARMFUL|PLAYER"), f("player", id1, "HELPFUL|PLAYER"), f("player", 9999, "HELPFUL"))
+    end, FOREVER), "returned [false|true|false|true|false|true]")
+end)
+
+-- === end of feat/bar-capi (state) ===
 -- === feat/bar-defaults: the fake_defaults answers the coverage report counted defaulted now come from state or data ===
 -- The screen from the CVars and the screen area, the character's place from the map tree, the mouse and keyboard from the widget model, raid
 -- markers, the season and the addon list's enable state. The idle answers stay what level 8 and the idle level 9 character answered.

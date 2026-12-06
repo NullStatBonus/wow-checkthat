@@ -24,10 +24,15 @@ return function(env)
     local AREAS = { "gameRules", "specGroup", "numSpecGroups", "gossip", "friends", "warMode", "petBattle", "challengeMode" }
     local FIRES = { specGroup = "ACTIVE_TALENT_GROUP_CHANGED", gossip = "GOSSIP_SHOW", friends = "FRIENDLIST_UPDATE", warMode = "PLAYER_FLAGS_CHANGED",
         petBattle = "PET_BATTLE_OPENING_START", challengeMode = "CHALLENGE_MODE_START" }
+    -- Areas the second file (tests/fake_capi_state.lua) adds: name -> function(value) that applies it and returns events.
+    api.areas = {}
     function api.set(spec)
         if type(spec) ~= "table" then error("st.capi.set takes a table such as { warMode = true }", 0) end
         local known = {}
         for _, a in ipairs(AREAS) do known[a] = true end
+        local extra = {}
+        for a in pairs(api.areas) do known[a] = true; extra[#extra + 1] = a end
+        table.sort(extra)
         for k in pairs(spec) do
             if not known[k] then error(("st.capi.set: unknown area %s (%s)"):format(tostring(k), table.concat(AREAS, ", ")), 0) end
         end
@@ -41,6 +46,11 @@ return function(env)
                     S[a] = copy(spec[a])
                 end
                 if FIRES[a] then out[#out + 1] = { FIRES[a], n = 1 } end
+            end
+        end
+        for _, a in ipairs(extra) do
+            if spec[a] ~= nil then
+                for _, e in ipairs(api.areas[a](spec[a]) or {}) do out[#out + 1] = e end
             end
         end
         return out
@@ -72,6 +82,7 @@ return function(env)
         end
     end
     local function infoOf(id) local r = id and db[id]; return r and r.info end
+    api.item = function(x) return infoOf(itemId(x)) end -- for tests/fake_capi_state.lua: the recorded item info, or nil
     -- Wiki: API GetItemInfo. An item that is not cached answers nothing and the client asks for it; GET_ITEM_INFO_RECEIVED follows.
     local function miss(x, id)
         if not id or id <= 0 then return end
