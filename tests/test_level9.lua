@@ -31,9 +31,10 @@ test("level 9: an idle character has a 16-slot backpack and no skill lines (#396
 end)
 
 test("level 9: a typed default is in the answered-nothing report, marked defaulted", function()
-    local _, r = ok(9, function() return C_Container.GetContainerNumSlots(0) end)
+    -- (the backpack count is modeled now, feat/l9-charstate: it answers from the character state, so another typed default stands in)
+    local _, r = ok(9, function() return GetTabardCreationCost() end, ERA)
     local found
-    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "C_Container.GetContainerNumSlots" then found = e end end
+    for _, e in ipairs(r.emptyCalls or {}) do if e.name == "GetTabardCreationCost" then found = e end end
     T.ok(found and found.defaulted, "defaulted entry")
 end)
 
@@ -1855,11 +1856,16 @@ test("level 9: fake_defaults answers of nothing and of an empty list are in the 
 end)
 
 test("level 9: H.level8 sources a fake_defaults nothing answer as '(nothing)' and a real answer plainly", function()
+    local restore = H.snapshot() -- a client built here strips dofile and the like from _G: put them back
+    local restore = H.snapshot() -- a client build hides the runner's globals; the tests after this one need them
+    T.finally(restore)
+    local restore = H.snapshot() -- a client made by hand hides globals the next test needs (feat/l9-charstate: a test follows it now)
     local st = H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
         clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
     T.eq(st.installedFrom["C_TooltipInfo.GetUnit"], "fake_defaults.lua (nothing)")
     T.eq(st.installedFrom["C_NamePlate.GetNamePlates"], "fake_defaults.lua (nothing)")
     T.eq(st.installedFrom["GetPlayerFacing"], "fake_defaults.lua")
+    restore()
 end)
 
 -- === review-core fixes ===
@@ -1957,6 +1963,19 @@ test("review-core level 9: a load-on-demand addon loaded by a hook or by a handl
         return r1[1], S["L9HostLodA chunk"], S["L9HostLodA event"], S["L9HostLodB chunk"], S["L9HostLodB event"], L9_HOST_FFI_AFTER, type(io), type(require)
     end, FX .. "L9HostLoader/L9HostLoader_Vanilla.toc")
     T.eq(seen, "returned [true, nil/nil/nil, nil/nil/nil, nil/nil/nil, nil/nil/nil, addon's own, table, function]")
+end)
+-- A client built outside Runner.run (and not restored) strips dofile and loadfile from _G: the next run still starts, and its hidden globals come back
+test("review-core: a run starts after a fake client removed dofile and loadfile, and leaves the hidden globals as it found them", function()
+    local restore = H.snapshot()
+    T.finally(restore)
+    H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
+        clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
+    T.eq(rawget(_G, "dofile"), nil, "the setup removed dofile")
+    local before = { io = rawget(_G, "io"), os = rawget(_G, "os"), require = rawget(_G, "require") }
+    local _, s = at(9, function() return type(io), type(dofile) end)
+    T.eq(s.detail, "returned [table, nil]") -- a hook is test code: it has the host's io; the client has no dofile
+    -- the hidden names are the host's again after the run
+    for _, n in ipairs({ "io", "os", "require" }) do T.ok(rawget(_G, n) == before[n], n .. " is back") end
 end)
 -- === end of review-core fixes ===
 -- === feat/l9-uisource (#157): Blizzard's own UI Lua from a local source, for names the census only stubs ===
@@ -2081,4 +2100,446 @@ test("feat/l9-uisource: load-time engine answers: CreateSecureDelegate, an inert
     T.eq(st.installedFrom.CalculateAngleBetween, "blizzard-ui")
 end)
 -- === end of feat/l9-uisource ===
+-- === feat/l9-widgetstate: a setter keeps its state and the getter of its slot answers it (tests/fake_widgetstate.lua) ===
+test("level 9 widget state: a setter's value is read back by its getter, level 8 answers the typed default", function()
+    local function f()
+        local b = CreateFrame("Button", nil, UIParent)
+        local before = { b:IsMovable(), b:IsEnabled(), b:IsMouseEnabled(), b:GetFrameStrata() }
+        b:SetMovable(true); b:EnableMouse(false); b:Disable(); b:SetFrameStrata("DIALOG"); b:SetClampedToScreen(true)
+        b:EnableKeyboard(true); b:SetFrameLevel(7); b:SetToplevel(true)
+        local mid = { b:IsMovable(), b:IsEnabled(), b:IsMouseEnabled(), b:GetFrameStrata(), b:IsClampedToScreen(), b:IsKeyboardEnabled(), b:GetFrameLevel() }
+        b:Enable(); b:SetEnabled(false)
+        local late = b:IsEnabled()
+        b:SetEnabled(true)
+        return table.concat({ tostring(before[1]), tostring(before[2]), tostring(before[3]), tostring(before[4]) }, ",") .. "|"
+            .. table.concat({ tostring(mid[1]), tostring(mid[2]), tostring(mid[3]), tostring(mid[4]), tostring(mid[5]), tostring(mid[6]), tostring(mid[7]) }, ",")
+            .. "|" .. tostring(late) .. "," .. tostring(b:IsEnabled())
+    end
+    T.eq(ok(9, f, FOREVER), "returned [false,true,true,MEDIUM|true,false,false,DIALOG,true,true,7|false,true]")
+    -- level 8 keeps the typed defaults: nothing was kept
+    T.eq(ok(8, f, FOREVER), "returned [false,false,false,nil|false,false,false,nil,false,false,0|false,false]")
+end)
+
+test("level 9 widget state: font string, texture and bar getters answer what was set, and a new object its default", function()
+    T.eq(ok(9, function()
+        local fs = UIParent:CreateFontString()
+        local a = { fs:GetJustifyH(), fs:GetJustifyV(), select("#", fs:GetShadowOffset()) }
+        fs:SetJustifyH("LEFT"); fs:SetJustifyV("TOP"); fs:SetShadowOffset(1, -1); fs:SetSpacing(3); fs:SetWordWrap(false)
+        local eb = CreateFrame("EditBox", nil, UIParent); eb:SetTextInsets(1, 2, 3, 4)
+        local x, y = fs:GetShadowOffset()
+        local t = UIParent:CreateTexture()
+        local r1, g1, b1, a1 = t:GetVertexColor()
+        t:SetVertexColor(0.5, 0.25, 0.125); t:SetBlendMode("ADD"); t:SetDrawLayer("OVERLAY", 3); t:SetDesaturated(true)
+        local r2, g2, b2, a2 = t:GetVertexColor()
+        local layer, sub = t:GetDrawLayer()
+        local s = CreateFrame("StatusBar", nil, UIParent)
+        s:SetOrientation("VERTICAL"); s:SetStatusBarColor(1, 0, 0)
+        return table.concat({ a[1], a[2], a[3], fs:GetJustifyH(), fs:GetJustifyV(), x, y, fs:GetSpacing(), tostring(fs:CanWordWrap()), table.concat({ eb:GetTextInsets() }, "-"),
+            r1, g1, b1, a1, r2, g2, b2, a2, t:GetBlendMode(), layer, sub, tostring(t:IsDesaturated()), s:GetOrientation(), s:GetStatusBarColor() }, ",")
+    end, FOREVER), "returned [CENTER,MIDDLE,2,LEFT,TOP,1,-1,3,false,1-2-3-4,1,1,1,1,0.5,0.25,0.125,1,ADD,OVERLAY,3,true,VERTICAL,1,0,0,1]")
+end)
+
+test("level 9 widget state: anchors are kept, replaced by point name, cleared, and give the frame's rectangle", function()
+    local function f()
+        local p = CreateFrame("Frame", nil, UIParent)
+        local lonely = { p:GetLeft(), p:GetNumPoints(), select("#", p:GetPoint()) }
+        p:SetSize(100, 50); p:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 10, 20)
+        local c = CreateFrame("Frame", nil, p)
+        c:SetSize(20, 10); c:SetPoint("CENTER")
+        local cx, cy = c:GetCenter()
+        local pt, rel, relPt, x, y = p:GetPoint()
+        local out = { p:GetLeft(), p:GetBottom(), p:GetRight(), p:GetTop(), cx, cy, pt, tostring(rel == UIParent), relPt, x, y, p:GetNumPoints() }
+        p:SetPoint("BOTTOMLEFT", 5, 6)
+        local x2, y2 = select(4, p:GetPoint(1))
+        p:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -5, -5)
+        local n = p:GetNumPoints()
+        local w, h = select(3, p:GetRect())
+        p:ClearAllPoints()
+        local all = CreateFrame("Frame", nil, p); all:SetAllPoints()
+        local ap = all:GetPoint(2)
+        return table.concat({ tostring(lonely[1]), lonely[2], lonely[3], table.concat(out, ","), x2, y2, n, w > 0 and "wide" or "flat", p:GetNumPoints(),
+            tostring(p:GetLeft()), tostring(ap), all:GetNumPoints(), all:GetLeft() == nil and "nil" or "set" }, ";")
+    end
+    T.eq(ok(9, f, FOREVER), "returned [nil;0;0;10,20,110,70,60,45,BOTTOMLEFT,true,BOTTOMLEFT,10,20,1;5;6;2;wide;0;nil;BOTTOMRIGHT;2;nil]")
+    -- level 8 keeps the measured constant GetPoint
+    T.eq(ok(8, function() local p = CreateFrame("Frame"); p:SetPoint("TOP"); return p:GetNumPoints(), (p:GetPoint()) end, FOREVER), "returned [0, CENTER]")
+end)
+
+test("level 9 widget state: text sizes follow the text and the font, a fixed width wraps and truncates", function()
+    T.eq(ok(9, function()
+        local fs = UIParent:CreateFontString()
+        local empty = { fs:GetStringWidth(), fs:GetStringHeight(), 0, fs:GetNumLines() }
+        fs:SetFont("Fonts\\FRIZQT__.TTF", 10, ""); fs:SetText("abcd|cff00ff00efgh|r")
+        local eb = CreateFrame("EditBox"); eb:SetText("abcd|cff00ff00efgh|r")
+        local one = { fs:GetStringWidth(), fs:GetStringHeight(), eb:GetNumLetters(), fs:GetNumLines() }
+        fs:SetFormattedText("%d lines\nof %s", 2, "text")
+        local two = { fs:GetStringWidth(), fs:GetStringHeight(), fs:GetNumLines(), fs:GetText() }
+        fs:SetWidth(20); fs:SetWordWrap(false)
+        local cut = { fs:IsTruncated(), fs:GetStringWidth() > 20, fs:GetUnboundedStringWidth() > 20 }
+        fs:SetWordWrap(true)
+        local wrapped = { fs:IsTruncated(), fs:GetStringWidth(), fs:GetNumLines() }
+        return table.concat({ table.concat(empty, ","), table.concat(one, ","), table.concat(two, ","), tostring(cut[1]), tostring(cut[2]), tostring(cut[3]),
+            tostring(wrapped[1]), wrapped[2], wrapped[3] }, ";")
+    end, FOREVER), "returned [0,0,0,0;40,10,8,1;35,20,2,2 lines" .. "\n" .. "of text;true;true;true;false;20;4]")
+    T.eq(ok(8, function() local fs = UIParent:CreateFontString(); fs:SetText("abcd"); return fs:GetStringWidth() end, FOREVER), "returned [80]")
+end)
+
+test("level 9 widget state: edit box focus moves between boxes and runs the focus scripts; Insert and numbers use the text", function()
+    T.eq(ok(9, function()
+        local log = {}
+        local a, b = CreateFrame("EditBox", nil, UIParent), CreateFrame("EditBox", nil, UIParent)
+        a:SetScript("OnEditFocusGained", function() log[#log + 1] = "a+" end); a:SetScript("OnEditFocusLost", function() log[#log + 1] = "a-" end)
+        b:SetScript("OnEditFocusGained", function() log[#log + 1] = "b+" end)
+        local none = a:HasFocus()
+        a:SetFocus(); a:SetFocus(); local first = { a:HasFocus(), b:HasFocus() } -- a second call keeps focus and runs no script
+        b:SetFocus(); local second = { a:HasFocus(), b:HasFocus() }
+        b:ClearFocus()
+        a:SetText("12"); a:Insert("5")
+        local n = a:GetNumber()
+        a:SetNumber(7)
+        return table.concat({ tostring(none), tostring(first[1]), tostring(first[2]), tostring(second[1]), tostring(second[2]), tostring(b:HasFocus()),
+            table.concat(log, "/"), a:GetText(), n, a:GetNumber() }, ",")
+    end, FOREVER), "returned [false,true,false,false,true,false,a+/a-/b+,7,125,7]")
+end)
+
+test("level 9 widget state: texture coordinates, atlas, masks and the button textures are kept", function()
+    T.eq(ok(9, function()
+        local t = UIParent:CreateTexture()
+        local d = { t:GetTexCoord() }
+        t:SetTexCoord(0.1, 0.9, 0.2, 0.8)
+        local c = { t:GetTexCoord() }
+        t:SetTexCoord(0, 1, 1, 0, 0, 0, 1, 1)
+        local e = { t:GetTexCoord() }
+        t:SetAtlas("bag-border")
+        local m1, m2 = UIParent:CreateMaskTexture(), UIParent:CreateMaskTexture()
+        t:AddMaskTexture(m1); t:AddMaskTexture(m2); t:AddMaskTexture(m1); t:RemoveMaskTexture(m1)
+        local b = CreateFrame("Button", nil, UIParent)
+        b:SetNormalTexture("Interface\\Icons\\X"); b:SetHighlightTexture("Interface\\Icons\\Y", "ADD")
+        local nt, ht = b:GetNormalTexture(), b:GetHighlightTexture()
+        local again = b:GetNormalTexture() == nt
+        b:ClearNormalTexture()
+        return table.concat({ table.concat(d, ""), table.concat(c, ","), table.concat(e, ""), t:GetAtlas(), t:GetNumMaskTextures(), tostring(t:GetMaskTexture(1) == m2),
+            tostring(nt:GetTexture()), ht:GetBlendMode(), tostring(again), tostring(b:GetNormalTexture() ~= nt) }, ";")
+    end, FOREVER), "returned [00011011;0.1,0.2,0.1,0.8,0.9,0.2,0.9,0.8;01100011;bag-border;1;true;Interface\\Icons\\X;ADD;true;true]")
+end)
+
+test("level 9 widget state: events, dragging, animations and ranges answer what was done", function()
+    T.eq(ok(9, function()
+        local f = CreateFrame("Frame", nil, UIParent)
+        local none = f:IsEventRegistered("PLAYER_LOGIN")
+        f:RegisterEvent("PLAYER_LOGIN"); f:RegisterEvent("BAG_UPDATE")
+        local on = f:IsEventRegistered("PLAYER_LOGIN")
+        f:UnregisterEvent("PLAYER_LOGIN")
+        local mid = { f:IsEventRegistered("PLAYER_LOGIN"), f:IsEventRegistered("BAG_UPDATE") }
+        f:UnregisterAllEvents()
+        local d0 = f:IsDragging(); f:StartMoving(); local d1 = f:IsDragging(); f:StopMovingOrSizing(); local d2 = f:IsDragging()
+        local g = f:CreateAnimationGroup()
+        local a1, a2 = g:CreateAnimation("Alpha"), g:CreateAnimation("Translation")
+        a1:SetDuration(0.5); a1:SetOrder(1); a1:SetStartDelay(2)
+        local sf = CreateFrame("ScrollFrame", nil, UIParent); local ch = CreateFrame("Frame", nil, sf)
+        sf:SetSize(100, 100); ch:SetSize(100, 340); sf:SetScrollChild(ch); sf:SetVerticalScroll(50)
+        return table.concat({ tostring(none), tostring(on), tostring(mid[1]), tostring(mid[2]), tostring(f:IsEventRegistered("BAG_UPDATE")),
+            tostring(d0), tostring(d1), tostring(d2), select("#", g:GetAnimations()), a1:GetDuration(), a2:GetDuration(),
+            sf:GetVerticalScrollRange(), sf:GetHorizontalScrollRange(), sf:GetVerticalScroll(), tostring(f:IsMouseOver()), tostring(f:IsForbidden()) }, ",")
+    end, FOREVER), "returned [false,true,false,true,false,false,true,false,2,0.5,0,240,0,50,false,false]")
+end)
+
+test("level 9 widget state: a stored value is the one the setter was given, nilable arguments and defaults included", function()
+    T.eq(ok(9, function()
+        local t = UIParent:CreateTexture()
+        t:SetVertexColor(1, 0, 0)
+        local _, _, _, a = t:GetVertexColor()
+        local f = CreateFrame("Frame", nil, UIParent)
+        f:SetHitRectInsets(1, 2, 3, 4)
+        return a, select(4, f:GetHitRectInsets()), (select(2, f:GetResizeBounds()))
+    end, FOREVER), "returned [1, 4, 0]")
+end)
+
+test("level 9 widget state: every widget method used by three addon families is modeled; level 8 keeps defaulting them", function()
+    local jns = {}
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", jns)
+    local f = assert(io.open("tools/clients/usage.json")); local usage = jns.Json.Decode(f:read("*a")); f:close()
+    local unmodeled = {}
+    for _, client in ipairs({ "era", "forever" }) do
+        local surface = assert(H.clientSurface(client, "."))
+        -- each client build hides the runner's globals, so the globals come back after each
+        local function classes(level9)
+            local back = H.snapshot()
+            local frames = H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = level9, taint = true,
+                clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } }).frames
+            local out = {}
+            for name, row in pairs(usage.usage[client].widgetMethods) do if row[1] >= 3 then out[name] = H.memberClass(frames, name) end end
+            back()
+            return out
+        end
+        local c9, c8 = classes(true), classes(false)
+        local defaulted8 = 0
+        for name, class in pairs(c9) do
+            if class ~= "modeled" then unmodeled[#unmodeled + 1] = client .. ":" .. name end
+            if c8[name] == "defaulted" then defaulted8 = defaulted8 + 1 end
+        end
+        T.ok(defaulted8 > 100, client .. " defaulted at level 8: " .. defaulted8)
+    end
+    table.sort(unmodeled)
+    T.same(unmodeled, {})
+end)
+
+test("widget-returns.json keeps its level 8 keys and adds the state model by addition", function()
+    local jns = {}
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", jns)
+    local f = assert(io.open("tools/clients/widget-returns.json")); local d = jns.Json.Decode(f:read("*a")); f:close()
+    T.eq(d.format, 1)
+    T.same(d.clients.forever.SetAlpha, {})
+    T.same(d.clients.forever.GetAlpha, { { "SingleColorValue", false } })
+    T.same(d.state.forever.SetAlpha, { "s", "Alpha" })
+    T.same(d.state.forever.GetAlpha, { "g", "Alpha" })
+    T.same(d.state.forever.EnableMouse, { "en", "MouseEnabled" })
+    T.same({ d.state.forever.IsMouseEnabled[1], d.state.forever.IsMouseEnabled[2] }, { "g", "MouseEnabled" })
+    T.same(d.state.forever.SetEnabled[3], { ["1"] = false }) -- a documented argument default rides along
+    T.same(d.state.forever.Disable, { "dis", "Enabled" })
+    T.same(d.state.forever.SetSize, { "s", "Size" })
+    T.same(d.state.forever.DoesClipChildren, { "g", "ClipsChildren" })
+    -- a pair needs matching shapes: SetTexCoord (4 values) and GetTexCoord (8) stay apart, and a lone setter keeps its own slot
+    T.same(d.state.forever.SetTexCoord, { "s", "TexCoord!" })
+    T.eq(d.state.forever.GetTexCoord, nil)
+end)
+-- === end of feat/l9-widgetstate ===
+-- === feat/l9-charstate: the character state model (tests/fake_character.lua, ctx.character) ===
+-- Each area: the idle answer, then the answer with a filled state, then the level 8 answer (ctx.character needs level 9).
+local function J(...) local o = {}; for i = 1, select("#", ...) do o[i] = tostring((select(i, ...))) end; return table.concat(o, "|") end
+local function watch(...) -- a frame that records the events it gets
+    local got = {}
+    local f = CreateFrame("Frame")
+    for _, ev in ipairs({ ... }) do f:RegisterEvent(ev) end
+    f:SetScript("OnEvent", function(_, ev, ...) got[#got + 1] = J(ev, ...) end)
+    return got
+end
+local function charError(spec, text)
+    local _, s = at(9, function(ctx) ctx.character(spec) end, ERA)
+    T.eq(s.ok, false)
+    T.ok(tostring(s.detail):find(text, 1, true), tostring(s.detail))
+end
+
+test("level 9 character: the idle character is the same as before (no gear, empty bags, no group, no target)", function()
+    T.eq(ok(9, function()
+        return J(GetInventoryItemLink("player", 1), C_Container.GetContainerNumSlots(0), J(C_Container.GetContainerNumFreeSlots(0)), C_Container.GetContainerNumSlots(1),
+            GetNumGroupMembers(), IsInGroup(), UnitExists("target"), UnitExists("player"), GetMoney(), J(GetNumQuestLogEntries()), GetNumSpellTabs(),
+            UnitName("target"), IsInGuild(), GetNumFactions(), HasNewMail(), GetInboxNumItems(), GetCursorInfo(), GetNumSkillLines(), IsInInstance(),
+            UnitName("player"), UnitHealth("player"), UnitHealth("target"), GetCursorPosition())
+    end, ERA), "returned [nil|16|16|0|0|0|false|false|true|0|0|0|1|nil|false|0|false|0|nil|0|false|Tester|100|0|960|540]")
+end)
+
+test("level 9 character: every function the model answers is installed from character-state", function()
+    local restore = H.snapshot()
+    local st = H.stubClient({ client = assert(H.clientSurface("era", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
+        clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
+    for _, name in ipairs({ "UnitExists", "UnitName", "UnitHealth", "GetInventoryItemLink", "C_Container.GetContainerItemInfo", "UnitAura", "GetQuestLogTitle",
+        "GetSpellBookItemName", "GetActionInfo", "GetRaidRosterInfo", "GetFactionInfo", "GetSkillLineInfo", "GetInboxHeaderInfo", "GetGuildRosterInfo",
+        "GetSpellCooldown", "GetCursorInfo", "GetInstanceInfo", "IsInGroup", "GetMoney" }) do
+        T.eq(st.installedFrom[name], "character-state", name)
+    end
+    T.ok(st.character and st.character.set, "st.character")
+    T.eq(st.installedFrom.GetCVar, "fake_defaults.lua (behavior)")
+    restore()
+end)
+
+test("level 9 character: ctx.character needs level 9, and a bad area or item raises", function()
+    local d8, s8 = at(8, function(ctx) ctx.character({ money = 1 }) end, ERA)
+    T.eq(s8.ok, false)
+    T.ok(tostring(s8.detail):find("needs offline level 9", 1, true), s8.detail)
+    charError({ nonsense = 1 }, "unknown area nonsense")
+    charError({ equipment = { [30] = 1 } }, "not an inventory slot")
+    charError({ equipment = { [1] = "x" } }, "an item is an id")
+    charError({ bags = { [0] = { slots = { [99] = 1 } } } }, "outside its 16 slots")
+    charError({ group = { type = "guild", members = {} } }, "party")
+    charError({ money = -1 }, "number of copper")
+    charError({ auras = { player = { { spellId = 1 } } } }, "needs a name")
+end)
+
+test("level 9 character: equipment answers from the slots and fires its events", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("PLAYER_EQUIPMENT_CHANGED", "UNIT_INVENTORY_CHANGED")
+        ctx.character({ equipment = { [1] = { id = 12640, quality = 4, durability = 30, maxDurability = 60, texture = 133070 }, [16] = 19019 } })
+        local dur, max = GetInventoryItemDurability(1)
+        return J(GetInventoryItemLink("player", 1), GetInventoryItemID("player", 1), GetInventoryItemTexture("player", 1), GetInventoryItemQuality("player", 1),
+            dur, max, GetInventoryItemID("player", 16), GetInventoryItemLink("player", 2), GetInventoryItemID("target", 1), (GetInventorySlotInfo("HEADSLOT")),
+            (GetRepairAllCost()), table.concat(got, ","))
+    end, ERA), "returned [|cffa335ee|Hitem:12640:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Item 12640]|h|r|12640|133070|4|30|60|19019|nil|nil|1|300|PLAYER_EQUIPMENT_CHANGED|1|false,PLAYER_EQUIPMENT_CHANGED|16|false,UNIT_INVENTORY_CHANGED|player]")
+end)
+
+test("level 9 character: bags answer item info, free slots and counts, and fire BAG_UPDATE", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("BAG_UPDATE", "BAG_UPDATE_DELAYED")
+        ctx.character({ bags = { [0] = { slots = { [1] = { id = 2589, count = 20 }, [3] = { id = 2592, count = 5, quality = 1, bound = true } } },
+            [1] = { size = 6, slots = { [2] = { id = 2589, count = 7, locked = true } } } }, equipment = { [15] = 2589 } })
+        local info, one = C_Container.GetContainerItemInfo(0, 3), C_Container.GetContainerItemInfo(1, 2)
+        return J(C_Container.GetContainerNumSlots(0), C_Container.GetContainerNumSlots(1), J(C_Container.GetContainerNumFreeSlots(0)),
+            J(C_Container.GetContainerNumFreeSlots(1)), one.iconFileID, one.stackCount, one.isLocked, one.quality, one.itemID, one.isBound, info.stackCount, info.itemID,
+            info.isBound, C_Container.GetContainerItemID(0, 1), C_Container.GetContainerItemLink(0, 2), C_Item.GetItemCount(2589), C_Item.GetItemCount("Item 2592"),
+            table.concat(got, ","))
+    end, ERA), "returned [16|6|14|0|5|0|134400|7|true|1|2589|false|5|2592|true|2589|nil|28|5|BAG_UPDATE|0,BAG_UPDATE|1,BAG_UPDATE_DELAYED]")
+end)
+
+test("level 9 character: auras answer UnitAura, UnitBuff, UnitDebuff and the C_UnitAuras forms with their filters", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("UNIT_AURA")
+        ctx.character({ target = { name = "Defias Thug", level = 12, hostile = true }, auras = { player = { { name = "Power Word: Fortitude", spellId = 1243, count = 1,
+            duration = 1800, expires = 1900, source = "player" }, { name = "Weakened Soul", spellId = 6788, harmful = true, dispelName = "Magic", duration = 15, expires = 20 },
+            { name = "Arcane Intellect", spellId = 1459, source = "party1" } }, target = { { name = "Rend", harmful = true, spellId = 772, source = "player" } } } })
+        local n1, icon, count = UnitAura("player", 1)
+        local data = C_UnitAuras.GetAuraDataByIndex("player", 2, "HELPFUL")
+        local byName = C_UnitAuras.GetAuraDataBySpellName("player", "Weakened Soul", "HARMFUL")
+        return J(n1, count, (UnitDebuff("player", 1)), (UnitBuff("player", 2)), data.name, data.isHelpful, byName.dispelName, byName.isHarmful, UnitAura("player", 4),
+            (UnitDebuff("target", 1)), UnitBuff("target", 1), #C_UnitAuras.GetUnitAuras("player", "HELPFUL|PLAYER"), C_UnitAuras.GetPlayerAuraBySpellID(1459).auraInstanceID,
+            table.concat(got, ","))
+    end, ERA), "returned [Power Word: Fortitude|1|Weakened Soul|Arcane Intellect|Arcane Intellect|true|Magic|true|nil|Rend|nil|1|3|UNIT_AURA|player,UNIT_AURA|target]")
+end)
+
+test("level 9 character: quests answer the quest log, objectives and watch list", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("QUEST_LOG_UPDATE")
+        ctx.character({ quests = { { title = "Elwynn Forest", header = true },
+            { id = 7, title = "Kobold Camp Cleanup", level = 5, watched = true, objectives = { { text = "Kobold Vermin slain: 3/10", have = 3, need = 10 } } },
+            { id = 33, title = "Wolves Across the Border", level = 3, objectives = { { text = "Wolves slain: 8/8", have = 8, need = 8, done = true } } },
+            completed = { 62 } } })
+        local title, lvl, _, header, _, complete, _, id = GetQuestLogTitle(3)
+        return J(J(GetNumQuestLogEntries()), title, lvl, header, complete, id, GetQuestLogIndexByID(7), GetQuestLogIndexByID(99), GetNumQuestWatches(), GetQuestIndexForWatch(1),
+            GetNumQuestLeaderBoards(2), J(GetQuestLogLeaderBoard(1, 2)), (GetQuestLogTitle(1)), IsQuestComplete(33), IsQuestComplete(7),
+            C_QuestLog.IsQuestFlaggedCompleted(62), C_QuestLog.IsQuestFlaggedCompleted(7), C_QuestLog.IsOnQuest(7), #C_QuestLog.GetQuestObjectives(7), table.concat(got, ","))
+    end, ERA), "returned [3|2|Wolves Across the Border|3|false|1|33|2|0|1|2|1|Kobold Vermin slain: 3/10|monster|false|Elwynn Forest|true|false|true|false|true|1|QUEST_LOG_UPDATE]")
+end)
+
+test("level 9 character: the spellbook, known spells and talents answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("SPELLS_CHANGED")
+        ctx.character({ spellbook = { tabs = { { name = "General", spells = { 78, { id = 100, rank = "Rank 1" } } }, { name = "Arms", spells = { 772 } } } }, known = { 2457 },
+            talents = { tabs = { { name = "Arms", talents = { { name = "Deflection", rank = 2, maxRank = 5, tier = 1, column = 2 } } } }, unspent = 3 } })
+        local name, _, offset, num = GetSpellTabInfo(2)
+        local tab1 = J(GetSpellTabInfo(1))
+        return J(GetNumSpellTabs(), name, offset, num, tab1, J(GetSpellBookItemName(2, "spell")), J(GetSpellBookItemInfo(3, "spell")), IsSpellKnown(772), IsSpellKnown(2457), IsSpellKnown(1),
+            GetNumTalentTabs(), J(GetTalentTabInfo(1)), J(GetTalentInfo(1, 1)), GetUnspentTalentPoints(), table.concat(got, ","))
+    end, ERA), "returned [2|Arms|2|1|General|134400|0|2|Charge|Rank 1|SPELL|772|true|true|false|1|Arms|134400|2|Arms|0|Deflection|134400|1|2|2|5|false|true|2|true|3|SPELLS_CHANGED,SPELLS_CHANGED]")
+end)
+
+test("level 9 character: action bar slots answer type, id, texture and count", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("ACTIONBAR_SLOT_CHANGED")
+        ctx.character({ bags = { [0] = { slots = { [1] = { id = 118, count = 4 } } } }, actionbars = { [1] = { type = "spell", id = 78 }, [2] = { type = "item", id = 118 }, [3] = { type = "macro", id = 1, text = "Sap" } } })
+        return J(J(GetActionInfo(1)), J(GetActionInfo(2)), GetActionInfo(9), HasAction(1), HasAction(9), GetActionTexture(1), GetActionCount(2), GetActionText(3), table.concat(got, ","))
+    end, ERA), "returned [spell|78||item|118||nil|true|false|132282|4|Sap|ACTIONBAR_SLOT_CHANGED|1,ACTIONBAR_SLOT_CHANGED|2,ACTIONBAR_SLOT_CHANGED|3]")
+end)
+
+test("level 9 character: a party answers the roster, roles and unit tokens, and fires GROUP_ROSTER_UPDATE", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("GROUP_ROSTER_UPDATE")
+        ctx.character({ group = { type = "party", members = { { name = "Anna", class = "PRIEST", role = "HEALER", level = 58, health = 40, maxHealth = 80 }, { name = "Bob", class = "MAGE" } } } })
+        return J(IsInGroup(), IsInRaid(), GetNumGroupMembers(), GetNumSubgroupMembers(), UnitName("party1"), select(2, UnitClass("party1")), UnitGroupRolesAssigned("party1"),
+            UnitGroupRolesAssigned("player"), UnitHealth("party1"), UnitHealthMax("party1"), UnitInParty("party2"), UnitInParty("target"), UnitInRaid("party1"), UnitExists("party3"),
+            UnitIsUnit("party1", "party1"), UnitIsUnit("party1", "party2"), UnitIsGroupLeader("player"), UnitLevel("party1"), (got[1]))
+    end, ERA), "returned [true|false|3|2|Anna|PRIEST|HEALER|NONE|40|80|true|false|nil|false|true|false|true|58|GROUP_ROSTER_UPDATE]")
+end)
+
+test("level 9 character: a raid answers GetRaidRosterInfo, raid tokens and ranks", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ group = { type = "raid", player = { subgroup = 2 }, members = { { name = "Lead", class = "WARRIOR", leader = true, subgroup = 1 },
+            { name = "Asst", class = "PALADIN", assist = true, subgroup = 1, dead = true }, { name = "Zed", class = "ROGUE", subgroup = 2, connected = false } } } })
+        return J(IsInRaid(), GetNumGroupMembers(), GetNumSubgroupMembers(), J(GetRaidRosterInfo(1)), J(GetRaidRosterInfo(2)), J(GetRaidRosterInfo(4)), GetRaidRosterInfo(5),
+            UnitName("raid1"), UnitInRaid("player"), UnitInRaid("raid3"), UnitIsGroupLeader("raid1"), UnitIsGroupAssistant("raid2"), UnitIsUnit("raid4", "player"), UnitIsDeadOrGhost("raid2"),
+            UnitIsConnected("raid3"), UnitName("party1"))
+    end, ERA), "returned [true|4|1|Lead|2|1|60|Warrior|WARRIOR|Stormwind City|true|false|nil|false|nil|Tester|0|2|60|Warrior|WARRIOR|Stormwind City|true|false|nil|false|nil|Zed|0|2|60|Rogue|ROGUE|Stormwind City|false|false|nil|false|nil|nil|Lead|1|2|true|false|false|false|true|nil]")
+end)
+
+test("level 9 character: target, focus, mouseover and pet answer UnitName, UnitHealth, reaction and friendliness, and fire their events", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED", "UPDATE_MOUSEOVER_UNIT", "UNIT_PET")
+        ctx.character({ target = { name = "Defias Thug", level = 12, health = 30, maxHealth = 120, hostile = true, classification = "elite", creatureType = "Humanoid", combat = true },
+            focus = { name = "Friend", class = "DRUID", level = 60 }, mouseover = { name = "Boar", npcID = 3098, level = 2, maxHealth = 50 }, pet = { name = "Rex", level = 40, health = 10 } })
+        local r = J(UnitExists("target"), UnitName("target"), UnitLevel("target"), UnitHealth("target"), UnitHealthMax("target"), UnitIsPlayer("target"), UnitCanAttack("player", "target"),
+            UnitIsFriend("player", "target"), UnitIsEnemy("player", "target"), UnitReaction("target", "player"), UnitClassification("target"), UnitCreatureType("target"),
+            UnitAffectingCombat("target"), UnitIsUnit("target", "player"), UnitIsUnit("target", "target"), UnitName("focus"), select(2, UnitClass("focus")), UnitIsFriend("player", "focus"),
+            UnitName("mouseover"), UnitGUID("mouseover"):match("^Creature%-0%-0%-0%-0%-3098"), UnitName("pet"), UnitHealth("pet"), UnitName("targettarget"), (UnitClass("target")), (UnitRace("target")),
+            UnitTokenFromGUID(UnitGUID("target")))
+        ctx.character({ target = false })
+        return r .. "#" .. J(UnitExists("target"), UnitName("target"), UnitHealth("target"), table.concat(got, ","))
+    end, ERA), "returned [true|Defias Thug|12|30|120|false|true|false|true|2|elite|Humanoid|true|false|true|Friend|DRUID|true|Boar|Creature-0-0-0-0-3098|Rex|10|nil|nil|nil|target#false|nil|0|PLAYER_TARGET_CHANGED,PLAYER_FOCUS_CHANGED,UPDATE_MOUSEOVER_UNIT,UNIT_PET|player,PLAYER_TARGET_CHANGED]")
+end)
+
+test("level 9 character: money, rest, instance, stats and the player's own health answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("PLAYER_MONEY", "UNIT_HEALTH")
+        ctx.character({ money = 12345, rest = { resting = false, id = 2, name = "Normal", multiplier = 1 }, instance = { name = "Deadmines", type = "party", difficultyID = 1, maxPlayers = 5, instanceID = 36 },
+            stats = { crit = 7.5, dodge = 5, meleeHaste = 3 }, player = { health = 40, maxHealth = 200, power = 10, level = 33 } })
+        return J(GetMoney(), IsResting(), J(GetRestState()), J(IsInInstance()), J(GetInstanceInfo()), GetCritChance(), GetDodgeChance(), GetMeleeHaste(), UnitHealth("player"), UnitHealthMax("player"),
+            UnitPower("player"), UnitLevel("player"), UnitIsDeadOrGhost("player"), table.concat(got, ","))
+    end, ERA), "returned [12345|false|2|Normal|1|true|party|Deadmines|party|1|Normal|5|0|false|36|5|nil|7.5|5|3|40|200|10|33|false|UNIT_HEALTH|player,PLAYER_MONEY]")
+end)
+
+test("level 9 character: reputation, skills and professions answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ reputation = { factions = { { name = "Alliance", header = true }, { name = "Stormwind", id = 72, standingID = 6, min = 9000, max = 21000, value = 12000 } }, watched = 2 },
+            skills = { { name = "Professions", header = true }, { name = "Mining", rank = 150, max = 225 } },
+            professions = { prof1 = { name = "Mining", rank = 150, max = 225, skillLine = 186 }, cooking = { name = "Cooking", rank = 30, max = 75 } },
+            tradeskill = { name = "Cooking", recipes = { { name = "Spiced Wolf Meat", reagents = { { id = 12208, count = 2 } } } } } })
+        return J(GetNumFactions(), J(GetFactionInfo(2)), GetNumSkillLines(), J(GetSkillLineInfo(2)), J(GetProfessions()), J(GetProfessionInfo(1)),
+            GetNumTradeSkills(), GetTradeSkillNumReagents(1), J(GetTradeSkillReagentInfo(1, 1)), J(GetTradeSkillLine()))
+    end, ERA), "returned [2|Stormwind||6|9000|21000|12000|false|false|false|false|false|true|false|72|false|false|2|Mining|nil|nil|150|0|0|225|nil|0|0|0|0||1|nil|nil|nil|5|Mining|134400|150|225|0|0|186|0|0|0|1|1|Item 12208|134400|2|0|Cooking|0|0]")
+end)
+
+test("level 9 character: mail, guild, currencies, cooldowns and the cursor answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("UPDATE_PENDING_MAIL", "PLAYER_GUILD_UPDATE", "SPELL_UPDATE_COOLDOWN", "CURSOR_CHANGED")
+        ctx.character({ mail = { { sender = "Auctioneer", subject = "Auction won", money = 500, items = { 2589 } } },
+            guild = { name = "The Few", rank = "Officer", rankIndex = 2, ranks = { "Master", "Co", "Officer" }, members = { { name = "Ann", class = "MAGE", online = true, level = 60 }, { name = "Bo", class = "ROGUE" } },
+                bank = { tabs = { { name = "Tab1", slots = { [3] = { id = 2589, count = 20 } } } }, money = 9000 } },
+            currencies = { list = { { name = "Honor", header = true }, { id = 1901, name = "Honor Points", count = 40, max = 4000 } } },
+            cooldowns = { spells = { [133] = { start = 90, duration = 10 } }, items = { [6948] = { start = 100, duration = 30 } } }, cursor = { type = "item", id = 2589 } })
+        return J(HasNewMail(), J(GetInboxNumItems()), J(GetInboxHeaderInfo(1)), J(GetInboxItem(1, 1)), IsInGuild(), J(GetGuildInfo("player")), J(GetNumGuildMembers()), J(GetGuildRosterInfo(1)),
+            GuildControlGetNumRanks(), GetNumGuildBankTabs(), J(GetGuildBankItemInfo(1, 3)), GetGuildBankMoney(), GetCurrencyListSize(), J(GetCurrencyListInfo(2)),
+            J(GetSpellCooldown(133)), J(C_Container.GetItemCooldown(6948)), J(GetSpellCooldown(1)), C_Spell.GetSpellCooldown(133).duration, J(GetCursorInfo()), table.concat(got, ","))
+    end, ERA), "returned [true|1|1|nil|nil|Auctioneer|Auction won|500|0|30|1|false|false|true|true|false|Item 2589|2589|134400|1|1|true|true|The Few|Officer|2|2|1|1|Ann|Member|1|60|Mage||||true|0|MAGE|0|0|false|false|0|nil|3|1|134400|20|false|false|1|9000|2|Honor Points|false|false|false|false|40|134400|4000|90|10|1|1|100|30|1|0|0|1|1|10|item|2589||cffffffff|Hitem:2589:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Item 2589]|h|r|UPDATE_PENDING_MAIL,PLAYER_GUILD_UPDATE|player,SPELL_UPDATE_COOLDOWN,CURSOR_CHANGED]")
+end)
+
+test("level 9 character: the state stays across ctx.reload, ctx.character() reads it and reset clears it, and the state option sets it up", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ money = 77, target = { name = "Thug" } })
+        ctx.reload()
+        local after = J(GetMoney(), UnitName("target"))
+        local copyOf = ctx.character()
+        ctx.character({ reset = true })
+        return J(after, copyOf.money, GetMoney(), UnitExists("target"))
+    end, ERA), "returned [77|Thug|nil|77|0|false]")
+    T.eq(ok(9, function() return J(GetMoney(), UnitName("target"), IsInGroup()) end, ERA, { state = { money = 9, target = { name = "Boar" } } }), "returned [9|Boar|false]")
+end)
+
+test("level 9 character: Forever answers the same state through its own functions", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ bags = { [0] = { slots = { [1] = { id = 2589, count = 3 } } } }, auras = { player = { { name = "Fortitude", spellId = 21562 } } },
+            quests = { { id = 1, title = "A", objectives = {} } }, spellbook = { tabs = { { name = "General", spells = { 78 } } } }, group = { type = "party", members = { { name = "Anna" } } } })
+        local b = C_Container.GetContainerItemInfo(0, 1)
+        return J(b.stackCount, C_UnitAuras.GetAuraDataByIndex("player", 1).name, C_QuestLog.GetNumQuestLogEntries(), C_QuestLog.GetInfo(1).questID,
+            C_SpellBook.GetNumSpellBookSkillLines(), C_SpellBook.GetSpellBookItemInfo(1, 0).spellID, C_SpellBook.IsSpellKnown(78), IsInGroup(), UnitName("party1"))
+    end, FOREVER), "returned [3|Fortitude|1|1|1|78|true|true|Anna|nil]")
+end)
+
+test("level 9 character: loot, a trainer, inspect, movement, the platform and LearnTalent answer from the state", function()
+    T.eq(ok(9, function(ctx)
+        local got = watch("LOOT_OPENED", "CHARACTER_POINTS_CHANGED")
+        local idle = J(GetNumLootItems(), IsTradeskillTrainer(), IsFalling(), IsWindowsClient(), IsMacClient(), IsPlayerAtEffectiveMaxLevel())
+        ctx.character({ loot = { 2589, { id = 2592, count = 3, quality = 2 }, { money = 150 } }, merchant = { tradeskillTrainer = true },
+            player = { falling = true, platform = "mac", level = 60 }, talents = { tabs = { { name = "Arms", talents = { { name = "Deflection", rank = 0, maxRank = 2 } } } }, unspent = 1 } })
+        LearnTalent(1, 1); LearnTalent(1, 1)
+        NotifyInspect("target")
+        return idle .. "#" .. J(GetNumLootItems(), LootSlotHasItem(1), LootSlotHasItem(3), J(GetLootSlotInfo(2)), IsTradeskillTrainer(), IsFalling(), IsWindowsClient(), IsMacClient(),
+            IsPlayerAtEffectiveMaxLevel(), select(5, GetTalentInfo(1, 1)), GetUnspentTalentPoints(), ctx.character().inspecting, table.concat(got, ","))
+    end, ERA), "returned [0|false|false|true|false|true#3|true|false|134400|Item 2592|3|2|false|true|true|false|true|true|1|0|target|CHARACTER_POINTS_CHANGED|0,LOOT_OPENED|false,CHARACTER_POINTS_CHANGED|-1]")
+end)
+
+test("level 8 character: level 8 keeps its idle answers (a unit that is not there still answers the player's name, the lists answer nothing)", function()
+    T.eq(ok(8, function()
+        return J(UnitName("target"), select("#", GetInventoryItemLink("player", 1)), GetNumGroupMembers(), select("#", C_Container.GetContainerNumSlots(0)), GetMoney(), UnitHealth("target"))
+    end, ERA), "returned [Tester|0|0|0|nil|0]")
+end)
+
+-- === end of feat/l9-charstate ===
+
 finish()

@@ -667,6 +667,7 @@ local function defaultReturn(frames, method, rtype, nilable)
     end
     return nil
 end
+H.defaultReturn = defaultReturn
 local function typedMember(frames, k)
     local spec = frames.returns and frames.returns[k]
     if not spec then return nil end
@@ -688,6 +689,8 @@ function H.makeRegion(frames, parent, n, kind)
     if name then rawset(_G, name, r) end
     return r
 end
+-- Level 9 (feat/l9-widgetstate): setters keep their state and getters answer it (tests/fake_widgetstate.lua).
+H.state9 = assert(loadfile(here .. "/fake_widgetstate.lua"))({ H = H, W = W, ws = ws, runScript = runScript })
 local function member(frames, k)
     if frames.real and REAL[k] then return REAL[k] end
     if k == "SetScript" then return function(self, ev, fn) self.scripts[ev] = fn end end
@@ -714,9 +717,9 @@ local function member(frames, k)
     if k == "Show" then return function(self) setShown(self, true) end end
     if k == "Hide" then return function(self) setShown(self, false) end end
     if k == "IsShown" or k == "IsVisible" then return function(self) return self.shown end end
-    if k == "GetPoint" then return function() return "CENTER", nil, "CENTER", 0, 0 end end
-    if k == "GetStringHeight" then return function() return 40 end end
-    if k == "GetStringWidth" then return function() return 80 end end
+    if k == "GetPoint" and not frames.l9 then return function() return "CENTER", nil, "CENTER", 0, 0 end end
+    if k == "GetStringHeight" and not frames.l9 then return function() return 40 end end
+    if k == "GetStringWidth" and not frames.l9 then return function() return 80 end end
     if k == "GetText" then return function(self) return self.text or "" end end
     if k == "SetText" then return function(self, v) self.text = v end end
     if k == "SetShown" then return function(self, v) setShown(self, v) end end
@@ -727,6 +730,8 @@ local function member(frames, k)
     if frames.l9 and k == "CreateMaskTexture" then return function(self, n) return H.makeRegion(frames, self, n, "MaskTexture") end end
     if frames.l9 and k == "CreateLine" then return function(self, n) return H.makeRegion(frames, self, n, "Line") end end
     if k == "CreateAnimationGroup" then return function(self) if frames.l9 then return H.makeAnimGroup(frames, self) end return stubFrame(frames) end end
+    -- Level 9: a setter keeps its state and the getter of its slot answers it; an unset getter answers its default.
+    if frames.l9 then local m = H.state9.member(frames, k); if m then return m end end
     -- Level 8: a documented method answers its typed default (#367).
     local typed = frames.l8 and typedMember(frames, k)
     if typed then return typed end
@@ -1009,6 +1014,7 @@ local MEMBER_MODELED = { SetScript = true, HookScript = true, SetAttribute = tru
 local MEMBER_CONSTANT = { GetPoint = true, GetStringHeight = true, GetStringWidth = true, GetWidth = true, GetHeight = true, CreateAnimationGroup = true }
 function H.memberClass(frames, k)
     if REAL8[k] or TOOLTIP7[k] or (frames.l9 and TOOLTIP9[k]) or (frames.real and REAL[k]) or MEMBER_MODELED[k] then return "modeled" end
+    if frames.l9 and H.state9.modeled(frames, k) then return "modeled" end -- feat/l9-widgetstate
     if MEMBER_CONSTANT[k] or (frames.returns and frames.returns[k]) then return "defaulted" end
     return "stub"
 end
@@ -1825,6 +1831,7 @@ function H.stubClient(opts)
     end
     st.frames.fields9 = st.frames.l9 and surface and surface.frameFields9 or nil
     st.frames.returns = st.frames.l8 and surface and surface.widgetReturns or nil
+    st.frames.state9 = st.frames.l9 and surface and surface.widgetState or nil -- level 9: each widget method's state role and slot
     st.frames.templates8 = st.frames.l8 and surface and surface.templates8 or nil
     -- Level 9 (#391): a template carrying "since": 9 (tools/templates_from_source.lua) is answered at level 9 only.
     if st.frames.templates8 and not st.frames.l9 then
@@ -2337,6 +2344,7 @@ function H.clientSurface(client, root)
     if rf then
         local r = jns.Json.Decode(rf:read("*a")); rf:close()
         s.widgetReturns = r and r.clients and r.clients[client]
+        s.widgetState = r and r.state and r.state[client]
     end
     return s
 end
@@ -2895,6 +2903,8 @@ function H.makeAnimGroup(frames, parent)
     rawset(g, "IsPlaying", function() return state.playing end)
     rawset(g, "IsPaused", function() return state.paused end)
     rawset(g, "IsDone", function() return state.done end)
+    rawset(g, "Resume", function() if state.paused then state.playing, state.paused = true, false; fire("OnPlay") end end)
+    rawset(g, "Restart", function() state.playing, state.paused, state.done = true, false, false; fire("OnPlay") end)
     rawset(g, "IsPendingFinish", function() return false end)
     rawset(g, "SetLooping", function(_, v) state.looping = v end)
     rawset(g, "GetLooping", function() return state.looping end)
@@ -3206,7 +3216,9 @@ function H.level8(st, env)
     -- run records) and is sourced "<file> (nothing)", which the coverage report counts apart.
     env.onDefault = function(path, ...) local on = st.onDefault; if on then return on(path, ...) end end
     env.nothingNames = {}
-    for _, file in ipairs({ "fake_blizzard.lua", "fake_defaults.lua", "fake_encoding.lua" }) do
+    local files = { "fake_blizzard.lua", "fake_defaults.lua", "fake_encoding.lua" }
+    if env.level9 then files[#files + 1] = "fake_character.lua" end -- level 9: the character state model (answers FROM st.character)
+    for _, file in ipairs(files) do
         local chunk = loadfile(here .. "/" .. file)
         if chunk then
             env.loadfile, env.root, env.io = loadfile, here:match("^(.*)[/\\]tests$") or ".", io
@@ -3214,7 +3226,16 @@ function H.level8(st, env)
             local names = {}
             for path in pairs(defs) do names[#names + 1] = path end
             table.sort(names) -- a table before its members
-            for _, path in ipairs(names) do put(path, defs[path], (file == "fake_defaults.lua" and env.nothingNames[path] ~= nil and env.nothingNames[path] == defs[path]) and file .. " (nothing)" or file) end
+            for _, path in ipairs(names) do
+                put(path, defs[path], file == "fake_character.lua" and "character-state"
+                    or (file == "fake_defaults.lua" and env.behaviorNames and env.behaviorNames[path]) and "fake_defaults.lua (behavior)"
+                    or (file == "fake_defaults.lua" and env.harvestNames and env.harvestNames[path]) and "harvest"
+                    or (file == "fake_defaults.lua" and env.nothingNames[path] ~= nil and env.nothingNames[path] == defs[path]) and file .. " (nothing)" or file)
+                -- A function the harness itself defines (UnitName) and the character model wraps: the model answers, the harness answers for the player.
+                if file == "fake_character.lua" and env.characterForce and env.characterForce[path] and not st.generated[path] and type(rawget(_G, path)) == "function" then
+                    rawset(_G, path, defs[path]); installed[#installed + 1] = path; st.installedFrom[path] = "character-state"
+                end
+            end
         end
     end
     for name, fn in pairs(measured) do

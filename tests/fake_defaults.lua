@@ -62,6 +62,12 @@ return function(env)
     local mapID = p.mapID or 1453
     local zone = p.zone or "Stormwind City"
     local d = {}
+    -- Functions below that keep state or compute their answer (a CVar store, a sound handle counter, a formatter, the census's quality
+    -- colours, a string compare) rather than answer a chosen constant: the coverage report counts them modeled (feat/l9-charstate).
+    env.behaviorNames = {}
+    for _, name in ipairs({ "GetCVar", "GetCVarBool", "GetCVarDefault", "SetCVar", "C_CVar.GetCVar", "C_CVar.GetCVarBool", "C_CVar.GetCVarDefault",
+        "C_CVar.SetCVar", "PlaySound", "PlaySoundFile", "PlayMusic", "issecretvalue", "issecrettable", "canaccessvalue", "canaccesstable",
+        "GetMoneyString", "GetItemQualityColor", "C_Item.GetItemQualityColor", "strcmputf8i" }) do env.behaviorNames[name] = true end
     -- #373: the harvested map tree replaces the small built-in one; harvested spells give names and icons.
     local data = env.data or {}
     local MAPS = MAPS
@@ -70,6 +76,12 @@ return function(env)
         for id, m in pairs(data.maps) do MAPS[id] = { name = m.name, mapType = m.mapType, parentMapID = m.parent or 0, instance = m.instance, rect = m.rect } end
     end
     local spells = data.spells or {}
+    -- A harvested spell answers from the client's own spell data (a measurement): the coverage report counts these measured.
+    if next(spells) then
+        env.harvestNames = {}
+        for _, name in ipairs({ "GetSpellInfo", "GetSpellTexture", "C_Spell.GetSpellInfo", "C_Spell.GetSpellName", "C_Spell.GetSpellTexture",
+            "C_Spell.DoesSpellExist" }) do env.harvestNames[name] = true end
+    end
     local function isPlayer(u) return type(u) == "string" and u:lower() == "player" end
 
     -- The character (wiki: API UnitGUID, UnitLevel, UnitExists). Another unit is not there: no target, no group.
