@@ -694,6 +694,20 @@ H.state9 = assert(loadfile(here .. "/fake_widgetstate.lua"))({ H = H, W = W, ws 
 H.moveCursor = H.state9.moveCursor -- level 9: put the cursor over a frame, or at a point (tests/fake_widgetstate.lua)
 local function member(frames, k)
     if frames.real and REAL[k] then return REAL[k] end
+    -- Level 9 (feat/l9-v17-consumers): a method the measured widget readings (tests/fake_recorded.lua, st.measuredWidgets) answer; a method
+    -- a model above answers (REAL8, the tooltip tables) never gets here.
+    if frames.l9 and frames.measured9 and frames.measured9[k] then
+        local measured, answer, NO, rest = frames.measured9, frames.measured9[k], frames.noAnswer9, nil
+        return function(self, ...) -- the measured answer, or (it answers NO) the answer without it
+            local n, args = select("#", ...), { ... }
+            local function done(...)
+                if (...) ~= NO then return ... end
+                if not rest then frames.measured9 = nil; rest = member(frames, k); frames.measured9 = measured end
+                return rest(self, unpack(args, 1, n))
+            end
+            return done(answer(self, ...))
+        end
+    end
     if k == "SetScript" then return function(self, ev, fn) self.scripts[ev] = fn end end
     if k == "HookScript" then
         return function(self, ev, fn)
@@ -1083,6 +1097,7 @@ function stubFrame(frames, template, name, kind, parent, census)
         -- Level 9 (fix/l9-idle2): the intrinsic ItemButton makes its icon, Count and overlay regions (tests/fake_blizzard.lua), first.
         -- Level 9: every frame and region carries [0], its userdata handle in the game (OPie's Kindred asserts handler[0] on a frame).
         if frames.l9 and rawget(f, 0) == nil then rawset(f, 0, newproxy()) end
+        if frames.l9 and frames.created9 then frames.created9(made, parent, kind) end -- level 9 (feat/l9-v17-consumers): the measured widget state starts here
         if frames.l9 and kind == "ItemButton" and frames.templates8 and frames.templates8.ItemButton then H.applyTemplates(frames, made, "ItemButton")
         -- Level 9 with a UI source (#157): a frame of an intrinsic type the source declares (EventFrame, EventButton) takes its mixin and OnLoad.
         elseif frames.l9 and type(kind) == "string" and frames.templates8 and frames.templates8[kind] and frames.templates8[kind].intrinsic then H.applyTemplates(frames, made, kind) end
@@ -1993,6 +2008,7 @@ end
         -- Level 9 (feat/bar-capi): the client's event list answers C_EventUtils.IsEventValid when the run gave none (tools/events/<client>.json).
         st.installed = H.level8(st, { client = surface.client, st = st, state9 = H.state9, addons = opts.addons, events = opts.events or (st.level9 and H.eventList(surface.client) or nil), profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs),
+            recorded = st.level9 and H.recordedData(surface.client, opts.recordingsDirs) or nil,
             qualityColors = surface.qualityColors, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
             combatLog = function() return st.combatLog end })
         st.frames.fonts = surface.fonts -- the measured font of each named font object (#369)
@@ -3145,8 +3161,9 @@ function H.harvestData(client, dirs)
         local list = e.returns or e.info
         if type(list) ~= "table" then
             if type(e.instant) == "table" then return { instant = e.instant, name = e.name } end
-            -- a CTProbe v15 harvest row: the named fields only (name, quality, level, equipLoc, icon, classID, subClassID)
-            if type(e.name) == "string" then return { name = e.name, quality = e.quality, icon = e.icon, level = e.level, equipLoc = e.equipLoc, classID = e.classID, subClassID = e.subClassID } end
+            -- a named-field row: CTProbe v15 (name, quality, level, equipLoc, icon, classID, subClassID) and v17, which adds nReturns, nilReturns,
+            -- family, stats, spellName, spellID, usable, noMana, set and isKeystone; every field is kept (tests/fake_recorded.lua reads them)
+            if type(e.name) == "string" then local r = {}; for k, v in pairs(e) do r[k] = v end; return r end
             return nil
         end
         local info = { n = tonumber(e.n) or #list }
@@ -3232,6 +3249,60 @@ function H.eventList(client)
         end
     end
     return cache[client] or nil
+end
+
+-- Level 9 (feat/l9-v17-consumers): the static game data CTProbe v17 recorded beyond maps, spells and items (ct recordings writes
+-- <client>-atlases.json, -spellflags.json, -traits.json, -itemclasses.json and -widgets.json; the items file has "instant" rows, the spellflags file
+-- "schoolStrings"). The bundled files in tools/recordings, then each folder in dirs, a later entry replacing an earlier one. Returns
+-- { atlases = { [name] = {...} }, spellflags = { [id] = {...} }, schoolStrings = { [school] = text }, traits = { tabs, specs, entries, definitions },
+-- itemclasses = { [id] = { name, sub } }, instant = { [id] = { n, v } }, widgets = { section = ... } }, or nil when no file exists. Read once per process.
+function H.recordedData(client, dirs)
+    local jns = {}
+    local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
+    if not chunk then return nil end
+    chunk("CheckThat", jns)
+    local folders = { here .. "/../tools/recordings" }
+    for _, d in ipairs(dirs or {}) do folders[#folders + 1] = d end
+    local mergedKey = "recorded\0" .. client .. "\0" .. table.concat(folders, "\0")
+    if harvestCache[mergedKey] ~= nil then return harvestCache[mergedKey] or nil end
+    local out, any = { atlases = {}, spellflags = {}, schoolStrings = {}, traits = {}, itemclasses = {}, instant = {}, widgets = {} }, false
+    local function read(path)
+        local key = "recorded\0" .. path -- apart from the entries H.harvestData keeps under the bare path
+        if harvestCache[key] == nil then
+            harvestCache[key] = false
+            local f = io.open(path, "r")
+            if f then
+                local ok, data = pcall(jns.Json.Decode, f:read("*a"))
+                f:close()
+                if ok and type(data) == "table" then harvestCache[key] = data end
+            end
+        end
+        return harvestCache[key]
+    end
+    local function merge(into, from, numeric)
+        for k, v in pairs(type(from) == "table" and from or {}) do
+            local key = numeric and tonumber(k) or k
+            if key ~= nil then into[key] = v; any = true end
+        end
+    end
+    for _, d in ipairs(folders) do
+        local pre = d .. "/" .. client .. "-"
+        local a = read(pre .. "atlases.json"); if a then merge(out.atlases, a.atlases) end
+        local s = read(pre .. "spellflags.json")
+        if s then merge(out.spellflags, s.spellflags, true); merge(out.schoolStrings, s.schoolStrings, true) end
+        local t = read(pre .. "traits.json")
+        if t and type(t.traits) == "table" then
+            for _, part in ipairs({ "tabs", "specs", "entries", "definitions" }) do
+                out.traits[part] = out.traits[part] or {}
+                merge(out.traits[part], t.traits[part], true)
+            end
+        end
+        local c = read(pre .. "itemclasses.json"); if c then merge(out.itemclasses, c.itemclasses, true) end
+        local i = read(pre .. "items.json"); if i then merge(out.instant, i.instant, true) end
+        local w = read(pre .. "widgets.json"); if w and type(w.widgets) == "table" then merge(out.widgets, w.widgets) end
+    end
+    harvestCache[mergedKey] = any and out or false
+    return any and out or nil
 end
 
 -- Level 9 (#385): the documented return types of the client's functions (tools/clients/function-returns.json), read once.
@@ -3433,6 +3504,12 @@ function H.level8(st, env)
         local measured9 = H.measuredValues(env.client)
         local fn = measured9 and loadfile(here .. "/fake_measured.lua")
         if fn then for _, path in ipairs(fn()(st, measured9)) do installed[#installed + 1] = path end end
+    end
+    -- Level 9 (feat/l9-v17-consumers): the static data CTProbe v17 recorded (atlases, spell flags, traits, item classes, item fields, map groups,
+    -- widget readings) feeds the functions above (tests/fake_recorded.lua); a client with no recording keeps its answers.
+    if st.level9 and env.recorded or (st.level9 and type(env.data) == "table" and next(env.data)) then
+        local fn = loadfile(here .. "/fake_recorded.lua")
+        if fn then for _, path in ipairs(fn()(st, env.recorded or {}, { data = env.data, client = env.client })) do installed[#installed + 1] = path end end
     end
     return installed
 end

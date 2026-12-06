@@ -14,7 +14,7 @@ local st = H.stubClient({ client = surface, widgets = true, gameData = true, lev
     clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
 local from = st.installedFrom or {}
 local SOURCE_CLASS = { ["fake_defaults.lua"] = "defaulted", ["fake_blizzard.lua"] = "modeled", ["character-state"] = "modeled", harvest = "measured", ["fake_defaults.lua (behavior)"] = "modeled", ["fake_encoding.lua"] = "modeled", ["fake_typed.lua"] = "defaulted", ["fake_typed.lua (nothing)"] = "defaulted", ["blizzard-ui"] = "modeled",
-    census = "measured", ["item-database"] = "measured", ["events-list"] = "measured", ["capi-state"] = "modeled", ["census-data"] = "modeled", ["measured-values"] = "measured" }
+    census = "measured", ["item-database"] = "measured", ["events-list"] = "measured", ["capi-state"] = "modeled", ["census-data"] = "modeled", ["measured-values"] = "measured", ["fake_recorded.lua"] = "measured" }
 -- A source ending in "(nothing)" is a function the fake client answers with nothing on purpose; it counts as defaulted whatever its file.
 local function sourceClass(src)
     if type(src) == "string" and src:sub(-9) == "(nothing)" then return "defaulted" end

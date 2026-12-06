@@ -1776,6 +1776,7 @@ test("fix/l9-last: UnitNameUnmodified answers a non-nil realm cstring at level 9
 end)
 -- === end of fix/l9-last ===
 -- ==== feat/ctprobe-values: measured return values (tests/fake_measured.lua, tools/clients/measured-values.json) ====
+-- The fixture names typed defaults (IsIndoors, UnitNumPowerBarTimers, ...): a state model (character-state: IsMounted, UnitArmor) keeps its answer.
 local MV = "tests/fixtures/measured-values.json"
 local function withMeasured(path)
     local old = package.loaded["checkthat.measuredValuesFile"]
@@ -1785,20 +1786,20 @@ end
 
 test("feat/ctprobe-values level 9: a typed default or a chosen answer becomes the measured one; level 8 keeps its answer", function()
     withMeasured(MV)
-    local function f() return IsMounted(), GetNumShapeshiftForms(), GetShapeshiftForm(), IsFlying(), UnitAttackPower("player") end
+    local function f() return IsIndoors(), GetNumLanguages(), GetNumTitles(), IsOutdoors(), UnitCharacterPoints("player") end
     T.eq(ok(9, f), "returned [true, 3, 2, true, 10, 20, 30]")
     T.eq(ok(8, f), "returned [nil, nil, nil, nil]", "level 8 answers nothing for all but the first")
 end)
 
 test("feat/ctprobe-values level 9: the exact template answers, and a call after the template reads the nearest one", function()
     withMeasured(MV)
-    T.eq(ok(9, function() return UnitArmor("player") end), "returned [1234, xxxxx]", "a redacted string is x repeated")
-    T.eq(ok(9, function() return UnitArmor("party1") end), "returned [1234, xxxxx]", "party1 is no template: the nearest with returns answers")
-    T.eq(ok(9, function() return UnitArmor("target") end), "returned []", "a template that answered nothing answers nothing")
-    T.eq(ok(9, function() return IsMounted("player") end), "returned [true]", "one argument more than the template: still the nearest")
-    T.eq(ok(9, function() return GetUnitSpeed("player", 1) end), "returned [1]")
-    T.eq(ok(9, function() return GetUnitSpeed("target", 1) end), "returned [1]", "the arguments of the nearest template are like")
-    T.eq(ok(9, function() return UnitAttackPower("player", 1, 2, 3) end), "returned [0, 0, 0]", "three arguments too many: the answer from before")
+    T.eq(ok(9, function() return UnitNumPowerBarTimers("player") end), "returned [1234, xxxxx]", "a redacted string is x repeated")
+    T.eq(ok(9, function() return UnitNumPowerBarTimers("party1") end), "returned [1234, xxxxx]", "party1 is no template: the nearest with returns answers")
+    T.eq(ok(9, function() return UnitNumPowerBarTimers("target") end), "returned []", "a template that answered nothing answers nothing")
+    T.eq(ok(9, function() return IsIndoors("player") end), "returned [true]", "one argument more than the template: still the nearest")
+    T.eq(ok(9, function() return UnitHasPowerType("player", 1) end), "returned [1]")
+    T.eq(ok(9, function() return UnitHasPowerType("target", 1) end), "returned [1]", "the arguments of the nearest template are like")
+    T.eq(ok(9, function() return UnitCharacterPoints("player", 1, 2, 3) end), "returned [0]", "three arguments too many: the answer from before")
 end)
 
 test("feat/ctprobe-values level 9: a state model keeps its answer (bags, quests, the character, the clock)", function()
@@ -1812,19 +1813,21 @@ end)
 test("feat/ctprobe-values level 9: a table answer is a new table for each call, and the client picks its own entry", function()
     withMeasured(MV)
     T.eq(ok(9, function()
-        local a, b, c, d, e, f, g = C_Item.GetItemInfoInstant(6948)
+        -- an id the item database lacks: the measured answer fills its answer of nothing (a known id keeps the database's answer)
+        local a, b, c, d, e, f, g = C_Item.GetItemInfoInstant(424242)
         c[2].a[1] = 100
-        local _, _, c2 = C_Item.GetItemInfoInstant(6948)
+        local _, _, c2 = C_Item.GetItemInfoInstant(424242)
         return a, b, #c, c2[2].a[1], g.itemLevel, g.ENUM, d
-    end), "returned [6948, xxxx, 2, 1, 5, true, nil]")
-    T.eq(ok(9, function() return UnitArmor("player") end, FOREVER), "returned [4321]", "Forever has its own measurement")
+    end), "returned [424242, xxxx, 2, 1, 5, true, nil]")
+    T.eq(ok(9, function() return UnitNumPowerBarTimers("player") end, FOREVER), "returned [4321]", "Forever has its own measurement")
 end)
 
 test("feat/ctprobe-values level 9: a measured function is marked measured-values, a file without the client is ignored", function()
     withMeasured(MV)
+    T.finally(H.snapshot()) -- the client built by hand must not stay in the process: the tests after it run through the runner
     local st = H.stubClient({ client = assert(H.clientSurface("era", ".")), widgets = true, gameData = true, level8 = true, level9 = true })
-    T.eq(st.installedFrom["IsMounted"], "measured-values")
-    T.eq(st.installedFrom["UnitLevel"], "fake_defaults.lua")
+    T.eq(st.installedFrom["IsIndoors"], "measured-values")
+    T.eq(st.installedFrom["UnitLevel"], "character-state") -- a state model keeps its answer
     T.eq(H.measuredValues("camelot"), nil, "no such client")
     withMeasured("tests/fixtures/no-such-file.json")
     T.eq(H.measuredValues("era"), nil, "no file: nothing measured")
@@ -3755,5 +3758,208 @@ do
     end)
 end
 -- === end of feat/bar-defaults2 ===
+-- ==== feat/l9-v17-consumers: CTProbe v17 recordings (tests/fake_recorded.lua, tests/fake_measured.lua) ====
+-- The fixtures are small and invented (tests/fixtures/Level9Rec, tests/fixtures/measured-values-v17.json); the real recordings are not in the tests.
+local REC = { recordings = "tests/fixtures/Level9Rec" }
+local MV17 = "tests/fixtures/measured-values-v17.json"
+
+test("feat/l9-v17-consumers: a recorded atlas answers its size and coordinates; level 8 and an unrecorded atlas keep the 16 by 16 stub", function()
+    local function f()
+        local a = C_Texture.GetAtlasInfo("Fixture-Icon")
+        local other = C_Texture.GetAtlasInfo("Not-Recorded")
+        return a.width, a.height, a.rawSize.x, a.rightTexCoord, a.file, other and other.width
+    end
+    T.eq(ok(9, f, nil, REC), "returned [24, 32, 24, 0.5, 12345, 16]")
+    T.eq(ok(8, f, nil, REC), "returned [16, 16, 16, 1, 0, 16]")
+    T.eq(ok(9, function() return C_Texture.GetAtlasInfo("fixture-icon").height end, nil, REC), "returned [32]", "the name is not case sensitive")
+    T.eq(ok(9, f), "returned [16, 16, 16, 1, 0, 16]", "no recording: the answer before")
+end)
+
+test("feat/l9-v17-consumers: SetAtlas with useAtlasSize takes the recorded atlas size, and the markup helper reads it", function()
+    local function f()
+        local t = CreateFrame("Frame"):CreateTexture()
+        t:SetAtlas("Fixture-Icon")
+        local plain = t:GetWidth()
+        t:SetAtlas("Fixture-Icon", true)
+        return plain, t:GetWidth(), t:GetHeight(), t:GetAtlas()
+    end
+    T.eq(ok(9, f, nil, REC), "returned [0, 24, 32, Fixture-Icon]")
+    T.eq(ok(9, function() return CreateAtlasMarkupWithAtlasSize("Fixture-Icon", 1, 2, nil, nil, nil, 2) end, FOREVER, REC), "returned [|A:Fixture-Icon:64:48:1:2|a]")
+end)
+
+test("feat/l9-v17-consumers: spell flags and text come from the recording; an unrecorded spell keeps the old answer", function()
+    local function f()
+        return IsPassiveSpell(1001), IsHarmfulSpell(1002), IsHelpfulSpell(1001), SpellHasRange(1001), IsAutoRepeatSpell(1002), GetSpellSubtext(1001),
+            GetSpellDescription and GetSpellDescription(1001), (GetSpellBaseCooldown(1001)), select(2, GetSpellBaseCooldown(1001)), GetSpellPowerCost(1001)[1].cost,
+            (IsPassiveSpell(1003))
+    end
+    T.eq(ok(9, f, nil, REC), "returned [true, true, true, true, true, Rank 3, Fixture spell text, 6000, 1500, 25, nil]")
+    T.eq(ok(9, function() return IsPassiveSpell(1001, "spell") end, nil, REC) ~= "returned [true]", true, "a spell book slot is not a spell id")
+    T.eq(ok(9, function() return GetSchoolString(4), GetSchoolString(1) end, nil, REC), "returned [Fire, Physical]")
+    T.eq(ok(8, function() return IsPassiveSpell(1001) end, nil, REC), "returned []")
+end)
+
+test("feat/l9-v17-consumers: Era talents come from the recorded trees with no points until the character has some", function()
+    local function f()
+        local name, icon, spent, bg = GetTalentTabInfo(1)
+        local tn, ti, tier, col, rank, max, exc, avail = GetTalentInfo(1, 2)
+        local pt, pc = GetTalentPrereqs(1, 2)
+        return GetNumTalentTabs(), name, spent, bg, GetNumTalents(1), tn, tier, col, rank, max, exc, avail, pt, pc
+    end
+    T.eq(ok(9, f, nil, REC), "returned [2, Fixture Tree, 0, FixtureBackground, 2, Second, 2, 2, 0, 1, true, false, 1, 2]")
+    T.eq(ok(9, function() GetNumTalents(1); return (select(5, GetTalentInfo(2, 1))) end, nil, REC), "returned [0]")
+    T.ok(ok(8, function() return GetNumTalentTabs() end, nil, REC) ~= "returned [2]", "level 8 does not read the recording")
+end)
+
+test("feat/l9-v17-consumers: Forever traits come from the recorded specializations", function()
+    local function f()
+        local tree = C_ClassTalents.GetTraitTreeForSpec(9001)
+        local nodes = C_Traits.GetTreeNodes(tree)
+        local n = C_Traits.GetNodeInfo(1, nodes[1])
+        local e = C_Traits.GetEntryInfo(1, n.entryIDs[1])
+        local d = C_Traits.GetDefinitionInfo(e.definitionID)
+        local specID, name, _, icon, role = GetSpecializationInfoForClassID(7, 1)
+        return tree, #nodes, n.posX, n.currentRank, e.maxRanks, d.spellID, specID, name, role
+    end
+    T.eq(ok(9, f, FOREVER, REC), "returned [77, 1, 100, 0, 2, 1001, 9001, Fixture Spec, DAMAGER]")
+end)
+
+test("feat/l9-v17-consumers: item class names come from the recording", function()
+    local function f() return GetItemClassInfo(2), (GetItemSubClassInfo(2, 7)), select(2, GetItemSubClassInfo(4, 1)), select(2, GetItemSubClassInfo(2, 7)), GetItemClassInfo(0) end
+    local r9 = ok(9, f, nil, REC)
+    T.ok(r9:find("^returned %[Fixture Weapon, Fixture Sword, true, false, "), r9)
+    T.ok(ok(8, f, nil, REC):find("Fixture", 1, true) == nil)
+end)
+
+test("feat/l9-v17-consumers: item fields feed GetItemInfo and the item functions; the arity and nil positions are the recorded ones", function()
+    local function f()
+        local r = { GetItemInfo(5001) }
+        local n = select("#", GetItemInfo(5001))
+        return n, r[1], r[3], r[4], r[6], r[7], r[9], r[10], r[12], r[13], r[16], (r[2] or ""):find("Fixture Blade", 1, true) ~= nil
+    end
+    T.eq(ok(9, f, nil, REC), "returned [17, Fixture Blade, 3, 20, Fixture Weapon, Fixture Sword, INVTYPE_WEAPON, 135349, 2, 7, nil, true]")
+    T.eq(ok(9, function() return GetItemFamily(5001), GetItemSpell(5001) end, nil, REC), "returned [0, Fixture Strike, 1001]")
+    T.eq(ok(9, function() return IsUsableItem(5001), GetItemSetInfo(5001), GetItemStats("item:5001").ITEM_MOD_STRENGTH_SHORT end, nil, REC), "returned [true, 99, 4]")
+    T.eq(ok(9, function() return GetItemInfoInstant(5002) end, nil, REC), "returned [5002, Fixture Weapon, Fixture Sword, INVTYPE_WEAPON, 135350, 2, 7]")
+    T.eq(ok(9, function() return GetItemInfoInstant(5001) end, nil, REC), "returned [5001, Fixture Weapon, Fixture Sword, INVTYPE_WEAPON, 135349, 2, 7]")
+    T.eq(ok(9, function() return GetItemInfo(5999) end, nil, REC), "returned []", "an item the recording lacks answers as before")
+    T.eq(ok(8, function() return GetItemInfo(5001) end, nil, REC), "returned []", "level 8 answers nothing for it")
+end)
+
+test("feat/l9-v17-consumers: map groups and the area id come from the recorded maps", function()
+    local function f()
+        local list = C_Map.GetMapGroupMembersInfo(12)
+        return C_Map.GetMapGroupID(100), C_Map.GetMapGroupID(102), #list, list[1].mapID, list[2].mapID, list[2].relativeHeightIndex, C_Map.GetMapInfo(100).areaID
+    end
+    T.eq(ok(9, f, nil, REC), "returned [12, nil, 2, 101, 100, 2, 4321]", "a map the recording gives no group has none (the map model, tests/fake_capi_state.lua)")
+    T.eq(ok(8, function() return C_Map.GetMapGroupID(100), C_Map.GetMapInfo(100) and C_Map.GetMapInfo(100).areaID end, nil, REC), "returned [nil, nil]")
+end)
+
+test("feat/l9-v17-consumers: new frames answer the measured defaults, and a setter changes them", function()
+    local function f()
+        local fr, b = CreateFrame("Frame"), CreateFrame("Button")
+        local before = { fr:IsMouseEnabled(), b:IsMouseEnabled(), fr:IsMovable(), fr:IsUserPlaced() }
+        fr:EnableMouse(true); fr:SetMovable(true)
+        return before[1], before[2], before[3], before[4], fr:IsMouseEnabled(), fr:IsMovable(), fr:IsForbidden(), fr.HasSecretValues and fr:HasSecretValues()
+    end
+    T.eq(ok(9, f, nil, REC), "returned [false, true, false, false, true, true, false, false]")
+    T.eq(ok(9, function() return CreateFrame("Button"):IsMouseEnabled() end), "returned [true]", "no recording: the widget state model's default, which agrees with the recording")
+end)
+
+test("feat/l9-v17-consumers: frame level and strata follow the measured rules", function()
+    local function f()
+        local plain = CreateFrame("Frame")
+        local parent = CreateFrame("Frame")
+        parent:SetFrameStrata("DIALOG"); parent:SetFrameLevel(7)
+        local child = CreateFrame("Frame", nil, parent)
+        local a, b = child:GetFrameLevel(), child:GetFrameStrata()
+        parent:SetFrameStrata("TOOLTIP"); parent:SetFrameLevel(20)
+        child:SetFrameLevel(3)
+        return plain:GetFrameLevel(), plain:GetFrameStrata(), a, b, child:GetFrameStrata(), child:GetFrameLevel(), UIParent:GetFrameLevel()
+    end
+    T.eq(ok(9, f, nil, REC), "returned [1, MEDIUM, 8, DIALOG, TOOLTIP, 3, 0]")
+end)
+
+test("feat/l9-v17-consumers: a button has no normal texture until one is set; a slider has a thumb at once", function()
+    local function f()
+        local b, s = CreateFrame("Button"), CreateFrame("Slider")
+        local none = b:GetNormalTexture()
+        b:SetNormalTexture("Interface\\Fixture\\Normal")
+        local got = b:GetNormalTexture()
+        return none, got and got:GetObjectType(), got and got:GetTexture(), s:GetThumbTexture() and s:GetThumbTexture():GetObjectType()
+    end
+    T.eq(ok(9, f, nil, REC), "returned [nil, Texture, Interface\\Fixture\\Normal, Texture]")
+end)
+
+test("feat/l9-v17-consumers: font string metrics scale from the measured sizes and wrap at a width", function()
+    local function f()
+        local fs = CreateFrame("Frame"):CreateFontString()
+        fs:SetFont("Fonts\\FRIZQT__.TTF", 20, "")
+        fs:SetText("abcd")
+        local w20, h20 = fs:GetStringWidth(), fs:GetStringHeight()
+        fs:SetFont("Fonts\\FRIZQT__.TTF", 10, "")
+        local w10 = fs:GetStringWidth()
+        fs:SetText("abcdefgh")
+        local w8 = fs:GetStringWidth()
+        fs:SetText("The quick brown fox jumps over the lazy dog and keeps running")
+        fs:SetWidth(60)
+        local wrapLines, trunc = fs:GetNumLines(), fs:IsTruncated()
+        fs:SetWordWrap(false)
+        return w20, h20, w10, w8, wrapLines, trunc, fs:GetNumLines(), fs:IsTruncated()
+    end
+    T.eq(ok(9, f, nil, REC), "returned [40, 20, 20, 40, 6, false, 1, true]")
+end)
+
+test("feat/l9-v17-consumers: the mouse is over the world, and a PlayerModel keeps what was set", function()
+    T.eq(ok(9, function() WorldFrame = WorldFrame or CreateFrame("Frame"); local list = GetMouseFoci(); return #list, list[1] == WorldFrame end, nil, REC), "returned [1, true]")
+    local function f()
+        local m = CreateFrame("PlayerModel")
+        local a = m:GetDisplayInfo()
+        m:SetDisplayInfo(77)
+        local b = m:GetDisplayInfo()
+        m:SetModel(123)
+        local c = m:GetModelFileID()
+        m:SetModel("path.m2")
+        local d = m:GetModelFileID()
+        m:ClearModel()
+        return a, b, c, d, m:GetModelFileID()
+    end
+    T.eq(ok(9, f, nil, REC), "returned [nil, 77, 123, 166, nil]")
+end)
+
+test("feat/l9-v17-consumers: SimpleHTML content height follows the recorded paragraphs", function()
+    local function f()
+        local h = CreateFrame("SimpleHTML")
+        h:SetWidth(200)
+        h:SetText("<html><body><p>a</p><p>b</p></body></html>")
+        local two = h:GetContentHeight()
+        h:SetText("<html><body><p>a</p></body></html>")
+        local one = h:GetContentHeight()
+        h:SetWidth(0)
+        return one, two, h:GetContentHeight()
+    end
+    T.eq(ok(9, f, nil, REC), "returned [14, 28, 15]")
+end)
+
+test("feat/l9-v17-consumers: new measured values answer by exact template, the formatter, the daily reset and the minimap zoom", function()
+    withMeasured(MV17)
+    T.eq(ok(9, function() return C_Map.GetAreaInfo(4321), C_Map.GetAreaInfo(4322) end), "returned [Fixture Area, nil]", "another area is not the nearest one: the area model answers it (nothing)")
+    T.eq(ok(9, function() return C_ChatInfo.GetChannelShortcutForChannelID(1), C_ChatInfo.GetChannelShortcutForChannelID(2) end), "returned [G, ]", "another channel is not the nearest one")
+    T.eq(ok(9, function() local id, name, _, icon, role = GetSpecializationInfoForClassID(7, 1); return id, name, icon, role, GetSpecializationInfoForClassID(8, 1) end),
+        "returned [9001, Fixture Spec, 135000, DAMAGER]")
+    T.eq(ok(9, function() local f = CreateFromMixins(SecondsFormatterMixin); f:Init(0, 2); return f:Format(93), f:Format(93, 2), f:Format(5, 2) end),
+        "returned [1m 33s, 1m 33s, 5 Secs]")
+    -- 3600 s left at server time 1000000: the reset is at 1003600; a day apart from there
+    T.eq(ok(9, function()
+        local now = 1000600
+        _G.GetServerTime = function() return now end
+        local a = C_DateAndTime.GetSecondsUntilDailyReset()
+        now = 1003700
+        return a, C_DateAndTime.GetSecondsUntilDailyReset()
+    end), "returned [3000, 86300]", "the next reset is a day on")
+    T.eq(ok(9, function() return C_GameRules.IsGameRuleActive(10), C_GameRules.IsGameRuleActive(213) end, FOREVER), "returned [true, false]")
+    T.eq(ok(9, function() return C_Minimap.GetViewRadius() end, FOREVER), "returned [300]", "zoom 0")
+end)
+-- === end of feat/l9-v17-consumers ===
 
 finish()

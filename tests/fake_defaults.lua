@@ -85,7 +85,7 @@ return function(env)
     local MAPS = MAPS
     if data.maps and next(data.maps) then
         MAPS = {}
-        for id, m in pairs(data.maps) do MAPS[id] = { name = m.name, mapType = m.mapType, parentMapID = m.parent or 0, instance = m.instance, rect = m.rect } end
+        for id, m in pairs(data.maps) do MAPS[id] = { name = m.name, mapType = m.mapType, parentMapID = m.parent or 0, instance = m.instance, rect = m.rect, areaID = env.level9 and m.areaID or nil } end
     end
     local spells = data.spells or {}
     -- A harvested spell answers from the client's own spell data (a measurement): the coverage report counts these measured.
@@ -165,7 +165,8 @@ return function(env)
     d["C_Map.GetMapInfo"] = function(id)
         local m = MAPS[id]
         if not m then return nil end
-        return { mapID = id, name = m.name, mapType = m.mapType, parentMapID = m.parentMapID, flags = 0 }
+        -- Level 9 (feat/l9-v17-consumers): a client whose map info carries an areaID (the harvest records it only then) answers it.
+        return { mapID = id, name = m.name, mapType = m.mapType, parentMapID = m.parentMapID, flags = 0, areaID = m.areaID }
     end
     d["C_Map.GetMapChildrenInfo"] = function(id, mapType, allDescendants)
         local out = {}

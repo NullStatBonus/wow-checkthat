@@ -1,0 +1,47 @@
+{
+ "format": 1,
+ "client": "era",
+ "build": [
+  "1.15.9",
+  "1",
+  "",
+  "11509"
+ ],
+ "schoolStrings": {
+  "1": "Physical",
+  "4": "Fire"
+ },
+ "spellflags": {
+  "1001": {
+   "passive": true,
+   "harmful": false,
+   "helpful": true,
+   "hasRange": true,
+   "autoRepeat": false,
+   "important": true,
+   "usable": true,
+   "noMana": false,
+   "subtext": "Rank 3",
+   "description": "Fixture spell text",
+   "baseCooldown": 6000,
+   "baseGcd": 1500,
+   "maxStacks": 3,
+   "powerCost": [
+    {
+     "type": 0,
+     "cost": 25,
+     "minCost": 25,
+     "costPercent": 0,
+     "costPerSec": 0
+    }
+   ]
+  },
+  "1002": {
+   "passive": false,
+   "harmful": true,
+   "helpful": false,
+   "hasRange": false,
+   "autoRepeat": true
+  }
+ }
+}

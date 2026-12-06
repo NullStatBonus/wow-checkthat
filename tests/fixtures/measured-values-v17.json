@@ -1,0 +1,91 @@
+{
+ "format": 1,
+ "clients": {
+  "era": {
+   "build": "1.15.9.70576",
+   "functions": {
+    "C_Map.GetAreaInfo": {
+     "4321": {
+      "n": 1,
+      "v": {
+       "1": "Fixture Area"
+      }
+     }
+    },
+    "C_ChatInfo.GetChannelShortcutForChannelID": {
+     "1": {
+      "n": 1,
+      "v": {
+       "1": "G"
+      }
+     }
+    },
+    "C_DateAndTime.GetSecondsUntilDailyReset": {
+     "": {
+      "n": 2,
+      "v": {
+       "1": 3600,
+       "2": 1000000
+      }
+     }
+    },
+    "GetSpecializationInfoForClassID": {
+     "7,1": {
+      "n": 5,
+      "v": {
+       "1": 9001,
+       "2": "Fixture Spec",
+       "3": {
+        "redacted": true,
+        "len": 3
+       },
+       "4": 135000,
+       "5": "DAMAGER"
+      }
+     }
+    },
+    "SecondsFormatterMixin.Format": {
+     "93,2": {
+      "n": 1,
+      "v": {
+       "1": "1m 33s"
+      }
+     },
+     "93,2,2": {
+      "n": 1,
+      "v": {
+       "1": "1.5m"
+      }
+     }
+    }
+   }
+  },
+  "forever": {
+   "build": "1.60.1.70576",
+   "functions": {
+    "C_GameRules.IsGameRuleActive": {
+     "10": {
+      "n": 1,
+      "v": {
+       "1": true
+      }
+     }
+    },
+    "C_Minimap.GetViewRadius": {
+     "0": {
+      "n": 1,
+      "v": {
+       "1": 300
+      }
+     },
+     "2": {
+      "n": 1,
+      "v": {
+       "1": 150
+      }
+     }
+    }
+   }
+  }
+ }
+}

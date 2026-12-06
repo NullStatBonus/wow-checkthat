@@ -4,7 +4,7 @@
   "era": {
    "build": "1.15.9.70576",
    "functions": {
-    "UnitArmor": {
+    "UnitNumPowerBarTimers": {
      "player": {
       "n": 2,
       "v": {
@@ -20,7 +20,7 @@
       "v": {}
      }
     },
-    "IsMounted": {
+    "IsIndoors": {
      "": {
       "n": 1,
       "v": {
@@ -28,7 +28,7 @@
       }
      }
     },
-    "GetNumShapeshiftForms": {
+    "GetNumLanguages": {
      "": {
       "n": 1,
       "v": {
@@ -36,7 +36,7 @@
       }
      }
     },
-    "GetShapeshiftForm": {
+    "GetNumTitles": {
      "": {
       "n": 1,
       "v": {
@@ -70,10 +70,10 @@
      }
     },
     "C_Item.GetItemInfoInstant": {
-     "6948": {
+     "424242": {
       "n": 7,
       "v": {
-       "1": 6948,
+       "1": 424242,
        "2": {
         "redacted": true,
         "len": 4
@@ -94,7 +94,7 @@
       }
      }
     },
-    "IsFlying": {
+    "IsOutdoors": {
      "": {
       "n": 1,
       "v": {
@@ -110,7 +110,7 @@
       }
      }
     },
-    "GetUnitSpeed": {
+    "UnitHasPowerType": {
      "player": {
       "n": 4,
       "v": {
@@ -127,7 +127,7 @@
       }
      }
     },
-    "UnitAttackPower": {
+    "UnitCharacterPoints": {
      "player": {
       "n": 3,
       "v": {
@@ -142,7 +142,7 @@
   "forever": {
    "build": "1.60.1.1",
    "functions": {
-    "UnitArmor": {
+    "UnitNumPowerBarTimers": {
      "player": {
       "n": 1,
       "v": {
