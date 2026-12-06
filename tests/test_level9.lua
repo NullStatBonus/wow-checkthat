@@ -1855,6 +1855,8 @@ test("level 9: fake_defaults answers of nothing and of an empty list are in the 
 end)
 
 test("level 9: H.level8 sources a fake_defaults nothing answer as '(nothing)' and a real answer plainly", function()
+    local restore = H.snapshot() -- a client built here strips dofile and the like from _G: put them back
+    T.finally(restore)
     local st = H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
         clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
     T.eq(st.installedFrom["C_TooltipInfo.GetUnit"], "fake_defaults.lua (nothing)")
@@ -1957,6 +1959,19 @@ test("review-core level 9: a load-on-demand addon loaded by a hook or by a handl
         return r1[1], S["L9HostLodA chunk"], S["L9HostLodA event"], S["L9HostLodB chunk"], S["L9HostLodB event"], L9_HOST_FFI_AFTER, type(io), type(require)
     end, FX .. "L9HostLoader/L9HostLoader_Vanilla.toc")
     T.eq(seen, "returned [true, nil/nil/nil, nil/nil/nil, nil/nil/nil, nil/nil/nil, addon's own, table, function]")
+end)
+-- A client built outside Runner.run (and not restored) strips dofile and loadfile from _G: the next run still starts, and its hidden globals come back
+test("review-core: a run starts after a fake client removed dofile and loadfile, and leaves the hidden globals as it found them", function()
+    local restore = H.snapshot()
+    T.finally(restore)
+    H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
+        clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
+    T.eq(rawget(_G, "dofile"), nil, "the setup removed dofile")
+    local before = { io = rawget(_G, "io"), os = rawget(_G, "os"), require = rawget(_G, "require") }
+    local _, s = at(9, function() return type(io), type(dofile) end)
+    T.eq(s.detail, "returned [table, nil]") -- a hook is test code: it has the host's io; the client has no dofile
+    -- the hidden names are the host's again after the run
+    for _, n in ipairs({ "io", "os", "require" }) do T.ok(rawget(_G, n) == before[n], n .. " is back") end
 end)
 -- === end of review-core fixes ===
 -- === feat/l9-uisource (#157): Blizzard's own UI Lua from a local source, for names the census only stubs ===
