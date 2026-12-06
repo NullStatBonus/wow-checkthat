@@ -195,7 +195,7 @@ CT_UI_SOURCE_FOREVER=/path/to/forever-ui-source
 ```
 
 - **Nothing is shipped.** CheckThat does not include or copy the source. Without the variables the fake client answers as before, and `make test` ignores them.
-- **What runs.** Only the utility addons (`Blizzard_SharedXMLBase`, `Blizzard_FrameXMLBase`, `Blizzard_FrameXMLUtil`, `Blizzard_Colors` and a few more). No panel is built. A file that makes a frame while it loads, or fails on something the fake client lacks, is skipped, and its names keep the older answer.
+- **What runs.** The utility addons (`Blizzard_SharedXMLBase`, `Blizzard_SharedXML`, `Blizzard_FrameXMLBase`, `Blizzard_FrameXMLUtil`, `Blizzard_Colors` and a few more) run in a sandbox that reads through to the fake client. No panel is built. A frame a file makes while it loads is the fake client's own. A file that fails on something the fake client lacks is skipped, and its names keep the older answer. The widget files (scroll, input icons, help tips, tooltips) are read but never installed, until the fake client has the XML templates they need.
 - **What it replaces.** A name the census lists whose answer is still a stub, or a hand-written port, takes Blizzard's definition. A table keeps its identity and takes the real members the census names. `ct coverage` and `tools/coverage.py` count them as modeled ("Blizzard UI Lua").
 - **Check it.** `ct doctor` lists each variable it finds. `python3 tools/coverage.py` reads the same variables (and `.ct.env`) and shows the change in the report.
 
