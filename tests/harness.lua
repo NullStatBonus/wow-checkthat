@@ -1974,7 +1974,8 @@ end
     if surface then H.applySurface(st, surface) end
     local claimedByAddons = opts.addons and H.addons(opts.addons) or {}
     if st.level8 and surface then -- offline level 8: default answers and Blizzard's Lua helpers (#370, #371)
-        st.installed = H.level8(st, { client = surface.client, st = st, addons = opts.addons, events = opts.events, profile = opts.profile,
+        -- Level 9 (feat/bar-capi): the client's event list answers C_EventUtils.IsEventValid when the run gave none (tools/events/<client>.json).
+        st.installed = H.level8(st, { client = surface.client, st = st, addons = opts.addons, events = opts.events or (st.level9 and H.eventList(surface.client) or nil), profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs),
             qualityColors = surface.qualityColors, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
             combatLog = function() return st.combatLog end })
@@ -3068,8 +3069,59 @@ function H.harvestData(client, dirs)
     for _, d in ipairs(dirs or {}) do folders[#folders + 1] = d end
     local mergedKey = client .. "\0" .. table.concat(folders, "\0")
     if harvestCache[mergedKey] ~= nil then return harvestCache[mergedKey] or nil end
-    local out, any = { maps = {}, spells = {} }, false
+    local out, any = { maps = {}, spells = {}, items = {} }, false
+    -- Level 9 (feat/bar-capi): item records. The calls the bundled recordings hold (C_Item.GetItemInfo, GetItemInfo, ...Instant) first, then
+    -- each folder's <client>-items.json ({ items = { [id] = { returns = {...}, n =, nils = {...} } or { instant = {...} } } }), a later one replacing.
+    local function itemRecord(e)
+        local list = e.returns or e.info
+        if type(list) ~= "table" then
+            if type(e.instant) == "table" then return { instant = e.instant } end
+            return nil
+        end
+        local info = { n = tonumber(e.n) or #list }
+        for i = 1, info.n do info[i] = list[i] end
+        for _, i in ipairs(e.nils or {}) do info[i] = nil end -- the recording keeps a placeholder where the game answered nil
+        return { info = info, name = info[1], link = info[2], quality = info[3], icon = info[10] }
+    end
+    for _, d in ipairs({ folders[1] }) do
+        local path = d .. "/" .. client .. ".json"
+        local entries = harvestCache[path]
+        if entries == nil then
+            entries = false
+            local f = io.open(path, "r")
+            if f then
+                local data = jns.Json.Decode(f:read("*a")); f:close()
+                entries = {}
+                for _, call in pairs(type(data) == "table" and data.calls or {}) do
+                    local api = type(call) == "table" and call.api
+                    local id = type(call.args) == "table" and tonumber(call.args[1])
+                    if id and (api == "C_Item.GetItemInfo" or api == "GetItemInfo") then entries[id] = itemRecord(call) end
+                end
+            end
+            harvestCache[path] = entries
+        end
+        for id, v in pairs(entries or {}) do if v then out.items[id] = v; any = true end end
+    end
     for _, d in ipairs(folders) do
+        do
+            local path = d .. "/" .. client .. "-items.json"
+            local entries = harvestCache[path]
+            if entries == nil then
+                entries = false
+                local f = io.open(path, "r")
+                if f then
+                    local data = jns.Json.Decode(f:read("*a")); f:close()
+                    entries = {}
+                    for k, v in pairs(type(data) == "table" and data.items or {}) do
+                        local id = tonumber(k)
+                        local rec = id and type(v) == "table" and itemRecord(v)
+                        if rec then entries[id] = rec end
+                    end
+                end
+                harvestCache[path] = entries
+            end
+            for id, v in pairs(entries or {}) do out.items[id] = v; any = true end
+        end
         for _, kind in ipairs({ "maps", "spells" }) do
             local path = d .. "/" .. client .. "-" .. kind .. ".json"
             local entries = harvestCache[path]
@@ -3091,6 +3143,24 @@ function H.harvestData(client, dirs)
     end
     harvestCache[mergedKey] = any and out or false -- shared by every load of this process: the answers only read it
     return any and out or nil
+end
+
+-- Level 9 (feat/bar-capi): the client's event names (tools/events/<client>.json, "events"), read once. nil when there is no file.
+function H.eventList(client)
+    local cache = package.loaded["checkthat.eventList"]
+    if not cache then cache = {}; package.loaded["checkthat.eventList"] = cache end
+    if cache[client] == nil then
+        cache[client] = false
+        local jns = {}
+        local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
+        local f = chunk and io.open(here .. "/../tools/events/" .. client .. ".json", "r")
+        if f then
+            chunk("CheckThat", jns)
+            local data = jns.Json.Decode(f:read("*a")); f:close()
+            if type(data) == "table" and type(data.events) == "table" then cache[client] = data.events end
+        end
+    end
+    return cache[client] or nil
 end
 
 -- Level 9 (#385): the documented return types of the client's functions (tools/clients/function-returns.json), read once.
@@ -3218,6 +3288,7 @@ function H.level8(st, env)
     end
     local files = { "fake_blizzard.lua", "fake_defaults.lua", "fake_encoding.lua" }
     if env.level9 then files[#files + 1] = "fake_character.lua" end -- level 9: the character state model (answers FROM st.character)
+    if env.level9 then files[#files + 1] = "fake_capi.lua" end -- level 9: the item database, event list, game rules, registries (feat/bar-capi)
     for _, file in ipairs(files) do
         local chunk = loadfile(here .. "/" .. file)
         if chunk then
@@ -3227,7 +3298,8 @@ function H.level8(st, env)
             for path in pairs(defs) do names[#names + 1] = path end
             table.sort(names) -- a table before its members
             for _, path in ipairs(names) do
-                put(path, defs[path], file == "fake_character.lua" and "character-state"
+                put(path, defs[path], file == "fake_capi.lua" and env.capiSources and env.capiSources[path]
+                    or file == "fake_character.lua" and "character-state"
                     or (file == "fake_defaults.lua" and env.behaviorNames and env.behaviorNames[path]) and "fake_defaults.lua (behavior)"
                     or (file == "fake_defaults.lua" and env.harvestNames and env.harvestNames[path]) and "harvest"
                     or (file == "fake_defaults.lua" and env.nothingNames[path] ~= nil and env.nothingNames[path] == defs[path]) and file .. " (nothing)" or file)
