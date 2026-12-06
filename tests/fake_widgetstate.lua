@@ -450,5 +450,31 @@ end
 function M.modeled(frames, k)
     return X[k] ~= nil or OTHER[k] == true or (frames.state9 ~= nil and frames.state9[k] ~= nil)
 end
+-- Mouse focus (wiki: API GetMouseFoci; Frame EnableMouse): the visible, mouse-enabled frame whose rectangle holds the point (x, y in
+-- UI units), the topmost first: a higher strata wins, then a higher level, then the frame made later. Rectangles come from the
+-- anchors (rectOf); a frame with no rectangle takes no focus. Unmeasured: the real client also skips regions and mouse-disabled parents.
+local STRATA = { WORLD = 1, BACKGROUND = 2, LOW = 3, MEDIUM = 4, HIGH = 5, DIALOG = 6, FULLSCREEN = 7, FULLSCREEN_DIALOG = 8, TOOLTIP = 9 }
+function M.framesAt(list, x, y)
+    local hits = {}
+    for i, f in ipairs(list or {}) do
+        if type(f) == "table" and f ~= rawget(_G, "UIParent") then
+            local ok, on = pcall(function() return f:IsMouseEnabled() and f:IsVisible() end)
+            local r = ok and on and rectOf(f)
+            if r and x >= r.l and x <= r.l + r.w and y >= r.b and y <= r.b + r.h then
+                hits[#hits + 1] = { f = f, strata = STRATA[strataOf(f)] or 4, level = levelOf(f), order = i }
+            end
+        end
+    end
+    table.sort(hits, function(a, b)
+        if a.strata ~= b.strata then return a.strata > b.strata end
+        if a.level ~= b.level then return a.level > b.level end
+        return a.order > b.order
+    end)
+    local out = {}
+    for _, h in ipairs(hits) do out[#out + 1] = h.f end
+    return out
+end
+-- The edit box that holds the keyboard (wiki: API GetCurrentKeyBoardFocus), or nil.
+function M.keyboardFocus() return focused end
 M.X = X
 return M

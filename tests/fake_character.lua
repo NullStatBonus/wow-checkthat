@@ -26,7 +26,7 @@ local UNIT_AREAS = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHA
     targettarget = "UNIT_TARGET" }
 local AREAS = { "player", "equipment", "bags", "auras", "quests", "spellbook", "talents", "actionbars", "group", "target", "focus", "mouseover",
     "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "currencies", "cooldowns", "cursor",
-    "instance", "stats", "rest", "known", "active", "merchant", "loot" }
+    "instance", "stats", "rest", "known", "active", "merchant", "loot", "screen", "location", "input", "markers" }
 
 local function copy(v, seen)
     if type(v) ~= "table" then return v end
@@ -811,7 +811,7 @@ return function(env)
     local function curById(id) for _, c in ipairs(curList()) do if c.id == id then return c end end end
     def("C_CurrencyInfo.GetCurrencyInfo", function(before, id)
         local c = curById(id); if c then return curInfo(c) end
-        return before and before(id)
+        if before then return before(id) end
     end)
     d["C_CurrencyInfo.GetCurrencyListSize"] = function() return #curList() end
     d.GetCurrencyListSize = d["C_CurrencyInfo.GetCurrencyListSize"]
@@ -832,7 +832,7 @@ return function(env)
         if c.type == "money" then return "money", c.amount or 0 end
         return c.type, c.id
     end
-    d.GetCursorPosition = function() local c = S.cursor; local pos = c and c.position or S.pointer; if pos then return pos[1], pos[2] end; return 960, 540 end
+    d.GetCursorPosition = function() local c = S.cursor; local pos = c and c.position or (S.input and S.input.pointer) or S.pointer; if pos then return pos[1], pos[2] end; return 960, 540 end
 
     -- ===== loot window, trainer, inspect, platform, movement =====
     local function lootSlots() return S.loot or {} end
@@ -864,6 +864,250 @@ return function(env)
         end
     end
 
+    -- ===== screen, location, input, markers (feat/bar-defaults) =====
+    -- The screen is the machine's display: the census's GxWindowedResolution CVar ("1920x1080"), or the area's width and height; "auto"
+    -- (what the census measured) leaves the fake client's own 1920x1080. The UI scale is the uiScale CVar when useUiScale is 1, else
+    -- the automatic scale 768 / height (wiki: UI scaling; Blizzard_APIDocumentationGenerated ScreenDocumentation GetDefaultScale), so
+    -- GetScreenHeight is 768 / scale (wiki: API GetScreenHeight: the height at UIParent scale) and the width keeps the aspect ratio.
+    local function cvarValue(name)
+        local f = rawget(_G, "GetCVar")
+        if type(f) ~= "function" then return nil end
+        local ok, v = pcall(f, name)
+        if ok then return v end
+    end
+    local function physical()
+        local s = S.screen or {}
+        if s.width and s.height then return s.width, s.height end
+        for _, name in ipairs({ "gxWindowedResolution", "gxFullscreenResolution" }) do
+            local w, h = tostring(cvarValue(name)):match("^(%d+)x(%d+)$")
+            if w then return tonumber(w), tonumber(h) end
+        end
+        return 1920, 1080
+    end
+    local function uiScale()
+        local s = S.screen or {}
+        if s.uiScale then return s.uiScale end
+        local use, scale = cvarValue("useUiScale"), tonumber(cvarValue("uiScale"))
+        if use == "1" and scale and scale > 0 then return scale end
+        local _, h = physical()
+        return 768 / h
+    end
+    d.GetPhysicalScreenSize = function() return physical() end
+    d.GetScreenHeight = function() return 768 / uiScale() end
+    d.GetScreenWidth = function() local w, h = physical(); return 768 / uiScale() * w / h end
+    def("GetFramerate", function(before) local s = S.screen; if s and s.framerate then return s.framerate end; if before then return before() end end)
+
+    -- The character's place: where the map says it is. A map id names the zone through the map tree (C_Map.GetMapInfo), so the zone
+    -- texts follow it unless the state gives them. x and y are the position on that map (0 to 1, y down); the world position comes
+    -- from the map's rectangle (C_Map.GetWorldPosFromMapPos) and goes back to any other map of the same instance.
+    local function loc() return S.location or {} end
+    local function vec(x, y)
+        local mk = rawget(_G, "CreateVector2D")
+        if type(mk) == "function" then return mk(x, y) end
+        return { x = x, y = y, GetXY = function(self) return self.x, self.y end }
+    end
+    local function xyOf(v) if type(v.GetXY) == "function" then return v:GetXY() end; return v.x, v.y end
+    local function cmap() local m = rawget(_G, "C_Map"); return type(m) == "table" and m or nil end
+    local function mapName(id) local m = cmap(); local info = m and m.GetMapInfo and m.GetMapInfo(id); return info and info.name end
+    local function zoneText(before)
+        local l = loc()
+        if l.zone then return l.zone end
+        local n = l.mapID and mapName(l.mapID)
+        if n then return n end
+        if before then return before() end
+    end
+    def("GetZoneText", function(before) return zoneText(before) end)
+    def("GetRealZoneText", function(before) return zoneText(before) end)
+    def("GetSubZoneText", function(before) local l = loc(); if l.subzone ~= nil then return l.subzone end; if before then return before() end end)
+    def("GetMinimapZoneText", function(before)
+        local l = loc()
+        if l.minimapZone then return l.minimapZone end
+        if l.subzone and l.subzone ~= "" then return l.subzone end
+        return zoneText(before)
+    end)
+    def("C_Map.GetBestMapForUnit", function(before, u)
+        if lower(u) == "player" and loc().mapID then return loc().mapID end
+        if before then return before(u) end
+    end)
+    local function worldPos() -- instance, x, y of the character, or nil without a located map
+        local l, m = loc(), cmap()
+        if not (l.mapID and m and m.GetWorldPosFromMapPos) then return nil end
+        local inst, v = m.GetWorldPosFromMapPos(l.mapID, vec(l.x or 0.5, l.y or 0.5))
+        if not v then return nil end
+        local x, y = xyOf(v)
+        return inst, x, y
+    end
+    def("UnitPosition", function(before, u)
+        if lower(u) == "player" then
+            local inst, x, y = worldPos()
+            if inst ~= nil then return x, y, 0, inst end
+        end
+        if before then return before(u) end
+    end)
+    def("C_Map.GetPlayerMapPosition", function(before, map, u)
+        local l, m = loc(), cmap()
+        if lower(u) ~= "player" or not l.mapID then if before then return before(map, u) end end
+        if map == l.mapID then return vec(l.x or 0.5, l.y or 0.5) end
+        local inst, wx, wy = worldPos()
+        if inst == nil or not m.GetWorldPosFromMapPos then return nil end
+        -- the map's size is the distance between its top left (0, 0) and its bottom right (1, 1) corner in the world
+        local oinst, o = m.GetWorldPosFromMapPos(map, vec(0, 0))
+        local _, far = m.GetWorldPosFromMapPos(map, vec(1, 1))
+        if oinst ~= inst or not o or not far then return nil end
+        local ox, oy = xyOf(o)
+        local fx, fy = xyOf(far)
+        local w, h = oy - fy, ox - fx
+        if w == 0 or h == 0 then return nil end
+        local px, py = (oy - wy) / w, (ox - wx) / h
+        if px < 0 or px > 1 or py < 0 or py > 1 then return nil end
+        return vec(px, py)
+    end)
+    def("GetPlayerFacing", function(before) local f = loc().facing; if f ~= nil then return f end; if before then return before() end end)
+    def("UnitOnTaxi", function(before, u)
+        if lower(u) == "player" then return loc().taxi and true or false end
+        if before then return before(u) end
+    end)
+
+    -- Experience (wiki: API UnitXP, UnitXPMax): the player's xp and xpMax; the level costs level * 1000 points without xpMax.
+    def("UnitXP", function(before, u) if lower(u) == "player" and S.player.xp then return S.player.xp end; if before then return before(u) end end)
+    def("UnitXPMax", function(before, u)
+        if lower(u) == "player" then
+            if S.player.xpMax then return S.player.xpMax end
+            if S.player.level then return S.player.level * 1000 end
+        end
+        if before then return before(u) end
+    end)
+    def("GetMaxPlayerLevel", function(before) return S.player.maxLevel or (before and before()) end)
+    -- The season (wiki: API C_Seasons.GetActiveSeason, Enum.SeasonID): the player's season, a number or a name of the census's enum.
+    def("C_Seasons.GetActiveSeason", function(before)
+        local s = S.player.season
+        if type(s) == "string" then
+            local e = rawget(_G, "Enum")
+            s = type(e) == "table" and type(e.SeasonID) == "table" and e.SeasonID[s] or nil
+        end
+        if s ~= nil then return s end
+        if before then return before() end
+    end)
+    -- Shapeshift forms (wiki: API GetShapeshiftForm, GetNumShapeshiftForms): the player's form (0 for none) and form count.
+    def("GetShapeshiftForm", function(before) if S.player.form ~= nil then return S.player.form end; if before then return before() end end)
+    def("GetNumShapeshiftForms", function(before) if S.player.forms ~= nil then return S.player.forms end; if before then return before() end end)
+    -- Attributes and defense (wiki: API UnitStat, UnitDefense): the stats area's attributes ([statID] = value) and defense.
+    def("UnitStat", function(before, u, id)
+        local a = S.stats and S.stats.attributes
+        local v = lower(u) == "player" and a and a[tonumber(id)]
+        if v then return v, v, 0, 0 end
+        if before then return before(u, id) end
+    end)
+    def("UnitDefense", function(before, u)
+        local v = lower(u) == "player" and S.stats and S.stats.defense
+        if v then return v[1] or v, v[2] or 0 end
+        if before then return before(u) end
+    end)
+    onUnit("UnitGetIncomingHeals", function(r) return r.incomingHeal or 0 end)
+    -- Range (wiki: API C_Spell.IsSpellInRange, C_Item.IsItemInRange): a unit's inRange flag; without one the range is unknown (nil).
+    local function inRange(before, _, unit, ...)
+        local r = unitRec(unit or "target")
+        if r and r.inRange ~= nil then return r.inRange and true or false end
+        if before then return before(_, unit, ...) end
+    end
+    def("C_Spell.IsSpellInRange", inRange)
+    def("C_Item.IsItemInRange", inRange)
+    -- Charges (wiki: API C_Spell.GetSpellCharges): cooldowns.spells[id].charges = { current =, max =, start =, duration = }.
+    def("C_Spell.GetSpellCharges", function(before, s)
+        local k = spellKey(s)
+        local c = k ~= nil and S.cooldowns.spells and S.cooldowns.spells[k] and S.cooldowns.spells[k].charges
+        if c then return { currentCharges = c.current or 0, maxCharges = c.max or 1, cooldownStartTime = c.start or 0, cooldownDuration = c.duration or 0, chargeModRate = 1 } end
+        if before then return before(s) end
+    end)
+    -- Item data by id (wiki: API C_Item.GetItemIconByID, GetItemNameByID, GetItemQualityByID): an item the character wears or holds
+    -- is known with the name, icon and quality its record has; so is an item of the harvest.
+    local function knownItem(id)
+        if type(id) ~= "number" then return nil end
+        for _, it in pairs(S.equipment) do if it.id == id then return it end end
+        for _, b in pairs(S.bags) do for _, it in pairs(b.slots or {}) do if it.id == id then return it end end end
+        if items[id] then return itemOf(id) end
+    end
+    def("C_Item.GetItemIconByID", function(before, id) local it = knownItem(id); if it then return it.texture end; if before then return before(id) end end)
+    def("C_Item.GetItemIcon", function(before, id)
+        if type(id) == "string" then id = tonumber(id:match("item:(%d+)")) or tonumber(id) end
+        local it = knownItem(id)
+        if it then return it.texture end
+        if before then return before(id) end
+    end)
+    def("C_Item.GetItemNameByID", function(before, id) local it = knownItem(id); if it then return it.name end; if before then return before(id) end end)
+    def("C_Item.GetItemQualityByID", function(before, id) local it = knownItem(id); if it then return it.quality end; if before then return before(id) end end)
+    -- The completed quests fill the table a caller passes (wiki: API GetQuestsCompleted).
+    d.GetQuestsCompleted = function(t)
+        t = type(t) == "table" and t or {}
+        for id in pairs(S.quests.completed or {}) do t[id] = true end
+        return t
+    end
+
+    -- Raid target markers (wiki: API GetRaidTargetIndex, SetRaidTarget): a unit token to a symbol 1 to 8; a symbol sits on one unit.
+    d.GetRaidTargetIndex = function(u)
+        for token, index in pairs(S.markers or {}) do if same(token, u) then return index end end
+        return nil
+    end
+    d.SetRaidTarget = function(u, index)
+        if not unitRec(u) then return end
+        index = tonumber(index) or 0
+        S.markers = S.markers or {}
+        for token, i in pairs(S.markers) do if same(token, u) or i == index then S.markers[token] = nil end end
+        if index > 0 then S.markers[lower(u)] = index end
+        if st.fireEvent then st.fireEvent("RAID_TARGET_UPDATE") end
+    end
+
+    -- Mouse, keyboard focus and modified clicks (wiki: API IsMouseButtonDown, GetMouseFoci, GetCurrentKeyBoardFocus, IsModifiedClick,
+    -- GetModifiedClick, SetModifiedClick, IsMetaKeyDown). input.buttons lists the buttons held; the mouse focus is the topmost frame
+    -- under the cursor (input.pointer, in pixels) from the widget model; the keyboard focus is the edit box that holds it. A modified
+    -- click action names a modifier key (ALT, CTRL, SHIFT or NONE) and is down when that key is (st.mods, ctx.modifier). The default
+    -- assignments are unmeasured, chosen from the wiki's list of actions.
+    local BUTTONS = { "LeftButton", "RightButton", "MiddleButton", "Button4", "Button5" }
+    local function buttonName(b) if type(b) == "number" then return BUTTONS[b] end; return b end
+    def("IsMouseButtonDown", function(before, b)
+        local held = (S.input or {}).buttons
+        if held == nil then if before then return before(b) end; return false end
+        if b == nil then return next(held) ~= nil end
+        return held[buttonName(b)] == true
+    end)
+    local function pointer() local i = S.input; return i and i.pointer end
+    def("GetMouseFoci", function(before)
+        local p, w9 = pointer(), env.state9
+        if p and w9 and w9.framesAt then
+            local pw, ph = physical()
+            local hits = w9.framesAt(st.frames, p[1] * (768 / uiScale() * pw / ph) / pw, p[2] * (768 / uiScale()) / ph)
+            if hits[1] then return { hits[1] } end
+        end
+        if before then return before() end
+        return {}
+    end)
+    def("GetCurrentKeyBoardFocus", function(before)
+        local w9 = env.state9
+        if w9 and w9.keyboardFocus then return w9.keyboardFocus() end
+        if before then return before() end
+    end)
+    local MODIFIED = { AUTOLOOTTOGGLE = "SHIFT", CHATLINK = "SHIFT", COMPAREITEMS = "SHIFT", DRESSUP = "CTRL", FOCUSCAST = "NONE",
+        OPENALLBAGS = "SHIFT", PICKUPACTION = "SHIFT", QUESTWATCHTOGGLE = "SHIFT", SELFCAST = "ALT", SHOWITEMFLYOUT = "SHIFT",
+        SOCKETITEM = "CTRL", SPLITSTACK = "SHIFT", STICKYCAMERA = "CTRL", TOKENWATCHTOGGLE = "SHIFT", MOUSEOVERCAST = "NONE" }
+    d.GetModifiedClick = function(action) return MODIFIED[type(action) == "string" and action:upper() or ""] or "NONE" end
+    d.SetModifiedClick = function(action, key)
+        if type(action) == "string" and type(key) == "string" then MODIFIED[action:upper()] = key:upper() end
+    end
+    local function keyDown(name)
+        local m = st.mods or {}
+        if name == "SHIFT" then return m.shift == true elseif name == "CTRL" then return m.ctrl == true
+        elseif name == "ALT" then return m.alt == true elseif name == "META" then return m.meta == true end
+        return false
+    end
+    d.IsModifiedClick = function(action)
+        if action == nil then return keyDown("SHIFT") or keyDown("CTRL") or keyDown("ALT") or keyDown("META") end
+        local key = d.GetModifiedClick(action)
+        if key == "NONE" then return false end
+        for part in key:gmatch("[^-]+") do if not keyDown(part) then return false end end
+        return true
+    end
+    d.IsMetaKeyDown = function() return keyDown("META") end
+
     -- ===== functions with no state to read =====
     -- fastrandom(low, high) -> a whole number in the range, or a fraction in [0, 1) with no arguments (Blizzard's fastrandom, a Lua random).
     d.fastrandom = function(a, b)
@@ -883,7 +1127,14 @@ return function(env)
     S = idle()
     local function need(cond, text) if not cond then error(text, 0) end end
     local build = {}
-    function build.player(v) need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }"); return copy(v) end
+    function build.player(v)
+        need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
+        local e = rawget(_G, "Enum")
+        if type(v.season) == "string" and type(e) == "table" and type(e.SeasonID) == "table" then
+            need(e.SeasonID[v.season] ~= nil, "player.season " .. v.season .. " is not in Enum.SeasonID")
+        end
+        return copy(v)
+    end
     function build.equipment(v)
         need(type(v) == "table", "equipment is a table of slot number to item")
         local out = {}
@@ -973,6 +1224,46 @@ return function(env)
         return g
     end
     local function buildUnit(v) need(type(v) == "table", "a unit is { name =, level =, health =, hostile = true }"); return unitOf(v, "the unit") end
+    function build.screen(v)
+        need(type(v) == "table", "screen is { width =, height =, uiScale =, framerate = } (the display in pixels)")
+        for _, k in ipairs({ "width", "height", "uiScale", "framerate" }) do
+            need(v[k] == nil or (type(v[k]) == "number" and v[k] > 0), "screen." .. k .. " is a positive number")
+        end
+        need((v.width == nil) == (v.height == nil), "screen needs width and height together")
+        return copy(v)
+    end
+    function build.location(v)
+        need(type(v) == "table", "location is { mapID =, zone =, subzone =, minimapZone =, x =, y =, facing =, taxi = }")
+        for _, k in ipairs({ "mapID", "x", "y", "facing" }) do need(v[k] == nil or type(v[k]) == "number", "location." .. k .. " is a number") end
+        for _, k in ipairs({ "zone", "subzone", "minimapZone" }) do need(v[k] == nil or type(v[k]) == "string", "location." .. k .. " is text") end
+        return copy(v)
+    end
+    function build.input(v)
+        need(type(v) == "table", "input is { buttons = { \"LeftButton\" }, pointer = { x, y } } (pointer in pixels from the lower left)")
+        local out = { buttons = {} }
+        if v.buttons ~= nil then
+            need(type(v.buttons) == "table", "input.buttons is a list of button names")
+            for k, b in pairs(v.buttons) do
+                local name = type(k) == "number" and b or k
+                need(type(name) == "string" and name ~= "", "input.buttons holds button names such as \"LeftButton\"")
+                out.buttons[name] = true
+            end
+        end
+        if v.pointer ~= nil then
+            need(type(v.pointer) == "table" and type(v.pointer[1]) == "number" and type(v.pointer[2]) == "number", "input.pointer is { x, y } in pixels")
+            out.pointer = { v.pointer[1], v.pointer[2] }
+        end
+        return out
+    end
+    function build.markers(v)
+        need(type(v) == "table", "markers is a table of unit token to a symbol 1 to 8, such as { target = 8 }")
+        local out = {}
+        for token, index in pairs(v) do
+            need(type(token) == "string" and type(index) == "number" and index >= 1 and index <= 8, "markers: " .. tostring(token) .. " needs a symbol 1 to 8")
+            out[token:lower()] = index
+        end
+        return out
+    end
     function build.money(v) need(type(v) == "number" and v >= 0, "money is a number of copper"); return v end
     function build.reputation(v) need(type(v) == "table", "reputation is { factions = { { name =, standingID =, min =, max =, value = } }, watched = index }"); return copy(v) end
     function build.skills(v) need(type(v) == "table", "skills is a list of { name =, rank =, max =, header = true }"); return copy(v) end
@@ -1044,6 +1335,12 @@ return function(env)
         for unit in pairs(seen) do order[#order + 1] = unit end
         table.sort(order)
         for _, unit in ipairs(order) do ev("UNIT_AURA", unit) end
+    end
+    function fires.screen() ev("DISPLAY_SIZE_CHANGED"); ev("UI_SCALE_CHANGED") end
+    function fires.markers() ev("RAID_TARGET_UPDATE") end
+    function fires.location(v, old)
+        if v.mapID ~= old.mapID or v.zone ~= old.zone then ev("ZONE_CHANGED_NEW_AREA") end
+        if v.subzone ~= old.subzone then ev("ZONE_CHANGED") end
     end
     function fires.quests() ev("QUEST_LOG_UPDATE"); ev("UNIT_QUEST_LOG_CHANGED", "player") end
     function fires.spellbook() ev("SPELLS_CHANGED") end

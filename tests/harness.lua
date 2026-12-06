@@ -1975,7 +1975,7 @@ end
     local claimedByAddons = opts.addons and H.addons(opts.addons) or {}
     if st.level8 and surface then -- offline level 8: default answers and Blizzard's Lua helpers (#370, #371)
         -- Level 9 (feat/bar-capi): the client's event list answers C_EventUtils.IsEventValid when the run gave none (tools/events/<client>.json).
-        st.installed = H.level8(st, { client = surface.client, st = st, addons = opts.addons, events = opts.events or (st.level9 and H.eventList(surface.client) or nil), profile = opts.profile,
+        st.installed = H.level8(st, { client = surface.client, st = st, state9 = H.state9, addons = opts.addons, events = opts.events or (st.level9 and H.eventList(surface.client) or nil), profile = opts.profile,
             cvars = surface.cvars, addonsRoot = opts.addonsRoot, data = H.harvestData(surface.client, opts.recordingsDirs),
             qualityColors = surface.qualityColors, level9 = st.level9, uiSource = st.level9 and type(opts.uiSource) == "string" and opts.uiSource or nil, claimed = claimedByAddons, loadOnDemand = opts.loadOnDemand,
             combatLog = function() return st.combatLog end })
@@ -3276,16 +3276,16 @@ function H.level8(st, env)
         for k, v in pairs(rec.v or {}) do local i = tonumber(k); if i then vals[i] = v end end
         measured[name] = function() return unpack(vals, 1, n) end
     end
-    -- Level 9: a call the fake defaults answer with nothing on purpose reaches the answered-nothing report (st.onDefault, set while a
-    -- run records) and is sourced "<file> (nothing)", which the coverage report counts apart.
-    env.onDefault = function(path, ...) local on = st.onDefault; if on then return on(path, ...) end end
-    env.nothingNames = {}
     -- Level 9 (#157): Blizzard's own Lua for the names still census stubs, from a local source (tests/fake_uisource.lua). Before the hand
     -- ports below: they skip what it installed, so the real definition wins and the hand port stays where there is no source.
     if st.level9 and env.uiSource then
         local chunk = loadfile(here .. "/fake_uisource.lua")
         if chunk then for _, path in ipairs(chunk().load(st, env.uiSource, env.client)) do installed[#installed + 1] = path end end
     end
+    -- Level 9: a call the fake defaults answer with nothing on purpose reaches the answered-nothing report (st.onDefault, set while a
+    -- run records) and is sourced "<file> (nothing)", which the coverage report counts apart.
+    env.onDefault = function(path, ...) local on = st.onDefault; if on then return on(path, ...) end end
+    env.nothingNames = {}
     local files = { "fake_blizzard.lua", "fake_defaults.lua", "fake_encoding.lua" }
     if env.level9 then files[#files + 1] = "fake_character.lua" end -- level 9: the character state model (answers FROM st.character)
     if env.level9 then files[#files + 1] = "fake_capi.lua" end -- level 9: the item database, event list, game rules, registries (feat/bar-capi)

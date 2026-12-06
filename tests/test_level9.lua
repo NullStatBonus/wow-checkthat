@@ -1864,7 +1864,7 @@ test("level 9: H.level8 sources a fake_defaults nothing answer as '(nothing)' an
         clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
     T.eq(st.installedFrom["C_TooltipInfo.GetUnit"], "fake_defaults.lua (nothing)")
     T.eq(st.installedFrom["C_NamePlate.GetNamePlates"], "fake_defaults.lua (nothing)")
-    T.eq(st.installedFrom["GetPlayerFacing"], "fake_defaults.lua")
+    T.eq(st.installedFrom["GetNumDisplayChannels"], "fake_defaults.lua")
     restore()
 end)
 
@@ -1993,8 +1993,8 @@ test("feat/l9-uisource: the TOC reader takes a client's game types, drops [Famil
     local U = dofile("tests/fake_uisource.lua")
     local toc = io.open(UIS .. "/Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"):read("*a")
     local era, forever = U.tocFiles(toc, U.GAME_TYPES.era), U.tocFiles(toc, U.GAME_TYPES.forever)
-    T.same(era, { "Util.lua", "Frames.lua", "Alias.lua", "Broken.lua", "Retry.lua", "Helper.lua", "Classic.lua" })
-    T.same(forever, { "Util.lua", "Frames.lua", "Alias.lua", "Broken.lua", "Retry.lua", "Helper.lua", "Mainline.lua" })
+    T.same(era, { "Util.lua", "Frames.lua", "Engine.lua", "Alias.lua", "Broken.lua", "Retry.lua", "Helper.lua", "Classic.lua" })
+    T.same(forever, { "Util.lua", "Frames.lua", "Engine.lua", "Alias.lua", "Broken.lua", "Retry.lua", "Helper.lua", "Mainline.lua" })
 end)
 
 test("feat/l9-uisource: the index names the file that defines each top-level function, mixin and utility table", function()
@@ -2002,7 +2002,7 @@ test("feat/l9-uisource: the index names the file that defines each top-level fun
     local index = U.index(UIS .. "/Interface/AddOns", "era")
     T.same(index.byName.Square, { "Blizzard_SharedXMLBase/Util.lua" })
     T.same(index.byName.AuraUtil, { "Blizzard_SharedXMLBase/Util.lua" }) -- AuraUtil = {} and AuraUtil.member
-    T.same(index.byName.ApproximatelyEqual, { "Blizzard_SharedXML/Widget.lua" })
+    T.same(index.byName.ApproximatelyEqual, { "Blizzard_SharedXML/Scroll/Widget.lua" })
     T.eq(index.byName.Sign[1], "Blizzard_SharedXMLBase/Classic.lua")
     T.eq(index.byName.RoundToSignificantDigits, nil, "a forever-only file is not in the era index")
 end)
@@ -2029,22 +2029,23 @@ test("feat/l9-uisource: a stub and a hand port give way to the real definition; 
     T.eq(st.generated.Square, nil, "no longer a stub")
     T.ok(AuraUtil ~= nil and AuraUtil.ForEachAura() == "fixture-aura", "the census table's member")
     T.eq(st.installedFrom["AuraUtil.ForEachAura"], "blizzard-ui")
-    T.eq(AuraUtil.NotInTheCensus, nil, "a member the census lacks stays out")
+    T.eq(AuraUtil.NotInTheCensus(), "fixture-extra", "a member the census lacks is added: a mixin gathers its methods from the mixins it builds on")
     T.ok(st.installedFrom["AuraUtil.FindAura"] ~= "blizzard-ui", "a member that aliases a stub is no definition: the hand port stays")
     T.eq(FixtureOnlyName, nil, "a name the census lacks stays out")
     T.eq(st.generated["AuraUtil.ForEachAura"], nil)
 end)
 
-test("feat/l9-uisource: only utility addons install; a frame-making, failing or aliasing file installs nothing; a later helper is found", function()
+test("feat/l9-uisource: widget files stay out; a frame-making, failing or aliasing file installs nothing; a later helper is found", function()
     local st = uisClient("era", UIS)
-    T.eq(ApproximatelyEqual(), nil, "Blizzard_SharedXML is read, not installed")
-    T.eq(NegateIf(), nil, "CreateFrame while loading")
+    T.eq(ApproximatelyEqual(), nil, "a widget file (Scroll) is read, never installed")
+    T.eq(ClampMod(), "fixture-sharedxml", "another Blizzard_SharedXML file installs")
+    T.eq(NegateIf(), "fixture-frame-file", "a file that makes a frame while loading is read: the frame is the fake client's own")
     T.eq(CalculateDistance(), nil, "an error undoes the file's definitions")
     T.eq(select(1, ClampDegrees()), nil, "an alias of a stub is no definition")
     T.eq(st.installedFrom.ClampDegrees, nil)
     T.eq(CalculateDistanceSq(), "fixture-retry", "Retry.lua ran again after Helper.lua")
     local skipped = st.uiSource.skipped
-    T.ok(skipped["Blizzard_SharedXMLBase/Frames.lua"]:find("CreateFrame", 1, true), "the report says why")
+    T.eq(skipped["Blizzard_SharedXMLBase/Frames.lua"], nil)
     T.ok(skipped["Blizzard_SharedXMLBase/Broken.lua"]:find("fixture failure", 1, true))
     T.eq(skipped["Blizzard_SharedXMLBase/Retry.lua"], nil)
 end)
@@ -2072,6 +2073,8 @@ test("feat/l9-uisource: the source is level 9 only", function()
 end)
 
 test("feat/l9-uisource: the runner uses opts.uiSource, false turns it off, and the environment is the default", function()
+    local restore = H.snapshot()
+    T.finally(restore)
     local function run(opts)
         opts.hooks = { t = function() return Square() end }
         local r = Runner.run({ toc = ERA, level = 9, steps = { { hook = "t" } } }, opts)
@@ -2084,6 +2087,17 @@ test("feat/l9-uisource: the runner uses opts.uiSource, false turns it off, and t
     T.eq(H.uiSourceDir("era", false), nil)
     T.eq(H.uiSourceDir("era", "x"), "x")
     if not (os.getenv("CT_UI_SOURCE_ERA") or os.getenv("CT_UI_SOURCE_FOREVER")) then T.eq(H.uiSourceDir("era"), nil, "unset: no source") end
+end)
+test("feat/l9-uisource: load-time engine answers: CreateSecureDelegate, an inert answer, a number for a missing Enum member", function()
+    local st = uisClient("era", UIS)
+    local wrapped, early, member, later = CalculateAngleBetween()
+    T.eq(wrapped, "wrapped")
+    T.eq(early, "table", "a census stub answered an inert value while the file loaded")
+    T.eq(member, "number")
+    T.eq(later, 0, "at run time GetHaste answers as the fake client does (its typed default), not inert")
+    T.eq(CreateSecureDelegate, nil, "the engine function is for the sandbox, not the fake client")
+    T.eq(AuraUtil.fixtureState.count, 1, "an object's state reaches the census table")
+    T.eq(st.installedFrom.CalculateAngleBetween, "blizzard-ui")
 end)
 -- === end of feat/l9-uisource ===
 -- === feat/l9-widgetstate: a setter keeps its state and the getter of its slot answers it (tests/fake_widgetstate.lua) ===
@@ -2680,5 +2694,191 @@ test("bar-capi: spell links and identifiers come from the harvested spells", fun
 end)
 
 -- === end of feat/bar-capi ===
+-- === feat/bar-defaults: the fake_defaults answers the coverage report counted defaulted now come from state or data ===
+-- The screen from the CVars and the screen area, the character's place from the map tree, the mouse and keyboard from the widget model, raid
+-- markers, the season and the addon list's enable state. The idle answers stay what level 8 and the idle level 9 character answered.
+do
+    local function J(...) local o = {}; for i = 1, select("#", ...) do o[i] = tostring((select(i, ...))) end; return table.concat(o, "|") end
+    local function watch(...)
+        local got = {}
+        local f = CreateFrame("Frame")
+        for _, ev in ipairs({ ... }) do f:RegisterEvent(ev) end
+        f:SetScript("OnEvent", function(_, ev, ...) got[#got + 1] = J(ev, ...) end)
+        return got
+    end
+
+    test("level 9 bar: the idle character keeps its old answers for the screen, the place, the mouse and the season", function()
+        T.eq(ok(9, function()
+            return J(GetScreenWidth(), GetScreenHeight(), GetPhysicalScreenSize(), GetZoneText(), GetRealZoneText(), GetSubZoneText(), GetMinimapZoneText(),
+                C_Map.GetBestMapForUnit("player"), UnitOnTaxi("player"), GetPlayerFacing(), UnitXP("player"), UnitXPMax("player"),
+                IsMouseButtonDown("LeftButton"), #GetMouseFoci(), GetShapeshiftForm(), C_Seasons.GetActiveSeason(), GetFramerate(), IsModifiedClick("CHATLINK"),
+                IsMetaKeyDown(), tostring(GetCurrentKeyBoardFocus()), tostring(GetRaidTargetIndex("player")), GetMaxPlayerLevel())
+        end, ERA), "returned [1920|1080|1920|Stormwind City|Stormwind City||Stormwind City|1453|false|0|0|60000|false|0|0|0|60|false|false|nil|nil|60]")
+    end)
+
+    test("level 9 bar: the screen follows the resolution CVar and the screen area, and the UI scale divides 768 into the height", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED")
+            SetCVar("gxWindowedResolution", "1280x720")
+            local a = J(GetPhysicalScreenSize()) .. "/" .. J(GetScreenWidth(), GetScreenHeight())
+            ctx.character({ screen = { width = 1024, height = 768, uiScale = 0.5, framerate = 144 } })
+            local b = J(GetPhysicalScreenSize()) .. "/" .. J(GetScreenWidth(), GetScreenHeight(), GetFramerate())
+            ctx.character({ screen = false })
+            return a .. "#" .. b .. "#" .. table.concat(got, ",") .. "#" .. J(GetScreenHeight())
+        end, ERA), "returned [1280|720/1280|720#1024|768/2048|1536|144#DISPLAY_SIZE_CHANGED,UI_SCALE_CHANGED,DISPLAY_SIZE_CHANGED,UI_SCALE_CHANGED#720]")
+    end)
+
+    test("level 9 bar: a UI scale CVar sets the screen height when the scale is in use", function()
+        T.eq(ok(9, function()
+            SetCVar("useUiScale", "1"); SetCVar("uiScale", "0.64")
+            return J(GetScreenHeight(), GetScreenWidth())
+        end, ERA), "returned [1200|2133.3333333333]")
+    end)
+
+    test("level 9 bar: the character's map names the zone, gives the position and the world position, and fires the zone events", function()
+        T.eq(ok(9, function(ctx)
+            local got = watch("ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED")
+            ctx.character({ location = { mapID = 1411, subzone = "Razor Hill", x = 0.5, y = 0.5, facing = 1.5, taxi = true } })
+            local x, y, z, instance = UnitPosition("player")
+            local pos = C_Map.GetPlayerMapPosition(1411, "player")
+            local kal = C_Map.GetPlayerMapPosition(1414, "player")
+            local off = C_Map.GetPlayerMapPosition(1415, "player") -- another instance
+            local outside = C_Map.GetPlayerMapPosition(1412, "player") -- Mulgore: the same instance, a place the character is not in
+            return J(C_Map.GetBestMapForUnit("player"), GetZoneText(), GetRealZoneText(), GetSubZoneText(), GetMinimapZoneText(), GetPlayerFacing(), UnitOnTaxi("player"),
+                ("%.2f"):format(x), ("%.2f"):format(y), z, instance, ("%.2f"):format(pos.x), ("%.2f"):format(pos.y), ("%.3f"):format(kal.x), ("%.3f"):format(kal.y),
+                tostring(off), tostring(outside)) .. "#" .. table.concat(got, ",")
+        end, ERA), "returned [1411|Durotar|Durotar|Razor Hill|Razor Hill|1.5|true|45.83|-4606.25|0|1|0.50|0.50|0.589|0.520|nil|nil#ZONE_CHANGED_NEW_AREA,ZONE_CHANGED]")
+    end)
+
+    test("level 9 bar: a zone text in the state wins over the map's name, and an unlocated character keeps the idle place", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({ location = { zone = "Elwynn Forest", minimapZone = "Goldshire" } })
+            return J(GetZoneText(), GetRealZoneText(), GetSubZoneText(), GetMinimapZoneText(), C_Map.GetBestMapForUnit("player"), UnitPosition("player") ~= nil)
+        end, ERA), "returned [Elwynn Forest|Elwynn Forest||Goldshire|1453|true]")
+        local _, s = at(9, function(ctx) ctx.character({ location = { mapID = "Durotar" } }) end, ERA)
+        T.eq(s.ok, false)
+        T.ok(tostring(s.detail):find("location.mapID is a number", 1, true), tostring(s.detail))
+    end)
+
+    test("level 9 bar: the mouse buttons held, the frame under the pointer and the edit box with the keyboard come from the state", function()
+        T.eq(ok(9, function(ctx)
+            local low = CreateFrame("Button", nil, UIParent); low:SetSize(100, 100); low:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+            local high = CreateFrame("Button", nil, UIParent); high:SetSize(40, 40); high:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 10, 10)
+            high:SetFrameLevel(low:GetFrameLevel() + 5)
+            local plain = CreateFrame("Frame", nil, UIParent); plain:SetSize(400, 400); plain:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+            local idle = J(IsMouseButtonDown("LeftButton"), #GetMouseFoci())
+            ctx.character({ input = { buttons = { "LeftButton" }, pointer = { 20, 20 } } })
+            local over = GetMouseFoci()[1]
+            local a = J(IsMouseButtonDown("LeftButton"), IsMouseButtonDown(1), IsMouseButtonDown("RightButton"), IsMouseButtonDown(), over == high, GetCursorPosition())
+            ctx.character({ input = { pointer = { 80, 80 } } })
+            local b = J(GetMouseFoci()[1] == low, IsMouseButtonDown())
+            ctx.character({ input = { pointer = { 300, 300 } } })
+            local c = J(#GetMouseFoci())
+            high:Hide()
+            ctx.character({ input = { pointer = { 20, 20 } } })
+            local d = J(GetMouseFoci()[1] == low)
+            local eb = CreateFrame("EditBox", nil, UIParent)
+            eb:SetFocus()
+            local e = J(GetCurrentKeyBoardFocus() == eb)
+            eb:ClearFocus()
+            return idle .. "#" .. a .. "#" .. b .. "#" .. c .. "#" .. d .. "#" .. e .. "#" .. tostring(GetCurrentKeyBoardFocus())
+        end, ERA), "returned [false|0#true|true|false|true|true|20|20#true|false#0#true#true#nil]")
+    end)
+
+    test("level 9 bar: a frame in a higher strata takes the mouse focus over a frame of a higher level", function()
+        T.eq(ok(9, function(ctx)
+            local a = CreateFrame("Button", nil, UIParent); a:SetSize(100, 100); a:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+            local b = CreateFrame("Button", nil, UIParent); b:SetSize(100, 100); b:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+            a:SetFrameStrata("DIALOG"); b:SetFrameStrata("MEDIUM"); b:SetFrameLevel(a:GetFrameLevel() + 10)
+            ctx.character({ input = { pointer = { 5, 5 } } })
+            return J(GetMouseFoci()[1] == a, GetMouseFoci()[1] == b)
+        end, ERA), "returned [true|false]")
+    end)
+
+    test("level 9 bar: a modified click is down when the modifier key it names is down, SetModifiedClick changes the key", function()
+        T.eq(ok(9, function(ctx)
+            local up = J(IsModifiedClick("CHATLINK"), IsModifiedClick("DRESSUP"), IsModifiedClick("FOCUSCAST"), IsModifiedClick(), GetModifiedClick("CHATLINK"), GetModifiedClick("NOSUCH"))
+            ctx.modifier("shift", true)
+            local shift = J(IsModifiedClick("CHATLINK"), IsModifiedClick("DRESSUP"), IsModifiedClick())
+            SetModifiedClick("CHATLINK", "CTRL")
+            local moved = J(IsModifiedClick("CHATLINK"), GetModifiedClick("CHATLINK"))
+            SetModifiedClick("FOCUSCAST", "SHIFT")
+            return up .. "#" .. shift .. "#" .. moved .. "#" .. J(IsModifiedClick("FOCUSCAST"), IsMetaKeyDown())
+        end, ERA), "returned [false|false|false|false|SHIFT|NONE#true|false|true#false|CTRL#true|false]")
+    end)
+
+    test("level 9 bar: a raid marker sits on one unit, SetRaidTarget moves it and fires RAID_TARGET_UPDATE", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({ target = { name = "Boar" }, markers = { target = 8 } })
+            local got = watch("RAID_TARGET_UPDATE")
+            local a = J(GetRaidTargetIndex("target"), tostring(GetRaidTargetIndex("player")), tostring(GetRaidTargetIndex("focus")))
+            SetRaidTarget("player", 8)
+            local b = J(tostring(GetRaidTargetIndex("target")), GetRaidTargetIndex("player"))
+            SetRaidTarget("player", 0)
+            return a .. "#" .. b .. "#" .. J(tostring(GetRaidTargetIndex("player")), #got)
+        end, ERA), "returned [8|nil|nil#nil|8#nil|2]")
+        local _, s = at(9, function(ctx) ctx.character({ markers = { target = 9 } }) end, ERA)
+        T.eq(s.ok, false)
+        T.ok(tostring(s.detail):find("needs a symbol 1 to 8", 1, true), tostring(s.detail))
+    end)
+
+    test("level 9 bar: the player's xp, season, form, stats, range and item names come from the state", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({ player = { level = 20, xp = 1234, season = "SeasonOfDiscovery", form = 1, forms = 3, maxLevel = 70 },
+                stats = { attributes = { [1] = 77 }, defense = { 100, 5 } },
+                target = { name = "Boar", inRange = true, incomingHeal = 12 },
+                bags = { [0] = { slots = { [1] = { id = 2589, name = "Linen Cloth", quality = 1, texture = 132 } } } } })
+            return J(UnitXP("player"), UnitXPMax("player"), C_Seasons.GetActiveSeason(), GetShapeshiftForm(), GetNumShapeshiftForms(), GetMaxPlayerLevel(),
+                UnitStat("player", 1), tostring(UnitStat("player", 2) ~= nil), UnitDefense("player"), tostring((C_Spell.IsSpellInRange(1, "target"))),
+                tostring((C_Item.IsItemInRange(2589, "target"))), UnitGetIncomingHeals("target"), C_Item.GetItemNameByID(2589), C_Item.GetItemIconByID(2589),
+                C_Item.GetItemQualityByID(2589), tostring((C_Item.GetItemNameByID(999999))))
+        end, ERA), "returned [1234|20000|2|1|3|70|77|true|100|true|true|12|Linen Cloth|132|1|nil]")
+        local _, s = at(9, function(ctx) ctx.character({ player = { season = "NoSuchSeason" } }) end, ERA)
+        T.eq(s.ok, false)
+        T.ok(tostring(s.detail):find("not in Enum.SeasonID", 1, true), tostring(s.detail))
+    end)
+
+    test("level 9 bar: DisableAddOn and EnableAddOn keep a flag per addon; level 8 keeps the old answers", function()
+        local function f()
+            local name = C_AddOns.GetAddOnInfo(1)
+            local a = J(C_AddOns.GetAddOnEnableState(name), select(4, C_AddOns.GetAddOnInfo(name)), tostring(select(5, C_AddOns.GetAddOnInfo(name))))
+            C_AddOns.DisableAddOn(name)
+            local b = J(C_AddOns.GetAddOnEnableState(name), select(4, C_AddOns.GetAddOnInfo(name)), tostring(select(5, C_AddOns.GetAddOnInfo(name))))
+            C_AddOns.EnableAddOn(name)
+            return a .. "#" .. b .. "#" .. J(C_AddOns.GetAddOnEnableState(name), C_AddOns.IsAddOnLoadOnDemand(name))
+        end
+        T.eq(ok(9, f, ERA), "returned [2|true|nil#0|false|DISABLED#2|false]")
+        T.eq(ok(8, f, ERA), "returned [2|true|nil#2|true|nil#2|false]")
+    end)
+
+    test("level 9 bar: GetBindingText joins the census's modifier and key strings, and the binding set follows SaveBindings", function()
+        T.eq(ok(9, function()
+            local text = GetBindingText("ALT-CTRL-ENTER")
+            local want = (ALT_KEY_TEXT or "ALT") .. "-" .. (CTRL_KEY_TEXT or "CTRL") .. "-" .. (KEY_ENTER or "ENTER")
+            local a = J(text == want, GetBindingText("F13") , GetBindingText("X", "NO_SUCH_"), GetBindingText(nil) == "", GetCurrentBindingSet())
+            SaveBindings(2)
+            return a .. "#" .. J(GetCurrentBindingSet())
+        end, ERA), "returned [true|F13|X|true|1#2]")
+    end)
+
+    test("level 9 bar: the coverage report counts the state-backed calls modeled and the harvest-backed ones measured", function()
+        local restore = H.snapshot()
+        T.finally(restore)
+        local st = H.stubClient({ client = assert(H.clientSurface("era", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
+            clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
+        for _, name in ipairs({ "GetScreenHeight", "GetScreenWidth", "GetPhysicalScreenSize", "GetRealZoneText", "GetMouseFoci", "IsMouseButtonDown",
+            "C_Map.GetBestMapForUnit", "UnitOnTaxi", "UnitPosition", "GetRaidTargetIndex", "IsModifiedClick", "UnitXP", "C_Seasons.GetActiveSeason" }) do
+            T.eq(st.installedFrom[name], "character-state", name)
+        end
+        for _, name in ipairs({ "C_AddOns.LoadAddOn", "C_AddOns.GetAddOnInfo", "C_ChatInfo.RegisterAddonMessagePrefix", "CombatLogGetCurrentEventInfo", "GetBindingKey",
+            "SetOverrideBindingClick", "GetBindingText", "C_ClassColor.GetClassColor", "C_UIFileAsset.IsKnownFile" }) do
+            T.eq(st.installedFrom[name], "fake_defaults.lua (behavior)", name)
+        end
+        for _, name in ipairs({ "C_Map.GetMapInfo", "C_Map.GetMapChildrenInfo", "C_Map.GetWorldPosFromMapPos" }) do
+            T.eq(st.installedFrom[name], "harvest", name)
+        end
+    end)
+end
+-- === end of feat/bar-defaults ===
 
 finish()
