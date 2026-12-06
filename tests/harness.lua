@@ -3266,7 +3266,8 @@ function H.recordedData(client, dirs)
     local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
     if not chunk then return nil end
     chunk("CheckThat", jns)
-    local folders = { here .. "/../tools/recordings" }
+    -- A test sets package.loaded["checkthat.recordedBundled"] = false to leave the committed recordings out and read its fixtures only.
+    local folders = package.loaded["checkthat.recordedBundled"] == false and {} or { here .. "/../tools/recordings" }
     for _, d in ipairs(dirs or {}) do folders[#folders + 1] = d end
     local mergedKey = "recorded\0" .. client .. "\0" .. table.concat(folders, "\0")
     if harvestCache[mergedKey] ~= nil then return harvestCache[mergedKey] or nil end

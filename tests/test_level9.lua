@@ -4,6 +4,20 @@ local ns, test, T, finish, H = dofile("tests/harness.lua")()
 local Runner = dofile("tools/entry_runner.lua")
 local FAKE_MEASURED = dofile("tests/fake_measured.lua") -- the entry runner hides dofile after the first run
 
+-- The tests read their own fixtures, not the committed real data: the real measured values and the real recordings (atlases, spell flags,
+-- traits, item classes, widget readings) would replace what a test sets up. A test that checks the real data opts in with withRealData.
+local NO_MEASURED = "tests/fixtures/measured-values-none.json"
+package.loaded["checkthat.measuredValuesFile"] = NO_MEASURED
+package.loaded["checkthat.recordedBundled"] = false
+local function withRealData()
+    package.loaded["checkthat.measuredValuesFile"] = nil
+    package.loaded["checkthat.recordedBundled"] = nil
+    T.finally(function()
+        package.loaded["checkthat.measuredValuesFile"] = NO_MEASURED
+        package.loaded["checkthat.recordedBundled"] = false
+    end)
+end
+
 local FX = "tests/fixtures/Level9/"
 local ERA, FOREVER = "tests/fixtures/MockAddon/Hook.toc", "tests/fixtures/MockAddon/MockAddon_Camelot.toc"
 local function at(level, fn, toc, spec)
@@ -666,6 +680,7 @@ end)
 
 -- === loop until nil (fix/l9-regress-timeouts) ===
 test("level 9: a loop that reads an index-taking function until it answers nil ends at the first call", function()
+    withRealData()
     local _, r = ok(9, function()
         if not GetSpecializationInfoForClassID then return "missing" end
         local n = 0
@@ -944,7 +959,7 @@ test("#407 level 9: after Item:ContinueOnItemLoad a loaded item has a name, befo
         item:ContinueOnItemLoad(function() called = C_Item.GetItemNameByID(1006948) end)
         ctx.advance(0)
         local name = C_Item.GetItemNameByID(1006948)
-        return before, called, name, C_Item.GetItemNameByID(7073)
+        return before, called, name, C_Item.GetItemNameByID(424242)
     end
     T.eq(ok(9, f, FOREVER), "returned [nil, Item 1006948, Item 1006948]")
     T.eq(ok(8, function(ctx)
@@ -1465,6 +1480,7 @@ test("level 9: EnumerateFrames walks the frames in the order they were made and 
 end)
 
 test("level 9: undocumented list and string helpers answer tables and compares (feat/l9-undoc2)", function()
+    withRealData()
     local function f()
         local parts = strsplittable(",", "a,b,c")
         local limited = strsplittable(",", "a,b,c", 2)
@@ -3030,6 +3046,7 @@ test("bar-capi state: map areas, groups and waypoints read the harvested map tre
 end)
 
 test("bar-capi state: CVar bit fields read and write the bits of a CVar, the daily reset counts down on the server clock", function()
+    withRealData()
     T.eq(ok(9, function(ctx)
         SetCVar("closedInfoFrames", "5")
         local a = J(C_CVar.GetCVarBitfield("closedInfoFrames", 1), C_CVar.GetCVarBitfield("closedInfoFrames", 2), C_CVar.GetCVarBitfield("closedInfoFrames", 3), C_CVar.GetCVarBitfield("noSuchCvar", 1))
@@ -3296,6 +3313,7 @@ test("level 9 widget state: the cursor is over the frame a test moved it to; IsM
 end)
 
 test("level 9 widget state: a forbidden frame restricts anchoring and tainted code cannot access it; secret values stay off", function()
+    withRealData() -- the recorded security reading of an addon frame must not hide what the model says of a forbidden one
     T.eq(ok(9, function()
         local f = CreateFrame("Frame", nil, UIParent)
         local before = { f:IsForbidden(), f:IsAnchoringRestricted(), f:CanBeAccessedInContext(), f:HasSecretValues() }
@@ -3891,6 +3909,18 @@ test("feat/l9-v17-consumers: a button has no normal texture until one is set; a 
     T.eq(ok(9, f, nil, REC), "returned [nil, Texture, Interface\\Fixture\\Normal, Texture]")
 end)
 
+test("fix/l9-test-isolation: the widget state model wins over a recorded reading: a button part keeps its blend mode and clears", function()
+    local function f()
+        local b = CreateFrame("Button")
+        b:SetHighlightTexture("Interface\\Fixture\\H", "ADD")
+        b:SetNormalTexture("Interface\\Fixture\\N")
+        local nt = b:GetNormalTexture()
+        b:ClearNormalTexture()
+        return b:GetHighlightTexture():GetBlendMode(), b:GetNormalTexture() ~= nt
+    end
+    T.eq(ok(9, f, nil, REC), "returned [ADD, true]")
+end)
+
 test("feat/l9-v17-consumers: font string metrics scale from the measured sizes and wrap at a width", function()
     local function f()
         local fs = CreateFrame("Frame"):CreateFontString()
@@ -4119,6 +4149,7 @@ test("feat/bar-final: a flyout lists its spells and is known when one is", funct
 end)
 
 test("feat/bar-final: the item family, quest info and link come from the item data and the bags", function()
+    withRealData()
     T.eq(final(function(ctx)
         ctx.character({ bags = { [0] = { slots = { [1] = { id = 11836, count = 1 }, [2] = { id = 10006, count = 1 } } } }, equipment = { [1] = { id = 10037, quality = 1 } } })
         local q, plain = C_Container.GetContainerItemQuestInfo(0, 1), C_Container.GetContainerItemQuestInfo(0, 2)
@@ -4231,6 +4262,7 @@ test("feat/bar-final: the coverage report counts these calls modeled, a mock sti
     for _, name in ipairs({ "StopSound", "EJ_GetNumTiers", "UnitSelectionType", "C_Spell.GetOverrideSpell", "C_Item.GetItemFamily" }) do
         T.eq(st.installedFrom[name], "fake_final.lua", name)
     end
+    restore() -- the level 9 client above installed its globals: the level 8 run starts from the client's own
     T.eq(withState(8, function() return (C_Item.GetItemFamily(3043)) end, ERA), "returned [nil]", "level 8 answers nothing")
 end)
 
