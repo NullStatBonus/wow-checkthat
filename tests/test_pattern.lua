@@ -182,7 +182,7 @@ test("every pattern in the repository's plans is run as string.find would, on or
 end)
 
 test("the budget stops a match that would take long, and the answer is nil, quickly", function()
-    local started = os.clock()
+    local total = 0
     local flood = string.rep("a", 1000)
     local set88 = "[^" .. ("bcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_-.,;:!"):sub(1, 70) .. "]"
     local cases = {
@@ -193,12 +193,14 @@ test("the budget stops a match that would take long, and the answer is nil, quic
         { "%w+%s*=%s*%d+", string.rep("a", 400) }, { "(%S+)%s+(.+)", string.rep("a", 400) },
     }
     for _, c in ipairs(cases) do
-        local t0 = os.clock()
         T.eq(P.Match(c[2], c[1]), nil, c[1]:sub(1, 30) .. " on " .. #c[2] .. " characters is over the budget")
-        T.eq((P.Search(c[2], c[1])), nil, c[1]:sub(1, 30) .. " by the hybrid")
-        T.ok(os.clock() - t0 < 0.5, c[1]:sub(1, 30) .. " took " .. (os.clock() - t0) .. " s")
+        local found, why, steps = P.Search(c[2], c[1])
+        T.eq(found, nil, c[1]:sub(1, 30) .. " by the hybrid"); T.eq(why, "over")
+        -- the work is counted in steps, not seconds: the matcher stops one step past the budget
+        T.ok(steps <= P.BUDGET + 1, c[1]:sub(1, 30) .. " spent " .. steps .. " steps")
+        total = total + steps
     end
-    T.ok(os.clock() - started < 2, "all together: " .. (os.clock() - started) .. " s")
+    T.ok(total <= #cases * (P.BUDGET + 1), "all together: " .. total .. " steps")
     T.eq(P.Match(flood, "a.-a.-Z", 100), nil, "a budget argument is honoured")
     T.eq(P.Match("abc", "b", 100), true); T.eq(P.Match("abc", "z"), false)
     local found, s, e = P.Match("xx[ab]yy", "%[(.-)%]"); T.eq(found, true); T.eq(s, 3); T.eq(e, 6)
@@ -209,12 +211,13 @@ test("a set is charged a step for each item it reads, so two big sets stop at th
     local big = "[^" .. ("bcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_-.,;:!"):sub(1, 60) .. "]"
     local s = string.rep("a", 30)
     T.ok(steps(big .. "*x", s) > 50 * steps(one .. "*x", s), "a set of 60 items costs far more than a set of 3: " .. steps(big .. "*x", s) .. " against " .. steps(one .. "*x", s))
-    -- what the charge is for: the time. Two sets of 70 items on 120 characters took 70 ms when a set cost one step.
+    -- what the charge is for: the work. Two sets of 70 items on 120 characters took 70 ms when a set cost one step, and stayed under
+    -- the budget. With the charge the match is over the budget, and the steps it spent stay at the budget.
     local set70 = "[^" .. ("bcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_-.,;:!"):sub(1, 70) .. "]"
     for _, n in ipairs({ 120, 300 }) do
-        local t0 = os.clock()
-        T.eq(P.Match(string.rep("a", n), set70 .. "*" .. set70 .. "*x"), nil, "over the budget on " .. n)
-        T.ok(os.clock() - t0 < 0.025, "it took " .. (os.clock() - t0) .. " s on " .. n .. " characters")
+        local found, why, used = P.Search(string.rep("a", n), set70 .. "*" .. set70 .. "*x")
+        T.eq(found, nil, "over the budget on " .. n); T.eq(why, "over")
+        T.ok(used <= P.BUDGET + 1, "it spent " .. used .. " steps on " .. n .. " characters")
     end
 end)
 

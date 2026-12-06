@@ -23,6 +23,7 @@ import queue
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -126,6 +127,26 @@ def prepare(root, dest):
             shutil.copy(src, os.path.join(dest, d))
 
 
+def run_group(cmd, cwd, timeout):
+    """subprocess.run with a timeout that also ends the command's children. The runner starts luajit through sh, and killing only
+    the runner would leave luajit running: the command gets its own process group and the whole group is killed on a timeout."""
+    kw = {"start_new_session": True} if os.name == "posix" else {}
+    p = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kw)
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            if os.name == "posix":
+                os.killpg(p.pid, signal.SIGKILL)
+            else:
+                p.kill()
+        except OSError:
+            pass
+        p.communicate()
+        raise
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+
+
 def run_one(work, original, mu, timeout, runner):
     """"killed" when the suite noticed the mutant (a failing file, a crash or a hang), "survived" when every test passed, and
     "invalid" when luajit cannot compile the mutant (a multi-line return cut in two): that says nothing about the tests.
@@ -137,7 +158,7 @@ def run_one(work, original, mu, timeout, runner):
         if subprocess.run(["luajit", "-bl", path], capture_output=True, timeout=timeout).returncode != 0:
             return "invalid"
         try:
-            r = subprocess.run(runner, cwd=work, capture_output=True, text=True, timeout=timeout)
+            r = run_group(runner, work, timeout)
         except subprocess.TimeoutExpired:
             return "killed"
         return "killed" if r.returncode != 0 else "survived"
@@ -197,7 +218,7 @@ def main(argv=None):
             for n in range(jobs):  # one copy of the project for each worker; a mutant replaces one file in it and puts it back
                 w = os.path.join(tmp, "w%d" % n); os.makedirs(w); prepare(a.root, w); works.append(w)
             for attempt in (1, 2):  # the suite must pass on an unchanged copy, twice (a flaky test would hide survivors as kills)
-                base = subprocess.run(runner, cwd=works[0], capture_output=True, text=True, timeout=a.timeout * 4)
+                base = run_group(runner, works[0], a.timeout * 4)
                 if base.returncode != 0:
                     print("error: the suite fails on an unmutated copy (run make build first?):\n" + base.stdout[-1500:] + base.stderr[-500:], file=sys.stderr); return 2
         except subprocess.TimeoutExpired:

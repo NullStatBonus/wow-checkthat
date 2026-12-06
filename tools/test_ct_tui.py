@@ -3,6 +3,20 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ct, ct_tui
+import hermetic
+
+
+_leave = []
+
+
+def setUpModule():
+    _leave.append(hermetic.enter())   # no ~/.checkthat.env, CT_UI_SOURCE_* or CT_WOW from the developer's machine
+
+
+def tearDownModule():
+    while _leave:
+        _leave.pop()()
+
 
 try:
     import textual  # noqa: F401

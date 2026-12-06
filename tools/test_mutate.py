@@ -77,6 +77,29 @@ class Mutate(unittest.TestCase):
             self.assertEqual(mutate.run_one(w, orig, bad[0], 30, ["luajit", "tests/test_a.lua"]), "invalid")
             self.assertEqual(slurp(os.path.join(w, "CheckThat/Core/B.lua")), orig["CheckThat/Core/B.lua"], "the file is put back")
 
+    @unittest.skipUnless(os.name == "posix", "process groups need a POSIX system")
+    def test_a_timeout_ends_the_runner_and_every_process_it_started(self):
+        # tests/run.lua starts luajit through sh, so a hung test file is a grandchild of the runner
+        import subprocess, time
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        pidfile = os.path.join(d, "pid")
+        script = 'sh -c "while :; do :; done" & echo $! > "%s"; wait' % pidfile
+        with self.assertRaises(subprocess.TimeoutExpired):
+            mutate.run_group(["sh", "-c", script], d, 1)
+        pid = int(slurp(pidfile))
+        def alive():
+            try:
+                os.kill(pid, 0)
+                return True
+            except OSError:
+                return False
+        for _ in range(40):
+            if not alive(): break
+            time.sleep(0.1)
+        if alive():
+            os.kill(pid, 9)
+        self.assertFalse(alive(), "the looping grandchild outlived the timeout")
+
     def test_a_missing_runner_is_a_clear_error(self):
         d = self.project()
         code, out, err = self.run_main("--root", d, "--runner", "no-such-binary-xyz tests/test_a.lua")
