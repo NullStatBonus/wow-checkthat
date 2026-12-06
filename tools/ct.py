@@ -3003,6 +3003,8 @@ def probe_shapes(sv_path):
         for name, templates in fns.items():
             if name not in names:
                 raise ValueError("%s: %r is not on CTProbe's list of functions" % (sv_path, name))
+            if isinstance(templates, list) and not templates:
+                templates = {}  # an empty Lua table reads back as an empty list: no call answered
             if not isinstance(templates, dict):
                 raise ValueError("%s: %s has no table of results" % (sv_path, name))
             ok = {}
@@ -3219,6 +3221,8 @@ def probe_values(sv_path):
         for name, templates in fns.items():
             if name not in names:
                 raise ValueError("%s: %r is not on CTProbe's list of functions" % (sv_path, name))
+            if isinstance(templates, list) and not templates:
+                templates = {}  # an empty Lua table reads back as an empty list: no call answered
             if not isinstance(templates, dict):
                 raise ValueError("%s: %s has no table of results" % (sv_path, name))
             ok = {}
