@@ -28,8 +28,13 @@ local MODEL = { "AddOn", "CVar", "Binding", "Spell", "Map", "Item", "Time", "Cal
     "Mirror", "Atlas", "File" }
 local EXACT = { "GameRule", "GetAreaInfo", "GetChannelShortcutForChannelID", "Specialization", "MapGroup" }
 local function isExact(path) for _, w in ipairs(EXACT) do if path:find(w, 1, true) then return true end end return false end
+-- The binding family answers from the one binding state of tests/fake_character.lua; GetBindingName (a static name lookup) stays measured.
+local STATE_NAMES = { GetBindingFromClick = true, GetBindingKey = true, GetBindingAction = true, GetBindingByKey = true, GetBinding = true, GetNumBindings = true,
+    SetBinding = true, SetBindingClick = true, SetBindingSpell = true, SetBindingItem = true, SetBindingMacro = true, SaveBindings = true, LoadBindings = true,
+    GetCurrentBindingSet = true }
 local function isState(path, from)
     local last = path:match("([^%.]+)$")
+    if STATE_NAMES[last] then return true end
     if last:find("MapGroup", 1, true) then return false end -- static map data, not the character's group
     if from == "fake_defaults.lua" and last:find("^Unit") then return true end
     for _, w in ipairs(STATE) do if last:find(w, 1, true) then return true end end

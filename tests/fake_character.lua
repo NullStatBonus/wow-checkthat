@@ -1737,8 +1737,124 @@ return function(env)
     -- GetChannelName, GetChannelList, BNGetNumFriends, GetMirrorTimerInfo) =====
     -- bindings = { list = { { command =, category =, key1 =, key2 = } }, modifiedClick = { AUTOLOOTTOGGLE = "SHIFT" } }
     local function binds() return S.bindings and S.bindings.list or {} end
+    -- ONE binding state, S.bindings: the commands the client defines (list, each with up to two keys) and the keys an addon binds or
+    -- clears (bound: key -> command, false for a key cleared; order: the keys in the order they were bound; overrides: owner -> key ->
+    -- command; saved; set). Every binding call below reads it, so a key bound by SetBinding shows in GetBinding, GetBindingKey,
+    -- GetBindingAction, GetBindingFromClick and C_KeyBindings.GetBindingByKey. Keys are upper case, modifiers in the order ALT, CTRL, SHIFT.
+    local function bs()
+        S.bindings = S.bindings or { list = {} }
+        local b = S.bindings
+        b.list, b.bound, b.order, b.overrides = b.list or {}, b.bound or {}, b.order or {}, b.overrides or {}
+        return b
+    end
+    local function normKey(key)
+        if type(key) ~= "string" or key == "" then return nil end
+        local mods, rest = {}, key:upper()
+        while true do
+            local m, r = rest:match("^(%u+)%-(.+)$")
+            if m == "ALT" or m == "CTRL" or m == "SHIFT" then mods[m] = true; rest = r else break end
+        end
+        local out = {}
+        for _, m in ipairs({ "ALT", "CTRL", "SHIFT" }) do if mods[m] then out[#out + 1] = m end end
+        out[#out + 1] = rest
+        return table.concat(out, "-")
+    end
+    local function actionOf(key) -- the command a key runs, nil when none
+        local b = bs()
+        if b.bound[key] ~= nil then return b.bound[key] or nil end
+        for _, e in ipairs(b.list) do
+            if normKey(e.key1) == key or normKey(e.key2) == key then return e.command end
+        end
+    end
+    local function keysOf(command) -- the keys of a command: the defined ones that were not rebound, then the bound ones
+        local b, keys = bs(), {}
+        for _, e in ipairs(b.list) do
+            if e.command == command then
+                for _, k in ipairs({ e.key1, e.key2 }) do
+                    k = normKey(k)
+                    if k and b.bound[k] == nil then keys[#keys + 1] = k end
+                end
+            end
+        end
+        for _, k in ipairs(b.order) do if b.bound[k] == command then keys[#keys + 1] = k end end
+        return keys
+    end
+    local function setBinding(key, command)
+        local b = bs()
+        key = normKey(key)
+        if not key then return false end
+        if b.bound[key] then for i, k in ipairs(b.order) do if k == key then table.remove(b.order, i); break end end end
+        if type(command) == "string" and command ~= "" then
+            b.bound[key] = command; b.order[#b.order + 1] = key
+        else
+            b.bound[key] = nil
+            if actionOf(key) then b.bound[key] = false end -- a defined key is cleared; an addon's key is gone
+        end
+        return true
+    end
     d.GetNumBindings = function() return #binds() end
-    d.GetBinding = function(i) local b = binds()[tonumber(i) or 0]; if b then return b.command, b.category or "", b.key1, b.key2 end end
+    d.GetBinding = function(i)
+        local e = binds()[tonumber(i) or 0]
+        if e then local k = keysOf(e.command); return e.command, e.category or "", k[1], k[2] end
+    end
+    def("SetBinding", function(_, key, command) return setBinding(key, command) end, true)
+    def("SetBindingClick", function(_, key, name, button)
+        if type(name) ~= "string" then return false end
+        return setBinding(key, "CLICK " .. name .. ":" .. (button or "LeftButton"))
+    end, true)
+    def("SetBindingSpell", function(_, key, spell) return setBinding(key, "SPELL " .. tostring(spell)) end, true)
+    def("SetBindingItem", function(_, key, item) return setBinding(key, "ITEM " .. tostring(item)) end, true)
+    def("SetBindingMacro", function(_, key, macro) return setBinding(key, "MACRO " .. tostring(macro)) end, true)
+    def("GetBindingKey", function(_, command) return unpack(keysOf(command)) end, true)
+    -- An unbound key answers the empty string (wiki: API GetBindingAction). checkOverride looks at override bindings first.
+    local function actionAt(key, checkOverride)
+        local b = bs()
+        key = normKey(key)
+        if checkOverride then
+            for _, o in pairs(b.overrides) do if key and o[key] then return o[key] end end
+        end
+        return key and actionOf(key) or ""
+    end
+    def("GetBindingAction", function(_, key, checkOverride) return actionAt(key, checkOverride) end, true)
+    -- GetBindingFromClick(input) (Blizzard_UIParent): the held modifiers and the mouse button name a key; the answer is the command on it.
+    local BUTTON_KEY = { LeftButton = "BUTTON1", RightButton = "BUTTON2", MiddleButton = "BUTTON3" }
+    def("GetBindingFromClick", function(_, input)
+        local m, full = st.mods or {}, ""
+        if m.alt then full = full .. "ALT-" end
+        if m.ctrl then full = full .. "CTRL-" end
+        if m.shift then full = full .. "SHIFT-" end
+        local button = BUTTON_KEY[input] or (type(input) == "string" and input:match("^Button%d+$") and input:upper())
+        return actionAt(button and full .. button or full, true)
+    end, true)
+    -- C_KeyBindings.GetBindingByKey(action): the first key of the command (documented as returning a binding), the empty string when none.
+    def("C_KeyBindings.GetBindingByKey", function(_, command) return keysOf(command)[1] or "" end)
+    local function override(owner, key, command)
+        key = normKey(key)
+        if owner == nil or not key then return end
+        local o = bs().overrides
+        o[owner] = o[owner] or {}
+        o[owner][key] = command
+    end
+    def("SetOverrideBinding", function(_, owner, _, key, command) override(owner, key, command) end, true)
+    def("SetOverrideBindingClick", function(_, owner, _, key, name, button)
+        if type(name) == "string" then override(owner, key, "CLICK " .. name .. ":" .. (button or "LeftButton")) end
+    end, true)
+    def("SetOverrideBindingSpell", function(_, owner, _, key, spell) override(owner, key, "SPELL " .. tostring(spell)) end, true)
+    def("SetOverrideBindingItem", function(_, owner, _, key, item) override(owner, key, "ITEM " .. tostring(item)) end, true)
+    def("SetOverrideBindingMacro", function(_, owner, _, key, macro) override(owner, key, "MACRO " .. tostring(macro)) end, true)
+    def("ClearOverrideBindings", function(_, owner) bs().overrides[owner] = nil end, true)
+    -- SaveBindings keeps the current keys; LoadBindings brings them back (none when nothing was saved). 1 is the account set, 2 the character set.
+    def("SaveBindings", function(_, set)
+        local b = bs()
+        if set == 1 or set == 2 then b.set = set end
+        b.saved = { bound = copy(b.bound), order = copy(b.order) }
+    end, true)
+    def("LoadBindings", function(_, set)
+        local b = bs()
+        if set == 1 or set == 2 then b.set = set end
+        b.bound, b.order = copy(b.saved and b.saved.bound or {}), copy(b.saved and b.saved.order or {})
+    end, true)
+    def("GetCurrentBindingSet", function() return bs().set or 1 end, true)
     -- channels = { { name =, instanceID = } }; the channel number is the index
     d.GetChannelName = function(which)
         for i, c in ipairs(S.channels or {}) do
