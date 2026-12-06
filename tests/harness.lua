@@ -4,7 +4,33 @@
 local H = {}
 local rawprint = print
 -- Read once: a strict client (H.applySurface) removes loadfile and dofile, as the game has neither.
-local loadfile = loadfile
+local hostLoadfile = loadfile
+-- Read once too: a strict client hides io and package from _G, and the recordings are decoded on first use, while an addon runs.
+local hostIo, hostPackage = io, rawget(_G, "package")
+-- The fake client's own modules (tests/fake_*.lua) and CheckThat's Json.lua compile once per process: the runner loads this harness afresh for
+-- each run, so the compiled chunks live in package.loaded. Each call of a chunk still runs it anew. Any other path is read each time.
+local chunkCache = {}
+do
+    local pkg = rawget(_G, "package")
+    if type(pkg) == "table" and type(pkg.loaded) == "table" then
+        pkg.loaded["checkthat.chunks"] = pkg.loaded["checkthat.chunks"] or {}
+        chunkCache = pkg.loaded["checkthat.chunks"]
+    end
+end
+local function loadfile(path, ...)
+    if select("#", ...) > 0 or type(path) ~= "string" or not (path:find("[/\\]fake_[%w_]+%.lua$") or path:find("[/\\]Model[/\\]Json%.lua$")) then
+        return hostLoadfile(path, ...)
+    end
+    local fn = chunkCache[path]
+    if fn then return fn end
+    local err
+    fn, err = hostLoadfile(path)
+    if fn then chunkCache[path] = fn end
+    return fn, err
+end
+-- The host's newproxy, read before a level 9 run wraps it to count the finalizers addon code makes: the fake client's own proxies
+-- (tests/fake_secure.lua's restricted tables) use this one, so they do not count as the addon's (tools/entry_runner.lua).
+H.hostNewproxy = newproxy
 local osdate, osclock, ostime0 = os.date, os.clock, os.time
 -- The folder of this file: the level 8 modules (fake_*.lua) sit beside it.
 local here = (debug.getinfo(1, "S").source:match("^@(.*)[/\\][^/\\]+$") or ".")
@@ -424,7 +450,10 @@ end
 
 -- Level 7 (frames.real): a frame's widget state, kept off its own fields so an addon's self.parent or self.alpha stays its own.
 local W = setmetatable({}, { __mode = "k" })
-local function ws(f) local s = W[f]; if not s then s = {}; W[f] = s end; return s end
+-- The order each state was made in. A state names other frames (its parent, its anchors), and LuaJIT's weak keys are no ephemerons: a frame
+-- whose state reaches it again is never collected, nor its fake client. H.snapshot's restore drops the states made after it (perf/surface-cache).
+local WBORN, wSerial = setmetatable({}, { __mode = "k" }), 0
+local function ws(f) local s = W[f]; if not s then s = {}; W[f] = s; wSerial = wSerial + 1; WBORN[f] = wSerial end; return s end
 -- Shown, with every parent shown too (the game's IsVisible). A loop of parents counts as hidden.
 local function visible(f)
     local seen = {}
@@ -2347,8 +2376,44 @@ end
 -- A client surface: what one game client defines, from tools/clients/<client>.json (made by tools/client_slice.py from
 -- an in-game census). Returns { client, build, interface, functions = set, namespaces = {C_X = set}, widgets = {Type = set},
 -- templates = {Name = {methods = set, keys = set}} (from tools/template_slice.py; absent in an older file) }.
+-- The decoded surface is kept once per process (package.loaded outlives the harness the runner loads afresh for each run), by root and
+-- client; each call gets its own deep copy, so a run or a test that writes into its surface (recordings, a template cache, a test's
+-- frames) leaves the next one's untouched. The copy costs about an eighth of the decode. A failed read is not kept.
+local function surfaceCache()
+    local pkg = hostPackage
+    local loaded = type(pkg) == "table" and type(pkg.loaded) == "table" and pkg.loaded
+    if not loaded then return { entries = {}, decodes = 0 } end
+    loaded["checkthat.clientSurface"] = loaded["checkthat.clientSurface"] or { entries = {}, decodes = 0 }
+    return loaded["checkthat.clientSurface"]
+end
+H.surfaceCache = surfaceCache
+local function deepCopy(v, seen)
+    if type(v) ~= "table" then return v end
+    local c = seen[v]
+    if c then return c end
+    c = {}
+    seen[v] = c
+    for k, x in next, v do c[deepCopy(k, seen)] = deepCopy(x, seen) end
+    local mt = getmetatable(v)
+    if mt then setmetatable(c, mt) end
+    return c
+end
+local decodeSurface
 function H.clientSurface(client, root)
     root = root or "."
+    local cache = surfaceCache()
+    local key = root .. "\0" .. tostring(client)
+    local s = cache.entries[key]
+    if not s then
+        local err
+        s, err = decodeSurface(client, root)
+        if not s then return nil, err end
+        cache.entries[key] = s
+    end
+    return deepCopy(s, {})
+end
+decodeSurface = function(client, root)
+    surfaceCache().decodes = surfaceCache().decodes + 1
     local jns = {}
     assert(loadfile(root .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
     local f = io.open(root .. "/tools/clients/" .. client .. ".json", "r")
@@ -3245,16 +3310,80 @@ do
         harvestCache = pkg.loaded["checkthat.harvestCache"]
     end
 end
+-- One spelling per folder, so the harness the runner loads (here is "./tests") and a test's own (here is "tests") share one cache entry.
+local function normPath(p) p = tostring(p); while p:sub(1, 2) == "./" and #p > 2 do p = p:sub(3) end; return p end
+-- A recording's decoded JSON (a table), read once per process and shared by H.harvestData and H.recordedData; false when the file is
+-- missing or holds no JSON object.
+local function decodedFile(jns, path)
+    local key = "recorded\0" .. path
+    if harvestCache[key] == nil then
+        harvestCache[key] = false
+        local f = hostIo.open(path, "r")
+        if f then
+            local ok, data = pcall(jns.Json.Decode, f:read("*a"))
+            f:close()
+            if ok and type(data) == "table" then harvestCache[key] = data end
+        end
+    end
+    return harvestCache[key]
+end
+-- Whether a recording's top-level object key holds at least one entry, read without decoding the file when it is not decoded yet: the
+-- text after "key": is an object or a list that is not empty. Kept once per process.
+local function fileHas(path, key)
+    local data = harvestCache["recorded\0" .. path]
+    if data ~= nil then return type(data) == "table" and type(data[key]) == "table" and next(data[key]) ~= nil end
+    local pk = "has\0" .. key .. "\0" .. path
+    if harvestCache[pk] == nil then
+        local found = false
+        local f = hostIo.open(path, "r")
+        if f then -- read in blocks until the key: it is near the top of a recording, so most of a 5 MB file is never read
+            local pat, tail = '"' .. key .. '"%s*:%s*[{%[]%s*', ""
+            while true do
+                local chunk = f:read(65536)
+                local buf = tail .. (chunk or "")
+                local s, e = buf:find(pat)
+                if s and (e < #buf or not chunk) then found = e < #buf and not buf:sub(e + 1, e + 1):match("[}%]]"); break end
+                if not chunk then break end
+                tail = s and buf:sub(s) or buf:sub(-256)
+            end
+            f:close()
+        end
+        harvestCache[pk] = found
+    end
+    return harvestCache[pk]
+end
+-- Keys of a data table built on their first read (builders: key -> function returning the value), and how to tell without building one
+-- whether it holds entries (has: key -> function). H.dataHas reads it.
+local lazyHas = setmetatable({}, { __mode = "k" })
+local function lazyKeys(t, builders, has)
+    lazyHas[t] = has
+    return setmetatable(t, { __index = function(self, k)
+        local build = builders[k]
+        if not build then return nil end
+        builders[k] = nil
+        local v = build()
+        rawset(self, k, v)
+        return v
+    end })
+end
+-- Whether data[key] (a table H.harvestData or H.recordedData returned) holds an entry, without building a key that is not built yet.
+function H.dataHas(data, key)
+    if type(data) ~= "table" then return false end
+    local has = rawget(data, key) == nil and lazyHas[data] and lazyHas[data][key]
+    if has then return has() and true or false end
+    local v = data[key]
+    return type(v) == "table" and next(v) ~= nil
+end
 function H.harvestData(client, dirs)
     local jns = {}
     local chunk = loadfile(here .. "/../CheckThat/Model/Json.lua")
     if not chunk then return nil end
     chunk("CheckThat", jns)
-    local folders = { here .. "/../tools/recordings" }
-    for _, d in ipairs(dirs or {}) do folders[#folders + 1] = d end
+    local folders = { normPath(here .. "/../tools/recordings") }
+    for _, d in ipairs(dirs or {}) do folders[#folders + 1] = normPath(d) end
     local mergedKey = client .. "\0" .. table.concat(folders, "\0")
     if harvestCache[mergedKey] ~= nil then return harvestCache[mergedKey] or nil end
-    local out, any = { maps = {}, spells = {}, items = {} }, false
+    local out, any = { maps = {}, spells = {} }, false
     -- Level 9 (feat/bar-capi): item records. The calls the bundled recordings hold (C_Item.GetItemInfo, GetItemInfo, ...Instant) first, then
     -- each folder's <client>-items.json ({ items = { [id] = { returns = {...}, n =, nils = {...} } or { instant = {...} } } }), a later one replacing.
     local function itemRecord(e)
@@ -3271,6 +3400,7 @@ function H.harvestData(client, dirs)
         for _, i in ipairs(e.nils or {}) do info[i] = nil end -- the recording keeps a placeholder where the game answered nil
         return { info = info, name = info[1], link = info[2], quality = info[3], icon = info[10] }
     end
+    local bundled = {} -- the item calls of the bundled <client>.json (a small file, read now)
     for _, d in ipairs({ folders[1] }) do
         local path = d .. "/" .. client .. ".json"
         local entries = harvestCache[path]
@@ -3288,19 +3418,21 @@ function H.harvestData(client, dirs)
             end
             harvestCache[path] = entries
         end
-        for id, v in pairs(entries or {}) do if v then out.items[id] = v; any = true end end
+        for id, v in pairs(entries or {}) do if v then bundled[id] = v end end
     end
-    for _, d in ipairs(folders) do
-        do
+    -- The items files are over 5 MB each: out.items is built on its first read (perf/surface-cache), so a run that asks for no item decodes none.
+    local function buildItems()
+        local items = {}
+        for id, v in pairs(bundled) do items[id] = v end
+        for _, d in ipairs(folders) do
             local path = d .. "/" .. client .. "-items.json"
             local entries = harvestCache[path]
             if entries == nil then
                 entries = false
-                local f = io.open(path, "r")
-                if f then
-                    local data = jns.Json.Decode(f:read("*a")); f:close()
+                local data = decodedFile(jns, path)
+                if data then
                     entries = {}
-                    for k, v in pairs(type(data) == "table" and data.items or {}) do
+                    for k, v in pairs(type(data.items) == "table" and data.items or {}) do
                         local id = tonumber(k)
                         local rec = id and type(v) == "table" and itemRecord(v)
                         if rec then entries[id] = rec end
@@ -3310,11 +3442,14 @@ function H.harvestData(client, dirs)
             end
             -- A later row replaces an earlier one field by field: a named-field row (v15, v17) keeps the full return list (info) a recorded call gave.
             for id, v in pairs(entries or {}) do
-                local old = out.items[id]
+                local old = items[id]
                 if old and old ~= v then local m = {}; for k, x in pairs(old) do m[k] = x end; for k, x in pairs(v) do m[k] = x end; v = m end
-                out.items[id] = v; any = true
+                items[id] = v
             end
         end
+        return items
+    end
+    for _, d in ipairs(folders) do
         for _, kind in ipairs({ "maps", "spells" }) do
             local path = d .. "/" .. client .. "-" .. kind .. ".json"
             local entries = harvestCache[path]
@@ -3333,6 +3468,22 @@ function H.harvestData(client, dirs)
             end
             for id, v in pairs(entries or {}) do out[kind][id] = v; any = true end
         end
+    end
+    if next(bundled) then any = true end
+    local itemFiles = {}
+    for _, d in ipairs(folders) do itemFiles[#itemFiles + 1] = d .. "/" .. client .. "-items.json" end
+    if not any then -- whether any item file adds an item decides nil, as before: read them now (a client with no maps, spells or bundled items)
+        for _, p in ipairs(itemFiles) do
+            local f = io.open(p, "r")
+            if f then f:close(); out.items = buildItems(); any = next(out.items) ~= nil; break end
+        end
+    end
+    if rawget(out, "items") == nil then
+        lazyKeys(out, { items = buildItems }, { items = function()
+            if next(bundled) then return true end
+            for _, p in ipairs(itemFiles) do if fileHas(p, "items") then return true end end
+            return false
+        end })
     end
     harvestCache[mergedKey] = any and out or false -- shared by every load of this process: the answers only read it
     return any and out or nil
@@ -3367,24 +3518,12 @@ function H.recordedData(client, dirs)
     if not chunk then return nil end
     chunk("CheckThat", jns)
     -- A test sets package.loaded["checkthat.recordedBundled"] = false to leave the committed recordings out and read its fixtures only.
-    local folders = package.loaded["checkthat.recordedBundled"] == false and {} or { here .. "/../tools/recordings" }
-    for _, d in ipairs(dirs or {}) do folders[#folders + 1] = d end
+    local folders = package.loaded["checkthat.recordedBundled"] == false and {} or { normPath(here .. "/../tools/recordings") }
+    for _, d in ipairs(dirs or {}) do folders[#folders + 1] = normPath(d) end
     local mergedKey = "recorded\0" .. client .. "\0" .. table.concat(folders, "\0")
     if harvestCache[mergedKey] ~= nil then return harvestCache[mergedKey] or nil end
-    local out, any = { atlases = {}, spellflags = {}, schoolStrings = {}, traits = {}, itemclasses = {}, instant = {}, widgets = {} }, false
-    local function read(path)
-        local key = "recorded\0" .. path -- apart from the entries H.harvestData keeps under the bare path
-        if harvestCache[key] == nil then
-            harvestCache[key] = false
-            local f = io.open(path, "r")
-            if f then
-                local ok, data = pcall(jns.Json.Decode, f:read("*a"))
-                f:close()
-                if ok and type(data) == "table" then harvestCache[key] = data end
-            end
-        end
-        return harvestCache[key]
-    end
+    local out, any = { atlases = {}, traits = {}, itemclasses = {}, widgets = {} }, false
+    local function read(path) return decodedFile(jns, path) end
     local function merge(into, from, numeric)
         for k, v in pairs(type(from) == "table" and from or {}) do
             local key = numeric and tonumber(k) or k
@@ -3394,8 +3533,6 @@ function H.recordedData(client, dirs)
     for _, d in ipairs(folders) do
         local pre = d .. "/" .. client .. "-"
         local a = read(pre .. "atlases.json"); if a then merge(out.atlases, a.atlases) end
-        local s = read(pre .. "spellflags.json")
-        if s then merge(out.spellflags, s.spellflags, true); merge(out.schoolStrings, s.schoolStrings, true) end
         local t = read(pre .. "traits.json")
         if t and type(t.traits) == "table" then
             for _, part in ipairs({ "tabs", "specs", "entries", "definitions" }) do
@@ -3404,8 +3541,31 @@ function H.recordedData(client, dirs)
             end
         end
         local c = read(pre .. "itemclasses.json"); if c then merge(out.itemclasses, c.itemclasses, true) end
-        local i = read(pre .. "items.json"); if i then merge(out.instant, i.instant, true) end
         local w = read(pre .. "widgets.json"); if w and type(w.widgets) == "table" then merge(out.widgets, w.widgets) end
+    end
+    -- The spell flags and items files are over 5 MB each: spellflags, schoolStrings and instant are built on their first read (perf/surface-cache).
+    local function lazy(file, key)
+        return function()
+            local into = {}
+            for _, d in ipairs(folders) do
+                local data = read(d .. "/" .. client .. "-" .. file)
+                if data then merge(into, data[key], true) end
+            end
+            return into
+        end
+    end
+    local lazyFiles = { spellflags = "spellflags.json", schoolStrings = "spellflags.json", instant = "items.json" }
+    local builders, has = {}, {}
+    for key, file in pairs(lazyFiles) do
+        builders[key] = lazy(file, key)
+        has[key] = function()
+            for _, d in ipairs(folders) do if fileHas(d .. "/" .. client .. "-" .. file, key) then return true end end
+            return false
+        end
+    end
+    lazyKeys(out, builders, has)
+    if not any then -- whether these files add an entry decides nil, as before: build them now (no atlases, traits, item classes or widgets)
+        for _, key in ipairs({ "spellflags", "schoolStrings", "instant" }) do if next(out[key]) then any = true end end
     end
     harvestCache[mergedKey] = any and out or false
     return any and out or nil
@@ -3601,10 +3761,17 @@ function H.level8(st, env)
     -- Level 9 (#385): documented functions nothing above answers get their typed default (tests/fake_typed.lua).
     if st.level9 then
         local returns, args, arrays = H.functionReturns(env.client)
-        local harvested = type(env.data) == "table" and env.data.items or nil
-        if type(harvested) == "table" then
-            st.harvestedItems = {}
-            for id, v in pairs(harvested) do st.harvestedItems[tonumber(id) or id] = type(v) == "table" and v.name or v end
+        -- id to name, built on the first read: the harvested items are decoded only when a call asks for one (perf/surface-cache)
+        local data = type(env.data) == "table" and env.data or nil
+        if data then
+            st.harvestedItems = setmetatable({}, { __index = function(t, k)
+                setmetatable(t, nil)
+                local harvested = data.items
+                if type(harvested) == "table" then
+                    for id, v in pairs(harvested) do rawset(t, tonumber(id) or id, type(v) == "table" and v.name or v) end
+                end
+                return rawget(t, k)
+            end })
         end
         local typed = loadfile(here .. "/fake_typed.lua")
         if typed and returns then
@@ -3634,7 +3801,7 @@ function H.level8(st, env)
     -- widget readings) feeds the functions above (tests/fake_recorded.lua); a client with no recording keeps its answers.
     if st.level9 and env.recorded or (st.level9 and type(env.data) == "table" and next(env.data)) then
         local fn = loadfile(here .. "/fake_recorded.lua")
-        if fn then for _, path in ipairs(fn()(st, env.recorded or {}, { data = env.data, client = env.client, blizzard = H.blizzardFrames, part = H.state9.getPart })) do installed[#installed + 1] = path end end
+        if fn then for _, path in ipairs(fn()(st, env.recorded or {}, { data = env.data, client = env.client, blizzard = H.blizzardFrames, part = H.state9.getPart, has = H.dataHas })) do installed[#installed + 1] = path end end
     end
     return installed
 end
@@ -3721,10 +3888,13 @@ function H.snapshot()
         for k in next, copy(t) do if c[k] == nil then rawset(t, k, nil) end end
         for k, v in next, c do rawset(t, k, v) end
     end
+    local born = wSerial
     return function()
         put(_G, g)
         setmetatable(_G, gmt)
         for t, c in pairs(libs) do put(t, c) end
+        -- The widget states made since the snapshot belong to the fake client it removes: drop them, so that client can be collected.
+        for f, n in pairs(WBORN) do if n > born then W[f] = nil; WBORN[f] = nil end end
     end
 end
 

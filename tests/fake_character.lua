@@ -46,7 +46,11 @@ return function(env)
     local guid = p.guid or "Player-0000-00000001"
     local level = p.level or 60
     local data = env.data or {}
-    local items, spells = data.items or {}, data.spells or {}
+    local spells = data.spells or {}
+    local items = setmetatable({}, { __index = function(_, k) -- the harvested items, read (and decoded) on the first lookup (perf/surface-cache)
+        local all = data.items
+        return all and all[k]
+    end })
     local d, force = {}, {}
     local BASE_NAME, BASE_CLASS = rawget(_G, "UnitName"), rawget(_G, "UnitClass") -- the harness's answers for the player
     env.characterForce = force
