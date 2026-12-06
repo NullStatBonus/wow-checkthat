@@ -690,7 +690,8 @@ function H.makeRegion(frames, parent, n, kind)
     return r
 end
 -- Level 9 (feat/l9-widgetstate): setters keep their state and getters answer it (tests/fake_widgetstate.lua).
-H.state9 = assert(loadfile(here .. "/fake_widgetstate.lua"))({ H = H, W = W, ws = ws, runScript = runScript })
+H.state9 = assert(loadfile(here .. "/fake_widgetstate.lua"))({ H = H, W = W, ws = ws, runScript = runScript, visible = visible })
+H.moveCursor = H.state9.moveCursor -- level 9: put the cursor over a frame, or at a point (tests/fake_widgetstate.lua)
 local function member(frames, k)
     if frames.real and REAL[k] then return REAL[k] end
     if k == "SetScript" then return function(self, ev, fn) self.scripts[ev] = fn end end
@@ -3321,6 +3322,10 @@ function H.level8(st, env)
             end
         end
         st.frames.widgets9 = env.widgets9
+        -- the cursor and the frame under it (H.moveCursor)
+        if type(rawget(_G, "GetCursorPosition")) == "function" then _G.GetCursorPosition = function() local x, y = H.state9.cursor(); return x, y end end
+        if type(rawget(_G, "GetMouseFoci")) == "function" then _G.GetMouseFoci = function() local _, _, f = H.state9.cursor(); return { f } end end
+        if type(rawget(_G, "GetMouseFocus")) == "function" then _G.GetMouseFocus = function() local _, _, f = H.state9.cursor(); return f end end
         if env.after9 then env.after9() end
         if env.templates9 and st.frames.templates8 then st.frames.templates8 = setmetatable(env.templates9, { __index = st.frames.templates8 }) end
     end
