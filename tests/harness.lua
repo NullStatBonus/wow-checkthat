@@ -2528,7 +2528,7 @@ local function fieldValue9(v)
     end
     return {}
 end
-function H.applyFields9(frames, fr, node)
+function H.applyFields9(frames, fr, node, nested)
     if type(node) ~= "table" then return end
     -- Level 9 (fix/l9-last): a ScrollFrame answers GetScrollChild with its XML <ScrollChild> frame when the census names it
     -- (ItemTextScrollFrame: ItemTextPageScrollChild, Blizzard_UIPanels_Game ItemTextFrame.xml). SetScrollChild still replaces it.
@@ -2537,6 +2537,26 @@ function H.applyFields9(frames, fr, node)
         if type(child) == "table" and child ~= fr then
             ws(fr).scrollChild = child
             if ws(child).parent == nil then ws(child).parent = fr end -- SetScrollChild parents it to the scroll frame
+        end
+    end
+    -- Level 9 (fix/final-regress): the mixins the frame's XML names (mixin="ScrollBoxSelectorMixin", also through its templates). The game
+    -- copies each onto the frame when it makes it, a later one over an earlier one, so a method of Blizzard's own (GetStride,
+    -- GetView) answers on a census frame. A key the frame already has stays. A mixin table the client does not load is skipped.
+    -- Only a keyed child (nested): a top-level census frame is not initialized as the game does (its OnLoad does not run), so a real
+    -- method of its mixin answers nil where the stub answered an object (WorldMapFrame:GetCanvas). Only the scroll widgets' mixins
+    -- (ScrollBox*, ScrollBar*, Blizzard_SharedXML Scroll/ and Selector/): they read only fields of their own frame. A page mixin (a
+    -- portrait frame's SetTitle) would make an addon reach code that needs the layout the fake client does not give Blizzard's frames.
+    if nested and type(node.m) == "table" then
+        local merged
+        for _, name in ipairs(node.m) do
+            local mix = type(name) == "string" and (name:find("^ScrollBox") or name:find("^ScrollBar")) and rawget(_G, name)
+            if type(mix) == "table" then
+                merged = merged or {}
+                for k, v in pairs(mix) do merged[k] = v end
+            end
+        end
+        for k, v in pairs(merged or {}) do
+            if rawget(fr, k) == nil then rawset(fr, k, v) end
         end
     end
     for k, v in pairs(node.f or {}) do
@@ -2555,8 +2575,25 @@ function H.applyFields9(frames, fr, node)
             end
             rawset(fr, key, child)
         end
-        if type(child) == "table" and type(sub) == "table" then H.applyFields9(frames, child, sub) end
+        if type(child) == "table" and type(sub) == "table" then H.applyFields9(frames, child, sub, true) end
+        H.defaultView9(child)
     end
+end
+-- Level 9 (fix/final-regress): a ScrollBox list of Blizzard's frames has its view from its owner's OnLoad (ScrollUtil.
+-- InitScrollBoxListWithScrollBar, Blizzard_SharedXML Scroll/ScrollUtil.lua), which the fake client does not run for a census frame.
+-- An addon that walks the rows (ScrollBox:ForEachFrame) then read a nil view. The list gets an empty linear view, as the game gives
+-- it, so the walk finds no rows. A view an addon or the game code set stays.
+function H.defaultView9(box)
+    local mix = rawget(_G, "ScrollBoxListMixin") -- only a frame that has Blizzard's own list methods (a stub answers any method)
+    -- rawget: a stub frame answers any method name by making an object, which a read here must not do
+    if type(box) ~= "table" or type(mix) ~= "table" or type(mix.ForEachFrame) ~= "function" or rawget(box, "ForEachFrame") ~= mix.ForEachFrame then return end
+    if type(rawget(box, "GetView")) ~= "function" or type(rawget(box, "SetView")) ~= "function" then return end
+    local make = rawget(_G, "CreateScrollBoxListLinearView")
+    if type(make) ~= "function" then return end
+    local ok, view = pcall(box.GetView, box)
+    if not ok or view ~= nil then return end
+    local made, v = pcall(make)
+    if made and v then pcall(box.SetView, box, v) end
 end
 
 function H.applySurface(st, surface)
@@ -3045,6 +3082,40 @@ function H.applyRoot(frames, f, parent, own, templates)
         end
     end
 end
+-- Level 9 (fix/final-regress): the <Size> and <Anchors> of a frame's XML, the inherited templates' first. The game sets them before
+-- OnLoad, so a frame an addon reads in its own OnLoad or later (GetRect, GetPoint) has its place (Blizzard UI.xsd FrameType: Size,
+-- Anchors; an anchor's relativeTo names a global frame, relativeKey is "$parent" or "$parent.key"; $parent is the parent's name). An
+-- anchor to a frame that does not exist is left out, as the game rejects it.
+function H.xmlLayout(frames, f, def, parent, depth)
+    depth = depth or 0
+    if depth > 20 then return end
+    for n in tostring(def.inherits or ""):gmatch("[^,%s]+") do
+        local t = frames.addonTemplates[n]
+        if t then H.xmlLayout(frames, f, t, parent, depth + 1) end
+    end
+    local size = def.size
+    if size then
+        if size[1] ~= 0 and type(f.SetWidth) == "function" then pcall(f.SetWidth, f, size[1]) end
+        if size[2] ~= 0 and type(f.SetHeight) == "function" then pcall(f.SetHeight, f, size[2]) end
+    end
+    local pname = type(parent) == "table" and rawget(parent, "name") or nil
+    for _, a in ipairs(def.anchors or {}) do
+        local rel
+        if a.relativeTo then
+            local nm = a.relativeTo:gsub("%$[pP]arent", pname or "")
+            rel = rawget(_G, nm)
+        elseif a.relativeKey then
+            rel = parent
+            local rest = a.relativeKey:match("^%$[pP]arent(.*)$")
+            if rest == nil then rel = nil else
+                for k in rest:gmatch("%.([^.]+)") do rel = type(rel) == "table" and rawget(rel, k) or nil end
+            end
+        else rel = parent end
+        if type(rel) == "table" and a.point and type(f.SetPoint) == "function" then
+            pcall(f.SetPoint, f, a.point, rel, a.relativePoint or a.point, a.x, a.y)
+        end
+    end
+end
 -- One child of a template or an XML frame: made with its own templates, then its inline definition.
 function H.xmlChild(frames, parent, c, onLoads)
     local pname = rawget(parent, "name")
@@ -3060,6 +3131,7 @@ function H.xmlChild(frames, parent, c, onLoads)
     frames.addonTemplates["\0inline"] = inline
     H.applyTemplates(frames, child, "\0inline", onLoads)
     frames.addonTemplates["\0inline"] = nil
+    if frames.l9 then H.xmlLayout(frames, child, c, parent) end
     if c.text and c.type == "FontString" then child.text = rawget(_G, c.text) or c.text end
     if frames.l9 then
         H.applyRoot(frames, child, parent, c, c.inherits)
@@ -3103,6 +3175,7 @@ function H.xmlWidget(def)
     H.applyTemplates(frames, f, "\0inline", onLoads)
     frames.addonTemplates["\0inline"] = nil
     if frames.l9 then
+        H.xmlLayout(frames, f, def, parent)
         -- #405: the template's attributes too (its parentKey and parentArray name a key of the parent frame; the frame's own win)
         local own = { hidden = def.hidden, hiddenSet = def.hiddenSet, setAllPoints = def.setAllPoints }
         H.applyRoot(frames, f, nil, own, def.inherits)
@@ -3654,6 +3727,7 @@ local budgetActive = false
 -- Level 9 (#400): the runner's own work for a load-on-demand addon (reading the TOC, the Lua 5.1 scan, compiling) is not the
 -- script's: while this is set the hook counts nothing. The addon's files run counted.
 H.budgetPaused = false
+H.budgetFakeFree = false -- level 9: the fake client's own calls and instructions are not counted (set by the runner for each run)
 -- Read now: the offline runner hides jit (and may hide debug) from addon code, and a budgeted call can start while they are hidden.
 -- Without jit.off a compiled loop never reaches the hook.
 local debug, jit = debug, rawget(_G, "jit")
@@ -3671,6 +3745,16 @@ function H.budgeted(budget, fn, ...)
     -- being taken off: the error always lands inside the script.
     debug.sethook(function(ev)
         if H.budgetPaused then return end
+        -- Level 9 (fix/final-regress): the fake client's own work is not the addon's. A game method is one call; here it is a chain of Lua
+        -- calls (a position read walks the anchors, a CVar read looks up a table), which used the addon's budget (a large skin addon
+        -- ran out of it in a PLAYER_LOGIN handler that the game runs in well under a second). Only the work in the addon's and
+        -- Blizzard's own files counts.
+        if H.budgetFakeFree then
+            local fs = debug.getinfo(2, "S")
+            if fs and fs.what == "C" and ev ~= "count" then fs = debug.getinfo(3, "S") end -- a C function counts for the code that called it
+            local src = fs and fs.short_src
+            if src and (src == HARNESS_SRC or src:find("tests/fake_", 1, true) or src:find("tools/entry_runner", 1, true)) then return end
+        end
         spent = spent + (ev == "count" and COUNT_STEP or CALL_COST)
         if spent > budget then
             local where = debug.getinfo(2, "S")

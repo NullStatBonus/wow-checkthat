@@ -1428,6 +1428,9 @@ return function(env)
         if S.player.dead then S.player.dead = false; S.player.ghost = true; fire("PLAYER_ALIVE") end -- Release Spirit fires PLAYER_ALIVE
     end
     d.IsGuildMember = function(g) for _, m in ipairs(members()) do if m.guid == g then return true end end; return false end
+    -- fix/final-regress: the number of items the open vendor lists; 0 with no vendor open (wiki: API GetMerchantNumItems). The merchant
+    -- area's items list ({ { name =, ... } }) sets it; Ellesmere's merchant skin divides by it at login.
+    d.GetMerchantNumItems = function() local m = S.merchant; return m and type(m.items) == "table" and #m.items or 0 end
     d.CanMerchantRepair = function() return S.merchant ~= nil and S.merchant.canRepair and true or false end
     d.RepairAllItems = function()
         local cost, can = d.GetRepairAllCost()
@@ -2533,7 +2536,7 @@ return function(env)
         for i, m in ipairs(v) do need(type(m) == "table" and m.name, "macro " .. i .. " needs a name") end
         return copy(v)
     end
-    function build.merchant(v) need(type(v) == "table", "merchant is { canRepair = true }"); return copy(v) end
+    function build.merchant(v) need(type(v) == "table", "merchant is { canRepair = true, items = { ... } }"); return copy(v) end
     for key in pairs(UNIT_AREAS) do build[key] = buildUnit end
 
     -- the events each area fires (a candidate the client lacks is dropped by the caller)

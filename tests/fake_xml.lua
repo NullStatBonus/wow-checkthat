@@ -157,7 +157,25 @@ local function widget(el, anim)
     for _, m in ipairs(d.secureMixin) do d.mixin[#d.mixin + 1] = m end
     if el.tag == "Font" or el.tag == "FontString" then d.font = { font = a.font, height = a.height, outline = a.outline } end
     for _, c in ipairs(el.children) do
-        if c.tag == "KeyValues" then
+        if anim and c.tag == "Size" then
+            -- Level 9 (fix/final-regress): <Size x= y=> or <Size><AbsDimension x= y=/></Size> (Blizzard UI.xsd: SizeType). Read only
+            -- for level 9; levels 1-8 keep no layout.
+            local ab = c.children[1] and c.children[1].tag == "AbsDimension" and c.children[1].attrs or c.attrs
+            d.size = { tonumber(ab.x) or 0, tonumber(ab.y) or 0 }
+        elseif anim and c.tag == "Anchors" then
+            d.anchors = {}
+            for _, an in ipairs(c.children) do
+                if an.tag == "Anchor" then
+                    local off
+                    for _, o in ipairs(an.children) do
+                        if o.tag == "Offset" then off = o.children[1] and o.children[1].tag == "AbsDimension" and o.children[1].attrs or o.attrs end
+                    end
+                    off = off or an.attrs
+                    d.anchors[#d.anchors + 1] = { point = an.attrs.point, relativeTo = an.attrs.relativeTo, relativeKey = an.attrs.relativeKey,
+                        relativePoint = an.attrs.relativePoint, x = tonumber(off.x) or 0, y = tonumber(off.y) or 0 }
+                end
+            end
+        elseif c.tag == "KeyValues" then
             for _, kv in ipairs(c.children) do
                 if kv.tag == "KeyValue" then d.keyValues[#d.keyValues + 1] = { kv.attrs.key, kv.attrs.value, kv.attrs.type, kv.attrs.keyType } end
             end

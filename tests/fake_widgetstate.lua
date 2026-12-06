@@ -141,9 +141,20 @@ local function effScale(f)
 end
 -- Absolute rectangle, in screen units: a size and an anchor offset are in the frame's own scale, so the effective scale of the frame
 -- multiplies them (wiki: API Region GetEffectiveScale); the getters divide it again, as the game answers in the frame's units.
-local function rectOf(self, depth)
+-- fix/final-regress: memo holds the rectangles found in this one evaluation. A frame anchored twice to the same chain of frames
+-- (two points to a previous strip, Spoken's fade) took 2^depth steps without it; the answer is the same.
+local computeRect
+local function rectOf(self, depth, memo)
     depth = (depth or 0) + 1
     if depth > 25 or type(self) ~= "table" then return nil end
+    memo = memo or {}
+    local hit = memo[self]
+    if hit ~= nil then return hit or nil end
+    local r = computeRect(self, depth, memo)
+    memo[self] = r or false
+    return r
+end
+computeRect = function(self, depth, memo)
     if self == rawget(_G, "UIParent") then
         local r, s = screen(), effScale(self)
         return { l = 0, b = 0, w = r.w * s, h = r.h * s }
@@ -155,7 +166,7 @@ local function rectOf(self, depth)
     local left, right, cx, bottom, top, cy
     for _, p in ipairs(pts) do
         local rel = p.rel or parentOf(self) or rawget(_G, "UIParent")
-        local r = rectOf(rel, depth)
+        local r = rectOf(rel, depth, memo)
         if not r then return nil end
         local rs, s = SIDES[p.relPoint] or SIDES.CENTER, SIDES[p.point] or SIDES.CENTER
         local ax = rs[1] == "L" and r.l or (rs[1] == "R" and r.l + r.w or r.l + r.w / 2)
