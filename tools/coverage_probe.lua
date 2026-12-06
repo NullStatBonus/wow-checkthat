@@ -13,7 +13,7 @@ local addons = { { name = "CoverageProbe", fields = { title = "CoverageProbe", v
 local st = H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, taint = true, addons = addons, uiSource = H.uiSourceDir(client),
     clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
 local from = st.installedFrom or {}
-local SOURCE_CLASS = { ["fake_defaults.lua"] = "defaulted", ["fake_blizzard.lua"] = "modeled", ["character-state"] = "modeled", harvest = "measured", ["fake_defaults.lua (behavior)"] = "modeled", ["fake_encoding.lua"] = "modeled", ["fake_typed.lua"] = "defaulted", ["fake_typed.lua (nothing)"] = "defaulted", ["blizzard-ui"] = "modeled",
+local SOURCE_CLASS = { ["fake_defaults.lua"] = "defaulted", ["fake_blizzard.lua"] = "modeled", ["fake_final.lua"] = "modeled", ["character-state"] = "modeled", harvest = "measured", ["fake_defaults.lua (behavior)"] = "modeled", ["fake_encoding.lua"] = "modeled", ["fake_typed.lua"] = "defaulted", ["fake_typed.lua (nothing)"] = "defaulted", ["blizzard-ui"] = "modeled",
     census = "measured", ["item-database"] = "measured", ["events-list"] = "measured", ["capi-state"] = "modeled", ["census-data"] = "modeled", ["measured-values"] = "measured", ["fake_recorded.lua"] = "measured" }
 -- A source ending in "(nothing)" is a function the fake client answers with nothing on purpose; it counts as defaulted whatever its file.
 local function sourceClass(src)
@@ -102,6 +102,8 @@ classify.values, classify.strings = present, present
 function classify.enums(name) return (type(_G.Enum) == "table" and _G.Enum[name] ~= nil) and "measured" or "missing", "census" end
 function classify.templates(name)
     if templates[name] then return "modeled", "templates.json" end
+local overlay = st.frames and st.frames.templates8 and st.frames.templates8[name]
+if overlay then return "modeled", overlay.intrinsic and "UI source (intrinsic)" or "UI source XML" end
     if surface.game and surface.game.templateNames and surface.game.templateNames[name] then return "stub", "name only" end
     return "missing", ""
 end

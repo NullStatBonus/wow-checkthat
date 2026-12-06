@@ -135,7 +135,7 @@ local SPECIAL = {
 local REPLACES = { ["fake_typed.lua"] = true, ["fake_typed.lua (nothing)"] = true, ["fake_defaults.lua"] = true }
 -- Static game data the harvest or the item database answers (measured too): it keeps its answer, and the measured value of the exact template
 -- fills an answer of nothing (an item id the database lacks).
-local FILLS = { ["item-database"] = true, harvest = true }
+local FILLS = { ["fake_final.lua"] = true, ["item-database"] = true, harvest = true }
 -- C_* state models (tests/fake_capi.lua, tests/fake_capi_state.lua) whose idle answer is game data: the value a test set in the area named here
 -- (ctx.state) wins, then the measured exact template, then the model's own answer.
 local CAPI_AREA = { ["C_Map.GetAreaInfo"] = "areas", ["C_GameRules.IsGameRuleActive"] = "gameRules", ["C_GameRules.GetGameRuleAsFloat"] = "gameRules" }

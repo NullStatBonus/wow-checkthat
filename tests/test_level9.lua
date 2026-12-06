@@ -3962,4 +3962,313 @@ test("feat/l9-v17-consumers: new measured values answer by exact template, the f
 end)
 -- === end of feat/l9-v17-consumers ===
 
+-- === feat/bar-final: state models of the last calls addons make, and the Blizzard source the fake client reads for them ===
+local function tmpTree(files)
+    local dir = os.tmpname()
+    os.remove(dir)
+    os.execute("mkdir -p " .. dir)
+    for path, text in pairs(files) do
+        local sub = path:match("^(.*)/[^/]*$")
+        if sub then os.execute("mkdir -p " .. dir .. "/" .. sub) end
+        local f = assert(io.open(dir .. "/" .. path, "w")); f:write(text); f:close()
+    end
+    return dir
+end
+
+test("feat/bar-final: a TOC lists a [Family] and a [Game] folder, an XML file's Lua and a vanilla-only line", function()
+    local U = dofile("tests/fake_uisource.lua")
+    U.loadfile = loadfile
+    local dir = tmpTree({
+        ["Blizzard_X/Classic/MapUtil.lua"] = "MapUtil = {}", ["Blizzard_X/Vanilla/Quest.lua"] = "A = 1", ["Blizzard_X/Vec.xml"] = '<Ui><Script file="Vector.lua"/><Include file="Sub\\More.xml"/></Ui>',
+        ["Blizzard_X/Vector.lua"] = "V = 1", ["Blizzard_X/Sub/More.xml"] = '<Ui><Script file="Deep.lua"/></Ui>', ["Blizzard_X/Sub/Deep.lua"] = "D = 1",
+    })
+    local toc = "[Family]\\MapUtil.lua\n[Game]\\Quest.lua [AllowLoadGameType vanilla, tbc]\n[Game]\\Cata.lua [AllowLoadGameType cata]\nVec.xml\nVector.lua\n"
+    T.same(U.luaFiles(dir, "Blizzard_X", toc, U.GAME_TYPES.era, "era", true), { "Classic/MapUtil.lua", "Vanilla/Quest.lua", "Vector.lua", "Sub/Deep.lua" }, "late: folders resolve, XML Lua joins in order")
+    T.same(U.luaFiles(dir, "Blizzard_X", toc, U.GAME_TYPES.era, "era", false), { "Vector.lua", "Sub/Deep.lua" }, "first pass: the folders stay unresolved, the XML Lua is read")
+end)
+
+test("feat/bar-final: a flavored TOC is read by the late pass only, for an addon with no plain TOC", function()
+    local U = dofile("tests/fake_uisource.lua")
+    local dir = tmpTree({ ["Blizzard_A/Blizzard_A_Vanilla.toc"] = "A.lua", ["Blizzard_B/Blizzard_B.toc"] = "B.lua", ["Blizzard_B/Blizzard_B_Vanilla.toc"] = "Other.lua",
+        ["Blizzard_C/Blizzard_C_Classic.toc"] = "C.lua" })
+    T.eq(U.readToc(dir, "Blizzard_A", "era", false), nil)
+    T.eq(U.readToc(dir, "Blizzard_A", "era", true), "A.lua")
+    T.eq(U.readToc(dir, "Blizzard_B", "era", false), "B.lua", "the plain TOC wins")
+    T.eq(U.readToc(dir, "Blizzard_C", "era", true), "C.lua", "a family TOC is read too")
+    T.eq(U.readToc(dir, "Blizzard_C", "forever", true), nil, "another client has no such suffix")
+end)
+
+test("feat/bar-final: the sandbox gives the files of one addon one private table", function()
+    local U = dofile("tests/fake_uisource.lua")
+    local dir = tmpTree({ ["Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "One.lua\nTwo.lua\n", ["Blizzard_SharedXMLBase/One.lua"] = "local _, ns = ...; ns.style = { atlas = 'x' }",
+        ["Blizzard_SharedXMLBase/Two.lua"] = "local _, ns = ...; SeenAtlas = ns.style and ns.style.atlas" })
+    local restore = H.snapshot()
+    T.finally(restore)
+    local st = H.stubClient({ client = assert(H.clientSurface("era", ".")), widgets = true, gameData = true, level8 = true, level9 = true })
+    U.loadfile = loadfile
+    local E = U.sandbox(U.index(dir, "era"), st)
+    T.eq(rawget(E, "SeenAtlas"), "x")
+end)
+
+local function final(fn, toc, spec) return withState(9, fn, toc, spec) end
+
+test("feat/bar-final: StopSound keeps the handle, a portrait is the unit's texture and a texture file clears it", function()
+    T.eq(final(function(ctx, st)
+        local tex = CreateFrame("Frame"):CreateTexture()
+        SetPortraitTexture(tex, "player")
+        local shown = st.character.state().portraits
+        local a = shown[tex] ~= nil
+        SetPortraitTexture(tex, "target") -- no target: no portrait
+        local b = shown[tex] ~= nil
+        SetPortraitTexture(tex, "player")
+        SetPortraitToTexture(tex, 136116)
+        StopSound(7, 250)
+        return J(a, b, shown[tex], tex:GetTexture(), st.character.state().sounds.stopped[7])
+    end), "returned [true|false|nil|136116|250]")
+end)
+
+test("feat/bar-final: the specialization role comes from the class, the tab's own role wins, and a group answers the active spec", function()
+    local f = function(ctx)
+        local fresh = J(GetSpecializationRole(1), GetSpecializationRole(3), GetNumSpecializations())
+        ctx.character({ talents = { tabs = { { name = "Arms", talents = { { name = "a", rank = 0, maxRank = 3 } } },
+            { name = "Fury", talents = { { name = "b", rank = 0, maxRank = 3 } } },
+            { name = "Protection", role = "TANK", talents = { { name = "c", rank = 5, maxRank = 5 } } } } } })
+        return J(fresh, GetSpecializationRole(), GetTalentGroupRole(1), GetTalentGroupRole(2), GetNumSpecializations())
+    end
+    T.eq(final(f, ERA), "returned [DAMAGER|TANK|3|TANK|TANK|nil|3]")
+    T.eq(final(function() return GetNumSpecializations() end, FOREVER), "returned [3]")
+end)
+
+test("feat/bar-final: a talent is found by its id and preview points stop at the rank limit", function()
+    T.eq(final(function(ctx, st)
+        ctx.character({ talents = { tabs = { { name = "Arms", talents = { { name = "Deflection", id = 77, rank = 1, maxRank = 3, tier = 1, column = 2 } } } } } })
+        local id, name, _, selected = GetTalentInfoByID(77)
+        AddPreviewTalentPoints(1, 1, 5)
+        local up = st.character.state().talentPreview["1:1"]
+        AddPreviewTalentPoints(1, 1, -9)
+        return J(id, name, selected, up, st.character.state().talentPreview["1:1"], GetTalentInfoByID(78))
+    end, ERA), "returned [77|Deflection|true|2|0]", "preview points stop at the rank limit and at zero")
+end)
+
+test("feat/bar-final: heal prediction splits the heals and absorbs from the unit's state", function()
+    T.eq(final(function(ctx)
+        ctx.character({ target = { name = "Ally", level = 60, incomingHeal = 40 } })
+        local mine, others = UnitGetDetailedHealPrediction("target", "player")
+        local noHealer, others2 = UnitGetDetailedHealPrediction("target")
+        return J(mine, others, noHealer, others2, UnitBattlePetLevel("target"))
+    end, ERA), "returned [40|0|0|40|0]")
+end)
+
+test("feat/bar-final: a unit's selection type follows its reaction, a missing unit is the player's own", function()
+    T.eq(final(function(ctx)
+        local none = J(UnitSelectionType("target"), UnitSelectionType("target", true), UnitSelectionType("player"))
+        ctx.character({ target = { name = "Defias Thug", level = 12, hostile = true } })
+        local r, g, b = UnitSelectionColor("player")
+        return J(none, UnitSelectionType("target"), r, g, b, UnitInBattleground("player"))
+    end, FOREVER), "returned [4|5|4|0|0|0|1|nil]")
+end)
+
+test("feat/bar-final: a data request answers with its load event, true for an item (through the item queue) and a spell the client has data for", function()
+    T.eq(final(function(ctx)
+        local got = {}
+        local f = CreateFrame("Frame")
+        f:RegisterEvent("ITEM_DATA_LOAD_RESULT"); f:RegisterEvent("SPELL_DATA_LOAD_RESULT")
+        f:SetScript("OnEvent", function(_, e, id, okay) got[#got + 1] = e .. ":" .. id .. ":" .. tostring(okay) end)
+        C_Item.RequestLoadItemData(12640)
+        C_Spell.RequestLoadSpellData(1459)
+        local before = #got
+        ctx.advance(1)
+        return J(before, table.concat(got, ","))
+    end, FOREVER), "returned [0|ITEM_DATA_LOAD_RESULT:12640:true,SPELL_DATA_LOAD_RESULT:1459:true]")
+end)
+
+test("feat/bar-final: a trainer service is bought once, for its cost, and the filters are kept", function()
+    T.eq(final(function(ctx, st)
+        ctx.character({ money = 500 })
+        st.character.state().trainer = { services = { { name = "Heroic Strike", rank = 2, category = "available", cost = 300 }, { name = "Rend", category = "unavailable", cost = 10 } } }
+        BuyTrainerService(2); local a = GetMoney()
+        BuyTrainerService(1); local b = GetMoney()
+        BuyTrainerService(1)
+        SetTrainerServiceTypeFilter("used", 0)
+        return J(a, b, GetMoney(), st.character.state().trainer.services[1].category, GetTrainerServiceTypeFilter("used"), GetTrainerServiceTypeFilter("available"))
+    end, ERA), "returned [500|200|200|used|0|1]")
+end)
+
+test("feat/bar-final: the Encounter Journal answers from its tiers, instances and encounters, and nothing when empty", function()
+    T.eq(final(function(ctx, st)
+        local empty = J(EJ_GetNumTiers(), EJ_GetInstanceByIndex(1, false))
+        st.character.state().journal = { tier = 1, tiers = { { name = "Classic", instances = { { id = 63, name = "Deadmines", isRaid = false, mapID = 36, link = "L",
+            encounters = { { id = 89, name = "Edwin", description = "D", creatures = { { id = 1, name = "Edwin VanCleef", displayInfo = 11 } } } } },
+            { id = 741, name = "Molten Core", isRaid = true } } } }, sections = { [5] = { title = "Phase" } } }
+        local id, name = EJ_GetInstanceByIndex(1, false)
+        local rid, rname = EJ_GetInstanceByIndex(1, true)
+        local ename, _, eid = EJ_GetEncounterInfoByIndex(1, 63)
+        return J(empty, EJ_GetNumTiers(), EJ_GetTierInfo(1), id, name, rid, rname, EJ_GetInstanceInfo(63), ename, eid, EJ_GetEncounterInfo(89), EJ_GetCreatureInfo(1, 89), C_EncounterJournal.GetSectionInfo(5).title)
+    end, ERA), "returned [0|1|Classic|63|Deadmines|741|Molten Core|Deadmines|Edwin|89|Edwin|1|Phase]")
+end)
+
+test("feat/bar-final: a flyout lists its spells and is known when one is", function()
+    T.eq(final(function(ctx, st)
+        st.character.state().flyouts = { [9] = { name = "Poisons", description = "d", slots = { 8679, 2823 } } }
+        local before = J(GetFlyoutInfo(9))
+        ctx.character({ known = { 8679 } })
+        local _, _, n, known = GetFlyoutInfo(9)
+        local spell, override, slotKnown = GetFlyoutSlotInfo(9, 1)
+        return J(before, n, known, spell, override, slotKnown, GetFlyoutSlotInfo(9, 3), GetFlyoutInfo(1))
+    end, ERA), "returned [Poisons|d|2|false|2|true|8679|8679|true|nil|nil|nil|0|false]")
+end)
+
+test("feat/bar-final: the item family, quest info and link come from the item data and the bags", function()
+    T.eq(final(function(ctx)
+        ctx.character({ bags = { [0] = { slots = { [1] = { id = 11836, count = 1 }, [2] = { id = 10006, count = 1 } } } }, equipment = { [1] = { id = 10037, quality = 1 } } })
+        local q, plain = C_Container.GetContainerItemQuestInfo(0, 1), C_Container.GetContainerItemQuestInfo(0, 2)
+        return J(C_Item.GetItemFamily(3043), C_Item.GetItemFamily(19285), C_Item.GetItemFamily(10006), C_Item.GetItemFamily(424242), q.isQuestItem, plain.isQuestItem,
+            C_Container.GetContainerItemQuestInfo(0, 5).isQuestItem, C_Item.GetItemLink({ bagID = 0, slotIndex = 1 }) == C_Container.GetContainerItemLink(0, 1),
+            C_Item.GetItemLink({ equipmentSlotIndex = 1 }) == GetInventoryItemLink("player", 1), C_Item.GetItemLink({}))
+    end, ERA), "returned [1|2|0|nil|true|false|false|true|true]")
+    T.eq(withState(8, function() return (C_Item.GetItemFamily(3043)) end, ERA), "returned [nil]", "level 8 answers nothing")
+    T.eq(final(function(ctx)
+        ctx.character({ bags = { [0] = { slots = { [1] = { id = 12640 } } } }, equipment = { [1] = { id = 12640, quality = 4 } } })
+        local bagGUID, worn = C_Item.GetItemGUID({ bagID = 0, slotIndex = 1 }), C_Item.GetItemGUID({ equipmentSlotIndex = 1 })
+        return J(bagGUID ~= worn, C_Item.GetItemIDByGUID(bagGUID), C_Item.GetItemLinkByGUID(bagGUID) == C_Container.GetContainerItemLink(0, 1), C_Item.GetItemIDByGUID(worn),
+            C_Item.GetItemGUID({ bagID = 0, slotIndex = 9 }), C_Item.GetItemIDByGUID("Item-9"))
+    end, FOREVER), "returned [true|12640|true|12640|nil]", "an item is found by the guid of its place; an empty slot has none")
+end)
+
+test("feat/bar-final: a boolean picks a color value, the combat log call is the combat log's, CVar info is the CVar's", function()
+    T.eq(final(function()
+        SetCVar("autoLootDefault", "1")
+        local value, default = C_CVar.GetCVarInfo("autoLootDefault")
+        return J(C_CurveUtil.EvaluateColorValueFromBoolean(true, 0.25, 0.75), C_CurveUtil.EvaluateColorValueFromBoolean(false, 0.25, 0.75),
+            value, default, C_CVar.GetCVarInfo("noSuchCVar"))
+    end, FOREVER), "returned [0.25|0.75|1|0|nil]")
+    T.eq(final(function() return select("#", C_CombatLog.GetCurrentEventInfo()), select("#", CombatLogGetCurrentEventInfo()) end, ERA), "returned [0, 0]")
+end)
+
+test("feat/bar-final: AbbreviateLargeNumbers follows the breakpoint data and falls back to AbbreviateNumbers", function()
+    T.eq(final(function()
+        local data = { { breakpoint = 1000000, abbreviation = "M", significandDivisor = 100000, fractionDivisor = 10 }, { breakpoint = 1000, abbreviation = "K", significandDivisor = 100, fractionDivisor = 10 } }
+        return J(AbbreviateLargeNumbers(1234567, { breakpointData = data }), AbbreviateLargeNumbers(15500, { breakpointData = data }), AbbreviateLargeNumbers(999, { breakpointData = data }),
+            AbbreviateLargeNumbers(15500) == AbbreviateNumbers(15500), AbbreviateLargeNumbers("x"))
+    end, FOREVER), "returned [1.2M|15.5K|999|true|nil]")
+end)
+
+test("feat/bar-final: spell overrides, spellbook membership and the spellbook item type come from the character", function()
+    T.eq(final(function(ctx, st)
+        ctx.character({ known = { 8679 } })
+        st.character.state().spellOverrides = { [8679] = 999 }
+        return J(C_Spell.GetOverrideSpell(8679), C_Spell.GetOverrideSpell(1459), C_SpellBook.IsSpellKnownOrInSpellBook(8679), C_SpellBook.IsSpellKnownOrInSpellBook(1459),
+            C_SpellBook.IsSpellKnownOrInSpellBook("x"), C_SpellBook.GetSpellBookItemType(99, 0))
+    end, FOREVER), "returned [999|1459|true|false|false|nil]")
+end)
+
+test("feat/bar-final: tracking, the user waypoint, nameplate insets, a cinematic, a taxi and a shared quest keep their state", function()
+    T.eq(final(function(ctx, st)
+        C_ContentTracking.StartTracking(2, 11); C_ContentTracking.StartTracking(2, 5)
+        local ids = J(unpack(C_ContentTracking.GetTrackedIDs(2)))
+        C_ContentTracking.StopTracking(2, 5)
+        C_SuperTrack.SetSuperTrackedUserWaypoint(true)
+        C_NamePlateManager.SetNamePlateHitTestInsets(1, 2, 3, 4, 5)
+        local s = st.character.state()
+        s.cinematic = { playing = true }; StopCinematic()
+        s.sharedQuest = { id = 4001, title = "Shared Errand" }
+        ConfirmAcceptQuest()
+        return J(ids, C_ContentTracking.IsTracking(2, 5), C_ContentTracking.IsTracking(2, 11), C_SuperTrack.IsSuperTrackingUserWaypoint(),
+            C_NamePlateManager.GetNamePlateHitTestInsets(1), s.cinematic.playing, s.sharedQuest, s.quests[1].title)
+    end, FOREVER), "returned [5|11|false|true|true|2|false|nil|Shared Errand]")
+end)
+
+test("feat/bar-final: a guild faction, a score row and an unguilded character", function()
+    T.eq(final(function(ctx)
+        local none = J(C_Reputation.GetGuildFactionData(), C_PvP.GetScoreInfo(1), UnitInBattleground("player"))
+        ctx.character({ guild = { name = "Order" }, reputation = { factions = { { name = "Order", factionID = 1168, standingID = 5, min = 0, max = 100, value = 40 } } },
+            pvp = { scores = { { name = UnitName("player"), killingBlows = 3 } } } })
+        local g = C_Reputation.GetGuildFactionData()
+        return J(none, g.factionID, g.currentStanding, C_PvP.GetScoreInfo(1).killingBlows, C_PvP.GetScoreInfo(2), UnitInBattleground("player"))
+    end, FOREVER), "returned [nil|nil|nil|1168|40|3|nil|1]")
+end)
+
+test("feat/bar-final: issecure is true in Blizzard's own code only, StaticPopup walks the shown dialogs, a font family takes its first member", function()
+    T.eq(final(function()
+        local shown = {}
+        for i = 1, 2 do local p = CreateFrame("Frame", "StaticPopup" .. i); if i == 2 then p:Hide() else p:Show() end end
+        StaticPopup_ForEachShownDialog(function(d) shown[#shown + 1] = d:GetName() end)
+        local fam = CreateFontFamily("FinalFamily", { { alphabet = "roman", file = "Fonts\\FRIZQT__.TTF", height = 13, flags = "" } })
+        local file, size = fam:GetFont()
+        local fromBlizzard = loadstring("local secure = issecure(); return secure", "@Interface/AddOns/Blizzard_Fake/Fake.lua")
+        setfenv(fromBlizzard, { issecure = issecure })
+        return J(issecure(), fromBlizzard(), table.concat(shown, ","), size, #fam.members)
+    end, ERA), "returned [false|true|StaticPopup1|13|1]", "the caller's own file decides: Blizzard's is secure, the test's is not")
+end)
+
+test("feat/bar-final: a duration comes from the action, totem or aura state, a color from the dispel type", function()
+    T.eq(final(function(ctx)
+        ctx.character({ player = { totems = { [1] = { name = "Stoneclaw", start = 100, duration = 15, icon = 1 } } },
+            auras = { player = { { name = "Weakened Soul", spellId = 6788, harmful = true, dispelName = "Curse", duration = 30, expires = 130 } } } })
+        local totem, none = GetTotemDuration(1), GetTotemDuration(2)
+        local aura = C_UnitAuras.GetAuraDataByIndex("player", 1, "HARMFUL")
+        local d = C_UnitAuras.GetAuraDuration("player", aura.auraInstanceID)
+        return J(totem:GetTotalDuration(), none, d:GetTotalDuration(), C_UnitAuras.GetAuraDuration("player", 424242), C_ActionBar.GetActionCooldownDuration(1))
+    end, FOREVER), "returned [15|nil|30|nil|nil]")
+end)
+
+test("feat/bar-final: the inspect specialization, the equipped artifact and a private aura sound", function()
+    T.eq(final(function(ctx)
+        local id = C_UnitAuras.AddPrivateAuraAppliedSound({ unitToken = "player", spellID = 1, soundFileID = 5 })
+        local before = C_SpecializationInfo.GetInspectSpecialization("player")
+        ctx.character({ equipment = { [16] = { id = 19019, quality = 6, artifactDisabled = true } } })
+        local a = J(HasArtifactEquipped(), C_ArtifactUI.IsEquippedArtifactDisabled())
+        C_UnitAuras.RemovePrivateAuraAppliedSound(id)
+        return J(id, before, a, C_SpecializationInfo.GetInspectSpecialization("target"))
+    end, FOREVER), "returned [1|0|true|true|0]")
+end)
+
+test("feat/bar-final: the coverage report counts these calls modeled, a mock still wins, and level 8 has none of them", function()
+    local restore = H.snapshot()
+    T.finally(restore)
+    local st = H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
+        clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
+    for _, name in ipairs({ "StopSound", "EJ_GetNumTiers", "UnitSelectionType", "C_Spell.GetOverrideSpell", "C_Item.GetItemFamily" }) do
+        T.eq(st.installedFrom[name], "fake_final.lua", name)
+    end
+    T.eq(withState(8, function() return (C_Item.GetItemFamily(3043)) end, ERA), "returned [nil]", "level 8 answers nothing")
+end)
+
+
+test("feat/bar-final: a rarity color is the step at or under the score from the season's steps, nothing for an idle character or a low score", function()
+    local f = function(ctx, st)
+        local none = J((C_ChallengeMode.GetSpecificDungeonOverallScoreRarityColor(500)))
+        st.character.state().challenge = { scoreColors = { { 0, 0.5, 0.5, 0.5 }, { 1000, 0, 1, 0 }, { 2000, 0, 0.5, 1 } } }
+        local c, d, e = C_ChallengeMode.GetSpecificDungeonOverallScoreRarityColor(1500), C_ChallengeMode.GetSpecificDungeonOverallScoreRarityColor(2500), C_ChallengeMode.GetSpecificDungeonOverallScoreRarityColor(-1)
+        return J(none, c.g, d.b, e)
+    end
+    T.eq(final(f, ERA), "returned [nil|1|1|nil]")
+    T.eq(final(f, FOREVER), "returned [nil|1|1|nil]")
+end)
+
+test("feat/bar-final: a watched unit frame is registered until it is unregistered", function()
+    T.eq(final(function()
+        local a, b = CreateFrame("Frame"), CreateFrame("Frame")
+        RegisterUnitWatch(a); RegisterUnitWatch(b, true)
+        local both = J(UnitWatchRegistered(a), UnitWatchRegistered(b), UnitWatchRegistered(CreateFrame("Frame")))
+        UnregisterUnitWatch(a)
+        return J(both, UnitWatchRegistered(a), UnitWatchRegistered(b), UnitWatchRegistered(nil))
+    end, FOREVER), "returned [true|true|false|false|true|false]")
+end)
+
+test("feat/bar-final: a template the census names is read from the XML of the source, with its type, parent template and key values", function()
+    local U = dofile("tests/fake_uisource.lua")
+    U.loadfile = loadfile
+    local dir = tmpTree({ ["Blizzard_AuraContainer/Blizzard_AuraContainer.toc"] = "Thing.xml\n",
+        ["Blizzard_AuraContainer/Thing.xml"] = '<Ui><AuraContainer name="CustomThingTemplate" inherits="BaseTemplate" virtual="true"><KeyValues><KeyValue key="a" value="1" type="number"/></KeyValues></AuraContainer>'
+            .. '<Frame name="Other" virtual="true"/><Frame name="NotWanted" virtual="true"/></Ui>' })
+    local got = U.sourceTemplates(dir, "forever", { CustomThingTemplate = true, Other = true, Missing = true })
+    T.eq(got.CustomThingTemplate.type, "AuraContainer")
+    T.eq(got.CustomThingTemplate.inherits, "BaseTemplate")
+    T.same(got.CustomThingTemplate.keyValues, { { "a", "1", "number" } })
+    T.eq(got.Other.type, "Frame")
+    T.eq(got.NotWanted, nil, "a name the census does not list is left")
+    T.eq(got.Missing, nil)
+end)
+
 finish()

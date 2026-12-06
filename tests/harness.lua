@@ -3378,6 +3378,9 @@ end
 function H.uiSourceDir(client, given)
     if given == false then return nil end
     if type(given) == "string" and given ~= "" then return given end
+    -- A test file (luajit tests/test_x.lua) gives the same results whatever the tester's .ct.env sets: only a run that names a folder reads one.
+    local script = type(arg) == "table" and arg[0] or ""
+    if script:match("[/\\]?test_[%w_]*%.lua$") then return nil end
     local v = os.getenv(client == "era" and "CT_UI_SOURCE_ERA" or client == "forever" and "CT_UI_SOURCE_FOREVER" or "CT_UI_SOURCE_NONE")
     return v and v ~= "" and v or nil
 end
@@ -3437,6 +3440,7 @@ function H.level8(st, env)
     local files = { "fake_blizzard.lua", "fake_defaults.lua", "fake_encoding.lua" }
     if env.level9 then files[#files + 1] = "fake_character.lua" end -- level 9: the character state model (answers FROM st.character)
     if env.level9 then files[#files + 1] = "fake_capi.lua"; files[#files + 1] = "fake_capi_state.lua" end -- level 9: the item database, event list, game rules, registries (feat/bar-capi)
+    if env.level9 then files[#files + 1] = "fake_final.lua" end -- level 9: state models of the last calls addons make (feat/bar-final)
     for _, file in ipairs(files) do
         local chunk = loadfile(here .. "/" .. file)
         if chunk then
@@ -3446,6 +3450,14 @@ function H.level8(st, env)
             for path in pairs(defs) do names[#names + 1] = path end
             table.sort(names) -- a table before its members
             for _, path in ipairs(names) do
+                -- feat/bar-final: a model of fake_final.lua replaces a chosen answer of fake_defaults.lua (never a model or a measurement).
+                if file == "fake_final.lua" and env.finalOverride and env.finalOverride[path]
+                    and (st.installedFrom[path] == "fake_defaults.lua" or st.installedFrom[path] == "fake_defaults.lua (nothing)"
+                        or (env.finalOverride[path] == "noop" and st.installedFrom[path] == "fake_blizzard.lua")) then
+                    local ns, member = path:match("^([^%.]+)%.(.+)$")
+                    local holder = ns and rawget(_G, ns) or _G
+                    if type(holder) == "table" then rawset(holder, member or path, defs[path]); st.installedFrom[path] = file; installed[#installed + 1] = path end
+                end
                 put(path, defs[path], (file == "fake_capi.lua" or file == "fake_capi_state.lua") and env.capiSources and env.capiSources[path]
                     or file == "fake_character.lua" and "character-state"
                     or (file == "fake_defaults.lua" and env.behaviorNames and env.behaviorNames[path]) and "fake_defaults.lua (behavior)"
@@ -3457,6 +3469,13 @@ function H.level8(st, env)
                 end
             end
         end
+    end
+    -- Level 9, late pass: Blizzard's Lua of the addons a flavored TOC names (Classic Era's Blizzard_SharedXML_Vanilla.toc), for the names the hand
+    -- ports above left census stubs.
+    if st.level9 and env.uiSource then
+        local chunk = loadfile(here .. "/fake_uisource.lua")
+        env.loadfile = loadfile
+        if chunk then for _, path in ipairs(chunk().load(st, env.uiSource, env.client, env, true)) do installed[#installed + 1] = path end end
     end
     for name, fn in pairs(measured) do
         if not (env.level9Names and env.level9Names[name]) then put(name, fn, "census") end
