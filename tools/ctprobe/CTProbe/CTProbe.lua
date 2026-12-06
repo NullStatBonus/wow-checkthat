@@ -1479,26 +1479,18 @@ local function shapeOf(...)
     end
     return { n = n, t = t }
 end
-local function halfOf(names, part) -- v18: the names of one half of the fixed list (part 1 or 2), or all of them when no part is named
-    if not part then return names end
-    local out, mid = {}, math.ceil(#names / 2)
-    for i, name in ipairs(names) do if (part == 1) == (i <= mid) then out[#out + 1] = name end end
-    return out
-end
-local function shapes(onDone, part)
+local function shapes(onDone)
     if shapeRun then say("shapes: a run is still going, " .. shapeRun.left .. " calls left") return end
     CTProbeDB = CTProbeDB or {}
     local v, b, _, toc = GetBuildInfo()
     local key = tostring(v) .. "." .. tostring(b)
     CTProbeDB.shapes = CTProbeDB.shapes or {}
     CTProbeDB.shapesInfo = CTProbeDB.shapesInfo or {}
-    local db = part == 2 and CTProbeDB.shapes[key] or {} -- the second half adds to the first
+    local db = {}
     CTProbeDB.shapes[key] = db -- a fresh run of this build replaces the one before it
     CTProbeDB.shapesInfo[key] = { toc = toc }
     local queue, funcs = {}, 0
-    local all = {}
-    for name in SHAPE_NAMES:gmatch("%S+") do all[#all + 1] = name end
-    for _, name in ipairs(halfOf(all, part)) do -- fixed: no global can change which functions are called
+    for name in SHAPE_NAMES:gmatch("%S+") do -- fixed: no global can change which functions are called
         if type(_G[name]) == "function" then
             funcs = funcs + 1
             db[name] = {}
@@ -1914,21 +1906,19 @@ local function valueEncode(v, depth, budget, allowed, forbidden)
     if ints > 0 and (strs > 0 or ints ~= count or #v ~= ints) then return nil, "keys" end
     return out
 end
-local function values(onDone, part)
+local function values(onDone)
     if valueRun then say("values: a run is still going, " .. valueRun.left .. " calls left") return end
     CTProbeDB = CTProbeDB or {}
     local v, b, _, toc = GetBuildInfo()
     local key = tostring(v) .. "." .. tostring(b)
     CTProbeDB.values = CTProbeDB.values or {}
     CTProbeDB.valuesInfo = CTProbeDB.valuesInfo or {}
-    local db = part == 2 and CTProbeDB.values[key] or {} -- the second half adds to the first
+    local db = {}
     CTProbeDB.values[key] = db -- a fresh run of this build replaces the one before it
     CTProbeDB.valuesInfo[key] = { toc = toc, locale = GetLocale and GetLocale() or nil }
     local allowed, forbidden = valueAllowed(), {}
     local queue, funcs = {}, 0
-    local all = {}
-    for name in VALUE_NAMES:gmatch("%S+") do all[#all + 1] = name end
-    for _, name in ipairs(halfOf(all, part)) do -- fixed: no global can change which functions are called
+    for name in VALUE_NAMES:gmatch("%S+") do -- fixed: no global can change which functions are called
         if valueResolve(name) then
             funcs = funcs + 1
             db[name] = {}
@@ -2438,12 +2428,12 @@ end
 
 -- /ctp collect (v17, in parts since v18): every reading in order, spread over frames, safe in a city (reads only), paused in combat, and resumable.
 -- WoW writes the saved variables only at /reload or logout, so a long run that ends in a game crash loses all it read (a v17 run on Forever did).
--- So the run is cut into parts: a part is one bounded batch (items 20000 ids, spells 50000 ids, spell flags 10000 spells, the atlases, half of the
--- shapes, half of the values). After each part the run stops and asks for a /reload; /ctp collect then goes on with the next part. The state is
--- CTProbeDB.collect = { running, stage, pos, part }: pos is where the next batch of the stage starts (an id, or the half for shapes and values) and
--- part counts the parts finished. The small stages (measure, maps, widgets, item classes, traits) run in front of the next batch's part.
+-- So the run is cut into parts: a part is one bounded batch (items 100000 ids, spells 250000 ids, spell flags 100000 spells, the shapes, the values;
+-- the atlases run with the first items part). A whole Forever run is at most 10 parts and Era 5. After each part the run stops and asks for a /reload; /ctp collect then goes on with the next part. The state is
+-- CTProbeDB.collect = { running, stage, pos, part }: pos is where the next batch of the stage starts (an id) and
+-- part counts the parts finished. The small stages (measure, maps, widgets, atlases, item classes, traits) run in front of the next batch's part.
 local COLLECT_RANGE = { era = { items = 60000, spells = 100000 }, forever = { items = 260000, spells = 500000 } } -- the highest ids a run asks for
-local ITEM_PART, SPELL_PART, FLAG_PART = 20000, 50000, 10000
+local ITEM_PART, SPELL_PART, FLAG_PART = 100000, 250000, 100000 -- Forever: 3 + 2 + about 3 spell flag parts + the shapes + the values: 10 at most; Era: 5
 local function collectClient() local _, _, _, toc = GetBuildInfo(); return (tonumber(toc) or 0) >= 16000 and "forever" or "era" end
 local function collectMax(field) return (CTProbeDB.collectRange or COLLECT_RANGE[collectClient()])[field] end -- collectRange is for the tests
 local function chunked(field, size, run) -- one stage in id chunks; st.pos is where the next chunk starts
@@ -2458,12 +2448,6 @@ local function chunked(field, size, run) -- one stage in id chunks; st.pos is wh
 end
 local function whenFree(busy, go) -- wait until a run that is still going has ended
     if busy() then C_Timer.After(1, function() whenFree(busy, go) end) else go() end
-end
-local function halves(run) -- shapes and values: pos 1 reads the first half, pos 2 the second
-    return function(st, done, again)
-        local part = st.pos or 1
-        run(function() if part >= 2 then done() else st.pos = 2; again() end end, part)
-    end
 end
 local function countRows(t) local n = 0; for _ in pairs(type(t) == "table" and t or {}) do n = n + 1 end return n end
 -- Spell flags in batches of FLAG_PART harvested spells: st.pos is the first spell id of the next batch.
@@ -2484,12 +2468,12 @@ local STAGES = {
     { "measure", function(_, done) measureStatus(); done() end },
     { "maps", function(_, done) harvestMaps(); done() end },
     { "widgets", function(_, done) measureWidgets(done) end },
+    { "atlases", function(_, done) harvestAtlases(done) end }, -- with the first items part
     { "items", chunked("items", ITEM_PART, harvestItems), part = true },
     { "spells", chunked("spells", SPELL_PART, harvestSpells), part = true }, -- spellflags reads the spells this stage harvested
     { "spellflags", flagStage, part = true },
     { "itemclasses", function(_, done) harvestItemClasses(done) end },
-    { "atlases", function(_, done) harvestAtlases(done) end, part = true },
-    { "traits", function(_, done) -- if the view configuration stays empty after InitializeViewLoadout, ask for the talent window once and wait for it
+        { "traits", function(_, done) -- if the view configuration stays empty after InitializeViewLoadout, ask for the talent window once and wait for it
         local tries, asked = 0, false
         local function go()
             if InCombatLockdown() then C_Timer.After(2, go) return end
@@ -2503,18 +2487,18 @@ local STAGES = {
         go()
     end },
     -- the harvests run before values and shapes, so the names they saved are strings the game writes and values keeps them
-    { "shapes", halves(function(done, part) whenFree(function() return shapeRun end, function() shapes(done, part) end) end), part = true },
-    { "values", halves(function(done, part) whenFree(function() return valueRun end, function() values(done, part) end) end), part = true },
+    { "shapes", function(_, done) whenFree(function() return shapeRun end, function() shapes(done) end) end, part = true },
+    { "values", function(_, done) whenFree(function() return valueRun end, function() values(done) end) end, part = true },
 }
 local function stageIndex(name) for i, s in ipairs(STAGES) do if s[1] == name then return i end end end
 -- How many parts the whole run has. The spell flags are counted from the harvested spells once the spells are in; before that, one part
 -- for each spell part (about one spell id in five is a spell).
 local function collectParts()
-    local n = math.ceil(collectMax("items") / ITEM_PART) + math.ceil(collectMax("spells") / SPELL_PART) + 1 + 2 + 2
+    local n = math.ceil(collectMax("items") / ITEM_PART) + math.ceil(collectMax("spells") / SPELL_PART) + 1 + 1
     local st = CTProbeDB.collect
     local flags
     if st and st.stage and st.stage > stageIndex("spells") then flags = math.ceil(countRows(CTProbeDB.harvest and CTProbeDB.harvest.spells) / FLAG_PART) end
-    return n + math.max(1, flags or math.ceil(collectMax("spells") / SPELL_PART))
+    return n + math.max(1, flags or math.ceil(collectMax("spells") * 0.6 / FLAG_PART))
 end
 local collectBusy, collectPaused = false, false
 local function collectRun()
@@ -2542,7 +2526,9 @@ local function collectRun()
             st.running = false
             local gc = rawget(_G, "collectgarbage")
             if gc then pcall(gc) end -- the batch's temporary tables go before the next part
-            say(("collect: part %d of %d saved in memory; type /reload to write it to disk, then /ctp collect to go on"):format(st.part, collectParts()))
+            local total = collectParts()
+            local left = math.max(total - st.part, 0)
+            say(("collect: part %d of %d saved in memory; type /reload, then /ctp collect (%d part%s left)"):format(st.part, total, left, left == 1 and "" or "s"))
             return
         end
         if batchEnded then st.part = (st.part or 0) + 1 end

@@ -1562,50 +1562,31 @@ end
 test("v18: /ctp collect runs the readings in order, in parts that each stop for a reload, and ends with the done line", function()
     local st = collectClientRun()
     SlashCmdList.CTPROBE("collect")
-    T.ok(has("collect: v18 starts at stage 1 of 11, part 1 of 8"))
+    T.ok(has("collect: v18 starts at stage 1 of 11, part 1 of 5"))
     for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
-    T.ok(has("collect: part 1 of 8 saved in memory; type /reload to write it to disk, then /ctp collect to go on"), "the first part stops and says what to do")
+    T.ok(has("collect: part 1 of 5 saved in memory; type /reload, then /ctp collect (4 parts left)"), "the first part stops and says what to do")
     T.eq(has("collect: done; /reload to save"), nil, "it does not run on")
     T.eq(CTProbeDB.collect.part, 1)
     local parts = collectAll(st)
-    T.eq(parts, 7, "seven more parts: spells, spell flags, atlases, two halves of shapes and of values")
-    T.ok(has("collect: part 7 of 8 saved in memory"))
-    T.eq(has("collect: part 8 of 8"), nil, "the last part ends with the done line instead")
+    T.eq(parts, 4, "four more parts: spells, spell flags, shapes, values")
+    T.ok(has("collect: part 4 of 5 saved in memory; type /reload, then /ctp collect (1 part left)"), "one part left reads in the singular")
+    T.eq(has("collect: part 5 of 5"), nil, "the last part ends with the done line instead")
     local order = {}
     for _, l in ipairs(CTProbeDB.log) do local n, name = l:match("collect: stage (%d+) of 11: (%a+)"); if n then order[#order + 1] = name end end
-    T.same(order, { "measure", "maps", "widgets", "items", "spells", "spellflags", "itemclasses", "atlases", "traits", "shapes", "values" })
+    T.same(order, { "measure", "maps", "widgets", "atlases", "items", "spells", "spellflags", "itemclasses", "traits", "shapes", "values" })
     T.eq(CTProbeDB.collect.running, false)
     T.ok(CTProbeDB.measure.widgets, "the widgets stage ran")
     T.ok(CTProbeDB.shapes and CTProbeDB.values, "shapes and values ran")
 end)
 
-test("v18: the two halves of shapes and of values together hold every function once, the second half after the first", function()
+test("v18: a whole run is at most 5 parts on Era and 10 on Forever, and each part line counts the parts left", function()
     local st = collectClientRun()
-    local f = assert(io.open(PATH)); local text = f:read("*a"); f:close()
-    local function names(var) local list = {}; for name in text:match("local " .. var .. " = %[%[(.-)%]%]"):gmatch("%S+") do if not name:find(".", 1, true) then list[#list + 1] = name end end return list end
-    local shapeNames, valueNames = names("SHAPE_NAMES"), names("VALUE_NAMES")
-    for _, list in ipairs({ shapeNames, valueNames }) do for _, n in ipairs(list) do if rawget(_G, n) == nil then _G[n] = function() return 1 end end end end
-    local function count(t) local n = 0; for _ in pairs(t or {}) do n = n + 1 end return n end
-    local seen = {}
-    collectAll(st, 200, function()
-        local s, v = CTProbeDB.shapes and CTProbeDB.shapes[next(CTProbeDB.shapes)], CTProbeDB.values and CTProbeDB.values[next(CTProbeDB.values)]
-        seen[#seen + 1] = { count(s), count(v) }
-    end)
-    local s, v = CTProbeDB.shapes[next(CTProbeDB.shapes)], CTProbeDB.values[next(CTProbeDB.values)]
-    T.eq(count(s), #shapeNames, "every shape function is there once the second half is in")
-    local halves = {}
-    for k in pairs(v) do halves[k] = true end
-    SlashCmdList.CTPROBE("values") -- the whole list in one go, for comparison
-    run(st, 6000)
-    local whole = CTProbeDB.values[next(CTProbeDB.values)]
-    T.eq(count(halves), count(whole), "the halves hold as many functions as one whole run")
-    for k in pairs(whole) do T.ok(halves[k], k .. " is in the halves") end
-    local mid
-    for _, c in ipairs(seen) do if c[1] > 0 and c[1] < #shapeNames then mid = c[1] end end
-    T.ok(mid and mid >= #shapeNames / 2 - 1 and mid <= #shapeNames / 2 + 1, "after the first part the first half only: " .. tostring(mid))
-    local midv
-    for _, c in ipairs(seen) do if c[2] > 0 and c[2] < #valueNames then midv = c[2] end end
-    T.ok(midv and midv > 0 and midv < count(v), "values too: " .. tostring(midv))
+    CTProbeDB.collectRange = { items = 60000, spells = 100000 }
+    T.eq(collectAll(st), 5, "Era: five parts")
+    T.ok(has("(3 parts left)") and has("(2 parts left)") and has("(1 part left)"))
+    local st2 = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    SlashCmdList.CTPROBE("collect")
+    T.ok(has("part 1 of 10."), "Forever: the whole run is announced as 10 parts (3 items, 2 spells, about 3 spell flags, shapes, values)")
 end)
 
 test("v18: /ctp collect pauses in combat and goes on when the combat ends", function()
@@ -1627,7 +1608,7 @@ test("v18: after a reload /ctp collect goes on at the next part, never on its ow
     SlashCmdList.CTPROBE("collect")
     for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
     SlashCmdList.CTPROBE("collect status")
-    T.ok(has("collect: stopped; 1 of 8 parts saved; next is part 2, stage 5 of 11 (spells)"), "status names the part")
+    T.ok(has("collect: stopped; 1 of 5 parts saved; next is part 2, stage 6 of 11 (spells)"), "status names the part")
     T.ok(has("collect: saved: "), "status names what is saved")
     local db = CTProbeDB
     local st2, fire2 = probe({ client = "era", widgets = true, db = db, clock = { frameStep = 1 / 32 } })
@@ -1635,9 +1616,9 @@ test("v18: after a reload /ctp collect goes on at the next part, never on its ow
     fire2("PLAYER_LOGIN")
     run(st2, 400)
     T.eq(CTProbeDB.collect.running, false, "the reload does not start a part")
-    T.eq(CTProbeDB.collect.stage, 5)
+    T.eq(CTProbeDB.collect.stage, 6)
     SlashCmdList.CTPROBE("collect")
-    T.ok(has("collect: v18 starts at stage 5 of 11, part 2 of 8"), "it goes on with part 2")
+    T.ok(has("collect: v18 starts at stage 6 of 11, part 2 of 5"), "it goes on with part 2")
     for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st2.advance(1 / 32) end
     T.eq(CTProbeDB.collect.part, 2)
     local starts = 0
@@ -1678,15 +1659,15 @@ end)
 
 test("v18: /ctp collect makes the item and spell stages in parts of 20000 and 50000 ids that name their range", function()
     local st = collectClientRun()
-    CTProbeDB.collectRange = { items = 45000, spells = 120000 }
+    CTProbeDB.collectRange = { items = 250000, spells = 600000 }
     local ranges, spells = {}, {}
-    local parts = collectAll(st, 200, nil, 6)
+    local parts = collectAll(st, 200, nil, 7)
     for _, l in ipairs(CTProbeDB.log) do
         local a, b = l:match("harvest: items (%d+) to (%d+) done"); if a then ranges[#ranges + 1] = a .. "-" .. b end
         a, b = l:match("harvest: spells (%d+) to (%d+) done"); if a then spells[#spells + 1] = a .. "-" .. b end
     end
-    T.same(ranges, { "1-20000", "20001-40000", "40001-45000" })
-    T.same(spells, { "1-50000", "50001-100000", "100001-120000" })
+    T.same(ranges, { "1-100000", "100001-200000", "200001-250000" })
+    T.same(spells, { "1-250000", "250001-500000", "500001-600000" })
     T.eq(parts, 3 + 3, "three parts of items, three of spells")
 end)
 
