@@ -12,6 +12,8 @@
 -- argument count first (it must differ by at most one) and then by equal or like arguments (party2 is like party1), more returns
 -- first, then the key; else the answer the function had before. A table is copied for every call. A string the probe redacted is "x"
 -- repeated for its length. The call does not reach st.onDefault: a measured answer is not a default.
+-- Review fix: a call whose first argument is a number is exact too (GetDifficultyInfo(9999) is not the record of difficulty 1); only unit tokens take the
+-- nearest template. A redacted value is never the answer for an argument other than the one it was recorded with.
 -- v17 (feat/l9-v17-consumers): a function of EXACT answers only where a nearest template would be wrong (a game rule, an area, a channel, a
 -- specialization, a map group: another id is another thing); it answers a template the tester's client recorded and the answer it had before for
 -- any other. Three calls read state the template does not hold and are answered by their own rule (SPECIAL below): the formatter's own abbreviation,
@@ -171,7 +173,8 @@ return function(st, data)
                 for pos, x in pairs(rec.v or {}) do if tonumber(pos) then vals[tonumber(pos)] = x end end
                 prepared[k] = { n = n, vals = vals }
             end
-            local exact = isExact(path)
+            -- A chosen answer this replaces (CHOSEN_FALSE) is the answer for every id nobody measured: only a recorded template answers, never a nearest one.
+            local exact = isExact(path) or (from == "fake_defaults.lua" and CHOSEN_FALSE[path] == true)
             local replacement
             if special then
                 replacement = special(prepared, before, keyParts, st)
@@ -199,7 +202,14 @@ return function(st, data)
             else
                 replacement = function(...)
                     local parts = keyParts(...)
-                    local rec = exact and prepared[table.concat(parts, ",")] or (not exact and pick(prepared, parts)) or nil
+                    local key = table.concat(parts, ",")
+                    -- Nearest only for unit tokens: a numeric argument is an id, and another id is another thing (a difficulty, a map, an item).
+                    local numeric = tonumber(parts[1]) ~= nil -- the call's first argument is an id; a unit token with an index after it still takes the nearest
+                    local rec = prepared[key] or (not exact and not numeric and pick(prepared, parts)) or nil
+                    -- A redacted string stands for the string of the argument it was read with: another argument never gets the placeholder.
+                    if rec and not prepared[key] then
+                        for i = 1, rec.n do if type(rec.vals[i]) == "table" and rec.vals[i].redacted == true then rec = nil; break end end
+                    end
                     if not rec then return before(...) end
                     local out = {}
                     for i = 1, rec.n do out[i] = copy(rec.vals[i]) end

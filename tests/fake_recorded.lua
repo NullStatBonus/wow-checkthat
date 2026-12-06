@@ -318,9 +318,9 @@ return function(st, rec, ctx)
                 local fill = { [1] = e.name, [2] = link(id, e), [3] = e.quality, [4] = e.level, [9] = e.equipLoc, [10] = e.icon, [12] = e.classID, [13] = e.subClassID }
                 if e.classID then fill[6] = className(e.classID) end
                 if e.classID and e.subClassID then fill[7] = subName(e.classID, e.subClassID) end
-                for _, p in ipairs(e.nilReturns or {}) do fill[p] = nil; r[p] = nil end
+                for _, p in ipairs(e.nilReturns or {}) do fill[p] = nil end -- a recorded nil fills nothing; it never clears a value the model gave
                 for p, v in pairs(fill) do if r[p] == nil then r[p] = v end end
-                local n = tonumber(e.nReturns) or r.n
+                local n = math.max(tonumber(e.nReturns) or r.n, r.n) -- recorded counts never cut a value the model gave
                 for p in pairs(fill) do if p > n then n = p end end
                 return unpack(r, 1, math.max(n, 1))
             end
@@ -421,10 +421,18 @@ return function(st, rec, ctx)
             if not s then s = { parent = nil, lazy = true }; S[self] = s end
             return s
         end
+        -- The parent now (Frame:SetParent moves it), and only a frame counts: a function, a plain table or a region as parent is no parent here.
+        local function liveParent(self)
+            local s = state(self)
+            local ok, p = pcall(function() return self:GetParent() end)
+            if not ok then p = s.parent end
+            if type(p) ~= "table" or not frameLike(p) or type(p.GetFrameStrata) ~= "function" or type(p.GetFrameLevel) ~= "function" then return nil end
+            return p
+        end
         local function strata(self)
             local s = state(self)
             if s.strata then return s.strata end
-            local p = s.parent
+            local p = liveParent(self)
             if self == rawget(_G, "UIParent") and uiParent then return recordedStrata(uiParent) end
             if not isUIParent(p) then
                 if followsStrata then return p:GetFrameStrata() end
@@ -435,7 +443,7 @@ return function(st, rec, ctx)
         local function level(self)
             local s = state(self)
             if s.level then return s.level end
-            local p = s.parent
+            local p = liveParent(self)
             if self == rawget(_G, "UIParent") and uiParent then return recordedLevel(uiParent) end
             if not isUIParent(p) and delta then
                 if followsLevel then return p:GetFrameLevel() + delta end
