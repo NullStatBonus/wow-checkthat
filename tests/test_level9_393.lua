@@ -1,4 +1,5 @@
--- #393: the census's object type for a named frame (ChatFrame1 is a ScrollingMessageFrame), and the TOC fields GetAddOnMetadata answers.
+-- #393: the census's object type for a named frame, and the TOC fields GetAddOnMetadata answers. The ScrollingMessageFrame
+-- type below is a test value: in game ChatFrame1 is a Frame on both clients (measured 2026-12-06), and objTypes is empty.
 -- Both answer only when st.level9 is on (H.stubClient level9 = true); without it the fake client answers as before.
 local ns, test, T, finish, H = dofile("tests/harness.lua")()
 

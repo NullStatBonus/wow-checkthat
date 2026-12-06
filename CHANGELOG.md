@@ -2,7 +2,7 @@
 
 ## 1.3.0
 
-- New: **Frame types in the census.** `/ct census` also records the real type of a named frame, such as the chat frame. Offline tests use it.
+- New: **Frame types in the census.** `/ct census` also records the type of a named frame when it differs from the type that the frame reports. No frame differs in the current game builds.
 - New: **Offline level 9 in the author tools.** Offline tests give a typed default answer for each documented game call without a model. The answered-nothing list marks these calls "(typed default)".
 - New: **Character state in offline tests.** `ctx.character`, `ctx.state` and the `ct.test` option `state` set gear, bags, auras, group and other game state. The test client sends the matching events.
 - New: **Frames keep their state in offline tests.** A getter gives the value that a setter put. `ctx.moveCursor` moves the cursor, and mouse focus follows it.
