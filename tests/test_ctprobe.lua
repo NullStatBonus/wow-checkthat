@@ -1742,7 +1742,7 @@ test("v17: /ctp values keeps channel ids for the default channels only, never a 
     walk(v, function(x) T.ok(x ~= "SecretFriends" and x ~= "General - Elwynn Forest", "a channel name leaked") end)
 end)
 
-test("v17: /ctp harvest traits (Forever) initialises the view loadout for each spec with the documented call, no frame needed", function()
+test("v18: /ctp harvest traits (Forever) never calls InitializeViewLoadout (it crashed the client) and reads the view the client has", function()
     local st = probe({ client = "forever", widgets = true })
     local inits, cfg = {}, false
     _G.Constants = { TraitConsts = { VIEW_TRAIT_CONFIG_ID = -3 } }
@@ -1753,37 +1753,25 @@ test("v17: /ctp harvest traits (Forever) initialises the view loadout for each s
     _G.C_ClassTalents = { GetTraitTreeForSpec = function() return 700 end, InitializeViewLoadout = function(spec, level) inits[#inits + 1] = spec .. "@" .. level; cfg = true end }
     _G.C_Traits = { GetTreeNodes = function() return { 10 } end, GetNodeInfo = function(c, id) if cfg then return { ID = id, type = 1, maxRanks = 1, entryIDs = {} } end end,
         GetEntryInfo = function() end, GetDefinitionInfo = function() end }
+    cfg = true -- the client already has the view configuration
     SlashCmdList.CTPROBE("harvest traits")
-    T.same(inits, { "71@80", "72@80" })
-    T.eq(CTProbeDB.harvest.traits.specs[71].nodes[10].maxRanks, 1, "the node data is read after the call")
-    T.eq(has("no node data yet"), nil)
+    T.same(inits, {}, "no InitializeViewLoadout call")
+    T.eq(CTProbeDB.harvest.traits.specs[71].nodes[10].maxRanks, 1, "the node data the client has is read")
 end)
 
-test("v17: /ctp collect asks once for the talent window when the view configuration stays empty, waits, and goes on when it is readable", function()
+test("v18: /ctp collect reads the trait trees once and goes on without waiting for the talent window", function()
     local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
     CTProbeDB.collectRange = { items = 10, spells = 10 }
-    local open = false
     _G.Constants = { TraitConsts = { VIEW_TRAIT_CONFIG_ID = -3 } }
     _G.GetNumClasses = function() return 1 end
     _G.GetSpecializationInfoForClassID = function() return 71, "Arms", "d", 1, "DAMAGER" end
     _G.C_SpecializationInfo = { GetNumSpecializationsForClassID = function() return 1 end }
     _G.C_ClassTalents = { GetTraitTreeForSpec = function() return 700 end }
-    _G.C_Traits = { GetTreeNodes = function() return { 10 } end, GetNodeInfo = function(c, id) if open then return { ID = id, maxRanks = 2 } end end, GetEntryInfo = function() end, GetDefinitionInfo = function() end }
-    for _ = 1, 8 do
-        SlashCmdList.CTPROBE("collect")
-        for _ = 1, 3000 do if CTProbeDB.collect.running == false or CTProbeDB.collect.stage >= 9 then break end st.advance(1 / 32) end
-        if CTProbeDB.collect.stage >= 9 and CTProbeDB.collect.running then break end
-    end
-    for _ = 1, 4000 do st.advance(1 / 32) end
-    local asks = 0
-    for _, l in ipairs(CTProbeDB.log) do if l:find("collect: open the talent window once", 1, true) then asks = asks + 1 end end
-    T.eq(asks, 1, "one chat line, however long it waits")
-    T.eq(has("collect: done; /reload to save"), nil, "the run waits at the traits stage")
-    T.eq(CTProbeDB.collect.stage, 9)
-    open = true
+    _G.C_Traits = { GetTreeNodes = function() return { 10 } end, GetNodeInfo = function() end, GetEntryInfo = function() end, GetDefinitionInfo = function() end }
     collectAll(st)
-    T.ok(has("collect: done; /reload to save"), "it goes on once the data is readable")
-    T.eq(CTProbeDB.harvest.traits.specs[71].nodes[10].maxRanks, 2)
+    T.ok(has("collect: done; /reload to save"), "the run ends without node data")
+    T.eq(has("open the talent window"), nil, "it asks for no talent window")
+    T.ok(CTProbeDB.harvest.traits.specs[71], "the spec and its tree are saved")
 end)
 
 test("v17: /ctp collect asks for no talent window on a client with no trait trees", function()

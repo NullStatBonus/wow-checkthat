@@ -2048,9 +2048,9 @@ local function modernTraits(t) -- returns true when a node's view-configuration 
     local viewRead = false
     local classes = try("GetNumClasses")
     if not (type(classes) == "number" and gfnExists("C_ClassTalents.GetTraitTreeForSpec")) then return false end
-    -- C_ClassTalents.InitializeViewLoadout(specID, level) is documented (ClassTalentsDocumentation) and is what Blizzard's loadout import calls to
-    -- fill the view configuration (Constants.TraitConsts.VIEW_TRAIT_CONFIG_ID) with no frame shown and no change to the character.
-    local initView = gfnExists("C_ClassTalents.InitializeViewLoadout") and C_ClassTalents.InitializeViewLoadout
+    -- v18: no C_ClassTalents.InitializeViewLoadout. Calling it for every spec crashed the Forever client (2026-12-06, stage 9 of /ctp collect);
+    -- the trees are read from whatever view configuration the client already has, and node data may be missing.
+    local initView = nil
     local maxLevel = try("GetMaxLevelForPlayerExpansion")
     local cfg = Constants and Constants.TraitConsts and Constants.TraitConsts.VIEW_TRAIT_CONFIG_ID
     t.specs, t.entries, t.definitions = {}, {}, {}
@@ -2477,18 +2477,9 @@ local STAGES = {
     { "spells", chunked("spells", SPELL_PART, harvestSpells), part = true }, -- spellflags reads the spells this stage harvested
     { "spellflags", flagStage, part = true },
     { "itemclasses", function(_, done) harvestItemClasses(done) end },
-        { "traits", function(_, done) -- if the view configuration stays empty after InitializeViewLoadout, ask for the talent window once and wait for it
-        local tries, asked = 0, false
-        local function go()
-            if InCombatLockdown() then C_Timer.After(2, go) return end
-            harvestTraits(function(needsView)
-                if not needsView or tries >= 150 then done() return end -- 150 tries of 2 s: five minutes, then the run goes on without node data
-                if not asked then asked = true; say("collect: open the talent window once (press N), then close it; the run waits for it") end
-                tries = tries + 1
-                C_Timer.After(2, go)
-            end, tries > 0)
-        end
-        go()
+        { "traits", function(_, done) -- v18: one read, no waiting for the talent window (InitializeViewLoadout crashed Forever)
+        if InCombatLockdown() then C_Timer.After(2, function() harvestTraits(function() done() end) end) return end
+        harvestTraits(function() done() end)
     end },
     -- the harvests run before values and shapes, so the names they saved are strings the game writes and values keeps them
     { "shapes", function(_, done) whenFree(function() return shapeRun end, function() shapes(done) end) end, part = true },
