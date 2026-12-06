@@ -14,11 +14,12 @@ local st = H.stubClient({ client = surface, widgets = true, gameData = true, lev
     clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
 local from = st.installedFrom or {}
 local SOURCE_CLASS = { ["fake_defaults.lua"] = "defaulted", ["fake_blizzard.lua"] = "modeled", ["fake_final.lua"] = "modeled", ["character-state"] = "modeled", harvest = "measured", ["fake_defaults.lua (behavior)"] = "modeled", ["fake_encoding.lua"] = "modeled", ["fake_typed.lua"] = "defaulted", ["fake_typed.lua (nothing)"] = "defaulted", ["blizzard-ui"] = "modeled",
-    census = "measured", ["item-database"] = "measured", ["events-list"] = "measured", ["capi-state"] = "modeled", ["census-data"] = "modeled", ["measured-values"] = "measured", ["fake_recorded.lua"] = "measured" }
+    census = "measured", ["item-database"] = "measured", ["events-list"] = "measured", ["capi-state"] = "modeled", ["census-data"] = "modeled", ["measured-values"] = "measured", ["fake_recorded.lua"] = "measured",
+    addons = "modeled" } -- level 7: an addon's own code answers it
 -- A source ending in "(nothing)" is a function the fake client answers with nothing on purpose; it counts as defaulted whatever its file.
 local function sourceClass(src)
     if type(src) == "string" and src:sub(-9) == "(nothing)" then return "defaulted" end
-    return SOURCE_CLASS[src]
+    return SOURCE_CLASS[src]   -- nil for a tag nobody classified: the callers say "unknown", never "modeled"
 end
 local function recorded()
     local f = io.open("tools/recordings/" .. client .. ".json", "r")
@@ -33,7 +34,7 @@ local rec = recorded()
 local lookup
 local function fnClass(path)
     local src = from[path]
-    if src then return sourceClass(src) or "modeled", src == "blizzard-ui" and "Blizzard UI Lua" or src end
+    if src then return sourceClass(src) or "unknown", src == "blizzard-ui" and "Blizzard UI Lua" or src end
     local stub = st.generated[path]
     if stub and lookup(path) == stub then
         if rec[path] then return "measured", "recordings" end
@@ -71,7 +72,7 @@ function classify.widgetMethods(name) return H.memberClass(st.frames, name), "wi
 function classify.frames(name)
     local raw = rawget(_G, name)
     if raw ~= nil then
-        if from[name] then return sourceClass(from[name]) or "modeled", from[name] end
+        if from[name] then return sourceClass(from[name]) or "unknown", from[name] end
         return "modeled", "harness"
     end
     if lookup(name) ~= nil then return "measured", "census frame" end
@@ -81,7 +82,7 @@ end
 local MODELED_TABLES = { SlashCmdList = true, StaticPopupDialogs = true, UISpecialFrames = true }
 function classify.tables(name)
     if MODELED_TABLES[name] then return "modeled", "harness" end
-    if from[name] then return sourceClass(from[name]) or "modeled", from[name] end
+    if from[name] then return sourceClass(from[name]) or "unknown", from[name] end
     local v = rawget(_G, name)
     if type(v) ~= "table" then return v == nil and "missing" or "measured", "" end
     local stubs, fns, real = 0, 0, 0
@@ -117,7 +118,7 @@ local LUA = {
     securecall = function() return type(rawget(_G, "securecall")) == "function" end,
     hooksecurefunc = function() return type(rawget(_G, "hooksecurefunc")) == "function" end,
     coroutine = function() return type(coroutine) == "table" end,
-    ["goto"] = function() return true end,
+    ["goto"] = function() return false end, -- a keyword the client's Lua 5.1 rejects (tools/lua51_check.lua): the runner fails a plan that uses it
 }
 function classify.lua(name)
     local probe = LUA[name]

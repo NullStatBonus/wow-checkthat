@@ -2533,7 +2533,7 @@ class RunReplay(unittest.TestCase):
     def keepthat(*lines):
         return 'KeepThatDB = { ["global"] = { ["log"] = { %s } } }\n' % ", ".join('"%s"' % l for l in lines)
 
-    def store(self, rid="R-1", rev=2, character="Etock-Redmoor", client="forever-camelot"):
+    def store(self, rid="R-1", rev=2, character="Testchar3-Realm", client="forever-camelot"):
         for n in range(1, rev + 1):
             ct.write_revision(self.dest, {"runId": rid, "addon": "KeepThat", "planTitle": "Replay", "revision": n, "client": client, "build": "1",
                                           "character": character, "order": ["r.1"], "steps": {"r.1": {"verdict": "fail", "attempts": []}}})
@@ -2545,9 +2545,9 @@ class RunReplay(unittest.TestCase):
         a = self.copy(self.ACC + "/SavedVariables/CheckThat", self.checkthat("R-1", 1), 0)
         b = self.copy(self.ACC + "/SavedVariables/CheckThat", self.checkthat("R-1", 2), 100)
         c = self.copy(self.ACC + "/SavedVariables/CheckThat", self.checkthat("R-1", 3), 200)
-        mine = [self.copy(self.ACC + "/91/Etock-Redmoor/SavedVariables/KeepThat", self.keepthat("[kt] old"), 0),
-                self.copy(self.ACC + "/91/Etock-Redmoor/SavedVariables/KeepThat", self.keepthat("[kt] second thing done"), 101),
-                self.copy(self.ACC + "/91/Etock-Redmoor/SavedVariables/KeepThat", self.keepthat("[kt] later"), 200)]
+        mine = [self.copy(self.ACC + "/91/Testchar3-Realm/SavedVariables/KeepThat", self.keepthat("[kt] old"), 0),
+                self.copy(self.ACC + "/91/Testchar3-Realm/SavedVariables/KeepThat", self.keepthat("[kt] second thing done"), 101),
+                self.copy(self.ACC + "/91/Testchar3-Realm/SavedVariables/KeepThat", self.keepthat("[kt] later"), 200)]
         other = self.copy(self.ACC + "/91/Banksy-Redmoor/SavedVariables/KeepThat", self.keepthat("[kt] other character"), 101)
         acct = self.copy(self.ACC + "/SavedVariables/DontDoThat", 'DontDoThatDB = {}\n', -5000)
         era = self.copy("_classic_era_/WTF/Account/ACC/SavedVariables/DontDoThat", 'DontDoThatDB = {}\n', 100)
@@ -2571,22 +2571,22 @@ class RunReplay(unittest.TestCase):
     def test_a_file_first_collected_after_the_run_is_used_with_a_warning(self):
         self.store()
         self.copy(self.ACC + "/SavedVariables/CheckThat", self.checkthat("R-1", 2), 0)
-        late = self.copy(self.ACC + "/91/Etock-Redmoor/SavedVariables/KeepThat", self.keepthat("x"), 4000)
+        late = self.copy(self.ACC + "/91/Testchar3-Realm/SavedVariables/KeepThat", self.keepthat("x"), 4000)
         files, notes = ct.run_sv_files(self.dest, "R-1")
         self.assertIn(late, self.names(files))
         self.assertEqual(len(notes), 1); self.assertIn("first collected 1h after the CheckThat copy", notes[0])
 
     def test_character_folders_of_both_clients(self):
         m = ct.character_folder_matches
-        self.assertTrue(m(["91", "Etock-Redmoor"], "Etock-Redmoor"))
-        self.assertTrue(m(["Bloodsail Buccaneers", "Buradrae"], "Buradrae-BloodsailBuccaneers"))
-        self.assertFalse(m(["Bloodsail Buccaneers", "Buradrae"], "Buradrae-Firemaw"))
-        self.assertTrue(m(["91", "Etock-Redmoor"], "Etock-?"), "a realm of ? matches on the name")
-        self.assertTrue(m(["Firemaw", "Etock"], "Etock-?"))
-        self.assertFalse(m(["91", "Banksy-Redmoor"], "Etock-Redmoor"))
-        self.assertFalse(m([], "Etock-Redmoor"))
-        self.assertEqual(ct.sv_copy_parts("_classic_era___WTF__Account__ACC__Bloodsail Buccaneers__Buradrae__SavedVariables__KeepThat.0123456789.lua"),
-                         ("_classic_era___WTF__Account__ACC", ["Bloodsail Buccaneers", "Buradrae"], "KeepThat"))
+        self.assertTrue(m(["91", "Testchar3-Realm"], "Testchar3-Realm"))
+        self.assertTrue(m(["Test Realm", "Testchar2"], "Testchar2-TestRealm"))
+        self.assertFalse(m(["Test Realm", "Testchar2"], "Testchar2-Firemaw"))
+        self.assertTrue(m(["91", "Testchar3-Realm"], "Testchar3-?"), "a realm of ? matches on the name")
+        self.assertTrue(m(["Firemaw", "Testchar3"], "Testchar3-?"))
+        self.assertFalse(m(["91", "Banksy-Redmoor"], "Testchar3-Realm"))
+        self.assertFalse(m([], "Testchar3-Realm"))
+        self.assertEqual(ct.sv_copy_parts("_classic_era___WTF__Account__ACC__Test Realm__Testchar2__SavedVariables__KeepThat.0123456789.lua"),
+                         ("_classic_era___WTF__Account__ACC", ["Test Realm", "Testchar2"], "KeepThat"))
         self.assertIsNone(ct.sv_copy_parts("notes.txt"))
 
     def test_unknown_run_or_one_no_copy_holds_is_an_error(self):
@@ -5285,10 +5285,10 @@ class HarvestV17(unittest.TestCase):
     SV = '''CTProbeDB = {
 ["harvest"] = {
 ["build"] = { "1.60.1", "71139", "Dec 1 2026", 16001 },
-["atlases"] = { ["good-atlas"] = { ["width"] = 32, ["height"] = 16, ["rawSize"] = { ["x"] = 64, ["y"] = 32 }, ["tilesVertically"] = true, ["file"] = 12345, ["filename"] = "Interface\\\\Foo\\\\Bar", ["owner"] = "Thrall" },
+["atlases"] = { ["good-atlas"] = { ["width"] = 32, ["height"] = 16, ["rawSize"] = { ["x"] = 64, ["y"] = 32 }, ["tilesVertically"] = true, ["file"] = 12345, ["filename"] = "Interface\\\\Foo\\\\Bar", ["owner"] = "Testowner" },
   ["bad name with spaces"] = { ["width"] = 1 }, ["path-atlas"] = { ["width"] = 2, ["file"] = "C:\\\\Users\\\\me\\\\x.blp" } },
 ["spellflags"] = { [133] = { ["passive"] = false, ["harmful"] = true, ["subtext"] = "Rank 1", ["baseCooldown"] = 0, ["castCountType"] = "number",
-  ["powerCost"] = { { ["type"] = 0, ["cost"] = 30, ["name"] = "Mana" } }, ["owner"] = "Thrall" } },
+  ["powerCost"] = { { ["type"] = 0, ["cost"] = 30, ["name"] = "Mana" } }, ["owner"] = "Testowner" } },
 ["schoolStrings"] = { [4] = "Fire" },
 ["traits"] = { ["tabs"] = { { ["name"] = "Arms", ["points"] = 31, ["talents"] = { { ["name"] = "T1", ["tier"] = 1, ["column"] = 2, ["maxRank"] = 5, ["rank"] = 3 } } } },
   ["specs"] = { [71] = { ["name"] = "Arms", ["nodes"] = { [10] = { ["maxRanks"] = 3, ["currentRank"] = 2, ["entryIDs"] = { 20 } } }, ["loadout"] = "Mine" } } },
@@ -5390,6 +5390,65 @@ class HarvestV17(unittest.TestCase):
         self.assertEqual(fns["SecondsFormatterMixin.Format"]["93,2"]["v"], {"1": "1 min 33 sec"})
         self.assertEqual(fns["C_Map.GetAreaInfo"]["1519"]["v"], {"1": {"redacted": True, "len": 16}}, "a name the game does not write is redacted")
         self.assertEqual(fns["UnitArmor"]["player"]["v"], {"1": {"redacted": True, "len": 12}}, "the formatter's allowance is for the formatter only")
+
+    def test_values_formatter_text_is_checked_by_shape_not_by_the_record(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        sv = '''CTProbeDB = { ["values"] = { ["1.15.9.70576"] = {
+["SecondsFormatterMixin.Format"] = { ["93,2"] = { ["n"] = 1, ["v"] = { "Secretname" } }, ["1,1"] = { ["n"] = 1, ["v"] = { "< 1 Min" } } },
+} }, ["valuesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 } } }
+'''
+        out = os.path.join(d, "v.json")
+        p = os.path.join(d, "CTProbe.lua")
+        with open(p, "w") as f: f.write(sv)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["values", "--src", p, "-o", out]), 0)
+        with open(out) as f: fns = json.load(f)["clients"]["era"]["functions"]
+        self.assertEqual(fns["SecondsFormatterMixin.Format"]["93,2"]["v"], {"1": {"redacted": True, "len": 10}}, "a name passed as formatter output is redacted")
+        self.assertEqual(fns["SecondsFormatterMixin.Format"]["1,1"]["v"], {"1": "< 1 Min"})
+
+    def test_values_drop_player_named_records_even_when_all_capitals(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        sv = '''CTProbeDB = { ["values"] = { ["1.15.9.70576"] = {
+["C_EquipmentSet.GetEquipmentSetInfo"] = { ["1"] = { ["n"] = 2, ["v"] = { "MYSET", 134400 } } },
+["C_Traits.GetConfigInfo"] = { ["1"] = { ["n"] = 1, ["v"] = { { ["name"] = "RAIDBUILD", ["type"] = 1 } } } },
+["C_AddOns.GetAddOnInfo"] = { ["1"] = { ["n"] = 2, ["v"] = { "MYADDON", "MYADDON" } } },
+} }, ["valuesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 } } }
+'''
+        out = os.path.join(d, "v.json")
+        p = os.path.join(d, "CTProbe.lua")
+        with open(p, "w") as f: f.write(sv)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["values", "--src", p, "-o", out]), 0)
+        with open(out) as f: fns = json.load(f)["clients"]["era"]["functions"]
+        self.assertEqual(fns["C_EquipmentSet.GetEquipmentSetInfo"]["1"]["v"], {"1": {"redacted": True, "len": 5}, "2": 134400})
+        self.assertEqual(fns["C_Traits.GetConfigInfo"]["1"]["v"], {"1": {"type": 1}})
+        self.assertEqual(fns["C_AddOns.GetAddOnInfo"]["1"]["v"], {"1": {"redacted": True, "len": 7}, "2": {"redacted": True, "len": 7}})
+
+    def test_the_probe_and_the_importer_drop_the_same_player_records(self):
+        text = ct._probe_lua_text()
+        m = re.search(r"local VALUE_PEOPLE = \{(.*?)\n\}", text, re.S)
+        probe = set(re.findall(r'\[?"?([A-Za-z_.]+)"?\]? = \{ \d', m.group(1)))
+        self.assertEqual(probe, set(ct.VALUE_PEOPLE_POSITIONS))
+        tables = re.search(r"local PEOPLE_TABLE = \{(.*?)\}", text, re.S).group(1)
+        self.assertEqual(set(re.findall(r'\["([A-Za-z_.]+)"\]', tables)), set(ct.VALUE_PEOPLE_TABLES))
+
+    def test_values_of_two_builds_merge_per_template_and_the_newest_build_wins(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        sv = '''CTProbeDB = { ["values"] = {
+["1.15.9.70576"] = { ["UnitLevel"] = { ["player"] = { ["n"] = 1, ["v"] = { 10 } }, ["target"] = { ["n"] = 1, ["v"] = { 11 } } } },
+["1.15.10.80000"] = { ["UnitLevel"] = { ["player"] = { ["n"] = 1, ["v"] = { 20 } } } },
+}, ["valuesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 }, ["1.15.10.80000"] = { ["toc"] = 11510 } } }
+'''
+        out = os.path.join(d, "v.json")
+        p = os.path.join(d, "CTProbe.lua")
+        with open(p, "w") as f: f.write(sv)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["values", "--src", p, "-o", out]), 0)
+        with open(out) as f: era = json.load(f)["clients"]["era"]
+        self.assertEqual(era["build"], "1.15.10.80000", "the newest build names the client")
+        lv = era["functions"]["UnitLevel"]
+        self.assertEqual(lv["player"]["v"], {"1": 20}, "the newer build wins per template")
+        self.assertEqual(lv["target"]["v"], {"1": 11}, "a template only the older build measured stays")
 
     def test_the_atlas_name_script_keeps_names_and_refuses_a_missing_folder(self):
         import importlib.util

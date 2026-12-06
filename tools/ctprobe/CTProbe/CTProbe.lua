@@ -1332,15 +1332,19 @@ local function harvestItems(first, last, onDone)
     itemPending = {}
     local found, id, idle = 0, first, 0
     local pendingN, waited, lastN = 0, 0, 0
+    local late, lateN = {}, 0 -- ids that did not answer in time: they no longer hold the wait back, but a late answer is still taken
     local perFrame, maxPending = itemPace()
     local function pend(i) if not itemPending[i] then itemPending[i] = true; pendingN = pendingN + 1 end end
-    local function unpend(i) if itemPending[i] then itemPending[i] = nil; pendingN = pendingN - 1 end end
+    local function unpend(i)
+        if itemPending[i] then itemPending[i] = nil; pendingN = pendingN - 1
+        elseif late[i] then late[i] = nil; lateN = lateN - 1 end
+    end
     if not itemEvents then
         itemEvents = CreateFrame("Frame")
         for _, ev in ipairs({ "ITEM_DATA_LOAD_RESULT", "GET_ITEM_INFO_RECEIVED" }) do pcall(itemEvents.RegisterEvent, itemEvents, ev) end
     end
     itemEvents:SetScript("OnEvent", function(_, ev, got, success)
-        if itemPending[got] and run == itemRun then
+        if (itemPending[got] or late[got]) and run == itemRun then
             if ev == "ITEM_DATA_LOAD_RESULT" and success == false then unpend(got); h.items[got] = nil; idle = 0 return end -- the client says there is no such item
             local e = itemInfo(got)
             if e then h.items[got] = packRow(e); found = found + 1; unpend(got); idle = 0; if h.itemsInstant then h.itemsInstant[got] = nil end end
@@ -1349,7 +1353,7 @@ local function harvestItems(first, last, onDone)
     local request = C_Item and C_Item.RequestLoadItemDataByID
     local function finish()
         itemEvents:SetScript("OnEvent", nil)
-        local silent = pendingN -- no answer in time: an old row stays, it is not proof the item is gone
+        local silent = pendingN + lateN -- no answer in time: an old row stays, it is not proof the item is gone
         itemPending = {}
         h.itemsNext = nil
         say(("harvest: items %d to %d done, %d found%s. /reload to save them"):format(first, last, found, silent > 0 and (", " .. silent .. " did not answer in time") or ""))
@@ -1357,23 +1361,27 @@ local function harvestItems(first, last, onDone)
     end
     local function settle()
         if run ~= itemRun then return end
-        if pendingN == 0 or idle >= 3 then finish() return end
+        if pendingN + lateN == 0 or idle >= 3 then finish() return end
         idle = idle + 1
         C_Timer.After(1, settle)
     end
     local function batch()
         if run ~= itemRun then return end -- a newer scan took over
         -- v18, Forever: wait until the answers to the requests so far have come back before the next burst. Answers that stay away for 3 s
-        -- are given up (an id the client never answers for), so the scan cannot stall.
-        if maxPending and pendingN > maxPending then
+        -- stop holding the scan back (an id the client never answers for), so the scan cannot stall; a late answer is still taken.
+        if maxPending and pendingN >= maxPending then
             if pendingN < lastN then waited = 0 end
             lastN = pendingN
             waited = waited + 1
-            if waited >= 15 then itemPending = {}; pendingN = 0; waited = 0 else C_Timer.After(0.2, batch) return end
+            if waited >= 15 then
+                for k in pairs(itemPending) do late[k] = true; lateN = lateN + 1 end
+                itemPending = {}; pendingN = 0; waited = 0
+            else C_Timer.After(0.2, batch) return end
         end
         waited = 0
         local stop = math.min(id + ITEM_BATCH - 1, last)
         local asked = 0
+        local room = perFrame and maxPending and math.min(perFrame, maxPending - pendingN) or perFrame -- never past the cap
         for i = id, stop do
             local e = itemInfo(i)
             if e then h.items[i] = packRow(e); found = found + 1
@@ -1389,7 +1397,7 @@ local function harvestItems(first, last, onDone)
                     asked = asked + 1
                 end
             end
-            if perFrame and asked >= perFrame then stop = i; break end
+            if perFrame and asked >= room then stop = i; break end
         end
         id = stop + 1
         h.itemsNext = id <= last and id or nil
@@ -1872,6 +1880,22 @@ local function valueForbidden(set)
         if r[1] then for i = 2, r.n do add(r[i]); if type(r[i]) == "string" then add(r[i]:match("^(.-)#")) end end end
     end
 end
+-- Other players' names are never kept, whatever strings the game also uses: the return positions (or table fields) that hold a person's name.
+local VALUE_PEOPLE = {
+    GetBattlefieldScore = { 1 }, GetRaidRosterInfo = { 1 }, GetGuildRosterInfo = { 1 }, GetPlayerInfoByGUID = { 5, 6 },
+    ["C_LootHistory.GetPlayerInfo"] = { 1 }, ["C_LootHistory.GetItem"] = { 5 },
+    ["C_EquipmentSet.GetEquipmentSetInfo"] = { 1 }, ["C_AddOns.GetAddOnInfo"] = { 1, 2, 3 }, -- names the player typed or an addon folder: all capitals pass the enum rule
+}
+local VALUE_PEOPLE_FIELDS = { name = true, realm = true, guid = true, fullName = true, playerName = true, ownerName = true, winner = true, owner = true }
+local function valueScrub(t, depth) -- a table result of a per-player reader: no name or GUID field, at any depth
+    if type(t) ~= "table" or depth > VALUE_MAX_DEPTH then return t end
+    local out = {}
+    for k, x in pairs(t) do
+        if type(k) == "string" and VALUE_PEOPLE_FIELDS[k] then out[k] = nil else out[k] = valueScrub(x, depth + 1) end
+    end
+    return out
+end
+local PEOPLE_TABLE = { ["C_Traits.GetConfigInfo"] = true, ["C_PvP.GetScoreInfo"] = true, ["C_Map.GetMapGroupMembersInfo"] = true, ["C_LootHistory.GetItem"] = true }
 local GUID_PLACEHOLDER = "Player-0-00000000"
 local function valueString(s, allowed, forbidden)
     if forbidden[s] then return { redacted = true, len = #s } end
@@ -1965,8 +1989,13 @@ local function values(onDone, names, merge)
                     for p = 2, r.n do if type(r[p]) == "string" and #r[p] <= 40 and r[p]:find("^[%w %.<>%-]*$") then allowed[r[p]] = true end end
                 end
                 local got, budget = {}, { left = VALUE_MAX_ENTRIES }
+                local people = {}
+                for _, pos in ipairs(VALUE_PEOPLE[job.name] or {}) do people[pos + 1] = true end
                 for p = 2, r.n do
-                    if r[p] ~= nil then
+                    if people[p] and r[p] ~= nil then
+                        got[p - 1] = { redacted = true, len = type(r[p]) == "string" and #r[p] or nil } -- a person's name: never kept
+                    elseif r[p] ~= nil then
+                        if PEOPLE_TABLE[job.name] then r[p] = valueScrub(r[p], 1) end
                         local e = valueEncode(r[p], 1, budget, allowed, forbidden)
                         if e == nil then return end
                         got[p - 1] = e
@@ -2498,10 +2527,20 @@ local function valuePartNames(pos) -- the functions of the values part that star
     for i = pos or 1, math.min((pos or 1) + VALUE_PART - 1, #FOREVER_VALUE_NAMES) do out[#out + 1] = FOREVER_VALUE_NAMES[i] end
     return out
 end
+-- v18: /ctp values on Forever reads the same fixed list, ten functions a part: /ctp values 1, /ctp values 2 and so on (part 1 replaces the saved values, the others add).
+local function valuesCommand(arg)
+    if not foreverClient() then values() return end
+    local parts = math.ceil(#FOREVER_VALUE_NAMES / VALUE_PART)
+    local part = tonumber(arg) or 1
+    if part < 1 or part > parts or part % 1 ~= 0 then say(("values: this client has %d parts; type /ctp values 1 to /ctp values %d, or /ctp collect"):format(parts, parts)) return end
+    local pos = (part - 1) * VALUE_PART + 1
+    say(("values: part %d of %d reads %s"):format(part, parts, table.concat(valuePartNames(pos), " ")))
+    values(function() if part < parts then say(("values: type /ctp values %d for the next part"):format(part + 1)) end end, valuePartNames(pos), part > 1)
+end
 local STAGES = {
     { "measure", function(_, done) measureStatus(); done() end },
     { "maps", function(_, done) harvestMaps(); done() end },
-    { "widgets", function(_, done) measureWidgets(done) end },
+    { "widgets", function(_, done) whenFree(function() return widgetRunning end, function() measureWidgets(done) end) end },
     { "atlases", function(_, done) harvestAtlases(done) end }, -- with the first items part
     { "items", chunked("items", ITEM_PART, harvestItems), part = true },
     { "spells", chunked("spells", SPELL_PART, harvestSpells), part = true }, -- spellflags reads the spells this stage harvested
@@ -2540,6 +2579,7 @@ local function collectParts()
     return n + math.max(1, flags or math.ceil(collectMax("spells") * 0.6 / FLAG_PART))
 end
 local collectBusy, collectPaused = false, false
+local collectGen = 0 -- /ctp collect stop starts a new generation: the callbacks of a scan the stop left running are ignored
 local function collectRun()
     local st = CTProbeDB and CTProbeDB.collect
     if not (st and st.running) or collectBusy then return end
@@ -2557,6 +2597,7 @@ local function collectRun()
     end
     collectBusy = true
     if not st.pos then say(("collect: stage %d of %d: %s"):format(st.stage, #STAGES, stage[1])) end
+    local gen = collectGen
     local function release() collectBusy = false end
     local function after(batchEnded) -- a batch ended: stop for a reload unless the whole run is over
         release()
@@ -2573,7 +2614,9 @@ local function collectRun()
         if batchEnded then st.part = (st.part or 0) + 1 end
         C_Timer.After(0, collectRun)
     end
-    local ok, err = pcall(stage[2], st, function(noPart) st.pos = nil; st.stage = st.stage + 1; after(stage.part and not noPart) end, function() after(true) end)
+    local ok, err = pcall(stage[2], st,
+        function(noPart) if gen ~= collectGen then return end; st.pos = nil; st.stage = st.stage + 1; after(stage.part and not noPart) end,
+        function() if gen ~= collectGen then return end; after(true) end)
     if not ok then
         release()
         say(("collect: stage %s failed (%s); it goes on with the next one"):format(stage[1], tostring(err)))
@@ -2592,6 +2635,7 @@ local function collect(arg)
     if arg == "stop" then
         if st then st.running = false end
         collectBusy = false
+        collectGen = collectGen + 1
         say("collect: stopped. /ctp collect starts again at the stage it stopped in; /ctp collect reset starts over")
     elseif arg == "status" then
         if st and st.stage and STAGES[st.stage] then
@@ -2634,7 +2678,7 @@ SlashCmdList.CTPROBE = function(msg)
     elseif msg:match("^record%s+[%a_][%w_%.]*%s*%(") then recordOne(msg:match("^record%s+(.+)$"))
     elseif msg:match("^budget") then budget(msg:match("^budget%s*(%S*)"))
     elseif msg == "shapes" then shapes()
-    elseif msg == "values" then values()
+    elseif msg == "values" or msg:match("^values%s+%d+$") then valuesCommand(msg:match("^values%s+(%d+)$"))
     elseif msg:match("^harvest") then harvest(msg:match("^harvest%s*(.-)%s*$"))
     elseif msg == "life" then
         for _, l in ipairs(log or early) do if l:find("life", 1, true) then print(l) end end -- the whole log, all sessions

@@ -1081,7 +1081,7 @@ SAME_COLLECT = 60  # seconds of slack: one collect writes its copies within this
 
 def sv_copy_parts(name):
     """(prefix up to and including Account__<name>, the folders after it, the file name) of a collected copy such as
-    _forever___WTF__Account__A__91__Etock-Redmoor__SavedVariables__ClosestVendor.<hash>.lua, or None when the name has no account."""
+    _forever___WTF__Account__A__91__Testchar3-Realm__SavedVariables__ClosestVendor.<hash>.lua, or None when the name has no account."""
     m = SV_COPY.match(name)
     parts = m.group(1).split("__") if m else []
     if "Account" not in parts:
@@ -3115,7 +3115,9 @@ def probe_value_tokens():
     return toks | set(units) | {"guid:" + u for u in units}
 
 VALUE_FORMATTER_NAMES = ("SecondsFormatterMixin.Format",)
-VALUE_FORMATTER_TEXT = re.compile(r"^[A-Za-z0-9 .<>\-]{0,40}$")
+# A formatter's text is checked by shape, never by trusting the record: numbers, each followed by a time unit word ("1 min 33 sec", "25h", "< 1 Hr").
+_FORMATTER_UNIT = r"(?:s|m|h|d|y|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|yrs?|years?)"
+VALUE_FORMATTER_TEXT = re.compile(r"^(?:[<>] ?)?\d{1,9}(?:\.\d{1,3})? ?%s\.?(?: \d{1,9}(?:\.\d{1,3})? ?%s\.?){0,5}$" % (_FORMATTER_UNIT, _FORMATTER_UNIT), re.IGNORECASE)
 
 def _value_strings(v, pattern):
     """Every string in a saved value that matches the pattern."""
@@ -3230,6 +3232,35 @@ def _value_entry(where, rec, game, stats):
         out[k] = _value_check("%s[%s]" % (where, k), x, 1, [VALUE_MAX_ENTRIES], game, stats)
     return n, out
 
+# Records that hold a name a player typed or another player's name: dropped whatever the text looks like (an all-capitals name passes the enum-token rule).
+# Kept in step with VALUE_PEOPLE and PEOPLE_TABLE in CTProbe.lua.
+VALUE_PEOPLE_POSITIONS = {
+    "GetBattlefieldScore": (1,), "GetRaidRosterInfo": (1,), "GetGuildRosterInfo": (1,), "GetPlayerInfoByGUID": (5, 6),
+    "C_LootHistory.GetPlayerInfo": (1,), "C_LootHistory.GetItem": (5,), "C_EquipmentSet.GetEquipmentSetInfo": (1,), "C_AddOns.GetAddOnInfo": (1, 2, 3),
+}
+VALUE_PEOPLE_TABLES = ("C_Traits.GetConfigInfo", "C_PvP.GetScoreInfo", "C_Map.GetMapGroupMembersInfo", "C_LootHistory.GetItem")
+VALUE_PEOPLE_FIELDS = ("name", "realm", "guid", "fullName", "playerName", "ownerName", "winner", "owner")
+
+def _strip_people(v):
+    if isinstance(v, dict) and not _value_marker(v):
+        return {k: _strip_people(x) for k, x in v.items() if k not in VALUE_PEOPLE_FIELDS}
+    if isinstance(v, list):
+        return [_strip_people(x) for x in v]
+    return v
+
+def _drop_people(name, entry):
+    """(n, {position: value}) of a per-player reader without the names: the position becomes a redaction marker, a table loses its name fields."""
+    if entry is None:
+        return None
+    n, vals = entry
+    for pos in VALUE_PEOPLE_POSITIONS.get(name, ()):
+        v = vals.get(str(pos))
+        if isinstance(v, str):
+            vals[str(pos)] = {"redacted": True, "len": len(v)}
+    if name in VALUE_PEOPLE_TABLES:
+        vals = {k: _strip_people(x) for k, x in vals.items()}
+    return n, vals
+
 def probe_values(sv_path):
     """({client: {"build": build, "functions": {name: {template: {"n": n, "v": {position: value}}}}}}, redacted) from the CTProbeDB.values that /ctp values saved.
     Everything is checked again here: the function must be on CTProbe's fixed list, the template one of its argument lists, and the value a number,
@@ -3241,13 +3272,16 @@ def probe_values(sv_path):
     info = db.get("valuesInfo") if isinstance(db.get("valuesInfo"), dict) else {}
     names, tokens = probe_value_names(), probe_value_tokens()
     out, stats = {}, {"redacted": 0}
-    for build, fns in saved.items():
+    def build_order(item):   # oldest first, so the newest build wins per template and names the client's build
+        return [int(x) if x.isdigit() else 0 for x in re.split(r"[.\s]+", str(item[0]))], str(item[0])
+    for build, fns in sorted(saved.items(), key=build_order):
         toc = (info.get(build) or {}).get("toc")
         if not isinstance(toc, (int, float)) or isinstance(toc, bool) or not isinstance(fns, dict):
             raise ValueError("%s: the values of build %s have no interface number, so the client is unknown" % (sv_path, build))
         client = "forever" if toc >= 16000 else "era"
         game = _game_strings(client)
-        got = out.setdefault(client, {"build": str(build), "functions": {}})["functions"]
+        out.setdefault(client, {"functions": {}})["build"] = str(build)   # the newest build of the client
+        got = out[client]["functions"]
         for name, templates in fns.items():
             if name not in names:
                 raise ValueError("%s: %r is not on CTProbe's list of functions" % (sv_path, name))
@@ -3262,11 +3296,11 @@ def probe_values(sv_path):
                 known = game
                 if name in VALUE_FORMATTER_NAMES:   # v17: a formatter writes the game's own words with the numbers in them
                     known = game | set(_value_strings(rec, VALUE_FORMATTER_TEXT))
-                e = _value_entry("%s: %s[%s]" % (sv_path, name, k), rec, known, stats)
+                e = _drop_people(name, _value_entry("%s: %s[%s]" % (sv_path, name, k), rec, known, stats))
                 if e:
                     ok[k] = {"n": e[0], "v": e[1]}
             if ok:
-                got[name] = ok
+                got.setdefault(name, {}).update(ok)   # per template: a function another build measured keeps its other templates
     return out, stats["redacted"]
 
 def merge_values(have, new):

@@ -69,6 +69,17 @@ class ScanTest(unittest.TestCase):
         self.assertNotIn("api", self.scan("local t = { UnitName = 1 }"))
         self.assertEqual(self.scan("if a == UnitName then end")["api"], {"UnitName"})
 
+    def test_a_local_hides_the_global_only_in_its_own_scope(self):
+        f = self.scan("local function f(UnitName) return UnitName end\nlocal x = UnitName('player')")
+        self.assertEqual(f["api"], {"UnitName"}, "a parameter of one function does not hide the global elsewhere")
+        f = self.scan("local function f()\n local GetItemInfo = 1\n return GetItemInfo\nend\nGetItemInfo(1)")
+        self.assertEqual(f["api"], {"GetItemInfo"}, "a local inside a function ends with it")
+        f = self.scan("for UnitName in x do y(UnitName) end\nz(UnitName)")
+        self.assertEqual(f["api"], {"UnitName"}, "a loop name ends with the loop")
+        self.assertNotIn("api", self.scan("local UnitName = 1\nif a then z(UnitName) end"), "a file-level local hides the global below it")
+        self.assertNotIn("api", self.scan("do\n local function UnitName() end\n h.f = UnitName\nend"), "a local function is visible after its own body")
+        self.assertNotIn("api", self.scan("local function f(UnitName) if UnitName then return UnitName end end"), "a name inside the function's own blocks stays hidden")
+
     def test_an_alias_of_the_global_counts(self):
         self.assertEqual(self.scan("local GetItemInfo = GetItemInfo")["api"], {"GetItemInfo"})
 
@@ -127,6 +138,28 @@ class CoverageTest(unittest.TestCase):
         got = cov.probe("forever", [("cApi", "C_DeathInfo.GetCorpseMapPosition"), ("api", "GetNumDisplayChannels")])
         self.assertEqual(got[("cApi", "C_DeathInfo.GetCorpseMapPosition")], ("defaulted", "fake_defaults.lua (nothing)"))
         self.assertEqual(got[("api", "GetNumDisplayChannels")][0], "defaulted")
+
+
+class ProbeTest(unittest.TestCase):
+    def test_goto_is_missing_because_the_client_lua_rejects_it(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            names = os.path.join(d, "names.tsv")
+            with open(names, "w") as f:
+                f.write("lua\tgoto\nlua\tcoroutine\n")
+            out = subprocess.run(["luajit", "tools/coverage_probe.lua", "era", names], cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                 check=True, capture_output=True, text=True).stdout
+        rows = {l.split("\t")[1]: l.split("\t")[2] for l in out.splitlines() if l.startswith("lua\t")}
+        self.assertEqual(rows["goto"], "missing")
+        self.assertEqual(rows["coroutine"], "modeled")
+
+
+class ProbeSourceTest(unittest.TestCase):
+    def test_an_unclassified_source_tag_is_never_counted_as_modeled(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "coverage_probe.lua"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn('sourceClass(src) or "modeled"', text)
+        self.assertNotIn('sourceClass(from[name]) or "modeled"', text)
 
 
 class TargetTest(unittest.TestCase):

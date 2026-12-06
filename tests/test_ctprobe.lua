@@ -1327,7 +1327,7 @@ test("v17: /ctp harvest atlases records the answer for each name in the companio
     local st = probe({ client = "forever", widgets = true, ns = ns })
     _G.C_Texture = { GetAtlasInfo = function(name)
         if name == "good-atlas" then return { width = 32, height = 16, rawSize = { x = 64, y = 32 }, leftTexCoord = 0, rightTexCoord = 0.5, topTexCoord = 0.25, bottomTexCoord = 1,
-            tilesHorizontally = false, tilesVertically = true, file = 12345, filename = "Interface\\Foo\\Bar", ownerName = "Thrall" } end
+            tilesHorizontally = false, tilesVertically = true, file = 12345, filename = "Interface\\Foo\\Bar", ownerName = "Testowner" } end
         if name == "tiled-atlas" then return { width = 8, height = 8, file = "C:\\Users\\someone\\x.blp", filename = "secret path" } end
     end }
     SlashCmdList.CTPROBE("harvest atlases")
@@ -1725,7 +1725,7 @@ test("v18: /ctp collect makes the item and spell stages in parts of 20000 and 50
 end)
 
 local function valuesRun(setup)
-    local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    local st = probe({ client = "era", widgets = true, clock = { frameStep = 1 / 32 } }) -- Forever reads a short list in parts; Era reads them all
     if setup then setup(st) end
     SlashCmdList.CTPROBE("values")
     for _ = 1, 6000 do if has("functions recorded; /reload to save") then break end st.advance(1 / 32) end
@@ -1877,7 +1877,7 @@ test("v18: on Forever the item requests go a few at a time, wait for the answers
     SlashCmdList.CTPROBE("harvest items 1 5000")
     T.ok(#requested > 0 and #requested <= 100, "the first frame asks for at most 100 items: " .. #requested)
     st.advance(1 / 32) -- the fake clock runs a chain of After(0) timers inside one frame; the game runs one a frame
-    T.ok(#requested > 1000 and #requested <= 1100, "the requests go on while 1,000 or fewer wait, and stop soon after: " .. #requested)
+    T.eq(#requested, 1000, "the requests go on until 1,000 wait, and stop at exactly the cap")
     local held = #requested
     st.advance(0.05); st.advance(0.05); st.advance(0.05)
     T.eq(#requested, held, "with more than 1,000 waiting, no new request goes out")
@@ -1904,6 +1904,76 @@ test("v18: a part of items nobody answers still ends", function()
     SlashCmdList.CTPROBE("collect")
     for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
     T.ok(has("collect: part 1 of"), "the first part ended")
+end)
+
+test("v18: a late answer to an item request is still taken after the scan gave up waiting", function()
+    local st, fire = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    local requested = {}
+    _G.C_Item = {
+        GetItemInfo = function(id) if _G.answered and _G.answered[id] then return "Late" .. id, "link", 1 end end,
+        GetItemInfoInstant = function(id) return id, "Miscellaneous", "Junk", "", 1, 15, 0 end,
+        RequestLoadItemDataByID = function(id) requested[#requested + 1] = id end,
+    }
+    SlashCmdList.CTPROBE("harvest items 1 20000")
+    st.advance(1 / 32)
+    local first = requested[1]
+    for _ = 1, 40 do st.advance(0.25) end -- silence: the wait is given up, the scan goes on
+    T.ok(#requested > 1000, "the scan went on after the silence")
+    _G.answered = { [first] = true }
+    fire("GET_ITEM_INFO_RECEIVED", first, true)
+    _G.answered = nil
+    T.ok(CTProbeDB.harvest.items[first], "an id that answered after the wait was given up is still recorded")
+end)
+
+test("/ctp values never keeps a name from a per-player reader, even when it equals a game string", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    _G.LOCALIZED_CLASS_NAMES_MALE = { WARRIOR = "Warrior", PRIEST = "Priest" }
+    _G.GetBattlefieldScore = function() return "Warrior", 5, 2, 1, 10, 0, 0, "Priest", "PRIEST" end -- a player named like a class
+    _G.C_PvP = { GetScoreInfo = function() return { name = "Warrior", honorLevel = 3, guid = "Player-1-0A1B2C3D", stats = { name = "Warrior", n = 1 } } end }
+    local v = runValues(st)
+    local rec = v.GetBattlefieldScore["1"]
+    T.same(rec.v[1], { redacted = true, len = 7 }, "the name position is redacted")
+    T.eq(rec.v[8], "Priest", "the other values stay")
+    local info = v["C_PvP.GetScoreInfo"]["1"].v[1]
+    T.eq(info.name, nil, "a name field is dropped"); T.eq(info.guid, nil, "and a GUID field"); T.eq(info.honorLevel, 3)
+    T.eq(info.stats.name, nil, "at any depth")
+end)
+
+test("/ctp values drops the name of a player-named record, even in capitals", function()
+    local st = probe({ widgets = true, clock = { frameStep = 1 / 32 } })
+    _G.C_EquipmentSet = { GetEquipmentSetInfo = function() return "MYSET", 134400 end }
+    _G.C_Traits = { GetConfigInfo = function() return { name = "RAIDBUILD", type = 1 } end }
+    local v = runValues(st)
+    T.same(v["C_EquipmentSet.GetEquipmentSetInfo"]["1"].v[1], { redacted = true, len = 5 })
+    T.eq(v["C_Traits.GetConfigInfo"]["1"].v[1].name, nil); T.eq(v["C_Traits.GetConfigInfo"]["1"].v[1].type, 1)
+end)
+
+test("/ctp values on Forever reads the fixed list ten functions a part, like /ctp collect", function()
+    local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    _G.UnitLevel = function() return 60 end
+    _G.GetAchievementInfo = function() return 1 end
+    SlashCmdList.CTPROBE("values")
+    for _ = 1, 3000 do st.advance(1 / 32) end
+    local v = CTProbeDB.values[next(CTProbeDB.values)]
+    T.ok(has("values: part 1 of"), "it says which part it reads")
+    T.eq(v.UnitLevel, nil, "a function outside the Forever list is not read")
+    T.ok(v.GetAchievementInfo, "a function of the first part is read")
+    T.eq(v["C_QuestLog.GetQuestTagInfo"], nil, "the last part waits for its own command")
+    SlashCmdList.CTPROBE("values 99")
+    T.ok(has("this client has"), "a part number out of range is refused")
+end)
+
+test("v18: /ctp collect stop ignores the scan it left running, so no stage is skipped", function()
+    local st = collectClientRun()
+    CTProbeDB.collect = { stage = 10, part = 4, running = false } -- shapes
+    SlashCmdList.CTPROBE("collect")
+    st.advance(1 / 32)
+    SlashCmdList.CTPROBE("collect stop")
+    run(st, 4000)
+    T.eq(CTProbeDB.collect.stage, 10, "the stopped scan's end does not move the stage on")
+    SlashCmdList.CTPROBE("collect")
+    for _ = 1, 4000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
+    T.eq(CTProbeDB.collect.stage, 11, "the restarted run does the shapes once and stops for a reload")
 end)
 
 test("v17: the probe's TOC files and notes name the new file", function()
