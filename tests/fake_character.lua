@@ -1070,17 +1070,24 @@ return function(env)
         if b == nil then return next(held) ~= nil end
         return held[buttonName(b)] == true
     end)
-    local function pointer() local i = S.input; return i and i.pointer end
+    -- The pointer lives in the input state; the widget model (tests/fake_widgetstate.lua) reads and writes it, so ctx.moveCursor and
+    -- ctx.character({ input = { pointer = ... } }) move the one cursor, and its mouse focus answers GetMouseFoci.
     def("GetMouseFoci", function(before)
-        local p, w9 = pointer(), env.state9
-        if p and w9 and w9.framesAt then
-            local pw, ph = physical()
-            local hits = w9.framesAt(st.frames, p[1] * (768 / uiScale() * pw / ph) / pw, p[2] * (768 / uiScale()) / ph)
-            if hits[1] then return { hits[1] } end
-        end
+        local w9 = env.state9
+        local f = w9 and w9.mouseFoci and w9.mouseFoci()[1]
+        if f then return { f } end
         if before then return before() end
         return {}
     end)
+    local w9 = env.state9
+    if w9 then
+        w9.pointerGet = function() local i = S.input; return i and i.pointer end
+        w9.pointerSet = function(px, py)
+            if px == nil then if S.input then S.input.pointer = nil end; return end
+            S.input = S.input or { buttons = {} }
+            S.input.pointer = { px, py }
+        end
+    end
     def("GetCurrentKeyBoardFocus", function(before)
         local w9 = env.state9
         if w9 and w9.keyboardFocus then return w9.keyboardFocus() end

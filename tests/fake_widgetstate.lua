@@ -279,15 +279,43 @@ function X.GetEffectiveAlpha(self)
     end
     return a
 end
--- The cursor and the frame under it. The fake client's cursor rests at the screen's center over no frame; a test moves it with
--- H.moveCursor(frame) (to the frame's center, which is then the mouse focus) or H.moveCursor(nil, x, y) (a point, no focus).
--- IsMouseOver(top, bottom, left, right) is true for a shown frame whose rectangle, grown by the offsets (wiki: API ScriptRegion
--- IsMouseOver), holds the cursor; GetMouseFoci lists the focus, GetMouseFocus answers it, GetCursorPosition the point (unmeasured, chosen).
-local cursor = { x = nil, y = nil, focus = nil }
+-- ONE cursor and one mouse focus. The cursor is a point in pixels from the lower left (GetCursorPosition answers it); it rests at the
+-- screen's center. Two things move it: ctx.moveCursor (a frame's center, or a point in UI units) and ctx.character({ input = { pointer
+-- = { x, y } } }); tests/fake_character.lua keeps the pointer in its input state and gives this file the get and set (M.pointerGet,
+-- M.pointerSet), so both read and write the same place. The mouse focus is the topmost visible, mouse-enabled frame whose rectangle
+-- holds the cursor: a higher strata wins, then a higher level, then the frame made later (M.framesAt; wiki: API GetMouseFoci,
+-- Frame EnableMouse; unmeasured, chosen, the real client also skips regions and mouse-disabled parents). IsMouseOver(top, bottom,
+-- left, right) is true for a shown frame whose rectangle, grown by the offsets (wiki: API ScriptRegion IsMouseOver), holds the cursor,
+-- whether or not it takes the mouse.
+local cursor, frameList = {}, nil
+local function physical()
+    local sw, sh = screen().w, screen().h
+    if type(rawget(_G, "GetPhysicalScreenSize")) == "function" then
+        local pw, ph = _G.GetPhysicalScreenSize()
+        if pw and ph then return pw, ph end
+    end
+    return sw, sh
+end
+function M.cursorPixels()
+    if M.pointerGet then local p = M.pointerGet(); if p then return p[1], p[2] end; return nil end
+    return cursor.px, cursor.py
+end
+local function setPixels(px, py)
+    if M.pointerSet then M.pointerSet(px, py) else cursor.px, cursor.py = px, py end
+end
+-- The cursor in UI units (what anchors use): the screen's center when nothing moved it.
 local function cursorXY()
-    if cursor.x then return cursor.x, cursor.y end
     local s = screen()
-    return s.w / 2, s.h / 2
+    local px, py = M.cursorPixels()
+    if not px then return s.w / 2, s.h / 2 end
+    local pw, ph = physical()
+    return px * s.w / pw, py * s.h / ph
+end
+-- Called by the harness for each fake client: the frame list the mouse focus searches, and a cursor at rest.
+function M.setFrames(frames) frameList = frames; cursor = {}; if M.pointerSet then M.pointerSet(nil) end end
+function M.mouseFoci()
+    local x, y = cursorXY()
+    return M.framesAt(frameList, x, y)
 end
 function X.IsMouseOver(self, top, bottom, left, right)
     if not ctx.visible(self) then return false end
@@ -296,17 +324,18 @@ function X.IsMouseOver(self, top, bottom, left, right)
     if not r then return false end
     return x >= r.l - (left or 0) and x <= r.l + r.w + (right or 0) and y >= r.b - (bottom or 0) and y <= r.b + r.h + (top or 0)
 end
-function X.IsMouseMotionFocus(self) return cursor.focus == self end
+function X.IsMouseMotionFocus(self) return M.mouseFoci()[1] == self end
+-- ctx.moveCursor(frame): the frame's center; (nil, x, y): a point in UI units; (): back to rest.
 function M.moveCursor(frame, x, y)
+    local s = screen()
+    local pw, ph = physical()
     if frame then
         local r = rectOf(frame)
-        if r then cursor.x, cursor.y = r.l + r.w / 2, r.b + r.h / 2 else cursor.x, cursor.y = nil, nil end
-        cursor.focus = frame
-    else
-        cursor.x, cursor.y, cursor.focus = x, y, nil
-    end
+        if r then setPixels((r.l + r.w / 2) * pw / s.w, (r.b + r.h / 2) * ph / s.h) else setPixels(nil) end
+    elseif x ~= nil and y ~= nil then setPixels(x * pw / s.w, y * ph / s.h)
+    else setPixels(nil) end
 end
-function M.cursor() local x, y = cursorXY(); return x, y, cursor.focus end
+
 -- StartMoving and StartSizing begin a drag, StopMovingOrSizing ends it (wiki: API Frame StartMoving, IsDragging).
 function X.StartMoving(self) record(self, "StartMoving"); slots(self).dragging = true end
 function X.StartSizing(self, ...) record(self, "StartSizing", ...); slots(self).dragging = true end
