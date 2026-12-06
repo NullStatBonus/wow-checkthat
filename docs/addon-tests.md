@@ -217,7 +217,7 @@ Options:
 - **`--tests DIR`** — Run `test_*.lua` and `*_test.lua` files from `DIR` instead of `<folder>/tests/`. Use this when your repository keeps tests outside the shipped addon folder (for example `ct test MyAddon --tests tests`). Files in `DIR` that do not name `ct.test` are skipped; a file that names `ct.test` but registers no test fails.
 - **`--client era|forever|both`** — Run one client only. Defaults to `both` (every client your folder has a TOC for).
 - **`--name TEXT`** — Run only tests whose name contains `TEXT`.
-- **`--recordings DIR`** — Add your own recordings folder created with `ct recordings -o` ([Record your own calls](offline-and-recordings.md#record-your-own-calls)).
+- **`--recordings DIR`** — Add your own recordings folder created with `ct recordings -o` ([Record what your addon needs](offline-and-recordings.md#record-what-your-addon-needs)).
 
 Exit codes:
 

@@ -56,7 +56,7 @@ The census takes several minutes on Forever and pauses in combat. The debug log 
 
 ## Bundled recordings
 
-Addon authors can record their own calls with CTProbe and `-o` ([Record your own calls](offline-and-recordings.md#record-your-own-calls)). This section documents maintaining CheckThat's bundled `tools/recordings/<client>.json` files.
+Addon authors can record their own calls with CTProbe and `-o` ([Record what your addon needs](offline-and-recordings.md#record-what-your-addon-needs)). This section documents maintaining CheckThat's bundled `tools/recordings/<client>.json` files.
 
 In a CheckThat checkout, `.venv/bin/python tools/ct.py recordings --src <CTProbe.lua>` writes `tools/recordings/<client>.json` directly (determining `era` or `forever` from the recorded `GetBuildInfo()`). It strips character level, specialization, and unique IDs from item links, blanks auction bidder/seller fields, and drops calls that errored, took `nil` arguments, targeted `player`, returned functions or truncated tables (>32 keys or depth >3), or were recorded by type only. A test verifies no committed recording names a character or realm.
 

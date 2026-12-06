@@ -115,36 +115,125 @@ A `hook` step calls `hooks[name](ctx, ...args)` and supports `args`, `returns`, 
 
 See [The `ctx` reference](addon-tests.md#the-ctx-reference) for every field and helper on `ctx` (a plan hook can use every field except `ctx.run`). To write standalone Lua unit tests outside a plan using the same `ctx`, use `ct test` ([Test your addon's Lua](addon-tests.md)).
 
-## Record your own calls
+<a id="record-your-own-calls"></a>
 
-When your addon calls a WoW API that is not in the bundled recordings, capture real answers in game using **CTProbe** (a helper addon bundled with the CheckThat tools; not distributed on CurseForge or Wago).
+## Record what your addon needs
 
-Run these steps from your addon repository (or the parent folder passed to `--addons`):
+When the fake client does not model a WoW API your addon calls, capture real answers with **CTProbe**. CTProbe is a helper addon bundled with the CheckThat tools. It is not on CurseForge or Wago.
 
-1. **Install CTProbe.** Copy the `CTProbe` folder into your client's `Interface/AddOns/` folder and log in. Find `CTProbe` inside your CheckThat install:
-   - **Toolkit zip:** `<skills-dir>/ct-test-plan/ct/tools/ctprobe/CTProbe`
-   - **Claude Code plugin:** `~/.claude/plugins/cache/checkthat/checkthat/<version>/skills/plan/ct/tools/ctprobe/CTProbe`
-   - **CheckThat checkout:** `tools/ctprobe/CTProbe`
-2. **Record calls in game.** Type `/ctp record C_Item.GetItemNameByID(6948)` (one command per call). Chat confirms each recorded call.
-3. **Save.** Type `/reload` and log out so WoW writes `CTProbe.lua`.
-4. **Export to JSON.**
+Keep the exported recordings inside your own addon repository (for example `MyAddon/recordings`) and commit them with your addon. Follow this loop from your addon repository (or the parent folder passed to `--addons`).
 
-   ```sh
-   ct recordings --src "<game folder>/_classic_era_/WTF/Account/<account>/SavedVariables/CTProbe.lua" -o MyAddon/recordings --merge
-   ```
+<a id="answered-nothing-report"></a>
 
-   `ct recordings` detects the client from the recorded build and writes `MyAddon/recordings/era.json` or `forever.json`. `--merge` preserves previously recorded calls. Check any `left out` lines in the output.
-5. **Reference in your plan or tests.** Set `recordings: MyAddon/recordings` in your `offline:` block (or pass `--recordings MyAddon/recordings` to `ct test`), and mock with `{ recording: "C_Item.GetItemNameByID(6948)" }`.
+### 1. Run `ct test` and read the answered-nothing report
 
-For plans targeting both clients, record and export once on Era and once on Forever.
+Run `ct test` (offline level 9 by default) or `ct offline`. Most client functions exist offline, but they return nothing or a typed default until you mock or record them. After each run, CheckThat lists the functions your addon or its libraries called. It orders them by call count and shows the first call's arguments:
+
+```text
+forever: answered nothing: 2 game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):
+  C_Item.GetItemNameByID                                2x  first: C_Item.GetItemNameByID(6948)  (typed default)
+  C_Map.GetMapInfo                                      1x  first: C_Map.GetMapInfo(1415)
+```
+
+The report is advisory and never changes the test result. CheckThat leaves out calls from your test or hooks file. It also omits mocked functions.
+
+At level 9, documented game functions return a typed default (`0`, `false`, `""`, or `nil`). The report marks them `(typed default)`. Keep a typed default when your test does not depend on the value, such as a guard check. When your code branches on or displays the value, mock or record the call.
+
+### 2. Ask `ct recordings --suggest` what to record
+
+Turn the answered-nothing list into CTProbe commands:
+
+```sh
+ct recordings --suggest MyAddon            # add --tests DIR or --client era|forever as for ct test
+```
+
+This command runs your `ct test` suite and writes no files. It prints one `/ctp record <call>` line for each call CTProbe can record. It also prints a `left out` line with the reason for each other call. For example, mock calls that read your own character instead.
+
+### 3. Install CTProbe
+
+Copy the `CTProbe` folder into your client's `Interface/AddOns/` folder and log in. Find `CTProbe` inside your CheckThat install:
+
+- **Toolkit zip:** `<skills-dir>/ct-test-plan/ct/tools/ctprobe/CTProbe`
+- **Claude Code plugin:** `~/.claude/plugins/cache/checkthat/checkthat/<version>/skills/plan/ct/tools/ctprobe/CTProbe`
+- **CheckThat checkout:** `tools/ctprobe/CTProbe`
+
+### 4. Record in game and `/reload`
+
+Type each `/ctp record <call>` command in WoW chat, one command per call:
+
+```text
+/ctp record C_Item.GetItemNameByID(6948)
+```
+
+Chat confirms each recorded call. Then type `/reload`. WoW writes `SavedVariables/CTProbe.lua` on `/reload`, so you do not need to log out.
+
+For plans or tests that target both clients, record and export once on Era and once on Forever.
+
+### 5. Export with `ct recordings`
+
+Run `ct recordings` against the saved file for each client you recorded on:
+
+```sh
+# Classic Era
+ct recordings --src "<game folder>/_classic_era_/WTF/Account/<account>/SavedVariables/CTProbe.lua" -o MyAddon/recordings --merge
+
+# WoW Forever
+ct recordings --src "<game folder>/_forever_/WTF/Account/<account>/SavedVariables/CTProbe.lua" -o MyAddon/recordings --merge
+```
+
+`ct recordings` detects the client from the recorded build and writes `MyAddon/recordings/era.json` or `MyAddon/recordings/forever.json`. `--merge` keeps previously recorded calls. Check any `left out` lines in the output. Commit `MyAddon/recordings/` with your addon.
+
+### 6. Use the recording in a plan or test
+
+Point your plan or test run at your own recordings folder:
+
+- In a plan's `offline:` block, set `recordings: MyAddon/recordings`.
+- With `ct test`, pass `--recordings MyAddon/recordings`.
+
+CheckThat also ships bundled recordings, and your own folder wins for the same label or ID.
+
+Setting `recordings:` or `--recordings` alone does not make recorded function calls answer. A recorded function call answers only where a plan or test mocks it by name:
+
+- **In a plan's `mocks:`:** `{ recording: "C_Item.GetItemNameByID(6948)" }`
+- **In `ct test` options:** `mocks = { ["C_Item.GetItemNameByID"] = { recording = "C_Item.GetItemNameByID(6948)" } }`
+- **Inside a `ct test` or hook:** `ctx.mock("C_Item.GetItemNameByID", { recording = "C_Item.GetItemNameByID(6948)" })`
+
+### 7. Record other arguments or game situations (scenes)
+
+To record other arguments for the same call, run `/ctp record` again, `/reload`, and export with `--merge`.
+
+Vendor, trainer, and auction calls return nothing unless that game window is open. Run `/ctp record`, then `/ctp record arm` (or `/ctp record arm <scenes>`). Open and close each window, check `/ctp record status`, and `/reload`. CTProbe adds scene prefixes such as `gear:` or `class:` (for example `gear:GetMerchantItemInfo(1)`) so different windows stay separate. See [Recording window scenes in game](maintaining.md#recording-window-scenes-in-game) for the full list of scenes.
+
+### 8. Harvest static game data
+
+Unlike `/ctp record` calls, harvested static game data answers automatically when you set `offline.recordings` or pass `--recordings`. Run `ct recordings -o MyAddon/recordings --merge` after a harvest. It writes `<client>-<kind>.json` into your folder for each harvest you ran in game:
+
+- **Level 8 and 9:**
+  - `/ctp harvest maps` (`<client>-maps.json`): answers `C_Map.GetMapInfo`, `GetMapChildrenInfo`, `GetWorldPosFromMapPos`, `GetMapWorldSize`, and `GetMapRectOnMap`. At level 9, it also answers `C_Map.GetMapGroupID` and `GetMapGroupMembersInfo`. Without it, the fake client knows only a small map tree around Stormwind City.
+  - `/ctp harvest spells <first> <last>` (`<client>-spells.json`): answers `GetSpellInfo`, `GetSpellTexture`, `C_Spell.GetSpellInfo`, `GetSpellName`, `GetSpellTexture`, and `DoesSpellExist`. Without it, the fake client knows no spells.
+- **Level 9 only:**
+  - `/ctp harvest items <first> <last>` (`<client>-items.json`): feeds `GetItemInfo`, `GetItemFamily`, `GetItemSpell`, `IsUsableItem`, `GetItemSetInfo`, `GetItemStats`, `GetItemInfoInstant`, `IsItemKeystoneByID`, and their `C_Item.*` forms.
+  - `/ctp harvest atlases` (`<client>-atlases.json`): answers `C_Texture.GetAtlasInfo`, `GetAtlasInfo`, `CreateAtlasMarkupWithAtlasSize`, and `Texture:SetAtlas`/`GetAtlas`.
+  - `/ctp harvest spellflags <first> <last>` (`<client>-spellflags.json`): answers passive, harmful, helpful, range, auto-repeat, important, usable, subtext, description, base cooldown, power cost, and max-stack spell queries plus `GetSchoolString`.
+  - `/ctp harvest traits` (`<client>-traits.json`): answers Era named talent tabs (`GetTalentInfo` and related calls) and Forever spec trees (`C_ClassTalents.GetTraitTreeForSpec`, `C_Traits.*`, and `GetSpecializationInfoForClassID`).
+  - `/ctp harvest itemclasses` (`<client>-itemclasses.json`): answers `GetItemClassInfo`, `GetItemSubClassInfo`, and their `C_Item.*` forms.
+
+Plain `GetItemInfo` and `C_Item.GetItemInfo` call recordings in your `<client>.json` do not seed the item model automatically. To seed items from your folder, run `/ctp harvest items`. Otherwise, mock the call in your own test or plan with a recording or a value:
+
+```lua
+ctx.mock("C_Item.GetItemInfo", { recording = "C_Item.GetItemInfo(6948)" })
+ctx.mock("C_Item.GetItemInfo", { args = { 6948 }, returns = { "Hearthstone" } })
+```
+
+In a plan's `mocks:` block, write `{ recording: "C_Item.GetItemInfo(6948)" }` or `{ args: [6948], returns: [Hearthstone] }`.
+
+See [`tools/ctprobe/README.md`](../tools/ctprobe/README.md) for harvest ranges and status commands.
+
+### 9. Review before committing
 
 - **Allowed calls:** The function's final name must start with `Get`, `Is`, `Has`, `Can`, `Num`, or `Unit` (excluding `GetQuestReward`). Arguments may be numbers, `true`, `false`, `nil`, quoted strings, or bare words. Nothing executes as arbitrary code.
-- **Excluded automatically:** Calls that raised errors, calls with a `nil` argument, calls on `player` or player party members, and personal values (character name, realm, GUID, money outside window scenes). Target an NPC instead of a player. Item links have character level, specialization, and unique ID stripped.
-- **Before sharing recordings:** Avoid personal names in arguments and review the exported JSON.
-
-**Game data (level 8 and 9).** CTProbe's `/ctp harvest maps` and `/ctp harvest spells <first> <last>` read the map tree and spell names and icons, and `ct recordings` writes them as `<client>-maps.json` and `<client>-spells.json` beside the recorded calls. At level 8 the fake client answers `C_Map.GetMapInfo`, `GetMapChildrenInfo`, `GetWorldPosFromMapPos`, `C_Spell.GetSpellName`, `GetSpellTexture` and `GetSpellInfo` from them: first the bundled files in `tools/recordings`, then your `offline.recordings` folder. Without them it knows a small map tree around Stormwind City and no spell ([tools/ctprobe/README.md](../tools/ctprobe/README.md)).
-
-For details on bundled recordings and contributing calls back to CheckThat, see [Maintain CheckThat](maintaining.md#bundled-recordings) and [Contribute a call the bundled recordings lack](maintaining.md#contribute-a-call-the-bundled-recordings-lack).
+- **Excluded automatically:** CTProbe drops calls that raised errors, calls with a `nil` argument, and calls on `player` or party members. It also strips personal values (character name, realm, GUID, money outside window scenes). Target an NPC instead of a player. Item links drop character level, specialization, and unique ID.
+- **Before committing:** Avoid personal names in arguments. Review the exported JSON before you commit `MyAddon/recordings/` with your addon.
 
 ## Offline block reference
 
@@ -164,26 +253,6 @@ Detailed rules and fake-client limits for `offline:` blocks at the current level
 - **Script budget, hidden globals, Lua 5.1 scan, and TOC loading.** Event handlers and timer callbacks run under an instruction budget (1 per instruction, 20 per call, failing above 100,000,000 with `"script ran too long"`). `call:` steps, the load step, and slash handlers have no script budget. While addon code runs, `io`, `os`, `jit`, `ffi`, `require`, `package`, `loadfile`, and `dofile` are `nil`, and from level 5 so is `debug` (neither client's census has it). Before loading, CheckThat scans every file the TOC loads (including XML and libraries) for LuaJIT-only syntax that WoW's Lua 5.1 rejects (`goto`, `::label::`, `LL`/`ULL`/`i` suffixes, hex floats, binary literals, numeric underscores, nested `[[ ]]`), which fails the load step. String escapes that Lua 5.1 reads as the plain letter (`\x`, `\z`, `\u{}`, and unknown ones such as `"Interface\Icons"`) are warnings: the game loads the file, so CheckThat loads it with the same string the game makes (the backslash dropped) and prints `warning: <file>:<line>: Lua 5.1 reads \M as the letter M ...`. Write `\\` where you meant a backslash. CheckThat loads `.lua` files and follows `.xml` `<Script>` and `<Include>` entries in order (skipping comments). From level 8 it also builds the XML's frames and templates and runs inline `<Script>` bodies and handlers; below level 8 they do not execute.
 - **How a `hooks:` file fails.** A missing file, a file that fails to load or raises when run, a file that does not return a table of functions, a `hook:` step whose name is missing from that table, or a `hook:` step without `offline.hooks` all fail the load step before any addon file runs. The hooks file executes only after the other load checks pass.
 - **Nil-read report and `--build`.** CheckThat lists every global read as `nil` by your addon's own files (excluding `Libs/`, `Libraries/`, and your `hooks:` file). This report is advisory and never fails a run. When local census manifests (`tests/manifests/*.json`) match the interface, `ct offline` splits nil reads into present in that build's census, set by addon code, and absent from it. When several builds share an interface, names stay unclassified until you pass `--build <build>` (run with `--client era` or `--client forever` rather than `--client both`, because `--build` names one build).
-
-## Answered-nothing report
-
-Most client functions exist offline but answer nothing until you mock or record them. After each run, `ct test` and `ct offline` list the ones your addon (or a library it ships) called, most called first, with the first call's arguments:
-
-```text
-forever: answered nothing: 2 game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):
-  GetCVar                                               2x  first: GetCVar("minimapZoom")
-  C_Map.GetMapInfo                                      1x  first: C_Map.GetMapInfo(1415)
-```
-
-The report is advisory and never changes the result. Calls from your test or hooks file are left out, and a mocked function is not listed.
-
-To turn the list into CTProbe commands, run:
-
-```sh
-ct recordings --suggest MyAddon            # add --tests DIR or --client era|forever as for ct test
-```
-
-It runs your ct tests and prints one `/ctp record <call>` line per call that CTProbe can record ([Record your own calls](#record-your-own-calls)), and a `left out` line with the reason for each other call (for example, a call that reads your own character, which you mock instead). It writes no file.
 
 ## Run Blizzard's own UI Lua (optional)
 
