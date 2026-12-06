@@ -345,6 +345,92 @@ test("perf/surface-cache: a level 9 run with no item call opens no items file, a
     T.ok(next(items) and next(flags), "both read with io hidden")
 end)
 
+-- fix/perf-review: the big recordings are decoded on the first call that needs them, which often comes inside an addon's handler. The decode
+-- is the fake client's work: it runs off the addon's script budget (a forever items file costs more than H.DEFAULT_BUDGET to decode).
+test("fix/perf-review: the first item or spell call inside a budgeted handler decodes the recordings off the addon's budget (forever)", function()
+    withRealData()
+    H.stub(package.loaded, "checkthat.harvestCache", {}) -- a fresh process: nothing decoded yet
+    -- Traces compiled before the handler skip the count hook, so they would hide the decode's cost: the hook flushes them first.
+    local jitlib = rawget(_G, "jit")
+    local calls = {
+        function() return (C_Item.GetItemInfo(19019)) end,
+        function() return tostring(C_Spell.IsSpellPassive(116)) .. "/" .. tostring(C_Spell.GetSpellDescription(116)):sub(1, 8) end,
+    }
+    for i, call in ipairs(calls) do
+        package.loaded["checkthat.harvestCache"] = {}
+        local got, after
+        local r = Runner.run({ toc = FOREVER, level = 9, steps = { { hook = "t" }, { hook = "u" } } }, { hooks = {
+            t = function(ctx)
+                local f = CreateFrame("Frame"); f:RegisterEvent("BAG_UPDATE")
+                f:SetScript("OnEvent", function()
+                    got = call()
+                    local n = 0
+                    for k = 1, 1000 do n = n + #tostring(k) end
+                    after = n
+                end)
+                if jitlib then jitlib.flush() end
+                ctx.fire("BAG_UPDATE", 0)
+                return J(got, after)
+            end,
+            u = function() return call() end } })
+        local s1, s2 = r.steps[1], r.steps[2]
+        T.ok(s1.ok, i .. ": " .. tostring(s1.detail))
+        T.ok(s2.ok, i .. ": " .. tostring(s2.detail))
+        local later = tostring(s2.detail):match("^returned %[(.*)%]$")
+        T.ok(later and later ~= "" and later ~= "nil" and later ~= "false/", i .. ": the recorded answer: " .. tostring(s2.detail))
+        T.eq(s1.detail, "returned [" .. tostring(later) .. "|2893]", i .. ": the handler got the recorded answer and finished")
+    end
+end)
+
+local function bigItems(n, extra)
+    local rows = {}
+    for id = 1, n do rows[#rows + 1] = ('"%d":{"name":"Thing %d","quality":2}'):format(id, id) end
+    return '{"format":1' .. (extra or "") .. ',"items":{' .. table.concat(rows, ",") .. '}}'
+end
+
+test("fix/perf-review: a recording whose decode failed is decoded again on the next read, not kept empty", function()
+    local dir = tmpTree({ ["retryclient-spells.json"] = '{"spells":{"1":{"name":"S"}}}', ["retryclient-items.json"] = bigItems(3000),
+        ["retryclient-atlases.json"] = '{"atlases":{"a":{"file":"x"}}}',
+        ["retryclient-spellflags.json"] = '{"spellflags":{' .. bigItems(3000):match('"items":{(.*)}}$') .. '}}' })
+    T.finally(function() os.execute("rm -rf " .. dir) end)
+    H.stub(package.loaded, "checkthat.recordedBundled", false)
+    local data, rec = H.harvestData("retryclient", { dir }), H.recordedData("retryclient", { dir })
+    T.ok(data and rec, "both read")
+    -- As before the fix: the decode charged to the script, which a small budget stops inside the decode.
+    local real = H.offBudget
+    T.finally(function() H.offBudget = real end)
+    H.offBudget = function(fn, ...) return fn(...) end
+    local _, item = H.budgeted(2000, function() return data.items[2] end)
+    local _, flag = H.budgeted(2000, function() return rec.spellflags[2] end)
+    H.offBudget = real
+    T.eq(item, nil, "the items decode ran out of the budget")
+    T.eq(flag, nil, "the spell flags decode ran out of the budget")
+    T.eq((data.items[2] or {}).name, "Thing 2", "the items file is decoded again")
+    T.eq((rec.spellflags[2] or {}).name, "Thing 2", "the spell flags file is decoded again")
+    -- with the fix, the same small budget is not charged for the decode at all
+    local fresh = tmpTree({ ["retry2-spells.json"] = '{"spells":{"1":{"name":"S"}}}', ["retry2-items.json"] = bigItems(3000) })
+    T.finally(function() os.execute("rm -rf " .. fresh) end)
+    local d2 = H.harvestData("retry2", { fresh })
+    local ok2, item = H.budgeted(2000, function() return d2.items[3] end)
+    T.ok(ok2, tostring(item))
+    T.eq(item and item.name, "Thing 3")
+end)
+
+test("fix/perf-review: whether a recording has a key reads only its top-level keys, not a key of the same name inside an entry", function()
+    T.eq(H.topLevelHas('{"items":{"5":{"instant":{"n":1}}}}', "instant"), false, "an item row's instant")
+    T.eq(H.topLevelHas('{"items":{},"instant":{"5":{"n":1}}}', "instant"), true)
+    T.eq(H.topLevelHas('{"instant" : [ ] , "x":1}', "instant"), false, "an empty list")
+    T.eq(H.topLevelHas('{"s":"\\"instant\\":{1}","n":{"instant":[1]}}', "instant"), false, "inside a string and an entry")
+    T.eq(H.topLevelHas('{"s":"a\\\\","instant":[1]}', "instant"), true, "after a string that ends in an escaped backslash")
+    T.eq(H.topLevelHas('{"instant":"text"}', "instant"), false, "not an object or a list")
+    H.stub(package.loaded, "checkthat.recordedBundled", false)
+    local dir = tmpTree({ ["hasone-atlases.json"] = '{"atlases":{"a":{"file":"x"}}}', ["hasone-items.json"] = '{"items":{"5":{"instant":{"n":1}}}}',
+        ["hastwo-atlases.json"] = '{"atlases":{"a":{"file":"x"}}}', ["hastwo-items.json"] = '{"items":{},"instant":{"5":{"n":1}}}' })
+    T.finally(function() os.execute("rm -rf " .. dir) end)
+    T.eq(H.dataHas(H.recordedData("hasone", { dir }), "instant"), false, "only per-item instant rows")
+    T.eq(H.dataHas(H.recordedData("hastwo", { dir }), "instant"), true, "a top-level instant")
+end)
+
 -- perf/surface-cache: the client surface (tools/clients/<client>.json and the files beside it) is decoded once per process; each run gets its own
 -- copy, so what one run writes into its surface does not reach the next.
 test("perf/surface-cache: two runs share one surface decode and a run's change to its surface stays in that run", function()

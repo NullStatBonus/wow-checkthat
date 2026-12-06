@@ -1206,9 +1206,9 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
             'local ct = ...\nct.test("level 7 options", { uncachedItems = { 6948 }, character = { name = "Main", realm = "Far" } }, function(ctx)\n'
             '    ctx.eq(UnitName("player"), "Main", "name"); ctx.eq(GetRealmName(), "Far", "realm")\n'
             '    ctx.eq(C_Item.IsItemDataCachedByID(6948), false, "uncached"); ctx.advance(0)\n'
-            '    print("hi"); local said = ctx.said(); ctx.eq(said[#said], "hi", "chat")\nend)\n'}, bare=True), "--client", "era", "--name", "level 7 options")
+            '    print("hi"); local said = ctx.said(); ctx.eq(said[#said], "hi", "chat")\nend)\n'}, bare=True), "--name", "level 7 options")
         self.assertEqual(code, 0, out)
-        self.assertIn("test: 1 passed, 0 failed", out)
+        self.assertIn("test: 2 passed, 0 failed", out, "both clients")
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_ctx_mock_changes_a_mocks_answers_while_the_test_runs(self):
@@ -1217,9 +1217,10 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
             '    ctx.eq(ctx.ns.Money(), 1000000, "before")\n'
             '    ctx.mock("GetMoney", { returns = { 990000 } }); ctx.fire("PLAYER_MONEY")\n'
             '    ctx.eq(ctx.ns.Money(), 990000, "after"); ctx.eq(ctx.mockCalls("GetMoney"), 2, "calls")\nend)\n'
-            'ct.test("off the list", function(ctx) ctx.mock("CreateFrame", { returns = {} }) end)\n'}, bare=True), "--client", "era")
+            'ct.test("off the list", function(ctx) ctx.mock("CreateFrame", { returns = {} }) end)\n'}, bare=True))
         self.assertEqual(code, 1, out)
         self.assertIn("ok    era      tests/test_mock.lua  money drops", out)
+        self.assertIn("ok    forever  tests/test_mock.lua  money drops", out)
         self.assertIn("off the list: ", out); self.assertIn("ctx.mock: mock CreateFrame is not on the allow list", out)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
@@ -2176,9 +2177,9 @@ end
         with open(os.path.join(tdir, "test_testsettings.lua"), "w") as f: f.write(tests[1])
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
-            code = ct.main(["test", addon, "--tests", tdir, "--client", "era"])   # the client is not the subject; the fixture runs on both in AddonTests
+            code = ct.main(["test", addon, "--tests", tdir])   # both clients: the bridge and the templates must run on each
         self.assertEqual(code, 0, buf.getvalue())
-        self.assertGreaterEqual(len(re.findall(r"^ok\s", buf.getvalue(), re.M)), 5 + 7, buf.getvalue())
+        self.assertGreaterEqual(len(re.findall(r"^ok\s", buf.getvalue(), re.M)), 2 * (5 + 7), buf.getvalue())
 
 
 class NamedTools(unittest.TestCase):

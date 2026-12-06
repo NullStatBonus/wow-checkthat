@@ -1,4 +1,4 @@
-import contextlib, io, json, os, shutil, sys, tempfile, unittest
+import contextlib, io, json, os, shutil, sys, tempfile, threading, time, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mutate
 
@@ -99,6 +99,67 @@ class Mutate(unittest.TestCase):
         if alive():
             os.kill(pid, 9)
         self.assertFalse(alive(), "the looping grandchild outlived the timeout")
+
+    def put_runner(self, d, body):
+        p = os.path.join(d, "tests", "runner.sh")
+        with open(p, "w") as f: f.write(body)
+        return "sh tests/runner.sh"
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_each_suite_runs_its_files_one_at_a_time(self):
+        d = self.project()
+        # the workers already run mutants side by side: a suite that starts its own parallel jobs would starve and time out
+        runner = self.put_runner(d, 'test "$CT_JOBS" = 1 || { echo "CT_JOBS=$CT_JOBS"; exit 1; }\n')
+        code, out, err = self.run_main("--root", d, "--runner", runner, "--files", "CheckThat/Core/A.lua", "--format", "json", "--jobs", "2")
+        self.assertEqual(code, 0, err)
+        r = json.loads(out)
+        self.assertEqual((r["killed"], r["timeout"]), (0, 0)); self.assertGreater(r["survived"], 0)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_a_timeout_is_reported_apart_from_a_kill(self):
+        d = self.project()
+        # the == on line 4 turned into ~= makes this suite hang; every other mutant passes
+        runner = self.put_runner(d, 'if grep -q "x ~= 1" CheckThat/Core/A.lua; then sleep 30; fi\nexit 0\n')
+        code, out, err = self.run_main("--root", d, "--runner", runner, "--files", "CheckThat/Core/A.lua", "--format", "json", "--timeout", "1")
+        self.assertEqual(code, 0, err)
+        r = json.loads(out)
+        self.assertEqual(r["killed"], 0, "a hang is not a kill")
+        self.assertEqual(r["timeout"], 1)
+        self.assertEqual([(t["line"], t["op"]) for t in r["timeouts"]], [(4, "eq")])
+        self.assertNotIn((4, "eq"), {(s["line"], s["op"]) for s in r["survivors"]})
+        text = mutate.report([{"state": "timeout", "file": "f", "line": 3, "op": "eq", "before": "==", "after": "~="},
+                              {"state": "killed", "file": "f", "line": 1, "op": "eq", "before": "==", "after": "~="}], "md")
+        self.assertIn("100.0% (1 killed of 1 run, 0 survived, 1 timed out)", text); self.assertIn("Timed out", text)
+
+    @unittest.skipUnless(os.name == "posix", "process groups")
+    def test_a_stop_ends_the_running_suites_and_their_children(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        pidfile = os.path.join(d, "pid")
+        script = 'sh -c \'echo $$ > "%s"; while :; do sleep 1; done\' & wait' % pidfile
+        self.addCleanup(mutate.STOPPING.clear)
+        t = threading.Thread(target=lambda: mutate.run_group(["sh", "-c", script], d, 60))  # a killed group just returns
+        def first():
+            try:
+                with mutate.LIVE_LOCK: return bool(mutate.LIVE) and os.path.exists(pidfile) and slurp(pidfile).strip()
+            except OSError: return False
+        t.start()
+        for _ in range(50):
+            if first(): break
+            time.sleep(0.1)
+        pid = int(slurp(pidfile))
+        mutate.kill_live()
+        t.join(10)
+        self.assertFalse(t.is_alive(), "run_group returned once its group was killed")
+        def alive():
+            try: os.kill(pid, 0); return True
+            except OSError: return False
+        for _ in range(40):
+            if not alive(): break
+            time.sleep(0.1)
+        if alive(): os.kill(pid, 9)
+        self.assertFalse(alive(), "the grandchild outlived the stop")
+        with self.assertRaises(KeyboardInterrupt):
+            mutate.run_group(["true"], d, 5)  # nothing new starts once stopped
 
     def test_a_missing_runner_is_a_clear_error(self):
         d = self.project()

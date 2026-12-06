@@ -3313,22 +3313,59 @@ end
 -- One spelling per folder, so the harness the runner loads (here is "./tests") and a test's own (here is "tests") share one cache entry.
 local function normPath(p) p = tostring(p); while p:sub(1, 2) == "./" and #p > 2 do p = p:sub(3) end; return p end
 -- A recording's decoded JSON (a table), read once per process and shared by H.harvestData and H.recordedData; false when the file is
--- missing or holds no JSON object.
+-- missing or holds no JSON object. The decode is the fake client's work, not the addon's: it runs outside the script budget
+-- (H.offBudget), since it often starts inside an addon's handler (the first item or spell call). Only a result that cannot change is
+-- kept: the JSON object, or a file that is not JSON ("json: ..."). Any other failure (an error raised inside the decode) is not
+-- kept, and the second value is true: the next read tries again, and a caller keeps nothing it built from the failure.
 local function decodedFile(jns, path)
     local key = "recorded\0" .. path
     if harvestCache[key] == nil then
-        harvestCache[key] = false
         local f = hostIo.open(path, "r")
-        if f then
-            local ok, data = pcall(jns.Json.Decode, f:read("*a"))
-            f:close()
-            if ok and type(data) == "table" then harvestCache[key] = data end
-        end
+        if not f then harvestCache[key] = false; return false end
+        local text = f:read("*a")
+        f:close()
+        local ok, data, err = pcall(H.offBudget, jns.Json.Decode, text)
+        if ok and type(data) == "table" then harvestCache[key] = data
+        elseif ok and data == nil and type(err) == "string" and err:match("^json:") then harvestCache[key] = false
+        elseif ok and data ~= nil then harvestCache[key] = false -- JSON that is not an object
+        else return false, true end
     end
     return harvestCache[key]
 end
--- Whether a recording's top-level object key holds at least one entry, read without decoding the file when it is not decoded yet: the
--- text after "key": is an object or a list that is not empty. Kept once per process.
+-- Whether the JSON text's top-level object has key with an object or a list that is not empty, without decoding it: a scan of the
+-- brackets and strings that looks at a key only at depth 1, so the same name inside an entry ("instant" in an item row) is not it.
+local function topLevelHas(text, key)
+    local depth, pos = 0, 1
+    while true do
+        local s = text:find('[{}%[%]"]', pos)
+        if not s then return false end
+        local c = text:byte(s)
+        if c == 34 then -- a string: find its end past escapes
+            local j = s + 1
+            local e
+            while true do
+                e = text:find('["\\]', j)
+                if not e then return false end
+                if text:byte(e) == 92 then j = e + 2 else break end
+            end
+            pos = e + 1
+            if depth == 1 and text:sub(s + 1, e - 1) == key then
+                local v = text:match("^%s*:%s*()", pos)
+                if v then -- a key, not a value: its value is the answer
+                    local open = text:sub(v, v)
+                    if open ~= "{" and open ~= "[" then return false end
+                    return text:match("^%s*([^%s])", v + 1) ~= (open == "{" and "}" or "]")
+                end
+            end
+        else
+            depth = depth + ((c == 123 or c == 91) and 1 or -1)
+            pos = s + 1
+        end
+    end
+end
+H.topLevelHas = topLevelHas
+-- Whether a recording's top-level object key holds at least one entry, read without decoding the file when it is not decoded yet.
+-- Kept once per process.
 local function fileHas(path, key)
     local data = harvestCache["recorded\0" .. path]
     if data ~= nil then return type(data) == "table" and type(data[key]) == "table" and next(data[key]) ~= nil end
@@ -3336,18 +3373,7 @@ local function fileHas(path, key)
     if harvestCache[pk] == nil then
         local found = false
         local f = hostIo.open(path, "r")
-        if f then -- read in blocks until the key: it is near the top of a recording, so most of a 5 MB file is never read
-            local pat, tail = '"' .. key .. '"%s*:%s*[{%[]%s*', ""
-            while true do
-                local chunk = f:read(65536)
-                local buf = tail .. (chunk or "")
-                local s, e = buf:find(pat)
-                if s and (e < #buf or not chunk) then found = e < #buf and not buf:sub(e + 1, e + 1):match("[}%]]"); break end
-                if not chunk then break end
-                tail = s and buf:sub(s) or buf:sub(-256)
-            end
-            f:close()
-        end
+        if f then found = topLevelHas(f:read("*a"), key); f:close() end
         harvestCache[pk] = found
     end
     return harvestCache[pk]
@@ -3357,11 +3383,15 @@ end
 local lazyHas = setmetatable({}, { __mode = "k" })
 local function lazyKeys(t, builders, has)
     lazyHas[t] = has
+    -- A builder runs outside the script budget (it decodes the big recordings, often inside an addon's handler). It is kept until it
+    -- builds a whole value: one that returns a second value true (a file it reads failed to decode) answers this read and builds again
+    -- on the next.
     return setmetatable(t, { __index = function(self, k)
         local build = builders[k]
         if not build then return nil end
+        local v, partial = H.offBudget(build)
+        if partial then return v end
         builders[k] = nil
-        local v = build()
         rawset(self, k, v)
         return v
     end })
@@ -3422,15 +3452,16 @@ function H.harvestData(client, dirs)
     end
     -- The items files are over 5 MB each: out.items is built on its first read (perf/surface-cache), so a run that asks for no item decodes none.
     local function buildItems()
-        local items = {}
+        local items, partial = {}, false
         for id, v in pairs(bundled) do items[id] = v end
         for _, d in ipairs(folders) do
             local path = d .. "/" .. client .. "-items.json"
             local entries = harvestCache[path]
             if entries == nil then
                 entries = false
-                local data = decodedFile(jns, path)
-                if data then
+                local data, failed = decodedFile(jns, path)
+                if failed then partial = true
+                elseif data then
                     entries = {}
                     for k, v in pairs(type(data.items) == "table" and data.items or {}) do
                         local id = tonumber(k)
@@ -3438,7 +3469,7 @@ function H.harvestData(client, dirs)
                         if rec then entries[id] = rec end
                     end
                 end
-                harvestCache[path] = entries
+                if not failed then harvestCache[path] = entries end
             end
             -- A later row replaces an earlier one field by field: a named-field row (v15, v17) keeps the full return list (info) a recorded call gave.
             for id, v in pairs(entries or {}) do
@@ -3447,7 +3478,7 @@ function H.harvestData(client, dirs)
                 items[id] = v
             end
         end
-        return items
+        return items, partial
     end
     for _, d in ipairs(folders) do
         for _, kind in ipairs({ "maps", "spells" }) do
@@ -3475,7 +3506,7 @@ function H.harvestData(client, dirs)
     if not any then -- whether any item file adds an item decides nil, as before: read them now (a client with no maps, spells or bundled items)
         for _, p in ipairs(itemFiles) do
             local f = io.open(p, "r")
-            if f then f:close(); out.items = buildItems(); any = next(out.items) ~= nil; break end
+            if f then f:close(); out.items = H.offBudget(buildItems); any = next(out.items) ~= nil; break end
         end
     end
     if rawget(out, "items") == nil then
@@ -3546,12 +3577,12 @@ function H.recordedData(client, dirs)
     -- The spell flags and items files are over 5 MB each: spellflags, schoolStrings and instant are built on their first read (perf/surface-cache).
     local function lazy(file, key)
         return function()
-            local into = {}
+            local into, partial = {}, false
             for _, d in ipairs(folders) do
-                local data = read(d .. "/" .. client .. "-" .. file)
-                if data then merge(into, data[key], true) end
+                local data, failed = read(d .. "/" .. client .. "-" .. file)
+                if failed then partial = true elseif data then merge(into, data[key], true) end
             end
-            return into
+            return into, partial
         end
     end
     local lazyFiles = { spellflags = "spellflags.json", schoolStrings = "spellflags.json", instant = "items.json" }
@@ -3765,8 +3796,8 @@ function H.level8(st, env)
         local data = type(env.data) == "table" and env.data or nil
         if data then
             st.harvestedItems = setmetatable({}, { __index = function(t, k)
-                setmetatable(t, nil)
                 local harvested = data.items
+                if rawget(data, "items") ~= nil then setmetatable(t, nil) end -- a partial build (a decode failed) is read again next time
                 if type(harvested) == "table" then
                     for id, v in pairs(harvested) do rawset(t, tonumber(id) or id, type(v) == "table" and v.name or v) end
                 end
@@ -3889,12 +3920,16 @@ function H.snapshot()
         for k, v in next, c do rawset(t, k, v) end
     end
     local born = wSerial
-    return function()
+    -- keepWidgets: the globals go back but the widget states stay (the runner's reload: a frame the test file holds across
+    -- ctx.reload keeps answering what it was set to, as it did before the states were dropped). Without it, the widget states
+    -- made since the snapshot belong to the fake client it removes: they are dropped, so that client can be collected.
+    return function(keepWidgets)
         put(_G, g)
         setmetatable(_G, gmt)
         for t, c in pairs(libs) do put(t, c) end
-        -- The widget states made since the snapshot belong to the fake client it removes: drop them, so that client can be collected.
-        for f, n in pairs(WBORN) do if n > born then W[f] = nil; WBORN[f] = nil end end
+        if not keepWidgets then
+            for f, n in pairs(WBORN) do if n > born then W[f] = nil; WBORN[f] = nil end end
+        end
     end
 end
 
@@ -3930,6 +3965,28 @@ H.budgetFakeFree = false -- level 9: the fake client's own calls and instruction
 -- Without jit.off a compiled loop never reaches the hook.
 local debug, jit = debug, rawget(_G, "jit")
 local HARNESS_SRC = debug.getinfo(1, "S").short_src
+-- fn(...) outside the script budget: the fake client's own work that a call of the addon starts (decoding a recording on the first
+-- item or spell call) is not the addon's. Inside a budgeted call the count hook is taken off and the JIT turned on for it, so a large
+-- decode runs at full speed; both are put back after, and the traces it compiled are flushed so no compiled loop skips the hook later.
+function H.offBudget(fn, ...)
+    local paused = H.budgetPaused
+    H.budgetPaused = true
+    local hook, mask, count
+    local active = budgetActive and debug.sethook
+    if active then
+        hook, mask, count = debug.gethook()
+        debug.sethook()
+        if jit then jit.on() end
+    end
+    local r = (function(...) return { n = select("#", ...), ... } end)(pcall(fn, ...))
+    if active then
+        if jit then jit.flush(); jit.off() end
+        if hook then debug.sethook(hook, mask, count) end
+    end
+    H.budgetPaused = paused
+    if not r[1] then error(r[2], 0) end
+    return (unpack or table.unpack)(r, 2, r.n)
+end
 function H.budgeted(budget, fn, ...)
     -- A nested call (a handler that fires another budgeted callback) is counted by the outer call, so it is a plain pcall.
     if not budget or not debug.sethook or budgetActive then return pcall(fn, ...) end

@@ -697,7 +697,7 @@ function Runner.run(spec, opts)
 
     -- One load of the addon. sv is what the saved-variables file holds; mocks and counts belong to the group.
     local function load(chunks, mocks, counts, sv, reloading)
-        if loads > 0 then stopLoad(); restoreGlobals() end
+        if loads > 0 then stopLoad(); restoreGlobals(true) end -- a reload: a frame the test holds keeps its widget state (dropped at the end of the run)
         loads = loads + 1
         local st = client()
         cur = { st = st, entries = {}, counts = counts, saved = {}, boxes = {}, mocks = mocks, facts = {}, runErrs = {} }

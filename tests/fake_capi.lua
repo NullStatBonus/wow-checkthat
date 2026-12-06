@@ -81,8 +81,11 @@ return function(env)
     local db, byName
     local function itemDb()
         if not db then
-            db, byName = {}, {}
-            for id, rec in pairs((env.data or {}).items or {}) do
+            local all = (env.data or {}).items
+            local whole = type(env.data) ~= "table" or rawget(env.data, "items") ~= nil -- a partial build (a decode failed) is read again
+            local d2, n2 = {}, {}
+            db, byName = d2, n2
+            for id, rec in pairs(all or {}) do
                 id = tonumber(id)
                 if id and type(rec) == "table" and (type(rec.info) == "table" or type(rec.instant) == "table") then
                     db[id] = rec
@@ -90,6 +93,7 @@ return function(env)
                     if type(n) == "string" then byName[n:lower()] = id end
                 end
             end
+            if not whole then db, byName = nil, nil; return d2, n2 end
         end
         return db, byName
     end

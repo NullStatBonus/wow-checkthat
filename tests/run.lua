@@ -4,13 +4,21 @@
 -- cores, at most 8, or CT_JOBS); -j 1 runs them one at a time. Each file's output prints as one block when the file
 -- ends. Prints failures in full, a summary, and exits non-zero if anything failed.
 local args = {}
-local jobs = tonumber(os.getenv("CT_JOBS") or "")
+local function jobCount(v) local n = tonumber(v); if n and n >= 1 and n == math.floor(n) then return n end end
+local jobs
+do
+    local env = os.getenv("CT_JOBS")
+    if env and env ~= "" then
+        jobs = jobCount(env)
+        if not jobs then print("CT_JOBS needs a number of 1 or more"); os.exit(2) end
+    end
+end
 do
     local i = 1
     while arg and arg[i] do
         if arg[i] == "-j" then
-            jobs = tonumber(arg[i + 1])
-            if not jobs or jobs < 1 then print("-j needs a number of 1 or more"); os.exit(2) end
+            jobs = jobCount(arg[i + 1])
+            if not jobs then print("-j needs a number of 1 or more"); os.exit(2) end
             i = i + 2
         else
             args[#args + 1] = arg[i]
@@ -35,8 +43,10 @@ if not jobs then
     if jobs > MAX_JOBS then jobs = MAX_JOBS end
 end
 
+-- CT_TEST_DIR: another folder of test_*.lua files (tests/test_runner.lua points it at fixtures of its own)
+local dir = os.getenv("CT_TEST_DIR") or "tests"
 local files = {}
-local ls = io.popen("ls tests/test_*.lua 2>/dev/null")
+local ls = io.popen("ls " .. dir .. "/test_*.lua 2>/dev/null")
 for line in ls:lines() do
     if not pattern or line:find(pattern, 1, true) then files[#files + 1] = line end
 end
@@ -85,12 +95,19 @@ list:close()
 
 local function shq(s) return "'" .. s:gsub("'", "'\\''") .. "'" end
 local env = testName and ("CT_RUN_TESTNAME=" .. shq(testName) .. " ") or ""
-local p = io.popen(env .. "xargs -P " .. jobs .. " -n 1 -I{} sh " .. shq(script) .. " {} " .. shq(tmp) .. " < " .. shq(tmp .. "/files.txt"))
+-- -I{} runs one file for each line (it implies one argument at a time). The last line is xargs' own exit code: it stops early
+-- (125 and up) when a job is killed by a signal, and io.popen's close does not give the code in LuaJIT.
+local p = io.popen(env .. "xargs -P " .. jobs .. " -I{} sh " .. shq(script) .. " {} " .. shq(tmp) .. " < " .. shq(tmp .. "/files.txt") .. "; echo \"xargs-exit $?\"")
 
 local failed, skipped, ran = {}, 0, 0
+local reported, xargsExit = {}, nil
 for line in p:lines() do
     local file, code = line:match("^(%S+) (%d+)$")
-    if file then
+    local x = line:match("^xargs%-exit (%d+)$")
+    if x then
+        xargsExit = tonumber(x)
+    elseif file then
+        reported[file] = true
         code = tonumber(code)
         local name = file:match("[^/]+$")
         local f = io.open(tmp .. "/" .. name .. ".out", "rb")
@@ -111,6 +128,18 @@ for line in p:lines() do
 end
 p:close()
 os.execute("rm -rf " .. shq(tmp))
+
+-- A file that never reported (its job was killed, or xargs stopped before it) did not pass.
+local missing = {}
+for _, file in ipairs(files) do if not reported[file] then missing[#missing + 1] = file:match("[^/]+$") end end
+if #missing > 0 then
+    print(("FAIL  %d test file(s) never reported a result: %s"):format(#missing, table.concat(missing, ", ")))
+    for _, name in ipairs(missing) do failed[#failed + 1] = name end
+end
+if xargsExit ~= 0 then
+    print(("FAIL  the test jobs stopped early (xargs exit %s)"):format(tostring(xargsExit)))
+    if #failed == 0 then failed[#failed + 1] = "xargs" end
+end
 
 if testName and ran == 0 and #failed == 0 then
     print(("no test matches '%s'"):format(testName))

@@ -119,9 +119,11 @@ return function(st, rec, ctx)
     ---------------------------------------------------------------- spell flags
     -- The spell flags (a 5 MB file) are decoded on the first call that reads one (perf/surface-cache); ctx.has tells without decoding them.
     local has = ctx.has or function(t, k) return type(t[k]) == "table" and next(t[k]) ~= nil end
+    -- A table is kept only once its source is built whole (rawset in rec): a decode that failed is tried again on the next read.
     local flags = setmetatable({}, { __index = function(t, k)
-        setmetatable(t, nil)
-        for id, e in pairs(renum(rec.spellflags or {})) do rawset(t, id, e) end
+        local src = rec.spellflags
+        if rawget(rec, "spellflags") ~= nil then setmetatable(t, nil) end
+        for id, e in pairs(renum(src or {})) do rawset(t, id, e) end
         return rawget(t, k)
     end })
     if has(rec, "spellflags") then
@@ -303,8 +305,9 @@ return function(st, rec, ctx)
     -- The items (5 MB files) are decoded on the first call that reads one (perf/surface-cache).
     local items = setmetatable({}, { __index = function(_, k) local all = data.items; return all and all[k] end })
     local instant = setmetatable({}, { __index = function(t, k)
-        setmetatable(t, nil)
-        for id, row in pairs(renum(rec.instant or {})) do rawset(t, id, row) end
+        local src = rec.instant
+        if rawget(rec, "instant") ~= nil then setmetatable(t, nil) end
+        for id, row in pairs(renum(src or {})) do rawset(t, id, row) end
         return rawget(t, k)
     end })
     if has(data, "items") or has(rec, "instant") then
