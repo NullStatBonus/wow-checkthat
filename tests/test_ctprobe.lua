@@ -1839,19 +1839,19 @@ test("v18: on Forever the item requests go a few at a time, wait for the answers
         GetItemInfoInstant = function(id) return id, "Miscellaneous", "Junk", "", 1, 15, 0 end, -- every id is known locally, so each is asked for
         RequestLoadItemDataByID = function(id) requested[#requested + 1] = id end,
     }
-    SlashCmdList.CTPROBE("harvest items 1 1000")
-    T.ok(#requested > 0 and #requested <= 20, "the first frame asks for at most 20 items: " .. #requested)
+    SlashCmdList.CTPROBE("harvest items 1 5000")
+    T.ok(#requested > 0 and #requested <= 100, "the first frame asks for at most 100 items: " .. #requested)
     st.advance(1 / 32) -- the fake clock runs a chain of After(0) timers inside one frame; the game runs one a frame
-    T.ok(#requested > 100 and #requested <= 120, "the requests go on while 100 or fewer wait, and stop soon after: " .. #requested)
+    T.ok(#requested > 1000 and #requested <= 1100, "the requests go on while 1,000 or fewer wait, and stop soon after: " .. #requested)
     local held = #requested
     st.advance(0.05); st.advance(0.05); st.advance(0.05)
-    T.eq(#requested, held, "with more than 100 waiting, no new request goes out")
+    T.eq(#requested, held, "with more than 1,000 waiting, no new request goes out")
     for _, id in ipairs(requested) do fire("ITEM_DATA_LOAD_RESULT", id, false) end
     st.advance(0.25); st.advance(0.25)
     T.ok(#requested > held, "the answers clear the wait, and the requests go on")
     local mark = #requested
     for _ = 1, 40 do st.advance(0.25) end -- nobody answers: after 3 s the wait is given up
-    T.ok(#requested > mark + 20, "a client that never answers does not stop the scan")
+    T.ok(#requested > mark + 100, "a client that never answers does not stop the scan")
 end)
 
 test("v18: on Era the item requests keep the v17 pace", function()

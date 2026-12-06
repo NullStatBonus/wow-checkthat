@@ -1271,7 +1271,9 @@ local itemEvents
 -- from a flood of item data requests) asks for few at a time; Era keeps its old pace (nil: no limit).
 local function itemPace()
     local _, _, _, toc = GetBuildInfo()
-    if (tonumber(toc) or 0) >= 16000 then return 20, 100 end
+    -- 100 a frame with up to 1,000 waiting: 20 and 100 made a part very slow, and since only ids the client knows are asked for and a
+    -- crash loses one part at most, the stricter guard is not needed.
+    if (tonumber(toc) or 0) >= 16000 then return 100, 1000 end
 end
 local itemPending = {} -- id -> true, for the running scan
 local function plainNumbers(t) -- a table of field name = number, copied
