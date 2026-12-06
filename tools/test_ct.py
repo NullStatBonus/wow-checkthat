@@ -5391,6 +5391,39 @@ class HarvestV17(unittest.TestCase):
         self.assertEqual(fns["C_Map.GetAreaInfo"]["1519"]["v"], {"1": {"redacted": True, "len": 16}}, "a name the game does not write is redacted")
         self.assertEqual(fns["UnitArmor"]["player"]["v"], {"1": {"redacted": True, "len": 12}}, "the formatter's allowance is for the formatter only")
 
+    def test_values_formatter_text_is_checked_by_shape_not_by_the_record(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        sv = '''CTProbeDB = { ["values"] = { ["1.15.9.70576"] = {
+["SecondsFormatterMixin.Format"] = { ["93,2"] = { ["n"] = 1, ["v"] = { "Secretname" } }, ["1,1"] = { ["n"] = 1, ["v"] = { "< 1 Min" } } },
+} }, ["valuesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 } } }
+'''
+        out = os.path.join(d, "v.json")
+        p = os.path.join(d, "CTProbe.lua")
+        with open(p, "w") as f: f.write(sv)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["values", "--src", p, "-o", out]), 0)
+        with open(out) as f: fns = json.load(f)["clients"]["era"]["functions"]
+        self.assertEqual(fns["SecondsFormatterMixin.Format"]["93,2"]["v"], {"1": {"redacted": True, "len": 10}}, "a name passed as formatter output is redacted")
+        self.assertEqual(fns["SecondsFormatterMixin.Format"]["1,1"]["v"], {"1": "< 1 Min"})
+
+    def test_values_of_two_builds_merge_per_template_and_the_newest_build_wins(self):
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        sv = '''CTProbeDB = { ["values"] = {
+["1.15.9.70576"] = { ["UnitLevel"] = { ["player"] = { ["n"] = 1, ["v"] = { 10 } }, ["target"] = { ["n"] = 1, ["v"] = { 11 } } } },
+["1.15.10.80000"] = { ["UnitLevel"] = { ["player"] = { ["n"] = 1, ["v"] = { 20 } } } },
+}, ["valuesInfo"] = { ["1.15.9.70576"] = { ["toc"] = 11509 }, ["1.15.10.80000"] = { ["toc"] = 11510 } } }
+'''
+        out = os.path.join(d, "v.json")
+        p = os.path.join(d, "CTProbe.lua")
+        with open(p, "w") as f: f.write(sv)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ct.main(["values", "--src", p, "-o", out]), 0)
+        with open(out) as f: era = json.load(f)["clients"]["era"]
+        self.assertEqual(era["build"], "1.15.10.80000", "the newest build names the client")
+        lv = era["functions"]["UnitLevel"]
+        self.assertEqual(lv["player"]["v"], {"1": 20}, "the newer build wins per template")
+        self.assertEqual(lv["target"]["v"], {"1": 11}, "a template only the older build measured stays")
+
     def test_the_atlas_name_script_keeps_names_and_refuses_a_missing_folder(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("gen_atlas_names", os.path.join(ROOT, "tools", "ctprobe", "gen_atlas_names.py"))

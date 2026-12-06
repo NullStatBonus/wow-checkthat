@@ -3115,7 +3115,9 @@ def probe_value_tokens():
     return toks | set(units) | {"guid:" + u for u in units}
 
 VALUE_FORMATTER_NAMES = ("SecondsFormatterMixin.Format",)
-VALUE_FORMATTER_TEXT = re.compile(r"^[A-Za-z0-9 .<>\-]{0,40}$")
+# A formatter's text is checked by shape, never by trusting the record: numbers, each followed by a time unit word ("1 min 33 sec", "25h", "< 1 Hr").
+_FORMATTER_UNIT = r"(?:s|m|h|d|y|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|yrs?|years?)"
+VALUE_FORMATTER_TEXT = re.compile(r"^(?:[<>] ?)?\d{1,9}(?:\.\d{1,3})? ?%s\.?(?: \d{1,9}(?:\.\d{1,3})? ?%s\.?){0,5}$" % (_FORMATTER_UNIT, _FORMATTER_UNIT), re.IGNORECASE)
 
 def _value_strings(v, pattern):
     """Every string in a saved value that matches the pattern."""
@@ -3241,13 +3243,16 @@ def probe_values(sv_path):
     info = db.get("valuesInfo") if isinstance(db.get("valuesInfo"), dict) else {}
     names, tokens = probe_value_names(), probe_value_tokens()
     out, stats = {}, {"redacted": 0}
-    for build, fns in saved.items():
+    def build_order(item):   # oldest first, so the newest build wins per template and names the client's build
+        return [int(x) if x.isdigit() else 0 for x in re.split(r"[.\s]+", str(item[0]))], str(item[0])
+    for build, fns in sorted(saved.items(), key=build_order):
         toc = (info.get(build) or {}).get("toc")
         if not isinstance(toc, (int, float)) or isinstance(toc, bool) or not isinstance(fns, dict):
             raise ValueError("%s: the values of build %s have no interface number, so the client is unknown" % (sv_path, build))
         client = "forever" if toc >= 16000 else "era"
         game = _game_strings(client)
-        got = out.setdefault(client, {"build": str(build), "functions": {}})["functions"]
+        out.setdefault(client, {"functions": {}})["build"] = str(build)   # the newest build of the client
+        got = out[client]["functions"]
         for name, templates in fns.items():
             if name not in names:
                 raise ValueError("%s: %r is not on CTProbe's list of functions" % (sv_path, name))
@@ -3266,7 +3271,7 @@ def probe_values(sv_path):
                 if e:
                     ok[k] = {"n": e[0], "v": e[1]}
             if ok:
-                got[name] = ok
+                got.setdefault(name, {}).update(ok)   # per template: a function another build measured keeps its other templates
     return out, stats["redacted"]
 
 def merge_values(have, new):

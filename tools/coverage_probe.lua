@@ -117,7 +117,7 @@ local LUA = {
     securecall = function() return type(rawget(_G, "securecall")) == "function" end,
     hooksecurefunc = function() return type(rawget(_G, "hooksecurefunc")) == "function" end,
     coroutine = function() return type(coroutine) == "table" end,
-    ["goto"] = function() return true end,
+    ["goto"] = function() return false end, -- a keyword the client's Lua 5.1 rejects (tools/lua51_check.lua): the runner fails a plan that uses it
 }
 function classify.lua(name)
     local probe = LUA[name]

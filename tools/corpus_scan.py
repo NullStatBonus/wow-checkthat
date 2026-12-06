@@ -170,6 +170,59 @@ XML_ATTR = re.compile(r'\b(inherits|mixin|parentKey|parentArray|virtual|intrinsi
 XML_SCRIPT = re.compile(r"<\s*(On[A-Z]\w*|PostClick|PreClick)\b")
 
 
+BLOCK_WORDS = re.compile(r"(?<![.:\w])(function|do|if|repeat|elseif|else|end|until)\b")
+
+def global_reads(code):
+    """The names the code reads that are not a local, parameter or loop name in scope at that point (an alias such as local max = max still reads the global).
+    A name a function declares as its parameter hides the global only inside that function; the same name read elsewhere in the file still counts."""
+    events = []   # (position, order, kind, data); order puts a block word before a declaration at the same position
+    declared = set()   # the start of every declared name: not a read
+    def names_of(m, group, kind, at):
+        text = m.group(group)
+        for n in re.finditer(r"[A-Za-z_]\w*", text):
+            declared.add(m.start(group) + n.start())
+        events.append((at, 1, kind, [n.group() for n in re.finditer(r"[A-Za-z_]\w*", text)]))
+    alias_starts = {m.start() for m in ALIAS.finditer(code)}
+    for m in LOCAL.finditer(code):
+        if m.start() in alias_starts:
+            for n in re.finditer(r"[A-Za-z_]\w*", m.group(1)):
+                declared.add(m.start(1) + n.start())   # the alias itself is no read of a game name, but declares nothing
+        else:
+            names_of(m, 1, "local", m.start() if re.match(r"local\s+function\b", m.group()) else m.end())   # a local function is in scope inside its own body
+    for m in FOR_IN.finditer(code):
+        names_of(m, 1, "for", m.end())
+    for m in FOR_NUM.finditer(code):
+        names_of(m, 1, "for", m.end())
+    for m in PARAMS.finditer(code):
+        names_of(m, 1, "param", m.end(1))
+    for m in BLOCK_WORDS.finditer(code):
+        events.append((m.start(), 0, "word", m.group(1)))
+    for m in IDENT.finditer(code):
+        if m.start(1) not in declared:
+            events.append((m.start(1), 2, "read", m.group(1)))
+    events.sort(key=lambda e: (e[0], e[1]))
+    scopes, pending, out = [set()], set(), set()   # pending: loop names, owned by the next do block
+    for _, _, kind, data in events:
+        if kind == "word":
+            if data in ("function", "if", "repeat"):
+                scopes.append(set())
+            elif data == "do":
+                scopes.append(set(pending)); pending = set()
+            elif data in ("elseif", "else"):
+                if len(scopes) > 1:
+                    scopes[-1] = set()
+            elif len(scopes) > 1:   # end, until
+                scopes.pop()
+        elif kind == "for":
+            pending |= set(data)
+        elif kind == "param":
+            scopes[-1] |= set(data)
+        elif kind == "local":
+            scopes[-1] |= set(data)
+        elif not any(data in s for s in scopes):
+            out.add(data)
+    return out
+
 def scan_lua(src, census, found):
     code, strings = lex_lua(src)
     cat = found.setdefault
@@ -181,9 +234,7 @@ def scan_lua(src, census, found):
         if m.group(1) in census["enums"]:
             cat("enums", set()).add(m.group(1))
     # A name the file declares local is the file's own, unless it is an alias of the global (local max = max).
-    decls = LOCAL.findall(code) + FOR_IN.findall(code) + FOR_NUM.findall(code) + PARAMS.findall(code)
-    own = {n.strip() for decl in decls for n in decl.split(",") if n.strip()} - set(ALIAS.findall(code))
-    names = (set(IDENT.findall(code)) - own) | set(GDOT.findall(code))
+    names = global_reads(code) | set(GDOT.findall(code))
     for name in names - LUA_STD:
         if name in census["functions"]:
             cat("api", set()).add(name)
