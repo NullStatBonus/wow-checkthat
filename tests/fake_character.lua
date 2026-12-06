@@ -26,7 +26,8 @@ local UNIT_AREAS = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHA
     targettarget = "UNIT_TARGET" }
 local AREAS = { "player", "equipment", "bags", "auras", "quests", "spellbook", "talents", "actionbars", "group", "target", "focus", "mouseover",
     "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "currencies", "cooldowns", "cursor",
-    "instance", "stats", "rest", "known", "active", "merchant", "loot" }
+    "instance", "stats", "rest", "known", "active", "merchant", "loot", "casting", "questgiver", "craft", "lootRolls", "pvp", "bindings", "channels", "bnet",
+    "mirror", "macros" }
 
 local function copy(v, seen)
     if type(v) ~= "table" then return v end
@@ -112,13 +113,15 @@ return function(env)
         local rec = S.player
         local name = BASE_NAME or function() return "Tester" end
         local _, file = BASE_CLASS and BASE_CLASS("player")
-        return {
+        local out = {
             exists = true, name = rec.name or name("player"), level = rec.level or level, guid = guid, player = true, connected = true,
             health = rec.health or 100, maxHealth = rec.maxHealth or rec.health or 100, power = rec.power or 100, maxPower = rec.maxPower or rec.power or 100,
             dead = rec.dead, ghost = rec.ghost, afk = rec.afk, class = rec.class or file or "WARRIOR", powerType = rec.powerType, combat = rec.combat, pvp = rec.pvp,
             guild = S.guild and true or false, role = rec.role, isPlayer = true, sex = rec.sex, specID = rec.specID, lootSpecID = rec.lootSpecID,
             vehicle = rec.vehicle, deserter = rec.deserter, randomCooldown = rec.randomCooldown, threat = rec.threat, canAssist = true,
         }
+        for k, v in pairs(rec) do if out[k] == nil then out[k] = v end end -- the other fields a test set (tapDenied, absorb, honor, runSpeed, ...)
+        return out
     end
     -- the group: members (others), the player's slot, and the unit tokens
     local function groupRoster() -- { { rec, isPlayer, leader, assist, subgroup, index, party } ... } in raid order, the player included
@@ -836,16 +839,17 @@ return function(env)
 
     -- ===== loot window, trainer, inspect, platform, movement =====
     local function lootSlots() return S.loot or {} end
+    local function lootAt(slot) local x = lootSlots()[slot]; if x and x.looted then return nil end; return x end -- a taken slot stays empty
     d.GetNumLootItems = function() return #lootSlots() end
-    d.LootSlotHasItem = function(slot) local x = lootSlots()[slot]; return x ~= nil and not x.money and true or false end
+    d.LootSlotHasItem = function(slot) local x = lootAt(slot); return x ~= nil and not x.money and true or false end
     d.GetLootSlotInfo = function(slot)
-        local x = lootSlots()[slot]
+        local x = lootAt(slot)
         if not x then return nil end
         if x.money then return x.texture or QM, "Money", x.money, 0, 1, false end
         local it = itemOf(x)
         return it.texture, it.name, it.count, it.quality, it.locked and true or false
     end
-    d.GetLootSlotLink = function(slot) local x = lootSlots()[slot]; return x and not x.money and itemOf(x).link or nil end
+    d.GetLootSlotLink = function(slot) local x = lootAt(slot); return x and not x.money and itemOf(x).link or nil end
     d.IsTradeskillTrainer = function() return S.merchant ~= nil and S.merchant.tradeskillTrainer and true or false end
     d.NotifyInspect = function(u) S.inspecting = u end
     d.ClearInspectPlayer = function() S.inspecting = nil end
@@ -862,6 +866,731 @@ return function(env)
             S.talents.unspent = S.talents.unspent - 1
             if st.fireEvent then st.fireEvent("CHARACTER_POINTS_CHANGED", -1) end
         end
+    end
+
+
+    -- ===== feat/bar-api: API answers that read the state (casting, cursor, stats, quest dialog, ...) =====
+    -- Each function below answers from st.character (the areas casting, questgiver, craft, lootRolls, pvp, bindings, channels, bnet, mirror,
+    -- macros and the player/stats/pet fields), from the census (class names, global strings) or from a rule Blizzard's source or the wiki gives.
+    -- The signatures cite the wiki (API <name>). A value no state, census or rule gives stays nil: the test sets it with ctx.character.
+    local function fire(name, ...) if st.fireEvent then st.fireEvent(name, ...) end end
+    local function P() return S.player end
+    -- unit flags a test sets on the unit (ctx.character target = { name =, tapDenied = true })
+    for path, key in pairs({ UnitIsTapDenied = "tapDenied", UnitIsFeignDeath = "feignDeath", UnitIsCharmed = "charmed", UnitIsPVPFreeForAll = "ffa",
+        UnitIsDND = "dnd", UnitIsOtherPlayersPet = "otherPlayersPet", UnitIsGameObject = "gameObject", UnitIsQuestBoss = "questBoss", UnitInPartyIsAI = "ai",
+        UnitHasIncomingResurrection = "incomingRes", UnitInVehicle = "vehicle", UnitUsingVehicle = "vehicle", UnitHasVehicleUI = "vehicle",
+        UnitHasEffectivelyTankAura = "tankAura", UnitHasRelicSlot = "relicSlot", UnitNameplateShowsWidgetsOnly = "widgetsOnly" }) do
+        onUnit(path, function(r) return r[key] and true or false end, false)
+    end
+    onUnit("UnitInPhase", function(r) return not r.outOfPhase end, false)
+    onUnit("UnitIsSameServer", function(r) return r.otherRealm ~= true end, false)
+    d.UnitPlayerOrPetInRaid = function(u) return S.group ~= nil and S.group.type == "raid" and entryOf(u) ~= nil end
+    onUnit("UnitPVPName", function(r) return r.pvpName or r.name end)
+    onUnit("UnitCreatureFamily", function(r) if r.family then return r.family, r.familyID end end)
+    onUnit("UnitHonor", function(r) return r.honor or 0 end, 0)
+    onUnit("UnitHonorMax", function(r) return r.honorMax or 0 end, 0)
+    onUnit("UnitHonorLevel", function(r) return r.honorLevel or 0 end, 0)
+    onUnit("UnitPVPRank", function(r) return r.pvpRank or 0 end, 0)
+    onUnit("UnitPowerBarID", function(r) return r.powerBarID or 0 end, 0)
+    onUnit("UnitHealthMissing", function(r) return r.maxHealth - (r.dead and 0 or r.health) end, 0)
+    d.UnitPowerMissing = function(u, kind)
+        local r = unitRec(u)
+        if not r or not (kind == nil or kind == powerOf(r)) then return 0 end
+        return r.maxPower - r.power
+    end
+    onUnit("UnitGetTotalAbsorbs", function(r) return r.absorb or 0 end, 0)
+    onUnit("UnitGetTotalHealAbsorbs", function(r) return r.healAbsorb or 0 end, 0)
+    onUnit("UnitStagger", function(r) return r.stagger end)
+    onUnit("GetReadyCheckStatus", function(r) return r.readyCheck end)
+    -- Range (wiki: API UnitInRange: inRange, checkedRange; a unit outside the player's group is not checked), interact distance (wiki: API
+    -- CheckInteractDistance: 1 inspect 28 yd, 2 trade 11.11, 3 duel 9.9, 4 follow 28) and the squared distance (wiki: API UnitDistanceSquared).
+    d.UnitInRange = function(u)
+        local r, k = unitRec(u)
+        if k == "player" then return true, true end
+        if r and entryOf(u) then return not r.outOfRange, true end
+        return false, false
+    end
+    local INTERACT = { [1] = 28, [2] = 11.11, [3] = 9.9, [4] = 28 }
+    d.CheckInteractDistance = function(u, index)
+        local r = unitRec(u)
+        local yd = INTERACT[tonumber(index) or 0]
+        if not r or not yd then return false end
+        return (r.distance or 0) <= yd
+    end
+    d.UnitDistanceSquared = function(u)
+        local r = unitRec(u)
+        if not r then return 0, false end
+        local yd = r.distance or 0
+        return yd * yd, true
+    end
+    -- Threat (wiki: API UnitDetailedThreatSituation: isTanking, status, scaledPercentage, rawPercentage, threatValue; nil when the unit has no threat)
+    d.UnitDetailedThreatSituation = function(u)
+        local r = unitRec(u)
+        local t = r and r.threatDetail
+        if not t then return nil end
+        return t.tanking and true or false, t.status or 0, t.scaledPct or 0, t.rawPct or 0, t.value or 0
+    end
+    local THREAT = { [0] = { 0.69, 0.69, 0.69 }, { 1, 1, 0.47 }, { 1, 0.6, 0 }, { 1, 0, 0 } } -- wiki: API GetThreatStatusColor
+    d.GetThreatStatusColor = function(status) local c = THREAT[tonumber(status) or -1]; if c then return c[1], c[2], c[3] end end
+    -- Group assignments and roles (wiki: API GetPartyAssignment, UnitSetRole, InitiateRolePoll)
+    d.GetPartyAssignment = function(assignment, u)
+        local key = ({ MAINTANK = "mainTank", MAINASSIST = "mainAssist" })[tostring(assignment):upper()]
+        local e = key and entryOf(u or "player")
+        if not e then return false end
+        return (e.rec[key] or (e.isPlayer and S.group.player and S.group.player[key])) and true or false
+    end
+    d.UnitSetRole = function(u, role)
+        local r, k = unitRec(u)
+        if not r then return false end
+        if k == "player" then S.player.role = role else r.role = role end
+        fire("PLAYER_ROLES_ASSIGNED")
+        return true
+    end
+    d.InitiateRolePoll = function() if S.group then fire("ROLE_POLL_BEGIN", (BASE_NAME or function() return "Tester" end)("player")) end end
+    d.TargetUnit = function(u)
+        local r = unitRec(u)
+        if r and S.target ~= r then S.target = r; fire("PLAYER_TARGET_CHANGED") end
+    end
+    d.SetRaidTarget = function(u, index)
+        local r = unitRec(u)
+        if not r then return end
+        S.raidTargets = S.raidTargets or {}
+        S.raidTargets[r.guid] = (tonumber(index) or 0) > 0 and index or nil
+        fire("RAID_TARGET_UPDATE")
+    end
+    def("GetRaidTargetIndex", function(before, u)
+        local r = unitRec(u)
+        if r and S.raidTargets and S.raidTargets[r.guid] then return S.raidTargets[r.guid] end
+        if before then return before(u) end
+    end, true)
+    -- The unit with a GUID, from the units the state holds (the player, target, focus, mouseover, pet, party and raid)
+    local function byGuid(g)
+        if type(g) ~= "string" then return nil end
+        local list = { "player", "target", "focus", "mouseover", "pet", "targettarget" }
+        for i = 1, 4 do list[#list + 1] = "party" .. i end
+        for i = 1, 40 do list[#list + 1] = "raid" .. i end
+        for _, t in ipairs(list) do local r = unitRec(t); if r and r.guid == g then return r, t end end
+    end
+    -- wiki: API GetPlayerInfoByGUID: localizedClass, englishClass, localizedRace, englishRace, sex, name, realm (nothing for a creature)
+    d.GetPlayerInfoByGUID = function(g)
+        local r, t = byGuid(g)
+        if not r or not r.player then return nil end
+        local file = r.class or "WARRIOR"
+        local raceName, raceFile = r.raceName or r.race, r.race
+        if t == "player" and not raceFile then
+            local ur = rawget(_G, "UnitRace")
+            if type(ur) == "function" then raceName, raceFile = ur("player") end
+        end
+        return classLocal(file), file, raceName, raceFile, r.sex or 2, r.name, r.realm or ""
+    end
+    d.UnitNameFromGUID = function(g) local r = byGuid(g); if r then return r.name, r.realm or "" end end
+
+    -- ===== casting and channeling (the casting area) =====
+    -- wiki: API UnitCastingInfo: name, text, texture, startTimeMs, endTimeMs, isTradeSkill, castID, notInterruptible, spellID, isEmpowered,
+    -- numEmpowerStages; API UnitChannelInfo: name, text, texture, startTimeMs, endTimeMs, isTradeSkill, notInterruptible, spellID, isEmpowered,
+    -- numEmpowerStages. Nothing when the unit does not cast. The times are game time in milliseconds (GetTime() * 1000).
+    local function castOf(u, channel)
+        local k = lower(u)
+        local c = k and S.casting and S.casting[k]
+        if c and (c.channel and true or false) == channel then return c end
+    end
+    local function castTimes(c) return math.floor(c.startTime * 1000 + 0.5), math.floor((c.startTime + c.duration) * 1000 + 0.5) end
+    d.UnitCastingInfo = function(u)
+        local c = castOf(u, false)
+        if not c then return nil end
+        local a, b = castTimes(c)
+        return c.name, c.text or c.name, c.texture, a, b, c.tradeskill and true or false, c.castID, c.notInterruptible and true or false, c.spellID,
+            c.empower ~= nil, c.empower and #c.empower.stages or 0
+    end
+    d.UnitChannelInfo = function(u)
+        local c = castOf(u, true)
+        if not c then return nil end
+        local a, b = castTimes(c)
+        return c.name, c.text or c.name, c.texture, a, b, c.tradeskill and true or false, c.notInterruptible and true or false, c.spellID,
+            c.empower ~= nil, c.empower and #c.empower.stages or 0
+    end
+    local function castingNow(u) local k = lower(u); return k and S.casting and S.casting[k] end
+    -- wiki: API GetUnitEmpowerStageDuration (stage 0 based, milliseconds) and GetUnitEmpowerHoldAtMaxTime (milliseconds)
+    d.GetUnitEmpowerStageDuration = function(u, stage)
+        local c = castingNow(u)
+        local sec = c and c.empower and c.empower.stages[(tonumber(stage) or 0) + 1]
+        return sec and math.floor(sec * 1000 + 0.5) or 0
+    end
+    d.GetUnitEmpowerHoldAtMaxTime = function(u)
+        local c = castingNow(u)
+        return c and c.empower and math.floor((c.empower.hold or 0) * 1000 + 0.5) or 0
+    end
+    d.UnitSpellTargetName = function(u) local c = castingNow(u); return c and c.targetName end
+    d.UnitSpellTargetClass = function(u) local c = castingNow(u); return c and c.targetClass end
+
+    -- ===== the cursor (wiki: API ClearCursor, CursorHasItem, ResetCursor, SetCursor, DeleteCursorItem, PickupAction, PlaceAction, PickupSpell,
+    -- PickupSpellBookItem, PickupMacro, PickupPetAction, PutItemInBag, PutItemInBackpack) =====
+    local function setCursor(c)
+        S.cursor = c
+        fire("CURSOR_CHANGED")
+    end
+    d.ClearCursor = function() if S.cursor then setCursor(nil) end end
+    d.CursorHasItem = function() return S.cursor ~= nil and S.cursor.type == "item" end
+    d.DeleteCursorItem = function() if S.cursor and S.cursor.type == "item" then setCursor(nil) end end
+    d.SetCursor = function(name) S.cursorShape = name end
+    d.ResetCursor = function() S.cursorShape = nil end
+    -- Picking up an action puts what the cursor held into the slot, and what the slot held onto the cursor.
+    local function swapAction(slot)
+        slot = tonumber(slot)
+        if not slot then return end
+        local held, there = S.cursor, S.actionbars[slot]
+        local nextSlot
+        if held and (held.type == "spell" or held.type == "item" or held.type == "macro") then nextSlot = { type = held.type, id = held.id, text = held.text } end
+        if not nextSlot and held then return end
+        S.actionbars[slot] = nextSlot
+        S.cursor = there and { type = there.type, id = there.id, text = there.text } or nil
+        fire("ACTIONBAR_SLOT_CHANGED", slot)
+        fire("CURSOR_CHANGED")
+    end
+    d.PickupAction = swapAction
+    d.PlaceAction = swapAction
+    local function spellFrom(spell)
+        if type(spell) == "number" then return spell end
+        if type(spell) == "string" then
+            local plain = spell:match("^(.-)%(") or spell
+            for _, s in ipairs((book())) do if s.name == plain then return s.id end end
+            for id, sp in pairs(spells) do if sp.name == plain and S.known[id] then return id end end
+        end
+    end
+    d.PickupSpell = function(spell, bookType)
+        local id
+        if type(spell) == "number" and bookType ~= nil then local s = (book())[spell]; id = s and s.id else id = spellFrom(spell) end
+        if id and knows(id) then setCursor({ type = "spell", id = id, index = 1, bookType = "spell" }) end
+    end
+    d.PickupSpellBookItem = function(spell, bookType)
+        local idx = type(spell) == "number" and spell or nil
+        local s = idx and (book())[idx]
+        if not s then local id = spellFrom(spell); if id then for i, x in ipairs((book())) do if x.id == id then idx, s = i, x end end end end
+        if s then setCursor({ type = "spell", id = s.id, index = idx or 1, bookType = bookType or "spell" }) end
+    end
+    d.PickupPetAction = function(i) if S.pet and S.pet.actions and S.pet.actions[tonumber(i) or 0] then setCursor({ type = "petaction", id = i }) end end
+    -- a bag's first empty slot takes the item the cursor holds
+    local function putInBag(bag)
+        local c = S.cursor
+        local b = c and c.type == "item" and bagOf(bag)
+        if not b then return end
+        for i = 1, b.size do
+            if not b.slots[i] then
+                b.slots[i] = itemOf(c.id)
+                S.cursor = nil
+                fire("BAG_UPDATE", tonumber(bag))
+                fire("BAG_UPDATE_DELAYED")
+                fire("CURSOR_CHANGED")
+                return
+            end
+        end
+    end
+    d.PutItemInBackpack = function() putInBag(0) end
+    d.PutItemInBag = function(inventoryId) putInBag((tonumber(inventoryId) or 20) - 19) end -- ContainerIDToInventoryID: bag n is inventory id 19 + n
+
+    -- ===== macros (the macros area: { { name =, icon =, body =, character = true } }) =====
+    local function macroList(character)
+        local out = {}
+        for _, m in ipairs(S.macros or {}) do if (m.character and true or false) == character then out[#out + 1] = m end end
+        return out
+    end
+    local function macroAt(i)
+        if type(i) == "string" then for _, m in ipairs(S.macros or {}) do if m.name == i then return m end end; return nil end
+        i = tonumber(i)
+        if not i then return nil end
+        if i > 120 then return macroList(true)[i - 120] end -- MAX_ACCOUNT_MACROS = 120 (Blizzard_MacroUI)
+        return macroList(false)[i]
+    end
+    d.GetNumMacros = function() return #macroList(false), #macroList(true) end
+    def("GetMacroInfo", function(before, i)
+        if S.macros then local m = macroAt(i); if m then return m.name, m.icon or QM, m.body end; return nil end
+        if before then return before(i) end
+    end, true)
+    d.GetMacroSpell = function(i)
+        local m = macroAt(i)
+        local name = m and m.body and (m.body:match("/cast%s+%b[]%s*([^\n;]+)") or m.body:match("/cast%s+([^\n;]+)"))
+        if name then return spellFrom((name:gsub("%s+$", ""))) end
+    end
+    d.PickupMacro = function(i) local m = macroAt(i); if m then setCursor({ type = "macro", id = tonumber(i) or i, text = m.name }) end end
+
+    -- ===== the player's own conditions (wiki: API IsFlying, IsSwimming, IsMounted, IsStealthed, IsPlayerMoving, GetComboPoints, ...) =====
+    for path, key in pairs({ IsFlying = "flying", IsSwimming = "swimming", IsMounted = "mounted", IsStealthed = "stealthed", IsPlayerMoving = "moving",
+        IsTrialAccount = "trial", IsXPUserDisabled = "xpDisabled", CanExitVehicle = "vehicle", PlayerVehicleHasComboPoints = "vehicleComboPoints" }) do
+        d[path] = function() return S.player[key] and true or false end
+    end
+    d.VehicleExit = function()
+        if S.player.vehicle then S.player.vehicle = nil; fire("UNIT_EXITED_VEHICLE", "player") end
+    end
+    d.GetComboPoints = function() return S.player.comboPoints or 0 end
+    d.PlayerHasToy = function(id) return S.player.toys ~= nil and S.player.toys[id] and true or false end
+    d.GetActiveTitle = function() return S.player.title or 0 end
+    d.GetBindLocation = function() return S.player.bindLocation or "" end
+    d.GetTrackingTexture = function() return S.player.trackingTexture end
+    d.GetNetStats = function() local n = S.player.net or {}; return n.bandwidthIn or 0, n.bandwidthOut or 0, n.latencyHome or 0, n.latencyWorld or 0 end
+    d.LoggingCombat = function(flag)
+        if flag ~= nil then S.player.loggingCombat = flag and true or false end
+        return S.player.loggingCombat and true or false
+    end
+    d.Screenshot = function() S.screenshots = (S.screenshots or 0) + 1; fire("SCREENSHOT_STARTED"); fire("SCREENSHOT_SUCCEEDED") end
+    d.RequestTimePlayed = function() local t = S.player.timePlayed or {}; fire("TIME_PLAYED_MSG", t.total or 0, t.level or 0) end
+    d.FlashClientIcon = function() S.player.flashed = true end
+    d.GetAddOnMemoryUsage = function(a) local m = S.player.addonMemory or {}; local k = type(a) == "number" and rawget(_G, "GetAddOnInfo") and (rawget(_G, "GetAddOnInfo")(a)) or a; return m[k] or 0 end
+    d.GetAddOnCPUUsage = function(a) local m = S.player.addonCPU or {}; local k = type(a) == "number" and rawget(_G, "GetAddOnInfo") and (rawget(_G, "GetAddOnInfo")(a)) or a; return m[k] or 0 end
+    d.UpdateAddOnMemoryUsage = function() S.player.memoryUpdates = (S.player.memoryUpdates or 0) + 1 end
+    d.UpdateAddOnCPUUsage = function() S.player.cpuUpdates = (S.player.cpuUpdates or 0) + 1 end
+    d.MuteSoundFile = function(f) S.player.mutedSounds = S.player.mutedSounds or {}; S.player.mutedSounds[f] = true end
+    d.UnmuteSoundFile = function(f) if S.player.mutedSounds then S.player.mutedSounds[f] = nil end end
+    d.StopMusic = function() S.player.music = nil end
+    d.SetChatColorNameByClass = function(kind, on) S.player.chatColorByClass = S.player.chatColorByClass or {}; S.player.chatColorByClass[kind] = on and true or false end
+    d.RepopMe = function()
+        if S.player.dead then S.player.dead = false; S.player.ghost = true; fire("PLAYER_ALIVE") end -- Release Spirit fires PLAYER_ALIVE
+    end
+    d.IsGuildMember = function(g) for _, m in ipairs(members()) do if m.guid == g then return true end end; return false end
+    d.CanMerchantRepair = function() return S.merchant ~= nil and S.merchant.canRepair and true or false end
+    d.RepairAllItems = function()
+        local cost, can = d.GetRepairAllCost()
+        if not can or cost <= 0 or (S.money or 0) < cost then return end
+        for _, i in pairs(S.equipment) do if i.maxDurability then i.durability = i.maxDurability end end
+        S.money = S.money - cost
+        fire("PLAYER_MONEY"); fire("UPDATE_INVENTORY_DURABILITY")
+    end
+    -- wiki: API GetUnitSpeed: currentSpeed, runSpeed, flightSpeed, swimSpeed (yards per second; the base run speed is 7 and swim 4.722222)
+    d.GetUnitSpeed = function(u)
+        local r = unitRec(u)
+        if not r then return 0, 0, 0, 0 end
+        return r.currentSpeed or 0, r.runSpeed or 7, r.flightSpeed or 7, r.swimSpeed or 4.722222
+    end
+
+    -- ===== shapeshift forms, runes, totems (the player's forms, runes, totems lists) =====
+    -- forms = { { name =, icon =, spellID =, formID =, active = true, castable = true } }; wiki: API GetShapeshiftFormInfo (Classic: icon, name, active, castable, spellID)
+    local function forms() return S.player.forms or {} end
+    d.GetNumShapeshiftForms = function() return #forms() end
+    d.GetShapeshiftForm = function() for i, f in ipairs(forms()) do if f.active then return i end end; return 0 end
+    d.GetShapeshiftFormInfo = function(i)
+        local f = forms()[tonumber(i) or 0]
+        if f then return f.icon or QM, f.name, f.active and true or false, f.castable ~= false, f.spellID end
+    end
+    d.GetShapeshiftFormID = function() for _, f in ipairs(forms()) do if f.active then return f.formID end end end
+    d.GetShapeshiftFormCooldown = function(i)
+        local f = forms()[tonumber(i) or 0]
+        if not f then return 0, 0, 0 end
+        local a, b = cdOf("spells", f.spellID)
+        return a, b, 1
+    end
+    -- runes = { { start =, duration =, ready = true, type = 1 } }; wiki: API GetRuneCooldown: start, duration, runeReady; GetRuneType
+    d.GetRuneCooldown = function(i) local r = (S.player.runes or {})[tonumber(i) or 0]; if r then return r.start or 0, r.duration or 0, r.ready ~= false end end
+    d.GetRuneType = function(i) local r = (S.player.runes or {})[tonumber(i) or 0]; return r and r.type end
+    -- totems = { [slot] = { name =, start =, duration =, icon = } }; wiki: API GetTotemInfo: haveTotem, name, startTime, duration, icon
+    d.GetTotemInfo = function(slot)
+        local t = (S.player.totems or {})[tonumber(slot) or 0]
+        if t then return true, t.name, t.start or 0, t.duration or 0, t.icon or QM end
+        return false, "", 0, 0, nil
+    end
+
+    -- ===== combat statistics (the stats area and the player's own stats; wiki: API GetSpellCritChance, GetRangedCritChance, GetHaste,
+    -- GetExpertise, GetManaRegen, GetCombatRating, UnitArmor, UnitAttackPower, UnitDamage, ...). A value the test did not set is 0. =====
+    local function statv(key, arg, default)
+        local v = (S.stats or {})[key]
+        if type(v) == "table" then v = v[arg]; if v == nil then v = (S.stats[key]).default end end
+        if v == nil then return default or 0 end
+        return v
+    end
+    for path, key in pairs({ GetSpellCritChance = "spellCrit", GetSpellBonusDamage = "spellDamage", GetSpellBonusHealing = "spellHealing",
+        GetCombatRating = "rating", GetCombatRatingBonus = "ratingBonus", GetSpellHitModifier = "spellHit", GetHitModifier = "hit" }) do
+        d[path] = function(arg) return statv(key, arg) end
+    end
+    for path, key in pairs({ GetRangedCritChance = "rangedCrit", GetHaste = "haste", GetArmorPenetration = "armorPenetration", GetSpellPenetration = "spellPenetration",
+        GetShieldBlock = "shieldBlock", GetLifesteal = "lifesteal", GetVersatilityBonus = "versatility", UnitSpellHaste = "spellHaste" }) do
+        d[path] = function() return statv(key) end
+    end
+    -- a list of numbers a stat holds: expertise = { main, off, ranged }
+    local function listStat(path, key, n, perUnit)
+        d[path] = function(a, b)
+            local src = S.stats or {}
+            if perUnit then
+                local r, k = unitRec(a)
+                src = k == "player" and (S.stats or {}) or (r and r.stats) or {}
+            end
+            local v = src[key]
+            if type(v) == "table" and perUnit == "school" then v = v[b] end
+            local out = {}
+            for i = 1, n do out[i] = type(v) == "table" and v[i] or (i == 1 and type(v) == "number" and v) or 0 end
+            return unpack(out, 1, n)
+        end
+    end
+    listStat("GetExpertise", "expertiseList", 3)
+    listStat("GetManaRegen", "manaRegen", 2)
+    listStat("GetRangedHaste", "rangedHasteList", 2)
+    listStat("GetMasteryEffect", "masteryEffect", 2)
+    listStat("UnitArmor", "armorList", 5, true)
+    listStat("UnitAttackPower", "attackPower", 3, true)
+    listStat("UnitRangedAttackPower", "rangedAttackPower", 3, true)
+    listStat("UnitAttackSpeed", "attackSpeed", 2, true)
+    listStat("UnitRangedDamage", "rangedDamage", 6, true)
+    listStat("UnitDamage", "damage", 7, true)
+    listStat("UnitAttackBothHands", "attackBothHands", 4, true)
+    listStat("UnitRangedAttack", "rangedAttack", 2, true)
+    listStat("UnitDefenseSkill", "defenseSkill", 2, true)
+    listStat("UnitResistance", "resistance", 4, "school")
+    d.GetAverageItemLevel = function()
+        local sum = 0
+        for slot, i in pairs(S.equipment) do if slot ~= 4 and slot ~= 19 then sum = sum + (i.itemLevel or 0) end end
+        local avg = math.floor(sum / 16 * 100 + 0.5) / 100
+        return avg, avg
+    end
+
+    -- ===== the pet (wiki: API GetPetActionInfo, GetPetActionCooldown, PetHasActionBar, HasPetSpells, GetPetExperience) =====
+    -- pet = { name =, actions = { { name =, texture =, isToken =, active =, autoCastAllowed =, autoCastEnabled =, spellID = } }, spells = n, xp =, xpMax = }
+    d.GetPetActionInfo = function(i)
+        local a = S.pet and S.pet.actions and S.pet.actions[tonumber(i) or 0]
+        if a then return a.name, a.texture or QM, a.isToken and true or false, a.active and true or false, a.autoCastAllowed and true or false, a.autoCastEnabled and true or false, a.spellID end
+    end
+    d.GetPetActionCooldown = function(i) local a, b = cdOf("petactions", tonumber(i) or 0); return a, b, 1 end
+    d.PetHasActionBar = function() return S.pet ~= nil and S.pet.actions ~= nil end
+    d.HasPetSpells = function() local n = S.pet and S.pet.spells; if n and n > 0 then return n, "PET" end end
+    d.GetPetExperience = function() local p = S.pet or {}; return p.xp or 0, p.xpMax or 0 end
+
+    -- ===== spells (wiki: API GetSpellLink, GetSpellSubtext, IsPassiveSpell, IsUsableSpell, IsSpellKnownOrOverridesKnown, GetSpellCharges) =====
+    local function bookSpell(spell)
+        local id = spellFrom(spell)
+        if not id then return nil end
+        for _, s in ipairs((book())) do if s.id == id then return s end end
+        return spellOf(id)
+    end
+    d.GetSpellLink = function(spell)
+        local s = bookSpell(spell)
+        if s then return ("|cff71d5ff|Hspell:%d:0|h[%s]|h|r"):format(s.id, s.name), s.id end
+    end
+    d.GetSpellSubtext = function(spell) local s = bookSpell(spell); return s and s.rank end
+    d.IsPassiveSpell = function(spell) local s = bookSpell(spell); return s ~= nil and s.passive and true or false end
+    d.IsUsableSpell = function(spell)
+        local id = spellFrom(spell)
+        if not id or not knows(id) then return false, false end
+        local s = bookSpell(id)
+        return not (s and (s.passive or s.noMana)), s ~= nil and s.noMana and true or false
+    end
+    d.IsSpellKnownOrOverridesKnown = d.IsSpellKnown
+    d.FindSpellBookSlotBySpellID = function(id) return slotFor(id) end
+    d.GetSpellCharges = function(spell)
+        local id = spellFrom(spell)
+        local c = id and S.cooldowns.charges and S.cooldowns.charges[id]
+        if c then return c.current or c.max or 1, c.max or 1, c.start or 0, c.duration or 0, 1 end
+    end
+    d.GetItemIcon = function(id) local n = tonumber(id); if n then return itemOf(n).texture end end
+
+    -- ===== talent groups (wiki: API GetNumTalentGroups, GetActiveTalentGroup; one group unless the state says more) =====
+    for _, path in ipairs({ "GetNumTalentGroups", "GetNumSpecGroups", "C_SpecializationInfo.GetNumSpecGroups" }) do d[path] = function() return S.talents and S.talents.groups or 1 end end
+    for _, path in ipairs({ "GetActiveTalentGroup", "GetActiveSpecGroup", "C_SpecializationInfo.GetActiveSpecGroup" }) do d[path] = function() return S.talents and S.talents.activeGroup or 1 end end
+    d.GetPrimaryTalentTree = function()
+        local t, best, bestN = trees(), nil, 0
+        for i, x in ipairs(t or {}) do local n = spent(x); if n > bestN then best, bestN = i, n end end
+        return best
+    end
+
+    -- ===== the quest giver (the questgiver area) and the quest log (wiki: API GetNumAvailableQuests, GetNumActiveQuests, GetAvailableTitle,
+    -- GetActiveTitle, GetAvailableQuestInfo, SelectAvailableQuest, SelectActiveQuest, AcceptQuest, CompleteQuest, GetQuestReward, ...) =====
+    -- questgiver = { available = { { id =, title =, level =, repeatable = true } }, active = { { id =, title =, completable = true } } }
+    local function giver() S.questgiver = S.questgiver or { available = {}, active = {} }; return S.questgiver end
+    local function listOf(key) return (S.questgiver and S.questgiver[key]) or {} end
+    d.GetNumAvailableQuests = function() return #listOf("available") end
+    d.GetNumActiveQuests = function() return #listOf("active") end
+    d.GetAvailableTitle = function(i) local q = listOf("available")[tonumber(i) or 0]; return q and q.title end
+    d.GetActiveTitle = function(i)
+        local q = listOf("active")[tonumber(i) or 0]
+        return q and q.title
+    end
+    d.GetAvailableQuestInfo = function(i)
+        local q = listOf("available")[tonumber(i) or 0]
+        if q then return q.trivial and true or false, q.frequency or 0, q.repeatable and true or false, q.legendary and true or false, q.id end
+    end
+    d.GetActiveQuestID = function(i) local q = listOf("active")[tonumber(i) or 0]; return q and q.id end
+    d.SelectAvailableQuest = function(i)
+        local q = listOf("available")[tonumber(i) or 0]
+        if q then giver().current = q; fire("QUEST_DETAIL") end
+    end
+    d.SelectActiveQuest = function(i)
+        local q = listOf("active")[tonumber(i) or 0]
+        if q then giver().current = q; fire("QUEST_PROGRESS") end
+    end
+    local function current() return S.questgiver and S.questgiver.current end
+    d.GetQuestID = function() local q = current(); return q and q.id or 0 end
+    d.IsQuestCompletable = function() local q = current(); return q ~= nil and q.completable ~= false end
+    d.GetNumQuestChoices = function() local q = current(); return q and q.choices and #q.choices or 0 end
+    -- type "choice", "reward" or "required"; wiki: API GetQuestItemInfo: name, texture, numItems, quality, isUsable, itemID
+    local function rewardList(q, kind) return q and ({ choice = q.choices, reward = q.rewards, required = q.required })[tostring(kind)] or {} end
+    local function rewardItem(q, kind, i)
+        local x = rewardList(q, kind)[tonumber(i) or 0]
+        return x and itemOf(x)
+    end
+    d.GetQuestItemInfo = function(kind, i) local it = rewardItem(current(), kind, i); if it then return it.name, it.texture, it.count, it.quality, true, it.id end end
+    d.GetQuestItemLink = function(kind, i) local it = rewardItem(current(), kind, i); return it and it.link end
+    d.GetQuestLogItemLink = function(kind, i) local it = rewardItem(logEntry(S.quests.selected or 0), kind, i); return it and it.link end
+    d.GetQuestLogRewardXP = function(id)
+        local q = logEntry(S.quests.selected or 0)
+        if id then local _; _, q = byId(id) end
+        return q and q.rewardXP or 0
+    end
+    d.GetQuestProgressBarPercent = function(id) local _, q = byId(id); return q and q.progress or 0 end
+    d.SelectQuestLogEntry = function(i) S.quests.selected = tonumber(i); fire("QUEST_LOG_UPDATE") end
+    d.RemoveQuestWatch = function(i) local q = logEntry(tonumber(i) or 0); if q then q.watched = false; fire("QUEST_WATCH_LIST_CHANGED") end end
+    d.AcceptQuest = function()
+        local q = current()
+        local g = S.questgiver
+        if not q or not g then return end
+        for i, x in ipairs(g.available or {}) do if x == q then table.remove(g.available, i); break end end
+        S.quests[#S.quests + 1] = { id = q.id, title = q.title, level = q.level or level, objectives = q.objectives or {}, choices = q.choices, rewards = q.rewards,
+            rewardMoney = q.rewardMoney, rewardXP = q.rewardXP }
+        g.current = nil
+        fire("QUEST_ACCEPTED", #S.quests, q.id); fire("QUEST_LOG_UPDATE"); fire("QUEST_FINISHED")
+    end
+    d.CompleteQuest = function() local q = current(); if q and q.completable ~= false then fire("QUEST_COMPLETE") end end
+    -- wiki: API GetQuestReward: turns the quest in with the chosen reward (needed when the quest offers choices)
+    d.GetQuestReward = function(choice)
+        local q, g = current(), S.questgiver
+        if not q or not g or q.completable == false then return end
+        if q.choices and #q.choices > 0 and not choice then return end
+        for i, x in ipairs(g.active or {}) do if x == q then table.remove(g.active, i); break end end
+        local idx = byId(q.id)
+        if idx then table.remove(S.quests, idx) end
+        S.quests.completed = S.quests.completed or {}
+        if q.id then S.quests.completed[q.id] = true end
+        g.current = nil
+        if (q.rewardMoney or 0) > 0 then S.money = (S.money or 0) + q.rewardMoney; fire("PLAYER_MONEY") end
+        fire("QUEST_TURNED_IN", q.id, q.rewardXP or 0, q.rewardMoney or 0); fire("QUEST_FINISHED"); fire("QUEST_LOG_UPDATE")
+    end
+
+    -- ===== loot (wiki: API LootSlot, CloseLoot, GetLootSlotType, GetLootRollItemInfo, GetLootRollItemLink, GetLootRollTimeLeft, RollOnLoot) =====
+    d.CloseLoot = function() if S.loot ~= nil then S.loot = nil; fire("LOOT_CLOSED") end end
+    -- Loot slot types (Blizzard_LootFrame / wiki: Enum.LootSlotType): 0 none, 1 item, 2 money, 3 currency
+    d.GetLootSlotType = function(slot)
+        local x = lootAt(slot)
+        if not x then return 0 end
+        return x.money and 2 or x.currency and 3 or 1
+    end
+    -- Taking a slot moves its item to the first free bag slot, or adds its money, and the slot stays empty (the other slots keep their numbers).
+    d.LootSlot = function(slot)
+        local x = lootAt(slot)
+        if not x then return end
+        if x.money then S.money = (S.money or 0) + x.money; fire("PLAYER_MONEY")
+        elseif not x.currency then
+            for bag = 0, 4 do
+                local b = bagOf(bag)
+                if b then
+                    local done
+                    for i = 1, b.size do if not b.slots[i] then b.slots[i] = itemOf(x); fire("BAG_UPDATE", bag); done = true; break end end
+                    if done then break end
+                end
+            end
+        end
+        S.loot[slot] = { looted = true }
+        fire("LOOT_SLOT_CLEARED", slot)
+    end
+    local function roll(id) return S.lootRolls and S.lootRolls[tonumber(id) or 0] end
+    d.GetLootRollItemInfo = function(id)
+        local r = roll(id)
+        if not r then return nil end
+        local it = itemOf(r.item)
+        return it.texture, it.name, it.count, it.quality, r.bop and true or false, r.canNeed ~= false, r.canGreed ~= false, r.canDisenchant and true or false
+    end
+    d.GetLootRollItemLink = function(id) local r = roll(id); return r and itemOf(r.item).link end
+    d.GetLootRollTimeLeft = function(id) local r = roll(id); return r and r.timeLeft or 0 end
+    d.RollOnLoot = function(id, kind)
+        local r = roll(id)
+        if not r then return end
+        r.choice = kind
+        S.lootRolls[tonumber(id)] = nil
+        fire("CANCEL_LOOT_ROLL", id)
+    end
+
+    -- ===== crafts and trade skills (the craft area has the shape of tradeskill) =====
+    local function crafts() return S.craft and S.craft.recipes or {} end
+    d.GetNumCrafts = function() return #crafts() end
+    d.GetCraftDisplaySkillLine = function() return S.craft and S.craft.name end
+    d.GetCraftInfo = function(i)
+        local r = crafts()[tonumber(i) or 0]
+        if r then return r.name, r.subName or "", r.header and "header" or (r.difficulty or "optimal"), r.available or 0, r.expanded and true or false, 0, r.requiredLevel or 0 end
+    end
+    d.GetCraftNumReagents = function(i) local r = crafts()[tonumber(i) or 0]; return r and #(r.reagents or {}) or 0 end
+    local function reagent(r, n)
+        local g = r and r.reagents and r.reagents[n]
+        return g and itemOf(g.id and g or { id = g[1], count = g[2] })
+    end
+    d.GetCraftReagentInfo = function(i, n)
+        local it = reagent(crafts()[tonumber(i) or 0], n)
+        if it then return it.name, it.texture, it.count, count(it.id) end
+    end
+    d.GetCraftReagentItemLink = function(i, n) local it = reagent(crafts()[tonumber(i) or 0], n); return it and it.link end
+    d.GetCraftItemLink = function(i) local r = crafts()[tonumber(i) or 0]; return r and r.item and itemOf(r.item).link end
+    d.GetTradeSkillItemLink = function(i) local r = recipes()[tonumber(i) or 0]; return r and r.item and itemOf(r.item).link end
+    d.GetTradeSkillReagentItemLink = function(i, n) local it = reagent(recipes()[tonumber(i) or 0], n); return it and it.link end
+    d.CloseTradeSkill = function() if S.tradeskill.name ~= nil or #recipes() > 0 then S.tradeskill = {}; fire("TRADE_SKILL_CLOSE") end end
+
+    -- ===== battlegrounds and arenas (the pvp area: queues, scores, arena opponents) =====
+    -- pvp = { queues = { { status = "queued", mapName =, instanceID =, teamSize =, expires = ms } }, scores = { { name =, killingBlows =, ... } }, arena = { { specID =, gender = } } }
+    local function queue(i) return S.pvp and S.pvp.queues and S.pvp.queues[tonumber(i) or 0] end
+    d.GetBattlefieldStatus = function(i)
+        local q = queue(i)
+        if not q then return "none" end
+        return q.status or "none", q.mapName or "", q.instanceID or 0, q.minLevel or 0, q.maxLevel or 0, q.teamSize or 0, q.registeredMatch and true or false
+    end
+    d.GetBattlefieldPortExpiration = function(i) local q = queue(i); return q and q.expires or 0 end
+    d.GetNumBattlefieldScores = function() return S.pvp and S.pvp.scores and #S.pvp.scores or 0 end
+    d.RequestBattlefieldScoreData = function() fire("UPDATE_BATTLEFIELD_SCORE") end
+    d.GetBattlefieldScore = function(i)
+        local s = S.pvp and S.pvp.scores and S.pvp.scores[tonumber(i) or 0]
+        if s then return s.name, s.killingBlows or 0, s.honorableKills or 0, s.deaths or 0, s.honorGained or 0, s.faction or 0, s.rank or 0, s.race, s.class, s.classToken, s.damageDone or 0, s.healingDone or 0 end
+    end
+    d.GetNumArenaOpponentSpecs = function() return S.pvp and S.pvp.arena and #S.pvp.arena or 0 end
+    d.GetArenaOpponentSpec = function(i) local a = S.pvp and S.pvp.arena and S.pvp.arena[tonumber(i) or 0]; if a then return a.specID, a.gender or 2 end end
+
+    -- ===== key bindings, modified clicks, chat channels, Battle.net friends, mirror timers (wiki: API GetNumBindings, GetBinding, GetModifiedClick,
+    -- GetChannelName, GetChannelList, BNGetNumFriends, GetMirrorTimerInfo) =====
+    -- bindings = { list = { { command =, category =, key1 =, key2 = } }, modifiedClick = { AUTOLOOTTOGGLE = "SHIFT" } }
+    local function binds() return S.bindings and S.bindings.list or {} end
+    d.GetNumBindings = function() return #binds() end
+    d.GetBinding = function(i) local b = binds()[tonumber(i) or 0]; if b then return b.command, b.category or "", b.key1, b.key2 end end
+    d.GetModifiedClick = function(action) return S.bindings and S.bindings.modifiedClick and S.bindings.modifiedClick[action] or "NONE" end
+    d.SetModifiedClick = function(action, key)
+        S.bindings = S.bindings or { list = {} }
+        S.bindings.modifiedClick = S.bindings.modifiedClick or {}
+        S.bindings.modifiedClick[action] = key
+    end
+    -- channels = { { name =, instanceID = } }; the channel number is the index
+    d.GetChannelName = function(which)
+        for i, c in ipairs(S.channels or {}) do
+            if i == which or c.name == which then return i, c.name, c.instanceID or 0 end
+        end
+        return 0, nil
+    end
+    d.GetChannelList = function()
+        local out = {}
+        for i, c in ipairs(S.channels or {}) do out[#out + 1] = i; out[#out + 1] = c.name; out[#out + 1] = c.disabled and true or false end
+        return unpack(out)
+    end
+    -- bnet = { friends = { { online = true, favorite = true } } }; wiki: API BNGetNumFriends: numBNetTotal, numBNetOnline, numBNetFavorite, numBNetFavoriteOnline
+    d.BNGetNumFriends = function()
+        local total, online, fav, favOnline = 0, 0, 0, 0
+        for _, f in ipairs(S.bnet and S.bnet.friends or {}) do
+            total = total + 1
+            if f.online then online = online + 1 end
+            if f.favorite then fav = fav + 1; if f.online then favOnline = favOnline + 1 end end
+        end
+        return total, online, fav, favOnline
+    end
+    -- mirror = { { timer = "BREATH", value =, max =, scale = -1, paused = 0, label = "Breath" } }; "UNKNOWN" is the answer for no timer
+    -- (Blizzard_UIParent MirrorTimer: "if ( timer == "UNKNOWN" )")
+    d.GetMirrorTimerInfo = function(i)
+        local m = S.mirror and S.mirror[tonumber(i) or 0]
+        if m then return m.timer, m.value or 0, m.max or 0, m.scale or -1, m.paused or 0, m.label or m.timer end
+        return "UNKNOWN", 0, 0, 0, 0, ""
+    end
+
+    -- ===== the Encounter Journal selection (wiki: API EJ_SelectTier, EJ_SelectInstance, EJ_SelectEncounter, EJ_SetDifficulty, EJ_GetCurrentTier) =====
+    local function ej() S.ej = S.ej or {}; return S.ej end
+    d.EJ_SelectTier = function(t) ej().tier = t; end
+    d.EJ_GetCurrentTier = function() return ej().tier or 1 end
+    d.EJ_SelectInstance = function(id) ej().instance = id; ej().encounter = nil end
+    d.EJ_SelectEncounter = function(id) ej().encounter = id end
+    d.EJ_SetDifficulty = function(id) ej().difficulty = id end
+
+    -- Abandoning a quest (wiki: API SetAbandonQuest uses the selected quest log entry, API AbandonQuest removes it)
+    d.SetAbandonQuest = function() S.quests.abandon = S.quests.selected end
+    d.AbandonQuest = function()
+        local i = S.quests.abandon
+        if i and S.quests[i] then table.remove(S.quests, i); S.quests.abandon = nil; if S.quests.selected == i then S.quests.selected = nil end; fire("QUEST_LOG_UPDATE") end
+    end
+    -- weaponEnchants = { main = { expires = ms, charges =, id = }, off = {...} }; wiki: API GetWeaponEnchantInfo: hasMainHandEnchant, mainHandExpiration,
+    -- mainHandCharges, mainHandEnchantID, hasOffHandEnchant, offHandExpiration, offHandCharges, offHandEnchantID, then the same four for thrown
+    d.GetWeaponEnchantInfo = function()
+        local e = S.player.weaponEnchants or {}
+        local m, o, t = e.main, e.off, e.thrown
+        return m ~= nil, m and m.expires or 0, m and m.charges or 0, m and m.id or 0, o ~= nil, o and o.expires or 0, o and o.charges or 0, o and o.id or 0,
+            t ~= nil, t and t.expires or 0, t and t.charges or 0, t and t.id or 0
+    end
+    -- wiki: API CanInspect: a player unit within inspect range (CheckInteractDistance index 1, 28 yards)
+    d.CanInspect = function(u)
+        local r = unitRec(u)
+        return r ~= nil and r.player == true and not r.outOfRange and (r.distance or 0) <= INTERACT[1]
+    end
+    d.SetAutoDeclineGuildInvites = function(v) S.player.autoDeclineGuild = v and true or false end
+    d.GetAutoDeclineGuildInvites = function() return S.player.autoDeclineGuild and true or false end
+
+    -- ===== data from the census and Blizzard's source =====
+    -- The classes the client has, in class id order: the census's LOCALIZED_CLASS_NAMES_MALE lists them.
+    local function classes()
+        local names = rawget(_G, "LOCALIZED_CLASS_NAMES_MALE")
+        local out = {}
+        if type(names) ~= "table" then return out end
+        for token, id in pairs(CLASS_ID) do if names[token] then out[#out + 1] = { id = id, token = token, name = names[token] } end end
+        table.sort(out, function(a, b) return a.id < b.id end)
+        return out
+    end
+    d.GetNumClasses = function() return #classes() end
+    -- wiki: API GetClassInfo(classID): className, classFile, classID (nil for a class the client does not have)
+    d.GetClassInfo = function(classID)
+        for _, c in ipairs(classes()) do if c.id == tonumber(classID) then return c.name, c.token, c.id end end
+    end
+    -- Expansion (wiki: API GetExpansionLevel; Blizzard_UIParent: MAX_PLAYER_LEVEL_TABLE[expansionLevel])
+    local function expansion() return S.player.expansion or rawget(_G, "LE_EXPANSION_LEVEL_CURRENT") end
+    d.GetExpansionLevel = function() return expansion() end
+    d.ClassicExpansionAtLeast = function(n) local e = expansion(); return e ~= nil and tonumber(n) ~= nil and e >= n end
+    d.GetMaxLevelForExpansionLevel = function(n) local t = rawget(_G, "MAX_PLAYER_LEVEL_TABLE"); return type(t) == "table" and t[n] or nil end
+    d.GetMaxLevelForPlayerExpansion = function()
+        local t, e = rawget(_G, "MAX_PLAYER_LEVEL_TABLE"), expansion()
+        if type(t) == "table" and e and t[e] then return t[e] end
+        local f = rawget(_G, "GetMaxPlayerLevel")
+        if S.player.maxLevel then return S.player.maxLevel end
+        return type(f) == "function" and f() or rawget(_G, "MAX_PLAYER_LEVEL") or 0
+    end
+    -- AbbreviateNumbers: Blizzard_UIParent NUMBER_ABBREVIATION_DATA (the census global strings give the K and M)
+    local ABBREV = {
+        { 100000000, "SECOND", 10000000, 1 }, { 10000000, "SECOND", 1000000, 1 }, { 1000000, "SECOND", 100000, 10 },
+        { 10000, "FIRST", 1000, 1 }, { 1000, "FIRST", 100, 10 },
+    }
+    d.AbbreviateNumbers = function(value)
+        value = tonumber(value) or 0
+        local data = rawget(_G, "NUMBER_ABBREVIATION_DATA")
+        if type(data) == "table" then
+            for _, row in ipairs(data) do
+                if value >= row.breakpoint then return (math.floor(value / row.significandDivisor) / row.fractionDivisor) .. row.abbreviation end
+            end
+        else
+            for _, row in ipairs(ABBREV) do
+                if value >= row[1] then
+                    local cap = rawget(_G, row[2] == "FIRST" and "FIRST_NUMBER_CAP_NO_SPACE" or "SECOND_NUMBER_CAP_NO_SPACE")
+                    if cap then return (math.floor(value / row[3]) / row[4]) .. cap end
+                end
+            end
+        end
+        return tostring(value)
+    end
+    -- GetCoinTextureString(copper, fontHeight, separator): the GOLD_AMOUNT_TEXTURE, SILVER_AMOUNT_TEXTURE and COPPER_AMOUNT_TEXTURE global strings
+    d.GetCoinTextureString = function(amount, height, sep)
+        amount = math.floor(tonumber(amount) or 0)
+        height = height or 14
+        local gold, silver, copper = math.floor(amount / 10000), math.floor(amount % 10000 / 100), amount % 100
+        local parts = {}
+        local function add(n, key) local f = rawget(_G, key); if f then parts[#parts + 1] = f:format(n, height, height) end end
+        if gold > 0 then add(gold, "GOLD_AMOUNT_TEXTURE") end
+        if silver > 0 then add(silver, "SILVER_AMOUNT_TEXTURE") end
+        if copper > 0 or #parts == 0 then add(copper, "COPPER_AMOUNT_TEXTURE") end
+        return table.concat(parts, sep or " ")
+    end
+    -- GetText(token, gender): the global string; gender 3 (female) looks for the _FEMALE variant first (FACTION_STANDING_LABEL1_FEMALE)
+    d.GetText = function(token, gender)
+        if type(token) ~= "string" then return nil end
+        if gender == 3 and rawget(_G, token .. "_FEMALE") ~= nil then return rawget(_G, token .. "_FEMALE") end
+        local v = rawget(_G, token)
+        if type(v) == "string" then return v end
+    end
+    d.DoesTemplateExist = function(name)
+        local game = st.surface and st.surface.game
+        if game and game.templateNames and game.templateNames[name] then return true end
+        local t = st.frames and st.frames.templates8
+        return t ~= nil and t[name] ~= nil
+    end
+    d.GetFactionInfoByID = function(id)
+        for i, f in ipairs(S.reputation.factions or {}) do if f.id == id then return d.GetFactionInfo(i) end end
     end
 
     -- ===== functions with no state to read =====
@@ -1011,6 +1740,48 @@ return function(env)
         for i, x in ipairs(v) do out[i] = type(x) == "table" and x.money and copy(x) or itemOf(x) end
         return out
     end
+    function build.casting(v)
+        need(type(v) == "table", "casting is a table of unit to { name =, spellID =, duration = seconds, elapsed = seconds, channel = true }")
+        local out = {}
+        for unit, spec in pairs(v) do
+            need(type(unit) == "string" and type(spec) == "table" and spec.name, "casting: " .. tostring(unit) .. " is { name =, spellID =, duration = seconds, elapsed = seconds, channel = true, notInterruptible = true }")
+            local c = copy(spec)
+            need(c.empower == nil or type(c.empower) == "table" and type(c.empower.stages) == "table", "casting: empower is { stages = { seconds, ... }, hold = seconds }")
+            c.duration = c.duration or 1.5
+            c.startTime = c.startTime or (now() - (c.elapsed or 0))
+            c.spellID = c.spellID or 0
+            c.texture = c.texture or (spells[c.spellID] and spells[c.spellID].icon) or QM
+            if not c.channel then c.castID = c.castID or ("Cast-3-0-0-0-%d-0000000000"):format(c.spellID) end
+            out[unit:lower()] = c
+        end
+        return out
+    end
+    function build.questgiver(v)
+        need(type(v) == "table", "questgiver is { available = { { id =, title = } }, active = { { id =, title =, completable = true } } }")
+        local out = copy(v)
+        out.available, out.active = out.available or {}, out.active or {}
+        for _, list in ipairs({ out.available, out.active }) do
+            for i, q in ipairs(list) do need(type(q) == "table" and q.title, "questgiver quest " .. i .. " needs a title") end
+        end
+        return out
+    end
+    function build.craft(v) need(type(v) == "table", "craft is { name =, recipes = { { name =, reagents = { { id, count } } } } }"); return copy(v) end
+    function build.lootRolls(v)
+        need(type(v) == "table", "lootRolls is a list of { item = id, timeLeft = ms, canNeed = true, bop = true }")
+        local out = copy(v)
+        for i, r in ipairs(out) do need(type(r) == "table" and r.item, "loot roll " .. i .. " needs an item") end
+        return out
+    end
+    function build.pvp(v) need(type(v) == "table", "pvp is { queues = { { status =, mapName = } }, scores = {}, arena = { { specID = } } }"); return copy(v) end
+    function build.bindings(v) need(type(v) == "table", "bindings is { list = { { command =, category =, key1 = } }, modifiedClick = { AUTOLOOTTOGGLE = \"SHIFT\" } }"); return copy(v) end
+    function build.channels(v) need(type(v) == "table", "channels is a list of { name = }"); return copy(v) end
+    function build.bnet(v) need(type(v) == "table", "bnet is { friends = { { online = true, favorite = true } } }"); return copy(v) end
+    function build.mirror(v) need(type(v) == "table", "mirror is a list of { timer = \"BREATH\", value =, max = }"); return copy(v) end
+    function build.macros(v)
+        need(type(v) == "table", "macros is a list of { name =, icon =, body =, character = true }")
+        for i, m in ipairs(v) do need(type(m) == "table" and m.name, "macro " .. i .. " needs a name") end
+        return copy(v)
+    end
     function build.merchant(v) need(type(v) == "table", "merchant is { canRepair = true }"); return copy(v) end
     for key in pairs(UNIT_AREAS) do build[key] = buildUnit end
 
@@ -1075,6 +1846,28 @@ return function(env)
     function fires.instance() ev("ZONE_CHANGED_NEW_AREA") end
     function fires.rest() ev("UPDATE_EXHAUSTION") end
     function fires.loot() ev("LOOT_OPENED", false) end
+    function fires.casting(v, old)
+        local seen, order = {}, {}
+        for unit in pairs(v) do seen[unit] = true end
+        for unit in pairs(old) do seen[unit] = true end
+        for unit in pairs(seen) do order[#order + 1] = unit end
+        table.sort(order)
+        for _, unit in ipairs(order) do
+            local c, was = v[unit], old[unit]
+            if c then
+                if c.channel then ev("UNIT_SPELLCAST_CHANNEL_START", unit, nil, c.spellID) else ev("UNIT_SPELLCAST_START", unit, c.castID, c.spellID) end
+            elseif was then
+                if was.channel then ev("UNIT_SPELLCAST_CHANNEL_STOP", unit, nil, was.spellID) else ev("UNIT_SPELLCAST_STOP", unit, was.castID, was.spellID) end
+            end
+        end
+    end
+    function fires.questgiver() ev("QUEST_GREETING") end
+    function fires.lootRolls(v) for i, r in ipairs(v) do ev("START_LOOT_ROLL", i, r.timeLeft or 0) end end
+    function fires.pvp() ev("UPDATE_BATTLEFIELD_STATUS", 1); ev("UPDATE_BATTLEFIELD_SCORE") end
+    function fires.bindings() ev("UPDATE_BINDINGS") end
+    function fires.channels() ev("CHANNEL_UI_UPDATE") end
+    function fires.bnet() ev("BN_FRIEND_LIST_SIZE_CHANGED") end
+    function fires.macros() ev("UPDATE_MACROS") end
 
     local api = {}
     api.AREAS = AREAS
