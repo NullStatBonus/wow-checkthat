@@ -48,19 +48,49 @@ return function(env)
             return ev and { { ev, n = 1 } } or {}
         end
     end
-    area("mounts", "NEW_MOUNT_ADDED", {}); area("equipmentSets", "EQUIPMENT_SETS_CHANGED", {}); area("lossOfControl", "LOSS_OF_CONTROL_UPDATE", {})
+    area("mounts", "NEW_MOUNT_ADDED", {}); area("lossOfControl", "LOSS_OF_CONTROL_UPDATE", {})
     area("lootHistory", "LOOT_HISTORY_FULL_UPDATE", {}); area("engravings", "RUNE_UPDATED", {}); area("keystone", nil, nil)
     area("challenge", nil, { maps = {}, affixes = {} }); area("azerite", "AZERITE_ITEM_EXPERIENCE_CHANGED", nil)
-    area("scenario", "SCENARIO_UPDATE", nil); area("bnet", "BN_FRIEND_LIST_SIZE_CHANGED", { friends = {} }); area("areas", nil, {}); area("mapGroups", nil, {})
-    area("tracking", "MINIMAP_UPDATE_TRACKING", {}); area("toyBox", "TOYS_UPDATED", {}); area("restrictions", nil, {}); area("secrets", nil, {})
+    area("scenario", "SCENARIO_UPDATE", nil); area("areas", nil, {}); area("mapGroups", nil, {})
+    area("tracking", "MINIMAP_UPDATE_TRACKING", {}); area("toyBox", "TOYS_UPDATED", {}); area("restrictions", nil, {})
     area("flags", nil, {}); area("overlays", "SPELL_ACTIVATION_OVERLAY_SHOW", {}); area("summons", "INCOMING_SUMMON_CHANGED", {}); area("petSpells", nil, nil)
     area("zonePvP", "ZONE_CHANGED", nil); area("editMode", nil, {})
+    -- ONE challenge mode store (ctx.state and ctx.character both name it): maps keyed by id or a list of { id = }, active a map id or
+    -- { mapID, level, affixes, wasEnergized }, affixes, score, rating = { currentSeasonScore, runs }.
     capi.areas.challenge = function(v)
         local x = v == false and {} or copy(v)
-        x.maps, x.affixes = x.maps or {}, x.affixes or {}
+        if type(x) ~= "table" then error("st.capi.set: challenge is { active = mapID, maps = { [id] = { name =, timeLimit = } }, affixes =, score = }", 0) end
+        local maps = {}
+        for k, m in pairs(x.maps or {}) do if type(m) == "table" and m.id ~= nil then maps[m.id] = m else maps[k] = m end end
+        x.maps, x.affixes = maps, x.affixes or {}
+        if type(x.active) == "number" then x.active = { mapID = x.active } end
         S.challenge = x
         return {}
     end
+    -- ONE equipment set store (ctx.state and ctx.character both name it): a list of { id, name, icon, items }, or { [setID] = { name, icon } }.
+    capi.areas.equipmentSets = function(v)
+        local list = {}
+        if type(v) == "table" then
+            if v[1] ~= nil or next(v) == nil then list = copy(v)
+            else
+                local ids = {}
+                for id in pairs(v) do ids[#ids + 1] = id end
+                table.sort(ids)
+                for i, id in ipairs(ids) do list[i] = copy(v[id]); list[i].id = list[i].id or id end
+            end
+        end
+        S.equipmentSets = list
+        return { { "EQUIPMENT_SETS_CHANGED", n = 1 } }
+    end
+    S.equipmentSets = {}
+    -- Areas the character state keeps (tests/fake_character.lua): bnet is the Battle.net half of its social area, secrets its secrets area.
+    capi.areas.bnet = function(v)
+        local soc = {}
+        for k, x in pairs((C() or {}).social or {}) do soc[k] = x end
+        soc.bnet = v ~= false and (v.friends or v) or nil
+        return st.character.set({ social = soc })
+    end
+    capi.areas.secrets = function(v) return st.character.set({ secrets = v }) end
     S.challenge = { maps = {}, affixes = {} }
     S.used, S.locked, S.rangeChecks, S.whispers, S.invites = {}, {}, {}, {}, {}
 
@@ -289,13 +319,18 @@ return function(env)
     def("C_ChallengeMode.GetActiveKeystoneInfo", function() local a = CM().active; if a then return a.level, copy(a.affixes or {}), a.wasEnergized == true end; return 0, {}, false end)
     def("C_ChallengeMode.GetMapUIInfo", function(id)
         local m = CM().maps[id]
-        if m then return m.name, id, m.timeLimit, m.texture, m.backgroundTexture, m.mapID or id end
+        if m then return m.name or "", id, m.timeLimit or 0, m.texture, m.backgroundTexture or 0, m.mapID or 0 end -- mapID: the instance's map, 0 unless given
     end)
     def("C_ChallengeMode.GetMapTable", function() local o = {}; for id in pairs(CM().maps) do o[#o + 1] = id end; table.sort(o); return o end)
     def("C_ChallengeMode.GetAffixInfo", function(id) local a = CM().affixes[id]; if a then return a.name, a.description, a.fileDataID end end)
     def("C_ChallengeMode.GetOverallDungeonScore", function() return CM().score or 0 end)
     def("C_ChallengeMode.HasSlottedKeystone", function() return CM().slotted ~= nil end)
     def("C_ChallengeMode.GetSlottedKeystoneInfo", function() local s = CM().slotted; if s then return s.mapID, copy(s.affixes or {}), s.level end end)
+    -- wiki: API C_PlayerInfo.GetPlayerMythicPlusRatingSummary: { currentSeasonScore, runs }; nothing until the challenge state has a rating
+    def("C_PlayerInfo.GetPlayerMythicPlusRatingSummary", function(u)
+        local r = type(u) == "string" and u:lower() == "player" and CM().rating
+        if r then local o = copy(r); o.currentSeasonScore = o.currentSeasonScore or 0; o.runs = o.runs or {}; return o end
+    end)
     def("C_ChallengeMode.SlotKeystone", function()
         local k = S.keystone
         if k and k.mapID then CM().slotted = { mapID = k.mapID, level = k.level, affixes = copy(k.affixes or {}) }; fire("CHALLENGE_MODE_KEYSTONE_SLOTTED", k.mapID) end
@@ -312,21 +347,12 @@ return function(env)
         if s then return s.name, s.currentStage or 1, s.numStages or 1, s.flags or 0, s.hasBonusStep == true, s.isBonusStepComplete == true, s.completed == true, s.xp or 0, s.money or 0 end
     end)
     def("C_ScenarioInfo.GetCriteriaInfo", function(i) local s = S.scenario; return s and copy((s.criteria or {})[tonumber(i)]) or nil end)
-    local function friend(i) return S.bnet.friends[tonumber(i)] end
-    def("C_BattleNet.GetFriendAccountInfo", function(i) local f = friend(i); return f and copy(f.account) or nil end)
-    def("C_BattleNet.GetFriendNumGameAccounts", function(i) local f = friend(i); return f and #(f.gameAccounts or {}) or 0 end)
-    def("C_BattleNet.GetFriendGameAccountInfo", function(i, a) local f = friend(i); return f and copy((f.gameAccounts or {})[tonumber(a)]) or nil end)
-    def("C_BattleNet.GetAccountInfoByID", function(id) for _, f in ipairs(S.bnet.friends) do if f.account and f.account.bnetAccountID == id then return copy(f.account) end end end)
-    local function eachGame(fn) for _, f in ipairs(S.bnet.friends) do for _, g in ipairs(f.gameAccounts or {}) do local r = fn(g); if r then return copy(r) end end end end
-    def("C_BattleNet.GetGameAccountInfoByID", function(id) return eachGame(function(g) return g.gameAccountID == id and g end) end)
-    def("C_BattleNet.GetGameAccountInfoByGUID", function(guid) return eachGame(function(g) return g.playerGuid == guid and g end) end)
     def("C_BattleNet.SendWhisper", function(id, text)
-        for _, f in ipairs(S.bnet.friends) do
-            if f.account and f.account.bnetAccountID == id then S.whispers[#S.whispers + 1] = { id = id, text = text }; return true end
+        for _, a in ipairs(((C() or {}).social or {}).bnet or {}) do -- the Battle.net friends of the character's social area
+            if a.bnetAccountID == id then S.whispers[#S.whispers + 1] = { id = id, text = text }; return true end
         end
         return false
     end)
-    def("C_FriendList.GetFriendInfoByIndex", function(i) local f = S.friends[tonumber(i)]; if f then local o = copy(f); o.connected = o.connected == true; return o end end)
 
     -- ===== maps: the harvested tree and the areas a test names =====
     local maps = (env.data or {}).maps or {}
@@ -377,9 +403,6 @@ return function(env)
     def("C_PartyInfo.InviteUnit", function(name) S.invites[#S.invites + 1] = name end)
     def("C_ChatInfo.InChatMessagingLockdown", function() return S.flags.chatLockdown == true end)
     def("C_RestrictedActions.IsAddOnRestrictionActive", function(t) return S.restrictions[t] == true end)
-    def("C_Secrets.ShouldUnitIdentityBeSecret", function() return S.secrets.unitIdentity == true end)
-    def("C_Secrets.ShouldCooldownsBeSecret", function() return S.secrets.cooldowns == true end)
-    def("C_Secrets.CanCompareUnitTokens", function() return S.secrets.unitIdentity ~= true end)
 
     -- ===== flags and lists the test fills =====
     def("C_CooldownViewer.IsCooldownViewerAvailable", function() local on = S.flags.cooldownViewer == true; return on, on and "" or nil end)

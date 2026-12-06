@@ -3,8 +3,9 @@
 --   "item-database"  measured: an item the recordings (tools/recordings/<client>.json calls) or <client>-items.json hold answers as recorded;
 --                    any other item id answers the documented "not cached" nothing and asks for the data (GET_ITEM_INFO_RECEIVED), then stays nothing
 --   "events-list"    measured: C_EventUtils.IsEventValid reads the client's event list (tools/events/<client>.json)
---   "capi-state"     modeled: st.capi keeps the state a call reads or a call writes (game rules, specialization group, aura sounds,
---                    private aura anchors, encounter timeline events, gossip, friends, war mode, pet battle, challenge mode)
+--   "capi-state"     modeled: st.capi keeps the state a call reads or a call writes (game rules, specialization and talent groups,
+--                    aura sounds, private aura anchors, war mode, pet battle, challenge mode); its gossip and friends areas go to the
+--                    character state (tests/fake_character.lua), which answers those calls
 --   "census-data"    modeled: computed from census strings and enums, or from the character state
 -- st.capi.set(spec) -> events replaces each area spec names, like st.character.set; st.capi.get() returns the live state.
 local unpack = unpack or table.unpack
@@ -18,11 +19,10 @@ return function(env)
 
     -- ===== the state =====
     local S = { gameRules = {}, specGroup = 1, numSpecGroups = 1, auraSounds = {}, nextAuraSound = 1, anchors = {}, nextAnchor = 1,
-        timeline = { events = {}, order = {}, nextID = 1, editMode = false }, gossip = { options = {}, active = {}, available = {} },
-        friends = {}, warMode = false, petBattle = false, challengeMode = false, selected = {} }
+        warMode = false, petBattle = false, challengeMode = false }
     local api = {}
-    local AREAS = { "gameRules", "specGroup", "numSpecGroups", "gossip", "friends", "warMode", "petBattle", "challengeMode" }
-    local FIRES = { specGroup = "ACTIVE_TALENT_GROUP_CHANGED", gossip = "GOSSIP_SHOW", friends = "FRIENDLIST_UPDATE", warMode = "PLAYER_FLAGS_CHANGED",
+    local AREAS = { "gameRules", "specGroup", "numSpecGroups", "warMode", "petBattle", "challengeMode" }
+    local FIRES = { specGroup = "ACTIVE_TALENT_GROUP_CHANGED", warMode = "PLAYER_FLAGS_CHANGED",
         petBattle = "PET_BATTLE_OPENING_START", challengeMode = "CHALLENGE_MODE_START" }
     -- Areas the second file (tests/fake_capi_state.lua) adds: name -> function(value) that applies it and returns events.
     api.areas = {}
@@ -39,12 +39,7 @@ return function(env)
         local out = {}
         for _, a in ipairs(AREAS) do
             if spec[a] ~= nil then
-                if a == "gossip" then
-                    local g = type(spec.gossip) == "table" and spec.gossip or {}
-                    S.gossip = { options = copy(g.options or {}), active = copy(g.activeQuests or {}), available = copy(g.availableQuests or {}) }
-                else
-                    S[a] = copy(spec[a])
-                end
+                S[a] = copy(spec[a])
                 if FIRES[a] then out[#out + 1] = { FIRES[a], n = 1 } end
             end
         end
@@ -57,6 +52,19 @@ return function(env)
     end
     function api.get() return S end
     st.capi = api
+    -- Areas the character state keeps (tests/fake_character.lua): ctx.state takes them too and passes them on, so each has one store.
+    -- gossip is the character's gossip area, friends the friends half of its social area.
+    local function toCharacter(spec)
+        if not st.character then error("st.capi.set: the character state (tests/fake_character.lua) is not loaded", 0) end
+        return st.character.set(spec)
+    end
+    api.areas.gossip = function(v) return toCharacter({ gossip = v }) end
+    api.areas.friends = function(v)
+        local soc = {}
+        for k, x in pairs(st.character and st.character.state().social or {}) do soc[k] = x end
+        soc.friends = v ~= false and v or nil
+        return toCharacter({ social = soc })
+    end
 
     -- ===== events: the client's event list =====
     if type(env.events) == "table" then
@@ -170,11 +178,13 @@ return function(env)
     def("C_SpecializationInfo.GetNumSpecGroups", function() return S.numSpecGroups end, "capi-state")
     def("GetActiveSpecGroup", function() return S.specGroup end, "capi-state")
     def("GetNumSpecGroups", function() return S.numSpecGroups end, "capi-state")
+    -- The Classic names of the same groups: ctx.character's talents.groups and talents.activeGroup set them (tests/fake_character.lua).
+    def("GetActiveTalentGroup", function() return S.specGroup end, "capi-state")
+    def("GetNumTalentGroups", function() return S.numSpecGroups end, "capi-state")
 
     -- ===== flags =====
     def("C_PvP.IsWarModeDesired", function() return S.warMode == true end, "capi-state")
     def("C_PetBattles.IsInBattle", function() return S.petBattle == true end, "capi-state")
-    def("C_ChallengeMode.IsChallengeModeActive", function() return S.challengeMode == true end, "capi-state")
     def("C_Seasons.HasActiveSeason", function()
         local c = rawget(_G, "C_Seasons")
         local f = type(c) == "table" and c.GetActiveSeason
@@ -184,24 +194,6 @@ return function(env)
         local none = type(e) == "table" and type(e.SeasonID) == "table" and e.SeasonID.NoSeason or 0
         return v ~= nil and v ~= none
     end, "census-data")
-
-    -- ===== friends =====
-    def("C_FriendList.GetNumFriends", function() return #S.friends end, "capi-state")
-    def("C_FriendList.IsFriend", function(guid)
-        for _, f in ipairs(S.friends) do if f.guid == guid then return true end end
-        return false
-    end, "capi-state")
-
-    -- ===== gossip =====
-    def("C_GossipInfo.GetOptions", function() return copy(S.gossip.options) end, "capi-state")
-    def("C_GossipInfo.GetActiveQuests", function() return copy(S.gossip.active) end, "capi-state")
-    def("C_GossipInfo.GetAvailableQuests", function() return copy(S.gossip.available) end, "capi-state")
-    def("C_GossipInfo.GetNumActiveQuests", function() return #S.gossip.active end, "capi-state")
-    def("C_GossipInfo.GetNumAvailableQuests", function() return #S.gossip.available end, "capi-state")
-    -- A selection is kept (st.capi.get().selected), as the click the player made.
-    def("C_GossipInfo.SelectOption", function(id, text, confirmed) S.selected.option = { id = id, text = text, confirmed = confirmed } end, "capi-state")
-    def("C_GossipInfo.SelectActiveQuest", function(id) S.selected.active = id end, "capi-state")
-    def("C_GossipInfo.SelectAvailableQuest", function(id) S.selected.available = id end, "capi-state")
 
     -- ===== aura sounds and private aura anchors: the registry keeps what is added and answers an id =====
     -- Wiki/doc: AddAuraSound(trigger, sound) -> auraSoundID?; the throttleSeconds of the sound is 0 to 5 seconds.
@@ -221,59 +213,6 @@ return function(env)
         return id
     end, "capi-state")
     def("C_UnitAuras.RemovePrivateAuraAnchor", function(id) S.anchors[id] = nil end, "capi-state")
-
-    -- ===== encounter timeline: script events with a duration run on the game's clock =====
-    local T = S.timeline
-    local function add(info, source)
-        local id = T.nextID; T.nextID = id + 1
-        T.events[id] = { id = id, info = info, source = source, start = now(), state = "active", paused = info.paused == true }
-        T.order[#T.order + 1] = id
-        return id
-    end
-    local function stateOf(e)
-        if e.state ~= "active" then return e.state end
-        if e.paused then return "paused" end
-        if now() - e.start >= (e.info.duration or 0) then return "finished" end
-        return "active"
-    end
-    def("C_EncounterTimeline.AddScriptEvent", function(info)
-        if type(info) ~= "table" or type(info.spellID) ~= "number" or type(info.iconFileID) ~= "number" or type(info.duration) ~= "number" then
-            error("Usage: C_EncounterTimeline.AddScriptEvent(eventInfo): eventInfo needs spellID, iconFileID and duration", 2)
-        end
-        return add(copy(info), "script")
-    end, "capi-state")
-    -- A set of events to show in Edit Mode: three, one each of the loop's seconds. Unmeasured, chosen.
-    def("C_EncounterTimeline.AddEditModeEvents", function()
-        T.editMode = true
-        for i = 1, 3 do add({ spellID = 0, iconFileID = 134400, duration = 10 * i }, "editMode") end
-        return 30
-    end, "capi-state")
-    local function cancelWhere(pred)
-        for _, id in ipairs(T.order) do local e = T.events[id]; if e and pred(e) then T.events[id] = nil end end
-    end
-    def("C_EncounterTimeline.CancelAllScriptEvents", function() cancelWhere(function(e) return e.source == "script" end) end, "capi-state")
-    def("C_EncounterTimeline.CancelEditModeEvents", function() T.editMode = false; cancelWhere(function(e) return e.source == "editMode" end) end, "capi-state")
-    def("C_EncounterTimeline.CancelScriptEvent", function(id) if T.events[id] and T.events[id].source == "script" then T.events[id] = nil end end, "capi-state")
-    def("C_EncounterTimeline.FinishScriptEvent", function(id) local e = T.events[id]; if e and e.source == "script" then e.state = "finished" end end, "capi-state")
-    def("C_EncounterTimeline.GetEventList", function()
-        local out = {}
-        for _, id in ipairs(T.order) do if T.events[id] then out[#out + 1] = id end end
-        return out
-    end, "capi-state")
-    def("C_EncounterTimeline.HasAnyEvents", function() for _, e in pairs(T.events) do return true end; return false end, "capi-state")
-    def("C_EncounterTimeline.HasActiveEvents", function()
-        for _, e in pairs(T.events) do if stateOf(e) == "active" then return true end end
-        return false
-    end, "capi-state")
-    def("C_EncounterTimeline.GetEventInfo", function(id)
-        local e = T.events[id]
-        if not e then return nil end
-        local o = copy(e.info); o.id = id; o.source = e.source
-        return o
-    end, "capi-state")
-    def("C_EncounterTimeline.GetEventState", function(id) local e = T.events[id]; return e and stateOf(e) or nil end, "capi-state")
-    def("C_EncounterTimeline.GetEventTimeElapsed", function(id) local e = T.events[id]; return e and math.min(now() - e.start, e.info.duration or 0) or nil end, "capi-state")
-    def("C_EncounterTimeline.GetEventTimeRemaining", function(id) local e = T.events[id]; return e and math.max((e.info.duration or 0) - (now() - e.start), 0) or nil end, "capi-state")
 
     -- ===== spells: the harvested spell data (tools/recordings/<client>-spells.json) =====
     local spells, spellByName = (env.data or {}).spells or {}, {}

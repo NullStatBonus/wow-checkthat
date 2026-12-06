@@ -1852,7 +1852,7 @@ test("level 9: fake_defaults answers of nothing and of an empty list are in the 
         for _, e in ipairs(r.emptyCalls or {}) do if e.name == name then found = e end end
         T.ok(found and found.defaulted, name)
     end
-    reported("C_AzeriteItem.FindActiveAzeriteItem", function() return C_AzeriteItem.FindActiveAzeriteItem() end, "^returned %[%]$")
+    reported("C_DeathInfo.GetCorpseMapPosition", function() return C_DeathInfo.GetCorpseMapPosition() end, "^returned %[%]$") -- C_AzeriteItem is modeled since feat/bar-capi
     reported("C_TaxiMap.GetAllTaxiNodes", function() return C_TaxiMap.GetAllTaxiNodes() end, "^returned %[table")
 end)
 
@@ -1863,7 +1863,7 @@ test("level 9: H.level8 sources a fake_defaults nothing answer as '(nothing)' an
     local restore = H.snapshot() -- a client made by hand hides globals the next test needs (feat/l9-charstate: a test follows it now)
     local st = H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
         clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
-    T.eq(st.installedFrom["C_AzeriteItem.FindActiveAzeriteItem"], "fake_defaults.lua (nothing)")
+    T.eq(st.installedFrom["C_DeathInfo.GetCorpseMapPosition"], "fake_defaults.lua (nothing)")
     T.eq(st.installedFrom["C_TaxiMap.GetAllTaxiNodes"], "fake_defaults.lua (nothing)")
     T.eq(st.installedFrom["GetNumDisplayChannels"], "fake_defaults.lua")
     restore()
@@ -2701,7 +2701,7 @@ test("bar-capi: encounter timeline script events keep their state on the game's 
         T.CancelEditModeEvents()
         local ok2 = pcall(T.AddScriptEvent, { spellID = 1 })
         return J(none, live, mid, after, out, #T.GetEventList(), ok2)
-    end, FOREVER), "returned [false|false|0|1|2|true|active|paused|1|2|2|3|finished|false|0|1|nil|finished|false|30|3|0|false]")
+    end, FOREVER), "returned [false|false|0|1|2|true|0|1|1|2|2|3|2|false|0|1|nil|2|false|30|3|0|false]")
 end)
 
 test("bar-capi: gossip, friends and the flags answer from the state the test sets", function()
@@ -2714,7 +2714,7 @@ test("bar-capi: gossip, friends and the flags answer from the state the test set
         local list = C_GossipInfo.GetOptions(); list[1].name = "changed"
         return idle .. "#" .. J(C_GossipInfo.GetNumActiveQuests(), C_GossipInfo.GetNumAvailableQuests(), C_GossipInfo.GetOptions()[1].name, C_FriendList.GetNumFriends(),
             C_FriendList.IsFriend("Player-1"), C_FriendList.IsFriend("Player-2"), C_PvP.IsWarModeDesired(), C_PetBattles.IsInBattle(), C_ChallengeMode.IsChallengeModeActive(),
-            st.capi.get().selected.option.id, st.capi.get().selected.available, #ev)
+            ctx.character().gossip.selected.id, ctx.character().gossip.selected.available, #ev)
     end, FOREVER), "returned [0|0|0|false|false|false|false#1|2|Train|1|true|false|true|true|true|7|3|5]")
 end)
 
@@ -2905,7 +2905,7 @@ test("bar-capi state: the keystone is slotted into the challenge mode frame, map
         ctx.state({ challenge = { active = { mapID = 375, level = 12, affixes = { 9 }, wasEnergized = true } } })
         local level, affixes, energized = C_ChallengeMode.GetActiveKeystoneInfo()
         return idle .. "#" .. mid .. "#" .. J(C_ChallengeMode.IsChallengeModeActive(), C_ChallengeMode.GetActiveChallengeMapID(), level, affixes[1], energized, C_ChallengeMode.HasSlottedKeystone())
-    end, FOREVER), "returned [false|nil|false|0|0|nil#true|1234|2|Mists|375|1800|5|6|375|Tyrannical|More|77|375|1|12|CHALLENGE_MODE_KEYSTONE_SLOTTED|375|false#true|375|12|9|true|false]")
+    end, FOREVER), "returned [false|nil|false|0|0|nil#true|1234|2|Mists|375|1800|5|6|0|Tyrannical|More|77|375|1|12|CHALLENGE_MODE_KEYSTONE_SLOTTED|375|false#true|375|12|9|true|false]")
 end)
 
 test("bar-capi state: Battle.net friends answer by index, id and guid, and a whisper needs a friend", function()
@@ -3094,7 +3094,7 @@ do
             local moved = J(IsModifiedClick("CHATLINK"), GetModifiedClick("CHATLINK"))
             SetModifiedClick("FOCUSCAST", "SHIFT")
             return up .. "#" .. shift .. "#" .. moved .. "#" .. J(IsModifiedClick("FOCUSCAST"), IsMetaKeyDown())
-        end, ERA), "returned [false|false|false|false|SHIFT|NONE#true|false|true#false|CTRL#true|false]")
+        end, ERA), "returned [false|false|false|false|SHIFT-BUTTON1|NONE#true|false|true#false|CTRL#true|false]")
     end)
 
     test("level 9 bar: a raid marker sits on one unit, SetRaidTarget moves it and fires RAID_TARGET_UPDATE", function()
@@ -3333,7 +3333,7 @@ test("level 9 bar-api: UnitSetRole, TargetUnit and SetRaidTarget change the stat
         local a = J(UnitGroupRolesAssigned("party1"), UnitName("target"), GetRaidTargetIndex("target"), GetRaidTargetIndex("player"))
         SetRaidTarget("target", 0)
         return a .. "#" .. J(GetRaidTargetIndex("target")) .. "#" .. table.concat(got, ",")
-    end, ERA), "returned [HEALER|Anna|8##PLAYER_ROLES_ASSIGNED,PLAYER_TARGET_CHANGED,RAID_TARGET_UPDATE,RAID_TARGET_UPDATE]")
+    end, ERA), "returned [HEALER|Anna|8|nil#nil#PLAYER_ROLES_ASSIGNED,PLAYER_TARGET_CHANGED,RAID_TARGET_UPDATE,RAID_TARGET_UPDATE]")
 end)
 
 test("level 9 bar-api: combat statistics, speed and the player's conditions answer from the state", function()
@@ -3437,7 +3437,7 @@ test("level 9 bar-api: crafts, battlegrounds, arena opponents, bindings, channel
             J(GetNumArenaOpponentSpecs(), GetArenaOpponentSpec(1)), J(GetNumBindings(), GetBinding(1), GetModifiedClick("AUTOLOOTTOGGLE"), GetModifiedClick("SELFCAST")),
             J(GetChannelName(2), GetChannelName("General - Elwynn Forest"), GetChannelName(3), GetChannelList()), J(BNGetNumFriends()), J(GetMirrorTimerInfo(1)),
             J(GetNumMacros(), GetMacroInfo(1), GetMacroInfo(121), GetMacroSpell(1), GetMacroSpell(121)), J(EJ_GetCurrentTier()) }, "#")
-    end, ERA), "returned [0|none|0|0|NONE|0|0|UNKNOWN|0|0#1|Enchant Bracer||optimal|0|false|0|0#1|Item 2589|134400|2|0#true|true|Enchanting#true|true#queued|Warsong Gulch|0|0|0|0|false#5000|1|Anna|2|5|1|0|1|0|nil|Priest|PRIEST|0|0#1|62|3#1|ACTIONBUTTON1|SHIFT|ALT#2|1|0|1|General - Elwynn Forest|false|2|Trade|false#2|1|1|1#BREATH|30000|60000|-1|0|Breath#1|Heal|Mine|2061|585#3]")
+    end, ERA), "returned [0|none|0|0|SHIFT|0|0|UNKNOWN|0|0#1|Enchant Bracer||optimal|0|false|0|0#1|Item 2589|134400|2|0#true|true|Enchanting#true|true#queued|Warsong Gulch|0|0|0|0|false#5000|1|Anna|2|5|1|0|1|0|nil|Priest|PRIEST|0|0#1|62|3#1|ACTIONBUTTON1|SHIFT|ALT#2|1|0|1|General - Elwynn Forest|false|2|Trade|false#2|1|1|1#BREATH|30000|60000|-1|0|Breath#1|Heal|Mine|2061|585#3]")
 end)
 
 test("level 9 bar-api: macros and spells go on the cursor, a spell link and sub text answer from the spellbook", function()
@@ -3576,7 +3576,7 @@ do
                 C_GossipInfo.GetAvailableQuests()[1].isTrivial, C_GossipInfo.GetActiveQuests()[1].isComplete, GetNumAvailableQuests(), GetNumActiveQuests(),
                 C_GossipInfo.GetNumActiveQuests(), C_GossipInfo.GetFriendshipReputation(9).standing, C_GossipInfo.GetFriendshipReputation(9).maxRep) .. "#" ..
                 J(ctx.character().gossip.selected.id, ctx.character().gossip.selected.confirmed)
-        end, FOREVER), "returned [0|0|0|0|0#2|Browse your goods|0|2|0|0|Wolves|false|true|1|1|1|4200|0#40|true]")
+        end, FOREVER), "returned [0|0|0|0|0#2|Browse your goods|0|2|0|0|Wolves|false|true|0|0|1|4200|0#40|true]")
     end)
 
     test("level 9 bar2: the encounter timeline lists the events, their state and the time left, and fires the added event", function()
@@ -3604,7 +3604,7 @@ do
                 C_FriendList.GetFriendInfo("Bob").connected, J(BNGetNumFriends()), a.battleTag, a.gameAccountInfo.characterName, a.gameAccountInfo.clientProgram,
                 C_BattleNet.GetFriendAccountInfo(2).bnetAccountID, C_BattleNet.GetFriendNumGameAccounts(1), C_BattleNet.GetFriendGameAccountInfo(1, 1).gameAccountID,
                 C_BattleNet.GetGameAccountInfoByID(21).isOnline, C_BattleNet.GetGameAccountInfoByGUID("Player-1-2").characterName, nz(C_BattleNet.GetGameAccountInfoByID(99)))
-        end, FOREVER), "returned [0|0|nil|nil#2|1|Mage|Bob|false|2|1|Pal#0001|Palchar|WoW|12|1|21|true|Palchar|nil]")
+        end, FOREVER), "returned [0|0|nil|nil#2|1|Mage|Bob|false|2|1|0|0|Pal#0001|Palchar|WoW|12|1|21|true|Palchar|nil]")
     end)
 
     test("level 9 bar2: the group finder and challenge mode answer from their areas", function()

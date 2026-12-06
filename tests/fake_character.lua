@@ -1011,9 +1011,6 @@ return function(env)
         if s ~= nil then return s end
         if before then return before() end
     end)
-    -- Shapeshift forms (wiki: API GetShapeshiftForm, GetNumShapeshiftForms): the player's form (0 for none) and form count.
-    def("GetShapeshiftForm", function(before) if S.player.form ~= nil then return S.player.form end; if before then return before() end end)
-    def("GetNumShapeshiftForms", function(before) if S.player.forms ~= nil then return S.player.forms end; if before then return before() end end)
     -- Attributes and defense (wiki: API UnitStat, UnitDefense): the stats area's attributes ([statID] = value) and defense.
     def("UnitStat", function(before, u, id)
         local a = S.stats and S.stats.attributes
@@ -1066,16 +1063,22 @@ return function(env)
         return t
     end
 
-    -- Raid target markers (wiki: API GetRaidTargetIndex, SetRaidTarget): a unit token to a symbol 1 to 8; a symbol sits on one unit.
-    d.GetRaidTargetIndex = function(u)
-        for token, index in pairs(S.markers or {}) do if same(token, u) then return index end end
-        return nil
+    -- Raid target markers (wiki: API GetRaidTargetIndex, SetRaidTarget): ONE store, the markers area, a unit token to a symbol 1 to 8.
+    -- A symbol sits on one unit and a unit carries one symbol; two tokens for the same unit (target and focus on one GUID) share it.
+    local function sameUnit(token, u)
+        if same(token, u) then return true end
+        local a, b = unitRec(token), unitRec(u)
+        return a ~= nil and b ~= nil and a.guid ~= nil and a.guid == b.guid
     end
+    def("GetRaidTargetIndex", function(_, u)
+        for token, index in pairs(S.markers or {}) do if sameUnit(token, u) then return index end end
+        return nil
+    end, true)
     d.SetRaidTarget = function(u, index)
         if not unitRec(u) then return end
         index = tonumber(index) or 0
         S.markers = S.markers or {}
-        for token, i in pairs(S.markers) do if same(token, u) or i == index then S.markers[token] = nil end end
+        for token, i in pairs(S.markers) do if sameUnit(token, u) or i == index then S.markers[token] = nil end end
         if index > 0 then S.markers[lower(u)] = index end
         if st.fireEvent then st.fireEvent("RAID_TARGET_UPDATE") end
     end
@@ -1083,8 +1086,8 @@ return function(env)
     -- Mouse, keyboard focus and modified clicks (wiki: API IsMouseButtonDown, GetMouseFoci, GetCurrentKeyBoardFocus, IsModifiedClick,
     -- GetModifiedClick, SetModifiedClick, IsMetaKeyDown). input.buttons lists the buttons held; the mouse focus is the topmost frame
     -- under the cursor (input.pointer, in pixels) from the widget model; the keyboard focus is the edit box that holds it. A modified
-    -- click action names a modifier key (ALT, CTRL, SHIFT or NONE) and is down when that key is (st.mods, ctx.modifier). The default
-    -- assignments are unmeasured, chosen from the wiki's list of actions.
+    -- click action names modifier keys (ALT, CTRL, SHIFT, NONE, with an optional -BUTTONn) and is down when those keys are (st.mods,
+    -- ctx.modifier). The default assignments are Blizzard's Bindings XML (below).
     local BUTTONS = { "LeftButton", "RightButton", "MiddleButton", "Button4", "Button5" }
     local function buttonName(b) if type(b) == "number" then return BUTTONS[b] end; return b end
     def("IsMouseButtonDown", function(before, b)
@@ -1116,12 +1119,23 @@ return function(env)
         if w9 and w9.keyboardFocus then return w9.keyboardFocus() end
         if before then return before() end
     end)
-    local MODIFIED = { AUTOLOOTTOGGLE = "SHIFT", CHATLINK = "SHIFT", COMPAREITEMS = "SHIFT", DRESSUP = "CTRL", FOCUSCAST = "NONE",
-        OPENALLBAGS = "SHIFT", PICKUPACTION = "SHIFT", QUESTWATCHTOGGLE = "SHIFT", SELFCAST = "ALT", SHOWITEMFLYOUT = "SHIFT",
-        SOCKETITEM = "CTRL", SPLITSTACK = "SHIFT", STICKYCAMERA = "CTRL", TOKENWATCHTOGGLE = "SHIFT", MOUSEOVERCAST = "NONE" }
-    d.GetModifiedClick = function(action) return MODIFIED[type(action) == "string" and action:upper() or ""] or "NONE" end
+    -- ONE modified click store: the bindings area's modifiedClick (a test's value and what SetModifiedClick sets) over the defaults of
+    -- Blizzard_FrameXML Bindings_Vanilla.xml (Classic Era) and Bindings_Standard.xml (the other client), <ModifiedClick action= default=>.
+    local MODIFIED = { SELFCAST = "ALT", FOCUSCAST = "NONE", AUTOLOOTTOGGLE = "SHIFT", MAILAUTOLOOTTOGGLE = "SHIFT", STICKYCAMERA = "CTRL",
+        CHATLINK = "SHIFT-BUTTON1", DRESSUP = "CTRL-BUTTON1", EXPANDITEM = "SHIFT-BUTTON2", SPLITSTACK = "SHIFT", PICKUPACTION = "SHIFT",
+        PICKUPITEM = "SHIFT", COMPAREITEMS = "SHIFT", OPENALLBAGS = "SHIFT", QUESTWATCHTOGGLE = "SHIFT", TOKENWATCHTOGGLE = "SHIFT",
+        SHOWITEMFLYOUT = "ALT", SHOWMULTICASTFLYOUT = "ALT" }
+    if client ~= "era" then MODIFIED.EXPANDTOOLTIP, MODIFIED.MOUSEOVERCAST, MODIFIED.RECIPEWATCHTOGGLE = "SHIFT", "NONE", "SHIFT" end
+    d.GetModifiedClick = function(action)
+        local key = type(action) == "string" and action:upper() or ""
+        local set = S.bindings and S.bindings.modifiedClick
+        return set and set[key] or MODIFIED[key] or "NONE"
+    end
     d.SetModifiedClick = function(action, key)
-        if type(action) == "string" and type(key) == "string" then MODIFIED[action:upper()] = key:upper() end
+        if type(action) ~= "string" or type(key) ~= "string" then return end
+        S.bindings = S.bindings or { list = {} }
+        S.bindings.modifiedClick = S.bindings.modifiedClick or {}
+        S.bindings.modifiedClick[action:upper()] = key:upper()
     end
     local function keyDown(name)
         local m = st.mods or {}
@@ -1133,7 +1147,7 @@ return function(env)
         if action == nil then return keyDown("SHIFT") or keyDown("CTRL") or keyDown("ALT") or keyDown("META") end
         local key = d.GetModifiedClick(action)
         if key == "NONE" then return false end
-        for part in key:gmatch("[^-]+") do if not keyDown(part) then return false end end
+        for part in key:gmatch("[^-]+") do if not part:match("^BUTTON") and not keyDown(part) then return false end end -- SHIFT-BUTTON1: the click is the button
         return true
     end
     d.IsMetaKeyDown = function() return keyDown("META") end
@@ -1220,18 +1234,6 @@ return function(env)
         local r = unitRec(u)
         if r and S.target ~= r then S.target = r; fire("PLAYER_TARGET_CHANGED") end
     end
-    d.SetRaidTarget = function(u, index)
-        local r = unitRec(u)
-        if not r then return end
-        S.raidTargets = S.raidTargets or {}
-        S.raidTargets[r.guid] = (tonumber(index) or 0) > 0 and index or nil
-        fire("RAID_TARGET_UPDATE")
-    end
-    def("GetRaidTargetIndex", function(before, u)
-        local r = unitRec(u)
-        if r and S.raidTargets and S.raidTargets[r.guid] then return S.raidTargets[r.guid] end
-        if before then return before(u) end
-    end, true)
     -- The unit with a GUID, from the units the state holds (the player, target, focus, mouseover, pet, party and raid)
     local function byGuid(g)
         if type(g) ~= "string" then return nil end
@@ -1254,13 +1256,25 @@ return function(env)
     end
     d.UnitNameFromGUID = function(g) local r = byGuid(g); if r then return r.name, r.realm or "" end end
 
-    -- ===== casting and channeling (the casting area) =====
-    -- wiki: API UnitCastingInfo: name, text, texture, startTimeMs, endTimeMs, isTradeSkill, castID, notInterruptible, spellID, isEmpowered,
-    -- numEmpowerStages; API UnitChannelInfo: name, text, texture, startTimeMs, endTimeMs, isTradeSkill, notInterruptible, spellID, isEmpowered,
-    -- numEmpowerStages. Nothing when the unit does not cast. The times are game time in milliseconds (GetTime() * 1000).
-    local function castOf(u, channel)
+    -- ===== casts and channels: ONE cast model =====
+    -- The casting area ([unit] = { name, spellID, duration, elapsed, channel, notInterruptible, empower = { stages, hold }, targetName,
+    -- targetClass }) holds each unit's cast. A unit's own cast field (ctx.character({ target = { cast = {...} } }) or the player area's
+    -- cast) is an alias of it; the casting area wins when both name a unit. Stages and hold (seconds) come from empower or from the cast
+    -- (stages, hold). A cast runs from its start time for its duration on the virtual clock; after that the unit casts nothing.
+    -- wiki: API UnitCastingInfo: name, text, texture, startTimeMs, endTimeMs, isTradeSkill, castID, notInterruptible, spellID (Mainline
+    -- adds castBarID, delayTimeMs); API UnitChannelInfo: name, text, texture, startTimeMs, endTimeMs, isTradeSkill, notInterruptible,
+    -- spellID, isEmpowered, numEmpowerStages, castBarID. The times are game time in milliseconds (GetTime() * 1000).
+    local function castStages(c) return c.stages or (c.empower and c.empower.stages) end
+    local function castHold(c) return c.hold or (c.empower and c.empower.hold) or 0 end
+    local function castingNow(u)
         local k = lower(u)
         local c = k and S.casting and S.casting[k]
+        if not c then local r = k and unitRec(u); c = r and r.cast end
+        if not c or now() >= c.startTime + c.duration then return nil end
+        return c
+    end
+    local function castOf(u, channel)
+        local c = castingNow(u)
         if c and (c.channel and true or false) == channel then return c end
     end
     local function castTimes(c) return math.floor(c.startTime * 1000 + 0.5), math.floor((c.startTime + c.duration) * 1000 + 0.5) end
@@ -1268,26 +1282,26 @@ return function(env)
         local c = castOf(u, false)
         if not c then return nil end
         local a, b = castTimes(c)
-        return c.name, c.text or c.name, c.texture, a, b, c.tradeskill and true or false, c.castID, c.notInterruptible and true or false, c.spellID,
-            c.empower ~= nil, c.empower and #c.empower.stages or 0
+        return c.name, c.text or c.name, c.texture or QM, a, b, (c.tradeskill or c.tradeSkill) and true or false,
+            c.castID or ("Cast-3-0-0-0-%d-0000000000"):format(c.spellID or 0), c.notInterruptible and true or false, c.spellID or 0, c.castBarID, c.delay or 0
     end
     d.UnitChannelInfo = function(u)
         local c = castOf(u, true)
         if not c then return nil end
         local a, b = castTimes(c)
-        return c.name, c.text or c.name, c.texture, a, b, c.tradeskill and true or false, c.notInterruptible and true or false, c.spellID,
-            c.empower ~= nil, c.empower and #c.empower.stages or 0
+        local n = castStages(c) and #castStages(c) or 0
+        return c.name, c.text or c.name, c.texture or QM, a, b, (c.tradeskill or c.tradeSkill) and true or false, c.notInterruptible and true or false,
+            c.spellID or 0, n > 0, n, c.castBarID
     end
-    local function castingNow(u) local k = lower(u); return k and S.casting and S.casting[k] end
     -- wiki: API GetUnitEmpowerStageDuration (stage 0 based, milliseconds) and GetUnitEmpowerHoldAtMaxTime (milliseconds)
     d.GetUnitEmpowerStageDuration = function(u, stage)
         local c = castingNow(u)
-        local sec = c and c.empower and c.empower.stages[(tonumber(stage) or 0) + 1]
+        local sec = c and castStages(c) and castStages(c)[(tonumber(stage) or 0) + 1]
         return sec and math.floor(sec * 1000 + 0.5) or 0
     end
     d.GetUnitEmpowerHoldAtMaxTime = function(u)
         local c = castingNow(u)
-        return c and c.empower and math.floor((c.empower.hold or 0) * 1000 + 0.5) or 0
+        return c and castStages(c) and math.floor(castHold(c) * 1000 + 0.5) or 0
     end
     d.UnitSpellTargetName = function(u) local c = castingNow(u); return c and c.targetName end
     d.UnitSpellTargetClass = function(u) local c = castingNow(u); return c and c.targetClass end
@@ -1392,7 +1406,6 @@ return function(env)
     end
     d.GetComboPoints = function() return S.player.comboPoints or 0 end
     d.PlayerHasToy = function(id) return S.player.toys ~= nil and S.player.toys[id] and true or false end
-    d.GetActiveTitle = function() return S.player.title or 0 end
     d.GetBindLocation = function() return S.player.bindLocation or "" end
     d.GetTrackingTexture = function() return S.player.trackingTexture end
     d.GetNetStats = function() local n = S.player.net or {}; return n.bandwidthIn or 0, n.bandwidthOut or 0, n.latencyHome or 0, n.latencyWorld or 0 end
@@ -1432,9 +1445,14 @@ return function(env)
 
     -- ===== shapeshift forms, runes, totems (the player's forms, runes, totems lists) =====
     -- forms = { { name =, icon =, spellID =, formID =, active = true, castable = true } }; wiki: API GetShapeshiftFormInfo (Classic: icon, name, active, castable, spellID)
-    local function forms() return S.player.forms or {} end
-    d.GetNumShapeshiftForms = function() return #forms() end
-    d.GetShapeshiftForm = function() for i, f in ipairs(forms()) do if f.active then return i end end; return 0 end
+    -- ONE set of form fields: forms is the list, or a number (the count only); form (the index, 0 for none) wins over a list's active flag.
+    local function forms() local f = S.player.forms; return type(f) == "table" and f or {} end
+    d.GetNumShapeshiftForms = function() local f = S.player.forms; if type(f) == "number" then return f end; return #forms() end
+    d.GetShapeshiftForm = function()
+        if S.player.form ~= nil then return S.player.form end
+        for i, f in ipairs(forms()) do if f.active then return i end end
+        return 0
+    end
     d.GetShapeshiftFormInfo = function(i)
         local f = forms()[tonumber(i) or 0]
         if f then return f.icon or QM, f.name, f.active and true or false, f.castable ~= false, f.spellID end
@@ -1548,8 +1566,7 @@ return function(env)
     d.GetItemIcon = function(id) local n = tonumber(id); if n then return itemOf(n).texture end end
 
     -- ===== talent groups (wiki: API GetNumTalentGroups, GetActiveTalentGroup; one group unless the state says more) =====
-    for _, path in ipairs({ "GetNumTalentGroups", "GetNumSpecGroups", "C_SpecializationInfo.GetNumSpecGroups" }) do d[path] = function() return S.talents and S.talents.groups or 1 end end
-    for _, path in ipairs({ "GetActiveTalentGroup", "GetActiveSpecGroup", "C_SpecializationInfo.GetActiveSpecGroup" }) do d[path] = function() return S.talents and S.talents.activeGroup or 1 end end
+    -- The talent groups (talents.groups, talents.activeGroup) are the spec groups of st.capi (tests/fake_capi.lua), one store: api.set passes them on.
     d.GetPrimaryTalentTree = function()
         local t, best, bestN = trees(), nil, 0
         for i, x in ipairs(t or {}) do local n = spent(x); if n > bestN then best, bestN = i, n end end
@@ -1718,12 +1735,6 @@ return function(env)
     local function binds() return S.bindings and S.bindings.list or {} end
     d.GetNumBindings = function() return #binds() end
     d.GetBinding = function(i) local b = binds()[tonumber(i) or 0]; if b then return b.command, b.category or "", b.key1, b.key2 end end
-    d.GetModifiedClick = function(action) return S.bindings and S.bindings.modifiedClick and S.bindings.modifiedClick[action] or "NONE" end
-    d.SetModifiedClick = function(action, key)
-        S.bindings = S.bindings or { list = {} }
-        S.bindings.modifiedClick = S.bindings.modifiedClick or {}
-        S.bindings.modifiedClick[action] = key
-    end
     -- channels = { { name =, instanceID = } }; the channel number is the index
     d.GetChannelName = function(which)
         for i, c in ipairs(S.channels or {}) do
@@ -1736,24 +1747,6 @@ return function(env)
         for i, c in ipairs(S.channels or {}) do out[#out + 1] = i; out[#out + 1] = c.name; out[#out + 1] = c.disabled and true or false end
         return unpack(out)
     end
-    -- bnet = { friends = { { online = true, favorite = true } } }; wiki: API BNGetNumFriends: numBNetTotal, numBNetOnline, numBNetFavorite, numBNetFavoriteOnline
-    d.BNGetNumFriends = function()
-        local total, online, fav, favOnline = 0, 0, 0, 0
-        for _, f in ipairs(S.bnet and S.bnet.friends or {}) do
-            total = total + 1
-            if f.online then online = online + 1 end
-            if f.favorite then fav = fav + 1; if f.online then favOnline = favOnline + 1 end end
-        end
-        return total, online, fav, favOnline
-    end
-    -- mirror = { { timer = "BREATH", value =, max =, scale = -1, paused = 0, label = "Breath" } }; "UNKNOWN" is the answer for no timer
-    -- (Blizzard_UIParent MirrorTimer: "if ( timer == "UNKNOWN" )")
-    d.GetMirrorTimerInfo = function(i)
-        local m = S.mirror and S.mirror[tonumber(i) or 0]
-        if m then return m.timer, m.value or 0, m.max or 0, m.scale or -1, m.paused or 0, m.label or m.timer end
-        return "UNKNOWN", 0, 0, 0, 0, ""
-    end
-
     -- ===== the Encounter Journal selection (wiki: API EJ_SelectTier, EJ_SelectInstance, EJ_SelectEncounter, EJ_SetDifficulty, EJ_GetCurrentTier) =====
     local function ej() S.ej = S.ej or {}; return S.ej end
     d.EJ_SelectTier = function(t) ej().tier = t; end
@@ -1878,29 +1871,9 @@ return function(env)
         if start and total and total > 0 then o:SetTimeFromStart(start, total, mod or 1) end
         return o
     end
-    -- A cast (wiki: API UnitCastingInfo, UnitChannelInfo, UnitCastingDuration, UnitChannelDuration, UnitEmpoweredChannelDuration,
-    -- UnitEmpoweredStagePercentages): a unit's cast = { name, spellID, duration, elapsed, channel, stages, hold, notInterruptible }. The
-    -- cast runs from its start time for its duration on the virtual clock; after that the unit casts nothing.
-    local function castOf(u, channel)
-        local r = unitRec(u)
-        local c = r and r.cast
-        if not c or (c.channel and true or false) ~= channel or now() >= c.startTime + c.duration then return nil end
-        return c
-    end
-    local function castTotal(c, withHold) return c.duration + (withHold and c.hold or 0) end
-    def("UnitCastingInfo", function(_, u)
-        local c = castOf(u, false)
-        if not c then return nil end
-        return c.name, c.text or c.name, c.texture or QM, c.startTime * 1000, (c.startTime + c.duration) * 1000, c.tradeSkill and true or false,
-            c.castID or ("Cast-3-0-0-0-" .. (c.spellID or 0)), c.notInterruptible and true or false, c.spellID or 0, c.castBarID, c.delay or 0
-    end)
-    def("UnitChannelInfo", function(_, u)
-        local c = castOf(u, true)
-        if not c then return nil end
-        local n = c.stages and #c.stages or 0
-        return c.name, c.text or c.name, c.texture or QM, c.startTime * 1000, (c.startTime + c.duration) * 1000, c.tradeSkill and true or false,
-            c.notInterruptible and true or false, c.spellID or 0, n > 0, n, c.castBarID
-    end)
+    -- The duration objects of the one cast model above (wiki: API UnitCastingDuration, UnitChannelDuration, UnitEmpoweredChannelDuration,
+    -- UnitEmpoweredStagePercentages, UnitEmpoweredStageDurations); the hold counts only when the caller asks for it.
+    local function castTotal(c, withHold) return c.duration + (withHold and castHold(c) or 0) end
     def("UnitCastingDuration", function(_, u) local c = castOf(u, false); return newDuration(c and c.startTime, c and c.duration) end)
     def("UnitChannelDuration", function(_, u) local c = castOf(u, true); return newDuration(c and c.startTime, c and c.duration) end)
     def("UnitEmpoweredChannelDuration", function(_, u, hold)
@@ -1910,10 +1883,10 @@ return function(env)
     local function stages(u, hold)
         local c = castOf(u, true)
         local out = {}
-        if c and c.stages then
+        if c and castStages(c) then
             local total = castTotal(c, hold)
             local sum = 0
-            for _, s in ipairs(c.stages) do sum = sum + s; out[#out + 1] = { duration = s, percent = sum / total } end
+            for _, s in ipairs(castStages(c)) do sum = sum + s; out[#out + 1] = { duration = s, percent = sum / total } end
         end
         return out
     end
@@ -1968,26 +1941,78 @@ return function(env)
     def("C_GossipInfo.GetActiveQuests", function() return numbered(gossip().activeQuests, function() return QUEST end) end)
     def("C_GossipInfo.GetNumAvailableQuests", function() return #list(gossip().availableQuests) end)
     def("C_GossipInfo.GetNumActiveQuests", function() return #list(gossip().activeQuests) end)
-    def("GetNumAvailableQuests", function() return #list(gossip().availableQuests) end)
-    def("GetNumActiveQuests", function() return #list(gossip().activeQuests) end)
     def("C_GossipInfo.GetFriendshipReputation", function()
         return fill(gossip().friendship or {}, { friendshipFactionID = 0, standing = 0, maxRep = 0, text = "", texture = 0, reaction = "",
             reactionThreshold = 0, reversedColor = false })
     end)
+    -- What the player picked is kept in gossip.selected: { id, text, confirmed } for an option, available and active for a quest.
+    local function selected() S.gossip = S.gossip or {}; S.gossip.selected = S.gossip.selected or {}; return S.gossip.selected end
     def("C_GossipInfo.SelectOption", function(_, id, text, confirmed)
-        S.gossip = S.gossip or {}
-        S.gossip.selected = { id = id, text = text, confirmed = confirmed and true or false }
+        local sel = selected()
+        sel.id, sel.text, sel.confirmed = id, text, confirmed and true or false
     end)
+    def("C_GossipInfo.SelectAvailableQuest", function(_, id) selected().available = id end)
+    def("C_GossipInfo.SelectActiveQuest", function(_, id) selected().active = id end)
 
-    -- The encounter timeline (wiki: API C_EncounterTimeline.GetEventList, GetEventInfo, GetEventState, GetEventTimeRemaining, GetViewType):
-    -- encounters = { events = { { id, spellID, spellName, iconFileID, duration, elapsed, state } }, viewType }.
-    local function timeline(id)
-        for _, e in ipairs(list((S.encounters or {}).events)) do if e.id == id then return e end end
+    -- The encounter timeline: ONE list of events (the encounters area) that a test fills (ctx.character({ encounters = ... })) and the
+    -- script calls add to (AddScriptEvent, AddEditModeEvents). An event { id, spellID, spellName, iconFileID, duration, elapsed, state,
+    -- source } runs from its start time on the virtual clock. Its state is Enum.EncounterTimelineEventState (0 active, 1 paused, 2 finished,
+    -- 3 canceled): an active event whose time has run out is finished, and the clock of a paused or finished event stands still. Its
+    -- source is Enum.EncounterTimelineEventSource (0 encounter, the default for a test's event; 1 script; 2 edit mode).
+    -- wiki: API C_EncounterTimeline.GetEventList, GetEventInfo, GetEventState, GetEventTimeElapsed, GetEventTimeRemaining, GetViewType,
+    -- AddScriptEvent, AddEditModeEvents, CancelScriptEvent, CancelAllScriptEvents, CancelEditModeEvents, FinishScriptEvent, HasAnyEvents,
+    -- HasActiveEvents; EncounterTimelineEventInfo.
+    local ACTIVE, PAUSED, FINISHED, SCRIPT, EDITMODE = 0, 1, 2, 1, 2
+    local function events() return list((S.encounters or {}).events) end
+    local function timeline(id) for _, e in ipairs(events()) do if e.id == id then return e end end end
+    local function eventState(e)
+        local s = e.state or ACTIVE
+        if s == ACTIVE and now() - e.startTime >= e.duration then return FINISHED end
+        return s
     end
-    def("C_EncounterTimeline.GetEventList", function()
-        local out = {}
-        for _, e in ipairs(list((S.encounters or {}).events)) do out[#out + 1] = e.id end
-        return out
+    local function elapsedOf(e)
+        if (e.state or ACTIVE) ~= ACTIVE then return e.elapsed or 0 end
+        return math.min(now() - e.startTime, e.duration)
+    end
+    local function addEvent(info, source)
+        S.encounters = type(S.encounters) == "table" and S.encounters or {}
+        S.encounters.events = S.encounters.events or {}
+        local id = 1
+        for _, e in ipairs(S.encounters.events) do if e.id >= id then id = e.id + 1 end end
+        local e = copy(info)
+        e.id, e.source, e.startTime, e.elapsed = id, source, now(), 0
+        e.state, e.paused = info.paused and PAUSED or ACTIVE, nil
+        S.encounters.events[#S.encounters.events + 1] = e
+        return id
+    end
+    local function removeWhere(pred)
+        local keep = {}
+        for _, e in ipairs(events()) do if not pred(e) then keep[#keep + 1] = e end end
+        if S.encounters then S.encounters.events = keep end
+    end
+    def("C_EncounterTimeline.AddScriptEvent", function(_, info)
+        if type(info) ~= "table" or type(info.spellID) ~= "number" or type(info.iconFileID) ~= "number" or type(info.duration) ~= "number" then
+            error("Usage: C_EncounterTimeline.AddScriptEvent(eventInfo): eventInfo needs spellID, iconFileID and duration", 2)
+        end
+        return addEvent(info, SCRIPT)
+    end)
+    -- The events Edit Mode shows: three, of 10, 20 and 30 seconds; the answer is the longest. Unmeasured, chosen.
+    def("C_EncounterTimeline.AddEditModeEvents", function()
+        for i = 1, 3 do addEvent({ spellID = 0, iconFileID = 134400, duration = 10 * i }, EDITMODE) end
+        return 30
+    end)
+    def("C_EncounterTimeline.CancelAllScriptEvents", function() removeWhere(function(e) return e.source == SCRIPT end) end)
+    def("C_EncounterTimeline.CancelEditModeEvents", function() removeWhere(function(e) return e.source == EDITMODE end) end)
+    def("C_EncounterTimeline.CancelScriptEvent", function(_, id) removeWhere(function(e) return e.id == id and e.source == SCRIPT end) end)
+    def("C_EncounterTimeline.FinishScriptEvent", function(_, id)
+        local e = timeline(id)
+        if e and e.source == SCRIPT then e.elapsed = elapsedOf(e); e.state = FINISHED end
+    end)
+    def("C_EncounterTimeline.GetEventList", function() local out = {}; for _, e in ipairs(events()) do out[#out + 1] = e.id end; return out end)
+    def("C_EncounterTimeline.HasAnyEvents", function() return #events() > 0 end)
+    def("C_EncounterTimeline.HasActiveEvents", function()
+        for _, e in ipairs(events()) do if eventState(e) == ACTIVE then return true end end
+        return false
     end)
     def("C_EncounterTimeline.GetEventInfo", function(_, id)
         local e = timeline(id)
@@ -1997,13 +2022,9 @@ return function(env)
         out.state, out.elapsed, out.startTime = nil, nil, nil
         return out
     end)
-    def("C_EncounterTimeline.GetEventState", function(_, id) local e = timeline(id); if e then return e.state or 0 end end)
-    def("C_EncounterTimeline.GetEventTimeRemaining", function(_, id)
-        local e = timeline(id)
-        if not e then return nil end
-        if (e.state or 0) ~= 0 then return e.duration - (e.elapsed or 0) end -- paused or finished: the clock stands still
-        return math.max(0, e.duration - (now() - e.startTime))
-    end)
+    def("C_EncounterTimeline.GetEventState", function(_, id) local e = timeline(id); if e then return eventState(e) end end)
+    def("C_EncounterTimeline.GetEventTimeElapsed", function(_, id) local e = timeline(id); if e then return elapsedOf(e) end end)
+    def("C_EncounterTimeline.GetEventTimeRemaining", function(_, id) local e = timeline(id); if e then return math.max(0, e.duration - elapsedOf(e)) end end)
     def("C_EncounterTimeline.GetViewType", function() return (S.encounters or {}).viewType or 0 end)
 
     -- Friends and Battle.net (wiki: API C_FriendList.GetFriendInfo, C_BattleNet.GetAccountInfoByID, GetFriendAccountInfo,
@@ -2030,8 +2051,23 @@ return function(env)
     def("C_FriendList.GetFriendInfoByIndex", function(_, i) local f = friends()[i]; if f then return fill(f, FRIEND) end end)
     def("C_FriendList.GetNumFriends", function() return #friends() end)
     def("C_FriendList.GetNumOnlineFriends", function() local n = 0; for _, f in ipairs(friends()) do if f.connected then n = n + 1 end end; return n end)
-    local function bnOnline(a) for _, g in ipairs(a.games or {}) do if g.isOnline then return true end end; return false end
-    def("BNGetNumFriends", function() local on = 0; for _, a in ipairs(bnet()) do if bnOnline(a) then on = on + 1 end end; return #bnet(), on end)
+    def("C_FriendList.IsFriend", function(_, guid) for _, f in ipairs(friends()) do if f.guid == guid then return true end end; return false end)
+    -- An account is online when it says so (online) or when one of its games is; a favorite is isFavorite (or favorite).
+    -- wiki: API BNGetNumFriends: numBNetTotal, numBNetOnline, numBNetFavorite, numBNetFavoriteOnline
+    local function bnOnline(a)
+        if a.online ~= nil then return a.online and true or false end
+        for _, g in ipairs(a.games or {}) do if g.isOnline then return true end end
+        return false
+    end
+    def("BNGetNumFriends", function()
+        local on, fav, favOn = 0, 0, 0
+        for _, a in ipairs(bnet()) do
+            local o, f = bnOnline(a), (a.isFavorite or a.favorite) and true or false
+            if o then on = on + 1 end
+            if f then fav = fav + 1; if o then favOn = favOn + 1 end end
+        end
+        return #bnet(), on, fav, favOn
+    end)
     def("C_BattleNet.GetFriendAccountInfo", function(_, i) local a = bnet()[i]; if a then return accountInfo(a) end end)
     def("C_BattleNet.GetAccountInfoByID", function(_, id)
         for _, a in ipairs(bnet()) do if a.bnetAccountID == id then return accountInfo(a) end end
@@ -2064,23 +2100,6 @@ return function(env)
         local ids = {}
         for _, r in ipairs(list((S.lfg or {}).results)) do ids[#ids + 1] = r.searchResultID end
         return #ids, ids
-    end)
-
-    -- Challenge mode (wiki: API C_ChallengeMode.GetActiveChallengeMapID, GetMapTable, GetMapUIInfo, IsChallengeModeActive;
-    -- C_PlayerInfo.GetPlayerMythicPlusRatingSummary): challenge = { active = mapID, maps = { { id, name, timeLimit, texture, backgroundTexture } },
-    -- rating = { currentSeasonScore, runs } }.
-    local function cmaps() return list((S.challenge or {}).maps) end
-    def("C_ChallengeMode.GetActiveChallengeMapID", function() return (S.challenge or {}).active end)
-    def("C_ChallengeMode.IsChallengeModeActive", function() return (S.challenge or {}).active ~= nil end)
-    def("C_ChallengeMode.GetMapTable", function() local out = {}; for _, m in ipairs(cmaps()) do out[#out + 1] = m.id end; return out end)
-    def("C_ChallengeMode.GetMapUIInfo", function(_, id)
-        for _, m in ipairs(cmaps()) do
-            if m.id == id then return m.name or "", m.id, m.timeLimit or 0, m.texture, m.backgroundTexture or 0, m.mapID or 0 end
-        end
-    end)
-    def("C_PlayerInfo.GetPlayerMythicPlusRatingSummary", function(_, u)
-        local r = lower(u) == "player" and (S.challenge or {}).rating
-        if r then return fill(r, { currentSeasonScore = 0, runs = {} }) end
     end)
 
     -- Secrets (wiki: Secret values; Blizzard_APIDocumentationGenerated SecretPredicate documentation). The classic clients have no
@@ -2143,18 +2162,19 @@ return function(env)
     end)
 
     -- Smaller state: mirror timers, equipment sets, spell costs, loss of control, loot method, summons, race, tooltip data, power bars.
-    local function mirrorAt(i) return list(S.mirrors)[i] end
+    -- Mirror timers: ONE list, the mirror area (mirrors is another name for it): { timer = "BREATH", value =, maxvalue = (or max), scale =,
+    -- paused =, label = }. "UNKNOWN" is the answer for no timer (Blizzard_UIParent MirrorTimer: if ( timer == "UNKNOWN" )).
+    -- wiki: API GetMirrorTimerInfo: timer, initial, maxvalue, scale, paused, label; GetMirrorTimerProgress
     def("GetMirrorTimerInfo", function(_, i)
-        local m = mirrorAt(i)
-        if m then return m.timer, m.initial or m.value, m.maxvalue, m.scale or -1, m.paused or 0, m.label or m.timer end
+        local m = list(S.mirror)[tonumber(i) or 0]
+        if m then return m.timer, m.initial or m.value or 0, m.maxvalue or m.max or 0, m.scale or -1, m.paused or 0, m.label or m.timer end
         return "UNKNOWN", 0, 0, 0, 0, ""
     end)
     def("GetMirrorTimerProgress", function(_, name)
-        for _, m in ipairs(list(S.mirrors)) do if m.timer == name then return m.value end end
+        for _, m in ipairs(list(S.mirror)) do if m.timer == name then return m.value end end
         return nil
     end)
     def("RegionalUniqueNamesEnabled", function() return S.player.regionalNames and true or false end)
-    def("C_EquipmentSet.GetEquipmentSetIDs", function() local out = {}; for id in pairs(list(S.equipmentSets)) do out[#out + 1] = id end; table.sort(out); return out end)
     local function costs(_, spell)
         local k = spellKey(spell)
         local out = {}
@@ -2393,13 +2413,35 @@ return function(env)
         return out
     end
     build.gossip = tableArea("gossip is { options = { { name, icon } }, availableQuests = { { title, questID } }, activeQuests = {}, friendship = {} }")
-    build.social = tableArea("social is { friends = { { name, level, connected } }, bnet = { { bnetAccountID, battleTag, games = { { gameAccountID, characterName, isOnline } } } } }")
+    -- A Battle.net friend is an account { bnetAccountID, accountName, battleTag, isFavorite, online, games = { { gameAccountID, characterName,
+    -- isOnline, playerGuid } } }; the ctx.state shape { account = {...}, gameAccounts = {...} } is read as the same account.
+    local function bnetAccounts(friends)
+        local out = {}
+        for i, f in ipairs(friends) do
+            need(type(f) == "table", "Battle.net friend " .. i .. " is { bnetAccountID =, battleTag =, games = { { gameAccountID =, characterName = } } }")
+            local a = copy(f.account or f)
+            if f.account then
+                a.games = copy(f.gameAccounts or f.games or {})
+                for k, v in pairs(f) do if k ~= "account" and k ~= "gameAccounts" and a[k] == nil then a[k] = copy(v) end end
+            end
+            out[i] = a
+        end
+        return out
+    end
+    function build.social(v)
+        need(type(v) == "table", "social is { friends = { { name, level, connected, guid } }, bnet = { { bnetAccountID, battleTag, games = { { gameAccountID, characterName, isOnline } } } } }")
+        local out = copy(v)
+        if out.bnet ~= nil then need(type(out.bnet) == "table", "social.bnet is a list of accounts"); out.bnet = bnetAccounts(out.bnet) end
+        return out
+    end
     build.lfg = tableArea("lfg is { activities = { [id] = { fullName, shortName } }, results = { { searchResultID, activityIDs, name } } }")
-    build.challenge = tableArea("challenge is { active = mapID, maps = { { id, name, timeLimit } }, rating = { currentSeasonScore } }")
     build.traits = tableArea("traits is { activeConfigID, configs, nodes, entries, definitions, trees, bySpec, lastSelected, currencies, pvpTalents, talents }")
-    build.secrets = tableArea("secrets is { all = true } or a flag per predicate: auras, cooldowns, identity, health, power, casts, stats, threat, totems")
-    build.mirrors = tableArea("mirrors is a list of { timer = \"BREATH\", value =, maxvalue =, scale =, paused =, label = }")
-    build.equipmentSets = tableArea("equipmentSets is { [setID] = { name =, icon = } }")
+    function build.secrets(v)
+        need(type(v) == "table", "secrets is { all = true } or a flag per predicate: auras, cooldowns, identity (or unitIdentity), health, power, casts, stats, threat, totems")
+        local out = copy(v)
+        if out.unitIdentity ~= nil then if out.identity == nil then out.identity = out.unitIdentity end; out.unitIdentity = nil end
+        return out
+    end
     build.chatBubbles = tableArea("chatBubbles is a list of frames")
     function build.encounters(v)
         need(type(v) == "table", "encounters is { events = { { id, spellID, spellName, duration, elapsed, state } }, viewType }")
@@ -2407,6 +2449,7 @@ return function(env)
         for i, e in ipairs(out.events or {}) do
             need(type(e) == "table" and type(e.id) == "number" and type(e.duration) == "number", "encounter event " .. i .. " is { id = n, duration = seconds }")
             e.startTime = e.startTime or (now() - (e.elapsed or 0))
+            e.elapsed = e.elapsed or 0
         end
         return out
     end
@@ -2483,8 +2526,7 @@ return function(env)
     function build.pvp(v) need(type(v) == "table", "pvp is { queues = { { status =, mapName = } }, scores = {}, arena = { { specID = } } }"); return copy(v) end
     function build.bindings(v) need(type(v) == "table", "bindings is { list = { { command =, category =, key1 = } }, modifiedClick = { AUTOLOOTTOGGLE = \"SHIFT\" } }"); return copy(v) end
     function build.channels(v) need(type(v) == "table", "channels is a list of { name = }"); return copy(v) end
-    function build.bnet(v) need(type(v) == "table", "bnet is { friends = { { online = true, favorite = true } } }"); return copy(v) end
-    function build.mirror(v) need(type(v) == "table", "mirror is a list of { timer = \"BREATH\", value =, max = }"); return copy(v) end
+    function build.mirror(v) need(type(v) == "table", "mirror is a list of { timer = \"BREATH\", value =, maxvalue =, scale =, paused =, label = }"); return copy(v) end
     function build.macros(v)
         need(type(v) == "table", "macros is a list of { name =, icon =, body =, character = true }")
         for i, m in ipairs(v) do need(type(m) == "table" and m.name, "macro " .. i .. " needs a name") end
@@ -2599,13 +2641,27 @@ return function(env)
     function fires.pvp() ev("UPDATE_BATTLEFIELD_STATUS", 1); ev("UPDATE_BATTLEFIELD_SCORE") end
     function fires.bindings() ev("UPDATE_BINDINGS") end
     function fires.channels() ev("CHANNEL_UI_UPDATE") end
-    function fires.bnet() ev("BN_FRIEND_LIST_SIZE_CHANGED") end
+    local function deepEq(a, b)
+        if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+        for k, x in pairs(a) do if not deepEq(x, b[k]) then return false end end
+        for k in pairs(b) do if a[k] == nil then return false end end
+        return true
+    end
+    function fires.social(v, old)
+        if not deepEq(v.friends, old.friends) then ev("FRIENDLIST_UPDATE") end
+        if not deepEq(v.bnet, old.bnet) then ev("BN_FRIEND_LIST_SIZE_CHANGED") end
+    end
+    function fires.gossip(v) if next(v) ~= nil then ev("GOSSIP_SHOW") else ev("GOSSIP_CLOSED") end end
     function fires.macros() ev("UPDATE_MACROS") end
 
     local api = {}
     api.AREAS = AREAS
     -- Replaces each area the spec names, clears an area given as false, and returns the events to fire. A bad area raises first, and
     -- changes nothing.
+    -- Areas that are another name for an area (one store per concept): bnet is the Battle.net half of social ({ friends = list }),
+    -- mirrors is mirror. challenge and equipmentSets live in st.capi (tests/fake_capi_state.lua), beside the keystone and the set calls,
+    -- and ctx.character passes them on.
+    local FORWARD = { "challenge", "equipmentSets" }
     function api.set(spec)
         need(type(spec) == "table", "ctx.character takes a table such as { money = 5000, target = { name = \"Defias\" } }")
         local known = { reset = true }
@@ -2613,6 +2669,33 @@ return function(env)
         for k in pairs(spec) do
             need(known[k], ("ctx.character: unknown area %s (%s)"):format(tostring(k), table.concat(AREAS, ", ")))
         end
+        local given = spec
+        spec = {}
+        for k, v in pairs(given) do spec[k] = v end
+        if spec.mirrors ~= nil then
+            need(spec.mirror == nil, "ctx.character: mirror and mirrors are the same area; name one")
+            spec.mirror, spec.mirrors = spec.mirrors, nil
+        end
+        if spec.bnet ~= nil then
+            need(spec.bnet == false or type(spec.bnet) == "table", "ctx.character: bnet: bnet is { friends = { { online = true, favorite = true } } }")
+            local soc = {}
+            for k, x in pairs(type(spec.social) == "table" and spec.social or S.social or {}) do soc[k] = x end
+            soc.bnet = spec.bnet ~= false and (spec.bnet.friends or spec.bnet) or nil
+            spec.social, spec.bnet = soc, nil
+        end
+        local forward
+        for _, a in ipairs(FORWARD) do
+            if spec[a] ~= nil or spec.reset then forward = forward or {}; forward[a] = spec[a] == nil and false or spec[a]; spec[a] = nil end
+        end
+        -- talents.groups and talents.activeGroup are the spec groups of st.capi (GetNumTalentGroups, GetActiveSpecGroup, ...); a changed one goes on
+        if (spec.talents ~= nil or spec.reset) and st.capi then
+            local t = type(spec.talents) == "table" and spec.talents or {}
+            local now9 = st.capi.get()
+            local groups, active = t.groups or 1, t.activeGroup or 1
+            if now9.numSpecGroups ~= groups then forward = forward or {}; forward.numSpecGroups = groups end
+            if now9.specGroup ~= active then forward = forward or {}; forward.specGroup = active end
+        end
+        if forward then need(st.capi ~= nil, "ctx.character: challenge, equipmentSets and the talent groups need the C_* state (tests/fake_capi.lua)") end
         local nextS, olds = {}, {}
         for _, a in ipairs(AREAS) do
             if spec[a] ~= nil then
@@ -2640,6 +2723,11 @@ return function(env)
         end
         local out = pending
         pending = nil
+        if forward then
+            local ok, evs = pcall(st.capi.set, forward)
+            if not ok then error("ctx.character: " .. tostring(evs), 0) end
+            for _, e in ipairs(evs) do out[#out + 1] = e end
+        end
         return out
     end
     function api.get() return copy(S) end

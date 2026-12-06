@@ -123,9 +123,10 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(m["calls"]["emptyOnPurpose"], 0.2)
 
     def test_probe_counts_a_nothing_source_as_defaulted(self):
-        got = cov.probe("forever", [("cApi", "C_TooltipInfo.GetUnit"), ("api", "GetPlayerFacing")])
-        self.assertEqual(got[("cApi", "C_TooltipInfo.GetUnit")], ("defaulted", "fake_defaults.lua (nothing)"))
-        self.assertEqual(got[("api", "GetPlayerFacing")][0], "defaulted")
+        # C_TooltipInfo.GetUnit and GetPlayerFacing are modeled from the character state since feat/bar-defaults
+        got = cov.probe("forever", [("cApi", "C_DeathInfo.GetCorpseMapPosition"), ("api", "GetNumDisplayChannels")])
+        self.assertEqual(got[("cApi", "C_DeathInfo.GetCorpseMapPosition")], ("defaulted", "fake_defaults.lua (nothing)"))
+        self.assertEqual(got[("api", "GetNumDisplayChannels")][0], "defaulted")
 
 
 class TargetTest(unittest.TestCase):
