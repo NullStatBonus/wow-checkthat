@@ -2,7 +2,7 @@
 -- Reads every .xml and .lua under <branch>/Interface/AddOns of a wow-ui-source checkout (classic_era for era, forever for
 -- forever) and, for each non-virtual named frame the census lists (tools/clients/<client>.json "frames"), writes
 -- tools/clients/frame-fields.json: { "format": 1, "clients": { client: { FrameName: node } } } with
---   node = { "t": widget type, "p": parent frame name (top level only), "s": the name of its <ScrollChild> frame, "f": { field = value }, "c": { parentKey = node } }, or only the type string for a bare child
+--   node = { "t": widget type, "p": parent frame name (top level only), "s": the name of its <ScrollChild> frame, "m": [ mixin names ], "f": { field = value }, "c": { parentKey = node } }, or only the type string for a bare child
 -- "c" holds the parentKey children of the XML (and of the templates it inherits), nested as deep as the XML goes (the census lists
 -- one level only). "f" holds what the frame's mixins assign on self at the top of OnLoad or Init with a simple constructor, and
 -- its KeyValues. A value is a number, a boolean, a string, or an array [ "CreateFramePoolCollection" ] naming a constructor
@@ -68,7 +68,9 @@ local function scanLua(text, bodies, parents)
 end
 
 local function read(checkout, client)
-    local skip = client == "era" and { "/Mainline/", "/Camelot/" } or { "/Classic/", "/Vanilla/" }
+    -- fix/final-regress: Era 1.15 loads the Classic and Vanilla folders (Blizzard_RaidFrame_Classic.toc: Wrath\RaidFrame.xml is for wrath,
+    -- cata and mists), so the later expansions' folders are not Era's frames (RaidInfoIDLabel is a FontString there, a Frame in Wrath)
+    local skip = client == "era" and { "/Mainline/", "/Camelot/", "/Wrath/", "/Cata/", "/Mists/", "/TBC/" } or { "/Classic/", "/Vanilla/" }
     local p = assert(io.popen("find '" .. checkout:gsub("'", "'\\''") .. "/Interface/AddOns' -name '*.xml' -o -name '*.lua' | sort"))
     local xml, bodies, parents = {}, {}, {}
     for path in p:lines() do
@@ -85,13 +87,17 @@ local function read(checkout, client)
         end
     end
     p:close()
-    local virtual, named, nested = {}, {}, {}
+    local virtual, named, nested, nestedDefs = {}, {}, {}, {}
     -- a named ScrollFrame inside another frame (ItemTextScrollFrame in ItemTextFrame): only its ScrollChild is recorded
     local function walkNested(d, depth)
         for _, c in ipairs(d.children or {}) do
             if c.type == "ScrollFrame" and c.name and not c.name:find("$", 1, true) and not c.virtual and c.scrollChildName then
                 nested[c.name] = nested[c.name] or { t = "ScrollFrame", s = c.scrollChildName }
             end
+            -- fix/final-regress (#415): a named frame nested in another frame's XML gets its own node (QuestFrameGreetingPanel in
+            -- QuestFrame: its OnLoad function sets titleButtonPool)
+            if c.name and not c.name:find("$", 1, true) and not c.virtual and c.type ~= "Texture" and c.type ~= "FontString"
+                and not nestedDefs[c.name] then nestedDefs[c.name] = c end
             if depth < 8 then walkNested(c, depth + 1) end
         end
     end
@@ -114,7 +120,10 @@ local function read(checkout, client)
     local function collect(d, acc, depth)
         if depth > MAXDEPTH then return end
         for n in tostring(d.inherits or ""):gmatch("[^,%s]+") do if virtual[n] then collect(virtual[n], acc, depth + 1) end end
-        for _, m in ipairs(d.mixin or {}) do acc.mixins[#acc.mixins + 1] = m end
+        for _, m in ipairs(d.mixin or {}) do
+            acc.mixins[#acc.mixins + 1] = m
+            if not acc.mixSeen[m] then acc.mixSeen[m] = true; acc.mix[#acc.mix + 1] = m end -- fix/final-regress: the mixin= names, in order
+        end
         for _, sc in ipairs(d.scripts or {}) do
             if sc.handler == "OnLoad" and sc.func and sc.func ~= "" then acc.mixins[#acc.mixins + 1] = sc.func end
         end
@@ -133,7 +142,7 @@ local function read(checkout, client)
         end
     end
     local function node(defs, depth)
-        local acc = { mixins = {}, kv = {}, kids = {} }
+        local acc = { mixins = {}, kv = {}, kids = {}, mix = {}, mixSeen = {} }
         for _, d in ipairs(defs) do collect(d, acc, 0) end
         local n = { t = defs[#defs].intrinsicType and defs[#defs].type or defs[#defs].type, f = {}, c = {} }
         for k, v in pairs(acc.kv) do n.f[k] = v end
@@ -143,7 +152,10 @@ local function read(checkout, client)
         if next(n.f) == nil then n.f = nil end
         if next(n.c) == nil then n.c = nil end
         n.s = acc.scroll
-        if not n.f and not n.c and not n.s then return n.t end -- a bare child is its type
+        -- "m": the mixin tables the frame's XML (and its templates') name, first to last, which the game puts on the frame at creation
+        -- (fix/final-regress; a reader that does not know the key ignores it)
+        if #acc.mix > 0 then n.m = acc.mix end
+        if not n.f and not n.c and not n.s and not n.m then return n.t end -- a bare child is its type
         return n
     end
     local census = jns.Json.Decode(readAll(here .. "/tools/clients/" .. client .. ".json") or "{}")
@@ -158,6 +170,10 @@ local function read(checkout, client)
                 n.p = d.parent
             end
             if type(n) == "table" then out[name] = n end
+        elseif nestedDefs[name] then
+            local n = node({ nestedDefs[name] }, 0)
+            out[name] = type(n) == "table" and n or { t = n }
+            if nested[name] and nested[name].s and not out[name].s then out[name].s = nested[name].s end
         elseif nested[name] then out[name] = nested[name]
         end
     end

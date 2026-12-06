@@ -4271,4 +4271,104 @@ test("feat/bar-final: a template the census names is read from the XML of the so
     T.eq(got.Missing, nil)
 end)
 
+-- fix/final-regress: real-addon re-test regressions
+test("fix/final-regress: Button:SetNormalAtlas makes the normal texture, with its atlas (Baganator CurrencyPanel)", function()
+local function f()
+local b = CreateFrame("Button")
+local before = b:GetNormalTexture()
+b:SetNormalAtlas("warbands-icon")
+local t = b:GetNormalTexture()
+return before, t and t:GetObjectType(), t and t:GetAtlas()
+end
+T.eq(ok(9, f, nil, REC), "returned [nil, Texture, warbands-icon]")
+end)
+
+test("fix/final-regress: an XML frame has its Size and Anchors at level 9, as the game sets them before OnLoad (Decursive GetRect)", function()
+local function f()
+local r = { L9Box:GetRect() }
+local kid = L9Box.Kid
+return table.concat(r, ","), L9Box:GetNumPoints(), kid:GetWidth(), kid:GetHeight(), kid:GetLeft(), kid:GetTop()
+end
+local TOC = FX .. "L9Layout/L9Layout_Vanilla.toc"
+T.eq(ok(9, f, TOC), "returned [200,250,20,30, 1, 5, 6, 201, 248]")
+T.eq(ok(8, f, TOC), "returned [0,0,0,0, 0, 0, 0, 0, 0]")
+end)
+
+test("fix/final-regress: a frame anchored twice to a chain of frames finds its rectangle at once (Spoken fade strips)", function()
+local function f()
+local top = CreateFrame("Frame", nil, UIParent)
+top:SetSize(100, 10); top:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
+local prev = top
+for i = 1, 22 do
+local s = CreateFrame("Frame", nil, UIParent)
+s:SetHeight(2)
+s:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, 0)
+s:SetPoint("TOPRIGHT", prev, "BOTTOMRIGHT", 0, 0)
+prev = s
+end
+return prev:GetLeft(), prev:GetRight()
+end
+local t0 = os.clock()
+T.eq(ok(9, f), "returned [0, 100]")
+T.ok(os.clock() - t0 < 3, "two anchors to the same frame are read once, not once for each path (22 levels)")
+end)
+
+test("fix/final-regress: the fake client's own calls do not use the script budget when it is level 9", function()
+-- H.keyedMixin is the harness's own function; 5000 calls would cost 100000 units of a 70000 budget if counted
+local function work() for _ = 1, 5000 do H.keyedMixin("x", {}) end end
+local was = H.budgetFakeFree
+T.finally(function() H.budgetFakeFree = was end)
+H.budgetFakeFree = false
+T.ok(not H.budgeted(70000, work), "counted: trips")
+H.budgetFakeFree = true
+T.ok(H.budgeted(70000, work), "not counted: runs")
+-- the addon's own work still counts
+T.ok(not H.budgeted(70000, function() local t = {} for _ = 1, 20000 do t[#t + 1] = type(t) end end), "addon work trips")
+end)
+
+test("fix/final-regress: a Spell object answers GetSpellSubtext, GetSpellTexture and GetSpellDescription (WhatsTraining)", function()
+local function f()
+local s = Spell:CreateFromSpellID(1)
+return type(s.GetSpellSubtext), type(s.GetSpellTexture), type(s.GetSpellDescription), pcall(s.GetSpellSubtext, s)
+end
+T.eq(ok(9, f, FOREVER):sub(1, 33), "returned [function, function, fun")
+end)
+
+test("fix/final-regress: GetMerchantNumItems answers 0 with no vendor open (Ellesmere merchant skin)", function()
+T.eq(ok(9, function() return GetMerchantNumItems() end), "returned [0]")
+T.eq(ok(9, function() return GetMerchantNumItems() end, FOREVER), "returned [0]")
+end)
+
+test("fix/final-regress: a nested census child takes the scroll mixins of its node, gets an empty view; a page mixin and a top-level node do not", function()
+local function f()
+ScrollBoxSelectorMixin = { GetStride = function() return 10 end }
+PortraitMixin = { SetTitle = function() end }
+ScrollBoxListMixin = { ForEachFrame = function(self, fn) return self:GetView():ForEachFrame(fn) end,
+GetView = function(self) return rawget(self, "theView") end, SetView = function(self, v) rawset(self, "theView", v) end }
+CreateScrollBoxListLinearView = function() return { ForEachFrame = function() end } end
+local fr = CreateFrame("Frame", nil, UIParent)
+H.applyFields9(H.activeFrames or { l9 = true }, fr, { m = { "ScrollBoxSelectorMixin" }, c = {
+Sel = { t = "Frame", m = { "ScrollBoxSelectorMixin", "PortraitMixin" } },
+ScrollBox = { t = "Frame", m = { "ScrollBoxListMixin" } } } })
+return rawget(fr, "GetStride"), fr.Sel:GetStride(), rawget(fr.Sel, "SetTitle"), fr.ScrollBox:ForEachFrame(function() end), type(fr.ScrollBox:GetView())
+end
+T.eq(ok(9, f, nil, REC), "returned [nil, 10, nil, nil, table]")
+end)
+
+test("fix/final-regress: an intrinsic frame type of the source makes the frames its XML lists (ScrollingMessageFrame's FontStringContainer)", function()
+uisClient("era", UIS)
+local f = CreateFrame("FixtureBoxFrame", nil, UIParent)
+local holder = rawget(f, "Holder")
+T.ok(holder ~= nil, "the keyed child exists")
+T.eq(holder:GetParent() == f, true)
+end)
+
+test("fix/final-regress: frame-fields names QuestFrameGreetingPanel and its titleButtonPool; scroll widgets carry m", function()
+local fh = assert(io.open("tools/clients/frame-fields.json", "r"))
+local text = fh:read("*a"); fh:close()
+T.ok(text:find('"QuestFrameGreetingPanel":', 1, true), "nested named frame present")
+T.ok(text:find('"titleButtonPool":["CreateFramePool"]', 1, true), "its OnLoad field")
+T.ok(text:find('"m":["ScrollBoxSelectorMixin"]', 1, true) or text:find('"ScrollBoxSelectorMixin"', 1, true), "mixin names kept")
+end)
+
 finish()

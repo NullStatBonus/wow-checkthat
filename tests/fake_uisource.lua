@@ -127,7 +127,10 @@ function M.intrinsics(folder, client)
                     if s.method or s.func then scripts[#scripts + 1] = { handler = s.handler, method = s.method, func = s.func, inherit = s.inherit } end
                 end
                 out[d.name] = { name = d.name, type = d.type, mixin = d.mixin, keyValues = #d.keyValues > 0 and d.keyValues or nil,
-                    scripts = scripts, intrinsic = true, inherits = d.inherits }
+                    scripts = scripts, intrinsic = true, inherits = d.inherits,
+                    -- fix/final-regress: the frames the intrinsic makes with itself (ScrollingMessageFrame's FontStringContainer, which its
+                    -- AcquireFontString reads; Blizzard_SharedXML/ScrollingMessageFrame.xml)
+                    children = #d.children > 0 and d.children or nil }
             end
         end
     end

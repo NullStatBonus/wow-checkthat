@@ -526,6 +526,18 @@ return function(st, rec, ctx)
                     local t = region(self, getter)
                     if type(tex) == "string" or type(tex) == "number" then t:SetTexture(tex) end
                 end
+                -- Button:SetNormalAtlas (and the Pushed, Highlight, Disabled and Checked ones) make the same texture region and set its
+                -- atlas (wiki: API Button SetNormalAtlas; Blizzard_GroupFinder LFDFrame.xml calls self:SetNormalAtlas then reads the texture).
+                local atlasSetter = setter:gsub("Texture$", "Atlas")
+                if atlasSetter ~= setter and not M[atlasSetter] then
+                    M[atlasSetter] = function(self, atlas, ...)
+                        local row = typeRow(w.textures, self)
+                        local r = row and row[getter]
+                        if type(r) ~= "table" or r.missing or r.error or not frameLike(self) then return NO end
+                        local t = region(self, getter)
+                        if type(t.SetAtlas) == "function" then t:SetAtlas(atlas, ...) end
+                    end
+                end
             end
         end
         -- Font string metrics (the sizes and samples the probe measured; any other text and size is scaled from them).

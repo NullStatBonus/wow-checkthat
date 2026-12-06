@@ -1968,6 +1968,20 @@ return function(env)
             if type(c) == "table" and type(c.GetSpellName) == "function" then return (c.GetSpellName(id)) end
             if type(_G.GetSpellInfo) == "function" then return (_G.GetSpellInfo(id)) end
         end
+        -- fix/final-regress: the rest of SpellMixin (Blizzard_ObjectAPI Mainline/Spell.lua, Classic/Spell.lua): each reads the spell's data
+        -- through C_Spell, or the global function on a client without it; nil where the client has neither.
+        local function spellData(self, cname, gname)
+            local id = self:GetSpellID()
+            local c = _G.C_Spell
+            if type(c) == "table" and type(c[cname]) == "function" then return (c[cname](id)) end
+            if type(_G[gname]) == "function" then return (_G[gname](id)) end
+        end
+        function SM:GetSpellTexture() return spellData(self, "GetSpellTexture", "GetSpellTexture") end
+        function SM:GetSpellSubtext() return spellData(self, "GetSpellSubtext", "GetSpellSubtext") end
+        function SM:GetSpellDescription() return spellData(self, "GetSpellDescription", "GetSpellDescription") end
+        function SM:IsDataEvictable() return true end
+        function SM:IsRecordDataCached() return self:IsSpellDataCached() end
+        function SM:ContinueWithCancelOnRecordLoad(callback) return self:ContinueWithCancelOnSpellLoad(callback) end
         function SM:ContinueOnSpellLoad(callback)
             if type(callback) ~= "function" or self:IsSpellEmpty() then error("Usage: NonEmptySpell:ContinueOnLoad(callbackFunction)", 2) end
             callback()
