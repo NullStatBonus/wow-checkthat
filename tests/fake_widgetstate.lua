@@ -160,7 +160,7 @@ local function rectOf(self, depth)
         local rs, s = SIDES[p.relPoint] or SIDES.CENTER, SIDES[p.point] or SIDES.CENTER
         local ax = rs[1] == "L" and r.l or (rs[1] == "R" and r.l + r.w or r.l + r.w / 2)
         local ay = rs[2] == "B" and r.b or (rs[2] == "T" and r.b + r.h or r.b + r.h / 2)
-        local x, y = ax + p.x, ay + p.y
+        local x, y = ax + p.x * sc, ay + p.y * sc
         if s[1] == "L" then left = x elseif s[1] == "R" then right = x else cx = x end
         if s[2] == "B" then bottom = y elseif s[2] == "T" then top = y else cy = y end
     end
