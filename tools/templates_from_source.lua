@@ -90,7 +90,7 @@ local function read(checkout, client, previous)
     p:close()
     local all = {}
     for _, text in ipairs(files) do
-        for _, item in ipairs(X.items(X.parse(text), nil, true)) do
+        for _, item in ipairs(X.items(X.parse(text), nil, true, true)) do
             local d = item.def
             if item.kind == "widget" and d.virtual and d.name and all[d.name] == nil then all[d.name] = strip(d); baseTypes(d) end
         end

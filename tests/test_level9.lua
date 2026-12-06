@@ -4556,4 +4556,54 @@ test("review: a tooltip made with a template keeps the level 9 tooltip model for
     T.eq(ok(9, f, FOREVER), "returned [true, true]")
 end)
 
+-- fix/retest-last
+test("retest-last: SELECTED_CHAT_FRAME is the chat frame print writes to, so AddMessage works on it", function()
+    local function f()
+        SELECTED_CHAT_FRAME:AddMessage("hello")
+        return tostring(SELECTED_CHAT_FRAME == DEFAULT_CHAT_FRAME), type(SELECTED_CHAT_FRAME.AddMessage)
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, function]")
+end)
+
+test("retest-last: a button of the census has its Normal and Pushed textures, as its XML gives it; an addon's own button has none", function()
+    withRealData()
+    local function f()
+        local b = CharacterFrame.RightPaneToggleButton
+        local plain = CreateFrame("Button", nil, UIParent)
+        return type(b:GetNormalTexture()), type(b:GetPushedTexture()), tostring(plain:GetNormalTexture())
+    end
+    T.eq(ok(9, f, FOREVER), "returned [table, table, nil]")
+end)
+
+test("retest-last: a button made from a template has the texture parts the template's XML names", function()
+    withRealData()
+    local function f()
+        local c = CreateFrame("CheckButton", nil, UIParent, "UICheckButtonTemplate")
+        local plain = CreateFrame("CheckButton", nil, UIParent)
+        return type(c:GetCheckedTexture()), type(c:GetNormalTexture()), tostring(plain:GetCheckedTexture())
+    end
+    T.eq(ok(9, f, FOREVER), "returned [table, table, nil]")
+end)
+
+test("retest-last: the XML reader keeps a button part under its own tag without a parentKey only when asked", function()
+    local X = dofile("tests/fake_xml.lua")
+    local xml = [[<Ui><CheckButton name="B" virtual="true"><NormalTexture file="x"/><CheckedTexture parentKey="Tick" file="y"/></CheckButton></Ui>]]
+    local off = X.items(X.parse(xml), nil, true)[1].def.children
+    T.eq(#off, 1); T.eq(off[1].parentKey, "Tick")
+    local on = X.items(X.parse(xml), nil, true, true)[1].def.children
+    T.eq(#on, 2); T.eq(on[1].part, "Normal"); T.eq(on[1].parentKey, nil)
+end)
+
+test("retest-last: an object the addon dropped is finalized while the run's globals are still readable", function()
+    local seen
+    local function f()
+        local p = newproxy(true)
+        getmetatable(p).__gc = function() seen = type(InCombatLockdown) end
+        return "made"
+    end
+    ok(9, f, FOREVER)
+    collectgarbage(); collectgarbage()
+    T.eq(seen, "function")
+end)
+
 finish()

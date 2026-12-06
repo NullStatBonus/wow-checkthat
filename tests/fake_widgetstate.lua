@@ -236,6 +236,8 @@ local function part(self, p, make)
     local t = slots(self)
     t.parts = t.parts or {}
     local r = t.parts[p]
+    -- The texture the frame's XML made under its tag (NormalTexture, CheckedTexture) is the part.
+    if not r then local named = rawget(self, p .. "Texture"); if type(named) == "table" then r = named end end
     if not r and make then
         local fr = rawget(self, "_frames8")
         if fr then r = H.makeRegion(fr, self, nil, "Texture"); t.parts[p] = r end
@@ -244,6 +246,9 @@ local function part(self, p, make)
 end
 
 local X = {}
+-- The texture part a button's XML made (<NormalTexture file=.../>), and the part now, if any (nil: none made, nothing is made here).
+function M.setPart(self, p, r) local t = slots(self); t.parts = t.parts or {}; t.parts[p] = r end
+function M.getPart(self, p) return part(self, p, false) end
 function X.SetPoint(self, point, a, b, c, d)
     record(self, "SetPoint", point, a, b, c, d)
     local rel, relPoint, x, y

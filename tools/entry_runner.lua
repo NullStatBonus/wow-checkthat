@@ -460,6 +460,12 @@ function Runner.run(spec, opts)
     local groupItems -- level 7: the uncached item ids of the group (a set); data that came in stays across a reload
 
     local restoreGlobals = H.snapshot()
+    -- Level 9: whether the addon made an object with a finalizer (newproxy(true), the one way Lua 5.1 gives __gc), so the end of the run collects only then.
+    local finalizers = 0
+    if l9 then
+        local realNewproxy = newproxy
+        _G.newproxy = function(a) if a then finalizers = finalizers + 1 end return realNewproxy(a) end
+    end
     local plainCreate, oldCT -- what the run puts back at the end: the stub client's CreateFrame and CheckThat after prepare
     -- The game passes the folder name; ct test names the addon from its TOC files (opts.addonName), as a checkout's folder may differ.
     local name = opts.addonName or spec.toc:match("([^/\\]+)[/\\][^/\\]+%.toc$") or spec.toc:match("([^/\\]+)%.toc$") or "Addon"
@@ -1464,7 +1470,23 @@ function Runner.run(spec, opts)
     _G.CreateFrame = plainCreate
     -- Level 3 puts the global table back as the run found it, so a later run in the same process starts clean (its
     -- LibStub and libraries included). Levels 1 and 2 leave the fake client in place, as they always did.
-    if lifecycle then restoreGlobals() end
+    if lifecycle then
+        local fake = l9 and finalizers > 0 and (function() local c = {}; for k, v in next, _G do c[k] = v end; return c end)()
+        restoreGlobals()
+        if fake then
+            -- Level 9: an addon's __gc handler (OPie's Ware.lua calls InCombatLockdown) that runs once the run's globals are gone raised
+            -- "ERROR in finalizer" at the end of the process. The objects nothing holds now are finalized here, with the run's globals visible.
+            local gmt = getmetatable(_G)
+            setmetatable(_G, { __index = function(t, k)
+                local v = fake[k]
+                if v ~= nil then return v end
+                local old = gmt and gmt.__index
+                if type(old) == "function" then return old(t, k) elseif type(old) == "table" then return old[k] end
+            end })
+            collectgarbage("collect"); collectgarbage("collect")
+            setmetatable(_G, gmt)
+        end
+    end
     local nilReads = {}
     for n in pairs(nilSeen) do nilReads[#nilReads + 1] = n end
     table.sort(nilReads)

@@ -118,7 +118,7 @@ function M.intrinsics(folder, client)
         local tree = X.parse(text)
         if not tree then return end
         local dir = path:match("^(.*)/[^/]*$") or "."
-        for _, item in ipairs(X.items(tree, false, false)) do
+        for _, item in ipairs(X.items(tree, false, false, true)) do
             if item.kind == "include" and item.file then readXml(dir .. "/" .. item.file:gsub("\\", "/"))
             elseif item.kind == "widget" and item.def.intrinsic and item.def.name and out[item.def.name] == nil then
                 local d = item.def
@@ -191,7 +191,7 @@ function M.luaFiles(folder, addon, toc, gameTypes, client, late)
             X = X or (M.loadfile or loadfile)(M.here .. "/fake_xml.lua")()
             local tree = text and X.parse(text)
             local sub = rel:match("^(.*/)[^/]*$") or ""
-            for _, item in ipairs(tree and X.items(tree, true, false) or {}) do
+            for _, item in ipairs(tree and X.items(tree, true, false, true) or {}) do
                 if item.file and (item.kind == "script" or item.kind == "include") then walk(sub .. item.file:gsub("\\", "/")) end
             end
         end

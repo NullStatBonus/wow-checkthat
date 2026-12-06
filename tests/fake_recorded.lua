@@ -530,7 +530,10 @@ return function(st, rec, ctx)
                     local r = row and row[getter]
                     if type(r) ~= "table" or r.missing or r.error or not frameLike(self) then return NO end
                     local s = state(self)
-                    if r.isNil == false or (s.tex and s.tex[getter]) then return region(self, getter) end
+                    -- The texture the frame's XML made under its tag (UICheckButtonTemplate's CheckedTexture) is the one the getter returns.
+                    local named = rawget(self, (getter:gsub("^Get", ""))) or (ctx.part and ctx.part(self, getter:match("^Get(.*)Texture$")))
+                    if type(named) == "table" and not (s.tex and s.tex[getter]) then return named end
+                    if r.isNil == false or (s.tex and s.tex[getter]) or (ctx.blizzard and ctx.blizzard[self] and (getter == "GetNormalTexture" or getter == "GetPushedTexture" or getter == "GetHighlightTexture")) then return region(self, getter) end
                     return nil
                 end
                 M[setter] = function(self, tex, blend)

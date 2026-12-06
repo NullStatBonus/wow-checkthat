@@ -789,6 +789,10 @@ local REGION_KINDS = { texture = true, fontstring = true, line = true, masktextu
 -- Level 9 (#399): a frame answered for a key the data does not hold (guessed) is no child the game has: GetChildren skips it, or a
 -- walk that reads a few keys on every frame (ControlsIn: SearchBox, FilterButton) makes eight children per frame, to any depth.
 H.guessedKeys = setmetatable({}, { __mode = "k" })
+-- Level 9: the frames the census made and the children of its data: Blizzard's XML gives their buttons the Normal and Pushed textures
+-- (CharacterFrame.xml RightPaneToggleButton), which the census cannot list, so a button of theirs answers a texture where an addon's own
+-- idle button answers nil (tests/fake_recorded.lua).
+H.blizzardFrames = setmetatable({}, { __mode = "k" })
 -- Level 9 (fix/review-guess): the name a guessed frame was read by, and every key, call or number default the model made up with no
 -- client data behind it, once per name in frames.guessed9, for the runner's warning. A typo (GameMenuFrame.Tilte) answers as
 -- a frame, so only this record tells the author.
@@ -2207,7 +2211,7 @@ function H.tocFiles(toc, opts)
             local text = f:read("*a"); f:close()
             local X = H.xmlModule()
             local xdir = path:match("^(.*)/[^/]+$")
-            for _, item in ipairs(X.items(X.parse(text, opts.xmlCaseless), opts.l9)) do
+            for _, item in ipairs(X.items(X.parse(text, opts.xmlCaseless), opts.l9, nil, opts.l9)) do
                 if item.kind == "widget" then
                     H.compileXmlScripts(item.def, path, opts.warnings)
                     out[#out + 1] = { widget = item.def, file = path }
@@ -2479,6 +2483,12 @@ function H.applyGameData(st, game, generic)
         for k, v in pairs(old or {}) do mt[k] = v end
         mt.__index = function(t, k)
             local f = type(k) == "string" and frames[k]
+            -- Level 9: SELECTED_CHAT_FRAME is the chat frame the player has selected, ChatFrame1 until a tab is clicked (FloatingChatFrame.lua
+            -- FCF_SelectDockFrame); a second frame without AddMessage would break every print that uses it (AceConfigCmd-3.0 does).
+            if f and st.frames.l9 and k == "SELECTED_CHAT_FRAME" and rawget(t, "DEFAULT_CHAT_FRAME") then
+                rawset(t, k, rawget(t, "DEFAULT_CHAT_FRAME"))
+                return rawget(t, k)
+            end
             if f and f.kind then
                 -- Any method: Blizzard adds methods in Lua (ChatFrame1:AddMessage), which a widget type's list does not hold.
                 -- Level 9 (#410): the measured kind goes to stubFrame, so the widget type, its typed methods and the tooltip model apply;
@@ -2487,6 +2497,7 @@ function H.applyGameData(st, game, generic)
                 local fr = stubFrame(st.frames, nil, k, kind9, nil, true)
                 fr.kind = kind9 or f.kind -- the measured kind, for GetObjectType and HasScript
                 rawset(t, k, fr) -- before its keys and parent: a child that reads its parent (Level 9) finds this one
+                if st.frames.l9 then H.blizzardFrames[fr] = true end
                 if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
                 local data9 = st.frames.l9 and st.frames.fields9 and st.frames.fields9[k]
                 for _, ck in ipairs(f.keys or {}) do
@@ -2496,7 +2507,7 @@ function H.applyGameData(st, game, generic)
                     if named and named.kind and type(ck) == "string" then rawset(fr, ck, t[k .. ck])
                     else
                         local child = stubFrame(st.frames, nil, nil, nil, fr) -- kind not measured: any method
-                        if st.frames.l9 then H.keyedMixin(ck, child) end
+                        if st.frames.l9 then H.keyedMixin(ck, child); H.blizzardFrames[child] = true end
                         rawset(fr, ck, child)
                     end
                 end
@@ -2582,6 +2593,7 @@ function H.applyFields9(frames, fr, node, nested)
             else
                 child = stubFrame(frames, nil, nil, t, fr)
                 H.keyedMixin(key, child)
+                H.blizzardFrames[child] = true
             end
             rawset(fr, key, child)
         end
@@ -3146,6 +3158,7 @@ function H.xmlChild(frames, parent, c, onLoads)
     H.applyTemplates(frames, child, "\0inline", onLoads)
     frames.addonTemplates["\0inline"] = nil
     if frames.l9 then H.xmlLayout(frames, child, c, parent) end
+    if frames.l9 and c.part and H.state9.setPart then H.state9.setPart(parent, c.part, child) end -- a button's own texture part, under no key
     if c.text and c.type == "FontString" then child.text = rawget(_G, c.text) or c.text end
     if frames.l9 then
         H.applyRoot(frames, child, parent, c, c.inherits)
@@ -3621,7 +3634,7 @@ function H.level8(st, env)
     -- widget readings) feeds the functions above (tests/fake_recorded.lua); a client with no recording keeps its answers.
     if st.level9 and env.recorded or (st.level9 and type(env.data) == "table" and next(env.data)) then
         local fn = loadfile(here .. "/fake_recorded.lua")
-        if fn then for _, path in ipairs(fn()(st, env.recorded or {}, { data = env.data, client = env.client })) do installed[#installed + 1] = path end end
+        if fn then for _, path in ipairs(fn()(st, env.recorded or {}, { data = env.data, client = env.client, blizzard = H.blizzardFrames, part = H.state9.getPart })) do installed[#installed + 1] = path end end
     end
     return installed
 end

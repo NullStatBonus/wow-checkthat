@@ -137,6 +137,9 @@ for w in ("Frame Button CheckButton EditBox ScrollFrame Slider StatusBar GameToo
 end
 M.WIDGETS = WIDGETS
 local REGION = { Texture = true, FontString = true, MaskTexture = true, Line = true }
+local PARTS_ON = false -- set by M.items(tree, caseless, animations, parts): level 9 reads a button's parts under their own tags
+local PART = { NormalTexture = "Normal", PushedTexture = "Pushed", HighlightTexture = "Highlight", DisabledTexture = "Disabled",
+    CheckedTexture = "Checked", DisabledCheckedTexture = "DisabledChecked" }
 
 local function list(s)
     local out = {}
@@ -209,6 +212,10 @@ local function widget(el, anim)
             for _, layer in ipairs(c.children) do
                 for _, r in ipairs(layer.children) do if WIDGETS[r.tag] then d.children[#d.children + 1] = widget(r, anim) end end
             end
+        elseif PARTS_ON and PART[c.tag] and not c.attrs.parentKey then
+            -- Level 9: a button's <NormalTexture file=.../> with no parentKey is the button's own part (GetNormalTexture), under no key.
+            local r = widget(c, anim); r.type = "Texture"; r.part = PART[c.tag]
+            d.children[#d.children + 1] = r
         elseif REGION[c.tag] or (c.tag:match("Texture$") and WIDGETS[c.tag] == nil and c.attrs.parentKey) then
             -- a button's NormalTexture, HighlightTexture and the like: a region under its own tag
             local r = widget(c, anim); r.type = "Texture"; r.parentKey = r.parentKey or c.tag
@@ -232,8 +239,9 @@ end
 -- { kind = "widget", def } or { kind = "script", file = path or nil, body = text or nil } or { kind = "include", file }.
 -- caseless (offline level 9, #406): <ui>, <script> and <include> in lower case are read too. DBM's LibLatency.xml and
 -- LibDurability.xml are written <script file=...> and DBM needs both libraries in the game. Level 8 and below skip them.
-function M.items(tree, caseless, animations)
+function M.items(tree, caseless, animations, parts)
     local out = {}
+    PARTS_ON = parts or false
     local anim = animations or caseless or false -- level 9 reads <Animations>
     local function walk(children)
         for _, el in ipairs(children) do
@@ -246,6 +254,7 @@ function M.items(tree, caseless, animations)
         end
     end
     walk(tree)
+    PARTS_ON = false
     return out
 end
 
