@@ -8,7 +8,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 
 ```ct-integration
 doc: 7
-checkthat: 1.2.0
+checkthat: 1.3.0
 api: 4
 plan_revision: 4
 offline_level: 9
@@ -37,7 +37,7 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | plan revisions 3 and 4 (`within`, the state probes, `call:` on a player step, `capture`) | 1.1.0 |
 | offline level 7, `ct test` and ctx 1 | 1.1.0 (toolkit) |
 | offline level 8 and ctx 2 (`ctx.addonSent`, `ct.test` option `level`) | 1.2.0 (toolkit) |
-| offline level 9 and ctx 3 (`ctx.character`, `ct.test` option `state`) | The first toolkit release after 1.2.0 (toolkit) |
+| offline level 9 and ctx 3 (`ctx.character`, `ct.test` option `state`) | 1.3.0 (toolkit) |
 
 ## Procedure
 
