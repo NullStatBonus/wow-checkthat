@@ -1,0 +1,30 @@
+{
+ "format": 1,
+ "client": "era",
+ "build": [
+  "1.15.9",
+  "1",
+  "",
+  "11509"
+ ],
+ "itemclasses": {
+  "2": {
+   "name": "Fixture Weapon",
+   "sub": {
+    "7": {
+     "name": "Fixture Sword",
+     "isArmorType": false
+    }
+   }
+  },
+  "4": {
+   "name": "Fixture Armor",
+   "sub": {
+    "1": {
+     "name": "Fixture Cloth",
+     "isArmorType": true
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,46 @@
+{
+ "format": 1,
+ "client": "forever",
+ "build": [
+  "1.15.9",
+  "1",
+  "",
+  "11509"
+ ],
+ "traits": {
+  "specs": {
+   "9001": {
+    "classID": 7,
+    "index": 1,
+    "name": "Fixture Spec",
+    "icon": "Interface\\\\Icons\\\\Spec",
+    "role": "DAMAGER",
+    "treeID": 77,
+    "nodes": {
+     "501": {
+      "type": 0,
+      "maxRanks": 1,
+      "posX": 100,
+      "posY": 200,
+      "flags": 3,
+      "entryIDs": [
+       601
+      ]
+     }
+    }
+   }
+  },
+  "entries": {
+   "601": {
+    "definitionID": 701,
+    "type": 1,
+    "maxRanks": 2
+   }
+  },
+  "definitions": {
+   "701": {
+    "spellID": 1001
+   }
+  }
+ }
+}

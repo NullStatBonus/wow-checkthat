@@ -1,0 +1,32 @@
+{
+ "format": 1,
+ "client": "era",
+ "build": [
+  "1.15.9",
+  "1",
+  "",
+  "11509"
+ ],
+ "maps": {
+  "100": {
+   "name": "Fixture Zone",
+   "mapType": 3,
+   "parent": 0,
+   "areaID": 4321,
+   "group": 12,
+   "groupIndex": 2
+  },
+  "101": {
+   "name": "Fixture Zone Lower",
+   "mapType": 3,
+   "parent": 0,
+   "group": 12,
+   "groupIndex": 1
+  },
+  "102": {
+   "name": "Fixture Zone Alone",
+   "mapType": 3,
+   "parent": 0
+  }
+ }
+}
