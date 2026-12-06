@@ -1929,9 +1929,14 @@ local function legacyTraits(t)
         t.tabs[tab] = row
     end
 end
-local function modernTraits(t)
+local function modernTraits(t) -- returns true when a node's view-configuration data could be read
+    local viewRead = false
     local classes = try("GetNumClasses")
-    if not (type(classes) == "number" and gfnExists("C_ClassTalents.GetTraitTreeForSpec")) then return end
+    if not (type(classes) == "number" and gfnExists("C_ClassTalents.GetTraitTreeForSpec")) then return false end
+    -- C_ClassTalents.InitializeViewLoadout(specID, level) is documented (ClassTalentsDocumentation) and is what Blizzard's loadout import calls to
+    -- fill the view configuration (Constants.TraitConsts.VIEW_TRAIT_CONFIG_ID) with no frame shown and no change to the character.
+    local initView = gfnExists("C_ClassTalents.InitializeViewLoadout") and C_ClassTalents.InitializeViewLoadout
+    local maxLevel = try("GetMaxLevelForPlayerExpansion")
     local cfg = Constants and Constants.TraitConsts and Constants.TraitConsts.VIEW_TRAIT_CONFIG_ID
     t.specs, t.entries, t.definitions = {}, {}, {}
     for classID = 1, classes do
@@ -1942,12 +1947,14 @@ local function modernTraits(t)
             if isnum(specID) then
                 local spec = { classID = classID, index = i, name = type(name) == "string" and name or nil, icon = traitIcon(icon),
                     role = type(role) == "string" and role:find("^[A-Z_]+$") and role or nil, treeID = isnum(treeID) and treeID or nil, nodes = {} }
+                if initView and isnum(maxLevel) then pcall(initView, specID, maxLevel) end
                 local nodes = isnum(treeID) and try("C_Traits.GetTreeNodes", treeID)
                 for k, nodeID in ipairs(type(nodes) == "table" and nodes or {}) do
                     if k > 300 then break end
                     local info = cfg and try("C_Traits.GetNodeInfo", cfg, nodeID)
                     local row = {}
                     if type(info) == "table" and info.ID == nodeID then
+                        viewRead = true
                         for _, f in ipairs({ "type", "maxRanks", "posX", "posY", "flags" }) do if isnum(info[f]) then row[f] = info[f] end end -- never currentRank, activeRank or ranksPurchased
                         local ents = {}
                         for j, eid in ipairs(type(info.entryIDs) == "table" and info.entryIDs or {}) do
@@ -1970,15 +1977,18 @@ local function modernTraits(t)
             end
         end
     end
+    return viewRead
 end
-harvestTraits = function(onDone)
+-- onDone(needsView): needsView is true when trait trees were found but the view configuration gave no node data, so a stage may ask for the talent window.
+harvestTraits = function(onDone, quiet)
     local h = harvestDB()
     local t = {}
     pcall(legacyTraits, t)
-    pcall(modernTraits, t)
+    local _, viewRead = pcall(modernTraits, t)
     h.traits = (t.tabs or t.specs) and t or nil
-    say(h.traits and ("harvest: traits: %s. /reload to save them"):format(t.tabs and "talent tabs" or "trait trees") or "harvest: this client answers no talent or trait data")
-    if onDone then onDone() end
+    local needsView = t.specs ~= nil and viewRead ~= true
+    if not quiet then say(h.traits and ("harvest: traits: %s%s. /reload to save them"):format(t.tabs and "talent tabs" or "trait trees", needsView and " (no node data yet)" or "") or "harvest: this client answers no talent or trait data") end
+    if onDone then onDone(needsView) end
 end
 
 harvestItemClasses = function(onDone)
@@ -2325,15 +2335,28 @@ local function whenFree(busy, go) -- wait until a run that is still going has en
 end
 local STAGES = {
     { "measure", function(_, done) measureStatus(); done() end },
-    { "shapes", function(_, done) whenFree(function() return shapeRun end, function() shapes(done) end) end },
-    { "values", function(_, done) whenFree(function() return valueRun end, function() values(done) end) end },
     { "maps", function(_, done) harvestMaps(); done() end },
     { "items", chunked("items", ITEM_CHUNK, harvestItems) },
     { "spells", chunked("spells", SPELL_CHUNK, harvestSpells) }, -- spellflags reads the spells this stage harvested
     { "spellflags", chunked("spells", SPELL_CHUNK, harvestSpellFlags) },
     { "itemclasses", function(_, done) harvestItemClasses(done) end },
     { "atlases", function(_, done) harvestAtlases(done) end },
-    { "traits", function(_, done) harvestTraits(done) end },
+    { "traits", function(_, done) -- if the view configuration stays empty after InitializeViewLoadout, ask for the talent window once and wait for it
+        local tries, asked = 0, false
+        local function go()
+            if InCombatLockdown() then C_Timer.After(2, go) return end
+            harvestTraits(function(needsView)
+                if not needsView or tries >= 150 then done() return end -- 150 tries of 2 s: five minutes, then the run goes on without node data
+                if not asked then asked = true; say("collect: open the talent window once (press N), then close it; the run waits for it") end
+                tries = tries + 1
+                C_Timer.After(2, go)
+            end, tries > 0)
+        end
+        go()
+    end },
+    -- the harvests run before values and shapes, so the names they saved are strings the game writes and values keeps them
+    { "shapes", function(_, done) whenFree(function() return shapeRun end, function() shapes(done) end) end },
+    { "values", function(_, done) whenFree(function() return valueRun end, function() values(done) end) end },
     { "widgets", function(_, done) measureWidgets(done) end },
 }
 local collectBusy, collectPaused = false, false

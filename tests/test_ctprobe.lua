@@ -1548,7 +1548,7 @@ test("v17: /ctp collect runs the readings in order, spreads them over frames, an
     T.ok(has("collect: done; /reload to save"), "the end line")
     local order = {}
     for _, l in ipairs(CTProbeDB.log) do local n, name = l:match("collect: stage (%d+) of 11: (%a+)"); if n then order[#order + 1] = name end end
-    T.same(order, { "measure", "shapes", "values", "maps", "items", "spells", "spellflags", "itemclasses", "atlases", "traits", "widgets" })
+    T.same(order, { "measure", "maps", "items", "spells", "spellflags", "itemclasses", "atlases", "traits", "shapes", "values", "widgets" })
     T.eq(CTProbeDB.collect.running, false)
     T.ok(CTProbeDB.measure.widgets, "the widgets stage ran")
     T.ok(CTProbeDB.shapes and CTProbeDB.values, "shapes and values ran")
@@ -1574,7 +1574,7 @@ test("v17: /ctp collect resumes after a reload at the stage it was in, and stop 
     SlashCmdList.CTPROBE("collect")
     for _ = 1, 40000 do if CTProbeDB.collect.stage >= 5 then break end st.advance(1 / 32) end
     local stage = CTProbeDB.collect.stage
-    T.ok(stage >= 5, "the run is past the shape and value stages")
+    T.ok(stage >= 5, "the run is past the maps and the first item chunks")
     SlashCmdList.CTPROBE("collect status")
     T.ok(has("collect: running, stage"))
     local db = CTProbeDB
@@ -1585,7 +1585,7 @@ test("v17: /ctp collect resumes after a reload at the stage it was in, and stop 
     for _ = 1, 40000 do if has("collect: done; /reload to save") then break end st2.advance(1 / 32) end
     T.ok(has("collect: done; /reload to save"), "the run ends after the reload")
     local starts = 0
-    for _, l in ipairs(CTProbeDB.log) do if l:find("stage 2 of 11: shapes", 1, true) then starts = starts + 1 end end
+    for _, l in ipairs(CTProbeDB.log) do if l:find("stage 2 of 11: maps", 1, true) then starts = starts + 1 end end
     T.eq(starts, 1, "a finished stage does not run again")
     SlashCmdList.CTPROBE("collect stop")
     T.ok(has("collect: stopped"))
@@ -1679,6 +1679,53 @@ test("v17: /ctp values keeps channel ids for the default channels only, never a 
     T.ok(s["1"] and s["2"], "the default channels are asked")
     T.eq(s["5"], nil, "a channel that is not a default one is not asked")
     walk(v, function(x) T.ok(x ~= "SecretFriends" and x ~= "General - Elwynn Forest", "a channel name leaked") end)
+end)
+
+test("v17: /ctp harvest traits (Forever) initialises the view loadout for each spec with the documented call, no frame needed", function()
+    local st = probe({ client = "forever", widgets = true })
+    local inits, cfg = {}, false
+    _G.Constants = { TraitConsts = { VIEW_TRAIT_CONFIG_ID = -3 } }
+    _G.GetMaxLevelForPlayerExpansion = function() return 80 end
+    _G.GetNumClasses = function() return 1 end
+    _G.GetSpecializationInfoForClassID = function(c, i) return 70 + i, "Spec" .. i, "d", 1, "DAMAGER" end
+    _G.C_SpecializationInfo = { GetNumSpecializationsForClassID = function() return 2 end }
+    _G.C_ClassTalents = { GetTraitTreeForSpec = function() return 700 end, InitializeViewLoadout = function(spec, level) inits[#inits + 1] = spec .. "@" .. level; cfg = true end }
+    _G.C_Traits = { GetTreeNodes = function() return { 10 } end, GetNodeInfo = function(c, id) if cfg then return { ID = id, type = 1, maxRanks = 1, entryIDs = {} } end end,
+        GetEntryInfo = function() end, GetDefinitionInfo = function() end }
+    SlashCmdList.CTPROBE("harvest traits")
+    T.same(inits, { "71@80", "72@80" })
+    T.eq(CTProbeDB.harvest.traits.specs[71].nodes[10].maxRanks, 1, "the node data is read after the call")
+    T.eq(has("no node data yet"), nil)
+end)
+
+test("v17: /ctp collect asks once for the talent window when the view configuration stays empty, waits, and goes on when it is readable", function()
+    local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
+    CTProbeDB.collectRange = { items = 10, spells = 10 }
+    local open = false
+    _G.Constants = { TraitConsts = { VIEW_TRAIT_CONFIG_ID = -3 } }
+    _G.GetNumClasses = function() return 1 end
+    _G.GetSpecializationInfoForClassID = function() return 71, "Arms", "d", 1, "DAMAGER" end
+    _G.C_SpecializationInfo = { GetNumSpecializationsForClassID = function() return 1 end }
+    _G.C_ClassTalents = { GetTraitTreeForSpec = function() return 700 end }
+    _G.C_Traits = { GetTreeNodes = function() return { 10 } end, GetNodeInfo = function(c, id) if open then return { ID = id, maxRanks = 2 } end end, GetEntryInfo = function() end, GetDefinitionInfo = function() end }
+    SlashCmdList.CTPROBE("collect")
+    for _ = 1, 4000 do st.advance(1 / 32) end
+    local asks = 0
+    for _, l in ipairs(CTProbeDB.log) do if l:find("collect: open the talent window once", 1, true) then asks = asks + 1 end end
+    T.eq(asks, 1, "one chat line, however long it waits")
+    T.eq(has("collect: done; /reload to save"), nil, "the run waits at the traits stage")
+    T.eq(CTProbeDB.collect.stage, 8)
+    open = true
+    for _ = 1, 40000 do if has("collect: done; /reload to save") then break end st.advance(1 / 32) end
+    T.ok(has("collect: done; /reload to save"), "it goes on once the data is readable")
+    T.eq(CTProbeDB.harvest.traits.specs[71].nodes[10].maxRanks, 2)
+end)
+
+test("v17: /ctp collect asks for no talent window on a client with no trait trees", function()
+    local st = collectClientRun()
+    SlashCmdList.CTPROBE("collect")
+    for _ = 1, 40000 do if has("collect: done; /reload to save") then break end st.advance(1 / 32) end
+    T.eq(has("open the talent window"), nil)
 end)
 
 test("v17: the probe's TOC files and notes name the new file", function()
