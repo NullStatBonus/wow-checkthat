@@ -1740,125 +1740,6 @@ test("fix/l9-last: UnitNameUnmodified answers a non-nil realm cstring at level 9
     T.eq(ok(8, function() local n, r = UnitNameUnmodified("player"); return n, r end), "returned [Tester, nil]")
 end)
 -- === end of fix/l9-last ===
--- === feat/l9-uisource (#157): Blizzard's own UI Lua from a local source, for names the census only stubs ===
-local UIS = "tests/fixtures/UISource"
-local uisRestore
-local function uisClient(client, source)
-    if uisRestore then uisRestore() end -- a client leaves its globals behind: each starts from the state before the first
-    uisRestore = H.snapshot()
-    T.finally(function() if uisRestore then uisRestore(); uisRestore = nil end end)
-    local surface = assert(H.clientSurface(client, "."))
-    return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source })
-end
-
-test("feat/l9-uisource: the TOC reader takes a client's game types, drops [Family] paths and keeps order", function()
-    local U = dofile("tests/fake_uisource.lua")
-    local toc = io.open(UIS .. "/Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"):read("*a")
-    local era, forever = U.tocFiles(toc, U.GAME_TYPES.era), U.tocFiles(toc, U.GAME_TYPES.forever)
-    T.same(era, { "Util.lua", "Frames.lua", "Engine.lua", "Alias.lua", "Broken.lua", "Retry.lua", "Helper.lua", "Classic.lua" })
-    T.same(forever, { "Util.lua", "Frames.lua", "Engine.lua", "Alias.lua", "Broken.lua", "Retry.lua", "Helper.lua", "Mainline.lua" })
-end)
-
-test("feat/l9-uisource: the index names the file that defines each top-level function, mixin and utility table", function()
-    local U = dofile("tests/fake_uisource.lua")
-    local index = U.index(UIS .. "/Interface/AddOns", "era")
-    T.same(index.byName.Square, { "Blizzard_SharedXMLBase/Util.lua" })
-    T.same(index.byName.AuraUtil, { "Blizzard_SharedXMLBase/Util.lua" }) -- AuraUtil = {} and AuraUtil.member
-    T.same(index.byName.ApproximatelyEqual, { "Blizzard_SharedXML/Widget.lua" })
-    T.eq(index.byName.Sign[1], "Blizzard_SharedXMLBase/Classic.lua")
-    T.eq(index.byName.RoundToSignificantDigits, nil, "a forever-only file is not in the era index")
-end)
-
-test("feat/l9-uisource: no source configured, the hand ports and census stubs stay", function()
-    uisClient("era", nil)
-    T.eq(Square(), nil, "still the census stub")
-    T.ok(CopyValuesAsKeys({ 7 }) ~= "fixture-copy", "the hand port")
-end)
-
-test("feat/l9-uisource: a folder without Blizzard UI files installs nothing and says so", function()
-    local st = uisClient("era", UIS .. "/nowhere")
-    T.eq(Square(), nil)
-    T.ok(st.uiSource.error, "the report names the problem")
-end)
-
-test("feat/l9-uisource: a stub and a hand port give way to the real definition; a table keeps its identity", function()
-    local before = rawget(_G, "AuraUtil")
-    local st = uisClient("era", UIS)
-    T.eq(Square(), "fixture-square", "census stub")
-    T.eq(CopyValuesAsKeys(), "fixture-copy", "hand port")
-    T.eq(st.installedFrom.Square, "blizzard-ui")
-    T.eq(st.installedFrom.CopyValuesAsKeys, "blizzard-ui")
-    T.eq(st.generated.Square, nil, "no longer a stub")
-    T.ok(AuraUtil ~= nil and AuraUtil.ForEachAura() == "fixture-aura", "the census table's member")
-    T.eq(st.installedFrom["AuraUtil.ForEachAura"], "blizzard-ui")
-    T.eq(AuraUtil.NotInTheCensus, nil, "a member the census lacks stays out")
-    T.ok(st.installedFrom["AuraUtil.FindAura"] ~= "blizzard-ui", "a member that aliases a stub is no definition: the hand port stays")
-    T.eq(FixtureOnlyName, nil, "a name the census lacks stays out")
-    T.eq(st.generated["AuraUtil.ForEachAura"], nil)
-end)
-
-test("feat/l9-uisource: only utility addons install; a frame-making, failing or aliasing file installs nothing; a later helper is found", function()
-    local st = uisClient("era", UIS)
-    T.eq(ApproximatelyEqual(), nil, "Blizzard_SharedXML is read, not installed")
-    T.eq(NegateIf(), "fixture-frame-file", "a file that makes a frame while loading is read: the frame is the fake client's own")
-    T.eq(CalculateDistance(), nil, "an error undoes the file's definitions")
-    T.eq(select(1, ClampDegrees()), nil, "an alias of a stub is no definition")
-    T.eq(st.installedFrom.ClampDegrees, nil)
-    T.eq(CalculateDistanceSq(), "fixture-retry", "Retry.lua ran again after Helper.lua")
-    local skipped = st.uiSource.skipped
-    T.eq(skipped["Blizzard_SharedXMLBase/Frames.lua"], nil)
-    T.ok(skipped["Blizzard_SharedXMLBase/Broken.lua"]:find("fixture failure", 1, true))
-    T.eq(skipped["Blizzard_SharedXMLBase/Retry.lua"], nil)
-end)
-
-test("feat/l9-uisource: the client picks the TOC game types", function()
-    uisClient("forever", UIS)
-    T.eq(RoundToSignificantDigits and RoundToSignificantDigits(), "fixture-mainline")
-    T.eq(Sign and Sign(), nil, "the classic-only file stays out of Forever")
-    uisClient("era", UIS)
-    T.eq(Sign(), "fixture-classic")
-end)
-
-test("feat/l9-uisource: the real function reads the fake client through the sandbox", function()
-    uisClient("era", UIS)
-    T.eq(FixtureCallsGlobals, nil, "not a census name, so not installed")
-end)
-
-test("feat/l9-uisource: the source is level 9 only", function()
-    if uisRestore then uisRestore() end
-    uisRestore = H.snapshot()
-    T.finally(function() if uisRestore then uisRestore(); uisRestore = nil end end)
-    local surface = assert(H.clientSurface("era", "."))
-    H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, uiSource = UIS })
-    T.eq(Square(), nil, "level 8 ignores the source")
-end)
-
-test("feat/l9-uisource: the runner uses opts.uiSource, false turns it off, and the environment is the default", function()
-    local function run(opts)
-        opts.hooks = { t = function() return Square() end }
-        local r = Runner.run({ toc = ERA, level = 9, steps = { { hook = "t" } } }, opts)
-        local s = r.steps[#r.steps]
-        T.ok(s and s.ok, tostring(s and s.detail))
-        return s.detail
-    end
-    T.eq(run({ uiSource = UIS }), "returned [fixture-square]")
-    T.eq(run({ uiSource = false }), "returned []")
-    T.eq(H.uiSourceDir("era", false), nil)
-    T.eq(H.uiSourceDir("era", "x"), "x")
-    if not (os.getenv("CT_UI_SOURCE_ERA") or os.getenv("CT_UI_SOURCE_FOREVER")) then T.eq(H.uiSourceDir("era"), nil, "unset: no source") end
-end)
-test("feat/l9-uisource: load-time engine answers: CreateSecureDelegate, an inert answer, a number for a missing Enum member", function()
-    local st = uisClient("era", UIS)
-    local wrapped, early, member, later = CalculateAngleBetween()
-    T.eq(wrapped, "wrapped")
-    T.eq(early, "table", "a census stub answered an inert value while the file loaded")
-    T.eq(member, "number")
-    T.eq(later, 0, "at run time GetHaste answers as the fake client does (its typed default), not inert")
-    T.eq(CreateSecureDelegate, nil, "the engine function is for the sandbox, not the fake client")
-    T.eq(AuraUtil.fixtureState.count, 1, "an object's state reaches the census table")
-    T.eq(st.installedFrom.CalculateAngleBetween, "blizzard-ui")
-end)
--- === end of feat/l9-uisource ===
 
 -- fix/review-guess: a key, call or number default the model guessed is a run warning, once per name; level 8 has none
 test("level 9: a typo on a census frame is a guessed warning, once per name (fix/review-guess)", function()
@@ -2078,4 +1959,126 @@ test("review-core level 9: a load-on-demand addon loaded by a hook or by a handl
     T.eq(seen, "returned [true, nil/nil/nil, nil/nil/nil, nil/nil/nil, nil/nil/nil, addon's own, table, function]")
 end)
 -- === end of review-core fixes ===
+-- === feat/l9-uisource (#157): Blizzard's own UI Lua from a local source, for names the census only stubs ===
+local UIS = "tests/fixtures/UISource"
+local uisRestore
+local function uisClient(client, source)
+    if uisRestore then uisRestore() end -- a client leaves its globals behind: each starts from the state before the first
+    uisRestore = H.snapshot()
+    T.finally(function() if uisRestore then uisRestore(); uisRestore = nil end end)
+    local surface = assert(H.clientSurface(client, "."))
+    return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source })
+end
+
+test("feat/l9-uisource: the TOC reader takes a client's game types, drops [Family] paths and keeps order", function()
+    local U = dofile("tests/fake_uisource.lua")
+    local toc = io.open(UIS .. "/Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"):read("*a")
+    local era, forever = U.tocFiles(toc, U.GAME_TYPES.era), U.tocFiles(toc, U.GAME_TYPES.forever)
+    T.same(era, { "Util.lua", "Frames.lua", "Engine.lua", "Alias.lua", "Broken.lua", "Retry.lua", "Helper.lua", "Classic.lua" })
+    T.same(forever, { "Util.lua", "Frames.lua", "Engine.lua", "Alias.lua", "Broken.lua", "Retry.lua", "Helper.lua", "Mainline.lua" })
+end)
+
+test("feat/l9-uisource: the index names the file that defines each top-level function, mixin and utility table", function()
+    local U = dofile("tests/fake_uisource.lua")
+    local index = U.index(UIS .. "/Interface/AddOns", "era")
+    T.same(index.byName.Square, { "Blizzard_SharedXMLBase/Util.lua" })
+    T.same(index.byName.AuraUtil, { "Blizzard_SharedXMLBase/Util.lua" }) -- AuraUtil = {} and AuraUtil.member
+    T.same(index.byName.ApproximatelyEqual, { "Blizzard_SharedXML/Scroll/Widget.lua" })
+    T.eq(index.byName.Sign[1], "Blizzard_SharedXMLBase/Classic.lua")
+    T.eq(index.byName.RoundToSignificantDigits, nil, "a forever-only file is not in the era index")
+end)
+
+test("feat/l9-uisource: no source configured, the hand ports and census stubs stay", function()
+    uisClient("era", nil)
+    T.eq(Square(), nil, "still the census stub")
+    T.ok(CopyValuesAsKeys({ 7 }) ~= "fixture-copy", "the hand port")
+end)
+
+test("feat/l9-uisource: a folder without Blizzard UI files installs nothing and says so", function()
+    local st = uisClient("era", UIS .. "/nowhere")
+    T.eq(Square(), nil)
+    T.ok(st.uiSource.error, "the report names the problem")
+end)
+
+test("feat/l9-uisource: a stub and a hand port give way to the real definition; a table keeps its identity", function()
+    local before = rawget(_G, "AuraUtil")
+    local st = uisClient("era", UIS)
+    T.eq(Square(), "fixture-square", "census stub")
+    T.eq(CopyValuesAsKeys(), "fixture-copy", "hand port")
+    T.eq(st.installedFrom.Square, "blizzard-ui")
+    T.eq(st.installedFrom.CopyValuesAsKeys, "blizzard-ui")
+    T.eq(st.generated.Square, nil, "no longer a stub")
+    T.ok(AuraUtil ~= nil and AuraUtil.ForEachAura() == "fixture-aura", "the census table's member")
+    T.eq(st.installedFrom["AuraUtil.ForEachAura"], "blizzard-ui")
+    T.eq(AuraUtil.NotInTheCensus(), "fixture-extra", "a member the census lacks is added: a mixin gathers its methods from the mixins it builds on")
+    T.ok(st.installedFrom["AuraUtil.FindAura"] ~= "blizzard-ui", "a member that aliases a stub is no definition: the hand port stays")
+    T.eq(FixtureOnlyName, nil, "a name the census lacks stays out")
+    T.eq(st.generated["AuraUtil.ForEachAura"], nil)
+end)
+
+test("feat/l9-uisource: widget files stay out; a frame-making, failing or aliasing file installs nothing; a later helper is found", function()
+    local st = uisClient("era", UIS)
+    T.eq(ApproximatelyEqual(), nil, "a widget file (Scroll) is read, never installed")
+    T.eq(ClampMod(), "fixture-sharedxml", "another Blizzard_SharedXML file installs")
+    T.eq(NegateIf(), "fixture-frame-file", "a file that makes a frame while loading is read: the frame is the fake client's own")
+    T.eq(CalculateDistance(), nil, "an error undoes the file's definitions")
+    T.eq(select(1, ClampDegrees()), nil, "an alias of a stub is no definition")
+    T.eq(st.installedFrom.ClampDegrees, nil)
+    T.eq(CalculateDistanceSq(), "fixture-retry", "Retry.lua ran again after Helper.lua")
+    local skipped = st.uiSource.skipped
+    T.eq(skipped["Blizzard_SharedXMLBase/Frames.lua"], nil)
+    T.ok(skipped["Blizzard_SharedXMLBase/Broken.lua"]:find("fixture failure", 1, true))
+    T.eq(skipped["Blizzard_SharedXMLBase/Retry.lua"], nil)
+end)
+
+test("feat/l9-uisource: the client picks the TOC game types", function()
+    uisClient("forever", UIS)
+    T.eq(RoundToSignificantDigits and RoundToSignificantDigits(), "fixture-mainline")
+    T.eq(Sign and Sign(), nil, "the classic-only file stays out of Forever")
+    uisClient("era", UIS)
+    T.eq(Sign(), "fixture-classic")
+end)
+
+test("feat/l9-uisource: the real function reads the fake client through the sandbox", function()
+    uisClient("era", UIS)
+    T.eq(FixtureCallsGlobals, nil, "not a census name, so not installed")
+end)
+
+test("feat/l9-uisource: the source is level 9 only", function()
+    if uisRestore then uisRestore() end
+    uisRestore = H.snapshot()
+    T.finally(function() if uisRestore then uisRestore(); uisRestore = nil end end)
+    local surface = assert(H.clientSurface("era", "."))
+    H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, uiSource = UIS })
+    T.eq(Square(), nil, "level 8 ignores the source")
+end)
+
+test("feat/l9-uisource: the runner uses opts.uiSource, false turns it off, and the environment is the default", function()
+    local restore = H.snapshot()
+    T.finally(restore)
+    local function run(opts)
+        opts.hooks = { t = function() return Square() end }
+        local r = Runner.run({ toc = ERA, level = 9, steps = { { hook = "t" } } }, opts)
+        local s = r.steps[#r.steps]
+        T.ok(s and s.ok, tostring(s and s.detail))
+        return s.detail
+    end
+    T.eq(run({ uiSource = UIS }), "returned [fixture-square]")
+    T.eq(run({ uiSource = false }), "returned []")
+    T.eq(H.uiSourceDir("era", false), nil)
+    T.eq(H.uiSourceDir("era", "x"), "x")
+    if not (os.getenv("CT_UI_SOURCE_ERA") or os.getenv("CT_UI_SOURCE_FOREVER")) then T.eq(H.uiSourceDir("era"), nil, "unset: no source") end
+end)
+test("feat/l9-uisource: load-time engine answers: CreateSecureDelegate, an inert answer, a number for a missing Enum member", function()
+    local st = uisClient("era", UIS)
+    local wrapped, early, member, later = CalculateAngleBetween()
+    T.eq(wrapped, "wrapped")
+    T.eq(early, "table", "a census stub answered an inert value while the file loaded")
+    T.eq(member, "number")
+    T.eq(later, 0, "at run time GetHaste answers as the fake client does (its typed default), not inert")
+    T.eq(CreateSecureDelegate, nil, "the engine function is for the sandbox, not the fake client")
+    T.eq(AuraUtil.fixtureState.count, 1, "an object's state reaches the census table")
+    T.eq(st.installedFrom.CalculateAngleBetween, "blizzard-ui")
+end)
+-- === end of feat/l9-uisource ===
 finish()

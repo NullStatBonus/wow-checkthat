@@ -6,27 +6,34 @@
 --   1. index    the utility addons' TOC files give the Lua files in load order (a client's own game types only); a scan of the
 --               top-level text says which file defines each global function, mixin table and utility table.
 --   2. sandbox  each file runs once in an environment whose reads fall through to the fake client (so Blizzard's own calls hit
---               the fake answers) and whose load-time writes stay in the sandbox. A file that errors (it makes a
---               frame, or needs a global the fake client lacks) is undone and tried again after the others, then skipped.
+--               the fake answers) and whose load-time writes stay in the sandbox. While a file loads, the engine's own functions
+--               (CreateSecureDelegate), an inert answer for a census stub and a number for a missing Enum member are there. A frame a
+--               file makes is the fake client's own. A file that errors (it needs a global the fake client lacks) is undone and tried
+--               again after the others, then skipped.
 --   3. install  only names the census has, and only where the fake client still has the census stub: a function replaces the stub,
 --               and the real members of a census table replace its stub members. The path is marked "blizzard-ui" (the coverage
 --               probe counts it as modeled). Nothing else of the sandbox reaches the fake client.
 --
 -- H.level8 loads this before tests/fake_blizzard.lua and the other hand ports. It clears st.generated for the names it installs, so
 -- a hand port skips them: Blizzard's definition wins where the source has one, the hand port stays where it does not.
--- Utility addons only: no UI panel runs, and a file that creates a frame while it loads is skipped.
+-- Utility addons only: no UI panel is built (the panel addons are not read).
 local M = {}
+-- Path fragments of the files whose names are never installed: Blizzard's scroll, input-icon, help-tip and tooltip widgets. Their mixins run an OnLoad
+-- when a frame of a census template is made, the template data lacks the children their code reaches (a scroll bar's steppers and track), and
+-- a real OnLoad fails where a stub did not. Measured: installing them failed 8 of 101 re-test addon loads. They wait for the XML of the source.
+M.EXCLUDE = { "/Scroll/", "/InputIcons/", "HelpTip", "Tooltip" }
+function M.excluded(id) for _, p in ipairs(M.EXCLUDE) do if id:find(p, 1, true) then return true end end return false end
 local ioerr, dbgtb = io.stderr, debug.traceback
-local inert = setmetatable({}, { __index = function(t, k) if type(k) ~= "number" then return t end end, __call = function(t) return t end, __newindex = function() end })
+local inert = setmetatable({}, { __index = function(t, k) if type(k) ~= "number" then return t end end, __call = function(t) return t end, __newindex = function() end,
+    -- What a stub that answers nothing would give where a value is used: no text, zero, false.
+    __tostring = function() return "" end, __concat = function(a, b) return (a == nil or type(a) == "table" and "" or a) .. (b == nil or type(b) == "table" and "" or b) end,
+    __add = function() return 0 end, __sub = function() return 0 end, __mul = function() return 0 end, __div = function() return 0 end,
+    __mod = function() return 0 end, __pow = function() return 0 end, __unm = function() return 0 end,
+    __lt = function() return false end, __le = function() return false end })
 local loadingNow = false -- a function that answered inert while a file loaded answers nothing afterwards, as the stub does
 local function inertCall() if loadingNow then return inert end end
 
 -- Non-panel addons: helpers, mixins, colours and utility tables. A panel (Blizzard_AuctionHouseUI and the like) is never read.
--- Read into the sandbox so a file finds its helpers; only names defined in M.INSTALL addons reach the fake client. The others
--- (Blizzard_SharedXML's scroll, tooltip and input-icon templates and the like) are widget logic whose mixins need a frame's OnLoad and
--- scripts to run in the game's order, which the fake client does not do for Blizzard templates: half-real, they fail where a stub did not.
-M.INSTALL = { Blizzard_SharedXMLBase = true, Blizzard_FrameXMLBase = true, Blizzard_FrameXMLUtil = true, Blizzard_Colors = true,
-    Blizzard_DebugUtil = true, Blizzard_ShakeUtil = true }
 M.ADDONS = { "Blizzard_SharedXMLBase", "Blizzard_SharedXML", "Blizzard_SharedXMLGame", "Blizzard_FrameXMLBase", "Blizzard_FrameXMLUtil",
     "Blizzard_Colors", "Blizzard_DebugUtil", "Blizzard_ShakeUtil", "Blizzard_UIParentUtil", "Blizzard_LFGUtil", "Blizzard_TimerunningUtil",
     "Blizzard_GamepadSharedUtility", "Blizzard_WeeklyRewardsUtil", "Blizzard_MapCanvasSecureUtil" }
@@ -232,13 +239,16 @@ function M.load(st, folder, client)
     for _, name in ipairs(names) do
         local value, target = rawget(E, name), rawget(_G, name)
         local files = index.byName[name]
-        if not M.INSTALL[files[#files]:match("^[^/]+")] then value = nil end -- the last file to define a name wins, as in the game
+        if M.excluded(files[#files]) then value = nil end -- the last file to define a name wins, as in the game
         if type(value) == "function" and (isStub[value] or value == inertCall) then -- an alias of a stub: no definition
         elseif type(value) == "function" and type(target) == "function" and st.generated[name] == target then
             rawset(_G, name, take(name, value))
         elseif type(value) == "table" and type(target) == "table" and value ~= target then
             for member, fn in pairs(value) do
                 if type(member) ~= "string" or fn == inertCall then goto continue end
+                -- A mixin gathers its methods from the mixins it builds on (ScrollBarMixin takes CallbackRegistryMixin's): the table is
+                -- completed with every member the census table lacks, or a real OnLoad finds no RegisterCallback.
+                if type(fn) == "function" and not isStub[fn] and rawget(target, member) == nil then rawset(target, member, fn); goto continue end
                 -- An object Blizzard made and set up (EventRegistry: callbackTables, executingEvents) hands its state to the census table.
                 if type(fn) ~= "function" and fn ~= nil and (rawget(target, member) == nil or (type(fn) == "table" and type(rawget(target, member)) == "table")) then
                     rawset(target, member, fn); goto continue
