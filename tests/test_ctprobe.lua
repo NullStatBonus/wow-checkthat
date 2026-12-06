@@ -1064,7 +1064,8 @@ test("/ctp harvest items keeps game data only, asks for uncached items and reads
     T.same(h.items[6948], nil, "the first batch has not reached 6948")
     st.advance(0.1); st.advance(0.1)
     T.same(row(h.items[6948]), { name = "Hearthstone", quality = 1, level = 1, equipLoc = "", icon = 134414, classID = 15, subClassID = 0, nReturns = 13 })
-    T.ok(#requested > 1000, "uncached ids are requested")
+    T.ok(#requested >= 1, "an uncached id the client knows locally is requested")
+    for _, id in ipairs(requested) do T.ok(id == 2092, "only an id GetItemInfoInstant knows is asked for, not " .. id) end
     T.eq(h.items[2092], nil, "an item that has not loaded is not stored yet")
     loaded[2092] = late[2092]
     fire("ITEM_DATA_LOAD_RESULT", 2092, true)
@@ -1132,7 +1133,8 @@ end)
 
 test("/ctp harvest items keeps an old row when an item gives no answer, and drops it when the client says it is missing", function()
     local st, fire = probe({ client = "forever", widgets = true })
-    _G.C_Item = { GetItemInfo = function() end, RequestLoadItemDataByID = function() end }
+    _G.C_Item = { GetItemInfo = function() end, RequestLoadItemDataByID = function() end,
+        GetItemInfoInstant = function(id) if id == 10 or id == 11 then return id, "Miscellaneous", "Junk", "", 1, 15, 0 end end }
     local old = { name = "Old Name", quality = 1, level = 1, equipLoc = "", icon = 1, classID = 0, subClassID = 0 }
     CTProbeDB.harvest = { build = { GetBuildInfo() }, maps = {}, spells = {}, items = { [10] = old, [11] = old } }
     SlashCmdList.CTPROBE("harvest items 10 11")
@@ -1632,7 +1634,11 @@ test("v18: after a reload /ctp collect goes on at the next part, never on its ow
 end)
 
 test("v18: a reload in the middle of a part says so and starts nothing; /ctp collect runs that part again", function()
-    local st = collectClientRun()
+    -- Items the client knows locally but has not loaded: the scan asks and waits, so the part is still running after a few frames.
+    local st = collectClientRun(function()
+        _G.C_Item = { GetItemInfo = function() end, RequestLoadItemDataByID = function() end,
+            GetItemInfoInstant = function(id) return id, "Miscellaneous", "Junk", "", 1, 15, 0 end }
+    end)
     SlashCmdList.CTPROBE("collect")
     run(st, 3)
     T.eq(CTProbeDB.collect.running, true)
@@ -1830,7 +1836,7 @@ test("v18: on Forever the item requests go a few at a time, wait for the answers
     local requested = {}
     _G.C_Item = {
         GetItemInfo = function() end,
-        GetItemInfoInstant = function() end,
+        GetItemInfoInstant = function(id) return id, "Miscellaneous", "Junk", "", 1, 15, 0 end, -- every id is known locally, so each is asked for
         RequestLoadItemDataByID = function(id) requested[#requested + 1] = id end,
     }
     SlashCmdList.CTPROBE("harvest items 1 1000")
@@ -1851,7 +1857,8 @@ end)
 test("v18: on Era the item requests keep the v17 pace", function()
     local st = probe({ client = "era", widgets = true })
     local requested = {}
-    _G.C_Item = { GetItemInfo = function() end, GetItemInfoInstant = function() end, RequestLoadItemDataByID = function(id) requested[#requested + 1] = id end }
+    _G.C_Item = { GetItemInfo = function() end, GetItemInfoInstant = function(id) return id, "Miscellaneous", "Junk", "", 1, 15, 0 end,
+        RequestLoadItemDataByID = function(id) requested[#requested + 1] = id end }
     SlashCmdList.CTPROBE("harvest items 1 1000")
     T.eq(#requested, 300, "a whole batch of 300 in the first frame")
 end)

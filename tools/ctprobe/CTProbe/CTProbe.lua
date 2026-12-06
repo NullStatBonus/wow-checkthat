@@ -1379,7 +1379,9 @@ local function harvestItems(first, last, onDone)
                 local ins = itemInstant(i)
                 h.itemsInstant = h.itemsInstant or {}
                 h.itemsInstant[i] = ins and packRow(ins) -- nil drops an old row
-                if request then
+                -- Only an id the client's own item data knows (GetItemInfoInstant answers) is asked of the server: an id that does not exist
+                -- never answers, and asking for every one made the scan wait out each burst (very slow on Forever).
+                if request and ins then
                     pcall(request, i)
                     pend(i)
                     asked = asked + 1
