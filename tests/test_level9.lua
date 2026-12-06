@@ -1856,6 +1856,7 @@ end)
 
 test("level 9: H.level8 sources a fake_defaults nothing answer as '(nothing)' and a real answer plainly", function()
     local restore = H.snapshot() -- a client built here strips dofile and the like from _G: put them back
+    local restore = H.snapshot() -- a client build hides the runner's globals; the tests after this one need them
     T.finally(restore)
     local st = H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true, gameData = true, level8 = true, level9 = true,
         clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
@@ -2082,4 +2083,209 @@ test("feat/l9-uisource: the runner uses opts.uiSource, false turns it off, and t
     if not (os.getenv("CT_UI_SOURCE_ERA") or os.getenv("CT_UI_SOURCE_FOREVER")) then T.eq(H.uiSourceDir("era"), nil, "unset: no source") end
 end)
 -- === end of feat/l9-uisource ===
+-- === feat/l9-widgetstate: a setter keeps its state and the getter of its slot answers it (tests/fake_widgetstate.lua) ===
+test("level 9 widget state: a setter's value is read back by its getter, level 8 answers the typed default", function()
+    local function f()
+        local b = CreateFrame("Button", nil, UIParent)
+        local before = { b:IsMovable(), b:IsEnabled(), b:IsMouseEnabled(), b:GetFrameStrata() }
+        b:SetMovable(true); b:EnableMouse(false); b:Disable(); b:SetFrameStrata("DIALOG"); b:SetClampedToScreen(true)
+        b:EnableKeyboard(true); b:SetFrameLevel(7); b:SetToplevel(true)
+        local mid = { b:IsMovable(), b:IsEnabled(), b:IsMouseEnabled(), b:GetFrameStrata(), b:IsClampedToScreen(), b:IsKeyboardEnabled(), b:GetFrameLevel() }
+        b:Enable(); b:SetEnabled(false)
+        local late = b:IsEnabled()
+        b:SetEnabled(true)
+        return table.concat({ tostring(before[1]), tostring(before[2]), tostring(before[3]), tostring(before[4]) }, ",") .. "|"
+            .. table.concat({ tostring(mid[1]), tostring(mid[2]), tostring(mid[3]), tostring(mid[4]), tostring(mid[5]), tostring(mid[6]), tostring(mid[7]) }, ",")
+            .. "|" .. tostring(late) .. "," .. tostring(b:IsEnabled())
+    end
+    T.eq(ok(9, f, FOREVER), "returned [false,true,true,MEDIUM|true,false,false,DIALOG,true,true,7|false,true]")
+    -- level 8 keeps the typed defaults: nothing was kept
+    T.eq(ok(8, f, FOREVER), "returned [false,false,false,nil|false,false,false,nil,false,false,0|false,false]")
+end)
+
+test("level 9 widget state: font string, texture and bar getters answer what was set, and a new object its default", function()
+    T.eq(ok(9, function()
+        local fs = UIParent:CreateFontString()
+        local a = { fs:GetJustifyH(), fs:GetJustifyV(), select("#", fs:GetShadowOffset()) }
+        fs:SetJustifyH("LEFT"); fs:SetJustifyV("TOP"); fs:SetShadowOffset(1, -1); fs:SetSpacing(3); fs:SetWordWrap(false)
+        local eb = CreateFrame("EditBox", nil, UIParent); eb:SetTextInsets(1, 2, 3, 4)
+        local x, y = fs:GetShadowOffset()
+        local t = UIParent:CreateTexture()
+        local r1, g1, b1, a1 = t:GetVertexColor()
+        t:SetVertexColor(0.5, 0.25, 0.125); t:SetBlendMode("ADD"); t:SetDrawLayer("OVERLAY", 3); t:SetDesaturated(true)
+        local r2, g2, b2, a2 = t:GetVertexColor()
+        local layer, sub = t:GetDrawLayer()
+        local s = CreateFrame("StatusBar", nil, UIParent)
+        s:SetOrientation("VERTICAL"); s:SetStatusBarColor(1, 0, 0)
+        return table.concat({ a[1], a[2], a[3], fs:GetJustifyH(), fs:GetJustifyV(), x, y, fs:GetSpacing(), tostring(fs:CanWordWrap()), table.concat({ eb:GetTextInsets() }, "-"),
+            r1, g1, b1, a1, r2, g2, b2, a2, t:GetBlendMode(), layer, sub, tostring(t:IsDesaturated()), s:GetOrientation(), s:GetStatusBarColor() }, ",")
+    end, FOREVER), "returned [CENTER,MIDDLE,2,LEFT,TOP,1,-1,3,false,1-2-3-4,1,1,1,1,0.5,0.25,0.125,1,ADD,OVERLAY,3,true,VERTICAL,1,0,0,1]")
+end)
+
+test("level 9 widget state: anchors are kept, replaced by point name, cleared, and give the frame's rectangle", function()
+    local function f()
+        local p = CreateFrame("Frame", nil, UIParent)
+        local lonely = { p:GetLeft(), p:GetNumPoints(), select("#", p:GetPoint()) }
+        p:SetSize(100, 50); p:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 10, 20)
+        local c = CreateFrame("Frame", nil, p)
+        c:SetSize(20, 10); c:SetPoint("CENTER")
+        local cx, cy = c:GetCenter()
+        local pt, rel, relPt, x, y = p:GetPoint()
+        local out = { p:GetLeft(), p:GetBottom(), p:GetRight(), p:GetTop(), cx, cy, pt, tostring(rel == UIParent), relPt, x, y, p:GetNumPoints() }
+        p:SetPoint("BOTTOMLEFT", 5, 6)
+        local x2, y2 = select(4, p:GetPoint(1))
+        p:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -5, -5)
+        local n = p:GetNumPoints()
+        local w, h = select(3, p:GetRect())
+        p:ClearAllPoints()
+        local all = CreateFrame("Frame", nil, p); all:SetAllPoints()
+        local ap = all:GetPoint(2)
+        return table.concat({ tostring(lonely[1]), lonely[2], lonely[3], table.concat(out, ","), x2, y2, n, w > 0 and "wide" or "flat", p:GetNumPoints(),
+            tostring(p:GetLeft()), tostring(ap), all:GetNumPoints(), all:GetLeft() == nil and "nil" or "set" }, ";")
+    end
+    T.eq(ok(9, f, FOREVER), "returned [nil;0;0;10,20,110,70,60,45,BOTTOMLEFT,true,BOTTOMLEFT,10,20,1;5;6;2;wide;0;nil;BOTTOMRIGHT;2;nil]")
+    -- level 8 keeps the measured constant GetPoint
+    T.eq(ok(8, function() local p = CreateFrame("Frame"); p:SetPoint("TOP"); return p:GetNumPoints(), (p:GetPoint()) end, FOREVER), "returned [0, CENTER]")
+end)
+
+test("level 9 widget state: text sizes follow the text and the font, a fixed width wraps and truncates", function()
+    T.eq(ok(9, function()
+        local fs = UIParent:CreateFontString()
+        local empty = { fs:GetStringWidth(), fs:GetStringHeight(), 0, fs:GetNumLines() }
+        fs:SetFont("Fonts\\FRIZQT__.TTF", 10, ""); fs:SetText("abcd|cff00ff00efgh|r")
+        local eb = CreateFrame("EditBox"); eb:SetText("abcd|cff00ff00efgh|r")
+        local one = { fs:GetStringWidth(), fs:GetStringHeight(), eb:GetNumLetters(), fs:GetNumLines() }
+        fs:SetFormattedText("%d lines\nof %s", 2, "text")
+        local two = { fs:GetStringWidth(), fs:GetStringHeight(), fs:GetNumLines(), fs:GetText() }
+        fs:SetWidth(20); fs:SetWordWrap(false)
+        local cut = { fs:IsTruncated(), fs:GetStringWidth() > 20, fs:GetUnboundedStringWidth() > 20 }
+        fs:SetWordWrap(true)
+        local wrapped = { fs:IsTruncated(), fs:GetStringWidth(), fs:GetNumLines() }
+        return table.concat({ table.concat(empty, ","), table.concat(one, ","), table.concat(two, ","), tostring(cut[1]), tostring(cut[2]), tostring(cut[3]),
+            tostring(wrapped[1]), wrapped[2], wrapped[3] }, ";")
+    end, FOREVER), "returned [0,0,0,0;40,10,8,1;35,20,2,2 lines" .. "\n" .. "of text;true;true;true;false;20;4]")
+    T.eq(ok(8, function() local fs = UIParent:CreateFontString(); fs:SetText("abcd"); return fs:GetStringWidth() end, FOREVER), "returned [80]")
+end)
+
+test("level 9 widget state: edit box focus moves between boxes and runs the focus scripts; Insert and numbers use the text", function()
+    T.eq(ok(9, function()
+        local log = {}
+        local a, b = CreateFrame("EditBox", nil, UIParent), CreateFrame("EditBox", nil, UIParent)
+        a:SetScript("OnEditFocusGained", function() log[#log + 1] = "a+" end); a:SetScript("OnEditFocusLost", function() log[#log + 1] = "a-" end)
+        b:SetScript("OnEditFocusGained", function() log[#log + 1] = "b+" end)
+        local none = a:HasFocus()
+        a:SetFocus(); a:SetFocus(); local first = { a:HasFocus(), b:HasFocus() } -- a second call keeps focus and runs no script
+        b:SetFocus(); local second = { a:HasFocus(), b:HasFocus() }
+        b:ClearFocus()
+        a:SetText("12"); a:Insert("5")
+        local n = a:GetNumber()
+        a:SetNumber(7)
+        return table.concat({ tostring(none), tostring(first[1]), tostring(first[2]), tostring(second[1]), tostring(second[2]), tostring(b:HasFocus()),
+            table.concat(log, "/"), a:GetText(), n, a:GetNumber() }, ",")
+    end, FOREVER), "returned [false,true,false,false,true,false,a+/a-/b+,7,125,7]")
+end)
+
+test("level 9 widget state: texture coordinates, atlas, masks and the button textures are kept", function()
+    T.eq(ok(9, function()
+        local t = UIParent:CreateTexture()
+        local d = { t:GetTexCoord() }
+        t:SetTexCoord(0.1, 0.9, 0.2, 0.8)
+        local c = { t:GetTexCoord() }
+        t:SetTexCoord(0, 1, 1, 0, 0, 0, 1, 1)
+        local e = { t:GetTexCoord() }
+        t:SetAtlas("bag-border")
+        local m1, m2 = UIParent:CreateMaskTexture(), UIParent:CreateMaskTexture()
+        t:AddMaskTexture(m1); t:AddMaskTexture(m2); t:AddMaskTexture(m1); t:RemoveMaskTexture(m1)
+        local b = CreateFrame("Button", nil, UIParent)
+        b:SetNormalTexture("Interface\\Icons\\X"); b:SetHighlightTexture("Interface\\Icons\\Y", "ADD")
+        local nt, ht = b:GetNormalTexture(), b:GetHighlightTexture()
+        local again = b:GetNormalTexture() == nt
+        b:ClearNormalTexture()
+        return table.concat({ table.concat(d, ""), table.concat(c, ","), table.concat(e, ""), t:GetAtlas(), t:GetNumMaskTextures(), tostring(t:GetMaskTexture(1) == m2),
+            tostring(nt:GetTexture()), ht:GetBlendMode(), tostring(again), tostring(b:GetNormalTexture() ~= nt) }, ";")
+    end, FOREVER), "returned [00011011;0.1,0.2,0.1,0.8,0.9,0.2,0.9,0.8;01100011;bag-border;1;true;Interface\\Icons\\X;ADD;true;true]")
+end)
+
+test("level 9 widget state: events, dragging, animations and ranges answer what was done", function()
+    T.eq(ok(9, function()
+        local f = CreateFrame("Frame", nil, UIParent)
+        local none = f:IsEventRegistered("PLAYER_LOGIN")
+        f:RegisterEvent("PLAYER_LOGIN"); f:RegisterEvent("BAG_UPDATE")
+        local on = f:IsEventRegistered("PLAYER_LOGIN")
+        f:UnregisterEvent("PLAYER_LOGIN")
+        local mid = { f:IsEventRegistered("PLAYER_LOGIN"), f:IsEventRegistered("BAG_UPDATE") }
+        f:UnregisterAllEvents()
+        local d0 = f:IsDragging(); f:StartMoving(); local d1 = f:IsDragging(); f:StopMovingOrSizing(); local d2 = f:IsDragging()
+        local g = f:CreateAnimationGroup()
+        local a1, a2 = g:CreateAnimation("Alpha"), g:CreateAnimation("Translation")
+        a1:SetDuration(0.5); a1:SetOrder(1); a1:SetStartDelay(2)
+        local sf = CreateFrame("ScrollFrame", nil, UIParent); local ch = CreateFrame("Frame", nil, sf)
+        sf:SetSize(100, 100); ch:SetSize(100, 340); sf:SetScrollChild(ch); sf:SetVerticalScroll(50)
+        return table.concat({ tostring(none), tostring(on), tostring(mid[1]), tostring(mid[2]), tostring(f:IsEventRegistered("BAG_UPDATE")),
+            tostring(d0), tostring(d1), tostring(d2), select("#", g:GetAnimations()), a1:GetDuration(), a2:GetDuration(),
+            sf:GetVerticalScrollRange(), sf:GetHorizontalScrollRange(), sf:GetVerticalScroll(), tostring(f:IsMouseOver()), tostring(f:IsForbidden()) }, ",")
+    end, FOREVER), "returned [false,true,false,true,false,false,true,false,2,0.5,0,240,0,50,false,false]")
+end)
+
+test("level 9 widget state: a stored value is the one the setter was given, nilable arguments and defaults included", function()
+    T.eq(ok(9, function()
+        local t = UIParent:CreateTexture()
+        t:SetVertexColor(1, 0, 0)
+        local _, _, _, a = t:GetVertexColor()
+        local f = CreateFrame("Frame", nil, UIParent)
+        f:SetHitRectInsets(1, 2, 3, 4)
+        return a, select(4, f:GetHitRectInsets()), (select(2, f:GetResizeBounds()))
+    end, FOREVER), "returned [1, 4, 0]")
+end)
+
+test("level 9 widget state: every widget method used by three addon families is modeled; level 8 keeps defaulting them", function()
+    local jns = {}
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", jns)
+    local f = assert(io.open("tools/clients/usage.json")); local usage = jns.Json.Decode(f:read("*a")); f:close()
+    local unmodeled = {}
+    for _, client in ipairs({ "era", "forever" }) do
+        local surface = assert(H.clientSurface(client, "."))
+        -- each client build hides the runner's globals, so the globals come back after each
+        local function classes(level9)
+            local back = H.snapshot()
+            local frames = H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = level9, taint = true,
+                clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } }).frames
+            local out = {}
+            for name, row in pairs(usage.usage[client].widgetMethods) do if row[1] >= 3 then out[name] = H.memberClass(frames, name) end end
+            back()
+            return out
+        end
+        local c9, c8 = classes(true), classes(false)
+        local defaulted8 = 0
+        for name, class in pairs(c9) do
+            if class ~= "modeled" then unmodeled[#unmodeled + 1] = client .. ":" .. name end
+            if c8[name] == "defaulted" then defaulted8 = defaulted8 + 1 end
+        end
+        T.ok(defaulted8 > 100, client .. " defaulted at level 8: " .. defaulted8)
+    end
+    table.sort(unmodeled)
+    T.same(unmodeled, {})
+end)
+
+test("widget-returns.json keeps its level 8 keys and adds the state model by addition", function()
+    local jns = {}
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", jns)
+    local f = assert(io.open("tools/clients/widget-returns.json")); local d = jns.Json.Decode(f:read("*a")); f:close()
+    T.eq(d.format, 1)
+    T.same(d.clients.forever.SetAlpha, {})
+    T.same(d.clients.forever.GetAlpha, { { "SingleColorValue", false } })
+    T.same(d.state.forever.SetAlpha, { "s", "Alpha" })
+    T.same(d.state.forever.GetAlpha, { "g", "Alpha" })
+    T.same(d.state.forever.EnableMouse, { "en", "MouseEnabled" })
+    T.same({ d.state.forever.IsMouseEnabled[1], d.state.forever.IsMouseEnabled[2] }, { "g", "MouseEnabled" })
+    T.same(d.state.forever.SetEnabled[3], { ["1"] = false }) -- a documented argument default rides along
+    T.same(d.state.forever.Disable, { "dis", "Enabled" })
+    T.same(d.state.forever.SetSize, { "s", "Size" })
+    T.same(d.state.forever.DoesClipChildren, { "g", "ClipsChildren" })
+    -- a pair needs matching shapes: SetTexCoord (4 values) and GetTexCoord (8) stay apart, and a lone setter keeps its own slot
+    T.same(d.state.forever.SetTexCoord, { "s", "TexCoord!" })
+    T.eq(d.state.forever.GetTexCoord, nil)
+end)
+-- === end of feat/l9-widgetstate ===
+
 finish()
