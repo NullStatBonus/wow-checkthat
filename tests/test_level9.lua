@@ -936,23 +936,23 @@ end)
 
 test("#407 level 9: after Item:ContinueOnItemLoad a loaded item has a name, before it has none", function()
     local function f(ctx)
-        local before = C_Item.GetItemNameByID(6948)
-        local item = Item:CreateFromItemID(6948)
+        local before = C_Item.GetItemNameByID(1006948)
+        local item = Item:CreateFromItemID(1006948)
         local called
-        item:ContinueOnItemLoad(function() called = C_Item.GetItemNameByID(6948) end)
+        item:ContinueOnItemLoad(function() called = C_Item.GetItemNameByID(1006948) end)
         ctx.advance(0)
-        local name = C_Item.GetItemNameByID(6948)
+        local name = C_Item.GetItemNameByID(1006948)
         return before, called, name, C_Item.GetItemNameByID(7073)
     end
-    T.eq(ok(9, f, FOREVER), "returned [nil, Item 6948, Item 6948]")
+    T.eq(ok(9, f, FOREVER), "returned [nil, Item 1006948, Item 1006948]")
     T.eq(ok(8, function(ctx)
-        Item:CreateFromItemID(6948):ContinueOnItemLoad(function() end); ctx.advance(0); return C_Item.GetItemNameByID(6948)
+        Item:CreateFromItemID(1006948):ContinueOnItemLoad(function() end); ctx.advance(0); return C_Item.GetItemNameByID(1006948)
     end, FOREVER), "returned []")
     local function g(ctx)
-        Item:CreateFromItemID(6948):ContinueOnItemLoad(function() end); ctx.advance(0)
-        return (GetItemInfo(6948))
+        Item:CreateFromItemID(1006948):ContinueOnItemLoad(function() end); ctx.advance(0)
+        return (GetItemInfo(1006948)), (GetItemInfo(6948))
     end
-    T.eq(ok(9, g, ERA), "returned [Item 6948]")
+    T.eq(ok(9, g, ERA), "returned [Item 1006948, Hearthstone]") -- a recorded item has its measured name
 end)
 
 test("#407 function-returns.json lists the documented arrays, and an older file without the key still loads", function()
@@ -1896,22 +1896,22 @@ test("review-core level 9: a loaded item's name fallback calls the function once
     local function run(level, tail)
         local calls = 0
         local r = Runner.run({ toc = ERA, level = level, steps = { { hook = "t" } } }, { loaded = function(_, s) st = s end, hooks = { t = function()
-            st.items.loaded[6948] = true
+            st.items.loaded[1006948] = true
             C_Item.GetItemNameByID = function() calls = calls + 1 end
             C_Item.GetItemQualityByID = function() calls = calls + 100 end
             C_Item.GetItemInfo = function() calls = calls + 10000 end
             st.gateItems("C_Item.GetItemNameByID"); st.gateItems("C_Item.GetItemQualityByID"); st.gateItems("C_Item.GetItemInfo")
-            local name = C_Item.GetItemNameByID(6948)
-            local n = select("#", C_Item.GetItemQualityByID(6948))
-            local n2 = select("#", C_Item.GetItemInfo(6948))
-            if tail then return C_Item.GetItemNameByID(6948) end -- a tail call: the report counts a call from the addon's side
+            local name = C_Item.GetItemNameByID(1006948)
+            local n = select("#", C_Item.GetItemQualityByID(1006948))
+            local n2 = select("#", C_Item.GetItemInfo(1006948))
+            if tail then return C_Item.GetItemNameByID(1006948) end -- a tail call: the report counts a call from the addon's side
             return name, n, n2, calls
         end } })
         return r, r.steps[#r.steps]
     end
     local r, s = run(9)
     T.ok(s.ok, tostring(s.detail))
-    T.eq(s.detail, "returned [Item 6948, 0, 1, 10101]")
+    T.eq(s.detail, "returned [Item 1006948, 0, 1, 10101]")
     local found
     for _, e in ipairs(select(1, run(9, true)).emptyCalls or {}) do if e.name == "C_Item.GetItemNameByID" then found = e end end
     T.ok(found and found.defaulted, "the placeholder name is a default in the answered-nothing report")
@@ -2364,7 +2364,7 @@ test("level 9 character: equipment answers from the slots and fires its events",
         return J(GetInventoryItemLink("player", 1), GetInventoryItemID("player", 1), GetInventoryItemTexture("player", 1), GetInventoryItemQuality("player", 1),
             dur, max, GetInventoryItemID("player", 16), GetInventoryItemLink("player", 2), GetInventoryItemID("target", 1), (GetInventorySlotInfo("HEADSLOT")),
             (GetRepairAllCost()), table.concat(got, ","))
-    end, ERA), "returned [|cffa335ee|Hitem:12640:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Item 12640]|h|r|12640|133070|4|30|60|19019|nil|nil|1|300|PLAYER_EQUIPMENT_CHANGED|1|false,PLAYER_EQUIPMENT_CHANGED|16|false,UNIT_INVENTORY_CHANGED|player]")
+    end, ERA), "returned [|cffa335ee|Hitem:12640:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Lionheart Helm]|h|r|12640|133070|4|30|60|19019|nil|nil|1|300|PLAYER_EQUIPMENT_CHANGED|1|false,PLAYER_EQUIPMENT_CHANGED|16|false,UNIT_INVENTORY_CHANGED|player]")
 end)
 
 test("level 9 character: bags answer item info, free slots and counts, and fire BAG_UPDATE", function()
@@ -2728,5 +2728,157 @@ do
     end)
 end
 -- === end of feat/bar-defaults ===
+-- === feat/bar-capi: item database, event list, game rules, specialization, registries, strings ===
+local function withState(level, fn, toc, spec)
+    local st
+    local r = Runner.run(spec and (function() local s = { toc = toc or ERA, level = level, steps = { { hook = "t" } } }; for k, v in pairs(spec) do s[k] = v end; return s end)()
+        or { toc = toc or ERA, level = level, steps = { { hook = "t" } } }, { loaded = function(_, s) st = s end, hooks = { t = function(ctx) return fn(ctx, st) end } })
+    local s = r.steps[#r.steps]
+    T.ok(s and s.ok, tostring(s and s.detail))
+    return s.detail, r
+end
+
+test("bar-capi: a recorded item answers as recorded, a call without the data asks for it (level 8 keeps nothing)", function()
+    local function f(ctx)
+        local got = watch("GET_ITEM_INFO_RECEIVED")
+        local name, link, quality = C_Item.GetItemInfo(12640)
+        local id, itemType, subType, loc, icon, classID, subClassID = C_Item.GetItemInfoInstant(12640)
+        local before = select("#", C_Item.GetItemInfo(424242))
+        ctx.advance(0)
+        return J(name, quality, id, itemType, subType, loc, icon, classID, subClassID, before, C_Item.GetItemInfo(424242), table.concat(got, ","))
+    end
+    T.eq(ok(9, f), "returned [Lionheart Helm|4|12640|Armor|Plate|INVTYPE_HEAD|133138|4|4|0|Item 424242|GET_ITEM_INFO_RECEIVED|424242|true]")
+    T.eq(ok(8, function() return J(C_Item.GetItemInfo(12640)) end), "returned []")
+end)
+
+test("bar-capi: items a recordings folder holds answer equippable, ranged, consumable and by name", function()
+    local spec = { recordings = "tests/fixtures/Level9/rec" }
+    T.eq(ok(9, function()
+        return J(C_Item.IsEquippableItem(90001), C_Item.IsEquippableItem(90003), C_Item.ItemHasRange(90002), C_Item.ItemHasRange(90001),
+            C_Item.IsConsumableItem(90003), C_Item.IsConsumableItem(90001), C_Item.DoesItemExistByID(90001), C_Item.DoesItemExistByID(5),
+            C_Item.GetItemIDForItemInfo("Test Bow"), C_Item.GetItemIDForItemInfo("item:90003"), C_Item.GetItemIDForItemInfo("|cff|Hitem:90001::::|h[x]|h|r"),
+            C_Item.GetDetailedItemLevelInfo(90001), (C_Item.GetItemInfo("Test Blade")), select(7, C_Item.GetItemInfoInstant(90001)))
+    end, ERA, spec), "returned [true|false|true|false|true|false|true|false|90002|90003|90001|40|Test Blade|8]")
+end)
+
+test("bar-capi: IsEquippedItem answers from the worn items of the character state", function()
+    T.eq(ok(9, function(ctx)
+        local before = C_Item.IsEquippedItem(12640)
+        ctx.character({ equipment = { [1] = 12640 } })
+        local after, other = C_Item.IsEquippedItem(12640), C_Item.IsEquippedItem(12784)
+        ctx.character({ equipment = false })
+        return J(before, after, other, C_Item.IsEquippedItem(12640))
+    end), "returned [false|true|false|false]")
+end)
+
+test("bar-capi: IsEventValid reads the client's event list and the report names it", function()
+    T.eq(ok(9, function() return J(C_EventUtils.IsEventValid("BAG_UPDATE"), C_EventUtils.IsEventValid("NOT_AN_EVENT"), C_EventUtils.IsEventValid(5)) end),
+        "returned [true|false|false]")
+    T.eq(withState(9, function(_, st) return st.installedFrom["C_EventUtils.IsEventValid"] end), "returned [events-list]")
+end)
+
+test("bar-capi: game rules keep what the test sets, by number or by name, and hardcore reads its rule", function()
+    T.eq(withState(9, function(ctx, st)
+        local rule = Enum.GameRule.NoDebuffLimit
+        local before = J(C_GameRules.IsGameRuleActive(rule), C_GameRules.IsHardcoreActive(), C_GameRules.GetGameRuleAsFloat(rule))
+        st.capi.set({ gameRules = { [rule] = true, [Enum.GameRule.HardcoreRuleset] = true, [Enum.GameRule.MicrobarScale] = 0.5 } })
+        return before .. "#" .. J(C_GameRules.IsGameRuleActive(rule), C_GameRules.IsGameRuleActive("NoDebuffLimit"), C_GameRules.IsHardcoreActive(),
+            C_GameRules.GetGameRuleAsFloat(Enum.GameRule.MicrobarScale), C_GameRules.IsGameRuleActive(Enum.GameRule.MacrosDisabled))
+    end, FOREVER), "returned [false|false|0#true|true|true|0.5|false]")
+end)
+
+test("bar-capi: the specialization is the talent tree with the most points, the group comes from the state", function()
+    T.eq(withState(9, function(ctx, st)
+        local idle = J(C_SpecializationInfo.GetSpecialization(), C_SpecializationInfo.GetSpecializationInfo(1))
+        ctx.character({ talents = { tabs = { { name = "Arms", icon = 111, talents = { { name = "a", rank = 3, maxRank = 5 } } },
+            { name = "Fury", icon = 222, talents = { { name = "b", rank = 3, maxRank = 5 } } } } } })
+        local tie = C_SpecializationInfo.GetSpecialization() -- equal points: the first tree
+        ctx.character({ talents = { tabs = { { name = "Arms", icon = 111, talents = { { name = "a", rank = 1, maxRank = 5 } } },
+            { name = "Fury", icon = 222, talents = { { name = "b", rank = 3, maxRank = 5 } } } } } })
+        local spec = C_SpecializationInfo.GetSpecialization()
+        local id, name, _, icon = C_SpecializationInfo.GetSpecializationInfo(spec)
+        local group = J(C_SpecializationInfo.GetActiveSpecGroup(), GetNumSpecGroups())
+        local events = st.capi.set({ specGroup = 2, numSpecGroups = 2 })
+        return idle .. "#" .. J(tie, spec, id, name, icon, group, C_SpecializationInfo.GetActiveSpecGroup(), GetNumSpecGroups(), events[1][1],
+            C_SpecializationInfo.GetNumSpecializationsForClassID(1), C_SpecializationInfo.GetNumSpecializationsForClassID(11))
+    end, FOREVER), "returned [nil|nil#1|2|2|Fury|222|1|1|2|2|ACTIVE_TALENT_GROUP_CHANGED|3|4]")
+end)
+
+test("bar-capi: aura sounds and private aura anchors keep what is added and answer ids", function()
+    T.eq(withState(9, function(ctx, st)
+        local a = C_UnitAuras.AddAuraSound({ unit = "player" }, { soundKitID = 1, throttleSeconds = 2 })
+        local b = C_UnitAuras.AddAuraSound({ unit = "player" }, { soundKitID = 2 })
+        local bad = C_UnitAuras.AddAuraSound({ unit = "player" }, { soundKitID = 3, throttleSeconds = 6 })
+        local p1 = C_UnitAuras.AddPrivateAuraAnchor({ unitToken = "player", auraIndex = 1, parent = CreateFrame("Frame") })
+        local p2 = C_UnitAuras.AddPrivateAuraAnchor({ unitToken = "player" })
+        C_UnitAuras.RemoveAuraSound(a); C_UnitAuras.RemovePrivateAuraAnchor(p1)
+        local s = st.capi.get()
+        return J(a, b, bad, p1, p2, s.auraSounds[a], s.auraSounds[b] and s.auraSounds[b].sound.soundKitID, s.anchors[p1])
+    end, FOREVER), "returned [1|2|nil|1|nil|nil|2|nil]")
+end)
+
+test("bar-capi: encounter timeline script events keep their state on the game's clock", function()
+    T.eq(withState(9, function(ctx)
+        local T = C_EncounterTimeline
+        local none = J(T.HasAnyEvents(), T.HasActiveEvents(), #T.GetEventList())
+        local id = T.AddScriptEvent({ spellID = 1, iconFileID = 2, duration = 5 })
+        local id2 = T.AddScriptEvent({ spellID = 3, iconFileID = 4, duration = 1, paused = true })
+        local live = J(id, id2, T.HasActiveEvents(), T.GetEventState(id), T.GetEventState(id2), T.GetEventInfo(id).spellID, #T.GetEventList())
+        ctx.advance(2)
+        local mid = J(T.GetEventTimeElapsed(id), T.GetEventTimeRemaining(id))
+        ctx.advance(4) -- past the 5 seconds of the event: it has finished by itself
+        mid = mid .. "|" .. J(T.GetEventState(id), T.HasActiveEvents(), T.GetEventTimeRemaining(id))
+        T.FinishScriptEvent(id2); T.CancelScriptEvent(id)
+        local after = J(#T.GetEventList(), T.GetEventState(id), T.GetEventState(id2), T.HasActiveEvents())
+        T.CancelAllScriptEvents()
+        local out = J(T.AddEditModeEvents(), #T.GetEventList())
+        T.CancelEditModeEvents()
+        local ok2 = pcall(T.AddScriptEvent, { spellID = 1 })
+        return J(none, live, mid, after, out, #T.GetEventList(), ok2)
+    end, FOREVER), "returned [false|false|0|1|2|true|active|paused|1|2|2|3|finished|false|0|1|nil|finished|false|30|3|0|false]")
+end)
+
+test("bar-capi: gossip, friends and the flags answer from the state the test sets", function()
+    T.eq(withState(9, function(ctx, st)
+        local idle = J(C_GossipInfo.GetNumActiveQuests(), #C_GossipInfo.GetOptions(), C_FriendList.GetNumFriends(), C_FriendList.IsFriend("Player-1"), C_PvP.IsWarModeDesired(),
+            C_PetBattles.IsInBattle(), C_ChallengeMode.IsChallengeModeActive())
+        local ev = st.capi.set({ gossip = { options = { { gossipOptionID = 7, name = "Train" } }, activeQuests = { { questID = 1 } },
+            availableQuests = { { questID = 2 }, { questID = 3 } } }, friends = { { guid = "Player-1", name = "Ann" } }, warMode = true, petBattle = true, challengeMode = true })
+        C_GossipInfo.SelectOption(7, "x", true); C_GossipInfo.SelectAvailableQuest(3)
+        local list = C_GossipInfo.GetOptions(); list[1].name = "changed"
+        return idle .. "#" .. J(C_GossipInfo.GetNumActiveQuests(), C_GossipInfo.GetNumAvailableQuests(), C_GossipInfo.GetOptions()[1].name, C_FriendList.GetNumFriends(),
+            C_FriendList.IsFriend("Player-1"), C_FriendList.IsFriend("Player-2"), C_PvP.IsWarModeDesired(), C_PetBattles.IsInBattle(), C_ChallengeMode.IsChallengeModeActive(),
+            st.capi.get().selected.option.id, st.capi.get().selected.available, #ev)
+    end, FOREVER), "returned [0|0|0|false|false|false|false#1|2|Train|1|true|false|true|true|true|7|3|5]")
+end)
+
+test("bar-capi: st.capi.set rejects an unknown area and changes nothing", function()
+    T.eq(withState(9, function(ctx, st)
+        local ok1, err = pcall(st.capi.set, { warMode = true, nope = 1 })
+        return J(ok1, tostring(err):match("unknown area nope") ~= nil, C_PvP.IsWarModeDesired())
+    end, FOREVER), "returned [false|true|false]")
+end)
+
+test("bar-capi: seasons, strings, coin text, school names and spell links compute from census data", function()
+    T.eq(withState(9, function(ctx, st)
+        local f = C_StringUtil.CreateSecondsFormatter()
+        f:SetDesiredUnitCount(1)
+        local f2 = C_StringUtil.CreateSecondsFormatter()
+        return J(C_Seasons.HasActiveSeason(), C_StringUtil.TruncateWhenZero(0.9), C_StringUtil.TruncateWhenZero(12.9), C_StringUtil.WrapString("", "<", ">"),
+            C_StringUtil.WrapString("a", "<", ">"), C_StringUtil.WrapString("a"), f2:Format(93), f2:Format(3700), f:Format(3700), f2:Format(0), f:GetDesiredUnitCount(),
+            C_Spell.GetSchoolString(2), C_Spell.GetSchoolString(3), C_Spell.GetSchoolString(64),
+            (C_CurrencyInfo.GetCoinTextureString(5):gsub("|T.-|t", "T")), (C_CurrencyInfo.GetCoinTextureString(10203):gsub("|T.-|t", "T")), (C_CurrencyInfo.GetCoinTextureString(0):gsub("|T.-|t", "T")))
+    end, ERA), "returned [false||12||<a>|a|1m 33s|1h 1m|1h|0s|1|Holy|nil|Arcane|5T|1T 2T 3T|0T]")
+end)
+
+test("bar-capi: spell links and identifiers come from the harvested spells", function()
+    T.eq(ok(9, function()
+        return J(C_Spell.GetSpellLink(1), C_Spell.GetSpellLink("Charge"), C_Spell.GetSpellIDForSpellIdentifier("Blizzard"), C_Spell.GetSpellIDForSpellIdentifier(10),
+            C_Spell.GetSpellIDForSpellIdentifier("|cff71d5ff|Hspell:100:0|h[Charge]|h|r"), C_Spell.GetSpellIDForSpellIdentifier("No Such Spell"),
+            C_Spell.IsSpellDataCached(100), C_Spell.IsSpellDataCached(99999999), (C_Spell.GetSpellLink(99999999)))
+    end, ERA), "returned [|cff71d5ff|Hspell:1:0|h[Word of Recall (OLD)]|h|r||cff71d5ff|Hspell:100:0|h[Charge]|h|r|10|10|100|nil|true|false|nil]")
+end)
+
+-- === end of feat/bar-capi ===
 
 finish()

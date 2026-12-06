@@ -1,0 +1,84 @@
+{
+ "format": 1,
+ "client": "era",
+ "items": {
+  "90001": {
+   "returns": [
+    "Test Blade",
+    "|cff0070dd|Hitem:90001::::::::::::::::::|h[Test Blade]|h|r",
+    3,
+    40,
+    35,
+    "Weapon",
+    "Two-Handed Swords",
+    1,
+    "INVTYPE_2HWEAPON",
+    135000,
+    5000,
+    2,
+    8,
+    2,
+    254,
+    false,
+    false,
+    ""
+   ],
+   "n": 18,
+   "nils": [
+    16
+   ]
+  },
+  "90002": {
+   "returns": [
+    "Test Bow",
+    "|cff1eff00|Hitem:90002::::::::::::::::::|h[Test Bow]|h|r",
+    2,
+    20,
+    15,
+    "Weapon",
+    "Bows",
+    1,
+    "INVTYPE_RANGEDRIGHT",
+    135001,
+    300,
+    2,
+    2,
+    0,
+    254,
+    false,
+    false,
+    ""
+   ],
+   "n": 18,
+   "nils": [
+    16
+   ]
+  },
+  "90003": {
+   "returns": [
+    "Test Potion",
+    "|cffffffff|Hitem:90003::::::::::::::::::|h[Test Potion]|h|r",
+    1,
+    1,
+    1,
+    "Consumable",
+    "Potion",
+    20,
+    "",
+    135002,
+    10,
+    0,
+    1,
+    0,
+    254,
+    false,
+    false,
+    ""
+   ],
+   "n": 18,
+   "nils": [
+    16
+   ]
+  }
+ }
+}
