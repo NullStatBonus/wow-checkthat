@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.3.0
+
+- New: **Frame types in the census.** `/ct census` also records the real type of a named frame, such as the chat frame. Offline tests use it.
+- New: **Offline level 9 in the author tools.** Offline tests give a typed default answer for each documented game call without a model. The answered-nothing list marks these calls "(typed default)".
+- New: **Character state in offline tests.** `ctx.character`, `ctx.state` and the `ct.test` option `state` set gear, bags, auras, group and other game state. The test client sends the matching events.
+- New: **Frames keep their state in offline tests.** A getter gives the value that a setter put. `ctx.moveCursor` moves the cursor, and mouse focus follows it.
+- New: **Blizzard UI code in offline tests.** Set `CT_UI_SOURCE_ERA` or `CT_UI_SOURCE_FOREVER` to your copy of the UI source. Offline tests then run Blizzard's own helper code.
+- New: **More game data from CTProbe.** `/ctp collect` records items, spells, atlases, talents, item classes and widget values in parts. Offline tests use this data.
+- New: **A coverage report.** `tools/coverage.py` shows how many game calls that addons use get a modeled or measured answer.
+- Changed: **`ct test` runs level 9.** A test that needs the older answers keeps `{ level = 8 }` or `{ level = 7 }`.
+
 ## 1.2.0
 
 - New: **A census of fixed client values.** `/ct census` also records console variable defaults, fonts, item quality colours and the kind of game build. It records no value that you set.
