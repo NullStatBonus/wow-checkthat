@@ -3208,7 +3208,12 @@ function H.harvestData(client, dirs)
                 end
                 harvestCache[path] = entries
             end
-            for id, v in pairs(entries or {}) do out.items[id] = v; any = true end
+            -- A later row replaces an earlier one field by field: a named-field row (v15, v17) keeps the full return list (info) a recorded call gave.
+            for id, v in pairs(entries or {}) do
+                local old = out.items[id]
+                if old and old ~= v then local m = {}; for k, x in pairs(old) do m[k] = x end; for k, x in pairs(v) do m[k] = x end; v = m end
+                out.items[id] = v; any = true
+            end
         end
         for _, kind in ipairs({ "maps", "spells" }) do
             local path = d .. "/" .. client .. "-" .. kind .. ".json"

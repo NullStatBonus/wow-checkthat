@@ -673,7 +673,7 @@ test("level 9: a loop that reads an index-taking function until it answers nil e
         return n
     end)
     local detail = r.steps[#r.steps].detail
-    T.eq(detail, "returned [0]") -- the first call answers nil: the function takes an index, so it stays a stub
+    T.eq(detail, "returned [2]") -- the measured Era values answer (1, 1) and (1, 2) and nothing after: the loop ends
 end)
 -- === end of loop until nil ===
 
@@ -1147,7 +1147,7 @@ test("level 9: CombatLogGetCurrentEventInfo answers the payload of the last comb
 end)
 
 test("level 9: an undocumented nilable value stays nil: the first return of UnitSelectionColor is a number, a link is not (feat/l9-undoc)", function()
-    T.eq(ok(9, function() return UnitSelectionColor("player") end), "returned [0, 0, 0, 0]")
+    T.eq(ok(9, function() return UnitSelectionColor("player") end), "returned [0, 0, 1, 1]") -- the measured Era answer (tools/clients/measured-values.json)
 end)
 
 test("the undocumented data file reads in the shape the harness expects", function()
@@ -1472,7 +1472,7 @@ test("level 9: undocumented list and string helpers answer tables and compares (
         return #GetSpellPowerCost(133), #parts, parts[3], #limited, limited[2], strcmputf8i("ABC", "abc"), strcmputf8i("a", "b"), strcmputf8i("b", "a"),
             type(t), next(GetQuestsCompleted()), #GetCategoryList(), difftime(10, 4)
     end
-    T.eq(ok(9, f), "returned [0, 3, c, 2, b,c, 0, -1, 1, table, nil, 0, 6]")
+    T.eq(ok(9, f), "returned [1, 3, c, 2, b,c, 0, -1, 1, table, nil, 0, 6]") -- GetSpellPowerCost(133): the recorded Era cost of Fireball
 end)
 
 local TIPSPELL = { mocks = { GetSpellInfo = { args = { 133 }, returns = { "Fireball" } } } }
@@ -2519,9 +2519,9 @@ test("level 9 character: bags answer item info, free slots and counts, and fire 
         local info, one = C_Container.GetContainerItemInfo(0, 3), C_Container.GetContainerItemInfo(1, 2)
         return J(C_Container.GetContainerNumSlots(0), C_Container.GetContainerNumSlots(1), J(C_Container.GetContainerNumFreeSlots(0)),
             J(C_Container.GetContainerNumFreeSlots(1)), one.iconFileID, one.stackCount, one.isLocked, one.quality, one.itemID, one.isBound, info.stackCount, info.itemID,
-            info.isBound, C_Container.GetContainerItemID(0, 1), C_Container.GetContainerItemLink(0, 2), C_Item.GetItemCount(2589), C_Item.GetItemCount("Item 2592"),
+            info.isBound, C_Container.GetContainerItemID(0, 1), C_Container.GetContainerItemLink(0, 2), C_Item.GetItemCount(2589), C_Item.GetItemCount("Wool Cloth"),
             table.concat(got, ","))
-    end, ERA), "returned [16|6|14|0|5|0|134400|7|true|1|2589|false|5|2592|true|2589|nil|28|5|BAG_UPDATE|0,BAG_UPDATE|1,BAG_UPDATE_DELAYED]")
+    end, ERA), "returned [16|6|14|0|5|0|132889|7|true|1|2589|false|5|2592|true|2589|nil|28|5|BAG_UPDATE|0,BAG_UPDATE|1,BAG_UPDATE_DELAYED]")
 end)
 
 test("level 9 character: auras answer UnitAura, UnitBuff, UnitDebuff and the C_UnitAuras forms with their filters", function()
@@ -2626,7 +2626,7 @@ test("level 9 character: reputation, skills and professions answer from the stat
             tradeskill = { name = "Cooking", recipes = { { name = "Spiced Wolf Meat", reagents = { { id = 12208, count = 2 } } } } } })
         return J(GetNumFactions(), J(GetFactionInfo(2)), GetNumSkillLines(), J(GetSkillLineInfo(2)), J(GetProfessions()), J(GetProfessionInfo(1)),
             GetNumTradeSkills(), GetTradeSkillNumReagents(1), J(GetTradeSkillReagentInfo(1, 1)), J(GetTradeSkillLine()))
-    end, ERA), "returned [2|Stormwind||6|9000|21000|12000|false|false|false|false|false|true|false|72|false|false|2|Mining|nil|nil|150|0|0|225|nil|0|0|0|0||1|nil|nil|nil|5|Mining|134400|150|225|0|0|186|0|0|0|1|1|Item 12208|134400|2|0|Cooking|0|0]")
+    end, ERA), "returned [2|Stormwind||6|9000|21000|12000|false|false|false|false|false|true|false|72|false|false|2|Mining|nil|nil|150|0|0|225|nil|0|0|0|0||1|nil|nil|nil|5|Mining|134400|150|225|0|0|186|0|0|0|1|1|Tender Wolf Meat|133970|2|0|Cooking|0|0]")
 end)
 
 test("level 9 character: mail, guild, currencies, cooldowns and the cursor answer from the state", function()
@@ -2640,7 +2640,7 @@ test("level 9 character: mail, guild, currencies, cooldowns and the cursor answe
         return J(HasNewMail(), J(GetInboxNumItems()), J(GetInboxHeaderInfo(1)), J(GetInboxItem(1, 1)), IsInGuild(), J(GetGuildInfo("player")), J(GetNumGuildMembers()), J(GetGuildRosterInfo(1)),
             GuildControlGetNumRanks(), GetNumGuildBankTabs(), J(GetGuildBankItemInfo(1, 3)), GetGuildBankMoney(), GetCurrencyListSize(), J(GetCurrencyListInfo(2)),
             J(GetSpellCooldown(133)), J(C_Container.GetItemCooldown(6948)), J(GetSpellCooldown(1)), C_Spell.GetSpellCooldown(133).duration, J(GetCursorInfo()), table.concat(got, ","))
-    end, ERA), "returned [true|1|1|nil|nil|Auctioneer|Auction won|500|0|30|1|false|false|true|true|false|Item 2589|2589|134400|1|1|true|true|The Few|Officer|2|2|1|1|Ann|Member|1|60|Mage||||true|0|MAGE|0|0|false|false|0|nil|3|1|134400|20|false|false|1|9000|2|Honor Points|false|false|false|false|40|134400|4000|90|10|1|1|100|30|1|0|0|1|1|10|item|2589||cffffffff|Hitem:2589:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Item 2589]|h|r|UPDATE_PENDING_MAIL,PLAYER_GUILD_UPDATE|player,SPELL_UPDATE_COOLDOWN,CURSOR_CHANGED]")
+    end, ERA), "returned [true|1|1|nil|nil|Auctioneer|Auction won|500|0|30|1|false|false|true|true|false|Linen Cloth|2589|132889|1|1|true|true|The Few|Officer|2|2|1|1|Ann|Member|1|60|Mage||||true|0|MAGE|0|0|false|false|0|nil|3|1|132889|20|false|false|1|9000|2|Honor Points|false|false|false|false|40|134400|4000|90|10|1|1|100|30|1|0|0|1|1|10|item|2589||cffffffff|Hitem:2589:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Linen Cloth]|h|r|UPDATE_PENDING_MAIL,PLAYER_GUILD_UPDATE|player,SPELL_UPDATE_COOLDOWN,CURSOR_CHANGED]")
 end)
 
 test("level 9 character: the state stays across ctx.reload, ctx.character() reads it and reset clears it, and the state option sets it up", function()
@@ -2675,7 +2675,7 @@ test("level 9 character: loot, a trainer, inspect, movement, the platform and Le
         NotifyInspect("target")
         return idle .. "#" .. J(GetNumLootItems(), LootSlotHasItem(1), LootSlotHasItem(3), J(GetLootSlotInfo(2)), IsTradeskillTrainer(), IsFalling(), IsWindowsClient(), IsMacClient(),
             IsPlayerAtEffectiveMaxLevel(), select(5, GetTalentInfo(1, 1)), GetUnspentTalentPoints(), ctx.character().inspecting, table.concat(got, ","))
-    end, ERA), "returned [0|false|false|true|false|true#3|true|false|134400|Item 2592|3|2|false|true|true|false|true|true|1|0|target|CHARACTER_POINTS_CHANGED|0,LOOT_OPENED|false,CHARACTER_POINTS_CHANGED|-1]")
+    end, ERA), "returned [0|false|false|true|false|true#3|true|false|132911|Wool Cloth|3|2|false|true|true|false|true|true|1|0|target|CHARACTER_POINTS_CHANGED|0,LOOT_OPENED|false,CHARACTER_POINTS_CHANGED|-1]")
 end)
 
 test("level 8 character: level 8 keeps its idle answers (a unit that is not there still answers the player's name, the lists answer nothing)", function()
@@ -3044,7 +3044,7 @@ test("bar-capi state: CVar bit fields read and write the bits of a CVar, the dai
         local custom = C_DateAndTime.GetSecondsUntilDailyReset()
         GetServerTime = real
         return J(a, set, r > 0 and r <= 86400, atReset, before, custom)
-    end, ERA), "returned [true|false|true|nil|true|true|false|6|true|86400|3600|50400]")
+    end, ERA), "returned [true|false|true|nil|true|true|false|6|true|86399|3599|50400]") -- the reset moment is the measured Era one (one second before the hour)
 end)
 
 test("bar-capi state: calls that change the game record it, and flags answer from ctx.state", function()
@@ -3394,7 +3394,7 @@ test("level 9 bar-api: the cursor keeps what is picked up, an action swap goes t
         PickupAction(3)
         ClearCursor()
         return table.concat({ a, b, c, d, J(GetCursorInfo(), HasAction(3)), table.concat(got, ",") }, "#")
-    end, ERA), "returned [false|nil#false|spell|1|spell|78#spell|true|item|118||cffffffff|Hitem:118:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Item 118]|h|r#false|15|118#nil|false#BAG_UPDATE|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,BAG_UPDATE|0,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,CURSOR_CHANGED]")
+    end, ERA), "returned [false|nil#false|spell|1|spell|78#spell|true|item|118||cffffffff|Hitem:118:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Minor Healing Potion]|h|r#false|15|118#nil|false#BAG_UPDATE|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,BAG_UPDATE|0,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,CURSOR_CHANGED]")
 end)
 
 test("level 9 bar-api: unit flags, absorbs, range, interact distance, threat and the GUID registry answer from the unit state", function()
@@ -3470,7 +3470,7 @@ test("level 9 bar-api: the quest giver, the quest log and a turn in answer from 
         local e = J(GetNumActiveQuests(), GetNumQuestLogEntries(), GetMoney(), C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(200))
         SelectQuestLogEntry(1)
         return table.concat({ idle, a, b, c, d, e, table.concat(got, ",") }, "#")
-    end, ERA), "returned [0|0|0|false|0#1|1|Wolves|Sacks|false|0|false|false|100#100|2|Item 2589||cffffffff|Hitem:2592:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Item 2592]|h|r#0|2|0#200|true|nil#0|1|50|true#QUEST_DETAIL,QUEST_ACCEPTED|2|100,QUEST_FINISHED,QUEST_PROGRESS,QUEST_COMPLETE,PLAYER_MONEY,QUEST_TURNED_IN|200|0|50,QUEST_FINISHED]")
+    end, ERA), "returned [0|0|0|false|0#1|1|Wolves|Sacks|false|0|false|false|100#100|2|Linen Cloth||cffffffff|Hitem:2592:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Wool Cloth]|h|r#0|2|0#200|true|nil#0|1|50|true#QUEST_DETAIL,QUEST_ACCEPTED|2|100,QUEST_FINISHED,QUEST_PROGRESS,QUEST_COMPLETE,PLAYER_MONEY,QUEST_TURNED_IN|200|0|50,QUEST_FINISHED]")
 end)
 
 test("level 9 bar-api: a quest with a reward choice is not turned in without the choice; the quest log entry reads its rewards and XP", function()
@@ -3506,7 +3506,7 @@ test("level 9 bar-api: loot slots, loot rolls and a repair answer from the state
         local before = GetMoney()
         RepairAllItems()
         return table.concat({ a, b, c, d, J(GetNumLootItems(), before, GetMoney(), GetInventoryItemDurability(1)), table.concat(got, ",") }, "#")
-    end, ERA), "returned [1|2|1|0#false|nil|250|15|3|0#134400|Item 2592|1|1|true|false|true|false|30000|true|0#0|true#0|250|50|60|60#PLAYER_MONEY,START_LOOT_ROLL|1|30000,LOOT_SLOT_CLEARED|1,PLAYER_MONEY,LOOT_SLOT_CLEARED|2,CANCEL_LOOT_ROLL|1,LOOT_CLOSED,PLAYER_MONEY]")
+    end, ERA), "returned [1|2|1|0#false|nil|250|15|3|0#132911|Wool Cloth|1|1|true|false|true|false|30000|true|0#0|true#0|250|50|60|60#PLAYER_MONEY,START_LOOT_ROLL|1|30000,LOOT_SLOT_CLEARED|1,PLAYER_MONEY,LOOT_SLOT_CLEARED|2,CANCEL_LOOT_ROLL|1,LOOT_CLOSED,PLAYER_MONEY]")
 end)
 
 test("level 9 bar-api: crafts, battlegrounds, arena opponents, bindings, channels, Battle.net friends, mirror timers and the Encounter Journal selection", function()
@@ -3529,7 +3529,7 @@ test("level 9 bar-api: crafts, battlegrounds, arena opponents, bindings, channel
             J(GetNumArenaOpponentSpecs(), GetArenaOpponentSpec(1)), J(GetNumBindings(), GetBinding(1), GetModifiedClick("AUTOLOOTTOGGLE"), GetModifiedClick("SELFCAST")),
             J(GetChannelName(2), GetChannelName("General - Elwynn Forest"), GetChannelName(3), GetChannelList()), J(BNGetNumFriends()), J(GetMirrorTimerInfo(1)),
             J(GetNumMacros(), GetMacroInfo(1), GetMacroInfo(121), GetMacroSpell(1), GetMacroSpell(121)), J(EJ_GetCurrentTier()) }, "#")
-    end, ERA), "returned [0|none|0|0|SHIFT|0|0|UNKNOWN|0|0#1|Enchant Bracer||optimal|0|false|0|0#1|Item 2589|134400|2|0#true|true|Enchanting#true|true#queued|Warsong Gulch|0|0|0|0|false#5000|1|Anna|2|5|1|0|1|0|nil|Priest|PRIEST|0|0#1|62|3#1|ACTIONBUTTON1|SHIFT|ALT#2|1|0|1|General - Elwynn Forest|false|2|Trade|false#2|1|1|1#BREATH|30000|60000|-1|0|Breath#1|Heal|Mine|2061|585#3]")
+    end, ERA), "returned [0|none|0|0|SHIFT|0|0|UNKNOWN|0|0#1|Enchant Bracer||optimal|0|false|0|0#1|Linen Cloth|132889|2|0#true|true|Enchanting#true|true#queued|Warsong Gulch|0|0|0|0|false#5000|1|Anna|2|5|1|0|1|0|nil|Priest|PRIEST|0|0#1|62|3#1|ACTIONBUTTON1|SHIFT|ALT#2|1|0|1|General - Elwynn Forest|false|2|Trade|false#2|1|1|1#BREATH|30000|60000|-1|0|Breath#1|Heal|Mine|2061|585#3]")
 end)
 
 test("level 9 bar-api: macros and spells go on the cursor, a spell link and sub text answer from the spellbook", function()
@@ -3791,7 +3791,7 @@ test("feat/l9-v17-consumers: spell flags and text come from the recording; an un
     local function f()
         return IsPassiveSpell(1001), IsHarmfulSpell(1002), IsHelpfulSpell(1001), SpellHasRange(1001), IsAutoRepeatSpell(1002), GetSpellSubtext(1001),
             GetSpellDescription and GetSpellDescription(1001), (GetSpellBaseCooldown(1001)), select(2, GetSpellBaseCooldown(1001)), GetSpellPowerCost(1001)[1].cost,
-            (IsPassiveSpell(1003))
+            (IsPassiveSpell(99999999)) -- an id neither the fixture nor the bundled Era recording has
     end
     T.eq(ok(9, f, nil, REC), "returned [true, true, true, true, true, Rank 3, Fixture spell text, 6000, 1500, 25, nil]")
     T.eq(ok(9, function() return IsPassiveSpell(1001, "spell") end, nil, REC) ~= "returned [true]", true, "a spell book slot is not a spell id")

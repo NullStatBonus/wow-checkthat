@@ -70,6 +70,8 @@ return function(st, rec, ctx)
                 if not empty(got) then return unpack(got, 1, got.n) end
                 return make(function() return unpack(got, 1, got.n) end)(...)
             end)
+            installed[#installed + 1] = path
+            return -- the model still answers: its source stays (the coverage report counts it modeled)
         else
             rawset(holder, key, make(current))
         end
@@ -175,7 +177,10 @@ return function(st, rec, ctx)
 
     ---------------------------------------------------------------- talents and traits
     local traits = renum(rec.traits or {})
-    local tabs = traits.tabs or {}
+    -- A tab without a name is not used: the Era recording (CTProbe v17) holds the talents of the tester's class only, with no tab name and no class,
+    -- so it cannot be told apart from another class's trees; the character model keeps answering then.
+    local tabs = {}
+    for i, t in pairs(traits.tabs or {}) do if type(t) == "table" and type(t.name) == "string" then tabs[i] = t end end
     if next(tabs) then -- Era: the trees of the recorded character's class, with no points spent unless a test gives the character some
         local function tab(i) return tabs[i] end
         local function talent(t, i) local x = tab(t); return x and type(x.talents) == "table" and x.talents[i] or nil end
@@ -449,8 +454,10 @@ return function(st, rec, ctx)
             end
             M.GetFrameLevel = function(self) if not frameLike(self) then return NO end return level(self) end
             M.GetFrameStrata = function(self) if not frameLike(self) then return NO end return strata(self) end
-            M.SetFrameLevel = function(self, l) if not frameLike(self) then return NO end state(self).level = tonumber(l) end
-            M.SetFrameStrata = function(self, s) if not frameLike(self) then return NO end state(self).strata = s end
+            -- A setter also reaches the widget state model (tests/fake_widgetstate.lua, NO passes the call on), so the mouse focus and the other
+            -- readers of that model see the same level and strata.
+            M.SetFrameLevel = function(self, l) if frameLike(self) then state(self).level = tonumber(l) end return NO end
+            M.SetFrameStrata = function(self, s) if frameLike(self) then state(self).strata = s end return NO end
         end
         -- New-frame defaults: mouse, keyboard, wheel, movable, resizable, clamped, user placed.
         local DEFAULTS = { IsMouseEnabled = "EnableMouse", IsKeyboardEnabled = "EnableKeyboard", IsMouseWheelEnabled = "EnableMouseWheel",
@@ -467,8 +474,8 @@ return function(st, rec, ctx)
                     return v
                 end
                 M[setter] = function(self, v)
-                    if not frameLike(self) then return NO end
-                    state(self)[getter] = v ~= false and v ~= nil -- what a setter stored, its getter answers
+                    if frameLike(self) then state(self)[getter] = v ~= false and v ~= nil end -- what a setter stored, its getter answers
+                    return NO -- and the widget state model keeps it too
                 end
             end
         end

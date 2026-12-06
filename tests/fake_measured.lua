@@ -108,11 +108,14 @@ local SPECIAL = {
     end,
     -- C_DateAndTime.GetSecondsUntilDailyReset: recorded as (seconds left, server time of the reading). The reset moment is the sum; the answer is
     -- the time left to the next one, a day apart, from the fake server time.
-    ["C_DateAndTime.GetSecondsUntilDailyReset"] = function(prepared, before)
+    -- A reset hour a test set (ctx.state({ flags = { dailyResetHour = h } }), tests/fake_capi_state.lua) is state and keeps the model's answer.
+    ["C_DateAndTime.GetSecondsUntilDailyReset"] = function(prepared, before, _, st)
         local rec = prepared[""]
         if not (rec and number(rec.vals[1]) and number(rec.vals[2])) then return nil end
         local resetAt = rec.vals[2] + rec.vals[1]
         return function()
+            local s = st and st.capi and st.capi.get and st.capi.get()
+            if s and type(s.flags) == "table" and s.flags.dailyResetHour ~= nil then return before() end
             local now = rawget(_G, "GetServerTime") and _G.GetServerTime() or nil
             if not number(now) then return rec.vals[1] end
             return (resetAt - now) % 86400
@@ -166,7 +169,7 @@ return function(st, data)
             local exact = isExact(path)
             local replacement
             if special then
-                replacement = special(prepared, before, keyParts)
+                replacement = special(prepared, before, keyParts, st)
             elseif area then
                 replacement = function(a, ...)
                     local s = st.capi and st.capi.get and st.capi.get()
@@ -200,7 +203,8 @@ return function(st, data)
             end
             if replacement then
                 rawset(holder, key, replacement)
-                st.installedFrom[path] = "measured-values"
+                -- a fill keeps the source of the data that still answers first (the harvest, the item database)
+                if not fills then st.installedFrom[path] = "measured-values" end
                 installed[#installed + 1] = path
             end
         end
