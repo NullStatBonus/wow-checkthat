@@ -26,7 +26,8 @@ local UNIT_AREAS = { target = "PLAYER_TARGET_CHANGED", focus = "PLAYER_FOCUS_CHA
     targettarget = "UNIT_TARGET" }
 local AREAS = { "player", "equipment", "bags", "auras", "quests", "spellbook", "talents", "actionbars", "group", "target", "focus", "mouseover",
     "pet", "targettarget", "money", "reputation", "skills", "professions", "tradeskill", "mail", "guild", "currencies", "cooldowns", "cursor",
-    "instance", "stats", "rest", "known", "active", "merchant", "loot", "screen", "location", "input", "markers" }
+    "instance", "stats", "rest", "known", "active", "merchant", "loot", "screen", "location", "input", "markers",
+    "nameplates", "gossip", "encounters", "social", "lfg", "challenge", "traits", "secrets", "mirrors", "equipmentSets", "chatBubbles" }
 
 local function copy(v, seen)
     if type(v) ~= "table" then return v end
@@ -63,6 +64,15 @@ return function(env)
     end
     local function now() local f = rawget(_G, "GetTime"); return type(f) == "function" and f() or 0 end
     local function lower(u) return type(u) == "string" and u:lower() or nil end
+    -- A cast (feat/bar-defaults2): { name, spellID, duration, elapsed, channel, stages, hold, notInterruptible }; the start time is when it was set.
+    local function normalizeCast(c)
+        if type(c) ~= "table" or type(c.name) ~= "string" or type(c.duration) ~= "number" or c.duration <= 0 then
+            error("a cast is { name = \"Fireball\", duration = 2.5, elapsed = 0, channel = false } (seconds)", 0)
+        end
+        local out = copy(c)
+        out.startTime = out.startTime or (now() - (out.elapsed or 0))
+        return out
+    end
 
     -- ===== records =====
     local function itemOf(spec)
@@ -97,6 +107,7 @@ return function(env)
         if r.player == nil then r.player = r.class ~= nil or isPlayer or false end
         if r.player and not r.class then r.class = "WARRIOR" end
         r.level = r.level or level
+        if r.cast then r.cast = normalizeCast(r.cast) end
         r.maxHealth = r.maxHealth or 100
         r.health = r.health or r.maxHealth
         r.maxPower = r.maxPower or 100
@@ -118,6 +129,8 @@ return function(env)
             dead = rec.dead, ghost = rec.ghost, afk = rec.afk, class = rec.class or file or "WARRIOR", powerType = rec.powerType, combat = rec.combat, pvp = rec.pvp,
             guild = S.guild and true or false, role = rec.role, isPlayer = true, sex = rec.sex, specID = rec.specID, lootSpecID = rec.lootSpecID,
             vehicle = rec.vehicle, deserter = rec.deserter, randomCooldown = rec.randomCooldown, threat = rec.threat, canAssist = true,
+            cast = rec.cast, incomingHeal = rec.incomingHeal, realmRelation = rec.realmRelation, phaseReason = rec.phaseReason,
+            pvpClassification = rec.pvpClassification, summonStatus = rec.summonStatus, chargedPowerPoints = rec.chargedPowerPoints,
         }
     end
     -- the group: members (others), the player's slot, and the unit tokens
@@ -155,6 +168,12 @@ return function(env)
         if u == "player" then return playerRec(), "player" end
         local a = UNIT_AREAS[u] and S[u]
         if a then return a, u end
+        local plate = u:match("^nameplate(%d+)$")
+        if plate then
+            local p = S.nameplates and S.nameplates[tonumber(plate)]
+            if p then return p, u end
+            return nil
+        end
         local n = u:match("^party(%d)$")
         if n and S.group and S.group.type ~= "raid" then
             local m = S.group.members[tonumber(n)]
@@ -1108,6 +1127,370 @@ return function(env)
     end
     d.IsMetaKeyDown = function() return keyDown("META") end
 
+    -- ===== casts, nameplates, gossip, encounters, social, LFG, challenge mode, traits, secrets (feat/bar-defaults2) =====
+    -- Each answer comes from a state area a test fills (ctx.character); the idle character has none of them. Struct fields follow
+    -- Blizzard_APIDocumentationGenerated; a field the test leaves out takes the idle value of its documented type.
+    local function fill(t, defaults)
+        local out = copy(t)
+        for k, v in pairs(defaults) do if out[k] == nil then out[k] = copy(v) end end
+        return out
+    end
+    local function list(t) return type(t) == "table" and t or {} end
+    local function newDuration(start, total, mod)
+        local u = rawget(_G, "C_DurationUtil")
+        local mk = type(u) == "table" and u.CreateDuration
+        if type(mk) ~= "function" then return nil end
+        local o = mk()
+        if start and total and total > 0 then o:SetTimeFromStart(start, total, mod or 1) end
+        return o
+    end
+    -- A cast (wiki: API UnitCastingInfo, UnitChannelInfo, UnitCastingDuration, UnitChannelDuration, UnitEmpoweredChannelDuration,
+    -- UnitEmpoweredStagePercentages): a unit's cast = { name, spellID, duration, elapsed, channel, stages, hold, notInterruptible }. The
+    -- cast runs from its start time for its duration on the virtual clock; after that the unit casts nothing.
+    local function castOf(u, channel)
+        local r = unitRec(u)
+        local c = r and r.cast
+        if not c or (c.channel and true or false) ~= channel or now() >= c.startTime + c.duration then return nil end
+        return c
+    end
+    local function castTotal(c, withHold) return c.duration + (withHold and c.hold or 0) end
+    def("UnitCastingInfo", function(_, u)
+        local c = castOf(u, false)
+        if not c then return nil end
+        return c.name, c.text or c.name, c.texture or QM, c.startTime * 1000, (c.startTime + c.duration) * 1000, c.tradeSkill and true or false,
+            c.castID or ("Cast-3-0-0-0-" .. (c.spellID or 0)), c.notInterruptible and true or false, c.spellID or 0, c.castBarID, c.delay or 0
+    end)
+    def("UnitChannelInfo", function(_, u)
+        local c = castOf(u, true)
+        if not c then return nil end
+        local n = c.stages and #c.stages or 0
+        return c.name, c.text or c.name, c.texture or QM, c.startTime * 1000, (c.startTime + c.duration) * 1000, c.tradeSkill and true or false,
+            c.notInterruptible and true or false, c.spellID or 0, n > 0, n, c.castBarID
+    end)
+    def("UnitCastingDuration", function(_, u) local c = castOf(u, false); return newDuration(c and c.startTime, c and c.duration) end)
+    def("UnitChannelDuration", function(_, u) local c = castOf(u, true); return newDuration(c and c.startTime, c and c.duration) end)
+    def("UnitEmpoweredChannelDuration", function(_, u, hold)
+        local c = castOf(u, true)
+        return newDuration(c and c.startTime, c and castTotal(c, hold))
+    end)
+    local function stages(u, hold)
+        local c = castOf(u, true)
+        local out = {}
+        if c and c.stages then
+            local total = castTotal(c, hold)
+            local sum = 0
+            for _, s in ipairs(c.stages) do sum = sum + s; out[#out + 1] = { duration = s, percent = sum / total } end
+        end
+        return out
+    end
+    def("UnitEmpoweredStagePercentages", function(_, u, hold) local out = {}; for i, s in ipairs(stages(u, hold)) do out[i] = s.percent end; return out end)
+    def("UnitEmpoweredStageDurations", function(_, u, hold) local out = {}; for i, s in ipairs(stages(u, hold)) do out[i] = s.duration end; return out end)
+
+    -- Nameplates (wiki: API C_NamePlate.GetNamePlateForUnit, GetNamePlates; Events NAME_PLATE_UNIT_ADDED): the nameplates area lists the
+    -- units with a plate; plate n is the frame of unit token "nameplate<n>" (namePlateUnitToken, UnitFrame.unit).
+    local plateFrames, plateSize = {}, { 110, 45 }
+    local function plateFrame(i)
+        local f = plateFrames[i]
+        if not f then
+            local mk = rawget(_G, "CreateFrame")
+            if type(mk) ~= "function" then return nil end
+            local ok, made = pcall(mk, "Frame", nil, rawget(_G, "WorldFrame") or rawget(_G, "UIParent"))
+            if not ok then return nil end
+            f = made
+            local ok2, uf = pcall(mk, "Frame", nil, f)
+            f.UnitFrame = ok2 and uf or {}
+            f.GetUnit = function() return f.namePlateUnitToken end
+            plateFrames[i] = f
+        end
+        f.namePlateUnitToken, f.UnitFrame.unit = "nameplate" .. i, "nameplate" .. i
+        return f
+    end
+    def("C_NamePlate.GetNamePlates", function()
+        local out = {}
+        for i = 1, #list(S.nameplates) do out[#out + 1] = plateFrame(i) end
+        return out
+    end)
+    def("C_NamePlate.GetNamePlateForUnit", function(_, u)
+        for i = 1, #list(S.nameplates) do if same(u, "nameplate" .. i) then return plateFrame(i) end end
+        return nil
+    end)
+    def("C_NamePlate.GetNamePlateSize", function() return plateSize[1], plateSize[2] end)
+    def("C_NamePlate.SetNamePlateSize", function(_, w, h) if type(w) == "number" and type(h) == "number" then plateSize = { w, h } end end)
+
+    -- Gossip (wiki: API C_GossipInfo.GetOptions, GetAvailableQuests, GetActiveQuests, GetFriendshipReputation, SelectOption).
+    local function gossip() return S.gossip or {} end
+    local function numbered(items, defaults, base)
+        local out = {}
+        for i, o in ipairs(list(items)) do out[i] = fill(o, defaults(i)) end
+        return out
+    end
+    local QUEST = { title = "", questLevel = 1, isTrivial = false, frequency = 0, repeatable = false, isComplete = false, isLegendary = false,
+        isIgnored = false, questID = 0, isImportant = false, isMeta = false, questInfoID = 0 }
+    def("C_GossipInfo.GetOptions", function()
+        return numbered(gossip().options, function(i) return { gossipOptionID = i, name = "", icon = 132048, rewards = {}, status = 0, flags = 0,
+            selectOptionWhenOnlyOption = false, orderIndex = i - 1 } end)
+    end)
+    def("C_GossipInfo.GetAvailableQuests", function() return numbered(gossip().availableQuests, function() return QUEST end) end)
+    def("C_GossipInfo.GetActiveQuests", function() return numbered(gossip().activeQuests, function() return QUEST end) end)
+    def("C_GossipInfo.GetNumAvailableQuests", function() return #list(gossip().availableQuests) end)
+    def("C_GossipInfo.GetNumActiveQuests", function() return #list(gossip().activeQuests) end)
+    def("GetNumAvailableQuests", function() return #list(gossip().availableQuests) end)
+    def("GetNumActiveQuests", function() return #list(gossip().activeQuests) end)
+    def("C_GossipInfo.GetFriendshipReputation", function()
+        return fill(gossip().friendship or {}, { friendshipFactionID = 0, standing = 0, maxRep = 0, text = "", texture = 0, reaction = "",
+            reactionThreshold = 0, reversedColor = false })
+    end)
+    def("C_GossipInfo.SelectOption", function(_, id, text, confirmed)
+        S.gossip = S.gossip or {}
+        S.gossip.selected = { id = id, text = text, confirmed = confirmed and true or false }
+    end)
+
+    -- The encounter timeline (wiki: API C_EncounterTimeline.GetEventList, GetEventInfo, GetEventState, GetEventTimeRemaining, GetViewType):
+    -- encounters = { events = { { id, spellID, spellName, iconFileID, duration, elapsed, state } }, viewType }.
+    local function timeline(id)
+        for _, e in ipairs(list((S.encounters or {}).events)) do if e.id == id then return e end end
+    end
+    def("C_EncounterTimeline.GetEventList", function()
+        local out = {}
+        for _, e in ipairs(list((S.encounters or {}).events)) do out[#out + 1] = e.id end
+        return out
+    end)
+    def("C_EncounterTimeline.GetEventInfo", function(_, id)
+        local e = timeline(id)
+        if not e then return nil end
+        local out = fill(e, { source = 0, spellName = "", spellID = 0, iconFileID = 0, duration = 0, maxQueueDuration = 0, icons = 0, severity = 0,
+            isApproximate = false })
+        out.state, out.elapsed, out.startTime = nil, nil, nil
+        return out
+    end)
+    def("C_EncounterTimeline.GetEventState", function(_, id) local e = timeline(id); if e then return e.state or 0 end end)
+    def("C_EncounterTimeline.GetEventTimeRemaining", function(_, id)
+        local e = timeline(id)
+        if not e then return nil end
+        if (e.state or 0) ~= 0 then return e.duration - (e.elapsed or 0) end -- paused or finished: the clock stands still
+        return math.max(0, e.duration - (now() - e.startTime))
+    end)
+    def("C_EncounterTimeline.GetViewType", function() return (S.encounters or {}).viewType or 0 end)
+
+    -- Friends and Battle.net (wiki: API C_FriendList.GetFriendInfo, C_BattleNet.GetAccountInfoByID, GetFriendAccountInfo,
+    -- GetGameAccountInfoByID, BNGetNumFriends): social = { friends = { { name, level, className, connected, area } }, bnet = { { bnetAccountID,
+    -- accountName, battleTag, games = { { gameAccountID, characterName, isOnline, playerGuid } } } } }. Both lists are empty until a test fills them.
+    local FRIEND = { connected = false, name = "", level = 0, dnd = false, afk = false, guid = "", rafLinkType = 0 }
+    local GAME = { gameAccountID = 0, clientProgram = "WoW", isOnline = false, isGameBusy = false, isGameAFK = false, isAppearOffline = false,
+        hasRealmInfo = false, canSummon = false, hasFocus = false, regionID = 0, isInCurrentRegion = true }
+    local function friends() return list((S.social or {}).friends) end
+    local function bnet() return list((S.social or {}).bnet) end
+    local function gameInfo(g) return fill(g, GAME) end
+    local function accountInfo(a)
+        local out = fill(a, { bnetAccountID = 0, accountName = "", battleTag = "", isFriend = true, isBattleTagFriend = false, lastOnlineTime = 0, isAFK = false,
+            isDND = false, isFavorite = false, friendTags = {}, appearOffline = false, customMessage = "", customMessageTime = 0, note = "", rafLinkType = 0 })
+        local games = a.games or {}
+        out.games = nil
+        out.gameAccountInfo = gameInfo(games[1] or {})
+        return out
+    end
+    def("C_FriendList.GetFriendInfo", function(_, who)
+        for i, f in ipairs(friends()) do if i == who or (type(who) == "string" and f.name == who) then return fill(f, FRIEND) end end
+        return nil
+    end)
+    def("C_FriendList.GetFriendInfoByIndex", function(_, i) local f = friends()[i]; if f then return fill(f, FRIEND) end end)
+    def("C_FriendList.GetNumFriends", function() return #friends() end)
+    def("C_FriendList.GetNumOnlineFriends", function() local n = 0; for _, f in ipairs(friends()) do if f.connected then n = n + 1 end end; return n end)
+    local function bnOnline(a) for _, g in ipairs(a.games or {}) do if g.isOnline then return true end end; return false end
+    def("BNGetNumFriends", function() local on = 0; for _, a in ipairs(bnet()) do if bnOnline(a) then on = on + 1 end end; return #bnet(), on end)
+    def("C_BattleNet.GetFriendAccountInfo", function(_, i) local a = bnet()[i]; if a then return accountInfo(a) end end)
+    def("C_BattleNet.GetAccountInfoByID", function(_, id)
+        for _, a in ipairs(bnet()) do if a.bnetAccountID == id then return accountInfo(a) end end
+    end)
+    def("C_BattleNet.GetFriendNumGameAccounts", function(_, i) local a = bnet()[i]; return a and #list(a.games) or 0 end)
+    def("C_BattleNet.GetFriendGameAccountInfo", function(_, i, j) local a = bnet()[i]; local g = a and list(a.games)[j]; if g then return gameInfo(g) end end)
+    def("C_BattleNet.GetGameAccountInfoByID", function(_, id)
+        for _, a in ipairs(bnet()) do for _, g in ipairs(list(a.games)) do if g.gameAccountID == id then return gameInfo(g) end end end
+    end)
+    def("C_BattleNet.GetGameAccountInfoByGUID", function(_, guid)
+        for _, a in ipairs(bnet()) do for _, g in ipairs(list(a.games)) do if g.playerGuid == guid then return gameInfo(g) end end end
+    end)
+
+    -- The group finder (wiki: API C_LFGList.GetActivityInfoTable, GetSearchResultInfo): lfg = { activities = { [id] = { fullName, shortName,
+    -- categoryID } }, results = { { searchResultID, activityIDs, name, leaderName, numMembers } } }.
+    def("C_LFGList.GetActivityInfoTable", function(_, id)
+        local a = list((S.lfg or {}).activities)[id]
+        if a then return fill(a, { fullName = "", shortName = "", categoryID = 0, groupFinderActivityGroupID = 0, ilvlSuggestion = 0, minLevel = 0,
+            maxNumPlayers = 0, displayType = 0, orderIndex = 0, useHonorLevel = false, showQuickJoinToast = false, isMythicPlusActivity = false,
+            isRatedPvpActivity = false, isCurrentRaidActivity = false, isPvpActivity = false, isMythicActivity = false, allowCrossFaction = false }) end
+    end)
+    def("C_LFGList.GetSearchResultInfo", function(_, id)
+        for _, r in ipairs(list((S.lfg or {}).results)) do
+            if r.searchResultID == id then return fill(r, { activityIDs = {}, name = "", comment = "", voiceChat = "", requiredItemLevel = 0,
+                requiredHonorLevel = 0, requiredDungeonScore = 0, requiredPvpRating = 0, age = 0, numMembers = 0, isDelisted = false, autoAccept = false,
+                isWarMode = false, crossFactionListing = false, hasSelf = false }) end
+        end
+    end)
+    def("C_LFGList.GetSearchResults", function()
+        local ids = {}
+        for _, r in ipairs(list((S.lfg or {}).results)) do ids[#ids + 1] = r.searchResultID end
+        return #ids, ids
+    end)
+
+    -- Challenge mode (wiki: API C_ChallengeMode.GetActiveChallengeMapID, GetMapTable, GetMapUIInfo, IsChallengeModeActive;
+    -- C_PlayerInfo.GetPlayerMythicPlusRatingSummary): challenge = { active = mapID, maps = { { id, name, timeLimit, texture, backgroundTexture } },
+    -- rating = { currentSeasonScore, runs } }.
+    local function cmaps() return list((S.challenge or {}).maps) end
+    def("C_ChallengeMode.GetActiveChallengeMapID", function() return (S.challenge or {}).active end)
+    def("C_ChallengeMode.IsChallengeModeActive", function() return (S.challenge or {}).active ~= nil end)
+    def("C_ChallengeMode.GetMapTable", function() local out = {}; for _, m in ipairs(cmaps()) do out[#out + 1] = m.id end; return out end)
+    def("C_ChallengeMode.GetMapUIInfo", function(_, id)
+        for _, m in ipairs(cmaps()) do
+            if m.id == id then return m.name or "", m.id, m.timeLimit or 0, m.texture, m.backgroundTexture or 0, m.mapID or 0 end
+        end
+    end)
+    def("C_PlayerInfo.GetPlayerMythicPlusRatingSummary", function(_, u)
+        local r = lower(u) == "player" and (S.challenge or {}).rating
+        if r then return fill(r, { currentSeasonScore = 0, runs = {} }) end
+    end)
+
+    -- Secrets (wiki: Secret values; Blizzard_APIDocumentationGenerated SecretPredicate documentation). The classic clients have no
+    -- secret restrictions, so every predicate answers false there. On the other client a restriction is active when the secrets area
+    -- says so: { all = true } or a flag per predicate name ({ auras = true, cooldowns = true, identity = true, ... }). The fake client
+    -- hands an addon no secret value (issecretvalue stays false), which is what an unrestricted client does.
+    local SECRET_FLAG = { ShouldAurasBeSecret = "auras", ShouldCooldownsBeSecret = "cooldowns", ShouldSpellAuraBeSecret = "auras",
+        ShouldSpellCooldownBeSecret = "cooldowns", ShouldActionCooldownBeSecret = "cooldowns", ShouldSpellBookItemCooldownBeSecret = "cooldowns",
+        ShouldUnitAuraIndexBeSecret = "auras", ShouldUnitAuraInstanceBeSecret = "auras", ShouldUnitAuraSlotBeSecret = "auras",
+        ShouldUnitIdentityBeSecret = "identity", ShouldUnitComparisonBeSecret = "identity", ShouldUnitHealthMaxBeSecret = "health",
+        ShouldUnitPowerBeSecret = "power", ShouldUnitPowerMaxBeSecret = "power", ShouldUnitSpellCastBeSecret = "casts",
+        ShouldUnitSpellCastingBeSecret = "casts", ShouldUnitStatsBeSecret = "stats", ShouldUnitThreatStateBeSecret = "threat",
+        ShouldUnitThreatValuesBeSecret = "threat", ShouldTotemSlotBeSecret = "totems", ShouldTotemSpellBeSecret = "totems" }
+    local function restricted(flag)
+        if client == "era" then return false end
+        local s = S.secrets
+        if type(s) ~= "table" then return false end
+        return s.all == true or (flag ~= nil and s[flag] == true)
+    end
+    for name, flag in pairs(SECRET_FLAG) do def("C_Secrets." .. name, function() return restricted(flag) end) end
+    def("C_Secrets.HasSecretRestrictions", function()
+        if client == "era" or type(S.secrets) ~= "table" then return false end
+        return next(S.secrets) ~= nil
+    end)
+    def("C_Secrets.CanCompareUnitTokens", function() return not restricted("identity") end)
+    local function secrecy(kind) -- SecrecyLevel: 0 never, 1 always, 2 contextually (the restriction decides)
+        return function(_, id)
+            local s = type(S.secrets) == "table" and S.secrets[kind] or nil
+            if client ~= "era" and type(s) == "table" and s[id] ~= nil then return s[id] end
+            return 0
+        end
+    end
+    def("C_Secrets.GetSpellAuraSecrecy", secrecy("spellAuras"))
+    def("C_Secrets.GetSpellCastSecrecy", secrecy("spellCasts"))
+    def("C_Secrets.GetSpellCooldownSecrecy", secrecy("spellCooldowns"))
+    def("C_Secrets.GetPowerTypeSecrecy", secrecy("powerTypes"))
+
+    -- Talent and trait trees (wiki: API C_Traits.GetConfigInfo, GetNodeInfo, GetEntryInfo, GetDefinitionInfo, GetTreeNodes, GetTreeInfo;
+    -- C_ClassTalents.GetActiveConfigID): traits = { activeConfigID, configs = { [id] = info }, nodes = { [id] = info }, entries = { [id] = info },
+    -- definitions = { [id] = info }, trees = { [id] = { nodes = { ids }, info = struct, display = struct } }, bySpec = { [specID] = { configIDs } },
+    -- lastSelected = { [specID] = configID }, currencies = { [groupID] = list }, pvpTalents = { ids }, talents = { [talentID] = info } }. The trees
+    -- are game data the harvest (docs/harvesting.md) will fill; a test gives the nodes it needs.
+    local function traits() return S.traits or {} end
+    local function byId(key) return function(_, a, b) local id = b ~= nil and b or a; return list(traits()[key])[id] end end
+    def("C_Traits.GetConfigInfo", function(_, id) return list(traits().configs)[id] end)
+    def("C_Traits.GetNodeInfo", byId("nodes"))
+    def("C_Traits.GetEntryInfo", byId("entries"))
+    def("C_Traits.GetDefinitionInfo", function(_, id) return list(traits().definitions)[id] end)
+    def("C_Traits.GetTreeNodes", function(_, id) local t = list(traits().trees)[id]; return t and t.nodes or {} end)
+    def("C_Traits.GetTreeInfo", function(_, _, id) local t = list(traits().trees)[id]; return t and t.info end)
+    def("C_Traits.GetGroupDisplayInfoByTreeID", function(_, id) local t = list(traits().trees)[id]; return t and t.display end)
+    def("C_Traits.GetGroupCurrencyInfo", function(_, id) return list(traits().currencies)[id] or {} end)
+    def("C_ClassTalents.GetActiveConfigID", function() return traits().activeConfigID end)
+    def("C_ClassTalents.GetConfigIDsBySpecID", function(_, spec) return list(traits().bySpec)[spec] or {} end)
+    def("C_ClassTalents.GetLastSelectedSavedConfigID", function(_, spec) return list(traits().lastSelected)[spec] end)
+    def("C_SpecializationInfo.GetAllSelectedPvpTalentIDs", function() return list(traits().pvpTalents) end)
+    def("C_SpecializationInfo.GetTalentInfo", function(_, q)
+        local id = type(q) == "table" and q.talentID or q
+        return list(traits().talents)[id]
+    end)
+
+    -- Smaller state: mirror timers, equipment sets, spell costs, loss of control, loot method, summons, race, tooltip data, power bars.
+    local function mirrorAt(i) return list(S.mirrors)[i] end
+    def("GetMirrorTimerInfo", function(_, i)
+        local m = mirrorAt(i)
+        if m then return m.timer, m.initial or m.value, m.maxvalue, m.scale or -1, m.paused or 0, m.label or m.timer end
+        return "UNKNOWN", 0, 0, 0, 0, ""
+    end)
+    def("GetMirrorTimerProgress", function(_, name)
+        for _, m in ipairs(list(S.mirrors)) do if m.timer == name then return m.value end end
+        return nil
+    end)
+    def("RegionalUniqueNamesEnabled", function() return S.player.regionalNames and true or false end)
+    def("C_EquipmentSet.GetEquipmentSetIDs", function() local out = {}; for id in pairs(list(S.equipmentSets)) do out[#out + 1] = id end; table.sort(out); return out end)
+    local function costs(_, spell)
+        local k = spellKey(spell)
+        local out = {}
+        for i, c in ipairs(k ~= nil and list(S.player.spellCosts)[k] or {}) do
+            out[i] = fill(c, { type = 0, name = "", cost = 0, minCost = c.cost or 0, costPercent = 0, costPerSec = 0, requiredAuraID = 0, hasRequiredAura = true })
+        end
+        return out
+    end
+    def("C_Spell.GetSpellPowerCost", costs)
+    def("GetSpellPowerCost", costs)
+    def("C_Spell.GetSpellChargeDuration", function(_, s)
+        local k = spellKey(s)
+        local c = k ~= nil and S.cooldowns.spells and S.cooldowns.spells[k] and S.cooldowns.spells[k].charges
+        return newDuration(c and c.start, c and c.duration)
+    end)
+    def("C_Spell.GetSpellLossOfControlCooldownInfo", function(_, s)
+        local k = spellKey(s)
+        local l = k ~= nil and S.cooldowns.spells and S.cooldowns.spells[k] and S.cooldowns.spells[k].lossOfControl
+        return { startTime = l and l.start or 0, duration = l and l.duration or 0 }
+    end)
+    def("C_PartyInfo.GetLootMethod", function()
+        local e = rawget(_G, "Enum")
+        local m = type(e) == "table" and e.LootMethod
+        if type(m) ~= "table" then return nil end
+        local name = S.group and S.group.lootMethod
+        if name then return m[name] end
+        return S.group and m.Group or m.Personal -- solo loot is personal; a group loots as a group (Blizzard default)
+    end)
+    onUnit("UnitRealmRelationship", function(r) return r.realmRelation or 1 end)
+    onUnit("UnitPhaseReason", function(r) return r.phaseReason end)
+    onUnit("C_IncomingSummon.IncomingSummonStatus", function(r) return r.summonStatus or 0 end, 0)
+    onUnit("GetUnitChargedPowerPoints", function(r) return r.chargedPowerPoints end)
+    onUnit("UnitPvpClassification", function(r)
+        local e = rawget(_G, "Enum")
+        local m = type(e) == "table" and e.PvPUnitClassification
+        local v = r.pvpClassification
+        if type(v) == "string" and type(m) == "table" then return m[v] end
+        return v
+    end)
+    def("C_AssistedCombat.GetNextCastSpell", function() return S.player.nextCast end)
+    def("C_ChatBubbles.GetAllChatBubbles", function() return list(S.chatBubbles) end)
+    def("C_Item.GetCurrentItemLevel", function(_, loc)
+        if type(loc) ~= "table" then return nil end
+        local ok, bag, slot = pcall(function() return loc:GetBagAndSlot() end)
+        local it = ok and bag ~= nil and S.bags[bag] and S.bags[bag].slots[slot]
+        if not it then
+            local ok2, eq = pcall(function() return loc:GetEquipmentSlot() end)
+            it = ok2 and eq ~= nil and S.equipment[eq]
+        end
+        return it and it.itemLevel or nil
+    end)
+    def("C_CreatureInfo.GetRaceInfo", function(_, id)
+        local name, file, rid = nil, nil, nil
+        if type(rawget(_G, "UnitRace")) == "function" then name, file, rid = _G.UnitRace("player") end
+        if id ~= nil and rid == id then return { raceName = name, clientFileString = file, raceID = rid } end
+        return nil
+    end)
+    -- Tooltip data (wiki: API C_TooltipInfo.GetUnit, GetHyperlink): a unit gives its name and level lines, an item link the item's name line.
+    def("C_TooltipInfo.GetUnit", function(_, u)
+        local r = unitRec(u)
+        if not r then return nil end
+        return { type = 2, guid = r.guid, lines = { { type = 2, leftText = r.name }, { type = 0, leftText = "Level " .. tostring(r.level) } } }
+    end)
+    def("C_TooltipInfo.GetHyperlink", function(_, link)
+        local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+        local it = id and knownItem(id)
+        if it then return { type = 0, id = id, hyperlink = link, lines = { { type = 0, leftText = it.name } } } end
+        return nil
+    end)
+
     -- ===== functions with no state to read =====
     -- fastrandom(low, high) -> a whole number in the range, or a fraction in [0, 1) with no arguments (Blizzard's fastrandom, a Lua random).
     d.fastrandom = function(a, b)
@@ -1133,7 +1516,9 @@ return function(env)
         if type(v.season) == "string" and type(e) == "table" and type(e.SeasonID) == "table" then
             need(e.SeasonID[v.season] ~= nil, "player.season " .. v.season .. " is not in Enum.SeasonID")
         end
-        return copy(v)
+        local out = copy(v)
+        if out.cast ~= nil then out.cast = normalizeCast(out.cast) end
+        return out
     end
     function build.equipment(v)
         need(type(v) == "table", "equipment is a table of slot number to item")
@@ -1264,6 +1649,33 @@ return function(env)
         end
         return out
     end
+    local function tableArea(what)
+        return function(v) need(type(v) == "table", what); return copy(v) end
+    end
+    function build.nameplates(v)
+        need(type(v) == "table", "nameplates is a list of units, such as { { name = \"Boar\", hostile = true } }")
+        local out = {}
+        for i, u in ipairs(v) do out[i] = unitOf(u, "nameplate " .. i) end
+        return out
+    end
+    build.gossip = tableArea("gossip is { options = { { name, icon } }, availableQuests = { { title, questID } }, activeQuests = {}, friendship = {} }")
+    build.social = tableArea("social is { friends = { { name, level, connected } }, bnet = { { bnetAccountID, battleTag, games = { { gameAccountID, characterName, isOnline } } } } }")
+    build.lfg = tableArea("lfg is { activities = { [id] = { fullName, shortName } }, results = { { searchResultID, activityIDs, name } } }")
+    build.challenge = tableArea("challenge is { active = mapID, maps = { { id, name, timeLimit } }, rating = { currentSeasonScore } }")
+    build.traits = tableArea("traits is { activeConfigID, configs, nodes, entries, definitions, trees, bySpec, lastSelected, currencies, pvpTalents, talents }")
+    build.secrets = tableArea("secrets is { all = true } or a flag per predicate: auras, cooldowns, identity, health, power, casts, stats, threat, totems")
+    build.mirrors = tableArea("mirrors is a list of { timer = \"BREATH\", value =, maxvalue =, scale =, paused =, label = }")
+    build.equipmentSets = tableArea("equipmentSets is { [setID] = { name =, icon = } }")
+    build.chatBubbles = tableArea("chatBubbles is a list of frames")
+    function build.encounters(v)
+        need(type(v) == "table", "encounters is { events = { { id, spellID, spellName, duration, elapsed, state } }, viewType }")
+        local out = copy(v)
+        for i, e in ipairs(out.events or {}) do
+            need(type(e) == "table" and type(e.id) == "number" and type(e.duration) == "number", "encounter event " .. i .. " is { id = n, duration = seconds }")
+            e.startTime = e.startTime or (now() - (e.elapsed or 0))
+        end
+        return out
+    end
     function build.money(v) need(type(v) == "number" and v >= 0, "money is a number of copper"); return v end
     function build.reputation(v) need(type(v) == "table", "reputation is { factions = { { name =, standingID =, min =, max =, value = } }, watched = index }"); return copy(v) end
     function build.skills(v) need(type(v) == "table", "skills is a list of { name =, rank =, max =, header = true }"); return copy(v) end
@@ -1335,6 +1747,25 @@ return function(env)
         for unit in pairs(seen) do order[#order + 1] = unit end
         table.sort(order)
         for _, unit in ipairs(order) do ev("UNIT_AURA", unit) end
+    end
+    function fires.nameplates(v, old)
+        local function guids(list) local g = {}; for _, u in ipairs(list) do g[u.guid] = true end; return g end
+        local was, is = guids(old), guids(v)
+        for i, u in ipairs(old) do if not is[u.guid] then ev("NAME_PLATE_UNIT_REMOVED", "nameplate" .. i) end end
+        for i, u in ipairs(v) do
+            if not was[u.guid] then
+                local made = rawget(_G, "C_NamePlate") and _G.C_NamePlate.GetNamePlateForUnit and _G.C_NamePlate.GetNamePlateForUnit("nameplate" .. i)
+                if made then ev("NAME_PLATE_CREATED", made) end
+                ev("NAME_PLATE_UNIT_ADDED", "nameplate" .. i)
+            end
+        end
+    end
+    function fires.encounters(v, old)
+        local was, is = {}, {}
+        for _, e in ipairs(old.events or {}) do was[e.id] = true end
+        for _, e in ipairs(v.events or {}) do is[e.id] = true end
+        for id in pairs(was) do if not is[id] then ev("ENCOUNTER_TIMELINE_EVENT_REMOVED", id) end end
+        for _, e in ipairs(v.events or {}) do if not was[e.id] then ev("ENCOUNTER_TIMELINE_EVENT_ADDED", { id = e.id, spellID = e.spellID, spellName = e.spellName, duration = e.duration }) end end
     end
     function fires.screen() ev("DISPLAY_SIZE_CHANGED"); ev("UI_SCALE_CHANGED") end
     function fires.markers() ev("RAID_TARGET_UPDATE") end
