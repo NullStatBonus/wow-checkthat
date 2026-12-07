@@ -1086,7 +1086,7 @@ class Hook(unittest.TestCase):
         for line in ("git status && git push", "git fetch && git push", "git add -A && git commit -m x && git push", "git rebase --abort && git push",
                      "git pull --dry-run && git push", "make test && git push", "git log -1 && git diff && git stash list && git push",
                      "git restore a.txt && git branch -v && git tag v1", "gh pr view 1 && gh pr create -t x && git push", "git merge --quit && git push",
-                     "timeout 60 git push", "git cherry-pick -h; git push"):
+                     "timeout 60 git push", "git cherry-pick -h; git push", "git mv a.txt b.txt && git rm c.txt && git apply p.diff && git push"):
             self.assertEqual(self.run_hook(line, r.dir, permission_mode="bypassPermissions"), (0, "", ""), line)
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")

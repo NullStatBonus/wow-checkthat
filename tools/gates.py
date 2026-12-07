@@ -650,7 +650,7 @@ def stages(sub, flags, args, rest):
 # parser does not read). A git tag that creates a tag is judged as a tag already.
 SAFE_GIT = {"status", "log", "show", "diff", "add", "stage", "commit", "push", "fetch", "stash", "config", "remote", "rev-parse",
             "ls-files", "ls-tree", "grep", "blame", "describe", "shortlog", "branch", "tag", "notes", "worktree", "help", "version",
-            "restore"}
+            "restore", "mv", "rm", "apply"}
 # with one of these words a git command only stops, shows or tries what it would do
 NO_MOVE_WORDS = {"--abort", "--quit", "--dry-run", "--help", "-h"}
 # gh commands that move HEAD of the local checkout
