@@ -258,6 +258,23 @@ test_g2_bump_only_release_after_code_since_the_tag_passes if {
 	count(warn) == 0 with input as bump_only_release
 }
 
+# The exception needs a raised version: a lowered or altered one is blocked even with code since the tag.
+test_g2_bump_only_change_that_lowers_or_alters_the_version_is_denied if {
+	every head in ["1.2.0", "1.3.0-beta"] {
+		lowered := object.union(bump_only_release, {"toc": both_tocs(head), "version": {"base": "1.3.0", "head": head, "changed": true, "raised": false, "major_raised": false}, "contract_version": head})
+		msgs := {m | some m in deny with input as lowered; startswith(m, "G2:")}
+		count(msgs) == 1
+		has(msgs, sprintf("G2: the TOC version changed (1.3.0 to %s) without rising", [head]))
+	}
+}
+
+test_g2_unraised_version_with_nothing_since_the_tag_gives_one_message if {
+	lowered := object.union(tools_only_bump, {"toc": both_tocs("1.2.0"), "version": {"base": "1.3.0", "head": "1.2.0", "changed": true, "raised": false, "major_raised": false}})
+	msgs := {m | some m in deny with input as lowered; startswith(m, "G2:")}
+	count(msgs) == 1
+	has(msgs, "G2: the TOC version changed (1.3.0 to 1.2.0) but no addon code")
+}
+
 test_g2_bump_only_release_still_needs_the_changelog_and_the_contract if {
 	no_section := object.union(bump_only_release, {"changelog": {"edited": false, "top_version": "1.3.0", "new_headings": [], "entries": [], "other": [], "empty_sections": []}})
 	g3 := deny with input as no_section

@@ -186,8 +186,8 @@ def active_changes(root):
 
 
 def last_tag(root, base):
-    """The newest v* tag reachable from base (git describe), or None when there is none."""
-    p = subprocess.run(["git", "-C", root, "describe", "--tags", "--abbrev=0", "--match", "v*", base], stdout=subprocess.PIPE,
+    """The newest release tag (v and a digit, as in v1.3.0) reachable from base (git describe), or None when there is none."""
+    p = subprocess.run(["git", "-C", root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", base], stdout=subprocess.PIPE,
                        stderr=subprocess.PIPE, text=True)
     return p.stdout.strip() or None if p.returncode == 0 else None
 

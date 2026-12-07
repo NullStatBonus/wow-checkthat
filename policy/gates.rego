@@ -145,6 +145,16 @@ deny contains msg if {
 	msg := sprintf("G2: the TOC version changed (%s to %s) but no addon code under CheckThat/ changed in this change or since the last release tag (%v). The version stays for a tools-only change.", [input.version.base, input.version.head, input.last_tag])
 }
 
+# The bump-only exception is for a release: the version rises. A version that is lowered or altered (1.3.0 to 1.2.0 or to
+# 1.3.0-beta) with no addon change of its own is blocked, whatever landed since the tag.
+deny contains msg if {
+	input.version.changed
+	count(addon_beyond_toc) == 0
+	count(input.addon_since_tag) > 0
+	not input.version.raised
+	msg := sprintf("G2: the TOC version changed (%s to %s) without rising, and no addon code under CheckThat/ changed in this change. A release commit raises the version; any other change leaves it alone.", [input.version.base, input.version.head])
+}
+
 deny contains msg if {
 	some path, v in input.toc
 	v != input.version.head

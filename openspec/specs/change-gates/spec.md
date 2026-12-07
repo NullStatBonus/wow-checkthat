@@ -24,7 +24,7 @@ The gate SHALL block a commit while a change folder other than `archive/` exists
 - **THEN** the commit does not run and the message names `add-thing` and the archive step
 
 ### Requirement: Version changes only with addon code
-The gate SHALL warn, and not block, when a change alters a file under `CheckThat/` without raising the TOC version, so addon code can land while its version bump is held. The gate SHALL block a change that raises or alters the TOC version without altering a file under `CheckThat/` other than the TOC files, unless addon code under `CheckThat/` (other than the TOC files) differs between the newest `v*` release tag reachable from the base and the change: that bump-only release commit is allowed. Both TOC files MUST carry the same version, and the changelog and contract rules still apply to a bump-only release.
+The gate SHALL warn, and not block, when a change alters a file under `CheckThat/` without raising the TOC version, so addon code can land while its version bump is held. The gate SHALL block a change that raises or alters the TOC version without altering a file under `CheckThat/` other than the TOC files, unless the change raises the version and addon code under `CheckThat/` (other than the TOC files) differs between the newest release tag reachable from the base (`v` and a digit, as in `v1.3.0`) and the change: that bump-only release commit is allowed. A change that lowers or alters the version without raising it gets no such exception. Both TOC files MUST carry the same version, and the changelog and contract rules still apply to a bump-only release.
 
 #### Scenario: Addon code without a bump
 - **WHEN** `CheckThat/Model/Run.lua` changed and both TOC versions equal the base
@@ -33,6 +33,10 @@ The gate SHALL warn, and not block, when a change alters a file under `CheckThat
 #### Scenario: Tools-only change with a bump
 - **WHEN** only `tools/ct.py` changed, the TOC version rose and no addon code changed since the last release tag
 - **THEN** the gate blocks and says the version stays for a tools-only change
+
+#### Scenario: Lowered version after held code
+- **WHEN** addon code landed after the last release tag and a later change sets both TOC versions from 1.3.0 to 1.2.0 or to 1.3.0-beta, with no other addon change
+- **THEN** the gate blocks and says the version changed without rising
 
 #### Scenario: Bump-only release after held code
 - **WHEN** addon code landed after the last release tag and a later change raises both TOC versions, adds the changelog section and sets the contract version, with no other addon change

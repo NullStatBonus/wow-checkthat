@@ -121,9 +121,20 @@ class Facts(unittest.TestCase):
     def test_no_tag_means_no_last_tag_and_nothing_since_it(self):
         r = Repo(self)
         r.write("CheckThat/Model/Run.lua", "return 2\n")
-        r.git("tag", "x1.0")  # not a v* tag
+        r.git("tag", "x1.0")  # not a release tag
+        r.git("tag", "vendor-drop")  # v, but no digit after it
         f = r.facts()
         self.assertEqual((f["last_tag"], f["addon_since_tag"]), (None, []))
+
+    def test_a_newer_tag_that_only_starts_with_v_is_not_the_last_release(self):
+        r = Repo(self)
+        r.git("tag", "v1.3.0")
+        r.write("CheckThat/Model/Run.lua", "return 2\n")
+        r.commit()
+        r.git("tag", "verified-2026")
+        os.environ["GATE_BASE"] = r.git("rev-parse", "HEAD").strip()
+        f = r.facts()
+        self.assertEqual((f["last_tag"], f["addon_since_tag"]), ("v1.3.0", ["CheckThat/Model/Run.lua"]))
 
     def test_addon_code_since_the_last_release_tag(self):
         r = Repo(self)
@@ -861,6 +872,24 @@ class Hook(unittest.TestCase):
         os.environ["GATE_BASE"] = r.git("rev-parse", "HEAD").strip()  # the code is in the base now
         self.bump(r)
         self.assertEqual(self.run_hook("git commit -m release", r.dir), (0, "", ""))  # the bump only, code since the tag
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_lowered_or_altered_version_is_no_release_even_with_code_since_the_tag(self):
+        r = Repo(self)
+        r.git("tag", "v1.3.0")
+        r.write("CheckThat/Model/Run.lua", "return 2\n")
+        r.write("tests/test_run.lua", "x\n")
+        r.commit()
+        os.environ["GATE_BASE"] = r.git("rev-parse", "HEAD").strip()  # code since the tag, none in this change
+        for version in ("1.2.0", "1.3.0-beta"):
+            for toc in gates.TOCS:
+                r.write(toc, TOC % version)
+            r.write("docs/agent-integration.md", "doc: 1\ncheckthat: %s\n" % version)
+            self.assertEqual(r.facts()["version"]["raised"], False, version)
+            rc, _, err = self.run_hook("git commit -m x", r.dir)
+            self.assertEqual(rc, 2, version)
+            self.assertIn("G2:", err, version)
+            self.assertIn("without rising", err, version)
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_bump_with_no_code_since_the_tag_is_blocked(self):
