@@ -623,6 +623,7 @@ def stages(sub, flags, args, rest):
         return not {"-b", "-B", "--orphan"} & set(flags) and ("--" in rest or len(args) > 1)
     return sub in STAGERS
 
+
 # options of git add or git commit that take what to stage from a file or from answers at the prompt
 ASKS = {"add": {"--pathspec-from-file", "-p", "--patch", "-i", "--interactive", "-e", "--edit"},
         "stage": {"--pathspec-from-file", "-p", "--patch", "-i", "--interactive", "-e", "--edit"},
@@ -690,8 +691,9 @@ def git_steps(command, cwd=None, isdir=os.path.isdir):
             steps.append(("tag", None, cwd))
             continue
         if name != "git":
-            if names_git(seg):
-                steps.append((names_git(seg), None, cwd))
+            kind = names_git(seg)
+            if kind:
+                steps.append((kind, None, cwd))
             continue
         i = 1
         while i < len(words) and words[i].startswith("-"):
