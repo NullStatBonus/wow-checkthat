@@ -78,10 +78,17 @@ class Facts(unittest.TestCase):
     def test_the_same_tree_and_base_give_the_same_json(self):
         r = Repo(self)
         r.write("CheckThat/Model/Run.lua", "return 2\n")
-        os.makedirs(os.path.join(r.dir, "openspec", "changes", "add-thing"))
+        r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)
         a, b = json.dumps(r.facts(), sort_keys=True), json.dumps(r.facts(), sort_keys=True)
         self.assertEqual(a, b)
         self.assertEqual(json.loads(a)["active_changes"], ["add-thing"])
+
+    def test_an_active_change_counts_from_the_index_or_a_folder_with_files(self):
+        r = Repo(self)
+        r.write("openspec/changes/add-thing/proposal.md", "x\n")
+        os.rename(os.path.join(r.dir, "openspec", "changes", "add-thing"), os.path.join(r.dir, "openspec", "changes", "moved"))
+        os.makedirs(os.path.join(r.dir, "openspec", "changes", "empty"))
+        self.assertEqual(r.facts()["active_changes"], ["add-thing", "moved"])
 
     def test_the_archive_folder_is_not_an_active_change(self):
         r = Repo(self)
@@ -163,6 +170,17 @@ class Changelog(unittest.TestCase):
 
 
 class Stamp(unittest.TestCase):
+    def test_a_tree_that_changed_during_the_run_gets_no_stamp(self):
+        r = Repo(self)
+        before = gates.worktree_tree(r.dir)
+        r.write("docs/notes.md", "edited during the run\n", stage=False)
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            self.assertEqual(gates.stamp(r.dir, 0, 0, before), 1)
+        self.assertIn("changed while make verify ran", err.getvalue())
+        self.assertFalse(os.path.exists(os.path.join(r.dir, gates.STAMP)))
+        with mock.patch("sys.stdout", io.StringIO()):
+            self.assertEqual(gates.stamp(r.dir, 0, 0, gates.worktree_tree(r.dir)), 0)
+
     def test_a_failed_run_leaves_no_stamp(self):
         r = Repo(self)
         with mock.patch("sys.stdout", io.StringIO()):
@@ -230,7 +248,7 @@ class Hook(unittest.TestCase):
 
     def test_other_commands_pass_through(self):
         r = Repo(self)
-        os.makedirs(os.path.join(r.dir, "openspec", "changes", "add-thing"))
+        r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)
         for command in ("git status", "git tag -l", "ls"):
             self.assertEqual(self.run_hook(command, r.dir), (0, "", ""), command)
 
@@ -252,12 +270,12 @@ class Hook(unittest.TestCase):
     def test_an_active_change_blocks_a_commit_until_archived(self):
         r = Repo(self)
         change = os.path.join(r.dir, "openspec", "changes", "add-thing")
-        os.makedirs(change)
+        r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)
         rc, _, err = self.run_hook("git commit -m x", r.dir)
         self.assertEqual(rc, 2)
         self.assertIn("G1:", err)
         self.assertIn("add-thing", err)
-        os.rmdir(change)
+        shutil.rmtree(change)
         self.assertEqual(self.run_hook("git commit -m x", r.dir)[0], 0)
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
@@ -300,7 +318,7 @@ class Hook(unittest.TestCase):
         r = Repo(self)
         r.write(".gitignore", "build/\n")
         r.commit()
-        r.write("CheckThat/Model/Run.lua", "return 2\n", stage=False)
+        r.write("docs/agent-integration.md", "doc: 2\ncheckthat: 1.3.0\n", stage=False)
         r.write("other.txt", "untracked\n", stage=False)
         self.stamp_for(r, r.git("write-tree").strip())
         for command in ("git commit -am x && git push", "git commit --all -m x && git tag v1"):
@@ -309,6 +327,54 @@ class Hook(unittest.TestCase):
         for command in ("git commit -am x && git push", "git commit --all -m x && git tag v1"):
             self.assertEqual(self.run_hook(command, r.dir)[0], 0, command)
         self.assertEqual(self.run_hook("git commit -m x && git push", r.dir)[0], 2)
+
+    def test_flags_and_values_are_told_apart(self):
+        cases = {
+            "git commit -uall -m x": {"commit"},
+            "git commit -m '-add x'": {"commit"},
+            "git commit -am x": {"commit", "all"},
+            "git commit -va -m x": {"commit", "all"},
+            "git tag -d v1": set(),
+            "git tag -v v1.0": set(),
+            "git tag --contains HEAD": set(),
+            "git tag v1 -m -l": {"tag"},
+        }
+        for command, want in cases.items():
+            self.assertEqual(gates.git_actions(command), want, command)
+
+    def test_bad_input_and_a_broken_stamp_block_instead_of_crashing(self):
+        r = Repo(self)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+            self.assertEqual(gates.hook(io.StringIO("not json")), 2)
+            self.assertEqual(gates.hook(io.StringIO("[]")), 2)
+        self.assertIn("could not run", err.getvalue())
+        os.makedirs(os.path.join(r.dir, "build"))
+        with open(os.path.join(r.dir, gates.STAMP), "w") as fh:
+            fh.write("[]")
+        with mock.patch("shutil.which", return_value=None):
+            self.assertEqual(self.run_hook("git push", r.dir)[0], 2)
+        self.assertIn("another tree", gates.stamp_problem(r.dir))
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_the_commit_gate_sees_what_the_command_stages(self):
+        r = Repo(self)
+        r.write("CheckThat/Model/Run.lua", "return 2\n", stage=False)
+        for command in ("git add -A && git commit -m x", "git commit -am x", "git commit CheckThat/Model/Run.lua -m x"):
+            rc, _, err = self.run_hook(command, r.dir)
+            self.assertEqual(rc, 2, command)
+            self.assertIn("G2:", err, command)
+        self.assertEqual(r.git("diff", "--cached", "--name-only"), "")  # the real index is untouched
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_add_commit_and_push_in_one_line_need_a_stamp_for_the_new_tree(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        r.write("docs/notes.md", "x\n", stage=False)
+        self.stamp_for(r, gates.worktree_tree(r.dir))
+        self.assertEqual(self.run_hook("git add -A && git commit -m x && git push", r.dir)[0], 0)
+        self.assertEqual(self.run_hook("git push && git commit -m x", r.dir)[0], 2)  # the push sends HEAD
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_warning_passes_and_is_shown(self):

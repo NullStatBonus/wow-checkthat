@@ -4,8 +4,10 @@ only (Python 3.9).
 
   python3 tools/gates.py facts [-o FILE]       print the facts of the change against its base (JSON)
   python3 tools/gates.py check                 write build/gate-facts.json and run conftest on it (make gates)
-  python3 tools/gates.py stamp --test N --check N
-                                               write build/verify.json when both exit codes are 0, else remove it (make verify)
+  python3 tools/gates.py tree                  print the tree of the working copy (make verify reads it before the run)
+  python3 tools/gates.py stamp --test N --check N --tree T
+                                               write build/verify.json when both exit codes are 0 and the tree is still T,
+                                               else remove it (make verify)
   python3 tools/gates.py hook                  PreToolUse hook: read the tool call on stdin, gate git commit, push and tag
 
 The base is $GATE_BASE, else git merge-base HEAD origin/main. Values after the change come from the index, so staged files count
@@ -142,8 +144,17 @@ def changelog_facts(root, base, changed):
 # Facts --------------------------------------------------------------------------------------------------------------------
 
 def active_changes(root):
+    """Change folders other than archive/ that the commit holds (in the index) or that hold a file on disk."""
+    found = set()
+    for path in git(root, "ls-files", "--", "openspec/changes/").splitlines():
+        parts = path.split("/")
+        if len(parts) > 3 and parts[2] != "archive":
+            found.add(parts[2])
     d = os.path.join(root, "openspec", "changes")
-    return sorted(n for n in os.listdir(d) if n != "archive" and os.path.isdir(os.path.join(d, n))) if os.path.isdir(d) else []
+    for n in (os.listdir(d) if os.path.isdir(d) else []):
+        if n != "archive" and any(files for _, _, files in os.walk(os.path.join(d, n))):
+            found.add(n)
+    return sorted(found)
 
 
 def facts(root):
@@ -178,8 +189,8 @@ def check(root):
     try:
         path = os.path.join(root, FACTS)
         write_json(path, facts(root))
-    except (GateError, OSError) as e:
-        return 2, "gate facts failed: %s" % e, ""
+    except Exception as e:  # any failure blocks
+        return 2, "gate facts failed: %s: %s" % (type(e).__name__, e), ""
     exe = shutil.which("conftest")
     if not exe:
         return 2, INSTALL, ""
@@ -195,50 +206,64 @@ def check(root):
 
 # Stamp --------------------------------------------------------------------------------------------------------------------
 
-def worktree_tree(root, add="-A"):
-    """The tree of the working copy (tracked and untracked files that are not ignored; with add="-u" tracked files only), built with a temporary index.
+def run_git(root, args, env, data=None, cwd=None):
+    p = subprocess.run(["git"] + ([] if cwd else ["-C", root]) + args, env=env, input=data, cwd=cwd,
+                       stdin=None if data is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if p.returncode:
+        raise GateError("git %s failed: %s" % (" ".join(args), p.stderr.decode(errors="replace").strip()))
+    return p.stdout.decode(errors="replace").strip()
 
-    The temporary index holds the entries of the real one without their stat data, so `git add` hashes every file and never trusts a file time (a copied index can make a same-second, same-size edit look unchanged)."""
+
+def temp_index(root, tmp):
+    """An environment whose GIT_INDEX_FILE is a new index in tmp holding the entries of the current one without their stat data,
+    so git add hashes every file and never trusts a file time (a copied index can make a same-second, same-size edit look unchanged)."""
+    env = dict(os.environ, GIT_INDEX_FILE=os.path.join(tmp, "index"))
+    entries = subprocess.run(["git", "-C", root, "ls-files", "-s", "-z"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if entries.returncode:
+        raise GateError("git ls-files failed: %s" % entries.stderr.decode(errors="replace").strip())
+    run_git(root, ["update-index", "-z", "--index-info"], env, entries.stdout)
+    return env
+
+
+def worktree_tree(root, add="-A"):
+    """The tree of the working copy (tracked and untracked files that are not ignored; with add="-u" tracked files only)."""
     tmp = tempfile.mkdtemp()
     try:
-        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(tmp, "index"))
-        entries = subprocess.run(["git", "-C", root, "ls-files", "-s", "-z"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        if entries.returncode:
-            raise GateError("git ls-files failed: %s" % entries.stderr.decode(errors="replace").strip())
-        steps = [(["update-index", "-z", "--index-info"], entries.stdout), (["add", add], None), (["write-tree"], None)]
-        for args, data in steps:
-            p = subprocess.run(["git", "-C", root] + args, env=env, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            if p.returncode:
-                raise GateError("git %s failed: %s" % (" ".join(args), p.stderr.decode(errors="replace").strip()))
-        return p.stdout.decode().strip()
+        env = temp_index(root, tmp)
+        run_git(root, ["add", add], env)
+        return run_git(root, ["write-tree"], env)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def stamp(root, test_rc, check_rc):
+def stamp(root, test_rc, check_rc, before=None):
+    """Write build/verify.json when both runs passed and the tree is still the one they started on (before), else remove it."""
     path = os.path.join(root, STAMP)
     if os.path.exists(path):
         os.remove(path)
     if test_rc or check_rc:
         print("make verify failed (make test exit %d, make check exit %d): no stamp" % (test_rc, check_rc), file=sys.stderr)
         return 1
-    data = {"tree": worktree_tree(root), "head": git(root, "rev-parse", "HEAD").strip(),
+    tree = worktree_tree(root)
+    if before is not None and tree != before:
+        print("files changed while make verify ran, so the tests did not see this tree: no stamp. Run make verify again.", file=sys.stderr)
+        return 1
+    data = {"tree": tree, "head": git(root, "rev-parse", "HEAD").strip(),
             "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "test": test_rc, "check": check_rc}
     write_json(path, data)
     print("verified: wrote %s for tree %s" % (STAMP, data["tree"]))
     return 0
 
 
-def stamp_problem(root, commit=None):
-    """None when build/verify.json records the tree of HEAD (or of the commit about to be made: "index" or "all"), else the reason."""
+def stamp_problem(root, want=None):
+    """None when build/verify.json records the tree want (default: the tree of HEAD), else the reason."""
     try:
         with open(os.path.join(root, STAMP)) as fh:
-            tree = json.load(fh).get("tree")
+            data = json.load(fh)
     except (OSError, ValueError):
         return "no verification stamp: run make verify, then retry"
-    want = git(root, "rev-parse", "HEAD^{tree}").strip() if not commit else \
-        worktree_tree(root, "-u") if commit == "all" else git(root, "write-tree").strip()
-    if tree != want:
+    tree = data.get("tree") if isinstance(data, dict) else None
+    if tree != (want or git(root, "rev-parse", "HEAD^{tree}").strip()):
         return "the verification stamp is for another tree (files changed since make verify): run make verify, then retry"
     return None
 
@@ -270,11 +295,49 @@ def segments(command):
 
 
 GIT_VALUE_OPTS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env")
+# Options whose value is the next word (short letters end a flag group; the value may also be attached)
+SHORT_VALUE = {"commit": "mFCct", "tag": "mFu"}
+SHORT_ATTACHED = {"commit": "uS"}  # optional value, only ever attached (-uall, -Skey)
+LONG_VALUE = {
+    "commit": {"--message", "--file", "--reuse-message", "--reedit-message", "--template", "--author", "--date", "--cleanup",
+               "--fixup", "--squash", "--trailer", "--pathspec-from-file"},
+    "tag": {"--message", "--file", "--local-user", "--cleanup", "--sort", "--format", "--contains", "--no-contains",
+            "--merged", "--no-merged", "--points-at"},
+}
+# git tag with one of these lists, deletes or checks tags; it creates none
+TAG_NO_CREATE = {"-l", "--list", "-d", "--delete", "-v", "--verify", "--contains", "--no-contains", "--merged",
+                 "--no-merged", "--points-at", "-n"}
 
 
-def git_actions(command):
-    """The gated git actions a shell line runs: a subset of {'commit', 'push', 'tag'}."""
-    found = set()
+def split_args(sub, rest):
+    """(flags, args) of a git subcommand: its options, with the values of value-taking options dropped, and its plain arguments."""
+    flags, args, j = [], [], 0
+    while j < len(rest):
+        w = rest[j]; j += 1
+        if w == "--":
+            args += rest[j:]
+            break
+        if w.startswith("--"):
+            flags.append(w.split("=", 1)[0])
+            if "=" not in w and w in LONG_VALUE.get(sub, ()):
+                j += 1
+        elif w.startswith("-") and len(w) > 1:
+            for k, ch in enumerate(w[1:]):
+                flags.append("-" + ch)
+                if ch in SHORT_VALUE.get(sub, ""):
+                    j += k == len(w) - 2  # the value is the next word unless it is attached
+                    break
+                if ch in SHORT_ATTACHED.get(sub, ""):
+                    break
+        else:
+            args.append(w)
+    return flags, args
+
+
+def git_steps(command):
+    """The git steps of a shell line that the gate cares about, in order: ("add", [args]), ("commit", {"all": bool, "paths": [...]}),
+    ("push", None) and ("tag", None) for a tag it creates."""
+    steps = []
     for seg in segments(command):
         try:
             words = shlex.split(seg)
@@ -290,52 +353,94 @@ def git_actions(command):
         if i >= len(words):
             continue
         sub, rest = words[i], words[i + 1:]
-        if sub in ("commit", "push"):
-            found.add(sub)
-            if sub == "commit" and any(w == "--all" or re.fullmatch(r"-[^-mFcCtS]*a.*", w) for w in rest):
-                found.add("all")
-        elif sub == "tag" and not ({"-l", "--list"} & set(rest)):
-            args, j = [], 0
-            while j < len(rest):
-                if rest[j] in ("-m", "-F", "-u", "--message", "--file", "--local-user", "--cleanup", "--sort", "--format"):
-                    j += 2; continue
-                if not rest[j].startswith("-"):
-                    args.append(rest[j])
-                j += 1
-            if args:
-                found.add("tag")
+        flags, args = split_args(sub, rest)
+        if sub == "add":
+            steps.append(("add", rest))
+        elif sub == "commit":
+            steps.append(("commit", {"all": "-a" in flags or "--all" in flags, "paths": args}))
+        elif sub == "push":
+            steps.append(("push", None))
+        elif sub == "tag" and args and not TAG_NO_CREATE & set(flags):
+            steps.append(("tag", None))
+    return steps
+
+
+def git_actions(command):
+    """The gated git actions a shell line runs: a subset of {'commit', 'push', 'tag'}, plus 'all' for a commit -a."""
+    found = set()
+    for kind, data in git_steps(command):
+        if kind != "add":
+            found.add(kind)
+        if kind == "commit" and data["all"]:
+            found.add("all")
     return found
 
 
-def hook(stdin):
-    try:
-        event = json.load(stdin)
-        command = event.get("tool_input", {}).get("command") or ""
-    except (ValueError, AttributeError):
-        return 0
-    actions = git_actions(command)
+def staged_for_commit(root, cwd, steps, tmp):
+    """An environment whose index holds what the first commit in steps will record: the current index, each git add before the
+    commit, and the commit's -a or paths."""
+    env = temp_index(root, tmp)
+    for kind, data in steps:
+        if kind == "add":
+            run_git(root, ["add"] + data, env, cwd=cwd)
+        elif kind == "commit":
+            if data["all"]:
+                run_git(root, ["add", "-u"], env)
+            if data["paths"]:
+                run_git(root, ["add", "--"] + data["paths"], env, cwd=cwd)
+            break
+    return env
+
+
+def gate(event):
+    command = (event.get("tool_input") or {}).get("command")
+    steps = git_steps(command if isinstance(command, str) else str(command or ""))
+    actions = {k for k, _ in steps if k != "add"}
     if not actions:
         return 0
+    cwd = event.get("cwd") or os.getcwd()
+    root = toplevel(cwd)
+    tmp = tempfile.mkdtemp()
+    saved = os.environ.get("GIT_INDEX_FILE")
     try:
-        root = toplevel(event.get("cwd") or os.getcwd())
-    except GateError as e:
-        print("change gate: %s" % e, file=sys.stderr)
-        return 2
-    rc, deny, warn = check(root)
+        want = None  # the tree a push or tag sends: HEAD, or the commit made earlier in the same line
+        if "commit" in actions:
+            env = staged_for_commit(root, cwd, steps, tmp)
+            os.environ["GIT_INDEX_FILE"] = env["GIT_INDEX_FILE"]  # the facts read what the commit will record
+            kinds = [k for k, _ in steps]
+            sends = [i for i, k in enumerate(kinds) if k in ("push", "tag")]
+            if sends and kinds.index("commit") < sends[0]:
+                want = run_git(root, ["write-tree"], env)
+        rc, deny, warn = check(root)
+    finally:
+        if saved is None:
+            os.environ.pop("GIT_INDEX_FILE", None)
+        else:
+            os.environ["GIT_INDEX_FILE"] = saved
+        shutil.rmtree(tmp, ignore_errors=True)
     problems = [deny] if rc else []
     if actions & {"push", "tag"}:
-        try:
-            p = stamp_problem(root, ("all" if "all" in actions else "index") if "commit" in actions else None)
-        except GateError as e:
-            p = str(e)
+        p = stamp_problem(root, want)
         if p:
             problems.append("STAMP: " + p)
     if problems:
-        print("Change gate blocked %s:\n%s" % ("/".join(sorted(actions - {"all"})), "\n".join(problems)), file=sys.stderr)
+        print("Change gate blocked %s:\n%s" % ("/".join(sorted(actions)), "\n".join(problems)), file=sys.stderr)
         return 2
     if warn:
         print(json.dumps({"systemMessage": "Change gate warnings:\n" + warn}))
     return 0
+
+
+def hook(stdin):
+    """Exit 2 (block) on a deny, a stale stamp or any failure: only exit 2 blocks a tool call, so the hook never ends otherwise."""
+    try:
+        event = json.load(stdin)
+        if not isinstance(event, dict):
+            raise GateError("the hook input is not a JSON object")
+        return gate(event)
+    except Exception as e:  # fail closed: a crash must block, not exit 1
+        print("Change gate could not run, so the command is blocked (%s: %s)" % (type(e).__name__, e), file=sys.stderr)
+        return 2
 
 
 def main(argv=None):
@@ -344,6 +449,8 @@ def main(argv=None):
     f = sub.add_parser("facts"); f.add_argument("-o", "--out")
     sub.add_parser("check")
     s = sub.add_parser("stamp"); s.add_argument("--test", type=int, required=True); s.add_argument("--check", type=int, required=True)
+    s.add_argument("--tree", required=True, help="the tree when make verify started (gates.py tree)")
+    sub.add_parser("tree")
     sub.add_parser("hook")
     a = ap.parse_args(argv)
     if a.cmd == "hook":
@@ -358,7 +465,10 @@ def main(argv=None):
                 print(json.dumps(data, indent=2, sort_keys=True))
             return 0
         if a.cmd == "stamp":
-            return stamp(root, a.test, a.check)
+            return stamp(root, a.test, a.check, a.tree)
+        if a.cmd == "tree":
+            print(worktree_tree(root))
+            return 0
     except GateError as e:
         print("gates: %s" % e, file=sys.stderr)
         return 2

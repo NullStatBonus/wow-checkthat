@@ -55,10 +55,10 @@ gates:
 
 # make test and make check, then build/verify.json for the tree they tested. git push and git tag in Claude Code need it.
 verify:
-	@rm -f build/verify.json; t=0; c=0; \
+	@rm -f build/verify.json; before=$$(python3 tools/gates.py tree) || exit 2; t=0; c=0; \
 	$(MAKE) --no-print-directory test || t=$$?; \
 	$(MAKE) --no-print-directory check || c=$$?; \
-	python3 tools/gates.py stamp --test $$t --check $$c
+	python3 tools/gates.py stamp --test $$t --check $$c --tree $$before
 
 test-py-fast:
 	@PYTHONDONTWRITEBYTECODE=1 $(PY) tools/run_py_tests.py --fast $(if $(JOBS),-j $(JOBS))

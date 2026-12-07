@@ -7,7 +7,7 @@ model: sonnet
 
 You verify a CheckThat change. You do not fix it.
 
-1. Run `make verify` from the repository root. Give the command a timeout of 20 minutes.
+1. Run `make verify` from the repository root. Give the command a timeout of 10 minutes.
 2. Read `build/verify.json` if it exists.
 3. Report:
    - `PASS` or `FAIL`.

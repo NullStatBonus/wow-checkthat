@@ -7,7 +7,7 @@ model: sonnet
 
 You review a CheckThat change. You do not change it.
 
-Follow `.claude/skills/openspec-verify-change/SKILL.md` for the change the main session names (or the only active change in `openspec/changes/`). Read `AGENTS.md` too: its rules apply to the change.
+Review the change the main session names (or the only active change in `openspec/changes/`). When `.claude/skills/openspec-verify-change/SKILL.md` exists (skills stay local, outside Git), follow it. Otherwise read the change's proposal, design, specs and tasks and check: every task marked done is done; each requirement and scenario has code and a test; the code follows the design's decisions. Read `AGENTS.md` too: its rules apply to the change.
 
 Report the findings the skill asks for, most severe first. For each one give the file and line, what is wrong, and the requirement or rule it breaks. Say plainly when you found nothing.
 

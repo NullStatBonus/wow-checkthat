@@ -42,6 +42,8 @@ fact_types := {
 	["version", "base"]: "string", ["version", "head"]: "string", ["version", "changed"]: "boolean",
 	["version", "raised"]: "boolean", ["version", "major_raised"]: "boolean",
 	["changelog", "edited"]: "boolean", ["changelog", "new_headings"]: "array", ["changelog", "entries"]: "array",
+	["changelog", "top_version"]: "string", ["contract_version"]: "string",
+	["toc", "CheckThat/CheckThat_Vanilla.toc"]: "string", ["toc", "CheckThat/CheckThat_Camelot.toc"]: "string",
 }
 
 deny contains msg if {
@@ -93,7 +95,7 @@ rank := {"New": 1, "Changed": 2, "Fixed": 3, "Removed": 4}
 
 deny contains msg if {
 	some e in input.changelog.entries
-	not rank[e.prefix]
+	not rank[object.get(e, "prefix", null)]
 	msg := sprintf("G4: CHANGELOG.md entry '%s' does not start with '- New:', '- Changed:', '- Fixed:' or '- Removed:'.", [e.text])
 }
 
@@ -101,7 +103,7 @@ deny contains msg if {
 	some i, e in input.changelog.entries
 	i > 0
 	prev := input.changelog.entries[i - 1]
-	rank[e.prefix] < rank[prev.prefix]
+	rank[object.get(e, "prefix", null)] < rank[object.get(prev, "prefix", null)]
 	msg := sprintf("G4: CHANGELOG.md entry '%s' comes after a %s: entry. Order entries New, Changed, Fixed, Removed.", [e.text, prev.prefix])
 }
 

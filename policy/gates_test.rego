@@ -68,6 +68,27 @@ test_g0_wrong_type_blocks if {
 	contains(m, "array changed")
 }
 
+test_g0_null_versions_block if {
+	cl := object.union(release.changelog, {"top_version": null})
+	msgs := deny with input as object.union(release, {"changelog": cl, "contract_version": null})
+	some m in msgs
+	contains(m, "string changelog.top_version")
+	some n in msgs
+	contains(n, "string contract_version")
+}
+
+test_g0_empty_toc_blocks if {
+	msgs := deny with input as object.union(object.remove(release, ["toc"]), {"toc": {}})
+	some m in msgs
+	contains(m, "string toc.CheckThat/CheckThat_Vanilla.toc")
+}
+
+test_g4_entry_without_prefix_key if {
+	cl := object.union(release.changelog, {"entries": [{"text": "- x", "sentences": []}]})
+	msgs := deny with input as object.union(release, {"changelog": cl})
+	has(msgs, "G4:")
+}
+
 # G1
 test_g1_active_change_blocks if {
 	msgs := deny with input as object.union(clean, {"active_changes": ["add-thing"]})

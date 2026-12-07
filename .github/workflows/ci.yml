@@ -48,7 +48,6 @@ jobs:
           echo "${CONFTEST_SHA256}  /tmp/conftest.tgz" | sha256sum -c -
           sudo tar -xzf /tmp/conftest.tgz -C /usr/local/bin conftest
           conftest --version
+      # The checkout is the merge commit, so its first parent is the base the pull request merges into.
       - name: Change gates
-        env:
-          GATE_BASE: ${{ github.event.pull_request.base.sha }}
-        run: make gates
+        run: GATE_BASE=$(git rev-parse HEAD^1) make gates
