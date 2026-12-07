@@ -1,5 +1,5 @@
 """Tests for tools/gates.py: the gate facts on temporary git repositories, the stamp and the hook."""
-import io, json, os, shutil, subprocess, sys, tempfile, unittest
+import io, json, shlex, os, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -351,7 +351,7 @@ class Hook(unittest.TestCase):
 
     def test_a_redirection_is_not_a_commit_path(self):
         for command in ("git commit -m x 2>&1", "git commit -m x > out.txt 2>&1 | tail -3", "git commit -m x 2>/dev/null"):
-            self.assertEqual(gates.git_steps(command, "/r"), [("commit", {"all": False, "paths": []}, "/r")], command)
+            self.assertEqual(gates.git_steps(command, "/r"), [("commit", {"all": False, "paths": []}, os.path.abspath("/r"))], command)
 
     def test_heredoc_bodies_are_skipped(self):
         cases = {
@@ -369,7 +369,7 @@ class Hook(unittest.TestCase):
             self.assertEqual(gates.git_actions(command), want, command)
 
     def test_each_step_runs_in_the_folder_the_line_moved_to(self):
-        steps = lambda command: [(k, d) for k, _, d in gates.git_steps(command, "/s/main")]
+        steps = lambda command: [(k, d.replace(os.path.abspath("/"), "/").replace(os.sep, "/")) for k, _, d in gates.git_steps(command, "/s/main")]
         self.assertEqual(steps("cd /x && git commit -m a; git push"), [("commit", "/x"), ("push", "/x")])
         self.assertEqual(steps("cd ../other; git tag v1"), [("tag", "/s/other")])
         self.assertEqual(steps("git -C ../w push && git push"), [("push", "/s/w"), ("push", "/s/main")])
@@ -404,13 +404,13 @@ class Hook(unittest.TestCase):
         other = self.clone(r)
         r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)  # blocks commits in r only
         self.assertEqual(self.run_hook("git commit -m x", r.dir)[0], 2)
-        for command in ("cd %s && git commit -m x" % other, "git -C %s commit -m x" % other):
+        for command in ("cd %s && git commit -m x" % shlex.quote(other), "git -C %s commit -m x" % shlex.quote(other)):
             self.assertEqual(self.run_hook(command, r.dir)[0], 0, command)
         os.makedirs(os.path.join(other, "openspec", "changes", "in-other"))
         with open(os.path.join(other, "openspec", "changes", "in-other", "proposal.md"), "w") as fh:
             fh.write("x\n")
         shutil.rmtree(os.path.join(r.dir, "openspec"))
-        for command in ("cd %s && git commit -m x" % other, "git -C %s commit -m x" % other):
+        for command in ("cd %s && git commit -m x" % shlex.quote(other), "git -C %s commit -m x" % shlex.quote(other)):
             rc, _, err = self.run_hook(command, r.dir)
             self.assertEqual(rc, 2, command)
             self.assertIn("in-other", err)
@@ -426,7 +426,7 @@ class Hook(unittest.TestCase):
         other = self.clone(r)
         self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())  # a stamp for r only
         self.assertEqual(self.run_hook("git push", r.dir)[0], 0)
-        for command in ("cd %s && git push" % other, "git -C %s tag v1" % other):
+        for command in ("cd %s && git push" % shlex.quote(other), "git -C %s tag v1" % shlex.quote(other)):
             rc, _, err = self.run_hook(command, r.dir)
             self.assertEqual(rc, 2, command)
             self.assertIn("run make verify", err)
@@ -434,7 +434,7 @@ class Hook(unittest.TestCase):
         with open(os.path.join(other, gates.STAMP), "w") as fh:
             json.dump({"tree": subprocess.run(["git", "-C", other, "rev-parse", "HEAD^{tree}"], stdout=subprocess.PIPE, text=True).stdout.strip()}, fh)
         os.remove(os.path.join(r.dir, gates.STAMP))
-        self.assertEqual(self.run_hook("cd %s && git push" % other, r.dir)[0], 0)
+        self.assertEqual(self.run_hook("cd %s && git push" % shlex.quote(other), r.dir)[0], 0)
         self.assertEqual(self.run_hook("git push", r.dir)[0], 2)
 
     def run_hook(self, command, cwd):
