@@ -351,7 +351,7 @@ class Hook(unittest.TestCase):
 
     def test_a_redirection_is_not_a_commit_path(self):
         for command in ("git commit -m x 2>&1", "git commit -m x > out.txt 2>&1 | tail -3", "git commit -m x 2>/dev/null"):
-            self.assertEqual(gates.git_steps(command, "/r"), [("commit", {"all": False, "paths": []}, os.path.abspath("/r"))], command)
+            self.assertEqual(gates.git_steps(command, "/r"), [("commit", {"all": False, "paths": [], "include": False}, os.path.abspath("/r"))], command)
 
     def test_heredoc_bodies_are_skipped(self):
         cases = {
@@ -385,9 +385,9 @@ class Hook(unittest.TestCase):
             self.assertEqual(gates.git_actions(command), want, command)
         # a quoted argument that begins with < or > stays an argument; an unquoted redirection does not
         self.assertEqual(gates.git_steps('git commit -m x ">a b" >out', "/r"),
-                         [("commit", {"all": False, "paths": [">a b"]}, os.path.abspath("/r"))])
+                         [("commit", {"all": False, "paths": [">a b"], "include": False}, os.path.abspath("/r"))])
         self.assertEqual(gates.git_steps('git commit -m x >"out file"', "/r"),
-                         [("commit", {"all": False, "paths": []}, os.path.abspath("/r"))])
+                         [("commit", {"all": False, "paths": [], "include": False}, os.path.abspath("/r"))])
 
     def test_each_step_runs_in_the_folder_the_line_moved_to(self):
         steps = lambda command: [(k, d.replace(os.path.abspath("/"), "/").replace(os.sep, "/")) for k, _, d in gates.git_steps(command, "/s/main")]
@@ -513,6 +513,61 @@ class Hook(unittest.TestCase):
         self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
         self.assertEqual(self.run_hook(line + " && git push", r.dir)[0], 2)  # the stamp is for HEAD, the push sends the new tree
         self.assertEqual(r.git("diff", "--cached", "--name-only").count("Run.lua"), 0)
+
+    def tree_of(self, r, base, *paths):
+        """The tree of base with paths added from the working copy, built on a temporary index."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(folder, "index"))
+        for args in (["read-tree", base], ["add", "--"] + list(paths)):
+            subprocess.run(["git", "-C", r.dir] + args, check=True, env=env)
+        return subprocess.run(["git", "-C", r.dir, "write-tree"], check=True, env=env, stdout=subprocess.PIPE, text=True).stdout.strip()
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_commit_with_paths_records_head_plus_those_paths(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        r.write("CheckThat/New.lua", "return 1\n")  # staged, no test: a commit of it would be denied
+        r.write("README.md", "x\n", stage=False)
+        self.assertEqual(self.run_hook("git commit -m readme README.md", r.dir), (0, "", ""))
+        self.assertEqual(self.run_hook("git commit -m readme -o README.md", r.dir), (0, "", ""))
+        rc, _, err = self.run_hook("git commit -m x", r.dir)
+        self.assertEqual(rc, 2)
+        self.assertIn("G6:", err)
+        rc, _, err = self.run_hook("git commit -i -m readme README.md", r.dir)  # -i: the index plus the paths
+        self.assertEqual(rc, 2)
+        self.assertIn("G6:", err)
+        self.assertEqual(r.git("diff", "--cached", "--name-only"), "CheckThat/New.lua\n")
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_staged_test_does_not_satisfy_a_commit_that_leaves_it_out(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        self.bump(r)
+        r.write("tests/test_a.lua", "x\n")
+        r.write("CheckThat/Model/Run.lua", "return 2\n", stage=False)
+        rc, _, err = self.run_hook("git commit -m x CheckThat/Model/Run.lua", r.dir)  # HEAD plus Run.lua: no bump, no test
+        self.assertEqual(rc, 2)
+        self.assertIn("G6:", err)
+        self.assertEqual(self.run_hook("git commit -i -m x CheckThat/Model/Run.lua", r.dir), (0, "", ""))
+        self.assertEqual(self.run_hook("git commit -a -m x", r.dir), (0, "", ""))
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_push_after_a_commit_with_paths_needs_a_stamp_for_head_plus_those_paths(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        head = r.git("rev-parse", "HEAD^{tree}").strip()
+        r.write("staged.txt", "s\n")
+        r.write("README.md", "x\n", stage=False)
+        command = "git commit -m x README.md && git push"
+        self.stamp_for(r, self.tree_of(r, head, "staged.txt", "README.md"))  # the index plus the paths: not what the commit records
+        self.assertEqual(self.run_hook(command, r.dir)[0], 2)
+        self.stamp_for(r, self.tree_of(r, head, "README.md"))
+        self.assertEqual(self.run_hook(command, r.dir)[0], 0)
+        self.assertEqual(self.run_hook("git commit -i -m x README.md && git push", r.dir)[0], 2)
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_commit_in_another_repository_is_judged_by_that_repository(self):

@@ -497,7 +497,7 @@ def move(cwd, base, words):
 
 def git_steps(command, cwd=None, seen=None):
     """The git steps of a shell line that the gate cares about, in order, as (kind, data, folder): ("add", [args]),
-    ("commit", {"all": bool, "paths": [...]}), ("push", None) and ("tag", None) for a tag it creates (git tag, gh release create).
+    ("commit", {"all": bool, "paths": [...], "include": bool}), ("push", None) and ("tag", None) for a tag it creates (git tag, gh release create).
     The folder is where the step runs: cwd, moved by each earlier `cd` and by the step's `git -C`. A folder it cannot read
     without running the shell (a variable, `cd -`) counts as cwd, and so does the folder before a `cd` that may not take effect
     (before `||`, `|` or `&`) or that ran inside `( )` or backticks. seen, a set, gets the name of each git subcommand it reads
@@ -546,7 +546,8 @@ def git_steps(command, cwd=None, seen=None):
         if sub == "add":
             steps.append(("add", rest, here))
         elif sub == "commit":
-            steps.append(("commit", {"all": "-a" in flags or "--all" in flags, "paths": args}, here))
+            steps.append(("commit", {"all": "-a" in flags or "--all" in flags, "paths": args,
+                                     "include": "-i" in flags or "--include" in flags}, here))
         elif sub == "push":
             steps.append(("push", None, here))
         elif sub == "tag" and args and not TAG_NO_CREATE & set(flags):
@@ -565,10 +566,19 @@ def git_actions(command):
     return found
 
 
+def fresh_index(root, tmp, tree=None):
+    """An environment whose GIT_INDEX_FILE is a new index in its own folder under tmp, filled from tree when there is one."""
+    env = dict(os.environ, GIT_INDEX_FILE=os.path.join(tempfile.mkdtemp(dir=tmp), "index"))
+    if tree:
+        run_git(root, ["read-tree", tree], env)
+    return env
+
+
 def staged_for_steps(root, steps, tmp):
-    """(environment of the staging index, [tree HEAD has at each push or tag]) after the steps run, in order, on a temporary copy of
-    the index: each git add, each commit's -a or paths, and the whole working copy for a "guess" step. The real index is never
-    touched. A commit moves HEAD to the staged tree, so a later push sends that tree."""
+    """(environment of an index that holds the tree the last commit of the steps records, [the tree HEAD has at each push or tag])
+    after the steps run, in order, on temporary indexes: each git add, each commit's -a or paths, and the whole working copy for a
+    "guess" step. A commit with paths and without -i records HEAD plus those paths only (the staged rest stays out); the
+    others record the index. A commit moves HEAD to its tree, so a later push sends that tree. The real index is never touched."""
     stage = temp_index(root, tmp)
     head = git(root, "rev-parse", "HEAD^{tree}").strip()
     sends = []
@@ -577,15 +587,21 @@ def staged_for_steps(root, steps, tmp):
             run_git(root, ["add"] + data, stage, cwd=cwd)
         elif kind == "guess":
             run_git(root, ["add", "-A"], stage, cwd=cwd)
+            head = run_git(root, ["write-tree"], stage)
         elif kind == "commit":
             if data["all"]:
                 run_git(root, ["add", "-u"], stage)
             if data["paths"]:
                 run_git(root, ["add", "--"] + data["paths"], stage, cwd=cwd)
-            head = run_git(root, ["write-tree"], stage)
+            if data["paths"] and not data["include"]:
+                only = fresh_index(root, tmp, head)
+                run_git(root, ["add", "--"] + data["paths"], only, cwd=cwd)
+                head = run_git(root, ["write-tree"], only)
+            else:
+                head = run_git(root, ["write-tree"], stage)
         elif kind in ("push", "tag"):
             sends.append(head)
-    return stage, sends
+    return fresh_index(root, tmp, head), sends
 
 
 def gate_repo(root, steps):
