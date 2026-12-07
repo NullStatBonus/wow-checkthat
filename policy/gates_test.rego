@@ -283,19 +283,72 @@ test_g2_a_revert_to_the_released_version_passes_with_and_without_addon_code if {
 	count(deny) == 0 with input as since_tag
 }
 
+g2_back_msgs(inp) := {m | some m in g2_msgs(inp); contains(m, "without rising")}
+
 test_g2_a_version_other_than_the_released_one_is_denied_with_or_without_addon_code if {
 	every head in ["1.2.0", "1.3.0-beta", "1.2.9"] {
 		with_code := lowered("1.3.0", head, bump_only_release)
-		msgs := g2_msgs(with_code)
+		msgs := g2_back_msgs(with_code)
 		count(msgs) == 1
 		has(msgs, sprintf("G2: the TOC version changed (1.3.0 to %s) without rising.", [head]))
 		some m in msgs
-		contains(m, "only back to the last released version (1.3.0)")
+		contains(m, "not below the last released version (1.3.0)")
 		contains(m, "publish a new, higher one")
 		without_code := lowered("1.3.0", head, tools_only_bump)
-		count(g2_msgs(without_code)) == 1
-		count(g2_msgs(lowered("1.4.0", head, clean))) == 1
+		count(g2_back_msgs(without_code)) == 1
+		count(g2_back_msgs(lowered("1.4.0", head, clean))) == 1
 	}
+}
+
+# v1.3.0 is tagged; 1.3.1 and 1.4.0 were bumps that were never released.
+test_g2_a_version_goes_back_to_any_unreleased_bump_or_the_release if {
+	count(deny) == 0 with input as lowered("1.4.0", "1.3.1", clean)
+	count(deny) == 0 with input as lowered("1.4.0", "1.3.0", clean)
+	count(deny) == 0 with input as lowered("1.3.1", "1.3.0", clean)
+	every head in ["1.2.0", "1.3.0-beta", "1.2.9-rc.1"] {
+		count(g2_back_msgs(lowered("1.4.0", head, clean))) == 1
+	}
+	# not raised by its numbers, yet higher in semver order: not a step back, so denied
+	count(g2_back_msgs(lowered("1.4.0-beta", "1.4.0", clean))) == 1
+}
+
+test_g2_a_version_that_does_not_parse_is_denied if {
+	count(g2_back_msgs(lowered("1.4.0", "1.3.0", object.union(clean, {"tag_version": "1.3"})))) == 1
+	count(g2_back_msgs(lowered("1.4.0", "1.3", clean))) == 1
+}
+
+test_g2_a_tag_without_a_version_line_is_named if {
+	msgs := g2_back_msgs(lowered("1.4.0", "1.3.0", object.union(clean, {"tag_version": null})))
+	count(msgs) == 1
+	some m in msgs
+	contains(m, "(the last release tag (v1.3.0) has no version line in CheckThat/CheckThat_Vanilla.toc)")
+	not contains(m, "there is no release tag")
+}
+
+test_g2_an_unchanged_version_never_reads_changed_from_x_to_x if {
+	# version.changed is true because the Camelot TOC differs, but the Vanilla version stayed
+	inp := object.union(clean, {"toc": {"CheckThat/CheckThat_Vanilla.toc": "1.3.0", "CheckThat/CheckThat_Camelot.toc": "1.2.0"}, "version": {"base": "1.3.0", "head": "1.3.0", "changed": true, "raised": false, "major_raised": false}})
+	msgs := deny with input as inp
+	count(msgs) == 1
+	has(msgs, "G2: CheckThat/CheckThat_Camelot.toc says version 1.2.0")
+	every m in msgs {
+		not contains(m, "(1.3.0 to 1.3.0)")
+	}
+}
+
+test_g2_a_revert_takes_its_changelog_section_and_contract_with_it if {
+	section := lowered("1.4.0", "1.3.0", object.union(clean, {"changelog": object.union(clean.changelog, {"top_version": "1.4.0"})}))
+	m1 := g2_msgs(section)
+	count(m1) == 1
+	has(m1, "G2: the TOC version goes back to 1.3.0 but the top CHANGELOG.md section is ## 1.4.0.")
+	contract := object.union(lowered("1.4.0", "1.3.0", clean), {"contract_version": "1.4.0"})
+	m2 := g2_msgs(contract)
+	count(m2) == 1
+	has(m2, "G2: the TOC version goes back to 1.3.0 but docs/agent-integration.md says checkthat: 1.4.0.")
+	# at or below the new version passes; one that does not parse is denied
+	count(deny) == 0 with input as object.union(lowered("1.4.0", "1.3.1", clean), {"changelog": object.union(clean.changelog, {"top_version": "1.3.1"})})
+	bad := object.union(lowered("1.4.0", "1.3.0", clean), {"contract_version": "next"})
+	has(g2_msgs(bad), "G2: the TOC version goes back to 1.3.0 but docs/agent-integration.md says checkthat: next.")
 }
 
 test_g2_a_lowered_version_without_a_release_tag_is_denied if {
