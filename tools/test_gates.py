@@ -395,7 +395,7 @@ class Hook(unittest.TestCase):
         plain, gone = tempfile.mkdtemp(), os.path.join(tempfile.gettempdir(), "no-such-folder-for-gates")
         self.addCleanup(shutil.rmtree, plain, True)
         subprocess.run(["git", "init", "-q", plain], check=True)
-        for command in ("cd %s && git commit -m x" % plain, "git -C %s push" % plain, "cd %s && git commit -m x" % gone):
+        for command in ("cd %s && git commit -m x" % shlex.quote(plain), "git -C %s push" % shlex.quote(plain), "cd %s && git commit -m x" % shlex.quote(gone)):
             self.assertEqual(self.run_hook(command, r.dir), (0, "", ""), command)
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
@@ -416,7 +416,7 @@ class Hook(unittest.TestCase):
             self.assertIn("in-other", err)
             self.assertIn(os.path.realpath(other).replace(os.sep, "/"), err)  # git names folders with /
         self.assertEqual(self.run_hook("git commit -m x", r.dir)[0], 0)
-        self.assertEqual(self.run_hook("cd %s && git commit -m x; cd %s && git commit -m y" % (r.dir, other), r.dir)[0], 2)
+        self.assertEqual(self.run_hook("cd %s && git commit -m x; cd %s && git commit -m y" % (shlex.quote(r.dir), shlex.quote(other)), r.dir)[0], 2)
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_push_in_another_repository_needs_that_repositorys_stamp(self):
