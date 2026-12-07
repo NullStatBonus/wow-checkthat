@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1
+
+- Fixed: **Gate test.** This entry is a test only.
+
 ## 1.3.0
 
 - New: **Frame types in the census.** `/ct census` also records the type of a named frame when it differs from the type that the frame reports. No frame differs in the current game builds.
