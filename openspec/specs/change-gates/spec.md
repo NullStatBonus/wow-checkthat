@@ -24,7 +24,7 @@ The gate SHALL block a commit while a change folder other than `archive/` exists
 - **THEN** the commit does not run and the message names `add-thing` and the archive step
 
 ### Requirement: Version changes only with addon code
-The gate SHALL warn, and not block, when a change alters a file under `CheckThat/` without raising the TOC version, so addon code can land while its version bump is held. The gate SHALL block a change that raises or alters the TOC version without altering a file under `CheckThat/` other than the TOC files, unless the change raises the version and addon code under `CheckThat/` (other than the TOC files) differs between the newest release tag reachable from the base (`v` and a digit, as in `v1.3.0`) and the change: that bump-only release commit is allowed. A change that lowers or alters the version without raising it gets no such exception. Both TOC files MUST carry the same version, and the changelog and contract rules still apply to a bump-only release.
+The gate SHALL warn, and not block, when a change alters a file under `CheckThat/` without raising the TOC version, so addon code can land while its version bump is held. The gate SHALL block a change that raises or alters the TOC version without altering a file under `CheckThat/` other than the TOC files, unless the change raises the version and addon code under `CheckThat/` (other than the TOC files) differs between the newest release tag reachable from the base (`v` and a digit, as in `v1.3.0`) and the change: that bump-only release commit is allowed. The gate SHALL block a change that changes the TOC version without raising it, with or without addon code, unless the new version equals the version of `CheckThat/CheckThat_Vanilla.toc` at that release tag (a revert of an unreleased bump); with no release tag it blocks. The warning for addon code without a bump lists the files beyond the TOC files. Both TOC files MUST carry the same version, and the changelog and contract rules still apply to a bump-only release.
 
 #### Scenario: Addon code without a bump
 - **WHEN** `CheckThat/Model/Run.lua` changed and both TOC versions equal the base
@@ -35,8 +35,16 @@ The gate SHALL warn, and not block, when a change alters a file under `CheckThat
 - **THEN** the gate blocks and says the version stays for a tools-only change
 
 #### Scenario: Lowered version after held code
-- **WHEN** addon code landed after the last release tag and a later change sets both TOC versions from 1.3.0 to 1.2.0 or to 1.3.0-beta, with no other addon change
-- **THEN** the gate blocks and says the version changed without rising
+- **WHEN** addon code landed after the last release tag (version 1.3.0) and a later change sets both TOC versions from 1.3.0 to 1.2.0 or to 1.3.0-beta, with or without other addon changes
+- **THEN** the gate blocks, says the version changed without rising and names the last released version
+
+#### Scenario: Revert of an unreleased bump
+- **WHEN** the last release tag holds version 1.3.0 and a change sets both TOC versions from an unreleased 1.4.0 back to 1.3.0
+- **THEN** this rule does not block the change, with or without addon code in it
+
+#### Scenario: Lowered version without a release tag
+- **WHEN** the repository has no release tag and a change lowers the TOC version
+- **THEN** the gate blocks and says there is no release tag
 
 #### Scenario: Bump-only release after held code
 - **WHEN** addon code landed after the last release tag and a later change raises both TOC versions, adds the changelog section and sets the contract version, with no other addon change

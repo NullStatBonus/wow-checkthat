@@ -213,6 +213,7 @@ def facts(root):
     tag = last_tag(root, base)
     return {
         "last_tag": tag,
+        "tag_version": toc_version(show(root, tag, TOCS[0])) if tag else None,
         "addon_since_tag": addon_since_tag(root, tag),
         "base": base,
         "changed": changed,

@@ -62,6 +62,12 @@ deny contains msg if {
 	msg := "G0: the gate facts have no string or null last_tag. Fix tools/gates.py facts."
 }
 
+# tag_version is the TOC version at last_tag, or null when there is no tag or the tag has no version line
+deny contains msg if {
+	not type_name(object.get(input, "tag_version", 0)) in {"string", "null"}
+	msg := "G0: the gate facts have no string or null tag_version. Fix tools/gates.py facts."
+}
+
 # G0, the elements: a missing key or a wrong type inside an array makes a built-in error, which leaves a rule undefined, so it
 # passes. Each element the rules read is an object with the keys they read, or a string.
 items(path) := v if {
@@ -133,27 +139,32 @@ deny contains msg if {
 # G2: the version changes with addon code, and only with it. A bump may wait: code lands first (a warning), and a later
 # commit raises the version with no other addon change while addon_since_tag holds the code since the last release tag.
 warn contains msg if {
-	count(addon_changed) > 0
+	count(addon_beyond_toc) > 0
 	not input.version.raised
-	msg := sprintf("G2: files under CheckThat/ changed (%s) but the version in CheckThat/CheckThat_Vanilla.toc and CheckThat/CheckThat_Camelot.toc did not rise from %s. Raise it in this change or in the release commit.", [concat(", ", addon_changed), input.version.base])
+	msg := sprintf("G2: files under CheckThat/ changed (%s) but the version in CheckThat/CheckThat_Vanilla.toc and CheckThat/CheckThat_Camelot.toc did not rise from %s. Raise it in this change or in the release commit.", [concat(", ", addon_beyond_toc), input.version.base])
 }
 
 deny contains msg if {
-	input.version.changed
+	input.version.raised
 	count(addon_beyond_toc) == 0
 	count(input.addon_since_tag) == 0
 	msg := sprintf("G2: the TOC version changed (%s to %s) but no addon code under CheckThat/ changed in this change or since the last release tag (%v). The version stays for a tools-only change.", [input.version.base, input.version.head, input.last_tag])
 }
 
-# The bump-only exception is for a release: the version rises. A version that is lowered or altered (1.3.0 to 1.2.0 or to
-# 1.3.0-beta) with no addon change of its own is blocked, whatever landed since the tag.
+# A released version never goes back: CurseForge and Wago need rising versions. The one version that is not higher and still
+# passes is the version at the last release tag, which is what reverting an unreleased bump returns to.
+tag_version := object.get(input, "tag_version", null)
+
 deny contains msg if {
 	input.version.changed
-	count(addon_beyond_toc) == 0
-	count(input.addon_since_tag) > 0
 	not input.version.raised
-	msg := sprintf("G2: the TOC version changed (%s to %s) without rising, and no addon code under CheckThat/ changed in this change. A release commit raises the version; any other change leaves it alone.", [input.version.base, input.version.head])
+	input.version.head != tag_version
+	msg := sprintf("G2: the TOC version changed (%s to %s) without rising. Lowering or altering the version is allowed only back to the last released version (%s). To undo a released version, publish a new, higher one.", [input.version.base, input.version.head, released_text])
 }
+
+released_text := tag_version if is_string(tag_version)
+
+released_text := "there is no release tag" if not is_string(tag_version)
 
 deny contains msg if {
 	some path, v in input.toc

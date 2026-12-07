@@ -126,6 +126,31 @@ class Facts(unittest.TestCase):
         f = r.facts()
         self.assertEqual((f["last_tag"], f["addon_since_tag"]), (None, []))
 
+    def test_tag_version_is_the_toc_version_at_the_last_release_tag(self):
+        r = Repo(self)
+        self.assertIsNone(r.facts()["tag_version"])  # no tag
+        r.git("tag", "v1.3.0")
+        r.write(gates.TOCS[0], TOC % "1.4.0")
+        r.write(gates.TOCS[1], TOC % "1.4.0")
+        f = r.facts()
+        self.assertEqual((f["last_tag"], f["tag_version"], f["version"]["head"]), ("v1.3.0", "1.3.0", "1.4.0"))
+        self.assertIs(f["version"]["raised"], True)
+
+    def test_tag_version_is_null_when_the_tag_has_no_version_line(self):
+        r = Repo(self)
+        r.write(gates.TOCS[0], "## Interface: 11508\n## Title: CheckThat\n")
+        r.commit()
+        r.git("tag", "v1.3.1")
+        os.environ["GATE_BASE"] = r.git("rev-parse", "HEAD").strip()  # the tag is reachable from the base
+        f = r.facts()
+        self.assertEqual((f["last_tag"], f["tag_version"]), ("v1.3.1", None))
+        r.git("rm", "-q", "-f", gates.TOCS[0])
+        r.commit()
+        r.git("tag", "v1.3.2")  # the TOC file is not in the tag at all
+        os.environ["GATE_BASE"] = r.git("rev-parse", "HEAD").strip()
+        f = r.facts()
+        self.assertEqual((f["last_tag"], f["tag_version"]), ("v1.3.2", None))
+
     def test_a_newer_tag_that_only_starts_with_v_is_not_the_last_release(self):
         r = Repo(self)
         r.git("tag", "v1.3.0")
