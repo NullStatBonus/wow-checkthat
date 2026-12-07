@@ -33,7 +33,7 @@
 
 ## 6. CI and docs
 
-- [ ] 6.1 Add the `gates` job to `.github/workflows/ci.yml` (`fetch-depth: 0`, pinned conftest, `GATE_BASE` from the pull request base) and install conftest in the `test` job; verify on a draft pull request that the job passes, and that a test branch with a tools-only TOC bump fails with the G2 message
+- [x] 6.1 Add the `gates` job to `.github/workflows/ci.yml` (`fetch-depth: 0`, pinned conftest, `GATE_BASE` from the pull request base) and install conftest in the `test` job; verify on a draft pull request that the job passes, and that a test branch with a tools-only TOC bump fails with the G2 message
 - [x] 6.2 Document the gates, `make verify`, `make gates`, the roles and the conftest install in `CONTRIBUTING.md` and `docs/maintaining.md`; verify `make test` passes (including `NamedTools` and the command checks over the docs)
 - [x] 6.3 Run `make verify` and verify the stamp records the final tree
 
