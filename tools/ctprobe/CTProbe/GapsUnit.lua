@@ -84,9 +84,25 @@ local function targetVariant()
     if UnitIsTapDenied then tapped = UnitIsTapDenied("target")
     elseif UnitIsTapped then tapped = UnitIsTapped("target") and not UnitIsTappedByPlayer("target") end
     if tapped then return "tapped" end
-    if UnitCanAttack("player", "target") then return "hostile" end
+    if UnitCanAttack("player", "target") then
+        -- v20: a red creature (reaction 1 to 3) is "hostile", a yellow one (reaction 4) "neutralAttackable", and an attackable unit with
+        -- reaction 5 or more (a duel, a free-for-all zone) "attackableFriendly"; v19 read them all as "hostile". "neutral" stays the yellow
+        -- unit that cannot be attacked.
+        local okR, reaction = pcall(UnitReaction, "player", "target")
+        if okR and reaction == 4 then return "neutralAttackable" end
+        if okR and type(reaction) == "number" and reaction >= 5 then return "attackableFriendly" end
+        return "hostile"
+    end
     if UnitIsFriend("player", "target") then return "friendly" end
     return "neutral"
+end
+-- v20: a v19 "hostile" reading of a yellow creature (reaction 4) moves to "neutralAttackable", so the session reads a red one; a reading
+-- already there is kept. Runs at login, before the status is rebuilt (G.rebuildStatus).
+function G.fixStale(recs)
+    local u6 = type(recs) == "table" and recs.U6
+    local h = type(u6) == "table" and type(u6.v) == "table" and u6.v.hostile
+    local r = type(h) == "table" and type(h.reaction) == "table" and type(h.reaction.v) == "table" and h.reaction.v[1]
+    if r == 4 then u6.v.neutralAttackable = u6.v.neutralAttackable or h; u6.v.hostile = nil end
 end
 G.scene("U6", {
     events = { "PLAYER_TARGET_CHANGED" },

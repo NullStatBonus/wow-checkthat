@@ -1,0 +1,141 @@
+ct: 1
+kind: plan
+addon: CTProbe
+title: "CTProbe v20: read three gaps again"
+purpose: feature
+preamble: "Run this plan once on Classic Era and once on WoW Forever, on the character that ran the v19 collection if you can, out of combat, somewhere with red and yellow creatures nearby. Install CheckThat and CTProbe, and no other addon is needed. The first step checks that this copy of CTProbe is version 20: stop if it fails, and deploy again. Total time: about 5 minutes on Classic Era and about 6 minutes on WoW Forever. No step asks you to type a name or to read a log line."
+handoff: "Log out so the game saves the readings, then collect the saved variables of CTProbe for this client."
+commands:
+- /ctp
+logs:
+  probe:
+    global: CTProbeDB
+    path: log
+    format: strings
+    cap: 300
+sections:
+- id: v20
+  title: "Read again"
+  steps:
+  - id: v.version
+    title: "CTProbe is version 20"
+    action:
+      kind: manual
+      text: "Wait a moment. Nothing to type."
+    expect: "The card records the result by itself. Stop here if the card does not pass: this copy of CTProbe is too old."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: version
+      op: ge
+      value: 20
+      label: "CTProbe is version 20 or later"
+  - id: v.scenes
+    title: "Turn the readings on (a few seconds)"
+    action:
+      kind: manual
+      text: "Press Run."
+      commands:
+      - /ctp gaps on
+    expect: "Chat says \"gaps: scenes on\". The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: log
+      source: probe
+      contains: "gaps: scenes on"
+      scope: attempt
+      label: "The scene readings are on"
+  - id: v.hostile
+    title: "Target a red creature (about 1 minute)"
+    action:
+      kind: manual
+      text: "Click a creature whose name or health bar is |cffff2020red|r. Do not attack it."
+    expect: "The creature is selected. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U6_hostile
+      op: eq
+      value: true
+      label: "Red (hostile) target read"
+  - id: v.neutral
+    title: "Target a yellow creature (about 1 minute)"
+    action:
+      kind: manual
+      text: "Click a creature whose name or health bar is |cffffff00yellow|r. Do not attack it. The card may already pass."
+    expect: "The creature is selected. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U6_neutralAttackable
+      op: eq
+      value: true
+      label: "Yellow (neutral) target read"
+  - id: v.pickup
+    title: "Pick up a bag item and put it back (about 1 minute)"
+    action:
+      kind: manual
+      text: "Open your backpack. Click one item to pick it up, then click the same slot to put it back."
+    expect: "The item is back in its slot. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.I10_pickup1
+      op: eq
+      value: true
+      label: "Item pick-up read"
+  - id: v.editmode
+    title: "Open Edit Mode for a moment (about 1 minute)"
+    clients: [forever]
+    action:
+      kind: manual
+      text: "Press Escape and click |cffffd100Edit Mode|r. Wait 2 seconds. Then close Edit Mode without changing anything."
+    expect: "Edit Mode opens and closes. The card records the result by itself. If the card does not pass, skip it: the probe saved why."
+    verify:
+    - assertions
+    auto: true
+    timeout: 120
+    assertions:
+    - kind: log
+      source: probe
+      contains: "gaps: I17 timeline events read with Edit Mode open"
+      scope: attempt
+      label: "Edit Mode timeline read"
+  - id: v.reload
+    title: "Reload so the game saves (about 1 minute)"
+    action:
+      kind: reload
+      text: "Press Run to reload the game."
+    expect: "After the reload the card moves on by itself."
+    verify:
+    - assertions
+    auto: true
+    reload: after_action
+    timeout: 120
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.I10_pickup1
+      op: eq
+      value: true
+      label: "The readings are still there after the reload"

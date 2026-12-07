@@ -461,7 +461,126 @@ test("P7 plays the tick once and I17 reads and cancels the timeline events in on
     local out
     G.readers.I17.fn(function(v) out = v end)
     T.same(calls, { "add", "cancel" }, "add and cancel happen with no frame between")
-    T.ok(out and out.list.count == 2)
+    T.ok(out and out.closed.list.count == 2)
+end)
+
+test("v20: I17 reads the timeline with Edit Mode open without adding events, and waits for Edit Mode once the closed reading is saved", function()
+    local st, _, G = session("forever")
+    local calls, list = {}, {}
+    H.stub(_G, "C_EncounterTimeline", {
+        AddEditModeEvents = function() calls[#calls + 1] = "add"; return 0 end,
+        GetEventList = function() return list end,
+        GetEventInfo = function() return { duration = 5 } end,
+        CancelEditModeEvents = function() calls[#calls + 1] = "cancel" end })
+    local shown = false
+    H.stub(_G, "EditModeManagerFrame", { IsShown = function() return shown end })
+    G.put("I17", { add = { n = 1, v = { 0 } }, list = { count = 0 } }) -- the v19 reading, saved with Edit Mode closed
+    local out = "none"
+    G.readers.I17.fn(function(v) out = v end)
+    T.eq(out, G.WAIT, "Edit Mode closed and the closed reading saved: wait")
+    shown = true
+    G.readers.I17.fn(function(v) out = v end)
+    list = { 1, 2, 3 } -- Blizzard adds the events a frame after Edit Mode opens
+    st.advance(0.2)
+    T.same(calls, {}, "the reader never adds or cancels events with Edit Mode open")
+    T.eq(out.open.list.count, 3)
+    T.eq(out.closed.add.v[1], 0, "the v19 reading is kept as the closed one")
+end)
+
+test("v20: I17's closed reading keeps an Edit Mode reading, and only the Edit Mode reading counts as collected", function()
+    local _, _, G = session("forever")
+    H.stub(_G, "C_EncounterTimeline", { AddEditModeEvents = function() return 0 end, GetEventList = function() return { 1 } end,
+        GetEventInfo = function() return {} end, CancelEditModeEvents = function() end })
+    H.stub(_G, "EditModeManagerFrame", { IsShown = function() return false end })
+    local g17
+    for _, g in ipairs(G.gapList or {}) do if g.id == "I17" then g17 = g end end
+    g17 = g17 or { id = "I17", cat = "B" }
+    G.put("I17", { open = { list = { count = 3 } } }) -- a character that read Edit Mode first
+    T.ok(G.collected(g17), "the Edit Mode reading counts")
+    local out
+    G.readers.I17.fn(function(v) out = v end)
+    T.eq(out.open.list.count, 3, "the closed reading keeps the Edit Mode one")
+    G.put("I17", { closed = out.closed })
+    T.eq(G.collected(g17), false, "a closed reading alone does not count")
+end)
+
+test("v20: with Edit Mode open and no timeline event, I17 saves the settings and does not say the events were read", function()
+    local st, _, G, pns = session("forever")
+    H.stub(_G, "C_EncounterTimeline", { AddEditModeEvents = function() return 0 end, GetEventList = function() return {} end,
+        GetEventInfo = function() return {} end, CancelEditModeEvents = function() end })
+    H.stub(_G, "EditModeManagerFrame", { IsShown = function() return true end })
+    local out
+    G.readers.I17.fn(function(v) out = v end)
+    st.advance(2)
+    T.eq(out.open.list.count, 0)
+    local said = table.concat(CTProbeDB.log or {}, "\n")
+    T.eq(said:find("timeline events read", 1, true), nil)
+    T.ok(said:find("no timeline events with Edit Mode open", 1, true))
+end)
+
+test("v20: opening Edit Mode reads I17 by itself when the scenes are on", function()
+    local st, _, G = session("forever")
+    local callbacks = {}
+    H.stub(_G, "EventRegistry", { RegisterCallback = function(_, e, fn) callbacks[e] = fn end, TriggerEvent = function(_, e) if callbacks[e] then callbacks[e]() end end })
+    SlashCmdList.CTPROBE("gaps on")
+    T.ok(callbacks["EditMode.Enter"], "the reader listens for Edit Mode")
+    H.stub(_G, "C_EncounterTimeline", { AddEditModeEvents = function() return 0 end, GetEventList = function() return { 7 } end,
+        GetEventInfo = function() return { duration = 5 } end, CancelEditModeEvents = function() end })
+    H.stub(_G, "EditModeManagerFrame", { IsShown = function() return true end })
+    EventRegistry:TriggerEvent("EditMode.Enter")
+    st.advance(1)
+    local rec = G.db().I17
+    T.ok(rec and rec.v and rec.v.open, "the Edit Mode reading is saved")
+    T.eq(rec.v.open.list.count, 1)
+end)
+
+test("v20: U6 reads a red creature as hostile and moves a v19 yellow hostile reading to neutralAttackable", function()
+    local st, fire, G = session("era")
+    SlashCmdList.CTPROBE("gaps on")
+    G.put("U6", { reaction = { n = 1, v = { 4 } } }, "hostile")
+    G.rebuildStatus()
+    T.eq(G.has("U6", "hostile"), false, "the v19 yellow reading is no longer hostile")
+    T.ok(G.has("U6", "neutralAttackable"))
+    T.eq(CTProbeDB.gapsStatus.U6_hostile, nil)
+    local stubs = { UnitExists = true, UnitIsUnit = false, UnitIsPlayer = false, UnitIsDead = false, UnitIsTapDenied = false, UnitCanAttack = true,
+        UnitIsFriend = false, UnitReaction = 2 }
+    for k, v in pairs(stubs) do H.stub(_G, k, function() return v end) end
+    fire("PLAYER_TARGET_CHANGED"); st.advance(0.1)
+    T.ok(G.has("U6", "hostile"), "a red creature is read as hostile")
+end)
+
+test("v20: U6 reads a yellow attackable creature as neutralAttackable and an attackable friendly unit apart", function()
+    local st, fire, G = session("era")
+    SlashCmdList.CTPROBE("gaps on")
+    local stubs = { UnitExists = true, UnitIsUnit = false, UnitIsPlayer = false, UnitIsDead = false, UnitIsTapDenied = false, UnitCanAttack = true,
+        UnitIsFriend = false, UnitReaction = 4 }
+    for k, v in pairs(stubs) do H.stub(_G, k, function() return v end) end
+    fire("PLAYER_TARGET_CHANGED"); st.advance(0.1)
+    T.ok(G.has("U6", "neutralAttackable"), "a yellow attackable creature")
+    T.eq(G.has("U6", "hostile"), false)
+    T.eq(G.has("U6", "neutral"), false, "neutral stays the yellow unit that cannot be attacked")
+    H.stub(_G, "UnitReaction", function() return 5 end)
+    fire("PLAYER_TARGET_CHANGED"); st.advance(0.1)
+    T.ok(G.has("U6", "attackableFriendly"), "a duel or free-for-all target is not neutral")
+end)
+
+test("v20: the U6 fix at login keeps a yellow attackable reading already there", function()
+    local _, _, G = session("era")
+    G.put("U6", { reaction = { n = 1, v = { 4 } }, mark = "v20" }, "neutralAttackable")
+    G.put("U6", { reaction = { n = 1, v = { 4 } }, mark = "v19" }, "hostile")
+    G.rebuildStatus()
+    T.eq(G.db().U6.v.neutralAttackable.mark, "v20")
+    T.eq(G.db().U6.v.hostile, nil)
+end)
+
+test("v20: I10 starts a pick-up only on an item lock or a cursor that leaves the default", function()
+    local st, fire, G = session("era")
+    SlashCmdList.CTPROBE("gaps on")
+    for _ = 1, 4 do fire("CURSOR_CHANGED", true, 0, 0, 0); st.advance(3) end
+    T.eq(G.has("I10"), false, "the default cursor alone is no pick-up")
+    fire("ITEM_LOCK_CHANGED", 0, 1); st.advance(0.1); fire("CURSOR_CHANGED", false, 1, 0, 0)
+    T.ok(G.has("I10", "pickup1"))
+    T.eq(#G.db().I10.v.pickup1, 2, "both events of the pick-up")
 end)
 
 test("the dry run's keys are written for tools/test_ctprobe_gaps.py", function()

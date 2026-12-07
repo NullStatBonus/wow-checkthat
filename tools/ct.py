@@ -3342,6 +3342,11 @@ def cmd_values(a):
 GAPS_MANIFEST = os.path.join(ROOT, "tools", "ctprobe", "gaps.json")
 GAPS_FORMAT = 1
 GAP_PRIVATE_KEYS = {"name", "realm", "guild", "guid", "fullName", "playerName", "ownerName", "sourceUnit", "battleTag", "money", "loadout", "configName"}
+# CTProbe v20: gaps whose "name" fields are game text the probe already passed through G.text (spec, talent tab and talent names; skill line
+# names), so the importer keeps them. Every other "name" is dropped as before (a bank tab name is typed by the player).
+GAP_GAME_TEXT_NAMES = {"S3", "U12"}
+# A gap whose reading counts as collected only when it holds a case, as G.DONE in CTProbe's Gaps.lua (v20: I17 needs the Edit Mode reading).
+GAP_DONE = {"I17": lambda r: isinstance(r, dict) and isinstance(r.get("v"), dict) and "open" in r["v"]}
 GAP_TEXT_MAX = 400
 GAP_GUID = re.compile(r"^([A-Za-z]+-)(.*)$")
 
@@ -3349,14 +3354,15 @@ def gap_manifest():
     with open(GAPS_MANIFEST, encoding="utf-8") as f:
         return json.load(f)
 
-def _gap_value(v, depth=0):
-    """A saved reading checked again: private field names dropped, GUID-like and cast-id strings masked, long text redacted."""
+def _gap_value(v, depth=0, keep=frozenset()):
+    """A saved reading checked again: private field names dropped (except the keys in keep), GUID-like and cast-id strings masked, long text
+    redacted."""
     if depth > 8:
         return {"err": "depth"}
     if isinstance(v, dict):
-        return {k: _gap_value(x, depth + 1) for k, x in v.items() if k not in GAP_PRIVATE_KEYS}
+        return {k: _gap_value(x, depth + 1, keep) for k, x in v.items() if k not in GAP_PRIVATE_KEYS or (k in keep and not isinstance(x, (dict, list)))}
     if isinstance(v, list):
-        return [_gap_value(x, depth + 1) for x in v]
+        return [_gap_value(x, depth + 1, keep) for x in v]
     if isinstance(v, str):
         if len(v) > GAP_TEXT_MAX:
             return {"redacted": True, "len": len(v)}
@@ -3391,7 +3397,7 @@ def probe_gaps(sv_path):
                 g = by_id.get(gid)
                 if not g or g["category"] not in ("A", "B", "C") or client not in g["clients"]:
                     raise ValueError("%s: the probe wrote %r, which tools/ctprobe/gaps.json does not list as a %s gap the probe reads" % (sv_path, gid, client))
-                got["gaps"].setdefault(gid, {})[char] = _gap_value(rec)
+                got["gaps"].setdefault(gid, {})[char] = _gap_value(rec, keep=frozenset({"name"}) if gid in GAP_GAME_TEXT_NAMES else frozenset())
     return out
 
 def gap_readiness(found, client):
@@ -3406,7 +3412,7 @@ def gap_readiness(found, client):
             plan.append(g["id"]); continue
         total += 1
         chars = have.get(g["id"], {})
-        if any(g["category"] != "C" or c.endswith("-1") for c in chars):
+        if any((g["category"] != "C" or c.endswith("-1")) and GAP_DONE.get(g["id"], lambda r: True)(r) for c, r in chars.items()):
             done += 1
         elif g.get("step"):
             by_step.setdefault(g["step"], []).append(g["id"])

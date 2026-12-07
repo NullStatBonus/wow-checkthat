@@ -178,6 +178,27 @@ class Importer(unittest.TestCase):
         self.assertEqual(u3["cast"], "Cast-" + "0-0000-0-00-000-0000000000")
         self.assertEqual(found["era"]["build"], "1.15.9.71313")
 
+    def test_talent_and_skill_names_are_kept_as_game_text_and_no_other_name(self):
+        with open(self.src, "w", encoding="utf-8") as fh:
+            fh.write(self.SV.replace('["U6"] = { ["v"] = { ["hostile"] = { 1, 0, 0 } } },',
+                '["S3"] = { ["v"] = { ["tabs"] = { { ["name"] = "Arms", ["talents"] = { { ["name"] = "Improved Rend", ["realm"] = "Zyx" } } } } } },'
+                ' ["U12"] = { ["v"] = { ["lines"] = { { ["name"] = "Defense" } } } },'
+                ' ["I7"] = { ["v"] = { ["tab"] = { ["name"] = "Zyx" } } },'))
+        gaps = self.ct.probe_gaps(self.src)["era"]["gaps"]
+        tab = gaps["S3"]["WARRIOR-Human-60"]["v"]["tabs"][0]
+        self.assertEqual((tab["name"], tab["talents"][0]["name"]), ("Arms", "Improved Rend"))
+        self.assertNotIn("realm", tab["talents"][0], "only the name is kept in S3")
+        self.assertEqual(gaps["U12"]["WARRIOR-Human-60"]["v"]["lines"][0]["name"], "Defense")
+        self.assertNotIn("name", gaps["I7"]["WARRIOR-Human-60"]["v"]["tab"], "a bank tab name is typed by the player: dropped")
+        self.assertNotIn("name", gaps["U3"]["WARRIOR-Human-60"]["v"])
+
+    def test_readiness_counts_i17_only_with_the_edit_mode_reading(self):
+        found = {"forever": {"gaps": {"I17": {"MAGE-Gnome-10": {"v": {"closed": {"list": {"count": 0}}}}}}}}
+        waiting = lambda: [l for l in self.ct.gap_readiness(found, "forever") if "step 14" in l]
+        self.assertTrue(waiting() and "I17" in waiting()[0], "a closed reading alone leaves step 14 waiting")
+        found["forever"]["gaps"]["I17"]["MAGE-Gnome-10"]["v"]["open"] = {"list": {"count": 2}}
+        self.assertEqual(waiting(), [])
+
     def test_a_key_the_manifest_does_not_list_is_an_error(self):
         with open(self.src, "w", encoding="utf-8") as fh:
             fh.write(self.SV.replace('["U6"]', '["Q99"]'))

@@ -34347,129 +34347,156 @@ false
 [
 {
 "icon": 132292,
-"id": 161
+"id": 161,
+"name": "Arms"
 },
 {
 "icon": 132347,
-"id": 164
+"id": 164,
+"name": "Fury"
 },
 {
 "icon": 134952,
-"id": 163
+"id": 163,
+"name": "Protection"
 }
 ],
 [
 {
 "icon": 135920,
-"id": 382
+"id": 382,
+"name": "Holy"
 },
 {
 "icon": 135893,
-"id": 383
+"id": 383,
+"name": "Protection"
 },
 {
 "icon": 135873,
-"id": 381
+"id": 381,
+"name": "Retribution"
 }
 ],
 [
 {
 "icon": 132164,
-"id": 361
+"id": 361,
+"name": "Beast Mastery"
 },
 {
 "icon": 132222,
-"id": 363
+"id": 363,
+"name": "Marksmanship"
 },
 {
 "icon": 132215,
-"id": 362
+"id": 362,
+"name": "Survival"
 }
 ],
 [
 {
 "icon": 132292,
-"id": 182
+"id": 182,
+"name": "Assassination"
 },
 {
 "icon": 132090,
-"id": 181
+"id": 181,
+"name": "Combat"
 },
 {
 "icon": 132320,
-"id": 183
+"id": 183,
+"name": "Subtlety"
 }
 ],
 [
 {
 "icon": 135987,
-"id": 201
+"id": 201,
+"name": "Discipline"
 },
 {
 "icon": 237542,
-"id": 202
+"id": 202,
+"name": "Holy"
 },
 {
 "icon": 136207,
-"id": 203
+"id": 203,
+"name": "Shadow"
 }
 ],
 [],
 [
 {
 "icon": 136048,
-"id": 261
+"id": 261,
+"name": "Elemental"
 },
 {
 "icon": 136051,
-"id": 263
+"id": 263,
+"name": "Enhancement"
 },
 {
 "icon": 136052,
-"id": 262
+"id": 262,
+"name": "Restoration"
 }
 ],
 [
 {
 "icon": 135932,
-"id": 81
+"id": 81,
+"name": "Arcane"
 },
 {
 "icon": 135810,
-"id": 41
+"id": 41,
+"name": "Fire"
 },
 {
 "icon": 135846,
-"id": 61
+"id": 61,
+"name": "Frost"
 }
 ],
 [
 {
 "icon": 136145,
-"id": 302
+"id": 302,
+"name": "Affliction"
 },
 {
 "icon": 136172,
-"id": 303
+"id": 303,
+"name": "Demonology"
 },
 {
 "icon": 136186,
-"id": 301
+"id": 301,
+"name": "Destruction"
 }
 ],
 [],
 [
 {
 "icon": 136096,
-"id": 283
+"id": 283,
+"name": "Balance"
 },
 {
 "icon": 132276,
-"id": 281
+"id": 281,
+"name": "Feral Combat"
 },
 {
 "icon": 136041,
-"id": 282
+"id": 282,
+"name": "Restoration"
 }
 ],
 [],
@@ -34479,6 +34506,7 @@ false
 {
 "background": "HunterBeastMastery",
 "icon": 132164,
+"name": "Beast Mastery",
 "numTalents": {
 "n": 1,
 "v": [
@@ -34491,6 +34519,7 @@ false
 "column": 2,
 "icon": 132159,
 "maxRank": 5,
+"name": "Improved Aspect of the Monkey",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -34499,6 +34528,7 @@ false
 "column": 2,
 "icon": 136076,
 "maxRank": 5,
+"name": "Improved Aspect of the Hawk",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 1
@@ -34507,6 +34537,7 @@ false
 "column": 1,
 "icon": 132242,
 "maxRank": 2,
+"name": "Pathfinding",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -34515,6 +34546,7 @@ false
 "column": 2,
 "icon": 132179,
 "maxRank": 2,
+"name": "Improved Mend Pet",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 4
@@ -34523,6 +34555,7 @@ false
 "column": 2,
 "icon": 132127,
 "maxRank": 1,
+"name": "Bestial Wrath",
 "prereqs": [
 {
 "column": 2,
@@ -34536,6 +34569,7 @@ false
 "column": 2,
 "icon": 132111,
 "maxRank": 1,
+"name": "Intimidation",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -34544,6 +34578,7 @@ false
 "column": 1,
 "icon": 132121,
 "maxRank": 2,
+"name": "Spirit Bond",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -34552,6 +34587,7 @@ false
 "column": 3,
 "icon": 136080,
 "maxRank": 5,
+"name": "Endurance Training",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 1
@@ -34560,6 +34596,7 @@ false
 "column": 4,
 "icon": 136006,
 "maxRank": 2,
+"name": "Bestial Discipline",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -34568,6 +34605,7 @@ false
 "column": 2,
 "icon": 132120,
 "maxRank": 1,
+"name": "Bestial Swiftness",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -34576,6 +34614,7 @@ false
 "column": 3,
 "icon": 134297,
 "maxRank": 5,
+"name": "Ferocity",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 4
@@ -34584,6 +34623,7 @@ false
 "column": 3,
 "icon": 134355,
 "maxRank": 3,
+"name": "Thick Hide",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -34592,6 +34632,7 @@ false
 "column": 3,
 "icon": 132091,
 "maxRank": 5,
+"name": "Unleashed Fury",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -34600,6 +34641,7 @@ false
 "column": 3,
 "icon": 134296,
 "maxRank": 5,
+"name": "Frenzy",
 "prereqs": [
 {
 "column": 3,
@@ -34613,6 +34655,7 @@ false
 "column": 1,
 "icon": 132150,
 "maxRank": 2,
+"name": "Improved Eyes of the Beast",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -34621,6 +34664,7 @@ false
 "column": 4,
 "icon": 132163,
 "maxRank": 2,
+"name": "Improved Revive Pet",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -34630,6 +34674,7 @@ false
 {
 "background": "HunterMarksmanship",
 "icon": 132222,
+"name": "Marksmanship",
 "numTalents": {
 "n": 1,
 "v": [
@@ -34642,6 +34687,7 @@ false
 "column": 2,
 "icon": 135860,
 "maxRank": 5,
+"name": "Improved Concussive Shot",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 1
@@ -34650,6 +34696,7 @@ false
 "column": 3,
 "icon": 135865,
 "maxRank": 5,
+"name": "Efficiency",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 1
@@ -34658,6 +34705,7 @@ false
 "column": 2,
 "icon": 132212,
 "maxRank": 5,
+"name": "Improved Hunter's Mark",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -34666,6 +34714,7 @@ false
 "column": 3,
 "icon": 132312,
 "maxRank": 5,
+"name": "Lethal Shots",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -34674,6 +34723,7 @@ false
 "column": 1,
 "icon": 135130,
 "maxRank": 1,
+"name": "Aimed Shot",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -34682,6 +34732,7 @@ false
 "column": 2,
 "icon": 132218,
 "maxRank": 5,
+"name": "Improved Arcane Shot",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -34690,6 +34741,7 @@ false
 "column": 2,
 "icon": 132330,
 "maxRank": 3,
+"name": "Barrage",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -34698,6 +34750,7 @@ false
 "column": 2,
 "icon": 132204,
 "maxRank": 5,
+"name": "Improved Serpent Sting",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 4
@@ -34706,6 +34759,7 @@ false
 "column": 3,
 "icon": 132271,
 "maxRank": 5,
+"name": "Mortal Shots",
 "prereqs": [
 {
 "column": 3,
@@ -34719,6 +34773,7 @@ false
 "column": 3,
 "icon": 132169,
 "maxRank": 3,
+"name": "Improved Scorpid Sting",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -34727,6 +34782,7 @@ false
 "column": 4,
 "icon": 132327,
 "maxRank": 3,
+"name": "Hawk Eye",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -34735,6 +34791,7 @@ false
 "column": 1,
 "icon": 132153,
 "maxRank": 1,
+"name": "Scatter Shot",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -34743,6 +34800,7 @@ false
 "column": 2,
 "icon": 132329,
 "maxRank": 1,
+"name": "Trueshot Aura",
 "prereqs": [
 {
 "column": 2,
@@ -34756,6 +34814,7 @@ false
 "column": 3,
 "icon": 135615,
 "maxRank": 5,
+"name": "Ranged Weapon Specialization",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 6
@@ -34765,6 +34824,7 @@ false
 {
 "background": "HunterSurvival",
 "icon": 132215,
+"name": "Survival",
 "numTalents": {
 "n": 1,
 "v": [
@@ -34777,6 +34837,7 @@ false
 "column": 2,
 "icon": 135942,
 "maxRank": 3,
+"name": "Humanoid Slaying",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 1
@@ -34785,6 +34846,7 @@ false
 "column": 3,
 "icon": 136047,
 "maxRank": 5,
+"name": "Lightning Reflexes",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 6
@@ -34793,6 +34855,7 @@ false
 "column": 1,
 "icon": 136100,
 "maxRank": 5,
+"name": "Entrapment",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -34801,6 +34864,7 @@ false
 "column": 3,
 "icon": 132309,
 "maxRank": 5,
+"name": "Improved Wing Clip",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -34809,6 +34873,7 @@ false
 "column": 1,
 "icon": 136106,
 "maxRank": 2,
+"name": "Clever Traps",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -34817,6 +34882,7 @@ false
 "column": 3,
 "icon": 132369,
 "maxRank": 1,
+"name": "Deterrence",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -34825,6 +34891,7 @@ false
 "column": 4,
 "icon": 132293,
 "maxRank": 2,
+"name": "Improved Feign Death",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 4
@@ -34833,6 +34900,7 @@ false
 "column": 2,
 "icon": 132219,
 "maxRank": 3,
+"name": "Surefooted",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 4
@@ -34841,6 +34909,7 @@ false
 "column": 3,
 "icon": 132269,
 "maxRank": 5,
+"name": "Deflection",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 1
@@ -34849,6 +34918,7 @@ false
 "column": 3,
 "icon": 132336,
 "maxRank": 1,
+"name": "Counterattack",
 "prereqs": [
 {
 "column": 3,
@@ -34862,6 +34932,7 @@ false
 "column": 2,
 "icon": 135881,
 "maxRank": 3,
+"name": "Killer Instinct",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -34870,6 +34941,7 @@ false
 "column": 1,
 "icon": 132149,
 "maxRank": 2,
+"name": "Trap Mastery",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 4
@@ -34878,6 +34950,7 @@ false
 "column": 2,
 "icon": 135125,
 "maxRank": 1,
+"name": "Wyvern Sting",
 "prereqs": [
 {
 "column": 2,
@@ -34891,6 +34964,7 @@ false
 "column": 2,
 "icon": 132277,
 "maxRank": 2,
+"name": "Savage Strikes",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -34899,6 +34973,7 @@ false
 "column": 2,
 "icon": 136223,
 "maxRank": 5,
+"name": "Survivalist",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -34907,6 +34982,7 @@ false
 "column": 1,
 "icon": 134154,
 "maxRank": 3,
+"name": "Monster Slaying",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 1
@@ -34930,129 +35006,156 @@ false
 [
 {
 "icon": 132292,
-"id": 161
+"id": 161,
+"name": "Arms"
 },
 {
 "icon": 132347,
-"id": 164
+"id": 164,
+"name": "Fury"
 },
 {
 "icon": 134952,
-"id": 163
+"id": 163,
+"name": "Protection"
 }
 ],
 [
 {
 "icon": 135920,
-"id": 382
+"id": 382,
+"name": "Holy"
 },
 {
 "icon": 135893,
-"id": 383
+"id": 383,
+"name": "Protection"
 },
 {
 "icon": 135873,
-"id": 381
+"id": 381,
+"name": "Retribution"
 }
 ],
 [
 {
 "icon": 132164,
-"id": 361
+"id": 361,
+"name": "Beast Mastery"
 },
 {
 "icon": 132222,
-"id": 363
+"id": 363,
+"name": "Marksmanship"
 },
 {
 "icon": 132215,
-"id": 362
+"id": 362,
+"name": "Survival"
 }
 ],
 [
 {
 "icon": 132292,
-"id": 182
+"id": 182,
+"name": "Assassination"
 },
 {
 "icon": 132090,
-"id": 181
+"id": 181,
+"name": "Combat"
 },
 {
 "icon": 132320,
-"id": 183
+"id": 183,
+"name": "Subtlety"
 }
 ],
 [
 {
 "icon": 135987,
-"id": 201
+"id": 201,
+"name": "Discipline"
 },
 {
 "icon": 237542,
-"id": 202
+"id": 202,
+"name": "Holy"
 },
 {
 "icon": 136207,
-"id": 203
+"id": 203,
+"name": "Shadow"
 }
 ],
 [],
 [
 {
 "icon": 136048,
-"id": 261
+"id": 261,
+"name": "Elemental"
 },
 {
 "icon": 136051,
-"id": 263
+"id": 263,
+"name": "Enhancement"
 },
 {
 "icon": 136052,
-"id": 262
+"id": 262,
+"name": "Restoration"
 }
 ],
 [
 {
 "icon": 135932,
-"id": 81
+"id": 81,
+"name": "Arcane"
 },
 {
 "icon": 135810,
-"id": 41
+"id": 41,
+"name": "Fire"
 },
 {
 "icon": 135846,
-"id": 61
+"id": 61,
+"name": "Frost"
 }
 ],
 [
 {
 "icon": 136145,
-"id": 302
+"id": 302,
+"name": "Affliction"
 },
 {
 "icon": 136172,
-"id": 303
+"id": 303,
+"name": "Demonology"
 },
 {
 "icon": 136186,
-"id": 301
+"id": 301,
+"name": "Destruction"
 }
 ],
 [],
 [
 {
 "icon": 136096,
-"id": 283
+"id": 283,
+"name": "Balance"
 },
 {
 "icon": 132276,
-"id": 281
+"id": 281,
+"name": "Feral Combat"
 },
 {
 "icon": 136041,
-"id": 282
+"id": 282,
+"name": "Restoration"
 }
 ],
 [],
@@ -35062,6 +35165,7 @@ false
 {
 "background": "WarriorArms",
 "icon": 132292,
+"name": "Arms",
 "numTalents": {
 "n": 1,
 "v": [
@@ -35074,6 +35178,7 @@ false
 "column": 3,
 "icon": 132090,
 "maxRank": 3,
+"name": "Deep Wounds",
 "prereqs": [
 {
 "column": 3,
@@ -35087,6 +35192,7 @@ false
 "column": 4,
 "icon": 135328,
 "maxRank": 5,
+"name": "Sword Specialization",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -35095,6 +35201,7 @@ false
 "column": 1,
 "icon": 132282,
 "maxRank": 3,
+"name": "Improved Heroic Strike",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 1
@@ -35103,6 +35210,7 @@ false
 "column": 3,
 "icon": 133476,
 "maxRank": 5,
+"name": "Mace Specialization",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -35111,6 +35219,7 @@ false
 "column": 1,
 "icon": 132337,
 "maxRank": 2,
+"name": "Improved Charge",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -35119,6 +35228,7 @@ false
 "column": 3,
 "icon": 132155,
 "maxRank": 3,
+"name": "Improved Rend",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 1
@@ -35127,6 +35237,7 @@ false
 "column": 4,
 "icon": 132326,
 "maxRank": 3,
+"name": "Improved Thunder Clap",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -35135,6 +35246,7 @@ false
 "column": 3,
 "icon": 132316,
 "maxRank": 3,
+"name": "Improved Hamstring",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 6
@@ -35143,6 +35255,7 @@ false
 "column": 2,
 "icon": 132269,
 "maxRank": 5,
+"name": "Deflection",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 1
@@ -35151,6 +35264,7 @@ false
 "column": 1,
 "icon": 135275,
 "maxRank": 2,
+"name": "Improved Overpower",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -35159,6 +35273,7 @@ false
 "column": 1,
 "icon": 132397,
 "maxRank": 5,
+"name": "Axe Specialization",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -35167,6 +35282,7 @@ false
 "column": 2,
 "icon": 132306,
 "maxRank": 1,
+"name": "Sweeping Strikes",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -35175,6 +35291,7 @@ false
 "column": 1,
 "icon": 135562,
 "maxRank": 5,
+"name": "Polearm Specialization",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 6
@@ -35183,6 +35300,7 @@ false
 "column": 2,
 "icon": 132355,
 "maxRank": 1,
+"name": "Mortal Strike",
 "prereqs": [
 {
 "column": 2,
@@ -35196,6 +35314,7 @@ false
 "column": 2,
 "icon": 132400,
 "maxRank": 5,
+"name": "Two-Handed Weapon Specialization",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 4
@@ -35204,6 +35323,7 @@ false
 "column": 2,
 "icon": 135881,
 "maxRank": 1,
+"name": "Anger Management",
 "prereqs": [
 {
 "column": 2,
@@ -35217,6 +35337,7 @@ false
 "column": 2,
 "icon": 136031,
 "maxRank": 5,
+"name": "Tactical Mastery",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -35225,6 +35346,7 @@ false
 "column": 3,
 "icon": 132312,
 "maxRank": 2,
+"name": "Impale",
 "prereqs": [
 {
 "column": 3,
@@ -35239,6 +35361,7 @@ false
 {
 "background": "WarriorFury",
 "icon": 132347,
+"name": "Fury",
 "numTalents": {
 "n": 1,
 "v": [
@@ -35251,6 +35374,7 @@ false
 "column": 4,
 "icon": 132333,
 "maxRank": 5,
+"name": "Improved Battle Shout",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -35259,6 +35383,7 @@ false
 "column": 3,
 "icon": 136224,
 "maxRank": 5,
+"name": "Enrage",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 4
@@ -35267,6 +35392,7 @@ false
 "column": 3,
 "icon": 132152,
 "maxRank": 5,
+"name": "Flurry",
 "prereqs": [
 {
 "column": 3,
@@ -35280,6 +35406,7 @@ false
 "column": 3,
 "icon": 132292,
 "maxRank": 5,
+"name": "Cruelty",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 1
@@ -35288,6 +35415,7 @@ false
 "column": 2,
 "icon": 136075,
 "maxRank": 5,
+"name": "Booming Voice",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 1
@@ -35296,6 +35424,7 @@ false
 "column": 3,
 "icon": 136097,
 "maxRank": 5,
+"name": "Unbridled Wrath",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -35304,6 +35433,7 @@ false
 "column": 2,
 "icon": 136147,
 "maxRank": 1,
+"name": "Piercing Howl",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -35312,6 +35442,7 @@ false
 "column": 2,
 "icon": 132366,
 "maxRank": 5,
+"name": "Improved Demoralizing Shout",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -35320,6 +35451,7 @@ false
 "column": 2,
 "icon": 136146,
 "maxRank": 1,
+"name": "Death Wish",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -35328,6 +35460,7 @@ false
 "column": 1,
 "icon": 132338,
 "maxRank": 3,
+"name": "Improved Cleave",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -35336,6 +35469,7 @@ false
 "column": 2,
 "icon": 136012,
 "maxRank": 1,
+"name": "Bloodthirst",
 "prereqs": [
 {
 "column": 2,
@@ -35349,6 +35483,7 @@ false
 "column": 1,
 "icon": 132340,
 "maxRank": 5,
+"name": "Improved Slam",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -35357,6 +35492,7 @@ false
 "column": 3,
 "icon": 136218,
 "maxRank": 3,
+"name": "Blood Craze",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -35365,6 +35501,7 @@ false
 "column": 1,
 "icon": 136009,
 "maxRank": 2,
+"name": "Improved Berserker Rage",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 6
@@ -35373,6 +35510,7 @@ false
 "column": 2,
 "icon": 135358,
 "maxRank": 2,
+"name": "Improved Execute",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 4
@@ -35381,6 +35519,7 @@ false
 "column": 4,
 "icon": 132307,
 "maxRank": 2,
+"name": "Improved Intercept",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -35389,6 +35528,7 @@ false
 "column": 1,
 "icon": 132147,
 "maxRank": 5,
+"name": "Dual Wield Specialization",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 4
@@ -35398,6 +35538,7 @@ false
 {
 "background": "WarriorProtection",
 "icon": 134952,
+"name": "Protection",
 "numTalents": {
 "n": 1,
 "v": [
@@ -35410,6 +35551,7 @@ false
 "column": 3,
 "icon": 136056,
 "maxRank": 5,
+"name": "Anticipation",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 1
@@ -35418,6 +35560,7 @@ false
 "column": 3,
 "icon": 135892,
 "maxRank": 5,
+"name": "Toughness",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -35426,6 +35569,7 @@ false
 "column": 4,
 "icon": 135995,
 "maxRank": 5,
+"name": "Iron Will",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -35434,6 +35578,7 @@ false
 "column": 1,
 "icon": 132277,
 "maxRank": 2,
+"name": "Improved Bloodrage",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 2
@@ -35442,6 +35587,7 @@ false
 "column": 3,
 "icon": 136080,
 "maxRank": 2,
+"name": "Improved Taunt",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 4
@@ -35450,6 +35596,7 @@ false
 "column": 4,
 "icon": 132347,
 "maxRank": 5,
+"name": "Defiance",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -35458,6 +35605,7 @@ false
 "column": 2,
 "icon": 132110,
 "maxRank": 3,
+"name": "Improved Shield Block",
 "prereqs": [
 {
 "column": 2,
@@ -35471,6 +35619,7 @@ false
 "column": 1,
 "icon": 132363,
 "maxRank": 3,
+"name": "Improved Sunder Armor",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 4
@@ -35479,6 +35628,7 @@ false
 "column": 3,
 "icon": 132353,
 "maxRank": 3,
+"name": "Improved Revenge",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 3
@@ -35487,6 +35637,7 @@ false
 "column": 2,
 "icon": 134951,
 "maxRank": 1,
+"name": "Shield Slam",
 "prereqs": [
 {
 "column": 2,
@@ -35500,6 +35651,7 @@ false
 "column": 3,
 "icon": 132357,
 "maxRank": 2,
+"name": "Improved Shield Bash",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -35508,6 +35660,7 @@ false
 "column": 1,
 "icon": 132362,
 "maxRank": 2,
+"name": "Improved Shield Wall",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -35516,6 +35669,7 @@ false
 "column": 2,
 "icon": 132343,
 "maxRank": 3,
+"name": "Improved Disarm",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 4
@@ -35524,6 +35678,7 @@ false
 "column": 2,
 "icon": 132325,
 "maxRank": 1,
+"name": "Concussion Blow",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 5
@@ -35532,6 +35687,7 @@ false
 "column": 1,
 "icon": 135871,
 "maxRank": 1,
+"name": "Last Stand",
 "prereqs": [
 {
 "column": 1,
@@ -35545,6 +35701,7 @@ false
 "column": 3,
 "icon": 135321,
 "maxRank": 5,
+"name": "One-Handed Weapon Specialization",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 6
@@ -35553,6 +35710,7 @@ false
 "column": 2,
 "icon": 134952,
 "maxRank": 5,
+"name": "Shield Specialization",
 "prereqs": [],
 "source": "C_SpecializationInfo.GetTalentInfo",
 "tier": 1
@@ -37102,28 +37260,54 @@ false
 },
 "lines": [
 {
-"header": 1
+"header": 1,
+"name": "Class Skills"
 },
-{},
-{},
-{},
 {
-"header": 1
+"name": "Beast Mastery"
 },
-{},
-{},
-{},
-{},
 {
-"header": 1
+"name": "Marksmanship"
 },
-{},
-{},
 {
-"header": 1
+"name": "Survival"
 },
-{},
-{}
+{
+"header": 1,
+"name": "Weapon Skills"
+},
+{
+"name": "Axes"
+},
+{
+"name": "Defense"
+},
+{
+"name": "Guns"
+},
+{
+"name": "Unarmed"
+},
+{
+"header": 1,
+"name": "Armor Proficiencies"
+},
+{
+"name": "Cloth"
+},
+{
+"name": "Leather"
+},
+{
+"header": 1,
+"name": "Languages"
+},
+{
+"name": "Language: Common"
+},
+{
+"name": "Language: Dwarven"
+}
 ],
 "skillLines": {
 "n": 1,
@@ -37155,29 +37339,57 @@ false
 },
 "lines": [
 {
-"header": 1
+"header": 1,
+"name": "Class Skills"
 },
-{},
 {
-"header": 1
+"name": "Arms"
 },
-{},
-{},
-{},
-{},
-{},
 {
-"header": 1
+"header": 1,
+"name": "Weapon Skills"
 },
-{},
-{},
-{},
-{},
 {
-"header": 1
+"name": "Axes"
 },
-{},
-{}
+{
+"name": "Daggers"
+},
+{
+"name": "Defense"
+},
+{
+"name": "Thrown"
+},
+{
+"name": "Unarmed"
+},
+{
+"header": 1,
+"name": "Armor Proficiencies"
+},
+{
+"name": "Cloth"
+},
+{
+"name": "Leather"
+},
+{
+"name": "Mail"
+},
+{
+"name": "Shield"
+},
+{
+"header": 1,
+"name": "Languages"
+},
+{
+"name": "Language: Orcish"
+},
+{
+"name": "Language: Troll"
+}
 ],
 "skillLines": {
 "n": 1,
@@ -110248,57 +110460,66 @@ false
 [
 {
 "icon": 626008,
-"id": 1491
+"id": 1491,
+"name": "Warrior"
 }
 ],
 [
 {
 "icon": 626003,
-"id": 1486
+"id": 1486,
+"name": "Paladin"
 }
 ],
 [
 {
 "icon": 626000,
-"id": 1485
+"id": 1485,
+"name": "Hunter"
 }
 ],
 [
 {
 "icon": 626005,
-"id": 1488
+"id": 1488,
+"name": "Rogue"
 }
 ],
 [
 {
 "icon": 626004,
-"id": 1487
+"id": 1487,
+"name": "Priest"
 }
 ],
 [],
 [
 {
 "icon": 626006,
-"id": 1489
+"id": 1489,
+"name": "Shaman"
 }
 ],
 [
 {
 "icon": 626001,
-"id": 1482
+"id": 1482,
+"name": "Mage"
 }
 ],
 [
 {
 "icon": 626007,
-"id": 1490
+"id": 1490,
+"name": "Warlock"
 }
 ],
 [],
 [
 {
 "icon": 625999,
-"id": 1484
+"id": 1484,
+"name": "Druid"
 }
 ],
 [],
@@ -110317,57 +110538,66 @@ false
 [
 {
 "icon": 626008,
-"id": 1491
+"id": 1491,
+"name": "Warrior"
 }
 ],
 [
 {
 "icon": 626003,
-"id": 1486
+"id": 1486,
+"name": "Paladin"
 }
 ],
 [
 {
 "icon": 626000,
-"id": 1485
+"id": 1485,
+"name": "Hunter"
 }
 ],
 [
 {
 "icon": 626005,
-"id": 1488
+"id": 1488,
+"name": "Rogue"
 }
 ],
 [
 {
 "icon": 626004,
-"id": 1487
+"id": 1487,
+"name": "Priest"
 }
 ],
 [],
 [
 {
 "icon": 626006,
-"id": 1489
+"id": 1489,
+"name": "Shaman"
 }
 ],
 [
 {
 "icon": 626001,
-"id": 1482
+"id": 1482,
+"name": "Mage"
 }
 ],
 [
 {
 "icon": 626007,
-"id": 1490
+"id": 1490,
+"name": "Warlock"
 }
 ],
 [],
 [
 {
 "icon": 625999,
-"id": 1484
+"id": 1484,
+"name": "Druid"
 }
 ],
 [],
