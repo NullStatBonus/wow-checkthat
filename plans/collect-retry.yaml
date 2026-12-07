@@ -1,0 +1,98 @@
+ct: 1
+kind: plan
+addon: CTProbe
+title: "CTProbe v19: read two Forever checks again"
+purpose: feature
+preamble: "Run this plan once on WoW Forever, on any character, in a safe place. Install CheckThat and CTProbe, and no other addon is needed. The first step checks that this copy of CTProbe has the latest fixes: stop if it fails, and deploy again. Total time: about 2 minutes. No step asks you to type a name or to read a log line."
+handoff: "Log out so the game saves the readings, then collect the saved variables of CTProbe for this client."
+commands:
+- /ctp
+logs:
+  probe:
+    global: CTProbeDB
+    path: log
+    format: strings
+    cap: 300
+sections:
+- id: retry
+  title: "Read again"
+  steps:
+  - id: r.version
+    title: "CTProbe is version 19 with the latest fixes"
+    action:
+      kind: manual
+      text: "Wait a moment. Nothing to type."
+    expect: "The card records the result by itself. Stop here if the card does not pass: this copy of CTProbe is too old."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: version
+      op: ge
+      value: 19
+      label: "CTProbe is version 19 or later"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: fix
+      op: ge
+      value: 2
+      label: "CTProbe has fix 2 or later"
+  - id: r.u4
+    title: "Read your health and power again (about 1 minute)"
+    action:
+      kind: manual
+      text: "Press Run and wait a few seconds."
+      commands:
+      - /ctp gaps read U4
+    expect: "Chat says \"gaps: U4 read\". The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: log
+      source: probe
+      contains: "gaps: U4 read"
+      scope: attempt
+      label: "U4 is read again"
+  - id: r.i14
+    title: "Read your bag items (about 1 minute)"
+    action:
+      kind: manual
+      text: "Press Run and wait a few seconds."
+      commands:
+      - /ctp gaps read I14
+    expect: "Chat says \"gaps: I14 read\". The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: log
+      source: probe
+      contains: "gaps: I14 read"
+      scope: attempt
+      label: "I14 is read"
+  - id: r.reload
+    title: "Reload so the game saves (about 1 minute)"
+    action:
+      kind: reload
+      text: "Press Run to reload the game."
+    expect: "After the reload the card moves on by itself."
+    verify:
+    - assertions
+    auto: true
+    reload: after_action
+    timeout: 120
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.I14
+      op: eq
+      value: true
+      label: "The reading is still there after the reload"

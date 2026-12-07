@@ -1,0 +1,164 @@
+ct: 1
+kind: plan
+addon: CheckThat
+title: "CheckThat checks for one collection per client (CTProbe v19)"
+purpose: feature
+preamble: "Install CheckThat and CTProbe, and no other addon. Disable BugGrabber and reload. Log in out of combat. Type |cffffd100/ct debug on|r before you select Start run, so the log holds the start lines. Run this plan once on Classic Era and once on WoW Forever. Total time: about 8 minutes. The game shows its Lua error window once, on purpose. The first step checks the CheckThat version: stop if it fails. No step asks you to type a name or to read a log line."
+handoff: "Reload or log out so the game saves the run, then run the harvest script."
+commands:
+- /ctp
+logs:
+  debug:
+    global: CheckThatDB
+    path: global.log.entries
+    format: entries
+    cap: 300
+  facts:
+    global: CheckThatDB
+    path: global.facts
+    format: strings
+    cap: 300
+  errors:
+    global: CheckThatDB
+    path: global.errors
+    format: strings
+    quiet: true
+    cap: 100
+  stacks:
+    global: CheckThatDB
+    path: global.errorStacks
+    format: strings
+    quiet: true
+    cap: 20
+macros:
+- id: raise
+  text: /ct selftest error
+sections:
+- id: checks
+  title: "CheckThat checks"
+  steps:
+  - id: k.version
+    title: "CheckThat is version 1.3.0 or later"
+    action:
+      kind: copy-slash
+      text: "/ct version"
+    expect: "Chat says the CheckThat version. The card records the result by itself. Stop here if it does not pass: this CheckThat is too old."
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: fact
+      source: facts
+      addon: CheckThat
+      key: version
+      op: ge
+      value: 10300
+      label: "CheckThat is 1.3.0 or later"
+  - id: k.p8
+    title: "Slash ownership: the game offers /ctp (about 1 minute)"
+    action:
+      kind: manual
+      text: "Look at the start screen of this plan, then wait a moment. Nothing to type."
+    expect: "The card records the result by itself. The Run button of the next steps works for the CTProbe command."
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: log
+      source: debug
+      pattern: "^%[ct%] plan commands offered: /ctp; "
+      scope: session
+      label: "CheckThat offered /ctp"
+    - kind: log
+      source: debug
+      pattern: "^%[ct%] plan command /ctp: SLASH_CTPROBE1 by CTProbe$"
+      scope: session
+      label: "CTProbe owns /ctp"
+  - id: k.p2
+    title: "Error handler without BugGrabber (about 1 minute)"
+    action:
+      kind: secure-macro
+      macro: raise
+      text: "Click Run on the card. The game shows its error window. That is expected."
+    expect: "Chat says a test error was raised. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    timeout: 120
+    assertions:
+    - kind: log
+      source: errors
+      contains: "CheckThat self-test error"
+      label: "CheckThat recorded the test error"
+    - kind: log
+      source: debug
+      equals: "[errors] handler current"
+      scope: session
+      label: "CheckThat holds the error handler"
+    - kind: log
+      source: debug
+      equals: "[errors] recorded an error"
+      label: "CheckThat recorded an error"
+  - id: k.p6
+    title: "The stack of the error starts at the code that raised it (about 1 minute)"
+    action:
+      kind: manual
+      text: "Wait. CheckThat records the result by itself."
+    expect: "The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    timeout: 30
+    assertions:
+    - kind: log
+      source: stacks
+      pattern: .
+      scope: run
+      label: "CheckThat kept a call stack for the error"
+    - kind: log
+      source: stacks
+      contains: Errors.lua
+      absent: true
+      scope: run
+      diagnostic: true
+      label: "No frame of the error handler is in the stack"
+  - id: k.p4
+    title: "Esc closes only the question window (about 2 minutes)"
+    action:
+      kind: manual
+      text: "Press Esc, choose Options, AddOns, CheckThat, Home. Under Past runs pick the current run and select Delete run. When the question shows, press Esc once. Do not answer Yes."
+    expect: "The question window closes. The settings window stays open. The run is not deleted."
+    verify:
+    - player
+    - assertions
+    reviewer: "P4 (contracts: SetPropagateKeyboardInput(false) takes Esc). The Categories item list never opens on these clients (both menu APIs exist), so this step reads the same call in the confirm popup of AceConfigDialog. A pass here does not measure the item list."
+    assertions:
+    - kind: log
+      source: debug
+      pattern: "^%[ct%] run delete asked "
+      scope: attempt
+      label: "The delete question was shown"
+  - id: k.p1
+    title: "Forever: the Run button stays away after combat (about 2 minutes)"
+    clients: [forever]
+    action:
+      kind: manual
+      text: "On this step, which has no command, fight a creature until combat ends. Then wait 10 seconds. Press Pass."
+    expect: "The card shows no Run button, before, during and after the fight."
+    verify:
+    - player
+    - assertions
+    assertions:
+    - kind: state
+      probe: in-combat
+      op: eq
+      value: false
+      label: "You are out of combat"
+    - kind: log
+      source: debug
+      pattern: "^%[ct%] run button hidden: nothing to run on this screen"
+      absent: true
+      scope: attempt
+      label: "The game never showed the Run button again"

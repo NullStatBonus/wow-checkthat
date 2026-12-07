@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: CTProbeDepA
+## Notes: Companion of CTProbe (#424 H3): saved variables that CTProbeDepB reads. Development probe, not shipped.
+## SavedVariables: CTProbeDepADB
+
+CTProbeDepA.lua

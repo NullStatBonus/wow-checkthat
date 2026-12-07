@@ -48,6 +48,22 @@ test("the sounds plan replays with no problem (#229)", function()
     T.eq(#out.trace, 20)
 end)
 
+-- The CTProbe v19 collection plans (#424): every step settles once the readers' flags are set, on each client.
+for _, c in ipairs({
+    { "collect-session", 21, 21 }, { "collect-fresh", 4, 5 }, { "collect-checks", 6, 5 }, { "collect-retry", 4, 4 },
+}) do
+    test("the " .. c[1] .. " plan replays on both clients with no problem (#424)", function()
+        local f = io.open("build/" .. c[1] .. ".ct", "rb"); local s = f:read("*a"); f:close()
+        local hooks = dofile("tests/replay/" .. c[1] .. ".lua")
+        local forever = Replay.run(ns, s, { hooks = hooks, interface = 16000 })
+        T.eq(#forever.problems, 0, table.concat(forever.problems, "; "))
+        T.eq(#forever.trace, c[2])
+        local era = Replay.run(ns, s, { hooks = hooks, interface = 11500 })
+        T.eq(#era.problems, 0, table.concat(era.problems, "; "))
+        T.eq(#era.trace, c[3])
+    end)
+end
+
 test("a within check in attempt scope replays and settles (#280)", function()
     fresh()
     local seqA = { kind = "log-sequence", source = "debug", scope = "attempt", label = "in time",

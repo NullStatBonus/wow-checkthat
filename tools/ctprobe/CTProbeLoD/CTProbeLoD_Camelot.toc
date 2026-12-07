@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: CTProbeLoD
+## Notes: Companion of CTProbe (#424 H5): a load-on-demand addon with saved variables. Development probe, not shipped.
+## LoadOnDemand: 1
+## SavedVariables: CTProbeLoDDB
+
+CTProbeLoD.lua
