@@ -400,6 +400,16 @@ class Hook(unittest.TestCase):
                          [("push", "/x"), ("push", "/s/main"), ("tag", "/s/main")])
         self.assertEqual(steps("cd /x && bash -c 'git push'"), [("push", "/x")])
         self.assertEqual(steps("git -C /x add a && gh release create v1"), [("add", "/x"), ("tag", "/s/main")])
+        # a cd that may not take effect, or that ran inside ( ) or backticks, does not carry over
+        self.assertEqual(steps("(cd /x && ls); git push"), [("push", "/s/main")])
+        self.assertEqual(steps("cd /x || exit 1; git push"), [("push", "/s/main")])
+        self.assertEqual(steps("cd /x | cat; git push"), [("push", "/s/main")])
+        self.assertEqual(steps("cd /x & git push"), [("push", "/s/main")])
+        self.assertEqual(steps("cd /x && (cd y; git push); git tag v1"), [("push", "/x/y"), ("tag", "/x")])
+        self.assertEqual(steps("echo \x60cd /x && git push\x60; git tag v1"), [("push", "/x"), ("tag", "/s/main")])
+        self.assertEqual(steps("echo $(cd /x && git push); git tag v1"), [("push", "/x"), ("tag", "/s/main")])
+        self.assertEqual(steps("cd /x 2>&1 && git push"), [("push", "/x")])
+        self.assertEqual(steps("cd /x/* && git push"), [("push", "/s/main")])
 
     def clone(self, r):
         """A second repository with the same base commit as r (and so the same GATE_BASE)."""
@@ -413,11 +423,96 @@ class Hook(unittest.TestCase):
     def test_a_folder_without_the_change_gates_is_not_judged(self):
         r = Repo(self)
         r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)
-        plain, gone = tempfile.mkdtemp(), os.path.join(tempfile.gettempdir(), "no-such-folder-for-gates")
+        plain = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, plain, True)
         subprocess.run(["git", "init", "-q", plain], check=True)
-        for command in ("cd %s && git commit -m x" % shlex.quote(plain), "git -C %s push" % shlex.quote(plain), "cd %s && git commit -m x" % shlex.quote(gone)):
+        for command in ("cd %s && git commit -m x" % shlex.quote(plain), "git -C %s push" % shlex.quote(plain)):
             self.assertEqual(self.run_hook(command, r.dir), (0, "", ""), command)
+
+    def bump(self, r):
+        """Stage a release: the version in both TOC files, a changelog section and the contract."""
+        for toc in gates.TOCS:
+            r.write(toc, TOC % "1.4.0")
+        r.write("CHANGELOG.md", CHANGELOG.replace("## 1.3.0", "## 1.4.0\n\n- New: **Other.** It works.\n\n## 1.3.0"))
+        r.write("docs/agent-integration.md", "doc: 1\ncheckthat: 1.4.0\n")
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_line_the_parser_cannot_read_is_judged_as_a_commit_and_a_push(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        plain = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, plain, True)
+        gone = os.path.join(tempfile.gettempdir(), "no-such-folder-for-gates")
+        commands = ["timeout 60 git push", 'eval "git push"', 'echo "$(git push)"', "/opt/homebrew/bin/gh release create v1",
+                    "(cd %s && ls); git commit -m x; git push" % shlex.quote(plain), "cd %s; git push" % shlex.quote(gone),
+                    "cd %s && git push" % shlex.quote(gone), "git -C %s push" % shlex.quote(gone), 'sh -c "cd /; $CMD"; eval "git tag v1"',
+                    "git tag -l && eval 'git push'", "echo \\\ngit push", "git commit -m x \\\n  && timeout 9 git push"]
+        for command in commands:
+            rc, _, err = self.run_hook(command, r.dir)  # no stamp
+            self.assertEqual(rc, 2, command)
+            self.assertIn("no verification stamp", err, command)
+        self.stamp_for(r, "0" * 40)
+        for command in commands:
+            rc, _, err = self.run_hook(command, r.dir)
+            self.assertEqual(rc, 2, command)
+            self.assertIn("another tree", err, command)
+        self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
+        for command in commands:
+            self.assertEqual(self.run_hook(command, r.dir)[0], 0, command)
+        r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)  # a rule that denies
+        for command in commands:
+            rc, _, err = self.run_hook(command, r.dir)
+            self.assertEqual(rc, 2, command)
+            self.assertIn("G1:", err, command)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_guessed_line_is_judged_on_the_working_copy_and_accepts_three_trees(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        head = r.git("rev-parse", "HEAD^{tree}").strip()
+        r.write("notes.txt", "staged\n")
+        index = r.git("write-tree").strip()
+        r.write("later.txt", "unstaged\n", stage=False)
+        work = gates.worktree_tree(r.dir)
+        self.assertEqual(len({head, index, work}), 3)
+        for tree in (head, index, work):
+            self.stamp_for(r, tree)
+            self.assertEqual(self.run_hook("timeout 60 git push", r.dir)[0], 0, tree)
+        self.stamp_for(r, "0" * 40)
+        self.assertEqual(self.run_hook("timeout 60 git push", r.dir)[0], 2)
+        self.stamp_for(r, work)
+        r.write("CheckThat/Model/Run.lua", "return 2\n", stage=False)  # the working copy has code and no test
+        rc, _, err = self.run_hook("eval 'git push'", r.dir)
+        self.assertEqual(rc, 2)
+        self.assertIn("G6:", err)
+        self.assertEqual(r.git("diff", "--cached", "--name-only"), "notes.txt\n")  # the real index is untouched
+        self.assertEqual(self.run_hook("git status", r.dir), (0, "", ""))
+        self.assertEqual(self.run_hook("ls", r.dir), (0, "", ""))
+        self.assertEqual(self.run_hook("git tag -l", r.dir), (0, "", ""))
+        self.assertEqual(self.run_hook("echo git log --oneline", r.dir), (0, "", ""))
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_every_commit_of_a_line_counts_and_the_final_state_is_judged(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        self.bump(r)
+        r.write("CheckThat/Model/Run.lua", "return 2\n", stage=False)
+        r.write("tests/test_x.lua", "x\n", stage=False)
+        first, second = "git commit -m a && git add CheckThat/Model/Run.lua", "git add tests/test_x.lua && git commit -m b"
+        rc, _, err = self.run_hook("git commit -m a && git add CheckThat/Model/Run.lua && git commit -m b", r.dir)  # code, no test
+        self.assertEqual(rc, 2)
+        self.assertIn("G6:", err)
+        line = "%s && %s" % (first, second)
+        self.assertEqual(self.run_hook(line, r.dir)[0], 0)  # the first commit alone would fail G2, the final state passes
+        self.assertEqual(self.run_hook(line + " && git push", r.dir)[0], 2)  # no stamp
+        self.stamp_for(r, gates.worktree_tree(r.dir))
+        self.assertEqual(self.run_hook(line + " && git push", r.dir)[0], 0)
+        self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
+        self.assertEqual(self.run_hook(line + " && git push", r.dir)[0], 2)  # the stamp is for HEAD, the push sends the new tree
+        self.assertEqual(r.git("diff", "--cached", "--name-only").count("Run.lua"), 0)
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_commit_in_another_repository_is_judged_by_that_repository(self):
@@ -438,6 +533,18 @@ class Hook(unittest.TestCase):
             self.assertIn(os.path.realpath(other).replace(os.sep, "/"), err)  # git names folders with /
         self.assertEqual(self.run_hook("git commit -m x", r.dir)[0], 0)
         self.assertEqual(self.run_hook("cd %s && git commit -m x; cd %s && git commit -m y" % (shlex.quote(r.dir), shlex.quote(other)), r.dir)[0], 2)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_folder_that_does_not_exist_is_judged_in_the_session_repository(self):
+        r = Repo(self)
+        gone = os.path.join(tempfile.gettempdir(), "no-such-folder-for-gates")
+        r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)  # blocks commits in r
+        for command in ("cd %s && git commit -m x" % shlex.quote(gone), "git -C %s commit -m x" % shlex.quote(gone), "cd %s; git commit -m x" % shlex.quote(gone)):
+            rc, _, err = self.run_hook(command, r.dir)
+            self.assertEqual(rc, 2, command)
+            self.assertIn("G1:", err, command)
+        shutil.rmtree(os.path.join(r.dir, "openspec"))
+        self.assertEqual(self.run_hook("cd %s && git commit -m x" % shlex.quote(gone), r.dir)[0], 0)
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_push_in_another_repository_needs_that_repositorys_stamp(self):

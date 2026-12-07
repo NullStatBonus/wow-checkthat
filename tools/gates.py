@@ -287,14 +287,14 @@ def stamp(root, test_rc, check_rc, before=None):
 
 
 def stamp_problem(root, want=None):
-    """None when build/verify.json records the tree want (default: the tree of HEAD), else the reason."""
+    """None when build/verify.json records the tree want (default: the tree of HEAD; a list: any of them), else the reason."""
     try:
         with open(os.path.join(root, STAMP)) as fh:
             data = json.load(fh)
     except (OSError, ValueError):
         return "no verification stamp: run make verify, then retry"
     tree = data.get("tree") if isinstance(data, dict) else None
-    if tree != (want or git(root, "rev-parse", "HEAD^{tree}").strip()):
+    if tree not in ([want] if isinstance(want, str) else want or [git(root, "rev-parse", "HEAD^{tree}").strip()]):
         return "the verification stamp is for another tree (files changed since make verify): run make verify, then retry"
     return None
 
@@ -331,7 +331,8 @@ def arithmetic_end(command, i):
 
 
 def segments(command):
-    """Simple commands in a shell line: split on ; & | ( ) backticks and newlines outside quotes, with heredoc bodies left out."""
+    """[(simple command, the operator that ends it)] of a shell line: split on ; & | && || ( ) backticks and newlines outside quotes,
+    with heredoc bodies, comments and line continuations left out."""
     out, cur, quote, i, pending = [], [], None, 0, []
     while i < len(command):
         c = command[i]
@@ -350,8 +351,13 @@ def segments(command):
         elif c == "#" and (not cur or cur[-1] in " \t"):  # a comment runs to the end of the line
             end = command.find("\n", i)
             i = (len(command) if end < 0 else end) - 1
+        elif c == "&" and (cur[-1:] in (["<"], [">"]) or command[i + 1:i + 2] == ">"):
+            cur.append(c)  # part of a redirection (2>&1, &>f), not a separator
         elif c in ";&|()\x60\n":
-            out.append("".join(cur)); cur = []
+            term = c
+            if c in "&|" and command[i + 1:i + 2] == c:
+                term = c * 2; i += 1
+            out.append(("".join(cur), term)); cur = []
             if c == "\n" and pending:
                 i = skip_heredocs(command, i, pending); pending = []
         elif command.startswith("$((", i) and arithmetic_end(command, i):
@@ -364,8 +370,8 @@ def segments(command):
         else:
             cur.append(c)
         i += 1
-    out.append("".join(cur))
-    return [s for s in out if s.strip()]
+    out.append(("".join(cur), ""))
+    return out
 
 
 GIT_VALUE_OPTS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env")
@@ -482,21 +488,28 @@ def command_words(words):
 
 
 def move(cwd, base, words):
-    """The folder after `cd words[0]` (or `git -C`) from cwd; base when the word needs the shell to read (a variable, `-`)."""
+    """The folder after `cd words[0]` (or `git -C`) from cwd; base when the word needs the shell to read (a variable, a glob, `-`)."""
     d = words[0]
-    if "$" in d or "\x60" in d or d == "-":
+    if re.search(r"[$\x60*?\[]", d) or d == "-":
         return base
     return os.path.normpath(os.path.join(cwd, os.path.expanduser(d)))
 
 
-def git_steps(command, cwd=None):
+def git_steps(command, cwd=None, seen=None):
     """The git steps of a shell line that the gate cares about, in order, as (kind, data, folder): ("add", [args]),
     ("commit", {"all": bool, "paths": [...]}), ("push", None) and ("tag", None) for a tag it creates (git tag, gh release create).
     The folder is where the step runs: cwd, moved by each earlier `cd` and by the step's `git -C`. A folder it cannot read
-    without running the shell (a variable, `cd -`) counts as cwd."""
+    without running the shell (a variable, `cd -`) counts as cwd, and so does the folder before a `cd` that may not take effect
+    (before `||`, `|` or `&`) or that ran inside `( )` or backticks. seen, a set, gets the name of each git subcommand it reads
+    (and "release create" for gh), so a caller can tell a command it read from one it could not."""
     base = cwd = os.path.abspath(cwd or os.getcwd())
-    steps = []
-    for seg in segments(command):
+    steps, stack, after = [], [], ""
+    for seg, term in segments(command):
+        if after == "(" or (after == "\x60" and not (stack and stack[-1][0] == "\x60")):
+            stack.append((after, cwd))  # a subshell or backtick opens: its cd does not outlive it
+        elif after in (")", "\x60") and stack and stack[-1][0] == ("(" if after == ")" else "\x60"):
+            cwd = stack.pop()[1]
+        after = term
         here = cwd
         words = command_words(without_redirects(split_words(seg)))
         if not words:
@@ -504,14 +517,18 @@ def git_steps(command, cwd=None):
         if os.path.basename(words[0]) in SHELLS:  # bash -c 'git push': read the string as a shell line
             for j, w in enumerate(words[1:], 1):
                 if w.startswith("-") and not w.startswith("--") and "c" in w and j + 1 < len(words):
-                    steps += git_steps(words[j + 1], cwd)
+                    steps += git_steps(words[j + 1], cwd, seen)
                     break
             continue
         if words[0] == "cd":
-            cwd = move(cwd, base, [w for w in words[1:] if w == "-" or not w.startswith("-")][:1] or ["~"])
+            moved = move(cwd, base, [w for w in words[1:] if w == "-" or not w.startswith("-")][:1] or ["~"])
+            if term not in ("||", "|", "&"):
+                cwd = moved
             continue
-        if words[0] == "gh" and words[1:3] == ["release", "create"]:  # creates a tag
+        if os.path.basename(words[0]) == "gh" and words[1:3] == ["release", "create"]:  # creates a tag
             steps.append(("tag", None, cwd))
+            if seen is not None:
+                seen.add("release create")
             continue
         if os.path.basename(words[0]) != "git":
             continue
@@ -523,6 +540,8 @@ def git_steps(command, cwd=None):
         if i >= len(words):
             continue
         sub, rest = words[i], words[i + 1:]
+        if seen is not None:
+            seen.add(sub)
         flags, args = split_args(sub, rest)
         if sub == "add":
             steps.append(("add", rest, here))
@@ -546,36 +565,47 @@ def git_actions(command):
     return found
 
 
-def staged_for_commit(root, steps, tmp):
-    """An environment whose index holds what the first commit in steps will record: the current index, each git add before the
-    commit, and the commit's -a or paths (steps are the ones that run in root)."""
-    env = temp_index(root, tmp)
+def staged_for_steps(root, steps, tmp):
+    """(environment of the staging index, [tree HEAD has at each push or tag]) after the steps run, in order, on a temporary copy of
+    the index: each git add, each commit's -a or paths, and the whole working copy for a "guess" step. The real index is never
+    touched. A commit moves HEAD to the staged tree, so a later push sends that tree."""
+    stage = temp_index(root, tmp)
+    head = git(root, "rev-parse", "HEAD^{tree}").strip()
+    sends = []
     for kind, data, cwd in steps:
         if kind == "add":
-            run_git(root, ["add"] + data, env, cwd=cwd)
+            run_git(root, ["add"] + data, stage, cwd=cwd)
+        elif kind == "guess":
+            run_git(root, ["add", "-A"], stage, cwd=cwd)
         elif kind == "commit":
             if data["all"]:
-                run_git(root, ["add", "-u"], env)
+                run_git(root, ["add", "-u"], stage)
             if data["paths"]:
-                run_git(root, ["add", "--"] + data["paths"], env, cwd=cwd)
-            break
-    return env
+                run_git(root, ["add", "--"] + data["paths"], stage, cwd=cwd)
+            head = run_git(root, ["write-tree"], stage)
+        elif kind in ("push", "tag"):
+            sends.append(head)
+    return stage, sends
 
 
 def gate_repo(root, steps):
-    """(problems, warnings) for the gated steps that run in root: the commit rules, and the stamp for a push or tag."""
-    actions = {k for k, _, _ in steps if k != "add"}
+    """(problems, warnings) for the gated steps that run in root: the commit rules on what the line stages (the final state when
+    it commits more than once), and the stamp for a push or tag. A "guess" step stands for a line the hook could not read: a
+    commit of the working copy and a push, whose stamp may be for HEAD, the index or the working copy."""
+    guess = any(k == "guess" for k, _, _ in steps)
+    actions = {k for k, _, _ in steps if k not in ("add", "guess")} | ({"commit", "push"} if guess else set())
     tmp = tempfile.mkdtemp()
     saved = os.environ.get("GIT_INDEX_FILE")
+    wants, anyof = [], None  # trees the stamp must be for, each; trees it may be for, any
     try:
-        want = None  # the tree a push or tag sends: HEAD, or the commit made earlier in the same line
         if "commit" in actions:
-            env = staged_for_commit(root, steps, tmp)
-            os.environ["GIT_INDEX_FILE"] = env["GIT_INDEX_FILE"]  # the facts read what the commit will record
-            kinds = [k for k, _, _ in steps]
-            sends = [i for i, k in enumerate(kinds) if k in ("push", "tag")]
-            if sends and kinds.index("commit") < sends[0]:
-                want = run_git(root, ["write-tree"], env)
+            before = [git(root, "rev-parse", "HEAD^{tree}").strip(), run_git(root, ["write-tree"], dict(os.environ)), worktree_tree(root)] if guess else []
+            stage, wants = staged_for_steps(root, steps, tmp)
+            os.environ["GIT_INDEX_FILE"] = stage["GIT_INDEX_FILE"]  # the facts read what the commit will record
+            if guess:
+                anyof = before
+        elif actions & {"push", "tag"}:
+            wants = [git(root, "rev-parse", "HEAD^{tree}").strip()]
         rc, deny, warn = check(root)
     finally:
         if saved is None:
@@ -584,10 +614,12 @@ def gate_repo(root, steps):
             os.environ["GIT_INDEX_FILE"] = saved
         shutil.rmtree(tmp, ignore_errors=True)
     problems = [deny] if rc else []
-    if actions & {"push", "tag"}:
+    found = []
+    for want in ([anyof] if anyof else []) + list(dict.fromkeys(wants)):
         p = stamp_problem(root, want)
-        if p:
-            problems.append("STAMP: " + p)
+        if p and p not in found:
+            found.append(p)
+    problems += ["STAMP: " + p for p in found]
     if problems:
         problems.insert(0, "Change gate blocked %s in %s:" % ("/".join(sorted(actions)), root))
     return problems, warn
@@ -597,18 +629,60 @@ def has_gates(root):
     return os.path.isfile(os.path.join(root, "tools", "gates.py")) and os.path.isdir(os.path.join(root, "policy"))
 
 
+def logical_lines(command):
+    """The lines of a shell command with continuations joined and heredoc bodies left out."""
+    out, pending = [], []
+    for line in command.replace("\\\n", "").split("\n"):
+        if pending:
+            tabs, word = pending[0]
+            if (line.lstrip("\t") if tabs else line) == word:
+                pending.pop(0)
+            continue
+        out.append(line)
+        pending = [(bool(m.group(1)), m.group(2) or m.group(3) or m.group(4)) for m in HEREDOC.finditer(line)]
+    return out
+
+
+GIT_LINE, GH_LINE = re.compile(r"\bgit\b(.*)"), re.compile(r"\bgh\b.*\brelease\s+create\b")
+
+
+def fallback_steps(command, steps, seen, cwd):
+    """A "guess" step for the session folder when a line names git with commit, push or tag after it (or gh release create) and
+    the parsed steps hold no such command. The parser reads words, not a shell: `timeout 60 git push`, `eval "git push"` and
+    `echo "$(git push)"` run git where it does not look. The hook then judges the line as a commit of the working copy and a push."""
+    kinds = {k for k, _, _ in steps} | seen
+    for line in logical_lines(command):
+        m = GIT_LINE.search(line)
+        names = set(re.findall(r"\b(commit|push|tag)\b", m.group(1))) if m else set()
+        if names - kinds or (GH_LINE.search(line) and "tag" not in kinds and "release create" not in kinds):
+            return [("guess", None, cwd)]
+    return []
+
+
+def step_root(folder, cwd):
+    """The repository a step runs in: the one that holds folder, the session folder's when folder does not exist (the `cd` failed,
+    so the command stays where it was), or None when folder is a folder outside any repository."""
+    try:
+        return toplevel(folder)
+    except GateError:
+        if os.path.isdir(folder) and folder != cwd:
+            return None
+        if folder == cwd:
+            raise
+        return toplevel(cwd)
+
+
 def gate(event):
     command = (event.get("tool_input") or {}).get("command")
     cwd = os.path.abspath(event.get("cwd") or os.getcwd())
+    command = command if isinstance(command, str) else str(command or "")
     repos = {}  # repository root -> its steps: each is judged with its own index and stamp
-    for step in git_steps(command if isinstance(command, str) else str(command or ""), cwd):
-        try:
-            root = toplevel(step[2])
-        except GateError:
-            if step[2] == cwd:
-                raise
-            continue  # a folder that is no repository: git fails there
-        if has_gates(root):
+    seen = set()
+    steps = git_steps(command, cwd, seen)
+    steps += fallback_steps(command, steps, seen, cwd)
+    for step in steps:
+        root = step_root(step[2], cwd)
+        if root and has_gates(root):
             repos.setdefault(root, []).append(step)
     problems, warns = [], []
     for root, steps in repos.items():
