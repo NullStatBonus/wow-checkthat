@@ -189,6 +189,17 @@ class Stamp(unittest.TestCase):
         self.assertIn("make verify", gates.stamp_problem(r.dir))
 
 
+    def test_an_edit_of_the_same_size_right_after_the_index_is_written_is_in_the_tree(self):
+        # A copied index can make a same-second, same-size edit look unchanged (#448): the tree must not depend on file times.
+        r = Repo(self)
+        for i in range(100):
+            r.write("CheckThat/Model/Run.lua", "return %d\n" % (2 + i % 2))  # git add writes the index
+            r.write("CheckThat/Model/Run.lua", "return %d\n" % (4 + i % 2), stage=False)
+            want = r.git("hash-object", "CheckThat/Model/Run.lua").strip()
+            for add in ("-A", "-u"):
+                tree = gates.worktree_tree(r.dir, add)
+                self.assertEqual(r.git("rev-parse", "%s:CheckThat/Model/Run.lua" % tree).strip(), want, "%s, round %d" % (add, i))
+
 class Hook(unittest.TestCase):
     def test_the_command_shapes(self):
         cases = {
@@ -289,7 +300,7 @@ class Hook(unittest.TestCase):
         r = Repo(self)
         r.write(".gitignore", "build/\n")
         r.commit()
-        r.write("CheckThat/Model/Run.lua", "return 22222\n", stage=False)
+        r.write("CheckThat/Model/Run.lua", "return 2\n", stage=False)
         r.write("other.txt", "untracked\n", stage=False)
         self.stamp_for(r, r.git("write-tree").strip())
         for command in ("git commit -am x && git push", "git commit --all -m x && git tag v1"):

@@ -196,19 +196,21 @@ def check(root):
 # Stamp --------------------------------------------------------------------------------------------------------------------
 
 def worktree_tree(root, add="-A"):
-    """The tree of the working copy (tracked and untracked files that are not ignored; with add="-u" tracked files only), built with a temporary index."""
+    """The tree of the working copy (tracked and untracked files that are not ignored; with add="-u" tracked files only), built with a temporary index.
+
+    The temporary index holds the entries of the real one without their stat data, so `git add` hashes every file and never trusts a file time (a copied index can make a same-second, same-size edit look unchanged)."""
     tmp = tempfile.mkdtemp()
     try:
-        index = os.path.join(tmp, "index")
-        real = git(root, "rev-parse", "--path-format=absolute", "--git-path", "index").strip()
-        if os.path.exists(real):
-            shutil.copyfile(real, index)
-        env = dict(os.environ, GIT_INDEX_FILE=index)
-        for args in (["add", add], ["write-tree"]):
-            p = subprocess.run(["git", "-C", root] + args, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(tmp, "index"))
+        entries = subprocess.run(["git", "-C", root, "ls-files", "-s", "-z"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if entries.returncode:
+            raise GateError("git ls-files failed: %s" % entries.stderr.decode(errors="replace").strip())
+        steps = [(["update-index", "-z", "--index-info"], entries.stdout), (["add", add], None), (["write-tree"], None)]
+        for args, data in steps:
+            p = subprocess.run(["git", "-C", root] + args, env=env, input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             if p.returncode:
-                raise GateError("git %s failed: %s" % (" ".join(args), p.stderr.strip()))
-        return p.stdout.strip()
+                raise GateError("git %s failed: %s" % (" ".join(args), p.stderr.decode(errors="replace").strip()))
+        return p.stdout.decode().strip()
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
