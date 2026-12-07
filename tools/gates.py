@@ -677,15 +677,17 @@ def fallback_steps(command, steps, seen, cwd):
 
 def step_root(folder, cwd):
     """The repository a step runs in: the one that holds folder, the session folder's when folder does not exist (the `cd` failed,
-    so the command stays where it was), or None when folder is a folder outside any repository."""
-    try:
-        return toplevel(folder)
-    except GateError:
-        if os.path.isdir(folder) and folder != cwd:
-            return None
-        if folder == cwd:
-            raise
-        return toplevel(cwd)
+    so the command stays where it was), or None when there is none: a folder outside any repository (git fails there, and a
+    session folder outside any repository has nothing to gate). Any other git failure is an error."""
+    for where in (folder, cwd):
+        try:
+            return toplevel(where)
+        except GateError as e:
+            if os.path.isdir(where):  # a folder that exists: outside any repository, or git is broken
+                if "not a git repository" in str(e):
+                    return None
+                raise
+    return None  # no such folder, here or in the session
 
 
 def gate(event):

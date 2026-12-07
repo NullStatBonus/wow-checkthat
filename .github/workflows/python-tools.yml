@@ -9,6 +9,7 @@ on:
     paths:
       - 'tools/**'
       - 'schema/**'
+      - 'policy/**'
       - 'plans/**'
       - 'skills/**'
       - 'docs/**'
@@ -21,6 +22,7 @@ on:
     paths:
       - 'tools/**'
       - 'schema/**'
+      - 'policy/**'
       - 'plans/**'
       - 'skills/**'
       - 'docs/**'

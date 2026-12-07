@@ -735,19 +735,63 @@ class Hook(unittest.TestCase):
         for command, want in cases.items():
             self.assertEqual(gates.git_actions(command), want, command)
 
-    def test_bad_input_and_a_broken_stamp_block_instead_of_crashing(self):
-        r = Repo(self)
+    def test_bad_input_blocks_instead_of_crashing(self):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
             self.assertEqual(gates.hook(io.StringIO("not json")), 2)
             self.assertEqual(gates.hook(io.StringIO("[]")), 2)
         self.assertIn("could not run", err.getvalue())
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_broken_stamp_blocks_a_push_with_the_stamp_message(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
         os.makedirs(os.path.join(r.dir, "build"))
-        with open(os.path.join(r.dir, gates.STAMP), "w") as fh:
-            fh.write("[]")
-        with mock.patch("shutil.which", return_value=None):
-            self.assertEqual(self.run_hook("git push", r.dir)[0], 2)
-        self.assertIn("another tree", gates.stamp_problem(r.dir))
+        for text, want in (("[]", "another tree"), ("not json", "no verification stamp"), ('{"tree": 5}', "another tree")):
+            with open(os.path.join(r.dir, gates.STAMP), "w") as fh:
+                fh.write(text)
+            rc, _, err = self.run_hook("git push", r.dir)  # the rules pass: only the stamp blocks
+            self.assertEqual(rc, 2, text)
+            self.assertIn("STAMP: ", err, text)
+            self.assertIn(want, err, text)
+            self.assertNotIn("FAIL", err, text)
+
+    def test_a_session_folder_outside_any_repository_has_nothing_to_gate(self):
+        plain = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, plain, True)
+        for command in ("git push", "git commit -m x", "git tag v1", "timeout 9 git push", "cd %s && git push" % shlex.quote(plain)):
+            self.assertEqual(self.run_hook(command, plain), (0, "", ""), command)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_session_outside_a_repository_still_judges_a_step_in_a_gated_repository(self):
+        r = Repo(self)
+        plain = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, plain, True)
+        rc, _, err = self.run_hook("cd %s && git push" % shlex.quote(r.dir), plain)
+        self.assertEqual(rc, 2)
+        self.assertIn("no verification stamp", err)
+
+    @unittest.skipUnless(shutil.which("sh") and shutil.which("python3"), "sh and python3 are needed")
+    def test_the_settings_command_lets_a_missing_script_through_and_blocks_any_failure(self):
+        with open(os.path.join(ROOT, ".claude", "settings.json")) as fh:
+            command = json.load(fh)["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        project = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, project, True)
+
+        def run():
+            env = dict(os.environ, CLAUDE_PROJECT_DIR=project)
+            return subprocess.run(["sh", "-c", command], env=env, input="{}", stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True).returncode
+
+        self.assertEqual(run(), 0)  # no tools/gates.py: the commands go through
+        os.makedirs(os.path.join(project, "tools"))
+        for code, want in ((0, 0), (1, 2), (2, 2), (3, 2)):
+            with open(os.path.join(project, "tools", "gates.py"), "w") as fh:
+                fh.write("import sys\nsys.exit(%d)\n" % code)
+            self.assertEqual(run(), want, code)
+        with open(os.path.join(project, "tools", "gates.py"), "w") as fh:
+            fh.write("def broken(:\n")  # a script that fails to start
+        self.assertEqual(run(), 2)
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_the_commit_gate_sees_what_the_command_stages(self):
