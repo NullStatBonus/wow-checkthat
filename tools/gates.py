@@ -866,8 +866,18 @@ def gate(event):
         if root and has_gates(root):
             repos.setdefault(root, []).append(step)
     problems, warns, asks = [], [], []
+    only = os.environ.get("GATES_ONLY")  # a copy that handed this repository to us: judge it alone
     for root, steps in repos.items():
+        if only and os.path.normcase(os.path.abspath(only)) != os.path.normcase(os.path.abspath(root)):
+            continue
         if any(k not in ("add", "moves") for k, _, _ in steps):
+            other = None if os.environ.get("GATES_DELEGATED") else own_gate(root)
+            if other:  # a repository with its own, different gates (a worktree on another branch) is judged by that copy
+                p, w, a = judged_by(other, event, root)
+                problems += p
+                warns += w
+                asks += a
+                continue
             p, w = gate_repo(root, steps)
             problems += p
             warns += [w] if w else []
@@ -919,6 +929,24 @@ def own_gate(root):
             return path if "\ndef hook(" in fh.read() else None
     except OSError:
         return None
+
+
+def judged_by(path, event, root):
+    """Run another copy's hook on this repository alone and return its (problems, warnings, asks). Anything but exit 0 or 2, or
+    output that is not the hook's JSON, is a problem, so the command is blocked."""
+    p = subprocess.run([sys.executable, path, "hook"], input=json.dumps(event), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       text=True, env=dict(os.environ, GATES_DELEGATED="1", GATES_ONLY=root), timeout=110)
+    if p.returncode == 2:
+        return [p.stderr.strip() or "Change gate in %s blocked the command" % path], [], []
+    try:
+        out = json.loads(p.stdout) if p.returncode == 0 and p.stdout.strip() else {}
+    except ValueError:
+        out = None
+    if p.returncode != 0 or not isinstance(out, dict):
+        return ["Change gate in %s ended with exit %s, so the command is blocked" % (path, p.returncode)], [], []
+    warns = [out["systemMessage"].replace("Change gate warnings:\n", "", 1)] if out.get("systemMessage") else []
+    ask = (out.get("hookSpecificOutput") or {}).get("permissionDecisionReason")
+    return [], warns, [ask] if ask else []
 
 
 def delegate(path, event):

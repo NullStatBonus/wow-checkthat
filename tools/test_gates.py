@@ -1095,6 +1095,36 @@ class Hook(unittest.TestCase):
         with mock.patch.dict(os.environ, {"GATES_DELEGATED": "1"}):
             self.assertEqual(self.run_hook("git status", r.dir), (0, "", ""))  # no second hand-off
 
+    def test_a_command_that_targets_another_gated_repository_is_judged_by_its_gate(self):
+        plain = tempfile.mkdtemp()  # the session folder: outside any repository, so the session hand-off does not run
+        self.addCleanup(shutil.rmtree, plain, True)
+        r = Repo(self)
+        r.write("tools/gates.py", "import json, os, sys\n\ndef hook():\n    pass\n\n"
+                "only = os.environ.get('GATES_ONLY')\nrc = int(open(sys.argv[0] + '.rc').read())\n"
+                "if rc == 2:\n    sys.stderr.write('own gate blocked %s\\n' % only)\n"
+                "elif rc == 0:\n    print(json.dumps({'systemMessage': 'Change gate warnings:\\nW ' + only, 'hookSpecificOutput': "
+                "{'hookEventName': 'PreToolUse', 'permissionDecision': 'ask', 'permissionDecisionReason': 'A ' + only}}))\n"
+                "sys.exit(rc)\n")
+        root = gates.toplevel(r.dir)
+        command = "cd %s && git push" % shlex.quote(r.dir)
+        with open(os.path.join(r.dir, "tools", "gates.py.rc"), "w") as fh:
+            fh.write("2")
+        rc, _, err = self.run_hook(command, plain)
+        self.assertEqual(rc, 2)
+        self.assertIn("own gate blocked " + root, err)
+        with open(os.path.join(r.dir, "tools", "gates.py.rc"), "w") as fh:
+            fh.write("0")
+        rc, out, _ = self.run_hook(command, plain, permission_mode="default")
+        self.assertEqual(rc, 0)
+        data = json.loads(out)
+        self.assertEqual(data["systemMessage"], "Change gate warnings:\nW " + root)
+        self.assertEqual(data["hookSpecificOutput"]["permissionDecisionReason"], "A " + root)
+        with open(os.path.join(r.dir, "tools", "gates.py.rc"), "w") as fh:
+            fh.write("1")
+        rc, _, err = self.run_hook(command, plain)
+        self.assertEqual(rc, 2)
+        self.assertIn("ended with exit 1", err)
+
     def test_flags_and_values_are_told_apart(self):
         cases = {
             "git commit -uall -m x": {"commit"},
