@@ -462,6 +462,24 @@ class Hook(unittest.TestCase):
         self.assertEqual(kinds('git commit -m "first line\n\nIt names git push and git tag v1.\n"'), ["commit"])
         self.assertEqual(kinds("git commit -m 'first line\n\ngit push; git tag v1' -m \"more\ngit push\""), ["commit"])
 
+    def test_a_message_from_a_heredoc_in_double_quotes_is_one_argument_whatever_it_holds(self):
+        message = 'git commit -m "$(cat <<\'EOF\'\n%s\nEOF\n)"'
+        bodies = ('Fix "foo bar" handling', 'One " alone', 'Handle "a && git push" lines; git tag v1', "1) first (and :) more", "it's (not \"done",
+                  "Run $(git push) and \x60git tag v1\x60 by hand", "<<EOF2 is no heredoc here\ngit push")
+        for body in bodies:
+            command = message % body
+            want = [("commit", {"all": False, "paths": [], "include": False}, os.path.abspath("/s"))]
+            self.assertEqual(gates.git_steps(command, "/s"), want, body)
+            self.assertEqual(gates.git_steps(command + " && git push", "/s"), want + [("push", None, os.path.abspath("/s"))], body)
+        # a quoted substitution that is no heredoc keeps its own quotes
+        self.assertEqual(gates.git_actions('echo "$(echo "a; git push")"; git tag v1'), {"tag"})
+        self.assertEqual(gates.git_actions('echo "$(git log -1 --format="%s (%h)")" && git push'), {"push"})
+        self.assertEqual(gates.git_actions('x="$(echo \')\')"; git push'), {"push"})
+        self.assertEqual(gates.git_actions('echo "$(git tag v1'), {"tag"})  # not closed: read to the end
+        # a ) in quotes or after a backslash does not close it
+        for command in ('echo "$(echo \')\'; git tag v1)"', 'echo "$(echo \\); git tag v1)"', 'echo "$(echo "a\\")"; git tag v1)"'):
+            self.assertEqual(gates.git_actions(command), {"tag"}, command)
+
     def test_a_guess_needs_git_as_a_command_word_in_a_command_the_parser_did_not_read(self):
         guess = lambda command: [k for k, _, _ in gates.git_steps(command, "/s")]
         for command in ("git stash push -m wip", "git log --oneline | grep commit", "ls .git/hooks | grep push", "git fetch origin tag v1.3.0",

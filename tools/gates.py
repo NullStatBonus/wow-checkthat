@@ -356,6 +356,40 @@ def arithmetic_end(command, i):
     return 0
 
 
+def substitution_end(command, i):
+    """The index after the `)` that closes the `$(` at i (the end of the text when it does not close). Quoted text and
+    heredoc bodies inside it are skipped, so a quote or a `)` in a message (`-m "$(cat <<'EOF' ... EOF)"`) does not end it."""
+    depth, j, quote, pending = 1, i + 2, None, []
+    while j < len(command):
+        c = command[j]
+        if c == "\n" and pending:
+            j, _ = skip_heredocs(command, j, pending); pending = []
+        elif quote:
+            if c == "\\" and quote == '"':
+                j += 1
+            elif c == quote:
+                quote = None
+        elif c == "\\":
+            j += 1
+        elif c in "'\"":
+            quote = c
+        elif command.startswith("<<", j) and not command.startswith("<<<", j) and (m := HEREDOC.match(command, j)):
+            pending.append((bool(m.group(1)), next(g for g in m.groups()[1:] if g is not None))); j = m.end() - 1
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return j + 1
+        j += 1
+    return len(command)
+
+
+def in_quotes_substitution(text, i, quote):
+    """True when a `$(` (not arithmetic) starts at i inside double quotes: the shell reads it as commands there too."""
+    return quote == '"' and text.startswith("$(", i) and not text.startswith("$((", i)
+
+
 def segments(command):
     """[(simple command, the operator that ends it)] of a shell line: split on ; & | && || ( ) backticks and newlines outside quotes,
     with comments and line continuations left out. A heredoc body is not part of a command: it follows the command of its
@@ -363,7 +397,10 @@ def segments(command):
     out, cur, quote, i, pending = [], [], None, 0, []
     while i < len(command):
         c = command[i]
-        if quote:
+        if in_quotes_substitution(command, i, quote):
+            end = substitution_end(command, i)  # one piece of the quoted text, whatever quotes it holds
+            cur.append(command[i:end]); i = end - 1
+        elif quote:
             cur.append(c)
             if c == "\\" and quote == '"' and i + 1 < len(command):
                 cur.append(command[i + 1]); i += 1
@@ -455,7 +492,10 @@ def split_words(seg):
     out, cur, quote, lead, started, i = [], [], None, False, False, 0
     while i < len(seg):
         c = seg[i]
-        if quote:
+        if in_quotes_substitution(seg, i, quote):
+            end = substitution_end(seg, i)
+            cur.append(seg[i:end]); i = end - 1
+        elif quote:
             if c == quote:
                 quote = None
             elif c == "\\" and quote == '"' and i + 1 < len(seg) and seg[i + 1] in '"\\':
@@ -538,11 +578,9 @@ def substitutions(seg):
             quote = None if quote else c
         elif c == "'" and not quote:
             quote = c
-        elif quote and seg.startswith("$(", i) and not seg.startswith("$((", i):
-            depth, j = 1, i + 2
-            while j < len(seg) and depth:
-                depth += (seg[j] == "(") - (seg[j] == ")"); j += 1
-            out.append(seg[i + 2:j - (depth == 0)]); i = j - 1
+        elif in_quotes_substitution(seg, i, quote):
+            end = substitution_end(seg, i)
+            out.append(seg[i + 2:end - 1] if seg[end - 1] == ")" else seg[i + 2:end]); i = end - 1
         elif quote and c == "\x60":
             j = seg.find("\x60", i + 1)
             j = len(seg) if j < 0 else j

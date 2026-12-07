@@ -56,7 +56,7 @@ deny contains msg if {
 	msg := sprintf("G0: the gate facts have no %s %s. Fix tools/gates.py facts.", [t, concat(".", path)])
 }
 
-# last_tag is a tag name, or null when the repository has no v* tag
+# last_tag is a tag name, or null when the repository has no release tag
 deny contains msg if {
 	not type_name(object.get(input, "last_tag", 0)) in {"string", "null"}
 	msg := "G0: the gate facts have no string or null last_tag. Fix tools/gates.py facts."
