@@ -18,34 +18,49 @@ local function ok(level, fn, toc, spec)
     return s.detail, r
 end
 
-test("level 8: the calendar time has a day field on Era only, and the game clock matches the calendar (gap M1)", function()
+test("level 9: the calendar time has a day field on Era only, and the game clock matches the calendar (gap M1); level 8 has none", function()
     local function f()
         local t = C_DateAndTime.GetCurrentCalendarTime()
         local h, m = GetGameTime()
         return t.day ~= nil and t.day == t.monthDay, t.hour == h and t.minute == m
     end
-    T.eq(ok(8, f), "returned [true, true]", "Era")
-    T.eq(ok(8, function() return C_DateAndTime.GetCurrentCalendarTime().day end, FOREVER), "returned [nil]", "Forever has no day field")
+    T.eq(ok(9, function() local t = C_DateAndTime.GetCurrentCalendarTime(); return t.day ~= nil and t.day == t.monthDay end), "returned [true]", "Era")
+    T.eq(ok(8, function() local _, same = f(); return same end), "returned [true]", "the game clock matches the calendar")
+    T.eq(ok(9, function() return C_DateAndTime.GetCurrentCalendarTime().day end, FOREVER), "returned [nil]", "Forever has no day field")
+    T.eq(ok(8, function() return C_DateAndTime.GetCurrentCalendarTime().day end), "returned [nil]", "level 8 keeps the old table (#424)")
 end)
 
-test("level 8: the built-in city rectangles are the measured ones, and Era's Stormwind City is smaller than Forever's (gap M13)", function()
-    local function corners(client)
-        local d = dofile("tests/fake_defaults.lua")({ st = {}, client = client })
+test("level 9: the built-in city rectangles are the measured ones, and Era's Stormwind City is smaller than Forever's (gap M13); level 8 keeps the old ones", function()
+    local function corners(client, level9)
+        local d = dofile("tests/fake_defaults.lua")({ st = {}, client = client, level9 = level9 ~= false })
         local v = function(id, x, y) local _, p = d["C_Map.GetWorldPosFromMapPos"](id, { x = x, y = y }); return ("%.2f,%.2f"):format(p.x, p.y) end
         return v(1453, 0, 0) .. "|" .. v(1453, 1, 1) .. "|" .. v(1455, 0, 0) .. "|" .. v(1454, 0, 0) .. "|" .. v(1456, 1, 1)
     end
     T.eq(corners("era"), "-8278.85,1380.97|-9175.20,36.70|-4569.24,-713.59|2273.88,-3680.60|-1545.83,-527.08", "Era")
     T.eq(corners("forever"), "-7995.83,1722.92|-9154.17,-14.58|-4569.24,-713.59|2273.88,-3680.60|-1545.83,-527.08", "Forever")
+    T.eq(corners("era", false), "-8000.00,1000.00|-9200.00,-700.00|-4000.00,-2000.00|2000.00,-3800.00|-1200.00,-2000.00", "level 8 (#424)")
+    -- the Era tree is a plain table: every map is listed, not only Stormwind City
+    local d = dofile("tests/fake_defaults.lua")({ st = {}, client = "era", level9 = true })
+    T.eq(#(d["C_Map.GetMapChildrenInfo"](1415) or {}), 2, "Eastern Kingdoms has Stormwind City and Ironforge")
 end)
 
-test("level 8: C_Texture.GetAtlasInfo raises for a nil name, answers nothing for a number or an empty name, and has no filename (gap M17)", function()
-    local d = dofile("tests/fake_defaults.lua")({ st = {}, client = "era" })
+test("level 9: C_Texture.GetAtlasInfo raises for a nil name, answers nothing for a number or an empty name, and has no filename (gap M17)", function()
+    local old = dofile("tests/fake_defaults.lua")({ st = {}, client = "era" })["C_Texture.GetAtlasInfo"]
+    T.eq(old(nil), nil, "level 8 answers nothing (#424)"); T.eq(old("Some-Atlas").filename, "", "level 8 keeps the empty filename")
+    local d = dofile("tests/fake_defaults.lua")({ st = {}, client = "era", level9 = true })
     local get = d["C_Texture.GetAtlasInfo"]
     T.raises(function() get(nil) end, "Usage: local info = C_Texture.GetAtlasInfo(atlas)")
     T.eq(get(5), nil); T.eq(get(""), nil)
     local a = get("Some-Atlas")
     T.eq(a.width, 16); T.eq(a.filename, nil, "the game's table has no filename field")
     T.eq(get("SOME-ATLAS").width, 16, "the name is not case sensitive")
+end)
+
+test("level 8 keeps the difficulty and known-file answers chosen before the v19 measurements (#424)", function()
+    T.eq(ok(8, function()
+        return GetDungeonDifficultyID(), GetRaidDifficultyID(), C_UIFileAsset.IsKnownFile("Interface\\Icons"), C_UIFileAsset.IsKnownFile(0),
+            tostring((pcall(C_UIFileAsset.IsKnownFile)))
+    end, FOREVER), "returned [1, 14, true, true, true]")
 end)
 
 test("the runner knows level 8", function() T.ok(Runner.LEVEL >= 8) end)
@@ -281,8 +296,9 @@ test("level 8: C_EncodingUtil round-trips Base64, Deflate and CBOR", function()
 end)
 
 -- gap M11, measured (CTProbe: Era 1.15.9.71313, Forever 1.60.1.71309): Gzip compresses and round-trips with the gzip header and trailer; no source raises
-test("level 8: C_EncodingUtil compresses and decompresses Gzip, and CompressString with no source raises", function()
-    T.eq(ok(8, function()
+test("level 9: C_EncodingUtil compresses and decompresses Gzip, and CompressString with no source raises; level 8 has no Gzip", function()
+    T.eq(ok(8, function() return C_EncodingUtil.CompressString("abc", 2), tostring((pcall(C_EncodingUtil.CompressString, nil))) end, FOREVER), "returned [nil, true]")
+    T.eq(ok(9, function()
         local E, M = C_EncodingUtil, Enum.CompressionMethod
         local src = string.rep("hello world ", 50)
         local g = E.CompressString(src, M.Gzip)

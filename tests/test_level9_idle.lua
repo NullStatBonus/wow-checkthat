@@ -55,6 +55,15 @@ test("level 9: an ItemButton lists the regions CTProbe measured, a Mask on Forev
     T.eq(ok(9, f, ERA), "returned [icon,Count,Stock,searchOverlay,ItemContextOverlay,IconBorder,IconOverlay,IconOverlay2,NormalTexture,PushedTexture,HighlightTexture]")
 end)
 
+test("level 9: a plain Button has no regions and no children, as measured (gap W11)", function()
+    local f = function()
+        local b = CreateFrame("Button", nil, UIParent)
+        return select("#", b:GetRegions()), select("#", b:GetChildren())
+    end
+    T.eq(ok(9, f, FOREVER), "returned [0, 0]")
+    T.eq(ok(9, f, ERA), "returned [0, 0]")
+end)
+
 test("level 9: CreateFrame with a census template that has no UI source fails as the game does (gap W12)", function()
     local f = function(name)
         return function()

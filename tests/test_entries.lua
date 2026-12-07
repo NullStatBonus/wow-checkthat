@@ -1282,17 +1282,19 @@ test("level 7: widget getters answer with the right types, and level 6 keeps the
             f:GetID(), f:GetChecked(), s:GetValue(), CreateFrame("Frame"):GetName(), f:IsProtected(), fs:GetParent() == f, fs:GetName(),
             CreateFrame("Frame", nil, nil, "SecureFrameTemplate"):IsProtected()
     end
-    T.eq(returned(7, getters), "returned [string, CTL7Check, true, macro, true, 0.50196078431373, 2, 3, true, 4, nil, false, true, CTL7Text, true, true]")
+    T.eq(returned(7, getters), "returned [string, CTL7Check, true, macro, true, 0.5, 2, 3, true, 4, nil, false, true, CTL7Text, true, true]")
     T.ok(returned(6, getters):find("^returned %[table, table: "), "level 6: GetName gives the stub frame")
 end)
 
-test("SetAlpha clamps to 0 to 1 and keeps a step of 1/255 (measured, gap W1)", function()
-    T.eq(returned(7, function()
+test("level 9: SetAlpha clamps to 0 to 1 and keeps a step of 1/255 (measured, gap W1); level 8 keeps the value given", function()
+    local function alphas()
         local f = CreateFrame("Frame")
         local got = {}
         for _, a in ipairs({ -1, 2, 0.5, 0, 1 }) do f:SetAlpha(a); got[#got + 1] = f:GetAlpha() end
         return unpack(got)
-    end), "returned [0, 1, 0.50196078431373, 0, 1]")
+    end
+    T.eq(returned(9, alphas), "returned [0, 1, 0.50196078431373, 0, 1]")
+    T.eq(returned(8, alphas), "returned [0, 1, 0.5, 0, 1]")
 end)
 
 test("level 7: SetAlpha keeps 0 to 1, a hidden parent hides a child, and defaults are numbers", function()
