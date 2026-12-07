@@ -510,7 +510,7 @@ class Hook(unittest.TestCase):
             self.assertEqual(gates.git_actions(command), {"tag"}, command)
 
     def test_a_guess_needs_git_as_a_command_word_in_a_command_the_parser_did_not_read(self):
-        guess = lambda command: [k for k, _, _ in gates.git_steps(command, "/s")]
+        guess = lambda command: [k for k, _, _ in gates.git_steps(command, "/s") if k != "moves"]
         for command in ("git stash push -m wip", "git log --oneline | grep commit", "ls .git/hooks | grep push", "git fetch origin tag v1.3.0",
                         "git config push.default current", "git diff -- .pre-commit-config.yaml", "make test  # then git push",
                         "git log --grep push", "cat .git/config | grep tag", "ls tools/git-push.sh", "cat docs/git.md | grep push",
@@ -524,7 +524,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(guess("git commit -m x && timeout 9 git push"), ["commit", "guess"])
         # git behind a command the parser does not know, with no gated word: it may stage anything
         for command in ("timeout 9 git add -A", "timeout 9 git commit-graph write", "timeout 9 git log origin/push", "eval 'git mv a b'"):
-            self.assertEqual(gates.git_steps(command, "/s"), [("add", None, os.path.abspath("/s"))], command)
+            self.assertEqual([s for s in gates.git_steps(command, "/s") if s[0] != "moves"], [("add", None, os.path.abspath("/s"))], command)
         self.assertEqual(gates.git_steps("cd /x && timeout 9 git push", "/s", isdir=lambda d: True)[0][2], os.path.abspath("/x"))  # where it runs
 
     def test_staging_the_hook_cannot_replay_is_an_add_without_arguments(self):
@@ -559,7 +559,7 @@ class Hook(unittest.TestCase):
             "git read-tree other": [("add", None)],
         }
         for command, want in cases.items():
-            got = [(k, d["paths"] if k == "commit" else d) for k, d, _ in gates.git_steps(command, "/s")]
+            got = [(k, d["paths"] if k == "commit" else d) for k, d, _ in gates.git_steps(command, "/s") if k != "moves"]
             self.assertEqual(got, want, command)
 
     def test_continuations_comments_here_strings_and_arithmetic_are_read(self):
@@ -1005,15 +1005,15 @@ class Hook(unittest.TestCase):
         self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
         return r
 
-    def reason(self, kind, sub):
-        return ("This %s follows a git %s in the same command. The verification stamp covers the code from before the %s. "
-                "Approve only if the %s brings nothing new; otherwise run the %s, then make verify, then the %s." % (kind, sub, sub, sub, sub, kind))
+    def reason(self, kind, by):
+        return ("This %s follows %s in the same command, which may move HEAD. The verification stamp covers the code from before %s. "
+                "Approve only if %s brings nothing new; otherwise run %s, then make verify, then the %s." % (kind, by, by, by, by, kind))
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_push_or_tag_after_a_command_that_moves_head_asks_where_a_person_can_answer(self):
         r = self.moved_repo()
         for command in self.MOVES:
-            sub = command.split()[1]
+            sub = " ".join(command.split()[:2])
             for mode in ("default", "acceptEdits", "plan", "auto"):
                 for send, kind in (("git push", "push"), ("git tag v1", "tag"), ("gh release create v1", "tag")):
                     line = "%s && %s" % (command, send)
@@ -1033,7 +1033,7 @@ class Hook(unittest.TestCase):
                           {"permission_mode": None}, {"permission_mode": "default", "agent_id": "a1"}):
                 rc, out, err = self.run_hook(line, r.dir, **event)
                 self.assertEqual((rc, out), (2, ""), (line, event))
-                self.assertEqual(err.strip(), self.reason("push", command.split()[1]), (line, event))
+                self.assertEqual(err.strip(), self.reason("push", " ".join(command.split()[:2])), (line, event))
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_deny_after_a_command_that_moves_head_still_blocks_and_is_never_an_ask(self):
@@ -1042,22 +1042,52 @@ class Hook(unittest.TestCase):
         rc, out, err = self.run_hook("git pull && git push", r.dir, permission_mode="default")
         self.assertEqual((rc, out), (2, ""))
         self.assertIn("run make verify", err)
-        self.assertNotIn("follows a git pull", err)
+        self.assertNotIn("follows git pull", err)
         self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
         r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)  # a rule deny, with a current stamp
         rc, out, err = self.run_hook("git rebase main && git push", r.dir, permission_mode="default")
         self.assertEqual((rc, out), (2, ""))
         self.assertIn("G1:", err)
-        self.assertNotIn("follows a git rebase", err)
+        self.assertNotIn("follows git rebase", err)
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_commands_that_do_not_move_head_keep_their_result(self):
         r = self.moved_repo()
-        for line in ("git push", "git pull", "git tag v1", "git merge other", "git push && git pull", "git merge --squash other && git push",
-                     "git merge --squash other && git commit -m x && git push", "git cherry-pick -n abc && git commit -m x && git push",
-                     "git revert --no-commit abc && git commit -m x && git tag v1"):
+        for line in ("git push", "git pull", "git tag v1", "git merge other", "git push && git pull", "git push && git switch main"):
             self.assertEqual(self.run_hook(line, r.dir, permission_mode="default"), (0, "", ""), line)
         self.assertEqual(self.run_hook("git commit -m x && git push", r.dir, permission_mode="default")[0], 0)
+
+    ASK_LINES = {  # line -> the command the reason names
+        "git pull && timeout 60 git push": "git pull", "git pull && eval 'git push'": "git pull",
+        "timeout 60 git pull && git push": "timeout 60 git pull", "git checkout main && git push": "git checkout",
+        "git switch main && git push": "git switch", "git reset --hard origin/main && git push": "git reset",
+        "gh repo sync && git push": "gh repo sync", "gh pr merge 1 && git push": "gh pr merge", "gh pr checkout 7 && git tag v1": "gh pr checkout",
+        "git cherry-pick -Xrenormalize abc && git push": "git cherry-pick", "git merge --squash other && git commit -m x && git push": "git merge",
+        "git cherry-pick -n abc && git commit -m x && git push": "git cherry-pick", "git update-ref refs/heads/x HEAD && git push": "git update-ref",
+        "git frobnicate && git push": "git frobnicate", "xargs git pull < refs && git push": "git pull",
+        "eval 'git pull && git push'": "eval git pull && git push",
+    }
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_push_after_any_git_step_not_known_to_keep_head_asks(self):
+        r = self.moved_repo()
+        for line, by in self.ASK_LINES.items():
+            rc, out, err = self.run_hook(line, r.dir, permission_mode="default")
+            self.assertEqual((rc, err), (0, ""), line)
+            kind = "tag" if "git tag" in line else "push"
+            self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"], self.reason(kind, by), line)
+            for event in ({"permission_mode": "bypassPermissions"}, {"permission_mode": "dontAsk"}, {}, {"permission_mode": "default", "agent_id": "a1"}):
+                rc, out, err = self.run_hook(line, r.dir, **event)
+                self.assertEqual((rc, out, err.strip()), (2, "", self.reason(kind, by)), (line, event))
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_push_after_git_steps_known_to_keep_head_is_allowed(self):
+        r = self.moved_repo()
+        for line in ("git status && git push", "git fetch && git push", "git add -A && git commit -m x && git push", "git rebase --abort && git push",
+                     "git pull --dry-run && git push", "make test && git push", "git log -1 && git diff && git stash list && git push",
+                     "git restore a.txt && git branch -v && git tag v1", "gh pr view 1 && gh pr create -t x && git push", "git merge --quit && git push",
+                     "timeout 60 git push", "git cherry-pick -h; git push"):
+            self.assertEqual(self.run_hook(line, r.dir, permission_mode="bypassPermissions"), (0, "", ""), line)
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_the_ask_json_and_the_warnings_share_one_object(self):

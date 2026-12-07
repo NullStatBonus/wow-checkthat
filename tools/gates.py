@@ -625,14 +625,32 @@ def stages(sub, flags, args, rest):
     return sub in STAGERS
 
 
-def moves_head(sub, flags):
-    """True when a git subcommand moves HEAD to commits the line does not show: pull, rebase and am, a merge that is not
-    --squash, and a cherry-pick or revert that is not -n or --no-commit."""
-    if sub in ("pull", "rebase", "am"):
-        return True
-    if sub == "merge":
-        return "--squash" not in flags
-    return sub in ("cherry-pick", "revert") and not {"-n", "--no-commit"} & set(flags)
+# git subcommands known not to move HEAD (an allow list: any other subcommand may move it, and so may git behind a command the
+# parser does not read). A git tag that creates a tag is judged as a tag already.
+SAFE_GIT = {"status", "log", "show", "diff", "add", "stage", "commit", "push", "fetch", "stash", "config", "remote", "rev-parse",
+            "ls-files", "ls-tree", "grep", "blame", "describe", "shortlog", "branch", "tag", "notes", "worktree", "help", "version",
+            "restore"}
+# with one of these words a git command only stops, shows or tries what it would do
+NO_MOVE_WORDS = {"--abort", "--quit", "--dry-run", "--help", "-h"}
+# gh commands that move HEAD of the local checkout
+GH_MOVES = (("pr", "merge"), ("pr", "checkout"), ("repo", "sync"))
+# git as a command word with its subcommand, anywhere in a text the parser did not read
+GIT_SUB = re.compile(r"""(?:^|[\s"'\x60(=;&|])(?:[\w./~-]*/)?git\s+([\w-]+)""")
+
+
+def moves_head(sub, rest):
+    """True unless the git subcommand is known not to move HEAD (SAFE_GIT) or its words include --abort, --quit, --dry-run,
+    --help or -h. pull, merge, rebase, cherry-pick, revert, am, reset, checkout, switch and any unknown subcommand move it, a
+    merge --squash or a cherry-pick -n too."""
+    return sub not in SAFE_GIT and not NO_MOVE_WORDS & set(rest)
+
+
+def gh_moves(words):
+    """"gh pr merge", "gh pr checkout" or "gh repo sync" when the gh command is one of them, else None."""
+    for a, b in GH_MOVES:
+        if a in words and b in words[words.index(a) + 1:]:
+            return "gh %s %s" % (a, b)
+    return None
 
 
 # options of git add or git commit that take what to stage from a file or from answers at the prompt
@@ -646,8 +664,10 @@ def git_steps(command, cwd=None, isdir=os.path.isdir):
     args: staging the hook cannot replay, such as git mv, xargs git add, --pathspec-from-file or -p),
     ("commit", {"all": bool, "paths": [...], "include": bool}), ("push", None), ("tag", None) for a tag it creates (git tag,
     gh release create) and ("guess", None) for a simple command the parser did not read as git whose text names git with
-    commit, push or tag (`timeout 60 git push`, `eval "git push"`); one that names git without them is ("add", None). A subcommand that
-    moves HEAD by itself (see moves_head) adds ("moves", subcommand) after any ("add", None) it stands for.
+    commit, push or tag (`timeout 60 git push`, `eval "git push"`); one that names git without them is ("add", None). A step
+    that may move HEAD adds ("moves", what) after any step it stands for: a git subcommand that moves_head does not clear,
+    gh pr merge, gh pr checkout or gh repo sync, and git behind a command the parser does not read (before a guess whose
+    text names a moving git command ahead of its last git command, as in `eval 'git pull && git push'`).
     The folder is where the step runs: cwd, moved by each earlier `cd`, `pushd` and `popd` and by the step's `git -C`. A `cd`
     takes effect before `&&` and before `|| exit` or `|| return` (the line stops when it fails), never before `|` or `&`, and
     else when its folder exists (isdir). A folder it cannot read without running the shell (a variable, `cd -`) counts as
@@ -702,10 +722,17 @@ def git_steps(command, cwd=None, isdir=os.path.isdir):
         if name == "gh" and "release" in words and "create" in words[words.index("release"):]:  # creates a tag, wherever its options are
             steps.append(("tag", None, cwd))
             continue
+        if name == "gh" and gh_moves(words):
+            steps.append(("moves", gh_moves(words), cwd))
         if name != "git":
             kind = names_git(seg)
-            if kind:
+            if kind:  # git behind a command the parser does not read: it may move HEAD
+                what = " ".join(plain)[:60]
+                subs = GIT_SUB.findall(seg)
+                early = kind == "guess" and any(moves_head(s, []) for s in subs[:-1])
+                steps += [("moves", what, cwd)] if early else []
                 steps.append((kind, None, cwd))
+                steps += [] if early else [("moves", what, cwd)]
             continue
         i = 1
         while i < len(words) and words[i].startswith("-"):
@@ -731,8 +758,8 @@ def git_steps(command, cwd=None, isdir=os.path.isdir):
             steps.append(("push", None, here))
         elif sub == "tag" and args and not TAG_NO_CREATE & set(flags):
             steps.append(("tag", None, here))
-        if moves_head(sub, flags):
-            steps.append(("moves", sub, here))
+        if moves_head(sub, rest):
+            steps.append(("moves", "git " + sub, here))
     return steps
 
 
@@ -905,17 +932,18 @@ ASK_MODES = ("default", "acceptEdits", "plan", "auto")
 
 
 def moved_before_send(steps):
-    """The reasons to ask about a push or tag that comes after a step that moves HEAD in the same line (git pull, merge, rebase,
-    cherry-pick, revert, am): the stamp the hook checked is for the tree from before that step."""
-    reasons, moved = [], None
+    """The reason to ask about a push, tag or guessed push that comes after a step that may move HEAD in the same line (any
+    git command not known to keep HEAD, see git_steps): the stamp the hook checked is for the tree from before that step."""
+    moved = None
     for kind, data, _ in steps:
         if kind == "moves":
             moved = moved or data
-        elif kind in ("push", "tag") and moved:
-            reasons.append("This %s follows a git %s in the same command. The verification stamp covers the code from before the %s. "
-                           "Approve only if the %s brings nothing new; otherwise run the %s, then make verify, then the %s."
-                           % (kind, moved, moved, moved, moved, kind))
-    return reasons[:1]
+        elif kind in ("push", "tag", "guess") and moved:
+            kind = "tag" if kind == "tag" else "push"
+            return ["This %s follows %s in the same command, which may move HEAD. The verification stamp covers the code from before "
+                    "%s. Approve only if %s brings nothing new; otherwise run %s, then make verify, then the %s."
+                    % (kind, moved, moved, moved, moved, kind)]
+    return []
 
 
 def own_gate(root):
@@ -929,6 +957,45 @@ def own_gate(root):
             return path if "\ndef hook(" in fh.read() else None
     except OSError:
         return None
+
+
+def child_env(**extra):
+    """The environment of another copy: the same deadline, and no further session hand-off."""
+    return dict(os.environ, GATES_DELEGATED="1", GATES_DEADLINE=repr(DEADLINE), **extra)
+
+
+def blocks(text):
+    """The block messages in a copy's stderr: each "Change gate blocked ..." line starts one, with the lines under it."""
+    out = []
+    for line in text.strip().splitlines():
+        if line.startswith("Change gate blocked ") or not out:
+            out.append(line)
+        else:
+            out[-1] += "\n" + line
+    return out
+
+
+def understood(out):
+    """True when a copy's exit 0 output is what this gate passes on: nothing, or a JSON object with at most a string
+    systemMessage and an ask (hookSpecificOutput exactly {hookEventName: PreToolUse, permissionDecision: ask,
+    permissionDecisionReason: a text})."""
+    if not out.strip():
+        return True
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return False
+    if not isinstance(data, dict) or not set(data) <= {"systemMessage", "hookSpecificOutput"}:
+        return False
+    if "systemMessage" in data and not isinstance(data["systemMessage"], str):
+        return False
+    if "hookSpecificOutput" in data:
+        h = data["hookSpecificOutput"]
+        if not (isinstance(h, dict) and set(h) == {"hookEventName", "permissionDecision", "permissionDecisionReason"}
+                and h["hookEventName"] == "PreToolUse" and h["permissionDecision"] == "ask"
+                and isinstance(h["permissionDecisionReason"], str) and h["permissionDecisionReason"].strip()):
+            return False
+    return True
 
 
 def judged_by(path, event, root):
