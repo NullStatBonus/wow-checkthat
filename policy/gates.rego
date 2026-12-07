@@ -42,6 +42,7 @@ fact_types := {
 	["version", "base"]: "string", ["version", "head"]: "string", ["version", "changed"]: "boolean",
 	["version", "raised"]: "boolean", ["version", "major_raised"]: "boolean",
 	["changelog", "edited"]: "boolean", ["changelog", "new_headings"]: "array", ["changelog", "entries"]: "array",
+	["changelog", "other"]: "array", ["changelog", "empty_sections"]: "array",
 	["changelog", "top_version"]: "string", ["contract_version"]: "string",
 	["toc", "CheckThat/CheckThat_Vanilla.toc"]: "string", ["toc", "CheckThat/CheckThat_Camelot.toc"]: "string",
 }
@@ -103,8 +104,19 @@ deny contains msg if {
 	some i, e in input.changelog.entries
 	i > 0
 	prev := input.changelog.entries[i - 1]
+	object.get(e, "section", null) == object.get(prev, "section", null)
 	rank[object.get(e, "prefix", null)] < rank[object.get(prev, "prefix", null)]
 	msg := sprintf("G4: CHANGELOG.md entry '%s' comes after a %s: entry. Order entries New, Changed, Fixed, Removed.", [e.text, prev.prefix])
+}
+
+deny contains msg if {
+	some o in input.changelog.other
+	msg := sprintf("G4: CHANGELOG.md line '%s' in ## %s is not an entry. Write each entry as one '- New:', '- Changed:', '- Fixed:' or '- Removed:' bullet line.", [o.text, o.section])
+}
+
+deny contains msg if {
+	some h in input.changelog.empty_sections
+	msg := sprintf("G4: CHANGELOG.md section ## %s has no entry.", [h])
 }
 
 deny contains msg if {

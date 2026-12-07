@@ -181,6 +181,16 @@ class Changelog(unittest.TestCase):
         self.assertEqual(gates.sentences("Update to 1.3.0. The card shows 1.3.0 now."), ["Update to 1.3.0.", "The card shows 1.3.0 now."])
         self.assertEqual(gates.sentences("It was 1.3.0. it stays one."), ["It was 1.3.0. it stays one."])
 
+    def test_an_abbreviation_does_not_end_a_sentence(self):
+        self.assertEqual(gates.sentences("Use it e.g. Today it works."), ["Use it e.g. Today it works."])
+        self.assertEqual(gates.sentences("Use it i.e. Now. It works."), ["Use it i.e. Now.", "It works."])
+
+    def test_a_digit_a_slash_or_a_quote_starts_a_sentence(self):
+        self.assertEqual(gates.sentences("The limit is 5. 20 runs stay."), ["The limit is 5.", "20 runs stay."])
+        self.assertEqual(gates.sentences("Run it. /ct log shows it."), ["Run it.", "/ct log shows it."])
+        self.assertEqual(gates.sentences('It shows "A". "B" stays.'), ['It shows "A".', '"B" stays.'])
+        self.assertEqual(gates.sentences("Update to 1.3.0 now."), ["Update to 1.3.0 now."])
+
     def test_the_bold_title_is_its_own_sentence(self):
         self.assertEqual(gates.sentences("**Frame types.** \x60/ct census\x60 records them."), ["Frame types.", "\x60/ct census\x60 records them."])
 
@@ -194,11 +204,33 @@ class Changelog(unittest.TestCase):
         self.assertEqual([s["words"] for s in c["entries"][0]["sentences"]], [1, 23])
         self.assertEqual(c["entries"][0]["sentences"][1]["start"], "Word word word word word word")
 
+    def changelog(self, section):
+        r = Repo(self)
+        r.write("CHANGELOG.md", CHANGELOG.replace("## 1.3.0", section + "\n## 1.3.0"))
+        return r.facts()["changelog"]
+
+    def test_every_line_that_is_not_a_dash_bullet_is_reported_as_other(self):
+        c = self.changelog("## 1.4.0\n\n- New: **Good.** It works.\n* New: **Star.** Bullet.\n  - New: indented.\nA paragraph line.\n\n")
+        self.assertEqual([e["text"] for e in c["entries"]], ["- New: **Good.** It works."])
+        self.assertEqual(c["other"], [{"text": t, "section": "1.4.0"} for t in ("* New: **Star.** Bullet.", "  - New: indented.", "A paragraph line.")])
+        self.assertEqual(c["empty_sections"], [])
+
+    def test_a_new_section_without_a_line_is_empty(self):
+        c = self.changelog("## 1.4.0\n\n")
+        self.assertEqual((c["entries"], c["other"], c["empty_sections"]), ([], [], ["1.4.0"]))
+
+    def test_every_new_section_is_read_not_only_the_top_one(self):
+        c = self.changelog("## 1.4.0\n\n- New: top.\n\n## 1.3.5\n\n- Fixed: second.\ntext\n\n## 1.3.4\n")
+        self.assertEqual(c["new_headings"], ["1.4.0", "1.3.5", "1.3.4"])
+        self.assertEqual([(e["section"], e["prefix"]) for e in c["entries"]], [("1.4.0", "New"), ("1.3.5", "Fixed")])
+        self.assertEqual(c["other"], [{"text": "text", "section": "1.3.5"}])
+        self.assertEqual(c["empty_sections"], ["1.3.4"])
+
     def test_an_edit_in_a_released_section_lists_no_entries(self):
         r = Repo(self)
         r.write("CHANGELOG.md", CHANGELOG.replace("It works.", "It works well."))
         c = r.facts()["changelog"]
-        self.assertEqual((c["new_headings"], c["entries"], c["edited"]), ([], [], True))
+        self.assertEqual((c["new_headings"], c["entries"], c["other"], c["empty_sections"], c["edited"]), ([], [], [], [], True))
 
 
 class Stamp(unittest.TestCase):

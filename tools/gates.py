@@ -122,8 +122,10 @@ def schema_facts(root, base):
 # Changelog ----------------------------------------------------------------------------------------------------------------
 
 PREFIX = re.compile(r"^- (New|Changed|Fixed|Removed):\s*")
-# a sentence ends at ". " before an upper-case letter or a code span, so "1.3.0 is" and "1.3.0." inside a sentence stay whole
-SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z\x60])")
+# a sentence ends at ". " before an upper-case letter, a digit, "/", a quote or a code span, so "1.3.0 is" and "1.3.0." inside a
+# sentence stay whole; "e.g." and "i.e." do not end one
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9/\"'\x60])")
+ABBREVIATION = re.compile(r"\b(?:e\.g|i\.e)\.$", re.I)
 
 
 def headings(text):
@@ -131,26 +133,40 @@ def headings(text):
 
 
 def sentences(text):
-    text = text.replace("**", "")
-    return [s for s in SENTENCE_END.split(text.strip()) if s]
+    out = []
+    for s in SENTENCE_END.split(text.replace("**", "").strip()):
+        if out and ABBREVIATION.search(out[-1]):
+            out[-1] += " " + s
+        elif s:
+            out.append(s)
+    return out
 
 
 def changelog_facts(root, base, changed):
+    """Each line of each new section is an entry ("- " bullet, with its prefix and sentences) or other (anything else); a new
+    section without a line is empty."""
     old, new = show(root, base, "CHANGELOG.md"), show(root, "", "CHANGELOG.md") or ""
     had = set(headings(old))
     added = [h for h in headings(new) if h not in had]
     top = headings(new)[0] if headings(new) else None
-    entries = []
-    if added and top in added:
-        section = re.split(r"^## .*$", new, flags=re.M)[1]
-        for line in section.splitlines():
+    entries, other, empty = [], [], []
+    parts = re.split(r"^## (\S+)[^\n]*$", new, flags=re.M)  # [before, heading, body, heading, body ...]
+    for heading, body in zip(parts[1::2], parts[2::2]):
+        lines = [l for l in body.splitlines() if l.strip()]
+        if heading not in added:
+            continue
+        if not lines:
+            empty.append(heading)
+        for line in lines:
             if not line.startswith("- "):
+                other.append({"text": line[:60], "section": heading})
                 continue
             m = PREFIX.match(line)
-            body = line[m.end():] if m else line[2:]
-            entries.append({"text": line[:60], "prefix": m.group(1) if m else None,
-                            "sentences": [{"words": len(s.split()), "start": " ".join(s.split()[:6])} for s in sentences(body)]})
-    return {"edited": "CHANGELOG.md" in changed, "top_version": top, "new_headings": added, "entries": entries}
+            body_text = line[m.end():] if m else line[2:]
+            entries.append({"text": line[:60], "section": heading, "prefix": m.group(1) if m else None,
+                            "sentences": [{"words": len(s.split()), "start": " ".join(s.split()[:6])} for s in sentences(body_text)]})
+    return {"edited": "CHANGELOG.md" in changed, "top_version": top, "new_headings": added, "entries": entries, "other": other,
+            "empty_sections": empty}
 
 
 # Facts --------------------------------------------------------------------------------------------------------------------

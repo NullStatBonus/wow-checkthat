@@ -9,7 +9,7 @@ clean := {
 	"toc": {"CheckThat/CheckThat_Vanilla.toc": "1.3.0", "CheckThat/CheckThat_Camelot.toc": "1.3.0"},
 	"version": {"base": "1.3.0", "head": "1.3.0", "changed": false, "raised": false, "major_raised": false},
 	"contract_version": "1.3.0",
-	"changelog": {"edited": false, "top_version": "1.3.0", "new_headings": [], "entries": []},
+	"changelog": {"edited": false, "top_version": "1.3.0", "new_headings": [], "entries": [], "other": [], "empty_sections": []},
 	"schemas": [],
 }
 
@@ -24,7 +24,7 @@ release := object.union(clean, {
 	"changelog": {"edited": true, "top_version": "1.4.0", "new_headings": ["1.4.0"], "entries": [
 		{"text": "- New: **A thing.**", "prefix": "New", "sentences": [{"words": 3, "start": "A thing."}]},
 		{"text": "- Fixed: **Other.**", "prefix": "Fixed", "sentences": [{"words": 1, "start": "Other."}]},
-	]},
+	], "other": [], "empty_sections": []},
 })
 
 has(set, prefix) if {
@@ -83,6 +83,14 @@ test_g0_empty_toc_blocks if {
 	contains(m, "string toc.CheckThat/CheckThat_Vanilla.toc")
 }
 
+test_g0_changelog_without_other_or_empty_sections_blocks if {
+	msgs := deny with input as object.union(object.remove(release, ["changelog"]), {"changelog": object.remove(release.changelog, ["other", "empty_sections"])})
+	some m in msgs
+	contains(m, "array changelog.other")
+	some n in msgs
+	contains(n, "array changelog.empty_sections")
+}
+
 test_g4_entry_without_prefix_key if {
 	cl := object.union(release.changelog, {"entries": [{"text": "- x", "sentences": []}]})
 	msgs := deny with input as object.union(release, {"changelog": cl})
@@ -127,14 +135,14 @@ test_g2_library_update_with_bump_passes if {
 
 # G3
 test_g3_bump_without_section if {
-	msgs := deny with input as object.union(release, {"changelog": {"edited": false, "top_version": "1.3.0", "new_headings": [], "entries": []}})
+	msgs := deny with input as object.union(release, {"changelog": {"edited": false, "top_version": "1.3.0", "new_headings": [], "entries": [], "other": [], "empty_sections": []}})
 	some m in msgs
 	startswith(m, "G3:")
 	contains(m, "## 1.4.0")
 }
 
 test_g3_section_without_bump if {
-	msgs := deny with input as object.union(clean, {"changed": ["CHANGELOG.md"], "changelog": {"edited": true, "top_version": "1.4.0", "new_headings": ["1.4.0"], "entries": []}})
+	msgs := deny with input as object.union(clean, {"changed": ["CHANGELOG.md"], "changelog": {"edited": true, "top_version": "1.4.0", "new_headings": ["1.4.0"], "entries": [], "other": [], "empty_sections": []}})
 	has(msgs, "G3:")
 }
 
@@ -175,6 +183,41 @@ test_g4_long_sentence if {
 test_g4_twenty_words_pass if {
 	cl := object.union(release.changelog, {"entries": [{"text": "- New: ok", "prefix": "New", "sentences": [{"words": 20, "start": "a"}]}]})
 	count(deny) == 0 with input as object.union(release, {"changelog": cl})
+}
+
+test_g4_other_line_blocks if {
+	cl := object.union(release.changelog, {"other": [{"text": "* New: star bullet", "section": "1.4.0"}]})
+	msgs := deny with input as object.union(release, {"changelog": cl})
+	some m in msgs
+	startswith(m, "G4:")
+	contains(m, "* New: star bullet")
+	contains(m, "## 1.4.0")
+}
+
+test_g4_empty_section_blocks if {
+	cl := object.union(release.changelog, {"entries": [], "empty_sections": ["1.4.0"]})
+	msgs := deny with input as object.union(release, {"changelog": cl})
+	some m in msgs
+	startswith(m, "G4:")
+	contains(m, "## 1.4.0 has no entry")
+}
+
+test_g4_order_is_checked_in_each_section if {
+	cl := object.union(release.changelog, {"new_headings": ["1.4.0", "1.3.5"], "entries": [
+		{"text": "- Fixed: x", "section": "1.4.0", "prefix": "Fixed", "sentences": []},
+		{"text": "- New: y", "section": "1.3.5", "prefix": "New", "sentences": []},
+	]})
+	count(deny) == 0 with input as object.union(release, {"changelog": cl})
+}
+
+test_g4_order_still_blocks_inside_a_section if {
+	cl := object.union(release.changelog, {"entries": [
+		{"text": "- Fixed: x", "section": "1.4.0", "prefix": "Fixed", "sentences": []},
+		{"text": "- New: y", "section": "1.4.0", "prefix": "New", "sentences": []},
+	]})
+	msgs := deny with input as object.union(release, {"changelog": cl})
+	some m in msgs
+	contains(m, "- New: y")
 }
 
 # G5
@@ -224,7 +267,7 @@ test_g7_added_optional_key_passes if {
 
 # G8
 test_g8_released_entry_edit_warns if {
-	inp := object.union(clean, {"changed": ["CHANGELOG.md"], "changelog": {"edited": true, "top_version": "1.3.0", "new_headings": [], "entries": []}})
+	inp := object.union(clean, {"changed": ["CHANGELOG.md"], "changelog": {"edited": true, "top_version": "1.3.0", "new_headings": [], "entries": [], "other": [], "empty_sections": []}})
 	count(deny) == 0 with input as inp
 	msgs := warn with input as inp
 	has(msgs, "G8:")
