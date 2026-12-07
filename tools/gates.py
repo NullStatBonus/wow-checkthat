@@ -681,12 +681,21 @@ def logical_lines(command):
 GIT_LINE, GH_LINE = re.compile(r"\bgit\b(.*)"), re.compile(r"\bgh\b.*\brelease\s+create\b")
 
 
+# The value of -m / --message (also in a flag group such as -am), quoted or one word
+MESSAGE = re.compile(r"""(?:(?<=\s)|^)(?:-[A-Za-z]*m|--message)(?:=|\s+)(?:"(?:[^"\\]|\\.)*"|'[^']*'|\S+)""")
+QUOTED = re.compile(r""""(?:[^"\\]|\\.)*"|'[^']*'""")
+RUNS_STRING = re.compile(r"\beval\b|(?:^|\s)-c\s|\$\(|\x60")
+
+
 def fallback_steps(command, steps, seen, cwd):
     """A "guess" step for the session folder when a line names git with commit, push or tag after it (or gh release create) and
     the parsed steps hold no such command. The parser reads words, not a shell: `timeout 60 git push`, `eval "git push"` and
     `echo "$(git push)"` run git where it does not look. The hook then judges the line as a commit of the working copy and a push."""
     kinds = {k for k, _, _ in steps} | seen
     for line in logical_lines(command):
+        line = MESSAGE.sub(" ", line)  # a commit or tag message may name push or tag; it runs nothing
+        if not RUNS_STRING.search(line):  # quoted text runs nothing unless eval, sh -c, $( ) or backticks run it
+            line = QUOTED.sub(" ", line)
         m = GIT_LINE.search(line)
         names = set(re.findall(r"\b(commit|push|tag)\b", m.group(1))) if m else set()
         if names - kinds or (GH_LINE.search(line) and "tag" not in kinds and "release create" not in kinds):

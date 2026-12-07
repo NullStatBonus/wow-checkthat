@@ -504,6 +504,15 @@ class Hook(unittest.TestCase):
             self.assertIn("G1:", err, command)
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_message_or_quoted_text_that_names_push_or_tag_is_no_guess(self):
+        r = Repo(self)  # no stamp: a guessed push would block
+        for command in ('git commit -m "Fix push and tag handling"', "git commit -am 'push the tag'",
+                        'git commit --message="tag it, push it"', 'git commit -m "push fix for $(date +%F)"', 'grep -rn "git push" docs', "echo 'git tag v1' > notes.txt"):
+            self.assertEqual(self.run_hook(command, r.dir)[0], 0, command)
+        for command in ("bash -c 'git push'", 'eval "git push"', 'echo "$(git push)"'):
+            self.assertEqual(self.run_hook(command, r.dir)[0], 2, command)
+
     def test_a_guessed_line_is_judged_on_the_working_copy_and_accepts_three_trees(self):
         r = Repo(self)
         r.write(".gitignore", "build/\n")
