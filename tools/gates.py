@@ -25,8 +25,26 @@ class GateError(Exception):
     pass
 
 
+# The hook's whole budget in seconds: its own checks and every hand-off to another copy share it, so the hook ends before the
+# timeout in .claude/settings.json (120 s), after which Claude Code would go on without the gate. A copy that another copy runs
+# gets the same deadline (GATES_DEADLINE, seconds since the epoch). None outside the hook (make gates, make verify).
+BUDGET = 90
+DEADLINE = None
+
+
+def remaining():
+    """The seconds left before the hook's deadline (a subprocess timeout), or None when there is no deadline. Raises
+    subprocess.TimeoutExpired when the time is up, so the hook blocks."""
+    if DEADLINE is None:
+        return None
+    left = DEADLINE - time.time()
+    if left <= 0:
+        raise subprocess.TimeoutExpired("gates", BUDGET)
+    return left
+
+
 def git(root, *args, ok=(0,)):
-    p = subprocess.run(["git", "-C", root] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    p = subprocess.run(["git", "-C", root] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=remaining())
     if p.returncode not in ok:
         raise GateError("git %s failed: %s" % (" ".join(args), p.stderr.strip()))
     return p.stdout
@@ -38,7 +56,7 @@ def toplevel(cwd):
 
 def show(root, rev, path):
     """The text of path at rev (a commit, or "" for the index), or None when it is not there."""
-    p = subprocess.run(["git", "-C", root, "show", "%s:%s" % (rev, path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p = subprocess.run(["git", "-C", root, "show", "%s:%s" % (rev, path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=remaining())
     return p.stdout.decode("utf-8", "replace") if p.returncode == 0 else None
 
 
@@ -188,7 +206,7 @@ def active_changes(root):
 def last_tag(root, base):
     """The newest release tag (v and a digit, as in v1.3.0) reachable from base (git describe), or None when there is none."""
     p = subprocess.run(["git", "-C", root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", base], stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE, text=True)
+                       stderr=subprocess.PIPE, text=True, timeout=remaining())
     return p.stdout.strip() or None if p.returncode == 0 else None
 
 
@@ -240,13 +258,15 @@ def check(root):
     try:
         path = os.path.join(root, FACTS)
         write_json(path, facts(root))
+    except subprocess.TimeoutExpired:
+        raise
     except Exception as e:  # any failure blocks
         return 2, "gate facts failed: %s: %s" % (type(e).__name__, e), ""
     exe = shutil.which("conftest")
     if not exe:
         return 2, INSTALL, ""
     p = subprocess.run([exe, "test", "--no-color", "--all-namespaces", "--policy", os.path.join(root, "policy"), path],
-                       cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                       cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=remaining())
     lines = p.stdout.splitlines()
     deny = "\n".join(l for l in lines if l.startswith("FAIL"))
     warn = "\n".join(l for l in lines if l.startswith("WARN"))
@@ -259,7 +279,8 @@ def check(root):
 
 def run_git(root, args, env, data=None, cwd=None):
     p = subprocess.run(["git"] + ([] if cwd else ["-C", root]) + args, env=env, input=data, cwd=cwd,
-                       stdin=None if data is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                       stdin=None if data is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       timeout=remaining())
     if p.returncode:
         raise GateError("git %s failed: %s" % (" ".join(args), p.stderr.decode(errors="replace").strip()))
     return p.stdout.decode(errors="replace").strip()
@@ -269,7 +290,7 @@ def temp_index(root, tmp):
     """An environment whose GIT_INDEX_FILE is a new index in tmp holding the entries of the current one without their stat data,
     so git add hashes every file and never trusts a file time (a copied index can make a same-second, same-size edit look unchanged)."""
     env = dict(os.environ, GIT_INDEX_FILE=os.path.join(tmp, "index"))
-    entries = subprocess.run(["git", "-C", root, "ls-files", "-s", "-z"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    entries = subprocess.run(["git", "-C", root, "ls-files", "-s", "-z"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=remaining())
     if entries.returncode:
         raise GateError("git ls-files failed: %s" % entries.stderr.decode(errors="replace").strip())
     run_git(root, ["update-index", "-z", "--index-info"], env, entries.stdout)
@@ -893,12 +914,12 @@ def gate(event):
         if root and has_gates(root):
             repos.setdefault(root, []).append(step)
     problems, warns, asks = [], [], []
-    only = os.environ.get("GATES_ONLY")  # a copy that handed this repository to us: judge it alone
+    only = os.environ.get("GATES_ONLY")  # a copy that handed this repository to us: judge it alone, and hand nothing on
     for root, steps in repos.items():
         if only and os.path.normcase(os.path.abspath(only)) != os.path.normcase(os.path.abspath(root)):
             continue
         if any(k not in ("add", "moves") for k, _, _ in steps):
-            other = None if os.environ.get("GATES_DELEGATED") else own_gate(root)
+            other = None if only else own_gate(root)
             if other:  # a repository with its own, different gates (a worktree on another branch) is judged by that copy
                 p, w, a = judged_by(other, event, root)
                 problems += p
@@ -906,10 +927,12 @@ def gate(event):
                 asks += a
                 continue
             p, w = gate_repo(root, steps)
-            problems += p
-            warns += [w] if w else []
+            problems += ["\n".join(p)] if p else []
+            warns += w.splitlines()
             if not p:
                 asks += moved_before_send(steps)
+    # an older copy that judges every repository of the line repeats what another copy said: say each thing once
+    problems, warns, asks = (list(dict.fromkeys(x)) for x in (problems, warns, asks))
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 2
@@ -999,27 +1022,36 @@ def understood(out):
 
 
 def judged_by(path, event, root):
-    """Run another copy's hook on this repository alone and return its (problems, warnings, asks). Anything but exit 0 or 2, or
-    output that is not the hook's JSON, is a problem, so the command is blocked."""
-    p = subprocess.run([sys.executable, path, "hook"], input=json.dumps(event), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       text=True, env=dict(os.environ, GATES_DELEGATED="1", GATES_ONLY=root), timeout=110)
-    if p.returncode == 2:
-        return [p.stderr.strip() or "Change gate in %s blocked the command" % path], [], []
+    """Run another copy's hook on this repository alone (GATES_ONLY: it hands nothing on) and return its (problems, warnings,
+    asks). Exit 2 passes its blocks on. Exit 0 passes on only output this gate understands (see understood); anything else,
+    another exit code or running past the deadline is a problem, so the command is blocked."""
     try:
-        out = json.loads(p.stdout) if p.returncode == 0 and p.stdout.strip() else {}
-    except ValueError:
-        out = None
-    if p.returncode != 0 or not isinstance(out, dict):
+        p = subprocess.run([sys.executable, path, "hook"], input=json.dumps(event), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           text=True, env=child_env(GATES_ONLY=root), timeout=remaining())
+    except subprocess.TimeoutExpired:
+        return ["Change gate in %s did not end within the time of the hook (%d s), so the command is blocked" % (path, BUDGET)], [], []
+    if p.returncode == 2:
+        return blocks(p.stderr) or ["Change gate in %s blocked the command" % path], [], []
+    if p.returncode != 0:
         return ["Change gate in %s ended with exit %s, so the command is blocked" % (path, p.returncode)], [], []
-    warns = [out["systemMessage"].replace("Change gate warnings:\n", "", 1)] if out.get("systemMessage") else []
+    if not understood(p.stdout):
+        return ["Change gate in %s gave output this gate does not understand, so the command is blocked: %s"
+                % (path, p.stdout.strip()[:200])], [], []
+    out = json.loads(p.stdout) if p.stdout.strip() else {}
+    warns = out.get("systemMessage", "").replace("Change gate warnings:\n", "", 1).splitlines()
     ask = (out.get("hookSpecificOutput") or {}).get("permissionDecisionReason")
     return [], warns, [ask] if ask else []
 
 
 def delegate(path, event):
-    """Run another copy's hook on the same input and pass its result on; anything but 0 or 2 blocks."""
-    p = subprocess.run([sys.executable, path, "hook"], input=json.dumps(event), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       text=True, env=dict(os.environ, GATES_DELEGATED="1"), timeout=110)
+    """Run another copy's hook on the same input and pass its result on; anything but 0 or 2, or running past the deadline,
+    blocks."""
+    try:
+        p = subprocess.run([sys.executable, path, "hook"], input=json.dumps(event), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           text=True, env=child_env(), timeout=remaining())
+    except subprocess.TimeoutExpired:
+        print("Change gate in %s did not end within the time of the hook (%d s), so the command is blocked" % (path, BUDGET), file=sys.stderr)
+        return 2
     sys.stdout.write(p.stdout)
     sys.stderr.write(p.stderr)
     if p.returncode not in (0, 2):
@@ -1029,7 +1061,13 @@ def delegate(path, event):
 
 
 def hook(stdin):
-    """Exit 2 (block) on a deny, a stale stamp or any failure: only exit 2 blocks a tool call, so the hook never ends otherwise."""
+    """Exit 2 (block) on a deny, a stale stamp or any failure: only exit 2 blocks a tool call, so the hook never ends otherwise.
+    It ends within its budget: past the deadline it blocks."""
+    global DEADLINE
+    try:
+        DEADLINE = float(os.environ["GATES_DEADLINE"])
+    except (KeyError, ValueError):
+        DEADLINE = time.time() + BUDGET
     try:
         event = json.load(stdin)
         if not isinstance(event, dict):
@@ -1042,9 +1080,14 @@ def hook(stdin):
             if other:
                 return delegate(other, event)
         return gate(event)
+    except subprocess.TimeoutExpired:
+        print("Change gate did not end within its time (%d s), so the command is blocked" % BUDGET, file=sys.stderr)
+        return 2
     except Exception as e:  # fail closed: a crash must block, not exit 1
         print("Change gate could not run, so the command is blocked (%s: %s)" % (type(e).__name__, e), file=sys.stderr)
         return 2
+    finally:
+        DEADLINE = None
 
 
 def main(argv=None):

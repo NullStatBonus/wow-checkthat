@@ -1,5 +1,5 @@
 """Tests for tools/gates.py: the gate facts on temporary git repositories, the stamp and the hook."""
-import io, json, shlex, os, shutil, subprocess, sys, tempfile, unittest
+import io, json, shlex, os, shutil, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1154,6 +1154,138 @@ class Hook(unittest.TestCase):
         rc, _, err = self.run_hook(command, plain)
         self.assertEqual(rc, 2)
         self.assertIn("ended with exit 1", err)
+
+    FAKE = ("import json, os, sys, time\n\ndef hook():\n    pass\n\n"
+            "with open(sys.argv[0] + '.spec') as fh:\n    spec = json.load(fh)\n"
+            "with open(sys.argv[0] + '.env', 'w') as fh:\n"
+            "    json.dump({k: os.environ.get(k) for k in ('GATES_ONLY', 'GATES_DELEGATED', 'GATES_DEADLINE')}, fh)\n"
+            "time.sleep(spec.get('sleep', 0))\nroot = os.environ.get('GATES_ONLY', '')\n"
+            "sys.stdout.write(spec.get('stdout', '').replace('ROOT', root))\nsys.stderr.write(spec.get('stderr', '').replace('ROOT', root))\n"
+            "sys.exit(spec.get('rc', 0))\n")
+
+    def fake_gate(self, r, rc=0, stdout="", stderr="", sleep=0):
+        """Give r a copy of the hook that records its environment and answers with rc, stdout and stderr (ROOT: its GATES_ONLY)."""
+        r.write("tools/gates.py", self.FAKE)
+        self.respond(r, rc, stdout, stderr, sleep)
+
+    def respond(self, r, rc=0, stdout="", stderr="", sleep=0):
+        with open(os.path.join(r.dir, "tools", "gates.py.spec"), "w") as fh:
+            json.dump({"rc": rc, "stdout": stdout, "stderr": stderr, "sleep": sleep}, fh)
+
+    def env_of(self, r):
+        with open(os.path.join(r.dir, "tools", "gates.py.env")) as fh:
+            return json.load(fh)
+
+    def plain(self):
+        d = tempfile.mkdtemp()  # a session folder outside any repository: the session hand-off does not run
+        self.addCleanup(shutil.rmtree, d, True)
+        return d
+
+    def push_in(self, *repos):
+        return " && ".join("cd %s && git push" % shlex.quote(r.dir) for r in repos)
+
+    ASK = '{"systemMessage": "Change gate warnings:\\nW ROOT", "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "A ROOT."}}'
+
+    def test_two_gated_repositories_in_one_line_are_both_judged_by_their_own_copies(self):
+        x, y = Repo(self), Repo(self)
+        self.fake_gate(x, 0, self.ASK)
+        self.fake_gate(y, 0, self.ASK)
+        rx, ry = gates.toplevel(x.dir), gates.toplevel(y.dir)
+        rc, out, err = self.run_hook(self.push_in(x, y), self.plain(), permission_mode="default")
+        self.assertEqual((rc, err), (0, ""))
+        data = json.loads(out)
+        self.assertEqual(data["systemMessage"], "Change gate warnings:\nW %s\nW %s" % (rx, ry))
+        self.assertEqual(data["hookSpecificOutput"]["permissionDecisionReason"], "A %s. A %s." % (rx, ry))  # one ask, both reasons
+        for r, root in ((x, rx), (y, ry)):
+            env = self.env_of(r)
+            self.assertEqual((env["GATES_ONLY"], env["GATES_DELEGATED"]), (root, "1"))  # judges its repository alone, hands nothing on
+            self.assertAlmostEqual(float(env["GATES_DEADLINE"]), time.time() + gates.BUDGET, delta=gates.BUDGET / 2)
+        for blocked in (x, y):
+            self.respond(blocked, 2, stderr="Change gate blocked push in ROOT:\nSTAMP: no")
+            rc, out, err = self.run_hook(self.push_in(x, y), self.plain(), permission_mode="default")
+            self.assertEqual((rc, out), (2, ""))
+            self.assertIn("Change gate blocked push in %s:" % gates.toplevel(blocked.dir), err)
+            self.respond(blocked, 0, self.ASK)
+
+    def test_the_same_block_or_warning_from_two_copies_is_shown_once(self):
+        x, y = Repo(self), Repo(self)
+        for r in (x, y):  # an older copy that judges the whole line says the same thing as the other
+            self.fake_gate(r, 2, stderr="Change gate blocked push in /shared:\nSTAMP: no\nChange gate blocked push in ROOT:\nSTAMP: no")
+        rc, _, err = self.run_hook(self.push_in(x, y), self.plain())
+        self.assertEqual(rc, 2)
+        self.assertEqual(err.count("Change gate blocked push in /shared:"), 1)
+        self.assertEqual(err.count("Change gate blocked"), 3)
+        for r in (x, y):
+            self.respond(r, 0, '{"systemMessage": "Change gate warnings:\\nWARN - G2: same"}')
+        rc, out, _ = self.run_hook(self.push_in(x, y), self.plain())
+        self.assertEqual((rc, json.loads(out)), (0, {"systemMessage": "Change gate warnings:\nWARN - G2: same"}))
+
+    def test_output_of_another_copy_that_is_not_an_ask_or_a_warning_blocks(self):
+        r = Repo(self)
+        ask = {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "why"}
+        bad = [{"hookSpecificOutput": dict(ask, permissionDecision="deny")}, {"hookSpecificOutput": dict(ask, permissionDecision="allow")},
+               {"decision": "block", "reason": "x"}, {"continue": False}, {"hookSpecificOutput": dict(ask, permissionDecisionReason="")},
+               {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask"}},
+               {"hookSpecificOutput": dict(ask, hookEventName="PostToolUse")}, {"hookSpecificOutput": dict(ask, updatedInput={"command": "ls"})},
+               {"systemMessage": 5}, {"systemMessage": "w", "suppressOutput": True}, [], "ask"]
+        self.fake_gate(r)
+        for shape in [json.dumps(b) for b in bad] + ["not json", "{"]:
+            self.respond(r, 0, shape)
+            rc, out, err = self.run_hook(self.push_in(r), self.plain(), permission_mode="default")
+            self.assertEqual((rc, out), (2, ""), shape)
+            self.assertIn("gave output this gate does not understand", err, shape)
+            self.assertNotIn("ended with exit 0", err, shape)
+        for shape in ("", "\n", json.dumps({"hookSpecificOutput": ask}), json.dumps({"systemMessage": "Change gate warnings:\nw"})):
+            self.respond(r, 0, shape)
+            self.assertEqual(self.run_hook(self.push_in(r), self.plain(), permission_mode="default")[0], 0, shape)
+
+    def test_a_copy_given_gates_only_judges_that_repository_alone_and_hands_nothing_on(self):
+        x, y = Repo(self), Repo(self)
+        self.fake_gate(y, 0)  # y has its own copy and no stamp
+        x.write(".gitignore", "build/\n")
+        x.commit()
+        self.stamp_for(x, x.git("rev-parse", "HEAD^{tree}").strip())
+        line = self.push_in(x, y)
+        with mock.patch.dict(os.environ, {"GATES_ONLY": gates.toplevel(x.dir), "GATES_DELEGATED": "1"}), \
+                mock.patch.object(gates, "judged_by", side_effect=AssertionError("handed on")):
+            if shutil.which("conftest"):
+                self.assertEqual(self.run_hook(line, self.plain()), (0, "", ""))
+            with mock.patch.object(gates, "gate_repo", return_value=([], "")) as judged:
+                self.assertEqual(self.run_hook(line, self.plain())[0], 0)
+            self.assertEqual([c.args[0] for c in judged.call_args_list], [gates.toplevel(x.dir)])  # y is skipped
+        self.assertFalse(os.path.exists(os.path.join(y.dir, "tools", "gates.py.env")))
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_session_handed_to_a_worktree_copy_still_hands_another_repository_to_its_own_copy(self):
+        w, a = Repo(self), Repo(self)
+        shutil.copy(os.path.join(HERE, "gates.py"), os.path.join(w.dir, "tools", "gates.py"))  # the session's worktree: a real, other copy
+        w.commit()
+        a.write(".gitignore", "build/\n")
+        a.commit()
+        self.stamp_for(a, a.git("rev-parse", "HEAD^{tree}").strip())  # the worktree copy alone would let the push through
+        self.fake_gate(a, 2, stderr="own gate of a blocked ROOT")
+        a.commit()
+        self.stamp_for(a, a.git("rev-parse", "HEAD^{tree}").strip())
+        rc, _, err = self.run_hook(self.push_in(a), w.dir, permission_mode="default")
+        self.assertEqual(rc, 2, err)
+        self.assertIn("own gate of a blocked " + gates.toplevel(a.dir), err)
+        self.assertEqual(self.env_of(a)["GATES_ONLY"], gates.toplevel(a.dir))
+        self.respond(a, 0)
+        self.assertEqual(self.run_hook(self.push_in(a), w.dir, permission_mode="default")[0], 0)
+
+    def test_the_hook_blocks_when_its_time_runs_out(self):
+        r = Repo(self)
+        self.fake_gate(r, 0, sleep=30)
+        start = time.time()
+        with mock.patch.object(gates, "BUDGET", 2):
+            rc, out, err = self.run_hook(self.push_in(r), self.plain(), permission_mode="default")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("did not end within the time of the hook (2 s)", err)
+        self.assertLess(time.time() - start, 20)
+        with mock.patch.dict(os.environ, {"GATES_DEADLINE": repr(time.time() - 1)}):  # a copy started with no time left
+            rc, _, err = self.run_hook("git commit -m x", r.dir)
+        self.assertEqual(rc, 2)
+        self.assertIn("did not end within its time", err)
 
     def test_flags_and_values_are_told_apart(self):
         cases = {
