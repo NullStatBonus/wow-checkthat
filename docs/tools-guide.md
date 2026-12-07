@@ -21,6 +21,7 @@ CheckThat combines fast fake-client tests with real in-game plans and evidence r
 | Re-judge a plan's log and fact checks against a saved-variables fixture or collected run | `ct replay` | No (uses saved data) | Yes |
 | Find slash commands, settings, or spec requirements no plan or unit test covers | `ct coverage` | No (optional `--evidence`) | Only with `--harness` |
 | Capture real WoW API return values to replay as offline mocks | `/ctp record` + `ct recordings` | Yes (once to record) | No |
+| Check and merge one collection session's gap readings (maintainers) | `ct gaps --src <CTProbe.lua> [--check]` | Yes (once to collect) | No |
 | List the `/ctp record` lines for the calls your tests saw answer nothing | `ct recordings --suggest` | No | No |
 | Check Python, LuaJIT, and where `ct collect` looks for saved variables | `ct doctor --tools`, `ct doctor` | Only without `--tools` | No |
 

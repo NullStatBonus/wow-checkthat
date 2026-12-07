@@ -1,0 +1,205 @@
+"""The gap manifest of issue #424 (tools/ctprobe/gaps.json): every fact the fake client or docs/contracts.md still treat as chosen, guessed
+or unmeasured names a gap, every gap the probe can read has a probe stage, and the probe writes only keys the importer reads.
+Runs on the standard library only."""
+import json, os, re, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MANIFEST = os.path.join(ROOT, "tools", "ctprobe", "gaps.json")
+GAP_LIST = os.path.join(ROOT, "tools", "ctprobe", "CTProbe", "GapList.lua")
+DRY_RUN = os.path.join(ROOT, "build", "ctprobe-gaps-run.json")
+CATEGORIES = {"A", "B", "C", "D", "X"}
+CLIENTS = {"era", "forever"}
+SOURCE = re.compile(r"^(probe:[a-z][a-z.]*|companion:[!A-Za-z+]+|plan:selftest|import)$")
+# A line that says a fact is not measured. "pending" counts only beside measurement words, so a pending timer is not a gap.
+MARKER = re.compile(r"\b(chosen|guess(?:ed|es|ing)?|unmeasured|not measured|pending (?:measurement|in-game|in game))\b", re.I)
+GAP_REF = re.compile(r"\bgaps? ((?:[A-Z]\d{1,2})(?:(?:, | and | to |/)[A-Z]\d{1,2})*)\b")
+MARKED_DOCS = [os.path.join("docs", "contracts.md")]
+MARKED_LUA = ["tests/harness.lua"] + sorted("tests/" + f for f in os.listdir(os.path.join(ROOT, "tests")) if f.startswith("fake_") and f.endswith(".lua"))
+
+
+def load():
+    with open(MANIFEST, encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def ids_in(text):
+    out = set()
+    for m in GAP_REF.finditer(text):
+        for part in re.split(r", | and |/", m.group(1)):
+            r = re.match(r"([A-Z])(\d+) to [A-Z](\d+)$", part)
+            if r:
+                out.update("%s%d" % (r.group(1), n) for n in range(int(r.group(2)), int(r.group(3)) + 1))
+            else:
+                out.add(part)
+    return out
+
+
+def marked_lines():
+    """(path, line number, text) of each line that says a fact is chosen, guessed or unmeasured: whole lines in the docs, comments in Lua."""
+    for rel in MARKED_DOCS + MARKED_LUA:
+        with open(os.path.join(ROOT, rel), encoding="utf-8") as fh:
+            for n, line in enumerate(fh, 1):
+                text = line
+                if rel.endswith(".lua"):
+                    i = line.find("--")
+                    if i < 0:
+                        continue
+                    text = line[i:]
+                if MARKER.search(text):
+                    yield rel, n, line.rstrip("\n")
+
+
+class Manifest(unittest.TestCase):
+    def test_each_gap_has_an_id_a_category_clients_and_a_source_or_a_reason(self):
+        m = load()
+        self.assertEqual(m.get("format"), 1)
+        steps = {s["step"] for s in m["steps"]}
+        seen = set()
+        for g in m["gaps"]:
+            gid = g["id"]
+            self.assertRegex(gid, r"^[A-Z]\d{1,2}$")
+            self.assertNotIn(gid, seen, "duplicate gap id")
+            seen.add(gid)
+            self.assertIn(g["category"], CATEGORIES, gid)
+            self.assertTrue(g["clients"] and set(g["clients"]) <= CLIENTS, gid)
+            self.assertTrue(g.get("title"), gid)
+            if g["category"] == "X":
+                self.assertTrue(g.get("reason"), "%s: an X gap says why an addon cannot measure it" % gid)
+                self.assertNotIn("source", g, gid)
+                continue
+            self.assertRegex(g.get("source", ""), SOURCE, "%s: an A, B, C or D gap names where its reading comes from" % gid)
+            if g["category"] == "D":
+                self.assertEqual(g["source"], "import", gid)
+            else:
+                self.assertNotEqual(g["source"], "import", "%s: an A, B or C gap needs a probe stage, a companion or the self-test plan" % gid)
+            if g["category"] in ("B", "C"):
+                self.assertIn(g.get("step"), steps, "%s: a gap that needs a setup names its session step" % gid)
+            elif "step" in g:
+                self.assertIn(g["step"], steps, gid)
+
+    def test_steps_are_numbered_in_order_with_minutes(self):
+        steps = load()["steps"]
+        self.assertEqual([s["step"] for s in steps], list(range(1, len(steps) + 1)))
+        for s in steps:
+            self.assertTrue(s["text"] and s["minutes"] > 0, s)
+            self.assertNotIn("`", s["text"], "step text is read by a player in game: no Markdown")
+
+
+class Markers(unittest.TestCase):
+    def test_the_gap_reference_reads_lists_and_ranges(self):
+        self.assertEqual(ids_in("chosen (gap U1)"), {"U1"})
+        self.assertEqual(ids_in("guessed (gaps W2 to W4, M9 and H1)"), {"W2", "W3", "W4", "M9", "H1"})
+        self.assertEqual(ids_in("gap I1/I2"), {"I1", "I2"})
+        self.assertEqual(ids_in("the gaps of #424"), set())
+
+
+class ProbeGapList(unittest.TestCase):
+    def test_the_probe_gap_list_is_generated_from_the_manifest(self):
+        import subprocess, sys
+        gen = os.path.join(ROOT, "tools", "ctprobe", "gen_gap_list.py")
+        want = subprocess.run([sys.executable, gen, "--stdout"], check=True, capture_output=True, text=True).stdout
+        with open(GAP_LIST, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), want, "run python3 tools/ctprobe/gen_gap_list.py after editing gaps.json")
+
+
+# Gaps whose dry-run value may say "missing": the fake client lacks what they read on purpose. Each needs a reason.
+EMPTY_OK = set()
+
+
+class DryRun(unittest.TestCase):
+    """tests/test_ctprobe_gaps.lua runs every v19 stage in the fake client at offline level 9 and writes build/ctprobe-gaps-run.json."""
+
+    def setUp(self):
+        if not os.path.exists(DRY_RUN):
+            self.skipTest("build/ctprobe-gaps-run.json is missing: make test runs the Lua tests first")
+        with open(DRY_RUN, encoding="utf-8") as fh:
+            self.run_ = json.load(fh)
+
+    def test_the_probe_writes_every_probe_gap_and_no_key_the_importer_does_not_read(self):
+        m = load()
+        by_id = {g["id"]: g for g in m["gaps"]}
+        for client in sorted(CLIENTS):
+            written = set(self.run_.get(client, []))
+            stray = sorted(k for k in written if k not in by_id or by_id[k]["category"] in ("D", "X") or client not in by_id[k]["clients"])
+            self.assertEqual(stray, [], "%s: the probe writes keys the importer does not read" % client)
+            want = sorted(g["id"] for g in m["gaps"] if g["category"] in "ABC" and client in g["clients"] and g["source"].startswith("probe:"))
+            self.assertEqual(sorted(set(want) - written), [], "%s: probe gaps the dry run did not write" % client)
+            # a reader that writes only {missing=true}, {loaded=false} or an error has not measured its gap
+            empty = sorted(set(self.run_.get(client + "_empty", [])) - EMPTY_OK)
+            self.assertEqual(empty, [], "%s: gaps whose dry-run value measures nothing (missing, loaded=false or err)" % client)
+
+
+class Importer(unittest.TestCase):
+    """ct.py gaps: what CTProbe v19 saved, checked again and merged, and the readiness lines."""
+
+    SV = """CTProbeDB = {
+["gaps"] = {
+["1.15.9.71313"] = {
+["WARRIOR-Human-60"] = {
+["U3"] = { ["v"] = { ["xp"] = 0, ["name"] = "Zyx", ["cast"] = "Cast-3-4170-0-15-133-0000ABCDEF" } },
+["U6"] = { ["v"] = { ["hostile"] = { 1, 0, 0 } } },
+},
+["MAGE-Gnome-1"] = {
+["U1"] = { ["v"] = { 20, 21 } },
+},
+},
+},
+["gapsInfo"] = { ["1.15.9.71313"] = { ["toc"] = 11509 } },
+}
+"""
+
+    def setUp(self):
+        import sys, tempfile
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import ct
+        self.ct = ct
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.src = os.path.join(self.dir.name, "CTProbe.lua")
+        with open(self.src, "w", encoding="utf-8") as fh:
+            fh.write(self.SV)
+
+    def test_a_reading_is_kept_with_private_fields_dropped_and_ids_masked(self):
+        found = self.ct.probe_gaps(self.src)
+        u3 = found["era"]["gaps"]["U3"]["WARRIOR-Human-60"]["v"]
+        self.assertNotIn("name", u3)
+        self.assertEqual(u3["cast"], "Cast-" + "0-0000-0-00-000-0000000000")
+        self.assertEqual(found["era"]["build"], "1.15.9.71313")
+
+    def test_a_key_the_manifest_does_not_list_is_an_error(self):
+        with open(self.src, "w", encoding="utf-8") as fh:
+            fh.write(self.SV.replace('["U6"]', '["Q99"]'))
+        with self.assertRaisesRegex(ValueError, "Q99"):
+            self.ct.probe_gaps(self.src)
+
+    def test_a_gap_of_another_client_is_an_error(self):
+        with open(self.src, "w", encoding="utf-8") as fh:
+            fh.write(self.SV.replace('["U6"]', '["M4"]'))
+        with self.assertRaisesRegex(ValueError, "M4"):
+            self.ct.probe_gaps(self.src)
+
+    def test_readiness_counts_a_fresh_character_gap_only_from_a_level_1_character(self):
+        found = self.ct.probe_gaps(self.src)
+        lines = self.ct.gap_readiness(found, "era")
+        self.assertRegex(lines[0], r"^era: 3 of \d+ gaps collected$")
+        step12 = [l for l in lines if "step 12" in l]
+        self.assertTrue(step12 and "U1" not in step12[0].split("waiting for ")[1].split(":")[0].split(), lines)
+        found["era"]["gaps"]["U1"] = {"WARRIOR-Human-60": {"v": [1]}}
+        lines = self.ct.gap_readiness(found, "era")
+        self.assertIn("U1", [l for l in lines if "step 12" in l][0].split("waiting for ")[1].split(":")[0].split())
+
+    def test_the_merge_keeps_what_an_earlier_run_read(self):
+        import argparse, contextlib, io
+        out = os.path.join(self.dir.name, "measured-gaps.json")
+        with open(out, "w", encoding="utf-8") as fh:
+            json.dump({"format": 1, "clients": {"era": {"build": "1.15.8.1", "gaps": {"M1": {"WARRIOR-Human-60": {"v": 1}}}}}}, fh)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.ct.cmd_gaps(argparse.Namespace(src=self.src, out=out, check=False)), 0)
+        with open(out, encoding="utf-8") as fh:
+            data = json.load(fh)
+        self.assertEqual(sorted(data["clients"]["era"]["gaps"]), ["M1", "U1", "U3", "U6"])
+        self.assertEqual(data["clients"]["era"]["build"], "1.15.9.71313")
+
+
+if __name__ == "__main__":
+    unittest.main()

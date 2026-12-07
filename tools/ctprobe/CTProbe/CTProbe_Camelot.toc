@@ -1,9 +1,15 @@
 ## Interface: 16001
 ## Title: CTProbe
-## Notes: v10 probe for CheckThat (issues 98, 151, 153, 154, 163, 190, 214, 240, 298). /ctp. Development probe, not shipped.
+## Notes: v19 probe for CheckThat (issues 98, 151, 153, 154, 163, 190, 214, 240, 298). /ctp. Development probe, not shipped.
 ## SavedVariables: CTProbeDB
 ## X-CTProbe: measure
 
 AtlasNames.lua
 CTProbeFont.xml
+GapList.lua
 CTProbe.lua
+Gaps.lua
+GapsUnit.lua
+GapsItems.lua
+GapsUI.lua
+GapsSystem.lua

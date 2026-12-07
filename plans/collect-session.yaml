@@ -1,0 +1,557 @@
+ct: 1
+kind: plan
+addon: CTProbe
+title: "CTProbe v19: one collection per client"
+purpose: feature
+preamble: "One collection per client: run this plan once on Classic Era and once on WoW Forever, in a safe place such as a city, out of combat, on any character. Install CheckThat and CTProbe with its companions CTProbeGameType, CTProbeLoD, CTProbeDepA, CTProbeDepB, CTProbeQuirks and !CTEarly (folders under tools/ctprobe), and no other addon. Disable BugGrabber. At login the game may report load errors for CTProbeGameType and CTProbeQuirks: they are expected, so close the message and go on. The first step checks the CTProbe version: stop if it fails. The collection runs in parts. After each part you type |cffffd100/reload|r, wait for the game, then press Run to start the next part. Classic Era makes 8 to 12 parts (8 when the 1.3.0 harvests are already saved) and takes about 15 to 20 minutes. WoW Forever makes about 22 parts and takes about 35 minutes. Then come about 25 minutes of short actions in the world. Total time: about 40 to 45 minutes on Classic Era and about 60 to 70 minutes on WoW Forever, plus 3 minutes for the optional budget step. The fresh character (about 5 minutes) and the CheckThat checks (about 8 minutes) are two more plans. During one part the screen may flash a menu, a popup or a window for a moment: do not click it. If the game crashes during the collection, log in, type |cffffd100/ctp collect crashed|r, then |cffffd100/ctp collect|r. No step asks you to type a name or to read a log line."
+handoff: "Log out so the game saves the readings, then collect the saved variables of CTProbe for this client."
+commands:
+- /ctp
+logs:
+  probe:
+    global: CTProbeDB
+    path: log
+    format: strings
+    cap: 300
+sections:
+- id: collect
+  title: "Collect"
+  steps:
+  - id: s1.version
+    title: "CTProbe is version 19 or later"
+    action:
+      kind: manual
+      text: "Wait a moment. Nothing to type."
+    expect: "The card records the result by itself. Stop here if the card does not pass: this copy of CTProbe is too old."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: version
+      op: ge
+      value: 19
+      label: "CTProbe is version 19 or later"
+  - id: s1.addons
+    title: "The companion addons are on"
+    action:
+      kind: manual
+      text: "Wait a moment. Nothing to type."
+    expect: "The card records the result by itself. Stop here if the card does not pass: turn on CTProbeGameType, CTProbeDepA, CTProbeDepB, CTProbeQuirks and !CTEarly in the AddOns list, then log in again."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeGameTypes
+      op: exists
+      label: "CTProbeGameType is on"
+    - kind: state
+      probe: global-value
+      name: CTProbeDepADB
+      op: exists
+      label: "CTProbeDepA is on"
+    - kind: state
+      probe: global-value
+      name: CTProbeDepBDB
+      op: exists
+      label: "CTProbeDepB is on"
+    - kind: state
+      probe: global-value
+      name: CTProbeQuirks
+      op: exists
+      label: "CTProbeQuirks is on"
+    - kind: state
+      probe: global-value
+      name: CTEarlyDB
+      op: exists
+      label: "!CTEarly is on"
+  - id: s1.start
+    title: "Start the collection (about 2 minutes)"
+    action:
+      kind: manual
+      text: "Press Run, then wait for the first part to finish. Stay still and out of combat."
+      commands:
+      - /ctp collect reset
+    expect: "Chat says \"collect: v19 starts\" and then \"collect: stage 1 of 14\". The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    timeout: 120
+    assertions:
+    - kind: log
+      source: probe
+      contains: "collect: v19 starts at stage"
+      scope: attempt
+      label: "The collection started"
+  - id: s1.parts
+    title: "Repeat until done: reload, then collect again (about 15 to 35 minutes)"
+    action:
+      kind: manual
+      text: "Each part ends with a chat line that asks for a reload. Reload the game, as the chat line says, and wait for it to load. Then press Run to start the next part. Repeat this for every part, until chat says \"collect: done\". Then reload once more so the game saves. If the game crashes, log in and do what the crash note in the plan introduction says, then press Run. Do not click a menu or window that opens by itself."
+      commands:
+      - /ctp collect
+    expect: "Chat says \"collect: done\". The card records the result by itself, after the last part."
+    notes: "The collection state is a saved variable, so the step keeps waiting across every reload. It passes only when the collection has gone past its last stage. Step s1.start restarts a finished run, so a finished run from an earlier session cannot pass this step. The same run, finished earlier in this session, is fine to reuse."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: collect.stage
+      op: ge
+      value: 15
+      label: "Every stage of the collection is done"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: collect.running
+      op: eq
+      value: false
+      label: "The collection has stopped"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U3
+      op: eq
+      value: true
+      label: "The idle readings are saved"
+  - id: s1.companions
+    title: "The companion addons are read"
+    action:
+      kind: manual
+      text: "Type the command and look at the chat report."
+      commands:
+      - /ctp gaps
+    expect: "Chat lists what is still missing for each step. The card records the result by itself. A flag stays unset when a companion addon is missing or disabled."
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.H1
+      op: eq
+      value: true
+      label: "Game types read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.H2
+      op: eq
+      value: true
+      label: "TOC directives read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.H7
+      op: eq
+      value: true
+      label: "TOC and XML quirks read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.H10
+      op: eq
+      value: true
+      label: "Early load read"
+- id: scenes
+  title: "In the world"
+  steps:
+  - id: s2.targets
+    title: "Target three creatures (about 2 minutes)"
+    action:
+      kind: manual
+      text: "Click a friendly NPC, then a hostile creature, then a dead creature, one after the other."
+    expect: "Each click selects the creature. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U6
+      op: eq
+      value: true
+      label: "U6 is read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U6_friendly
+      op: eq
+      value: true
+      label: "Friendly target read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U6_hostile
+      op: eq
+      value: true
+      label: "Hostile target read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U6_dead
+      op: eq
+      value: true
+      label: "Dead target read"
+  - id: s2.tapped
+    title: "Optional: target a creature another player tagged (about 1 minute)"
+    action:
+      kind: manual
+      text: "Click a creature that another player is fighting. Skip this step if you find none."
+    expect: "The creature is selected. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U6_tapped
+      op: eq
+      value: true
+      label: "Tapped target read"
+  - id: s3.cast
+    title: "Cast a spell that gives you a buff (about 2 minutes)"
+    action:
+      kind: manual
+      text: "Cast one spell or use one ability that puts a buff on you."
+    expect: "A buff icon shows beside the minimap. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U8
+      op: eq
+      value: true
+      label: "U8 is read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U8_succeeded
+      op: eq
+      value: true
+      label: "A finished cast read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U10
+      op: eq
+      value: true
+      label: "U10 is read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U10_buff
+      op: eq
+      value: true
+      label: "A buff read"
+  - id: s4.repair
+    title: "Open a repair vendor with damaged gear (about 2 minutes)"
+    action:
+      kind: manual
+      text: "Talk to a repair vendor while at least one piece of your gear is damaged."
+    expect: "The vendor window opens. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.I3
+      op: eq
+      value: true
+      label: "I3 is read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.I3_repair
+      op: eq
+      value: true
+      label: "Repair vendor read"
+- id: bank
+  title: "Bank, gossip and map"
+  steps:
+  - id: s5.bank
+    title: "Open the bank (about 2 minutes)"
+    action:
+      kind: manual
+      text: "Talk to a banker and open the bank."
+    expect: "The bank window opens. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.I7
+      op: eq
+      value: true
+      label: "Bank read"
+  - id: s5.gossip
+    title: "Talk to a gossip NPC (about 1 minute)"
+    action:
+      kind: manual
+      text: "Talk to an NPC who offers gossip options."
+    expect: "The gossip window opens. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.I13
+      op: eq
+      value: true
+      label: "Gossip read"
+  - id: s6.map
+    title: "Open the world map (about 1 minute)"
+    action:
+      kind: manual
+      text: "Press M to open the world map."
+    expect: "The map opens. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.W22
+      op: eq
+      value: true
+      label: "W22 is read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.W22_open
+      op: eq
+      value: true
+      label: "World map read"
+  - id: s6.panels
+    title: "Open three windows (about 2 minutes)"
+    action:
+      kind: manual
+      text: "Open the Reputation window, the Friends window and the spellbook, one after the other."
+    expect: "Each window opens. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.W6
+      op: eq
+      value: true
+      label: "W6 is read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.W6_ReputationFrame
+      op: eq
+      value: true
+      label: "Reputation window read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.W6_FriendsFrame
+      op: eq
+      value: true
+      label: "Friends window read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.W6_SpellBookFrame
+      op: eq
+      value: true
+      label: "Spellbook read"
+      diagnostic: true
+- id: ui
+  title: "Windows and chat"
+  steps:
+  - id: s7.hover
+    title: "Point the mouse at the probe frame (about 1 minute)"
+    action:
+      kind: manual
+      text: "Point the mouse at the black CTProbe frame on the left of the screen."
+    expect: "The frame goes away. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.W17
+      op: eq
+      value: true
+      label: "W17 is read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.W17_hover
+      op: eq
+      value: true
+      label: "Hover read"
+  - id: s7.chat
+    title: "Open the chat box (about 1 minute)"
+    action:
+      kind: manual
+      text: "Press Enter to open the chat box, then press Esc."
+    expect: "The chat box opens and closes. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.W18
+      op: eq
+      value: true
+      label: "W18 is read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.W18_open
+      op: eq
+      value: true
+      label: "Chat box read"
+  - id: s8.loot
+    title: "Kill and loot one creature (about 3 minutes)"
+    action:
+      kind: manual
+      text: "Kill one creature that drops loot and loot it."
+    expect: "The loot window opens and you take the loot. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.I9
+      op: eq
+      value: true
+      label: "Loot read"
+  - id: s8.cursor
+    title: "Pick up a bag item (about 1 minute)"
+    action:
+      kind: manual
+      text: "Pick up one bag item with the mouse and put it back in the same slot."
+    expect: "The item returns to its slot. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.I10
+      op: eq
+      value: true
+      label: "Cursor read"
+  - id: s9.breath
+    title: "Swim underwater (about 1 minute)"
+    action:
+      kind: manual
+      text: "Swim underwater until the breath bar shows."
+    expect: "The breath bar shows. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.I18
+      op: eq
+      value: true
+      label: "I18 is read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.I18_BREATH
+      op: eq
+      value: true
+      label: "Breath bar read"
+- id: end
+  title: "The end of the session"
+  steps:
+  - id: s10.chat
+    title: "Wait for a chat line (about 1 minute)"
+    action:
+      kind: manual
+      text: "Wait for any chat line to come in. Say something in chat if the channel is quiet."
+    expect: "A chat line shows. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.C7
+      op: eq
+      value: true
+      label: "Chat line read"
+  - id: s10.reload
+    title: "Reload and log out (about 1 minute)"
+    action:
+      kind: reload
+      text: "Press Run to reload the game. When it is back, log out so the game saves the last readings."
+    expect: "After the reload the card moves on by itself."
+    verify:
+    - assertions
+    auto: true
+    reload: after_action
+    timeout: 120
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.H3
+      op: eq
+      value: true
+      label: "Dependency read"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.H5
+      op: eq
+      value: true
+      label: "Load on demand read"
+  - id: s14.budget
+    title: "Optional: the script time limit (about 3 minutes)"
+    action:
+      kind: manual
+      text: "Press Run to start the budget run. The game may freeze for up to 30 seconds. Wait for it."
+      commands:
+      - /ctp budget force
+    expect: "Chat says \"budget: done\" after the freeze."
+    verify:
+    - assertions
+    auto: true
+    timeout: 120
+    assertions:
+    - kind: log
+      source: probe
+      contains: "budget: done"
+      scope: attempt
+      label: "The budget run finished"

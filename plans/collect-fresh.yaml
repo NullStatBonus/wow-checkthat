@@ -1,0 +1,197 @@
+ct: 1
+kind: plan
+addon: CTProbe
+title: "CTProbe v19: the new level 1 character"
+purpose: feature
+preamble: "Create a new level 1 character on this client, with no gear and no talents, and log in. Install CheckThat and CTProbe with its companions CTProbeGameType, CTProbeLoD, CTProbeDepA, CTProbeDepB, CTProbeQuirks and !CTEarly (folders under tools/ctprobe), and no other addon. Disable BugGrabber. Run this plan once on Classic Era and once on WoW Forever. Stay in the starting area, out of combat, and do not play the character. Total time: about 5 minutes. The first step checks the CTProbe version: stop if it fails. This plan reads only the few facts that a new character gives, so it has no parts and no long collection. The flags are kept for each character, so this plan reads the new character only. If the game crashes during the reading, log in, type |cffffd100/ctp gaps fresh|r again, then reload. No step asks you to type a name or to read a log line."
+handoff: "Log out so the game saves the readings, then collect the saved variables of CTProbe for this client."
+commands:
+- /ctp
+logs:
+  probe:
+    global: CTProbeDB
+    path: log
+    format: strings
+    cap: 300
+sections:
+- id: fresh
+  title: "New character"
+  steps:
+  - id: f.version
+    title: "CTProbe is version 19 or later"
+    action:
+      kind: manual
+      text: "Wait a moment. Nothing to type."
+    expect: "The card records the result by itself. Stop here if the card does not pass: this copy of CTProbe is too old."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: version
+      op: ge
+      value: 19
+      label: "CTProbe is version 19 or later"
+  - id: f.again
+    title: "Classic Era: read two checks again (about 1 minute)"
+    clients: [era]
+    action:
+      kind: manual
+      text: "Press Run and wait a few seconds."
+      commands:
+      - /ctp gaps read M5
+    expect: "Chat says \"gaps: M5 read\". The card records the result by itself. Stop here if the card does not pass: turn on !CTEarly in the AddOns list, then log in again."
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: log
+      source: probe
+      contains: "gaps: M5 read"
+      scope: attempt
+      label: "The Lua checks are read again"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.H10
+      op: eq
+      value: true
+      label: "The early-load companion is read"
+  - id: f.read
+    title: "Read the new character (about 2 minutes)"
+    action:
+      kind: manual
+      text: "Press Run and wait. The reading takes a few seconds, and up to 20 seconds on WoW Forever."
+      commands:
+      - /ctp gaps fresh
+    expect: "Chat says \"gaps: fresh character readings done\". The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    timeout: 120
+    assertions:
+    - kind: log
+      source: probe
+      contains: "gaps: fresh character readings done"
+      scope: attempt
+      label: "The fresh readings finished"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U1
+      op: eq
+      value: true
+      label: "U1 is read for this character"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U2
+      op: eq
+      value: true
+      label: "U2 is read for this character"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U4
+      op: eq
+      value: true
+      label: "U4 is read for this character"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U12
+      op: eq
+      value: true
+      label: "U12 is read for this character"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.S2
+      op: eq
+      value: true
+      label: "S2 is read for this character"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.S3
+      op: eq
+      value: true
+      label: "S3 is read for this character"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.I12
+      op: eq
+      value: true
+      label: "I12 is read for this character"
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.C5
+      op: eq
+      value: true
+      label: "C5 is read for this character"
+  - id: f.reload
+    title: "Reload so the game saves (about 1 minute)"
+    action:
+      kind: reload
+      text: "Press Run to reload the game."
+    expect: "After the reload the card moves on by itself."
+    verify:
+    - assertions
+    auto: true
+    reload: after_action
+    timeout: 120
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.U1
+      op: eq
+      value: true
+      label: "The reading is still there after the reload"
+  - id: f.era
+    title: "Classic Era: check the last fresh reading (about 1 minute)"
+    clients: [era]
+    action:
+      kind: manual
+      text: "Type the command and look at the chat report."
+      commands:
+      - /ctp gaps
+    expect: "Chat lists what is still missing. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.S5
+      op: eq
+      value: true
+      label: "S5 is read for this character"
+  - id: f.forever
+    title: "WoW Forever: read the talent trees of the new character (about 1 minute)"
+    clients: [forever]
+    action:
+      kind: manual
+      text: "Press Run. This reading runs alone because it may crash the game. If the game crashes, log in again and skip this step."
+      commands:
+      - /ctp gaps read S4
+    expect: "Chat says the reading is done. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.S4
+      op: eq
+      value: true
+      label: "S4 is read for this character"

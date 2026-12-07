@@ -1,0 +1,48 @@
+## ADDED Requirements
+
+### Requirement: Gap manifest
+`tools/ctprobe/gaps.json` SHALL list every fact the fake client or `docs/contracts.md` treats as chosen, guessed or unmeasured, with an id, a category (A, B, C, D or X), its clients, and a source or, for X, a reason. A B or C gap SHALL name its session step. The tests SHALL fail when a line or fake-client comment says a fact is chosen, guessed or unmeasured and names no gap.
+
+#### Scenario: A new guess without a gap
+- **WHEN** a contributor writes "the default is chosen" in `docs/contracts.md` with no `(gap <id>)`
+- **THEN** `tools/test_ctprobe_gaps.py` fails and names the line
+
+#### Scenario: An A gap with no reader
+- **WHEN** the manifest has an A gap for Era with a probe source and no reader writes it
+- **THEN** the dry run in `tests/test_ctprobe_gaps.lua` fails and names the gap
+
+### Requirement: Gap readers
+CTProbe SHALL write each gap reading as `CTProbeDB.gaps[build][character][id]`, where the character is `CLASS-Race-level`. Each reading SHALL be a value or `{ err = text }`. A reader SHALL keep no character, realm, guild, friend or other player name, chat text, mail, money, loadout, or a name the player typed; SHALL mask GUIDs and cast ids; and SHALL call no function that acts, spends, changes the configuration or reads a loadout.
+
+#### Scenario: Private names planted
+- **WHEN** the dry run makes the unit, realm, guild and BattleTag names invented strings and runs every reader on both clients at offline level 9
+- **THEN** no saved string holds one of them, no GUID is unmasked, and no stubbed acting function was called
+
+#### Scenario: A reading that measured nothing
+- **WHEN** a reader writes only `{ missing = true }`, `{ loaded = false }` or an error in the dry run
+- **THEN** `tools/test_ctprobe_gaps.py` fails and names the gap
+
+### Requirement: Readiness report
+`/ctp gaps` and the end of `/ctp collect` SHALL print how many of this client's gaps are collected, the gaps still waiting for each session step, the gaps the self-test plan covers, and the gaps the run skipped after a crash. `ct.py gaps --check` SHALL print the same from the saved variables.
+
+#### Scenario: A fresh character is still needed
+- **WHEN** only a level 60 character has run the probe
+- **THEN** the report lists the C gaps under the fresh-character step
+
+### Requirement: Crash-tolerant parts
+The gap readers SHALL run in parts on both clients, and on Forever the values and shapes stages SHALL read every name of their lists in parts. After `/ctp collect crashed`, the part that starts at the saved stage SHALL be split in two, building the list when none was saved; a part of one name, or a stage that is not a list, SHALL be skipped and named in the report.
+
+#### Scenario: One function crashes the game
+- **WHEN** the game crashes during a values part and the tester types `/ctp collect crashed` after each restart
+- **THEN** the run narrows the part to the one function, skips it, and goes on with the other parts
+
+#### Scenario: The first part crashes
+- **WHEN** the game crashes in the first gaps part, before any list was saved, and the tester types `/ctp collect crashed`
+- **THEN** the probe builds the list and runs its first part again in two halves
+
+### Requirement: Gap importer
+`ct.py gaps --src <CTProbe.lua>` SHALL reject a key that is not an A, B or C gap of that client in the manifest, drop private field names, mask ids, and merge the readings into `tools/clients/measured-gaps.json` without removing readings an earlier run saved.
+
+#### Scenario: A stray key
+- **WHEN** the saved variables hold a gap id the manifest does not list
+- **THEN** `ct.py gaps` exits with an error that names the id

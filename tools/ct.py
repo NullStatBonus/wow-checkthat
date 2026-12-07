@@ -3338,6 +3338,121 @@ def cmd_values(a):
     return 0
 
 
+# ---- #424: the gap readings CTProbe v19 saves in CTProbeDB.gaps[build][character][id] ------------------------------------------------
+GAPS_MANIFEST = os.path.join(ROOT, "tools", "ctprobe", "gaps.json")
+GAPS_FORMAT = 1
+GAP_PRIVATE_KEYS = {"name", "realm", "guild", "guid", "fullName", "playerName", "ownerName", "sourceUnit", "battleTag", "money", "loadout", "configName"}
+GAP_TEXT_MAX = 400
+GAP_GUID = re.compile(r"^([A-Za-z]+-)(.*)$")
+
+def gap_manifest():
+    with open(GAPS_MANIFEST, encoding="utf-8") as f:
+        return json.load(f)
+
+def _gap_value(v, depth=0):
+    """A saved reading checked again: private field names dropped, GUID-like and cast-id strings masked, long text redacted."""
+    if depth > 8:
+        return {"err": "depth"}
+    if isinstance(v, dict):
+        return {k: _gap_value(x, depth + 1) for k, x in v.items() if k not in GAP_PRIVATE_KEYS}
+    if isinstance(v, list):
+        return [_gap_value(x, depth + 1) for x in v]
+    if isinstance(v, str):
+        if len(v) > GAP_TEXT_MAX:
+            return {"redacted": True, "len": len(v)}
+        g = GAP_GUID.match(v)
+        if g and re.match(r"^\d+-[0-9A-Fa-f-]+$", g.group(2)):   # a GUID or cast id: the type stays, every digit is masked
+            return g.group(1) + re.sub(r"[0-9A-Fa-f]", "0", g.group(2))
+    return v
+
+def probe_gaps(sv_path):
+    """{client: {"build": build, "gaps": {id: {character: reading}}}} from CTProbeDB.gaps. Every key must be a gap of tools/ctprobe/gaps.json that
+    the probe reads (category A, B or C on that client): any other key is an error, so the probe never writes what this importer does not read."""
+    db = sv_json(sv_path).get("CTProbeDB")
+    saved = db.get("gaps") if isinstance(db, dict) else None
+    if not isinstance(saved, dict):
+        return {}
+    info = db.get("gapsInfo") if isinstance(db.get("gapsInfo"), dict) else {}
+    by_id = {g["id"]: g for g in gap_manifest()["gaps"]}
+    out = {}
+    for build, chars in sorted(saved.items()):
+        toc = (info.get(build) or {}).get("toc")
+        if not isinstance(toc, (int, float)) or isinstance(toc, bool) or not isinstance(chars, dict):
+            raise ValueError("%s: the gaps of build %s have no interface number, so the client is unknown" % (sv_path, build))
+        client = "forever" if toc >= 16000 else "era"
+        got = out.setdefault(client, {"gaps": {}})
+        got["build"] = str(build)
+        for char, recs in chars.items():
+            if not isinstance(char, str) or not re.match(r"^[A-Z_]+-[A-Za-z]+-\d+$", char):
+                raise ValueError("%s: %r is not a character key (CLASS-Race-level)" % (sv_path, char))
+            if isinstance(recs, list) and not recs:
+                recs = {}
+            for gid, rec in recs.items():
+                g = by_id.get(gid)
+                if not g or g["category"] not in ("A", "B", "C") or client not in g["clients"]:
+                    raise ValueError("%s: the probe wrote %r, which tools/ctprobe/gaps.json does not list as a %s gap the probe reads" % (sv_path, gid, client))
+                got["gaps"].setdefault(gid, {})[char] = _gap_value(rec)
+    return out
+
+def gap_readiness(found, client):
+    """Lines saying what the client still needs: collected, by session step, the self-test plan's gaps, and those not on this client."""
+    m = gap_manifest()
+    have = (found.get(client) or {}).get("gaps", {})
+    done, total, by_step, idle, plan = 0, 0, {}, [], []
+    for g in m["gaps"]:
+        if client not in g["clients"] or g["category"] not in ("A", "B", "C"):
+            continue
+        if g.get("source") == "plan:selftest":
+            plan.append(g["id"]); continue
+        total += 1
+        chars = have.get(g["id"], {})
+        if any(g["category"] != "C" or c.endswith("-1") for c in chars):
+            done += 1
+        elif g.get("step"):
+            by_step.setdefault(g["step"], []).append(g["id"])
+        else:
+            idle.append(g["id"])
+    lines = ["%s: %d of %d gaps collected" % (client, done, total)]
+    if idle:
+        lines.append("%s: not read yet (type /ctp collect): %s" % (client, " ".join(idle)))
+    for s in m["steps"]:
+        if s["step"] in by_step:
+            lines.append("%s: step %d%s, waiting for %s: %s" % (client, s["step"], " (optional)" if s.get("optional") else "", " ".join(by_step[s["step"]]), s["text"]))
+    if plan:
+        lines.append("%s: the CheckThat self-test plan covers %s (ct verify reads its run)" % (client, " ".join(plan)))
+    return lines
+
+def cmd_gaps(a):
+    try:
+        found = probe_gaps(a.src)
+    except (OSError, ValueError) as e:
+        print("error: %s" % e, file=sys.stderr); return 2
+    if not found:
+        print("error: %s holds no CTProbeDB.gaps: run /ctp collect with CTProbe v19 in the game, then /reload" % a.src, file=sys.stderr); return 2
+    for client in sorted(found):
+        for line in gap_readiness(found, client):
+            print(line)
+    if a.check:
+        return 0
+    path = a.out or os.path.join(ROOT, "tools", "clients", "measured-gaps.json")
+    data = {"format": GAPS_FORMAT, "clients": {}}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+        if isinstance(old, dict) and isinstance(old.get("clients"), dict):
+            data["clients"] = old["clients"]   # additive: a gap this run did not read keeps its entry
+    for client, rec in found.items():
+        have = data["clients"].setdefault(client, {"gaps": {}})
+        have["build"] = rec["build"]
+        for gid, chars in rec["gaps"].items():
+            have.setdefault("gaps", {}).setdefault(gid, {}).update(chars)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, indent=0, sort_keys=True); f.write("\n")
+    print("gaps: %s -> %s" % (", ".join("%s %d gaps" % (k, len(v["gaps"])) for k, v in sorted(found.items())), path))
+    return 0
+
+
 def cmd_recordings(a):
     if getattr(a, "suggest", None):
         return cmd_suggest(a)
@@ -4416,7 +4531,7 @@ JSON_FORMAT = 1
 # from-md, sv2json and drift are stable because the shipped skills run them.
 STABLE_COMMANDS = ("validate", "compile", "coverage", "replay", "offline", "replay-flow", "lines", "decode", "from-md", "sv2json",
                    "collect", "doctor", "drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test")
-MAINTAINER_COMMANDS = ("census", "shapes", "values")
+MAINTAINER_COMMANDS = ("census", "shapes", "values", "gaps")
 MAINTAINER_NOTE = "maintainer tool, output may change: "
 
 def report_json(runs, dest=None, with_stacks=False, with_lines=False):
@@ -5046,6 +5161,7 @@ def main(argv=None):
     p = sub.add_parser("doctor", help="say where collect looks for saved variables, what it finds, the file times and the likely reason for a miss (reads folder listings only)"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder"); p.add_argument("--plan", help="look for the files collect --plan would copy"); p.add_argument("--tools", action="store_true", help="check only Python, its packages and LuaJIT (exit 0 when ready); saved variables are not read")
     p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/authoring-plans.md, Record your own calls)"); p.add_argument("--src", help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o"); p.add_argument("--suggest", metavar="FOLDER", help="run the addon's ct tests in FOLDER and print the /ctp record lines for the game calls that answered nothing (#372); writes no file"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="with --suggest: one client only"); p.add_argument("--tests", metavar="DIR", help="with --suggest: the addon's ct tests folder, as for ct test --tests")
     p = sub.add_parser("shapes", help=MAINTAINER_NOTE + "merge the counts and types that /ctp shapes saved (CTProbe.lua after /reload) into tools/clients/measured-shapes.json, one entry for each undocumented read-only function"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-shapes.json)")
+    p = sub.add_parser("gaps", help=MAINTAINER_NOTE + "check and merge the gap readings that CTProbe v19 saved (CTProbe.lua after /reload) into tools/clients/measured-gaps.json, and print what each client still needs (#424)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-gaps.json)"); p.add_argument("--check", action="store_true", help="print what is collected and what is left; write nothing")
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
     p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships")
@@ -5280,6 +5396,8 @@ def main(argv=None):
         return cmd_shapes(a)
     if a.cmd == "values":
         return cmd_values(a)
+    if a.cmd == "gaps":
+        return cmd_gaps(a)
     if a.cmd == "doctor":
         return cmd_doctor(a)
     if a.cmd == "collect":

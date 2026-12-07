@@ -1,0 +1,480 @@
+-- CTProbe v19 (#424): every gap reader runs in the fake client at offline level 9 on both clients, writes its key, keeps nothing
+-- private and calls nothing that acts. Writes build/ctprobe-gaps-run.json, which tools/test_ctprobe_gaps.py checks against
+-- tools/ctprobe/gaps.json. Scene readers wait for something the player does: tests/ctprobe_gaps_sims/<area>.lua sets the fake state
+-- and fires the events for each (id -> function(st, fire, G)).
+local io, os, dofile, loadfile = io, os, dofile, loadfile
+local ns, test, T, finish, H = dofile("tests/harness.lua")()
+local CP = dofile("tests/ctprobe_helpers.lua")
+local L51 = dofile("tools/lua51_check.lua")
+local SIMS = {}
+for _, area in ipairs({ "unit", "items", "ui", "system" }) do
+    local f = loadfile("tests/ctprobe_gaps_sims/" .. area .. ".lua")
+    if f then for id, sim in pairs(f()) do assert(not SIMS[id], "one sim per gap: " .. id); SIMS[id] = sim end end
+end
+
+-- The names the privacy check plants: no saved string may hold them.
+local SECRET = { name = "Zyxquorth", realm = "Qwertyrealm", guild = "Plughguild", bnet = "Vexbattle#1234", other = "Otherpersonx" }
+-- Functions a reader never calls: they act, spend, change the player's configuration or read a loadout or money.
+local ACTS = { "RepairAllItems", "PickupContainerItem", "C_Container.PickupContainerItem", "UseContainerItem", "C_Container.UseContainerItem",
+    "SendChatMessage", "SetCVar", "C_CVar.SetCVar", "DisableAddOn", "EnableAddOn", "C_AddOns.DisableAddOn", "C_AddOns.EnableAddOn",
+    "BuyMerchantItem", "DeleteCursorItem", "PutItemInBackpack", "SetBinding", "SaveBindings", "C_Traits.GenerateImportString",
+    "C_Traits.GetConfigInfo", "GetMoney", "CastSpellByName", "CastSpellByID", "AcceptTrade", "PlaceAuctionBid", "C_GossipInfo.SelectOption",
+    "SelectGossipOption", "LootSlot", "ConfirmLootSlot", "C_Container.UseHearthstone", "Logout", "Quit", "ReloadUI" }
+
+local function walk(v, fn, path)
+    if type(v) == "table" then for k, x in pairs(v) do walk(k, fn, path .. ".<key>"); walk(x, fn, path .. "." .. tostring(k)) end
+    else fn(v, path) end
+end
+
+local function stubAt(path, value)
+    local t, last = _G, nil
+    local parts = {}
+    for p in path:gmatch("[^%.]+") do parts[#parts + 1] = p end
+    for i = 1, #parts - 1 do
+        if type(rawget(t, parts[i])) ~= "table" then return end
+        t = t[parts[i]]
+    end
+    H.stub(t, parts[#parts], value)
+end
+
+local written = {}
+local function dryRun(client)
+    local st, fire, pns = CP.probe(H, T, { client = client, widgets = true, level8 = true, level9 = true, clock = { frameStep = 1 / 32 } })
+    local G = pns.gaps
+    -- plant the private names
+    H.stub(_G, "UnitName", function(u) if u == "player" then return SECRET.name, nil end if u == "target" then return SECRET.other, nil end end)
+    H.stub(_G, "GetUnitName", function(u) if u == "player" then return SECRET.name end end)
+    H.stub(_G, "UnitFullName", function(u) if u == "player" then return SECRET.name, SECRET.realm end end)
+    H.stub(_G, "GetRealmName", function() return SECRET.realm end)
+    H.stub(_G, "GetNormalizedRealmName", function() return SECRET.realm end)
+    H.stub(_G, "GetGuildInfo", function() return SECRET.guild, "Member", 1 end)
+    H.stub(_G, "BNGetInfo", function() return 1, SECRET.bnet end)
+    local called = {}
+    for _, name in ipairs(ACTS) do stubAt(name, function() called[#called + 1] = name end) end
+    fire("PLAYER_LOGIN"); fire("PLAYER_ENTERING_WORLD", true, false)
+    SlashCmdList.CTPROBE("gaps on")
+    local done = false
+    G.idleStage(function() done = true end)
+    for _ = 1, 32 * 60 do if done then break end st.advance(1 / 32) end
+    T.ok(done, client .. ": the idle stage ends")
+    for id, sim in pairs(SIMS) do
+        local ok, err = pcall(sim, st, fire, G)
+        T.ok(ok, client .. ": the sim of " .. id .. " runs: " .. tostring(err))
+    end
+    for _ = 1, 32 * 5 do st.advance(1 / 32) end
+    done = false
+    G.idleStage(function() done = true end, G.lateIds()) -- the last collect stage: the readers that describe the run
+    for _ = 1, 32 * 10 do if done then break end st.advance(1 / 32) end
+    T.ok(done, client .. ": the late stage ends")
+    T.same(called, {}, client .. ": no reader calls a function that acts or reads money or a loadout")
+    local b = CTProbeDB.gaps and CTProbeDB.gaps[G.build()] or {}
+    local ids, empty = {}, {}
+    -- a reading that measured nothing: an error, {missing = true} or {loaded = false}; a scene gap is empty when every case is
+    local function isEmpty(rec)
+        if type(rec) ~= "table" then return false end
+        if rec.err ~= nil then return true end
+        if rec.v ~= nil then return type(rec.v) == "table" and (rec.v.missing == true or rec.v.loaded == false) end
+        local any = false
+        for _, sub in pairs(rec) do any = true; if not isEmpty(sub) then return false end end
+        return any
+    end
+    for key, recs in pairs(b) do
+        T.ok(not key:find(SECRET.name, 1, true), "the character key holds no name")
+        for id, rec in pairs(recs) do ids[id] = true; if isEmpty(rec) then empty[id] = true end end
+    end
+    local el = {}
+    for id in pairs(empty) do if not ids[id .. "_ok"] then el[#el + 1] = id end end
+    table.sort(el)
+    written[client .. "_empty"] = el
+    walk(CTProbeDB.gaps, function(v, path)
+        if type(v) == "string" then
+            for what, s in pairs(SECRET) do T.ok(not v:find(s, 1, true), ("%s: %s holds the %s"):format(client, path, what)) end
+            T.ok(not v:find("%a+%-%d+%-%x*[1-9a-fA-F]"), ("%s: %s holds an unmasked GUID: %s"):format(client, path, v))
+        end
+    end, "gaps")
+    local list = {}
+    for id in pairs(ids) do list[#list + 1] = id end
+    table.sort(list)
+    written[client] = list
+    return list, pns
+end
+
+test("the gap reader files are Lua 5.1", function()
+    for _, f in ipairs(CP.files()) do T.same(L51.check(f), {}, f) end
+end)
+
+test("every reader names a gap of the list, once", function()
+    local _, _, pns = CP.probe(H, T, { client = "era" })
+    local known = {}
+    for _, g in ipairs(pns.gapList) do known[g.id] = g end
+    for _, id in ipairs(pns.gaps.order) do
+        T.ok(known[id], id .. " is in tools/ctprobe/gaps.json")
+        T.ok(known[id] and known[id].cat ~= "D" and known[id].cat ~= "X", id .. " is a gap the probe reads (not D or X)")
+    end
+end)
+
+for _, client in ipairs({ "era", "forever" }) do
+    test(client .. ": every probe gap of this client is written by the dry run at level 9, with nothing private in it", function()
+        local list, pns = dryRun(client)
+        local got, missing = {}, {}
+        for _, id in ipairs(list) do got[id] = true end
+        for _, g in ipairs(pns.gapList) do
+            local on = (" " .. g.clients .. " "):find(" " .. client .. " ", 1, true)
+            if on and g.cat:find("^[ABC]$") and g.source and (g.source:find("^probe:") or g.source:find("^companion:")) and not got[g.id] then
+                missing[#missing + 1] = g.id
+            end
+        end
+        T.same(missing, {}, client .. ": gaps no reader wrote")
+    end)
+end
+
+test("gapsStatus names each reading and each scene case, and a reload rebuilds it for this character", function()
+    local st, fire, pns = CP.probe(H, T, { client = "era" })
+    local G = pns.gaps
+    G.put("U3", { xp = 0 })
+    G.sceneRead("U6", "hostile", { 1 }) -- scenes are off: nothing is written
+    T.eq(CTProbeDB.gapsStatus.U6, nil)
+    CTProbeDB.gapsScenes = true
+    G.sceneRead("U6", "hostile", { 1 })
+    T.eq(CTProbeDB.gapsStatus.U3, true)
+    T.eq(CTProbeDB.gapsStatus.U6_hostile, true)
+    local db = CTProbeDB
+    db.gapsStatus = nil
+    CP.probe(H, T, { client = "era", db = db })
+    T.eq(CTProbeDB.gapsStatus.U6_hostile, true, "the reload rebuilds the status from the saved readings")
+    T.eq(CTProbeDB.gapsStatus.U3, true)
+end)
+
+
+-- Review fixes (reader safety): each test breaks if the reader goes back to the old behaviour.
+local function session(client)
+    local st, fire, pns = CP.probe(H, T, { client = client, widgets = true, level8 = true, level9 = true, clock = { frameStep = 1 / 32 } })
+    fire("PLAYER_LOGIN"); fire("PLAYER_ENTERING_WORLD", true, false)
+    return st, fire, pns.gaps, pns
+end
+local function runIds(st, G, ids, seconds)
+    local done = false
+    G.idleStage(function() done = true end, ids)
+    for _ = 1, 32 * (seconds or 30) do if done then break end st.advance(1 / 32) end
+    T.ok(done, "the stage of " .. table.concat(ids, " ") .. " ends")
+end
+
+test("W23 and the template readers make EditBoxes that never take the keyboard and end hidden", function()
+    local st, _, G = session("era")
+    local boxes, auto = {}, {}
+    local make = CreateFrame
+    H.stub(_G, "CreateFrame", function(kind, ...)
+        local f = make(kind, ...)
+        if kind == "EditBox" and type(f) == "table" then
+            boxes[#boxes + 1] = f
+            local set = f.SetAutoFocus
+            f.SetAutoFocus = function(self, v) auto[f] = v; if set then return set(self, v) end end
+        end
+        return f
+    end)
+    runIds(st, G, { "W23" })
+    T.ok(#boxes >= 1, "W23 made an EditBox")
+    for i, f in ipairs(boxes) do
+        T.eq(auto[f], false, "EditBox " .. i .. " has auto focus off")
+        T.eq(f:IsShown(), false, "EditBox " .. i .. " is hidden")
+        if f.IsKeyboardEnabled then T.eq(f:IsKeyboardEnabled(), false, "EditBox " .. i .. " has the keyboard off") end
+    end
+    local n = #boxes
+    runIds(st, G, { "W11" })
+    T.ok(#boxes > n, "W11 made EditBoxes")
+    for i = n + 1, #boxes do
+        T.eq(auto[boxes[i]], false, "W11 EditBox " .. i .. " has auto focus off")
+        T.eq(boxes[i]:IsShown(), false, "W11 EditBox " .. i .. " is hidden")
+    end
+end)
+
+test("S3 and S5 read talents by the C_SpecializationInfo calls by field name, and never save a rank", function()
+    local st, _, G = session("era")
+    H.stub(_G, "GetNumTalentTabs", function() return 1 end)
+    H.stub(_G, "GetNumTalents", function() return 1 end)
+    H.stub(C_SpecializationInfo, "GetSpecializationInfo", function() return 123, "Arms", "d", 132355, "DAMAGER", 1, 41, "ArmsBackground" end)
+    H.stub(C_SpecializationInfo, "GetTalentInfo", function(q)
+        T.eq(q.specializationIndex, 1); T.eq(q.talentIndex, 1)
+        return { name = "Improved Rend", icon = 132155, tier = 1, column = 2, rank = 7, maxRank = 3, meetsPrereq = true, previewRank = 6, meetsPreviewPrereq = true, isExceptional = false }
+    end)
+    H.stub(_G, "GetTalentTabInfo", function() error("the global shim must not be used when the C_ call answers") end)
+    H.stub(_G, "GetTalentInfo", function() error("the global shim must not be used when the C_ call answers") end)
+    runIds(st, G, { "S3", "S5" })
+    local s3, s5 = G.db().S3.v.tabs[1], G.db().S5.v.tabs[1][1]
+    T.eq(s3.source, "C_SpecializationInfo.GetSpecializationInfo")
+    T.eq(s3.talents[1].source, "C_SpecializationInfo.GetTalentInfo")
+    T.eq(s3.talents[1].maxRank, 3)
+    T.eq(s3.talents[1].tier, 1); T.eq(s3.talents[1].column, 2)
+    T.eq(s5.available, true); T.eq(s5.exceptional, false)
+    local seen = {}
+    local function walkKeys(t) for k, v in pairs(t) do seen[tostring(k)] = true; if type(v) == "table" then walkKeys(v) end end end
+    walkKeys(G.db().S3.v.tabs); walkKeys(G.db().S5.v.tabs)
+    for _, k in ipairs({ "rank", "previewRank", "pointsSpent" }) do T.eq(seen[k], nil, k .. " is never saved") end
+end)
+
+test("S3 and S5 fall back to the global shims and tell the 1.15.9 return order from the old one", function()
+    local st, _, G = session("era")
+    H.stub(_G, "GetNumTalentTabs", function() return 1 end)
+    H.stub(_G, "GetNumTalents", function() return 1 end)
+    H.stub(C_SpecializationInfo, "GetSpecializationInfo", nil)
+    H.stub(C_SpecializationInfo, "GetTalentInfo", nil)
+    H.stub(_G, "GetTalentTabInfo", function() return 123, "Arms", "d", 132355, 41, "ArmsBackground", 0, true end)
+    H.stub(_G, "GetTalentInfo", function() return "Improved Rend", 132155, 2, 3, 7, 5, true, 6, true, false, false, 99 end)
+    runIds(st, G, { "S3", "S5" })
+    local t = G.db().S3.v.tabs[1]
+    T.eq(t.source, "GetTalentTabInfo (specId first)")
+    T.eq(t.name, "Arms"); T.eq(t.background, "ArmsBackground")
+    T.same({ t.talents[1].source, t.talents[1].tier, t.talents[1].column, t.talents[1].maxRank }, { "GetTalentInfo (shim order)", 2, 3, 5 })
+    T.eq(G.db().S5.v.tabs[1][1].available, true, "available is meetsPrereq, not the preview rank")
+    T.eq(G.db().S5.v.tabs[1][1].exceptional, false)
+end)
+
+test("W18 touches the chat box only when it is the active window and empty, and saves no text", function()
+    local st, _, G = session("era")
+    local function box(text)
+        local b = { text = text, sets = 0 }
+        function b:GetObjectType() return "EditBox" end
+        function b:GetText() return self.text end
+        function b:SetText(t) self.sets = self.sets + 1; self.text = t end
+        function b:Insert(t) self.text = self.text .. t end
+        function b:IsShown() return true end
+        function b:HasFocus() return true end
+        return b
+    end
+    local b = box("/w Someone ")
+    H.stub(_G, "ChatEdit_GetActiveWindow", function() return b end)
+    H.stub(_G, "ChatEdit_InsertLink", function(l) b:Insert(l); return true end)
+    T.eq(G.chatReading(b), nil, "a box with text is not read")
+    T.eq(b.text, "/w Someone ", "the typed text is untouched")
+    T.eq(b.sets, 0, "SetText was not called on the typed box")
+    local other = box("")
+    T.eq(G.chatReading(other), nil, "a box that is not the active window is not read")
+    T.eq(other.sets, 0)
+    local e = box("")
+    H.stub(_G, "ChatEdit_GetActiveWindow", function() return e end)
+    H.stub(_G, "ChatEdit_InsertLink", function(l) e:Insert(l); return true end)
+    local out = G.chatReading(e)
+    T.ok(out and out.hasLink, "an empty active box is read")
+    T.eq(out.before, nil, "the text before is not saved")
+    T.eq(out.textBefore, 0, "only its length is")
+    T.eq(e.text, "", "the box is empty again")
+end)
+
+test("M10 reads a forced budget run that stopped before \"budget: done\" (Classic Era)", function()
+    local _, _, G = session("era")
+    CTProbeDB.log = { "1.00 combat=false budget: start, cap 30000 ms per stage",
+        "1.00 combat=false budget: starting loop n=819200000", "1.00 combat=false budget: loop n=819200000 ok=true 5577 ms",
+        "6.00 combat=false budget: starting loop n=1638400000", "6.00 combat=false budget: loop n=1638400000 ok=true 11229 ms",
+        "40.0 combat=false life #11 PLAYER_LEAVING_WORLD() IsLoggedIn=true" }
+    local out = G.readers.M10.fn()
+    T.ok(type(out) == "table" and out ~= G.WAIT, "the stages are read")
+    T.eq(#out.stages, 2)
+    T.eq(out.stages[2].ms, 11229)
+end)
+
+test("U4 keeps a secret number as a marker (Forever returns secret unit health)", function()
+    local _, _, G = session("forever")
+    H.stub(_G, "issecretvalue", function(x) return x == 4242 end)
+    H.stub(_G, "UnitHealth", function() return 4242 end)
+    local out = G.readers.U4.fn()
+    T.same(out.health.v[1], { secret = true })
+    T.ok(type(out.healthMax.v[1]) == "number", "a plain number is kept")
+end)
+
+test("M5 keeps its readings when string.format raises on a number past 32 bits (Classic Era)", function()
+    local _, _, G = session("era")
+    local real = string.format
+    H.stub(string, "format", function(f, v, ...)
+        if f == "%d" and v == 2 ^ 31 then error("integer overflow attempting to store 2147483648") end
+        return real(f, v, ...)
+    end)
+    local out = G.readers.M5.fn()
+    T.eq(out.hugeInt.ok, false, "the error is kept as the reading")
+    T.ok(tostring(out.hugeInt.err):find("integer overflow", 1, true))
+    T.ok(next(out.snippets) ~= nil, "the other readings are kept")
+end)
+
+test("W21 never calls SettingsCategoryMixin:Init", function()
+    local st, _, G = session("era")
+    local inits = 0
+    local M = {}
+    function M:Init() inits = inits + 1 end
+    function M:GetQualifiedName() return tostring(self.name) end
+    function M:SetParentCategory(p) self.parentCategory = p end
+    function M:HasParentCategory() return self.parentCategory ~= nil end
+    function M:GetID() return self.ID end
+    function M:GetOrder() return self.order end
+    H.stub(_G, "SettingsCategoryMixin", M)
+    H.stub(_G, "CreateFromMixins", function(m) local t = {}; for k, v in pairs(m) do t[k] = v end return t end)
+    local out = G.readers.W21.fn()
+    T.eq(inits, 0, "Init (it takes Blizzard's id counter) is not called")
+    T.eq(out.hasParent.v[1], true)
+end)
+
+test("W24 hides the panel before ShowUIPanel and does not call SetItemRef while a modifier key is down", function()
+    local st, _, G = session("era")
+    local shownAtCall, refs, down = nil, 0, true
+    H.stub(_G, "ShowUIPanel", function(p) shownAtCall = p:IsShown() end)
+    H.stub(_G, "HideUIPanel", function() end)
+    H.stub(_G, "SetItemRef", function() refs = refs + 1 end)
+    H.stub(_G, "IsModifierKeyDown", function() return down end)
+    local done = false
+    G.readers.W24.fn(function() done = true end)
+    for _ = 1, 32 * 3 do st.advance(1 / 32) end
+    T.eq(shownAtCall, false, "the panel is hidden when ShowUIPanel gets it")
+    T.eq(refs, 0, "no SetItemRef while Shift, Ctrl or Alt is down")
+    down = false
+    for _ = 1, 32 * 3 do st.advance(1 / 32) end
+    T.eq(refs, 1, "SetItemRef runs once the keys are up")
+    T.ok(done)
+end)
+
+test("H4 loads no Blizzard add-on in combat and never the talent or trait UI on Forever", function()
+    local st, _, G = session("forever")
+    local loaded, combat = {}, true
+    H.stub(_G, "InCombatLockdown", function() return combat end)
+    H.stub(C_AddOns, "DoesAddOnExist", function() return true end)
+    H.stub(C_AddOns, "LoadAddOn", function(n) loaded[#loaded + 1] = n; return true end)
+    local done = false
+    G.readers.H4.fn(function() done = true end)
+    for _ = 1, 32 * 3 do st.advance(1 / 32) end
+    T.same(loaded, {}, "nothing loads in combat")
+    combat = false
+    for _ = 1, 32 * 5 do st.advance(1 / 32) end
+    T.ok(#loaded > 20, "the add-ons load after the combat")
+    for _, n in ipairs(loaded) do T.ok(not n:find("Talent") and not n:find("Trait"), n .. " is a talent or trait UI") end
+end)
+
+test("W17 shows the hover frame only for a character above level 1 that has not read it, ", function()
+    local st, fire, G = session("era")
+    SlashCmdList.CTPROBE("gaps on")
+    local f = G.hoverFrame
+    T.ok(f, "the frame exists")
+    local level = 1
+    H.stub(_G, "UnitLevel", function() return level end)
+    G.hoverUpdate()
+    T.eq(f:IsShown(), false, "hidden on a fresh character")
+    level = 20
+    G.hoverUpdate()
+    T.eq(f:IsShown(), true, "shown above level 1")
+    CTProbeDB.gapsScenes = nil
+    G.hoverUpdate()
+    T.eq(f:IsShown(), false, "hidden with the scenes off")
+    CTProbeDB.gapsScenes = true
+    G.put("W17", { x = 1 }, "hover")
+    G.hoverUpdate()
+    T.eq(f:IsShown(), false, "hidden once read")
+end)
+
+test("T3 redacts the Equipment Sets line, made-by lines and nothing else", function()
+    local st, _, G = session("era")
+    H.stub(_G, "EQUIPMENT_SETS", "Equipment Sets: %s")
+    H.stub(_G, "ITEM_CREATED_BY", "|cff00ff00<Made by %s>|r")
+    H.stub(_G, "ITEM_WRAPPED_BY", "|cff00ff00<Gift from %s>|r")
+    T.eq(G.nameLine("|cFFFFFFFFEquipment Sets: My Private Set|r"), true)
+    T.eq(G.nameLine("Equipment Sets: A, B"), true)
+    T.eq(G.nameLine("|cff00ff00<Made by Zed>|r"), true)
+    T.eq(G.nameLine("Binds when picked up"), false)
+    T.eq(G.nameLine("Equip: Increases your armor."), false)
+end)
+
+test("I6 paces item requests on Forever, packs rows, and skips when another character has it complete", function()
+    local st, _, G = session("forever")
+    CTProbeDB.harvest = { items = {} }
+    for id = 1, 250 do CTProbeDB.harvest.items[id] = "{}" end
+    local requests, perFrame, maxFrame = 0, 0, 0
+    H.stub(C_Item, "GetItemInfo", function() return nil end)
+    H.stub(C_Item, "RequestLoadItemDataByID", function() requests = requests + 1; perFrame = perFrame + 1 end)
+    local ended, parts = false, 0
+    local cstate = {}
+    G.itemFieldsStage[2](cstate, function() ended = true end, function() parts = parts + 1 end)
+    for _ = 1, 32 * 30 do
+        if ended then break end
+        maxFrame = math.max(maxFrame, perFrame); perFrame = 0
+        st.advance(1 / 32)
+    end
+    T.ok(ended, "the stage ends when no answer comes (silence gives up)")
+    T.ok(maxFrame <= 100, "at most 100 requests a frame on Forever: " .. maxFrame)
+    T.eq(requests, 250)
+    T.eq(G.db().I6.v.complete, true)
+end)
+
+test("I6 stores a row as a packed string", function()
+    local st2, _, G2 = session("forever")
+    CTProbeDB.harvest = { items = { [6948] = "{}" } }
+    H.stub(C_Item, "GetItemInfo", function() return "Hearthstone", "l", 1, 1, 0, "t", "s", 1, "", 134414, 0, 1, 0, 0, 0, 0, 0, 0 end)
+    local ended2 = false
+    G2.itemFieldsStage[2]({}, function() ended2 = true end, function() end)
+    for _ = 1, 32 * 5 do if ended2 then break end st2.advance(1 / 32) end
+    T.eq(type(G2.db().I6.v.items[6948]), "string", "a row is a packed string")
+end)
+
+test("I6 is skipped when another character of this build has it complete", function()
+    local st3, _, G3 = session("forever")
+    G3.db()
+    CTProbeDB.gaps[G3.build()]["OTHER-Race-60"] = { I6 = { v = { complete = true, items = {} } } }
+    local skipped, noPart = false, nil
+    G3.itemFieldsStage[2]({}, function(np) skipped = true; noPart = np end, function() end)
+    T.ok(skipped and noPart == true, "the stage is skipped without a part")
+    T.eq(G3.itemFieldsStage.parts(), 0)
+end)
+
+test("C7 records the chat line whether ChatFrame1 or CTProbe gets the event first, and not a line of a later frame", function()
+    local st, fire, G = session("era")
+    local cf = rawget(_G, "ChatFrame1")
+    T.ok(cf and cf.AddMessage, "the fake client has ChatFrame1")
+    -- the fake client's hooksecurefunc does nothing at this level: a working one, so the AddMessage hook runs
+    H.stub(_G, "hooksecurefunc", function(t, name, fn)
+        if type(t) == "string" then t, name, fn = _G, t, name end
+        local orig = t[name]
+        rawset(t, name, function(...) local r = orig(...); fn(...); return r end)
+    end)
+    SlashCmdList.CTPROBE("gaps on")
+    cf:AddMessage("|cff888888 12:34:56|r a line")
+    fire("CHAT_MSG_SAY", "x", "Foo")
+    st.advance(0.1)
+    T.ok(G.has("C7", "SAY"), "line before the event")
+    fire("CHAT_MSG_YELL", "x", "Foo")
+    cf:AddMessage("|cff888888 12:34:56|r a line")
+    st.advance(0.1)
+    T.ok(G.has("C7", "YELL"), "line after the event")
+    fire("CHAT_MSG_EMOTE", "x", "Foo")
+    st.advance(0.1)
+    cf:AddMessage("|cff888888 12:34:56|r unrelated later line")
+    st.advance(0.1)
+    T.ok(not G.has("C7", "EMOTE"), "a line of a later frame is not the event's line")
+end)
+
+test("P7 plays the tick once and I17 reads and cancels the timeline events in one call", function()
+    local st, _, G = session("forever")
+    local ticks = 0
+    local play = PlaySoundFile
+    H.stub(_G, "PlaySoundFile", function(path, ...) if tostring(path):find("tick.ogg", 1, true) then ticks = ticks + 1 end return play(path, ...) end)
+    G.readers.P7.fn()
+    T.eq(ticks, 1, "the tick plays once")
+    local calls = {}
+    H.stub(_G, "C_EncounterTimeline", {
+        AddEditModeEvents = function() calls[#calls + 1] = "add" end,
+        GetEventList = function() return { 1, 2 } end,
+        GetEventInfo = function() return { duration = 5 } end,
+        CancelEditModeEvents = function() calls[#calls + 1] = "cancel" end })
+    local out
+    G.readers.I17.fn(function(v) out = v end)
+    T.same(calls, { "add", "cancel" }, "add and cancel happen with no frame between")
+    T.ok(out and out.list.count == 2)
+end)
+
+test("the dry run's keys are written for tools/test_ctprobe_gaps.py", function()
+    os.execute("mkdir -p build")
+    local fh = assert(io.open("build/ctprobe-gaps-run.json", "w"))
+    local parts = {}
+    for _, client in ipairs({ "era", "forever", "era_empty", "forever_empty" }) do
+        local q = {}
+        for _, id in ipairs(written[client] or {}) do q[#q + 1] = '"' .. id .. '"' end
+        parts[#parts + 1] = '"' .. client .. '": [' .. table.concat(q, ", ") .. "]"
+    end
+    fh:write("{" .. table.concat(parts, ", ") .. "}\n")
+    fh:close()
+end)
+
+finish()
