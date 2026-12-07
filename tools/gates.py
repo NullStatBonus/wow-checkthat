@@ -567,12 +567,44 @@ def gate(event):
     return 0
 
 
+def own_gate(root):
+    """The repository's own tools/gates.py when it is another file with a hook than this one (a worktree on another branch),
+    else None. Its rules may read facts this copy does not write, so it judges its own repository."""
+    path = os.path.join(root, "tools", "gates.py")
+    try:
+        if os.path.samefile(path, os.path.abspath(__file__)):
+            return None
+        with open(path, encoding="utf-8") as fh:
+            return path if "\ndef hook(" in fh.read() else None
+    except OSError:
+        return None
+
+
+def delegate(path, event):
+    """Run another copy's hook on the same input and pass its result on; anything but 0 or 2 blocks."""
+    p = subprocess.run([sys.executable, path, "hook"], input=json.dumps(event), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       text=True, env=dict(os.environ, GATES_DELEGATED="1"), timeout=110)
+    sys.stdout.write(p.stdout)
+    sys.stderr.write(p.stderr)
+    if p.returncode not in (0, 2):
+        print("Change gate in %s ended with exit %s, so the command is blocked" % (path, p.returncode), file=sys.stderr)
+        return 2
+    return p.returncode
+
+
 def hook(stdin):
     """Exit 2 (block) on a deny, a stale stamp or any failure: only exit 2 blocks a tool call, so the hook never ends otherwise."""
     try:
         event = json.load(stdin)
         if not isinstance(event, dict):
             raise GateError("the hook input is not a JSON object")
+        if not os.environ.get("GATES_DELEGATED"):
+            try:
+                other = own_gate(toplevel(os.path.abspath(event.get("cwd") or os.getcwd())))
+            except GateError:
+                other = None
+            if other:
+                return delegate(other, event)
         return gate(event)
     except Exception as e:  # fail closed: a crash must block, not exit 1
         print("Change gate could not run, so the command is blocked (%s: %s)" % (type(e).__name__, e), file=sys.stderr)

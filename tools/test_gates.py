@@ -512,6 +512,19 @@ class Hook(unittest.TestCase):
             self.assertEqual(self.run_hook(command, r.dir)[0], 0, command)
         self.assertEqual(self.run_hook("git commit -m x && git push", r.dir)[0], 2)
 
+    def test_a_repository_with_its_own_gate_is_judged_by_it(self):
+        r = Repo(self)
+        r.write("tools/gates.py", "import os, sys\n\ndef hook():\n    pass\n\n"
+                "sys.stderr.write('own gate ran %s\\n' % os.environ.get('GATES_DELEGATED'))\nsys.exit(int(open(sys.argv[0] + '.rc').read()))\n")
+        for rc, want in (("0", 0), ("2", 2), ("1", 2)):
+            with open(os.path.join(r.dir, "tools", "gates.py.rc"), "w") as fh:
+                fh.write(rc)
+            got, _, err = self.run_hook("git status", r.dir)
+            self.assertEqual(got, want, rc)
+            self.assertIn("own gate ran 1", err)
+        with mock.patch.dict(os.environ, {"GATES_DELEGATED": "1"}):
+            self.assertEqual(self.run_hook("git status", r.dir), (0, "", ""))  # no second hand-off
+
     def test_flags_and_values_are_told_apart(self):
         cases = {
             "git commit -uall -m x": {"commit"},
