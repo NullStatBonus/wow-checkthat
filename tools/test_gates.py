@@ -28,6 +28,7 @@ class Repo:
         self.write("schema/run-results.schema.json", json.dumps(SCHEMA))
         self.write("CheckThat/Model/Run.lua", "return 1\n")
         shutil.copytree(os.path.join(ROOT, "policy"), os.path.join(self.dir, "policy"))
+        self.write("tools/gates.py", "# a repository with the change gates\n")
         self.commit()
         env = mock.patch.dict(os.environ, {"GATE_BASE": self.git("rev-parse", "HEAD").strip()})
         env.start()
@@ -274,7 +275,7 @@ class Hook(unittest.TestCase):
 
     def test_a_redirection_is_not_a_commit_path(self):
         for command in ("git commit -m x 2>&1", "git commit -m x > out.txt 2>&1 | tail -3", "git commit -m x 2>/dev/null"):
-            self.assertEqual(gates.git_steps(command), [("commit", {"all": False, "paths": []})], command)
+            self.assertEqual(gates.git_steps(command, "/r"), [("commit", {"all": False, "paths": []}, "/r")], command)
 
     def test_heredoc_bodies_are_skipped(self):
         cases = {
@@ -290,6 +291,75 @@ class Hook(unittest.TestCase):
         }
         for command, want in cases.items():
             self.assertEqual(gates.git_actions(command), want, command)
+
+    def test_each_step_runs_in_the_folder_the_line_moved_to(self):
+        steps = lambda command: [(k, d) for k, _, d in gates.git_steps(command, "/s/main")]
+        self.assertEqual(steps("cd /x && git commit -m a; git push"), [("commit", "/x"), ("push", "/x")])
+        self.assertEqual(steps("cd ../other; git tag v1"), [("tag", "/s/other")])
+        self.assertEqual(steps("git -C ../w push && git push"), [("push", "/s/w"), ("push", "/s/main")])
+        self.assertEqual(steps("cd /x && git -C y -C z push"), [("push", "/x/y/z")])
+        self.assertEqual(steps("cd /x && cd sub && git push"), [("push", "/x/sub")])
+        self.assertEqual(steps("cd /x && git push; cd $D && git push; cd - && git tag v1"),
+                         [("push", "/x"), ("push", "/s/main"), ("tag", "/s/main")])
+        self.assertEqual(steps("cd /x && bash -c 'git push'"), [("push", "/x")])
+        self.assertEqual(steps("git -C /x add a && gh release create v1"), [("add", "/x"), ("tag", "/s/main")])
+
+    def clone(self, r):
+        """A second repository with the same base commit as r (and so the same GATE_BASE)."""
+        dest = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, dest, True)
+        subprocess.run(["git", "clone", "-q", r.dir, dest], check=True)
+        subprocess.run(["git", "-C", dest, "config", "user.email", "t@example.invalid"], check=True)
+        subprocess.run(["git", "-C", dest, "config", "user.name", "t"], check=True)
+        return dest
+
+    def test_a_folder_without_the_change_gates_is_not_judged(self):
+        r = Repo(self)
+        r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)
+        plain, gone = tempfile.mkdtemp(), os.path.join(tempfile.gettempdir(), "no-such-folder-for-gates")
+        self.addCleanup(shutil.rmtree, plain, True)
+        subprocess.run(["git", "init", "-q", plain], check=True)
+        for command in ("cd %s && git commit -m x" % plain, "git -C %s push" % plain, "cd %s && git commit -m x" % gone):
+            self.assertEqual(self.run_hook(command, r.dir), (0, "", ""), command)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_commit_in_another_repository_is_judged_by_that_repository(self):
+        r = Repo(self)
+        other = self.clone(r)
+        r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)  # blocks commits in r only
+        self.assertEqual(self.run_hook("git commit -m x", r.dir)[0], 2)
+        for command in ("cd %s && git commit -m x" % other, "git -C %s commit -m x" % other):
+            self.assertEqual(self.run_hook(command, r.dir)[0], 0, command)
+        os.makedirs(os.path.join(other, "openspec", "changes", "in-other"))
+        with open(os.path.join(other, "openspec", "changes", "in-other", "proposal.md"), "w") as fh:
+            fh.write("x\n")
+        shutil.rmtree(os.path.join(r.dir, "openspec"))
+        for command in ("cd %s && git commit -m x" % other, "git -C %s commit -m x" % other):
+            rc, _, err = self.run_hook(command, r.dir)
+            self.assertEqual(rc, 2, command)
+            self.assertIn("in-other", err)
+            self.assertIn(os.path.realpath(other), err)
+        self.assertEqual(self.run_hook("git commit -m x", r.dir)[0], 0)
+        self.assertEqual(self.run_hook("cd %s && git commit -m x; cd %s && git commit -m y" % (r.dir, other), r.dir)[0], 2)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_push_in_another_repository_needs_that_repositorys_stamp(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        other = self.clone(r)
+        self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())  # a stamp for r only
+        self.assertEqual(self.run_hook("git push", r.dir)[0], 0)
+        for command in ("cd %s && git push" % other, "git -C %s tag v1" % other):
+            rc, _, err = self.run_hook(command, r.dir)
+            self.assertEqual(rc, 2, command)
+            self.assertIn("run make verify", err)
+        os.makedirs(os.path.join(other, "build"), exist_ok=True)
+        with open(os.path.join(other, gates.STAMP), "w") as fh:
+            json.dump({"tree": subprocess.run(["git", "-C", other, "rev-parse", "HEAD^{tree}"], stdout=subprocess.PIPE, text=True).stdout.strip()}, fh)
+        os.remove(os.path.join(r.dir, gates.STAMP))
+        self.assertEqual(self.run_hook("cd %s && git push" % other, r.dir)[0], 0)
+        self.assertEqual(self.run_hook("git push", r.dir)[0], 2)
 
     def run_hook(self, command, cwd):
         out, err = io.StringIO(), io.StringIO()
