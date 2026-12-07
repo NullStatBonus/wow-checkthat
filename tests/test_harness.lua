@@ -303,4 +303,21 @@ test("a fake client's frames and state are collected after restore", function()
     T.eq(left, 0, "nothing of the client stays")
 end)
 
+test("level 9 finds a TOC file whatever its case on a disk that keeps case (gap H7: real.LUA runs Real.lua)", function()
+    local disk = { ["A/Sub/Real.lua"] = true }
+    local dirs = { ["."] = { "A" }, ["A"] = { "Sub", "Other.lua" }, ["A/Sub"] = { "Real.lua" } }
+    local function exists(p) return disk[p] or dirs[p] end
+    H.stub(io, "open", function(p) if exists(p) then return { close = function() end } end end)
+    H.stub(io, "popen", function(cmd)
+        local d = cmd:match("^ls %-a '(.-)'")
+        local list = dirs[d] or {}
+        local i = 0
+        return { lines = function() return function() i = i + 1; return list[i] end end, close = function() end }
+    end)
+    T.eq(H.caselessPath("A/Sub/real.LUA"), "A/Sub/Real.lua")
+    T.eq(H.caselessPath("a/sub/REAL.lua"), "A/Sub/Real.lua")
+    T.eq(H.caselessPath("A/Sub/Missing.lua"), "A/Sub/Missing.lua")
+    T.eq(H.caselessPath("A/Sub/Real.lua"), "A/Sub/Real.lua")
+end)
+
 finish()

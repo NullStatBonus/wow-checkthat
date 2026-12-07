@@ -2339,6 +2339,31 @@ local function foldPath(p)
     return (p:sub(1, 1) == "/" and "/" or "") .. table.concat(parts, "/")
 end
 
+-- Level 9: the game finds a file whatever its case (measured by CTProbe, Era 1.15.9.71313 and Forever 1.60.1.71309, gap H7: real.LUA runs
+-- Real.lua). On a disk that keeps case, each missing segment is matched against its folder's listing; a disk that ignores case never gets here.
+local function caselessPath(path)
+    local f = io.open(path)
+    if f then f:close(); return path end
+    local out = path:sub(1, 1) == "/" and "" or "."
+    for seg in path:gmatch("[^/]+") do
+        local cand = (out == "." and seg) or (out .. "/" .. seg)
+        local g = io.open(cand)
+        if g then g:close(); out = cand
+        else
+            local ls = io.popen("ls -a " .. ("'" .. (out == "" and "/" or out):gsub("'", "'\\''") .. "'") .. " 2>/dev/null")
+            local found
+            if ls then
+                for name in ls:lines() do if name:lower() == seg:lower() then found = name; break end end
+                ls:close()
+            end
+            if not found then return path end
+            out = (out == "." and found) or (out .. "/" .. found)
+        end
+    end
+    return out
+end
+H.caselessPath = caselessPath
+
 -- opts (offline level 8, #368): client and locale for H.tocLine; root, the folder that holds the addon folders (a path may
 -- reach a sibling addon folder, never above root); warnings, a list that gets one line per file the TOC lists and the disk
 -- lacks (the game skips such a file). Without opts the rules of levels 1 to 7 hold: no directives, no "..", a missing XML fails.
@@ -2375,6 +2400,7 @@ function H.tocFiles(toc, opts)
                 if far then far:close(); path = alt end
             end
         end
+        if opts and opts.l9 then path = caselessPath(path) end
         if opts and opts.warnings then
             local probe = io.open(path)
             if not probe then
