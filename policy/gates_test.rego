@@ -1,0 +1,231 @@
+package main
+
+import rego.v1
+
+# A clean tools-only change: no rule fires.
+clean := {
+	"active_changes": [],
+	"changed": ["tools/ct.py"],
+	"toc": {"CheckThat/CheckThat_Vanilla.toc": "1.3.0", "CheckThat/CheckThat_Camelot.toc": "1.3.0"},
+	"version": {"base": "1.3.0", "head": "1.3.0", "changed": false, "raised": false, "major_raised": false},
+	"contract_version": "1.3.0",
+	"changelog": {"edited": false, "top_version": "1.3.0", "new_headings": [], "entries": []},
+	"schemas": [],
+}
+
+both_tocs(v) := {"CheckThat/CheckThat_Vanilla.toc": v, "CheckThat/CheckThat_Camelot.toc": v}
+
+# A release: addon code, a test, bump, changelog section and contract.
+release := object.union(clean, {
+	"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "CheckThat/Model/Run.lua", "docs/agent-integration.md", "tests/test_run.lua"],
+	"toc": both_tocs("1.4.0"),
+	"version": {"base": "1.3.0", "head": "1.4.0", "changed": true, "raised": true, "major_raised": false},
+	"contract_version": "1.4.0",
+	"changelog": {"edited": true, "top_version": "1.4.0", "new_headings": ["1.4.0"], "entries": [
+		{"text": "- New: **A thing.**", "prefix": "New", "sentences": [{"words": 3, "start": "A thing."}]},
+		{"text": "- Fixed: **Other.**", "prefix": "Fixed", "sentences": [{"words": 1, "start": "Other."}]},
+	]},
+})
+
+has(set, prefix) if {
+	some m in set
+	startswith(m, prefix)
+}
+
+test_clean_passes if {
+	count(deny) == 0 with input as clean
+	count(warn) == 0 with input as clean
+}
+
+test_release_passes if {
+	count(deny) == 0 with input as release
+	count(warn) == 0 with input as release
+}
+
+# G0
+test_g0_missing_facts_block if {
+	msgs := deny with input as {}
+	has(msgs, "G0:")
+	count(msgs) == count(fact_types)
+}
+
+test_g0_empty_version_blocks if {
+	msgs := deny with input as object.union(object.remove(clean, ["version"]), {"version": {}})
+	some m in msgs
+	contains(m, "boolean version.raised")
+}
+
+test_g0_wrong_flag_type_blocks if {
+	v := object.union(clean.version, {"major_raised": "yes"})
+	msgs := deny with input as object.union(clean, {"version": v})
+	some m in msgs
+	contains(m, "boolean version.major_raised")
+}
+
+test_g0_wrong_type_blocks if {
+	msgs := deny with input as object.union(clean, {"changed": "tools/ct.py"})
+	some m in msgs
+	contains(m, "array changed")
+}
+
+# G1
+test_g1_active_change_blocks if {
+	msgs := deny with input as object.union(clean, {"active_changes": ["add-thing"]})
+	some m in msgs
+	startswith(m, "G1:")
+	contains(m, "add-thing")
+	contains(m, "/opsx:archive")
+}
+
+# G2
+test_g2_addon_code_without_bump if {
+	msgs := deny with input as object.union(clean, {"changed": ["CheckThat/Model/Run.lua", "tests/test_run.lua"]})
+	some m in msgs
+	startswith(m, "G2:")
+	contains(m, "CheckThat/CheckThat_Vanilla.toc")
+}
+
+test_g2_tools_only_bump if {
+	msgs := deny with input as object.union(release, {"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "docs/agent-integration.md", "tools/ct.py"]})
+	some m in msgs
+	startswith(m, "G2:")
+	contains(m, "tools-only")
+}
+
+test_g2_tocs_differ if {
+	msgs := deny with input as object.union(release, {"toc": {"CheckThat/CheckThat_Vanilla.toc": "1.4.0", "CheckThat/CheckThat_Camelot.toc": "1.3.0"}})
+	some m in msgs
+	startswith(m, "G2:")
+	contains(m, "CheckThat_Camelot.toc says version 1.3.0")
+}
+
+test_g2_library_update_with_bump_passes if {
+	lib := object.union(release, {"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "CheckThat/Libs/AceDB-3.0/AceDB-3.0.lua", "docs/agent-integration.md"]})
+	count(deny) == 0 with input as lib
+}
+
+# G3
+test_g3_bump_without_section if {
+	msgs := deny with input as object.union(release, {"changelog": {"edited": false, "top_version": "1.3.0", "new_headings": [], "entries": []}})
+	some m in msgs
+	startswith(m, "G3:")
+	contains(m, "## 1.4.0")
+}
+
+test_g3_section_without_bump if {
+	msgs := deny with input as object.union(clean, {"changed": ["CHANGELOG.md"], "changelog": {"edited": true, "top_version": "1.4.0", "new_headings": ["1.4.0"], "entries": []}})
+	has(msgs, "G3:")
+}
+
+# G4
+test_g4_missing_prefix if {
+	cl := object.union(release.changelog, {"entries": [{"text": "- A thing.", "prefix": null, "sentences": []}]})
+	msgs := deny with input as object.union(release, {"changelog": cl})
+	has(msgs, "G4:")
+}
+
+test_g4_unknown_prefix if {
+	cl := object.union(release.changelog, {"entries": [{"text": "- Added: x", "prefix": "Added", "sentences": []}]})
+	msgs := deny with input as object.union(release, {"changelog": cl})
+	some m in msgs
+	contains(m, "- Added: x")
+}
+
+test_g4_wrong_order if {
+	cl := object.union(release.changelog, {"entries": [
+		{"text": "- Fixed: x", "prefix": "Fixed", "sentences": []},
+		{"text": "- New: y", "prefix": "New", "sentences": []},
+	]})
+	msgs := deny with input as object.union(release, {"changelog": cl})
+	some m in msgs
+	startswith(m, "G4:")
+	contains(m, "- New: y")
+}
+
+test_g4_long_sentence if {
+	cl := object.union(release.changelog, {"entries": [{"text": "- New: long", "prefix": "New", "sentences": [{"words": 24, "start": "One two three four five six"}]}]})
+	msgs := deny with input as object.union(release, {"changelog": cl})
+	some m in msgs
+	startswith(m, "G4:")
+	contains(m, "One two three four five six")
+	contains(m, "24 words")
+}
+
+test_g4_twenty_words_pass if {
+	cl := object.union(release.changelog, {"entries": [{"text": "- New: ok", "prefix": "New", "sentences": [{"words": 20, "start": "a"}]}]})
+	count(deny) == 0 with input as object.union(release, {"changelog": cl})
+}
+
+# G5
+test_g5_contract_left_behind if {
+	msgs := deny with input as object.union(release, {"contract_version": "1.3.0"})
+	some m in msgs
+	startswith(m, "G5:")
+	contains(m, "1.4.0")
+	contains(m, "checkthat: 1.3.0")
+}
+
+# G6
+test_g6_code_without_test if {
+	msgs := deny with input as object.union(release, {"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "CheckThat/UI/Card.lua", "docs/agent-integration.md"]})
+	some m in msgs
+	startswith(m, "G6:")
+	contains(m, "CheckThat/UI/Card.lua")
+}
+
+test_g6_python_test_counts if {
+	ok := object.union(release, {"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "CheckThat/UI/Card.lua", "docs/agent-integration.md", "tools/test_ct.py"]})
+	count(deny) == 0 with input as ok
+}
+
+test_g6_selftest_plan_counts if {
+	ok := object.union(release, {"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "CheckThat/UI/Card.lua", "docs/agent-integration.md", "plans/selftest.yaml"]})
+	count(deny) == 0 with input as ok
+}
+
+# G7
+test_g7_removed_key if {
+	msgs := deny with input as object.union(clean, {"schemas": [{"file": "schema/run-results.schema.json", "kind": "removed", "pointer": "/properties/runId"}]})
+	some m in msgs
+	startswith(m, "G7:")
+	contains(m, "/properties/runId")
+}
+
+test_g7_major_bump_allows if {
+	major := object.union(release, {"version": {"base": "1.3.0", "head": "2.0.0", "changed": true, "raised": true, "major_raised": true}, "toc": both_tocs("2.0.0"), "contract_version": "2.0.0", "changelog": object.union(release.changelog, {"top_version": "2.0.0", "new_headings": ["2.0.0"]}), "schemas": [{"file": "schema/run-results.schema.json", "kind": "removed", "pointer": "/properties/runId"}]})
+	count(deny) == 0 with input as major
+}
+
+test_g7_added_optional_key_passes if {
+	# an added optional key gives no schema fact (tools/test_gates.py checks that side)
+	count(deny) == 0 with input as object.union(clean, {"changed": ["schema/test-plan.schema.json"]})
+}
+
+# G8
+test_g8_released_entry_edit_warns if {
+	inp := object.union(clean, {"changed": ["CHANGELOG.md"], "changelog": {"edited": true, "top_version": "1.3.0", "new_headings": [], "entries": []}})
+	count(deny) == 0 with input as inp
+	msgs := warn with input as inp
+	has(msgs, "G8:")
+}
+
+# G9
+test_g9_slash_without_docs_warns if {
+	inp := object.union(release, {"changed": array.concat(release.changed, ["CheckThat/Core/Slash.lua"])})
+	count(deny) == 0 with input as inp
+	msgs := warn with input as inp
+	some m in msgs
+	startswith(m, "G9:")
+	contains(m, "docs/commands.md")
+}
+
+test_g9_options_without_settings_warns if {
+	msgs := warn with input as object.union(release, {"changed": array.concat(release.changed, ["CheckThat/Options/Panel.lua"])})
+	some m in msgs
+	contains(m, "docs/settings.md")
+}
+
+test_g9_docs_changed_no_warn if {
+	inp := object.union(release, {"changed": array.concat(release.changed, ["CheckThat/Core/Slash.lua", "docs/commands.md"])})
+	count(warn) == 0 with input as inp
+}

@@ -1,0 +1,276 @@
+"""Tests for tools/gates.py: the gate facts on temporary git repositories, the stamp and the hook."""
+import io, json, os, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import gates  # noqa: E402
+
+TOC = "## Interface: 11508\n## Title: CheckThat\n## Version: %s\n"
+CHANGELOG = "# Changelog\n\n## 1.3.0\n\n- New: **A thing.** It works.\n"
+SCHEMA = {"type": "object", "required": ["steps"], "properties": {"steps": {"type": "array"}, "runId": {"type": "string"}}}
+
+
+class Repo:
+    """A git repository with a base commit shaped like this one, and GATE_BASE set to that commit."""
+
+    def __init__(self, test):
+        self.dir = tempfile.mkdtemp()
+        test.addCleanup(shutil.rmtree, self.dir, True)
+        self.git("init", "-q")
+        self.git("config", "user.email", "t@example.invalid")
+        self.git("config", "user.name", "t")
+        for toc in gates.TOCS:
+            self.write(toc, TOC % "1.3.0")
+        self.write("CHANGELOG.md", CHANGELOG)
+        self.write("docs/agent-integration.md", "doc: 1\ncheckthat: 1.3.0\n")
+        self.write("schema/run-results.schema.json", json.dumps(SCHEMA))
+        self.write("CheckThat/Model/Run.lua", "return 1\n")
+        shutil.copytree(os.path.join(ROOT, "policy"), os.path.join(self.dir, "policy"))
+        self.commit()
+        env = mock.patch.dict(os.environ, {"GATE_BASE": self.git("rev-parse", "HEAD").strip()})
+        env.start()
+        test.addCleanup(env.stop)
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", self.dir] + list(args), check=True, stdout=subprocess.PIPE, text=True).stdout
+
+    def write(self, path, text, stage=True):
+        full = os.path.join(self.dir, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w") as fh:
+            fh.write(text)
+        if stage:
+            self.git("add", path)
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "x")
+
+    def facts(self):
+        return gates.facts(self.dir)
+
+
+class Facts(unittest.TestCase):
+    def test_a_staged_file_counts_and_an_unstaged_edit_does_not(self):
+        r = Repo(self)
+        r.write("CheckThat/Model/Run.lua", "return 2\n")
+        r.write("docs/agent-integration.md", "checkthat: 9.9.9\n", stage=False)
+        f = r.facts()
+        self.assertEqual(f["changed"], ["CheckThat/Model/Run.lua"])
+        self.assertEqual(f["contract_version"], "1.3.0")
+
+    def test_values_after_the_change_come_from_the_index(self):
+        r = Repo(self)
+        r.write(gates.TOCS[0], TOC % "1.4.0")
+        r.write(gates.TOCS[1], TOC % "9.9.9", stage=False)
+        f = r.facts()
+        self.assertEqual(f["toc"], {gates.TOCS[0]: "1.4.0", gates.TOCS[1]: "1.3.0"})
+        self.assertEqual(f["version"], {"base": "1.3.0", "head": "1.4.0", "changed": True, "raised": True, "major_raised": False})
+
+    def test_a_committed_change_counts_against_the_base(self):
+        r = Repo(self)
+        r.write("tools/ct.py", "x\n")
+        r.commit()
+        self.assertEqual(r.facts()["changed"], ["tools/ct.py"])
+
+    def test_the_same_tree_and_base_give_the_same_json(self):
+        r = Repo(self)
+        r.write("CheckThat/Model/Run.lua", "return 2\n")
+        os.makedirs(os.path.join(r.dir, "openspec", "changes", "add-thing"))
+        a, b = json.dumps(r.facts(), sort_keys=True), json.dumps(r.facts(), sort_keys=True)
+        self.assertEqual(a, b)
+        self.assertEqual(json.loads(a)["active_changes"], ["add-thing"])
+
+    def test_the_archive_folder_is_not_an_active_change(self):
+        r = Repo(self)
+        os.makedirs(os.path.join(r.dir, "openspec", "changes", "archive", "old"))
+        self.assertEqual(r.facts()["active_changes"], [])
+
+    def test_the_contract_version_and_major_bump(self):
+        r = Repo(self)
+        for toc in gates.TOCS:
+            r.write(toc, TOC % "2.0.0")
+        f = r.facts()
+        self.assertEqual(f["contract_version"], "1.3.0")
+        self.assertTrue(f["version"]["major_raised"])
+
+    def test_a_bad_base_is_an_error(self):
+        r = Repo(self)
+        with mock.patch.dict(os.environ, {"GATE_BASE": "no-such-ref"}):
+            with self.assertRaises(gates.GateError):
+                r.facts()
+
+
+class Schemas(unittest.TestCase):
+    def changes(self, new):
+        return gates.schema_changes(SCHEMA, new)
+
+    def test_a_removed_key(self):
+        new = {"type": "object", "required": ["steps"], "properties": {"steps": {"type": "array"}}}
+        self.assertEqual(self.changes(new), [("removed", "/properties/runId")])
+
+    def test_a_type_change(self):
+        new = json.loads(json.dumps(SCHEMA))
+        new["properties"]["runId"]["type"] = "integer"
+        self.assertEqual(self.changes(new), [("retyped", "/properties/runId/type")])
+
+    def test_a_new_required_name(self):
+        new = json.loads(json.dumps(SCHEMA))
+        new["required"].append("runId")
+        self.assertEqual(self.changes(new), [("newly_required", "/required/runId")])
+
+    def test_a_new_optional_key_is_no_change(self):
+        new = json.loads(json.dumps(SCHEMA))
+        new["properties"]["extra"] = {"type": "string"}
+        self.assertEqual(self.changes(new), [])
+
+    def test_schema_facts_read_the_base_and_the_index(self):
+        r = Repo(self)
+        r.write("schema/run-results.schema.json", json.dumps({"type": "object", "properties": {"steps": {"type": "array"}}}))
+        self.assertEqual(r.facts()["schemas"], [{"file": "schema/run-results.schema.json", "kind": "removed", "pointer": "/properties/runId"}])
+
+    def test_a_removed_schema_file(self):
+        r = Repo(self)
+        r.git("rm", "-q", "schema/run-results.schema.json")
+        self.assertEqual(r.facts()["schemas"], [{"file": "schema/run-results.schema.json", "kind": "removed", "pointer": ""}])
+
+
+class Changelog(unittest.TestCase):
+    def test_a_version_number_does_not_end_a_sentence(self):
+        self.assertEqual(gates.sentences("Update to 1.3.0. The card shows 1.3.0 now."), ["Update to 1.3.0.", "The card shows 1.3.0 now."])
+        self.assertEqual(gates.sentences("It was 1.3.0. it stays one."), ["It was 1.3.0. it stays one."])
+
+    def test_the_bold_title_is_its_own_sentence(self):
+        self.assertEqual(gates.sentences("**Frame types.** \x60/ct census\x60 records them."), ["Frame types.", "\x60/ct census\x60 records them."])
+
+    def test_a_new_section_lists_its_entries(self):
+        r = Repo(self)
+        long = " ".join(["Word"] + ["word"] * 22) + "."
+        r.write("CHANGELOG.md", CHANGELOG.replace("## 1.3.0", "## 1.4.0\n\n- Fixed: **Bug.** " + long + "\n- Oops entry.\n\n## 1.3.0"))
+        c = r.facts()["changelog"]
+        self.assertEqual((c["top_version"], c["new_headings"], c["edited"]), ("1.4.0", ["1.4.0"], True))
+        self.assertEqual([e["prefix"] for e in c["entries"]], ["Fixed", None])
+        self.assertEqual([s["words"] for s in c["entries"][0]["sentences"]], [1, 23])
+        self.assertEqual(c["entries"][0]["sentences"][1]["start"], "Word word word word word word")
+
+    def test_an_edit_in_a_released_section_lists_no_entries(self):
+        r = Repo(self)
+        r.write("CHANGELOG.md", CHANGELOG.replace("It works.", "It works well."))
+        c = r.facts()["changelog"]
+        self.assertEqual((c["new_headings"], c["entries"], c["edited"]), ([], [], True))
+
+
+class Stamp(unittest.TestCase):
+    def test_a_failed_run_leaves_no_stamp(self):
+        r = Repo(self)
+        with mock.patch("sys.stdout", io.StringIO()):
+            self.assertEqual(gates.stamp(r.dir, 0, 0), 0)
+        self.assertTrue(os.path.exists(os.path.join(r.dir, gates.STAMP)))
+        with mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(gates.stamp(r.dir, 2, 0), 1)
+        self.assertFalse(os.path.exists(os.path.join(r.dir, gates.STAMP)))
+
+    def test_the_stamp_records_the_tree_and_an_edit_changes_it(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        with mock.patch("sys.stdout", io.StringIO()):
+            gates.stamp(r.dir, 0, 0)
+        with open(os.path.join(r.dir, gates.STAMP)) as fh:
+            data = json.load(fh)
+        self.assertEqual(sorted(data), ["check", "head", "test", "time", "tree"])
+        self.assertEqual(data["tree"], r.git("rev-parse", "HEAD^{tree}").strip())
+        self.assertIsNone(gates.stamp_problem(r.dir))
+        r.write("tools/new.py", "x\n", stage=False)
+        self.assertNotEqual(gates.worktree_tree(r.dir), data["tree"])
+        r.commit()
+        self.assertIn("make verify", gates.stamp_problem(r.dir))
+
+
+class Hook(unittest.TestCase):
+    def test_the_command_shapes(self):
+        cases = {
+            "git status": set(),
+            "git commit -m x": {"commit"},
+            "git -C /x commit -m x": {"commit"},
+            "git add -A && git commit -m 'a; git push'": {"commit"},
+            'git commit -m "$(cat <<EOF\nmsg\nEOF\n)"': {"commit"},
+            "make test\ngit push -u origin feat": {"push"},
+            "FOO=1 git push": {"push"},
+            "/usr/bin/git push": {"push"},
+            "git tag": set(),
+            "git tag -l": set(),
+            "git tag --list 'v1*'": set(),
+            "git tag v1.4.0": {"tag"},
+            "git tag -a -m 'msg' v1.4.0": {"tag"},
+            "echo git commit": set(),
+            "git log --grep commit": set(),
+        }
+        for command, want in cases.items():
+            self.assertEqual(gates.git_actions(command), want, command)
+
+    def run_hook(self, command, cwd):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+            rc = gates.hook(io.StringIO(json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd})))
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_other_commands_pass_through(self):
+        r = Repo(self)
+        os.makedirs(os.path.join(r.dir, "openspec", "changes", "add-thing"))
+        for command in ("git status", "git tag -l", "ls"):
+            self.assertEqual(self.run_hook(command, r.dir), (0, "", ""), command)
+
+    def test_a_missing_conftest_blocks_with_the_install_command(self):
+        r = Repo(self)
+        with mock.patch("shutil.which", return_value=None):
+            rc, _, err = self.run_hook("git commit -m x", r.dir)
+        self.assertEqual(rc, 2)
+        self.assertIn("brew install conftest", err)
+
+    def test_broken_facts_block(self):
+        r = Repo(self)
+        with mock.patch.dict(os.environ, {"GATE_BASE": "no-such-ref"}):
+            rc, _, err = self.run_hook("git commit -m x", r.dir)
+        self.assertEqual(rc, 2)
+        self.assertIn("gate facts failed", err)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_an_active_change_blocks_a_commit_until_archived(self):
+        r = Repo(self)
+        change = os.path.join(r.dir, "openspec", "changes", "add-thing")
+        os.makedirs(change)
+        rc, _, err = self.run_hook("git commit -m x", r.dir)
+        self.assertEqual(rc, 2)
+        self.assertIn("G1:", err)
+        self.assertIn("add-thing", err)
+        os.rmdir(change)
+        self.assertEqual(self.run_hook("git commit -m x", r.dir)[0], 0)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_push_and_tag_need_a_current_stamp(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        for command in ("git push", "git tag v1"):
+            rc, _, err = self.run_hook(command, r.dir)
+            self.assertEqual(rc, 2, command)
+            self.assertIn("run make verify", err)
+        with mock.patch("sys.stdout", io.StringIO()):
+            gates.stamp(r.dir, 0, 0)
+        self.assertEqual(self.run_hook("git push", r.dir)[0], 0)
+        self.assertEqual(self.run_hook("git commit -m x", r.dir)[0], 0)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_warning_passes_and_is_shown(self):
+        r = Repo(self)
+        r.write("CHANGELOG.md", CHANGELOG.replace("It works.", "It works well."))
+        rc, out, _ = self.run_hook("git commit -m x", r.dir)
+        self.assertEqual(rc, 0)
+        self.assertIn("G8:", json.loads(out)["systemMessage"])
+
+
+if __name__ == "__main__":
+    unittest.main()

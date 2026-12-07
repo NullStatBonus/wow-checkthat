@@ -1,0 +1,128 @@
+# change-gates Specification
+
+## Purpose
+Checks the process rules in AGENTS.md by machine when a change moves from implementation to commit, push, tag and merge, so a rule holds whether or not the agent read it.
+
+## Requirements
+
+### Requirement: Gate facts describe the change against its base
+The gate SHALL compare the working change with its base: the merge base of `HEAD` and `origin/main` on a developer machine, or the pull request base in CI. At commit, the staged files count as part of the change. Every rule reads only these facts, so the same tree and base always give the same result.
+
+#### Scenario: Staged files count at commit
+- **WHEN** a file under `CheckThat/` is staged but not yet committed
+- **THEN** the facts list that file as changed
+
+#### Scenario: Same input, same result
+- **WHEN** the gate runs twice on the same tree and base
+- **THEN** it gives the same messages and the same exit code
+
+### Requirement: No active OpenSpec change at commit
+The gate SHALL block a commit while a change folder other than `archive/` exists in `openspec/changes/`.
+
+#### Scenario: Active change blocks the commit
+- **WHEN** `openspec/changes/add-thing/` exists and the agent runs `git commit`
+- **THEN** the commit does not run and the message names `add-thing` and the archive step
+
+### Requirement: Version changes only with addon code
+The gate SHALL block a change that alters a file under `CheckThat/` without raising the TOC version, and a change that raises or alters the TOC version without altering a file under `CheckThat/` other than the TOC files. Both TOC files MUST carry the same version.
+
+#### Scenario: Addon code without a bump
+- **WHEN** `CheckThat/Model/Run.lua` changed and both TOC versions equal the base
+- **THEN** the gate blocks and names the TOC files
+
+#### Scenario: Tools-only change with a bump
+- **WHEN** only `tools/ct.py` changed and the TOC version rose
+- **THEN** the gate blocks and says the version stays for a tools-only change
+
+### Requirement: Changelog follows the version
+The gate SHALL block a change that raises the version without a top `## <version>` section in `CHANGELOG.md`, and a change that adds a `## ` version section without raising the version. An edit inside an existing section without a bump SHALL give a warning only.
+
+#### Scenario: Bump without a section
+- **WHEN** the TOC version rose to 1.4.0 and the top CHANGELOG section is `## 1.3.0`
+- **THEN** the gate blocks and names the missing `## 1.4.0` section
+
+#### Scenario: Correction to a released entry
+- **WHEN** only a line inside the `## 1.3.0` section changed and the version did not rise
+- **THEN** the gate warns and does not block
+
+### Requirement: Changelog entries keep the house format
+In the new CHANGELOG section, the gate SHALL block an entry that does not start with `- New:`, `- Changed:`, `- Fixed:` or `- Removed:`, entries out of that order, and a sentence of more than 20 words.
+
+#### Scenario: Long sentence
+- **WHEN** a new entry has a sentence of 24 words
+- **THEN** the gate blocks and quotes the first words of that sentence
+
+### Requirement: Integration contract names the released version
+The gate SHALL block a change that raises the version while the `checkthat:` line in `docs/agent-integration.md` names another version.
+
+#### Scenario: Contract left behind
+- **WHEN** the TOC version is 1.4.0 and `docs/agent-integration.md` says `checkthat: 1.3.0`
+- **THEN** the gate blocks and names both versions
+
+### Requirement: Addon logic changes come with a test change
+The gate SHALL block a change that alters a `.lua` or `.xml` file under `CheckThat/`, outside `CheckThat/Libs/`, unless the same change alters a file under `tests/`, a `tools/test_*.py` file or `plans/selftest.yaml`.
+
+#### Scenario: Code without a test
+- **WHEN** `CheckThat/UI/Card.lua` changed and no test file changed
+- **THEN** the gate blocks and names `CheckThat/UI/Card.lua`
+
+#### Scenario: Library update
+- **WHEN** only files under `CheckThat/Libs/` and the TOC files changed
+- **THEN** this rule does not block
+
+### Requirement: Versioned schemas change only by addition
+The gate SHALL block a change that removes a property, changes a property's type, or adds a name to a `required` list in `schema/*.json`, unless the same change raises the TOC major version.
+
+#### Scenario: Removed key
+- **WHEN** a property is removed from `schema/run-results.schema.json` and the major version is unchanged
+- **THEN** the gate blocks and names the JSON path of the property
+
+#### Scenario: Added optional key
+- **WHEN** a new optional property is added to `schema/test-plan.schema.json`
+- **THEN** this rule does not block
+
+### Requirement: Docs follow commands and settings
+The gate SHALL warn, without blocking, when `CheckThat/Core/Slash.lua` changed and `docs/commands.md` did not, or when `CheckThat/Core/Defaults.lua` or `CheckThat/Options/` changed and `docs/settings.md` did not.
+
+#### Scenario: Slash change without docs
+- **WHEN** `CheckThat/Core/Slash.lua` changed and `docs/commands.md` did not
+- **THEN** the gate prints a warning and still passes
+
+### Requirement: Verification stamp binds results to a tree
+`make verify` SHALL run `make test` and `make check` and SHALL write `build/verify.json` only when both pass. The stamp MUST record the tree that was tested, the commit, the time and both exit codes. A failed run MUST remove any older stamp.
+
+#### Scenario: Failing suite
+- **WHEN** `make test` fails during `make verify`
+- **THEN** no stamp exists afterwards
+
+### Requirement: Push and tag need a current stamp
+The gate SHALL block `git push` and `git tag` unless `build/verify.json` records the tree of `HEAD` and the change rules pass.
+
+#### Scenario: Edit after verification
+- **WHEN** a file changed and was committed after the last `make verify`
+- **THEN** `git push` is blocked and the message says to run `make verify`
+
+### Requirement: Agent sessions run the gate
+In a Claude Code session in this repository, a Bash command that runs `git commit` SHALL be blocked when the change rules give a `deny`. A command that runs `git push` or `git tag` SHALL be blocked when those rules give a `deny` or the stamp is not current. The block message MUST list each failed rule.
+
+#### Scenario: Blocked commit
+- **WHEN** the agent runs `git commit -m "x"` and a rule denies
+- **THEN** the command does not run and the agent receives each denial message
+
+#### Scenario: Gate cannot run
+- **WHEN** conftest is not installed
+- **THEN** the command is blocked and the message gives the install command
+
+### Requirement: CI runs the gate on each pull request
+CI SHALL run the change rules for each pull request against its base, and the job SHALL fail on any `deny`.
+
+#### Scenario: Pull request with a tools-only bump
+- **WHEN** a pull request raises the TOC version and changes only `tools/`
+- **THEN** the `gates` job fails with the version message
+
+### Requirement: Verification roles cannot change files
+The repository SHALL define a verifier role and a reviewer role for Claude Code. Neither role MUST have a tool that edits or writes files. The verifier role runs `make verify` and reports its result and the stamp. The reviewer role reports findings against the change's specs and design.
+
+#### Scenario: Verifier reports a failure
+- **WHEN** the main session delegates to the verifier and a test fails
+- **THEN** the verifier reports the failing test and makes no file change

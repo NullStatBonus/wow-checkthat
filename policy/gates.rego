@@ -1,0 +1,156 @@
+# Change gates: the AGENTS.md process rules, checked against the facts tools/gates.py writes (build/gate-facts.json).
+# deny blocks a commit, push, tag or pull request; warn only reports. Each message starts with its rule ID.
+# Run with: make gates. Tests: conftest verify --policy policy
+package main
+
+import rego.v1
+
+tocs := {"CheckThat/CheckThat_Vanilla.toc", "CheckThat/CheckThat_Camelot.toc"}
+
+addon_changed := [p | some p in input.changed; startswith(p, "CheckThat/")]
+
+addon_beyond_toc := [p | some p in addon_changed; not p in tocs]
+
+logic_changed := [p |
+	some p in addon_changed
+	not startswith(p, "CheckThat/Libs/")
+	regex.match(`\.(lua|xml)$`, p)
+]
+
+has_test_change if {
+	some p in input.changed
+	startswith(p, "tests/")
+}
+
+has_test_change if {
+	some p in input.changed
+	regex.match(`^tools/test_[^/]*\.py$`, p)
+}
+
+has_test_change if "plans/selftest.yaml" in input.changed
+
+changed(path) if path in input.changed
+
+changed_under(dir) if {
+	some p in input.changed
+	startswith(p, dir)
+}
+
+# G0: the facts have the shape the rules read, so a missing key blocks instead of passing every rule
+fact_types := {
+	["active_changes"]: "array", ["changed"]: "array", ["toc"]: "object", ["schemas"]: "array",
+	["version", "base"]: "string", ["version", "head"]: "string", ["version", "changed"]: "boolean",
+	["version", "raised"]: "boolean", ["version", "major_raised"]: "boolean",
+	["changelog", "edited"]: "boolean", ["changelog", "new_headings"]: "array", ["changelog", "entries"]: "array",
+}
+
+deny contains msg if {
+	some path, t in fact_types
+	type_name(object.get(input, path, null)) != t
+	msg := sprintf("G0: the gate facts have no %s %s. Fix tools/gates.py facts.", [t, concat(".", path)])
+}
+
+# G1: no active OpenSpec change at commit
+deny contains msg if {
+	some name in input.active_changes
+	msg := sprintf("G1: OpenSpec change '%s' is still active. Archive it (/opsx:archive) before you commit, push or tag.", [name])
+}
+
+# G2: the version changes with addon code, and only with it
+deny contains msg if {
+	count(addon_changed) > 0
+	not input.version.raised
+	msg := sprintf("G2: files under CheckThat/ changed (%s) but the version in CheckThat/CheckThat_Vanilla.toc and CheckThat/CheckThat_Camelot.toc did not rise from %s.", [concat(", ", addon_changed), input.version.base])
+}
+
+deny contains msg if {
+	input.version.changed
+	count(addon_beyond_toc) == 0
+	msg := sprintf("G2: the TOC version changed (%s to %s) but no addon code under CheckThat/ changed. The version stays for a tools-only change.", [input.version.base, input.version.head])
+}
+
+deny contains msg if {
+	some path, v in input.toc
+	v != input.version.head
+	msg := sprintf("G2: %s says version %v but CheckThat/CheckThat_Vanilla.toc says %v. Both TOC files carry the same version.", [path, v, input.version.head])
+}
+
+# G3: the changelog follows the version
+deny contains msg if {
+	input.version.raised
+	input.changelog.top_version != input.version.head
+	msg := sprintf("G3: the version rose to %s but the top CHANGELOG.md section is ## %v. Add a ## %s section.", [input.version.head, input.changelog.top_version, input.version.head])
+}
+
+deny contains msg if {
+	count(input.changelog.new_headings) > 0
+	not input.version.raised
+	msg := sprintf("G3: CHANGELOG.md gained ## %s but the TOC version did not rise. Add a section only with a version bump.", [concat(", ## ", input.changelog.new_headings)])
+}
+
+# G4: new changelog entries keep the house format
+rank := {"New": 1, "Changed": 2, "Fixed": 3, "Removed": 4}
+
+deny contains msg if {
+	some e in input.changelog.entries
+	not rank[e.prefix]
+	msg := sprintf("G4: CHANGELOG.md entry '%s' does not start with '- New:', '- Changed:', '- Fixed:' or '- Removed:'.", [e.text])
+}
+
+deny contains msg if {
+	some i, e in input.changelog.entries
+	i > 0
+	prev := input.changelog.entries[i - 1]
+	rank[e.prefix] < rank[prev.prefix]
+	msg := sprintf("G4: CHANGELOG.md entry '%s' comes after a %s: entry. Order entries New, Changed, Fixed, Removed.", [e.text, prev.prefix])
+}
+
+deny contains msg if {
+	some e in input.changelog.entries
+	some s in e.sentences
+	s.words > 20
+	msg := sprintf("G4: CHANGELOG.md sentence '%s ...' has %d words. Keep each sentence to 20 words or fewer.", [s.start, s.words])
+}
+
+# G5: the integration contract names the released version
+deny contains msg if {
+	input.version.raised
+	input.contract_version != input.version.head
+	msg := sprintf("G5: the version rose to %s but docs/agent-integration.md says checkthat: %v. Set it to %s.", [input.version.head, input.contract_version, input.version.head])
+}
+
+# G6: addon logic changes come with a test change
+deny contains msg if {
+	count(logic_changed) > 0
+	not has_test_change
+	msg := sprintf("G6: addon code changed (%s) but no test changed (tests/, tools/test_*.py or plans/selftest.yaml).", [concat(", ", logic_changed)])
+}
+
+# G7: versioned schemas change only by addition
+deny contains msg if {
+	some c in input.schemas
+	not input.version.major_raised
+	msg := sprintf("G7: %s: %s %s. Schemas change only by addition unless the major version rises.", [c.file, c.kind, c.pointer])
+}
+
+# G8: an edit to a released changelog section is reported
+warn contains msg if {
+	input.changelog.edited
+	count(input.changelog.new_headings) == 0
+	not input.version.raised
+	msg := "G8: CHANGELOG.md changed without a version bump. Correct a released entry only on purpose."
+}
+
+# G9: docs follow commands and settings
+warn contains msg if {
+	changed("CheckThat/Core/Slash.lua")
+	not changed("docs/commands.md")
+	msg := "G9: CheckThat/Core/Slash.lua changed but docs/commands.md did not."
+}
+
+warn contains msg if {
+	some p in ["CheckThat/Core/Defaults.lua", "CheckThat/Options/"]
+	changed_under(p)
+	not changed("docs/settings.md")
+	msg := sprintf("G9: %s changed but docs/settings.md did not.", [p])
+}

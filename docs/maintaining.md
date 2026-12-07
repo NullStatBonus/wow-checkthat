@@ -9,7 +9,21 @@ For local environment setup, coding rules, and pull request workflow, see [Contr
 - `make test` is the full suite: build, the Lua tests, then the Python tests. The order matters, because two Python tests read `build/export-runs.json` and `build/hits-run.json`, which two Lua tests write. Each step runs its files or test classes in parallel (`tests/run.lua`, `tools/run_py_tests.py`). `JOBS=N` sets the number of processes (default: the number of cores, at most 8; `JOBS=1` runs one at a time).
 - `make test-fast` is for development: the same Lua suite, then the Python tests that do not start luajit or make. Those tests show as skipped. A test counts as slow when it starts luajit or make by name: directly, through a shell command, or through a child process such as `tools/ct.py`. Run `make test` before you push.
 - `luajit tests/run.lua [-j N] [file-pattern [test-name]]` runs a subset. Each file prints its output as one block when it ends. A file that never reports a result fails the run. `CT_JOBS` sets the number of processes like `-j`.
+- `make test` and `make test-fast` end with `make test-rego`, the change-gate rule tests (`conftest verify --policy policy`). Without conftest they print one skip line; CI installs it, so the rule tests always run there.
 - `make mutate` runs each mutant's suite with one test process (`CT_JOBS=1`) because the mutants already run side by side. A suite that runs past `--timeout` is listed as timed out, apart from the killed and surviving mutants.
+
+## Change gates
+
+The process rules in `AGENTS.md` that govern a change as a whole are checked by machine. The rules are in `policy/gates.rego` (Rego, run by [conftest](https://www.conftest.dev/install/)); their tests are in `policy/gates_test.rego`.
+
+- **Install conftest** once: `brew install conftest` on macOS, or a release binary from the conftest site. CI pins the version and checksum in `.github/workflows/ci.yml`.
+- **Facts.** `python3 tools/gates.py facts` prints what the rules read: the changed paths, the TOC versions before and after, the top CHANGELOG section and its new entries, the `checkthat:` version, the active OpenSpec changes and the keys removed, retyped or newly required in `schema/*.json`. The base is `GATE_BASE`, else the merge base of `HEAD` and `origin/main`. Values after the change come from the index, so staged files count and unstaged edits do not.
+- **`make gates`** writes `build/gate-facts.json` and runs the rules on it. It prints each `deny` (blocks) and `warn` (reports), and exits non-zero on a `deny` or when it cannot run.
+- **`make verify`** runs `make test` and `make check`, then writes `build/verify.json` (the tested tree, the commit, the time and both exit codes) only when both pass. A failed run removes any older stamp.
+- **The rules:** G0 the facts have the expected shape; G1 no active OpenSpec change; G2 the TOC version rises with addon code and only with it, the same in both TOC files; G3 a `## <version>` CHANGELOG section with each bump and only with a bump; G4 new entries start with `New:`, `Changed:`, `Fixed:` or `Removed:`, in that order, with at most 20 words a sentence; G5 `checkthat:` in `docs/agent-integration.md` names the new version; G6 a `.lua` or `.xml` change under `CheckThat/` (outside `Libs/`) comes with a change under `tests/`, a `tools/test_*.py` file or `plans/selftest.yaml`; G7 `schema/*.json` changes only by addition unless the major version rises. Warnings only: G8 a CHANGELOG edit without a bump; G9 `Core/Slash.lua` without `docs/commands.md`, or `Core/Defaults.lua` or `Options/` without `docs/settings.md`.
+- **Claude Code hook.** `.claude/settings.json` runs `tools/gates.py hook` before each Bash call. It blocks `git commit` on a `deny`, and `git push` and `git tag <name>` on a `deny` or when `build/verify.json` is not for the tree of `HEAD`. It also blocks when conftest is missing or the facts fail. Commits from a terminal are not checked; the `gates` CI job checks every pull request against its base.
+- **Roles.** `.claude/agents/verifier.md` runs `make verify` and reports; `.claude/agents/reviewer.md` reviews a change against its specs. Neither can edit files.
+- **A false block** is fixed in the rule and its test, never bypassed.
 
 ## Plans in this repository
 

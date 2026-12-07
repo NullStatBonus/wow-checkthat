@@ -1,4 +1,4 @@
-.PHONY: test test-fast test-lua test-py test-py-fast build builtin check install-skill build-plugin build-toolkit mutate
+.PHONY: test test-fast test-lua test-py test-py-fast test-rego gates verify build builtin check install-skill build-plugin build-toolkit mutate
 
 PY := .venv/bin/python
 # JOBS=N sets the number of parallel test processes for make test and make test-fast (default: the number of cores, at most 8; JOBS=1 runs one at a time).
@@ -12,12 +12,14 @@ BIN_DIR ?=
 test: build
 	@$(MAKE) --no-print-directory CT_BUILT=1 test-lua
 	@$(MAKE) --no-print-directory test-py
+	@$(MAKE) --no-print-directory test-rego
 
 # make test-fast: for development. The Lua suite in parallel, then only the Python tests that do not start luajit or make
 # (the others are skipped). Run make test before you push.
 test-fast: build
 	@$(MAKE) --no-print-directory CT_BUILT=1 test-lua
 	@$(MAKE) --no-print-directory test-py-fast
+	@$(MAKE) --no-print-directory test-rego
 
 build:
 	@mkdir -p build
@@ -42,6 +44,21 @@ mutate: build
 # After test-lua: two tests read the files the Lua tests write (see test) and skip when they are missing.
 test-py:
 	@PYTHONDONTWRITEBYTECODE=1 $(PY) tools/run_py_tests.py $(if $(JOBS),-j $(JOBS))
+
+# The change-gate rule tests (policy/gates_test.rego). Skipped with one line when conftest is not installed; CI installs it.
+test-rego:
+	@if command -v conftest >/dev/null 2>&1; then conftest verify --no-color --policy policy; else echo "skip: conftest is not installed, so the policy/ rule tests did not run (see docs/maintaining.md)"; fi
+
+# The change gates (policy/gates.rego) on this branch against its base (GATE_BASE, else the merge base with origin/main).
+gates:
+	@python3 tools/gates.py check
+
+# make test and make check, then build/verify.json for the tree they tested. git push and git tag in Claude Code need it.
+verify:
+	@rm -f build/verify.json; t=0; c=0; \
+	$(MAKE) --no-print-directory test || t=$$?; \
+	$(MAKE) --no-print-directory check || c=$$?; \
+	python3 tools/gates.py stamp --test $$t --check $$c
 
 test-py-fast:
 	@PYTHONDONTWRITEBYTECODE=1 $(PY) tools/run_py_tests.py --fast $(if $(JOBS),-j $(JOBS))
