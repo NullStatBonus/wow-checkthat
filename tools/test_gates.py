@@ -412,9 +412,96 @@ class Hook(unittest.TestCase):
             "cat <<EOF\nEOF\n": set(),
             "echo $((1<<2)); git push": {"push"},
             'git commit -m "$(cat <<\'EOF\'\nit\'s here\nEOF\n)" && git push': {"commit", "push"},
+            "cat <<END-MSG\ngit tag v1\nEND-MSG\ngit push": {"push"},  # a delimiter is any word, not only a name
+            "cat <<END.1 > f\ngit push\nEND.1": set(),
+            "cat <<\\EOF\ngit push\nEOF\ngit tag v1": {"tag"},
+            "echo 'a << b'\ngit push": {"push"},  # << inside quotes starts no heredoc
         }
         for command, want in cases.items():
             self.assertEqual(gates.git_actions(command), want, command)
+
+    def test_double_parentheses_are_arithmetic_only_when_they_close_together(self):
+        cases = {
+            "(( n = 1 << k ))\ngit push": {"push"},
+            "if (( n << 2 > 4 )); then git push; fi": {"push"},
+            "(( n = (1 << k) + 1 )) && git tag v1": {"tag"},
+            "((git push); ls)": {"push"},  # two subshells
+            "echo $((git tag v1; ls) | cat)": {"tag"},
+        }
+        for command, want in cases.items():
+            self.assertEqual(gates.git_actions(command), want, command)
+
+    def test_a_heredoc_or_here_string_that_a_shell_reads_is_read_as_commands(self):
+        cases = {
+            "bash <<'EOF'\ngit push\nEOF": {"push"},
+            "sh <<EOF\ngit add -A\ngit commit -m x\nEOF": {"commit"},
+            "cat <<EOF | sh\ngit tag v1\nEOF": {"tag"},
+            "sudo bash -s <<-EOF\n\tgit push\n\tEOF": {"push"},
+            'bash <<< "git push"': {"push"},
+            "sh <<<'git tag v1'": {"tag"},
+            "cat <<EOF > notes.txt\ngit push\nEOF": set(),  # data
+            "bash build.sh\ncat <<EOF\ngit push\nEOF": set(),  # the shell is on another line
+            "cat <<A | sh\ngit push\nA\ncat <<B\ngit tag v1\nB": {"push"},
+            'grep x <<< "git push"': set(),
+        }
+        for command, want in cases.items():
+            self.assertEqual(gates.git_actions(command), want, command)
+        # the body runs in the folder of its line, and its cd ends with it
+        steps = [(k, f.replace(os.path.abspath("/"), "/").replace(os.sep, "/")) for k, _, f in
+                 gates.git_steps("cd /x && bash <<EOF\ncd y && git push\nEOF\ngit tag v1", "/s", isdir=lambda d: True)]
+        self.assertEqual(steps, [("push", "/x/y"), ("tag", "/x")])
+
+    def test_a_substitution_in_double_quotes_is_read_and_single_quotes_run_nothing(self):
+        kinds = lambda command: [k for k, _, _ in gates.git_steps(command, "/s")]
+        self.assertEqual(kinds('echo "$(git push)"'), ["push"])
+        self.assertEqual(kinds('echo "now \x60git tag v1\x60 done"'), ["tag"])
+        self.assertEqual(kinds('git commit -m "$(git push)"'), ["push", "commit"])
+        self.assertEqual(kinds('git commit -m "push fix for $(date +%F) and $((1 + 2))"'), ["commit"])
+        self.assertEqual(kinds("echo 'a \x60git push\x60 b $(git tag v1)'"), [])
+        self.assertEqual(kinds('echo "it\'s $(git push)"'), ["push"])
+        self.assertEqual(kinds('git commit -m "first line\n\nIt names git push and git tag v1.\n"'), ["commit"])
+        self.assertEqual(kinds("git commit -m 'first line\n\ngit push; git tag v1' -m \"more\ngit push\""), ["commit"])
+
+    def test_a_guess_needs_git_as_a_command_word_in_a_command_the_parser_did_not_read(self):
+        guess = lambda command: [k for k, _, _ in gates.git_steps(command, "/s")]
+        for command in ("git stash push -m wip", "git log --oneline | grep commit", "ls .git/hooks | grep push", "git fetch origin tag v1.3.0",
+                        "git config push.default current", "git diff -- .pre-commit-config.yaml", "make test  # then git push",
+                        "git log --grep push", "cat .git/config | grep tag", "ls tools/git-push.sh", "cat docs/git.md | grep push",
+                        'grep -rn "git push" docs', "echo 'git tag v1' > notes.txt", "echo legit push", "grep -n x .git/config tag", "ls my.git push", "wc -l docs/git.md commit",
+                        "echo 'line one\ngit push' > notes.txt", 'printf "%s" "a\ngit tag v1\n"', "gh pr create --title 'git push fix'", "echo github release create"):
+            self.assertEqual(guess(command), [], command)
+        for command in ("timeout 60 git push", "git status; timeout 60 git push", 'eval "git push"', "eval 'git tag v1'", "su -c 'git commit -m x' dev",
+                        "timeout 9 /usr/bin/git push", "watch -n 5 git push", "timeout 9 gh release create v1", "X=$Y timeout 9 git tag v1",
+                        "find . -name x -exec git commit -m x ;"):
+            self.assertEqual(guess(command), ["guess"], command)
+        self.assertEqual(guess("git commit -m x && timeout 9 git push"), ["commit", "guess"])
+        # git behind a command the parser does not know, with no gated word: it may stage anything
+        for command in ("timeout 9 git add -A", "timeout 9 git commit-graph write", "timeout 9 git log origin/push", "eval 'git mv a b'"):
+            self.assertEqual(gates.git_steps(command, "/s"), [("add", None, os.path.abspath("/s"))], command)
+        self.assertEqual(gates.git_steps("cd /x && timeout 9 git push", "/s", isdir=lambda d: True)[0][2], os.path.abspath("/x"))  # where it runs
+
+    def test_staging_the_hook_cannot_replay_is_an_add_without_arguments(self):
+        cases = {
+            "git stage -A": [("add", ["-A"])],
+            "git mv a b && git commit -m x": [("add", None), ("commit", [])],
+            "git rm -q a; git commit -m x": [("add", None), ("commit", [])],
+            "git apply --cached p.diff": [("add", None)],
+            "git update-index --add a": [("add", None)],
+            "git stash pop": [("add", None)],
+            "git stash push -m wip": [],
+            "git ls-files -m | xargs git add": [("add", None)],
+            "git ls-files -m | xargs -n 1 git commit -m x": [("add", None), ("commit", [])],
+            "git add --pathspec-from-file=list.txt": [("add", None)],
+            "git commit --pathspec-from-file=list.txt -m x": [("add", None), ("commit", [])],
+            "git commit --pathspec-from-file list.txt -m x": [("add", None), ("commit", [])],
+            "git add -p": [("add", None)],
+            "git add --interactive": [("add", None)],
+            "git commit -p -m x": [("add", None), ("commit", [])],
+            "git commit -i -m x a.txt": [("commit", ["a.txt"])],
+        }
+        for command, want in cases.items():
+            got = [(k, d["paths"] if k == "commit" else d) for k, d, _ in gates.git_steps(command, "/s")]
+            self.assertEqual(got, want, command)
 
     def test_continuations_comments_here_strings_and_arithmetic_are_read(self):
         cases = {
@@ -438,7 +525,9 @@ class Hook(unittest.TestCase):
                          [("commit", {"all": False, "paths": [], "include": False}, os.path.abspath("/r"))])
 
     def test_each_step_runs_in_the_folder_the_line_moved_to(self):
-        steps = lambda command: [(k, d.replace(os.path.abspath("/"), "/").replace(os.sep, "/")) for k, _, d in gates.git_steps(command, "/s/main")]
+        def steps(command, there=True):
+            return [(k, d.replace(os.path.abspath("/"), "/").replace(os.sep, "/")) for k, _, d in gates.git_steps(command, "/s/main", isdir=lambda d: there)]
+
         self.assertEqual(steps("cd /x && git commit -m a; git push"), [("commit", "/x"), ("push", "/x")])
         self.assertEqual(steps("cd ../other; git tag v1"), [("tag", "/s/other")])
         self.assertEqual(steps("git -C ../w push && git push"), [("push", "/s/w"), ("push", "/s/main")])
@@ -450,7 +539,22 @@ class Hook(unittest.TestCase):
         self.assertEqual(steps("git -C /x add a && gh release create v1"), [("add", "/x"), ("tag", "/s/main")])
         # a cd that may not take effect, or that ran inside ( ) or backticks, does not carry over
         self.assertEqual(steps("(cd /x && ls); git push"), [("push", "/s/main")])
-        self.assertEqual(steps("cd /x || exit 1; git push"), [("push", "/s/main")])
+        # before || exit or || return the line goes on only when the cd worked; a cd before ; counts when its folder exists
+        for command in ("cd /x || exit 1; git push", "cd /x || return\ngit push", "cd /x || { exit 1; }; git push"):
+            self.assertEqual(steps(command, False), [("push", "/x")], command)
+        self.assertEqual(steps("cd /x || true; git push", False), [("push", "/s/main")])
+        self.assertEqual(steps("cd /x || true; git push"), [("push", "/x")])
+        self.assertEqual(steps("cd /x; git push", False), [("push", "/s/main")])
+        self.assertEqual(steps("cd /x\ngit push", False), [("push", "/s/main")])
+        self.assertEqual(steps("cd /x && git push", False), [("push", "/x")])  # the line makes /x, or stops at the cd
+        self.assertEqual(steps("cd /x | cat; git push; cd /y & git tag v1"), [("push", "/s/main"), ("tag", "/s/main")])
+        # pushd moves like cd, and popd goes back
+        self.assertEqual(steps("pushd /x && git push && popd && git tag v1"), [("push", "/x"), ("tag", "/s/main")])
+        self.assertEqual(steps("pushd /x; pushd y; git push; popd; git tag v1; popd; git push"), [("push", "/x/y"), ("tag", "/x"), ("push", "/s/main")])
+        self.assertEqual(steps("cd /x; pushd /y; git push; popd; git push; popd; git tag v1"), [("push", "/y"), ("push", "/x"), ("tag", "/s/main")])
+        self.assertEqual(steps("cd /x; pushd; git push"), [("push", "/s/main")])  # pushd alone swaps: not followed
+        self.assertEqual(steps("cd /x; pushd +1; git push"), [("push", "/s/main")])
+        self.assertEqual(steps("pushd /x; git push", False), [("push", "/s/main")])
         self.assertEqual(steps("cd /x | cat; git push"), [("push", "/s/main")])
         self.assertEqual(steps("cd /x & git push"), [("push", "/s/main")])
         self.assertEqual(steps("cd /x && (cd y; git push); git tag v1"), [("push", "/x/y"), ("tag", "/x")])
@@ -494,7 +598,7 @@ class Hook(unittest.TestCase):
         gone = os.path.join(tempfile.gettempdir(), "no-such-folder-for-gates")
         commands = ["timeout 60 git push", 'eval "git push"', 'echo "$(git push)"', "/opt/homebrew/bin/gh release create v1",
                     "(cd %s && ls); git commit -m x; git push" % shlex.quote(plain), "cd %s; git push" % shlex.quote(gone),
-                    "cd %s && git push" % shlex.quote(gone), "git -C %s push" % shlex.quote(gone), 'sh -c "cd /; $CMD"; eval "git tag v1"',
+                    "bash <<'EOF'\ngit push\nEOF", "cat <<END-1 | sh\ngit push\nEND-1", "git status; timeout 9 git push", 'sh -c "cd /; $CMD"; eval "git tag v1"',
                     "git tag -l && eval 'git push'", "echo \\\ngit push", "git commit -m x \\\n  && timeout 9 git push"]
         for command in commands:
             rc, _, err = self.run_hook(command, r.dir)  # no stamp
@@ -646,16 +750,66 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.run_hook("cd %s && git commit -m x; cd %s && git commit -m y" % (shlex.quote(r.dir), shlex.quote(other)), r.dir)[0], 2)
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
-    def test_a_folder_that_does_not_exist_is_judged_in_the_session_repository(self):
+    def test_a_cd_that_fails_leaves_the_step_in_the_session_repository_unless_the_line_stops_there(self):
         r = Repo(self)
-        gone = os.path.join(tempfile.gettempdir(), "no-such-folder-for-gates")
+        gone = shlex.quote(os.path.join(tempfile.gettempdir(), "no-such-folder-for-gates"))
         r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)  # blocks commits in r
-        for command in ("cd %s && git commit -m x" % shlex.quote(gone), "git -C %s commit -m x" % shlex.quote(gone), "cd %s; git commit -m x" % shlex.quote(gone)):
+        for command in ("cd %s; git commit -m x" % gone, "cd %s\ngit commit -m x" % gone, "cd %s || true; git commit -m x" % gone,
+                        "pushd %s; git commit -m x" % gone):
             rc, _, err = self.run_hook(command, r.dir)
             self.assertEqual(rc, 2, command)
             self.assertIn("G1:", err, command)
-        shutil.rmtree(os.path.join(r.dir, "openspec"))
-        self.assertEqual(self.run_hook("cd %s && git commit -m x" % shlex.quote(gone), r.dir)[0], 0)
+        # the line stops at the failed cd, or git fails in the missing folder: nothing runs in r
+        for command in ("cd %s && git commit -m x" % gone, "cd %s || exit 1; git commit -m x" % gone, "git -C %s commit -m x" % gone,
+                        "cd %s && git push" % gone, "git -C %s push" % gone):
+            self.assertEqual(self.run_hook(command, r.dir), (0, "", ""), command)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_folder_the_line_makes_is_judged_by_the_repository_around_it(self):
+        r = Repo(self)
+        r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)  # blocks commits in r
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside, True)
+        new = shlex.quote(os.path.join(outside, "new", "repo"))
+        line = "mkdir -p %s && cd %s && git init -q && git add . && git commit -m init"
+        self.assertEqual(self.run_hook(line % (new, new), r.dir), (0, "", ""))  # no repository around it: nothing to gate
+        inside = shlex.quote(os.path.join(r.dir, "docs", "new"))
+        rc, _, err = self.run_hook("mkdir -p %s && cd %s && git add . && git commit -m x" % (inside, inside), r.dir)
+        self.assertEqual(rc, 2)
+        self.assertIn("G1:", err)  # judged in r, and the add that cannot run there yet is no error
+        self.assertNotIn("could not run", err)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_read_only_lines_pass_while_a_change_is_active(self):
+        r = Repo(self)
+        r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)  # a guess would block with G1
+        for command in ("git stash push -m wip", "git log --oneline | grep commit", "ls .git/hooks | grep push", "git fetch origin tag v1.3.0",
+                        "git config push.default current", "git diff -- .pre-commit-config.yaml", "make test  # then git push",
+                        "git log --grep push", "echo 'a \x60git push\x60 b'", "cat <<EOF > notes.txt\ngit push\nEOF", "(( n = 1 << k )); echo $n",
+                        "git add -A", "git mv a b", "git ls-files -m | xargs git add"):
+            self.assertEqual(self.run_hook(command, r.dir), (0, "", ""), command)
+        for command in ("timeout 9 git push", "git status; timeout 9 git push", 'echo "$(git push)"', 'git commit -m "a\n\ngit push"'):
+            self.assertEqual(self.run_hook(command, r.dir)[0], 2, command)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_staging_the_hook_cannot_replay_is_judged_as_the_working_copy(self):
+        r = Repo(self)
+        r.write("CheckThat/New.lua", "return 1\n", stage=False)  # code without a test: a commit of it is denied
+        r.write("README.md", "x\n", stage=False)
+        blocked = ('git add "$f" && git commit -m x', "git add $(cat list) && git commit -m x", "git add {README,OTHER}.md && git commit -m x",
+                   "git add ~/x && git commit -m x", "git add no-such-file && git commit -m x", "git stage -A && git commit -m x",
+                   "git ls-files -o | xargs git add && git commit -m x", "git mv README.md R.md; git commit -m x",
+                   "git commit --pathspec-from-file=list -m x", 'git commit -m x "$f"', "git commit -m x -- no-such-file",
+                   "timeout 9 git add README.md && git commit -m x",
+                   "git add -p && git commit -m x")
+        for command in blocked:
+            rc, _, err = self.run_hook(command, r.dir)
+            self.assertEqual(rc, 2, command)
+            self.assertIn("G6:", err, command)
+            self.assertNotIn("could not run", err, command)
+        for command in ("git add README.md && git commit -m x", "git commit -m x README.md", "git add 'READ*' && git commit -m x"):
+            self.assertEqual(self.run_hook(command, r.dir), (0, "", ""), command)  # an add the hook can replay stays exact
+        self.assertEqual(r.git("diff", "--cached", "--name-only"), "")  # the real index is untouched
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_push_in_another_repository_needs_that_repositorys_stamp(self):
