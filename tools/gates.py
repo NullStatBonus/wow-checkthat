@@ -188,6 +188,8 @@ def active_changes(root):
 def facts(root):
     base = base_of(root)
     changed = sorted(set(git(root, "diff", "--cached", "--no-renames", "--name-only", base).splitlines()))
+    added_or_modified = sorted({line.split("\t", 1)[1] for line in git(root, "diff", "--cached", "--no-renames", "--name-status", base).splitlines()
+                                if line[:1] in ("A", "M") and "\t" in line})
     tocs = {t: toc_version(show(root, "", t)) for t in TOCS}
     before, after = toc_version(show(root, base, TOCS[0])), tocs[TOCS[0]]
     vb, va = vtuple(before), vtuple(after)
@@ -195,6 +197,7 @@ def facts(root):
     return {
         "base": base,
         "changed": changed,
+        "added_or_modified": added_or_modified,
         "active_changes": active_changes(root),
         "toc": tocs,
         "version": {"base": before, "head": after, "changed": any(v != before for v in tocs.values()),

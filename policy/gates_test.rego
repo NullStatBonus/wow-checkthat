@@ -6,6 +6,7 @@ import rego.v1
 clean := {
 	"active_changes": [],
 	"changed": ["tools/ct.py"],
+	"added_or_modified": ["tools/ct.py"],
 	"toc": {"CheckThat/CheckThat_Vanilla.toc": "1.3.0", "CheckThat/CheckThat_Camelot.toc": "1.3.0"},
 	"version": {"base": "1.3.0", "head": "1.3.0", "changed": false, "raised": false, "major_raised": false},
 	"contract_version": "1.3.0",
@@ -18,6 +19,7 @@ both_tocs(v) := {"CheckThat/CheckThat_Vanilla.toc": v, "CheckThat/CheckThat_Came
 # A release: addon code, a test, bump, changelog section and contract.
 release := object.union(clean, {
 	"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "CheckThat/Model/Run.lua", "docs/agent-integration.md", "tests/test_run.lua"],
+	"added_or_modified": ["CheckThat/Model/Run.lua", "tests/test_run.lua"],
 	"toc": both_tocs("1.4.0"),
 	"version": {"base": "1.3.0", "head": "1.4.0", "changed": true, "raised": true, "major_raised": false},
 	"contract_version": "1.4.0",
@@ -231,20 +233,45 @@ test_g5_contract_left_behind if {
 
 # G6
 test_g6_code_without_test if {
-	msgs := deny with input as object.union(release, {"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "CheckThat/UI/Card.lua", "docs/agent-integration.md"]})
+	msgs := deny with input as object.union(release, {"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "CheckThat/UI/Card.lua", "docs/agent-integration.md"], "added_or_modified": ["CheckThat/UI/Card.lua"]})
 	some m in msgs
 	startswith(m, "G6:")
 	contains(m, "CheckThat/UI/Card.lua")
 }
 
 test_g6_python_test_counts if {
-	ok := object.union(release, {"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "CheckThat/UI/Card.lua", "docs/agent-integration.md", "tools/test_ct.py"]})
+	ok := object.union(release, {"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "CheckThat/UI/Card.lua", "docs/agent-integration.md", "tools/test_ct.py"], "added_or_modified": ["CheckThat/UI/Card.lua", "tools/test_ct.py"]})
 	count(deny) == 0 with input as ok
 }
 
 test_g6_selftest_plan_counts if {
-	ok := object.union(release, {"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "CheckThat/UI/Card.lua", "docs/agent-integration.md", "plans/selftest.yaml"]})
+	ok := object.union(release, {"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "CheckThat/UI/Card.lua", "docs/agent-integration.md", "plans/selftest.yaml"], "added_or_modified": ["CheckThat/UI/Card.lua", "plans/selftest.yaml"]})
 	count(deny) == 0 with input as ok
+}
+
+card_changed := ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "CheckThat/UI/Card.lua", "docs/agent-integration.md"]
+
+test_g6_deleted_test_does_not_count if {
+	msgs := deny with input as object.union(release, {"changed": array.concat(card_changed, ["tests/test_old.lua"]), "added_or_modified": ["CheckThat/UI/Card.lua"]})
+	some m in msgs
+	startswith(m, "G6:")
+}
+
+test_g6_fixture_only_does_not_count if {
+	msgs := deny with input as object.union(release, {"changed": array.concat(card_changed, ["tests/fixtures/run.json"]), "added_or_modified": ["CheckThat/UI/Card.lua", "tests/fixtures/run.json"]})
+	some m in msgs
+	startswith(m, "G6:")
+}
+
+test_g6_modified_test_counts if {
+	ok := object.union(release, {"changed": array.concat(card_changed, ["tests/test_card.lua"]), "added_or_modified": ["CheckThat/UI/Card.lua", "tests/test_card.lua"]})
+	count(deny) == 0 with input as ok
+}
+
+test_g6_helpers_and_replay_hooks_count if {
+	every p in ["tests/level9_helpers.lua", "tests/replay/checkthat-0.17.lua"] {
+		count(deny) == 0 with input as object.union(release, {"changed": array.concat(card_changed, [p]), "added_or_modified": ["CheckThat/UI/Card.lua", p]})
+	}
 }
 
 # G7

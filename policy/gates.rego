@@ -17,17 +17,20 @@ logic_changed := [p |
 	regex.match(`\.(lua|xml)$`, p)
 ]
 
-has_test_change if {
-	some p in input.changed
-	startswith(p, "tests/")
-}
+# Only an added or modified test file counts: a deletion or a fixture does not.
+counted_file_patterns := [
+	`^tests/test_[^/]*\.lua$`,
+	`^tests/[^/]*helpers[^/]*\.lua$`,
+	`^tests/replay/[^/]*\.lua$`,
+	`^tools/test_[^/]*\.py$`,
+	`^plans/selftest\.yaml$`,
+]
 
 has_test_change if {
-	some p in input.changed
-	regex.match(`^tools/test_[^/]*\.py$`, p)
+	some p in input.added_or_modified
+	some pattern in counted_file_patterns
+	regex.match(pattern, p)
 }
-
-has_test_change if "plans/selftest.yaml" in input.changed
 
 changed(path) if path in input.changed
 
@@ -38,7 +41,7 @@ changed_under(dir) if {
 
 # G0: the facts have the shape the rules read, so a missing key blocks instead of passing every rule
 fact_types := {
-	["active_changes"]: "array", ["changed"]: "array", ["toc"]: "object", ["schemas"]: "array",
+	["active_changes"]: "array", ["changed"]: "array", ["added_or_modified"]: "array", ["toc"]: "object", ["schemas"]: "array",
 	["version", "base"]: "string", ["version", "head"]: "string", ["version", "changed"]: "boolean",
 	["version", "raised"]: "boolean", ["version", "major_raised"]: "boolean",
 	["changelog", "edited"]: "boolean", ["changelog", "new_headings"]: "array", ["changelog", "entries"]: "array",
@@ -137,7 +140,7 @@ deny contains msg if {
 deny contains msg if {
 	count(logic_changed) > 0
 	not has_test_change
-	msg := sprintf("G6: addon code changed (%s) but no test changed (tests/, tools/test_*.py or plans/selftest.yaml).", [concat(", ", logic_changed)])
+	msg := sprintf("G6: addon code changed (%s) but no test was added or modified (tests/test_*.lua, tests/*helpers*.lua, tests/replay/*.lua, tools/test_*.py or plans/selftest.yaml).", [concat(", ", logic_changed)])
 }
 
 # G7: versioned schemas change only by addition

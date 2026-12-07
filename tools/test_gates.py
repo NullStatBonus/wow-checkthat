@@ -70,6 +70,19 @@ class Facts(unittest.TestCase):
         self.assertEqual(f["toc"], {gates.TOCS[0]: "1.4.0", gates.TOCS[1]: "1.3.0"})
         self.assertEqual(f["version"], {"base": "1.3.0", "head": "1.4.0", "changed": True, "raised": True, "major_raised": False})
 
+    def test_added_or_modified_leaves_out_a_deletion(self):
+        r = Repo(self)
+        r.write("tests/test_old.lua", "x\n")
+        r.write("tests/fixtures/f.json", "{}\n")
+        r.commit()
+        os.environ["GATE_BASE"] = r.git("rev-parse", "HEAD").strip()
+        r.write("tests/test_old.lua", "y\n")
+        r.write("tests/test_new.lua", "x\n")
+        r.git("rm", "-q", "tests/fixtures/f.json")
+        f = r.facts()
+        self.assertEqual(f["added_or_modified"], ["tests/test_new.lua", "tests/test_old.lua"])
+        self.assertEqual(f["changed"], ["tests/fixtures/f.json", "tests/test_new.lua", "tests/test_old.lua"])
+
     def test_a_committed_change_counts_against_the_base(self):
         r = Repo(self)
         r.write("tools/ct.py", "x\n")
