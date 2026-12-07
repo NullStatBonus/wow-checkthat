@@ -521,7 +521,7 @@ def split_words(seg):
 
 
 def without_redirects(words):
-    """The words (see split_words) without redirections: `> f`, `2>f` and a bare `2>` left by a split at `&`. A quoted word
+    """The words (see split_words) without redirections: `> f`, `2>f`, `&>f`, `&>> f` and a bare `2>` left by a split at `&`. A quoted word
     that begins with < or > is an argument."""
     out, skip = [], False
     for w, quoted in words:
@@ -529,9 +529,9 @@ def without_redirects(words):
             skip = False
         elif quoted:
             out.append(w)
-        elif re.fullmatch(r"\d*[<>]+", w):
+        elif re.fullmatch(r"(?:\d*|&)[<>]+", w):
             skip = True
-        elif not re.match(r"\d*[<>]", w):
+        elif not re.match(r"(?:\d*|&)[<>]", w):
             out.append(w)
     return out
 
@@ -594,7 +594,7 @@ RUNS_STRING = re.compile(r"\beval\b|(?:^|\s)-c\s")
 # git as a command word (not .git/ or part of a path or a name), then commit, push or tag as a word of their own
 GIT_WORD = re.compile(r"""(?:^|[\s"'\x60(=])(?:[\w./~-]*/)?git\s(.*)""", re.S)
 GATED_WORD = re.compile(r"(?<![\w./-])(?:commit|push|tag)(?![\w.-])")
-GH_WORD = re.compile(r"""(?:^|[\s"'\x60(=/])gh\s.*\brelease\s+create\b""", re.S)
+GH_WORD = re.compile(r"""(?:^|[\s"'\x60(=/])gh\s.*\brelease\b.*\bcreate\b""", re.S)
 
 
 def names_git(seg):
@@ -611,7 +611,18 @@ def names_git(seg):
 
 
 # git subcommands that stage by other means than git add: the hook cannot replay them, so the working copy stands for them
-STAGERS = {"mv", "rm", "apply", "update-index"}
+STAGERS = {"mv", "rm", "apply", "update-index", "read-tree", "restore", "reset", "merge", "cherry-pick", "revert"}
+
+
+def stages(sub, flags, args, rest):
+    """True when a git subcommand may change the index by itself: one of STAGERS, git stash pop or apply, and git checkout
+    with paths (`checkout REF -- PATH`, `checkout REF PATH`); a checkout that only changes branch keeps the index."""
+    if sub == "stash":
+        return args[:1] in (["pop"], ["apply"])
+    if sub == "checkout":
+        return not {"-b", "-B", "--orphan"} & set(flags) and ("--" in rest or len(args) > 1)
+    return sub in STAGERS
+
 # options of git add or git commit that take what to stage from a file or from answers at the prompt
 ASKS = {"add": {"--pathspec-from-file", "-p", "--patch", "-i", "--interactive", "-e", "--edit"},
         "stage": {"--pathspec-from-file", "-p", "--patch", "-i", "--interactive", "-e", "--edit"},
@@ -675,7 +686,7 @@ def git_steps(command, cwd=None, isdir=os.path.isdir):
         if words[0] == "popd":
             cwd = dirs.pop() if dirs else base
             continue
-        if name == "gh" and words[1:3] == ["release", "create"]:  # creates a tag
+        if name == "gh" and "release" in words and "create" in words[words.index("release"):]:  # creates a tag, wherever its options are
             steps.append(("tag", None, cwd))
             continue
         if name != "git":
@@ -695,7 +706,7 @@ def git_steps(command, cwd=None, isdir=os.path.isdir):
         hidden = bool(ASKS.get(sub, set()) & set(flags)) or any(os.path.basename(w) == "xargs" for w in plain[:len(plain) - len(words)])
         if sub in ("add", "stage"):
             steps.append(("add", None if hidden else rest, here))
-        elif sub in STAGERS or (sub == "stash" and args[:1] in (["pop"], ["apply"])):
+        elif stages(sub, flags, args, rest):
             steps.append(("add", None, here))
         elif sub == "commit":
             if hidden:
@@ -789,6 +800,7 @@ def gate_repo(root, steps):
                 anyof = before
         elif actions & {"push", "tag"}:
             wants = [git(root, "rev-parse", "HEAD^{tree}").strip()]
+            os.environ["GIT_INDEX_FILE"] = fresh_index(root, tmp, wants[0])["GIT_INDEX_FILE"]  # a push sends HEAD, not what is staged
         rc, deny, warn = check(root)
     finally:
         if saved is None:

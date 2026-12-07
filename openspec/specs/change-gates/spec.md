@@ -116,11 +116,15 @@ The gate SHALL warn, without blocking, when `CheckThat/Core/Slash.lua` changed a
 - **THEN** no stamp exists afterwards
 
 ### Requirement: Push and tag need a current stamp
-The gate SHALL block `git push` and `git tag` unless `build/verify.json` records the tree of `HEAD` and the change rules pass.
+The gate SHALL block `git push` and `git tag` unless `build/verify.json` records the tree of `HEAD` and the change rules pass for `HEAD`. Files that are staged but not committed are not sent, so they MUST NOT count for a push or tag that runs without a commit.
 
 #### Scenario: Edit after verification
 - **WHEN** a file changed and was committed after the last `make verify`
 - **THEN** `git push` is blocked and the message says to run `make verify`
+
+#### Scenario: Staged files at push
+- **WHEN** the stamp is for `HEAD`, a file that a rule would deny is staged but not committed, and the agent runs `git push`
+- **THEN** the push is not blocked
 
 ### Requirement: Agent sessions run the gate
 In a Claude Code session in this repository, a Bash command that runs `git commit` SHALL be blocked when the change rules give a `deny`. A command that runs `git push` or `git tag` SHALL be blocked when those rules give a `deny` or the stamp is not current. The block message MUST list each failed rule. When the hook cannot follow what a command line does, it SHALL judge the working copy as `git add -A` would stage it, on a temporary index, in the repository the step most likely runs in (the session repository when unsure). It MUST NOT pass such a line unjudged, fail on it, or change the real index. A command line that only reads (`git log --grep push`, `git stash push`, `git fetch origin tag v1.3.0`) SHALL pass without a judgment.
@@ -130,7 +134,7 @@ In a Claude Code session in this repository, a Bash command that runs `git commi
 - **THEN** the command does not run and the agent receives each denial message
 
 #### Scenario: Staging the hook cannot replay
-- **WHEN** the agent runs `git add "$f" && git commit -m x`, `git mv a b && git commit -m x` or `git ls-files -m | xargs git add && git commit -m x`
+- **WHEN** the agent runs `git add "$f" && git commit -m x`, `git mv a b && git commit -m x`, `git checkout other -- a && git commit -m x`, `git merge --squash other && git commit -m x` or `git ls-files -m | xargs git add && git commit -m x`
 - **THEN** the hook judges the commit as if `git add -A` ran first, and does not report that it could not run
 
 #### Scenario: Git behind a command the hook does not know

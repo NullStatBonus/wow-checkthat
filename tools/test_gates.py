@@ -386,6 +386,9 @@ class Hook(unittest.TestCase):
             "echo \x60git push\x60": {"push"},
             "gh release create v1.4.0 --notes x": {"tag"},
             "gh release list": set(),
+            "gh release --repo o/r create v1.4.0": {"tag"},
+            "gh -R o/r release create v1.4.0": {"tag"},
+            "gh issue create --label release": set(),
             "gh pr create": set(),
             "bash script.sh": set(),
             "bash -c 'git status'": set(),
@@ -398,7 +401,8 @@ class Hook(unittest.TestCase):
             self.assertEqual(gates.git_actions(command), want, command)
 
     def test_a_redirection_is_not_a_commit_path(self):
-        for command in ("git commit -m x 2>&1", "git commit -m x > out.txt 2>&1 | tail -3", "git commit -m x 2>/dev/null"):
+        for command in ("git commit -m x 2>&1", "git commit -m x > out.txt 2>&1 | tail -3", "git commit -m x 2>/dev/null",
+                        "git commit -m x &>/dev/null", "git commit -m x &>> log.txt", "git commit -m x &> log.txt", "git commit -m x >&2"):
             self.assertEqual(gates.git_steps(command, "/r"), [("commit", {"all": False, "paths": [], "include": False}, os.path.abspath("/r"))], command)
 
     def test_heredoc_bodies_are_skipped(self):
@@ -489,7 +493,7 @@ class Hook(unittest.TestCase):
                         "echo 'line one\ngit push' > notes.txt", 'printf "%s" "a\ngit tag v1\n"', "gh pr create --title 'git push fix'", "echo github release create"):
             self.assertEqual(guess(command), [], command)
         for command in ("timeout 60 git push", "git status; timeout 60 git push", 'eval "git push"', "eval 'git tag v1'", "su -c 'git commit -m x' dev",
-                        "timeout 9 /usr/bin/git push", "watch -n 5 git push", "timeout 9 gh release create v1", "X=$Y timeout 9 git tag v1",
+                        "timeout 9 /usr/bin/git push", "watch -n 5 git push", "timeout 9 gh release create v1", "timeout 9 gh release -R o/r create v1", "X=$Y timeout 9 git tag v1",
                         "find . -name x -exec git commit -m x ;"):
             self.assertEqual(guess(command), ["guess"], command)
         self.assertEqual(guess("git commit -m x && timeout 9 git push"), ["commit", "guess"])
@@ -516,6 +520,18 @@ class Hook(unittest.TestCase):
             "git add --interactive": [("add", None)],
             "git commit -p -m x": [("add", None), ("commit", [])],
             "git commit -i -m x a.txt": [("commit", ["a.txt"])],
+            "git checkout other -- a.txt && git commit -m x": [("add", None), ("commit", [])],
+            "git checkout other a.txt": [("add", None)],
+            "git checkout -b fix && git commit -m x": [("commit", [])],  # a change of branch keeps the index
+            "git checkout -b fix origin/main": [],
+            "git checkout main": [],
+            "git switch -c fix": [],
+            "git restore --source=other --staged a.txt": [("add", None)],
+            "git reset -q HEAD~1": [("add", None)],
+            "git merge --squash other && git commit -m x": [("add", None), ("commit", [])],
+            "git cherry-pick -n abc123": [("add", None)],
+            "git revert -n abc123": [("add", None)],
+            "git read-tree other": [("add", None)],
         }
         for command, want in cases.items():
             got = [(k, d["paths"] if k == "commit" else d) for k, d, _ in gates.git_steps(command, "/s")]
@@ -810,6 +826,23 @@ class Hook(unittest.TestCase):
             self.assertEqual(self.run_hook(command, r.dir)[0], 2, command)
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_push_or_tag_alone_is_judged_on_head_not_on_what_is_staged(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
+        r.write("CheckThat/New.lua", "return 1\n")  # staged code without a test: a commit of it is denied
+        for command in ("git push", "git tag v9", "gh release create v9"):
+            self.assertEqual(self.run_hook(command, r.dir), (0, "", ""), command)
+        self.assertEqual(self.run_hook("git commit -m x", r.dir)[0], 2)
+        self.assertEqual(r.git("diff", "--cached", "--name-only"), "CheckThat/New.lua\n")
+        r.git("commit", "-q", "-m", "code without a test")  # in HEAD now: the push sends it
+        self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
+        rc, _, err = self.run_hook("git push", r.dir)
+        self.assertEqual(rc, 2)
+        self.assertIn("G6:", err)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_staging_the_hook_cannot_replay_is_judged_as_the_working_copy(self):
         r = Repo(self)
         r.write("CheckThat/New.lua", "return 1\n", stage=False)  # code without a test: a commit of it is denied
@@ -818,14 +851,16 @@ class Hook(unittest.TestCase):
                    "git add ~/x && git commit -m x", "git add no-such-file && git commit -m x", "git stage -A && git commit -m x",
                    "git ls-files -o | xargs git add && git commit -m x", "git mv README.md R.md; git commit -m x",
                    "git commit --pathspec-from-file=list -m x", 'git commit -m x "$f"', "git commit -m x -- no-such-file",
-                   "timeout 9 git add README.md && git commit -m x",
+                   "timeout 9 git add README.md && git commit -m x", "git checkout other -- CheckThat/New.lua && git commit -m x",
+                   "git merge --squash other && git commit -m x", "git cherry-pick -n other && git commit -m x",
                    "git add -p && git commit -m x")
         for command in blocked:
             rc, _, err = self.run_hook(command, r.dir)
             self.assertEqual(rc, 2, command)
             self.assertIn("G6:", err, command)
             self.assertNotIn("could not run", err, command)
-        for command in ("git add README.md && git commit -m x", "git commit -m x README.md", "git add 'READ*' && git commit -m x"):
+        for command in ("git add README.md && git commit -m x", "git commit -m x README.md", "git add 'READ*' && git commit -m x",
+                        "git add README.md && git commit -m x &>/dev/null", "git checkout -b fix && git add README.md && git commit -m x"):
             self.assertEqual(self.run_hook(command, r.dir), (0, "", ""), command)  # an add the hook can replay stays exact
         self.assertEqual(r.git("diff", "--cached", "--name-only"), "")  # the real index is untouched
 
