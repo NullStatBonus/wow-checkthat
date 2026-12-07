@@ -17,13 +17,19 @@ Thanks for helping. CheckThat tests World of Warcraft Classic Era and Forever ad
    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
    make test     # build plan strings, Lua tests, Python tests (in parallel; make test-fast skips the slow Python tests)
    make check    # TOC, embeds and version checks; CI and the release workflow run the same
+   make verify   # make test and make check, then a stamp of the tested tree (build/verify.json)
+   make gates    # the change rules (policy/gates.rego) on your branch against main
    ```
+
+   `make gates` and the rule tests need [conftest](https://www.conftest.dev/install/) (`brew install conftest` on macOS). Without it, `make test` skips the rule tests with one line.
 
 3. In game, `/reload` after a change, and `/console scriptErrors 1` so errors show as popups.
 
 ## How changes are made
 
 Behavior is specified in `openspec/specs/`. A change to behavior goes through an OpenSpec change under `openspec/changes/` (proposal, design, spec deltas, tasks), is implemented against its tasks, and is archived when done. Archiving applies the deltas to the main specs and bumps the version. Bug fixes that restore specified behavior can skip the proposal; add a test that fails without the fix.
+
+The change rules (version bump, changelog, tests, additive schemas, no active OpenSpec change) are checked by `make gates` and by the `gates` CI job on each pull request. See [Change gates](docs/maintaining.md#change-gates).
 
 ## Code
 
