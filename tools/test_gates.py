@@ -320,7 +320,6 @@ class Stamp(unittest.TestCase):
         r.commit()
         self.assertIn("make verify", gates.stamp_problem(r.dir))
 
-
     def test_an_edit_of_the_same_size_right_after_the_index_is_written_is_in_the_tree(self):
         # A copied index can make a same-second, same-size edit look unchanged (#448): the tree must not depend on file times.
         r = Repo(self)
@@ -331,6 +330,7 @@ class Stamp(unittest.TestCase):
             for add in ("-A", "-u"):
                 tree = gates.worktree_tree(r.dir, add)
                 self.assertEqual(r.git("rev-parse", "%s:CheckThat/Model/Run.lua" % tree).strip(), want, "%s, round %d" % (add, i))
+
 
 class Hook(unittest.TestCase):
     def test_the_command_shapes(self):
@@ -503,7 +503,6 @@ class Hook(unittest.TestCase):
             self.assertEqual(rc, 2, command)
             self.assertIn("G1:", err, command)
 
-    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_message_or_quoted_text_that_names_push_or_tag_is_no_guess(self):
         r = Repo(self)  # no stamp: a guessed push would block

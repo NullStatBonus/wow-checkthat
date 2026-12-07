@@ -72,10 +72,14 @@ The gate SHALL block a change that raises the version while the `checkthat:` lin
 - **THEN** the gate blocks and names both versions
 
 ### Requirement: Addon logic changes come with a test change
-The gate SHALL block a change that alters a `.lua` or `.xml` file under `CheckThat/`, outside `CheckThat/Libs/`, unless the same change alters a file under `tests/`, a `tools/test_*.py` file or `plans/selftest.yaml`.
+The gate SHALL block a change that alters a `.lua` or `.xml` file under `CheckThat/`, outside `CheckThat/Libs/`, unless the same change adds or modifies a test: `tests/test_*.lua`, `tests/*helpers*.lua`, `tests/replay/*.lua`, `tools/test_*.py` or `plans/selftest.yaml`. A deleted test and any other file under `tests/` (a fixture) do not count.
 
 #### Scenario: Code without a test
 - **WHEN** `CheckThat/UI/Card.lua` changed and no test file changed
+- **THEN** the gate blocks and names `CheckThat/UI/Card.lua`
+
+#### Scenario: Code with a fixture only
+- **WHEN** `CheckThat/UI/Card.lua` changed and the only change under `tests/` is `tests/fixtures/card.json` or a deleted `tests/test_card.lua`
 - **THEN** the gate blocks and names `CheckThat/UI/Card.lua`
 
 #### Scenario: Library update
