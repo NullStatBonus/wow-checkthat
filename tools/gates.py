@@ -13,7 +13,7 @@ only (Python 3.9).
 The base is $GATE_BASE, else git merge-base HEAD origin/main. Values after the change come from the index, so staged files count
 and unstaged edits do not.
 """
-import argparse, json, os, re, shlex, shutil, subprocess, sys, tempfile, time
+import argparse, json, os, re, shutil, subprocess, sys, tempfile, time
 
 TOCS = ("CheckThat/CheckThat_Vanilla.toc", "CheckThat/CheckThat_Camelot.toc")
 FACTS = os.path.join("build", "gate-facts.json")
@@ -317,6 +317,19 @@ def skip_heredocs(command, i, pending):
     return i
 
 
+def arithmetic_end(command, i):
+    """The index after the `))` that closes the `$((` at i, or 0 when it does not close."""
+    depth = 2
+    for j in range(i + 3, len(command)):
+        if command[j] == "(":
+            depth += 1
+        elif command[j] == ")":
+            depth -= 1
+            if depth == 0:
+                return j + 1
+    return 0
+
+
 def segments(command):
     """Simple commands in a shell line: split on ; & | ( ) backticks and newlines outside quotes, with heredoc bodies left out."""
     out, cur, quote, i, pending = [], [], None, 0, []
@@ -330,12 +343,22 @@ def segments(command):
                 quote = None
         elif c in "'\"":
             quote = c; cur.append(c)
+        elif c == "\\" and command[i + 1:i + 2] == "\n":
+            i += 1  # a line continuation: the backslash and the newline are not there
         elif c == "\\" and i + 1 < len(command):
             cur.append(c); cur.append(command[i + 1]); i += 1
+        elif c == "#" and (not cur or cur[-1] in " \t"):  # a comment runs to the end of the line
+            end = command.find("\n", i)
+            i = (len(command) if end < 0 else end) - 1
         elif c in ";&|()\x60\n":
             out.append("".join(cur)); cur = []
             if c == "\n" and pending:
                 i = skip_heredocs(command, i, pending); pending = []
+        elif command.startswith("$((", i) and arithmetic_end(command, i):
+            end = arithmetic_end(command, i)  # $(( 1<<x )) is arithmetic, not a heredoc
+            cur.append(command[i:end]); i = end - 1
+        elif command.startswith("<<<", i):  # a here-string has no body
+            cur.append("<<<"); i += 2
         elif command.startswith("<<", i) and (m := HEREDOC.match(command, i)):
             pending.append((bool(m.group(1)), m.group(2) or m.group(3) or m.group(4))); cur.append(m.group(0)); i = m.end() - 1
         else:
@@ -391,12 +414,47 @@ WRAPPERS = {"sudo": "ugphCrtTUD", "env": "uCS", "time": "", "nice": "n", "nohup"
 SHELLS = {"bash", "sh", "zsh", "dash"}
 
 
+def split_words(seg):
+    """[(word, quoted)] for a simple command, read the way a POSIX shell reads quotes and backslashes. quoted is true when the
+    word's first character came from a quote or a backslash (so `"<a> b"` is an argument and `<f` is a redirection). An open
+    quote runs to the end."""
+    out, cur, quote, lead, started, i = [], [], None, False, False, 0
+    while i < len(seg):
+        c = seg[i]
+        if quote:
+            if c == quote:
+                quote = None
+            elif c == "\\" and quote == '"' and i + 1 < len(seg) and seg[i + 1] in '"\\':
+                i += 1; cur.append(seg[i])
+            else:
+                cur.append(c)
+        elif c.isspace():
+            if started:
+                out.append(("".join(cur), lead)); cur, started = [], False
+        else:
+            if not started:
+                started, lead = True, c in "'\"\\"
+            if c in "'\"":
+                quote = c
+            elif c == "\\" and i + 1 < len(seg):
+                i += 1; cur.append(seg[i])
+            else:
+                cur.append(c)
+        i += 1
+    if started:
+        out.append(("".join(cur), lead))
+    return out
+
+
 def without_redirects(words):
-    """words without redirections: `> f`, `2>f` and a bare `2>` left by a split at `&`."""
+    """The words (see split_words) without redirections: `> f`, `2>f` and a bare `2>` left by a split at `&`. A quoted word
+    that begins with < or > is an argument."""
     out, skip = [], False
-    for w in words:
+    for w, quoted in words:
         if skip:
             skip = False
+        elif quoted:
+            out.append(w)
         elif re.fullmatch(r"\d*[<>]+", w):
             skip = True
         elif not re.match(r"\d*[<>]", w):
@@ -440,11 +498,7 @@ def git_steps(command, cwd=None):
     steps = []
     for seg in segments(command):
         here = cwd
-        try:
-            words = shlex.split(seg)
-        except ValueError:
-            words = seg.split()
-        words = command_words(without_redirects(words))
+        words = command_words(without_redirects(split_words(seg)))
         if not words:
             continue
         if os.path.basename(words[0]) in SHELLS:  # bash -c 'git push': read the string as a shell line

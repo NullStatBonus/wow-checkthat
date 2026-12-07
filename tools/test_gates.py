@@ -368,6 +368,27 @@ class Hook(unittest.TestCase):
         for command, want in cases.items():
             self.assertEqual(gates.git_actions(command), want, command)
 
+    def test_continuations_comments_here_strings_and_arithmetic_are_read(self):
+        cases = {
+            "git add -A && \\\ngit commit -m x && \\\ngit push": {"commit", "push"},
+            'git commit \\\n  -m "message"': {"commit"},
+            "echo done # it's fine\ngit commit -m x\ngit push": {"commit", "push"},
+            "git status # git push": set(),
+            "echo a#b; git push": {"push"},
+            'grep x <<< "$var"\ngit commit -m x': {"commit"},
+            "echo $((1<<x))\ngit push": {"push"},
+            "echo $(( (1<<x) + 1 ))\ngit push": {"push"},
+            'git tag -a -m "<release> notes" v1.2.3': {"tag"},
+            "git commit -m '>x' && git push": {"commit", "push"},
+        }
+        for command, want in cases.items():
+            self.assertEqual(gates.git_actions(command), want, command)
+        # a quoted argument that begins with < or > stays an argument; an unquoted redirection does not
+        self.assertEqual(gates.git_steps('git commit -m x ">a b" >out', "/r"),
+                         [("commit", {"all": False, "paths": [">a b"]}, os.path.abspath("/r"))])
+        self.assertEqual(gates.git_steps('git commit -m x >"out file"', "/r"),
+                         [("commit", {"all": False, "paths": []}, os.path.abspath("/r"))])
+
     def test_each_step_runs_in_the_folder_the_line_moved_to(self):
         steps = lambda command: [(k, d.replace(os.path.abspath("/"), "/").replace(os.sep, "/")) for k, _, d in gates.git_steps(command, "/s/main")]
         self.assertEqual(steps("cd /x && git commit -m a; git push"), [("commit", "/x"), ("push", "/x")])
