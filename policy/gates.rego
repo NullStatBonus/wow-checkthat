@@ -62,6 +62,12 @@ deny contains msg if {
 	msg := "G0: the gate facts have no string or null last_tag. Fix tools/gates.py facts."
 }
 
+# tag_version is the TOC version at last_tag, or null when there is no tag or the tag has no version line
+deny contains msg if {
+	not type_name(object.get(input, "tag_version", 0)) in {"string", "null"}
+	msg := "G0: the gate facts have no string or null tag_version. Fix tools/gates.py facts."
+}
+
 # G0, the elements: a missing key or a wrong type inside an array makes a built-in error, which leaves a rule undefined, so it
 # passes. Each element the rules read is an object with the keys they read, or a string.
 items(path) := v if {
@@ -132,27 +138,83 @@ deny contains msg if {
 
 # G2: the version changes with addon code, and only with it. A bump may wait: code lands first (a warning), and a later
 # commit raises the version with no other addon change while addon_since_tag holds the code since the last release tag.
-warn contains msg if {
-	count(addon_changed) > 0
+# The files to warn about: every file under CheckThat/ (a TOC file too, as for a new Interface line) when the version did not
+# change, and the files beyond the TOC files when it changed without rising (a revert of an unreleased bump).
+unbumped := addon_changed if not input.version.changed
+
+unbumped := addon_beyond_toc if {
+	input.version.changed
 	not input.version.raised
-	msg := sprintf("G2: files under CheckThat/ changed (%s) but the version in CheckThat/CheckThat_Vanilla.toc and CheckThat/CheckThat_Camelot.toc did not rise from %s. Raise it in this change or in the release commit.", [concat(", ", addon_changed), input.version.base])
+}
+
+warn contains msg if {
+	count(unbumped) > 0
+	msg := sprintf("G2: files under CheckThat/ changed (%s) but the version in CheckThat/CheckThat_Vanilla.toc and CheckThat/CheckThat_Camelot.toc did not rise from %s. Raise it in this change or in the release commit.", [concat(", ", unbumped), input.version.base])
 }
 
 deny contains msg if {
-	input.version.changed
+	input.version.raised
 	count(addon_beyond_toc) == 0
 	count(input.addon_since_tag) == 0
 	msg := sprintf("G2: the TOC version changed (%s to %s) but no addon code under CheckThat/ changed in this change or since the last release tag (%v). The version stays for a tools-only change.", [input.version.base, input.version.head, input.last_tag])
 }
 
-# The bump-only exception is for a release: the version rises. A version that is lowered or altered (1.3.0 to 1.2.0 or to
-# 1.3.0-beta) with no addon change of its own is blocked, whatever landed since the tag.
-deny contains msg if {
+# A released version never goes back: CurseForge and Wago need rising versions. A version that does not rise passes only when
+# it goes down to a version from the one at the last release tag up to below the base (semver order), which is how unreleased
+# bumps are reverted: with v1.3.0 tagged and untagged bumps to 1.3.1 and 1.4.0, 1.4.0 may go back to 1.3.1 or 1.3.0.
+tag_version := object.get(input, "tag_version", null)
+
+not_rising if {
 	input.version.changed
-	count(addon_beyond_toc) == 0
-	count(input.addon_since_tag) > 0
 	not input.version.raised
-	msg := sprintf("G2: the TOC version changed (%s to %s) without rising, and no addon code under CheckThat/ changed in this change. A release commit raises the version; any other change leaves it alone.", [input.version.base, input.version.head])
+	input.version.head != input.version.base
+}
+
+revert_ok if {
+	semver.is_valid(tag_version)
+	semver.is_valid(input.version.head)
+	semver.is_valid(input.version.base)
+	semver.compare(tag_version, input.version.head) <= 0
+	semver.compare(input.version.head, input.version.base) < 0
+}
+
+deny contains msg if {
+	not_rising
+	not revert_ok
+	msg := sprintf("G2: the TOC version changed (%s to %s) without rising. A version may go down only to undo an unreleased bump: to a version below %s and not below the last released version (%s). To undo a released version, publish a new, higher one.", [input.version.base, input.version.head, input.version.base, released_text])
+}
+
+released_text := tag_version if is_string(tag_version)
+
+released_text := sprintf("the last release tag (%s) has no version line in CheckThat/CheckThat_Vanilla.toc", [input.last_tag]) if {
+	not is_string(tag_version)
+	is_string(input.last_tag)
+}
+
+released_text := "there is no release tag" if {
+	not is_string(tag_version)
+	not is_string(input.last_tag)
+}
+
+# A reverted bump takes its changelog section and contract version with it.
+above_head(v) if not semver.is_valid(v)
+
+above_head(v) if {
+	semver.is_valid(v)
+	semver.is_valid(input.version.head)
+	semver.compare(v, input.version.head) > 0
+}
+
+deny contains msg if {
+	not_rising
+	above_head(input.changelog.top_version)
+	msg := sprintf("G2: the TOC version goes back to %s but the top CHANGELOG.md section is ## %v. Remove the sections above %s.", [input.version.head, input.changelog.top_version, input.version.head])
+}
+
+deny contains msg if {
+	not_rising
+	above_head(input.contract_version)
+	msg := sprintf("G2: the TOC version goes back to %s but docs/agent-integration.md says checkthat: %v. Set it to %s.", [input.version.head, input.contract_version, input.version.head])
 }
 
 deny contains msg if {

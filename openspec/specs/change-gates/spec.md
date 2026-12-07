@@ -24,19 +24,39 @@ The gate SHALL block a commit while a change folder other than `archive/` exists
 - **THEN** the commit does not run and the message names `add-thing` and the archive step
 
 ### Requirement: Version changes only with addon code
-The gate SHALL warn, and not block, when a change alters a file under `CheckThat/` without raising the TOC version, so addon code can land while its version bump is held. The gate SHALL block a change that raises or alters the TOC version without altering a file under `CheckThat/` other than the TOC files, unless the change raises the version and addon code under `CheckThat/` (other than the TOC files) differs between the newest release tag reachable from the base (`v` and a digit, as in `v1.3.0`) and the change: that bump-only release commit is allowed. A change that lowers or alters the version without raising it gets no such exception. Both TOC files MUST carry the same version, and the changelog and contract rules still apply to a bump-only release.
+The gate SHALL warn, and not block, when a change alters a file under `CheckThat/`, a TOC file included, and the TOC version did not change, so addon code can land while its version bump is held; the warning lists those files. It SHALL also warn when files under `CheckThat/` other than the TOC files changed and the version changed without rising, and that warning lists the files beyond the TOC files. The gate SHALL block a change that raises the TOC version without altering a file under `CheckThat/` other than the TOC files, unless addon code under `CheckThat/` (other than the TOC files) differs between the newest release tag reachable from the base (`v` and a digit, as in `v1.3.0`) and the change: that bump-only release commit is allowed. The gate SHALL block a change that changes the TOC version without raising it, with or without addon code, unless the new version is at or above the version of `CheckThat/CheckThat_Vanilla.toc` at that release tag and below the base version in semver order (a revert of unreleased bumps); a version that does not parse, no release tag, or a tag without a version line blocks, and the message names which. Such a revert SHALL also be blocked while the top `CHANGELOG.md` section or the `checkthat:` version in `docs/agent-integration.md` is above the new version, and the message names the file. No message SHALL report a version as changed from a version to the same version. Both TOC files MUST carry the same version, and the changelog and contract rules still apply to a bump-only release.
 
 #### Scenario: Addon code without a bump
 - **WHEN** `CheckThat/Model/Run.lua` changed and both TOC versions equal the base
 - **THEN** the gate warns and names the TOC files, and the commit is not blocked by this rule
+
+#### Scenario: TOC change without a version change
+- **WHEN** only the `## Interface` line of both TOC files changed and the version is the same
+- **THEN** the gate warns and lists both TOC files
 
 #### Scenario: Tools-only change with a bump
 - **WHEN** only `tools/ct.py` changed, the TOC version rose and no addon code changed since the last release tag
 - **THEN** the gate blocks and says the version stays for a tools-only change
 
 #### Scenario: Lowered version after held code
-- **WHEN** addon code landed after the last release tag and a later change sets both TOC versions from 1.3.0 to 1.2.0 or to 1.3.0-beta, with no other addon change
-- **THEN** the gate blocks and says the version changed without rising
+- **WHEN** addon code landed after the last release tag (version 1.3.0) and a later change sets both TOC versions from 1.3.0 to 1.2.0 or to 1.3.0-beta, with or without other addon changes
+- **THEN** the gate blocks, says the version changed without rising and names the last released version
+
+#### Scenario: Revert of an unreleased bump
+- **WHEN** the last release tag holds version 1.3.0, the unreleased bumps were 1.3.1 and 1.4.0, and a change sets both TOC versions from 1.4.0 back to 1.3.1 or to 1.3.0
+- **THEN** this rule does not block the change, with or without addon code in it
+
+#### Scenario: Revert that keeps the changelog section
+- **WHEN** a change sets the version from 1.4.0 back to 1.3.0 and the top CHANGELOG section is still `## 1.4.0`, or `checkthat:` still says 1.4.0
+- **THEN** the gate blocks and names `CHANGELOG.md` or `docs/agent-integration.md`
+
+#### Scenario: Release tag without a version line
+- **WHEN** the last release tag has no version line in `CheckThat/CheckThat_Vanilla.toc` and a change lowers the TOC version
+- **THEN** the gate blocks and names that tag, and does not say there is no release tag
+
+#### Scenario: Lowered version without a release tag
+- **WHEN** the repository has no release tag and a change lowers the TOC version
+- **THEN** the gate blocks and says there is no release tag
 
 #### Scenario: Bump-only release after held code
 - **WHEN** addon code landed after the last release tag and a later change raises both TOC versions, adds the changelog section and sets the contract version, with no other addon change
@@ -156,6 +176,33 @@ In a Claude Code session in this repository, a Bash command that runs `git commi
 #### Scenario: Gate cannot run
 - **WHEN** conftest is not installed
 - **THEN** the command is blocked and the message gives the install command
+
+### Requirement: A push or tag after a command that may move HEAD asks
+Before a push, tag or guessed push (`git push`, `git tag`, `gh release create`, `timeout 60 git push`) in the same repository and earlier in the same line, every git step MUST be known not to move HEAD: `status`, `log`, `show`, `diff`, `add`, `stage`, `commit`, `push`, `fetch`, `stash`, `config`, `remote`, `rev-parse`, `ls-files`, `ls-tree`, `grep`, `blame`, `describe`, `shortlog`, `branch`, `tag`, `notes`, `worktree`, `help`, `version`, `restore`, `mv`, `rm`, `apply`, or any git command with `--abort`, `--quit`, `--dry-run`, `--help` or `-h`. Any other git subcommand, `gh pr merge`, `gh pr checkout`, `gh repo sync` and git behind a command the hook does not read count as a move; a command that names neither git nor gh does not. When a move comes first and the rules and the stamp pass for the tree from before it, the hook SHALL NOT allow the call. It SHALL print one `PreToolUse` JSON object with `permissionDecision` `ask` and a reason that names the command and the push or tag, and exit 0, when `permission_mode` is `default`, `acceptEdits`, `plan` or `auto` and the input has no `agent_id`. In any other case it SHALL block with exit 2 and the same reason on stderr. A deny from a rule or a stamp SHALL stay a block. A hand-off to another worktree's gate SHALL pass on its blocks, warnings and asks, each once, and SHALL block on any other output. The hand-off SHALL work from the session's copy and from a copy the session handed to; a copy that judges one repository for another copy hands nothing on. The hook's checks and hand-offs SHALL share one deadline, and the hook SHALL block when it runs out.
+
+#### Scenario: Ask after a pull
+- **WHEN** the line is `git pull && git push`, `git switch main && git push`, `gh repo sync && git push` or `git pull && timeout 60 git push`, the stamp is for `HEAD` and the mode is `default` with no `agent_id`
+- **THEN** the hook exits 0 and prints the ask object whose reason names the command and the push
+
+#### Scenario: Block where no person answers
+- **WHEN** the same line comes in mode `bypassPermissions` or `dontAsk`, with no mode, or from a subagent
+- **THEN** the hook exits 2 and prints the reason on stderr
+
+#### Scenario: A deny stays a deny
+- **WHEN** the stamp is stale or a rule denies, and the line is `git pull && git push`
+- **THEN** the hook exits 2 with the deny and does not ask
+
+#### Scenario: A command that does not move HEAD
+- **WHEN** the line is `git fetch && git push`, `git add -A && git commit -m x && git push`, `git rebase --abort && git push` or `make test && git push`
+- **THEN** the result is the same as for `git push` alone
+
+#### Scenario: Another copy's output
+- **WHEN** another repository's copy exits 0 with a deny, `decision: block`, `continue: false`, an ask without a reason, or text that is not JSON
+- **THEN** the hook blocks and says it did not understand that copy's output
+
+#### Scenario: Out of time
+- **WHEN** another copy runs past the hook's deadline
+- **THEN** the hook blocks with exit 2
 
 ### Requirement: CI runs the gate on each pull request
 CI SHALL run the change rules for each pull request against its base, and the job SHALL fail on any `deny`.

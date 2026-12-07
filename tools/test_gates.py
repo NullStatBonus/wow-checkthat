@@ -1,5 +1,5 @@
 """Tests for tools/gates.py: the gate facts on temporary git repositories, the stamp and the hook."""
-import io, json, shlex, os, shutil, subprocess, sys, tempfile, unittest
+import io, json, shlex, os, shutil, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -125,6 +125,31 @@ class Facts(unittest.TestCase):
         r.git("tag", "vendor-drop")  # v, but no digit after it
         f = r.facts()
         self.assertEqual((f["last_tag"], f["addon_since_tag"]), (None, []))
+
+    def test_tag_version_is_the_toc_version_at_the_last_release_tag(self):
+        r = Repo(self)
+        self.assertIsNone(r.facts()["tag_version"])  # no tag
+        r.git("tag", "v1.3.0")
+        r.write(gates.TOCS[0], TOC % "1.4.0")
+        r.write(gates.TOCS[1], TOC % "1.4.0")
+        f = r.facts()
+        self.assertEqual((f["last_tag"], f["tag_version"], f["version"]["head"]), ("v1.3.0", "1.3.0", "1.4.0"))
+        self.assertIs(f["version"]["raised"], True)
+
+    def test_tag_version_is_null_when_the_tag_has_no_version_line(self):
+        r = Repo(self)
+        r.write(gates.TOCS[0], "## Interface: 11508\n## Title: CheckThat\n")
+        r.commit()
+        r.git("tag", "v1.3.1")
+        os.environ["GATE_BASE"] = r.git("rev-parse", "HEAD").strip()  # the tag is reachable from the base
+        f = r.facts()
+        self.assertEqual((f["last_tag"], f["tag_version"]), ("v1.3.1", None))
+        r.git("rm", "-q", "-f", gates.TOCS[0])
+        r.commit()
+        r.git("tag", "v1.3.2")  # the TOC file is not in the tag at all
+        os.environ["GATE_BASE"] = r.git("rev-parse", "HEAD").strip()
+        f = r.facts()
+        self.assertEqual((f["last_tag"], f["tag_version"]), ("v1.3.2", None))
 
     def test_a_newer_tag_that_only_starts_with_v_is_not_the_last_release(self):
         r = Repo(self)
@@ -485,7 +510,7 @@ class Hook(unittest.TestCase):
             self.assertEqual(gates.git_actions(command), {"tag"}, command)
 
     def test_a_guess_needs_git_as_a_command_word_in_a_command_the_parser_did_not_read(self):
-        guess = lambda command: [k for k, _, _ in gates.git_steps(command, "/s")]
+        guess = lambda command: [k for k, _, _ in gates.git_steps(command, "/s") if k != "moves"]
         for command in ("git stash push -m wip", "git log --oneline | grep commit", "ls .git/hooks | grep push", "git fetch origin tag v1.3.0",
                         "git config push.default current", "git diff -- .pre-commit-config.yaml", "make test  # then git push",
                         "git log --grep push", "cat .git/config | grep tag", "ls tools/git-push.sh", "cat docs/git.md | grep push",
@@ -499,7 +524,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(guess("git commit -m x && timeout 9 git push"), ["commit", "guess"])
         # git behind a command the parser does not know, with no gated word: it may stage anything
         for command in ("timeout 9 git add -A", "timeout 9 git commit-graph write", "timeout 9 git log origin/push", "eval 'git mv a b'"):
-            self.assertEqual(gates.git_steps(command, "/s"), [("add", None, os.path.abspath("/s"))], command)
+            self.assertEqual([s for s in gates.git_steps(command, "/s") if s[0] != "moves"], [("add", None, os.path.abspath("/s"))], command)
         self.assertEqual(gates.git_steps("cd /x && timeout 9 git push", "/s", isdir=lambda d: True)[0][2], os.path.abspath("/x"))  # where it runs
 
     def test_staging_the_hook_cannot_replay_is_an_add_without_arguments(self):
@@ -534,7 +559,7 @@ class Hook(unittest.TestCase):
             "git read-tree other": [("add", None)],
         }
         for command, want in cases.items():
-            got = [(k, d["paths"] if k == "commit" else d) for k, d, _ in gates.git_steps(command, "/s")]
+            got = [(k, d["paths"] if k == "commit" else d) for k, d, _ in gates.git_steps(command, "/s") if k != "moves"]
             self.assertEqual(got, want, command)
 
     def test_continuations_comments_here_strings_and_arithmetic_are_read(self):
@@ -883,10 +908,10 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.run_hook("cd %s && git push" % shlex.quote(other), r.dir)[0], 0)
         self.assertEqual(self.run_hook("git push", r.dir)[0], 2)
 
-    def run_hook(self, command, cwd):
+    def run_hook(self, command, cwd, **event):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
-            rc = gates.hook(io.StringIO(json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd})))
+            rc = gates.hook(io.StringIO(json.dumps(dict({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd}, **event))))
         return rc, out.getvalue(), err.getvalue()
 
     def test_other_commands_pass_through(self):
@@ -971,6 +996,122 @@ class Hook(unittest.TestCase):
             self.assertEqual(self.run_hook(command, r.dir)[0], 0, command)
         self.assertEqual(self.run_hook("git commit -m x && git push", r.dir)[0], 2)
 
+    MOVES = ("git pull", "git pull --rebase", "git merge other", "git rebase main", "git cherry-pick abc", "git revert abc", "git am p.patch")
+
+    def moved_repo(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
+        return r
+
+    def reason(self, kind, by):
+        return ("This %s follows %s in the same command, which may move HEAD. The verification stamp covers the code from before %s. "
+                "Approve only if %s brings nothing new; otherwise run %s, then make verify, then the %s." % (kind, by, by, by, by, kind))
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_push_or_tag_after_a_command_that_moves_head_asks_where_a_person_can_answer(self):
+        r = self.moved_repo()
+        for command in self.MOVES:
+            sub = " ".join(command.split()[:2])
+            for mode in ("default", "acceptEdits", "plan", "auto"):
+                for send, kind in (("git push", "push"), ("git tag v1", "tag"), ("gh release create v1", "tag")):
+                    line = "%s && %s" % (command, send)
+                    rc, out, err = self.run_hook(line, r.dir, permission_mode=mode)
+                    self.assertEqual((rc, err), (0, ""), (line, mode))
+                    want = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                                   "permissionDecisionReason": self.reason(kind, sub)}}
+                    self.assertEqual(json.loads(out), want, (line, mode))
+                    self.assertEqual(out.count("\n"), 1)  # one JSON object
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_the_ask_becomes_a_block_where_no_person_may_answer(self):
+        r = self.moved_repo()
+        for command in self.MOVES:
+            line = command + " && git push"
+            for event in ({"permission_mode": "bypassPermissions"}, {"permission_mode": "dontAsk"}, {}, {"permission_mode": "other"},
+                          {"permission_mode": None}, {"permission_mode": "default", "agent_id": "a1"}):
+                rc, out, err = self.run_hook(line, r.dir, **event)
+                self.assertEqual((rc, out), (2, ""), (line, event))
+                self.assertEqual(err.strip(), self.reason("push", " ".join(command.split()[:2])), (line, event))
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_deny_after_a_command_that_moves_head_still_blocks_and_is_never_an_ask(self):
+        r = self.moved_repo()
+        os.remove(os.path.join(r.dir, gates.STAMP))
+        rc, out, err = self.run_hook("git pull && git push", r.dir, permission_mode="default")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("run make verify", err)
+        self.assertNotIn("follows git pull", err)
+        self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
+        r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)  # a rule deny, with a current stamp
+        rc, out, err = self.run_hook("git rebase main && git push", r.dir, permission_mode="default")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("G1:", err)
+        self.assertNotIn("follows git rebase", err)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_commands_that_do_not_move_head_keep_their_result(self):
+        r = self.moved_repo()
+        for line in ("git push", "git pull", "git tag v1", "git merge other", "git push && git pull", "git push && git switch main"):
+            self.assertEqual(self.run_hook(line, r.dir, permission_mode="default"), (0, "", ""), line)
+        self.assertEqual(self.run_hook("git commit -m x && git push", r.dir, permission_mode="default")[0], 0)
+
+    ASK_LINES = {  # line -> the command the reason names
+        "git pull && timeout 60 git push": "git pull", "git pull && eval 'git push'": "git pull",
+        "timeout 60 git pull && git push": "timeout 60 git pull", "git checkout main && git push": "git checkout",
+        "git switch main && git push": "git switch", "git reset --hard origin/main && git push": "git reset",
+        "gh repo sync && git push": "gh repo sync", "gh pr merge 1 && git push": "gh pr merge", "gh pr checkout 7 && git tag v1": "gh pr checkout",
+        "git cherry-pick -Xrenormalize abc && git push": "git cherry-pick", "git merge --squash other && git commit -m x && git push": "git merge",
+        "git cherry-pick -n abc && git commit -m x && git push": "git cherry-pick", "git update-ref refs/heads/x HEAD && git push": "git update-ref",
+        "git frobnicate && git push": "git frobnicate", "xargs git pull < refs && git push": "git pull",
+        "eval 'git pull && git push'": "eval git pull && git push",
+    }
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_push_after_any_git_step_not_known_to_keep_head_asks(self):
+        r = self.moved_repo()
+        for line, by in self.ASK_LINES.items():
+            rc, out, err = self.run_hook(line, r.dir, permission_mode="default")
+            self.assertEqual((rc, err), (0, ""), line)
+            kind = "tag" if "git tag" in line else "push"
+            self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"], self.reason(kind, by), line)
+            for event in ({"permission_mode": "bypassPermissions"}, {"permission_mode": "dontAsk"}, {}, {"permission_mode": "default", "agent_id": "a1"}):
+                rc, out, err = self.run_hook(line, r.dir, **event)
+                self.assertEqual((rc, out, err.strip()), (2, "", self.reason(kind, by)), (line, event))
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_push_after_git_steps_known_to_keep_head_is_allowed(self):
+        r = self.moved_repo()
+        for line in ("git status && git push", "git fetch && git push", "git add -A && git commit -m x && git push", "git rebase --abort && git push",
+                     "git pull --dry-run && git push", "make test && git push", "git log -1 && git diff && git stash list && git push",
+                     "git restore a.txt && git branch -v && git tag v1", "gh pr view 1 && gh pr create -t x && git push", "git merge --quit && git push",
+                     "timeout 60 git push", "git cherry-pick -h; git push", "git mv a.txt b.txt && git rm c.txt && git apply p.diff && git push"):
+            self.assertEqual(self.run_hook(line, r.dir, permission_mode="bypassPermissions"), (0, "", ""), line)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_the_ask_json_and_the_warnings_share_one_object(self):
+        r = self.moved_repo()
+        r.write("CheckThat/Model/Run.lua", "return 2\n")
+        r.write("tests/test_run.lua", "x\n")
+        r.git("commit", "-q", "-m", "code")  # addon code without a bump: a G2 warning
+        self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
+        rc, out, _ = self.run_hook("git pull && git push", r.dir, permission_mode="default")
+        data = json.loads(out)
+        self.assertEqual((rc, sorted(data)), (0, ["hookSpecificOutput", "systemMessage"]))
+        self.assertEqual(data["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_the_hand_off_to_another_gate_passes_its_json_and_the_event_through(self):
+        r = Repo(self)
+        ask = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "why"}}
+        r.write("tools/gates.py", "import json, sys\n\ndef hook():\n    pass\n\nev = json.load(sys.stdin)\n"
+                "print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'ask', "
+                "'permissionDecisionReason': ev['permission_mode'] + ' ' + str(ev.get('agent_id'))}}))\n")
+        rc, out, _ = self.run_hook("git push", r.dir, permission_mode="plan", agent_id="a9")
+        self.assertEqual(rc, 0)
+        ask["hookSpecificOutput"]["permissionDecisionReason"] = "plan a9"
+        self.assertEqual(json.loads(out), ask)
+
     def test_a_repository_with_its_own_gate_is_judged_by_it(self):
         r = Repo(self)
         r.write("tools/gates.py", "import os, sys\n\ndef hook():\n    pass\n\n"
@@ -983,6 +1124,169 @@ class Hook(unittest.TestCase):
             self.assertIn("own gate ran 1", err)
         with mock.patch.dict(os.environ, {"GATES_DELEGATED": "1"}):
             self.assertEqual(self.run_hook("git status", r.dir), (0, "", ""))  # no second hand-off
+
+    def test_a_command_that_targets_another_gated_repository_is_judged_by_its_gate(self):
+        plain = tempfile.mkdtemp()  # the session folder: outside any repository, so the session hand-off does not run
+        self.addCleanup(shutil.rmtree, plain, True)
+        r = Repo(self)
+        r.write("tools/gates.py", "import json, os, sys\n\ndef hook():\n    pass\n\n"
+                "only = os.environ.get('GATES_ONLY')\nrc = int(open(sys.argv[0] + '.rc').read())\n"
+                "if rc == 2:\n    sys.stderr.write('own gate blocked %s\\n' % only)\n"
+                "elif rc == 0:\n    print(json.dumps({'systemMessage': 'Change gate warnings:\\nW ' + only, 'hookSpecificOutput': "
+                "{'hookEventName': 'PreToolUse', 'permissionDecision': 'ask', 'permissionDecisionReason': 'A ' + only}}))\n"
+                "sys.exit(rc)\n")
+        root = gates.toplevel(r.dir)
+        command = "cd %s && git push" % shlex.quote(r.dir)
+        with open(os.path.join(r.dir, "tools", "gates.py.rc"), "w") as fh:
+            fh.write("2")
+        rc, _, err = self.run_hook(command, plain)
+        self.assertEqual(rc, 2)
+        self.assertIn("own gate blocked " + root, err)
+        with open(os.path.join(r.dir, "tools", "gates.py.rc"), "w") as fh:
+            fh.write("0")
+        rc, out, _ = self.run_hook(command, plain, permission_mode="default")
+        self.assertEqual(rc, 0)
+        data = json.loads(out)
+        self.assertEqual(data["systemMessage"], "Change gate warnings:\nW " + root)
+        self.assertEqual(data["hookSpecificOutput"]["permissionDecisionReason"], "A " + root)
+        with open(os.path.join(r.dir, "tools", "gates.py.rc"), "w") as fh:
+            fh.write("1")
+        rc, _, err = self.run_hook(command, plain)
+        self.assertEqual(rc, 2)
+        self.assertIn("ended with exit 1", err)
+
+    FAKE = ("import json, os, sys, time\n\ndef hook():\n    pass\n\n"
+            "with open(sys.argv[0] + '.spec') as fh:\n    spec = json.load(fh)\n"
+            "with open(sys.argv[0] + '.env', 'w') as fh:\n"
+            "    json.dump({k: os.environ.get(k) for k in ('GATES_ONLY', 'GATES_DELEGATED', 'GATES_DEADLINE')}, fh)\n"
+            "time.sleep(spec.get('sleep', 0))\nroot = os.environ.get('GATES_ONLY', '')\n"
+            "sys.stdout.write(spec.get('stdout', '').replace('ROOT', root))\nsys.stderr.write(spec.get('stderr', '').replace('ROOT', root))\n"
+            "sys.exit(spec.get('rc', 0))\n")
+
+    def fake_gate(self, r, rc=0, stdout="", stderr="", sleep=0):
+        """Give r a copy of the hook that records its environment and answers with rc, stdout and stderr (ROOT: its GATES_ONLY)."""
+        r.write("tools/gates.py", self.FAKE)
+        self.respond(r, rc, stdout, stderr, sleep)
+
+    def respond(self, r, rc=0, stdout="", stderr="", sleep=0):
+        with open(os.path.join(r.dir, "tools", "gates.py.spec"), "w") as fh:
+            json.dump({"rc": rc, "stdout": stdout, "stderr": stderr, "sleep": sleep}, fh)
+
+    def env_of(self, r):
+        with open(os.path.join(r.dir, "tools", "gates.py.env")) as fh:
+            return json.load(fh)
+
+    def plain(self):
+        d = tempfile.mkdtemp()  # a session folder outside any repository: the session hand-off does not run
+        self.addCleanup(shutil.rmtree, d, True)
+        return d
+
+    def push_in(self, *repos):
+        return " && ".join("cd %s && git push" % shlex.quote(r.dir) for r in repos)
+
+    ASK = '{"systemMessage": "Change gate warnings:\\nW ROOT", "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "A ROOT."}}'
+
+    def test_two_gated_repositories_in_one_line_are_both_judged_by_their_own_copies(self):
+        x, y = Repo(self), Repo(self)
+        self.fake_gate(x, 0, self.ASK)
+        self.fake_gate(y, 0, self.ASK)
+        rx, ry = gates.toplevel(x.dir), gates.toplevel(y.dir)
+        rc, out, err = self.run_hook(self.push_in(x, y), self.plain(), permission_mode="default")
+        self.assertEqual((rc, err), (0, ""))
+        data = json.loads(out)
+        self.assertEqual(data["systemMessage"], "Change gate warnings:\nW %s\nW %s" % (rx, ry))
+        self.assertEqual(data["hookSpecificOutput"]["permissionDecisionReason"], "A %s. A %s." % (rx, ry))  # one ask, both reasons
+        for r, root in ((x, rx), (y, ry)):
+            env = self.env_of(r)
+            self.assertEqual((env["GATES_ONLY"], env["GATES_DELEGATED"]), (root, "1"))  # judges its repository alone, hands nothing on
+            self.assertAlmostEqual(float(env["GATES_DEADLINE"]), time.time() + gates.BUDGET, delta=gates.BUDGET / 2)
+        for blocked in (x, y):
+            self.respond(blocked, 2, stderr="Change gate blocked push in ROOT:\nSTAMP: no")
+            rc, out, err = self.run_hook(self.push_in(x, y), self.plain(), permission_mode="default")
+            self.assertEqual((rc, out), (2, ""))
+            self.assertIn("Change gate blocked push in %s:" % gates.toplevel(blocked.dir), err)
+            self.respond(blocked, 0, self.ASK)
+
+    def test_the_same_block_or_warning_from_two_copies_is_shown_once(self):
+        x, y = Repo(self), Repo(self)
+        for r in (x, y):  # an older copy that judges the whole line says the same thing as the other
+            self.fake_gate(r, 2, stderr="Change gate blocked push in /shared:\nSTAMP: no\nChange gate blocked push in ROOT:\nSTAMP: no")
+        rc, _, err = self.run_hook(self.push_in(x, y), self.plain())
+        self.assertEqual(rc, 2)
+        self.assertEqual(err.count("Change gate blocked push in /shared:"), 1)
+        self.assertEqual(err.count("Change gate blocked"), 3)
+        for r in (x, y):
+            self.respond(r, 0, '{"systemMessage": "Change gate warnings:\\nWARN - G2: same"}')
+        rc, out, _ = self.run_hook(self.push_in(x, y), self.plain())
+        self.assertEqual((rc, json.loads(out)), (0, {"systemMessage": "Change gate warnings:\nWARN - G2: same"}))
+
+    def test_output_of_another_copy_that_is_not_an_ask_or_a_warning_blocks(self):
+        r = Repo(self)
+        ask = {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "why"}
+        bad = [{"hookSpecificOutput": dict(ask, permissionDecision="deny")}, {"hookSpecificOutput": dict(ask, permissionDecision="allow")},
+               {"decision": "block", "reason": "x"}, {"continue": False}, {"hookSpecificOutput": dict(ask, permissionDecisionReason="")},
+               {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask"}},
+               {"hookSpecificOutput": dict(ask, hookEventName="PostToolUse")}, {"hookSpecificOutput": dict(ask, updatedInput={"command": "ls"})},
+               {"systemMessage": 5}, {"systemMessage": "w", "suppressOutput": True}, [], "ask"]
+        self.fake_gate(r)
+        for shape in [json.dumps(b) for b in bad] + ["not json", "{"]:
+            self.respond(r, 0, shape)
+            rc, out, err = self.run_hook(self.push_in(r), self.plain(), permission_mode="default")
+            self.assertEqual((rc, out), (2, ""), shape)
+            self.assertIn("gave output this gate does not understand", err, shape)
+            self.assertNotIn("ended with exit 0", err, shape)
+        for shape in ("", "\n", json.dumps({"hookSpecificOutput": ask}), json.dumps({"systemMessage": "Change gate warnings:\nw"})):
+            self.respond(r, 0, shape)
+            self.assertEqual(self.run_hook(self.push_in(r), self.plain(), permission_mode="default")[0], 0, shape)
+
+    def test_a_copy_given_gates_only_judges_that_repository_alone_and_hands_nothing_on(self):
+        y = Repo(self)  # first: Repo sets GATE_BASE, and x is the repository judged for real
+        x = Repo(self)
+        self.fake_gate(y, 0)  # y has its own copy and no stamp
+        x.write(".gitignore", "build/\n")
+        x.commit()
+        self.stamp_for(x, x.git("rev-parse", "HEAD^{tree}").strip())
+        line = self.push_in(x, y)
+        with mock.patch.dict(os.environ, {"GATES_ONLY": gates.toplevel(x.dir), "GATES_DELEGATED": "1"}), \
+                mock.patch.object(gates, "judged_by", side_effect=AssertionError("handed on")):
+            if shutil.which("conftest"):
+                self.assertEqual(self.run_hook(line, self.plain()), (0, "", ""))
+            with mock.patch.object(gates, "gate_repo", return_value=([], "")) as judged:
+                self.assertEqual(self.run_hook(line, self.plain())[0], 0)
+            self.assertEqual([c.args[0] for c in judged.call_args_list], [gates.toplevel(x.dir)])  # y is skipped
+        self.assertFalse(os.path.exists(os.path.join(y.dir, "tools", "gates.py.env")))
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_session_handed_to_a_worktree_copy_still_hands_another_repository_to_its_own_copy(self):
+        w, a = Repo(self), Repo(self)
+        shutil.copy(os.path.join(HERE, "gates.py"), os.path.join(w.dir, "tools", "gates.py"))  # the session's worktree: a real, other copy
+        w.commit()
+        a.write(".gitignore", "build/\n")
+        a.commit()
+        self.stamp_for(a, a.git("rev-parse", "HEAD^{tree}").strip())  # the worktree copy alone would let the push through
+        self.fake_gate(a, 2, stderr="own gate of a blocked ROOT")
+        a.commit()
+        self.stamp_for(a, a.git("rev-parse", "HEAD^{tree}").strip())
+        rc, _, err = self.run_hook(self.push_in(a), w.dir, permission_mode="default")
+        self.assertEqual(rc, 2, err)
+        self.assertIn("own gate of a blocked " + gates.toplevel(a.dir), err)
+        self.assertEqual(self.env_of(a)["GATES_ONLY"], gates.toplevel(a.dir))
+        self.respond(a, 0)
+        self.assertEqual(self.run_hook(self.push_in(a), w.dir, permission_mode="default")[0], 0)
+
+    def test_the_hook_blocks_when_its_time_runs_out(self):
+        r = Repo(self)
+        self.fake_gate(r, 0, sleep=30)
+        start = time.time()
+        with mock.patch.object(gates, "BUDGET", 2):
+            rc, out, err = self.run_hook(self.push_in(r), self.plain(), permission_mode="default")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("did not end within the time of the hook (2 s)", err)
+        self.assertLess(time.time() - start, 20)
+        with mock.patch.dict(os.environ, {"GATES_DEADLINE": repr(time.time() - 1)}):  # a copy started with no time left
+            rc, _, err = self.run_hook("git commit -m x", r.dir)
+        self.assertEqual(rc, 2)
+        self.assertIn("did not end within its time", err)
 
     def test_flags_and_values_are_told_apart(self):
         cases = {
@@ -1120,6 +1424,16 @@ class Hook(unittest.TestCase):
         self.stamp_for(r, gates.worktree_tree(r.dir))
         self.assertEqual(self.run_hook("git add -A && git commit -m x && git push", r.dir)[0], 0)
         self.assertEqual(self.run_hook("git push && git commit -m x", r.dir)[0], 2)  # the push sends HEAD
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_toc_only_change_without_a_version_change_warns(self):
+        r = Repo(self)
+        for toc in gates.TOCS:
+            r.write(toc, (TOC % "1.3.0").replace("11508", "11509"))
+        rc, out, _ = self.run_hook("git commit -m x", r.dir)
+        self.assertEqual(rc, 0)
+        self.assertIn("G2: files under CheckThat/ changed (CheckThat/CheckThat_Camelot.toc, CheckThat/CheckThat_Vanilla.toc)",
+                      json.loads(out)["systemMessage"])
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_warning_passes_and_is_shown(self):

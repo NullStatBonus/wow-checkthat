@@ -5,6 +5,7 @@ import rego.v1
 # A clean tools-only change: no rule fires.
 clean := {
 	"last_tag": "v1.3.0",
+	"tag_version": "1.3.0",
 	"addon_since_tag": [],
 	"active_changes": [],
 	"changed": ["tools/ct.py"],
@@ -50,7 +51,7 @@ test_release_passes if {
 test_g0_missing_facts_block if {
 	msgs := deny with input as {}
 	has(msgs, "G0:")
-	count(msgs) == count(fact_types) + 1  # and last_tag
+	count(msgs) == count(fact_types) + 2  # and last_tag and tag_version
 }
 
 test_g0_last_tag_is_a_string_or_null if {
@@ -60,6 +61,15 @@ test_g0_last_tag_is_a_string_or_null if {
 	count(msgs) == 1
 	msgs2 := deny with input as object.union(clean, {"last_tag": 5})
 	count(msgs2) == 1
+}
+
+test_g0_tag_version_is_a_string_or_null if {
+	count(deny) == 0 with input as object.union(clean, {"tag_version": null})
+	msgs := deny with input as object.remove(clean, ["tag_version"])
+	has(msgs, "G0:")
+	count(msgs) == 1
+	msgs5 := deny with input as object.union(clean, {"tag_version": 5})
+	count(msgs5) == 1
 }
 
 # G0, the elements
@@ -258,21 +268,114 @@ test_g2_bump_only_release_after_code_since_the_tag_passes if {
 	count(warn) == 0 with input as bump_only_release
 }
 
-# The exception needs a raised version: a lowered or altered one is blocked even with code since the tag.
-test_g2_bump_only_change_that_lowers_or_alters_the_version_is_denied if {
-	every head in ["1.2.0", "1.3.0-beta"] {
-		lowered := object.union(bump_only_release, {"toc": both_tocs(head), "version": {"base": "1.3.0", "head": head, "changed": true, "raised": false, "major_raised": false}, "contract_version": head})
-		msgs := {m | some m in deny with input as lowered; startswith(m, "G2:")}
+# A version that is lowered or altered is allowed only back to the version at the last release tag, with or without addon code.
+lowered(base, head, extra) := object.union(extra, {"toc": both_tocs(head), "version": {"base": base, "head": head, "changed": true, "raised": false, "major_raised": false}, "contract_version": head})
+
+g2_msgs(inp) := {m | some m in deny with input as inp; startswith(m, "G2:")}
+
+test_g2_a_revert_to_the_released_version_passes_with_and_without_addon_code if {
+	# an unreleased 1.4.0 bump is reverted to the 1.3.0 of the last tag
+	without_code := lowered("1.4.0", "1.3.0", clean)
+	count(deny) == 0 with input as without_code
+	with_code := lowered("1.4.0", "1.3.0", object.union(clean, {"changed": ["CheckThat/Model/Run.lua", "tests/test_run.lua"], "added_or_modified": ["tests/test_run.lua", "CheckThat/Model/Run.lua"]}))
+	count(deny) == 0 with input as with_code
+	since_tag := lowered("1.4.0", "1.3.0", object.union(clean, {"addon_since_tag": ["CheckThat/Model/Run.lua"]}))
+	count(deny) == 0 with input as since_tag
+}
+
+g2_back_msgs(inp) := {m | some m in g2_msgs(inp); contains(m, "without rising")}
+
+test_g2_a_version_other_than_the_released_one_is_denied_with_or_without_addon_code if {
+	every head in ["1.2.0", "1.3.0-beta", "1.2.9"] {
+		with_code := lowered("1.3.0", head, bump_only_release)
+		msgs := g2_back_msgs(with_code)
 		count(msgs) == 1
-		has(msgs, sprintf("G2: the TOC version changed (1.3.0 to %s) without rising", [head]))
+		has(msgs, sprintf("G2: the TOC version changed (1.3.0 to %s) without rising.", [head]))
+		some m in msgs
+		contains(m, "not below the last released version (1.3.0)")
+		contains(m, "publish a new, higher one")
+		without_code := lowered("1.3.0", head, tools_only_bump)
+		count(g2_back_msgs(without_code)) == 1
+		count(g2_back_msgs(lowered("1.4.0", head, clean))) == 1
 	}
 }
 
-test_g2_unraised_version_with_nothing_since_the_tag_gives_one_message if {
-	lowered := object.union(tools_only_bump, {"toc": both_tocs("1.2.0"), "version": {"base": "1.3.0", "head": "1.2.0", "changed": true, "raised": false, "major_raised": false}})
-	msgs := {m | some m in deny with input as lowered; startswith(m, "G2:")}
+# v1.3.0 is tagged; 1.3.1 and 1.4.0 were bumps that were never released.
+test_g2_a_version_goes_back_to_any_unreleased_bump_or_the_release if {
+	count(deny) == 0 with input as lowered("1.4.0", "1.3.1", clean)
+	count(deny) == 0 with input as lowered("1.4.0", "1.3.0", clean)
+	count(deny) == 0 with input as lowered("1.3.1", "1.3.0", clean)
+	every head in ["1.2.0", "1.3.0-beta", "1.2.9-rc.1"] {
+		count(g2_back_msgs(lowered("1.4.0", head, clean))) == 1
+	}
+	# not raised by its numbers, yet higher in semver order: not a step back, so denied
+	count(g2_back_msgs(lowered("1.4.0-beta", "1.4.0", clean))) == 1
+}
+
+test_g2_a_version_that_does_not_parse_is_denied if {
+	count(g2_back_msgs(lowered("1.4.0", "1.3.0", object.union(clean, {"tag_version": "1.3"})))) == 1
+	count(g2_back_msgs(lowered("1.4.0", "1.3", clean))) == 1
+}
+
+test_g2_a_tag_without_a_version_line_is_named if {
+	msgs := g2_back_msgs(lowered("1.4.0", "1.3.0", object.union(clean, {"tag_version": null})))
 	count(msgs) == 1
-	has(msgs, "G2: the TOC version changed (1.3.0 to 1.2.0) but no addon code")
+	some m in msgs
+	contains(m, "(the last release tag (v1.3.0) has no version line in CheckThat/CheckThat_Vanilla.toc)")
+	not contains(m, "there is no release tag")
+}
+
+test_g2_an_unchanged_version_never_reads_changed_from_x_to_x if {
+	# version.changed is true because the Camelot TOC differs, but the Vanilla version stayed
+	inp := object.union(clean, {"toc": {"CheckThat/CheckThat_Vanilla.toc": "1.3.0", "CheckThat/CheckThat_Camelot.toc": "1.2.0"}, "version": {"base": "1.3.0", "head": "1.3.0", "changed": true, "raised": false, "major_raised": false}})
+	msgs := deny with input as inp
+	count(msgs) == 1
+	has(msgs, "G2: CheckThat/CheckThat_Camelot.toc says version 1.2.0")
+	every m in msgs {
+		not contains(m, "(1.3.0 to 1.3.0)")
+	}
+}
+
+test_g2_a_revert_takes_its_changelog_section_and_contract_with_it if {
+	section := lowered("1.4.0", "1.3.0", object.union(clean, {"changelog": object.union(clean.changelog, {"top_version": "1.4.0"})}))
+	m1 := g2_msgs(section)
+	count(m1) == 1
+	has(m1, "G2: the TOC version goes back to 1.3.0 but the top CHANGELOG.md section is ## 1.4.0.")
+	contract := object.union(lowered("1.4.0", "1.3.0", clean), {"contract_version": "1.4.0"})
+	m2 := g2_msgs(contract)
+	count(m2) == 1
+	has(m2, "G2: the TOC version goes back to 1.3.0 but docs/agent-integration.md says checkthat: 1.4.0.")
+	# at or below the new version passes; one that does not parse is denied
+	count(deny) == 0 with input as object.union(lowered("1.4.0", "1.3.1", clean), {"changelog": object.union(clean.changelog, {"top_version": "1.3.1"})})
+	bad := object.union(lowered("1.4.0", "1.3.0", clean), {"contract_version": "next"})
+	has(g2_msgs(bad), "G2: the TOC version goes back to 1.3.0 but docs/agent-integration.md says checkthat: next.")
+}
+
+test_g2_a_lowered_version_without_a_release_tag_is_denied if {
+	inp := lowered("1.4.0", "1.3.0", object.union(clean, {"last_tag": null, "tag_version": null}))
+	msgs := g2_msgs(inp)
+	count(msgs) == 1
+	some m in msgs
+	contains(m, "(there is no release tag)")
+}
+
+test_g2_warning_lists_every_addon_file_when_the_version_did_not_change if {
+	inp := object.union(code_only, {"changed": ["CheckThat/CheckThat_Vanilla.toc", "CheckThat/Model/Run.lua", "tests/test_run.lua"]})
+	msgs := warn with input as inp
+	some m in msgs
+	contains(m, "(CheckThat/CheckThat_Vanilla.toc, CheckThat/Model/Run.lua)")
+	# a TOC-only change, such as a new Interface line in both TOC files, warns too
+	toc_only := warn with input as object.union(clean, {"changed": ["CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc"]})
+	count(toc_only) == 1
+	has(toc_only, "G2: files under CheckThat/ changed (CheckThat/CheckThat_Camelot.toc, CheckThat/CheckThat_Vanilla.toc)")
+}
+
+test_g2_a_revert_warns_only_about_addon_files_beyond_the_tocs if {
+	revert := lowered("1.4.0", "1.3.0", object.union(clean, {"changed": ["CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc"]}))
+	count(warn) == 0 with input as revert
+	with_code := lowered("1.4.0", "1.3.0", object.union(clean, {"changed": ["CheckThat/CheckThat_Vanilla.toc", "CheckThat/Model/Run.lua"]}))
+	msgs := warn with input as with_code
+	has(msgs, "G2: files under CheckThat/ changed (CheckThat/Model/Run.lua)")
 }
 
 test_g2_bump_only_release_still_needs_the_changelog_and_the_contract if {

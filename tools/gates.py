@@ -25,8 +25,26 @@ class GateError(Exception):
     pass
 
 
+# The hook's whole budget in seconds: its own checks and every hand-off to another copy share it, so the hook ends before the
+# timeout in .claude/settings.json (120 s), after which Claude Code would go on without the gate. A copy that another copy runs
+# gets the same deadline (GATES_DEADLINE, seconds since the epoch). None outside the hook (make gates, make verify).
+BUDGET = 90
+DEADLINE = None
+
+
+def remaining():
+    """The seconds left before the hook's deadline (a subprocess timeout), or None when there is no deadline. Raises
+    subprocess.TimeoutExpired when the time is up, so the hook blocks."""
+    if DEADLINE is None:
+        return None
+    left = DEADLINE - time.time()
+    if left <= 0:
+        raise subprocess.TimeoutExpired("gates", BUDGET)
+    return left
+
+
 def git(root, *args, ok=(0,)):
-    p = subprocess.run(["git", "-C", root] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    p = subprocess.run(["git", "-C", root] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=remaining())
     if p.returncode not in ok:
         raise GateError("git %s failed: %s" % (" ".join(args), p.stderr.strip()))
     return p.stdout
@@ -38,7 +56,7 @@ def toplevel(cwd):
 
 def show(root, rev, path):
     """The text of path at rev (a commit, or "" for the index), or None when it is not there."""
-    p = subprocess.run(["git", "-C", root, "show", "%s:%s" % (rev, path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p = subprocess.run(["git", "-C", root, "show", "%s:%s" % (rev, path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=remaining())
     return p.stdout.decode("utf-8", "replace") if p.returncode == 0 else None
 
 
@@ -188,7 +206,7 @@ def active_changes(root):
 def last_tag(root, base):
     """The newest release tag (v and a digit, as in v1.3.0) reachable from base (git describe), or None when there is none."""
     p = subprocess.run(["git", "-C", root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", base], stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE, text=True)
+                       stderr=subprocess.PIPE, text=True, timeout=remaining())
     return p.stdout.strip() or None if p.returncode == 0 else None
 
 
@@ -213,6 +231,7 @@ def facts(root):
     tag = last_tag(root, base)
     return {
         "last_tag": tag,
+        "tag_version": toc_version(show(root, tag, TOCS[0])) if tag else None,
         "addon_since_tag": addon_since_tag(root, tag),
         "base": base,
         "changed": changed,
@@ -239,13 +258,15 @@ def check(root):
     try:
         path = os.path.join(root, FACTS)
         write_json(path, facts(root))
+    except subprocess.TimeoutExpired:
+        raise
     except Exception as e:  # any failure blocks
         return 2, "gate facts failed: %s: %s" % (type(e).__name__, e), ""
     exe = shutil.which("conftest")
     if not exe:
         return 2, INSTALL, ""
     p = subprocess.run([exe, "test", "--no-color", "--all-namespaces", "--policy", os.path.join(root, "policy"), path],
-                       cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                       cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=remaining())
     lines = p.stdout.splitlines()
     deny = "\n".join(l for l in lines if l.startswith("FAIL"))
     warn = "\n".join(l for l in lines if l.startswith("WARN"))
@@ -258,7 +279,8 @@ def check(root):
 
 def run_git(root, args, env, data=None, cwd=None):
     p = subprocess.run(["git"] + ([] if cwd else ["-C", root]) + args, env=env, input=data, cwd=cwd,
-                       stdin=None if data is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                       stdin=None if data is not None else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                       timeout=remaining())
     if p.returncode:
         raise GateError("git %s failed: %s" % (" ".join(args), p.stderr.decode(errors="replace").strip()))
     return p.stdout.decode(errors="replace").strip()
@@ -268,7 +290,7 @@ def temp_index(root, tmp):
     """An environment whose GIT_INDEX_FILE is a new index in tmp holding the entries of the current one without their stat data,
     so git add hashes every file and never trusts a file time (a copied index can make a same-second, same-size edit look unchanged)."""
     env = dict(os.environ, GIT_INDEX_FILE=os.path.join(tmp, "index"))
-    entries = subprocess.run(["git", "-C", root, "ls-files", "-s", "-z"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    entries = subprocess.run(["git", "-C", root, "ls-files", "-s", "-z"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=remaining())
     if entries.returncode:
         raise GateError("git ls-files failed: %s" % entries.stderr.decode(errors="replace").strip())
     run_git(root, ["update-index", "-z", "--index-info"], env, entries.stdout)
@@ -624,6 +646,34 @@ def stages(sub, flags, args, rest):
     return sub in STAGERS
 
 
+# git subcommands known not to move HEAD (an allow list: any other subcommand may move it, and so may git behind a command the
+# parser does not read). A git tag that creates a tag is judged as a tag already.
+SAFE_GIT = {"status", "log", "show", "diff", "add", "stage", "commit", "push", "fetch", "stash", "config", "remote", "rev-parse",
+            "ls-files", "ls-tree", "grep", "blame", "describe", "shortlog", "branch", "tag", "notes", "worktree", "help", "version",
+            "restore", "mv", "rm", "apply"}
+# with one of these words a git command only stops, shows or tries what it would do
+NO_MOVE_WORDS = {"--abort", "--quit", "--dry-run", "--help", "-h"}
+# gh commands that move HEAD of the local checkout
+GH_MOVES = (("pr", "merge"), ("pr", "checkout"), ("repo", "sync"))
+# git as a command word with its subcommand, anywhere in a text the parser did not read
+GIT_SUB = re.compile(r"""(?:^|[\s"'\x60(=;&|])(?:[\w./~-]*/)?git\s+([\w-]+)""")
+
+
+def moves_head(sub, rest):
+    """True unless the git subcommand is known not to move HEAD (SAFE_GIT) or its words include --abort, --quit, --dry-run,
+    --help or -h. pull, merge, rebase, cherry-pick, revert, am, reset, checkout, switch and any unknown subcommand move it, a
+    merge --squash or a cherry-pick -n too."""
+    return sub not in SAFE_GIT and not NO_MOVE_WORDS & set(rest)
+
+
+def gh_moves(words):
+    """"gh pr merge", "gh pr checkout" or "gh repo sync" when the gh command is one of them, else None."""
+    for a, b in GH_MOVES:
+        if a in words and b in words[words.index(a) + 1:]:
+            return "gh %s %s" % (a, b)
+    return None
+
+
 # options of git add or git commit that take what to stage from a file or from answers at the prompt
 ASKS = {"add": {"--pathspec-from-file", "-p", "--patch", "-i", "--interactive", "-e", "--edit"},
         "stage": {"--pathspec-from-file", "-p", "--patch", "-i", "--interactive", "-e", "--edit"},
@@ -635,7 +685,10 @@ def git_steps(command, cwd=None, isdir=os.path.isdir):
     args: staging the hook cannot replay, such as git mv, xargs git add, --pathspec-from-file or -p),
     ("commit", {"all": bool, "paths": [...], "include": bool}), ("push", None), ("tag", None) for a tag it creates (git tag,
     gh release create) and ("guess", None) for a simple command the parser did not read as git whose text names git with
-    commit, push or tag (`timeout 60 git push`, `eval "git push"`); one that names git without them is ("add", None).
+    commit, push or tag (`timeout 60 git push`, `eval "git push"`); one that names git without them is ("add", None). A step
+    that may move HEAD adds ("moves", what) after any step it stands for: a git subcommand that moves_head does not clear,
+    gh pr merge, gh pr checkout or gh repo sync, and git behind a command the parser does not read (before a guess whose
+    text names a moving git command ahead of its last git command, as in `eval 'git pull && git push'`).
     The folder is where the step runs: cwd, moved by each earlier `cd`, `pushd` and `popd` and by the step's `git -C`. A `cd`
     takes effect before `&&` and before `|| exit` or `|| return` (the line stops when it fails), never before `|` or `&`, and
     else when its folder exists (isdir). A folder it cannot read without running the shell (a variable, `cd -`) counts as
@@ -690,10 +743,17 @@ def git_steps(command, cwd=None, isdir=os.path.isdir):
         if name == "gh" and "release" in words and "create" in words[words.index("release"):]:  # creates a tag, wherever its options are
             steps.append(("tag", None, cwd))
             continue
+        if name == "gh" and gh_moves(words):
+            steps.append(("moves", gh_moves(words), cwd))
         if name != "git":
             kind = names_git(seg)
-            if kind:
+            if kind:  # git behind a command the parser does not read: it may move HEAD
+                what = " ".join(plain)[:60]
+                subs = GIT_SUB.findall(seg)
+                early = kind == "guess" and any(moves_head(s, []) for s in subs[:-1])
+                steps += [("moves", what, cwd)] if early else []
                 steps.append((kind, None, cwd))
+                steps += [] if early else [("moves", what, cwd)]
             continue
         i = 1
         while i < len(words) and words[i].startswith("-"):
@@ -719,6 +779,8 @@ def git_steps(command, cwd=None, isdir=os.path.isdir):
             steps.append(("push", None, here))
         elif sub == "tag" and args and not TAG_NO_CREATE & set(flags):
             steps.append(("tag", None, here))
+        if moves_head(sub, rest):
+            steps.append(("moves", "git " + sub, here))
     return steps
 
 
@@ -789,7 +851,7 @@ def gate_repo(root, steps):
     it commits more than once), and the stamp for a push or tag. A "guess" step stands for a line the hook could not read: a
     commit of the working copy and a push, whose stamp may be for HEAD, the index or the working copy."""
     guess = any(k == "guess" for k, _, _ in steps)
-    actions = {k for k, _, _ in steps if k not in ("add", "guess")} | ({"commit", "push"} if guess else set())
+    actions = {k for k, _, _ in steps if k not in ("add", "guess", "moves")} | ({"commit", "push"} if guess else set())
     tmp = tempfile.mkdtemp()
     saved = os.environ.get("GIT_INDEX_FILE")
     wants, anyof = [], None  # trees the stamp must be for, each; trees it may be for, any
@@ -851,18 +913,60 @@ def gate(event):
         root = step_root(step[2])
         if root and has_gates(root):
             repos.setdefault(root, []).append(step)
-    problems, warns = [], []
+    problems, warns, asks = [], [], []
+    only = os.environ.get("GATES_ONLY")  # a copy that handed this repository to us: judge it alone, and hand nothing on
     for root, steps in repos.items():
-        if any(k != "add" for k, _, _ in steps):
+        if only and os.path.normcase(os.path.abspath(only)) != os.path.normcase(os.path.abspath(root)):
+            continue
+        if any(k not in ("add", "moves") for k, _, _ in steps):
+            other = None if only else own_gate(root)
+            if other:  # a repository with its own, different gates (a worktree on another branch) is judged by that copy
+                p, w, a = judged_by(other, event, root)
+                problems += p
+                warns += w
+                asks += a
+                continue
             p, w = gate_repo(root, steps)
-            problems += p
-            warns += [w] if w else []
+            problems += ["\n".join(p)] if p else []
+            warns += w.splitlines()
+            if not p:
+                asks += moved_before_send(steps)
+    # an older copy that judges every repository of the line repeats what another copy said: say each thing once
+    problems, warns, asks = (list(dict.fromkeys(x)) for x in (problems, warns, asks))
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 2
-    if warns:
-        print(json.dumps({"systemMessage": "Change gate warnings:\n" + "\n".join(warns)}))
+    out = {"systemMessage": "Change gate warnings:\n" + "\n".join(warns)} if warns else {}
+    if asks:
+        reason = " ".join(asks)
+        if event.get("permission_mode") in ASK_MODES and not event.get("agent_id"):
+            out["hookSpecificOutput"] = {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": reason}
+        else:  # nobody to answer, or an answer that could be given silently: block
+            print(reason, file=sys.stderr)
+            return 2
+    if out:
+        print(json.dumps(out))
     return 0
+
+
+# permission modes in which Claude Code shows an ask to a person; in the others (bypassPermissions, dontAsk, headless runs) a hook
+# ask could be approved or denied without one, so the hook blocks instead
+ASK_MODES = ("default", "acceptEdits", "plan", "auto")
+
+
+def moved_before_send(steps):
+    """The reason to ask about a push, tag or guessed push that comes after a step that may move HEAD in the same line (any
+    git command not known to keep HEAD, see git_steps): the stamp the hook checked is for the tree from before that step."""
+    moved = None
+    for kind, data, _ in steps:
+        if kind == "moves":
+            moved = moved or data
+        elif kind in ("push", "tag", "guess") and moved:
+            kind = "tag" if kind == "tag" else "push"
+            return ["This %s follows %s in the same command, which may move HEAD. The verification stamp covers the code from before "
+                    "%s. Approve only if %s brings nothing new; otherwise run %s, then make verify, then the %s."
+                    % (kind, moved, moved, moved, moved, kind)]
+    return []
 
 
 def own_gate(root):
@@ -878,10 +982,76 @@ def own_gate(root):
         return None
 
 
+def child_env(**extra):
+    """The environment of another copy: the same deadline, and no further session hand-off."""
+    return dict(os.environ, GATES_DELEGATED="1", GATES_DEADLINE=repr(DEADLINE), **extra)
+
+
+def blocks(text):
+    """The block messages in a copy's stderr: each "Change gate blocked ..." line starts one, with the lines under it."""
+    out = []
+    for line in text.strip().splitlines():
+        if line.startswith("Change gate blocked ") or not out:
+            out.append(line)
+        else:
+            out[-1] += "\n" + line
+    return out
+
+
+def understood(out):
+    """True when a copy's exit 0 output is what this gate passes on: nothing, or a JSON object with at most a string
+    systemMessage and an ask (hookSpecificOutput exactly {hookEventName: PreToolUse, permissionDecision: ask,
+    permissionDecisionReason: a text})."""
+    if not out.strip():
+        return True
+    try:
+        data = json.loads(out)
+    except ValueError:
+        return False
+    if not isinstance(data, dict) or not set(data) <= {"systemMessage", "hookSpecificOutput"}:
+        return False
+    if "systemMessage" in data and not isinstance(data["systemMessage"], str):
+        return False
+    if "hookSpecificOutput" in data:
+        h = data["hookSpecificOutput"]
+        if not (isinstance(h, dict) and set(h) == {"hookEventName", "permissionDecision", "permissionDecisionReason"}
+                and h["hookEventName"] == "PreToolUse" and h["permissionDecision"] == "ask"
+                and isinstance(h["permissionDecisionReason"], str) and h["permissionDecisionReason"].strip()):
+            return False
+    return True
+
+
+def judged_by(path, event, root):
+    """Run another copy's hook on this repository alone (GATES_ONLY: it hands nothing on) and return its (problems, warnings,
+    asks). Exit 2 passes its blocks on. Exit 0 passes on only output this gate understands (see understood); anything else,
+    another exit code or running past the deadline is a problem, so the command is blocked."""
+    try:
+        p = subprocess.run([sys.executable, path, "hook"], input=json.dumps(event), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           text=True, env=child_env(GATES_ONLY=root), timeout=remaining())
+    except subprocess.TimeoutExpired:
+        return ["Change gate in %s did not end within the time of the hook (%d s), so the command is blocked" % (path, BUDGET)], [], []
+    if p.returncode == 2:
+        return blocks(p.stderr) or ["Change gate in %s blocked the command" % path], [], []
+    if p.returncode != 0:
+        return ["Change gate in %s ended with exit %s, so the command is blocked" % (path, p.returncode)], [], []
+    if not understood(p.stdout):
+        return ["Change gate in %s gave output this gate does not understand, so the command is blocked: %s"
+                % (path, p.stdout.strip()[:200])], [], []
+    out = json.loads(p.stdout) if p.stdout.strip() else {}
+    warns = out.get("systemMessage", "").replace("Change gate warnings:\n", "", 1).splitlines()
+    ask = (out.get("hookSpecificOutput") or {}).get("permissionDecisionReason")
+    return [], warns, [ask] if ask else []
+
+
 def delegate(path, event):
-    """Run another copy's hook on the same input and pass its result on; anything but 0 or 2 blocks."""
-    p = subprocess.run([sys.executable, path, "hook"], input=json.dumps(event), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                       text=True, env=dict(os.environ, GATES_DELEGATED="1"), timeout=110)
+    """Run another copy's hook on the same input and pass its result on; anything but 0 or 2, or running past the deadline,
+    blocks."""
+    try:
+        p = subprocess.run([sys.executable, path, "hook"], input=json.dumps(event), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           text=True, env=child_env(), timeout=remaining())
+    except subprocess.TimeoutExpired:
+        print("Change gate in %s did not end within the time of the hook (%d s), so the command is blocked" % (path, BUDGET), file=sys.stderr)
+        return 2
     sys.stdout.write(p.stdout)
     sys.stderr.write(p.stderr)
     if p.returncode not in (0, 2):
@@ -891,7 +1061,13 @@ def delegate(path, event):
 
 
 def hook(stdin):
-    """Exit 2 (block) on a deny, a stale stamp or any failure: only exit 2 blocks a tool call, so the hook never ends otherwise."""
+    """Exit 2 (block) on a deny, a stale stamp or any failure: only exit 2 blocks a tool call, so the hook never ends otherwise.
+    It ends within its budget: past the deadline it blocks."""
+    global DEADLINE
+    try:
+        DEADLINE = float(os.environ["GATES_DEADLINE"])
+    except (KeyError, ValueError):
+        DEADLINE = time.time() + BUDGET
     try:
         event = json.load(stdin)
         if not isinstance(event, dict):
@@ -904,9 +1080,14 @@ def hook(stdin):
             if other:
                 return delegate(other, event)
         return gate(event)
+    except subprocess.TimeoutExpired:
+        print("Change gate did not end within its time (%d s), so the command is blocked" % BUDGET, file=sys.stderr)
+        return 2
     except Exception as e:  # fail closed: a crash must block, not exit 1
         print("Change gate could not run, so the command is blocked (%s: %s)" % (type(e).__name__, e), file=sys.stderr)
         return 2
+    finally:
+        DEADLINE = None
 
 
 def main(argv=None):
