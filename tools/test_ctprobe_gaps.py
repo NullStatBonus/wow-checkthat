@@ -86,6 +86,18 @@ class Manifest(unittest.TestCase):
 
 
 class Markers(unittest.TestCase):
+    def test_every_chosen_guessed_or_unmeasured_line_names_a_known_gap(self):
+        known = {g["id"] for g in load()["gaps"]}
+        missing, unknown = [], []
+        for rel, n, line in marked_lines():
+            ids = ids_in(line)
+            if not ids:
+                missing.append("%s:%d: %s" % (rel, n, line.strip()[:160]))
+            elif ids - known:
+                unknown.append("%s:%d: %s" % (rel, n, ", ".join(sorted(ids - known))))
+        self.assertEqual(missing, [], "these lines say a fact is chosen, guessed or unmeasured and name no gap (add 'gap <id>' from tools/ctprobe/gaps.json)")
+        self.assertEqual(unknown, [], "these lines name gap ids tools/ctprobe/gaps.json does not have")
+
     def test_the_gap_reference_reads_lists_and_ranges(self):
         self.assertEqual(ids_in("chosen (gap U1)"), {"U1"})
         self.assertEqual(ids_in("guessed (gaps W2 to W4, M9 and H1)"), {"W2", "W3", "W4", "M9", "H1"})

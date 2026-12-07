@@ -14,7 +14,7 @@ test("level 9 character: the idle character is the same as before (no gear, empt
             GetNumGroupMembers(), IsInGroup(), UnitExists("target"), UnitExists("player"), GetMoney(), J(GetNumQuestLogEntries()), GetNumSpellTabs(),
             UnitName("target"), IsInGuild(), GetNumFactions(), HasNewMail(), GetInboxNumItems(), GetCursorInfo(), GetNumSkillLines(), IsInInstance(),
             UnitName("player"), UnitHealth("player"), UnitHealth("target"), GetCursorPosition())
-    end, ERA), "returned [nil|16|16|0|0|0|false|false|true|0|0|0|1|nil|false|0|false|0|nil|0|false|Tester|100|0|960|540]")
+    end, ERA), "returned [nil|20|20|0|0|0|false|false|true|0|0|0|1|nil|false|0|false|0|nil|0|false|Tester|100|0|960|540]")
 end)
 
 test("level 9 character: every function the model answers is installed from character-state", function()
@@ -38,7 +38,7 @@ test("level 9 character: ctx.character needs level 9, and a bad area or item rai
     charError({ nonsense = 1 }, "unknown area nonsense")
     charError({ equipment = { [30] = 1 } }, "not an inventory slot")
     charError({ equipment = { [1] = "x" } }, "an item is an id")
-    charError({ bags = { [0] = { slots = { [99] = 1 } } } }, "outside its 16 slots")
+    charError({ bags = { [0] = { slots = { [99] = 1 } } } }, "outside its 20 slots")
     charError({ group = { type = "guild", members = {} } }, "party")
     charError({ money = -1 }, "number of copper")
     charError({ auras = { player = { { spellId = 1 } } } }, "needs a name")
@@ -52,7 +52,54 @@ test("level 9 character: equipment answers from the slots and fires its events",
         return J(GetInventoryItemLink("player", 1), GetInventoryItemID("player", 1), GetInventoryItemTexture("player", 1), GetInventoryItemQuality("player", 1),
             dur, max, GetInventoryItemID("player", 16), GetInventoryItemLink("player", 2), GetInventoryItemID("target", 1), (GetInventorySlotInfo("HEADSLOT")),
             (GetRepairAllCost()), table.concat(got, ","))
-    end, ERA), "returned [|cffa335ee|Hitem:12640:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Lionheart Helm]|h|r|12640|133070|4|30|60|19019|nil|nil|1|300|PLAYER_EQUIPMENT_CHANGED|1|false,PLAYER_EQUIPMENT_CHANGED|16|false,UNIT_INVENTORY_CHANGED|player]")
+    end, ERA), "returned [|cffa335ee|Hitem:12640::::::::60::::::::::|h[Lionheart Helm]|h|r|12640|133070|4|30|60|19019|nil|nil|1|300|PLAYER_EQUIPMENT_CHANGED|1|false,PLAYER_EQUIPMENT_CHANGED|16|false,UNIT_INVENTORY_CHANGED|player]")
+end)
+
+-- gap I3: measured on Era 1.15.9 and Forever 1.60.1: one value away from a repair vendor, two at one, the second true only when something needs repair.
+test("level 9 character: GetRepairAllCost answers one value without a repair vendor, and two at one with true only for a cost", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ equipment = { [1] = { id = 12640, durability = 30, maxDurability = 60 } } })
+        local a = select("#", GetRepairAllCost())
+        ctx.character({ merchant = { canRepair = true } })
+        local b, c = GetRepairAllCost()
+        ctx.character({ equipment = { [1] = { id = 12640, durability = 60, maxDurability = 60 } } })
+        local d, e = GetRepairAllCost()
+        return J(a, select("#", GetRepairAllCost()), b, c, d, e)
+    end, ERA), "returned [1|2|300|true|0|false]")
+end)
+
+-- gap I4: measured on Era 1.15.9 and Forever 1.60.1: an id that does not exist answers no value (not nil); a nil argument is an error.
+test("level 9 character: GetItemInfo and GetItemInfoInstant answer no value for an id that does not exist and fail on nil", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function()
+            local function count(f, ...) return select("#", f(...)) end
+            local a = J(count(C_Item.GetItemInfo, 999999999), count(C_Item.GetItemInfo, 0), count(C_Item.GetItemInfo, -1), count(C_Item.GetItemInfo, "notanitem"),
+                count(C_Item.GetItemInfoInstant, 999999999), count(C_Item.GetItemInfoInstant, "item:999999999"))
+            local e1, e2 = select(2, pcall(C_Item.GetItemInfo, nil)), select(2, pcall(C_Item.GetItemInfoInstant, nil))
+            return J(a, tostring(e1):find("Usage", 1, true) ~= nil, tostring(e2):find("Usage", 1, true) ~= nil)
+        end, client), "returned [0|0|0|0|0|0|true|true]")
+    end
+end)
+
+-- gap I20: the link of a real item on Era 1.15.9 and Forever 1.60.1 (empty fields; Forever has a colour name and 1482 after the level).
+test("level 9 character: an item the test names gets the link format measured on each client", function()
+    local function link() return function(ctx)
+        ctx.character({ equipment = { [1] = { id = 12640, quality = 3, name = "Helm" } } })
+        return GetInventoryItemLink("player", 1)
+    end end
+    T.eq(ok(9, link(), ERA), "returned [|cff0070dd|Hitem:12640::::::::60::::::::::|h[Helm]|h|r]")
+    T.eq(ok(9, link(), FOREVER), "returned [|cnIQ3:|Hitem:12640::::::::60:1482:::::::::|h[Helm]|h|r]")
+end)
+
+-- gap I9: GetLootSlotInfo of an item answers nine values on Era and ten on Forever, the quality fifth; LOOT_OPENED has one argument on Era and two on Forever.
+test("level 9 character: a loot slot answers the measured values and LOOT_OPENED the measured arguments", function()
+    local function f(ctx)
+        local got = watch("LOOT_OPENED")
+        ctx.character({ loot = { { id = 2592, count = 3, quality = 2, name = "Cloth" } } })
+        return J(select("#", GetLootSlotInfo(1)), select(4, GetLootSlotInfo(1)), select(5, GetLootSlotInfo(1)), table.concat(got, ","))
+    end
+    T.eq(ok(9, f, ERA), "returned [9|nil|2|LOOT_OPENED|false]")
+    T.eq(ok(9, f, FOREVER), "returned [10|nil|2|LOOT_OPENED|false|false]")
 end)
 
 test("level 9 character: bags answer item info, free slots and counts, and fire BAG_UPDATE", function()
@@ -65,7 +112,7 @@ test("level 9 character: bags answer item info, free slots and counts, and fire 
             J(C_Container.GetContainerNumFreeSlots(1)), one.iconFileID, one.stackCount, one.isLocked, one.quality, one.itemID, one.isBound, info.stackCount, info.itemID,
             info.isBound, C_Container.GetContainerItemID(0, 1), C_Container.GetContainerItemLink(0, 2), C_Item.GetItemCount(2589), C_Item.GetItemCount("Wool Cloth"),
             table.concat(got, ","))
-    end, ERA), "returned [16|6|14|0|5|0|132889|7|true|1|2589|false|5|2592|true|2589|nil|28|5|BAG_UPDATE|0,BAG_UPDATE|1,BAG_UPDATE_DELAYED]")
+    end, ERA), "returned [20|6|18|0|5|0|132889|7|true|1|2589|false|5|2592|true|2589|nil|28|5|BAG_UPDATE|0,BAG_UPDATE|1,BAG_UPDATE_DELAYED]")
 end)
 
 test("level 9 character: auras answer UnitAura, UnitBuff, UnitDebuff and the C_UnitAuras forms with their filters", function()
@@ -106,7 +153,7 @@ test("level 9 character: the spellbook, known spells and talents answer from the
         local tab1 = J(GetSpellTabInfo(1))
         return J(GetNumSpellTabs(), name, offset, num, tab1, J(GetSpellBookItemName(2, "spell")), J(GetSpellBookItemInfo(3, "spell")), IsSpellKnown(772), IsSpellKnown(2457), IsSpellKnown(1),
             GetNumTalentTabs(), J(GetTalentTabInfo(1)), J(GetTalentInfo(1, 1)), GetUnspentTalentPoints(), table.concat(got, ","))
-    end, ERA), "returned [2|Arms|2|1|General|134400|0|2|Charge|Rank 1|SPELL|772|true|true|false|1|Arms|134400|2|Arms|0|Deflection|134400|1|2|2|5|false|true|2|true|3|SPELLS_CHANGED,SPELLS_CHANGED]")
+    end, ERA), "returned [2|Arms|2|1|General|132219|0|2|false|0|false|nil|Charge|Rank 1|SPELL|772|true|true|false|1|Arms|134400|2|Arms|0|Deflection|134400|1|2|2|5|false|true|2|true|3|SPELLS_CHANGED,SPELLS_CHANGED]")
 end)
 
 test("level 9 character: action bar slots answer type, id, texture and count", function()
@@ -184,7 +231,13 @@ test("level 9 character: mail, guild, currencies, cooldowns and the cursor answe
         return J(HasNewMail(), J(GetInboxNumItems()), J(GetInboxHeaderInfo(1)), J(GetInboxItem(1, 1)), IsInGuild(), J(GetGuildInfo("player")), J(GetNumGuildMembers()), J(GetGuildRosterInfo(1)),
             GuildControlGetNumRanks(), GetNumGuildBankTabs(), J(GetGuildBankItemInfo(1, 3)), GetGuildBankMoney(), GetCurrencyListSize(), J(GetCurrencyListInfo(2)),
             J(GetSpellCooldown(133)), J(C_Container.GetItemCooldown(6948)), J(GetSpellCooldown(1)), C_Spell.GetSpellCooldown(133).duration, J(GetCursorInfo()), table.concat(got, ","))
-    end, ERA), "returned [true|1|1|nil|nil|Auctioneer|Auction won|500|0|30|1|false|false|true|true|false|Linen Cloth|2589|132889|1|1|true|true|The Few|Officer|2|2|1|1|Ann|Member|1|60|Mage||||true|0|MAGE|0|0|false|false|0|nil|3|1|132889|20|false|false|1|9000|2|Honor Points|false|false|false|false|40|134400|4000|90|10|1|1|100|30|1|0|0|1|1|10|item|2589||cffffffff|Hitem:2589:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Linen Cloth]|h|r|UPDATE_PENDING_MAIL,PLAYER_GUILD_UPDATE|player,SPELL_UPDATE_COOLDOWN,CURSOR_CHANGED]")
+    end, ERA), "returned [true|1|1|nil|nil|Auctioneer|Auction won|500|0|30|1|false|false|true|true|false|Linen Cloth|2589|132889|1|1|true|true|The Few|Officer|2|2|1|1|Ann|Member|1|60|Mage||||true|0|MAGE|0|0|false|false|0|nil|3|1|132889|20|false|false|1|9000|2|Honor Points|false|false|false|false|40|134400|4000|90|10|1|1|100|30|1|0|0|1|1|10|item|2589||cffffffff|Hitem:2589::::::::60::::::::::|h[Linen Cloth]|h|r|UPDATE_PENDING_MAIL,PLAYER_GUILD_UPDATE|player,SPELL_UPDATE_COOLDOWN,CURSOR_CHANGED]")
+end)
+
+test("level 9 idle answers read from the clients (gap M15): no guild, no saved instances, an empty auction list on Era, and UnitArmor's count", function()
+    local function f() return J(GetNumGuildMembers()), GetNumSavedInstances(), J(UnitArmor("player")), type(GetNumAuctionItems) == "function" and J(GetNumAuctionItems("list")) or "none" end
+    T.eq(ok(9, f, ERA), "returned [0|0, 0, 0|0|0|0|0, 0|0]", "Era: two guild values, five armor values, two auction values")
+    T.eq(ok(9, f, FOREVER), "returned [0|0, 0, 0|0|0|0, none]", "Forever: four armor values and no auction list")
 end)
 
 test("level 9 character: the state stays across ctx.reload, ctx.character() reads it and reset clears it, and the state option sets it up", function()
@@ -219,7 +272,7 @@ test("level 9 character: loot, a trainer, inspect, movement, the platform and Le
         NotifyInspect("target")
         return idle .. "#" .. J(GetNumLootItems(), LootSlotHasItem(1), LootSlotHasItem(3), J(GetLootSlotInfo(2)), IsTradeskillTrainer(), IsFalling(), IsWindowsClient(), IsMacClient(),
             IsPlayerAtEffectiveMaxLevel(), select(5, GetTalentInfo(1, 1)), GetUnspentTalentPoints(), ctx.character().inspecting, table.concat(got, ","))
-    end, ERA), "returned [0|false|false|true|false|true#3|true|false|132911|Wool Cloth|3|2|false|true|true|false|true|true|1|0|target|CHARACTER_POINTS_CHANGED|0,LOOT_OPENED|false,CHARACTER_POINTS_CHANGED|-1]")
+    end, ERA), "returned [0|false|false|true|false|true#3|true|false|132911|Wool Cloth|3|nil|2|false|false|nil|nil|true|true|false|true|true|1|0|target|CHARACTER_POINTS_CHANGED|0,LOOT_OPENED|false,CHARACTER_POINTS_CHANGED|-1]")
 end)
 
 test("level 8 character: level 8 keeps its idle answers (a unit that is not there still answers the player's name, the lists answer nothing)", function()
@@ -252,7 +305,7 @@ test("bar-capi: items a recordings folder holds answer equippable, ranged, consu
             C_Item.IsConsumableItem(90003), C_Item.IsConsumableItem(90001), C_Item.DoesItemExistByID(90001), C_Item.DoesItemExistByID(5),
             C_Item.GetItemIDForItemInfo("Test Bow"), C_Item.GetItemIDForItemInfo("item:90003"), C_Item.GetItemIDForItemInfo("|cff|Hitem:90001::::|h[x]|h|r"),
             C_Item.GetDetailedItemLevelInfo(90001), (C_Item.GetItemInfo("Test Blade")), select(7, C_Item.GetItemInfoInstant(90001)))
-    end, ERA, spec), "returned [true|false|true|false|true|false|true|false|90002|90003|90001|40|Test Blade|8]")
+    end, ERA, spec), "returned [true|false|false|false|true|false|true|false|90002|90003|90001|40|Test Blade|8]") -- gap I19: ItemHasRange is false for a bow too
 end)
 
 test("bar-capi: IsEquippedItem answers from the worn items of the character state", function()
@@ -295,7 +348,7 @@ test("bar-capi: the specialization is the talent tree with the most points, the 
         local events = st.capi.set({ specGroup = 2, numSpecGroups = 2 })
         return idle .. "#" .. J(tie, spec, id, name, icon, group, C_SpecializationInfo.GetActiveSpecGroup(), GetNumSpecGroups(), events[1][1],
             C_SpecializationInfo.GetNumSpecializationsForClassID(1), C_SpecializationInfo.GetNumSpecializationsForClassID(11))
-    end, FOREVER), "returned [nil|nil#1|2|2|Fury|222|1|1|2|2|ACTIVE_TALENT_GROUP_CHANGED|3|4]")
+    end, FOREVER), "returned [nil|nil#1|2|2|Fury|222|1|1|2|2|ACTIVE_TALENT_GROUP_CHANGED|1|1]") -- gap S6: Forever 1.60.1 has one specialization for each class that exists
 end)
 
 test("bar-capi: aura sounds and private aura anchors keep what is added and answer ids", function()
@@ -329,7 +382,7 @@ test("bar-capi: encounter timeline script events keep their state on the game's 
         T.CancelEditModeEvents()
         local ok2 = pcall(T.AddScriptEvent, { spellID = 1 })
         return J(none, live, mid, after, out, #T.GetEventList(), ok2)
-    end, FOREVER), "returned [false|false|0|1|2|true|0|1|1|2|2|3|2|false|0|1|nil|2|false|30|3|0|false]")
+    end, FOREVER), "returned [false|false|0|1|2|true|0|1|1|2|2|3|2|false|0|1|nil|2|false|0|0|0|false]") -- gap I17: AddEditModeEvents adds nothing while Edit Mode is closed
 end)
 
 test("bar-capi: gossip, friends and the flags answer from the state the test sets", function()
@@ -422,7 +475,8 @@ end)
 
 test("bar-capi state: the action bar functions answer from the slots of the character", function()
     T.eq(ok(9, function(ctx)
-        local idle = J(C_ActionBar.HasAction(1), C_ActionBar.GetActionTexture(1), C_ActionBar.GetActionCooldown(1), C_ActionBar.GetActionCharges(1), (C_ActionBar.IsActionInRange(1)))
+        local empty = C_ActionBar.GetActionCooldown(1) -- gap S1: an empty slot answers a table, not enabled and not active (measured)
+        local idle = J(C_ActionBar.HasAction(1), C_ActionBar.GetActionTexture(1), empty.isEnabled, C_ActionBar.GetActionCharges(1), (C_ActionBar.IsActionInRange(1)))
         ctx.character({ bags = { [0] = { slots = { [1] = { id = 118, count = 12 } } } }, actionbars = { [1] = { type = "spell", id = 78, charges = 2, maxCharges = 3, inRange = false, assisted = true },
             [2] = { type = "item", id = 118 }, [3] = { type = "macro", id = 1, lossOfControl = { startTime = 5, duration = 3, displayText = "Stun", displayType = 2 } } } })
         local range1 = C_ActionBar.IsActionInRange(1)
@@ -435,7 +489,7 @@ test("bar-capi state: the action bar functions answer from the slots of the char
             C_ActionBar.GetActionDisplayCount(1, 9, "*"), loc.displayText, loc.duration, C_ActionBar.GetActionLossOfControlCooldownInfo(9))
         C_ActionBar.EnableActionRangeCheck(1, false)
         return idle .. "#" .. out .. "#" .. tostring((C_ActionBar.IsActionInRange(1)))
-    end), "returned [false|nil|nil|nil|nil#true|false|nil|false|2|3|0|true|true|false|*|12||Stun|3#nil]")
+    end), "returned [false|nil|false|nil|nil#true|false|nil|false|2|3|0|true|true|false|*|12||Stun|3#nil]")
 end)
 
 test("bar-capi state: the quest log answers watch, selection, failure and abandon from the quest model", function()
@@ -455,6 +509,40 @@ test("bar-capi state: the quest log answers watch, selection, failure and abando
         ctx.advance(0)
         return a .. "#" .. w .. "#" .. J(before, left, sel, C_QuestLog.GetSelectedQuest(), q("GetQuestInfo", 11), q("GetQuestInfo", 12), q("GetMaxNumQuestsCanAccept") == MAX_QUESTLOG_QUESTS, table.concat(got, ","))
     end, FOREVER), "returned [nil|nil|true|false|true|false|Go east|0#true|true|false|true#2|1|11|0|nil|nil|true|QUEST_WATCH_LIST_CHANGED|12|true,QUEST_WATCH_LIST_CHANGED|12|false,QUEST_REMOVED|11|false]")
+end)
+
+-- gap U4: measured on Era 1.15.9 (CTProbe v16, 239 of 239 health), a full bar reads 1: UnitHealthPercent is a ratio, so half a bar reads 0.5.
+test("level 9 character: UnitHealthPercent and UnitPowerPercent are ratios (measured: a full bar reads 1)", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(UnitHealthPercent("player"), UnitPowerPercent("player"))
+        ctx.character({ player = { health = 50, maxHealth = 100, power = 25, maxPower = 100 } })
+        return idle .. "#" .. J(UnitHealthPercent("player"), UnitPowerPercent("player"))
+    end, ERA), "returned [1|0#0.5|0.25]") -- the idle Warrior has no rage (measured, gap U4), so its power bar reads 0
+end)
+
+-- gap U5: UnitIsBattlePet answers one nil for a unit that is no battle pet (measured, Era 1.15.9 CTProbe v16), true when the state says so.
+test("level 9 character: UnitIsBattlePet answers nil for the player and true for a marked unit", function()
+    T.eq(ok(9, function(ctx)
+        local idle = J(select("#", UnitIsBattlePet("player")), UnitIsBattlePet("player"))
+        ctx.character({ player = { battlePet = true } })
+        return idle .. "#" .. J(UnitIsBattlePet("player"))
+    end, ERA), "returned [1|nil#true]")
+end)
+
+-- gap I8: the census gives MAX_QUESTLOG_QUESTS 20 on Era and 40 on Forever (Forever 1.60.1); with the global missing the fallback is the same number.
+test("level 9: GetMaxNumQuestsCanAccept falls back to the census number when the global is missing (Era 20, Forever 40)", function()
+    local f = function(ctx) local keep = MAX_QUESTLOG_QUESTS; MAX_QUESTLOG_QUESTS = nil; local n = C_QuestLog.GetMaxNumQuestsCanAccept(); MAX_QUESTLOG_QUESTS = keep; return n, keep end
+    T.eq(ok(9, f, ERA), "returned [20, 20]")
+    T.eq(ok(9, f, FOREVER), "returned [40, 40]")
+end)
+
+-- gap I2: the bank container (-1) holds NUM_BANKGENERIC_SLOTS (24 on Era in the census), not the 28 issue #412 guessed.
+test("level 9 character: the bank container has the census's 24 generic slots", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ bags = { [-1] = { slots = { [24] = 6948 } } } })
+        return J(C_Container.GetContainerNumSlots(-1), NUM_BANKGENERIC_SLOTS, C_Container.GetContainerNumSlots(0))
+    end, ERA), "returned [24|24|20]")
+    charError({ bags = { [-1] = { slots = { [25] = 6948 } } } }, "outside its 24 slots")
 end)
 
 test("bar-capi state: Era's C_QuestLog.GetQuestInfo answers the title of a quest id, the maximum comes from the census", function()
@@ -562,14 +650,25 @@ test("bar-capi state: map areas, groups and waypoints read the harvested map tre
         local queued = #ctx.state().queue
         ctx.advance(0)
         return idle .. "#" .. J(C_Map.GetAreaInfo(14), C_Map.GetMapGroupID(1411), #m, m[1].mapID, m[1].name, m[2].mapID, can, set, C_Map.GetUserWaypoint(), queued, #ctx.state().queue)
-    end, FOREVER), "returned [nil|nil|nil#Durotar|5|2|1411|Durotar|1412|true|true|false|false|true|false|1411|nil|2|0]")
+    end, FOREVER), "returned [nil|nil|nil#Durotar|5|2|1411|Durotar|1412|true|true|false|true|true|false|1411|nil|2|0]") -- gap M3, measured: 947 (the world map, type 1) can hold a waypoint
+end)
+
+-- gap C4, measured (CTProbe: Era 1.15.9.71313, Forever 1.60.1.71309): closedInfoFrames answers false for every index while it is empty; a CVar that is no bit field and an unknown name answer nothing
+test("bar-capi state: the bit field CVar closedInfoFrames answers false while it is empty", function()
+    withRealData()
+    local f = function()
+        return J(C_CVar.GetCVarBitfield("closedInfoFrames", 0), C_CVar.GetCVarBitfield("closedInfoFrames", 1), C_CVar.GetCVarBitfield("closedInfoFrames", 33),
+            tostring((C_CVar.GetCVarBitfield("ctprobeNoSuchCVar", 1))), select("#", C_CVar.GetCVarBitfield("ctprobeNoSuchCVar", 1)))
+    end
+    T.eq(ok(9, f, FOREVER), "returned [false|false|false|nil|0]")
+    T.eq(ok(9, f, ERA), "returned [false|false|false|nil|0]")
 end)
 
 test("bar-capi state: CVar bit fields read and write the bits of a CVar, the daily reset counts down on the server clock", function()
     withRealData()
     T.eq(ok(9, function(ctx)
         SetCVar("closedInfoFrames", "5")
-        local a = J(C_CVar.GetCVarBitfield("closedInfoFrames", 1), C_CVar.GetCVarBitfield("closedInfoFrames", 2), C_CVar.GetCVarBitfield("closedInfoFrames", 3), C_CVar.GetCVarBitfield("noSuchCvar", 1))
+        local a = J(C_CVar.GetCVarBitfield("closedInfoFrames", 1), C_CVar.GetCVarBitfield("closedInfoFrames", 2), C_CVar.GetCVarBitfield("closedInfoFrames", 3), (C_CVar.GetCVarBitfield("noSuchCvar", 1)))
         local set = J(C_CVar.SetCVarBitfield("closedInfoFrames", 2, true), C_CVar.SetCVarBitfield("closedInfoFrames", 1, false), C_CVar.SetCVarBitfield("noSuchCvar", 1, true), GetCVar("closedInfoFrames"))
         local r = C_DateAndTime.GetSecondsUntilDailyReset()
         local real = GetServerTime

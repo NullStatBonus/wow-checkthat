@@ -42,6 +42,8 @@ test("feat/l9-v17-consumers: spell flags and text come from the recording; an un
     T.eq(ok(9, f, nil, REC), "returned [true, true, true, true, true, Rank 3, Fixture spell text, 6000, 1500, 25, nil]")
     T.eq(ok(9, function() return IsPassiveSpell(1001, "spell") end, nil, REC) ~= "returned [true]", true, "a spell book slot is not a spell id")
     T.eq(ok(9, function() return GetSchoolString(4), GetSchoolString(1) end, nil, REC), "returned [Fire, Physical]")
+    -- gap S10: a mask of several schools has the recorded name in C_Spell too (Era and Forever answer "Holystrike" for 3)
+    T.eq(ok(9, function() return C_Spell.GetSchoolString(3), C_Spell.GetSchoolString(4), C_Spell.GetSchoolString(64) end, nil, REC), "returned [Holystrike, Fire, Arcane]")
     T.eq(ok(8, function() return IsPassiveSpell(1001) end, nil, REC), "returned []")
 end)
 
@@ -52,7 +54,7 @@ test("feat/l9-v17-consumers: Era talents come from the recorded trees with no po
         local pt, pc = GetTalentPrereqs(1, 2)
         return GetNumTalentTabs(), name, spent, bg, GetNumTalents(1), tn, tier, col, rank, max, exc, avail, pt, pc
     end
-    T.eq(ok(9, f, nil, REC), "returned [2, Fixture Tree, 0, FixtureBackground, 2, Second, 2, 2, 0, 1, true, false, 1, 2]")
+    T.eq(ok(9, f, nil, REC), "returned [2, Fixture Tree, 0, FixtureBackground, 2, Second, 2, 2, 0, 1, true, true, 1, 2]") -- gap S5: available is true at every tier (measured)
     T.eq(ok(9, function() GetNumTalents(1); return (select(5, GetTalentInfo(2, 1))) end, nil, REC), "returned [0]")
     T.ok(ok(8, function() return GetNumTalentTabs() end, nil, REC) ~= "returned [2]", "level 8 does not read the recording")
 end)
@@ -282,7 +284,7 @@ test("feat/bar-final: the specialization role comes from the class, the tab's ow
         return J(fresh, GetSpecializationRole(), GetTalentGroupRole(1), GetTalentGroupRole(2), GetNumSpecializations())
     end
     T.eq(final(f, ERA), "returned [DAMAGER|TANK|3|TANK|TANK|nil|3]")
-    T.eq(final(function() return GetNumSpecializations() end, FOREVER), "returned [3]")
+    T.eq(final(function() return GetNumSpecializations() end, FOREVER), "returned [1]") -- gap S6: one specialization for a Warrior on Forever 1.60.1 (measured)
 end)
 
 test("feat/bar-final: a talent is found by its id and preview points stop at the rank limit", function()
@@ -312,6 +314,20 @@ test("feat/bar-final: a unit's selection type follows its reaction, a missing un
         local r, g, b = UnitSelectionColor("player")
         return J(none, UnitSelectionType("target"), r, g, b, UnitInBattleground("player"))
     end, FOREVER), "returned [4|5|4|0|0|0|1|nil]")
+end)
+
+test("a quest data request answers with QUEST_DATA_LOAD_RESULT on Forever, which has the function (gap M16)", function()
+    local function f(ctx)
+        local got = {}
+        local fr = CreateFrame("Frame")
+        fr:RegisterEvent("QUEST_DATA_LOAD_RESULT")
+        fr:SetScript("OnEvent", function(_, e, id, okay) got[#got + 1] = e .. ":" .. id .. ":" .. tostring(okay) end)
+        local r = C_QuestLog.RequestLoadQuestByID(1)
+        local before = #got
+        ctx.advance(1)
+        return J(r, before, table.concat(got, ","))
+    end
+    T.eq(final(f, FOREVER), "returned [nil|0|QUEST_DATA_LOAD_RESULT:1:true]")
 end)
 
 test("feat/bar-final: a data request answers with its load event, true for an item (through the item queue) and a spell the client has data for", function()
@@ -392,12 +408,23 @@ test("feat/bar-final: a boolean picks a color value, the combat log call is the 
     T.eq(final(function() return select("#", C_CombatLog.GetCurrentEventInfo()), select("#", CombatLogGetCurrentEventInfo()) end, ERA), "returned [0, 0]")
 end)
 
-test("feat/bar-final: AbbreviateLargeNumbers follows the breakpoint data and falls back to AbbreviateNumbers", function()
-    T.eq(final(function()
+test("feat/bar-final: AbbreviateLargeNumbers follows the breakpoint data and counts in whole thousands and millions without it (gap M8)", function()
+    -- measured (CTProbe, Era 1.15.9.71313 and Forever 1.60.1.71309): from 100,000 " K", from 100,000,000 " M"; below that BreakUpLargeNumbers
+    local body = function()
         local data = { { breakpoint = 1000000, abbreviation = "M", significandDivisor = 100000, fractionDivisor = 10 }, { breakpoint = 1000, abbreviation = "K", significandDivisor = 100, fractionDivisor = 10 } }
         return J(AbbreviateLargeNumbers(1234567, { breakpointData = data }), AbbreviateLargeNumbers(15500, { breakpointData = data }), AbbreviateLargeNumbers(999, { breakpointData = data }),
-            AbbreviateLargeNumbers(15500) == AbbreviateNumbers(15500), AbbreviateLargeNumbers("x"))
-    end, FOREVER), "returned [1.2M|15.5K|999|true|nil]")
+            AbbreviateLargeNumbers(1234), AbbreviateLargeNumbers(99999), AbbreviateLargeNumbers(123456), AbbreviateLargeNumbers(1234567), AbbreviateLargeNumbers(12345678901),
+            AbbreviateLargeNumbers(-1234567), AbbreviateLargeNumbers(1234.5), AbbreviateLargeNumbers("x"))
+    end
+    T.eq(final(body, FOREVER), "returned [1.2M|15.5K|999|1,234|99,999|123 K|1234 K|12345 M|-1,234,567|1,234|nil]")
+    T.eq(final(body, ERA), "returned [1.2M|15.5K|999|1234|99999|123 K|1234 K|12345 M|1234567|1234.5|nil]")
+end)
+
+-- gap M8: AbbreviateNumbers past the K and M rows (Era 1.15.9.71313 reads the bare number, Forever 1.60.1.71309 reads B and T)
+test("AbbreviateNumbers reads 1e10 and more as the client does", function()
+    local body = function() return J(AbbreviateNumbers(1234567), AbbreviateNumbers(12345678901), AbbreviateNumbers(1e12), AbbreviateNumbers(-1234567)) end
+    T.eq(final(body, FOREVER), "returned [1.2M|12B|1T|-1234567]")
+    T.eq(final(body, ERA), "returned [1.2M|12|1|-1234567]")
 end)
 
 test("feat/bar-final: spell overrides, spellbook membership and the spellbook item type come from the character", function()

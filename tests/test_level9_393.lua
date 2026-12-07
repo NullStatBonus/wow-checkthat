@@ -35,15 +35,19 @@ test("level 9: GetAddOnMetadata answers any TOC key, without regard to case; lev
     local restore = H.snapshot()
     T.finally(restore)
     local list = { { name = "Mock", fields = { title = "Mock", iconTexture = nil, icontexture = "Interface\\X", category = "Dev", group = "G",
-        interface = "11509", savedvariables = "MockDB", ["x-site"] = "s" }, state = function() return true, true end } }
+        interface = "11509", savedvariables = "MockDB", optionaldeps = "A", requireddeps = "B", dependencies = "C", iconatlas = "At", ["x-site"] = "s" }, state = function() return true, true end } }
     H.stub(_G, "C_AddOns", { GetAddOnMetadata = function() end, IsAddOnLoaded = function() end })
     H.addons(list)
     T.eq(C_AddOns.GetAddOnMetadata("Mock", "Title"), "Mock")
     T.eq(C_AddOns.GetAddOnMetadata("Mock", "IconTexture"), nil, "not level 9: IconTexture reads nil")
     T.eq(C_AddOns.GetAddOnMetadata("Mock", "Interface"), nil)
     H.addons(list, true)
-    for key, want in pairs({ IconTexture = "Interface\\X", CATEGORY = "Dev", group = "G", Interface = "11509", SavedVariables = "MockDB", ["X-Site"] = "s" }) do
+    for key, want in pairs({ IconTexture = "Interface\\X", CATEGORY = "Dev", group = "G", ["X-Site"] = "s" }) do
         T.eq(C_AddOns.GetAddOnMetadata("Mock", key), want, key)
+    end
+    -- gap W4: measured on Era 1.15.9 and Forever 1.60.1 (CTProbe v14), a TOC line the game keeps to itself reads nil in any case
+    for _, key in ipairs({ "Interface", "INTERFACE", "SavedVariables", "OptionalDeps", "RequiredDeps", "Dependencies", "IconAtlas" }) do
+        T.eq(C_AddOns.GetAddOnMetadata("Mock", key), nil, key .. " reads nil")
     end
     T.eq(C_AddOns.GetAddOnMetadata("Mock", "NoSuch"), nil, "a key with no TOC line reads nil")
     T.eq(select("#", C_AddOns.GetAddOnMetadata("Nobody", "Title")), 1, "an addon that is not installed answers one nil")

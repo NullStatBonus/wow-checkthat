@@ -713,18 +713,31 @@ function Runner.run(spec, opts)
             rawset(f, "RegisterEvent", function(self, ev) self.events[ev] = true end)
             if lifecycle then rawset(f, "UnregisterEvent", function(self, ev) self.events[ev] = nil end) end
             if timed then -- the client refuses an event it does not have
-                local function register(self, ev)
-                    if not events[ev] then error(("Frame:RegisterEvent(): Attempt to register unknown event \"%s\""):format(tostring(ev)), 3) end
+                -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap H6): the client reads an event name in any case; an unknown name
+                -- (a number or "" too) raises the text with its function name twice for RegisterEvent and UnregisterEvent and once for
+                -- RegisterUnitEvent; no name at all raises the usage text.
+                local function canon(ev)
+                    if type(ev) == "string" and not events[ev] and events[ev:upper()] then return ev:upper() end
+                    return ev
+                end
+                local function register(self, ev, unit)
+                    if ev == nil then error("bad argument #2 to '?' (Usage: local registered = self:" .. (unit and "RegisterUnitEvent(eventName [, unit...])" or "RegisterEvent(eventName)") .. ")", 3) end
+                    ev = canon(ev)
+                    if not events[ev] then
+                        local name = unit and "Frame:RegisterUnitEvent(): " or "Frame:RegisterEvent(): Frame:RegisterEvent(): "
+                        error((name .. "Attempt to register unknown event \"%s\""):format(tostring(ev)), 3)
+                    end
                     self.events[ev] = true
+                    return ev
                 end
                 rawset(f, "RegisterEvent", function(self, ev)
-                    register(self, ev)
+                    ev = register(self, ev)
                     local u = rawget(self, "units"); if u then u[ev] = nil end
                     if unitOrder[self] then unitOrder[self][ev] = nil end
                 end)
                 -- A unit event reaches the frame only for its units: the first value of the event names the unit.
                 rawset(f, "RegisterUnitEvent", function(self, ev, ...)
-                    register(self, ev)
+                    ev = register(self, ev, true)
                     local units, order = {}, {}
                     for i = 1, select("#", ...) do local u = select(i, ...); if u and not units[u] then units[u] = true; order[#order + 1] = u end end
                     if next(units) then local u = rawget(self, "units") or {}; rawset(self, "units", u); u[ev] = units end
@@ -739,12 +752,19 @@ function Runner.run(spec, opts)
                 -- true and the units RegisterUnitEvent named, in their order; false for an event the frame does not get, and for one
                 -- it gets only through RegisterAllEvents (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1: BAG_UPDATE and PLAYER_LOGIN)
                 rawset(f, "IsEventRegistered", function(self, ev)
+                    if type(ev) == "string" and not self.events[ev] and self.events[ev:upper()] then ev = ev:upper() end -- any case (gap H6)
                     if not self.events[ev] then return false end
                     local order = unitOrder[self] and unitOrder[self][ev]
                     if order then return true, unpack(order) end
                     return true
                 end)
                 rawset(f, "UnregisterEvent", function(self, ev)
+                    if timed and events then -- gap H6: an event the client does not have raises
+                        if type(ev) == "string" and not events[ev] and events[ev:upper()] then ev = ev:upper() end
+                        if ev ~= nil and not events[ev] then
+                            error(("Frame:UnregisterEvent(): Frame:UnregisterEvent(): Attempt to unregister unknown event \"%s\""):format(tostring(ev)), 2)
+                        end
+                    end
                     self.events[ev] = nil
                     local u = rawget(self, "units"); if u then u[ev] = nil end
                     if unitOrder[self] then unitOrder[self][ev] = nil end

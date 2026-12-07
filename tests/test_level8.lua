@@ -18,6 +18,36 @@ local function ok(level, fn, toc, spec)
     return s.detail, r
 end
 
+test("level 8: the calendar time has a day field on Era only, and the game clock matches the calendar (gap M1)", function()
+    local function f()
+        local t = C_DateAndTime.GetCurrentCalendarTime()
+        local h, m = GetGameTime()
+        return t.day ~= nil and t.day == t.monthDay, t.hour == h and t.minute == m
+    end
+    T.eq(ok(8, f), "returned [true, true]", "Era")
+    T.eq(ok(8, function() return C_DateAndTime.GetCurrentCalendarTime().day end, FOREVER), "returned [nil]", "Forever has no day field")
+end)
+
+test("level 8: the built-in city rectangles are the measured ones, and Era's Stormwind City is smaller than Forever's (gap M13)", function()
+    local function corners(client)
+        local d = dofile("tests/fake_defaults.lua")({ st = {}, client = client })
+        local v = function(id, x, y) local _, p = d["C_Map.GetWorldPosFromMapPos"](id, { x = x, y = y }); return ("%.2f,%.2f"):format(p.x, p.y) end
+        return v(1453, 0, 0) .. "|" .. v(1453, 1, 1) .. "|" .. v(1455, 0, 0) .. "|" .. v(1454, 0, 0) .. "|" .. v(1456, 1, 1)
+    end
+    T.eq(corners("era"), "-8278.85,1380.97|-9175.20,36.70|-4569.24,-713.59|2273.88,-3680.60|-1545.83,-527.08", "Era")
+    T.eq(corners("forever"), "-7995.83,1722.92|-9154.17,-14.58|-4569.24,-713.59|2273.88,-3680.60|-1545.83,-527.08", "Forever")
+end)
+
+test("level 8: C_Texture.GetAtlasInfo raises for a nil name, answers nothing for a number or an empty name, and has no filename (gap M17)", function()
+    local d = dofile("tests/fake_defaults.lua")({ st = {}, client = "era" })
+    local get = d["C_Texture.GetAtlasInfo"]
+    T.raises(function() get(nil) end, "Usage: local info = C_Texture.GetAtlasInfo(atlas)")
+    T.eq(get(5), nil); T.eq(get(""), nil)
+    local a = get("Some-Atlas")
+    T.eq(a.width, 16); T.eq(a.filename, nil, "the game's table has no filename field")
+    T.eq(get("SOME-ATLAS").width, 16, "the name is not case sensitive")
+end)
+
 test("the runner knows level 8", function() T.ok(Runner.LEVEL >= 8) end)
 
 -- #367
@@ -74,7 +104,8 @@ test("level 8: a dependency loads first from its sibling folder, with its ADDON_
         local n = ctx.ns
         return n.parent ~= nil, n.parent.loadedDuring, n.parentLoaded, n.parent.events, n.shared, n.game, n.only, n.german
     end, FX .. "L8Child/L8Child_Vanilla.toc")
-    T.eq(d, "returned [true, false, true, L8Parent;L8Child;, true, Vanilla, vanilla, nil]", "loaded is the second value of IsAddOnLoaded")
+    -- gap H1: Era also loads OnlyCamelot.lua (a file that names only camelot loads on Era, measured), after OnlyVanilla.lua, so it sets the last value
+    T.eq(d, "returned [true, false, true, L8Parent;L8Child;, true, Vanilla, camelot, nil]", "loaded is the second value of IsAddOnLoaded")
     T.eq(ok(8, function(ctx) return ctx.ns.game, ctx.ns.only end, FX .. "L8Child/L8Child_Camelot.toc"), "returned [Camelot, camelot]")
 end)
 
@@ -107,6 +138,21 @@ test("H.tocLine reads variables and load conditions for each client", function()
     T.eq(H.tocLine("x.lua [AllowLoadGameType standard, camelot]", "era"), nil)
     T.eq(H.tocLine("x.lua [AllowLoadGameType futuregame]", "era"), "x.lua ", "only unknown types: the line stays (wiki)")
     T.eq(H.tocLine("x.lua [ExcludeLoadGameType vanilla]", "era"), nil)
+    -- gap H1, measured (CTProbe: Era 1.15.9.71313, Forever 1.60.1.71309): Era loads a file that names only forever or camelot; Forever skips vanilla and standard
+    T.eq(H.tocLine("x.lua [AllowLoadGameType forever]", "era"), "x.lua ")
+    T.eq(H.tocLine("x.lua [AllowLoadGameType camelot]", "era"), "x.lua ")
+    T.eq(H.tocLine("x.lua [AllowLoadGameType mainline]", "era"), nil)
+    T.eq(H.tocLine("x.lua [AllowLoadGameType standard]", "era"), nil)
+    T.eq(H.tocLine("x.lua [AllowLoadGameType forever]", "forever"), "x.lua ")
+    T.eq(H.tocLine("x.lua [AllowLoadGameType vanilla]", "forever"), nil)
+    T.eq(H.tocLine("x.lua [AllowLoadGameType classic]", "forever"), nil)
+    T.eq(H.tocLine("x.lua [ExcludeLoadGameType standard]", "era"), "x.lua ")
+    T.eq(H.tocLine("x.lua [ExcludeLoadGameType standard]", "forever"), "x.lua ")
+    -- gap H2: [Family] and [Game] read Classic and Vanilla on Era, Mainline and Camelot on Forever; AllowLoad takes game in any case, not glue
+    T.eq(H.tocLine("a/[Family]/[Game].lua", "era"), "a/Classic/Vanilla.lua")
+    T.eq(H.tocLine("x.lua [AllowLoad game]", "forever"), "x.lua "); T.eq(H.tocLine("x.lua [AllowLoad Both]", "era"), "x.lua ")
+    T.eq(H.tocLine("x.lua [AllowLoadEnvironment Global]", "era"), "x.lua "); T.eq(H.tocLine("x.lua [AllowLoadEnvironment Secure]", "forever"), nil)
+    T.eq(H.tocLine("x.lua [AllowLoadTextLocale enUS,deDE]", "era", "enUS"), "x.lua "); T.eq(H.tocLine("x.lua [AllowLoadTextLocale deDE]", "era", "enUS"), nil)
     T.eq(H.tocLine("x.lua [AllowLoad Glue]", "era"), nil)
     T.eq(H.tocLine("[name].lua", "era"), "[name].lua", "a bracket that is no directive stays")
 end)
@@ -232,6 +278,18 @@ test("level 8: C_EncodingUtil round-trips Base64, Deflate and CBOR", function()
         local back = E.DeserializeCBOR(E.DecompressString(E.DecodeBase64(packed)))
         return back[1], back[2], back[3].three
     end, FOREVER), "returned [1, two, 3]")
+end)
+
+-- gap M11, measured (CTProbe: Era 1.15.9.71313, Forever 1.60.1.71309): Gzip compresses and round-trips with the gzip header and trailer; no source raises
+test("level 8: C_EncodingUtil compresses and decompresses Gzip, and CompressString with no source raises", function()
+    T.eq(ok(8, function()
+        local E, M = C_EncodingUtil, Enum.CompressionMethod
+        local src = string.rep("hello world ", 50)
+        local g = E.CompressString(src, M.Gzip)
+        local crc = E.CompressString("123456789", M.Gzip)
+        local bad, err = pcall(E.CompressString, nil)
+        return M.Gzip, g:byte(1) .. "," .. g:byte(2), #g < #src, E.DecompressString(g, M.Gzip) == src, crc:byte(-8) .. "," .. crc:byte(-5), tostring(bad), err
+    end, FOREVER), "returned [2, 31,139, true, true, 38,203, false, bad argument #1 to '?' (Usage: local output = C_EncodingUtil.CompressString(source [, method, level]))]")
 end)
 
 -- #371

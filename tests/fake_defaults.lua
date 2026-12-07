@@ -7,7 +7,7 @@
 -- client has the name and level 7 left a stub. env: client ("era" or "forever"), st (the fake client's state: combat, cvars,
 -- addonSent), addons (the H.addons list), events (the client's event set, or nil), profile ({ name, realm, guid, level, mapID,
 -- zone }), cvars (the census's CVar defaults, or nil).
--- Values chosen without a measurement say "(unmeasured, chosen)"; the rest cite the wiki or Blizzard's source.
+-- Values chosen without a measurement say "(unmeasured, chosen)"; the rest cite the wiki or Blizzard's source. Each such line names its gap id from tools/ctprobe/gaps.json (for example gap M7).
 
 -- CVar defaults when the census has none (#369 adds the measured list): the ones addons read at load (wiki: Console variables).
 local BUILTIN_CVARS = {
@@ -42,17 +42,20 @@ local ITEM_SUBCLASS = {
 
 -- A small map tree around the character (uiMapIDs from the wiki's UiMapID list, the same on Era and Forever): Azeroth, the two
 -- continents and the four capitals. #373 adds the measured tree.
--- Each continent and city has an instance and a world rectangle (top, left, width, height in yards; unmeasured, chosen: inside
+-- Each continent and city has an instance and a world rectangle (top, left, width, height in yards; measured for the four cities (gap M13), chosen for the rest: inside
 -- its parent, so map code such as HereBeDragons builds its tables).
 local MAPS = {
     [947] = { name = "Azeroth", mapType = 0, parentMapID = 0 },
     [1414] = { name = "Kalimdor", mapType = 2, parentMapID = 947, instance = 1, rect = { 10000, 6000, 17000, 12000 } },
     [1415] = { name = "Eastern Kingdoms", mapType = 2, parentMapID = 947, instance = 0, rect = { 4000, 5000, 20000, 16000 } },
-    [1453] = { name = "Stormwind City", mapType = 3, parentMapID = 1415, instance = 0, rect = { -8000, 1000, 1700, 1200 } },
-    [1455] = { name = "Ironforge", mapType = 3, parentMapID = 1415, instance = 0, rect = { -4000, -2000, 1000, 700 } },
-    [1454] = { name = "Orgrimmar", mapType = 3, parentMapID = 1414, instance = 1, rect = { 2000, -3800, 1700, 1100 } },
-    [1456] = { name = "Thunder Bluff", mapType = 3, parentMapID = 1414, instance = 1, rect = { -500, -1000, 1000, 700 } },
+    [1453] = { name = "Stormwind City", mapType = 3, parentMapID = 1415, instance = 0, rect = { -7995.83, 1722.92, 1737.504, 1158.34 } },
+    [1455] = { name = "Ironforge", mapType = 3, parentMapID = 1415, instance = 0, rect = { -4569.241, -713.591, 790.625, 527.604 } },
+    [1454] = { name = "Orgrimmar", mapType = 3, parentMapID = 1414, instance = 1, rect = { 2273.877, -3680.601, 1402.604, 935.417 } },
+    [1456] = { name = "Thunder Bluff", mapType = 3, parentMapID = 1414, instance = 1, rect = { -850, 516.667, 1043.75, 695.833 } },
 }
+-- The four city rectangles are measured (gap M13; Era 1.15.9.71313 and Forever 1.60.1.71309: C_Map.GetWorldPosFromMapPos at the map's corners).
+-- Only Stormwind City differs: Era's map is smaller. The continent rectangles and the other maps stay chosen (gap M13).
+local ERA_STORMWIND_RECT = { -8278.851, 1380.971, 1344.271, 896.354 }
 
 return function(env)
     local st, client = env.st, env.client
@@ -63,7 +66,7 @@ return function(env)
     local zone = p.zone or "Stormwind City"
     local d = {}
     -- Functions below that keep state or compute their answer (a CVar store, a sound handle counter, a formatter, the census's quality
-    -- colours, a string compare) rather than answer a chosen constant: the coverage report counts them modeled (feat/l9-charstate).
+    -- colours, a string compare) rather than answer a fixed constant: the coverage report counts them modeled (feat/l9-charstate).
     env.behaviorNames = {}
     for _, name in ipairs({ "GetCVar", "GetCVarBool", "GetCVarDefault", "SetCVar", "C_CVar.GetCVar", "C_CVar.GetCVarBool", "C_CVar.GetCVarDefault",
         "C_CVar.SetCVar", "PlaySound", "PlaySoundFile", "PlayMusic", "issecretvalue", "issecrettable", "canaccessvalue", "canaccesstable",
@@ -83,6 +86,9 @@ return function(env)
     -- #373: the harvested map tree replaces the small built-in one; harvested spells give names and icons.
     local data = env.data or {}
     local MAPS = MAPS
+    if client == "era" then
+        MAPS = setmetatable({ [1453] = setmetatable({ rect = ERA_STORMWIND_RECT }, { __index = MAPS[1453] }) }, { __index = MAPS })
+    end
     if data.maps and next(data.maps) then
         MAPS = {}
         for id, m in pairs(data.maps) do MAPS[id] = { name = m.name, mapType = m.mapType, parentMapID = m.parent or 0, instance = m.instance, rect = m.rect, areaID = env.level9 and m.areaID or nil } end
@@ -110,10 +116,12 @@ return function(env)
     d.UnitEffectiveLevel = d.UnitLevel
     d.UnitSex = function(u) if isPlayer(u) then return 2 end end -- 2 is male (wiki: API UnitSex)
     d.UnitClassBase = function(u) if isPlayer(u) then local _, file, id = _G.UnitClass("player"); return file, id end end
-    d.UnitHealth = function(u) if isPlayer(u) then return 100 end; return 0 end -- (unmeasured, chosen)
+    -- Health is 100 of 100 (unmeasured, chosen, gap U4: it depends on the level; a level 1 Warrior has 70, a level 10 Hunter 239). A fresh Warrior has
+    -- no rage: power 0 of 100 (measured, Era 1.15.9 CTProbe v19). Forever hands an addon a secret number for the player's health and power (not modeled).
+    d.UnitHealth = function(u) if isPlayer(u) then return 100 end; return 0 end
     d.UnitHealthMax = d.UnitHealth
-    d.UnitPower = function(u) if isPlayer(u) then return 100 end; return 0 end -- (unmeasured, chosen)
-    d.UnitPowerMax = d.UnitPower
+    d.UnitPower = function(u) return 0 end
+    d.UnitPowerMax = function(u) if isPlayer(u) then return 100 end; return 0 end
     d.UnitAffectingCombat = function(u) return isPlayer(u) and st.combat or false end
     d.UnitIsDead = function() return false end
     d.UnitIsDeadOrGhost = function() return false end
@@ -153,13 +161,20 @@ return function(env)
 
     -- Where the character is (wiki: API GetInstanceInfo, IsInInstance; uiMapID 1453 is Stormwind City).
     d.IsInInstance = function() return false, "none" end
+    -- Measured (Era 1.15.9.71313 and Forever 1.60.1.71309, gap M15): no saved instances is 0; Era's auction list is empty with 0 and 0 (Forever has no such function).
+    if env.level9 then -- level 9 only: level 8 keeps the names main installed
+        d.GetNumSavedInstances = function() return 0 end
+        d.GetNumAuctionItems = function() return 0, 0 end
+    end
     d.GetInstanceInfo = function() return "Eastern Kingdoms", "none", 0, "", 0, 0, false, 0, 0, nil end
     d.GetRealZoneText = function() return zone end
     d.GetZoneText = function() return zone end
     d.GetSubZoneText = function() return "" end
     d.GetMinimapZoneText = function() return zone end
-    d.GetDungeonDifficultyID = function() return 1 end
-    d.GetRaidDifficultyID = function() return 14 end -- (unmeasured, chosen)
+    -- Measured (CTProbe v19, idle on Era 1.15.9 and Forever 1.60.1, gap U11): Era answers 0 for the dungeon and nothing for the raid and the legacy
+    -- raid; Forever answers 1 for the dungeon and 0 for both raids (the legacy raid keeps its typed answer: nothing on Era, 0 on Forever).
+    d.GetDungeonDifficultyID = function() return client == "forever" and 1 or 0 end
+    d.GetRaidDifficultyID = function() if client == "forever" then return 0 end; return nil end
     d["C_Map.GetBestMapForUnit"] = function(u) if isPlayer(u) then return mapID end end
     d["C_Map.GetFallbackWorldMapID"] = function() return 947 end
     d["C_Map.GetMapInfo"] = function(id)
@@ -211,7 +226,7 @@ return function(env)
         if isPlayer(u) and m and m.rect then return m.rect[1] - m.rect[4] / 2, m.rect[2] - m.rect[3] / 2, 0, m.instance end
     end
 
-    -- The machine (unmeasured, chosen: a 1920x1080 screen at UI scale 1 on Windows, 60 frames a second).
+    -- The machine (unmeasured, chosen, gaps W8, U16: a 1920x1080 screen at UI scale 1 on Windows, 60 frames a second).
     d.GetPhysicalScreenSize = function() return 1920, 1080 end
     d.GetScreenWidth = function() return 1920 end
     d.GetScreenHeight = function() return 1080 end
@@ -232,11 +247,21 @@ return function(env)
     d.GetAutoCompleteRealms = function() return {} end
     -- A file the game knows (wiki: API C_UIFileAsset.IsKnownFile, GetFileIDFromPath): an addon file is known when it is on disk
     -- in the addons folder; any other game path is taken as known, since the fake client has none of the game's files
-    -- (unmeasured, chosen). A known file gets a stable number as its file ID.
+    -- (unmeasured, chosen, gap M12). A known file gets a stable number as its file ID.
+    -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap M12): "" and a folder ("Interface\\Icons") are not known, a TOC file is not known
+    -- (a Lua file and a sound in an addon folder are), an id above 0 is known and 0 is not, and no argument raises the usage text. The game's own file list
+    -- is not in the fake client: an icon path that does not exist (measured unknown) and a sound that Forever lacks (iUiInterfaceButtonA.ogg) read as known.
     local function known(path)
+        if path == nil then error("bad argument #1 to '?' (Usage: local isValid = C_UIFileAsset.IsKnownFile(asset))", 2) end
         if type(path) == "string" then
             local rel = path:gsub("\\", "/"):match("^[Ii]nterface/[Aa]dd[Oo]ns/(.+)$")
-            if not rel then return path ~= "" end
+            if not rel then
+                if path == "" then return false end
+                local flat = path:gsub("\\", "/")
+                local _, slashes = flat:gsub("/", "")
+                return flat:match("%.%w+$") ~= nil or slashes >= 2
+            end
+            if rel:lower():match("%.toc$") then return false end
             if env.addonsRoot and env.io then
                 local f = env.io.open(env.addonsRoot .. "/" .. rel, "rb")
                 if f then f:close(); return true end
@@ -244,7 +269,7 @@ return function(env)
             end
             return true
         end
-        return type(path) == "number"
+        return type(path) == "number" and path > 0
     end
     d["C_UIFileAsset.IsKnownFile"] = known
     d.GetFileIDFromPath = function(path)
@@ -327,6 +352,17 @@ return function(env)
     local function off(a) return env.level9 and a ~= nil and disabled[a.name:lower()] == true end
     d["C_AddOns.GetAddOnInfo"] = function(n)
         local a = find(n)
+        if env.level9 then
+            -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap H9): a name that is no addon answers its own name, no title or notes,
+            -- loadable false, reason "MISSING" and "INSECURE"; an index outside 1 to the count raises; a loadable addon has the reason "" (not nil);
+            -- a name in another case answers the name as it was written.
+            if not a and type(n) == "string" then return n, nil, nil, false, "MISSING", "INSECURE" end
+            if type(n) == "number" and not a then
+                error(("bad argument #1 to '?' (Invalid index %d. AddOn index must be in the range of 1 to %d - Usage: local name, title, notes, loadable, reason, security = C_AddOns.GetAddOnInfo(name))"):format(n, #list), 2)
+            end
+            if not a then return nil end
+            return type(n) == "string" and n or a.name, a.fields.title or a.name, a.fields.notes, not off(a), off(a) and "DISABLED" or "", "INSECURE", false
+        end
         if not a then return nil end
         return a.name, a.fields.title or a.name, a.fields.notes, not off(a), off(a) and "DISABLED" or nil, "INSECURE", false
     end
@@ -385,7 +421,7 @@ return function(env)
     d.GetItemSubClassInfo = d["C_Item.GetItemSubClassInfo"]
 
     -- The game clock is the virtual clock's time of day (wiki: API GetGameTime: hours, minutes), day from 06:00 to 18:00
-    -- (unmeasured, chosen).
+    -- (unmeasured, chosen, gap M1).
     local function hm() local t = _G.time and _G.time() or 0; return math.floor(t / 3600) % 24, math.floor(t / 60) % 60 end
     d.GetGameTime = hm
     d["C_DateAndTime.IsDayTime"] = function() local h = hm(); return h >= 6 and h < 18 end
@@ -393,7 +429,10 @@ return function(env)
     local function calendar()
         local t = _G.date and _G.date("!*t", _G.time and _G.time() or 0)
         if type(t) ~= "table" then return nil end
-        return { year = t.year, month = t.month, monthDay = t.day, weekday = t.wday, hour = t.hour, minute = t.min }
+        local out = { year = t.year, month = t.month, monthDay = t.day, weekday = t.wday, hour = t.hour, minute = t.min }
+        -- Era's table also has a `day` field (Forever's does not; measured, Era 1.15.9.71313 and Forever 1.60.1.71309, gap M1).
+        if client == "era" then out.day = t.day end
+        return out
     end
     d["C_DateAndTime.GetCurrentCalendarTime"] = calendar
     if env.level9 then -- level 9 only (#405)
@@ -410,22 +449,25 @@ return function(env)
             return { month = month, year = year, numDays = last.day, firstWeekday = first.wday }
         end
         d["C_Calendar.GetMonthInfo"] = monthInfo
-        d["C_PetJournal.GetNumPetSources"] = function() return 0 end -- a count a loop reads (unmeasured, chosen: none)
+        d["C_PetJournal.GetNumPetSources"] = function() return 12 end -- measured (CTProbe gaps I16, Era 1.15.9.71313 and Forever 1.60.1.71309): 12 pet sources
         d["C_Calendar.GetNumDayEvents"] = function() return 0 end
         d["C_Calendar.SetAbsMonth"] = function(month, year) absMonth, absYear = tonumber(month), tonumber(year) end
     end
     d["C_DateAndTime.GetServerTimeLocal"] = function() return _G.time and _G.time() or 0 end
-    -- An atlas the client has answers its size; the fake client knows no texture, so every atlas is 16 by 16 (unmeasured, chosen).
+    -- An atlas the client has answers its size; without a recording the fake client knows no texture, so every atlas is 16 by 16 (chosen, gap M17: the real
+    -- ones are, e.g., 128 by 128, and the recording of CTProbe v17 holds them). Measured (Era 1.15.9.71313 and Forever 1.60.1.71309, gap M17): the
+    -- table has no `filename`, a nil name raises the usage error, and a number or "" answers nothing.
     d["C_Texture.GetAtlasInfo"] = function(atlas)
+        if atlas == nil then error("bad argument #1 to '?' (Usage: local info = C_Texture.GetAtlasInfo(atlas))", 2) end
         if type(atlas) ~= "string" or atlas == "" then return nil end
         return { width = 16, height = 16, rawSize = { x = 16, y = 16 }, leftTexCoord = 0, rightTexCoord = 1, topTexCoord = 0,
-            bottomTexCoord = 1, tilesHorizontally = false, tilesVertically = false, file = 0, filename = "" }
+            bottomTexCoord = 1, tilesHorizontally = false, tilesVertically = false, file = 0 }
     end
 
     -- The Settings API (#361; Blizzard_Settings_Shared/Blizzard_Settings.lua and Blizzard_SettingsDefinitions): categories, layouts
     -- and settings an addon registers. A setting reads and writes its table (RegisterAddOnSetting) or its getter and setter
     -- (RegisterProxySetting); SetValue runs the value-changed callbacks. Nothing is drawn: an initializer or a layout answers
-    -- any method with itself (unmeasured, chosen).
+    -- any method with itself (unmeasured, chosen, gap W24).
     local function anyObject(t)
         return setmetatable(t or {}, { __index = function(self, k) return function() return self end end })
     end
@@ -447,9 +489,15 @@ return function(env)
             function c:SetParentCategory(p) self.parent = p end
             function c:HasParentCategory() return self:GetParentCategory() ~= nil end
             function c:HasSubcategories() return #self.subcategories > 0 end
-            function c:GetQualifiedName() -- SETTINGS_SUBCATEGORY_FMT is not in the source checkouts: the format is chosen
+            function c:GetQualifiedName()
+                -- Measured (gap W21, Era 1.15.9.71313 and Forever 1.60.1.71309): Forever's SETTINGS_SUBCATEGORY_FMT is "%s (%s)" and gives
+                -- "Child (Parent)"; Era has no such string, and a subcategory's GetQualifiedName returns no value there.
                 local p = self:GetParentCategory()
-                if p then return (_G.SETTINGS_SUBCATEGORY_FMT or "%s > %s"):format(self:GetName(), p:GetName()) end
+                if p then
+                    local fmt = _G.SETTINGS_SUBCATEGORY_FMT or (client == "forever" and "%s (%s)" or nil)
+                    if fmt then return fmt:format(self:GetName(), p:GetName()) end
+                    return
+                end
                 return self:GetName()
             end
             function c:SetCategorySet(s) self.categorySet = s end
@@ -524,7 +572,7 @@ return function(env)
     end
 
     -- === Level 9 idle character (feat/l9-idle): the most-used functions the coverage report listed as stubs. Every answer is
-    -- (unmeasured, chosen) unless it says otherwise; the census has no return for any of them. Level 8 keeps its stubs.
+    -- (unmeasured, chosen, gap M14) unless it says otherwise; the census has no return for any of them. Level 8 keeps its stubs.
     if env.level9 then
         -- C_AddOns.LoadAddOn(name) -> loaded, reason (wiki: API C_AddOns.LoadAddOn). The run's addons (the list above) are
         -- installed and already loading or loaded, so they answer true; any other name is not installed: false, "MISSING".
@@ -538,12 +586,14 @@ return function(env)
 
         -- Cooldowns: nothing is on cooldown (wiki: API GetSpellCooldown, GetItemCooldown, GetActionCooldown: start 0 and duration 0
         -- mean ready, enabled 1, modRate 1). A missing argument is no spell: nothing.
+        -- Measured (CTProbe v19, Era 1.15.9 and Forever 1.60.1, gap S1): an empty action slot answers 0, 0, false, 1 (not enabled); an item id past the game's
+        -- data answers 0, 0, 0 and a spell id past it answers nothing in the table form (more than 9999999 stands for such an id).
         local function ready(...) if (...) ~= nil then return 0, 0, 1, 1 end end
         d.GetSpellCooldown = ready
-        d.GetItemCooldown = function(i) if i ~= nil then return 0, 0, 1 end end
-        d.GetActionCooldown = ready
+        d.GetItemCooldown = function(i) if i ~= nil then return 0, 0, (tonumber(i) or 0) > 9999999 and 0 or 1 end end
+        d.GetActionCooldown = function(slot) if slot ~= nil then return 0, 0, false, 1 end end
 
-        -- === Documented functions that answer nilable values or tables (feat/l9-docobj). All unmeasured, chosen: an idle character
+        -- === Documented functions that answer nilable values or tables (feat/l9-docobj). All unmeasured, chosen (gap M14): an idle character
         -- standing in a city with no target, no group, no nameplates, no cast and nothing on cooldown. nil is the documented answer
         -- when the thing is absent (the wiki pages of each function say so); each is an explicit function so the coverage report
         -- counts it as answered.
@@ -560,9 +610,10 @@ return function(env)
             env.nothingNames[name] = fn
             return fn
         end
-        -- The player's health and power are full (UnitHealth above); a percent is 0 to 100 and an absent unit has none.
-        d.UnitHealthPercent = function(u) if isPlayer(u) then return 100 end; return 0 end
-        d.UnitPowerPercent = function(u) if isPlayer(u) then return 100 end; return 0 end
+        -- The player's health is full and the Warrior's rage is empty (UnitHealth above); a percent is a ratio (a full bar reads 1, an empty one 0)
+        -- and an absent unit reads 0. Measured (CTProbe v16 /ctp values, Era 1.15.9.71313, a character at 239 of 239 health): UnitHealthPercent("player") is 1.
+        d.UnitHealthPercent = function(u) if isPlayer(u) then return 1 end; return 0 end
+        d.UnitPowerPercent = function(u) return 0 end
         -- UnitReaction(unit, otherUnit): 5 is friendly (wiki: API UnitReaction); a unit that does not exist has no reaction.
         d.UnitReaction = function(a, b) if isPlayer(a) and isPlayer(b) then return 5 end end
         d.UnitRealmRelationship = function(u) if isPlayer(u) then return 1 end end -- 1 is the same realm
@@ -674,16 +725,19 @@ return function(env)
             "C_Club.GetSubscribedClubs", "C_AzeriteEssence.GetMilestones", "C_AzeriteEssence.GetEssences",
             "C_AssistedCombat.GetRotationSpells",
         }) do d[name] = empty(name) end
-        for _, name in ipairs({ "IsKeyDown", "C_Item.IsCosmeticItem", "C_PlayerInfo.IsConnected", "C_QuestLog.ReadyForTurnIn", "UnitIsBattlePet" }) do d[name] = function() return false end end
+        for _, name in ipairs({ "IsKeyDown", "C_Item.IsCosmeticItem", "C_PlayerInfo.IsConnected", "C_QuestLog.ReadyForTurnIn" }) do d[name] = function() return false end end
+        -- UnitIsBattlePet answers one nil, not false (measured: CTProbe v16 /ctp values, Era 1.15.9, "player", "target" and "pet"; gap U5).
+        d.UnitIsBattlePet = function() return nil end
         d["C_CurveUtil.EvaluateColorFromBoolean"] = function(b, ifTrue, ifFalse) if b then return ifTrue end; return ifFalse end
         -- The table form (wiki: API C_Spell.GetSpellCooldown, SpellCooldownInfo).
         d["C_Spell.GetSpellCooldown"] = function(id)
-            if id ~= nil then return { startTime = 0, duration = 0, isEnabled = true, modRate = 1 } end
+            if id ~= nil and not (type(id) == "number" and id > 9999999) then return { startTime = 0, duration = 0, isEnabled = true, modRate = 1 } end
         end
         d["C_Item.GetItemCooldown"] = d.GetItemCooldown
 
         -- Experience (wiki: API UnitXP, UnitXPMax): the character starts its level with 0 points; the next level costs
-        -- level * 1000 points. Another unit has none.
+        -- level * 1000 points (unmeasured, chosen, gap U3: level 10 costs 7600 on Era 1.15.9 and on Forever 1.60.1, which the character state
+        -- answers for a level 10 character in tests/fake_character.lua; the profile's level is 60). Another unit has none.
         d.UnitXP = function() return 0 end
         d.UnitXPMax = function(u) if isPlayer(u) then return level * 1000 end; return 0 end
 
@@ -691,7 +745,7 @@ return function(env)
         -- name, texture, offset, numSpells). No item answers: an index past the last spell is nil.
         d.GetNumSpellTabs = function() return 1 end
         d.GetSpellTabInfo = function(i)
-            if i == 1 then return "General", "Interface\\Icons\\INV_Misc_QuestionMark", 0, 0 end
+            if i == 1 then return "General", client == "forever" and 136830 or 132219, 0, 0, false, 0, false, nil end -- the icon is measured (gap S2)
         end
         d.GetSpellBookItemInfo = function() return nil end
         d.GetSpellBookItemName = function() return nil end
@@ -790,20 +844,54 @@ return function(env)
         d.GetCurrentBindingSet = function() return bindingSet end
         -- GetBindingText(binding, prefix, returnAbbr): the localized text of a binding such as "ALT-CTRL-F1". The key comes from the
         -- census's string KEY_<key> (the prefix argument replaces "KEY_"), the modifiers from ALT_KEY_TEXT, CTRL_KEY_TEXT and
-        -- SHIFT_KEY_TEXT; a name with no string stands for itself. The modifier form is unmeasured, chosen.
-        d.GetBindingText = function(binding, prefix)
+        -- SHIFT_KEY_TEXT; a name with no string stands for itself. The modifier form is unmeasured, chosen (gap C6).
+        -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap C6): a second argument (the prefix "KEY_" or true) shortens the
+        -- modifiers to "a-", "c-" and "s-" ("ALT-F1" reads "a-F1"); the left and right modifier keys read "Left SHIFT" and "Right CTRL"; a mouse button
+        -- reads its name ("BUTTON3" is "Middle Mouse") and a key the client has no string for reads as written.
+        local ABBR = { ALT = "a", CTRL = "c", SHIFT = "s" }
+        d.GetBindingText = function(binding, abbreviate)
             if type(binding) ~= "string" then return "" end
             local out, rest = {}, binding
             while true do
                 local m, r = rest:match("^(%u+)%-(.+)$")
                 if m == "ALT" or m == "CTRL" or m == "SHIFT" then
                     local label = rawget(_G, m .. "_KEY_TEXT")
-                    out[#out + 1] = (type(label) == "string" and label or m) .. "-"
+                    out[#out + 1] = (abbreviate and ABBR[m] or (type(label) == "string" and label or m)) .. "-"
                     rest = r
                 else break end
             end
-            local text = rawget(_G, (type(prefix) == "string" and prefix or "KEY_") .. rest)
+            local lone = rest:match("^(%u+)%-$") -- a modifier and a dash with no key ("ALT-")
+            if lone and ABBR[lone] then
+                local label = rawget(_G, lone .. "_KEY_TEXT")
+                out[#out + 1] = (abbreviate and ABBR[lone] or (type(label) == "string" and label or lone)) .. "-"
+                rest = ""
+            end
+            local text = rawget(_G, "KEY_" .. rest)
+            if text == nil then
+                local side, mod = rest:match("^([LR])(%u+)$")
+                if side and ABBR[mod] then
+                    local label = rawget(_G, mod .. "_KEY_TEXT")
+                    text = (side == "L" and "Left " or "Right ") .. (type(label) == "string" and label or mod)
+                end
+            end
             return table.concat(out) .. (type(text) == "string" and text or rest)
+        end
+
+        -- Sound (measured by CTProbe, Era 1.15.9.71313 and Forever 1.60.1.71309, gaps C8 and P7): a sound kit or file id that is 0 or past the game's data
+        -- and an addon file that is not on disk answer nothing, a file or kit that plays answers true and a handle, a name that is no number raises.
+        -- The id limit is chosen (99999999 answered nothing; unmeasured below it, gap M12).
+        d.PlaySound = function(id)
+            if type(id) == "string" and not tonumber(id) then
+                error("bad argument #1 to '?' (outside of expected range -2147483648 to 2147483647 - Usage: local success, soundHandle = C_Sound.PlaySound(params))", 2)
+            end
+            id = tonumber(id)
+            if not id or id <= 0 or id > 9999999 then return end
+            return play()
+        end
+        d.PlaySoundFile = function(file)
+            if type(file) == "number" then if file <= 0 then return end
+            elseif type(file) ~= "string" or file == "" or not known(file) then return end
+            return play()
         end
 
         -- An empty action bar slot answers nothing (wiki: API GetActionInfo).
@@ -818,9 +906,9 @@ return function(env)
         -- No guild (wiki: API GetGuildInfo: nil when the unit is in no guild).
         d.GetGuildInfo = function() return nil end
 
-        -- The undocumented globals with a chosen answer (feat/l9-undoc; tools/clients/undocumented-returns.json has the wiki
-        -- signatures). Each is (unmeasured, chosen) where it says so.
-        -- A naked character (unmeasured, chosen): no item in any slot (wiki: API GetInventoryItemLink, GetInventoryItemID,
+        -- The undocumented globals with a chosen answer (feat/l9-undoc; tools/clients/undocumented-returns.json has the wiki (gap U5)
+        -- signatures). Each is (unmeasured, chosen, gap U5) where it says so.
+        -- A naked character (unmeasured, chosen, gaps U1, I12): no item in any slot (wiki: API GetInventoryItemLink, GetInventoryItemID,
         -- GetInventoryItemTexture: nil when the slot is empty), no gold (wiki: API GetMoney: copper), no auras (wiki: API UnitAura:
         -- nil when no aura is at the index), no quests (wiki: API GetNumQuestLogEntries: numEntries, numQuests), not shapeshifted
         -- (wiki: API GetShapeshiftForm: 0 when in no form; GetNumShapeshiftForms: 0 without forms).
@@ -842,7 +930,7 @@ return function(env)
         end
 
         -- fix/l9-idle2. No chat channel is joined (wiki: API GetNumDisplayChannels: the count of channels in the list; a count the
-        -- addon loops to, Plumber's "for localID = 1, GetNumDisplayChannels()"). Unmeasured, chosen: 0.
+        -- addon loops to, Plumber's "for localID = 1, GetNumDisplayChannels()"). Unmeasured, chosen (gap U12): 0.
         d.GetNumDisplayChannels = function() return 0 end
         -- GetMoneyString(money, separateThousands, checkGoldThreshold, showZeroAsGold, color) of Blizzard_SharedXML/FormattingUtil.lua
         -- (forever 1.60.1; era 1.15.9 has the first two arguments): the gold, silver and copper parts as texture strings, a part left out
@@ -875,11 +963,13 @@ return function(env)
             if copper > 0 or text == "" then text = text .. sep .. copperString end
             return wrap(text)
         end
-        -- === More undocumented globals (feat/l9-undoc2; tools/clients/undocumented-returns.json has the signatures). Unmeasured,
-        -- chosen, unless a line cites a source.
+        -- === More undocumented globals (feat/l9-undoc2; tools/clients/undocumented-returns.json has the signatures). Unmeasured, (gap U5)
+        -- chosen, unless a line cites a source (gap U5).
         -- UnitStat(unit, statID) -> stat, effectiveStat, posBuff, negBuff (wiki: API UnitStat; Blizzard_CharacterFrame/Wrath/
         -- PaperDollFrame.lua:419). The base stats of a naked Human Warrior at the profile's level: level 1 is 23 Strength, 20 Agility,
-        -- 22 Stamina, 20 Intellect, 21 Spirit; each level adds a fixed step (chosen). No buff, no gear. Another unit has no stats.
+        -- 22 Stamina, 20 Intellect, 21 Spirit; each level adds a fixed step (chosen). No buff, no gear. Another unit has no stats (gap U1).
+        -- Measured (CTProbe v19, Era 1.15.9 and Forever 1.60.1): the call answers four numbers (stat, effective stat, positive buff, negative buff), so the
+        -- shape matches; the values of the two measured races and classes differ from this Human Warrior and the race was not saved, so they stay chosen (gap U1).
         local STAT1, STEP = { 23, 20, 22, 20, 21 }, { 1.5, 1, 1.5, 0.5, 0.5 }
         d.UnitStat = function(u, id)
             id = tonumber(id)
@@ -887,8 +977,10 @@ return function(env)
             local v = math.floor(STAT1[id] + STEP[id] * (level - 1))
             return v, v, 0, 0
         end
-        -- UnitDefense(unit) -> base, modifier (wiki: API UnitDefense; PaperDollFrame.lua:635): five per level, no bonus (a Warrior).
-        d.UnitDefense = function(u) if isPlayer(u) then return level * 5, 0 end end
+        -- UnitDefense(unit) -> base, modifier (wiki: API UnitDefense; PaperDollFrame.lua:635), no bonus. Measured on Era 1.15.9 (CTProbe v19, gap U2):
+        -- 1 for a level 1 Warrior and 45 for a level 10 Hunter, so five for each level above the first and at least 1 (the two readings; the other levels
+        -- are chosen, gap U2). Forever has no UnitDefense (the harness installs it only where the client has the name).
+        d.UnitDefense = function(u) if isPlayer(u) then return math.max(1, (level - 1) * 5), 0 end end
         -- No unread mail (Blizzard_Minimap Minimap.lua:510 shows the mail icon only when HasNewMail() is true; the wiki has no page).
         d.HasNewMail = function() return false end
         d.IsMetaKeyDown = function() return false end

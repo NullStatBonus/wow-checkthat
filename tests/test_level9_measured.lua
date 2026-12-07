@@ -29,7 +29,7 @@ end)
 
 test("feat/ctprobe-values level 9: a state model keeps its answer (bags, quests, the character, the clock)", function()
     withMeasured(MV)
-    T.eq(ok(9, function() return C_Container.GetContainerNumSlots(0) end), "returned [16]", "a typed bag count")
+    T.eq(ok(9, function() return C_Container.GetContainerNumSlots(0) end), "returned [20]", "a bag count, measured")
     T.eq(ok(9, function() return GetNumQuestLogEntries() end), "returned [0, 0]", "a chosen quest count")
     T.eq(ok(9, function() return UnitLevel("player") end), "returned [60]", "the idle character's level")
     T.ok(ok(9, function() return GetTime() ~= 99 end) == "returned [true]", "the virtual clock")
@@ -297,4 +297,113 @@ test("review-core: a run starts after a fake client removed dofile and loadfile,
     for _, n in ipairs({ "io", "os", "require" }) do T.ok(rawget(_G, n) == before[n], n .. " is back") end
 end)
 -- === end of review-core fixes ===
+
+-- ==== CTProbe v19 gap readings (U1 to U14, S1 to S11, T1 to T5; Era 1.15.9.71313 and Forever 1.60.1.71309) ====
+local J = W.J
+
+test("gap U3/U4: level 10 costs 7600 experience, a fresh Warrior has no rage, health and power read as ratios", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ player = { level = 10 } })
+        return J(UnitXPMax("player"), UnitPower("player"), UnitPowerMax("player"), UnitPowerPercent("player"))
+    end, ERA), "returned [7600|0|100|0]")
+    T.eq(ok(9, function(ctx) ctx.character({ player = { level = 11 } }); return UnitXPMax("player") end, ERA), "returned [11000]") -- the other levels stay chosen
+    T.eq(ok(8, function() return J(UnitPower("player"), UnitPowerMax("player")) end, ERA), "returned [0|100]")
+end)
+
+test("gap U6: the selection color of the player with extended colors and of a dead unit are the measured greys and blues", function()
+    T.eq(ok(9, function(ctx)
+        local pr, pg, pb, pa = UnitSelectionColor("player", true)
+        ctx.character({ target = { name = "Boar", level = 3, hostile = true, dead = true } })
+        local dr, dg, db = UnitSelectionColor("target", true)
+        local nr, ng, nb = UnitSelectionColor("target")
+        return J(pr, pg, pb, pa, dr, dg, db, nr, ng, nb)
+    end, ERA), "returned [0.37647059559822|0.37647059559822|1|1|0.50196081399918|0.50196081399918|0.50196081399918|1|0|0]") -- hostile red is chosen
+    T.eq(ok(9, function() return type(UnitSelectionType) end, ERA), "returned [nil]") -- Era has no UnitSelectionType
+end)
+
+test("gap U7: UnitNameUnmodified answers nil for the server on Era and a realm string on Forever", function()
+    T.eq(ok(9, function() return select("#", UnitNameUnmodified("player")), (select(2, UnitNameUnmodified("player"))) end, ERA), "returned [2, nil]")
+    T.eq(ok(9, function() return select("#", UnitNameUnmodified("player")), (select(2, UnitNameUnmodified("player"))) end, FOREVER), "returned [2, Realm]")
+end)
+
+test("gap U9: an item GUID has 28 characters, names its item, and a bad GUID names none", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ bags = { [0] = { slots = { [1] = 6948 } } } })
+        local guid = C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(0, 1))
+        return J(#guid, guid:match("^Item%-%d%d%d%d%-0%-%x+$") ~= nil, C_Item.GetItemIDByGUID(guid), select("#", C_Item.GetItemIDByGUID("Item-0-0-0")), (C_Item.GetItemIDByGUID("Item-0-0-0")))
+    end, FOREVER), "returned [28|true|6948|1|nil]")
+end)
+
+test("gap U10: the first aura is instance 1 and its table has the role and dispel booleans but no charges", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ auras = { player = { { name = "Aspect", spellId = 13163, source = "player" } } } })
+        local a = C_UnitAuras.GetAuraDataByIndex("player", 1, "HELPFUL")
+        return J(a.auraInstanceID, a.canActivePlayerDispel, a.hideOnPartyFrames, a.isDPSRoleAura, a.isHealerRoleAura, a.isTankRoleAura, a.charges, a.maxCharges)
+    end, FOREVER), "returned [1|false|false|false|false|false|nil|nil]")
+end)
+
+test("gap U11/U14: idle difficulty and loot method answers differ by client; solo loots as a group with three returns", function()
+    T.eq(ok(9, function() return J(GetDungeonDifficultyID(), GetRaidDifficultyID()) end, ERA), "returned [0|nil]")
+    T.eq(ok(9, function() return J(GetDungeonDifficultyID(), GetRaidDifficultyID()) end, FOREVER), "returned [1|0]")
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function() local m, p, r = C_PartyInfo.GetLootMethod(); return J(select("#", C_PartyInfo.GetLootMethod()), m == Enum.LootMethod.Group, m, p, r) end, toc), "returned [3|true|3|nil|nil]")
+    end
+end)
+
+test("gap S1: an empty action slot is not enabled, an id past the game's data has no spell cooldown and an item answers 0, 0, 0", function()
+    local f = function()
+        local a = C_ActionBar.GetActionCooldown(120)
+        return J(J(GetActionCooldown(120)), a.isEnabled, a.isActive, a.startTime, a.duration, a.modRate, select("#", C_Spell.GetSpellCooldown(999999999)),
+            J(C_Container.GetItemCooldown(999999999)), J(C_Container.GetItemCooldown(6948)))
+    end
+    T.eq(ok(9, f, FOREVER), "returned [0|0|false|1|false|false|0|0|1|0|0|0|0|0|0|1]")
+    T.eq(ok(9, f, ERA), "returned [0|0|false|1|false|false|0|0|1|0|0|0|0|0|0|1]")
+    T.eq(ok(9, function() return J(GetSpellCooldown(999999999)) end, ERA), "returned [0|0|1|1]") -- the old call answers ready
+end)
+
+test("gap S2: GetSpellTabInfo answers eight values and the General tab has the measured icon on Era", function()
+    T.eq(ok(9, function() return select("#", GetSpellTabInfo(1)), (select(2, GetSpellTabInfo(1))) end, ERA), "returned [8, 132219]")
+end)
+
+test("gap S6: Forever has one specialization for each class that exists and none for four", function()
+    T.eq(ok(9, function()
+        local out = {}
+        for i = 1, 13 do out[i] = C_SpecializationInfo.GetNumSpecializationsForClassID(i) end
+        return table.concat(out, ",")
+    end, FOREVER), "returned [1,1,1,1,1,0,1,1,1,0,1,0,0]")
+end)
+
+test("gap S8: Era's GetNumSpecGroups raises an unsupported error, Forever's answers 1", function()
+    T.eq(ok(9, function() local ok1, e = pcall(GetNumSpecGroups); return J(ok1, tostring(e):match("API unsupported") ~= nil, GetNumTalentGroups(), GetActiveTalentGroup()) end, ERA), "returned [false|true|1|1]")
+    T.eq(ok(9, function() return J(GetNumSpecGroups(), C_SpecializationInfo.GetActiveSpecGroup(), type(GetActiveTalentGroup)) end, FOREVER), "returned [1|1|nil]")
+end)
+
+test("gap T1/T2/T4: tooltip padding, FadeOut, empty setters and RefreshData follow the readings", function()
+    local f = function()
+        local t = CreateFrame("GameTooltip", "GapTip", UIParent, "GameTooltipTemplate")
+        local out = { select("#", t:GetPadding()) }
+        t:SetOwner(UIParent, "ANCHOR_RIGHT")
+        t:AddLine("x"); t:Show(); t:FadeOut()
+        out[#out + 1] = tostring(t:IsShown()) .. "/" .. t:GetAlpha() .. "/" .. t:GetAnchorType()
+        t:SetOwner(UIParent, "ANCHOR_NONE")
+        out[#out + 1] = select("#", t:SetInventoryItem("player", 1)) .. "/" .. tostring((t:SetInventoryItem("player", 1)))
+        out[#out + 1] = select("#", t:SetBagItem(99, 1)) .. "/" .. tostring((t:SetBagItem(99, 1)))
+        out[#out + 1] = tostring(t:SetSpellByID(999999999)) .. "/" .. tostring(t:SetUnit("target"))
+        return table.concat(out, ",")
+    end
+    T.eq(ok(9, f, ERA), "returned [2,true/1/ANCHOR_RIGHT,3/nil,0/nil,false/false]")
+    T.eq(ok(9, f, FOREVER), "returned [4,true/1/ANCHOR_RIGHT,1/false,1/false,false/false]")
+    T.eq(ok(9, function()
+        local calls = 0
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function() calls = calls + 1 end)
+        local t = CreateFrame("GameTooltip", "GapTip2", UIParent, "GameTooltipTemplate")
+        t:SetOwner(UIParent, "ANCHOR_NONE")
+        t:SetHyperlink("item:6948")
+        local afterSet = calls
+        t:RefreshData()
+        return J(afterSet, calls)
+    end, FOREVER), "returned [1|2]")
+    T.eq(ok(9, function() return type(CreateFrame("GameTooltip", "GapTip3", UIParent, "GameTooltipTemplate").RefreshData) end, ERA), "returned [nil]")
+end)
+-- === end of CTProbe v19 gap readings ===
 W.finish()

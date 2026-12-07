@@ -294,7 +294,7 @@ function M.sandbox(index, st, late)
     local E = {}
     local proxy = setmetatable({}, { __index = function(_, k) local v = rawget(E, k); if v == nil then v = _G[k] end return v end,
         __newindex = function(_, k, v) E[k] = v end })
-    -- Load-time answers for what the game's engine gives a file as it loads (chosen, not measured; docs/contracts.md): a function the
+    -- Load-time answers for what the game's engine gives a file as it loads (chosen, not measured; docs/contracts.md): a function the (gap H12)
     -- census only stubs answers an inert value (a table that is empty to ipairs, callable, and a valid table key), so a file that
     -- builds a table from it goes on; a missing Enum member is a number. At run time the fake client answers as it does.
     local isStub = {}
@@ -363,7 +363,15 @@ function M.sandbox(index, st, late)
                             local n = 0
                             local realBase = type(v) == "table" and v[base]
                             for _ in pairs(type(realBase) == "table" and realBase or source) do n = n + 1 end
-                            local meta = { NumValues = n, MinValue = 0, MaxValue = math.max(n - 1, 0) }
+                            -- The game's MinValue and MaxValue are the smallest and largest member value (Damageclass 0 and 127 for 46 members,
+                            -- GameRule 1 and 190 for 139 on Era; measured, gap H12); an enum with no real numeric members counts from 0.
+                            local lo, hi
+                            if type(realBase) == "table" then
+                                for _, x in pairs(realBase) do
+                                    if type(x) == "number" then lo = (lo and lo < x) and lo or x; hi = (hi and hi > x) and hi or x end
+                                end
+                            end
+                            local meta = { NumValues = n, MinValue = lo or 0, MaxValue = hi or math.max(n - 1, 0) }
                             return meta
                         end
                         local real = type(v) == "table" and v[name] or nil

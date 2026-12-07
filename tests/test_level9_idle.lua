@@ -44,6 +44,29 @@ test("level 9: an ItemButton has the icon, Count and overlay regions of Blizzard
     T.ok(not d:find("^returned %[table,"), d)
 end)
 
+test("level 9: an ItemButton lists the regions CTProbe measured, a Mask on Forever only (gap W11)", function()
+    local f = function()
+        local b = CreateFrame("ItemButton", nil, UIParent)
+        local keys = {}
+        for i = 1, select("#", b:GetRegions()) do keys[#keys + 1] = tostring((select(i, b:GetRegions()):GetParentKey())) end
+        return table.concat(keys, ",")
+    end
+    T.eq(ok(9, f, FOREVER), "returned [Mask,icon,Count,Stock,searchOverlay,ItemContextOverlay,IconBorder,IconOverlay,IconOverlay2,NormalTexture,PushedTexture,HighlightTexture]")
+    T.eq(ok(9, f, ERA), "returned [icon,Count,Stock,searchOverlay,ItemContextOverlay,IconBorder,IconOverlay,IconOverlay2,NormalTexture,PushedTexture,HighlightTexture]")
+end)
+
+test("level 9: CreateFrame with a census template that has no UI source fails as the game does (gap W12)", function()
+    local f = function(name)
+        return function()
+            local made, err = pcall(CreateFrame, "Frame", nil, UIParent, name)
+            return tostring(made), tostring(err):match("^[^\n]*CreateFrame%(%): [%w ]+") or "made"
+        end
+    end
+    T.eq(ok(9, f("StoreButtonTemplate"), ERA), "returned [false, CreateFrame(): Cannot create a forbidden frame from a tainted context]")
+    T.eq(ok(9, f("PrivateAuraTemplate"), FOREVER), "returned [false, CreateFrame(): Cannot create a forbidden frame from a tainted context]")
+    T.eq(ok(9, f("StoreCardTemplate_NoSuchThing"), FOREVER), "returned [true, made]")
+end)
+
 test("level 9: an ItemButton made with an addon template keeps its icon region", function()
     local f = function()
         local b = CreateFrame("ItemButton", nil, UIParent, "BackdropTemplate")
@@ -142,6 +165,23 @@ test("level 9: a panel with a layout type makes its nine-slice pieces, so GetReg
     T.eq(ok(9, g, FOREVER), "returned [true]")
 end)
 
+test("level 9: a nine-slice layout CTProbe measured without a Center makes eight pieces (gap W10)", function()
+    local f = function(layout)
+        return function()
+            local p = CreateFrame("Frame", nil, UIParent)
+            p.layoutType = layout
+            local n = CreateFrame("Frame", nil, p, "NineSlicePanelTemplate")
+            return tostring(n:GetNumRegions()), type(n.TopLeftCorner), type(n.Center), tostring(n:GetNumChildren())
+        end
+    end
+    T.eq(ok(9, f("Dialog"), ERA), "returned [8, table, nil, 0]")
+    T.eq(ok(9, f("Dialog"), FOREVER), "returned [8, table, nil, 0]")
+    T.eq(ok(9, f("TooltipDefaultLayout"), ERA), "returned [9, table, table, 0]")
+    -- the same name differs by client: ButtonFrameTemplateNoPortrait has a Center on Forever only
+    T.eq(ok(9, f("ButtonFrameTemplateNoPortrait"), ERA), "returned [8, table, nil, 0]")
+    T.eq(ok(9, f("ButtonFrameTemplateNoPortrait"), FOREVER), "returned [9, table, table, 0]")
+end)
+
 test("level 9: an empty container slot has a quest info table with no quest", function()
     local f = function() local q = C_Container.GetContainerItemQuestInfo(0, 1); return tostring(q.isQuestItem), tostring(q.isActive), tostring(q.questID) end
     T.eq(ok(9, f, ERA), "returned [false, false, nil]")
@@ -150,6 +190,7 @@ end)
 test("level 9: WorldMapFrame has questLogWidth 333 (forever), overlayFrames and a canvas scale of 1", function()
     local f = function() return tostring(WorldMapFrame.questLogWidth), type(WorldMapFrame.overlayFrames), tostring(WorldMapFrame:GetCanvasScale()) end
     T.eq(ok(9, f, FOREVER), "returned [333, table, 1]")
+    T.eq(ok(9, f, ERA), "returned [nil, nil, 1]") -- measured (gap W22): Era 1.15.9 has neither questLogWidth nor overlayFrames
     local d = ok(8, function() return type(WorldMapFrame.questLogWidth) end, FOREVER)
     T.ok(d ~= "returned [number]", d)
 end)
@@ -165,6 +206,35 @@ test("level 9: a secure snippet can call RegisterAttributeDriver on a frame hand
         return tostring(got and got[1] == a), got and got[2], got and got[3]
     end
     T.eq(ok(9, f, FOREVER), "returned [true, state-x, [combat] a; b]")
+end)
+
+test("level 9: the restricted environment answers the types CTProbe measured (gap W19)", function()
+    local f = function()
+        local a = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate")
+        a:Execute([[ self:SetAttribute("t", type(math) .. "," .. type(string) .. "," .. type(table) .. "," .. type(self) .. "," .. type(owner) .. "," .. type(control)
+                .. "," .. type(print) .. "," .. type(GetBindingKey) .. "," .. type(GetActionInfo) .. "," .. type(newtable()) .. "," .. type(error) .. "," .. type(PickupSpell)) ]])
+        return a:GetAttribute("t")
+    end
+    local want = "returned [userdata,userdata,userdata,userdata,userdata,userdata,function,function,function,table,nil,nil]"
+    T.eq(ok(9, f, ERA), want)
+    T.eq(ok(9, f, FOREVER), want)
+end)
+
+test("level 9: a new widget answers the per-type getter defaults CTProbe measured (gap W23)", function()
+    local f = function()
+        local host = CreateFrame("Frame", nil, UIParent)
+        local s, e, c, m, h = CreateFrame("Slider", nil, UIParent), CreateFrame("EditBox", nil, UIParent), CreateFrame("Cooldown", nil, UIParent),
+            CreateFrame("MessageFrame", nil, UIParent), CreateFrame("SimpleHTML", nil, UIParent)
+        e:SetAutoFocus(false)
+        local out = { s:GetOrientation(), e:GetJustifyH(), s:GetValueStep(), tostring(e:IsKeyboardEnabled()), tostring(host:IsKeyboardEnabled()),
+            tostring(c:GetDrawSwipe()), c:GetCountdownAbbrevThreshold(), m:GetFadeDuration(), m:GetInsertMode(), tostring(h:GetHyperlinksEnabled()),
+            tostring(host:GetHyperlinksEnabled()), tostring(host:CanChangeProtectedState()), tostring(host:IsObjectLoaded()), host:GetHighestFrameLevel(),
+            tostring(CreateFrame("Button", nil, UIParent):IsMouseClickEnabled()), tostring(host:IsMouseMotionEnabled()), e:GetInputLanguage() }
+        return unpack(out)
+    end
+    local want = "returned [VERTICAL, LEFT, 0.0010000000474975, true, false, true, 120, 3, BOTTOM, true, false, true, true, 1, true, false, ROMAN]"
+    T.eq(ok(9, f, ERA), want)
+    T.eq(ok(9, f, FOREVER), want)
 end)
 
 test("level 9: a widget type's metatable __index lists every method, so next() sees SetWidth", function()
@@ -189,7 +259,9 @@ test("level 9: UnitStat answers the base stats of the profile's level, level 8 a
     local lvl = tonumber(d:match("returned %[(%d+),"))
     T.eq(d, ("returned [%d, %d, %d, 0, 0, true, nil]"):format(lvl, math.floor(23 + 1.5 * (lvl - 1)), math.floor(23 + 1.5 * (lvl - 1))))
     T.eq(ok(8, function() return UnitStat("player", 1) end), "returned []")
-    T.eq(ok(9, function() return UnitDefense("player") end), "returned [300, 0]")
+    -- gap U2: Era's UnitDefense answers five for each level above the first, at least 1 (two readings, CTProbe v19: 1 at level 1, 45 at level 10)
+    T.eq(ok(9, function() return UnitDefense("player") end), "returned [295, 0]")
+    T.eq(ok(9, function() return type(UnitDefense) end, W.FOREVER), "returned [nil]") -- Forever has no UnitDefense
 end)
 
 test("level 9: an idle character has no new mail, no ready check, no title, no focus and no meta key (feat/l9-undoc2)", function()
@@ -266,7 +338,8 @@ test("level 9: an empty slot, bag slot, action or aura shows nothing in the tool
         GameTooltip:SetUnitDebuffByAuraInstanceID("player", 1)
         return has, a, b, GameTooltip:NumLines(), select("#", GameTooltip:GetUnit()), (GameTooltip:GetUnit())
     end
-    T.eq(ok(9, f), "returned [false, 0, 0, 0, 2, nil]")
+    T.eq(ok(9, f), "returned [nil, 0, 0, 0, 2, nil]") -- gap T2: an empty slot answers nil, nil, 0 on Era 1.15.9 (measured)
+    T.eq(ok(9, f, W.FOREVER), "returned [false, 0, 0, 0, 2, nil]") -- and false on Forever 1.60.1
 end)
 
 test("level 9: GameTooltip keeps its padding and anchor type, appends to the title and fades out (feat/l9-undoc2)", function()
@@ -287,7 +360,9 @@ test("level 9: GameTooltip keeps its padding and anchor type, appends to the tit
         GameTooltip:FadeOut()
         return #p0, r, b, l, t, anchor0, anchor1, none, title, GameTooltip:IsShown()
     end
-    T.eq(ok(9, f), "returned [4, 1, 2, 3, 4, ANCHOR_NONE, ANCHOR_CURSOR, 0, Title (rank 2), false]")
+    -- gap T1: Era's GetPadding answers two numbers and FadeOut leaves a shown tooltip shown (measured, CTProbe v19)
+    T.eq(ok(9, f), "returned [2, 1, 2, nil, nil, ANCHOR_NONE, ANCHOR_CURSOR, 0, Title (rank 2), true]")
+    T.eq(ok(9, f, W.FOREVER), "returned [4, 1, 2, 3, 4, ANCHOR_NONE, ANCHOR_CURSOR, 0, Title (rank 2), true]")
 end)
 
 test("level 9: SetOwner sets the anchor type of the tooltip (feat/l9-undoc2)", function()
@@ -510,8 +585,10 @@ test("fix/l9-last level 9: a Ware-style handle writes into the restricted table 
     end, FOREVER), "returned [userdata, 1]")
 end)
 
-test("fix/l9-last: UnitNameUnmodified answers a non-nil realm cstring at level 9, nil at level 8", function()
-    T.eq(ok(9, function() local n, r = UnitNameUnmodified("player"); return n, r end), "returned [Tester, ]")
+-- gap U7 (measured, CTProbe v19): Era 1.15.9 answers nil for the server, Forever 1.60.1 a non-empty realm string
+test("fix/l9-last: UnitNameUnmodified answers nil for the server on Era and the realm on Forever at level 9, nil at level 8", function()
+    T.eq(ok(9, function() local n, r = UnitNameUnmodified("player"); return n, r end), "returned [Tester, nil]")
+    T.eq(ok(9, function() local n, r = UnitNameUnmodified("player"); return n, r end, FOREVER), "returned [Tester, Realm]")
     T.eq(ok(8, function() local n, r = UnitNameUnmodified("player"); return n, r end), "returned [Tester, nil]")
 end)
 -- === end of fix/l9-last ===

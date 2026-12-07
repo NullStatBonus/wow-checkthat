@@ -66,6 +66,43 @@ helpers("level 9: UIDropDownMenu records buttons, text, width and the selected v
     return seen, #dd.dropDownButtons[1], dd.dropDownButtons[1][2].text, text, value, off, dd.dropDownEnabled, UIDropDownMenu_GetText(dd), dd:GetWidth()
 end, "returned [nil, 2, Two, Two, 2, false, true, Custom, 150]")
 
+helpers("level 9: ToggleDropDownMenu opens DropDownList1 with the buttons added, as measured (gap W15)", function()
+    local dd = CreateFrame("Frame", nil, UIParent, "UIDropDownMenuTemplate")
+    UIDropDownMenu_Initialize(dd, function(self, level)
+        local info = UIDropDownMenu_CreateInfo()
+        info.text, info.value = "CTProbe A", 1
+        UIDropDownMenu_AddButton(info, level)
+        info = UIDropDownMenu_CreateInfo()
+        info.text, info.checked = "CTProbe B", true
+        UIDropDownMenu_AddButton(info, level)
+    end)
+    ToggleDropDownMenu(1, nil, dd, "cursor", 0, 0)
+    return DropDownList1.numButtons, DropDownList1Button1:GetText(), DropDownList1:GetFrameStrata(), DropDownList1:GetNumPoints(), DropDownList1:GetHeight()
+end, "returned [2, CTProbe A, FULLSCREEN_DIALOG, 1, 62]")
+
+helpers("level 9: ShowUIPanel lays a left panel out at TOPLEFT 16, -116 and sets UIPanelLayout-defined (measured, gap W24)", function()
+    local f = CreateFrame("Frame", "CTW24Panel", UIParent)
+    f:SetPoint("CENTER")
+    f:Hide()
+    local before = f:GetAttribute("UIPanelLayout-defined")
+    UIPanelWindows.CTW24Panel = { area = "left", pushable = 3, whileDead = 1 }
+    ShowUIPanel(f)
+    local point, rel, relPoint, x, y = f:GetPoint(1)
+    local out = { tostring(before), point, tostring(rel == UIParent), relPoint, x, y, f:GetNumPoints(), tostring(f:GetAttribute("UIPanelLayout-defined")), tostring(f:IsShown()) }
+    HideUIPanel(f)
+    UIPanelWindows.CTW24Panel = nil
+    return table.concat(out, ","), tostring(f:IsShown()), type(PixelUtil.SetStatusBarValue)
+end, "returned [nil,TOPLEFT,true,TOPLEFT,16,-116,1,true,true, false, nil]")
+
+helpers("level 9: an opened chat box is the active window and takes a link, as measured (gap W18)", function()
+    local link = "|cffffffff|Hitem:6948::::::::1:::::::|h[Hearthstone]|h|r"
+    local before = ChatEdit_GetActiveWindow()
+    ChatFrame_OpenChat("")
+    local box = ChatEdit_GetActiveWindow()
+    local inserted = ChatEdit_InsertLink(link)
+    return before, box:GetObjectType(), box:GetAttribute("chatType"), box:HasFocus(), box:IsShown(), inserted, box:GetText() == link
+end, "returned [nil, EditBox, SAY, true, true, true, true]")
+
 helpers("level 9: AuraUtil finds nothing on an idle character and unpacks aura data", function()
     local calls = 0
     AuraUtil.ForEachAura("player", "HELPFUL", nil, function() calls = calls + 1 end)
@@ -235,7 +272,7 @@ test("level 9: unit queries answer for the player and for a unit that is not the
             UnitChannelDuration("player"):IsZero(), GetRaidTargetIndex("player") == nil, UnitTokenFromGUID(UnitGUID("player")),
             UnitTokenFromGUID("Creature-0") == nil, GetPlayerFacing(), GetXPExhaustion() == nil
     end
-    T.eq(ok(9, f, FOREVER), "returned [100, 0, 100, 5, true, true, true, true, true, player, true, 0, true]")
+    T.eq(ok(9, f, FOREVER), "returned [1, 0, 0, 5, true, true, true, true, true, player, true, 0, true]") -- gap U4: a fresh Warrior has no rage
     T.eq(ok(8, function() return UnitHealthPercent("player") end, FOREVER), "returned []")
 end)
 
@@ -389,7 +426,17 @@ test("fix/l9-410: a registered settings category has SettingsCategoryMixin's met
             sub:GetQualifiedName() ~= nil, c:CreateSubcategory("X"):GetParentCategory() == c
     end
     T.eq(ok(9, f, FOREVER), "returned [true, true, true, true, true, true, true]")
-    T.eq(ok(9, f, ERA), "returned [true, true, true, true, true, true, true]")
+    T.eq(ok(9, f, ERA), "returned [true, true, true, true, true, false, true]") -- Era: no SETTINGS_SUBCATEGORY_FMT, no value (gap W21)
+end)
+
+test("level 9: a subcategory's qualified name is Child (Parent) on Forever and no value on Era (measured, gap W21)", function()
+    local function f()
+        local c = Settings.RegisterVerticalLayoutCategory("CTProbe Parent")
+        local sub = c:CreateSubcategory("CTProbe Child")
+        return select("#", sub:GetQualifiedName()), sub:GetQualifiedName(), c:GetQualifiedName()
+    end
+    T.eq(ok(9, f, FOREVER), "returned [1, CTProbe Child (CTProbe Parent), CTProbe Parent]")
+    T.eq(ok(9, f, ERA), "returned [0, nil, CTProbe Parent]")
 end)
 test("fix/l9-410 level 9: a walk down a same-named key ends (frame.NineSlice.NineSlice)", function()
     T.eq(ok(9, function()
@@ -539,7 +586,7 @@ test("#405 level 9: C_Calendar answers the month SetAbsMonth names, with no even
         local m, n = C_Calendar.GetMonthInfo(), C_Calendar.GetMonthInfo(1)
         return m.month, m.year, m.numDays, m.firstWeekday, n.month, n.numDays, C_Calendar.GetNumDayEvents(0, 1), C_PetJournal.GetNumPetSources()
     end
-    T.eq(ok(9, f), "returned [2, 2024, 29, 5, 3, 31, 0, 0]")
+    T.eq(ok(9, f), "returned [2, 2024, 29, 5, 3, 31, 0, 12]") -- gap I16: 12 pet sources measured on both clients
     T.eq(ok(8, function() return C_Calendar.GetMonthInfo() end), "returned []")
 end)
 -- === fix/l9-409: errors that reach the error handler ===
@@ -716,13 +763,24 @@ test("AllowLoadGameType: Forever reads camelot, forever and mainline but not sta
     for _, k in ipairs({ "camelot", "forever", "mainline", "notstandard", "nosuchtype" }) do T.ok(f[k], "forever loads " .. k) end
     for _, k in ipairs({ "standard", "classic", "vanilla", "tbc", "wrath", "cata", "mists" }) do T.ok(not f[k], "forever skips " .. k) end
     local e = loaded("era")
-    for _, k in ipairs({ "classic", "vanilla", "notstandard", "nosuchtype" }) do T.ok(e[k], "era loads " .. k) end
-    for _, k in ipairs({ "standard", "forever", "camelot", "mainline", "tbc" }) do T.ok(not e[k], "era skips " .. k) end
+    -- gap H1, measured (CTProbe: Era 1.15.9.71313, Forever 1.60.1.71309): Era does not know forever and camelot, so a file that names only them loads
+    for _, k in ipairs({ "classic", "vanilla", "notstandard", "nosuchtype", "forever", "camelot" }) do T.ok(e[k], "era loads " .. k) end
+    for _, k in ipairs({ "standard", "mainline", "tbc", "wrath", "cata", "mists" }) do T.ok(not e[k], "era skips " .. k) end
 end)
 test("AllowLoadGameType: a file for standard only is skipped on Forever (the DBM LibKeystone line)", function()
     T.eq(H.tocLine("Libs\\LibKeystone\\LibKeystone.lua [AllowLoadGameType standard]", "forever"), nil)
 end)
 -- === end of AllowLoadGameType ===
+
+-- gap H7, measured (CTProbe companion CTProbeQuirks: Era 1.15.9.71313, Forever 1.60.1.71309): a TOC line whose file is missing is skipped and the next line loads, a
+-- path with a forward slash loads, XML tags and attributes read in any case, an XML file in a folder finds a file named from the addon folder, and an extension in
+-- upper case (real.LUA) runs the file again.
+test("the CTProbeQuirks companion loads in the order the game ran it (gap H7)", function()
+    local order = "afterMissing,real,tocForwardSlash,xmlMixedCaseTag,xmlUpperCaseAttribute,xmlRootPathInSubfolder,xmlNamesFileInRoot,xmlRootPathBesideXml,xmlNamesFileBesideXml,real"
+    local f = function() return table.concat(CTProbeQuirks.order, ",") end
+    T.eq(ok(9, f, "tools/ctprobe/CTProbeQuirks/CTProbeQuirks_Vanilla.toc"), "returned [" .. order .. "]")
+    T.eq(ok(9, f, "tools/ctprobe/CTProbeQuirks/CTProbeQuirks_Camelot.toc"), "returned [" .. order .. "]")
+end)
 
 -- === lower-case <script> and <include> in XML (fix/l9-406) ===
 -- DBM's LibLatency.xml and LibDurability.xml are written <script file=...>; DBM-Core needs both libraries, and the game loads them.

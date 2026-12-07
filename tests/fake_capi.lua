@@ -114,7 +114,11 @@ return function(env)
         local items = st.items
         if items and not items.loaded[id] and st.requestItem then items.uncached[id] = true; st.requestItem(id, false) end
     end
+    -- Measured (CTProbe gaps I4, Era 1.15.9.71313 and Forever 1.60.1.71309): a nil argument is an error (the C usage text) on both functions; an id that does not exist
+    -- (a big number, 0, -1, an item: link of one, a name that is no item) answers no value at all, not nil.
+    local function usage(f) error("bad argument #1 to '?' (Usage: " .. f .. "(itemInfo))", 3) end
     local function getItemInfo(x)
+        if x == nil then usage("C_Item.GetItemInfo") end
         local id = itemId(x)
         local info = infoOf(id)
         if info then return unpack(info, 1, info.n or #info) end
@@ -123,9 +127,10 @@ return function(env)
     def("C_Item.GetItemInfo", getItemInfo, "item-database")
     def("GetItemInfo", getItemInfo, "item-database")
     local function instant(x)
+        if x == nil then usage("C_Item.GetItemInfoInstant") end
         local id = itemId(x)
         local r = id and itemDb()[id]
-        if not r then return nil end
+        if not r then return end
         if r.instant then local i = r.instant; return unpack(i, 1, 7) end
         local i = r.info
         return id, i[6], i[7], i[9], i[10], i[12], i[13]
@@ -141,11 +146,9 @@ return function(env)
     end, "item-database")
     -- Enum.ItemClass.Consumable is 0.
     def("C_Item.IsConsumableItem", function(x) local id = itemId(x); return id ~= nil and select(6, instant(id)) == 0 end, "item-database")
-    -- Wiki: API C_Item.ItemHasRange: a ranged weapon has a range to check.
-    def("C_Item.ItemHasRange", function(x)
-        local eq = select(4, instant(itemId(x)))
-        return eq == "INVTYPE_RANGED" or eq == "INVTYPE_RANGEDRIGHT" or eq == "INVTYPE_THROWN"
-    end, "item-database")
+    -- Measured (CTProbe gap I19, Era 1.15.9.71313 and Forever 1.60.1.71309): false for a bow, a gun, a wand, a mace, a sword and a potion, by id and by link;
+    -- an item has a range only when its use is a spell with one, so a ranged weapon is not one.
+    def("C_Item.ItemHasRange", function() return false end, "item-database")
     -- Wiki: API C_Item.GetDetailedItemLevelInfo: effectiveILvl, isPreview, baseILvl. The recorded level is the base level.
     def("C_Item.GetDetailedItemLevelInfo", function(x)
         local info = infoOf(itemId(x))
@@ -188,12 +191,18 @@ return function(env)
         return t.id or i, t.name, t.description or "", t.icon or 134400, t.role, t.primaryStat
     end, "capi-state")
     -- The classes' specialization counts: three talent trees for each Era class; the mainline table (wiki: API GetNumSpecializationsForClassID).
-    local SPECS = { era = { 3, 3, 3, 3, 3, nil, 3, 3, 3, nil, 3 }, forever = { 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 2, 3 } }
+    -- Forever measured (CTProbe v19, Forever 1.60.1, gap S6): one specialization for each of the nine classes that exist and none for the Death Knight (6), Monk (10),
+    -- Demon Hunter (12) and Evoker (13); Era keeps three trees (gap S3 reads the same call: Era, classes 1 to 5, 7 to 9 and 11).
+    local SPECS = { era = { 3, 3, 3, 3, 3, nil, 3, 3, 3, nil, 3 }, forever = { 1, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1, 0, 0 } }
     def("C_SpecializationInfo.GetNumSpecializationsForClassID", function(classID) return (SPECS[client] or SPECS.era)[tonumber(classID)] or 0 end, "census-data")
     def("C_SpecializationInfo.GetActiveSpecGroup", function() return S.specGroup end, "capi-state")
     def("C_SpecializationInfo.GetNumSpecGroups", function() return S.numSpecGroups end, "capi-state")
     def("GetActiveSpecGroup", function() return S.specGroup end, "capi-state")
-    def("GetNumSpecGroups", function() return S.numSpecGroups end, "capi-state")
+    -- Era 1.15.9 has GetNumSpecGroups, but the call raises (measured, CTProbe v19, gap S8); Forever 1.60.1 answers the count.
+    def("GetNumSpecGroups", function()
+        if client == "era" then error("Script_GetNumSpecGroups: API unsupported in this version of World of Warcraft.", 2) end
+        return S.numSpecGroups
+    end, "capi-state")
     -- The Classic names of the same groups: ctx.character's talents.groups and talents.activeGroup set them (tests/fake_character.lua).
     def("GetActiveTalentGroup", function() return S.specGroup end, "capi-state")
     def("GetNumTalentGroups", function() return S.numSpecGroups end, "capi-state")
@@ -257,7 +266,8 @@ return function(env)
         local s = id and spells[id]
         if s and s.name then return ("|cff71d5ff|Hspell:%d:0|h[%s]|h|r"):format(id, s.name) end
     end, "census-data")
-    -- The school masks 1, 2, 4, ... 64 name SPELL_SCHOOL0_CAP ... SPELL_SCHOOL6_CAP; a mask of several schools answers nothing (unmeasured).
+    -- The school masks 1, 2, 4, ... 64 name SPELL_SCHOOL0_CAP ... SPELL_SCHOOL6_CAP; a mask of several schools answers nothing here; with the recording
+    -- (tests/fake_recorded.lua: schoolStrings, measured by CTProbe v17 on Era and Forever, masks 1 to 127) it has the game's name.
     def("C_Spell.GetSchoolString", function(mask)
         mask = tonumber(mask)
         if not mask or mask < 1 then return nil end

@@ -49,29 +49,67 @@ local function str(n, fname, v) -- what a C string argument takes: a string, or 
 end
 local function charSet(chars) return "[" .. chars:gsub("[%]%^%-%%]", "%%%0") .. "]" end
 local COLOR = {} -- ColorMixin
--- string.format with positional arguments (#389). The game's string.format reads "%2$s %1$s" (wiki: String.format and the
--- localized strings of the game, e.g. "%1$s of %2$s"); LuaJIT rejects it. Unmeasured: the wiki describes it, no probe has run it.
--- A format with no "%n$" goes to the real function unchanged.
+-- string.format as the game reads it (#389; measured by CTProbe, Era 1.15.9.71313 and Forever 1.60.1.71309, gap M6): "%2$s %1$s" takes
+-- its arguments by position (a spec with no number takes the argument after the last spec, a numbered one counts as a spec too, "%0$s" is text);
+-- %s takes a string or a number and raises "string expected, got <type>" for any other value or none; a number spec reads a missing or
+-- non-numeric argument as 0; "%d" raises "integer overflow attempting to store <n>" from 2^31; an unknown or unfinished spec raises
+-- "invalid option in `format'". The errors name the function '?'. LuaJIT's own string.format is used for each spec after that.
 local rawFormat = string.format
-function H.gameFormat(fmt, ...)
-    if type(fmt) ~= "string" or not fmt:find("%%%d+%$") then return rawFormat(fmt, ...) end
-    local args, out, picked, p, seq, pos = { n = select("#", ...), ... }, {}, {}, 0, 0, 1
+local NUMBER_SPECS, formats = {}, {}
+for c in ("cdioxXeEfgGu"):gmatch(".") do NUMBER_SPECS[c] = true end
+local function parseFormat(fmt)
+    local items, pos = {}, 1
     while true do
         local s = fmt:find("%", pos, true)
-        if not s then out[#out + 1] = fmt:sub(pos); break end
-        out[#out + 1] = fmt:sub(pos, s - 1)
+        if not s then items[#items + 1] = fmt:sub(pos); break end
+        if s > pos then items[#items + 1] = fmt:sub(pos, s - 1) end
         if fmt:sub(s + 1, s + 1) == "%" then
-            out[#out + 1] = "%%"; pos = s + 2
+            items[#items + 1] = "%"; pos = s + 2
+        elseif fmt:find("^0%$", s + 1) then
+            items[#items + 1] = "%0$"; pos = s + 3
         else
             local n = fmt:match("^(%d+)%$", s + 1)
-            local idx
-            if n then idx = tonumber(n); pos = s + 1 + #n + 1 else seq = seq + 1; idx = seq; pos = s + 1 end
-            if idx < 1 or idx > args.n then error(("bad argument #%d to 'format' (no value)"):format(idx + 1), 2) end
-            p = p + 1; picked[p] = args[idx]
-            out[#out + 1] = "%"
+            local from = n and s + 1 + #n + 1 or s + 1
+            local flags, width, prec, conv = fmt:match("^([%-+ #0]*)(%d*)(%.?%d*)(%a?)", from)
+            local len = #flags + #width + #prec + #conv
+            if conv == "" or not (NUMBER_SPECS[conv] or conv == "s" or conv == "q") or #width > 2 or #prec > 3 then
+                items[#items + 1] = { bad = true }; break
+            end
+            items[#items + 1] = { index = n and tonumber(n), spec = "%" .. flags .. width .. prec .. conv, conv = conv }
+            pos = from + len
         end
     end
-    return rawFormat(table.concat(out), unpack(picked, 1, p))
+    return items
+end
+function H.gameFormat(fmt, ...)
+    if type(fmt) == "number" then fmt = tostring(fmt) end
+    if type(fmt) ~= "string" then error(("bad argument #1 to '?' (string expected, got %s)"):format(type(fmt) == "nil" and "no value" or type(fmt)), 2) end
+    local items = formats[fmt]
+    if not items then items = parseFormat(fmt); formats[fmt] = items end
+    local n, out, seq = select("#", ...), {}, 0
+    for i = 1, #items do
+        local it = items[i]
+        if type(it) == "string" then out[#out + 1] = it
+        elseif it.bad then error("invalid option in `format'", 2)
+        else
+            seq = seq + 1
+            local idx = it.index or seq
+            local v = idx >= 1 and idx <= n and (select(idx, ...)) or nil
+            if it.conv == "s" or it.conv == "q" then
+                if type(v) == "number" then v = tostring(v) end
+                if type(v) ~= "string" then
+                    error(("bad argument #%d to '?' (string expected, got %s)"):format(idx + 1, (idx > n or idx < 1) and "no value" or type(v)), 2)
+                end
+            else
+                v = tonumber(v) or 0
+                if (it.conv == "d" or it.conv == "i") and (v >= 2 ^ 31 or v < -2 ^ 31) then
+                    error(("integer overflow attempting to store %.14g"):format(v), 2)
+                end
+            end
+            out[#out + 1] = rawFormat(it.spec, v)
+        end
+    end
+    return table.concat(out)
 end
 -- debugstack(start, count1, count2) in the game's line form (#389): each Lua frame reads "[Interface/AddOns/<Folder>/<file>]:<line>:
 -- in function ...", the form BugGrabber's stack shows (docs/contracts.md, measured on Forever 1.60.1); the wiki page API debugstack
@@ -94,7 +132,9 @@ function H.debugstack(start, count1, count2)
         local i = debug.getinfo(level, "Slnf")
         if not i then break end
         local name = i.name and ("'" .. i.name .. "'") or ("<" .. gamePath(i.source) .. ":" .. tostring(i.linedefined) .. ">")
-        if i.what == "C" then lines[#lines + 1] = "[C]: in function " .. name
+        -- measured (CTProbe v14, Era and Forever, gap M9): the chunk's own frame reads "in main chunk"
+        if i.what == "main" then lines[#lines + 1] = ("[%s]:%d: in main chunk"):format(gamePath(i.source), i.currentline)
+        elseif i.what == "C" then lines[#lines + 1] = "[C]: in function " .. name
         else lines[#lines + 1] = ("[%s]:%d: in function %s"):format(gamePath(i.source), i.currentline, name) end
         level = level + 1
     end
@@ -105,7 +145,8 @@ function H.debugstack(start, count1, count2)
         for k = #lines - count2 + 1, #lines do cut[#cut + 1] = lines[k] end
         lines = cut
     end
-    return table.concat(lines, "\n") .. (#lines > 0 and "\n" or "")
+    -- measured: every line ends with a newline except a cut one whose last line is "..." (debugstack(1, 1, 0) reads "[C]: in function 'pcall'\n...")
+    return table.concat(lines, "\n") .. (#lines > 0 and lines[#lines] ~= "..." and "\n" or "")
 end
 
 local HELPERS = {
@@ -188,7 +229,7 @@ local HELPERS = {
     tan = function(d) return math.tan(math.rad(d)) end, asin = function(x) return math.deg(math.asin(x)) end,
     acos = function(x) return math.deg(math.acos(x)) end, atan = function(x) return math.deg(math.atan(x)) end,
     atan2 = function(y, x) return math.deg(math.atan2(y, x)) end,
-    -- MathUtil (Era's Lua; Forever aliases its C math.clamp, math.round, math.lerp and math.saturate, not measured to differ)
+    -- MathUtil (Era's Lua; Forever aliases its C math.clamp, math.round, math.lerp and math.saturate, not measured to differ) (gap M7)
     Clamp = function(v, lo, hi) if v > hi then return hi elseif v < lo then return lo end; return v end,
     Saturate = function(v) if v > 1 then return 1 elseif v < 0 then return 0 end; return v end,
     Lerp = function(a, b, t) return (1 - t) * a + t * b end,
@@ -349,7 +390,7 @@ end
 
 -- Offline level 7: the game's dialogs, chat, secure drivers, item data and tooltip text, modeled from Blizzard's UI source on
 -- both clients (wow-ui-source, classic_era 1.15.9 and forever 1.60.1, read 2026-11-28; "era:line / forever:line" below) and,
--- where the game does it in C, from warcraft.wiki.gg. A rule marked "guess" is neither: it is in issue #298's list.
+-- where the game does it in C, from warcraft.wiki.gg. A rule marked "guess" is neither: it is in issue #298's list. Each such line names its gap id from tools/ctprobe/gaps.json (for example gap T1).
 
 -- SecureCmdOptionParse (C; warcraft.wiki.gg "Secure command options"): clauses split by ";", each zero or more [conditions] and
 -- a value; the first clause with a true bracket wins, a clause with none always wins, nothing matching gives nil. Inside a bracket
@@ -465,7 +506,8 @@ local function visible(f)
     return true
 end
 H.visible = visible
-local function clampAlpha(a) a = tonumber(a) or 1; if a < 0 then return 0 elseif a > 1 then return 1 end; return a end
+-- Measured (CTProbe gap W1, Era 1.15.9.71313 and Forever 1.60.1.71309): SetAlpha clamps to 0 to 1 and keeps a step of 1/255 (0.5 reads 0.50196).
+local function clampAlpha(a) a = tonumber(a) or 1; if a < 0 then return 0 elseif a > 1 then return 1 end; return math.floor(a * 255 + 0.5) / 255 end
 -- The getters level 7 answers with the right types; below it they are the chainable stub. The rest of a frame stays as it was.
 local REAL = {
     GetName = function(self) return rawget(self, "name") end,
@@ -524,7 +566,7 @@ local REAL = {
 -- set to an item as having lines (the game adds the item's lines; the fake adds none), and also runs OnTooltipCleared when SetText
 -- or SetHyperlink replaces the lines of one (the probe called them on empty tooltips only; the wiki's "Widget script handlers" says
 -- it runs when the content is cleared, and an empty tooltip has none, so ClearLines on one runs nothing). For an item with no item
--- info, GetItem answers the link's own text (unmeasured, chosen: neither the source nor the wiki says).
+-- info, GetItem answers the link's own text (unmeasured, chosen, gap T2: neither the source nor the wiki says).
 local function tipStatic(frames)
     local t = frames.surface and frames.surface.templates and frames.surface.templates.GameTooltipTemplate
     if not t then return 8 end
@@ -597,7 +639,7 @@ local TOOLTIP7 = setmetatable({
 }, { __index = TOOLTIP })
 
 -- Offline level 9: GameTooltip:IsOwned is true for the frame that SetOwner named, until Hide (Blizzard_SharedXML Classic/Mainline
--- SharedUIPanelTemplates.lua PanelTemplates hides a tab's tooltip when IsOwned(tab); unmeasured, chosen: the wiki gives no more).
+-- SharedUIPanelTemplates.lua PanelTemplates hides a tab's tooltip when IsOwned(tab); unmeasured, chosen (gap T1): the wiki gives no more).
 local TOOLTIP9
 TOOLTIP9 = {
     SetOwner = function(self, owner, anchor, x, y)
@@ -609,7 +651,7 @@ TOOLTIP9 = {
     Hide = function(self) TOOLTIP7.Hide(self); rawset(self, "_owned", nil) end,
     IsOwned = function(self, frame) return rawget(self, "_owned") == true and frame ~= nil and self.owner == frame end,
     -- The anchor SetOwner (or SetAnchorType) gave, "ANCHOR_NONE" before one (wiki: API GameTooltip:SetAnchorType, GetAnchorType; the
-    -- offsets are stored with it). Unmeasured, chosen: the wiki gives no default for the anchor type.
+    -- offsets are stored with it). Unmeasured, chosen (gap T1): the wiki gives no default for the anchor type.
     SetAnchorType = function(self, anchor, x, y) rawset(self, "_anchor", { anchor, x or 0, y or 0 }) end,
     GetAnchorType = function(self)
         local a = rawget(self, "_anchor")
@@ -618,8 +660,11 @@ TOOLTIP9 = {
     end,
     -- SetPadding(right, bottom, left, top) is kept and GetPadding answers it (wiki: API GameTooltip:SetPadding); 0 before one.
     SetPadding = function(self, right, bottom, left, top) rawset(self, "_padding", { right or 0, bottom or 0, left or 0, top or 0 }) end,
+    -- Measured (CTProbe v19, gap T1): Era 1.15.9 answers two numbers (0, 0 before one was set), Forever 1.60.1 four (0, 0, 0, 0).
     GetPadding = function(self)
         local p = rawget(self, "_padding") or { 0, 0, 0, 0 }
+        local frames = rawget(self, "_frames")
+        if frames and frames.surface and frames.surface.client == "era" then return p[1], p[2] end
         return p[1], p[2], p[3], p[4]
     end,
     -- AppendText(text) adds the text to the end of the first line (wiki: API GameTooltip:AppendText); an empty tooltip has no line to add to.
@@ -629,8 +674,14 @@ TOOLTIP9 = {
         l.left = tostring(l.left or "") .. tostring(text)
         tipSync(self)
     end,
-    -- FadeOut hides the tooltip (wiki: API GameTooltip:FadeOut: fades it, and OnHide runs when the fade ends; unmeasured, chosen: here at once).
-    FadeOut = function(self) TOOLTIP9.Hide(self) end,
+    -- FadeOut answers nothing and leaves a shown tooltip shown at alpha 1, at once and 2 seconds later (measured, CTProbe v19, Era 1.15.9 and
+    -- Forever 1.60.1, gap T1: a private GameTooltipTemplate tooltip; the global GameTooltip's own fade timer is not measured).
+    FadeOut = function(self) end,
+    -- RefreshData() asks for the tooltip data again, so the post calls of the item run once more (measured, CTProbe v19, Forever 1.60.1, gap T4:
+    -- 1 call after SetHyperlink, 2 after RefreshData). Era has no such method (the surface lists it only where the client has it).
+    RefreshData = function(self)
+        if rawget(self, "_item") ~= nil then H.itemTooltipSet(self) end
+    end,
     -- AddTexture(texture) puts a texture on the last line (wiki: API GameTooltip:AddTexture); with no line it does nothing.
     AddTexture = function(self, texture)
         local l = self.lines[#self.lines]
@@ -649,7 +700,7 @@ TOOLTIP9 = {
             local n = GetSpellInfo(id)
             name = type(n) == "table" and n.name or n
         end
-        if type(name) ~= "string" or name == "" then return end
+        if type(name) ~= "string" or name == "" then return false end -- measured (CTProbe v19, gap T2): false for an id the game does not have
         rawset(self, "_spell", { name = name, id = id })
         TOOLTIP.SetText(self, name); tipSync(self); setShown(self, true)
     end,
@@ -662,14 +713,26 @@ TOOLTIP9 = {
     -- An empty slot, an empty bag slot, an empty action and an aura that is not there show nothing and clear the tooltip (wiki: API
     -- GameTooltip:SetInventoryItem returns hasItem false, SetBagItem, SetAction and SetUnitAura return nothing). The idle character
     -- carries nothing, has no action and no aura.
-    SetInventoryItem = function(self) tipReset(self); return false end,
-    SetBagItem = function(self) tipReset(self) end,
+    -- Measured (CTProbe v19, gap T2): an empty slot answers false on Forever 1.60.1 and nil, nil, 0 on Era 1.15.9 (three returns); a bag that does not
+    -- exist answers false on Forever and nothing on Era; a missing spell and an empty unit answer false on both.
+    SetInventoryItem = function(self)
+        tipReset(self)
+        local frames = rawget(self, "_frames")
+        if frames and frames.surface and frames.surface.client == "era" then return nil, nil, 0 end
+        return false
+    end,
+    SetBagItem = function(self)
+        tipReset(self)
+        local frames = rawget(self, "_frames")
+        if frames and frames.surface and frames.surface.client == "forever" then return false end
+    end,
+    SetUnit = function(self) tipReset(self); return false end,
     SetAction = function(self) tipReset(self) end,
     SetUnitAura = function(self) tipReset(self) end,
     SetUnitBuffByAuraInstanceID = function(self) tipReset(self) end,
     SetUnitDebuffByAuraInstanceID = function(self) tipReset(self) end,
 }
--- The other Set* methods that show a thing the idle character does not have show nothing and clear the tooltip (unmeasured, chosen: the
+-- The other Set* methods that show a thing the idle character does not have show nothing and clear the tooltip (unmeasured, chosen, gap T2: the
 -- wiki lists each as "Shows the tooltip for ...", and the character has no totem, talent, loot, craft or trade skill open).
 for _, m in ipairs({ "SetUnitBuff", "SetUnitDebuff", "SetUnitAuraByAuraInstanceID", "SetTotem", "SetTalent", "SetSpellBookItem", "SetLootItem",
     "SetLootRollItem", "SetTradeSkillItem", "SetCraftSpell", "SetCurrencyByID", "SetToyByItemID" }) do
@@ -815,14 +878,14 @@ end
 -- Level 8: the frames whose parent is this one, in the order they were made (GetChildren: frames; GetRegions: textures and
 -- font strings).
 local REGION_KINDS = { texture = true, fontstring = true, line = true, masktexture = true }
--- Level 9 (#399): a frame answered for a key the data does not hold (guessed) is no child the game has: GetChildren skips it, or a
+-- Level 9 (#399): a frame answered for a key the data does not hold (guessed) is no child the game has: GetChildren skips it, or a (gap W13)
 -- walk that reads a few keys on every frame (ControlsIn: SearchBox, FilterButton) makes eight children per frame, to any depth.
 H.guessedKeys = setmetatable({}, { __mode = "k" })
 -- Level 9: the frames the census made and the children of its data: Blizzard's XML gives their buttons the Normal and Pushed textures
 -- (CharacterFrame.xml RightPaneToggleButton), which the census cannot list, so a button of theirs answers a texture where an addon's own
 -- idle button answers nil (tests/fake_recorded.lua).
 H.blizzardFrames = setmetatable({}, { __mode = "k" })
--- Level 9 (fix/review-guess): the name a guessed frame was read by, and every key, call or number default the model made up with no
+-- Level 9 (fix/review-guess): the name a guessed frame was read by, and every key, call or number default the model made up with no (gap W13)
 -- client data behind it, once per name in frames.guessed9, for the runner's warning. A typo (GameMenuFrame.Tilte) answers as
 -- a frame, so only this record tells the author.
 H.guessPath = setmetatable({}, { __mode = "k" })
@@ -892,9 +955,9 @@ local REAL8 = {
             f = fonts and rawget(self, "name") and fonts[rawget(self, "name")]
         end
         if f then return f[1], f[2], f[3] end
-        return "Fonts\\FRIZQT__.TTF", 12, "" -- (unmeasured, chosen: the game's default font)
+        return "Fonts\\FRIZQT__.TTF", 12, "" -- (unmeasured, chosen, gap W7: the game's default font)
     end,
-    -- What a setter stored, its getter answers (a frame never sized is 0 by 0; unmeasured, chosen).
+    -- What a setter stored, its getter answers (a frame never sized is 0 by 0; unmeasured, chosen (gap W23)).
     SetSize = function(self, w, h) local s = ws(self); s.w, s.h = tonumber(w) or 0, tonumber(h) or 0 end,
     SetWidth = function(self, w) ws(self).w = tonumber(w) or 0 end,
     SetHeight = function(self, h) ws(self).h = tonumber(h) or 0 end,
@@ -943,7 +1006,7 @@ end
 local FONTABLE9 = { SetFont = true, GetFont = true, SetFontObject = true, GetFontObject = true, SetTextColor = true, GetTextColor = true,
     SetJustifyH = true, GetJustifyH = true, SetJustifyV = true, GetJustifyV = true, SetShadowColor = true, GetShadowColor = true,
     SetShadowOffset = true, GetShadowOffset = true, SetSpacing = true, GetSpacing = true, SetIndentedWordWrap = true, GetIndentedWordWrap = true }
--- Level 9: the frames sharedMeta made for a key it only guessed is a child frame (a capitalised name no verb starts). Blizzard's
+-- Level 9: the frames sharedMeta made for a key it only guessed is a child frame (a capitalised name no verb starts). Blizzard's (gap W13)
 -- mixin methods read as such a name too (GameMenuFrame.Layout, WorldMapFrame.Minimize), and the census cannot tell them apart.
 -- hooksecurefunc on one reads it as the method it is (see H.taint).
 -- Level 9 (#410): a child named ScrollBox is Blizzard's WowScrollBoxList (or WowScrollBox) by parentKey convention, and the census
@@ -1019,7 +1082,7 @@ local function sharedMeta(frames, kind, census)
                 and not (rawget(self, "name") and tostring(rawget(self, "name")):match("^ChatFrame%d+$") and SMF9[k]) then
                 return nil
             end
-            -- A guessed child frame has no child of its own name: frame.NineSlice:FadeRegions walks frame.NineSlice.NineSlice... for
+            -- A guessed child frame has no child of its own name: frame.NineSlice:FadeRegions walks frame.NineSlice.NineSlice... for (gap W13)
             -- ever otherwise (EllesmereUIBlizzardSkin WindowEngine FadeRegions); a NineSlice frame has no NineSlice (#410).
             if frames.keyFrame(k) and not SMF9[k] then
                 if H.guessedKeys[self] == k then return nil end                local c = stubFrame(frames, nil, nil, nil, self)
@@ -1042,11 +1105,11 @@ local function sharedMeta(frames, kind, census)
         end
         -- getmetatable(f).__index is a table of methods, as in the game (HookPixelSnap reads mk.SetTexture on it), and the
         -- metatable is not protected (a library calls setmetatable(frame, ...), DBM-GUI): each frame gets its own pair, whose method
-        -- table has a metatable that guesses (#410).
+        -- table has a metatable that guesses (#410) (gap W13).
         mt = { __factory = function(frame)
             local methods = setmetatable({}, { __index = function(_, k) return guess(frame, k) end })
-            -- A call on a guessed frame stays a chainable stub: Blizzard adds methods in Lua (SettingsPanel.Container:MarkDirty), which the
-            -- census cannot name. Each call is recorded as guessed.
+            -- A call on a guessed frame stays a chainable stub: Blizzard adds methods in Lua (SettingsPanel.Container:MarkDirty), which the (gap W13)
+            -- census cannot name. Each call is recorded as guessed (gap W13).
             return { __index = methods, __call = function(callee) H.noteGuess(frames, callee, "()"); return stubFrame(frames) end }
         end }
     end
@@ -1088,10 +1151,50 @@ local function noteUnknownTemplate(frames, template)
     end
 end
 
+-- Measured (CTProbe gap W12, Era 1.15.9.71313 and Forever 1.60.1.71309): CreateFrame with one of these census templates, which have no UI
+-- source, raises "CreateFrame(): Cannot create a forbidden frame from a tainted context." for addon code.
+H.FORBIDDEN_TEMPLATES = {}
+for client, list in pairs({
+    era = [[
+        AuthChallengeButtonTemplate AuthChallengeEditBoxTemplate CompactUnitFrameDispelOverlayTemplate
+        GoldBorderFrameTemplate PrivateAuraTemplate PrivateAuraUnitWatcherTemplate SecureTransferButtonTemplate
+        StoreAutoCompleteButtonTemplate StoreBulletPointTemplate StoreButtonSmallTemplate StoreButtonTemplate
+        StoreCategoryTemplate StoreCheckButtonTemplate StoreDropdownListTemplate StoreDropdownMenuButtonTemplate
+        StoreDropdownMenuTemplate StoreEditBoxTemplate StoreGoldButtonTemplate StoreInsetFrameTemplate
+        StoreProductCardSpecialMagnifierTemplate StoreProductCardTemplate StoreQuantitySelectionTemplate
+        StoreSplashPairCardTemplate StoreSplashPrimaryCardTemplate StoreSplashSecondaryCardTemplate
+        StoreSplashSingleCardTemplate StoreTooltipBackdrop StoreVASRaceFactionIconFrameTemplate WowTokenButtonTemplate
+    ]],
+    forever = [[
+        AuthChallengeButtonTemplate AuthChallengeEditBoxTemplate CompactUnitFrameAnimatedDispelBorderTemplate
+        CompactUnitFrameDispelOverlayTemplate CustomBuyButtonTemplate DefaultStoreCardTemplate
+        ForbiddenTargetFrameAuraButtonTemplate ForbiddenTargetFrameBuffButtonTemplate
+        ForbiddenTargetFrameDebuffButtonTemplate GoldBorderFrameTemplate HorizontalFullStoreCardWithBuyButtonTemplate
+        HorizontalFullStoreCardWithNydusLinkButtonTemplate HorizontalLargeStoreCardTemplate
+        HorizontalLargeStoreCardWithBuyButtonTemplate LargeStoreCardBuyButtonTemplate
+        LargeStoreCardNydusLinkButtonTemplate LargeStoreCardTemplate MediumStoreCardTemplate
+        MediumStoreCardWithBuyButtonTemplate NydusLinkButtonTemplate PingPinFrameTemplate PingSpotFrameTemplate
+        PrivateAuraTemplate PrivateAuraUnitWatcherTemplate SecureTransferButtonTemplate SmallStoreCardTemplate
+        StoreAutoCompleteButtonTemplate StoreBulletPointTemplate StoreButtonSmallTemplate StoreButtonTemplate
+        StoreCategoryTemplate StoreCheckButtonTemplate StoreCheckButtonWithLabelTemplate StoreDropdownListTemplate
+        StoreDropdownMenuButtonTemplate StoreDropdownMenuTemplate StoreEditBoxBaseTemplate
+        StoreEditBoxHorizontalLabelTemplate StoreEditBoxTemplate StoreEditBoxWithAutoCompleteTemplate
+        StoreGoldButtonTemplate StoreInsetFrameTemplate StoreProductCardSpecialMagnifierTemplate
+        StoreQuantitySelectionTemplate StoreSubCategoryTemplate StoreTooltipBackdrop
+        StoreVASRaceFactionIconFrameTemplate UnitPingIconFrameTemplate VerticalFullStoreCardWithBuyButtonTemplate
+        VerticalLargePageableStoreCardWithBuyButtonTemplate VerticalLargeStoreCardTemplate
+        VerticalLargeStoreCardWithBuyButtonTemplate WowTokenButtonTemplate
+    ]],
+}) do
+    local set = {}
+    for name in list:gmatch("%S+") do set[name] = true end
+    H.FORBIDDEN_TEMPLATES[client] = set
+end
+
 -- Level 9 (#406): "$parent" in the name of a frame or region is the parent's name; an unnamed parent hands it on to the nearest named
 -- ancestor. Blizzard's UI writes CreateFrame("Frame", "$parentFoo", parent) and parent:CreateFontString("$parentText"); DBM-GUI looks up
 -- _G["DBM_GUI_OptionsFramePanelContainer"] for a child of an unnamed wrapper, and DBM-StatusBarTimers _G[bar:GetName() .. "BarName"].
--- Unmeasured for an unnamed parent (DBM relies on it working).
+-- Unmeasured for an unnamed parent (DBM relies on it working) (gap W13).
 function H.expandParent(name, parent)
     if type(name) ~= "string" or not name:find("$parent", 1, true) then return name end
     local p, pname, seen = parent, nil, {}
@@ -1120,7 +1223,7 @@ function stubFrame(frames, template, name, kind, parent, census)
         -- The census's template methods the type lacks (BackdropTemplate's SetBackdrop) go on the frame, as a mixin puts them.
         local typeSet = type(kind) == "string" and frames.surface and frames.surface.widgetsByLower[kind:lower()]
         if methods and typeSet and methods ~= typeSet then
-            for k in pairs(methods) do if not typeSet[k] and rawget(f, k) == nil then rawset(f, k, (frames.l9 and rawget(f, "lines") and TOOLTIP9[k]) or member(frames, k)) end end
+            for k in pairs(methods) do if not typeSet[k] and rawget(f, k) == nil then rawset(f, k, (frames.l9 and rawget(f, "lines") and (TOOLTIP9[k] or TOOLTIP7[k])) or member(frames, k)) end end
         end
         -- Level 9 (#405): an EditBox has a text font string and a caret texture of its own, in that order, before any template's
         -- regions (a frame's GetRegions lists them; Blizzard's InputBoxTemplate regions follow).
@@ -1182,7 +1285,7 @@ function H.taint(st)
         local tbl, name, fn = _G, a, b
         if type(a) == "table" then tbl, name, fn = a, b, c end
         local orig = tbl[name]
-        if type(orig) == "table" and H.guessedKeys[orig] then orig = function() end end -- level 9: a guessed child frame is a mixin method
+        if type(orig) == "table" and H.guessedKeys[orig] then orig = function() end end -- level 9: a guessed child frame is a mixin method (gap W13)
         if type(name) ~= "string" or type(orig) ~= "function" or type(fn) ~= "function" then
             error('Usage: hooksecurefunc([table,] "function", hookfunc)', 2)
         end
@@ -1238,7 +1341,7 @@ end
 -- text with "%" doubled and runs of five or more spaces cut to four; a channel message gets "|Hchannel:channel:<arg8>|h[<arg4>]|h "
 -- in front. The name drops the realm as Ambiguate does (wiki: "none" drops the player's own realm, "guild" drops any realm). A
 -- GM whisper is not added. ACHIEVEMENT, IGNORED, FILTERED, RESTRICTED and PING use their own strings.
--- Not modeled (each needs state the fake client does not keep; unmeasured, chosen): the class colour of the name, the language
+-- Not modeled (each needs state the fake client does not keep; unmeasured, chosen (gap C7)): the class colour of the name, the language
 -- header (as if every message is in the player's language), timestamps (the default "none"), the mobile icon for arg14, raid icon
 -- expressions, the GUIDE and NEWCOMER tags, the chat frame's channel list (every channel message is shown), and the channel
 -- notices, channel list and Battle.net toasts, which add arg1 as it is. The colour of the line is not kept in ctx.said.
@@ -1286,7 +1389,17 @@ function H.chatLine(event, ...)
     if showLink then msg = msg:gsub("%%", "%%%%") end
     msg = msg:gsub("     +", "    ") -- RemoveExtraSpaces
     local emote = kind == "EMOTE" or kind == "TEXT_EMOTE"
-    local display = emote and name or ("[%s]"):format(name)
+    local shown = name
+    -- The name of a SAY, YELL or CHANNEL sender whose class is known (a unit the fake client keeps, by its GUID in arg12) carries the class
+    -- colour inside the brackets, `[|cffRRGGBBname|r]` (measured, Era 1.15.9 and Forever 1.60.1, gap C7). Other kinds are unmeasured.
+    if (kind == "SAY" or kind == "YELL" or kind == "CHANNEL") and type(arg12) == "string" and type(rawget(_G, "GetPlayerInfoByGUID")) == "function"
+        and type(rawget(_G, "RAID_CLASS_COLORS")) == "table" then
+        local _, class = _G.GetPlayerInfoByGUID(arg12)
+        local c = class and _G.RAID_CLASS_COLORS[class]
+        local str = type(c) == "table" and (c.colorStr or (c.GenerateHexColor and c:GenerateHexColor()))
+        if type(str) == "string" and #str == 8 then shown = "|c" .. str .. name .. "|r" end
+    end
+    local display = emote and name or ("[%s]"):format(shown)
     local group = CHAT_GROUP[kind] or kind
     local target -- FCFManager_GetChatTarget (era Classic/FloatingChatFrame.lua 2280-2292 / forever Mainline 2784)
     if group == "CHANNEL" then target = tostring(arg8)
@@ -1512,13 +1625,21 @@ function H.level7(st, opts)
         rawset(d, "SetFormattedText", function(self, fmt, ...) self.Text:SetText(fmt:format(...)) end) -- GD era 674
         -- GameDialogMixin's getters (GD era 513-552 / forever 574-617): GetEditBox, GetEditBoxText, GetButton1 to GetButton4,
         -- GetButton(index) (ButtonContainer.Buttons[index], so 5 is nil), GetButtons and GetTextFontString; Forever also GetExtraButton.
-        -- Not modeled: GetItemFrame and GetExtraFrame (the item and extra frames).
+        -- Not modeled: GetExtraFrame (the extra frame); GetItemFrame answers a plain frame.
         rawset(d, "GetEditBox", function(self) return self.EditBox end)
         rawset(d, "GetEditBoxText", function(self) local e = self:GetEditBox(); return e and e:GetText() or "" end)
         rawset(d, "GetButton", function(self, i) return self.ButtonContainer.Buttons[i] end)
         for b = 1, 4 do rawset(d, "GetButton" .. b, function(self) return self:GetButton(b) end) end
         rawset(d, "GetButtons", function(self) return self.ButtonContainer.Buttons end)
         rawset(d, "GetTextFontString", function(self) return self.Text end)
+        -- Measured (gap W16, Era 1.15.9.71313 and Forever 1.60.1.71309): a shown dialog is a Frame on the DIALOG strata with one anchor
+        -- and a width of 320, and GetItemFrame answers a Frame (the item frame is a plain stub here). Its height follows its text: not set.
+        if frames.l9 then
+            d:SetPoint("TOP", _G.UIParent, "TOP", 0, -135)
+            d:SetWidth(320)
+            local itemFrame = stubFrame(frames, nil, nil, "Frame", d)
+            rawset(d, "GetItemFrame", function() return itemFrame end)
+        end
         if st.surface and st.surface.client == "forever" then rawset(d, "GetExtraButton", function(self) return self.ExtraButton end) end
         -- OnShow, OnHide and OnUpdate call StaticPopup_OnShow, StaticPopup_OnHide and StaticPopup_OnUpdate (GD era 678-708 / forever 744-770).
         d.scripts.OnShow = function(self)
@@ -1607,6 +1728,7 @@ function H.level7(st, opts)
             btn.shown = on
             if on then btn:SetText(label) end
         end
+        if frames.l9 then d:SetFrameStrata("DIALOG") end -- measured (gap W16); set here because the widget state of a new frame starts after the dialog is made
         d:Show()
         return d
     end
@@ -1739,7 +1861,7 @@ function H.level7(st, opts)
                 if id and st.items.uncached[id] then request(id, false); return end
                 if st.level9 and nameFirst and id and st.items.loaded[id] then
                     -- Level 9 (#407): an item whose data has loaded has a name (wiki: API GetItemInfo, ITEM_DATA_LOAD_RESULT). The name is
-                    -- the harvested one (st.harvestedItems, id to name) if there is one, else a placeholder; unmeasured, chosen.
+                    -- the harvested one (st.harvestedItems, id to name) if there is one, else a placeholder; unmeasured, chosen (gap I5).
                     -- One call; the answer keeps its length. The placeholder is a default, so the answered-nothing report marks it.
                     local r = packed(f(x, ...))
                     if r[1] == nil or r[1] == "" then
@@ -1919,7 +2041,15 @@ function H.stubClient(opts)
     st.gameData = opts.gameData and true or false -- offline level 7: the census's values, tables and frames (H.applySurface)
     _G.CreateFrame = function(kind, name, parent, template)
         if type(parent) == "string" then parent = rawget(_G, parent) end
-        if st.frames.l9 then name = H.expandParent(name, parent) end
+        if st.frames.l9 then
+            name = H.expandParent(name, parent)
+            local forbidden = H.FORBIDDEN_TEMPLATES[surface and surface.client or ""]
+            if forbidden and type(template) == "string" then
+                for t in template:gmatch("[^,%s]+") do
+                    if forbidden[t] then error("CreateFrame(): Cannot create a forbidden frame from a tainted context.", 0) end
+                end
+            end
+        end
         local f = stubFrame(st.frames, template, name, kind, parent)
         if name then _G[name] = f end
         return f
@@ -1966,7 +2096,11 @@ function H.stubClient(opts)
     end
     st.errors = {}
     _G.geterrorhandler = function() return handler end
-    _G.seterrorhandler = function(fn) handler = fn end
+    -- A value that is not a function raises "Usage: seterrorhandler(errfunc)" and leaves the handler alone (measured, gap H10).
+    _G.seterrorhandler = function(fn)
+        if type(fn) ~= "function" then error("Usage: seterrorhandler(errfunc)", 0) end
+        handler = fn
+    end
     -- CallErrorHandler(...) calls the current handler with its arguments and returns what it returns (wiki: API CallErrorHandler).
     -- Level 9 only: below it the name is what the census made of it (a stub that answers nothing), as on main.
     if st.level9 then _G.CallErrorHandler = function(...) return handler(...) end
@@ -2032,7 +2166,8 @@ end
     _G.GetCurrentRegionName = function() return "US" end
     -- Level 9 (fix/l9-last): unitServer is a non-nil cstring in Blizzard's API documentation (UnitDocumentation.lua), "" for no server;
     -- OPie concatenates it ("4E-" .. first .. " " .. last). Levels 1-8 keep nil.
-    _G.UnitNameUnmodified = function() return opts.name or "Tester", st.level9 and "" or nil end
+    -- Measured (CTProbe v19, gap U7): Era answers the name and nil for the server; Forever answers the name and a non-empty realm string.
+    _G.UnitNameUnmodified = function() return opts.name or "Tester", st.level9 and surface and surface.client == "forever" and (opts.realm or "Realm") or nil end
     _G.GetNormalizedRealmName = function() return "Realm" end
     st.loggedIn = opts.loggedIn ~= false -- offline level 3 starts logged out and logs in at PLAYER_LOGIN
     _G.IsLoggedIn = function() return st.loggedIn end
@@ -2041,6 +2176,18 @@ end
     -- string.format stays, so "%1$s" raises as on main.
     string.format = st.level9 and H.gameFormat or rawFormat
     _G.format = string.format
+    -- The game's bit library answers unsigned 32-bit numbers (bit.bnot(0) is 4294967295, bit.lshift(1, 31) is 2147483648) and has no
+    -- bit.tohex; LuaJIT's answers signed ones (measured by CTProbe, Era 1.15.9.71313 and Forever 1.60.1.71309, gap M5).
+    if st.level9 and type(rawget(_G, "bit")) == "table" then
+        local host, game = rawget(_G, "bit"), {}
+        for k, v in pairs(host) do game[k] = v end
+        for _, k in ipairs({ "band", "bor", "bxor", "bnot", "lshift", "rshift", "arshift" }) do
+            local f = host[k]
+            if f then game[k] = function(...) return f(...) % 4294967296 end end
+        end
+        game.tohex = nil
+        _G.bit = game
+    end
     _G.max, _G.min, _G.floor = math.max, math.min, math.floor
     if opts.widgets then H.level7(st, opts) end -- before the surface, which drops what the client lacks
     if surface then H.applySurface(st, surface) end
@@ -2092,7 +2239,10 @@ end
 -- Offline level 8 (#368): what the TOC's variables and inline directives read on each client (wiki: TOC format, Variables and
 -- Inline directives). Era is the vanilla game type in the classic family, Forever the camelot type in the mainline family.
 H.TOC_GAME = {
-    era = { game = "Vanilla", family = "Classic", types = { vanilla = true, classic = true } },
+    -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap H1): Era loads a file that names only forever or only camelot, as it does for
+    -- a name no client has, so it does not know them (unknown); standard, mainline, tbc, wrath, cata and mists skip a file on Era. Forever skips
+    -- standard, classic, vanilla, tbc, wrath, cata and mists. Whether a list that names an unknown and a known type reads the known ones is not measured (gap H1).
+    era = { game = "Vanilla", family = "Classic", types = { vanilla = true, classic = true }, unknown = { forever = true, camelot = true } },
     forever = { game = "Camelot", family = "Mainline", types = { camelot = true, forever = true, mainline = true } },
 }
 local KNOWN_GAME_TYPES = {}
@@ -2113,7 +2263,7 @@ function H.tocLine(line, client, locale)
         if (n == "textlocale" or n == "regionaltextlocale") and value == "" then return locale end
         if n == "allowloadgametype" then
             local known, hit = false, false
-            for _, v in ipairs(list) do if KNOWN_GAME_TYPES[v] then known = true end; if g.types[v] then hit = true end end
+            for _, v in ipairs(list) do if KNOWN_GAME_TYPES[v] and not (g.unknown and g.unknown[v]) then known = true end; if g.types[v] then hit = true end end
             if known and not hit then keep = false end
             return ""
         elseif n == "excludeloadgametype" then
@@ -2214,7 +2364,7 @@ function H.tocFiles(toc, opts)
         if opts and opts.xmlCaseless and base ~= tocDir then
             -- Level 9 (#405): a file an XML names that is not beside the XML is looked for from the addon folder. RXPGuides'
             -- DB/forever.xml names DB/shared.lua and DB/forever/db.lua that way, and the addon works in the game
-            -- (the rule is unmeasured, chosen from that; the file beside the XML wins).
+            -- (the rule is unmeasured, chosen (gap H7) from that; the file beside the XML wins).
             local near = io.open(path)
             if near then near:close()
             else
@@ -2263,7 +2413,7 @@ function H.tocFiles(toc, opts)
                     if not ok then return nil, err end
                 end
             end
-        elseif path:match("%.lua$") then
+        elseif path:lower():match("%.lua$") then -- the extension reads in any case (measured by CTProbe, Era 1.15.9.71313 and Forever 1.60.1.71309, gap H7: real.LUA runs Real.lua)
             out[#out + 1] = path
         end
         return true
@@ -2571,7 +2721,7 @@ function H.applyGameData(st, game, generic)
                     local named = st.frames.l9 and frames[k .. ck]
                     if named and named.kind and type(ck) == "string" then rawset(fr, ck, t[k .. ck])
                     else
-                        local child = stubFrame(st.frames, nil, nil, nil, fr) -- kind not measured: any method
+                        local child = stubFrame(st.frames, nil, nil, nil, fr) -- kind not measured: any method (gap W13)
                         if st.frames.l9 then H.keyedMixin(ck, child); H.blizzardFrames[child] = true end
                         rawset(fr, ck, child)
                     end
@@ -2919,9 +3069,10 @@ H.FRAME_STEP = 1 / 32
 -- are matched without regard to case. Only Title, Notes, Author, Version and X- fields are read. Measured (CTProbe v11, Era 1.15.9
 -- and Forever 1.60.1): keys ignore case (TITLE, title, x-ctprobe), Interface and SavedVariables read nil though the TOC has them,
 -- a key with no TOC line reads nil, and an addon not installed answers one nil without an error. Any other addon is not loaded.
--- level9 (#393): any "## Key: Value" line of the TOC answers, whatever the key (Interface, SavedVariables, Category, IconTexture, Group...).
--- That is the wiki's (warcraft.wiki.gg/wiki/API_GetAddOnMetadata: "Returns the TOC metadata field of an addon", the list of fields it
--- gives); CTProbe v14 (measure.addons.checkThat) measures which fields the game returns, and docs/contracts.md holds the answer.
+-- level9 (#393): any "## Key: Value" line of the TOC answers (Category, IconTexture, Group, Title, X- fields...) except the fields below.
+-- Measured (CTProbe v14 measure.addons.checkThat, Era 1.15.9 and Forever 1.60.1, 2026-12-06, gap W4): Interface, SavedVariables, OptionalDeps,
+-- RequiredDeps, Dependencies and IconAtlas read nil though the TOC has them; docs/contracts.md holds the answer.
+H.HIDDEN_TOC = { interface = true, savedvariables = true, optionaldeps = true, requireddeps = true, dependencies = true, iconatlas = true }
 function H.addons(list, level9)
     local byName, claimed = {}, {}
     for _, a in ipairs(list) do byName[a.name:lower()] = a end
@@ -2937,7 +3088,7 @@ function H.addons(list, level9)
             local a = find(n)
             if not a then return nil end
             local k = type(field) == "string" and field:lower() or ""
-            if level9 then return a.fields[k] end
+            if level9 then return not H.HIDDEN_TOC[k] and a.fields[k] or nil end
             if k == "title" or k == "notes" or k == "author" or k == "version" or k:sub(1, 2) == "x-" then return a.fields[k] end
             return nil
         end
@@ -2962,7 +3113,7 @@ end
 -- its mixins (a global table's members, copied), its key values, its child frames and regions (made with their own templates,
 -- kept on the frame by parentKey and parentArray, and as a global by name with $parent filled in), and its script handlers (a
 -- method of the frame, a global function, or an addon's inline handler). The OnLoad handlers run last, once the whole frame
--- is built; an error in one is kept in frames.templateErrors and the frame stays (unmeasured, chosen). Templates come from the
+-- is built; an error in one is kept in frames.templateErrors and the frame stays (unmeasured, chosen, gap H7). Templates come from the
 -- addon's XML first, then Blizzard's (tools/clients/templates.json). A template neither has leaves the frame as it was.
 local HANDLER_ARGS = { OnEvent = "self, event, ...", OnUpdate = "self, elapsed", OnClick = "self, button, down", OnEnter = "self, motion",
     OnLeave = "self, motion", OnMouseDown = "self, button", OnMouseUp = "self, button, upInside", OnValueChanged = "self, value, userInput",
@@ -3024,7 +3175,7 @@ function H.applyTemplates(frames, f, templates, onLoads)
             if type(t) == "table" then
                 -- Level 9: a tooltip keeps its own model for the methods it has (the census mixin only holds stubs of them).
                 local tip9 = frames.l9 and rawget(f, "lines") ~= nil
-                for k, v in pairs(t) do if not (tip9 and TOOLTIP9[k]) then rawset(f, k, v) end end
+                for k, v in pairs(t) do if not (tip9 and (TOOLTIP9[k] or TOOLTIP7[k])) then rawset(f, k, v) end end
             end
         end
         for _, kv in ipairs(def.keyValues or {}) do
@@ -3087,7 +3238,7 @@ end
 local XML_REGIONS = { texture = true, fontstring = true, masktexture = true, line = true }
 -- Level 9 (fix/l9-idle2): an animation group keeps whether it plays. Play starts it (OnPlay), Pause holds it, Stop and Finish end it
 -- (OnStop, OnFinished). Blizzard's wiki: AnimationGroup:Play, Stop, Pause, Finish, IsPlaying, IsPaused, IsDone. Nothing is timed: a
--- started group stays playing until the addon stops or finishes it (unmeasured, chosen).
+-- started group stays playing until the addon stops or finishes it (unmeasured, chosen, gap W9).
 function H.makeAnimGroup(frames, parent)
     local g = stubFrame(frames, nil, nil, nil, parent)
     local state = { playing = false, paused = false, done = false, looping = "NONE" }
@@ -3703,7 +3854,7 @@ function H.level8(st, env)
     -- 1.60.1; classic_era 1.15.9 has no such field). Leatrix_Maps adds it to a width when the quest log is shown.
     if st.level9 and env.client == "forever" then onLoadTables["WorldMapFrame.questLogWidth"] = 333 end
     -- WorldMapMixin:OnLoad also sets self.overlayFrames = {} (Blizzard_WorldMap.lua:450; the Cata and Wrath files of classic_era too).
-    if st.level9 then onLoadTables["WorldMapFrame.overlayFrames"] = {} end
+    if st.level9 and env.client == "forever" then onLoadTables["WorldMapFrame.overlayFrames"] = {} end -- measured (gap W22): Era reads nil
     for path, make in pairs(onLoadTables) do
         local fname, key = path:match("^([^%.]+)%.(.+)$")
         if st.surface and st.surface.game and st.surface.game.frames and st.surface.game.frames[fname] then
@@ -3711,7 +3862,7 @@ function H.level8(st, env)
             if type(f) == "table" and rawget(f, key) == nil then rawset(f, key, make); installed[#installed + 1] = path end
         end
     end
-    -- The census's measured answers (#369) win over the chosen ones: they go in after the modules below.
+    -- The census's measured answers (#369) win over the picked ones: they go in after the modules below.
     local measured = {}
     for name, rec in pairs(st.surface and st.surface.returns or {}) do -- { n = count, v = { ["1"] = value, ... } } (tools/client_slice.py)
         local vals, n = {}, rec.n or 0
@@ -3742,7 +3893,7 @@ function H.level8(st, env)
             for path in pairs(defs) do names[#names + 1] = path end
             table.sort(names) -- a table before its members
             for _, path in ipairs(names) do
-                -- feat/bar-final: a model of fake_final.lua replaces a chosen answer of fake_defaults.lua (never a model or a measurement).
+                -- feat/bar-final: a model of fake_final.lua replaces a picked answer of fake_defaults.lua (never a model or a measurement).
                 if file == "fake_final.lua" and env.finalOverride and env.finalOverride[path]
                     and (st.installedFrom[path] == "fake_defaults.lua" or st.installedFrom[path] == "fake_defaults.lua (nothing)"
                         or (env.finalOverride[path] == "noop" and st.installedFrom[path] == "fake_blizzard.lua")) then
@@ -3822,7 +3973,7 @@ function H.level8(st, env)
         end
     end
     -- Level 9 (feat/ctprobe-values): what the game answered on a tester's client (tools/clients/measured-values.json, ct.py values) replaces a typed
-    -- default, a stub and a chosen answer that is not a model (tests/fake_measured.lua).
+    -- default, a stub and a picked answer that is not a model (tests/fake_measured.lua).
     if st.level9 then
         local measured9 = H.measuredValues(env.client)
         local fn = measured9 and loadfile(here .. "/fake_measured.lua")

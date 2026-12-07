@@ -26,14 +26,14 @@ end
 local HAND = {
     -- The key ring is gone from clients that have the function: no slots.
     GetKeyRingSize = function() return 0 end,
-    -- An idle character (#396): the backpack's 16 slots (wiki: Backpack) and no other bag equipped. Unmeasured, chosen.
-    ["C_Container.GetContainerNumSlots"] = function(bag) return bag == 0 and 16 or 0 end,
-    ["C_Container.GetContainerNumFreeSlots"] = function(bag) return bag == 0 and 16 or 0, 0 end,
-    GetContainerNumSlots = function(bag) return bag == 0 and 16 or 0 end,
-    GetContainerNumFreeSlots = function(bag) return bag == 0 and 16 or 0, 0 end,
-    -- No skill lines: an undocumented count on Era (#396). Unmeasured, chosen.
+    -- An idle character (#396): the backpack's 20 slots and no other bag equipped. Measured (CTProbe v3 /ctp values, census rev 4, Era 1.15.9.71313): C_Container.GetContainerNumSlots(0) is 20 (docs/contracts.md).
+    ["C_Container.GetContainerNumSlots"] = function(bag) return bag == 0 and 20 or 0 end,
+    ["C_Container.GetContainerNumFreeSlots"] = function(bag) return bag == 0 and 20 or 0, 0 end,
+    GetContainerNumSlots = function(bag) return bag == 0 and 20 or 0 end,
+    GetContainerNumFreeSlots = function(bag) return bag == 0 and 20 or 0, 0 end,
+    -- No skill lines: an undocumented count on Era (#396). Unmeasured, chosen (gap U12).
     GetNumSkillLines = function() return 0 end,
-    -- No currency is listed on an idle character (an undocumented count; Syndicator's "while index < GetCurrencyListSize()"). Unmeasured, chosen.
+    -- No currency is listed on an idle character (an undocumented count; Syndicator's "while index < GetCurrencyListSize()"). Unmeasured, chosen (gap U12).
     GetCurrencyListSize = function() return 0 end,
     -- An empty slot has no quest: the documented ContainerItemQuestInfo structure with isQuestItem and isActive false and no questID
     -- (wiki: API C_Container.GetContainerItemQuestInfo). A structure is nil by the typed rules, and Baganator reads its fields.
@@ -44,7 +44,7 @@ local HAND = {
     ["C_SpellBook.FindSpellBookSlotForSpell"] = function() return nil end,
     ["C_SpellBook.FindSpellBookSlotBySpellID"] = function() return nil end,
     -- One talent spec group, as a character that has not bought dual spec (LibDualSpec compares the count). Wiki: API GetNumSpecGroups,
-    -- API GetActiveSpecGroup. Unmeasured, chosen (#407). Only where the client has the name.
+    -- API GetActiveSpecGroup. Measured (CTProbe v19, gap S8): one group on both clients; Era's GetNumSpecGroups raises (tests/fake_capi.lua). (#407). Only where the client has the name.
     GetNumSpecGroups = function() return 1 end,
     GetActiveSpecGroup = function() return 1 end,
     ["C_SpecializationInfo.GetNumSpecGroups"] = function() return 1 end,

@@ -1129,6 +1129,1004 @@
 "number"
 ]
 }
+},
+"forever": {
+"CanGuildBankRepair": {
+"args": "",
+"n": 1,
+"types": [
+"false"
+]
+},
+"CanMerchantRepair": {
+"args": "",
+"n": 1,
+"types": [
+"false"
+]
+},
+"GetAchievementInfo": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetAchievementLink": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetAchievementNumCriteria": {
+"args": "1",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetActiveTitle": {
+"args": "1",
+"n": 2,
+"types": [
+"nil",
+"false"
+]
+},
+"GetArenaOpponentSpec": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetArmorPenetration": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetAvailableQuestInfo": {
+"args": "1",
+"n": 8,
+"types": [
+"false",
+"number",
+"false",
+"false",
+"number",
+"false",
+"false",
+"number"
+]
+},
+"GetAvailableTitle": {
+"args": "1",
+"n": 1,
+"types": [
+"nil"
+]
+},
+"GetAverageItemLevel": {
+"args": "",
+"n": 3,
+"types": [
+"number",
+"number",
+"number"
+]
+},
+"GetBattlefieldPortExpiration": {
+"args": "1",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetBattlefieldStatus": {
+"args": "1",
+"n": 12,
+"types": [
+"string",
+"nil",
+"number",
+"false",
+"false",
+"nil",
+"nil",
+"nil",
+"nil",
+"nil",
+"nil",
+"false"
+]
+},
+"GetBinding": {
+"args": "1",
+"n": 3,
+"types": [
+"string",
+"string",
+"string"
+]
+},
+"GetBlockChance": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetCategoryList": {
+"args": "",
+"n": 1,
+"types": [
+"table"
+]
+},
+"GetChannelList": {
+"args": "",
+"n": 15,
+"types": [
+"number",
+"string",
+"false",
+"number",
+"string",
+"false",
+"number",
+"string",
+"false",
+"number",
+"string",
+"false",
+"number",
+"string",
+"false"
+]
+},
+"GetChannelName": {
+"args": "player",
+"n": 4,
+"types": [
+"number",
+"nil",
+"number",
+"false"
+]
+},
+"GetClassInfo": {
+"args": "1",
+"n": 3,
+"types": [
+"string",
+"string",
+"number"
+]
+},
+"GetCombatRating": {
+"args": "1",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetCombatRatingBonus": {
+"args": "1",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetComboPoints": {
+"args": "1,1",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetCritChance": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetCurrentGuildBankTab": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetCurrentKeyBoardFocus": {
+"args": "",
+"n": 1,
+"types": [
+"nil"
+]
+},
+"GetDodgeChance": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetFlyoutInfo": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetFlyoutSlotInfo": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetFramesRegisteredForEvent": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetGuildBankItemInfo": {
+"args": "1,1",
+"n": 5,
+"types": [
+"nil",
+"number",
+"false",
+"false",
+"nil"
+]
+},
+"GetGuildBankItemLink": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetGuildBankTabInfo": {
+"args": "1",
+"n": 7,
+"types": [
+"nil",
+"nil",
+"nil",
+"nil",
+"number",
+"number",
+"false"
+]
+},
+"GetGuildRosterInfo": {
+"args": "1",
+"n": 17,
+"types": [
+"nil",
+"nil",
+"number",
+"number",
+"nil",
+"nil",
+"nil",
+"nil",
+"nil",
+"string",
+"nil",
+"number",
+"number",
+"false",
+"false",
+"number",
+"nil"
+]
+},
+"GetHaste": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetHitModifier": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetInboxHeaderInfo": {
+"args": "1",
+"n": 15,
+"types": [
+"nil",
+"nil",
+"nil",
+"nil",
+"number",
+"number",
+"number",
+"nil",
+"nil",
+"nil",
+"nil",
+"nil",
+"nil",
+"nil",
+"nil"
+]
+},
+"GetInboxItem": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetInboxNumItems": {
+"args": "",
+"n": 2,
+"types": [
+"number",
+"number"
+]
+},
+"GetInventoryItemCooldown": {
+"args": "player",
+"n": 4,
+"types": [
+"number",
+"number",
+"number",
+"false"
+]
+},
+"GetInventoryItemCount": {
+"args": "player",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetInventoryItemDurability": {
+"args": "slot:10",
+"n": 2,
+"types": [
+"number",
+"number"
+]
+},
+"GetInventoryItemID": {
+"args": "player",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetInventoryItemLink": {
+"args": "player,slot:10",
+"n": 1,
+"types": [
+"string"
+]
+},
+"GetInventoryItemQuality": {
+"args": "player",
+"n": 1,
+"types": [
+"nil"
+]
+},
+"GetInventoryItemTexture": {
+"args": "player",
+"n": 1,
+"types": [
+"nil"
+]
+},
+"GetInventorySlotInfo": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetLFGQueueStats": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetLanguageByIndex": {
+"args": "1",
+"n": 2,
+"types": [
+"string",
+"number"
+]
+},
+"GetLootRollItemInfo": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetLootRollItemLink": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetLootRollTimeLeft": {
+"args": "1",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetLootSlotInfo": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetLootSlotLink": {
+"args": "1",
+"n": 1,
+"types": [
+"nil"
+]
+},
+"GetLootSlotType": {
+"args": "1",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetMacroSpell": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetManaRegen": {
+"args": "",
+"n": 2,
+"types": [
+"number",
+"number"
+]
+},
+"GetMerchantItemCostItem": {
+"args": "1,1",
+"n": 2,
+"types": [
+"nil",
+"number"
+]
+},
+"GetMoney": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetNumActiveQuests": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetNumArenaOpponentSpecs": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetNumAvailableQuests": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetNumBattlefieldScores": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetNumBindings": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetNumClasses": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetNumGuildBankTabs": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetNumGuildMembers": {
+"args": "",
+"n": 2,
+"types": [
+"number",
+"number"
+]
+},
+"GetNumLanguages": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetNumMacros": {
+"args": "",
+"n": 2,
+"types": [
+"number",
+"number"
+]
+},
+"GetNumQuestChoices": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetNumQuestLeaderBoards": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetNumShapeshiftForms": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetNumSpecializations": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetParryChance": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetPetActionCooldown": {
+"args": "1",
+"n": 3,
+"types": [
+"number",
+"number",
+"number"
+]
+},
+"GetPetActionInfo": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetPetActionSlotUsable": {
+"args": "1",
+"n": 1,
+"types": [
+"true"
+]
+},
+"GetPetExperience": {
+"args": "",
+"n": 2,
+"types": [
+"number",
+"number"
+]
+},
+"GetPlayerFacing": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetProfessionInfo": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetProfessions": {
+"args": "",
+"n": 7,
+"types": [
+"number",
+"number",
+"number",
+"nil",
+"number",
+"nil",
+"nil"
+]
+},
+"GetQuestID": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetQuestItemLink": {
+"args": "1,1",
+"n": 1,
+"types": [
+"nil"
+]
+},
+"GetQuestLink": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetQuestLogItemLink": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetQuestLogLeaderBoard": {
+"args": "1",
+"n": 3,
+"types": [
+"nil",
+"nil",
+"nil"
+]
+},
+"GetQuestLogSpecialItemInfo": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetRaidRosterInfo": {
+"args": "1",
+"n": 12,
+"types": [
+"nil",
+"number",
+"number",
+"number",
+"nil",
+"nil",
+"nil",
+"nil",
+"nil",
+"nil",
+"false",
+"string"
+]
+},
+"GetRangedCritChance": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetReadyCheckStatus": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetRepairAllCost": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetRuneCooldown": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetShapeshiftForm": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetShapeshiftFormCooldown": {
+"args": "1",
+"n": 3,
+"types": [
+"number",
+"number",
+"number"
+]
+},
+"GetShapeshiftFormID": {
+"args": "",
+"n": 1,
+"types": [
+"nil"
+]
+},
+"GetShapeshiftFormInfo": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetSpecializationInfoByID": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetSpecializationRole": {
+"args": "1",
+"n": 1,
+"types": [
+"string"
+]
+},
+"GetSpellBaseCooldown": {
+"args": "1",
+"n": 2,
+"types": [
+"number",
+"number"
+]
+},
+"GetSpellBonusDamage": {
+"args": "1",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetSpellBonusHealing": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetSpellCritChance": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetSpellHitModifier": {
+"args": "",
+"n": 1,
+"types": [
+"number"
+]
+},
+"GetTalentInfoByID": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetTalentLink": {
+"args": "none",
+"n": 0,
+"types": []
+},
+"GetText": {
+"args": "player",
+"n": 1,
+"types": [
+"string"
+]
+},
+"GetUnitSpeed": {
+"args": "player",
+"n": 4,
+"types": [
+"number",
+"number",
+"number",
+"number"
+]
+},
+"GetWeaponEnchantInfo": {
+"args": "",
+"n": 12,
+"types": [
+"false",
+"nil",
+"nil",
+"nil",
+"false",
+"nil",
+"nil",
+"nil",
+"false",
+"nil",
+"nil",
+"nil"
+]
+},
+"HasNewMail": {
+"args": "",
+"n": 1,
+"types": [
+"true"
+]
+},
+"HasPetUI": {
+"args": "",
+"n": 2,
+"types": [
+"false",
+"false"
+]
+},
+"IsActiveBattlefieldArena": {
+"args": "",
+"n": 2,
+"types": [
+"false",
+"false"
+]
+},
+"IsFlying": {
+"args": "",
+"n": 1,
+"types": [
+"false"
+]
+},
+"IsGuildMember": {
+"args": "player",
+"n": 1,
+"types": [
+"false"
+]
+},
+"IsMetaKeyDown": {
+"args": "",
+"n": 1,
+"types": [
+"false"
+]
+},
+"IsMounted": {
+"args": "",
+"n": 1,
+"types": [
+"false"
+]
+},
+"IsQuestCompletable": {
+"args": "",
+"n": 1,
+"types": [
+"false"
+]
+},
+"IsSpellKnownOrOverridesKnown": {
+"args": "1",
+"n": 1,
+"types": [
+"false"
+]
+},
+"UnitArmor": {
+"args": "player",
+"n": 4,
+"types": [
+"number",
+"number",
+"number",
+"number"
+]
+},
+"UnitAttackPower": {
+"args": "player",
+"n": 3,
+"types": [
+"number",
+"number",
+"number"
+]
+},
+"UnitAttackSpeed": {
+"args": "player",
+"n": 3,
+"types": [
+"number",
+"nil",
+"nil"
+]
+},
+"UnitClassification": {
+"args": "player",
+"n": 1,
+"types": [
+"string"
+]
+},
+"UnitHasIncomingResurrection": {
+"args": "player",
+"n": 1,
+"types": [
+"false"
+]
+},
+"UnitHasVehicleUI": {
+"args": "",
+"n": 1,
+"types": [
+"false"
+]
+},
+"UnitInVehicle": {
+"args": "player",
+"n": 1,
+"types": [
+"false"
+]
+},
+"UnitIsFeignDeath": {
+"args": "player",
+"n": 1,
+"types": [
+"false"
+]
+},
+"UnitIsTapDenied": {
+"args": "player",
+"n": 1,
+"types": [
+"false"
+]
+},
+"UnitRangedAttackPower": {
+"args": "player",
+"n": 3,
+"types": [
+"number",
+"number",
+"number"
+]
+},
+"UnitRangedDamage": {
+"args": "player",
+"n": 6,
+"types": [
+"number",
+"number",
+"number",
+"number",
+"number",
+"number"
+]
+},
+"UnitStat": {
+"args": "1,1",
+"n": 4,
+"types": [
+"number",
+"number",
+"number",
+"number"
+]
+}
 }
 },
 "format": 1

@@ -825,7 +825,14 @@ end)
 
 test("level 4: RegisterEvent refuses an event the client does not have", function()
     allOk(run({ toc = CLOCK, level = 4, steps = { c("register", { "MERCHANT_SHOW" }, { true }),
-        c("register", { "NOT_AN_EVENT" }, { false, 'Frame:RegisterEvent(): Attempt to register unknown event "NOT_AN_EVENT"' }) } }))
+        c("register", { "NOT_AN_EVENT" }, { false, 'Frame:RegisterEvent(): Frame:RegisterEvent(): Attempt to register unknown event "NOT_AN_EVENT"' }) } }))
+end)
+
+-- gap H6, measured (CTProbe: Era 1.15.9.71313, Forever 1.60.1.71309): the text names the function twice; a name in lower case registers; a number or "" is unknown
+test("level 4: RegisterEvent reads an event name in any case and raises the game's text for a number or an empty name", function()
+    allOk(run({ toc = CLOCK, level = 4, steps = { c("register", { "merchant_show" }, { true }),
+        c("register", { 5 }, { false, 'Frame:RegisterEvent(): Frame:RegisterEvent(): Attempt to register unknown event "5"' }),
+        c("register", { "" }, { false, 'Frame:RegisterEvent(): Frame:RegisterEvent(): Attempt to register unknown event ""' }) } }))
 end)
 
 test("level 4: an event step the client lacks, or with the wrong number of values, fails before load", function()
@@ -918,7 +925,7 @@ test("a frame the test holds across ctx.reload keeps its widget state", function
         seen.w, seen.h, seen.a = f:GetWidth(), f:GetHeight(), f:GetAlpha()
     end)
     T.ok(r.ok, tostring(r.steps[1] and r.steps[1].detail))
-    same(seen, { w = 37, h = 41, a = 0.5 })
+    same(seen, { w = 37, h = 41, a = 128 / 255 })
 end)
 
 test("ctx.reload raises with the handler's error when the logout fails", function()
@@ -1275,8 +1282,17 @@ test("level 7: widget getters answer with the right types, and level 6 keeps the
             f:GetID(), f:GetChecked(), s:GetValue(), CreateFrame("Frame"):GetName(), f:IsProtected(), fs:GetParent() == f, fs:GetName(),
             CreateFrame("Frame", nil, nil, "SecureFrameTemplate"):IsProtected()
     end
-    T.eq(returned(7, getters), "returned [string, CTL7Check, true, macro, true, 0.5, 2, 3, true, 4, nil, false, true, CTL7Text, true, true]")
+    T.eq(returned(7, getters), "returned [string, CTL7Check, true, macro, true, 0.50196078431373, 2, 3, true, 4, nil, false, true, CTL7Text, true, true]")
     T.ok(returned(6, getters):find("^returned %[table, table: "), "level 6: GetName gives the stub frame")
+end)
+
+test("SetAlpha clamps to 0 to 1 and keeps a step of 1/255 (measured, gap W1)", function()
+    T.eq(returned(7, function()
+        local f = CreateFrame("Frame")
+        local got = {}
+        for _, a in ipairs({ -1, 2, 0.5, 0, 1 }) do f:SetAlpha(a); got[#got + 1] = f:GetAlpha() end
+        return unpack(got)
+    end), "returned [0, 1, 0.50196078431373, 0, 1]")
 end)
 
 test("level 7: SetAlpha keeps 0 to 1, a hidden parent hides a child, and defaults are numbers", function()
@@ -1463,6 +1479,14 @@ local function hookWith(spec, fn)
     local r = Runner.run(s, { hooks = { t = fn } })
     return r.steps[1].ok, tostring(r.steps[1].detail), r
 end
+
+test("level 9: a shown StaticPopup is on the DIALOG strata with one anchor, 320 wide, and has an item frame (measured, gap W16)", function()
+    T.eq(returned(9, function()
+        StaticPopupDialogs.CT_W16 = { text = "Hello %s", button1 = "OK", button2 = "No" }
+        local d = StaticPopup_Show("CT_W16", "one")
+        return d:GetFrameStrata(), d:GetNumPoints(), d:GetWidth(), type(d:GetItemFrame()), d:GetItemFrame():GetObjectType()
+    end), "returned [DIALOG, 1, 320, table, Frame]")
+end)
 
 test("level 7: StaticPopup_Show gives a dialog frame, its buttons run OnAccept and OnCancel, and level 6 keeps the stub", function()
     local function popup(ctx)

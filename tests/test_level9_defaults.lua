@@ -108,14 +108,14 @@ do
 
     test("level 9 bar: a modified click is down when the modifier key it names is down, SetModifiedClick changes the key", function()
         T.eq(ok(9, function(ctx)
-            local up = J(IsModifiedClick("CHATLINK"), IsModifiedClick("DRESSUP"), IsModifiedClick("FOCUSCAST"), IsModifiedClick(), GetModifiedClick("CHATLINK"), GetModifiedClick("NOSUCH"))
+            local up = J(IsModifiedClick("CHATLINK"), IsModifiedClick("DRESSUP"), IsModifiedClick("FOCUSCAST"), IsModifiedClick(), GetModifiedClick("CHATLINK"), select("#", GetModifiedClick("NOSUCH")), select("#", GetModifiedClick("SOCKETITEM")))
             ctx.modifier("shift", true)
             local shift = J(IsModifiedClick("CHATLINK"), IsModifiedClick("DRESSUP"), IsModifiedClick())
             SetModifiedClick("CHATLINK", "CTRL")
             local moved = J(IsModifiedClick("CHATLINK"), GetModifiedClick("CHATLINK"))
             SetModifiedClick("FOCUSCAST", "SHIFT")
             return up .. "#" .. shift .. "#" .. moved .. "#" .. J(IsModifiedClick("FOCUSCAST"), IsMetaKeyDown())
-        end, ERA), "returned [false|false|false|false|SHIFT-BUTTON1|NONE#true|false|true#false|CTRL#true|false]")
+        end, ERA), "returned [false|false|false|false|SHIFT-BUTTON1|0|0#true|false|true#false|CTRL#true|false]") -- gap C5, measured: an action the client does not define answers nothing
     end)
 
     test("level 9 bar: a raid marker sits on one unit, SetRaidTarget moves it and fires RAID_TARGET_UPDATE", function()
@@ -158,8 +158,22 @@ do
             C_AddOns.EnableAddOn(name)
             return a .. "#" .. b .. "#" .. J(C_AddOns.GetAddOnEnableState(name), C_AddOns.IsAddOnLoadOnDemand(name))
         end
-        T.eq(ok(9, f, ERA), "returned [2|true|nil#0|false|DISABLED#2|false]")
+        T.eq(ok(9, f, ERA), "returned [2|true|#0|false|DISABLED#2|false]", "gap H9: a loadable addon has the reason \"\" at level 9")
         T.eq(ok(8, f, ERA), "returned [2|true|nil#2|true|nil#2|false]")
+    end)
+
+    -- gap H9, measured (CTProbe: Era 1.15.9.71313, Forever 1.60.1.71309): a name that is no addon answers the name, loadable false, "MISSING"; an index out of range raises
+    test("level 9: GetAddOnInfo answers a missing name and an index out of range as the game does", function()
+        local function f()
+            local missing = { C_AddOns.GetAddOnInfo("CTProbeNoSuchAddon") }
+            local ok0, err0 = pcall(C_AddOns.GetAddOnInfo, 0)
+            local name = C_AddOns.GetAddOnInfo(1)
+            return J(missing[1], tostring(missing[2]), tostring(missing[3]), tostring(missing[4]), missing[5], missing[6], select("#", C_AddOns.GetAddOnInfo("CTProbeNoSuchAddon")),
+                tostring(ok0), (tostring(err0):gsub("%d+ %- Usage.*", "N")), (C_AddOns.GetAddOnInfo(name:upper())), tostring(C_AddOns.DoesAddOnExist("CTProbeNoSuchAddon")),
+                C_AddOns.GetAddOnEnableState("CTProbeNoSuchAddon"))
+        end
+        T.eq(ok(9, f, ERA), "returned [CTProbeNoSuchAddon|nil|nil|false|MISSING|INSECURE|6|false|bad argument #1 to '?' (Invalid index 0. AddOn index must be in the range of 1 to N|MOCKADDON|false|0]")
+        T.eq(ok(8, function() return tostring(C_AddOns.GetAddOnInfo("CTProbeNoSuchAddon")) end, ERA), "returned [nil]", "level 8 keeps nil")
     end)
 
     test("level 9 bar: GetBindingText joins the census's modifier and key strings, and the binding set follows SaveBindings", function()
@@ -170,6 +184,37 @@ do
             SaveBindings(2)
             return a .. "#" .. J(GetCurrentBindingSet())
         end, ERA), "returned [true|F13|X|true|1#2]")
+    end)
+
+    -- gap M12, measured (CTProbe: Era 1.15.9.71313, Forever 1.60.1.71309): "" and a folder are not known files, a TOC file is not, an id above 0 is, 0 is not, no argument raises
+    test("level 9: C_UIFileAsset.IsKnownFile answers a folder, a TOC file, an id and no argument as the game does", function()
+        local f = function()
+            local K = C_UIFileAsset.IsKnownFile
+            local ok0, err0 = pcall(K, nil)
+            return J(tostring(K("")), tostring(K("Interface\\Icons")), tostring(K("Interface\\Icons\\INV_Misc_QuestionMark")), tostring(K("interface/icons/inv_misc_questionmark")),
+                tostring(K("Fonts\\FRIZQT__.TTF")), tostring(K("Interface\\AddOns\\MockAddon\\Hook.toc")), tostring(K("Interface\\AddOns\\MockAddon\\Hook.lua")), tostring(K(134400)), tostring(K(0)), tostring(ok0), err0)
+        end
+        T.eq(ok(9, f, ERA), "returned [false|false|true|true|true|false|true|true|false|false|bad argument #1 to '?' (Usage: local isValid = C_UIFileAsset.IsKnownFile(asset))]")
+    end)
+
+    -- gaps C8 and P7, measured (CTProbe: Era 1.15.9.71313, Forever 1.60.1.71309): a kit or file that plays answers true and a handle; 0, an id past the data and a missing addon file answer nothing
+    test("level 9: PlaySound and PlaySoundFile answer true and a handle, or nothing, as the game does", function()
+        local f = function()
+            local function r(...) return select("#", ...) .. ":" .. tostring((...)) .. ":" .. type((select(2, ...))) end
+            local ok0, err0 = pcall(PlaySound, "x", "SFX")
+            return J(r(PlaySound(856, "SFX")), r(PlaySound(99999999, "SFX")), r(PlaySound(0, "SFX")), r(PlaySoundFile(567482, "SFX")), r(PlaySoundFile("Sound\\Interface\\iUiInterfaceButtonA.ogg", "SFX")),
+                r(PlaySoundFile("Interface\\AddOns\\MockAddon\\nosuch.ogg", "SFX")), tostring(ok0), (tostring(err0):gsub("%-?%d+ to %-?%d+ %- Usage.*", "N")))
+        end
+        T.eq(ok(9, f, ERA), "returned [2:true:number|0:nil:nil|0:nil:nil|2:true:number|2:true:number|0:nil:nil|false|bad argument #1 to '?' (outside of expected range N]")
+    end)
+
+    -- gap C6, measured (CTProbe: Era 1.15.9.71313, Forever 1.60.1.71309): a second argument shortens the modifiers; Left and Right name the side keys
+    test("level 9: GetBindingText shortens the modifiers with a second argument and names the side modifier keys", function()
+        local f = function()
+            return J(GetBindingText("ALT-CTRL-SHIFT-F1"), GetBindingText("ALT-CTRL-SHIFT-F1", "KEY_"), GetBindingText("ALT-F1", "KEY_", true), GetBindingText("ALT-"), GetBindingText("ALT-", "KEY_"),
+                GetBindingText("SHIFT--", "KEY_"), GetBindingText("LSHIFT"), GetBindingText("RCTRL"), GetBindingText("NOSUCHKEY"), GetBindingText("SHIFT-NOSUCHKEY", true))
+        end
+        T.eq(ok(9, f, ERA), "returned [ALT-CTRL-SHIFT-F1|a-c-s-F1|a-F1|ALT-|a-|s--|Left SHIFT|Right CTRL|NOSUCHKEY|s-NOSUCHKEY]")
     end)
 
     test("level 9 bar: the coverage report counts the state-backed calls modeled and the harvest-backed ones measured", function()
@@ -324,7 +369,7 @@ test("level 9 bar-api: the cursor keeps what is picked up, an action swap goes t
         PickupAction(3)
         ClearCursor()
         return table.concat({ a, b, c, d, J(GetCursorInfo(), HasAction(3)), table.concat(got, ",") }, "#")
-    end, ERA), "returned [false|nil#false|spell|1|spell|78#spell|true|item|118||cffffffff|Hitem:118:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Minor Healing Potion]|h|r#false|15|118#nil|false#BAG_UPDATE|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,BAG_UPDATE|0,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,CURSOR_CHANGED]")
+    end, ERA), "returned [false|nil#false|spell|1|spell|78#spell|true|item|118||cffffffff|Hitem:118::::::::60::::::::::|h[Minor Healing Potion]|h|r#false|19|118#nil|false#BAG_UPDATE|0,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,BAG_UPDATE|0,CURSOR_CHANGED,ACTIONBAR_SLOT_CHANGED|3,CURSOR_CHANGED,CURSOR_CHANGED]")
 end)
 
 test("level 9 bar-api: unit flags, absorbs, range, interact distance, threat and the GUID registry answer from the unit state", function()
@@ -367,7 +412,7 @@ test("level 9 bar-api: combat statistics, speed and the player's conditions answ
         return idle .. "#" .. J(GetSpellCritChance(2), GetSpellCritChance(3), GetCombatRating(1), GetCombatRating(2), GetHaste(), GetExpertise()) ..
             "#" .. J(UnitAttackPower("player"), UnitArmor("player")) .. "#" .. J(GetSpellBonusDamage(4), UnitResistance("player", 2)) ..
             "#" .. J(IsFlying(), IsMounted(), IsSwimming(), IsPlayerMoving(), GetComboPoints("player", "target"), GetUnitSpeed("player"), select(2, GetUnitSpeed("player")), select(4, GetUnitSpeed("player")), GetUnitSpeed("target"))
-    end, FOREVER), "returned [0|0|0|0|0|0|false|0#7.5|1|80|0|12|3|4|5#100|500|900|900|0|0#30|0|40|40|0#true|true|false|true|4|14|7|4.722222|0|0|0|0]")
+    end, FOREVER), "returned [0|0|0|0|0|0|false|0#7.5|1|80|0|12|3|4|5#100|500|900|900|0#30|0|40|40|0#true|true|false|true|4|14|7|4.722222|0|0|0|0]", "Forever: UnitArmor answers four values (gap M15)")
 end)
 
 test("level 9 bar-api: forms, runes and totems answer from the player's lists", function()
@@ -400,7 +445,7 @@ test("level 9 bar-api: the quest giver, the quest log and a turn in answer from 
         local e = J(GetNumActiveQuests(), GetNumQuestLogEntries(), GetMoney(), C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(200))
         SelectQuestLogEntry(1)
         return table.concat({ idle, a, b, c, d, e, table.concat(got, ",") }, "#")
-    end, ERA), "returned [0|0|0|false|0#1|1|Wolves|Sacks|false|0|false|false|100#100|2|Linen Cloth||cffffffff|Hitem:2592:0:0:0:0:0:0:0:60:0:0:0:0:0:0|h[Wool Cloth]|h|r#0|2|0#200|true|nil#0|1|50|true#QUEST_DETAIL,QUEST_ACCEPTED|2|100,QUEST_FINISHED,QUEST_PROGRESS,QUEST_COMPLETE,PLAYER_MONEY,QUEST_TURNED_IN|200|0|50,QUEST_FINISHED]")
+    end, ERA), "returned [0|0|0|false|0#1|1|Wolves|Sacks|false|0|false|false|100#100|2|Linen Cloth||cffffffff|Hitem:2592::::::::60::::::::::|h[Wool Cloth]|h|r#0|2|0#200|true|nil#0|1|50|true#QUEST_DETAIL,QUEST_ACCEPTED|2|100,QUEST_FINISHED,QUEST_PROGRESS,QUEST_COMPLETE,PLAYER_MONEY,QUEST_TURNED_IN|200|0|50,QUEST_FINISHED]")
 end)
 
 test("level 9 bar-api: a quest with a reward choice is not turned in without the choice; the quest log entry reads its rewards and XP", function()
@@ -436,7 +481,7 @@ test("level 9 bar-api: loot slots, loot rolls and a repair answer from the state
         local before = GetMoney()
         RepairAllItems()
         return table.concat({ a, b, c, d, J(GetNumLootItems(), before, GetMoney(), GetInventoryItemDurability(1)), table.concat(got, ",") }, "#")
-    end, ERA), "returned [1|2|1|0#false|nil|250|15|3|0#132911|Wool Cloth|1|1|true|false|true|false|30000|true|0#0|true#0|250|50|60|60#PLAYER_MONEY,START_LOOT_ROLL|1|30000,LOOT_SLOT_CLEARED|1,PLAYER_MONEY,LOOT_SLOT_CLEARED|2,CANCEL_LOOT_ROLL|1,LOOT_CLOSED,PLAYER_MONEY]")
+    end, ERA), "returned [1|2|1|0#false|nil|250|19|3|0#132911|Wool Cloth|1|1|true|false|true|false|30000|true|0#0|true#0|250|50|60|60#PLAYER_MONEY,START_LOOT_ROLL|1|30000,LOOT_SLOT_CLEARED|1,PLAYER_MONEY,LOOT_SLOT_CLEARED|2,CANCEL_LOOT_ROLL|1,LOOT_CLOSED,PLAYER_MONEY]")
 end)
 
 test("level 9 bar-api: crafts, battlegrounds, arena opponents, bindings, channels, Battle.net friends, mirror timers and the Encounter Journal selection", function()
@@ -457,9 +502,9 @@ test("level 9 bar-api: crafts, battlegrounds, arena opponents, bindings, channel
         return table.concat({ idle, J(GetNumCrafts(), GetCraftInfo(1)), J(GetCraftNumReagents(1), GetCraftReagentInfo(1, 1)), J(GetCraftItemLink(1) ~= nil, GetCraftReagentItemLink(1, 1) ~= nil, GetCraftDisplaySkillLine()),
             J(GetTradeSkillItemLink(1) ~= nil, GetTradeSkillReagentItemLink(1, 1) ~= nil), J(GetBattlefieldStatus(1)), J(GetBattlefieldPortExpiration(1), GetNumBattlefieldScores(), GetBattlefieldScore(1)),
             J(GetNumArenaOpponentSpecs(), GetArenaOpponentSpec(1)), J(GetNumBindings(), GetBinding(1), GetModifiedClick("AUTOLOOTTOGGLE"), GetModifiedClick("SELFCAST")),
-            J(GetChannelName(2), GetChannelName("General - Elwynn Forest"), GetChannelName(3), GetChannelList()), J(BNGetNumFriends()), J(GetMirrorTimerInfo(1)),
+            J(GetChannelName(2), GetChannelName("General - Elwynn Forest"), GetChannelName(3), GetChannelList()), J(BNGetNumFriends()), J(GetMirrorTimerInfo(2)),
             J(GetNumMacros(), GetMacroInfo(1), GetMacroInfo(121), GetMacroSpell(1), GetMacroSpell(121)), J(EJ_GetCurrentTier()) }, "#")
-    end, ERA), "returned [0|none|0|0|SHIFT|0|0|UNKNOWN|0|0#1|Enchant Bracer||optimal|0|false|0|0#1|Linen Cloth|132889|2|0#true|true|Enchanting#true|true#queued|Warsong Gulch|0|0|0|0|false#5000|1|Anna|2|5|1|0|1|0|nil|Priest|PRIEST|0|0#1|62|3#1|ACTIONBUTTON1|SHIFT|ALT#2|1|0|1|General - Elwynn Forest|false|2|Trade|false#2|1|1|1#BREATH|30000|60000|-1|0|Breath#1|Heal|Mine|2061|585#3]")
+    end, ERA), "returned [0|none|0|0|SHIFT|0|0|UNKNOWN|0|0#1|Enchant Bracer||optimal|0|false|0|0#1|Linen Cloth|132889|2|0#true|true|Enchanting#true|true#queued|Warsong Gulch|0|0|0|0|false#5000|1|Anna|2|5|1|0|1|0|nil|Priest|PRIEST|0|0#1|62|3#1|ACTIONBUTTON1|SHIFT|ALT#2|1|0|1|General - Elwynn Forest|false|2|Trade|false#2|1|1|1#BREATH|30000|60000|-1|0|Breath|0#1|Heal|Mine|2061|585#3]")
 end)
 
 test("level 9 bar-api: macros and spells go on the cursor, a spell link and sub text answer from the spellbook", function()
@@ -586,6 +631,31 @@ do
         end, ERA), "returned [0|nil#2|nameplate2|nameplate2|Wolf|true|nil#120|50#0|false#NAME_PLATE_UNIT_ADDED|nameplate1,NAME_PLATE_UNIT_ADDED|nameplate2,NAME_PLATE_UNIT_REMOVED|nameplate1,NAME_PLATE_UNIT_REMOVED|nameplate2]")
     end)
 
+    -- gap I18: the slot of a mirror timer is fixed (BREATH is 2) and the answer has seven values; an empty slot answers UNKNOWN and zeros.
+    test("level 9 bar2: GetMirrorTimerInfo answers by slot with seven values", function()
+        T.eq(ok(9, function(ctx)
+            ctx.character({ mirrors = { { timer = "BREATH", value = 60000, maxvalue = 60000, scale = -1, label = "Breath" } } })
+            return J(J(GetMirrorTimerInfo(1)), J(GetMirrorTimerInfo(2)), J(GetMirrorTimerInfo(3)))
+        end, ERA), "returned [UNKNOWN|0|0|0|0||0|BREATH|60000|60000|-1|0|Breath|0|UNKNOWN|0|0|0|0||0]")
+    end)
+
+    -- gap I13: the gossip option and available quest fields measured on each client.
+    test("level 9 bar2: a gossip option has icon 132053 and rewards only on Forever; an available quest has no isComplete", function()
+        local function f(ctx)
+            ctx.character({ gossip = { options = { { name = "Train" } }, availableQuests = { { title = "Wolves", questID = 77 } }, activeQuests = { { title = "Boars", questID = 78 } } } })
+            local o, a, c = C_GossipInfo.GetOptions()[1], C_GossipInfo.GetAvailableQuests()[1], C_GossipInfo.GetActiveQuests()[1]
+            return J(o.icon, o.status, o.flags, o.selectOptionWhenOnlyOption, type(o.rewards), tostring(a.isComplete), tostring(c.isComplete))
+        end
+        T.eq(ok(9, f, ERA), "returned [132053|0|0|false|nil|nil|false]")
+        T.eq(ok(9, f, FOREVER), "returned [132053|0|0|false|table|nil|false]")
+    end)
+
+    -- gap I15: the default name plate size measured on each client.
+    test("level 9 bar2: the default name plate size is the measured one on each client", function()
+        T.eq(ok(9, function() return J(C_NamePlate.GetNamePlateSize()) end, ERA), "returned [152|55]")
+        T.eq(ok(9, function() return J(C_NamePlate.GetNamePlateSize()) end, FOREVER), "returned [237.5|85]")
+    end)
+
     test("level 9 bar2: gossip options, quests and friendship answer the documented structs and are empty at first", function()
         T.eq(ok(9, function(ctx)
             local idle = J(#C_GossipInfo.GetOptions(), #C_GossipInfo.GetAvailableQuests(), #C_GossipInfo.GetActiveQuests(), GetNumAvailableQuests(), C_GossipInfo.GetFriendshipReputation(1).standing)
@@ -672,7 +742,7 @@ do
 
     test("level 9 bar2: mirror timers, equipment sets, spell costs, loot method, summons, race and tooltip data come from the state", function()
         T.eq(ok(9, function(ctx)
-            local idle = J(nz(GetMirrorTimerProgress("BREATH")), RegionalUniqueNamesEnabled(), #C_EquipmentSet.GetEquipmentSetIDs(), #C_Spell.GetSpellPowerCost(1), C_PartyInfo.GetLootMethod() == Enum.LootMethod.Personal,
+            local idle = J(nz(GetMirrorTimerProgress("BREATH")), RegionalUniqueNamesEnabled(), #C_EquipmentSet.GetEquipmentSetIDs(), #C_Spell.GetSpellPowerCost(1), C_PartyInfo.GetLootMethod() == Enum.LootMethod.Group, -- gap U14: solo answers Group on Forever 1.60.1 (measured)
                 C_IncomingSummon.IncomingSummonStatus("player"), UnitRealmRelationship("player"), nz(UnitPvpClassification("player")), nz(UnitPhaseReason("player")))
             ctx.character({ mirrors = { { timer = "BREATH", value = 30000, maxvalue = 60000, scale = -1, label = "Breath" } }, equipmentSets = { [4] = { name = "Tank" }, [2] = { name = "Heal" } },
                 player = { regionalNames = true, spellCosts = { [1] = { { name = "RAGE", cost = 10, type = 1 } } }, summonStatus = 1, realmRelation = 2, pvpClassification = "FlagCarrierHorde", phaseReason = 1, nextCast = 77 },
@@ -680,11 +750,11 @@ do
             local c = C_Spell.GetSpellPowerCost(1)[1]
             local t = C_TooltipInfo.GetUnit("player")
             local d = C_Spell.GetSpellChargeDuration(9)
-            return idle .. "#" .. J(GetMirrorTimerProgress("BREATH"), J(GetMirrorTimerInfo(1)), RegionalUniqueNamesEnabled(), table.concat(C_EquipmentSet.GetEquipmentSetIDs(), ","), c.name, c.cost, c.minCost,
+            return idle .. "#" .. J(GetMirrorTimerProgress("BREATH"), J(GetMirrorTimerInfo(2)), RegionalUniqueNamesEnabled(), table.concat(C_EquipmentSet.GetEquipmentSetIDs(), ","), c.name, c.cost, c.minCost,
                 C_PartyInfo.GetLootMethod() == Enum.LootMethod.Group, C_IncomingSummon.IncomingSummonStatus("player"), UnitRealmRelationship("player"), UnitPvpClassification("player") == Enum.PvPUnitClassification.FlagCarrierHorde,
                 UnitPhaseReason("player"), C_AssistedCombat.GetNextCastSpell(), #C_ChatBubbles.GetAllChatBubbles(), d:GetTotalDuration(), C_Spell.GetSpellLossOfControlCooldownInfo(9).duration,
                 C_Spell.GetSpellLossOfControlCooldownInfo(10).duration, t.type, t.lines[1].leftText == UnitName("player"), nz(C_TooltipInfo.GetUnit("focus")))
-        end, FOREVER), "returned [nil|false|0|0|true|0|1|nil|nil#30000|BREATH|30000|60000|-1|0|Breath|true|2,4|RAGE|10|10|true|1|2|true|1|77|1|8|3|0|2|true|nil]")
+        end, FOREVER), "returned [nil|false|0|0|true|0|1|nil|nil#30000|BREATH|30000|60000|-1|0|Breath|0|true|2,4|RAGE|10|10|true|1|2|true|1|77|1|8|3|0|2|true|nil]")
     end)
 end
 -- === end of feat/bar-defaults2 ===
