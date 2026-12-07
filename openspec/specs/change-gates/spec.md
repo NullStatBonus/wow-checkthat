@@ -165,6 +165,25 @@ In a Claude Code session in this repository, a Bash command that runs `git commi
 - **WHEN** conftest is not installed
 - **THEN** the command is blocked and the message gives the install command
 
+### Requirement: A push or tag after a command that moves HEAD asks
+When a line runs `git pull`, `git rebase`, `git am`, `git merge` (not `--squash`), `git cherry-pick` or `git revert` (not `-n` or `--no-commit`) and then a push or tag (`git push`, `git tag`, `gh release create`) in the same repository, and the rules and the stamp pass for the tree from before the move, the hook SHALL NOT allow the call. It SHALL print one `PreToolUse` JSON object with `permissionDecision` `ask` and a reason that names the command and the push or tag, and exit 0, when `permission_mode` is `default`, `acceptEdits`, `plan` or `auto` and the input has no `agent_id`. In any other case it SHALL block with exit 2 and the same reason on stderr. A deny from a rule or a stamp SHALL stay a block. A hand-off to another worktree's gate SHALL pass its output through.
+
+#### Scenario: Ask after a pull
+- **WHEN** the line is `git pull && git push`, the stamp is for `HEAD` and the mode is `default` with no `agent_id`
+- **THEN** the hook exits 0 and prints the ask object whose reason names `git pull` and the push
+
+#### Scenario: Block where no person answers
+- **WHEN** the same line comes in mode `bypassPermissions` or `dontAsk`, with no mode, or from a subagent
+- **THEN** the hook exits 2 and prints the reason on stderr
+
+#### Scenario: A deny stays a deny
+- **WHEN** the stamp is stale or a rule denies, and the line is `git pull && git push`
+- **THEN** the hook exits 2 with the deny and does not ask
+
+#### Scenario: A command that does not move HEAD
+- **WHEN** the line is `git merge --squash other && git commit -m x && git push` or `git cherry-pick -n abc && git commit -m x && git push`
+- **THEN** the result is the same as without the squash or no-commit command
+
 ### Requirement: CI runs the gate on each pull request
 CI SHALL run the change rules for each pull request against its base, and the job SHALL fail on any `deny`.
 

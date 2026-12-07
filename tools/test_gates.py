@@ -908,10 +908,10 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.run_hook("cd %s && git push" % shlex.quote(other), r.dir)[0], 0)
         self.assertEqual(self.run_hook("git push", r.dir)[0], 2)
 
-    def run_hook(self, command, cwd):
+    def run_hook(self, command, cwd, **event):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
-            rc = gates.hook(io.StringIO(json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd})))
+            rc = gates.hook(io.StringIO(json.dumps(dict({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd}, **event))))
         return rc, out.getvalue(), err.getvalue()
 
     def test_other_commands_pass_through(self):
@@ -995,6 +995,92 @@ class Hook(unittest.TestCase):
         for command in ("git commit -am x && git push", "git commit --all -m x && git tag v1"):
             self.assertEqual(self.run_hook(command, r.dir)[0], 0, command)
         self.assertEqual(self.run_hook("git commit -m x && git push", r.dir)[0], 2)
+
+    MOVES = ("git pull", "git pull --rebase", "git merge other", "git rebase main", "git cherry-pick abc", "git revert abc", "git am p.patch")
+
+    def moved_repo(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
+        return r
+
+    def reason(self, kind, sub):
+        return ("This %s follows a git %s in the same command. The verification stamp covers the code from before the %s. "
+                "Approve only if the %s brings nothing new; otherwise run the %s, then make verify, then the %s." % (kind, sub, sub, sub, sub, kind))
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_push_or_tag_after_a_command_that_moves_head_asks_where_a_person_can_answer(self):
+        r = self.moved_repo()
+        for command in self.MOVES:
+            sub = command.split()[1]
+            for mode in ("default", "acceptEdits", "plan", "auto"):
+                for send, kind in (("git push", "push"), ("git tag v1", "tag"), ("gh release create v1", "tag")):
+                    line = "%s && %s" % (command, send)
+                    rc, out, err = self.run_hook(line, r.dir, permission_mode=mode)
+                    self.assertEqual((rc, err), (0, ""), (line, mode))
+                    want = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                                   "permissionDecisionReason": self.reason(kind, sub)}}
+                    self.assertEqual(json.loads(out), want, (line, mode))
+                    self.assertEqual(out.count("\n"), 1)  # one JSON object
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_the_ask_becomes_a_block_where_no_person_may_answer(self):
+        r = self.moved_repo()
+        for command in self.MOVES:
+            line = command + " && git push"
+            for event in ({"permission_mode": "bypassPermissions"}, {"permission_mode": "dontAsk"}, {}, {"permission_mode": "other"},
+                          {"permission_mode": None}, {"permission_mode": "default", "agent_id": "a1"}):
+                rc, out, err = self.run_hook(line, r.dir, **event)
+                self.assertEqual((rc, out), (2, ""), (line, event))
+                self.assertEqual(err.strip(), self.reason("push", command.split()[1]), (line, event))
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_deny_after_a_command_that_moves_head_still_blocks_and_is_never_an_ask(self):
+        r = self.moved_repo()
+        os.remove(os.path.join(r.dir, gates.STAMP))
+        rc, out, err = self.run_hook("git pull && git push", r.dir, permission_mode="default")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("run make verify", err)
+        self.assertNotIn("follows a git pull", err)
+        self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
+        r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)  # a rule deny, with a current stamp
+        rc, out, err = self.run_hook("git rebase main && git push", r.dir, permission_mode="default")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("G1:", err)
+        self.assertNotIn("follows a git rebase", err)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_commands_that_do_not_move_head_keep_their_result(self):
+        r = self.moved_repo()
+        for line in ("git push", "git pull", "git tag v1", "git merge other", "git push && git pull", "git merge --squash other && git push",
+                     "git merge --squash other && git commit -m x && git push", "git cherry-pick -n abc && git commit -m x && git push",
+                     "git revert --no-commit abc && git commit -m x && git tag v1"):
+            self.assertEqual(self.run_hook(line, r.dir, permission_mode="default"), (0, "", ""), line)
+        self.assertEqual(self.run_hook("git commit -m x && git push", r.dir, permission_mode="default")[0], 0)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_the_ask_json_and_the_warnings_share_one_object(self):
+        r = self.moved_repo()
+        r.write("CheckThat/Model/Run.lua", "return 2\n")
+        r.write("tests/test_run.lua", "x\n")
+        r.git("commit", "-q", "-m", "code")  # addon code without a bump: a G2 warning
+        self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
+        rc, out, _ = self.run_hook("git pull && git push", r.dir, permission_mode="default")
+        data = json.loads(out)
+        self.assertEqual((rc, sorted(data)), (0, ["hookSpecificOutput", "systemMessage"]))
+        self.assertEqual(data["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_the_hand_off_to_another_gate_passes_its_json_and_the_event_through(self):
+        r = Repo(self)
+        ask = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "why"}}
+        r.write("tools/gates.py", "import json, sys\n\ndef hook():\n    pass\n\nev = json.load(sys.stdin)\n"
+                "print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'ask', "
+                "'permissionDecisionReason': ev['permission_mode'] + ' ' + str(ev.get('agent_id'))}}))\n")
+        rc, out, _ = self.run_hook("git push", r.dir, permission_mode="plan", agent_id="a9")
+        self.assertEqual(rc, 0)
+        ask["hookSpecificOutput"]["permissionDecisionReason"] = "plan a9"
+        self.assertEqual(json.loads(out), ask)
 
     def test_a_repository_with_its_own_gate_is_judged_by_it(self):
         r = Repo(self)

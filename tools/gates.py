@@ -625,6 +625,16 @@ def stages(sub, flags, args, rest):
     return sub in STAGERS
 
 
+def moves_head(sub, flags):
+    """True when a git subcommand moves HEAD to commits the line does not show: pull, rebase and am, a merge that is not
+    --squash, and a cherry-pick or revert that is not -n or --no-commit."""
+    if sub in ("pull", "rebase", "am"):
+        return True
+    if sub == "merge":
+        return "--squash" not in flags
+    return sub in ("cherry-pick", "revert") and not {"-n", "--no-commit"} & set(flags)
+
+
 # options of git add or git commit that take what to stage from a file or from answers at the prompt
 ASKS = {"add": {"--pathspec-from-file", "-p", "--patch", "-i", "--interactive", "-e", "--edit"},
         "stage": {"--pathspec-from-file", "-p", "--patch", "-i", "--interactive", "-e", "--edit"},
@@ -636,7 +646,8 @@ def git_steps(command, cwd=None, isdir=os.path.isdir):
     args: staging the hook cannot replay, such as git mv, xargs git add, --pathspec-from-file or -p),
     ("commit", {"all": bool, "paths": [...], "include": bool}), ("push", None), ("tag", None) for a tag it creates (git tag,
     gh release create) and ("guess", None) for a simple command the parser did not read as git whose text names git with
-    commit, push or tag (`timeout 60 git push`, `eval "git push"`); one that names git without them is ("add", None).
+    commit, push or tag (`timeout 60 git push`, `eval "git push"`); one that names git without them is ("add", None). A subcommand that
+    moves HEAD by itself (see moves_head) adds ("moves", subcommand) after any ("add", None) it stands for.
     The folder is where the step runs: cwd, moved by each earlier `cd`, `pushd` and `popd` and by the step's `git -C`. A `cd`
     takes effect before `&&` and before `|| exit` or `|| return` (the line stops when it fails), never before `|` or `&`, and
     else when its folder exists (isdir). A folder it cannot read without running the shell (a variable, `cd -`) counts as
@@ -720,6 +731,8 @@ def git_steps(command, cwd=None, isdir=os.path.isdir):
             steps.append(("push", None, here))
         elif sub == "tag" and args and not TAG_NO_CREATE & set(flags):
             steps.append(("tag", None, here))
+        if moves_head(sub, flags):
+            steps.append(("moves", sub, here))
     return steps
 
 
@@ -790,7 +803,7 @@ def gate_repo(root, steps):
     it commits more than once), and the stamp for a push or tag. A "guess" step stands for a line the hook could not read: a
     commit of the working copy and a push, whose stamp may be for HEAD, the index or the working copy."""
     guess = any(k == "guess" for k, _, _ in steps)
-    actions = {k for k, _, _ in steps if k not in ("add", "guess")} | ({"commit", "push"} if guess else set())
+    actions = {k for k, _, _ in steps if k not in ("add", "guess", "moves")} | ({"commit", "push"} if guess else set())
     tmp = tempfile.mkdtemp()
     saved = os.environ.get("GIT_INDEX_FILE")
     wants, anyof = [], None  # trees the stamp must be for, each; trees it may be for, any
@@ -852,18 +865,47 @@ def gate(event):
         root = step_root(step[2])
         if root and has_gates(root):
             repos.setdefault(root, []).append(step)
-    problems, warns = [], []
+    problems, warns, asks = [], [], []
     for root, steps in repos.items():
-        if any(k != "add" for k, _, _ in steps):
+        if any(k not in ("add", "moves") for k, _, _ in steps):
             p, w = gate_repo(root, steps)
             problems += p
             warns += [w] if w else []
+            if not p:
+                asks += moved_before_send(steps)
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 2
-    if warns:
-        print(json.dumps({"systemMessage": "Change gate warnings:\n" + "\n".join(warns)}))
+    out = {"systemMessage": "Change gate warnings:\n" + "\n".join(warns)} if warns else {}
+    if asks:
+        reason = " ".join(asks)
+        if event.get("permission_mode") in ASK_MODES and not event.get("agent_id"):
+            out["hookSpecificOutput"] = {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": reason}
+        else:  # nobody to answer, or an answer that could be given silently: block
+            print(reason, file=sys.stderr)
+            return 2
+    if out:
+        print(json.dumps(out))
     return 0
+
+
+# permission modes in which Claude Code shows an ask to a person; in the others (bypassPermissions, dontAsk, headless runs) a hook
+# ask could be approved or denied without one, so the hook blocks instead
+ASK_MODES = ("default", "acceptEdits", "plan", "auto")
+
+
+def moved_before_send(steps):
+    """The reasons to ask about a push or tag that comes after a step that moves HEAD in the same line (git pull, merge, rebase,
+    cherry-pick, revert, am): the stamp the hook checked is for the tree from before that step."""
+    reasons, moved = [], None
+    for kind, data, _ in steps:
+        if kind == "moves":
+            moved = moved or data
+        elif kind in ("push", "tag") and moved:
+            reasons.append("This %s follows a git %s in the same command. The verification stamp covers the code from before the %s. "
+                           "Approve only if the %s brings nothing new; otherwise run the %s, then make verify, then the %s."
+                           % (kind, moved, moved, moved, moved, kind))
+    return reasons[:1]
 
 
 def own_gate(root):
