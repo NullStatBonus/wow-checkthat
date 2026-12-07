@@ -414,7 +414,7 @@ class Hook(unittest.TestCase):
             rc, _, err = self.run_hook(command, r.dir)
             self.assertEqual(rc, 2, command)
             self.assertIn("in-other", err)
-            self.assertIn(os.path.realpath(other), err)
+            self.assertIn(os.path.realpath(other).replace(os.sep, "/"), err)  # git names folders with /
         self.assertEqual(self.run_hook("git commit -m x", r.dir)[0], 0)
         self.assertEqual(self.run_hook("cd %s && git commit -m x; cd %s && git commit -m y" % (r.dir, other), r.dir)[0], 2)
 
