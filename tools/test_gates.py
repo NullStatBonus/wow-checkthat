@@ -69,6 +69,7 @@ class Facts(unittest.TestCase):
         f = r.facts()
         self.assertEqual(f["toc"], {gates.TOCS[0]: "1.4.0", gates.TOCS[1]: "1.3.0"})
         self.assertEqual(f["version"], {"base": "1.3.0", "head": "1.4.0", "changed": True, "raised": True, "major_raised": False})
+        self.assertEqual((f["last_tag"], f["addon_since_tag"]), (None, []))
 
     def test_added_or_modified_leaves_out_a_deletion(self):
         r = Repo(self)
@@ -116,6 +117,42 @@ class Facts(unittest.TestCase):
         f = r.facts()
         self.assertEqual(f["contract_version"], "1.3.0")
         self.assertTrue(f["version"]["major_raised"])
+
+    def test_no_tag_means_no_last_tag_and_nothing_since_it(self):
+        r = Repo(self)
+        r.write("CheckThat/Model/Run.lua", "return 2\n")
+        r.git("tag", "x1.0")  # not a v* tag
+        f = r.facts()
+        self.assertEqual((f["last_tag"], f["addon_since_tag"]), (None, []))
+
+    def test_addon_code_since_the_last_release_tag(self):
+        r = Repo(self)
+        r.git("tag", "v1.2.0")
+        r.write("CheckThat/Model/Run.lua", "return 2\n")
+        r.commit()
+        r.git("tag", "-a", "-m", "release", "v1.3.0")  # an annotated tag, newer than v1.2.0
+        r.write("CheckThat/Model/Old.lua", "return 3\n")  # after the newest tag
+        r.write(gates.TOCS[0], TOC % "1.3.1")  # a TOC file does not count
+        r.write("tools/ct.py", "x\n")  # outside CheckThat/ does not count
+        r.commit()
+        os.environ["GATE_BASE"] = r.git("rev-parse", "HEAD").strip()  # the base moved past the tag: the code is not in this change
+        r.write(gates.TOCS[1], TOC % "1.3.1")
+        f = r.facts()
+        self.assertEqual(f["last_tag"], "v1.3.0")
+        self.assertEqual(f["addon_since_tag"], ["CheckThat/Model/Old.lua"])
+        self.assertEqual(f["changed"], [gates.TOCS[1]])
+
+    def test_addon_since_tag_reads_the_index_and_ignores_a_tag_that_is_not_there(self):
+        r = Repo(self)
+        r.git("tag", "v1.3.0")
+        r.write("CheckThat/Model/Run.lua", "return 2\n", stage=False)
+        self.assertEqual(r.facts()["addon_since_tag"], [])  # not staged
+        r.git("add", "CheckThat/Model/Run.lua")
+        self.assertEqual(r.facts()["addon_since_tag"], ["CheckThat/Model/Run.lua"])
+        r.git("reset", "-q", "--", "CheckThat/Model/Run.lua")
+        self.assertEqual(r.facts()["addon_since_tag"], [])
+        r.git("tag", "-d", "v1.3.0")
+        self.assertEqual((r.facts()["last_tag"], r.facts()["addon_since_tag"]), (None, []))
 
     def test_a_bad_base_is_an_error(self):
         r = Repo(self)
@@ -800,8 +837,35 @@ class Hook(unittest.TestCase):
         for command in ("git add -A && git commit -m x", "git commit -am x", "git commit CheckThat/Model/Run.lua -m x"):
             rc, _, err = self.run_hook(command, r.dir)
             self.assertEqual(rc, 2, command)
-            self.assertIn("G2:", err, command)
+            self.assertIn("G6:", err, command)  # code without a test; the missing bump is only a warning
         self.assertEqual(r.git("diff", "--cached", "--name-only"), "")  # the real index is untouched
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_code_lands_before_its_bump_and_a_bump_only_commit_releases_it(self):
+        r = Repo(self)
+        r.git("tag", "v1.3.0")
+        r.write("CheckThat/Model/Run.lua", "return 2\n")
+        r.write("tests/test_run.lua", "x\n")
+        rc, out, err = self.run_hook("git commit -m x", r.dir)  # code and a test, no bump: a warning
+        self.assertEqual((rc, err), (0, ""))
+        self.assertIn("G2:", json.loads(out)["systemMessage"])
+        r.commit()
+        os.environ["GATE_BASE"] = r.git("rev-parse", "HEAD").strip()  # the code is in the base now
+        self.bump(r)
+        self.assertEqual(self.run_hook("git commit -m release", r.dir), (0, "", ""))  # the bump only, code since the tag
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_bump_with_no_code_since_the_tag_is_blocked(self):
+        r = Repo(self)
+        r.git("tag", "v1.3.0")
+        r.write("tools/ct.py", "x\n")
+        r.commit()
+        os.environ["GATE_BASE"] = r.git("rev-parse", "HEAD").strip()
+        self.bump(r)
+        rc, _, err = self.run_hook("git commit -m release", r.dir)
+        self.assertEqual(rc, 2)
+        self.assertIn("G2:", err)
+        self.assertIn("tools-only", err)
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_add_commit_and_push_in_one_line_need_a_stamp_for_the_new_tree(self):

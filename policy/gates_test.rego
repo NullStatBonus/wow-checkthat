@@ -4,6 +4,8 @@ import rego.v1
 
 # A clean tools-only change: no rule fires.
 clean := {
+	"last_tag": "v1.3.0",
+	"addon_since_tag": [],
 	"active_changes": [],
 	"changed": ["tools/ct.py"],
 	"added_or_modified": ["tools/ct.py"],
@@ -48,7 +50,16 @@ test_release_passes if {
 test_g0_missing_facts_block if {
 	msgs := deny with input as {}
 	has(msgs, "G0:")
-	count(msgs) == count(fact_types)
+	count(msgs) == count(fact_types) + 1  # and last_tag
+}
+
+test_g0_last_tag_is_a_string_or_null if {
+	count(deny) == 0 with input as object.union(clean, {"last_tag": null})
+	msgs := deny with input as object.remove(clean, ["last_tag"])
+	has(msgs, "G0:")
+	count(msgs) == 1
+	msgs2 := deny with input as object.union(clean, {"last_tag": 5})
+	count(msgs2) == 1
 }
 
 # G0, the elements
@@ -124,11 +135,12 @@ test_g0_other_line_without_section_blocks if {
 }
 
 test_g0_lists_of_strings_block_other_items if {
-	msgs := g0_msgs({"changed": ["tools/ct.py", 5], "added_or_modified": [null], "active_changes": [{}]})
+	msgs := g0_msgs({"changed": ["tools/ct.py", 5], "added_or_modified": [null], "active_changes": [{}], "addon_since_tag": [7]})
+	has_text(msgs, "addon_since_tag[0] is not a string")
 	has_text(msgs, "changed[1] is not a string")
 	has_text(msgs, "added_or_modified[0] is not a string")
 	has_text(msgs, "active_changes[0] is not a string")
-	count(msgs) == 3
+	count(msgs) == 4
 	h := g0_msgs({"changelog": object.union(clean.changelog, {"new_headings": [1], "empty_sections": [false]})})
 	has_text(h, "changelog.new_headings[0] is not a string")
 	has_text(h, "changelog.empty_sections[0] is not a string")
@@ -197,18 +209,68 @@ test_g1_active_change_blocks if {
 }
 
 # G2
-test_g2_addon_code_without_bump if {
-	msgs := deny with input as object.union(clean, {"changed": ["CheckThat/Model/Run.lua", "tests/test_run.lua"]})
+code_only := object.union(clean, {"changed": ["CheckThat/Model/Run.lua", "tests/test_run.lua"], "added_or_modified": ["CheckThat/Model/Run.lua", "tests/test_run.lua"]})
+
+test_g2_addon_code_without_bump_warns_and_does_not_deny if {
+	msgs := warn with input as code_only
 	some m in msgs
 	startswith(m, "G2:")
 	contains(m, "CheckThat/CheckThat_Vanilla.toc")
+	contains(m, "CheckThat/Model/Run.lua")
+	count(deny) == 0 with input as code_only
 }
 
+tools_only_bump := object.union(release, {
+	"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "docs/agent-integration.md", "tools/ct.py"],
+	"added_or_modified": ["tools/ct.py"],
+})
+
 test_g2_tools_only_bump if {
-	msgs := deny with input as object.union(release, {"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "docs/agent-integration.md", "tools/ct.py"]})
+	msgs := deny with input as tools_only_bump
 	some m in msgs
 	startswith(m, "G2:")
 	contains(m, "tools-only")
+	contains(m, "v1.3.0")
+}
+
+test_g2_tools_only_bump_without_any_tag if {
+	msgs := deny with input as object.union(tools_only_bump, {"last_tag": null})
+	some m in msgs
+	startswith(m, "G2:")
+	contains(m, "tools-only")
+}
+
+test_g2_toc_only_bump_with_nothing_since_the_tag if {
+	msgs := deny with input as object.union(tools_only_bump, {"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "docs/agent-integration.md"]})
+	some m in msgs
+	contains(m, "tools-only")
+}
+
+# A bump-only release: the code landed after the last tag, and this commit raises the version.
+bump_only_release := object.union(release, {
+	"changed": ["CHANGELOG.md", "CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc", "docs/agent-integration.md"],
+	"added_or_modified": [],
+	"addon_since_tag": ["CheckThat/Model/Run.lua", "CheckThat/UI/Home.lua"],
+})
+
+test_g2_bump_only_release_after_code_since_the_tag_passes if {
+	count(deny) == 0 with input as bump_only_release
+	count(warn) == 0 with input as bump_only_release
+}
+
+test_g2_bump_only_release_still_needs_the_changelog_and_the_contract if {
+	no_section := object.union(bump_only_release, {"changelog": {"edited": false, "top_version": "1.3.0", "new_headings": [], "entries": [], "other": [], "empty_sections": []}})
+	g3 := deny with input as no_section
+	has(g3, "G3:")
+	g5 := deny with input as object.union(bump_only_release, {"contract_version": "1.3.0"})
+	has(g5, "G5:")
+}
+
+test_g2_bump_only_release_needs_both_tocs_to_match if {
+	msgs := deny with input as object.union(bump_only_release, {"toc": {"CheckThat/CheckThat_Vanilla.toc": "1.4.0", "CheckThat/CheckThat_Camelot.toc": "1.3.0"}})
+	some m in msgs
+	startswith(m, "G2:")
+	contains(m, "CheckThat_Camelot.toc says version 1.3.0")
 }
 
 test_g2_tocs_differ if {
@@ -216,6 +278,12 @@ test_g2_tocs_differ if {
 	some m in msgs
 	startswith(m, "G2:")
 	contains(m, "CheckThat_Camelot.toc says version 1.3.0")
+}
+
+test_g2_code_with_a_bump_passes_and_a_test_is_still_needed if {
+	count(deny) == 0 with input as release
+	g6 := deny with input as object.union(release, {"added_or_modified": []})
+	has(g6, "G6:")
 }
 
 test_g2_library_update_with_bump_passes if {

@@ -41,7 +41,7 @@ changed_under(dir) if {
 
 # G0: the facts have the shape the rules read, so a missing key blocks instead of passing every rule
 fact_types := {
-	["active_changes"]: "array", ["changed"]: "array", ["added_or_modified"]: "array", ["toc"]: "object", ["schemas"]: "array",
+	["active_changes"]: "array", ["addon_since_tag"]: "array", ["changed"]: "array", ["added_or_modified"]: "array", ["toc"]: "object", ["schemas"]: "array",
 	["version", "base"]: "string", ["version", "head"]: "string", ["version", "changed"]: "boolean",
 	["version", "raised"]: "boolean", ["version", "major_raised"]: "boolean",
 	["changelog", "edited"]: "boolean", ["changelog", "new_headings"]: "array", ["changelog", "entries"]: "array",
@@ -56,6 +56,12 @@ deny contains msg if {
 	msg := sprintf("G0: the gate facts have no %s %s. Fix tools/gates.py facts.", [t, concat(".", path)])
 }
 
+# last_tag is a tag name, or null when the repository has no v* tag
+deny contains msg if {
+	not type_name(object.get(input, "last_tag", 0)) in {"string", "null"}
+	msg := "G0: the gate facts have no string or null last_tag. Fix tools/gates.py facts."
+}
+
 # G0, the elements: a missing key or a wrong type inside an array makes a built-in error, which leaves a rule undefined, so it
 # passes. Each element the rules read is an object with the keys they read, or a string.
 items(path) := v if {
@@ -63,7 +69,7 @@ items(path) := v if {
 	is_array(v)
 } else := []
 
-string_lists := [["active_changes"], ["changed"], ["added_or_modified"], ["changelog", "new_headings"], ["changelog", "empty_sections"]]
+string_lists := [["active_changes"], ["addon_since_tag"], ["changed"], ["added_or_modified"], ["changelog", "new_headings"], ["changelog", "empty_sections"]]
 
 object_lists := [["schemas"], ["changelog", "entries"], ["changelog", "other"]]
 
@@ -124,17 +130,19 @@ deny contains msg if {
 	msg := sprintf("G1: OpenSpec change '%s' is still active. Archive it (/opsx:archive) before you commit, push or tag.", [name])
 }
 
-# G2: the version changes with addon code, and only with it
-deny contains msg if {
+# G2: the version changes with addon code, and only with it. A bump may wait: code lands first (a warning), and a later
+# commit raises the version with no other addon change while addon_since_tag holds the code since the last release tag.
+warn contains msg if {
 	count(addon_changed) > 0
 	not input.version.raised
-	msg := sprintf("G2: files under CheckThat/ changed (%s) but the version in CheckThat/CheckThat_Vanilla.toc and CheckThat/CheckThat_Camelot.toc did not rise from %s.", [concat(", ", addon_changed), input.version.base])
+	msg := sprintf("G2: files under CheckThat/ changed (%s) but the version in CheckThat/CheckThat_Vanilla.toc and CheckThat/CheckThat_Camelot.toc did not rise from %s. Raise it in this change or in the release commit.", [concat(", ", addon_changed), input.version.base])
 }
 
 deny contains msg if {
 	input.version.changed
 	count(addon_beyond_toc) == 0
-	msg := sprintf("G2: the TOC version changed (%s to %s) but no addon code under CheckThat/ changed. The version stays for a tools-only change.", [input.version.base, input.version.head])
+	count(input.addon_since_tag) == 0
+	msg := sprintf("G2: the TOC version changed (%s to %s) but no addon code under CheckThat/ changed in this change or since the last release tag (%v). The version stays for a tools-only change.", [input.version.base, input.version.head, input.last_tag])
 }
 
 deny contains msg if {

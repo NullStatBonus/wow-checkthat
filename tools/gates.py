@@ -185,6 +185,22 @@ def active_changes(root):
     return sorted(found)
 
 
+def last_tag(root, base):
+    """The newest v* tag reachable from base (git describe), or None when there is none."""
+    p = subprocess.run(["git", "-C", root, "describe", "--tags", "--abbrev=0", "--match", "v*", base], stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, text=True)
+    return p.stdout.strip() or None if p.returncode == 0 else None
+
+
+def addon_since_tag(root, tag):
+    """The paths under CheckThat/ other than the TOC files that differ between tag and the index; [] when there is no tag. Code that
+    landed after the last release while its version bump waited."""
+    if not tag:
+        return []
+    names = git(root, "diff", "--cached", "--no-renames", "--name-only", tag, "--", "CheckThat/").splitlines()
+    return sorted(set(names) - set(TOCS))
+
+
 def facts(root):
     base = base_of(root)
     changed = sorted(set(git(root, "diff", "--cached", "--no-renames", "--name-only", base).splitlines()))
@@ -194,7 +210,10 @@ def facts(root):
     before, after = toc_version(show(root, base, TOCS[0])), tocs[TOCS[0]]
     vb, va = vtuple(before), vtuple(after)
     m = re.search(r"^checkthat:\s*(\S+)", show(root, "", "docs/agent-integration.md") or "", re.M)
+    tag = last_tag(root, base)
     return {
+        "last_tag": tag,
+        "addon_since_tag": addon_since_tag(root, tag),
         "base": base,
         "changed": changed,
         "added_or_modified": added_or_modified,

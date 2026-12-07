@@ -24,15 +24,27 @@ The gate SHALL block a commit while a change folder other than `archive/` exists
 - **THEN** the commit does not run and the message names `add-thing` and the archive step
 
 ### Requirement: Version changes only with addon code
-The gate SHALL block a change that alters a file under `CheckThat/` without raising the TOC version, and a change that raises or alters the TOC version without altering a file under `CheckThat/` other than the TOC files. Both TOC files MUST carry the same version.
+The gate SHALL warn, and not block, when a change alters a file under `CheckThat/` without raising the TOC version, so addon code can land while its version bump is held. The gate SHALL block a change that raises or alters the TOC version without altering a file under `CheckThat/` other than the TOC files, unless addon code under `CheckThat/` (other than the TOC files) differs between the newest `v*` release tag reachable from the base and the change: that bump-only release commit is allowed. Both TOC files MUST carry the same version, and the changelog and contract rules still apply to a bump-only release.
 
 #### Scenario: Addon code without a bump
 - **WHEN** `CheckThat/Model/Run.lua` changed and both TOC versions equal the base
-- **THEN** the gate blocks and names the TOC files
+- **THEN** the gate warns and names the TOC files, and the commit is not blocked by this rule
 
 #### Scenario: Tools-only change with a bump
-- **WHEN** only `tools/ct.py` changed and the TOC version rose
+- **WHEN** only `tools/ct.py` changed, the TOC version rose and no addon code changed since the last release tag
 - **THEN** the gate blocks and says the version stays for a tools-only change
+
+#### Scenario: Bump-only release after held code
+- **WHEN** addon code landed after the last release tag and a later change raises both TOC versions, adds the changelog section and sets the contract version, with no other addon change
+- **THEN** the gate does not block the change
+
+#### Scenario: Bump with nothing since the last release tag
+- **WHEN** a change raises the TOC version and no addon code under `CheckThat/` differs since the last release tag
+- **THEN** the gate blocks
+
+#### Scenario: Different TOC versions
+- **WHEN** the two TOC files carry different versions
+- **THEN** the gate blocks and names the file that differs
 
 ### Requirement: Changelog follows the version
 The gate SHALL block a change that raises the version without a top `## <version>` section in `CHANGELOG.md`, and a change that adds a `## ` version section without raising the version. An edit inside an existing section without a bump SHALL give a warning only.
