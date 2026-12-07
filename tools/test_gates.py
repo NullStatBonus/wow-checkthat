@@ -240,6 +240,57 @@ class Hook(unittest.TestCase):
         for command, want in cases.items():
             self.assertEqual(gates.git_actions(command), want, command)
 
+    def test_shell_keywords_wrappers_and_strings_are_read(self):
+        cases = {
+            "if make verify; then git push; fi": {"push"},
+            "for r in origin; do git push $r; done": {"push"},
+            "{ git push; }": {"push"},
+            "! git push": {"push"},
+            "while true; do git commit -m x; done": {"commit"},
+            "bash -c 'git push'": {"push"},
+            "sh -c \"git add -A && git tag v1\"": {"tag"},
+            "bash -lc 'git commit -am x'": {"commit", "all"},
+            "sudo git push": {"push"},
+            "sudo -u root git push": {"push"},
+            "env -i git push": {"push"},
+            "env -u HOME FOO=1 git tag v1": {"tag"},
+            "time -p git push": {"push"},
+            "nice -n 5 git push": {"push"},
+            "echo origin | xargs git push": {"push"},
+            "echo origin | xargs -I {} git push {}": {"push"},
+            "echo \x60git push\x60": {"push"},
+            "gh release create v1.4.0 --notes x": {"tag"},
+            "gh release list": set(),
+            "gh pr create": set(),
+            "bash script.sh": set(),
+            "bash -c 'git status'": set(),
+            "echo if git push": set(),
+            "git commit -m x 2>&1": {"commit"},
+            "git commit -m x > out.txt 2>&1 | tail -3": {"commit"},
+            "git push 2>/dev/null": {"push"},
+        }
+        for command, want in cases.items():
+            self.assertEqual(gates.git_actions(command), want, command)
+
+    def test_a_redirection_is_not_a_commit_path(self):
+        for command in ("git commit -m x 2>&1", "git commit -m x > out.txt 2>&1 | tail -3", "git commit -m x 2>/dev/null"):
+            self.assertEqual(gates.git_steps(command), [("commit", {"all": False, "paths": []})], command)
+
+    def test_heredoc_bodies_are_skipped(self):
+        cases = {
+            "cat <<EOF\nDon't stop\nEOF\ngit push": {"push"},
+            "cat <<'EOF'\nDon't git push\nEOF": set(),
+            "cat <<-EOF\n\tgit push\n\tEOF\ngit tag v1": {"tag"},
+            'cat <<"END" > f\nit\'s git push\nEND\ngit push': {"push"},
+            "cat <<EOF\ngit push\nEOF": set(),
+            "cat <<A <<B\ngit push\nA\ngit tag v1\nB\ngit commit -m x": {"commit"},
+            "cat <<EOF\nEOF\n": set(),
+            "echo $((1<<2)); git push": {"push"},
+            'git commit -m "$(cat <<\'EOF\'\nit\'s here\nEOF\n)" && git push': {"commit", "push"},
+        }
+        for command, want in cases.items():
+            self.assertEqual(gates.git_actions(command), want, command)
+
     def run_hook(self, command, cwd):
         out, err = io.StringIO(), io.StringIO()
         with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):

@@ -270,9 +270,25 @@ def stamp_problem(root, want=None):
 
 # Hook ---------------------------------------------------------------------------------------------------------------------
 
+HEREDOC = re.compile(r"<<(?!<)(-?)\s*(?:'([^']*)'|\"([^\"]*)\"|\\?([A-Za-z_]\w*))")
+
+
+def skip_heredocs(command, i, pending):
+    """The index of the end of the last heredoc body that starts after the newline at i (pending: [(tabs, word)])."""
+    for tabs, word in pending:
+        while i + 1 < len(command):
+            end = command.find("\n", i + 1)
+            end = len(command) if end < 0 else end
+            line = command[i + 1:end]
+            i = end
+            if (line.lstrip("\t") if tabs else line) == word:
+                break
+    return i
+
+
 def segments(command):
-    """Simple commands in a shell line: split on ; & | ( ) and newlines outside quotes."""
-    out, cur, quote, i = [], [], None, 0
+    """Simple commands in a shell line: split on ; & | ( ) backticks and newlines outside quotes, with heredoc bodies left out."""
+    out, cur, quote, i, pending = [], [], None, 0, []
     while i < len(command):
         c = command[i]
         if quote:
@@ -285,8 +301,12 @@ def segments(command):
             quote = c; cur.append(c)
         elif c == "\\" and i + 1 < len(command):
             cur.append(c); cur.append(command[i + 1]); i += 1
-        elif c in ";&|()\n":
+        elif c in ";&|()\x60\n":
             out.append("".join(cur)); cur = []
+            if c == "\n" and pending:
+                i = skip_heredocs(command, i, pending); pending = []
+        elif command.startswith("<<", i) and (m := HEREDOC.match(command, i)):
+            pending.append((bool(m.group(1)), m.group(2) or m.group(3) or m.group(4))); cur.append(m.group(0)); i = m.end() - 1
         else:
             cur.append(c)
         i += 1
@@ -334,18 +354,66 @@ def split_args(sub, rest):
     return flags, args
 
 
+SHELL_WORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}"}
+# commands that run the rest of their line, with the short options that take a value
+WRAPPERS = {"sudo": "ugphCrtTUD", "env": "uCS", "time": "", "nice": "n", "nohup": "", "command": "", "exec": "a", "xargs": "InPdELsal"}
+SHELLS = {"bash", "sh", "zsh", "dash"}
+
+
+def without_redirects(words):
+    """words without redirections: `> f`, `2>f` and a bare `2>` left by a split at `&`."""
+    out, skip = [], False
+    for w in words:
+        if skip:
+            skip = False
+        elif re.fullmatch(r"\d*[<>]+", w):
+            skip = True
+        elif not re.match(r"\d*[<>]", w):
+            out.append(w)
+    return out
+
+
+def command_words(words):
+    """The words of a simple command without leading assignments, shell keywords and wrappers (sudo, env -i, time -p, xargs ...)."""
+    while words:
+        name = os.path.basename(words[0])
+        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]) or words[0] in SHELL_WORDS:
+            words = words[1:]
+        elif name in WRAPPERS:
+            words = words[1:]
+            while words and words[0].startswith("-") and len(words[0]) > 1:
+                opt, words = words[0], words[1:]
+                if opt == "--":
+                    break
+                if len(opt) == 2 and opt[1] in WRAPPERS[name]:
+                    words = words[1:]
+        else:
+            break
+    return words
+
+
 def git_steps(command):
     """The git steps of a shell line that the gate cares about, in order: ("add", [args]), ("commit", {"all": bool, "paths": [...]}),
-    ("push", None) and ("tag", None) for a tag it creates."""
+    ("push", None) and ("tag", None) for a tag it creates (git tag, gh release create)."""
     steps = []
     for seg in segments(command):
         try:
             words = shlex.split(seg)
         except ValueError:
             words = seg.split()
-        while words and (re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]) or words[0] in ("env", "command", "exec", "time", "nice")):
-            words.pop(0)
-        if not words or os.path.basename(words[0]) != "git":
+        words = command_words(without_redirects(words))
+        if not words:
+            continue
+        if os.path.basename(words[0]) in SHELLS:  # bash -c 'git push': read the string as a shell line
+            for j, w in enumerate(words[1:], 1):
+                if w.startswith("-") and not w.startswith("--") and "c" in w and j + 1 < len(words):
+                    steps += git_steps(words[j + 1])
+                    break
+            continue
+        if words[0] == "gh" and words[1:3] == ["release", "create"]:  # creates a tag
+            steps.append(("tag", None))
+            continue
+        if os.path.basename(words[0]) != "git":
             continue
         i = 1
         while i < len(words) and words[i].startswith("-"):
