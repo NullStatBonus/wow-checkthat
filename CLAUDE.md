@@ -6,4 +6,6 @@ Do small or tightly coupled work inline. Delegate a bounded search, research que
 
 Use Haiku for lookups and Sonnet for routine implementation. Reserve Opus or the inherited model for difficult design or debugging questions that remain unresolved. Name the model in every delegation. A subagent with no named model inherits the session's model.
 
+Delegate to the `verifier` agent to run `make verify` once the code of a change is complete and before a push or tag; it reports and never fixes. Delegate to the `reviewer` agent to check a change against its specs before archive. Neither can edit files; act on their reports in the main session.
+
 When delegating UI work, ask the subagent to check Blizzard UI source and popular addons for an established control.

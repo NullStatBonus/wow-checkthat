@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# conftest runs the change-gate rules (policy/). Pinned with its checksum; raise both together.
+env:
+  CONFTEST_VERSION: 0.71.1
+  CONFTEST_SHA256: c3f6b2a753bd56e377a1e51a95ae3e057f926f2e9139f7d5b5dfbbaf810f7985
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -18,7 +23,31 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y luajit python3 python3-venv
       - name: Python tools
         run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-tui.txt
+      - name: Install conftest
+        run: |
+          curl -sSfL -o /tmp/conftest.tgz "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          echo "${CONFTEST_SHA256}  /tmp/conftest.tgz" | sha256sum -c -
+          sudo tar -xzf /tmp/conftest.tgz -C /usr/local/bin conftest
+          conftest --version
       - name: Tests
         run: make test
       - name: Checks
         run: make check
+
+  # The change gates (policy/gates.rego) on the pull request against its base.
+  gates:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install conftest
+        run: |
+          curl -sSfL -o /tmp/conftest.tgz "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          echo "${CONFTEST_SHA256}  /tmp/conftest.tgz" | sha256sum -c -
+          sudo tar -xzf /tmp/conftest.tgz -C /usr/local/bin conftest
+          conftest --version
+      # The checkout is the merge commit, so its first parent is the base the pull request merges into.
+      - name: Change gates
+        run: GATE_BASE=$(git rev-parse HEAD^1) make gates

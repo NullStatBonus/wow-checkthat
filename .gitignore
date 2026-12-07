@@ -18,7 +18,10 @@ screenshots/
 # Local paths for tools/ct.py (see README)
 .ct.env
 
-.claude/
+# .claude/ stays local except the shared hook and agent roles
+.claude/*
+!.claude/settings.json
+!.claude/agents/
 
 # Personal copy scripts (not part of the project; ct.py collect --wow does the job)
 tools/Copy-CheckThatEvidence.bat
