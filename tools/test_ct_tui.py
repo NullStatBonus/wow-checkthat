@@ -23,6 +23,11 @@ try:
     HAVE_TEXTUAL = True
 except ImportError:
     HAVE_TEXTUAL = False
+try:
+    import rich  # noqa: F401
+    HAVE_RICH = True
+except ImportError:
+    HAVE_RICH = False
 
 
 def run(rid, steps, updated, **extra):
@@ -153,6 +158,7 @@ class Logic(unittest.TestCase):
         self.assertIn("UNICODE-STACK", ct_tui.detail_text(rid, runs[rid], "a", self.d))
         self.assertIn("UNICODE-STACK", ct.report_text(runs, self.d))
 
+    @unittest.skipUnless(HAVE_RICH, "Rich is not installed")
     def test_the_rich_detail_shows_every_part_and_never_reads_evidence_as_markup(self):
         rec = {"verdict": "pass", "attempts": [at(1, "pass", note="[bold]odd[/] note", evidence="contradicts", outcomes=[
             {"result": "fail", "why": "line [/x] seen"}, {"result": "pass", "why": "ok", "diagnostic": True}, {"result": "unverified", "why": "nothing"}],
@@ -167,6 +173,7 @@ class Logic(unittest.TestCase):
             self.assertIn(want, shown)
         self.assertEqual(ct_tui.render_plain(ct_tui.detail_render(None)).strip(), "The run has no record of this step.")
 
+    @unittest.skipUnless(HAVE_RICH, "Rich is not installed")
     def test_the_detail_shows_the_deciding_lines_under_each_failed_check_and_marks_them_in_the_excerpt(self):
         out = {"result": "fail", "why": "a forbidden line appeared", "rule": 'absent: contains "FAILED"', "kind": "log", "scope": "attempt", "source": "debug",
                "matched": 2, "window": 4, "hits": [{"n": 2, "line": "[kt] FAILED [x] one"}, {"n": 4, "line": "FAILED two"}]}
@@ -184,6 +191,7 @@ class Logic(unittest.TestCase):
         plain = ct_tui.detail_text("R-h", r, "a")
         self.assertIn('check 1 (required, fail): absent: contains "FAILED"', plain); self.assertIn("line 2: [kt] FAILED [x] one", plain)
 
+    @unittest.skipUnless(HAVE_RICH, "Rich is not installed")
     def test_a_run_scoped_check_says_so_and_marks_no_excerpt_line_and_unchecked_lines_show(self):
         o = {"result": "fail", "rule": "absent: a line", "kind": "log", "source": "debug", "since": "run", "window": 5, "matched": 1, "unchecked": 3,
              "hits": [{"n": 1, "line": "one"}]}
@@ -193,6 +201,7 @@ class Logic(unittest.TestCase):
         self.assertIn("3 not checked (they took too long)", shown)
         self.assertIn("  1   one", shown); self.assertNotIn("  1 ▶ one", shown)
 
+    @unittest.skipUnless(HAVE_RICH, "Rich is not installed")
     def test_a_run_saved_before_categories_excerpts_and_check_detail_still_shows_everywhere(self):
         legacy = {"runId": "Old-1", "planTitle": "old", "addon": "KeepThat", "revision": 4, "started": 1000, "order": ["a", "b", "c"],
                   "steps": {"a": {"verdict": "fail", "attempts": [{"n": 1, "verdict": "fail", "note": "broke", "outcomes": [{"result": "fail"}, {"result": "unverified", "why": "no matching log line"}]}]},
@@ -215,6 +224,7 @@ class Logic(unittest.TestCase):
         shown = ct_tui.render_plain(ct_tui.detail_render(ct_tui.detail_data("Old-1", r, "a", self.d)))
         self.assertIn("no matching log line", shown); self.assertNotIn("check 1 -", shown)   # the why is all it has; no rule panel
 
+    @unittest.skipUnless(HAVE_RICH, "Rich is not installed")
     def test_stamps_show_for_a_new_run_and_say_nothing_for_an_old_one(self):
         r = run("R-w", {"a": {"verdict": "fail", "attempts": [at(1, "fail")]}}, 8000, formatRev=1, writerVersion="0.15.0")
         self.assertEqual(ct_tui.wrote_text(r), "saved by CheckThat 0.15.0, format revision 1")
