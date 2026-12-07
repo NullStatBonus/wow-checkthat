@@ -195,8 +195,8 @@ def check(root):
 
 # Stamp --------------------------------------------------------------------------------------------------------------------
 
-def worktree_tree(root):
-    """The tree of the working copy (tracked and untracked files that are not ignored), built with a temporary index."""
+def worktree_tree(root, add="-A"):
+    """The tree of the working copy (tracked and untracked files that are not ignored; with add="-u" tracked files only), built with a temporary index."""
     tmp = tempfile.mkdtemp()
     try:
         index = os.path.join(tmp, "index")
@@ -204,7 +204,7 @@ def worktree_tree(root):
         if os.path.exists(real):
             shutil.copyfile(real, index)
         env = dict(os.environ, GIT_INDEX_FILE=index)
-        for args in (["add", "-A"], ["write-tree"]):
+        for args in (["add", add], ["write-tree"]):
             p = subprocess.run(["git", "-C", root] + args, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             if p.returncode:
                 raise GateError("git %s failed: %s" % (" ".join(args), p.stderr.strip()))
@@ -227,14 +227,16 @@ def stamp(root, test_rc, check_rc):
     return 0
 
 
-def stamp_problem(root):
-    """None when build/verify.json records the tree of HEAD, else the reason."""
+def stamp_problem(root, commit=None):
+    """None when build/verify.json records the tree of HEAD (or of the commit about to be made: "index" or "all"), else the reason."""
     try:
         with open(os.path.join(root, STAMP)) as fh:
             tree = json.load(fh).get("tree")
     except (OSError, ValueError):
         return "no verification stamp: run make verify, then retry"
-    if tree != git(root, "rev-parse", "HEAD^{tree}").strip():
+    want = git(root, "rev-parse", "HEAD^{tree}").strip() if not commit else \
+        worktree_tree(root, "-u") if commit == "all" else git(root, "write-tree").strip()
+    if tree != want:
         return "the verification stamp is for another tree (files changed since make verify): run make verify, then retry"
     return None
 
@@ -288,6 +290,8 @@ def git_actions(command):
         sub, rest = words[i], words[i + 1:]
         if sub in ("commit", "push"):
             found.add(sub)
+            if sub == "commit" and any(w == "--all" or re.fullmatch(r"-[^-mFcCtS]*a.*", w) for w in rest):
+                found.add("all")
         elif sub == "tag" and not ({"-l", "--list"} & set(rest)):
             args, j = [], 0
             while j < len(rest):
@@ -319,13 +323,13 @@ def hook(stdin):
     problems = [deny] if rc else []
     if actions & {"push", "tag"}:
         try:
-            p = stamp_problem(root)
+            p = stamp_problem(root, ("all" if "all" in actions else "index") if "commit" in actions else None)
         except GateError as e:
             p = str(e)
         if p:
             problems.append("STAMP: " + p)
     if problems:
-        print("Change gate blocked %s:\n%s" % ("/".join(sorted(actions)), "\n".join(problems)), file=sys.stderr)
+        print("Change gate blocked %s:\n%s" % ("/".join(sorted(actions - {"all"})), "\n".join(problems)), file=sys.stderr)
         return 2
     if warn:
         print(json.dumps({"systemMessage": "Change gate warnings:\n" + warn}))

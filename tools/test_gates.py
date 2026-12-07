@@ -263,6 +263,42 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.run_hook("git push", r.dir)[0], 0)
         self.assertEqual(self.run_hook("git commit -m x", r.dir)[0], 0)
 
+    def stamp_for(self, r, tree):
+        os.makedirs(os.path.join(r.dir, "build"), exist_ok=True)
+        with open(os.path.join(r.dir, gates.STAMP), "w") as fh:
+            json.dump({"tree": tree}, fh)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_commit_and_push_in_one_command_need_a_stamp_for_the_new_tree(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        head = r.git("rev-parse", "HEAD^{tree}").strip()
+        r.write("notes.txt", "staged\n")
+        command = "git commit -m x && git push"
+        self.stamp_for(r, head)
+        rc, _, err = self.run_hook(command, r.dir)
+        self.assertEqual(rc, 2)
+        self.assertIn("another tree", err)
+        self.stamp_for(r, r.git("write-tree").strip())
+        self.assertEqual(self.run_hook(command, r.dir)[0], 0)
+        self.assertEqual(self.run_hook("git push", r.dir)[0], 2)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_commit_all_and_push_count_tracked_edits_but_not_untracked_files(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        r.write("CheckThat/Model/Run.lua", "return 22222\n", stage=False)
+        r.write("other.txt", "untracked\n", stage=False)
+        self.stamp_for(r, r.git("write-tree").strip())
+        for command in ("git commit -am x && git push", "git commit --all -m x && git tag v1"):
+            self.assertEqual(self.run_hook(command, r.dir)[0], 2, command)
+        self.stamp_for(r, gates.worktree_tree(r.dir, "-u"))
+        for command in ("git commit -am x && git push", "git commit --all -m x && git tag v1"):
+            self.assertEqual(self.run_hook(command, r.dir)[0], 0, command)
+        self.assertEqual(self.run_hook("git commit -m x && git push", r.dir)[0], 2)
+
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_warning_passes_and_is_shown(self):
         r = Repo(self)
