@@ -7,4 +7,7 @@ local _ = Enum.FixtureMissingEnum.Second
 local secret = issecretvalue(1)
 local count = Enum.FixtureMissingEnumMeta.NumValues
 local pad = C_GamePad and C_GamePad.GetDeviceMappedState and C_GamePad.GetDeviceMappedState()
-function CalculateAngleBetween() return wrapped(), type(early), type(member), GetHaste(), secret, count, pad end
+local gameRule = Enum.GameRuleMeta
+local damage = Enum.DamageclassMeta
+local range = { gameRule.MinValue, gameRule.MaxValue, gameRule.NumValues, damage.MinValue, damage.MaxValue, damage.NumValues }
+function CalculateAngleBetween() return wrapped(), type(early), type(member), GetHaste(), secret, count, pad, range end

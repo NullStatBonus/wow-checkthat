@@ -2,7 +2,7 @@
 -- -itemclasses.json, -widgets.json, the "instant" rows of -items.json and the area, group fields of -maps.json). return function(st, rec, ctx)
 -- -> the paths installed. rec is H.recordedData(client, dirs) (the maps and items entries are env.data, see H.harvestData).
 --
--- A function is replaced only where the client has it and a stub, a typed default (tests/fake_typed.lua), a chosen answer
+-- A function is replaced only where the client has it and a stub, a typed default (tests/fake_typed.lua), a picked answer
 -- (tests/fake_defaults.lua) or a measured-values answer holds it. A model (tests/fake_blizzard.lua, tests/fake_encoding.lua, the harness) and an
 -- answer an addon claimed stay. Each replacement answers from the recording for an id or name the recording has, and keeps the answer it
 -- replaced for any other, so a client with no recording of a kind (or a recording without that id) answers as before. The call does not reach
@@ -181,6 +181,12 @@ return function(st, rec, ctx)
         install("GetSchoolString", function(before)
             return function(school) return schools[school] or before(school) end
         end)
+        -- C_Spell.GetSchoolString answers the same strings, so a mask of several schools has its measured name (gap S10: Holystrike for 3, Chaos for 127).
+        local holder, key = lookup("C_Spell.GetSchoolString")
+        local model = holder and rawget(holder, key)
+        if type(model) == "function" then
+            rawset(holder, key, function(school) local s = model(school); if s ~= nil then return s end; return schools[school] end)
+        end
     end
 
     ---------------------------------------------------------------- talents and traits
@@ -216,8 +222,9 @@ return function(st, rec, ctx)
                 local x = not own() and talent(t, i)
                 if not x then return before(t, i, ...) end
                 local rank = ranks(t, i)
-                -- name, icon, tier, column, rank, maxRank, isExceptional, available (unmeasured, chosen: the first tier is open)
-                return x.name, x.icon, x.tier, x.column, rank, x.maxRank, x.exceptional or false, x.tier == 1, rank, x.tier == 1
+                -- name, icon, tier, column, rank, maxRank, isExceptional, available. Measured (CTProbe v19, Era 1.15.9, gap S5): every talent of a
+                -- fresh level 1 and a level 10 character answers available true, at any tier.
+                return x.name, x.icon, x.tier, x.column, rank, x.maxRank, x.exceptional or false, true, rank, true
             end
         end, true)
         install("GetTalentPrereqs", function(before)

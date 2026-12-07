@@ -117,7 +117,7 @@ local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == 
     local BASE = { math = math, string = string, tonumber = tonumber, tostring = tostring, select = select, strsplit = function(...) return _G.strsplit(...) end,
         strjoin = function(...) return _G.strjoin(...) end, strtrim = function(...) return _G.strtrim(...) end, newtable = newtable, copytable = copytable,
         pairs = rtable.pairs, ipairs = rtable.ipairs, next = rtable.next, unpack = rtable.unpack, wipe = wipe, tinsert = rtable.insert, tremove = rtable.remove,
-        type = rtable.type, rtgsub = rtable.rtgsub,
+        type = rtable.type, rtgsub = rtable.rtgsub, print = function(...) return _G.print(...) end,
         table = { maxn = rtable.maxn, insert = rtable.insert, remove = rtable.remove, sort = rtable.sort, concat = rtable.concat, wipe = wipe, new = newtable } }
     -- RestrictedEnvironment.lua RESTRICTED_FUNCTIONS_SCOPE and DIRECT_MACRO_CONDITIONAL_NAMES: the string, math and macro-conditional globals
     -- a snippet calls by name (OPie's snippets call strmatch). Each is the client's own global when it has one, read at the call.
@@ -125,10 +125,17 @@ local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == 
     for name in ([[rawtype format gmatch gsub strbyte strchar strcmputf8i strconcat strfind strjoin strlen strlenutf8 strlower strmatch strrep
         strrev strsplit strsub strtrim strupper abs acos asin atan atan2 ceil cos deg exp floor frexp ldexp log log10 max min mod rad random
         sin tan SecureCmdOptionParse GetShapeshiftForm IsStealthed UnitExists UnitIsDead UnitIsGhost UnitPlayerOrPetInParty
-        UnitPlayerOrPetInRaid IsRightAltKeyDown IsLeftAltKeyDown IsAltKeyDown IsRightControlKeyDown IsLeftControlKeyDown IsControlKeyDown
+        UnitPlayerOrPetInRaid GetBindingKey GetActionInfo IsRightAltKeyDown IsLeftAltKeyDown IsAltKeyDown IsRightControlKeyDown IsLeftControlKeyDown IsControlKeyDown
         IsLeftShiftKeyDown IsRightShiftKeyDown IsShiftKeyDown IsModifierKeyDown IsModifiedClick GetMouseButtonClicked IsMounted IsSwimming
         IsSubmerged IsFlying IsFlyableArea IsAdvancedFlyableArea IsDrivableArea IsIndoors IsOutdoors CanExitVehicle]]):gmatch("%S+") do
         SCOPE[name] = true
+    end
+    -- Measured (gap W19, Era 1.15.9.71313 and Forever 1.60.1.71309): type() inside the environment answers "userdata" for a frame
+    -- handle (self, owner, control) and for math, string and table, and the names above, print, GetBindingKey and GetActionInfo are functions.
+    local plainType = rtable.type
+    BASE.type = function(v)
+        if frameOf[v] or v == math or v == string or v == BASE.table then return "userdata" end
+        return plainType(v)
     end
     local MATH_ALIAS = { mod = "fmod" }
     setmetatable(BASE, { __index = function(_, k)
@@ -189,10 +196,10 @@ local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == 
         if not perEnv then perEnv = {}; closures[env] = perEnv end
         local fn = perEnv[key]
         if not fn then fn = maker(); setfenv(fn, env); perEnv[key] = fn end
-        local oldOwner = env.owner
-        env.owner = controlHandle
+        local oldOwner, oldControl = env.owner, env.control
+        env.owner, env.control = controlHandle, controlHandle
         local out = { pcall(fn, selfHandle, ...) }
-        env.owner = oldOwner
+        env.owner, env.control = oldOwner, oldControl
         if not out[1] then soft(out[2]); return end
         return unpack(out, 2)
     end

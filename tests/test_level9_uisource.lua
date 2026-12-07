@@ -115,6 +115,12 @@ test("feat/l9-uisource: the runner uses opts.uiSource, false turns it off, and t
     T.eq(H.uiSourceDir("era", "x"), "x")
     if not (os.getenv("CT_UI_SOURCE_ERA") or os.getenv("CT_UI_SOURCE_FOREVER")) then T.eq(H.uiSourceDir("era"), nil, "unset: no source") end
 end)
+test("Enum meta values are the smallest and largest member value, as measured (gap H12)", function()
+    uisClient("era", UIS)
+    local _, _, _, _, _, _, _, range = CalculateAngleBetween()
+    T.same(range, { 1, 190, 139, 0, 127, 46 }, "Era: GameRule 1 to 190 in 139 members, Damageclass 0 to 127 in 46")
+end)
+
 test("feat/l9-uisource: load-time engine answers: CreateSecureDelegate, an inert answer, a number for a missing Enum member", function()
     local st = uisClient("era", UIS)
     local wrapped, early, member, later, secret, count, pad = CalculateAngleBetween()

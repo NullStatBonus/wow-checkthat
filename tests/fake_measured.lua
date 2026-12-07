@@ -4,7 +4,7 @@
 -- the call the tester's client answered ("" for none, "player", "player,1", "133,target"; a GUID argument is "guid:player").
 --
 -- Which answers it replaces: a function that is still the stub made from the census names, one that tests/fake_typed.lua answered
--- with a typed default, and one that tests/fake_defaults.lua answered with a chosen value, except the families of STATE below. Another
+-- with a typed default, and one that tests/fake_defaults.lua answered with a picked value, except the families of STATE below. Another
 -- answer wins: a model (tests/fake_blizzard.lua, tests/fake_encoding.lua, the harness: bags, quests, the clock, the addon list), the
 -- census's measured returns, and an answer the addons claimed. A mock replaces any of them after this runs.
 --
@@ -19,9 +19,9 @@
 -- any other. Three calls read state the template does not hold and are answered by their own rule (SPECIAL below): the formatter's own abbreviation,
 -- the daily reset (recorded with the server time of the reading) and the minimap zoom.
 
--- Families whose answers are a state model of the idle character, whatever answered them (typed, chosen): the tester's state would contradict them.
+-- Families whose answers are a state model of the idle character, whatever answered them (typed, picked): the tester's state would contradict them.
 local STATE = { "Quest", "Container", "Bag", "Backpack", "Inventory", "Equip", "Money", "Skill", "Merchant", "Loot", "Trade", "Group", "Party", "Raid", "Guild" }
--- Families whose chosen answers (tests/fake_defaults.lua) are a model of the idle character's machine, clock, saved settings, addons and
+-- Families whose picked answers (tests/fake_defaults.lua) are a model of the idle character's machine, clock, saved settings, addons and
 -- harvested game data. A unit function that file answers is the idle character itself (its GUID, level, class, health); a typed default for
 -- another unit function (UnitArmor) is replaced.
 local MODEL = { "AddOn", "CVar", "Binding", "Spell", "Map", "Item", "Time", "Calendar", "Framerate", "Screen", "Tick", "Clock", "Talent", "Instance", "Zone",
@@ -139,7 +139,7 @@ local SPECIAL = {
         end
     end,
 }
--- Chosen constants (tests/fake_defaults.lua answers false) of a family that would otherwise stay: the item database does not hold them.
+-- Picked constants (tests/fake_defaults.lua answers false) of a family that would otherwise stay: the item database does not hold them.
 local CHOSEN_FALSE = { ["C_Item.IsCosmeticItem"] = true }
 local REPLACES = { ["fake_typed.lua"] = true, ["fake_typed.lua (nothing)"] = true, ["fake_defaults.lua"] = true }
 -- Static game data the harvest or the item database answers (measured too): it keeps its answer, and the measured value of the exact template
@@ -167,7 +167,7 @@ return function(st, data)
         local fills = FILLS[from] and not special
         local area = from == "capi-state" and CAPI_AREA[path] or nil
         -- v18: a recorded answer always replaces the stub of the census names and a typed default (tests/fake_typed.lua): neither is a state model. Only a
-        -- chosen answer (fake_defaults.lua) of a state or model family stays. A recorded "returned nothing" (n = 0) is an answer too.
+        -- picked answer (fake_defaults.lua) of a state or model family stays. A recorded "returned nothing" (n = 0) is an answer too.
         local typedOrStub = isStub or from == "fake_typed.lua" or from == "fake_typed.lua (nothing)" or from == "fake_defaults.lua (nothing)" or (from == "fake_defaults.lua" and CHOSEN_FALSE[path])
         local replaceable = fills or area or (typedOrStub or REPLACES[from] or (special and SPECIAL_OVER[from])) and (special or typedOrStub or not isState(path, from))
         if type(current) == "function" and type(templates) == "table" and replaceable then
@@ -178,7 +178,7 @@ return function(st, data)
                 for pos, x in pairs(rec.v or {}) do if tonumber(pos) then vals[tonumber(pos)] = x end end
                 prepared[k] = { n = n, vals = vals }
             end
-            -- A chosen answer this replaces (CHOSEN_FALSE) is the answer for every id nobody measured: only a recorded template answers, never a nearest one.
+            -- A picked answer this replaces (CHOSEN_FALSE) is the answer for every id nobody measured: only a recorded template answers, never a nearest one.
             local exact = isExact(path) or (from == "fake_defaults.lua" and CHOSEN_FALSE[path] == true)
             local replacement
             if special then

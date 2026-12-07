@@ -3,7 +3,7 @@
 -- The harness installs a def only where the client has that name and nothing real set it.
 -- Other globals (CreateFrame, C_AddOns, GameTooltip, colors) are read at call time: the fake client is built after this file loads.
 -- Source: Blizzard_SharedXMLBase, Blizzard_SharedXML, Blizzard_UIPanelTemplates (era and forever). Own compact code, same behavior.
--- A choice the source does not settle says "(unmeasured, chosen)".
+-- A choice the source does not settle says "(unmeasured, chosen)". Each such line names its gap id from tools/ctprobe/gaps.json (for example gap M7).
 local unpack = unpack or table.unpack
 local floor, ceil, sqrt = math.floor, math.ceil, math.sqrt
 
@@ -72,7 +72,7 @@ return function(env)
         t[index] = t[n]; t[n] = nil
         return v
     end
-    -- Removes the first element equal to item; true when one went (tDeleteItem = table.removevalue; return value unmeasured, chosen).
+    -- Removes the first element equal to item; true when one went (tDeleteItem = table.removevalue; return value unmeasured, chosen (gap M7)).
     defs.tDeleteItem = function(t, item)
         local i = tIndexOf(t, item)
         if i then table.remove(t, i) return true end
@@ -116,7 +116,7 @@ return function(env)
 
     ---------------------------------------------------------------- CallbackRegistryMixin
     -- Blizzard_SharedXMLBase/CallbackRegistry.lua. Per event: a list of { owner, func, bound args }; one entry per owner.
-    -- The game keeps these in tables keyed by owner and iterates unordered; a list keeps the order stable (unmeasured, chosen).
+    -- The game keeps these in tables keyed by owner and iterates unordered; a list keeps the order stable (unmeasured, chosen, gap W12).
     local ownerCounter = 0
     local CBR = {}
     local function entries(self, event, make)
@@ -249,7 +249,7 @@ return function(env)
             callback(...)
         end)
     end
-    -- C_AddOns.IsAddOnLoaded answers (loadedOrLoading, loaded); a client that answers one value is read as loaded (unmeasured, chosen).
+    -- C_AddOns.IsAddOnLoaded answers (loadedOrLoading, loaded); both clients answer two values (measured: CTProbe v14, Era 1.15.9 and Forever 1.60.1); a client that answers one value is read as loaded.
     function EU.ContinueOnAddOnLoaded(addOnName, callback)
         local ca = _G.C_AddOns
         local f = (ca and ca.IsAddOnLoaded) or _G.IsAddOnLoaded
@@ -363,7 +363,7 @@ return function(env)
         if not p then
             local post
             if type(specialization) == "function" then post = specialization
-            elseif type(specialization) == "table" then post = function(f) mix(f, specialization) end end -- (unmeasured, chosen: mixin only)
+            elseif type(specialization) == "table" then post = function(f) mix(f, specialization) end end -- (unmeasured, chosen, gap W12: mixin only)
             p = framePool(frameType, parent, template, resetFunc, forbidden, post, capacity)
             self.pools[key] = p; self.order[#self.order + 1] = p
         end
@@ -572,7 +572,7 @@ return function(env)
     defs.DataProviderMixin = DP
     defs.CreateDataProvider = function(tbl) local p = fromMixins(DP); p:Init(tbl); return p end
 
-    -- Blizzard_SharedXML/Shared/Scroll/ScrollBoxLinearView.lua: the view keeps what an addon sets; nothing is drawn offline (unmeasured, chosen).
+    -- Blizzard_SharedXML/Shared/Scroll/ScrollBoxLinearView.lua: the view keeps what an addon sets; nothing is drawn offline (unmeasured, chosen, gap W6).
     local View = {}
     function View:SetPadding(top, bottom, left, right, spacing)
         self.padding = { top = top, bottom = bottom, left = left, right = right, spacing = spacing }
@@ -635,7 +635,7 @@ return function(env)
         take("GetJustifyH", "SetJustifyH"); take("GetJustifyV", "SetJustifyV"); take("GetSpacing", "SetSpacing")
     end
     Font.SetFontObject = Font.CopyFontObject
-    -- A new font is Friz Quadrata 12, white, no shadow, centered (unmeasured, chosen; the game's defaults come from the font file).
+    -- A new font is Friz Quadrata 12, white, no shadow, centered (unmeasured, chosen, gap W7; the game's defaults come from the font file).
     defs.CreateFont = function(name)
         local f = setmetatable({ fontName = name, fontPath = "Fonts\\FRIZQT__.TTF", fontSize = 12, fontFlags = "",
             textColor = { 1, 1, 1, 1 }, shadowColor = { 0, 0, 0, 0 }, shadowOffset = { 0, 0 }, justifyH = "CENTER", justifyV = "MIDDLE",
@@ -690,7 +690,7 @@ return function(env)
         showParts(tab, LOOK, true)
         hideTooltip(tab)
     end
-    -- (the end of the source's disabled state is cut from this reading: the highlighted look is hidden, unmeasured, chosen)
+    -- (the end of the source's disabled state is cut from this reading: the highlighted look is hidden, unmeasured, chosen (gap W20))
     defs.PanelTemplates_SetDisabledTabState = function(tab)
         showParts(tab, BASE, true)
         call(tab, "Disable")
@@ -814,27 +814,41 @@ return function(env)
     defs.GameTooltip_Hide = function() call(_G.GameTooltip, "Hide") end
 
     ---------------------------------------------------------------- UI panels
-    -- ShowUIPanel / HideUIPanel (UIParent.lua): no panel layout offline, just Show and Hide (unmeasured, chosen).
-    defs.ShowUIPanel = function(frame) if frame then frame:Show() end end
+    -- ShowUIPanel / HideUIPanel (UIParent.lua). Measured (gap W24, Era 1.15.9.71313 and Forever 1.60.1.71309): a hidden panel in
+    -- UIPanelWindows with area "left" is laid out at one anchor, TOPLEFT of UIParent at 16, -116, and gets the attribute
+    -- "UIPanelLayout-defined" true; HideUIPanel hides it and keeps the anchor. Other areas only show (chosen, gap W24).
+    defs.ShowUIPanel = function(frame)
+        if not frame then return end
+        local windows, name = _G.UIPanelWindows, call(frame, "GetName")
+        local entry = type(windows) == "table" and name and windows[name]
+        if type(entry) == "table" and entry.area == "left" and not call(frame, "IsShown") then
+            call(frame, "SetAttribute", "UIPanelLayout-defined", true)
+            call(frame, "ClearAllPoints")
+            call(frame, "SetPoint", "TOPLEFT", _G.UIParent, "TOPLEFT", 16, -116)
+        end
+        frame:Show()
+    end
     defs.HideUIPanel = function(frame) if frame then frame:Hide() end end
 
     ---------------------------------------------------------------- Numbers, time, names
     local function sep() return _G.LARGE_NUMBER_SEPERATOR or "," end
-    -- Wiki "API BreakUpLargeNumbers": groups the last two triples of the whole part ("1234,567,890"); under 1000 it keeps two decimals,
-    -- cut not rounded. Trailing zeros are dropped (unmeasured, chosen). Negative numbers are not supported by the game either.
+    -- BreakUpLargeNumbers, measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap M8). Forever: every triple of the whole part gets the
+    -- separator ("1,234,567,890"), the sign stays, a number over 999 loses its decimals; Era: no separator at all and no sign (1234567 reads
+    -- "1234567", -5 reads "5", 1234.5 reads "1234.5"). Under 1000 both keep two decimals, cut not rounded, with trailing zeros dropped
+    -- (that part is the wiki's; unmeasured, chosen, gap M8).
     defs.BreakUpLargeNumbers = function(n)
         n = tonumber(n) or 0
-        if n < 1000 then
-            local cut = floor(n * 100) / 100
+        if era then n = math.abs(n) end
+        if math.abs(n) < 1000 then
+            local cut = (n < 0 and ceil(n * 100) or floor(n * 100)) / 100
             local s = string.format("%.2f", cut):gsub("0+$", ""):gsub("%.$", "")
             return (s:gsub("%.", _G.DECIMAL_SEPERATOR or "."))
         end
-        local s = string.format("%d", floor(n))
-        local out = s:sub(-3)
-        local rest = s:sub(1, -4)
-        if #rest > 0 then out = rest:sub(-3) .. sep() .. out; rest = rest:sub(1, -4) end
-        if #rest > 0 then out = rest .. sep() .. out end
-        return out
+        if era then return (string.format("%.14g", n)) end
+        local s = string.format("%d", floor(math.abs(n)))
+        local out = ""
+        while #s > 3 do out = sep() .. s:sub(-3) .. out; s = s:sub(1, -4) end
+        return (n < 0 and "-" or "") .. s .. out
     end
     -- Blizzard_SharedXML/FormattingUtil.lua: every group of three gets the separator.
     defs.FormatLargeNumber = function(amount)
@@ -881,7 +895,9 @@ return function(env)
     end
 
     -- Wiki "API Ambiguate" table. A name with no realm is on the player's realm. The guild is not known offline, so the
-    -- "other guild" column applies (unmeasured, chosen). mail and craftingorder keep the realm; a realm-less name gets the player's.
+    -- "other guild" column applies (unmeasured, chosen, gap C7). Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap M8): "all" and
+    -- "mail" give the name as it was written, the player's own realm kept when it is there and none added when it is not ("short" drops
+    -- every realm; "none" and an unknown context keep another realm). craftingorder is unmeasured and reads as mail (gap M8).
     defs.Ambiguate = function(fullName, context)
         local name, realm = fullName:match("^(.-)%-(.+)$")
         if not name then name = fullName end
@@ -890,10 +906,7 @@ return function(env)
         if mine == nil and _G.GetRealmName then mine = (_G.GetRealmName() or ""):gsub("[%s%-]", "") end
         local same = realm == nil or realm == mine
         if context == "short" then return name end
-        if context == "mail" or context == "craftingorder" then
-            realm = realm or mine
-            return realm and (name .. "-" .. realm) or name
-        end
+        if context == "all" or context == "mail" or context == "craftingorder" then return fullName end
         if same then return name end
         return name .. "-" .. realm
     end
@@ -919,7 +932,7 @@ return function(env)
     ---------------------------------------------------------------- PixelUtil
     -- Blizzard_SharedXML/PixelUtil.lua (era and forever read the same). Sizes snap to whole screen pixels.
     local PU = {}
-    -- 768 UI units tall over the physical height; a client with no GetPhysicalScreenSize is 1024x768 (unmeasured, chosen).
+    -- 768 UI units tall over the physical height; a client with no GetPhysicalScreenSize is 1024x768 (unmeasured, chosen, gap W8).
     function PU.GetPixelToUIUnitFactor()
         local height = 768
         if _G.GetPhysicalScreenSize then
@@ -942,7 +955,7 @@ return function(env)
         return numPixels * factor / layoutScale
     end
     function PU.ConvertPixelsToUI(desiredPixels, layoutScale) return PU.GetNearestPixelSize(desiredPixels, layoutScale) end
-    -- A region with no GetEffectiveScale is scale 1 (unmeasured, chosen).
+    -- A region with no GetEffectiveScale is scale 1 (unmeasured, chosen, gap W8).
     local function scaleOf(region) return call(region, "GetEffectiveScale") or 1 end
     function PU.SetWidth(region, width, minPixels) region:SetWidth(PU.GetNearestPixelSize(width, scaleOf(region), minPixels)) end
     function PU.SetHeight(region, height, minPixels) region:SetHeight(PU.GetNearestPixelSize(height, scaleOf(region), minPixels)) end
@@ -954,8 +967,7 @@ return function(env)
         region:SetPoint(point, relativeTo, relativePoint, PU.GetNearestPixelSize(offsetX, scaleOf(region), minOffsetXPixels),
             PU.GetNearestPixelSize(offsetY, scaleOf(region), minOffsetYPixels))
     end
-    -- Not in the checkout: passes the value to SetValue unchanged (unmeasured, chosen).
-    function PU.SetStatusBarValue(statusBar, value) statusBar:SetValue(value) end
+    -- Measured (gap W24, Era 1.15.9.71313 and Forever 1.60.1.71309): PixelUtil has no SetStatusBarValue, so none is made here.
     defs.PixelUtil = PU
 
     ---------------------------------------------------------------- SecondsFormatter
@@ -1301,7 +1313,7 @@ return function(env)
         end
         -- Blizzard_SharedXML/Shared/Scroll/ScrollUtil.lua: the helpers an addon calls on a ScrollBox. Nothing is laid out or dragged.
         -- A behavior object (drag, selection) keeps what its Set* methods are given and answers it from Get*/Is*; any other method of
-        -- it does nothing and answers nothing (unmeasured, chosen: the source's behaviors are large and need a drawn ScrollBox).
+        -- it does nothing and answers nothing (unmeasured, chosen, gap W6: the source's behaviors are large and need a drawn ScrollBox).
         local function behavior()
             local b, kept = {}, {}
             return setmetatable(b, { __index = function(_, k)
@@ -1470,9 +1482,9 @@ return function(env)
                 return self.pinPools[template] and self.pinPools[template]:GetNumActive() or 0
             end
             -- Blizzard_MapCanvas MapCanvasMixin:GetCanvasScale answers the scroll container's canvas scale, a number; the map is not zoomed (1,
-            -- unmeasured, chosen). Leatrix_Maps divides by it.
+            -- unmeasured, chosen (gap W22)). Leatrix_Maps divides by it.
             function M:GetCanvasScale() return 1 end
-            function M:SetPinPosition() end -- (unmeasured, chosen: the canvas does not place pins offline)
+            function M:SetPinPosition() end -- (unmeasured, chosen, gap W22: the canvas does not place pins offline)
             function M:EnumerateAllPins()
                 local list = {}
                 for _, pool in pairs(self.pinPools) do for pin in pool:EnumerateActive() do list[#list + 1] = pin end end
@@ -1481,9 +1493,10 @@ return function(env)
             end
             M.dataProviders, M.dataProviderEventsCount, M.pinTemplateTypes = {}, {}, {}
             -- Blizzard_WorldMap/Blizzard_WorldMap.lua:106 (OnLoad, forever 1.60.1): the quest log's width. Level 9 only (frames9).
-            M.questLogWidth = 333
+            if not era then M.questLogWidth = 333 end -- measured (gap W22): Era 1.15.9.71313 has no questLogWidth, Forever 1.60.1.71309 reads 333
             -- Blizzard_WorldMap.lua:450 (OnLoad): the overlay frames an addon adds to; a map has none at first.
-            M.overlayFrames = {}
+            -- Measured (gap W22): Era has no overlayFrames (nil); Forever has a table (11 entries, added by Blizzard's own map code: none here).
+            if not era then M.overlayFrames = {} end
             return M
         end
         env.frames9 = { WorldMapFrame = newMap() }
@@ -1493,7 +1506,7 @@ return function(env)
         -- GetPoints, RemovePoint, SetPoints, SetToDefaults, GetType, SetType, HasSecretValues; EvaluateUnpacked on a color curve).
         -- The wiki gives no formulas: Evaluate interpolates linearly between the points sorted by x, holds the end values outside
         -- them, holds the earlier point's value for the Step type, and answers 0 (a color: transparent black) with no point
-        -- (unmeasured, chosen).
+        -- (unmeasured, chosen, gap M7).
         local function curveType(name, fallback)
             local e = _G.Enum and _G.Enum.LuaCurveType
             return e and e[name] or fallback
@@ -1580,7 +1593,7 @@ return function(env)
         -- ScrollBoxGridView.lua (ScrollBoxListGridViewMixin:Init(stride, top, bottom, left, right, horizontalSpacing, verticalSpacing),
         -- SetStride, GetStride, SetStrideExtent (a number above 0 or nil, else an error), GetStrideExtent, SetGridLayoutDirection) and
         -- ScrollBoxBiaxalView (GetHorizontalSpacing, GetVerticalSpacing). The width-based stride needs a drawn scroll target, so
-        -- GetStride answers the stride set (unmeasured, chosen). Nothing is laid out.
+        -- GetStride answers the stride set (unmeasured, chosen, gap W6). Nothing is laid out.
         local Grid = fromMixins(View)
         function Grid:SetStride(stride) self.stride = stride end
         function Grid:GetStride() return self.stride end
@@ -1629,6 +1642,9 @@ return function(env)
         -- IconBorder, IconOverlay and IconOverlay2. The census frame type has none of them, so BaganatorRetailBagSlotButtonMixin's
         -- self.icon:SetAlpha(1) read nil. H.stubFrame applies this template to every frame made with the type "ItemButton".
         env.templates9 = env.templates9 or {}
+        -- Measured (gap W11, Era 1.15.9.71313 and Forever 1.60.1.71309): the Mask is on Forever only, and the regions end with
+        -- NormalTexture, PushedTexture and HighlightTexture; a plain Button has no regions and no children, a plain EditBox has its
+        -- font string and then its caret texture (the order the fake already kept).
         env.templates9.ItemButton = { name = "ItemButton", type = "Button", children = {
             { type = "MaskTexture", parentKey = "Mask" },
             { type = "Texture", name = "$parentIconTexture", parentKey = "icon" },
@@ -1639,7 +1655,11 @@ return function(env)
             { type = "Texture", parentKey = "IconBorder", hidden = true },
             { type = "Texture", parentKey = "IconOverlay", hidden = true },
             { type = "Texture", parentKey = "IconOverlay2", hidden = true },
+            { type = "Texture", parentKey = "NormalTexture" },
+            { type = "Texture", parentKey = "PushedTexture" },
+            { type = "Texture", parentKey = "HighlightTexture" },
         } }
+        if era then table.remove(env.templates9.ItemButton.children, 1) end
 
         ------------------------------------------------------------ ChatFrame hash tables
         -- Blizzard_ChatFrameBase/Shared/SlashCommandsRegistry.lua makes hash_SlashCmdList, hash_EmoteTokenList and hash_ChatTypeInfoList
@@ -1681,11 +1701,17 @@ return function(env)
         -- Blizzard_SharedXML/NineSlice.lua (forever 1.60.1; classic_era 1.15.9 alike): NineSlicePanelMixin:OnLoad applies the layout
         -- named by self.layoutType (or the parent's) with NineSliceUtil.ApplyLayout, which makes one texture per piece, in the order
         -- TopLeftCorner, TopRightCorner, BottomLeftCorner, BottomRightCorner, TopEdge, BottomEdge, LeftEdge, RightEdge, Center, and keeps
-        -- each as container[pieceName]. The layouts table is Lua the fake does not run, so every layout is nine pieces here
-        -- (unmeasured, chosen: a three-slice layout has fewer). A panel with no layout type makes none. Baganator's classic skin
+        -- each as container[pieceName]. The layouts table is Lua the fake does not run, so the layouts CTProbe measured (gap W10, Era
+        -- 1.15.9.71313 and Forever 1.60.1.71309: 8 pieces, no Center, for the names below, 9 for the others, never a child frame) are
+        -- listed by name and any other name is nine pieces (chosen, gap W10). A panel with no layout type makes none. Baganator's classic skin
         -- tests frame.NineSlice:GetRegions() == nil to tell a classic frame from a retail one.
         local PIECES = { "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner", "TopEdge", "BottomEdge",
             "LeftEdge", "RightEdge", "Center" }
+        local NO_CENTER = era and { ButtonFrameTemplateNoPortrait = true, Dialog = true, InsetFrameTemplate = true, SelectionFrameTemplate = true }
+            or { AdventuresMissionComplete = true, BFAMissionAlliance = true, BFAMissionHorde = true, BankTabSettingsMenuLayout = true,
+                ButtonFrameTemplateNoPortraitMinimizable = true, CovenantMissionFrame = true, Dialog = true, DragonflightMissionFrame = true,
+                GenericMetal = true, InsetFrameTemplate = true, Runeforge = true, SelectionFrameTemplate = true, SimplePanelTemplate = true,
+                WoodenNeutralFrameTemplate = true }
         defs["NineSlicePanelMixin.OnLoad"] = function(self)
             local layoutType = self.layoutType
             if layoutType == nil and type(self.GetParent) == "function" then
@@ -1694,7 +1720,9 @@ return function(env)
             end
             if layoutType == nil then return end
             for _, name in ipairs(PIECES) do
-                if rawget(self, name) == nil then rawset(self, name, self:CreateTexture(nil, "BORDER")) end
+                if rawget(self, name) == nil and not (name == "Center" and NO_CENTER[layoutType]) then
+                    rawset(self, name, self:CreateTexture(nil, "BORDER"))
+                end
             end
         end
 
@@ -1833,7 +1861,7 @@ return function(env)
         for key, make in pairs(inserters) do defs["MenuUtil." .. key] = make end
         defs["MenuUtil.SetElementText"] = function(description, text) description.text = text end
         defs["MenuUtil.GetElementText"] = function(description) return description.text end
-        -- Returns a handle holding the description, where the game returns the open menu frame (unmeasured, chosen).
+        -- Returns a handle holding the description, where the game returns the open menu frame (unmeasured, chosen, gap W15).
         defs["MenuUtil.CreateContextMenu"] = function(ownerRegion, generator, ...)
             local description = newDesc("root")
             populate(generator, ownerRegion, description, ...)
@@ -2057,7 +2085,7 @@ return function(env)
         defs.FauxScrollFrame_SetOffset = function(frame, offset) frame.offset = offset end
 
         -- MouseIsOver (era): region:IsMouseOver(top, bottom, left, right). The mouse is never over a region offline, so an unmodeled
-        -- IsMouseOver answers false (unmeasured, chosen).
+        -- IsMouseOver answers false (unmeasured, chosen, gap W17).
         defs.MouseIsOver = function(region, topOffset, bottomOffset, leftOffset, rightOffset)
             return call(region, "IsMouseOver", topOffset, bottomOffset, leftOffset, rightOffset) == true
         end
@@ -2082,7 +2110,7 @@ return function(env)
 
         -- UIDropDownMenu_*: Blizzard_SharedXML/Mainline/UIDropDownMenu.lua (Initialize, CreateInfo, AddButton, SetText, GetText, SetWidth,
         -- SetSelectedValue, GetSelectedValue, EnableDropDown, DisableDropDown) in a no-draw form. The buttons AddButton adds are recorded in
-        -- the list frame.dropDownButtons[level] of the menu being initialized (unmeasured, chosen: the game fills DropDownList<level>).
+        -- the list frame.dropDownButtons[level] of the menu being initialized (unmeasured, chosen, gap W15: the game fills DropDownList<level>).
         local DD_PADDING = 25 -- UIDROPDOWNMENU_DEFAULT_WIDTH_PADDING
         local function ddChild(frame, key)
             local name = call(frame, "GetName")
@@ -2118,6 +2146,14 @@ return function(env)
             for k, v in pairs(info or {}) do copy[k] = v end
             copy.ctIndex = #list + 1
             list[#list + 1] = copy
+            -- Measured (gap W15, Era 1.15.9.71313 and Forever 1.60.1.71309): the game fills DropDownList<level>: numButtons and the text
+            -- of DropDownList<level>Button<n>, enabled unless the info disables it.
+            local listFrame, button = _G["DropDownList" .. level], _G["DropDownList" .. level .. "Button" .. #list] -- a census frame is made on demand
+            if type(listFrame) == "table" then listFrame.numButtons = #list end
+            if type(button) == "table" then
+                call(button, "SetText", info and info.text)
+                call(button, info and info.disabled and "Disable" or "Enable")
+            end
         end
         defs.UIDropDownMenu_SetText = function(frame, text)
             local child = ddChild(frame, "Text")
@@ -2202,7 +2238,7 @@ return function(env)
                 until token == nil
                 return
             end
-            local index = 1 -- a client with no slot API: walk the aura indexes (unmeasured, chosen)
+            local index = 1 -- a client with no slot API: walk the aura indexes (unmeasured, chosen, gap U10)
             while true do
                 local a = auraAt(unit, index, filter)
                 if not a then return end
@@ -2337,7 +2373,7 @@ return function(env)
 
         -- === Small objects (feat/l9-docobj): the duration, formatter, config and calculator objects documented in
         -- Blizzard_APIDocumentationGenerated (LuaDurationObjectAPI, NumericRuleFormatterAPI, DurationTextBindingObjectAPI, AbbreviateConfigAPI,
-        -- UnitHealPredictionCalculatorAPI). Unmeasured and chosen: the real ones are userdata the client keeps; these are tables with the
+        -- UnitHealPredictionCalculatorAPI). Unmeasured and chosen (gap U5): the real ones are userdata the client keeps; these are tables with the
         -- documented methods and an idle answer (a zero duration, no heals). A method the documentation lacks stays missing.
         local function getTime() local g = rawget(_G, "GetTime"); return type(g) == "function" and g() or 0 end
         local DUR, durState = {}, setmetatable({}, { __mode = "k" })
@@ -2672,6 +2708,15 @@ return function(env)
                 _G.UIDROPDOWNMENU_INIT_MENU = dropDownFrame
                 dropDownFrame.initialize(dropDownFrame, level, menuList)
             end
+            -- Measured (gap W15): the list shows on FULLSCREEN_DIALOG with one anchor, 16 high for each button and 15 above and below.
+            local listFrame = _G["DropDownList" .. level]
+            if type(listFrame) == "table" then
+                call(listFrame, "SetFrameStrata", "FULLSCREEN_DIALOG")
+                call(listFrame, "ClearAllPoints")
+                call(listFrame, "SetPoint", "TOPLEFT", _G.UIParent, "BOTTOMLEFT", 0, 0)
+                call(listFrame, "SetHeight", (listFrame.numButtons or 0) * 16 + 30)
+                call(listFrame, "Show")
+            end
         end
         -- CloseMenus (Blizzard_UIParentPanelManager): closes the drop-down menus and the special windows.
         defs.CloseMenus = function() defs.CloseDropDownMenus(); defs.CloseSpecialWindows() end
@@ -2706,7 +2751,26 @@ return function(env)
             "ActionButtonDown", "ScrollingEdit_OnCursorChanged", "SecureHandlerSetFrameRef", "RegisterUnitWatch", "UnregisterUnitWatch",
             "BNSendGameData", "SetUIPanelAttribute", "SharedTooltip_SetBackdropStyle", "TimerTracker_StartTimerOfType", "UIParentLoadAddOn",
         }) do defs[name] = noop end
-        defs.ChatEdit_GetActiveWindow = function() return nil end -- no chat edit box is open
+        -- Measured (gap W18, Era 1.15.9.71313 and Forever 1.60.1.71309): with the chat box open (Enter), ChatEdit_GetActiveWindow answers
+        -- the box, an EditBox that is shown and has focus, with chatType SAY, and ChatEdit_InsertLink answers true and inserts the link at
+        -- the cursor. Nothing opens it until the addon calls ChatFrame_OpenChat; the idle character has none open.
+        local openChat
+        defs.ChatFrame_OpenChat = function(text)
+            local box = _G.ChatFrame1EditBox
+            if type(box) ~= "table" then return end
+            call(box, "Show")
+            call(box, "SetAttribute", "chatType", "SAY")
+            call(box, "SetText", type(text) == "string" and text or "")
+            call(box, "SetFocus")
+            openChat = box
+        end
+        defs.ChatEdit_DeactivateChat = function(box)
+            if box == openChat then call(box, "ClearFocus"); call(box, "Hide"); openChat = nil end
+        end
+        defs.ChatEdit_GetActiveWindow = function()
+            if openChat and call(openChat, "IsShown") then return openChat end
+            return nil
+        end
         defs.GetLFGMode = function() return nil end -- not queued
 
         -- The names this block sets: a census answer for one of them (nothing, as the stub gave) does not replace it (H.level8).

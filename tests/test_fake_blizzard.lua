@@ -315,8 +315,16 @@ end)
 test("number, time and name formatting", function()
     T.eq(defs.BreakUpLargeNumbers(1234567), "1,234,567")
     T.eq(defs.BreakUpLargeNumbers(1234567.89), "1,234,567")
-    T.eq(defs.BreakUpLargeNumbers(1234567890), "1234,567,890")
+    T.eq(defs.BreakUpLargeNumbers(1234567890), "1,234,567,890")
     T.eq(defs.BreakUpLargeNumbers(999), "999"); T.eq(defs.BreakUpLargeNumbers(123.456789), "123.45"); T.eq(defs.BreakUpLargeNumbers(1000), "1,000")
+    -- gap M8, measured (Era 1.15.9.71313, Forever 1.60.1.71309): Forever puts the separator between every triple and keeps the sign; Era puts none and drops the sign
+    T.eq(defs.BreakUpLargeNumbers(1e12), "1,000,000,000,000"); T.eq(defs.BreakUpLargeNumbers(-1234567), "-1,234,567"); T.eq(defs.BreakUpLargeNumbers(-5), "-5")
+    T.eq(defs.BreakUpLargeNumbers(1234.5), "1,234"); T.eq(defs.BreakUpLargeNumbers(0.5), "0.5")
+    -- gap M8, measured: "all" and "mail" give the name as written; "short" drops the realm; "none" keeps another realm
+    T.eq(defs.Ambiguate("Foo-Realm", "all"), "Foo-Realm"); T.eq(defs.Ambiguate("Foo", "mail"), "Foo"); T.eq(defs.Ambiguate("Foo-Bar", "mail"), "Foo-Bar")
+    T.eq(defs.Ambiguate("Foo-Bar", "short"), "Foo"); T.eq(defs.Ambiguate("Foo-Bar", "none"), "Foo-Bar"); T.eq(defs.Ambiguate("Foo", "all"), "Foo")
+    T.eq(eraDefs.BreakUpLargeNumbers(1234567), "1234567"); T.eq(eraDefs.BreakUpLargeNumbers(1e12), "1000000000000"); T.eq(eraDefs.BreakUpLargeNumbers(-1234567), "1234567")
+    T.eq(eraDefs.BreakUpLargeNumbers(-5), "5"); T.eq(eraDefs.BreakUpLargeNumbers(1234.5), "1234.5"); T.eq(eraDefs.BreakUpLargeNumbers(0.5), "0.5")
     T.eq(defs.FormatLargeNumber(1234567890), "1,234,567,890"); T.eq(defs.FormatLargeNumber(12), "12")
     T.eq(defs.SecondsToTime(3725), "1 Hr 2 Min")
     T.eq(defs.SecondsToTime(3725, true, true), "1 Hour 2 Minutes")
@@ -333,7 +341,7 @@ test("number, time and name formatting", function()
     T.eq(defs.Ambiguate("Bob-Other", "none"), "Bob-Other")
     T.eq(defs.Ambiguate("Bob-Other", "short"), "Bob")
     T.eq(defs.Ambiguate("Bob-Other", "all"), "Bob-Other"); T.eq(defs.Ambiguate("Bob-Mine", "guild"), "Bob")
-    T.eq(defs.Ambiguate("Bob-Mine", "mail"), "Bob-Mine"); T.eq(defs.Ambiguate("Bob", "mail"), "Bob-Mine")
+    T.eq(defs.Ambiguate("Bob-Mine", "mail"), "Bob-Mine"); T.eq(defs.Ambiguate("Bob", "mail"), "Bob") -- gap M8: measured, no realm is added
     T.eq(defs.Ambiguate("Bob", "none"), "Bob")
 end)
 
@@ -356,12 +364,12 @@ test("PixelUtil snaps sizes to whole screen pixels and passes them to the region
     T.eq(PU.GetNearestPixelSize(-0.1, 1, 2), -1, "a negative size keeps its sign against the minimum")
     local got = {}
     local region = { GetEffectiveScale = function() return 1 end }
-    for _, m in ipairs({ "SetWidth", "SetHeight", "SetPoint", "SetValue" }) do region[m] = function(_, ...) got[#got + 1] = { m, ... } end end
+    for _, m in ipairs({ "SetWidth", "SetHeight", "SetPoint" }) do region[m] = function(_, ...) got[#got + 1] = { m, ... } end end
     PU.SetWidth(region, 10); PU.SetHeight(region, 5.1)
     PU.SetSize(region, 2, 3)
     PU.SetPoint(region, "TOP", nil, "BOTTOM", 4, 1.1)
-    PU.SetStatusBarValue(region, 7)
-    T.same(got, { { "SetWidth", 10 }, { "SetHeight", 5 }, { "SetWidth", 2 }, { "SetHeight", 3 }, { "SetPoint", "TOP", nil, "BOTTOM", 4, 1 }, { "SetValue", 7 } })
+    T.eq(PU.SetStatusBarValue, nil, "measured (gap W24): neither client has PixelUtil.SetStatusBarValue")
+    T.same(got, { { "SetWidth", 10 }, { "SetHeight", 5 }, { "SetWidth", 2 }, { "SetHeight", 3 }, { "SetPoint", "TOP", nil, "BOTTOM", 4, 1 } })
     H.stub(_G, "GetPhysicalScreenSize", nil)
     T.eq(PU.GetPixelToUIUnitFactor(), 1, "without the function the screen is 1024x768")
 end)

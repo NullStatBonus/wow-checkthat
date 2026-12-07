@@ -259,6 +259,29 @@ test("securecall calls a function or a global's name and returns its results; an
     T.same(st.errors, { "boom", "quiet", "skip" })
 end)
 
+test("seterrorhandler raises for a value that is not a function and keeps the handler (gap H10)", function()
+    onClient()
+    local before = geterrorhandler()
+    T.eq(type(before), "function", "a handler exists before any addon sets one")
+    T.raises(function() seterrorhandler(nil) end, "Usage: seterrorhandler(errfunc)")
+    T.raises(function() seterrorhandler("x") end, "Usage: seterrorhandler(errfunc)")
+    T.eq(geterrorhandler(), before, "the handler is unchanged")
+    local mine = function() end
+    seterrorhandler(mine); T.eq(geterrorhandler(), mine)
+end)
+
+test("a SAY, YELL or CHANNEL line colours the name by the sender's class when it is known (gap C7)", function()
+    onClient()
+    H.stub(_G, "GetPlayerInfoByGUID", function(g) if g == "Player-1-A" then return "Hunter", "HUNTER" end end)
+    H.stub(_G, "RAID_CLASS_COLORS", { HUNTER = { colorStr = "ffabd473" } })
+    for _, k in ipairs({ "SAY", "CHANNEL", "GUILD" }) do H.stub(_G, "CHAT_" .. k .. "_GET", "%s: ") end
+    local function args(guid) return "", "", "", "", 0, 0, "", "", 7, guid end
+    T.eq(H.chatLine("CHAT_MSG_SAY", "hi", "Bob", args("Player-1-A")), "|Hplayer:Bob:7:SAY:|h[|cffabd473Bob|r]|h: hi")
+    T.ok(H.chatLine("CHAT_MSG_CHANNEL", "hi", "Bob", "", "2. Trade", "", "", 0, 2, "", "", 7, "Player-1-A"):find("[|cffabd473Bob|r]", 1, true), "channel")
+    T.ok(H.chatLine("CHAT_MSG_SAY", "hi", "Bob", args("Player-1-B")):find("[Bob]", 1, true), "an unknown class stays plain")
+    T.ok(H.chatLine("CHAT_MSG_GUILD", "hi", "Bob", args("Player-1-A")):find("[Bob]", 1, true), "other kinds are unmeasured and stay plain")
+end)
+
 -- perf/surface-cache: a widget state names other frames (its parent, its anchors) and LuaJIT's weak keys are no ephemerons, so the states
 -- kept every fake client a test made alive to the end of the process. restore() drops the states made since the snapshot.
 test("a fake client's frames and state are collected after restore", function()
@@ -278,6 +301,23 @@ test("a fake client's frames and state are collected after restore", function()
     local left = 0
     for _ in pairs(alive) do left = left + 1 end
     T.eq(left, 0, "nothing of the client stays")
+end)
+
+test("level 9 finds a TOC file whatever its case on a disk that keeps case (gap H7: real.LUA runs Real.lua)", function()
+    local disk = { ["A/Sub/Real.lua"] = true }
+    local dirs = { ["."] = { "A" }, ["A"] = { "Sub", "Other.lua" }, ["A/Sub"] = { "Real.lua" } }
+    local function exists(p) return disk[p] or dirs[p] end
+    H.stub(io, "open", function(p) if exists(p) then return { close = function() end } end end)
+    H.stub(io, "popen", function(cmd)
+        local d = cmd:match("^ls %-a '(.-)'")
+        local list = dirs[d] or {}
+        local i = 0
+        return { lines = function() return function() i = i + 1; return list[i] end end, close = function() end }
+    end)
+    T.eq(H.caselessPath("A/Sub/real.LUA"), "A/Sub/Real.lua")
+    T.eq(H.caselessPath("a/sub/REAL.lua"), "A/Sub/Real.lua")
+    T.eq(H.caselessPath("A/Sub/Missing.lua"), "A/Sub/Missing.lua")
+    T.eq(H.caselessPath("A/Sub/Real.lua"), "A/Sub/Real.lua")
 end)
 
 finish()

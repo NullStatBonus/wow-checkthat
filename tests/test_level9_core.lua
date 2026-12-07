@@ -14,8 +14,8 @@ test("level 9: a documented count answers 0, level 8 answers nothing", function(
     T.eq(ok(8, f), "returned []")
 end)
 
-test("level 9: an idle character has a 16-slot backpack and no skill lines (#396)", function()
-    T.eq(ok(9, function() return C_Container.GetContainerNumSlots(0), GetNumSkillLines and GetNumSkillLines() end), "returned [16, 0]")
+test("level 9: an idle character has a 20-slot backpack (measured, gap I1) and no skill lines (#396)", function()
+    T.eq(ok(9, function() return C_Container.GetContainerNumSlots(0), GetNumSkillLines and GetNumSkillLines() end), "returned [20, 0]")
 end)
 
 test("level 9: a typed default is in the answered-nothing report, marked defaulted", function()
@@ -52,7 +52,7 @@ test("IsVisible with a function as parent ends the walk and does not raise", fun
     T.eq(ok(8, f), "returned [true]")
 end)
 
--- #388: the game runs a timer made in a frame no earlier than the next frame (wiki: API C_Timer.After; unmeasured, CTProbe not yet run)
+-- #388: the game runs a timer made in a frame no earlier than the next frame (measured: CTProbe v14 measure.timers, Era 1.15.9 and Forever 1.60.1; gap W3)
 test("level 9: H.clock keeps a timer made in a callback for the next frame", function()
     for _, l9 in ipairs({ true, false }) do
         local st = { level9 = l9, frames = {} }
@@ -93,7 +93,41 @@ test("string.format and format take positional arguments in the game's order", f
             string.format("%d-%s", 1, "p"), select("#", pcall(string.format, "%3$s", 1, 2))
     end
     T.eq(ok(9, f), "returned [x of 3, r r, b%a, 1-p, 2]")
-    T.raises(function() H.gameFormat("%3$s", 1, 2) end, "bad argument #4 to 'format' (no value)")
+    T.raises(function() H.gameFormat("%3$s", 1, 2) end, "bad argument #4 to '?' (string expected, got no value)")
+end)
+-- gap H6, measured (CTProbe: Era 1.15.9.71313, Forever 1.60.1.71309): an unknown event raises the text with the function name twice (once for RegisterUnitEvent),
+-- UnregisterEvent raises for it too, a lower-case name registers, no name raises the usage text.
+test("RegisterEvent, RegisterUnitEvent and UnregisterEvent raise the game's text for an unknown event", function()
+    local f = function()
+        local fr = CreateFrame("Frame")
+        local function e(fn, ...) local ok, err = pcall(fn, fr, ...); return ok and "ok" or err end
+        fr:RegisterEvent("player_login")
+        return e(fr.RegisterEvent, "NOT_AN_EVENT"), e(fr.RegisterUnitEvent, "NOT_AN_EVENT", "player"), e(fr.UnregisterEvent, "NOT_AN_EVENT"),
+            e(fr.RegisterEvent, nil), e(fr.RegisterEvent, 5), fr:IsEventRegistered("PLAYER_LOGIN"), fr:IsEventRegistered("player_login"), fr:IsEventRegistered("NOT_AN_EVENT")
+    end
+    T.eq(ok(9, f), "returned [Frame:RegisterEvent(): Frame:RegisterEvent(): Attempt to register unknown event \"NOT_AN_EVENT\", "
+        .. "Frame:RegisterUnitEvent(): Attempt to register unknown event \"NOT_AN_EVENT\", "
+        .. "Frame:UnregisterEvent(): Frame:UnregisterEvent(): Attempt to unregister unknown event \"NOT_AN_EVENT\", "
+        .. "bad argument #2 to '?' (Usage: local registered = self:RegisterEvent(eventName)), "
+        .. "Frame:RegisterEvent(): Frame:RegisterEvent(): Attempt to register unknown event \"5\", true, true, false]")
+end)
+-- gap M5: the game's bit library answers unsigned 32-bit numbers and has no bit.tohex (Era 1.15.9.71313 and Forever 1.60.1.71309).
+test("the bit library answers unsigned numbers and has no tohex, as the game's does", function()
+    local f = function() return bit.bnot(0), bit.lshift(1, 31), bit.bxor(-1, 1), bit.band(0xFFFFFFFF, 0x1F), bit.band(2 ^ 32 + 1, 3), tostring(bit.tohex) end
+    T.eq(ok(9, f), "returned [4294967295, 2147483648, 4294967294, 31, 1, nil]")
+end)
+-- gap M6: string.format as CTProbe measured it (Era 1.15.9.71313, Forever 1.60.1.71309): %s is strict, a number spec reads 0 for a missing or
+-- non-numeric argument, a numbered spec counts as a spec, "%0$s" is text, an unknown or unfinished spec raises.
+test("string.format reads strings strictly and numbers leniently, as the game does", function()
+    local function f()
+        local function e(...) local ok, err = pcall(string.format, ...); return ok and "ok" or err end
+        return string.format("%1$s %s", "a", "b"), string.format("%0$s", "a"), string.format("%d|%d", "x"), string.format("%5.1f", "2.55"),
+            e("%s", nil), e("%s", true), e("%s", {}), e("%s %s", "a"), e("%2$s", "a"), e("%y", 1), e("%"), e("%*d", 5, 1), e("%d", 2 ^ 31), string.format("%s", 12)
+    end
+    T.eq(ok(9, f), "returned [a b, %0$s, 0|0,   2.5, bad argument #2 to '?' (string expected, got nil), bad argument #2 to '?' (string expected, got boolean), "
+        .. "bad argument #2 to '?' (string expected, got table), bad argument #3 to '?' (string expected, got no value), "
+        .. "bad argument #3 to '?' (string expected, got no value), invalid option in `format', invalid option in `format', invalid option in `format', "
+        .. "integer overflow attempting to store 2147483648, 12]")
 end)
 test("level 8: string.format keeps the host's own rule, so a positional format raises as on main (review-core)", function()
     local function f()
@@ -110,6 +144,19 @@ test("debugstack gives the game's Interface/AddOns/<Folder>/<file> path for the 
     local d = ok(9, f, FX .. "L9Stack/L9Stack_Vanilla.toc")
     T.ok(d:find("[Interface/AddOns/L9Stack/Stack.lua]:1:", 1, true), d)
     T.ok(d:find("b a", 1, true), d)
+end)
+
+-- gap M9: the text CTProbe v14 measured (Era 1.15.9 and Forever 1.60.1): the main chunk reads "in main chunk", a function with no name
+-- reads <file:line>, and a read of one line then none (debugstack(1, 1, 0)) ends in "..." with no newline after it.
+test("debugstack reads in main chunk for the chunk and ends a cut text without a newline", function()
+    local chunk = loadstring("local f = ...; local s = f(1, 5, 5); return s", "@/x/AddOns/L9Stack/chunk.lua")
+    H.addonRoots["/x/AddOns/L9Stack"] = "L9Stack"
+    T.finally(function() H.addonRoots["/x/AddOns/L9Stack"] = nil end)
+    local text = chunk(H.debugstack)
+    T.ok(text:find("[Interface/AddOns/L9Stack/chunk.lua]:1: in main chunk\n", 1, true), text)
+    local one = (function() return H.debugstack(1, 1, 0) end)()
+    T.ok(one:sub(-4) == "\n..." or one:sub(-3) == "...", one)
+    T.ok(not one:find("%.%.%.\n"), one)
 end)
 test("level 8: debugstack keeps the traceback text of main, with no [Interface/AddOns/...] line (review-core)", function()
     local f = function() return debugstack(1, 6, 0) end
@@ -131,6 +178,20 @@ test("level 9: a virtual Font in addon XML is a named font object that inherits,
     local f = function() return type(L9BaseFont), type(L9ChildFont), L9BaseFont ~= nil and L9BaseFont.GetFont ~= nil end
     T.eq(ok(9, f, FX .. "L9Font/L9Font_Vanilla.toc"), "returned [table, table, true]")
     T.eq(ok(8, f, FX .. "L9Font/L9Font_Vanilla.toc"), "returned [nil, nil, false]")
+end)
+
+-- gap W5: measured (CTProbe v14 measure.chatFrame, Era 1.15.9 and Forever 1.60.1): ChatFrame1 is a plain Frame with AddMessage, SetFont and SetFontObject.
+test("level 9: ChatFrame1 is a Frame with AddMessage, SetFont and SetFontObject on both clients", function()
+    local f = function() return ChatFrame1:GetObjectType(), type(ChatFrame1.AddMessage), type(ChatFrame1.SetFont), type(ChatFrame1.SetFontObject) end
+    T.eq(ok(9, f, ERA), "returned [Frame, function, function, function]")
+    T.eq(ok(9, f, FOREVER), "returned [Frame, function, function, function]")
+end)
+
+-- gap W2: a virtual <Font> global reads as measured (CTProbe v14 measure.virtualFont, Era 1.15.9 and Forever 1.60.1): a table whose
+-- GetFont() is Fonts\\FRIZQT__.TTF, 12, "" and whose GetObjectType() is "Font".
+test("level 9: a virtual Font global reports the measured type, font and object type", function()
+    local f = function() local p, h, fl = L9BaseFont:GetFont(); return type(L9BaseFont), p, h, fl, L9BaseFont:GetObjectType() end
+    T.eq(ok(9, f, FX .. "L9Font/L9Font_Vanilla.toc"), "returned [table, Fonts\\FRIZQT__.TTF, 12, , Font]")
 end)
 
 -- ===== #391: census child keys are frames, more templates, a warning for an unknown template (branch feat/l9-templates) =====
@@ -382,9 +443,9 @@ test("level 9: nothing is on cooldown", function()
     local function f()
         local info = C_Spell.GetSpellCooldown(133)
         return table.concat({ GetSpellCooldown(133) }, ","), info.startTime, info.duration, tostring(info.isEnabled), info.modRate,
-            table.concat({ GetActionCooldown(1) }, ","), select("#", GetSpellCooldown())
+            W.J(GetActionCooldown(1)), select("#", GetSpellCooldown())
     end
-    T.eq(ok(9, f, ERA), "returned [0,0,1,1, 0, 0, true, 1, 0,0,1,1, 0]")
+    T.eq(ok(9, f, ERA), "returned [0,0,1,1, 0, 0, true, 1, 0|0|false|1, 0]") -- gap S1: an empty action slot is not enabled (measured)
     T.eq(ok(8, function() return select("#", GetSpellCooldown(133)) end, ERA), "returned [0]")
 end)
 
