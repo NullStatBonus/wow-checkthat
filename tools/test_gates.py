@@ -1425,6 +1425,16 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.run_hook("git push && git commit -m x", r.dir)[0], 2)  # the push sends HEAD
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_a_toc_only_change_without_a_version_change_warns(self):
+        r = Repo(self)
+        for toc in gates.TOCS:
+            r.write(toc, (TOC % "1.3.0").replace("11508", "11509"))
+        rc, out, _ = self.run_hook("git commit -m x", r.dir)
+        self.assertEqual(rc, 0)
+        self.assertIn("G2: files under CheckThat/ changed (CheckThat/CheckThat_Camelot.toc, CheckThat/CheckThat_Vanilla.toc)",
+                      json.loads(out)["systemMessage"])
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_warning_passes_and_is_shown(self):
         r = Repo(self)
         r.write("CHANGELOG.md", CHANGELOG.replace("It works.", "It works well."))

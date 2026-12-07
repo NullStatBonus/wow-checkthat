@@ -359,13 +359,23 @@ test_g2_a_lowered_version_without_a_release_tag_is_denied if {
 	contains(m, "(there is no release tag)")
 }
 
-test_g2_warning_lists_the_files_beyond_the_tocs if {
+test_g2_warning_lists_every_addon_file_when_the_version_did_not_change if {
 	inp := object.union(code_only, {"changed": ["CheckThat/CheckThat_Vanilla.toc", "CheckThat/Model/Run.lua", "tests/test_run.lua"]})
 	msgs := warn with input as inp
 	some m in msgs
-	contains(m, "(CheckThat/Model/Run.lua)")
-	toc_only := warn with input as object.union(clean, {"changed": ["CheckThat/CheckThat_Vanilla.toc"]})
-	count(toc_only) == 0
+	contains(m, "(CheckThat/CheckThat_Vanilla.toc, CheckThat/Model/Run.lua)")
+	# a TOC-only change, such as a new Interface line in both TOC files, warns too
+	toc_only := warn with input as object.union(clean, {"changed": ["CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc"]})
+	count(toc_only) == 1
+	has(toc_only, "G2: files under CheckThat/ changed (CheckThat/CheckThat_Camelot.toc, CheckThat/CheckThat_Vanilla.toc)")
+}
+
+test_g2_a_revert_warns_only_about_addon_files_beyond_the_tocs if {
+	revert := lowered("1.4.0", "1.3.0", object.union(clean, {"changed": ["CheckThat/CheckThat_Camelot.toc", "CheckThat/CheckThat_Vanilla.toc"]}))
+	count(warn) == 0 with input as revert
+	with_code := lowered("1.4.0", "1.3.0", object.union(clean, {"changed": ["CheckThat/CheckThat_Vanilla.toc", "CheckThat/Model/Run.lua"]}))
+	msgs := warn with input as with_code
+	has(msgs, "G2: files under CheckThat/ changed (CheckThat/Model/Run.lua)")
 }
 
 test_g2_bump_only_release_still_needs_the_changelog_and_the_contract if {

@@ -138,10 +138,18 @@ deny contains msg if {
 
 # G2: the version changes with addon code, and only with it. A bump may wait: code lands first (a warning), and a later
 # commit raises the version with no other addon change while addon_since_tag holds the code since the last release tag.
-warn contains msg if {
-	count(addon_beyond_toc) > 0
+# The files to warn about: every file under CheckThat/ (a TOC file too, as for a new Interface line) when the version did not
+# change, and the files beyond the TOC files when it changed without rising (a revert of an unreleased bump).
+unbumped := addon_changed if not input.version.changed
+
+unbumped := addon_beyond_toc if {
+	input.version.changed
 	not input.version.raised
-	msg := sprintf("G2: files under CheckThat/ changed (%s) but the version in CheckThat/CheckThat_Vanilla.toc and CheckThat/CheckThat_Camelot.toc did not rise from %s. Raise it in this change or in the release commit.", [concat(", ", addon_beyond_toc), input.version.base])
+}
+
+warn contains msg if {
+	count(unbumped) > 0
+	msg := sprintf("G2: files under CheckThat/ changed (%s) but the version in CheckThat/CheckThat_Vanilla.toc and CheckThat/CheckThat_Camelot.toc did not rise from %s. Raise it in this change or in the release commit.", [concat(", ", unbumped), input.version.base])
 }
 
 deny contains msg if {
