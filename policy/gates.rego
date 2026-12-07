@@ -56,6 +56,68 @@ deny contains msg if {
 	msg := sprintf("G0: the gate facts have no %s %s. Fix tools/gates.py facts.", [t, concat(".", path)])
 }
 
+# G0, the elements: a missing key or a wrong type inside an array makes a built-in error, which leaves a rule undefined, so it
+# passes. Each element the rules read is an object with the keys they read, or a string.
+items(path) := v if {
+	v := object.get(input, path, null)
+	is_array(v)
+} else := []
+
+string_lists := [["active_changes"], ["changed"], ["added_or_modified"], ["changelog", "new_headings"], ["changelog", "empty_sections"]]
+
+object_lists := [["schemas"], ["changelog", "entries"], ["changelog", "other"]]
+
+element_keys := [
+	[["schemas"], "file", "string"], [["schemas"], "kind", "string"], [["schemas"], "pointer", "string"],
+	[["changelog", "entries"], "text", "string"], [["changelog", "entries"], "sentences", "array"],
+	[["changelog", "other"], "text", "string"], [["changelog", "other"], "section", "string"],
+]
+
+deny contains msg if {
+	some path in string_lists
+	some i, x in items(path)
+	type_name(x) != "string"
+	msg := sprintf("G0: %s[%d] is not a string. Fix tools/gates.py facts.", [concat(".", path), i])
+}
+
+deny contains msg if {
+	some path in object_lists
+	some i, x in items(path)
+	not is_object(x)
+	msg := sprintf("G0: %s[%d] is not an object. Fix tools/gates.py facts.", [concat(".", path), i])
+}
+
+deny contains msg if {
+	some spec in element_keys
+	some i, x in items(spec[0])
+	is_object(x)
+	type_name(object.get(x, spec[1], null)) != spec[2]
+	msg := sprintf("G0: %s[%d] has no %s %s. Fix tools/gates.py facts.", [concat(".", spec[0]), i, spec[2], spec[1]])
+}
+
+sentence_list(e) := v if {
+	v := object.get(e, "sentences", null)
+	is_array(v)
+} else := []
+
+deny contains msg if {
+	some i, e in items(["changelog", "entries"])
+	is_object(e)
+	some j, s in sentence_list(e)
+	not is_object(s)
+	msg := sprintf("G0: changelog.entries[%d].sentences[%d] is not an object. Fix tools/gates.py facts.", [i, j])
+}
+
+deny contains msg if {
+	some i, e in items(["changelog", "entries"])
+	is_object(e)
+	some j, s in sentence_list(e)
+	is_object(s)
+	some key, t in {"words": "number", "start": "string"}
+	type_name(object.get(s, key, null)) != t
+	msg := sprintf("G0: changelog.entries[%d].sentences[%d] has no %s %s. Fix tools/gates.py facts.", [i, j, t, key])
+}
+
 # G1: no active OpenSpec change at commit
 deny contains msg if {
 	some name in input.active_changes

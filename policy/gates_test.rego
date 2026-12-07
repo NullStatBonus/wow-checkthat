@@ -51,6 +51,94 @@ test_g0_missing_facts_block if {
 	count(msgs) == count(fact_types)
 }
 
+# G0, the elements
+bad_elements(patch) := object.union(clean, patch)
+
+g0_msgs(patch) := msgs if {
+	msgs := {m | some m in deny with input as bad_elements(patch); startswith(m, "G0:")}
+}
+
+has_text(msgs, text) if {
+	some m in msgs
+	contains(m, text)
+}
+
+test_g0_schema_element_without_keys_blocks if {
+	msgs := g0_msgs({"schemas": [{}]})
+	has_text(msgs, "string file")
+	has_text(msgs, "string kind")
+	has_text(msgs, "string pointer")
+	count(msgs) == 3
+}
+
+test_g0_schema_element_that_is_not_an_object_blocks if {
+	msgs := g0_msgs({"schemas": ["x"]})
+	has_text(msgs, "schemas[0] is not an object")
+	count(msgs) == 1
+}
+
+test_g0_schema_element_with_a_wrong_type_blocks if {
+	msgs := g0_msgs({"schemas": [{"file": "f", "kind": 1, "pointer": "/p"}]})
+	has_text(msgs, "string kind")
+	count(msgs) == 1
+}
+
+test_g0_entry_without_text_blocks if {
+	msgs := g0_msgs({"changelog": object.union(clean.changelog, {"entries": [{"prefix": "New", "sentences": []}]})})
+	has_text(msgs, "entries[0] has no string text")
+	count(msgs) == 1
+}
+
+test_g0_entry_that_is_not_an_object_blocks if {
+	msgs := g0_msgs({"changelog": object.union(clean.changelog, {"entries": ["- New: x"]})})
+	has_text(msgs, "entries[0] is not an object")
+	count(msgs) == 1
+}
+
+test_g0_entry_without_sentences_blocks if {
+	msgs := g0_msgs({"changelog": object.union(clean.changelog, {"entries": [{"text": "- New: x", "prefix": "New"}]})})
+	has_text(msgs, "entries[0] has no array sentences")
+	count(msgs) == 1
+}
+
+test_g0_sentence_without_start_blocks if {
+	e := {"text": "- New: x", "prefix": "New", "sentences": [{"words": 3}]}
+	msgs := g0_msgs({"changelog": object.union(clean.changelog, {"entries": [e]})})
+	has_text(msgs, "sentences[0] has no string start")
+	count(msgs) == 1
+}
+
+test_g0_sentence_without_words_or_not_an_object_blocks if {
+	e := {"text": "- New: x", "prefix": "New", "sentences": [{"start": "x", "words": "3"}, "x"]}
+	msgs := g0_msgs({"changelog": object.union(clean.changelog, {"entries": [e]})})
+	has_text(msgs, "sentences[0] has no number words")
+	has_text(msgs, "sentences[1] is not an object")
+	count(msgs) == 2
+}
+
+test_g0_other_line_without_section_blocks if {
+	msgs := g0_msgs({"changelog": object.union(clean.changelog, {"other": [{"text": "x"}, 5]})})
+	has_text(msgs, "other[0] has no string section")
+	has_text(msgs, "other[1] is not an object")
+	count(msgs) == 2
+}
+
+test_g0_lists_of_strings_block_other_items if {
+	msgs := g0_msgs({"changed": ["tools/ct.py", 5], "added_or_modified": [null], "active_changes": [{}]})
+	has_text(msgs, "changed[1] is not a string")
+	has_text(msgs, "added_or_modified[0] is not a string")
+	has_text(msgs, "active_changes[0] is not a string")
+	count(msgs) == 3
+	h := g0_msgs({"changelog": object.union(clean.changelog, {"new_headings": [1], "empty_sections": [false]})})
+	has_text(h, "changelog.new_headings[0] is not a string")
+	has_text(h, "changelog.empty_sections[0] is not a string")
+}
+
+test_g0_wellformed_elements_pass if {
+	count(g0_msgs(release)) == 0
+	count(g0_msgs({"schemas": [{"file": "f", "kind": "removed", "pointer": ""}]})) == 0
+}
+
 test_g0_empty_version_blocks if {
 	msgs := deny with input as object.union(object.remove(clean, ["version"]), {"version": {}})
 	some m in msgs
