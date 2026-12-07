@@ -62,26 +62,38 @@ def pointer(parts):
     return "".join("/" + str(p).replace("~", "~0").replace("/", "~1") for p in parts)
 
 
+# keywords whose value maps names to schemas (the names are property names, not keywords), one schema, or a list of schemas
+SCHEMA_MAPS = ("properties", "$defs", "definitions", "patternProperties")
+SCHEMA_ONE = ("items", "additionalItems", "additionalProperties", "unevaluatedProperties", "contains", "propertyNames", "not", "if", "then", "else")
+SCHEMA_LISTS = ("allOf", "anyOf", "oneOf", "prefixItems")
+
+
 def schema_changes(old, new, path=()):
-    """[(kind, JSON pointer)] for each property or definition removed, each type changed and each name added to required."""
+    """[(kind, JSON pointer)] for each property or definition removed, each type changed (a boolean schema in place of an object
+    schema too) and each name added to required. It walks by schema position: the keys under properties and $defs are names."""
+    if not isinstance(old, dict):
+        return []
+    if not isinstance(new, dict):
+        return [("retyped", pointer(path))]
     out = []
-    if isinstance(old, dict) and isinstance(new, dict):
-        if old.get("type") != new.get("type") and "type" in old:
-            out.append(("retyped", pointer(path + ("type",))))
-        if isinstance(old.get("required"), list) or isinstance(new.get("required"), list):
-            had = set(old.get("required") or [])
-            out += [("newly_required", pointer(path + ("required", n))) for n in (new.get("required") or []) if n not in had]
-        for key in sorted(old):
-            if key in ("type", "required"):
-                continue
-            if key not in new:
-                if path and path[-1] in ("properties", "$defs", "definitions"):
-                    out.append(("removed", pointer(path + (key,))))
-                continue
+    if old.get("type") != new.get("type") and "type" in old:
+        out.append(("retyped", pointer(path + ("type",))))
+    if isinstance(old.get("required"), list) or isinstance(new.get("required"), list):
+        had = set(old.get("required") or [])
+        out += [("newly_required", pointer(path + ("required", n))) for n in (new.get("required") or []) if n not in had]
+    for key in sorted(old):
+        if key in SCHEMA_MAPS and isinstance(old[key], dict):
+            kept = new[key] if isinstance(new.get(key), dict) else {}
+            for name in sorted(old[key]):
+                if name in kept:
+                    out += schema_changes(old[key][name], kept[name], path + (key, name))
+                else:
+                    out.append(("removed", pointer(path + (key, name))))
+        elif key in SCHEMA_ONE and key in new:
             out += schema_changes(old[key], new[key], path + (key,))
-    elif isinstance(old, list) and isinstance(new, list):
-        for i, (a, b) in enumerate(zip(old, new)):
-            out += schema_changes(a, b, path + (i,))
+        elif key in SCHEMA_LISTS and isinstance(old[key], list) and isinstance(new.get(key), list):
+            for i, (a, b) in enumerate(zip(old[key], new[key])):
+                out += schema_changes(a, b, path + (key, i))
     return out
 
 

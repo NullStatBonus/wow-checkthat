@@ -134,6 +134,37 @@ class Schemas(unittest.TestCase):
         new["properties"]["extra"] = {"type": "string"}
         self.assertEqual(self.changes(new), [])
 
+    def test_property_names_are_not_keywords(self):
+        # properties named "type" and "required" are names: a changed description is no retype, a removal is a removal
+        old = {"type": "object", "properties": {"type": {"type": "string"}, "required": {"type": "boolean"}}}
+        new = json.loads(json.dumps(old))
+        new["properties"]["type"]["description"] = "now documented"
+        self.assertEqual(gates.schema_changes(old, new), [])
+        del new["properties"]["required"]
+        self.assertEqual(gates.schema_changes(old, new), [("removed", "/properties/required")])
+        new["properties"]["type"]["type"] = "integer"
+        self.assertEqual(gates.schema_changes(old, new), [("removed", "/properties/required"), ("retyped", "/properties/type/type")])
+
+    def test_a_boolean_schema_in_place_of_an_object_schema_is_a_retype(self):
+        new = json.loads(json.dumps(SCHEMA))
+        new["properties"]["runId"] = True
+        self.assertEqual(self.changes(new), [("retyped", "/properties/runId")])
+        old = {"type": "object", "properties": {"a": {"items": {"type": "string"}, "anyOf": [{"type": "string"}]}}}
+        new = {"type": "object", "properties": {"a": {"items": False, "anyOf": [True]}}}
+        self.assertEqual(gates.schema_changes(old, new), [("retyped", "/properties/a/anyOf/0"), ("retyped", "/properties/a/items")])
+
+    def test_definitions_and_nested_schemas_are_walked(self):
+        old = {"$defs": {"step": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}},
+               "properties": {"steps": {"type": "array", "items": {"$ref": "#/$defs/step"}, "enum": [{"type": "x"}]}}}
+        new = json.loads(json.dumps(old))
+        new["$defs"]["step"]["required"].append("kind")
+        new["$defs"]["step"]["properties"]["id"]["type"] = "integer"
+        new["properties"]["steps"]["enum"] = [{"type": "y"}]
+        self.assertEqual(gates.schema_changes(old, new), [("newly_required", "/$defs/step/required/kind"), ("retyped", "/$defs/step/properties/id/type")])
+        del new["$defs"]["step"]
+        del new["properties"]
+        self.assertEqual(gates.schema_changes(old, new), [("removed", "/$defs/step"), ("removed", "/properties/steps")])
+
     def test_schema_facts_read_the_base_and_the_index(self):
         r = Repo(self)
         r.write("schema/run-results.schema.json", json.dumps({"type": "object", "properties": {"steps": {"type": "array"}}}))
