@@ -970,6 +970,45 @@ return function(env)
     -- Measured (gap W24, Era 1.15.9.71313 and Forever 1.60.1.71309): PixelUtil has no SetStatusBarValue, so none is made here.
     defs.PixelUtil = PU
 
+    -- Levels 8 and lower keep the answers they gave before the CTProbe v19 measurements (#424): a plan that does not declare level 9
+    -- keeps its old result. The measured answers above are level 9 only.
+    if not env.level9 then
+        defs.ShowUIPanel = function(frame) if frame then frame:Show() end end
+        -- Wiki "API BreakUpLargeNumbers": groups the last two triples of the whole part ("1234,567,890"); under 1000 it keeps two decimals,
+        -- cut not rounded (unmeasured, chosen, gap M8).
+        defs.BreakUpLargeNumbers = function(n)
+            n = tonumber(n) or 0
+            if n < 1000 then
+                local cut = floor(n * 100) / 100
+                local s = string.format("%.2f", cut):gsub("0+$", ""):gsub("%.$", "")
+                return (s:gsub("%.", _G.DECIMAL_SEPERATOR or "."))
+            end
+            local s = string.format("%d", floor(n))
+            local out = s:sub(-3)
+            local rest = s:sub(1, -4)
+            if #rest > 0 then out = rest:sub(-3) .. sep() .. out; rest = rest:sub(1, -4) end
+            if #rest > 0 then out = rest .. sep() .. out end
+            return out
+        end
+        -- mail and craftingorder keep the realm; a realm-less name gets the player's (unmeasured, chosen, gap M8).
+        defs.Ambiguate = function(fullName, context)
+            local name, realm = fullName:match("^(.-)%-(.+)$")
+            if not name then name = fullName end
+            local mine
+            if _G.GetNormalizedRealmName then mine = _G.GetNormalizedRealmName() end
+            if mine == nil and _G.GetRealmName then mine = (_G.GetRealmName() or ""):gsub("[%s%-]", "") end
+            local same = realm == nil or realm == mine
+            if context == "short" then return name end
+            if context == "mail" or context == "craftingorder" then
+                realm = realm or mine
+                return realm and (name .. "-" .. realm) or name
+            end
+            if same then return name end
+            return name .. "-" .. realm
+        end
+        function PU.SetStatusBarValue(statusBar, value) statusBar:SetValue(value) end -- (unmeasured, chosen, gap W24)
+    end
+
     ---------------------------------------------------------------- SecondsFormatter
     -- Blizzard_SharedXML/TimeUtil.lua (era and forever read the same). Strings come from _G when the client has them, else enUS.
     local SF = {

@@ -173,7 +173,7 @@ return function(env)
     local root, load = env.root or ".", env.loadfile or loadfile
     local deflate = load and loadDeflate(root, load)
     local function method(m)
-        if m == nil or m == 0 or m == "Deflate" then return "deflate" elseif m == 1 or m == "Zlib" then return "zlib" elseif m == 2 or m == "Gzip" then return "gzip" end
+        if m == nil or m == 0 or m == "Deflate" then return "deflate" elseif m == 1 or m == "Zlib" then return "zlib" elseif env.level9 and (m == 2 or m == "Gzip") then return "gzip" end -- Gzip: level 9 only (#424)
         return nil
     end
     d["C_EncodingUtil.EncodeBase64"] = function(s, variant) return b64encode(tostring(s), (variant == 1 or variant == "StandardUrlSafe") and B64URL or B64, true) end
@@ -181,7 +181,7 @@ return function(env)
     d["C_EncodingUtil.EncodeHex"] = function(s) return (tostring(s):gsub(".", function(c) return ("%02x"):format(c:byte()) end)) end
     d["C_EncodingUtil.DecodeHex"] = function(s) return (tostring(s):gsub("%x%x", function(h) return string.char(tonumber(h, 16)) end)) end
     d["C_EncodingUtil.CompressString"] = function(s, m, level)
-        if s == nil then error("bad argument #1 to '?' (Usage: local output = C_EncodingUtil.CompressString(source [, method, level]))", 2) end
+        if s == nil and env.level9 then error("bad argument #1 to '?' (Usage: local output = C_EncodingUtil.CompressString(source [, method, level]))", 2) end
         local how = method(m)
         if not deflate or not how then return nil end
         local cfg = type(level) == "number" and { level = math.max(0, math.min(9, level)) } or nil

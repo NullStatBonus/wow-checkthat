@@ -1,7 +1,8 @@
 -- tests/fake_blizzard.lua: Blizzard's pure-Lua UI helpers, as the fake client's offline level 8 installs them (#371).
 local ns, test, T, finish, H = dofile("tests/harness.lua")()
-local defs = dofile("tests/fake_blizzard.lua")({ client = "forever" })
-local eraDefs = dofile("tests/fake_blizzard.lua")({ client = "era" })
+local defs = dofile("tests/fake_blizzard.lua")({ client = "forever", level9 = true })
+local eraDefs = dofile("tests/fake_blizzard.lua")({ client = "era", level9 = true })
+local defs8 = dofile("tests/fake_blizzard.lua")({ client = "forever" }) -- level 8: the answers chosen before the v19 measurements (#424)
 H.stubClient({ widgets = true })
 
 local function spy() local log = {} return log, setmetatable({}, { __index = function(_, m) return function(self, ...) log[#log + 1] = { m, ... } end end }) end
@@ -343,6 +344,19 @@ test("number, time and name formatting", function()
     T.eq(defs.Ambiguate("Bob-Other", "all"), "Bob-Other"); T.eq(defs.Ambiguate("Bob-Mine", "guild"), "Bob")
     T.eq(defs.Ambiguate("Bob-Mine", "mail"), "Bob-Mine"); T.eq(defs.Ambiguate("Bob", "mail"), "Bob") -- gap M8: measured, no realm is added
     T.eq(defs.Ambiguate("Bob", "none"), "Bob")
+end)
+
+test("below level 9 the number, name, panel and PixelUtil answers chosen before the v19 measurements stay (#424)", function()
+    T.eq(defs8.BreakUpLargeNumbers(1234567890), "1234,567,890"); T.eq(defs8.BreakUpLargeNumbers(1234567), "1,234,567")
+    H.stub(_G, "GetNormalizedRealmName", function() return "Mine" end)
+    T.eq(defs8.Ambiguate("Bob", "mail"), "Bob-Mine"); T.eq(defs8.Ambiguate("Bob-Other", "all"), "Bob-Other")
+    T.eq(type(defs8.PixelUtil.SetStatusBarValue), "function")
+    local f = CreateFrame("Frame")
+    f:Hide()
+    H.stub(_G, "UIPanelWindows", { CTPanel8 = { area = "left" } })
+    H.stub(f, "GetName", function() return "CTPanel8" end)
+    defs8.ShowUIPanel(f)
+    T.ok(f:IsShown()); T.eq(f:GetAttribute("UIPanelLayout-defined"), nil, "level 8 lays out no panel")
 end)
 
 test("texture markup builds the |T and |A escapes", function()

@@ -56,6 +56,9 @@ local MAPS = {
 -- The four city rectangles are measured (gap M13; Era 1.15.9.71313 and Forever 1.60.1.71309: C_Map.GetWorldPosFromMapPos at the map's corners).
 -- Only Stormwind City differs: Era's map is smaller. The continent rectangles and the other maps stay chosen (gap M13).
 local ERA_STORMWIND_RECT = { -8278.851, 1380.971, 1344.271, 896.354 }
+-- Levels 8 and lower keep the city rectangles chosen before the measurement (#424, gap M13).
+local OLD_CITY_RECTS = { [1453] = { -8000, 1000, 1700, 1200 }, [1455] = { -4000, -2000, 1000, 700 }, [1454] = { 2000, -3800, 1700, 1100 },
+    [1456] = { -500, -1000, 1000, 700 } }
 
 return function(env)
     local st, client = env.st, env.client
@@ -86,8 +89,17 @@ return function(env)
     -- #373: the harvested map tree replaces the small built-in one; harvested spells give names and icons.
     local data = env.data or {}
     local MAPS = MAPS
-    if client == "era" then
-        MAPS = setmetatable({ [1453] = setmetatable({ rect = ERA_STORMWIND_RECT }, { __index = MAPS[1453] }) }, { __index = MAPS })
+    -- A plain copy with the level's rectangles, so pairs() over the tree sees every map.
+    local rects = (not env.level9 and OLD_CITY_RECTS) or (client == "era" and { [1453] = ERA_STORMWIND_RECT }) or nil
+    if rects then
+        local t = {}
+        for id, m in pairs(MAPS) do
+            local c = {}
+            for k, v in pairs(m) do c[k] = v end
+            c.rect = rects[id] or c.rect
+            t[id] = c
+        end
+        MAPS = t
     end
     if data.maps and next(data.maps) then
         MAPS = {}
@@ -116,12 +128,13 @@ return function(env)
     d.UnitEffectiveLevel = d.UnitLevel
     d.UnitSex = function(u) if isPlayer(u) then return 2 end end -- 2 is male (wiki: API UnitSex)
     d.UnitClassBase = function(u) if isPlayer(u) then local _, file, id = _G.UnitClass("player"); return file, id end end
-    -- Health is 100 of 100 (unmeasured, chosen, gap U4: it depends on the level; a level 1 Warrior has 70, a level 10 Hunter 239). A fresh Warrior has
-    -- no rage: power 0 of 100 (measured, Era 1.15.9 CTProbe v19). Forever hands an addon a secret number for the player's health and power (not modeled).
+    -- Health and power are 100 of 100 (unmeasured, chosen, gap U4: it depends on the level; a level 1 Warrior has 70, a level 10 Hunter 239).
+    -- Level 9 answers them from the character state (tests/fake_character.lua: a fresh Warrior has no rage, measured on Era 1.15.9 with CTProbe v19).
+    -- Forever hands an addon a secret number for the player's health and power (not modeled).
     d.UnitHealth = function(u) if isPlayer(u) then return 100 end; return 0 end
     d.UnitHealthMax = d.UnitHealth
-    d.UnitPower = function(u) return 0 end
-    d.UnitPowerMax = function(u) if isPlayer(u) then return 100 end; return 0 end
+    d.UnitPower = function(u) if isPlayer(u) then return 100 end; return 0 end
+    d.UnitPowerMax = d.UnitPower
     d.UnitAffectingCombat = function(u) return isPlayer(u) and st.combat or false end
     d.UnitIsDead = function() return false end
     d.UnitIsDeadOrGhost = function() return false end
@@ -173,8 +186,9 @@ return function(env)
     d.GetMinimapZoneText = function() return zone end
     -- Measured (CTProbe v19, idle on Era 1.15.9 and Forever 1.60.1, gap U11): Era answers 0 for the dungeon and nothing for the raid and the legacy
     -- raid; Forever answers 1 for the dungeon and 0 for both raids (the legacy raid keeps its typed answer: nothing on Era, 0 on Forever).
-    d.GetDungeonDifficultyID = function() return client == "forever" and 1 or 0 end
-    d.GetRaidDifficultyID = function() if client == "forever" then return 0 end; return nil end
+    -- Level 9 only: levels 8 and lower keep 1 and 14 (chosen before the measurement, #424, gap U11).
+    d.GetDungeonDifficultyID = function() if not env.level9 then return 1 end; return client == "forever" and 1 or 0 end
+    d.GetRaidDifficultyID = function() if not env.level9 then return 14 end; if client == "forever" then return 0 end; return nil end
     d["C_Map.GetBestMapForUnit"] = function(u) if isPlayer(u) then return mapID end end
     d["C_Map.GetFallbackWorldMapID"] = function() return 947 end
     d["C_Map.GetMapInfo"] = function(id)
@@ -251,17 +265,20 @@ return function(env)
     -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap M12): "" and a folder ("Interface\\Icons") are not known, a TOC file is not known
     -- (a Lua file and a sound in an addon folder are), an id above 0 is known and 0 is not, and no argument raises the usage text. The game's own file list
     -- is not in the fake client: an icon path that does not exist (measured unknown) and a sound that Forever lacks (iUiInterfaceButtonA.ogg) read as known.
+    -- The measured answers are level 9 only; levels 8 and lower keep the chosen ones (#424, gap M12).
+    local l9 = env.level9
     local function known(path)
-        if path == nil then error("bad argument #1 to '?' (Usage: local isValid = C_UIFileAsset.IsKnownFile(asset))", 2) end
+        if path == nil and l9 then error("bad argument #1 to '?' (Usage: local isValid = C_UIFileAsset.IsKnownFile(asset))", 2) end
         if type(path) == "string" then
             local rel = path:gsub("\\", "/"):match("^[Ii]nterface/[Aa]dd[Oo]ns/(.+)$")
             if not rel then
+                if not l9 then return path ~= "" end
                 if path == "" then return false end
                 local flat = path:gsub("\\", "/")
                 local _, slashes = flat:gsub("/", "")
                 return flat:match("%.%w+$") ~= nil or slashes >= 2
             end
-            if rel:lower():match("%.toc$") then return false end
+            if l9 and rel:lower():match("%.toc$") then return false end
             if env.addonsRoot and env.io then
                 local f = env.io.open(env.addonsRoot .. "/" .. rel, "rb")
                 if f then f:close(); return true end
@@ -269,7 +286,7 @@ return function(env)
             end
             return true
         end
-        return type(path) == "number" and path > 0
+        return type(path) == "number" and (not l9 or path > 0)
     end
     d["C_UIFileAsset.IsKnownFile"] = known
     d.GetFileIDFromPath = function(path)
@@ -431,7 +448,7 @@ return function(env)
         if type(t) ~= "table" then return nil end
         local out = { year = t.year, month = t.month, monthDay = t.day, weekday = t.wday, hour = t.hour, minute = t.min }
         -- Era's table also has a `day` field (Forever's does not; measured, Era 1.15.9.71313 and Forever 1.60.1.71309, gap M1).
-        if client == "era" then out.day = t.day end
+        if client == "era" and env.level9 then out.day = t.day end -- level 9 only (#424)
         return out
     end
     d["C_DateAndTime.GetCurrentCalendarTime"] = calendar
@@ -458,10 +475,11 @@ return function(env)
     -- ones are, e.g., 128 by 128, and the recording of CTProbe v17 holds them). Measured (Era 1.15.9.71313 and Forever 1.60.1.71309, gap M17): the
     -- table has no `filename`, a nil name raises the usage error, and a number or "" answers nothing.
     d["C_Texture.GetAtlasInfo"] = function(atlas)
-        if atlas == nil then error("bad argument #1 to '?' (Usage: local info = C_Texture.GetAtlasInfo(atlas))", 2) end
+        if atlas == nil and env.level9 then error("bad argument #1 to '?' (Usage: local info = C_Texture.GetAtlasInfo(atlas))", 2) end
         if type(atlas) ~= "string" or atlas == "" then return nil end
         return { width = 16, height = 16, rawSize = { x = 16, y = 16 }, leftTexCoord = 0, rightTexCoord = 1, topTexCoord = 0,
-            bottomTexCoord = 1, tilesHorizontally = false, tilesVertically = false, file = 0 }
+            bottomTexCoord = 1, tilesHorizontally = false, tilesVertically = false, file = 0,
+            filename = not env.level9 and "" or nil } -- levels 8 and lower keep the empty filename (#424)
     end
 
     -- The Settings API (#361; Blizzard_Settings_Shared/Blizzard_Settings.lua and Blizzard_SettingsDefinitions): categories, layouts

@@ -307,7 +307,7 @@ test("gap U3/U4: level 10 costs 7600 experience, a fresh Warrior has no rage, he
         return J(UnitXPMax("player"), UnitPower("player"), UnitPowerMax("player"), UnitPowerPercent("player"))
     end, ERA), "returned [7600|0|100|0]")
     T.eq(ok(9, function(ctx) ctx.character({ player = { level = 11 } }); return UnitXPMax("player") end, ERA), "returned [11000]") -- the other levels stay chosen
-    T.eq(ok(8, function() return J(UnitPower("player"), UnitPowerMax("player")) end, ERA), "returned [0|100]")
+    T.eq(ok(8, function() return J(UnitPower("player"), UnitPowerMax("player")) end, ERA), "returned [100|100]") -- level 8 keeps its chosen answer (#424)
 end)
 
 test("gap U6: the selection color of the player with extended colors and of a dead unit are the measured greys and blues", function()
