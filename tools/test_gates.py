@@ -1240,7 +1240,8 @@ class Hook(unittest.TestCase):
             self.assertEqual(self.run_hook(self.push_in(r), self.plain(), permission_mode="default")[0], 0, shape)
 
     def test_a_copy_given_gates_only_judges_that_repository_alone_and_hands_nothing_on(self):
-        x, y = Repo(self), Repo(self)
+        y = Repo(self)  # first: Repo sets GATE_BASE, and x is the repository judged for real
+        x = Repo(self)
         self.fake_gate(y, 0)  # y has its own copy and no stamp
         x.write(".gitignore", "build/\n")
         x.commit()
