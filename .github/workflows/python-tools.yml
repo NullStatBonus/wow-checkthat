@@ -33,6 +33,11 @@ on:
 permissions:
   contents: read
 
+# Same version as ci.yml; the hash is the Windows x86_64 zip line of the release's checksums.txt.
+env:
+  CONFTEST_VERSION: 0.71.1
+  CONFTEST_SHA256: 34d623334b5e7ed4465bf62a4cb3b092684859cd3d224bbd390925a0852b922a
+
 jobs:
   python-tools:
     runs-on: windows-latest
@@ -41,6 +46,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install conftest
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/open-policy-agent/conftest/releases/download/v$env:CONFTEST_VERSION/conftest_$($env:CONFTEST_VERSION)_Windows_x86_64.zip" -OutFile conftest.zip
+          if ((Get-FileHash conftest.zip -Algorithm SHA256).Hash -ne $env:CONFTEST_SHA256) { throw "conftest.zip checksum mismatch" }
+          Expand-Archive conftest.zip -DestinationPath "$env:RUNNER_TEMP\conftest"
+          "$env:RUNNER_TEMP\conftest" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       - run: python -m pip install -r requirements.txt -r requirements-tui.txt
       - run: python -m unittest discover -s tools -p "test_*.py"
         env:

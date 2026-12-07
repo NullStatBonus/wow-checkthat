@@ -595,5 +595,72 @@ class Hook(unittest.TestCase):
         self.assertIn("G8:", json.loads(out)["systemMessage"])
 
 
+class MakeVerify(unittest.TestCase):
+    """make verify, run for real in a temporary repository: the real recipe from the Makefile, the real tools/gates.py, and
+    test and check targets that run test.sh and check.sh (stubs the test writes). It starts make, so --fast skips it."""
+
+    def setUp(self):
+        if not shutil.which("make"):
+            self.skipTest("make is not installed")
+        with open(os.path.join(ROOT, "Makefile")) as fh:
+            lines = fh.read().split("\n")
+        start = lines.index("verify:")
+        end = next(i for i in range(start, len(lines)) if not lines[i].strip())
+        self.r = Repo(self)
+        shutil.copy(os.path.join(HERE, "gates.py"), os.path.join(self.r.dir, "tools", "gates.py"))
+        self.r.write("Makefile", ".PHONY: verify test check\n" + "\n".join(lines[start:end]) + "\ntest:\n\t@sh test.sh\ncheck:\n\t@sh check.sh\n")
+        self.r.write(".gitignore", "build/\n")
+        self.outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.outside, True)
+        self.stamp = os.path.join(self.r.dir, gates.STAMP)
+        self.stubs("exit 0", "exit 0")
+
+    def stubs(self, test, check):
+        self.r.write("test.sh", test + "\n", stage=False)
+        self.r.write("check.sh", check + "\n", stage=False)
+        self.r.commit()
+
+    def verify(self):
+        env = dict(os.environ, OUT=self.outside)
+        return subprocess.run(["make", "--no-print-directory", "verify"], cwd=self.r.dir, env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, text=True)
+
+    def old_stamp(self):
+        os.makedirs(os.path.dirname(self.stamp), exist_ok=True)
+        with open(self.stamp, "w") as fh:
+            fh.write("{}\n")
+
+    def test_passing_stubs_write_a_stamp(self):
+        p = self.verify()
+        self.assertEqual(p.returncode, 0, p.stdout)
+        with open(self.stamp) as fh:
+            data = json.load(fh)
+        self.assertEqual((data["test"], data["check"]), (0, 0))
+        self.assertEqual(data["tree"], gates.worktree_tree(self.r.dir))
+
+    def test_an_old_stamp_is_removed_before_the_stubs_run(self):
+        self.stubs('[ -e build/verify.json ] && echo present > "$OUT/seen" || echo absent > "$OUT/seen"', "exit 0")
+        self.old_stamp()
+        self.assertEqual(self.verify().returncode, 0)
+        with open(os.path.join(self.outside, "seen")) as fh:
+            self.assertEqual(fh.read().strip(), "absent")
+
+    def test_a_failing_test_or_check_leaves_no_stamp_and_fails(self):
+        for test, check in (("exit 3", "exit 0"), ("exit 0", "exit 4")):
+            with self.subTest(test=test, check=check):
+                self.stubs(test, check)
+                self.old_stamp()
+                p = self.verify()
+                self.assertNotEqual(p.returncode, 0, p.stdout)
+                self.assertFalse(os.path.exists(self.stamp))
+
+    def test_a_file_changed_by_the_test_leaves_no_stamp(self):
+        self.stubs("echo changed > touched.txt", "exit 0")
+        p = self.verify()
+        self.assertNotEqual(p.returncode, 0, p.stdout)
+        self.assertIn("files changed while make verify ran", p.stdout)
+        self.assertFalse(os.path.exists(self.stamp))
+
+
 if __name__ == "__main__":
     unittest.main()
