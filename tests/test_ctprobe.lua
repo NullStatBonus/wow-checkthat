@@ -759,7 +759,7 @@ end)
 
 test("v10: the automatic readings fill CTProbeDB.measure at load and login with plain data", function()
     local _, _, m = probe7()
-    T.eq(m.version, 19)
+    T.eq(m.version, 20)
     T.eq(m.color.GenerateHexColor[1].value, "ffff00cc", "r=1 g=0 b=0.8 a=0.2: alpha is ignored (measured, v11)")
     T.eq(m.button.hidden.ran, true, "Click runs OnClick on a hidden button (measured, v11)")
     T.eq(m.button.visible.ran, true); T.eq(m.button.visible.button, "LeftButton")
@@ -1576,7 +1576,7 @@ test("v19: /ctp collect runs the readings in order, in parts that each stop for 
     SlashCmdList.CTPROBE("collect")
     local total = 6 + gapParts()
     T.ok(gapParts() >= 2, "the gap readers take more than one part")
-    T.ok(has(("collect: v19 starts at stage 1 of 14, part 1 of %d"):format(total)))
+    T.ok(has(("collect: v20 starts at stage 1 of 14, part 1 of %d"):format(total)))
     for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
     T.ok(has(("collect: part 1 of %d saved in memory; type /reload, then /ctp collect (%d parts left)"):format(total, total - 1)), "the first part stops and says what to do")
     T.eq(has("collect: done; /reload to save"), nil, "it does not run on")
@@ -1775,7 +1775,7 @@ test("v19: /ctp collect skips the harvests already saved, and collect full runs 
     T.eq(has("stage 2 of 14: maps"), nil, "a saved harvest is not read again")
     T.eq(has("stage 5 of 14: items"), nil)
     T.ok(has("stage 10 of 14: gaps"), "the first part is the gap readers")
-    T.ok(has(("collect: v19 starts at stage 1 of 14, part 1 of %d"):format(3 + gapParts())), "the gap parts, item fields, shapes and values")
+    T.ok(has(("collect: v20 starts at stage 1 of 14, part 1 of %d"):format(3 + gapParts())), "the gap parts, item fields, shapes and values")
     SlashCmdList.CTPROBE("collect full")
     for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
     T.ok(has("stage 2 of 14: maps"), "collect full runs the harvests again")
@@ -1785,7 +1785,7 @@ test("v19: a v18 collect state starts a v19 run from the first stage", function(
     local st = collectClientRun()
     CTProbeDB.collect = { stage = 6, part = 3, running = false }
     SlashCmdList.CTPROBE("collect")
-    T.ok(has("collect: v19 starts at stage 1 of 14"))
+    T.ok(has("collect: v20 starts at stage 1 of 14"))
     SlashCmdList.CTPROBE("collect stop")
 end)
 
@@ -1826,7 +1826,7 @@ test("v18: after a reload /ctp collect goes on at the next part, never on its ow
     T.eq(CTProbeDB.collect.running, false, "the reload does not start a part")
     T.eq(CTProbeDB.collect.stage, 6)
     SlashCmdList.CTPROBE("collect")
-    T.ok(has(("collect: v19 starts at stage 6 of 14, part 2 of %d"):format(6 + gapParts())), "it goes on with part 2")
+    T.ok(has(("collect: v20 starts at stage 6 of 14, part 2 of %d"):format(6 + gapParts())), "it goes on with part 2")
     for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st2.advance(1 / 32) end
     T.eq(CTProbeDB.collect.part, 2)
     local starts = 0
@@ -2137,7 +2137,7 @@ end)
 
 test("v17: the probe's TOC files and notes name the new file", function()
     local f = assert(io.open("tools/ctprobe/CTProbe/CTProbe.lua")); local text = f:read("*a"); f:close()
-    T.ok(text:find("local VERSION = 19", 1, true))
+    T.ok(text:find("local VERSION = 20", 1, true))
 end)
 
 

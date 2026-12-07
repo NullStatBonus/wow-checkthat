@@ -38,6 +38,9 @@ function G.async(id, fn) add(id, { kind = "async", fn = fn }) end
 -- names the case: "hostile", "dead"); nil to wait for the next. spec.max: the readings kept per variant (1). spec.setup(): runs once when
 -- the scenes are turned on (a frame to hover, a hook).
 function G.scene(id, spec) add(id, { kind = "scene", spec = spec }) end
+-- fn runs once when the scenes turn on, like a scene's setup, for a reader that is not a scene (v20: I17 on Edit Mode).
+local sceneHooks = {}
+function G.onScenes(fn) sceneHooks[#sceneHooks + 1] = fn end
 
 function G.client() local _, _, _, toc = GetBuildInfo(); return (tonumber(toc) or 0) >= 16000 and "forever" or "era" end
 function G.build() local v, b = GetBuildInfo(); return tostring(v) .. "." .. tostring(b) end
@@ -130,6 +133,7 @@ function G.rebuildStatus()
     CTProbeDB.gapsStatus = {}
     local b = CTProbeDB.gaps and CTProbeDB.gaps[G.build()]
     local recs = b and b[G.charKey()]
+    if G.fixStale then G.fixStale(recs) end
     for id, rec in pairs(recs or {}) do
         mark(id)
         if type(rec) == "table" and type(rec.v) == "table" and readers[id] and readers[id].kind == "scene" then
@@ -197,7 +201,7 @@ function G.idleStage(finish, ids)
             else
                 pending = pending + 1
                 local done = false
-                local function fin(v) if done then return end done = true; G.put(r.id, v); pending = pending - 1; maybeDone() end
+                local function fin(v) if done then return end done = true; if v ~= G.WAIT then G.put(r.id, v) end; pending = pending - 1; maybeDone() end
                 C_Timer.After(G.ASYNC_TIMEOUT, function() if not done then done = true; G.fail(r.id, "timeout"); pending = pending - 1; maybeDone() end end)
                 local ok, err = pcall(r.fn, fin)
                 if not ok and not done then done = true; G.fail(r.id, err); pending = pending - 1 end
@@ -224,6 +228,7 @@ function G.scenesOn()
             end
         end
     end
+    for _, fn in ipairs(sceneHooks) do pcall(fn) end
     G.sceneEvents = by
     sceneFrame:SetScript("OnEvent", function(_, e, ...) G.onScene(e, ...) end)
 end
@@ -241,12 +246,15 @@ end
 -- A scene a reader drives itself (a hover check, a hooked function): it calls G.sceneRead(id, variant, value).
 function G.sceneRead(id, variant, v) if CTProbeDB and CTProbeDB.gapsScenes then G.put(id, v, variant) end end
 
+-- A gap whose reading counts as collected only when it holds a case (v20: I17 needs the Edit Mode reading, not only the closed one).
+G.DONE = { I17 = function(rec) return type(rec.v) == "table" and rec.v.open ~= nil end }
 -- The readiness report: what this client still needs, by session step.
 local function collected(g)
     local b = CTProbeDB and CTProbeDB.gaps and CTProbeDB.gaps[G.build()]
     if not b then return false end
     for key, recs in pairs(b) do
-        if recs[g.id] and (g.cat ~= "C" or key:find("%-1$")) then return true end
+        local rec = recs[g.id]
+        if rec and (g.cat ~= "C" or key:find("%-1$")) and (not G.DONE[g.id] or G.DONE[g.id](rec)) then return true end
     end
     return false
 end

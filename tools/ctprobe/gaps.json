@@ -10,7 +10,7 @@
   {
    "step": 2,
    "minutes": 3,
-   "text": "Target a friendly NPC, a hostile creature, a dead creature and a creature another player has tagged."
+   "text": "Target a friendly NPC, a red hostile creature, a yellow neutral creature, a dead creature and a creature another player has tagged."
   },
   {
    "step": 3,
@@ -67,6 +67,11 @@
    "minutes": 3,
    "optional": true,
    "text": "Type /ctp budget force. The game may freeze for up to 30 seconds."
+  },
+  {
+   "step": 14,
+   "minutes": 2,
+   "text": "WoW Forever only: open Edit Mode from the game menu, wait 2 seconds, then close it."
   }
  ],
  "gaps": [
@@ -174,7 +179,8 @@
    "notes": [
     "Where: `tests/fake_final.lua:153-157`; contracts:437.",
     "How: target a friendly NPC, a hostile mob, a dead mob, a tapped mob, and a party member (that one is C). Read both calls on each.",
-    "Both clients. The probe has no such scene."
+    "Both clients. The probe has no such scene.",
+    "v19 read a yellow creature (reaction 4) as hostile; v20 reads red (hostile), yellow attackable (neutralAttackable) and attackable friendly (attackableFriendly) apart, and moves the v19 reading to neutralAttackable."
    ]
   },
   {
@@ -692,7 +698,8 @@
    "step": 8,
    "notes": [
     "Where: contracts:384, 408 (\"others follow the same rule, unmeasured\").",
-    "How: the player picks up and drops one bag item. Log events and order."
+    "How: the player picks up and drops one bag item. Log events and order.",
+    "v19 recorded only `CURSOR_CHANGED(true)` bursts (the mouse over NPCs), which used up the three readings; v20 starts a pick-up only on an item lock or a cursor that leaves the default."
    ]
   },
   {
@@ -791,16 +798,18 @@
   },
   {
    "id": "I17",
-   "category": "A",
+   "category": "B",
    "clients": [
     "forever"
    ],
    "issues": [],
    "title": "Edit Mode timeline events (10, 20, 30 seconds) are chosen.",
    "source": "probe:idle",
+   "step": 14,
    "notes": [
     "Where: `fake_character.lua:2123-2124`; contracts:378.",
-    "How: call `C_EncounterTimeline.AddEditModeEvents`, read `GetEventList`, then `CancelEditModeEvents` to undo."
+    "How: call `C_EncounterTimeline.AddEditModeEvents`, read `GetEventList`, then `CancelEditModeEvents` to undo.",
+    "v19 read 0 from `AddEditModeEvents` and no event with Edit Mode closed. Blizzard adds the events itself while Edit Mode is open (`EncounterTimeline.lua` `StartEditModeEvents`), so v20 reads the list half a second after Edit Mode opens (EventRegistry `EditMode.Enter`, step 14) and keeps the closed reading."
    ]
   },
   {

@@ -371,11 +371,17 @@ G.scene("I9", { events = { "LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LO
 end })
 
 -- I10 (scene, ITEM_LOCK_CHANGED, ITEM_LOCKED, ITEM_UNLOCKED, CURSOR_CHANGED, CURSOR_UPDATE): the events of up to three pick-ups, each
--- a "burst" (events less than 2 seconds apart): event name, seconds since the first, payload and the item on the cursor.
+-- a "pickup" (events less than 2 seconds apart): event name, seconds since the first, payload and the item on the cursor.
+-- v20: only an item lock event or a cursor that is no longer the default one starts a pick-up. In v19 a CURSOR_CHANGED back to the default
+-- cursor (the mouse over an NPC) started a burst too, so three of them used up the readings before the player picked up an item.
 local burst, burstStart, burstLast, burstSeq = 0, 0, nil, nil
+local LOCK = { ITEM_LOCK_CHANGED = true, ITEM_LOCKED = true, ITEM_UNLOCKED = true }
 G.scene("I10", { events = { "ITEM_LOCK_CHANGED", "ITEM_LOCKED", "ITEM_UNLOCKED", "CURSOR_CHANGED", "CURSOR_UPDATE" }, read = function(e, ...)
     local now = GetTime and GetTime() or 0
-    if not burstSeq or now - burstLast > 2 then burst = burst + 1; burstStart = now; burstSeq = {} end
+    if not burstSeq or now - burstLast > 2 then
+        if not (LOCK[e] or (e == "CURSOR_CHANGED" and (...) == false)) then return nil end
+        burst = burst + 1; burstStart = now; burstSeq = {}
+    end
     burstLast = now
     if burst > 3 then return nil end
     local a = pack(...)
@@ -384,7 +390,7 @@ G.scene("I10", { events = { "ITEM_LOCK_CHANGED", "ITEM_LOCKED", "ITEM_UNLOCKED",
     local ok, kind, id = raw("GetCursorInfo")
     if ok then row.cursor = G.text(kind); row.cursorId = G.keep(id) end
     if #burstSeq < 30 then burstSeq[#burstSeq + 1] = row end
-    return "burst" .. burst, burstSeq
+    return "pickup" .. burst, burstSeq
 end })
 
 -- I12 (idle, also on the fresh character): the counts of the lists the fake client chooses as empty. Counts only, never a name.
@@ -481,11 +487,51 @@ G.idle("I16", function()
     }
 end)
 
--- I17 (async, Forever): C_EncounterTimeline.AddEditModeEvents, then GetEventList and GetEventInfo of each event (a record, text as game
--- text), then CancelEditModeEvents to undo it.
+-- I17 (async, Forever). The value is { closed = reading, open = reading }.
+-- closed (v19): with Edit Mode closed, C_EncounterTimeline.AddEditModeEvents, then GetEventList and GetEventInfo of each event (a record, text
+-- as game text), then CancelEditModeEvents to undo it. Read once.
+-- open (v20): v19 read 0 from AddEditModeEvents and no event. Blizzard's Encounter Timeline adds the Edit Mode events itself while Edit Mode
+-- is open (Blizzard_EncounterTimeline/EncounterTimeline.lua, StartEditModeEvents), so with Edit Mode open the reader only reads the list,
+-- waiting up to 10 tenths of a second for it, and the visibility CVars. With Edit Mode closed and the closed reading saved, it waits.
+local function timelineList()
+    local okL, list = raw("C_EncounterTimeline.GetEventList")
+    local events = {}
+    if okL and type(list) == "table" then
+        for i = 1, math.min(#list, 6) do
+            local ok, info = raw("C_EncounterTimeline.GetEventInfo", list[i])
+            events[i] = ok and dump({ info }, 1).rows[1] or { missing = true }
+        end
+    end
+    return okL and { count = type(list) == "table" and #list or nil } or { missing = true }, events
+end
+local function editModeOpen()
+    local f = rawget(_G, "EditModeManagerFrame")
+    return type(f) == "table" and type(f.IsShown) == "function" and f:IsShown() and true or false
+end
 G.async("I17", function(finish)
     local ET = G.resolve("C_EncounterTimeline")
     if type(ET) ~= "table" or type(ET.AddEditModeEvents) ~= "function" then finish({ missing = true }) return end
+    local prev = G.db().I17
+    prev = type(prev) == "table" and type(prev.v) == "table" and prev.v or nil
+    local closed = prev and (prev.closed or (prev.add and prev)) or nil -- a v19 value is the closed reading itself
+    if editModeOpen() then
+        local tries = 0
+        local function readOpen()
+            tries = tries + 1
+            local list, events = timelineList()
+            if (list.count or 0) == 0 and tries < 10 then C_Timer.After(0.1, later(finish, readOpen)) return end
+            local cvars = {}
+            for _, name in pairs(type(rawget(_G, "EncounterTimelineVisibilityCVars")) == "table" and EncounterTimelineVisibilityCVars or {}) do
+                if type(name) == "string" then cvars[name] = G.retText("C_CVar.GetCVar", name) end
+            end
+            if (list.count or 0) > 0 then ns.say("gaps: I17 timeline events read with Edit Mode open")
+            else ns.say("gaps: I17 no timeline events with Edit Mode open (the timeline may be turned off); saved the settings") end
+            finish({ closed = closed, open = { list = list, events = events, tries = tries, cvars = cvars } })
+        end
+        readOpen()
+        return
+    end
+    if closed then ns.say("gaps: I17 needs Edit Mode open: open it and wait 2 seconds") finish(G.WAIT) return end
     local out = { add = G.ret("C_EncounterTimeline.AddEditModeEvents") }
     -- The events are read and cancelled in the same call when the list is already there, so no frame draws them; otherwise one frame is waited.
     local function read()
@@ -499,10 +545,19 @@ G.async("I17", function(finish)
             end
         end
         out.cancel = G.ret("C_EncounterTimeline.CancelEditModeEvents")
-        finish(out)
+        finish({ closed = out, open = prev and prev.open })
     end
     local okNow, now = raw("C_EncounterTimeline.GetEventList")
     if okNow and type(now) == "table" and #now > 0 then read() else out.waitedAFrame = true; C_Timer.After(0, later(finish, read)) end
+end)
+
+-- v20: opening Edit Mode reads I17 by itself half a second later (Blizzard_EditMode EditModeManager.lua fires EventRegistry "EditMode.Enter"),
+-- when the scenes are on, so the player types nothing while Edit Mode is open.
+G.onScenes(function()
+    if type(EventRegistry) ~= "table" or type(EventRegistry.RegisterCallback) ~= "function" or G.client() ~= "forever" then return end
+    EventRegistry:RegisterCallback("EditMode.Enter", function()
+        if CTProbeDB and CTProbeDB.gapsScenes then C_Timer.After(0.5, function() G.idleStage(function() end, { "I17" }) end) end
+    end, G)
 end)
 
 -- I18 (scene, MIRROR_TIMER_START): the event payload, GetMirrorTimerInfo(1 to 3) and GetMirrorTimerProgress of the timer. The variant is

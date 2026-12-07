@@ -2,7 +2,7 @@
 local ns = select(2, ...) or {}
 ns.gapSteps = {
     { step = 1, minutes = 6, clients = "era forever", optional = false, text = "Log in in a city with CTProbe and its companions enabled. Type /ctp collect, then /reload, then /ctp collect again." },
-    { step = 2, minutes = 3, clients = "era forever", optional = false, text = "Target a friendly NPC, a hostile creature, a dead creature and a creature another player has tagged." },
+    { step = 2, minutes = 3, clients = "era forever", optional = false, text = "Target a friendly NPC, a red hostile creature, a yellow neutral creature, a dead creature and a creature another player has tagged." },
     { step = 3, minutes = 2, clients = "era forever", optional = false, text = "Cast one spell that puts a buff on you." },
     { step = 4, minutes = 2, clients = "era forever", optional = false, text = "Talk to a repair vendor while your gear is damaged." },
     { step = 5, minutes = 3, clients = "era forever", optional = false, text = "Open the bank. Then talk to an NPC who offers gossip options." },
@@ -14,6 +14,7 @@ ns.gapSteps = {
     { step = 11, minutes = 8, clients = "era forever", optional = false, text = "Run the CheckThat self-test plan." },
     { step = 12, minutes = 15, clients = "era forever", optional = false, text = "Create a new level 1 character and run the fresh character plan (collect-fresh), then log out." },
     { step = 13, minutes = 3, clients = "era forever", optional = true, text = "Type /ctp budget force. The game may freeze for up to 30 seconds." },
+    { step = 14, minutes = 2, clients = "era forever", optional = false, text = "WoW Forever only: open Edit Mode from the game menu, wait 2 seconds, then close it." },
 }
 ns.gapList = {
     { id = "U1", cat = "C", clients = "era forever", source = "probe:idle", step = 12 },
@@ -60,7 +61,7 @@ ns.gapList = {
     { id = "I14", cat = "A", clients = "forever", source = "probe:idle" },
     { id = "I15", cat = "A", clients = "era forever", source = "probe:idle" },
     { id = "I16", cat = "A", clients = "era forever", source = "probe:idle" },
-    { id = "I17", cat = "A", clients = "forever", source = "probe:idle" },
+    { id = "I17", cat = "B", clients = "forever", source = "probe:idle", step = 14 },
     { id = "I18", cat = "B", clients = "era forever", source = "probe:scene.mirror", step = 9 },
     { id = "T1", cat = "A", clients = "era forever", source = "probe:idle" },
     { id = "T2", cat = "A", clients = "era forever", source = "probe:idle" },
