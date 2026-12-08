@@ -49,6 +49,19 @@ test("feat/bar-forever-last: the console commands are the CVars, sorted, and a n
     end, FOREVER), "returned [true|1|true|zzfixturecvar|0|string|number]")
 end)
 
+test("level 9 (#418): the console commands hold the measured non-CVar commands with their category and help, and a measured CVar its own", function()
+    local function f()
+        local by = {}
+        for _, e in ipairs(ConsoleGetAllCommands()) do by[e.command:lower()] = e end
+        local w, c = by.whois, by.combatwarningsenabled
+        return J(w and w.commandType, w and w.category, w and w.help, c and c.commandType, c and c.category, c and c.help)
+    end
+    T.eq(final(f, ERA), "returned [1|0|Ask the server to do an account/real name lookup on a character name|0|4|If set, enables combat warning UI functionality such as the boss timeline or warnings displays]")
+    T.eq(final(function() return J(ConsoleGetAllCommands()[1] ~= nil, (function() for _, e in ipairs(ConsoleGetAllCommands()) do if e.command == "whois" then return e.help end end end)()) end, FOREVER),
+        "returned [true|Ask the server to do an account/real name lookup on a character name]")
+    T.eq(withState(8, function() for _, e in ipairs(ConsoleGetAllCommands() or {}) do if e.command == "whois" then return "found" end end return "none" end, ERA), "returned [none]")
+end)
+
 test("feat/bar-forever-last: the trait export string is empty for no config and the layout of Blizzard's export for a config", function()
     T.eq(final(function(ctx, st)
         local none = C_Traits.GenerateImportString(1)
