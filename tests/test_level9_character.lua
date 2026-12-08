@@ -512,6 +512,14 @@ test("bar-capi state: ClearCursor after a pick-up unlocks the source slot", func
     end), "returned [true|false|nil|true]")
 end)
 
+test("level 9 character: a tooltip that is not a list of lines is refused with a message that says what it takes", function()
+    T.eq(ok(9, function(ctx)
+        local _, item = pcall(ctx.character, { equipment = { [16] = { id = 2589, tooltip = "Binds when picked up" } } })
+        local _, aura = pcall(ctx.character, { auras = { player = { { name = "Fort", tooltip = 5 } } } })
+        return item, aura
+    end), "returned [ctx.character: equipment: an item's tooltip is a list of lines: text or { left =, right =, color = }, ctx.character: auras: an aura's tooltip is a list of lines: text or { left =, right =, color = }]")
+end)
+
 test("bar-capi state: C_Item.PickupItem fills the cursor, GetItemGem reads the link and the item data", function()
     T.eq(ok(9, function(ctx)
         local got = watch("CURSOR_CHANGED")
