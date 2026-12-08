@@ -2054,6 +2054,7 @@ function H.stubClient(opts)
         end
     end
     st.frames.fields9 = st.frames.l9 and surface and surface.frameFields9 or nil
+    st.frames.parents9 = st.frames.l9 and surface and surface.parents9 or nil
     st.frames.returns = st.frames.l8 and surface and surface.widgetReturns or nil
     st.frames.state9 = st.frames.l9 and surface and surface.widgetState or nil -- level 9: each widget method's state role and slot
     st.frames.templates8 = st.frames.l8 and surface and surface.templates8 or nil
@@ -2666,6 +2667,7 @@ decodeSurface = function(client, root)
     if ff then
         local t = jns.Json.Decode(ff:read("*a")); ff:close()
         s.frameFields9 = t and t.clients and t.clients[client]
+        s.parents9 = t and t.parents and t.parents[client] -- measured parents (gap W13); "" is no parent
     end
     local tf = io.open(root .. "/tools/clients/templates.json", "r")
     if tf then
@@ -2803,8 +2805,11 @@ function H.applyGameData(st, game, generic)
                 -- Level 9 (#399): GetParent of a census frame is its XML parent, or else the census frame whose name it starts with
                 -- (ChatFrame2EditBox: $parentEditBox of ChatFrame2).
                 if st.frames.l9 and ws(fr).parent == nil then
-                    local pn = type(data9) == "table" and data9.p or nil
-                    if not pn then
+                    -- Measured first (CTProbe gap W13, frame-fields.json "parents"): a frame the probe read has the parent it had in game.
+                    local measured = st.frames.parents9 and st.frames.parents9[k]
+                    local pn = measured ~= nil and measured ~= "" and measured or (type(data9) == "table" and data9.p or nil)
+                    if measured == "" then pn = nil
+                    elseif not pn then
                         for i = #k - 1, 1, -1 do
                             local sub = k:sub(1, i)
                             if type(frames[sub]) == "table" and frames[sub].kind then pn = sub; break end

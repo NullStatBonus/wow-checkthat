@@ -474,8 +474,31 @@ test("fix/l9-399: SetParent moves a frame in GetChildren", function()
 end)
 
 test("fix/l9-399 level 9: GetParent of a census frame is its XML parent or the census frame it is named after", function()
-    T.eq(ok(9, function() return rawequal(ChatFrame2EditBox:GetParent(), ChatFrame2), rawequal(AddFriendFrame:GetParent(), UIParent) end, FOREVER), "returned [true, true]")
+    T.eq(ok(9, function() return rawequal(AddonListClearButton:GetParent(), AddonList), rawequal(AddFriendFrame:GetParent(), UIParent) end, FOREVER), "returned [true, true]")
     T.eq(ok(8, function() return ChatFrame2EditBox:GetParent() == nil end, FOREVER), "returned [true]")
+end)
+
+test("level 9 (#399, gap W13): GetParent of a census frame the probe read is the parent it had in game, not the name-prefix guess", function()
+    local f = function()
+        return rawequal(ActionButton1:GetParent(), MainActionBarButtonContainer1), -- the prefix rule would find no frame
+            ActionBarActionEventsFrame:GetParent() == nil, -- a root in game
+            rawequal(AddonListClearButton:GetParent(), AddonList) -- not in the measured map: the prefix rule still answers
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, true, true]")
+    T.eq(ok(9, f, ERA), "returned [true, true, true]")
+    T.eq(ok(8, function() return ActionButton1:GetParent() == nil end, FOREVER), "returned [true]")
+end)
+
+test("level 9 (#399, gap W13): frame-fields.json keeps format 1 and adds parents (a name, or \"\" for none) per client", function()
+    local jns = {}
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", jns)
+    local fh = assert(io.open("tools/clients/frame-fields.json", "r"))
+    local data = jns.Json.Decode(fh:read("*a")); fh:close()
+    T.eq(data.format, 1)
+    T.eq(data.parents.era.ActionButton10, "MainActionBarButtonContainer10")
+    T.eq(data.parents.forever.ActionBarActionEventsFrame, "")
+    T.eq(data.parents.forever.AddonListClearButton, nil) -- beyond the 3,000 frames measured: the name-prefix rule answers
+    T.eq(data.parents.forever.ChatFrame2EditBox, "UIParent") -- measured, where the prefix rule said ChatFrame2
 end)
 
 test("fix/l9-399: frame-fields.json keeps format 1, a node is a type or { t, f, c }", function()
