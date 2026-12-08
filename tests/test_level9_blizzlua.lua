@@ -127,6 +127,100 @@ helpers("level 9: AuraUtil.ForEachAura stops when the callback answers true", fu
     return table.concat(seen, ","), byName
 end, "returned [A,B, C]", "returned [, nil]")
 
+-- AuraUtil.lua, classic_era 1.15.9.71313 and forever 1.60.1.71309: the same C_UnitAuras path on both clients (#402).
+helpers("level 9: AuraUtil.ForEachAura walks the character's auras, packed or unpacked, and FindAura stops at the predicate (#402)", function(ctx)
+    ctx.character({ auras = { player = { { name = "Fort", spellId = 21562, duration = 30, expires = 130, source = "player" },
+        { name = "Curse", spellId = 1, harmful = true, dispelName = "Curse", source = "target" } } } })
+    local names, packed, harmful = {}, {}, {}
+    AuraUtil.ForEachAura("player", "HELPFUL", nil, function(name, icon, count, dispel, duration) names[#names + 1] = name .. ":" .. tostring(duration) end)
+    AuraUtil.ForEachAura("player", "HELPFUL|HARMFUL", nil, function(a) packed[#packed + 1] = a.auraInstanceID .. a.name end, true)
+    AuraUtil.ForEachAura("player", "HARMFUL", nil, function(name) harmful[#harmful + 1] = name end)
+    local seen
+    local n, _, _, dispel = AuraUtil.FindAura(function(arg1, arg2, arg3, name) seen = arg1 .. arg2 .. arg3 .. name; return name == "Curse" end, "player", "HELPFUL|HARMFUL", "a", "b", "c")
+    return table.concat(names, ","), table.concat(packed, ","), table.concat(harmful, ","), n, dispel, seen
+end, "returned [Fort:30, 1Fort,2Curse, Curse, Curse, Curse, abcCurse]", nil, true)
+
+helpers("level 9: AuraUtil.SetDataProvider swaps the aura source and ClearDataProvider restores C_UnitAuras (#402)", function()
+    local fake = { GetAuraDataByAuraInstanceID = function(unit, id) return { name = unit .. id } end,
+        GetAuraDataBySpellName = function(_, n) return { name = n .. "!" , points = {} } end }
+    AuraUtil.SetDataProvider(fake)
+    local viaProvider, byName = AuraUtil.GetAuraDataByAuraInstanceID("player", 7).name, AuraUtil.FindAuraByName("X", "player")
+    AuraUtil.ClearDataProvider()
+    return viaProvider, byName, AuraUtil.FindAuraByName("X", "player")
+end, "returned [player7, X!, nil]", nil, true)
+
+helpers("level 9: AuraUtil compare functions order the player's auras, priority, then id (#402)", function()
+    local function sorted(cmp, list) table.sort(list, cmp); local o = {} for _, a in ipairs(list) do o[#o + 1] = a.auraInstanceID end return table.concat(o, "") end
+    local function A(id, t) t.auraInstanceID = id; return t end
+    local default = sorted(AuraUtil.DefaultAuraCompare, { A(1, {}), A(2, { sourceUnit = "player" }), A(3, { isPriorityAura = true }), A(4, { canApplyAura = true }), A(5, { sourceUnit = "target" }) })
+    local big = sorted(AuraUtil.BigDefensiveAuraCompare, { A(1, { sourceUnit = "player", expirationTime = 90 }), A(2, { sourceUnit = "target", expirationTime = 10 }), A(3, { sourceUnit = "target", expirationTime = 50 }), A(4, { sourceUnit = "target", expirationTime = 50 }) })
+    local frame = sorted(AuraUtil.UnitFrameDebuffComparator, { A(1, { debuffType = 2 }), A(2, { debuffType = 1, sourceUnit = "target" }), A(3, { debuffType = 1, sourceUnit = "player" }) })
+    return default, big, frame
+end, "returned [23415, 3421, 321]", nil)
+
+helpers("level 9: AuraUtil.ProcessAura sorts an aura into buff, debuff or dispel and sets its type (#402)", function()
+    local T_, U = AuraUtil.AuraUpdateChangedType, AuraUtil.UnitFrameDebuffType
+    local boss = { isBossAura = true, isHarmful = true, spellId = 1 }
+    local debuff = { isHarmful = true, spellId = 2, sourceUnit = "target" }
+    local onlyDispel = { isHarmful = true, spellId = 2 }
+    local mine = { isHelpful = true, spellId = 3, sourceUnit = "player", canApplyAura = true }
+    local other = { isHelpful = true, spellId = 3, sourceUnit = "target" }
+    local raid = { isHarmful = true, isRaid = true, dispelName = "Magic", spellId = 4 }
+    return AuraUtil.ProcessAura(nil), AuraUtil.ProcessAura({ isNameplateOnly = true, isHarmful = true }), AuraUtil.ProcessAura(boss), boss.debuffType == U.BossDebuff,
+        AuraUtil.ProcessAura(debuff), debuff.debuffType == U.NonBossDebuff, AuraUtil.ProcessAura(onlyDispel, true), AuraUtil.ProcessAura(mine), mine.isBuff,
+        AuraUtil.ProcessAura(other), AuraUtil.ProcessAura(debuff, false, false, true), AuraUtil.ProcessAura(raid), raid.debuffType == U.NonBossRaidDebuff,
+        AuraUtil.ProcessAura({ isHarmful = true, isRaid = true, dispelName = "Magic" }, false, false, false, true), AuraUtil.IsRoleAura({ isHealerRoleAura = true }),
+        T_.Dispel
+end, "returned [1, 1, 2, true, 2, true, 1, 3, true, 1, 1, 4, true, 1, true, 4]", nil)
+
+test("level 9: AuraUtil.IsPriorityDebuff names Forbearance for a paladin, and Weakened Soul for a priest on Era only (#402)", function()
+    local function f(class)
+        return function(ctx)
+            ctx.character({ player = { class = class } })
+            return AuraUtil.IsPriorityDebuff(25771), AuraUtil.IsPriorityDebuff(6788), AuraUtil.IsPriorityDebuff(1)
+        end
+    end
+    T.eq(ok(9, f("PALADIN"), ERA), "returned [true, false, false]")
+    T.eq(ok(9, f("PRIEST"), ERA), "returned [false, true, false]")
+    T.eq(ok(9, f("PALADIN"), FOREVER), "returned [true, false, false]")
+    T.eq(ok(9, f("PRIEST"), FOREVER), "returned [false, false, false]")
+end)
+
+test("level 9: AuraUtil carries the compare functions of each client's source: Era has two and Forever has the sorting set (#402)", function()
+    local function f() return AuraUtil.DefaultAuraCompare ~= nil, AuraUtil.ExpirationAuraCompare ~= nil, AuraUtil.NameAuraCompare ~= nil, AuraUtil.GetUnitAuras ~= nil end
+    T.eq(ok(9, f, ERA), "returned [true, false, false, false]")
+    T.eq(ok(9, f, FOREVER), "returned [true, true, true, true]")
+    local function g()
+        local function A(id, t) t.auraInstanceID = id; return t end
+        local function sorted(cmp, list) table.sort(list, cmp); local o = {} for _, a in ipairs(list) do o[#o + 1] = a.auraInstanceID end return table.concat(o) end
+        return sorted(AuraUtil.ExpirationOnlyAuraCompare, { A(1, { expirationTime = 0 }), A(2, { expirationTime = 50 }), A(3, { expirationTime = 20 }) }),
+            sorted(AuraUtil.NameOnlyAuraCompare, { A(1, { name = "b" }), A(2, { name = "a" }) }), sorted(AuraUtil.NameAuraCompare, { A(1, { name = "a" }), A(2, { name = "b", sourceUnit = "player" }) }),
+            sorted(AuraUtil.AuraInstanceIDOnlyAuraCompare, { A(2, {}), A(1, {}) }), sorted(AuraUtil.ExpirationAuraCompare, { A(1, { expirationTime = 0 }), A(2, { expirationTime = 9 }) })
+    end
+    T.eq(ok(9, g, FOREVER), "returned [321, 21, 21, 12, 21]")
+end)
+
+helpers("level 9: AuraUtil.RefreshAuras shows a button for each aura and hides the rest (#402)", function(ctx)
+    ctx.character({ auras = { player = { { name = "Fort", icon = 135987, spellId = 21562, duration = 30, expires = 130 }, { name = "Bad", icon = 1, harmful = true, dispelName = "Magic", duration = 10, expires = 20 } } } })
+    local function button(name)
+        local b = CreateFrame("Frame", name, UIParent)
+        b.icon, b.cd = CreateFrame("Frame", name .. "Icon", UIParent), nil
+        b.icon.SetTexture = function(self, t) self.tex = t end
+        b.border = CreateFrame("Frame", name .. "Border", UIParent)
+        b.border.SetVertexColor = function(self, r, g, bl) self.rgb = { r, g, bl } end
+        b:Hide()
+        return b
+    end
+    local frame = CreateFrame("Frame", "AUFrame", UIParent)
+    local buffs = { button("AUFrameBuff1"), button("AUFrameBuff2") }
+    local debuffs = { button("AUFrameDebuff1"), button("AUFrameDebuff2") }
+    buffs[2]:Show()
+    debuffs[2]:Show()
+    AuraUtil.RefreshAuras(frame, "player", 2, nil, false, true)
+    AuraUtil.RefreshAuras(frame, "player", 2, nil, false, false)
+    return buffs[1]:IsShown(), buffs[1].icon.tex, buffs[2]:IsShown(), debuffs[1]:IsShown(), debuffs[1].icon.tex, debuffs[1].border.rgb ~= nil, debuffs[2]:IsShown(), frame.debuffTotal, frame.hasDispellable
+end, "returned [true, 135987, false, true, 1, true, false, 1, 1]", nil, true)
+
 helpers("level 9: ItemLocation from a bag slot and an equipment slot", function()
     local bag = ItemLocation:CreateFromBagAndSlot(0, 3)
     local eq = ItemLocation:CreateFromEquipmentSlot(16)

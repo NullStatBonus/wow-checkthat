@@ -2225,10 +2225,14 @@ return function(env)
         defs.UIDropDownMenu_EnableDropDown = function(frame) ddEnabled(frame, true) end
         defs.UIDropDownMenu_DisableDropDown = function(frame) ddEnabled(frame, false) end
 
-        -- AuraUtil: Blizzard_FrameXMLUtil/AuraUtil.lua (live; era reads C_UnitAuras the same way). UnpackAuraData, FindAura,
-        -- FindAuraByName and ForEachAura over C_UnitAuras: an idle character has no auras, so a loop never calls back.
+        -- AuraUtil: Blizzard_FrameXMLUtil/AuraUtil.lua, read from wow-ui-source classic_era (1.15.9.71313, commit 7ad9be4573; with
+        -- Classic/AuraUtil.lua) and forever (1.60.1.71309, commit e52e9b10ac; with Mainline/AuraUtil.lua). Both read C_UnitAuras (era has no
+        -- UnitAura path). UnpackAuraData, FindAura, FindAuraByName, ForEachAura, ProcessAura, the compare functions and RefreshAuras;
+        -- the harness installs only the names a client has (era has no GetUnitAuras, ExpirationAuraCompare, NameAuraCompare ...).
+        -- An idle character has no auras, so a loop never calls back.
+        local dataProvider -- AuraUtil.SetDataProvider; nil is C_UnitAuras
         local function provider(name)
-            local c = _G.C_UnitAuras
+            local c = dataProvider or _G.C_UnitAuras
             local fn = type(c) == "table" and c[name]
             return type(fn) == "function" and fn or nil
         end
@@ -2242,6 +2246,16 @@ return function(env)
             local get = provider("GetAuraDataByIndex")
             local a = get and get(unit, index, filter)
             return type(a) == "table" and a or nil
+        end
+        defs["AuraUtil.SetDataProvider"] = function(p) dataProvider = p end
+        defs["AuraUtil.ClearDataProvider"] = function() dataProvider = nil end
+        defs["AuraUtil.GetAuraDataByAuraInstanceID"] = function(...)
+            local get = provider("GetAuraDataByAuraInstanceID")
+            if get then return get(...) end
+        end
+        defs["AuraUtil.GetUnitAuras"] = function(...) -- forever only
+            local get = provider("GetUnitAuras")
+            if get then return get(...) end
         end
         defs["AuraUtil.UnpackAuraData"] = unpackAura
         defs["AuraUtil.FindAura"] = function(predicate, unit, filter, arg1, arg2, arg3)
@@ -2288,6 +2302,206 @@ return function(env)
             end
         end
         defs["AuraUtil.CreateFilterString"] = function(...) return table.concat({ ... }, "|") end
+
+        -- The compare functions: a sorted aura list puts the player's own auras first. UnitIsUnit is read when called.
+        local function fromPlayer(a) return (a.sourceUnit ~= nil) and _G.UnitIsUnit("player", a.sourceUnit) or false end
+        local function sortExpiry(a) if a.expirationTime == nil or a.expirationTime == 0 then return math.huge end return a.expirationTime end
+        local function playerFirst(a, b) -- the first three rules of DefaultAuraCompare: nil when they tie
+            local af, bf = fromPlayer(a), fromPlayer(b)
+            if af ~= bf then return true, af end
+            if a.isPriorityAura ~= b.isPriorityAura then return true, a.isPriorityAura end
+            if a.canApplyAura ~= b.canApplyAura then return true, a.canApplyAura end
+        end
+        local function defaultCompare(a, b)
+            local decided, answer = playerFirst(a, b)
+            if decided then return answer end
+            return a.auraInstanceID < b.auraInstanceID
+        end
+        defs["AuraUtil.DefaultAuraCompare"] = defaultCompare
+        defs["AuraUtil.BigDefensiveAuraCompare"] = function(a, b)
+            local af, bf = fromPlayer(a), fromPlayer(b)
+            if af ~= bf then return not af end -- prefers an aura the player did not cast
+            if a.expirationTime ~= b.expirationTime then return a.expirationTime > b.expirationTime end
+            return a.auraInstanceID < b.auraInstanceID
+        end
+        defs["AuraUtil.UnitFrameDebuffComparator"] = function(a, b)
+            if a.debuffType ~= b.debuffType then return a.debuffType < b.debuffType end
+            return defaultCompare(a, b)
+        end
+        -- Forever only from here to NameOnlyAuraCompare.
+        defs["AuraUtil.ImportantOnlyAuraCompare"] = function(a, b)
+            local isImportant = _G.C_Spell and _G.C_Spell.IsSpellImportant
+            local ai = a.spellId ~= nil and isImportant(a.spellId)
+            local bi = b.spellId ~= nil and isImportant(b.spellId)
+            if ai ~= bi then return ai end
+            return a.auraInstanceID < b.auraInstanceID
+        end
+        defs["AuraUtil.ExpirationAuraCompare"] = function(a, b)
+            local decided, answer = playerFirst(a, b)
+            if decided then return answer end
+            local ae, be = sortExpiry(a), sortExpiry(b) -- permanent auras sort after timed auras
+            if ae ~= be then return ae < be end
+            return a.auraInstanceID < b.auraInstanceID
+        end
+        defs["AuraUtil.ExpirationOnlyAuraCompare"] = function(a, b)
+            local ae, be = sortExpiry(a), sortExpiry(b)
+            if ae ~= be then return ae < be end
+            return a.auraInstanceID < b.auraInstanceID
+        end
+        defs["AuraUtil.NameOnlyAuraCompare"] = function(a, b)
+            local an, bn = a.name or "", b.name or ""
+            if an ~= bn then return an < bn end
+            return a.auraInstanceID < b.auraInstanceID
+        end
+        defs["AuraUtil.NameAuraCompare"] = function(a, b)
+            local decided, answer = playerFirst(a, b)
+            if decided then return answer end
+            return defs["AuraUtil.NameOnlyAuraCompare"](a, b)
+        end
+        defs["AuraUtil.AuraInstanceIDOnlyAuraCompare"] = function(a, b) return a.auraInstanceID < b.auraInstanceID end
+
+        -- ProcessAura and what it asks. The game caches C_Spell answers until combat starts or ends; here each call asks again
+        -- (unmeasured, chosen). IsPriorityDebuff reads the class when called (the game reads it once at load): era adds Forbearance
+        -- (25771) for a paladin and Weakened Soul (6788) for a priest, forever only Forbearance (Classic/AuraUtil.lua, Mainline/AuraUtil.lua).
+        local function spellCall(name, ...)
+            local c = _G.C_Spell
+            local fn = type(c) == "table" and c[name]
+            if type(fn) == "function" then return fn(...) end
+        end
+        local MINE = { player = true, pet = true, vehicle = true }
+        local function visibility(spellId)
+            local inCombat = _G.UnitAffectingCombat and _G.UnitAffectingCombat("player")
+            local kinds = _G.Enum and _G.Enum.SpellAuraVisibilityType
+            return spellCall("GetVisibilityInfo", spellId, kinds and (inCombat and kinds.RaidInCombat or kinds.RaidOutOfCombat))
+        end
+        defs["AuraUtil.CheckIsPriorityAura"] = function(spellId) return spellCall("IsPriorityAura", spellId) end
+        defs["AuraUtil.IsPriorityDebuff"] = function(spellId)
+            local class = select(2, _G.UnitClass("player"))
+            if class == "PALADIN" and spellId == 25771 then return true end
+            if era and class == "PRIEST" and spellId == 6788 then return true end
+            return defs["AuraUtil.CheckIsPriorityAura"](spellId)
+        end
+        defs["AuraUtil.ShouldDisplayDebuff"] = function(unitCaster, spellId)
+            local hasCustom, alwaysShowMine, showForMySpec = visibility(spellId)
+            if hasCustom then return showForMySpec or (alwaysShowMine and (MINE[unitCaster] or false)) end
+            return true
+        end
+        defs["AuraUtil.ShouldDisplayBuff"] = function(unitCaster, spellId, canApplyAura)
+            local hasCustom, alwaysShowMine, showForMySpec = visibility(spellId)
+            if hasCustom then return showForMySpec or (alwaysShowMine and (MINE[unitCaster] or false)) end
+            if MINE[unitCaster] and canApplyAura then return not spellCall("IsSelfBuff", spellId) end
+            return false
+        end
+        defs["AuraUtil.IsBigDefensive"] = function(aura)
+            if aura.isBigDefensive ~= nil then return aura.isBigDefensive end
+            local fn = provider("AuraIsBigDefensive")
+            return fn and fn(aura.spellId)
+        end
+        -- The debuff border colors, from the DEBUFF_TYPE_*_COLOR globals when called (the game builds the table once at load).
+        local function debuffInfo(dispelType)
+            local g = _G
+            local info = {
+                Magic = { color = g.DEBUFF_TYPE_MAGIC_COLOR, abbreviation = g.DEBUFF_SYMBOL_MAGIC }, Curse = { color = g.DEBUFF_TYPE_CURSE_COLOR, abbreviation = g.DEBUFF_SYMBOL_CURSE },
+                Disease = { color = g.DEBUFF_TYPE_DISEASE_COLOR, abbreviation = g.DEBUFF_SYMBOL_DISEASE }, Poison = { color = g.DEBUFF_TYPE_POISON_COLOR, abbreviation = g.DEBUFF_SYMBOL_POISON },
+                Bleed = { color = g.DEBUFF_TYPE_BLEED_COLOR, abbreviation = g.DEBUFF_SYMBOL_BLEED }, None = { color = g.DEBUFF_TYPE_NONE_COLOR, abbreviation = "" },
+            }
+            return info[dispelType] or info.None
+        end
+        defs["AuraUtil.GetAuraBorderColor"] = function(dispelType) return debuffInfo(dispelType).color end -- forever only
+        defs["AuraUtil.SetAuraBorderColor"] = function(borderRegion, dispelType) borderRegion:SetVertexColor(debuffInfo(dispelType).color:GetRGBA()) end
+        defs["AuraUtil.IsRoleAura"] = function(aura) return aura.isTankRoleAura or aura.isHealerRoleAura or aura.isDPSRoleAura end
+        defs["AuraUtil.ProcessAura"] = function(aura, displayOnlyDispellable, ignoreBuffs, ignoreDebuffs, ignoreDispelDebuffs)
+            local U = _G.AuraUtil
+            local changed, kind = U.AuraUpdateChangedType, U.UnitFrameDebuffType
+            if aura == nil or aura.isNameplateOnly then return changed.None end
+            local boss = aura.isBossAura or U.IsRoleAura(aura)
+            if boss and not aura.isRaid and not ignoreDebuffs then
+                aura.debuffType = aura.isHarmful and kind.BossDebuff or kind.BossBuff
+                return changed.Debuff
+            elseif aura.isHarmful and not aura.isRaid and not ignoreDebuffs then
+                if U.IsPriorityDebuff(aura.spellId) then
+                    aura.debuffType = kind.PriorityDebuff
+                    return changed.Debuff
+                elseif not displayOnlyDispellable and U.ShouldDisplayDebuff(aura.sourceUnit, aura.spellId) then
+                    aura.debuffType = kind.NonBossDebuff
+                    return changed.Debuff
+                end
+            elseif aura.isHelpful and not ignoreBuffs and U.ShouldDisplayBuff(aura.sourceUnit, aura.spellId, aura.canApplyAura) then
+                aura.isBuff = true
+                aura.isPriorityAura = U.IsPriorityDebuff(aura.spellId)
+                return changed.Buff
+            elseif aura.isHarmful and aura.isRaid then
+                if displayOnlyDispellable and not ignoreDebuffs and not boss and U.ShouldDisplayDebuff(aura.sourceUnit, aura.spellId)
+                    and not U.IsPriorityDebuff(aura.spellId) then
+                    aura.debuffType = kind.NonBossRaidDebuff
+                    return changed.Debuff
+                elseif not ignoreDispelDebuffs and U.DispellableDebuffTypes[aura.dispelName] ~= nil then
+                    aura.debuffType = boss and kind.BossDebuff or kind.NonBossRaidDebuff
+                    return changed.Dispel
+                end
+            end
+            return changed.None
+        end
+
+        -- RefreshAuras: the party and pet frames' buff and debuff buttons (Name .. suffix .. n, with Icon, Border and Cooldown children).
+        -- A button the frame lacks ends a buff loop; a missing debuff button errors, as it does in the game. SHOW_CASTABLE_DEBUFFS and
+        -- the two CVars are read when called.
+        local function showCooldown(button, expirationTime, duration)
+            local cd = _G[button .. "Cooldown"]
+            if cd then _G.CooldownFrame_Set(cd, expirationTime - duration, duration, true) end
+        end
+        local function cvarOn(name) return _G.CVarCallbackRegistry:GetCVarValueBool(name) end
+        local function refreshBuffs(frame, unit, numBuffs, suffix, checkCVar)
+            local frameName = frame:GetName()
+            frame.hasDispellable = nil
+            numBuffs = numBuffs or _G.MAX_PARTY_BUFFS
+            suffix = suffix or "Buff"
+            local filter = (checkCVar and cvarOn("showCastableBuffs") and _G.UnitCanAssist("player", unit)) and "HELPFUL|RAID" or "HELPFUL"
+            local shown = 0
+            defs["AuraUtil.ForEachAura"](unit, filter, numBuffs, function(_, icon, _, _, duration, expirationTime)
+                if icon then
+                    shown = shown + 1
+                    local name = frameName .. suffix .. shown
+                    _G[name .. "Icon"]:SetTexture(icon)
+                    showCooldown(name, expirationTime, duration)
+                    _G[name]:Show()
+                end
+                return shown >= numBuffs
+            end)
+            for i = shown + 1, numBuffs do
+                local button = _G[frameName .. suffix .. i]
+                if not button then break end
+                button:Hide()
+            end
+        end
+        local function refreshDebuffs(frame, unit, numDebuffs, suffix, checkCVar)
+            local frameName = frame:GetName()
+            suffix = suffix or "Debuff"
+            local base = frameName .. suffix
+            frame.hasDispellable = nil
+            numDebuffs = numDebuffs or _G.MAX_PARTY_DEBUFFS
+            local total = 0
+            local isEnemy = _G.UnitCanAttack("player", unit)
+            local filter = (checkCVar and cvarOn("showDispelDebuffs") and _G.UnitCanAssist("player", unit)) and "HARMFUL|RAID" or "HARMFUL"
+            defs["AuraUtil.ForEachAura"](unit, filter, numDebuffs, function(_, icon, _, debuffType, duration, expirationTime, caster)
+                if icon and (_G.SHOW_CASTABLE_DEBUFFS == "0" or not isEnemy or caster == "player") then
+                    total = total + 1
+                    local name = base .. total
+                    _G[name .. "Icon"]:SetTexture(icon)
+                    _G.AuraUtil.SetAuraBorderColor(_G[name .. "Border"], debuffType)
+                    frame.hasDispellable = 1
+                    showCooldown(name, expirationTime, duration)
+                    _G[name]:Show()
+                end
+                return total >= numDebuffs
+            end)
+            for i = total + 1, numDebuffs do _G[base .. i]:Hide() end
+            frame.debuffTotal = total
+            if frame.numDebuffs and total >= frame.numDebuffs then frame.debuffCountdown = 30 end
+        end
+        defs["AuraUtil.RefreshAuras"] = function(frame, unit, numAuras, suffix, checkCVar, showBuffs)
+            if showBuffs then refreshBuffs(frame, unit, numAuras, suffix, checkCVar) else refreshDebuffs(frame, unit, numAuras, suffix, checkCVar) end
+        end
 
         -- ItemLocation and ItemLocationMixin: Blizzard_ObjectAPI/Classic/ItemLocation.lua (era) and Mainline/ItemLocation.lua (forever), same
         -- code. IsValid asks C_Item.DoesItemExist, so an idle character's slots are not valid.
