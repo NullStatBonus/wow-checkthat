@@ -151,7 +151,7 @@ return function(env)
     end)
     -- Measured (CTProbe v20, gap I10, issue #462): a put-down of the item on the cursor fires CURSOR_CHANGED(true, 0, 1, 0), ITEM_LOCK_CHANGED and ITEM_UNLOCKED of the
     -- target slot. Forever 1.60.1 (an empty other slot) fired the cursor event first; Era 1.15.9 (back into the same slot) fired it last. Whether the order follows
-    -- the client or the target slot is unmeasured: the fake follows the client. No unlock event of the source slot was seen. A put-down on a full other slot (a swap) is unmeasured: the fake keeps the old behaviour, the pick-up replaces the cursor.
+    -- the client or the target slot is unmeasured (gap I10): the fake follows the client. No unlock event of the source slot was seen. A put-down on a full other slot (a swap) is unmeasured (gap I10): the fake keeps the old behaviour, the pick-up replaces the cursor.
     local function putDown(c, bag, slot)
         local cur = c.cursor
         local from = cur.from

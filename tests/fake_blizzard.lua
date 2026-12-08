@@ -2360,8 +2360,8 @@ return function(env)
         end
         defs["AuraUtil.AuraInstanceIDOnlyAuraCompare"] = function(a, b) return a.auraInstanceID < b.auraInstanceID end
 
-        -- ProcessAura and what it asks. The game caches C_Spell answers until combat starts or ends; here each call asks again
-        -- (unmeasured, chosen). IsPriorityDebuff reads the class when called (the game reads it once at load): era adds Forbearance
+        -- ProcessAura and what it asks. The game caches C_Spell answers until combat starts or ends; here each call asks again, a
+        -- known difference from the source, so a test that changes an answer sees it at once. IsPriorityDebuff reads the class when called (the game reads it once at load): era adds Forbearance
         -- (25771) for a paladin and Weakened Soul (6788) for a priest, forever only Forbearance (Classic/AuraUtil.lua, Mainline/AuraUtil.lua).
         local function spellCall(name, ...)
             local c = _G.C_Spell
@@ -2393,7 +2393,7 @@ return function(env)
             return false
         end
         -- IsBigDefensive reads C_UnitAuras itself, not the data provider (AuraUtil.lua; EditMode data carries isBigDefensive instead). The game
-        -- caches the answer until combat changes; here each call asks again (unmeasured, chosen). A client without the function errors, as in the game.
+        -- caches the answer until combat changes; here each call asks again (a known difference from the source, as above). A client without the function errors, as in the game.
         defs["AuraUtil.IsBigDefensive"] = function(aura)
             if aura.isBigDefensive ~= nil then return aura.isBigDefensive end
             local call = _G.securecallfunction or function(fn, ...) return fn(...) end

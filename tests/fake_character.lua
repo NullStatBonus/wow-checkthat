@@ -611,7 +611,7 @@ return function(env)
     -- tests/harness.lua asks st.frames.charTooltip). Measured (CTProbe v19, Era 1.15.9.71313 and Forever 1.60.1.71309, gap T3): the name is the
     -- first line, white for a common item and the quality colour above it (green for an uncommon one), an aura name is gold (1, 0.82, 0 on Era,
     -- 1, 0.824, 0 on Forever) and every other line is white (an aura's own "Spell ID" and time lines are gold; a "Use:" line is green).
-    -- Chosen, not measured: the lines after the name are the test's own data (item or aura field tooltip = { "text", { left =, right =, color =,
+    -- Chosen, not measured (gap T3): the lines after the name are the test's own data (item or aura field tooltip = { "text", { left =, right =, color =,
     -- rightColor = } }), and an item or aura with no tooltip field shows its name alone. Forever shows an aura's dispel type at the right of the name.
     local QRGB = { [0] = { 0.616, 0.616, 0.616 }, [1] = { 1, 1, 1 }, [2] = { 0.118, 1, 0 }, [3] = { 0, 0.439, 0.867 }, [4] = { 0.639, 0.208, 0.933 },
         [5] = { 1, 0.502, 0 }, [6] = { 0.9, 0.8, 0.5 }, [7] = { 0, 0.8, 1 }, [8] = { 0, 0.8, 1 } }
