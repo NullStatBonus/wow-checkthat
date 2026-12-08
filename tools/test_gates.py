@@ -408,19 +408,20 @@ class Stamp(unittest.TestCase):
         # git add -N records no blob: a commit leaves the file out, and git add -A takes its content (#456)
         # A name that reads as pathspec magic (:x) or a glob is a literal path; a file removed after git add -N is out of both trees.
         r = Repo(self)
-        for name in ("tools/new.py", ":x[1].py", "tools/gone.py"):
+        odd = "x[1].py" if os.name == "nt" else ":x[1].py"  # Windows file names cannot hold a colon
+        for name in ("tools/new.py", odd, "tools/gone.py"):
             r.write(name, "x\n", stage=False)
         r.git("add", "-N", "tools/new.py", "tools/gone.py")
-        r.git("add", "-N", ":(literal):x[1].py")
+        r.git("add", "-N", ":(literal)" + odd)
         os.remove(os.path.join(r.dir, "tools", "gone.py"))
-        self.assertEqual(gates.index_flags(r.dir), ([], [":x[1].py", "tools/gone.py", "tools/new.py"]))
+        self.assertEqual(gates.index_flags(r.dir), ([], sorted([odd, "tools/gone.py", "tools/new.py"])))
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         env = gates.temp_index(r.dir, tmp)
         self.assertEqual(gates.run_git(r.dir, ["write-tree"], env), r.git("write-tree").strip())
-        self.assertEqual(gates.index_flags(r.dir), ([], [":x[1].py", "tools/gone.py", "tools/new.py"]), "the real index is untouched")
+        self.assertEqual(gates.index_flags(r.dir), ([], sorted([odd, "tools/gone.py", "tools/new.py"])), "the real index is untouched")
         tree = gates.worktree_tree(r.dir)
-        for name in ("tools/new.py", ":x[1].py"):
+        for name in ("tools/new.py", odd):
             self.assertEqual(r.git("rev-parse", "%s:%s" % (tree, name)).strip(), r.git("hash-object", name).strip(), name)
         self.assertNotIn("gone.py", r.git("ls-tree", "-r", "--name-only", tree))
 
