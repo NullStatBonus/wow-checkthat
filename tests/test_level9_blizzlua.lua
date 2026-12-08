@@ -221,6 +221,100 @@ helpers("level 9: AuraUtil.RefreshAuras shows a button for each aura and hides t
     return buffs[1]:IsShown(), buffs[1].icon.tex, buffs[2]:IsShown(), debuffs[1]:IsShown(), debuffs[1].icon.tex, debuffs[1].border.rgb ~= nil, debuffs[2]:IsShown(), frame.debuffTotal, frame.hasDispellable
 end, "returned [true, 135987, false, true, 1, true, false, 1, 1]", nil, true)
 
+-- AuraUtil.lua, classic_era 1.15.9.71313 and forever 1.60.1.71309 (#402): the debuff display table, symbol, border and dispel icon helpers.
+test("level 9: AuraUtil debuff display helpers follow each client's source: Era colors the border, Forever sets atlases and a dispel icon (#402)", function()
+    local function f()
+        local fs = { SetText = function(s, t) s.text = t end, Show = function(s) s.shown = true end, Hide = function(s) s.shown = false end }
+        AuraUtil.SetAuraSymbol(fs, "Magic")
+        local symbolOff = tostring(fs.shown) .. tostring(fs.text)
+        SetCVar("colorblindMode", "1")
+        AuraUtil.SetAuraSymbol(fs, "Magic")
+        local symbolOn = tostring(fs.shown) .. tostring(fs.text == DEBUFF_SYMBOL_MAGIC) .. type(fs.text)
+        local border = { SetVertexColor = function(s) s.colored = true end, SetAtlas = function(s, a) s.atlas = a end, Show = function(s) s.shown = true end, Hide = function(s) s.shown = false end }
+        AuraUtil.SetAuraBorderAtlas(border, "Magic", true)
+        local a = tostring(border.atlas) .. tostring(border.colored)
+        border.atlas, border.colored = nil, nil
+        AuraUtil.SetAuraBorderAtlas(border, "Unknown", true)
+        local b = tostring(border.atlas) .. tostring(border.colored)
+        border.atlas = nil
+        AuraUtil.SetAuraBorderAtlasFromAura(border, { isHarmful = true, dispelName = "Curse" }, false)
+        local c = tostring(border.shown) .. tostring(border.atlas)
+        AuraUtil.SetAuraBorderAtlasFromAura(border, { isHarmful = false })
+        local t = AuraUtil.GetDebuffDisplayInfoTable()
+        SetCVar("colorblindMode", "0")
+        return symbolOff, symbolOn, a, b, c, tostring(border.shown), t.Magic.basicAtlas, t.Magic.dispelAtlas, tostring(t.None.dispelAtlas), tostring(t.None.basicAtlas), tostring(t.Magic.dispelIconAtlas), t.Bleed.color == DEBUFF_TYPE_BLEED_COLOR
+    end
+    T.eq(ok(9, f, ERA), "returned [falsenil, truetruestring, niltrue, niltrue, truenil, false, ui-debuff-border-magic-noicon, ui-debuff-border-magic-icon, nil, ui-debuff-border-default-noicon, nil, true]")
+    T.eq(ok(9, f, FOREVER), "returned [falsenil, truetruestring, ui-debuff-border-magic-iconnil, ui-debuff-border-default-noiconnil, trueui-debuff-border-curse-noicon, false, ui-debuff-border-magic-noicon, ui-debuff-border-magic-icon, nil, ui-debuff-border-default-noicon, RaidFrame-Icon-DebuffMagic, true]")
+end)
+
+test("level 9: AuraUtil dispel type icons and filter string checks exist on Forever only and follow its source (#402)", function()
+    local function f()
+        local t = { SetAtlas = function(s, a) s.atlas = a end, SetTexture = function(s, v) s.tex = v; s.atlas = nil end }
+        local keep = C_Texture.GetAtlasInfo
+        C_Texture.GetAtlasInfo = function(name) if name == "RaidFrame-Icon-DebuffMagic" then return { width = 1, height = 1 } end end
+        AuraUtil.SetAuraDispelTypeIcon(t, "Magic")
+        local known = tostring(t.atlas)
+        t.tex = "unset"
+        AuraUtil.SetAuraDispelTypeIcon(t, "None")
+        C_Texture.GetAtlasInfo = keep
+        local none = tostring(t.atlas) .. tostring(t.tex)
+        local v1, v2, v3, v4 = AuraUtil.IsValidFilterString("HELPFUL|PLAYER"), AuraUtil.IsValidFilterString("HARMFUL | !PLAYER ||"), AuraUtil.IsValidFilterString("")
+        local bad, why = AuraUtil.IsValidFilterString("HELPFUL|BOGUS")
+        local bang, why2 = AuraUtil.IsValidFilterString("HELPFUL|!")
+        return AuraUtil.GetAuraDispelTypeIcon("Poison"), tostring(AuraUtil.GetAuraDispelTypeIcon("None")), known, none, v1, v2, v3, bad, why, bang, why2
+    end
+    T.eq(ok(9, f, FOREVER), "returned [RaidFrame-Icon-DebuffPoison, nil, RaidFrame-Icon-DebuffMagic, nilnil, true, true, true, false, Unknown aura filter component: 'BOGUS', false, A negation prefix ('!') must be followed by a filter component.]")
+    T.eq(ok(9, function() return AuraUtil.GetAuraDispelTypeIcon, AuraUtil.SetAuraDispelTypeIcon, AuraUtil.IsValidFilterString, AuraUtil.GetAuraBorderColor end, ERA), "returned [nil, nil, nil, nil]")
+end)
+
+test("level 9: AuraUtil.IsBigDefensive asks C_UnitAuras itself, not the data provider, and reads isBigDefensive of the aura first (#402)", function()
+    local function f()
+        local keep = C_UnitAuras.AuraIsBigDefensive
+        C_UnitAuras.AuraIsBigDefensive = function(id) return id == 7 end
+        AuraUtil.SetDataProvider({ AuraIsBigDefensive = function() return "provider" end })
+        local r = { AuraUtil.IsBigDefensive({ spellId = 7 }), AuraUtil.IsBigDefensive({ spellId = 8 }), AuraUtil.IsBigDefensive({ spellId = 8, isBigDefensive = true }) }
+        AuraUtil.ClearDataProvider()
+        C_UnitAuras.AuraIsBigDefensive = keep
+        return r[1], r[2], r[3]
+    end
+    T.eq(ok(9, f, ERA), "returned [true, false, true]")
+    T.eq(ok(9, f, FOREVER), "returned [true, false, true]")
+end)
+
+test("level 9: AuraUtil.RefreshAuras tints the status overlay of a party frame, and only of a party frame (#402)", function()
+    local function f(ctx)
+        ctx.character({ group = { type = "party", members = { { name = "Anna", class = "PRIEST" } } },
+            auras = { party1 = { { name = "Bad", icon = 1, harmful = true, dispelName = "Magic", duration = 10, expires = 20 } },
+            player = { { name = "Bad", icon = 1, harmful = true, dispelName = "Magic", duration = 10, expires = 20 } } } })
+        local function button(name)
+            local b = CreateFrame("Frame", name, UIParent)
+            CreateFrame("Frame", name .. "Icon", UIParent).SetTexture = function() end
+            CreateFrame("Frame", name .. "Border", UIParent).SetVertexColor = function() end
+            return b
+        end
+        local function frame(name)
+            local fr = CreateFrame("Frame", name, UIParent)
+            button(name .. "Debuff1")
+            local status = CreateFrame("Frame", name .. "Status", UIParent)
+            status.SetVertexColor = function(s, r, g, b) s.rgb = r .. "," .. g .. "," .. b end
+            return fr, status
+        end
+        local pf, ps = frame("AUParty")
+        local qf, qs = frame("AUPlayer")
+        AuraUtil.RefreshAuras(pf, "party1", 1, nil, false, false)
+        local untinted = tostring(ps.rgb)
+        debuffColor = { r = 1, g = 0.5, b = 0 }
+        AuraUtil.RefreshAuras(pf, "party1", 1, nil, false, false)
+        AuraUtil.RefreshAuras(qf, "player", 1, nil, false, false)
+        local r = tostring(ps.rgb) .. "|" .. tostring(qs.rgb)
+        debuffColor = nil
+        return untinted, r
+    end
+    T.eq(ok(9, f, ERA), "returned [nil, 1,0.5,0|nil]")
+    T.eq(ok(9, f, FOREVER), "returned [nil, 1,0.5,0|nil]")
+end)
+
 helpers("level 9: ItemLocation from a bag slot and an equipment slot", function()
     local bag = ItemLocation:CreateFromBagAndSlot(0, 3)
     local eq = ItemLocation:CreateFromEquipmentSlot(16)

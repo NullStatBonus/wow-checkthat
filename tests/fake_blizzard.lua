@@ -2392,23 +2392,94 @@ return function(env)
             if MINE[unitCaster] and canApplyAura then return not spellCall("IsSelfBuff", spellId) end
             return false
         end
+        -- IsBigDefensive reads C_UnitAuras itself, not the data provider (AuraUtil.lua; EditMode data carries isBigDefensive instead). The game
+        -- caches the answer until combat changes; here each call asks again (unmeasured, chosen). A client without the function errors, as in the game.
         defs["AuraUtil.IsBigDefensive"] = function(aura)
             if aura.isBigDefensive ~= nil then return aura.isBigDefensive end
-            local fn = provider("AuraIsBigDefensive")
-            return fn and fn(aura.spellId)
+            local call = _G.securecallfunction or function(fn, ...) return fn(...) end
+            return call(_G.C_UnitAuras.AuraIsBigDefensive, aura.spellId)
         end
         -- The debuff border colors, from the DEBUFF_TYPE_*_COLOR globals when called (the game builds the table once at load).
-        local function debuffInfo(dispelType)
+        -- DEBUFF_DISPLAY_INFO (AuraUtil.lua, both clients): color, abbreviation, basicAtlas and dispelAtlas; forever adds dispelIconAtlas, and "None" has
+        -- neither dispelAtlas nor dispelIconAtlas. GetDebuffDisplayInfoTable builds a new table each call (the game answers one table built at load).
+        -- CVarCallbackRegistry:GetCVarValueBool (Blizzard_SharedXMLBase/CvarUtil.lua) is "the CVar is set and is not "0"". The census stub of the registry answers a
+        -- table, which reads as true for every CVar, so the aura helpers read the CVar themselves (without the cache).
+        local function cvarOn(name)
+            local value = _G.GetCVar(name)
+            return value ~= nil and value ~= "0"
+        end
+        local function debuffTable()
             local g = _G
-            local info = {
-                Magic = { color = g.DEBUFF_TYPE_MAGIC_COLOR, abbreviation = g.DEBUFF_SYMBOL_MAGIC }, Curse = { color = g.DEBUFF_TYPE_CURSE_COLOR, abbreviation = g.DEBUFF_SYMBOL_CURSE },
-                Disease = { color = g.DEBUFF_TYPE_DISEASE_COLOR, abbreviation = g.DEBUFF_SYMBOL_DISEASE }, Poison = { color = g.DEBUFF_TYPE_POISON_COLOR, abbreviation = g.DEBUFF_SYMBOL_POISON },
-                Bleed = { color = g.DEBUFF_TYPE_BLEED_COLOR, abbreviation = g.DEBUFF_SYMBOL_BLEED }, None = { color = g.DEBUFF_TYPE_NONE_COLOR, abbreviation = "" },
-            }
+            local info = {}
+            for _, row in ipairs({ { "Magic", g.DEBUFF_TYPE_MAGIC_COLOR, g.DEBUFF_SYMBOL_MAGIC }, { "Curse", g.DEBUFF_TYPE_CURSE_COLOR, g.DEBUFF_SYMBOL_CURSE },
+                { "Disease", g.DEBUFF_TYPE_DISEASE_COLOR, g.DEBUFF_SYMBOL_DISEASE }, { "Poison", g.DEBUFF_TYPE_POISON_COLOR, g.DEBUFF_SYMBOL_POISON },
+                { "Bleed", g.DEBUFF_TYPE_BLEED_COLOR, g.DEBUFF_SYMBOL_BLEED } }) do
+                local key = row[1]:lower()
+                info[row[1]] = { color = row[2], abbreviation = row[3], basicAtlas = "ui-debuff-border-" .. key .. "-noicon", dispelAtlas = "ui-debuff-border-" .. key .. "-icon",
+                    dispelIconAtlas = not era and ("RaidFrame-Icon-Debuff" .. row[1]) or nil }
+            end
+            info.None = { color = g.DEBUFF_TYPE_NONE_COLOR, abbreviation = "", basicAtlas = "ui-debuff-border-default-noicon" }
+            return info
+        end
+        local function debuffInfo(dispelType)
+            local info = debuffTable()
             return info[dispelType] or info.None
         end
         defs["AuraUtil.GetAuraBorderColor"] = function(dispelType) return debuffInfo(dispelType).color end -- forever only
         defs["AuraUtil.SetAuraBorderColor"] = function(borderRegion, dispelType) borderRegion:SetVertexColor(debuffInfo(dispelType).color:GetRGBA()) end
+        defs["AuraUtil.SetAuraSymbol"] = function(fontstring, dispelType)
+            if cvarOn("colorblindMode") then
+                fontstring:SetText(debuffInfo(dispelType).abbreviation)
+                fontstring:Show()
+            else
+                fontstring:Hide()
+            end
+        end
+        defs["AuraUtil.GetDebuffDisplayInfoTable"] = debuffTable
+        -- Era: the border is only the dispel color (Classic/AuraUtil.lua, showDispelType is not supported); forever sets an atlas (Mainline/AuraUtil.lua).
+        defs["AuraUtil.SetAuraBorderAtlas"] = function(borderRegion, dispelType, showDispelType)
+            if era then return _G.AuraUtil.SetAuraBorderColor(borderRegion, dispelType) end
+            local info = debuffInfo(dispelType)
+            borderRegion:SetAtlas(showDispelType and info.dispelAtlas or info.basicAtlas, _G.TextureKitConstants and _G.TextureKitConstants.IgnoreAtlasSize)
+        end
+        defs["AuraUtil.SetAuraBorderAtlasFromAura"] = function(borderRegion, auraData, showDispelType)
+            if auraData.isHarmful then
+                borderRegion:Show()
+                _G.AuraUtil.SetAuraBorderAtlas(borderRegion, auraData.dispelName, showDispelType)
+            else
+                borderRegion:Hide()
+            end
+        end
+        -- CheckSetAtlas (Blizzard_SharedXMLBase/TextureUtil.lua): the census stub answers nothing.
+        defs.CheckSetAtlas = function(texture, atlasName, ...)
+            if _G.C_Texture.GetAtlasInfo(atlasName) then
+                texture:SetAtlas(atlasName, ...)
+                return true
+            end
+            return false
+        end
+        defs["AuraUtil.GetAuraDispelTypeIcon"] = function(dispelType) return debuffInfo(dispelType).dispelIconAtlas end -- forever only
+        defs["AuraUtil.SetAuraDispelTypeIcon"] = function(texture, dispelType) -- forever only
+            if not _G.CheckSetAtlas(texture, _G.AuraUtil.GetAuraDispelTypeIcon(dispelType), _G.TextureKitConstants and _G.TextureKitConstants.IgnoreAtlasSize) then
+                texture:SetTexture(nil)
+            end
+        end
+        -- Forever only: a filter string is valid when each component, apart from a leading "!", is a value of AuraUtil.AuraFilters. The string is split at each
+        -- "|" and space, and empty components are skipped.
+        defs["AuraUtil.IsValidFilterString"] = function(filterString)
+            local negation, filters = _G.AuraUtil.AuraFilterNegationPrefix, _G.AuraUtil.AuraFilters
+            for component in (filterString .. "|"):gmatch("([^| ]*)[| ]") do
+                local negated = component:sub(1, #negation) == negation
+                if negated then component = component:sub(#negation + 1) end
+                if negated and component == "" then return false, "A negation prefix ('!') must be followed by a filter component." end
+                if component ~= "" then
+                    local known = false
+                    for _, v in pairs(filters) do if v == component then known = true end end
+                    if not known then return false, ("Unknown aura filter component: '%s'"):format(component) end
+                end
+            end
+            return true
+        end
         defs["AuraUtil.IsRoleAura"] = function(aura) return aura.isTankRoleAura or aura.isHealerRoleAura or aura.isDPSRoleAura end
         defs["AuraUtil.ProcessAura"] = function(aura, displayOnlyDispellable, ignoreBuffs, ignoreDebuffs, ignoreDispelDebuffs)
             local U = _G.AuraUtil
@@ -2450,7 +2521,6 @@ return function(env)
             local cd = _G[button .. "Cooldown"]
             if cd then _G.CooldownFrame_Set(cd, expirationTime - duration, duration, true) end
         end
-        local function cvarOn(name) return _G.CVarCallbackRegistry:GetCVarValueBool(name) end
         local function refreshBuffs(frame, unit, numBuffs, suffix, checkCVar)
             local frameName = frame:GetName()
             frame.hasDispellable = nil
@@ -2481,14 +2551,17 @@ return function(env)
             frame.hasDispellable = nil
             numDebuffs = numDebuffs or _G.MAX_PARTY_DEBUFFS
             local total = 0
+            local unitStatus, statusColor -- the party frame's status overlay, tinted by the global debuffColor (nil unless an addon sets it)
             local isEnemy = _G.UnitCanAttack("player", unit)
             local filter = (checkCVar and cvarOn("showDispelDebuffs") and _G.UnitCanAssist("player", unit)) and "HARMFUL|RAID" or "HARMFUL"
+            if unit:sub(1, 5) == "party" then unitStatus = _G[frameName .. "Status"] end
             defs["AuraUtil.ForEachAura"](unit, filter, numDebuffs, function(_, icon, _, debuffType, duration, expirationTime, caster)
                 if icon and (_G.SHOW_CASTABLE_DEBUFFS == "0" or not isEnemy or caster == "player") then
                     total = total + 1
                     local name = base .. total
                     _G[name .. "Icon"]:SetTexture(icon)
                     _G.AuraUtil.SetAuraBorderColor(_G[name .. "Border"], debuffType)
+                    statusColor = _G.debuffColor
                     frame.hasDispellable = 1
                     showCooldown(name, expirationTime, duration)
                     _G[name]:Show()
@@ -2498,6 +2571,7 @@ return function(env)
             for i = total + 1, numDebuffs do _G[base .. i]:Hide() end
             frame.debuffTotal = total
             if frame.numDebuffs and total >= frame.numDebuffs then frame.debuffCountdown = 30 end
+            if unitStatus and statusColor then unitStatus:SetVertexColor(statusColor.r, statusColor.g, statusColor.b) end
         end
         defs["AuraUtil.RefreshAuras"] = function(frame, unit, numAuras, suffix, checkCVar, showBuffs)
             if showBuffs then refreshBuffs(frame, unit, numAuras, suffix, checkCVar) else refreshDebuffs(frame, unit, numAuras, suffix, checkCVar) end
