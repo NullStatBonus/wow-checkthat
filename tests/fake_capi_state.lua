@@ -119,7 +119,13 @@ return function(env)
     end
     def("C_Item.DoesItemExist", function(loc) return (itemAt(loc)) ~= nil end)
     def("C_Item.IsBound", function(loc) local it = itemAt(loc); return it ~= nil and it.bound == true end)
-    def("C_Item.IsLocked", function(loc) local it, k, a, b = itemAt(loc); return it ~= nil and S.locked[key(k, a, b)] == true end)
+    -- A lock lasts while the cursor holds the item taken from the slot: ClearCursor, DeleteCursorItem and every other way to empty the cursor release it.
+    def("C_Item.IsLocked", function(loc)
+        local it, k, a, b = itemAt(loc)
+        local cur = C() and C().cursor
+        local from = cur and cur.type == "item" and cur.from
+        return it ~= nil and S.locked[key(k, a, b)] == true and k == "bag" and from and from.bag == a and from.slot == b or false
+    end)
     def("C_Item.IsCurrentItem", function(x) local c = C(); local id = itemId(x); return c ~= nil and c.cursor ~= nil and c.cursor.type == "item" and id ~= nil and c.cursor.id == id end)
     -- Measured (CTProbe v20, Era 1.15.9.71313 and Forever 1.60.1.71309, gap I10): an item pick-up fires CURSOR_CHANGED(false, 1, 0, 0) from the default cursor, then
     -- ITEM_LOCK_CHANGED and ITEM_LOCKED of the bag slot. The old cursor type is 1 when the cursor already held an item (Enum.UICursorType).
@@ -145,7 +151,7 @@ return function(env)
     end)
     -- Measured (CTProbe v20, gap I10, issue #462): a put-down of the item on the cursor fires CURSOR_CHANGED(true, 0, 1, 0), ITEM_LOCK_CHANGED and ITEM_UNLOCKED of the
     -- target slot. Forever 1.60.1 (an empty other slot) fired the cursor event first; Era 1.15.9 (back into the same slot) fired it last. Whether the order follows
-    -- the client or the target slot is unmeasured: the fake follows the client. No unlock event of the source slot was seen. A put-down on a full slot (a swap) is unmeasured: nothing happens.
+    -- the client or the target slot is unmeasured: the fake follows the client. No unlock event of the source slot was seen. A put-down on a full other slot (a swap) is unmeasured: the fake keeps the old behaviour, the pick-up replaces the cursor.
     local function putDown(c, bag, slot)
         local cur = c.cursor
         local from = cur.from
@@ -154,7 +160,7 @@ return function(env)
             bg.slots[slot] = c.bags[from.bag].slots[from.slot]
             c.bags[from.bag].slots[from.slot] = nil
         elseif not from then
-            bg.slots[slot] = { id = cur.id }
+            bg.slots[slot] = { id = cur.id, count = cur.count, link = cur.link }
         end
         if from then S.locked[key("bag", from.bag, from.slot)] = nil end
         S.locked[key("bag", bag, slot)] = nil
@@ -170,8 +176,9 @@ return function(env)
         local it = bg and bg.slots[slot]
         if c and bg and c.cursor and c.cursor.type == "item" then
             local from = c.cursor.from
-            if not it or (from and from.bag == bag and from.slot == slot) then putDown(c, bag, slot) end
-            return
+            local inRange = type(slot) == "number" and slot >= 1 and slot <= (tonumber(bg.size) or math.huge) -- as the bag was built (ctx.character bags)
+            if (not it and inRange) or (from and from.bag == bag and from.slot == slot) then putDown(c, bag, slot); return end
+            if not it then return end
         end
         if it then
             S.locked[key("bag", bag, slot)] = true; takeItem(c, it.id); c.cursor.from = { bag = bag, slot = slot }
