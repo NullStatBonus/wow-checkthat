@@ -29,6 +29,8 @@ test("every L[...] key is a complete English literal", function()
                     from = b + 1
                 end
                 T.ok(not line:find('L%["[^"]*"%s*%.%.'), ("%s:%d: L[] key is concatenated"):format(path, n))
+                -- The wording checks read a key up to its first quote, so a key may not hold an escaped quote.
+                T.ok(not line:find('L%["[^"]*\\"'), ("%s:%d: L[] key holds an escaped quote"):format(path, n))
             end
         end
     end
@@ -96,7 +98,7 @@ test("player text has no contractions", function()
         local low = " " .. t:lower():gsub("\226\128\153", "'") .. " "
         local bad = low:find("n't[%s%p]") or low:find("%a'll[%s%p]") or low:find("%a're[%s%p]") or low:find("%a've[%s%p]")
             or low:find("%a'm[%s%p]") or low:find("%a'd[%s%p]")
-        for _, w in ipairs({ "it", "that", "there", "here", "let", "what", "who", "he", "she" }) do
+        for _, w in ipairs({ "it", "that", "there", "here", "let", "what", "who", "he", "she", "how", "where", "when", "why" }) do
             bad = bad or low:find("[%s%p]" .. w .. "'s[%s%p]")
         end
         T.ok(not bad, e.path .. ": contraction in " .. e.key)
@@ -109,7 +111,7 @@ test("player text has no Markdown", function()
     for _, e in ipairs(allKeys()) do
         local t = plainText(e.key)
         local why = t:find("`", 1, true) and "backtick" or t:find("**", 1, true) and "bold" or t:find("^%s*%- ") and "bullet"
-            or t:find("\n%s*%- ") and "bullet" or t:find("%[[^%]]*%]%([^)]*%)") and "link" or nil
+            or t:find("\n%s*%- ") and "bullet" or t:find("%[[^%]]*%]%([^)]*%)") and "link" or (t:find("^#+ ") or t:find("\n#+ ")) and "heading" or nil
         if why then found[e.key] = true end
         T.ok(not why or MARKDOWN_ALLOWED[e.key], ("%s: Markdown (%s) in %s"):format(e.path, why or "", e.key))
     end

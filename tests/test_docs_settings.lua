@@ -1,31 +1,31 @@
-local ns, test, T, finish = dofile("tests/harness.lua")()
+local ns, test, T, finish, H = dofile("tests/harness.lua")()
+H.plain(ns)
 -- docs/commands.md settings keys and the bold names in docs/settings.md tables match the code.
 local function read(path) local f = assert(io.open(path)); local s = f:read("*a"); f:close(); return s end
 
 test("docs/commands.md settings table matches Settings.keys and Defaults", function()
-    local settings, defaults, doc = read("CheckThat/Core/Settings.lua"), read("CheckThat/Core/Defaults.lua"), read("docs/commands.md")
-    local card = defaults:match("card = {(.-)\n%s*},")
-    T.ok(card, "card defaults not found")
-    local rows, n = {}, 0
+    -- Read the loaded tables, not their source text, so a new key, a key written on several lines or a default such as 1.5
+    -- is seen as the addon sees it.
+    local doc, card = read("docs/commands.md"), ns.defaults.profile.card
+    local rows = {}
     for key, valid, default in doc:gmatch("\n| `([%w%.%-]+)` | ([^|]-) | `([^`]-)` |") do rows[key] = { valid = valid, default = default } end
-    for key, field, body in settings:gmatch('%["([%w%.%-]+)"%] = { field = "(%w+)", ([^}]-)}') do
+    local n = 0
+    for key, spec in pairs(ns.Settings.keys) do
         n = n + 1
-        local row = rows[key]
+        local row, dv = rows[key], card[spec.field]
         T.ok(row, "docs/commands.md lacks settings key " .. key)
-        local dv = card:match("\n%s*" .. field .. " = ([%w]+)")
-        T.ok(dv, "no default for " .. field)
-        if body:find('kind = "bool"', 1, true) then
+        T.ok(dv ~= nil, "no default for " .. spec.field)
+        if row and spec.kind == "bool" then
             T.same(row.valid, "`on` or `off`", key .. " valid values")
-            T.same(row.default, dv == "true" and "on" or "off", key .. " default")
-        else
-            local min, max = body:match("min = (%d+), max = (%d+)")
-            local dmin, dmax = row.valid:match("`(%d+)`[^`]+`(%d+)`")
-            T.same({ dmin, dmax }, { min, max }, key .. " range")
-            T.same(row.default, dv, key .. " default")
+            T.same(row.default, dv and "on" or "off", key .. " default")
+        elseif row then
+            local dmin, dmax = row.valid:match("`(%-?[%d%.]+)`[^`]+`(%-?[%d%.]+)`")
+            T.same({ tonumber(dmin), tonumber(dmax) }, { spec.min, spec.max }, key .. " range")
+            T.same(tonumber(row.default), dv, key .. " default")
         end
     end
-    T.ok(n == 5, "expected 5 settings keys, saw " .. n)
-    for key in pairs(rows) do T.ok(settings:find('["' .. key .. '"]', 1, true), "docs list unknown key " .. key) end
+    T.eq(n, #ns.Settings.order, "every key is in Settings.order")
+    for key in pairs(rows) do T.ok(ns.Settings.keys[key], "docs list unknown key " .. key) end
 end)
 
 test("bold names in docs/settings.md tables are labels in Options.lua", function()
