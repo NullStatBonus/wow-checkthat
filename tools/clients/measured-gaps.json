@@ -82057,6 +82057,37 @@ false
 "shape": "a a: a a a a",
 "timestampCvar": "%I:%M ",
 "timestampFormat": "nil"
+},
+"WHISPER": {
+"colorCodes": 1,
+"colors": [
+"ffc69b6d"
+],
+"length": 283,
+"linkTypes": [
+"player"
+],
+"shape": "9:9 <link>[<c>a a<r>]</link> a: a! a a a a a a a a a a a a. a a a a a a a? a a a a <a a a>? a a a a a a a a a a a!",
+"timestampCvar": "%I:%M ",
+"timestampFormat": "nil"
+}
+}
+},
+"ROGUE-Dwarf-10": {
+"v": {
+"CHANNEL": {
+"colorCodes": 1,
+"colors": [
+"ffffffff"
+],
+"length": 138,
+"linkTypes": [
+"channel",
+"player"
+],
+"shape": "9:9 <link>[a. a - a a]</link> <link>[<c>a a<r>]</link>: a a a",
+"timestampCvar": "%I:%M ",
+"timestampFormat": "nil"
 }
 }
 }
@@ -84179,6 +84210,66 @@ true,
 "event": "CURSOR_CHANGED",
 "t": 0
 }
+],
+"pickup1": [
+{
+"args": [
+false,
+1,
+0,
+0
+],
+"cursor": "item",
+"cursorId": 7098,
+"event": "CURSOR_CHANGED",
+"t": 0
+},
+{
+"args": [
+0,
+7
+],
+"cursor": "item",
+"cursorId": 7098,
+"event": "ITEM_LOCK_CHANGED",
+"t": 0
+},
+{
+"args": [
+0,
+7
+],
+"cursor": "item",
+"cursorId": 7098,
+"event": "ITEM_LOCKED",
+"t": 0
+},
+{
+"args": [
+true,
+0,
+1,
+0
+],
+"event": "CURSOR_CHANGED",
+"t": 0
+},
+{
+"args": [
+0,
+6
+],
+"event": "ITEM_LOCK_CHANGED",
+"t": 0
+},
+{
+"args": [
+0,
+6
+],
+"event": "ITEM_UNLOCKED",
+"t": 0
+}
 ]
 }
 }
@@ -84970,6 +85061,18 @@ false
 "count": 0
 },
 "waitedAFrame": true
+}
+},
+"PRIEST-NightElf-1": {
+"v": {
+"open": {
+"cvars": [],
+"events": [],
+"list": {
+"count": 0
+},
+"tries": 10
+}
 }
 }
 },
@@ -112685,6 +112788,45 @@ false
 "n": 4,
 "v": [
 1,
+0,
+0,
+1
+]
+},
+"colorExtended": {
+"n": 4,
+"v": [
+1,
+0,
+0,
+1
+]
+},
+"isPlayer": false,
+"reaction": {
+"n": 1,
+"v": [
+2
+]
+},
+"selectionType": {
+"n": 1,
+"v": [
+0
+]
+},
+"selectionTypeExtended": {
+"n": 1,
+"v": [
+0
+]
+}
+},
+"neutralAttackable": {
+"color": {
+"n": 4,
+"v": [
+1,
 1,
 0,
 1
@@ -112716,6 +112858,45 @@ false
 "n": 1,
 "v": [
 2
+]
+}
+},
+"player": {
+"color": {
+"n": 4,
+"v": [
+0,
+0,
+1,
+1
+]
+},
+"colorExtended": {
+"n": 4,
+"v": [
+0.37647059559822,
+0.37647059559822,
+1,
+1
+]
+},
+"isPlayer": true,
+"reaction": {
+"n": 1,
+"v": [
+5
+]
+},
+"selectionType": {
+"n": 1,
+"v": [
+4
+]
+},
+"selectionTypeExtended": {
+"n": 1,
+"v": [
+5
 ]
 }
 },
@@ -145259,6 +145440,133 @@ false
 "isUndefinedEventAllowed": true,
 "mapArtID": 2155,
 "mapID": 1455,
+"minimizedHeight": 534,
+"minimizedWidth": 702,
+"pinNudgingDirty": false,
+"pinSuppressionDirty": false,
+"questLogWidth": 333
+},
+"objType": "Frame",
+"overlayFrames": 11,
+"pinPools": {
+"count": 7,
+"kind": "table",
+"pools": {
+"FogOfWarPinTemplate": {
+"active": 1
+},
+"GroupMembersPinTemplate": {
+"active": 1
+},
+"MapExplorationPinTemplate": {
+"active": 1
+},
+"MapHighlightPinTemplate": {
+"active": 1
+},
+"QuestBlobPinTemplate": {
+"active": 1
+},
+"QuestPinTemplate": {
+"active": 1
+},
+"ScenarioBlobPinTemplate": {
+"active": 1
+}
+}
+},
+"questLogShown": true,
+"size": {
+"n": 2,
+"v": [
+1035,
+534.00006103516
+]
+},
+"zoom": {
+"missing": true
+}
+}
+}
+},
+"PRIEST-NightElf-1": {
+"v": {
+"open": {
+"canvasScale": {
+"n": 1,
+"v": [
+0.6956087215218
+]
+},
+"containerScale": {
+"n": 1,
+"v": [
+0.6956087215218
+]
+},
+"containerScrollScale": {
+"n": 1,
+"v": [
+0.6956087215218
+]
+},
+"dataProviders": {
+"count": 36,
+"kind": "table",
+"types": [
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table",
+"table"
+]
+},
+"hasScrollContainer": true,
+"mapIDKnown": true,
+"maximized": {
+"n": 1,
+"v": [
+false
+]
+},
+"numbers": {
+"areDetailLayersDirty": false,
+"debugAreaTriggers": false,
+"isMaximized": false,
+"isUndefinedEventAllowed": true,
+"mapArtID": 2180,
+"mapID": 1438,
 "minimizedHeight": 534,
 "minimizedWidth": 702,
 "pinNudgingDirty": false,

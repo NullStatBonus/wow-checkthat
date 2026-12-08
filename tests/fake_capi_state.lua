@@ -121,9 +121,16 @@ return function(env)
     def("C_Item.IsBound", function(loc) local it = itemAt(loc); return it ~= nil and it.bound == true end)
     def("C_Item.IsLocked", function(loc) local it, k, a, b = itemAt(loc); return it ~= nil and S.locked[key(k, a, b)] == true end)
     def("C_Item.IsCurrentItem", function(x) local c = C(); local id = itemId(x); return c ~= nil and c.cursor ~= nil and c.cursor.type == "item" and id ~= nil and c.cursor.id == id end)
+    -- Measured (CTProbe v20, Forever 1.60.1.71309, gap I10): an item pick-up fires CURSOR_CHANGED(false, 1, 0, 0) from the default cursor, then
+    -- ITEM_LOCK_CHANGED and ITEM_LOCKED of the bag slot. The old cursor type is 1 when the cursor already held an item (Enum.UICursorType).
+    local function takeItem(c, id)
+        local old = c.cursor and c.cursor.type == "item" and 1 or 0
+        c.cursor = { type = "item", id = id }
+        fire("CURSOR_CHANGED", false, 1, old, 0)
+    end
     local function pickup(id)
         local c = C()
-        if c and id then c.cursor = { type = "item", id = id }; fire("CURSOR_CHANGED", false, 1, 1) end
+        if c and id then takeItem(c, id) end
     end
     def("C_Item.PickupItem", function(x) pickup(itemId(x)) end)
     def("C_Item.UseItemByName", function(x, target) S.used[#S.used + 1] = { id = itemId(x), name = type(x) == "string" and x or nil, target = target } end)
@@ -140,7 +147,7 @@ return function(env)
         local c = C()
         local bg = c and c.bags[bag]
         local it = bg and bg.slots[slot]
-        if it then S.locked[key("bag", bag, slot)] = true; c.cursor = { type = "item", id = it.id }; fire("ITEM_LOCK_CHANGED", bag, slot); fire("CURSOR_CHANGED", false, 1, 1) end
+        if it then S.locked[key("bag", bag, slot)] = true; takeItem(c, it.id); fire("ITEM_LOCK_CHANGED", bag, slot); fire("ITEM_LOCKED", bag, slot) end
     end)
     def("C_Container.UseContainerItem", function(bag, slot, unit)
         local c = C()

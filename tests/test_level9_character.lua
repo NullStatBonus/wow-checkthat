@@ -450,8 +450,9 @@ test("bar-capi state: ctx.state fires the events of an area at the addon's frame
 end)
 
 test("bar-capi state: picking up and using a bag item locks it, fills the cursor and records the use; the events come next frame", function()
+    -- Measured (CTProbe v20, Forever 1.60.1, gap I10): CURSOR_CHANGED(false, 1, 0, 0), then ITEM_LOCK_CHANGED and ITEM_LOCKED of the slot.
     T.eq(ok(9, function(ctx)
-        local got = watch("ITEM_LOCK_CHANGED", "CURSOR_CHANGED")
+        local got = watch("ITEM_LOCK_CHANGED", "ITEM_LOCKED", "CURSOR_CHANGED")
         ctx.character({ bags = { [0] = { slots = { [1] = { id = 2589, count = 3, bound = true } } } } })
         local loc = { GetBagAndSlot = function() return 0, 1 end, IsBagAndSlot = function() return true end }
         local empty = { GetBagAndSlot = function() return 0, 2 end, IsBagAndSlot = function() return true end }
@@ -462,15 +463,19 @@ test("bar-capi state: picking up and using a bag item locks it, fills the cursor
         C_Container.UseContainerItem(0, 1)
         C_Container.PickupContainerItem(0, 2) -- an empty slot changes nothing
         return before .. "#" .. mid .. "#" .. J(table.concat(got, ","), #ctx.state().used, ctx.state().used[1].id, C_Container.ContainerIDToInventoryID(1), C_Container.ContainerIDToInventoryID(4))
-    end), "returned [true|false|false|true|false|0#true|true|2589|0#ITEM_LOCK_CHANGED|0|1,CURSOR_CHANGED|false|1|1|1|2589|20|23]")
+    end), "returned [true|false|false|true|false|0#true|true|2589|0#CURSOR_CHANGED|false|1|0|0,ITEM_LOCK_CHANGED|0|1,ITEM_LOCKED|0|1|1|2589|20|23]")
 end)
 
 test("bar-capi state: C_Item.PickupItem fills the cursor, GetItemGem reads the link and the item data", function()
     T.eq(ok(9, function(ctx)
+        local got = watch("CURSOR_CHANGED")
         C_Item.PickupItem(12640)
         local link = "|cffa335ee|Hitem:12784:0:12640:0:0:0:0:0:60|h[x]|h|r"
-        return J(C_Item.IsCurrentItem(12640), C_Item.IsCurrentItem(12784), (C_Item.GetItemGem(link, 1)), C_Item.GetItemGem(link, 2))
-    end), "returned [true|false|Lionheart Helm|nil]")
+        local r = J(C_Item.IsCurrentItem(12640), C_Item.IsCurrentItem(12784), (C_Item.GetItemGem(link, 1)), C_Item.GetItemGem(link, 2))
+        C_Item.PickupItem(12784) -- the cursor already holds an item: the old cursor type is 1
+        ctx.advance(0)
+        return r .. "#" .. table.concat(got, ",")
+    end), "returned [true|false|Lionheart Helm|nil#CURSOR_CHANGED|false|1|0|0,CURSOR_CHANGED|false|1|1|0]")
 end)
 
 test("bar-capi state: the action bar functions answer from the slots of the character", function()
