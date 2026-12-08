@@ -684,25 +684,28 @@ return function(env)
     def("GetMacroItemIcons", function(t) return fillIcons(harvest.items)(t) end)
     -- wiki: API ConsoleGetAllCommands(): a list of ConsoleCommandInfo { command, help, category, commandType }. The CVars are the census's
     -- (the defaults of the client) and the ones a test or an addon set; each is a Cvar command (Enum.ConsoleCommandType.Cvar, 0) in the Default
-    -- category (Enum.ConsoleCategory.Default). The census holds no help text and no console commands (reloadui, ...): the list has CVars only.
-    -- Sorted by name.
+    -- category (Enum.ConsoleCategory.Default). The census holds the CVar names and defaults, no help text and no console commands (reloadui, ...): a
+    -- CVar outside the measured sample keeps the default category and an empty help. Sorted by name.
     -- Measured (CTProbe v19, gap C1; tools/clients/console-commands.json): the sampled rows the game listed. The non-CVar commands (commandType 1)
     -- join the list with their category and help; a CVar of the sample answers its measured category and help. The full list was not saved.
+    -- The file is read once for each client. A harness without root, loadfile or io reads from the working directory with the host's own, as
+    -- fake_encoding does; a file that cannot be read or decoded raises an error, as the rows would otherwise vanish without a trace.
+    local measuredRows
     local function measuredCommands()
-        local root, load = env.root, env.loadfile
-        if not (root and load and env.io) then return {} end
-        local f = env.io.open(root .. "/tools/clients/console-commands.json", "r")
-        local chunk = load(root .. "/CheckThat/Model/Json.lua")
-        local rows = {}
-        if f and chunk then
-            local jns = {}
-            chunk("CheckThat", jns)
-            local ok, data = pcall(jns.Json.Decode, f:read("*a"))
-            local entry = ok and type(data) == "table" and type(data.clients) == "table" and data.clients[client] or nil
-            rows = type(entry) == "table" and type(entry.commands) == "table" and entry.commands or {}
-        end
-        if f then f:close() end
-        return rows
+        if measuredRows then return measuredRows end
+        local root, load, io_ = env.root or ".", env.loadfile or loadfile, env.io or io
+        local path = root .. "/tools/clients/console-commands.json"
+        local f = io_ and io_.open(path, "r")
+        local chunk = load and load(root .. "/CheckThat/Model/Json.lua")
+        if not (f and chunk) then error("ConsoleGetAllCommands: cannot read " .. (f and "CheckThat/Model/Json.lua" or path), 0) end
+        local jns = {}
+        chunk("CheckThat", jns)
+        local ok, data = pcall(jns.Json.Decode, f:read("*a"))
+        f:close()
+        local entry = ok and type(data) == "table" and type(data.clients) == "table" and data.clients[client] or nil
+        if type(entry) ~= "table" or type(entry.commands) ~= "table" then error("ConsoleGetAllCommands: " .. path .. " has no commands for " .. tostring(client), 0) end
+        measuredRows = entry.commands
+        return measuredRows
     end
     def("ConsoleGetAllCommands", function()
         local names, seen = {}, {}
