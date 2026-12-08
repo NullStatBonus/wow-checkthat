@@ -12105,6 +12105,74 @@ true,
 }
 ]
 }
+},
+"WARRIOR-Orc-5": {
+"v": {
+"pickup1": [
+{
+"args": [
+false,
+1,
+0,
+0
+],
+"cursor": "item",
+"cursorId": 4865,
+"event": "CURSOR_CHANGED",
+"t": 0
+},
+{
+"args": [
+0,
+6
+],
+"cursor": "item",
+"cursorId": 4865,
+"event": "ITEM_LOCK_CHANGED",
+"t": 0
+},
+{
+"args": [
+0,
+6
+],
+"cursor": "item",
+"cursorId": 4865,
+"event": "ITEM_LOCKED",
+"t": 0
+},
+{
+"args": [
+0,
+6
+],
+"cursor": "item",
+"cursorId": 4865,
+"event": "ITEM_LOCK_CHANGED",
+"t": 0
+},
+{
+"args": [
+0,
+6
+],
+"cursor": "item",
+"cursorId": 4865,
+"event": "ITEM_UNLOCKED",
+"t": 0
+},
+{
+"args": [
+true,
+0,
+1,
+0
+],
+"event": "CURSOR_CHANGED",
+"t": 0
+}
+]
+}
 }
 },
 "I12": {
@@ -37681,6 +37749,76 @@ false
 }
 }
 }
+},
+"WARRIOR-Orc-5": {
+"v": {
+"hostile": {
+"color": {
+"n": 4,
+"v": [
+1,
+0,
+0,
+1
+]
+},
+"colorExtended": {
+"n": 4,
+"v": [
+1,
+0,
+0,
+1
+]
+},
+"isPlayer": false,
+"reaction": {
+"n": 1,
+"v": [
+2
+]
+},
+"selectionType": {
+"missing": true
+},
+"selectionTypeExtended": {
+"missing": true
+}
+},
+"neutralAttackable": {
+"color": {
+"n": 4,
+"v": [
+1,
+1,
+0,
+1
+]
+},
+"colorExtended": {
+"n": 4,
+"v": [
+1,
+1,
+0,
+1
+]
+},
+"isPlayer": false,
+"reaction": {
+"n": 1,
+"v": [
+4
+]
+},
+"selectionType": {
+"missing": true
+},
+"selectionTypeExtended": {
+"missing": true
+}
+}
+}
 }
 },
 "U7": {
@@ -62222,6 +62360,66 @@ false
 },
 "W17": {
 "HUNTER-Dwarf-10": {
+"v": {
+"hover": {
+"child": {
+"n": 1,
+"v": [
+false
+]
+},
+"childMotion": {
+"n": 1,
+"v": [
+false
+]
+},
+"childMouseEnabled": {
+"n": 1,
+"v": [
+false
+]
+},
+"mouseFoci": {
+"list": [
+{
+"type": "Frame"
+}
+],
+"n": 1
+},
+"mouseFocus": {
+"missing": true
+},
+"region": {
+"n": 1,
+"v": [
+true
+]
+},
+"self": {
+"n": 1,
+"v": [
+true
+]
+},
+"selfIsFocus": true,
+"selfMotion": {
+"n": 1,
+"v": [
+true
+]
+},
+"selfOffsets": {
+"n": 1,
+"v": [
+true
+]
+}
+}
+}
+},
+"WARRIOR-Orc-5": {
 "v": {
 "hover": {
 "child": {

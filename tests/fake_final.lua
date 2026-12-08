@@ -153,7 +153,7 @@ return function(env)
     -- wiki: API UnitSelectionColor examples give player 0,0,1 and a friendly NPC 0,1,0; the rest are the red, orange, yellow and grey of the circle types
     -- Measured (CTProbe v19, Era 1.15.9 and Forever 1.60.1, gap U6): a friendly NPC 0,1,0; a neutral, tapped or dead mob 1,1,0 (type 2); the player 0,0,1 and, with
     -- extended colors, 0.37647059559822, 0.37647059559822, 1; a dead mob with extended colors the grey 0.50196081399918. Measured (CTProbe v20,
-    -- Forever 1.60.1, gap U6): a hostile mob (reaction 2) is type 0 and red 1,0,0; an attackable neutral mob (reaction 4) is type 2 and 1,1,0.
+    -- Era 1.15.9 and Forever 1.60.1, gap U6): a hostile mob (reaction 2) is type 0 and red 1,0,0; an attackable neutral mob (reaction 4) is type 2 and 1,1,0.
     -- Orange (unfriendly) and party blue are chosen (gap U6): no unfriendly mob was read (the colors sit in HighlightColor.db2, which no census holds).
     local SELECTION_COLORS = { [0] = { 1, 0, 0 }, { 1, 0.5, 0 }, { 1, 1, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0.37647059559822, 0.37647059559822, 1 }, { 0.667, 0.667, 1 }, nil, nil,
         { 0.50196081399918, 0.50196081399918, 0.50196081399918 } }

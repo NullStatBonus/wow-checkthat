@@ -450,7 +450,7 @@ test("bar-capi state: ctx.state fires the events of an area at the addon's frame
 end)
 
 test("bar-capi state: picking up and using a bag item locks it, fills the cursor and records the use; the events come next frame", function()
-    -- Measured (CTProbe v20, Forever 1.60.1, gap I10): CURSOR_CHANGED(false, 1, 0, 0), then ITEM_LOCK_CHANGED and ITEM_LOCKED of the slot.
+    -- Measured (CTProbe v20, Era 1.15.9 and Forever 1.60.1, gap I10): CURSOR_CHANGED(false, 1, 0, 0), then ITEM_LOCK_CHANGED and ITEM_LOCKED of the slot.
     T.eq(ok(9, function(ctx)
         local got = watch("ITEM_LOCK_CHANGED", "ITEM_LOCKED", "CURSOR_CHANGED")
         ctx.character({ bags = { [0] = { slots = { [1] = { id = 2589, count = 3, bound = true } } } } })

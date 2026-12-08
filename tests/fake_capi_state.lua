@@ -121,7 +121,7 @@ return function(env)
     def("C_Item.IsBound", function(loc) local it = itemAt(loc); return it ~= nil and it.bound == true end)
     def("C_Item.IsLocked", function(loc) local it, k, a, b = itemAt(loc); return it ~= nil and S.locked[key(k, a, b)] == true end)
     def("C_Item.IsCurrentItem", function(x) local c = C(); local id = itemId(x); return c ~= nil and c.cursor ~= nil and c.cursor.type == "item" and id ~= nil and c.cursor.id == id end)
-    -- Measured (CTProbe v20, Forever 1.60.1.71309, gap I10): an item pick-up fires CURSOR_CHANGED(false, 1, 0, 0) from the default cursor, then
+    -- Measured (CTProbe v20, Era 1.15.9.71313 and Forever 1.60.1.71309, gap I10): an item pick-up fires CURSOR_CHANGED(false, 1, 0, 0) from the default cursor, then
     -- ITEM_LOCK_CHANGED and ITEM_LOCKED of the bag slot. The old cursor type is 1 when the cursor already held an item (Enum.UICursorType).
     local function takeItem(c, id)
         local old = c.cursor and c.cursor.type == "item" and 1 or 0
