@@ -143,11 +143,40 @@ return function(env)
         local info = capi.item(gem)
         return info and info[1] or nil, ("item:%d"):format(gem)
     end)
+    -- Measured (CTProbe v20, gap I10, issue #462): a put-down of the item on the cursor fires CURSOR_CHANGED(true, 0, 1, 0), ITEM_LOCK_CHANGED and ITEM_UNLOCKED of the
+    -- target slot. Forever 1.60.1 (an empty other slot) fired the cursor event first; Era 1.15.9 (back into the same slot) fired it last. Whether the order follows
+    -- the client or the target slot is unmeasured: the fake follows the client. No unlock event of the source slot was seen. A put-down on a full slot (a swap) is unmeasured: nothing happens.
+    local function putDown(c, bag, slot)
+        local cur = c.cursor
+        local from = cur.from
+        local bg = c.bags[bag]
+        if from and not (from.bag == bag and from.slot == slot) then
+            bg.slots[slot] = c.bags[from.bag].slots[from.slot]
+            c.bags[from.bag].slots[from.slot] = nil
+        elseif not from then
+            bg.slots[slot] = { id = cur.id }
+        end
+        if from then S.locked[key("bag", from.bag, from.slot)] = nil end
+        S.locked[key("bag", bag, slot)] = nil
+        c.cursor = nil
+        if client ~= "era" then fire("CURSOR_CHANGED", true, 0, 1, 0) end
+        fire("ITEM_LOCK_CHANGED", bag, slot)
+        fire("ITEM_UNLOCKED", bag, slot)
+        if client == "era" then fire("CURSOR_CHANGED", true, 0, 1, 0) end
+    end
     def("C_Container.PickupContainerItem", function(bag, slot)
         local c = C()
         local bg = c and c.bags[bag]
         local it = bg and bg.slots[slot]
-        if it then S.locked[key("bag", bag, slot)] = true; takeItem(c, it.id); fire("ITEM_LOCK_CHANGED", bag, slot); fire("ITEM_LOCKED", bag, slot) end
+        if c and bg and c.cursor and c.cursor.type == "item" then
+            local from = c.cursor.from
+            if not it or (from and from.bag == bag and from.slot == slot) then putDown(c, bag, slot) end
+            return
+        end
+        if it then
+            S.locked[key("bag", bag, slot)] = true; takeItem(c, it.id); c.cursor.from = { bag = bag, slot = slot }
+            fire("ITEM_LOCK_CHANGED", bag, slot); fire("ITEM_LOCKED", bag, slot)
+        end
     end)
     def("C_Container.UseContainerItem", function(bag, slot, unit)
         local c = C()

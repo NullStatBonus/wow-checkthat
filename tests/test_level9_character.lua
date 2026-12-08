@@ -457,13 +457,33 @@ test("bar-capi state: picking up and using a bag item locks it, fills the cursor
         local loc = { GetBagAndSlot = function() return 0, 1 end, IsBagAndSlot = function() return true end }
         local empty = { GetBagAndSlot = function() return 0, 2 end, IsBagAndSlot = function() return true end }
         local before = J(C_Item.DoesItemExist(loc), C_Item.DoesItemExist(empty), C_Item.IsLocked(loc), C_Item.IsBound(loc), C_Item.IsCurrentItem(2589), #got)
+        C_Container.PickupContainerItem(0, 2) -- an empty slot with an empty cursor changes nothing
         C_Container.PickupContainerItem(0, 1)
         local mid = J(C_Item.IsLocked(loc), C_Item.IsCurrentItem(2589), ctx.character().cursor.id, #got)
         ctx.advance(0)
         C_Container.UseContainerItem(0, 1)
-        C_Container.PickupContainerItem(0, 2) -- an empty slot changes nothing
         return before .. "#" .. mid .. "#" .. J(table.concat(got, ","), #ctx.state().used, ctx.state().used[1].id, C_Container.ContainerIDToInventoryID(1), C_Container.ContainerIDToInventoryID(4))
     end), "returned [true|false|false|true|false|0#true|true|2589|0#CURSOR_CHANGED|false|1|0|0,ITEM_LOCK_CHANGED|0|1,ITEM_LOCKED|0|1|1|2589|20|23]")
+end)
+
+-- gap I10, issue #462: the put-down order is measured per client (Era back into its own slot, Forever into another empty slot).
+test("bar-capi state: putting a bag item down moves it, clears the lock and the cursor, and fires the events in the order of the client", function()
+    local function run(client, target)
+        return ok(9, function(ctx)
+            local got = watch("ITEM_LOCK_CHANGED", "ITEM_LOCKED", "ITEM_UNLOCKED", "CURSOR_CHANGED")
+            ctx.character({ bags = { [0] = { slots = { [1] = { id = 2589, count = 3 } } } } })
+            local loc = { GetBagAndSlot = function() return 0, target end, IsBagAndSlot = function() return true end }
+            C_Container.PickupContainerItem(0, 1)
+            ctx.advance(0)
+            for i = #got, 1, -1 do got[i] = nil end
+            C_Container.PickupContainerItem(0, target)
+            local mid = J(C_Item.IsLocked(loc), ctx.character().cursor, C_Item.DoesItemExist(loc), ctx.character().bags[0].slots[1] ~= nil)
+            ctx.advance(0)
+            return mid .. "#" .. table.concat(got, ",")
+        end, client)
+    end
+    T.eq(run(FOREVER, 2), "returned [false|nil|true|false#CURSOR_CHANGED|true|0|1|0,ITEM_LOCK_CHANGED|0|2,ITEM_UNLOCKED|0|2]")
+    T.eq(run(ERA, 1), "returned [false|nil|true|true#ITEM_LOCK_CHANGED|0|1,ITEM_UNLOCKED|0|1,CURSOR_CHANGED|true|0|1|0]")
 end)
 
 test("bar-capi state: C_Item.PickupItem fills the cursor, GetItemGem reads the link and the item data", function()
