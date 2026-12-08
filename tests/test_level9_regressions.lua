@@ -350,8 +350,6 @@ end)
 test("fix/perf-review: the first item or spell call inside a budgeted handler decodes the recordings off the addon's budget (forever)", function()
     withRealData()
     H.stub(package.loaded, "checkthat.harvestCache", {}) -- a fresh process: nothing decoded yet
-    -- Traces compiled before the handler skip the count hook, so they would hide the decode's cost: the hook flushes them first.
-    local jitlib = rawget(_G, "jit")
     local calls = {
         function() return (C_Item.GetItemInfo(19019)) end,
         function() return tostring(C_Spell.IsSpellPassive(116)) .. "/" .. tostring(C_Spell.GetSpellDescription(116)):sub(1, 8) end,
@@ -368,7 +366,6 @@ test("fix/perf-review: the first item or spell call inside a budgeted handler de
                     for k = 1, 1000 do n = n + #tostring(k) end
                     after = n
                 end)
-                if jitlib then jitlib.flush() end
                 ctx.fire("BAG_UPDATE", 0)
                 return J(got, after)
             end,

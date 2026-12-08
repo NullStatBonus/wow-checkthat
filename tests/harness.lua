@@ -4177,7 +4177,9 @@ function H.budgeted(budget, fn, ...)
     if not budget or not debug.sethook or budgetActive then return pcall(fn, ...) end
     local oldHook, oldMask, oldCount = debug.gethook()
     local jitWasOn = jit and jit.status and jit.status()
-    if jit then jit.off() end -- compiled loops skip the hook
+    -- Compiled loops skip the hook: turn the JIT off, and flush the traces compiled before this call (#423), or work in code that
+    -- ran earlier in the process (a JSON decoder) is not charged and a result depends on the order the tests ran in.
+    if jit then jit.flush(); jit.off() end
     local spent = 0
     budgetActive = true
     -- The hook stays on once it trips, so a script that catches the error with pcall and loops again is stopped again.
