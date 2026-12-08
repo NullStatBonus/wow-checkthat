@@ -828,6 +828,21 @@ test("level 9: an undocumented nilable value stays nil: the first return of Unit
     T.eq(ok(9, function() return UnitSelectionColor("player") end), "returned [0, 0, 1, 1]") -- the measured Era answer (tools/clients/measured-values.json)
 end)
 
+test("the undocumented data has the raid profile, chat window position and static constants globals, each answered as nothing (#413)", function()
+    for _, client in ipairs({ "era", "forever" }) do
+        local u = H.undocumentedReturns(client)
+        for _, name in ipairs({ "SetRaidProfileOption", "SetRaidProfileSavedPosition", "SetChatWindowSavedPosition", "SetChatWindowSavedDimensions", "RegisterStaticConstants" }) do
+            T.ok(u.voids[name], client .. " " .. name .. " is a void")
+        end
+    end
+    local f = function()
+        SetChatWindowSavedPosition(1, "TOPLEFT", 0, 0); SetChatWindowSavedDimensions(1, 400, 120); SetRaidProfileOption("Primary", "keepGroupsTogether", true)
+        SetRaidProfileSavedPosition("Primary", false, "TOP", 0, "BOTTOM", 0); RegisterStaticConstants({})
+        return "done"
+    end
+    T.eq(ok(9, f), "returned [done]")
+end)
+
 test("the undocumented data file reads in the shape the harness expects", function()
     local u = H.undocumentedReturns("era")
     T.same(u.returns.GetMoney, { { "number", false } })

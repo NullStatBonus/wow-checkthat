@@ -351,6 +351,45 @@ test("level 9: an empty slot, bag slot, action or aura shows nothing in the tool
     T.eq(ok(9, f, W.FOREVER), "returned [false, 0, 0, 0, 2, nil]") -- and false on Forever 1.60.1
 end)
 
+test("level 9: a character's gear, bag item and aura show their tooltip lines, name first (gap T3)", function()
+    local function f(ctx)
+        ctx.character({
+            equipment = { [7] = { id = 3000, name = "Journeyman's Pants", quality = 2, tooltip = { "Soulbound", { left = "Legs", right = "Cloth" }, "17 Armor" } } },
+            bags = { [0] = { slots = { [2] = { id = 118, name = "Minor Healing Potion", tooltip = { { left = "Use: Restores 88 to 112 health.", color = { 0, 1, 0 } } } } } } },
+            auras = { player = { { name = "Power Word: Fortitude", spellId = 1243, dispelName = "Magic", tooltip = { "Increases Stamina by 10." } } } },
+        })
+        local out = {}
+        local function dump(label, tip)
+            local parts = {}
+            for i = 1, tip:NumLines() do
+                local l, r = _G[tip:GetName() .. "TextLeft" .. i], _G[tip:GetName() .. "TextRight" .. i]
+                local c = { l:GetTextColor() }
+                parts[#parts + 1] = (l:GetText() or "") .. (r:IsShown() and ("/" .. r:GetText()) or "") .. "@" .. ("%.2f,%.2f,%.2f"):format(c[1], c[2], c[3])
+            end
+            out[#out + 1] = label .. "=" .. table.concat(parts, ";")
+        end
+        GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+        local has = GameTooltip:SetInventoryItem("player", 7)
+        dump("gear", GameTooltip)
+        GameTooltip:SetBagItem(0, 2)
+        dump("bag", GameTooltip)
+        local a = GameTooltip:SetUnitAura("player", 1)
+        dump("aura", GameTooltip)
+        GameTooltip:SetUnitBuff("player", 1)
+        local buff = GameTooltip:NumLines()
+        GameTooltip:SetUnitDebuff("player", 1)
+        local debuff = GameTooltip:NumLines()
+        GameTooltip:SetInventoryItem("player", 8)
+        return tostring(has), tostring(a), buff, debuff, GameTooltip:NumLines(), table.concat(out, " | ")
+    end
+    local gear = "gear=Journeyman's Pants@0.12,1.00,0.00;Soulbound@1.00,1.00,1.00;Legs/Cloth@1.00,1.00,1.00;17 Armor@1.00,1.00,1.00"
+    local bag = "bag=Minor Healing Potion@1.00,1.00,1.00;Use: Restores 88 to 112 health.@0.00,1.00,0.00"
+    T.eq(ok(9, f, ERA), "returned [true, nil, 2, 0, 0, " .. gear .. " | " .. bag
+        .. " | aura=Power Word: Fortitude@1.00,0.82,0.00;Increases Stamina by 10.@1.00,1.00,1.00]")
+    T.eq(ok(9, f, FOREVER), "returned [true, true, 2, 0, 0, " .. gear .. " | " .. bag
+        .. " | aura=Power Word: Fortitude/Magic@1.00,0.82,0.00;Increases Stamina by 10.@1.00,1.00,1.00]")
+end)
+
 test("level 9: GameTooltip keeps its padding and anchor type, appends to the title and fades out (feat/l9-undoc2)", function()
     local function f()
         local p0 = { GameTooltip:GetPadding() }

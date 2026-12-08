@@ -88,6 +88,7 @@ return function(env)
         r.name = r.name or (type(h) == "table" and h.name) or (type(h) == "string" and h) or ("Item " .. r.id)
         r.quality = r.quality or (type(h) == "table" and h.quality) or 1
         r.count = r.count or 1
+        if r.tooltip ~= nil and type(r.tooltip) ~= "table" then error("an item's tooltip is a list of lines: text or { left =, right =, color = }", 0) end
         r.texture = r.texture or (type(h) == "table" and h.icon) or QM
         -- The link of a real item (measured, CTProbe gap I20, Era 1.15.9.71313 and Forever 1.60.1.71309): empty fields, the character's level in the 8th after the id.
         -- Era: |cffRRGGBB colour, 19 colons. Forever: the colour is a name, |cnIQ<quality>:, and the first field after the level holds 1482 (20 colons).
@@ -603,6 +604,43 @@ return function(env)
         local out = {}
         for _, i in ipairs(slots(u, f, max)) do out[#out + 1] = auraData(u, auraList(u)[i]) end
         return out
+    end
+
+    -- ===== tooltip lines of gear, bag items and auras (gap T3) =====
+    -- GameTooltip:SetInventoryItem, SetBagItem, SetUnitAura, SetUnitBuff and SetUnitDebuff show the item's or aura's lines (TOOLTIP9 in
+    -- tests/harness.lua asks st.frames.charTooltip). Measured (CTProbe v19, Era 1.15.9.71313 and Forever 1.60.1.71309, gap T3): the name is the
+    -- first line, white for a common item and the quality colour above it (green for an uncommon one), an aura name is gold (1, 0.82, 0 on Era,
+    -- 1, 0.824, 0 on Forever) and every other line is white (an aura's own "Spell ID" and time lines are gold; a "Use:" line is green).
+    -- Chosen, not measured: the lines after the name are the test's own data (item or aura field tooltip = { "text", { left =, right =, color =,
+    -- rightColor = } }), and an item or aura with no tooltip field shows its name alone. Forever shows an aura's dispel type at the right of the name.
+    local QRGB = { [0] = { 0.616, 0.616, 0.616 }, [1] = { 1, 1, 1 }, [2] = { 0.118, 1, 0 }, [3] = { 0, 0.439, 0.867 }, [4] = { 0.639, 0.208, 0.933 },
+        [5] = { 1, 0.502, 0 }, [6] = { 0.9, 0.8, 0.5 }, [7] = { 0, 0.8, 1 }, [8] = { 0, 0.8, 1 } }
+    local function tipLines(first, extra)
+        local out = { first }
+        for _, l in ipairs(extra or {}) do
+            local t = type(l) == "table" and l or { left = l }
+            out[#out + 1] = { left = t.left, right = t.right, color = t.color or { 1, 1, 1 }, rightColor = t.right ~= nil and (t.rightColor or { 1, 1, 1 }) or nil }
+        end
+        return out
+    end
+    local function itemTip(it)
+        if not it then return nil end
+        return tipLines({ left = it.name, color = QRGB[it.quality] or QRGB[1] }, it.tooltip)
+    end
+    local function auraTip(a)
+        if not a then return nil end
+        local gold = { 1, client == "forever" and 0.824 or 0.82, 0 }
+        local first = { left = a.name, color = gold }
+        if client == "forever" and a.dispelName then first.right, first.rightColor = a.dispelName, gold end
+        return tipLines(first, a.tooltip)
+    end
+    -- kind "inventory" (unit, slot), "bag" (bag, slot) or "aura" (unit, index, filter, whenNone); nil is no such thing.
+    if st.frames then
+        st.frames.charTooltip = function(kind, a, b, c, whenNone)
+            if kind == "inventory" then return itemTip(worn(a, b)) end
+            if kind == "bag" then return itemTip(slotItem(a, b)) end
+            if kind == "aura" then return auraTip(pick(a, tonumber(b), c, whenNone)) end
+        end
     end
 
     -- ===== quests =====
@@ -2509,6 +2547,7 @@ return function(env)
                 a.duration = a.duration or 0
                 a.expires = a.expires or 0
                 a.spellId = a.spellId or 0
+                need(a.tooltip == nil or type(a.tooltip) == "table", "an aura's tooltip is a list of lines: text or { left =, right =, color = }")
                 out[unit][i] = a
             end
         end
