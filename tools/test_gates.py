@@ -203,6 +203,25 @@ class Facts(unittest.TestCase):
         r.git("tag", "-d", "v1.3.0")
         self.assertEqual((r.facts()["last_tag"], r.facts()["addon_since_tag"]), (None, []))
 
+    def test_deferrals_are_read_from_the_archived_design_the_change_adds(self):
+        r = Repo(self)
+        design = ("# Design\n\n## Non-Goals\n\n- Later work.\n- Tracked work (#12).\n  - a sub-point\n\n## Decisions\n\n"
+                  "- A choice.\n- Issue to open: more tests.\n")
+        r.write("openspec/changes/archive/2026-12-08-x/design.md", design)
+        r.write("openspec/changes/archive/2026-12-08-x/proposal.md", "- Open an issue later.\n")
+        r.write("openspec/changes/y/design.md", "## Non-Goals\n\n- Active change work.\n")
+        r.write("openspec/changes/archive/2026-12-08-z/design.md", (
+            "## Goals / Non-Goals\n\n**Non-Goals:**\n- Wrapped work,\n  tracked in #13.\n- None.\n"
+            "### Later\n\n```sh\n# a comment, not a heading\n- not a bullet\n```\n- Unwrapped work.\n\n## Risks\n\n- A risk.\n"))
+        self.assertEqual(r.facts()["deferrals"], [
+            {"file": "openspec/changes/archive/2026-12-08-x/design.md", "line": 5, "kind": "no issue", "text": "- Later work."},
+            {"file": "openspec/changes/archive/2026-12-08-x/design.md", "line": 12, "kind": "unopened", "text": "- Issue to open: more tests."},
+            {"file": "openspec/changes/archive/2026-12-08-z/design.md", "line": 13, "kind": "no issue", "text": "- Unwrapped work."},
+        ])
+        r.commit()
+        os.environ["GATE_BASE"] = r.git("rev-parse", "HEAD").strip()
+        self.assertEqual(r.facts()["deferrals"], [], "a design.md the change does not touch is not read")
+
     def test_a_bad_base_is_an_error(self):
         r = Repo(self)
         with mock.patch.dict(os.environ, {"GATE_BASE": "no-such-ref"}):
@@ -1578,6 +1597,95 @@ class MakeVerify(unittest.TestCase):
         self.assertNotEqual(p.returncode, 0, p.stdout)
         self.assertIn("files changed while make verify ran", p.stdout)
         self.assertFalse(os.path.exists(self.stamp))
+
+
+class GitHooks(unittest.TestCase):
+    def pre_push(self, r, lines):
+        err = io.StringIO()
+        with mock.patch("sys.stderr", err):
+            rc = gates.pre_push(r.dir, lines)
+        return rc, err.getvalue()
+
+    def test_a_deleted_ref_sends_nothing_to_judge(self):
+        r = Repo(self)
+        self.assertEqual(self.pre_push(r, ["(delete) %s refs/heads/x %s" % ("0" * 40, "1" * 40)]), (0, ""))
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_pre_push_needs_a_stamp_for_the_tree_of_each_ref_it_sends(self):
+        r = Repo(self)
+        r.write("tools/x.py", "x = 1\n")
+        r.commit()
+        sha = r.git("rev-parse", "HEAD").strip()
+        r.write("tools/x.py", "x = 2\n")  # staged, not pushed: the push is judged on the commit
+        line = "refs/heads/x %s refs/heads/x %s" % (sha, "0" * 40)
+        rc, err = self.pre_push(r, [line])
+        self.assertEqual(rc, 1)
+        self.assertIn("Change gate blocked the push of refs/heads/x:", err)
+        self.assertIn("STAMP: no verification stamp", err)
+        gates.write_json(os.path.join(r.dir, gates.STAMP), {"tree": r.git("rev-parse", "HEAD^{tree}").strip()})
+        self.assertEqual(self.pre_push(r, [line]), (0, ""))
+        self.assertEqual(os.environ.get("GIT_INDEX_FILE"), None, "the index is put back")
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_each_ref_is_judged_on_its_own_tree_and_the_base_is_put_back(self):
+        r = Repo(self)
+        r.write("tools/x.py", "x = 1\n")
+        r.commit()
+        old = r.git("rev-parse", "HEAD").strip()
+        r.git("tag", "-a", "v9", "-m", "v9")
+        r.write("tools/x.py", "x = 2\n")
+        r.commit()
+        new = r.git("rev-parse", "HEAD").strip()
+        tag = r.git("rev-parse", "v9").strip()
+        gates.write_json(os.path.join(r.dir, gates.STAMP), {"tree": r.git("rev-parse", "HEAD^{tree}").strip()})
+        base = os.environ["GATE_BASE"]
+        rc, err = self.pre_push(r, ["refs/heads/x %s refs/heads/x %s" % (new, "0" * 40), "refs/tags/v9 %s refs/tags/v9 %s" % (tag, "0" * 40)])
+        self.assertEqual(rc, 1)
+        self.assertNotIn("push of refs/heads/x", err)
+        self.assertIn("Change gate blocked the push of refs/tags/v9:", err, "a tag is judged on the tree of its commit, %s" % old)
+        self.assertEqual(os.environ["GATE_BASE"], base, "the base is put back")
+
+    def test_a_push_with_no_base_cannot_run(self):
+        r = Repo(self)
+        sha = r.git("rev-parse", "HEAD").strip()
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {"GATE_BASE": ""}), mock.patch("sys.stdin", io.StringIO("refs/heads/x %s refs/heads/x %s\n" % (sha, "0" * 40))), \
+                mock.patch("sys.stderr", err), mock.patch("os.getcwd", return_value=r.dir):
+            self.assertEqual(gates.main(["pre-push"]), 2)
+        self.assertIn("merge-base", err.getvalue())
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_the_pre_push_hook_refuses_a_push_without_a_stamp(self):
+        r = Repo(self)
+        shutil.copy(os.path.join(ROOT, "tools", "gates.py"), os.path.join(r.dir, "tools", "gates.py"))
+        shutil.copytree(os.path.join(ROOT, ".githooks"), os.path.join(r.dir, ".githooks"))
+        r.commit()
+        r.git("config", "core.hooksPath", ".githooks")
+        remote = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, remote, True)
+        subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+        push = ["git", "-C", r.dir, "push", "-q", remote, "HEAD:refs/heads/x"]
+        p = subprocess.run(push, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("STAMP: no verification stamp", p.stdout)
+        gates.write_json(os.path.join(r.dir, gates.STAMP), {"tree": r.git("rev-parse", "HEAD^{tree}").strip()})
+        p = subprocess.run(push, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(p.returncode, 0, p.stdout)
+
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
+    def test_the_git_hooks_run_the_gate(self):
+        r = Repo(self)
+        shutil.copy(os.path.join(ROOT, "tools", "gates.py"), os.path.join(r.dir, "tools", "gates.py"))
+        shutil.copytree(os.path.join(ROOT, ".githooks"), os.path.join(r.dir, ".githooks"))
+        r.git("config", "core.hooksPath", ".githooks")
+        r.write("openspec/changes/add-thing/proposal.md", "x\n")
+        p = subprocess.run(["git", "-C", r.dir, "commit", "-q", "-m", "x"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("G1: OpenSpec change 'add-thing' is still active", p.stdout)
+        r.git("rm", "-q", "-r", "-f", "openspec/changes/add-thing")
+        r.write("tools/x.py", "x = 1\n")
+        p = subprocess.run(["git", "-C", r.dir, "commit", "-q", "-m", "x"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(p.returncode, 0, p.stdout)
 
 
 if __name__ == "__main__":

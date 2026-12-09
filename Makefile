@@ -1,4 +1,4 @@
-.PHONY: test test-fast test-lua test-py test-py-fast test-rego gates verify build builtin check install-skill build-plugin build-toolkit mutate
+.PHONY: test test-fast test-lua test-py test-py-fast test-rego gates hooks verify build builtin check install-skill build-plugin build-toolkit mutate
 
 PY := .venv/bin/python
 # JOBS=N sets the number of parallel test processes for make test and make test-fast (default: the number of cores, at most 8; JOBS=1 runs one at a time).
@@ -52,6 +52,10 @@ test-rego:
 # The change gates (policy/gates.rego) on this branch against its base (GATE_BASE, else the merge base with origin/main).
 gates:
 	@python3 tools/gates.py check
+
+# Opt-in: run the change gates in git too (.githooks: pre-commit and pre-push). Undo: git config --unset core.hooksPath
+hooks:
+	@git config core.hooksPath .githooks && echo "git now runs the change gates before a commit and a push (.githooks)"
 
 # make test and make check, then build/verify.json for the tree they tested. git push and git tag in Claude Code need it.
 verify:
