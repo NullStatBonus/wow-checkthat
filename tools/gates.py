@@ -9,6 +9,7 @@ only (Python 3.9).
                                                write build/verify.json when both exit codes are 0 and the tree is still T,
                                                else remove it (make verify)
   python3 tools/gates.py hook                  PreToolUse hook: read the tool call on stdin, gate git commit, push and tag
+  python3 tools/gates.py pre-push              git pre-push hook (make hooks): the rules and the stamp for each ref the push sends
 
 The base is $GATE_BASE, else git merge-base HEAD origin/main. Values after the change come from the index, so staged files count
 and unstaged edits do not.
@@ -223,6 +224,53 @@ def active_changes(root):
     return sorted(found)
 
 
+ARCHIVED_DESIGN = re.compile(r"^openspec/changes/archive/[^/]+/design\.md$")
+UNOPENED = re.compile(r"\b(issue to open|open an issue|open a new issue)\b", re.I)
+
+
+def deferrals(root, added_or_modified):
+    """The deferrals without an issue in each archived design.md the change adds or modifies (#432): a top-level bullet in a
+    Non-Goals section (a heading that holds "Non-Goals", such as "## Goals / Non-Goals", down to the next heading of its level
+    or above) with no #<number> on its lines (kind "no issue"; "- None." is no deferral), and any line that says an issue is
+    still to open (kind "unopened"). Lines in a code fence are skipped."""
+    found = []
+    for path in added_or_modified:
+        if not ARCHIVED_DESIGN.match(path):
+            continue
+        level, fence, bullet = None, False, None  # level: of the Non-Goals heading; bullet: [line, text, number seen]
+
+        def close():
+            if bullet and not bullet[2]:
+                found.append({"file": path, "line": bullet[0], "kind": "no issue", "text": bullet[1]})
+
+        for n, line in enumerate((show(root, "", path) or "").splitlines(), 1):
+            if line.lstrip().startswith(("```", "~~~")):
+                fence = not fence
+                continue
+            if fence:
+                continue
+            if UNOPENED.search(line):
+                found.append({"file": path, "line": n, "kind": "unopened", "text": line.strip()})
+            m = re.match(r"(#{1,6})\s+(.*)", line)
+            if m:
+                close()
+                bullet = None
+                if re.search(r"non-?\s?goals", m.group(2), re.I):
+                    level = len(m.group(1))
+                elif level and len(m.group(1)) <= level:
+                    level = None
+            elif level and re.match(r"[-*]\s", line):
+                close()
+                bullet = None if re.match(r"[-*]\s+none\.?\s*$", line, re.I) else [n, line.strip(), bool(re.search(r"#\d+", line))]
+            elif bullet and line[:1] in (" ", "\t") and line.strip():
+                bullet[2] = bullet[2] or bool(re.search(r"#\d+", line))
+            elif bullet and line.strip():
+                close()
+                bullet = None
+        close()
+    return sorted(found, key=lambda d: (d["file"], d["line"]))
+
+
 def last_tag(root, base):
     """The newest release tag (v and a digit, as in v1.3.0) reachable from base (git describe), or None when there is none."""
     p = subprocess.run(["git", "-C", root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", base], stdout=subprocess.PIPE,
@@ -263,6 +311,7 @@ def facts(root):
         "contract_version": m.group(1) if m else None,
         "changelog": changelog_facts(root, base, changed),
         "schemas": schema_facts(root, base),
+        "deferrals": deferrals(root, added_or_modified),
     }
 
 
@@ -293,6 +342,39 @@ def check(root):
     if p.returncode not in (0, 1) or (p.returncode == 1 and not deny):
         return 2, "conftest failed:\n" + p.stdout, warn
     return p.returncode, deny, warn
+
+
+def pre_push(root, lines):
+    """The git pre-push hook (.githooks, make hooks): for each ref the push sends (stdin lines "<local ref> <local sha> <remote
+    ref> <remote sha>"), the rules on that commit against its merge base with origin/main and a stamp for its tree. A deleted
+    ref sends nothing and is skipped. 0 passes, 1 blocks, 2 when the gate cannot run."""
+    rc, out = 0, []
+    saved = {k: os.environ.get(k) for k in ("GIT_INDEX_FILE", "GATE_BASE")}
+    tmp = tempfile.mkdtemp()
+    try:
+        for line in lines:
+            parts = line.split()
+            if len(parts) != 4 or not parts[1].strip("0"):
+                continue
+            ref, sha = parts[0], parts[1]
+            tree = git(root, "rev-parse", sha + "^{tree}").strip()
+            os.environ["GATE_BASE"] = saved["GATE_BASE"] or git(root, "merge-base", sha, "origin/main").strip()
+            os.environ["GIT_INDEX_FILE"] = fresh_index(root, tmp, tree)["GIT_INDEX_FILE"]
+            r, deny, warn = check(root)
+            problem = stamp_problem(root, tree)
+            blocked = [t for t in (deny if r else "", problem and "STAMP: " + problem) if t]
+            out += ([warn] if warn else []) + (["Change gate blocked the push of %s:" % ref] + blocked if blocked else [])
+            rc = max(rc, r, 1 if problem else 0)
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(tmp, ignore_errors=True)
+    for text in out:
+        print(text, file=sys.stderr)
+    return rc
 
 
 # Stamp --------------------------------------------------------------------------------------------------------------------
@@ -1151,6 +1233,7 @@ def main(argv=None):
     s.add_argument("--tree", required=True, help="the tree when make verify started (gates.py tree)")
     sub.add_parser("tree")
     sub.add_parser("hook")
+    sub.add_parser("pre-push")
     a = ap.parse_args(argv)
     if a.cmd == "hook":
         return hook(sys.stdin)
@@ -1165,6 +1248,8 @@ def main(argv=None):
             return 0
         if a.cmd == "stamp":
             return stamp(root, a.test, a.check, a.tree)
+        if a.cmd == "pre-push":
+            return pre_push(root, sys.stdin.read().splitlines())
         if a.cmd == "tree":
             print(worktree_tree(root))
             return 0

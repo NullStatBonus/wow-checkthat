@@ -46,7 +46,7 @@ fact_types := {
 	["version", "raised"]: "boolean", ["version", "major_raised"]: "boolean",
 	["changelog", "edited"]: "boolean", ["changelog", "new_headings"]: "array", ["changelog", "entries"]: "array",
 	["changelog", "other"]: "array", ["changelog", "empty_sections"]: "array",
-	["changelog", "top_version"]: "string", ["contract_version"]: "string",
+	["changelog", "top_version"]: "string", ["contract_version"]: "string", ["deferrals"]: "array",
 	["toc", "CheckThat/CheckThat_Vanilla.toc"]: "string", ["toc", "CheckThat/CheckThat_Camelot.toc"]: "string",
 }
 
@@ -77,12 +77,13 @@ items(path) := v if {
 
 string_lists := [["active_changes"], ["addon_since_tag"], ["changed"], ["added_or_modified"], ["changelog", "new_headings"], ["changelog", "empty_sections"]]
 
-object_lists := [["schemas"], ["changelog", "entries"], ["changelog", "other"]]
+object_lists := [["schemas"], ["changelog", "entries"], ["changelog", "other"], ["deferrals"]]
 
 element_keys := [
 	[["schemas"], "file", "string"], [["schemas"], "kind", "string"], [["schemas"], "pointer", "string"],
 	[["changelog", "entries"], "text", "string"], [["changelog", "entries"], "sentences", "array"],
 	[["changelog", "other"], "text", "string"], [["changelog", "other"], "section", "string"],
+	[["deferrals"], "file", "string"], [["deferrals"], "line", "number"], [["deferrals"], "kind", "string"], [["deferrals"], "text", "string"],
 ]
 
 deny contains msg if {
@@ -312,4 +313,17 @@ warn contains msg if {
 	changed_under(p)
 	not changed("docs/settings.md")
 	msg := sprintf("G9: %s changed but docs/settings.md did not.", [p])
+}
+
+# G10: each deferral in an archived design.md names its issue (AGENTS.md, Backlog)
+warn contains msg if {
+	some d in input.deferrals
+	d.kind == "unopened"
+	msg := sprintf("G10: %s:%d says an issue is still to open: %s. Open it (gh issue create) and name it as #<number>.", [d.file, d.line, d.text])
+}
+
+warn contains msg if {
+	some d in input.deferrals
+	d.kind == "no issue"
+	msg := sprintf("G10: %s:%d is a Non-Goals line with no issue: %s. Name the issue that tracks it as #<number>.", [d.file, d.line, d.text])
 }

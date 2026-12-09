@@ -15,6 +15,7 @@ clean := {
 	"contract_version": "1.3.0",
 	"changelog": {"edited": false, "top_version": "1.3.0", "new_headings": [], "entries": [], "other": [], "empty_sections": []},
 	"schemas": [],
+	"deferrals": [],
 }
 
 both_tocs(v) := {"CheckThat/CheckThat_Vanilla.toc": v, "CheckThat/CheckThat_Camelot.toc": v}
@@ -595,4 +596,23 @@ test_g9_options_without_settings_warns if {
 test_g9_docs_changed_no_warn if {
 	inp := object.union(release, {"changed": array.concat(release.changed, ["CheckThat/Core/Slash.lua", "docs/commands.md"])})
 	count(warn) == 0 with input as inp
+}
+
+# G10
+test_g10_a_deferral_without_an_issue_warns if {
+	inp := object.union(clean, {"deferrals": [
+		{"file": "openspec/changes/archive/2026-12-08-x/design.md", "line": 9, "kind": "no issue", "text": "- Later work."},
+		{"file": "openspec/changes/archive/2026-12-08-x/design.md", "line": 12, "kind": "unopened", "text": "- Issue to open: more."},
+	]})
+	count(deny) == 0 with input as inp
+	msgs := warn with input as inp
+	some a in msgs
+	startswith(a, "G10: openspec/changes/archive/2026-12-08-x/design.md:9 is a Non-Goals line")
+	some b in msgs
+	startswith(b, "G10: openspec/changes/archive/2026-12-08-x/design.md:12 says an issue is still to open")
+}
+
+test_g10_a_deferral_with_no_line_number_blocks if {
+	msgs := deny with input as object.union(clean, {"deferrals": [{"file": "d.md", "kind": "no issue", "text": "- x"}]})
+	has(msgs, "G0: deferrals[0] has no number line")
 }
