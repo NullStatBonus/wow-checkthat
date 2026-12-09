@@ -624,6 +624,9 @@ test("v21: W13 reads every named frame in resumable parts over /reload", functio
     T.eq(rec.v.complete, false, "not complete after first part")
     T.eq(CTProbeDB.w13Pos, 6, "resume position saved")
     T.eq(CTProbeDB.gapsStatus.W13_complete, nil)
+    local hasW13Read = false
+    for _, line in ipairs(CTProbeDB.log or {}) do if line:find("gaps: W13 read", 1, true) then hasW13Read = true end end
+    T.eq(hasW13Read, false, "a partial W13 part must not log 'gaps: W13 read'")
     -- Resume until all frames are read (simulating reloads via repeated /ctp gaps read W13)
     local guard = 0
     while not (G.db().W13 and G.db().W13.v and G.db().W13.v.complete) do

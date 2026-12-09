@@ -393,7 +393,10 @@ function G.command(arg)
     elseif arg:match("^read %S+$") then -- one reader, by its gap id
         local id = arg:match("^read (%S+)$"):upper()
         if not readers[id] or readers[id].kind == "scene" then say(("gaps: %s is not a reader of this client"):format(id)) return end
-        G.idleStage(function() say(("gaps: %s read; /reload to save"):format(id)) end, { id })
+        G.idleStage(function()
+            if id == "W13" and CTProbeDB and CTProbeDB.w13Pos ~= nil then return end
+            say(("gaps: %s read; /reload to save"):format(id))
+        end, { id })
     else say("gaps: /ctp gaps (status), on, off, idle, fresh, read <id>") end
 end
 -- At login: the scenes come back on when a v19 collect turned them on.

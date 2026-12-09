@@ -145,7 +145,7 @@ sections:
     title: "Pick up a bag item and put it back in the same slot (about 1 minute)"
     action:
       kind: manual
-      text: "Click one item in your backpack to pick it up, then click the |cffffd100same|r slot to put it back."
+      text: "Click one item in your backpack to pick it up, then click that |cffffd100exact same|r slot right away to put it back without moving it."
     expect: "The item stays in its slot. The card records the result by itself."
     verify:
     - assertions

@@ -1227,12 +1227,16 @@ end
 local function tick()
     if not (card and (card:IsShown() or openAuto())) then if card then card.ticking = false end return end
     Card.AutoSettle()
-    Card.UpdateChecks()
-    A.After(0.5, tick)
+    local ok, err = pcall(Card.UpdateChecks)
+    if not ok and ns.Log then ns.Log.Failure("card", "update checks: " .. tostring(err)) end
+    if not A.After(0.5, tick) then card.ticking = false end
 end
 
 function kick()
-    if card and not card.ticking and (card:IsShown() or openAuto()) then card.ticking = true; A.After(0.5, tick) end
+    if card and not card.ticking and (card:IsShown() or openAuto()) then
+        card.ticking = true
+        if not A.After(0.5, tick) then card.ticking = false end
+    end
 end
 
 function Card.Show()
