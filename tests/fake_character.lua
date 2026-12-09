@@ -1711,7 +1711,8 @@ return function(env)
         S.quests[#S.quests + 1] = { id = q.id, title = q.title, level = q.level or level, objectives = q.objectives or {}, choices = q.choices, rewards = q.rewards,
             rewardMoney = q.rewardMoney, rewardXP = q.rewardXP }
         g.current = nil
-        fire("QUEST_ACCEPTED", #S.quests, q.id); fire("QUEST_LOG_UPDATE"); fire("QUEST_FINISHED")
+        if client == "era" then fire("QUEST_ACCEPTED", #S.quests, q.id) else fire("QUEST_ACCEPTED", q.id) end
+        fire("QUEST_LOG_UPDATE"); fire("QUEST_FINISHED")
     end
     d.CompleteQuest = function() local q = current(); if q and q.completable ~= false then fire("QUEST_COMPLETE") end end
     -- wiki: API GetQuestReward: turns the quest in with the picked reward (needed when the quest offers choices)

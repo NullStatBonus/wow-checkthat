@@ -3958,6 +3958,7 @@ function H.level8(st, env)
     -- run records) and is sourced "<file> (nothing)", which the coverage report counts apart.
     env.onDefault = function(path, ...) local on = st.onDefault; if on then return on(path, ...) end end
     env.nothingNames = {}
+    if H.state9 then H.state9.pointerGet, H.state9.pointerSet = nil, nil end
     local files = { "fake_blizzard.lua", "fake_defaults.lua", "fake_encoding.lua" }
     if env.level9 then files[#files + 1] = "fake_character.lua" end -- level 9: the character state model (answers FROM st.character)
     if env.level9 then files[#files + 1] = "fake_capi.lua"; files[#files + 1] = "fake_capi_state.lua" end -- level 9: the item database, event list, game rules, registries (feat/bar-capi)

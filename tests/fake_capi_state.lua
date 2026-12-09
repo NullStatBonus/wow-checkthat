@@ -268,13 +268,13 @@ return function(env)
         if q and q.watched then local e = rawget(_G, "Enum"); return type(e) == "table" and type(e.QuestWatchType) == "table" and e.QuestWatchType.Manual or 1 end
     end)
     def("C_QuestLog.GetNextWaypointText", function(id) local q = questById(id); return q and q.waypointText or nil end)
-    def("C_QuestLog.GetSelectedQuest", function() local qs = quests(); return qs.selected or 0 end)
-    def("C_QuestLog.SetSelectedQuest", function(id) local qs = quests(); qs.selected = id end)
+    def("C_QuestLog.GetSelectedQuest", function() local qs = quests(); return qs.selectedQuestID or 0 end)
+    def("C_QuestLog.SetSelectedQuest", function(id) local qs = quests(); qs.selectedQuestID = id end)
     -- Abandons the selected quest: it leaves the log and QUEST_REMOVED, QUEST_LOG_UPDATE follow.
     def("C_QuestLog.AbandonQuest", function()
         local qs = quests()
-        local q, i = questById(qs.selected)
-        if q then table.remove(qs, i); qs.selected = nil; fire("QUEST_REMOVED", q.id, false); fire("QUEST_LOG_UPDATE") end
+        local q, i = questById(qs.selectedQuestID)
+        if q then table.remove(qs, i); qs.selectedQuestID = nil; fire("QUEST_REMOVED", q.id, false); fire("QUEST_LOG_UPDATE") end
     end)
 
     -- ===== saved equipment sets =====

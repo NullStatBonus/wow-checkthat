@@ -364,8 +364,8 @@ local function cursorXY()
     local pw, ph = physical()
     return px * s.w / pw, py * s.h / ph
 end
--- Called by the harness for each fake client: the frame list the mouse focus searches, and a cursor at rest.
-function M.setFrames(frames) frameList = frames; cursor = {}; if M.pointerSet then M.pointerSet(nil) end end
+-- Called by the harness for each fake client: the frame list the mouse focus searches, clean keyboard focus, and a cursor at rest.
+function M.setFrames(frames) frameList = frames; focused = nil; cursor = {}; if M.pointerSet then M.pointerSet(nil) end end
 function M.mouseFoci()
     local x, y = cursorXY()
     return M.framesAt(frameList, x, y)
