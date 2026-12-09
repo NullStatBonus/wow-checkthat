@@ -48,6 +48,15 @@ test("the default budget stops a runaway loop and lets a long honest script run"
     T.ok((H.budgeted(H.DEFAULT_BUDGET, function() for i = 1, 2000000 do math.floor(i) end return true end)), "2 million calls, a few ms in the game, are not a runaway")
 end)
 
+test("#423: a loop compiled before the budgeted call is still charged", function()
+    if not jit then return end
+    local function work(n) local s = 0 for i = 1, n do s = s + i % 7 end return s end
+    for _ = 1, 200 do work(1000) end -- compiled now
+    local ok, err = H.budgeted(10000, work, 100000)
+    T.eq(ok, false, "100,000 loop turns are over a budget of 10,000"); T.ok(tostring(err):find("script ran too long", 1, true), tostring(err))
+    T.eq(jit.status(), true, "the JIT is back on")
+end)
+
 test("a budget can be small, and no budget is a plain pcall", function()
     T.eq((H.budgeted(100, function() for i = 1, 1000 do end end)), false)
     T.eq((H.budgeted(false, function() for i = 1, 3000000 do end return true end)), true)
