@@ -212,9 +212,16 @@ end
 
 -- The virtual templates of Blizzard's XML that the census only names (CustomAuraContainerTemplate, an AuraContainer): { name, type, inherits, mixin, keyValues,
 -- virtual }, read from the XML the utility and panel addons' TOCs load. Only names in wanted (a set) are read; one scan for each folder, client and set.
-local templateCache = {}
+local templateCache = package.loaded["checkthat.uiSourceTemplates"]
+if type(templateCache) ~= "table" then
+    templateCache = {}
+    package.loaded["checkthat.uiSourceTemplates"] = templateCache
+end
 function M.sourceTemplates(folder, client, wanted)
-    local key = folder .. "|" .. client
+    local names = {}
+    for n in pairs(wanted or {}) do names[#names + 1] = tostring(n) end
+    table.sort(names)
+    local key = folder .. "|" .. client .. "|" .. table.concat(names, ",")
     if templateCache[key] then return templateCache[key] end
     local found = {}
     templateCache[key] = found

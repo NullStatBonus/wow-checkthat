@@ -1,5 +1,5 @@
 """Tests for tools/gates.py: the gate facts on temporary git repositories, the stamp and the hook."""
-import io, json, shlex, os, shutil, subprocess, sys, tempfile, time, unittest
+import atexit, io, json, shlex, os, shutil, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -12,25 +12,48 @@ CHANGELOG = "# Changelog\n\n## 1.3.0\n\n- New: **A thing.** It works.\n"
 SCHEMA = {"type": "object", "required": ["steps"], "properties": {"steps": {"type": "array"}, "runId": {"type": "string"}}}
 
 
+_TEMPLATE = None
+
+
+def _template_repo():
+    """One initialized git repository per worker process; Repo copies it instead of running git init/commit per test."""
+    global _TEMPLATE
+    if _TEMPLATE is None:
+        d = tempfile.mkdtemp()
+        atexit.register(shutil.rmtree, d, True)
+        def g(*args):
+            return subprocess.run(["git", "-C", d] + list(args), check=True, stdout=subprocess.PIPE, text=True).stdout
+        g("init", "-q")
+        g("config", "user.email", "t@example.invalid")
+        g("config", "user.name", "t")
+        def w(path, text):
+            full = os.path.join(d, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w") as fh:
+                fh.write(text)
+        for toc in gates.TOCS:
+            w(toc, TOC % "1.3.0")
+        w("CHANGELOG.md", CHANGELOG)
+        w("docs/agent-integration.md", "doc: 1\ncheckthat: 1.3.0\n")
+        w("schema/run-results.schema.json", json.dumps(SCHEMA))
+        w("CheckThat/Model/Run.lua", "return 1\n")
+        shutil.copytree(os.path.join(ROOT, "policy"), os.path.join(d, "policy"))
+        w("tools/gates.py", "# a repository with the change gates\n")
+        g("add", "-A")
+        g("commit", "-q", "-m", "x")
+        _TEMPLATE = (d, g("rev-parse", "HEAD").strip())
+    return _TEMPLATE
+
+
 class Repo:
     """A git repository with a base commit shaped like this one, and GATE_BASE set to that commit."""
 
     def __init__(self, test):
+        tpl, base = _template_repo()
         self.dir = tempfile.mkdtemp()
         test.addCleanup(shutil.rmtree, self.dir, True)
-        self.git("init", "-q")
-        self.git("config", "user.email", "t@example.invalid")
-        self.git("config", "user.name", "t")
-        for toc in gates.TOCS:
-            self.write(toc, TOC % "1.3.0")
-        self.write("CHANGELOG.md", CHANGELOG)
-        self.write("docs/agent-integration.md", "doc: 1\ncheckthat: 1.3.0\n")
-        self.write("schema/run-results.schema.json", json.dumps(SCHEMA))
-        self.write("CheckThat/Model/Run.lua", "return 1\n")
-        shutil.copytree(os.path.join(ROOT, "policy"), os.path.join(self.dir, "policy"))
-        self.write("tools/gates.py", "# a repository with the change gates\n")
-        self.commit()
-        env = mock.patch.dict(os.environ, {"GATE_BASE": self.git("rev-parse", "HEAD").strip()})
+        shutil.copytree(tpl, self.dir, dirs_exist_ok=True)
+        env = mock.patch.dict(os.environ, {"GATE_BASE": base})
         env.start()
         test.addCleanup(env.stop)
 
@@ -456,7 +479,91 @@ class Stamp(unittest.TestCase):
                 self.assertEqual(r.git("rev-parse", "%s:CheckThat/Model/Run.lua" % tree).strip(), want, "%s, round %d" % (add, i))
 
 
-class Hook(unittest.TestCase):
+class HookBase:
+    """Shared helpers for the Claude Code hook tests (split into focused classes so run_py_tests.py shards them across cores)."""
+
+    def clone(self, r):
+        """A second repository with the same base commit as r (and so the same GATE_BASE)."""
+        dest = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, dest, True)
+        subprocess.run(["git", "clone", "-q", r.dir, dest], check=True)
+        subprocess.run(["git", "-C", dest, "config", "user.email", "t@example.invalid"], check=True)
+        subprocess.run(["git", "-C", dest, "config", "user.name", "t"], check=True)
+        return dest
+
+    def bump(self, r):
+        """Stage a release: the version in both TOC files, a changelog section and the contract."""
+        for toc in gates.TOCS:
+            r.write(toc, TOC % "1.4.0")
+        r.write("CHANGELOG.md", CHANGELOG.replace("## 1.3.0", "## 1.4.0\n\n- New: **Other.** It works.\n\n## 1.3.0"))
+        r.write("docs/agent-integration.md", "doc: 1\ncheckthat: 1.4.0\n")
+
+    def tree_of(self, r, base, *paths):
+        """The tree of base with paths added from the working copy, built on a temporary index."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(folder, "index"))
+        for args in (["read-tree", base], ["add", "--"] + list(paths)):
+            subprocess.run(["git", "-C", r.dir] + args, check=True, env=env)
+        return subprocess.run(["git", "-C", r.dir, "write-tree"], check=True, env=env, stdout=subprocess.PIPE, text=True).stdout.strip()
+
+    def run_hook(self, command, cwd, **event):
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+            rc = gates.hook(io.StringIO(json.dumps(dict({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd}, **event))))
+        return rc, out.getvalue(), err.getvalue()
+
+    def stamp_for(self, r, tree):
+        os.makedirs(os.path.join(r.dir, "build"), exist_ok=True)
+        with open(os.path.join(r.dir, gates.STAMP), "w") as fh:
+            json.dump({"tree": tree}, fh)
+
+    MOVES = ("git pull", "git pull --rebase", "git merge other", "git rebase main", "git cherry-pick abc", "git revert abc", "git am p.patch")
+
+    def moved_repo(self):
+        r = Repo(self)
+        r.write(".gitignore", "build/\n")
+        r.commit()
+        self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
+        return r
+
+    def reason(self, kind, by):
+        return ("This %s follows %s in the same command, which may move HEAD. The verification stamp covers the code from before %s. "
+                "Approve only if %s brings nothing new; otherwise run %s, then make verify, then the %s." % (kind, by, by, by, by, kind))
+
+    FAKE = ("import json, os, sys, time\n\ndef hook():\n    pass\n\n"
+            "with open(sys.argv[0] + '.spec') as fh:\n    spec = json.load(fh)\n"
+            "with open(sys.argv[0] + '.env', 'w') as fh:\n"
+            "    json.dump({k: os.environ.get(k) for k in ('GATES_ONLY', 'GATES_DELEGATED', 'GATES_DEADLINE')}, fh)\n"
+            "time.sleep(spec.get('sleep', 0))\nroot = os.environ.get('GATES_ONLY', '')\n"
+            "sys.stdout.write(spec.get('stdout', '').replace('ROOT', root))\nsys.stderr.write(spec.get('stderr', '').replace('ROOT', root))\n"
+            "sys.exit(spec.get('rc', 0))\n")
+
+    def fake_gate(self, r, rc=0, stdout="", stderr="", sleep=0):
+        """Give r a copy of the hook that records its environment and answers with rc, stdout and stderr (ROOT: its GATES_ONLY)."""
+        r.write("tools/gates.py", self.FAKE)
+        self.respond(r, rc, stdout, stderr, sleep)
+
+    def respond(self, r, rc=0, stdout="", stderr="", sleep=0):
+        with open(os.path.join(r.dir, "tools", "gates.py.spec"), "w") as fh:
+            json.dump({"rc": rc, "stdout": stdout, "stderr": stderr, "sleep": sleep}, fh)
+
+    def env_of(self, r):
+        with open(os.path.join(r.dir, "tools", "gates.py.env")) as fh:
+            return json.load(fh)
+
+    def plain(self):
+        d = tempfile.mkdtemp()  # a session folder outside any repository: the session hand-off does not run
+        self.addCleanup(shutil.rmtree, d, True)
+        return d
+
+    def push_in(self, *repos):
+        return " && ".join("cd %s && git push" % shlex.quote(r.dir) for r in repos)
+
+    ASK = '{"systemMessage": "Change gate warnings:\\nW ROOT", "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "A ROOT."}}'
+
+
+class HookParser(HookBase, unittest.TestCase):
     def test_the_command_shapes(self):
         cases = {
             "git status": set(),
@@ -710,15 +817,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(steps("cd /x 2>&1 && git push"), [("push", "/x")])
         self.assertEqual(steps("cd /x/* && git push"), [("push", "/s/main")])
 
-    def clone(self, r):
-        """A second repository with the same base commit as r (and so the same GATE_BASE)."""
-        dest = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, dest, True)
-        subprocess.run(["git", "clone", "-q", r.dir, dest], check=True)
-        subprocess.run(["git", "-C", dest, "config", "user.email", "t@example.invalid"], check=True)
-        subprocess.run(["git", "-C", dest, "config", "user.name", "t"], check=True)
-        return dest
-
+class HookStaging(HookBase, unittest.TestCase):
     def test_a_folder_without_the_change_gates_is_not_judged(self):
         r = Repo(self)
         r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)
@@ -727,13 +826,6 @@ class Hook(unittest.TestCase):
         subprocess.run(["git", "init", "-q", plain], check=True)
         for command in ("cd %s && git commit -m x" % shlex.quote(plain), "git -C %s push" % shlex.quote(plain)):
             self.assertEqual(self.run_hook(command, r.dir), (0, "", ""), command)
-
-    def bump(self, r):
-        """Stage a release: the version in both TOC files, a changelog section and the contract."""
-        for toc in gates.TOCS:
-            r.write(toc, TOC % "1.4.0")
-        r.write("CHANGELOG.md", CHANGELOG.replace("## 1.3.0", "## 1.4.0\n\n- New: **Other.** It works.\n\n## 1.3.0"))
-        r.write("docs/agent-integration.md", "doc: 1\ncheckthat: 1.4.0\n")
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_line_the_parser_cannot_read_is_judged_as_a_commit_and_a_push(self):
@@ -820,15 +912,6 @@ class Hook(unittest.TestCase):
         self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
         self.assertEqual(self.run_hook(line + " && git push", r.dir)[0], 2)  # the stamp is for HEAD, the push sends the new tree
         self.assertEqual(r.git("diff", "--cached", "--name-only").count("Run.lua"), 0)
-
-    def tree_of(self, r, base, *paths):
-        """The tree of base with paths added from the working copy, built on a temporary index."""
-        folder = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, folder, True)
-        env = dict(os.environ, GIT_INDEX_FILE=os.path.join(folder, "index"))
-        for args in (["read-tree", base], ["add", "--"] + list(paths)):
-            subprocess.run(["git", "-C", r.dir] + args, check=True, env=env)
-        return subprocess.run(["git", "-C", r.dir, "write-tree"], check=True, env=env, stdout=subprocess.PIPE, text=True).stdout.strip()
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_commit_with_paths_records_head_plus_those_paths(self):
@@ -996,12 +1079,7 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.run_hook("cd %s && git push" % shlex.quote(other), r.dir)[0], 0)
         self.assertEqual(self.run_hook("git push", r.dir)[0], 2)
 
-    def run_hook(self, command, cwd, **event):
-        out, err = io.StringIO(), io.StringIO()
-        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
-            rc = gates.hook(io.StringIO(json.dumps(dict({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd}, **event))))
-        return rc, out.getvalue(), err.getvalue()
-
+class HookStamp(HookBase, unittest.TestCase):
     def test_other_commands_pass_through(self):
         r = Repo(self)
         r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)
@@ -1048,11 +1126,6 @@ class Hook(unittest.TestCase):
         self.assertEqual(self.run_hook("git push", r.dir)[0], 0)
         self.assertEqual(self.run_hook("git commit -m x", r.dir)[0], 0)
 
-    def stamp_for(self, r, tree):
-        os.makedirs(os.path.join(r.dir, "build"), exist_ok=True)
-        with open(os.path.join(r.dir, gates.STAMP), "w") as fh:
-            json.dump({"tree": tree}, fh)
-
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_commit_and_push_in_one_command_need_a_stamp_for_the_new_tree(self):
         r = Repo(self)
@@ -1084,44 +1157,36 @@ class Hook(unittest.TestCase):
             self.assertEqual(self.run_hook(command, r.dir)[0], 0, command)
         self.assertEqual(self.run_hook("git commit -m x && git push", r.dir)[0], 2)
 
-    MOVES = ("git pull", "git pull --rebase", "git merge other", "git rebase main", "git cherry-pick abc", "git revert abc", "git am p.patch")
-
-    def moved_repo(self):
-        r = Repo(self)
-        r.write(".gitignore", "build/\n")
-        r.commit()
-        self.stamp_for(r, r.git("rev-parse", "HEAD^{tree}").strip())
-        return r
-
-    def reason(self, kind, by):
-        return ("This %s follows %s in the same command, which may move HEAD. The verification stamp covers the code from before %s. "
-                "Approve only if %s brings nothing new; otherwise run %s, then make verify, then the %s." % (kind, by, by, by, by, kind))
-
+class HookMoves(HookBase, unittest.TestCase):
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_push_or_tag_after_a_command_that_moves_head_asks_where_a_person_can_answer(self):
         r = self.moved_repo()
-        for command in self.MOVES:
-            sub = " ".join(command.split()[:2])
-            for mode in ("default", "acceptEdits", "plan", "auto"):
-                for send, kind in (("git push", "push"), ("git tag v1", "tag"), ("gh release create v1", "tag")):
-                    line = "%s && %s" % (command, send)
-                    rc, out, err = self.run_hook(line, r.dir, permission_mode=mode)
-                    self.assertEqual((rc, err), (0, ""), (line, mode))
-                    want = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                                                   "permissionDecisionReason": self.reason(kind, sub)}}
-                    self.assertEqual(json.loads(out), want, (line, mode))
-                    self.assertEqual(out.count("\n"), 1)  # one JSON object
+        self.assertEqual(gates.check(r.dir), (0, "", ""))
+        with mock.patch.object(gates, "check", return_value=(0, "", "")):
+            for command in self.MOVES:
+                sub = " ".join(command.split()[:2])
+                for mode in ("default", "acceptEdits", "plan", "auto"):
+                    for send, kind in (("git push", "push"), ("git tag v1", "tag"), ("gh release create v1", "tag")):
+                        line = "%s && %s" % (command, send)
+                        rc, out, err = self.run_hook(line, r.dir, permission_mode=mode)
+                        self.assertEqual((rc, err), (0, ""), (line, mode))
+                        want = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                                       "permissionDecisionReason": self.reason(kind, sub)}}
+                        self.assertEqual(json.loads(out), want, (line, mode))
+                        self.assertEqual(out.count("\n"), 1)  # one JSON object
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_the_ask_becomes_a_block_where_no_person_may_answer(self):
         r = self.moved_repo()
-        for command in self.MOVES:
-            line = command + " && git push"
-            for event in ({"permission_mode": "bypassPermissions"}, {"permission_mode": "dontAsk"}, {}, {"permission_mode": "other"},
-                          {"permission_mode": None}, {"permission_mode": "default", "agent_id": "a1"}):
-                rc, out, err = self.run_hook(line, r.dir, **event)
-                self.assertEqual((rc, out), (2, ""), (line, event))
-                self.assertEqual(err.strip(), self.reason("push", " ".join(command.split()[:2])), (line, event))
+        self.assertEqual(gates.check(r.dir), (0, "", ""))
+        with mock.patch.object(gates, "check", return_value=(0, "", "")):
+            for command in self.MOVES:
+                line = command + " && git push"
+                for event in ({"permission_mode": "bypassPermissions"}, {"permission_mode": "dontAsk"}, {}, {"permission_mode": "other"},
+                              {"permission_mode": None}, {"permission_mode": "default", "agent_id": "a1"}):
+                    rc, out, err = self.run_hook(line, r.dir, **event)
+                    self.assertEqual((rc, out), (2, ""), (line, event))
+                    self.assertEqual(err.strip(), self.reason("push", " ".join(command.split()[:2])), (line, event))
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_deny_after_a_command_that_moves_head_still_blocks_and_is_never_an_ask(self):
@@ -1159,14 +1224,16 @@ class Hook(unittest.TestCase):
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_push_after_any_git_step_not_known_to_keep_head_asks(self):
         r = self.moved_repo()
-        for line, by in self.ASK_LINES.items():
-            rc, out, err = self.run_hook(line, r.dir, permission_mode="default")
-            self.assertEqual((rc, err), (0, ""), line)
-            kind = "tag" if "git tag" in line else "push"
-            self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"], self.reason(kind, by), line)
-            for event in ({"permission_mode": "bypassPermissions"}, {"permission_mode": "dontAsk"}, {}, {"permission_mode": "default", "agent_id": "a1"}):
-                rc, out, err = self.run_hook(line, r.dir, **event)
-                self.assertEqual((rc, out, err.strip()), (2, "", self.reason(kind, by)), (line, event))
+        self.assertEqual(gates.check(r.dir), (0, "", ""))
+        with mock.patch.object(gates, "check", return_value=(0, "", "")):
+            for line, by in self.ASK_LINES.items():
+                rc, out, err = self.run_hook(line, r.dir, permission_mode="default")
+                self.assertEqual((rc, err), (0, ""), line)
+                kind = "tag" if "git tag" in line else "push"
+                self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"], self.reason(kind, by), line)
+                for event in ({"permission_mode": "bypassPermissions"}, {"permission_mode": "dontAsk"}, {}, {"permission_mode": "default", "agent_id": "a1"}):
+                    rc, out, err = self.run_hook(line, r.dir, **event)
+                    self.assertEqual((rc, out, err.strip()), (2, "", self.reason(kind, by)), (line, event))
 
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_push_after_git_steps_known_to_keep_head_is_allowed(self):
@@ -1200,6 +1267,7 @@ class Hook(unittest.TestCase):
         ask["hookSpecificOutput"]["permissionDecisionReason"] = "plan a9"
         self.assertEqual(json.loads(out), ask)
 
+class HookHandoff(HookBase, unittest.TestCase):
     def test_a_repository_with_its_own_gate_is_judged_by_it(self):
         r = Repo(self)
         r.write("tools/gates.py", "import os, sys\n\ndef hook():\n    pass\n\n"
@@ -1242,37 +1310,6 @@ class Hook(unittest.TestCase):
         rc, _, err = self.run_hook(command, plain)
         self.assertEqual(rc, 2)
         self.assertIn("ended with exit 1", err)
-
-    FAKE = ("import json, os, sys, time\n\ndef hook():\n    pass\n\n"
-            "with open(sys.argv[0] + '.spec') as fh:\n    spec = json.load(fh)\n"
-            "with open(sys.argv[0] + '.env', 'w') as fh:\n"
-            "    json.dump({k: os.environ.get(k) for k in ('GATES_ONLY', 'GATES_DELEGATED', 'GATES_DEADLINE')}, fh)\n"
-            "time.sleep(spec.get('sleep', 0))\nroot = os.environ.get('GATES_ONLY', '')\n"
-            "sys.stdout.write(spec.get('stdout', '').replace('ROOT', root))\nsys.stderr.write(spec.get('stderr', '').replace('ROOT', root))\n"
-            "sys.exit(spec.get('rc', 0))\n")
-
-    def fake_gate(self, r, rc=0, stdout="", stderr="", sleep=0):
-        """Give r a copy of the hook that records its environment and answers with rc, stdout and stderr (ROOT: its GATES_ONLY)."""
-        r.write("tools/gates.py", self.FAKE)
-        self.respond(r, rc, stdout, stderr, sleep)
-
-    def respond(self, r, rc=0, stdout="", stderr="", sleep=0):
-        with open(os.path.join(r.dir, "tools", "gates.py.spec"), "w") as fh:
-            json.dump({"rc": rc, "stdout": stdout, "stderr": stderr, "sleep": sleep}, fh)
-
-    def env_of(self, r):
-        with open(os.path.join(r.dir, "tools", "gates.py.env")) as fh:
-            return json.load(fh)
-
-    def plain(self):
-        d = tempfile.mkdtemp()  # a session folder outside any repository: the session hand-off does not run
-        self.addCleanup(shutil.rmtree, d, True)
-        return d
-
-    def push_in(self, *repos):
-        return " && ".join("cd %s && git push" % shlex.quote(r.dir) for r in repos)
-
-    ASK = '{"systemMessage": "Change gate warnings:\\nW ROOT", "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "A ROOT."}}'
 
     def test_two_gated_repositories_in_one_line_are_both_judged_by_their_own_copies(self):
         x, y = Repo(self), Repo(self)
@@ -1448,6 +1485,7 @@ class Hook(unittest.TestCase):
             fh.write("def broken(:\n")  # a script that fails to start
         self.assertEqual(run(), 2)
 
+class HookPolicy(HookBase, unittest.TestCase):
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_the_commit_gate_sees_what_the_command_stages(self):
         r = Repo(self)

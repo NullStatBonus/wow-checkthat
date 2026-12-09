@@ -1,6 +1,6 @@
 ---
 name: verifier
-description: Runs make verify (make test, make check and the verification stamp) and reports the result. Use after the code of a change is complete and before a push or tag. It never fixes or edits anything.
+description: Runs make verify (make test, make check and the verification stamp) and reports the result. Use once a change is archived (so the stamp matches the tree to commit, push or tag). It never fixes or edits anything.
 tools: Bash, Read, Grep, Glob
 model: sonnet
 ---
