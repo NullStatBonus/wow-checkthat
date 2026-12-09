@@ -396,4 +396,26 @@ T.ok(holder ~= nil, "the keyed child exists")
 T.eq(holder:GetParent() == f, true)
 end)
 
+test("fake_uisource.sourceTemplates persists its cache across loadfile reloads and separates wanted sets", function()
+    local prev = package.loaded["checkthat.uiSourceTemplates"]
+    package.loaded["checkthat.uiSourceTemplates"] = nil
+    T.finally(function() package.loaded["checkthat.uiSourceTemplates"] = prev end)
+    local addonsDir = UIS .. "/Interface/AddOns"
+    local u1 = assert(loadfile("tests/fake_uisource.lua"))()
+    local scans = 0
+    local origLuaFiles = u1.luaFiles
+    u1.luaFiles = function(...) scans = scans + 1; return origLuaFiles(...) end
+    local first = u1.sourceTemplates(addonsDir, "era", { FixtureBoxFrame = true })
+    T.ok(scans > 0, "first call scans XML files")
+    local afterFirst = scans
+    local u2 = assert(loadfile("tests/fake_uisource.lua"))()
+    u2.luaFiles = function(...) scans = scans + 1; return origLuaFiles(...) end
+    local second = u2.sourceTemplates(addonsDir, "era", { FixtureBoxFrame = true })
+    T.eq(scans, afterFirst)
+    T.eq(second, first)
+    local third = u2.sourceTemplates(addonsDir, "era", { OtherTemplate = true })
+    T.ok(scans > afterFirst, "different wanted set scans separately")
+    T.ok(third ~= first, "different wanted set gets its own cache entry")
+end)
+
 W.finish()

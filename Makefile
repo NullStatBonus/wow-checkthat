@@ -21,11 +21,19 @@ test-fast: build
 	@$(MAKE) --no-print-directory test-py-fast
 	@$(MAKE) --no-print-directory test-rego
 
-build:
+PLANS := dontdothat selftest checkthat-0.8 checkthat-0.16 checkthat-0.17 checkthat-0.20 checkthat-0.20.1 checkthat-0.21 checkthat-1.1 checkthat-1.1-probes-captures checkthat-0.16-picker checkthat-picker-fixture checkthat-openrun.owner checkthat-openrun.viewer sounds collect-session collect-fresh collect-checks collect-retry collect-v20
+BUILT_PLANS := $(patsubst %,build/%.ct,$(PLANS)) build/keepthat.ct
+
+build: $(BUILT_PLANS)
+
+build/%.ct: plans/%.yaml tools/ct.py schema/test-plan.schema.json
 	@mkdir -p build
-	@for p in dontdothat selftest checkthat-0.8 checkthat-0.16 checkthat-0.17 checkthat-0.20 checkthat-0.20.1 checkthat-0.21 checkthat-1.1 checkthat-1.1-probes-captures checkthat-0.16-picker checkthat-picker-fixture checkthat-openrun.owner checkthat-openrun.viewer sounds collect-session collect-fresh collect-checks collect-retry collect-v20; do $(PY) tools/ct.py compile plans/$$p.yaml -o build/$$p.ct || exit 1; done
-	@# the Lua tests open build/keepthat.ct, built from a fixture because KeepThat owns its plan
-	@$(PY) tools/ct.py compile tests/fixtures/keepthat.yaml -o build/keepthat.ct
+	@$(PY) tools/ct.py compile $< -o $@
+
+# the Lua tests open build/keepthat.ct, built from a fixture because KeepThat owns its plan
+build/keepthat.ct: tests/fixtures/keepthat.yaml tools/ct.py schema/test-plan.schema.json
+	@mkdir -p build
+	@$(PY) tools/ct.py compile $< -o $@
 
 # The self-test plan the addon ships (#246). Run after changing plans/selftest.yaml; tools/test_ct.py fails until you do.
 builtin: build

@@ -313,9 +313,7 @@ return function(env)
     for k, v in pairs(env.cvars or {}) do defaults[k] = v end
     local function key(n) return type(n) == "string" and n:lower() or n end
     local lowered
-    local function get(n)
-        local k = key(n)
-        if st.cvars[k] ~= nil then return st.cvars[k] end
+    local function loweredMap()
         -- fix/final-regress: one lookup by the lower-case name (the loop over every default for each read made an addon that reads the
         -- screen size in a loop run out of its script budget: Spoken_Places)
         if not lowered then
@@ -325,7 +323,12 @@ return function(env)
                 if lowered[l] == nil then lowered[l] = v end
             end
         end
-        return lowered[k]
+        return lowered
+    end
+    local function get(n)
+        local k = key(n)
+        if st.cvars[k] ~= nil then return st.cvars[k] end
+        return loweredMap()[k]
     end
     local function set(n, v)
         if type(n) ~= "string" then return false end
@@ -334,7 +337,7 @@ return function(env)
         return true
     end
     local function bool(n) local v = get(n); return v ~= nil and v ~= "0" and v ~= "" end
-    local function default(n) for dn, v in pairs(defaults) do if dn:lower() == key(n) then return v end end end
+    local function default(n) return loweredMap()[key(n)] end
     d.GetCVar = get
     d.GetCVarBool = bool
     d.GetCVarDefault = default
