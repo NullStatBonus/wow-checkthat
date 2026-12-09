@@ -747,19 +747,25 @@ def substitutions(seg):
 
 QUOTED = re.compile(r""""(?:[^"\\]|\\.)*"|'[^']*'""", re.S)
 RUNS_STRING = re.compile(r"\beval\b|(?:^|\s)-c\s")
+# commands that print text or count/slice bytes with -c and never execute arguments (#458)
+NO_EXEC_CMDS = {"echo", "printf"}
+NO_RUN_C = {"grep", "egrep", "fgrep", "rg", "wc", "head", "tail"}
 # git as a command word (not .git/ or part of a path or a name), then commit, push or tag as a word of their own
 GIT_WORD = re.compile(r"""(?:^|[\s"'\x60(=])(?:[\w./~-]*/)?git\s(.*)""", re.S)
 GATED_WORD = re.compile(r"(?<![\w./-])(?:commit|push|tag)(?![\w.-])")
 GH_WORD = re.compile(r"""(?:^|[\s"'\x60(=/])gh\s.*\brelease\b.*\bcreate\b""", re.S)
 
 
-def names_git(seg):
+def names_git(seg, cmd_name=None):
     """What the text of a simple command the parser did not read as git stands for: "guess" when it names git as a command
     word with commit, push or tag after it (or gh ... release create), "add" when it names git without them (it may stage
     anything, which counts when a commit follows), else None. Quoted text counts only when the command can run a string
-    (eval, -c)."""
+    (eval, -c, excluding grep/wc/head/tail -c); echo and printf run nothing."""
+    if cmd_name in NO_EXEC_CMDS:
+        return None
     bare = QUOTED.sub(" ", seg)
-    text = seg if RUNS_STRING.search(bare) else bare
+    runs_str = RUNS_STRING.search(bare) and cmd_name not in NO_RUN_C
+    text = seg if runs_str else bare
     m = GIT_WORD.search(text)
     if m and GATED_WORD.search(m.group(1)) or GH_WORD.search(text):
         return "guess"
@@ -837,9 +843,9 @@ def git_steps(command, cwd=None, isdir=os.path.isdir):
                 steps += git_steps(seg, cwd, isdir)
             continue
         if after == "(" or (after == "\x60" and not (stack and stack[-1][0] == "\x60")):
-            stack.append((after, cwd))  # a subshell or backtick opens: its cd does not outlive it
+            stack.append((after, cwd, list(dirs)))  # a subshell or backtick opens: its cd/pushd does not outlive it (#458)
         elif after in (")", "\x60") and stack and stack[-1][0] == ("(" if after == ")" else "\x60"):
-            cwd = stack.pop()[1]
+            _, cwd, dirs = stack.pop()
         elif after == "\n":
             fed = False
         after = term
@@ -880,7 +886,7 @@ def git_steps(command, cwd=None, isdir=os.path.isdir):
         if name == "gh" and gh_moves(words):
             steps.append(("moves", gh_moves(words), cwd))
         if name != "git":
-            kind = names_git(seg)
+            kind = names_git(seg, name)
             if kind:  # git behind a command the parser does not read: it may move HEAD
                 what = " ".join(plain)[:60]
                 subs = GIT_SUB.findall(seg)
@@ -898,9 +904,14 @@ def git_steps(command, cwd=None, isdir=os.path.isdir):
             continue
         sub, rest = words[i], words[i + 1:]
         flags, args = split_args(sub, rest)
+        flag_set = set(flags)
+        # --dry-run, -n (push), --help or -h only show or simulate what git would do (#458)
+        dry_or_help = bool({"--dry-run", "--help", "-h"} & flag_set) or (sub == "push" and "-n" in flag_set)
         # what it stages is not on the line: it comes from xargs, from a file or from answers
-        hidden = bool(ASKS.get(sub, set()) & set(flags)) or any(os.path.basename(w) == "xargs" for w in plain[:len(plain) - len(words)])
-        if sub in ("add", "stage"):
+        hidden = bool(ASKS.get(sub, set()) & flag_set) or any(os.path.basename(w) == "xargs" for w in plain[:len(plain) - len(words)])
+        if dry_or_help:
+            pass
+        elif sub in ("add", "stage"):
             steps.append(("add", None if hidden else rest, here))
         elif stages(sub, flags, args, rest):
             steps.append(("add", None, here))
@@ -911,7 +922,7 @@ def git_steps(command, cwd=None, isdir=os.path.isdir):
                                      "include": "-i" in flags or "--include" in flags}, here))
         elif sub == "push":
             steps.append(("push", None, here))
-        elif sub == "tag" and args and not TAG_NO_CREATE & set(flags):
+        elif sub == "tag" and args and not TAG_NO_CREATE & flag_set:
             steps.append(("tag", None, here))
         if moves_head(sub, rest):
             steps.append(("moves", "git " + sub, here))

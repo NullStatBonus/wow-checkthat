@@ -227,56 +227,66 @@ def report(results, fmt):
     return "\n".join(lines)
 
 
-def main(argv=None):
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--files", action="append", help="glob of CheckThat files to mutate, repeatable (default: every file but Libs)")
-    p.add_argument("--limit", type=int, default=0, help="run a seeded random sample of N mutants (default: all)")
-    p.add_argument("--seed", type=int, default=1)
-    p.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
-    p.add_argument("--timeout", type=float, default=60)
-    p.add_argument("--format", choices=("md", "json"), default="md")
-    p.add_argument("--list", action="store_true", help="list the mutants without running tests")
-    p.add_argument("--root", default=ROOT, help="the project folder (default: this repository)")
-    p.add_argument("--runner", default="luajit tests/run.lua", help="the test command, run in a copy of the project")
-    a = p.parse_args(argv)
-    ms = mutants(a.root, a.files)
-    if a.limit and a.limit < len(ms):
-        ms = sorted(random.Random(a.seed).sample(ms, a.limit), key=lambda m: m["id"])
-    if a.list:
-        for m in ms:
-            print("%s:%d [%s] %s -> %s" % (m["file"], m["line"], m["op"], m["before"][:50], m["after"][:50]))
-        print("%d mutants" % len(ms))
-        return 0
-    if not ms:
-        print("no mutants for these files", file=sys.stderr); return 2
-    runner = a.runner.split()
-    jobs = max(1, min(a.jobs, len(ms)))
+def changed_lua_files(root, base_ref):
+    """CheckThat/*.lua files (excluding Libs/) added or modified relative to base_ref."""
+    r = subprocess.run(["git", "diff", "--name-only", "-z", "--diff-filter=AM", base_ref, "--", "CheckThat/"],
+                       cwd=root, capture_output=True)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.decode("utf-8", "replace").strip() or "git diff failed")
+    out = []
+    for raw in r.stdout.split(b"\0"):
+        if not raw:
+            continue
+        rel = raw.decode("utf-8", "surrogateescape").replace("\\", "/")
+        if rel.endswith(".lua") and not rel.startswith("CheckThat/Libs/"):
+            out.append(rel)
+    return sorted(out)
+
+
+def export_ref(root, ref, dest):
+    """Extract a git ref into dest and copy build/ from root if present (tests read build/*.ct)."""
+    import io, tarfile
+    r = subprocess.run(["git", "archive", ref], cwd=root, capture_output=True)
+    if r.returncode != 0:
+        raise RuntimeError(r.stderr.decode("utf-8", "replace").strip() or "git archive failed")
+    with tarfile.open(fileobj=io.BytesIO(r.stdout), mode="r:") as tf:
+        tf.extractall(dest)
+    bsrc = os.path.join(root, "build")
+    bdst = os.path.join(dest, "build")
+    if os.path.isdir(bsrc) and not os.path.exists(bdst):
+        shutil.copytree(bsrc, bdst)
+
+
+def run_suite(root, ms, jobs, timeout, runner):
+    """Run all mutants in ms against root. Returns (results, error_code_or_None)."""
+    jobs = max(1, min(jobs, len(ms)))
     original = {m["file"]: None for m in ms}
     for rel in original:
-        with open(os.path.join(a.root, rel), encoding="utf-8", errors="surrogateescape", newline="") as f:
+        with open(os.path.join(root, rel), encoding="utf-8", errors="surrogateescape", newline="") as f:
             original[rel] = f.read()
     with tempfile.TemporaryDirectory() as tmp:
         works = []
         try:
             for n in range(jobs):  # one copy of the project for each worker; a mutant replaces one file in it and puts it back
-                w = os.path.join(tmp, "w%d" % n); os.makedirs(w); prepare(a.root, w); works.append(w)
+                w = os.path.join(tmp, "w%d" % n); os.makedirs(w); prepare(root, w); works.append(w)
             for attempt in (1, 2):  # the suite must pass on an unchanged copy, twice (a flaky test would hide survivors as kills)
-                base = run_group(runner, works[0], a.timeout * 4, serial_env())
+                base = run_group(runner, works[0], timeout * 4, serial_env())
                 if base.returncode != 0:
-                    print("error: the suite fails on an unmutated copy (run make build first?):\n" + base.stdout[-1500:] + base.stderr[-500:], file=sys.stderr); return 2
+                    print("error: the suite fails on an unmutated copy (run make build first?):\n" + base.stdout[-1500:] + base.stderr[-500:], file=sys.stderr)
+                    return None, 2
         except subprocess.TimeoutExpired:
-            print("error: the unmutated suite timed out", file=sys.stderr); return 2
+            print("error: the unmutated suite timed out", file=sys.stderr); return None, 2
         except OSError as e:
-            print("error: cannot run %s: %s" % (runner[0], e), file=sys.stderr); return 2
+            print("error: cannot run %s: %s" % (runner[0], e), file=sys.stderr); return None, 2
         except KeyboardInterrupt:
-            kill_live(); print("stopped", file=sys.stderr); return 130
+            kill_live(); print("stopped", file=sys.stderr); return None, 130
         free = queue.Queue()
         for w in works:
             free.put(w)
         def job(m):
             w = free.get()
             try:
-                return run_one(w, original, m, a.timeout, runner)
+                return run_one(w, original, m, timeout, runner)
             finally:
                 free.put(w)
         ex = concurrent.futures.ThreadPoolExecutor(max_workers=jobs)
@@ -286,9 +296,75 @@ def main(argv=None):
             ex.shutdown(wait=False, cancel_futures=True)
             kill_live()
             ex.shutdown(wait=True)
-            print("stopped", file=sys.stderr); return 130
+            print("stopped", file=sys.stderr); return None, 130
         ex.shutdown(wait=True)
-    print(report([dict(m, state=s) for m, s in zip(ms, states)], a.format))
+    return [dict(m, state=s) for m, s in zip(ms, states)], None
+
+
+def sample_mutants(ms, limit, seed):
+    if limit and limit < len(ms):
+        return sorted(random.Random(seed).sample(ms, limit), key=lambda m: m["id"])
+    return ms
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--files", action="append", help="glob of CheckThat files to mutate, repeatable (default: every file but Libs)")
+    p.add_argument("--changed-since", help="mutate only CheckThat/*.lua files added or modified since this git ref")
+    p.add_argument("--compare-base", help="mutate changed CheckThat/*.lua files and fail if surviving count rises against this git ref")
+    p.add_argument("--limit", type=int, default=0, help="run a seeded random sample of N mutants (default: all)")
+    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
+    p.add_argument("--timeout", type=float, default=60)
+    p.add_argument("--format", choices=("md", "json"), default="md")
+    p.add_argument("--list", action="store_true", help="list the mutants without running tests")
+    p.add_argument("--root", default=ROOT, help="the project folder (default: this repository)")
+    p.add_argument("--runner", default="luajit tests/run.lua", help="the test command, run in a copy of the project")
+    a = p.parse_args(argv)
+    base_ref = a.compare_base or a.changed_since
+    globs = list(a.files or [])
+    if base_ref:
+        try:
+            changed = changed_lua_files(a.root, base_ref)
+        except RuntimeError as e:
+            print("error: %s" % e, file=sys.stderr); return 2
+        if not changed:
+            print("no changed CheckThat/*.lua files since %s" % base_ref)
+            return 0
+        globs = changed
+    ms = sample_mutants(mutants(a.root, globs or None), a.limit, a.seed)
+    if a.list:
+        for m in ms:
+            print("%s:%d [%s] %s -> %s" % (m["file"], m["line"], m["op"], m["before"][:50], m["after"][:50]))
+        print("%d mutants" % len(ms))
+        return 0
+    if not ms:
+        print("no mutants for these files", file=sys.stderr); return 2
+    runner = a.runner.split()
+    head_res, err = run_suite(a.root, ms, a.jobs, a.timeout, runner)
+    if err is not None:
+        return err
+    print(report(head_res, a.format))
+    if a.compare_base:
+        head_survived = sum(1 for r in head_res if r["state"] == "survived")
+        with tempfile.TemporaryDirectory() as btmp:
+            try:
+                export_ref(a.root, a.compare_base, btmp)
+            except RuntimeError as e:
+                print("error: %s" % e, file=sys.stderr); return 2
+            base_files = [f for f in globs if os.path.isfile(os.path.join(btmp, f))]
+            base_ms = sample_mutants(mutants(btmp, base_files), a.limit, a.seed) if base_files else []
+            if base_ms:
+                base_res, berr = run_suite(btmp, base_ms, a.jobs, a.timeout, runner)
+                if berr is not None:
+                    return berr
+                base_survived = sum(1 for r in base_res if r["state"] == "survived")
+            else:
+                base_survived = 0
+        print("Base (%s): %d survived; Head: %d survived" % (a.compare_base[:12], base_survived, head_survived))
+        if head_survived > base_survived:
+            print("error: surviving mutants rose from %d to %d" % (base_survived, head_survived), file=sys.stderr)
+            return 1
     return 0
 
 

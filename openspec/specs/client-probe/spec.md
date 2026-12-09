@@ -46,7 +46,7 @@ The gap readers SHALL run in parts on both clients, and on Forever the values an
 - **THEN** the probe builds the list and runs its first part again in two halves
 
 ### Requirement: Gap importer
-`ct.py gaps --src <CTProbe.lua>` SHALL reject a key that is not an A, B or C gap of that client in the manifest. It SHALL drop private field names, except a `name` with a text value in the gaps whose names are game text (S3 and U12). It SHALL mask ids and merge the readings into `tools/clients/measured-gaps.json` without removing readings an earlier run saved.
+`ct.py gaps --src <CTProbe.lua>` SHALL reject a key that is not an A, B or C gap of that client in the manifest. It SHALL drop private field names, except a `name` with a text value in the gaps whose names are game text (S3 and U12). It SHALL unpack `ns.packRow` strings in C1 (`rows`), C2 (`chunks`) and W13 (`frames`) before validating their values, require `complete = true` to count W13 as collected, mask ids and merge the readings into `tools/clients/measured-gaps.json` without removing readings an earlier run saved.
 
 #### Scenario: A stray key
 - **WHEN** the saved variables hold a gap id the manifest does not list

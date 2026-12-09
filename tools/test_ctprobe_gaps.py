@@ -221,6 +221,44 @@ class Importer(unittest.TestCase):
         lines = self.ct.gap_readiness(found, "era")
         self.assertIn("U1", [l for l in lines if "step 12" in l][0].split("waiting for ")[1].split(":")[0].split())
 
+    def test_v21_importer_unpacks_c1_rows_w13_frames_and_validates_c2_chunks(self):
+        long_chunk = "[" + ",".join(str(130000 + i) for i in range(100)) + "]"
+        self.assertGreater(len(long_chunk), self.ct.GAP_TEXT_MAX)
+        c1_row = json.dumps({"command": "reload", "category": 1, "commandType": 1, "help": "Reloads UI", "realm": "SecretRealm"})
+        w13_row = json.dumps({"type": "Frame", "parent": "UIParent", "name": "SecretName"})
+        sv = """CTProbeDB = {
+["gaps"] = {
+["1.15.9.71313"] = {
+["WARRIOR-Human-60"] = {
+["C1"] = { ["v"] = { ["n"] = 1, ["rows"] = { %s } } },
+["C2"] = { ["v"] = { ["GetMacroIcons"] = { ["filled"] = 100, ["chunks"] = { %s } } } },
+["W13"] = { ["v"] = { ["total"] = 1, ["complete"] = true, ["frames"] = { ["ChatFrame1"] = %s } } },
+},
+},
+},
+["gapsInfo"] = { ["1.15.9.71313"] = { ["toc"] = 11509 } },
+}
+""" % (json.dumps(c1_row), json.dumps(long_chunk), json.dumps(w13_row))
+        with open(self.src, "w", encoding="utf-8") as fh:
+            fh.write(sv)
+        gaps = self.ct.probe_gaps(self.src)["era"]["gaps"]
+        row = gaps["C1"]["WARRIOR-Human-60"]["v"]["rows"][0]
+        self.assertEqual(row["command"], "reload")
+        self.assertNotIn("realm", row, "private key dropped after unpacking C1 row")
+        chunk = gaps["C2"]["WARRIOR-Human-60"]["v"]["GetMacroIcons"]["chunks"][0]
+        self.assertIsInstance(chunk, str, "C2 chunk > 400 chars is not redacted")
+        self.assertEqual(len(json.loads(chunk)), 100)
+        fr = gaps["W13"]["WARRIOR-Human-60"]["v"]["frames"]["ChatFrame1"]
+        self.assertEqual(fr["parent"], "UIParent")
+        self.assertNotIn("name", fr, "private key dropped after unpacking W13 frame")
+
+    def test_readiness_counts_w13_only_when_complete(self):
+        found = {"era": {"gaps": {"W13": {"WARRIOR-Human-60": {"v": {"total": 10, "frames": {}, "complete": False}}}}}}
+        idle = lambda: [l for l in self.ct.gap_readiness(found, "era") if "not read yet" in l]
+        self.assertTrue(idle() and "W13" in idle()[0], "incomplete W13 stays pending")
+        found["era"]["gaps"]["W13"]["WARRIOR-Human-60"]["v"]["complete"] = True
+        self.assertNotIn("W13", idle()[0].split(": ")[-1].split())
+
     def test_the_merge_keeps_what_an_earlier_run_read(self):
         import argparse, contextlib, io
         out = os.path.join(self.dir.name, "measured-gaps.json")

@@ -260,13 +260,14 @@ G.idle("H10", function()
     return out
 end)
 
--- C1: ConsoleGetAllCommands help text and category for the commands that are not CVars. Calls ConsoleGetAllCommands once and keeps
--- the field names, counts by type and category, and up to 60 non-CVar commands with their help text (game text).
+-- C1: ConsoleGetAllCommands help text and category for every command. Calls ConsoleGetAllCommands once and keeps the field names,
+-- counts by type and category, the first 60 non-CVar commands and 5 CVar samples, and every row packed as a string (v21, #418/#468).
 G.idle("C1", function()
     local list = consoleList()
     if not list then return { missing = true } end
     local cv = cvarType()
-    local out = { n = #list, types = {}, categories = {}, others = {}, cvarSample = {} }
+    local packRow = ns.packRow
+    local out = { n = #list, types = {}, categories = {}, others = {}, cvarSample = {}, rows = {} }
     local first = list[1]
     out.fields = type(first) == "table" and sortedKeys(first) or nil
     for _, e in ipairs(list) do
@@ -275,6 +276,7 @@ G.idle("C1", function()
             out.types[t] = (out.types[t] or 0) + 1
             out.categories[c] = (out.categories[c] or 0) + 1
             local row = { command = own(e.command), category = own(e.category), commandType = own(e.commandType), help = type(e.help) == "string" and G.text(e.help) or own(e.help) }
+            out.rows[#out.rows + 1] = packRow and packRow(row) or row
             if e.commandType ~= cv then
                 if #out.others < 60 then out.others[#out.others + 1] = row end
             elseif #out.cvarSample < 5 then out.cvarSample[#out.cvarSample + 1] = row end
@@ -285,9 +287,13 @@ G.idle("C1", function()
 end)
 
 -- C2: the macro icon picker lists. Calls GetMacroIcons, GetMacroItemIcons, GetLooseMacroIcons and GetLooseMacroItemIcons with a
--- table of our own: what they return, how many entries they fill, and the first 12 and last 4 entries.
+-- table of our own: what they return, how many entries they fill, the first 12 and last 4 entries, and every full list packed into
+-- chunk strings of G.C2_CHUNK entries (v21, #418/#468).
+G.C2_CHUNK = 200
 G.idle("C2", function()
     local out = {}
+    local packRow = ns.packRow
+    local step = G.C2_CHUNK or 200
     for _, name in ipairs({ "GetMacroIcons", "GetMacroItemIcons", "GetLooseMacroIcons", "GetLooseMacroItemIcons" }) do
         local fn = rawget(_G, name)
         if type(fn) ~= "function" then out[name] = { missing = true }
@@ -297,9 +303,14 @@ G.idle("C2", function()
             if not r[1] then out[name] = { err = G.text(tostring(r[2])) }
             else
                 local src = type(r[2]) == "table" and r[2] or t
-                local rec = { returnType = own(type(r[2])), filled = #t, returned = type(r[2]) == "table" and #r[2] or nil, first = {}, last = {} }
+                local rec = { returnType = own(type(r[2])), filled = #t, returned = type(r[2]) == "table" and #r[2] or nil, first = {}, last = {}, chunks = {} }
                 for i = 1, math.min(12, #src) do rec.first[i] = own(src[i]) end
                 for i = math.max(13, #src - 3), #src do rec.last[#rec.last + 1] = own(src[i]) end
+                for start = 1, #src, step do
+                    local chunk = {}
+                    for i = start, math.min(start + step - 1, #src) do chunk[#chunk + 1] = own(src[i]) end
+                    rec.chunks[#rec.chunks + 1] = packRow and packRow(chunk) or chunk
+                end
                 out[name] = rec
             end
         end

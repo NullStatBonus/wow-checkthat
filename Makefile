@@ -21,7 +21,7 @@ test-fast: build
 	@$(MAKE) --no-print-directory test-py-fast
 	@$(MAKE) --no-print-directory test-rego
 
-PLANS := dontdothat selftest checkthat-0.8 checkthat-0.16 checkthat-0.17 checkthat-0.20 checkthat-0.20.1 checkthat-0.21 checkthat-1.1 checkthat-1.1-probes-captures checkthat-0.16-picker checkthat-picker-fixture checkthat-openrun.owner checkthat-openrun.viewer sounds collect-session collect-fresh collect-checks collect-retry collect-v20
+PLANS := dontdothat selftest checkthat-0.8 checkthat-0.16 checkthat-0.17 checkthat-0.20 checkthat-0.20.1 checkthat-0.21 checkthat-1.1 checkthat-1.1-probes-captures checkthat-0.16-picker checkthat-picker-fixture checkthat-openrun.owner checkthat-openrun.viewer sounds collect-session collect-fresh collect-checks collect-retry collect-v20 collect-v21
 BUILT_PLANS := $(patsubst %,build/%.ct,$(PLANS)) build/keepthat.ct
 
 build: $(BUILT_PLANS)

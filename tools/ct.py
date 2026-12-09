@@ -3345,14 +3345,69 @@ GAP_PRIVATE_KEYS = {"name", "realm", "guild", "guid", "fullName", "playerName", 
 # CTProbe v20: gaps whose "name" fields are game text the probe already passed through G.text (spec, talent tab and talent names; skill line
 # names), so the importer keeps them. Every other "name" is dropped as before (a bank tab name is typed by the player).
 GAP_GAME_TEXT_NAMES = {"S3", "U12"}
-# A gap whose reading counts as collected only when it holds a case, as G.DONE in CTProbe's Gaps.lua (v20: I17 needs the Edit Mode reading).
-GAP_DONE = {"I17": lambda r: isinstance(r, dict) and isinstance(r.get("v"), dict) and "open" in r["v"]}
+# A gap whose reading counts as collected only when it holds a case, as G.DONE in CTProbe's Gaps.lua (v20: I17 needs the Edit Mode reading;
+# v21: W13 needs complete = true after all named frames are read).
+GAP_DONE = {
+    "I17": lambda r: isinstance(r, dict) and isinstance(r.get("v"), dict) and "open" in r["v"],
+    "W13": lambda r: isinstance(r, dict) and isinstance(r.get("v"), dict) and r["v"].get("complete") is True,
+}
 GAP_TEXT_MAX = 400
 GAP_GUID = re.compile(r"^([A-Za-z]+-)(.*)$")
 
 def gap_manifest():
     with open(GAPS_MANIFEST, encoding="utf-8") as f:
         return json.load(f)
+
+def _unpack_gap_row(s, keep):
+    """Unpack one ns.packRow JSON string and pass its decoded value through _gap_value."""
+    if not isinstance(s, str):
+        return _gap_value(s, 0, keep)
+    try:
+        obj = json.loads(s)
+    except ValueError:
+        return _gap_value(s, 0, keep)
+    return _gap_value(obj, 0, keep)
+
+def _unpack_gap_reading(gid, rec, keep):
+    """Sanitize one gap record, unpacking v21 ns.packRow strings in C1 (rows), C2 (chunks) and W13 (frames) before validation."""
+    if not isinstance(rec, dict) or not isinstance(rec.get("v"), dict):
+        return _gap_value(rec, 0, keep)
+    v = rec["v"]
+    if gid == "C1" and isinstance(v.get("rows"), list):
+        out = {k: _gap_value(x, 1, keep) for k, x in v.items() if k != "rows" and (k not in GAP_PRIVATE_KEYS or k in keep)}
+        out["rows"] = [_unpack_gap_row(r, keep) for r in v["rows"]]
+        return {"v": out}
+    if gid == "C2":
+        out = {}
+        for k, x in v.items():
+            if k in GAP_PRIVATE_KEYS and k not in keep:
+                continue
+            if isinstance(x, dict) and isinstance(x.get("chunks"), list):
+                entry = {ek: _gap_value(ev, 2, keep) for ek, ev in x.items() if ek != "chunks" and (ek not in GAP_PRIVATE_KEYS or ek in keep)}
+                chunks = []
+                for ch in x["chunks"]:
+                    if isinstance(ch, str):
+                        try:
+                            arr = json.loads(ch)
+                        except ValueError:
+                            chunks.append(_gap_value(ch, 2, keep))
+                            continue
+                        if isinstance(arr, list):
+                            chunks.append(json.dumps([_gap_value(el, 2, keep) for el in arr], separators=(",", ":")))
+                        else:
+                            chunks.append(_gap_value(arr, 2, keep))
+                    else:
+                        chunks.append(_gap_value(ch, 2, keep))
+                entry["chunks"] = chunks
+                out[k] = entry
+            else:
+                out[k] = _gap_value(x, 1, keep)
+        return {"v": out}
+    if gid == "W13" and isinstance(v.get("frames"), dict):
+        out = {k: _gap_value(x, 1, keep) for k, x in v.items() if k != "frames" and (k not in GAP_PRIVATE_KEYS or k in keep)}
+        out["frames"] = {fn: _unpack_gap_row(fv, keep) for fn, fv in v["frames"].items()}
+        return {"v": out}
+    return _gap_value(rec, 0, keep)
 
 def _gap_value(v, depth=0, keep=frozenset()):
     """A saved reading checked again: private field names dropped (except the keys in keep), GUID-like and cast-id strings masked, long text
@@ -3397,7 +3452,7 @@ def probe_gaps(sv_path):
                 g = by_id.get(gid)
                 if not g or g["category"] not in ("A", "B", "C") or client not in g["clients"]:
                     raise ValueError("%s: the probe wrote %r, which tools/ctprobe/gaps.json does not list as a %s gap the probe reads" % (sv_path, gid, client))
-                got["gaps"].setdefault(gid, {})[char] = _gap_value(rec, keep=frozenset({"name"}) if gid in GAP_GAME_TEXT_NAMES else frozenset())
+                got["gaps"].setdefault(gid, {})[char] = _unpack_gap_reading(gid, rec, keep=frozenset({"name"}) if gid in GAP_GAME_TEXT_NAMES else frozenset())
     return out
 
 def gap_readiness(found, client):

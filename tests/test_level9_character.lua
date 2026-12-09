@@ -595,8 +595,14 @@ test("level 9: GetMaxNumQuestsCanAccept falls back to the census number when the
     T.eq(ok(9, f, FOREVER), "returned [40, 40]")
 end)
 
--- gap I2: the bank container (-1) holds NUM_BANKGENERIC_SLOTS (24 on Era in the census), not the 28 issue #412 guessed.
-test("level 9 character: the bank container has the census's 24 generic slots", function()
+-- gap I2/I7 (#412): the bank container (-1) holds 24 slots on Era and 32 on Forever for the idle character too.
+test("level 9 character: the bank container has the measured generic slots on Era (24) and Forever (32)", function()
+    T.eq(ok(9, function()
+        return J(BANK_CONTAINER, C_Container.GetContainerNumSlots(-1), C_Container.GetContainerNumFreeSlots(-1), C_Container.GetContainerNumSlots(0))
+    end, ERA), "returned [-1|24|24|20]")
+    T.eq(ok(9, function()
+        return J(BANK_CONTAINER, C_Container.GetContainerNumSlots(-1), C_Container.GetContainerNumFreeSlots(-1), C_Container.GetContainerNumSlots(0))
+    end, FOREVER), "returned [-1|32|32|20]")
     T.eq(ok(9, function(ctx)
         ctx.character({ bags = { [-1] = { slots = { [24] = 6948 } } } })
         return J(C_Container.GetContainerNumSlots(-1), NUM_BANKGENERIC_SLOTS, C_Container.GetContainerNumSlots(0))

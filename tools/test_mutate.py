@@ -183,6 +183,38 @@ class Mutate(unittest.TestCase):
                               {"state": "survived", "file": "f", "line": 2, "op": "bool", "before": "true", "after": "false"}], "md")
         self.assertIn("50.0% (1 killed of 2 run, 1 survived)", text); self.assertIn("f:2  [bool]  true  ->  false", text)
 
+    def _init_git(self, d):
+        import subprocess
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        for cmd in (["git", "init", "-q"], ["git", "add", "-A"], ["git", "commit", "-q", "-m", "base"]):
+            subprocess.run(cmd, cwd=d, env=env, check=True)
+        return env
+
+    def test_compare_base_skips_when_no_addon_lua_changed(self):
+        d = self.project()
+        self._init_git(d)
+        code, out, _ = self.run_main("--root", d, "--compare-base", "HEAD", "--runner", "luajit tests/test_a.lua")
+        self.assertEqual(code, 0)
+        self.assertIn("no changed CheckThat/*.lua files", out)
+
+    def test_compare_base_fails_when_survivors_rise_and_passes_otherwise(self):
+        import subprocess
+        d = self.project()
+        env = self._init_git(d)
+        # Weakening the test adds survivors -> must fail (exit 1)
+        with open(os.path.join(d, "CheckThat", "Core", "A.lua"), "a", encoding="utf-8") as f:
+            f.write("\nfunction Untested(x) return x == 1 end\n")
+        subprocess.run(["git", "add", "-A"], cwd=d, env=env, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "untested"], cwd=d, env=env, check=True)
+        code, out, err = self.run_main("--root", d, "--compare-base", "HEAD~1", "--runner", "luajit tests/test_a.lua")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("surviving mutants rose", err)
+        # Adding a test that kills the new mutants -> passes (exit 0)
+        with open(os.path.join(d, "tests", "test_a.lua"), "a", encoding="utf-8") as f:
+            f.write("assert(Untested(1) == true and Untested(2) == false)\n")
+        code2, out2, err2 = self.run_main("--root", d, "--compare-base", "HEAD~1", "--runner", "luajit tests/test_a.lua")
+        self.assertEqual(code2, 0, out2 + err2)
+
 
 if __name__ == "__main__":
     unittest.main()
