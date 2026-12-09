@@ -110,6 +110,19 @@ class Facts(unittest.TestCase):
         os.makedirs(os.path.join(r.dir, "openspec", "changes", "archive", "old"))
         self.assertEqual(r.facts()["active_changes"], [])
 
+    def test_a_non_ascii_path_is_read_as_written(self):
+        # git quotes such a name without -z ("CheckThat/Locale/\303\251.lua"), so it would not match CheckThat/ (#455)
+        r = Repo(self)
+        r.write("tests/été.lua", "x\n")
+        r.write("openspec/changes/café/proposal.md", "x\n")
+        r.write("CheckThat/Locale/é.lua", "return 1\n")
+        f = r.facts()
+        self.assertEqual(f["changed"], ["CheckThat/Locale/é.lua", "openspec/changes/café/proposal.md", "tests/été.lua"])
+        self.assertEqual(f["added_or_modified"], f["changed"])
+        self.assertEqual(f["active_changes"], ["café"])
+        r.git("tag", "v1.3.0", r.git("rev-parse", "HEAD").strip())
+        self.assertEqual(r.facts()["addon_since_tag"], ["CheckThat/Locale/é.lua"])
+
     def test_the_contract_version_and_major_bump(self):
         r = Repo(self)
         for toc in gates.TOCS:
@@ -239,6 +252,25 @@ class Schemas(unittest.TestCase):
         new = {"type": "object", "properties": {"a": {"items": False, "anyOf": [True]}}}
         self.assertEqual(gates.schema_changes(old, new), [("retyped", "/properties/a/anyOf/0"), ("retyped", "/properties/a/items")])
 
+    def test_a_schema_that_accepted_anything_and_now_limits_it_is_tightened(self):
+        # additionalProperties true or absent, then false: a reader that ignores unknown keys would reject a new key (#457)
+        new = json.loads(json.dumps(SCHEMA))
+        new["additionalProperties"] = False
+        self.assertEqual(self.changes(new), [("tightened", "/additionalProperties")])
+        old = {"type": "object", "additionalProperties": True, "properties": {"a": {"unevaluatedProperties": True}, "b": {"items": True}}}
+        new = {"type": "object", "additionalProperties": {"type": "string"}, "properties": {"a": {"unevaluatedProperties": False}, "b": {"items": {}}}}
+        self.assertEqual(gates.schema_changes(old, new), [("tightened", "/additionalProperties"), ("tightened", "/properties/a/unevaluatedProperties")])
+
+    def test_a_schema_with_only_annotations_still_accepts_anything(self):
+        old = {"type": "object", "properties": {"a": {"items": True}}}
+        new = {"type": "object", "additionalProperties": {"description": "kept for later"}, "properties": {"a": {"items": {"title": "x", "$comment": "y"}}}}
+        self.assertEqual(gates.schema_changes(old, new), [])
+
+    def test_opening_a_closed_schema_is_no_change(self):
+        old = {"type": "object", "additionalProperties": False, "properties": {"a": {"additionalProperties": False}}}
+        new = {"type": "object", "properties": {"a": {"additionalProperties": True}}}
+        self.assertEqual(gates.schema_changes(old, new), [])
+
     def test_definitions_and_nested_schemas_are_walked(self):
         old = {"$defs": {"step": {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}},
                "properties": {"steps": {"type": "array", "items": {"$ref": "#/$defs/step"}, "enum": [{"type": "x"}]}}}
@@ -355,6 +387,43 @@ class Stamp(unittest.TestCase):
         self.assertNotEqual(gates.worktree_tree(r.dir), data["tree"])
         r.commit()
         self.assertIn("make verify", gates.stamp_problem(r.dir))
+
+    def test_a_skip_worktree_file_keeps_its_indexed_content(self):
+        # the temporary index keeps the skip-worktree flag (#456): a local edit or removal of such a file is not in the tree,
+        # as git add leaves it out of the real index; a sparse checkout's absent files are the same case
+        r = Repo(self)
+        r.git("update-index", "--skip-worktree", "CHANGELOG.md", "docs/agent-integration.md")
+        r.write("CHANGELOG.md", "a local edit\n", stage=False)
+        os.remove(os.path.join(r.dir, "docs", "agent-integration.md"))
+        head = r.git("rev-parse", "HEAD^{tree}").strip()
+        for add in ("-A", "-u"):
+            self.assertEqual(gates.worktree_tree(r.dir, add), head, add)
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        env = gates.temp_index(r.dir, tmp)
+        gates.run_git(r.dir, ["add", "-A"], env)
+        self.assertEqual(gates.run_git(r.dir, ["write-tree"], env), head, "the staged tree of a commit")
+
+    def test_an_intent_to_add_file_stays_out_of_the_staged_tree(self):
+        # git add -N records no blob: a commit leaves the file out, and git add -A takes its content (#456)
+        # A name that reads as pathspec magic (:x) or a glob is a literal path; a file removed after git add -N is out of both trees.
+        r = Repo(self)
+        odd = "x[1].py" if os.name == "nt" else ":x[1].py"  # Windows file names cannot hold a colon
+        for name in ("tools/new.py", odd, "tools/gone.py"):
+            r.write(name, "x\n", stage=False)
+        r.git("add", "-N", "tools/new.py", "tools/gone.py")
+        r.git("add", "-N", ":(literal)" + odd)
+        os.remove(os.path.join(r.dir, "tools", "gone.py"))
+        self.assertEqual(gates.index_flags(r.dir), ([], sorted([odd, "tools/gone.py", "tools/new.py"])))
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        env = gates.temp_index(r.dir, tmp)
+        self.assertEqual(gates.run_git(r.dir, ["write-tree"], env), r.git("write-tree").strip())
+        self.assertEqual(gates.index_flags(r.dir), ([], sorted([odd, "tools/gone.py", "tools/new.py"])), "the real index is untouched")
+        tree = gates.worktree_tree(r.dir)
+        for name in ("tools/new.py", odd):
+            self.assertEqual(r.git("rev-parse", "%s:%s" % (tree, name)).strip(), r.git("hash-object", name).strip(), name)
+        self.assertNotIn("gone.py", r.git("ls-tree", "-r", "--name-only", tree))
 
     def test_an_edit_of_the_same_size_right_after_the_index_is_written_is_in_the_tree(self):
         # A copied index can make a same-second, same-size edit look unchanged (#448): the tree must not depend on file times.

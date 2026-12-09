@@ -50,6 +50,12 @@ def git(root, *args, ok=(0,)):
     return p.stdout
 
 
+def paths(root, *args):
+    """The paths git args prints, read with -z after the subcommand, so a name with non-ASCII bytes comes back as written and not
+    quoted (#455)."""
+    return [p for p in git(root, args[0], "-z", *args[1:]).split("\0") if p]
+
+
 def toplevel(cwd):
     return git(cwd, "rev-parse", "--show-toplevel").strip()
 
@@ -84,13 +90,24 @@ def pointer(parts):
 SCHEMA_MAPS = ("properties", "$defs", "definitions", "patternProperties")
 SCHEMA_ONE = ("items", "additionalItems", "additionalProperties", "unevaluatedProperties", "contains", "propertyNames", "not", "if", "then", "else")
 SCHEMA_LISTS = ("allOf", "anyOf", "oneOf", "prefixItems")
+OPEN_BY_DEFAULT = ("additionalProperties", "unevaluatedProperties")  # absent means true
+
+
+ANNOTATIONS = {"title", "description", "$comment", "default", "examples", "deprecated", "readOnly", "writeOnly"}
+
+
+def accepts_anything(schema):
+    """True for true, {} and a schema that holds only annotations (keywords that never reject a value)."""
+    return schema is True or isinstance(schema, dict) and set(schema) <= ANNOTATIONS
 
 
 def schema_changes(old, new, path=()):
     """[(kind, JSON pointer)] for each property or definition removed, each type changed (a boolean schema in place of an object
-    schema too) and each name added to required. It walks by schema position: the keys under properties and $defs are names."""
+    schema too), each name added to required, and each schema that accepted anything (true, or an absent additionalProperties or
+    unevaluatedProperties) and now limits it (#457): a reader that ignores unknown keys would reject a writer's new key. It walks
+    by schema position: the keys under properties and $defs are names."""
     if not isinstance(old, dict):
-        return []
+        return [("tightened", pointer(path))] if old is True and not accepts_anything(new) else []
     if not isinstance(new, dict):
         return [("retyped", pointer(path))]
     out = []
@@ -99,6 +116,9 @@ def schema_changes(old, new, path=()):
     if isinstance(old.get("required"), list) or isinstance(new.get("required"), list):
         had = set(old.get("required") or [])
         out += [("newly_required", pointer(path + ("required", n))) for n in (new.get("required") or []) if n not in had]
+    for key in OPEN_BY_DEFAULT:
+        if key not in old and key in new:
+            out += schema_changes(True, new[key], path + (key,))
     for key in sorted(old):
         if key in SCHEMA_MAPS and isinstance(old[key], dict):
             kept = new[key] if isinstance(new.get(key), dict) else {}
@@ -119,7 +139,7 @@ def schema_facts(root, base):
     out = []
     names = set()
     for rev in (base, ""):
-        for line in git(root, "ls-tree" if rev else "ls-files", *(["--name-only", rev, "schema/"] if rev else ["schema/"])).splitlines():
+        for line in paths(root, "ls-tree" if rev else "ls-files", *(["--name-only", rev, "schema/"] if rev else ["schema/"])):
             if re.fullmatch(r"schema/[^/]+\.json", line):
                 names.add(line)
     for name in sorted(names):
@@ -192,7 +212,7 @@ def changelog_facts(root, base, changed):
 def active_changes(root):
     """Change folders other than archive/ that the commit holds (in the index) or that hold a file on disk."""
     found = set()
-    for path in git(root, "ls-files", "--", "openspec/changes/").splitlines():
+    for path in paths(root, "ls-files", "--", "openspec/changes/"):
         parts = path.split("/")
         if len(parts) > 3 and parts[2] != "archive":
             found.add(parts[2])
@@ -215,15 +235,15 @@ def addon_since_tag(root, tag):
     landed after the last release while its version bump waited."""
     if not tag:
         return []
-    names = git(root, "diff", "--cached", "--no-renames", "--name-only", tag, "--", "CheckThat/").splitlines()
+    names = paths(root, "diff", "--cached", "--no-renames", "--name-only", tag, "--", "CheckThat/")
     return sorted(set(names) - set(TOCS))
 
 
 def facts(root):
     base = base_of(root)
-    changed = sorted(set(git(root, "diff", "--cached", "--no-renames", "--name-only", base).splitlines()))
-    added_or_modified = sorted({line.split("\t", 1)[1] for line in git(root, "diff", "--cached", "--no-renames", "--name-status", base).splitlines()
-                                if line[:1] in ("A", "M") and "\t" in line})
+    changed = sorted(set(paths(root, "diff", "--cached", "--no-renames", "--name-only", base)))
+    status = paths(root, "diff", "--cached", "--no-renames", "--name-status", base)  # status, path, status, path, ...
+    added_or_modified = sorted({p for s, p in zip(status[::2], status[1::2]) if s[:1] in ("A", "M")})
     tocs = {t: toc_version(show(root, "", t)) for t in TOCS}
     before, after = toc_version(show(root, base, TOCS[0])), tocs[TOCS[0]]
     vb, va = vtuple(before), vtuple(after)
@@ -286,6 +306,26 @@ def run_git(root, args, env, data=None, cwd=None):
     return p.stdout.decode(errors="replace").strip()
 
 
+SKIP_WORKTREE, INTENT_TO_ADD = 0x40000000, 0x20000000  # index entry flags that git ls-files --debug prints
+
+
+def index_flags(root):
+    """([skip-worktree paths], [intent-to-add paths]) of the index. git ls-files --debug -z prints each path, a NUL, then lines
+    of stat data that end with flags in hex."""
+    out = subprocess.run(["git", "-C", root, "ls-files", "--debug", "-z"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         timeout=remaining())
+    if out.returncode:
+        raise GateError("git ls-files failed: %s" % out.stderr.decode(errors="replace").strip())
+    skip, ita = [], []
+    for m in re.finditer(rb"(.*?)\0 [^\0]*?\tflags: ([0-9a-f]+)\n", out.stdout, re.S):
+        path, flags = m.group(1).decode("utf-8", "surrogateescape"), int(m.group(2), 16)
+        if flags & SKIP_WORKTREE:
+            skip.append(path)
+        if flags & INTENT_TO_ADD:
+            ita.append(path)
+    return skip, ita
+
+
 def temp_index(root, tmp):
     """An environment whose GIT_INDEX_FILE is a new index in tmp holding the entries of the current one without their stat data,
     so git add hashes every file and never trusts a file time (a copied index can make a same-second, same-size edit look unchanged)."""
@@ -294,6 +334,18 @@ def temp_index(root, tmp):
     if entries.returncode:
         raise GateError("git ls-files failed: %s" % entries.stderr.decode(errors="replace").strip())
     run_git(root, ["update-index", "-z", "--index-info"], env, entries.stdout)
+    # ls-files -s leaves out two flags (#456). Skip-worktree: a sparse checkout's absent files and update-index --skip-worktree
+    # files are not deletions or edits. Intent-to-add (git add -N): no blob yet, so write-tree leaves the file out, as the real
+    # index does, and git add -A takes its content; once its file is gone it is out of both, as git add -A drops it.
+    skip, ita = index_flags(root)
+    if skip:
+        run_git(root, ["update-index", "--skip-worktree", "-z", "--stdin"], env, "\0".join(skip).encode())
+    if ita:
+        run_git(root, ["update-index", "--force-remove", "-z", "--stdin"], env, "\0".join(ita).encode())
+        there = [p for p in ita if os.path.lexists(os.path.join(root, p))]
+        if there:  # literal paths: a name such as a*.lua is not a glob
+            run_git(root, ["add", "--sparse", "-N", "--pathspec-from-file=-", "--pathspec-file-nul"],
+                    dict(env, GIT_LITERAL_PATHSPECS="1"), "\0".join(there).encode())
     return env
 
 
