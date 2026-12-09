@@ -648,6 +648,33 @@ local TOOLTIP7 = setmetatable({
 -- Offline level 9: GameTooltip:IsOwned is true for the frame that SetOwner named, until Hide (Blizzard_SharedXML Classic/Mainline
 -- SharedUIPanelTemplates.lua PanelTemplates hides a tab's tooltip when IsOwned(tab); unmeasured, chosen (gap T1): the wiki gives no more).
 local TOOLTIP9
+-- Level 9 (gap T3): the lines the character state gives a gear slot, bag slot or aura (tests/fake_character.lua, st.frames.charTooltip).
+-- charTip asks without showing anything; charTipShow fills the tooltip from the last answer and runs the item hooks.
+local lastCharTip
+local function charTip(self, kind, ...)
+    local frames = rawget(self, "_frames")
+    local src = frames and frames.charTooltip
+    lastCharTip = src and src(kind, ...) or nil
+    return lastCharTip
+end
+local function charTipShow(self, item)
+    local lines = lastCharTip
+    lastCharTip = nil
+    self.lines = {}
+    for i, l in ipairs(lines) do self.lines[i] = { left = l.left, right = l.right, color = l.color, rightColor = l.rightColor } end
+    tipSync(self)
+    setShown(self, true)
+    if item then H.itemTooltipSet(self) end
+    return true
+end
+local function charAura(self, unit, index, filter, whenNone)
+    tipReset(self)
+    if charTip(self, "aura", unit, index, filter, whenNone) then
+        charTipShow(self)
+        local frames = rawget(self, "_frames")
+        if frames and frames.surface and frames.surface.client == "forever" then return true end
+    end
+end
 TOOLTIP9 = {
     SetOwner = function(self, owner, anchor, x, y)
         TOOLTIP7.SetOwner(self, owner, anchor, x, y)
@@ -722,26 +749,38 @@ TOOLTIP9 = {
     -- carries nothing, has no action and no aura.
     -- Measured (CTProbe v19, gap T2): an empty slot answers false on Forever 1.60.1 and nil, nil, 0 on Era 1.15.9 (three returns); a bag that does not
     -- exist answers false on Forever and nothing on Era; a missing spell and an empty unit answer false on both.
-    SetInventoryItem = function(self)
+    SetInventoryItem = function(self, unit, slot)
         tipReset(self)
         local frames = rawget(self, "_frames")
+        if charTip(self, "inventory", unit, slot) then
+            local found = charTipShow(self, true)
+            if frames and frames.surface and frames.surface.client == "era" then return found, false, 0 end
+            return found
+        end
         if frames and frames.surface and frames.surface.client == "era" then return nil, nil, 0 end
         return false
     end,
-    SetBagItem = function(self)
+    SetBagItem = function(self, bag, slot)
         tipReset(self)
         local frames = rawget(self, "_frames")
+        if charTip(self, "bag", bag, slot) then
+            local found = charTipShow(self, true)
+            if frames and frames.surface and frames.surface.client == "forever" then return found end
+            return
+        end
         if frames and frames.surface and frames.surface.client == "forever" then return false end
     end,
     SetUnit = function(self) tipReset(self); return false end,
     SetAction = function(self) tipReset(self) end,
-    SetUnitAura = function(self) tipReset(self) end,
+    SetUnitAura = function(self, unit, index, filter) return charAura(self, unit, index, filter, "helpful") end,
+    SetUnitBuff = function(self, unit, index, filter) return charAura(self, unit, index, (filter or "") .. " HELPFUL") end,
+    SetUnitDebuff = function(self, unit, index, filter) return charAura(self, unit, index, (filter or "") .. " HARMFUL") end,
     SetUnitBuffByAuraInstanceID = function(self) tipReset(self) end,
     SetUnitDebuffByAuraInstanceID = function(self) tipReset(self) end,
 }
 -- The other Set* methods that show a thing the idle character does not have show nothing and clear the tooltip (unmeasured, chosen, gap T2: the
 -- wiki lists each as "Shows the tooltip for ...", and the character has no totem, talent, loot, craft or trade skill open).
-for _, m in ipairs({ "SetUnitBuff", "SetUnitDebuff", "SetUnitAuraByAuraInstanceID", "SetTotem", "SetTalent", "SetSpellBookItem", "SetLootItem",
+for _, m in ipairs({ "SetUnitAuraByAuraInstanceID", "SetTotem", "SetTalent", "SetSpellBookItem", "SetLootItem",
     "SetLootRollItem", "SetTradeSkillItem", "SetCraftSpell", "SetCurrencyByID", "SetToyByItemID" }) do
     TOOLTIP9[m] = function(self) tipReset(self) end
 end
@@ -2015,6 +2054,7 @@ function H.stubClient(opts)
         end
     end
     st.frames.fields9 = st.frames.l9 and surface and surface.frameFields9 or nil
+    st.frames.parents9 = st.frames.l9 and surface and surface.parents9 or nil
     st.frames.returns = st.frames.l8 and surface and surface.widgetReturns or nil
     st.frames.state9 = st.frames.l9 and surface and surface.widgetState or nil -- level 9: each widget method's state role and slot
     st.frames.templates8 = st.frames.l8 and surface and surface.templates8 or nil
@@ -2627,6 +2667,7 @@ decodeSurface = function(client, root)
     if ff then
         local t = jns.Json.Decode(ff:read("*a")); ff:close()
         s.frameFields9 = t and t.clients and t.clients[client]
+        s.parents9 = t and t.parents and t.parents[client] -- measured parents (gap W13); "" is no parent
     end
     local tf = io.open(root .. "/tools/clients/templates.json", "r")
     if tf then
@@ -2764,8 +2805,11 @@ function H.applyGameData(st, game, generic)
                 -- Level 9 (#399): GetParent of a census frame is its XML parent, or else the census frame whose name it starts with
                 -- (ChatFrame2EditBox: $parentEditBox of ChatFrame2).
                 if st.frames.l9 and ws(fr).parent == nil then
-                    local pn = type(data9) == "table" and data9.p or nil
-                    if not pn then
+                    -- Measured first (CTProbe gap W13, frame-fields.json "parents"): a frame the probe read has the parent it had in game.
+                    local measured = st.frames.parents9 and st.frames.parents9[k]
+                    local pn = measured ~= nil and measured ~= "" and measured or (type(data9) == "table" and data9.p or nil)
+                    if measured == "" then pn = nil
+                    elseif not pn then
                         for i = #k - 1, 1, -1 do
                             local sub = k:sub(1, i)
                             if type(frames[sub]) == "table" and frames[sub].kind then pn = sub; break end

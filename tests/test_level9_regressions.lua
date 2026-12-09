@@ -49,6 +49,38 @@ test("feat/bar-forever-last: the console commands are the CVars, sorted, and a n
     end, FOREVER), "returned [true|1|true|zzfixturecvar|0|string|number]")
 end)
 
+test("level 9 (#418): the console commands hold the measured non-CVar commands with their category and help, and a measured CVar its own", function()
+    local function f()
+        local by = {}
+        for _, e in ipairs(ConsoleGetAllCommands()) do by[e.command:lower()] = e end
+        local w, c = by.whois, by.combatwarningsenabled
+        return J(w and w.commandType, w and w.category, w and w.help, c and c.commandType, c and c.category, c and c.help)
+    end
+    T.eq(final(f, ERA), "returned [1|0|Ask the server to do an account/real name lookup on a character name|0|4|If set, enables combat warning UI functionality such as the boss timeline or warnings displays]")
+    T.eq(final(function() return J(ConsoleGetAllCommands()[1] ~= nil, (function() for _, e in ipairs(ConsoleGetAllCommands()) do if e.command == "whois" then return e.help end end end)()) end, FOREVER),
+        "returned [true|Ask the server to do an account/real name lookup on a character name]")
+    T.eq(withState(8, function() for _, e in ipairs(ConsoleGetAllCommands() or {}) do if e.command == "whois" then return "found" end end return "none" end, ERA), "returned [none]")
+    -- The rows of each client's file join the census list: 60 commands of type 1, in place by name, and a CVar outside the sample keeps the default category.
+    local function g()
+        C_CVar.SetCVar("zzFixtureCVar", "1")
+        local list = ConsoleGetAllCommands()
+        local commands, sorted, idx, by = 0, true, {}, {}
+        for i, e in ipairs(list) do
+            if e.commandType == 1 then commands = commands + 1 end
+            if i > 1 and e.command:lower() < list[i - 1].command:lower() then sorted = false end
+            idx[e.command:lower()] = i
+            by[e.command:lower()] = e
+        end
+        local z = by.zzfixturecvar
+        local d3d = by.d3d11
+        local whois = idx.whois
+        local between = whois and whois > 1 and whois < #list and list[whois - 1].command:lower() < "whois" and "whois" < list[whois + 1].command:lower()
+        return J(commands, sorted, between, z.category == Enum.ConsoleCategory.Default, z.help, z.commandType, d3d and d3d.commandType, d3d and d3d.category, by.texturefilteringmode.category, by["repeat"].category)
+    end
+    T.eq(final(g, ERA), "returned [60|true|true|true||0|1|1|1|2]")
+    T.eq(final(g, FOREVER), "returned [60|true|true|true||0|1|1|1|2]")
+end)
+
 test("feat/bar-forever-last: the trait export string is empty for no config and the layout of Blizzard's export for a config", function()
     T.eq(final(function(ctx, st)
         local none = C_Traits.GenerateImportString(1)

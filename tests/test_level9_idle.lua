@@ -351,6 +351,45 @@ test("level 9: an empty slot, bag slot, action or aura shows nothing in the tool
     T.eq(ok(9, f, W.FOREVER), "returned [false, 0, 0, 0, 2, nil]") -- and false on Forever 1.60.1
 end)
 
+test("level 9: a character's gear, bag item and aura show their tooltip lines, name first (gap T3)", function()
+    local function f(ctx)
+        ctx.character({
+            equipment = { [7] = { id = 3000, name = "Journeyman's Pants", quality = 2, tooltip = { "Soulbound", { left = "Legs", right = "Cloth" }, "17 Armor" } } },
+            bags = { [0] = { slots = { [2] = { id = 118, name = "Minor Healing Potion", tooltip = { { left = "Use: Restores 88 to 112 health.", color = { 0, 1, 0 } } } } } } },
+            auras = { player = { { name = "Power Word: Fortitude", spellId = 1243, dispelName = "Magic", tooltip = { "Increases Stamina by 10." } } } },
+        })
+        local out = {}
+        local function dump(label, tip)
+            local parts = {}
+            for i = 1, tip:NumLines() do
+                local l, r = _G[tip:GetName() .. "TextLeft" .. i], _G[tip:GetName() .. "TextRight" .. i]
+                local c = { l:GetTextColor() }
+                parts[#parts + 1] = (l:GetText() or "") .. (r:IsShown() and ("/" .. r:GetText()) or "") .. "@" .. ("%.2f,%.2f,%.2f"):format(c[1], c[2], c[3])
+            end
+            out[#out + 1] = label .. "=" .. table.concat(parts, ";")
+        end
+        GameTooltip:SetOwner(UIParent, "ANCHOR_NONE")
+        local has = GameTooltip:SetInventoryItem("player", 7)
+        dump("gear", GameTooltip)
+        GameTooltip:SetBagItem(0, 2)
+        dump("bag", GameTooltip)
+        local a = GameTooltip:SetUnitAura("player", 1)
+        dump("aura", GameTooltip)
+        GameTooltip:SetUnitBuff("player", 1)
+        local buff = GameTooltip:NumLines()
+        GameTooltip:SetUnitDebuff("player", 1)
+        local debuff = GameTooltip:NumLines()
+        GameTooltip:SetInventoryItem("player", 8)
+        return tostring(has), tostring(a), buff, debuff, GameTooltip:NumLines(), table.concat(out, " | ")
+    end
+    local gear = "gear=Journeyman's Pants@0.12,1.00,0.00;Soulbound@1.00,1.00,1.00;Legs/Cloth@1.00,1.00,1.00;17 Armor@1.00,1.00,1.00"
+    local bag = "bag=Minor Healing Potion@1.00,1.00,1.00;Use: Restores 88 to 112 health.@0.00,1.00,0.00"
+    T.eq(ok(9, f, ERA), "returned [true, nil, 2, 0, 0, " .. gear .. " | " .. bag
+        .. " | aura=Power Word: Fortitude@1.00,0.82,0.00;Increases Stamina by 10.@1.00,1.00,1.00]")
+    T.eq(ok(9, f, FOREVER), "returned [true, true, 2, 0, 0, " .. gear .. " | " .. bag
+        .. " | aura=Power Word: Fortitude/Magic@1.00,0.82,0.00;Increases Stamina by 10.@1.00,1.00,1.00]")
+end)
+
 test("level 9: GameTooltip keeps its padding and anchor type, appends to the title and fades out (feat/l9-undoc2)", function()
     local function f()
         local p0 = { GameTooltip:GetPadding() }
@@ -435,8 +474,31 @@ test("fix/l9-399: SetParent moves a frame in GetChildren", function()
 end)
 
 test("fix/l9-399 level 9: GetParent of a census frame is its XML parent or the census frame it is named after", function()
-    T.eq(ok(9, function() return rawequal(ChatFrame2EditBox:GetParent(), ChatFrame2), rawequal(AddFriendFrame:GetParent(), UIParent) end, FOREVER), "returned [true, true]")
+    T.eq(ok(9, function() return rawequal(AddonListClearButton:GetParent(), AddonList), rawequal(AddFriendFrame:GetParent(), UIParent) end, FOREVER), "returned [true, true]")
     T.eq(ok(8, function() return ChatFrame2EditBox:GetParent() == nil end, FOREVER), "returned [true]")
+end)
+
+test("level 9 (#399, gap W13): GetParent of a census frame the probe read is the parent it had in game, not the name-prefix guess", function()
+    local f = function()
+        return rawequal(ActionButton1:GetParent(), MainActionBarButtonContainer1), -- the prefix rule would find no frame
+            ActionBarActionEventsFrame:GetParent() == nil, -- a root in game
+            rawequal(AddonListClearButton:GetParent(), AddonList) -- not in the measured map: the prefix rule still answers
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, true, true]")
+    T.eq(ok(9, f, ERA), "returned [true, true, true]")
+    T.eq(ok(8, function() return ActionButton1:GetParent() == nil end, FOREVER), "returned [true]")
+end)
+
+test("level 9 (#399, gap W13): frame-fields.json keeps format 1 and adds parents (a name, or \"\" for none) per client", function()
+    local jns = {}
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", jns)
+    local fh = assert(io.open("tools/clients/frame-fields.json", "r"))
+    local data = jns.Json.Decode(fh:read("*a")); fh:close()
+    T.eq(data.format, 1)
+    T.eq(data.parents.era.ActionButton10, "MainActionBarButtonContainer10")
+    T.eq(data.parents.forever.ActionBarActionEventsFrame, "")
+    T.eq(data.parents.forever.AddonListClearButton, nil) -- beyond the 3,000 frames measured: the name-prefix rule answers
+    T.eq(data.parents.forever.ChatFrame2EditBox, "UIParent") -- measured, where the prefix rule said ChatFrame2
 end)
 
 test("fix/l9-399: frame-fields.json keeps format 1, a node is a type or { t, f, c }", function()

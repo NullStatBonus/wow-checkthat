@@ -127,6 +127,194 @@ helpers("level 9: AuraUtil.ForEachAura stops when the callback answers true", fu
     return table.concat(seen, ","), byName
 end, "returned [A,B, C]", "returned [, nil]")
 
+-- AuraUtil.lua, classic_era 1.15.9.71313 and forever 1.60.1.71309: the same C_UnitAuras path on both clients (#402).
+helpers("level 9: AuraUtil.ForEachAura walks the character's auras, packed or unpacked, and FindAura stops at the predicate (#402)", function(ctx)
+    ctx.character({ auras = { player = { { name = "Fort", spellId = 21562, duration = 30, expires = 130, source = "player" },
+        { name = "Curse", spellId = 1, harmful = true, dispelName = "Curse", source = "target" } } } })
+    local names, packed, harmful = {}, {}, {}
+    AuraUtil.ForEachAura("player", "HELPFUL", nil, function(name, icon, count, dispel, duration) names[#names + 1] = name .. ":" .. tostring(duration) end)
+    AuraUtil.ForEachAura("player", "HELPFUL|HARMFUL", nil, function(a) packed[#packed + 1] = a.auraInstanceID .. a.name end, true)
+    AuraUtil.ForEachAura("player", "HARMFUL", nil, function(name) harmful[#harmful + 1] = name end)
+    local seen
+    local n, _, _, dispel = AuraUtil.FindAura(function(arg1, arg2, arg3, name) seen = arg1 .. arg2 .. arg3 .. name; return name == "Curse" end, "player", "HELPFUL|HARMFUL", "a", "b", "c")
+    return table.concat(names, ","), table.concat(packed, ","), table.concat(harmful, ","), n, dispel, seen
+end, "returned [Fort:30, 1Fort,2Curse, Curse, Curse, Curse, abcCurse]", nil, true)
+
+helpers("level 9: AuraUtil.SetDataProvider swaps the aura source and ClearDataProvider restores C_UnitAuras (#402)", function()
+    local fake = { GetAuraDataByAuraInstanceID = function(unit, id) return { name = unit .. id } end,
+        GetAuraDataBySpellName = function(_, n) return { name = n .. "!" , points = {} } end }
+    AuraUtil.SetDataProvider(fake)
+    local viaProvider, byName = AuraUtil.GetAuraDataByAuraInstanceID("player", 7).name, AuraUtil.FindAuraByName("X", "player")
+    AuraUtil.ClearDataProvider()
+    return viaProvider, byName, AuraUtil.FindAuraByName("X", "player")
+end, "returned [player7, X!, nil]", nil, true)
+
+helpers("level 9: AuraUtil compare functions order the player's auras, priority, then id (#402)", function()
+    local function sorted(cmp, list) table.sort(list, cmp); local o = {} for _, a in ipairs(list) do o[#o + 1] = a.auraInstanceID end return table.concat(o, "") end
+    local function A(id, t) t.auraInstanceID = id; return t end
+    local default = sorted(AuraUtil.DefaultAuraCompare, { A(1, {}), A(2, { sourceUnit = "player" }), A(3, { isPriorityAura = true }), A(4, { canApplyAura = true }), A(5, { sourceUnit = "target" }) })
+    local big = sorted(AuraUtil.BigDefensiveAuraCompare, { A(1, { sourceUnit = "player", expirationTime = 90 }), A(2, { sourceUnit = "target", expirationTime = 10 }), A(3, { sourceUnit = "target", expirationTime = 50 }), A(4, { sourceUnit = "target", expirationTime = 50 }) })
+    local frame = sorted(AuraUtil.UnitFrameDebuffComparator, { A(1, { debuffType = 2 }), A(2, { debuffType = 1, sourceUnit = "target" }), A(3, { debuffType = 1, sourceUnit = "player" }) })
+    return default, big, frame
+end, "returned [23415, 3421, 321]", nil)
+
+helpers("level 9: AuraUtil.ProcessAura sorts an aura into buff, debuff or dispel and sets its type (#402)", function()
+    local T_, U = AuraUtil.AuraUpdateChangedType, AuraUtil.UnitFrameDebuffType
+    local boss = { isBossAura = true, isHarmful = true, spellId = 1 }
+    local debuff = { isHarmful = true, spellId = 2, sourceUnit = "target" }
+    local onlyDispel = { isHarmful = true, spellId = 2 }
+    local mine = { isHelpful = true, spellId = 3, sourceUnit = "player", canApplyAura = true }
+    local other = { isHelpful = true, spellId = 3, sourceUnit = "target" }
+    local raid = { isHarmful = true, isRaid = true, dispelName = "Magic", spellId = 4 }
+    return AuraUtil.ProcessAura(nil), AuraUtil.ProcessAura({ isNameplateOnly = true, isHarmful = true }), AuraUtil.ProcessAura(boss), boss.debuffType == U.BossDebuff,
+        AuraUtil.ProcessAura(debuff), debuff.debuffType == U.NonBossDebuff, AuraUtil.ProcessAura(onlyDispel, true), AuraUtil.ProcessAura(mine), mine.isBuff,
+        AuraUtil.ProcessAura(other), AuraUtil.ProcessAura(debuff, false, false, true), AuraUtil.ProcessAura(raid), raid.debuffType == U.NonBossRaidDebuff,
+        AuraUtil.ProcessAura({ isHarmful = true, isRaid = true, dispelName = "Magic" }, false, false, false, true), AuraUtil.IsRoleAura({ isHealerRoleAura = true }),
+        T_.Dispel
+end, "returned [1, 1, 2, true, 2, true, 1, 3, true, 1, 1, 4, true, 1, true, 4]", nil)
+
+test("level 9: AuraUtil.IsPriorityDebuff names Forbearance for a paladin, and Weakened Soul for a priest on Era only (#402)", function()
+    local function f(class)
+        return function(ctx)
+            ctx.character({ player = { class = class } })
+            return AuraUtil.IsPriorityDebuff(25771), AuraUtil.IsPriorityDebuff(6788), AuraUtil.IsPriorityDebuff(1)
+        end
+    end
+    T.eq(ok(9, f("PALADIN"), ERA), "returned [true, false, false]")
+    T.eq(ok(9, f("PRIEST"), ERA), "returned [false, true, false]")
+    T.eq(ok(9, f("PALADIN"), FOREVER), "returned [true, false, false]")
+    T.eq(ok(9, f("PRIEST"), FOREVER), "returned [false, false, false]")
+end)
+
+test("level 9: AuraUtil carries the compare functions of each client's source: Era has two and Forever has the sorting set (#402)", function()
+    local function f() return AuraUtil.DefaultAuraCompare ~= nil, AuraUtil.ExpirationAuraCompare ~= nil, AuraUtil.NameAuraCompare ~= nil, AuraUtil.GetUnitAuras ~= nil end
+    T.eq(ok(9, f, ERA), "returned [true, false, false, false]")
+    T.eq(ok(9, f, FOREVER), "returned [true, true, true, true]")
+    local function g()
+        local function A(id, t) t.auraInstanceID = id; return t end
+        local function sorted(cmp, list) table.sort(list, cmp); local o = {} for _, a in ipairs(list) do o[#o + 1] = a.auraInstanceID end return table.concat(o) end
+        return sorted(AuraUtil.ExpirationOnlyAuraCompare, { A(1, { expirationTime = 0 }), A(2, { expirationTime = 50 }), A(3, { expirationTime = 20 }) }),
+            sorted(AuraUtil.NameOnlyAuraCompare, { A(1, { name = "b" }), A(2, { name = "a" }) }), sorted(AuraUtil.NameAuraCompare, { A(1, { name = "a" }), A(2, { name = "b", sourceUnit = "player" }) }),
+            sorted(AuraUtil.AuraInstanceIDOnlyAuraCompare, { A(2, {}), A(1, {}) }), sorted(AuraUtil.ExpirationAuraCompare, { A(1, { expirationTime = 0 }), A(2, { expirationTime = 9 }) })
+    end
+    T.eq(ok(9, g, FOREVER), "returned [321, 21, 21, 12, 21]")
+end)
+
+helpers("level 9: AuraUtil.RefreshAuras shows a button for each aura and hides the rest (#402)", function(ctx)
+    ctx.character({ auras = { player = { { name = "Fort", icon = 135987, spellId = 21562, duration = 30, expires = 130 }, { name = "Bad", icon = 1, harmful = true, dispelName = "Magic", duration = 10, expires = 20 } } } })
+    local function button(name)
+        local b = CreateFrame("Frame", name, UIParent)
+        b.icon, b.cd = CreateFrame("Frame", name .. "Icon", UIParent), nil
+        b.icon.SetTexture = function(self, t) self.tex = t end
+        b.border = CreateFrame("Frame", name .. "Border", UIParent)
+        b.border.SetVertexColor = function(self, r, g, bl) self.rgb = { r, g, bl } end
+        b:Hide()
+        return b
+    end
+    local frame = CreateFrame("Frame", "AUFrame", UIParent)
+    local buffs = { button("AUFrameBuff1"), button("AUFrameBuff2") }
+    local debuffs = { button("AUFrameDebuff1"), button("AUFrameDebuff2") }
+    buffs[2]:Show()
+    debuffs[2]:Show()
+    AuraUtil.RefreshAuras(frame, "player", 2, nil, false, true)
+    AuraUtil.RefreshAuras(frame, "player", 2, nil, false, false)
+    return buffs[1]:IsShown(), buffs[1].icon.tex, buffs[2]:IsShown(), debuffs[1]:IsShown(), debuffs[1].icon.tex, debuffs[1].border.rgb ~= nil, debuffs[2]:IsShown(), frame.debuffTotal, frame.hasDispellable
+end, "returned [true, 135987, false, true, 1, true, false, 1, 1]", nil, true)
+
+-- AuraUtil.lua, classic_era 1.15.9.71313 and forever 1.60.1.71309 (#402): the debuff display table, symbol, border and dispel icon helpers.
+test("level 9: AuraUtil debuff display helpers follow each client's source: Era colors the border, Forever sets atlases and a dispel icon (#402)", function()
+    local function f()
+        local fs = { SetText = function(s, t) s.text = t end, Show = function(s) s.shown = true end, Hide = function(s) s.shown = false end }
+        AuraUtil.SetAuraSymbol(fs, "Magic")
+        local symbolOff = tostring(fs.shown) .. tostring(fs.text)
+        SetCVar("colorblindMode", "1")
+        AuraUtil.SetAuraSymbol(fs, "Magic")
+        local symbolOn = tostring(fs.shown) .. tostring(fs.text == DEBUFF_SYMBOL_MAGIC) .. type(fs.text)
+        local border = { SetVertexColor = function(s) s.colored = true end, SetAtlas = function(s, a) s.atlas = a end, Show = function(s) s.shown = true end, Hide = function(s) s.shown = false end }
+        AuraUtil.SetAuraBorderAtlas(border, "Magic", true)
+        local a = tostring(border.atlas) .. tostring(border.colored)
+        border.atlas, border.colored = nil, nil
+        AuraUtil.SetAuraBorderAtlas(border, "Unknown", true)
+        local b = tostring(border.atlas) .. tostring(border.colored)
+        border.atlas = nil
+        AuraUtil.SetAuraBorderAtlasFromAura(border, { isHarmful = true, dispelName = "Curse" }, false)
+        local c = tostring(border.shown) .. tostring(border.atlas)
+        AuraUtil.SetAuraBorderAtlasFromAura(border, { isHarmful = false })
+        local t = AuraUtil.GetDebuffDisplayInfoTable()
+        SetCVar("colorblindMode", "0")
+        return symbolOff, symbolOn, a, b, c, tostring(border.shown), t.Magic.basicAtlas, t.Magic.dispelAtlas, tostring(t.None.dispelAtlas), tostring(t.None.basicAtlas), tostring(t.Magic.dispelIconAtlas), t.Bleed.color == DEBUFF_TYPE_BLEED_COLOR
+    end
+    T.eq(ok(9, f, ERA), "returned [falsenil, truetruestring, niltrue, niltrue, truenil, false, ui-debuff-border-magic-noicon, ui-debuff-border-magic-icon, nil, ui-debuff-border-default-noicon, nil, true]")
+    T.eq(ok(9, f, FOREVER), "returned [falsenil, truetruestring, ui-debuff-border-magic-iconnil, ui-debuff-border-default-noiconnil, trueui-debuff-border-curse-noicon, false, ui-debuff-border-magic-noicon, ui-debuff-border-magic-icon, nil, ui-debuff-border-default-noicon, RaidFrame-Icon-DebuffMagic, true]")
+end)
+
+test("level 9: AuraUtil dispel type icons and filter string checks exist on Forever only and follow its source (#402)", function()
+    local function f()
+        local t = { SetAtlas = function(s, a) s.atlas = a end, SetTexture = function(s, v) s.tex = v; s.atlas = nil end }
+        local keep = C_Texture.GetAtlasInfo
+        C_Texture.GetAtlasInfo = function(name) if name == "RaidFrame-Icon-DebuffMagic" then return { width = 1, height = 1 } end end
+        AuraUtil.SetAuraDispelTypeIcon(t, "Magic")
+        local known = tostring(t.atlas)
+        t.tex = "unset"
+        AuraUtil.SetAuraDispelTypeIcon(t, "None")
+        C_Texture.GetAtlasInfo = keep
+        local none = tostring(t.atlas) .. tostring(t.tex)
+        local v1, v2, v3, v4 = AuraUtil.IsValidFilterString("HELPFUL|PLAYER"), AuraUtil.IsValidFilterString("HARMFUL | !PLAYER ||"), AuraUtil.IsValidFilterString("")
+        local bad, why = AuraUtil.IsValidFilterString("HELPFUL|BOGUS")
+        local bang, why2 = AuraUtil.IsValidFilterString("HELPFUL|!")
+        return AuraUtil.GetAuraDispelTypeIcon("Poison"), tostring(AuraUtil.GetAuraDispelTypeIcon("None")), known, none, v1, v2, v3, bad, why, bang, why2
+    end
+    T.eq(ok(9, f, FOREVER), "returned [RaidFrame-Icon-DebuffPoison, nil, RaidFrame-Icon-DebuffMagic, nilnil, true, true, true, false, Unknown aura filter component: 'BOGUS', false, A negation prefix ('!') must be followed by a filter component.]")
+    T.eq(ok(9, function() return AuraUtil.GetAuraDispelTypeIcon, AuraUtil.SetAuraDispelTypeIcon, AuraUtil.IsValidFilterString, AuraUtil.GetAuraBorderColor end, ERA), "returned [nil, nil, nil, nil]")
+end)
+
+test("level 9: AuraUtil.IsBigDefensive asks C_UnitAuras itself, not the data provider, and reads isBigDefensive of the aura first (#402)", function()
+    local function f()
+        local keep = C_UnitAuras.AuraIsBigDefensive
+        C_UnitAuras.AuraIsBigDefensive = function(id) return id == 7 end
+        AuraUtil.SetDataProvider({ AuraIsBigDefensive = function() return "provider" end })
+        local r = { AuraUtil.IsBigDefensive({ spellId = 7 }), AuraUtil.IsBigDefensive({ spellId = 8 }), AuraUtil.IsBigDefensive({ spellId = 8, isBigDefensive = true }) }
+        AuraUtil.ClearDataProvider()
+        C_UnitAuras.AuraIsBigDefensive = keep
+        return r[1], r[2], r[3]
+    end
+    T.eq(ok(9, f, ERA), "returned [true, false, true]")
+    T.eq(ok(9, f, FOREVER), "returned [true, false, true]")
+end)
+
+test("level 9: AuraUtil.RefreshAuras tints the status overlay of a party frame, and only of a party frame (#402)", function()
+    local function f(ctx)
+        ctx.character({ group = { type = "party", members = { { name = "Anna", class = "PRIEST" } } },
+            auras = { party1 = { { name = "Bad", icon = 1, harmful = true, dispelName = "Magic", duration = 10, expires = 20 } },
+            player = { { name = "Bad", icon = 1, harmful = true, dispelName = "Magic", duration = 10, expires = 20 } } } })
+        local function button(name)
+            local b = CreateFrame("Frame", name, UIParent)
+            CreateFrame("Frame", name .. "Icon", UIParent).SetTexture = function() end
+            CreateFrame("Frame", name .. "Border", UIParent).SetVertexColor = function() end
+            return b
+        end
+        local function frame(name)
+            local fr = CreateFrame("Frame", name, UIParent)
+            button(name .. "Debuff1")
+            local status = CreateFrame("Frame", name .. "Status", UIParent)
+            status.SetVertexColor = function(s, r, g, b) s.rgb = r .. "," .. g .. "," .. b end
+            return fr, status
+        end
+        local pf, ps = frame("AUParty")
+        local qf, qs = frame("AUPlayer")
+        AuraUtil.RefreshAuras(pf, "party1", 1, nil, false, false)
+        local untinted = tostring(ps.rgb)
+        debuffColor = { r = 1, g = 0.5, b = 0 }
+        AuraUtil.RefreshAuras(pf, "party1", 1, nil, false, false)
+        AuraUtil.RefreshAuras(qf, "player", 1, nil, false, false)
+        local r = tostring(ps.rgb) .. "|" .. tostring(qs.rgb)
+        debuffColor = nil
+        return untinted, r
+    end
+    T.eq(ok(9, f, ERA), "returned [nil, 1,0.5,0|nil]")
+    T.eq(ok(9, f, FOREVER), "returned [nil, 1,0.5,0|nil]")
+end)
+
 helpers("level 9: ItemLocation from a bag slot and an equipment slot", function()
     local bag = ItemLocation:CreateFromBagAndSlot(0, 3)
     local eq = ItemLocation:CreateFromEquipmentSlot(16)
@@ -732,6 +920,21 @@ end)
 
 test("level 9: an undocumented nilable value stays nil: the first return of UnitSelectionColor is a number, a link is not (feat/l9-undoc)", function()
     T.eq(ok(9, function() return UnitSelectionColor("player") end), "returned [0, 0, 1, 1]") -- the measured Era answer (tools/clients/measured-values.json)
+end)
+
+test("the undocumented data has the raid profile, chat window position and static constants globals, each answered as nothing (#413)", function()
+    for _, client in ipairs({ "era", "forever" }) do
+        local u = H.undocumentedReturns(client)
+        for _, name in ipairs({ "SetRaidProfileOption", "SetRaidProfileSavedPosition", "SetChatWindowSavedPosition", "SetChatWindowSavedDimensions", "RegisterStaticConstants" }) do
+            T.ok(u.voids[name], client .. " " .. name .. " is a void")
+        end
+    end
+    local f = function()
+        SetChatWindowSavedPosition(1, "TOPLEFT", 0, 0); SetChatWindowSavedDimensions(1, 400, 120); SetRaidProfileOption("Primary", "keepGroupsTogether", true)
+        SetRaidProfileSavedPosition("Primary", false, "TOP", 0, "BOTTOM", 0); RegisterStaticConstants({})
+        return "done"
+    end
+    T.eq(ok(9, f), "returned [done]")
 end)
 
 test("the undocumented data file reads in the shape the harness expects", function()

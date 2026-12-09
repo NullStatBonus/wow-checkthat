@@ -7,7 +7,10 @@
 -- one level only). "f" holds what the frame's mixins assign on self at the top of OnLoad or Init with a simple constructor, and
 -- its KeyValues. A value is a number, a boolean, a string, or an array [ "CreateFramePoolCollection" ] naming a constructor
 -- called with no arguments ("{}" is an empty table). A node written once is never changed by a later level: the file is additive.
+-- Also writes "parents": { client: { FrameName: parent name, or "" for none } }, the parents CTProbe measured (gap W13, first 3,000 frames per client,
+-- tools/clients/measured-gaps.json). `--parents` rebuilds only that key of the existing file, with no source checkout.
 --   luajit tools/frame_fields_from_source.lua era=<checkout> forever=<checkout> [-o tools/clients/frame-fields.json]
+--   luajit tools/frame_fields_from_source.lua --parents
 local here = arg[0]:match("^(.*)/tools/[^/]*$") or "."
 local jns = {}
 assert(loadfile(here .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
@@ -180,17 +183,49 @@ local function read(checkout, client)
     return out
 end
 
+-- Level 9 (#399, gap W13): the parent CTProbe measured for the first 3,000 census frames of each client, as out.parents[client][name]:
+-- the parent's name, or "" for a frame with no parent (a root). Only a frame the census lists, and a parent the census lists
+-- (or UIParent), count; a "$name" template, an anonymous parent or a parent the census lacks is left to the name-prefix rule.
+local function addParents(out)
+    local gaps = jns.Json.Decode(readAll(here .. "/tools/clients/measured-gaps.json") or "{}")
+    out.parents = out.parents or {}
+    for client, data in pairs(gaps.clients or {}) do
+        local w13 = data.gaps and data.gaps.W13
+        local census = jns.Json.Decode(readAll(here .. "/tools/clients/" .. client .. ".json") or "{}").frames or {}
+        local map = {}
+        for _, char in pairs(w13 or {}) do
+            for name, f in pairs(char.v and char.v.frames or {}) do
+                if census[name] and census[name].kind and not name:find("$", 1, true) then
+                    if f.root then map[name] = ""
+                    elseif type(f.parent) == "string" and f.parent ~= name and (f.parent == "UIParent" or (census[f.parent] and census[f.parent].kind)) then
+                        map[name] = f.parent
+                    end
+                end
+            end
+        end
+        out.parents[client] = map
+        local n = 0; for _ in pairs(map) do n = n + 1 end
+        print(("frame parents: %s %d frames"):format(client, n))
+    end
+end
+
 local out, path = { format = 1, clients = {} }, here .. "/tools/clients/frame-fields.json"
+local parentsOnly = false
 local i = 1
 while arg[i] do
     if arg[i] == "-o" then path = arg[i + 1]; i = i + 2
+    elseif arg[i] == "--parents" then parentsOnly = true; i = i + 1
     else
         local client, dir = arg[i]:match("^(%w+)=(.+)$")
-        assert(client, "usage: luajit tools/frame_fields_from_source.lua era=<checkout> forever=<checkout> [-o file]")
+        assert(client, "usage: luajit tools/frame_fields_from_source.lua era=<checkout> forever=<checkout> [-o file] | --parents")
         out.clients[client] = read(dir, client)
         i = i + 1
     end
 end
+if parentsOnly then -- keep the source-derived nodes, rebuild only the measured parents
+    out = assert(jns.Json.Decode(readAll(path) or ""), "no frame-fields.json to add the parents to")
+end
+addParents(out)
 local f = assert(io.open(path, "w"))
 local enc, encErr = jns.Json.Encode(out)
 assert(enc, encErr)
