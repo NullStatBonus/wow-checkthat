@@ -504,4 +504,97 @@ test("level 9 binding state: one state answers GetBindingFromClick, GetBindingKe
     T.eq(ok(9, script, ERA), "returned [||nil||0#ACTIONBUTTON1|1|1|ACTIONBUTTON1|ACTIONBAR|1|nil#ACTIONBUTTON1|##|CLICK MyButton:RightButton||ACTIONBUTTON2|SHIFT-BUTTON1|ACTIONBUTTON1|ACTIONBAR|SHIFT-BUTTON1|nil#|CLICK MyButton:RightButton|2]")
 end)
 
+-- fix/fake-client-bugs: five correctness and isolation fixes in the level 9 fake client.
+test("fix/fake-client-bugs: C_XMLUtil.GetTemplateInfo returns keyValues from XML template entries", function()
+    local dir = tmpTree({
+        ["KvAddon.toc"] = "## Interface: 120000\n## Title: KvAddon\nKv.xml\n",
+        ["Kv.xml"] = [[<Ui><Frame name="KvTpl" virtual="true"><Size x="40" y="20"/><KeyValues><KeyValue key="pad" value="8" type="number"/></KeyValues></Frame></Ui>]],
+    })
+    T.finally(function() os.execute("rm -rf " .. dir) end)
+    local out = Runner.run({ toc = dir .. "/KvAddon.toc", client = "forever", level = 9, steps = { { hook = "t" } } }, {
+        hooks = { t = function()
+            local info = C_XMLUtil.GetTemplateInfo("KvTpl")
+            local kv = info and info.keyValues and info.keyValues[1]
+            return J(info and info.type, info and info.width, info and info.height, kv and kv.key, kv and kv.value, kv and kv.type)
+        end },
+    })
+    T.eq(out.ok, true, out.steps[1] and out.steps[1].detail)
+    T.eq(out.steps[1].detail, "returned [Frame|40|20|pad|8|number]")
+end)
+
+test("fix/fake-client-bugs: SelectQuestLogEntry and C_QuestLog.SetSelectedQuest keep index and questID separate", function()
+    local charState
+    local out = Runner.run({ toc = FOREVER, level = 9, steps = { { hook = "t" } } }, {
+        prepare = function(_, st) charState = st.character.state() end,
+        hooks = { t = function(ctx)
+            ctx.character({ quests = { { id = 101, title = "First", rewardMoney = 111 }, { id = 202, title = "Second", rewardMoney = 222 } } })
+            charState.quests.selected = 1
+            C_QuestLog.SetSelectedQuest(202)
+            local before = J(charState.quests.selected, C_QuestLog.GetSelectedQuest(), GetQuestLogRewardMoney())
+            C_QuestLog.AbandonQuest()
+            local after = J(charState.quests.selected, C_QuestLog.GetSelectedQuest(), #charState.quests, charState.quests[1] and charState.quests[1].id)
+            return before .. "#" .. after
+        end },
+    })
+    T.eq(out.ok, true, out.steps[1] and out.steps[1].detail)
+    T.eq(out.steps[1].detail, "returned [1|202|111#1|0|1|101]")
+end)
+
+test("fix/fake-client-bugs: AcceptQuest and ConfirmAcceptQuest fire QUEST_ACCEPTED with 2 args on Era and 1 on Forever", function()
+    local function runFor(toc)
+        local charState
+        local out = Runner.run({ toc = toc, level = 9, steps = { { hook = "t" } } }, {
+            prepare = function(_, st) charState = st.character.state() end,
+            hooks = { t = function(ctx)
+                local got = {}
+                local f = CreateFrame("Frame")
+                f:RegisterEvent("QUEST_ACCEPTED")
+                f:SetScript("OnEvent", function(_, _, a, b)
+                    got[#got + 1] = tostring(a) .. ":" .. tostring(b)
+                end)
+                ctx.character({ questgiver = { available = { { id = 301, title = "Giver" } } } })
+                charState.sharedQuest = { id = 302, title = "Shared" }
+                SelectAvailableQuest(1)
+                AcceptQuest()
+                ConfirmAcceptQuest()
+                return table.concat(got, ",")
+            end },
+        })
+        T.eq(out.ok, true, out.steps[1] and out.steps[1].detail)
+        return out.steps[1].detail
+    end
+    T.eq(runFor(ERA), "returned [1:301,2:302]")
+    T.eq(runFor(FOREVER), "returned [301:nil,302:nil]")
+end)
+
+test("fix/fake-client-bugs: fake_widgetstate resets keyboard focus across fake-client reloads", function()
+    local out = Runner.run({ toc = FOREVER, level = 9, steps = { { hook = "focus" }, { reload = true }, { hook = "check" } } }, {
+        hooks = {
+            focus = function()
+                local eb = CreateFrame("EditBox", "FocusLeakBox", UIParent)
+                eb:SetFocus()
+                return eb:HasFocus() and GetCurrentKeyBoardFocus() == eb
+            end,
+            check = function()
+                return GetCurrentKeyBoardFocus() == nil
+            end,
+        },
+    })
+    T.eq(out.ok, true, out.steps[3] and out.steps[3].detail)
+    T.eq(out.steps[1].detail, "returned [true]")
+    T.eq(out.steps[3].detail, "returned [true]")
+end)
+
+test("fix/fake-client-bugs: entry_runner rejects spec.state below level 9 and restores globals when replayState throws", function()
+    local low = Runner.run({ toc = FOREVER, level = 8, state = { combat = true }, steps = {} })
+    T.eq(low.ok, false)
+    T.ok((low.steps[1].detail or ""):find("state needs offline level 9", 1, true), low.steps[1].detail)
+
+    local hadCreateFrame = rawget(_G, "CreateFrame")
+    local bad = Runner.run({ toc = FOREVER, level = 9, state = { character = { guild = {} } }, steps = {} })
+    T.eq(bad.ok, false)
+    T.ok((bad.steps[1].detail or ""):find("guild", 1, true), bad.steps[1].detail)
+    T.eq(rawget(_G, "CreateFrame"), hadCreateFrame, "globals restored after replayState error")
+end)
+
 W.finish()

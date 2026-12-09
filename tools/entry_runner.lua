@@ -332,6 +332,7 @@ function Runner.run(spec, opts)
     -- Level 7 keys (#304, #305): uncachedItems, character and perCharacter.
     local needs7
     for _, k in ipairs({ "uncachedItems", "character", "perCharacter" }) do if spec[k] ~= nil and not needs7 then needs7 = k end end
+    local needs9 = spec.state ~= nil and "state" or nil
     -- Lua hooks (#273's first slice): the developer's own file, named by the block and loaded once before the addon. A hook step calls
     -- hooks[name](ctx, ...). The names are checked here, so a typo fails the load step before any addon file runs.
     local hookNames = {}
@@ -701,7 +702,8 @@ function Runner.run(spec, opts)
         loads = loads + 1
         local st = client()
         cur = { st = st, entries = {}, counts = counts, saved = {}, boxes = {}, mocks = mocks, facts = {}, runErrs = {} }
-        replayState(st)
+        local rok, rerr = pcall(replayState, st)
+        if not rok then return false, tostring(rerr) end
         plainCreate = _G.CreateFrame
         -- What the shared fake client lacked: a record of the events a frame registered.
         local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
@@ -1331,6 +1333,8 @@ function Runner.run(spec, opts)
         loadErr = ("%s needs offline level 5"):format(needs5)
     elseif needs7 and level < 7 then
         loadErr = ("%s needs offline level 7"):format(needs7)
+    elseif needs9 and level < 9 then
+        loadErr = ("%s needs offline level 9"):format(needs9)
     elseif charErr then
         loadErr = charErr
     elseif eventsErr then

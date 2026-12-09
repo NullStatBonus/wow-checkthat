@@ -455,7 +455,7 @@ return function(env)
         s.quests = s.quests or {}
         s.quests[#s.quests + 1] = { id = shared.id, title = shared.title or ("Quest " .. tostring(shared.id)), level = shared.level or 1, objectives = {} }
         s.sharedQuest = nil
-        fire("QUEST_ACCEPTED", shared.id)
+        if client == "era" then fire("QUEST_ACCEPTED", #s.quests, shared.id) else fire("QUEST_ACCEPTED", shared.id) end
         fire("QUEST_LOG_UPDATE")
     end)
     -- wiki: API HasArtifactEquipped: the main hand holds an item of Artifact quality (6) in the equipment state.
@@ -542,7 +542,9 @@ return function(env)
         if type(t) ~= "table" then return nil end
         -- A template with no <Size> is 0 by 0, as a frame made from it is; ScrollBox's GetExtentFromInfo compares the height with 0.
         local info = { type = t.type, width = t.width or t.size and t.size[1] or 0, height = t.height or t.size and t.size[2] or 0, keyValues = {} }
-        for _, kv in ipairs(t.keyValues or {}) do info.keyValues[#info.keyValues + 1] = { key = kv.key, value = kv.value, type = kv.type } end
+        for _, kv in ipairs(t.keyValues or {}) do
+            info.keyValues[#info.keyValues + 1] = { key = kv.key or kv[1], value = kv.value or kv[2], type = kv.type or kv[3] }
+        end
         return info
     end, true)
 
