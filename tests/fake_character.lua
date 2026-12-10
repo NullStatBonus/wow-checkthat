@@ -40,6 +40,24 @@ local function copy(v, seen)
     return out
 end
 
+-- Forever secret-value proxy (#476): raises on tainted arithmetic or comparisons while issecretvalue(v) is true.
+local SECRET_VALUES = setmetatable({}, { __mode = "k" })
+local function secretErr() error("attempt to perform arithmetic or comparison on a secret value", 2) end
+local SECRET_MT = { __add = secretErr, __sub = secretErr, __mul = secretErr, __div = secretErr, __mod = secretErr,
+    __pow = secretErr, __unm = secretErr, __lt = secretErr, __le = secretErr, __concat = secretErr, __len = secretErr,
+    __tostring = function() return "<secret>" end }
+local function makeSecret(v)
+    local box = setmetatable({ _v = v }, SECRET_MT)
+    SECRET_VALUES[box] = true
+    return box
+end
+local function isSecRestricted(client, S, flag)
+    if client == "era" then return false end
+    local s = S.secrets
+    if type(s) ~= "table" then return false end
+    return s.all == true or (flag ~= nil and s[flag] == true)
+end
+
 return function(env)
     local st, client = env.st, env.client
     local p = env.profile or {}
@@ -234,15 +252,21 @@ return function(env)
     onUnit("UnitLevel", function(r) return r.level end, 0)
     onUnit("UnitEffectiveLevel", function(r) return r.level end, 0)
     onUnit("UnitSex", function(r) return r.sex or 2 end)
-    onUnit("UnitHealth", function(r) return r.dead and 0 or r.health end, 0)
+    def("issecretvalue", function(_, v) return SECRET_VALUES[v] == true end)
+    def("canaccessvalue", function(_, v) return SECRET_VALUES[v] ~= true end)
+
+    onUnit("UnitHealth", function(r)
+        local v = r.dead and 0 or r.health
+        return isSecRestricted(client, S, "health") and makeSecret(v) or v
+    end, 0)
     onUnit("UnitHealthMax", function(r) return r.maxHealth end, 0)
     onUnit("UnitHealthPercent", function(r) return r.maxHealth > 0 and (r.dead and 0 or r.health) / r.maxHealth or 0 end, 0) -- a ratio: measured, Era 1.15.9 (gap U4)
     local function powerOf(r) local t = POWER[r.class or ""] or { 0, "MANA" }; return r.powerType or t[1], t[2] end
     def("UnitPower", function(before, u, kind)
         local r = unitRec(u)
         if not r then return 0 end
-        if kind == nil or kind == powerOf(r) then return r.power end
-        return 0
+        local v = (kind == nil or kind == powerOf(r)) and r.power or 0
+        return isSecRestricted(client, S, "power") and makeSecret(v) or v
     end)
     def("UnitPowerMax", function(before, u, kind)
         local r = unitRec(u)

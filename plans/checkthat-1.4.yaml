@@ -1,0 +1,173 @@
+ct: 1
+kind: plan
+purpose: feature
+addon: CheckThat
+title: CheckThat 1.4.0 release checks
+preamble: Play any character, out of combat, in a city. Run once on Classic Era and once on WoW Forever.
+handoff: "Type |cff99ccff/reload|r so the game saves the run."
+logs:
+  facts:
+    global: CheckThatDB
+    path: global.facts
+    format: strings
+    cap: 300
+  debug:
+    global: CheckThatDB
+    path: global.log.entries
+    format: entries
+    cap: 300
+  errors:
+    global: CheckThatDB
+    path: global.errors
+    format: strings
+    quiet: true
+    cap: 100
+requirements:
+  loaded:
+    text: CheckThat is loaded
+    probe: addon-loaded
+    name: CheckThat
+sections:
+- id: s1
+  title: CheckThat 1.4.0 checks
+  requires:
+  - loaded
+  steps:
+  - id: ct1400.version
+    title: Check the CheckThat version
+    action:
+      kind: copy-slash
+      text: /ct version
+    expect: Chat shows CheckThat 1.4.0 or newer. The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 120
+    assertions:
+    - kind: fact
+      source: facts
+      addon: CheckThat
+      key: version
+      op: ge
+      value: 10400
+      label: CheckThat is 1.4.0 or newer
+  - id: ct1400.debug
+    title: Turn debug recording on
+    action:
+      kind: copy-slash
+      text: /ct debug on
+    expect: Chat confirms debug recording is on. The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: log
+      source: debug
+      equals: '[ct] debug on'
+      label: Debug recording is on
+  - id: ct1400.bg
+    title: Background status check
+    action:
+      kind: manual
+      text: Wait for a status command during the run.
+    expect: The background check finishes without moving the card. The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    background: true
+    assertions:
+    - kind: log
+      source: debug
+      contains: '[ct] status requested'
+      scope: run
+      label: Background step caught status command
+  - id: ct1400.checkboxes
+    title: Tick single Do and Expect checkboxes
+    action:
+      kind: manual
+      text:
+      - Click the checkbox beside this line and the first checkbox under Expect.
+      commands:
+      - /ct status
+    expect:
+    - Both boxes show a check mark and the card stays on this step.
+    - Press Run, then press |cffffd100Pass|r.
+    verify:
+    - player
+    notes: Player verifies visual checkboxes and triggers status for the background step.
+  - id: ct1400.probes
+    title: Check read-only UI and CVar probes
+    action:
+      kind: manual
+      text: Wait while CheckThat checks its card and CVar state.
+    expect: All read-only UI and CVar probes pass. The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: state
+      probe: frame-shown
+      name: CheckThatCard
+      op: eq
+      value: true
+      label: CheckThatCard is visible
+    - kind: state
+      probe: frame-alpha
+      name: CheckThatCard
+      op: gt
+      value: 0
+      label: CheckThatCard alpha is above zero
+    - kind: state
+      probe: frame-strata
+      name: CheckThatCard
+      op: exists
+      label: CheckThatCard reports its frame strata
+    - kind: state
+      probe: cvar-value
+      name: scriptErrors
+      op: exists
+      label: scriptErrors CVar is readable
+  - id: ct1400.suite
+    title: Run combat-aware entry suite
+    action:
+      kind: manual
+      text: Wait while CheckThat runs a two-entry suite.
+    expect: Both entry calls succeed automatically. The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    suite:
+    - addon: CheckThat
+      entry: selftest.add
+      args: [2, 3]
+    - addon: CheckThat
+      entry: selftest.add
+      args: [10, 5]
+    assertions:
+    - kind: fact
+      source: facts
+      addon: CheckThat
+      key: entry.selftest.add
+      op: eq
+      value: 15
+      label: Second suite entry returned 15
+  - id: ct1400.errors
+    title: Confirm no Lua errors occurred
+    action:
+      kind: manual
+      text: Wait a few seconds for the final error check.
+    expect: No Lua error window appeared during this run. The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 15
+    assertions:
+    - kind: log
+      source: errors
+      contains: ''
+      absent: true
+      scope: run
+      label: No Lua errors recorded during the run

@@ -690,11 +690,31 @@ test("without the checkbox template an action shows a text box with [ ] and [x]"
     assert(ok, err)
 end)
 
-test("Expect as a list shows one short line for each result, and a sentence stays a sentence", function()
-    local _, card = runPlan({ manual("a", { expect = { "The question closes.", "Nothing is asked inside." } }), manual("b") })
-    T.eq(card.rows[3].body.text, "- The question closes.\n- Nothing is asked inside.")
+test("Expect as a list shows checkboxes that never record a result, and single-item Do shows a checkbox", function()
+    local run, card = runPlan({
+        manual("a", { action = { kind = "manual", text = { "Click once." } }, expect = { "The question closes.", "Nothing is asked inside." } }),
+        manual("b"),
+    })
+    T.ok(card.acts[1] and card.acts[1].box.shown, "1-item Do list renders a checkbox")
+    T.eq(card.acts[1].label.text, "Click once.")
+    T.ok(card.exActs[1] and card.exActs[1].box.shown, "Expect item 1 renders a checkbox")
+    T.ok(card.exActs[2] and card.exActs[2].box.shown, "Expect item 2 renders a checkbox")
+    T.eq(card.exActs[1].label.text, "The question closes.")
+    T.eq(card.exActs[2].label.text, "Nothing is asked inside.")
+    card.exActs[1].box.scripts.OnClick(card.exActs[1].box)
+    T.eq(run.steps["a"].verdict, "pending", "ticking Expect never records a verdict")
+    T.ok(card.exActs[1].on, "Expect checkbox stays ticked")
     ns.App.Verdict("pass"); ns.Card.Refresh()
     T.eq(card.rows[3].body.text, "It works.")
+    T.ok(not card.exActs[1].box.shown, "string Expect hides checkboxes")
+end)
+
+test("Card skips background steps in navigation", function()
+    local bg = { id = "bg", title = "BG", action = { kind = "manual", text = "Wait." }, expect = "Done.", verify = { "assertions" }, auto = true, background = true,
+        assertions = { { kind = "log", source = "debug", contains = "bg-hit", label = "BG hit" } } }
+    local run, card = runPlan({ bg, manual("fg") })
+    T.eq(run.order[run.current], "fg", "card opens directly on foreground step")
+    T.eq(card.title.text, "Step fg")
 end)
 
 test("the checks list has a heading and no step shows a banner", function()

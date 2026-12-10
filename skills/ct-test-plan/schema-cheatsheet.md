@@ -80,6 +80,9 @@ offline: {}             # optional; see offline.md
   auto: true            # default when unconditional assertions settle the step
   async: true           # optional on auto: judged at run start against whole log
                         # (no setup, no call, no reload, no absence check)
+  background: true      # optional on auto (Plan.REV 5): armed at start, settles on any tick
+                        # without stopping the card (absence checks require scope: run)
+  suite: []             # optional (API 5): 1-20 combat-aware CheckThat.Entry calls
   timeout: 120          # auto steps: 5-300s (default 120; <=60s for absence checks)
   assertions: []
   covers: [Requirement heading] # optional spec heading for ct.py coverage
@@ -93,7 +96,8 @@ offline: {}             # optional; see offline.md
 - **`fact`**: `source: facts`, `addon`, `key`, `op: eq | ne | ge | gt | le | lt | between | approx | type | in | missing`, `value`, `scope`, `label`.
 - **`count`**: `source`, `contains` | `equals` | `pattern`, `min` | `max` | `exactly`, `scope`, `label`.
 - **`log-sequence`**: `source`, ordered `items` (with optional `within` seconds), `scope`, `label`.
-- **`state`**: read-only game probe (`addon-loaded`, `money`, `bag-free-slots`, `item-count`, `frame-text`, `bind-location`, `in-combat`), `op`, `value`, `label`.
+- **`state`**: read-only game probe (`addon-loaded`, `global-value`, `frame-shown`, `money`, `bag-free-slots`, `item-count`, `frame-text`, `bind-location`, `in-combat`, plus Plan.REV 5: `frame-rect`, `frame-overlap`, `frame-alpha`, `frame-strata`, `frame-texture`, `frame-enabled`, `cvar-value`, `tooltip-line`, `is-secure`), `op`, `value`, `label`.
+- **`snapshot`**: evaluates a bounded ephemeral table published by `CheckThat.Snapshot(addon, key, tbl)` (`addon`, `key`, `path`, `op`, `value`, `label`).
 - **`call`**: calls a `CheckThat.Entry` function (`addon`, `entry`, `args`, `op`, `value`, `label`). Works on auto and manual steps.
 
 ## Hard rules (enforced by `ct.py validate`)

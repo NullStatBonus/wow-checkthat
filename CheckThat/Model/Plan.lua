@@ -9,8 +9,8 @@ Plan.CLIENT_ALIAS = { era = "classic-era", forever = "forever-camelot" }
 -- The highest plan revision this version reads. A plan says the revision it needs in "needs" (ct.py compile writes it when a plan
 -- uses a key added after revision 1); a plan without "needs" is revision 1, the format as of 0.21.0. Raise this with each addition
 -- to the plan format, and add the key to PLAN_NEEDS in tools/ct.py, so an older CheckThat refuses the plan instead of skipping a check.
--- 4: the bind-location and in-combat probes (#67), a call on a step that is not auto, and capture (#225)
-Plan.REV = 4 -- 2: commands (#244); 3: the within of a log-sequence item (#59), and the money, bag-free-slots, item-count and frame-text probes (#67)
+-- 5: 1-item Do/Expect lists (#441), background steps (#444), read-only UI/CVar/tooltip/taint probes (#478), suite & snapshot (#479)
+Plan.REV = 5 -- 2: commands (#244); 3: within, money/bag-free-slots/item-count/frame-text (#59, #67); 4: bind-location, in-combat, player call, capture (#67, #225)
 Plan.ACTIONS = { manual = true, ["copy-slash"] = true, ["secure-macro"] = true, reload = true, ["wait-event"] = true }
 Plan.VERIFY = { player = true, assertions = true, reviewer = true }
 -- Runner-shipped slash allow list for the addons CheckThat knows. Any other addon's commands come from the addon itself
@@ -23,7 +23,9 @@ Plan.SLASH = {
     ClosestVendor = { ["/cvn"] = true, ["/closestvendor"] = true },
 }
 Plan.PROBES = { ["addon-loaded"] = true, ["global-value"] = true, ["frame-shown"] = true,
-    money = true, ["bag-free-slots"] = true, ["item-count"] = true, ["frame-text"] = true, ["bind-location"] = true, ["in-combat"] = true }
+    money = true, ["bag-free-slots"] = true, ["item-count"] = true, ["frame-text"] = true, ["bind-location"] = true, ["in-combat"] = true,
+    ["frame-rect"] = true, ["frame-overlap"] = true, ["frame-alpha"] = true, ["frame-strata"] = true,
+    ["frame-texture"] = true, ["frame-enabled"] = true, ["cvar-value"] = true, ["tooltip-line"] = true, ["is-secure"] = true }
 -- The longest gap a sequence item's within may name, in whole seconds: the game's clock counts whole seconds.
 Plan.WITHIN_MAX = 600
 Plan.OPS = { eq = true, ne = true, gt = true, ge = true, lt = true, le = true, contains = true, exists = true, missing = true,
@@ -45,7 +47,7 @@ Plan.DENY = { ["/run"] = true, ["/script"] = true, ["/dump"] = true, ["/console"
 -- Class tokens a requirement may name (the second value of UnitClass).
 Plan.CLASSES = { WARRIOR = true, PALADIN = true, HUNTER = true, ROGUE = true, PRIEST = true, DEATHKNIGHT = true, SHAMAN = true,
     MAGE = true, WARLOCK = true, MONK = true, DRUID = true, DEMONHUNTER = true, EVOKER = true }
-Plan.LIST_MIN, Plan.LIST_MAX = 2, 6 -- items in a list of actions or results
+Plan.LIST_MIN, Plan.LIST_MAX = 1, 6 -- items in a list of actions or results (#441)
 Plan.CAPTURE_MAX = 32 -- the longest name a capture may give (#225)
 -- The longest value a capture keeps. In a pattern each character can take two once escaped, so a pattern that reads {name} must stay
 -- within PATTERN_MAX with every value at 2 * CAPTURE_LEN: the filled pattern is then always one the matcher runs.
@@ -110,14 +112,13 @@ function Plan.Lines(v)
     return { v }
 end
 function Plan.Join(v) return type(v) == "table" and table.concat(v, " ") or v end
--- Nil when v is a sentence or a list of 2 to 6 sentences, else why not.
+-- Nil when v is a sentence or a list of 1 to 6 sentences, else why not.
 local function textOrList(v)
     if isStr(v) then return nil end
     if type(v) ~= "table" then return "must be text or a list" end
     local n = 0
     for _ in pairs(v) do n = n + 1 end
     if n ~= #v then return "must be a list" end
-    if n == 1 then return "is a list of one: write it as text" end
     if n < Plan.LIST_MIN or n > Plan.LIST_MAX then return ("is a list of %d: give %d to %d items"):format(n, Plan.LIST_MIN, Plan.LIST_MAX) end
     for _, s in ipairs(v) do if not isStr(s) then return "has an item that is not text" end end
     return nil
@@ -305,6 +306,10 @@ local function checkAssertion(a, i, errs, logs, where)
                 end
             end
         end
+    elseif a.kind == "snapshot" then
+        if not isStr(a.addon) or not isStr(a.key) then errs[#errs + 1] = where .. ": snapshot needs addon and key" end
+        textField(errs, where, "path", a.path)
+        checkOp(a, errs, where)
     elseif a.kind == "state" then
         if not Plan.PROBES[a.probe] then errs[#errs + 1] = where .. ": unknown probe " .. tostring(a.probe) end
         if a.count ~= nil then errs[#errs + 1] = where .. ": count does not apply to state" end
@@ -347,6 +352,11 @@ function Plan.CheckAuto(st, w, errs)
             end
         end
     end
+    if st.suite ~= nil then
+        if not (ns.Entries and ns.Entries.ValidSuite(st.suite)) then
+            errs[#errs + 1] = w .. ": suite must be a list of 1 to 20 valid entry calls"
+        end
+    end
     local t = st.timeout
     if t ~= nil then
         if not isAuto then errs[#errs + 1] = w .. ": timeout needs auto"
@@ -360,6 +370,16 @@ function Plan.CheckAuto(st, w, errs)
             if not isAuto then errs[#errs + 1] = w .. ": async needs auto" end
             if st.setup ~= nil or st.call ~= nil or st.reload == "after_action" then
                 errs[#errs + 1] = w .. ": async cannot have setup, a call or a reload: it is judged before the player does anything"
+            end
+        end
+    end
+    if st.background ~= nil then
+        if type(st.background) ~= "boolean" then errs[#errs + 1] = w .. ": background must be boolean"
+        elseif st.background then
+            if not isAuto then errs[#errs + 1] = w .. ": background needs auto" end
+            if st.async then errs[#errs + 1] = w .. ": background cannot be combined with async" end
+            if st.setup ~= nil or st.call ~= nil or st.reload == "after_action" then
+                errs[#errs + 1] = w .. ": background cannot have setup, a call or a reload"
             end
         end
     end
@@ -377,14 +397,19 @@ function Plan.CheckAuto(st, w, errs)
         if type(a) == "table" and not a.diagnostic then
             required = required + 1
             if a.absent or (a.kind == "fact" and a.op == "missing")
-                or (type(a.count) == "table" and (a.count.exactly ~= nil or a.count.max ~= nil)) then timed = timed + 1 end
+                or (type(a.count) == "table" and (a.count.exactly ~= nil or a.count.max ~= nil)) then
+                timed = timed + 1
+                if st.background and a.scope ~= "run" then
+                    errs[#errs + 1] = w .. ": background absence check needs scope: run"
+                end
+            end
         end
     end
     if hasA and required == 0 then errs[#errs + 1] = w .. ": auto step needs a required assertion" end
     if timed > 0 and st.async then
         errs[#errs + 1] = w .. ": async cannot check that something did not happen (absence, missing, exactly or max): that needs a time window"
     end
-    if timed > 0 and st.timeout == nil then
+    if timed > 0 and st.timeout == nil and not st.background then
         errs[#errs + 1] = w .. ": auto step needs a timeout for a check that is judged at the end (absence, missing, exactly or max)"
     end
 end

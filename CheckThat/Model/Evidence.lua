@@ -388,6 +388,14 @@ local function readNumber(fn, ...)
     return v
 end
 
+local function isSecret(env, v)
+    if v == nil then return false end
+    local f = type(env) == "table" and (rawget(env, "IsSecret") or rawget(env, "issecretvalue")) or nil
+    if type(f) ~= "function" then return false end
+    local ok, s = pcall(f, v)
+    return ok and s and true or false
+end
+
 -- Closed registry of read-only probes. env supplies the game (or a fake). A value the game hides reads nil, never a guess.
 function Evidence.Probe(a, env)
     env = env or _G
@@ -399,14 +407,21 @@ function Evidence.Probe(a, env)
         return r and true or false
     elseif a.probe == "global-value" then
         local root = env[a.name]
+        if isSecret(env, root) then return nil end
         if a.path == nil then return root end
         if type(root) ~= "table" then return nil end
-        return walk(root, a.path) -- a stored false stays false
+        local v = walk(root, a.path) -- a stored false stays false
+        if isSecret(env, v) then return nil end
+        return v
     elseif a.probe == "frame-shown" then
         local ok, shown = pcall(function()
             local f = env[a.name]
-            if type(f) ~= "table" or type(f.IsShown) ~= "function" then return nil end
-            return f:IsShown() and true or false
+            if isSecret(env, f) or type(f) ~= "table" then return nil end
+            local vis
+            if type(f.IsVisible) == "function" then vis = f:IsVisible()
+            elseif type(f.IsShown) == "function" then vis = f:IsShown() end
+            if vis == nil or isSecret(env, vis) then return nil end
+            return vis and true or false
         end)
         if not ok then return nil end
         return shown
@@ -458,6 +473,43 @@ function Evidence.Probe(a, env)
         if type(read) ~= "function" then return nil end
         local ok, v = pcall(read)
         if not ok or type(v) ~= "boolean" then return nil end
+        return v
+    elseif a.probe == "frame-rect" then
+        if type(env.FrameRect) ~= "function" then return nil end
+        local ok, v = pcall(env.FrameRect, a.name)
+        return ok and type(v) == "string" and not isSecret(env, v) and cut(v, Evidence.VALUE_LEN) or nil
+    elseif a.probe == "frame-overlap" then
+        if type(env.FrameOverlap) ~= "function" then return nil end
+        local ok, v = pcall(env.FrameOverlap, a.name, a.other)
+        if not ok or type(v) ~= "boolean" or isSecret(env, v) then return nil end
+        return v
+    elseif a.probe == "frame-alpha" then
+        return readNumber(env.FrameAlpha, a.name)
+    elseif a.probe == "frame-strata" then
+        if type(env.FrameStrata) ~= "function" then return nil end
+        local ok, v = pcall(env.FrameStrata, a.name)
+        return ok and type(v) == "string" and not isSecret(env, v) and cut(v, Evidence.VALUE_LEN) or nil
+    elseif a.probe == "frame-texture" then
+        if type(env.FrameTexture) ~= "function" then return nil end
+        local ok, v = pcall(env.FrameTexture, a.name)
+        return ok and type(v) == "string" and not isSecret(env, v) and cut(v, Evidence.VALUE_LEN) or nil
+    elseif a.probe == "frame-enabled" then
+        if type(env.FrameEnabled) ~= "function" then return nil end
+        local ok, v = pcall(env.FrameEnabled, a.name)
+        if not ok or type(v) ~= "boolean" or isSecret(env, v) then return nil end
+        return v
+    elseif a.probe == "cvar-value" then
+        if type(env.CVarValue) ~= "function" then return nil end
+        local ok, v = pcall(env.CVarValue, a.name)
+        return ok and type(v) == "string" and not isSecret(env, v) and cut(v, Evidence.VALUE_LEN) or nil
+    elseif a.probe == "tooltip-line" then
+        if type(env.TooltipLine) ~= "function" then return nil end
+        local ok, v = pcall(env.TooltipLine, a.name, a.line)
+        return ok and type(v) == "string" and not isSecret(env, v) and cut(v, Evidence.VALUE_LEN) or nil
+    elseif a.probe == "is-secure" then
+        if type(env.IsSecure) ~= "function" then return nil end
+        local ok, v = pcall(env.IsSecure, a.name, a.key)
+        if not ok or type(v) ~= "boolean" or isSecret(env, v) then return nil end
         return v
     end
 end
@@ -810,11 +862,29 @@ function Evidence.Captured(a, snapshots, plan, env)
     return nil
 end
 
+-- Ephemeral snapshot assertion (API_VERSION 5, #479): evaluates in-memory snapshot without storing raw tables in runs.
+function Evidence.CheckSnapshot(a, wantDetail)
+    local v = ns.Entries and ns.Entries.GetSnapshot(a.addon, a.key, a.path) or nil
+    local op = Evidence.Ops[a.op]
+    if not op then return "unverified", "unknown op " .. tostring(a.op), wantDetail and baseDetail(a) or nil end
+    local d = wantDetail and baseDetail(a) or nil
+    if d then d.observed = v ~= nil and cut(valText(v), Evidence.VALUE_LEN) or nil end
+    if a.op == "exists" or a.op == "missing" then
+        local ok = op(v)
+        return ok and "pass" or "fail", not ok and ("snapshot %s.%s %s"):format(tostring(a.addon), tostring(a.key), a.op) or nil, d
+    end
+    if v == nil then return "unverified", ("snapshot %s.%s not available"):format(tostring(a.addon), tostring(a.key)), d end
+    local ok = op(v, Evidence.AsTarget(a, v), a)
+    if ok == nil then return "unverified", Evidence.TOO_LONG, d end
+    return ok and "pass" or "fail", not ok and ("snapshot %s.%s was %s"):format(tostring(a.addon), tostring(a.key), valText(v)) or nil, d
+end
+
 -- Result, reason and, with wantDetail, the record of what the check looked at (see describeLog).
 local function check(a, snapshots, plan, env, wantDetail)
     if a.kind == "log" then return Evidence.CheckLog(a, snapshots, plan, env, wantDetail) end
     if a.kind == "log-sequence" then return Evidence.CheckSequence(a, snapshots, plan, env, wantDetail) end
     if a.kind == "fact" then return Evidence.CheckFact(a, snapshots, plan, env, wantDetail) end
+    if a.kind == "snapshot" then return Evidence.CheckSnapshot(a, wantDetail) end
     return Evidence.CheckState(a, env, wantDetail)
 end
 -- What records a result judges every line: no allowance, so a result never says "still checking" (only the live card does, in Preview).

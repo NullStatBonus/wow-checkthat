@@ -1104,7 +1104,7 @@ test("ct test's CheckThat is the game's table: API 4, Commands' checks, Report o
         seen.inside, seen.bad = CheckThat.Report("TestedAddon", "k", 2), CheckThat.Report("TestedAddon", "k", {})
         seen.reports = ctx.reports()
     end))
-    same(seen, { api = 4, cmd = true, denied = false, outside = false, inside = true, bad = false, reports = { "[TestedAddon] mode=test", "[TestedAddon] k=2" } })
+    same(seen, { api = 5, cmd = true, denied = false, outside = false, inside = true, bad = false, reports = { "[TestedAddon] mode=test", "[TestedAddon] k=2" } })
 end)
 
 test("ctx.run replaces an open run, checks its values and raises the callback's error", function()
@@ -1160,7 +1160,7 @@ test("late: CheckThat's global comes after the addon's ADDON_LOADED, with its ow
     passes(r)
     -- CheckThat sets its global in its own ADDON_LOADED handler; a frame from before it gets that event first and sees no global yet.
     -- The second value: CheckThat has Bindings.xml.
-    same(order, { "ADDON_LOADED:TestedAddon:false:false", "ADDON_LOADED:CheckThat:true:false", "VARIABLES_LOADED:nil:nil:true", api = 4 })
+    same(order, { "ADDON_LOADED:TestedAddon:false:false", "ADDON_LOADED:CheckThat:true:false", "VARIABLES_LOADED:nil:nil:true", api = 5 })
     local m = Runner.run({ toc = TESTED, level = Runner.LEVEL, steps = { { hook = "t" } } },
         { hooks = { t = function(ctx) order.missing = { ctx.ns.ct.api, CheckThat } end }, hooksFile = "x/t.lua", checkThat = "missing" })
     passes(m)

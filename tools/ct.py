@@ -358,10 +358,45 @@ def _uses_capture(plan):
     return any("capture" in a for _, a in _assertions(plan))
 
 
-PLAN_REV = 4
+def _uses_one_item_list(plan):
+    for sec in plan.get("sections") or []:
+        for st in sec.get("steps") or []:
+            act = st.get("action") or {}
+            if isinstance(act.get("text"), list) and len(act["text"]) == 1:
+                return True
+            if isinstance(st.get("expect"), list) and len(st["expect"]) == 1:
+                return True
+    return False
+
+
+def _uses_background(plan):
+    return any(st.get("background") for sec in plan.get("sections") or [] for st in sec.get("steps") or [])
+
+
+REV5_PROBES = {"frame-rect", "frame-overlap", "frame-alpha", "frame-strata", "frame-texture", "frame-enabled", "cvar-value", "tooltip-line", "is-secure"}
+
+
+def _uses_rev5_probes(plan):
+    return any(a.get("kind") == "state" and a.get("probe") in REV5_PROBES for _, a in _assertions(plan))
+
+
+def _uses_suite(plan):
+    return any("suite" in st for sec in plan.get("sections") or [] for st in sec.get("steps") or [])
+
+
+def _uses_snapshot(plan):
+    return any(a.get("kind") == "snapshot" for _, a in _assertions(plan))
+
+
+PLAN_REV = 5
 PLAN_NEEDS = [(2, "commands", lambda p: "commands" in p), (3, "within", _uses_within), (3, "the money, bag-free-slots, item-count or frame-text probe", _uses_new_probes),
               (4, "the bind-location or in-combat probe", _uses_rev4_probes), (4, "a call on a step that is not auto", _uses_player_call),
-              (4, "capture", _uses_capture)]
+              (4, "capture", _uses_capture),
+              (5, "a one-item action or expect list", _uses_one_item_list),
+              (5, "background steps", _uses_background),
+              (5, "a Plan.REV 5 read-only probe", _uses_rev5_probes),
+              (5, "step.suite", _uses_suite),
+              (5, "snapshot assertions", _uses_snapshot)]
 
 # Values carried from one step to a later one (#225): the same rules as checkCaptures in CheckThat/Model/Plan.lua.
 CAPTURE_NAME, CAPTURE_MAX, CAPTURE_LEN = re.compile(r"[A-Za-z][A-Za-z0-9_]*"), 32, 80   # CAPTURE_LEN: Plan.CAPTURE_LEN, the longest kept value
@@ -527,12 +562,28 @@ def validate(plan, requirements=None):
                     if not a.get("diagnostic") and (a.get("absent") or (a["kind"] == "fact" and a.get("op") == "missing") or "exactly" in c or "max" in c):
                         errs.append("%s: async cannot check that something did not happen (absence, missing, exactly or max): that needs a time window" % sid)
                         break
+            if st.get("background"):
+                if not st.get("auto"):
+                    errs.append("%s: background needs auto" % sid)
+                if st.get("async"):
+                    errs.append("%s: background cannot be combined with async" % sid)
+                if "setup" in st or "setup" in sec or "call" in st or st.get("reload") == "after_action":
+                    errs.append("%s: background cannot have setup, a call or a reload" % sid)
+                for a in st.get("assertions", []):
+                    c = a.get("count") or {}
+                    if not a.get("diagnostic") and (a.get("absent") or (a["kind"] == "fact" and a.get("op") == "missing") or "exactly" in c or "max" in c):
+                        if a.get("scope") != "run":
+                            errs.append("%s: background absence check needs scope: run" % sid)
+                            break
+            exp = st.get("expect")
+            if plan.get("purpose") and isinstance(exp, list) and exp and all(isinstance(x, dict) and x.get("proof") == "check" for x in exp) and not st.get("auto"):
+                errs.append("%s: every expect item is proved by a check (proof: check), so the step must set auto: true" % sid)
             if act["kind"] == "copy-slash" and not macro_allowed(act.get("text"), addon, plan_cmds):
                 errs.append("%s: slash text not allowed%s" % (sid, "" if addon in SLASH else ": list its prefix in commands"))
             for c in act.get("commands", []):
                 if not macro_allowed(c, addon, plan_cmds):
                     errs.append("%s: command not allowed: %s%s" % (sid, c, "" if addon in SLASH else " (list its prefix in commands)"))
-            if st.get("auto") and "timeout" not in st:
+            if st.get("auto") and "timeout" not in st and not st.get("background"):
                 for a in st.get("assertions", []):
                     c = a.get("count") or {}
                     if not a.get("diagnostic") and (a.get("absent") or (a["kind"] == "fact" and a.get("op") == "missing")
@@ -756,7 +807,7 @@ def quality_warnings(plan):
                             out.append("%s: expect sentence has %d words (more than %d): use short active sentences" % (sid, wc, SENTENCE_WORDS_MAX))
                 elif isinstance(exp, list):
                     for item in exp:
-                        for s in _sentences(item, strip_boilerplate=True):
+                        for s in _sentences(_item_text(item), strip_boilerplate=True):
                             wc = len(re.findall(r"\S+", s))
                             if wc > SENTENCE_WORDS_MAX:
                                 out.append("%s: expect item has %d words (more than %d): use short active sentences" % (sid, wc, SENTENCE_WORDS_MAX))
@@ -765,7 +816,7 @@ def quality_warnings(plan):
                 req = [a for a in assertions if not a.get("diagnostic")]
                 if req and not notes:
                     out.append("%s: manual step has required assertions and no notes: make it auto: true, or note why player judgment is needed" % sid)
-                last_exp = _strip_color(exp[-1]) if isinstance(exp, list) and exp else (_strip_color(exp) if isinstance(exp, str) else "")
+                last_exp = _strip_color(_item_text(exp[-1])) if isinstance(exp, list) and exp else (_strip_color(exp) if isinstance(exp, str) else "")
                 if last_exp and not PRESS_PROMPT.search(last_exp):
                     out.append("%s: manual step expect does not end with a button press (for example \"Press Pass.\")" % sid)
             else:
@@ -854,6 +905,8 @@ def merge_sections(plan):
         sec.pop("covers", None)  # tools only, like offline
         for st in sec["steps"]:
             st.pop("covers", None)
+            if isinstance(st.get("expect"), list):
+                st["expect"] = [x["text"] if isinstance(x, dict) else x for x in st["expect"]]
         sreq, ssetup, scl = sec.pop("requires", []), sec.pop("setup", None), sec.get("clients")
         scat = sec.pop("category", None)
         sshare = sec.pop("share", None)
@@ -995,13 +1048,17 @@ def plain(s):
     return re.sub(r"\*\*|`", "", s)
 
 
+def _item_text(x):
+    return x["text"] if isinstance(x, dict) else x
+
+
 def lines_of(v):
     """Action text and expect are one sentence or a list of them: the list, with a sentence as a list of one."""
-    return v if isinstance(v, list) else [] if v is None else [v]
+    return [_item_text(x) for x in v] if isinstance(v, list) else [] if v is None else [v]
 
 def joined(v):
     """One string for action text or expect, a list joined with spaces."""
-    return " ".join(v) if isinstance(v, list) else (v or "")
+    return " ".join(_item_text(x) for x in v) if isinstance(v, list) else (v or "")
 
 def native(s):
     s = s.replace("|", "||")
@@ -1348,7 +1405,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 7, "api": 4, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 4}
+CONTRACT = {"doc": 8, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 4}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -1513,6 +1570,13 @@ def replay_flow(plan, hooks=None, requirements=None):
             text.append("== %s\n%s" % (name, out))
             code = code or r.returncode
             ran.update(m.group(1) for m in re.finditer(r"^(\S+)\s+(?:pass|partial|fail|skip|unverified|pending)\b", out, re.M))
+            if plan.get("purpose"):
+                step_notes = {st["id"]: (st.get("notes") or "").strip() for sec in merged["sections"] for st in sec["steps"]}
+                for m in re.finditer(r"^warning:\s+(\S+):\s+waited for a press while all required checks were already met", out, re.M):
+                    sid = m.group(1)
+                    if not step_notes.get(sid):
+                        code = 1
+                        text.append("PROBLEM: %s: manual step waited for a press while all required checks were met (make it auto: true or note the visual check in notes)" % sid)
     missing = [i for i in ids if i not in ran]
     if missing:
         code = 1
@@ -5453,7 +5517,7 @@ def main(argv=None):
     p = sub.add_parser("gaps", help=MAINTAINER_NOTE + "check and merge the gap readings that CTProbe v19 saved (CTProbe.lua after /reload) into tools/clients/measured-gaps.json, and print what each client still needs (#424)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-gaps.json)"); p.add_argument("--check", action="store_true", help="print what is collected and what is left; write nothing")
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
-    p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default: CPU count up to 8; 1 runs one at a time)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout")
+    p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default: CPU count up to 8; 1 runs one at a time)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")
     p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
     p = sub.add_parser("report", help="summarize the collected runs: pass, fail and unverified steps (md, json or junit)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--expect-version", dest="expect_version", help="warn about a run that tested another version of the addon (default: the ## Version: of the TOC from --addon-src or the --plan file's offline.toc)"); p.add_argument("--addon-src", dest="addon_src", help="the addon's folder (the one with its TOC): its ## Version: is the expected version when --expect-version is not given"); p.add_argument("--plan", dest="plan_file", help="warn about a run made from another version of this plan file")
     p.add_argument("--format", choices=("md", "json", "junit"), default="md", help="md also writes REPORT.md; json and junit go to stdout (or --out)")
@@ -5622,69 +5686,103 @@ def main(argv=None):
             print(xml, end="")
         return 1 if bad else 0
     if a.cmd == "test":
+        def _watch_mtimes():
+            roots = [a.folder] + ([a.tests] if a.tests else [])
+            snap = {}
+            for root in roots:
+                if not root or not os.path.isdir(root):
+                    continue
+                for dirpath, _, files in os.walk(root):
+                    for fn in files:
+                        if fn.endswith((".lua", ".toc", ".xml")):
+                            fp = os.path.join(dirpath, fn)
+                            try:
+                                snap[fp] = os.path.getmtime(fp)
+                            except OSError:
+                                pass
+            return snap
+
+        def _run_once():
+            try:
+                got = addon_tests(a.folder, None if a.client == "both" else a.client, a.name, a.recordings, a.tests,
+                                  jobs=a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict)
+            except ValueError as e:
+                print("error:", e, file=sys.stderr); return 2
+            res = got["results"]
+            if not any(r["name"] for r in res) and all(r["ok"] for r in res):
+                ran = " or ".join(got["clients"])
+                if got["leftOut"]:
+                    print("error: no test runs on %s: every test%s has clients without it" % (ran, " that matches %r" % a.name if a.name else ""), file=sys.stderr); return 2
+                if a.name:
+                    print("error: no test matches %r" % a.name, file=sys.stderr); return 2
+            manifests = census_manifests()
+            strict_failures = strict_test_failures(got, manifests) if a.strict else []
+            bad = sum(not r["ok"] for r in res)
+            if a.format == "json":
+                out_text = json.dumps(test_json(got, strict=a.strict, strict_failures=strict_failures), indent=1, sort_keys=True) + "\n"
+                if a.out:
+                    write_out(a.out, out_text)
+                else:
+                    print(out_text, end="")
+                return 1 if (bad or strict_failures) else 0
+            if a.format == "junit":
+                out_text = test_junit(got, strict_failures=strict_failures)
+                if a.out:
+                    write_out(a.out, out_text)
+                else:
+                    print(out_text, end="")
+                return 1 if (bad or strict_failures) else 0
+            lines = []
+            for i, r in enumerate(res):
+                what = "%s  %s" % (r["file"], r["name"]) if r["name"] else r["file"]
+                lines.append("%-5s %-8s %s%s" % ("ok" if r["ok"] else "FAIL", r["client"], what, "" if r["ok"] else ": " + r["detail"]))
+                key = (r["client"], r["file"])
+                if key in got["outputs"] and (i + 1 == len(res) or (res[i + 1]["client"], res[i + 1]["file"]) != key):   # what the file wrote, after its lines
+                    for line in got["outputs"][key].rstrip("\n").split("\n"):
+                        lines.append("      | " + line)
+            for cl in ("era", "forever"):
+                if cl in got["nilReads"]:
+                    interface, names = got["nilReads"][cl]
+                    build = got.get("builds", {}).get(cl)
+                    use_build = build if (build and any(m.get("interface") == interface and str(m.get("build")) == str(build) for m in manifests)) else None
+                    rep, _ = nil_read_report(interface, names, manifests, build=use_build)
+                    lines.append(("%s: %s" % (cl, rep)).rstrip("\n"))
+                for w in got["warnings"].get(cl, []):
+                    lines.append("%s: warning: %s" % (cl, w))
+                er = empty_call_report(got["emptyCalls"].get(cl, []))
+                if er:
+                    lines.append(("%s: %s" % (cl, er)).rstrip("\n"))
+            if got["skipped"]:
+                lines.append("skipped %d file(s) that do not call ct.test: %s" % (len(got["skipped"]), ", ".join(got["skipped"][:5]) + (", ..." if len(got["skipped"]) > 5 else "")))
+            for msg in strict_failures:
+                lines.append("strict: " + msg)
+            summary = "test: %d passed, %d failed" % (len(res) - bad, bad)
+            if strict_failures:
+                summary += ", %d strict" % len(strict_failures)
+            lines.append(summary)
+            out_text = "\n".join(lines) + "\n"
+            if a.out:
+                write_out(a.out, out_text)
+            else:
+                print(out_text, end="")
+            return 1 if (bad or strict_failures) else 0
+
+        if not a.watch:
+            return _run_once()
+        last = _watch_mtimes()
+        rc = _run_once()
+        if a.once:
+            return rc
         try:
-            got = addon_tests(a.folder, None if a.client == "both" else a.client, a.name, a.recordings, a.tests,
-                              jobs=a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict)
-        except ValueError as e:
-            print("error:", e, file=sys.stderr); return 2
-        res = got["results"]
-        if not any(r["name"] for r in res) and all(r["ok"] for r in res):
-            ran = " or ".join(got["clients"])
-            if got["leftOut"]:
-                print("error: no test runs on %s: every test%s has clients without it" % (ran, " that matches %r" % a.name if a.name else ""), file=sys.stderr); return 2
-            if a.name:
-                print("error: no test matches %r" % a.name, file=sys.stderr); return 2
-        manifests = census_manifests()
-        strict_failures = strict_test_failures(got, manifests) if a.strict else []
-        bad = sum(not r["ok"] for r in res)
-        if a.format == "json":
-            out_text = json.dumps(test_json(got, strict=a.strict, strict_failures=strict_failures), indent=1, sort_keys=True) + "\n"
-            if a.out:
-                write_out(a.out, out_text)
-            else:
-                print(out_text, end="")
-            return 1 if (bad or strict_failures) else 0
-        if a.format == "junit":
-            out_text = test_junit(got, strict_failures=strict_failures)
-            if a.out:
-                write_out(a.out, out_text)
-            else:
-                print(out_text, end="")
-            return 1 if (bad or strict_failures) else 0
-        lines = []
-        for i, r in enumerate(res):
-            what = "%s  %s" % (r["file"], r["name"]) if r["name"] else r["file"]
-            lines.append("%-5s %-8s %s%s" % ("ok" if r["ok"] else "FAIL", r["client"], what, "" if r["ok"] else ": " + r["detail"]))
-            key = (r["client"], r["file"])
-            if key in got["outputs"] and (i + 1 == len(res) or (res[i + 1]["client"], res[i + 1]["file"]) != key):   # what the file wrote, after its lines
-                for line in got["outputs"][key].rstrip("\n").split("\n"):
-                    lines.append("      | " + line)
-        for cl in ("era", "forever"):
-            if cl in got["nilReads"]:
-                interface, names = got["nilReads"][cl]
-                build = got.get("builds", {}).get(cl)
-                use_build = build if (build and any(m.get("interface") == interface and str(m.get("build")) == str(build) for m in manifests)) else None
-                rep, _ = nil_read_report(interface, names, manifests, build=use_build)
-                lines.append(("%s: %s" % (cl, rep)).rstrip("\n"))
-            for w in got["warnings"].get(cl, []):
-                lines.append("%s: warning: %s" % (cl, w))
-            er = empty_call_report(got["emptyCalls"].get(cl, []))
-            if er:
-                lines.append(("%s: %s" % (cl, er)).rstrip("\n"))
-        if got["skipped"]:
-            lines.append("skipped %d file(s) that do not call ct.test: %s" % (len(got["skipped"]), ", ".join(got["skipped"][:5]) + (", ..." if len(got["skipped"]) > 5 else "")))
-        for msg in strict_failures:
-            lines.append("strict: " + msg)
-        summary = "test: %d passed, %d failed" % (len(res) - bad, bad)
-        if strict_failures:
-            summary += ", %d strict" % len(strict_failures)
-        lines.append(summary)
-        out_text = "\n".join(lines) + "\n"
-        if a.out:
-            write_out(a.out, out_text)
-        else:
-            print(out_text, end="")
-        return 1 if (bad or strict_failures) else 0
+            while True:
+                time.sleep(max(0.1, a.watch_interval))
+                cur = _watch_mtimes()
+                if cur != last:
+                    last = cur
+                    print("\n--- file change detected, re-running ct test ---", file=sys.stderr)
+                    _run_once()
+        except KeyboardInterrupt:
+            return 0
     if a.cmd == "decode":
         s = a.string_or_file
         if os.path.exists(s):

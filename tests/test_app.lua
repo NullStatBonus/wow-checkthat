@@ -1006,4 +1006,20 @@ test("the bad-pattern string of the manual check is refused at import and stored
     T.ok(tostring(err):find("The plan has a missing or wrong field", 1, true) == nil, "not the generic sentence")
 end)
 
+test("screenshot: true steps log deterministic attempt markers (#479)", function()
+    local db = boot()
+    local p = plan()
+    p.sections[1].steps[1].screenshot = true
+    p.sections[1].steps[1].verify = { "player" }
+    p.sections[1].steps[1].assertions = nil
+    T.ok(App.ImportPlan(assert(ns.Codec.Encode(p))))
+    db.log.enabled = true
+    assert(App.Start("KeepThat"))
+    App.Begin()
+    App.Verdict("pass")
+    local log = table.concat((function() local t = {} for _, e in ipairs(db.log.entries or {}) do t[#t + 1] = e.msg or tostring(e) end return t end)(), "\n")
+    T.ok(log:find("screenshot-marker kt.1 1", 1, true), log)
+    T.ok(log:find("screenshot-marker kt.1 1 pass", 1, true), log)
+end)
+
 finish()

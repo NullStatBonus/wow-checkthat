@@ -329,4 +329,19 @@ test("level 9 finds a TOC file whatever its case on a disk that keeps case (gap 
     T.eq(H.caselessPath("A/Sub/Real.lua"), "A/Sub/Real.lua")
 end)
 
+test("clientSnapshot caches initialized client state and restores dirty globals between runs (#475)", function()
+    local inits = 0
+    local hit1 = H.clientSnapshot("test_key_475", function()
+        inits = inits + 1
+        _G.SnapBaseGlobal = "clean"
+    end)
+    T.eq(hit1, false); T.eq(inits, 1); T.eq(_G.SnapBaseGlobal, "clean")
+    _G.SnapBaseGlobal = "dirty"
+    _G.SnapTempGlobal = 123
+    local hit2 = H.clientSnapshot("test_key_475", function() inits = inits + 1 end)
+    T.eq(hit2, true); T.eq(inits, 1, "initFn not re-run on cache hit")
+    T.eq(_G.SnapBaseGlobal, "clean"); T.eq(_G.SnapTempGlobal, nil)
+    _G.SnapBaseGlobal = nil
+end)
+
 finish()

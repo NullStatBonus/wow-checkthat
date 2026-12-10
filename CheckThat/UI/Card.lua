@@ -320,7 +320,7 @@ local function build()
     card.addNote.label:SetTextColor(GREY[1], GREY[2], GREY[3])
     card.texts[#card.texts + 1] = card.addNote.label
     card.addNote:SetScript("OnClick", function() card.noteOpen = true; Card.Refresh(); pcall(function() card.note:SetFocus() end) end)
-    card.acts, card.setupOpen = {}, {}
+    card.acts, card.exActs, card.setupOpen = {}, {}, {}
     card.recorded = fs("GameFontHighlight", BODY, INNER)
     card.cleanup = fs("GameFontHighlight", BODY, INNER) -- the last step's cleanup (#247)
     card.result = fs(titleFont, BODY, INNER) -- the result word while the card holds it
@@ -571,6 +571,7 @@ local function hideAll()
     for _, t in ipairs(card.barParts) do t:Hide() end
     for _, p in ipairs(card.picks) do p.check:Hide(); p.label:Hide() end
     for _, r in ipairs(card.acts) do r.box:Hide(); r.label:Hide(); r.hit:Hide() end
+    for _, r in ipairs(card.exActs) do r.box:Hide(); r.label:Hide(); r.hit:Hide() end
     card.secureWanted = false
     if not A.InCombat() and card.secure then card.secure:Hide() end
 end
@@ -743,6 +744,37 @@ function Card.MakeAction(i)
         else box.mark:SetText(on and "[x]" or "[ ]") end
     end
     card.acts[i] = row
+    return row
+end
+
+-- One listed expect item: a checkbox and its label (#441). Ticking never records a result.
+function Card.MakeExpect(i)
+    local row = {}
+    local ok, box = pcall(CreateFrame, "CheckButton", nil, card, "UICheckButtonTemplate")
+    local isCheck = ok and box and box.SetChecked ~= nil
+    if isCheck then box:SetSize(24, 24)
+    else
+        box = CreateFrame("Button", nil, card); box:SetSize(24, 18)
+        box.mark = box:CreateFontString(nil, "OVERLAY", "GameFontHighlight"); box.mark:SetPoint("CENTER")
+        card.texts[#card.texts + 1] = box.mark
+    end
+    row.box = box
+    row.label = fs("GameFontHighlight", BODY, 280)
+    row.hit = CreateFrame("Button", nil, card)
+    row.hit:SetPoint("TOPLEFT", row.label, "TOPLEFT"); row.hit:SetPoint("BOTTOMRIGHT", row.label, "BOTTOMRIGHT")
+    local function toggle()
+        if row.locked then if isCheck then box:SetChecked(row.on) end return end
+        App.TickExpect(i, not row.on); Card.Refresh()
+    end
+    box:SetScript("OnClick", toggle); row.hit:SetScript("OnClick", toggle)
+    function row.set(on, locked)
+        row.locked = locked
+        if isCheck then
+            box:SetChecked(on)
+            if locked then box:Disable() else box:Enable() end
+        else box.mark:SetText(on and "[x]" or "[ ]") end
+    end
+    card.exActs[i] = row
     return row
 end
 
@@ -1052,12 +1084,27 @@ function refreshCard()
     end
     if #hint > 0 then place(card.hint, 62, y); setText(card.hint, table.concat(hint, " "), GREY); y = y + card.hint:GetStringHeight() + 6 end
     y = y + 4
-    -- Expect: one sentence, or one short line for each listed result.
+    -- Expect: one sentence, or one checkbox for each listed result (#441). Ticks never record a result.
     place(exRow.label, 12, y + 2); setText(exRow.label, L["Expect"], GREY)
     local ex = step.expect
-    place(exRow.body, 62, y)
-    setText(exRow.body, type(ex) == "table" and ("- " .. table.concat(ex, "\n- ")) or ex, BODY)
-    y = y + exRow.body:GetStringHeight() + 10
+    if type(ex) == "table" then
+        local eticks = (open or lastA or {}).expectTicks or {}
+        for i, t in ipairs(ex) do
+            local row = card.exActs[i] or Card.MakeExpect(i)
+            local on = eticks[i] and true or false
+            row.on = on
+            row.set(on, not open or holding)
+            place(row.box, 56, y - 4); row.box:Show()
+            place(row.label, 82, y); setText(row.label, t, on and { 1, 1, 1 } or BODY)
+            row.hit:Show()
+            y = y + math.max(row.label:GetStringHeight(), 16) + 6
+        end
+        y = y + 4
+    else
+        place(exRow.body, 62, y)
+        setText(exRow.body, ex, BODY)
+        y = y + exRow.body:GetStringHeight() + 10
+    end
     -- Live checks, under a small Automatic checks heading. A step with none is the player's step.
     card.checkStep = nil
     if #required > 0 and open then

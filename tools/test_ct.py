@@ -1194,7 +1194,7 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
         self.assertIn("ok    era      tests/test_api.lua  api 2", out)
         self.assertIn("ok    era      tests/test_api.lua  api 4", out)
         self.assertRegex(out, r"FAIL  era      tests/test_api.lua  api 3: .*Commands", "the unguarded Commands call fails at api 3")
-        self.assertIn("checkThat = { api = 99 }: CheckThat's API goes up to 4", out)
+        self.assertIn("checkThat = { api = 99 }: CheckThat's API goes up to 5", out)
         bad = 'local ct = ...\nct.test("x", { checkThat = { api = 0 } }, function() end)\nct.test("y", { checkThat = { level = 3 } }, function() end)\n'
         code, out, _ = self.run_test(self.folder({"tests/test_bad.lua": bad}), "--client", "era", "--name", "x")
         self.assertEqual(code, 1, out)
@@ -3768,13 +3768,13 @@ class StampLag(unittest.TestCase):
 
     def test_older_numbers_are_named_with_the_contract_url(self):
         with tempfile.TemporaryDirectory() as d:
-            start = self.repo(d, "# A\n\n## CheckThat\n\nCheckThat integration: doc 3, api 4, plan 2, offline %d, ctx 0\n" % ct.CONTRACT["offline"])
+            start = self.repo(d, "# A\n\n## CheckThat\n\nCheckThat integration: doc 3, api %d, plan 2, offline %d, ctx 0\n" % (ct.CONTRACT["api"], ct.CONTRACT["offline"]))
             out = ct.stamp_warnings(start)
         self.assertEqual(len(out), 1, out)
         self.assertIn("doc 3 (toolkit %d)" % ct.CONTRACT["doc"], out[0])
         self.assertIn("plan 2 (toolkit %d)" % ct.CONTRACT["plan"], out[0])
         self.assertIn("ctx 0 (toolkit %d)" % ct.CONTRACT["ctx"], out[0])
-        self.assertNotIn("api 4", out[0])
+        self.assertNotIn("api %d" % ct.CONTRACT["api"], out[0])
         self.assertNotIn("offline", out[0])
         self.assertIn(ct.CONTRACT_URL, out[0])
 
@@ -7377,6 +7377,60 @@ class QualityWarnings(unittest.TestCase):
 
         st_noted = dict(st, notes="Boss fight can last two minutes.")
         self.assertEqual(ct.quality_warnings(self._plan(st_noted)), [])
+
+
+    def test_one_item_list_background_proof_and_replay_waits_for_press(self):
+        # #441: 1-item action/expect lists validate and stamp needs: 5
+        p = good()
+        p["sections"][0]["steps"][0]["action"]["text"] = ["Press Run."]
+        p["sections"][0]["steps"][0]["expect"] = ["It works."]
+        self.assertEqual(ct.validate(p), [])
+        self.assertEqual(ct.plan_needs(p)[0], 5)
+
+        # #444: background steps validate, enforce scope: run on absence, and stamp needs: 5
+        b = good()
+        del b["sections"][0]["setup"]
+        st = b["sections"][0]["steps"][0]
+        st.update({"auto": True, "background": True, "verify": ["assertions"], "action": {"kind": "manual", "text": "Wait."}})
+        self.assertEqual(ct.validate(b), [])
+        self.assertEqual(ct.plan_needs(b)[0], 5)
+        st["assertions"][0]["absent"] = True
+        self.assertTrue(any("scope: run" in e for e in ct.validate(b)))
+        st["assertions"][0]["scope"] = "run"
+        self.assertEqual(ct.validate(b), [])
+
+        # #442: proof: check on every expect item requires auto: true when purpose is set, stripped on compile
+        pr = good()
+        pr["purpose"] = "feature"
+        pr["sections"][0]["steps"][0]["expect"] = [{"text": "Chat shows ok.", "proof": "check"}]
+        self.assertTrue(any("proof: check" in e for e in ct.validate(pr)))
+        pr["sections"][0]["steps"][0].update({"auto": True, "verify": ["assertions"]})
+        self.assertEqual(ct.validate(pr), [])
+        merged = ct.merge_sections(pr)
+        self.assertEqual(merged["sections"][0]["steps"][0]["expect"], ["Chat shows ok."])
+
+        # #443: replay-flow exits 1 when a manual step on a purpose plan has all required checks met and no notes
+        if shutil.which("luajit"):
+            rf = good()
+            rf["purpose"] = "feature"
+            rf["sections"][0]["steps"] = [rf["sections"][0]["steps"][0]]
+            rf["sections"][0]["steps"][0]["expect"] = "Chat shows ok. Press Pass."
+            code, out = ct.replay_flow(rf)
+            self.assertEqual(code, 1, out)
+            self.assertIn("waited for a press", out)
+            rf["sections"][0]["steps"][0]["notes"] = "Player verifies tooltip layout."
+            code2, out2 = ct.replay_flow(rf)
+            self.assertEqual(code2, 0, out2)
+
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_ct_test_watch_once_runs_hello_ct(self):
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = ct.main(["test", os.path.join(ROOT, "examples", "HelloCT"), "--watch", "--once"])
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertIn("test:", out.getvalue())
 
 
 if __name__ == "__main__":
