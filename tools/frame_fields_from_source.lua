@@ -209,19 +209,49 @@ local function addParents(out)
     end
 end
 
-local out, path = { format = 1, clients = {} }, here .. "/tools/clients/frame-fields.json"
-local parentsOnly = false
+local function gitHead(dir)
+    local p = io.popen("git -C '" .. dir:gsub("'", "'\\''") .. "' rev-parse HEAD 2>/dev/null")
+    if not p then return nil end
+    local sha = p:read("*l"); p:close()
+    return sha and sha:match("^[0-9a-f]+$") and sha or nil
+end
+
+local function auditFile(path)
+    local data = assert(jns.Json.Decode(readAll(path) or ""), "cannot read " .. path)
+    local totalStale = 0
+    for client, nodes in pairs(data.clients or {}) do
+        local census = jns.Json.Decode(readAll(here .. "/tools/clients/" .. client .. ".json") or "{}").frames or {}
+        local total, stale = 0, {}
+        for name in pairs(nodes) do
+            total = total + 1
+            if not census[name] then stale[#stale + 1] = name end
+        end
+        table.sort(stale)
+        totalStale = totalStale + #stale
+        print(("audit %s: %d frame-fields nodes, %d not in census"):format(client, total, #stale))
+        for i = 1, math.min(#stale, 10) do print("  stale: " .. stale[i]) end
+    end
+    os.exit(totalStale > 0 and 1 or 0)
+end
+
+local out, path = { format = 1, clients = {}, commits = {} }, here .. "/tools/clients/frame-fields.json"
+local parentsOnly, doAudit = false, false
 local i = 1
 while arg[i] do
     if arg[i] == "-o" then path = arg[i + 1]; i = i + 2
     elseif arg[i] == "--parents" then parentsOnly = true; i = i + 1
+    elseif arg[i] == "--audit" then doAudit = true; i = i + 1
     else
         local client, dir = arg[i]:match("^(%w+)=(.+)$")
-        assert(client, "usage: luajit tools/frame_fields_from_source.lua era=<checkout> forever=<checkout> [-o file] | --parents")
+        assert(client, "usage: luajit tools/frame_fields_from_source.lua era=<checkout> forever=<checkout> [-o file] | --parents | --audit")
         out.clients[client] = read(dir, client)
+        local sha = gitHead(dir)
+        if sha then out.commits[client] = sha end
         i = i + 1
     end
 end
+if doAudit then auditFile(path) end
+if next(out.commits) == nil then out.commits = nil end
 if parentsOnly then -- keep the source-derived nodes, rebuild only the measured parents
     out = assert(jns.Json.Decode(readAll(path) or ""), "no frame-fields.json to add the parents to")
 end

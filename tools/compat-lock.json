@@ -1,0 +1,74 @@
+{
+  "format": 1,
+  "note": "Compatibility lock (#435): every key, command, format number, and setting default here is a backward-compatibility promise. Values may only be added or raised monotonically; never remove or shrink an entry without explicit major-version approval.",
+  "stableCommands": [
+    "validate",
+    "compile",
+    "coverage",
+    "replay",
+    "offline",
+    "replay-flow",
+    "lines",
+    "decode",
+    "from-md",
+    "sv2json",
+    "collect",
+    "doctor",
+    "drift",
+    "capture-drift",
+    "report",
+    "show",
+    "browse",
+    "status",
+    "import-results",
+    "diff",
+    "trend",
+    "setup",
+    "recordings",
+    "test",
+    "mutate"
+  ],
+  "formats": {
+    "planRevMin": 5,
+    "runMajor": 1,
+    "runFormatRevMin": 8,
+    "dbRevMin": 1,
+    "apiVersionMin": 5,
+    "offlineLevelMin": 9,
+    "ctxApiMin": 6,
+    "jsonFormat": 1
+  },
+  "settings": {
+    "profile": [
+      "debug",
+      "loginCheck",
+      "macroFollow",
+      "card"
+    ],
+    "card": [
+      "scale",
+      "backgroundOpacity",
+      "textOpacity",
+      "locked",
+      "sound",
+      "collapsed"
+    ],
+    "global": [
+      "plans",
+      "planStore",
+      "runs",
+      "runLimit",
+      "currentByChar",
+      "log",
+      "census",
+      "ui"
+    ]
+  },
+  "releaseTags": [
+    "v1.0.0",
+    "v1.1.0",
+    "v1.2.0",
+    "v1.3.0",
+    "v1.4.0"
+  ]
+}

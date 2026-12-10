@@ -1273,7 +1273,15 @@ return function(env)
     -- Each function below answers from st.character (the areas casting, questgiver, craft, lootRolls, pvp, bindings, channels, bnet, mirror,
     -- macros and the player/stats/pet fields), from the census (class names, global strings) or from a rule Blizzard's source or the wiki gives.
     -- The signatures cite the wiki (API <name>). A value no state, census or rule gives stays nil: the test sets it with ctx.character.
-    local function fire(name, ...) if st.fireEvent then st.fireEvent(name, ...) end end
+    local function fire(name, ...)
+        if st.fireEvent then
+            local ok, err = st.fireEvent(name, ...)
+            if ok == nil and err ~= nil then
+                local h = rawget(_G, "geterrorhandler")
+                if type(h) == "function" then pcall(h(), err) end
+            end
+        end
+    end
     local function P() return S.player end
     -- unit flags a test sets on the unit (ctx.character target = { name =, tapDenied = true })
     for path, key in pairs({ UnitIsTapDenied = "tapDenied", UnitIsFeignDeath = "feignDeath", UnitIsCharmed = "charmed", UnitIsPVPFreeForAll = "ffa",
@@ -1431,7 +1439,20 @@ return function(env)
     end
     d.ClearCursor = function() if S.cursor then setCursor(nil) end end
     d.CursorHasItem = function() return S.cursor ~= nil and S.cursor.type == "item" end
-    d.DeleteCursorItem = function() if S.cursor and S.cursor.type == "item" then setCursor(nil) end end
+    d.DeleteCursorItem = function()
+        local c = S.cursor
+        if c and c.type == "item" then
+            local srcBag = c.from and c.from.bag or c.bag
+            local srcSlot = c.from and c.from.slot or c.slot
+            if srcBag ~= nil and srcSlot ~= nil then
+                local b = bagOf(srcBag)
+                if b and b.slots then b.slots[srcSlot] = nil end
+                fire("BAG_UPDATE", tonumber(srcBag))
+                fire("BAG_UPDATE_DELAYED")
+            end
+            setCursor(nil)
+        end
+    end
     d.SetCursor = function(name) S.cursorShape = name end
     d.ResetCursor = function() S.cursorShape = nil end
     -- Picking up an action puts what the cursor held into the slot, and what the slot held onto the cursor.
@@ -1548,6 +1569,45 @@ return function(env)
     -- fix/final-regress: the number of items the open vendor lists; 0 with no vendor open (wiki: API GetMerchantNumItems). The merchant
     -- area's items list ({ { name =, ... } }) sets it; Ellesmere's merchant skin divides by it at login.
     d.GetMerchantNumItems = function() local m = S.merchant; return m and type(m.items) == "table" and #m.items or 0 end
+    d.GetMerchantItemInfo = function(index)
+        local m = S.merchant
+        local row = m and type(m.items) == "table" and m.items[tonumber(index) or 0]
+        if not row then return nil end
+        return row.name, row.texture or row.icon or 0, row.price or 0, row.quantity or 1, row.numAvailable or -1, row.isPurchasable ~= false, row.isUsable ~= false, row.extendedCost or false, row.currencyID
+    end
+    d.BuyMerchantItem = function(index, quantity)
+        local m = S.merchant
+        local row = m and type(m.items) == "table" and m.items[tonumber(index) or 0]
+        if not row then return end
+        if row.isPurchasable == false or row.numAvailable == 0 then return end
+        local qty = math.max(1, tonumber(quantity) or 1)
+        if type(row.numAvailable) == "number" and row.numAvailable > 0 and qty > row.numAvailable then return end
+        local bundle = math.max(1, tonumber(row.quantity) or 1)
+        local cost = (tonumber(row.price) or 0) * math.ceil(qty / bundle)
+        if (S.money or 0) < cost then return end
+        for bag = 0, 4 do
+            local b = bagOf(bag)
+            if b then
+                for slot = 1, b.size do
+                    if not b.slots[slot] then
+                        local it = itemOf(row.id or row.itemID or 0)
+                        it.name = row.name or it.name
+                        it.count = qty
+                        it.sellPrice = row.sellPrice ~= nil and row.sellPrice or math.floor((tonumber(row.price) or 0) / 4)
+                        b.slots[slot] = it
+                        S.money = (S.money or 0) - cost
+                        if type(row.numAvailable) == "number" and row.numAvailable > 0 then
+                            row.numAvailable = row.numAvailable - qty
+                        end
+                        fire("PLAYER_MONEY")
+                        fire("BAG_UPDATE", bag)
+                        fire("BAG_UPDATE_DELAYED")
+                        return
+                    end
+                end
+            end
+        end
+    end
     d.CanMerchantRepair = function() return S.merchant ~= nil and S.merchant.canRepair and true or false end
     d.RepairAllItems = function()
         local cost, can = d.GetRepairAllCost()

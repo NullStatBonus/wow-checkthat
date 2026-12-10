@@ -7466,8 +7466,8 @@ class EmpiricalLoopTests(unittest.TestCase):
                 {"client": "era", "file": "tests/t.lua", "name": "ok test", "ok": True, "detail": "", "predicts": ["s1.1"]},
                 {"client": "forever", "file": "tests/t.lua", "name": "bad test", "ok": False, "detail": "boom", "predicts": ["s1.1"]},
             ],
-            "emptyCalls": {"era": [{"name": "C_Spell.GetSpellInfo", "count": 2}]},
-            "nilReads": {"era": ["SomeMissingGlobal"]},
+            "emptyCalls": {"era": [{"name": "C_Spell.GetSpellInfo", "count": 2, "args": [133]}]},
+            "nilReads": {"era": (11509, {"SomeMissingGlobal"})},
         }
         tp = ct.test_predictions(got)
         self.assertEqual(tp["classic-era"]["s1.1"]["predicted"], "pass")
@@ -7483,10 +7483,11 @@ class EmpiricalLoopTests(unittest.TestCase):
             "leftOut": [],
         }
         cap = ct.capture_drift_commands(rep, got["emptyCalls"], got["nilReads"])
-        self.assertIn("/ctp record C_Spell.GetSpellInfo", cap["classic-era"]["commands"])
-        self.assertIn("/ctp record SomeMissingGlobal", cap["classic-era"]["commands"])
+        self.assertIn("/ctp record C_Spell.GetSpellInfo(133)", cap["classic-era"]["commands"])
+        self.assertIn("SomeMissingGlobal", cap["classic-era"]["missingGlobals"])
         txt = ct.capture_drift_text(cap)
-        self.assertIn("/ctp record C_Spell.GetSpellInfo", txt)
+        self.assertIn("/ctp record C_Spell.GetSpellInfo(133)", txt)
+        self.assertIn("SomeMissingGlobal", txt)
 
     def test_census_diff_reports_additions_removals_and_cvar_changes(self):
         old = {
@@ -7527,6 +7528,26 @@ class EmpiricalLoopTests(unittest.TestCase):
             rc = ct.main(["mutate", os.path.join(ROOT, "examples", "HelloCT"), "--list"])
         self.assertEqual(rc, 0, out.getvalue())
         self.assertIn("mutants", out.getvalue())
+
+    def test_confidence_report_distinguishes_untested_low_partial_and_high(self):
+        untested = ct.confidence_report({"clients": ["era"], "results": [], "emptyCalls": {}, "nilReads": {}, "handledErrors": {}})
+        self.assertEqual(untested["era"]["level"], "UNTESTED")
+        low = ct.confidence_report({"clients": ["era"], "results": [{"client": "era", "ok": False}], "emptyCalls": {}, "nilReads": {}, "handledErrors": {}})
+        self.assertEqual(low["era"]["level"], "LOW")
+        partial_def = ct.confidence_report({"clients": ["era"], "results": [{"client": "era", "ok": True}], "emptyCalls": {"era": [{"name": "GetCritChance", "count": 1, "defaulted": True}]}, "nilReads": {}, "handledErrors": {}})
+        self.assertEqual(partial_def["era"]["level"], "PARTIAL")
+        self.assertIn("typed defaults: GetCritChance", ct.confidence_text(partial_def))
+        high = ct.confidence_report({"clients": ["era"], "results": [{"client": "era", "ok": True}], "emptyCalls": {}, "nilReads": {}, "handledErrors": {}})
+        self.assertEqual(high["era"]["level"], "HIGH")
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_ct_test_confidence_reports_level(self):
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = ct.main(["test", os.path.join(ROOT, "examples", "HelloCT"), "--confidence"])
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertIn("Behavioral confidence:", out.getvalue())
 
 
 if __name__ == "__main__":

@@ -26,7 +26,7 @@ local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckTh
 local tests = {}
 -- The test file's `...`: fields are only added, never removed or changed in meaning.
 -- client and interface say which client this run of the file is for, so a file can pick its mocks before it registers tests.
-local ct = { API = 5, client = job.client, interface = job.interface } -- 5: predicts option for ct drift; 4: failOnError option; 3: ctx.character and the state option (offline level 9); 2: ctx.addonSent and the level option (offline level 8)
+local ct = { API = 6, client = job.client, interface = job.interface } -- 6: ctx behavioral primitives (click, hover, leave, type, key, drag, scroll, tooltipLines, assertClean); 5: predicts option for ct drift; 4: failOnError option; 3: ctx.character and the state option (offline level 9); 2: ctx.addonSent and the level option (offline level 8)
 function ct.test(name, options, fn)
     if fn == nil then fn, options = options, nil end
     if type(name) ~= "string" or name == "" then error("ct.test: the first value is the test's name", 2) end
