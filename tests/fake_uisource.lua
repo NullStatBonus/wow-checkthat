@@ -468,6 +468,17 @@ function M.load(st, folder, client, env, late)
     local names = {}
     for name in pairs(index.byName) do names[#names + 1] = name end
     table.sort(names)
+    local function containsInert(t, depth, seen)
+        if t == inert then return true end
+        if type(t) ~= "table" or (depth or 0) > 4 then return false end
+        seen = seen or {}
+        if seen[t] then return false end
+        seen[t] = true
+        for _, v in pairs(t) do
+            if v == inert or (type(v) == "table" and containsInert(v, (depth or 0) + 1, seen)) then return true end
+        end
+        return false
+    end
     for _, name in ipairs(names) do
         local value, target = rawget(E, name), rawget(_G, name)
         local files = index.byName[name]
@@ -476,22 +487,15 @@ function M.load(st, folder, client, env, late)
         elseif type(value) == "function" and type(target) == "function" and st.generated[name] == target then
             rawset(_G, name, take(name, value))
         elseif type(value) == "table" and type(target) == "table" and value ~= target then
-            local function containsInert(t, depth)
-                if t == inert then return true end
-                if type(t) ~= "table" or (depth or 0) > 2 then return false end
-                for _, v in pairs(t) do
-                    if v == inert or (type(v) == "table" and containsInert(v, (depth or 0) + 1)) then return true end
-                end
-                return false
-            end
             for member, fn in pairs(value) do
-                if type(member) ~= "string" or fn == inertCall or fn == inert then goto continue end
+                if type(member) ~= "string" or fn == inertCall then goto continue end
                 -- A mixin gathers its methods from the mixins it builds on (ScrollBarMixin takes CallbackRegistryMixin's): the table is
                 -- completed with every member the census table lacks, or a real OnLoad finds no RegisterCallback.
-                if type(fn) == "function" and not isStub[fn] and rawget(target, member) == nil then rawset(target, member, fn); goto continue end
+                local existing = rawget(target, member)
+                if type(fn) == "function" and not isStub[fn] and existing == nil then rawset(target, member, fn); goto continue end
                 -- An object Blizzard made and set up (EventRegistry: callbackTables, executingEvents) hands its state to the census table.
                 -- Never overwrite a census table entry with a table that holds load-time inert placeholders (e.g., RAID_CLASS_COLORS).
-                if type(fn) ~= "function" and fn ~= nil and not containsInert(fn) and (rawget(target, member) == nil or (type(fn) == "table" and type(rawget(target, member)) == "table")) then
+                if type(fn) ~= "function" and fn ~= nil and (existing == nil or (type(fn) == "table" and type(existing) == "table")) and not containsInert(fn) then
                     rawset(target, member, fn); goto continue
                 end
                 local path = name .. "." .. member

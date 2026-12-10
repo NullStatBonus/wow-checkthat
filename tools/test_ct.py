@@ -1335,27 +1335,47 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_strict_and_fail_on_error(self):
-        # Error reaching the error handler passes by default, fails with failOnError or --strict
+        # Error reaching the error handler passes by default, fails with failOnError or --strict, and opts out with failOnError = false
         f = self.folder({
             "tests/test_err.lua": 'local ct = ...\n'
                                   'ct.test("soft error", function() pcall(geterrorhandler(), "soft boom") end)\n'
-                                  'ct.test("opt in fail", { failOnError = true }, function() pcall(geterrorhandler(), "opt boom") end)\n',
+                                  'ct.test("opt in fail", { failOnError = true }, function() pcall(geterrorhandler(), "opt boom") end)\n'
+                                  'ct.test("opt out ok", { failOnError = false }, function() pcall(geterrorhandler(), "expected boom") end)\n',
         }, bare=True)
         code, out, _ = self.run_test(f, "--client", "era", "--name", "soft error")
         self.assertEqual(code, 0, out)
         code, out, _ = self.run_test(f, "--client", "era", "--name", "opt in fail")
         self.assertEqual(code, 1, out); self.assertIn("opt boom", out)
+        # failOnError = false opts out under --strict
+        code, out, _ = self.run_test(f, "--client", "era", "--name", "opt out ok", "--strict")
+        self.assertEqual(code, 0, out)
+        # Under --strict, a handled error that fails the test is not double-counted in strictFailures or JUnit
         code, out, _ = self.run_test(f, "--client", "era", "--name", "soft error", "--strict", "--format", "json")
         self.assertEqual(code, 1, out)
         doc = json.loads(out)
         self.assertFalse(doc["ok"])
         self.assertTrue(doc["strict"])
-        self.assertTrue(any("soft boom" in s for s in doc["strictFailures"]), doc["strictFailures"])
+        self.assertEqual(doc["failed"], 1)
+        self.assertIn("soft boom", doc["tests"][0]["detail"])
+        self.assertEqual(doc["strictFailures"], [], "already failed the test, not double-counted")
+        code, out, _ = self.run_test(f, "--client", "era", "--name", "soft error", "--strict", "--format", "junit")
+        self.assertEqual(code, 1, out)
+        from xml.etree import ElementTree as ET
+        root = ET.fromstring(out)
+        self.assertEqual(root.attrib["tests"], "1")
+        self.assertEqual(root.attrib["failures"], "1")
+        # Invalid failOnError type fails the file
+        f_bad = self.folder({
+            "tests/test_bad_foe.lua": 'local ct = ...\nct.test("bad", { failOnError = "yes" }, function() end)\n',
+        }, bare=True)
+        code, out, _ = self.run_test(f_bad, "--client", "era")
+        self.assertEqual(code, 1, out); self.assertIn("failOnError is true or false", out)
 
-        # strict_test_failures catches unmodeled stubs (not typed defaults) and Present-in-census nil reads
+        # strict_test_failures catches unhandled handledErrors, unmodeled stubs (not typed defaults), Present-in-census nil reads,
+        # and warns when no single manifest matches for nil reads
         fake_got = {
             "builds": {"era": "1.15.9.71313"},
-            "handledErrors": {"era": []},
+            "handledErrors": {"era": [{"message": "unfailed boom", "stack": ""}, {"message": "already failed", "stack": "", "failedTest": True}]},
             "emptyCalls": {"era": [
                 {"name": "C_SomeStub.Foo", "count": 2},
                 {"name": "C_Typed.Bar", "count": 1, "defaulted": True},
@@ -1364,11 +1384,62 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
         }
         manifests = [{"interface": 11509, "build": "1.15.9.71313", "globals": {"RealCensusGlobal"}, "insecure": {}}]
         sf = ct.strict_test_failures(fake_got, manifests)
-        self.assertEqual(len(sf), 2, sf)
+        self.assertEqual(len(sf), 3, sf)
+        self.assertTrue(any("unfailed boom" in s for s in sf), sf)
+        self.assertFalse(any("already failed" in s for s in sf), sf)
         self.assertTrue(any("C_SomeStub.Foo" in s for s in sf), sf)
         self.assertTrue(any("RealCensusGlobal" in s for s in sf), sf)
         self.assertFalse(any("C_Typed.Bar" in s for s in sf), sf)
         self.assertFalse(any("AddonFeatureFlag" in s for s in sf), sf)
+
+        # L1: no single manifest emits a warning on strict_test_failures
+        no_match = {"builds": {}, "handledErrors": {}, "emptyCalls": {}, "nilReads": {"era": (99999, {"SomeGlobal"})}}
+        sf_none = ct.strict_test_failures(no_match, manifests)
+        self.assertEqual(sf_none, [])
+        self.assertTrue(any("skipped nil-read check" in w for w in no_match.get("warnings", {}).get("era", [])))
+
+        # L2: test_junit strips XML-illegal control chars and preserves printed outputs; test_json preserves outputs
+        ctrl_got = {
+            "results": [{"client": "era", "file": "tests/t.lua", "name": "ctrl\x00\x07\x1bname", "ok": False, "detail": "bad\x08char"}],
+            "outputs": {("era", "tests/t.lua"): "printed\x00line\n"},
+            "builds": {"era": "1.15.9.71313"},
+            "clients": ["era"],
+        }
+        xml = ct.test_junit(ctrl_got, strict_failures=["strict\x07msg"])
+        from xml.dom import minidom
+        dom = minidom.parseString(xml)
+        sys_out = dom.getElementsByTagName("system-out")
+        self.assertEqual(len(sys_out), 1)
+        self.assertIn("printedline", sys_out[0].firstChild.nodeValue)
+        jdoc = ct.test_json(ctrl_got)
+        self.assertEqual(jdoc["outputs"], {"era:tests/t.lua": "printed\x00line\n"})
+
+        # L4: merge_empty_calls keeps defaulted False if ANY call was unmodeled, regardless of order
+        m1 = ct.merge_empty_calls([{"name": "Foo", "count": 1, "defaulted": True}], [{"name": "Foo", "count": 2}])
+        self.assertFalse(m1[0].get("defaulted"), m1)
+        self.assertEqual(m1[0]["count"], 3)
+        m2 = ct.merge_empty_calls([{"name": "Foo", "count": 2}], [{"name": "Foo", "count": 1, "defaulted": True}])
+        self.assertFalse(m2[0].get("defaulted"), m2)
+        m3 = ct.merge_empty_calls([{"name": "Foo", "count": 1, "defaulted": True}], [{"name": "Foo", "count": 1, "defaulted": True}])
+        self.assertTrue(m3[0].get("defaulted"), m3)
+
+        # L1 + L3: nil_read_report receives known build, and text summary includes strict failure count
+        f_nil = self.folder({
+            "Addon.lua": "local x = ReloadUI_NotReally\n",
+            "tests/test_ok.lua": 'local ct = ...\nct.test("ok", function() local _ = ReloadUI end)\n',
+        }, bare=True)
+        code, out, _ = self.run_test(f_nil, "--client", "era")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("matches multiple builds", out)
+        # Call an unmodeled census stub at level 8 so strict_failures is guaranteed non-empty in text mode
+        f_strict_sum = self.folder({
+            "Core.lua": 'local _, ns = ...\nfunction ns.hitStub() local r = C_Calendar.GetNumDayEvents(0, 1); return r end\n',
+            "tests/test_s.lua": 'local ct = ...\nct.test("ok", { level = 8 }, function(ctx) ctx.ns.hitStub() end)\n',
+        }, bare=True)
+        code, out, _ = self.run_test(f_strict_sum, "--client", "era", "--strict")
+        self.assertEqual(code, 1, out)
+        self.assertIn("strict: era: unmodeled stub called: C_Calendar.GetNumDayEvents", out)
+        self.assertIn("test: 1 passed, 0 failed, 1 strict", out)
 
 
 class KeepThatPlans(unittest.TestCase):

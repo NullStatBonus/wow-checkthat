@@ -12,7 +12,8 @@
 --                         {"mockCalls": {"api": "GetItemInfo", "count": 2}},
 --                         {"reload": true} ] }
 -- Level 3 also takes "savedVariables": {"AddonDB": {...}}, and "groups": [{"label", "mocks", "savedVariables", "steps"}]
--- in place of "steps": each group gets a fresh load. Level 4 adds {"wait": seconds} steps.
+-- in place of "steps": each group gets a fresh load. Level 4 adds {"wait": seconds} steps. Level 9 also accepts "failOnError": true
+-- to fail the run when an error reaches the default error handler.
 -- Everything in a spec is data. A step can only call an entry the addon registered through CheckThat.Entry.
 -- Mocks are set before the addon loads (a file-scope "local f = f" then sees them) unless mockAfterLoad is set,
 -- and the earlier values come back when the run ends. Every step result says whether mocks were in play.
@@ -26,6 +27,7 @@ function Runner.declareCommands(Plan, addon, list)
     return true
 end
 local loadfile = loadfile -- read now: the fake client hides it from addon code, and CheckThat's modules load during a load
+local hostPackage = package
 
 -- The newest offline level. A plan without a level runs at level 1, so its results do not change.
 Runner.LEVEL = 9
@@ -282,6 +284,9 @@ function Runner.run(spec, opts)
     local host = {}
     for _, n in ipairs(hiddenNames(true)) do host[n] = rawget(_G, n) end
     opts = opts or {}
+    if spec.failOnError ~= nil and type(spec.failOnError) ~= "boolean" then
+        error("entry_runner: spec.failOnError must be a boolean", 0)
+    end
     local ctApi -- ct test's checkThat = { api = n }: CheckThat loads early with the API of level n only (#339)
     if type(opts.checkThat) == "table" then
         ctApi = opts.checkThat.api
@@ -392,8 +397,8 @@ function Runner.run(spec, opts)
     if timed then
         local n = tocIface() or 11507
         local client = n >= 16000 and "forever" or "era"
-        local evCache = package.loaded["checkthat.runnerEvents"]
-        if not evCache then evCache = {}; package.loaded["checkthat.runnerEvents"] = evCache end
+        local evCache = hostPackage.loaded["checkthat.runnerEvents"]
+        if not evCache then evCache = {}; hostPackage.loaded["checkthat.runnerEvents"] = evCache end
         local evKey = root .. "\0" .. client
         local useEvCache = io.open == realIoOpen
         if not useEvCache or evCache[evKey] == nil then
@@ -589,8 +594,8 @@ function Runner.run(spec, opts)
     -- A folder without the client's file adds nothing.
     if surface then
         local calls = {}
-        local recCache = package.loaded["checkthat.runnerRecordings"]
-        if not recCache then recCache = {}; package.loaded["checkthat.runnerRecordings"] = recCache end
+        local recCache = hostPackage.loaded["checkthat.runnerRecordings"]
+        if not recCache then recCache = {}; hostPackage.loaded["checkthat.runnerRecordings"] = recCache end
         local function read(path, shown, useCache)
             recPaths[#recPaths + 1] = shown
             local entry = useCache and recCache[path] or nil
@@ -1556,7 +1561,7 @@ function Runner.run(spec, opts)
     for _, r in ipairs(results) do if r.step > 0 then steps = steps + 1 end end
     if chunks and steps ~= want then ok = false end
     local handledErrors, seenHandled = {}, {}
-    for _, c in ipairs(madeClients) do
+    for _, c in ipairs(l9 and madeClients or {}) do -- level 9 only, matching warnings below
         for _, e in ipairs(c.handled or {}) do
             local key = e.message .. "\0" .. e.stack
             if not seenHandled[key] then
@@ -1565,7 +1570,8 @@ function Runner.run(spec, opts)
             end
         end
     end
-    local failOnError = spec.failOnError or opts.failOnError
+    local failOnError = spec.failOnError
+    if failOnError == nil then failOnError = opts.failOnError end
     if failOnError and #handledErrors > 0 then
         ok = false
         local first = handledErrors[1]

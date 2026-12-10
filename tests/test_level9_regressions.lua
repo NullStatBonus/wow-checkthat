@@ -642,15 +642,18 @@ test("feat/phase1-offline-speed-strict: failOnError fails when an error reaches 
 end)
 
 test("fix/offline-installed-addon-gaps: SetAtlas(nil), synthesized item link/icon, UnitName Forever, CallMethod, restrictions, and Settings layout", function()
-    local outFor = Runner.run({ toc = FOREVER, level = 9, uncachedItems = { 987654 }, steps = { { hook = "check" } } }, {
+    local outFor = Runner.run({ toc = FOREVER, level = 9, uncachedItems = { 987654 }, recordings = REC.recordings, steps = { { hook = "check" } } }, {
         hooks = {
             check = function(ctx)
-                -- Texture:SetAtlas(nil) clears atlas without calling C_Texture.GetAtlasInfo(nil)
+                -- Texture:SetAtlas(nil) clears atlas without calling C_Texture.GetAtlasInfo(nil) (which raises at level 9)
                 local f = CreateFrame("Frame")
                 local tex = f:CreateTexture()
+                tex:SetAtlas("Fixture-Icon")
                 tex:SetAtlas(nil)
+                local afterNil = tex:GetAtlas()
                 tex:SetAtlas("")
-                -- Synthesized item load gives name, link, and icon
+                local afterEmpty = tex:GetAtlas()
+                -- Synthesized item load gives name, Forever |cnIQ1: link, and icon
                 local item = Item:CreateFromItemID(987654)
                 local gotName, gotLink, gotIcon
                 item:ContinueOnItemLoad(function()
@@ -659,49 +662,179 @@ test("fix/offline-installed-addon-gaps: SetAtlas(nil), synthesized item link/ico
                     gotIcon = item:GetItemIcon()
                 end)
                 ctx.advance(0)
-                -- Forever UnitName("player") returns name and realm (gap U7)
+                -- Forever UnitName("player") returns name and normalized realm (unmeasured, chosen; matches UnitNameUnmodified gap U7)
                 local uname, urealm = UnitName("player")
                 -- C_RestrictedActions.GetAddOnRestrictionState returns Inactive (0)
                 local rstate = C_RestrictedActions.GetAddOnRestrictionState(0)
-                -- Handle:CallMethod invokes method on underlying frame
-                local calledWith
+                -- Handle:CallMethod invokes method on underlying frame, scrubs non-primitive args (e.g. handles) to nil, and returns 0 values
+                local calledWith, scrubbedHandle, retCount
                 local h = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate")
-                function h:OnPing(v) calledWith = v end
-                h:Execute([[self:CallMethod("OnPing", 42)]])
-                -- Modeled helpers: CreateVerticalLayout, Settings, table.freeze, GameTooltip_OnLoad
+                function h:OnPing(v, argFrame)
+                    calledWith = v
+                    scrubbedHandle = (argFrame == nil)
+                    return "ignored"
+                end
+                h:Execute([[
+                    local n = select("#", self:CallMethod("OnPing", 42, self))
+                    self:SetAttribute("retCount", n)
+                ]])
+                retCount = h:GetAttribute("retCount")
+                -- Modeled helpers: CreateVerticalLayout, Settings.GetValue, ProxySettingMixin.Init, SettingsListMixin.OnLoad,
+                -- table.freeze, GameTooltip_OnLoad, GameTooltipUnitHealthBarMixin.OnLoad
                 local layout = CreateVerticalLayout()
-                local init = Settings.CreateCheckboxInitializer({ GetName = function() return "Opt" end })
+                local cat = Settings.RegisterVerticalLayoutCategory("TestCat")
+                local tbl = { flag = true }
+                local s1 = Settings.RegisterAddOnSetting(cat, "X_flag", "flag", tbl, "boolean", "Flag", false)
+                local v1 = Settings.GetValue("X_flag")
+                s1:SetValue(false)
+                local v2 = Settings.GetValue("X_flag")
+                local pval = 7
+                Settings.RegisterProxySetting(cat, "X_proxy", "number", "Proxy", 0, function() return pval end, function(v) pval = v end)
+                local v3 = Settings.GetValue("X_proxy")
+                local init = Settings.CreateCheckboxInitializer(s1)
                 layout:AddInitializer(init)
+                local proxyObj = {}
+                local gfn, sfn = function() return 1 end, function() end
+                ProxySettingMixin.Init(proxyObj, "PName", "PVar", "number", 5, gfn, sfn)
+                SettingsListMixin.OnLoad({})
+                GameTooltip_OnLoad(GameTooltip)
+                GameTooltipUnitHealthBarMixin.OnLoad({})
                 local t = { a = 1 }
                 local frozen = table.freeze(t)
-                GameTooltip_OnLoad(GameTooltip)
                 return table.concat({
+                    tostring(afterNil),
+                    tostring(afterEmpty),
                     tostring(gotName),
-                    tostring(gotLink ~= nil and gotLink:find("|Hitem:987654:", 1, true) ~= nil),
+                    tostring(gotLink == "|cnIQ1:|Hitem:987654::::::::60:1482:::::::::|h[Item 987654]|h|r"),
                     tostring(gotIcon),
                     tostring(uname),
                     tostring(urealm),
                     tostring(rstate),
                     tostring(calledWith),
+                    tostring(scrubbedHandle),
+                    tostring(retCount),
+                    tostring(v1),
+                    tostring(v2),
+                    tostring(v3),
                     tostring(#layout:GetInitializers()),
+                    tostring(proxyObj.name == "PName" and proxyObj.variable == "PVar" and proxyObj.variableType == "number" and proxyObj.defaultValue == 5 and proxyObj.getValue == gfn and proxyObj.setValue == sfn),
                     tostring(frozen == t),
                 }, "|")
             end,
         },
     })
     T.eq(outFor.ok, true, outFor.steps[1] and outFor.steps[1].detail)
-    T.eq(outFor.steps[1].detail, "returned [Item 987654|true|134400|Tester|Realm|0|42|1|true]")
+    T.eq(outFor.steps[1].detail, "returned [nil||Item 987654|true|134400|Tester|Realm|0|42|true|0|true|false|7|1|true|true]")
+    -- Verify modeled helpers are installed from fake_defaults.lua (not answered-nothing stubs)
+    T.eq(withState(9, function(_, st)
+        return J(st.installedFrom["Settings.GetValue"], st.installedFrom["ProxySettingMixin.Init"],
+            st.installedFrom["SettingsListMixin.OnLoad"], st.installedFrom["GameTooltip_OnLoad"],
+            st.installedFrom["GameTooltipUnitHealthBarMixin.OnLoad"])
+    end, FOREVER), "returned [fake_defaults.lua|fake_defaults.lua|fake_defaults.lua|fake_defaults.lua|fake_defaults.lua]")
 
-    local outEra = Runner.run({ toc = ERA, level = 9, steps = { { hook = "era" } } }, {
+    -- Era UnitName("player") returns nil realm; Era synthesized ItemMixin:GetItemLink uses |cffffffff format and calls onDefault
+    local outEra = Runner.run({ toc = ERA, level = 9, uncachedItems = { 987654 }, steps = { { hook = "era" } } }, {
         hooks = {
-            era = function()
+            era = function(ctx)
                 local uname, urealm = UnitName("player")
-                return tostring(uname) .. "|" .. tostring(urealm)
+                local item = Item:CreateFromItemID(987654)
+                local gotLink, gotIcon
+                item:ContinueOnItemLoad(function()
+                    gotLink = item:GetItemLink()
+                    gotIcon = item:GetItemIcon()
+                end)
+                ctx.advance(0)
+                return table.concat({
+                    tostring(uname),
+                    tostring(urealm),
+                    tostring(gotLink == "|cffffffff|Hitem:987654::::::::60::::::::::|h[Item 987654]|h|r"),
+                    tostring(gotIcon),
+                }, "|")
             end,
         },
     })
     T.eq(outEra.ok, true, outEra.steps[1] and outEra.steps[1].detail)
-    T.eq(outEra.steps[1].detail, "returned [Tester|nil]")
+    T.eq(outEra.steps[1].detail, "returned [Tester|nil|true|134400]")
+    -- Verify onDefault fires for synthesized ItemMixin:GetItemLink and ItemMixin:GetItemIcon
+    local defaulted = {}
+    local eraDefaults = withState(9, function(ctx, st)
+        local orig = st.onDefault
+        st.onDefault = function(name, ...) defaulted[name] = true; if orig then return orig(name, ...) end end
+        st.items.loaded[987654] = true
+        local item = Item:CreateFromItemID(987654)
+        local _ = item:GetItemLink(), item:GetItemIcon()
+        return J(defaulted["ItemMixin:GetItemLink"] == true, defaulted["ItemMixin:GetItemIcon"] == true)
+    end, ERA)
+    T.eq(eraDefaults, "returned [true|true]")
+end)
+
+test("review: Handle:CallMethod sends invalid method and non-string name to error handler and continues on invalid method", function()
+    local out = Runner.run({ toc = FOREVER, level = 9, steps = { { hook = "check" } } }, {
+        hooks = {
+            check = function()
+                local h = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate")
+                h:Execute([[
+                    self:CallMethod("NoSuchMethod")
+                    self:SetAttribute("continued", true)
+                ]])
+                h:Execute([[self:CallMethod(123)]])
+                return tostring(h:GetAttribute("continued"))
+            end,
+        },
+    })
+    T.eq(out.ok, true, out.steps[1] and out.steps[1].detail)
+    T.eq(out.steps[1].detail, "returned [true]", "snippet continues after invalid method (SoftError)")
+    local msgs = {}
+    for _, e in ipairs(out.handledErrors or {}) do msgs[#msgs + 1] = e.message end
+    local joined = table.concat(msgs, "\n")
+    T.ok(joined:find("Invalid method 'NoSuchMethod'", 1, true), joined)
+    T.ok(joined:find("Method name must be a string", 1, true), joined)
+end)
+
+test("review: handledErrors and failOnError are gated on level 9, and spec.failOnError validates boolean", function()
+    local hooks = { boom = function() pcall(geterrorhandler(), "l8 boom"); return true end }
+    local l8 = Runner.run({ toc = ERA, level = 8, steps = { { hook = "boom" } } }, { hooks = hooks, failOnError = true })
+    T.eq(l8.ok, true, "level 8 does not fail on handledErrors")
+    T.eq(#(l8.handledErrors or {}), 0, "level 8 collects no handledErrors")
+    T.raises(function()
+        Runner.run({ toc = ERA, level = 9, failOnError = "yes", steps = {} })
+    end, "spec.failOnError must be a boolean")
+end)
+
+test("review: SHARED_SURFACE_KEYS and SHARED_GAME_KEYS remain unchanged after a full level 9 run", function()
+    local cache = H.surfaceCache()
+    local s = assert(H.clientSurface("forever", "."))
+    local key = ".\0forever"
+    local cached = cache.entries[key]
+    T.ok(cached ~= nil, "surface is cached")
+    local function shallowCopy(t)
+        local c = {}
+        for k, v in next, t do c[k] = v end
+        return c
+    end
+    local function snapshot()
+        return {
+            frameFields9 = shallowCopy(cached.frameFields9),
+            parents9 = shallowCopy(cached.parents9),
+            templates8 = shallowCopy(cached.templates8),
+            widgetReturns = shallowCopy(cached.widgetReturns),
+            widgetState = shallowCopy(cached.widgetState),
+            cvars = shallowCopy(cached.cvars),
+            returns = shallowCopy(cached.returns),
+            fonts = shallowCopy(cached.fonts),
+            qualityColors = shallowCopy(cached.qualityColors),
+            values = shallowCopy(cached.game.values),
+            strings = shallowCopy(cached.game.strings),
+            enums = shallowCopy(cached.game.enums),
+            scripts = shallowCopy(cached.game.scripts),
+            templateNames = shallowCopy(cached.game.templateNames),
+        }
+    end
+    local before = snapshot()
+    local out = Runner.run({ toc = FOREVER, level = 9, steps = { { hook = "noop" } } }, { hooks = { noop = function() return true end } })
+    T.eq(out.ok, true)
+    local after = snapshot()
+    T.same(after, before, "shared surface tables stay immutable across runs")
 end)
 
 W.finish()

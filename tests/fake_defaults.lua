@@ -539,7 +539,8 @@ return function(env)
         categories[#categories + 1] = c
         return c, anyObject({ frame = frame })
     end
-    local function setting(variable, name, default, getter, setter, vtype)
+    local settingsByVar = {}
+    local function setting(variable, name, default, getter, setter, vtype, cat)
         local s = { variable = variable, name = name, default = default, callbacks = {}, vtype = vtype }
         function s:GetVariable() return self.variable end
         function s:GetName() return self.name end
@@ -552,6 +553,11 @@ return function(env)
         end
         function s:SetValueChangedCallback(fn, owner) table.insert(self.callbacks, { fn = function(_, st2, v) return fn(st2, v) end }) end
         function s:SetValueToDefault() self:SetValue(self.default) end
+        if variable ~= nil then settingsByVar[variable] = s end
+        if type(cat) == "table" then
+            cat.settings = cat.settings or {}
+            cat.settings[#cat.settings + 1] = s
+        end
         return s
     end
     d["Settings.RegisterVerticalLayoutCategory"] = function(name) return category(name) end
@@ -563,6 +569,7 @@ return function(env)
         for _, c in ipairs(categories) do if c.ID == id or c.name == id then return c end end
     end
     d["Settings.OpenToCategory"] = function() return true end
+    -- Level 9 settings/UI/restriction helpers (unmeasured, chosen, gap W21, gap M14; Blizzard_Settings_Shared, GameTooltip.lua, Lua 5.1 table.freeze).
     if env.level9 then
         d["CreateVerticalLayout"] = function()
             local inits = {}
@@ -584,11 +591,8 @@ return function(env)
             return init
         end
         d["Settings.GetValue"] = function(variable)
-            for _, c in ipairs(categories) do
-                for _, s in ipairs(c.settings or {}) do
-                    if s.variable == variable then return s:GetValue() end
-                end
-            end
+            local s = settingsByVar[variable]
+            if s then return s:GetValue() end
         end
         d["SettingsListMixin.OnLoad"] = function() end
         d["ProxySettingMixin.Init"] = function(self, name, variable, variableType, defaultValue, getValue, setValue)
@@ -610,15 +614,15 @@ return function(env)
     -- (category, name, variable, variableType, defaultValue) keeps the value in the setting.
     d["Settings.RegisterAddOnSetting"] = function(cat, variable, key, tbl, vtype, name, default)
         if type(tbl) == "table" then
-            return setting(variable, name, default, function() return tbl[key] end, function(v) tbl[key] = v end, vtype)
+            return setting(variable, name, default, function() return tbl[key] end, function(v) tbl[key] = v end, vtype, cat)
         end
         -- the older form: (category, name, variable, variableType, defaultValue) arrives as variable = name, key = variable,
         -- tbl = variableType, vtype = defaultValue
         local box = {}
-        return setting(key, variable, vtype, function() return box.v end, function(v) box.v = v end, tbl)
+        return setting(key, variable, vtype, function() return box.v end, function(v) box.v = v end, tbl, cat)
     end
     d["Settings.RegisterProxySetting"] = function(cat, variable, vtype, name, default, getter, setter)
-        return setting(variable, name, default, getter or function() end, setter or function() end, vtype)
+        return setting(variable, name, default, getter or function() end, setter or function() end, vtype, cat)
     end
     local function initializer(s) return anyObject({ setting = s, GetSetting = function(self) return self.setting end }) end
     d["Settings.CreateCheckbox"] = function(cat, s) return initializer(s) end

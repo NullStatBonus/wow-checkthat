@@ -45,11 +45,26 @@ local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == 
     function Handle:GetWidth() return frameOf[self]:GetWidth() end
     function Handle:GetHeight() return frameOf[self]:GetHeight() end
     function Handle:IsProtected() return frameOf[self]:IsProtected() end
-    -- RestrictedFrames.lua HANDLE:CallMethod(methodName, ...): calls the method on the underlying frame outside restricted execution.
+    -- RestrictedFrames.lua HANDLE:CallMethod(methodName, ...): validates handle and string name, scrubs non-primitive arguments
+    -- to nil (matching scrub(...)), calls frame[methodName] outside restricted execution (sending invalid-method or runtime
+    -- errors to SoftError so execution continues), and returns nothing.
     function Handle:CallMethod(methodName, ...)
         local f = frameOf[self]
-        local fn = f and type(methodName) == "string" and f[methodName]
-        if type(fn) == "function" then return fn(f, ...) end
+        if not f then error("Invalid control handle") end
+        if type(methodName) ~= "string" then error("Method name must be a string") end
+        local fn = f[methodName]
+        if type(fn) ~= "function" then
+            soft("Invalid method '" .. methodName .. "'")
+            return
+        end
+        local n = select("#", ...)
+        local args = { ... }
+        for i = 1, n do
+            local t = type(args[i])
+            if t ~= "number" and t ~= "string" and t ~= "boolean" then args[i] = nil end
+        end
+        local ok, err = pcall(fn, f, unpack(args, 1, n))
+        if not ok then soft(err) end
     end
     -- The binding methods of a handle (RestrictedFrames.lua) change override bindings, which the fake client does not keep.
     for _, m in ipairs({ "ClearBindings", "ClearBinding", "SetBinding", "SetBindingClick", "SetBindingSpell", "SetBindingMacro", "SetBindingItem" }) do

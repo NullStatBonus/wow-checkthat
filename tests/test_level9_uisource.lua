@@ -418,4 +418,21 @@ test("fake_uisource.sourceTemplates persists its cache across loadfile reloads a
     T.ok(third ~= first, "different wanted set gets its own cache entry")
 end)
 
+test("review: containsInert prevents Blizzard UI Lua from overwriting census tables like RAID_CLASS_COLORS with inert placeholders", function()
+    local dir = W.tmpTree({
+        ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "InertTest.lua\n",
+        ["Interface/AddOns/Blizzard_SharedXMLBase/InertTest.lua"] = table.concat({
+            -- Calling a census stub (Square) during UI source load returns the inert placeholder.
+            "RAID_CLASS_COLORS = {",
+            "    WARRIOR = { r = 0, g = 0, b = 0, colorStr = Square() },",
+            "    MAGE = Square(),",
+            "}",
+        }, "\n") .. "\n",
+    })
+    uisClient("era", dir)
+    T.ok(type(RAID_CLASS_COLORS.WARRIOR) == "table", "WARRIOR entry remains a table")
+    T.ok(RAID_CLASS_COLORS.WARRIOR.r > 0.5, "WARRIOR keeps its census r value instead of being overwritten by table containing inert")
+    T.ok(type(RAID_CLASS_COLORS.MAGE) == "table" and RAID_CLASS_COLORS.MAGE.b > 0.5, "MAGE keeps its census table instead of inert")
+end)
+
 W.finish()
