@@ -45,6 +45,12 @@ local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == 
     function Handle:GetWidth() return frameOf[self]:GetWidth() end
     function Handle:GetHeight() return frameOf[self]:GetHeight() end
     function Handle:IsProtected() return frameOf[self]:IsProtected() end
+    -- RestrictedFrames.lua HANDLE:CallMethod(methodName, ...): calls the method on the underlying frame outside restricted execution.
+    function Handle:CallMethod(methodName, ...)
+        local f = frameOf[self]
+        local fn = f and type(methodName) == "string" and f[methodName]
+        if type(fn) == "function" then return fn(f, ...) end
+    end
     -- The binding methods of a handle (RestrictedFrames.lua) change override bindings, which the fake client does not keep.
     for _, m in ipairs({ "ClearBindings", "ClearBinding", "SetBinding", "SetBindingClick", "SetBindingSpell", "SetBindingMacro", "SetBindingItem" }) do
         Handle[m] = function() end
@@ -52,7 +58,7 @@ local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == 
     -- Any other method a frame has runs on the frame (Enable, Disable, SetPoint, ...), with a handle argument as its frame.
     -- Only the methods RestrictedFrames.lua lists (forever and classic_era HANDLE:*): any other method of the frame is nil on a handle.
     local ALLOWED = {}
-    for name in ([[AddToAutoHide CallMethod ClearAllPoints Disable Enable EnableGamePadButton EnableGamePadStick EnableKeyboard EnableMouse
+    for name in ([[AddToAutoHide ClearAllPoints Disable Enable EnableGamePadButton EnableGamePadStick EnableKeyboard EnableMouse
         GetEffectiveAttribute GetEffectiveScale GetFrameLevel GetFrameStrata GetMousePosition GetNumPoints GetObjectType GetPoint GetRect
         GetScale IsGamePadButtonEnabled IsGamePadStickEnabled IsKeyboardEnabled IsMouseClickEnabled IsMouseEnabled IsMouseMotionEnabled
         IsObjectType IsUnderMouse Lower Raise RegisterAutoHide SetAllPoints SetAlpha SetFrameLevel SetFrameStrata SetHeight SetID SetParent

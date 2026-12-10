@@ -308,10 +308,15 @@ return function(env)
         end
     end)
     -- A unit that is not there has no name, class or race (wiki: API UnitName: nil when the unit does not exist).
+    -- Measured (gap U7): Forever returns a second string for the player; Era returns nil.
     def("UnitName", function(before, u)
         local r = unitRec(u)
         if not r then return nil end
-        return r.name, lower(u) ~= "player" and r.realm or nil
+        if lower(u) == "player" then
+            if client == "forever" then return r.name, r.realm or (_G.GetRealmName and _G.GetRealmName()) or "Realm" end
+            return r.name, nil
+        end
+        return r.name, r.realm
     end, true)
     def("GetUnitName", function(before, u, showServer)
         local r = unitRec(u)

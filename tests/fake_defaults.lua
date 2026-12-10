@@ -563,6 +563,49 @@ return function(env)
         for _, c in ipairs(categories) do if c.ID == id or c.name == id then return c end end
     end
     d["Settings.OpenToCategory"] = function() return true end
+    if env.level9 then
+        d["CreateVerticalLayout"] = function()
+            local inits = {}
+            return {
+                initializers = inits,
+                AddInitializer = function(_, init) inits[#inits + 1] = init; return init end,
+                GetInitializers = function() return inits end,
+                IsVerticalLayout = function() return true end,
+                AddMirroredInitializer = function(_, init) inits[#inits + 1] = init; return init end,
+            }
+        end
+        d["Settings.CreateCheckboxInitializer"] = function(settingObj, options, tooltip)
+            local init = { data = { setting = settingObj, options = options, tooltip = tooltip } }
+            function init:GetSetting() return self.data.setting end
+            function init:GetName() return settingObj and settingObj.GetName and settingObj:GetName() or "" end
+            function init:AddModifyPredicate() end
+            function init:AddShownPredicate() end
+            function init:SetParentInitializer() end
+            return init
+        end
+        d["Settings.GetValue"] = function(variable)
+            for _, c in ipairs(categories) do
+                for _, s in ipairs(c.settings or {}) do
+                    if s.variable == variable then return s:GetValue() end
+                end
+            end
+        end
+        d["SettingsListMixin.OnLoad"] = function() end
+        d["ProxySettingMixin.Init"] = function(self, name, variable, variableType, defaultValue, getValue, setValue)
+            if type(self) == "table" then
+                self.name, self.variable, self.variableType, self.defaultValue = name, variable, variableType, defaultValue
+                self.getValue, self.setValue = getValue, setValue
+            end
+        end
+        d["GameTooltip_OnLoad"] = function() end
+        d["GameTooltipUnitHealthBarMixin.OnLoad"] = function() end
+        d["table.freeze"] = function(t) return t end
+        d["C_RestrictedActions.GetAddOnRestrictionState"] = function()
+            local enum = rawget(_G, "Enum")
+            local states = type(enum) == "table" and enum.AddOnRestrictionState
+            return type(states) == "table" and states.Inactive or 0
+        end
+    end
     -- RegisterAddOnSetting(category, variable, variableKey, variableTbl, variableType, name, defaultValue); the older form
     -- (category, name, variable, variableType, defaultValue) keeps the value in the setting.
     d["Settings.RegisterAddOnSetting"] = function(cat, variable, key, tbl, vtype, name, default)
@@ -700,7 +743,7 @@ return function(env)
             "C_Item.GetItemIcon", "C_EncounterTimeline.GetViewType", "C_CooldownViewer.GetCooldownViewerCooldownInfo",
             "GetSpecializationSystem", "C_UIWidgetManager.GetScenarioHeaderDelvesWidgetVisualizationInfo",
             "C_UIWidgetManager.GetIconAndTextWidgetVisualizationInfo", "C_Spell.GetSpellLossOfControlCooldownDuration",
-            "C_Secrets.GetSpellCooldownSecrecy", "C_ScenarioInfo.GetScenarioInfo", "C_RestrictedActions.GetAddOnRestrictionState",
+            "C_Secrets.GetSpellCooldownSecrecy", "C_ScenarioInfo.GetScenarioInfo",
             "C_Item.GetItemGUID", "C_Housing.GetTrackedHouseGuid", "C_EncounterJournal.GetSectionIconFlags",
             "C_DeathInfo.GetCorpseMapPosition", "C_DamageMeter.GetCombatSessionFromType", "C_DamageMeter.GetCombatSessionFromID",
             "C_AssistedCombat.GetActionSpell", "C_AreaPoiInfo.GetAreaPOIInfo", "C_ActionBar.FindAssistedCombatActionButtons",

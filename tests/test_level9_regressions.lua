@@ -641,4 +641,67 @@ test("feat/phase1-offline-speed-strict: failOnError fails when an error reaches 
     T.eq(sawDetail, true, "failing step detail names the handled error")
 end)
 
+test("fix/offline-installed-addon-gaps: SetAtlas(nil), synthesized item link/icon, UnitName Forever, CallMethod, restrictions, and Settings layout", function()
+    local outFor = Runner.run({ toc = FOREVER, level = 9, uncachedItems = { 987654 }, steps = { { hook = "check" } } }, {
+        hooks = {
+            check = function(ctx)
+                -- Texture:SetAtlas(nil) clears atlas without calling C_Texture.GetAtlasInfo(nil)
+                local f = CreateFrame("Frame")
+                local tex = f:CreateTexture()
+                tex:SetAtlas(nil)
+                tex:SetAtlas("")
+                -- Synthesized item load gives name, link, and icon
+                local item = Item:CreateFromItemID(987654)
+                local gotName, gotLink, gotIcon
+                item:ContinueOnItemLoad(function()
+                    gotName = item:GetItemName()
+                    gotLink = item:GetItemLink()
+                    gotIcon = item:GetItemIcon()
+                end)
+                ctx.advance(0)
+                -- Forever UnitName("player") returns name and realm (gap U7)
+                local uname, urealm = UnitName("player")
+                -- C_RestrictedActions.GetAddOnRestrictionState returns Inactive (0)
+                local rstate = C_RestrictedActions.GetAddOnRestrictionState(0)
+                -- Handle:CallMethod invokes method on underlying frame
+                local calledWith
+                local h = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate")
+                function h:OnPing(v) calledWith = v end
+                h:Execute([[self:CallMethod("OnPing", 42)]])
+                -- Modeled helpers: CreateVerticalLayout, Settings, table.freeze, GameTooltip_OnLoad
+                local layout = CreateVerticalLayout()
+                local init = Settings.CreateCheckboxInitializer({ GetName = function() return "Opt" end })
+                layout:AddInitializer(init)
+                local t = { a = 1 }
+                local frozen = table.freeze(t)
+                GameTooltip_OnLoad(GameTooltip)
+                return table.concat({
+                    tostring(gotName),
+                    tostring(gotLink ~= nil and gotLink:find("|Hitem:987654:", 1, true) ~= nil),
+                    tostring(gotIcon),
+                    tostring(uname),
+                    tostring(urealm),
+                    tostring(rstate),
+                    tostring(calledWith),
+                    tostring(#layout:GetInitializers()),
+                    tostring(frozen == t),
+                }, "|")
+            end,
+        },
+    })
+    T.eq(outFor.ok, true, outFor.steps[1] and outFor.steps[1].detail)
+    T.eq(outFor.steps[1].detail, "returned [Item 987654|true|134400|Tester|Realm|0|42|1|true]")
+
+    local outEra = Runner.run({ toc = ERA, level = 9, steps = { { hook = "era" } } }, {
+        hooks = {
+            era = function()
+                local uname, urealm = UnitName("player")
+                return tostring(uname) .. "|" .. tostring(urealm)
+            end,
+        },
+    })
+    T.eq(outEra.ok, true, outEra.steps[1] and outEra.steps[1].detail)
+    T.eq(outEra.steps[1].detail, "returned [Tester|nil]")
+end)
+
 W.finish()
