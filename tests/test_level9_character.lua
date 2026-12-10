@@ -829,5 +829,44 @@ test("gameplay loops: BuyMerchantItem, UseContainerItem sell, PickupContainerIte
     end, ERA), "returned [Refreshing Spring Water|100|9|500|300|159|true|1|true|159|true|350|true|true|true|true|true]")
 end)
 
+test("Phase 1: delayedServer queues merchant/bag mutations until ctx.settle(), emits UI_ERROR_MESSAGE, persists across reload, and supports Forever C_MerchantFrame", function()
+    local r = Runner.run({
+        toc = ERA, level = 9, delayedServer = true,
+        steps = { { hook = "t" } },
+    }, { hooks = { t = function(ctx)
+        local errs = {}
+        local f = CreateFrame("Frame")
+        f:RegisterEvent("UI_ERROR_MESSAGE")
+        f:SetScript("OnEvent", function(_, _, _, msg) errs[#errs + 1] = msg end)
+        ctx.character({
+            money = 150,
+            merchant = { items = { { id = 159, name = "Water", price = 100, sellPrice = 25 } } },
+        })
+        BuyMerchantItem(1, 1)
+        -- Delayed server: money has NOT changed yet synchronously!
+        local syncMoney = GetMoney()
+        ctx.settle()
+        local settledMoney = GetMoney()
+        -- Insufficient money fires UI_ERROR_MESSAGE
+        BuyMerchantItem(1, 1)
+        ctx.settle()
+        local errMsg = errs[1]
+        -- Reload preserves mutated money and bags
+        ctx.reload()
+        local afterReloadMoney = GetMoney()
+        local afterReloadSlot = C_Container.GetContainerItemInfo(0, 1)
+        return J(syncMoney, settledMoney, errMsg, afterReloadMoney, afterReloadSlot and afterReloadSlot.itemID)
+    end } })
+    local s = r.steps[#r.steps]
+    T.ok(s.ok, tostring(s.detail))
+    T.eq(s.detail, "returned [150|50|You don't have enough money.|50|159]")
+    -- Forever C_MerchantFrame.GetItemInfo returns table shape
+    T.eq(ok(9, function(ctx)
+        ctx.character({ merchant = { items = { { id = 159, name = "Water", price = 100, quantity = 5 } } } })
+        local info = C_MerchantFrame.GetItemInfo(1)
+        return J(info and info.name, info and info.price, info and info.stackCount)
+    end, FOREVER), "returned [Water|100|5]")
+end)
+
 -- === end of feat/bar-capi (state) ===
 W.finish()

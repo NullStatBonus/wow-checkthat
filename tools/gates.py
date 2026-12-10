@@ -824,9 +824,9 @@ ASKS = {"add": {"--pathspec-from-file", "-p", "--patch", "-i", "--interactive", 
 GIT_BUILTINS = {
     "add", "am", "apply", "archive", "bisect", "blame", "branch", "bundle", "checkout", "cherry-pick", "clean",
     "clone", "commit", "config", "describe", "diff", "fetch", "format-patch", "gc", "grep", "init", "log",
-    "ls-files", "ls-remote", "ls-tree", "merge", "mv", "notes", "pull", "push", "rebase", "reflog", "remote",
+    "ls-files", "ls-remote", "ls-tree", "merge", "mv", "notes", "pull", "push", "read-tree", "rebase", "reflog", "remote",
     "repack", "reset", "restore", "rev-list", "rev-parse", "revert", "rm", "shortlog", "show", "sparse-checkout",
-    "stage", "stash", "status", "submodule", "switch", "tag", "worktree",
+    "stage", "stash", "status", "submodule", "switch", "tag", "update-index", "worktree",
 }
 
 
@@ -855,13 +855,14 @@ def _heredoc_substitutions(seg):
 
 
 def git_aliases(cwd):
-    """Read git alias.* definitions for cwd (cached per repo by caller); returns {alias_name: expansion}."""
+    """Read git alias.* definitions for cwd (cached per repo by caller); returns {alias_name: expansion}, or None on error (fail-closed)."""
     try:
         r = subprocess.run(["git", "config", "--get-regexp", r"^alias\."], cwd=cwd, capture_output=True, text=True, timeout=2)
     except (OSError, subprocess.SubprocessError):
-        return {}
-    if r.returncode != 0:
-        return {}
+        return None
+    # git config --get-regexp exits 1 when no aliases are configured (that is normal, empty dict).
+    if r.returncode not in (0, 1):
+        return None
     out = {}
     for line in r.stdout.splitlines():
         k, _, v = line.partition(" ")
@@ -951,21 +952,31 @@ def git_steps(command, cwd=None, isdir=os.path.isdir, aliases=None, _depth=0, _a
                 steps += [] if early else [("moves", what, cwd)]
             continue
         i = 1
+        inline_aliases = {}
         while i < len(words) and words[i].startswith("-"):
             if words[i] == "-C" and i + 1 < len(words):
                 here = move(here, base, [words[i + 1]])
+            elif words[i] == "-c" and i + 1 < len(words):
+                ak, _, av = words[i + 1].partition("=")
+                if ak.startswith("alias.") and av:
+                    inline_aliases[ak[6:]] = av.strip()
             i += 2 if words[i] in GIT_VALUE_OPTS else 1
         if i >= len(words):
             continue
         sub, rest = words[i], words[i + 1:]
         if _depth < 3 and sub not in GIT_BUILTINS:
-            if aliases is not None:
-                cur_aliases = aliases.get(here, aliases) if isinstance(aliases, dict) and here in aliases and isinstance(aliases[here], dict) else aliases
-            else:
-                if here not in _alias_cache:
-                    _alias_cache[here] = git_aliases(here)
-                cur_aliases = _alias_cache[here]
-            exp = cur_aliases.get(sub) if isinstance(cur_aliases, dict) else None
+            exp = inline_aliases.get(sub)
+            if exp is None:
+                if aliases is not None:
+                    cur_aliases = aliases.get(here, aliases) if isinstance(aliases, dict) and here in aliases and isinstance(aliases[here], dict) else aliases
+                else:
+                    if here not in _alias_cache:
+                        _alias_cache[here] = git_aliases(here)
+                    cur_aliases = _alias_cache[here]
+                if cur_aliases is None:
+                    steps.append(("guess", None, here))
+                    continue
+                exp = cur_aliases.get(sub) if isinstance(cur_aliases, dict) else None
             if exp:
                 import shlex
                 quoted_rest = " ".join(shlex.quote(a) for a in rest)

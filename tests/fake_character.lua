@@ -1273,6 +1273,23 @@ return function(env)
     -- Each function below answers from st.character (the areas casting, questgiver, craft, lootRolls, pvp, bindings, channels, bnet, mirror,
     -- macros and the player/stats/pet fields), from the census (class names, global strings) or from a rule Blizzard's source or the wiki gives.
     -- The signatures cite the wiki (API <name>). A value no state, census or rule gives stays nil: the test sets it with ctx.character.
+    st.serverQueue = st.serverQueue or {}
+    function st.settleServer()
+        local ran = 0
+        while #st.serverQueue > 0 do
+            local fn = table.remove(st.serverQueue, 1)
+            ran = ran + 1
+            fn()
+        end
+        return ran
+    end
+    local function runOrQueue(fn)
+        if st.delayedServer then
+            st.serverQueue[#st.serverQueue + 1] = fn
+        else
+            fn()
+        end
+    end
     local function fire(name, ...)
         if st.fireEvent then
             local ok, err = st.fireEvent(name, ...)
@@ -1444,13 +1461,15 @@ return function(env)
         if c and c.type == "item" then
             local srcBag = c.from and c.from.bag or c.bag
             local srcSlot = c.from and c.from.slot or c.slot
-            if srcBag ~= nil and srcSlot ~= nil then
-                local b = bagOf(srcBag)
-                if b and b.slots then b.slots[srcSlot] = nil end
-                fire("BAG_UPDATE", tonumber(srcBag))
-                fire("BAG_UPDATE_DELAYED")
-            end
-            setCursor(nil)
+            runOrQueue(function()
+                if srcBag ~= nil and srcSlot ~= nil then
+                    local b = bagOf(srcBag)
+                    if b and b.slots then b.slots[srcSlot] = nil end
+                    fire("BAG_UPDATE", tonumber(srcBag))
+                    fire("BAG_UPDATE_DELAYED")
+                end
+                setCursor(nil)
+            end)
         end
     end
     d.SetCursor = function(name) S.cursorShape = name end
@@ -1575,6 +1594,17 @@ return function(env)
         if not row then return nil end
         return row.name, row.texture or row.icon or 0, row.price or 0, row.quantity or 1, row.numAvailable or -1, row.isPurchasable ~= false, row.isUsable ~= false, row.extendedCost or false, row.currencyID
     end
+    d["C_MerchantFrame.GetItemInfo"] = function(index)
+        local m = S.merchant
+        local row = m and type(m.items) == "table" and m.items[tonumber(index) or 0]
+        if not row then return nil end
+        return {
+            name = row.name, texture = row.texture or row.icon or 0, price = row.price or 0,
+            stackCount = row.quantity or 1, numAvailable = row.numAvailable or -1,
+            isPurchasable = row.isPurchasable ~= false, isUsable = row.isUsable ~= false,
+            hasExtendedCost = row.extendedCost or false, currencyID = row.currencyID,
+        }
+    end
     d.BuyMerchantItem = function(index, quantity)
         local m = S.merchant
         local row = m and type(m.items) == "table" and m.items[tonumber(index) or 0]
@@ -1584,29 +1614,35 @@ return function(env)
         if type(row.numAvailable) == "number" and row.numAvailable > 0 and qty > row.numAvailable then return end
         local bundle = math.max(1, tonumber(row.quantity) or 1)
         local cost = (tonumber(row.price) or 0) * math.ceil(qty / bundle)
-        if (S.money or 0) < cost then return end
-        for bag = 0, 4 do
-            local b = bagOf(bag)
-            if b then
-                for slot = 1, b.size do
-                    if not b.slots[slot] then
-                        local it = itemOf(row.id or row.itemID or 0)
-                        it.name = row.name or it.name
-                        it.count = qty
-                        it.sellPrice = row.sellPrice ~= nil and row.sellPrice or math.floor((tonumber(row.price) or 0) / 4)
-                        b.slots[slot] = it
-                        S.money = (S.money or 0) - cost
-                        if type(row.numAvailable) == "number" and row.numAvailable > 0 then
-                            row.numAvailable = row.numAvailable - qty
+        runOrQueue(function()
+            if (S.money or 0) < cost then
+                fire("UI_ERROR_MESSAGE", 0, "You don't have enough money.")
+                return
+            end
+            for bag = 0, 4 do
+                local b = bagOf(bag)
+                if b then
+                    for slot = 1, b.size do
+                        if not b.slots[slot] then
+                            local it = itemOf(row.id or row.itemID or 0)
+                            it.name = row.name or it.name
+                            it.count = qty
+                            it.sellPrice = row.sellPrice ~= nil and row.sellPrice or math.floor((tonumber(row.price) or 0) / 4)
+                            b.slots[slot] = it
+                            S.money = (S.money or 0) - cost
+                            if type(row.numAvailable) == "number" and row.numAvailable > 0 then
+                                row.numAvailable = row.numAvailable - qty
+                            end
+                            fire("PLAYER_MONEY")
+                            fire("BAG_UPDATE", bag)
+                            fire("BAG_UPDATE_DELAYED")
+                            return
                         end
-                        fire("PLAYER_MONEY")
-                        fire("BAG_UPDATE", bag)
-                        fire("BAG_UPDATE_DELAYED")
-                        return
                     end
                 end
             end
-        end
+            fire("UI_ERROR_MESSAGE", 0, "Inventory is full.")
+        end)
     end
     d.CanMerchantRepair = function() return S.merchant ~= nil and S.merchant.canRepair and true or false end
     d.RepairAllItems = function()

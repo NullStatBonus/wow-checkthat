@@ -234,16 +234,27 @@ local function auditFile(path)
     os.exit(totalStale > 0 and 1 or 0)
 end
 
+local function gitDirty(dir)
+    local p = io.popen("git -C '" .. dir:gsub("'", "'\\''") .. "' status --porcelain 2>/dev/null")
+    if not p then return false end
+    local line = p:read("*l"); p:close()
+    return line ~= nil and line ~= ""
+end
+
 local out, path = { format = 1, clients = {}, commits = {} }, here .. "/tools/clients/frame-fields.json"
-local parentsOnly, doAudit = false, false
+local parentsOnly, doAudit, allowDirty = false, false, false
 local i = 1
 while arg[i] do
     if arg[i] == "-o" then path = arg[i + 1]; i = i + 2
     elseif arg[i] == "--parents" then parentsOnly = true; i = i + 1
     elseif arg[i] == "--audit" then doAudit = true; i = i + 1
+    elseif arg[i] == "--allow-dirty" then allowDirty = true; i = i + 1
     else
         local client, dir = arg[i]:match("^(%w+)=(.+)$")
-        assert(client, "usage: luajit tools/frame_fields_from_source.lua era=<checkout> forever=<checkout> [-o file] | --parents | --audit")
+        assert(client, "usage: luajit tools/frame_fields_from_source.lua era=<checkout> forever=<checkout> [-o file] [--allow-dirty] | --parents | --audit")
+        if not allowDirty and gitDirty(dir) then
+            error(("refusing to regenerate from dirty checkout %s (pass --allow-dirty to override)"):format(dir))
+        end
         out.clients[client] = read(dir, client)
         local sha = gitHead(dir)
         if sha then out.commits[client] = sha end

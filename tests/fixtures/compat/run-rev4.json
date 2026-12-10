@@ -1,0 +1,30 @@
+{
+  "ct": 1,
+  "kind": "results",
+  "formatRev": 4,
+  "runId": "compat-rev4-001",
+  "revision": 1,
+  "addon": "CompatAddon",
+  "plan": "Compat rev4 plan",
+  "targetVersion": "1.0.0",
+  "client": "classic-era",
+  "status": "ended",
+  "startedAt": 1700000000,
+  "endedAt": 1700000060,
+  "steps": {
+    "s1.1": {
+      "id": "s1.1",
+      "result": "pass",
+      "reason": "player pass",
+      "attempts": [
+        {
+          "formatRev": 4,
+          "result": "pass",
+          "startedAt": 1700000001,
+          "endedAt": 1700000010,
+          "assertions": []
+        }
+      ]
+    }
+  }
+}
