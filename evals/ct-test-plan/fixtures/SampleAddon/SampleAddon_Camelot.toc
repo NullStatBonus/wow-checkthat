@@ -1,0 +1,5 @@
+## Interface: 11200
+## Title: SampleAddon
+## Version: 1.2.0
+## SavedVariables: SampleAddonDB
+Core.lua

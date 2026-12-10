@@ -1,0 +1,83 @@
+ct: 1
+kind: plan
+purpose: feature
+addon: SampleAddon
+title: SampleAddon alert check
+preamble: Play any character out of combat in a city.
+commands:
+- /sample
+logs:
+  facts:
+    global: CheckThatDB
+    path: global.facts
+    format: strings
+    cap: 100
+  debug:
+    global: SampleAddonDB
+    path: log.entries
+    format: entries
+    cap: 200
+  errors:
+    global: CheckThatDB
+    path: global.errors
+    format: strings
+    quiet: true
+    cap: 100
+sections:
+- id: s1
+  title: Alert
+  steps:
+  - id: sa.version
+    title: Check the SampleAddon version
+    action:
+      kind: manual
+      text: Press Run to turn debug recording on.
+      commands:
+      - /sample debug on
+    expect: Chat confirms debug recording is on. The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: fact
+      source: facts
+      addon: SampleAddon
+      key: version
+      op: ge
+      value: 10200
+      label: SampleAddon is 1.2.0 or newer
+  - id: sa.alert
+    title: Trigger the alert
+    action:
+      kind: manual
+      text: Press Run to trigger the alert.
+      commands:
+      - /sample alert
+    expect: The alert banner appears near the top of the screen. The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: log
+      source: debug
+      contains: '[sample] alert displayed'
+      label: Alert line logged
+  - id: sa.errors
+    title: Confirm no Lua errors occurred
+    action:
+      kind: manual
+      text: Wait a few seconds for the final error check.
+    expect: No Lua error window appeared during this run. The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 15
+    assertions:
+    - kind: log
+      source: errors
+      contains: ''
+      absent: true
+      scope: run
+      label: No Lua errors recorded during the run

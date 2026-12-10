@@ -1,0 +1,39 @@
+# Offline blocks and recordings
+
+Read this file only when the scope has logic that can run in the fake client (`offline:` block) or needs recorded game calls (`CTProbe`). For full details see `$CT/docs/offline-and-recordings.md` and `$CT/docs/addon-tests.md`.
+
+## What the fake client can prove
+
+A plan's `offline:` block calls the addon's `CheckThat.Entry` functions in the fake client (`$PY $CT/tools/ct.py offline <plan> --addons <folder above the addon>`) and is cheaper than a player step. Draft offline steps first, then ask for player steps only for what a fake game cannot prove.
+
+- **Level 9 for new blocks.** Always set `level: 9` on a new `offline:` block, and mock only functions the TOC's client has.
+  - Level 9: documented game functions that nothing models return a typed default (marked `(typed default)` in the answered-nothing list; mock or record when a step depends on the answer).
+  - Level 8: TOC dependencies load first from sibling folders, XML frames are created, and the client supplies default answers (character, place, CVars, Settings, addon messages); mock only what a step checks.
+  - Level 7: frames answer as in game (`GetName`, `GetAttribute`, `IsEventRegistered`, `OnUpdate` on the clock), and `ctx.combat` fires `PLAYER_REGEN_DISABLED` and `PLAYER_REGEN_ENABLED`.
+  - Level 6+: replacing a game global or mocking a game function marks it insecure to `issecurevariable`, matching the real client.
+  - Level 5+: any client function can be mocked (except Lua built-ins and the fake client's taint, frame, combat, and timer functions).
+- **Both clients.** When the addon ships a TOC per client, add `tocs: { era: ..., forever: ... }` and run `$CT/tools/ct offline plans/<addon>.yaml --client both` so a client-missing API fails in that client's cases.
+- **Built-in step kinds:**
+  - `call` / `returns` — call a `CheckThat.Entry` function and check return values.
+  - `event` — fire a game event with every argument the event always carries.
+  - `tooltip` (level 5+) — check lines an addon added to `GameTooltip` (`lines` count, or `equals` / `contains` for any line or one `line`).
+  - `groups` — isolate cases that need opposite mocks or a clean start.
+  - `reload` — verify state survives `/reload`.
+  - `wait` — advance the fake clock for timers.
+
+## Lua hooks and `ct test`
+
+When data steps are not enough, add a `hook` step (level 5+) calling Lua in `offline.hooks` (a file in the addon's repository). Use it to set state, call non-entry code, or assert via `ctx.ns`, `ctx.fire`, `ctx.combat`, `ctx.advance`, `ctx.eq`, and `ctx.same`. Keep each hook function small.
+
+For standalone unit tests of the addon's Lua outside a plan, point the author to `$CT/tools/ct test` and `$CT/docs/addon-tests.md` (same `ctx` API).
+
+## Recording missing game calls with CTProbe
+
+Prefer a recorded answer to a guessed mock: `{ recording: "GetItemInfo(6948)" }` replays the real client return values (labels live in `$CT/tools/recordings/<client>.json`).
+
+When no recording exists for a call:
+1. Give the author the full path of `$CT/tools/ctprobe/CTProbe` to copy into `Interface/AddOns/`.
+2. In game: run `/ctp record <call>`, then `/reload` and log out.
+3. Merge into the addon's repo:
+   `$CT/tools/ct recordings --src <CTProbe.lua> -o <addon>/recordings --merge`
+4. Add `recordings: <addon>/recordings` to the plan's `offline:` block.

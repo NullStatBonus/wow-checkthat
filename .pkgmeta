@@ -25,6 +25,7 @@ ignore:
   - tests
   - tools
   - examples
+  - evals
   - plans
   - policy
   - schema
