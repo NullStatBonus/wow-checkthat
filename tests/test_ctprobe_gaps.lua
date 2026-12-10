@@ -583,6 +583,92 @@ test("v20: I10 starts a pick-up only on an item lock or a cursor that leaves the
     T.eq(#G.db().I10.v.pickup1, 2, "both events of the pick-up")
 end)
 
+test("v21: C1 saves every console command row packed as a string beyond the 60+5 sample", function()
+    local _, _, G = session("era")
+    local list = {}
+    for i = 1, 80 do list[i] = { command = "cmd" .. i, category = 1, commandType = i <= 70 and 1 or 0, help = "help " .. i } end
+    H.stub(_G, "ConsoleGetAllCommands", function() return list end)
+    local out = G.readers.C1.fn()
+    T.eq(out.n, 80)
+    T.eq(#out.others, 60, "legacy sample kept")
+    T.eq(#out.cvarSample, 5, "legacy cvar sample kept")
+    T.eq(#out.rows, 80, "every row is saved")
+    T.eq(type(out.rows[1]), "string", "rows are packed as strings")
+    T.ok(out.rows[80]:find('"command":"cmd80"', 1, true), "last row is present")
+end)
+
+test("v21: C2 saves full macro icon lists packed in chunks in picker order", function()
+    local _, _, G = session("era")
+    local oldChunk = G.C2_CHUNK
+    G.C2_CHUNK = 5
+    T.finally(function() G.C2_CHUNK = oldChunk end)
+    local icons = {}
+    for i = 1, 13 do icons[i] = 130000 + i end
+    H.stub(_G, "GetMacroIcons", function(t) for i, v in ipairs(icons) do t[i] = v end return t end)
+    local out = G.readers.C2.fn()
+    T.eq(out.GetMacroIcons.filled, 13)
+    T.eq(#out.GetMacroIcons.chunks, 3, "13 icons in chunks of 5 -> 3 chunks")
+    T.eq(out.GetMacroIcons.chunks[1], "[130001,130002,130003,130004,130005]")
+    T.eq(out.GetMacroIcons.chunks[3], "[130011,130012,130013]")
+end)
+
+test("v21: W13 reads every named frame in resumable parts over /reload", function()
+    local st, _, G = session("era")
+    local oldPart, oldFrame = G.W13_PART, G.W13_FRAME
+    G.W13_PART, G.W13_FRAME = 5, 2
+    T.finally(function() G.W13_PART, G.W13_FRAME = oldPart, oldFrame end)
+    SlashCmdList.CTPROBE("gaps read W13")
+    for _ = 1, 50 do st.advance(0.05) end
+    local rec = G.db().W13
+    T.ok(rec and rec.v, "first part saved")
+    T.eq(rec.v.complete, false, "not complete after first part")
+    T.eq(CTProbeDB.w13Pos, 6, "resume position saved")
+    T.eq(CTProbeDB.gapsStatus.W13_complete, nil)
+    local hasW13Read = false
+    for _, line in ipairs(CTProbeDB.log or {}) do if line:find("gaps: W13 read", 1, true) then hasW13Read = true end end
+    T.eq(hasW13Read, false, "a partial W13 part must not log 'gaps: W13 read'")
+    -- Resume until all frames are read (simulating reloads via repeated /ctp gaps read W13)
+    local guard = 0
+    while not (G.db().W13 and G.db().W13.v and G.db().W13.v.complete) do
+        guard = guard + 1
+        assert(guard < 500, "W13 should finish")
+        SlashCmdList.CTPROBE("gaps read W13")
+        for _ = 1, 50 do st.advance(0.05) end
+    end
+    local count = 0
+    for _, v in pairs(G.db().W13.v.frames) do count = count + 1; T.eq(type(v), "string") end
+    T.eq(count, G.db().W13.v.total, "every named frame was read")
+    T.eq(CTProbeDB.w13Pos, nil, "resume position cleared on completion")
+    T.eq(CTProbeDB.gapsStatus.W13_complete, true, "status flag set on completion")
+end)
+
+test("v21: I10 keeps a pick-up open while held and records putdownEmpty and putdownSame", function()
+    local st, fire, G = session("era")
+    SlashCmdList.CTPROBE("gaps on")
+    -- Pick up from (0, 7), wait 6 seconds (longer than idle window), drop into empty slot (0, 6)
+    H.stub(_G, "GetCursorInfo", function() return "item", 4865 end)
+    fire("CURSOR_CHANGED", false, 1, 0, 0)
+    fire("ITEM_LOCK_CHANGED", 0, 7)
+    fire("ITEM_LOCKED", 0, 7)
+    st.advance(6)
+    H.stub(_G, "GetCursorInfo", function() return nil end)
+    fire("CURSOR_CHANGED", true, 0, 1, 0)
+    fire("ITEM_LOCK_CHANGED", 0, 6)
+    fire("ITEM_UNLOCKED", 0, 6)
+    fire("ITEM_UNLOCKED", 0, 7) -- trailing unlock on source slot
+    T.ok(G.has("I10", "putdownEmpty"), "empty-slot put-down recorded")
+    T.eq(#G.db().I10.v.putdownEmpty, 7, "all 7 events including trailing source unlock kept in one burst")
+    -- Next burst after idle gap: pick up (0, 6) and put back in same slot (0, 6)
+    st.advance(6)
+    H.stub(_G, "GetCursorInfo", function() return "item", 4865 end)
+    fire("ITEM_LOCKED", 0, 6)
+    H.stub(_G, "GetCursorInfo", function() return nil end)
+    fire("ITEM_UNLOCKED", 0, 6)
+    fire("CURSOR_CHANGED", true, 0, 1, 0)
+    T.ok(G.has("I10", "putdownSame"), "same-slot put-down recorded")
+    T.eq(#G.db().I10.v.putdownSame, 3, "trailing CURSOR_CHANGED kept in putdownSame")
+end)
+
 test("the dry run's keys are written for tools/test_ctprobe_gaps.py", function()
     os.execute("mkdir -p build")
     local fh = assert(io.open("build/ctprobe-gaps-run.json", "w"))

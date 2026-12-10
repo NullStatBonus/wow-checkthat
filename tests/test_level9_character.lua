@@ -466,8 +466,8 @@ test("bar-capi state: picking up and using a bag item locks it, fills the cursor
     end), "returned [true|false|false|true|false|0#true|true|2589|0#CURSOR_CHANGED|false|1|0|0,ITEM_LOCK_CHANGED|0|1,ITEM_LOCKED|0|1|1|2589|20|23]")
 end)
 
--- gap I10, issue #462: the put-down order is measured per client (Era back into its own slot, Forever into another empty slot).
-test("bar-capi state: putting a bag item down moves it, clears the lock and the cursor, and fires the events in the order of the client", function()
+-- gap I10, issue #462: the put-down order follows target slot on both Era and Forever (empty slot: cursor first; same slot: cursor last).
+test("bar-capi state: putting a bag item down moves it, clears the lock and the cursor, and fires the measured target-slot order", function()
     local function run(client, target)
         return ok(9, function(ctx)
             local got = watch("ITEM_LOCK_CHANGED", "ITEM_LOCKED", "ITEM_UNLOCKED", "CURSOR_CHANGED")
@@ -483,7 +483,9 @@ test("bar-capi state: putting a bag item down moves it, clears the lock and the 
         end, client)
     end
     T.eq(run(FOREVER, 2), "returned [false|nil|true|false#CURSOR_CHANGED|true|0|1|0,ITEM_LOCK_CHANGED|0|2,ITEM_UNLOCKED|0|2]")
+    T.eq(run(ERA, 2), "returned [false|nil|true|false#CURSOR_CHANGED|true|0|1|0,ITEM_LOCK_CHANGED|0|2,ITEM_UNLOCKED|0|2]")
     T.eq(run(ERA, 1), "returned [false|nil|true|true#ITEM_LOCK_CHANGED|0|1,ITEM_UNLOCKED|0|1,CURSOR_CHANGED|true|0|1|0]")
+    T.eq(run(FOREVER, 1), "returned [false|nil|true|true#ITEM_LOCK_CHANGED|0|1,ITEM_UNLOCKED|0|1,CURSOR_CHANGED|true|0|1|0]")
 end)
 
 test("bar-capi state: a put-down keeps count and link of a cursor item from elsewhere, refuses a slot the bag lacks, and a full other slot keeps the old pick-up", function()
@@ -595,8 +597,14 @@ test("level 9: GetMaxNumQuestsCanAccept falls back to the census number when the
     T.eq(ok(9, f, FOREVER), "returned [40, 40]")
 end)
 
--- gap I2: the bank container (-1) holds NUM_BANKGENERIC_SLOTS (24 on Era in the census), not the 28 issue #412 guessed.
-test("level 9 character: the bank container has the census's 24 generic slots", function()
+-- gap I2/I7 (#412): the bank container (-1) holds 24 slots on Era and 32 on Forever for the idle character too.
+test("level 9 character: the bank container has the measured generic slots on Era (24) and Forever (32)", function()
+    T.eq(ok(9, function()
+        return J(BANK_CONTAINER, C_Container.GetContainerNumSlots(-1), C_Container.GetContainerNumFreeSlots(-1), C_Container.GetContainerNumSlots(0))
+    end, ERA), "returned [-1|24|24|20]")
+    T.eq(ok(9, function()
+        return J(BANK_CONTAINER, C_Container.GetContainerNumSlots(-1), C_Container.GetContainerNumFreeSlots(-1), C_Container.GetContainerNumSlots(0))
+    end, FOREVER), "returned [-1|32|32|20]")
     T.eq(ok(9, function(ctx)
         ctx.character({ bags = { [-1] = { slots = { [24] = 6948 } } } })
         return J(C_Container.GetContainerNumSlots(-1), NUM_BANKGENERIC_SLOTS, C_Container.GetContainerNumSlots(0))

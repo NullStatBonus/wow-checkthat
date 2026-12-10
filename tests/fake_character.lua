@@ -451,16 +451,25 @@ return function(env)
     end
 
     -- ===== bags, bank =====
+    -- Measured (CTProbe gap I7, Era 1.15.9.71313 and Forever 1.60.1.71309, #412): bank container (-1) holds 24 slots on Era and 32 on Forever.
+    local function bankSlots()
+        return client == "forever" and 32 or (rawget(_G, "NUM_BANKGENERIC_SLOTS") or 24)
+    end
+    if rawget(_G, "BANK_CONTAINER") == nil then _G.BANK_CONTAINER = -1 end
     local function bagOf(bag) return S.bags[tonumber(bag)] end
     local function slotItem(bag, slot) local b = bagOf(bag); return b and b.slots[tonumber(slot)] end
     local function bagSize(bag)
         local b = bagOf(bag)
         if b then return b.size end
+        if tonumber(bag) == -1 then return bankSlots() end
         return 0
     end
     local function free(bag)
         local b = bagOf(bag)
-        if not b then return 0, 0 end
+        if not b then
+            if tonumber(bag) == -1 then return bankSlots(), 0 end
+            return 0, 0
+        end
         local n = 0
         for i = 1, b.size do if not b.slots[i] then n = n + 1 end end
         return n, b.bagType or 0
@@ -2520,7 +2529,7 @@ return function(env)
         local out = { [0] = { size = 20, slots = {} } } -- the backpack is 20 slots (measured, CTProbe v3, Era 1.15.9 and Forever 1.60.1)
         for bag, spec in pairs(v) do
             need(type(bag) == "number" and type(spec) == "table", "bag " .. tostring(bag) .. " is { size = n, slots = { [slot] = item } }")
-            local b = { size = spec.size or (out[bag] and out[bag].size) or (bag == -1 and (rawget(_G, "NUM_BANKGENERIC_SLOTS") or 24) or 16), slots = {}, bagType = spec.bagType }
+            local b = { size = spec.size or (out[bag] and out[bag].size) or (bag == -1 and bankSlots() or 16), slots = {}, bagType = spec.bagType }
             for slot, it in pairs(spec.slots or {}) do
                 need(type(slot) == "number" and slot >= 1 and slot <= b.size, ("bag %d slot %s is outside its %d slots"):format(bag, tostring(slot), b.size))
                 b.slots[slot] = itemOf(it)

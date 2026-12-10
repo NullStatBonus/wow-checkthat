@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1
+
+- Fixed: **Automatic checks stopping on the card.** Before, a live-check error or timer refusal could stop automatic checks until reload. The card now keeps checking.
+
 ## 1.3.0
 
 - New: **Frame types in the census.** `/ct census` also records the type of a named frame when it differs from the type that the frame reports. No frame differs in the current game builds.

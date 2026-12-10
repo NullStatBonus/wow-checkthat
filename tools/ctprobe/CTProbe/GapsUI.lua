@@ -402,11 +402,12 @@ G.async("W12", function(finish)
     step()
 end)
 
--- Gap W13: parent name and own table keys one level down for the named frames of _G. Calls GetParent, GetName and GetObjectType
--- on at most 3000 frames, 150 a frame-slice; the keys are those that look like field names, the values reduced to a type (and the
--- object type of a frame or region). A frame whose name holds a name in use is skipped.
-G.W13_CAP = 3000
-G.async("W13", function(finish)
+-- Gap W13: parent name and own table keys one level down for every named frame of _G (v21, #399/#468). Calls GetParent, GetName
+-- and GetObjectType in parts of G.W13_PART frames (G.W13_FRAME per frame-slice), packing each frame entry as a string and resuming
+-- over /reload via CTProbeDB.w13Pos. A frame whose name holds a forbidden name is skipped.
+G.W13_PART = 3000
+G.W13_FRAME = 150
+local function w13Names()
     local names = {}
     pcall(function()
         for name, v in pairs(_G) do
@@ -416,35 +417,89 @@ G.async("W13", function(finish)
         end
     end)
     table.sort(names)
-    local out = { total = #names, frames = {} }
-    local i = 0
-    local function step()
-        for _ = 1, 150 do
-            i = i + 1
-            local name = names[i]
-            if not name or i > G.W13_CAP then finish(out); return end
-            local f = _G[name]
-            local e = { type = objType(f) }
-            local okp, parent = pcall(function() return f:GetParent() end)
-            if okp and parent then
-                local okn, pn = pcall(function() return parent:GetName() end)
-                if okn and type(pn) == "string" then e.parent = G.text(pn) else e.parentAnonymous = true end
-            elseif okp then e.root = true else e.parentErr = true end
-            e.keys = ownKeys(f, 30)
-            local nested = {}
-            for _, k in ipairs(sortedKeys(e.keys, nil)) do
-                if e.keys[k] == "table" then
-                    local okk, sub = pcall(function() return ownKeys(f[k], 12) end)
-                    if okk and next(sub) then nested[k] = sub end
-                end
-            end
-            if next(nested) then e.nested = nested end
-            out.frames[name] = e
+    return names
+end
+local function w13Read(name)
+    local f = _G[name]
+    local e = { type = objType(f) }
+    local okp, parent = pcall(function() return f:GetParent() end)
+    if okp and parent then
+        local okn, pn = pcall(function() return parent:GetName() end)
+        if okn and type(pn) == "string" then e.parent = G.text(pn) else e.parentAnonymous = true end
+    elseif okp then e.root = true else e.parentErr = true end
+    e.keys = ownKeys(f, 30)
+    local nested = {}
+    for _, k in ipairs(sortedKeys(e.keys, nil)) do
+        if e.keys[k] == "table" then
+            local okk, sub = pcall(function() return ownKeys(f[k], 12) end)
+            if okk and next(sub) then nested[k] = sub end
         end
-        C_Timer.After(0, step)
+    end
+    if next(nested) then e.nested = nested end
+    return ns.packRow and ns.packRow(e) or e
+end
+local function w13Complete()
+    local rec = G.db().W13
+    return type(rec) == "table" and type(rec.v) == "table" and rec.v.complete == true
+end
+local function w13RunPart(onDone, onMore)
+    G.refresh()
+    local names = w13Names()
+    local db = G.db()
+    local pos = CTProbeDB and CTProbeDB.w13Pos or 1
+    local rec = db.W13
+    if pos == 1 or type(rec) ~= "table" or type(rec.v) ~= "table" or type(rec.v.frames) ~= "table" then
+        rec = { v = { total = #names, frames = {}, complete = false } }
+        db.W13 = rec
+        pos = 1
+    end
+    local frames = rec.v.frames
+    rec.v.total = #names
+    local partSize = G.W13_PART or 3000
+    local sliceSize = G.W13_FRAME or 150
+    local stop = math.min(pos + partSize - 1, #names)
+    local function step()
+        for _ = 1, sliceSize do
+            if pos > stop then break end
+            local name = names[pos]
+            if name then frames[name] = w13Read(name) end
+            pos = pos + 1
+        end
+        if pos <= stop then
+            C_Timer.After(0, step)
+            return
+        end
+        if pos > #names then
+            rec.v.complete = true
+            if CTProbeDB then CTProbeDB.w13Pos = nil end
+            G.rebuildStatus()
+            if ns.say then ns.say(("gaps: W13 complete (%d of %d); /reload to save"):format(#names, #names)) end
+            onDone(rec.v)
+        else
+            if CTProbeDB then CTProbeDB.w13Pos = pos end
+            if ns.say then ns.say(("gaps: W13 part saved (%d of %d); /reload then /ctp gaps read W13"):format(pos - 1, #names)) end
+            if onMore then onMore() else onDone(G.WAIT) end
+        end
     end
     step()
-end)
+end
+G.async("W13", function(finish) w13RunPart(finish, nil) end)
+G.frameParentsStage = {
+    "frameparents",
+    function(_, done, again)
+        if w13Complete() then done(true); return end
+        w13RunPart(function() done() end, again)
+    end,
+    part = true,
+    parts = function()
+        if w13Complete() then return 0 end
+        local partSize = G.W13_PART or 3000
+        local pos = CTProbeDB and CTProbeDB.w13Pos
+        local left = pos and math.max(0, #w13Names() - pos + 1) or math.max(0, #w13Names() - partSize)
+        return math.ceil(left / partSize)
+    end,
+}
+if ns.addCollectStage then ns.addCollectStage(G.frameParentsStage) end
 
 -- Gap W15: dropdown, menu and slider. MenuUtil.CreateContextMenu on an own owner (the frames it made, the return), then
 -- UIDropDownMenu_Initialize + UIDropDownMenu_AddButton + ToggleDropDownMenu on an own frame (DropDownList1 and its first button), and the

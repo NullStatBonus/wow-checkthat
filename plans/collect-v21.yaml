@@ -1,0 +1,198 @@
+ct: 1
+kind: plan
+addon: CTProbe
+title: "CTProbe v21: full lists, all frame parents, put-down, S3 and U1"
+purpose: feature
+preamble: "Run this plan once on Classic Era and once on WoW Forever, out of combat, with at least one item and one empty slot in your backpack. Install CheckThat and CTProbe; no other addon is needed. On Classic Era, running on a class other than Warrior or Hunter also adds its talent tree names and base stats. The first step checks that this copy of CTProbe is version 21: stop if it fails, and deploy again. Total time: about 6 minutes per client. No step asks you to type a name or to read a log line."
+handoff: "Log out so the game saves the readings, then collect the saved variables of CTProbe for this client."
+commands:
+- /ctp
+logs:
+  probe:
+    global: CTProbeDB
+    path: log
+    format: strings
+    cap: 300
+sections:
+- id: v21
+  title: "Collect v21 readings"
+  steps:
+  - id: v.version
+    title: "CTProbe is version 21"
+    action:
+      kind: manual
+      text: "Wait a moment. Nothing to type."
+    expect: "The card records the result by itself. Stop here if the card does not pass: this copy of CTProbe is too old."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: version
+      op: ge
+      value: 21
+      label: "CTProbe is version 21 or later"
+  - id: v.scenes
+    title: "Turn the readings on (a few seconds)"
+    action:
+      kind: manual
+      text: "Press Run."
+      commands:
+      - /ctp gaps on
+    expect: "Chat says \"gaps: scenes on\". The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: log
+      source: probe
+      contains: "gaps: scenes on"
+      scope: attempt
+      label: "The scene readings are on"
+  - id: v.c1
+    title: "Read all console commands (a few seconds)"
+    action:
+      kind: manual
+      text: "Press Run."
+      commands:
+      - /ctp gaps read C1
+    expect: "Chat says \"gaps: C1 read\". The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: log
+      source: probe
+      contains: "gaps: C1 read"
+      scope: attempt
+      label: "Full console command list read"
+  - id: v.c2
+    title: "Read all macro icon lists (a few seconds)"
+    action:
+      kind: manual
+      text: "Press Run."
+      commands:
+      - /ctp gaps read C2
+    expect: "Chat says \"gaps: C2 read\". The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: log
+      source: probe
+      contains: "gaps: C2 read"
+      scope: attempt
+      label: "Full macro icon lists read"
+  - id: v.u1
+    title: "Read base stats (a few seconds)"
+    action:
+      kind: manual
+      text: "Press Run."
+      commands:
+      - /ctp gaps read U1
+    expect: "Chat says \"gaps: U1 read\". The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: log
+      source: probe
+      contains: "gaps: U1 read"
+      scope: attempt
+      label: "Base stats read"
+  - id: v.s3
+    title: "Read talent tab names (a few seconds)"
+    action:
+      kind: manual
+      text: "Press Run."
+      commands:
+      - /ctp gaps read S3
+    expect: "Chat says \"gaps: S3 read\". The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: log
+      source: probe
+      contains: "gaps: S3 read"
+      scope: attempt
+      label: "Talent tab names read"
+  - id: v.putdown_empty
+    title: "Move a bag item into an empty slot (about 1 minute)"
+    action:
+      kind: manual
+      text: "Open your backpack. Click one item to pick it up, then click an |cffffd100empty|r bag slot to put it down."
+    expect: "The item moves to the empty slot. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.I10_putdownEmpty
+      op: eq
+      value: true
+      label: "Empty-slot put-down read"
+  - id: v.putdown_same
+    title: "Pick up a bag item and put it back in the same slot (about 1 minute)"
+    action:
+      kind: manual
+      text: "Click one item in your backpack to pick it up, then click that |cffffd100exact same|r slot right away to put it back without moving it."
+    expect: "The item stays in its slot. The card records the result by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.I10_putdownSame
+      op: eq
+      value: true
+      label: "Same-slot put-down read"
+  - id: v.w13
+    title: "Read all named frame parents (about 3 minutes)"
+    action:
+      kind: manual
+      text: "Press Run to read one part of 3,000 frames. When chat asks for a reload, type /reload, wait for the game to load, and press Run again until all frames are read."
+      commands:
+      - /ctp gaps read W13
+    expect: "Each part saves and resumes after /reload. When all named frames are read, the card moves on by itself."
+    verify:
+    - assertions
+    auto: true
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.W13_complete
+      op: eq
+      value: true
+      label: "All named frame parents read"
+  - id: v.reload
+    title: "Reload so the game saves (about 1 minute)"
+    action:
+      kind: reload
+      text: "Press Run to reload the game."
+    expect: "After the reload the card moves on by itself."
+    verify:
+    - assertions
+    auto: true
+    reload: after_action
+    timeout: 120
+    assertions:
+    - kind: state
+      probe: global-value
+      name: CTProbeDB
+      path: gapsStatus.W13_complete
+      op: eq
+      value: true
+      label: "The readings are still there after the reload"

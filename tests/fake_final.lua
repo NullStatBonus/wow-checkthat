@@ -662,34 +662,38 @@ return function(env)
         return type(main) == "table" and main.artifactDisabled == true
     end)
     ---------------------------------------------------------------- macro icons, console commands, trait export, scrapping, bind rules, achievements (feat/bar-forever-last)
-    -- wiki: API GetMacroIcons(icons) / GetMacroItemIcons(icons): the game appends the icon file ids of the macro icon picker to the table and returns it
-    -- (Blizzard_MacroUI: GetMacroIcons( MacroPopupFrame.macroIcons )). The spell icons are the harvested spells'; the item icons the harvested items'.
-    -- Each id once, ascending, so the picker is the same on every run.
-    local function iconList(records)
-        local seen, ids = {}, {}
-        for _, r in pairs(records or {}) do
-            local icon = type(r) == "table" and tonumber(r.icon) or nil
-            if icon and not seen[icon] then seen[icon] = true; ids[#ids + 1] = icon end
-        end
-        table.sort(ids)
-        return ids
+    -- Measured (CTProbe v21, gap C2; tools/clients/macro-icons.json): GetMacroIcons and GetMacroItemIcons append the game's full picker icon list in
+    -- real picker order to the given table and return it (Era: 1,106 / 4,532; Forever: 2,688 / 25,038).
+    local measuredIcons
+    local function loadMacroIcons()
+        if measuredIcons then return measuredIcons end
+        local root, load, io_ = env.root or ".", env.loadfile or loadfile, env.io or io
+        local path = root .. "/tools/clients/macro-icons.json"
+        local f = io_ and io_.open(path, "r")
+        local chunk = load and load(root .. "/CheckThat/Model/Json.lua")
+        if not (f and chunk) then error("GetMacroIcons: cannot read " .. (f and "CheckThat/Model/Json.lua" or path), 0) end
+        local jns = {}
+        chunk("CheckThat", jns)
+        local ok, data = pcall(jns.Json.Decode, f:read("*a"))
+        f:close()
+        local entry = ok and type(data) == "table" and type(data.clients) == "table" and data.clients[client] or nil
+        if type(entry) ~= "table" then error("GetMacroIcons: " .. path .. " has no icons for " .. tostring(client), 0) end
+        measuredIcons = entry
+        return measuredIcons
     end
-    local function fillIcons(records)
+    local function fillMeasuredIcons(fnName)
         return function(t)
             if type(t) ~= "table" then return nil end
-            for _, id in ipairs(iconList(records)) do t[#t + 1] = id end
+            local list = loadMacroIcons()[fnName]
+            for i = 1, #(list or {}) do t[#t + 1] = list[i] end
             return t
         end
     end
-    local harvest = env.data or {}
-    def("GetMacroIcons", function(t) return fillIcons(harvest.spells)(t) end)
-    def("GetMacroItemIcons", function(t) return fillIcons(harvest.items)(t) end)
-    -- wiki: API ConsoleGetAllCommands(): a list of ConsoleCommandInfo { command, help, category, commandType }. The CVars are the census's
-    -- (the defaults of the client) and the ones a test or an addon set; each is a Cvar command (Enum.ConsoleCommandType.Cvar, 0) in the Default
-    -- category (Enum.ConsoleCategory.Default). The census holds the CVar names and defaults, no help text and no console commands (reloadui, ...): a
-    -- CVar outside the measured sample keeps the default category and an empty help. Sorted by name.
-    -- Measured (CTProbe v19, gap C1; tools/clients/console-commands.json): the sampled rows the game listed. The non-CVar commands (commandType 1)
-    -- join the list with their category and help; a CVar of the sample answers its measured category and help. The full list was not saved.
+    def("GetMacroIcons", fillMeasuredIcons("GetMacroIcons"))
+    def("GetMacroItemIcons", fillMeasuredIcons("GetMacroItemIcons"))
+    -- wiki: API ConsoleGetAllCommands(): a list of ConsoleCommandInfo { command, help, category, commandType }.
+    -- Measured (CTProbe v21, gap C1; tools/clients/console-commands.json): every command row the game listed (1,644 Era, 1,876 Forever) with its
+    -- measured category, commandType and help text. Any extra CVar a test or addon set joins with Default category and empty help. Sorted by name.
     -- The file is read once for each client. A harness without root, loadfile or io reads from the working directory with the host's own, as
     -- fake_encoding does; a file that cannot be read or decoded raises an error, as the rows would otherwise vanish without a trace.
     local measuredRows

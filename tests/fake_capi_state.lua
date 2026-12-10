@@ -149,14 +149,15 @@ return function(env)
         local info = capi.item(gem)
         return info and info[1] or nil, ("item:%d"):format(gem)
     end)
-    -- Measured (CTProbe v20, gap I10, issue #462): a put-down of the item on the cursor fires CURSOR_CHANGED(true, 0, 1, 0), ITEM_LOCK_CHANGED and ITEM_UNLOCKED of the
-    -- target slot. Forever 1.60.1 (an empty other slot) fired the cursor event first; Era 1.15.9 (back into the same slot) fired it last. Whether the order follows
-    -- the client or the target slot is unmeasured (gap I10): the fake follows the client. No unlock event of the source slot was seen. A put-down on a full other slot (a swap) is unmeasured (gap I10): the fake keeps the old behaviour, the pick-up replaces the cursor.
+    -- Measured (CTProbe v20/v21, gap I10, issue #462): a put-down of the item on the cursor fires CURSOR_CHANGED(true, 0, 1, 0), ITEM_LOCK_CHANGED and ITEM_UNLOCKED of the
+    -- target slot, with no unlock event for the source slot. On both Era 1.15.9 and Forever 1.60.1, dropping into an empty other slot fires CURSOR_CHANGED first,
+    -- while putting back into the same slot fires CURSOR_CHANGED last. A put-down on a full other slot (a swap) is unmeasured (gap I10): the fake keeps the old behaviour, the pick-up replaces the cursor.
     local function putDown(c, bag, slot)
         local cur = c.cursor
         local from = cur.from
         local bg = c.bags[bag]
-        if from and not (from.bag == bag and from.slot == slot) then
+        local sameSlot = from and from.bag == bag and from.slot == slot
+        if from and not sameSlot then
             bg.slots[slot] = c.bags[from.bag].slots[from.slot]
             c.bags[from.bag].slots[from.slot] = nil
         elseif not from then
@@ -165,10 +166,10 @@ return function(env)
         if from then S.locked[key("bag", from.bag, from.slot)] = nil end
         S.locked[key("bag", bag, slot)] = nil
         c.cursor = nil
-        if client ~= "era" then fire("CURSOR_CHANGED", true, 0, 1, 0) end
+        if not sameSlot then fire("CURSOR_CHANGED", true, 0, 1, 0) end
         fire("ITEM_LOCK_CHANGED", bag, slot)
         fire("ITEM_UNLOCKED", bag, slot)
-        if client == "era" then fire("CURSOR_CHANGED", true, 0, 1, 0) end
+        if sameSlot then fire("CURSOR_CHANGED", true, 0, 1, 0) end
     end
     def("C_Container.PickupContainerItem", function(bag, slot)
         local c = C()

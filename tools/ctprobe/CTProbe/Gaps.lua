@@ -139,12 +139,19 @@ function G.rebuildStatus()
         if type(rec) == "table" and type(rec.v) == "table" and readers[id] and readers[id].kind == "scene" then
             for variant in pairs(rec.v) do if type(variant) == "string" then mark(id, variant) end end
         end
+        if id == "W13" and type(rec) == "table" and type(rec.v) == "table" and rec.v.complete == true then
+            mark("W13", "complete")
+        end
     end
 end
 function G.put(id, value, variant)
     local db = G.db()
     mark(id, variant)
-    if variant == nil then db[id] = { v = value }; return end
+    if variant == nil then
+        db[id] = { v = value }
+        if id == "W13" and type(value) == "table" and value.complete == true then mark("W13", "complete") end
+        return
+    end
     local rec = db[id]
     if type(rec) ~= "table" or type(rec.v) ~= "table" or rec.err then rec = { v = {} }; db[id] = rec end
     rec.v[variant] = value
@@ -246,8 +253,11 @@ end
 -- A scene a reader drives itself (a hover check, a hooked function): it calls G.sceneRead(id, variant, value).
 function G.sceneRead(id, variant, v) if CTProbeDB and CTProbeDB.gapsScenes then G.put(id, v, variant) end end
 
--- A gap whose reading counts as collected only when it holds a case (v20: I17 needs the Edit Mode reading, not only the closed one).
-G.DONE = { I17 = function(rec) return type(rec.v) == "table" and rec.v.open ~= nil end }
+-- A gap whose reading counts as collected only when it holds a case (v20: I17 needs the Edit Mode reading; v21: W13 needs complete = true).
+G.DONE = {
+    I17 = function(rec) return type(rec.v) == "table" and rec.v.open ~= nil end,
+    W13 = function(rec) return type(rec.v) == "table" and rec.v.complete == true end,
+}
 -- The readiness report: what this client still needs, by session step.
 local function collected(g)
     local b = CTProbeDB and CTProbeDB.gaps and CTProbeDB.gaps[G.build()]
@@ -383,7 +393,10 @@ function G.command(arg)
     elseif arg:match("^read %S+$") then -- one reader, by its gap id
         local id = arg:match("^read (%S+)$"):upper()
         if not readers[id] or readers[id].kind == "scene" then say(("gaps: %s is not a reader of this client"):format(id)) return end
-        G.idleStage(function() say(("gaps: %s read; /reload to save"):format(id)) end, { id })
+        G.idleStage(function()
+            if id == "W13" and CTProbeDB and CTProbeDB.w13Pos ~= nil then return end
+            say(("gaps: %s read; /reload to save"):format(id))
+        end, { id })
     else say("gaps: /ctp gaps (status), on, off, idle, fresh, read <id>") end
 end
 -- At login: the scenes come back on when a v19 collect turned them on.

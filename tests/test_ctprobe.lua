@@ -759,7 +759,7 @@ end)
 
 test("v10: the automatic readings fill CTProbeDB.measure at load and login with plain data", function()
     local _, _, m = probe7()
-    T.eq(m.version, 20)
+    T.eq(m.version, 21)
     T.eq(m.color.GenerateHexColor[1].value, "ffff00cc", "r=1 g=0 b=0.8 a=0.2: alpha is ignored (measured, v11)")
     T.eq(m.button.hidden.ran, true, "Click runs OnClick on a hidden button (measured, v11)")
     T.eq(m.button.visible.ran, true); T.eq(m.button.visible.button, "LeftButton")
@@ -1576,7 +1576,7 @@ test("v19: /ctp collect runs the readings in order, in parts that each stop for 
     SlashCmdList.CTPROBE("collect")
     local total = 6 + gapParts()
     T.ok(gapParts() >= 2, "the gap readers take more than one part")
-    T.ok(has(("collect: v20 starts at stage 1 of 14, part 1 of %d"):format(total)))
+    T.ok(has(("collect: v21 starts at stage 1 of 15, part 1 of %d"):format(total)))
     for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
     T.ok(has(("collect: part 1 of %d saved in memory; type /reload, then /ctp collect (%d parts left)"):format(total, total - 1)), "the first part stops and says what to do")
     T.eq(has("collect: done; /reload to save"), nil, "it does not run on")
@@ -1588,8 +1588,8 @@ test("v19: /ctp collect runs the readings in order, in parts that each stop for 
     T.ok(has("collect: gaps part reads "), "each gap part names its readers")
     T.ok(has("gaps: ") and has(" collected on this client"), "the done line is followed by the readiness report")
     local order = {}
-    for _, l in ipairs(CTProbeDB.log) do local n, name = l:match("collect: stage (%d+) of 14: (%a+)"); if n then order[#order + 1] = name end end
-    T.same(order, { "measure", "maps", "widgets", "atlases", "items", "spells", "spellflags", "itemclasses", "traits", "gaps", "itemfields", "shapes", "values", "late" })
+    for _, l in ipairs(CTProbeDB.log) do local n, name = l:match("collect: stage (%d+) of 15: (%a+)"); if n then order[#order + 1] = name end end
+    T.same(order, { "measure", "maps", "widgets", "atlases", "items", "spells", "spellflags", "itemclasses", "traits", "gaps", "itemfields", "frameparents", "shapes", "values", "late" })
     T.eq(CTProbeDB.collect.running, false)
     T.ok(CTProbeDB.measure.widgets, "the widgets stage ran")
     T.ok(CTProbeDB.shapes and CTProbeDB.values, "shapes and values ran")
@@ -1631,14 +1631,14 @@ end)
 
 test("v19: on Forever collect status names the functions of the next list part", function()
     local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
-    CTProbeDB.collect = { v = 19, stage = 13, part = 5, running = false, skip = {}, lists = { values = { queue = { { "UnitLevel", "UnitArmor" }, { "GetMoneyNot" } } } } }
+    CTProbeDB.collect = { v = 19, stage = 14, part = 5, running = false, skip = {}, lists = { values = { queue = { { "UnitLevel", "UnitArmor" }, { "GetMoneyNot" } } } } }
     SlashCmdList.CTPROBE("collect status")
     T.ok(has("collect: the next values part reads UnitLevel UnitArmor"), "status names the functions of the next part")
 end)
 
 test("v19: /ctp collect crashed splits the part that ran in two, and skips a part of one name and reports it", function()
     local st = probe({ client = "forever", widgets = true, clock = { frameStep = 1 / 32 } })
-    CTProbeDB.collect = { v = 19, stage = 13, part = 5, running = false, skip = {}, lists = { values = { queue = { { "UnitLevel", "UnitArmor", "UnitRace" }, { "UnitClass" } } } } }
+    CTProbeDB.collect = { v = 19, stage = 14, part = 5, running = false, skip = {}, lists = { values = { queue = { { "UnitLevel", "UnitArmor", "UnitRace" }, { "UnitClass" } } } } }
     SlashCmdList.CTPROBE("collect crashed")
     T.ok(has("collect: the values part that crashed runs again in two halves of 2 and 1"))
     T.same(CTProbeDB.collect.lists.values.queue[1], { "UnitLevel", "UnitArmor" })
@@ -1667,7 +1667,7 @@ test("v19: a crash in the first part of a list stage, before any list was saved,
     for i = 1, 20 do if not gapStage then
         CTProbeDB.collect = { v = 19, stage = i, part = 3, running = false, skip = {} }
         SlashCmdList.CTPROBE("collect status")
-        if has(("stage %d of 14 (gaps)"):format(i)) then gapStage = i end
+        if has(("stage %d of 15 (gaps)"):format(i)) then gapStage = i end
     end end
     T.ok(gapStage, "the gaps stage is found")
     CTProbeDB.collect = { v = 19, stage = gapStage, part = 3, running = false, skip = {} }
@@ -1676,7 +1676,7 @@ test("v19: a crash in the first part of a list stage, before any list was saved,
     T.ok(L, "the list is built")
     T.ok(has("collect: the gaps part that crashed runs again in two halves of 13 and 12"))
     T.eq(#L.queue[1], 13)
-    CTProbeDB.collect = { v = 19, stage = gapStage + 2, part = 3, running = false, skip = {} } -- shapes on Forever
+    CTProbeDB.collect = { v = 19, stage = gapStage + 3, part = 3, running = false, skip = {} } -- shapes on Forever
     SlashCmdList.CTPROBE("collect crashed")
     T.ok(CTProbeDB.collect.lists.shapes, "a crash in the first shapes part builds the shapes list")
     local L2 = CTProbeDB.collect.lists.shapes
@@ -1739,13 +1739,13 @@ end)
 
 test("v19: /ctp collect after a finished run says so and starts nothing; reset starts a new run", function()
     local st = collectClientRun()
-    CTProbeDB.collect = { v = 19, stage = 15, part = 12, running = false, skip = {} }
+    CTProbeDB.collect = { v = 19, stage = 16, part = 12, running = false, skip = {} }
     SlashCmdList.CTPROBE("collect")
     T.ok(has("collect: done already"), "the player is told the run is done")
-    T.eq(CTProbeDB.collect.stage, 15, "the finished run stays finished")
+    T.eq(CTProbeDB.collect.stage, 16, "the finished run stays finished")
     T.eq(CTProbeDB.collect.running, false)
     SlashCmdList.CTPROBE("collect reset")
-    T.ok(CTProbeDB.collect.stage < 15, "reset starts a new run")
+    T.ok(CTProbeDB.collect.stage < 16, "reset starts a new run")
     SlashCmdList.CTPROBE("collect stop")
     run(st, 10)
 end)
@@ -1772,20 +1772,20 @@ test("v19: /ctp collect skips the harvests already saved, and collect full runs 
     CTProbeDB.measure.widgets = { sections = {} }
     SlashCmdList.CTPROBE("collect")
     for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
-    T.eq(has("stage 2 of 14: maps"), nil, "a saved harvest is not read again")
-    T.eq(has("stage 5 of 14: items"), nil)
-    T.ok(has("stage 10 of 14: gaps"), "the first part is the gap readers")
-    T.ok(has(("collect: v20 starts at stage 1 of 14, part 1 of %d"):format(3 + gapParts())), "the gap parts, item fields, shapes and values")
+    T.eq(has("stage 2 of 15: maps"), nil, "a saved harvest is not read again")
+    T.eq(has("stage 5 of 15: items"), nil)
+    T.ok(has("stage 10 of 15: gaps"), "the first part is the gap readers")
+    T.ok(has(("collect: v21 starts at stage 1 of 15, part 1 of %d"):format(3 + gapParts())), "the gap parts, item fields, shapes and values")
     SlashCmdList.CTPROBE("collect full")
     for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
-    T.ok(has("stage 2 of 14: maps"), "collect full runs the harvests again")
+    T.ok(has("stage 2 of 15: maps"), "collect full runs the harvests again")
 end)
 
 test("v19: a v18 collect state starts a v19 run from the first stage", function()
     local st = collectClientRun()
     CTProbeDB.collect = { stage = 6, part = 3, running = false }
     SlashCmdList.CTPROBE("collect")
-    T.ok(has("collect: v20 starts at stage 1 of 14"))
+    T.ok(has("collect: v21 starts at stage 1 of 15"))
     SlashCmdList.CTPROBE("collect stop")
 end)
 
@@ -1816,7 +1816,7 @@ test("v18: after a reload /ctp collect goes on at the next part, never on its ow
     SlashCmdList.CTPROBE("collect")
     for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
     SlashCmdList.CTPROBE("collect status")
-    T.ok(has(("collect: stopped; 1 of %d parts saved; next is part 2, stage 6 of 14 (spells)"):format(6 + gapParts())), "status names the part")
+    T.ok(has(("collect: stopped; 1 of %d parts saved; next is part 2, stage 6 of 15 (spells)"):format(6 + gapParts())), "status names the part")
     T.ok(has("collect: saved: "), "status names what is saved")
     local db = CTProbeDB
     local st2, fire2 = probe({ client = "era", widgets = true, db = db, clock = { frameStep = 1 / 32 } })
@@ -1826,11 +1826,11 @@ test("v18: after a reload /ctp collect goes on at the next part, never on its ow
     T.eq(CTProbeDB.collect.running, false, "the reload does not start a part")
     T.eq(CTProbeDB.collect.stage, 6)
     SlashCmdList.CTPROBE("collect")
-    T.ok(has(("collect: v20 starts at stage 6 of 14, part 2 of %d"):format(6 + gapParts())), "it goes on with part 2")
+    T.ok(has(("collect: v21 starts at stage 6 of 15, part 2 of %d"):format(6 + gapParts())), "it goes on with part 2")
     for _ = 1, 40000 do if CTProbeDB.collect.running == false then break end st2.advance(1 / 32) end
     T.eq(CTProbeDB.collect.part, 2)
     local starts = 0
-    for _, l in ipairs(CTProbeDB.log) do if l:find("stage 2 of 14: maps", 1, true) then starts = starts + 1 end end
+    for _, l in ipairs(CTProbeDB.log) do if l:find("stage 2 of 15: maps", 1, true) then starts = starts + 1 end end
     T.eq(starts, 1, "a finished stage does not run again")
     T.ok(collectAll(st2), "the run ends")
     SlashCmdList.CTPROBE("collect status")
@@ -1864,7 +1864,7 @@ test("v17: /ctp collect stop ends a run, and collect reset starts over", functio
     T.eq(CTProbeDB.collect.running, false)
     local at = CTProbeDB.collect.stage
     SlashCmdList.CTPROBE("collect reset")
-    T.ok(has("starts at stage 1 of 14, part 1 of"), "reset starts at the first stage")
+    T.ok(has("starts at stage 1 of 15, part 1 of"), "reset starts at the first stage")
     SlashCmdList.CTPROBE("collect stop")
     T.ok(at >= 1)
 end)
@@ -2124,20 +2124,20 @@ end)
 
 test("v19: /ctp collect stop ignores the scan it left running, so no stage is skipped", function()
     local st = collectClientRun()
-    CTProbeDB.collect = { v = 19, stage = 12, part = 4, running = false, skip = {} } -- shapes
+    CTProbeDB.collect = { v = 19, stage = 13, part = 4, running = false, skip = {} } -- shapes
     SlashCmdList.CTPROBE("collect")
     st.advance(1 / 32)
     SlashCmdList.CTPROBE("collect stop")
     run(st, 4000)
-    T.eq(CTProbeDB.collect.stage, 12, "the stopped scan's end does not move the stage on")
+    T.eq(CTProbeDB.collect.stage, 13, "the stopped scan's end does not move the stage on")
     SlashCmdList.CTPROBE("collect")
     for _ = 1, 4000 do if CTProbeDB.collect.running == false then break end st.advance(1 / 32) end
-    T.eq(CTProbeDB.collect.stage, 13, "the restarted run does the shapes once and stops for a reload")
+    T.eq(CTProbeDB.collect.stage, 14, "the restarted run does the shapes once and stops for a reload")
 end)
 
 test("v17: the probe's TOC files and notes name the new file", function()
     local f = assert(io.open("tools/ctprobe/CTProbe/CTProbe.lua")); local text = f:read("*a"); f:close()
-    T.ok(text:find("local VERSION = 20", 1, true))
+    T.ok(text:find("local VERSION = 21", 1, true))
 end)
 
 

@@ -838,7 +838,7 @@ class HookStaging(HookBase, unittest.TestCase):
         commands = ["timeout 60 git push", 'eval "git push"', 'echo "$(git push)"', "/opt/homebrew/bin/gh release create v1",
                     "(cd %s && ls); git commit -m x; git push" % shlex.quote(plain), "cd %s; git push" % shlex.quote(gone),
                     "bash <<'EOF'\ngit push\nEOF", "cat <<END-1 | sh\ngit push\nEND-1", "git status; timeout 9 git push", 'sh -c "cd /; $CMD"; eval "git tag v1"',
-                    "git tag -l && eval 'git push'", "echo \\\ngit push", "git commit -m x \\\n  && timeout 9 git push"]
+                    "git tag -l && eval 'git push'", "timeout 9 \\\ngit push", "git commit -m x \\\n  && timeout 9 git push"]
         for command in commands:
             rc, _, err = self.run_hook(command, r.dir)  # no stamp
             self.assertEqual(rc, 2, command)
@@ -1568,6 +1568,22 @@ class HookPolicy(HookBase, unittest.TestCase):
         rc, out, _ = self.run_hook("git commit -m x", r.dir)
         self.assertEqual(rc, 0)
         self.assertIn("G8:", json.loads(out)["systemMessage"])
+
+    def test_v458_dry_run_help_echo_grep_c_and_subshell_pushd(self):
+        # dry-run and help do not trigger gated steps
+        self.assertEqual(gates.git_steps("git push --dry-run"), [])
+        self.assertEqual(gates.git_steps("git push -n"), [])
+        self.assertEqual(gates.git_steps("git push --help"), [])
+        self.assertEqual(gates.git_steps("git commit --dry-run -m x"), [])
+        self.assertEqual(gates.git_steps("git commit -h"), [])
+        # echo/printf and grep -c / wc -c do not run git
+        self.assertEqual(gates.git_steps("echo git push"), [])
+        self.assertEqual(gates.git_steps('printf "%s\\n" git commit'), [])
+        self.assertEqual(gates.git_steps('grep -c "git push" notes.txt'), [])
+        self.assertEqual(gates.git_steps('wc -c "git push"'), [])
+        # pushd inside a subshell does not leak to popd outside it
+        steps = gates.git_steps("(pushd /tmp/a && true); popd; git push", cwd="/tmp/root", isdir=lambda _: True)
+        self.assertEqual(steps, [("push", None, os.path.abspath("/tmp/root"))])
 
 
 class MakeVerify(unittest.TestCase):

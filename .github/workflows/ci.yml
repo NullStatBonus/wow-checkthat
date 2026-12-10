@@ -51,3 +51,20 @@ jobs:
       # The checkout is the merge commit, so its first parent is the base the pull request merges into.
       - name: Change gates
         run: GATE_BASE=$(git rev-parse HEAD^1) make gates
+
+  # Mutation check on changed CheckThat/*.lua files (#439): fails when surviving mutants rise against base.
+  mutate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Install LuaJIT and Python
+        run: sudo apt-get update && sudo apt-get install -y luajit python3 python3-venv
+      - name: Python tools
+        run: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+      - name: Build plans
+        run: make build
+      - name: Mutation check on changed files
+        run: python3 tools/mutate.py --compare-base $(git rev-parse HEAD^1) --jobs 2 --runner "luajit tests/run.lua --addon" --limit 20 --seed 1 --timeout 60

@@ -8,7 +8,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 
 ```ct-integration
 doc: 7
-checkthat: 1.3.0
+checkthat: 1.3.1
 api: 4
 plan_revision: 4
 offline_level: 9

@@ -50,7 +50,7 @@ end)
 
 -- The CTProbe v19 collection plans (#424): every step settles once the readers' flags are set, on each client.
 for _, c in ipairs({
-    { "collect-session", 21, 21 }, { "collect-fresh", 4, 5 }, { "collect-checks", 6, 5 }, { "collect-retry", 4, 4 }, { "collect-v20", 7, 6 },
+    { "collect-session", 21, 21 }, { "collect-fresh", 4, 5 }, { "collect-checks", 6, 5 }, { "collect-retry", 4, 4 }, { "collect-v20", 7, 6 }, { "collect-v21", 10, 10 },
 }) do
     test("the " .. c[1] .. " plan replays on both clients with no problem (#424)", function()
         local f = io.open("build/" .. c[1] .. ".ct", "rb"); local s = f:read("*a"); f:close()

@@ -699,7 +699,8 @@
    "notes": [
     "Where: contracts:384, 408 (\"others follow the same rule, unmeasured\").",
     "How: the player picks up and drops one bag item. Log events and order.",
-    "v19 recorded only `CURSOR_CHANGED(true)` bursts (the mouse over NPCs), which used up the three readings; v20 starts a pick-up only on an item lock or a cursor that leaves the default."
+    "v19 recorded only `CURSOR_CHANGED(true)` bursts (the mouse over NPCs), which used up the three readings; v20 starts a pick-up only on an item lock or a cursor that leaves the default.",
+    "v21 (#462/#468) keeps the burst open while an item is held and saves `putdownSame` (dropped on the source slot) and `putdownEmpty` (dropped on another slot) pointing to the same burst table."
    ]
   },
   {
@@ -1104,6 +1105,7 @@
    "notes": [
     "Where: contracts:264, 309; `frame-fields.json` is source-derived, not measured.",
     "How: extend the census with the parent name and own table keys one level down for named frames.",
+    "v21 (#399/#468): reads every named frame in resumable 3,000-frame parts over `/reload` (`CTProbeDB.w13Pos`, `frameparents` stage), packing each entry as a string (`complete = true` when all frames are read). `ct gaps` unpacks each entry into `measured-gaps.json`.",
     "Privacy: the existing filter drops names with the player's name.",
     "Related: #415, #420 and #417 are X (regenerating from wow-ui-source, no game)."
    ]
@@ -1437,7 +1439,8 @@
    "source": "probe:idle",
    "notes": [
     "Where: `fake_final.lua` (`def \"ConsoleGetAllCommands\"`); contracts:431.",
-    "How: it is in the Forever 38 list but has no row. Run it, and keep game text only."
+    "How: it is in the Forever 38 list but has no row. Run it, and keep game text only.",
+    "v21 (#418/#468): saves every row packed as a string in `rows` (in addition to `others` and `cvarSample`). `ct gaps` unpacks and validates each row."
    ]
   },
   {
@@ -1454,7 +1457,8 @@
    "source": "probe:idle",
    "notes": [
     "Where: `fake_final.lua:645-665`.",
-    "How: `GetMacroIcons`, `GetMacroItemIcons`, and the loose variants. Forever has rows only for the loose ones."
+    "How: `GetMacroIcons`, `GetMacroItemIcons`, and the loose variants. Forever has rows only for the loose ones.",
+    "v21 (#418/#468): saves every full list packed into chunk strings of 200 entries in `chunks` (in addition to `first` and `last`). `ct gaps` validates every element in each chunk."
    ]
   },
   {

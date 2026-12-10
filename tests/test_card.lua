@@ -1062,4 +1062,39 @@ test("the macro message says how to find the macro", function()
     T.ok(said[#said] and said[#said]:find("^Macro .+ is ready%. Type /macro, drag it to an action bar, and click it%.$"), tostring(said[#said]))
 end)
 
+test("a live-check error or refused timer never stops automatic checks permanently", function()
+    local auto = { id = "a", title = "Auto", auto = true, action = { kind = "wait-event", text = "Go." }, expect = "e",
+        verify = { "assertions" }, assertions = { { kind = "log", source = "debug", contains = "done" } } }
+    local run, card = runPlan({ auto, manual("b") })
+    st.timers = {}; card.ticking = false
+    ns.Card.Show()
+    -- 1. If UpdateChecks throws, tick catches it and still reschedules so AutoSettle keeps working.
+    local failOnce = true
+    local realUpdate = ns.Card.UpdateChecks
+    H.stub(ns.Card, "UpdateChecks", function()
+        if failOnce then failOnce = false; error("boom") end
+        return realUpdate()
+    end)
+    local q1 = st.timers; st.timers = {}
+    T.ok(#q1 > 0, "tick scheduled")
+    for _, fn in ipairs(q1) do fn() end
+    T.ok(#st.timers > 0, "tick rescheduled after UpdateChecks error")
+    kt("done")
+    local q2 = st.timers; st.timers = {}
+    for _, fn in ipairs(q2) do fn() end
+    T.eq(run.steps.a.verdict, "pass", "AutoSettle still ran after UpdateChecks error")
+    -- 2. If Adapter.After refuses to schedule, card.ticking resets to false so a later Refresh restarts it.
+    local _, card2 = runPlan({ auto, manual("b") })
+    st.timers = {}
+    card2.ticking = false
+    local realAfter = ns.Adapter.After
+    H.stub(ns.Adapter, "After", function() return false end)
+    ns.Card.Refresh()
+    T.eq(card2.ticking, false, "refused timer leaves ticking false")
+    ns.Adapter.After = realAfter
+    ns.Card.Refresh()
+    T.eq(card2.ticking, true, "later Refresh restarts ticking")
+    T.ok(#st.timers > 0, "timer is scheduled once After succeeds")
+end)
+
 finish()

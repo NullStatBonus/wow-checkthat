@@ -1,6 +1,17 @@
-import contextlib, io, json, os, shutil, sys, tempfile, threading, time, unittest
+import contextlib, io, json, os, shutil, stat, sys, tempfile, threading, time, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mutate
+
+
+def _rmtree(path):
+    """Windows marks .git/objects read-only; clear the bit before unlinking."""
+    def _clear(fn, p, _exc):
+        try:
+            os.chmod(p, stat.S_IWRITE)
+            fn(p)
+        except OSError:
+            pass
+    shutil.rmtree(path, onerror=_clear)
 
 
 def slurp(path):
@@ -10,7 +21,7 @@ def slurp(path):
 
 class Mutate(unittest.TestCase):
     def project(self, tests=None):
-        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        d = tempfile.mkdtemp(); self.addCleanup(_rmtree, d)
         def put(name, text):
             p = os.path.join(d, name); os.makedirs(os.path.dirname(p), exist_ok=True)
             with open(p, "w") as f: f.write(text)
@@ -182,6 +193,54 @@ class Mutate(unittest.TestCase):
         text = mutate.report([{"state": "killed", "file": "f", "line": 1, "op": "eq", "before": "==", "after": "~="},
                               {"state": "survived", "file": "f", "line": 2, "op": "bool", "before": "true", "after": "false"}], "md")
         self.assertIn("50.0% (1 killed of 2 run, 1 survived)", text); self.assertIn("f:2  [bool]  true  ->  false", text)
+
+    def _init_git(self, d):
+        import subprocess
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+        for cmd in (["git", "init", "-q"], ["git", "add", "-A"], ["git", "commit", "-q", "-m", "base"]):
+            subprocess.run(cmd, cwd=d, env=env, check=True)
+        return env
+
+    def test_compare_base_skips_when_no_addon_lua_changed(self):
+        d = self.project()
+        self._init_git(d)
+        code, out, _ = self.run_main("--root", d, "--compare-base", "HEAD", "--runner", "luajit tests/test_a.lua")
+        self.assertEqual(code, 0)
+        self.assertIn("no changed CheckThat/*.lua files", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_compare_base_fails_when_survivors_rise_and_passes_otherwise(self):
+        import subprocess
+        d = self.project()
+        env = self._init_git(d)
+        # Weakening the test adds survivors -> must fail (exit 1)
+        with open(os.path.join(d, "CheckThat", "Core", "A.lua"), "a", encoding="utf-8") as f:
+            f.write("\nfunction Untested(x) return x == 1 end\n")
+        subprocess.run(["git", "add", "-A"], cwd=d, env=env, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "untested"], cwd=d, env=env, check=True)
+        code, out, err = self.run_main("--root", d, "--compare-base", "HEAD~1", "--runner", "luajit tests/test_a.lua")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("surviving mutants rose", err)
+        # Adding a test that kills the new mutants -> passes (exit 0)
+        with open(os.path.join(d, "tests", "test_a.lua"), "a", encoding="utf-8") as f:
+            f.write("assert(Untested(1) == true and Untested(2) == false)\n")
+        code2, out2, err2 = self.run_main("--root", d, "--compare-base", "HEAD~1", "--runner", "luajit tests/test_a.lua")
+        self.assertEqual(code2, 0, out2 + err2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_compare_base_skips_base_when_head_has_zero_survivors(self):
+        import subprocess
+        d = self.project('dofile("CheckThat/Core/A.lua")\nassert(F(1) == true and F(2) == false and G() == 5)\n')
+        env = self._init_git(d)
+        with open(os.path.join(d, "CheckThat", "Core", "A.lua"), "a", encoding="utf-8") as f:
+            f.write("\nfunction H(x) return x == 2 end\n")
+        with open(os.path.join(d, "tests", "test_a.lua"), "a", encoding="utf-8") as f:
+            f.write("assert(H(2) == true and H(3) == false)\n")
+        subprocess.run(["git", "add", "-A"], cwd=d, env=env, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "tested"], cwd=d, env=env, check=True)
+        code, out, err = self.run_main("--root", d, "--compare-base", "HEAD~1", "--runner", "luajit tests/test_a.lua")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("skipped (0 survived on head)", out)
 
 
 if __name__ == "__main__":

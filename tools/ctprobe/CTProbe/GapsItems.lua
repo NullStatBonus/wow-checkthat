@@ -370,26 +370,42 @@ G.scene("I9", { events = { "LOOT_READY", "LOOT_OPENED", "LOOT_SLOT_CLEARED", "LO
     end
 end })
 
--- I10 (scene, ITEM_LOCK_CHANGED, ITEM_LOCKED, ITEM_UNLOCKED, CURSOR_CHANGED, CURSOR_UPDATE): the events of up to three pick-ups, each
--- a "pickup" (events less than 2 seconds apart): event name, seconds since the first, payload and the item on the cursor.
--- v20: only an item lock event or a cursor that is no longer the default one starts a pick-up. In v19 a CURSOR_CHANGED back to the default
--- cursor (the mouse over an NPC) started a burst too, so three of them used up the readings before the player picked up an item.
+-- I10 (scene, ITEM_LOCK_CHANGED, ITEM_LOCKED, ITEM_UNLOCKED, CURSOR_CHANGED, CURSOR_UPDATE): the events of up to six pick-ups, each
+-- a "pickup" (events less than 5 seconds apart, or while an item is held on the cursor): event name, seconds since the first, payload
+-- and the item on the cursor.
+-- v20: only an item lock event or a cursor that is no longer the default one starts a pick-up.
+-- v21 (#462/#468): keep the burst open while an item is held so a slow drop still captures CURSOR_CHANGED(true) and every unlock;
+-- also save putdownSame (dropped back on the source slot) and putdownEmpty (dropped on another slot) pointing to the same burst table
+-- so trailing events on both source and target slots are kept.
 local burst, burstStart, burstLast, burstSeq = 0, 0, nil, nil
+local holdBag, holdSlot = nil, nil
 local LOCK = { ITEM_LOCK_CHANGED = true, ITEM_LOCKED = true, ITEM_UNLOCKED = true }
 G.scene("I10", { events = { "ITEM_LOCK_CHANGED", "ITEM_LOCKED", "ITEM_UNLOCKED", "CURSOR_CHANGED", "CURSOR_UPDATE" }, read = function(e, ...)
     local now = GetTime and GetTime() or 0
-    if not burstSeq or now - burstLast > 2 then
+    local holding = holdBag ~= nil
+    if not burstSeq or (not holding and now - burstLast > 5) then
         if not (LOCK[e] or (e == "CURSOR_CHANGED" and (...) == false)) then return nil end
         burst = burst + 1; burstStart = now; burstSeq = {}
+        holdBag, holdSlot = nil, nil
     end
     burstLast = now
-    if burst > 3 then return nil end
+    if burst > 6 then return nil end
     local a = pack(...)
     local row = { event = e, t = round(now - burstStart), args = {} }
     for i = 1, a.n do row.args[i] = G.keep(a[i]) end
     local ok, kind, id = raw("GetCursorInfo")
     if ok then row.cursor = G.text(kind); row.cursorId = G.keep(id) end
     if #burstSeq < 30 then burstSeq[#burstSeq + 1] = row end
+    if e == "ITEM_LOCKED" and type(a[1]) == "number" and type(a[2]) == "number" and holdBag == nil then
+        holdBag, holdSlot = a[1], a[2]
+    elseif e == "ITEM_UNLOCKED" and type(a[1]) == "number" and type(a[2]) == "number" and holdBag ~= nil then
+        local variant = (a[1] == holdBag and a[2] == holdSlot) and "putdownSame" or "putdownEmpty"
+        G.put("I10", burstSeq, variant)
+        if not (ok and kind == "item") then holdBag, holdSlot = nil, nil end
+    elseif e == "CURSOR_CHANGED" and a[1] == true and not (ok and kind == "item") then
+        -- Cursor returned to default; keep holdBag/holdSlot briefly if ITEM_UNLOCKED follows in the same frame/tick.
+        -- If no unlock arrived within 5s the next burst resets it anyway.
+    end
     return "pickup" .. burst, burstSeq
 end })
 
