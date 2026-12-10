@@ -594,4 +594,51 @@ test("fix/fake-client-bugs: entry_runner rejects spec.state below level 9 and re
     T.eq(rawget(_G, "CreateFrame"), hadCreateFrame, "globals restored after replayState error")
 end)
 
+test("feat/phase1-offline-speed-strict: lazyHas persists across harness reloads so Run 2 does not decode items/spellflags", function()
+    -- Reset harvestCache and lazyHas so we measure a clean two-run sequence.
+    local savedHarvest = package.loaded["checkthat.harvestCache"]
+    local savedLazy = package.loaded["checkthat.lazyHas"]
+    package.loaded["checkthat.harvestCache"] = {}
+    package.loaded["checkthat.lazyHas"] = setmetatable({}, { __mode = "k" })
+    T.finally(function()
+        package.loaded["checkthat.harvestCache"] = savedHarvest
+        package.loaded["checkthat.lazyHas"] = savedLazy
+    end)
+    local r1 = Runner.run({ toc = ERA, level = 9, steps = { { hook = "noop" } } }, { hooks = { noop = function() return true end } })
+    local r2 = Runner.run({ toc = ERA, level = 9, steps = { { hook = "noop" } } }, { hooks = { noop = function() return true end } })
+    T.eq(r1.ok, true)
+    T.eq(r2.ok, true)
+    local hc = package.loaded["checkthat.harvestCache"]
+    local decodedItems, decodedSpellflags = false, false
+    for k in pairs(hc) do
+        if type(k) == "string" and k:find("^recorded\0") then
+            if k:find("era-items.json", 1, true) then decodedItems = true end
+            if k:find("era-spellflags.json", 1, true) then decodedSpellflags = true end
+        end
+    end
+    T.eq(decodedItems, false, "era-items.json stays undecoded when no item API is called across two runs")
+    T.eq(decodedSpellflags, false, "era-spellflags.json stays undecoded when no spellflag API is called across two runs")
+end)
+
+test("feat/phase1-offline-speed-strict: failOnError fails when an error reaches the error handler (#411)", function()
+    local hooks = {
+        boom = function()
+            pcall(geterrorhandler(), "handler boom")
+            return true
+        end,
+    }
+    local warnOnly = Runner.run({ toc = ERA, level = 9, steps = { { hook = "boom" } } }, { hooks = hooks })
+    T.eq(warnOnly.ok, true, "without failOnError the error is warning-only")
+    T.ok(#(warnOnly.handledErrors or {}) >= 1, "handledErrors records the error")
+    T.ok((warnOnly.handledErrors[1].message or ""):find("handler boom", 1, true), warnOnly.handledErrors[1].message)
+
+    local strict = Runner.run({ toc = ERA, level = 9, steps = { { hook = "boom" } } }, { hooks = hooks, failOnError = true })
+    T.eq(strict.ok, false, "with failOnError the run fails")
+    local sawDetail = false
+    for _, s in ipairs(strict.steps) do
+        if not s.ok and (s.detail or ""):find("handler boom", 1, true) then sawDetail = true end
+    end
+    T.eq(sawDetail, true, "failing step detail names the handled error")
+end)
+
 W.finish()

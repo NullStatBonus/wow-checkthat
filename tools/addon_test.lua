@@ -20,7 +20,7 @@ local job = assert(Json.Decode(f:read("*a")))
 f:close()
 
 local OPTIONS = { mocks = true, savedVariables = true, checkThat = true, clients = true, uncachedItems = true, character = true, perCharacter = true,
-    level = true, state = true }
+    level = true, state = true, failOnError = true }
 local CLIENTS = { era = true, forever = true }
 local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckThat's global is there (docs/addon-tests.md)
 local tests = {}
@@ -33,7 +33,7 @@ function ct.test(name, options, fn)
     if type(fn) ~= "function" then error(("ct.test %q: the last value is the test function"):format(name), 2) end
     if options ~= nil and type(options) ~= "table" then error(("ct.test %q: the options are a table"):format(name), 2) end
     for k in pairs(options or {}) do
-        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level or state)"):format(name, tostring(k)), 2) end
+        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state or failOnError)"):format(name, tostring(k)), 2) end
     end
     local order = (options or {}).checkThat
     if type(order) == "table" then -- { api = n }: CheckThat's API as an older version had it (#339)
@@ -61,7 +61,7 @@ function ct.test(name, options, fn)
     tests[#tests + 1] = { name = name, options = options or {}, fn = fn }
 end
 
-local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, warnings = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
+local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, warnings = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
 local function finish(code)
     local of = assert(io.open(job.out, "w"))
     of:write(Json.Encode(out), "\n")
@@ -77,7 +77,7 @@ local ok, err = pcall(chunk, ct)
 if not ok then out.error = "the test file raised " .. tostring(err); finish(1) end
 if #tests == 0 then out.error = "the test file registers no test (ct.test)"; finish(1) end
 
-local seen, failed, empty, warned = {}, false, {}, {}
+local seen, failed, empty, warned, seenHandled = {}, false, {}, {}, {}
 for _, t in ipairs(tests) do
     local forClient = true -- a test with clients runs only on those clients
     if t.options.clients and job.client then
@@ -91,15 +91,21 @@ for _, t in ipairs(tests) do
             uncachedItems = t.options.uncachedItems, state = t.options.state, character = t.options.character, perCharacter = t.options.perCharacter,
             recordings = job.recordings, steps = { { hook = "test" } } }
         local rok, r = pcall(Runner.run, spec, { root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
-            interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early" })
+            interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early",
+            failOnError = (t.options.failOnError or job.failOnError) and true or false })
         local res = { name = t.name, ok = false }
         if not rok then
             res.detail = "the runner failed: " .. tostring(r)
         else
             out.interface = out.interface or r.interface
+            out.build = out.build or r.build
             for _, n in ipairs(r.nilReads or {}) do seen[n] = true end
             for _, e in ipairs(r.emptyCalls or {}) do
                 if empty[e.name] then empty[e.name].count = empty[e.name].count + e.count else empty[e.name] = e end
+            end
+            for _, e in ipairs(r.handledErrors or {}) do
+                local key = tostring(e.message) .. "\0" .. tostring(e.stack)
+                if not seenHandled[key] then seenHandled[key] = true; out.handledErrors[#out.handledErrors + 1] = e end
             end
             for _, w in ipairs(r.warnings or {}) do if not warned[w] then warned[w] = true; out.warnings[#out.warnings + 1] = w end end
             res.ok = r.ok

@@ -2622,6 +2622,28 @@ local function deepCopy(v, seen)
     if mt then setmetatable(c, mt) end
     return c
 end
+-- Read-only reference tables on a decoded surface that no caller mutates: sharing them avoids copying several megabytes of static
+-- client data on every test while still isolating mutable tables (functions, namespaces, widgets, game.frames, ...).
+local SHARED_SURFACE_KEYS = { frameFields9 = true, parents9 = true, templates8 = true, widgetReturns = true, widgetState = true,
+    cvars = true, returns = true, fonts = true, qualityColors = true }
+local SHARED_GAME_KEYS = { values = true, strings = true, enums = true, scripts = true, templateNames = true }
+local function cloneSurface(s)
+    local seen, c = {}, {}
+    for k, v in next, s do
+        if SHARED_SURFACE_KEYS[k] then
+            c[k] = v
+        elseif k == "game" and type(v) == "table" then
+            local g = {}
+            for gk, gv in next, v do
+                g[gk] = SHARED_GAME_KEYS[gk] and gv or deepCopy(gv, seen)
+            end
+            c[k] = g
+        else
+            c[k] = deepCopy(v, seen)
+        end
+    end
+    return c
+end
 local decodeSurface
 function H.clientSurface(client, root)
     root = root or "."
@@ -2634,7 +2656,7 @@ function H.clientSurface(client, root)
         if not s then return nil, err end
         cache.entries[key] = s
     end
-    return deepCopy(s, {})
+    return cloneSurface(s)
 end
 decodeSurface = function(client, root)
     surfaceCache().decodes = surfaceCache().decodes + 1
@@ -3608,8 +3630,16 @@ local function fileHas(path, key)
     return harvestCache[pk]
 end
 -- Keys of a data table built on their first read (builders: key -> function returning the value), and how to tell without building one
--- whether it holds entries (has: key -> function). H.dataHas reads it.
+-- whether it holds entries (has: key -> function). H.dataHas reads it. Lives in package.loaded alongside harvestCache so a second
+-- load of tests/harness.lua in the same process still sees the lazy probes for cached tables (#473).
 local lazyHas = setmetatable({}, { __mode = "k" })
+do
+    local pkg = rawget(_G, "package")
+    if type(pkg) == "table" and type(pkg.loaded) == "table" then
+        pkg.loaded["checkthat.lazyHas"] = pkg.loaded["checkthat.lazyHas"] or setmetatable({}, { __mode = "k" })
+        lazyHas = pkg.loaded["checkthat.lazyHas"]
+    end
+end
 local function lazyKeys(t, builders, has)
     lazyHas[t] = has
     -- A builder runs outside the script budget (it decodes the big recordings, often inside an addon's handler). It is kept until it

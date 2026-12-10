@@ -162,6 +162,7 @@ end)
 
 - **`level`** keeps a test at an older offline level (7 to the newest). `ct test` runs the newest level (9), whose typed defaults, state models, dependencies, and XML frames can change what a test sees. Keep `{ level = 7 }` or `{ level = 8 }` until you update older tests ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
 - **`state = { ... }`** (level 9) sets the starting character state, using the same table shape as `ctx.character`. The runner reapplies it on every reload.
+- **`failOnError = true`** fails the test if any error reaches the default error handler (for example through `securecall`) instead of reporting it as a warning.
 
 ## Test your CheckThat integration
 
@@ -208,7 +209,7 @@ end)
 ## Run `ct test`
 
 ```sh
-ct test [folder] [--client era|forever|both] [--name TEXT] [--recordings DIR] [--tests DIR]
+ct test [folder] [--client era|forever|both] [--name TEXT] [--recordings DIR] [--tests DIR] [-j N] [--fail-fast] [--strict] [--format text|json|junit] [-o FILE]
 ```
 
 Options:
@@ -218,12 +219,17 @@ Options:
 - **`--client era|forever|both`** — Run one client only. Defaults to `both` (every client your folder has a TOC for).
 - **`--name TEXT`** — Run only tests whose name contains `TEXT`.
 - **`--recordings DIR`** — Add your own recordings folder created with `ct recordings -o` ([Record what your addon needs](offline-and-recordings.md#record-what-your-addon-needs)).
+- **`-j N` / `--jobs N`** — Number of parallel test processes across clients and test files (default: CPU count up to 8; `1` runs serially). Output order stays deterministic.
+- **`--fail-fast`** — Stop running further test files after the first failing file.
+- **`--strict`** — Fail the run if any error reaches the error handler, if an addon calls an unmodeled stub (excluding typed defaults), or if a global present in a matched local census manifest is read as `nil`.
+- **`--format text|json|junit`** — Output format (default `text`). `json` writes a `format: 1` manifest with client builds, test results, nil reads, empty calls, handled errors, and strict failures. `junit` writes JUnit XML for CI.
+- **`-o FILE` / `--out FILE`** — Write the formatted output to `FILE` instead of stdout.
 
 Exit codes:
 
-- **`0`** — Every test passed.
-- **`1`** — One or more tests failed, or a test file had a load or runtime error.
-- **`2`** — `ct test` could not start: no Classic Era or Forever TOC found, TOC files do not share an addon name, no matching test file calls `ct.test`, no TOC for the requested `--client`, no test matches `--name`, or every test was excluded by `clients`.
+- **`0`** — Every test passed (and `--strict`, if set, found no gate failures).
+- **`1`** — One or more tests failed, a test file had a load or runtime error, or `--strict` found a gate failure.
+- **`2`** — `ct test` could not start: no Classic Era or Forever TOC found, TOC files do not share an addon name, no matching test file calls `ct.test`, no TOC for the requested `--client`, no test matches `--name`, `--jobs` is less than `1`, or every test was excluded by `clients`.
 
 ## The `ctx` reference
 
