@@ -497,8 +497,25 @@ test("level 9 (#399, gap W13): frame-fields.json keeps format 1 and adds parents
     T.eq(data.format, 1)
     T.eq(data.parents.era.ActionButton10, "MainActionBarButtonContainer10")
     T.eq(data.parents.forever.ActionBarActionEventsFrame, "")
-    T.eq(data.parents.forever.AddonListClearButton, nil) -- beyond the 3,000 frames measured: the name-prefix rule answers
     T.eq(data.parents.forever.ChatFrame2EditBox, "UIParent") -- measured, where the prefix rule said ChatFrame2
+    local eraN, forN = 0, 0
+    for _ in pairs(data.parents.era) do eraN = eraN + 1 end
+    for _ in pairs(data.parents.forever) do forN = forN + 1 end
+    T.ok(eraN > 14000, "full Era W13 parents imported: " .. eraN)
+    T.ok(forN > 7000, "full Forever W13 parents imported: " .. forN)
+end)
+
+test("level 9 (#418, gaps C1 and C2): ConsoleGetAllCommands and GetMacroIcons return the full CTProbe v21 lists", function()
+    T.eq(ok(9, function()
+        local cmds = ConsoleGetAllCommands()
+        local icons, items = GetMacroIcons({}), GetMacroItemIcons({})
+        return #cmds >= 1644, #icons, icons[1], #items
+    end, ERA), "returned [true, 1106, 132089, 4532]")
+    T.eq(ok(9, function()
+        local cmds = ConsoleGetAllCommands()
+        local icons, items = GetMacroIcons({}), GetMacroItemIcons({})
+        return #cmds >= 1876, #icons, icons[1], #items
+    end, FOREVER), "returned [true, 2688, 236285, 25038]")
 end)
 
 test("fix/l9-399: frame-fields.json keeps format 1, a node is a type or { t, f, c }", function()

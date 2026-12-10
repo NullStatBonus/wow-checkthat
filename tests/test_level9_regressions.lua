@@ -23,17 +23,14 @@ test("feat/bar-forever-last: a state model keeps its answer when a recording nam
     T.eq(withState(9, function(_, st) return J(st.installedFrom.UnitArmor) end, FOREVER), "returned [character-state]")
 end)
 
-test("feat/bar-forever-last: the macro icon pickers fill the table with the harvested icons, once each, ascending", function()
+test("feat/bar-forever-last: the macro icon pickers fill the table in measured picker order", function()
     local function f()
         local spells, items = GetMacroIcons({}), GetMacroItemIcons({})
-        local sorted = true
-        for i = 2, #spells do if spells[i] <= spells[i - 1] then sorted = false end end
-        for i = 2, #items do if items[i] <= items[i - 1] then sorted = false end end
         local t = { 1 }
         GetMacroIcons(t)
-        return J(#spells > 1000, #items > 1000, sorted, type(spells[1]), t[1], t[2] == spells[1], GetMacroIcons(nil))
+        return J(#spells, #items, type(spells[1]), spells[1], t[1], t[2] == spells[1], GetMacroIcons(nil))
     end
-    T.eq(final(f, FOREVER), "returned [true|true|true|number|1|true|nil]")
+    T.eq(final(f, FOREVER), "returned [2688|25038|number|236285|1|true|nil]")
     T.eq(withState(8, function() return J(GetMacroIcons({})) end, FOREVER), "returned []")
 end)
 
@@ -77,8 +74,8 @@ test("level 9 (#418): the console commands hold the measured non-CVar commands w
         local between = whois and whois > 1 and whois < #list and list[whois - 1].command:lower() < "whois" and "whois" < list[whois + 1].command:lower()
         return J(commands, sorted, between, z.category == Enum.ConsoleCategory.Default, z.help, z.commandType, d3d and d3d.commandType, d3d and d3d.category, by.texturefilteringmode.category, by["repeat"].category)
     end
-    T.eq(final(g, ERA), "returned [60|true|true|true||0|1|1|1|2]")
-    T.eq(final(g, FOREVER), "returned [60|true|true|true||0|1|1|1|2]")
+    T.eq(final(g, ERA), "returned [74|true|true|true||0|1|1|1|2]")
+    T.eq(final(g, FOREVER), "returned [77|true|true|true||0|1|1|1|2]")
 end)
 
 test("feat/bar-forever-last: the trait export string is empty for no config and the layout of Blizzard's export for a config", function()
