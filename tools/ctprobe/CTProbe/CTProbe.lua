@@ -2762,8 +2762,31 @@ collectResume = function() -- a /reload while a part ran: the part starts again 
 end
 
 SLASH_CTPROBE1 = "/ctp"
+local function measureBehavior()
+    CTProbeDB.measure = CTProbeDB.measure or {}
+    local out = { clickOrder = {}, dragAnchor = nil, editOrder = {} }
+    local btn = CreateFrame("Button", nil, UIParent)
+    btn:SetSize(40, 20); btn:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+    btn:SetMovable(true)
+    for _, ev in ipairs({ "OnMouseDown", "OnMouseUp", "PreClick", "OnClick", "PostClick" }) do
+        btn:SetScript(ev, function(_, button) out.clickOrder[#out.clickOrder + 1] = ev .. ":" .. tostring(button) end)
+    end
+    pcall(btn.Click, btn, "LeftButton", false)
+    pcall(btn.StartMoving, btn); pcall(btn.StopMovingOrSizing, btn)
+    local pt = btn.GetPoint and select(1, btn:GetPoint(1))
+    out.dragAnchor = pt
+    local eb = CreateFrame("EditBox", nil, UIParent)
+    eb:SetAutoFocus(false)
+    eb:SetScript("OnTextChanged", function(self, user) out.editOrder[#out.editOrder + 1] = "changed:" .. tostring(self:GetText()) .. ":" .. tostring(user) end)
+    pcall(eb.SetText, eb, "a")
+    pcall(eb.Insert, eb, "b")
+    CTProbeDB.measure.behavior = out
+    say("behavior measured: clicks=" .. #out.clickOrder .. " anchor=" .. tostring(out.dragAnchor) .. " edits=" .. #out.editOrder)
+end
+
 SlashCmdList.CTPROBE = function(msg)
     if msg == "build" then build()
+    elseif msg == "behavior" then measureBehavior()
     elseif msg == "clear" then if log then wipe(log) end; say("cleared")
     elseif msg == "now" then probe()
     elseif msg == "tooltip" then tooltip()

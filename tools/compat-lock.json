@@ -35,7 +35,7 @@
     "dbRevMin": 1,
     "apiVersionMin": 5,
     "offlineLevelMin": 9,
-    "ctxApiMin": 6,
+    "ctxApiMin": 7,
     "jsonFormat": 1
   },
   "settings": {

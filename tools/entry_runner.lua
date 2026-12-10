@@ -887,6 +887,7 @@ function Runner.run(spec, opts)
                 end
                 return true
             end
+            if spec.delayedServer then st.delayedServer = true end
             if spec.mockAfterLoad then
                 if st.refreshSecure then st.refreshSecure() end
                 ok, err = runDeps()
@@ -995,6 +996,7 @@ function Runner.run(spec, opts)
             end,
             -- Behavioral UI interaction primitives (ct.API 6): simulate real player input on addon frames so tests exercise behavior, not just load.
             click = function(frame, button)
+                cur.st.interactions = (cur.st.interactions or 0) + 1
                 if type(frame) == "string" then frame = rawget(_G, frame) end
                 if type(frame) ~= "table" then error("ctx.click: expected a frame or global frame name", 2) end
                 if type(frame.IsVisible) == "function" and not frame:IsVisible() then
@@ -1047,6 +1049,7 @@ function Runner.run(spec, opts)
                 end
             end,
             hover = function(frame)
+                cur.st.interactions = (cur.st.interactions or 0) + 1
                 if type(frame) == "string" then frame = rawget(_G, frame) end
                 if type(frame) ~= "table" then error("ctx.hover: expected a frame or global frame name", 2) end
                 if type(frame.IsVisible) == "function" and not frame:IsVisible() then
@@ -1095,6 +1098,7 @@ function Runner.run(spec, opts)
                 if cur.st.level9 then H.moveCursor() end
             end,
             type = function(editbox, text, pressEnter)
+                cur.st.interactions = (cur.st.interactions or 0) + 1
                 if type(editbox) == "string" then editbox = rawget(_G, editbox) end
                 if type(editbox) ~= "table" then error("ctx.type: expected an EditBox or global name", 2) end
                 if type(editbox.IsVisible) == "function" and not editbox:IsVisible() then
@@ -1268,9 +1272,23 @@ function Runner.run(spec, opts)
                 end
             end,
             advance = function(seconds)
+                if seconds and seconds > 0 and cur.st.settleServer then
+                    asAddon(cur.st.settleServer)
+                end
                 local ran, werr = asAddon(cur.st.advance, seconds)
                 if werr then error(("a timer callback threw %s"):format(tostring(werr)), 2) end
                 return ran
+            end,
+            -- Drains queued server-bound mutations (delayedServer = true) and flushes resulting timers/events (ct.API 7).
+            settle = function()
+                cur.st.interactions = (cur.st.interactions or 0) + 1
+                local ran = 0
+                if cur.st.settleServer then
+                    ran = asAddon(cur.st.settleServer) or 0
+                end
+                local tRan, werr = asAddon(cur.st.advance, 0)
+                if werr then error(("a timer callback threw %s"):format(tostring(werr)), 2) end
+                return ran + (tRan or 0)
             end,
             mockCalls = function(api) return counts[api] or 0 end,
             -- #309: replace the answers of a mock while the test runs, with the shapes and allow list of a block's mocks (a rule, a list
@@ -1373,6 +1391,7 @@ function Runner.run(spec, opts)
                 return c
             end,
             slash = function(line)
+                cur.st.interactions = (cur.st.interactions or 0) + 1
                 if not real then error("ctx.slash needs offline level 7", 2) end
                 if type(line) ~= "string" then error("ctx.slash: the line is text such as \"/cmd args\"", 2) end
                 local command = line:match("^(/[^%s]+)")
@@ -1432,6 +1451,7 @@ function Runner.run(spec, opts)
             end,
             -- Calls the entry the addon registered under its name, as addon code, and returns its values; nil when there is none.
             entry = function(ename, ...)
+                cur.st.interactions = (cur.st.interactions or 0) + 1
                 local fn = cur.entries[name] and cur.entries[name][ename]
                 if not fn then return nil end
                 local ic = rawget(_G, "InCombatLockdown")
@@ -1662,7 +1682,17 @@ function Runner.run(spec, opts)
             curChar = character
             for n, v in pairs(charStore[charKey(curChar)] or {}) do saved[n] = savedCopy(v) end
         end
-        return load(chunks, mocks, counts, saved, true)
+        local liveChar = (not character) and cur.st.character and cur.st.character.get() or nil
+        local liveMoney = liveChar and liveChar.money or nil
+        local liveBags = liveChar and liveChar.bags and savedCopy(liveChar.bags) or nil
+        local okLoad, loadErr2 = load(chunks, mocks, counts, saved, true)
+        if okLoad and (liveMoney ~= nil or liveBags ~= nil) and cur.st.character then
+            local patch = {}
+            if liveMoney ~= nil then patch.money = liveMoney end
+            if liveBags ~= nil then patch.bags = liveBags end
+            pcall(cur.st.character.set, patch)
+        end
+        return okLoad, loadErr2
     end
     if badLevel then
         loadErr = ("offline level %s is not supported (this runner knows 1 to %d)"):format(tostring(spec.level), Runner.LEVEL)
@@ -1900,7 +1930,15 @@ function Runner.run(spec, opts)
             results[#results + 1] = { step = 0, kind = "error", ok = false, detail = msg }
         end
     end
-    return { ok = ok, level = level, interface = interface, build = surface and surface.build or nil, nilReads = nilReads, emptyCalls = emptyCalls, handledErrors = handledErrors, warnings = (function()
+    local guessedKeys, seenGK, totalInteractions = {}, {}, 0
+    for _, c in ipairs(madeClients) do
+        totalInteractions = totalInteractions + (c.interactions or 0)
+        for _, gk in ipairs(c.frames and c.frames.guessedKeysList or {}) do
+            if not seenGK[gk] then seenGK[gk] = true; guessedKeys[#guessedKeys + 1] = gk end
+        end
+    end
+    table.sort(guessedKeys)
+    return { ok = ok, level = level, interface = interface, build = surface and surface.build or nil, nilReads = nilReads, emptyCalls = emptyCalls, handledErrors = handledErrors, guessedKeys = guessedKeys, interactions = totalInteractions, warnings = (function()
             local all = {}
             for _, w in ipairs(warnings or {}) do all[#all + 1] = w end
             for _, w in ipairs(runWarnings) do all[#all + 1] = w end

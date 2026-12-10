@@ -89,6 +89,25 @@ class RealReleaseCompatTests(unittest.TestCase):
         if checked == 0:
             self.skipTest("no release tags present in this checkout (shallow clone)")
 
+    def test_compat_corpus_old_run_record_and_plan_decode(self):
+        with open(os.path.join(ROOT, "tests", "fixtures", "compat", "run-rev4.json"), encoding="utf-8") as f:
+            old_run = json.load(f)
+        ms = ct.models({old_run["runId"]: old_run})
+        self.assertEqual(len(ms), 1)
+        self.assertEqual(ms[0]["runId"], "compat-rev4-001")
+        self.assertEqual(ms[0]["addon"], "CompatAddon")
+        # Round-trip encode/decode of a v1.0-style plan
+        p = {
+            "ct": 1, "kind": "plan", "addon": "CompatAddon", "title": "Compat plan",
+            "sections": [{"id": "s1", "title": "S1", "steps": [
+                {"id": "s1.1", "title": "Check", "action": {"kind": "manual", "text": "Do it."}, "expect": "It works.", "verify": ["player"]}
+            ]}],
+        }
+        self.assertEqual(ct.validate(p), [])
+        wire = ct.encode(ct.merge_sections(p))
+        decoded = ct.decode(wire)
+        self.assertEqual(decoded["addon"], "CompatAddon")
+
 
 class GateHardeningTests(unittest.TestCase):
     """#458: unquoted heredoc command substitutions and git alias expansion."""
@@ -114,6 +133,10 @@ class GateHardeningTests(unittest.TestCase):
         s2 = gates.git_steps("git acp", aliases=aliases)
         self.assertTrue(any(k == "commit" for k, _, _ in s2), s2)
         self.assertTrue(any(k == "push" for k, _, _ in s2), s2)
+
+    def test_inline_git_c_alias_is_resolved(self):
+        s = gates.git_steps('git -c alias.p="push origin main" p', aliases={})
+        self.assertTrue(any(k == "push" for k, _, _ in s), s)
 
 
 if __name__ == "__main__":

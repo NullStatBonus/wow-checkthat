@@ -1169,7 +1169,7 @@ class AddonTests(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  forever  tests/test_a_raises.lua: the test file raised", out); self.assertIn("setup broke", out)
         self.assertIn("tests/test_b_empty.lua: the test file registers no test (ct.test)", out)
-        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError or predicts)", out)
+        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer or scenario)", out)
         self.assertIn('checkThat is "early", "late", "missing" or { api = n }, got sometimes', out)
         self.assertIn("test: 1 passed, 4 failed", out, "the other files still ran")
 
@@ -7537,8 +7537,12 @@ class EmpiricalLoopTests(unittest.TestCase):
         partial_def = ct.confidence_report({"clients": ["era"], "results": [{"client": "era", "ok": True}], "emptyCalls": {"era": [{"name": "GetCritChance", "count": 1, "defaulted": True}]}, "nilReads": {}, "handledErrors": {}})
         self.assertEqual(partial_def["era"]["level"], "PARTIAL")
         self.assertIn("typed defaults: GetCritChance", ct.confidence_text(partial_def))
-        high = ct.confidence_report({"clients": ["era"], "results": [{"client": "era", "ok": True}], "emptyCalls": {}, "nilReads": {}, "handledErrors": {}})
+        high = ct.confidence_report({"clients": ["era"], "results": [{"client": "era", "ok": True, "scenario": "s1", "interactions": 2}], "emptyCalls": {}, "nilReads": {}, "handledErrors": {}, "guessedKeys": {}})
         self.assertEqual(high["era"]["level"], "HIGH")
+        self.assertEqual(high["era"]["scenarios"], ["s1"])
+        partial_gk = ct.confidence_report({"clients": ["era"], "results": [{"client": "era", "ok": True}], "emptyCalls": {}, "nilReads": {}, "handledErrors": {}, "guessedKeys": {"era": ["Foo.Bar"]}})
+        self.assertEqual(partial_gk["era"]["level"], "PARTIAL")
+        self.assertIn("guessed keys: Foo.Bar", ct.confidence_text(partial_gk))
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_ct_test_confidence_reports_level(self):
