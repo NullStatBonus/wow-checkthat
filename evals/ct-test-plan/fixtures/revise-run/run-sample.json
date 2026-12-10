@@ -1,0 +1,52 @@
+{
+  "ct": 1,
+  "formatRev": 2,
+  "addon": "SampleAddon",
+  "addonVersion": "1.2.0",
+  "character": "Testchar-Testrealm",
+  "steps": {
+    "sa.version": {
+      "verdict": "pass",
+      "attempts": [
+        { "claimed": "pass", "by": "auto", "evidence": "matched" }
+      ]
+    },
+    "sa.alert": {
+      "verdict": "unverified",
+      "attempts": [
+        {
+          "claimed": "unverified",
+          "by": "auto",
+          "evidence": "unverified",
+          "outcomes": [
+            {
+              "result": "unverified",
+              "rule": "contains '[sample] alert displayed'",
+              "why": "no matching line in attempt window"
+            }
+          ],
+          "excerpt": {
+            "debug": ["[sample] alert shown"]
+          }
+        }
+      ]
+    },
+    "sa.errors": {
+      "verdict": "fail",
+      "attempts": [
+        {
+          "claimed": "fail",
+          "by": "auto",
+          "evidence": "contradicts",
+          "outcomes": [
+            {
+              "result": "fail",
+              "rule": "absent '' in errors (run)",
+              "hits": [{ "n": 1, "line": "SampleAddon/Core.lua:17: attempt to index nil value" }]
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

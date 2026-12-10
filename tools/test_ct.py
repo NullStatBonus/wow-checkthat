@@ -2379,16 +2379,27 @@ class PlanSkill(unittest.TestCase):
         self.assertIn("warning: a.2: command named in text but not in commands: /kt debug on", out.getvalue())
 
     def test_skill_states_the_new_draft_review_and_bundle_rules(self):
-        with open(os.path.join(ROOT, "skills", "ct-test-plan", "SKILL.md"), encoding="utf-8") as f:
-            text = f.read()
-        for needle in ("auto or manual", "end its `expect` text with the press it needs", "`timeout` to 120",
-                       "own result press writes", "replay-flow", "stale", "make install-skill",
-                       "fake game cannot prove", "at most 25 steps", "Plan sets by area", "test-settings mode", "Debug goes on first",
-                       "**Purpose and depth.**", "set `purpose`", "### Foundation plans", "pillars", "**One character.**",
-                       "not the release gate", "**Player language.**", "foundation plan over 12 steps",
-                       "**Name earlier steps by what the player did.**", "--addon-src <addon folder>", "older build than the addon's TOC",
+        skill_dir = os.path.join(ROOT, "skills", "ct-test-plan")
+        with open(os.path.join(skill_dir, "SKILL.md"), encoding="utf-8") as f:
+            main = f.read()
+        self.assertLess(len(main.split()), 1800, "SKILL.md must stay compact under progressive disclosure")
+        self.assertNotIn("Read `$CT/docs/test-plan.md`", main)
+        for guide in ("schema-cheatsheet.md", "plan-shapes.md", "offline.md", "revise.md", "reference.md"):
+            self.assertIn(guide, main)
+            self.assertTrue(os.path.isfile(os.path.join(skill_dir, guide)), guide)
+        parts = []
+        for p in sorted(glob.glob(os.path.join(skill_dir, "*.md"))):
+            with open(p, encoding="utf-8") as f:
+                parts.append(f.read())
+        text = "\n".join(parts)
+        for needle in ("Auto by default", "End every manual step's `expect` with the button press", "`timeout` to `120`",
+                       "own result press", "replay-flow", "stale", "make install-skill",
+                       "fake game cannot prove", "within 25 steps", "Plan sets by area", "test-settings mode", "Debug goes on first",
+                       "Plan Blueprint", "`purpose`", "## Foundation plans", "pillars", "**One character.**",
+                       "never the release gate", "foundation plan stays within 8–12 steps",
+                       "Never cite a step number or step ID", "--addon-src <addon folder>",
                        "replay <plan> --run <run id>", "not judged offline",
-                       "**Actions as a list.**", "`async: true`", "`unmet: inapplicable`"):
+                       "YAML list", "`async: true`", "`unmet: inapplicable`"):
             self.assertIn(needle, text)
 
     def test_step_cannot_assert_its_own_result_line(self):
@@ -2644,10 +2655,14 @@ class PlanSkill(unittest.TestCase):
             self.assertTrue(any("no plan has reviewer lines" in x for x in self.partner_problems(paths)))
 
     def test_skill_states_the_interview_and_draft_rules(self):
-        with open(os.path.join(self.SKILL, "SKILL.md"), encoding="utf-8") as f:
-            text = f.read()
-        for rule in ("**one question per turn**", "Skip a question when the OpenSpec change", "Simple steps by default", "Compound step, drafted on request",
-                     "one plan for each character role", "<name>.<role>.yaml", "A rejected new step stays out", "ct-verify"):
+        parts = []
+        for p in sorted(glob.glob(os.path.join(self.SKILL, "*.md"))):
+            with open(p, encoding="utf-8") as f:
+                parts.append(f.read())
+        text = "\n".join(parts)
+        for rule in ("one question per turn", "Inspect the repository first", "Break down steps and use checkboxes",
+                     "Compound step, drafted on request", "One plan for each character role",
+                     "<name>.<role>.yaml", "rejected steps stay out", "ct-verify"):
             self.assertIn(rule, text)
 
     def test_skill_and_guide_offer_facts_and_the_source_validates(self):
@@ -2669,11 +2684,10 @@ class PlanSkill(unittest.TestCase):
             with open(os.path.join(self.SKILL, name), encoding="utf-8") as f:
                 return f.read()
         text = read("SKILL.md")
-        for rel in ("tools/ct.py", "schema/test-plan.schema.json", "docs/test-plan.md", "docs/debug-logging.md",
-                    "openspec/specs/test-plan-format/spec.md", "CheckThat/Model/Plan.lua"):
+        for rel in ("tools/ct.py", "schema/test-plan.schema.json", "docs/debug-logging.md", "CheckThat/Model/Plan.lua"):
             self.assertIn(rel, text + read("reference.md"))
             self.assertTrue(os.path.exists(os.path.join(ROOT, rel)), rel)
-        for name in ("reference.md", "example.yaml"):
+        for name in ("schema-cheatsheet.md", "plan-shapes.md", "offline.md", "revise.md", "reference.md", "example.yaml"):
             self.assertIn(name, text)
             self.assertTrue(os.path.exists(os.path.join(self.SKILL, name)), name)
 
@@ -4367,6 +4381,7 @@ class GoldenPlans(unittest.TestCase):
             self.assertEqual(ct.size_warnings(plan), [], path)
             self.assertIn(plan.get("purpose"), ("foundation", "feature"), path + ": the skill sets purpose on every plan")
             self.assertEqual(ct.wording_warnings(plan), [], path)
+            self.assertEqual(ct.quality_warnings(plan), [], path)
             self.assertIn("!CT1!", ct.encode(ct.merge_sections(plan)), path)
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
@@ -4383,7 +4398,10 @@ class GoldenPlans(unittest.TestCase):
                     self.assertIn(sid, steps.get(name, set()), "%s names %s step %s" % (os.path.basename(path), name, sid))
 
 
-CT_DOCS = ("skills/ct-test-plan/SKILL.md", "skills/ct-verify/SKILL.md", "README.md", "docs/getting-started.md", "docs/setup.md",
+CT_DOCS = ("skills/ct-test-plan/SKILL.md", "skills/ct-test-plan/schema-cheatsheet.md",
+           "skills/ct-test-plan/plan-shapes.md", "skills/ct-test-plan/offline.md",
+           "skills/ct-test-plan/revise.md", "skills/ct-test-plan/reference.md",
+           "skills/ct-verify/SKILL.md", "README.md", "docs/getting-started.md", "docs/setup.md",
            "docs/settings.md", "docs/commands.md", "docs/faq.md",
            "docs/tools-guide.md", "docs/troubleshooting.md", "docs/adopting.md", "docs/addon-tests.md", "docs/recipes.md",
            "docs/authoring-plans.md", "docs/offline-and-recordings.md", "docs/debug-logging.md", "docs/harvesting.md", "docs/skills.md")
@@ -4438,9 +4456,11 @@ class SkillSplit(unittest.TestCase):
 class ReviseMode(unittest.TestCase):
     def test_skill_states_the_revise_rules(self):
         with open(os.path.join(ROOT, "skills", "ct-test-plan", "SKILL.md"), encoding="utf-8") as f:
+            self.assertIn("revise.md", f.read())
+        with open(os.path.join(ROOT, "skills", "ct-test-plan", "revise.md"), encoding="utf-8") as f:
             text = f.read()
-        for rule in ("## 4c. Revise after a run", "**Plan fault.**", "**Addon fault.**", "**Cannot tell.**", "/ct rerun failed", "new run", "ct.py diff",
-                     "Never edit addon code unasked", "keep every step id"):
+        for rule in ("# Revise after a run", "**Plan fault.**", "**Addon fault.**", "**Cannot tell.**", "/ct rerun failed", "new run", "ct.py diff",
+                     "Never edit addon code unasked", "Never renumber or rename"):
             self.assertIn(rule, text)
         with open(os.path.join(ROOT, "skills", "ct-verify", "SKILL.md"), encoding="utf-8") as f:
             self.assertIn("Revise after a run", f.read())
@@ -4726,12 +4746,15 @@ class BuildPlugin(unittest.TestCase):
             sha = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
             self.assertEqual((manifest["name"], manifest["version"]), ("checkthat", version + "+" + sha), "the addon version plus the commit, so each publish is an update")
             for src, dst in (("ct-test-plan", "plan"), ("ct-verify", "verify")):
-                with open(os.path.join(p, "skills", dst, "SKILL.md"), encoding="utf-8") as a, open(os.path.join(ROOT, "skills", src, "SKILL.md"), encoding="utf-8") as b:
-                    want = b.read().replace("ct-test-plan", "plan").replace("ct-verify", "verify")
-                    got = a.read()
-                self.assertEqual(got, want, dst)
-                self.assertTrue(got.startswith("---\nname: %s\n" % dst), dst)
-                self.assertNotIn("ct-test-plan", got); self.assertNotIn("ct-verify", got)
+                for md in sorted(glob.glob(os.path.join(ROOT, "skills", src, "*.md"))):
+                    base = os.path.basename(md)
+                    with open(os.path.join(p, "skills", dst, base), encoding="utf-8") as a, open(md, encoding="utf-8") as b:
+                        want = b.read().replace("ct-test-plan", "plan").replace("ct-verify", "verify")
+                        got = a.read()
+                    self.assertEqual(got, want, dst + "/" + base)
+                    self.assertNotIn("ct-test-plan", got); self.assertNotIn("ct-verify", got)
+                with open(os.path.join(p, "skills", dst, "SKILL.md"), encoding="utf-8") as a:
+                    self.assertTrue(a.read().startswith("---\nname: %s\n" % dst), dst)
                 self.assertTrue(os.path.exists(os.path.join(p, "skills", dst, "ct")) == (dst == "plan"))
             with open(os.path.join(p, "skills", "verify", "SKILL.md"), encoding="utf-8") as f:
                 self.assertIn("../plan/ct", f.read())
@@ -7249,6 +7272,111 @@ class JsonInvalidUtf8(unittest.TestCase):
                        'io.write(ns.Json.Encode(string.char(%s)))' % ",".join(map(str, raw)))
                 out = subprocess.run(["luajit", "-e", src], cwd=ROOT, capture_output=True, text=True, check=True).stdout
                 self.assertEqual(out, self.want(toks))
+
+
+class QualityWarnings(unittest.TestCase):
+    def _plan(self, step, purpose="feature"):
+        p = good()
+        if purpose:
+            p["purpose"] = purpose
+        else:
+            p.pop("purpose", None)
+        p["sections"][0]["steps"] = [step]
+        return p
+
+    def test_no_purpose_emits_no_quality_warnings(self):
+        st = {
+            "id": "a.1", "title": "Complex",
+            "action": {"kind": "manual", "text": "Open your bags. Move an item to another slot. Click Run."},
+            "expect": "A window opens. Another line shows.",
+            "verify": ["player", "assertions"],
+            "assertions": [{"kind": "log", "source": "debug", "contains": "ok"}],
+        }
+        self.assertEqual(ct.quality_warnings(self._plan(st, purpose=None)), [])
+
+    def test_multi_sentence_action_and_expect_warn_unless_list_or_on_purpose(self):
+        st = {
+            "id": "a.1", "title": "Multi",
+            "action": {"kind": "manual", "text": "Open your bags. Move an item. Click Run."},
+            "expect": "A tooltip shows. A sound plays. Press Pass.",
+            "verify": ["player"],
+        }
+        ws = ct.quality_warnings(self._plan(st))
+        self.assertTrue(any("action.text has 3 sentences" in w for w in ws), ws)
+        self.assertTrue(any("expect has 2 sentences" in w for w in ws), ws)
+
+        # List form clears both warnings
+        st_list = dict(st, action={"kind": "manual", "text": ["Open your bags.", "Move an item.", "Click Run."]},
+                       expect=["A tooltip shows.", "A sound plays. Press Pass."])
+        self.assertEqual(ct.quality_warnings(self._plan(st_list)), [])
+
+        # "on purpose" in notes suppresses multi-sentence warnings
+        st_op = dict(st, notes="Multi-sentence on purpose.")
+        self.assertEqual(ct.quality_warnings(self._plan(st_op)), [])
+
+    def test_long_sentence_warns_above_25_words(self):
+        long_text = " ".join(["word"] * 26) + "."
+        st = {
+            "id": "a.1", "title": "Long",
+            "action": {"kind": "manual", "text": long_text},
+            "expect": "It works. Press Pass.",
+            "verify": ["player"],
+        }
+        ws = ct.quality_warnings(self._plan(st))
+        self.assertTrue(any("26 words" in w for w in ws), ws)
+
+        ok_text = " ".join(["word"] * 25) + "."
+        st_ok = dict(st, action={"kind": "manual", "text": ok_text})
+        self.assertEqual(ct.quality_warnings(self._plan(st_ok)), [])
+
+    def test_manual_step_with_required_assertions_warns_without_notes(self):
+        st = {
+            "id": "a.1", "title": "Should be auto",
+            "action": {"kind": "manual", "text": "Press Run."},
+            "expect": "Chat shows ok. Press Pass.",
+            "verify": ["player", "assertions"],
+            "assertions": [{"kind": "log", "source": "debug", "contains": "ok"}],
+        }
+        ws = ct.quality_warnings(self._plan(st))
+        self.assertTrue(any("make it auto: true" in w for w in ws), ws)
+
+        st_noted = dict(st, notes="Player checks visual layout.")
+        self.assertEqual(ct.quality_warnings(self._plan(st_noted)), [])
+
+        st_diag = dict(st, assertions=[{"kind": "log", "source": "debug", "contains": "ok", "diagnostic": True}])
+        self.assertEqual(ct.quality_warnings(self._plan(st_diag)), [])
+
+    def test_manual_step_missing_press_prompt_warns(self):
+        st = {
+            "id": "a.1", "title": "No prompt",
+            "action": {"kind": "manual", "text": "Hover the item."},
+            "expect": "A tooltip appears.",
+            "verify": ["player"],
+        }
+        ws = ct.quality_warnings(self._plan(st))
+        self.assertTrue(any("does not end with a button press" in w for w in ws), ws)
+
+        st_ok = dict(st, expect="A tooltip appears. Press |cffffd100Pass|r.")
+        self.assertEqual(ct.quality_warnings(self._plan(st_ok)), [])
+
+    def test_absence_auto_step_timeout_over_60_warns_without_notes(self):
+        st = {
+            "id": "a.1", "title": "Absence",
+            "action": {"kind": "manual", "text": "Press Run."},
+            "expect": "Nothing appears. The card records the result by itself.",
+            "verify": ["assertions"],
+            "auto": True,
+            "timeout": 120,
+            "assertions": [{"kind": "log", "source": "debug", "contains": "err", "absent": True}],
+        }
+        ws = ct.quality_warnings(self._plan(st))
+        self.assertTrue(any("timeout 120s" in w for w in ws), ws)
+
+        st_short = dict(st, timeout=60)
+        self.assertEqual(ct.quality_warnings(self._plan(st_short)), [])
+
+        st_noted = dict(st, notes="Boss fight can last two minutes.")
+        self.assertEqual(ct.quality_warnings(self._plan(st_noted)), [])
 
 
 if __name__ == "__main__":

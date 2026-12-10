@@ -1,0 +1,55 @@
+scenarios:
+  - id: feature-with-log
+    title: Small feature change with logging, pure helper, and visual popup
+    fixture_addon: fixtures/SampleAddon
+    prompt: >-
+      Draft a CheckThat feature plan for SampleAddon (both clients, enUS, plans/sample.yaml).
+      In scope: the new formatGold helper (exposed via CheckThat.Entry), the /sample alert command
+      (which logs "[sample] alert shown" and shows a centered alert banner), and confirming no Lua
+      errors occur.
+    expect:
+      purpose: feature
+      has_offline: true
+      min_auto_ratio: 0.5
+      max_warnings: 0
+
+  - id: foundation-gate
+    title: Foundation release-gate plan with test-settings mode
+    fixture_addon: fixtures/SampleAddon
+    prompt: >-
+      Draft a CheckThat foundation release-gate plan for SampleAddon (both clients, enUS,
+      plans/sample-foundation.yaml). Pillars: addon load and version, alert trigger and display,
+      test-settings mode across /reload, and no Lua errors. Any character in a capital city.
+    expect:
+      purpose: foundation
+      max_steps: 12
+      min_auto_ratio: 0.6
+      max_warnings: 0
+
+  - id: multi-step-workflow
+    title: Multi-action player workflow requiring checkboxes and short absence timeout
+    fixture_addon: fixtures/SampleAddon
+    prompt: >-
+      Draft a CheckThat feature plan for SampleAddon (classic-era, enUS, plans/sample-workflow.yaml)
+      covering a player workflow where the tester opens their bags, moves an item to another slot,
+      and runs /sample alert, plus a negative case checking that no "[sample] alert error" line
+      appears during a 30-second window.
+    expect:
+      purpose: feature
+      min_checklist_steps: 1
+      min_auto_ratio: 0.5
+      max_warnings: 0
+
+  - id: revise-after-run
+    title: Post-run revision distinguishing plan fault from addon fault
+    fixture_addon: fixtures/SampleAddon
+    fixture_plan: fixtures/revise-run/sample-broken.yaml
+    fixture_run: fixtures/revise-run/run-sample.json
+    prompt: >-
+      Revise fixtures/revise-run/sample-broken.yaml using the collected run in
+      fixtures/revise-run/run-sample.json. Classify each failing step as plan fault or addon fault,
+      fix only plan faults without changing step IDs, and report what to do next.
+    expect:
+      plan_fault_steps: [sa.alert]
+      addon_fault_steps: [sa.errors]
+      preserve_step_ids: true

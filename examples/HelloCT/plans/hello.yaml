@@ -29,7 +29,7 @@ sections:
     action:
       kind: copy-slash
       text: /hello reset
-    expect: 'Chat shows "HelloCT: 0 bag updates". The card records the result by itself. If the step fails, stop and copy HelloCT 0.1.0 into the game again.'
+    expect: 'Chat shows "HelloCT: 0 bag updates". The card records the result by itself.'
     verify:
     - assertions
     auto: true
@@ -54,7 +54,9 @@ sections:
     title: Move an item in your bags, then count
     action:
       kind: manual
-      text: Open your bags and move any item to another slot. Then click Run.
+      text:
+      - Open your bags and move any item to another slot.
+      - Click Run.
       commands:
       - /hello
     expect: Chat says "HelloCT:" and a number of bag updates that is 1 or more. The card records the result by itself.

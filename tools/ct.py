@@ -694,6 +694,86 @@ def size_warnings(plan):
 
 FOUNDATION_STEPS_MAX = 12  # about one step per pillar (#219)
 LOG_WORDS = re.compile(r"\blog(?:s|ged|ging)?\b(?!\s+(?:in|out|on)\b)", re.I)
+PRESS_PROMPT = re.compile(r"\b(?:press|click)\s+(?:pass|fail|skip|partial)\b", re.I)
+TRAILING_BOILERPLATE = re.compile(
+    r"(?:\s+(?:The card (?:records the result|moves on) by itself\.|(?:Press|Click)\s+(?:Pass|Fail|Skip|Partial)[^.!?]*[.!?]))+$",
+    re.I,
+)
+SENTENCE_SPLIT = re.compile(r"[.!?]+\s+(?=[A-Z0-9\"'(])")
+SENTENCE_WORDS_MAX = 25
+ABSENCE_TIMEOUT_MAX = 60
+
+def _strip_color(text):
+    return re.sub(r"\|c[0-9a-fA-F]{8}|\|r", "", text or "").strip()
+
+def _sentences(text, strip_boilerplate=False):
+    s = _strip_color(text)
+    if strip_boilerplate:
+        s = TRAILING_BOILERPLATE.sub("", s).strip()
+    if not s:
+        return []
+    return [p.strip() for p in SENTENCE_SPLIT.split(s) if p.strip()]
+
+def quality_warnings(plan):
+    """Opt-in plan quality warnings when a plan declares purpose: multi-instruction Do/Expect strings,
+    overly long player sentences, manual steps with required assertions that could be auto, manual steps
+    missing a button-press prompt, and absence auto steps with timeout > 60s without notes."""
+    if not plan.get("purpose"):
+        return []
+    out = []
+    for sec in expand_cases(plan)["sections"]:
+        for st in sec["steps"]:
+            sid = st["id"]
+            act = st.get("action") or {}
+            notes = (st.get("notes") or "").strip()
+            on_purpose = "on purpose" in notes.lower()
+            is_copy_slash = act.get("kind") == "copy-slash"
+            act_text = act.get("text")
+            if not is_copy_slash and act_text is not None:
+                if isinstance(act_text, str):
+                    sents = _sentences(act_text)
+                    if len(sents) > 1 and not on_purpose:
+                        out.append("%s: action.text has %d sentences in one string: split into separate steps or a 2-6 item list" % (sid, len(sents)))
+                    for s in sents:
+                        wc = len(re.findall(r"\S+", s))
+                        if wc > SENTENCE_WORDS_MAX:
+                            out.append("%s: action.text sentence has %d words (more than %d): use short active sentences" % (sid, wc, SENTENCE_WORDS_MAX))
+                elif isinstance(act_text, list):
+                    for item in act_text:
+                        for s in _sentences(item):
+                            wc = len(re.findall(r"\S+", s))
+                            if wc > SENTENCE_WORDS_MAX:
+                                out.append("%s: action.text item has %d words (more than %d): use short active sentences" % (sid, wc, SENTENCE_WORDS_MAX))
+            exp = st.get("expect")
+            if exp is not None:
+                if isinstance(exp, str):
+                    sents = _sentences(exp, strip_boilerplate=True)
+                    if len(sents) > 1 and not on_purpose:
+                        out.append("%s: expect has %d sentences in one string: split into separate steps or a 2-6 item list" % (sid, len(sents)))
+                    for s in sents:
+                        wc = len(re.findall(r"\S+", s))
+                        if wc > SENTENCE_WORDS_MAX:
+                            out.append("%s: expect sentence has %d words (more than %d): use short active sentences" % (sid, wc, SENTENCE_WORDS_MAX))
+                elif isinstance(exp, list):
+                    for item in exp:
+                        for s in _sentences(item, strip_boilerplate=True):
+                            wc = len(re.findall(r"\S+", s))
+                            if wc > SENTENCE_WORDS_MAX:
+                                out.append("%s: expect item has %d words (more than %d): use short active sentences" % (sid, wc, SENTENCE_WORDS_MAX))
+            assertions = st.get("assertions") or []
+            if not st.get("auto"):
+                req = [a for a in assertions if not a.get("diagnostic")]
+                if req and not notes:
+                    out.append("%s: manual step has required assertions and no notes: make it auto: true, or note why player judgment is needed" % sid)
+                last_exp = _strip_color(exp[-1]) if isinstance(exp, list) and exp else (_strip_color(exp) if isinstance(exp, str) else "")
+                if last_exp and not PRESS_PROMPT.search(last_exp):
+                    out.append("%s: manual step expect does not end with a button press (for example \"Press Pass.\")" % sid)
+            else:
+                has_absence = any(a.get("absent") or a.get("missing") for a in assertions)
+                timeout = st.get("timeout")
+                if has_absence and isinstance(timeout, (int, float)) and timeout > ABSENCE_TIMEOUT_MAX and not notes:
+                    out.append("%s: absence step has timeout %ds (more than %ds): shorten timeout or explain the wait in notes" % (sid, int(timeout), ABSENCE_TIMEOUT_MAX))
+    return out
 
 def wording_warnings(plan):
     """Messages for technical wording, only in a plan that declares a purpose (opt-in, #219): a slash command in action text
@@ -761,7 +841,7 @@ def print_warnings(plan, toc=None):
     w = version_warning(plan)
     if w:
         print("warning: " + w)
-    for w in size_warnings(plan) + wording_warnings(plan) + reference_warnings(plan) + cleanup_warnings(plan):
+    for w in size_warnings(plan) + wording_warnings(plan) + quality_warnings(plan) + reference_warnings(plan) + cleanup_warnings(plan):
         print("warning: " + w)
 
 def merge_sections(plan):

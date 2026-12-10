@@ -6,17 +6,17 @@ Ask your agent in plain words: *"write a CheckThat test plan for this branch"*, 
 
 ## `ct-test-plan`
 
-Interviews you one question at a time and drafts a plan one step at a time.
+Inspects your repository first, groups open choices with repo-backed defaults, confirms a Plan Blueprint table, and drafts validated plan YAML. Specialized guides (`schema-cheatsheet.md`, `plan-shapes.md`, `offline.md`, `revise.md`, `reference.md`) load on demand so the core workflow stays focused.
 
 - **Scopes before drafting.** Puts pure Lua logic into `ct test` ([Test your addon's Lua](addon-tests.md)) or an `offline:` block and keeps in-game steps for what a fake game cannot prove. Never does a blind one-for-one conversion of a manual test document.
+- **Plan Blueprint gate.** Maps every scope item or pillar to unit/offline/in-game, auto vs manual, evidence, and clients before writing YAML.
 - **Foundation vs. feature plans.** Sets `purpose` on the plan:
   - A **foundation plan** is your release gate: one step per pillar (8 to 12 steps total) for one character of any class in one location.
   - A **feature plan** tests one feature deeply (edge cases, negative cases, combat, or specific characters) when that feature changes.
-- **Player language and sizing.** Writes action text in plain player terms (keeping slash commands behind **Run**) and writes `expect` around what appears on screen—never what gets logged. Keeps plans to at most 25 steps and sections to at most 10, splitting larger scopes into a plan set by area.
+- **Auto by default, simple steps, and player language.** Defaults to `auto: true` whenever unconditional log lines, facts, or state probes settle a step alone; leaves manual steps only for visuals, sound, or unlogged behavior (ending `expect` with `Press Pass.`). Writes one short active sentence per action/result (<=25 words) or uses a 2–6 item list so the card renders checkboxes, keeping slash commands behind **Run** and never mentioning logs in `expect`. Keeps plans to at most 25 steps and sections to at most 10, splitting larger scopes into a plan set by area.
 - **Test settings.** Recommends a test-settings mode when a plan depends on specific addon settings ([Test settings](authoring-plans.md#test-settings)).
-- **Simple steps by default.** Drafts one action and one expected result per step unless you ask for a compound step.
 - **Recorded mocks.** In `offline:` blocks, prefers real recorded API answers over hand-written mocks, and guides you through recording missing calls with CTProbe (`/ctp record <call>`; see [Record your own calls](offline-and-recordings.md#record-your-own-calls)).
-- **Pre-run gate.** Runs `ct validate`, `ct compile`, `ct replay-flow`, `ct lines`, `ct offline`, and a card-level review before handing over a plan, fixing every finding first.
+- **Pre-run gate.** Runs `ct validate` (including quality warnings), `ct compile`, `ct replay-flow`, `ct lines`, `ct offline`, and a card-level review before handing over a plan, fixing every finding first.
 - **Post-run revisions.** Classifies failing steps into plan faults, addon faults, or unknown; edits only plan faults; keeps step IDs stable (`ct diff` tracks steps by ID); and tells you whether to `/ct rerun failed` or import the updated plan.
 - **Multi-character role sets.** Splits checks needing multiple characters into one plan per role named `<name>.<role>.yaml` (for example `myaddon.bank.yaml` and `myaddon.alt.yaml`), with each preamble naming its partner plans.
 

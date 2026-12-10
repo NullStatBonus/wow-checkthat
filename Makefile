@@ -110,7 +110,9 @@ build-plugin:
 	@rm -rf "$(PLUGIN_DIR)" && mkdir -p "$(PLUGIN_DIR)/.claude-plugin" "$(PLUGIN_DIR)/skills" || exit 1; \
 	for pair in ct-test-plan:plan ct-verify:verify; do src=$${pair%%:*}; dst=$${pair##*:}; \
 	  cp -R "skills/$$src" "$(PLUGIN_DIR)/skills/$$dst" || { echo "build-plugin: copying $$src failed" >&2; exit 1; }; \
-	  sed -e 's/ct-test-plan/plan/g' -e 's/ct-verify/verify/g' "skills/$$src/SKILL.md" > "$(PLUGIN_DIR)/skills/$$dst/SKILL.md" || exit 1; \
+	  for md in "skills/$$src"/*.md; do \
+	    sed -e 's/ct-test-plan/plan/g' -e 's/ct-verify/verify/g' "$$md" > "$(PLUGIN_DIR)/skills/$$dst/$$(basename "$$md")" || exit 1; \
+	  done; \
 	done; \
 	sh tools/bundle.sh "$(PLUGIN_DIR)/skills/plan/ct" "$(BUNDLE)" "$(BUNDLE_DIR)" || exit 1; \
 	ver=$$(cat "$(PLUGIN_DIR)/skills/plan/ct/VERSION"); sha=$$(git rev-parse --short=12 HEAD 2>/dev/null); ver="$$ver$${sha:++$$sha}"; \

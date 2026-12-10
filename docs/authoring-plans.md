@@ -132,7 +132,7 @@ Run these steps from the folder that holds your addon folder (for example the pa
    - the plan has more than 25 steps or a section has more than 10 (each `cases` entry counts as a step);
    - player-facing text (`action.text`, `setup`, `expect`) refers to a step by number or id instead of what the player did (add `on purpose` in `notes` if the game itself displays the id);
    - the first step's version check accepts an older build than the TOC's `## Version:` (when `--addon-src` is passed or `offline.toc` exists);
-   - a plan that sets `purpose` puts a slash command in `action.text` or `expect`, mentions logs in `expect`, or exceeds 12 steps on a `foundation` plan;
+   - a plan that sets `purpose` puts a slash command in `action.text` or `expect`, mentions logs in `expect`, exceeds 12 steps on a `foundation` plan, packs multiple sentences into a single `action.text`/`expect` string, writes player sentences over 25 words, leaves a step manual when it has required assertions and no `notes`, omits a button press (`Press Pass.`) from a manual step's `expect`, or sets `timeout` above 60s on an absence step without `notes`;
    - the `CheckThat integration:` stamp in the addon's `AGENTS.md` (or `CLAUDE.md`) is older than the toolkit's [integration contract](agent-integration.md). It looks in the current folder and its parents up to the one with `.git`, and names each number that is behind. It says nothing when there is no stamp. `ct doctor --tools` prints the same warning. Neither changes the exit code.
 
 3. **Run offline checks and dry-run the flow.**
@@ -220,7 +220,12 @@ Write both kinds in player language: `action.text` states what the player does (
 When a plan sets `purpose`, `ct validate` warns (without failing) about:
 - a slash command written inside `action.text` or `expect` (except `copy-slash` text, which is the command itself);
 - `"log"`, `"logs"`, `"logged"`, or `"logging"` in `expect` (`"log in"`, `"log out"`, and `"log on"` are allowed);
-- a `foundation` plan with more than 12 steps (counting `cases`).
+- a `foundation` plan with more than 12 steps (counting `cases`);
+- a non-`copy-slash` `action.text` string or `expect` string with more than one sentence (excluding trailing `Press Pass.` or `The card records the result by itself.` boilerplate, and suppressed by `on purpose` in `notes`)—split into consecutive steps or a 2–6 item list;
+- any sentence or list item in `action.text` or `expect` over 25 words;
+- a manual step that has required assertions and no `notes` explaining why player judgment is still needed (suggesting `auto: true`);
+- a manual step whose `expect` does not end with a button press (for example `Press Pass.`);
+- an `auto: true` absence step (`absent: true` or `missing: true`) with `timeout` above 60 seconds and no `notes` explaining the wait.
 
 ## Plan sets
 
