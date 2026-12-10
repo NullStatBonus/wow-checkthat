@@ -20,20 +20,20 @@ local job = assert(Json.Decode(f:read("*a")))
 f:close()
 
 local OPTIONS = { mocks = true, savedVariables = true, checkThat = true, clients = true, uncachedItems = true, character = true, perCharacter = true,
-    level = true, state = true, failOnError = true }
+    level = true, state = true, failOnError = true, predicts = true }
 local CLIENTS = { era = true, forever = true }
 local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckThat's global is there (docs/addon-tests.md)
 local tests = {}
 -- The test file's `...`: fields are only added, never removed or changed in meaning.
 -- client and interface say which client this run of the file is for, so a file can pick its mocks before it registers tests.
-local ct = { API = 4, client = job.client, interface = job.interface } -- 4: failOnError option; 3: ctx.character and the state option (offline level 9); 2: ctx.addonSent and the level option (offline level 8)
+local ct = { API = 5, client = job.client, interface = job.interface } -- 5: predicts option for ct drift; 4: failOnError option; 3: ctx.character and the state option (offline level 9); 2: ctx.addonSent and the level option (offline level 8)
 function ct.test(name, options, fn)
     if fn == nil then fn, options = options, nil end
     if type(name) ~= "string" or name == "" then error("ct.test: the first value is the test's name", 2) end
     if type(fn) ~= "function" then error(("ct.test %q: the last value is the test function"):format(name), 2) end
     if options ~= nil and type(options) ~= "table" then error(("ct.test %q: the options are a table"):format(name), 2) end
     for k in pairs(options or {}) do
-        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state or failOnError)"):format(name, tostring(k)), 2) end
+        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError or predicts)"):format(name, tostring(k)), 2) end
     end
     local order = (options or {}).checkThat
     if type(order) == "table" then -- { api = n }: CheckThat's API as an older version had it (#339)
@@ -61,6 +61,15 @@ function ct.test(name, options, fn)
     local foe = (options or {}).failOnError
     if foe ~= nil and type(foe) ~= "boolean" then
         error(("ct.test %q: failOnError is true or false"):format(name), 2)
+    end
+    local preds = (options or {}).predicts
+    if preds ~= nil then
+        local bad = type(preds) ~= "table" or #preds == 0
+        if not bad then
+            for i = 1, #preds do if type(preds[i]) ~= "string" or preds[i] == "" then bad = true end end
+            for k in pairs(preds) do if type(k) ~= "number" or k < 1 or k > #preds or k % 1 ~= 0 then bad = true end end
+        end
+        if bad then error(("ct.test %q: predicts is a list of step ids"):format(name), 2) end
     end
     tests[#tests + 1] = { name = name, options = options or {}, fn = fn }
 end
@@ -101,6 +110,7 @@ for _, t in ipairs(tests) do
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early",
             failOnError = foe })
         local res = { name = t.name, ok = false }
+        if t.options.predicts then res.predicts = t.options.predicts end
         if not rok then
             res.detail = "the runner failed: " .. tostring(r)
         else

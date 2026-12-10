@@ -866,6 +866,7 @@ class HookStaging(HookBase, unittest.TestCase):
         for command in ("bash -c 'git push'", 'eval "git push"', 'echo "$(git push)"'):
             self.assertEqual(self.run_hook(command, r.dir)[0], 2, command)
 
+    @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_guessed_line_is_judged_on_the_working_copy_and_accepts_three_trees(self):
         r = Repo(self)
         r.write(".gitignore", "build/\n")

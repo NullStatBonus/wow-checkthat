@@ -1041,5 +1041,65 @@ test("feat/ctprobe-shapes: H.harvestData reads <client>-items.json beside maps a
     os.execute("rm -rf " .. dir)
 end)
 
+test("#403 level 9: UIDropDownMenu button click, SetSelectedName, DropdownButton Pick/Rotate, MinimalSlider steppers, and ChatEdit_ActivateChat", function()
+    local function f()
+        -- UIDropDownMenu
+        local dd = CreateFrame("Frame", "CT403DD", UIParent, "UIDropDownMenuTemplate")
+        local picked
+        UIDropDownMenu_Initialize(dd, function(self, level)
+            local info = UIDropDownMenu_CreateInfo()
+            info.text = "Alpha"; info.value = "a"; info.arg1 = 42
+            info.func = function(_, a1) picked = a1 end
+            UIDropDownMenu_AddButton(info, level)
+        end)
+        ToggleDropDownMenu(1, nil, dd)
+        DropDownList1Button1:Click()
+        UIDropDownMenu_SetSelectedName(dd, "Alpha")
+        local ddName = UIDropDownMenu_GetSelectedName(dd)
+        -- DropdownButton
+        local d = CreateFrame("DropdownButton", nil, UIParent)
+        local cur = "One"
+        d:SetupMenu(function(_, root)
+            root:CreateRadio("One", function() return cur == "One" end, function() cur = "One" end)
+            root:CreateRadio("Two", function() return cur == "Two" end, function() cur = "Two" end)
+        end)
+        d:OpenMenu()
+        local wasOpen = d:IsMenuOpen()
+        d:Pick("Two")
+        local afterPick = cur
+        d:Rotate(1)
+        local afterRotate = cur
+        -- MinimalSliderWithSteppers
+        local sl = CreateFrame("Frame", nil, UIParent)
+        Mixin(sl, MinimalSliderWithSteppersMixin)
+        sl:OnLoad()
+        sl:Init(5, 0, 10, 10)
+        sl.Forward:Click()
+        local v1 = sl:GetValue()
+        sl.Back:Click()
+        local v2 = sl:GetValue()
+        -- ChatEdit_ActivateChat + ChatEdit_InsertLink
+        ChatEdit_ActivateChat(ChatFrame1EditBox)
+        local inserted = ChatEdit_InsertLink("|cff00ff00[Link]|r")
+        local active = ChatEdit_GetActiveWindow() == ChatFrame1EditBox
+        ChatEdit_DeactivateChat(ChatFrame1EditBox)
+        return picked, ddName, wasOpen, d:IsMenuOpen(), afterPick, afterRotate, v1, v2, inserted, active
+    end
+    T.eq(ok(9, f, FOREVER), "returned [42, Alpha, true, false, Two, One, 6, 5, true, true]")
+end)
+
+test("#404 level 9: C_AddOns.LoadAddOn loads known Blizzard_* LoD addons and fires ADDON_LOADED", function()
+    local function f()
+        local loaded = {}
+        local fr = CreateFrame("Frame")
+        fr:RegisterEvent("ADDON_LOADED")
+        fr:SetScript("OnEvent", function(_, _, name) loaded[#loaded + 1] = name end)
+        local ok1 = C_AddOns.LoadAddOn("Blizzard_MacroUI")
+        local ok2 = C_AddOns.IsAddOnLoaded("Blizzard_MacroUI")
+        local ok3, why = C_AddOns.LoadAddOn("Blizzard_Nothing")
+        return ok1, ok2, ok3, why, table.concat(loaded, ",")
+    end
+    T.eq(ok(9, f, FOREVER), "returned [true, true, false, MISSING, Blizzard_MacroUI]")
+end)
 
 W.finish()

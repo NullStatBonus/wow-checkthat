@@ -344,4 +344,62 @@ test("clientSnapshot caches initialized client state and restores dirty globals 
     _G.SnapBaseGlobal = nil
 end)
 
+test("mid-step taint tracking, hooksecurefunc execution taint, and ADDON_ACTION_BLOCKED (#477)", function()
+    local restore = H.snapshot(); T.finally(restore)
+    local st = H.stubClient({ client = "era", widgets = true, taint = true })
+    -- Table-field taint on C_ namespaces
+    T.eq((issecurevariable(C_Timer, "After")), true, "C_Timer.After starts secure")
+    local origAfter = C_Timer.After
+    hooksecurefunc(C_Timer, "After", function() end)
+    T.eq((issecurevariable(C_Timer, "After")), true, "hooksecurefunc leaves C_Timer.After secure")
+    C_Timer.After = function() end
+    local sec, who = issecurevariable(C_Timer, "After")
+    T.eq(sec, false); T.eq(who, "Addon", "replacing C_Timer.After taints it")
+    C_Timer.After = origAfter
+    T.eq((issecurevariable(C_Timer, "After")), false, "restoring does not clear table-field taint")
+    -- Execution taint during hooksecurefunc post-hook
+    local seenSecureInside
+    T.eq(issecure(), true, "starts in secure execution")
+    hooksecurefunc("print", function() seenSecureInside = issecure() end)
+    print("hello")
+    T.eq(seenSecureInside, false, "post-hook runs tainted")
+    T.eq(issecure(), true, "execution returns to secure after post-hook")
+    -- ADDON_ACTION_BLOCKED emitted on protected frame method in combat
+    local blockedEvents = {}
+    local listener = CreateFrame("Frame")
+    listener:RegisterEvent("ADDON_ACTION_BLOCKED")
+    listener:SetScript("OnEvent", function(_, ev, addon, fn)
+        blockedEvents[#blockedEvents + 1] = { ev = ev, addon = addon, fn = fn }
+    end)
+    local btn = CreateFrame("Button", "CTSecBtn477", UIParent, "SecureActionButtonTemplate")
+    st.combat = true
+    T.raises(function() btn:Hide() end, "Interface action failed")
+    T.eq(#blockedEvents, 1, "ADDON_ACTION_BLOCKED fired")
+    T.eq(blockedEvents[1].addon, "Addon")
+    T.eq(blockedEvents[1].fn, "Hide")
+    T.eq(#st.blockedActions, 1)
+    T.eq(st.blockedActions[1].action, "Hide")
+end)
+
+test("state-driver conditionals cover exists, harm, help, dead, group, mounted, stealth, form (#477)", function()
+    local restore = H.snapshot(); T.finally(restore)
+    local st = H.stubClient({ client = "era", widgets = true })
+    local units = { target = { exists = true, harm = true, help = false, dead = false }, focus = { exists = true, harm = false, help = true, dead = true } }
+    H.stub(_G, "UnitExists", function(u) return units[u] and units[u].exists or false end)
+    H.stub(_G, "UnitCanAttack", function(_, u) return units[u] and units[u].harm or false end)
+    H.stub(_G, "UnitIsFriend", function(_, u) return units[u] and units[u].help or false end)
+    H.stub(_G, "UnitIsDeadOrGhost", function(u) return units[u] and units[u].dead or false end)
+    H.stub(_G, "IsInGroup", function() return true end)
+    H.stub(_G, "IsInRaid", function() return false end)
+    H.stub(_G, "IsMounted", function() return true end)
+    H.stub(_G, "IsStealthed", function() return false end)
+    H.stub(_G, "GetShapeshiftForm", function() return 2 end)
+    T.eq(SecureCmdOptionParse("[exists,harm,nodead] attack; idle"), "attack")
+    T.eq(SecureCmdOptionParse("[@focus,help,dead] res; none"), "res")
+    T.eq(SecureCmdOptionParse("[group:raid] raid; [group:party] party; solo"), "party")
+    T.eq(SecureCmdOptionParse("[mounted,nostealth] ride; walk"), "ride")
+    T.eq(SecureCmdOptionParse("[form:1] bear; [form:2/3] cat; human"), "cat")
+    T.eq(SecureCmdOptionParse("[noform:1] notbear; bear"), "notbear")
+end)
+
 finish()

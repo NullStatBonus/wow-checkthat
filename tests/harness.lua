@@ -399,8 +399,12 @@ end
 -- skipped. Any other conditional is false (a choice: issue #306), also a mod:<action> such as mod:SELFCAST. ctx.modifier presses the
 -- left key, so [mod:lshift] holds with [mod:shift] (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1) and [mod:rshift] does not:
 -- the wiki's "Macro conditionals" reads mod:rshift as the right Shift key, and the same for lctrl, rctrl, lalt and ralt (#310).
-local KNOWN_COND = { combat = true, mod = true, modifier = true }
-local function condTrue(tok, st)
+local KNOWN_COND = {
+    combat = true, mod = true, modifier = true,
+    exists = true, harm = true, help = true, dead = true,
+    group = true, mounted = true, stealth = true, form = true, stance = true,
+}
+local function condTrue(tok, st, unit)
     tok = tok:match("^%s*(.-)%s*$")
     if tok == "" or tok:sub(1, 1) == "@" or tok:match("^target%s*=") then return true end
     local name, arg = tok:match("^([%a]+)%s*:?%s*(.-)$")
@@ -409,8 +413,45 @@ local function condTrue(tok, st)
     local neg = false
     if not KNOWN_COND[name] and name:sub(1, 2) == "no" and KNOWN_COND[name:sub(3)] then neg, name = true, name:sub(3) end
     if not KNOWN_COND[name] then return false end
+    local u = unit or "target"
     local v
-    if name == "combat" then v = st.combat and true or false
+    if name == "combat" then
+        v = st.combat and true or false
+    elseif name == "exists" then
+        v = type(_G.UnitExists) == "function" and (_G.UnitExists(u) and true or false) or false
+    elseif name == "harm" then
+        v = type(_G.UnitExists) == "function" and _G.UnitExists(u) and type(_G.UnitCanAttack) == "function" and (_G.UnitCanAttack("player", u) and true or false) or false
+    elseif name == "help" then
+        v = type(_G.UnitExists) == "function" and _G.UnitExists(u) and type(_G.UnitIsFriend) == "function" and (_G.UnitIsFriend("player", u) and true or false) or false
+    elseif name == "dead" then
+        v = type(_G.UnitIsDeadOrGhost) == "function" and (_G.UnitIsDeadOrGhost(u) and true or false) or false
+    elseif name == "group" then
+        local inGrp = type(_G.IsInGroup) == "function" and (_G.IsInGroup() and true or false) or false
+        local inRaid = type(_G.IsInRaid) == "function" and (_G.IsInRaid() and true or false) or false
+        if arg == "" then
+            v = inGrp or inRaid
+        elseif arg:lower() == "raid" then
+            v = inRaid
+        elseif arg:lower() == "party" then
+            v = inGrp and not inRaid
+        else
+            v = false
+        end
+    elseif name == "mounted" then
+        v = type(_G.IsMounted) == "function" and (_G.IsMounted() and true or false) or false
+    elseif name == "stealth" then
+        v = type(_G.IsStealthed) == "function" and (_G.IsStealthed() and true or false) or false
+    elseif name == "form" or name == "stance" then
+        local cur = type(_G.GetShapeshiftForm) == "function" and (tonumber(_G.GetShapeshiftForm()) or 0) or 0
+        if arg == "" then
+            v = cur > 0
+        else
+            v = false
+            for num in arg:gmatch("[^/]+") do
+                local n = tonumber(num:match("^%s*(.-)%s*$"))
+                if n and n == cur then v = true; break end
+            end
+        end
     else
         local mods = st.mods or {}
         if arg == "" then v = (mods.shift or mods.ctrl or mods.alt) and true or false
@@ -437,8 +478,14 @@ function H.optionParse(text, st)
             end
             local hit = #groups == 0
             for _, g in ipairs(groups) do
+                local unit = nil
+                for tok in (g .. ","):gmatch("([^,]*),") do
+                    local t = tok:match("^%s*(.-)%s*$")
+                    local u = t:match("^@(.+)$") or t:match("^target%s*=%s*(.+)$")
+                    if u and u ~= "" then unit = u end
+                end
                 local all = true
-                for tok in (g .. ","):gmatch("([^,]*),") do if not condTrue(tok, st) then all = false; break end end
+                for tok in (g .. ","):gmatch("([^,]*),") do if not condTrue(tok, st, unit) then all = false; break end end
                 if all then hit = true; break end
             end
             if hit then return (rest:match("^%s*(.-)%s*$")) end
@@ -546,6 +593,8 @@ local REAL = {
     GetScript = function(self, ev) return self.scripts[ev] end,
     -- SetScript replaces the handler and clears the hooks on it (wiki: ScriptRegion:HookScript)
     SetScript = function(self, ev, fn) self.scripts[ev] = fn; self.hooks[ev] = nil end,
+    RegisterEvent = function(self, ev) if type(ev) == "string" then local e = rawget(self, "events"); if type(e) ~= "table" then e = {}; rawset(self, "events", e) end; e[ev] = true; return true end end,
+    UnregisterEvent = function(self, ev) local e = rawget(self, "events"); if type(e) == "table" and ev ~= nil then e[ev] = nil; return true end end,
     GetAlpha = function(self) return W[self] and W[self].alpha or 1 end,
     SetAlpha = function(self, a) ws(self).alpha = clampAlpha(a) end,
     GetScale = function(self) return W[self] and W[self].scale or 1 end,
@@ -1084,7 +1133,18 @@ local function sharedMeta(frames, kind, census)
                 or (frames.l9 and SMF9[k] and type(self) == "table" and (tostring(rawget(self, "kind")):lower() == "scrollingmessageframe"
                     or tostring(rawget(self, "name")):match("^ChatFrame%d+$")) and smfMethod(k)) or member(frames, k)
             if type(self) == "table" and self.protected and BLOCKED_IN_COMBAT[k] then
+                if frames.st and frames.st.checkTaint then frames.st.checkTaint() end
                 if inCombat() then
+                    if frames.st then
+                        frames.st.blockedActions = frames.st.blockedActions or {}
+                        frames.st.blockedActions[#frames.st.blockedActions + 1] = { addon = "Addon", action = k, frame = self.name }
+                    end
+                    for _, fr in ipairs(frames) do
+                        local evs, sc = rawget(fr, "events"), rawget(fr, "scripts")
+                        if type(evs) == "table" and evs.ADDON_ACTION_BLOCKED and type(sc) == "table" and sc.OnEvent then
+                            pcall(sc.OnEvent, fr, "ADDON_ACTION_BLOCKED", "Addon", k)
+                        end
+                    end
                     error(("Interface action failed because of an AddOn: %s on protected frame %s in combat"):format(k, tostring(self.name)), 2)
                 end
             end
@@ -1253,7 +1313,7 @@ function H.expandParent(name, parent)
 end
 function stubFrame(frames, template, name, kind, parent, census)
     if template and frames.l8 and type(template) == "string" then noteUnknownTemplate(frames, template) end
-    local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, template = template, name = name, kind = kind }
+    local f = { shown = true, scripts = {}, hooks = {}, attrs = {}, drivers = {}, events = {}, template = template, name = name, kind = kind }
     if frames.real and parent then ws(f).parent = parent end
     f.protected = (template and template:find("Secure", 1, true)) and true or false
     frames[#frames + 1] = f
@@ -1302,7 +1362,18 @@ function stubFrame(frames, template, name, kind, parent, census)
         local fn = rawget(f, "lines") and ((frames.l9 and TOOLTIP9[k]) or (frames.real and TOOLTIP7 or TOOLTIP)[k]) or member(frames, k)
         if not (f.protected and BLOCKED_IN_COMBAT[k]) then return fn end
         return function(self, ...)
+            if frames.st and frames.st.checkTaint then frames.st.checkTaint() end
             if inCombat() then
+                if frames.st then
+                    frames.st.blockedActions = frames.st.blockedActions or {}
+                    frames.st.blockedActions[#frames.st.blockedActions + 1] = { addon = "Addon", action = k, frame = self.name }
+                end
+                for _, fr in ipairs(frames) do
+                    local evs, sc = rawget(fr, "events"), rawget(fr, "scripts")
+                    if type(evs) == "table" and evs.ADDON_ACTION_BLOCKED and type(sc) == "table" and sc.OnEvent then
+                        pcall(sc.OnEvent, fr, "ADDON_ACTION_BLOCKED", "Addon", k)
+                    end
+                end
                 error(("Interface action failed because of an AddOn: %s on protected frame %s in combat"):format(k, tostring(self.name)), 2)
             end
             if k == "SetPoint" then
@@ -1327,6 +1398,14 @@ end
 -- yet: ADDON_ACTION_BLOCKED needs an in-game probe of a Blizzard path that reads a tainted global.
 function H.taint(st)
     st.tainted = {}
+    st.taintedTables = setmetatable({}, { __mode = "k" })
+    st.taintedExec = false
+    local prevIsSecure = st.level9 and rawget(_G, "issecure") or nil
+    _G.issecure = function()
+        if st.taintedExec then return false end
+        if type(prevIsSecure) == "function" then return prevIsSecure() end
+        return true
+    end
     _G.hooksecurefunc = function(a, b, c)
         local tbl, name, fn = _G, a, b
         if type(a) == "table" then tbl, name, fn = a, b, c end
@@ -1337,9 +1416,15 @@ function H.taint(st)
         end
         local function pack(...) return { n = select("#", ...), ... } end
         local function wrapper(...)
+            if st.checkTaint then st.checkTaint() end
             local r = pack(orig(...))
+            if st.checkTaint then st.checkTaint() end
+            local prevExec = st.taintedExec
+            st.taintedExec = true
             -- A hook that throws does not change what the original returned: the error goes to the error handler.
             local ok, err = pcall(fn, ...)
+            st.taintedExec = prevExec
+            if st.checkTaint then st.checkTaint() end
             if not ok then
                 st.hookErrors = st.hookErrors or {}
                 st.hookErrors[#st.hookErrors + 1] = tostring(err)
@@ -1350,10 +1435,22 @@ function H.taint(st)
         end
         rawset(tbl, name, wrapper)
         if tbl == _G and st.secureValue and st.secureValue[name] ~= nil then st.secureValue[name] = wrapper end
+        if tbl ~= _G and st.secureTables and st.secureTables[tbl] and st.secureTables[tbl][name] ~= nil then
+            st.secureTables[tbl][name] = wrapper
+        end
     end
     function st.checkTaint()
         for name, value in pairs(st.secureValue or {}) do
             if rawget(_G, name) ~= value then st.tainted[name] = true end
+        end
+        for tbl, snap in pairs(st.secureTables or {}) do
+            local tt = st.taintedTables[tbl]
+            for k, val in pairs(snap) do
+                if rawget(tbl, k) ~= val then
+                    if not tt then tt = {}; st.taintedTables[tbl] = tt end
+                    tt[k] = true
+                end
+            end
         end
     end
 end
@@ -2077,6 +2174,7 @@ function H.stubClient(opts)
             return true
         end
     end
+    st.frames.st = st
     st.frames.fields9 = st.frames.l9 and surface and surface.frameFields9 or nil
     st.frames.parents9 = st.frames.l9 and surface and surface.parents9 or nil
     st.frames.returns = st.frames.l8 and surface and surface.widgetReturns or nil
@@ -2204,7 +2302,14 @@ end
 _G.issecurevariable = function(t, k)
     if opts.allInsecure then return false end
     local name = t
-    if type(t) == "table" then if t ~= _G then return true end; name = k end
+    if type(t) == "table" then
+        if t ~= _G then
+            if st.checkTaint then st.checkTaint() end
+            if st.taintedTables and st.taintedTables[t] and st.taintedTables[t][k] then return false, "Addon" end
+            return true
+        end
+        name = k
+    end
     if st.checkTaint then st.checkTaint(); if st.tainted[name] then return false, "Addon" end end
     if st.secure and st.secure[name] then return true end
     return false, "Addon"
@@ -2278,11 +2383,20 @@ end
     for k in pairs(_G) do st.secure[k] = true end
     if opts.taint then
         st.secureValue = {}
+        st.secureTables = setmetatable({}, { __mode = "k" })
         -- Lua's own names and the libraries the runner hides or puts back while addon code runs are not the game's: leave them out.
         local own = { string = 1, table = 1, math = 1, bit = 1, coroutine = 1, io = 1, os = 1, jit = 1, ffi = 1, debug = 1, package = 1,
-            require = 1, dofile = 1, loadfile = 1, load = 1, module = 1 }
+            require = 1, dofile = 1, loadfile = 1, load = 1, module = 1, _G = 1 }
         for k in pairs(st.secure) do
-            if type(k) == "string" and not own[k] then st.secureValue[k] = rawget(_G, k) end
+            if type(k) == "string" and not own[k] then
+                local v = rawget(_G, k)
+                st.secureValue[k] = v
+                if type(v) == "table" and k:sub(1, 2) == "C_" then
+                    local snap = {}
+                    for fk, fv in pairs(v) do snap[fk] = fv end
+                    st.secureTables[v] = snap
+                end
+            end
         end
     end
     return st
