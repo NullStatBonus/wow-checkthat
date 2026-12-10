@@ -2049,13 +2049,15 @@ def probe_lines(calls):
     return lines, left
 
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None):
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
-    "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files]}. Raises ValueError for a folder that
-    cannot be tested."""
+    "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
+    "handledErrors": {client: [{message, stack}]}}. Raises ValueError for a folder that cannot be tested."""
     if not os.path.exists(os.path.join(ROOT, "tools", "addon_test.lua")):
         raise ValueError("test needs tools/addon_test.lua (missing): reinstall the tools")
+    if jobs is not None and (not isinstance(jobs, int) or jobs < 1):
+        raise ValueError("--jobs must be a whole number from 1")
     folder = os.path.realpath(folder)
     if not os.path.isdir(folder):
         raise ValueError("%s is not a folder" % folder)
@@ -2094,48 +2096,151 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None):
             return os.path.relpath(p, folder if p.startswith(folder + os.sep) else os.getcwd())
         except ValueError:
             return p
-    results, outputs, nil_reads, left, empty, warned = [], {}, {}, 0, {}, {}
+    tasks = [(cl, path) for cl in ("era", "forever") if cl in tocs for path in files]
+    workers = jobs if jobs is not None else min(os.cpu_count() or 1, 8)
+    workers = max(1, min(workers, len(tasks)))
+    results, outputs, nil_reads, left, empty, warned, builds, handled = [], {}, {}, 0, {}, {}, {}, {}
     with tempfile.TemporaryDirectory() as d:
-        job, out = os.path.join(d, "job.json"), os.path.join(d, "result.json")
+        def run_one(idx, cl, path):
+            job = os.path.join(d, "job_%d.json" % idx)
+            out = os.path.join(d, "result_%d.json" % idx)
+            t = tocs[cl]
+            payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
+                                         "testDir": tests_dir, "name": name, "recordings": recordings, "failOnError": fail_on_error}.items() if v}
+            with open(job, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+            try:
+                r = run_luajit([os.path.join(ROOT, "tools", "addon_test.lua"), job], folder, TEST_TIMEOUT)
+                printed = (r.stdout or "") + (r.stderr or "")
+            except subprocess.TimeoutExpired as e:
+                r, printed = None, e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+            try:
+                with open(out, encoding="utf-8") as f:
+                    res = json.load(f)
+            except (OSError, ValueError):
+                why = "ran longer than %d seconds, so it was stopped" % TEST_TIMEOUT if r is None else "the runner wrote no result"
+                res = {"error": why, "tests": []}
+            return cl, path, res, printed
+
+        completed = []
+        if workers > 1 and not fail_fast:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=workers) as ex:
+                futs = [ex.submit(run_one, idx, cl, path) for idx, (cl, path) in enumerate(tasks)]
+                for fut in futs:
+                    completed.append(fut.result())
+        else:
+            for idx, (cl, path) in enumerate(tasks):
+                item = run_one(idx, cl, path)
+                completed.append(item)
+                res = item[2]
+                if fail_fast and (res.get("error") or any(not t.get("ok") for t in res.get("tests") or [])):
+                    break
+
+        names_by_client, iface_by_client, seen_handled = {}, {}, {}
+        for cl, path, res, printed in completed:
+            rel = shown(path)
+            if printed.strip():
+                outputs[(cl, rel)] = printed
+            if res.get("error"):
+                results.append({"client": cl, "file": rel, "name": None, "ok": False, "detail": res["error"]})
+            for t in res.get("tests") or []:
+                results.append({"client": cl, "file": rel, "name": t["name"], "ok": bool(t.get("ok")), "detail": t.get("detail") or ""})
+            left += res.get("leftOut") or 0
+            names_by_client.setdefault(cl, set()).update(res.get("nilReads") or [])
+            empty[cl] = merge_empty_calls(empty.get(cl, []), as_list(res.get("emptyCalls")))
+            warned.setdefault(cl, [])
+            warned[cl] += [w for w in as_list(res.get("warnings")) if w not in warned[cl]]
+            handled.setdefault(cl, [])
+            seen_handled.setdefault(cl, set())
+            for e in as_list(res.get("handledErrors")):
+                hk = (e.get("message", ""), e.get("stack", ""))
+                if hk not in seen_handled[cl]:
+                    seen_handled[cl].add(hk)
+                    handled[cl].append(e)
+            if res.get("interface") and cl not in iface_by_client:
+                iface_by_client[cl] = res["interface"]
+            if res.get("build") and cl not in builds:
+                builds[cl] = res["build"]
         for cl in ("era", "forever"):
-            if cl not in tocs:
-                continue
-            names, interface = set(), None
-            for path in files:
-                t = tocs[cl]
-                with open(job, "w", encoding="utf-8") as f:
-                    json.dump({k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
-                                                 "testDir": tests_dir, "name": name, "recordings": recordings}.items() if v}, f)
-                if os.path.exists(out):
-                    os.remove(out)
-                rel = shown(path)
-                try:
-                    r = run_luajit([os.path.join(ROOT, "tools", "addon_test.lua"), job], folder, TEST_TIMEOUT)
-                    printed = (r.stdout or "") + (r.stderr or "")
-                except subprocess.TimeoutExpired as e:
-                    r, printed = None, e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
-                try:
-                    with open(out, encoding="utf-8") as f:
-                        res = json.load(f)
-                except (OSError, ValueError):
-                    why = "ran longer than %d seconds, so it was stopped" % TEST_TIMEOUT if r is None else "the runner wrote no result"
-                    res, printed = {"error": why, "tests": []}, printed
-                if printed.strip():
-                    outputs[(cl, rel)] = printed
-                if res.get("error"):
-                    results.append({"client": cl, "file": rel, "name": None, "ok": False, "detail": res["error"]})
-                for t in res.get("tests") or []:
-                    results.append({"client": cl, "file": rel, "name": t["name"], "ok": bool(t.get("ok")), "detail": t.get("detail") or ""})
-                left += res.get("leftOut") or 0
-                names.update(res.get("nilReads") or [])
-                empty[cl] = merge_empty_calls(empty.get(cl, []), as_list(res.get("emptyCalls")))
-                warned.setdefault(cl, [])
-                warned[cl] += [w for w in as_list(res.get("warnings")) if w not in warned[cl]]
-                interface = interface or res.get("interface")
-            if interface:   # no test reached a load: no report to give
-                nil_reads[cl] = (interface, names)
+            if cl in iface_by_client:
+                nil_reads[cl] = (iface_by_client[cl], names_by_client.get(cl, set()))
     return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "clients": [c for c in ("era", "forever") if c in tocs],
-            "emptyCalls": empty, "warnings": warned}
+            "emptyCalls": empty, "warnings": warned, "builds": builds, "handledErrors": handled}
+
+
+def strict_test_failures(got, manifests):
+    """Proof-gate failures for ct test --strict (#474, #411): error-handler errors, unmodeled stub calls (not typed defaults),
+    and nil reads that are present in a uniquely matched local census manifest."""
+    failures = []
+    for cl in ("era", "forever"):
+        for e in got.get("handledErrors", {}).get(cl, []):
+            stack = (" (%s)" % e["stack"]) if e.get("stack") else ""
+            failures.append("%s: error reached the error handler: %s%s" % (cl, e.get("message", ""), stack))
+        for e in got.get("emptyCalls", {}).get(cl, []):
+            if not e.get("defaulted"):
+                failures.append("%s: unmodeled stub called: %s (%dx)" % (cl, e["name"], e.get("count", 1)))
+        if cl in got.get("nilReads", {}):
+            interface, names = got["nilReads"][cl]
+            pool = [m for m in manifests if m.get("interface") == interface]
+            build = got.get("builds", {}).get(cl)
+            if len(pool) > 1 and build:
+                matched = [m for m in pool if str(m.get("build")) == str(build)]
+                if matched:
+                    pool = matched
+            if len(pool) == 1:
+                m = pool[0]
+                for n in sorted(set(names)):
+                    if n in m["globals"]:
+                        failures.append("%s: census global read as nil (build %s): %s" % (cl, m["build"], n))
+    return failures
+
+
+def test_json(got, strict=False, strict_failures=None):
+    """Structured JSON proof manifest for ct test --format json (#474)."""
+    res = got["results"]
+    bad = sum(not r["ok"] for r in res)
+    sf = list(strict_failures or [])
+    return {
+        "format": 1,
+        "ok": bad == 0 and len(sf) == 0,
+        "strict": bool(strict),
+        "passed": len(res) - bad,
+        "failed": bad,
+        "clients": list(got.get("clients") or []),
+        "builds": dict(got.get("builds") or {}),
+        "tests": [dict(r) for r in res],
+        "nilReads": {cl: {"interface": iface, "names": sorted(set(names))} for cl, (iface, names) in got.get("nilReads", {}).items()},
+        "emptyCalls": dict(got.get("emptyCalls") or {}),
+        "handledErrors": dict(got.get("handledErrors") or {}),
+        "warnings": dict(got.get("warnings") or {}),
+        "skipped": list(got.get("skipped") or []),
+        "strictFailures": sf,
+    }
+
+
+def test_junit(got, strict_failures=None):
+    """JUnit XML report for ct test --format junit (#474)."""
+    from xml.etree import ElementTree as ET
+    res = got["results"]
+    sf = list(strict_failures or [])
+    total = len(res) + len(sf)
+    failed = sum(not r["ok"] for r in res) + len(sf)
+    suite = ET.Element("testsuite", name="ct test", tests=str(total), failures=str(failed), skipped="0")
+    builds = got.get("builds") or {}
+    if builds:
+        props = ET.SubElement(suite, "properties")
+        for cl, b in sorted(builds.items()):
+            ET.SubElement(props, "property", name="build." + cl, value=str(b))
+    for r in res:
+        cls = "%s.%s" % (r["client"], r["file"])
+        case = ET.SubElement(suite, "testcase", classname=cls, name=r["name"] or r["file"])
+        if not r["ok"]:
+            ET.SubElement(case, "failure", message=r.get("detail") or "failed")
+    for msg in sf:
+        case = ET.SubElement(suite, "testcase", classname="strict", name=msg)
+        ET.SubElement(case, "failure", message=msg)
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(suite, encoding="unicode") + "\n"
 
 
 FLAVOR = {"classic-era": "era", "forever-camelot": "forever"}
@@ -5225,7 +5330,7 @@ def main(argv=None):
     p = sub.add_parser("gaps", help=MAINTAINER_NOTE + "check and merge the gap readings that CTProbe v19 saved (CTProbe.lua after /reload) into tools/clients/measured-gaps.json, and print what each client still needs (#424)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-gaps.json)"); p.add_argument("--check", action="store_true", help="print what is collected and what is left; write nothing")
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
-    p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships")
+    p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default: CPU count up to 8; 1 runs one at a time)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout")
     p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
     p = sub.add_parser("report", help="summarize the collected runs: pass, fail and unverified steps (md, json or junit)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--expect-version", dest="expect_version", help="warn about a run that tested another version of the addon (default: the ## Version: of the TOC from --addon-src or the --plan file's offline.toc)"); p.add_argument("--addon-src", dest="addon_src", help="the addon's folder (the one with its TOC): its ## Version: is the expected version when --expect-version is not given"); p.add_argument("--plan", dest="plan_file", help="warn about a run made from another version of this plan file")
     p.add_argument("--format", choices=("md", "json", "junit"), default="md", help="md also writes REPORT.md; json and junit go to stdout (or --out)")
@@ -5395,7 +5500,8 @@ def main(argv=None):
         return 1 if bad else 0
     if a.cmd == "test":
         try:
-            got = addon_tests(a.folder, None if a.client == "both" else a.client, a.name, a.recordings, a.tests)
+            got = addon_tests(a.folder, None if a.client == "both" else a.client, a.name, a.recordings, a.tests,
+                              jobs=a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict)
         except ValueError as e:
             print("error:", e, file=sys.stderr); return 2
         res = got["results"]
@@ -5405,29 +5511,52 @@ def main(argv=None):
                 print("error: no test runs on %s: every test%s has clients without it" % (ran, " that matches %r" % a.name if a.name else ""), file=sys.stderr); return 2
             if a.name:
                 print("error: no test matches %r" % a.name, file=sys.stderr); return 2
+        manifests = census_manifests()
+        strict_failures = strict_test_failures(got, manifests) if a.strict else []
+        bad = sum(not r["ok"] for r in res)
+        if a.format == "json":
+            out_text = json.dumps(test_json(got, strict=a.strict, strict_failures=strict_failures), indent=1, sort_keys=True) + "\n"
+            if a.out:
+                write_out(a.out, out_text)
+            else:
+                print(out_text, end="")
+            return 1 if (bad or strict_failures) else 0
+        if a.format == "junit":
+            out_text = test_junit(got, strict_failures=strict_failures)
+            if a.out:
+                write_out(a.out, out_text)
+            else:
+                print(out_text, end="")
+            return 1 if (bad or strict_failures) else 0
+        lines = []
         for i, r in enumerate(res):
             what = "%s  %s" % (r["file"], r["name"]) if r["name"] else r["file"]
-            print("%-5s %-8s %s%s" % ("ok" if r["ok"] else "FAIL", r["client"], what, "" if r["ok"] else ": " + r["detail"]))
+            lines.append("%-5s %-8s %s%s" % ("ok" if r["ok"] else "FAIL", r["client"], what, "" if r["ok"] else ": " + r["detail"]))
             key = (r["client"], r["file"])
             if key in got["outputs"] and (i + 1 == len(res) or (res[i + 1]["client"], res[i + 1]["file"]) != key):   # what the file wrote, after its lines
                 for line in got["outputs"][key].rstrip("\n").split("\n"):
-                    print("      | " + line)
-        manifests = census_manifests()
+                    lines.append("      | " + line)
         for cl in ("era", "forever"):
             if cl in got["nilReads"]:
                 interface, names = got["nilReads"][cl]
                 rep, _ = nil_read_report(interface, names, manifests)
-                print("%s: %s" % (cl, rep), end="")
+                lines.append(("%s: %s" % (cl, rep)).rstrip("\n"))
             for w in got["warnings"].get(cl, []):
-                print("%s: warning: %s" % (cl, w))
+                lines.append("%s: warning: %s" % (cl, w))
             er = empty_call_report(got["emptyCalls"].get(cl, []))
             if er:
-                print("%s: %s" % (cl, er), end="")
+                lines.append(("%s: %s" % (cl, er)).rstrip("\n"))
         if got["skipped"]:
-            print("skipped %d file(s) that do not call ct.test: %s" % (len(got["skipped"]), ", ".join(got["skipped"][:5]) + (", ..." if len(got["skipped"]) > 5 else "")))
-        bad = sum(not r["ok"] for r in res)
-        print("test: %d passed, %d failed" % (len(res) - bad, bad))
-        return 1 if bad else 0
+            lines.append("skipped %d file(s) that do not call ct.test: %s" % (len(got["skipped"]), ", ".join(got["skipped"][:5]) + (", ..." if len(got["skipped"]) > 5 else "")))
+        for msg in strict_failures:
+            lines.append("strict: " + msg)
+        lines.append("test: %d passed, %d failed" % (len(res) - bad, bad))
+        out_text = "\n".join(lines) + "\n"
+        if a.out:
+            write_out(a.out, out_text)
+        else:
+            print(out_text, end="")
+        return 1 if (bad or strict_failures) else 0
     if a.cmd == "decode":
         s = a.string_or_file
         if os.path.exists(s):

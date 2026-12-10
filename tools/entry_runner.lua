@@ -276,6 +276,7 @@ end
 -- spec is a decoded table. opts.root is the repository root (default "."); opts.prepare(H, st) runs after the
 -- fake client is built, so a test can add the "real" values a mock will replace. opts.loaded(ns, st, n) runs after
 -- load n of the addon (1 for the first, then once for each reload or group), so a test can drive the addon's own code.
+local realIoOpen = io.open
 function Runner.run(spec, opts)
     -- The host's own values of the hidden names, taken before a level 5 surface strips require, dofile and loadfile: a hook gets them all.
     local host = {}
@@ -391,10 +392,21 @@ function Runner.run(spec, opts)
     if timed then
         local n = tocIface() or 11507
         local client = n >= 16000 and "forever" or "era"
-        local f = io.open(root .. "/tools/events/" .. client .. ".json", "r")
-        if f then
-            local m = jns.Json.Decode(f:read("*a")); f:close()
-            events = m and m.events
+        local evCache = package.loaded["checkthat.runnerEvents"]
+        if not evCache then evCache = {}; package.loaded["checkthat.runnerEvents"] = evCache end
+        local evKey = root .. "\0" .. client
+        local useEvCache = io.open == realIoOpen
+        if not useEvCache or evCache[evKey] == nil then
+            local evVal = false
+            local f = io.open(root .. "/tools/events/" .. client .. ".json", "r")
+            if f then
+                local m = jns.Json.Decode(f:read("*a")); f:close()
+                if m and m.events then evVal = m.events end
+            end
+            if useEvCache then evCache[evKey] = evVal end
+            events = evVal or nil
+        else
+            events = evCache[evKey] or nil
         end
         if not events then eventsErr = ("no event list for %s (tools/events/%s.json)"):format(client, client) end
         for _, g in ipairs(groups) do
@@ -577,17 +589,29 @@ function Runner.run(spec, opts)
     -- A folder without the client's file adds nothing.
     if surface then
         local calls = {}
-        local function read(path, shown)
+        local recCache = package.loaded["checkthat.runnerRecordings"]
+        if not recCache then recCache = {}; package.loaded["checkthat.runnerRecordings"] = recCache end
+        local function read(path, shown, useCache)
             recPaths[#recPaths + 1] = shown
-            local rf = io.open(path, "r")
-            if not rf then return end
-            local rec, derr = jns.Json.Decode(rf:read("*a")); rf:close()
+            local entry = useCache and recCache[path] or nil
+            if entry == nil then
+                local rf = io.open(path, "r")
+                if not rf then
+                    if useCache then recCache[path] = { missing = true } end
+                    return
+                end
+                local rec, derr = jns.Json.Decode(rf:read("*a")); rf:close()
+                entry = { rec = rec, derr = derr }
+                if useCache then recCache[path] = entry end
+            end
+            if entry.missing then return end
+            local rec, derr = entry.rec, entry.derr
             if type(rec) ~= "table" then recFileErr = recFileErr or ("%s cannot be read: %s"):format(shown, tostring(derr))
             elseif rec.format ~= 1 then recFileErr = recFileErr or ("%s has format %s: this runner reads format 1"):format(shown, tostring(rec.format))
             else for label, call in pairs(type(rec.calls) == "table" and rec.calls or {}) do calls[label] = call end end
         end
-        read(root .. "/tools/recordings/" .. surface.client .. ".json", "tools/recordings/" .. surface.client .. ".json")
-        if type(spec.recordings) == "string" then read(pathJoin(root, spec.recordings) .. "/" .. surface.client .. ".json", spec.recordings .. "/" .. surface.client .. ".json") end
+        read(root .. "/tools/recordings/" .. surface.client .. ".json", "tools/recordings/" .. surface.client .. ".json", io.open == realIoOpen)
+        if type(spec.recordings) == "string" then read(pathJoin(root, spec.recordings) .. "/" .. surface.client .. ".json", spec.recordings .. "/" .. surface.client .. ".json", false) end
         surface.recordings = { calls = calls }
     end
     fillMocks(spec.mocks); for _, g in ipairs(groups) do fillMocks(g.mocks) end
@@ -1531,7 +1555,30 @@ function Runner.run(spec, opts)
     local steps = 0
     for _, r in ipairs(results) do if r.step > 0 then steps = steps + 1 end end
     if chunks and steps ~= want then ok = false end
-    return { ok = ok, level = level, interface = interface, nilReads = nilReads, emptyCalls = emptyCalls, warnings = (function()
+    local handledErrors, seenHandled = {}, {}
+    for _, c in ipairs(madeClients) do
+        for _, e in ipairs(c.handled or {}) do
+            local key = e.message .. "\0" .. e.stack
+            if not seenHandled[key] then
+                seenHandled[key] = true
+                handledErrors[#handledErrors + 1] = { message = e.message, stack = e.stack }
+            end
+        end
+    end
+    local failOnError = spec.failOnError or opts.failOnError
+    if failOnError and #handledErrors > 0 then
+        ok = false
+        local first = handledErrors[1]
+        local msg = ("an error reached the error handler: %s%s"):format(first.message, first.stack ~= "" and (" (" .. first.stack .. ")") or "")
+        local marked = false
+        for _, r in ipairs(results) do
+            if not r.ok then marked = true; break end
+        end
+        if not marked then
+            results[#results + 1] = { step = 0, kind = "error", ok = false, detail = msg }
+        end
+    end
+    return { ok = ok, level = level, interface = interface, build = surface and surface.build or nil, nilReads = nilReads, emptyCalls = emptyCalls, handledErrors = handledErrors, warnings = (function()
             local all = {}
             for _, w in ipairs(warnings or {}) do all[#all + 1] = w end
             for _, w in ipairs(runWarnings) do all[#all + 1] = w end

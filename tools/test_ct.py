@@ -1169,7 +1169,7 @@ class AddonTests(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  forever  tests/test_a_raises.lua: the test file raised", out); self.assertIn("setup broke", out)
         self.assertIn("tests/test_b_empty.lua: the test file registers no test (ct.test)", out)
-        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level or state)", out)
+        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state or failOnError)", out)
         self.assertIn('checkThat is "early", "late", "missing" or { api = n }, got sometimes', out)
         self.assertIn("test: 1 passed, 4 failed", out, "the other files still ran")
 
@@ -1288,6 +1288,88 @@ ct.test("api 99, above CheckThat", { checkThat = { api = 99 } }, function(ctx) e
         f = self.folder(); os.remove(os.path.join(f, "TestedAddon_Camelot.toc"))
         code, _, err = self.run_test(f, "--client", "forever")
         self.assertEqual(code, 2); self.assertIn("has no TOC for forever (its TOCs are for era)", err)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_parallel_jobs_fail_fast_and_formats(self):
+        f = self.folder({
+            "tests/test_a.lua": 'local ct = ...\nct.test("alpha", function(ctx) ctx.eq(1, 1) end)\n',
+            "tests/test_b.lua": 'local ct = ...\nct.test("beta", function(ctx) ctx.eq(2, 2) end)\n',
+        }, bare=True)
+        # Parallel execution preserves deterministic era-then-forever, a-then-b order
+        code, out, err = self.run_test(f, "--jobs", "2", "--format", "json")
+        self.assertEqual(code, 0, err + out)
+        doc = json.loads(out)
+        self.assertEqual(doc["format"], 1)
+        self.assertTrue(doc["ok"])
+        self.assertEqual(doc["passed"], 4)
+        self.assertEqual(doc["failed"], 0)
+        self.assertEqual([(t["client"], t["name"]) for t in doc["tests"]],
+                         [("era", "alpha"), ("era", "beta"), ("forever", "alpha"), ("forever", "beta")])
+        self.assertIn("era", doc["builds"])
+        self.assertIn("forever", doc["builds"])
+
+        # Invalid --jobs exits 2
+        code, _, err = self.run_test(f, "--jobs", "0")
+        self.assertEqual(code, 2); self.assertIn("--jobs", err)
+
+        # JUnit XML output to -o file
+        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        xml_path = os.path.join(d, "test.xml")
+        code, out, err = self.run_test(f, "--client", "era", "--format", "junit", "-o", xml_path)
+        self.assertEqual(code, 0, err + out)
+        self.assertEqual(out, "")
+        with open(xml_path, encoding="utf-8") as xf:
+            xml_text = xf.read()
+        self.assertIn('<testsuite name="ct test" tests="2" failures="0"', xml_text)
+        self.assertIn('name="alpha"', xml_text)
+
+        # --fail-fast stops after first failing file
+        ff = self.folder({
+            "tests/test_a.lua": 'local ct = ...\nct.test("first fails", function(ctx) ctx.eq(1, 2) end)\n',
+            "tests/test_b.lua": 'local ct = ...\nct.test("second skipped", function(ctx) ctx.eq(1, 1) end)\n',
+        }, bare=True)
+        code, out, _ = self.run_test(ff, "--client", "era", "--fail-fast")
+        self.assertEqual(code, 1, out)
+        self.assertIn("first fails", out)
+        self.assertNotIn("second skipped", out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_strict_and_fail_on_error(self):
+        # Error reaching the error handler passes by default, fails with failOnError or --strict
+        f = self.folder({
+            "tests/test_err.lua": 'local ct = ...\n'
+                                  'ct.test("soft error", function() pcall(geterrorhandler(), "soft boom") end)\n'
+                                  'ct.test("opt in fail", { failOnError = true }, function() pcall(geterrorhandler(), "opt boom") end)\n',
+        }, bare=True)
+        code, out, _ = self.run_test(f, "--client", "era", "--name", "soft error")
+        self.assertEqual(code, 0, out)
+        code, out, _ = self.run_test(f, "--client", "era", "--name", "opt in fail")
+        self.assertEqual(code, 1, out); self.assertIn("opt boom", out)
+        code, out, _ = self.run_test(f, "--client", "era", "--name", "soft error", "--strict", "--format", "json")
+        self.assertEqual(code, 1, out)
+        doc = json.loads(out)
+        self.assertFalse(doc["ok"])
+        self.assertTrue(doc["strict"])
+        self.assertTrue(any("soft boom" in s for s in doc["strictFailures"]), doc["strictFailures"])
+
+        # strict_test_failures catches unmodeled stubs (not typed defaults) and Present-in-census nil reads
+        fake_got = {
+            "builds": {"era": "1.15.9.71313"},
+            "handledErrors": {"era": []},
+            "emptyCalls": {"era": [
+                {"name": "C_SomeStub.Foo", "count": 2},
+                {"name": "C_Typed.Bar", "count": 1, "defaulted": True},
+            ]},
+            "nilReads": {"era": (11509, {"RealCensusGlobal", "AddonFeatureFlag"})},
+        }
+        manifests = [{"interface": 11509, "build": "1.15.9.71313", "globals": {"RealCensusGlobal"}, "insecure": {}}]
+        sf = ct.strict_test_failures(fake_got, manifests)
+        self.assertEqual(len(sf), 2, sf)
+        self.assertTrue(any("C_SomeStub.Foo" in s for s in sf), sf)
+        self.assertTrue(any("RealCensusGlobal" in s for s in sf), sf)
+        self.assertFalse(any("C_Typed.Bar" in s for s in sf), sf)
+        self.assertFalse(any("AddonFeatureFlag" in s for s in sf), sf)
+
 
 class KeepThatPlans(unittest.TestCase):
     def test_the_fixture_plan_validates_and_stays_short(self):
