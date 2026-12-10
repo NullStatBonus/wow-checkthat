@@ -88,6 +88,107 @@ OPERATORS = [
 ]
 
 
+SKIP_DIRS = {"Libs", "tests", "test", ".git", ".venv", "build", "openspec", "__pycache__"}
+
+
+def lua_files_in(base, globs=None):
+    """Find .lua files under any addon folder, skipping libraries, tests and metadata dirs."""
+    out = []
+    for dirpath, dirs, files in os.walk(base):
+        dirs[:] = sorted(d for d in dirs if d not in SKIP_DIRS and not d.startswith("."))
+        for fn in sorted(files):
+            if fn.endswith(".lua"):
+                rel = os.path.relpath(os.path.join(dirpath, fn), base).replace(os.sep, "/")
+                if not globs or any(fnmatch.fnmatch(rel, g) for g in globs):
+                    out.append(rel)
+    return out
+
+
+def mutants_in(base, globs=None):
+    """Generate mutants for every .lua file under base."""
+    out = []
+    for rel in lua_files_in(base, globs):
+        with open(os.path.join(base, rel), encoding="utf-8", errors="surrogateescape", newline="") as f:
+            src = f.read()
+        code = mask(src)
+        for name, rx, rep in OPERATORS:
+            for m in rx.finditer(code):
+                new = rep(m)
+                if new == m.group(0):
+                    continue
+                line = src.count("\n", 0, m.start()) + 1
+                out.append({"file": rel, "line": line, "op": name, "before": src[m.start():m.end()].strip(), "after": new.strip(),
+                            "start": m.start(), "end": m.end(), "text": src[:m.start()] + new + src[m.end():]})
+    for i, mu in enumerate(out):
+        mu["id"] = i
+    return out
+
+
+def mutate_addon(addon_dir, globs=None, limit=0, seed=1, jobs=1, timeout=60, fmt="md", list_only=False, client=None):
+    """Run mutation testing against an addon folder using `ct.py test`."""
+    addon_dir = os.path.abspath(addon_dir)
+    all_m = mutants_in(addon_dir, globs)
+    if limit and limit < len(all_m):
+        all_m = random.Random(seed).sample(all_m, limit)
+    if list_only:
+        for mu in all_m:
+            print("%s:%d  [%s]  %s  ->  %s" % (mu["file"], mu["line"], mu["op"], mu["before"][:60], mu["after"][:60]))
+        print("%d mutants" % len(all_m))
+        return 0
+    if not all_m:
+        print(report([], fmt))
+        return 0
+    original = {}
+    for mu in all_m:
+        if mu["file"] not in original:
+            with open(os.path.join(addon_dir, mu["file"]), encoding="utf-8", errors="surrogateescape", newline="") as f:
+                original[mu["file"]] = f.read()
+    ct_py = os.path.join(ROOT, "tools", "ct.py")
+    jobs = max(1, min(jobs, len(all_m)))
+    STOPPING.clear()
+    with tempfile.TemporaryDirectory(prefix="ct-mutate-addon-") as tmp:
+        def make_work(idx):
+            dest = os.path.join(tmp, "w%d" % idx)
+            shutil.copytree(addon_dir, dest, ignore=shutil.ignore_patterns(".git", "__pycache__", ".venv", "build"))
+            return dest
+        base_work = make_work(0)
+        def runner_for(work):
+            cmd = [sys.executable, ct_py, "test", work]
+            if client:
+                cmd += ["--client", client]
+            return cmd
+        try:
+            base = run_group(runner_for(base_work), ROOT, timeout, serial_env())
+        except subprocess.TimeoutExpired:
+            print("baseline ct test timed out after %ds" % timeout, file=sys.stderr)
+            return 2
+        if base.returncode != 0:
+            print("baseline ct test failed; fix it before mutating", file=sys.stderr)
+            if base.stdout:
+                print(base.stdout, file=sys.stderr)
+            if base.stderr:
+                print(base.stderr, file=sys.stderr)
+            return 2
+        pool = queue.Queue()
+        pool.put(base_work)
+        for i in range(1, jobs):
+            pool.put(make_work(i))
+        results = []
+        def work_one(mu):
+            w = pool.get()
+            try:
+                state = run_one(w, original, mu, timeout, runner_for(w))
+                return dict(mu, state=state)
+            finally:
+                pool.put(w)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:
+            futs = [ex.submit(work_one, mu) for mu in all_m]
+            for fut in concurrent.futures.as_completed(futs):
+                results.append(fut.result())
+        print(report(results, fmt))
+        return 0
+
+
 def lua_files(root, globs):
     out = []
     base = os.path.join(root, "CheckThat")

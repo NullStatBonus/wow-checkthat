@@ -791,7 +791,10 @@ def quality_warnings(plan):
                             out.append("%s: action.text sentence has %d words (more than %d): use short active sentences" % (sid, wc, SENTENCE_WORDS_MAX))
                 elif isinstance(act_text, list):
                     for item in act_text:
-                        for s in _sentences(item):
+                        sents = _sentences(item)
+                        if len(sents) > 1 and not on_purpose:
+                            out.append("%s: action.text item has %d sentences: put one instruction per item" % (sid, len(sents)))
+                        for s in sents:
                             wc = len(re.findall(r"\S+", s))
                             if wc > SENTENCE_WORDS_MAX:
                                 out.append("%s: action.text item has %d words (more than %d): use short active sentences" % (sid, wc, SENTENCE_WORDS_MAX))
@@ -807,7 +810,10 @@ def quality_warnings(plan):
                             out.append("%s: expect sentence has %d words (more than %d): use short active sentences" % (sid, wc, SENTENCE_WORDS_MAX))
                 elif isinstance(exp, list):
                     for item in exp:
-                        for s in _sentences(_item_text(item), strip_boilerplate=True):
+                        sents = _sentences(_item_text(item), strip_boilerplate=True)
+                        if len(sents) > 1 and not on_purpose:
+                            out.append("%s: expect item has %d sentences: put one result per item" % (sid, len(sents)))
+                        for s in sents:
                             wc = len(re.findall(r"\S+", s))
                             if wc > SENTENCE_WORDS_MAX:
                                 out.append("%s: expect item has %d words (more than %d): use short active sentences" % (sid, wc, SENTENCE_WORDS_MAX))
@@ -882,18 +888,20 @@ def cleanup_warnings(plan):
             if isinstance(st.get("cleanup"), str) and MARKDOWN.search(st["cleanup"])]
 
 def print_warnings(plan, toc=None):
+    n = 0
     w = version_lag_warning(plan, toc)
     if w:
-        print("warning: " + w)
+        print("warning: " + w); n += 1
     for sid, cmd in card_move_warnings(plan):
-        print("warning: %s: the Run button sends %s, which moves the card or records a result. Say so in notes (on purpose) or take it out of commands" % (sid, cmd))
+        print("warning: %s: the Run button sends %s, which moves the card or records a result. Say so in notes (on purpose) or take it out of commands" % (sid, cmd)); n += 1
     for sid, cmd in warnings(plan):
-        print("warning: %s: command named in text but not in commands: %s" % (sid, cmd))
+        print("warning: %s: command named in text but not in commands: %s" % (sid, cmd)); n += 1
     w = version_warning(plan)
     if w:
-        print("warning: " + w)
+        print("warning: " + w); n += 1
     for w in size_warnings(plan) + wording_warnings(plan) + quality_warnings(plan) + reference_warnings(plan) + cleanup_warnings(plan):
-        print("warning: " + w)
+        print("warning: " + w); n += 1
+    return n
 
 def merge_sections(plan):
     """Compile section requirements, setup and clients into each step."""
@@ -1405,7 +1413,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 8, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 4}
+CONTRACT = {"doc": 8, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 5}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -2306,7 +2314,10 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             if res.get("error"):
                 results.append({"client": cl, "file": rel, "name": None, "ok": False, "detail": res["error"]})
             for t in res.get("tests") or []:
-                results.append({"client": cl, "file": rel, "name": t["name"], "ok": bool(t.get("ok")), "detail": t.get("detail") or ""})
+                row = {"client": cl, "file": rel, "name": t["name"], "ok": bool(t.get("ok")), "detail": t.get("detail") or ""}
+                if t.get("predicts"):
+                    row["predicts"] = list(t["predicts"])
+                results.append(row)
             left += res.get("leftOut") or 0
             names_by_client.setdefault(cl, set()).update(res.get("nilReads") or [])
             empty[cl] = merge_empty_calls(empty.get(cl, []), as_list(res.get("emptyCalls")))
@@ -2450,6 +2461,146 @@ def predictions(plan, addons, requirements=None):
             bad = [got.get(o) for o in offs if not got.get(o) or got[o]["result"] != "pass"]
             out[fl][sid] = {"predicted": "fail" if bad else "pass", "offline": list(offs), "why": (bad[0] or {}).get("why", "the offline step did not run") if bad else ""}
     return out
+
+def test_predictions(got):
+    """Build {flavor: {step_id: {predicted, offline, why}}} from addon_tests() results that declare predicts."""
+    client_to_flavor = {"era": "classic-era", "forever": "forever-camelot"}
+    by_fl = {}
+    for r in got.get("results") or []:
+        preds = r.get("predicts")
+        if not preds:
+            continue
+        fl = client_to_flavor.get(r.get("client"), r.get("client"))
+        slot = by_fl.setdefault(fl, {})
+        label = "test:%s" % r.get("name")
+        for sid in preds:
+            cur = slot.setdefault(sid, {"predicted": "pass", "offline": [], "why": ""})
+            cur["offline"].append(label)
+            if not r.get("ok"):
+                cur["predicted"] = "fail"
+                if not cur["why"]:
+                    cur["why"] = r.get("detail") or ("ct test failed: %s" % r.get("name"))
+    return by_fl
+
+def merge_predictions(plan_preds, test_preds):
+    """Combine offline-block predictions and ct test predictions per flavor and step."""
+    out = {fl: {sid: dict(v, offline=list(v["offline"])) for sid, v in steps.items()} for fl, steps in (plan_preds or {}).items()}
+    for fl, steps in (test_preds or {}).items():
+        slot = out.setdefault(fl, {})
+        for sid, v in steps.items():
+            if sid not in slot:
+                slot[sid] = dict(v, offline=list(v["offline"]))
+            else:
+                slot[sid]["offline"] = slot[sid]["offline"] + list(v["offline"])
+                if v["predicted"] == "fail":
+                    slot[sid]["predicted"] = "fail"
+                    if not slot[sid]["why"]:
+                        slot[sid]["why"] = v["why"]
+    return out
+
+def capture_drift_commands(rep, empty_calls=None, nil_reads=None):
+    """Build ready-to-run /ctp record commands for drifting steps and observed empty/nil API calls."""
+    by_flavor = {}
+    flavor_to_client = {"classic-era": "era", "forever-camelot": "forever"}
+    for d in rep.get("drift") or []:
+        fl = d["flavor"]
+        entry = by_flavor.setdefault(fl, {"steps": [], "commands": []})
+        entry["steps"].append({"step": d["step"], "run": d["run"], "predicted": d["predicted"], "actual": d["actual"], "why": d.get("why", "")})
+    for fl, entry in by_flavor.items():
+        cl = flavor_to_client.get(fl, fl)
+        apis = []
+        seen = set()
+        for e in (empty_calls or {}).get(cl, []) or (empty_calls or {}).get(fl, []):
+            name = e.get("name") if isinstance(e, dict) else str(e)
+            if name and name not in seen:
+                seen.add(name); apis.append(name)
+        for n in (nil_reads or {}).get(cl, []) or (nil_reads or {}).get(fl, []):
+            if n and n not in seen:
+                seen.add(n); apis.append(n)
+        for api in apis:
+            entry["commands"].append("/ctp record %s" % api)
+    return by_flavor
+
+def capture_drift_text(captured):
+    if not captured:
+        return "No drift detected; no /ctp record commands needed."
+    lines = []
+    for fl, info in sorted(captured.items()):
+        lines.append("[%s] %d drifting step(s):" % (fl, len(info["steps"])))
+        for s in info["steps"]:
+            lines.append("  - %s (run %s: predicted %s, actual %s)%s" % (s["step"], s["run"], s["predicted"], s["actual"], ": " + s["why"] if s["why"] else ""))
+        if info["commands"]:
+            lines.append("  Run in-game to capture live API answers:")
+            for cmd in info["commands"]:
+                lines.append("    %s" % cmd)
+        else:
+            lines.append("  No empty calls or nil reads were recorded; inspect the step log and run /ctp record <api> for the API it depends on.")
+    return "\n".join(lines)
+
+def client_census_diff(old_data, new_data):
+    """Compare two client census snapshots and summarize added/removed APIs, widgets, enums, cvars, frames, and templates."""
+    def _set_diff(a, b):
+        sa, sb = set(a), set(b)
+        return {"added": sorted(sb - sa), "removed": sorted(sa - sb)}
+    old_fn, new_fn = old_data.get("functions") or [], new_data.get("functions") or []
+    old_ns, new_ns = old_data.get("namespaces") or {}, new_data.get("namespaces") or {}
+    ns_changed = {}
+    for ns in sorted(set(old_ns) & set(new_ns)):
+        d = _set_diff(old_ns[ns], new_ns[ns])
+        if d["added"] or d["removed"]:
+            ns_changed[ns] = d
+    old_w, new_w = old_data.get("widgets") or {}, new_data.get("widgets") or {}
+    w_changed = {}
+    for w in sorted(set(old_w) & set(new_w)):
+        d = _set_diff(old_w[w], new_w[w])
+        if d["added"] or d["removed"]:
+            w_changed[w] = d
+    old_cv, new_cv = old_data.get("cvars") or {}, new_data.get("cvars") or {}
+    cv_changed = {k: {"old": old_cv[k], "new": new_cv[k]} for k in sorted(set(old_cv) & set(new_cv)) if old_cv[k] != new_cv[k]}
+    return {
+        "meta": {
+            "client": new_data.get("client") or old_data.get("client"),
+            "oldBuild": old_data.get("build"), "newBuild": new_data.get("build"),
+            "oldInterface": old_data.get("interface"), "newInterface": new_data.get("interface"),
+        },
+        "functions": _set_diff(old_fn, new_fn),
+        "namespaces": {"added": sorted(set(new_ns) - set(old_ns)), "removed": sorted(set(old_ns) - set(new_ns)), "changed": ns_changed},
+        "widgets": {"added": sorted(set(new_w) - set(old_w)), "removed": sorted(set(old_w) - set(new_w)), "changed": w_changed},
+        "enums": _set_diff((old_data.get("enums") or {}).keys(), (new_data.get("enums") or {}).keys()),
+        "cvars": {"added": sorted(set(new_cv) - set(old_cv)), "removed": sorted(set(old_cv) - set(new_cv)), "changed": cv_changed},
+        "frames": _set_diff((old_data.get("frames") or {}).keys(), (new_data.get("frames") or {}).keys()),
+        "templateNames": _set_diff((old_data.get("templateNames") or {}).keys(), (new_data.get("templateNames") or {}).keys()),
+    }
+
+def client_census_diff_text(rep, cap=20):
+    m = rep["meta"]
+    lines = ["Census diff (%s): %s (%s) -> %s (%s)" % (m.get("client") or "?", m.get("oldBuild"), m.get("oldInterface"), m.get("newBuild"), m.get("newInterface"))]
+    def _fmt(label, added, removed):
+        if not added and not removed:
+            return
+        lines.append("  %s: +%d / -%d" % (label, len(added), len(removed)))
+        if added:
+            tail = " (+%d more)" % (len(added) - cap) if len(added) > cap else ""
+            lines.append("    added: " + ", ".join(added[:cap]) + tail)
+        if removed:
+            tail = " (+%d more)" % (len(removed) - cap) if len(removed) > cap else ""
+            lines.append("    removed: " + ", ".join(removed[:cap]) + tail)
+    _fmt("functions", rep["functions"]["added"], rep["functions"]["removed"])
+    _fmt("namespaces", rep["namespaces"]["added"], rep["namespaces"]["removed"])
+    for ns, d in sorted(rep["namespaces"]["changed"].items()):
+        _fmt("namespace " + ns, d["added"], d["removed"])
+    _fmt("widgets", rep["widgets"]["added"], rep["widgets"]["removed"])
+    for w, d in sorted(rep["widgets"]["changed"].items()):
+        _fmt("widget " + w, d["added"], d["removed"])
+    _fmt("enums", rep["enums"]["added"], rep["enums"]["removed"])
+    _fmt("cvars", rep["cvars"]["added"], rep["cvars"]["removed"])
+    if rep["cvars"]["changed"]:
+        lines.append("  cvars changed: %d" % len(rep["cvars"]["changed"]))
+    _fmt("frames", rep["frames"]["added"], rep["frames"]["removed"])
+    _fmt("templateNames", rep["templateNames"]["added"], rep["templateNames"]["removed"])
+    if len(lines) == 1:
+        lines.append("  No differences.")
+    return "\n".join(lines)
 
 def drift_report(preds, runs, addon=None, title=None, version=None):
     """Compare predictions with real runs. A run counts for a flavor by its client. Only a step the run judged (pass, partial, fail)
@@ -4883,8 +5034,8 @@ JSON_FORMAT = 1
 # maintainer tools: their help says the output may change.
 # from-md, sv2json and drift are stable because the shipped skills run them.
 STABLE_COMMANDS = ("validate", "compile", "coverage", "replay", "offline", "replay-flow", "lines", "decode", "from-md", "sv2json",
-                   "collect", "doctor", "drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test")
-MAINTAINER_COMMANDS = ("census", "shapes", "values", "gaps")
+                   "collect", "doctor", "drift", "capture-drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test", "mutate")
+MAINTAINER_COMMANDS = ("census", "census-diff", "shapes", "values", "gaps")
 MAINTAINER_NOTE = "maintainer tool, output may change: "
 
 def report_json(runs, dest=None, with_stacks=False, with_lines=False):
@@ -5488,7 +5639,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     specs_help = "folder of the addon's openspec specs that covers names are checked against (default: the nearest openspec/specs above the plan)"
     toc_help = "the addon's folder (the one with its TOC): warn when the version step accepts an older build than its ## Version:. Without it the plan's offline.toc is read when that file exists"
-    p = sub.add_parser("validate", help="check a plan file against the plan format and print its section and step counts"); p.add_argument("plan"); p.add_argument("--specs", help=specs_help); p.add_argument("--addon-src", dest="addon_src", help=toc_help)
+    p = sub.add_parser("validate", help="check a plan file against the plan format and print its section and step counts"); p.add_argument("plan"); p.add_argument("--specs", help=specs_help); p.add_argument("--addon-src", dest="addon_src", help=toc_help); p.add_argument("--strict", action="store_true", help="exit 1 when any plan warning is printed")
     p = sub.add_parser("compile", help="turn a plan file into the !CT1! string the game imports (to stdout, or to -o)"); p.add_argument("plan"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--addon-src", dest="addon_src", help=toc_help)
     p = sub.add_parser("coverage", help="list the addon's slash subcommands, settings and spec requirements that the plans cover or leave unused (reads the addon's Lua source)"); p.add_argument("plans", nargs="+")
     p.add_argument("--addon-src", dest="addon_src", required=True, help="the addon's folder (the one with its TOC): Slash*.lua gives the subcommands, its option tables the setting keys")
@@ -5518,7 +5669,10 @@ def main(argv=None):
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
     p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default: CPU count up to 8; 1 runs one at a time)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")
-    p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
+    p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
+    p = sub.add_parser("capture-drift", help="emit /ctp record commands for steps where offline predictions drifted from real runs"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons()); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--expect-version", dest="expect_version"); p.add_argument("--format", choices=("text", "json"), default="text")
+    p = sub.add_parser("mutate", help="run mutation testing against an addon's ct test suite"); p.add_argument("addon", help="addon checkout folder"); p.add_argument("--files", nargs="+", help="glob(s) to limit mutated files"); p.add_argument("--limit", type=int, default=0); p.add_argument("--seed", type=int, default=1); p.add_argument("--jobs", type=int, default=1); p.add_argument("--timeout", type=int, default=60); p.add_argument("--client", choices=("era", "forever")); p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--list", action="store_true", dest="list_only")
+    p = sub.add_parser("census-diff", help="maintainer tool, output may change: compare two client census JSON snapshots and report API, widget, enum, CVar, frame, and template changes"); p.add_argument("old", help="older census JSON"); p.add_argument("new", help="newer census JSON"); p.add_argument("--format", choices=("text", "json"), default="text")
     p = sub.add_parser("report", help="summarize the collected runs: pass, fail and unverified steps (md, json or junit)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--expect-version", dest="expect_version", help="warn about a run that tested another version of the addon (default: the ## Version: of the TOC from --addon-src or the --plan file's offline.toc)"); p.add_argument("--addon-src", dest="addon_src", help="the addon's folder (the one with its TOC): its ## Version: is the expected version when --expect-version is not given"); p.add_argument("--plan", dest="plan_file", help="warn about a run made from another version of this plan file")
     p.add_argument("--format", choices=("md", "json", "junit"), default="md", help="md also writes REPORT.md; json and junit go to stdout (or --out)")
     p.add_argument("--strict", action="store_true", help="exit 1 when any step failed or is unverified, there are no runs, or a revision could not be read")
@@ -5548,12 +5702,19 @@ def main(argv=None):
         errs = validate(plan, plan_requirements(plan, a.plan, a.specs))
         for e in errs:
             print("error:", e)
+        wn = 0
         if not errs:
-            print_warnings(plan, plan_toc(plan, a.addon_src))
+            wn = print_warnings(plan, plan_toc(plan, a.addon_src))
             for w in stamp_warnings():
                 print("warning: " + w)
-        print("ok" if not errs else "%d errors" % len(errs))
-        return 1 if errs else 0
+        if errs:
+            print("%d errors" % len(errs))
+            return 1
+        if a.strict and wn:
+            print("%d warnings (strict)" % wn)
+            return 1
+        print("ok")
+        return 0
     if a.cmd == "coverage":
         plans, specs = [], a.specs or os.path.join(os.path.dirname(os.path.abspath(a.addon_src)), "openspec", "specs")
         specs = specs if os.path.isdir(specs) else None
@@ -5845,11 +6006,48 @@ def main(argv=None):
     if a.cmd == "drift":
         plan = load_yaml(a.plan)
         try:
-            rep = drift_report(predictions(plan, a.addons, plan_requirements(plan, a.plan, a.specs)), latest_runs(a.dest), plan.get("addon"), plan.get("title"), a.expect_version)
+            plan_preds = predictions(plan, a.addons, plan_requirements(plan, a.plan, a.specs)) if (plan.get("offline") or {}).get("predicts") else {}
+            test_preds = test_predictions(addon_tests(a.tests)) if a.tests else {}
+            all_preds = merge_predictions(plan_preds, test_preds)
+            if not all_preds:
+                all_preds = predictions(plan, a.addons, plan_requirements(plan, a.plan, a.specs))
+            rep = drift_report(all_preds, latest_runs(a.dest), plan.get("addon"), plan.get("title"), a.expect_version)
         except (ValueError, RuntimeError) as e:
             print("error:", e, file=sys.stderr); return 2
         print(json.dumps(dict(rep, format=JSON_FORMAT), indent=1) if a.format == "json" else drift_text(rep))
         return 1 if a.strict and (rep["drift"] or not any(s["total"] for s in rep["flavors"].values())) else 0
+    if a.cmd == "capture-drift":
+        plan = load_yaml(a.plan)
+        empty_calls, nil_reads = {}, {}
+        try:
+            plan_preds = predictions(plan, a.addons, plan_requirements(plan, a.plan, a.specs)) if (plan.get("offline") or {}).get("predicts") else {}
+            test_preds = {}
+            if a.tests:
+                got = addon_tests(a.tests)
+                test_preds = test_predictions(got)
+                empty_calls = got.get("emptyCalls") or {}
+                nil_reads = got.get("nilReads") or {}
+            all_preds = merge_predictions(plan_preds, test_preds)
+            if not all_preds:
+                all_preds = predictions(plan, a.addons, plan_requirements(plan, a.plan, a.specs))
+            rep = drift_report(all_preds, latest_runs(a.dest), plan.get("addon"), plan.get("title"), a.expect_version)
+        except (ValueError, RuntimeError) as e:
+            print("error:", e, file=sys.stderr); return 2
+        captured = capture_drift_commands(rep, empty_calls, nil_reads)
+        print(json.dumps({"format": JSON_FORMAT, "capture": captured}, indent=1) if a.format == "json" else capture_drift_text(captured))
+        return 0
+    if a.cmd == "mutate":
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import mutate as mutate_mod
+        return mutate_mod.mutate_addon(a.addon, globs=a.files, limit=a.limit, seed=a.seed, jobs=a.jobs, timeout=a.timeout, fmt=a.format, list_only=a.list_only, client=a.client)
+    if a.cmd == "census-diff":
+        with open(a.old, encoding="utf-8") as f:
+            old_data = json.load(f)
+        with open(a.new, encoding="utf-8") as f:
+            new_data = json.load(f)
+        rep = client_census_diff(old_data, new_data)
+        print(json.dumps(dict(rep, format=JSON_FORMAT), indent=1) if a.format == "json" else client_census_diff_text(rep))
+        return 0
     if a.cmd == "report":
         skipped = []
         runs = latest_runs(a.dest, skipped)

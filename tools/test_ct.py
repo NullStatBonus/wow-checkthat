@@ -1169,7 +1169,7 @@ class AddonTests(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("FAIL  forever  tests/test_a_raises.lua: the test file raised", out); self.assertIn("setup broke", out)
         self.assertIn("tests/test_b_empty.lua: the test file registers no test (ct.test)", out)
-        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state or failOnError)", out)
+        self.assertIn("unknown option mock (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError or predicts)", out)
         self.assertIn('checkThat is "early", "late", "missing" or { api = n }, got sometimes', out)
         self.assertIn("test: 1 passed, 4 failed", out, "the other files still ran")
 
@@ -7314,6 +7314,32 @@ class QualityWarnings(unittest.TestCase):
         st_op = dict(st, notes="Multi-sentence on purpose.")
         self.assertEqual(ct.quality_warnings(self._plan(st_op)), [])
 
+    def test_multi_sentence_list_items_warn_and_validate_strict_fails(self):
+        st = {
+            "id": "a.1", "title": "Multi item",
+            "action": {"kind": "manual", "text": ["Open your bags. Find the item.", "Click Run."]},
+            "expect": ["A tooltip shows. A sound plays.", "Press Pass."],
+            "verify": ["player"],
+        }
+        ws = ct.quality_warnings(self._plan(st))
+        self.assertTrue(any("action.text item has 2 sentences" in w for w in ws), ws)
+        self.assertTrue(any("expect item has 2 sentences" in w for w in ws), ws)
+        # validate --strict exits 1 on warnings, 0 on clean plan
+        import tempfile, io, contextlib, yaml
+        with tempfile.TemporaryDirectory() as d:
+            bad_path = os.path.join(d, "bad.yaml")
+            with open(bad_path, "w") as f:
+                yaml.safe_dump(self._plan(st), f)
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = ct.main(["validate", bad_path, "--strict"])
+            self.assertEqual(rc, 1)
+            self.assertIn("strict", buf.getvalue())
+            buf2 = io.StringIO()
+            with contextlib.redirect_stdout(buf2):
+                rc2 = ct.main(["validate", os.path.join(ROOT, "skills", "ct-test-plan", "example.yaml"), "--strict"])
+            self.assertEqual(rc2, 0, buf2.getvalue())
+
     def test_long_sentence_warns_above_25_words(self):
         long_text = " ".join(["word"] * 26) + "."
         st = {
@@ -7431,6 +7457,76 @@ class QualityWarnings(unittest.TestCase):
             rc = ct.main(["test", os.path.join(ROOT, "examples", "HelloCT"), "--watch", "--once"])
         self.assertEqual(rc, 0, out.getvalue())
         self.assertIn("test:", out.getvalue())
+
+
+class EmpiricalLoopTests(unittest.TestCase):
+    def test_test_predictions_and_merge_and_capture_drift(self):
+        got = {
+            "results": [
+                {"client": "era", "file": "tests/t.lua", "name": "ok test", "ok": True, "detail": "", "predicts": ["s1.1"]},
+                {"client": "forever", "file": "tests/t.lua", "name": "bad test", "ok": False, "detail": "boom", "predicts": ["s1.1"]},
+            ],
+            "emptyCalls": {"era": [{"name": "C_Spell.GetSpellInfo", "count": 2}]},
+            "nilReads": {"era": ["SomeMissingGlobal"]},
+        }
+        tp = ct.test_predictions(got)
+        self.assertEqual(tp["classic-era"]["s1.1"]["predicted"], "pass")
+        self.assertEqual(tp["forever-camelot"]["s1.1"]["predicted"], "fail")
+        merged = ct.merge_predictions(
+            {"classic-era": {"s1.1": {"predicted": "pass", "offline": ["offline.1"], "why": ""}}},
+            tp,
+        )
+        self.assertEqual(merged["classic-era"]["s1.1"]["offline"], ["offline.1", "test:ok test"])
+        rep = {
+            "flavors": {"classic-era": {"matched": 0, "total": 1, "score": 0.0}},
+            "drift": [{"flavor": "classic-era", "run": "r1", "step": "s1.1", "predicted": "pass", "actual": "fail", "offline": ["test:ok test"], "why": "mismatch"}],
+            "leftOut": [],
+        }
+        cap = ct.capture_drift_commands(rep, got["emptyCalls"], got["nilReads"])
+        self.assertIn("/ctp record C_Spell.GetSpellInfo", cap["classic-era"]["commands"])
+        self.assertIn("/ctp record SomeMissingGlobal", cap["classic-era"]["commands"])
+        txt = ct.capture_drift_text(cap)
+        self.assertIn("/ctp record C_Spell.GetSpellInfo", txt)
+
+    def test_census_diff_reports_additions_removals_and_cvar_changes(self):
+        old = {
+            "client": "era", "build": "1.15.8", "interface": 11508,
+            "functions": ["Foo", "RemovedFn"],
+            "namespaces": {"C_Bag": ["Open", "Old"]},
+            "widgets": {"Frame": ["Show", "OldM"]},
+            "enums": {"A": {}, "OldE": {}},
+            "cvars": {"c1": "0", "c2": "1"},
+            "frames": {"F1": {}},
+            "templateNames": {"T1": {}},
+        }
+        new = {
+            "client": "era", "build": "1.15.9", "interface": 11509,
+            "functions": ["Foo", "AddedFn"],
+            "namespaces": {"C_Bag": ["Open", "New"], "C_New": ["Go"]},
+            "widgets": {"Frame": ["Show", "NewM"]},
+            "enums": {"A": {}, "NewE": {}},
+            "cvars": {"c1": "1", "c3": "2"},
+            "frames": {"F1": {}, "F2": {}},
+            "templateNames": {"T1": {}, "T2": {}},
+        }
+        rep = ct.client_census_diff(old, new)
+        self.assertEqual(rep["functions"]["added"], ["AddedFn"])
+        self.assertEqual(rep["functions"]["removed"], ["RemovedFn"])
+        self.assertEqual(rep["namespaces"]["added"], ["C_New"])
+        self.assertEqual(rep["namespaces"]["changed"]["C_Bag"]["added"], ["New"])
+        self.assertEqual(rep["cvars"]["changed"]["c1"], {"old": "0", "new": "1"})
+        txt = ct.client_census_diff_text(rep)
+        self.assertIn("AddedFn", txt)
+        self.assertIn("cvars changed: 1", txt)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_ct_mutate_list_on_hello_ct(self):
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = ct.main(["mutate", os.path.join(ROOT, "examples", "HelloCT"), "--list"])
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertIn("mutants", out.getvalue())
 
 
 if __name__ == "__main__":

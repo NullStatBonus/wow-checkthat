@@ -1064,6 +1064,7 @@ function Runner.run(spec, opts)
                         if not n then error(("%s handler threw %s"):format(x[1], tostring(ferr)), 2) end
                     end
                 end
+                if cur.st.resolveDrivers then asAddon(cur.st.resolveDrivers) end
             end,
             -- Level 9: fills the state of the other C_* functions (tests/fake_capi.lua, tests/fake_capi_state.lua). Each area the table
             -- names replaces that area (false clears it) and fires its events at the addon's frames, as ctx.character does. No value returns
@@ -1081,6 +1082,7 @@ function Runner.run(spec, opts)
                         if not n then error(("%s handler threw %s"):format(x[1], tostring(ferr)), 2) end
                     end
                 end
+                if cur.st.resolveDrivers then asAddon(cur.st.resolveDrivers) end
             end,
             addonSent = function()
                 if not l8 then error("ctx.addonSent needs offline level 8", 2) end
@@ -1270,6 +1272,34 @@ function Runner.run(spec, opts)
     -- run's addon list does not hold, so a second call, or a call from the addon being loaded, never gets here.
     lodLoad = function(n)
         if type(n) ~= "string" or n == "" or n:find("[/\\]") or n:sub(1, 1) == "." or not surface or not curList then return false, "MISSING" end
+        -- #404: known Blizzard_* load-on-demand UI addons answer true and fire ADDON_LOADED; unknown names still return false, "MISSING".
+        local BLIZZARD_LOD = {
+            Blizzard_AchievementUI = true, Blizzard_AuctionHouseUI = true, Blizzard_AuctionUI = true, Blizzard_BarbershopUI = true,
+            Blizzard_BattlefieldMap = true, Blizzard_BindingUI = true, Blizzard_BlackMarketUI = true, Blizzard_Calendar = true,
+            Blizzard_ClassTalentUI = true, Blizzard_Collections = true, Blizzard_CombatLog = true, Blizzard_Communities = true,
+            Blizzard_CraftUI = true, Blizzard_DeathRecap = true, Blizzard_DebugTools = true, Blizzard_EncounterJournal = true,
+            Blizzard_FlightMap = true, Blizzard_GMChatUI = true, Blizzard_GlyphUI = true, Blizzard_GuildBankUI = true,
+            Blizzard_GuildUI = true, Blizzard_InspectUI = true, Blizzard_ItemAlterationUI = true, Blizzard_ItemSocketingUI = true,
+            Blizzard_ItemUpgradeUI = true, Blizzard_LookingForGroupUI = true, Blizzard_MacroUI = true, Blizzard_MapCanvas = true,
+            Blizzard_OrderHallUI = true, Blizzard_PVPUI = true, Blizzard_PlayerChoice = true, Blizzard_Professions = true,
+            Blizzard_ProfessionsBook = true, Blizzard_RaidUI = true, Blizzard_ScrappingMachineUI = true, Blizzard_Settings = true,
+            Blizzard_SharedMapDataProviders = true, Blizzard_SharedXML = true, Blizzard_SocialUI = true, Blizzard_Soulbinds = true,
+            Blizzard_StoreUI = true, Blizzard_SubZoneMap = true, Blizzard_TalkingHeadUI = true, Blizzard_TalentUI = true,
+            Blizzard_TimeManager = true, Blizzard_TokenUI = true, Blizzard_TradeSkillUI = true, Blizzard_TrainerUI = true,
+            Blizzard_VoidStorageUI = true, Blizzard_WeeklyRewards = true,
+        }
+        if BLIZZARD_LOD[n] then
+            curList[#curList + 1] = { name = n, fields = { loadondemand = "1" }, state = function() return true, true end }
+            lodSeen[n:lower()] = true
+            if lifecycle then
+                local fn, ferr = asAddon(fire, "ADDON_LOADED", n, false)
+                if not fn then
+                    local w = ("ADDON_LOADED handler threw %s"):format(tostring(ferr))
+                    runWarnings[#runWarnings + 1] = w
+                end
+            end
+            return true
+        end
         local function warn(w)
             for _, x in ipairs(runWarnings) do if x == w then return end end
             runWarnings[#runWarnings + 1] = w
@@ -1322,7 +1352,14 @@ function Runner.run(spec, opts)
         end
         lodSeen[n:lower()] = true
         for _, d in ipairs(ldeps) do
-            for _, sv in ipairs(d.saved) do rawset(_G, sv, nil) end
+            for _, sv in ipairs(d.saved) do
+                declared[sv] = true
+                if type(spec.savedVariables) == "table" and spec.savedVariables[sv] ~= nil then
+                    rawset(_G, sv, savedCopy(spec.savedVariables[sv]))
+                else
+                    rawset(_G, sv, nil)
+                end
+            end
             -- Through asAddon: from a hook (lent) the chunks and the ADDON_LOADED handlers still run without the host's globals.
             local rok, rerr = asAddon(runChunks, d.chunks, d.name, {})
             if not rok then warn(("the load-on-demand addon %s raised %s"):format(d.name, tostring(rerr))) end

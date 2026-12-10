@@ -2155,14 +2155,18 @@ return function(env)
             local name = call(frame, "GetName")
             return (name and _G[name .. key]) or (type(frame) == "table" and rawget(frame, key)) or nil
         end
-        local function ddRefresh(frame, useValue)
-            for _, info in ipairs((frame.dropDownButtons or {})[1] or {}) do
-                if (frame.selectedValue ~= nil and info.value == frame.selectedValue) or (frame.selectedID and info.ctIndex == frame.selectedID) then
+        local function ddRefresh(frame, useValue, dropdownLevel)
+            local lvl = dropdownLevel or 1
+            for _, info in ipairs((frame.dropDownButtons or {})[lvl] or {}) do
+                if (frame.selectedValue ~= nil and info.value == frame.selectedValue)
+                    or (frame.selectedName ~= nil and info.text == frame.selectedName)
+                    or (frame.selectedID and info.ctIndex == frame.selectedID) then
                     defs.UIDropDownMenu_SetText(frame, useValue and info.value or info.text)
                     return
                 end
             end
         end
+        defs.UIDropDownMenu_Refresh = ddRefresh
         defs.UIDropDownMenu_CreateInfo = function() return {} end
         defs.UIDropDownMenu_Initialize = function(frame, initFunction, displayMode, level, menuList)
             frame.menuList = menuList
@@ -2190,8 +2194,20 @@ return function(env)
             local listFrame, button = _G["DropDownList" .. level], _G["DropDownList" .. level .. "Button" .. #list] -- a census frame is made on demand
             if type(listFrame) == "table" then listFrame.numButtons = #list end
             if type(button) == "table" then
+                button.value = copy.value
+                button.arg1 = copy.arg1
+                button.arg2 = copy.arg2
+                button.checked = type(copy.checked) == "function" and copy.checked(button) or copy.checked
                 call(button, "SetText", info and info.text)
                 call(button, info and info.disabled and "Disable" or "Enable")
+                call(button, "SetScript", "OnClick", function(self)
+                    if type(copy.func) == "function" then
+                        copy.func(self, copy.arg1, copy.arg2, self.checked)
+                    end
+                    if not copy.keepShownOnClick and defs.CloseDropDownMenus then
+                        defs.CloseDropDownMenus()
+                    end
+                end)
             end
         end
         defs.UIDropDownMenu_SetText = function(frame, text)
@@ -2213,11 +2229,17 @@ return function(env)
             frame.selectedName, frame.selectedID, frame.selectedValue = nil, nil, value
             ddRefresh(frame, useValue)
         end
+        defs.UIDropDownMenu_SetSelectedName = function(frame, name, useValue)
+            frame.selectedName, frame.selectedID, frame.selectedValue = name, nil, nil
+            ddRefresh(frame, useValue)
+        end
         defs.UIDropDownMenu_SetSelectedID = function(frame, id, useValue)
             frame.selectedID, frame.selectedName, frame.selectedValue = id, nil, nil
             ddRefresh(frame, useValue)
         end
         defs.UIDropDownMenu_GetSelectedValue = function(frame) return frame.selectedValue end
+        defs.UIDropDownMenu_GetSelectedName = function(frame) return frame.selectedName end
+        defs.UIDropDownMenu_GetSelectedID = function(frame) return frame.selectedID end
         local function ddEnabled(frame, enabled)
             frame.dropDownEnabled = enabled
             call(ddChild(frame, "Button"), enabled and "Enable" or "Disable")
@@ -2646,22 +2668,59 @@ return function(env)
                 if c.owner ~= nil then c.fn(c.owner, ...) else c.fn(...) end
             end
         end
+        function MSM:OnLoad()
+            local cf = rawget(_G, "CreateFrame")
+            if type(cf) == "function" then
+                if not self.Slider then self.Slider = cf("Slider", nil, self) end
+                if not self.Back then self.Back = cf("Button", nil, self) end
+                if not self.Forward then self.Forward = cf("Button", nil, self) end
+            end
+            if self.Back then
+                call(self.Back, "SetScript", "OnClick", function()
+                    if not self:IsEnabled() or self.value == nil or self.valueStep == nil then return end
+                    local nextVal = self.value - self.valueStep
+                    if self.minValue ~= nil and nextVal < self.minValue then nextVal = self.minValue end
+                    self:SetValue(nextVal)
+                end)
+            end
+            if self.Forward then
+                call(self.Forward, "SetScript", "OnClick", function()
+                    if not self:IsEnabled() or self.value == nil or self.valueStep == nil then return end
+                    local nextVal = self.value + self.valueStep
+                    if self.maxValue ~= nil and nextVal > self.maxValue then nextVal = self.maxValue end
+                    self:SetValue(nextVal)
+                end)
+            end
+            self:UpdateStepperStates()
+        end
+        function MSM:UpdateStepperStates()
+            local en = self:IsEnabled()
+            call(self.Slider, en and "Enable" or "Disable")
+            local canBack = en and (self.minValue == nil or self.value == nil or self.value > self.minValue)
+            local canFwd = en and (self.maxValue == nil or self.value == nil or self.value < self.maxValue)
+            call(self.Back, canBack and "Enable" or "Disable")
+            call(self.Forward, canFwd and "Enable" or "Disable")
+        end
         function MSM:Init(value, minValue, maxValue, steps, formatters)
             self.minValue, self.maxValue, self.valueStep, self.value = minValue, maxValue, (maxValue - minValue) / steps, value
             self.formatters = formatters
             call(self.Slider, "SetMinMaxValues", minValue, maxValue)
             call(self.Slider, "SetValueStep", self.valueStep)
             call(self.Slider, "SetValue", value)
+            self:UpdateStepperStates()
         end
         function MSM:SetValue(value)
+            if self.minValue ~= nil and value < self.minValue then value = self.minValue end
+            if self.maxValue ~= nil and value > self.maxValue then value = self.maxValue end
             if value == self.value then return end
             self.value = value
             call(self.Slider, "SetValue", value)
+            self:UpdateStepperStates()
             self:TriggerEvent("OnValueChanged", value)
         end
         function MSM:GetValue() return self.value end
         function MSM:GetMinMaxValues() return self.minValue, self.maxValue end
-        function MSM:SetEnabled(enabled) self.ctEnabled = enabled end
+        function MSM:SetEnabled(enabled) self.ctEnabled = enabled; self:UpdateStepperStates() end
         function MSM:IsEnabled() return self.ctEnabled ~= false end
         defs.MinimalSliderWithSteppersMixin = MSM
         defs.CreateMinimalSliderFormatter = function(labelType, value)
@@ -2694,8 +2753,56 @@ return function(env)
         end
         function DB:GetMenuDescription() return self.menuDescription end
         function DB:HasElements() return self.menuDescription and #self.menuDescription.elements > 0 or false end
-        function DB:ClearMenuState() self.menuDescription, self.menuGenerator = nil, nil end
-        function DB:IsMenuOpen() return false end
+        function DB:ClearMenuState() self.menuDescription, self.menuGenerator, self._menuOpen = nil, nil, false end
+        function DB:IsMenuOpen() return self._menuOpen == true end
+        function DB:OpenMenu()
+            if not self.menuDescription then self:GenerateMenu() end
+            self._menuOpen = true
+            return self.menuDescription
+        end
+        function DB:CloseMenu() self._menuOpen = false end
+        function DB:UpdateSelections()
+            local elems = self.menuDescription and self.menuDescription.elements or {}
+            for _, el in ipairs(elems) do
+                if type(el.isSelected) == "function" and el.isSelected(el.data) then
+                    if el.text ~= nil then call(self, "SetText", el.text) end
+                    return el
+                end
+            end
+        end
+        function DB:Pick(indexOrText)
+            if not self.menuDescription then self:GenerateMenu() end
+            local elems = self.menuDescription and self.menuDescription.elements or {}
+            local target
+            if type(indexOrText) == "number" then
+                target = elems[indexOrText]
+            else
+                for _, el in ipairs(elems) do if el.text == indexOrText then target = el; break end end
+            end
+            if not target then return false end
+            if type(target.setSelected) == "function" then
+                target.setSelected(target.data)
+            elseif type(target.responder) == "function" then
+                target.responder(target.data)
+            elseif type(target.callback) == "function" then
+                target.callback(target.data)
+            end
+            if target.text ~= nil then call(self, "SetText", target.text) end
+            self:UpdateSelections()
+            self._menuOpen = false
+            return true
+        end
+        function DB:Rotate(delta)
+            if not self.menuDescription then self:GenerateMenu() end
+            local elems = self.menuDescription and self.menuDescription.elements or {}
+            if #elems == 0 then return false end
+            local cur = 0
+            for i, el in ipairs(elems) do
+                if type(el.isSelected) == "function" and el.isSelected(el.data) then cur = i; break end
+            end
+            local nextIdx = ((cur - 1 + (delta or 1)) % #elems) + 1
+            return self:Pick(nextIdx)
+        end
         env.widgets9 = { dropdownbutton = DB }
 
         -- === Small objects (feat/l9-docobj): the duration, formatter, config and calculator objects documented in
@@ -3088,6 +3195,13 @@ return function(env)
             call(box, "Show")
             call(box, "SetAttribute", "chatType", "SAY")
             call(box, "SetText", type(text) == "string" and text or "")
+            call(box, "SetFocus")
+            openChat = box
+        end
+        defs.ChatEdit_ActivateChat = function(box)
+            box = box or _G.ChatFrame1EditBox
+            if type(box) ~= "table" then return end
+            call(box, "Show")
             call(box, "SetFocus")
             openChat = box
         end

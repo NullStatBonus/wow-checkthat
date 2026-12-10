@@ -76,7 +76,7 @@ Core drafting rules:
 ## 4. Handoff gate
 
 Run every step of the gate in order and fix every error and warning in the same session:
-1. `$PY $CT/tools/ct.py validate <plan> --addon-src <addon folder>` (omit `--addon-src` if unavailable), then `$PY $CT/tools/ct.py compile <plan> -o <file>.ct`. Fix every error and every warning (commands, version lag, size, wording, quality, step references, card-moving commands).
+1. `$PY $CT/tools/ct.py validate <plan> --strict --addon-src <addon folder>` (omit `--addon-src` if unavailable), then `$PY $CT/tools/ct.py compile <plan> -o <file>.ct`. Fix every error and every warning (commands, version lag, size, wording, quality, step references, card-moving commands).
 2. `$PY $CT/tools/ct.py replay-flow <plan> [--hooks <file>.lua]` (requires `luajit`; if missing, state that the plan was not replayed). Fix any failure and verify every revisit warning against the step text.
 3. `$PY $CT/tools/ct.py lines <plan> --addon-src <addon folder>` to verify every asserted log line and fact key exists in the addon's Lua source (check misses and `partly found` patterns by hand).
 4. If the plan has an `offline:` block: `$PY $CT/tools/ct.py offline <plan> --addons <folder above the addon>`.

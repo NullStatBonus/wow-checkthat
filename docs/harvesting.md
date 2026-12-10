@@ -62,14 +62,18 @@ Joins the newest finished run of each plan to your addon's slash subcommands, se
 ## Drift ledger
 
 ```sh
-ct drift plans/myaddon.yaml --addons . --dest evidence [--expect-version 1.0.0] [--strict] [--format text|json]
+ct drift plans/myaddon.yaml --addons . --dest evidence [--tests <addon-folder>] [--expect-version 1.0.0] [--strict] [--format text|json]
+ct capture-drift plans/myaddon.yaml --addons . --dest evidence [--tests <addon-folder>] [--format text|json]
+ct census-diff tools/clients/old.json tools/clients/new.json [--format text|json]
 ```
 
-Compares what a plan's `offline:` block predicted (`offline.predicts` and `offline.tocs`) against real collected in-game runs on each client (needs LuaJIT).
+Compares what a plan's `offline:` block (`offline.predicts`) and/or `ct test` suite (`predicts = { "step.id" }`, passed via `--tests`) predicted against real collected in-game runs on each client (needs LuaJIT).
 
-- Prints how many predictions matched per client and one `drift` line for every mismatch (run, step, predicted result, actual result, and offline step ids). Unverified and skipped steps are not compared; `partial` counts as a pass.
+- Prints how many predictions matched per client and one `drift` line for every mismatch (run, step, predicted result, actual result, and offline step/test ids). Unverified and skipped steps are not compared; `partial` counts as a pass.
 - Use `--expect-version <addon version>` to ignore runs from older builds of your addon.
 - `--strict` exits `1` when any prediction disagreed with a live run or when zero steps were compared.
+- `ct capture-drift` emits ready-to-run `/ctp record <api>` commands for every drifting step's empty calls and nil reads.
+- `ct census-diff` compares two client census snapshots (`tools/clients/*.json`) and reports added/removed functions, namespaces, widgets, enums, CVars (including changed defaults), frames, and templates.
 - A drift line is a lead, not an automatic verdict: it can point to an addon bug that only happens in live WoW, or a difference between the fake client and the real game. If the same step drifts repeatedly on a client, report it as a CheckThat issue.
 
 ## Browse the evidence
