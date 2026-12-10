@@ -4,7 +4,7 @@
 -- Areas this file adds to the character state S (a test sets them through ctx.character's state): sounds, portraits, journal, flyouts, trainer,
 -- raidFrameSettings, encounterTimeline. A reset drops them with the rest of S.
 --
--- return function(env) -> defs, as tests/fake_defaults.lua does. env.finalOverride lists the names that replace a chosen answer of fake_defaults.lua
+-- return function(env) -> defs, as tests/fake_defaults.lua does. env.finalOverride lists the names that replace a picked answer of fake_defaults.lua
 -- (the harness does this, H.level8). Each cites the wiki ("API <name>") or Blizzard's source (wow-ui-source).
 return function(env)
     local st, client = env.st, env.client
@@ -151,8 +151,12 @@ return function(env)
         return 3
     end
     -- wiki: API UnitSelectionColor examples give player 0,0,1 and a friendly NPC 0,1,0; the rest are the red, orange, yellow and grey of the circle types
-    -- (unmeasured, chosen: the colors sit in HighlightColor.db2, which no census holds).
-    local SELECTION_COLORS = { [0] = { 1, 0, 0 }, { 1, 0.5, 0 }, { 1, 1, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0, 0, 1 }, { 0.667, 0.667, 1 }, nil, nil, { 0.5, 0.5, 0.5 } }
+    -- Measured (CTProbe v19, Era 1.15.9 and Forever 1.60.1, gap U6): a friendly NPC 0,1,0; a neutral, tapped or dead mob 1,1,0 (type 2); the player 0,0,1 and, with
+    -- extended colors, 0.37647059559822, 0.37647059559822, 1; a dead mob with extended colors the grey 0.50196081399918. Measured (CTProbe v20,
+    -- Era 1.15.9 and Forever 1.60.1, gap U6): a hostile mob (reaction 2) is type 0 and red 1,0,0; an attackable neutral mob (reaction 4) is type 2 and 1,1,0.
+    -- Orange (unfriendly) and party blue are chosen (gap U6): no unfriendly mob was read (the colors sit in HighlightColor.db2, which no census holds).
+    local SELECTION_COLORS = { [0] = { 1, 0, 0 }, { 1, 0.5, 0 }, { 1, 1, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0.37647059559822, 0.37647059559822, 1 }, { 0.667, 0.667, 1 }, nil, nil,
+        { 0.50196081399918, 0.50196081399918, 0.50196081399918 } }
     def("UnitSelectionType", function(unit, extended) return selectionType(unit, extended) end)
     def("UnitSelectionColor", function(unit, extended)
         local c = SELECTION_COLORS[selectionType(unit, extended)] or SELECTION_COLORS[4]
@@ -187,6 +191,12 @@ return function(env)
             local info = call("C_Spell.GetSpellInfo", spellID)
             fire("SPELL_DATA_LOAD_RESULT", spellID, info ~= nil)
         end)
+    end)
+    -- Measured (CTProbe gaps M16, Forever 1.60.1.71309): C_QuestLog.RequestLoadQuestByID(1) answers nothing and QUEST_DATA_LOAD_RESULT(1, true) follows
+    -- before the next OnUpdate, as the spell event does. Era has neither the function nor the event.
+    def("C_QuestLog.RequestLoadQuestByID", function(questID)
+        if type(questID) ~= "number" then return end
+        later(function() fire("QUEST_DATA_LOAD_RESULT", questID, true) end)
     end)
     -- An item goes through the fake client's item queue, as C_Item.RequestLoadItemDataByID does (measured, CTProbe v11: ITEM_DATA_LOAD_RESULT(id, true) comes
     -- after the call returns, also for an item that has data, and its data is cached from then on), so an addon that asks again for an uncached item stops.
@@ -315,10 +325,11 @@ return function(env)
         if loc.equipmentSlotIndex then return call("GetInventoryItemLink", "player", loc.equipmentSlotIndex) end
     end, true)
     -- An item's GUID names its place: "Item-0-0-" and the place as hex (bag + 2) * 65536 + slot, the worn items in bag -1. The model keeps no GUID of its own
-    -- (the game's are opaque and not measured); wiki: API C_Item.GetItemGUID, GetItemIDByGUID, GetItemLinkByGUID.
-    local function guidOf(bag, slot) return ("Item-0-0-%014X"):format((bag + 2) * 65536 + slot) end
+    -- (the game's are opaque and not measured); wiki: API C_Item.GetItemGUID, GetItemIDByGUID, GetItemLinkByGUID (gap U9).
+    -- Measured (CTProbe v19, Era 1.15.9 and Forever 1.60.1, gap U9): a GUID is 28 characters, "Item-", a four digit server, "-0-" and 16 hex digits.
+    local function guidOf(bag, slot) return ("Item-0000-0-%016X"):format((bag + 2) * 65536 + slot) end
     local function placeOf(guid)
-        local n = type(guid) == "string" and tonumber(guid:match("^Item%-0%-0%-(%x+)$") or "", 16)
+        local n = type(guid) == "string" and tonumber(guid:match("^Item%-%d%d%d%d%-0%-(%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x)$") or "", 16)
         if not n then return nil end
         return math.floor(n / 65536) - 2, n % 65536
     end
@@ -335,7 +346,8 @@ return function(env)
         return guidOf(bag, slot)
     end, true)
     def("C_Item.GetItemLinkByGUID", function(guid) local bag, slot = placeOf(guid); if bag then return (select(2, itemAt(bag, slot))) end end, true)
-    def("C_Item.GetItemIDByGUID", function(guid) local bag, slot = placeOf(guid); if bag then return (itemAt(bag, slot)) end end, true)
+    -- A GUID that names no item answers one nil (measured on Forever 1.60.1; Era has no such call).
+    def("C_Item.GetItemIDByGUID", function(guid) local bag, slot = placeOf(guid); if bag then return (itemAt(bag, slot)) end; return nil end, true)
 
     ---------------------------------------------------------------- game logic
     -- wiki: API C_CurveUtil.EvaluateColorValueFromBoolean(boolean, valueIfTrue, valueIfFalse): the value that matches the boolean.
@@ -443,7 +455,7 @@ return function(env)
         s.quests = s.quests or {}
         s.quests[#s.quests + 1] = { id = shared.id, title = shared.title or ("Quest " .. tostring(shared.id)), level = shared.level or 1, objectives = {} }
         s.sharedQuest = nil
-        fire("QUEST_ACCEPTED", shared.id)
+        if client == "era" then fire("QUEST_ACCEPTED", #s.quests, shared.id) else fire("QUEST_ACCEPTED", shared.id) end
         fire("QUEST_LOG_UPDATE")
     end)
     -- wiki: API HasArtifactEquipped: the main hand holds an item of Artifact quality (6) in the equipment state.
@@ -479,11 +491,17 @@ return function(env)
     ---------------------------------------------------------------- numbers and templates
     -- wiki: API AbbreviateLargeNumbers(number [, options]): options.breakpointData (largest first) of { breakpoint, abbreviation, significandDivisor,
     -- fractionDivisor, abbreviationIsGlobal }; Blizzard_FrameXMLUtil's AbbreviateNumbers computes floor(value / significandDivisor) / fractionDivisor
-    -- and appends the abbreviation. Without breakpoint data the answer is the one of AbbreviateNumbers.
+    -- and appends the abbreviation. Without breakpoint data it counts in thousands and millions (see below).
     def("AbbreviateLargeNumbers", function(value, options)
         if type(value) ~= "number" then return nil end
         local data = type(options) == "table" and options.breakpointData
-        if type(data) ~= "table" then return call("AbbreviateNumbers", value) or tostring(value) end
+        if type(data) ~= "table" then
+            -- Without breakpoint data (measured by CTProbe, Era 1.15.9.71313 and Forever 1.60.1.71309, gap M8): from 100,000 the thousands (" K"), from
+            -- 100,000,000 the millions (" M"), each as a whole number with no separator; below that BreakUpLargeNumbers (1234 on Era, 1,234 on Forever).
+            if value >= 100000000 then return ("%d%s"):format(math.floor(value / 1000000), rawget(_G, "SECOND_NUMBER_CAP") or " M") end
+            if value >= 100000 then return ("%d%s"):format(math.floor(value / 1000), rawget(_G, "FIRST_NUMBER_CAP") or " K") end
+            return call("BreakUpLargeNumbers", value) or tostring(value)
+        end
         for _, bp in ipairs(data) do
             if value >= (bp.breakpoint or 0) then
                 local final = math.floor(value / (bp.significandDivisor or 1)) / (bp.fractionDivisor or 1)
@@ -524,7 +542,9 @@ return function(env)
         if type(t) ~= "table" then return nil end
         -- A template with no <Size> is 0 by 0, as a frame made from it is; ScrollBox's GetExtentFromInfo compares the height with 0.
         local info = { type = t.type, width = t.width or t.size and t.size[1] or 0, height = t.height or t.size and t.size[2] or 0, keyValues = {} }
-        for _, kv in ipairs(t.keyValues or {}) do info.keyValues[#info.keyValues + 1] = { key = kv.key, value = kv.value, type = kv.type } end
+        for _, kv in ipairs(t.keyValues or {}) do
+            info.keyValues[#info.keyValues + 1] = { key = kv.key or kv[1], value = kv.value or kv[2], type = kv.type or kv[3] }
+        end
         return info
     end, true)
 
@@ -541,7 +561,7 @@ return function(env)
     -- slot's cooldown, of its charge recharge and of its loss-of-control lock, nothing for an empty slot.
     def("C_ActionBar.GetActionCooldownDuration", function(slot)
         local info = call("C_ActionBar.GetActionCooldown", slot)
-        if type(info) ~= "table" then return nil end
+        if type(info) ~= "table" or not call("C_ActionBar.HasAction", slot) then return nil end -- an empty slot answers a table (gap S1), but no span
         return newDuration(info.startTime, info.duration, info.modRate)
     end)
     def("C_ActionBar.GetActionChargeDuration", function(slot)
@@ -642,32 +662,57 @@ return function(env)
         return type(main) == "table" and main.artifactDisabled == true
     end)
     ---------------------------------------------------------------- macro icons, console commands, trait export, scrapping, bind rules, achievements (feat/bar-forever-last)
-    -- wiki: API GetMacroIcons(icons) / GetMacroItemIcons(icons): the game appends the icon file ids of the macro icon picker to the table and returns it
-    -- (Blizzard_MacroUI: GetMacroIcons( MacroPopupFrame.macroIcons )). The spell icons are the harvested spells'; the item icons the harvested items'.
-    -- Each id once, ascending, so the picker is the same on every run.
-    local function iconList(records)
-        local seen, ids = {}, {}
-        for _, r in pairs(records or {}) do
-            local icon = type(r) == "table" and tonumber(r.icon) or nil
-            if icon and not seen[icon] then seen[icon] = true; ids[#ids + 1] = icon end
-        end
-        table.sort(ids)
-        return ids
+    -- Measured (CTProbe v21, gap C2; tools/clients/macro-icons.json): GetMacroIcons and GetMacroItemIcons append the game's full picker icon list in
+    -- real picker order to the given table and return it (Era: 1,106 / 4,532; Forever: 2,688 / 25,038).
+    local measuredIcons
+    local function loadMacroIcons()
+        if measuredIcons then return measuredIcons end
+        local root, load, io_ = env.root or ".", env.loadfile or loadfile, env.io or io
+        local path = root .. "/tools/clients/macro-icons.json"
+        local f = io_ and io_.open(path, "r")
+        local chunk = load and load(root .. "/CheckThat/Model/Json.lua")
+        if not (f and chunk) then error("GetMacroIcons: cannot read " .. (f and "CheckThat/Model/Json.lua" or path), 0) end
+        local jns = {}
+        chunk("CheckThat", jns)
+        local ok, data = pcall(jns.Json.Decode, f:read("*a"))
+        f:close()
+        local entry = ok and type(data) == "table" and type(data.clients) == "table" and data.clients[client] or nil
+        if type(entry) ~= "table" then error("GetMacroIcons: " .. path .. " has no icons for " .. tostring(client), 0) end
+        measuredIcons = entry
+        return measuredIcons
     end
-    local function fillIcons(records)
+    local function fillMeasuredIcons(fnName)
         return function(t)
             if type(t) ~= "table" then return nil end
-            for _, id in ipairs(iconList(records)) do t[#t + 1] = id end
+            local list = loadMacroIcons()[fnName]
+            for i = 1, #(list or {}) do t[#t + 1] = list[i] end
             return t
         end
     end
-    local harvest = env.data or {}
-    def("GetMacroIcons", function(t) return fillIcons(harvest.spells)(t) end)
-    def("GetMacroItemIcons", function(t) return fillIcons(harvest.items)(t) end)
-    -- wiki: API ConsoleGetAllCommands(): a list of ConsoleCommandInfo { command, help, category, commandType }. The CVars are the census's
-    -- (the defaults of the client) and the ones a test or an addon set; each is a Cvar command (Enum.ConsoleCommandType.Cvar, 0) in the Default
-    -- category (Enum.ConsoleCategory.Default). The census holds no help text and no console commands (reloadui, ...): the list has CVars only.
-    -- Sorted by name.
+    def("GetMacroIcons", fillMeasuredIcons("GetMacroIcons"))
+    def("GetMacroItemIcons", fillMeasuredIcons("GetMacroItemIcons"))
+    -- wiki: API ConsoleGetAllCommands(): a list of ConsoleCommandInfo { command, help, category, commandType }.
+    -- Measured (CTProbe v21, gap C1; tools/clients/console-commands.json): every command row the game listed (1,644 Era, 1,876 Forever) with its
+    -- measured category, commandType and help text. Any extra CVar a test or addon set joins with Default category and empty help. Sorted by name.
+    -- The file is read once for each client. A harness without root, loadfile or io reads from the working directory with the host's own, as
+    -- fake_encoding does; a file that cannot be read or decoded raises an error, as the rows would otherwise vanish without a trace.
+    local measuredRows
+    local function measuredCommands()
+        if measuredRows then return measuredRows end
+        local root, load, io_ = env.root or ".", env.loadfile or loadfile, env.io or io
+        local path = root .. "/tools/clients/console-commands.json"
+        local f = io_ and io_.open(path, "r")
+        local chunk = load and load(root .. "/CheckThat/Model/Json.lua")
+        if not (f and chunk) then error("ConsoleGetAllCommands: cannot read " .. (f and "CheckThat/Model/Json.lua" or path), 0) end
+        local jns = {}
+        chunk("CheckThat", jns)
+        local ok, data = pcall(jns.Json.Decode, f:read("*a"))
+        f:close()
+        local entry = ok and type(data) == "table" and type(data.clients) == "table" and data.clients[client] or nil
+        if type(entry) ~= "table" or type(entry.commands) ~= "table" then error("ConsoleGetAllCommands: " .. path .. " has no commands for " .. tostring(client), 0) end
+        measuredRows = entry.commands
+        return measuredRows
+    end
     def("ConsoleGetAllCommands", function()
         local names, seen = {}, {}
         for _, source in ipairs({ env.cvars or {}, st.cvars or {} }) do
@@ -679,13 +724,22 @@ return function(env)
         local enum = rawget(_G, "Enum")
         local typ = type(enum) == "table" and type(enum.ConsoleCommandType) == "table" and enum.ConsoleCommandType.Cvar or 0
         local cat = type(enum) == "table" and type(enum.ConsoleCategory) == "table" and enum.ConsoleCategory.Default or 5
-        local out = {}
-        for i, name in ipairs(names) do out[i] = { command = name, help = "", category = cat, commandType = typ } end
+        local out, measured = {}, {}
+        for _, row in ipairs(measuredCommands()) do
+            if type(row) == "table" and type(row.command) == "string" then measured[row.command:lower()] = row end
+        end
+        for i, name in ipairs(names) do
+            local row = measured[name:lower()]
+            if row then measured[name:lower()] = nil end
+            out[i] = { command = name, help = row and row.help or "", category = row and row.category or cat, commandType = row and row.commandType or typ }
+        end
+        for _, row in pairs(measured) do out[#out + 1] = { command = row.command, help = row.help or "", category = row.category, commandType = row.commandType } end
+        table.sort(out, function(a, b) return a.command:lower() < b.command:lower() end)
         return out
     end)
     -- wiki: API C_Traits.GenerateImportString(configID); the layout of Blizzard_ClassTalentImportExport (ClassTalentImportExportMixin:WriteLoadoutContent):
     -- serialization version 2 (8 bits), specID (16), the tree hash (128 bits), then for every node of the tree in the tree's order: selected (1);
-    -- if selected: purchased (1), partially ranked (1) and its ranks (6), choice node (1) and the chosen entry's index (2). Written little-endian
+    -- if selected: purchased (1), partially ranked (1) and its ranks (6), choice node (1) and the selected entry's index (2). Written little-endian
     -- six bits to the character of the base64 alphabet. A config the state lacks gives "" (an empty loadout of the idle character has no tree).
     local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     def("C_Traits.GenerateImportString", function(configID)

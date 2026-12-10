@@ -14,7 +14,7 @@ sections:
     action:
       kind: manual
       text: Open the AddOns list at the character screen and read the KeepThat version.
-    expect: the version is the one under test. Press Pass.
+    expect: The version matches the build under test. Press |cffffd100Pass|r.
     verify:
     - player
   - id: ka.1
@@ -22,15 +22,17 @@ sections:
     action:
       kind: manual
       text: Open your bags.
-    expect: Arcanite Bar shows in your bags.
+    expect: Arcanite Bar appears in your bags. Press |cffffd100Pass|r.
     verify:
     - player
   - id: ka.2
     title: Hover Arcanite Bar
     action:
       kind: manual
-      text: Hover Arcanite Bar in your bags.
-    expect: the tooltip has one KeepThat line that ends with how many you own in all. Write that total in the step note.
+      text:
+      - Hover Arcanite Bar in your bags.
+      - Write the total count in the step note.
+    expect: The tooltip shows one KeepThat line with your total count. Press |cffffd100Pass|r.
     verify:
     - player
     reviewer: 'Compare with keepthat-tally.bank.yaml step kb.2. Both step notes must hold the same total.'

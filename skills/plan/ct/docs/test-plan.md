@@ -349,3 +349,26 @@ Install CTProbe from `tools/ctprobe/CTProbe` and log in. Target an NPC.
 16. **Collect everything in parts (CTProbe v18).** Stand still in a city, out of combat, with only CTProbe loaded. Type `/ctp collect`. After each reload prompt (at most 10 parts on Forever, 5 on Era), type `/reload` and then `/ctp collect`. Run `/ctp collect status` once mid-run.
    Check: each part stops and prompts you to reload; `/ctp collect status` shows saved parts; a reload never restarts the run automatically; if Forever prompts you to open the talent window, press N once and close it; the final part announces completion; entering combat pauses collection and resumes after combat; no freeze, crash, or script error occurs.
    Log: `CTProbeDB.collect.running` is `false` and `part` equals `M`; `CTProbeDB.harvest.items`, `spells`, `spellflags` and `atlases` hold string-packed rows; `traits` and `itemclasses` are present; `CTProbeDB.measure.widgets.sections` lists nine sections; `shapes` and `values` hold their functions; no personal names, loadouts, ranks, or cursor coordinates appear; `ct recordings --src <CTProbe.lua> -o <scratch folder>` writes `<client>-items.json`, `-spells.json`, `-atlases.json`, `-spellflags.json`, `-traits.json`, `-itemclasses.json`, and `-widgets.json`.
+
+## 9. One collection per client (CTProbe v19, #424)
+
+Run each plan once on Classic Era and once on WoW Forever. Import it with `/ct import`, paste the compiled `build/<name>.ct`, and select Start run. Install CTProbe and its companions (`CTProbeGameType`, `CTProbeLoD`, `CTProbeDepA`, `CTProbeDepB`, `CTProbeQuirks` and `!CTEarly`, folders under `tools/ctprobe`) with CheckThat and nothing else, and disable BugGrabber.
+
+1. **The session collection.** Import `build/collect-session.ct`, select Start run, and play the steps as the card says: the collection in parts (after each part, reload the game and press Run again, until chat says the collection is done), then one short action in the world for each step. Expect about 40 to 45 minutes on Classic Era and 60 to 70 minutes on WoW Forever. The screen may flash a menu, a popup or a window during one part: do not click it.
+   Check: every step records Pass by itself. The card passes the version step first. A step that finds nothing waits, and you can skip an optional one (the tapped creature, the budget run).
+   Log: `CTProbeDB.gapsStatus` holds a `true` flag for each gap of the session steps (for example `U6_hostile`, `I3_repair`, `W6_ReputationFrame`), `CTProbeDB.collect.stage` is 15 and `collect.running` is `false`, and the saved `CTProbeDB.gaps` hold the readings that `ct.py gaps --src <CTProbe.lua> --check` lists.
+2. **The new character.** Create a new level 1 character, log in, import `build/collect-fresh.ct` and select Start run. Play the steps as the card says: one command, one reload, and no long collection (about 5 minutes).
+   Check: the card records Pass by itself after the reload, with no step that needs you to do anything in the world.
+   Log: `CTProbeDB.gapsStatus` holds the flags of the fresh-character gaps (`U1`, `U2`, `U4`, `U12`, `S2`, `S3`, `I12`, `C5`, and `S5` on Era or `S4` on Forever) for this character only.
+3. **The CheckThat checks.** Type `/ct debug on`, import `build/collect-checks.ct` and select Start run. On "Error handler without BugGrabber" click Run (the game shows its error window), then play the rest as the card says.
+   Check: the card passes the version step, shows that CheckThat offers the CTProbe command, records the error by itself, and on Forever the Run button stays away after a fight. Pressing Esc on the delete question closes only the question.
+   Log: `[ct] plan commands offered: /ctp; not offered: none`, `[ct] plan command /ctp: SLASH_CTPROBE1 by CTProbe`, `[errors] handler current`, `[errors] recorded an error`, `CheckThatDB.global.errorStacks` with one line for the step (the diagnostic check shows whether our own frames are trimmed), `[ct] run delete asked <run id>`, and no `[ct] run button hidden` line on the Forever fight step.
+
+## 10. Checkboxes, background steps, and read-only probes (1.4.0)
+
+1. **Expect checkboxes.** Start a run whose current step has an `expect` list of two items, and click the first Expect checkbox.
+   Check: the checkbox ticks visually and the card stays on the same step without recording Pass.
+   Log: `[ct] step <id> expect 1 ticked`.
+2. **Background step.** Start a run with one `background: true` step and one foreground step, trigger the background step's log line while on the foreground step, then end the run.
+   Check: the card opens on the foreground step and does not jump when the background step passes.
+   Log: `[ct] step <bg id> pass auto evidence matched`.

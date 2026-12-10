@@ -21,6 +21,7 @@ CheckThat combines fast fake-client tests with real in-game plans and evidence r
 | Re-judge a plan's log and fact checks against a saved-variables fixture or collected run | `ct replay` | No (uses saved data) | Yes |
 | Find slash commands, settings, or spec requirements no plan or unit test covers | `ct coverage` | No (optional `--evidence`) | Only with `--harness` |
 | Capture real WoW API return values to replay as offline mocks | `/ctp record` + `ct recordings` | Yes (once to record) | No |
+| Check and merge one collection session's gap readings (maintainers) | `ct gaps --src <CTProbe.lua> [--check]` | Yes (once to collect) | No |
 | List the `/ctp record` lines for the calls your tests saw answer nothing | `ct recordings --suggest` | No | No |
 | Check Python, LuaJIT, and where `ct collect` looks for saved variables | `ct doctor --tools`, `ct doctor` | Only without `--tools` | No |
 
@@ -84,6 +85,7 @@ From 1.0 these `tools/ct.py` commands keep their arguments and output: a change 
 - `collect`
 - `doctor`
 - `drift`
+- `capture-drift`
 - `report`
 - `show`
 - `browse`
@@ -94,5 +96,6 @@ From 1.0 these `tools/ct.py` commands keep their arguments and output: a change 
 - `setup`
 - `recordings`
 - `test`
+- `mutate`
 
 `census`, `shapes` and `values` are maintainer tools. Their help starts with "maintainer tool, output may change". The census manifests and the recordings have their own `format`. `from-md` writes a plan and `sv2json` prints saved variables as they are, so their output follows the plan format and the game's data. `decode` prints the plan or run as it is, and those carry `ct` and `formatRev` ([Results format](results-format.md)). The evidence folder's bookkeeping file `refused.json` is not a promise. `sv2json` and the reader inside `collect` give the same JSON: a table is an array only when its surviving keys are exactly 1 to N, a string key beats a number key with the same text (`["1"]` over `[1]`), and a bytecode file does not load.

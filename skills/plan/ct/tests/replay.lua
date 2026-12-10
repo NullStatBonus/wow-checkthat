@@ -271,6 +271,14 @@ function Replay.run(ns, planString, opts)
         local a = run.steps[id].attempts[1]
         if a and a.at == "start" then out.trace[#out.trace + 1] = ("%-20s %s (at run start)"):format(id, tostring(a.verdict)) end
     end
+    -- Background steps (#444): feed positive checks so they can settle across the run.
+    for _, id in ipairs(run.order) do
+        local st = ns.Run.stepOf(actx, id)
+        if st and st.background and st.auto and run.steps[id].verdict == "pending" then R.feed(st) end
+    end
+    for _, bg in ipairs(ns.Run.SettleBackground(run, actx)) do
+        out.trace[#out.trace + 1] = ("%-20s %s (background)"):format(bg.step.id, tostring(bg.attempt.verdict))
+    end
     local visits, guard = {}, 0
     while true do
         guard = guard + 1
@@ -301,6 +309,21 @@ function Replay.run(ns, planString, opts)
             if not a then problem(step.id .. ": the automatic step did not settle") end
         else
             R.feed(step)
+            -- #443: report manual steps whose required checks were already all met when waiting for a press.
+            local _, curCtx = App.Current()
+            local hasReq = false
+            for _, ca in ipairs(step.assertions or {}) do if not ca.diagnostic then hasReq = true; break end end
+            if hasReq and curCtx then
+                local items = ns.Run.Preview(run, curCtx, step.id)
+                local allMet, hasTimed = #items > 0, false
+                for _, it in ipairs(items) do
+                    if it.timed then hasTimed = true
+                    elseif it.state ~= "met" then allMet = false end
+                end
+                if allMet and not hasTimed then
+                    warn(step.id .. ": waited for a press while all required checks were already met")
+                end
+            end
             local want = (hooks.verdict or {})[step.id] or "pass"
             local a, why = R.press(want)
             if not a then problem(step.id .. ": the " .. want .. " press was refused: " .. tostring(why)) end
@@ -319,6 +342,9 @@ function Replay.run(ns, planString, opts)
             problem(step.id .. ": has no result after its action, so the card stays on it"); break
         end
         ::continue::
+    end
+    for _, bg in ipairs(ns.Run.FinalizeBackground(run, actx)) do
+        out.trace[#out.trace + 1] = ("%-20s %s (background)"):format(bg.step.id, tostring(bg.attempt.verdict))
     end
     ns.Run.Unmet = realUnmet
     ns.Evidence.NewLines = realNewLines

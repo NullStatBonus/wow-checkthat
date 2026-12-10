@@ -1,6 +1,6 @@
 ## Interface: 11509
 ## Title: CTProbeGameType
-## Notes: Companion of CTProbe (#406): each file loads only under its [AllowLoadGameType] line and sets CTProbeGameTypes[name]. /ctp measure records which loaded. Development probe, not shipped.
+## Notes: Companion of CTProbe (#406, #424 H2): the Directives, Fam and Game files test the other TOC directives and the [Family] and [Game] path tokens; they set CTProbeDirectives. each file loads only under its [AllowLoadGameType] line and sets CTProbeGameTypes[name]. /ctp measure records which loaded. Development probe, not shipped.
 
 Types\standard.lua [AllowLoadGameType standard]
 Types\forever.lua [AllowLoadGameType forever]
@@ -14,3 +14,20 @@ Types\cata.lua [AllowLoadGameType cata]
 Types\mists.lua [AllowLoadGameType mists]
 Types\nosuchtype.lua [AllowLoadGameType nosuchtype]
 Types\notstandard.lua [ExcludeLoadGameType standard]
+
+Fam\[Family]\fam.lua
+Game\[Game]\game.lua
+Directives\loc_enUS.lua [AllowLoadTextLocale enUS]
+Directives\loc_deDE.lua [AllowLoadTextLocale deDE]
+Directives\loc_ruRU.lua [AllowLoadTextLocale ruRU]
+Directives\loc_multi.lua [AllowLoadTextLocale enUS,deDE]
+Directives\allow_game.lua [AllowLoad Game]
+Directives\allow_glue.lua [AllowLoad Glue]
+Directives\allow_both.lua [AllowLoad Both]
+Directives\allow_lower.lua [AllowLoad game]
+Directives\env_global.lua [AllowLoadEnvironment Global]
+Directives\env_secure.lua [AllowLoadEnvironment Secure]
+Directives\textlocale_enUS.lua [TextLocale enUS]
+Directives\textlocale_zhCN.lua [TextLocale zhCN]
+Directives\combo_game_standard.lua [AllowLoad Game] [AllowLoadGameType standard]
+Directives\combo_glue_standard.lua [AllowLoad Glue] [AllowLoadGameType standard]

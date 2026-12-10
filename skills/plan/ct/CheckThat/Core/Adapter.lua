@@ -14,13 +14,20 @@ local function secret(v)
     return ok and s and true or false
 end
 
+local function pack(...) return { n = select("#", ...), ... } end
+
+local function anySecret(r)
+    for i = 2, r.n do if secret(r[i]) then return true end end
+    return false
+end
+
 local function call(name, ...)
     local f = _G[name]
     if type(f) ~= "function" then return nil end
-    local r = { pcall(f, ...) }
+    local r = pack(pcall(f, ...))
     if r[1] then
-        if secret(r[2]) then return nil end
-        return unpack(r, 2)
+        if anySecret(r) then return nil end
+        return unpack(r, 2, r.n)
     end
 end
 
@@ -30,15 +37,17 @@ local function callName(space, name, ...)
     local t = _G[space]
     local f = type(t) == "table" and t[name] or nil
     if type(f) ~= "function" then return call(name, ...) end
-    local r = { pcall(f, ...) }
+    local r = pack(pcall(f, ...))
     if r[1] then
-        if secret(r[2]) then return nil end
-        return unpack(r, 2)
+        if anySecret(r) then return nil end
+        return unpack(r, 2, r.n)
     end
 end
 
+Adapter.IsSecret = secret
+
 function Adapter.Env()
-    local env = {}
+    local env = { IsSecret = secret }
     for _, name in ipairs({ "GetBuildInfo", "UnitName", "GetRealmName", "GetNormalizedRealmName", "UnitFullName", "time", "date", "GetMoney", "GetGuildInfo", "GetLocale", "BNGetInfo" }) do
         env[name] = function(...) return call(name, ...) end
     end
@@ -67,6 +76,123 @@ function Adapter.Env()
         local ok, r = pcall(f)
         if not ok or secret(r) then return nil end
         return r and true or false
+    end
+    -- Plan.REV = 5 read-only probes (#478): layout, tooltip, CVar, and global-taint checks, all secret()-guarded.
+    local function frameOf(name)
+        local f = type(name) == "string" and _G[name] or nil
+        if secret(f) or type(f) ~= "table" then return nil end
+        return f
+    end
+    local function frameVis(f)
+        if type(f.IsVisible) == "function" then
+            local ok, v = pcall(f.IsVisible, f)
+            if not ok or secret(v) then return nil end
+            return v and true or false
+        elseif type(f.IsShown) == "function" then
+            local ok, v = pcall(f.IsShown, f)
+            if not ok or secret(v) then return nil end
+            return v and true or false
+        end
+        return true
+    end
+    local function scaledBounds(f)
+        if not frameVis(f) then return nil end
+        if type(f.GetRect) ~= "function" then return nil end
+        local ok, l, b, w, h = pcall(f.GetRect, f)
+        if not ok or secret(l) or secret(b) or secret(w) or secret(h) then return nil end
+        if type(l) ~= "number" or type(b) ~= "number" or type(w) ~= "number" or type(h) ~= "number" then return nil end
+        local s = 1
+        if type(f.GetEffectiveScale) == "function" then
+            local sok, sv = pcall(f.GetEffectiveScale, f)
+            if sok and not secret(sv) and type(sv) == "number" and sv > 0 then s = sv end
+        end
+        return l * s, b * s, w * s, h * s
+    end
+    env.FrameRect = function(name)
+        local f = frameOf(name); if not f then return nil end
+        local l, b, w, h = scaledBounds(f)
+        if not l then return nil end
+        return ("%.1f,%.1f,%.1f,%.1f"):format(l, b, w, h)
+    end
+    env.FrameOverlap = function(name, other)
+        local f1, f2 = frameOf(name), frameOf(other)
+        if not (f1 and f2) then return nil end
+        if frameVis(f1) == false or frameVis(f2) == false then return false end
+        local l1, b1, w1, h1 = scaledBounds(f1)
+        local l2, b2, w2, h2 = scaledBounds(f2)
+        if not (l1 and l2) then return nil end
+        return (l1 < l2 + w2) and (l1 + w1 > l2) and (b1 < b2 + h2) and (b1 + h1 > b2)
+    end
+    env.FrameAlpha = function(name)
+        local f = frameOf(name); if not f then return nil end
+        local fn = type(f.GetEffectiveAlpha) == "function" and f.GetEffectiveAlpha or (type(f.GetAlpha) == "function" and f.GetAlpha or nil)
+        if not fn then return nil end
+        local ok, v = pcall(fn, f)
+        if not ok or secret(v) or type(v) ~= "number" then return nil end
+        return v
+    end
+    env.FrameStrata = function(name)
+        local f = frameOf(name); if not f or type(f.GetFrameStrata) ~= "function" then return nil end
+        local ok, v = pcall(f.GetFrameStrata, f)
+        if not ok or secret(v) or type(v) ~= "string" then return nil end
+        return v
+    end
+    env.FrameTexture = function(name)
+        local f = frameOf(name); if not f then return nil end
+        local target = type(f.GetTexture) == "function" and f or (type(f.texture) == "table" and type(f.texture.GetTexture) == "function" and f.texture)
+            or (type(f.icon) == "table" and type(f.icon.GetTexture) == "function" and f.icon) or nil
+        if not target then return nil end
+        local ok, v = pcall(target.GetTexture, target)
+        if not ok or secret(v) or v == nil then return nil end
+        return tostring(v)
+    end
+    env.FrameEnabled = function(name)
+        local f = frameOf(name); if not f or type(f.IsEnabled) ~= "function" then return nil end
+        local ok, v = pcall(f.IsEnabled, f)
+        if not ok or secret(v) then return nil end
+        return v and true or false
+    end
+    env.CVarValue = function(name)
+        if type(name) ~= "string" or name == "" then return nil end
+        local v = callName("C_CVar", "GetCVar", name)
+        return type(v) == "string" and v or nil
+    end
+    env.TooltipLine = function(name, line)
+        local base = type(name) == "string" and name ~= "" and name or "GameTooltip"
+        local tt = frameOf(base)
+        if not tt then return nil end
+        if line ~= nil then
+            local fs = frameOf(base .. "TextLeft" .. tostring(line))
+            if not fs or type(fs.GetText) ~= "function" then return nil end
+            local ok, v = pcall(fs.GetText, fs)
+            if not ok or secret(v) or type(v) ~= "string" then return nil end
+            return v
+        end
+        local parts = {}
+        local n = type(tt.NumLines) == "function" and select(2, pcall(tt.NumLines, tt)) or 10
+        if type(n) ~= "number" or n < 1 then n = 10 end
+        for i = 1, math.min(n, 30) do
+            local fs = frameOf(base .. "TextLeft" .. i)
+            if fs and type(fs.GetText) == "function" then
+                local ok, v = pcall(fs.GetText, fs)
+                if ok and not secret(v) and type(v) == "string" and v ~= "" then parts[#parts + 1] = v end
+            end
+        end
+        return #parts > 0 and table.concat(parts, "\n") or nil
+    end
+    env.IsSecure = function(name, key)
+        local f = _G.issecurevariable
+        if type(f) ~= "function" or type(name) ~= "string" or name == "" then return nil end
+        local ok, sec
+        if type(key) == "string" and key ~= "" then
+            local tbl = _G[name]
+            if type(tbl) ~= "table" then return nil end
+            ok, sec = pcall(f, tbl, key)
+        else
+            ok, sec = pcall(f, name)
+        end
+        if not ok or secret(sec) then return nil end
+        return sec and true or false
     end
     -- Missing or failing reads as in combat: nothing may run when the game cannot say.
     env.InCombatLockdown = function()

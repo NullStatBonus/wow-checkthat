@@ -1,0 +1,12 @@
+## Interface: 11509
+## Title: CTProbeQuirks
+## Notes: Companion of CTProbe (#424 H7): TOC and XML cases. Each file that runs adds its name to CTProbeQuirks. Development probe, not shipped.
+
+MissingFromDisk.lua
+AfterMissing.lua
+Real.lua
+Sub/Slash.lua
+Mixed.xml
+Sub\Rooted.xml
+missing_dir\AlsoMissing.xml
+real.LUA

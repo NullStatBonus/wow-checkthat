@@ -101,7 +101,7 @@ Put test files in `<addon>/tests/` (or the folder you pass to `--tests`) named `
 
 ### Test options: saved variables, mocks, combat, and clients
 
-The optional second argument to `ct.test` accepts `savedVariables`, `mocks`, `clients`, `checkThat`, `uncachedItems`, `character`, `perCharacter`, and `level`:
+The optional second argument to `ct.test` accepts `savedVariables`, `mocks`, `clients`, `checkThat`, `uncachedItems`, `character`, `perCharacter`, `level`, `state`, and `failOnError`:
 
 ```lua
 local ct = ...
@@ -162,6 +162,7 @@ end)
 
 - **`level`** keeps a test at an older offline level (7 to the newest). `ct test` runs the newest level (9), whose typed defaults, state models, dependencies, and XML frames can change what a test sees. Keep `{ level = 7 }` or `{ level = 8 }` until you update older tests ([Older offline levels](offline-and-recordings.md#older-offline-levels)).
 - **`state = { ... }`** (level 9) sets the starting character state, using the same table shape as `ctx.character`. The runner reapplies it on every reload.
+- **`failOnError = true|false`** (level 9) controls whether an error reaching the default error handler (for example through `securecall`) fails the test. `true` fails the test instead of reporting it as a level 9 warning; `false` opts the test out under `--strict` (for tests that deliberately exercise error paths).
 
 ## Test your CheckThat integration
 
@@ -208,7 +209,7 @@ end)
 ## Run `ct test`
 
 ```sh
-ct test [folder] [--client era|forever|both] [--name TEXT] [--recordings DIR] [--tests DIR]
+ct test [folder] [--client era|forever|both] [--name TEXT] [--recordings DIR] [--tests DIR] [-j N] [--fail-fast] [--strict] [--format text|json|junit] [-o FILE]
 ```
 
 Options:
@@ -218,12 +219,17 @@ Options:
 - **`--client era|forever|both`** — Run one client only. Defaults to `both` (every client your folder has a TOC for).
 - **`--name TEXT`** — Run only tests whose name contains `TEXT`.
 - **`--recordings DIR`** — Add your own recordings folder created with `ct recordings -o` ([Record what your addon needs](offline-and-recordings.md#record-what-your-addon-needs)).
+- **`-j N` / `--jobs N`** — Number of parallel test processes across clients and test files (default: CPU count up to 8; `1` runs serially). Output order stays deterministic.
+- **`--fail-fast`** — Stop running further test files after the first failing file (runs serially so the first failing file stops subsequent files).
+- **`--strict`** — Fail the run if any error reaches the error handler, if an addon calls an unmodeled stub (excluding typed defaults), or if a global present in a matched local census manifest is read as `nil`.
+- **`--format text|json|junit`** — Output format (default `text`). `json` writes a `format: 1` manifest with client builds, test results, nil reads, empty calls, handled errors, and strict failures. `junit` writes JUnit XML for CI.
+- **`-o FILE` / `--out FILE`** — Write the formatted output to `FILE` instead of stdout.
 
 Exit codes:
 
-- **`0`** — Every test passed.
-- **`1`** — One or more tests failed, or a test file had a load or runtime error.
-- **`2`** — `ct test` could not start: no Classic Era or Forever TOC found, TOC files do not share an addon name, no matching test file calls `ct.test`, no TOC for the requested `--client`, no test matches `--name`, or every test was excluded by `clients`.
+- **`0`** — Every test passed (and `--strict`, if set, found no gate failures).
+- **`1`** — One or more tests failed, a test file had a load or runtime error, or `--strict` found a gate failure.
+- **`2`** — `ct test` could not start: no Classic Era or Forever TOC found, TOC files do not share an addon name, no matching test file calls `ct.test`, no TOC for the requested `--client`, no test matches `--name`, `--jobs` is less than `1`, or every test was excluded by `clients`.
 
 ## The `ctx` reference
 
@@ -293,5 +299,6 @@ Exit codes:
 - **`ctx.entry` ambiguity.** `ctx.entry` returns `nil` both when an entry is missing and when it returns nothing. Check the boolean return value of `CheckThat.Entry(...)` to confirm registration succeeded.
 - **Sandbox boundaries.** Your test function runs with Lua's standard libraries (`io`, `os`, `require`, etc.). Addon code invoked by `ctx.fire`, `ctx.advance`, `ctx.slash`, and `ctx.reload` runs in the restricted WoW environment without those libraries. A function you call directly from a test (such as `SlashCmdList["HELLOCT"]()`) runs with the test's libraries.
 - **Trust.** `ct test` executes your addon and test Lua with your user permissions. Only run it on code you trust.
-- **Stability.** `ct test`, `ct.API` (`3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
+- **Stability.** `ct test`, `ct.API` (`5`: `predicts` option for `ct drift`; `4`: `failOnError` option; `3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
+- **Mutation testing.** Run `ct mutate <addon-folder> [--files GLOB ...] [--limit N] [--seed N] [--jobs N] [--client era|forever] [--format md|json] [--list]` to apply single-operator Lua mutations to your addon's files and measure how many your `ct test` suite kills.
 - **What unit tests do not replace.** Keep a short in-game plan ([Write a plan](authoring-plans.md)) for UI layout, protected buttons, combat interactions, and live server behavior.

@@ -1,0 +1,5 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+  <sCrIpT file="MixedTag.lua"/>
+  <SCRIPT FILE="MixedAttr.lua"/>
+  <script File="Beside\Plain.lua"/>
+</Ui>

@@ -1,5 +1,6 @@
 -- Offline level 8 (#370): C_EncodingUtil as the game has it (wiki and EncodingUtilDocumentation.lua): Base64 and hex, Deflate
--- and Zlib compression (the bundled LibDeflate; Gzip is not modeled and answers nil), CBOR and JSON. An addon that ships its
+-- and Zlib compression (the bundled LibDeflate), Gzip (measured by CTProbe, Era 1.15.9.71313 and Forever 1.60.1.71309, gap M11: it compresses and
+-- round-trips; here a gzip header and trailer around LibDeflate's raw Deflate), CBOR and JSON. An addon that ships its
 -- data compressed (QuestieDB) loads offline. Same contract as tests/fake_defaults.lua: return function(env) -> defs.
 local function loadDeflate(root, loadfile)
     local saved = rawget(_G, "LibStub")
@@ -149,12 +150,30 @@ local function cborEncode(v)
     return table.concat(out)
 end
 
+-- CRC-32 of a string (the gzip trailer), with the host's bit library read once when this file loads.
+local bit = rawget(_G, "bit")
+local CRC = {}
+if bit then
+    for i = 0, 255 do
+        local c = i
+        for _ = 1, 8 do if bit.band(c, 1) == 1 then c = bit.bxor(0xEDB88320, bit.rshift(c, 1)) else c = bit.rshift(c, 1) end end
+        CRC[i] = c % 4294967296
+    end
+end
+local function crc32(s)
+    if not bit then return 0 end
+    local c = 0xFFFFFFFF
+    for i = 1, #s do c = bit.bxor(CRC[bit.band(bit.bxor(c, s:byte(i)), 255)], bit.rshift(c, 8)) % 4294967296 end
+    return bit.bxor(c, 0xFFFFFFFF) % 4294967296
+end
+local function le32(n) return string.char(n % 256, math.floor(n / 256) % 256, math.floor(n / 65536) % 256, math.floor(n / 16777216) % 256) end
+
 return function(env)
     local d = {}
     local root, load = env.root or ".", env.loadfile or loadfile
     local deflate = load and loadDeflate(root, load)
     local function method(m)
-        if m == nil or m == 0 or m == "Deflate" then return "deflate" elseif m == 1 or m == "Zlib" then return "zlib" end
+        if m == nil or m == 0 or m == "Deflate" then return "deflate" elseif m == 1 or m == "Zlib" then return "zlib" elseif env.level9 and (m == 2 or m == "Gzip") then return "gzip" end -- Gzip: level 9 only (#424)
         return nil
     end
     d["C_EncodingUtil.EncodeBase64"] = function(s, variant) return b64encode(tostring(s), (variant == 1 or variant == "StandardUrlSafe") and B64URL or B64, true) end
@@ -162,16 +181,25 @@ return function(env)
     d["C_EncodingUtil.EncodeHex"] = function(s) return (tostring(s):gsub(".", function(c) return ("%02x"):format(c:byte()) end)) end
     d["C_EncodingUtil.DecodeHex"] = function(s) return (tostring(s):gsub("%x%x", function(h) return string.char(tonumber(h, 16)) end)) end
     d["C_EncodingUtil.CompressString"] = function(s, m, level)
+        if s == nil and env.level9 then error("bad argument #1 to '?' (Usage: local output = C_EncodingUtil.CompressString(source [, method, level]))", 2) end
         local how = method(m)
         if not deflate or not how then return nil end
         local cfg = type(level) == "number" and { level = math.max(0, math.min(9, level)) } or nil
         if how == "zlib" then return deflate:CompressZlib(tostring(s), cfg) end
+        if how == "gzip" then
+            s = tostring(s)
+            return "\31\139\8\0\0\0\0\0\0\255" .. deflate:CompressDeflate(s, cfg) .. le32(crc32(s)) .. le32(#s % 4294967296)
+        end
         return deflate:CompressDeflate(tostring(s), cfg)
     end
     d["C_EncodingUtil.DecompressString"] = function(s, m)
         local how = method(m)
         if not deflate or not how or type(s) ~= "string" then return nil end
         if how == "zlib" then return (deflate:DecompressZlib(s)) end
+        if how == "gzip" then
+            if s:byte(1) ~= 31 or s:byte(2) ~= 139 or #s < 18 then return nil end
+            return (deflate:DecompressDeflate(s:sub(11, -9)))
+        end
         return (deflate:DecompressDeflate(s))
     end
     d["C_EncodingUtil.SerializeCBOR"] = function(v) return cborEncode(v) end

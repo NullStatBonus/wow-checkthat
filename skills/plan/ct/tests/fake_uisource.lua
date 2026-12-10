@@ -212,9 +212,16 @@ end
 
 -- The virtual templates of Blizzard's XML that the census only names (CustomAuraContainerTemplate, an AuraContainer): { name, type, inherits, mixin, keyValues,
 -- virtual }, read from the XML the utility and panel addons' TOCs load. Only names in wanted (a set) are read; one scan for each folder, client and set.
-local templateCache = {}
+local templateCache = package.loaded["checkthat.uiSourceTemplates"]
+if type(templateCache) ~= "table" then
+    templateCache = {}
+    package.loaded["checkthat.uiSourceTemplates"] = templateCache
+end
 function M.sourceTemplates(folder, client, wanted)
-    local key = folder .. "|" .. client
+    local names = {}
+    for n in pairs(wanted or {}) do names[#names + 1] = tostring(n) end
+    table.sort(names)
+    local key = folder .. "|" .. client .. "|" .. table.concat(names, ",")
     if templateCache[key] then return templateCache[key] end
     local found = {}
     templateCache[key] = found
@@ -294,7 +301,7 @@ function M.sandbox(index, st, late)
     local E = {}
     local proxy = setmetatable({}, { __index = function(_, k) local v = rawget(E, k); if v == nil then v = _G[k] end return v end,
         __newindex = function(_, k, v) E[k] = v end })
-    -- Load-time answers for what the game's engine gives a file as it loads (chosen, not measured; docs/contracts.md): a function the
+    -- Load-time answers for what the game's engine gives a file as it loads (chosen, not measured; docs/contracts.md): a function the (gap H12)
     -- census only stubs answers an inert value (a table that is empty to ipairs, callable, and a valid table key), so a file that
     -- builds a table from it goes on; a missing Enum member is a number. At run time the fake client answers as it does.
     local isStub = {}
@@ -338,7 +345,7 @@ function M.sandbox(index, st, late)
     local engine = {
         -- Wraps a function so secure code can call it (a plain pass-through: no taint is modelled here).
         CreateSecureDelegate = function(fn) return function(...) return fn(...) end end,
-        issecretvalue = function() return false end, -- nothing is secret offline; a file keeps this one as its local copy
+        issecretvalue = function(v) local f = rawget(_G, "issecretvalue"); return type(f) == "function" and f(v) or false end,
         GetCurrentEnvironment = function() return {} end, -- the game returns the global table; a scratch one keeps what a file stores in it out of the fake client
     }
     setmetatable(E, {
@@ -363,7 +370,15 @@ function M.sandbox(index, st, late)
                             local n = 0
                             local realBase = type(v) == "table" and v[base]
                             for _ in pairs(type(realBase) == "table" and realBase or source) do n = n + 1 end
-                            local meta = { NumValues = n, MinValue = 0, MaxValue = math.max(n - 1, 0) }
+                            -- The game's MinValue and MaxValue are the smallest and largest member value (Damageclass 0 and 127 for 46 members,
+                            -- GameRule 1 and 190 for 139 on Era; measured, gap H12); an enum with no real numeric members counts from 0.
+                            local lo, hi
+                            if type(realBase) == "table" then
+                                for _, x in pairs(realBase) do
+                                    if type(x) == "number" then lo = (lo and lo < x) and lo or x; hi = (hi and hi > x) and hi or x end
+                                end
+                            end
+                            local meta = { NumValues = n, MinValue = lo or 0, MaxValue = hi or math.max(n - 1, 0) }
                             return meta
                         end
                         local real = type(v) == "table" and v[name] or nil
@@ -453,6 +468,17 @@ function M.load(st, folder, client, env, late)
     local names = {}
     for name in pairs(index.byName) do names[#names + 1] = name end
     table.sort(names)
+    local function containsInert(t, depth, seen)
+        if t == inert then return true end
+        if type(t) ~= "table" or (depth or 0) > 4 then return false end
+        seen = seen or {}
+        if seen[t] then return false end
+        seen[t] = true
+        for _, v in pairs(t) do
+            if v == inert or (type(v) == "table" and containsInert(v, (depth or 0) + 1, seen)) then return true end
+        end
+        return false
+    end
     for _, name in ipairs(names) do
         local value, target = rawget(E, name), rawget(_G, name)
         local files = index.byName[name]
@@ -465,9 +491,11 @@ function M.load(st, folder, client, env, late)
                 if type(member) ~= "string" or fn == inertCall then goto continue end
                 -- A mixin gathers its methods from the mixins it builds on (ScrollBarMixin takes CallbackRegistryMixin's): the table is
                 -- completed with every member the census table lacks, or a real OnLoad finds no RegisterCallback.
-                if type(fn) == "function" and not isStub[fn] and rawget(target, member) == nil then rawset(target, member, fn); goto continue end
+                local existing = rawget(target, member)
+                if type(fn) == "function" and not isStub[fn] and existing == nil then rawset(target, member, fn); goto continue end
                 -- An object Blizzard made and set up (EventRegistry: callbackTables, executingEvents) hands its state to the census table.
-                if type(fn) ~= "function" and fn ~= nil and (rawget(target, member) == nil or (type(fn) == "table" and type(rawget(target, member)) == "table")) then
+                -- Never overwrite a census table entry with a table that holds load-time inert placeholders (e.g., RAID_CLASS_COLORS).
+                if type(fn) ~= "function" and fn ~= nil and (existing == nil or (type(fn) == "table" and type(existing) == "table")) and not containsInert(fn) then
                     rawset(target, member, fn); goto continue
                 end
                 local path = name .. "." .. member

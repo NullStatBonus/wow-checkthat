@@ -7,12 +7,12 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 7
-checkthat: 1.3.0
-api: 4
-plan_revision: 4
+doc: 8
+checkthat: 1.4.0
+api: 5
+plan_revision: 5
 offline_level: 9
-ctx_api: 3
+ctx_api: 5
 ```
 
 | Key | Meaning | Where the addon meets it |
@@ -38,6 +38,9 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | offline level 7, `ct test` and ctx 1 | 1.1.0 (toolkit) |
 | offline level 8 and ctx 2 (`ctx.addonSent`, `ct.test` option `level`) | 1.2.0 (toolkit) |
 | offline level 9 and ctx 3 (`ctx.character`, `ct.test` option `state`) | 1.3.0 (toolkit) |
+| ctx 4 (`ct.test` option `failOnError`) | 1.3.1 (toolkit) |
+| api 5 (`Snapshot`, `step.suite`) and plan revision 5 (1-item checklists, `background`, read-only UI/CVar/tooltip/taint probes, `snapshot`) | 1.4.0 |
+| ctx 5 (`ct.test` option `predicts`, `ct drift --tests`, `ct capture-drift`, `ct mutate`, `ct census-diff`) | 1.4.0 (toolkit) |
 
 ## Procedure
 
@@ -82,6 +85,7 @@ These hold at every contract number. A change that breaks one is wrong even when
 | 3 | `OnRun(addon, fn)` | boolean | One callback per addon; a later call replaces it. `fn("start", info)` and `fn("end", info)` for the current character's open run of a plan for this addon, in `pcall`. `info`: `plan`, `digest`, `runId`, and on `end` a `reason` of `ended`, `replaced` or `deleted`. A reload sends no `end`; `start` comes again after it, so `start` must be safe twice. `Report` inside `end` records nothing. |
 | 3 | `ActiveRun(addon)` | string or nil | The plan title of the current character's open run for this addon, else `nil`. Call it at login to undo test settings left from a run that ended while the addon was off. Without CheckThat there is no `ActiveRun`: undo them then too. |
 | 4 | `Commands(addon, list)` | boolean | Declares 1-8 slash prefixes (`{ "/my" }`); a later call replaces the list. Each prefix is one word after the slash (letters, digits, `_`). A denied command makes the whole call `false`: `/run`, `/script`, `/dump`, `/console`, `/reload`, `/reloadui`, `/macro`, `/api`, `/logout`, `/quit`, `/exit`, `/camp` and the frame and event inspectors. So does a command CheckThat ships for another known addon. A plan for the addon may then offer these commands as Run buttons. |
+| 5 | `Snapshot(addon, key, tbl)` | boolean | Stores a bounded in-memory copy of `tbl` (at most 64 snapshots, 64 keys per table, depth 4, primitive leaves) for `snapshot` assertions without writing raw tables to `CheckThatDB.runs`. |
 | 1 | `API_VERSION` | number | The api number. It only rises, and only when something is added. |
 
 CheckThat also records, with no call from the addon, while a run is open: Lua errors in `CheckThatDB.global.errors` (`<time>.<n> [<addon>] <message>`, 100 kept) and blocked or forbidden actions in `CheckThatDB.global.blocked` (50 kept). A plan reads both as quiet `strings` logs. Full contract: [contracts.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/contracts.md).
@@ -283,15 +287,20 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 5 | Run `ct lines --strict` again: a format-string line whose value the same file quotes is now found, so drop it from the report. Rewrite a `contains` on the end of a log line as a `pattern` from the line's start. Stop ignoring the exit code of `ct lines --strict` where that only hid such misses. A toolkit that still misses them predates doc 5: keep the report. |
 | doc 6 | When the addon has test settings: meet the rule "Test settings never outlive a run" and add the test-settings tests from [Tests](#tests). Test settings that a run turned on but a hand toggle also controls follow the run marker. An addon without test settings has nothing to add. |
 | doc 7 | Raise each offline block to level 9 and re-run `ct offline` and `ct test` (see `offline 1-9`). Check every `(typed default)` entry in the answered-nothing list; mock or record any call a step depends on. Keep level 8 if the toolkit's newest level is 8. |
+| doc 8 | Re-run `ct validate` and `ct replay-flow` on plans with `purpose`: fix multi-sentence `action.text`/`expect` strings, manual steps whose assertions settle alone, and missing `Press Pass.` prompts. Use `Plan.REV 5` probes or `background: true` where they replace manual checks. |
 | api 1 | `Report` for typed results; a `facts` log source in plans that check them. |
 | api 2 | A `version` entry and any entry a plan `call:` needs. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
 | api 4 | `Commands` with the addon's slash prefixes. |
+| api 5 | `Snapshot` for bounded in-memory structured assertions, and `step.suite` for combat-aware entry batches. |
 | plan 1 | A plan per addon under `plans/`, compiled to `build/`. |
 | plan 2 | `commands:` in a plan when the author accepts CheckThat 1.0.0 as the minimum. |
 | plan 3 | Use `within` for timing in a sequence on an `entries` log, and the `money`, `bag-free-slots`, `item-count` and `frame-text` state probes in place of player steps that read those values. |
 | plan 4 | Use the `bind-location` and `in-combat` probes, `call:` on a step the player judges when an entry proves part of it, and `capture` to carry a value from one step to a later one. |
+| plan 5 | Use 1-item `Do`/`Expect` checklists, `background: true` steps, `suite`, `snapshot` assertions, and the read-only `frame-rect`, `frame-overlap`, `frame-alpha`, `frame-strata`, `frame-texture`, `frame-enabled`, `cvar-value`, `tooltip-line`, and `is-secure` probes. |
 | offline 1-9 | Declare the current level on new offline blocks. Raise existing blocks and run them: fix the block or fix real addon defects; if neither applies, keep the old level and report it. For level 8, place TOC `## Dependencies` and `## OptionalDeps` addons beside the addon folder under `--addons` (missing required dependencies fail the load), drop mocks replaced by level 8 defaults, and keep `{ level = 7 }` on any `ct test` that requires level 7 answers. For level 9, documented unmodeled functions return typed defaults (`0`, `false`, `""`, or `nil`) and appear as `(typed default)` in the answered-nothing list; mock or record any call a test relies on. |
+| ctx 5 | `ct.test` option `predicts = { "step.id" }` links unit tests to `ct drift --tests` and `ct capture-drift`; `ct mutate <addon>` runs mutation testing on an addon's `ct test` suite. Nothing to change unless a test predicts plan steps. |
+| ctx 4 | `ct.test` option `failOnError` (level 9: `true` fails when an error reaches the default error handler; `false` opts out under `--strict`). Nothing to change unless a test opts in or out. |
 | ctx 3 | `ctx.character({ ... })` and `ct.test`'s `state` option populate the level 9 character state (gear, bags, auras, quests, spellbook, talents, action bars, group, target, money, reputation, skills, mail, guild, currencies, cooldowns) and fire matching events. Replace mocks of `GetInventoryItemLink`, `UnitName("target")`, or `GetNumGroupMembers` with it when a test sets the same state. |
 | ctx 2 | `ctx.addonSent()` for addon messages, `ct.test` option `level`. Nothing to change unless a test sends addon messages. |
 | ctx 1 | `ct test` files that use `ctx` as documented in addon-tests.md. |

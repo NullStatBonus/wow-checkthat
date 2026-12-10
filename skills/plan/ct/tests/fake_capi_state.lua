@@ -119,11 +119,24 @@ return function(env)
     end
     def("C_Item.DoesItemExist", function(loc) return (itemAt(loc)) ~= nil end)
     def("C_Item.IsBound", function(loc) local it = itemAt(loc); return it ~= nil and it.bound == true end)
-    def("C_Item.IsLocked", function(loc) local it, k, a, b = itemAt(loc); return it ~= nil and S.locked[key(k, a, b)] == true end)
+    -- A lock lasts while the cursor holds the item taken from the slot: ClearCursor, DeleteCursorItem and every other way to empty the cursor release it.
+    def("C_Item.IsLocked", function(loc)
+        local it, k, a, b = itemAt(loc)
+        local cur = C() and C().cursor
+        local from = cur and cur.type == "item" and cur.from
+        return it ~= nil and S.locked[key(k, a, b)] == true and k == "bag" and from and from.bag == a and from.slot == b or false
+    end)
     def("C_Item.IsCurrentItem", function(x) local c = C(); local id = itemId(x); return c ~= nil and c.cursor ~= nil and c.cursor.type == "item" and id ~= nil and c.cursor.id == id end)
+    -- Measured (CTProbe v20, Era 1.15.9.71313 and Forever 1.60.1.71309, gap I10): an item pick-up fires CURSOR_CHANGED(false, 1, 0, 0) from the default cursor, then
+    -- ITEM_LOCK_CHANGED and ITEM_LOCKED of the bag slot. The old cursor type is 1 when the cursor already held an item (Enum.UICursorType).
+    local function takeItem(c, id)
+        local old = c.cursor and c.cursor.type == "item" and 1 or 0
+        c.cursor = { type = "item", id = id }
+        fire("CURSOR_CHANGED", false, 1, old, 0)
+    end
     local function pickup(id)
         local c = C()
-        if c and id then c.cursor = { type = "item", id = id }; fire("CURSOR_CHANGED", false, 1, 1) end
+        if c and id then takeItem(c, id) end
     end
     def("C_Item.PickupItem", function(x) pickup(itemId(x)) end)
     def("C_Item.UseItemByName", function(x, target) S.used[#S.used + 1] = { id = itemId(x), name = type(x) == "string" and x or nil, target = target } end)
@@ -136,11 +149,42 @@ return function(env)
         local info = capi.item(gem)
         return info and info[1] or nil, ("item:%d"):format(gem)
     end)
+    -- Measured (CTProbe v20/v21, gap I10, issue #462): a put-down of the item on the cursor fires CURSOR_CHANGED(true, 0, 1, 0), ITEM_LOCK_CHANGED and ITEM_UNLOCKED of the
+    -- target slot, with no unlock event for the source slot. On both Era 1.15.9 and Forever 1.60.1, dropping into an empty other slot fires CURSOR_CHANGED first,
+    -- while putting back into the same slot fires CURSOR_CHANGED last. A put-down on a full other slot (a swap) is unmeasured (gap I10): the fake keeps the old behaviour, the pick-up replaces the cursor.
+    local function putDown(c, bag, slot)
+        local cur = c.cursor
+        local from = cur.from
+        local bg = c.bags[bag]
+        local sameSlot = from and from.bag == bag and from.slot == slot
+        if from and not sameSlot then
+            bg.slots[slot] = c.bags[from.bag].slots[from.slot]
+            c.bags[from.bag].slots[from.slot] = nil
+        elseif not from then
+            bg.slots[slot] = { id = cur.id, count = cur.count, link = cur.link }
+        end
+        if from then S.locked[key("bag", from.bag, from.slot)] = nil end
+        S.locked[key("bag", bag, slot)] = nil
+        c.cursor = nil
+        if not sameSlot then fire("CURSOR_CHANGED", true, 0, 1, 0) end
+        fire("ITEM_LOCK_CHANGED", bag, slot)
+        fire("ITEM_UNLOCKED", bag, slot)
+        if sameSlot then fire("CURSOR_CHANGED", true, 0, 1, 0) end
+    end
     def("C_Container.PickupContainerItem", function(bag, slot)
         local c = C()
         local bg = c and c.bags[bag]
         local it = bg and bg.slots[slot]
-        if it then S.locked[key("bag", bag, slot)] = true; c.cursor = { type = "item", id = it.id }; fire("ITEM_LOCK_CHANGED", bag, slot); fire("CURSOR_CHANGED", false, 1, 1) end
+        if c and bg and c.cursor and c.cursor.type == "item" then
+            local from = c.cursor.from
+            local inRange = type(slot) == "number" and slot >= 1 and slot <= (tonumber(bg.size) or math.huge) -- as the bag was built (ctx.character bags)
+            if (not it and inRange) or (from and from.bag == bag and from.slot == slot) then putDown(c, bag, slot); return end
+            if not it then return end
+        end
+        if it then
+            S.locked[key("bag", bag, slot)] = true; takeItem(c, it.id); c.cursor.from = { bag = bag, slot = slot }
+            fire("ITEM_LOCK_CHANGED", bag, slot); fire("ITEM_LOCKED", bag, slot)
+        end
     end)
     def("C_Container.UseContainerItem", function(bag, slot, unit)
         local c = C()
@@ -159,18 +203,25 @@ return function(env)
         local f = global("GetActionTexture")
         if f then return f(slot) end
     end)
+    -- An empty slot answers a table with isEnabled and isActive false, and isActive is false while no cooldown runs (measured, CTProbe v19, Era 1.15.9
+    -- and Forever 1.60.1, gap S1; the rest is chosen).
     def("C_ActionBar.GetActionCooldown", function(slot)
         local a = action(slot)
-        if not a then return nil end
+        if not a then return { startTime = 0, duration = 0, isEnabled = false, isActive = false, modRate = 1 } end
         local s, dur, en = 0, 0, true
         if a.type == "spell" and global("C_Spell.GetSpellCooldown") then
             local i = global("C_Spell.GetSpellCooldown")(a.id)
-            if type(i) == "table" then return i end
+            if type(i) == "table" then
+                local out = {}
+                for k, v in pairs(i) do out[k] = v end
+                if out.isActive == nil then out.isActive = (out.duration or 0) > 0 end
+                return out
+            end
         elseif a.type == "item" and global("C_Item.GetItemCooldown") then
             local st1, d1, e1 = global("C_Item.GetItemCooldown")(a.id)
             s, dur, en = st1 or 0, d1 or 0, e1 ~= 0 and e1 ~= false
         end
-        return { startTime = s, duration = dur, isEnabled = en, modRate = 1 }
+        return { startTime = s, duration = dur, isEnabled = en, isActive = dur > 0, modRate = 1 }
     end)
     def("C_ActionBar.GetActionCharges", function(slot)
         local a = action(slot)
@@ -200,7 +251,7 @@ return function(env)
     local function questById(id) for i, q in ipairs(quests()) do if q.id == id then return q, i end end end
     def("C_QuestLog.GetMaxNumQuestsCanAccept", function()
         local n = rawget(_G, "MAX_QUESTLOG_QUESTS")
-        return type(n) == "number" and n or (client == "era" and 20 or 35)
+        return type(n) == "number" and n or (client == "era" and 20 or 40)
     end)
     def("C_QuestLog.GetQuestInfo", function(id) local q = questById(id); return q and q.title or nil end)
     def("C_QuestLog.IsFailed", function(id) local q = questById(id); return q ~= nil and q.failed == true end)
@@ -218,13 +269,13 @@ return function(env)
         if q and q.watched then local e = rawget(_G, "Enum"); return type(e) == "table" and type(e.QuestWatchType) == "table" and e.QuestWatchType.Manual or 1 end
     end)
     def("C_QuestLog.GetNextWaypointText", function(id) local q = questById(id); return q and q.waypointText or nil end)
-    def("C_QuestLog.GetSelectedQuest", function() local qs = quests(); return qs.selected or 0 end)
-    def("C_QuestLog.SetSelectedQuest", function(id) local qs = quests(); qs.selected = id end)
+    def("C_QuestLog.GetSelectedQuest", function() local qs = quests(); return qs.selectedQuestID or 0 end)
+    def("C_QuestLog.SetSelectedQuest", function(id) local qs = quests(); qs.selectedQuestID = id end)
     -- Abandons the selected quest: it leaves the log and QUEST_REMOVED, QUEST_LOG_UPDATE follow.
     def("C_QuestLog.AbandonQuest", function()
         local qs = quests()
-        local q, i = questById(qs.selected)
-        if q then table.remove(qs, i); qs.selected = nil; fire("QUEST_REMOVED", q.id, false); fire("QUEST_LOG_UPDATE") end
+        local q, i = questById(qs.selectedQuestID)
+        if q then table.remove(qs, i); qs.selectedQuestID = nil; fire("QUEST_REMOVED", q.id, false); fire("QUEST_LOG_UPDATE") end
     end)
 
     -- ===== saved equipment sets =====
@@ -372,8 +423,10 @@ return function(env)
         table.sort(out, function(a, b) if a.relativeHeightIndex ~= b.relativeHeightIndex then return a.relativeHeightIndex < b.relativeHeightIndex end return a.mapID < b.mapID end)
         return out
     end)
-    -- A waypoint goes on a continent, zone or micro map of the tree (UIMapType 2, 3 and 5; unmeasured, chosen).
-    local function canWaypoint(id) local m = maps[id]; return m ~= nil and (m.mapType == 2 or m.mapType == 3 or m.mapType == 5) end
+    -- A waypoint goes on a world, continent or zone map of the tree (UIMapType 1, 2 and 3), not on an orphan map (6) or an id with no map. Measured by
+    -- CTProbe on Forever 1.60.1.71309 (gap M3): 52 of 2,500 ids answer true, one world map, 4 continents and 47 zones; the 3 orphan maps and the unknown ids
+    -- answer false. A micro map (5) is not in the harvest: it stays allowed (unmeasured, chosen, gap M3); Era has no row.
+    local function canWaypoint(id) local m = maps[id]; return m ~= nil and (m.mapType == 1 or m.mapType == 2 or m.mapType == 3 or m.mapType == 5) end
     def("C_Map.CanSetUserWaypointOnMap", canWaypoint)
     def("C_Map.SetUserWaypoint", function(p)
         if type(p) ~= "table" or not canWaypoint(p.uiMapID) then return false end
@@ -419,11 +472,15 @@ return function(env)
     def("C_Minimap.GetNumTrackingTypes", function() return #S.tracking end)
     def("C_Minimap.GetTrackingInfo", function(i) return copy(S.tracking[tonumber(i)]) end)
     def("C_ToyBox.GetToyInfo", function(id) local t = S.toyBox[id]; if t then return id, t.name, t.icon or 134400, t.isFavorite == true, t.hasFanfare == true, t.quality or 1 end end)
-    -- Wiki: a bit field CVar holds one flag per bit, index 1 is the lowest.
+    -- Wiki: a bit field CVar holds one flag per bit, index 1 is the lowest. Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap C4): the
+    -- bit field CVar closedInfoFrames answers false for the indexes 0, 1, 2, 3, 32 and 33 while its value is empty (Era) or no number; gxVSync, which is no bit
+    -- field, and a name that is no CVar answer nothing. Only closedInfoFrames is known as a bit field CVar here.
+    local BITFIELD = { closedinfoframes = true }
     def("C_CVar.GetCVarBitfield", function(name, index)
         local f = global("GetCVar")
         local v = f and tonumber(f(name))
-        if not v or not tonumber(index) then return nil end
+        if not v and type(name) == "string" and BITFIELD[name:lower()] and tonumber(index) then v = 0 end
+        if not v or not tonumber(index) then return end
         return math.floor(v / 2 ^ (index - 1)) % 2 == 1
     end)
     def("C_CVar.SetCVarBitfield", function(name, index, value)
@@ -436,7 +493,7 @@ return function(env)
         set(name, tostring(v))
         return true
     end)
-    -- The daily reset comes once a day at S.flags.dailyResetHour (UTC, 15 by default; unmeasured, chosen).
+    -- The daily reset comes once a day at S.flags.dailyResetHour (UTC, 15 by default; unmeasured, chosen (gap M2)).
     def("C_DateAndTime.GetSecondsUntilDailyReset", function()
         local f = global("GetServerTime")
         local t = f and f() or 0

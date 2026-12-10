@@ -12,7 +12,8 @@
 --                         {"mockCalls": {"api": "GetItemInfo", "count": 2}},
 --                         {"reload": true} ] }
 -- Level 3 also takes "savedVariables": {"AddonDB": {...}}, and "groups": [{"label", "mocks", "savedVariables", "steps"}]
--- in place of "steps": each group gets a fresh load. Level 4 adds {"wait": seconds} steps.
+-- in place of "steps": each group gets a fresh load. Level 4 adds {"wait": seconds} steps. Level 9 also accepts "failOnError": true
+-- to fail the run when an error reaches the default error handler.
 -- Everything in a spec is data. A step can only call an entry the addon registered through CheckThat.Entry.
 -- Mocks are set before the addon loads (a file-scope "local f = f" then sees them) unless mockAfterLoad is set,
 -- and the earlier values come back when the run ends. Every step result says whether mocks were in play.
@@ -26,12 +27,13 @@ function Runner.declareCommands(Plan, addon, list)
     return true
 end
 local loadfile = loadfile -- read now: the fake client hides it from addon code, and CheckThat's modules load during a load
+local hostPackage = package
 
 -- The newest offline level. A plan without a level runs at level 1, so its results do not change.
 Runner.LEVEL = 9
 -- The CheckThat API level each public function came in (docs/agent-integration.md, "Since api"). ct test's checkThat = { api = n }
 -- leaves out every function above n. tools/test_ct.py fails when Facts.API() has a function this list lacks.
-Runner.API_SINCE = { Report = 1, Entry = 2, OnRun = 3, ActiveRun = 3, Commands = 4 }
+Runner.API_SINCE = { Report = 1, Entry = 2, OnRun = 3, ActiveRun = 3, Commands = 4, Snapshot = 5 }
 
 -- The APIs a spec may mock. The runner owns this list; a spec cannot add to it. A name here needs a test.
 Runner.MOCKABLE = {}
@@ -276,11 +278,15 @@ end
 -- spec is a decoded table. opts.root is the repository root (default "."); opts.prepare(H, st) runs after the
 -- fake client is built, so a test can add the "real" values a mock will replace. opts.loaded(ns, st, n) runs after
 -- load n of the addon (1 for the first, then once for each reload or group), so a test can drive the addon's own code.
+local realIoOpen = io.open
 function Runner.run(spec, opts)
     -- The host's own values of the hidden names, taken before a level 5 surface strips require, dofile and loadfile: a hook gets them all.
     local host = {}
     for _, n in ipairs(hiddenNames(true)) do host[n] = rawget(_G, n) end
     opts = opts or {}
+    if spec.failOnError ~= nil and type(spec.failOnError) ~= "boolean" then
+        error("entry_runner: spec.failOnError must be a boolean", 0)
+    end
     local ctApi -- ct test's checkThat = { api = n }: CheckThat loads early with the API of level n only (#339)
     if type(opts.checkThat) == "table" then
         ctApi = opts.checkThat.api
@@ -332,6 +338,7 @@ function Runner.run(spec, opts)
     -- Level 7 keys (#304, #305): uncachedItems, character and perCharacter.
     local needs7
     for _, k in ipairs({ "uncachedItems", "character", "perCharacter" }) do if spec[k] ~= nil and not needs7 then needs7 = k end end
+    local needs9 = spec.state ~= nil and "state" or nil
     -- Lua hooks (#273's first slice): the developer's own file, named by the block and loaded once before the addon. A hook step calls
     -- hooks[name](ctx, ...). The names are checked here, so a typo fails the load step before any addon file runs.
     local hookNames = {}
@@ -390,10 +397,21 @@ function Runner.run(spec, opts)
     if timed then
         local n = tocIface() or 11507
         local client = n >= 16000 and "forever" or "era"
-        local f = io.open(root .. "/tools/events/" .. client .. ".json", "r")
-        if f then
-            local m = jns.Json.Decode(f:read("*a")); f:close()
-            events = m and m.events
+        local evCache = hostPackage.loaded["checkthat.runnerEvents"]
+        if not evCache then evCache = {}; hostPackage.loaded["checkthat.runnerEvents"] = evCache end
+        local evKey = root .. "\0" .. client
+        local useEvCache = io.open == realIoOpen
+        if not useEvCache or evCache[evKey] == nil then
+            local evVal = false
+            local f = io.open(root .. "/tools/events/" .. client .. ".json", "r")
+            if f then
+                local m = jns.Json.Decode(f:read("*a")); f:close()
+                if m and m.events then evVal = m.events end
+            end
+            if useEvCache then evCache[evKey] = evVal end
+            events = evVal or nil
+        else
+            events = evCache[evKey] or nil
         end
         if not events then eventsErr = ("no event list for %s (tools/events/%s.json)"):format(client, client) end
         for _, g in ipairs(groups) do
@@ -576,17 +594,29 @@ function Runner.run(spec, opts)
     -- A folder without the client's file adds nothing.
     if surface then
         local calls = {}
-        local function read(path, shown)
+        local recCache = hostPackage.loaded["checkthat.runnerRecordings"]
+        if not recCache then recCache = {}; hostPackage.loaded["checkthat.runnerRecordings"] = recCache end
+        local function read(path, shown, useCache)
             recPaths[#recPaths + 1] = shown
-            local rf = io.open(path, "r")
-            if not rf then return end
-            local rec, derr = jns.Json.Decode(rf:read("*a")); rf:close()
+            local entry = useCache and recCache[path] or nil
+            if entry == nil then
+                local rf = io.open(path, "r")
+                if not rf then
+                    if useCache then recCache[path] = { missing = true } end
+                    return
+                end
+                local rec, derr = jns.Json.Decode(rf:read("*a")); rf:close()
+                entry = { rec = rec, derr = derr }
+                if useCache then recCache[path] = entry end
+            end
+            if entry.missing then return end
+            local rec, derr = entry.rec, entry.derr
             if type(rec) ~= "table" then recFileErr = recFileErr or ("%s cannot be read: %s"):format(shown, tostring(derr))
             elseif rec.format ~= 1 then recFileErr = recFileErr or ("%s has format %s: this runner reads format 1"):format(shown, tostring(rec.format))
             else for label, call in pairs(type(rec.calls) == "table" and rec.calls or {}) do calls[label] = call end end
         end
-        read(root .. "/tools/recordings/" .. surface.client .. ".json", "tools/recordings/" .. surface.client .. ".json")
-        if type(spec.recordings) == "string" then read(pathJoin(root, spec.recordings) .. "/" .. surface.client .. ".json", spec.recordings .. "/" .. surface.client .. ".json") end
+        read(root .. "/tools/recordings/" .. surface.client .. ".json", "tools/recordings/" .. surface.client .. ".json", io.open == realIoOpen)
+        if type(spec.recordings) == "string" then read(pathJoin(root, spec.recordings) .. "/" .. surface.client .. ".json", spec.recordings .. "/" .. surface.client .. ".json", false) end
         surface.recordings = { calls = calls }
     end
     fillMocks(spec.mocks); for _, g in ipairs(groups) do fillMocks(g.mocks) end
@@ -701,7 +731,8 @@ function Runner.run(spec, opts)
         loads = loads + 1
         local st = client()
         cur = { st = st, entries = {}, counts = counts, saved = {}, boxes = {}, mocks = mocks, facts = {}, runErrs = {} }
-        replayState(st)
+        local rok, rerr = pcall(replayState, st)
+        if not rok then return false, tostring(rerr) end
         plainCreate = _G.CreateFrame
         -- What the shared fake client lacked: a record of the events a frame registered.
         local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
@@ -713,18 +744,31 @@ function Runner.run(spec, opts)
             rawset(f, "RegisterEvent", function(self, ev) self.events[ev] = true end)
             if lifecycle then rawset(f, "UnregisterEvent", function(self, ev) self.events[ev] = nil end) end
             if timed then -- the client refuses an event it does not have
-                local function register(self, ev)
-                    if not events[ev] then error(("Frame:RegisterEvent(): Attempt to register unknown event \"%s\""):format(tostring(ev)), 3) end
+                -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap H6): the client reads an event name in any case; an unknown name
+                -- (a number or "" too) raises the text with its function name twice for RegisterEvent and UnregisterEvent and once for
+                -- RegisterUnitEvent; no name at all raises the usage text.
+                local function canon(ev)
+                    if type(ev) == "string" and not events[ev] and events[ev:upper()] then return ev:upper() end
+                    return ev
+                end
+                local function register(self, ev, unit)
+                    if ev == nil then error("bad argument #2 to '?' (Usage: local registered = self:" .. (unit and "RegisterUnitEvent(eventName [, unit...])" or "RegisterEvent(eventName)") .. ")", 3) end
+                    ev = canon(ev)
+                    if not events[ev] then
+                        local name = unit and "Frame:RegisterUnitEvent(): " or "Frame:RegisterEvent(): Frame:RegisterEvent(): "
+                        error((name .. "Attempt to register unknown event \"%s\""):format(tostring(ev)), 3)
+                    end
                     self.events[ev] = true
+                    return ev
                 end
                 rawset(f, "RegisterEvent", function(self, ev)
-                    register(self, ev)
+                    ev = register(self, ev)
                     local u = rawget(self, "units"); if u then u[ev] = nil end
                     if unitOrder[self] then unitOrder[self][ev] = nil end
                 end)
                 -- A unit event reaches the frame only for its units: the first value of the event names the unit.
                 rawset(f, "RegisterUnitEvent", function(self, ev, ...)
-                    register(self, ev)
+                    ev = register(self, ev, true)
                     local units, order = {}, {}
                     for i = 1, select("#", ...) do local u = select(i, ...); if u and not units[u] then units[u] = true; order[#order + 1] = u end end
                     if next(units) then local u = rawget(self, "units") or {}; rawset(self, "units", u); u[ev] = units end
@@ -739,12 +783,19 @@ function Runner.run(spec, opts)
                 -- true and the units RegisterUnitEvent named, in their order; false for an event the frame does not get, and for one
                 -- it gets only through RegisterAllEvents (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1: BAG_UPDATE and PLAYER_LOGIN)
                 rawset(f, "IsEventRegistered", function(self, ev)
+                    if type(ev) == "string" and not self.events[ev] and self.events[ev:upper()] then ev = ev:upper() end -- any case (gap H6)
                     if not self.events[ev] then return false end
                     local order = unitOrder[self] and unitOrder[self][ev]
                     if order then return true, unpack(order) end
                     return true
                 end)
                 rawset(f, "UnregisterEvent", function(self, ev)
+                    if timed and events then -- gap H6: an event the client does not have raises
+                        if type(ev) == "string" and not events[ev] and events[ev:upper()] then ev = ev:upper() end
+                        if ev ~= nil and not events[ev] then
+                            error(("Frame:UnregisterEvent(): Frame:UnregisterEvent(): Attempt to unregister unknown event \"%s\""):format(tostring(ev)), 2)
+                        end
+                    end
                     self.events[ev] = nil
                     local u = rawget(self, "units"); if u then u[ev] = nil end
                     if unitOrder[self] then unitOrder[self][ev] = nil end
@@ -1013,6 +1064,7 @@ function Runner.run(spec, opts)
                         if not n then error(("%s handler threw %s"):format(x[1], tostring(ferr)), 2) end
                     end
                 end
+                if cur.st.resolveDrivers then asAddon(cur.st.resolveDrivers) end
             end,
             -- Level 9: fills the state of the other C_* functions (tests/fake_capi.lua, tests/fake_capi_state.lua). Each area the table
             -- names replaces that area (false clears it) and fires its events at the addon's frames, as ctx.character does. No value returns
@@ -1030,6 +1082,7 @@ function Runner.run(spec, opts)
                         if not n then error(("%s handler threw %s"):format(x[1], tostring(ferr)), 2) end
                     end
                 end
+                if cur.st.resolveDrivers then asAddon(cur.st.resolveDrivers) end
             end,
             addonSent = function()
                 if not l8 then error("ctx.addonSent needs offline level 8", 2) end
@@ -1051,13 +1104,16 @@ function Runner.run(spec, opts)
                 local msg = line:sub(#command + 2):match("^%s*(.-)%s*$")
                 local want, handler = command:upper(), nil
                 local list = rawget(_G, "SlashCmdList")
-                for key, fn in pairs(type(list) == "table" and list or {}) do
-                    local i = 1
-                    while type(key) == "string" do
-                        local tag = rawget(_G, "SLASH_" .. key .. i)
-                        if tag == nil then break end
-                        if type(tag) == "string" and tag:upper() == want and not handler then handler = fn end
-                        i = i + 1
+                if type(list) == "table" then
+                    -- Scan SLASH_<KEY><n> globals first and resolve via list[key] so metatable __index proxies work (#476).
+                    for gkey, tag in pairs(_G) do
+                        if type(gkey) == "string" and type(tag) == "string" and tag:upper() == want then
+                            local key = gkey:match("^SLASH_(.+)%d+$")
+                            if key then
+                                local ok, fn = pcall(function() return list[key] end)
+                                if ok and type(fn) == "function" then handler = fn; break end
+                            end
+                        end
                     end
                 end
                 if type(handler) ~= "function" then error(("ctx.slash: no addon owns %s (no SLASH_<NAME><n> global names it with a SlashCmdList entry)"):format(command), 2) end
@@ -1216,6 +1272,34 @@ function Runner.run(spec, opts)
     -- run's addon list does not hold, so a second call, or a call from the addon being loaded, never gets here.
     lodLoad = function(n)
         if type(n) ~= "string" or n == "" or n:find("[/\\]") or n:sub(1, 1) == "." or not surface or not curList then return false, "MISSING" end
+        -- #404: known Blizzard_* load-on-demand UI addons answer true and fire ADDON_LOADED; unknown names still return false, "MISSING".
+        local BLIZZARD_LOD = {
+            Blizzard_AchievementUI = true, Blizzard_AuctionHouseUI = true, Blizzard_AuctionUI = true, Blizzard_BarbershopUI = true,
+            Blizzard_BattlefieldMap = true, Blizzard_BindingUI = true, Blizzard_BlackMarketUI = true, Blizzard_Calendar = true,
+            Blizzard_ClassTalentUI = true, Blizzard_Collections = true, Blizzard_CombatLog = true, Blizzard_Communities = true,
+            Blizzard_CraftUI = true, Blizzard_DeathRecap = true, Blizzard_DebugTools = true, Blizzard_EncounterJournal = true,
+            Blizzard_FlightMap = true, Blizzard_GMChatUI = true, Blizzard_GlyphUI = true, Blizzard_GuildBankUI = true,
+            Blizzard_GuildUI = true, Blizzard_InspectUI = true, Blizzard_ItemAlterationUI = true, Blizzard_ItemSocketingUI = true,
+            Blizzard_ItemUpgradeUI = true, Blizzard_LookingForGroupUI = true, Blizzard_MacroUI = true, Blizzard_MapCanvas = true,
+            Blizzard_OrderHallUI = true, Blizzard_PVPUI = true, Blizzard_PlayerChoice = true, Blizzard_Professions = true,
+            Blizzard_ProfessionsBook = true, Blizzard_RaidUI = true, Blizzard_ScrappingMachineUI = true, Blizzard_Settings = true,
+            Blizzard_SharedMapDataProviders = true, Blizzard_SharedXML = true, Blizzard_SocialUI = true, Blizzard_Soulbinds = true,
+            Blizzard_StoreUI = true, Blizzard_SubZoneMap = true, Blizzard_TalkingHeadUI = true, Blizzard_TalentUI = true,
+            Blizzard_TimeManager = true, Blizzard_TokenUI = true, Blizzard_TradeSkillUI = true, Blizzard_TrainerUI = true,
+            Blizzard_VoidStorageUI = true, Blizzard_WeeklyRewards = true,
+        }
+        if BLIZZARD_LOD[n] then
+            curList[#curList + 1] = { name = n, fields = { loadondemand = "1" }, state = function() return true, true end }
+            lodSeen[n:lower()] = true
+            if lifecycle then
+                local fn, ferr = asAddon(fire, "ADDON_LOADED", n, false)
+                if not fn then
+                    local w = ("ADDON_LOADED handler threw %s"):format(tostring(ferr))
+                    runWarnings[#runWarnings + 1] = w
+                end
+            end
+            return true
+        end
         local function warn(w)
             for _, x in ipairs(runWarnings) do if x == w then return end end
             runWarnings[#runWarnings + 1] = w
@@ -1268,7 +1352,14 @@ function Runner.run(spec, opts)
         end
         lodSeen[n:lower()] = true
         for _, d in ipairs(ldeps) do
-            for _, sv in ipairs(d.saved) do rawset(_G, sv, nil) end
+            for _, sv in ipairs(d.saved) do
+                declared[sv] = true
+                if type(spec.savedVariables) == "table" and spec.savedVariables[sv] ~= nil then
+                    rawset(_G, sv, savedCopy(spec.savedVariables[sv]))
+                else
+                    rawset(_G, sv, nil)
+                end
+            end
             -- Through asAddon: from a hook (lent) the chunks and the ADDON_LOADED handlers still run without the host's globals.
             local rok, rerr = asAddon(runChunks, d.chunks, d.name, {})
             if not rok then warn(("the load-on-demand addon %s raised %s"):format(d.name, tostring(rerr))) end
@@ -1311,6 +1402,8 @@ function Runner.run(spec, opts)
         loadErr = ("%s needs offline level 5"):format(needs5)
     elseif needs7 and level < 7 then
         loadErr = ("%s needs offline level 7"):format(needs7)
+    elseif needs9 and level < 9 then
+        loadErr = ("%s needs offline level 9"):format(needs9)
     elseif charErr then
         loadErr = charErr
     elseif eventsErr then
@@ -1507,7 +1600,31 @@ function Runner.run(spec, opts)
     local steps = 0
     for _, r in ipairs(results) do if r.step > 0 then steps = steps + 1 end end
     if chunks and steps ~= want then ok = false end
-    return { ok = ok, level = level, interface = interface, nilReads = nilReads, emptyCalls = emptyCalls, warnings = (function()
+    local handledErrors, seenHandled = {}, {}
+    for _, c in ipairs(l9 and madeClients or {}) do -- level 9 only, matching warnings below
+        for _, e in ipairs(c.handled or {}) do
+            local key = e.message .. "\0" .. e.stack
+            if not seenHandled[key] then
+                seenHandled[key] = true
+                handledErrors[#handledErrors + 1] = { message = e.message, stack = e.stack }
+            end
+        end
+    end
+    local failOnError = spec.failOnError
+    if failOnError == nil then failOnError = opts.failOnError end
+    if failOnError and #handledErrors > 0 then
+        ok = false
+        local first = handledErrors[1]
+        local msg = ("an error reached the error handler: %s%s"):format(first.message, first.stack ~= "" and (" (" .. first.stack .. ")") or "")
+        local marked = false
+        for _, r in ipairs(results) do
+            if not r.ok then marked = true; break end
+        end
+        if not marked then
+            results[#results + 1] = { step = 0, kind = "error", ok = false, detail = msg }
+        end
+    end
+    return { ok = ok, level = level, interface = interface, build = surface and surface.build or nil, nilReads = nilReads, emptyCalls = emptyCalls, handledErrors = handledErrors, warnings = (function()
             local all = {}
             for _, w in ipairs(warnings or {}) do all[#all + 1] = w end
             for _, w in ipairs(runWarnings) do all[#all + 1] = w end

@@ -2,36 +2,70 @@ ct: 1
 kind: plan
 purpose: feature
 addon: ClosestVendor
-title: Example plan for a small change
-preamble: Example only. Type |cff99ccff/cvn debug on|r, then |cff99ccff/reload|r, before the checks.
+title: Example plan for a small feature change
+preamble: Example only. Play any character out of combat in a city.
 logs:
+  facts:
+    global: CheckThatDB
+    path: global.facts
+    format: strings
+    cap: 100
   debug:
     global: ClosestVendorCharDB
     path: log.entries
     format: entries
+    cap: 300
+  errors:
+    global: CheckThatDB
+    path: global.errors
+    format: strings
+    quiet: true
+    cap: 100
+requirements:
+  loaded:
+    text: ClosestVendor is loaded
+    probe: addon-loaded
+    name: ClosestVendor
 sections:
 - id: s1
-  title: Test sell question
+  title: Sell question
+  requires:
+  - loaded
   steps:
   - id: cv.v
     title: Check the ClosestVendor version
     action:
       kind: manual
-      text: Open the AddOns list at the character screen and read the ClosestVendor version.
-    expect: the version is the one under test. Press Pass.
+      text: Press Run to check the ClosestVendor version.
+      commands:
+      - /cvn debug on
+    expect: Chat shows ClosestVendor debug is on. The card records the result by itself.
     verify:
-    - player
+    - assertions
+    auto: true
+    timeout: 60
+    assertions:
+    - kind: fact
+      source: facts
+      addon: ClosestVendor
+      key: version
+      op: ge
+      value: 100
+      label: ClosestVendor is 0.1.0 or newer
   - id: cv.s1.1
-    title: Sell test question
+    title: Trigger a sell question
     action:
       kind: manual
-      text: Press Run to show a test sell question.
+      text:
+      - Open your bags.
+      - Press Run to request a test sell question.
       commands:
       - /cvn test sell
-    expect: a question shows a vendor name and a zone.
+    expect: A sell question opens with a vendor name and zone. The card records the result by itself.
     verify:
-    - player
     - assertions
+    auto: true
+    timeout: 60
     assertions:
     - kind: log
       source: debug
@@ -44,16 +78,38 @@ sections:
       scope: attempt
       label: No game call failed
   - id: cv.s1.2
-    title: No question when disabled
-    clients:
-    - forever-camelot
+    title: Check sell question layout
     action:
       kind: manual
-      text: Press Run to ask for a test sell question.
-      commands:
-      - /cvn test sell
-    setup: Turn the addon off in its settings.
-    cleanup: Turn the addon on again.
-    expect: no question shows.
+      text: Read the open sell question popup on screen.
+    expect: The popup sits near the center with readable text and buttons. Press |cffffd100Pass|r.
     verify:
     - player
+    notes: Player checks visual placement and readability on screen.
+  - id: cv.s1.errors
+    title: Confirm no Lua errors occurred
+    action:
+      kind: manual
+      text: Wait a few seconds for the final error check.
+    expect: No Lua error window appeared during this run. The card records the result by itself.
+    verify:
+    - assertions
+    auto: true
+    timeout: 15
+    assertions:
+    - kind: log
+      source: errors
+      contains: ''
+      absent: true
+      scope: run
+      label: No Lua errors recorded during the run
+offline:
+  toc: ClosestVendor/ClosestVendor_Vanilla.toc
+  level: 9
+  steps:
+  - label: Distance helper returns zero for matching coordinates
+    call:
+      addon: ClosestVendor
+      entry: distance
+      args: [0, 0, 0, 0]
+    returns: [0]

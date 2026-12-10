@@ -1,0 +1,2046 @@
+{
+ "format": 1,
+ "note": "Every gap issue #424 tracks. Category: A idle read; B needs a setup step; C fresh character; D already collected, import only; X an addon cannot measure it (reason). source: probe:<stage> writes CTProbeDB.gaps[build][id]; companion:<addon>; plan:selftest; import (D). tools/test_ctprobe_gaps.py enforces it.",
+ "steps": [
+  {
+   "step": 1,
+   "minutes": 6,
+   "text": "Log in in a city with CTProbe and its companions enabled. Type /ctp collect, then /reload, then /ctp collect again."
+  },
+  {
+   "step": 2,
+   "minutes": 3,
+   "text": "Target a friendly NPC, a red hostile creature, a yellow neutral creature, a dead creature and a creature another player has tagged."
+  },
+  {
+   "step": 3,
+   "minutes": 2,
+   "text": "Cast one spell that puts a buff on you."
+  },
+  {
+   "step": 4,
+   "minutes": 2,
+   "text": "Talk to a repair vendor while your gear is damaged."
+  },
+  {
+   "step": 5,
+   "minutes": 3,
+   "text": "Open the bank. Then talk to an NPC who offers gossip options."
+  },
+  {
+   "step": 6,
+   "minutes": 3,
+   "text": "Open the world map, then the Reputation, Friends and spellbook windows."
+  },
+  {
+   "step": 7,
+   "minutes": 2,
+   "text": "Point the mouse at the probe frame. Then press Enter to open the chat box."
+  },
+  {
+   "step": 8,
+   "minutes": 4,
+   "text": "Kill and loot one creature. Then pick up one bag item and put it back."
+  },
+  {
+   "step": 9,
+   "minutes": 1,
+   "text": "Swim underwater until the breath bar shows."
+  },
+  {
+   "step": 10,
+   "minutes": 2,
+   "text": "Wait for any chat line. Then /reload and log out."
+  },
+  {
+   "step": 11,
+   "minutes": 8,
+   "text": "Run the CheckThat self-test plan."
+  },
+  {
+   "step": 12,
+   "minutes": 15,
+   "text": "Create a new level 1 character and run the fresh character plan (collect-fresh), then log out."
+  },
+  {
+   "step": 13,
+   "minutes": 3,
+   "optional": true,
+   "text": "Type /ctp budget force. The game may freeze for up to 30 seconds."
+  },
+  {
+   "step": 14,
+   "minutes": 2,
+   "text": "WoW Forever only: open Edit Mode from the game menu, wait 2 seconds, then close it."
+  }
+ ],
+ "gaps": [
+  {
+   "id": "U1",
+   "category": "C",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    414,
+    401
+   ],
+   "title": "Base stats (`UnitStat` 1 to 5) are chosen as a naked Human Warrior: 23/20/22/20/21, plus 1.5/1/1.5/0.5/0.5 per level.",
+   "source": "probe:idle",
+   "step": 12,
+   "notes": [
+    "Where: `tests/fake_defaults.lua:880-888`; `tests/fake_character.lua:1018-1024`; contracts:254, 356.",
+    "Client: both.",
+    "How: `UnitStat(\"player\", 1..5)`, `UnitLevel`, `UnitRace`, `UnitClass` on a fresh naked character, per race, class and level. Growth per level cannot be read for levels not logged in.",
+    "Existing data: `measured-values.json` has `UnitStat` for the tester's geared character, which is not an idle one.",
+    "Privacy: save numbers only."
+   ]
+  },
+  {
+   "id": "U2",
+   "category": "C",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    414
+   ],
+   "title": "`UnitDefense = level*5, 0` is chosen.",
+   "source": "probe:idle",
+   "step": 12,
+   "notes": [
+    "Where: `fake_defaults.lua:890-891`; `fake_character.lua:1025, 1527`.",
+    "How: `UnitDefense(\"player\")` at the logged level, per class."
+   ]
+  },
+  {
+   "id": "U3",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    401
+   ],
+   "title": "`UnitXPMax = level*1000` and `UnitXP = 0` are chosen. The real per-level table differs.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_defaults.lua:685-688`; `fake_character.lua:998-1003`; contracts:425.",
+    "How: `UnitXP/UnitXPMax(\"player\")`, `GetXPExhaustion`, `UnitLevel`. It gives one row per logged level.",
+    "Needs X-style data: the full 1-to-60 table needs a character at every level, so use the wiki or DB2 for those."
+   ]
+  },
+  {
+   "id": "U4",
+   "category": "C",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Idle player health and power of 100 is chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_defaults.lua:113, 115`.",
+    "Existing data: `UnitHealth`, `UnitPower`, `UnitHealthMax` and `UnitPowerMax` are in `VALUE_NAMES` (Era data exists).",
+    "One measured character (239 health, 286 power) is not an idle one: the fresh character gives the level 1 values."
+   ],
+   "step": 12
+  },
+  {
+   "id": "U5",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Idle undocumented queries are chosen: `UnitReaction(player,player)` 5, `UnitClassification` \"normal\", `UnitIsBattlePet`, `UnitHealthPercent` 100, `GetPlayerFacing` 0.",
+   "source": "import",
+   "notes": [
+    "Where: contracts:240.",
+    "Existing data: Era rows exist for those in `VALUE_NAMES`. Forever rows are missing (see V1)."
+   ]
+  },
+  {
+   "id": "U6",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`UnitSelectionColor` and `UnitSelectionType` are chosen. Only the player and a friendly NPC come from the wiki.",
+   "source": "probe:scene.target",
+   "step": 2,
+   "notes": [
+    "Where: `tests/fake_final.lua:153-157`; contracts:437.",
+    "How: target a friendly NPC, a hostile mob, a dead mob, a tapped mob, and a party member (that one is C). Read both calls on each.",
+    "Both clients. The probe has no such scene.",
+    "v19 read a yellow creature (reaction 4) as hostile; v20 reads red (hostile), yellow attackable (neutralAttackable) and attackable friendly (attackableFriendly) apart, and moves the v19 reading to neutralAttackable."
+   ]
+  },
+  {
+   "id": "U7",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The server string from `UnitNameUnmodified` is chosen as `\"\"`.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_character.lua` (`def \"UnitNameUnmodified\"`); contracts:249, 356.",
+    "Both clients. The function is not in `VALUE_NAMES`.",
+    "Privacy: the call returns the character name and realm. Save only the type and length of the second return."
+   ]
+  },
+  {
+   "id": "U8",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The cast ID format `Cast-3-0-0-0-<spell>-0000000000` and the empty-cast fields are chosen.",
+   "source": "probe:scene.cast",
+   "step": 3,
+   "notes": [
+    "Where: `fake_character.lua:1290, 2629`; contracts:383.",
+    "How: cast one spell and read `UnitCastingInfo` (and `UnitChannelInfo`) on the player.",
+    "Privacy: the ID holds server and spawn numbers. Save only the field count and shape, with digits masked."
+   ]
+  },
+  {
+   "id": "U9",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The item GUID form `Item-0-0-%014X` is chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_final.lua:317-319`; contracts:442.",
+    "How: `C_Item.GetItemGUID(ItemLocation)` for a bag item, plus `C_Item.GetItemIDByGUID`.",
+    "Privacy: mask digits. `GetItemGUID` is not in `VALUE_NAMES`.",
+    "Any bag item will do, so the main character reads it idle (2026-12-06)."
+   ]
+  },
+  {
+   "id": "U10",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Aura instance IDs starting at 1, and `UnitAura` defaults, are chosen.",
+   "source": "probe:scene.aura",
+   "step": 3,
+   "notes": [
+    "Where: `fake_character.lua:544`; contracts:357.",
+    "How: with one buff on the player, read `C_UnitAuras.GetAuraDataByIndex(\"player\", 1, \"HELPFUL\")` on Forever and `UnitAura` on Era.",
+    "Privacy: mask `sourceUnit` and any GUID.",
+    "Related: #402 (the Era `AuraUtil.lua` source read is X: source review)."
+   ]
+  },
+  {
+   "id": "U11",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`GetRaidDifficultyID` of 14 is chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_defaults.lua:162`.",
+    "How: also `GetDungeonDifficultyID`, `GetLegacyRaidDifficultyID`, `GetInstanceInfo` idle returns.",
+    "Not in `VALUE_NAMES`."
+   ]
+  },
+  {
+   "id": "U12",
+   "category": "C",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Idle counts are chosen: `GetNumSkillLines` 0, `GetCurrencyListSize` 0, `GetNumDisplayChannels` 0.",
+   "source": "probe:idle",
+   "step": 12,
+   "notes": [
+    "Where: `tests/fake_typed.lua:34, 36`; `fake_defaults.lua:845`.",
+    "How: read them on a fresh character.",
+    "A real fresh Era character probably has skill lines (weapons, languages) and joined channels, so the \"empty\" assumption is likely wrong.",
+    "`GetNumSkillLines` and `GetSkillLineInfo` are in the probe but were read on the tester's character. The other two are not in `VALUE_NAMES`."
+   ]
+  },
+  {
+   "id": "U13",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Max level 60 is chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_character.lua:883, 1007`.",
+    "Existing data: `GetMaxPlayerLevel` is in `VALUE_NAMES`. The census has `MAX_PLAYER_LEVEL_TABLE` on Era, but it is null on Forever.",
+    "Era is measured at 60. Forever has no reading and its census MAX_PLAYER_LEVEL_TABLE is nil."
+   ]
+  },
+  {
+   "id": "U14",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Loot method rule (Group in a group, Personal solo).",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_character.lua:2322-2326`; contracts:397.",
+    "How: `C_PartyInfo.GetLootMethod` solo (D) and in a group (B).",
+    "The probe reads the solo answer idle. The group answer needs a second player and stays from the wiki."
+   ]
+  },
+  {
+   "id": "U15",
+   "category": "X",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`CheckInteractDistance` thresholds (28, 11.11, 9.9) are from the wiki.",
+   "reason": "An addon cannot place units at exact yard distances; the thresholds stay from the wiki.",
+   "notes": [
+    "Where: contracts:388.",
+    "Why X: an addon cannot place units at exact yard distances."
+   ]
+  },
+  {
+   "id": "U16",
+   "category": "X",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Machine and realm facts are chosen: `IsWindowsClient` true, 1920x1080 at 60 frames a second, `C_Seasons.NoSeason`, region and platform.",
+   "reason": "They depend on the tester's machine and realm, not on the client.",
+   "notes": [
+    "Where: `fake_defaults.lua:214`; `fake_character.lua:895-912`; contracts:216, 372, 398.",
+    "Why X: they depend on the tester's machine and realm, not on the client."
+   ]
+  },
+  {
+   "id": "S1",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    401
+   ],
+   "title": "Idle cooldown answers are chosen (`0,0,1,1`; `0,0,1`; the struct).",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_character.lua:503-509`; contracts:424.",
+    "How: `GetSpellCooldown` for an unknown ID, `GetActionCooldown` on an empty slot, `GetItemCooldown`.",
+    "Existing data: the first three are in `VALUE_NAMES`. `GetItemCooldown` is not, so add it."
+   ]
+  },
+  {
+   "id": "S2",
+   "category": "C",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    401
+   ],
+   "title": "The idle spellbook is chosen as one empty \"General\" tab.",
+   "source": "probe:idle",
+   "step": 12,
+   "notes": [
+    "Where: `fake_defaults.lua:690-698`; `fake_character.lua:666-670`.",
+    "How: `GetNumSpellTabs`, `GetSpellTabInfo(1..n)` and `GetSpellBookItemInfo` on a fresh character of each class.",
+    "Existing data: `GetNumSpellTabs` is 4 on the tester's character, so a real character is never \"empty\"."
+   ]
+  },
+  {
+   "id": "S3",
+   "category": "C",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    416
+   ],
+   "title": "Era talent trees exist for the tester's class only, without tab names.",
+   "source": "probe:idle",
+   "step": 12,
+   "notes": [
+    "Where: `fake_defaults.lua:699-704` (Warrior only); `fake_recorded.lua:188`; `tools/recordings/era-traits.json`.",
+    "How: `GetNumTalentTabs`, `GetTalentTabInfo`, `GetNumTalents`, `GetTalentInfo`, `GetTalentPrereqs` run on one level-1 character of each of the 9 Era classes. The API reads only the player's class.",
+    "Privacy: never read points or ranks.",
+    "Source: C_SpecializationInfo.GetSpecializationInfo and C_SpecializationInfo.GetTalentInfo (by field name) come first. On 1.15.9 the globals GetTalentTabInfo and GetTalentInfo exist only as shims (Deprecated_Specialization_Vanilla.lua, CVar loadDeprecationFallbacks) with another return order, so each record names its source."
+   ]
+  },
+  {
+   "id": "S4",
+   "category": "C",
+   "clients": [
+    "forever"
+   ],
+   "issues": [],
+   "title": "The Forever trait nodes, entries and definitions are empty (`forever-traits.json` has `nodes={}`).",
+   "source": "probe:idle",
+   "step": 12,
+   "notes": [
+    "Where: `fake_recorded.lua:244`; contracts:464.",
+    "Cause: v18 removed `InitializeViewLoadout` because it crashed Forever.",
+    "How: needs a probe fix that reads `C_Traits.GetTreeNodes` and `GetNodeInfo` without a loadout, or reading once per class.",
+    "Privacy: do not call `GenerateImportString` on a real loadout (commit 9ff9ff4 already removed that)."
+   ]
+  },
+  {
+   "id": "S5",
+   "category": "C",
+   "clients": [
+    "era"
+   ],
+   "issues": [],
+   "title": "Era talent `available` is chosen as \"tier 1 only\", with ranks and points at 0.",
+   "source": "probe:idle",
+   "step": 12,
+   "notes": [
+    "Where: `fake_recorded.lua:219`; contracts:464.",
+    "How: `GetTalentInfo` on a fresh character at level 10 and above, per class."
+   ]
+  },
+  {
+   "id": "S6",
+   "category": "A",
+   "clients": [
+    "forever"
+   ],
+   "issues": [],
+   "title": "Forever specialization counts (Druid 4, Demon Hunter 2, others 3) are chosen. The tree rule on Forever is unmeasured.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `tests/fake_capi.lua:190-192`; contracts:376.",
+    "How: `C_SpecializationInfo.GetNumSpecializationsForClassID(1..13)` (already in `VALUE_EXTRA`).",
+    "Gap: the Forever values stage runs only a 38-name list that leaves it out. Era is D."
+   ]
+  },
+  {
+   "id": "S7",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`GetSpecializationInfoByID`, `GetSpecializationInfoForClassID`, `GetSpecializationRole` and the PvP talent calls have data.",
+   "source": "import",
+   "notes": [
+    "Where: contracts:391, 436.",
+    "Existing data: Forever has 31 rows including these. Era has data. Update the contract text."
+   ]
+  },
+  {
+   "id": "S8",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    407
+   ],
+   "title": "Spec groups of 1 are chosen (`GetNumSpecGroups`, `GetActiveSpecGroup`, `GetNumTalentGroups`).",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_typed.lua:47-50`; contracts:362.",
+    "Existing data: Era `GetActiveTalentGroup` is in the shapes. `C_SpecializationInfo.GetNumSpecGroups` has no row, and Forever has no row either."
+   ]
+  },
+  {
+   "id": "S9",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "contracts:474 \"Pending in-game\" lists item harvest, spell flags and text, `GetItemSpell`, `IsUsableItem`, `GetItemSetInfo`, map area and group data, daily reset, game rules, school strings and the seconds formatter. These are collected (v17 on Era, v17/v18 on Forever), but the text is stale. The one exception: Forever game rules and spec counts are missing from the 38-name list (see M4 and S6).",
+   "source": "import",
+   "notes": []
+  },
+  {
+   "id": "S10",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Multi-school `GetSchoolString` masks are marked unmeasured.",
+   "source": "import",
+   "notes": [
+    "Where: `fake_capi.lua:260`; contracts:380.",
+    "Existing data: `schoolStrings` for masks 1 to 127 is in `era-spellflags.json` and `forever-spellflags.json`."
+   ]
+  },
+  {
+   "id": "S11",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`C_SpellBook.FindSpellBookSlotForSpell` answering nil for an unlearned spell is chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_typed.lua` (HAND table); contracts:365.",
+    "How: call it with an ID the character has not learned. `FindSpellBookSlotForSpell` has no value row."
+   ]
+  },
+  {
+   "id": "S12",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Shapeshift form idle answers of 0 (contracts:240) are in `VALUE_NAMES` (`GetShapeshiftForm`). Era rows exist.",
+   "source": "import",
+   "notes": []
+  },
+  {
+   "id": "I1",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Backpack size is chosen as 16.",
+   "source": "import",
+   "notes": [
+    "Where: `fake_typed.lua:29-33`; `fake_character.lua:440-455`.",
+    "Conflict: `docs/contracts.md:113` and `measured-values.json` say 20 slots on both clients, and bag 1 is 6 slots. This is not a client-versus-character issue. Import and fix the model."
+   ]
+  },
+  {
+   "id": "I2",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    412
+   ],
+   "title": "The idle bank is 0 slots with no bank container.",
+   "source": "import",
+   "notes": [
+    "Existing data: the Era census has `BANK_CONTAINER -1`, `NUM_BANKGENERIC_SLOTS 24`, `NUM_BANKBAGSLOTS 6`, and `Enum.BagIndex` `BankBag_1..7` = 6 to 12 with `Reagentbank` -3.",
+    "Conflict: #412's \"28 slots, bank bags 5 to 10\" disagrees with the census.",
+    "Forever: `Enum.BagIndex` has `CharacterBankTab_1..9` = 6 to 14 and `AccountBankTab_1..9` = 15 to 23. Slot counts per tab still need an open bank (I7)."
+   ]
+  },
+  {
+   "id": "I3",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The repair cost (`GetRepairAllCost`) is chosen as damage x 10 copper.",
+   "source": "probe:scene.merchant",
+   "step": 4,
+   "notes": [
+    "Where: `fake_character.lua:432`; contracts:370.",
+    "How: at a repair vendor with damaged gear, read `GetInventoryItemDurability` and `GetRepairAllCost`, and `CanMerchantRepair`.",
+    "Money: the cost is a price, not wealth. Do not call `GetMoney`."
+   ]
+  },
+  {
+   "id": "I4",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "A failed item load, and `GetItemInfo` for an invalid ID, are chosen. The fake never fails a load.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: contracts:194, 358, 363, 369, 373; `harness.lua:1742`.",
+    "How: `/ctp item <id>` with an ID that does not exist. Record `ITEM_DATA_LOAD_RESULT(id, false)`, `GET_ITEM_INFO_RECEIVED` and the `GetItemInfo` answer.",
+    "This is one command, not a probe change."
+   ]
+  },
+  {
+   "id": "I5",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Item harvest coverage is Era IDs 1 to 60,000 and Forever 1 to 260,000. Forever logged \"4,708 did not answer in time\" for its last part. Check the importer.",
+   "source": "import",
+   "notes": [
+    "Imported: the harvest rows are in tools/recordings (Era 17,593 items, Forever 20,280). The 4,708 Forever ids from 200001 to 260000 that did not answer in time are not in the recordings; /ctp harvest items 200001 260000 reads them again if an addon needs them."
+   ]
+  },
+  {
+   "id": "I6",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    419
+   ],
+   "title": "Bind type (`GetItemInfo` return 14), sell price, stack size, min level, expansion ID and set ID are not held.",
+   "source": "probe:itemfields",
+   "notes": [
+    "Where: item rows hold only class, subclass, `equipLoc`, family, icon, level, quality, name, spell and usable.",
+    "How: add the 18 returns by field to `harvestItems`.",
+    "The scrappable flag (`C_Item.CanScrapItem`) is I14."
+   ]
+  },
+  {
+   "id": "I7",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    412
+   ],
+   "title": "Forever bank flow and tab data are unmeasured: `C_Bank.FetchNumPurchasedBankTabs`, `FetchPurchasedBankTabData`, `C_Container.GetContainerNumSlots(6..)`, and the open events.",
+   "source": "probe:scene.bank",
+   "step": 5,
+   "notes": [
+    "Needs a new probe scene (the probe has no bank code).",
+    "Setup: open the bank. Era 24 generic slots are in the census, so Era needs only the open flow.",
+    "Privacy: record counts only. Tab names are player text."
+   ]
+  },
+  {
+   "id": "I8",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The quest log limit fallback is 20 (Era) and 35 (Forever).",
+   "source": "import",
+   "notes": [
+    "Where: `fake_capi_state.lua:202`; contracts:410.",
+    "Existing data: the census has `MAX_QUESTLOG_QUESTS` 20 on Era and 40 on Forever, so the fake's 35 is wrong. `C_QuestLog.GetMaxNumQuestsCanAccept` is in `VALUE_NAMES`."
+   ]
+  },
+  {
+   "id": "I9",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Loot window semantics are wiki-based, not measured: `LootSlot`, `GetLootSlotType` codes, slot stability, `CloseLoot`, roll calls.",
+   "source": "probe:scene.loot",
+   "step": 8,
+   "notes": [
+    "Where: contracts:386.",
+    "How: kill and loot one mob. Log `LOOT_OPENED` and the slot calls. New probe scene."
+   ]
+  },
+  {
+   "id": "I10",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Cursor and lock events are unmeasured: `ITEM_LOCK_CHANGED`, `CURSOR_CHANGED`, with `PickupContainerItem` and `PutItemInBackpack`.",
+   "source": "probe:scene.cursor",
+   "step": 8,
+   "notes": [
+    "Where: contracts:384, 408 (\"others follow the same rule, unmeasured\").",
+    "How: the player picks up and drops one bag item. Log events and order.",
+    "v19 recorded only `CURSOR_CHANGED(true)` bursts (the mouse over NPCs), which used up the three readings; v20 starts a pick-up only on an item lock or a cursor that leaves the default.",
+    "v21 (#462/#468) keeps the burst open while an item is held and saves `putdownSame` (dropped on the source slot) and `putdownEmpty` (dropped on another slot) pointing to the same burst table."
+   ]
+  },
+  {
+   "id": "I11",
+   "category": "X",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`UseContainerItem` and `UseItemByName` only record the use, and the item stays.",
+   "reason": "Using an item is a protected action that an addon may not take.",
+   "notes": [
+    "Where: contracts:407.",
+    "Why X: using an item is a protected action, and an addon may not do it."
+   ]
+  },
+  {
+   "id": "I12",
+   "category": "C",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Idle lists are chosen as empty: mounts, toys, equipment sets, loss of control, loot history, Azerite, scenario, Mythic+ and engraving runes.",
+   "source": "probe:idle",
+   "step": 12,
+   "notes": [
+    "Where: contracts:413, 474.",
+    "Existing data: many are in `VALUE_NAMES`, but measured on the tester's character. A fresh character needs a second reading.",
+    "Privacy: set and mount names are player data, so record counts only."
+   ]
+  },
+  {
+   "id": "I13",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The gossip option shape is chosen: icon 132048, `orderIndex`, status 0.",
+   "source": "probe:scene.gossip",
+   "step": 5,
+   "notes": [
+    "Where: `fake_character.lua:2061`; contracts:393.",
+    "How: talk to an NPC with gossip and read `C_GossipInfo.GetOptions`, `GetAvailableQuests`, `GetActiveQuests`. Not in the probe's scenes. NPC text is game data."
+   ]
+  },
+  {
+   "id": "I14",
+   "category": "A",
+   "clients": [
+    "forever"
+   ],
+   "issues": [
+    419
+   ],
+   "title": "`C_Item.CanScrapItem` flag, and `IsBoundToAccountUntilEquip`.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_final.lua:734, 742`.",
+    "How: read from the bag items without the scrapping machine, which Forever does not have in the world. `IsBoundToAccountUntilEquip` has no Forever row."
+   ]
+  },
+  {
+   "id": "I15",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Name plate default size 110x45 is chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_character.lua:2022, 2048`; contracts:392.",
+    "How: `C_NamePlate.GetNamePlateSize` (not in `VALUE_NAMES`), plus the name plate CVars."
+   ]
+  },
+  {
+   "id": "I16",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Calendar month info and `C_PetJournal.GetNumPetSources` are chosen as 0.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_defaults.lua:400-413`; contracts:364.",
+    "How: `C_Calendar.GetMonthInfo`, `GetNumDayEvents`. Not in `VALUE_NAMES`."
+   ]
+  },
+  {
+   "id": "I17",
+   "category": "B",
+   "clients": [
+    "forever"
+   ],
+   "issues": [],
+   "title": "Edit Mode timeline events (10, 20, 30 seconds) are chosen.",
+   "source": "probe:idle",
+   "step": 14,
+   "notes": [
+    "Where: `fake_character.lua:2123-2124`; contracts:378.",
+    "How: call `C_EncounterTimeline.AddEditModeEvents`, read `GetEventList`, then `CancelEditModeEvents` to undo.",
+    "v19 read 0 from `AddEditModeEvents` and no event with Edit Mode closed. Blizzard adds the events itself while Edit Mode is open (`EncounterTimeline.lua` `StartEditModeEvents`), so v20 reads the list half a second after Edit Mode opens (EventRegistry `EditMode.Enter`, step 14) and keeps the closed reading."
+   ]
+  },
+  {
+   "id": "I18",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Mirror timer answers are idle only (`UNKNOWN` and zeros).",
+   "source": "probe:scene.mirror",
+   "step": 9,
+   "notes": [
+    "Where: `fake_character.lua:2291-2292`; contracts:390.",
+    "How: swim underwater and read `GetMirrorTimerInfo` and `GetMirrorTimerProgress`."
+   ]
+  },
+  {
+   "id": "T1",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    414
+   ],
+   "title": "`GameTooltip:GetAnchorType()` before use is chosen as `ANCHOR_NONE`. `GetPadding` defaults and `FadeOut` hiding at once are chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `tests/harness.lua:611-633`.",
+    "Existing data: the probe has no `GetPadding`, `GetAnchorType` or `FadeOut` readings. Add them to `/ctp tooltip scan`."
+   ]
+  },
+  {
+   "id": "T2",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`GetItem` for an item with no data, and `SetX` on missing things, are chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `harness.lua:527, 672`; contracts:195, 475.",
+    "How: tooltip scan with an uncached item ID, `SetInventoryItem` on an empty slot, and `SetUnit(\"target\")` with no target."
+   ]
+  },
+  {
+   "id": "T3",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    413
+   ],
+   "title": "Tooltip lines for gear, bag items and auras are not modeled.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `TOOLTIP9` in `harness.lua`.",
+    "How: `SetInventoryItem`, `SetBagItem`, `SetUnitAura`, `SetSpellByID`. Record the line count, colours and text structure.",
+    "Privacy: never `SetUnit(\"player\")`, because it holds name and guild.",
+    "The probe uses its own tooltip on items in the bags and gear, so no setup is needed."
+   ]
+  },
+  {
+   "id": "T4",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    362
+   ],
+   "title": "`GameTooltip:RefreshData()` does not rerun the post calls on Forever.",
+   "source": "probe:idle",
+   "notes": [
+    "How: `SetHyperlink(\"item:6948\")`, then `RefreshData`, and count the `TooltipDataProcessor` calls. Not in `/ctp tooltip`."
+   ]
+  },
+  {
+   "id": "T5",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`OnTooltipCleared` per call, hook paths and the scanning tooltip were measured (v10/v11, v3). The text was settled from the wiki, with `scan` data in `measure.tooltip`.",
+   "source": "import",
+   "notes": []
+  },
+  {
+   "id": "W1",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The `SetAlpha` range (clamped 0 to 1) is \"guessed\".",
+   "source": "probe:idle",
+   "notes": [
+    "Where: contracts:171; `harness.lua:501`.",
+    "How: add `SetAlpha(-1)` and `SetAlpha(2)` to the widget section."
+   ]
+  },
+  {
+   "id": "W2",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "A virtual `<Font>` global is pending in contracts:174 (#390).",
+   "source": "import",
+   "notes": [
+    "Existing data: v18 shows a global of type `table`, `GetFont()` = `Fonts\\FRIZQT__.TTF`, 12, `\"\"`, and `GetObjectType()` = \"Font\".",
+    "Update the contract text and the model."
+   ]
+  },
+  {
+   "id": "W3",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`C_Timer.After(0)` inside a callback is pending in contracts:173, 243 (#388).",
+   "source": "import",
+   "notes": [
+    "Existing data: both clients answered \"next frame\": `afterInAfter` frame1=1, frame2=2, `sameFrame=false`. Forever `afterInOnUpdate` is 0 to 1."
+   ]
+  },
+  {
+   "id": "W4",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`GetAddOnMetadata` fields are pending in contracts:175.",
+   "source": "import",
+   "notes": [
+    "Existing data: Forever v18 read `IconTexture`, `Category`, `Group`, `Title`, `Version`, `Author`, `Notes`, `X-*`, `x-wago-id` (strings). `Interface`, `SavedVariables`, `OptionalDeps`, `RequiredDeps`, `Dependencies` and `IconAtlas` read nil. The fake still follows the wiki (`harness.lua:2917-2960`)."
+   ]
+  },
+  {
+   "id": "W5",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    393
+   ],
+   "title": "`ChatFrame1` kind is `Frame`. It has `AddMessage`, `SetFont` and `SetFontObject`.",
+   "source": "import",
+   "notes": []
+  },
+  {
+   "id": "W6",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    377
+   ],
+   "title": "ScrollBox layout extents, visible frames and row counts are unmeasured.",
+   "source": "probe:scene.panels",
+   "step": 6,
+   "notes": [
+    "Where: `fake_blizzard.lua:575, 1583`; contracts:271, 277.",
+    "How: open Reputation (U) and read the `ScrollBox` extent and visible frames. Friends: counts only, no names."
+   ]
+  },
+  {
+   "id": "W7",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Font metrics beyond the v17 sample are chosen (half the font size per character).",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_widgetstate.lua:191`; contracts:267.",
+    "How: `GetStringWidth`, `GetStringHeight`, `GetUnboundedStringWidth` and wrap, for several fonts and sizes. `FRIZQT` only is collected."
+   ]
+  },
+  {
+   "id": "W8",
+   "category": "X",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Screen size, UI scale and frame rate.",
+   "reason": "Screen size, UI scale and frame rate are machine-specific.",
+   "notes": [
+    "Where: `fake_blizzard.lua:922`; `fake_defaults.lua:214`.",
+    "Why X: they are machine-specific."
+   ]
+  },
+  {
+   "id": "W9",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Animation group timing and events are untimed (\"no timing\" is chosen).",
+   "source": "probe:idle",
+   "notes": [
+    "Where: contracts:285; `harness.lua:3090`.",
+    "How: a 0.5-second Alpha animation on an own frame. Record `OnPlay`, `OnLoop`, `OnFinished` order, frame counts and `GetElapsed`."
+   ]
+  },
+  {
+   "id": "W10",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`NineSlicePanelMixin` makes nine pieces for every layout (chosen).",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_blizzard.lua:1685`; contracts:286.",
+    "How: for each `NineSliceUtil` layout name, count the pieces created."
+   ]
+  },
+  {
+   "id": "W11",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "EditBox region order, `GetRegions` and `GetChildren` order are chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: contracts:209, 266, 306.",
+    "How: create an EditBox, a Button and an `ItemButton`, and list region and child types in order."
+   ]
+  },
+  {
+   "id": "W12",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    398
+   ],
+   "title": "30 Era and 60 Forever census templates have no source, so a frame made from one has no children or mixins.",
+   "source": "probe:idle",
+   "notes": [
+    "How: `CreateFrame(type, nil, UIParent, name)` inside `pcall` for each such name. Record `GetChildren`, `GetRegions`, own keys and mixin method names.",
+    "The ranking comes from `tools/clients/usage.json`."
+   ]
+  },
+  {
+   "id": "W13",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    399
+   ],
+   "title": "Frame `GetParent` and nested child keys are partly name-prefix guessed.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: contracts:264, 309; `frame-fields.json` is source-derived, not measured.",
+    "How: extend the census with the parent name and own table keys one level down for named frames.",
+    "v21 (#399/#468): reads every named frame in resumable 3,000-frame parts over `/reload` (`CTProbeDB.w13Pos`, `frameparents` stage), packing each entry as a string (`complete = true` when all frames are read). `ct gaps` unpacks each entry into `measured-gaps.json`.",
+    "Privacy: the existing filter drops names with the player's name.",
+    "Related: #415, #420 and #417 are X (regenerating from wow-ui-source, no game)."
+   ]
+  },
+  {
+   "id": "W14",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Frame object types differing from census kind: rev 4 `objTypes` found none (17eeb83).",
+   "source": "import",
+   "notes": []
+  },
+  {
+   "id": "W15",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    403
+   ],
+   "title": "Dropdown, menu and slider interaction is not modeled.",
+   "source": "probe:idle",
+   "notes": [
+    "How: `MenuUtil.CreateContextMenu`, `UIDropDownMenu_Initialize` and `ToggleDropDownMenu` on an own owner and entries. Record the return, the frames made, `DropDownList1` buttons and field names, `OnShow` order, and the slider template children.",
+    "Both exist on both clients per the census."
+   ]
+  },
+  {
+   "id": "W16",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "StaticPopup details are not modeled.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: contracts:186.",
+    "How: register one dialog, `StaticPopup_Show`, and record `which`, `data`, `timeleft`, `OnShow` order, button text and `GetItemFrame`.",
+    "Not covered by #403, so file under #403 or a new issue."
+   ]
+  },
+  {
+   "id": "W17",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Hover and mouse focus are unmeasured: `GetMouseFoci`, `IsMouseOver` with mouse-disabled frames, region skipping.",
+   "source": "probe:scene.hover",
+   "step": 7,
+   "notes": [
+    "Where: `fake_widgetstate.lua:308, 575`; `fake_blizzard.lua:2060`.",
+    "How: the player hovers a probe frame while the probe logs. No input automation."
+   ]
+  },
+  {
+   "id": "W18",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    403
+   ],
+   "title": "Chat edit box link insertion is unmeasured: `ChatEdit_InsertLink` returns, `ChatEdit_GetActiveWindow`, `EditBox:Insert`.",
+   "source": "probe:scene.chatedit",
+   "step": 7,
+   "notes": [
+    "How: press Enter to open the chat box, then run the probe call."
+   ]
+  },
+  {
+   "id": "W19",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The secure restricted environment is unmeasured.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_secure.lua`; contracts:324, 337, 446.",
+    "How: on a `SecureHandlerBaseTemplate` frame, `Execute` a snippet that tests which names exist (`newtable`, `GetBindingKey`, `PickupSpell`) and the error text. Also `issecure()` from a Blizzard chunk against an addon chunk."
+   ]
+  },
+  {
+   "id": "W20",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The widget sections (mouse, keyboard, strata, level, textures, text, corners with scale 2, cursor booleans, `IsForbidden`, models, SimpleHTML) are collected (v17).",
+   "source": "import",
+   "notes": [
+    "Imported: at level 9 with the recorded widget sections, a plain button answers nil for GetNormalTexture (tests/fake_recorded.lua, tests/test_level9_recorded.lua). The model without recordings still makes a region."
+   ]
+  },
+  {
+   "id": "W21",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The Settings API `GetQualifiedName` format.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_defaults.lua:450`.",
+    "Existing data: Forever has `SETTINGS_SUBCATEGORY_FMT = \"%s (%s)\"`. Era census has it null, so read `SettingsPanel` and `Settings.*` existence on Era."
+   ]
+  },
+  {
+   "id": "W22",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "WorldMapFrame `questLogWidth` (333), `GetCanvasScale()` (1), pin pool and data providers.",
+   "source": "probe:scene.worldmap",
+   "step": 6,
+   "notes": [
+    "Where: `fake_blizzard.lua:1473`; contracts:329.",
+    "How: the player opens the map, and the probe reads fields."
+   ]
+  },
+  {
+   "id": "H1",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    406
+   ],
+   "title": "Forever `[AllowLoadGameType]` values (`standard`, `forever`, `camelot` and others) are unmeasured.",
+   "source": "companion:CTProbeGameType",
+   "step": 1,
+   "notes": [
+    "Where: `harness.lua:2094-2104` (`H.TOC_GAME`); contracts:349.",
+    "How: install the `CTProbeGameType` companion on each client. v14 saved `companionLoaded = false` and `loaded = {}` on both clients because it was not installed. A single login fills it."
+   ]
+  },
+  {
+   "id": "H2",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Other TOC directives are unmeasured: `[Family]`, `[Game]`, `AllowLoadTextLocale`, `AllowLoad`, `AllowLoadEnvironment` and `[TextLocale]`.",
+   "source": "companion:CTProbeGameType",
+   "step": 1,
+   "notes": [
+    "Where: contracts:212.",
+    "How: extend the companion addon."
+   ]
+  },
+  {
+   "id": "H3",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    377
+   ],
+   "title": "A dependency's saved variables are chosen as empty at its `ADDON_LOADED`.",
+   "source": "companion:CTProbeDepA+CTProbeDepB",
+   "step": 10,
+   "notes": [
+    "Where: contracts:211.",
+    "How: two companion addons with `SavedVariables`, across one `/reload`.",
+    "Waits: the reader writes nothing (the gap stays open) until both companions are loaded and the counter in CTProbeDepADB is 2 or more, which means a /reload happened."
+   ]
+  },
+  {
+   "id": "H4",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    404
+   ],
+   "title": "`LoadAddOn(\"Blizzard_*\")` is chosen as `false, \"MISSING\"`.",
+   "source": "probe:idle",
+   "notes": [
+    "How: `C_AddOns.LoadAddOn` for each load-on-demand Blizzard addon in the census. Record the returns, new frame names and events.",
+    "Safety: one addon a frame, and none while the player is in combat (it waits 1 s and tries again). On Forever it leaves out Blizzard_ClassTalentUI, Blizzard_TalentUI and any other talent or trait UI, because they touch the trait system that crashed Forever. The report lists them under skipped."
+   ]
+  },
+  {
+   "id": "H5",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    404
+   ],
+   "title": "Saved variables of a load-on-demand addon and the reload order are unmeasured.",
+   "source": "companion:CTProbeLoD",
+   "step": 10,
+   "notes": [
+    "Where: `tools/entry_runner.lua` and `harness.lua:1217` (`lodLoad`).",
+    "How: a companion load-on-demand addon with `SavedVariables`.",
+    "Waits: the reader loads CTProbeLoD and writes a second later, only when its loads counter is 2 or more (a /reload came between two loads). Without the companion it writes nothing."
+   ]
+  },
+  {
+   "id": "H6",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The `RegisterEvent` error text for an unknown event is not measured (#163).",
+   "source": "probe:idle",
+   "notes": [
+    "Where: contracts:104.",
+    "How: `pcall(frame.RegisterEvent, frame, \"NOT_AN_EVENT\")`."
+   ]
+  },
+  {
+   "id": "H7",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "TOC and XML quirks are chosen: a TOC file missing from disk is skipped, XML tags are case-insensitive, and an XML file not beside the XML is looked for from the addon root.",
+   "source": "companion:CTProbeQuirks",
+   "step": 1,
+   "notes": [
+    "Where: contracts:213, 265, 276, 279, 315; `harness.lua:2217`.",
+    "How: a companion addon with these cases."
+   ]
+  },
+  {
+   "id": "H8",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Load order, lifecycle events, `IsAddOnLoaded` forms, `!CTEarly` order (#286) and the event list are measured.",
+   "source": "import",
+   "notes": []
+  },
+  {
+   "id": "H9",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`C_AddOns.GetAddOnInfo` and `GetAddOnEnableState` reasons are chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: contracts:405.",
+    "How: read for CTProbe and a name that does not exist. Do not call `DisableAddOn`, which changes the player's config."
+   ]
+  },
+  {
+   "id": "H10",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "What `geterrorhandler()` returns before any addon sets one, and `seterrorhandler` behavior without BugGrabber, are unmeasured.",
+   "source": "companion:!CTEarly",
+   "notes": [
+    "Where: contracts:486.",
+    "How: `!CTEarly` records `type(geterrorhandler())` at file scope. Then try `seterrorhandler` and call `error` inside `pcall`."
+   ]
+  },
+  {
+   "id": "H11",
+   "category": "X",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "A blocked-action path with a tainted global is untried.",
+   "reason": "Optional: the blocked-action path with a tainted global changes no decision; /ctp taint on already exists for #98.",
+   "notes": [
+    "Where: contracts:112, 478 (#98).",
+    "Optional: it does not change any decision."
+   ]
+  },
+  {
+   "id": "C1",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    418
+   ],
+   "title": "`ConsoleGetAllCommands` help text and category for commands beyond CVars are chosen as empty.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_final.lua` (`def \"ConsoleGetAllCommands\"`); contracts:431.",
+    "How: it is in the Forever 38 list but has no row. Run it, and keep game text only.",
+    "v21 (#418/#468): saves every row packed as a string in `rows` (in addition to `others` and `cvarSample`). `ct gaps` unpacks and validates each row."
+   ]
+  },
+  {
+   "id": "C2",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    418
+   ],
+   "title": "Macro icon picker order is chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_final.lua:645-665`.",
+    "How: `GetMacroIcons`, `GetMacroItemIcons`, and the loose variants. Forever has rows only for the loose ones.",
+    "v21 (#418/#468): saves every full list packed into chunk strings of 200 entries in `chunks` (in addition to `first` and `last`). `ct gaps` validates every element in each chunk."
+   ]
+  },
+  {
+   "id": "C3",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`C_CVar.GetCVarInfo` flags are chosen as five false.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_final.lua:348-349`; contracts:446.",
+    "How: for each census CVar, record the default and the flags. Skip values.",
+    "Privacy: CVar values such as account and realm names can be private."
+   ]
+  },
+  {
+   "id": "C4",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "CVar bitfields are modeled through `GetCVar`; low value (contracts:415).",
+   "source": "probe:idle",
+   "notes": []
+  },
+  {
+   "id": "C5",
+   "category": "C",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    401
+   ],
+   "title": "Default key bindings and modified clicks are unmeasured for a fresh profile.",
+   "source": "probe:idle",
+   "step": 12,
+   "notes": [
+    "Where: contracts:417, 428.",
+    "How: `GetNumBindings`, `GetBinding(i)`, `GetBindingKey` on a fresh character. The tester's bindings may be customized."
+   ]
+  },
+  {
+   "id": "C6",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`GetBindingText` modifier form (`ALT-`) is chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_defaults.lua:791-794`; contracts:405.",
+    "How: `GetBindingText(\"ALT-CTRL-SHIFT-F1\")` and mouse buttons."
+   ]
+  },
+  {
+   "id": "C7",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The text `ChatFrame1` adds to messages is unmeasured: class colour, timestamp, channel prefix, raid icons.",
+   "source": "probe:scene.chatline",
+   "step": 10,
+   "notes": [
+    "Where: `harness.lua:1241`; contracts:190.",
+    "Needs a real chat line.",
+    "Privacy risk: chat holds player names. Save structure with names replaced, or skip."
+   ]
+  },
+  {
+   "id": "C8",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    229
+   ],
+   "title": "`PlaySoundFile` for CheckThat's `.ogg` and `PlaySound` return values.",
+   "source": "probe:idle",
+   "notes": [
+    "How: record `willPlay` and the handle. Whether it is audible is X."
+   ]
+  },
+  {
+   "id": "M1",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The game clock is chosen (06:00 to 18:00 day).",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_defaults.lua:386-390`.",
+    "How: `GetGameTime`, `GetServerTime` and calendar time against local `date`. Save offsets only."
+   ]
+  },
+  {
+   "id": "M2",
+   "category": "X",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The daily reset hour of 15 UTC.",
+   "reason": "The reset hour differs by region and realm; the tester reading is already recorded.",
+   "notes": [
+    "Where: `fake_capi_state.lua:439-443`; contracts:415, 467.",
+    "Why X: it differs by region and realm. The tester's own reading is already recorded."
+   ]
+  },
+  {
+   "id": "M3",
+   "category": "A",
+   "clients": [
+    "forever"
+   ],
+   "issues": [],
+   "title": "`C_Map.CanSetUserWaypointOnMap` and the map types for waypoints (2, 3, 5) are chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_capi_state.lua:375-377`; contracts:414.",
+    "How: call it for each harvested map on Forever. No Era row exists."
+   ]
+  },
+  {
+   "id": "M4",
+   "category": "A",
+   "clients": [
+    "forever"
+   ],
+   "issues": [],
+   "title": "Forever game-rule values per rule are idle and unmeasured.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_capi_state.lua` (`st.capi`); contracts:375, 474.",
+    "How: `C_GameRules.IsGameRuleActive` and `GetGameRuleAsFloat` for every `Enum.GameRule` value. Forever list needs the change (169 rules)."
+   ]
+  },
+  {
+   "id": "M5",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Lua 5.1 against LuaJIT differences are source-reviewed only.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: contracts:101.",
+    "How: `loadstring(\"goto x ::x::\")`, `0x10LL`, `\\x41`, `\\z`, `bit`, `ffi`, `jit`, `%d` of 2^31, `print(2^53)`."
+   ]
+  },
+  {
+   "id": "M6",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`string.format(\"%2$s %1$s\", ...)` and its error text are unmeasured.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `harness.lua:53`; contracts:242."
+   ]
+  },
+  {
+   "id": "M7",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "C-side helper behaviors on Forever are guessed: `Clamp`, `Round`, `Lerp`, `tDeleteItem` return, `wipe`, `strsplit`, `strtrim` error text, `securecall` of a non-function.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: contracts:161, 164, 165; `fake_blizzard.lua:75`; `harness.lua:191`."
+   ]
+  },
+  {
+   "id": "M8",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Number and name formatters are chosen: `AbbreviateNumbers` and `AbbreviateLargeNumbers` on Forever (it has no `NUMBER_ABBREVIATION_DATA`), `BreakUpLargeNumbers` trailing zeros, `GetMoneyString` separator, and `Ambiguate` \"other guild\".",
+   "source": "probe:idle",
+   "notes": [
+    "Where: contracts:325, 342; `fake_blizzard.lua:823-825, 885`; `fake_character.lua:1936`.",
+    "Privacy: use invented names such as \"Foo-Bar\" for `Ambiguate`."
+   ]
+  },
+  {
+   "id": "M9",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`debugstack` text is now measured: `[C]: in function 'pcall'`, then `[Interface/AddOns/CTProbe/CTProbe.lua]:705: in function <...:704>`, `in function 'a'`, `in main chunk`. A `(1,1,0)` read gives `...`.",
+   "source": "import",
+   "notes": [
+    "Where: contracts:79, 242.",
+    "Update the fake and docs."
+   ]
+  },
+  {
+   "id": "M10",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The script budget limit is between 14 and 28 seconds (contracts:110, #190).",
+   "source": "probe:command.budget",
+   "step": 13,
+   "optional": "It may freeze the game or disconnect.",
+   "notes": [
+    "How: `/ctp budget force` with stages between 14 and 28 seconds. It may freeze the game or disconnect.",
+    "Related: #423 is harness-only (X)."
+   ]
+  },
+  {
+   "id": "M11",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`C_EncodingUtil` (Gzip answers nil) is chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: contracts:224; `fake_encoding.lua`.",
+    "How: record supported methods, round trips, and `Enum.CompressionMethod`."
+   ]
+  },
+  {
+   "id": "M12",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`C_UIFileAsset.IsKnownFile` and `GetFileIDFromPath` for game paths are chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `fake_defaults.lua:233-250`.",
+    "How: record for a few known and unknown game paths and an addon path."
+   ]
+  },
+  {
+   "id": "P1",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The combat state driver releasing while a step has no commands (Forever; contracts:12). Needs one combat.",
+   "source": "plan:selftest",
+   "step": 8,
+   "notes": []
+  },
+  {
+   "id": "P2",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The error-handler path with BugGrabber disabled (`handler: current`), Era unmeasured (contracts:67, 486; test plan section 5, check 3).",
+   "source": "plan:selftest",
+   "step": 11,
+   "notes": []
+  },
+  {
+   "id": "P3",
+   "category": "X",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "How the Categories window, tracker, colours and rerun look on screen (contracts:67, 488). Visual judgement.",
+   "reason": "How the windows look on screen is a visual judgement, not a value.",
+   "notes": []
+  },
+  {
+   "id": "P4",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`SetPropagateKeyboardInput(false)` taking Esc (contracts:81). Needs a key press. Both menu APIs exist on both clients, so the code path is not reachable there.",
+   "source": "plan:selftest",
+   "step": 11,
+   "notes": []
+  },
+  {
+   "id": "P5",
+   "category": "D",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Forever has `MenuUtil` and `UIDropDownMenu_*` per the census (contracts:82 says \"not measured\").",
+   "source": "import",
+   "notes": []
+  },
+  {
+   "id": "P6",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Our own frames trimmed from `debugstack(4, 12, 0)` in our handler (test-plan.md:224).",
+   "source": "plan:selftest",
+   "step": 11,
+   "notes": []
+  },
+  {
+   "id": "P7",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "`PlaySoundFile` returns for CheckThat's `.ogg` (see C8). Audibility is X.",
+   "source": "probe:idle",
+   "notes": [
+    "Sound: the tick plays once (Master). The other channels are read with a path that does not exist, which makes no sound."
+   ]
+  },
+  {
+   "id": "P8",
+   "category": "B",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Slash ownership check 3.24, `/ctp` offered (contracts:481, #244, #269).",
+   "source": "plan:selftest",
+   "step": 11,
+   "notes": []
+  },
+  {
+   "id": "P9",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [
+    66
+   ],
+   "title": "The cost of registering busy events, and whether the event exists on Era.",
+   "source": "probe:idle",
+   "notes": []
+  },
+  {
+   "id": "V1",
+   "category": "A",
+   "clients": [
+    "forever"
+   ],
+   "issues": [],
+   "title": "Forever values cover 31 of 665 `VALUE_NAMES`. The list is cut to 38 names because a full run crashed stage 10.",
+   "source": "probe:values",
+   "notes": [
+    "Where: `CTProbe.lua:2511-2523` (`FOREVER_VALUE_NAMES`).",
+    "Seven names in the list have no row: `GetAchievementCriteriaInfo`, `C_Item.IsBoundToAccountUntilEquip`, `ConsoleGetAllCommands`, `GetMacroIcons`, `GetMacroItemIcons`, `C_Item.CanScrapItem`, `GetAchievementInfo`.",
+    "Era has 105 `VALUE_NAMES` with no row: names absent from Era, errors, or names the list added later. Check them against the census.",
+    "How: find the crash by running small parts and writing a progress line before each function."
+   ]
+  },
+  {
+   "id": "V2",
+   "category": "A",
+   "clients": [
+    "forever"
+   ],
+   "issues": [],
+   "title": "Forever shapes are skipped (`shapes skipped on this client`). Era has 143 shapes.",
+   "source": "probe:shapes",
+   "notes": []
+  },
+  {
+   "id": "W23",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Widget getters for methods no model covers answer typed defaults (0, false, empty string, nil) and what a setter stored; a frame never sized is 0 by 0. All chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `docs/contracts.md:205, 207, 287`; `tests/fake_widgetstate.lua`; `tests/harness.lua:897`.",
+    "How: Make one frame of each type with `CreateFrame` and call each getter with no setter first, then after the setter. `/ctp values` records the answers."
+   ]
+  },
+  {
+   "id": "M13",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The idle character place is chosen: `Player-0000-00000001`, Stormwind City (uiMapID 1453) and the world rectangle of each city map in yards.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `docs/contracts.md:215`; `tests/fake_defaults.lua:45`.",
+    "How: `C_Map.GetBestMapForUnit(\"player\")`, `C_Map.GetWorldPosFromMapPos`, `C_Map.GetMapWorldSize` and `UnitGUID(\"player\")` for the idle character."
+   ]
+  },
+  {
+   "id": "M14",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Documented game functions that nothing else models answer typed defaults (0, false, empty string, nil) and documented object defaults. All chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `docs/contracts.md:238, 241`; `tests/fake_defaults.lua:527, 546`; `tests/fake_typed.lua`.",
+    "How: Call each documented function with valid arguments in `/ctp values` and keep the returns. The list is `VALUE_NAMES` (see V1)."
+   ]
+  },
+  {
+   "id": "I19",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The ranged test of an item (`C_Item.ItemHasRange`) is chosen from the item class.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `docs/contracts.md:358, 374`.",
+    "How: `C_Item.ItemHasRange(itemID)` for a bow, a wand, a thrown weapon, a sword and a potion."
+   ]
+  },
+  {
+   "id": "I20",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "The item link built for an item ID (field count and quality colour) is chosen.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `docs/contracts.md:369`; `tests/fake_character.lua`.",
+    "How: `select(2, GetItemInfo(id))` for a sample of item IDs of each quality; keep the link text with the ID changed to a placeholder."
+   ]
+  },
+  {
+   "id": "S13",
+   "category": "A",
+   "clients": [
+    "forever"
+   ],
+   "issues": [],
+   "title": "The trait import string layout and tree hash (`C_Traits.GenerateImportString`) are checked against the format description only, not against a real string.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `docs/contracts.md:359, 432`; `tests/fake_final.lua:688`.",
+    "How: `C_Traits.GetConfigIDBySystemID`, then `C_Traits.GenerateImportString(configID)` on a fresh character. Keep the string with the character name removed.",
+    "The probe reads C_Traits.GetTreeHash for the trees of the class. It never calls GenerateImportString, so the string layout stays from the source."
+   ]
+  },
+  {
+   "id": "M15",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Idle flags, counts and statistics answered false or 0 are chosen: `IsWarModeDesired`, `IsInBattle`, `IsChallengeModeActive`, combat ratings, resistances, social counts and the first answers of small state calls.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `docs/contracts.md:382, 387, 394, 397, 416`.",
+    "How: Call each one on an idle character in `/ctp values`."
+   ]
+  },
+  {
+   "id": "M16",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Events queued by a `C_*` call (aura, spell, quest, map, CVar) arrive on the next frame. Only the item events were measured.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `docs/contracts.md:408`; `tests/fake_capi_state.lua`.",
+    "How: `C_Map.SetUserWaypoint`, `C_CVar.SetCVar` and similar calls that need no state: register the event, call, record the frame count at the event."
+   ]
+  },
+  {
+   "id": "M17",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Atlas lookup is chosen: every atlas is 16 by 16 and the name is not case sensitive.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `docs/contracts.md:454, 463`; `tests/fake_defaults.lua:418`.",
+    "How: `C_Texture.GetAtlasInfo` for a known atlas with its name in upper, lower and mixed case, and for a name that does not exist."
+   ]
+  },
+  {
+   "id": "H12",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Load-time answers are chosen: `CreateSecureDelegate`, `issecretvalue`, `Enum` meta values (`NumValues`, `MinValue`, `MaxValue`), `C_GamePad` and the secret-value system on the classic clients.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `docs/contracts.md:292, 322, 337, 341`; `tests/fake_uisource.lua:297`.",
+    "How: A file the TOC loads calls each one at load time (before `PLAYER_LOGIN`) and saves the answers."
+   ]
+  },
+  {
+   "id": "W24",
+   "category": "A",
+   "clients": [
+    "era",
+    "forever"
+   ],
+   "issues": [],
+   "title": "Panel openers and hook targets (`ShowUIPanel`, `HideUIPanel`, `SetItemRef`, settings objects, `PixelUtil.SetStatusBarValue`) only show, hide or answer nil: no panel layout or action is modeled.",
+   "source": "probe:idle",
+   "notes": [
+    "Where: `docs/contracts.md:333`; `tests/fake_blizzard.lua:817, 957`; `tests/fake_defaults.lua:428`.",
+    "How: Call `ShowUIPanel` on a Blizzard panel, read the points and strata, and compare. Call `SetItemRef` with an item link and read what opens."
+   ]
+  }
+ ]
+}

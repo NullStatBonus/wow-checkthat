@@ -358,10 +358,45 @@ def _uses_capture(plan):
     return any("capture" in a for _, a in _assertions(plan))
 
 
-PLAN_REV = 4
+def _uses_one_item_list(plan):
+    for sec in plan.get("sections") or []:
+        for st in sec.get("steps") or []:
+            act = st.get("action") or {}
+            if isinstance(act.get("text"), list) and len(act["text"]) == 1:
+                return True
+            if isinstance(st.get("expect"), list) and len(st["expect"]) == 1:
+                return True
+    return False
+
+
+def _uses_background(plan):
+    return any(st.get("background") for sec in plan.get("sections") or [] for st in sec.get("steps") or [])
+
+
+REV5_PROBES = {"frame-rect", "frame-overlap", "frame-alpha", "frame-strata", "frame-texture", "frame-enabled", "cvar-value", "tooltip-line", "is-secure"}
+
+
+def _uses_rev5_probes(plan):
+    return any(a.get("kind") == "state" and a.get("probe") in REV5_PROBES for _, a in _assertions(plan))
+
+
+def _uses_suite(plan):
+    return any("suite" in st for sec in plan.get("sections") or [] for st in sec.get("steps") or [])
+
+
+def _uses_snapshot(plan):
+    return any(a.get("kind") == "snapshot" for _, a in _assertions(plan))
+
+
+PLAN_REV = 5
 PLAN_NEEDS = [(2, "commands", lambda p: "commands" in p), (3, "within", _uses_within), (3, "the money, bag-free-slots, item-count or frame-text probe", _uses_new_probes),
               (4, "the bind-location or in-combat probe", _uses_rev4_probes), (4, "a call on a step that is not auto", _uses_player_call),
-              (4, "capture", _uses_capture)]
+              (4, "capture", _uses_capture),
+              (5, "a one-item action or expect list", _uses_one_item_list),
+              (5, "background steps", _uses_background),
+              (5, "a Plan.REV 5 read-only probe", _uses_rev5_probes),
+              (5, "step.suite", _uses_suite),
+              (5, "snapshot assertions", _uses_snapshot)]
 
 # Values carried from one step to a later one (#225): the same rules as checkCaptures in CheckThat/Model/Plan.lua.
 CAPTURE_NAME, CAPTURE_MAX, CAPTURE_LEN = re.compile(r"[A-Za-z][A-Za-z0-9_]*"), 32, 80   # CAPTURE_LEN: Plan.CAPTURE_LEN, the longest kept value
@@ -527,12 +562,28 @@ def validate(plan, requirements=None):
                     if not a.get("diagnostic") and (a.get("absent") or (a["kind"] == "fact" and a.get("op") == "missing") or "exactly" in c or "max" in c):
                         errs.append("%s: async cannot check that something did not happen (absence, missing, exactly or max): that needs a time window" % sid)
                         break
+            if st.get("background"):
+                if not st.get("auto"):
+                    errs.append("%s: background needs auto" % sid)
+                if st.get("async"):
+                    errs.append("%s: background cannot be combined with async" % sid)
+                if "setup" in st or "setup" in sec or "call" in st or st.get("reload") == "after_action":
+                    errs.append("%s: background cannot have setup, a call or a reload" % sid)
+                for a in st.get("assertions", []):
+                    c = a.get("count") or {}
+                    if not a.get("diagnostic") and (a.get("absent") or (a["kind"] == "fact" and a.get("op") == "missing") or "exactly" in c or "max" in c):
+                        if a.get("scope") != "run":
+                            errs.append("%s: background absence check needs scope: run" % sid)
+                            break
+            exp = st.get("expect")
+            if plan.get("purpose") and isinstance(exp, list) and exp and all(isinstance(x, dict) and x.get("proof") == "check" for x in exp) and not st.get("auto"):
+                errs.append("%s: every expect item is proved by a check (proof: check), so the step must set auto: true" % sid)
             if act["kind"] == "copy-slash" and not macro_allowed(act.get("text"), addon, plan_cmds):
                 errs.append("%s: slash text not allowed%s" % (sid, "" if addon in SLASH else ": list its prefix in commands"))
             for c in act.get("commands", []):
                 if not macro_allowed(c, addon, plan_cmds):
                     errs.append("%s: command not allowed: %s%s" % (sid, c, "" if addon in SLASH else " (list its prefix in commands)"))
-            if st.get("auto") and "timeout" not in st:
+            if st.get("auto") and "timeout" not in st and not st.get("background"):
                 for a in st.get("assertions", []):
                     c = a.get("count") or {}
                     if not a.get("diagnostic") and (a.get("absent") or (a["kind"] == "fact" and a.get("op") == "missing")
@@ -694,6 +745,92 @@ def size_warnings(plan):
 
 FOUNDATION_STEPS_MAX = 12  # about one step per pillar (#219)
 LOG_WORDS = re.compile(r"\blog(?:s|ged|ging)?\b(?!\s+(?:in|out|on)\b)", re.I)
+PRESS_PROMPT = re.compile(r"\b(?:press|click)\s+(?:pass|fail|skip|partial)\b", re.I)
+TRAILING_BOILERPLATE = re.compile(
+    r"(?:\s+(?:The card (?:records the result|moves on) by itself\.|(?:Press|Click)\s+(?:Pass|Fail|Skip|Partial)[^.!?]*[.!?]))+$",
+    re.I,
+)
+SENTENCE_SPLIT = re.compile(r"[.!?]+\s+(?=[A-Z0-9\"'(])")
+SENTENCE_WORDS_MAX = 25
+ABSENCE_TIMEOUT_MAX = 60
+
+def _strip_color(text):
+    return re.sub(r"\|c[0-9a-fA-F]{8}|\|r", "", text or "").strip()
+
+def _sentences(text, strip_boilerplate=False):
+    s = _strip_color(text)
+    if strip_boilerplate:
+        s = TRAILING_BOILERPLATE.sub("", s).strip()
+    if not s:
+        return []
+    return [p.strip() for p in SENTENCE_SPLIT.split(s) if p.strip()]
+
+def quality_warnings(plan):
+    """Opt-in plan quality warnings when a plan declares purpose: multi-instruction Do/Expect strings,
+    overly long player sentences, manual steps with required assertions that could be auto, manual steps
+    missing a button-press prompt, and absence auto steps with timeout > 60s without notes."""
+    if not plan.get("purpose"):
+        return []
+    out = []
+    for sec in expand_cases(plan)["sections"]:
+        for st in sec["steps"]:
+            sid = st["id"]
+            act = st.get("action") or {}
+            notes = (st.get("notes") or "").strip()
+            on_purpose = "on purpose" in notes.lower()
+            is_copy_slash = act.get("kind") == "copy-slash"
+            act_text = act.get("text")
+            if not is_copy_slash and act_text is not None:
+                if isinstance(act_text, str):
+                    sents = _sentences(act_text)
+                    if len(sents) > 1 and not on_purpose:
+                        out.append("%s: action.text has %d sentences in one string: split into separate steps or a 2-6 item list" % (sid, len(sents)))
+                    for s in sents:
+                        wc = len(re.findall(r"\S+", s))
+                        if wc > SENTENCE_WORDS_MAX:
+                            out.append("%s: action.text sentence has %d words (more than %d): use short active sentences" % (sid, wc, SENTENCE_WORDS_MAX))
+                elif isinstance(act_text, list):
+                    for item in act_text:
+                        sents = _sentences(item)
+                        if len(sents) > 1 and not on_purpose:
+                            out.append("%s: action.text item has %d sentences: put one instruction per item" % (sid, len(sents)))
+                        for s in sents:
+                            wc = len(re.findall(r"\S+", s))
+                            if wc > SENTENCE_WORDS_MAX:
+                                out.append("%s: action.text item has %d words (more than %d): use short active sentences" % (sid, wc, SENTENCE_WORDS_MAX))
+            exp = st.get("expect")
+            if exp is not None:
+                if isinstance(exp, str):
+                    sents = _sentences(exp, strip_boilerplate=True)
+                    if len(sents) > 1 and not on_purpose:
+                        out.append("%s: expect has %d sentences in one string: split into separate steps or a 2-6 item list" % (sid, len(sents)))
+                    for s in sents:
+                        wc = len(re.findall(r"\S+", s))
+                        if wc > SENTENCE_WORDS_MAX:
+                            out.append("%s: expect sentence has %d words (more than %d): use short active sentences" % (sid, wc, SENTENCE_WORDS_MAX))
+                elif isinstance(exp, list):
+                    for item in exp:
+                        sents = _sentences(_item_text(item), strip_boilerplate=True)
+                        if len(sents) > 1 and not on_purpose:
+                            out.append("%s: expect item has %d sentences: put one result per item" % (sid, len(sents)))
+                        for s in sents:
+                            wc = len(re.findall(r"\S+", s))
+                            if wc > SENTENCE_WORDS_MAX:
+                                out.append("%s: expect item has %d words (more than %d): use short active sentences" % (sid, wc, SENTENCE_WORDS_MAX))
+            assertions = st.get("assertions") or []
+            if not st.get("auto"):
+                req = [a for a in assertions if not a.get("diagnostic")]
+                if req and not notes:
+                    out.append("%s: manual step has required assertions and no notes: make it auto: true, or note why player judgment is needed" % sid)
+                last_exp = _strip_color(_item_text(exp[-1])) if isinstance(exp, list) and exp else (_strip_color(exp) if isinstance(exp, str) else "")
+                if last_exp and not PRESS_PROMPT.search(last_exp):
+                    out.append("%s: manual step expect does not end with a button press (for example \"Press Pass.\")" % sid)
+            else:
+                has_absence = any(a.get("absent") or a.get("missing") for a in assertions)
+                timeout = st.get("timeout")
+                if has_absence and isinstance(timeout, (int, float)) and timeout > ABSENCE_TIMEOUT_MAX and not notes:
+                    out.append("%s: absence step has timeout %ds (more than %ds): shorten timeout or explain the wait in notes" % (sid, int(timeout), ABSENCE_TIMEOUT_MAX))
+    return out
 
 def wording_warnings(plan):
     """Messages for technical wording, only in a plan that declares a purpose (opt-in, #219): a slash command in action text
@@ -751,18 +888,20 @@ def cleanup_warnings(plan):
             if isinstance(st.get("cleanup"), str) and MARKDOWN.search(st["cleanup"])]
 
 def print_warnings(plan, toc=None):
+    n = 0
     w = version_lag_warning(plan, toc)
     if w:
-        print("warning: " + w)
+        print("warning: " + w); n += 1
     for sid, cmd in card_move_warnings(plan):
-        print("warning: %s: the Run button sends %s, which moves the card or records a result. Say so in notes (on purpose) or take it out of commands" % (sid, cmd))
+        print("warning: %s: the Run button sends %s, which moves the card or records a result. Say so in notes (on purpose) or take it out of commands" % (sid, cmd)); n += 1
     for sid, cmd in warnings(plan):
-        print("warning: %s: command named in text but not in commands: %s" % (sid, cmd))
+        print("warning: %s: command named in text but not in commands: %s" % (sid, cmd)); n += 1
     w = version_warning(plan)
     if w:
-        print("warning: " + w)
-    for w in size_warnings(plan) + wording_warnings(plan) + reference_warnings(plan) + cleanup_warnings(plan):
-        print("warning: " + w)
+        print("warning: " + w); n += 1
+    for w in size_warnings(plan) + wording_warnings(plan) + quality_warnings(plan) + reference_warnings(plan) + cleanup_warnings(plan):
+        print("warning: " + w); n += 1
+    return n
 
 def merge_sections(plan):
     """Compile section requirements, setup and clients into each step."""
@@ -774,6 +913,8 @@ def merge_sections(plan):
         sec.pop("covers", None)  # tools only, like offline
         for st in sec["steps"]:
             st.pop("covers", None)
+            if isinstance(st.get("expect"), list):
+                st["expect"] = [x["text"] if isinstance(x, dict) else x for x in st["expect"]]
         sreq, ssetup, scl = sec.pop("requires", []), sec.pop("setup", None), sec.get("clients")
         scat = sec.pop("category", None)
         sshare = sec.pop("share", None)
@@ -915,13 +1056,17 @@ def plain(s):
     return re.sub(r"\*\*|`", "", s)
 
 
+def _item_text(x):
+    return x["text"] if isinstance(x, dict) else x
+
+
 def lines_of(v):
     """Action text and expect are one sentence or a list of them: the list, with a sentence as a list of one."""
-    return v if isinstance(v, list) else [] if v is None else [v]
+    return [_item_text(x) for x in v] if isinstance(v, list) else [] if v is None else [v]
 
 def joined(v):
     """One string for action text or expect, a list joined with spaces."""
-    return " ".join(v) if isinstance(v, list) else (v or "")
+    return " ".join(_item_text(x) for x in v) if isinstance(v, list) else (v or "")
 
 def native(s):
     s = s.replace("|", "||")
@@ -1268,7 +1413,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 7, "api": 4, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 3}
+CONTRACT = {"doc": 8, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 5}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -1433,6 +1578,13 @@ def replay_flow(plan, hooks=None, requirements=None):
             text.append("== %s\n%s" % (name, out))
             code = code or r.returncode
             ran.update(m.group(1) for m in re.finditer(r"^(\S+)\s+(?:pass|partial|fail|skip|unverified|pending)\b", out, re.M))
+            if plan.get("purpose"):
+                step_notes = {st["id"]: (st.get("notes") or "").strip() for sec in merged["sections"] for st in sec["steps"]}
+                for m in re.finditer(r"^warning:\s+(\S+):\s+waited for a press while all required checks were already met", out, re.M):
+                    sid = m.group(1)
+                    if not step_notes.get(sid):
+                        code = 1
+                        text.append("PROBLEM: %s: manual step waited for a press while all required checks were met (make it auto: true or note the visual check in notes)" % sid)
     missing = [i for i in ids if i not in ran]
     if missing:
         code = 1
@@ -1980,13 +2132,14 @@ def as_list(v):
 
 
 def merge_empty_calls(old, new):
-    """Adds the counts of new to old ({name, count, args?} lists, #372); the first call's arguments stay."""
+    """Adds the counts of new to old ({name, count, args?} lists, #372); the first call's arguments stay.
+    defaulted stays True only when every merged call was defaulted (an unmodeled stub call is never masked)."""
     by = {e["name"]: dict(e) for e in old}
     for e in new:
         if e["name"] in by:
             by[e["name"]]["count"] += e.get("count", 0)
-            if e.get("defaulted"):
-                by[e["name"]]["defaulted"] = True
+            if not e.get("defaulted"):
+                by[e["name"]].pop("defaulted", None)
         else:
             by[e["name"]] = dict(e)
     return [by[n] for n in sorted(by)]
@@ -2049,13 +2202,15 @@ def probe_lines(calls):
     return lines, left
 
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None):
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
-    "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files]}. Raises ValueError for a folder that
-    cannot be tested."""
+    "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
+    "handledErrors": {client: [{message, stack}]}}. Raises ValueError for a folder that cannot be tested."""
     if not os.path.exists(os.path.join(ROOT, "tools", "addon_test.lua")):
         raise ValueError("test needs tools/addon_test.lua (missing): reinstall the tools")
+    if jobs is not None and (not isinstance(jobs, int) or jobs < 1):
+        raise ValueError("--jobs must be a whole number from 1")
     folder = os.path.realpath(folder)
     if not os.path.isdir(folder):
         raise ValueError("%s is not a folder" % folder)
@@ -2094,48 +2249,196 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None):
             return os.path.relpath(p, folder if p.startswith(folder + os.sep) else os.getcwd())
         except ValueError:
             return p
-    results, outputs, nil_reads, left, empty, warned = [], {}, {}, 0, {}, {}
+    tasks = [(cl, path) for cl in ("era", "forever") if cl in tocs for path in files]
+    if jobs is not None:
+        workers = jobs
+    else:
+        try:
+            avail = len(os.sched_getaffinity(0))
+        except (AttributeError, OSError):
+            avail = os.cpu_count() or 1
+        workers = min(avail, 8)
+    workers = max(1, min(workers, len(tasks)))
+    results, outputs, nil_reads, left, empty, warned, builds, handled = [], {}, {}, 0, {}, {}, {}, {}
     with tempfile.TemporaryDirectory() as d:
-        job, out = os.path.join(d, "job.json"), os.path.join(d, "result.json")
+        def run_one(idx, cl, path):
+            job = os.path.join(d, "job_%d.json" % idx)
+            out = os.path.join(d, "result_%d.json" % idx)
+            t = tocs[cl]
+            payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
+                                         "testDir": tests_dir, "name": name, "recordings": recordings, "failOnError": fail_on_error}.items() if v}
+            with open(job, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+            try:
+                r = run_luajit([os.path.join(ROOT, "tools", "addon_test.lua"), job], folder, TEST_TIMEOUT)
+                printed = (r.stdout or "") + (r.stderr or "")
+            except subprocess.TimeoutExpired as e:
+                r, printed = None, e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+            try:
+                with open(out, encoding="utf-8") as f:
+                    res = json.load(f)
+            except (OSError, ValueError):
+                why = "ran longer than %d seconds, so it was stopped" % TEST_TIMEOUT if r is None else "the runner wrote no result"
+                res = {"error": why, "tests": []}
+            return cl, path, res, printed
+
+        completed = []
+        if workers > 1 and not fail_fast:
+            from concurrent.futures import ThreadPoolExecutor
+            ex = ThreadPoolExecutor(max_workers=workers)
+            cancelled = False
+            try:
+                futs = [ex.submit(run_one, idx, cl, path) for idx, (cl, path) in enumerate(tasks)]
+                for fut in futs:
+                    completed.append(fut.result())
+            except KeyboardInterrupt:
+                cancelled = True
+                ex.shutdown(wait=False, cancel_futures=True)
+                raise
+            finally:
+                if not cancelled:
+                    ex.shutdown(wait=True, cancel_futures=True)
+        else:
+            for idx, (cl, path) in enumerate(tasks):
+                item = run_one(idx, cl, path)
+                completed.append(item)
+                res = item[2]
+                if fail_fast and (res.get("error") or any(not t.get("ok") for t in res.get("tests") or [])):
+                    break
+
+        names_by_client, iface_by_client, seen_handled = {}, {}, {}
+        for cl, path, res, printed in completed:
+            rel = shown(path)
+            if printed.strip():
+                outputs[(cl, rel)] = printed
+            if res.get("error"):
+                results.append({"client": cl, "file": rel, "name": None, "ok": False, "detail": res["error"]})
+            for t in res.get("tests") or []:
+                row = {"client": cl, "file": rel, "name": t["name"], "ok": bool(t.get("ok")), "detail": t.get("detail") or ""}
+                if t.get("predicts"):
+                    row["predicts"] = list(t["predicts"])
+                results.append(row)
+            left += res.get("leftOut") or 0
+            names_by_client.setdefault(cl, set()).update(res.get("nilReads") or [])
+            empty[cl] = merge_empty_calls(empty.get(cl, []), as_list(res.get("emptyCalls")))
+            warned.setdefault(cl, [])
+            warned[cl] += [w for w in as_list(res.get("warnings")) if w not in warned[cl]]
+            handled.setdefault(cl, [])
+            seen_handled.setdefault(cl, {})
+            for e in as_list(res.get("handledErrors")):
+                hk = (e.get("message", ""), e.get("stack", ""))
+                if hk not in seen_handled[cl]:
+                    entry = dict(e)
+                    seen_handled[cl][hk] = entry
+                    handled[cl].append(entry)
+                elif e.get("failedTest"):
+                    seen_handled[cl][hk]["failedTest"] = True
+            if res.get("interface") and cl not in iface_by_client:
+                iface_by_client[cl] = res["interface"]
+            if res.get("build") and cl not in builds:
+                builds[cl] = res["build"]
         for cl in ("era", "forever"):
-            if cl not in tocs:
-                continue
-            names, interface = set(), None
-            for path in files:
-                t = tocs[cl]
-                with open(job, "w", encoding="utf-8") as f:
-                    json.dump({k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
-                                                 "testDir": tests_dir, "name": name, "recordings": recordings}.items() if v}, f)
-                if os.path.exists(out):
-                    os.remove(out)
-                rel = shown(path)
-                try:
-                    r = run_luajit([os.path.join(ROOT, "tools", "addon_test.lua"), job], folder, TEST_TIMEOUT)
-                    printed = (r.stdout or "") + (r.stderr or "")
-                except subprocess.TimeoutExpired as e:
-                    r, printed = None, e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
-                try:
-                    with open(out, encoding="utf-8") as f:
-                        res = json.load(f)
-                except (OSError, ValueError):
-                    why = "ran longer than %d seconds, so it was stopped" % TEST_TIMEOUT if r is None else "the runner wrote no result"
-                    res, printed = {"error": why, "tests": []}, printed
-                if printed.strip():
-                    outputs[(cl, rel)] = printed
-                if res.get("error"):
-                    results.append({"client": cl, "file": rel, "name": None, "ok": False, "detail": res["error"]})
-                for t in res.get("tests") or []:
-                    results.append({"client": cl, "file": rel, "name": t["name"], "ok": bool(t.get("ok")), "detail": t.get("detail") or ""})
-                left += res.get("leftOut") or 0
-                names.update(res.get("nilReads") or [])
-                empty[cl] = merge_empty_calls(empty.get(cl, []), as_list(res.get("emptyCalls")))
-                warned.setdefault(cl, [])
-                warned[cl] += [w for w in as_list(res.get("warnings")) if w not in warned[cl]]
-                interface = interface or res.get("interface")
-            if interface:   # no test reached a load: no report to give
-                nil_reads[cl] = (interface, names)
+            if cl in iface_by_client:
+                nil_reads[cl] = (iface_by_client[cl], names_by_client.get(cl, set()))
     return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "clients": [c for c in ("era", "forever") if c in tocs],
-            "emptyCalls": empty, "warnings": warned}
+            "emptyCalls": empty, "warnings": warned, "builds": builds, "handledErrors": handled}
+
+
+def strict_test_failures(got, manifests):
+    """Proof-gate failures for ct test --strict (#474, #411): error-handler errors (not already failing a test),
+    unmodeled stub calls (not typed defaults), and nil reads that are present in a uniquely matched local census manifest.
+    Appends a warning to got['warnings'] when nil reads exist but no single manifest matches."""
+    failures = []
+    for cl in ("era", "forever"):
+        for e in got.get("handledErrors", {}).get(cl, []):
+            if e.get("failedTest"):
+                continue
+            stack = (" (%s)" % e["stack"]) if e.get("stack") else ""
+            failures.append("%s: error reached the error handler: %s%s" % (cl, e.get("message", ""), stack))
+        for e in got.get("emptyCalls", {}).get(cl, []):
+            if not e.get("defaulted"):
+                failures.append("%s: unmodeled stub called: %s (%dx)" % (cl, e["name"], e.get("count", 1)))
+        if cl in got.get("nilReads", {}):
+            interface, names = got["nilReads"][cl]
+            pool = [m for m in manifests if m.get("interface") == interface]
+            build = got.get("builds", {}).get(cl)
+            if len(pool) > 1 and build:
+                matched = [m for m in pool if str(m.get("build")) == str(build)]
+                if matched:
+                    pool = matched
+            if len(pool) == 1:
+                m = pool[0]
+                for n in sorted(set(names)):
+                    if n in m["globals"]:
+                        failures.append("%s: census global read as nil (build %s): %s" % (cl, m["build"], n))
+            elif names:
+                reason = "no census manifest for interface %s" % interface if not pool else "multiple census manifests match interface %s" % interface
+                warn_msg = "strict: skipped nil-read check (%s)" % reason
+                wlist = got.setdefault("warnings", {}).setdefault(cl, [])
+                if warn_msg not in wlist:
+                    wlist.append(warn_msg)
+    return failures
+
+
+XML_ILLEGAL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f]")
+
+
+def _xml_safe(text):
+    return XML_ILLEGAL_RE.sub("", str(text))
+
+
+def test_json(got, strict=False, strict_failures=None):
+    """Structured JSON proof manifest for ct test --format json (#474)."""
+    res = got["results"]
+    bad = sum(not r["ok"] for r in res)
+    sf = list(strict_failures or [])
+    outputs = {"%s:%s" % (cl, rel): text for (cl, rel), text in sorted((got.get("outputs") or {}).items())}
+    return {
+        "format": 1,
+        "ok": bad == 0 and len(sf) == 0,
+        "strict": bool(strict),
+        "passed": len(res) - bad,
+        "failed": bad,
+        "clients": list(got.get("clients") or []),
+        "builds": dict(got.get("builds") or {}),
+        "tests": [dict(r) for r in res],
+        "outputs": outputs,
+        "nilReads": {cl: {"interface": iface, "names": sorted(set(names))} for cl, (iface, names) in got.get("nilReads", {}).items()},
+        "emptyCalls": dict(got.get("emptyCalls") or {}),
+        "handledErrors": dict(got.get("handledErrors") or {}),
+        "warnings": dict(got.get("warnings") or {}),
+        "skipped": list(got.get("skipped") or []),
+        "strictFailures": sf,
+    }
+
+
+def test_junit(got, strict_failures=None):
+    """JUnit XML report for ct test --format junit (#474)."""
+    from xml.etree import ElementTree as ET
+    res = got["results"]
+    sf = list(strict_failures or [])
+    total = len(res) + len(sf)
+    failed = sum(not r["ok"] for r in res) + len(sf)
+    suite = ET.Element("testsuite", name="ct test", tests=str(total), failures=str(failed), skipped="0")
+    builds = got.get("builds") or {}
+    if builds:
+        props = ET.SubElement(suite, "properties")
+        for cl, b in sorted(builds.items()):
+            ET.SubElement(props, "property", name=_xml_safe("build." + cl), value=_xml_safe(b))
+    for r in res:
+        cls = _xml_safe("%s.%s" % (r["client"], r["file"]))
+        case = ET.SubElement(suite, "testcase", classname=cls, name=_xml_safe(r["name"] or r["file"]))
+        if not r["ok"]:
+            ET.SubElement(case, "failure", message=_xml_safe(r.get("detail") or "failed"))
+    for msg in sf:
+        smsg = _xml_safe(msg)
+        case = ET.SubElement(suite, "testcase", classname="strict", name=smsg)
+        ET.SubElement(case, "failure", message=smsg)
+    outputs = got.get("outputs") or {}
+    if outputs:
+        chunks = ["%s %s:\n%s" % (cl, rel, text.rstrip("\n")) for (cl, rel), text in sorted(outputs.items())]
+        ET.SubElement(suite, "system-out").text = _xml_safe("\n".join(chunks) + "\n")
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(suite, encoding="unicode") + "\n"
 
 
 FLAVOR = {"classic-era": "era", "forever-camelot": "forever"}
@@ -2158,6 +2461,146 @@ def predictions(plan, addons, requirements=None):
             bad = [got.get(o) for o in offs if not got.get(o) or got[o]["result"] != "pass"]
             out[fl][sid] = {"predicted": "fail" if bad else "pass", "offline": list(offs), "why": (bad[0] or {}).get("why", "the offline step did not run") if bad else ""}
     return out
+
+def test_predictions(got):
+    """Build {flavor: {step_id: {predicted, offline, why}}} from addon_tests() results that declare predicts."""
+    client_to_flavor = {"era": "classic-era", "forever": "forever-camelot"}
+    by_fl = {}
+    for r in got.get("results") or []:
+        preds = r.get("predicts")
+        if not preds:
+            continue
+        fl = client_to_flavor.get(r.get("client"), r.get("client"))
+        slot = by_fl.setdefault(fl, {})
+        label = "test:%s" % r.get("name")
+        for sid in preds:
+            cur = slot.setdefault(sid, {"predicted": "pass", "offline": [], "why": ""})
+            cur["offline"].append(label)
+            if not r.get("ok"):
+                cur["predicted"] = "fail"
+                if not cur["why"]:
+                    cur["why"] = r.get("detail") or ("ct test failed: %s" % r.get("name"))
+    return by_fl
+
+def merge_predictions(plan_preds, test_preds):
+    """Combine offline-block predictions and ct test predictions per flavor and step."""
+    out = {fl: {sid: dict(v, offline=list(v["offline"])) for sid, v in steps.items()} for fl, steps in (plan_preds or {}).items()}
+    for fl, steps in (test_preds or {}).items():
+        slot = out.setdefault(fl, {})
+        for sid, v in steps.items():
+            if sid not in slot:
+                slot[sid] = dict(v, offline=list(v["offline"]))
+            else:
+                slot[sid]["offline"] = slot[sid]["offline"] + list(v["offline"])
+                if v["predicted"] == "fail":
+                    slot[sid]["predicted"] = "fail"
+                    if not slot[sid]["why"]:
+                        slot[sid]["why"] = v["why"]
+    return out
+
+def capture_drift_commands(rep, empty_calls=None, nil_reads=None):
+    """Build ready-to-run /ctp record commands for drifting steps and observed empty/nil API calls."""
+    by_flavor = {}
+    flavor_to_client = {"classic-era": "era", "forever-camelot": "forever"}
+    for d in rep.get("drift") or []:
+        fl = d["flavor"]
+        entry = by_flavor.setdefault(fl, {"steps": [], "commands": []})
+        entry["steps"].append({"step": d["step"], "run": d["run"], "predicted": d["predicted"], "actual": d["actual"], "why": d.get("why", "")})
+    for fl, entry in by_flavor.items():
+        cl = flavor_to_client.get(fl, fl)
+        apis = []
+        seen = set()
+        for e in (empty_calls or {}).get(cl, []) or (empty_calls or {}).get(fl, []):
+            name = e.get("name") if isinstance(e, dict) else str(e)
+            if name and name not in seen:
+                seen.add(name); apis.append(name)
+        for n in (nil_reads or {}).get(cl, []) or (nil_reads or {}).get(fl, []):
+            if n and n not in seen:
+                seen.add(n); apis.append(n)
+        for api in apis:
+            entry["commands"].append("/ctp record %s" % api)
+    return by_flavor
+
+def capture_drift_text(captured):
+    if not captured:
+        return "No drift detected; no /ctp record commands needed."
+    lines = []
+    for fl, info in sorted(captured.items()):
+        lines.append("[%s] %d drifting step(s):" % (fl, len(info["steps"])))
+        for s in info["steps"]:
+            lines.append("  - %s (run %s: predicted %s, actual %s)%s" % (s["step"], s["run"], s["predicted"], s["actual"], ": " + s["why"] if s["why"] else ""))
+        if info["commands"]:
+            lines.append("  Run in-game to capture live API answers:")
+            for cmd in info["commands"]:
+                lines.append("    %s" % cmd)
+        else:
+            lines.append("  No empty calls or nil reads were recorded; inspect the step log and run /ctp record <api> for the API it depends on.")
+    return "\n".join(lines)
+
+def client_census_diff(old_data, new_data):
+    """Compare two client census snapshots and summarize added/removed APIs, widgets, enums, cvars, frames, and templates."""
+    def _set_diff(a, b):
+        sa, sb = set(a), set(b)
+        return {"added": sorted(sb - sa), "removed": sorted(sa - sb)}
+    old_fn, new_fn = old_data.get("functions") or [], new_data.get("functions") or []
+    old_ns, new_ns = old_data.get("namespaces") or {}, new_data.get("namespaces") or {}
+    ns_changed = {}
+    for ns in sorted(set(old_ns) & set(new_ns)):
+        d = _set_diff(old_ns[ns], new_ns[ns])
+        if d["added"] or d["removed"]:
+            ns_changed[ns] = d
+    old_w, new_w = old_data.get("widgets") or {}, new_data.get("widgets") or {}
+    w_changed = {}
+    for w in sorted(set(old_w) & set(new_w)):
+        d = _set_diff(old_w[w], new_w[w])
+        if d["added"] or d["removed"]:
+            w_changed[w] = d
+    old_cv, new_cv = old_data.get("cvars") or {}, new_data.get("cvars") or {}
+    cv_changed = {k: {"old": old_cv[k], "new": new_cv[k]} for k in sorted(set(old_cv) & set(new_cv)) if old_cv[k] != new_cv[k]}
+    return {
+        "meta": {
+            "client": new_data.get("client") or old_data.get("client"),
+            "oldBuild": old_data.get("build"), "newBuild": new_data.get("build"),
+            "oldInterface": old_data.get("interface"), "newInterface": new_data.get("interface"),
+        },
+        "functions": _set_diff(old_fn, new_fn),
+        "namespaces": {"added": sorted(set(new_ns) - set(old_ns)), "removed": sorted(set(old_ns) - set(new_ns)), "changed": ns_changed},
+        "widgets": {"added": sorted(set(new_w) - set(old_w)), "removed": sorted(set(old_w) - set(new_w)), "changed": w_changed},
+        "enums": _set_diff((old_data.get("enums") or {}).keys(), (new_data.get("enums") or {}).keys()),
+        "cvars": {"added": sorted(set(new_cv) - set(old_cv)), "removed": sorted(set(old_cv) - set(new_cv)), "changed": cv_changed},
+        "frames": _set_diff((old_data.get("frames") or {}).keys(), (new_data.get("frames") or {}).keys()),
+        "templateNames": _set_diff((old_data.get("templateNames") or {}).keys(), (new_data.get("templateNames") or {}).keys()),
+    }
+
+def client_census_diff_text(rep, cap=20):
+    m = rep["meta"]
+    lines = ["Census diff (%s): %s (%s) -> %s (%s)" % (m.get("client") or "?", m.get("oldBuild"), m.get("oldInterface"), m.get("newBuild"), m.get("newInterface"))]
+    def _fmt(label, added, removed):
+        if not added and not removed:
+            return
+        lines.append("  %s: +%d / -%d" % (label, len(added), len(removed)))
+        if added:
+            tail = " (+%d more)" % (len(added) - cap) if len(added) > cap else ""
+            lines.append("    added: " + ", ".join(added[:cap]) + tail)
+        if removed:
+            tail = " (+%d more)" % (len(removed) - cap) if len(removed) > cap else ""
+            lines.append("    removed: " + ", ".join(removed[:cap]) + tail)
+    _fmt("functions", rep["functions"]["added"], rep["functions"]["removed"])
+    _fmt("namespaces", rep["namespaces"]["added"], rep["namespaces"]["removed"])
+    for ns, d in sorted(rep["namespaces"]["changed"].items()):
+        _fmt("namespace " + ns, d["added"], d["removed"])
+    _fmt("widgets", rep["widgets"]["added"], rep["widgets"]["removed"])
+    for w, d in sorted(rep["widgets"]["changed"].items()):
+        _fmt("widget " + w, d["added"], d["removed"])
+    _fmt("enums", rep["enums"]["added"], rep["enums"]["removed"])
+    _fmt("cvars", rep["cvars"]["added"], rep["cvars"]["removed"])
+    if rep["cvars"]["changed"]:
+        lines.append("  cvars changed: %d" % len(rep["cvars"]["changed"]))
+    _fmt("frames", rep["frames"]["added"], rep["frames"]["removed"])
+    _fmt("templateNames", rep["templateNames"]["added"], rep["templateNames"]["removed"])
+    if len(lines) == 1:
+        lines.append("  No differences.")
+    return "\n".join(lines)
 
 def drift_report(preds, runs, addon=None, title=None, version=None):
     """Compare predictions with real runs. A run counts for a flavor by its client. Only a step the run judged (pass, partial, fail)
@@ -3338,6 +3781,182 @@ def cmd_values(a):
     return 0
 
 
+# ---- #424: the gap readings CTProbe v19 saves in CTProbeDB.gaps[build][character][id] ------------------------------------------------
+GAPS_MANIFEST = os.path.join(ROOT, "tools", "ctprobe", "gaps.json")
+GAPS_FORMAT = 1
+GAP_PRIVATE_KEYS = {"name", "realm", "guild", "guid", "fullName", "playerName", "ownerName", "sourceUnit", "battleTag", "money", "loadout", "configName"}
+# CTProbe v20: gaps whose "name" fields are game text the probe already passed through G.text (spec, talent tab and talent names; skill line
+# names), so the importer keeps them. Every other "name" is dropped as before (a bank tab name is typed by the player).
+GAP_GAME_TEXT_NAMES = {"S3", "U12"}
+# A gap whose reading counts as collected only when it holds a case, as G.DONE in CTProbe's Gaps.lua (v20: I17 needs the Edit Mode reading;
+# v21: W13 needs complete = true after all named frames are read).
+GAP_DONE = {
+    "I17": lambda r: isinstance(r, dict) and isinstance(r.get("v"), dict) and "open" in r["v"],
+    "W13": lambda r: isinstance(r, dict) and isinstance(r.get("v"), dict) and r["v"].get("complete") is True,
+}
+GAP_TEXT_MAX = 400
+GAP_GUID = re.compile(r"^([A-Za-z]+-)(.*)$")
+
+def gap_manifest():
+    with open(GAPS_MANIFEST, encoding="utf-8") as f:
+        return json.load(f)
+
+def _unpack_gap_row(s, keep):
+    """Unpack one ns.packRow JSON string and pass its decoded value through _gap_value."""
+    if not isinstance(s, str):
+        return _gap_value(s, 0, keep)
+    try:
+        obj = json.loads(s)
+    except ValueError:
+        return _gap_value(s, 0, keep)
+    return _gap_value(obj, 0, keep)
+
+def _unpack_gap_reading(gid, rec, keep):
+    """Sanitize one gap record, unpacking v21 ns.packRow strings in C1 (rows), C2 (chunks) and W13 (frames) before validation."""
+    if not isinstance(rec, dict) or not isinstance(rec.get("v"), dict):
+        return _gap_value(rec, 0, keep)
+    v = rec["v"]
+    if gid == "C1" and isinstance(v.get("rows"), list):
+        out = {k: _gap_value(x, 1, keep) for k, x in v.items() if k != "rows" and (k not in GAP_PRIVATE_KEYS or k in keep)}
+        out["rows"] = [_unpack_gap_row(r, keep) for r in v["rows"]]
+        return {"v": out}
+    if gid == "C2":
+        out = {}
+        for k, x in v.items():
+            if k in GAP_PRIVATE_KEYS and k not in keep:
+                continue
+            if isinstance(x, dict) and isinstance(x.get("chunks"), list):
+                entry = {ek: _gap_value(ev, 2, keep) for ek, ev in x.items() if ek != "chunks" and (ek not in GAP_PRIVATE_KEYS or ek in keep)}
+                chunks = []
+                for ch in x["chunks"]:
+                    if isinstance(ch, str):
+                        try:
+                            arr = json.loads(ch)
+                        except ValueError:
+                            chunks.append(_gap_value(ch, 2, keep))
+                            continue
+                        if isinstance(arr, list):
+                            chunks.append(json.dumps([_gap_value(el, 2, keep) for el in arr], separators=(",", ":")))
+                        else:
+                            chunks.append(_gap_value(arr, 2, keep))
+                    else:
+                        chunks.append(_gap_value(ch, 2, keep))
+                entry["chunks"] = chunks
+                out[k] = entry
+            else:
+                out[k] = _gap_value(x, 1, keep)
+        return {"v": out}
+    if gid == "W13" and isinstance(v.get("frames"), dict):
+        out = {k: _gap_value(x, 1, keep) for k, x in v.items() if k != "frames" and (k not in GAP_PRIVATE_KEYS or k in keep)}
+        out["frames"] = {fn: _unpack_gap_row(fv, keep) for fn, fv in v["frames"].items()}
+        return {"v": out}
+    return _gap_value(rec, 0, keep)
+
+def _gap_value(v, depth=0, keep=frozenset()):
+    """A saved reading checked again: private field names dropped (except the keys in keep), GUID-like and cast-id strings masked, long text
+    redacted."""
+    if depth > 8:
+        return {"err": "depth"}
+    if isinstance(v, dict):
+        return {k: _gap_value(x, depth + 1, keep) for k, x in v.items() if k not in GAP_PRIVATE_KEYS or (k in keep and not isinstance(x, (dict, list)))}
+    if isinstance(v, list):
+        return [_gap_value(x, depth + 1, keep) for x in v]
+    if isinstance(v, str):
+        if len(v) > GAP_TEXT_MAX:
+            return {"redacted": True, "len": len(v)}
+        g = GAP_GUID.match(v)
+        if g and re.match(r"^\d+-[0-9A-Fa-f-]+$", g.group(2)):   # a GUID or cast id: the type stays, every digit is masked
+            return g.group(1) + re.sub(r"[0-9A-Fa-f]", "0", g.group(2))
+    return v
+
+def probe_gaps(sv_path):
+    """{client: {"build": build, "gaps": {id: {character: reading}}}} from CTProbeDB.gaps. Every key must be a gap of tools/ctprobe/gaps.json that
+    the probe reads (category A, B or C on that client): any other key is an error, so the probe never writes what this importer does not read."""
+    db = sv_json(sv_path).get("CTProbeDB")
+    saved = db.get("gaps") if isinstance(db, dict) else None
+    if not isinstance(saved, dict):
+        return {}
+    info = db.get("gapsInfo") if isinstance(db.get("gapsInfo"), dict) else {}
+    by_id = {g["id"]: g for g in gap_manifest()["gaps"]}
+    out = {}
+    for build, chars in sorted(saved.items()):
+        toc = (info.get(build) or {}).get("toc")
+        if not isinstance(toc, (int, float)) or isinstance(toc, bool) or not isinstance(chars, dict):
+            raise ValueError("%s: the gaps of build %s have no interface number, so the client is unknown" % (sv_path, build))
+        client = "forever" if toc >= 16000 else "era"
+        got = out.setdefault(client, {"gaps": {}})
+        got["build"] = str(build)
+        for char, recs in chars.items():
+            if not isinstance(char, str) or not re.match(r"^[A-Z_]+-[A-Za-z]+-\d+$", char):
+                raise ValueError("%s: %r is not a character key (CLASS-Race-level)" % (sv_path, char))
+            if isinstance(recs, list) and not recs:
+                recs = {}
+            for gid, rec in recs.items():
+                g = by_id.get(gid)
+                if not g or g["category"] not in ("A", "B", "C") or client not in g["clients"]:
+                    raise ValueError("%s: the probe wrote %r, which tools/ctprobe/gaps.json does not list as a %s gap the probe reads" % (sv_path, gid, client))
+                got["gaps"].setdefault(gid, {})[char] = _unpack_gap_reading(gid, rec, keep=frozenset({"name"}) if gid in GAP_GAME_TEXT_NAMES else frozenset())
+    return out
+
+def gap_readiness(found, client):
+    """Lines saying what the client still needs: collected, by session step, the self-test plan's gaps, and those not on this client."""
+    m = gap_manifest()
+    have = (found.get(client) or {}).get("gaps", {})
+    done, total, by_step, idle, plan = 0, 0, {}, [], []
+    for g in m["gaps"]:
+        if client not in g["clients"] or g["category"] not in ("A", "B", "C"):
+            continue
+        if g.get("source") == "plan:selftest":
+            plan.append(g["id"]); continue
+        total += 1
+        chars = have.get(g["id"], {})
+        if any((g["category"] != "C" or c.endswith("-1")) and GAP_DONE.get(g["id"], lambda r: True)(r) for c, r in chars.items()):
+            done += 1
+        elif g.get("step"):
+            by_step.setdefault(g["step"], []).append(g["id"])
+        else:
+            idle.append(g["id"])
+    lines = ["%s: %d of %d gaps collected" % (client, done, total)]
+    if idle:
+        lines.append("%s: not read yet (type /ctp collect): %s" % (client, " ".join(idle)))
+    for s in m["steps"]:
+        if s["step"] in by_step:
+            lines.append("%s: step %d%s, waiting for %s: %s" % (client, s["step"], " (optional)" if s.get("optional") else "", " ".join(by_step[s["step"]]), s["text"]))
+    if plan:
+        lines.append("%s: the CheckThat self-test plan covers %s (ct verify reads its run)" % (client, " ".join(plan)))
+    return lines
+
+def cmd_gaps(a):
+    try:
+        found = probe_gaps(a.src)
+    except (OSError, ValueError) as e:
+        print("error: %s" % e, file=sys.stderr); return 2
+    if not found:
+        print("error: %s holds no CTProbeDB.gaps: run /ctp collect with CTProbe v19 in the game, then /reload" % a.src, file=sys.stderr); return 2
+    for client in sorted(found):
+        for line in gap_readiness(found, client):
+            print(line)
+    if a.check:
+        return 0
+    path = a.out or os.path.join(ROOT, "tools", "clients", "measured-gaps.json")
+    data = {"format": GAPS_FORMAT, "clients": {}}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+        if isinstance(old, dict) and isinstance(old.get("clients"), dict):
+            data["clients"] = old["clients"]   # additive: a gap this run did not read keeps its entry
+    for client, rec in found.items():
+        have = data["clients"].setdefault(client, {"gaps": {}})
+        have["build"] = rec["build"]
+        for gid, chars in rec["gaps"].items():
+            have.setdefault("gaps", {}).setdefault(gid, {}).update(chars)
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        json.dump(data, f, indent=0, sort_keys=True); f.write("\n")
+    print("gaps: %s -> %s" % (", ".join("%s %d gaps" % (k, len(v["gaps"])) for k, v in sorted(found.items())), path))
+    return 0
+
+
 def cmd_recordings(a):
     if getattr(a, "suggest", None):
         return cmd_suggest(a)
@@ -4415,8 +5034,8 @@ JSON_FORMAT = 1
 # maintainer tools: their help says the output may change.
 # from-md, sv2json and drift are stable because the shipped skills run them.
 STABLE_COMMANDS = ("validate", "compile", "coverage", "replay", "offline", "replay-flow", "lines", "decode", "from-md", "sv2json",
-                   "collect", "doctor", "drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test")
-MAINTAINER_COMMANDS = ("census", "shapes", "values")
+                   "collect", "doctor", "drift", "capture-drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test", "mutate")
+MAINTAINER_COMMANDS = ("census", "census-diff", "shapes", "values", "gaps")
 MAINTAINER_NOTE = "maintainer tool, output may change: "
 
 def report_json(runs, dest=None, with_stacks=False, with_lines=False):
@@ -5020,7 +5639,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     specs_help = "folder of the addon's openspec specs that covers names are checked against (default: the nearest openspec/specs above the plan)"
     toc_help = "the addon's folder (the one with its TOC): warn when the version step accepts an older build than its ## Version:. Without it the plan's offline.toc is read when that file exists"
-    p = sub.add_parser("validate", help="check a plan file against the plan format and print its section and step counts"); p.add_argument("plan"); p.add_argument("--specs", help=specs_help); p.add_argument("--addon-src", dest="addon_src", help=toc_help)
+    p = sub.add_parser("validate", help="check a plan file against the plan format and print its section and step counts"); p.add_argument("plan"); p.add_argument("--specs", help=specs_help); p.add_argument("--addon-src", dest="addon_src", help=toc_help); p.add_argument("--strict", action="store_true", help="exit 1 when any plan warning is printed")
     p = sub.add_parser("compile", help="turn a plan file into the !CT1! string the game imports (to stdout, or to -o)"); p.add_argument("plan"); p.add_argument("-o"); p.add_argument("--specs", help=specs_help); p.add_argument("--addon-src", dest="addon_src", help=toc_help)
     p = sub.add_parser("coverage", help="list the addon's slash subcommands, settings and spec requirements that the plans cover or leave unused (reads the addon's Lua source)"); p.add_argument("plans", nargs="+")
     p.add_argument("--addon-src", dest="addon_src", required=True, help="the addon's folder (the one with its TOC): Slash*.lua gives the subcommands, its option tables the setting keys")
@@ -5046,10 +5665,14 @@ def main(argv=None):
     p = sub.add_parser("doctor", help="say where collect looks for saved variables, what it finds, the file times and the likely reason for a miss (reads folder listings only)"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder"); p.add_argument("--plan", help="look for the files collect --plan would copy"); p.add_argument("--tools", action="store_true", help="check only Python, its packages and LuaJIT (exit 0 when ready); saved variables are not read")
     p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/authoring-plans.md, Record your own calls)"); p.add_argument("--src", help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o"); p.add_argument("--suggest", metavar="FOLDER", help="run the addon's ct tests in FOLDER and print the /ctp record lines for the game calls that answered nothing (#372); writes no file"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="with --suggest: one client only"); p.add_argument("--tests", metavar="DIR", help="with --suggest: the addon's ct tests folder, as for ct test --tests")
     p = sub.add_parser("shapes", help=MAINTAINER_NOTE + "merge the counts and types that /ctp shapes saved (CTProbe.lua after /reload) into tools/clients/measured-shapes.json, one entry for each undocumented read-only function"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-shapes.json)")
+    p = sub.add_parser("gaps", help=MAINTAINER_NOTE + "check and merge the gap readings that CTProbe v19 saved (CTProbe.lua after /reload) into tools/clients/measured-gaps.json, and print what each client still needs (#424)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-gaps.json)"); p.add_argument("--check", action="store_true", help="print what is collected and what is left; write nothing")
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
-    p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships")
-    p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
+    p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default: CPU count up to 8; 1 runs one at a time)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")
+    p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
+    p = sub.add_parser("capture-drift", help="emit /ctp record commands for steps where offline predictions drifted from real runs"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons()); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--expect-version", dest="expect_version"); p.add_argument("--format", choices=("text", "json"), default="text")
+    p = sub.add_parser("mutate", help="run mutation testing against an addon's ct test suite"); p.add_argument("addon", help="addon checkout folder"); p.add_argument("--files", nargs="+", help="glob(s) to limit mutated files"); p.add_argument("--limit", type=int, default=0); p.add_argument("--seed", type=int, default=1); p.add_argument("--jobs", type=int, default=1); p.add_argument("--timeout", type=int, default=60); p.add_argument("--client", choices=("era", "forever")); p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--list", action="store_true", dest="list_only")
+    p = sub.add_parser("census-diff", help="maintainer tool, output may change: compare two client census JSON snapshots and report API, widget, enum, CVar, frame, and template changes"); p.add_argument("old", help="older census JSON"); p.add_argument("new", help="newer census JSON"); p.add_argument("--format", choices=("text", "json"), default="text")
     p = sub.add_parser("report", help="summarize the collected runs: pass, fail and unverified steps (md, json or junit)"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--expect-version", dest="expect_version", help="warn about a run that tested another version of the addon (default: the ## Version: of the TOC from --addon-src or the --plan file's offline.toc)"); p.add_argument("--addon-src", dest="addon_src", help="the addon's folder (the one with its TOC): its ## Version: is the expected version when --expect-version is not given"); p.add_argument("--plan", dest="plan_file", help="warn about a run made from another version of this plan file")
     p.add_argument("--format", choices=("md", "json", "junit"), default="md", help="md also writes REPORT.md; json and junit go to stdout (or --out)")
     p.add_argument("--strict", action="store_true", help="exit 1 when any step failed or is unverified, there are no runs, or a revision could not be read")
@@ -5079,12 +5702,19 @@ def main(argv=None):
         errs = validate(plan, plan_requirements(plan, a.plan, a.specs))
         for e in errs:
             print("error:", e)
+        wn = 0
         if not errs:
-            print_warnings(plan, plan_toc(plan, a.addon_src))
+            wn = print_warnings(plan, plan_toc(plan, a.addon_src))
             for w in stamp_warnings():
                 print("warning: " + w)
-        print("ok" if not errs else "%d errors" % len(errs))
-        return 1 if errs else 0
+        if errs:
+            print("%d errors" % len(errs))
+            return 1
+        if a.strict and wn:
+            print("%d warnings (strict)" % wn)
+            return 1
+        print("ok")
+        return 0
     if a.cmd == "coverage":
         plans, specs = [], a.specs or os.path.join(os.path.dirname(os.path.abspath(a.addon_src)), "openspec", "specs")
         specs = specs if os.path.isdir(specs) else None
@@ -5217,40 +5847,103 @@ def main(argv=None):
             print(xml, end="")
         return 1 if bad else 0
     if a.cmd == "test":
+        def _watch_mtimes():
+            roots = [a.folder] + ([a.tests] if a.tests else [])
+            snap = {}
+            for root in roots:
+                if not root or not os.path.isdir(root):
+                    continue
+                for dirpath, _, files in os.walk(root):
+                    for fn in files:
+                        if fn.endswith((".lua", ".toc", ".xml")):
+                            fp = os.path.join(dirpath, fn)
+                            try:
+                                snap[fp] = os.path.getmtime(fp)
+                            except OSError:
+                                pass
+            return snap
+
+        def _run_once():
+            try:
+                got = addon_tests(a.folder, None if a.client == "both" else a.client, a.name, a.recordings, a.tests,
+                                  jobs=a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict)
+            except ValueError as e:
+                print("error:", e, file=sys.stderr); return 2
+            res = got["results"]
+            if not any(r["name"] for r in res) and all(r["ok"] for r in res):
+                ran = " or ".join(got["clients"])
+                if got["leftOut"]:
+                    print("error: no test runs on %s: every test%s has clients without it" % (ran, " that matches %r" % a.name if a.name else ""), file=sys.stderr); return 2
+                if a.name:
+                    print("error: no test matches %r" % a.name, file=sys.stderr); return 2
+            manifests = census_manifests()
+            strict_failures = strict_test_failures(got, manifests) if a.strict else []
+            bad = sum(not r["ok"] for r in res)
+            if a.format == "json":
+                out_text = json.dumps(test_json(got, strict=a.strict, strict_failures=strict_failures), indent=1, sort_keys=True) + "\n"
+                if a.out:
+                    write_out(a.out, out_text)
+                else:
+                    print(out_text, end="")
+                return 1 if (bad or strict_failures) else 0
+            if a.format == "junit":
+                out_text = test_junit(got, strict_failures=strict_failures)
+                if a.out:
+                    write_out(a.out, out_text)
+                else:
+                    print(out_text, end="")
+                return 1 if (bad or strict_failures) else 0
+            lines = []
+            for i, r in enumerate(res):
+                what = "%s  %s" % (r["file"], r["name"]) if r["name"] else r["file"]
+                lines.append("%-5s %-8s %s%s" % ("ok" if r["ok"] else "FAIL", r["client"], what, "" if r["ok"] else ": " + r["detail"]))
+                key = (r["client"], r["file"])
+                if key in got["outputs"] and (i + 1 == len(res) or (res[i + 1]["client"], res[i + 1]["file"]) != key):   # what the file wrote, after its lines
+                    for line in got["outputs"][key].rstrip("\n").split("\n"):
+                        lines.append("      | " + line)
+            for cl in ("era", "forever"):
+                if cl in got["nilReads"]:
+                    interface, names = got["nilReads"][cl]
+                    build = got.get("builds", {}).get(cl)
+                    use_build = build if (build and any(m.get("interface") == interface and str(m.get("build")) == str(build) for m in manifests)) else None
+                    rep, _ = nil_read_report(interface, names, manifests, build=use_build)
+                    lines.append(("%s: %s" % (cl, rep)).rstrip("\n"))
+                for w in got["warnings"].get(cl, []):
+                    lines.append("%s: warning: %s" % (cl, w))
+                er = empty_call_report(got["emptyCalls"].get(cl, []))
+                if er:
+                    lines.append(("%s: %s" % (cl, er)).rstrip("\n"))
+            if got["skipped"]:
+                lines.append("skipped %d file(s) that do not call ct.test: %s" % (len(got["skipped"]), ", ".join(got["skipped"][:5]) + (", ..." if len(got["skipped"]) > 5 else "")))
+            for msg in strict_failures:
+                lines.append("strict: " + msg)
+            summary = "test: %d passed, %d failed" % (len(res) - bad, bad)
+            if strict_failures:
+                summary += ", %d strict" % len(strict_failures)
+            lines.append(summary)
+            out_text = "\n".join(lines) + "\n"
+            if a.out:
+                write_out(a.out, out_text)
+            else:
+                print(out_text, end="")
+            return 1 if (bad or strict_failures) else 0
+
+        if not a.watch:
+            return _run_once()
+        last = _watch_mtimes()
+        rc = _run_once()
+        if a.once:
+            return rc
         try:
-            got = addon_tests(a.folder, None if a.client == "both" else a.client, a.name, a.recordings, a.tests)
-        except ValueError as e:
-            print("error:", e, file=sys.stderr); return 2
-        res = got["results"]
-        if not any(r["name"] for r in res) and all(r["ok"] for r in res):
-            ran = " or ".join(got["clients"])
-            if got["leftOut"]:
-                print("error: no test runs on %s: every test%s has clients without it" % (ran, " that matches %r" % a.name if a.name else ""), file=sys.stderr); return 2
-            if a.name:
-                print("error: no test matches %r" % a.name, file=sys.stderr); return 2
-        for i, r in enumerate(res):
-            what = "%s  %s" % (r["file"], r["name"]) if r["name"] else r["file"]
-            print("%-5s %-8s %s%s" % ("ok" if r["ok"] else "FAIL", r["client"], what, "" if r["ok"] else ": " + r["detail"]))
-            key = (r["client"], r["file"])
-            if key in got["outputs"] and (i + 1 == len(res) or (res[i + 1]["client"], res[i + 1]["file"]) != key):   # what the file wrote, after its lines
-                for line in got["outputs"][key].rstrip("\n").split("\n"):
-                    print("      | " + line)
-        manifests = census_manifests()
-        for cl in ("era", "forever"):
-            if cl in got["nilReads"]:
-                interface, names = got["nilReads"][cl]
-                rep, _ = nil_read_report(interface, names, manifests)
-                print("%s: %s" % (cl, rep), end="")
-            for w in got["warnings"].get(cl, []):
-                print("%s: warning: %s" % (cl, w))
-            er = empty_call_report(got["emptyCalls"].get(cl, []))
-            if er:
-                print("%s: %s" % (cl, er), end="")
-        if got["skipped"]:
-            print("skipped %d file(s) that do not call ct.test: %s" % (len(got["skipped"]), ", ".join(got["skipped"][:5]) + (", ..." if len(got["skipped"]) > 5 else "")))
-        bad = sum(not r["ok"] for r in res)
-        print("test: %d passed, %d failed" % (len(res) - bad, bad))
-        return 1 if bad else 0
+            while True:
+                time.sleep(max(0.1, a.watch_interval))
+                cur = _watch_mtimes()
+                if cur != last:
+                    last = cur
+                    print("\n--- file change detected, re-running ct test ---", file=sys.stderr)
+                    _run_once()
+        except KeyboardInterrupt:
+            return 0
     if a.cmd == "decode":
         s = a.string_or_file
         if os.path.exists(s):
@@ -5280,6 +5973,8 @@ def main(argv=None):
         return cmd_shapes(a)
     if a.cmd == "values":
         return cmd_values(a)
+    if a.cmd == "gaps":
+        return cmd_gaps(a)
     if a.cmd == "doctor":
         return cmd_doctor(a)
     if a.cmd == "collect":
@@ -5311,11 +6006,48 @@ def main(argv=None):
     if a.cmd == "drift":
         plan = load_yaml(a.plan)
         try:
-            rep = drift_report(predictions(plan, a.addons, plan_requirements(plan, a.plan, a.specs)), latest_runs(a.dest), plan.get("addon"), plan.get("title"), a.expect_version)
+            plan_preds = predictions(plan, a.addons, plan_requirements(plan, a.plan, a.specs)) if (plan.get("offline") or {}).get("predicts") else {}
+            test_preds = test_predictions(addon_tests(a.tests)) if a.tests else {}
+            all_preds = merge_predictions(plan_preds, test_preds)
+            if not all_preds:
+                all_preds = predictions(plan, a.addons, plan_requirements(plan, a.plan, a.specs))
+            rep = drift_report(all_preds, latest_runs(a.dest), plan.get("addon"), plan.get("title"), a.expect_version)
         except (ValueError, RuntimeError) as e:
             print("error:", e, file=sys.stderr); return 2
         print(json.dumps(dict(rep, format=JSON_FORMAT), indent=1) if a.format == "json" else drift_text(rep))
         return 1 if a.strict and (rep["drift"] or not any(s["total"] for s in rep["flavors"].values())) else 0
+    if a.cmd == "capture-drift":
+        plan = load_yaml(a.plan)
+        empty_calls, nil_reads = {}, {}
+        try:
+            plan_preds = predictions(plan, a.addons, plan_requirements(plan, a.plan, a.specs)) if (plan.get("offline") or {}).get("predicts") else {}
+            test_preds = {}
+            if a.tests:
+                got = addon_tests(a.tests)
+                test_preds = test_predictions(got)
+                empty_calls = got.get("emptyCalls") or {}
+                nil_reads = got.get("nilReads") or {}
+            all_preds = merge_predictions(plan_preds, test_preds)
+            if not all_preds:
+                all_preds = predictions(plan, a.addons, plan_requirements(plan, a.plan, a.specs))
+            rep = drift_report(all_preds, latest_runs(a.dest), plan.get("addon"), plan.get("title"), a.expect_version)
+        except (ValueError, RuntimeError) as e:
+            print("error:", e, file=sys.stderr); return 2
+        captured = capture_drift_commands(rep, empty_calls, nil_reads)
+        print(json.dumps({"format": JSON_FORMAT, "capture": captured}, indent=1) if a.format == "json" else capture_drift_text(captured))
+        return 0
+    if a.cmd == "mutate":
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import mutate as mutate_mod
+        return mutate_mod.mutate_addon(a.addon, globs=a.files, limit=a.limit, seed=a.seed, jobs=a.jobs, timeout=a.timeout, fmt=a.format, list_only=a.list_only, client=a.client)
+    if a.cmd == "census-diff":
+        with open(a.old, encoding="utf-8") as f:
+            old_data = json.load(f)
+        with open(a.new, encoding="utf-8") as f:
+            new_data = json.load(f)
+        rep = client_census_diff(old_data, new_data)
+        print(json.dumps(dict(rep, format=JSON_FORMAT), indent=1) if a.format == "json" else client_census_diff_text(rep))
+        return 0
     if a.cmd == "report":
         skipped = []
         runs = latest_runs(a.dest, skipped)

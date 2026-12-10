@@ -3,7 +3,7 @@
 -- The harness installs a def only where the client has that name and nothing real set it.
 -- Other globals (CreateFrame, C_AddOns, GameTooltip, colors) are read at call time: the fake client is built after this file loads.
 -- Source: Blizzard_SharedXMLBase, Blizzard_SharedXML, Blizzard_UIPanelTemplates (era and forever). Own compact code, same behavior.
--- A choice the source does not settle says "(unmeasured, chosen)".
+-- A choice the source does not settle says "(unmeasured, chosen)". Each such line names its gap id from tools/ctprobe/gaps.json (for example gap M7).
 local unpack = unpack or table.unpack
 local floor, ceil, sqrt = math.floor, math.ceil, math.sqrt
 
@@ -72,7 +72,7 @@ return function(env)
         t[index] = t[n]; t[n] = nil
         return v
     end
-    -- Removes the first element equal to item; true when one went (tDeleteItem = table.removevalue; return value unmeasured, chosen).
+    -- Removes the first element equal to item; true when one went (tDeleteItem = table.removevalue; return value unmeasured, chosen (gap M7)).
     defs.tDeleteItem = function(t, item)
         local i = tIndexOf(t, item)
         if i then table.remove(t, i) return true end
@@ -116,7 +116,7 @@ return function(env)
 
     ---------------------------------------------------------------- CallbackRegistryMixin
     -- Blizzard_SharedXMLBase/CallbackRegistry.lua. Per event: a list of { owner, func, bound args }; one entry per owner.
-    -- The game keeps these in tables keyed by owner and iterates unordered; a list keeps the order stable (unmeasured, chosen).
+    -- The game keeps these in tables keyed by owner and iterates unordered; a list keeps the order stable (unmeasured, chosen, gap W12).
     local ownerCounter = 0
     local CBR = {}
     local function entries(self, event, make)
@@ -249,7 +249,7 @@ return function(env)
             callback(...)
         end)
     end
-    -- C_AddOns.IsAddOnLoaded answers (loadedOrLoading, loaded); a client that answers one value is read as loaded (unmeasured, chosen).
+    -- C_AddOns.IsAddOnLoaded answers (loadedOrLoading, loaded); both clients answer two values (measured: CTProbe v14, Era 1.15.9 and Forever 1.60.1); a client that answers one value is read as loaded.
     function EU.ContinueOnAddOnLoaded(addOnName, callback)
         local ca = _G.C_AddOns
         local f = (ca and ca.IsAddOnLoaded) or _G.IsAddOnLoaded
@@ -363,7 +363,7 @@ return function(env)
         if not p then
             local post
             if type(specialization) == "function" then post = specialization
-            elseif type(specialization) == "table" then post = function(f) mix(f, specialization) end end -- (unmeasured, chosen: mixin only)
+            elseif type(specialization) == "table" then post = function(f) mix(f, specialization) end end -- (unmeasured, chosen, gap W12: mixin only)
             p = framePool(frameType, parent, template, resetFunc, forbidden, post, capacity)
             self.pools[key] = p; self.order[#self.order + 1] = p
         end
@@ -572,7 +572,7 @@ return function(env)
     defs.DataProviderMixin = DP
     defs.CreateDataProvider = function(tbl) local p = fromMixins(DP); p:Init(tbl); return p end
 
-    -- Blizzard_SharedXML/Shared/Scroll/ScrollBoxLinearView.lua: the view keeps what an addon sets; nothing is drawn offline (unmeasured, chosen).
+    -- Blizzard_SharedXML/Shared/Scroll/ScrollBoxLinearView.lua: the view keeps what an addon sets; nothing is drawn offline (unmeasured, chosen, gap W6).
     local View = {}
     function View:SetPadding(top, bottom, left, right, spacing)
         self.padding = { top = top, bottom = bottom, left = left, right = right, spacing = spacing }
@@ -635,7 +635,7 @@ return function(env)
         take("GetJustifyH", "SetJustifyH"); take("GetJustifyV", "SetJustifyV"); take("GetSpacing", "SetSpacing")
     end
     Font.SetFontObject = Font.CopyFontObject
-    -- A new font is Friz Quadrata 12, white, no shadow, centered (unmeasured, chosen; the game's defaults come from the font file).
+    -- A new font is Friz Quadrata 12, white, no shadow, centered (unmeasured, chosen, gap W7; the game's defaults come from the font file).
     defs.CreateFont = function(name)
         local f = setmetatable({ fontName = name, fontPath = "Fonts\\FRIZQT__.TTF", fontSize = 12, fontFlags = "",
             textColor = { 1, 1, 1, 1 }, shadowColor = { 0, 0, 0, 0 }, shadowOffset = { 0, 0 }, justifyH = "CENTER", justifyV = "MIDDLE",
@@ -690,7 +690,7 @@ return function(env)
         showParts(tab, LOOK, true)
         hideTooltip(tab)
     end
-    -- (the end of the source's disabled state is cut from this reading: the highlighted look is hidden, unmeasured, chosen)
+    -- (the end of the source's disabled state is cut from this reading: the highlighted look is hidden, unmeasured, chosen (gap W20))
     defs.PanelTemplates_SetDisabledTabState = function(tab)
         showParts(tab, BASE, true)
         call(tab, "Disable")
@@ -814,27 +814,41 @@ return function(env)
     defs.GameTooltip_Hide = function() call(_G.GameTooltip, "Hide") end
 
     ---------------------------------------------------------------- UI panels
-    -- ShowUIPanel / HideUIPanel (UIParent.lua): no panel layout offline, just Show and Hide (unmeasured, chosen).
-    defs.ShowUIPanel = function(frame) if frame then frame:Show() end end
+    -- ShowUIPanel / HideUIPanel (UIParent.lua). Measured (gap W24, Era 1.15.9.71313 and Forever 1.60.1.71309): a hidden panel in
+    -- UIPanelWindows with area "left" is laid out at one anchor, TOPLEFT of UIParent at 16, -116, and gets the attribute
+    -- "UIPanelLayout-defined" true; HideUIPanel hides it and keeps the anchor. Other areas only show (chosen, gap W24).
+    defs.ShowUIPanel = function(frame)
+        if not frame then return end
+        local windows, name = _G.UIPanelWindows, call(frame, "GetName")
+        local entry = type(windows) == "table" and name and windows[name]
+        if type(entry) == "table" and entry.area == "left" and not call(frame, "IsShown") then
+            call(frame, "SetAttribute", "UIPanelLayout-defined", true)
+            call(frame, "ClearAllPoints")
+            call(frame, "SetPoint", "TOPLEFT", _G.UIParent, "TOPLEFT", 16, -116)
+        end
+        frame:Show()
+    end
     defs.HideUIPanel = function(frame) if frame then frame:Hide() end end
 
     ---------------------------------------------------------------- Numbers, time, names
     local function sep() return _G.LARGE_NUMBER_SEPERATOR or "," end
-    -- Wiki "API BreakUpLargeNumbers": groups the last two triples of the whole part ("1234,567,890"); under 1000 it keeps two decimals,
-    -- cut not rounded. Trailing zeros are dropped (unmeasured, chosen). Negative numbers are not supported by the game either.
+    -- BreakUpLargeNumbers, measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap M8). Forever: every triple of the whole part gets the
+    -- separator ("1,234,567,890"), the sign stays, a number over 999 loses its decimals; Era: no separator at all and no sign (1234567 reads
+    -- "1234567", -5 reads "5", 1234.5 reads "1234.5"). Under 1000 both keep two decimals, cut not rounded, with trailing zeros dropped
+    -- (that part is the wiki's; unmeasured, chosen, gap M8).
     defs.BreakUpLargeNumbers = function(n)
         n = tonumber(n) or 0
-        if n < 1000 then
-            local cut = floor(n * 100) / 100
+        if era then n = math.abs(n) end
+        if math.abs(n) < 1000 then
+            local cut = (n < 0 and ceil(n * 100) or floor(n * 100)) / 100
             local s = string.format("%.2f", cut):gsub("0+$", ""):gsub("%.$", "")
             return (s:gsub("%.", _G.DECIMAL_SEPERATOR or "."))
         end
-        local s = string.format("%d", floor(n))
-        local out = s:sub(-3)
-        local rest = s:sub(1, -4)
-        if #rest > 0 then out = rest:sub(-3) .. sep() .. out; rest = rest:sub(1, -4) end
-        if #rest > 0 then out = rest .. sep() .. out end
-        return out
+        if era then return (string.format("%.14g", n)) end
+        local s = string.format("%d", floor(math.abs(n)))
+        local out = ""
+        while #s > 3 do out = sep() .. s:sub(-3) .. out; s = s:sub(1, -4) end
+        return (n < 0 and "-" or "") .. s .. out
     end
     -- Blizzard_SharedXML/FormattingUtil.lua: every group of three gets the separator.
     defs.FormatLargeNumber = function(amount)
@@ -881,7 +895,9 @@ return function(env)
     end
 
     -- Wiki "API Ambiguate" table. A name with no realm is on the player's realm. The guild is not known offline, so the
-    -- "other guild" column applies (unmeasured, chosen). mail and craftingorder keep the realm; a realm-less name gets the player's.
+    -- "other guild" column applies (unmeasured, chosen, gap C7). Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap M8): "all" and
+    -- "mail" give the name as it was written, the player's own realm kept when it is there and none added when it is not ("short" drops
+    -- every realm; "none" and an unknown context keep another realm). craftingorder is unmeasured and reads as mail (gap M8).
     defs.Ambiguate = function(fullName, context)
         local name, realm = fullName:match("^(.-)%-(.+)$")
         if not name then name = fullName end
@@ -890,10 +906,7 @@ return function(env)
         if mine == nil and _G.GetRealmName then mine = (_G.GetRealmName() or ""):gsub("[%s%-]", "") end
         local same = realm == nil or realm == mine
         if context == "short" then return name end
-        if context == "mail" or context == "craftingorder" then
-            realm = realm or mine
-            return realm and (name .. "-" .. realm) or name
-        end
+        if context == "all" or context == "mail" or context == "craftingorder" then return fullName end
         if same then return name end
         return name .. "-" .. realm
     end
@@ -919,7 +932,7 @@ return function(env)
     ---------------------------------------------------------------- PixelUtil
     -- Blizzard_SharedXML/PixelUtil.lua (era and forever read the same). Sizes snap to whole screen pixels.
     local PU = {}
-    -- 768 UI units tall over the physical height; a client with no GetPhysicalScreenSize is 1024x768 (unmeasured, chosen).
+    -- 768 UI units tall over the physical height; a client with no GetPhysicalScreenSize is 1024x768 (unmeasured, chosen, gap W8).
     function PU.GetPixelToUIUnitFactor()
         local height = 768
         if _G.GetPhysicalScreenSize then
@@ -942,7 +955,7 @@ return function(env)
         return numPixels * factor / layoutScale
     end
     function PU.ConvertPixelsToUI(desiredPixels, layoutScale) return PU.GetNearestPixelSize(desiredPixels, layoutScale) end
-    -- A region with no GetEffectiveScale is scale 1 (unmeasured, chosen).
+    -- A region with no GetEffectiveScale is scale 1 (unmeasured, chosen, gap W8).
     local function scaleOf(region) return call(region, "GetEffectiveScale") or 1 end
     function PU.SetWidth(region, width, minPixels) region:SetWidth(PU.GetNearestPixelSize(width, scaleOf(region), minPixels)) end
     function PU.SetHeight(region, height, minPixels) region:SetHeight(PU.GetNearestPixelSize(height, scaleOf(region), minPixels)) end
@@ -954,9 +967,47 @@ return function(env)
         region:SetPoint(point, relativeTo, relativePoint, PU.GetNearestPixelSize(offsetX, scaleOf(region), minOffsetXPixels),
             PU.GetNearestPixelSize(offsetY, scaleOf(region), minOffsetYPixels))
     end
-    -- Not in the checkout: passes the value to SetValue unchanged (unmeasured, chosen).
-    function PU.SetStatusBarValue(statusBar, value) statusBar:SetValue(value) end
+    -- Measured (gap W24, Era 1.15.9.71313 and Forever 1.60.1.71309): PixelUtil has no SetStatusBarValue, so none is made here.
     defs.PixelUtil = PU
+
+    -- Levels 8 and lower keep the answers they gave before the CTProbe v19 measurements (#424): a plan that does not declare level 9
+    -- keeps its old result. The measured answers above are level 9 only.
+    if not env.level9 then
+        defs.ShowUIPanel = function(frame) if frame then frame:Show() end end
+        -- Wiki "API BreakUpLargeNumbers": groups the last two triples of the whole part ("1234,567,890"); under 1000 it keeps two decimals,
+        -- cut not rounded (unmeasured, chosen, gap M8).
+        defs.BreakUpLargeNumbers = function(n)
+            n = tonumber(n) or 0
+            if n < 1000 then
+                local cut = floor(n * 100) / 100
+                local s = string.format("%.2f", cut):gsub("0+$", ""):gsub("%.$", "")
+                return (s:gsub("%.", _G.DECIMAL_SEPERATOR or "."))
+            end
+            local s = string.format("%d", floor(n))
+            local out = s:sub(-3)
+            local rest = s:sub(1, -4)
+            if #rest > 0 then out = rest:sub(-3) .. sep() .. out; rest = rest:sub(1, -4) end
+            if #rest > 0 then out = rest .. sep() .. out end
+            return out
+        end
+        -- mail and craftingorder keep the realm; a realm-less name gets the player's (unmeasured, chosen, gap M8).
+        defs.Ambiguate = function(fullName, context)
+            local name, realm = fullName:match("^(.-)%-(.+)$")
+            if not name then name = fullName end
+            local mine
+            if _G.GetNormalizedRealmName then mine = _G.GetNormalizedRealmName() end
+            if mine == nil and _G.GetRealmName then mine = (_G.GetRealmName() or ""):gsub("[%s%-]", "") end
+            local same = realm == nil or realm == mine
+            if context == "short" then return name end
+            if context == "mail" or context == "craftingorder" then
+                realm = realm or mine
+                return realm and (name .. "-" .. realm) or name
+            end
+            if same then return name end
+            return name .. "-" .. realm
+        end
+        function PU.SetStatusBarValue(statusBar, value) statusBar:SetValue(value) end -- (unmeasured, chosen, gap W24)
+    end
 
     ---------------------------------------------------------------- SecondsFormatter
     -- Blizzard_SharedXML/TimeUtil.lua (era and forever read the same). Strings come from _G when the client has them, else enUS.
@@ -1301,7 +1352,7 @@ return function(env)
         end
         -- Blizzard_SharedXML/Shared/Scroll/ScrollUtil.lua: the helpers an addon calls on a ScrollBox. Nothing is laid out or dragged.
         -- A behavior object (drag, selection) keeps what its Set* methods are given and answers it from Get*/Is*; any other method of
-        -- it does nothing and answers nothing (unmeasured, chosen: the source's behaviors are large and need a drawn ScrollBox).
+        -- it does nothing and answers nothing (unmeasured, chosen, gap W6: the source's behaviors are large and need a drawn ScrollBox).
         local function behavior()
             local b, kept = {}, {}
             return setmetatable(b, { __index = function(_, k)
@@ -1470,9 +1521,9 @@ return function(env)
                 return self.pinPools[template] and self.pinPools[template]:GetNumActive() or 0
             end
             -- Blizzard_MapCanvas MapCanvasMixin:GetCanvasScale answers the scroll container's canvas scale, a number; the map is not zoomed (1,
-            -- unmeasured, chosen). Leatrix_Maps divides by it.
+            -- unmeasured, chosen (gap W22)). Leatrix_Maps divides by it.
             function M:GetCanvasScale() return 1 end
-            function M:SetPinPosition() end -- (unmeasured, chosen: the canvas does not place pins offline)
+            function M:SetPinPosition() end -- (unmeasured, chosen, gap W22: the canvas does not place pins offline)
             function M:EnumerateAllPins()
                 local list = {}
                 for _, pool in pairs(self.pinPools) do for pin in pool:EnumerateActive() do list[#list + 1] = pin end end
@@ -1481,9 +1532,10 @@ return function(env)
             end
             M.dataProviders, M.dataProviderEventsCount, M.pinTemplateTypes = {}, {}, {}
             -- Blizzard_WorldMap/Blizzard_WorldMap.lua:106 (OnLoad, forever 1.60.1): the quest log's width. Level 9 only (frames9).
-            M.questLogWidth = 333
+            if not era then M.questLogWidth = 333 end -- measured (gap W22): Era 1.15.9.71313 has no questLogWidth, Forever 1.60.1.71309 reads 333
             -- Blizzard_WorldMap.lua:450 (OnLoad): the overlay frames an addon adds to; a map has none at first.
-            M.overlayFrames = {}
+            -- Measured (gap W22): Era has no overlayFrames (nil); Forever has a table (11 entries, added by Blizzard's own map code: none here).
+            if not era then M.overlayFrames = {} end
             return M
         end
         env.frames9 = { WorldMapFrame = newMap() }
@@ -1493,7 +1545,7 @@ return function(env)
         -- GetPoints, RemovePoint, SetPoints, SetToDefaults, GetType, SetType, HasSecretValues; EvaluateUnpacked on a color curve).
         -- The wiki gives no formulas: Evaluate interpolates linearly between the points sorted by x, holds the end values outside
         -- them, holds the earlier point's value for the Step type, and answers 0 (a color: transparent black) with no point
-        -- (unmeasured, chosen).
+        -- (unmeasured, chosen, gap M7).
         local function curveType(name, fallback)
             local e = _G.Enum and _G.Enum.LuaCurveType
             return e and e[name] or fallback
@@ -1580,7 +1632,7 @@ return function(env)
         -- ScrollBoxGridView.lua (ScrollBoxListGridViewMixin:Init(stride, top, bottom, left, right, horizontalSpacing, verticalSpacing),
         -- SetStride, GetStride, SetStrideExtent (a number above 0 or nil, else an error), GetStrideExtent, SetGridLayoutDirection) and
         -- ScrollBoxBiaxalView (GetHorizontalSpacing, GetVerticalSpacing). The width-based stride needs a drawn scroll target, so
-        -- GetStride answers the stride set (unmeasured, chosen). Nothing is laid out.
+        -- GetStride answers the stride set (unmeasured, chosen, gap W6). Nothing is laid out.
         local Grid = fromMixins(View)
         function Grid:SetStride(stride) self.stride = stride end
         function Grid:GetStride() return self.stride end
@@ -1629,6 +1681,9 @@ return function(env)
         -- IconBorder, IconOverlay and IconOverlay2. The census frame type has none of them, so BaganatorRetailBagSlotButtonMixin's
         -- self.icon:SetAlpha(1) read nil. H.stubFrame applies this template to every frame made with the type "ItemButton".
         env.templates9 = env.templates9 or {}
+        -- Measured (gap W11, Era 1.15.9.71313 and Forever 1.60.1.71309): the Mask is on Forever only, and the regions end with
+        -- NormalTexture, PushedTexture and HighlightTexture; a plain Button has no regions and no children, a plain EditBox has its
+        -- font string and then its caret texture (the order the fake already kept).
         env.templates9.ItemButton = { name = "ItemButton", type = "Button", children = {
             { type = "MaskTexture", parentKey = "Mask" },
             { type = "Texture", name = "$parentIconTexture", parentKey = "icon" },
@@ -1639,7 +1694,11 @@ return function(env)
             { type = "Texture", parentKey = "IconBorder", hidden = true },
             { type = "Texture", parentKey = "IconOverlay", hidden = true },
             { type = "Texture", parentKey = "IconOverlay2", hidden = true },
+            { type = "Texture", parentKey = "NormalTexture" },
+            { type = "Texture", parentKey = "PushedTexture" },
+            { type = "Texture", parentKey = "HighlightTexture" },
         } }
+        if era then table.remove(env.templates9.ItemButton.children, 1) end
 
         ------------------------------------------------------------ ChatFrame hash tables
         -- Blizzard_ChatFrameBase/Shared/SlashCommandsRegistry.lua makes hash_SlashCmdList, hash_EmoteTokenList and hash_ChatTypeInfoList
@@ -1681,11 +1740,17 @@ return function(env)
         -- Blizzard_SharedXML/NineSlice.lua (forever 1.60.1; classic_era 1.15.9 alike): NineSlicePanelMixin:OnLoad applies the layout
         -- named by self.layoutType (or the parent's) with NineSliceUtil.ApplyLayout, which makes one texture per piece, in the order
         -- TopLeftCorner, TopRightCorner, BottomLeftCorner, BottomRightCorner, TopEdge, BottomEdge, LeftEdge, RightEdge, Center, and keeps
-        -- each as container[pieceName]. The layouts table is Lua the fake does not run, so every layout is nine pieces here
-        -- (unmeasured, chosen: a three-slice layout has fewer). A panel with no layout type makes none. Baganator's classic skin
+        -- each as container[pieceName]. The layouts table is Lua the fake does not run, so the layouts CTProbe measured (gap W10, Era
+        -- 1.15.9.71313 and Forever 1.60.1.71309: 8 pieces, no Center, for the names below, 9 for the others, never a child frame) are
+        -- listed by name and any other name is nine pieces (chosen, gap W10). A panel with no layout type makes none. Baganator's classic skin
         -- tests frame.NineSlice:GetRegions() == nil to tell a classic frame from a retail one.
         local PIECES = { "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner", "TopEdge", "BottomEdge",
             "LeftEdge", "RightEdge", "Center" }
+        local NO_CENTER = era and { ButtonFrameTemplateNoPortrait = true, Dialog = true, InsetFrameTemplate = true, SelectionFrameTemplate = true }
+            or { AdventuresMissionComplete = true, BFAMissionAlliance = true, BFAMissionHorde = true, BankTabSettingsMenuLayout = true,
+                ButtonFrameTemplateNoPortraitMinimizable = true, CovenantMissionFrame = true, Dialog = true, DragonflightMissionFrame = true,
+                GenericMetal = true, InsetFrameTemplate = true, Runeforge = true, SelectionFrameTemplate = true, SimplePanelTemplate = true,
+                WoodenNeutralFrameTemplate = true }
         defs["NineSlicePanelMixin.OnLoad"] = function(self)
             local layoutType = self.layoutType
             if layoutType == nil and type(self.GetParent) == "function" then
@@ -1694,7 +1759,9 @@ return function(env)
             end
             if layoutType == nil then return end
             for _, name in ipairs(PIECES) do
-                if rawget(self, name) == nil then rawset(self, name, self:CreateTexture(nil, "BORDER")) end
+                if rawget(self, name) == nil and not (name == "Center" and NO_CENTER[layoutType]) then
+                    rawset(self, name, self:CreateTexture(nil, "BORDER"))
+                end
             end
         end
 
@@ -1833,7 +1900,7 @@ return function(env)
         for key, make in pairs(inserters) do defs["MenuUtil." .. key] = make end
         defs["MenuUtil.SetElementText"] = function(description, text) description.text = text end
         defs["MenuUtil.GetElementText"] = function(description) return description.text end
-        -- Returns a handle holding the description, where the game returns the open menu frame (unmeasured, chosen).
+        -- Returns a handle holding the description, where the game returns the open menu frame (unmeasured, chosen, gap W15).
         defs["MenuUtil.CreateContextMenu"] = function(ownerRegion, generator, ...)
             local description = newDesc("root")
             populate(generator, ownerRegion, description, ...)
@@ -2057,7 +2124,7 @@ return function(env)
         defs.FauxScrollFrame_SetOffset = function(frame, offset) frame.offset = offset end
 
         -- MouseIsOver (era): region:IsMouseOver(top, bottom, left, right). The mouse is never over a region offline, so an unmodeled
-        -- IsMouseOver answers false (unmeasured, chosen).
+        -- IsMouseOver answers false (unmeasured, chosen, gap W17).
         defs.MouseIsOver = function(region, topOffset, bottomOffset, leftOffset, rightOffset)
             return call(region, "IsMouseOver", topOffset, bottomOffset, leftOffset, rightOffset) == true
         end
@@ -2082,20 +2149,24 @@ return function(env)
 
         -- UIDropDownMenu_*: Blizzard_SharedXML/Mainline/UIDropDownMenu.lua (Initialize, CreateInfo, AddButton, SetText, GetText, SetWidth,
         -- SetSelectedValue, GetSelectedValue, EnableDropDown, DisableDropDown) in a no-draw form. The buttons AddButton adds are recorded in
-        -- the list frame.dropDownButtons[level] of the menu being initialized (unmeasured, chosen: the game fills DropDownList<level>).
+        -- the list frame.dropDownButtons[level] of the menu being initialized (unmeasured, chosen, gap W15: the game fills DropDownList<level>).
         local DD_PADDING = 25 -- UIDROPDOWNMENU_DEFAULT_WIDTH_PADDING
         local function ddChild(frame, key)
             local name = call(frame, "GetName")
             return (name and _G[name .. key]) or (type(frame) == "table" and rawget(frame, key)) or nil
         end
-        local function ddRefresh(frame, useValue)
-            for _, info in ipairs((frame.dropDownButtons or {})[1] or {}) do
-                if (frame.selectedValue ~= nil and info.value == frame.selectedValue) or (frame.selectedID and info.ctIndex == frame.selectedID) then
+        local function ddRefresh(frame, useValue, dropdownLevel)
+            local lvl = dropdownLevel or 1
+            for _, info in ipairs((frame.dropDownButtons or {})[lvl] or {}) do
+                if (frame.selectedValue ~= nil and info.value == frame.selectedValue)
+                    or (frame.selectedName ~= nil and info.text == frame.selectedName)
+                    or (frame.selectedID and info.ctIndex == frame.selectedID) then
                     defs.UIDropDownMenu_SetText(frame, useValue and info.value or info.text)
                     return
                 end
             end
         end
+        defs.UIDropDownMenu_Refresh = ddRefresh
         defs.UIDropDownMenu_CreateInfo = function() return {} end
         defs.UIDropDownMenu_Initialize = function(frame, initFunction, displayMode, level, menuList)
             frame.menuList = menuList
@@ -2118,6 +2189,26 @@ return function(env)
             for k, v in pairs(info or {}) do copy[k] = v end
             copy.ctIndex = #list + 1
             list[#list + 1] = copy
+            -- Measured (gap W15, Era 1.15.9.71313 and Forever 1.60.1.71309): the game fills DropDownList<level>: numButtons and the text
+            -- of DropDownList<level>Button<n>, enabled unless the info disables it.
+            local listFrame, button = _G["DropDownList" .. level], _G["DropDownList" .. level .. "Button" .. #list] -- a census frame is made on demand
+            if type(listFrame) == "table" then listFrame.numButtons = #list end
+            if type(button) == "table" then
+                button.value = copy.value
+                button.arg1 = copy.arg1
+                button.arg2 = copy.arg2
+                button.checked = type(copy.checked) == "function" and copy.checked(button) or copy.checked
+                call(button, "SetText", info and info.text)
+                call(button, info and info.disabled and "Disable" or "Enable")
+                call(button, "SetScript", "OnClick", function(self)
+                    if type(copy.func) == "function" then
+                        copy.func(self, copy.arg1, copy.arg2, self.checked)
+                    end
+                    if not copy.keepShownOnClick and defs.CloseDropDownMenus then
+                        defs.CloseDropDownMenus()
+                    end
+                end)
+            end
         end
         defs.UIDropDownMenu_SetText = function(frame, text)
             local child = ddChild(frame, "Text")
@@ -2138,11 +2229,17 @@ return function(env)
             frame.selectedName, frame.selectedID, frame.selectedValue = nil, nil, value
             ddRefresh(frame, useValue)
         end
+        defs.UIDropDownMenu_SetSelectedName = function(frame, name, useValue)
+            frame.selectedName, frame.selectedID, frame.selectedValue = name, nil, nil
+            ddRefresh(frame, useValue)
+        end
         defs.UIDropDownMenu_SetSelectedID = function(frame, id, useValue)
             frame.selectedID, frame.selectedName, frame.selectedValue = id, nil, nil
             ddRefresh(frame, useValue)
         end
         defs.UIDropDownMenu_GetSelectedValue = function(frame) return frame.selectedValue end
+        defs.UIDropDownMenu_GetSelectedName = function(frame) return frame.selectedName end
+        defs.UIDropDownMenu_GetSelectedID = function(frame) return frame.selectedID end
         local function ddEnabled(frame, enabled)
             frame.dropDownEnabled = enabled
             call(ddChild(frame, "Button"), enabled and "Enable" or "Disable")
@@ -2150,10 +2247,14 @@ return function(env)
         defs.UIDropDownMenu_EnableDropDown = function(frame) ddEnabled(frame, true) end
         defs.UIDropDownMenu_DisableDropDown = function(frame) ddEnabled(frame, false) end
 
-        -- AuraUtil: Blizzard_FrameXMLUtil/AuraUtil.lua (live; era reads C_UnitAuras the same way). UnpackAuraData, FindAura,
-        -- FindAuraByName and ForEachAura over C_UnitAuras: an idle character has no auras, so a loop never calls back.
+        -- AuraUtil: Blizzard_FrameXMLUtil/AuraUtil.lua, read from wow-ui-source classic_era (1.15.9.71313, commit 7ad9be4573; with
+        -- Classic/AuraUtil.lua) and forever (1.60.1.71309, commit e52e9b10ac; with Mainline/AuraUtil.lua). Both read C_UnitAuras (era has no
+        -- UnitAura path). UnpackAuraData, FindAura, FindAuraByName, ForEachAura, ProcessAura, the compare functions and RefreshAuras;
+        -- the harness installs only the names a client has (era has no GetUnitAuras, ExpirationAuraCompare, NameAuraCompare ...).
+        -- An idle character has no auras, so a loop never calls back.
+        local dataProvider -- AuraUtil.SetDataProvider; nil is C_UnitAuras
         local function provider(name)
-            local c = _G.C_UnitAuras
+            local c = dataProvider or _G.C_UnitAuras
             local fn = type(c) == "table" and c[name]
             return type(fn) == "function" and fn or nil
         end
@@ -2167,6 +2268,16 @@ return function(env)
             local get = provider("GetAuraDataByIndex")
             local a = get and get(unit, index, filter)
             return type(a) == "table" and a or nil
+        end
+        defs["AuraUtil.SetDataProvider"] = function(p) dataProvider = p end
+        defs["AuraUtil.ClearDataProvider"] = function() dataProvider = nil end
+        defs["AuraUtil.GetAuraDataByAuraInstanceID"] = function(...)
+            local get = provider("GetAuraDataByAuraInstanceID")
+            if get then return get(...) end
+        end
+        defs["AuraUtil.GetUnitAuras"] = function(...) -- forever only
+            local get = provider("GetUnitAuras")
+            if get then return get(...) end
         end
         defs["AuraUtil.UnpackAuraData"] = unpackAura
         defs["AuraUtil.FindAura"] = function(predicate, unit, filter, arg1, arg2, arg3)
@@ -2202,7 +2313,7 @@ return function(env)
                 until token == nil
                 return
             end
-            local index = 1 -- a client with no slot API: walk the aura indexes (unmeasured, chosen)
+            local index = 1 -- a client with no slot API: walk the aura indexes (unmeasured, chosen, gap U10)
             while true do
                 local a = auraAt(unit, index, filter)
                 if not a then return end
@@ -2213,6 +2324,280 @@ return function(env)
             end
         end
         defs["AuraUtil.CreateFilterString"] = function(...) return table.concat({ ... }, "|") end
+
+        -- The compare functions: a sorted aura list puts the player's own auras first. UnitIsUnit is read when called.
+        local function fromPlayer(a) return (a.sourceUnit ~= nil) and _G.UnitIsUnit("player", a.sourceUnit) or false end
+        local function sortExpiry(a) if a.expirationTime == nil or a.expirationTime == 0 then return math.huge end return a.expirationTime end
+        local function playerFirst(a, b) -- the first three rules of DefaultAuraCompare: nil when they tie
+            local af, bf = fromPlayer(a), fromPlayer(b)
+            if af ~= bf then return true, af end
+            if a.isPriorityAura ~= b.isPriorityAura then return true, a.isPriorityAura end
+            if a.canApplyAura ~= b.canApplyAura then return true, a.canApplyAura end
+        end
+        local function defaultCompare(a, b)
+            local decided, answer = playerFirst(a, b)
+            if decided then return answer end
+            return a.auraInstanceID < b.auraInstanceID
+        end
+        defs["AuraUtil.DefaultAuraCompare"] = defaultCompare
+        defs["AuraUtil.BigDefensiveAuraCompare"] = function(a, b)
+            local af, bf = fromPlayer(a), fromPlayer(b)
+            if af ~= bf then return not af end -- prefers an aura the player did not cast
+            if a.expirationTime ~= b.expirationTime then return a.expirationTime > b.expirationTime end
+            return a.auraInstanceID < b.auraInstanceID
+        end
+        defs["AuraUtil.UnitFrameDebuffComparator"] = function(a, b)
+            if a.debuffType ~= b.debuffType then return a.debuffType < b.debuffType end
+            return defaultCompare(a, b)
+        end
+        -- Forever only from here to NameOnlyAuraCompare.
+        defs["AuraUtil.ImportantOnlyAuraCompare"] = function(a, b)
+            local isImportant = _G.C_Spell and _G.C_Spell.IsSpellImportant
+            local ai = a.spellId ~= nil and isImportant(a.spellId)
+            local bi = b.spellId ~= nil and isImportant(b.spellId)
+            if ai ~= bi then return ai end
+            return a.auraInstanceID < b.auraInstanceID
+        end
+        defs["AuraUtil.ExpirationAuraCompare"] = function(a, b)
+            local decided, answer = playerFirst(a, b)
+            if decided then return answer end
+            local ae, be = sortExpiry(a), sortExpiry(b) -- permanent auras sort after timed auras
+            if ae ~= be then return ae < be end
+            return a.auraInstanceID < b.auraInstanceID
+        end
+        defs["AuraUtil.ExpirationOnlyAuraCompare"] = function(a, b)
+            local ae, be = sortExpiry(a), sortExpiry(b)
+            if ae ~= be then return ae < be end
+            return a.auraInstanceID < b.auraInstanceID
+        end
+        defs["AuraUtil.NameOnlyAuraCompare"] = function(a, b)
+            local an, bn = a.name or "", b.name or ""
+            if an ~= bn then return an < bn end
+            return a.auraInstanceID < b.auraInstanceID
+        end
+        defs["AuraUtil.NameAuraCompare"] = function(a, b)
+            local decided, answer = playerFirst(a, b)
+            if decided then return answer end
+            return defs["AuraUtil.NameOnlyAuraCompare"](a, b)
+        end
+        defs["AuraUtil.AuraInstanceIDOnlyAuraCompare"] = function(a, b) return a.auraInstanceID < b.auraInstanceID end
+
+        -- ProcessAura and what it asks. The game caches C_Spell answers until combat starts or ends; here each call asks again, a
+        -- known difference from the source, so a test that changes an answer sees it at once. IsPriorityDebuff reads the class when called (the game reads it once at load): era adds Forbearance
+        -- (25771) for a paladin and Weakened Soul (6788) for a priest, forever only Forbearance (Classic/AuraUtil.lua, Mainline/AuraUtil.lua).
+        local function spellCall(name, ...)
+            local c = _G.C_Spell
+            local fn = type(c) == "table" and c[name]
+            if type(fn) == "function" then return fn(...) end
+        end
+        local MINE = { player = true, pet = true, vehicle = true }
+        local function visibility(spellId)
+            local inCombat = _G.UnitAffectingCombat and _G.UnitAffectingCombat("player")
+            local kinds = _G.Enum and _G.Enum.SpellAuraVisibilityType
+            return spellCall("GetVisibilityInfo", spellId, kinds and (inCombat and kinds.RaidInCombat or kinds.RaidOutOfCombat))
+        end
+        defs["AuraUtil.CheckIsPriorityAura"] = function(spellId) return spellCall("IsPriorityAura", spellId) end
+        defs["AuraUtil.IsPriorityDebuff"] = function(spellId)
+            local class = select(2, _G.UnitClass("player"))
+            if class == "PALADIN" and spellId == 25771 then return true end
+            if era and class == "PRIEST" and spellId == 6788 then return true end
+            return defs["AuraUtil.CheckIsPriorityAura"](spellId)
+        end
+        defs["AuraUtil.ShouldDisplayDebuff"] = function(unitCaster, spellId)
+            local hasCustom, alwaysShowMine, showForMySpec = visibility(spellId)
+            if hasCustom then return showForMySpec or (alwaysShowMine and (MINE[unitCaster] or false)) end
+            return true
+        end
+        defs["AuraUtil.ShouldDisplayBuff"] = function(unitCaster, spellId, canApplyAura)
+            local hasCustom, alwaysShowMine, showForMySpec = visibility(spellId)
+            if hasCustom then return showForMySpec or (alwaysShowMine and (MINE[unitCaster] or false)) end
+            if MINE[unitCaster] and canApplyAura then return not spellCall("IsSelfBuff", spellId) end
+            return false
+        end
+        -- IsBigDefensive reads C_UnitAuras itself, not the data provider (AuraUtil.lua; EditMode data carries isBigDefensive instead). The game
+        -- caches the answer until combat changes; here each call asks again (a known difference from the source, as above). A client without the function errors, as in the game.
+        defs["AuraUtil.IsBigDefensive"] = function(aura)
+            if aura.isBigDefensive ~= nil then return aura.isBigDefensive end
+            local call = _G.securecallfunction or function(fn, ...) return fn(...) end
+            return call(_G.C_UnitAuras.AuraIsBigDefensive, aura.spellId)
+        end
+        -- The debuff border colors, from the DEBUFF_TYPE_*_COLOR globals when called (the game builds the table once at load).
+        -- DEBUFF_DISPLAY_INFO (AuraUtil.lua, both clients): color, abbreviation, basicAtlas and dispelAtlas; forever adds dispelIconAtlas, and "None" has
+        -- neither dispelAtlas nor dispelIconAtlas. GetDebuffDisplayInfoTable builds a new table each call (the game answers one table built at load).
+        -- CVarCallbackRegistry:GetCVarValueBool (Blizzard_SharedXMLBase/CvarUtil.lua) is "the CVar is set and is not "0"". The census stub of the registry answers a
+        -- table, which reads as true for every CVar, so the aura helpers read the CVar themselves (without the cache).
+        local function cvarOn(name)
+            local value = _G.GetCVar(name)
+            return value ~= nil and value ~= "0"
+        end
+        local function debuffTable()
+            local g = _G
+            local info = {}
+            for _, row in ipairs({ { "Magic", g.DEBUFF_TYPE_MAGIC_COLOR, g.DEBUFF_SYMBOL_MAGIC }, { "Curse", g.DEBUFF_TYPE_CURSE_COLOR, g.DEBUFF_SYMBOL_CURSE },
+                { "Disease", g.DEBUFF_TYPE_DISEASE_COLOR, g.DEBUFF_SYMBOL_DISEASE }, { "Poison", g.DEBUFF_TYPE_POISON_COLOR, g.DEBUFF_SYMBOL_POISON },
+                { "Bleed", g.DEBUFF_TYPE_BLEED_COLOR, g.DEBUFF_SYMBOL_BLEED } }) do
+                local key = row[1]:lower()
+                info[row[1]] = { color = row[2], abbreviation = row[3], basicAtlas = "ui-debuff-border-" .. key .. "-noicon", dispelAtlas = "ui-debuff-border-" .. key .. "-icon",
+                    dispelIconAtlas = not era and ("RaidFrame-Icon-Debuff" .. row[1]) or nil }
+            end
+            info.None = { color = g.DEBUFF_TYPE_NONE_COLOR, abbreviation = "", basicAtlas = "ui-debuff-border-default-noicon" }
+            return info
+        end
+        local function debuffInfo(dispelType)
+            local info = debuffTable()
+            return info[dispelType] or info.None
+        end
+        defs["AuraUtil.GetAuraBorderColor"] = function(dispelType) return debuffInfo(dispelType).color end -- forever only
+        defs["AuraUtil.SetAuraBorderColor"] = function(borderRegion, dispelType) borderRegion:SetVertexColor(debuffInfo(dispelType).color:GetRGBA()) end
+        defs["AuraUtil.SetAuraSymbol"] = function(fontstring, dispelType)
+            if cvarOn("colorblindMode") then
+                fontstring:SetText(debuffInfo(dispelType).abbreviation)
+                fontstring:Show()
+            else
+                fontstring:Hide()
+            end
+        end
+        defs["AuraUtil.GetDebuffDisplayInfoTable"] = debuffTable
+        -- Era: the border is only the dispel color (Classic/AuraUtil.lua, showDispelType is not supported); forever sets an atlas (Mainline/AuraUtil.lua).
+        defs["AuraUtil.SetAuraBorderAtlas"] = function(borderRegion, dispelType, showDispelType)
+            if era then return _G.AuraUtil.SetAuraBorderColor(borderRegion, dispelType) end
+            local info = debuffInfo(dispelType)
+            borderRegion:SetAtlas(showDispelType and info.dispelAtlas or info.basicAtlas, _G.TextureKitConstants and _G.TextureKitConstants.IgnoreAtlasSize)
+        end
+        defs["AuraUtil.SetAuraBorderAtlasFromAura"] = function(borderRegion, auraData, showDispelType)
+            if auraData.isHarmful then
+                borderRegion:Show()
+                _G.AuraUtil.SetAuraBorderAtlas(borderRegion, auraData.dispelName, showDispelType)
+            else
+                borderRegion:Hide()
+            end
+        end
+        -- CheckSetAtlas (Blizzard_SharedXMLBase/TextureUtil.lua): the census stub answers nothing.
+        defs.CheckSetAtlas = function(texture, atlasName, ...)
+            if _G.C_Texture.GetAtlasInfo(atlasName) then
+                texture:SetAtlas(atlasName, ...)
+                return true
+            end
+            return false
+        end
+        defs["AuraUtil.GetAuraDispelTypeIcon"] = function(dispelType) return debuffInfo(dispelType).dispelIconAtlas end -- forever only
+        defs["AuraUtil.SetAuraDispelTypeIcon"] = function(texture, dispelType) -- forever only
+            if not _G.CheckSetAtlas(texture, _G.AuraUtil.GetAuraDispelTypeIcon(dispelType), _G.TextureKitConstants and _G.TextureKitConstants.IgnoreAtlasSize) then
+                texture:SetTexture(nil)
+            end
+        end
+        -- Forever only: a filter string is valid when each component, apart from a leading "!", is a value of AuraUtil.AuraFilters. The string is split at each
+        -- "|" and space, and empty components are skipped.
+        defs["AuraUtil.IsValidFilterString"] = function(filterString)
+            local negation, filters = _G.AuraUtil.AuraFilterNegationPrefix, _G.AuraUtil.AuraFilters
+            for component in (filterString .. "|"):gmatch("([^| ]*)[| ]") do
+                local negated = component:sub(1, #negation) == negation
+                if negated then component = component:sub(#negation + 1) end
+                if negated and component == "" then return false, "A negation prefix ('!') must be followed by a filter component." end
+                if component ~= "" then
+                    local known = false
+                    for _, v in pairs(filters) do if v == component then known = true end end
+                    if not known then return false, ("Unknown aura filter component: '%s'"):format(component) end
+                end
+            end
+            return true
+        end
+        defs["AuraUtil.IsRoleAura"] = function(aura) return aura.isTankRoleAura or aura.isHealerRoleAura or aura.isDPSRoleAura end
+        defs["AuraUtil.ProcessAura"] = function(aura, displayOnlyDispellable, ignoreBuffs, ignoreDebuffs, ignoreDispelDebuffs)
+            local U = _G.AuraUtil
+            local changed, kind = U.AuraUpdateChangedType, U.UnitFrameDebuffType
+            if aura == nil or aura.isNameplateOnly then return changed.None end
+            local boss = aura.isBossAura or U.IsRoleAura(aura)
+            if boss and not aura.isRaid and not ignoreDebuffs then
+                aura.debuffType = aura.isHarmful and kind.BossDebuff or kind.BossBuff
+                return changed.Debuff
+            elseif aura.isHarmful and not aura.isRaid and not ignoreDebuffs then
+                if U.IsPriorityDebuff(aura.spellId) then
+                    aura.debuffType = kind.PriorityDebuff
+                    return changed.Debuff
+                elseif not displayOnlyDispellable and U.ShouldDisplayDebuff(aura.sourceUnit, aura.spellId) then
+                    aura.debuffType = kind.NonBossDebuff
+                    return changed.Debuff
+                end
+            elseif aura.isHelpful and not ignoreBuffs and U.ShouldDisplayBuff(aura.sourceUnit, aura.spellId, aura.canApplyAura) then
+                aura.isBuff = true
+                aura.isPriorityAura = U.IsPriorityDebuff(aura.spellId)
+                return changed.Buff
+            elseif aura.isHarmful and aura.isRaid then
+                if displayOnlyDispellable and not ignoreDebuffs and not boss and U.ShouldDisplayDebuff(aura.sourceUnit, aura.spellId)
+                    and not U.IsPriorityDebuff(aura.spellId) then
+                    aura.debuffType = kind.NonBossRaidDebuff
+                    return changed.Debuff
+                elseif not ignoreDispelDebuffs and U.DispellableDebuffTypes[aura.dispelName] ~= nil then
+                    aura.debuffType = boss and kind.BossDebuff or kind.NonBossRaidDebuff
+                    return changed.Dispel
+                end
+            end
+            return changed.None
+        end
+
+        -- RefreshAuras: the party and pet frames' buff and debuff buttons (Name .. suffix .. n, with Icon, Border and Cooldown children).
+        -- A button the frame lacks ends a buff loop; a missing debuff button errors, as it does in the game. SHOW_CASTABLE_DEBUFFS and
+        -- the two CVars are read when called.
+        local function showCooldown(button, expirationTime, duration)
+            local cd = _G[button .. "Cooldown"]
+            if cd then _G.CooldownFrame_Set(cd, expirationTime - duration, duration, true) end
+        end
+        local function refreshBuffs(frame, unit, numBuffs, suffix, checkCVar)
+            local frameName = frame:GetName()
+            frame.hasDispellable = nil
+            numBuffs = numBuffs or _G.MAX_PARTY_BUFFS
+            suffix = suffix or "Buff"
+            local filter = (checkCVar and cvarOn("showCastableBuffs") and _G.UnitCanAssist("player", unit)) and "HELPFUL|RAID" or "HELPFUL"
+            local shown = 0
+            defs["AuraUtil.ForEachAura"](unit, filter, numBuffs, function(_, icon, _, _, duration, expirationTime)
+                if icon then
+                    shown = shown + 1
+                    local name = frameName .. suffix .. shown
+                    _G[name .. "Icon"]:SetTexture(icon)
+                    showCooldown(name, expirationTime, duration)
+                    _G[name]:Show()
+                end
+                return shown >= numBuffs
+            end)
+            for i = shown + 1, numBuffs do
+                local button = _G[frameName .. suffix .. i]
+                if not button then break end
+                button:Hide()
+            end
+        end
+        local function refreshDebuffs(frame, unit, numDebuffs, suffix, checkCVar)
+            local frameName = frame:GetName()
+            suffix = suffix or "Debuff"
+            local base = frameName .. suffix
+            frame.hasDispellable = nil
+            numDebuffs = numDebuffs or _G.MAX_PARTY_DEBUFFS
+            local total = 0
+            local unitStatus, statusColor -- the party frame's status overlay, tinted by the global debuffColor (nil unless an addon sets it)
+            local isEnemy = _G.UnitCanAttack("player", unit)
+            local filter = (checkCVar and cvarOn("showDispelDebuffs") and _G.UnitCanAssist("player", unit)) and "HARMFUL|RAID" or "HARMFUL"
+            if unit:sub(1, 5) == "party" then unitStatus = _G[frameName .. "Status"] end
+            defs["AuraUtil.ForEachAura"](unit, filter, numDebuffs, function(_, icon, _, debuffType, duration, expirationTime, caster)
+                if icon and (_G.SHOW_CASTABLE_DEBUFFS == "0" or not isEnemy or caster == "player") then
+                    total = total + 1
+                    local name = base .. total
+                    _G[name .. "Icon"]:SetTexture(icon)
+                    _G.AuraUtil.SetAuraBorderColor(_G[name .. "Border"], debuffType)
+                    statusColor = _G.debuffColor
+                    frame.hasDispellable = 1
+                    showCooldown(name, expirationTime, duration)
+                    _G[name]:Show()
+                end
+                return total >= numDebuffs
+            end)
+            for i = total + 1, numDebuffs do _G[base .. i]:Hide() end
+            frame.debuffTotal = total
+            if frame.numDebuffs and total >= frame.numDebuffs then frame.debuffCountdown = 30 end
+            if unitStatus and statusColor then unitStatus:SetVertexColor(statusColor.r, statusColor.g, statusColor.b) end
+        end
+        defs["AuraUtil.RefreshAuras"] = function(frame, unit, numAuras, suffix, checkCVar, showBuffs)
+            if showBuffs then refreshBuffs(frame, unit, numAuras, suffix, checkCVar) else refreshDebuffs(frame, unit, numAuras, suffix, checkCVar) end
+        end
 
         -- ItemLocation and ItemLocationMixin: Blizzard_ObjectAPI/Classic/ItemLocation.lua (era) and Mainline/ItemLocation.lua (forever), same
         -- code. IsValid asks C_Item.DoesItemExist, so an idle character's slots are not valid.
@@ -2283,22 +2668,59 @@ return function(env)
                 if c.owner ~= nil then c.fn(c.owner, ...) else c.fn(...) end
             end
         end
+        function MSM:OnLoad()
+            local cf = rawget(_G, "CreateFrame")
+            if type(cf) == "function" then
+                if not self.Slider then self.Slider = cf("Slider", nil, self) end
+                if not self.Back then self.Back = cf("Button", nil, self) end
+                if not self.Forward then self.Forward = cf("Button", nil, self) end
+            end
+            if self.Back then
+                call(self.Back, "SetScript", "OnClick", function()
+                    if not self:IsEnabled() or self.value == nil or self.valueStep == nil then return end
+                    local nextVal = self.value - self.valueStep
+                    if self.minValue ~= nil and nextVal < self.minValue then nextVal = self.minValue end
+                    self:SetValue(nextVal)
+                end)
+            end
+            if self.Forward then
+                call(self.Forward, "SetScript", "OnClick", function()
+                    if not self:IsEnabled() or self.value == nil or self.valueStep == nil then return end
+                    local nextVal = self.value + self.valueStep
+                    if self.maxValue ~= nil and nextVal > self.maxValue then nextVal = self.maxValue end
+                    self:SetValue(nextVal)
+                end)
+            end
+            self:UpdateStepperStates()
+        end
+        function MSM:UpdateStepperStates()
+            local en = self:IsEnabled()
+            call(self.Slider, en and "Enable" or "Disable")
+            local canBack = en and (self.minValue == nil or self.value == nil or self.value > self.minValue)
+            local canFwd = en and (self.maxValue == nil or self.value == nil or self.value < self.maxValue)
+            call(self.Back, canBack and "Enable" or "Disable")
+            call(self.Forward, canFwd and "Enable" or "Disable")
+        end
         function MSM:Init(value, minValue, maxValue, steps, formatters)
             self.minValue, self.maxValue, self.valueStep, self.value = minValue, maxValue, (maxValue - minValue) / steps, value
             self.formatters = formatters
             call(self.Slider, "SetMinMaxValues", minValue, maxValue)
             call(self.Slider, "SetValueStep", self.valueStep)
             call(self.Slider, "SetValue", value)
+            self:UpdateStepperStates()
         end
         function MSM:SetValue(value)
+            if self.minValue ~= nil and value < self.minValue then value = self.minValue end
+            if self.maxValue ~= nil and value > self.maxValue then value = self.maxValue end
             if value == self.value then return end
             self.value = value
             call(self.Slider, "SetValue", value)
+            self:UpdateStepperStates()
             self:TriggerEvent("OnValueChanged", value)
         end
         function MSM:GetValue() return self.value end
         function MSM:GetMinMaxValues() return self.minValue, self.maxValue end
-        function MSM:SetEnabled(enabled) self.ctEnabled = enabled end
+        function MSM:SetEnabled(enabled) self.ctEnabled = enabled; self:UpdateStepperStates() end
         function MSM:IsEnabled() return self.ctEnabled ~= false end
         defs.MinimalSliderWithSteppersMixin = MSM
         defs.CreateMinimalSliderFormatter = function(labelType, value)
@@ -2331,13 +2753,61 @@ return function(env)
         end
         function DB:GetMenuDescription() return self.menuDescription end
         function DB:HasElements() return self.menuDescription and #self.menuDescription.elements > 0 or false end
-        function DB:ClearMenuState() self.menuDescription, self.menuGenerator = nil, nil end
-        function DB:IsMenuOpen() return false end
+        function DB:ClearMenuState() self.menuDescription, self.menuGenerator, self._menuOpen = nil, nil, false end
+        function DB:IsMenuOpen() return self._menuOpen == true end
+        function DB:OpenMenu()
+            if not self.menuDescription then self:GenerateMenu() end
+            self._menuOpen = true
+            return self.menuDescription
+        end
+        function DB:CloseMenu() self._menuOpen = false end
+        function DB:UpdateSelections()
+            local elems = self.menuDescription and self.menuDescription.elements or {}
+            for _, el in ipairs(elems) do
+                if type(el.isSelected) == "function" and el.isSelected(el.data) then
+                    if el.text ~= nil then call(self, "SetText", el.text) end
+                    return el
+                end
+            end
+        end
+        function DB:Pick(indexOrText)
+            if not self.menuDescription then self:GenerateMenu() end
+            local elems = self.menuDescription and self.menuDescription.elements or {}
+            local target
+            if type(indexOrText) == "number" then
+                target = elems[indexOrText]
+            else
+                for _, el in ipairs(elems) do if el.text == indexOrText then target = el; break end end
+            end
+            if not target then return false end
+            if type(target.setSelected) == "function" then
+                target.setSelected(target.data)
+            elseif type(target.responder) == "function" then
+                target.responder(target.data)
+            elseif type(target.callback) == "function" then
+                target.callback(target.data)
+            end
+            if target.text ~= nil then call(self, "SetText", target.text) end
+            self:UpdateSelections()
+            self._menuOpen = false
+            return true
+        end
+        function DB:Rotate(delta)
+            if not self.menuDescription then self:GenerateMenu() end
+            local elems = self.menuDescription and self.menuDescription.elements or {}
+            if #elems == 0 then return false end
+            local cur = 0
+            for i, el in ipairs(elems) do
+                if type(el.isSelected) == "function" and el.isSelected(el.data) then cur = i; break end
+            end
+            local nextIdx = ((cur - 1 + (delta or 1)) % #elems) + 1
+            return self:Pick(nextIdx)
+        end
         env.widgets9 = { dropdownbutton = DB }
 
         -- === Small objects (feat/l9-docobj): the duration, formatter, config and calculator objects documented in
         -- Blizzard_APIDocumentationGenerated (LuaDurationObjectAPI, NumericRuleFormatterAPI, DurationTextBindingObjectAPI, AbbreviateConfigAPI,
-        -- UnitHealPredictionCalculatorAPI). Unmeasured and chosen: the real ones are userdata the client keeps; these are tables with the
+        -- UnitHealPredictionCalculatorAPI). Unmeasured and chosen (gap U5): the real ones are userdata the client keeps; these are tables with the
         -- documented methods and an idle answer (a zero duration, no heals). A method the documentation lacks stays missing.
         local function getTime() local g = rawget(_G, "GetTime"); return type(g) == "function" and g() or 0 end
         local DUR, durState = {}, setmetatable({}, { __mode = "k" })
@@ -2672,6 +3142,15 @@ return function(env)
                 _G.UIDROPDOWNMENU_INIT_MENU = dropDownFrame
                 dropDownFrame.initialize(dropDownFrame, level, menuList)
             end
+            -- Measured (gap W15): the list shows on FULLSCREEN_DIALOG with one anchor, 16 high for each button and 15 above and below.
+            local listFrame = _G["DropDownList" .. level]
+            if type(listFrame) == "table" then
+                call(listFrame, "SetFrameStrata", "FULLSCREEN_DIALOG")
+                call(listFrame, "ClearAllPoints")
+                call(listFrame, "SetPoint", "TOPLEFT", _G.UIParent, "BOTTOMLEFT", 0, 0)
+                call(listFrame, "SetHeight", (listFrame.numButtons or 0) * 16 + 30)
+                call(listFrame, "Show")
+            end
         end
         -- CloseMenus (Blizzard_UIParentPanelManager): closes the drop-down menus and the special windows.
         defs.CloseMenus = function() defs.CloseDropDownMenus(); defs.CloseSpecialWindows() end
@@ -2706,7 +3185,33 @@ return function(env)
             "ActionButtonDown", "ScrollingEdit_OnCursorChanged", "SecureHandlerSetFrameRef", "RegisterUnitWatch", "UnregisterUnitWatch",
             "BNSendGameData", "SetUIPanelAttribute", "SharedTooltip_SetBackdropStyle", "TimerTracker_StartTimerOfType", "UIParentLoadAddOn",
         }) do defs[name] = noop end
-        defs.ChatEdit_GetActiveWindow = function() return nil end -- no chat edit box is open
+        -- Measured (gap W18, Era 1.15.9.71313 and Forever 1.60.1.71309): with the chat box open (Enter), ChatEdit_GetActiveWindow answers
+        -- the box, an EditBox that is shown and has focus, with chatType SAY, and ChatEdit_InsertLink answers true and inserts the link at
+        -- the cursor. Nothing opens it until the addon calls ChatFrame_OpenChat; the idle character has none open.
+        local openChat
+        defs.ChatFrame_OpenChat = function(text)
+            local box = _G.ChatFrame1EditBox
+            if type(box) ~= "table" then return end
+            call(box, "Show")
+            call(box, "SetAttribute", "chatType", "SAY")
+            call(box, "SetText", type(text) == "string" and text or "")
+            call(box, "SetFocus")
+            openChat = box
+        end
+        defs.ChatEdit_ActivateChat = function(box)
+            box = box or _G.ChatFrame1EditBox
+            if type(box) ~= "table" then return end
+            call(box, "Show")
+            call(box, "SetFocus")
+            openChat = box
+        end
+        defs.ChatEdit_DeactivateChat = function(box)
+            if box == openChat then call(box, "ClearFocus"); call(box, "Hide"); openChat = nil end
+        end
+        defs.ChatEdit_GetActiveWindow = function()
+            if openChat and call(openChat, "IsShown") then return openChat end
+            return nil
+        end
         defs.GetLFGMode = function() return nil end -- not queued
 
         -- The names this block sets: a census answer for one of them (nothing, as the stub gave) does not replace it (H.level8).

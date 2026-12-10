@@ -9,7 +9,7 @@
 -- An area given as false is cleared. Areas: player, equipment, bags, auras, quests, spellbook, talents, actionbars, group, target,
 -- focus, mouseover, pet, targettarget, money, reputation, skills, professions, tradeskill, mail, guild, currencies, cooldowns, cursor,
 -- instance, stats, rest, known, active, merchant. The signatures cite the wiki (API <name>) and Blizzard's source; item and spell names
--- come from the harvest (env.data) and are a placeholder ("Item 6948") for an id it lacks: unmeasured.
+-- come from the harvest (env.data) and are a placeholder ("Item 6948") for an id it lacks: unmeasured (gap I5).
 local MAXSLOT = 19
 local QM = 134400 -- INV_Misc_QuestionMark
 local QUAL = { [0] = "ff9d9d9d", [1] = "ffffffff", [2] = "ff1eff00", [3] = "ff0070dd", [4] = "ffa335ee", [5] = "ffff8000", [6] = "ffe6cc80", [7] = "ff00ccff", [8] = "ff00ccff" }
@@ -38,6 +38,24 @@ local function copy(v, seen)
     seen[v] = out
     for k, x in pairs(v) do out[k] = copy(x, seen) end
     return out
+end
+
+-- Forever secret-value proxy (#476): raises on tainted arithmetic or comparisons while issecretvalue(v) is true.
+local SECRET_VALUES = setmetatable({}, { __mode = "k" })
+local function secretErr() error("attempt to perform arithmetic or comparison on a secret value", 2) end
+local SECRET_MT = { __add = secretErr, __sub = secretErr, __mul = secretErr, __div = secretErr, __mod = secretErr,
+    __pow = secretErr, __unm = secretErr, __lt = secretErr, __le = secretErr, __concat = secretErr, __len = secretErr,
+    __tostring = function() return "<secret>" end }
+local function makeSecret(v)
+    local box = setmetatable({ _v = v }, SECRET_MT)
+    SECRET_VALUES[box] = true
+    return box
+end
+local function isSecRestricted(client, S, flag)
+    if client == "era" then return false end
+    local s = S.secrets
+    if type(s) ~= "table" then return false end
+    return s.all == true or (flag ~= nil and s[flag] == true)
 end
 
 return function(env)
@@ -88,8 +106,14 @@ return function(env)
         r.name = r.name or (type(h) == "table" and h.name) or (type(h) == "string" and h) or ("Item " .. r.id)
         r.quality = r.quality or (type(h) == "table" and h.quality) or 1
         r.count = r.count or 1
+        if r.tooltip ~= nil and type(r.tooltip) ~= "table" then error("an item's tooltip is a list of lines: text or { left =, right =, color = }", 0) end
         r.texture = r.texture or (type(h) == "table" and h.icon) or QM
-        r.link = r.link or ("|c%s|Hitem:%d:0:0:0:0:0:0:0:%d:0:0:0:0:0:0|h[%s]|h|r"):format(QUAL[r.quality] or QUAL[1], r.id, level, r.name)
+        -- The link of a real item (measured, CTProbe gap I20, Era 1.15.9.71313 and Forever 1.60.1.71309): empty fields, the character's level in the 8th after the id.
+        -- Era: |cffRRGGBB colour, 19 colons. Forever: the colour is a name, |cnIQ<quality>:, and the first field after the level holds 1482 (20 colons).
+        if not r.link then
+            local colour = client == "forever" and ("nIQ%d:"):format(r.quality) or (QUAL[r.quality] or QUAL[1])
+            r.link = ("|c%s|Hitem:%d::::::::%d%s|h[%s]|h|r"):format(colour, r.id, level, client == "forever" and ":1482:::::::::" or "::::::::::", r.name)
+        end
         return r
     end
     local function spellOf(spec)
@@ -128,10 +152,13 @@ return function(env)
         local rec = S.player
         local name = BASE_NAME or function() return "Tester" end
         local _, file = BASE_CLASS and BASE_CLASS("player")
+        local class = rec.class or file or "WARRIOR"
+        -- A fresh Warrior has no rage: 0 of 100 (measured, Era 1.15.9 CTProbe v19, level 1; gap U4). The other powers start full.
+        local rage = (rec.powerType or (POWER[class] or {})[1]) == 1
         local out = {
             exists = true, name = rec.name or name("player"), level = rec.level or level, guid = guid, player = true, connected = true,
-            health = rec.health or 100, maxHealth = rec.maxHealth or rec.health or 100, power = rec.power or 100, maxPower = rec.maxPower or rec.power or 100,
-            dead = rec.dead, ghost = rec.ghost, afk = rec.afk, class = rec.class or file or "WARRIOR", powerType = rec.powerType, combat = rec.combat, pvp = rec.pvp,
+            health = rec.health or 100, maxHealth = rec.maxHealth or rec.health or 100, power = rec.power or (rage and 0 or 100), maxPower = rec.maxPower or rec.power or 100,
+            dead = rec.dead, ghost = rec.ghost, afk = rec.afk, class = class, powerType = rec.powerType, combat = rec.combat, pvp = rec.pvp,
             guild = S.guild and true or false, role = rec.role, isPlayer = true, sex = rec.sex, specID = rec.specID, lootSpecID = rec.lootSpecID,
             vehicle = rec.vehicle, deserter = rec.deserter, randomCooldown = rec.randomCooldown, threat = rec.threat, canAssist = true,
             cast = rec.cast, incomingHeal = rec.incomingHeal, realmRelation = rec.realmRelation, phaseReason = rec.phaseReason,
@@ -225,15 +252,21 @@ return function(env)
     onUnit("UnitLevel", function(r) return r.level end, 0)
     onUnit("UnitEffectiveLevel", function(r) return r.level end, 0)
     onUnit("UnitSex", function(r) return r.sex or 2 end)
-    onUnit("UnitHealth", function(r) return r.dead and 0 or r.health end, 0)
+    def("issecretvalue", function(_, v) return SECRET_VALUES[v] == true end)
+    def("canaccessvalue", function(_, v) return SECRET_VALUES[v] ~= true end)
+
+    onUnit("UnitHealth", function(r)
+        local v = r.dead and 0 or r.health
+        return isSecRestricted(client, S, "health") and makeSecret(v) or v
+    end, 0)
     onUnit("UnitHealthMax", function(r) return r.maxHealth end, 0)
-    onUnit("UnitHealthPercent", function(r) return r.maxHealth > 0 and (r.dead and 0 or r.health) * 100 / r.maxHealth or 0 end, 0)
+    onUnit("UnitHealthPercent", function(r) return r.maxHealth > 0 and (r.dead and 0 or r.health) / r.maxHealth or 0 end, 0) -- a ratio: measured, Era 1.15.9 (gap U4)
     local function powerOf(r) local t = POWER[r.class or ""] or { 0, "MANA" }; return r.powerType or t[1], t[2] end
     def("UnitPower", function(before, u, kind)
         local r = unitRec(u)
         if not r then return 0 end
-        if kind == nil or kind == powerOf(r) then return r.power end
-        return 0
+        local v = (kind == nil or kind == powerOf(r)) and r.power or 0
+        return isSecRestricted(client, S, "power") and makeSecret(v) or v
     end)
     def("UnitPowerMax", function(before, u, kind)
         local r = unitRec(u)
@@ -241,7 +274,7 @@ return function(env)
         if kind == nil or kind == powerOf(r) then return r.maxPower end
         return 0
     end)
-    onUnit("UnitPowerPercent", function(r) return r.maxPower > 0 and r.power * 100 / r.maxPower or 0 end, 0)
+    onUnit("UnitPowerPercent", function(r) return r.maxPower > 0 and r.power / r.maxPower or 0 end, 0)
     onUnit("UnitPowerType", function(r) local id, token = powerOf(r); return id, token end)
     onUnit("UnitIsDead", function(r) return r.dead and true or false end, false)
     onUnit("UnitIsGhost", function(r) return r.ghost and true or false end, false)
@@ -256,11 +289,13 @@ return function(env)
     onUnit("UnitCreatureType", function(r) return r.creatureType or (r.player and "Humanoid" or nil) end)
     onUnit("UnitIsInMyGuild", function(r) return r.sameGuild and true or false end, false)
     onUnit("UnitIsCorpse", function(r) return r.dead and r.corpse and true or false end, false)
-    for path, flag in pairs({ UnitIsBossMob = "boss", UnitIsBattlePet = "battlePet", UnitIsBattlePetCompanion = "battlePetCompanion",
+    for path, flag in pairs({ UnitIsBossMob = "boss", UnitIsBattlePetCompanion = "battlePetCompanion",
         UnitIsWildBattlePet = "wildBattlePet", UnitIsMercenary = "mercenary", UnitIsLieutenant = "lieutenant", UnitIsPVPSanctuary = "sanctuary",
         UnitHasVehiclePlayerFrameUI = "vehicle", UnitHasLFGDeserter = "deserter", UnitHasLFGRandomCooldown = "randomCooldown" }) do
         onUnit(path, function(r) return r[flag] and true or false end, false)
     end
+    -- UnitIsBattlePet answers one nil for a unit that is no battle pet (measured: CTProbe v16, Era 1.15.9, gap U5), true for one the state marks.
+    onUnit("UnitIsBattlePet", function(r) return r.battlePet and true or nil end)
     onUnit("UnitThreatSituation", function(r) return r.threat end)
     onUnit("UnitThreatPercentageOfLead", function() return nil end)
     local function hostile(r) return r.hostile and true or false end
@@ -297,10 +332,15 @@ return function(env)
         end
     end)
     -- A unit that is not there has no name, class or race (wiki: API UnitName: nil when the unit does not exist).
+    -- (unmeasured, chosen; matches UnitNameUnmodified gap U7): Forever returns the normalized realm for the player; Era returns nil.
     def("UnitName", function(before, u)
         local r = unitRec(u)
         if not r then return nil end
-        return r.name, lower(u) ~= "player" and r.realm or nil
+        if lower(u) == "player" then
+            if client == "forever" then return r.name, r.realm or "Realm" end
+            return r.name, nil
+        end
+        return r.name, r.realm
     end, true)
     def("GetUnitName", function(before, u, showServer)
         local r = unitRec(u)
@@ -434,20 +474,31 @@ return function(env)
         for _, i in pairs(S.equipment) do
             if i.maxDurability then cost = cost + (i.maxDurability - (i.durability or i.maxDurability)) * (i.repairCost or 10) end
         end
-        return cost, S.merchant and S.merchant.canRepair and true or false
+        -- Measured (CTProbe gaps, Era 1.15.9.71313 and Forever 1.60.1.71309, gap I3): away from a repair vendor one value; at one, two, and the second is true only when something costs money.
+        if not (S.merchant and S.merchant.canRepair) then return cost end
+        return cost, cost > 0
     end
 
     -- ===== bags, bank =====
+    -- Measured (CTProbe gap I7, Era 1.15.9.71313 and Forever 1.60.1.71309, #412): bank container (-1) holds 24 slots on Era and 32 on Forever.
+    local function bankSlots()
+        return client == "forever" and 32 or (rawget(_G, "NUM_BANKGENERIC_SLOTS") or 24)
+    end
+    if rawget(_G, "BANK_CONTAINER") == nil then _G.BANK_CONTAINER = -1 end
     local function bagOf(bag) return S.bags[tonumber(bag)] end
     local function slotItem(bag, slot) local b = bagOf(bag); return b and b.slots[tonumber(slot)] end
     local function bagSize(bag)
         local b = bagOf(bag)
         if b then return b.size end
+        if tonumber(bag) == -1 then return bankSlots() end
         return 0
     end
     local function free(bag)
         local b = bagOf(bag)
-        if not b then return 0, 0 end
+        if not b then
+            if tonumber(bag) == -1 then return bankSlots(), 0 end
+            return 0, 0
+        end
         local n = 0
         for i = 1, b.size do if not b.slots[i] then n = n + 1 end end
         return n, b.bagType or 0
@@ -500,16 +551,25 @@ return function(env)
             return tonumber(s:match("spell:(%d+)")) or s
         end
     end
+    -- Measured (CTProbe v19, Era 1.15.9 and Forever 1.60.1, gap S1): the table form answers nothing for an id the game does not have, and an item id
+    -- it does not have answers 0, 0, 0. An id past the game's data (more than 9999999, such as the probe's 999999999) stands for such an id here.
+    local function pastData(k) return type(k) == "number" and k > 9999999 end
     d.GetSpellCooldown = function(s) local k = spellKey(s); if k == nil then return end; return cdOf("spells", k) end
     d["C_Spell.GetSpellCooldown"] = function(s)
-        local k = spellKey(s); if k == nil then return end
+        local k = spellKey(s); if k == nil or pastData(k) then return end
         local a, b, c, m = cdOf("spells", k)
         return { startTime = a, duration = b, isEnabled = c == 1, modRate = m }
     end
-    d.GetItemCooldown = function(i) if i == nil then return end; local a, b = cdOf("items", tonumber(i)); return a, b, 1 end
+    d.GetItemCooldown = function(i) if i == nil then return end; local a, b = cdOf("items", tonumber(i)); return a, b, pastData(tonumber(i)) and 0 or 1 end
     d["C_Item.GetItemCooldown"] = d.GetItemCooldown
     d["C_Container.GetItemCooldown"] = d.GetItemCooldown
-    d.GetActionCooldown = function(slot) if slot == nil then return end; return cdOf("actions", tonumber(slot)) end
+    -- An empty action slot is not enabled: 0, 0, false, 1 (measured, CTProbe v19, Era 1.15.9 and Forever 1.60.1, gap S1).
+    d.GetActionCooldown = function(slot)
+        if slot == nil then return end
+        local n = tonumber(slot)
+        if not S.actionbars[n] and not (S.cooldowns.actions and S.cooldowns.actions[n]) then return 0, 0, false, 1 end
+        return cdOf("actions", n)
+    end
     d.IsCurrentSpell = function(s) local k = spellKey(s); return k ~= nil and S.active[k] and true or false end
     d["C_Spell.IsCurrentSpell"] = d.IsCurrentSpell
     d.GetActionLossOfControlCooldown = function() return 0, 0 end
@@ -545,7 +605,9 @@ return function(env)
             isHelpful = not a.harmful, isHarmful = a.harmful and true or false, canApplyAura = a.canApply and true or false,
             isFromPlayerOrPlayerPet = (a.source == "player" or a.source == "pet"), isBossAura = a.boss and true or false,
             isRaid = a.raid and true or false, isNameplateOnly = false, nameplateShowAll = a.nameplateShowAll and true or false,
-            nameplateShowPersonal = a.nameplateShowPersonal and true or false, points = a.points or {}, timeMod = a.timeMod or 1, charges = 0, maxCharges = 0 }
+            nameplateShowPersonal = a.nameplateShowPersonal and true or false, points = a.points or {}, timeMod = a.timeMod or 1,
+            -- Measured (CTProbe v19, Era 1.15.9 and Forever 1.60.1, gap U10): these five booleans are in the table; charges and maxCharges are not.
+            canActivePlayerDispel = false, hideOnPartyFrames = false, isDPSRoleAura = false, isHealerRoleAura = false, isTankRoleAura = false }
     end
     d.UnitAura = function(u, i, f) return tuple(pick(u, i, f, "helpful")) end
     d.UnitBuff = function(u, i, f) return tuple(pick(u, i, (f or "") .. " HELPFUL")) end
@@ -580,6 +642,43 @@ return function(env)
         local out = {}
         for _, i in ipairs(slots(u, f, max)) do out[#out + 1] = auraData(u, auraList(u)[i]) end
         return out
+    end
+
+    -- ===== tooltip lines of gear, bag items and auras (gap T3) =====
+    -- GameTooltip:SetInventoryItem, SetBagItem, SetUnitAura, SetUnitBuff and SetUnitDebuff show the item's or aura's lines (TOOLTIP9 in
+    -- tests/harness.lua asks st.frames.charTooltip). Measured (CTProbe v19, Era 1.15.9.71313 and Forever 1.60.1.71309, gap T3): the name is the
+    -- first line, white for a common item and the quality colour above it (green for an uncommon one), an aura name is gold (1, 0.82, 0 on Era,
+    -- 1, 0.824, 0 on Forever) and every other line is white (an aura's own "Spell ID" and time lines are gold; a "Use:" line is green).
+    -- Chosen, not measured (gap T3): the lines after the name are the test's own data (item or aura field tooltip = { "text", { left =, right =, color =,
+    -- rightColor = } }), and an item or aura with no tooltip field shows its name alone. Forever shows an aura's dispel type at the right of the name.
+    local QRGB = { [0] = { 0.616, 0.616, 0.616 }, [1] = { 1, 1, 1 }, [2] = { 0.118, 1, 0 }, [3] = { 0, 0.439, 0.867 }, [4] = { 0.639, 0.208, 0.933 },
+        [5] = { 1, 0.502, 0 }, [6] = { 0.9, 0.8, 0.5 }, [7] = { 0, 0.8, 1 }, [8] = { 0, 0.8, 1 } }
+    local function tipLines(first, extra)
+        local out = { first }
+        for _, l in ipairs(extra or {}) do
+            local t = type(l) == "table" and l or { left = l }
+            out[#out + 1] = { left = t.left, right = t.right, color = t.color or { 1, 1, 1 }, rightColor = t.right ~= nil and (t.rightColor or { 1, 1, 1 }) or nil }
+        end
+        return out
+    end
+    local function itemTip(it)
+        if not it then return nil end
+        return tipLines({ left = it.name, color = QRGB[it.quality] or QRGB[1] }, it.tooltip)
+    end
+    local function auraTip(a)
+        if not a then return nil end
+        local gold = { 1, client == "forever" and 0.824 or 0.82, 0 }
+        local first = { left = a.name, color = gold }
+        if client == "forever" and a.dispelName then first.right, first.rightColor = a.dispelName, gold end
+        return tipLines(first, a.tooltip)
+    end
+    -- kind "inventory" (unit, slot), "bag" (bag, slot) or "aura" (unit, index, filter, whenNone); nil is no such thing.
+    if st.frames then
+        st.frames.charTooltip = function(kind, a, b, c, whenNone)
+            if kind == "inventory" then return itemTip(worn(a, b)) end
+            if kind == "bag" then return itemTip(slotItem(a, b)) end
+            if kind == "aura" then return auraTip(pick(a, tonumber(b), c, whenNone)) end
+        end
     end
 
     -- ===== quests =====
@@ -654,7 +753,8 @@ return function(env)
         for ti, tab in ipairs(S.spellbook.tabs) do
             local off = #flat
             for _, s in ipairs(tab.spells or {}) do flat[#flat + 1] = s end
-            tabs[ti] = { name = tab.name or ("Tab " .. ti), texture = tab.texture or QM, offset = off, n = #flat - off }
+            -- The General tab has the icon 132219 on Era 1.15.9 and 136830 on Forever 1.60.1 (measured, CTProbe v19, gap S2).
+            tabs[ti] = { name = tab.name or ("Tab " .. ti), texture = tab.texture or (tab.name == "General" and (client == "forever" and 136830 or 132219)) or QM, offset = off, n = #flat - off }
         end
         return flat, tabs
     end
@@ -664,7 +764,8 @@ return function(env)
         return false
     end
     d.GetNumSpellTabs = function() local _, t = book(); return #t end
-    d.GetSpellTabInfo = function(i) local _, t = book(); t = t[i]; if t then return t.name, t.texture, t.offset, t.n end end
+    -- Eight returns: name, texture, offset, numSpells, isGuild false, offSpecID 0, shouldHide false and a nil (measured, Era 1.15.9, CTProbe v19, gap S2).
+    d.GetSpellTabInfo = function(i) local _, t = book(); t = t[i]; if t then return t.name, t.texture, t.offset, t.n, false, 0, false, nil end end
     d.GetSpellBookItemName = function(i) local f = book(); local s = f[i]; if s then return s.name, s.rank end; return nil end
     d.GetSpellBookItemTexture = function(i) local f = book(); local s = f[i]; return s and s.icon end
     d.GetSpellBookItemInfo = function(i) local f = book(); local s = f[i]; if s then return "SPELL", s.id end; return nil end
@@ -812,7 +913,11 @@ return function(env)
         return nil
     end
     local function members() return S.guild and S.guild.members or {} end
-    d.GetNumGuildMembers = function() local n = 0; for _, m in ipairs(members()) do if m.online then n = n + 1 end end; return #members(), n, n end
+    -- Measured (Era 1.15.9.71313 and Forever 1.60.1.71309, gap M15): a character in no guild gets two values, 0 and 0, not three.
+    d.GetNumGuildMembers = function()
+        if not S.guild then return 0, 0 end
+        local n = 0; for _, m in ipairs(members()) do if m.online then n = n + 1 end end; return #members(), n, n
+    end
     d.GetGuildRosterInfo = function(i)
         local m = members()[i]
         if m then return m.name, m.rank or "Member", m.rankIndex or 1, m.level or level, m.class and classLocal(m.class) or nil, m.zone or "", m.note or "", m.officerNote or "",
@@ -870,7 +975,10 @@ return function(env)
         if not x then return nil end
         if x.money then return x.texture or QM, "Money", x.money, 0, 1, false end
         local it = itemOf(x)
-        return it.texture, it.name, it.count, it.quality, it.locked and true or false
+        -- Measured (CTProbe gap I9, Era 1.15.9.71313 and Forever 1.60.1.71309): icon, name, quantity, nil (currencyID), quality, locked, isQuestItem false, then nil, nil;
+        -- Forever answers a tenth value, false.
+        if client == "era" then return it.texture, it.name, it.count, nil, it.quality, it.locked and true or false, false, nil, nil end
+        return it.texture, it.name, it.count, nil, it.quality, it.locked and true or false, false, nil, nil, false
     end
     d.GetLootSlotLink = function(slot) local x = lootAt(slot); return x and not x.money and itemOf(x).link or nil end
     d.IsTradeskillTrainer = function() return S.merchant ~= nil and S.merchant.tradeskillTrainer and true or false end
@@ -995,12 +1103,14 @@ return function(env)
         if before then return before(u) end
     end)
 
-    -- Experience (wiki: API UnitXP, UnitXPMax): the player's xp and xpMax; the level costs level * 1000 points without xpMax.
+    -- Experience (wiki: API UnitXP, UnitXPMax): the player's xp and xpMax; the level costs level * 1000 points without xpMax, except level 10,
+    -- which costs 7600 (measured, Era 1.15.9 and Forever 1.60.1, CTProbe v19; gap U3: the other levels are chosen).
+    local XP_MEASURED = { [10] = 7600 }
     def("UnitXP", function(before, u) if lower(u) == "player" and S.player.xp then return S.player.xp end; if before then return before(u) end end)
     def("UnitXPMax", function(before, u)
         if lower(u) == "player" then
             if S.player.xpMax then return S.player.xpMax end
-            if S.player.level then return S.player.level * 1000 end
+            if S.player.level then return XP_MEASURED[S.player.level] or S.player.level * 1000 end
         end
         if before then return before(u) end
     end)
@@ -1133,7 +1243,10 @@ return function(env)
     d.GetModifiedClick = function(action)
         local key = type(action) == "string" and action:upper() or ""
         local set = S.bindings and S.bindings.modifiedClick
-        return set and set[key] or MODIFIED[key] or "NONE"
+        -- measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap C5): an action the client does not define (SHOWITEMFLASH, SOCKETITEM, a made-up name) answers nothing
+        local value = set and set[key] or MODIFIED[key]
+        if value == nil then return end
+        return value
     end
     d.SetModifiedClick = function(action, key)
         if type(action) ~= "string" or type(key) ~= "string" then return end
@@ -1150,7 +1263,7 @@ return function(env)
     d.IsModifiedClick = function(action)
         if action == nil then return keyDown("SHIFT") or keyDown("CTRL") or keyDown("ALT") or keyDown("META") end
         local key = d.GetModifiedClick(action)
-        if key == "NONE" then return false end
+        if key == nil or key == "NONE" then return false end
         for part in key:gmatch("[^-]+") do if not part:match("^BUTTON") and not keyDown(part) then return false end end -- SHIFT-BUTTON1: the click is the button
         return true
     end
@@ -1516,7 +1629,8 @@ return function(env)
     listStat("GetManaRegen", "manaRegen", 2)
     listStat("GetRangedHaste", "rangedHasteList", 2)
     listStat("GetMasteryEffect", "masteryEffect", 2)
-    listStat("UnitArmor", "armorList", 5, true)
+    -- UnitArmor answers five values on Era and four on Forever (measured, Era 1.15.9.71313 and Forever 1.60.1.71309, gap M15).
+    listStat("UnitArmor", "armorList", client == "forever" and 4 or 5, true)
     listStat("UnitAttackPower", "attackPower", 3, true)
     listStat("UnitRangedAttackPower", "rangedAttackPower", 3, true)
     listStat("UnitAttackSpeed", "attackSpeed", 2, true)
@@ -1635,10 +1749,11 @@ return function(env)
         S.quests[#S.quests + 1] = { id = q.id, title = q.title, level = q.level or level, objectives = q.objectives or {}, choices = q.choices, rewards = q.rewards,
             rewardMoney = q.rewardMoney, rewardXP = q.rewardXP }
         g.current = nil
-        fire("QUEST_ACCEPTED", #S.quests, q.id); fire("QUEST_LOG_UPDATE"); fire("QUEST_FINISHED")
+        if client == "era" then fire("QUEST_ACCEPTED", #S.quests, q.id) else fire("QUEST_ACCEPTED", q.id) end
+        fire("QUEST_LOG_UPDATE"); fire("QUEST_FINISHED")
     end
     d.CompleteQuest = function() local q = current(); if q and q.completable ~= false then fire("QUEST_COMPLETE") end end
-    -- wiki: API GetQuestReward: turns the quest in with the chosen reward (needed when the quest offers choices)
+    -- wiki: API GetQuestReward: turns the quest in with the picked reward (needed when the quest offers choices)
     d.GetQuestReward = function(choice)
         local q, g = current(), S.questgiver
         if not q or not g or q.completable == false then return end
@@ -1929,13 +2044,23 @@ return function(env)
         return type(f) == "function" and f() or rawget(_G, "MAX_PLAYER_LEVEL") or 0
     end
     -- AbbreviateNumbers: Blizzard_UIParent NUMBER_ABBREVIATION_DATA (the census global strings give the K and M)
+    -- Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap M8): 1000 reads 1K, 1234 reads 1.2K, 1234567 reads 1.2M, a negative number
+    -- stays as it is; from 10 billion Forever reads B and T (12345678901 is 12B, 1e12 is 1T) and Era, which has no such cap strings, reads the
+    -- bare number (12 and 1). The rows between 1e9 and 1e12 follow that pattern (unmeasured, chosen, gap M6).
     local ABBREV = {
+        { 1000000000000, "FOURTH", 100000000000, 10 }, { 10000000000, "THIRD", 1000000000, 1 }, { 1000000000, "THIRD", 100000000, 10 },
         { 100000000, "SECOND", 10000000, 1 }, { 10000000, "SECOND", 1000000, 1 }, { 1000000, "SECOND", 100000, 10 },
         { 10000, "FIRST", 1000, 1 }, { 1000, "FIRST", 100, 10 },
     }
+    local BIG_CAP = { FOURTH = client == "forever" and "T" or "", THIRD = client == "forever" and "B" or "" }
     d.AbbreviateNumbers = function(value)
         value = tonumber(value) or 0
         local data = rawget(_G, "NUMBER_ABBREVIATION_DATA")
+        if client == "era" then -- measured: from 1e10 Era reads the bare number, past the five rows of its own data
+            for i = 1, 2 do
+                if value >= ABBREV[i][1] then return (math.floor(value / ABBREV[i][3]) / ABBREV[i][4]) .. BIG_CAP[ABBREV[i][2]] end
+            end
+        end
         if type(data) == "table" then
             for _, row in ipairs(data) do
                 if value >= row.breakpoint then return (math.floor(value / row.significandDivisor) / row.fractionDivisor) .. row.abbreviation end
@@ -1943,7 +2068,7 @@ return function(env)
         else
             for _, row in ipairs(ABBREV) do
                 if value >= row[1] then
-                    local cap = rawget(_G, row[2] == "FIRST" and "FIRST_NUMBER_CAP_NO_SPACE" or "SECOND_NUMBER_CAP_NO_SPACE")
+                    local cap = BIG_CAP[row[2]] or rawget(_G, row[2] == "FIRST" and "FIRST_NUMBER_CAP_NO_SPACE" or "SECOND_NUMBER_CAP_NO_SPACE")
                     if cap then return (math.floor(value / row[3]) / row[4]) .. cap end
                 end
             end
@@ -2019,7 +2144,8 @@ return function(env)
 
     -- Nameplates (wiki: API C_NamePlate.GetNamePlateForUnit, GetNamePlates; Events NAME_PLATE_UNIT_ADDED): the nameplates area lists the
     -- units with a plate; plate n is the frame of unit token "nameplate<n>" (namePlateUnitToken, UnitFrame.unit).
-    local plateFrames, plateSize = {}, { 110, 45 }
+    -- The default size is measured (CTProbe gap I15, Era 1.15.9.71313: 152 by 55, Forever 1.60.1.71309: 237.5 by 85).
+    local plateFrames, plateSize = {}, client == "era" and { 152, 55 } or { 237.5, 85 }
     local function plateFrame(i)
         local f = plateFrames[i]
         if not f then
@@ -2058,10 +2184,14 @@ return function(env)
     local QUEST = { title = "", questLevel = 1, isTrivial = false, frequency = 0, repeatable = false, isComplete = false, isLegendary = false,
         isIgnored = false, questID = 0, isImportant = false, isMeta = false, questInfoID = 0 }
     def("C_GossipInfo.GetOptions", function()
-        return numbered(gossip().options, function(i) return { gossipOptionID = i, name = "", icon = 132048, rewards = {}, status = 0, flags = 0,
-            selectOptionWhenOnlyOption = false, orderIndex = i - 1 } end)
+        -- Measured (CTProbe gap I13, Era 1.15.9.71313 and Forever 1.60.1.71309): icon 132053, status 0, flags 0, selectOptionWhenOnlyOption false; `rewards` (a table) only on Forever.
+        return numbered(gossip().options, function(i) local o = { gossipOptionID = i, name = "", icon = 132053, status = 0, flags = 0,
+            selectOptionWhenOnlyOption = false, orderIndex = i - 1 }; if client ~= "era" then o.rewards = {} end; return o end)
     end)
-    def("C_GossipInfo.GetAvailableQuests", function() return numbered(gossip().availableQuests, function() return QUEST end) end)
+    -- An available quest has no isComplete field (measured, gap I13: frequency, isIgnored, isImportant, isLegendary, isMeta, isTrivial, questID, questInfoID, questLevel, repeatable, title).
+    local AVAILABLE = {}
+    for k, v in pairs(QUEST) do if k ~= "isComplete" then AVAILABLE[k] = v end end
+    def("C_GossipInfo.GetAvailableQuests", function() return numbered(gossip().availableQuests, function() return AVAILABLE end) end)
     def("C_GossipInfo.GetActiveQuests", function() return numbered(gossip().activeQuests, function() return QUEST end) end)
     def("C_GossipInfo.GetNumAvailableQuests", function() return #list(gossip().availableQuests) end)
     def("C_GossipInfo.GetNumActiveQuests", function() return #list(gossip().activeQuests) end)
@@ -2120,11 +2250,9 @@ return function(env)
         end
         return addEvent(info, SCRIPT)
     end)
-    -- The events Edit Mode shows: three, of 10, 20 and 30 seconds; the answer is the longest. Unmeasured, chosen.
-    def("C_EncounterTimeline.AddEditModeEvents", function()
-        for i = 1, 3 do addEvent({ spellID = 0, iconFileID = 134400, duration = 10 * i }, EDITMODE) end
-        return 30
-    end)
+    -- Measured (CTProbe gap I17, Forever 1.60.1.71309, Edit Mode closed): AddEditModeEvents answers 0 and adds no event, also a frame later. The events Edit Mode
+    -- shows while it is open are not measured, chosen (gap I17).
+    def("C_EncounterTimeline.AddEditModeEvents", function() return 0 end)
     def("C_EncounterTimeline.CancelAllScriptEvents", function() removeWhere(function(e) return e.source == SCRIPT end) end)
     def("C_EncounterTimeline.CancelEditModeEvents", function() removeWhere(function(e) return e.source == EDITMODE end) end)
     def("C_EncounterTimeline.CancelScriptEvent", function(_, id) removeWhere(function(e) return e.id == id and e.source == SCRIPT end) end)
@@ -2281,6 +2409,14 @@ return function(env)
     def("C_ClassTalents.GetLastSelectedSavedConfigID", function(_, spec) return list(traits().lastSelected)[spec] end)
     def("C_SpecializationInfo.GetAllSelectedPvpTalentIDs", function() return list(traits().pvpTalents) end)
     def("C_SpecializationInfo.GetTalentInfo", function(_, q)
+        if type(q) == "table" and q.specializationIndex and q.talentIndex then -- the Era form (the query of the deprecated GetTalentInfo shim)
+            local tabs = S.talents and S.talents.tabs
+            local t = tabs and tabs[q.specializationIndex]
+            local x = t and t.talents and t.talents[q.talentIndex]
+            if not x then return nil end
+            return { name = x.name or ("Talent " .. tostring(x.id or "")), icon = x.icon or 134400, tier = x.tier or 1, column = x.column or 1, rank = x.rank or 0,
+                maxRank = x.maxRank or 1, meetsPrereq = true, previewRank = x.rank or 0, meetsPreviewPrereq = true, isExceptional = false, hasGoldBorder = false, talentID = x.id }
+        end
         local id = type(q) == "table" and q.talentID or q
         return list(traits().talents)[id]
     end)
@@ -2289,10 +2425,18 @@ return function(env)
     -- Mirror timers: ONE list, the mirror area (mirrors is another name for it): { timer = "BREATH", value =, maxvalue = (or max), scale =,
     -- paused =, label = }. "UNKNOWN" is the answer for no timer (Blizzard_UIParent MirrorTimer: if ( timer == "UNKNOWN" )).
     -- wiki: API GetMirrorTimerInfo: timer, initial, maxvalue, scale, paused, label; GetMirrorTimerProgress
+    -- Measured (CTProbe gap I18, Era 1.15.9.71313 and Forever 1.60.1.71309, underwater): seven values, the last 0; the index is the timer's slot, not its place in a list:
+    -- while BREATH ran, 1 and 3 answered "UNKNOWN", 0, 0, 0, 0, "", 0 and 2 answered BREATH. The slots are EXHAUSTION 1, BREATH 2, FEIGNDEATH 3 (only BREATH is measured);
+    -- another timer takes its place in the list.
+    local MIRROR_SLOT = { EXHAUSTION = 1, BREATH = 2, FEIGNDEATH = 3 }
     def("GetMirrorTimerInfo", function(_, i)
-        local m = list(S.mirror)[tonumber(i) or 0]
-        if m then return m.timer, m.initial or m.value or 0, m.maxvalue or m.max or 0, m.scale or -1, m.paused or 0, m.label or m.timer end
-        return "UNKNOWN", 0, 0, 0, 0, ""
+        i = tonumber(i) or 0
+        for pos, m in ipairs(list(S.mirror)) do
+            if (MIRROR_SLOT[m.timer] or pos) == i then
+                return m.timer, m.initial or m.value or 0, m.maxvalue or m.max or 0, m.scale or -1, m.paused or 0, m.label or m.timer, 0
+            end
+        end
+        return "UNKNOWN", 0, 0, 0, 0, "", 0
     end)
     def("GetMirrorTimerProgress", function(_, name)
         for _, m in ipairs(list(S.mirror)) do if m.timer == name then return m.value end end
@@ -2324,8 +2468,10 @@ return function(env)
         local m = type(e) == "table" and e.LootMethod
         if type(m) ~= "table" then return nil end
         local name = S.group and S.group.lootMethod
-        if name then return m[name] end
-        return S.group and m.Group or m.Personal -- solo loot is personal; a group loots as a group (Blizzard default)
+        -- Measured solo on Era 1.15.9 and Forever 1.60.1 (CTProbe v19, gap U14): Group, with nil for the two masters (three returns). A group
+        -- loots as a group too (Blizzard default); Personal needs the state.
+        if name then return m[name], nil, nil end
+        return m.Group, nil, nil
     end)
     onUnit("UnitRealmRelationship", function(r) return r.realmRelation or 1 end)
     onUnit("UnitPhaseReason", function(r) return r.phaseReason end)
@@ -2381,7 +2527,7 @@ return function(env)
 
     -- ===== state =====
     local function idle()
-        return { player = {}, equipment = {}, bags = { [0] = { size = 16, slots = {} } }, auras = {}, quests = {}, spellbook = { tabs = { { name = "General", spells = {} } } },
+        return { player = {}, equipment = {}, bags = { [0] = { size = 20, slots = {} } }, auras = {}, quests = {}, spellbook = { tabs = { { name = "General", spells = {} } } },
             talents = nil, actionbars = {}, group = nil, money = 0, reputation = {}, skills = {}, professions = {}, tradeskill = {}, mail = {}, guild = nil,
             currencies = {}, cooldowns = {}, cursor = nil, instance = nil, stats = {}, rest = nil, known = {}, active = {}, merchant = nil }
     end
@@ -2409,10 +2555,10 @@ return function(env)
     end
     function build.bags(v)
         need(type(v) == "table", "bags is a table of bag number to { size =, slots = { [n] = item } }")
-        local out = { [0] = { size = 16, slots = {} } }
+        local out = { [0] = { size = 20, slots = {} } } -- the backpack is 20 slots (measured, CTProbe v3, Era 1.15.9 and Forever 1.60.1)
         for bag, spec in pairs(v) do
             need(type(bag) == "number" and type(spec) == "table", "bag " .. tostring(bag) .. " is { size = n, slots = { [slot] = item } }")
-            local b = { size = spec.size or (out[bag] and out[bag].size) or (bag == -1 and 28 or 16), slots = {}, bagType = spec.bagType }
+            local b = { size = spec.size or (out[bag] and out[bag].size) or (bag == -1 and bankSlots() or 16), slots = {}, bagType = spec.bagType }
             for slot, it in pairs(spec.slots or {}) do
                 need(type(slot) == "number" and slot >= 1 and slot <= b.size, ("bag %d slot %s is outside its %d slots"):format(bag, tostring(slot), b.size))
                 b.slots[slot] = itemOf(it)
@@ -2440,6 +2586,7 @@ return function(env)
                 a.duration = a.duration or 0
                 a.expires = a.expires or 0
                 a.spellId = a.spellId or 0
+                need(a.tooltip == nil or type(a.tooltip) == "table", "an aura's tooltip is a list of lines: text or { left =, right =, color = }")
                 out[unit][i] = a
             end
         end
@@ -2744,7 +2891,7 @@ return function(env)
     function fires.cursor() ev("CURSOR_CHANGED") end
     function fires.instance() ev("ZONE_CHANGED_NEW_AREA") end
     function fires.rest() ev("UPDATE_EXHAUSTION") end
-    function fires.loot() ev("LOOT_OPENED", false) end
+    function fires.loot() if client == "era" then ev("LOOT_OPENED", false) else ev("LOOT_OPENED", false, false) end end -- Forever has a second argument, isFromItem (measured, gap I9)
     function fires.casting(v, old)
         local seen, order = {}, {}
         for unit in pairs(v) do seen[unit] = true end

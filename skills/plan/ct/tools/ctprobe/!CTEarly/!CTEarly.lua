@@ -22,11 +22,18 @@ local function caLoaded(name) -- C_AddOns.IsAddOnLoaded's two answers, or nil wh
     if not ok then return { error = tostring(a) } end
     return { loadedOrLoading = a, loaded = b }
 end
+-- #424 H10: what geterrorhandler() returns before any addon sets one (type only; seterrorhandler is tried by CTProbe's H10 reader).
+local function errorHandlerType()
+    local g = rawget(_G, "geterrorhandler")
+    if type(g) ~= "function" then return { fn = type(g) } end
+    local ok, h = pcall(g)
+    return { fn = "function", ok = ok, handler = ok and type(h) or tostring(h):sub(1, 80) }
+end
 local aceHere, aceMinor = ace()
 local run = {
     version = VERSION,
     fileScope = { checkThat = type(rawget(_G, "CheckThat")), libStub = type(rawget(_G, "LibStub")), aceAddon = aceHere, aceAddonMinor = aceMinor,
-        aceFrame = rawget(_G, "AceAddon30Frame") ~= nil }, -- true only when an addon that sorts before this one made AceAddon's frame
+        aceFrame = rawget(_G, "AceAddon30Frame") ~= nil, errorHandler = errorHandlerType() }, -- true only when an addon that sorts before this one made AceAddon's frame
     frames = {}, -- before, after: what each frame read at ADDON_LOADED("CheckThat"), with the order it got the event in
     addonsBefore = 0, -- ADDON_LOADED events the first frame saw before CheckThat's, its own included
 }

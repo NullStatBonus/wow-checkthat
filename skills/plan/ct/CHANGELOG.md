@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.0
+
+- New: **Checkboxes for single actions and Expect lists.** The card draws clickable checkboxes for single-item action lists and Expect lists. Ticking a box never records a result.
+- New: **Background steps across a run.** Steps with `background: true` settle whenever their evidence appears without stopping the card.
+- New: **Read-only UI, tooltip, CVar, and taint probes.** Plan revision 5 adds nine read-only state probes so plans check frame layout and tooltips automatically.
+- New: **Entry suites and ephemeral snapshots (API 5).** Steps can run combat-aware entry batches, and addons can publish in-memory snapshots without bloating saved runs.
+- New: **Watch mode for offline tests.** `ct test --watch` re-runs offline tests automatically when Lua, TOC, or XML files change.
+- Changed: **Stricter plan quality checks.** `ct validate` and `ct replay-flow` flag multi-sentence steps, manual steps that could be automatic, and long sentences.
+- Fixed: **Secret-value and frame visibility checks.** Before, hidden parent frames could pass `frame-shown`, and secret values in later returns could leak. CheckThat now guards every return and checks `IsVisible`.
+
+## 1.3.1
+
+- Fixed: **Automatic checks stopping on the card.** Before, a live-check error or timer refusal could stop automatic checks until reload. The card now keeps checking.
+
 ## 1.3.0
 
 - New: **Frame types in the census.** `/ct census` also records the type of a named frame when it differs from the type that the frame reports. No frame differs in the current game builds.

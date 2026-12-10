@@ -689,3 +689,101 @@ A `log` assertion with a `pattern` MAY give `capture`, a name of a letter then u
 #### Scenario: A filled value keeps the type of what it is compared with
 - **WHEN** a captured `007` is compared with `eq` to a frame's text `007`, and a captured `5102` to a fact `5102`
 - **THEN** both pass: the text stays text, and the number compares as a number
+
+### Requirement: Validation warns about multi-instruction Do or Expect strings
+When a plan declares `purpose`, `ct.py validate` SHALL warn, without failing and naming the step ID, when a non-`copy-slash` `action.text` string or an `expect` string contains more than one sentence or instruction, advising the author to split it into separate steps or a 2–6 item list. A `notes` field containing `on purpose` SHALL suppress the warning for that step. Plans without `purpose` SHALL receive no warning.
+
+#### Scenario: Multi-sentence action string
+- **WHEN** a plan with `purpose: feature` has a step whose `action.text` is `"Open your bags. Move an item to another slot. Click Run."`
+- **THEN** `validate` prints a warning naming the step and suggesting separate steps or a list, and exits zero
+
+#### Scenario: Action written as a list
+- **WHEN** the same step writes `action.text` as a three-item YAML list of single sentences
+- **THEN** `validate` prints no multi-instruction warning
+
+#### Scenario: Plan without purpose
+- **WHEN** a plan without `purpose` has a multi-sentence `action.text` string
+- **THEN** `validate` prints no multi-instruction warning
+
+### Requirement: Validation warns about overly long player sentences
+When a plan declares `purpose`, `ct.py validate` SHALL warn, without failing and naming the step ID, when any single sentence or list item in `action.text` (excluding `copy-slash`) or `expect` exceeds 25 words (after stripping WoW color codes). Plans without `purpose` SHALL receive no warning.
+
+#### Scenario: Complex action sentence
+- **WHEN** a plan with `purpose: feature` has an `action.text` sentence of 32 words
+- **THEN** `validate` prints a warning naming the step and word count, advising shorter active sentences, and exits zero
+
+#### Scenario: Short active sentence
+- **WHEN** each sentence or list item in `action.text` and `expect` has 25 words or fewer
+- **THEN** `validate` prints no sentence-length warning
+
+### Requirement: Validation warns when a manual step could be automatic
+When a plan declares `purpose`, `ct.py validate` SHALL warn, without failing and naming the step ID, when a non-`auto` step has at least one required assertion (not `diagnostic: true`) and has no `notes` explaining why player judgment is still needed. Plans without `purpose` SHALL receive no warning.
+
+#### Scenario: Manual step with required log assertion
+- **WHEN** a plan with `purpose: foundation` has a manual step with `verify: [player, assertions]` and a required `log` assertion, and no `notes`
+- **THEN** `validate` prints a warning naming the step and asking whether it can be `auto: true` (or to note the visual check in `notes`), and exits zero
+
+#### Scenario: Manual step with visual check noted
+- **WHEN** the same step includes a `notes` line explaining the visual check (for example `"Player verifies tooltip layout."`)
+- **THEN** `validate` prints no auto-candidate warning
+
+### Requirement: Validation warns when a manual step omits a press prompt
+When a plan declares `purpose`, `ct.py validate` SHALL warn, without failing and naming the step ID, when a manual step (`auto` not true) has an `expect` whose text does not end with a button-press instruction (such as `Press Pass.`). Plans without `purpose` SHALL receive no warning.
+
+#### Scenario: Manual step missing Press Pass
+- **WHEN** a plan with `purpose: feature` has a manual step with `expect: "A tooltip appears."`
+- **THEN** `validate` prints a warning naming the step and advising ending `expect` with `"Press Pass."`, and exits zero
+
+#### Scenario: Manual step ending with Press Pass
+- **WHEN** the manual step ends with `"Press Pass."` (or a final list item ending with `"Press Pass."`)
+- **THEN** `validate` prints no press-prompt warning
+
+### Requirement: Validation warns about long absence timeouts
+When a plan declares `purpose`, `ct.py validate` SHALL warn, without failing and naming the step ID, when an `auto: true` step with an `absent` or `missing` assertion sets `timeout` above 60 seconds without a `notes` entry explaining why the longer wait is needed. Plans without `purpose` SHALL receive no warning.
+
+#### Scenario: Absence check with 120s timeout and no note
+- **WHEN** an `auto: true` step with `absent: true` has `timeout: 120` and no `notes`
+- **THEN** `validate` prints a warning naming the step and advising a timeout of 60 seconds or less (or documenting the reason in `notes`), and exits zero
+
+#### Scenario: Absence check with 60s timeout
+- **WHEN** the same step has `timeout: 60`
+- **THEN** `validate` prints no absence-timeout warning
+
+### Requirement: Single-item action and expect lists are valid
+`Plan.lua` and `schema/test-plan.schema.json` SHALL accept a 1-to-6 item list for `action.text` and `expect` (`Plan.LIST_MIN = 1`), and `ct compile` SHALL stamp `needs: 5` when a plan uses a 1-item list.
+
+#### Scenario: One-item action list
+- **WHEN** a step sets `action.text` to a one-item list `["Press Run."]`
+- **THEN** validation accepts it and compilation stamps `needs: 5`
+
+### Requirement: Background steps settle across the whole run
+A step MAY set `background: true` when `auto: true` is set (`Plan.REV = 5`). A background step SHALL NOT have `setup`, `call`, or `reload`, and any absence check on it SHALL use `scope: run`. `ct compile` SHALL stamp `needs: 5`.
+
+#### Scenario: Valid background step
+- **WHEN** an `auto: true` step sets `background: true` with a `scope: run` log assertion
+- **THEN** validation accepts it and compilation stamps `needs: 5`
+
+#### Scenario: Background step with setup rejected
+- **WHEN** a `background: true` step sets `setup`
+- **THEN** validation rejects it
+
+### Requirement: Plan revision 5 adds read-only UI, CVar, tooltip, and taint probes
+`Plan.PROBES` and `schema/test-plan.schema.json` SHALL support `frame-rect`, `frame-overlap`, `frame-alpha`, `frame-strata`, `frame-texture`, `frame-enabled`, `cvar-value`, `tooltip-line`, and `is-secure` (`Plan.REV = 5`). `ct compile` SHALL stamp `needs: 5` when any of these probes is used. `chat-line` SHALL NOT be added.
+
+#### Scenario: Frame-alpha probe validates and stamps needs 5
+- **WHEN** a step uses a `state` assertion with `probe: frame-alpha`
+- **THEN** validation accepts it and compilation stamps `needs: 5`
+
+### Requirement: Expect items may declare their proof source
+An `expect` item MAY declare `proof: check` or `proof: player` (or a mapping `{ text, proof }`), which `ct compile` SHALL strip to plain strings before encoding. When `purpose` is set and every `expect` item declares `proof: check`, `ct.py validate` SHALL require `auto: true`.
+
+#### Scenario: All expect lines proved by checks on manual step
+- **WHEN** a plan with `purpose: feature` has a manual step whose every `expect` line sets `proof: check`
+- **THEN** `ct.py validate` reports an error requiring `auto: true`
+
+### Requirement: Replay flags manual steps whose assertions are already met
+`ct.py replay-flow` and `tests/replay_plan.lua` SHALL report any manual step whose required assertions were already all met when the player pressed Pass, and SHALL exit 1 when the plan declares `purpose` and the step has no `notes` explaining the human check.
+
+#### Scenario: Manual step with all assertions met
+- **WHEN** `ct.py replay-flow` runs on a plan with `purpose: feature` containing a manual step whose required assertions all pass without `notes`
+- **THEN** `replay-flow` names the step and exits 1

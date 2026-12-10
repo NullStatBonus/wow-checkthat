@@ -4,7 +4,7 @@
 -- tools/widget_returns.lua writes them as the "state" key of tools/clients/widget-returns.json (role, slot, documented defaults);
 -- the frame's slots live in its widget state (ws(f).s9). Methods that act on the frame tree or on text, and the ones a pair by name
 -- cannot describe, are modeled by hand in X below, each with its basis. Every answer is level 9 only: levels 1 to 8 keep their typed
--- defaults. A level 9 answer to a frame that was never set is, in order: the measured or chosen default of a new frame (DEFAULT9),
+-- defaults. A level 9 answer to a frame that was never set is, in order: the measured or chosen default of a new frame (DEFAULT9), (gap W23)
 -- the documented default of the argument, then the typed default of the documented return type (tests/harness.lua defaultReturn).
 local ctx = ...
 local H, W, ws, runScript = ctx.H, ctx.W, ctx.ws, ctx.runScript
@@ -28,7 +28,7 @@ local function kindOf(self) return tostring(type(self) == "table" and rawget(sel
 local function D(...) local t = pack(...); return function() return unpack(t, 1, t.n) end end
 
 -- Frame level and strata: a new frame is one above its parent's level and takes its parent's strata (wiki: API Frame GetFrameLevel,
--- GetFrameStrata; UIParent is level 0 in the MEDIUM strata; unmeasured, chosen).
+-- GetFrameStrata; measured by CTProbe v17 on Era 1.15.9 and Forever 1.60.1: UIParent is level 0 in the MEDIUM strata, a frame under it is level 1 in MEDIUM).
 local function levelOf(f, depth)
     local v = type(f) == "table" and slots(f).FrameLevel
     if v then return v[1] end
@@ -44,7 +44,7 @@ local function strataOf(f, depth)
     return strataOf(p, (depth or 0) + 1)
 end
 -- What a new frame answers before any setter ran: measured for Frame, Button, CheckButton, Slider and StatusBar and the font string
--- (CTProbe v10, docs/contracts.md), the rest the wiki's default or a chosen one. A function takes the frame.
+-- (CTProbe v10, docs/contracts.md), the rest the wiki's default or a chosen one. A function takes the frame (gap W23).
 local DEFAULT9 = {
     IsEnabled = D(true),
     GetFrameLevel = function(self) return levelOf(self) end,
@@ -62,6 +62,38 @@ local DEFAULT9 = {
     IsMovable = D(false), IsResizable = D(false), IsClampedToScreen = D(false), IsKeyboardEnabled = D(false),
     IsMouseWheelEnabled = D(false), IsUserPlaced = D(false), IsMultiLine = D(false), IsDesaturated = D(false),
 }
+
+-- Measured (gap W23, CTProbe on Era 1.15.9.71313 and Forever 1.60.1.71309, one widget of each type, each getter with no setter first):
+-- the defaults below differ by widget type; a type not named keeps the default above.
+local function byKind(map, other)
+    return function(self)
+        local v = map[kindOf(self)]
+        if v == nil then v = other end
+        if v == nil then return end
+        return unpack(v, 1, v.n or #v)
+    end
+end
+local takesMouse = DEFAULT9.IsMouseEnabled
+DEFAULT9.IsMouseEnabled = function(self) return takesMouse(self) or kindOf(self) == "colorselect" end
+DEFAULT9.IsMouseClickEnabled = DEFAULT9.IsMouseEnabled
+DEFAULT9.IsMouseMotionEnabled = DEFAULT9.IsMouseEnabled
+DEFAULT9.IsKeyboardEnabled = byKind({ editbox = { true } }, { false })
+DEFAULT9.GetOrientation = byKind({ slider = { "VERTICAL" } }, { "HORIZONTAL" })
+DEFAULT9.GetJustifyH = byKind({ editbox = { "LEFT" } }, { "CENTER" })
+DEFAULT9.GetValueStep = byKind({ slider = { 0.0010000000474975 } }, { 0 })
+DEFAULT9.CanChangeProtectedState = D(true)
+DEFAULT9.IsObjectLoaded = D(true)
+DEFAULT9.GetHighestFrameLevel = function(self) return levelOf(self) end
+DEFAULT9.GetDrawBling, DEFAULT9.GetDrawEdge, DEFAULT9.GetDrawSwipe = D(true), D(true), D(true)
+DEFAULT9.GetEdgeScale, DEFAULT9.GetCountdownAbbrevThreshold, DEFAULT9.GetMinimumCountdownDuration = D(1.4142135381699), D(120), D(2000)
+DEFAULT9.GetFadeDuration, DEFAULT9.GetFadePower, DEFAULT9.GetFading, DEFAULT9.GetInsertMode, DEFAULT9.GetTimeVisible = D(3), D(1), D(true), D("BOTTOM"), D(10)
+DEFAULT9.GetBlinkSpeed, DEFAULT9.GetInputLanguage = D(0.5), D("ROMAN")
+DEFAULT9.GetHighlightColor = D(0.37647059559822, 0.37647059559822, 0.37647059559822, 1)
+DEFAULT9.GetColorHSV = D(0, 0, 1)
+DEFAULT9.GetHyperlinksEnabled = byKind({ simplehtml = { true } }, { false })
+DEFAULT9.GetHyperlinkFormat = D("|H%s|h%s|h")
+DEFAULT9.GetThickness = D(4)
+DEFAULT9.GetTexelSnappingBias, DEFAULT9.IsSnappingToPixelGrid = D(0.30000001192093), D(true)
 
 -- The values a typed default gives for the documented returns of a method.
 local function typedOut(frames, k)
@@ -137,7 +169,7 @@ local function screen()
     return { l = 0, b = 0, w = w, h = h }
 end
 -- The frame's rectangle { l, b, w, h } from its anchors and size, or nil while an anchor leads nowhere (the game's GetLeft is nil for
--- a frame with no anchors). Scales are not applied (unmeasured, chosen).
+-- a frame with no anchors). Scales are not applied (unmeasured, chosen, gap W23).
 local function effScale(f)
     local s, seen = 1, {}
     while type(f) == "table" and not seen[f] do seen[f] = true; s = s * (W[f] and W[f].scale or 1); f = parentOf(f) end
@@ -188,7 +220,7 @@ computeRect = function(self, depth, memo)
     return { l = left, b = bottom, w = right - left, h = top - bottom }
 end
 
--- Text (wiki: API FontString GetStringWidth, GetStringHeight, GetNumLines, IsTruncated; unmeasured, chosen): half the font size for each
+-- Text (wiki: API FontString GetStringWidth, GetStringHeight, GetNumLines, IsTruncated; unmeasured, chosen (gap W7)): half the font size for each
 -- character, a line the font size high; a fixed width with word wrap breaks the text into lines.
 local function textOf(self)
     local t = rawget(self, "text")
@@ -235,7 +267,7 @@ local function setFocus(self, on)
 end
 
 -- A button or slider texture is a texture region of the frame, made when it is first set or read (wiki: API Button SetNormalTexture,
--- GetNormalTexture; the game returns nil for a plain button with none: unmeasured, chosen: a region, as a template makes one).
+-- GetNormalTexture; the game returns nil for a plain button with none: unmeasured, chosen (gap W20): a region, as a template makes one).
 local PARTS = { "Normal", "Pushed", "Highlight", "Disabled", "Checked", "DisabledChecked", "Thumb", "StatusBar" }
 local function part(self, p, make)
     local t = slots(self)
@@ -305,7 +337,7 @@ end
 -- = { x, y } } }); tests/fake_character.lua keeps the pointer in its input state and gives this file the get and set (M.pointerGet,
 -- M.pointerSet), so both read and write the same place. The mouse focus is the topmost visible, mouse-enabled frame whose rectangle
 -- holds the cursor: a higher strata wins, then a higher level, then the frame made later (M.framesAt; wiki: API GetMouseFoci,
--- Frame EnableMouse; unmeasured, chosen, the real client also skips regions and mouse-disabled parents). IsMouseOver(top, bottom,
+-- Frame EnableMouse; unmeasured, chosen (gap W17), the real client also skips regions and mouse-disabled parents). IsMouseOver(top, bottom,
 -- left, right) is true for a shown frame whose rectangle, grown by the offsets (wiki: API ScriptRegion IsMouseOver), holds the cursor,
 -- whether or not it takes the mouse.
 local cursor, frameList = {}, nil
@@ -332,8 +364,8 @@ local function cursorXY()
     local pw, ph = physical()
     return px * s.w / pw, py * s.h / ph
 end
--- Called by the harness for each fake client: the frame list the mouse focus searches, and a cursor at rest.
-function M.setFrames(frames) frameList = frames; cursor = {}; if M.pointerSet then M.pointerSet(nil) end end
+-- Called by the harness for each fake client: the frame list the mouse focus searches, clean keyboard focus, and a cursor at rest.
+function M.setFrames(frames) frameList = frames; focused = nil; cursor = {}; if M.pointerSet then M.pointerSet(nil) end end
 function M.mouseFoci()
     local x, y = cursorXY()
     return M.framesAt(frameList, x, y)
@@ -530,6 +562,17 @@ function X.GetModelUnitGUID(self)
     local f = v and rawget(_G, "UnitGUID")
     return f and f(v[1]) or nil
 end
+-- Measured (gap W23): a new widget answers true to CanChangeProtectedState (false only for a protected frame in combat) and IsObjectLoaded,
+-- and its highest frame level is its own level; an edit box reads ROMAN for GetInputLanguage.
+X.CanChangeProtectedState = function(self)
+    local inCombat = type(rawget(_G, "InCombatLockdown")) == "function" and _G.InCombatLockdown()
+    return not (inCombat and type(self.IsProtected) == "function" and self:IsProtected())
+end
+X.IsObjectLoaded = function() return true end
+X.GetHighestFrameLevel = function(self) return levelOf(self) end
+X.GetInputLanguage = function() return "ROMAN" end
+X.GetAccessRestrictions = function() return 0 end -- Forever only (the method exists there)
+X.GetOnUpdateMode = function() return 1 end
 X.GetFontObjectForAlphabet = function(self) local v = slots(self).FontObject; return v and v[1] or nil end
 local function scrollRange(self, h)
     local child = W[self] and W[self].scrollChild
@@ -572,7 +615,7 @@ function M.modeled(frames, k)
 end
 -- Mouse focus (wiki: API GetMouseFoci; Frame EnableMouse): the visible, mouse-enabled frame whose rectangle holds the point (x, y in
 -- UI units), the topmost first: a higher strata wins, then a higher level, then the frame made later. Rectangles come from the
--- anchors (rectOf); a frame with no rectangle takes no focus. Unmeasured: the real client also skips regions and mouse-disabled parents.
+-- anchors (rectOf); a frame with no rectangle takes no focus. Unmeasured: the real client also skips regions and mouse-disabled parents (gap W17).
 local STRATA = { WORLD = 1, BACKGROUND = 2, LOW = 3, MEDIUM = 4, HIGH = 5, DIALOG = 6, FULLSCREEN = 7, FULLSCREEN_DIALOG = 8, TOOLTIP = 9 }
 function M.framesAt(list, x, y)
     local hits = {}
