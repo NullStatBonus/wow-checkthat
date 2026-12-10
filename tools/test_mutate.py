@@ -1,6 +1,17 @@
-import contextlib, io, json, os, shutil, sys, tempfile, threading, time, unittest
+import contextlib, io, json, os, shutil, stat, sys, tempfile, threading, time, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mutate
+
+
+def _rmtree(path):
+    """Windows marks .git/objects read-only; clear the bit before unlinking."""
+    def _clear(fn, p, _exc):
+        try:
+            os.chmod(p, stat.S_IWRITE)
+            fn(p)
+        except OSError:
+            pass
+    shutil.rmtree(path, onerror=_clear)
 
 
 def slurp(path):
@@ -10,7 +21,7 @@ def slurp(path):
 
 class Mutate(unittest.TestCase):
     def project(self, tests=None):
-        d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
+        d = tempfile.mkdtemp(); self.addCleanup(_rmtree, d)
         def put(name, text):
             p = os.path.join(d, name); os.makedirs(os.path.dirname(p), exist_ok=True)
             with open(p, "w") as f: f.write(text)
@@ -197,6 +208,7 @@ class Mutate(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("no changed CheckThat/*.lua files", out)
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_compare_base_fails_when_survivors_rise_and_passes_otherwise(self):
         import subprocess
         d = self.project()

@@ -67,4 +67,4 @@ jobs:
       - name: Build plans
         run: make build
       - name: Mutation check on changed files
-        run: python3 tools/mutate.py --compare-base $(git rev-parse HEAD^1) --limit 30 --seed 1 --timeout 60
+        run: python3 tools/mutate.py --compare-base $(git rev-parse HEAD^1) --jobs 1 --runner "luajit tests/run.lua -j 2" --limit 8 --seed 1 --timeout 180

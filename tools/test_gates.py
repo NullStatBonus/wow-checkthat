@@ -1583,7 +1583,7 @@ class HookPolicy(HookBase, unittest.TestCase):
         self.assertEqual(gates.git_steps('wc -c "git push"'), [])
         # pushd inside a subshell does not leak to popd outside it
         steps = gates.git_steps("(pushd /tmp/a && true); popd; git push", cwd="/tmp/root", isdir=lambda _: True)
-        self.assertEqual(steps, [("push", None, "/tmp/root")])
+        self.assertEqual(steps, [("push", None, os.path.abspath("/tmp/root"))])
 
 
 class MakeVerify(unittest.TestCase):
