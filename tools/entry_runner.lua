@@ -888,6 +888,7 @@ function Runner.run(spec, opts)
                 return true
             end
             if spec.mockAfterLoad then
+                if st.refreshSecure then st.refreshSecure() end
                 ok, err = runDeps()
                 if ok then ok, err = runChunks(chunks, name, ns) end
                 applyMocks(mocks, counts, cur.saved, cur.boxes)
@@ -895,6 +896,7 @@ function Runner.run(spec, opts)
             else
                 applyMocks(mocks, counts, cur.saved, cur.boxes)
                 if real then st.gateItems() end -- the uncached item gate goes over the mocks
+                if st.refreshSecure then st.refreshSecure() end
                 ok, err = runDeps()
                 if ok then ok, err = runChunks(chunks, name, ns) end
             end
@@ -990,6 +992,201 @@ function Runner.run(spec, opts)
             moveCursor = function(frame, x, y)
                 if not cur.st.level9 then error("ctx.moveCursor: needs offline level 9", 2) end
                 H.moveCursor(frame, x, y)
+            end,
+            -- Behavioral UI interaction primitives (ct.API 6): simulate real player input on addon frames so tests exercise behavior, not just load.
+            click = function(frame, button)
+                if type(frame) == "string" then frame = rawget(_G, frame) end
+                if type(frame) ~= "table" then error("ctx.click: expected a frame or global frame name", 2) end
+                if type(frame.IsVisible) == "function" and not frame:IsVisible() then
+                    error(("ctx.click: frame %s is not visible"):format(tostring(rawget(frame, "name") or frame)), 2)
+                end
+                if type(frame.IsEnabled) == "function" and frame:IsEnabled() == false then
+                    error(("ctx.click: frame %s is disabled"):format(tostring(rawget(frame, "name") or frame)), 2)
+                end
+                local btn = button or "LeftButton"
+                local function fireScript(ev, ...)
+                    local sc = rawget(frame, "scripts")
+                    local fn = type(sc) == "table" and sc[ev] or (type(frame.GetScript) == "function" and frame:GetScript(ev))
+                    if type(fn) == "function" then
+                        local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, frame, ...))
+                        if not r[1] then error(("ctx.click %s threw %s"):format(ev, tostring(r[2])), 3) end
+                    end
+                    local hk = rawget(frame, "hooks")
+                    if type(hk) == "table" and type(hk[ev]) == "table" then
+                        for _, hfn in ipairs(hk[ev]) do
+                            local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hfn, frame, ...))
+                            if not r[1] then error(("ctx.click %s hook threw %s"):format(ev, tostring(r[2])), 3) end
+                        end
+                    end
+                end
+                fireScript("OnMouseDown", btn)
+                fireScript("OnClick", btn, false)
+                fireScript("OnMouseUp", btn)
+                if rawget(frame, "protected") and type(frame.GetAttribute) == "function" then
+                    local atype = frame:GetAttribute("type") or frame:GetAttribute("type1")
+                    if atype == "macro" then
+                        local mtext = frame:GetAttribute("macrotext") or frame:GetAttribute("macrotext1")
+                        if type(mtext) == "string" then
+                            for line in (mtext .. "\n"):gmatch("([^\r\n]+)") do
+                                local trimmed = line:match("^%s*(.-)%s*$")
+                                if trimmed:sub(1, 1) == "/" then
+                                    pcall(ctx.slash, trimmed)
+                                end
+                            end
+                        end
+                    end
+                end
+            end,
+            hover = function(frame)
+                if type(frame) == "string" then frame = rawget(_G, frame) end
+                if type(frame) ~= "table" then error("ctx.hover: expected a frame or global frame name", 2) end
+                if cur.st.level9 then H.moveCursor(frame) end
+                cur.st.hovered = frame
+                local sc = rawget(frame, "scripts")
+                local fn = type(sc) == "table" and sc.OnEnter or (type(frame.GetScript) == "function" and frame:GetScript("OnEnter"))
+                if type(fn) == "function" then
+                    local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, frame, false))
+                    if not r[1] then error(("ctx.hover OnEnter threw %s"):format(tostring(r[2])), 2) end
+                end
+                local hk = rawget(frame, "hooks")
+                if type(hk) == "table" and type(hk.OnEnter) == "table" then
+                    for _, hfn in ipairs(hk.OnEnter) do
+                        local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hfn, frame, false))
+                        if not r[1] then error(("ctx.hover OnEnter hook threw %s"):format(tostring(r[2])), 2) end
+                    end
+                end
+            end,
+            leave = function(frame)
+                if type(frame) == "string" then frame = rawget(_G, frame) end
+                local target = frame or cur.st.hovered
+                if type(target) ~= "table" then return end
+                local sc = rawget(target, "scripts")
+                local fn = type(sc) == "table" and sc.OnLeave or (type(target.GetScript) == "function" and target:GetScript("OnLeave"))
+                if type(fn) == "function" then
+                    local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, target, false))
+                    if not r[1] then error(("ctx.leave OnLeave threw %s"):format(tostring(r[2])), 2) end
+                end
+                local hk = rawget(target, "hooks")
+                if type(hk) == "table" and type(hk.OnLeave) == "table" then
+                    for _, hfn in ipairs(hk.OnLeave) do
+                        local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hfn, target, false))
+                        if not r[1] then error(("ctx.leave OnLeave hook threw %s"):format(tostring(r[2])), 2) end
+                    end
+                end
+                if cur.st.hovered == target then cur.st.hovered = nil end
+                if cur.st.level9 then H.moveCursor() end
+            end,
+            type = function(editbox, text, pressEnter)
+                if type(editbox) == "string" then editbox = rawget(_G, editbox) end
+                if type(editbox) ~= "table" then error("ctx.type: expected an EditBox or global name", 2) end
+                text = tostring(text or "")
+                if type(editbox.SetFocus) == "function" then editbox:SetFocus() end
+                if type(editbox.Insert) == "function" then
+                    editbox:Insert(text)
+                elseif type(editbox.SetText) == "function" then
+                    local curText = type(editbox.GetText) == "function" and (editbox:GetText() or "") or ""
+                    editbox:SetText(curText .. text)
+                end
+                local sc = rawget(editbox, "scripts")
+                local onChar = type(sc) == "table" and sc.OnChar or (type(editbox.GetScript) == "function" and editbox:GetScript("OnChar"))
+                if type(onChar) == "function" then
+                    for i = 1, #text do
+                        local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, onChar, editbox, text:sub(i, i)))
+                        if not r[1] then error(("ctx.type OnChar threw %s"):format(tostring(r[2])), 2) end
+                    end
+                end
+                local onChanged = type(sc) == "table" and sc.OnTextChanged or (type(editbox.GetScript) == "function" and editbox:GetScript("OnTextChanged"))
+                if type(onChanged) == "function" then
+                    local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, onChanged, editbox, true))
+                    if not r[1] then error(("ctx.type OnTextChanged threw %s"):format(tostring(r[2])), 2) end
+                end
+                if pressEnter then
+                    local onEnter = type(sc) == "table" and sc.OnEnterPressed or (type(editbox.GetScript) == "function" and editbox:GetScript("OnEnterPressed"))
+                    if type(onEnter) == "function" then
+                        local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, onEnter, editbox))
+                        if not r[1] then error(("ctx.type OnEnterPressed threw %s"):format(tostring(r[2])), 2) end
+                    end
+                end
+            end,
+            key = function(frame, keyName)
+                if type(frame) == "string" then frame = rawget(_G, frame) end
+                if type(frame) ~= "table" then error("ctx.key: expected a frame or global name", 2) end
+                local sc = rawget(frame, "scripts")
+                for _, ev in ipairs({ "OnKeyDown", "OnKeyUp" }) do
+                    local fn = type(sc) == "table" and sc[ev] or (type(frame.GetScript) == "function" and frame:GetScript(ev))
+                    if type(fn) == "function" then
+                        local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, frame, keyName))
+                        if not r[1] then error(("ctx.key %s threw %s"):format(ev, tostring(r[2])), 2) end
+                    end
+                end
+            end,
+            drag = function(frame, dx, dy)
+                if type(frame) == "string" then frame = rawget(_G, frame) end
+                if type(frame) ~= "table" then error("ctx.drag: expected a frame or global name", 2) end
+                local sc = rawget(frame, "scripts")
+                local startFn = type(sc) == "table" and sc.OnDragStart or (type(frame.GetScript) == "function" and frame:GetScript("OnDragStart"))
+                if type(startFn) == "function" then
+                    local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, startFn, frame, "LeftButton"))
+                    if not r[1] then error(("ctx.drag OnDragStart threw %s"):format(tostring(r[2])), 2) end
+                end
+                if type(frame.GetPoint) == "function" and type(frame.SetPoint) == "function" and (dx or dy) then
+                    local pt, rel, rpt, x, y = frame:GetPoint(1)
+                    if pt then
+                        if type(frame.ClearAllPoints) == "function" then frame:ClearAllPoints() end
+                        frame:SetPoint(pt, rel or rawget(_G, "UIParent"), rpt or pt, (tonumber(x) or 0) + (dx or 0), (tonumber(y) or 0) + (dy or 0))
+                    end
+                end
+                local stopFn = type(sc) == "table" and sc.OnDragStop or (type(frame.GetScript) == "function" and frame:GetScript("OnDragStop"))
+                if type(stopFn) == "function" then
+                    local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, stopFn, frame))
+                    if not r[1] then error(("ctx.drag OnDragStop threw %s"):format(tostring(r[2])), 2) end
+                end
+            end,
+            scroll = function(frame, delta)
+                if type(frame) == "string" then frame = rawget(_G, frame) end
+                if type(frame) ~= "table" then error("ctx.scroll: expected a frame or global name", 2) end
+                local sc = rawget(frame, "scripts")
+                local fn = type(sc) == "table" and sc.OnMouseWheel or (type(frame.GetScript) == "function" and frame:GetScript("OnMouseWheel"))
+                if type(fn) == "function" then
+                    local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, frame, delta or 1))
+                    if not r[1] then error(("ctx.scroll OnMouseWheel threw %s"):format(tostring(r[2])), 2) end
+                end
+            end,
+            tooltipLines = function(tip)
+                tip = tip or rawget(_G, "GameTooltip")
+                if type(tip) ~= "table" then return {} end
+                local out = {}
+                local n = type(tip.NumLines) == "function" and (tonumber(tip:NumLines()) or 0) or 0
+                local tname = type(tip.GetName) == "function" and tip:GetName() or rawget(tip, "name")
+                for i = 1, n do
+                    local lf = (tname and rawget(_G, tname .. "TextLeft" .. i)) or rawget(tip, "TextLeft" .. i)
+                    local rf = (tname and rawget(_G, tname .. "TextRight" .. i)) or rawget(tip, "TextRight" .. i)
+                    local lt = type(lf) == "table" and type(lf.GetText) == "function" and lf:GetText() or nil
+                    local rt = type(rf) == "table" and type(rf.GetText) == "function" and rf:GetText() or nil
+                    out[#out + 1] = { left = lt, right = rt }
+                end
+                return out
+            end,
+            assertClean = function(aopts)
+                aopts = aopts or {}
+                if cur.st.checkTaint then cur.st.checkTaint() end
+                if #(cur.st.handledErrors or {}) > 0 then
+                    error(("ctx.assertClean: %d handled error(s), first: %s"):format(#cur.st.handledErrors, tostring(cur.st.handledErrors[1].message)), 2)
+                end
+                if #(cur.st.blockedActions or {}) > 0 then
+                    error(("ctx.assertClean: %d blocked combat action(s), first: %s"):format(#cur.st.blockedActions, tostring(cur.st.blockedActions[1].action)), 2)
+                end
+                if not aopts.allowTaint and cur.st.tainted and next(cur.st.tainted) ~= nil then
+                    local k = next(cur.st.tainted)
+                    error(("ctx.assertClean: tainted global %s"):format(tostring(k)), 2)
+                end
+                if aopts.strictStubs and cur.st.emptyCalls then
+                    for ename, e in pairs(cur.st.emptyCalls) do
+                        if not e.defaulted then
+                            error(("ctx.assertClean: unmodeled stub %s called (%d times)"):format(tostring(ename), tonumber(e.count) or 1), 2)
+                        end
+                    end
+                end
             end,
             advance = function(seconds)
                 local ran, werr = asAddon(cur.st.advance, seconds)

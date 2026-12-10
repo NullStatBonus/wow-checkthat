@@ -7528,6 +7528,15 @@ class EmpiricalLoopTests(unittest.TestCase):
         self.assertEqual(rc, 0, out.getvalue())
         self.assertIn("mutants", out.getvalue())
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_ct_test_confidence_reports_level(self):
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = ct.main(["test", os.path.join(ROOT, "examples", "HelloCT"), "--confidence"])
+        self.assertEqual(rc, 0, out.getvalue())
+        self.assertIn("Behavioral confidence:", out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

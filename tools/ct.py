@@ -1413,7 +1413,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 8, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 5}
+CONTRACT = {"doc": 8, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 6}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -2343,6 +2343,45 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
     return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "clients": [c for c in ("era", "forever") if c in tocs],
             "emptyCalls": empty, "warnings": warned, "builds": builds, "handledErrors": handled}
 
+
+def confidence_report(got):
+    """Summarize behavioral confidence per client: distinguishes 'loaded cleanly' from 'behaviorally verified with 0 unmodeled stubs'."""
+    out = {}
+    for cl in got.get("clients") or []:
+        res = [r for r in got.get("results") or [] if r.get("client") == cl]
+        passed = sum(1 for r in res if r.get("ok"))
+        failed = sum(1 for r in res if not r.get("ok"))
+        stubs = [e["name"] for e in (got.get("emptyCalls") or {}).get(cl, []) if not e.get("defaulted")]
+        defaults = [e["name"] for e in (got.get("emptyCalls") or {}).get(cl, []) if e.get("defaulted")]
+        nils_raw = (got.get("nilReads") or {}).get(cl)
+        if isinstance(nils_raw, (list, tuple)) and len(nils_raw) == 2 and isinstance(nils_raw[1], (list, tuple, set)):
+            nils = [str(x) for x in nils_raw[1]]
+        else:
+            nils = [str(x) for x in (nils_raw or [])]
+        errs = list((got.get("handledErrors") or {}).get(cl, []))
+        if failed > 0 or errs:
+            level = "LOW"
+        elif stubs or nils:
+            level = "PARTIAL"
+        else:
+            level = "HIGH"
+        out[cl] = {
+            "level": level, "passed": passed, "failed": failed,
+            "unmodeledStubs": stubs, "typedDefaults": defaults,
+            "nilReads": nils, "handledErrors": len(errs),
+        }
+    return out
+
+def confidence_text(conf):
+    lines = ["Behavioral confidence:"]
+    for cl, c in sorted(conf.items()):
+        lines.append("  %s: %s (%d passed, %d failed, %d unmodeled stubs, %d nil reads, %d handled errors)" % (
+            cl, c["level"], c["passed"], c["failed"], len(c["unmodeledStubs"]), len(c["nilReads"]), c["handledErrors"]))
+        if c["unmodeledStubs"]:
+            lines.append("    unmodeled stubs: " + ", ".join(c["unmodeledStubs"][:12]) + (" ..." if len(c["unmodeledStubs"]) > 12 else ""))
+        if c["nilReads"]:
+            lines.append("    nil reads: " + ", ".join(c["nilReads"][:12]) + (" ..." if len(c["nilReads"]) > 12 else ""))
+    return "\n".join(lines)
 
 def strict_test_failures(got, manifests):
     """Proof-gate failures for ct test --strict (#474, #411): error-handler errors (not already failing a test),
@@ -5668,7 +5707,7 @@ def main(argv=None):
     p = sub.add_parser("gaps", help=MAINTAINER_NOTE + "check and merge the gap readings that CTProbe v19 saved (CTProbe.lua after /reload) into tools/clients/measured-gaps.json, and print what each client still needs (#424)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-gaps.json)"); p.add_argument("--check", action="store_true", help="print what is collected and what is left; write nothing")
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
-    p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default: CPU count up to 8; 1 runs one at a time)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")
+    p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default: CPU count up to 8; 1 runs one at a time)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--confidence", action="store_true", help="print a behavioral confidence summary (unmodeled stubs, nil reads, handled errors per client)"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")
     p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
     p = sub.add_parser("capture-drift", help="emit /ctp record commands for steps where offline predictions drifted from real runs"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons()); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--expect-version", dest="expect_version"); p.add_argument("--format", choices=("text", "json"), default="text")
     p = sub.add_parser("mutate", help="run mutation testing against an addon's ct test suite"); p.add_argument("addon", help="addon checkout folder"); p.add_argument("--files", nargs="+", help="glob(s) to limit mutated files"); p.add_argument("--limit", type=int, default=0); p.add_argument("--seed", type=int, default=1); p.add_argument("--jobs", type=int, default=1); p.add_argument("--timeout", type=int, default=60); p.add_argument("--client", choices=("era", "forever")); p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--list", action="store_true", dest="list_only")
@@ -5880,7 +5919,10 @@ def main(argv=None):
             strict_failures = strict_test_failures(got, manifests) if a.strict else []
             bad = sum(not r["ok"] for r in res)
             if a.format == "json":
-                out_text = json.dumps(test_json(got, strict=a.strict, strict_failures=strict_failures), indent=1, sort_keys=True) + "\n"
+                payload = test_json(got, strict=a.strict, strict_failures=strict_failures)
+                if a.confidence:
+                    payload["confidence"] = confidence_report(got)
+                out_text = json.dumps(payload, indent=1, sort_keys=True) + "\n"
                 if a.out:
                     write_out(a.out, out_text)
                 else:
@@ -5921,6 +5963,8 @@ def main(argv=None):
             if strict_failures:
                 summary += ", %d strict" % len(strict_failures)
             lines.append(summary)
+            if a.confidence:
+                lines.append(confidence_text(confidence_report(got)))
             out_text = "\n".join(lines) + "\n"
             if a.out:
                 write_out(a.out, out_text)

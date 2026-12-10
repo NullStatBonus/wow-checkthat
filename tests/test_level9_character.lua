@@ -778,5 +778,34 @@ test("bar-capi state: an aura is filtered out by its instance id against HELPFUL
     end, FOREVER), "returned [false|true|false|true|false|true]")
 end)
 
+test("gameplay loops: BuyMerchantItem, UseContainerItem sell, PickupContainerItem move, and DeleteCursorItem mutate state and fire events", function()
+    T.eq(ok(9, function(ctx)
+        local evs = watch("PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "CURSOR_CHANGED")
+        ctx.character({
+            money = 500,
+            merchant = { items = { { id = 159, name = "Refreshing Spring Water", price = 100, sellPrice = 25 } } },
+        })
+        local mName, _, mPrice = GetMerchantItemInfo(1)
+        BuyMerchantItem(1, 2)
+        ctx.advance(0)
+        local afterBuyMoney = GetMoney()
+        local slot1 = C_Container.GetContainerItemInfo(0, 1)
+        C_Container.PickupContainerItem(0, 1)
+        local onCursor = CursorHasItem()
+        C_Container.PickupContainerItem(0, 2)
+        local moved = C_Container.GetContainerItemInfo(0, 2)
+        local oldSlot = C_Container.GetContainerItemInfo(0, 1)
+        C_Container.UseContainerItem(0, 2)
+        ctx.advance(0)
+        local afterSellMoney = GetMoney()
+        local afterSellSlot = C_Container.GetContainerItemInfo(0, 2)
+        BuyMerchantItem(1, 1)
+        C_Container.PickupContainerItem(0, 1)
+        DeleteCursorItem()
+        local afterDeleteSlot = C_Container.GetContainerItemInfo(0, 1)
+        return J(mName, mPrice, afterBuyMoney, slot1 and slot1.itemID, slot1 and slot1.stackCount, onCursor, moved and moved.itemID, oldSlot == nil, afterSellMoney, afterSellSlot == nil, afterDeleteSlot == nil, #evs > 0)
+    end, ERA), "returned [Refreshing Spring Water|100|300|159|2|true|159|true|350|true|true|true]")
+end)
+
 -- === end of feat/bar-capi (state) ===
 W.finish()

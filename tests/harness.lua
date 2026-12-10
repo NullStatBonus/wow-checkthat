@@ -1194,6 +1194,13 @@ local function sharedMeta(frames, kind, census)
                 if H.guessedKeys[self] == k then return nil end                local c = stubFrame(frames, nil, nil, nil, self)
                 H.guessPath[c] = H.noteGuess(frames, self, k)
                 H.guessedKeys[c] = k
+                frames.guessedKeysList = frames.guessedKeysList or {}
+                local gk = (tostring(rawget(self, "name") or self.kind or "Frame")) .. "." .. tostring(k)
+                if not frames.guessedKeysSeen then frames.guessedKeysSeen = {} end
+                if not frames.guessedKeysSeen[gk] then
+                    frames.guessedKeysSeen[gk] = true
+                    frames.guessedKeysList[#frames.guessedKeysList + 1] = gk
+                end
                 H.keyedMixin(k, c)
                 rawset(self, k, c)
                 return c
@@ -1437,6 +1444,16 @@ function H.taint(st)
         if tbl == _G and st.secureValue and st.secureValue[name] ~= nil then st.secureValue[name] = wrapper end
         if tbl ~= _G and st.secureTables and st.secureTables[tbl] and st.secureTables[tbl][name] ~= nil then
             st.secureTables[tbl][name] = wrapper
+        end
+    end
+    function st.refreshSecure()
+        st.tainted = {}
+        st.taintedTables = setmetatable({}, { __mode = "k" })
+        for name in pairs(st.secureValue or {}) do
+            st.secureValue[name] = rawget(_G, name)
+        end
+        for tbl, snap in pairs(st.secureTables or {}) do
+            for k in pairs(snap) do snap[k] = rawget(tbl, k) end
         end
     end
     function st.checkTaint()
@@ -2022,11 +2039,19 @@ function H.level7(st, opts)
                 return f(x, ...)
             end
         end
-        if (not only or only == "GetItemInfo") and rawget(_G, "GetItemInfo") then rawset(_G, "GetItemInfo", gate(rawget(_G, "GetItemInfo"), "GetItemInfo", true)) end
+        if (not only or only == "GetItemInfo") and rawget(_G, "GetItemInfo") then
+            local wrapped = gate(rawget(_G, "GetItemInfo"), "GetItemInfo", true)
+            rawset(_G, "GetItemInfo", wrapped)
+            if st.secureValue and st.secureValue.GetItemInfo ~= nil then st.secureValue.GetItemInfo = wrapped end
+        end
         local ci2 = rawget(_G, "C_Item")
         if type(ci2) == "table" then
             for _, k in ipairs({ "GetItemInfo", "GetItemNameByID", "GetItemQualityByID" }) do
-                if (not only or only == "C_Item." .. k) and ci2[k] then ci2[k] = gate(ci2[k], "C_Item." .. k, k ~= "GetItemQualityByID") end
+                if (not only or only == "C_Item." .. k) and ci2[k] then
+                    local wrapped = gate(ci2[k], "C_Item." .. k, k ~= "GetItemQualityByID")
+                    ci2[k] = wrapped
+                    if st.secureTables and st.secureTables[ci2] and st.secureTables[ci2][k] ~= nil then st.secureTables[ci2][k] = wrapped end
+                end
             end
         end
     end
@@ -2386,7 +2411,7 @@ end
         st.secureTables = setmetatable({}, { __mode = "k" })
         -- Lua's own names and the libraries the runner hides or puts back while addon code runs are not the game's: leave them out.
         local own = { string = 1, table = 1, math = 1, bit = 1, coroutine = 1, io = 1, os = 1, jit = 1, ffi = 1, debug = 1, package = 1,
-            require = 1, dofile = 1, loadfile = 1, load = 1, module = 1, _G = 1 }
+            require = 1, dofile = 1, loadfile = 1, load = 1, module = 1, _G = 1, CheckThat = 1 }
         for k in pairs(st.secure) do
             if type(k) == "string" and not own[k] then
                 local v = rawget(_G, k)

@@ -1,4 +1,4 @@
-.PHONY: test test-fast test-lua test-py test-py-fast test-rego gates hooks verify build builtin check install-skill build-plugin build-toolkit mutate
+.PHONY: test test-fast test-lua test-uisource test-py test-py-fast test-rego gates hooks verify build builtin check install-skill build-plugin build-toolkit mutate
 
 PY := .venv/bin/python
 # JOBS=N sets the number of parallel test processes for make test and make test-fast (default: the number of cores, at most 8; JOBS=1 runs one at a time).
@@ -43,6 +43,14 @@ builtin: build
 # luajit tests/run.lua [file-pattern [test-name]] runs a subset (an unmatched test name fails); each file also runs alone: luajit tests/test_json.lua
 test-lua: $(if $(CT_BUILT),,build)
 	@luajit tests/run.lua $(if $(JOBS),-j $(JOBS))
+
+# #417: run the level 9 UI source tests with CT_UI_SOURCE_ERA / CT_UI_SOURCE_FOREVER configured.
+test-uisource: $(if $(CT_BUILT),,build)
+	@if [ -z "$$CT_UI_SOURCE_ERA" ] && [ -z "$$CT_UI_SOURCE_FOREVER" ]; then \
+	  echo "skip: set CT_UI_SOURCE_ERA and/or CT_UI_SOURCE_FOREVER to run test-uisource"; \
+	else \
+	  luajit tests/test_level9_uisource.lua; \
+	fi
 
 # On demand, never part of make test: change CheckThat/ one small way at a time and list the changes the tests miss.
 # make mutate LIMIT=300 (a seeded sample; LIMIT=0 runs every mutant, about 5500) FILES='CheckThat/Core/*.lua'

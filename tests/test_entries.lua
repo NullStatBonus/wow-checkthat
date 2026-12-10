@@ -2075,4 +2075,46 @@ test("level 7: colours: GenerateHexColor ignores alpha, and RAID_CLASS_COLORS an
     T.eq(returned(7, colours, CAMELOT_TOC), "returned [ffff00cc, |cffff00cc, FF00CC, ffc69b6d, ffc69b6d, function, function, function, true]")
 end)
 
+test("ct.API 6: ctx behavioral primitives (click, hover, leave, type, key, drag, scroll, tooltipLines, assertClean)", function()
+    local function flow(ctx)
+        local log = {}
+        local btn = CreateFrame("Button", "CTBehBtn", UIParent)
+        btn:SetSize(80, 24)
+        btn:SetPoint("CENTER", UIParent, "CENTER", 10, 20)
+        btn:SetScript("OnMouseDown", function(_, b) log[#log + 1] = "down:" .. b end)
+        btn:SetScript("OnClick", function(_, b) log[#log + 1] = "click:" .. b end)
+        btn:SetScript("OnMouseUp", function(_, b) log[#log + 1] = "up:" .. b end)
+        btn:SetScript("OnEnter", function(self)
+            log[#log + 1] = "enter"
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText("Action Title")
+            GameTooltip:AddDoubleLine("Left", "Right")
+        end)
+        btn:SetScript("OnLeave", function()
+            log[#log + 1] = "leave"
+            GameTooltip:Hide()
+        end)
+        btn:SetScript("OnDragStart", function() log[#log + 1] = "dragstart" end)
+        btn:SetScript("OnDragStop", function() log[#log + 1] = "dragstop" end)
+        btn:SetScript("OnMouseWheel", function(_, d) log[#log + 1] = "wheel:" .. d end)
+        btn:SetScript("OnKeyDown", function(_, k) log[#log + 1] = "keydown:" .. k end)
+        btn:SetScript("OnKeyUp", function(_, k) log[#log + 1] = "keyup:" .. k end)
+        ctx.click("CTBehBtn", "RightButton")
+        ctx.hover(btn)
+        local lines = ctx.tooltipLines()
+        ctx.leave()
+        ctx.drag(btn, 5, -10)
+        local _, _, _, x, y = btn:GetPoint(1)
+        ctx.scroll(btn, -1)
+        ctx.key(btn, "ESCAPE")
+        local eb = CreateFrame("EditBox", "CTBehEdit", UIParent)
+        local entered
+        eb:SetScript("OnEnterPressed", function(self) entered = self:GetText() end)
+        ctx.type(eb, "hello", true)
+        ctx.assertClean()
+        return table.concat(log, ","), #lines, lines[1].left, lines[2].right, x, y, entered
+    end
+    T.eq(returned(9, flow), "returned [down:RightButton,click:RightButton,up:RightButton,enter,leave,dragstart,dragstop,wheel:-1,keydown:ESCAPE,keyup:ESCAPE, 2, Action Title, Right, 15, 10, hello]")
+end)
+
 finish()
