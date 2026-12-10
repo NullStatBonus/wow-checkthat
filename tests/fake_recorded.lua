@@ -516,6 +516,7 @@ return function(st, rec, ctx)
             M.SetAtlas = function(self, name, useAtlasSize)
                 if not isTexture(self) then return NO end
                 state(self).atlas = name
+                if type(name) ~= "string" or name == "" then return end
                 local info = type(rawget(_G, "C_Texture")) == "table" and _G.C_Texture.GetAtlasInfo and _G.C_Texture.GetAtlasInfo(name)
                 if useAtlasSize and type(info) == "table" and info.width and info.height then self:SetSize(info.width, info.height) end
             end

@@ -1949,10 +1949,23 @@ function H.level7(st, opts)
     -- IsItemEmpty is not C_Item.DoesItemExistByID (era 80-86 / forever 138-144): an item is empty when no item id can be read from it.
     function mixin:IsItemEmpty() return self:GetItemID() == nil end
     function mixin:GetItemID() return self.itemID or itemId(self.itemLink) end
-    function mixin:GetItemLink() return self.itemLink or select(2, itemInfo(self.itemID)) end
+    function mixin:GetItemLink()
+        local link = self.itemLink or select(2, itemInfo(self.itemID))
+        if link == nil and st.level9 and self.itemID and st.items.loaded[self.itemID] then
+            local name = self:GetItemName()
+            if name then return ("|cffffffff|Hitem:%d::::::::::::|h[%s]|h|r"):format(self.itemID, tostring(name)) end
+        end
+        return link
+    end
     function mixin:GetItemName() return (itemInfo(self:GetStaticBackingItem())) end
     function mixin:GetItemQuality() return (select(3, itemInfo(self:GetStaticBackingItem()))) end
-    function mixin:GetItemIcon() return (select(10, itemInfo(self:GetStaticBackingItem()))) end
+    function mixin:GetItemIcon()
+        local icon = select(10, itemInfo(self:GetStaticBackingItem()))
+        if icon == nil and st.level9 and self.itemID and st.items.loaded[self.itemID] then
+            if self:GetItemName() then return 134400 end -- INV_Misc_QuestionMark
+        end
+        return icon
+    end
     function mixin:IsItemDataCached()
         if self:IsItemEmpty() then return true end
         return _G.C_Item.IsItemDataCachedByID(self:GetStaticBackingItem())
