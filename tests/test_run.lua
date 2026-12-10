@@ -835,4 +835,42 @@ test("a step that settles by itself at its timeout is judged whole too", functio
     ns.Pattern.PASS_ALLOWANCE = keep
 end)
 
+test("TickExpect records expect checkbox ticks without changing verdict", function()
+    local s = walk("e"); s.expect = { "First check.", "Second check." }
+    local run, ctx = mkSteps({ s })
+    R.Begin(run, ctx, "e")
+    T.ok(R.TickExpect(run, ctx, "e", 1, true))
+    T.eq(run.steps.e.verdict, "pending")
+    T.eq(run.steps.e.attempts[1].expectTicks[1], ctx.now)
+    T.eq(run.steps.e.attempts[1].expectTicks[2], false)
+    T.ok(R.TickExpect(run, ctx, "e", 1, false))
+    T.eq(run.steps.e.attempts[1].expectTicks[1], false)
+end)
+
+local function bgStep(id, line, absent)
+    local a = { kind = "log", source = "debug", contains = line }
+    if absent then a.absent = true; a.scope = "run" end
+    return { id = id, title = id, action = { kind = "manual", text = "Wait." }, expect = "e", verify = { "assertions" },
+        auto = true, background = true, assertions = { a } }
+end
+test("background step arms at start, settles mid-run without moving current step, and finalizes at run end", function()
+    local run, ctx, env = mkSteps({ bgStep("b1", "hit-1"), walk("w"), bgStep("b2", "never-seen"), bgStep("b3", "forbidden", true) })
+    T.eq(R.CurrentId(run), "w", "skips background step at run start")
+    R.JudgeAtStart(run, ctx)
+    T.eq(run.steps.b1.attempts[1].at, "background")
+    T.eq(run.steps.b2.attempts[1].at, "background")
+    T.eq(run.steps.b3.attempts[1].at, "background")
+    R.Begin(run, ctx, "w")
+    env.DB.log[#env.DB.log + 1] = "hit-1"
+    local settled = R.SettleBackground(run, ctx)
+    T.eq(#settled, 1); T.eq(settled[1].step.id, "b1"); T.eq(settled[1].attempt.verdict, "pass")
+    T.eq(R.CurrentId(run), "w", "foreground step stays active")
+    T.eq(run.steps.b2.verdict, "pending")
+    T.eq(run.steps.b3.verdict, "pending")
+    local fin = R.FinalizeBackground(run, ctx)
+    T.eq(#fin, 2)
+    T.eq(run.steps.b2.verdict, "unverified", "unmet positive background step records unverified at run end")
+    T.eq(run.steps.b3.verdict, "pass", "uncontradicted run-scoped absence background step passes at run end")
+end)
+
 finish()

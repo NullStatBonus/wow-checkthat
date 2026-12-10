@@ -51,12 +51,15 @@ test("an assertion may read the lines since the run started, and an unknown scop
     T.eq(#ns.Plan.Validate(p), 0, table.concat(ns.Plan.Validate(p), ";"))
     bad(function(q) q.sections[1].steps[1].assertions[1].scope = "forever" end, "bad scope")
 end)
-test("action text and expect may be lists of two to six sentences", function()
+test("action text and expect may be lists of one to six sentences", function()
     local p = good()
     p.sections[1].steps[2].action.text = { "Walk into the dungeon.", "Wait 10 seconds.", "Walk out." }
     p.sections[1].steps[2].expect = { "The question closes.", "It shows again outside." }
     T.eq(#ns.Plan.Validate(p), 0, table.concat(ns.Plan.Validate(p), ";"))
-    bad(function(q) q.sections[1].steps[2].expect = { "one" } end, "expect is a list of one: write it as text")
+    p.sections[1].steps[2].action.text = { "Only one action." }
+    p.sections[1].steps[2].expect = { "Only one result." }
+    T.eq(#ns.Plan.Validate(p), 0, table.concat(ns.Plan.Validate(p), ";"))
+    bad(function(q) q.sections[1].steps[2].expect = {} end, "expect is a list of 0")
     bad(function(q) q.sections[1].steps[2].action.text = { "1", "2", "3", "4", "5", "6", "7" } end, "action text is a list of 7")
     T.same(ns.Plan.Lines("x"), { "x" }); T.same(ns.Plan.Lines({ "a", "b" }), { "a", "b" }); T.eq(ns.Plan.Join({ "a", "b" }), "a b")
 end)
@@ -77,6 +80,18 @@ test("async is for an auto step that needs nothing from the player and no time w
     bad(function(q) local s = q.sections[1].steps[1]; s.verify = { "assertions" }; s.auto = true; s.async = true; s.action = { kind = "manual", text = "w" }; s.setup = "x" end, "async cannot have setup")
     bad(function(q) local s = q.sections[1].steps[1]; s.verify = { "assertions" }; s.auto = true; s.async = true; s.timeout = 30; s.action = { kind = "manual", text = "w" }
         s.assertions[1].absent = true end, "async cannot check that something did not happen")
+end)
+test("background is for an auto step settled across the run", function()
+    local p = good()
+    local st = p.sections[1].steps[1]
+    st.verify = { "assertions" }; st.auto = true; st.background = true; st.action = { kind = "manual", text = "Wait." }
+    T.eq(#ns.Plan.Validate(p), 0, table.concat(ns.Plan.Validate(p), ";"))
+    st.assertions[1].absent = true; st.assertions[1].scope = "run"
+    T.eq(#ns.Plan.Validate(p), 0, "run-scoped absence background step needs no timeout")
+    bad(function(q) q.sections[1].steps[2].background = true end, "background needs auto")
+    bad(function(q) local s = q.sections[1].steps[1]; s.verify = { "assertions" }; s.auto = true; s.background = true; s.async = true; s.action = { kind = "manual", text = "w" } end, "background cannot be combined with async")
+    bad(function(q) local s = q.sections[1].steps[1]; s.verify = { "assertions" }; s.auto = true; s.background = true; s.setup = "x"; s.action = { kind = "manual", text = "w" } end, "background cannot have setup")
+    bad(function(q) local s = q.sections[1].steps[1]; s.verify = { "assertions" }; s.auto = true; s.background = true; s.action = { kind = "manual", text = "w" }; s.assertions[1].absent = true end, "background absence check needs scope: run")
 end)
 test("plan rejects step and section ids the macro marker cannot carry", function()
     bad(function(p) p.sections[1].steps[2].id = "a b" end, "step id is not valid")

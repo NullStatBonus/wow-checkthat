@@ -363,3 +363,12 @@ Run each plan once on Classic Era and once on WoW Forever. Import it with `/ct i
 3. **The CheckThat checks.** Type `/ct debug on`, import `build/collect-checks.ct` and select Start run. On "Error handler without BugGrabber" click Run (the game shows its error window), then play the rest as the card says.
    Check: the card passes the version step, shows that CheckThat offers the CTProbe command, records the error by itself, and on Forever the Run button stays away after a fight. Pressing Esc on the delete question closes only the question.
    Log: `[ct] plan commands offered: /ctp; not offered: none`, `[ct] plan command /ctp: SLASH_CTPROBE1 by CTProbe`, `[errors] handler current`, `[errors] recorded an error`, `CheckThatDB.global.errorStacks` with one line for the step (the diagnostic check shows whether our own frames are trimmed), `[ct] run delete asked <run id>`, and no `[ct] run button hidden` line on the Forever fight step.
+
+## 10. Checkboxes, background steps, and read-only probes (1.4.0)
+
+1. **Expect checkboxes.** Start a run whose current step has an `expect` list of two items, and click the first Expect checkbox.
+   Check: the checkbox ticks visually and the card stays on the same step without recording Pass.
+   Log: `[ct] step <id> expect 1 ticked`.
+2. **Background step.** Start a run with one `background: true` step and one foreground step, trigger the background step's log line while on the foreground step, then end the run.
+   Check: the card opens on the foreground step and does not jump when the background step passes.
+   Log: `[ct] step <bg id> pass auto evidence matched`.

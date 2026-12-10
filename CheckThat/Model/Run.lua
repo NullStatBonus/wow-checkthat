@@ -70,6 +70,10 @@ function Run.New(ctx)
         if run.selected[e.category] then
             run.order[#run.order + 1] = e.step.id
             run.steps[e.step.id] = { attempts = {}, verdict = "pending" }
+            if e.step.background then
+                run.bg = run.bg or {}
+                run.bg[e.step.id] = true
+            end
         else
             run.steps[e.step.id] = { attempts = {}, verdict = "deselected" }
         end
@@ -79,6 +83,7 @@ function Run.New(ctx)
         run.steps[e.step.id] = { attempts = {}, verdict = "inapplicable" }
     end
     if #run.order == 0 then return nil, "no steps" end
+    run.current = Run.NextPending(run, 0) or (#run.order + 1)
     stamp(run)
     return run
 end
@@ -407,6 +412,88 @@ function Run.Tick(run, ctx, id, i, on)
     return true
 end
 
+-- The player ticked (on) or cleared expect item i of the open attempt (#441). Never changes verdict or evidence.
+function Run.TickExpect(run, ctx, id, i, on)
+    local step, rec = stepOf(ctx, id), run.steps[id]
+    if run.endedAt or not (step and rec) then return false end
+    if type(step.expect) ~= "table" or i < 1 or i > #step.expect or i % 1 ~= 0 then return false end
+    local a = rec.attempts[#rec.attempts]
+    if not a or a.verdict then return false end
+    a.expectTicks = a.expectTicks or {}
+    for k = 1, #step.expect do if a.expectTicks[k] == nil then a.expectTicks[k] = false end end
+    local v = on and ctx.now or false
+    if (a.expectTicks[i] ~= false) == (v ~= false) then return false end
+    a.expectTicks[i] = v
+    Run.Touch(run, ctx.now)
+    return true
+end
+
+-- Background steps (step.background on an auto step, #444) are armed at run start and judged on every tick.
+function Run.ArmBackground(run, ctx, ids)
+    if run.endedAt or not run.bg then return 0 end
+    local want
+    if ids then want = {}; for _, id in ipairs(ids) do want[id] = true end end
+    local n = 0
+    for _, id in ipairs(run.order) do
+        local step, rec = stepOf(ctx, id), run.steps[id]
+        if run.bg[id] and step and step.background and step.auto and rec and rec.verdict == "pending" and (not want or want[id])
+            and not Run.Unmet(ctx, step) and #Run.Blocked(ctx, step) == 0 then
+            local last = rec.attempts[#rec.attempts]
+            if not (last and not last.verdict) then
+                rec.attempts[#rec.attempts + 1] = {
+                    n = #rec.attempts + 1, started = ctx.now, at = "background", build = ctx.build,
+                    snapshots = ns.Evidence.Snapshot(ctx.plan, ctx.env, step, run.snapshots),
+                }
+                n = n + 1
+            end
+        end
+    end
+    if n > 0 then Run.Touch(run, ctx.now) end
+    return n
+end
+
+-- Judge all armed background steps on a tick without moving run.current. Returns list of { step, attempt }.
+function Run.SettleBackground(run, ctx)
+    if run.endedAt or not run.bg then return {} end
+    local keep, out = run.current, {}
+    for _, id in ipairs(run.order) do
+        local step, rec = stepOf(ctx, id), run.steps[id]
+        local a = rec and rec.attempts[#rec.attempts]
+        if run.bg[id] and step and step.background and step.auto and rec.verdict == "pending" and a and not a.verdict then
+            local allMet, hasTimed, broke = true, false, false
+            local items = ns.Evidence.Preview(step, a.snapshots, ctx.plan, ctx.env, Run.Captures(run))
+            for _, it in ipairs(items) do
+                if it.timed then
+                    hasTimed = true
+                    if it.state == "bad" then broke = true end
+                elseif it.state ~= "met" then allMet = false end
+            end
+            if broke or (not hasTimed and allMet) then
+                local done = Run.Verdict(run, ctx, id, "pass", nil, "auto")
+                if done then out[#out + 1] = { step = step, attempt = done } end
+            end
+        end
+    end
+    run.current = keep
+    return out
+end
+
+-- Finalize any still-open background steps at run end: satisfied run-scoped absence checks pass; unmet positive checks record unverified.
+function Run.FinalizeBackground(run, ctx)
+    if run.endedAt or not run.bg then return {} end
+    local keep, out = run.current, {}
+    for _, id in ipairs(run.order) do
+        local step, rec = stepOf(ctx, id), run.steps[id]
+        local a = rec and rec.attempts[#rec.attempts]
+        if run.bg[id] and step and step.background and step.auto and rec.verdict == "pending" and a and not a.verdict then
+            local done = Run.Verdict(run, ctx, id, "pass", nil, "auto")
+            if done then out[#out + 1] = { step = step, attempt = done } end
+        end
+    end
+    run.current = keep
+    return out
+end
+
 -- Async steps (step.async on an auto step) are judged once, against the logs as they stand, before any of them opens:
 -- the whole retained log is the window. A step whose required checks all pass records an automatic pass with
 -- at = "start"; any other step stays pending and settles on its turn. Opens no attempt for the player, calls no entry
@@ -428,8 +515,10 @@ function Run.JudgeAtStart(run, ctx, ids)
             end
         end
     end
-    local cur = run.steps[run.order[keep or 0] or ""]
-    if cur and (cur.verdict == "pending" or cur.verdict == "unverified") then run.current = keep
+    Run.ArmBackground(run, ctx, ids)
+    local curId = run.order[keep or 0]
+    local cur = run.steps[curId or ""]
+    if cur and not (run.bg and run.bg[curId]) and (cur.verdict == "pending" or cur.verdict == "unverified") then run.current = keep
     else run.current = Run.NextPending(run, keep or 0) or (#run.order + 1) end
     return n
 end
@@ -488,8 +577,11 @@ function Run.TrimExcerpts(run)
 end
 
 -- A step is open until it has a result; one stuck on missing evidence (unverified) is still open.
+-- Background steps settle on their own and never stop the card (#444).
 local function isOpen(run, n)
-    local v = run.steps[run.order[n]].verdict
+    local id = run.order[n]
+    if run.bg and run.bg[id] then return false end
+    local v = run.steps[id].verdict
     return v == "pending" or v == "unverified"
 end
 
@@ -499,10 +591,20 @@ function Run.NextPending(run, from)
     for n = 1, from do if isOpen(run, n) then return n end end
 end
 
--- Move the viewed step back or forth. The results screen (one past the last step) is reachable only when nothing is pending.
+-- Move the viewed step back or forth, skipping background steps. The results screen is reachable only when nothing is pending.
 function Run.Goto(run, delta)
     local last = Run.NextPending(run, 0) and #run.order or (#run.order + 1)
-    run.current = math.max(1, math.min(last, run.current + delta))
+    local step = delta >= 0 and 1 or -1
+    local pos = run.current
+    for _ = 1, math.abs(delta) do
+        local nxt = pos + step
+        while nxt >= 1 and nxt <= #run.order and run.bg and run.bg[run.order[nxt]] do
+            nxt = nxt + step
+        end
+        if nxt < 1 or nxt > last then break end
+        pos = nxt
+    end
+    run.current = math.max(1, math.min(last, pos))
     return run.current
 end
 

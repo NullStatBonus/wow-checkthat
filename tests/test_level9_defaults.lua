@@ -727,6 +727,30 @@ do
         T.eq(ok(9, f, ERA), "returned [false|false|0#false|false|false|false|0|0|false#false|true]")
     end)
 
+    test("level 9 bar2: Forever secret proxies on UnitHealth and UnitPower raise on compare and satisfy issecretvalue (#476)", function()
+        local function f(ctx)
+            ctx.character({ secrets = { health = true, power = true } })
+            local hp, pw = UnitHealth("player"), UnitPower("player")
+            local okCmp = pcall(function() return hp > 0 end)
+            return J(issecretvalue(hp), canaccessvalue(hp), issecretvalue(pw), okCmp)
+        end
+        T.eq(ok(9, f, FOREVER), "returned [true|false|true|false]")
+        T.eq(ok(9, f, ERA), "returned [false|true|false|true]")
+    end)
+
+    test("level 9 bar2: ctx.slash resolves SlashCmdList metatable __index proxy (#476)", function()
+        T.eq(ok(9, function(ctx)
+            local ran = ""
+            _G.SLASH_PROXYCMD1 = "/proxycmd"
+            local backing = { PROXYCMD = function(msg) ran = "got:" .. msg end }
+            local mt = getmetatable(SlashCmdList) or {}
+            local oldIdx = mt.__index
+            setmetatable(SlashCmdList, { __index = function(t, k) return backing[k] or (type(oldIdx) == "function" and oldIdx(t, k) or (type(oldIdx) == "table" and oldIdx[k])) end })
+            ctx.slash("/proxycmd hello")
+            return ran
+        end, FOREVER), "returned [got:hello]")
+    end)
+
     test("level 9 bar2: trait trees, configs and talents answer what a test fills, and nothing before", function()
         T.eq(ok(9, function(ctx)
             local idle = J(nz(C_ClassTalents.GetActiveConfigID()), nz(C_Traits.GetConfigInfo(1)), #C_Traits.GetTreeNodes(2), #C_ClassTalents.GetConfigIDsBySpecID(71), #C_SpecializationInfo.GetAllSelectedPvpTalentIDs())

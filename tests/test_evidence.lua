@@ -943,4 +943,63 @@ test("a count that is short gives the skip reason when lines were left unchecked
     T.eq(cd.unchecked, nil, "nothing unchecked, nothing saved")
 end)
 
+test("Evidence guards global-value and frame-shown with secret() and prefers IsVisible() (#476)", function()
+    local sec = {}
+    local isSec = function(v) return v == sec end
+    T.eq(E.Probe({ probe = "global-value", name = "SecRoot" }, { IsSecret = isSec, SecRoot = sec }), nil)
+    T.eq(E.Probe({ probe = "global-value", name = "DB", path = "hp" }, { IsSecret = isSec, DB = { hp = sec } }), nil)
+    local hiddenParentChild = { IsShown = function() return true end, IsVisible = function() return false end }
+    T.eq(E.Probe({ probe = "frame-shown", name = "F" }, { IsSecret = isSec, F = hiddenParentChild }), false, "IsVisible overrides IsShown")
+    local shownOnly = { IsShown = function() return true end }
+    T.eq(E.Probe({ probe = "frame-shown", name = "F" }, { IsSecret = isSec, F = shownOnly }), true, "falls back to IsShown when IsVisible missing")
+    local secFrame = { IsVisible = function() return sec end }
+    T.eq(E.Probe({ probe = "frame-shown", name = "F" }, { IsSecret = isSec, F = secFrame }), nil, "secret IsVisible reads nil")
+end)
+
+test("Plan.REV 5 read-only UI, CVar, tooltip, and is-secure probes (#478)", function()
+    H.stub(_G, "FrameA", {
+        IsVisible = function() return true end,
+        GetRect = function() return 10, 20, 100, 50 end,
+        GetEffectiveScale = function() return 2 end,
+        GetEffectiveAlpha = function() return 0.75 end,
+        GetFrameStrata = function() return "HIGH" end,
+        GetTexture = function() return "Interface\\Icons\\INV_Misc_Coin_01" end,
+        IsEnabled = function() return true end,
+    })
+    H.stub(_G, "FrameB", {
+        IsVisible = function() return true end,
+        GetRect = function() return 50, 30, 80, 40 end,
+        GetEffectiveScale = function() return 2 end,
+    })
+    H.stub(_G, "FrameFar", {
+        IsVisible = function() return true end,
+        GetRect = function() return 500, 500, 10, 10 end,
+        GetEffectiveScale = function() return 1 end,
+    })
+    H.stub(_G, "C_CVar", { GetCVar = function(n) return n == "scriptErrors" and "1" or nil end })
+    H.stub(_G, "GameTooltip", { NumLines = function() return 2 end })
+    H.stub(_G, "GameTooltipTextLeft1", { GetText = function() return "Arcanite Bar" end })
+    H.stub(_G, "GameTooltipTextLeft2", { GetText = function() return "Owned: 12" end })
+    H.stub(_G, "issecurevariable", function(a, b)
+        if b then return b == "clean" end
+        return a == "CleanGlobal"
+    end)
+    H.stub(_G, "SomeTbl", { clean = 1, dirty = 2 })
+    local env = ns.Adapter.Env()
+    T.eq(E.Probe({ probe = "frame-rect", name = "FrameA" }, env), "20.0,40.0,200.0,100.0")
+    T.eq(E.Probe({ probe = "frame-overlap", name = "FrameA", other = "FrameB" }, env), true)
+    T.eq(E.Probe({ probe = "frame-overlap", name = "FrameA", other = "FrameFar" }, env), false)
+    T.eq(E.Probe({ probe = "frame-alpha", name = "FrameA" }, env), 0.75)
+    T.eq(E.Probe({ probe = "frame-strata", name = "FrameA" }, env), "HIGH")
+    T.eq(E.Probe({ probe = "frame-texture", name = "FrameA" }, env), "Interface\\Icons\\INV_Misc_Coin_01")
+    T.eq(E.Probe({ probe = "frame-enabled", name = "FrameA" }, env), true)
+    T.eq(E.Probe({ probe = "cvar-value", name = "scriptErrors" }, env), "1")
+    T.eq(E.Probe({ probe = "tooltip-line", name = "GameTooltip", line = 2 }, env), "Owned: 12")
+    T.eq(E.Probe({ probe = "tooltip-line", name = "GameTooltip" }, env), "Arcanite Bar Owned: 12")
+    T.eq(E.Probe({ probe = "is-secure", name = "CleanGlobal" }, env), true)
+    T.eq(E.Probe({ probe = "is-secure", name = "DirtyGlobal" }, env), false)
+    T.eq(E.Probe({ probe = "is-secure", name = "SomeTbl", key = "clean" }, env), true)
+    T.eq(E.Probe({ probe = "is-secure", name = "SomeTbl", key = "dirty" }, env), false)
+end)
+
 finish()

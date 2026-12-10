@@ -4252,6 +4252,20 @@ local HARNESS_SRC = debug.getinfo(1, "S").short_src
 -- fn(...) outside the script budget: the fake client's own work that a call of the addon starts (decoding a recording on the first
 -- item or spell call) is not the addon's. Inside a budgeted call the count hook is taken off and the JIT turned on for it, so a large
 -- decode runs at full speed; both are put back after, and the traces it compiled are flushed so no compiled loop skips the hook later.
+local CLIENT_SNAPS = {}
+-- Cache one pre-initialized post-stubClient snapshot per (client, level) key and restore it on subsequent runs (#475).
+function H.clientSnapshot(key, initFn)
+    local snap = CLIENT_SNAPS[key]
+    if snap then
+        snap()
+        return true
+    end
+    initFn()
+    CLIENT_SNAPS[key] = H.snapshot()
+    return false
+end
+
+local jitDirty = true
 function H.offBudget(fn, ...)
     local paused = H.budgetPaused
     H.budgetPaused = true
@@ -4260,11 +4274,14 @@ function H.offBudget(fn, ...)
     if active then
         hook, mask, count = debug.gethook()
         debug.sethook()
-        if jit then jit.on() end
+        if jit then jit.on(); jitDirty = true end
     end
     local r = (function(...) return { n = select("#", ...), ... } end)(pcall(fn, ...))
     if active then
-        if jit then jit.flush(); jit.off() end
+        if jit then
+            if jitDirty then jit.flush(); jitDirty = false end
+            jit.off()
+        end
         if hook then debug.sethook(hook, mask, count) end
     end
     H.budgetPaused = paused
@@ -4276,9 +4293,11 @@ function H.budgeted(budget, fn, ...)
     if not budget or not debug.sethook or budgetActive then return pcall(fn, ...) end
     local oldHook, oldMask, oldCount = debug.gethook()
     local jitWasOn = jit and jit.status and jit.status()
-    -- Compiled loops skip the hook: turn the JIT off, and flush the traces compiled before this call (#423), or work in code that
-    -- ran earlier in the process (a JSON decoder) is not charged and a result depends on the order the tests ran in.
-    if jit then jit.flush(); jit.off() end
+    -- Compiled loops skip the hook: turn the JIT off, and flush only when traces may have compiled since the last flush (#423, #475).
+    if jit then
+        if jitWasOn or jitDirty then jit.flush(); jitDirty = false end
+        jit.off()
+    end
     local spent = 0
     budgetActive = true
     -- The hook stays on once it trips, so a script that catches the error with pcall and loops again is stopped again.
@@ -4306,7 +4325,7 @@ function H.budgeted(budget, fn, ...)
     local function done(...)
         debug.sethook()
         if oldHook then debug.sethook(oldHook, oldMask, oldCount) end
-        if jitWasOn then jit.on() end
+        if jitWasOn then jit.on(); jitDirty = true end
         budgetActive = false
         return ...
     end

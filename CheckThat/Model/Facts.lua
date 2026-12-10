@@ -64,10 +64,15 @@ end
 -- line format stay as they are, and API_VERSION rises only when something is added.
 function Facts.API()
     return {
-        API_VERSION = 4, -- 4: Commands
+        API_VERSION = 5, -- 4: Commands; 5: Snapshot, step.suite (#479)
         Entry = function(addon, name, fn)
             if not ns.Entries then return false end
             local ok, stored = pcall(ns.Entries.Register, addon, name, fn)
+            return ok and stored == true
+        end,
+        Snapshot = function(addon, key, tbl)
+            if not ns.Entries then return false end
+            local ok, stored = pcall(ns.Entries.SetSnapshot, addon, key, tbl)
             return ok and stored == true
         end,
         OnRun = function(addon, fn)

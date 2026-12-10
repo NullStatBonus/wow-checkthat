@@ -2,7 +2,7 @@
 local ct = ...
 
 ct.test("CheckThat's API is there before the addon loads", function(ctx)
-    ctx.eq(ctx.ns.ct.api, 4, "API_VERSION")
+    ctx.eq(ctx.ns.ct.api, 5, "API_VERSION")
     ctx.ok(ctx.ns.ct.commands, "Commands stored the prefix")
     ctx.eq(ctx.entry("count"), 0, "entry")
     ctx.fire("BAG_UPDATE", 0)
@@ -33,7 +33,7 @@ ct.test("a run stays open across a reload and starts again", function(ctx)
 end)
 
 ct.test("CheckThat that loads after the addon is found by PLAYER_LOGIN", { checkThat = "late" }, function(ctx)
-    ctx.eq(ctx.ns.ct.api, 4, "hooked late")
+    ctx.eq(ctx.ns.ct.api, 5, "hooked late")
     ctx.eq(ctx.entry("count"), 0, "entry")
 end)
 

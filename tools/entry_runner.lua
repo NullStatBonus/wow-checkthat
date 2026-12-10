@@ -33,7 +33,7 @@ local hostPackage = package
 Runner.LEVEL = 9
 -- The CheckThat API level each public function came in (docs/agent-integration.md, "Since api"). ct test's checkThat = { api = n }
 -- leaves out every function above n. tools/test_ct.py fails when Facts.API() has a function this list lacks.
-Runner.API_SINCE = { Report = 1, Entry = 2, OnRun = 3, ActiveRun = 3, Commands = 4 }
+Runner.API_SINCE = { Report = 1, Entry = 2, OnRun = 3, ActiveRun = 3, Commands = 4, Snapshot = 5 }
 
 -- The APIs a spec may mock. The runner owns this list; a spec cannot add to it. A name here needs a test.
 Runner.MOCKABLE = {}
@@ -1102,13 +1102,16 @@ function Runner.run(spec, opts)
                 local msg = line:sub(#command + 2):match("^%s*(.-)%s*$")
                 local want, handler = command:upper(), nil
                 local list = rawget(_G, "SlashCmdList")
-                for key, fn in pairs(type(list) == "table" and list or {}) do
-                    local i = 1
-                    while type(key) == "string" do
-                        local tag = rawget(_G, "SLASH_" .. key .. i)
-                        if tag == nil then break end
-                        if type(tag) == "string" and tag:upper() == want and not handler then handler = fn end
-                        i = i + 1
+                if type(list) == "table" then
+                    -- Scan SLASH_<KEY><n> globals first and resolve via list[key] so metatable __index proxies work (#476).
+                    for gkey, tag in pairs(_G) do
+                        if type(gkey) == "string" and type(tag) == "string" and tag:upper() == want then
+                            local key = gkey:match("^SLASH_(.+)%d+$")
+                            if key then
+                                local ok, fn = pcall(function() return list[key] end)
+                                if ok and type(fn) == "function" then handler = fn; break end
+                            end
+                        end
                     end
                 end
                 if type(handler) ~= "function" then error(("ctx.slash: no addon owns %s (no SLASH_<NAME><n> global names it with a SlashCmdList entry)"):format(command), 2) end

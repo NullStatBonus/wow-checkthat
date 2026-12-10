@@ -708,7 +708,18 @@ function App.Tick(i, on)
     return ok
 end
 
-local callEntry, retryCall
+-- The player ticked (on) or cleared listed expect item i of the current step (#441). Logged; never a result.
+function App.TickExpect(i, on)
+    local run, ctx, step = App.Current()
+    if not step then return false end
+    ctx.now = now(App)
+    local ok = ns.Run.TickExpect(run, ctx, step.id, i, on)
+    if ok then App.Log(("step %s expect %d %s"):format(step.id, i, on and "ticked" or "cleared")) end
+    return ok
+end
+
+local callEntry, retryCall, tickSuite
+local suiteStates = {} -- ephemeral per-attempt suite scheduler state (never persisted)
 -- Calls the step's entry for the open attempt a. A call refused in combat marks the attempt (callWait), so the call runs
 -- again when combat ends, in the same attempt: the card's refresh after PLAYER_REGEN_ENABLED, or the next check (#225).
 callEntry = function(run, ctx, step, a)
@@ -724,6 +735,17 @@ retryCall = function(run, ctx, step)
     if not (a and not a.verdict and a.callWait) or ns.Entries.InCombat() then return end
     App.Log(("step %s call again after combat"):format(step.id))
     callEntry(run, ctx, step, a)
+end
+tickSuite = function(run, step, a, fresh)
+    if not (run and step and step.suite and a and not a.verdict and ns.Entries) or run.endedAt then return end
+    local key = run.runId .. "/" .. step.id .. "/" .. tostring(a.n)
+    if fresh or not suiteStates[key] then suiteStates[key] = { idx = 1, results = {}, paused = false, done = false } end
+    local st = suiteStates[key]
+    if st.done then return end
+    local wasPaused = st.paused
+    ns.Entries.RunSuite(step.suite, st)
+    if st.paused and not wasPaused then App.Log(("step %s suite paused for combat"):format(step.id))
+    elseif wasPaused and not st.paused then App.Log(("step %s suite resumed after combat"):format(step.id)) end
 end
 
 function App.Begin()
@@ -741,15 +763,20 @@ function App.Begin()
     local last = rec and rec.attempts[#rec.attempts]
     local fresh = not (last and not last.verdict) -- a reload keeps its open attempt and its call
     local a = opening(run, step, function() return ns.Run.Begin(run, ctx, step.id) end)
+    if fresh and step.screenshot and a then
+        App.Log(("screenshot-marker %s %d"):format(step.id, a.n or 1))
+    end
     -- An auto step or a player step (#225) calls its entry once, when its attempt opens; the fact is judged with its other checks.
     if fresh and step.call and a and not a.noauto and ns.Entries then callEntry(run, ctx, step, a)
     else retryCall(run, ctx, step) end
+    if step.suite and a and not a.noauto then tickSuite(run, step, a, fresh) end
     return a, step
 end
 
 local function logResult(step, a)
     local why
     for _, o in ipairs(a.outcomes or {}) do if o.result ~= "pass" and not o.diagnostic then why = o.why; break end end
+    if step.screenshot then App.Log(("screenshot-marker %s %d %s"):format(step.id, a.n or 1, tostring(a.verdict))) end
     App.Log(("step %s %s%s%s%s%s"):format(step.id, a.verdict, a.by == "auto" and " auto" or "", a.at == "start" and " at start" or "",
         a.evidence and (" evidence " .. a.evidence) or "", why and (": " .. why) or ""))
     if type(a.captures) == "table" then -- the values a later step reads as {name} (#225), sorted by name
@@ -835,27 +862,33 @@ function App.TimeLeft()
     return ns.Run.TimeLeft(run, ctx, step.id)
 end
 
--- The card's refresh calls this for the current step. Records a result only when the step is auto and its evidence says so.
+-- The card's refresh calls this for the current step and any armed background steps (#444).
 function App.AutoSettle(note)
     local run, ctx, step = App.Current()
-    if not (step and step.auto) then return nil end
+    if not run then return nil end
     ctx.now = now(App)
-    retryCall(run, ctx, step)
     if ns.Errors then ns.Errors.Watch(); ns.Errors.Sample(); ns.Errors.Check() end
+    for _, bg in ipairs(ns.Run.SettleBackground(run, ctx)) do
+        logResult(bg.step, bg.attempt)
+    end
+    if not (step and step.auto) then return nil end
+    retryCall(run, ctx, step)
+    local openA = run.steps[step.id] and run.steps[step.id].attempts[#run.steps[step.id].attempts]
+    if step.suite and openA and not openA.verdict then tickSuite(run, step, openA, false) end
     local a = ns.Run.AutoSettle(run, ctx, step.id, note)
     if a then logResult(step, a); rememberCleanup(run, step, a) end
     return a, step
 end
 
--- Calls every entry that an imported plan's auto step names and compares its fact line with the step's log checks. A step whose
--- check reads a value an earlier step captures ({name}) is skipped: no run is open, so there is no value to compare (#225).
+-- Calls every entry that an imported plan's auto step names and evaluates its checks through Evidence.Check (#479).
+-- A step whose check reads a value an earlier step captures ({name}) is skipped: no run is open (#225).
 -- Needs no run: nothing is recorded. Returns checked, matched, and the first miss as "step id: line" (nil when none).
--- A step counts as matched when it has at least one required equals or contains check and all of them hold.
 function App.SelfCheck()
     local total, matched, miss = 0, 0, nil
     local names = {}
     for addon in pairs(App.db and App.db.plans or {}) do names[#names + 1] = addon end
     table.sort(names)
+    local env = App.env or (ns.Adapter and ns.Adapter.Env()) or {}
     for _, addon in ipairs(names) do
         local plan = App.db.plans[addon].plan
         for _, sec in ipairs(plan and plan.sections or {}) do
@@ -867,18 +900,22 @@ function App.SelfCheck()
                 if st.auto and st.call and ns.Entries and not reads then
                     total = total + 1
                     local line = ("[%s] entry.%s=%s"):format(st.call.addon, st.call.entry, ns.Entries.Outcome(st.call))
-                    -- Only a plain equals or contains check on the facts list can be judged here. Anything else
-                    -- (a count, an absence, another source, a fact operator) is not judged, so the step is a miss.
+                    local synthEnv = setmetatable({ CheckThatDB = { global = { facts = { line } } } }, { __index = env })
                     local rules, ok, why = 0, true, nil
                     for _, a in ipairs(st.assertions or {}) do
                         if not a.diagnostic then
                             local src = plan.logs and plan.logs[a.source]
-                            local plain = a.kind == "log" and not a.absent and not a.count and not a.pattern and (a.equals or a.contains)
-                                and src and src.path == "global.facts"
-                            if not plain then ok = false; why = "check not judged at login"
+                            local canJudge = (a.kind == "state" or a.kind == "snapshot")
+                                or ((a.kind == "log" or a.kind == "fact") and not a.absent and not a.count and src and src.path == "global.facts")
+                            if not canJudge then
+                                ok = false; why = "check not judged at login"
                             else
                                 rules = rules + 1
-                                if not ((a.equals and a.equals == line) or (a.contains and line:find(a.contains, 1, true))) then ok = false end
+                                local res, rwhy = ns.Evidence.Check(a, nil, plan, synthEnv, false)
+                                if res ~= "pass" then
+                                    ok = false
+                                    if a.kind ~= "log" then why = why or rwhy end
+                                end
                             end
                         end
                     end
@@ -933,6 +970,11 @@ function App.End(runId)
     if not run then return nil, err end
     if runId and run.runId ~= runId then return nil, L["There is no run."] end
     local before = openRun()
+    local _, ctx = App.Current()
+    if ctx then
+        ctx.now = now(App)
+        for _, bg in ipairs(ns.Run.FinalizeBackground(run, ctx)) do logResult(bg.step, bg.attempt) end
+    end
     ns.Run.End(run, now(App))
     App.Log("run ended " .. run.runId)
     changed(before, "ended")

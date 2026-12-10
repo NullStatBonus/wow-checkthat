@@ -313,4 +313,15 @@ test("census clock and addon list are nil when the client has none", function()
     _G.debugprofilestop, _G.GetNumAddOns, _G.C_AddOns = dp, g1, g2
 end)
 
+test("Adapter guards all return positions against secret values (#476)", function()
+    local sec = {}
+    H.stub(_G, "issecretvalue", function(v) return v == sec end)
+    H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71309", sec, 16000 end)
+    local env = A.Env()
+    T.eq(env.GetBuildInfo(), nil, "secret value in return position 3 masks whole call")
+    H.stub(_G, "GetBuildInfo", function() return "1.60.1", "71309", "Dec 2026", 16000 end)
+    local v, b = env.GetBuildInfo()
+    T.eq(v, "1.60.1"); T.eq(b, "71309")
+end)
+
 finish()

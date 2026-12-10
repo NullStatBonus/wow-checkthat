@@ -345,7 +345,7 @@ function M.sandbox(index, st, late)
     local engine = {
         -- Wraps a function so secure code can call it (a plain pass-through: no taint is modelled here).
         CreateSecureDelegate = function(fn) return function(...) return fn(...) end end,
-        issecretvalue = function() return false end, -- nothing is secret offline; a file keeps this one as its local copy
+        issecretvalue = function(v) local f = rawget(_G, "issecretvalue"); return type(f) == "function" and f(v) or false end,
         GetCurrentEnvironment = function() return {} end, -- the game returns the global table; a scratch one keeps what a file stores in it out of the fake client
     }
     setmetatable(E, {

@@ -40,7 +40,7 @@ end
 test("the public table has Entry and API version 3, and Entry refuses bad input", function()
     local db = boot(plan({ addon = "KeepThat", entry = "add" }, "x"))
     local api = ns.Facts.API()
-    T.eq(api.API_VERSION, 4)
+    T.eq(api.API_VERSION, 5)
     T.eq(api.Commands("MyAddon", { "/my", "/myaddon" }), true, "an addon declares its own commands")
     T.eq(api.Commands("MyAddon", { "/run" }), false, "a denied command is refused")
     T.eq(api.Commands("MyAddon", { "/kt" }), false, "another known addon's command is refused")
@@ -211,6 +211,42 @@ test("a malformed call is refused before dispatch, in the dispatcher and in the 
     T.eq(calls, before, "nothing ran")
     local named = plan({ addon = "KeepThat", entry = "add", args = { a = 1 } }, "x")
     T.ok(table.concat(ns.Plan.Validate(named), "; "):find("call args must be a list", 1, true))
+end)
+
+test("API 5: combat-aware step.suite pauses on combat, runs teardown, and CheckThat.Snapshot evaluates ephemerally (#479)", function()
+    local inCombat, log = false, {}
+    local p = plan({ addon = "KeepThat", entry = "add" }, "x")
+    boot(p)
+    ns.Entries.Bind(function() return inCombat end)
+    ns.Entries.ClearSnapshots()
+    local api = ns.Facts.API()
+    api.Entry("KeepThat", "s1", function() log[#log + 1] = "s1"; return "ok1" end)
+    api.Entry("KeepThat", "s2", function() log[#log + 1] = "s2"; inCombat = true; return "ok2" end)
+    api.Entry("KeepThat", "s3", function() log[#log + 1] = "s3"; return "ok3" end)
+    api.Entry("KeepThat", "td", function() log[#log + 1] = "td" end)
+    local suite = {
+        { addon = "KeepThat", entry = "s1", teardown = "td" },
+        { addon = "KeepThat", entry = "s2" },
+        { addon = "KeepThat", entry = "s3", teardown = "td" },
+    }
+    T.ok(ns.Entries.ValidSuite(suite))
+    local st = ns.Entries.RunSuite(suite, nil, 10)
+    T.eq(st.paused, true, "pauses cleanly when combat begins mid-suite")
+    T.eq(st.done, false)
+    T.same(log, { "s1", "td", "s2" })
+    inCombat = false
+    ns.Entries.RunSuite(suite, st, 10)
+    T.eq(st.done, true)
+    T.same(log, { "s1", "td", "s2", "s3", "td" })
+
+    -- Ephemeral snapshots
+    T.eq(api.Snapshot("KeepThat", "ui", { rows = 3, nested = { visible = true } }), true)
+    T.eq(ns.Entries.GetSnapshot("KeepThat", "ui", "rows"), 3)
+    T.eq(ns.Entries.GetSnapshot("KeepThat", "ui", "nested.visible"), true)
+    local r = ns.Evidence.CheckSnapshot({ kind = "snapshot", addon = "KeepThat", key = "ui", path = "rows", op = "eq", value = 3 })
+    T.eq(r, "pass")
+    local r2 = ns.Evidence.CheckSnapshot({ kind = "snapshot", addon = "KeepThat", key = "ui", path = "rows", op = "eq", value = 99 })
+    T.eq(r2, "fail")
 end)
 
 finish()

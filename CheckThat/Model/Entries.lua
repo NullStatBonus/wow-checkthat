@@ -80,6 +80,99 @@ function Entries.Outcome(call)
     return cut(table.concat(parts, ","))
 end
 
+Entries.SUITE_MAX = 20
+Entries.SNAP_MAX = 64
+Entries.SNAP_KEYS = 64
+Entries.SNAP_DEPTH = 4
+local snapshots = {} -- ephemeral in-memory store: addon -> key -> bounded table (never saved to runs)
+local snapCount = 0
+
+local function copyBounded(v, depth)
+    local t = type(v)
+    if t == "string" then return cut(show(v)) end
+    if t == "number" or t == "boolean" then return v end
+    if t ~= "table" or depth >= Entries.SNAP_DEPTH then return nil end
+    local out, n = {}, 0
+    for k, x in pairs(v) do
+        if type(k) == "string" or type(k) == "number" then
+            local cv = copyBounded(x, depth + 1)
+            if cv ~= nil then
+                n = n + 1
+                if n > Entries.SNAP_KEYS then break end
+                out[k] = cv
+            end
+        end
+    end
+    return out
+end
+
+-- Store a bounded ephemeral snapshot for addon/key in memory (API_VERSION 5, #479). Never persisted into CheckThatDB.runs.
+function Entries.SetSnapshot(addon, key, tbl)
+    if not Entries.ValidName(addon, key) or type(tbl) ~= "table" then return false end
+    snapshots[addon] = snapshots[addon] or {}
+    if snapshots[addon][key] == nil then
+        if snapCount >= Entries.SNAP_MAX then return false end
+        snapCount = snapCount + 1
+    end
+    snapshots[addon][key] = copyBounded(tbl, 0)
+    note(("snapshot %s.%s"):format(addon, key))
+    return true
+end
+
+function Entries.GetSnapshot(addon, key, path)
+    local root = snapshots[addon] and snapshots[addon][key]
+    if root == nil then return nil end
+    if type(path) ~= "string" or path == "" then return root end
+    local cur = root
+    for seg in path:gmatch("[^.]+") do
+        if type(cur) ~= "table" then return nil end
+        cur = cur[seg] ~= nil and cur[seg] or cur[tonumber(seg) or seg]
+    end
+    return cur
+end
+
+function Entries.ClearSnapshots()
+    snapshots, snapCount = {}, 0
+end
+
+-- True when suite is a dense list of 1..SUITE_MAX valid calls (each may name an optional teardown entry in the same addon).
+function Entries.ValidSuite(suite)
+    if type(suite) ~= "table" or #suite < 1 or #suite > Entries.SUITE_MAX then return false end
+    local n = 0
+    for k, item in pairs(suite) do
+        n = n + 1
+        if type(k) ~= "number" or not Entries.ValidCall(item) then return false end
+        if item.teardown ~= nil and not Entries.ValidName(item.addon, item.teardown) then return false end
+    end
+    return n == #suite
+end
+
+-- Frame-budgeted, combat-aware suite runner (#479). Runs up to budget entries per tick; pauses cleanly on combat.
+function Entries.RunSuite(suite, state, budget)
+    state = state or { idx = 1, results = {}, paused = false, done = false }
+    if state.done then return state end
+    local limit = budget or 4
+    local ran = 0
+    state.paused = false
+    while state.idx <= #suite and ran < limit do
+        if inCombat() then
+            state.paused = true
+            return state
+        end
+        local item = suite[state.idx]
+        local outcome = Entries.Run(item)
+        state.results[state.idx] = outcome
+        if item.teardown and not inCombat() then
+            local tfn = registry[item.addon] and registry[item.addon][item.teardown]
+            if type(tfn) == "function" then pcall(tfn) end
+        end
+        state.idx = state.idx + 1
+        ran = ran + 1
+    end
+    if state.idx > #suite then state.done = true end
+    return state
+end
+
 -- Calls the entry and reports the outcome as a fact. Returns the text.
 function Entries.Run(call)
     local text = Entries.Outcome(call)
