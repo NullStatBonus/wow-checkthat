@@ -1,9 +1,10 @@
--- Usage (from the project root): luajit tests/run.lua [-j N] [file-pattern [test-name]]
+-- Usage (from the project root): luajit tests/run.lua [-j N] [--addon] [file-pattern [test-name]]
 -- Runs every tests/test_*.lua whose name contains the optional pattern, each in its own
 -- process so tests cannot leak state into each other. Files run in parallel (-j N workers; default: the number of
 -- cores, at most 8, or CT_JOBS); -j 1 runs them one at a time. Each file's output prints as one block when the file
 -- ends. Prints failures in full, a summary, and exits non-zero if anything failed.
 local args = {}
+local addonOnly = false
 local function jobCount(v) local n = tonumber(v); if n and n >= 1 and n == math.floor(n) then return n end end
 local jobs
 do
@@ -20,6 +21,9 @@ do
             jobs = jobCount(arg[i + 1])
             if not jobs then print("-j needs a number of 1 or more"); os.exit(2) end
             i = i + 2
+        elseif arg[i] == "--addon" then
+            addonOnly = true
+            i = i + 1
         else
             args[#args + 1] = arg[i]
             i = i + 1
@@ -46,9 +50,19 @@ end
 -- CT_TEST_DIR: another folder of test_*.lua files (tests/test_runner.lua points it at fixtures of its own)
 local dir = os.getenv("CT_TEST_DIR") or "tests"
 local files = {}
+-- --addon skips pure fake-client, CTProbe and runner-meta suites (for CheckThat/ mutation runs, #439).
+local function isNonAddon(path)
+    local base = path:match("[^/]+$") or path
+    return base:find("^test_ctprobe") ~= nil
+        or base:find("^test_level8") ~= nil
+        or base:find("^test_level9_") ~= nil
+        or base:find("^test_fake_") ~= nil
+        or base == "test_entries.lua"
+        or base == "test_runner.lua"
+end
 local ls = io.popen("ls " .. dir .. "/test_*.lua 2>/dev/null")
 for line in ls:lines() do
-    if not pattern or line:find(pattern, 1, true) then files[#files + 1] = line end
+    if (not pattern or line:find(pattern, 1, true)) and (not addonOnly or not isNonAddon(line)) then files[#files + 1] = line end
 end
 ls:close()
 

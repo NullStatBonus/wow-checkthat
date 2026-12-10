@@ -227,6 +227,21 @@ class Mutate(unittest.TestCase):
         code2, out2, err2 = self.run_main("--root", d, "--compare-base", "HEAD~1", "--runner", "luajit tests/test_a.lua")
         self.assertEqual(code2, 0, out2 + err2)
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_compare_base_skips_base_when_head_has_zero_survivors(self):
+        import subprocess
+        d = self.project('dofile("CheckThat/Core/A.lua")\nassert(F(1) == true and F(2) == false and G() == 5)\n')
+        env = self._init_git(d)
+        with open(os.path.join(d, "CheckThat", "Core", "A.lua"), "a", encoding="utf-8") as f:
+            f.write("\nfunction H(x) return x == 2 end\n")
+        with open(os.path.join(d, "tests", "test_a.lua"), "a", encoding="utf-8") as f:
+            f.write("assert(H(2) == true and H(3) == false)\n")
+        subprocess.run(["git", "add", "-A"], cwd=d, env=env, check=True)
+        subprocess.run(["git", "commit", "-q", "-m", "tested"], cwd=d, env=env, check=True)
+        code, out, err = self.run_main("--root", d, "--compare-base", "HEAD~1", "--runner", "luajit tests/test_a.lua")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("skipped (0 survived on head)", out)
+
 
 if __name__ == "__main__":
     unittest.main()

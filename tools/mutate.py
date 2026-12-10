@@ -347,6 +347,9 @@ def main(argv=None):
     print(report(head_res, a.format))
     if a.compare_base:
         head_survived = sum(1 for r in head_res if r["state"] == "survived")
+        if head_survived == 0:
+            print("Base (%s): skipped (0 survived on head)" % a.compare_base[:12])
+            return 0
         with tempfile.TemporaryDirectory() as btmp:
             try:
                 export_ref(a.root, a.compare_base, btmp)
