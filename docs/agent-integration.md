@@ -12,7 +12,7 @@ checkthat: 1.3.1
 api: 4
 plan_revision: 4
 offline_level: 9
-ctx_api: 3
+ctx_api: 4
 ```
 
 | Key | Meaning | Where the addon meets it |
@@ -38,6 +38,7 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | offline level 7, `ct test` and ctx 1 | 1.1.0 (toolkit) |
 | offline level 8 and ctx 2 (`ctx.addonSent`, `ct.test` option `level`) | 1.2.0 (toolkit) |
 | offline level 9 and ctx 3 (`ctx.character`, `ct.test` option `state`) | 1.3.0 (toolkit) |
+| ctx 4 (`ct.test` option `failOnError`) | 1.3.1 (toolkit) |
 
 ## Procedure
 
@@ -292,6 +293,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | plan 3 | Use `within` for timing in a sequence on an `entries` log, and the `money`, `bag-free-slots`, `item-count` and `frame-text` state probes in place of player steps that read those values. |
 | plan 4 | Use the `bind-location` and `in-combat` probes, `call:` on a step the player judges when an entry proves part of it, and `capture` to carry a value from one step to a later one. |
 | offline 1-9 | Declare the current level on new offline blocks. Raise existing blocks and run them: fix the block or fix real addon defects; if neither applies, keep the old level and report it. For level 8, place TOC `## Dependencies` and `## OptionalDeps` addons beside the addon folder under `--addons` (missing required dependencies fail the load), drop mocks replaced by level 8 defaults, and keep `{ level = 7 }` on any `ct test` that requires level 7 answers. For level 9, documented unmodeled functions return typed defaults (`0`, `false`, `""`, or `nil`) and appear as `(typed default)` in the answered-nothing list; mock or record any call a test relies on. |
+| ctx 4 | `ct.test` option `failOnError` (level 9: `true` fails when an error reaches the default error handler; `false` opts out under `--strict`). Nothing to change unless a test opts in or out. |
 | ctx 3 | `ctx.character({ ... })` and `ct.test`'s `state` option populate the level 9 character state (gear, bags, auras, quests, spellbook, talents, action bars, group, target, money, reputation, skills, mail, guild, currencies, cooldowns) and fire matching events. Replace mocks of `GetInventoryItemLink`, `UnitName("target")`, or `GetNumGroupMembers` with it when a test sets the same state. |
 | ctx 2 | `ctx.addonSent()` for addon messages, `ct.test` option `level`. Nothing to change unless a test sends addon messages. |
 | ctx 1 | `ct test` files that use `ctx` as documented in addon-tests.md. |

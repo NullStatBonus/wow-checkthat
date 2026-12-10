@@ -1268,7 +1268,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 7, "api": 4, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 3}
+CONTRACT = {"doc": 7, "api": 4, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 4}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -1980,13 +1980,14 @@ def as_list(v):
 
 
 def merge_empty_calls(old, new):
-    """Adds the counts of new to old ({name, count, args?} lists, #372); the first call's arguments stay."""
+    """Adds the counts of new to old ({name, count, args?} lists, #372); the first call's arguments stay.
+    defaulted stays True only when every merged call was defaulted (an unmodeled stub call is never masked)."""
     by = {e["name"]: dict(e) for e in old}
     for e in new:
         if e["name"] in by:
             by[e["name"]]["count"] += e.get("count", 0)
-            if e.get("defaulted"):
-                by[e["name"]]["defaulted"] = True
+            if not e.get("defaulted"):
+                by[e["name"]].pop("defaulted", None)
         else:
             by[e["name"]] = dict(e)
     return [by[n] for n in sorted(by)]
@@ -2097,7 +2098,14 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         except ValueError:
             return p
     tasks = [(cl, path) for cl in ("era", "forever") if cl in tocs for path in files]
-    workers = jobs if jobs is not None else min(os.cpu_count() or 1, 8)
+    if jobs is not None:
+        workers = jobs
+    else:
+        try:
+            avail = len(os.sched_getaffinity(0))
+        except (AttributeError, OSError):
+            avail = os.cpu_count() or 1
+        workers = min(avail, 8)
     workers = max(1, min(workers, len(tasks)))
     results, outputs, nil_reads, left, empty, warned, builds, handled = [], {}, {}, 0, {}, {}, {}, {}
     with tempfile.TemporaryDirectory() as d:
@@ -2125,10 +2133,16 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         completed = []
         if workers > 1 and not fail_fast:
             from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(max_workers=workers) as ex:
+            ex = ThreadPoolExecutor(max_workers=workers)
+            try:
                 futs = [ex.submit(run_one, idx, cl, path) for idx, (cl, path) in enumerate(tasks)]
                 for fut in futs:
                     completed.append(fut.result())
+            except KeyboardInterrupt:
+                ex.shutdown(wait=False, cancel_futures=True)
+                raise
+            else:
+                ex.shutdown(wait=True)
         else:
             for idx, (cl, path) in enumerate(tasks):
                 item = run_one(idx, cl, path)
@@ -2152,12 +2166,15 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             warned.setdefault(cl, [])
             warned[cl] += [w for w in as_list(res.get("warnings")) if w not in warned[cl]]
             handled.setdefault(cl, [])
-            seen_handled.setdefault(cl, set())
+            seen_handled.setdefault(cl, {})
             for e in as_list(res.get("handledErrors")):
                 hk = (e.get("message", ""), e.get("stack", ""))
                 if hk not in seen_handled[cl]:
-                    seen_handled[cl].add(hk)
-                    handled[cl].append(e)
+                    entry = dict(e)
+                    seen_handled[cl][hk] = entry
+                    handled[cl].append(entry)
+                elif e.get("failedTest"):
+                    seen_handled[cl][hk]["failedTest"] = True
             if res.get("interface") and cl not in iface_by_client:
                 iface_by_client[cl] = res["interface"]
             if res.get("build") and cl not in builds:
@@ -2170,11 +2187,13 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
 
 
 def strict_test_failures(got, manifests):
-    """Proof-gate failures for ct test --strict (#474, #411): error-handler errors, unmodeled stub calls (not typed defaults),
-    and nil reads that are present in a uniquely matched local census manifest."""
+    """Proof-gate failures for ct test --strict (#474, #411): error-handler errors (not already failing a test),
+    unmodeled stub calls (not typed defaults), and nil reads that are present in a uniquely matched local census manifest."""
     failures = []
     for cl in ("era", "forever"):
         for e in got.get("handledErrors", {}).get(cl, []):
+            if e.get("failedTest"):
+                continue
             stack = (" (%s)" % e["stack"]) if e.get("stack") else ""
             failures.append("%s: error reached the error handler: %s%s" % (cl, e.get("message", ""), stack))
         for e in got.get("emptyCalls", {}).get(cl, []):
@@ -2193,7 +2212,20 @@ def strict_test_failures(got, manifests):
                 for n in sorted(set(names)):
                     if n in m["globals"]:
                         failures.append("%s: census global read as nil (build %s): %s" % (cl, m["build"], n))
+            elif names:
+                reason = "no census manifest for interface %s" % interface if not pool else "multiple census manifests match interface %s" % interface
+                warn_msg = "strict: skipped nil-read check (%s)" % reason
+                wlist = got.setdefault("warnings", {}).setdefault(cl, [])
+                if warn_msg not in wlist:
+                    wlist.append(warn_msg)
     return failures
+
+
+XML_ILLEGAL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f]")
+
+
+def _xml_safe(text):
+    return XML_ILLEGAL_RE.sub("", str(text))
 
 
 def test_json(got, strict=False, strict_failures=None):
@@ -2201,6 +2233,7 @@ def test_json(got, strict=False, strict_failures=None):
     res = got["results"]
     bad = sum(not r["ok"] for r in res)
     sf = list(strict_failures or [])
+    outputs = {"%s:%s" % (cl, rel): text for (cl, rel), text in sorted((got.get("outputs") or {}).items())}
     return {
         "format": 1,
         "ok": bad == 0 and len(sf) == 0,
@@ -2210,6 +2243,7 @@ def test_json(got, strict=False, strict_failures=None):
         "clients": list(got.get("clients") or []),
         "builds": dict(got.get("builds") or {}),
         "tests": [dict(r) for r in res],
+        "outputs": outputs,
         "nilReads": {cl: {"interface": iface, "names": sorted(set(names))} for cl, (iface, names) in got.get("nilReads", {}).items()},
         "emptyCalls": dict(got.get("emptyCalls") or {}),
         "handledErrors": dict(got.get("handledErrors") or {}),
@@ -2231,15 +2265,20 @@ def test_junit(got, strict_failures=None):
     if builds:
         props = ET.SubElement(suite, "properties")
         for cl, b in sorted(builds.items()):
-            ET.SubElement(props, "property", name="build." + cl, value=str(b))
+            ET.SubElement(props, "property", name=_xml_safe("build." + cl), value=_xml_safe(b))
     for r in res:
-        cls = "%s.%s" % (r["client"], r["file"])
-        case = ET.SubElement(suite, "testcase", classname=cls, name=r["name"] or r["file"])
+        cls = _xml_safe("%s.%s" % (r["client"], r["file"]))
+        case = ET.SubElement(suite, "testcase", classname=cls, name=_xml_safe(r["name"] or r["file"]))
         if not r["ok"]:
-            ET.SubElement(case, "failure", message=r.get("detail") or "failed")
+            ET.SubElement(case, "failure", message=_xml_safe(r.get("detail") or "failed"))
     for msg in sf:
-        case = ET.SubElement(suite, "testcase", classname="strict", name=msg)
-        ET.SubElement(case, "failure", message=msg)
+        smsg = _xml_safe(msg)
+        case = ET.SubElement(suite, "testcase", classname="strict", name=smsg)
+        ET.SubElement(case, "failure", message=smsg)
+    outputs = got.get("outputs") or {}
+    if outputs:
+        chunks = ["%s %s:\n%s" % (cl, rel, text.rstrip("\n")) for (cl, rel), text in sorted(outputs.items())]
+        ET.SubElement(suite, "system-out").text = _xml_safe("\n".join(chunks) + "\n")
     return '<?xml version="1.0" encoding="UTF-8"?>\n' + ET.tostring(suite, encoding="unicode") + "\n"
 
 
@@ -5539,7 +5578,9 @@ def main(argv=None):
         for cl in ("era", "forever"):
             if cl in got["nilReads"]:
                 interface, names = got["nilReads"][cl]
-                rep, _ = nil_read_report(interface, names, manifests)
+                build = got.get("builds", {}).get(cl)
+                use_build = build if (build and any(m.get("interface") == interface and str(m.get("build")) == str(build) for m in manifests)) else None
+                rep, _ = nil_read_report(interface, names, manifests, build=use_build)
                 lines.append(("%s: %s" % (cl, rep)).rstrip("\n"))
             for w in got["warnings"].get(cl, []):
                 lines.append("%s: warning: %s" % (cl, w))
@@ -5550,7 +5591,10 @@ def main(argv=None):
             lines.append("skipped %d file(s) that do not call ct.test: %s" % (len(got["skipped"]), ", ".join(got["skipped"][:5]) + (", ..." if len(got["skipped"]) > 5 else "")))
         for msg in strict_failures:
             lines.append("strict: " + msg)
-        lines.append("test: %d passed, %d failed" % (len(res) - bad, bad))
+        summary = "test: %d passed, %d failed" % (len(res) - bad, bad)
+        if strict_failures:
+            summary += ", %d strict" % len(strict_failures)
+        lines.append(summary)
         out_text = "\n".join(lines) + "\n"
         if a.out:
             write_out(a.out, out_text)

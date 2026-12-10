@@ -1953,7 +1953,14 @@ function H.level7(st, opts)
         local link = self.itemLink or select(2, itemInfo(self.itemID))
         if link == nil and st.level9 and self.itemID and st.items.loaded[self.itemID] then
             local name = self:GetItemName()
-            if name then return ("|cffffffff|Hitem:%d::::::::::::|h[%s]|h|r"):format(self.itemID, tostring(name)) end
+            if name then
+                local on = st.onDefault
+                if on then on("ItemMixin:GetItemLink", self.itemID) end
+                if forever then
+                    return ("|cnIQ1:|Hitem:%d::::::::60:1482:::::::::|h[%s]|h|r"):format(self.itemID, tostring(name))
+                end
+                return ("|cffffffff|Hitem:%d::::::::60::::::::::|h[%s]|h|r"):format(self.itemID, tostring(name))
+            end
         end
         return link
     end
@@ -1962,7 +1969,11 @@ function H.level7(st, opts)
     function mixin:GetItemIcon()
         local icon = select(10, itemInfo(self:GetStaticBackingItem()))
         if icon == nil and st.level9 and self.itemID and st.items.loaded[self.itemID] then
-            if self:GetItemName() then return 134400 end -- INV_Misc_QuestionMark
+            if self:GetItemName() then
+                local on = st.onDefault
+                if on then on("ItemMixin:GetItemIcon", self.itemID) end
+                return 134400 -- INV_Misc_QuestionMark
+            end
         end
         return icon
     end
@@ -2614,8 +2625,8 @@ end
 -- an in-game census). Returns { client, build, interface, functions = set, namespaces = {C_X = set}, widgets = {Type = set},
 -- templates = {Name = {methods = set, keys = set}} (from tools/template_slice.py; absent in an older file) }.
 -- The decoded surface is kept once per process (package.loaded outlives the harness the runner loads afresh for each run), by root and
--- client; each call gets its own deep copy, so a run or a test that writes into its surface (recordings, a template cache, a test's
--- frames) leaves the next one's untouched. The copy costs about an eighth of the decode. A failed read is not kept.
+-- client; cloneSurface deep-copies mutable tables (functions, namespaces, widgets, game.frames, ...) while sharing static read-only
+-- reference tables (SHARED_SURFACE_KEYS, SHARED_GAME_KEYS) across runs. A failed read is not kept.
 local function surfaceCache()
     local pkg = hostPackage
     local loaded = type(pkg) == "table" and type(pkg.loaded) == "table" and pkg.loaded

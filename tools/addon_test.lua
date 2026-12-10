@@ -26,7 +26,7 @@ local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckTh
 local tests = {}
 -- The test file's `...`: fields are only added, never removed or changed in meaning.
 -- client and interface say which client this run of the file is for, so a file can pick its mocks before it registers tests.
-local ct = { API = 3, client = job.client, interface = job.interface } -- 3: ctx.character and the state option (offline level 9); 2: ctx.addonSent and the level option (offline level 8)
+local ct = { API = 4, client = job.client, interface = job.interface } -- 4: failOnError option; 3: ctx.character and the state option (offline level 9); 2: ctx.addonSent and the level option (offline level 8)
 function ct.test(name, options, fn)
     if fn == nil then fn, options = options, nil end
     if type(name) ~= "string" or name == "" then error("ct.test: the first value is the test's name", 2) end
@@ -57,6 +57,10 @@ function ct.test(name, options, fn)
             for k in pairs(clients) do if type(k) ~= "number" or k < 1 or k > #clients or k % 1 ~= 0 then bad = true end end
         end
         if bad then error(("ct.test %q: clients is a list of \"era\" and \"forever\""):format(name), 2) end
+    end
+    local foe = (options or {}).failOnError
+    if foe ~= nil and type(foe) ~= "boolean" then
+        error(("ct.test %q: failOnError is true or false"):format(name), 2)
     end
     tests[#tests + 1] = { name = name, options = options or {}, fn = fn }
 end
@@ -90,9 +94,12 @@ for _, t in ipairs(tests) do
         local spec = { toc = job.toc, level = t.options.level or Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables,
             uncachedItems = t.options.uncachedItems, state = t.options.state, character = t.options.character, perCharacter = t.options.perCharacter,
             recordings = job.recordings, steps = { { hook = "test" } } }
+        local foe = t.options.failOnError
+        if foe == nil then foe = job.failOnError end
+        foe = foe and true or false
         local rok, r = pcall(Runner.run, spec, { root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early",
-            failOnError = (t.options.failOnError or job.failOnError) and true or false })
+            failOnError = foe })
         local res = { name = t.name, ok = false }
         if not rok then
             res.detail = "the runner failed: " .. tostring(r)
@@ -101,11 +108,27 @@ for _, t in ipairs(tests) do
             out.build = out.build or r.build
             for _, n in ipairs(r.nilReads or {}) do seen[n] = true end
             for _, e in ipairs(r.emptyCalls or {}) do
-                if empty[e.name] then empty[e.name].count = empty[e.name].count + e.count else empty[e.name] = e end
+                if empty[e.name] then
+                    empty[e.name].count = empty[e.name].count + e.count
+                    if not e.defaulted then empty[e.name].defaulted = nil end
+                else
+                    empty[e.name] = { name = e.name, count = e.count, args = e.args, defaulted = e.defaulted }
+                end
             end
-            for _, e in ipairs(r.handledErrors or {}) do
-                local key = tostring(e.message) .. "\0" .. tostring(e.stack)
-                if not seenHandled[key] then seenHandled[key] = true; out.handledErrors[#out.handledErrors + 1] = e end
+            if t.options.failOnError ~= false then
+                for _, e in ipairs(r.handledErrors or {}) do
+                    local key = tostring(e.message) .. "\0" .. tostring(e.stack)
+                    if not seenHandled[key] then
+                        seenHandled[key] = true
+                        local entry = { message = e.message, stack = e.stack }
+                        if foe then entry.failedTest = true end
+                        out.handledErrors[#out.handledErrors + 1] = entry
+                    elseif foe then
+                        for _, prev in ipairs(out.handledErrors) do
+                            if prev.message == e.message and prev.stack == e.stack then prev.failedTest = true; break end
+                        end
+                    end
+                end
             end
             for _, w in ipairs(r.warnings or {}) do if not warned[w] then warned[w] = true; out.warnings[#out.warnings + 1] = w end end
             res.ok = r.ok
