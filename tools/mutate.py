@@ -255,6 +255,11 @@ def export_ref(root, ref, dest):
     bdst = os.path.join(dest, "build")
     if os.path.isdir(bsrc) and not os.path.exists(bdst):
         shutil.copytree(bsrc, bdst)
+    # Keep the current runner script so new runner flags (such as --addon) work when comparing against an older base.
+    rsrc = os.path.join(root, "tests", "run.lua")
+    rdst = os.path.join(dest, "tests", "run.lua")
+    if os.path.isfile(rsrc) and os.path.isdir(os.path.dirname(rdst)):
+        shutil.copy(rsrc, rdst)
 
 
 def run_suite(root, ms, jobs, timeout, runner):
