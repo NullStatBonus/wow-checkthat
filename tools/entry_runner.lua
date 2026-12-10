@@ -284,6 +284,9 @@ function Runner.run(spec, opts)
     local host = {}
     for _, n in ipairs(hiddenNames(true)) do host[n] = rawget(_G, n) end
     opts = opts or {}
+    if spec.failOnError ~= nil and type(spec.failOnError) ~= "boolean" then
+        error("entry_runner: spec.failOnError must be a boolean", 0)
+    end
     local ctApi -- ct test's checkThat = { api = n }: CheckThat loads early with the API of level n only (#339)
     if type(opts.checkThat) == "table" then
         ctApi = opts.checkThat.api
@@ -1566,9 +1569,6 @@ function Runner.run(spec, opts)
                 handledErrors[#handledErrors + 1] = { message = e.message, stack = e.stack }
             end
         end
-    end
-    if spec.failOnError ~= nil and type(spec.failOnError) ~= "boolean" then
-        error("entry_runner: spec.failOnError must be a boolean", 0)
     end
     local failOnError = spec.failOnError
     if failOnError == nil then failOnError = opts.failOnError end

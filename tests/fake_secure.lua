@@ -45,8 +45,9 @@ local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == 
     function Handle:GetWidth() return frameOf[self]:GetWidth() end
     function Handle:GetHeight() return frameOf[self]:GetHeight() end
     function Handle:IsProtected() return frameOf[self]:IsProtected() end
-    -- RestrictedFrames.lua HANDLE:CallMethod(methodName, ...): validates handle and string name, calls frame[methodName] outside
-    -- restricted execution (sending invalid-method or runtime errors to SoftError so execution continues), unwraps handle args, and returns nothing.
+    -- RestrictedFrames.lua HANDLE:CallMethod(methodName, ...): validates handle and string name, scrubs non-primitive arguments
+    -- to nil (matching scrub(...)), calls frame[methodName] outside restricted execution (sending invalid-method or runtime
+    -- errors to SoftError so execution continues), and returns nothing.
     function Handle:CallMethod(methodName, ...)
         local f = frameOf[self]
         if not f then error("Invalid control handle") end
@@ -58,7 +59,10 @@ local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == 
         end
         local n = select("#", ...)
         local args = { ... }
-        for i = 1, n do if frameOf[args[i]] then args[i] = frameOf[args[i]] end end
+        for i = 1, n do
+            local t = type(args[i])
+            if t ~= "number" and t ~= "string" and t ~= "boolean" then args[i] = nil end
+        end
         local ok, err = pcall(fn, f, unpack(args, 1, n))
         if not ok then soft(err) end
     end

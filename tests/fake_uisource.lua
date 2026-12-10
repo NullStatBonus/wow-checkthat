@@ -488,7 +488,7 @@ function M.load(st, folder, client, env, late)
             rawset(_G, name, take(name, value))
         elseif type(value) == "table" and type(target) == "table" and value ~= target then
             for member, fn in pairs(value) do
-                if type(member) ~= "string" or fn == inertCall or fn == inert then goto continue end
+                if type(member) ~= "string" or fn == inertCall then goto continue end
                 -- A mixin gathers its methods from the mixins it builds on (ScrollBarMixin takes CallbackRegistryMixin's): the table is
                 -- completed with every member the census table lacks, or a real OnLoad finds no RegisterCallback.
                 local existing = rawget(target, member)

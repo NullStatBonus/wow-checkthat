@@ -666,12 +666,12 @@ test("fix/offline-installed-addon-gaps: SetAtlas(nil), synthesized item link/ico
                 local uname, urealm = UnitName("player")
                 -- C_RestrictedActions.GetAddOnRestrictionState returns Inactive (0)
                 local rstate = C_RestrictedActions.GetAddOnRestrictionState(0)
-                -- Handle:CallMethod invokes method on underlying frame, unwraps handle args, and returns 0 values
-                local calledWith, unwrappedSame, retCount
+                -- Handle:CallMethod invokes method on underlying frame, scrubs non-primitive args (e.g. handles) to nil, and returns 0 values
+                local calledWith, scrubbedHandle, retCount
                 local h = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate")
                 function h:OnPing(v, argFrame)
                     calledWith = v
-                    unwrappedSame = (argFrame == h)
+                    scrubbedHandle = (argFrame == nil)
                     return "ignored"
                 end
                 h:Execute([[
@@ -711,7 +711,7 @@ test("fix/offline-installed-addon-gaps: SetAtlas(nil), synthesized item link/ico
                     tostring(urealm),
                     tostring(rstate),
                     tostring(calledWith),
-                    tostring(unwrappedSame),
+                    tostring(scrubbedHandle),
                     tostring(retCount),
                     tostring(v1),
                     tostring(v2),
@@ -807,45 +807,33 @@ test("review: SHARED_SURFACE_KEYS and SHARED_GAME_KEYS remain unchanged after a 
     local key = ".\0forever"
     local cached = cache.entries[key]
     T.ok(cached ~= nil, "surface is cached")
-    local function countKeys(t)
-        local n = 0
-        for _ in next, t do n = n + 1 end
-        return n
+    local function shallowCopy(t)
+        local c = {}
+        for k, v in next, t do c[k] = v end
+        return c
     end
-    local before = {
-        frameFields9 = countKeys(cached.frameFields9),
-        parents9 = countKeys(cached.parents9),
-        templates8 = countKeys(cached.templates8),
-        widgetReturns = countKeys(cached.widgetReturns),
-        widgetState = countKeys(cached.widgetState),
-        cvars = countKeys(cached.cvars),
-        returns = countKeys(cached.returns),
-        fonts = countKeys(cached.fonts),
-        qualityColors = countKeys(cached.qualityColors),
-        values = countKeys(cached.game.values),
-        strings = countKeys(cached.game.strings),
-        enums = countKeys(cached.game.enums),
-        scripts = countKeys(cached.game.scripts),
-        templateNames = countKeys(cached.game.templateNames),
-    }
+    local function snapshot()
+        return {
+            frameFields9 = shallowCopy(cached.frameFields9),
+            parents9 = shallowCopy(cached.parents9),
+            templates8 = shallowCopy(cached.templates8),
+            widgetReturns = shallowCopy(cached.widgetReturns),
+            widgetState = shallowCopy(cached.widgetState),
+            cvars = shallowCopy(cached.cvars),
+            returns = shallowCopy(cached.returns),
+            fonts = shallowCopy(cached.fonts),
+            qualityColors = shallowCopy(cached.qualityColors),
+            values = shallowCopy(cached.game.values),
+            strings = shallowCopy(cached.game.strings),
+            enums = shallowCopy(cached.game.enums),
+            scripts = shallowCopy(cached.game.scripts),
+            templateNames = shallowCopy(cached.game.templateNames),
+        }
+    end
+    local before = snapshot()
     local out = Runner.run({ toc = FOREVER, level = 9, steps = { { hook = "noop" } } }, { hooks = { noop = function() return true end } })
     T.eq(out.ok, true)
-    local after = {
-        frameFields9 = countKeys(cached.frameFields9),
-        parents9 = countKeys(cached.parents9),
-        templates8 = countKeys(cached.templates8),
-        widgetReturns = countKeys(cached.widgetReturns),
-        widgetState = countKeys(cached.widgetState),
-        cvars = countKeys(cached.cvars),
-        returns = countKeys(cached.returns),
-        fonts = countKeys(cached.fonts),
-        qualityColors = countKeys(cached.qualityColors),
-        values = countKeys(cached.game.values),
-        strings = countKeys(cached.game.strings),
-        enums = countKeys(cached.game.enums),
-        scripts = countKeys(cached.game.scripts),
-        templateNames = countKeys(cached.game.templateNames),
-    }
+    local after = snapshot()
     T.same(after, before, "shared surface tables stay immutable across runs")
 end)
 

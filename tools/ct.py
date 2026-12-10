@@ -2134,15 +2134,18 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         if workers > 1 and not fail_fast:
             from concurrent.futures import ThreadPoolExecutor
             ex = ThreadPoolExecutor(max_workers=workers)
+            cancelled = False
             try:
                 futs = [ex.submit(run_one, idx, cl, path) for idx, (cl, path) in enumerate(tasks)]
                 for fut in futs:
                     completed.append(fut.result())
             except KeyboardInterrupt:
+                cancelled = True
                 ex.shutdown(wait=False, cancel_futures=True)
                 raise
-            else:
-                ex.shutdown(wait=True)
+            finally:
+                if not cancelled:
+                    ex.shutdown(wait=True, cancel_futures=True)
         else:
             for idx, (cl, path) in enumerate(tasks):
                 item = run_one(idx, cl, path)
@@ -2188,7 +2191,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
 
 def strict_test_failures(got, manifests):
     """Proof-gate failures for ct test --strict (#474, #411): error-handler errors (not already failing a test),
-    unmodeled stub calls (not typed defaults), and nil reads that are present in a uniquely matched local census manifest."""
+    unmodeled stub calls (not typed defaults), and nil reads that are present in a uniquely matched local census manifest.
+    Appends a warning to got['warnings'] when nil reads exist but no single manifest matches."""
     failures = []
     for cl in ("era", "forever"):
         for e in got.get("handledErrors", {}).get(cl, []):
