@@ -2345,7 +2345,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
 
 
 def confidence_report(got):
-    """Summarize behavioral confidence per client: distinguishes 'loaded cleanly' from 'behaviorally verified with 0 unmodeled stubs'."""
+    """Summarize behavioral confidence per client: UNTESTED (0 tests), LOW (failures/errors), PARTIAL (stubs/typed defaults/nil reads), or HIGH."""
     out = {}
     for cl in got.get("clients") or []:
         res = [r for r in got.get("results") or [] if r.get("client") == cl]
@@ -2355,13 +2355,15 @@ def confidence_report(got):
         defaults = [e["name"] for e in (got.get("emptyCalls") or {}).get(cl, []) if e.get("defaulted")]
         nils_raw = (got.get("nilReads") or {}).get(cl)
         if isinstance(nils_raw, (list, tuple)) and len(nils_raw) == 2 and isinstance(nils_raw[1], (list, tuple, set)):
-            nils = [str(x) for x in nils_raw[1]]
+            nils = sorted(str(x) for x in nils_raw[1])
         else:
-            nils = [str(x) for x in (nils_raw or [])]
+            nils = sorted(str(x) for x in (nils_raw or []))
         errs = list((got.get("handledErrors") or {}).get(cl, []))
-        if failed > 0 or errs:
+        if passed + failed == 0:
+            level = "UNTESTED"
+        elif failed > 0 or errs:
             level = "LOW"
-        elif stubs or nils:
+        elif stubs or nils or defaults:
             level = "PARTIAL"
         else:
             level = "HIGH"
@@ -2375,10 +2377,12 @@ def confidence_report(got):
 def confidence_text(conf):
     lines = ["Behavioral confidence:"]
     for cl, c in sorted(conf.items()):
-        lines.append("  %s: %s (%d passed, %d failed, %d unmodeled stubs, %d nil reads, %d handled errors)" % (
-            cl, c["level"], c["passed"], c["failed"], len(c["unmodeledStubs"]), len(c["nilReads"]), c["handledErrors"]))
+        lines.append("  %s: %s (%d passed, %d failed, %d unmodeled stubs, %d typed defaults, %d nil reads, %d handled errors)" % (
+            cl, c["level"], c["passed"], c["failed"], len(c["unmodeledStubs"]), len(c["typedDefaults"]), len(c["nilReads"]), c["handledErrors"]))
         if c["unmodeledStubs"]:
             lines.append("    unmodeled stubs: " + ", ".join(c["unmodeledStubs"][:12]) + (" ..." if len(c["unmodeledStubs"]) > 12 else ""))
+        if c["typedDefaults"]:
+            lines.append("    typed defaults: " + ", ".join(c["typedDefaults"][:12]) + (" ..." if len(c["typedDefaults"]) > 12 else ""))
         if c["nilReads"]:
             lines.append("    nil reads: " + ", ".join(c["nilReads"][:12]) + (" ..." if len(c["nilReads"]) > 12 else ""))
     return "\n".join(lines)
@@ -2537,27 +2541,42 @@ def merge_predictions(plan_preds, test_preds):
                         slot[sid]["why"] = v["why"]
     return out
 
+def _lua_arg(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return str(v)
+    return json.dumps(str(v))
+
 def capture_drift_commands(rep, empty_calls=None, nil_reads=None):
-    """Build ready-to-run /ctp record commands for drifting steps and observed empty/nil API calls."""
+    """Build ready-to-run /ctp record Name(args) commands for drifting steps and observed empty calls (and list missing globals separately)."""
     by_flavor = {}
     flavor_to_client = {"classic-era": "era", "forever-camelot": "forever"}
     for d in rep.get("drift") or []:
         fl = d["flavor"]
-        entry = by_flavor.setdefault(fl, {"steps": [], "commands": []})
+        entry = by_flavor.setdefault(fl, {"steps": [], "commands": [], "missingGlobals": []})
         entry["steps"].append({"step": d["step"], "run": d["run"], "predicted": d["predicted"], "actual": d["actual"], "why": d.get("why", "")})
     for fl, entry in by_flavor.items():
         cl = flavor_to_client.get(fl, fl)
-        apis = []
         seen = set()
         for e in (empty_calls or {}).get(cl, []) or (empty_calls or {}).get(fl, []):
-            name = e.get("name") if isinstance(e, dict) else str(e)
+            if isinstance(e, dict):
+                name = e.get("name")
+                args = e.get("args") or []
+            else:
+                name, args = str(e), []
             if name and name not in seen:
-                seen.add(name); apis.append(name)
-        for n in (nil_reads or {}).get(cl, []) or (nil_reads or {}).get(fl, []):
-            if n and n not in seen:
-                seen.add(n); apis.append(n)
-        for api in apis:
-            entry["commands"].append("/ctp record %s" % api)
+                seen.add(name)
+                call = "%s(%s)" % (name, ", ".join(_lua_arg(a) for a in args))
+                entry["commands"].append("/ctp record %s" % call)
+        raw_nils = (nil_reads or {}).get(cl) if cl in (nil_reads or {}) else (nil_reads or {}).get(fl)
+        if isinstance(raw_nils, (list, tuple)) and len(raw_nils) == 2 and isinstance(raw_nils[1], (list, tuple, set)):
+            nil_names = sorted(str(x) for x in raw_nils[1])
+        else:
+            nil_names = sorted(str(x) for x in (raw_nils or []))
+        for n in nil_names:
+            if n and n not in entry["missingGlobals"]:
+                entry["missingGlobals"].append(n)
     return by_flavor
 
 def capture_drift_text(captured):
@@ -2573,7 +2592,9 @@ def capture_drift_text(captured):
             for cmd in info["commands"]:
                 lines.append("    %s" % cmd)
         else:
-            lines.append("  No empty calls or nil reads were recorded; inspect the step log and run /ctp record <api> for the API it depends on.")
+            lines.append("  No empty calls were recorded; inspect the step log and run /ctp record Name(args) for the API it depends on.")
+        if info.get("missingGlobals"):
+            lines.append("  Missing globals read as nil: " + ", ".join(info["missingGlobals"]))
     return "\n".join(lines)
 
 def client_census_diff(old_data, new_data):

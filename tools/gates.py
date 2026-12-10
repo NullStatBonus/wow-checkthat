@@ -821,8 +821,41 @@ ASKS = {"add": {"--pathspec-from-file", "-p", "--patch", "-i", "--interactive", 
         "commit": {"--pathspec-from-file", "-p", "--patch", "--interactive"}}
 
 
+GIT_BUILTINS = {
+    "add", "am", "apply", "archive", "bisect", "blame", "branch", "bundle", "checkout", "cherry-pick", "clean",
+    "clone", "commit", "config", "describe", "diff", "fetch", "format-patch", "gc", "grep", "init", "log",
+    "ls-files", "ls-remote", "ls-tree", "merge", "mv", "notes", "pull", "push", "rebase", "reflog", "remote",
+    "repack", "reset", "restore", "rev-list", "rev-parse", "revert", "rm", "shortlog", "show", "sparse-checkout",
+    "stage", "stash", "status", "submodule", "switch", "tag", "worktree",
+}
+
+
+def _heredoc_substitutions(seg):
+    """Extract $(...) and backtick command bodies from an unquoted heredoc, skipping backslash-escaped ones."""
+    out, i, n = [], 0, len(seg)
+    while i < n:
+        c = seg[i]
+        if c == "\\" and i + 1 < n:
+            i += 2
+            continue
+        if seg.startswith("$(", i) and not seg.startswith("$((", i):
+            end = substitution_end(seg, i)
+            out.append(seg[i + 2:end - 1] if end > 0 and seg[end - 1] == ")" else seg[i + 2:end])
+            i = end
+            continue
+        if c == "\x60":
+            j = i + 1
+            while j < n and seg[j] != "\x60":
+                j += 2 if seg[j] == "\\" else 1
+            out.append(seg[i + 1:j])
+            i = j + 1
+            continue
+        i += 1
+    return out
+
+
 def git_aliases(cwd):
-    """Read git alias.* definitions for cwd (once per call); returns {alias_name: expansion}."""
+    """Read git alias.* definitions for cwd (cached per repo by caller); returns {alias_name: expansion}."""
     try:
         r = subprocess.run(["git", "config", "--get-regexp", r"^alias\."], cwd=cwd, capture_output=True, text=True, timeout=2)
     except (OSError, subprocess.SubprocessError):
@@ -837,7 +870,7 @@ def git_aliases(cwd):
     return out
 
 
-def git_steps(command, cwd=None, isdir=os.path.isdir, aliases=None, _depth=0):
+def git_steps(command, cwd=None, isdir=os.path.isdir, aliases=None, _depth=0, _alias_cache=None):
     """The git steps of a shell line that the gate cares about, in order, as (kind, data, folder): ("add", [args]) (None for
     args: staging the hook cannot replay, such as git mv, xargs git add, --pathspec-from-file or -p),
     ("commit", {"all": bool, "paths": [...], "include": bool}), ("push", None), ("tag", None) for a tag it creates (git tag,
@@ -852,15 +885,17 @@ def git_steps(command, cwd=None, isdir=os.path.isdir, aliases=None, _depth=0):
     cwd, and a `cd` inside `( )`, backticks or `$( )` ends there. A heredoc or here-string that a shell reads (`bash <<EOF`,
     `cat <<EOF | sh`, `sh <<< "..."`) is read as commands, and so is `$( )` or backticks inside double quotes."""
     base = cwd = os.path.abspath(cwd or os.getcwd())
+    if _alias_cache is None:
+        _alias_cache = {}
     steps, stack, dirs, after, fed = [], [], [], "", False
     segs = segments(command)
     for n, (seg, term) in enumerate(segs):
         if term in ("<<", "<<u"):  # a heredoc body: commands when a shell on its line reads it; unquoted bodies still run $(...) and backticks (#458)
             if fed:
-                steps += git_steps(seg, cwd, isdir, aliases, _depth)
+                steps += git_steps(seg, cwd, isdir, aliases, _depth, _alias_cache)
             elif term == "<<u":
-                for body in substitutions('"' + seg.replace('"', " ") + '"'):
-                    steps += git_steps(body, cwd, isdir, aliases, _depth)
+                for body in _heredoc_substitutions(seg):
+                    steps += git_steps(body, cwd, isdir, aliases, _depth, _alias_cache)
             continue
         if after == "(" or (after == "\x60" and not (stack and stack[-1][0] == "\x60")):
             stack.append((after, cwd, list(dirs)))  # a subshell or backtick opens: its cd/pushd does not outlive it (#458)
@@ -923,16 +958,22 @@ def git_steps(command, cwd=None, isdir=os.path.isdir, aliases=None, _depth=0):
         if i >= len(words):
             continue
         sub, rest = words[i], words[i + 1:]
-        if _depth < 3:
-            if aliases is None:
-                aliases = git_aliases(here)
-            exp = aliases.get(sub)
-            if exp and sub not in ("add", "stage", "commit", "push", "tag", "status", "diff", "log"):
+        if _depth < 3 and sub not in GIT_BUILTINS:
+            if aliases is not None:
+                cur_aliases = aliases.get(here, aliases) if isinstance(aliases, dict) and here in aliases and isinstance(aliases[here], dict) else aliases
+            else:
+                if here not in _alias_cache:
+                    _alias_cache[here] = git_aliases(here)
+                cur_aliases = _alias_cache[here]
+            exp = cur_aliases.get(sub) if isinstance(cur_aliases, dict) else None
+            if exp:
+                import shlex
+                quoted_rest = " ".join(shlex.quote(a) for a in rest)
+                tail = (" " + quoted_rest) if quoted_rest else ""
                 if exp.startswith("!"):
-                    steps += git_steps(exp[1:], here, isdir, aliases, _depth + 1)
+                    steps += git_steps(exp[1:] + tail, here, isdir, aliases, _depth + 1, _alias_cache)
                 else:
-                    tail = " " + " ".join(rest) if rest else ""
-                    steps += git_steps("git " + exp + tail, here, isdir, aliases, _depth + 1)
+                    steps += git_steps("git " + exp + tail, here, isdir, aliases, _depth + 1, _alias_cache)
                 continue
         flags, args = split_args(sub, rest)
         flag_set = set(flags)

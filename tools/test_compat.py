@@ -45,11 +45,27 @@ class CompatLockTests(unittest.TestCase):
         self.assertGreaterEqual(int(re.search(r"App\.DB_REV\s*=\s*(\d+)", app_lua).group(1)), fmts["dbRevMin"])
 
     def test_settings_defaults_keep_all_locked_keys(self):
-        with open(os.path.join(ROOT, "CheckThat", "Core", "Defaults.lua"), encoding="utf-8") as f:
-            defaults_lua = f.read()
-        for group in ("profile", "card", "global"):
-            for key in self.lock["settings"][group]:
-                self.assertRegex(defaults_lua, rf"\b{re.escape(key)}\s*=", f"Missing locked setting {group}.{key}")
+        import shutil
+        if shutil.which("luajit"):
+            lua = (
+                'local ns = {}; assert(loadfile("CheckThat/Core/Defaults.lua"))("CheckThat", ns); '
+                'assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", ns); '
+                'io.write(ns.Json.Encode(ns.defaults))'
+            )
+            r = subprocess.run(["luajit", "-e", lua], cwd=ROOT, capture_output=True, text=True, check=True)
+            defs = json.loads(r.stdout)
+            for key in self.lock["settings"]["profile"]:
+                self.assertIn(key, defs["profile"], f"Missing locked setting profile.{key}")
+            for key in self.lock["settings"]["card"]:
+                self.assertIn(key, defs["profile"]["card"], f"Missing locked setting profile.card.{key}")
+            for key in self.lock["settings"]["global"]:
+                self.assertIn(key, defs["global"], f"Missing locked setting global.{key}")
+        else:
+            with open(os.path.join(ROOT, "CheckThat", "Core", "Defaults.lua"), encoding="utf-8") as f:
+                defaults_lua = f.read()
+            for group in ("profile", "card", "global"):
+                for key in self.lock["settings"][group]:
+                    self.assertRegex(defaults_lua, rf"\b{re.escape(key)}\s*=", f"Missing locked setting {group}.{key}")
 
 
 class RealReleaseCompatTests(unittest.TestCase):
@@ -77,16 +93,24 @@ class RealReleaseCompatTests(unittest.TestCase):
 class GateHardeningTests(unittest.TestCase):
     """#458: unquoted heredoc command substitutions and git alias expansion."""
 
-    def test_unquoted_heredoc_substitutions_are_caught_while_quoted_stay_data(self):
+    def test_unquoted_heredoc_substitutions_are_caught_while_quoted_and_escaped_stay_data(self):
         unquoted = "cat <<EOF\n$(git push)\nEOF"
         quoted = "cat <<'EOF'\n$(git push)\nEOF"
+        escaped = "cat <<EOF\n\\$(git push)\nEOF"
         self.assertTrue(any(k == "push" for k, _, _ in gates.git_steps(unquoted, aliases={})), "unquoted heredoc runs $(git push)")
         self.assertFalse(any(k == "push" for k, _, _ in gates.git_steps(quoted, aliases={})), "quoted heredoc is data only")
+        self.assertFalse(any(k == "push" for k, _, _ in gates.git_steps(escaped, aliases={})), "escaped \\$(...) is data only")
 
-    def test_git_alias_expansion_catches_aliased_commit_and_push(self):
-        aliases = {"ci": "commit", "acp": "!git add -A && git commit -m x && git push"}
-        s1 = gates.git_steps("git ci -m hello", aliases=aliases)
-        self.assertTrue(any(k == "commit" for k, _, _ in s1), s1)
+    def test_git_alias_expansion_preserves_bang_args_and_quoted_paths(self):
+        aliases = {"ci": "commit", "c": "!git commit", "acp": "!git add -A && git commit -m x && git push"}
+        s1 = gates.git_steps('git ci "path with spaces.lua"', aliases=aliases)
+        commits = [d for k, d, _ in s1 if k == "commit"]
+        self.assertEqual(len(commits), 1)
+        self.assertEqual(commits[0]["paths"], ["path with spaces.lua"])
+        s_bang = gates.git_steps("git c -a -m hello", aliases=aliases)
+        bang_commits = [d for k, d, _ in s_bang if k == "commit"]
+        self.assertEqual(len(bang_commits), 1)
+        self.assertTrue(bang_commits[0]["all"], "! alias must preserve -a flag")
         s2 = gates.git_steps("git acp", aliases=aliases)
         self.assertTrue(any(k == "commit" for k, _, _ in s2), s2)
         self.assertTrue(any(k == "push" for k, _, _ in s2), s2)

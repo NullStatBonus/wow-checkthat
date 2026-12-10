@@ -778,18 +778,29 @@ test("bar-capi state: an aura is filtered out by its instance id against HELPFUL
     end, FOREVER), "returned [false|true|false|true|false|true]")
 end)
 
-test("gameplay loops: BuyMerchantItem, UseContainerItem sell, PickupContainerItem move, and DeleteCursorItem mutate state and fire events", function()
+test("gameplay loops: BuyMerchantItem, UseContainerItem sell, PickupContainerItem move, and DeleteCursorItem validate transactions and propagate errors", function()
     T.eq(ok(9, function(ctx)
-        local evs = watch("PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "CURSOR_CHANGED")
         ctx.character({
             money = 500,
-            merchant = { items = { { id = 159, name = "Refreshing Spring Water", price = 100, sellPrice = 25 } } },
+            merchant = { items = {
+                { id = 159, name = "Refreshing Spring Water", price = 100, sellPrice = 25, numAvailable = 3 },
+                { id = 6948, name = "Sold Out", price = 50, numAvailable = 0 },
+                { id = 2070, name = "Locked", price = 50, isPurchasable = false },
+                { id = 117, name = "No Value", price = 10, sellPrice = 0 },
+            } },
         })
+        local evs = watch("PLAYER_MONEY", "BAG_UPDATE", "BAG_UPDATE_DELAYED", "CURSOR_CHANGED")
         local mName, _, mPrice = GetMerchantItemInfo(1)
+        local arity = select("#", GetMerchantItemInfo(1))
+        -- Negative: sold out and non-purchasable items do not deduct money
+        BuyMerchantItem(2, 1); BuyMerchantItem(3, 1)
+        local afterRejectedMoney = GetMoney()
+        -- Positive: buy 2, decrements numAvailable from 3 to 1 and populates hyperlink
         BuyMerchantItem(1, 2)
         ctx.advance(0)
         local afterBuyMoney = GetMoney()
         local slot1 = C_Container.GetContainerItemInfo(0, 1)
+        local _, _, _, _, remStock = GetMerchantItemInfo(1)
         C_Container.PickupContainerItem(0, 1)
         local onCursor = CursorHasItem()
         C_Container.PickupContainerItem(0, 2)
@@ -799,12 +810,23 @@ test("gameplay loops: BuyMerchantItem, UseContainerItem sell, PickupContainerIte
         ctx.advance(0)
         local afterSellMoney = GetMoney()
         local afterSellSlot = C_Container.GetContainerItemInfo(0, 2)
-        BuyMerchantItem(1, 1)
+        -- Negative: noValue item (sellPrice=0) is NOT deleted when UseContainerItem is called at vendor
+        BuyMerchantItem(4, 1)
+        C_Container.UseContainerItem(0, 1)
+        ctx.advance(0)
+        local noValKept = C_Container.GetContainerItemInfo(0, 1) ~= nil
+        -- DeleteCursorItem removes picked-up bag item
         C_Container.PickupContainerItem(0, 1)
         DeleteCursorItem()
         local afterDeleteSlot = C_Container.GetContainerItemInfo(0, 1)
-        return J(mName, mPrice, afterBuyMoney, slot1 and slot1.itemID, slot1 and slot1.stackCount, onCursor, moved and moved.itemID, oldSlot == nil, afterSellMoney, afterSellSlot == nil, afterDeleteSlot == nil, #evs > 0)
-    end, ERA), "returned [Refreshing Spring Water|100|300|159|2|true|159|true|350|true|true|true]")
+        -- Negative: throwing BAG_UPDATE handler is captured by assertClean
+        local badFrame = CreateFrame("Frame")
+        badFrame:RegisterEvent("BAG_UPDATE")
+        badFrame:SetScript("OnEvent", function() error("bag-handler-boom", 0) end)
+        BuyMerchantItem(1, 1)
+        local errCaught = not pcall(ctx.assertClean)
+        return J(mName, mPrice, arity, afterRejectedMoney, afterBuyMoney, slot1 and slot1.itemID, slot1 and slot1.hyperlink ~= nil, remStock, onCursor, moved and moved.itemID, oldSlot == nil, afterSellMoney, afterSellSlot == nil, noValKept, afterDeleteSlot == nil, errCaught, #evs > 0)
+    end, ERA), "returned [Refreshing Spring Water|100|9|500|300|159|true|1|true|159|true|350|true|true|true|true|true]")
 end)
 
 -- === end of feat/bar-capi (state) ===

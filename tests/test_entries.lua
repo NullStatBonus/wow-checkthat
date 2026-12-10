@@ -2075,46 +2075,72 @@ test("level 7: colours: GenerateHexColor ignores alpha, and RAID_CLASS_COLORS an
     T.eq(returned(7, colours, CAMELOT_TOC), "returned [ffff00cc, |cffff00cc, FF00CC, ffc69b6d, ffc69b6d, function, function, function, true]")
 end)
 
-test("ct.API 6: ctx behavioral primitives (click, hover, leave, type, key, drag, scroll, tooltipLines, assertClean)", function()
+test("ct.API 6: ctx behavioral primitives enforce widget contracts and assertClean catches real failures", function()
     local function flow(ctx)
         local log = {}
         local btn = CreateFrame("Button", "CTBehBtn", UIParent)
         btn:SetSize(80, 24)
         btn:SetPoint("CENTER", UIParent, "CENTER", 10, 20)
+        btn:SetMovable(true)
+        btn:RegisterForDrag("LeftButton")
+        btn:EnableMouseWheel(true)
+        btn:EnableKeyboard(true)
         btn:SetScript("OnMouseDown", function(_, b) log[#log + 1] = "down:" .. b end)
-        btn:SetScript("OnClick", function(_, b) log[#log + 1] = "click:" .. b end)
         btn:SetScript("OnMouseUp", function(_, b) log[#log + 1] = "up:" .. b end)
+        btn:SetScript("PreClick", function(_, b) log[#log + 1] = "pre:" .. b end)
+        btn:SetScript("OnClick", function(_, b) log[#log + 1] = "click:" .. b end)
+        btn:SetScript("PostClick", function(_, b) log[#log + 1] = "post:" .. b end)
         btn:SetScript("OnEnter", function(self)
-            log[#log + 1] = "enter"
+            log[#log + 1] = "enter1"
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:SetText("Action Title")
             GameTooltip:AddDoubleLine("Left", "Right")
         end)
         btn:SetScript("OnLeave", function()
-            log[#log + 1] = "leave"
+            log[#log + 1] = "leave1"
             GameTooltip:Hide()
         end)
-        btn:SetScript("OnDragStart", function() log[#log + 1] = "dragstart" end)
-        btn:SetScript("OnDragStop", function() log[#log + 1] = "dragstop" end)
+        btn:SetScript("OnDragStart", function(self) log[#log + 1] = "dragstart"; self:StartMoving() end)
+        btn:SetScript("OnDragStop", function(self) log[#log + 1] = "dragstop"; self:StopMovingOrSizing() end)
         btn:SetScript("OnMouseWheel", function(_, d) log[#log + 1] = "wheel:" .. d end)
         btn:SetScript("OnKeyDown", function(_, k) log[#log + 1] = "keydown:" .. k end)
         btn:SetScript("OnKeyUp", function(_, k) log[#log + 1] = "keyup:" .. k end)
+        -- Negative: unregistered RightButton does NOT fire OnClick
         ctx.click("CTBehBtn", "RightButton")
+        btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        ctx.click("CTBehBtn", "RightButton")
+        -- Hover transition fires OnLeave on btn before OnEnter on btn2
+        local btn2 = CreateFrame("Button", "CTBehBtn2", UIParent)
+        btn2:SetScript("OnEnter", function() log[#log + 1] = "enter2" end)
+        btn2:SetScript("OnLeave", function() log[#log + 1] = "leave2" end)
         ctx.hover(btn)
         local lines = ctx.tooltipLines()
+        ctx.hover(btn2)
+        local hiddenLines = ctx.tooltipLines()
         ctx.leave()
+        -- Drag with StartMoving moves the frame; drag without StartMoving does not
         ctx.drag(btn, 5, -10)
         local _, _, _, x, y = btn:GetPoint(1)
+        local staticF = CreateFrame("Frame", "CTBehStatic", UIParent)
+        staticF:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+        staticF:EnableMouse(true); staticF:RegisterForDrag("LeftButton")
+        ctx.drag(staticF, 50, 50)
+        local _, _, _, sx, sy = staticF:GetPoint(1)
         ctx.scroll(btn, -1)
         ctx.key(btn, "ESCAPE")
+        -- Incremental UTF-8 typing fires OnChar and OnTextChanged per character
         local eb = CreateFrame("EditBox", "CTBehEdit", UIParent)
-        local entered
+        local snaps, entered = {}, nil
+        eb:SetScript("OnChar", function(self, ch) snaps[#snaps + 1] = ch .. "=" .. self:GetText() end)
         eb:SetScript("OnEnterPressed", function(self) entered = self:GetText() end)
-        ctx.type(eb, "hello", true)
+        ctx.type(eb, "aé", true)
         ctx.assertClean()
-        return table.concat(log, ","), #lines, lines[1].left, lines[2].right, x, y, entered
+        -- Negative: assertClean catches CallErrorHandler (st.handled) and table taint
+        pcall(CallErrorHandler, "deliberate-err")
+        local errCaught = not pcall(ctx.assertClean)
+        return table.concat(log, ","), #lines, #hiddenLines, x, y, sx, sy, table.concat(snaps, "|"), entered, errCaught
     end
-    T.eq(returned(9, flow), "returned [down:RightButton,click:RightButton,up:RightButton,enter,leave,dragstart,dragstop,wheel:-1,keydown:ESCAPE,keyup:ESCAPE, 2, Action Title, Right, 15, 10, hello]")
+    T.eq(returned(9, flow), "returned [down:RightButton,up:RightButton,down:RightButton,up:RightButton,pre:RightButton,click:RightButton,post:RightButton,enter1,leave1,enter2,leave2,dragstart,dragstop,wheel:-1,keydown:ESCAPE,keyup:ESCAPE, 2, 0, 15, 10, 0, 0, a=a|é=aé, aé, true]")
 end)
 
 finish()

@@ -2678,6 +2678,13 @@ function H.recordEmptyCalls(st, prefixes, excludes)
     local hear
     st.onEmpty = function(name, ...) return hear(name, false, ...) end
     st.onDefault = function(name, ...) return hear(name, true, ...) end
+    st.peekEmptyCalls = function()
+        local out = {}
+        for _, e in pairs(seen) do
+            out[#out + 1] = { name = e.name, count = e.count, defaulted = e.defaulted }
+        end
+        return out
+    end
     hear = function(name, defaulted, ...)
         -- The first file frame above the stub decides: test code is skipped, anything else counts. A tail call (return GetCVar(x))
         -- leaves no frame for its caller in LuaJIT, so a runner frame there means the addon's caller was lost: it counts too.
@@ -4094,7 +4101,7 @@ function H.uiSourceDir(client, given)
     if type(given) == "string" and given ~= "" then return given end
     -- A test file (luajit tests/test_x.lua) gives the same results whatever the tester's .ct.env sets: only a run that names a folder reads one.
     local script = type(arg) == "table" and arg[0] or ""
-    if script:match("[/\\]?test_[%w_]*%.lua$") then return nil end
+    if script:match("[/\\]?test_[%w_]*%.lua$") and os.getenv("CT_UI_SOURCE_ALLOW_TESTS") ~= "1" then return nil end
     local v = os.getenv(client == "era" and "CT_UI_SOURCE_ERA" or client == "forever" and "CT_UI_SOURCE_FOREVER" or "CT_UI_SOURCE_NONE")
     return v and v ~= "" and v or nil
 end
