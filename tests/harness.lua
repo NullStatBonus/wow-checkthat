@@ -106,7 +106,11 @@ function H.gameFormat(fmt, ...)
                     error(("integer overflow attempting to store %.14g"):format(v), 2)
                 end
             end
-            out[#out + 1] = rawFormat(it.spec, v)
+            if it.conv == "c" and v == 0 then
+                out[#out + 1] = ""
+            else
+                out[#out + 1] = rawFormat(it.spec, v)
+            end
         end
     end
     return table.concat(out)
@@ -1671,6 +1675,22 @@ function H.level7(st, opts)
                 rawset(_G, ename, ebi)
             end
         end
+        local FRAME_INTERNAL = {
+            scripts = true, hooks = true, attrs = true, drivers = true, events = true,
+            lines = true, _frames = true, _frames8 = true, shown = true, template = true,
+            name = true, kind = true, protected = true,
+        }
+        local function frameForeach(t, fn)
+            local isFrame = type(t) == "table" and rawget(t, "_frames8") ~= nil
+            for k, v in pairs(t) do
+                if not (isFrame and FRAME_INTERNAL[k]) then
+                    local r = fn(k, v)
+                    if r ~= nil then return r end
+                end
+            end
+        end
+        _G.foreach = frameForeach
+        table.foreach = frameForeach
     end
     -- print (Blizzard_PrintHandler/Blizzard_PrintHandler.lua:66-95 on both): the handler joins tostringall(...) with spaces and adds
     -- it to DEFAULT_CHAT_FRAME, with no colour; an error in the handler goes to the error handler. setprinthandler takes a function.
@@ -2314,7 +2334,14 @@ function H.stubClient(opts)
         end
         st.frames.templates8 = surface.templates9
     end
-    st.frames.addonTemplates = {} -- level 8: the virtual frames an addon's XML defines (#374)
+    local addonTplLower = {}
+    st.frames.addonTemplates = setmetatable({}, { -- level 8: the virtual frames an addon's XML defines (#374); case-insensitive as in game
+        __index = function(_, k) return type(k) == "string" and addonTplLower[k:lower()] or nil end,
+        __newindex = function(t, k, v)
+            rawset(t, k, v)
+            if type(k) == "string" then addonTplLower[k:lower()] = v end
+        end,
+    })
     if st.frames.l8 then H.activeFrames = st.frames end
     st.gameData = opts.gameData and true or false -- offline level 7: the census's values, tables and frames (H.applySurface)
     _G.CreateFrame = function(kind, name, parent, template)

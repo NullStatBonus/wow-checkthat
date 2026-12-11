@@ -636,6 +636,13 @@ return function(env)
         d["CreateSettingsListSectionHeaderInitializer"] = function(name, tooltip)
             return makeInitializer(nil, nil, tooltip, name)
         end
+        d["CreateSettingsExpandableSectionInitializer"] = d["CreateSettingsListSectionHeaderInitializer"]
+        d["CreateSettingsCheckboxSliderInitializer"] = function(cbSetting, cbLabel, cbTooltip, sliderSetting, sliderOptions, sliderLabel, sliderTooltip)
+            return makeInitializer(cbSetting, sliderOptions, cbTooltip, cbLabel)
+        end
+        d["CreateSettingsCheckboxDropdownInitializer"] = function(cbSetting, cbLabel, cbTooltip, ddSetting, ddOptions, ddLabel, ddTooltip)
+            return makeInitializer(cbSetting, ddOptions, cbTooltip, cbLabel)
+        end
         d["ContainerFrameItemButtonMixin.GetBagID"] = function(self)
             local p = type(self) == "table" and type(self.GetParent) == "function" and self:GetParent()
             if type(p) == "table" and type(p.GetID) == "function" then
@@ -680,6 +687,7 @@ return function(env)
             Bleed = { r = 0.80, g = 0.00, b = 0.00 },
         }
         d["GetCurrentEnvironment"] = function() return _G end
+        d["table.create"] = function() return {} end
         d["table.keys"] = function(t)
             local out = {}
             if type(t) == "table" then for k in pairs(t) do out[#out + 1] = k end end

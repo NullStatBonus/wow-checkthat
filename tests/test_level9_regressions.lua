@@ -1006,6 +1006,27 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 if CharacterFrameCloseButton and CharacterFrameCloseButton.GetNineSlicePiece then
                     assert(CharacterFrameCloseButton:GetNineSlicePiece("Center") == nil, "GetNineSlicePiece returns nil when absent")
                 end
+                if table.create then
+                    local tc = table.create(10)
+                    assert(type(tc) == "table" and #tc == 0, "table.create returns empty table")
+                end
+                assert(string.format("%c%s", 0, "abc") == "abc", "Lua 5.1 string.format(%c, 0) produces empty string")
+                local feFrame = CreateFrame("Frame", nil, UIParent)
+                feFrame.Label = feFrame:CreateFontString()
+                local sawNonWidget = false
+                foreach(feFrame, function(_, v)
+                    if type(v) == "table" and type(v.GetObjectType) ~= "function" then sawNonWidget = true end
+                end)
+                assert(sawNonWidget == false, "foreach on frame skips internal harness fields")
+                if CreateSettingsCheckboxSliderInitializer then
+                    assert(type(CreateSettingsCheckboxSliderInitializer(s, "L", "T", s, nil, "SL", "ST")) == "table", "CreateSettingsCheckboxSliderInitializer")
+                end
+                if CreateSettingsCheckboxDropdownInitializer then
+                    assert(type(CreateSettingsCheckboxDropdownInitializer(s, "L", "T", s, nil, "DL", "DT")) == "table", "CreateSettingsCheckboxDropdownInitializer")
+                end
+                if CreateSettingsExpandableSectionInitializer then
+                    assert(type(CreateSettingsExpandableSectionInitializer("Sec")) == "table", "CreateSettingsExpandableSectionInitializer")
+                end
                 return "ok"
             end,
         },
