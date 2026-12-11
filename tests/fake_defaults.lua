@@ -718,6 +718,38 @@ return function(env)
             local name = idx == 1 and "General" or (idx == 2 and "Combat Log" or "")
             return name, 14, 0, 0, 0, 0.16, idx <= 2, false, idx <= 2 and idx or nil, false
         end
+        d["EnumUtil.MakeEnum"] = function(...)
+            local enum = {}
+            for i = 1, select("#", ...) do
+                local k = select(i, ...)
+                if k ~= nil then enum[k] = i end
+            end
+            return enum
+        end
+        d["ChatFrameEditBoxMixin.OnEditFocusGained"] = function() end
+        d["ChatFrameEditBoxMixin.OnEditFocusLost"] = function() end
+        d["ChatFrameEditBoxMixin.OnTextChanged"] = function() end
+        d["ChatFrameEditBoxMixin.OnTextSet"] = function() end
+        d["ScrollingFontMixin.GetFontString"] = function(self)
+            if not rawget(self, "FontString") and type(self.CreateFontString) == "function" then
+                self.FontString = self:CreateFontString()
+            end
+            return rawget(self, "FontString")
+        end
+        d["ScrollingFontMixin.GetScrollBox"] = function(self)
+            if not rawget(self, "ScrollBox") then
+                local sb = _G.CreateFrame("Frame", nil, self)
+                if type(_G.ScrollBoxListMixin) == "table" then
+                    for k, v in pairs(_G.ScrollBoxListMixin) do rawset(sb, k, v) end
+                end
+                self.ScrollBox = sb
+            end
+            return rawget(self, "ScrollBox")
+        end
+        d["ScrollingFontMixin.SetText"] = function(self, text)
+            local fs = self:GetFontString()
+            if fs and type(fs.SetText) == "function" then fs:SetText(text) end
+        end
         d["UIPanelScrollFrame_OnLoad"] = function() end
         d["ipairs_reverse"] = function(t)
             local function iter(tbl, i)

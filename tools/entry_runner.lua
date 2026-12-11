@@ -278,6 +278,7 @@ end
 
 local function runChunks(chunks, name, ns)
     for _, chunk in ipairs(chunks) do
+        setfenv(chunk, _G)
         local ok, e = pcall(chunk, name, ns)
         if not ok then return false, tostring(e) end
     end

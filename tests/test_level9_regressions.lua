@@ -955,6 +955,10 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 assert(type(ChatFrame1:AcquireFontString()) == "table", "ChatFrame1:AcquireFontString")
                 if DeveloperConsole then assert(type(DeveloperConsole.AddMessage) == "function", "DeveloperConsole.AddMessage") end
                 if MicroMenu then assert(type(MicroMenu:GenerateButtonInfos()) == "table", "MicroMenu:GenerateButtonInfos") end
+                if EnumUtil and EnumUtil.MakeEnum then
+                    local e = EnumUtil.MakeEnum("Alpha", "Beta")
+                    assert(e.Alpha == 1 and e.Beta == 2, "EnumUtil.MakeEnum")
+                end
                 local ctr = CreateCounter()
                 assert(ctr() == 1 and ctr() == 2, "CreateCounter")
                 assert(type(CreateTextureMarkup("tex", nil, nil, 16, 16, nil, nil, nil, nil)) == "string", "CreateTextureMarkup nil-safe")
