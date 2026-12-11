@@ -146,7 +146,9 @@ local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == 
     for name in ([[rawtype format gmatch gsub strbyte strchar strcmputf8i strconcat strfind strjoin strlen strlenutf8 strlower strmatch strrep
         strrev strsplit strsub strtrim strupper abs acos asin atan atan2 ceil cos deg exp floor frexp ldexp log log10 max min mod rad random
         sin tan SecureCmdOptionParse GetShapeshiftForm IsStealthed UnitExists UnitIsDead UnitIsGhost UnitPlayerOrPetInParty
-        UnitPlayerOrPetInRaid GetBindingKey GetActionInfo IsRightAltKeyDown IsLeftAltKeyDown IsAltKeyDown IsRightControlKeyDown IsLeftControlKeyDown IsControlKeyDown
+        UnitPlayerOrPetInRaid GetBindingKey GetActionInfo HasAction GetActionBarPage GetBonusBarOffset GetBonusBarIndex HasBonusActionBar
+        HasOverrideActionBar HasVehicleActionBar HasTempShapeshiftActionBar HasExtraActionBar GetExtraBarIndex GetOverrideBarIndex
+        GetTempShapeshiftBarIndex GetVehicleBarIndex IsRightAltKeyDown IsLeftAltKeyDown IsAltKeyDown IsRightControlKeyDown IsLeftControlKeyDown IsControlKeyDown
         IsLeftShiftKeyDown IsRightShiftKeyDown IsShiftKeyDown IsModifierKeyDown IsModifiedClick GetMouseButtonClicked IsMounted IsSwimming
         IsSubmerged IsFlying IsFlyableArea IsAdvancedFlyableArea IsDrivableArea IsIndoors IsOutdoors CanExitVehicle]]):gmatch("%S+") do
         SCOPE[name] = true

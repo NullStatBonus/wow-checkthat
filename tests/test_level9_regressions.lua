@@ -962,6 +962,50 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 local ctr = CreateCounter()
                 assert(ctr() == 1 and ctr() == 2, "CreateCounter")
                 assert(type(CreateTextureMarkup("tex", nil, nil, 16, 16, nil, nil, nil, nil)) == "string", "CreateTextureMarkup nil-safe")
+
+                local smf = CreateFrame("ScrollingMessageFrame", nil, UIParent)
+                smf:AddMessage("hello")
+                local isf = CreateFrame("ScrollFrame", nil, UIParent, "InputScrollFrameTemplate")
+                assert(isf.EditBox ~= nil and isf:GetScrollChild() == isf.EditBox, "InputScrollFrameTemplate.EditBox")
+                assert(isf.EditBox:GetParent() == isf, "SetScrollChild parents child to ScrollFrame")
+
+                local ab = CreateFrame("CheckButton", "TestEraActionBtn", UIParent, "ActionButtonTemplate")
+                assert(ab.HotKey ~= nil and ab.Count ~= nil and ab.Name ~= nil and ab.icon ~= nil, "ActionButtonTemplate children")
+                assert(_G.TestEraActionBtnHotKey == ab.HotKey and _G.TestEraActionBtnIcon == ab.icon, "ActionButtonTemplate globals")
+
+                if C_StringUtil and C_StringUtil.StripHyperlinks then
+                    assert(C_StringUtil.StripHyperlinks("|cffff0000Hi|r") == "Hi", "C_StringUtil.StripHyperlinks")
+                end
+                if C_Container and C_Container.CalculateTotalNumberOfFreeBagSlots then
+                    assert(type(C_Container.CalculateTotalNumberOfFreeBagSlots()) == "number", "C_Container.CalculateTotalNumberOfFreeBagSlots")
+                end
+                sh:Execute([[local _ = HasAction(1), GetActionBarPage(), GetBonusBarOffset(), HasBonusActionBar()]])
+                assert(ChatFrame2.editBox == ChatFrame2EditBox, "ChatFrame2.editBox wired")
+                assert(UIParent:GetName() == "UIParent", "UIParent:GetName()")
+                assert(GameTooltip.ARKTTD == nil, "ALL-CAPS private tag is not guessed as child frame or method")
+                assert(type(Minimap.SetMaskTexture) == "function", "Minimap:SetMaskTexture is a method, not guessed child")
+                Minimap:SetMaskTexture("Interface\\ChatFrame\\ChatFrameBackground")
+
+                local itEq = Item:CreateFromEquipmentSlot(1)
+                assert(type(itEq) == "table" and itEq:IsItemEmpty() == true, "Item:CreateFromEquipmentSlot")
+                local itBag = Item:CreateFromBagAndSlot(0, 1)
+                assert(type(itBag) == "table" and itBag:IsItemEmpty() == true, "Item:CreateFromBagAndSlot")
+
+                local ag = CreateFrame("Frame"):CreateAnimationGroup()
+                local anim = ag:CreateAnimation("Translation")
+                assert(ag:GetAnimations() == anim, "AnimationGroup CreateAnimation/GetAnimations")
+
+                local cd = CreateFrame("Cooldown", nil, UIParent)
+                local cdReg = cd:GetRegions()
+                assert(cdReg ~= nil and cdReg:GetObjectType() == "FontString", "Cooldown has built-in FontString region")
+
+                local nsFrame = CreateFrame("Frame", nil, UIParent)
+                NineSliceUtil.ApplyLayout(nsFrame, { Center = {} })
+                local center = nsFrame.Center
+                assert(center ~= nil and center:GetObjectType() == "Texture", "NineSliceUtil.ApplyLayout creates Texture pieces")
+                if CharacterFrameCloseButton and CharacterFrameCloseButton.GetNineSlicePiece then
+                    assert(CharacterFrameCloseButton:GetNineSlicePiece("Center") == nil, "GetNineSlicePiece returns nil when absent")
+                end
                 return "ok"
             end,
         },

@@ -280,8 +280,15 @@ return function(env)
             end
             if l9 and rel:lower():match("%.toc$") then return false end
             if env.addonsRoot and env.io then
-                local f = env.io.open(env.addonsRoot .. "/" .. rel, "rb")
+                local base = env.addonsRoot .. "/" .. rel
+                local f = env.io.open(base, "rb")
                 if f then f:close(); return true end
+                if l9 and not rel:match("%.%w+$") then
+                    for _, ext in ipairs({ ".blp", ".tga", ".BLP", ".TGA" }) do
+                        local ef = env.io.open(base .. ext, "rb")
+                        if ef then ef:close(); return true end
+                    end
+                end
                 return false
             end
             return true
@@ -701,6 +708,7 @@ return function(env)
             local out = text:gsub("|H[^|]*|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T[^|]*|t", ""):gsub("|A[^|]*|a", "")
             return out
         end
+        d["C_StringUtil.StripHyperlinks"] = d["StripHyperlinks"]
         d["CalculateTotalNumberOfFreeBagSlots"] = function()
             local total = 0
             local fn = _G.C_Container and _G.C_Container.GetContainerNumFreeSlots or _G.GetContainerNumFreeSlots
@@ -712,6 +720,7 @@ return function(env)
             end
             return total
         end
+        d["C_Container.CalculateTotalNumberOfFreeBagSlots"] = d["CalculateTotalNumberOfFreeBagSlots"]
         d["C_Texture.GetAtlasElements"] = function() return {} end
         d["GetChatWindowInfo"] = function(i)
             local idx = tonumber(i) or 1

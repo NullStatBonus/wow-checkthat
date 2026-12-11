@@ -1063,7 +1063,8 @@ local REAL8 = {
     GetMinMaxValues = function(self) return W[self] and W[self].lo or 0, W[self] and W[self].hi or 0 end,
     SetTexture = function(self, tex) ws(self).texture = tex; return true end,
     GetTexture = function(self) return W[self] and W[self].texture end,
-    SetScrollChild = function(self, c) ws(self).scrollChild = c end,
+    SetScrollChild = function(self, c) ws(self).scrollChild = c; if type(c) == "table" then ws(c).parent = self end end,
+    GetNineSlicePiece = function(self, name) return rawget(self, name) end,
     GetScrollChild = function(self) return W[self] and W[self].scrollChild end,
     GetEffectiveScale = function(self)
         local s, f, seen = 1, self, {}
@@ -1086,7 +1087,7 @@ for name in ([[GetNumMessages GetMessageInfo ForEachMessage RemoveMessagesByPred
     GetOnTextCopiedCallback SetOnLineRightClickedCallback GetOnLineRightClickedCallback SetScrollOffset GetScrollOffset GetMaxScrollRange
     GetNumVisibleLines AtTop AtBottom SetMaxLines GetMaxLines GetPagingScrollAmount SetFading GetFading SetTimeVisible GetTimeVisible
     SetFadeDuration GetFadeDuration Clear SetInsertMode GetInsertMode SetTextCopyable IsTextCopyable IsSelectingText ResetAllFadeTimes
-    BackFillMessage]]):gmatch("%S+") do SMF9[name] = true end
+    BackFillMessage AddMessage]]):gmatch("%S+") do SMF9[name] = true end
 local function smfMethod(k)
     local stem = k:match("^Set(.+)")
     if stem then return function(self, v) rawset(self, "smf_" .. stem, v) end end
@@ -1111,6 +1112,11 @@ function H.keyedMixin(key, frame)
         rawset(frame, "GetPadding", function() return 0, 0, 0, 0, 0 end)
         rawset(frame, "GetStride", function() return 10 end)
         rawset(frame, "GetButtonWidth", function() return 36 end)
+        return
+    end
+    if key == "slideOut" then
+        local anim = { SetOffset = function() end, GetOffset = function() return 0, 0 end, SetDuration = function() end, GetDuration = function() return 0 end, GetObjectType = function() return "Translation" end }
+        rawset(frame, "GetAnimations", function() return anim end)
         return
     end
     local m = key == "ScrollBox" and rawget(_G, "ScrollBoxListMixin") or key == "ScrollBar" and rawget(_G, "ScrollBarMixin")
@@ -1205,8 +1211,19 @@ local function sharedMeta(frames, kind, census)
             end
             -- A guessed child frame has no child of its own name: frame.NineSlice:FadeRegions walks frame.NineSlice.NineSlice... for (gap W13)
             -- ever otherwise (EllesmereUIBlizzardSkin WindowEngine FadeRegions); a NineSlice frame has no NineSlice (#410).
+            -- An ALL-CAPS key (3+ chars, no lowercase) is an addon private tag (e.g. tooltip.ARKTTD), never a Blizzard widget method or child.
+            if type(k) == "string" and #k >= 3 and not k:match("%l") and not (allowed and allowed[k]) and not UNIVERSAL8[k] then
+                return nil
+            end
             if frames.keyFrame(k) and not SMF9[k] then
-                if H.guessedKeys[self] == k then return nil end                local c = stubFrame(frames, nil, nil, nil, self)
+                if H.guessedKeys[self] == k then return nil end
+                local ckind = nil
+                if type(k) == "string" and (k == "Center" or k:match("Corner$") or k:match("Edge$") or k:match("Texture$")
+                    or k:match("Icon$") or k:match("Bg$") or k:match("Background$")
+                    or k:match("Overlay$") or k:match("Glow$") or k:match("Flash$") or k:match("Shadow$") or k:match("Spark$")) then
+                    ckind = "Texture"
+                end
+                local c = stubFrame(frames, nil, nil, ckind, self)
                 H.guessPath[c] = H.noteGuess(frames, self, k)
                 H.guessedKeys[c] = k
                 frames.guessedKeysList = frames.guessedKeysList or {}
@@ -1358,6 +1375,8 @@ function stubFrame(frames, template, name, kind, parent, census)
         if frames.l9 and type(kind) == "string" and kind:lower() == "editbox" then
             stubFrame(frames, nil, nil, "FontString", made)
             stubFrame(frames, nil, nil, "Texture", made)
+        elseif frames.l9 and type(kind) == "string" and kind:lower() == "cooldown" then
+            stubFrame(frames, nil, nil, "FontString", made)
         end
         for k in pairs(keys or {}) do rawset(f, k, stubFrame(frames, nil, nil, nil, made)) end -- the template's children, made now
         -- Level 9 (fix/l9-idle2): the intrinsic ItemButton makes its icon, Count and overlay regions (tests/fake_blizzard.lua), first.
@@ -1645,8 +1664,10 @@ function H.level7(st, opts)
             end
             local ename = cname .. "EditBox"
             if rawget(_G, ename) == nil then
-                local ebi = stubFrame(frames, nil, ename, "EditBox", rawget(_G, cname))
-                wireChatEditBox(ebi, rawget(_G, cname))
+                local owner = rawget(_G, cname)
+                local ebi = stubFrame(frames, nil, ename, "EditBox", owner)
+                wireChatEditBox(ebi, owner)
+                if owner then owner.editBox = ebi end
                 rawset(_G, ename, ebi)
             end
         end
@@ -2186,6 +2207,24 @@ function H.level7(st, opts)
         if type(link) ~= "string" then error("Usage: Item:CreateFromItemLink(itemLink)", 2) end
         local o = HELPERS.CreateFromMixins(mixin); o:SetItemLink(link); return o
     end
+    function itemApi:CreateFromBagAndSlot(bagID, slotIndex)
+        local o = HELPERS.CreateFromMixins(mixin)
+        local il = rawget(_G, "ItemLocation")
+        if il and type(il.CreateFromBagAndSlot) == "function" then o.itemLocation = il:CreateFromBagAndSlot(bagID, slotIndex) end
+        local cc = rawget(_G, "C_Container")
+        local link = cc and type(cc.GetContainerItemLink) == "function" and cc.GetContainerItemLink(bagID, slotIndex)
+        if type(link) == "string" then o:SetItemLink(link) end
+        return o
+    end
+    function itemApi:CreateFromEquipmentSlot(slot)
+        local o = HELPERS.CreateFromMixins(mixin)
+        local il = rawget(_G, "ItemLocation")
+        if il and type(il.CreateFromEquipmentSlot) == "function" then o.itemLocation = il:CreateFromEquipmentSlot(slot) end
+        local getID = rawget(_G, "GetInventoryItemID")
+        local id = type(getID) == "function" and getID("player", slot)
+        if type(id) == "number" then o:SetItemID(id) end
+        return o
+    end
     _G.ItemMixin, _G.Item = mixin, itemApi
 
     -- The character (#305): UnitName, UnitNameUnmodified, UnitFullName, GetRealmName and GetNormalizedRealmName follow opts.name and
@@ -2230,6 +2269,8 @@ function H.stubClient(opts)
         st.frames.widgetMethod = function(k) load(); return known[k] == true end
         st.frames.keyFrame = function(k)
             if type(k) ~= "string" or not k:match("^%u") then return false end
+            if #k >= 3 and not k:match("%l") then return false end
+            if k == "SetMaskTexture" then return false end
             load()
             if known[k] then return false end
             -- #410: a name that ends in a widget-like noun is a child frame even when it starts with a verb (CloseButton, ShowText).
@@ -2291,7 +2332,7 @@ function H.stubClient(opts)
         if name then _G[name] = f end
         return f
     end
-    _G.UIParent = stubFrame(st.frames, nil, nil, "Frame")
+    _G.UIParent = stubFrame(st.frames, nil, "UIParent", "Frame")
     _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) st.said[#st.said + 1] = m end }
     _G.InCombatLockdown = function() return st.combat end
     _G.GetBuildInfo = function() return "1.15.7", "63000", "x", opts.toc or 11507 end
@@ -3528,7 +3569,30 @@ function H.applyTemplates(frames, f, templates, onLoads)
         if depth > 20 or seen[name] then return end
         seen[name] = true
         local def = frames.addonTemplates[name] or (frames.templates8 and frames.templates8[name])
+        if name:find("Secure", 1, true) or (def and def.protected) then f.protected = true end
         if def then applyDef(def, depth) end
+        if frames.l9 and name == "InputScrollFrameTemplate" and rawget(f, "EditBox") == nil then
+            local mk = rawget(_G, "CreateFrame")
+            if type(mk) == "function" then
+                local eb = mk("EditBox", nil, f)
+                rawset(f, "EditBox", eb)
+                if type(f.SetScrollChild) == "function" then f:SetScrollChild(eb) end
+            end
+        elseif frames.l9 and (name == "ActionButtonTemplate" or name == "ActionBarButtonTemplate") then
+            local fname = rawget(f, "name")
+            for _, key in ipairs({ "HotKey", "Count", "Name" }) do
+                if rawget(f, key) == nil and type(f.CreateFontString) == "function" then
+                    local fs = f:CreateFontString(fname and (fname .. key) or nil, "OVERLAY")
+                    rawset(f, key, fs)
+                    if fname then rawset(_G, fname .. key, fs) end
+                end
+            end
+            if rawget(f, "icon") == nil and type(f.CreateTexture) == "function" then
+                local tex = f:CreateTexture(fname and (fname .. "Icon") or nil, "BACKGROUND")
+                rawset(f, "icon", tex)
+                if fname then rawset(_G, fname .. "Icon", tex) end
+            end
+        end
     end
     function applyDef(def, depth)
         for name in tostring(def.inherits or ""):gmatch("[^,%s]+") do applyName(name, depth + 1) end
@@ -3603,7 +3667,7 @@ local XML_REGIONS = { texture = true, fontstring = true, masktexture = true, lin
 -- started group stays playing until the addon stops or finishes it (unmeasured, chosen, gap W9).
 function H.makeAnimGroup(frames, parent)
     local g = stubFrame(frames, nil, nil, nil, parent)
-    local state = { playing = false, paused = false, done = false, looping = "NONE" }
+    local state = { playing = false, paused = false, done = false, looping = "NONE", anims = {} }
     local function fire(name, ...)
         local fn = rawget(g, "scripts") and g.scripts[name]
         if type(fn) == "function" then
@@ -3611,6 +3675,12 @@ function H.makeAnimGroup(frames, parent)
             if not ok then local h = rawget(_G, "geterrorhandler"); if type(h) == "function" then h()(err) end end
         end
     end
+    rawset(g, "CreateAnimation", function(_, animType, name)
+        local a = stubFrame(frames, nil, name, animType or "Animation", g)
+        state.anims[#state.anims + 1] = a
+        return a
+    end)
+    rawset(g, "GetAnimations", function() return unpack(state.anims) end)
     rawset(g, "Play", function() state.playing, state.paused, state.done = true, false, false; fire("OnPlay") end)
     rawset(g, "Pause", function() if state.playing then state.playing, state.paused = false, true; fire("OnPause") end end)
     rawset(g, "Stop", function()

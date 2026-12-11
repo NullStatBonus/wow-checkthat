@@ -1771,6 +1771,22 @@ return function(env)
                 end
             end
         end
+        defs["NineSliceUtil.ApplyLayout"] = function(container, layout)
+            if type(container) ~= "table" or type(container.CreateTexture) ~= "function" then return end
+            for _, name in ipairs(PIECES) do
+                if (type(layout) ~= "table" or layout[name] ~= nil) and rawget(container, name) == nil then
+                    rawset(container, name, container:CreateTexture(nil, name == "Center" and "BACKGROUND" or "BORDER"))
+                end
+            end
+        end
+        defs["NineSliceUtil.GetNineSlicePiece"] = function(container, pieceName)
+            if type(container) ~= "table" then return nil end
+            local p = rawget(container, pieceName)
+            if p ~= nil then return p end
+            local ns = rawget(container, "NineSlice")
+            if type(ns) == "table" then return rawget(ns, pieceName) end
+            return nil
+        end
 
         ------------------------------------------------------------ ScrollFrameTemplate
         -- Blizzard_SharedXML/SecureUIPanelTemplates.lua ScrollFrame_OnLoad and Shared/Scroll/ScrollUtil.lua
