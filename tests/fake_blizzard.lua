@@ -1807,6 +1807,18 @@ return function(env)
         function BD:ClearBackdrop() self.backdropInfo, self.ctBackdropColor, self.ctBackdropBorderColor = nil, nil, nil end
         function BD:ApplyBackdrop()
             self.ctBackdropColor, self.ctBackdropBorderColor = { 1, 1, 1, 1 }, { 1, 1, 1, 1 }
+            if type(self.CreateTexture) == "function" and type(self.backdropInfo) == "table" then
+                if self.backdropInfo.bgFile and not rawget(self, "Center") then
+                    self.Center = self:CreateTexture(nil, "BACKGROUND")
+                end
+                if self.backdropInfo.edgeFile then
+                    for _, piece in ipairs(PIECES) do
+                        if piece ~= "Center" and not rawget(self, piece) then
+                            self[piece] = self:CreateTexture(nil, "BORDER")
+                        end
+                    end
+                end
+            end
         end
         function BD:SetBackdrop(info)
             if info then

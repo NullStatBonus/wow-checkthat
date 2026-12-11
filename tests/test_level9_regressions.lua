@@ -837,4 +837,91 @@ test("review: SHARED_SURFACE_KEYS and SHARED_GAME_KEYS remain unchanged after a 
     T.same(after, before, "shared surface tables stay immutable across runs")
 end)
 
+test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, ITEM_QUALITY_COLORS.color, BackdropTemplate pieces, Minimap rect, and GetBagID", function()
+    local out = Runner.run({ toc = FOREVER, level = 9, steps = { { hook = "check" } } }, {
+        hooks = {
+            check = function()
+                local cat = Settings.RegisterVerticalLayoutCategory("TestCat")
+                local s = Settings.RegisterAddOnSetting(cat, "TEST_VAR", "val", { val = 1 }, "number", "Val", 1)
+                local si = Settings.CreateSliderInitializer(s, Settings.CreateSliderOptions(0, 10, 1), "tip")
+                local di = Settings.CreateDropdownInitializer(s, nil, "tip")
+                local ci = Settings.CreateControlInitializer("MyTpl", s, nil, "tip")
+                local ei = Settings.CreateElementInitializer("MyElem", { setting = s })
+                local bi = CreateSettingsButtonInitializer("Btn", "Click", function() end, "tip", true)
+                local hi = CreateSettingsListSectionHeaderInitializer("Hdr", "tip")
+                assert(type(si) == "table" and si:GetSetting() == s, "slider initializer")
+                assert(type(di) == "table" and di:GetSetting() == s, "dropdown initializer")
+                assert(type(ci) == "table" and type(ci:GetData()) == "table", "control initializer")
+                assert(type(ei) == "table" and ei:GetSetting() == s, "element initializer")
+                assert(type(bi) == "table" and bi:GetName() == "Btn", "button initializer")
+                assert(type(hi) == "table" and hi:GetName() == "Hdr", "header initializer")
+
+                TooltipDataProcessor.AddLinePreCall(0, function() end)
+                TooltipDataProcessor.AddLinePostCall(0, function() end)
+
+                local wrapped = ITEM_QUALITY_COLORS[1].color:WrapTextInColorCode("Common")
+                assert(type(wrapped) == "string" and wrapped:find("Common", 1, true), "ITEM_QUALITY_COLORS.color")
+
+                local bf = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+                bf:SetBackdrop({ bgFile = "bg", edgeFile = "edge", edgeSize = 16 })
+                assert(bf.Center ~= nil and bf.TopLeftCorner ~= nil, "BackdropTemplate nine-slice pieces")
+
+                local icon = CreateFrame("Button", nil, Minimap)
+                icon:SetSize(32, 32)
+                icon:SetPoint("CENTER", Minimap, "BOTTOMLEFT", 16, 16)
+                assert(type(icon:GetLeft()) == "number" and icon:GetLeft() > 0, "Minimap default rect")
+
+                local nSpecs = C_SpecializationInfo.GetNumSpecializationsForClassID(1)
+                assert(type(nSpecs) == "number" and nSpecs >= 1, "C_SpecializationInfo.GetNumSpecializationsForClassID")
+
+                local cf = ContainerFrame1
+                local kids = cf and { cf:GetChildren() } or {}
+                if kids[1] and kids[1].GetBagID then
+                    assert(type(kids[1]:GetBagID()) == "number", "GetBagID returns number, not table")
+                end
+
+                local rev = {}
+                for i, v in ipairs_reverse({ "a", "b", "c" }) do rev[#rev + 1] = i .. ":" .. v end
+                assert(table.concat(rev, ",") == "3:c,2:b,1:a", "ipairs_reverse")
+
+                local u = ConvertSecondsToUnits(90061)
+                assert(u.days == 1 and u.hours == 1 and u.minutes == 1 and u.seconds == 1, "ConvertSecondsToUnits")
+
+                assert(GetMaxLevelForExpansionLevel(GetExpansionLevel()) == 60, "GetMaxLevelForExpansionLevel")
+
+                local g = GearManagerPopupFrame and GearManagerPopupFrame.IconSelector
+                if g then
+                    local _, _, pad, _, gap = g:GetPadding()
+                    assert(type(pad) == "number" and type(gap) == "number" and type(g:GetStride()) == "number" and type(g:GetButtonWidth()) == "number", "IconSelector grid")
+                end
+                return "ok"
+            end,
+        },
+    })
+    T.eq(out.ok, true, out.steps[1] and out.steps[1].detail)
+    T.eq(out.steps[1].detail, "returned [ok]")
+end)
+
+test("installed-addons: XML <ScrollChild> sets parentKey and GetScrollChild, and <NormalTexture parentKey> wires GetNormalTexture", function()
+    local Xml = H.xmlModule()
+    local tree = Xml.parse([[
+        <Ui>
+            <ScrollFrame name="TestScrollTpl" virtual="true">
+                <ScrollChild>
+                    <Frame parentKey="StepContainer"><Size x="100" y="50"/></Frame>
+                </ScrollChild>
+            </ScrollFrame>
+            <Button name="TestBtnTpl" virtual="true">
+                <NormalTexture parentKey="ntx"/>
+            </Button>
+        </Ui>
+    ]], true)
+    local items = Xml.items(tree, true, false, true)
+    T.eq(#items, 2)
+    T.eq(items[1].def.children[1].parentKey, "StepContainer")
+    T.eq(items[1].def.children[1].scrollChild, true)
+    T.eq(items[2].def.children[1].parentKey, "ntx")
+    T.eq(items[2].def.children[1].part, "Normal")
+end)
+
 W.finish()

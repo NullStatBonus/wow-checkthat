@@ -1107,6 +1107,12 @@ local FONTABLE9 = { SetFont = true, GetFont = true, SetFontObject = true, GetFon
 -- Level 9 (#410): a child named ScrollBox is Blizzard's WowScrollBoxList (or WowScrollBox) by parentKey convention, and the census
 -- lost its template: it takes the ScrollBox methods (tests/fake_blizzard.lua) so its values (CalculateEdgeFade) are numbers.
 function H.keyedMixin(key, frame)
+    if key == "IconSelector" then
+        rawset(frame, "GetPadding", function() return 0, 0, 0, 0, 0 end)
+        rawset(frame, "GetStride", function() return 10 end)
+        rawset(frame, "GetButtonWidth", function() return 36 end)
+        return
+    end
     local m = key == "ScrollBox" and rawget(_G, "ScrollBoxListMixin") or key == "ScrollBar" and rawget(_G, "ScrollBarMixin")
     if not m then return end
     if type(m) == "table" then for k, v in pairs(m) do rawset(frame, k, v) end end
@@ -1133,7 +1139,6 @@ local function sharedMeta(frames, kind, census)
                 or (frames.l9 and SMF9[k] and type(self) == "table" and (tostring(rawget(self, "kind")):lower() == "scrollingmessageframe"
                     or tostring(rawget(self, "name")):match("^ChatFrame%d+$")) and smfMethod(k)) or member(frames, k)
             if type(self) == "table" and self.protected and BLOCKED_IN_COMBAT[k] then
-                if frames.st and frames.st.checkTaint then frames.st.checkTaint() end
                 if inCombat() then
                     if frames.st then
                         frames.st.blockedActions = frames.st.blockedActions or {}
@@ -1208,9 +1213,9 @@ local function sharedMeta(frames, kind, census)
             -- A getter of a number Blizzard adds in Lua (GetSettingValue, GetValidFrameLevel) answers 0, not a stub frame: Lua 5.1 cannot
             -- compare a number with a table, so a stub cannot stand in for it (#410).
             if type(k) == "string" and k:match("^Get") and not frames.widgetMethod(k)
-                and k:match("%u[%l%d]*$") and NUMBER_SUFFIX9[k:match("(%u[%l%d]*)$")] then
+                and (k:sub(-2) == "ID" or (k:match("%u[%l%d]*$") and NUMBER_SUFFIX9[k:match("(%u[%l%d]*)$")])) then
                 H.noteGuess(frames, self, k .. "()")
-                local fn = function() return 0 end
+                local fn = k == "GetPadding" and function() return 0, 0, 0, 0, 0 end or function() return 0 end
                 rawset(self, k, fn)
                 return fn
             end
@@ -1369,7 +1374,6 @@ function stubFrame(frames, template, name, kind, parent, census)
         local fn = rawget(f, "lines") and ((frames.l9 and TOOLTIP9[k]) or (frames.real and TOOLTIP7 or TOOLTIP)[k]) or member(frames, k)
         if not (f.protected and BLOCKED_IN_COMBAT[k]) then return fn end
         return function(self, ...)
-            if frames.st and frames.st.checkTaint then frames.st.checkTaint() end
             if inCombat() then
                 if frames.st then
                     frames.st.blockedActions = frames.st.blockedActions or {}
@@ -1423,15 +1427,12 @@ function H.taint(st)
         end
         local function pack(...) return { n = select("#", ...), ... } end
         local function wrapper(...)
-            if st.checkTaint then st.checkTaint() end
             local r = pack(orig(...))
-            if st.checkTaint then st.checkTaint() end
             local prevExec = st.taintedExec
             st.taintedExec = true
             -- A hook that throws does not change what the original returned: the error goes to the error handler.
             local ok, err = pcall(fn, ...)
             st.taintedExec = prevExec
-            if st.checkTaint then st.checkTaint() end
             if not ok then
                 st.hookErrors = st.hookErrors or {}
                 st.hookErrors[#st.hookErrors + 1] = tostring(err)
@@ -1457,6 +1458,8 @@ function H.taint(st)
         end
     end
     function st.checkTaint()
+        local prev = H.budgetPaused
+        H.budgetPaused = true
         for name, value in pairs(st.secureValue or {}) do
             if rawget(_G, name) ~= value then st.tainted[name] = true end
         end
@@ -1469,6 +1472,7 @@ function H.taint(st)
                 end
             end
         end
+        H.budgetPaused = prev
     end
 end
 
@@ -2174,7 +2178,7 @@ function H.stubClient(opts)
         -- no verb a method starts with.
         local VERB = "^(Set|Get|Is|Has|On|Update|Refresh|Init|Enable|Disable|Register|Unregister|Create|Add|Remove|Clear|Reset|Select|Toggle|Release|Acquire|Apply|Show|Hide|Open|Close)%u"
         NUMBER_SUFFIX9 = { Width = true, Height = true, Level = true, Count = true, Size = true, Value = true, Scale = true, Alpha = true,
-            Percentage = true, Extent = true, Index = true, ID = true, Number = true, Offset = true }
+            Percentage = true, Extent = true, Index = true, ID = true, Number = true, Offset = true, Stride = true, Padding = true, Spacing = true }
         local NOUNS9 = { "Button", "Frame", "Text", "Icon", "Bar", "Texture", "Border", "Background", "Highlight", "ScrollBox", "ScrollBar",
             "Container", "Tab", "Title", "Label", "Header" }
         local known
@@ -2329,13 +2333,20 @@ _G.issecurevariable = function(t, k)
     local name = t
     if type(t) == "table" then
         if t ~= _G then
-            if st.checkTaint then st.checkTaint() end
+            local snap = st.secureTables and st.secureTables[t]
+            if snap and snap[k] ~= nil and rawget(t, k) ~= snap[k] then
+                st.taintedTables[t] = st.taintedTables[t] or {}
+                st.taintedTables[t][k] = true
+            end
             if st.taintedTables and st.taintedTables[t] and st.taintedTables[t][k] then return false, "Addon" end
             return true
         end
         name = k
     end
-    if st.checkTaint then st.checkTaint(); if st.tainted[name] then return false, "Addon" end end
+    if st.secureValue and st.secureValue[name] ~= nil and rawget(_G, name) ~= st.secureValue[name] then
+        st.tainted[name] = true
+    end
+    if st.tainted and st.tainted[name] then return false, "Addon" end
     if st.secure and st.secure[name] then return true end
     return false, "Addon"
 end
@@ -3174,15 +3185,37 @@ function H.applySurface(st, surface)
         enum.GameRule = enum.GameRule or { HardcoreRuleset = 10, PvPRuleset = 213, RPRuleset = 214 }
     end
     if game then H.applyGameData(st, game, generic) end
+    -- Populate ITEM_QUALITY_COLORS[q].color (ColorMixin) when r/g/b are present (matches Blizzard's Color.lua / RareScanner).
+    local iqc = rawget(_G, "ITEM_QUALITY_COLORS")
+    local mkColor = rawget(_G, "CreateColor")
+    if type(iqc) == "table" and type(mkColor) == "function" then
+        for _, entry in pairs(iqc) do
+            if type(entry) == "table" and entry.color == nil and type(entry.r) == "number" and type(entry.g) == "number" and type(entry.b) == "number" then
+                entry.color = mkColor(entry.r, entry.g, entry.b, 1)
+            end
+        end
+    end
     -- A client on the processor path (surface.tooltipHooks) has TooltipDataProcessor; one on the script path has none (measured).
     if surface.tooltipHooks == "processor" then
         st.frames.postCalls = {}
+        st.frames.linePreCalls = {}
+        st.frames.linePostCalls = {}
         enum.TooltipDataType = enum.TooltipDataType or { Item = 0 }
         rawset(_G, "TooltipDataProcessor", {
             AddTooltipPostCall = function(kind, fn)
                 if type(fn) ~= "function" then error("Usage: TooltipDataProcessor.AddTooltipPostCall(tooltipType, postCall)", 2) end
                 local calls = st.frames.postCalls
                 calls[#calls + 1] = { kind = kind == enum.TooltipDataType.Item and "item" or "other", fn = fn }
+            end,
+            AddLinePreCall = function(lineType, fn)
+                if type(fn) ~= "function" then error("Usage: TooltipDataProcessor.AddLinePreCall(lineType, preCall)", 2) end
+                local calls = st.frames.linePreCalls
+                calls[#calls + 1] = { lineType = lineType, fn = fn }
+            end,
+            AddLinePostCall = function(lineType, fn)
+                if type(fn) ~= "function" then error("Usage: TooltipDataProcessor.AddLinePostCall(lineType, postCall)", 2) end
+                local calls = st.frames.linePostCalls
+                calls[#calls + 1] = { lineType = lineType, fn = fn }
             end,
         })
     elseif surface.tooltipHooks == "script" then
@@ -3658,6 +3691,7 @@ function H.xmlChild(frames, parent, c, onLoads)
         end
     end
     if name then rawset(_G, name, child) end
+    if c.scrollChild and type(parent.SetScrollChild) == "function" then parent:SetScrollChild(child) end
     return child
 end
 -- An addon's XML widget at load time (#374): a virtual one becomes a template; any other is made now, with its parent, its
@@ -4444,13 +4478,24 @@ function H.budgeted(budget, fn, ...)
         if jitWasOn or jitDirty then jit.flush(); jitDirty = false end
         jit.off()
     end
-    local spent = 0
+    local spent, callBatch = 0, 0
     budgetActive = true
     -- The hook stays on once it trips, so a script that catches the error with pcall and loops again is stopped again.
     -- It never raises in this file's own code or in a C function, so it cannot fire after fn returns, while the hook is
     -- being taken off: the error always lands inside the script.
     debug.sethook(function(ev)
         if H.budgetPaused then return end
+        local cost = COUNT_STEP
+        if ev ~= "count" then
+            if H.budgetFakeFree then
+                callBatch = callBatch + 1
+                if callBatch < 32 then return end
+                callBatch = 0
+                cost = CALL_COST * 32
+            else
+                cost = CALL_COST
+            end
+        end
         -- Level 9 (fix/final-regress): the fake client's own work is not the addon's. A game method is one call; here it is a chain of Lua
         -- calls (a position read walks the anchors, a CVar read looks up a table), which used the addon's budget (a large skin addon
         -- ran out of it in a PLAYER_LOGIN handler that the game runs in well under a second). Only the work in the addon's and
@@ -4461,7 +4506,7 @@ function H.budgeted(budget, fn, ...)
             local src = fs and fs.short_src
             if src and (src == HARNESS_SRC or src:find("tests/fake_", 1, true) or src:find("tools/entry_runner", 1, true)) then return end
         end
-        spent = spent + (ev == "count" and COUNT_STEP or CALL_COST)
+        spent = spent + cost
         if spent > budget then
             local where = debug.getinfo(2, "S")
             if where and (where.short_src == HARNESS_SRC or where.what == "C") then return end

@@ -282,6 +282,13 @@ return function(st, rec, ctx)
                 return { spellID = d.spellID }
             end
         end)
+        each({ "GetNumSpecializationsForClassID", "C_SpecializationInfo.GetNumSpecializationsForClassID" }, function(before)
+            return function(classID, ...)
+                local list = byClass[classID]
+                if list and #list > 0 then return #list end
+                return before(classID, ...)
+            end
+        end)
         each({ "GetSpecializationInfoForClassID", "C_SpecializationInfo.GetSpecializationInfoForClassID" }, function(before)
             return function(classID, index, ...)
                 local specID = byClass[classID] and byClass[classID][index]

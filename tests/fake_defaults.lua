@@ -581,14 +581,62 @@ return function(env)
                 AddMirroredInitializer = function(_, init) inits[#inits + 1] = init; return init end,
             }
         end
-        d["Settings.CreateCheckboxInitializer"] = function(settingObj, options, tooltip)
-            local init = { data = { setting = settingObj, options = options, tooltip = tooltip } }
+        local function makeInitializer(settingObj, options, tooltip, name)
+            local init = { data = { setting = settingObj, options = options, tooltip = tooltip, name = name } }
             function init:GetSetting() return self.data.setting end
-            function init:GetName() return settingObj and settingObj.GetName and settingObj:GetName() or "" end
+            function init:GetName() return name or (settingObj and settingObj.GetName and settingObj:GetName()) or "" end
+            function init:GetData() return self.data end
             function init:AddModifyPredicate() end
             function init:AddShownPredicate() end
             function init:SetParentInitializer() end
+            function init:IsParentInitializerInLayout() return true end
+            function init:AddSearchTags() end
+            function init:SetSearchIgnoredInLayout() end
             return init
+        end
+        d["Settings.CreateCheckboxInitializer"] = function(settingObj, options, tooltip)
+            return makeInitializer(settingObj, options, tooltip)
+        end
+        d["Settings.CreateSliderInitializer"] = function(settingObj, options, tooltip)
+            return makeInitializer(settingObj, options, tooltip)
+        end
+        d["Settings.CreateDropdownInitializer"] = function(settingObj, options, tooltip)
+            return makeInitializer(settingObj, options, tooltip)
+        end
+        d["Settings.CreateElementInitializer"] = function(frameTemplate, data)
+            local init = makeInitializer(data and data.setting, data and data.options, data and data.tooltip, data and data.name)
+            init.frameTemplate = frameTemplate
+            if type(data) == "table" then for k, v in pairs(data) do init.data[k] = v end end
+            return init
+        end
+        d["Settings.CreateControlInitializer"] = function(frameTemplate, settingObj, options, tooltip)
+            local init = makeInitializer(settingObj, options, tooltip)
+            init.frameTemplate = frameTemplate
+            return init
+        end
+        d["CreateSettingsButtonInitializer"] = function(name, buttonText, buttonClick, tooltip, addSearchTags)
+            local init = makeInitializer(nil, nil, tooltip, name)
+            init.data.buttonText = buttonText
+            init.data.buttonClick = buttonClick
+            return init
+        end
+        d["CreateSettingsListSectionHeaderInitializer"] = function(name, tooltip)
+            return makeInitializer(nil, nil, tooltip, name)
+        end
+        d["ContainerFrameItemButtonMixin.GetBagID"] = function(self)
+            local p = type(self) == "table" and type(self.GetParent) == "function" and self:GetParent()
+            if type(p) == "table" and type(p.GetID) == "function" then
+                local id = p:GetID()
+                if type(id) == "number" then return id end
+            end
+            return 0
+        end
+        d["ContainerFrameMixin.GetBagID"] = function(self)
+            if type(self) == "table" and type(self.GetID) == "function" then
+                local id = self:GetID()
+                if type(id) == "number" then return id end
+            end
+            return 0
         end
         d["Settings.GetValue"] = function(variable)
             local s = settingsByVar[variable]
@@ -604,6 +652,25 @@ return function(env)
         d["GameTooltip_OnLoad"] = function() end
         d["GameTooltipUnitHealthBarMixin.OnLoad"] = function() end
         d["table.freeze"] = function(t) return t end
+        d["ipairs_reverse"] = function(t)
+            local function iter(tbl, i)
+                i = i - 1
+                if i > 0 then return i, tbl[i] end
+            end
+            return iter, t, #t + 1
+        end
+        d["ConvertSecondsToUnits"] = function(timestamp)
+            timestamp = math.max(tonumber(timestamp) or 0, 0)
+            local days = math.floor(timestamp / 86400)
+            timestamp = timestamp - days * 86400
+            local hours = math.floor(timestamp / 3600)
+            timestamp = timestamp - hours * 3600
+            local minutes = math.floor(timestamp / 60)
+            timestamp = timestamp - minutes * 60
+            local seconds = math.floor(timestamp)
+            local milliseconds = math.floor((timestamp - seconds) * 1000)
+            return { timestamp = timestamp, days = days, hours = hours, minutes = minutes, seconds = seconds, milliseconds = milliseconds }
+        end
         d["C_RestrictedActions.GetAddOnRestrictionState"] = function()
             local enum = rawget(_G, "Enum")
             local states = type(enum) == "table" and enum.AddOnRestrictionState

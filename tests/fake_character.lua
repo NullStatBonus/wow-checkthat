@@ -2131,7 +2131,11 @@ return function(env)
     local function expansion() return S.player.expansion or rawget(_G, "LE_EXPANSION_LEVEL_CURRENT") end
     d.GetExpansionLevel = function() return expansion() end
     d.ClassicExpansionAtLeast = function(n) local e = expansion(); return e ~= nil and tonumber(n) ~= nil and e >= n end
-    d.GetMaxLevelForExpansionLevel = function(n) local t = rawget(_G, "MAX_PLAYER_LEVEL_TABLE"); return type(t) == "table" and t[n] or nil end
+    d.GetMaxLevelForExpansionLevel = function(n)
+        local t = rawget(_G, "MAX_PLAYER_LEVEL_TABLE")
+        if type(t) == "table" and t[n] ~= nil then return t[n] end
+        return 60
+    end
     d.GetMaxLevelForPlayerExpansion = function()
         local t, e = rawget(_G, "MAX_PLAYER_LEVEL_TABLE"), expansion()
         if type(t) == "table" and e and t[e] then return t[e] end
