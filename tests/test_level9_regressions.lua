@@ -894,6 +894,18 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                     local _, _, pad, _, gap = g:GetPadding()
                     assert(type(pad) == "number" and type(gap) == "number" and type(g:GetStride()) == "number" and type(g:GetButtonWidth()) == "number", "IconSelector grid")
                 end
+
+                local fnt = CreateFont("TestAlphaFont")
+                fnt:SetAlpha(0.5)
+                assert(fnt:GetAlpha() == 0.5, "Font SetAlpha/GetAlpha")
+                si:Indent()
+                assert(type(table.keys({ a = 1 })) == "table" and #table.keys({ a = 1 }) == 1, "table.keys")
+                assert(type(GetKeysArray({ a = 1 })) == "table" and #GetKeysArray({ a = 1 }) == 1, "GetKeysArray")
+                assert(type(GetValuesArray({ a = 42 })) == "table" and GetValuesArray({ a = 42 })[1] == 42, "GetValuesArray")
+                local np, no = C_PetJournal.GetNumPets()
+                assert(np == 0 and no == 0, "C_PetJournal.GetNumPets")
+                assert(type(select(7, GetBattlefieldScore(1))) == "nil", "GetBattlefieldScore returns 12 values")
+                assert(type(ChatFrame1.visibleLines) == "table", "ChatFrame1.visibleLines")
                 return "ok"
             end,
         },

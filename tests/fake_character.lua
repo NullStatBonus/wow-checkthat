@@ -1944,6 +1944,7 @@ return function(env)
     d.GetBattlefieldScore = function(i)
         local s = S.pvp and S.pvp.scores and S.pvp.scores[tonumber(i) or 0]
         if s then return s.name, s.killingBlows or 0, s.honorableKills or 0, s.deaths or 0, s.honorGained or 0, s.faction or 0, s.rank or 0, s.race, s.class, s.classToken, s.damageDone or 0, s.healingDone or 0 end
+        return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
     end
     d.GetNumArenaOpponentSpecs = function() return S.pvp and S.pvp.arena and #S.pvp.arena or 0 end
     d.GetArenaOpponentSpec = function(i) local a = S.pvp and S.pvp.arena and S.pvp.arena[tonumber(i) or 0]; if a then return a.specID, a.gender or 2 end end

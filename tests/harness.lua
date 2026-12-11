@@ -1598,6 +1598,7 @@ function H.level7(st, opts)
     local measured = st.level9 and st.surface and st.surface.game and st.surface.game.frames and st.surface.game.frames.ChatFrame1
     local cfKind = measured and measured.objType or "Frame"
     local cf = stubFrame(frames, nil, "ChatFrame1", cfKind, _G.UIParent)
+    cf.visibleLines = {}
     cf.kind = cfKind
     -- Level 9 (#410): the chat frame is a Frame with FontableFrameMixin (Blizzard_SharedXMLBase/FontableFrameMixin.lua) mixed in.
     if frames.l9 then
@@ -2990,7 +2991,11 @@ function H.applyGameData(st, game, generic)
                 local fr = stubFrame(st.frames, nil, k, kind9, nil, true)
                 fr.kind = kind9 or f.kind -- the measured kind, for GetObjectType and HasScript
                 rawset(t, k, fr) -- before its keys and parent: a child that reads its parent (Level 9) finds this one
-                if st.frames.l9 then H.blizzardFrames[fr] = true end
+                if st.frames.l9 then
+                    H.blizzardFrames[fr] = true
+                    if k:match("^ChatFrame%d+$") and rawget(fr, "visibleLines") == nil then rawset(fr, "visibleLines", {}) end
+                    if k == "StatusTrackingBarManager" and rawget(fr, "bars") == nil then rawset(fr, "bars", {}) end
+                end
                 if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
                 local data9 = st.frames.l9 and st.frames.fields9 and st.frames.fields9[k]
                 for _, ck in ipairs(f.keys or {}) do

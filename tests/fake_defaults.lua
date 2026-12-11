@@ -592,6 +592,7 @@ return function(env)
             function init:IsParentInitializerInLayout() return true end
             function init:AddSearchTags() end
             function init:SetSearchIgnoredInLayout() end
+            function init:Indent() end
             return init
         end
         d["Settings.CreateCheckboxInitializer"] = function(settingObj, options, tooltip)
@@ -652,6 +653,22 @@ return function(env)
         d["GameTooltip_OnLoad"] = function() end
         d["GameTooltipUnitHealthBarMixin.OnLoad"] = function() end
         d["table.freeze"] = function(t) return t end
+        d["table.keys"] = function(t)
+            local out = {}
+            if type(t) == "table" then for k in pairs(t) do out[#out + 1] = k end end
+            return out
+        end
+        d["GetKeysArray"] = d["table.keys"]
+        d["GetValuesArray"] = function(t)
+            local out = {}
+            if type(t) == "table" then for _, v in pairs(t) do out[#out + 1] = v end end
+            return out
+        end
+        d["C_PetJournal.GetNumPets"] = function() return 0, 0 end
+        d["SharedTooltip_OnLoad"] = function() end
+        d["UIPanelButton_OnLoad"] = function() end
+        d["UICheckButtonFontString_SetParentKeyAlias"] = function() end
+        d["UIPanelScrollFrame_OnLoad"] = function() end
         d["ipairs_reverse"] = function(t)
             local function iter(tbl, i)
                 i = i - 1

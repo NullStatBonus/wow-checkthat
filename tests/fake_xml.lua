@@ -26,7 +26,7 @@ local function canon(tag)
     if not CANON then
         CANON = {}
         for w in ("Ui UI Frames Layers Layer Scripts KeyValues KeyValue Anchors Anchor Size Script Include Animations Attributes "
-            .. "ButtonText NormalTexture PushedTexture DisabledTexture HighlightTexture NormalFont HighlightFont DisabledFont ThumbTexture "
+            .. "ButtonText NormalTexture PushedTexture DisabledTexture HighlightTexture NormalFont HighlightFont DisabledFont ThumbTexture BarTexture "
             .. "ScrollChild CheckedTexture DisabledCheckedTexture"):gmatch("%S+") do CANON[w:lower()] = w end
         for w in pairs(M.WIDGETS) do CANON[w:lower()] = w end
     end
@@ -139,7 +139,7 @@ M.WIDGETS = WIDGETS
 local REGION = { Texture = true, FontString = true, MaskTexture = true, Line = true }
 local PARTS_ON = false -- set by M.items(tree, caseless, animations, parts): level 9 reads a button's parts under their own tags
 local PART = { NormalTexture = "Normal", PushedTexture = "Pushed", HighlightTexture = "Highlight", DisabledTexture = "Disabled",
-    CheckedTexture = "Checked", DisabledCheckedTexture = "DisabledChecked" }
+    CheckedTexture = "Checked", DisabledCheckedTexture = "DisabledChecked", BarTexture = "StatusBar", ThumbTexture = "Thumb" }
 
 local function list(s)
     local out = {}

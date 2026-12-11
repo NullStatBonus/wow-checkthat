@@ -207,7 +207,7 @@ return function(env)
     ER:OnLoad(); ER:SetUndefinedEventsAllowed(true)
     ER.frameEventCounts = {}
     function ER:RegisterFrameEvent(frameEvent)
-        if not self.frameEventFrame then
+        if type(self.frameEventFrame) ~= "table" or type(self.frameEventFrame.RegisterEvent) ~= "function" then
             local f = _G.CreateFrame("Frame")
             f:SetScript("OnEvent", function(_, event, ...) ER:TriggerEvent(event, ...) end)
             self.frameEventFrame = f
@@ -634,6 +634,8 @@ return function(env)
         take("GetTextColor", "SetTextColor"); take("GetShadowColor", "SetShadowColor"); take("GetShadowOffset", "SetShadowOffset")
         take("GetJustifyH", "SetJustifyH"); take("GetJustifyV", "SetJustifyV"); take("GetSpacing", "SetSpacing")
     end
+    function Font:SetAlpha(a) self.alpha = tonumber(a) or 1 end
+    function Font:GetAlpha() return self.alpha or 1 end
     Font.SetFontObject = Font.CopyFontObject
     -- A new font is Friz Quadrata 12, white, no shadow, centered (unmeasured, chosen, gap W7; the game's defaults come from the font file).
     defs.CreateFont = function(name)
