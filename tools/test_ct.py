@@ -3283,7 +3283,9 @@ class InstallSkill(unittest.TestCase):
             self.assert_installed(os.path.join(home, ".claude", "skills"))
             self.assert_installed(os.path.join(home, ".codex", "skills"))
             self.assert_installed(os.path.join(home, ".gemini", "config", "skills"))
-            self.assertTrue(os.path.islink(os.path.join(bin_dir, "ct")))
+            self.assertTrue(os.path.isfile(os.path.join(bin_dir, "ct")))
+            if os.name != "nt":
+                self.assertTrue(os.path.islink(os.path.join(bin_dir, "ct")))
 
     def test_unknown_agent_is_refused_before_installing_anything(self):
         with tempfile.TemporaryDirectory() as home:
