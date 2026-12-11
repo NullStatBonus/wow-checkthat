@@ -925,6 +925,16 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 local anon = CreateFrame("Frame")
                 anon.name = {}
                 assert(anon:GetName() == nil, "GetName returns nil for non-string name")
+
+                local addonObj = { fn = function() end }
+                local sec, owner = issecurevariable(addonObj, "fn")
+                assert(sec == false and owner == "Addon", "issecurevariable marks addon table entries insecure")
+                assert(issecurevariable({}, "missing") == true, "issecurevariable keeps missing keys secure")
+
+                local sdata = Settings.CreateSettingInitializerData(s, nil, "tip")
+                assert(type(sdata) == "table" and sdata.setting == s, "Settings.CreateSettingInitializerData")
+                si:SetSetting(s)
+                assert(ChatFrame2 ~= nil and ChatFrame2EditBox ~= nil, "ChatFrame2..10 and EditBoxes exist")
                 return "ok"
             end,
         },

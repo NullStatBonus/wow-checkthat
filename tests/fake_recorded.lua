@@ -294,7 +294,7 @@ return function(st, rec, ctx)
                 local specID = byClass[classID] and byClass[classID][index]
                 local s = specID and specs[specID]
                 if not s then return before(classID, index, ...) end
-                return specID, s.name, nil, s.icon, s.role
+                return specID, s.name or ("Spec " .. tostring(specID)), "", s.icon or 134400, s.role or "DAMAGER"
             end
         end)
     end

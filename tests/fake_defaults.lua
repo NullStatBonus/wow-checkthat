@@ -584,6 +584,7 @@ return function(env)
         local function makeInitializer(settingObj, options, tooltip, name)
             local init = { data = { setting = settingObj, options = options, tooltip = tooltip, name = name } }
             function init:GetSetting() return self.data.setting end
+            function init:SetSetting(s) self.data.setting = s end
             function init:GetName() return name or (settingObj and settingObj.GetName and settingObj:GetName()) or "" end
             function init:GetData() return self.data end
             function init:AddModifyPredicate() end
@@ -616,6 +617,9 @@ return function(env)
             return init
         end
         d["Settings.CreatePanelInitializer"] = d["Settings.CreateElementInitializer"]
+        d["Settings.CreateSettingInitializerData"] = function(settingObj, options, tooltip)
+            return { setting = settingObj, options = options, tooltip = tooltip, name = settingObj and settingObj.GetName and settingObj:GetName() or "" }
+        end
         d["CreateSettingsButtonInitializer"] = function(name, buttonText, buttonClick, tooltip, addSearchTags)
             local init = makeInitializer(nil, nil, tooltip, name)
             init.data.buttonText = buttonText

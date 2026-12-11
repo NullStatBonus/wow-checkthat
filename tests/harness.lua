@@ -1613,6 +1613,20 @@ function H.level7(st, opts)
     eb.chatFrame = cf
     cf.editBox = eb
     _G.ChatFrame1, _G.ChatFrame1EditBox, _G.DEFAULT_CHAT_FRAME = cf, eb, cf
+    if st.level9 then
+        for i = 2, 10 do
+            local cname = "ChatFrame" .. i
+            if rawget(_G, cname) == nil then
+                local cfi = stubFrame(frames, nil, cname, cfKind, _G.UIParent, true)
+                cfi.visibleLines = {}
+                rawset(_G, cname, cfi)
+            end
+            local ename = cname .. "EditBox"
+            if rawget(_G, ename) == nil then
+                rawset(_G, ename, stubFrame(frames, nil, ename, "EditBox", rawget(_G, cname)))
+            end
+        end
+    end
     -- print (Blizzard_PrintHandler/Blizzard_PrintHandler.lua:66-95 on both): the handler joins tostringall(...) with spaces and adds
     -- it to DEFAULT_CHAT_FRAME, with no colour; an error in the handler goes to the error handler. setprinthandler takes a function.
     local printHandler = function(...)
@@ -2340,6 +2354,7 @@ _G.issecurevariable = function(t, k)
                 st.taintedTables[t][k] = true
             end
             if st.taintedTables and st.taintedTables[t] and st.taintedTables[t][k] then return false, "Addon" end
+            if rawget(t, k) ~= nil and not (snap and snap[k] ~= nil) and not H.blizzardFrames[t] then return false, "Addon" end
             return true
         end
         name = k
