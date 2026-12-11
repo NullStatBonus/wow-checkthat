@@ -947,6 +947,11 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 assert(cb.text == fs, "UICheckButtonFontString_SetParentKeyAlias sets parent.text")
                 local view = CreateScrollBoxListLinearView()
                 assert(type(view.templateInfos) == "table", "CreateScrollBoxListLinearView.templateInfos")
+                view:SetFrameFactoryResetter(function() end)
+                assert(type(view.RegisterCallback) == "function", "CreateScrollBoxListLinearView CallbackRegistryMixin")
+                assert(type(ChatFrame1EditBox.OnTextChanged) == "function", "ChatFrame1EditBox.OnTextChanged")
+                if C_Texture and C_Texture.GetAtlasElements then assert(type(C_Texture.GetAtlasElements()) == "table", "C_Texture.GetAtlasElements") end
+                assert(GetChatWindowInfo(1) == "General", "GetChatWindowInfo(1)")
                 local ctr = CreateCounter()
                 assert(ctr() == 1 and ctr() == 2, "CreateCounter")
                 assert(type(CreateTextureMarkup("tex", nil, nil, 16, 16, nil, nil, nil, nil)) == "string", "CreateTextureMarkup nil-safe")

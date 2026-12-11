@@ -712,6 +712,12 @@ return function(env)
             end
             return total
         end
+        d["C_Texture.GetAtlasElements"] = function() return {} end
+        d["GetChatWindowInfo"] = function(i)
+            local idx = tonumber(i) or 1
+            local name = idx == 1 and "General" or (idx == 2 and "Combat Log" or "")
+            return name, 14, 0, 0, 0, 0.16, idx <= 2, false, idx <= 2 and idx or nil, false
+        end
         d["UIPanelScrollFrame_OnLoad"] = function() end
         d["ipairs_reverse"] = function(t)
             local function iter(tbl, i)
@@ -880,7 +886,7 @@ return function(env)
             "C_DeathInfo.GetCorpseMapPosition", "C_DamageMeter.GetCombatSessionFromType", "C_DamageMeter.GetCombatSessionFromID",
             "C_AssistedCombat.GetActionSpell", "C_AreaPoiInfo.GetAreaPOIInfo", "C_ActionBar.FindAssistedCombatActionButtons",
             "C_UnitAuras.GetAuraDispelTypeColor", "C_PlayerInfo.GetPlayerMythicPlusRatingSummary",
-            "C_ClassTalents.GetLastSelectedSavedConfigID", "C_ChallengeMode.GetDungeonScoreRarityColor", "C_Texture.GetAtlasElements",
+            "C_ClassTalents.GetLastSelectedSavedConfigID", "C_ChallengeMode.GetDungeonScoreRarityColor",
             "C_SpellBook.FindBaseSpellByID", "C_EditMode.GetAccountSettings", "GetUnitPowerBarStringsByID",
             "C_UnitAuras.GetCooldownAuraBySpellID", "C_Traits.GetTreeHash", "C_Item.GetItemSpecInfo", "C_Item.GetItemQuality",
             "C_Item.GetItemName", "C_Item.GetItemMaxStackSizeByID", "C_Item.GetItemMaxStackSize", "C_Item.GetItemInventoryTypeByID",

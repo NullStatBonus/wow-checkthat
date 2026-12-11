@@ -1609,9 +1609,14 @@ function H.level7(st, opts)
         st.said[#st.said + 1] = text
         st.chat[#st.chat + 1] = { text = text, r = r, g = g, b = b, id = id }
     end)
+    local function wireChatEditBox(box, owner)
+        box.chatFrame = owner
+        box.OnEditFocusGained, box.OnEditFocusLost = function() end, function() end
+        box.OnTextChanged, box.OnTextSet = function() end, function() end
+        box.OnEnterPressed, box.OnEscapePressed = function() end, function() end
+    end
     local eb = stubFrame(frames, nil, "ChatFrame1EditBox", "EditBox", cf)
-    eb.chatFrame = cf
-    eb.OnEditFocusGained, eb.OnEditFocusLost = function() end, function() end
+    wireChatEditBox(eb, cf)
     cf.editBox = eb
     _G.ChatFrame1, _G.ChatFrame1EditBox, _G.DEFAULT_CHAT_FRAME = cf, eb, cf
     if st.level9 then
@@ -1627,8 +1632,7 @@ function H.level7(st, opts)
             local ename = cname .. "EditBox"
             if rawget(_G, ename) == nil then
                 local ebi = stubFrame(frames, nil, ename, "EditBox", rawget(_G, cname))
-                ebi.chatFrame = rawget(_G, cname)
-                ebi.OnEditFocusGained, ebi.OnEditFocusLost = function() end, function() end
+                wireChatEditBox(ebi, rawget(_G, cname))
                 rawset(_G, ename, ebi)
             end
         end

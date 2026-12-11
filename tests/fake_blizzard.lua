@@ -584,11 +584,13 @@ return function(env)
     function View:SetElementInitializer(template, initializer) self.template, self.initializer = template, initializer end
     function View:SetElementFactory(fn) self.elementFactory = fn end
     function View:SetElementResetter(fn) self.elementResetter = fn end
+    function View:SetFrameFactoryResetter(fn) self.frameFactoryResetter = fn end
     function View:SetDataProvider(dp) self.dataProvider = dp end
     function View:GetDataProvider() return self.dataProvider end
     function View:ForEachFrame() end
     defs.CreateScrollBoxListLinearView = function(top, bottom, left, right, spacing)
-        local v = fromMixins(View)
+        local v = fromMixins(CBR, View)
+        v:OnLoad(); v:SetUndefinedEventsAllowed(true)
         v.templateInfos = {}
         v:SetPadding(top, bottom, left, right, spacing)
         return v
