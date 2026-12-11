@@ -344,7 +344,7 @@ return function(st, rec, ctx)
                 -- mark the item uncached (tests/fake_capi.lua asks the client for an item it lacks).
                 local db = st.capi and st.capi.item
                 local r = (not db or db(x) ~= nil) and pack(before(x, ...)) or { n = 0 }
-                local fill = { [1] = e.name, [2] = link(id, e), [3] = e.quality, [4] = e.level, [9] = e.equipLoc, [10] = e.icon, [12] = e.classID, [13] = e.subClassID }
+                local fill = { [1] = e.name, [2] = link(id, e), [3] = e.quality, [4] = e.level, [9] = e.equipLoc, [10] = e.icon, [12] = e.classID, [13] = e.subClassID, [14] = e.bindType }
                 if e.classID then fill[6] = className(e.classID) end
                 if e.classID and e.subClassID then fill[7] = subName(e.classID, e.subClassID) end
                 for _, p in ipairs(e.nilReturns or {}) do fill[p] = nil end -- a recorded nil fills nothing; it never clears a value the model gave
