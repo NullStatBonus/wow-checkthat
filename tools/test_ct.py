@@ -7553,6 +7553,7 @@ class EmpiricalLoopTests(unittest.TestCase):
         self.assertEqual(rc, 0, out.getvalue())
         self.assertIn("Behavioral confidence:", out.getvalue())
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_no_optional_deps_skips_optional_sibling_addon(self):
         with tempfile.TemporaryDirectory() as root:
             opt = os.path.join(root, "OptLib")
