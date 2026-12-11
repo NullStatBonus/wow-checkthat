@@ -952,6 +952,9 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 assert(type(ChatFrame1EditBox.OnTextChanged) == "function", "ChatFrame1EditBox.OnTextChanged")
                 if C_Texture and C_Texture.GetAtlasElements then assert(type(C_Texture.GetAtlasElements()) == "table", "C_Texture.GetAtlasElements") end
                 assert(GetChatWindowInfo(1) == "General", "GetChatWindowInfo(1)")
+                assert(type(ChatFrame1:AcquireFontString()) == "table", "ChatFrame1:AcquireFontString")
+                if DeveloperConsole then assert(type(DeveloperConsole.AddMessage) == "function", "DeveloperConsole.AddMessage") end
+                if MicroMenu then assert(type(MicroMenu:GenerateButtonInfos()) == "table", "MicroMenu:GenerateButtonInfos") end
                 local ctr = CreateCounter()
                 assert(ctr() == 1 and ctr() == 2, "CreateCounter")
                 assert(type(CreateTextureMarkup("tex", nil, nil, 16, 16, nil, nil, nil, nil)) == "string", "CreateTextureMarkup nil-safe")

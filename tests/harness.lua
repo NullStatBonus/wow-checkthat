@@ -1116,6 +1116,16 @@ function H.keyedMixin(key, frame)
     local m = key == "ScrollBox" and rawget(_G, "ScrollBoxListMixin") or key == "ScrollBar" and rawget(_G, "ScrollBarMixin")
     if not m then return end
     if type(m) == "table" then for k, v in pairs(m) do rawset(frame, k, v) end end
+    if key == "ScrollBox" and type(rawget(frame, "GetView")) == "function" and type(rawget(frame, "SetView")) == "function" then
+        local make = rawget(_G, "CreateScrollBoxListLinearView")
+        if type(make) == "function" then
+            local ok, v = pcall(frame.GetView, frame)
+            if ok and v == nil then
+                local mok, view = pcall(make)
+                if mok and view then pcall(frame.SetView, frame, view) end
+            end
+        end
+    end
 end
 local NUMBER_SUFFIX9
 local function sharedMeta(frames, kind, census)
@@ -1599,6 +1609,8 @@ function H.level7(st, opts)
     local cfKind = measured and measured.objType or "Frame"
     local cf = stubFrame(frames, nil, "ChatFrame1", cfKind, _G.UIParent)
     cf.visibleLines = {}
+    cf.AcquireFontString = function(self) return self:CreateFontString() end
+    cf.MarkDisplayDirty = function() end
     cf.kind = cfKind
     -- Level 9 (#410): the chat frame is a Frame with FontableFrameMixin (Blizzard_SharedXMLBase/FontableFrameMixin.lua) mixed in.
     if frames.l9 then
@@ -1627,6 +1639,8 @@ function H.level7(st, opts)
                 local cfi = stubFrame(frames, nil, cname, cfKind, _G.UIParent, true)
                 cfi.visibleLines = {}
                 cfi.AddMessage = addMsg
+                cfi.AcquireFontString = cf.AcquireFontString
+                cfi.MarkDisplayDirty = cf.MarkDisplayDirty
                 rawset(_G, cname, cfi)
             end
             local ename = cname .. "EditBox"
@@ -3022,6 +3036,8 @@ function H.applyGameData(st, game, generic)
                     if (k == "StatusTrackingBarManager" or k == "MainStatusTrackingBarContainer" or k == "SecondaryStatusTrackingBarContainer") and rawget(fr, "bars") == nil then rawset(fr, "bars", {}) end
                     if k == "ContainerFrameCombinedBags" or k:match("^ContainerFrame%d+$") then fr.shown = false end
                     if k == "PetActionBar" and rawget(fr, "actionButtons") == nil then rawset(fr, "actionButtons", {}) end
+                    if k == "DeveloperConsole" and rawget(fr, "AddMessage") == nil then rawset(fr, "AddMessage", function() end) end
+                    if k == "MicroMenu" and rawget(fr, "GenerateButtonInfos") == nil then rawset(fr, "GenerateButtonInfos", function() return {} end) end
                 end
                 if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
                 local data9 = st.frames.l9 and st.frames.fields9 and st.frames.fields9[k]
