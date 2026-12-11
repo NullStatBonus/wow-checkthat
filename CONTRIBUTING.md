@@ -44,7 +44,7 @@ The change rules (version bump, changelog, tests, additive schemas, no active Op
 
 Plans live in `plans/*.yaml` and follow `schema/test-plan.schema.json`. `tools/ct.py validate` checks one; `make build` compiles them to import strings.
 
-To draft a plan for a change or review finished runs, use the `ct-test-plan` and `ct-verify` skills in `skills/ct-test-plan/` and `skills/ct-verify/`. Run `make install-skill` to install both skills side by side into `~/.claude/skills/` (set `SKILL_DIR` to use another folder outside this checkout, and `BIN_DIR=$HOME/bin` to link the `ct` launcher). The install copies a full bundle of the tools and addon into `ct-test-plan/ct/` and creates a private Python virtual environment with PyYAML and jsonschema. Re-run `make install-skill` after updating your checkout; see [Plan skills](docs/skills.md).
+To draft a plan for a change or review finished runs, use the `ct-test-plan` and `ct-verify` skills in `skills/ct-test-plan/` and `skills/ct-verify/`. Run `make install-skill` to install both skills side by side into `~/.claude/skills/` (set `AGENT=codex`, `AGENT=agy`, or `AGENT=all` for Codex and Antigravity user-scope installs, `SKILL_DIR` to use another folder outside this checkout, and `BIN_DIR=$HOME/bin` to link the `ct` launcher). The install copies a full bundle of the tools and addon into `ct-test-plan/ct/` and creates a private Python virtual environment with PyYAML and jsonschema. Re-run `make install-skill` after updating your checkout; see [Plan skills](docs/skills.md).
 
 ## Versions and releases
 

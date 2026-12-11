@@ -3234,6 +3234,78 @@ class InstallSkill(unittest.TestCase):
                 self.assertIn("BIN_DIR", r.stderr)
             shutil.rmtree(os.path.join(ROOT, "zz-bin-test"), ignore_errors=True)
 
+    def make_agent(self, home, *args, codex_home=None, **env):
+        e = dict(os.environ, HOME=home, SKILL_NO_VENV="1", **env)
+        if codex_home is None:
+            e.pop("CODEX_HOME", None)
+        else:
+            e["CODEX_HOME"] = codex_home
+        return subprocess.run(["make", "install-skill"] + list(args), cwd=ROOT, capture_output=True, text=True, env=e)
+
+    def assert_installed(self, root):
+        self.assertTrue(os.path.isfile(os.path.join(root, "ct-test-plan", "SKILL.md")), root)
+        self.assertTrue(os.path.isfile(os.path.join(root, "ct-test-plan", "ct", "VERSION")), root)
+        self.assertTrue(os.path.isfile(os.path.join(root, "ct-verify", "SKILL.md")), root)
+
+    def test_agent_installs_to_user_scope_for_claude_codex_and_agy(self):
+        with tempfile.TemporaryDirectory() as home:
+            r = self.make_agent(home)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assert_installed(os.path.join(home, ".claude", "skills"))
+            self.assertFalse(os.path.exists(os.path.join(home, ".codex")))
+            self.assertFalse(os.path.exists(os.path.join(home, ".gemini")))
+
+            r = self.make_agent(home, "AGENT=codex")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assert_installed(os.path.join(home, ".codex", "skills"))
+
+            custom_codex = os.path.join(home, "custom-codex")
+            r = self.make_agent(home, "AGENT=codex", codex_home=custom_codex)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assert_installed(os.path.join(custom_codex, "skills"))
+
+            r = self.make_agent(home, "AGENT=agy")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assert_installed(os.path.join(home, ".gemini", "config", "skills"))
+
+    def test_agent_all_and_lists_install_multiple_user_scopes_and_link_bin(self):
+        with tempfile.TemporaryDirectory() as home:
+            r = self.make_agent(home, "AGENT=codex,agy")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertFalse(os.path.exists(os.path.join(home, ".claude")))
+            self.assert_installed(os.path.join(home, ".codex", "skills"))
+            self.assert_installed(os.path.join(home, ".gemini", "config", "skills"))
+
+        with tempfile.TemporaryDirectory() as home:
+            bin_dir = os.path.join(home, "bin")
+            r = self.make_agent(home, "AGENT=all", "BIN_DIR=" + bin_dir)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assert_installed(os.path.join(home, ".claude", "skills"))
+            self.assert_installed(os.path.join(home, ".codex", "skills"))
+            self.assert_installed(os.path.join(home, ".gemini", "config", "skills"))
+            self.assertTrue(os.path.isfile(os.path.join(bin_dir, "ct")))
+            if os.name != "nt":
+                self.assertTrue(os.path.islink(os.path.join(bin_dir, "ct")))
+
+    def test_unknown_agent_is_refused_before_installing_anything(self):
+        with tempfile.TemporaryDirectory() as home:
+            r = self.make_agent(home, "AGENT=codex,bogus")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("unknown AGENT", r.stderr)
+            self.assertFalse(os.path.exists(os.path.join(home, ".codex")))
+
+    def test_skill_dir_overrides_agent_and_refuses_unexpanded_tilde(self):
+        with tempfile.TemporaryDirectory() as home:
+            custom = os.path.join(home, "custom-skills")
+            r = self.make_agent(home, "AGENT=agy", "SKILL_DIR=" + custom)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assert_installed(custom)
+            self.assertFalse(os.path.exists(os.path.join(home, ".gemini")))
+
+            r = self.make_agent(home, "SKILL_DIR=~/x")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("SKILL_DIR", r.stderr)
+
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_replay_flow_runs_each_client_and_every_step_runs_on_one(self):
         p = good(); p["sections"][0]["clients"] = ["classic-era"]
@@ -5020,8 +5092,8 @@ class ReadmeSkills(unittest.TestCase):
         for name in ("README.md", os.path.join("docs", "skills.md")):
             with open(os.path.join(ROOT, name), encoding="utf-8") as f:
                 text += f.read()
-        for needle in ("make install-skill", "SKILL_DIR=~/.codex/skills", "~/.claude/skills", "ct-test-plan", "ct-verify", "luajit",
-                       "<name>.<role>.yaml", "outside the checkout"):
+        for needle in ("make install-skill", "AGENT=codex", "AGENT=agy", "AGENT=all", "~/.claude/skills", "~/.codex/skills",
+                       "~/.gemini/config/skills", "ct-test-plan", "ct-verify", "luajit", "<name>.<role>.yaml", "outside the checkout"):
             self.assertIn(needle, text)
 
 
