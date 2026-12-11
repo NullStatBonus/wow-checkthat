@@ -3,7 +3,8 @@
 PY := .venv/bin/python
 # JOBS=N sets the number of parallel test processes for make test and make test-fast (default: the number of cores, at most 8; JOBS=1 runs one at a time).
 JOBS ?=
-SKILL_DIR ?= $(HOME)/.claude/skills
+AGENT ?= claude
+SKILL_DIR ?=
 BIN_DIR ?=
 
 # make test: the whole suite. It runs in order, never in parallel with itself: the Lua tests read the plans make build compiles, and
@@ -85,7 +86,8 @@ test-py-fast:
 
 # Install the ct-test-plan and ct-verify skills with everything they run, outside this checkout: the skill text,
 # a bundle of the plan tools (same layout as the checkout), and a private Python with PyYAML and
-# jsonschema. SKILL_DIR changes the target; SKILL_NO_VENV=1 skips the pip step (tests).
+# jsonschema. AGENT selects the user-scope skills folder (claude, codex, agy, all, or a comma/space list; default claude);
+# SKILL_DIR overrides AGENT with an explicit folder; SKILL_NO_VENV=1 skips the pip step (tests).
 BUNDLE := README.md CHANGELOG.md LICENSE CONTRIBUTING.md tools/ct.py tools/ct tools/ct.cmd schema/test-plan.schema.json $(wildcard docs/*.md) $(wildcard docs/images/*.png) openspec/specs/test-plan-format/spec.md tools/sv2json.lua tools/replay_sv.lua tools/entry_runner.lua tools/addon_test.lua tools/dump_options.lua tools/lua51_check.lua tests/harness.lua $(wildcard tests/fake_*.lua) tests/replay.lua tests/replay_plan.lua requirements.txt tools/ct_tui.py requirements-tui.txt tests/manifests/README.md
 # The whole addon folder: the fake client loads it for flow replay and the offline block. tools/events holds the
 # clients' event lists (offline level 4) and tools/clients their surfaces (level 5). Census manifests stay local and
@@ -93,22 +95,7 @@ BUNDLE := README.md CHANGELOG.md LICENSE CONTRIBUTING.md tools/ct.py tools/ct to
 BUNDLE_DIR := CheckThat tools/events tools/clients tools/recordings tools/ctprobe examples/HelloCT
 
 install-skill:
-	@root=$$(pwd -P); mkdir -p "$(SKILL_DIR)" || exit 1; dest=$$(cd "$(SKILL_DIR)" && pwd -P); \
-	case "$$dest/" in "$$root"/*) echo "SKILL_DIR must be outside this checkout" >&2; exit 1;; esac; \
-	if [ -n "$(BIN_DIR)" ]; then \
-	  case "$(BIN_DIR)" in "~"*) echo "BIN_DIR starts with ~: the shell did not expand it; use \$$HOME/bin" >&2; exit 1;; esac; \
-	  mkdir -p "$(BIN_DIR)" || exit 1; bin=$$(cd "$(BIN_DIR)" && pwd -P); \
-	  case "$$bin/" in "$$root"/*) echo "BIN_DIR must be outside this checkout" >&2; exit 1;; esac; \
-	fi; \
-	tmp=$$(mktemp -d "$$dest/.ct-test-plan.XXXXXX") || exit 1; tmp2=$$(mktemp -d "$$dest/.ct-verify.XXXXXX") || exit 1; trap 'rm -rf "$$tmp" "$$tmp2"' EXIT; \
-	cp -R skills/ct-test-plan/. "$$tmp" && cp -R skills/ct-verify/. "$$tmp2" || { echo "install-skill: copying the skills failed" >&2; exit 1; }; \
-	sh tools/bundle.sh "$$tmp/ct" "$(BUNDLE)" "$(BUNDLE_DIR)" || exit 1; \
-	if [ -z "$$SKILL_NO_VENV" ]; then \
-	  python3 -m venv "$$tmp/.venv" || { echo "install-skill: creating the Python environment failed (need python3 with venv)" >&2; exit 1; }; \
-	  "$$tmp/.venv/bin/python" -m pip install -q --disable-pip-version-check -r "$$tmp/ct/requirements.txt" || { echo "install-skill: installing PyYAML and jsonschema failed (need network access)" >&2; exit 1; }; \
-	fi; \
-	rm -rf "$$dest/ct-test-plan" "$$dest/ct-verify" && mv "$$tmp" "$$dest/ct-test-plan" && mv "$$tmp2" "$$dest/ct-verify" && echo "installed ct-test-plan and ct-verify to $$dest" || { echo "install-skill: replacing the earlier copy failed" >&2; exit 1; }; \
-	if [ -n "$(BIN_DIR)" ]; then ln -sf "$$dest/ct-test-plan/ct/tools/ct" "$$bin/ct" && echo "ct launcher linked at $$bin/ct" || exit 1; fi
+	@AGENT="$(AGENT)" SKILL_DIR="$(SKILL_DIR)" BIN_DIR="$(BIN_DIR)" SKILL_NO_VENV="$$SKILL_NO_VENV" sh tools/install-skill.sh "$(BUNDLE)" "$(BUNDLE_DIR)"
 
 # Build the Claude Code plugin (skills + tools bundle) into build/plugin. Skills are named plan and verify there, so the
 # commands read /checkthat:plan and /checkthat:verify. Load it with: claude --plugin-dir build/plugin
