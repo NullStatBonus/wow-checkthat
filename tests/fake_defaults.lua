@@ -700,6 +700,10 @@ return function(env)
             return out
         end
         d["C_PetJournal.GetNumPets"] = function() return 0, 0 end
+        d["C_ToyBox.GetNumFilteredToys"] = function() return 0 end
+        d["C_ToyBox.GetNumToys"] = function() return 0 end
+        d["C_ToyBox.GetNumTotalDisplayedToys"] = function() return 0 end
+        d["C_ToyBox.GetNumLearnedDisplayedToys"] = function() return 0 end
         d["SharedTooltip_OnLoad"] = function() end
         d["UIPanelButton_OnLoad"] = function() end
         d["UICheckButtonFontString_SetParentKeyAlias"] = function(self)
@@ -911,7 +915,7 @@ return function(env)
         d["C_CurrencyInfo.GetCurrencyInfo"] = function(id)
             if type(id) ~= "number" then return nil end
             return { name = "Currency " .. id, description = "", isHeader = false, isHeaderExpanded = false, isTypeUnused = false,
-                isShowInBackpack = false, quantity = 0, trackedQuantity = 0, iconFileID = 0, maxQuantity = 0, canEarnPerWeek = false,
+                isShowInBackpack = false, quantity = 0, trackedQuantity = 0, iconFileID = nil, maxQuantity = 0, canEarnPerWeek = false,
                 quantityEarnedThisWeek = 0, isTradeable = false, quality = 1, maxWeeklyQuantity = 0, totalEarned = 0, discovered = false,
                 useTotalEarnedForMaxQty = false }
         end

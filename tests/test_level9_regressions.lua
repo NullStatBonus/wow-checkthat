@@ -1027,6 +1027,24 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 if CreateSettingsExpandableSectionInitializer then
                     assert(type(CreateSettingsExpandableSectionInitializer("Sec")) == "table", "CreateSettingsExpandableSectionInitializer")
                 end
+                assert(ChatFrame1:GetID() == 1 and ChatFrame2:GetID() == 2, "ChatFrame1..10 GetID")
+                assert(type(ChatFrame1EditBox.ClearChat) == "function", "ChatFrameEditBox.ClearChat")
+                if C_ToyBox and C_ToyBox.GetNumFilteredToys then
+                    assert(C_ToyBox.GetNumFilteredToys() == 0, "C_ToyBox.GetNumFilteredToys")
+                end
+                if C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo then
+                    assert(C_CurrencyInfo.GetCurrencyInfo(1792).iconFileID == nil, "unrecorded currency has nil iconFileID")
+                end
+                if ProxyUtil and ProxyUtil.CreateProxyDirectory and ProxyUtil.CreateProxyMixin and ProxyUtil.CreateProxy then
+                    local dir = ProxyUtil.CreateProxyDirectory()
+                    local pm = ProxyUtil.CreateProxyMixin(dir, { Ping = function(self) return self.v end }, { "Ping" })
+                    pm.__index = pm
+                    local px = ProxyUtil.CreateProxy(dir, { v = 7 }, pm)
+                    assert(px:Ping() == 7, "ProxyUtil proxy forwards method")
+                end
+                if ColorManager and ColorManager.GetFormattedStringForItemQuality then
+                    assert(ColorManager.GetFormattedStringForItemQuality("hi", 1) == "hi", "ColorManager.GetFormattedStringForItemQuality")
+                end
                 return "ok"
             end,
         },

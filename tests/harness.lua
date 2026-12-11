@@ -1649,10 +1649,12 @@ function H.level7(st, opts)
         box.OnEditFocusGained, box.OnEditFocusLost = function() end, function() end
         box.OnTextChanged, box.OnTextSet = function() end, function() end
         box.OnEnterPressed, box.OnEscapePressed = function() end, function() end
+        box.ClearChat = function() end
     end
     local eb = stubFrame(frames, nil, "ChatFrame1EditBox", "EditBox", cf)
     wireChatEditBox(eb, cf)
     cf.editBox = eb
+    if type(cf.SetID) == "function" then cf:SetID(1) end
     _G.ChatFrame1, _G.ChatFrame1EditBox, _G.DEFAULT_CHAT_FRAME = cf, eb, cf
     if st.level9 then
         local addMsg = function(_, msg) if msg ~= nil then st.said[#st.said + 1] = tostring(msg) end end
@@ -1664,6 +1666,7 @@ function H.level7(st, opts)
                 cfi.AddMessage = addMsg
                 cfi.AcquireFontString = cf.AcquireFontString
                 cfi.MarkDisplayDirty = cf.MarkDisplayDirty
+                if type(cfi.SetID) == "function" then cfi:SetID(i) end
                 rawset(_G, cname, cfi)
             end
             local ename = cname .. "EditBox"
@@ -3667,13 +3670,13 @@ function H.applyTemplates(frames, f, templates, onLoads)
                 elseif s.handler == "OnLoad" then
                     local before = onLoads.fn[f]
                     if not before then onLoads.order[#onLoads.order + 1] = f; onLoads.fn[f] = fn
-                    elseif inherit == "prepend" then onLoads.fn[f] = function(...) fn(...); return before(...) end
-                    elseif inherit == "append" then onLoads.fn[f] = function(...) before(...); return fn(...) end
+                    elseif inherit == "prepend" then onLoads.fn[f] = function(...) before(...); return fn(...) end
+                    elseif inherit == "append" then onLoads.fn[f] = function(...) fn(...); return before(...) end
                     else onLoads.fn[f] = fn end
-                elseif inherit == "append" and f.scripts[s.handler] then
+                elseif inherit == "prepend" and f.scripts[s.handler] then
                     local before = f.scripts[s.handler]
                     f.scripts[s.handler] = function(...) before(...); return fn(...) end
-                elseif inherit == "prepend" and f.scripts[s.handler] then
+                elseif inherit == "append" and f.scripts[s.handler] then
                     local after = f.scripts[s.handler]
                     f.scripts[s.handler] = function(...) fn(...); return after(...) end
                 else f.scripts[s.handler] = fn end

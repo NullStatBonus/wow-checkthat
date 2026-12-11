@@ -1787,6 +1787,61 @@ return function(env)
             if type(ns) == "table" then return rawget(ns, pieceName) end
             return nil
         end
+        defs["ProxyUtil.CreateProxyDirectory"] = function()
+            local dir = setmetatable({}, { __mode = "k" })
+            return dir
+        end
+        defs["ProxyUtil.CreateProxy"] = function(directory, target, proxyMixin)
+            local proxy = setmetatable({}, proxyMixin)
+            if type(directory) == "table" then directory[proxy] = target end
+            return proxy
+        end
+        defs["ProxyConvertableMixin.Init"] = function(self, proxy, dir)
+            self.proxy = proxy
+            if type(dir) == "table" and proxy ~= nil then dir[proxy] = self end
+            self._proxyTags = self._proxyTags or {}
+            return self._proxyTags
+        end
+        defs["ProxyConvertablePrivateMixin.Init"] = defs["ProxyConvertableMixin.Init"]
+        defs["ProxyConvertableMixin.ToProxy"] = function(self)
+            return self.proxy
+        end
+        defs["ProxyUtil.CreateProxyMixin"] = function(directory, targetMixin, funcs)
+            local proxyMixin = {}
+            for _, fnName in ipairs(funcs or {}) do
+                local fn = type(targetMixin) == "table" and targetMixin[fnName]
+                proxyMixin[fnName] = function(self, ...)
+                    local target = directory and directory[self]
+                    if target and type(fn) == "function" then return fn(target, ...) end
+                end
+            end
+            return proxyMixin
+        end
+        defs["CreateFrameFactory"] = function()
+            return {
+                Create = function(_, parent, frameTemplate, resetter)
+                    local f = _G.CreateFrame("Frame", nil, parent, frameTemplate)
+                    return f, true
+                end,
+                Release = function() end,
+                ReleaseAll = function() end,
+            }
+        end
+        defs["SecureTypes.CreateSecureNumber"] = function(initial)
+            local val = tonumber(initial) or 0
+            return {
+                GetValue = function() return val end,
+                SetValue = function(_, v) val = tonumber(v) or 0 end,
+                Add = function(_, v) val = val + (tonumber(v) or 0) end,
+                Equals = function(_, v) return val == v end,
+            }
+        end
+        defs["SecureTypes.CreateSecureArray"] = function()
+            return {}
+        end
+        defs["ColorManager.GetFormattedStringForItemQuality"] = function(text, quality)
+            return tostring(text or "")
+        end
 
         ------------------------------------------------------------ ScrollFrameTemplate
         -- Blizzard_SharedXML/SecureUIPanelTemplates.lua ScrollFrame_OnLoad and Shared/Scroll/ScrollUtil.lua
