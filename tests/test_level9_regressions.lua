@@ -936,6 +936,17 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 si:SetSetting(s)
                 assert(ChatFrame2 ~= nil and ChatFrame2EditBox ~= nil, "ChatFrame2..10 and EditBoxes exist")
                 assert(type(ChatFrame2.AddMessage) == "function", "ChatFrame2.AddMessage")
+                assert(type(ChatFrame1EditBox.OnEditFocusGained) == "function", "ChatFrame1EditBox.OnEditFocusGained")
+                assert(type(DebuffTypeColor) == "table" and DebuffTypeColor.Magic ~= nil, "DebuffTypeColor")
+                assert(Settings.GetSetting("TEST_VAR") == s, "Settings.GetSetting")
+                if StripHyperlinks then assert(StripHyperlinks("|cffff0000Hello|r") == "Hello", "StripHyperlinks") end
+                if CalculateTotalNumberOfFreeBagSlots then assert(type(CalculateTotalNumberOfFreeBagSlots()) == "number", "CalculateTotalNumberOfFreeBagSlots") end
+                local cb = CreateFrame("CheckButton", nil, UIParent)
+                local fs = cb:CreateFontString()
+                UICheckButtonFontString_SetParentKeyAlias(fs)
+                assert(cb.text == fs, "UICheckButtonFontString_SetParentKeyAlias sets parent.text")
+                local view = CreateScrollBoxListLinearView()
+                assert(type(view.templateInfos) == "table", "CreateScrollBoxListLinearView.templateInfos")
                 local ctr = CreateCounter()
                 assert(ctr() == 1 and ctr() == 2, "CreateCounter")
                 assert(type(CreateTextureMarkup("tex", nil, nil, 16, 16, nil, nil, nil, nil)) == "string", "CreateTextureMarkup nil-safe")

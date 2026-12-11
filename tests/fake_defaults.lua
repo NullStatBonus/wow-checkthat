@@ -648,6 +648,7 @@ return function(env)
             local s = settingsByVar[variable]
             if s then return s:GetValue() end
         end
+        d["Settings.GetSetting"] = function(variable) return settingsByVar[variable] end
         d["SettingsListMixin.OnLoad"] = function() end
         d["ProxySettingMixin.Init"] = function(self, name, variable, variableType, defaultValue, getValue, setValue)
             if type(self) == "table" then
@@ -686,7 +687,31 @@ return function(env)
         d["C_PetJournal.GetNumPets"] = function() return 0, 0 end
         d["SharedTooltip_OnLoad"] = function() end
         d["UIPanelButton_OnLoad"] = function() end
-        d["UICheckButtonFontString_SetParentKeyAlias"] = function() end
+        d["UICheckButtonFontString_SetParentKeyAlias"] = function(self)
+            if type(self) == "table" and type(self.GetParent) == "function" then
+                local p = self:GetParent()
+                if type(p) == "table" then
+                    p.text = self
+                    if p.Text == nil then p.Text = self end
+                end
+            end
+        end
+        d["StripHyperlinks"] = function(text)
+            if type(text) ~= "string" then return "" end
+            local out = text:gsub("|H[^|]*|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T[^|]*|t", ""):gsub("|A[^|]*|a", "")
+            return out
+        end
+        d["CalculateTotalNumberOfFreeBagSlots"] = function()
+            local total = 0
+            local fn = _G.C_Container and _G.C_Container.GetContainerNumFreeSlots or _G.GetContainerNumFreeSlots
+            if type(fn) == "function" then
+                for bag = 0, 4 do
+                    local free = fn(bag)
+                    if type(free) == "number" then total = total + free end
+                end
+            end
+            return total
+        end
         d["UIPanelScrollFrame_OnLoad"] = function() end
         d["ipairs_reverse"] = function(t)
             local function iter(tbl, i)

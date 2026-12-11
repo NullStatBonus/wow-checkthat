@@ -589,6 +589,7 @@ return function(env)
     function View:ForEachFrame() end
     defs.CreateScrollBoxListLinearView = function(top, bottom, left, right, spacing)
         local v = fromMixins(View)
+        v.templateInfos = {}
         v:SetPadding(top, bottom, left, right, spacing)
         return v
     end

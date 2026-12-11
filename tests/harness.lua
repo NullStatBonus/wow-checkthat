@@ -1611,20 +1611,25 @@ function H.level7(st, opts)
     end)
     local eb = stubFrame(frames, nil, "ChatFrame1EditBox", "EditBox", cf)
     eb.chatFrame = cf
+    eb.OnEditFocusGained, eb.OnEditFocusLost = function() end, function() end
     cf.editBox = eb
     _G.ChatFrame1, _G.ChatFrame1EditBox, _G.DEFAULT_CHAT_FRAME = cf, eb, cf
     if st.level9 then
+        local addMsg = function(_, msg) if msg ~= nil then st.said[#st.said + 1] = tostring(msg) end end
         for i = 2, 10 do
             local cname = "ChatFrame" .. i
             if rawget(_G, cname) == nil then
                 local cfi = stubFrame(frames, nil, cname, cfKind, _G.UIParent, true)
                 cfi.visibleLines = {}
-                cfi.AddMessage = cf.AddMessage
+                cfi.AddMessage = addMsg
                 rawset(_G, cname, cfi)
             end
             local ename = cname .. "EditBox"
             if rawget(_G, ename) == nil then
-                rawset(_G, ename, stubFrame(frames, nil, ename, "EditBox", rawget(_G, cname)))
+                local ebi = stubFrame(frames, nil, ename, "EditBox", rawget(_G, cname))
+                ebi.chatFrame = rawget(_G, cname)
+                ebi.OnEditFocusGained, ebi.OnEditFocusLost = function() end, function() end
+                rawset(_G, ename, ebi)
             end
         end
     end
@@ -3217,6 +3222,17 @@ function H.applySurface(st, surface)
                 entry.color = mkColor(entry.r, entry.g, entry.b, 1)
             end
         end
+    end
+    if st.frames.l9 and rawget(_G, "DebuffTypeColor") == nil then
+        rawset(_G, "DebuffTypeColor", {
+            none = { r = 0.80, g = 0, b = 0 },
+            [""] = { r = 0.80, g = 0, b = 0 },
+            Magic = { r = 0.20, g = 0.60, b = 1.00 },
+            Curse = { r = 0.60, g = 0.00, b = 1.00 },
+            Disease = { r = 0.60, g = 0.40, b = 0.00 },
+            Poison = { r = 0.00, g = 0.60, b = 0.00 },
+            Bleed = { r = 0.80, g = 0.00, b = 0.00 },
+        })
     end
     -- A client on the processor path (surface.tooltipHooks) has TooltipDataProcessor; one on the script path has none (measured).
     if surface.tooltipHooks == "processor" then
