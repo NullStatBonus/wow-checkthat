@@ -906,6 +906,19 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 assert(np == 0 and no == 0, "C_PetJournal.GetNumPets")
                 assert(type(select(7, GetBattlefieldScore(1))) == "nil", "GetBattlefieldScore returns 12 values")
                 assert(type(ChatFrame1.visibleLines) == "table", "ChatFrame1.visibleLines")
+
+                local sf = CreateFrame("ScrollFrame", "TestFauxScroll", UIParent)
+                FauxScrollFrame_Update(sf, 20, 5, 16)
+                assert(sf.offset == 0, "FauxScrollFrame_Update initializes offset")
+
+                local sh = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate")
+                sh:Execute([[self:RegisterAutoHide(1); self:AddToAutoHide(self); self:UnregisterAutoHide()]])
+
+                local curve = C_CurveUtil.CreateColorCurve()
+                curve:AddPoint(0, CreateColor(1, 0, 0, 1))
+                curve:AddPoint(1, CreateColor(0, 1, 0, 1))
+                local col = UnitHealthPercent("player", true, curve)
+                assert(type(col) == "table" and type(col.GetRGB) == "function", "UnitHealthPercent evaluates ColorCurve")
                 return "ok"
             end,
         },

@@ -260,7 +260,12 @@ return function(env)
         return isSecRestricted(client, S, "health") and makeSecret(v) or v
     end, 0)
     onUnit("UnitHealthMax", function(r) return r.maxHealth end, 0)
-    onUnit("UnitHealthPercent", function(r) return r.maxHealth > 0 and (r.dead and 0 or r.health) / r.maxHealth or 0 end, 0) -- a ratio: measured, Era 1.15.9 (gap U4)
+    d.UnitHealthPercent = function(unit, _, curve)
+        local r = unitRec(unit)
+        local pct = r and (r.maxHealth > 0 and (r.dead and 0 or r.health) / r.maxHealth or 0) or 0
+        if type(curve) == "table" and type(curve.Evaluate) == "function" then return curve:Evaluate(pct) end
+        return pct
+    end -- a ratio: measured, Era 1.15.9 (gap U4)
     local function powerOf(r) local t = POWER[r.class or ""] or { 0, "MANA" }; return r.powerType or t[1], t[2] end
     def("UnitPower", function(before, u, kind)
         local r = unitRec(u)

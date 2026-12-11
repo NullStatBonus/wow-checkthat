@@ -615,6 +615,7 @@ return function(env)
             init.frameTemplate = frameTemplate
             return init
         end
+        d["Settings.CreatePanelInitializer"] = d["Settings.CreateElementInitializer"]
         d["CreateSettingsButtonInitializer"] = function(name, buttonText, buttonClick, tooltip, addSearchTags)
             local init = makeInitializer(nil, nil, tooltip, name)
             init.data.buttonText = buttonText

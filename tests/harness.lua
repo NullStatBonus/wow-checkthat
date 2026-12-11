@@ -2994,7 +2994,7 @@ function H.applyGameData(st, game, generic)
                 if st.frames.l9 then
                     H.blizzardFrames[fr] = true
                     if k:match("^ChatFrame%d+$") and rawget(fr, "visibleLines") == nil then rawset(fr, "visibleLines", {}) end
-                    if k == "StatusTrackingBarManager" and rawget(fr, "bars") == nil then rawset(fr, "bars", {}) end
+                    if (k == "StatusTrackingBarManager" or k == "MainStatusTrackingBarContainer" or k == "SecondaryStatusTrackingBarContainer") and rawget(fr, "bars") == nil then rawset(fr, "bars", {}) end
                 end
                 if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
                 local data9 = st.frames.l9 and st.frames.fields9 and st.frames.fields9[k]

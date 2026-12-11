@@ -2097,6 +2097,7 @@ return function(env)
         defs.FauxScrollFrame_GetChildFrames = fauxChildren
         defs.FauxScrollFrame_Update = function(frame, numItems, numToDisplay, buttonHeight, button, smallWidth, bigWidth, highlightFrame,
                 smallHighlightWidth, bigHighlightWidth, alwaysShowScrollBar)
+            if type(frame) == "table" and frame.offset == nil then frame.offset = 0 end
             local bar, child, up, down = fauxChildren(frame)
             local showScrollBar
             if numItems > numToDisplay or alwaysShowScrollBar then
