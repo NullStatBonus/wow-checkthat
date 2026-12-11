@@ -165,37 +165,100 @@ end
 -- The Lua 5.1 scanner (tools/lua51_check.lua) runs over every file first: LuaJIT accepts syntax the game rejects.
 -- An escape the game reads as a plain letter (\x, \M) is a warning, not a failure (#375): the file loads with the string
 -- Lua 5.1 makes of it (Lua51.fixText). Returns chunks, nil, warnings or false, err.
+local tocCompileCache = {}
+local function materializeChunks(H, items)
+    local chunks = {}
+    for i = 1, #items do
+        local it = items[i]
+        if it.widget then
+            local def = it.widget
+            chunks[i] = function() H.xmlWidget(def) end
+        else
+            chunks[i] = it.chunk
+        end
+    end
+    return chunks
+end
 local function compileToc(Lua51, H, path, tocOpts)
-    local files, err = H.tocFiles(path, tocOpts)
-    if not files then return false, err end
-    local found, warnings, fix = {}, tocOpts and tocOpts.warnings or {}, {}
+    local cacheKey
+    if tocOpts and tocOpts.cache then
+        cacheKey = table.concat({ tostring(path), tostring(tocOpts.client), tostring(tocOpts.xml), tostring(tocOpts.xmlCaseless), tostring(tocOpts.l9) }, "\0")
+        local hit = tocCompileCache[cacheKey]
+        if hit then
+            local outWarn = tocOpts.warnings or {}
+            for _, w in ipairs(hit.warnings) do outWarn[#outWarn + 1] = w end
+            if not hit.ok then return false, hit.err end
+            return materializeChunks(H, hit.items), nil, outWarn
+        end
+    end
+    local ownWarn = {}
+    local optsForToc = tocOpts
+    if cacheKey then
+        optsForToc = {}
+        for k, v in pairs(tocOpts) do optsForToc[k] = v end
+        optsForToc.warnings = ownWarn
+    end
+    local files, err = H.tocFiles(path, optsForToc)
+    if not files then
+        if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = err, warnings = ownWarn } end
+        return false, err
+    end
+    local found, warnings, fix = {}, cacheKey and ownWarn or (tocOpts and tocOpts.warnings or {}), {}
     for _, file in ipairs(files) do
         if type(file) == "table" then -- level 8 (#374): an XML widget or inline script; its file was scanned as XML
         else for _, m in ipairs(Lua51.check(file)) do
             if Lua51.isWarning(m) then warnings[#warnings + 1] = m; fix[file] = true else found[#found + 1] = m end
         end end
     end
-    if #found > 0 then return false, table.concat(found, "; ") end
-    local chunks = {}
+    if #found > 0 then
+        local ferr = table.concat(found, "; ")
+        if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = ferr, warnings = ownWarn } end
+        return false, ferr
+    end
+    local items = {}
     for _, file in ipairs(files) do
         local chunk, lerr
         if type(file) == "table" and file.widget then
-            local def = file.widget
-            chunk = function() H.xmlWidget(def) end
+            items[#items + 1] = { widget = file.widget }
         elseif type(file) == "table" then -- an inline <Script> body: scanned and read as a .lua file is
             for _, m in ipairs(Lua51.checkText(file.script, file.file .. " <Script>")) do
                 if Lua51.isWarning(m) then warnings[#warnings + 1] = m else found[#found + 1] = m end
             end
-            if #found > 0 then return false, table.concat(found, "; ") end
+            if #found > 0 then
+                local ferr = table.concat(found, "; ")
+                if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = ferr, warnings = ownWarn } end
+                return false, ferr
+            end
             chunk, lerr = loadstring(Lua51.fixText(file.script), "@" .. file.file)
+            if not chunk then
+                if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = lerr, warnings = ownWarn } end
+                return false, lerr
+            end
+            items[#items + 1] = { chunk = chunk }
         elseif fix[file] then
             local f = assert(io.open(file, "rb")); local text = f:read("*a"); f:close()
             chunk, lerr = loadstring(Lua51.fixText(text), "@" .. file)
-        else chunk, lerr = loadfile(file) end
-        if not chunk then return false, lerr end
-        chunks[#chunks + 1] = chunk
+            if not chunk then
+                if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = lerr, warnings = ownWarn } end
+                return false, lerr
+            end
+            items[#items + 1] = { chunk = chunk }
+        else
+            chunk, lerr = loadfile(file)
+            if not chunk then
+                if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = lerr, warnings = ownWarn } end
+                return false, lerr
+            end
+            items[#items + 1] = { chunk = chunk }
+        end
     end
-    return chunks, nil, warnings
+    if cacheKey then
+        tocCompileCache[cacheKey] = { ok = true, items = items, warnings = ownWarn }
+        local outWarn = tocOpts.warnings or {}
+        for _, w in ipairs(ownWarn) do outWarn[#outWarn + 1] = w end
+        return materializeChunks(H, items), nil, outWarn
+    end
+    return materializeChunks(H, items), nil, warnings
 end
 
 -- The host's loadfile and dofile, taken when this file loads: a fake client built outside Runner.run (H.stubClient with no restore)
@@ -215,6 +278,7 @@ end
 
 local function runChunks(chunks, name, ns)
     for _, chunk in ipairs(chunks) do
+        setfenv(chunk, _G)
         local ok, e = pcall(chunk, name, ns)
         if not ok then return false, tostring(e) end
     end
@@ -887,7 +951,9 @@ function Runner.run(spec, opts)
                 end
                 return true
             end
+            if spec.delayedServer then st.delayedServer = true end
             if spec.mockAfterLoad then
+                if st.refreshSecure then st.refreshSecure() end
                 ok, err = runDeps()
                 if ok then ok, err = runChunks(chunks, name, ns) end
                 applyMocks(mocks, counts, cur.saved, cur.boxes)
@@ -895,6 +961,7 @@ function Runner.run(spec, opts)
             else
                 applyMocks(mocks, counts, cur.saved, cur.boxes)
                 if real then st.gateItems() end -- the uncached item gate goes over the mocks
+                if st.refreshSecure then st.refreshSecure() end
                 ok, err = runDeps()
                 if ok then ok, err = runChunks(chunks, name, ns) end
             end
@@ -991,10 +1058,301 @@ function Runner.run(spec, opts)
                 if not cur.st.level9 then error("ctx.moveCursor: needs offline level 9", 2) end
                 H.moveCursor(frame, x, y)
             end,
+            -- Behavioral UI interaction primitives (ct.API 6): simulate real player input on addon frames so tests exercise behavior, not just load.
+            click = function(frame, button)
+                cur.st.interactions = (cur.st.interactions or 0) + 1
+                if type(frame) == "string" then frame = rawget(_G, frame) end
+                if type(frame) ~= "table" then error("ctx.click: expected a frame or global frame name", 2) end
+                if type(frame.IsVisible) == "function" and not frame:IsVisible() then
+                    error(("ctx.click: frame %s is not visible"):format(tostring(rawget(frame, "name") or frame)), 2)
+                end
+                if type(frame.IsEnabled) == "function" and frame:IsEnabled() == false then
+                    error(("ctx.click: frame %s is disabled"):format(tostring(rawget(frame, "name") or frame)), 2)
+                end
+                if type(frame.IsMouseEnabled) == "function" and frame:IsMouseEnabled() == false then
+                    error(("ctx.click: frame %s does not have mouse enabled"):format(tostring(rawget(frame, "name") or frame)), 2)
+                end
+                local btn = button or "LeftButton"
+                local function fireScript(ev, ...)
+                    local sc = rawget(frame, "scripts")
+                    local fn = type(sc) == "table" and sc[ev] or (type(frame.GetScript) == "function" and frame:GetScript(ev))
+                    if type(fn) == "function" then
+                        local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, frame, ...))
+                        if not r[1] then error(("ctx.click %s threw %s"):format(ev, tostring(r[2])), 3) end
+                    end
+                    local hk = rawget(frame, "hooks")
+                    if type(hk) == "table" and type(hk[ev]) == "table" then
+                        for _, hfn in ipairs(hk[ev]) do
+                            local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hfn, frame, ...))
+                            if not r[1] then error(("ctx.click %s hook threw %s"):format(ev, tostring(r[2])), 3) end
+                        end
+                    end
+                end
+                -- WoW order: OnMouseDown -> OnMouseUp -> PreClick -> OnClick -> PostClick (only if button is registered for clicks).
+                fireScript("OnMouseDown", btn)
+                fireScript("OnMouseUp", btn)
+                local regOk = not (H.state9 and H.state9._clickRegistered) or H.state9._clickRegistered(frame, btn)
+                if regOk then
+                    fireScript("PreClick", btn, false)
+                    fireScript("OnClick", btn, false)
+                    fireScript("PostClick", btn, false)
+                    if rawget(frame, "protected") and type(frame.GetAttribute) == "function" then
+                        local atype = frame:GetAttribute("type") or frame:GetAttribute("type1")
+                        if atype == "macro" then
+                            local mtext = frame:GetAttribute("macrotext") or frame:GetAttribute("macrotext1")
+                            if type(mtext) == "string" then
+                                for line in (mtext .. "\n"):gmatch("([^\r\n]+)") do
+                                    local trimmed = line:match("^%s*(.-)%s*$")
+                                    if trimmed:sub(1, 1) == "/" then
+                                        ctx.slash(trimmed)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end,
+            hover = function(frame)
+                cur.st.interactions = (cur.st.interactions or 0) + 1
+                if type(frame) == "string" then frame = rawget(_G, frame) end
+                if type(frame) ~= "table" then error("ctx.hover: expected a frame or global frame name", 2) end
+                if type(frame.IsVisible) == "function" and not frame:IsVisible() then
+                    error(("ctx.hover: frame %s is not visible"):format(tostring(rawget(frame, "name") or frame)), 2)
+                end
+                if type(frame.IsMouseEnabled) == "function" and frame:IsMouseEnabled() == false then
+                    error(("ctx.hover: frame %s does not have mouse enabled"):format(tostring(rawget(frame, "name") or frame)), 2)
+                end
+                if cur.st.hovered and cur.st.hovered ~= frame then
+                    ctx.leave(cur.st.hovered)
+                end
+                if cur.st.level9 then H.moveCursor(frame) end
+                cur.st.hovered = frame
+                local sc = rawget(frame, "scripts")
+                local fn = type(sc) == "table" and sc.OnEnter or (type(frame.GetScript) == "function" and frame:GetScript("OnEnter"))
+                if type(fn) == "function" then
+                    local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, frame, true))
+                    if not r[1] then error(("ctx.hover OnEnter threw %s"):format(tostring(r[2])), 2) end
+                end
+                local hk = rawget(frame, "hooks")
+                if type(hk) == "table" and type(hk.OnEnter) == "table" then
+                    for _, hfn in ipairs(hk.OnEnter) do
+                        local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hfn, frame, true))
+                        if not r[1] then error(("ctx.hover OnEnter hook threw %s"):format(tostring(r[2])), 2) end
+                    end
+                end
+            end,
+            leave = function(frame)
+                if type(frame) == "string" then frame = rawget(_G, frame) end
+                local target = frame or cur.st.hovered
+                if type(target) ~= "table" then return end
+                local sc = rawget(target, "scripts")
+                local fn = type(sc) == "table" and sc.OnLeave or (type(target.GetScript) == "function" and target:GetScript("OnLeave"))
+                if type(fn) == "function" then
+                    local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, target, true))
+                    if not r[1] then error(("ctx.leave OnLeave threw %s"):format(tostring(r[2])), 2) end
+                end
+                local hk = rawget(target, "hooks")
+                if type(hk) == "table" and type(hk.OnLeave) == "table" then
+                    for _, hfn in ipairs(hk.OnLeave) do
+                        local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hfn, target, true))
+                        if not r[1] then error(("ctx.leave OnLeave hook threw %s"):format(tostring(r[2])), 2) end
+                    end
+                end
+                if cur.st.hovered == target then cur.st.hovered = nil end
+                if cur.st.level9 then H.moveCursor() end
+            end,
+            type = function(editbox, text, pressEnter)
+                cur.st.interactions = (cur.st.interactions or 0) + 1
+                if type(editbox) == "string" then editbox = rawget(_G, editbox) end
+                if type(editbox) ~= "table" then error("ctx.type: expected an EditBox or global name", 2) end
+                if type(editbox.IsVisible) == "function" and not editbox:IsVisible() then
+                    error(("ctx.type: editbox %s is not visible"):format(tostring(rawget(editbox, "name") or editbox)), 2)
+                end
+                text = tostring(text or "")
+                if type(editbox.SetFocus) == "function" then editbox:SetFocus() end
+                local function fireEdit(ev, ...)
+                    local sc = rawget(editbox, "scripts")
+                    local fn = type(sc) == "table" and sc[ev] or (type(editbox.GetScript) == "function" and editbox:GetScript(ev))
+                    if type(fn) == "function" then
+                        local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, editbox, ...))
+                        if not r[1] then error(("ctx.type %s threw %s"):format(ev, tostring(r[2])), 3) end
+                    end
+                    local hk = rawget(editbox, "hooks")
+                    if type(hk) == "table" and type(hk[ev]) == "table" then
+                        for _, hfn in ipairs(hk[ev]) do
+                            local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hfn, editbox, ...))
+                            if not r[1] then error(("ctx.type %s hook threw %s"):format(ev, tostring(r[2])), 3) end
+                        end
+                    end
+                end
+                -- Incremental UTF-8 character insertion: each character updates text, fires OnChar, then OnTextChanged(true).
+                for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+                    if type(editbox.Insert) == "function" then
+                        editbox:Insert(ch)
+                    elseif type(editbox.SetText) == "function" then
+                        local curText = type(editbox.GetText) == "function" and (editbox:GetText() or "") or ""
+                        editbox:SetText(curText .. ch)
+                    end
+                    fireEdit("OnChar", ch)
+                    fireEdit("OnTextChanged", true)
+                end
+                if pressEnter then
+                    fireEdit("OnEnterPressed")
+                end
+            end,
+            key = function(frame, keyName)
+                if type(frame) == "string" then frame = rawget(_G, frame) end
+                if type(frame) ~= "table" then error("ctx.key: expected a frame or global name", 2) end
+                if type(frame.IsVisible) == "function" and not frame:IsVisible() then
+                    error(("ctx.key: frame %s is not visible"):format(tostring(rawget(frame, "name") or frame)), 2)
+                end
+                if type(frame.IsKeyboardEnabled) == "function" and frame:IsKeyboardEnabled() == false then
+                    error(("ctx.key: frame %s does not have keyboard enabled"):format(tostring(rawget(frame, "name") or frame)), 2)
+                end
+                local sc = rawget(frame, "scripts")
+                local hk = rawget(frame, "hooks")
+                for _, ev in ipairs({ "OnKeyDown", "OnKeyUp" }) do
+                    local fn = type(sc) == "table" and sc[ev] or (type(frame.GetScript) == "function" and frame:GetScript(ev))
+                    if type(fn) == "function" then
+                        local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, frame, keyName))
+                        if not r[1] then error(("ctx.key %s threw %s"):format(ev, tostring(r[2])), 2) end
+                    end
+                    if type(hk) == "table" and type(hk[ev]) == "table" then
+                        for _, hfn in ipairs(hk[ev]) do
+                            local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hfn, frame, keyName))
+                            if not r[1] then error(("ctx.key %s hook threw %s"):format(ev, tostring(r[2])), 2) end
+                        end
+                    end
+                end
+            end,
+            drag = function(frame, dx, dy, button)
+                if type(frame) == "string" then frame = rawget(_G, frame) end
+                if type(frame) ~= "table" then error("ctx.drag: expected a frame or global name", 2) end
+                if type(frame.IsVisible) == "function" and not frame:IsVisible() then
+                    error(("ctx.drag: frame %s is not visible"):format(tostring(rawget(frame, "name") or frame)), 2)
+                end
+                if type(frame.IsMouseEnabled) == "function" and frame:IsMouseEnabled() == false then
+                    error(("ctx.drag: frame %s does not have mouse enabled"):format(tostring(rawget(frame, "name") or frame)), 2)
+                end
+                local btn = button or "LeftButton"
+                if H.state9 and H.state9._dragRegistered and not H.state9._dragRegistered(frame, btn) then
+                    return
+                end
+                local function fireDrag(ev, ...)
+                    local sc = rawget(frame, "scripts")
+                    local fn = type(sc) == "table" and sc[ev] or (type(frame.GetScript) == "function" and frame:GetScript(ev))
+                    if type(fn) == "function" then
+                        local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, frame, ...))
+                        if not r[1] then error(("ctx.drag %s threw %s"):format(ev, tostring(r[2])), 3) end
+                    end
+                    local hk = rawget(frame, "hooks")
+                    if type(hk) == "table" and type(hk[ev]) == "table" then
+                        for _, hfn in ipairs(hk[ev]) do
+                            local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hfn, frame, ...))
+                            if not r[1] then error(("ctx.drag %s hook threw %s"):format(ev, tostring(r[2])), 3) end
+                        end
+                    end
+                end
+                fireDrag("OnDragStart", btn)
+                -- Only move if the addon actually called StartMoving() on a movable frame (never manufacture movement).
+                local dragging = type(frame.IsDragging) == "function" and frame:IsDragging()
+                local movable = type(frame.IsMovable) ~= "function" or frame:IsMovable()
+                if dragging and movable and type(frame.GetPoint) == "function" and type(frame.SetPoint) == "function" and (dx or dy) then
+                    local pt, rel, rpt, x, y = frame:GetPoint(1)
+                    if pt then
+                        if type(frame.ClearAllPoints) == "function" then frame:ClearAllPoints() end
+                        frame:SetPoint(pt, rel or rawget(_G, "UIParent"), rpt or pt, (tonumber(x) or 0) + (dx or 0), (tonumber(y) or 0) + (dy or 0))
+                    end
+                end
+                fireDrag("OnDragStop")
+            end,
+            scroll = function(frame, delta)
+                if type(frame) == "string" then frame = rawget(_G, frame) end
+                if type(frame) ~= "table" then error("ctx.scroll: expected a frame or global name", 2) end
+                if type(frame.IsVisible) == "function" and not frame:IsVisible() then
+                    error(("ctx.scroll: frame %s is not visible"):format(tostring(rawget(frame, "name") or frame)), 2)
+                end
+                if type(frame.IsMouseWheelEnabled) == "function" and frame:IsMouseWheelEnabled() == false then
+                    error(("ctx.scroll: frame %s does not have mouse wheel enabled"):format(tostring(rawget(frame, "name") or frame)), 2)
+                end
+                local sc = rawget(frame, "scripts")
+                local fn = type(sc) == "table" and sc.OnMouseWheel or (type(frame.GetScript) == "function" and frame:GetScript("OnMouseWheel"))
+                if type(fn) == "function" then
+                    local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, frame, delta or 1))
+                    if not r[1] then error(("ctx.scroll OnMouseWheel threw %s"):format(tostring(r[2])), 2) end
+                end
+                local hk = rawget(frame, "hooks")
+                if type(hk) == "table" and type(hk.OnMouseWheel) == "table" then
+                    for _, hfn in ipairs(hk.OnMouseWheel) do
+                        local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, hfn, frame, delta or 1))
+                        if not r[1] then error(("ctx.scroll OnMouseWheel hook threw %s"):format(tostring(r[2])), 2) end
+                    end
+                end
+            end,
+            tooltipLines = function(tip)
+                tip = tip or rawget(_G, "GameTooltip")
+                if type(tip) ~= "table" then return {} end
+                if type(tip.IsShown) == "function" and not tip:IsShown() then return {} end
+                local out = {}
+                local n = type(tip.NumLines) == "function" and (tonumber(tip:NumLines()) or 0) or 0
+                local tname = type(tip.GetName) == "function" and tip:GetName() or rawget(tip, "name")
+                for i = 1, n do
+                    local lf = (tname and rawget(_G, tname .. "TextLeft" .. i)) or rawget(tip, "TextLeft" .. i)
+                    local rf = (tname and rawget(_G, tname .. "TextRight" .. i)) or rawget(tip, "TextRight" .. i)
+                    local lt = type(lf) == "table" and type(lf.GetText) == "function" and lf:GetText() or nil
+                    local rt = type(rf) == "table" and type(rf.GetText) == "function" and rf:GetText() or nil
+                    out[#out + 1] = { left = lt, right = rt }
+                end
+                return out
+            end,
+            assertClean = function(aopts)
+                aopts = aopts or {}
+                if cur.st.checkTaint then cur.st.checkTaint() end
+                local handledList = cur.st.handled or {}
+                if #handledList > 0 then
+                    error(("ctx.assertClean: %d handled error(s), first: %s"):format(#handledList, tostring(handledList[1].message)), 2)
+                end
+                if #(cur.st.blockedActions or {}) > 0 then
+                    error(("ctx.assertClean: %d blocked combat action(s), first: %s"):format(#cur.st.blockedActions, tostring(cur.st.blockedActions[1].action)), 2)
+                end
+                if not aopts.allowTaint then
+                    if cur.st.tainted and next(cur.st.tainted) ~= nil then
+                        local k = next(cur.st.tainted)
+                        error(("ctx.assertClean: tainted global %s"):format(tostring(k)), 2)
+                    end
+                    for tbl, fields in pairs(cur.st.taintedTables or {}) do
+                        local fk = next(fields)
+                        if fk ~= nil then
+                            error(("ctx.assertClean: tainted table field %s"):format(tostring(fk)), 2)
+                        end
+                    end
+                end
+                if aopts.strictStubs and cur.st.peekEmptyCalls then
+                    for _, e in ipairs(cur.st.peekEmptyCalls()) do
+                        if not e.defaulted then
+                            error(("ctx.assertClean: unmodeled stub %s called (%d times)"):format(tostring(e.name), tonumber(e.count) or 1), 2)
+                        end
+                    end
+                end
+            end,
             advance = function(seconds)
+                if seconds and seconds > 0 and cur.st.settleServer then
+                    asAddon(cur.st.settleServer)
+                end
                 local ran, werr = asAddon(cur.st.advance, seconds)
                 if werr then error(("a timer callback threw %s"):format(tostring(werr)), 2) end
                 return ran
+            end,
+            -- Drains queued server-bound mutations (delayedServer = true) and flushes resulting timers/events (ct.API 7).
+            settle = function()
+                cur.st.interactions = (cur.st.interactions or 0) + 1
+                local ran = 0
+                if cur.st.settleServer then
+                    ran = asAddon(cur.st.settleServer) or 0
+                end
+                local tRan, werr = asAddon(cur.st.advance, 0)
+                if werr then error(("a timer callback threw %s"):format(tostring(werr)), 2) end
+                return ran + (tRan or 0)
             end,
             mockCalls = function(api) return counts[api] or 0 end,
             -- #309: replace the answers of a mock while the test runs, with the shapes and allow list of a block's mocks (a rule, a list
@@ -1097,6 +1455,7 @@ function Runner.run(spec, opts)
                 return c
             end,
             slash = function(line)
+                cur.st.interactions = (cur.st.interactions or 0) + 1
                 if not real then error("ctx.slash needs offline level 7", 2) end
                 if type(line) ~= "string" then error("ctx.slash: the line is text such as \"/cmd args\"", 2) end
                 local command = line:match("^(/[^%s]+)")
@@ -1156,6 +1515,7 @@ function Runner.run(spec, opts)
             end,
             -- Calls the entry the addon registered under its name, as addon code, and returns its values; nil when there is none.
             entry = function(ename, ...)
+                cur.st.interactions = (cur.st.interactions or 0) + 1
                 local fn = cur.entries[name] and cur.entries[name][ename]
                 if not fn then return nil end
                 local ic = rawget(_G, "InCombatLockdown")
@@ -1236,7 +1596,7 @@ function Runner.run(spec, opts)
         local function visit(toc)
             for _, d in ipairs(H.tocDeps(toc, surface.client)) do
                 local lower = d.name:lower()
-                if not seen[lower] and lower ~= "checkthat" and not lower:match("^blizzard_") then
+                if (d.required or opts.optionalDeps ~= false) and not seen[lower] and lower ~= "checkthat" and not lower:match("^blizzard_") then
                     local dfolder = tocOpts.root .. "/" .. d.name
                     local dtoc = H.pickToc(dfolder, d.name, surface.client)
                     if not dtoc and d.required then
@@ -1247,7 +1607,7 @@ function Runner.run(spec, opts)
                         H.addonRoots[(dfolder:gsub("^%./", ""))] = dfolder:match("[^/\\]+$") -- its files' debugstack paths too (#389)
                         local derr = visit(dtoc)
                         if derr then return derr end
-                        local dchunks, cerr = compileToc(Lua51, H, dtoc, { client = surface.client, root = tocOpts.root, warnings = tocOpts.warnings, xml = true, xmlCaseless = l9, l9 = l9 })
+                        local dchunks, cerr = compileToc(Lua51, H, dtoc, { client = surface.client, root = tocOpts.root, warnings = tocOpts.warnings, xml = true, xmlCaseless = l9, l9 = l9, cache = tocOpts.cache })
                         -- a dependency that does not compile is not loaded: the addon loads without it, as in the game, with a warning
                         if not dchunks then
                             tocOpts.warnings[#tocOpts.warnings + 1] = ("the dependency %s does not load, so the addon loads without it: %s"):format(d.name, tostring(cerr))
@@ -1386,7 +1746,17 @@ function Runner.run(spec, opts)
             curChar = character
             for n, v in pairs(charStore[charKey(curChar)] or {}) do saved[n] = savedCopy(v) end
         end
-        return load(chunks, mocks, counts, saved, true)
+        local liveChar = (not character) and cur.st.character and cur.st.character.get() or nil
+        local liveMoney = liveChar and liveChar.money or nil
+        local liveBags = liveChar and liveChar.bags and savedCopy(liveChar.bags) or nil
+        local okLoad, loadErr2 = load(chunks, mocks, counts, saved, true)
+        if okLoad and (liveMoney ~= nil or liveBags ~= nil) and cur.st.character then
+            local patch = {}
+            if liveMoney ~= nil then patch.money = liveMoney end
+            if liveBags ~= nil then patch.bags = liveBags end
+            pcall(cur.st.character.set, patch)
+        end
+        return okLoad, loadErr2
     end
     if badLevel then
         loadErr = ("offline level %s is not supported (this runner knows 1 to %d)"):format(tostring(spec.level), Runner.LEVEL)
@@ -1421,7 +1791,7 @@ function Runner.run(spec, opts)
     else
         loadErr = loadHooks()
         -- Level 8 (#368): the TOC's directives and variables for the client, sibling folders, a missing file skipped with a warning.
-        local tocOpts = l8 and surface and { client = surface.client, root = folder:match("^(.*)[/\\][^/\\]+$") or "..", warnings = {}, xml = true, xmlCaseless = l9, l9 = l9 } or nil
+        local tocOpts = l8 and surface and { client = surface.client, root = folder:match("^(.*)[/\\][^/\\]+$") or "..", warnings = {}, xml = true, xmlCaseless = l9, l9 = l9, cache = opts.cacheToc } or nil
         if not loadErr then chunks, loadErr, warnings = compileToc(Lua51, H, tocPath, tocOpts) end
         if chunks and tocOpts then deps, loadErr = loadDeps(tocOpts); deps = deps or {} end
         if loadErr then chunks = nil end
@@ -1624,7 +1994,15 @@ function Runner.run(spec, opts)
             results[#results + 1] = { step = 0, kind = "error", ok = false, detail = msg }
         end
     end
-    return { ok = ok, level = level, interface = interface, build = surface and surface.build or nil, nilReads = nilReads, emptyCalls = emptyCalls, handledErrors = handledErrors, warnings = (function()
+    local guessedKeys, seenGK, totalInteractions = {}, {}, 0
+    for _, c in ipairs(madeClients) do
+        totalInteractions = totalInteractions + (c.interactions or 0)
+        for _, gk in ipairs(c.frames and c.frames.guessedKeysList or {}) do
+            if not seenGK[gk] then seenGK[gk] = true; guessedKeys[#guessedKeys + 1] = gk end
+        end
+    end
+    table.sort(guessedKeys)
+    return { ok = ok, level = level, interface = interface, build = surface and surface.build or nil, nilReads = nilReads, emptyCalls = emptyCalls, handledErrors = handledErrors, guessedKeys = guessedKeys, interactions = totalInteractions, warnings = (function()
             local all = {}
             for _, w in ipairs(warnings or {}) do all[#all + 1] = w end
             for _, w in ipairs(runWarnings) do all[#all + 1] = w end

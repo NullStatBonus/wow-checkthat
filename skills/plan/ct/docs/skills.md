@@ -31,19 +31,23 @@ Reads finished in-game runs back against your plans and summarizes the evidence.
 
 ## Install
 
-Follow [Set up the tools](setup.md#2-install-the-checkthat-tools) to install via the **Toolkit zip** (`~/.claude/skills` for Claude Code, `~/.codex/skills` for Codex, or any skills folder), the **Claude Code plugin** (`/checkthat:plan` and `/checkthat:verify`), or a **CheckThat checkout**, plus Python setup (`ct setup`) and `luajit` for offline commands (`ct test`, `ct offline`, `ct replay`, `ct replay-flow`, `ct drift`, and `ct coverage --harness`).
+Follow [Set up the tools](setup.md#2-install-the-checkthat-tools) to install via the **Toolkit zip** (`~/.claude/skills` for Claude Code, `~/.codex/skills` for Codex, `~/.gemini/config/skills` for Antigravity (`agy`), or any skills folder), the **Claude Code plugin** (`/checkthat:plan` and `/checkthat:verify`), or a **CheckThat checkout**, plus Python setup (`ct setup`) and `luajit` for offline commands (`ct test`, `ct offline`, `ct replay`, `ct replay-flow`, `ct drift`, and `ct coverage --harness`).
 
 ### From a CheckThat checkout
 
-If you are installing directly from a CheckThat git checkout, run `make install-skill` targeting a skills folder **outside the checkout**:
+If you are installing directly from a CheckThat git checkout, run `make install-skill` targeting a user-scope skills folder **outside the checkout**:
 
 ```sh
-make install-skill                              # Claude Code: ~/.claude/skills/
-make install-skill SKILL_DIR=~/.codex/skills    # Codex: ~/.codex/skills/
-make install-skill SKILL_DIR=<folder>           # any other agent that reads SKILL.md folders
+make install-skill                      # Claude Code: ~/.claude/skills/
+make install-skill AGENT=codex          # Codex: ${CODEX_HOME:-~/.codex}/skills/
+make install-skill AGENT=agy            # Antigravity (agy): ~/.gemini/config/skills/
+make install-skill AGENT=all            # Claude Code, Codex, and Antigravity
+make install-skill AGENT=codex,agy      # a comma- or space-separated list of agents
+make install-skill SKILL_DIR=<folder>   # any other agent that reads SKILL.md folders
 ```
 
 - Pass `BIN_DIR=$HOME/bin` (a folder on your `PATH`, outside the checkout) to link the `ct` launcher at the same time.
+- `SKILL_DIR` overrides `AGENT` when both are set.
 - Each run installs both `ct-test-plan` and `ct-verify` side by side (they must share the same parent folder so `ct-verify` finds the bundled tools) and creates a private Python environment with PyYAML and jsonschema.
 - `ct-verify` reads saved variables with Python and needs no `luajit`. `ct replay` and the other fake-client commands need `luajit`.
 - Re-run `make install-skill` after updating your CheckThat checkout.

@@ -20,20 +20,20 @@ local job = assert(Json.Decode(f:read("*a")))
 f:close()
 
 local OPTIONS = { mocks = true, savedVariables = true, checkThat = true, clients = true, uncachedItems = true, character = true, perCharacter = true,
-    level = true, state = true, failOnError = true, predicts = true }
+    level = true, state = true, failOnError = true, predicts = true, delayedServer = true, scenario = true, optionalDeps = true }
 local CLIENTS = { era = true, forever = true }
 local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckThat's global is there (docs/addon-tests.md)
 local tests = {}
 -- The test file's `...`: fields are only added, never removed or changed in meaning.
 -- client and interface say which client this run of the file is for, so a file can pick its mocks before it registers tests.
-local ct = { API = 5, client = job.client, interface = job.interface } -- 5: predicts option for ct drift; 4: failOnError option; 3: ctx.character and the state option (offline level 9); 2: ctx.addonSent and the level option (offline level 8)
+local ct = { API = 7, client = job.client, interface = job.interface } -- 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
 function ct.test(name, options, fn)
     if fn == nil then fn, options = options, nil end
     if type(name) ~= "string" or name == "" then error("ct.test: the first value is the test's name", 2) end
     if type(fn) ~= "function" then error(("ct.test %q: the last value is the test function"):format(name), 2) end
     if options ~= nil and type(options) ~= "table" then error(("ct.test %q: the options are a table"):format(name), 2) end
     for k in pairs(options or {}) do
-        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError or predicts)"):format(name, tostring(k)), 2) end
+        if not OPTIONS[k] then error(("ct.test %q: unknown option %s (mocks, savedVariables, checkThat, clients, uncachedItems, character, perCharacter, level, state, failOnError, predicts, delayedServer or scenario)"):format(name, tostring(k)), 2) end
     end
     local order = (options or {}).checkThat
     if type(order) == "table" then -- { api = n }: CheckThat's API as an older version had it (#339)
@@ -71,10 +71,22 @@ function ct.test(name, options, fn)
         end
         if bad then error(("ct.test %q: predicts is a list of step ids"):format(name), 2) end
     end
+    local ds = (options or {}).delayedServer
+    if ds ~= nil and type(ds) ~= "boolean" then
+        error(("ct.test %q: delayedServer is true or false"):format(name), 2)
+    end
+    local sc = (options or {}).scenario
+    if sc ~= nil and (type(sc) ~= "string" or sc == "") then
+        error(("ct.test %q: scenario is a non-empty string"):format(name), 2)
+    end
+    local od = (options or {}).optionalDeps
+    if od ~= nil and type(od) ~= "boolean" then
+        error(("ct.test %q: optionalDeps is true or false"):format(name), 2)
+    end
     tests[#tests + 1] = { name = name, options = options or {}, fn = fn }
 end
 
-local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, warnings = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
+local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, warnings = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
 local function finish(code)
     local of = assert(io.open(job.out, "w"))
     of:write(Json.Encode(out), "\n")
@@ -90,7 +102,7 @@ local ok, err = pcall(chunk, ct)
 if not ok then out.error = "the test file raised " .. tostring(err); finish(1) end
 if #tests == 0 then out.error = "the test file registers no test (ct.test)"; finish(1) end
 
-local seen, failed, empty, warned, seenHandled = {}, false, {}, {}, {}
+local seen, failed, empty, warned, seenHandled, seenGuessed = {}, false, {}, {}, {}, {}
 for _, t in ipairs(tests) do
     local forClient = true -- a test with clients runs only on those clients
     if t.options.clients and job.client then
@@ -102,15 +114,19 @@ for _, t in ipairs(tests) do
     if forClient and named then
         local spec = { toc = job.toc, level = t.options.level or Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables,
             uncachedItems = t.options.uncachedItems, state = t.options.state, character = t.options.character, perCharacter = t.options.perCharacter,
-            recordings = job.recordings, steps = { { hook = "test" } } }
+            delayedServer = t.options.delayedServer, recordings = job.recordings, steps = { { hook = "test" } } }
         local foe = t.options.failOnError
         if foe == nil then foe = job.failOnError end
         foe = foe and true or false
+        local optDeps = t.options.optionalDeps
+        if optDeps == nil then optDeps = job.optionalDeps end
+        if optDeps == nil then optDeps = true end
         local rok, r = pcall(Runner.run, spec, { root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early",
-            failOnError = foe })
+            failOnError = foe, optionalDeps = optDeps, cacheToc = true })
         local res = { name = t.name, ok = false }
         if t.options.predicts then res.predicts = t.options.predicts end
+        if t.options.scenario then res.scenario = t.options.scenario end
         if not rok then
             res.detail = "the runner failed: " .. tostring(r)
         else
@@ -140,6 +156,8 @@ for _, t in ipairs(tests) do
                     end
                 end
             end
+            for _, gk in ipairs(r.guessedKeys or {}) do seenGuessed[gk] = true end
+            res.interactions = r.interactions or 0
             for _, w in ipairs(r.warnings or {}) do if not warned[w] then warned[w] = true; out.warnings[#out.warnings + 1] = w end end
             res.ok = r.ok
             for _, s in ipairs(r.steps) do
@@ -154,4 +172,6 @@ for n in pairs(seen) do out.nilReads[#out.nilReads + 1] = n end
 table.sort(out.nilReads)
 for _, e in pairs(empty) do out.emptyCalls[#out.emptyCalls + 1] = e end
 table.sort(out.emptyCalls, function(a, b) return a.name < b.name end)
+for gk in pairs(seenGuessed) do out.guessedKeys[#out.guessedKeys + 1] = gk end
+table.sort(out.guessedKeys)
 finish(failed and 1 or 0)

@@ -146,7 +146,9 @@ local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == 
     for name in ([[rawtype format gmatch gsub strbyte strchar strcmputf8i strconcat strfind strjoin strlen strlenutf8 strlower strmatch strrep
         strrev strsplit strsub strtrim strupper abs acos asin atan atan2 ceil cos deg exp floor frexp ldexp log log10 max min mod rad random
         sin tan SecureCmdOptionParse GetShapeshiftForm IsStealthed UnitExists UnitIsDead UnitIsGhost UnitPlayerOrPetInParty
-        UnitPlayerOrPetInRaid GetBindingKey GetActionInfo IsRightAltKeyDown IsLeftAltKeyDown IsAltKeyDown IsRightControlKeyDown IsLeftControlKeyDown IsControlKeyDown
+        UnitPlayerOrPetInRaid GetBindingKey GetActionInfo HasAction GetActionBarPage GetBonusBarOffset GetBonusBarIndex HasBonusActionBar
+        HasOverrideActionBar HasVehicleActionBar HasTempShapeshiftActionBar HasExtraActionBar GetExtraBarIndex GetOverrideBarIndex
+        GetTempShapeshiftBarIndex GetVehicleBarIndex IsRightAltKeyDown IsLeftAltKeyDown IsAltKeyDown IsRightControlKeyDown IsLeftControlKeyDown IsControlKeyDown
         IsLeftShiftKeyDown IsRightShiftKeyDown IsShiftKeyDown IsModifierKeyDown IsModifiedClick GetMouseButtonClicked IsMounted IsSwimming
         IsSubmerged IsFlying IsFlyableArea IsAdvancedFlyableArea IsDrivableArea IsIndoors IsOutdoors CanExitVehicle]]):gmatch("%S+") do
         SCOPE[name] = true
@@ -252,6 +254,9 @@ local function isFrame(f) return type(f) == "table" and type(f.GetAttribute) == 
         return out
     end
     function Handle:GetChildren() return unpack(childHandles(frameOf[self])) end
+    function Handle:RegisterAutoHide() end
+    function Handle:UnregisterAutoHide() end
+    function Handle:AddToAutoHide() end
     function Handle:GetChildList(tbl)
         for _, h in ipairs(childHandles(frameOf[self])) do tbl[#tbl + 1] = h end
         return tbl

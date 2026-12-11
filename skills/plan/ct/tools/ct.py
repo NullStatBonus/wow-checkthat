@@ -1413,7 +1413,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 8, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 5}
+CONTRACT = {"doc": 8, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 7}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -2202,7 +2202,7 @@ def probe_lines(calls):
     return lines, left
 
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False):
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
     "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
@@ -2267,6 +2267,8 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             t = tocs[cl]
             payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
                                          "testDir": tests_dir, "name": name, "recordings": recordings, "failOnError": fail_on_error}.items() if v}
+            if optional_deps is False:
+                payload["optionalDeps"] = False
             with open(job, "w", encoding="utf-8") as f:
                 json.dump(payload, f)
             try:
@@ -2306,7 +2308,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 if fail_fast and (res.get("error") or any(not t.get("ok") for t in res.get("tests") or [])):
                     break
 
-        names_by_client, iface_by_client, seen_handled = {}, {}, {}
+        names_by_client, iface_by_client, seen_handled, guessed_by_client = {}, {}, {}, {}
         for cl, path, res, printed in completed:
             rel = shown(path)
             if printed.strip():
@@ -2317,7 +2319,13 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 row = {"client": cl, "file": rel, "name": t["name"], "ok": bool(t.get("ok")), "detail": t.get("detail") or ""}
                 if t.get("predicts"):
                     row["predicts"] = list(t["predicts"])
+                if t.get("scenario"):
+                    row["scenario"] = t["scenario"]
+                if t.get("interactions"):
+                    row["interactions"] = int(t["interactions"])
                 results.append(row)
+            if res.get("guessedKeys"):
+                guessed_by_client.setdefault(cl, set()).update(res["guessedKeys"])
             left += res.get("leftOut") or 0
             names_by_client.setdefault(cl, set()).update(res.get("nilReads") or [])
             empty[cl] = merge_empty_calls(empty.get(cl, []), as_list(res.get("emptyCalls")))
@@ -2341,8 +2349,61 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             if cl in iface_by_client:
                 nil_reads[cl] = (iface_by_client[cl], names_by_client.get(cl, set()))
     return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "clients": [c for c in ("era", "forever") if c in tocs],
-            "emptyCalls": empty, "warnings": warned, "builds": builds, "handledErrors": handled}
+            "emptyCalls": empty, "warnings": warned, "builds": builds, "handledErrors": handled,
+            "guessedKeys": {cl: sorted(v) for cl, v in guessed_by_client.items()}}
 
+
+CONFIDENCE_RANK = {"UNTESTED": 0, "LOW": 1, "LOAD_ONLY": 2, "PARTIAL": 3, "HIGH": 4}
+
+def confidence_report(got):
+    """Summarize behavioral confidence per client: UNTESTED (0 tests), LOW (failures/errors), PARTIAL (stubs/typed defaults/nil reads/guessed keys), or HIGH."""
+    out = {}
+    for cl in got.get("clients") or []:
+        res = [r for r in got.get("results") or [] if r.get("client") == cl]
+        passed = sum(1 for r in res if r.get("ok"))
+        failed = sum(1 for r in res if not r.get("ok"))
+        stubs = [e["name"] for e in (got.get("emptyCalls") or {}).get(cl, []) if not e.get("defaulted")]
+        defaults = [e["name"] for e in (got.get("emptyCalls") or {}).get(cl, []) if e.get("defaulted")]
+        guessed = list((got.get("guessedKeys") or {}).get(cl, []))
+        interactions = sum(int(r.get("interactions") or 0) for r in res)
+        scenarios = sorted({r["scenario"] for r in res if r.get("scenario")})
+        nils_raw = (got.get("nilReads") or {}).get(cl)
+        if isinstance(nils_raw, (list, tuple)) and len(nils_raw) == 2 and isinstance(nils_raw[1], (list, tuple, set)):
+            nils = sorted(str(x) for x in nils_raw[1])
+        else:
+            nils = sorted(str(x) for x in (nils_raw or []))
+        errs = list((got.get("handledErrors") or {}).get(cl, []))
+        if passed + failed == 0:
+            level = "UNTESTED"
+        elif failed > 0 or errs:
+            level = "LOW"
+        elif stubs or nils or defaults or guessed:
+            level = "PARTIAL"
+        else:
+            level = "HIGH"
+        out[cl] = {
+            "level": level, "passed": passed, "failed": failed,
+            "scenarios": scenarios, "interactions": interactions,
+            "unmodeledStubs": stubs, "typedDefaults": defaults,
+            "guessedKeys": guessed, "nilReads": nils, "handledErrors": len(errs),
+        }
+    return out
+
+def confidence_text(conf):
+    lines = ["Behavioral confidence:"]
+    for cl, c in sorted(conf.items()):
+        sc_txt = (", %d scenarios" % len(c["scenarios"])) if c.get("scenarios") else ""
+        lines.append("  %s: %s (%d passed, %d failed%s, %d interactions, %d unmodeled stubs, %d typed defaults, %d guessed keys, %d nil reads, %d handled errors)" % (
+            cl, c["level"], c["passed"], c["failed"], sc_txt, c.get("interactions", 0), len(c["unmodeledStubs"]), len(c["typedDefaults"]), len(c.get("guessedKeys") or []), len(c["nilReads"]), c["handledErrors"]))
+        if c["unmodeledStubs"]:
+            lines.append("    unmodeled stubs: " + ", ".join(c["unmodeledStubs"][:12]) + (" ..." if len(c["unmodeledStubs"]) > 12 else ""))
+        if c["typedDefaults"]:
+            lines.append("    typed defaults: " + ", ".join(c["typedDefaults"][:12]) + (" ..." if len(c["typedDefaults"]) > 12 else ""))
+        if c.get("guessedKeys"):
+            lines.append("    guessed keys: " + ", ".join(c["guessedKeys"][:12]) + (" ..." if len(c["guessedKeys"]) > 12 else ""))
+        if c["nilReads"]:
+            lines.append("    nil reads: " + ", ".join(c["nilReads"][:12]) + (" ..." if len(c["nilReads"]) > 12 else ""))
+    return "\n".join(lines)
 
 def strict_test_failures(got, manifests):
     """Proof-gate failures for ct test --strict (#474, #411): error-handler errors (not already failing a test),
@@ -2498,27 +2559,42 @@ def merge_predictions(plan_preds, test_preds):
                         slot[sid]["why"] = v["why"]
     return out
 
+def _lua_arg(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, (int, float)):
+        return str(v)
+    return json.dumps(str(v))
+
 def capture_drift_commands(rep, empty_calls=None, nil_reads=None):
-    """Build ready-to-run /ctp record commands for drifting steps and observed empty/nil API calls."""
+    """Build ready-to-run /ctp record Name(args) commands for drifting steps and observed empty calls (and list missing globals separately)."""
     by_flavor = {}
     flavor_to_client = {"classic-era": "era", "forever-camelot": "forever"}
     for d in rep.get("drift") or []:
         fl = d["flavor"]
-        entry = by_flavor.setdefault(fl, {"steps": [], "commands": []})
+        entry = by_flavor.setdefault(fl, {"steps": [], "commands": [], "missingGlobals": []})
         entry["steps"].append({"step": d["step"], "run": d["run"], "predicted": d["predicted"], "actual": d["actual"], "why": d.get("why", "")})
     for fl, entry in by_flavor.items():
         cl = flavor_to_client.get(fl, fl)
-        apis = []
         seen = set()
         for e in (empty_calls or {}).get(cl, []) or (empty_calls or {}).get(fl, []):
-            name = e.get("name") if isinstance(e, dict) else str(e)
+            if isinstance(e, dict):
+                name = e.get("name")
+                args = e.get("args") or []
+            else:
+                name, args = str(e), []
             if name and name not in seen:
-                seen.add(name); apis.append(name)
-        for n in (nil_reads or {}).get(cl, []) or (nil_reads or {}).get(fl, []):
-            if n and n not in seen:
-                seen.add(n); apis.append(n)
-        for api in apis:
-            entry["commands"].append("/ctp record %s" % api)
+                seen.add(name)
+                call = "%s(%s)" % (name, ", ".join(_lua_arg(a) for a in args))
+                entry["commands"].append("/ctp record %s" % call)
+        raw_nils = (nil_reads or {}).get(cl) if cl in (nil_reads or {}) else (nil_reads or {}).get(fl)
+        if isinstance(raw_nils, (list, tuple)) and len(raw_nils) == 2 and isinstance(raw_nils[1], (list, tuple, set)):
+            nil_names = sorted(str(x) for x in raw_nils[1])
+        else:
+            nil_names = sorted(str(x) for x in (raw_nils or []))
+        for n in nil_names:
+            if n and n not in entry["missingGlobals"]:
+                entry["missingGlobals"].append(n)
     return by_flavor
 
 def capture_drift_text(captured):
@@ -2534,7 +2610,9 @@ def capture_drift_text(captured):
             for cmd in info["commands"]:
                 lines.append("    %s" % cmd)
         else:
-            lines.append("  No empty calls or nil reads were recorded; inspect the step log and run /ctp record <api> for the API it depends on.")
+            lines.append("  No empty calls were recorded; inspect the step log and run /ctp record Name(args) for the API it depends on.")
+        if info.get("missingGlobals"):
+            lines.append("  Missing globals read as nil: " + ", ".join(info["missingGlobals"]))
     return "\n".join(lines)
 
 def client_census_diff(old_data, new_data):
@@ -2609,9 +2687,10 @@ def drift_report(preds, runs, addon=None, title=None, version=None):
     ms = [m for m in models(runs) if (addon is None or m["addon"] == addon) and (title is None or m["plan"] == title)]
     left = [m["runId"] for m in ms if version is not None and m["targetVersion"] != version]
     ms = [m for m in ms if m["runId"] not in left]
-    flavors, drift = {}, []
+    flavors, outcomes, drift = {}, {}, []
     for fl, steps in preds.items():
-        tot = hit = 0
+        tot = hit = partial_n = failed_n = 0
+        seen_sids = set()
         for m in ms:
             if FLAVOR.get(m["client"]) != fl:
                 continue
@@ -2620,14 +2699,21 @@ def drift_report(preds, runs, addon=None, title=None, version=None):
                 actual = {"pass": "pass", "partial": "pass", "fail": "fail"}.get(s["result"])
                 if not p or not actual:
                     continue
+                seen_sids.add(s["id"])
                 tot += 1
+                if s["result"] == "partial":
+                    partial_n += 1
+                if s["result"] == "fail":
+                    failed_n += 1
                 if p["predicted"] == actual:
                     hit += 1
                 else:
                     drift.append({"flavor": fl, "run": m["runId"], "step": s["id"], "predicted": p["predicted"], "actual": actual,
                                   "offline": p["offline"], "why": p["why"] or s["reason"]})
+        missing_n = len(set(steps.keys()) - seen_sids)
         flavors[fl] = {"matched": hit, "total": tot, "score": round(hit / tot, 3) if tot else None}
-    return {"flavors": flavors, "drift": drift, "leftOut": left}
+        outcomes[fl] = {"partial": partial_n, "failed": failed_n, "missing": missing_n, "stale": len(left)}
+    return {"flavors": flavors, "outcomes": outcomes, "drift": drift, "leftOut": left}
 
 def drift_text(rep):
     out = []
@@ -5668,7 +5754,7 @@ def main(argv=None):
     p = sub.add_parser("gaps", help=MAINTAINER_NOTE + "check and merge the gap readings that CTProbe v19 saved (CTProbe.lua after /reload) into tools/clients/measured-gaps.json, and print what each client still needs (#424)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-gaps.json)"); p.add_argument("--check", action="store_true", help="print what is collected and what is left; write nothing")
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
-    p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default: CPU count up to 8; 1 runs one at a time)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")
+    p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default: CPU count up to 8; 1 runs one at a time)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--no-optional-deps", dest="optional_deps", action="store_false", default=True, help="skip OptionalDeps sibling addons (load RequiredDeps only)"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--confidence", action="store_true", help="print a behavioral confidence summary (unmodeled stubs, typed defaults, guessed keys, nil reads, handled errors per client)"); p.add_argument("--confidence-min", dest="confidence_min", choices=("LOW", "PARTIAL", "HIGH"), help="exit 1 when any client's behavioral confidence is below this level"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")
     p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
     p = sub.add_parser("capture-drift", help="emit /ctp record commands for steps where offline predictions drifted from real runs"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons()); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--expect-version", dest="expect_version"); p.add_argument("--format", choices=("text", "json"), default="text")
     p = sub.add_parser("mutate", help="run mutation testing against an addon's ct test suite"); p.add_argument("addon", help="addon checkout folder"); p.add_argument("--files", nargs="+", help="glob(s) to limit mutated files"); p.add_argument("--limit", type=int, default=0); p.add_argument("--seed", type=int, default=1); p.add_argument("--jobs", type=int, default=1); p.add_argument("--timeout", type=int, default=60); p.add_argument("--client", choices=("era", "forever")); p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--list", action="store_true", dest="list_only")
@@ -5866,7 +5952,7 @@ def main(argv=None):
         def _run_once():
             try:
                 got = addon_tests(a.folder, None if a.client == "both" else a.client, a.name, a.recordings, a.tests,
-                                  jobs=a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict)
+                                  jobs=a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict, optional_deps=a.optional_deps)
             except ValueError as e:
                 print("error:", e, file=sys.stderr); return 2
             res = got["results"]
@@ -5879,13 +5965,18 @@ def main(argv=None):
             manifests = census_manifests()
             strict_failures = strict_test_failures(got, manifests) if a.strict else []
             bad = sum(not r["ok"] for r in res)
+            conf = confidence_report(got) if (a.confidence or a.confidence_min) else None
+            conf_fail = bool(a.confidence_min and conf and any(CONFIDENCE_RANK.get(c["level"], 0) < CONFIDENCE_RANK[a.confidence_min] for c in conf.values()))
             if a.format == "json":
-                out_text = json.dumps(test_json(got, strict=a.strict, strict_failures=strict_failures), indent=1, sort_keys=True) + "\n"
+                payload = test_json(got, strict=a.strict, strict_failures=strict_failures)
+                if conf is not None:
+                    payload["confidence"] = conf
+                out_text = json.dumps(payload, indent=1, sort_keys=True) + "\n"
                 if a.out:
                     write_out(a.out, out_text)
                 else:
                     print(out_text, end="")
-                return 1 if (bad or strict_failures) else 0
+                return 1 if (bad or strict_failures or conf_fail) else 0
             if a.format == "junit":
                 out_text = test_junit(got, strict_failures=strict_failures)
                 if a.out:
@@ -5921,12 +6012,14 @@ def main(argv=None):
             if strict_failures:
                 summary += ", %d strict" % len(strict_failures)
             lines.append(summary)
+            if conf is not None:
+                lines.append(confidence_text(conf))
             out_text = "\n".join(lines) + "\n"
             if a.out:
                 write_out(a.out, out_text)
             else:
                 print(out_text, end="")
-            return 1 if (bad or strict_failures) else 0
+            return 1 if (bad or strict_failures or conf_fail) else 0
 
         if not a.watch:
             return _run_once()

@@ -106,7 +106,11 @@ function H.gameFormat(fmt, ...)
                     error(("integer overflow attempting to store %.14g"):format(v), 2)
                 end
             end
-            out[#out + 1] = rawFormat(it.spec, v)
+            if it.conv == "c" and v == 0 then
+                out[#out + 1] = ""
+            else
+                out[#out + 1] = rawFormat(it.spec, v)
+            end
         end
     end
     return table.concat(out)
@@ -564,7 +568,7 @@ local function clampAlpha(a)
 end
 -- The getters level 7 answers with the right types; below it they are the chainable stub. The rest of a frame stays as it was.
 local REAL = {
-    GetName = function(self) return rawget(self, "name") end,
+    GetName = function(self) local n = rawget(self, "name"); if type(n) == "string" then return n end end,
     GetParent = function(self) return W[self] and W[self].parent end,
     SetParent = function(self, p)
         if type(p) == "string" then p = rawget(_G, p) end
@@ -1063,7 +1067,8 @@ local REAL8 = {
     GetMinMaxValues = function(self) return W[self] and W[self].lo or 0, W[self] and W[self].hi or 0 end,
     SetTexture = function(self, tex) ws(self).texture = tex; return true end,
     GetTexture = function(self) return W[self] and W[self].texture end,
-    SetScrollChild = function(self, c) ws(self).scrollChild = c end,
+    SetScrollChild = function(self, c) ws(self).scrollChild = c; if type(c) == "table" then ws(c).parent = self end end,
+    GetNineSlicePiece = function(self, name) return rawget(self, name) end,
     GetScrollChild = function(self) return W[self] and W[self].scrollChild end,
     GetEffectiveScale = function(self)
         local s, f, seen = 1, self, {}
@@ -1086,7 +1091,7 @@ for name in ([[GetNumMessages GetMessageInfo ForEachMessage RemoveMessagesByPred
     GetOnTextCopiedCallback SetOnLineRightClickedCallback GetOnLineRightClickedCallback SetScrollOffset GetScrollOffset GetMaxScrollRange
     GetNumVisibleLines AtTop AtBottom SetMaxLines GetMaxLines GetPagingScrollAmount SetFading GetFading SetTimeVisible GetTimeVisible
     SetFadeDuration GetFadeDuration Clear SetInsertMode GetInsertMode SetTextCopyable IsTextCopyable IsSelectingText ResetAllFadeTimes
-    BackFillMessage]]):gmatch("%S+") do SMF9[name] = true end
+    BackFillMessage AddMessage]]):gmatch("%S+") do SMF9[name] = true end
 local function smfMethod(k)
     local stem = k:match("^Set(.+)")
     if stem then return function(self, v) rawset(self, "smf_" .. stem, v) end end
@@ -1107,9 +1112,30 @@ local FONTABLE9 = { SetFont = true, GetFont = true, SetFontObject = true, GetFon
 -- Level 9 (#410): a child named ScrollBox is Blizzard's WowScrollBoxList (or WowScrollBox) by parentKey convention, and the census
 -- lost its template: it takes the ScrollBox methods (tests/fake_blizzard.lua) so its values (CalculateEdgeFade) are numbers.
 function H.keyedMixin(key, frame)
+    if key == "IconSelector" then
+        rawset(frame, "GetPadding", function() return 0, 0, 0, 0, 0 end)
+        rawset(frame, "GetStride", function() return 10 end)
+        rawset(frame, "GetButtonWidth", function() return 36 end)
+        return
+    end
+    if key == "slideOut" then
+        local anim = { SetOffset = function() end, GetOffset = function() return 0, 0 end, SetDuration = function() end, GetDuration = function() return 0 end, GetObjectType = function() return "Translation" end }
+        rawset(frame, "GetAnimations", function() return anim end)
+        return
+    end
     local m = key == "ScrollBox" and rawget(_G, "ScrollBoxListMixin") or key == "ScrollBar" and rawget(_G, "ScrollBarMixin")
     if not m then return end
     if type(m) == "table" then for k, v in pairs(m) do rawset(frame, k, v) end end
+    if key == "ScrollBox" and type(rawget(frame, "GetView")) == "function" and type(rawget(frame, "SetView")) == "function" then
+        local make = rawget(_G, "CreateScrollBoxListLinearView")
+        if type(make) == "function" then
+            local ok, v = pcall(frame.GetView, frame)
+            if ok and v == nil then
+                local mok, view = pcall(make)
+                if mok and view then pcall(frame.SetView, frame, view) end
+            end
+        end
+    end
 end
 local NUMBER_SUFFIX9
 local function sharedMeta(frames, kind, census)
@@ -1133,7 +1159,6 @@ local function sharedMeta(frames, kind, census)
                 or (frames.l9 and SMF9[k] and type(self) == "table" and (tostring(rawget(self, "kind")):lower() == "scrollingmessageframe"
                     or tostring(rawget(self, "name")):match("^ChatFrame%d+$")) and smfMethod(k)) or member(frames, k)
             if type(self) == "table" and self.protected and BLOCKED_IN_COMBAT[k] then
-                if frames.st and frames.st.checkTaint then frames.st.checkTaint() end
                 if inCombat() then
                     if frames.st then
                         frames.st.blockedActions = frames.st.blockedActions or {}
@@ -1190,10 +1215,28 @@ local function sharedMeta(frames, kind, census)
             end
             -- A guessed child frame has no child of its own name: frame.NineSlice:FadeRegions walks frame.NineSlice.NineSlice... for (gap W13)
             -- ever otherwise (EllesmereUIBlizzardSkin WindowEngine FadeRegions); a NineSlice frame has no NineSlice (#410).
+            -- An ALL-CAPS key (3+ chars, no lowercase) is an addon private tag (e.g. tooltip.ARKTTD), never a Blizzard widget method or child.
+            if type(k) == "string" and #k >= 3 and not k:match("%l") and not (allowed and allowed[k]) and not UNIVERSAL8[k] then
+                return nil
+            end
             if frames.keyFrame(k) and not SMF9[k] then
-                if H.guessedKeys[self] == k then return nil end                local c = stubFrame(frames, nil, nil, nil, self)
+                if H.guessedKeys[self] == k then return nil end
+                local ckind = nil
+                if type(k) == "string" and (k == "Center" or k:match("Corner$") or k:match("Edge$") or k:match("Texture$")
+                    or k:match("Icon$") or k:match("Bg$") or k:match("Background$")
+                    or k:match("Overlay$") or k:match("Glow$") or k:match("Flash$") or k:match("Shadow$") or k:match("Spark$")) then
+                    ckind = "Texture"
+                end
+                local c = stubFrame(frames, nil, nil, ckind, self)
                 H.guessPath[c] = H.noteGuess(frames, self, k)
                 H.guessedKeys[c] = k
+                frames.guessedKeysList = frames.guessedKeysList or {}
+                local gk = (tostring(rawget(self, "name") or self.kind or "Frame")) .. "." .. tostring(k)
+                if not frames.guessedKeysSeen then frames.guessedKeysSeen = {} end
+                if not frames.guessedKeysSeen[gk] then
+                    frames.guessedKeysSeen[gk] = true
+                    frames.guessedKeysList[#frames.guessedKeysList + 1] = gk
+                end
                 H.keyedMixin(k, c)
                 rawset(self, k, c)
                 return c
@@ -1201,9 +1244,9 @@ local function sharedMeta(frames, kind, census)
             -- A getter of a number Blizzard adds in Lua (GetSettingValue, GetValidFrameLevel) answers 0, not a stub frame: Lua 5.1 cannot
             -- compare a number with a table, so a stub cannot stand in for it (#410).
             if type(k) == "string" and k:match("^Get") and not frames.widgetMethod(k)
-                and k:match("%u[%l%d]*$") and NUMBER_SUFFIX9[k:match("(%u[%l%d]*)$")] then
+                and (k:sub(-2) == "ID" or (k:match("%u[%l%d]*$") and NUMBER_SUFFIX9[k:match("(%u[%l%d]*)$")])) then
                 H.noteGuess(frames, self, k .. "()")
-                local fn = function() return 0 end
+                local fn = k == "GetPadding" and function() return 0, 0, 0, 0, 0 end or function() return 0 end
                 rawset(self, k, fn)
                 return fn
             end
@@ -1336,6 +1379,8 @@ function stubFrame(frames, template, name, kind, parent, census)
         if frames.l9 and type(kind) == "string" and kind:lower() == "editbox" then
             stubFrame(frames, nil, nil, "FontString", made)
             stubFrame(frames, nil, nil, "Texture", made)
+        elseif frames.l9 and type(kind) == "string" and kind:lower() == "cooldown" then
+            stubFrame(frames, nil, nil, "FontString", made)
         end
         for k in pairs(keys or {}) do rawset(f, k, stubFrame(frames, nil, nil, nil, made)) end -- the template's children, made now
         -- Level 9 (fix/l9-idle2): the intrinsic ItemButton makes its icon, Count and overlay regions (tests/fake_blizzard.lua), first.
@@ -1362,7 +1407,6 @@ function stubFrame(frames, template, name, kind, parent, census)
         local fn = rawget(f, "lines") and ((frames.l9 and TOOLTIP9[k]) or (frames.real and TOOLTIP7 or TOOLTIP)[k]) or member(frames, k)
         if not (f.protected and BLOCKED_IN_COMBAT[k]) then return fn end
         return function(self, ...)
-            if frames.st and frames.st.checkTaint then frames.st.checkTaint() end
             if inCombat() then
                 if frames.st then
                     frames.st.blockedActions = frames.st.blockedActions or {}
@@ -1416,15 +1460,12 @@ function H.taint(st)
         end
         local function pack(...) return { n = select("#", ...), ... } end
         local function wrapper(...)
-            if st.checkTaint then st.checkTaint() end
             local r = pack(orig(...))
-            if st.checkTaint then st.checkTaint() end
             local prevExec = st.taintedExec
             st.taintedExec = true
             -- A hook that throws does not change what the original returned: the error goes to the error handler.
             local ok, err = pcall(fn, ...)
             st.taintedExec = prevExec
-            if st.checkTaint then st.checkTaint() end
             if not ok then
                 st.hookErrors = st.hookErrors or {}
                 st.hookErrors[#st.hookErrors + 1] = tostring(err)
@@ -1439,7 +1480,19 @@ function H.taint(st)
             st.secureTables[tbl][name] = wrapper
         end
     end
+    function st.refreshSecure()
+        st.tainted = {}
+        st.taintedTables = setmetatable({}, { __mode = "k" })
+        for name in pairs(st.secureValue or {}) do
+            st.secureValue[name] = rawget(_G, name)
+        end
+        for tbl, snap in pairs(st.secureTables or {}) do
+            for k in pairs(snap) do snap[k] = rawget(tbl, k) end
+        end
+    end
     function st.checkTaint()
+        local prev = H.budgetPaused
+        H.budgetPaused = true
         for name, value in pairs(st.secureValue or {}) do
             if rawget(_G, name) ~= value then st.tainted[name] = true end
         end
@@ -1452,6 +1505,7 @@ function H.taint(st)
                 end
             end
         end
+        H.budgetPaused = prev
     end
 end
 
@@ -1577,6 +1631,9 @@ function H.level7(st, opts)
     local measured = st.level9 and st.surface and st.surface.game and st.surface.game.frames and st.surface.game.frames.ChatFrame1
     local cfKind = measured and measured.objType or "Frame"
     local cf = stubFrame(frames, nil, "ChatFrame1", cfKind, _G.UIParent)
+    cf.visibleLines = {}
+    cf.AcquireFontString = function(self) return self:CreateFontString() end
+    cf.MarkDisplayDirty = function() end
     cf.kind = cfKind
     -- Level 9 (#410): the chat frame is a Frame with FontableFrameMixin (Blizzard_SharedXMLBase/FontableFrameMixin.lua) mixed in.
     if frames.l9 then
@@ -1587,10 +1644,57 @@ function H.level7(st, opts)
         st.said[#st.said + 1] = text
         st.chat[#st.chat + 1] = { text = text, r = r, g = g, b = b, id = id }
     end)
+    local function wireChatEditBox(box, owner)
+        box.chatFrame = owner
+        box.OnEditFocusGained, box.OnEditFocusLost = function() end, function() end
+        box.OnTextChanged, box.OnTextSet = function() end, function() end
+        box.OnEnterPressed, box.OnEscapePressed = function() end, function() end
+        box.ClearChat = function() end
+    end
     local eb = stubFrame(frames, nil, "ChatFrame1EditBox", "EditBox", cf)
-    eb.chatFrame = cf
+    wireChatEditBox(eb, cf)
     cf.editBox = eb
+    if type(cf.SetID) == "function" then cf:SetID(1) end
     _G.ChatFrame1, _G.ChatFrame1EditBox, _G.DEFAULT_CHAT_FRAME = cf, eb, cf
+    if st.level9 then
+        local addMsg = function(_, msg) if msg ~= nil then st.said[#st.said + 1] = tostring(msg) end end
+        for i = 2, 10 do
+            local cname = "ChatFrame" .. i
+            if rawget(_G, cname) == nil then
+                local cfi = stubFrame(frames, nil, cname, cfKind, _G.UIParent, true)
+                cfi.visibleLines = {}
+                cfi.AddMessage = addMsg
+                cfi.AcquireFontString = cf.AcquireFontString
+                cfi.MarkDisplayDirty = cf.MarkDisplayDirty
+                if type(cfi.SetID) == "function" then cfi:SetID(i) end
+                rawset(_G, cname, cfi)
+            end
+            local ename = cname .. "EditBox"
+            if rawget(_G, ename) == nil then
+                local owner = rawget(_G, cname)
+                local ebi = stubFrame(frames, nil, ename, "EditBox", owner)
+                wireChatEditBox(ebi, owner)
+                if owner then owner.editBox = ebi end
+                rawset(_G, ename, ebi)
+            end
+        end
+        local FRAME_INTERNAL = {
+            scripts = true, hooks = true, attrs = true, drivers = true, events = true,
+            lines = true, _frames = true, _frames8 = true, shown = true, template = true,
+            name = true, kind = true, protected = true,
+        }
+        local function frameForeach(t, fn)
+            local isFrame = type(t) == "table" and rawget(t, "_frames8") ~= nil
+            for k, v in pairs(t) do
+                if not (isFrame and FRAME_INTERNAL[k]) then
+                    local r = fn(k, v)
+                    if r ~= nil then return r end
+                end
+            end
+        end
+        _G.foreach = frameForeach
+        table.foreach = frameForeach
+    end
     -- print (Blizzard_PrintHandler/Blizzard_PrintHandler.lua:66-95 on both): the handler joins tostringall(...) with spaces and adds
     -- it to DEFAULT_CHAT_FRAME, with no colour; an error in the handler goes to the error handler. setprinthandler takes a function.
     local printHandler = function(...)
@@ -2022,11 +2126,19 @@ function H.level7(st, opts)
                 return f(x, ...)
             end
         end
-        if (not only or only == "GetItemInfo") and rawget(_G, "GetItemInfo") then rawset(_G, "GetItemInfo", gate(rawget(_G, "GetItemInfo"), "GetItemInfo", true)) end
+        if (not only or only == "GetItemInfo") and rawget(_G, "GetItemInfo") then
+            local wrapped = gate(rawget(_G, "GetItemInfo"), "GetItemInfo", true)
+            rawset(_G, "GetItemInfo", wrapped)
+            if st.secureValue and st.secureValue.GetItemInfo ~= nil then st.secureValue.GetItemInfo = wrapped end
+        end
         local ci2 = rawget(_G, "C_Item")
         if type(ci2) == "table" then
             for _, k in ipairs({ "GetItemInfo", "GetItemNameByID", "GetItemQualityByID" }) do
-                if (not only or only == "C_Item." .. k) and ci2[k] then ci2[k] = gate(ci2[k], "C_Item." .. k, k ~= "GetItemQualityByID") end
+                if (not only or only == "C_Item." .. k) and ci2[k] then
+                    local wrapped = gate(ci2[k], "C_Item." .. k, k ~= "GetItemQualityByID")
+                    ci2[k] = wrapped
+                    if st.secureTables and st.secureTables[ci2] and st.secureTables[ci2][k] ~= nil then st.secureTables[ci2][k] = wrapped end
+                end
             end
         end
     end
@@ -2118,6 +2230,24 @@ function H.level7(st, opts)
         if type(link) ~= "string" then error("Usage: Item:CreateFromItemLink(itemLink)", 2) end
         local o = HELPERS.CreateFromMixins(mixin); o:SetItemLink(link); return o
     end
+    function itemApi:CreateFromBagAndSlot(bagID, slotIndex)
+        local o = HELPERS.CreateFromMixins(mixin)
+        local il = rawget(_G, "ItemLocation")
+        if il and type(il.CreateFromBagAndSlot) == "function" then o.itemLocation = il:CreateFromBagAndSlot(bagID, slotIndex) end
+        local cc = rawget(_G, "C_Container")
+        local link = cc and type(cc.GetContainerItemLink) == "function" and cc.GetContainerItemLink(bagID, slotIndex)
+        if type(link) == "string" then o:SetItemLink(link) end
+        return o
+    end
+    function itemApi:CreateFromEquipmentSlot(slot)
+        local o = HELPERS.CreateFromMixins(mixin)
+        local il = rawget(_G, "ItemLocation")
+        if il and type(il.CreateFromEquipmentSlot) == "function" then o.itemLocation = il:CreateFromEquipmentSlot(slot) end
+        local getID = rawget(_G, "GetInventoryItemID")
+        local id = type(getID) == "function" and getID("player", slot)
+        if type(id) == "number" then o:SetItemID(id) end
+        return o
+    end
     _G.ItemMixin, _G.Item = mixin, itemApi
 
     -- The character (#305): UnitName, UnitNameUnmodified, UnitFullName, GetRealmName and GetNormalizedRealmName follow opts.name and
@@ -2149,7 +2279,7 @@ function H.stubClient(opts)
         -- no verb a method starts with.
         local VERB = "^(Set|Get|Is|Has|On|Update|Refresh|Init|Enable|Disable|Register|Unregister|Create|Add|Remove|Clear|Reset|Select|Toggle|Release|Acquire|Apply|Show|Hide|Open|Close)%u"
         NUMBER_SUFFIX9 = { Width = true, Height = true, Level = true, Count = true, Size = true, Value = true, Scale = true, Alpha = true,
-            Percentage = true, Extent = true, Index = true, ID = true, Number = true, Offset = true }
+            Percentage = true, Extent = true, Index = true, ID = true, Number = true, Offset = true, Stride = true, Padding = true, Spacing = true }
         local NOUNS9 = { "Button", "Frame", "Text", "Icon", "Bar", "Texture", "Border", "Background", "Highlight", "ScrollBox", "ScrollBar",
             "Container", "Tab", "Title", "Label", "Header" }
         local known
@@ -2162,6 +2292,8 @@ function H.stubClient(opts)
         st.frames.widgetMethod = function(k) load(); return known[k] == true end
         st.frames.keyFrame = function(k)
             if type(k) ~= "string" or not k:match("^%u") then return false end
+            if #k >= 3 and not k:match("%l") then return false end
+            if k == "SetMaskTexture" then return false end
             load()
             if known[k] then return false end
             -- #410: a name that ends in a widget-like noun is a child frame even when it starts with a verb (CloseButton, ShowText).
@@ -2205,7 +2337,14 @@ function H.stubClient(opts)
         end
         st.frames.templates8 = surface.templates9
     end
-    st.frames.addonTemplates = {} -- level 8: the virtual frames an addon's XML defines (#374)
+    local addonTplLower = {}
+    st.frames.addonTemplates = setmetatable({}, { -- level 8: the virtual frames an addon's XML defines (#374); case-insensitive as in game
+        __index = function(_, k) return type(k) == "string" and addonTplLower[k:lower()] or nil end,
+        __newindex = function(t, k, v)
+            rawset(t, k, v)
+            if type(k) == "string" then addonTplLower[k:lower()] = v end
+        end,
+    })
     if st.frames.l8 then H.activeFrames = st.frames end
     st.gameData = opts.gameData and true or false -- offline level 7: the census's values, tables and frames (H.applySurface)
     _G.CreateFrame = function(kind, name, parent, template)
@@ -2223,7 +2362,7 @@ function H.stubClient(opts)
         if name then _G[name] = f end
         return f
     end
-    _G.UIParent = stubFrame(st.frames, nil, nil, "Frame")
+    _G.UIParent = stubFrame(st.frames, nil, "UIParent", "Frame")
     _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) st.said[#st.said + 1] = m end }
     _G.InCombatLockdown = function() return st.combat end
     _G.GetBuildInfo = function() return "1.15.7", "63000", "x", opts.toc or 11507 end
@@ -2304,13 +2443,21 @@ _G.issecurevariable = function(t, k)
     local name = t
     if type(t) == "table" then
         if t ~= _G then
-            if st.checkTaint then st.checkTaint() end
+            local snap = st.secureTables and st.secureTables[t]
+            if snap and snap[k] ~= nil and rawget(t, k) ~= snap[k] then
+                st.taintedTables[t] = st.taintedTables[t] or {}
+                st.taintedTables[t][k] = true
+            end
             if st.taintedTables and st.taintedTables[t] and st.taintedTables[t][k] then return false, "Addon" end
+            if rawget(t, k) ~= nil and not (snap and snap[k] ~= nil) and not H.blizzardFrames[t] then return false, "Addon" end
             return true
         end
         name = k
     end
-    if st.checkTaint then st.checkTaint(); if st.tainted[name] then return false, "Addon" end end
+    if st.secureValue and st.secureValue[name] ~= nil and rawget(_G, name) ~= st.secureValue[name] then
+        st.tainted[name] = true
+    end
+    if st.tainted and st.tainted[name] then return false, "Addon" end
     if st.secure and st.secure[name] then return true end
     return false, "Addon"
 end
@@ -2386,7 +2533,7 @@ end
         st.secureTables = setmetatable({}, { __mode = "k" })
         -- Lua's own names and the libraries the runner hides or puts back while addon code runs are not the game's: leave them out.
         local own = { string = 1, table = 1, math = 1, bit = 1, coroutine = 1, io = 1, os = 1, jit = 1, ffi = 1, debug = 1, package = 1,
-            require = 1, dofile = 1, loadfile = 1, load = 1, module = 1, _G = 1 }
+            require = 1, dofile = 1, loadfile = 1, load = 1, module = 1, _G = 1, CheckThat = 1 }
         for k in pairs(st.secure) do
             if type(k) == "string" and not own[k] then
                 local v = rawget(_G, k)
@@ -2653,6 +2800,13 @@ function H.recordEmptyCalls(st, prefixes, excludes)
     local hear
     st.onEmpty = function(name, ...) return hear(name, false, ...) end
     st.onDefault = function(name, ...) return hear(name, true, ...) end
+    st.peekEmptyCalls = function()
+        local out = {}
+        for _, e in pairs(seen) do
+            out[#out + 1] = { name = e.name, count = e.count, defaulted = e.defaulted }
+        end
+        return out
+    end
     hear = function(name, defaulted, ...)
         -- The first file frame above the stub decides: test code is skipped, anything else counts. A tail call (return GetCVar(x))
         -- leaves no frame for its caller in LuaJIT, so a runner frame there means the addon's caller was lost: it counts too.
@@ -2947,7 +3101,15 @@ function H.applyGameData(st, game, generic)
                 local fr = stubFrame(st.frames, nil, k, kind9, nil, true)
                 fr.kind = kind9 or f.kind -- the measured kind, for GetObjectType and HasScript
                 rawset(t, k, fr) -- before its keys and parent: a child that reads its parent (Level 9) finds this one
-                if st.frames.l9 then H.blizzardFrames[fr] = true end
+                if st.frames.l9 then
+                    H.blizzardFrames[fr] = true
+                    if k:match("^ChatFrame%d+$") and rawget(fr, "visibleLines") == nil then rawset(fr, "visibleLines", {}) end
+                    if (k == "StatusTrackingBarManager" or k == "MainStatusTrackingBarContainer" or k == "SecondaryStatusTrackingBarContainer") and rawget(fr, "bars") == nil then rawset(fr, "bars", {}) end
+                    if k == "ContainerFrameCombinedBags" or k:match("^ContainerFrame%d+$") then fr.shown = false end
+                    if k == "PetActionBar" and rawget(fr, "actionButtons") == nil then rawset(fr, "actionButtons", {}) end
+                    if k == "DeveloperConsole" and rawget(fr, "AddMessage") == nil then rawset(fr, "AddMessage", function() end) end
+                    if k == "MicroMenu" and rawget(fr, "GenerateButtonInfos") == nil then rawset(fr, "GenerateButtonInfos", function() return {} end) end
+                end
                 if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
                 local data9 = st.frames.l9 and st.frames.fields9 and st.frames.fields9[k]
                 for _, ck in ipairs(f.keys or {}) do
@@ -3142,15 +3304,48 @@ function H.applySurface(st, surface)
         enum.GameRule = enum.GameRule or { HardcoreRuleset = 10, PvPRuleset = 213, RPRuleset = 214 }
     end
     if game then H.applyGameData(st, game, generic) end
+    -- Populate ITEM_QUALITY_COLORS[q].color (ColorMixin) when r/g/b are present (matches Blizzard's Color.lua / RareScanner).
+    local iqc = rawget(_G, "ITEM_QUALITY_COLORS")
+    local mkColor = rawget(_G, "CreateColor")
+    if type(iqc) == "table" and type(mkColor) == "function" then
+        for _, entry in pairs(iqc) do
+            if type(entry) == "table" and entry.color == nil and type(entry.r) == "number" and type(entry.g) == "number" and type(entry.b) == "number" then
+                entry.color = mkColor(entry.r, entry.g, entry.b, 1)
+            end
+        end
+    end
+    if st.frames.l9 and rawget(_G, "DebuffTypeColor") == nil then
+        rawset(_G, "DebuffTypeColor", {
+            none = { r = 0.80, g = 0, b = 0 },
+            [""] = { r = 0.80, g = 0, b = 0 },
+            Magic = { r = 0.20, g = 0.60, b = 1.00 },
+            Curse = { r = 0.60, g = 0.00, b = 1.00 },
+            Disease = { r = 0.60, g = 0.40, b = 0.00 },
+            Poison = { r = 0.00, g = 0.60, b = 0.00 },
+            Bleed = { r = 0.80, g = 0.00, b = 0.00 },
+        })
+    end
     -- A client on the processor path (surface.tooltipHooks) has TooltipDataProcessor; one on the script path has none (measured).
     if surface.tooltipHooks == "processor" then
         st.frames.postCalls = {}
+        st.frames.linePreCalls = {}
+        st.frames.linePostCalls = {}
         enum.TooltipDataType = enum.TooltipDataType or { Item = 0 }
         rawset(_G, "TooltipDataProcessor", {
             AddTooltipPostCall = function(kind, fn)
                 if type(fn) ~= "function" then error("Usage: TooltipDataProcessor.AddTooltipPostCall(tooltipType, postCall)", 2) end
                 local calls = st.frames.postCalls
                 calls[#calls + 1] = { kind = kind == enum.TooltipDataType.Item and "item" or "other", fn = fn }
+            end,
+            AddLinePreCall = function(lineType, fn)
+                if type(fn) ~= "function" then error("Usage: TooltipDataProcessor.AddLinePreCall(lineType, preCall)", 2) end
+                local calls = st.frames.linePreCalls
+                calls[#calls + 1] = { lineType = lineType, fn = fn }
+            end,
+            AddLinePostCall = function(lineType, fn)
+                if type(fn) ~= "function" then error("Usage: TooltipDataProcessor.AddLinePostCall(lineType, postCall)", 2) end
+                local calls = st.frames.linePostCalls
+                calls[#calls + 1] = { lineType = lineType, fn = fn }
             end,
         })
     elseif surface.tooltipHooks == "script" then
@@ -3404,7 +3599,30 @@ function H.applyTemplates(frames, f, templates, onLoads)
         if depth > 20 or seen[name] then return end
         seen[name] = true
         local def = frames.addonTemplates[name] or (frames.templates8 and frames.templates8[name])
+        if name:find("Secure", 1, true) or (def and def.protected) then f.protected = true end
         if def then applyDef(def, depth) end
+        if frames.l9 and name == "InputScrollFrameTemplate" and rawget(f, "EditBox") == nil then
+            local mk = rawget(_G, "CreateFrame")
+            if type(mk) == "function" then
+                local eb = mk("EditBox", nil, f)
+                rawset(f, "EditBox", eb)
+                if type(f.SetScrollChild) == "function" then f:SetScrollChild(eb) end
+            end
+        elseif frames.l9 and (name == "ActionButtonTemplate" or name == "ActionBarButtonTemplate") then
+            local fname = rawget(f, "name")
+            for _, key in ipairs({ "HotKey", "Count", "Name" }) do
+                if rawget(f, key) == nil and type(f.CreateFontString) == "function" then
+                    local fs = f:CreateFontString(fname and (fname .. key) or nil, "OVERLAY")
+                    rawset(f, key, fs)
+                    if fname then rawset(_G, fname .. key, fs) end
+                end
+            end
+            if rawget(f, "icon") == nil and type(f.CreateTexture) == "function" then
+                local tex = f:CreateTexture(fname and (fname .. "Icon") or nil, "BACKGROUND")
+                rawset(f, "icon", tex)
+                if fname then rawset(_G, fname .. "Icon", tex) end
+            end
+        end
     end
     function applyDef(def, depth)
         for name in tostring(def.inherits or ""):gmatch("[^,%s]+") do applyName(name, depth + 1) end
@@ -3452,13 +3670,13 @@ function H.applyTemplates(frames, f, templates, onLoads)
                 elseif s.handler == "OnLoad" then
                     local before = onLoads.fn[f]
                     if not before then onLoads.order[#onLoads.order + 1] = f; onLoads.fn[f] = fn
-                    elseif inherit == "prepend" then onLoads.fn[f] = function(...) fn(...); return before(...) end
-                    elseif inherit == "append" then onLoads.fn[f] = function(...) before(...); return fn(...) end
+                    elseif inherit == "prepend" then onLoads.fn[f] = function(...) before(...); return fn(...) end
+                    elseif inherit == "append" then onLoads.fn[f] = function(...) fn(...); return before(...) end
                     else onLoads.fn[f] = fn end
-                elseif inherit == "append" and f.scripts[s.handler] then
+                elseif inherit == "prepend" and f.scripts[s.handler] then
                     local before = f.scripts[s.handler]
                     f.scripts[s.handler] = function(...) before(...); return fn(...) end
-                elseif inherit == "prepend" and f.scripts[s.handler] then
+                elseif inherit == "append" and f.scripts[s.handler] then
                     local after = f.scripts[s.handler]
                     f.scripts[s.handler] = function(...) fn(...); return after(...) end
                 else f.scripts[s.handler] = fn end
@@ -3479,7 +3697,7 @@ local XML_REGIONS = { texture = true, fontstring = true, masktexture = true, lin
 -- started group stays playing until the addon stops or finishes it (unmeasured, chosen, gap W9).
 function H.makeAnimGroup(frames, parent)
     local g = stubFrame(frames, nil, nil, nil, parent)
-    local state = { playing = false, paused = false, done = false, looping = "NONE" }
+    local state = { playing = false, paused = false, done = false, looping = "NONE", anims = {} }
     local function fire(name, ...)
         local fn = rawget(g, "scripts") and g.scripts[name]
         if type(fn) == "function" then
@@ -3487,6 +3705,12 @@ function H.makeAnimGroup(frames, parent)
             if not ok then local h = rawget(_G, "geterrorhandler"); if type(h) == "function" then h()(err) end end
         end
     end
+    rawset(g, "CreateAnimation", function(_, animType, name)
+        local a = stubFrame(frames, nil, name, animType or "Animation", g)
+        state.anims[#state.anims + 1] = a
+        return a
+    end)
+    rawset(g, "GetAnimations", function() return unpack(state.anims) end)
     rawset(g, "Play", function() state.playing, state.paused, state.done = true, false, false; fire("OnPlay") end)
     rawset(g, "Pause", function() if state.playing then state.playing, state.paused = false, true; fire("OnPause") end end)
     rawset(g, "Stop", function()
@@ -3626,6 +3850,7 @@ function H.xmlChild(frames, parent, c, onLoads)
         end
     end
     if name then rawset(_G, name, child) end
+    if c.scrollChild and type(parent.SetScrollChild) == "function" then parent:SetScrollChild(child) end
     return child
 end
 -- An addon's XML widget at load time (#374): a virtual one becomes a template; any other is made now, with its parent, its
@@ -4069,7 +4294,7 @@ function H.uiSourceDir(client, given)
     if type(given) == "string" and given ~= "" then return given end
     -- A test file (luajit tests/test_x.lua) gives the same results whatever the tester's .ct.env sets: only a run that names a folder reads one.
     local script = type(arg) == "table" and arg[0] or ""
-    if script:match("[/\\]?test_[%w_]*%.lua$") then return nil end
+    if script:match("[/\\]?test_[%w_]*%.lua$") and os.getenv("CT_UI_SOURCE_ALLOW_TESTS") ~= "1" then return nil end
     local v = os.getenv(client == "era" and "CT_UI_SOURCE_ERA" or client == "forever" and "CT_UI_SOURCE_FOREVER" or "CT_UI_SOURCE_NONE")
     return v and v ~= "" and v or nil
 end
@@ -4412,13 +4637,24 @@ function H.budgeted(budget, fn, ...)
         if jitWasOn or jitDirty then jit.flush(); jitDirty = false end
         jit.off()
     end
-    local spent = 0
+    local spent, callBatch = 0, 0
     budgetActive = true
     -- The hook stays on once it trips, so a script that catches the error with pcall and loops again is stopped again.
     -- It never raises in this file's own code or in a C function, so it cannot fire after fn returns, while the hook is
     -- being taken off: the error always lands inside the script.
     debug.sethook(function(ev)
         if H.budgetPaused then return end
+        local cost = COUNT_STEP
+        if ev ~= "count" then
+            if H.budgetFakeFree then
+                callBatch = callBatch + 1
+                if callBatch < 32 then return end
+                callBatch = 0
+                cost = CALL_COST * 32
+            else
+                cost = CALL_COST
+            end
+        end
         -- Level 9 (fix/final-regress): the fake client's own work is not the addon's. A game method is one call; here it is a chain of Lua
         -- calls (a position read walks the anchors, a CVar read looks up a table), which used the addon's budget (a large skin addon
         -- ran out of it in a PLAYER_LOGIN handler that the game runs in well under a second). Only the work in the addon's and
@@ -4429,7 +4665,7 @@ function H.budgeted(budget, fn, ...)
             local src = fs and fs.short_src
             if src and (src == HARNESS_SRC or src:find("tests/fake_", 1, true) or src:find("tools/entry_runner", 1, true)) then return end
         end
-        spent = spent + (ev == "count" and COUNT_STEP or CALL_COST)
+        spent = spent + cost
         if spent > budget then
             local where = debug.getinfo(2, "S")
             if where and (where.short_src == HARNESS_SRC or where.what == "C") then return end

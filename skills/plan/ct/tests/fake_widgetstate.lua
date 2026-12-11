@@ -198,7 +198,13 @@ computeRect = function(self, depth, memo)
     end
     local sc = effScale(self)
     local pts = slots(self).points
-    if not pts or #pts == 0 then return nil end
+    if not pts or #pts == 0 then
+        if self == rawget(_G, "Minimap") then
+            local r = screen()
+            return { l = (r.w - 156) * sc, b = (r.h - 164) * sc, w = 140 * sc, h = 140 * sc }
+        end
+        return nil
+    end
     local w, h = (W[self] and W[self].w or 0) * sc, (W[self] and W[self].h or 0) * sc
     local left, right, cx, bottom, top, cy
     for _, p in ipairs(pts) do
@@ -394,6 +400,48 @@ function X.StartMoving(self) record(self, "StartMoving"); slots(self).dragging =
 function X.StartSizing(self, ...) record(self, "StartSizing", ...); slots(self).dragging = true end
 function X.StopMovingOrSizing(self) record(self, "StopMovingOrSizing"); slots(self).dragging = false end
 function X.IsDragging(self) return slots(self).dragging and true or false end
+function X.SetMovable(self, on) record(self, "SetMovable", on); slots(self).movable = on and true or false end
+function X.IsMovable(self) return slots(self).movable and true or false end
+function X.RegisterForClicks(self, ...)
+    record(self, "RegisterForClicks", ...)
+    local set = {}
+    for i = 1, select("#", ...) do
+        local tok = select(i, ...)
+        if type(tok) == "string" then set[tok:lower()] = true end
+    end
+    slots(self).registeredClicks = set
+end
+function X.RegisterForDrag(self, ...)
+    record(self, "RegisterForDrag", ...)
+    local set = {}
+    for i = 1, select("#", ...) do
+        local tok = select(i, ...)
+        if type(tok) == "string" then set[tok:lower()] = true end
+    end
+    slots(self).registeredDrags = set
+end
+function X.EnableKeyboard(self, on) record(self, "EnableKeyboard", on); slots(self).keyboardEnabled = on and true or false end
+function X.IsKeyboardEnabled(self)
+    local s = slots(self)
+    if s.keyboardEnabled ~= nil then return s.keyboardEnabled end
+    return tostring(rawget(self, "kind") or ""):lower() == "editbox"
+end
+function X.EnableMouseWheel(self, on) record(self, "EnableMouseWheel", on); slots(self).mouseWheelEnabled = on and true or false end
+function X.IsMouseWheelEnabled(self) return slots(self).mouseWheelEnabled and true or false end
+function X._clickRegistered(self, button)
+    local s = slots(self)
+    local reg = s.registeredClicks
+    local btn = tostring(button or "LeftButton"):lower()
+    if not reg then return btn == "leftbutton" end
+    return reg.anyup or reg.anydown or reg[btn .. "up"] or reg[btn .. "down"] or reg[btn] or false
+end
+function X._dragRegistered(self, button)
+    local s = slots(self)
+    local reg = s.registeredDrags
+    if not reg then return false end
+    local btn = tostring(button or "LeftButton"):lower()
+    return reg[btn] or false
+end
 function X.SetParentKey(self, key)
     local p = parentOf(self)
     slots(self).parentKey = key
@@ -594,6 +642,8 @@ for name in ([[SetScript HookScript GetScript HasScript SetAttribute GetAttribut
 end
 
 local cache = setmetatable({}, { __mode = "k" })
+function M._clickRegistered(self, button) return X._clickRegistered(self, button) end
+function M._dragRegistered(self, button) return X._dragRegistered(self, button) end
 -- The level 9 function for method k, or nil when the state model has none (the typed default answers).
 function M.member(frames, k)
     local c = cache[frames]

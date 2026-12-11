@@ -39,7 +39,7 @@ Pick one of the three options below. You do not need a git checkout unless you c
 ### Option A: Toolkit zip (any editor or coding agent)
 
 1. Download `CheckThat-toolkit-<version>.zip` from a CheckThat GitHub release.
-2. Unzip it into your coding agent's skills folder—`~/.claude/skills` for Claude Code, `~/.codex/skills` for Codex, or any tools folder you prefer (for example `~/tools/checkthat` on macOS/Linux or `$HOME\tools\checkthat` on Windows). It contains `ct-test-plan/` and `ct-verify/` side by side.
+2. Unzip it into your coding agent's skills folder—`~/.claude/skills` for Claude Code, `~/.codex/skills` for Codex, `~/.gemini/config/skills` for Antigravity (`agy`), or any tools folder you prefer (for example `~/tools/checkthat` on macOS/Linux or `$HOME\tools\checkthat` on Windows). It contains `ct-test-plan/` and `ct-verify/` side by side.
 3. Run the one-time Python setup (replace `<skills-dir>` with the folder where you unzipped it):
 
    - **macOS / Linux:**

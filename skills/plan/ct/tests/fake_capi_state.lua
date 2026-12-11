@@ -190,7 +190,26 @@ return function(env)
         local c = C()
         local bg = c and c.bags[bag]
         local it = bg and bg.slots[slot]
-        if it then S.used[#S.used + 1] = { bag = bag, slot = slot, id = it.id, unit = unit } end
+        if it then
+            S.used[#S.used + 1] = { bag = bag, slot = slot, id = it.id, unit = unit }
+            if c.merchant ~= nil and (tonumber(it.sellPrice) or 0) > 0 then
+                local function doSell()
+                    local curItem = bg.slots[slot]
+                    if not curItem then return end
+                    local gain = (tonumber(curItem.sellPrice) or 0) * (tonumber(curItem.count) or 1)
+                    bg.slots[slot] = nil
+                    c.money = (c.money or 0) + gain
+                    fire("PLAYER_MONEY")
+                    fire("BAG_UPDATE", tonumber(bag))
+                    fire("BAG_UPDATE_DELAYED")
+                end
+                if st.delayedServer and st.serverQueue then
+                    st.serverQueue[#st.serverQueue + 1] = doSell
+                else
+                    doSell()
+                end
+            end
+        end
     end)
     -- Blizzard: the bag slots of the paper doll follow the backpack, ContainerIDToInventoryID(1) is slot 20.
     def("C_Container.ContainerIDToInventoryID", function(id) return tonumber(id) and tonumber(id) + 19 or nil end)
