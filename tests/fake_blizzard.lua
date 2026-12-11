@@ -919,8 +919,10 @@ return function(env)
         return ("|T%s:%d:%d:%d:%d|t"):format(file, height or width, width, xOffset or 0, yOffset or 0)
     end
     defs.CreateTextureMarkup = function(file, fileWidth, fileHeight, width, height, left, right, top, bottom, xOffset, yOffset)
-        return ("|T%s:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d|t"):format(file, height, width, xOffset or 0, yOffset or 0, fileWidth, fileHeight,
-            left * fileWidth, right * fileWidth, top * fileHeight, bottom * fileHeight)
+        local fw, fh = tonumber(fileWidth) or 0, tonumber(fileHeight) or 0
+        return ("|T%s:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d|t"):format(tostring(file or ""), tonumber(height) or 0, tonumber(width) or 0,
+            tonumber(xOffset) or 0, tonumber(yOffset) or 0, fw, fh,
+            (tonumber(left) or 0) * fw, (tonumber(right) or 0) * fw, (tonumber(top) or 0) * fh, (tonumber(bottom) or 0) * fh)
     end
     -- Any vertex color adds all three (a missing red or green is 0; a missing blue stays nil and fails the format, as in the game).
     defs.CreateAtlasMarkup = function(atlasName, width, height, offsetX, offsetY, rVertexColor, gVertexColor, bVertexColor)

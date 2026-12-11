@@ -1619,6 +1619,7 @@ function H.level7(st, opts)
             if rawget(_G, cname) == nil then
                 local cfi = stubFrame(frames, nil, cname, cfKind, _G.UIParent, true)
                 cfi.visibleLines = {}
+                cfi.AddMessage = cf.AddMessage
                 rawset(_G, cname, cfi)
             end
             local ename = cname .. "EditBox"
@@ -3011,6 +3012,7 @@ function H.applyGameData(st, game, generic)
                     if k:match("^ChatFrame%d+$") and rawget(fr, "visibleLines") == nil then rawset(fr, "visibleLines", {}) end
                     if (k == "StatusTrackingBarManager" or k == "MainStatusTrackingBarContainer" or k == "SecondaryStatusTrackingBarContainer") and rawget(fr, "bars") == nil then rawset(fr, "bars", {}) end
                     if k == "ContainerFrameCombinedBags" or k:match("^ContainerFrame%d+$") then fr.shown = false end
+                    if k == "PetActionBar" and rawget(fr, "actionButtons") == nil then rawset(fr, "actionButtons", {}) end
                 end
                 if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
                 local data9 = st.frames.l9 and st.frames.fields9 and st.frames.fields9[k]

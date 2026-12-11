@@ -935,6 +935,10 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 assert(type(sdata) == "table" and sdata.setting == s, "Settings.CreateSettingInitializerData")
                 si:SetSetting(s)
                 assert(ChatFrame2 ~= nil and ChatFrame2EditBox ~= nil, "ChatFrame2..10 and EditBoxes exist")
+                assert(type(ChatFrame2.AddMessage) == "function", "ChatFrame2.AddMessage")
+                local ctr = CreateCounter()
+                assert(ctr() == 1 and ctr() == 2, "CreateCounter")
+                assert(type(CreateTextureMarkup("tex", nil, nil, 16, 16, nil, nil, nil, nil)) == "string", "CreateTextureMarkup nil-safe")
                 return "ok"
             end,
         },
