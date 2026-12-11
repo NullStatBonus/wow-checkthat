@@ -564,7 +564,7 @@ local function clampAlpha(a)
 end
 -- The getters level 7 answers with the right types; below it they are the chainable stub. The rest of a frame stays as it was.
 local REAL = {
-    GetName = function(self) return rawget(self, "name") end,
+    GetName = function(self) local n = rawget(self, "name"); if type(n) == "string" then return n end end,
     GetParent = function(self) return W[self] and W[self].parent end,
     SetParent = function(self, p)
         if type(p) == "string" then p = rawget(_G, p) end
@@ -2995,6 +2995,7 @@ function H.applyGameData(st, game, generic)
                     H.blizzardFrames[fr] = true
                     if k:match("^ChatFrame%d+$") and rawget(fr, "visibleLines") == nil then rawset(fr, "visibleLines", {}) end
                     if (k == "StatusTrackingBarManager" or k == "MainStatusTrackingBarContainer" or k == "SecondaryStatusTrackingBarContainer") and rawget(fr, "bars") == nil then rawset(fr, "bars", {}) end
+                    if k == "ContainerFrameCombinedBags" or k:match("^ContainerFrame%d+$") then fr.shown = false end
                 end
                 if f.protected then fr.protected = true end -- measured: IsProtected was true for it in game
                 local data9 = st.frames.l9 and st.frames.fields9 and st.frames.fields9[k]

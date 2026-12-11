@@ -654,6 +654,7 @@ return function(env)
         d["GameTooltip_OnLoad"] = function() end
         d["GameTooltipUnitHealthBarMixin.OnLoad"] = function() end
         d["table.freeze"] = function(t) return t end
+        d["GetCurrentEnvironment"] = function() return _G end
         d["table.keys"] = function(t)
             local out = {}
             if type(t) == "table" then for k in pairs(t) do out[#out + 1] = k end end

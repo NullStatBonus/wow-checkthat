@@ -919,6 +919,12 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 curve:AddPoint(1, CreateColor(0, 1, 0, 1))
                 local col = UnitHealthPercent("player", true, curve)
                 assert(type(col) == "table" and type(col.GetRGB) == "function", "UnitHealthPercent evaluates ColorCurve")
+
+                assert(GetCurrentEnvironment() == _G, "GetCurrentEnvironment returns _G")
+                assert(ContainerFrame1:IsShown() == false, "ContainerFrame1 starts hidden")
+                local anon = CreateFrame("Frame")
+                anon.name = {}
+                assert(anon:GetName() == nil, "GetName returns nil for non-string name")
                 return "ok"
             end,
         },
