@@ -1576,7 +1576,16 @@ return function(env)
         return S.player.loggingCombat and true or false
     end
     d.Screenshot = function() S.screenshots = (S.screenshots or 0) + 1; fire("SCREENSHOT_STARTED"); fire("SCREENSHOT_SUCCEEDED") end
-    d.RequestTimePlayed = function() local t = S.player.timePlayed or {}; fire("TIME_PLAYED_MSG", t.total or 0, t.level or 0) end
+    d.RequestTimePlayed = function()
+        local t = S.player.timePlayed or {}
+        local total, level = t.total or 0, t.level or 0
+        local ct = rawget(_G, "C_Timer")
+        if ct and type(ct.After) == "function" then
+            ct.After(0, function() fire("TIME_PLAYED_MSG", total, level) end)
+        else
+            fire("TIME_PLAYED_MSG", total, level)
+        end
+    end
     d.FlashClientIcon = function() S.player.flashed = true end
     d.GetAddOnMemoryUsage = function(a) local m = S.player.addonMemory or {}; local k = type(a) == "number" and rawget(_G, "GetAddOnInfo") and (rawget(_G, "GetAddOnInfo")(a)) or a; return m[k] or 0 end
     d.GetAddOnCPUUsage = function(a) local m = S.player.addonCPU or {}; local k = type(a) == "number" and rawget(_G, "GetAddOnInfo") and (rawget(_G, "GetAddOnInfo")(a)) or a; return m[k] or 0 end

@@ -548,10 +548,10 @@ test("level 9 bar-api: the spec groups, a title, the net stats, the time played 
         local idle = J(GetNumTalentGroups(), GetActiveTalentGroup(), GetNetStats(), IsTrialAccount(), LoggingCombat(), GetBindLocation())
         ctx.character({ player = { net = { bandwidthIn = 1.5, latencyHome = 30, latencyWorld = 45 }, timePlayed = { total = 1000, level = 60 }, trial = true, bindLocation = "Goldshire",
             dead = true }, talents = { groups = 2, activeGroup = 2, tabs = { { name = "Arms", talents = { { name = "Deflection", rank = 3, maxRank = 5, id = 9 } } }, { name = "Fury", talents = {} } } } })
-        RequestTimePlayed(); Screenshot(); LoggingCombat(true); RepopMe()
+        RequestTimePlayed(); Screenshot(); LoggingCombat(true); RepopMe(); ctx.advance(0)
         return idle .. "#" .. J(GetNumTalentGroups(), GetActiveTalentGroup(), GetNetStats(), IsTrialAccount(), LoggingCombat(), GetBindLocation(), GetPrimaryTalentTree(), UnitIsGhost("player"), UnitIsDead("player")) ..
             "#" .. table.concat(got, ",")
-    end, ERA), "returned [1|1|0|false|false|#2|2|1.5|true|true|Goldshire|1|true|false#TIME_PLAYED_MSG|1000|60,SCREENSHOT_SUCCEEDED,PLAYER_ALIVE]")
+    end, ERA), "returned [1|1|0|false|false|#2|2|1.5|true|true|Goldshire|1|true|false#SCREENSHOT_SUCCEEDED,PLAYER_ALIVE,TIME_PLAYED_MSG|1000|60]")
 end)
 
 test("level 9 bar-api: a clean state gives the old idle answers and a bad area raises", function()
