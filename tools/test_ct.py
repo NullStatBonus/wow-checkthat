@@ -7553,6 +7553,28 @@ class EmpiricalLoopTests(unittest.TestCase):
         self.assertEqual(rc, 0, out.getvalue())
         self.assertIn("Behavioral confidence:", out.getvalue())
 
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_no_optional_deps_skips_optional_sibling_addon(self):
+        with tempfile.TemporaryDirectory() as root:
+            opt = os.path.join(root, "OptLib")
+            os.makedirs(opt)
+            with open(os.path.join(opt, "OptLib.toc"), "w") as f:
+                f.write("## Interface: 11509\nOptLib.lua\n")
+            with open(os.path.join(opt, "OptLib.lua"), "w") as f:
+                f.write("OPT_LIB_LOADED = true\n")
+            app = os.path.join(root, "MyApp")
+            os.makedirs(os.path.join(app, "tests"))
+            with open(os.path.join(app, "MyApp.toc"), "w") as f:
+                f.write("## Interface: 11509\n## OptionalDeps: OptLib\nMyApp.lua\n")
+            with open(os.path.join(app, "MyApp.lua"), "w") as f:
+                f.write("MY_APP_SAW_OPT = OPT_LIB_LOADED == true\n")
+            with open(os.path.join(app, "tests", "test_opt.lua"), "w") as f:
+                f.write('local ct = ...\nct.test("checks opt", function() assert(MY_APP_SAW_OPT == false, "expected OptLib skipped") end)\n')
+            got_with = ct.addon_tests(app, client="era", jobs=1, optional_deps=True)
+            self.assertFalse(got_with["results"][0]["ok"], "with optional_deps=True, OptLib should load")
+            got_without = ct.addon_tests(app, client="era", jobs=1, optional_deps=False)
+            self.assertTrue(got_without["results"][0]["ok"], got_without["results"][0].get("detail"))
+
 
 if __name__ == "__main__":
     unittest.main()

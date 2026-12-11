@@ -260,7 +260,12 @@ return function(env)
         return isSecRestricted(client, S, "health") and makeSecret(v) or v
     end, 0)
     onUnit("UnitHealthMax", function(r) return r.maxHealth end, 0)
-    onUnit("UnitHealthPercent", function(r) return r.maxHealth > 0 and (r.dead and 0 or r.health) / r.maxHealth or 0 end, 0) -- a ratio: measured, Era 1.15.9 (gap U4)
+    d.UnitHealthPercent = function(unit, _, curve)
+        local r = unitRec(unit)
+        local pct = r and (r.maxHealth > 0 and (r.dead and 0 or r.health) / r.maxHealth or 0) or 0
+        if type(curve) == "table" and type(curve.Evaluate) == "function" then return curve:Evaluate(pct) end
+        return pct
+    end -- a ratio: measured, Era 1.15.9 (gap U4)
     local function powerOf(r) local t = POWER[r.class or ""] or { 0, "MANA" }; return r.powerType or t[1], t[2] end
     def("UnitPower", function(before, u, kind)
         local r = unitRec(u)
@@ -1571,7 +1576,16 @@ return function(env)
         return S.player.loggingCombat and true or false
     end
     d.Screenshot = function() S.screenshots = (S.screenshots or 0) + 1; fire("SCREENSHOT_STARTED"); fire("SCREENSHOT_SUCCEEDED") end
-    d.RequestTimePlayed = function() local t = S.player.timePlayed or {}; fire("TIME_PLAYED_MSG", t.total or 0, t.level or 0) end
+    d.RequestTimePlayed = function()
+        local t = S.player.timePlayed or {}
+        local total, level = t.total or 0, t.level or 0
+        local ct = rawget(_G, "C_Timer")
+        if ct and type(ct.After) == "function" then
+            ct.After(0, function() fire("TIME_PLAYED_MSG", total, level) end)
+        else
+            fire("TIME_PLAYED_MSG", total, level)
+        end
+    end
     d.FlashClientIcon = function() S.player.flashed = true end
     d.GetAddOnMemoryUsage = function(a) local m = S.player.addonMemory or {}; local k = type(a) == "number" and rawget(_G, "GetAddOnInfo") and (rawget(_G, "GetAddOnInfo")(a)) or a; return m[k] or 0 end
     d.GetAddOnCPUUsage = function(a) local m = S.player.addonCPU or {}; local k = type(a) == "number" and rawget(_G, "GetAddOnInfo") and (rawget(_G, "GetAddOnInfo")(a)) or a; return m[k] or 0 end
@@ -1944,6 +1958,7 @@ return function(env)
     d.GetBattlefieldScore = function(i)
         local s = S.pvp and S.pvp.scores and S.pvp.scores[tonumber(i) or 0]
         if s then return s.name, s.killingBlows or 0, s.honorableKills or 0, s.deaths or 0, s.honorGained or 0, s.faction or 0, s.rank or 0, s.race, s.class, s.classToken, s.damageDone or 0, s.healingDone or 0 end
+        return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
     end
     d.GetNumArenaOpponentSpecs = function() return S.pvp and S.pvp.arena and #S.pvp.arena or 0 end
     d.GetArenaOpponentSpec = function(i) local a = S.pvp and S.pvp.arena and S.pvp.arena[tonumber(i) or 0]; if a then return a.specID, a.gender or 2 end end
@@ -2131,7 +2146,11 @@ return function(env)
     local function expansion() return S.player.expansion or rawget(_G, "LE_EXPANSION_LEVEL_CURRENT") end
     d.GetExpansionLevel = function() return expansion() end
     d.ClassicExpansionAtLeast = function(n) local e = expansion(); return e ~= nil and tonumber(n) ~= nil and e >= n end
-    d.GetMaxLevelForExpansionLevel = function(n) local t = rawget(_G, "MAX_PLAYER_LEVEL_TABLE"); return type(t) == "table" and t[n] or nil end
+    d.GetMaxLevelForExpansionLevel = function(n)
+        local t = rawget(_G, "MAX_PLAYER_LEVEL_TABLE")
+        if type(t) == "table" and t[n] ~= nil then return t[n] end
+        return 60
+    end
     d.GetMaxLevelForPlayerExpansion = function()
         local t, e = rawget(_G, "MAX_PLAYER_LEVEL_TABLE"), expansion()
         if type(t) == "table" and e and t[e] then return t[e] end

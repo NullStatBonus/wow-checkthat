@@ -280,8 +280,15 @@ return function(env)
             end
             if l9 and rel:lower():match("%.toc$") then return false end
             if env.addonsRoot and env.io then
-                local f = env.io.open(env.addonsRoot .. "/" .. rel, "rb")
+                local base = env.addonsRoot .. "/" .. rel
+                local f = env.io.open(base, "rb")
                 if f then f:close(); return true end
+                if l9 and not rel:match("%.%w+$") then
+                    for _, ext in ipairs({ ".blp", ".tga", ".BLP", ".TGA" }) do
+                        local ef = env.io.open(base .. ext, "rb")
+                        if ef then ef:close(); return true end
+                    end
+                end
                 return false
             end
             return true
@@ -581,19 +588,81 @@ return function(env)
                 AddMirroredInitializer = function(_, init) inits[#inits + 1] = init; return init end,
             }
         end
-        d["Settings.CreateCheckboxInitializer"] = function(settingObj, options, tooltip)
-            local init = { data = { setting = settingObj, options = options, tooltip = tooltip } }
+        local function makeInitializer(settingObj, options, tooltip, name)
+            local init = { data = { setting = settingObj, options = options, tooltip = tooltip, name = name } }
             function init:GetSetting() return self.data.setting end
-            function init:GetName() return settingObj and settingObj.GetName and settingObj:GetName() or "" end
+            function init:SetSetting(s) self.data.setting = s end
+            function init:GetName() return name or (settingObj and settingObj.GetName and settingObj:GetName()) or "" end
+            function init:GetData() return self.data end
             function init:AddModifyPredicate() end
             function init:AddShownPredicate() end
             function init:SetParentInitializer() end
+            function init:IsParentInitializerInLayout() return true end
+            function init:AddSearchTags() end
+            function init:SetSearchIgnoredInLayout() end
+            function init:Indent() end
             return init
+        end
+        d["Settings.CreateCheckboxInitializer"] = function(settingObj, options, tooltip)
+            return makeInitializer(settingObj, options, tooltip)
+        end
+        d["Settings.CreateSliderInitializer"] = function(settingObj, options, tooltip)
+            return makeInitializer(settingObj, options, tooltip)
+        end
+        d["Settings.CreateDropdownInitializer"] = function(settingObj, options, tooltip)
+            return makeInitializer(settingObj, options, tooltip)
+        end
+        d["Settings.CreateElementInitializer"] = function(frameTemplate, data)
+            local init = makeInitializer(data and data.setting, data and data.options, data and data.tooltip, data and data.name)
+            init.frameTemplate = frameTemplate
+            if type(data) == "table" then for k, v in pairs(data) do init.data[k] = v end end
+            return init
+        end
+        d["Settings.CreateControlInitializer"] = function(frameTemplate, settingObj, options, tooltip)
+            local init = makeInitializer(settingObj, options, tooltip)
+            init.frameTemplate = frameTemplate
+            return init
+        end
+        d["Settings.CreatePanelInitializer"] = d["Settings.CreateElementInitializer"]
+        d["Settings.CreateSettingInitializerData"] = function(settingObj, options, tooltip)
+            return { setting = settingObj, options = options, tooltip = tooltip, name = settingObj and settingObj.GetName and settingObj:GetName() or "" }
+        end
+        d["CreateSettingsButtonInitializer"] = function(name, buttonText, buttonClick, tooltip, addSearchTags)
+            local init = makeInitializer(nil, nil, tooltip, name)
+            init.data.buttonText = buttonText
+            init.data.buttonClick = buttonClick
+            return init
+        end
+        d["CreateSettingsListSectionHeaderInitializer"] = function(name, tooltip)
+            return makeInitializer(nil, nil, tooltip, name)
+        end
+        d["CreateSettingsExpandableSectionInitializer"] = d["CreateSettingsListSectionHeaderInitializer"]
+        d["CreateSettingsCheckboxSliderInitializer"] = function(cbSetting, cbLabel, cbTooltip, sliderSetting, sliderOptions, sliderLabel, sliderTooltip)
+            return makeInitializer(cbSetting, sliderOptions, cbTooltip, cbLabel)
+        end
+        d["CreateSettingsCheckboxDropdownInitializer"] = function(cbSetting, cbLabel, cbTooltip, ddSetting, ddOptions, ddLabel, ddTooltip)
+            return makeInitializer(cbSetting, ddOptions, cbTooltip, cbLabel)
+        end
+        d["ContainerFrameItemButtonMixin.GetBagID"] = function(self)
+            local p = type(self) == "table" and type(self.GetParent) == "function" and self:GetParent()
+            if type(p) == "table" and type(p.GetID) == "function" then
+                local id = p:GetID()
+                if type(id) == "number" then return id end
+            end
+            return 0
+        end
+        d["ContainerFrameMixin.GetBagID"] = function(self)
+            if type(self) == "table" and type(self.GetID) == "function" then
+                local id = self:GetID()
+                if type(id) == "number" then return id end
+            end
+            return 0
         end
         d["Settings.GetValue"] = function(variable)
             local s = settingsByVar[variable]
             if s then return s:GetValue() end
         end
+        d["Settings.GetSetting"] = function(variable) return settingsByVar[variable] end
         d["SettingsListMixin.OnLoad"] = function() end
         d["ProxySettingMixin.Init"] = function(self, name, variable, variableType, defaultValue, getValue, setValue)
             if type(self) == "table" then
@@ -604,6 +673,140 @@ return function(env)
         d["GameTooltip_OnLoad"] = function() end
         d["GameTooltipUnitHealthBarMixin.OnLoad"] = function() end
         d["table.freeze"] = function(t) return t end
+        d["CreateCounter"] = function(initial)
+            local count = tonumber(initial) or 0
+            return function() count = count + 1; return count end
+        end
+        d["DebuffTypeColor"] = {
+            none = { r = 0.80, g = 0, b = 0 },
+            [""] = { r = 0.80, g = 0, b = 0 },
+            Magic = { r = 0.20, g = 0.60, b = 1.00 },
+            Curse = { r = 0.60, g = 0.00, b = 1.00 },
+            Disease = { r = 0.60, g = 0.40, b = 0.00 },
+            Poison = { r = 0.00, g = 0.60, b = 0.00 },
+            Bleed = { r = 0.80, g = 0.00, b = 0.00 },
+        }
+        d["GetCurrentEnvironment"] = function() return _G end
+        d["table.create"] = function() return {} end
+        d["table.removevalue"] = function(t, val)
+            if type(t) ~= "table" then return 0 end
+            local removed = 0
+            for i = #t, 1, -1 do
+                if t[i] == val then table.remove(t, i); removed = removed + 1 end
+            end
+            return removed
+        end
+        d["table.getcountinfo"] = function(t)
+            if type(t) ~= "table" then return 0, 0 end
+            local narr, nhash = #t, 0
+            for k in pairs(t) do
+                if type(k) ~= "number" or k < 1 or k > narr or k % 1 ~= 0 then nhash = nhash + 1 end
+            end
+            return narr, nhash
+        end
+        d["table.keys"] = function(t)
+            local out = {}
+            if type(t) == "table" then for k in pairs(t) do out[#out + 1] = k end end
+            return out
+        end
+        d["GetKeysArray"] = d["table.keys"]
+        d["GetValuesArray"] = function(t)
+            local out = {}
+            if type(t) == "table" then for _, v in pairs(t) do out[#out + 1] = v end end
+            return out
+        end
+        d["C_PetJournal.GetNumPets"] = function() return 0, 0 end
+        d["C_ToyBox.GetNumFilteredToys"] = function() return 0 end
+        d["C_ToyBox.GetNumToys"] = function() return 0 end
+        d["C_ToyBox.GetNumTotalDisplayedToys"] = function() return 0 end
+        d["C_ToyBox.GetNumLearnedDisplayedToys"] = function() return 0 end
+        d["SharedTooltip_OnLoad"] = function() end
+        d["UIPanelButton_OnLoad"] = function() end
+        d["UICheckButtonFontString_SetParentKeyAlias"] = function(self)
+            if type(self) == "table" and type(self.GetParent) == "function" then
+                local p = self:GetParent()
+                if type(p) == "table" then
+                    p.text = self
+                    if p.Text == nil then p.Text = self end
+                end
+            end
+        end
+        d["StripHyperlinks"] = function(text)
+            if type(text) ~= "string" then return "" end
+            local out = text:gsub("|H[^|]*|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T[^|]*|t", ""):gsub("|A[^|]*|a", "")
+            return out
+        end
+        d["C_StringUtil.StripHyperlinks"] = d["StripHyperlinks"]
+        d["CalculateTotalNumberOfFreeBagSlots"] = function()
+            local total = 0
+            local fn = _G.C_Container and _G.C_Container.GetContainerNumFreeSlots or _G.GetContainerNumFreeSlots
+            if type(fn) == "function" then
+                for bag = 0, 4 do
+                    local free = fn(bag)
+                    if type(free) == "number" then total = total + free end
+                end
+            end
+            return total
+        end
+        d["C_Container.CalculateTotalNumberOfFreeBagSlots"] = d["CalculateTotalNumberOfFreeBagSlots"]
+        d["C_Texture.GetAtlasElements"] = function() return {} end
+        d["GetChatWindowInfo"] = function(i)
+            local idx = tonumber(i) or 1
+            local name = idx == 1 and "General" or (idx == 2 and "Combat Log" or "")
+            return name, 14, 0, 0, 0, 0.16, idx <= 2, false, idx <= 2 and idx or nil, false
+        end
+        d["EnumUtil.MakeEnum"] = function(...)
+            local enum = {}
+            for i = 1, select("#", ...) do
+                local k = select(i, ...)
+                if k ~= nil then enum[k] = i end
+            end
+            return enum
+        end
+        d["ChatFrameEditBoxMixin.OnEditFocusGained"] = function() end
+        d["ChatFrameEditBoxMixin.OnEditFocusLost"] = function() end
+        d["ChatFrameEditBoxMixin.OnTextChanged"] = function() end
+        d["ChatFrameEditBoxMixin.OnTextSet"] = function() end
+        d["ScrollingFontMixin.GetFontString"] = function(self)
+            if not rawget(self, "FontString") and type(self.CreateFontString) == "function" then
+                self.FontString = self:CreateFontString()
+            end
+            return rawget(self, "FontString")
+        end
+        d["ScrollingFontMixin.GetScrollBox"] = function(self)
+            if not rawget(self, "ScrollBox") then
+                local sb = _G.CreateFrame("Frame", nil, self)
+                if type(_G.ScrollBoxListMixin) == "table" then
+                    for k, v in pairs(_G.ScrollBoxListMixin) do rawset(sb, k, v) end
+                end
+                self.ScrollBox = sb
+            end
+            return rawget(self, "ScrollBox")
+        end
+        d["ScrollingFontMixin.SetText"] = function(self, text)
+            local fs = self:GetFontString()
+            if fs and type(fs.SetText) == "function" then fs:SetText(text) end
+        end
+        d["UIPanelScrollFrame_OnLoad"] = function() end
+        d["ipairs_reverse"] = function(t)
+            local function iter(tbl, i)
+                i = i - 1
+                if i > 0 then return i, tbl[i] end
+            end
+            return iter, t, #t + 1
+        end
+        d["ConvertSecondsToUnits"] = function(timestamp)
+            timestamp = math.max(tonumber(timestamp) or 0, 0)
+            local days = math.floor(timestamp / 86400)
+            timestamp = timestamp - days * 86400
+            local hours = math.floor(timestamp / 3600)
+            timestamp = timestamp - hours * 3600
+            local minutes = math.floor(timestamp / 60)
+            timestamp = timestamp - minutes * 60
+            local seconds = math.floor(timestamp)
+            local milliseconds = math.floor((timestamp - seconds) * 1000)
+            return { timestamp = timestamp, days = days, hours = hours, minutes = minutes, seconds = seconds, milliseconds = milliseconds }
+        end
         d["C_RestrictedActions.GetAddOnRestrictionState"] = function()
             local enum = rawget(_G, "Enum")
             local states = type(enum) == "table" and enum.AddOnRestrictionState
@@ -728,7 +931,7 @@ return function(env)
         d["C_CurrencyInfo.GetCurrencyInfo"] = function(id)
             if type(id) ~= "number" then return nil end
             return { name = "Currency " .. id, description = "", isHeader = false, isHeaderExpanded = false, isTypeUnused = false,
-                isShowInBackpack = false, quantity = 0, trackedQuantity = 0, iconFileID = 0, maxQuantity = 0, canEarnPerWeek = false,
+                isShowInBackpack = false, quantity = 0, trackedQuantity = 0, iconFileID = nil, maxQuantity = 0, canEarnPerWeek = false,
                 quantityEarnedThisWeek = 0, isTradeable = false, quality = 1, maxWeeklyQuantity = 0, totalEarned = 0, discovered = false,
                 useTotalEarnedForMaxQty = false }
         end
@@ -752,7 +955,7 @@ return function(env)
             "C_DeathInfo.GetCorpseMapPosition", "C_DamageMeter.GetCombatSessionFromType", "C_DamageMeter.GetCombatSessionFromID",
             "C_AssistedCombat.GetActionSpell", "C_AreaPoiInfo.GetAreaPOIInfo", "C_ActionBar.FindAssistedCombatActionButtons",
             "C_UnitAuras.GetAuraDispelTypeColor", "C_PlayerInfo.GetPlayerMythicPlusRatingSummary",
-            "C_ClassTalents.GetLastSelectedSavedConfigID", "C_ChallengeMode.GetDungeonScoreRarityColor", "C_Texture.GetAtlasElements",
+            "C_ClassTalents.GetLastSelectedSavedConfigID", "C_ChallengeMode.GetDungeonScoreRarityColor",
             "C_SpellBook.FindBaseSpellByID", "C_EditMode.GetAccountSettings", "GetUnitPowerBarStringsByID",
             "C_UnitAuras.GetCooldownAuraBySpellID", "C_Traits.GetTreeHash", "C_Item.GetItemSpecInfo", "C_Item.GetItemQuality",
             "C_Item.GetItemName", "C_Item.GetItemMaxStackSizeByID", "C_Item.GetItemMaxStackSize", "C_Item.GetItemInventoryTypeByID",

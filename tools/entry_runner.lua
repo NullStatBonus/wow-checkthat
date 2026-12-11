@@ -165,37 +165,100 @@ end
 -- The Lua 5.1 scanner (tools/lua51_check.lua) runs over every file first: LuaJIT accepts syntax the game rejects.
 -- An escape the game reads as a plain letter (\x, \M) is a warning, not a failure (#375): the file loads with the string
 -- Lua 5.1 makes of it (Lua51.fixText). Returns chunks, nil, warnings or false, err.
+local tocCompileCache = {}
+local function materializeChunks(H, items)
+    local chunks = {}
+    for i = 1, #items do
+        local it = items[i]
+        if it.widget then
+            local def = it.widget
+            chunks[i] = function() H.xmlWidget(def) end
+        else
+            chunks[i] = it.chunk
+        end
+    end
+    return chunks
+end
 local function compileToc(Lua51, H, path, tocOpts)
-    local files, err = H.tocFiles(path, tocOpts)
-    if not files then return false, err end
-    local found, warnings, fix = {}, tocOpts and tocOpts.warnings or {}, {}
+    local cacheKey
+    if tocOpts and tocOpts.cache then
+        cacheKey = table.concat({ tostring(path), tostring(tocOpts.client), tostring(tocOpts.xml), tostring(tocOpts.xmlCaseless), tostring(tocOpts.l9) }, "\0")
+        local hit = tocCompileCache[cacheKey]
+        if hit then
+            local outWarn = tocOpts.warnings or {}
+            for _, w in ipairs(hit.warnings) do outWarn[#outWarn + 1] = w end
+            if not hit.ok then return false, hit.err end
+            return materializeChunks(H, hit.items), nil, outWarn
+        end
+    end
+    local ownWarn = {}
+    local optsForToc = tocOpts
+    if cacheKey then
+        optsForToc = {}
+        for k, v in pairs(tocOpts) do optsForToc[k] = v end
+        optsForToc.warnings = ownWarn
+    end
+    local files, err = H.tocFiles(path, optsForToc)
+    if not files then
+        if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = err, warnings = ownWarn } end
+        return false, err
+    end
+    local found, warnings, fix = {}, cacheKey and ownWarn or (tocOpts and tocOpts.warnings or {}), {}
     for _, file in ipairs(files) do
         if type(file) == "table" then -- level 8 (#374): an XML widget or inline script; its file was scanned as XML
         else for _, m in ipairs(Lua51.check(file)) do
             if Lua51.isWarning(m) then warnings[#warnings + 1] = m; fix[file] = true else found[#found + 1] = m end
         end end
     end
-    if #found > 0 then return false, table.concat(found, "; ") end
-    local chunks = {}
+    if #found > 0 then
+        local ferr = table.concat(found, "; ")
+        if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = ferr, warnings = ownWarn } end
+        return false, ferr
+    end
+    local items = {}
     for _, file in ipairs(files) do
         local chunk, lerr
         if type(file) == "table" and file.widget then
-            local def = file.widget
-            chunk = function() H.xmlWidget(def) end
+            items[#items + 1] = { widget = file.widget }
         elseif type(file) == "table" then -- an inline <Script> body: scanned and read as a .lua file is
             for _, m in ipairs(Lua51.checkText(file.script, file.file .. " <Script>")) do
                 if Lua51.isWarning(m) then warnings[#warnings + 1] = m else found[#found + 1] = m end
             end
-            if #found > 0 then return false, table.concat(found, "; ") end
+            if #found > 0 then
+                local ferr = table.concat(found, "; ")
+                if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = ferr, warnings = ownWarn } end
+                return false, ferr
+            end
             chunk, lerr = loadstring(Lua51.fixText(file.script), "@" .. file.file)
+            if not chunk then
+                if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = lerr, warnings = ownWarn } end
+                return false, lerr
+            end
+            items[#items + 1] = { chunk = chunk }
         elseif fix[file] then
             local f = assert(io.open(file, "rb")); local text = f:read("*a"); f:close()
             chunk, lerr = loadstring(Lua51.fixText(text), "@" .. file)
-        else chunk, lerr = loadfile(file) end
-        if not chunk then return false, lerr end
-        chunks[#chunks + 1] = chunk
+            if not chunk then
+                if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = lerr, warnings = ownWarn } end
+                return false, lerr
+            end
+            items[#items + 1] = { chunk = chunk }
+        else
+            chunk, lerr = loadfile(file)
+            if not chunk then
+                if cacheKey then tocCompileCache[cacheKey] = { ok = false, err = lerr, warnings = ownWarn } end
+                return false, lerr
+            end
+            items[#items + 1] = { chunk = chunk }
+        end
     end
-    return chunks, nil, warnings
+    if cacheKey then
+        tocCompileCache[cacheKey] = { ok = true, items = items, warnings = ownWarn }
+        local outWarn = tocOpts.warnings or {}
+        for _, w in ipairs(ownWarn) do outWarn[#outWarn + 1] = w end
+        return materializeChunks(H, items), nil, outWarn
+    end
+    return materializeChunks(H, items), nil, warnings
 end
 
 -- The host's loadfile and dofile, taken when this file loads: a fake client built outside Runner.run (H.stubClient with no restore)
@@ -215,6 +278,7 @@ end
 
 local function runChunks(chunks, name, ns)
     for _, chunk in ipairs(chunks) do
+        setfenv(chunk, _G)
         local ok, e = pcall(chunk, name, ns)
         if not ok then return false, tostring(e) end
     end
@@ -1532,7 +1596,7 @@ function Runner.run(spec, opts)
         local function visit(toc)
             for _, d in ipairs(H.tocDeps(toc, surface.client)) do
                 local lower = d.name:lower()
-                if not seen[lower] and lower ~= "checkthat" and not lower:match("^blizzard_") then
+                if (d.required or opts.optionalDeps ~= false) and not seen[lower] and lower ~= "checkthat" and not lower:match("^blizzard_") then
                     local dfolder = tocOpts.root .. "/" .. d.name
                     local dtoc = H.pickToc(dfolder, d.name, surface.client)
                     if not dtoc and d.required then
@@ -1543,7 +1607,7 @@ function Runner.run(spec, opts)
                         H.addonRoots[(dfolder:gsub("^%./", ""))] = dfolder:match("[^/\\]+$") -- its files' debugstack paths too (#389)
                         local derr = visit(dtoc)
                         if derr then return derr end
-                        local dchunks, cerr = compileToc(Lua51, H, dtoc, { client = surface.client, root = tocOpts.root, warnings = tocOpts.warnings, xml = true, xmlCaseless = l9, l9 = l9 })
+                        local dchunks, cerr = compileToc(Lua51, H, dtoc, { client = surface.client, root = tocOpts.root, warnings = tocOpts.warnings, xml = true, xmlCaseless = l9, l9 = l9, cache = tocOpts.cache })
                         -- a dependency that does not compile is not loaded: the addon loads without it, as in the game, with a warning
                         if not dchunks then
                             tocOpts.warnings[#tocOpts.warnings + 1] = ("the dependency %s does not load, so the addon loads without it: %s"):format(d.name, tostring(cerr))
@@ -1727,7 +1791,7 @@ function Runner.run(spec, opts)
     else
         loadErr = loadHooks()
         -- Level 8 (#368): the TOC's directives and variables for the client, sibling folders, a missing file skipped with a warning.
-        local tocOpts = l8 and surface and { client = surface.client, root = folder:match("^(.*)[/\\][^/\\]+$") or "..", warnings = {}, xml = true, xmlCaseless = l9, l9 = l9 } or nil
+        local tocOpts = l8 and surface and { client = surface.client, root = folder:match("^(.*)[/\\][^/\\]+$") or "..", warnings = {}, xml = true, xmlCaseless = l9, l9 = l9, cache = opts.cacheToc } or nil
         if not loadErr then chunks, loadErr, warnings = compileToc(Lua51, H, tocPath, tocOpts) end
         if chunks and tocOpts then deps, loadErr = loadDeps(tocOpts); deps = deps or {} end
         if loadErr then chunks = nil end

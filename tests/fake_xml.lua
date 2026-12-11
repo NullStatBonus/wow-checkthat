@@ -26,7 +26,7 @@ local function canon(tag)
     if not CANON then
         CANON = {}
         for w in ("Ui UI Frames Layers Layer Scripts KeyValues KeyValue Anchors Anchor Size Script Include Animations Attributes "
-            .. "ButtonText NormalTexture PushedTexture DisabledTexture HighlightTexture NormalFont HighlightFont DisabledFont ThumbTexture "
+            .. "ButtonText NormalTexture PushedTexture DisabledTexture HighlightTexture NormalFont HighlightFont DisabledFont ThumbTexture BarTexture "
             .. "ScrollChild CheckedTexture DisabledCheckedTexture"):gmatch("%S+") do CANON[w:lower()] = w end
         for w in pairs(M.WIDGETS) do CANON[w:lower()] = w end
     end
@@ -139,7 +139,7 @@ M.WIDGETS = WIDGETS
 local REGION = { Texture = true, FontString = true, MaskTexture = true, Line = true }
 local PARTS_ON = false -- set by M.items(tree, caseless, animations, parts): level 9 reads a button's parts under their own tags
 local PART = { NormalTexture = "Normal", PushedTexture = "Pushed", HighlightTexture = "Highlight", DisabledTexture = "Disabled",
-    CheckedTexture = "Checked", DisabledCheckedTexture = "DisabledChecked" }
+    CheckedTexture = "Checked", DisabledCheckedTexture = "DisabledChecked", BarTexture = "StatusBar", ThumbTexture = "Thumb" }
 
 local function list(s)
     local out = {}
@@ -217,16 +217,22 @@ local function widget(el, anim)
             local r = widget(c, anim); r.type = "Texture"; r.part = PART[c.tag]
             d.children[#d.children + 1] = r
         elseif REGION[c.tag] or (c.tag:match("Texture$") and WIDGETS[c.tag] == nil and c.attrs.parentKey) then
-            -- a button's NormalTexture, HighlightTexture and the like: a region under its own tag
+            -- a button's NormalTexture, HighlightTexture and the like: a region under its own tag (and its button part at level 9)
             local r = widget(c, anim); r.type = "Texture"; r.parentKey = r.parentKey or c.tag
+            if PARTS_ON and PART[c.tag] then r.part = PART[c.tag] end
             d.children[#d.children + 1] = r
         elseif c.tag == "ButtonText" or c.tag == "NormalFont" then
             local r = widget(c, anim); r.type = "FontString"; r.parentKey = r.parentKey or (c.tag == "ButtonText" and "Text" or nil)
             if c.tag == "ButtonText" then d.children[#d.children + 1] = r end
         elseif c.tag == "ScrollChild" then
-            -- Level 9 (fix/l9-last): the frame GetScrollChild answers. Only its name is kept; the element stays out of the children.
+            -- Level 9: keep both scrollChildName (for census frames) and the child widget (for addon XML templates with parentKey/children).
             for _, f in ipairs(c.children) do
-                if WIDGETS[f.tag] and f.attrs.name and not d.scrollChildName then d.scrollChildName = f.attrs.name end
+                if WIDGETS[f.tag] then
+                    if f.attrs.name and not d.scrollChildName then d.scrollChildName = f.attrs.name end
+                    local sc = widget(f, anim)
+                    sc.scrollChild = true
+                    d.children[#d.children + 1] = sc
+                end
             end
         elseif WIDGETS[c.tag] and c.tag ~= "Font" then
             d.children[#d.children + 1] = widget(c, anim) -- a scroll child, a thumb texture

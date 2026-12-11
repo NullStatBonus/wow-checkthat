@@ -207,7 +207,7 @@ return function(env)
     ER:OnLoad(); ER:SetUndefinedEventsAllowed(true)
     ER.frameEventCounts = {}
     function ER:RegisterFrameEvent(frameEvent)
-        if not self.frameEventFrame then
+        if type(self.frameEventFrame) ~= "table" or type(self.frameEventFrame.RegisterEvent) ~= "function" then
             local f = _G.CreateFrame("Frame")
             f:SetScript("OnEvent", function(_, event, ...) ER:TriggerEvent(event, ...) end)
             self.frameEventFrame = f
@@ -584,11 +584,14 @@ return function(env)
     function View:SetElementInitializer(template, initializer) self.template, self.initializer = template, initializer end
     function View:SetElementFactory(fn) self.elementFactory = fn end
     function View:SetElementResetter(fn) self.elementResetter = fn end
+    function View:SetFrameFactoryResetter(fn) self.frameFactoryResetter = fn end
     function View:SetDataProvider(dp) self.dataProvider = dp end
     function View:GetDataProvider() return self.dataProvider end
     function View:ForEachFrame() end
     defs.CreateScrollBoxListLinearView = function(top, bottom, left, right, spacing)
-        local v = fromMixins(View)
+        local v = fromMixins(CBR, View)
+        v:OnLoad(); v:SetUndefinedEventsAllowed(true)
+        v.templateInfos = {}
         v:SetPadding(top, bottom, left, right, spacing)
         return v
     end
@@ -634,6 +637,8 @@ return function(env)
         take("GetTextColor", "SetTextColor"); take("GetShadowColor", "SetShadowColor"); take("GetShadowOffset", "SetShadowOffset")
         take("GetJustifyH", "SetJustifyH"); take("GetJustifyV", "SetJustifyV"); take("GetSpacing", "SetSpacing")
     end
+    function Font:SetAlpha(a) self.alpha = tonumber(a) or 1 end
+    function Font:GetAlpha() return self.alpha or 1 end
     Font.SetFontObject = Font.CopyFontObject
     -- A new font is Friz Quadrata 12, white, no shadow, centered (unmeasured, chosen, gap W7; the game's defaults come from the font file).
     defs.CreateFont = function(name)
@@ -917,8 +922,10 @@ return function(env)
         return ("|T%s:%d:%d:%d:%d|t"):format(file, height or width, width, xOffset or 0, yOffset or 0)
     end
     defs.CreateTextureMarkup = function(file, fileWidth, fileHeight, width, height, left, right, top, bottom, xOffset, yOffset)
-        return ("|T%s:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d|t"):format(file, height, width, xOffset or 0, yOffset or 0, fileWidth, fileHeight,
-            left * fileWidth, right * fileWidth, top * fileHeight, bottom * fileHeight)
+        local fw, fh = tonumber(fileWidth) or 0, tonumber(fileHeight) or 0
+        return ("|T%s:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d|t"):format(tostring(file or ""), tonumber(height) or 0, tonumber(width) or 0,
+            tonumber(xOffset) or 0, tonumber(yOffset) or 0, fw, fh,
+            (tonumber(left) or 0) * fw, (tonumber(right) or 0) * fw, (tonumber(top) or 0) * fh, (tonumber(bottom) or 0) * fh)
     end
     -- Any vertex color adds all three (a missing red or green is 0; a missing blue stays nil and fails the format, as in the game).
     defs.CreateAtlasMarkup = function(atlasName, width, height, offsetX, offsetY, rVertexColor, gVertexColor, bVertexColor)
@@ -1764,6 +1771,77 @@ return function(env)
                 end
             end
         end
+        defs["NineSliceUtil.ApplyLayout"] = function(container, layout)
+            if type(container) ~= "table" or type(container.CreateTexture) ~= "function" then return end
+            for _, name in ipairs(PIECES) do
+                if (type(layout) ~= "table" or layout[name] ~= nil) and rawget(container, name) == nil then
+                    rawset(container, name, container:CreateTexture(nil, name == "Center" and "BACKGROUND" or "BORDER"))
+                end
+            end
+        end
+        defs["NineSliceUtil.GetNineSlicePiece"] = function(container, pieceName)
+            if type(container) ~= "table" then return nil end
+            local p = rawget(container, pieceName)
+            if p ~= nil then return p end
+            local ns = rawget(container, "NineSlice")
+            if type(ns) == "table" then return rawget(ns, pieceName) end
+            return nil
+        end
+        defs["ProxyUtil.CreateProxyDirectory"] = function()
+            local dir = setmetatable({}, { __mode = "k" })
+            return dir
+        end
+        defs["ProxyUtil.CreateProxy"] = function(directory, target, proxyMixin)
+            local proxy = setmetatable({}, proxyMixin)
+            if type(directory) == "table" then directory[proxy] = target end
+            return proxy
+        end
+        defs["ProxyConvertableMixin.Init"] = function(self, proxy, dir)
+            self.proxy = proxy
+            if type(dir) == "table" and proxy ~= nil then dir[proxy] = self end
+            self._proxyTags = self._proxyTags or {}
+            return self._proxyTags
+        end
+        defs["ProxyConvertablePrivateMixin.Init"] = defs["ProxyConvertableMixin.Init"]
+        defs["ProxyConvertableMixin.ToProxy"] = function(self)
+            return self.proxy
+        end
+        defs["ProxyUtil.CreateProxyMixin"] = function(directory, targetMixin, funcs)
+            local proxyMixin = {}
+            for _, fnName in ipairs(funcs or {}) do
+                local fn = type(targetMixin) == "table" and targetMixin[fnName]
+                proxyMixin[fnName] = function(self, ...)
+                    local target = directory and directory[self]
+                    if target and type(fn) == "function" then return fn(target, ...) end
+                end
+            end
+            return proxyMixin
+        end
+        defs["CreateFrameFactory"] = function()
+            return {
+                Create = function(_, parent, frameTemplate, resetter)
+                    local f = _G.CreateFrame("Frame", nil, parent, frameTemplate)
+                    return f, true
+                end,
+                Release = function() end,
+                ReleaseAll = function() end,
+            }
+        end
+        defs["SecureTypes.CreateSecureNumber"] = function(initial)
+            local val = tonumber(initial) or 0
+            return {
+                GetValue = function() return val end,
+                SetValue = function(_, v) val = tonumber(v) or 0 end,
+                Add = function(_, v) val = val + (tonumber(v) or 0) end,
+                Equals = function(_, v) return val == v end,
+            }
+        end
+        defs["SecureTypes.CreateSecureArray"] = function()
+            return {}
+        end
+        defs["ColorManager.GetFormattedStringForItemQuality"] = function(text, quality)
+            return tostring(text or "")
+        end
 
         ------------------------------------------------------------ ScrollFrameTemplate
         -- Blizzard_SharedXML/SecureUIPanelTemplates.lua ScrollFrame_OnLoad and Shared/Scroll/ScrollUtil.lua
@@ -1807,6 +1885,18 @@ return function(env)
         function BD:ClearBackdrop() self.backdropInfo, self.ctBackdropColor, self.ctBackdropBorderColor = nil, nil, nil end
         function BD:ApplyBackdrop()
             self.ctBackdropColor, self.ctBackdropBorderColor = { 1, 1, 1, 1 }, { 1, 1, 1, 1 }
+            if type(self.CreateTexture) == "function" and type(self.backdropInfo) == "table" then
+                if self.backdropInfo.bgFile and not rawget(self, "Center") then
+                    self.Center = self:CreateTexture(nil, "BACKGROUND")
+                end
+                if self.backdropInfo.edgeFile then
+                    for _, piece in ipairs(PIECES) do
+                        if piece ~= "Center" and not rawget(self, piece) then
+                            self[piece] = self:CreateTexture(nil, "BORDER")
+                        end
+                    end
+                end
+            end
         end
         function BD:SetBackdrop(info)
             if info then
@@ -2083,6 +2173,7 @@ return function(env)
         defs.FauxScrollFrame_GetChildFrames = fauxChildren
         defs.FauxScrollFrame_Update = function(frame, numItems, numToDisplay, buttonHeight, button, smallWidth, bigWidth, highlightFrame,
                 smallHighlightWidth, bigHighlightWidth, alwaysShowScrollBar)
+            if type(frame) == "table" and frame.offset == nil then frame.offset = 0 end
             local bar, child, up, down = fauxChildren(frame)
             local showScrollBar
             if numItems > numToDisplay or alwaysShowScrollBar then

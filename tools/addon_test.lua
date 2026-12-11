@@ -20,7 +20,7 @@ local job = assert(Json.Decode(f:read("*a")))
 f:close()
 
 local OPTIONS = { mocks = true, savedVariables = true, checkThat = true, clients = true, uncachedItems = true, character = true, perCharacter = true,
-    level = true, state = true, failOnError = true, predicts = true, delayedServer = true, scenario = true }
+    level = true, state = true, failOnError = true, predicts = true, delayedServer = true, scenario = true, optionalDeps = true }
 local CLIENTS = { era = true, forever = true }
 local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckThat's global is there (docs/addon-tests.md)
 local tests = {}
@@ -79,6 +79,10 @@ function ct.test(name, options, fn)
     if sc ~= nil and (type(sc) ~= "string" or sc == "") then
         error(("ct.test %q: scenario is a non-empty string"):format(name), 2)
     end
+    local od = (options or {}).optionalDeps
+    if od ~= nil and type(od) ~= "boolean" then
+        error(("ct.test %q: optionalDeps is true or false"):format(name), 2)
+    end
     tests[#tests + 1] = { name = name, options = options or {}, fn = fn }
 end
 
@@ -114,9 +118,12 @@ for _, t in ipairs(tests) do
         local foe = t.options.failOnError
         if foe == nil then foe = job.failOnError end
         foe = foe and true or false
+        local optDeps = t.options.optionalDeps
+        if optDeps == nil then optDeps = job.optionalDeps end
+        if optDeps == nil then optDeps = true end
         local rok, r = pcall(Runner.run, spec, { root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early",
-            failOnError = foe })
+            failOnError = foe, optionalDeps = optDeps, cacheToc = true })
         local res = { name = t.name, ok = false }
         if t.options.predicts then res.predicts = t.options.predicts end
         if t.options.scenario then res.scenario = t.options.scenario end

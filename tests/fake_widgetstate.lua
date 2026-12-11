@@ -198,7 +198,13 @@ computeRect = function(self, depth, memo)
     end
     local sc = effScale(self)
     local pts = slots(self).points
-    if not pts or #pts == 0 then return nil end
+    if not pts or #pts == 0 then
+        if self == rawget(_G, "Minimap") then
+            local r = screen()
+            return { l = (r.w - 156) * sc, b = (r.h - 164) * sc, w = 140 * sc, h = 140 * sc }
+        end
+        return nil
+    end
     local w, h = (W[self] and W[self].w or 0) * sc, (W[self] and W[self].h or 0) * sc
     local left, right, cx, bottom, top, cy
     for _, p in ipairs(pts) do

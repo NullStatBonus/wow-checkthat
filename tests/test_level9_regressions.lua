@@ -837,4 +837,250 @@ test("review: SHARED_SURFACE_KEYS and SHARED_GAME_KEYS remain unchanged after a 
     T.same(after, before, "shared surface tables stay immutable across runs")
 end)
 
+test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, ITEM_QUALITY_COLORS.color, BackdropTemplate pieces, Minimap rect, and GetBagID", function()
+    local out = Runner.run({ toc = FOREVER, level = 9, steps = { { hook = "check" } } }, {
+        hooks = {
+            check = function()
+                local cat = Settings.RegisterVerticalLayoutCategory("TestCat")
+                local s = Settings.RegisterAddOnSetting(cat, "TEST_VAR", "val", { val = 1 }, "number", "Val", 1)
+                local si = Settings.CreateSliderInitializer(s, Settings.CreateSliderOptions(0, 10, 1), "tip")
+                local di = Settings.CreateDropdownInitializer(s, nil, "tip")
+                local ci = Settings.CreateControlInitializer("MyTpl", s, nil, "tip")
+                local ei = Settings.CreateElementInitializer("MyElem", { setting = s })
+                local bi = CreateSettingsButtonInitializer("Btn", "Click", function() end, "tip", true)
+                local hi = CreateSettingsListSectionHeaderInitializer("Hdr", "tip")
+                assert(type(si) == "table" and si:GetSetting() == s, "slider initializer")
+                assert(type(di) == "table" and di:GetSetting() == s, "dropdown initializer")
+                assert(type(ci) == "table" and type(ci:GetData()) == "table", "control initializer")
+                assert(type(ei) == "table" and ei:GetSetting() == s, "element initializer")
+                assert(type(bi) == "table" and bi:GetName() == "Btn", "button initializer")
+                assert(type(hi) == "table" and hi:GetName() == "Hdr", "header initializer")
+
+                TooltipDataProcessor.AddLinePreCall(0, function() end)
+                TooltipDataProcessor.AddLinePostCall(0, function() end)
+
+                local wrapped = ITEM_QUALITY_COLORS[1].color:WrapTextInColorCode("Common")
+                assert(type(wrapped) == "string" and wrapped:find("Common", 1, true), "ITEM_QUALITY_COLORS.color")
+
+                local bf = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
+                bf:SetBackdrop({ bgFile = "bg", edgeFile = "edge", edgeSize = 16 })
+                assert(bf.Center ~= nil and bf.TopLeftCorner ~= nil, "BackdropTemplate nine-slice pieces")
+
+                local icon = CreateFrame("Button", nil, Minimap)
+                icon:SetSize(32, 32)
+                icon:SetPoint("CENTER", Minimap, "BOTTOMLEFT", 16, 16)
+                assert(type(icon:GetLeft()) == "number" and icon:GetLeft() > 0, "Minimap default rect")
+
+                local nSpecs = C_SpecializationInfo.GetNumSpecializationsForClassID(1)
+                assert(type(nSpecs) == "number" and nSpecs >= 1, "C_SpecializationInfo.GetNumSpecializationsForClassID")
+
+                local cf = ContainerFrame1
+                local kids = cf and { cf:GetChildren() } or {}
+                if kids[1] and kids[1].GetBagID then
+                    assert(type(kids[1]:GetBagID()) == "number", "GetBagID returns number, not table")
+                end
+
+                local rev = {}
+                for i, v in ipairs_reverse({ "a", "b", "c" }) do rev[#rev + 1] = i .. ":" .. v end
+                assert(table.concat(rev, ",") == "3:c,2:b,1:a", "ipairs_reverse")
+
+                local u = ConvertSecondsToUnits(90061)
+                assert(u.days == 1 and u.hours == 1 and u.minutes == 1 and u.seconds == 1, "ConvertSecondsToUnits")
+
+                assert(GetMaxLevelForExpansionLevel(GetExpansionLevel()) == 60, "GetMaxLevelForExpansionLevel")
+
+                local g = GearManagerPopupFrame and GearManagerPopupFrame.IconSelector
+                if g then
+                    local _, _, pad, _, gap = g:GetPadding()
+                    assert(type(pad) == "number" and type(gap) == "number" and type(g:GetStride()) == "number" and type(g:GetButtonWidth()) == "number", "IconSelector grid")
+                end
+
+                local fnt = CreateFont("TestAlphaFont")
+                fnt:SetAlpha(0.5)
+                assert(fnt:GetAlpha() == 0.5, "Font SetAlpha/GetAlpha")
+                si:Indent()
+                assert(type(table.keys({ a = 1 })) == "table" and #table.keys({ a = 1 }) == 1, "table.keys")
+                assert(type(GetKeysArray({ a = 1 })) == "table" and #GetKeysArray({ a = 1 }) == 1, "GetKeysArray")
+                assert(type(GetValuesArray({ a = 42 })) == "table" and GetValuesArray({ a = 42 })[1] == 42, "GetValuesArray")
+                local np, no = C_PetJournal.GetNumPets()
+                assert(np == 0 and no == 0, "C_PetJournal.GetNumPets")
+                assert(type(select(7, GetBattlefieldScore(1))) == "nil", "GetBattlefieldScore returns 12 values")
+                assert(type(ChatFrame1.visibleLines) == "table", "ChatFrame1.visibleLines")
+
+                local sf = CreateFrame("ScrollFrame", "TestFauxScroll", UIParent)
+                FauxScrollFrame_Update(sf, 20, 5, 16)
+                assert(sf.offset == 0, "FauxScrollFrame_Update initializes offset")
+
+                local sh = CreateFrame("Frame", nil, UIParent, "SecureHandlerBaseTemplate")
+                sh:Execute([[self:RegisterAutoHide(1); self:AddToAutoHide(self); self:UnregisterAutoHide()]])
+
+                local curve = C_CurveUtil.CreateColorCurve()
+                curve:AddPoint(0, CreateColor(1, 0, 0, 1))
+                curve:AddPoint(1, CreateColor(0, 1, 0, 1))
+                local col = UnitHealthPercent("player", true, curve)
+                assert(type(col) == "table" and type(col.GetRGB) == "function", "UnitHealthPercent evaluates ColorCurve")
+
+                assert(GetCurrentEnvironment() == _G, "GetCurrentEnvironment returns _G")
+                assert(ContainerFrame1:IsShown() == false, "ContainerFrame1 starts hidden")
+                local anon = CreateFrame("Frame")
+                anon.name = {}
+                assert(anon:GetName() == nil, "GetName returns nil for non-string name")
+
+                local addonObj = { fn = function() end }
+                local sec, owner = issecurevariable(addonObj, "fn")
+                assert(sec == false and owner == "Addon", "issecurevariable marks addon table entries insecure")
+                assert(issecurevariable({}, "missing") == true, "issecurevariable keeps missing keys secure")
+
+                local sdata = Settings.CreateSettingInitializerData(s, nil, "tip")
+                assert(type(sdata) == "table" and sdata.setting == s, "Settings.CreateSettingInitializerData")
+                si:SetSetting(s)
+                assert(ChatFrame2 ~= nil and ChatFrame2EditBox ~= nil, "ChatFrame2..10 and EditBoxes exist")
+                assert(type(ChatFrame2.AddMessage) == "function", "ChatFrame2.AddMessage")
+                assert(type(ChatFrame1EditBox.OnEditFocusGained) == "function", "ChatFrame1EditBox.OnEditFocusGained")
+                assert(type(DebuffTypeColor) == "table" and DebuffTypeColor.Magic ~= nil, "DebuffTypeColor")
+                assert(Settings.GetSetting("TEST_VAR") == s, "Settings.GetSetting")
+                if StripHyperlinks then assert(StripHyperlinks("|cffff0000Hello|r") == "Hello", "StripHyperlinks") end
+                if CalculateTotalNumberOfFreeBagSlots then assert(type(CalculateTotalNumberOfFreeBagSlots()) == "number", "CalculateTotalNumberOfFreeBagSlots") end
+                local cb = CreateFrame("CheckButton", nil, UIParent)
+                local fs = cb:CreateFontString()
+                UICheckButtonFontString_SetParentKeyAlias(fs)
+                assert(cb.text == fs, "UICheckButtonFontString_SetParentKeyAlias sets parent.text")
+                local view = CreateScrollBoxListLinearView()
+                assert(type(view.templateInfos) == "table", "CreateScrollBoxListLinearView.templateInfos")
+                view:SetFrameFactoryResetter(function() end)
+                assert(type(view.RegisterCallback) == "function", "CreateScrollBoxListLinearView CallbackRegistryMixin")
+                assert(type(ChatFrame1EditBox.OnTextChanged) == "function", "ChatFrame1EditBox.OnTextChanged")
+                if C_Texture and C_Texture.GetAtlasElements then assert(type(C_Texture.GetAtlasElements()) == "table", "C_Texture.GetAtlasElements") end
+                assert(GetChatWindowInfo(1) == "General", "GetChatWindowInfo(1)")
+                assert(type(ChatFrame1:AcquireFontString()) == "table", "ChatFrame1:AcquireFontString")
+                if DeveloperConsole then assert(type(DeveloperConsole.AddMessage) == "function", "DeveloperConsole.AddMessage") end
+                if MicroMenu then assert(type(MicroMenu:GenerateButtonInfos()) == "table", "MicroMenu:GenerateButtonInfos") end
+                if EnumUtil and EnumUtil.MakeEnum then
+                    local e = EnumUtil.MakeEnum("Alpha", "Beta")
+                    assert(e.Alpha == 1 and e.Beta == 2, "EnumUtil.MakeEnum")
+                end
+                local ctr = CreateCounter()
+                assert(ctr() == 1 and ctr() == 2, "CreateCounter")
+                assert(type(CreateTextureMarkup("tex", nil, nil, 16, 16, nil, nil, nil, nil)) == "string", "CreateTextureMarkup nil-safe")
+
+                local smf = CreateFrame("ScrollingMessageFrame", nil, UIParent)
+                smf:AddMessage("hello")
+                local isf = CreateFrame("ScrollFrame", nil, UIParent, "InputScrollFrameTemplate")
+                assert(isf.EditBox ~= nil and isf:GetScrollChild() == isf.EditBox, "InputScrollFrameTemplate.EditBox")
+                assert(isf.EditBox:GetParent() == isf, "SetScrollChild parents child to ScrollFrame")
+
+                local ab = CreateFrame("CheckButton", "TestEraActionBtn", UIParent, "ActionButtonTemplate")
+                assert(ab.HotKey ~= nil and ab.Count ~= nil and ab.Name ~= nil and ab.icon ~= nil, "ActionButtonTemplate children")
+                assert(_G.TestEraActionBtnHotKey == ab.HotKey and _G.TestEraActionBtnIcon == ab.icon, "ActionButtonTemplate globals")
+
+                if C_StringUtil and C_StringUtil.StripHyperlinks then
+                    assert(C_StringUtil.StripHyperlinks("|cffff0000Hi|r") == "Hi", "C_StringUtil.StripHyperlinks")
+                end
+                if C_Container and C_Container.CalculateTotalNumberOfFreeBagSlots then
+                    assert(type(C_Container.CalculateTotalNumberOfFreeBagSlots()) == "number", "C_Container.CalculateTotalNumberOfFreeBagSlots")
+                end
+                sh:Execute([[local _ = HasAction(1), GetActionBarPage(), GetBonusBarOffset(), HasBonusActionBar()]])
+                assert(ChatFrame2.editBox == ChatFrame2EditBox, "ChatFrame2.editBox wired")
+                assert(UIParent:GetName() == "UIParent", "UIParent:GetName()")
+                assert(GameTooltip.ARKTTD == nil, "ALL-CAPS private tag is not guessed as child frame or method")
+                assert(type(Minimap.SetMaskTexture) == "function", "Minimap:SetMaskTexture is a method, not guessed child")
+                Minimap:SetMaskTexture("Interface\\ChatFrame\\ChatFrameBackground")
+
+                local itEq = Item:CreateFromEquipmentSlot(1)
+                assert(type(itEq) == "table" and itEq:IsItemEmpty() == true, "Item:CreateFromEquipmentSlot")
+                local itBag = Item:CreateFromBagAndSlot(0, 1)
+                assert(type(itBag) == "table" and itBag:IsItemEmpty() == true, "Item:CreateFromBagAndSlot")
+
+                local ag = CreateFrame("Frame"):CreateAnimationGroup()
+                local anim = ag:CreateAnimation("Translation")
+                assert(ag:GetAnimations() == anim, "AnimationGroup CreateAnimation/GetAnimations")
+
+                local cd = CreateFrame("Cooldown", nil, UIParent)
+                local cdReg = cd:GetRegions()
+                assert(cdReg ~= nil and cdReg:GetObjectType() == "FontString", "Cooldown has built-in FontString region")
+
+                local nsFrame = CreateFrame("Frame", nil, UIParent)
+                NineSliceUtil.ApplyLayout(nsFrame, { Center = {} })
+                local center = nsFrame.Center
+                assert(center ~= nil and center:GetObjectType() == "Texture", "NineSliceUtil.ApplyLayout creates Texture pieces")
+                if CharacterFrameCloseButton and CharacterFrameCloseButton.GetNineSlicePiece then
+                    assert(CharacterFrameCloseButton:GetNineSlicePiece("Center") == nil, "GetNineSlicePiece returns nil when absent")
+                end
+                if table.create then
+                    local tc = table.create(10)
+                    assert(type(tc) == "table" and #tc == 0, "table.create returns empty table")
+                end
+                if table.removevalue then
+                    local tr = { "a", "b", "a", "c" }
+                    assert(table.removevalue(tr, "a") == 2 and #tr == 2 and tr[1] == "b" and tr[2] == "c", "table.removevalue")
+                end
+                if table.getcountinfo then
+                    local na, nh = table.getcountinfo({ 1, 2, x = 3 })
+                    assert(na == 2 and nh == 1, "table.getcountinfo")
+                end
+                assert(string.format("%c%s", 0, "abc") == "abc", "Lua 5.1 string.format(%c, 0) produces empty string")
+                local feFrame = CreateFrame("Frame", nil, UIParent)
+                feFrame.Label = feFrame:CreateFontString()
+                local sawNonWidget = false
+                foreach(feFrame, function(_, v)
+                    if type(v) == "table" and type(v.GetObjectType) ~= "function" then sawNonWidget = true end
+                end)
+                assert(sawNonWidget == false, "foreach on frame skips internal harness fields")
+                if CreateSettingsCheckboxSliderInitializer then
+                    assert(type(CreateSettingsCheckboxSliderInitializer(s, "L", "T", s, nil, "SL", "ST")) == "table", "CreateSettingsCheckboxSliderInitializer")
+                end
+                if CreateSettingsCheckboxDropdownInitializer then
+                    assert(type(CreateSettingsCheckboxDropdownInitializer(s, "L", "T", s, nil, "DL", "DT")) == "table", "CreateSettingsCheckboxDropdownInitializer")
+                end
+                if CreateSettingsExpandableSectionInitializer then
+                    assert(type(CreateSettingsExpandableSectionInitializer("Sec")) == "table", "CreateSettingsExpandableSectionInitializer")
+                end
+                assert(ChatFrame1:GetID() == 1 and ChatFrame2:GetID() == 2, "ChatFrame1..10 GetID")
+                assert(type(ChatFrame1EditBox.ClearChat) == "function", "ChatFrameEditBox.ClearChat")
+                if C_ToyBox and C_ToyBox.GetNumFilteredToys then
+                    assert(C_ToyBox.GetNumFilteredToys() == 0, "C_ToyBox.GetNumFilteredToys")
+                end
+                if C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo then
+                    assert(C_CurrencyInfo.GetCurrencyInfo(1792).iconFileID == nil, "unrecorded currency has nil iconFileID")
+                end
+                if ProxyUtil and ProxyUtil.CreateProxyDirectory and ProxyUtil.CreateProxyMixin and ProxyUtil.CreateProxy then
+                    local dir = ProxyUtil.CreateProxyDirectory()
+                    local pm = ProxyUtil.CreateProxyMixin(dir, { Ping = function(self) return self.v end }, { "Ping" })
+                    pm.__index = pm
+                    local px = ProxyUtil.CreateProxy(dir, { v = 7 }, pm)
+                    assert(px:Ping() == 7, "ProxyUtil proxy forwards method")
+                end
+                if ColorManager and ColorManager.GetFormattedStringForItemQuality then
+                    assert(ColorManager.GetFormattedStringForItemQuality("hi", 1) == "hi", "ColorManager.GetFormattedStringForItemQuality")
+                end
+                return "ok"
+            end,
+        },
+    })
+    T.eq(out.ok, true, out.steps[1] and out.steps[1].detail)
+    T.eq(out.steps[1].detail, "returned [ok]")
+end)
+
+test("installed-addons: XML <ScrollChild> sets parentKey and GetScrollChild, and <NormalTexture parentKey> wires GetNormalTexture", function()
+    local Xml = H.xmlModule()
+    local tree = Xml.parse([[
+        <Ui>
+            <ScrollFrame name="TestScrollTpl" virtual="true">
+                <ScrollChild>
+                    <Frame parentKey="StepContainer"><Size x="100" y="50"/></Frame>
+                </ScrollChild>
+            </ScrollFrame>
+            <Button name="TestBtnTpl" virtual="true">
+                <NormalTexture parentKey="ntx"/>
+            </Button>
+        </Ui>
+    ]], true)
+    local items = Xml.items(tree, true, false, true)
+    T.eq(#items, 2)
+    T.eq(items[1].def.children[1].parentKey, "StepContainer")
+    T.eq(items[1].def.children[1].scrollChild, true)
+    T.eq(items[2].def.children[1].parentKey, "ntx")
+    T.eq(items[2].def.children[1].part, "Normal")
+end)
+
 W.finish()
