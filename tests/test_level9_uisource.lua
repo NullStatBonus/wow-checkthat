@@ -435,4 +435,12 @@ test("review: containsInert prevents Blizzard UI Lua from overwriting census tab
     T.ok(type(RAID_CLASS_COLORS.MAGE) == "table" and RAID_CLASS_COLORS.MAGE.b > 0.5, "MAGE keeps its census table instead of inert")
 end)
 
+test("#417: DropdownButton frames carry intrinsic='DropdownButton' and DropdownButton.lua is not skipped", function()
+    local U = dofile("tests/fake_uisource.lua")
+    T.eq(U.LATE_SKIP["Blizzard_Menu/DropdownButton.lua"], nil, "DropdownButton.lua is no longer skipped")
+    uisClient("forever", UIS)
+    local d = CreateFrame("DropdownButton", nil, UIParent)
+    T.eq(d.intrinsic, "DropdownButton", "CreateFrame DropdownButton sets intrinsic")
+end)
+
 W.finish()

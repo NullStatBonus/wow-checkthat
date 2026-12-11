@@ -572,7 +572,7 @@ return function(env)
     defs.DataProviderMixin = DP
     defs.CreateDataProvider = function(tbl) local p = fromMixins(DP); p:Init(tbl); return p end
 
-    -- Blizzard_SharedXML/Shared/Scroll/ScrollBoxLinearView.lua: the view keeps what an addon sets; nothing is drawn offline (unmeasured, chosen, gap W6).
+    -- Blizzard_SharedXML/Shared/Scroll/ScrollBoxLinearView.lua: the view keeps what an addon sets and lays out row frames (#377).
     local View = {}
     function View:SetPadding(top, bottom, left, right, spacing)
         self.padding = { top = top, bottom = bottom, left = left, right = right, spacing = spacing }
@@ -587,11 +587,82 @@ return function(env)
     function View:SetFrameFactoryResetter(fn) self.frameFactoryResetter = fn end
     function View:SetDataProvider(dp) self.dataProvider = dp end
     function View:GetDataProvider() return self.dataProvider end
-    function View:ForEachFrame() end
+    function View:GetFrames() return self.frames or {} end
+    function View:ForEachFrame(fn)
+        if type(fn) ~= "function" then return end
+        local list, map = self.frames or {}, self.dataByFrame or {}
+        for _, f in ipairs(list) do fn(f, map[f]) end
+    end
+    function View:ReverseForEachFrame(fn)
+        if type(fn) ~= "function" then return end
+        local list, map = self.frames or {}, self.dataByFrame or {}
+        for i = #list, 1, -1 do fn(list[i], map[list[i]]) end
+    end
+    function View:FlushFrames()
+        local reset = self.elementResetter or self.frameFactoryResetter
+        local list, map = self.frames or {}, self.dataByFrame or {}
+        for _, f in ipairs(list) do
+            if type(reset) == "function" then pcall(reset, f, map[f]) end
+            if type(f.Hide) == "function" then pcall(f.Hide, f) end
+        end
+        self.frames, self.frameByData, self.dataByFrame, self.indexByFrame = {}, {}, {}, {}
+    end
+    function View:LayoutFrames(scrollBox)
+        self:FlushFrames()
+        local dp = self.dataProvider
+        if type(dp) ~= "table" then return end
+        local size = type(dp.GetSize) == "function" and tonumber(dp:GetSize()) or 0
+        if size <= 0 then return end
+        local create = rawget(_G, "CreateFrame")
+        if type(create) ~= "function" then return end
+        local parent = (type(scrollBox) == "table" and scrollBox.ScrollTarget) or scrollBox
+        local horiz = type(scrollBox) == "table" and type(scrollBox.IsHorizontal) == "function" and scrollBox:IsHorizontal()
+        local limit = math.min(size, 200)
+        for i = 1, limit do
+            local elem = type(dp.Find) == "function" and dp:Find(i) or nil
+            local frame
+            if type(self.elementFactory) == "function" then
+                local ok = pcall(self.elementFactory, function(template, init)
+                    local cok, cf = pcall(create, "Frame", nil, parent, template)
+                    if cok and cf then
+                        frame = cf
+                        if type(init) == "function" then pcall(init, cf, elem) end
+                    end
+                    return frame
+                end, elem)
+                if not ok then frame = nil end
+            else
+                local cok, cf = pcall(create, "Frame", nil, parent, self.template)
+                if cok and cf then
+                    frame = cf
+                    if type(self.initializer) == "function" then pcall(self.initializer, cf, elem) end
+                end
+            end
+            if frame then
+                local ext = self.elementExtent
+                if type(self.elementExtentCalculator) == "function" then
+                    local eok, val = pcall(self.elementExtentCalculator, i, elem)
+                    if eok and tonumber(val) then ext = tonumber(val) end
+                end
+                if tonumber(ext) then
+                    if horiz and type(frame.SetWidth) == "function" then pcall(frame.SetWidth, frame, tonumber(ext))
+                    elseif not horiz and type(frame.SetHeight) == "function" then pcall(frame.SetHeight, frame, tonumber(ext)) end
+                end
+                if type(frame.Show) == "function" then pcall(frame.Show, frame) end
+                if rawget(frame, "GetElementData") == nil then rawset(frame, "GetElementData", function() return elem end) end
+                if rawget(frame, "GetOrderIndex") == nil then rawset(frame, "GetOrderIndex", function() return i end) end
+                self.frames[#self.frames + 1] = frame
+                if elem ~= nil then self.frameByData[elem] = frame end
+                self.dataByFrame[frame] = elem
+                self.indexByFrame[frame] = i
+            end
+        end
+    end
     defs.CreateScrollBoxListLinearView = function(top, bottom, left, right, spacing)
         local v = fromMixins(CBR, View)
         v:OnLoad(); v:SetUndefinedEventsAllowed(true)
         v.templateInfos = {}
+        v.frames, v.frameByData, v.dataByFrame, v.indexByFrame = {}, {}, {}, {}
         v:SetPadding(top, bottom, left, right, spacing)
         return v
     end
@@ -1278,11 +1349,18 @@ return function(env)
         function SB:GetUpperPadding() return self:IsHorizontal() and self:GetLeftPadding() or self:GetTopPadding() end
         function SB:GetLowerPadding() return self:IsHorizontal() and self:GetRightPadding() or self:GetBottomPadding() end
         function SB:GetExtentPadding() return self:GetUpperPadding() + self:GetLowerPadding() end
-        -- No frame is acquired offline: a view's frames are none.
-        function SB:GetFrames() return {} end
-        function SB:GetFrameCount() return 0 end
-        function SB:FindFrame() return nil end
-        function SB:FindFrameByPredicate() return nil end
+        -- Row frames from the view (#377): populated when a ScrollBoxList binds a data provider.
+        function SB:GetFrames() local v = box(self); return v and v.frames or {} end
+        function SB:GetFrameCount() local v = box(self); return v and v.frames and #v.frames or 0 end
+        function SB:FindFrame(elem) local v = box(self); return v and v.frameByData and elem ~= nil and v.frameByData[elem] or nil end
+        function SB:FindFrameByPredicate(pred)
+            local v = box(self)
+            if not v or type(pred) ~= "function" then return nil end
+            for _, f in ipairs(v.frames or {}) do
+                if pred(f, v.dataByFrame and v.dataByFrame[f]) then return f end
+            end
+            return nil
+        end
         defs.ScrollBoxBaseMixin = SB
 
         local SL = fromMixins(SB)
@@ -1291,19 +1369,53 @@ return function(env)
             return v and v.GetDataProvider and v:GetDataProvider() or nil
         end
         function SL:Init(view) self:Flush(); SB.Init(self, view) end
-        function SL:Flush() end
-        function SL:ForEachFrame() end
-        function SL:ReverseForEachFrame() end
-        function SL:EnumerateFrames() return function() end end
-        function SL:ReinitializeFrames() end
+        function SL:Flush()
+            local v = box(self)
+            if v and v.FlushFrames then v:FlushFrames() end
+        end
+        function SL:ForEachFrame(fn)
+            local v = box(self)
+            if v and v.ForEachFrame then v:ForEachFrame(fn) end
+        end
+        function SL:ReverseForEachFrame(fn)
+            local v = box(self)
+            if v and v.ReverseForEachFrame then v:ReverseForEachFrame(fn) end
+        end
+        function SL:EnumerateFrames()
+            local v = box(self)
+            local list, i = v and v.frames or {}, 0
+            return function() i = i + 1; return list[i] end
+        end
+        function SL:ReinitializeFrames()
+            local v = box(self)
+            if v and v.LayoutFrames then v:LayoutFrames(self) end
+        end
         function SL:GetDataProvider() return provider(self) end
         function SL:HasDataProvider() return provider(self) ~= nil end
-        function SL:RemoveDataProvider() local v = box(self); if v then v.dataProvider = nil end end
-        function SL:FlushDataProvider() local p = provider(self); if p then p:Flush() end end
+        function SL:RemoveDataProvider()
+            local v = box(self)
+            if v then v.dataProvider = nil; if v.FlushFrames then v:FlushFrames() end end
+        end
+        function SL:FlushDataProvider()
+            local p = provider(self)
+            if p then p:Flush() end
+            local v = box(self)
+            if v and v.FlushFrames then v:FlushFrames() end
+        end
         function SL:SetDataProvider(dp, retainScrollPosition)
             local v = box(self)
             if not v then error("A view is required before assigning the data provider.") end
+            local prev = v.dataProvider
+            if prev and prev ~= dp and type(prev.UnregisterCallback) == "function" then
+                prev:UnregisterCallback("OnSizeChanged", self)
+                prev:UnregisterCallback("OnSort", self)
+            end
             v:SetDataProvider(dp)
+            if type(dp) == "table" and type(dp.RegisterCallback) == "function" then
+                dp:RegisterCallback("OnSizeChanged", function() if v.LayoutFrames then v:LayoutFrames(self) end end, self)
+                dp:RegisterCallback("OnSort", function() if v.LayoutFrames then v:LayoutFrames(self) end end, self)
+            end
+            if v.LayoutFrames then v:LayoutFrames(self) end
             if not retainScrollPosition then self:ScrollToBegin() end
         end
         function SL:GetDataProviderSize() local p = provider(self); return p and p:GetSize() or 0 end
@@ -1316,10 +1428,13 @@ return function(env)
         function SL:FindElementDataIndex(d) local p = provider(self); if p then return (p:FindIndex(d)) end end
         function SL:FindElementDataIndexByPredicate(pred) local p = provider(self); return p and p:FindIndexByPredicate(pred) end
         function SL:FindByPredicate(pred) local p = provider(self); if p then return p:FindByPredicate(pred) end end
-        function SL:FindFrameElementDataIndex() return nil end
+        function SL:FindFrameElementDataIndex(frame)
+            local v = box(self)
+            return v and v.indexByFrame and frame ~= nil and v.indexByFrame[frame] or nil
+        end
         function SL:ContainsElementDataByPredicate(pred) local p = provider(self); return p ~= nil and p:ContainsByPredicate(pred) end
-        function SL:GetDataIndexBegin() return 0 end
-        function SL:GetDataIndexEnd() return 0 end
+        function SL:GetDataIndexBegin() local n = self:GetFrameCount(); return n > 0 and 1 or 0 end
+        function SL:GetDataIndexEnd() return self:GetFrameCount() end
         function SL:IsVirtualized() return true end
         defs.ScrollBoxListMixin = SL
 
@@ -1527,9 +1642,10 @@ return function(env)
             function M:GetNumActivePinsByTemplate(template)
                 return self.pinPools[template] and self.pinPools[template]:GetNumActive() or 0
             end
-            -- Blizzard_MapCanvas MapCanvasMixin:GetCanvasScale answers the scroll container's canvas scale, a number; the map is not zoomed (1,
-            -- unmeasured, chosen (gap W22)). Leatrix_Maps divides by it.
-            function M:GetCanvasScale() return 1 end
+            -- Blizzard_MapCanvas MapCanvasMixin:GetCanvasScale answers the scroll container's canvas scale, a number; measured (gap W22,
+            -- CTProbe v19: 0.57884237628259 on Era 1.15.9.71313, 0.6956087215218 on Forever 1.60.1.71309). Leatrix_Maps divides by it.
+            local defaultCanvasScale = era and 0.57884237628259 or 0.6956087215218
+            function M:GetCanvasScale() return self._canvasScale or defaultCanvasScale end
             function M:SetPinPosition() end -- (unmeasured, chosen, gap W22: the canvas does not place pins offline)
             function M:EnumerateAllPins()
                 local list = {}

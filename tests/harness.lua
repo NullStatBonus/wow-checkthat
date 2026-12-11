@@ -1381,6 +1381,8 @@ function stubFrame(frames, template, name, kind, parent, census)
             stubFrame(frames, nil, nil, "Texture", made)
         elseif frames.l9 and type(kind) == "string" and kind:lower() == "cooldown" then
             stubFrame(frames, nil, nil, "FontString", made)
+        elseif frames.l9 and type(kind) == "string" and kind:lower() == "dropdownbutton" and rawget(f, "intrinsic") == nil then
+            rawset(f, "intrinsic", "DropdownButton")
         end
         for k in pairs(keys or {}) do rawset(f, k, stubFrame(frames, nil, nil, nil, made)) end -- the template's children, made now
         -- Level 9 (fix/l9-idle2): the intrinsic ItemButton makes its icon, Count and overlay regions (tests/fake_blizzard.lua), first.

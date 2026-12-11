@@ -1021,14 +1021,32 @@ return function(env)
         d.GetSpellBookItemInfo = function() return nil end
         d.GetSpellBookItemName = function() return nil end
 
-        -- Talents on Era (wiki: API GetTalentTabInfo: name, iconTexture, pointsSpent, fileName, previewPointsSpent): the Warrior's
-        -- three trees with no points.
-        local TREES = { { "Arms", "Interface\\Icons\\Ability_Rogue_Eviscerate", "WarriorArms" },
-            { "Fury", "Interface\\Icons\\Ability_Warrior_InnerRage", "WarriorFury" },
-            { "Protection", "Interface\\Icons\\Ability_Warrior_DefensiveStance", "WarriorProtection" } }
-        d.GetNumTalentTabs = function() return #TREES end
+        -- Talents on Era (wiki: API GetTalentTabInfo: name, iconTexture, pointsSpent, fileName, previewPointsSpent; #416).
+        -- Names and icon file IDs measured for all 9 Era classes (CTProbe v19, gap S3, Era 1.15.9.71313); Warrior keeps its icon paths.
+        local CLASS_TREES = {
+            WARRIOR = { { "Arms", "Interface\\Icons\\Ability_Rogue_Eviscerate", "WarriorArms" },
+                { "Fury", "Interface\\Icons\\Ability_Warrior_InnerRage", "WarriorFury" },
+                { "Protection", "Interface\\Icons\\Ability_Warrior_DefensiveStance", "WarriorProtection" } },
+            PALADIN = { { "Holy", 135920, "PaladinHoly" }, { "Protection", 135893, "PaladinProtection" }, { "Retribution", 135873, "PaladinCombat" } },
+            HUNTER = { { "Beast Mastery", 132164, "HunterBeastMastery" }, { "Marksmanship", 132222, "HunterMarksmanship" }, { "Survival", 132215, "HunterSurvival" } },
+            ROGUE = { { "Assassination", 132292, "RogueAssassination" }, { "Combat", 132090, "RogueCombat" }, { "Subtlety", 132320, "RogueSubtlety" } },
+            PRIEST = { { "Discipline", 135987, "PriestDiscipline" }, { "Holy", 237542, "PriestHoly" }, { "Shadow", 136207, "PriestShadow" } },
+            SHAMAN = { { "Elemental", 136048, "ShamanElementalCombat" }, { "Enhancement", 136051, "ShamanEnhancement" }, { "Restoration", 136052, "ShamanRestoration" } },
+            MAGE = { { "Arcane", 135932, "MageArcane" }, { "Fire", 135810, "MageFire" }, { "Frost", 135846, "MageFrost" } },
+            WARLOCK = { { "Affliction", 136145, "WarlockCurses" }, { "Demonology", 136172, "WarlockSummoning" }, { "Destruction", 136186, "WarlockDestruction" } },
+            DRUID = { { "Balance", 136096, "DruidBalance" }, { "Feral Combat", 132276, "DruidFeralCombat" }, { "Restoration", 136041, "DruidRestoration" } },
+        }
+        local function classTrees()
+            local uc = rawget(_G, "UnitClass")
+            if type(uc) == "function" then
+                local _, tok = uc("player")
+                if tok and CLASS_TREES[tok] then return CLASS_TREES[tok] end
+            end
+            return CLASS_TREES.WARRIOR
+        end
+        d.GetNumTalentTabs = function() return #classTrees() end
         d.GetTalentTabInfo = function(i)
-            local t = TREES[i]
+            local t = classTrees()[i]
             if t then return t[1], t[2], 0, t[3], 0 end
         end
 
@@ -1203,6 +1221,10 @@ return function(env)
         -- fix/l9-idle2. No chat channel is joined (wiki: API GetNumDisplayChannels: the count of channels in the list; a count the
         -- addon loops to, Plumber's "for localID = 1, GetNumDisplayChannels()"). Unmeasured, chosen (gap U12): 0.
         d.GetNumDisplayChannels = function() return 0 end
+        -- Measured (gap M15, CTProbe v19, Era 1.15.9.71313 and Forever 1.60.1.71309): GetNumLanguages read 2 for three characters.
+        d.GetNumLanguages = function() return 2 end
+        local LANGUAGES = { { "Common", 7 }, { "Darnassian", 2 } }
+        d.GetLanguageByIndex = function(i) local l = LANGUAGES[i]; if l then return l[1], l[2] end end
         -- GetMoneyString(money, separateThousands, checkGoldThreshold, showZeroAsGold, color) of Blizzard_SharedXML/FormattingUtil.lua
         -- (forever 1.60.1; era 1.15.9 has the first two arguments): the gold, silver and copper parts as texture strings, a part left out
         -- when it is 0 (copper alone when the money is 0). Colorblind mode is off. An addon gsubs the result (Baganator).
