@@ -1291,7 +1291,7 @@ local function itemInfo(id, instantOnly)
     local r = pack(pcall(get, id))
     local name = r[2]
     if not (r[1] and type(name) == "string" and name ~= "") then return nil end
-    local e = { name = name, quality = r[4], level = r[5], equipLoc = r[10], icon = r[11] }
+    local e = { name = name, quality = r[4], level = r[5], equipLoc = r[10], icon = r[11], bindType = type(r[15]) == "number" and r[15] or nil }
     local nils = {}
     for p = 2, r.n do if r[p] == nil then nils[#nils + 1] = p - 1 end end
     e.nReturns = r.n - 1 -- v17: how many values the client returns, and which of them are nil
@@ -2086,9 +2086,15 @@ local function traitIcon(v) return fileValue(v) end
 local function legacyTraits(t)
     local n = try("GetNumTalentTabs")
     if type(n) ~= "number" or n < 1 then return end
+    local _, cls = try("UnitClass", "player")
+    if type(cls) == "string" and cls ~= "" then t.class = cls end
     t.tabs = {}
     for tab = 1, math.min(n, 5) do
-        local name, icon, _, background = try("GetTalentTabInfo", tab) -- the third value is the character's points: never read into the record
+        -- Era 1.15.9 GetTalentTabInfo shim returns (specId, name, desc, icon, pointsSpent, background, ...); older clients return (name, icon, pointsSpent, background, ...).
+        local tr = pack(try("GetTalentTabInfo", tab))
+        local name, icon, background
+        if type(tr[1]) == "number" then name, icon, background = tr[2], tr[4], tr[6]
+        else name, icon, background = tr[1], tr[2], tr[4] end
         local row = { name = type(name) == "string" and name or nil, icon = traitIcon(icon), background = gamePath(background), talents = {} }
         local count = try("GetNumTalents", tab)
         for i = 1, math.min(type(count) == "number" and count or 0, 60) do

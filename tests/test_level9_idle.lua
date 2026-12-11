@@ -196,12 +196,18 @@ test("level 9: an empty container slot has a quest info table with no quest", fu
     T.eq(ok(9, f, ERA), "returned [false, false, nil]")
 end)
 
-test("level 9: WorldMapFrame has questLogWidth 333 (forever), overlayFrames and a canvas scale of 1", function()
-    local f = function() return tostring(WorldMapFrame.questLogWidth), type(WorldMapFrame.overlayFrames), tostring(WorldMapFrame:GetCanvasScale()) end
-    T.eq(ok(9, f, FOREVER), "returned [333, table, 1]")
-    T.eq(ok(9, f, ERA), "returned [nil, nil, 1]") -- measured (gap W22): Era 1.15.9 has neither questLogWidth nor overlayFrames
+test("level 9: WorldMapFrame has questLogWidth 333 (forever), overlayFrames and measured canvas scale (gap W22)", function()
+    local f = function() return tostring(WorldMapFrame.questLogWidth), type(WorldMapFrame.overlayFrames), string.format("%.3f", WorldMapFrame:GetCanvasScale()) end
+    T.eq(ok(9, f, FOREVER), "returned [333, table, 0.696]")
+    T.eq(ok(9, f, ERA), "returned [nil, nil, 0.579]") -- measured (gap W22): Era 1.15.9 has neither questLogWidth nor overlayFrames
     local d = ok(8, function() return type(WorldMapFrame.questLogWidth) end, FOREVER)
     T.ok(d ~= "returned [number]", d)
+end)
+
+test("#425 level 9: GetNumLanguages and GetLanguageByIndex answer measured defaults (gap M15)", function()
+    local f = function() local n = GetNumLanguages(); local l1, id1 = GetLanguageByIndex(1); return n, l1, id1 end
+    T.eq(ok(9, f, ERA), "returned [2, Common, 7]")
+    T.eq(ok(9, f, FOREVER), "returned [2, Common, 7]")
 end)
 
 test("level 9: a secure snippet can call RegisterAttributeDriver on a frame handle", function()

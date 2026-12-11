@@ -546,4 +546,11 @@ test("feat/bar-final: a template the census names is read from the XML of the so
     T.eq(got.Missing, nil)
 end)
 
+test("#419: harvested Forever item bindType answers as GetItemInfo return 14", function()
+    withRealData()
+    T.eq(final(function()
+        return (select(14, C_Item.GetItemInfo(6948))), (select(14, C_Item.GetItemInfo(2589))), (select(14, C_Item.GetItemInfo(19019)))
+    end, FOREVER), "returned [1, 0, 1]")
+end)
+
 W.finish()

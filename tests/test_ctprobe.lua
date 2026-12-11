@@ -1387,6 +1387,33 @@ test("v17: /ctp harvest traits (Era) keeps tab and talent fields, never the poin
     walk(t, function(v, path) T.ok(path:find("rank", 1, true) == nil or path:find("maxRank", 1, true), "a rank leaked: " .. path); T.ok(v ~= 31 and v ~= 2 or path:find("column") or path:find("tier") or path:find("maxRank") or path:find("prereqs"), "points leaked: " .. path) end)
 end)
 
+test("#416/#419: /ctp harvest traits handles Era specId-first GetTalentTabInfo + class, and harvest items records bindType", function()
+    local st = probe({ client = "era", widgets = true })
+    _G.UnitClass = function() return "Mage", "MAGE", 8 end
+    _G.GetNumTalentTabs = function() return 1 end
+    _G.GetTalentTabInfo = function() return 81, "Arcane", "desc", 135932, 12, "Interface\\TalentFrame\\MageArcane", 0, false end
+    _G.GetNumTalents = function() return 0 end
+    SlashCmdList.CTPROBE("harvest traits")
+    local t = CTProbeDB.harvest.traits
+    T.eq(t.class, "MAGE")
+    T.eq(t.tabs[1].name, "Arcane")
+    T.eq(t.tabs[1].icon, 135932)
+    T.eq(t.tabs[1].background, "Interface\\TalentFrame\\MageArcane")
+    _G.C_Item = {
+        GetItemInfo = function(id)
+            if id == 19019 then return "Thunderfury", "|Hitem:19019|h", 5, 80, 60, "Weapon", "Sword", 1, "INVTYPE_WEAPON", 135358, 0, 2, 7, 1 end
+        end,
+        GetItemInfoInstant = function(id)
+            if id == 19019 then return 19019, "Weapon", "Sword", "INVTYPE_WEAPON", 135358, 2, 7 end
+        end,
+    }
+    SlashCmdList.CTPROBE("harvest items 19019 19019")
+    for _ = 1, 5 do st.tick() end
+    local row = CTProbeDB.harvest.items and CTProbeDB.harvest.items[19019]
+    T.ok(row ~= nil, "item 19019 harvested")
+    T.ok(type(row) == "string" and row:find('"bindType":1', 1, true) or (type(row) == "table" and row.bindType == 1), "bindType recorded: " .. tostring(row))
+end)
+
 test("v17: /ctp harvest traits (Forever) keeps the static tree fields and never a rank, a loadout or a config name", function()
     local st = probe({ client = "forever", widgets = true })
     _G.Constants = { TraitConsts = { VIEW_TRAIT_CONFIG_ID = -3 } }

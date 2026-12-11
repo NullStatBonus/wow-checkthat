@@ -86,9 +86,11 @@ test("feat/bar-forever-last: the trait export string is empty for no config and 
         local full = C_Traits.GenerateImportString(7)
         st.character.state().traits.nodes[11] = { ranksPurchased = 2, maxRanks = 3 }
         local partial = C_Traits.GenerateImportString(8)
+        st.character.state().traits.nodes[11] = { ranksPurchased = 0, activeRank = 1, maxRanks = 1 }
+        local granted = C_Traits.GenerateImportString(7)
         st.character.state().traits.nodes[11] = {}
-        return J(none == "", full, partial, C_Traits.GenerateImportString(7))
-    end, FOREVER), "returned [true|C" .. ("A"):rep(24) .. "M|C" .. ("A"):rep(24) .. "cB|C" .. ("A"):rep(24) .. "A]")
+        return J(none == "", full, partial, granted, C_Traits.GenerateImportString(7))
+    end, FOREVER), "returned [true|C" .. ("A"):rep(24) .. "M|C" .. ("A"):rep(24) .. "cB|C" .. ("A"):rep(24) .. "E|C" .. ("A"):rep(24) .. "A]")
 end)
 
 test("feat/bar-forever-last: scrapping and account bind answer for a bag item by the state and the item record, never for a worn or empty place", function()

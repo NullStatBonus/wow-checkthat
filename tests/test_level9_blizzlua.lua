@@ -1102,4 +1102,49 @@ test("#404 level 9: C_AddOns.LoadAddOn loads known Blizzard_* LoD addons and fir
     T.eq(ok(9, f, FOREVER), "returned [true, true, false, MISSING, Blizzard_MacroUI]")
 end)
 
+test("#377 level 9: ScrollBox lays out row frames on SetDataProvider and provider mutations", function()
+    local function f()
+        local sb = CreateFrame("Frame", nil, UIParent, "WowScrollBoxList")
+        local view = CreateScrollBoxListLinearView(0, 0, 0, 0, 0)
+        local resets = 0
+        view:SetElementExtent(24)
+        view:SetElementInitializer("Frame", function(frame, elem) frame._label = elem.name end)
+        view:SetElementResetter(function() resets = resets + 1 end)
+        sb:Init(view)
+        local a, b = { name = "Alpha" }, { name = "Beta" }
+        local dp = CreateDataProvider({ a, b })
+        sb:SetDataProvider(dp)
+        local seen = {}
+        sb:ForEachFrame(function(fr, data) seen[#seen + 1] = fr._label .. ":" .. fr:GetHeight() .. ":" .. data.name end)
+        local fB = sb:FindFrame(b)
+        local idxB = sb:FindFrameElementDataIndex(fB)
+        local fPred = sb:FindFrameByPredicate(function(fr) return fr._label == "Alpha" end)
+        dp:Insert({ name = "Gamma" })
+        local countAfter = sb:GetFrameCount()
+        local beginIdx, endIdx = sb:GetDataIndexBegin(), sb:GetDataIndexEnd()
+        sb:Flush()
+        return table.concat(seen, ","), fB and fB:GetElementData().name, idxB, fPred and fPred._label, countAfter, beginIdx, endIdx, resets > 0, sb:GetFrameCount()
+    end
+    T.eq(ok(9, f, FOREVER), "returned [Alpha:24:Alpha,Beta:24:Beta, Beta, 2, Alpha, 3, 1, 3, true, 0]")
+end)
+
+test("#377 level 8/9: dependency SavedVariables can be seeded in savedVariables and cross-folder XML includes load", function()
+    local dir = W.tmpTree({
+        ["DepAddon/DepAddon_Vanilla.toc"] = "## Interface: 11509\n## SavedVariables: DepAddonDB\nDep.lua\n",
+        ["DepAddon/Dep.lua"] = "local f = CreateFrame('Frame'); f:RegisterEvent('ADDON_LOADED'); f:SetScript('OnEvent', function(_, _, n) if n == 'DepAddon' then DEP_SEEN = DepAddonDB and DepAddonDB.flag or 'empty' end end)\n",
+        ["DepAddon/Shared.xml"] = "<Ui><Script>SIBLING_XML_RAN = true</Script></Ui>\n",
+        ["MainAddon/MainAddon_Vanilla.toc"] = "## Interface: 11509\n## Dependencies: DepAddon\n## SavedVariables: MainAddonDB\n..\\DepAddon\\Shared.xml\nMain.lua\n",
+        ["MainAddon/Main.lua"] = "local f = CreateFrame('Frame'); f:RegisterEvent('ADDON_LOADED'); f:SetScript('OnEvent', function(_, _, n) if n == 'MainAddon' then MAIN_SEEN = tostring(DEP_SEEN) .. ':' .. tostring(SIBLING_XML_RAN) .. ':' .. tostring(MainAddonDB and MainAddonDB.ok) end end)\n",
+    })
+    local r = Runner.run({
+        toc = dir .. "/MainAddon/MainAddon_Vanilla.toc",
+        level = 9,
+        savedVariables = { DepAddonDB = { flag = "seeded" }, MainAddonDB = { ok = true } },
+        steps = { { hook = "check" } },
+    }, { hooks = { check = function() return _G.MAIN_SEEN end } })
+    local last = r.steps[#r.steps]
+    T.ok(last and last.ok, tostring(last and last.detail))
+    T.eq(last.detail, "returned [seeded:true:true]")
+end)
+
 W.finish()

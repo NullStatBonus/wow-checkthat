@@ -756,17 +756,22 @@ return function(env)
         for _, nodeID in ipairs(type(tree) == "table" and tree.nodes or {}) do
             local node = type(tr.nodes) == "table" and tr.nodes[nodeID] or {}
             local ranks = tonumber(node.ranksPurchased) or 0
-            if ranks > 0 then
-                put(1, 1); put(1, 1)
-                local max = tonumber(node.maxRanks) or ranks
-                if ranks < max then put(1, 1); put(ranks, 6) else put(0, 1) end
-                local choice = type(node.entryIDs) == "table" and #node.entryIDs > 1
-                if choice then
-                    put(1, 1)
-                    local index = 0
-                    for i, id in ipairs(node.entryIDs) do if node.activeEntry and node.activeEntry.entryID == id then index = i - 1 end end
-                    put(index, 2)
-                else put(0, 1) end
+            local active = tonumber(node.activeRank) or ranks
+            local granted = active - ranks > 0
+            local purchased = ranks > 0
+            if granted or purchased then
+                put(1, 1); put(purchased and 1 or 0, 1)
+                if purchased then
+                    local max = tonumber(node.maxRanks) or ranks
+                    if ranks < max then put(1, 1); put(ranks, 6) else put(0, 1) end
+                    local choice = type(node.entryIDs) == "table" and #node.entryIDs > 1
+                    if choice then
+                        put(1, 1)
+                        local index = 0
+                        for i, id in ipairs(node.entryIDs) do if node.activeEntry and node.activeEntry.entryID == id then index = i - 1 end end
+                        put(index, 2)
+                    else put(0, 1) end
+                end
             else put(0, 1) end
         end
         local out = {}

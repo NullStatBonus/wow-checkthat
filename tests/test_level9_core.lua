@@ -471,6 +471,18 @@ test("level 9: Era has three talent trees with no points", function()
     end
     T.eq(ok(9, f, ERA), "returned [Arms0,Fury0,Protection0]")
     T.eq(ok(8, function() return select("#", GetTalentTabInfo(1)) end, ERA), "returned [0]")
+    local r = Runner.run({
+        toc = ERA, level = 9,
+        state = { player = { class = "MAGE", level = 60 } },
+        steps = { { hook = "t" } },
+    }, { hooks = { t = function()
+        local out = {}
+        for i = 1, GetNumTalentTabs() do local name, icon = GetTalentTabInfo(i); out[#out + 1] = name .. ":" .. tostring(icon) end
+        return table.concat(out, ",")
+    end } })
+    local last = r.steps[#r.steps]
+    T.ok(last and last.ok, tostring(last and last.detail))
+    T.eq(last.detail, "returned [Arcane:135932,Fire:135810,Frost:135846]")
 end)
 
 test("level 9: a key binding an addon sets stays until it clears it", function()

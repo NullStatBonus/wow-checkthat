@@ -929,8 +929,8 @@ function Runner.run(spec, opts)
         cur.ns = ns -- a hook's ctx.ns: the namespace of this load
         local ok, err
         local lok, lerr = xpcall(function()
-            -- Level 8 (#368): each dependency loads first, as the game loads addons in order: its files, then its ADDON_LOADED.
-            -- Its saved variables start empty. Its globals and frames are its own; the nil-read and empty-call reports stay the addon's.
+            -- Level 8 (#368, #377): each dependency loads first, as the game loads addons in order: its files, then its ADDON_LOADED.
+            -- Its saved variables start empty unless seeded in savedVariables. Its globals and frames are its own; the nil-read and empty-call reports stay the addon's.
             local function runDeps()
                 for _, d in ipairs(deps) do d.done = false end
                 for _, d in ipairs(deps) do
@@ -942,6 +942,9 @@ function Runner.run(spec, opts)
                         local dup = false
                         for _, x in ipairs(runWarnings) do if x == w then dup = true end end
                         if not dup then runWarnings[#runWarnings + 1] = w end
+                    end
+                    for _, n in ipairs(d.saved) do
+                        if sv and sv[n] ~= nil then rawset(_G, n, savedCopy(sv[n])) end
                     end
                     d.done = true -- loaded once its ADDON_LOADED fires, as the addon itself (level 7)
                     if lifecycle then
@@ -1780,7 +1783,7 @@ function Runner.run(spec, opts)
         loadErr = eventsErr
     elseif surfaceErr then
         loadErr = surfaceErr
-    elseif undeclared then
+    elseif undeclared and not l8 then
         loadErr = ("savedVariables names %s, which the TOC does not declare"):format(undeclared)
     elseif recErr then
         loadErr = recErr
@@ -1794,6 +1797,16 @@ function Runner.run(spec, opts)
         local tocOpts = l8 and surface and { client = surface.client, root = folder:match("^(.*)[/\\][^/\\]+$") or "..", warnings = {}, xml = true, xmlCaseless = l9, l9 = l9, cache = opts.cacheToc } or nil
         if not loadErr then chunks, loadErr, warnings = compileToc(Lua51, H, tocPath, tocOpts) end
         if chunks and tocOpts then deps, loadErr = loadDeps(tocOpts); deps = deps or {} end
+        -- Level 8 (#377): a dependency's TOC-declared SavedVariables may also be seeded in savedVariables.
+        if not loadErr and l8 then
+            for _, d in ipairs(deps) do
+                for _, n in ipairs(d.saved or {}) do declared[n] = true end
+            end
+            undeclared = nil
+            checkDeclared(spec.savedVariables)
+            for _, g in ipairs(groups) do checkDeclared(g.savedVariables) end
+            if undeclared then loadErr = ("savedVariables names %s, which the TOC does not declare"):format(undeclared) end
+        end
         if loadErr then chunks = nil end
     end
     if not chunks then -- no load: the fake client is still built once, as before, for the caller's prepare

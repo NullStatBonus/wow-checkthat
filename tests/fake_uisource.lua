@@ -153,9 +153,8 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_UIParentPanelManager", "Blizzard_HelpPlate", "Blizzard_ObjectAPI", "Blizzard_ActionBar", "Blizzard_AuraContainer",
     "Blizzard_PersonalResourceDisplay", "Blizzard_EditMode", "Blizzard_UIPanels_Game", "Blizzard_FrameXML", "Blizzard_UnitFrame",
     "Blizzard_RaidWarning", "Blizzard_DeprecatedChatInfo", "Blizzard_CharacterFrame" }
--- Files the late pass does not run: the dropdown button's real mixin checks that its frame has the DropdownButton template's mixin, which a census frame has
--- not, and reports an error for each one; the hand ports and the census stubs stay the answer for it.
-M.LATE_SKIP = { ["Blizzard_Menu/DropdownButton.lua"] = true }
+-- Files the late pass does not run (empty since #417: DropdownButton frames carry intrinsic = "DropdownButton").
+M.LATE_SKIP = {}
 M.LATE_SET = {}
 for _, name in ipairs(M.LATE_ADDONS) do M.LATE_SET[name] = true end
 function M.readToc(folder, addon, client, late)
