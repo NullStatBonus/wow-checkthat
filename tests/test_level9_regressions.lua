@@ -1010,6 +1010,14 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                     local tc = table.create(10)
                     assert(type(tc) == "table" and #tc == 0, "table.create returns empty table")
                 end
+                if table.removevalue then
+                    local tr = { "a", "b", "a", "c" }
+                    assert(table.removevalue(tr, "a") == 2 and #tr == 2 and tr[1] == "b" and tr[2] == "c", "table.removevalue")
+                end
+                if table.getcountinfo then
+                    local na, nh = table.getcountinfo({ 1, 2, x = 3 })
+                    assert(na == 2 and nh == 1, "table.getcountinfo")
+                end
                 assert(string.format("%c%s", 0, "abc") == "abc", "Lua 5.1 string.format(%c, 0) produces empty string")
                 local feFrame = CreateFrame("Frame", nil, UIParent)
                 feFrame.Label = feFrame:CreateFontString()

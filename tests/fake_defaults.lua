@@ -688,6 +688,22 @@ return function(env)
         }
         d["GetCurrentEnvironment"] = function() return _G end
         d["table.create"] = function() return {} end
+        d["table.removevalue"] = function(t, val)
+            if type(t) ~= "table" then return 0 end
+            local removed = 0
+            for i = #t, 1, -1 do
+                if t[i] == val then table.remove(t, i); removed = removed + 1 end
+            end
+            return removed
+        end
+        d["table.getcountinfo"] = function(t)
+            if type(t) ~= "table" then return 0, 0 end
+            local narr, nhash = #t, 0
+            for k in pairs(t) do
+                if type(k) ~= "number" or k < 1 or k > narr or k % 1 ~= 0 then nhash = nhash + 1 end
+            end
+            return narr, nhash
+        end
         d["table.keys"] = function(t)
             local out = {}
             if type(t) == "table" then for k in pairs(t) do out[#out + 1] = k end end
