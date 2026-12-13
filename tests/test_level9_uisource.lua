@@ -15177,6 +15177,14 @@ end
 
 for _,client in ipairs({"era","forever"}) do
     if H.uiSourceDir(client) then
+        if client=="forever" then
+            test("table extensions: Forever TableUtil captures the live empty check",function()
+                local st=uisClient(client,H.uiSourceDir(client))
+                T.eq(st.installedFrom.TableIsEmpty,"blizzard-ui")
+                T.eq(TableIsEmpty({}),true)
+                T.eq(TableIsEmpty({flag=false}),false)
+            end)
+        end
         test("callback delivery: "..client.." stock Event handles release their registrations",function()
             local result=W.withState(9,function(ctx,st)
                 assert(st.installedFrom["Event.RegisterCallback"]=="blizzard-ui")

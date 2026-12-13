@@ -1089,23 +1089,6 @@ return function(env)
             Bleed = { r = 0.80, g = 0.00, b = 0.00 },
         }
         d["GetCurrentEnvironment"] = function() return _G end
-        d["table.create"] = function() return {} end
-        d["table.removevalue"] = function(t, val)
-            if type(t) ~= "table" then return 0 end
-            local removed = 0
-            for i = #t, 1, -1 do
-                if t[i] == val then table.remove(t, i); removed = removed + 1 end
-            end
-            return removed
-        end
-        d["table.getcountinfo"] = function(t)
-            if type(t) ~= "table" then return 0, 0 end
-            local narr, nhash = #t, 0
-            for k in pairs(t) do
-                if type(k) ~= "number" or k < 1 or k > narr or k % 1 ~= 0 then nhash = nhash + 1 end
-            end
-            return narr, nhash
-        end
         if not env.level9 then
             d["table.keys"] = function(t)
                 local out = {}

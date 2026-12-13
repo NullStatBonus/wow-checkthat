@@ -4,6 +4,13 @@
 local H = {}
 local rawprint = print
 local jitutil, upvalue = require("jit.util"), debug.getupvalue
+-- Loading the allocator adds table.new to the host library. Keep it private.
+local newTable
+do
+    local original, loaded = table.new, package.loaded["table.new"]
+    newTable = require("table.new")
+    table.new, package.loaded["table.new"] = original, loaded
+end
 local ret0 = jitutil.funcbc(function() end, 1) % 256
 function H.emptyBody(fn)
     if type(fn) ~= "function" then return false end
@@ -80,6 +87,14 @@ local function str(n, fname, v) -- what a C string argument takes: a string, or 
     return v
 end
 local function charSet(chars) return "[" .. chars:gsub("[%]%^%-%%]", "%%%0") .. "]" end
+local function trim(s, chars, name, left, right)
+    s = str(1, name, s)
+    local set = charSet(chars ~= nil and str(2, name, chars) or " \t\r\n")
+    if set == "[]" then return s end
+    if left then s = s:gsub("^" .. set .. "+", "") end
+    if right then s = s:gsub(set .. "+$", "") end
+    return s
+end
 local COLOR = {} -- ColorMixin
 -- string.format as the game reads it (#389; measured by CTProbe, Era 1.15.9.71313 and Forever 1.60.1.71309, gap M6): "%2$s %1$s" takes
 -- its arguments by position (a spec with no number takes the argument after the last spec, a numbered one counts as a spec too, "%0$s" is text);
@@ -238,12 +253,7 @@ local HELPERS = {
         return unpack(out, 1, #out)
     end,
     -- strtrim(text[, chars]): chars defaults to space, tab, return and newline
-    strtrim = function(s, chars)
-        s = str(1, "strtrim", s)
-        local set = charSet(chars ~= nil and str(2, "strtrim", chars) or " \t\r\n")
-        if set == "[]" then return s end
-        return (s:gsub("^" .. set .. "+", ""):gsub(set .. "+$", ""))
-    end,
+    strtrim = function(s, chars) return trim(s, chars, "strtrim", true, true) end,
     strjoin = function(sep, ...)
         sep = str(1, "strjoin", sep)
         local parts = {}
@@ -3587,9 +3597,44 @@ function H.applyGameData(st, game, generic)
     local REAL9 = { math = {
             -- Forever's C math (wiki: math library additions; Blizzard_SharedXMLBase/MathUtil.lua aliases them): normalize is PercentageBetween, sign is -1, 0 or 1,
             -- wrap folds a value into the half-open interval [min, max).
+            isfinite = function(v) return math.abs(v) < math.huge end,
+            isinf = function(v) return math.abs(v) == math.huge end,
+            isnan = function(v) return v ~= v end,
+            remap = function(v, a, b, c, d) return HELPERS.Lerp(c, d, HELPERS.PercentageBetween(v, a, b)) end,
             normalize = HELPERS.PercentageBetween, sign = function(v) return v > 0 and 1 or (v < 0 and -1 or 0) end,
             wrap = function(v, lo, hi) if hi == lo then return lo end return lo + (v - lo) % (hi - lo) end },
-        table = { count = function(t) local n = 0; for _ in pairs(t) do n = n + 1 end; return n end } } -- Forever's C table.count: the number of entries
+        string = {
+            concat = HELPERS.strconcat, gfind = string.gmatch,
+            ltrim = function(s, chars) return trim(s, chars, "ltrim", true, false) end,
+            rtrim = function(s, chars) return trim(s, chars, "rtrim", false, true) end,
+            contains = function(s, part) return string.find(s, part, 1, true) ~= nil end,
+            startswith = function(s, prefix) return string.sub(s, 1, #prefix) == prefix end,
+            endswith = function(s, suffix) return suffix == "" or string.sub(s, -#suffix) == suffix end,
+        },
+        table = {
+            count = function(t) local n = 0; for _ in pairs(t) do n = n + 1 end; return n end,
+            create = function(array, nodes) return newTable(array, nodes or 0) end,
+            isempty = function(t) return next(t) == nil end,
+            removevalue = HELPERS.tDeleteItem,
+            removeunordered = function(t, index)
+                index = index or #t
+                if index < 1 or index > #t or index % 1 ~= 0 then return nil end
+                local value = t[index]
+                HELPERS.tUnorderedRemove(t, index)
+                return value
+            end,
+            getcountinfo = function(t)
+                local count, positive, largest = 0, 0, 0
+                for key in pairs(t) do
+                    count = count + 1
+                    if type(key) == "number" and key > 0 and key % 1 == 0 then
+                        positive, largest = positive + 1, math.max(largest, key)
+                    end
+                end
+                return count, positive, largest
+            end,
+        },
+    }
     local function fill(path, types, out, depth)
         local colour = types and types.WrapTextInColorCode == "function" and fields[path] and fields[path].r ~= nil
         for k, t in pairs(types or {}) do

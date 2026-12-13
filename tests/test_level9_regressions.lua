@@ -923,6 +923,50 @@ test("review: SHARED_SURFACE_KEYS and SHARED_GAME_KEYS remain unchanged after a 
     T.same(after, before, "shared surface tables stay immutable across runs")
 end)
 
+test("table extensions: client size hints do not expose the host allocator", function()
+    for _, toc in ipairs({ERA, FOREVER}) do
+        final(function()
+            assert(table.new == nil, "private LuaJIT allocator leaked")
+            local t = table.create(0, 2)
+            assert(type(t) == "table" and next(t) == nil)
+        end, toc)
+    end
+end)
+
+test("table extensions: Forever create accepts size hints and isempty checks all keys", function()
+    final(function()
+        local a, b = table.create(10), table.create(0, 4)
+        assert(a ~= b and next(a) == nil and next(b) == nil)
+        assert(table.isempty(a) == true and table.isempty({ flag = false }) == false)
+    end, FOREVER)
+end)
+
+test("table extensions: Forever getcountinfo counts entries, positive integer keys and their maximum", function()
+    final(function()
+        local t = { false, [7] = true, [0] = true, [-1] = true, [1.5] = true, x = true }
+        assert(J(table.getcountinfo(t)) == "6|2|7")
+        assert(J(table.getcountinfo({ x = false })) == "1|0|0")
+    end, FOREVER)
+end)
+
+test("table extensions: Forever removeunordered swaps in the tail and defaults to the last index", function()
+    final(function()
+        local t = { false, "b", "c" }
+        assert(table.removeunordered(t, 0) == nil and table.removeunordered(t, 4) == nil and #t == 3)
+        assert(table.removeunordered(t, 1) == false and #t == 2 and t[1] == "c" and t[2] == "b")
+        assert(table.removeunordered(t) == "b" and #t == 1)
+        assert(table.removeunordered({}) == nil)
+    end, FOREVER)
+end)
+
+test("table extensions: Forever removevalue removes all array matches and leaves named keys alone", function()
+    final(function()
+        local t = { "a", "a", "b", "a", "c", x = "a" }
+        assert(table.removevalue(t, "a") == 3 and #t == 2 and t[1] == "b" and t[2] == "c")
+        assert(table.removevalue(t, "a") == 0 and t.x == "a")
+    end, FOREVER)
+end)
+
 test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, ITEM_QUALITY_COLORS.color, BackdropTemplate pieces, Minimap rect, and GetBagID", function()
     local installed
     local out = Runner.run({ toc = FOREVER, level = 9, steps = { { hook = "check" } } }, {
@@ -1100,18 +1144,6 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 assert(center ~= nil and center:GetObjectType() == "Texture", "NineSliceUtil.ApplyLayout creates Texture pieces")
                 if CharacterFrameCloseButton and CharacterFrameCloseButton.GetNineSlicePiece then
                     assert(CharacterFrameCloseButton:GetNineSlicePiece("Center") == nil, "GetNineSlicePiece returns nil when absent")
-                end
-                if table.create then
-                    local tc = table.create(10)
-                    assert(type(tc) == "table" and #tc == 0, "table.create returns empty table")
-                end
-                if table.removevalue then
-                    local tr = { "a", "b", "a", "c" }
-                    assert(table.removevalue(tr, "a") == 2 and #tr == 2 and tr[1] == "b" and tr[2] == "c", "table.removevalue")
-                end
-                if table.getcountinfo then
-                    local na, nh = table.getcountinfo({ 1, 2, x = 3 })
-                    assert(na == 2 and nh == 1, "table.getcountinfo")
                 end
                 assert(string.format("%c%s", 0, "abc") == "abc", "Lua 5.1 string.format(%c, 0) produces empty string")
                 local feFrame = CreateFrame("Frame", nil, UIParent)

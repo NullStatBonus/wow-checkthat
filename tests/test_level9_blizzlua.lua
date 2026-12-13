@@ -4,6 +4,21 @@ local ns, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local both, helpers, handled, HB = W.both, W.helpers, W.handled, W.HB
+test("numeric extensions: Forever classifies nonfinite numbers and remaps without clamping",function()
+    local result=ok(9,function()
+        for _,v in ipairs({0,-1,1e300}) do
+            assert(math.isfinite(v)==true and math.isinf(v)==false and math.isnan(v)==false)
+        end
+        for _,v in ipairs({math.huge,-math.huge}) do
+            assert(math.isfinite(v)==false and math.isinf(v)==true and math.isnan(v)==false)
+        end
+        local nan=0/0
+        assert(math.isfinite(nan)==false and math.isinf(nan)==false and math.isnan(nan)==true)
+        return math.remap(5,0,10,20,30),math.remap(15,0,10,20,30),math.remap(2,4,0,1,-1)
+    end,FOREVER)
+    T.eq(result,"returned [25, 35, 0]")
+end)
+
 for _,toc in ipairs({ERA,FOREVER}) do
     test("tutorial engine: flags and trigger delivery "..toc,function()
         local result=ok(9,function(ctx)
