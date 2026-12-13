@@ -172,6 +172,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_DelvesCompanionConfiguration", "Blizzard_GamepadSoftCursor",
     "Blizzard_CatalogShopSharedUtil", "Blizzard_CatalogShopSharedTemplates", "Blizzard_MajorFactions",
     "Blizzard_PetBattleUI", "Blizzard_TransmogShared", "Blizzard_QuestTimer", "Blizzard_TutorialManager", "Blizzard_Tutorials",
+    "Blizzard_SplashFrame", "Blizzard_PerformanceBar", "Blizzard_FramerateFrame", "Blizzard_UIModes",
     "Blizzard_MawBuffs", "Blizzard_TieredEntranceTraits", "Blizzard_ArchaeologyUI",
     "Blizzard_TradeSkillUI", "Blizzard_PVPMatch", "Blizzard_PlayerChoice", "Blizzard_ActionBarController",
     "Blizzard_SettingsDefinitions_Frame", "Blizzard_CombatAudioAlerts", "Blizzard_Deprecated_ArenaUI", "Blizzard_GarrisonBase",
@@ -346,7 +347,8 @@ function M.index(folder, client, late)
                   include = client == "forever" and filename == "Blizzard_DelvesCompanionAbilityList.lua"
               elseif addon == "Blizzard_StableUI" then
                   include = client == "forever" and rel == "Camelot/Blizzard_StableUI.lua"
-              elseif addon == "Blizzard_MirrorTimer" or addon == "Blizzard_GamepadSoftCursor" then
+              elseif addon == "Blizzard_MirrorTimer" or addon == "Blizzard_GamepadSoftCursor"
+                  or addon == "Blizzard_SplashFrame" or addon == "Blizzard_FramerateFrame" or addon == "Blizzard_UIModes" then
                   include = client == "forever"
               elseif addon == "Blizzard_PetBattleUI" then
                   include = client == "forever" and rel == "Shared/Blizzard_PetBattleUI.lua"
@@ -522,7 +524,8 @@ function M.sandbox(index, st, late)
             if loading and currentAddon == "Blizzard_ObjectiveTracker" and k == "EventUtil" then
                 return { ContinueAfterAllEvents = function() end }
             end
-            if loading and currentAddon == "Blizzard_PlayerChoice" and k == "RegisterGameMenuEscHandler" then
+            if loading and k == "RegisterGameMenuEscHandler"
+                and (currentAddon == "Blizzard_PlayerChoice" or currentAddon == "Blizzard_SplashFrame") then
                 return function() end
             end
             -- Register only the mail definitions. The fixture owns interaction events.

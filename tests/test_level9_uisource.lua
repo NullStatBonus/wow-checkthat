@@ -3675,12 +3675,14 @@ test("panel helper gaps: loading choices cannot register menu handlers or replac
     H.stub(_G,"StaticPopupDialogs",dialogs)
     local base="Blizzard_PlayerChoice/Blizzard_PlayerChoiceOptionBase.lua"
     local main="Blizzard_PlayerChoice/Blizzard_PlayerChoice.lua"
-    local index={files={base,main},text={
+    local splash="Blizzard_SplashFrame/Mainline/SplashFrame.lua"
+    local index={files={base,main,splash},text={
         [base]={path=base,text=[[StaticPopupDialogs.CONFIRM_PLAYER_CHOICE={text="local"}]]},
+        [splash]={path=splash,text=[[RegisterGameMenuEscHandler(2,function() end)]]},
         [main]={path=main,text=[[RegisterGameMenuEscHandler(1,function() end)]]},
     }}
     local env,report=dofile("tests/fake_uisource.lua").sandbox(index,{},true)
-    T.eq(#report.loaded,2)
+    T.eq(#report.loaded,3)
     T.eq(calls,0)
     T.eq(dialogs.CONFIRM_PLAYER_CHOICE.text,"original")
     T.eq(env.StaticPopupDialogs.CONFIRM_PLAYER_CHOICE.text,"local")
