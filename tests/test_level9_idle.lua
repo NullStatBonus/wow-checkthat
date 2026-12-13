@@ -306,6 +306,107 @@ test("item confirmation: delayed Forever deletion rechecks the GUID at commit",f
     end,FOREVER,{delayedServer=true}),"returned [0, false]")
 end)
 
+for _,client in ipairs({"era","forever"}) do
+    local function search()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=H.clientSurface(client,"."),level8=true,level9=true,widgets=true,
+            gameData=true,uiSource=H.uiSourceDir(client)})
+        st.onUIFailure=function(path) error(path) end
+        if not SEARCH_RESULTS_SHOW_COUNT then
+            H.stub(_G,"SEARCH_RESULTS_SHOW_COUNT","Show All %d Results")
+        end
+        st.frames.addonTemplates.CTSearchList={name="CTSearchList",inherits="SearchBoxListTemplate",keyValues={
+            {"buttonTemplate","SearchBoxListAllButtonTemplate","string"},
+            {"showAllButtonTemplate","SearchBoxListAllButtonTemplate","string"},
+            {"buttonCount","2","number"},{"minCharacters","3","number"}}}
+        return CreateFrame("EditBox",nil,UIParent,"CTSearchList")
+    end
+    test("list search: "..client.." autocomplete keys and highlighted suffix",function()
+        local edit=search()
+        edit:SetPoint("CENTER",UIParent,"CENTER")
+        AutoCompleteButton1:SetHeight(14)
+        AutoComplete_OnLoad(AutoCompleteBox)
+        T.eq(AutoCompleteBox.maxHeight,5*AutoCompleteButton1:GetHeight())
+        T.ok(AutoCompleteBox:IsEventRegistered("GUILD_ROSTER_UPDATE"))
+        AutoCompleteEditBox_OnKeyDown(edit,"BACKSPACE")
+        T.eq(edit.disallowAutoComplete,true)
+        AutoCompleteEditBox_OnKeyUp(edit,"A")
+        T.eq(edit.disallowAutoComplete,true)
+        AutoCompleteEditBox_OnKeyUp(edit,"BACKSPACE")
+        T.eq(edit.disallowAutoComplete,false)
+        T.eq(AutoComplete_GetNumResults({numResults=3}),3)
+        edit:SetText("Al")
+        edit:SetCursorPosition(2)
+        edit.autoCompleteParams={}
+        edit.autoCompleteSource=function() return {{name="Alpha",priority=1}} end
+        edit.addHighlightedText=true
+        AutoCompleteEditBox_OnChar(edit)
+        T.eq(edit:GetText(),"Alpha")
+        T.eq(edit:GetCursorPosition(),2)
+        AutoCompleteBox.parent,AutoCompleteBox.numResults=edit,3
+        AutoCompleteBox:Show()
+        AutoComplete_SetSelectedIndex(AutoCompleteBox,1)
+        T.ok(AutoCompleteEditBox_OnArrowPressed(edit,"UP"))
+        T.eq(AutoComplete_GetSelectedIndex(AutoCompleteBox),3)
+        T.ok(AutoCompleteEditBox_OnArrowPressed(edit,"DOWN"))
+        T.eq(AutoComplete_GetSelectedIndex(AutoCompleteBox),1)
+    end)
+    test("list search: "..client.." focus, minimum length, wrap and activation",function()
+        local box=search()
+        T.eq(box:GetSearchButtonCount(),2)
+        local results=CreateFrame("Frame",nil,UIParent)
+        box:SetSearchResultsFrame(results)
+        box:SetFocus()
+        T.eq(results:IsShown(),false)
+        box:SetText("ab")
+        T.eq(box:IsCurrentTextValidForSearch(),false)
+        box:SetText("abc")
+        T.same({box:OnTextChanged()},{true,"abc"})
+        local rows=box:GetButtons()
+        rows[1]:Show(); rows[2]:Show()
+        box:UpdateSearchPreview(true,true,2)
+        T.ok(box:IsSearchPreviewShown())
+        T.eq(box:GetAllResultsButton():IsShown(),false)
+        box:OnKeyDown("UP")
+        T.eq(box.selectedIndex,2)
+        T.ok(rows[2].selectedTexture:IsShown())
+        box:OnKeyDown("DOWN")
+        T.eq(box.selectedIndex,1)
+        rows[2]:OnEnter()
+        local activated
+        rows[2]:HookScript("OnClick",function(f) activated=f:GetID() end)
+        box:OnEnterPressed()
+        T.eq(activated,2)
+        T.eq(box:IsSearchPreviewShown(),false)
+    end)
+    test("list search: "..client.." progress, overflow, reset and close",function()
+        local box=search()
+        box:SetFocus()
+        box:SetText("Find")
+        local p,all=box.searchProgress,box:GetAllResultsButton()
+        box:UpdateSearchPreview(false,false,0)
+        T.ok(p.loading:IsShown() and not p.bar:IsShown())
+        box:UpdateSearchPreview(false,true,0)
+        T.ok(p.bar:IsShown() and not p.loading:IsShown())
+        p.bar:SetValue(500); p.bar.previousResults=2
+        box:UpdateSearchPreview(false,false,0)
+        T.eq(p.bar:GetValue(),0); T.eq(p.bar.previousResults,nil)
+        box:HideSearchProgress()
+        T.eq(box:IsSearchPreviewShown(),false)
+        for _,b in ipairs(box:GetButtons()) do b:Show() end
+        box:UpdateSearchPreview(true,true,9)
+        box:SetSearchPreviewSelectionToAllResults()
+        T.eq(all.text:GetText(),SEARCH_RESULTS_SHOW_COUNT:format(9))
+        T.ok(all:IsShown() and all.selectedTexture:IsShown())
+        local _,relative=box.searchPreviewContainer.botLeftCorner:GetPoint(2)
+        T.eq(relative,all)
+        box:Close()
+        T.ok(not box:HasFocus() and not box:IsSearchPreviewShown())
+        box:Clear()
+        T.eq(box:GetText(),"")
+    end)
+end
+
 test("template events: OnLoad keeps unit filters and registration order", function()
     for _, toc in ipairs({ERA, FOREVER}) do
         T.eq(ok(9, function(ctx)

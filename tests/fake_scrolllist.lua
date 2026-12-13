@@ -103,7 +103,7 @@ function L:SetScrollTargetOffset(offset)
     self:TriggerEvent("OnScroll", p, self:GetVisibleExtentPercentage(), self:GetPanExtentPercentage())
     if self:ShouldUseShadowsForEdgeFade() then
         local scrollable = self:HasScrollableExtent()
-        self:SetShadowsShown(scrollable and p < 1, scrollable and p > 0)
+        self:SetShadowsShown(scrollable and p < ScrollBoxConstants.ScrollEnd, scrollable and p > ScrollBoxConstants.ScrollBegin)
     end
     self:ApplyEdgeFade(self:CalculateEdgeFade())
 end
@@ -414,22 +414,183 @@ api("CreateScrollBoxListSequenceView", function(...)
     return v
 end)
 
--- A stock list can have copied generated methods before this install.
-local replaced = {}
-for key, fn in pairs(L) do
-    local path = "ScrollBoxListMixin."..key
-    if st.generated[path] and rawget(list,key) == st.generated[path] then
-        replaced[key] = list[key]
-        list[key] = fn
-        installed[#installed+1] = path
-        st.generated[path], st.installedFrom[path] = nil, "fake_scrolllist.lua"
+-- Shared/Scroll/ScrollBoxLinearView.lua. A non-list view owns existing scrollable
+-- children. Its extent is the sum of their sizes, spacing and the scroll box padding.
+local linear={}
+function linear:Init(...)
+    ScrollBoxViewMixin.Init(self)
+    self:SetPadding(...)
+end
+function linear:ReparentScrollChildren(...)
+    local target=self:GetScrollTarget()
+    for i=1,select("#",...) do
+        local child=select(i,...)
+        if child.scrollable then
+            child:SetParent(target)
+            self.frames[#self.frames+1]=child
+        end
     end
 end
+function linear:GetPanExtent()
+    if not self.panExtent then
+        local first=self:GetFrames()[1]
+        if first then self.panExtent=self:GetFrameExtent(first)+self:GetSpacing() end
+    end
+    return self.panExtent or 0
+end
+function linear:HasBiaxalLayout() return true end
+function linear:GetDataScrollOffset(box) return box:GetUpperPadding() end
+function linear:RecalculateExtent(box)
+    local frames,extent=self:GetFrames(),0
+    for _,frame in ipairs(frames) do extent=extent+self:GetFrameExtent(frame) end
+    self:SetExtent(extent+math.max(0,#frames-1)*self:GetSpacing()+box:GetExtentPadding())
+end
+
+-- ScrollBox.lua shares alignment, shadows and size notifications across both views.
+local base={}
+for key in ([[GetLowerShadowTexture GetUpperShadowTexture SetLowerShadowAtlas SetUpperShadowAtlas
+    SetShadowsFrameLevel SetShadowsScale SetShadowsShown ApplyEdgeFade SetScrollTargetOffset
+    SetUpdateLocked IsUpdateLocked Layout OnScrollTargetSizeChanged OnSizeChanged SanitizeAlignment
+    ScrollToOffsetWithAdjustment ScrollToFrame]]):gmatch("%S+") do base[key]=L[key] end
+function base:ScrollInDirection(p,direction)
+    ScrollControllerMixin.ScrollInDirection(self,p,direction)
+    self:Update()
+end
+function base:SetScrollPercentageInternal(p)
+    ScrollControllerMixin.SetScrollPercentage(self,p)
+    self:Update()
+end
+function base:FullUpdate(immediate)
+    if immediate then
+        self:SetScript("OnUpdate",nil)
+        self:FullUpdateInternal()
+    else
+        self:SetScript("OnUpdate",function(box)
+            box:SetScript("OnUpdate",nil)
+            box:FullUpdateInternal()
+        end)
+    end
+end
+function base:FullUpdateInternal()
+    local resized=self:GetScript("OnSizeChanged")
+    self:SetScript("OnSizeChanged",nil)
+    local offset=self:GetDerivedScrollOffset()
+    self:GetView():RecalculateExtent(self)
+    local range=self:GetDerivedScrollRange()
+    if range>0 then
+        local delta=self:GetDerivedScrollOffset()-offset
+        self:SetScrollPercentageInternal(self:GetScrollPercentage()-delta/range)
+    else
+        self:ScrollToBegin(ScrollBoxConstants.NoScrollInterpolation)
+    end
+    self:SetPanExtentPercentage(self:CalculatePanExtentPercentage())
+    self:Update(true)
+    self:TriggerEvent("OnLayout")
+    self:SetScript("OnSizeChanged",resized)
+end
+local box={}
+function box:Update(force)
+    if self:IsUpdateLocked() then return end
+    local view=self:GetView()
+    if not view or not view:IsInitialized() then return end
+    self:SetUpdateLocked(true)
+    if force then self:Layout() end
+    self:SetScrollTargetOffset(self:GetDerivedScrollOffset()-view:GetDataScrollOffset(self))
+    self:SetUpdateLocked(false)
+end
+
+-- The older packaged scroll box binds data providers. Bind the non-list view
+-- separately so it can position children and update offsets without a provider.
+function box:SetView(view)
+    if not view then error("ScrollBoxBaseMixin:SetView requires a valid view.") end
+    if type(view.SetScrollBox)~="function" or type(view.IsHorizontal)~="function" then
+        error("ScrollBoxBaseMixin:SetView requires a ScrollBoxViewMixin-compatible view.")
+    end
+    local old=self:GetView()
+    local data=old and old.GetDataProvider and old:GetDataProvider()
+    if old and old.Flush then old:Flush() end
+    self.view=view
+    view:SetScrollBox(self)
+    local horizontal=view:IsHorizontal()
+    self:SetHorizontal(horizontal)
+    local upper,lower=self:GetUpperShadowTexture(),self:GetLowerShadowTexture()
+    upper:ClearAllPoints()
+    upper:SetPoint("TOPLEFT")
+    upper:SetPoint(horizontal and "BOTTOMLEFT" or "TOPRIGHT")
+    lower:ClearAllPoints()
+    lower:SetPoint(horizontal and "TOPRIGHT" or "BOTTOMLEFT")
+    lower:SetPoint("BOTTOMRIGHT")
+    if data then view:SetDataProvider(data) end
+    if old then self:FullUpdate(true) end
+    view:ReparentScrollChildren(self:GetChildren())
+    self:Update(true)
+end
+function box:GetDerivedExtent()
+    local view=self:GetView()
+    return view and view:GetExtent() or 0
+end
+function box:GetExtent() return self:GetFrameExtent(self:GetScrollTarget()) end
+function box:SetScrollPercentage(value,instant)
+    if ApproximatelyEqual(self:GetScrollPercentage(),value) then return end
+    if not instant and self:CanInterpolateScroll() then
+        self:Interpolate(value,self.scrollInternal)
+    else self:SetScrollPercentageInternal(value) end
+end
+function box:ScrollToBegin(instant) self:SetScrollPercentage(0,instant) end
+function box:ScrollToEnd(instant) self:SetScrollPercentage(1,instant) end
+function box:ScrollToOffset(offset,instant)
+    local range=self:GetDerivedScrollRange()
+    if range>0 then self:SetScrollPercentage(offset/range,instant) end
+end
+-- Use the same callback registry as the installed RegisterCallback methods in mixed source mode.
+local loadBox=ScrollBoxMixin.OnLoad
+function box:OnLoad()
+    loadBox(self)
+    self.scrollInternal=GenerateClosure(self.SetScrollPercentageInternal,self)
+    local target=self:GetScrollTarget()
+    if not target then error("ScrollBoxBaseMixin:OnLoad expected a scroll target frame.") end
+    target:RegisterCallback("OnSizeChanged",self.OnScrollTargetSizeChanged,self)
+    self:SetShadowsFrameLevel(target:GetFrameLevel()+2)
+    self:SetUpperShadowAtlas(self.upperShadow,TextureKitConstants.UseAtlasSize)
+    self:SetLowerShadowAtlas(self.lowerShadow,TextureKitConstants.UseAtlasSize)
+    self.panExtent=self.panExtent or 3
+end
+box.GetScrollInterpolator=ScrollControllerMixin.GetScrollInterpolator
+
+-- Stock frames may already have copied a generated method.
+local replaced={}
+local oldUpdate=ScrollBoxMixin.Update
+local function bind(name,methods,upgrade)
+    local target=rawget(_G,name)
+    if not target then return end
+    for key,fn in pairs(methods) do
+        local path=name.."."..key
+        local old=rawget(target,key)
+        if st.generated[path] and old==st.generated[path] or upgrade and st.installedFrom[path]=="fake_blizzard.lua" then
+            if st.generated[path] then installed[#installed+1]=path end
+            if name~="ScrollBoxLinearViewMixin" then replaced[old]={key,fn,upgrade} end
+            target[key]=fn
+            st.generated[path],st.installedFrom[path]=nil,"fake_scrolllist.lua"
+        end
+    end
+end
+bind("ScrollBoxListMixin",L)
+bind("ScrollBoxLinearViewMixin",linear)
+bind("ScrollBoxBaseMixin",base)
+bind("ScrollBoxMixin",base)
+bind("ScrollBoxMixin",box,true)
+if st.installedFrom.CreateScrollBoxLinearView=="fake_blizzard.lua" then
+    _G.CreateScrollBoxLinearView=function(top,bottom,left,right,spacing)
+        return CreateAndInitFromMixin(ScrollBoxLinearViewMixin,top or 0,bottom or 0,left or 0,right or 0,spacing or 0)
+    end
+    st.installedFrom.CreateScrollBoxLinearView="fake_scrolllist.lua"
+end
 if next(replaced) then
-    for _, frame in ipairs(st.frames) do
-        if rawget(frame,"GetView") == list.GetView then
-            for key, old in pairs(replaced) do
-                if rawget(frame,key) == old then frame[key] = list[key] end
+    for _,frame in ipairs(st.frames) do
+        if rawget(frame,"GetView")==list.GetView or rawget(frame,"GetView")==ScrollBoxMixin.GetView then
+            local standalone=rawget(frame,"Update")==oldUpdate
+            for old,change in pairs(replaced) do
+                if (not change[3] or standalone) and rawget(frame,change[1])==old then frame[change[1]]=change[2] end
             end
         end
     end

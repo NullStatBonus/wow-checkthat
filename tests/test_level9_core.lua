@@ -8646,4 +8646,89 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    local label="unit position gaps: "..client.." "
+    local function start()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+        st.onUIFailure=function(path) error(path) end
+        H.clock(st)
+        st.character.set({group={type="raid",members={{name="Blade",guid="B",subgroup=2},{name="Ash",guid="A",subgroup=1}}}})
+        return CreateFrame("UnitPositionFrame",nil,UIParent,"UnitPositionFrameTemplate")
+    end
+    test(label.."full roster rebuild, private appearance fields and periodic color changes",function()
+        local f=start()
+        T.ok(f:NeedsFullUpdate() and f:NeedsPeriodicUpdate())
+        local pins,colors,clears,finalized={},{},0,0
+        function f:ClearUnits() clears=clears+1; pins={} end
+        function f:FinalizeUnits() finalized=finalized+1 end
+        function f:AddUnit(unit,...) pins[unit]={...} end
+        function f:SetUnitColor(unit,...) colors[unit]={...} end
+        f:UpdatePlayerPins()
+        T.eq(pins.player~=nil,client=="forever")
+        for _,kind in ipairs({"player","party","raid"}) do
+            f:SetShouldShowUnits(kind,true)
+            f:SetUseClassColor(kind,false)
+        end
+        f:SetPinSize("party",21)
+        f:SetPinSubLevel("party",4)
+        f.unitAppearanceData.party={size=99}
+        f:UpdatePlayerPins()
+        T.same(pins.raid3,{client=="era" and "Interface\\WorldMap\\WorldMapPartyIcon" or "WhiteDotCircle-RaidBlips",21,21,1,1,1,1,4,false})
+        T.eq(pins.raid2[2],40)
+        T.eq(pins.player[9],true)
+        T.eq(pins.raid1,nil)
+        f:SetPinSize("party","bad")
+        T.eq(f:NeedsFullUpdate(),false)
+        H.stub(_G,"PlayerIsPVPInactive",function(unit) return unit=="raid3" end)
+        f:UpdatePeriodic(GetTime()+5)
+        T.same(colors.raid3,{.5,.2,.8,1})
+        T.eq(clears,2)
+        T.eq(finalized,2)
+        f:GetScript("OnEvent")(f,"GROUP_ROSTER_UPDATE")
+        T.ok(f:NeedsFullUpdate())
+    end)
+    test(label.."inactive results expire at deadline and ignore absent units",function()
+        start()
+        local calls=0
+        H.stub(_G,"PlayerIsPVPInactive",function() calls=calls+1; return calls==1 end)
+        SetPVPAFKQueryDelaySeconds(3)
+        T.eq(GetIsPVPInactive("raid40",0),false)
+        T.ok(GetIsPVPInactive("raid2",10))
+        T.same({CheckColorOverrideForPVPInactive("raid2",12,1,1,1)},{.5,.2,.8})
+        T.same({CheckColorOverrideForPVPInactive("raid2",13,1,1,1)},{1,1,1})
+        T.eq(calls,2)
+    end)
+    test(label.."mouseover exclusions, ownership and event cleanup",function()
+        local f=start()
+        f:Hide(); f:Show()
+        T.ok(f:IsEventRegistered("GROUP_ROSTER_UPDATE"))
+        if client=="era" then T.ok(f:IsEventRegistered("COMMENTATOR_PLAYER_UPDATE")) end
+        local units={"raid2","raid3"}
+        function f:GetMouseOverUnits() return unpack(units) end
+        local tip={writes=0}
+        function tip:GetOwner() return self.owner end
+        function tip:SetOwner(owner) self.owner=owner end
+        function tip:SetText(text) self.text=text; self.writes=self.writes+1 end
+        function tip:ClearLines() self.text=nil end
+        function tip:Hide() self.hidden=true end
+        f:SetMouseOverUnitExcluded("raid2",true)
+        f:UpdateTooltips(tip)
+        T.same(f:GetCurrentMouseOverUnits(),{raid2=true,raid3=true})
+        T.ok(tip.text:find("Ash") and not tip.text:find("Blade"))
+        units={"raid3","raid2"}
+        f:UpdateTooltips(tip)
+        T.eq(tip.writes,1)
+        f:SetMouseOverUnitExcluded("raid2",false)
+        T.eq(f:IsMouseOverUnitExcluded("raid2"),nil)
+        units={}
+        f:UpdateTooltips(tip)
+        T.ok(tip.hidden)
+        f:Hide()
+        T.eq(f:IsEventRegistered("GROUP_ROSTER_UPDATE"),false)
+        T.same(f:GetCurrentMouseOverUnits(),{})
+    end)
+end
+
 W.finish()

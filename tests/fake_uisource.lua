@@ -637,6 +637,7 @@ function M.load(st, folder, client, env, late)
         for name, tmpl in pairs(M.intrinsics(root, client)) do if env.templates9[name] == nil then env.templates9[name] = tmpl end end
     end
     local E, report = M.sandbox(index, st, late)
+    if late then st.unitPositionSecure = rawget(E,"UnitPositionFrameUpdateSecureMixin") end
     if env and env.inspectUISource then env.inspectUISource(index, E, report) end
     -- Era's late Classic/SharedUIPanelTemplates.lua replaces FrameUtil's parent lookup.
     -- Leave it to the hand port so the early definition cannot mask that override.
