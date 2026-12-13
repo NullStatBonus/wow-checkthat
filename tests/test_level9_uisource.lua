@@ -15507,6 +15507,56 @@ for _,client in ipairs({"era","forever"}) do
 end
 
 if H.uiSourceDir("forever") then
+    test("returning watchers source: Forever registration runs with the vendor unavailable",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        T.eq(st.installedFrom.AddPerksProgramTutorials,"blizzard-ui")
+        st.onUIFailure=function(path) error(path) end
+        T.eq(C_PlayerInfo.IsTradingPostAvailable(),false)
+        T.eq(next(TutorialManager.Watchers),nil)
+        local flags={
+            FreezeItemWatcher=LE_FRAME_TUTORIAL_PERKS_PROGRAM_FREEZE_ITEM,
+            OverwriteFrozenItemWatcher=LE_FRAME_TUTORIAL_PERKS_PROGRAM_OVERWRITE_FROZEN_ITEM,
+            ProductSelectedWatcher=LE_FRAME_TUTORIAL_PERKS_PROGRAM_HIDE_ARMOR,
+            ProductPurchased=LE_FRAME_TUTORIAL_PERKS_PROGRAM_NEW_COLLECTION_ITEM,
+            ActivitiesPromptWatcher=Enum.FrameTutorialAccount.PerksProgramActivitiesOpen,
+            ActivitiesOpenWatcher=Enum.FrameTutorialAccount.PerksProgramActivitiesIntro,
+        }
+        local function closed(value)
+            for name,flag in pairs(flags) do
+                SetCVarBitfield(name:match("^Activities") and "closedInfoFramesAccountWide" or "closedInfoFrames",flag,value)
+            end
+        end
+        closed(true)
+        AddPerksProgramTutorials()
+        T.eq(next(TutorialManager.Watchers),nil)
+        SetCVarBitfield("closedInfoFramesAccountWide",flags.ActivitiesOpenWatcher,false)
+        AddPerksProgramTutorials()
+        local open="PerksProgramActivitiesOpenWatcher"
+        T.ok(TutorialManager:GetWatcher(open))
+        T.eq(TutorialManager:GetWatcher("PerksProgramActivitiesPromptWatcher"),nil)
+        T.eq(TutorialManager:GetWatcher("PerksProgramFreezeItemWatcher"),nil)
+        local reads=0
+        H.stub(_G,"EncounterJournal",{MonthlyActivitiesTab={GetID=function() reads=reads+1; return 3 end}})
+        EventRegistry:TriggerEvent("EncounterJournal.TabSet",EncounterJournal,1)
+        T.eq(reads,1)
+        TutorialManager:StopWatcher(open)
+        EventRegistry:TriggerEvent("EncounterJournal.TabSet",EncounterJournal,1)
+        T.eq(reads,1)
+        closed(false)
+        AddPerksProgramTutorials()
+        local count=0
+        for name,w in pairs(TutorialManager.Watchers) do
+            T.ok(instanceOf(Class_TutorialBase,w))
+            T.eq(w.class,_G["Class_"..name])
+            T.eq(tostring(w),"instance of class "..name)
+            T.raises(function() return w+w end,"implement metamethod")
+            T.ok(flags[name:gsub("^PerksProgram","")],name)
+            count=count+1
+        end
+        T.eq(count,6)
+        T.eq(C_PlayerInfo.IsTradingPostAvailable(),false)
+    end)
+
     test("returning watchers source: installed list and registration respect the closed tutorial flag",function()
         local st=uisClient("forever",H.uiSourceDir("forever"))
         local counts={}

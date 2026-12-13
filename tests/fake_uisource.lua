@@ -339,6 +339,7 @@ local tutorialFiles = {
     ["Blizzard_Tutorials_Dracthyr.lua"] = true, ["Blizzard_Tutorials_Dragonriding.lua"] = true,
     ["Blizzard_Tutorials_RPE.lua"] = true, ["Blizzard_Tutorials_Frame_Tutorials.lua"] = true,
     ["Blizzard_Tutorials_Professions.lua"] = true,
+    ["Blizzard_Tutorials_PerksProgram.lua"] = true,
 }
 
 function M.index(folder, client, late)

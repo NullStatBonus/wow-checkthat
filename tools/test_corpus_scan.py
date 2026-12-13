@@ -112,6 +112,18 @@ class RankTest(unittest.TestCase):
 
 
 class CoverageTest(unittest.TestCase):
+    def test_unavailable_vendor_keeps_tutorial_registration_and_shared_callbacks_active(self):
+        gate = "C_PlayerInfo.IsTradingPostAvailable"
+        prefix = "Class_PerksProgramFreezeItemWatcher.__instanceDict."
+        hidden = {("tableMethods", prefix + k): gate for k in ("OnProductFrozen", "OnPerkProgramFrameShow", "ShowHelpTip")}
+        names = set(hidden) | {("api", "AddPerksProgramTutorials"), ("tableMethods", prefix + "StartWatching"),
+                               ("tableMethods", prefix + "StopWatching"), ("tableMethods", prefix + "OnInitialize"),
+                               ("tableMethods", "Class_PerksProgramActivitiesOpenWatcher.__instanceDict.OnEncounterJournalTabOpened")}
+        capture = {"build": "1", "match": {gate: [False]}}
+        self.assertEqual(cov.deferred_features("1", names, capture), hidden)
+        capture["match"][gate] = [True]
+        self.assertEqual(cov.deferred_features("1", names, capture), {})
+
     def test_gap_work_keeps_unverified_empty_bodies_and_unknowns_open(self):
         gaps = {"clientHook": {"api": 2, "tableMethods": 3},
                 "emptyBlizzardLua": {"tableMethods": 4}, "stub": {"api": 7},

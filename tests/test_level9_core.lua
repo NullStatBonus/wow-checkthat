@@ -8500,6 +8500,16 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(C_CVar.GetCVarBitfield(empty,128),false)
         T.eq(C_CVar.SetCVarBitfield(empty,2,true),true)
         T.eq(C_CVar.GetCVarBitfield(empty,129),true)
+        local account="closedInfoFramesAccountWide"
+        SetCVar(account,"")
+        T.eq(C_CVar.GetCVarBitfield(account,2),false)
+        T.eq(SetCVarBitfield(account,32,true),true)
+        T.eq(C_CVar.GetCVarBitfield(account,32),true)
+        T.eq(GetCVarBitfield(account,2),false)
+        T.eq(GetCVarBitfield(empty,32),false)
+        T.eq(SetCVarBitfield(account,32,false),true)
+        T.eq(GetCVarBitfield(account,32),false)
+        T.eq(GetCVarBitfield(empty,2),true)
         local key = NamePlateConstants.SIMPLIFIED_TYPES_CVAR
         SetCVar(key, string.char(2))
         T.eq(C_CVar.GetCVarBitfield(key, 1), false)

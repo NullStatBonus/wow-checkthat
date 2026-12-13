@@ -132,7 +132,11 @@ FEATURE_PATHS = {
     "C_PvP.IsWarModeFeatureEnabled": r"C_PvP\.(SetWarModeDesired|ToggleWarMode)",
     "C_PlayerInfo.IsTradingPostAvailable": (
         r"C_PerksProgram\.(RequestCartCheckout|RequestPurchase|RequestRefund|SetFrozenPerksVendorItem|"
-        r"ClearFrozenPerksVendorItem)"),
+        r"ClearFrozenPerksVendorItem)|"
+        # GameTutorials registers watchers even when the vendor is unavailable.
+        r"Class_PerksProgram(FreezeItemWatcher|OverwriteFrozenItemWatcher|ProductSelectedWatcher|ProductPurchased)"
+        r"\.__instanceDict\.(OnPerkProgramFrameShow|OnPerkProgramFrameHide|OnProductFrozen|"
+        r"OnPerksProductSelected|OnProductPurchased|ShowHelpTip|TryShowHelptip)"),
 }
 
 

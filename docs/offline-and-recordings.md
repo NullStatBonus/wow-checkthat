@@ -269,6 +269,10 @@ The settings registrar keeps its captured callbacks. A fresh registrar waits for
 Player models use the stock camera update when available. Changing race or sex after the UI loads
 uses the offline pan calculation because Blizzard caches the original character.
 
+On both clients, level 9 keeps `closedInfoFramesAccountWide` separate from `closedInfoFrames`.
+With matching Forever source, `AddPerksProgramTutorials()` uses these completion flags to register watchers.
+Registration does not imply that the Trading Post is available.
+
 With matching source, set `ctx.state({voice={muted=true,speakForMe=true}})` and fire
 `ctx.fire("VOICE_CHAT_MUTED_CHANGED", true)` to test the muted prompt on `ChatFrame3.editBox`.
 The runner handles the window event without connecting to a voice service.

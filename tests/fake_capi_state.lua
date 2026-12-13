@@ -12074,7 +12074,7 @@ return function(env)
     -- Wiki: a bit field CVar holds one flag per bit, index 1 is the lowest. Measured by CTProbe (Era 1.15.9.71313, Forever 1.60.1.71309, gap C4): the
     -- bit field CVar closedInfoFrames answers false for the indexes 0, 1, 2, 3, 32 and 33 while its value is empty (Era) or no number; gxVSync, which is no bit
     -- field, and a name that is no CVar answer nothing.
-    local BITFIELD = { closedinfoframes = true }
+    local BITFIELD = { closedinfoframes = true, closedinfoframesaccountwide = true }
     -- Blizzard_SharedXMLBase/CvarUtil.lua: version byte, then six low bits
     -- per byte with 0x40 padding. Byte positions 2..255 hold the payload.
     local function packedPosition(raw, index)
@@ -12099,7 +12099,7 @@ return function(env)
         index = tonumber(index)
         if not set or not index then return false end
         local raw = get and get(name)
-        -- A fresh closedInfoFrames has no payload. Start a packed field on
+        -- A fresh tutorial field has no payload. Start a packed field on
         -- its first set bit, keeping an untouched empty value on a clear.
         if raw == "" and type(name) == "string" and BITFIELD[name:lower()] then raw = string.char(2) end
         local pos, mask = packedPosition(raw, index)
