@@ -16,6 +16,199 @@ local function uisClient(client, source, clock)
 end
 
 for _,client in ipairs({"era","forever"}) do
+    local label="social dialogs: "..client.." "
+    local function setup()
+        local st=uisClient(client,H.uiSourceDir(client),{start=1})
+        st.onUIFailure=function(path) error(path) end
+        local m={memberId=8,name="Scout",role=3,memberNote="Before"}
+        local club={clubId=12,name="Group",clubType=Enum.ClubType.Character,members={m},
+            privileges={canSetOtherMemberNote=true,kickableRoleIds={3}}}
+        st.character.state().social={clubsEnabled=true,clubs={club},friends={{name="Scout",notes="Old"}},
+            bnet={{bnetAccountID=27,note="Prior"}}}
+        return {clubInfo=club,clubMemberInfo=m,clubPrivileges=club.privileges},st
+    end
+    local function press(d,event)
+        local box=d:GetEditBox()
+        box:GetScript(event)(box)
+    end
+    test(label.."community note commits on Enter, Escape leaves stored text intact",function()
+        local c=setup()
+        local button=UnitPopupCommunitiesMemberNoteButtonMixin
+        button:OnClick(c)
+        local d=StaticPopup_FindVisible("SET_COMMUNITY_MEMBER_NOTE")
+        T.ok(d:GetButton1():IsShown() and d:GetEditBox():IsShown())
+        T.eq(d:GetEditBoxText(),"Before")
+        d:GetEditBox():SetText("After")
+        press(d,"OnEnterPressed")
+        T.eq(d:IsShown(),false)
+        T.eq(C_Club.GetMemberInfo(12,8).memberNote,"After")
+        button:OnClick(c)
+        T.eq(d:GetEditBoxText(),"After")
+        d:GetEditBox():SetText("Discard")
+        press(d,"OnEscapePressed")
+        T.eq(d:IsShown(),false); T.eq(d:GetEditBoxText(),"")
+        T.eq(C_Club.GetMemberInfo(12,8).memberNote,"After")
+    end)
+    test(label.."member removal requires confirmation and carries club identity",function()
+        local c=setup()
+        local b=UnitPopupCommunitiesKickFriendButtonMixin
+        b:OnClick(c)
+        local d=StaticPopup_FindVisible("CONFIRM_REMOVE_COMMUNITY_MEMBER")
+        T.ok(d:GetText():find("Scout",1,true))
+        d:GetButton2():Click()
+        T.ok(C_Club.GetMemberInfo(12,8))
+        b:OnClick(c)
+        d:GetButton1():Click()
+        T.eq(C_Club.GetMemberInfo(12,8),nil)
+    end)
+    test(label.."friend and Battle.net notes use separate keys when reusing a dialog",function()
+        setup()
+        local a,b=UnitPopupSetNoteButtonMixin,UnitPopupSetBNetNoteButtonMixin
+        local context={friendsList=true,name="Scout",bnetIDAccount=27}
+        T.eq(a:CanShow({}),false); T.ok(b:CanShow(context))
+        a:OnClick(context)
+        local d=StaticPopup_FindVisible("SET_FRIENDNOTE")
+        T.eq(d:GetEditBoxText(),"Old")
+        d:GetEditBox():SetText("Updated")
+        d:GetButton1():Click()
+        T.eq(C_FriendList.GetFriendInfo("Scout").notes,"Updated")
+        b:OnClick(context)
+        T.eq(d.which,"SET_BNFRIENDNOTE"); T.eq(d:GetEditBoxText(),"Prior")
+        d:GetEditBox():SetText("Second")
+        press(d,"OnEnterPressed")
+        T.eq(C_BattleNet.GetAccountInfoByID(27).note,"Second")
+        T.eq(C_FriendList.GetFriendInfo("Scout").notes,"Updated")
+    end)
+    test(label.."removal menus modify only the confirmed friend list",function()
+        setup()
+        local context={name="Scout",friendsList=true,accountInfo={accountName="Test",bnetAccountID=27,isBattleTagFriend=true}}
+        local wow,bn=UnitPopupRemoveFriendButtonMixin,UnitPopupRemoveBnetFriendButtonMixin
+        T.ok(wow:CanShow(context) and bn:CanShow(context))
+        wow:OnClick(context)
+        local d=StaticPopup_FindVisible("CONFIRM_REMOVE_WOW_FRIEND")
+        d:GetButton2():Click()
+        T.eq(C_FriendList.GetNumFriends(),1)
+        wow:OnClick(context)
+        d:GetButton1():Click()
+        T.eq(C_FriendList.GetNumFriends(),0)
+        T.eq(BNGetNumFriends(),1)
+        bn:OnClick(context)
+        T.eq(d.which,"CONFIRM_REMOVE_BN_FRIEND")
+        T.ok(d:GetText():find("Test",1,true))
+        d:GetButton1():Click()
+        T.eq(BNGetNumFriends(),0)
+    end)
+    test(label.."party invitations lock decline briefly and release it on the clock",function()
+        local _,st=setup()
+        local accepted,declined=0,0
+        H.stub(_G,"AcceptGroup",function() accepted=accepted+1 end)
+        H.stub(_G,"DeclineGroup",function() declined=declined+1 end)
+        local d=StaticPopup_Show("PARTY_INVITE","Join")
+        T.eq(d:GetButton2():IsEnabled(),false)
+        st.advance(.5)
+        T.ok(d:GetButton2():IsEnabled())
+        T.eq(d:GetButton2():GetText(),DECLINE)
+        d:GetButton1():Click()
+        T.eq(accepted,1); T.eq(declined,0)
+        d=StaticPopup_Show("PARTY_INVITE","Join")
+        d:Hide()
+        T.eq(declined,1)
+    end)
+    test(label.."guild actions and duel callbacks retain their arguments",function()
+        setup()
+        local seen={}
+        for _,key in ipairs({"SetLeader","Promote","Demote"}) do
+            H.stub(C_GuildInfo,key,function(name) seen[#seen+1]=key..name end)
+        end
+        H.stub(_G,"AcceptDuel",function() seen[#seen+1]="yes" end)
+        H.stub(_G,"CancelDuel",function() seen[#seen+1]="no" end)
+        for _,key in ipairs({"CONFIRM_GUILD_PROMOTE","GUILD_PROMOTE_CONFIRM","GUILD_DEMOTE_CONFIRM"}) do
+            StaticPopup_Show(key,"Scout",nil,"Scout"):GetButton1():Click()
+        end
+        StaticPopup_Show("DUEL_REQUESTED","Scout"):GetButton2():Click()
+        StaticPopup_Show("DUEL_REQUESTED","Scout"):GetButton1():Click()
+        T.same(seen,{"SetLeaderScout","PromoteScout","DemoteScout","no","yes"})
+    end)
+    test(label.."guild and club invitations reuse the editor and resolve candidates",function()
+        local c=setup()
+        local seen
+        H.stub(C_GuildInfo,"Invite",function(name) seen=name end)
+        H.stub(C_Club,"GetClubInfo",function() return c.clubInfo end)
+        H.stub(C_Club,"GetClubCapacity",function() return 10 end)
+        H.stub(C_Club,"GetInvitationCandidates",function() return {{name="Guest",memberId=21}} end)
+        H.stub(C_Club,"SendInvitation",function(...) seen={...} end)
+        local data={clubId=12}
+        local d=StaticPopup_Show("ADD_GUILDMEMBER",nil,nil,data)
+        d:GetEditBox():SetText("Scout")
+        press(d,"OnEnterPressed")
+        T.eq(seen,"Scout")
+        c.clubInfo.clubType=Enum.ClubType.BattleNet
+        d=StaticPopup_Show("INVITE_COMMUNITY_MEMBER",nil,nil,data)
+        d:GetEditBox():SetText("Guest")
+        press(d,"OnEnterPressed")
+        T.same(seen,{12,21})
+        if client=="forever" then
+            c.clubInfo.memberCount=10
+            d=StaticPopup_Show("INVITE_COMMUNITY_MEMBER",nil,nil,data)
+            T.eq(d:GetButton1():IsEnabled(),false)
+            d:Hide()
+            T.eq(d:GetButton1():GetScript("OnEnter"),nil)
+        else
+            H.stub(C_PartyInfo,"InviteUnit",function(name) seen=name end)
+            d=StaticPopup_Show("ADD_RAIDMEMBER")
+            d:GetEditBox():SetText("Scout")
+            d:GetButton1():Click()
+            T.eq(seen,"Scout")
+        end
+    end)
+    test(label.."invite link uses the selected stream and resets on reuse",function()
+        local c=setup()
+        c.clubInfo.clubType=Enum.ClubType.BattleNet
+        local seen={}
+        H.stub(C_Club,"GetClubInfo",function() return c.clubInfo end)
+        H.stub(CommunitiesTicketManagerDialog,"SetClubId",function(_,id) seen[1]=id end)
+        H.stub(CommunitiesTicketManagerDialog,"SetStreamId",function(_,id) seen[2]=id end)
+        local d=StaticPopup_Show("INVITE_COMMUNITY_MEMBER_WITH_INVITE_LINK",nil,nil,{clubId=12,streamId=42})
+        T.ok(d.ExtraButton:IsShown())
+        T.eq(d.ExtraButton:GetText(),INVITE_COMMUNITY_MEMBER_POPUP_OPEN_INVITE_MANAGER)
+        d.ExtraButton:Click()
+        T.same(seen,{12,42})
+        T.eq(d:IsShown(),false)
+        T.eq(StaticPopup_Show("ADD_IGNORE").ExtraButton:IsShown(),false)
+    end)
+    test(label.."guild notes distinguish public and officer fields",function()
+        setup()
+        local seen
+        H.stub(C_GuildInfo,"SetNote",function(...) seen={...} end)
+        for i,key in ipairs({"SET_GUILDPLAYERNOTE","SET_GUILDOFFICERNOTE","SET_GUILD_COMMUNITIY_NOTE"}) do
+            local d=StaticPopup_Show(key,"Scout",nil,{guid="Player-1",currentNote="Before",isPublic=false})
+            T.eq(d:GetEditBoxText(),"Before")
+            d:GetEditBox():SetText("Ready")
+            if i==2 then press(d,"OnEnterPressed") else d:GetButton1():Click() end
+            T.same(seen,{"Player-1","Ready",i==1})
+        end
+    end)
+    test(label.."channel input, friend addition and gossip codes retain call arguments",function()
+        setup()
+        local seen
+        local function capture(...) seen={...} end
+        H.stub(_G,"ChannelInvite",capture)
+        H.stub(_G,"SetChannelPassword",capture)
+        H.stub(C_FriendList,"AddFriend",capture)
+        H.stub(C_GossipInfo,"SelectOption",capture)
+        for i,key in ipairs({"CHANNEL_INVITE","CHANNEL_PASSWORD","ADD_FRIEND","GOSSIP_ENTER_CODE","GOSSIP_ENTER_CODE"}) do
+            local d=StaticPopup_Show(key,"Group",nil,7)
+            d:GetEditBox():SetText("Text")
+            if i%2==1 then press(d,"OnEnterPressed") else d:GetButton1():Click() end
+            T.eq(d:IsShown(),false)
+            if i==3 then T.same(seen,{"Text"})
+            elseif i==4 then T.same(seen,{7,"Text",true})
+            else T.same(seen,{7,"Text"}) end
+        end
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
     local label="social menu gaps: "..client.." "
     local function setup()
         local st=uisClient(client,H.uiSourceDir(client))

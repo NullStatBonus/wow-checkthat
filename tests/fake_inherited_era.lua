@@ -111,6 +111,7 @@ return { client="era", build="1.15.9.71313",
     -- Blizzard_UnitPopup/UnitPopupCustomControls.lua
     {"UnitPopupAttachableFrameMixin","fake_voicecontrols.lua","GetContextData GetDesiredSize SetContextData","UnitPopupVoiceLevelsMixin"},
     -- Blizzard_UnitPopupShared/UnitPopupSharedButtonMixins.lua
+    {"UnitPopupFriendsButtonMixin","fake_unitactions.lua","CanShow","UnitPopupViewBnetFriendsButtonMixin"},
     {"UnitPopupRaidTarget1ButtonMixin","fake_unitactions.lua","GetIcon","UnitPopupRaidTarget2ButtonMixin UnitPopupRaidTarget3ButtonMixin UnitPopupRaidTarget4ButtonMixin UnitPopupRaidTarget5ButtonMixin UnitPopupRaidTarget6ButtonMixin UnitPopupRaidTarget7ButtonMixin UnitPopupRaidTarget8ButtonMixin"},
     {"UnitPopupRaidTargetBaseMixin","fake_unitactions.lua","CreateMenuDescription GetIcon IsChecked OnClick","UnitPopupRaidTargetNoneButtonMixin"},
     {"UnitPopupRaidTargetBaseMixin","fake_unitactions.lua","CreateMenuDescription IsChecked OnClick","UnitPopupRaidTarget1ButtonMixin UnitPopupRaidTarget2ButtonMixin UnitPopupRaidTarget3ButtonMixin UnitPopupRaidTarget4ButtonMixin UnitPopupRaidTarget5ButtonMixin UnitPopupRaidTarget6ButtonMixin UnitPopupRaidTarget7ButtonMixin UnitPopupRaidTarget8ButtonMixin"},
@@ -122,6 +123,7 @@ return { client="era", build="1.15.9.71313",
     {"WowDropdownFilterBehaviorMixin","fake_mapfilters.lua","NotifyUpdate OnLoad OnShow Reset SetDefaultCallback SetIsDefaultCallback SetUpdateCallback ValidateResetState","WowFilterButtonMixin"},
     {"WowDropdownFilterBehaviorMixin","fake_mapfilters.lua","NotifyUpdate OnShow Reset SetDefaultCallback SetIsDefaultCallback SetUpdateCallback ValidateResetState","WowStyle1FilterDropdownMixin"},
     {"WowDropdownFilterBehaviorMixin","fake_mapfilters.lua","NotifyUpdate Reset SetDefaultCallback SetIsDefaultCallback SetUpdateCallback ValidateResetState","WowStyle2DropdownMixin"},
+    {"WowFilterButtonMixin","fake_settingsregistrar.lua","OnMenuAssigned OnMenuResponse","WowStyle1FilterDropdownMixin"},
     hooks={
     -- Blizzard_SharedXML/LayoutFrame.lua
     {"BaseLayoutMixin","fake_resizelayout.lua","GetAdditionalRegions OnCleaned","LayoutMixin StaticGridLayoutFrameMixin"},

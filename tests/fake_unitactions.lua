@@ -445,3 +445,40 @@ button("DeleteCommunityMessage",{
     end,
     OnClick=function(_,c) C_Club.DestroyMessage(c.communityClubID,c.communityStreamID,messageId(c)) end,
 })
+
+-- The two note dialogs share the frame but address different friend lists.
+local function fromFriends(_,c) return c.friendsList~=nil end
+button("Friends",{CanShow=fromFriends})
+for _,kind in ipairs({"SetNote","SetBNetNote"}) do
+    button(kind,{
+        CanShow=fromFriends,
+        OnClick=function(_,c)
+            local name=U.GetFullPlayerName(c)
+            if kind=="SetBNetNote" then
+                FriendsFrame.NotesID=c.bnetIDAccount
+                StaticPopup_Show("SET_BNFRIENDNOTE",name)
+            else
+                FriendsFrame.NotesID=name
+                StaticPopup_Show("SET_FRIENDNOTE",name)
+            end
+            PlaySound(SOUNDKIT.IG_CHARACTER_INFO_CLOSE)
+        end,
+    })
+end
+button("RemoveFriend",{
+    CanShow=fromFriends,
+    OnClick=function(_,c) StaticPopup_Show("CONFIRM_REMOVE_WOW_FRIEND",nil,nil,c) end,
+})
+button("RemoveBnetFriend",{
+    CanShow=fromFriends,
+    OnClick=function(_,c)
+        local a=c.accountInfo
+        if C_Glue.IsOnGlueScreen() then
+            StaticPopup_Show("CONFIRM_REMOVE_BN_FRIEND",BATTLETAG_REMOVE_FRIEND_CONFIRMATION:format(c.battleTag),nil,c.bnetIDAccount)
+        elseif a then
+            local fmt=a.isBattleTagFriend and BATTLETAG_REMOVE_FRIEND_CONFIRMATION or REMOVE_FRIEND_CONFIRMATION
+            if not era and a.friendLevel==Enum.BattleNetFriendLevel.Title then fmt=REMOVE_TITLE_FRIEND_CONFIRMATION end
+            StaticPopup_Show("CONFIRM_REMOVE_BN_FRIEND",fmt:format(a.accountName),nil,a.bnetAccountID)
+        end
+    end,
+})

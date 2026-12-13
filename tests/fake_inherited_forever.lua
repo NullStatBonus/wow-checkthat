@@ -153,6 +153,7 @@ return { client="forever", build="1.60.1.71346",
     -- Blizzard_Settings_Shared/Blizzard_Setting.lua
     {"SettingMixin","fake_settingsmodel.lua","AddCommitFlag ApplyValue ClearPendingValue Commit GetCommitOrder GetDefaultValue GetName GetValue GetVariable GetVariableType HasCommitFlag IsLocked IsModified LockPendingValue NotifyUpdate RemoveCommitFlag Revert SetCommitFlags SetCommitOrder SetIgnoreApplyOverride SetLocked SetPendingValue SetValue SetValueChangedCallback SetValueToDefault TriggerValueChanged UpdateIgnoreApplyFlag","CVarSettingMixin ModifiedClickSettingMixin"},
     -- Blizzard_Settings_Shared/Blizzard_SettingControls.lua
+    {"SettingsCheckboxNarrationContextMixin","fake_settingsregistrar.lua","NarrationGetContext","SettingsCheckboxControlMixin SettingsCheckboxWithButtonControlMixin SettingsCheckboxWithColorSwatchControlMixin"},
     {"SettingsControlMixin","fake_lootcontrols.lua","GetSetting GetSettings IsEnabled ShouldInterceptSetting","SettingsCheckboxControlMixin SettingsCheckboxWithButtonControlMixin SettingsCheckboxWithColorSwatchControlMixin SettingsColorSwatchControlMixin SettingsSliderControlMixin"},
     {"SettingsListElementMixin","fake_lootcontrols.lua","DisplayEnabled GetIndent GetNarrationIndexString GetSettings IsEnabled NarrationGetDescription NarrationGetIndexInfo NarrationGetName OnParentSettingValueChanged SetSmartNavCursorAnchor SetTooltipFunc","SettingsButtonControlMixin"},
     {"SettingsListElementMixin","fake_lootcontrols.lua","DisplayEnabled GetIndent GetNarrationIndexString IsEnabled NarrationGetIndexInfo NarrationGetName OnParentSettingValueChanged SetSmartNavCursorAnchor SetTooltipFunc","SettingsCheckboxSliderControlMixin"},
@@ -210,6 +211,7 @@ return { client="forever", build="1.60.1.71346",
     {"WowDropdownFilterBehaviorMixin","fake_mapfilters.lua","NotifyUpdate OnLoad OnShow Reset SetDefaultCallback SetIsDefaultCallback SetUpdateCallback ValidateResetState","WowFilterButtonMixin"},
     {"WowDropdownFilterBehaviorMixin","fake_mapfilters.lua","NotifyUpdate OnShow Reset SetDefaultCallback SetIsDefaultCallback SetUpdateCallback ValidateResetState","WowStyle1FilterDropdownMixin"},
     {"WowDropdownFilterBehaviorMixin","fake_mapfilters.lua","NotifyUpdate Reset SetDefaultCallback SetIsDefaultCallback SetUpdateCallback ValidateResetState","WowStyle2DropdownMixin"},
+    {"WowFilterButtonMixin","fake_settingsregistrar.lua","OnMenuAssigned OnMenuResponse","WowStyle1FilterDropdownMixin"},
     hooks={
     -- Blizzard_SharedXML/LayoutFrame.lua
     {"BaseLayoutMixin","fake_resizelayout.lua","GetAdditionalRegions OnCleaned","LayoutMixin StaticGridLayoutFrameMixin"},

@@ -8974,4 +8974,132 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    local label="popup edit gaps: "..client.." "
+    local function start()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+        st.onUIFailure=function(path) error(path) end
+    end
+    test(label.."stock owner, callback data, instructions and repeated secure text clears",function()
+        start()
+        T.eq(StaticPopup1EditBox:GetOwningDialog(),StaticPopup1)
+        T.eq(StaticPopup1EditBox:GetOwningDialogInfo(),nil)
+        T.eq(StaticPopup1:GetButton1():GetOwningDialog(),nil)
+        local data,events={},{}
+        local function record(event)
+            return function(box,arg)
+                T.eq(arg,data)
+                events[#events+1]=event..box:GetText()
+            end
+        end
+        local info={text="Name",button1="OK",hasEditBox=true,editBoxInstructions="Name here",editBoxSecureText=true,
+            editBoxWidth=170,maxLetters=12,countInvisibleLetters=true,EditBoxOnTextChanged=record("change:"),
+            EditBoxOnEnterPressed=record("enter:"),EditBoxOnEscapePressed=record("escape:")}
+        StaticPopupDialogs.TEST_EDIT=info
+        local d=StaticPopup_Show("TEST_EDIT",nil,nil,data)
+        local e=d:GetEditBox()
+        T.eq(e:GetOwningDialog(),d)
+        T.eq(e:GetOwningDialogInfo(),info)
+        T.eq(d.Text:GetOwningDialogData(),data)
+        T.eq(e.Instructions:GetText(),"Name here")
+        T.eq(e:GetMaxLetters(),12)
+        T.eq(e:GetWidth(),170)
+        T.ok(e:IsSecureText() and e.Instructions:IsShown())
+        e:SetText("Ash")
+        e:GetScript("OnEnterPressed")(e)
+        e:GetScript("OnEscapePressed")(e)
+        T.same(events,{"change:Ash","enter:Ash","escape:Ash"})
+        T.ok(not e.Instructions:IsShown())
+        e:SetAttribute("other",true)
+        T.eq(e:GetText(),"Ash")
+        e:ClearText()
+        T.ok(e.Instructions:IsShown() and not e:IsSecureText())
+        e:SetText("Again")
+        e:SetSecureText(true)
+        d:Hide()
+        T.eq(e:GetText(),"")
+        T.eq(e:GetAttribute("clear-editbox"),true)
+        T.eq(e:IsSecureText(),false)
+        local data2={}
+        local nextDialog=StaticPopup_Show("TEST_EDIT",nil,nil,data2)
+        T.eq(nextDialog,d)
+        T.eq(e:GetOwningDialogData(),data2)
+        e:SetOwningDialog(nil)
+        T.eq(e:GetOwningDialogInfo(),nil)
+        T.eq(e:GetOwningDialogData(),nil)
+    end)
+    test(label.."autocomplete consumes text and enter before definition callbacks",function()
+        start()
+        local count=0
+        local function hit() count=count+1 end
+        StaticPopupDialogs.TEST_AUTO={text="Type",hasEditBox=true,button1="OK",autoCompleteSource=function() end,
+            autoCompleteArgs={7},EditBoxOnTextChanged=hit,EditBoxOnEnterPressed=hit}
+        local e=StaticPopup_Show("TEST_AUTO"):GetEditBox()
+        T.ok(e.hasAutoComplete)
+        T.eq(e.autoCompleteParams[1],7)
+        H.stub(_G,"AutoCompleteEditBox_OnTextChanged",function(box,userInput) T.eq(box,e); return userInput end)
+        H.stub(_G,"AutoCompleteEditBox_OnEnterPressed",function() return true end)
+        e:GetScript("OnTextChanged")(e,true)
+        e:GetScript("OnEnterPressed")(e)
+        T.eq(count,0)
+        e:SetText("ok")
+        T.eq(count,1)
+        T.ok(not e.Instructions:IsShown())
+    end)
+    test(label.."standalone nested money field finds its containing dialog",function()
+        start()
+        local called
+        StaticPopupDialogs.TEST_NESTED={text="Gold",button1="OK",EditBoxOnEnterPressed=function(_,data) called=data end}
+        local d=StaticPopup_Show("TEST_NESTED",nil,nil,12)
+        local parent=CreateFrame("Frame",nil,d)
+        if client=="forever" then parent=CreateFrame("Frame",nil,parent) end
+        local input=CreateFrame("EditBox",nil,parent)
+        StaticPopupEditBoxMixin.OnEnterPressed(input)
+        T.eq(called,12)
+    end)
+    if client=="forever" then
+        test(label.."confirmation uses keyboard matching, cancel and narration",function()
+            start()
+            H.stub(InputUtil,"IsMKBUIEnabled",function() return true end)
+            local accepted=0
+            StaticPopupDialogs.TEST_CONFIRM={text="Confirm",subText="Erase record",button1="OK",confirmationString="YES",
+                OnShow=function() end,OnAccept=function() accepted=accepted+1 end}
+            local d=StaticPopup_Show("TEST_CONFIRM")
+            local e=d:GetEditBox()
+            T.eq(e:IsShown(),true)
+            T.eq(e:HasFocus(),true)
+            e:SetText("n")
+            T.ok(not d:GetButton1():IsEnabled())
+            e:GetScript("OnEscapePressed")(e)
+            T.ok(not d:IsShown())
+            d=StaticPopup_Show("TEST_CONFIRM")
+            e=d:GetEditBox()
+            e:SetText("yes")
+            T.ok(d:GetButton1():IsEnabled())
+            e:GetScript("OnEnterPressed")(e)
+            T.eq(accepted,1)
+            local m=StaticPopupDialogNarrationMixin
+            T.ok(m.NarrationShouldIgnoreFocus(d))
+            T.eq(m.NarrationGetContext(d),NARRATION_REGION_TYPE_DIALOG)
+            T.eq(m.NarrationGetDescription(d),"Erase record")
+            d.SubText:SetText("")
+            T.eq(m.NarrationGetDescription(d),nil)
+            local special=CreateFrame("Frame",nil,UIParent)
+            StaticPopupSpecial_Show(special)
+            UIPanelStaticPopupSpecialCloseButton_OnClick(CreateFrame("Button",nil,special))
+            T.ok(not special:IsShown())
+        end)
+    else
+        test(label.."death popup follows hardcore game rule",function()
+            start()
+            H.stub(C_GameRules,"IsHardcoreActive",function() return false end)
+            T.eq(GetDeathStaticPopup(),"DEATH")
+            H.stub(C_GameRules,"IsHardcoreActive",function() return true end)
+            T.eq(GetDeathStaticPopup(),"HARDCORE_DEATH")
+        end)
+    end
+end
+
 W.finish()

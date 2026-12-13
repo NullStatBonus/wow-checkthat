@@ -159,8 +159,94 @@ function g.StaticPopup_UpdateAll(elapsed)
         if not d.special and not d:IsVisible() then g.StaticPopup_OnUpdate(d, elapsed) end
     end)
 end
+-- Blizzard_StaticPopup/SharedTemplates.lua. Money fields call OnEnterPressed
+-- directly without inheriting the edit box mixin.
+local function installEditControls()
+    local forever = st.surface.client == "forever"
+    local function bind(name, methods)
+        local target = name and g[name] or g
+        for key, fn in pairs(methods) do
+            local path = name and name .. "." .. key or key
+            if st.generated[path] and target[key] == st.generated[path] then
+                target[key] = fn
+                st.generated[path], st.installedFrom[path] = nil, "fake_popup.lua"
+                st.installed[#st.installed+1] = path
+            end
+        end
+    end
+    local element = {}
+    function element:SetOwningDialog(dialog) self.owningDialog = dialog end
+    function element:GetOwningDialog() return self.owningDialog end
+    function element:GetOwningDialogInfo()
+        local d = self:GetOwningDialog()
+        return d and d.dialogInfo
+    end
+    function element:GetOwningDialogData()
+        local d = self:GetOwningDialog()
+        return d and d.data
+    end
+    bind("StaticPopupElementMixin", element)
+    local edit = g.CreateFromMixins(element)
+    local function dialog(box)
+        local d = box:GetParent()
+        if not d.which then d = d:GetParent() end
+        if forever then while not d.which do d = d:GetParent() end end
+        return d
+    end
+    function edit:OnAttributeChanged(attr)
+        if attr == "clear-editbox" then
+            self:SetText("")
+            self:SetSecureText(false)
+        end
+    end
+    function edit:ClearText() self:SetAttribute("clear-editbox", true) end
+    function edit:OnEnterPressed()
+        local d = dialog(self)
+        if self.hasAutoComplete and g.AutoCompleteEditBox_OnEnterPressed(self) then return end
+        local callback = g.StaticPopupDialogs[d.which].EditBoxOnEnterPressed
+        if callback then callback(self, d.data)
+        elseif forever and d.dialogInfo.hasConfirmationEditBox then d:GetButton1():Click() end
+    end
+    function edit:OnEscapePressed()
+        local d = forever and dialog(self) or self:GetParent()
+        local callback = g.StaticPopupDialogs[d.which].EditBoxOnEscapePressed
+        if callback then callback(self, self:GetParent().data)
+        elseif forever and d.dialogInfo.hasConfirmationEditBox then g.StaticPopup_StandardEditBoxOnEscapePressed(self) end
+    end
+    function edit:OnTextChanged(userInput)
+        local parent = self:GetParent()
+        if not self.hasAutoComplete or not g.AutoCompleteEditBox_OnTextChanged(self, userInput) then
+            local callback = g.StaticPopupDialogs[parent.which].EditBoxOnTextChanged
+            if callback then callback(self, parent.data)
+            elseif forever and parent.dialogInfo.hasConfirmationEditBox then
+                g.StaticPopup_StandardConfirmationTextHandler(self, parent.dialogInfo.confirmationString)
+            end
+        end
+        self.Instructions:SetShown(self:GetText() == "")
+    end
+    bind("StaticPopupEditBoxMixin", edit)
+    if forever then
+        bind("StaticPopupDialogNarrationMixin", {
+            NarrationShouldIgnoreFocus = function() return true end,
+            NarrationGetContext = function() return g.NARRATION_REGION_TYPE_DIALOG end,
+            NarrationGetDescription = function(self)
+                local text = self.SubText and self.SubText:GetText()
+                if text and text ~= "" then return text end
+                return nil
+            end,
+        })
+        -- Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.lua
+        bind(nil, {UIPanelStaticPopupSpecialCloseButton_OnClick = function(b) g.StaticPopupSpecial_Hide(b:GetParent()) end})
+    else
+        -- Blizzard_UIParent/Vanilla/UIParent.lua
+        bind(nil, {GetDeathStaticPopup = function() return g.C_GameRules.IsHardcoreActive() and "HARDCORE_DEATH" or "DEATH" end})
+    end
+end
+
 -- SharedTemplates and GameDialogDefs. Install after UI source so real handlers take priority.
 function st.installPopupCallbacks()
+    installEditControls()
+    for _, d in ipairs(pool) do popup.initEdit(d) end
     local function fill(key, callbacks)
         local target = g.StaticPopupDialogs[key]
         if not target then return end
@@ -225,9 +311,7 @@ function st.installPopupCallbacks()
     end
     -- Blizzard_StaticPopup_Game/GameDialogDefs.lua. The normal summon
     -- temporarily locks decline. Scenario and starting-area offers do not.
-    local function showSummon(d)
-        d.timeleft = g.C_SummonInfo.GetSummonConfirmTimeLeft()
-        if d.which ~= "CONFIRM_SUMMON" then return end
+    local function lockDecline(d)
         local button = d:GetButton2()
         local label, escape = button:GetText(), d.hideOnEscape
         button:Disable()
@@ -237,14 +321,26 @@ function st.installPopupCallbacks()
         fmt:SetStripIntervalWhitespace(true)
         button:SetText(("%s (%s)"):format(label,fmt:Format(.5)))
         local token = {}
-        d.summonLock = token
+        d.declineLock = token
         g.C_Timer.After(.5,function()
-            if d.summonLock ~= token then return end
-            d.summonLock, d.hideOnEscape = nil, escape
+            if d.declineLock ~= token then return end
+            d.declineLock, d.hideOnEscape = nil, escape
             button:Enable()
             button:SetText(label)
         end)
     end
+    local function showSummon(d)
+        d.timeleft = g.C_SummonInfo.GetSummonConfirmTimeLeft()
+        if d.which == "CONFIRM_SUMMON" then lockDecline(d) end
+    end
+    fill("PARTY_INVITE",{
+        OnShow=function(d) d.inviteAccepted=nil; lockDecline(d) end,
+        OnAccept=function(d) g.AcceptGroup(); d.inviteAccepted=1 end,
+        OnCancel=function() g.DeclineGroup() end,
+        OnHide=function(d)
+            if not d.inviteAccepted then g.DeclineGroup(); d:Hide() end
+        end,
+    })
     local function summonText(d, _, seconds)
         local c = g.C_SummonInfo
         local minutes = seconds >= 60
@@ -437,8 +533,26 @@ function g.StaticPopup_OnAcceptWithSpinner(start, finish, events, delay, d)
     end)
     return true
 end
-local function initEdit(d)
+function popup.initEdit(d)
     local box = d:GetEditBox()
+    g.Mixin(d.Text, g.StaticPopupElementMixin)
+    d.Text:SetOwningDialog(d)
+    local function attach(button)
+        g.Mixin(button, g.StaticPopupElementMixin)
+        -- GameDialog.lua SetupButton references the global self.
+        button:SetOwningDialog(g.self)
+    end
+    for _, button in ipairs(d:GetButtons()) do attach(button) end
+    attach(d.ExtraButton)
+    g.Mixin(box, g.StaticPopupEditBoxMixin)
+    box:SetOwningDialog(d)
+    box.baseWidth = 130
+    box:SetSize(box.baseWidth, 24)
+    box:SetPoint("BOTTOM", d, "BOTTOM", 0, 45)
+    box.SetDesiredWidth = box.SetWidth
+    box.Instructions = box:CreateFontString()
+    box.Instructions:SetPoint("TOPLEFT", 8, 0)
+    box.Instructions:SetPoint("BOTTOMRIGHT", -8, 0)
     local setText = box.SetText
     function box:SetText(text)
         setText(self, text)
@@ -447,21 +561,12 @@ local function initEdit(d)
             if changed then changed(self, false) end
         end
     end
-    for _, event in ipairs({"OnEnterPressed", "OnEscapePressed", "OnTextChanged"}) do
-        box:SetScript(event, function(self)
-            local info = d.dialogInfo
-            local callback = info["EditBox" .. event]
-            if callback then callback(self, d.data)
-            elseif info.hasConfirmationEditBox then
-                if event == "OnEnterPressed" then d:GetButton1():Click()
-                elseif event == "OnEscapePressed" then d:Hide()
-                else g.StaticPopup_StandardConfirmationTextHandler(self, info.confirmationString) end
-            end
-        end)
+    for _, event in ipairs({"OnAttributeChanged", "OnEnterPressed", "OnEscapePressed", "OnTextChanged"}) do
+        box:SetScript(event, box[event])
     end
 end
 function popup.prepare(d, info)
-    d.summonLock = nil
+    d.declineLock = nil
     if d.which == "GOSSIP_CONFIRM" and not rawget(d,"MoneyFrame") then
         d.MoneyFrame = g.CreateFrame("Frame",nil,d)
         for _, coin in ipairs({"GoldButton","SilverButton","CopperButton"}) do
@@ -470,7 +575,7 @@ function popup.prepare(d, info)
     end
     if rawget(d,"MoneyFrame") then d.MoneyFrame:SetShown(info.hasMoneyFrame) end
     if not d.SubText then
-        initEdit(d)
+        if not rawget(d:GetEditBox(), "ClearText") then popup.initEdit(d) end
         function d:SetText(text) self.Text:SetText(text) end
         -- Approximate content height without the XML button and inset geometry.
         function d:Resize()
@@ -488,7 +593,17 @@ function popup.prepare(d, info)
     d.AlertIcon:Hide()
     d.DarkOverlay:Hide()
     d.Spinner:Hide()
-    d:GetEditBox():SetShown(info.hasEditBox or info.hasConfirmationEditBox)
+    if st.surface.client == "forever" and info.confirmationString then
+        info.hasConfirmationEditBox = g.InputUtil.IsMKBUIEnabled()
+        info.requiresConfirmation = true
+    end
+    g.GameDialogMixin.SetupEditBox(d, info)
+    d.ExtraButton:SetShown(info.extraButton~=nil)
+    if info.extraButton then
+        d.ExtraButton:Enable()
+        d.ExtraButton:SetText(info.extraButton)
+        d.ExtraButton:SetWidth(math.max(128,d.ExtraButton:GetTextWidth()+40))
+    end
     if info.hasDropdown and not d.Dropdown then d.Dropdown = g.CreateFrame("DropdownButton", nil, d) end
     if d.Dropdown then d.Dropdown:SetShown(info.hasDropdown) end
     if info.enterClicksFirstButton then d:SetScript("OnKeyDown", g.StaticPopup_OnKeyDown) end

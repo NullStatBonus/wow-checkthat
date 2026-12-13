@@ -9507,6 +9507,19 @@ return function(env)
         d.BNGetFriendIndex = function(id)
             for i, a in ipairs(bnet()) do if id ~= nil and a.bnetAccountID == id then return i end end
         end
+        d.BNRemoveFriend = function(id)
+            local i = d.BNGetFriendIndex(id)
+            if not i then return end
+            table.remove(bnet(), i)
+            fire("BN_FRIEND_LIST_SIZE_CHANGED")
+        end
+        d.BNSetFriendNote = function(id, note)
+            local i = d.BNGetFriendIndex(id)
+            if i and bnet()[i].note ~= note then
+                bnet()[i].note = note
+                fire("BN_FRIEND_INFO_CHANGED", i)
+            end
+        end
         -- Classic FriendsFrame.lua reads the old tuple positions. Missing details must not shift later IDs.
         d.BNGetFriendInfo = function(i)
             local friend = bnet()[i]

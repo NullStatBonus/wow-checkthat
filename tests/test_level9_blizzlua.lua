@@ -452,6 +452,129 @@ test("event group: heirloom queue and targeting, loot quality, macro, reset and 
 end)
 
 for _,client in ipairs({"era","forever"}) do
+    local label="settings registrar gaps: "..client.." "
+    local function start()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+        st.onUIFailure=function(path) error("settings source failed: "..path) end
+    end
+    test(label.."queue waits for both events and then permits nested registration",function()
+        start()
+        local calls={}
+        local function record(key) return function() calls[#calls+1]=key end end
+        local r={OnLoad=SettingsRegistrar.OnLoad,AddRegistrant=SettingsRegistrar.AddRegistrant}
+        H.stub(C_SettingsUtil,"NotifySettingsLoaded",record("loaded"))
+        r:OnLoad()
+        r:AddRegistrant(function() record("a")(); r:AddRegistrant(record("inside")) end)
+        r:AddRegistrant(record("b"))
+        T.eq(#r.registrants,2)
+        EventRegistry:TriggerEvent("PLAYER_ENTERING_WORLD")
+        T.eq(#calls,0)
+        EventRegistry:TriggerEvent("VARIABLES_LOADED")
+        EventRegistry:TriggerEvent("VARIABLES_LOADED")
+        r:AddRegistrant(record("late"))
+        T.same(calls,{"a","inside","b","loaded","late"})
+    end)
+    test(label.."glue screen runs immediately without allocating a queue",function()
+        start()
+        H.stub(C_Glue,"IsOnGlueScreen",function() return true end)
+        local r,called={},0
+        SettingsRegistrar.OnLoad(r)
+        SettingsRegistrar.AddRegistrant(r,function() called=called+1 end)
+        T.eq(r.registrants,nil)
+        T.eq(called,1)
+    end)
+    test(label.."checkbox updates the dropdown and detaches on release",function()
+        start()
+        local cat=Settings.RegisterVerticalLayoutCategory("Test")
+        local values={toggle=false,mode=1}
+        local toggle=Settings.RegisterAddOnSetting(cat,"CT_TOGGLE","toggle",values,"boolean","Toggle",false)
+        local mode=Settings.RegisterAddOnSetting(cat,"CT_MODE","mode",values,"number","Mode",1)
+        local function options() return {{value=1,label="One",text="One",controlType=Settings.ControlType.Radio}} end
+        local i=CreateSettingsCheckboxDropdownInitializer(toggle,"Toggle","hint",mode,options,"Mode","choose")
+        local row=CreateFrame("Frame",nil,UIParent,"SettingsCheckboxDropdownControlTemplate")
+        row.GetElementData=function() return i end
+        if not row.Control then row:OnLoad() end
+        row:Init(i)
+        if client=="forever" then T.eq(SettingsCheckboxMixin.NarrationNavigationShouldSkipTooltips(row.Checkbox),true) end
+        T.eq(row:GetSettings()[1],toggle)
+        T.eq(row:GetSettings()[2],mode)
+        T.eq(row.Control.Dropdown:IsEnabled(),false)
+        row.Checkbox:SetChecked(true)
+        row.Checkbox:Click()
+        T.eq(toggle:GetValue(),true)
+        T.eq(row.Control.Dropdown:IsEnabled(),true)
+        toggle:SetValue(false)
+        T.eq(row.Checkbox:GetChecked(),false)
+        row:Release()
+        T.eq(row.Checkbox:GetScript("OnClick"),nil)
+        T.ok(row.cbrHandles:IsEmpty())
+    end)
+    if client=="forever" then
+        test(label.."gamepad dropdown bindings require a checked row",function()
+            start()
+            local hits,checked={},false
+            local function hit(s) return function() hits[#hits+1]=s end end
+            local row={Checkbox={GetChecked=function() return checked end,Click=function() checked=not checked end},
+                Control={IncrementButton={Click=hit("+")},DecrementButton={Click=hit("-")},
+                    Dropdown={MouseDown=hit("down"),MouseUp=hit("up")}}}
+            H.stub(SmartNavigation,"GetCurrentButton",function() return row end)
+            local keys=SettingsCheckboxDropdownControlMixin.bindingGroup.promptedBindingsByKey
+            for _,key in ipairs({GAMEPAD_DPAD_RIGHT,GAMEPAD_FACE_TOP,GAMEPAD_FACE_BOTTOM,
+                GAMEPAD_DPAD_RIGHT,GAMEPAD_DPAD_LEFT,GAMEPAD_FACE_TOP}) do
+                keys[key][1]:TriggerBinding(1,true)
+            end
+            T.same(hits,{"+","-","down","up"})
+        end)
+    end
+    test(label.."audio language follows text locale until release",function()
+        start()
+        local cat=Settings.RegisterVerticalLayoutCategory("Language")
+        SetCVar("textLocale","enUS")
+        local text=Settings.RegisterCVarSetting(cat,"textLocale",Settings.VarType.String,"Text")
+        local audio=Settings.RegisterAddOnSetting(cat,"CT_AUDIO","name",{name="enUS"},"string","Audio","enUS")
+        local function locales() return {{value="enUS",text="English"},{value="deDE",text="Deutsch"}} end
+        local i=Settings.CreateControlInitializer("SettingsAudioLocaleTemplate",audio,locales,"Audio")
+        local row=CreateFrame("Frame",nil,UIParent,"SettingsAudioLocaleTemplate")
+        row.GetElementData=function() return i end
+        if not row.Control then row:OnLoad() end
+        row:Init(i)
+        text:SetValue("deDE")
+        T.eq(audio:GetValue(),"deDE")
+        row:Release()
+        text:SetValue("enUS")
+        T.eq(audio:GetValue(),"deDE")
+    end)
+    test(label.."advanced tooltip anchor and language selection atlas",function()
+        start()
+        local advanced=CreateFrame("Frame",nil,UIParent,"SettingsAdvancedDropdownTemplate")
+        advanced:OnLoad()
+        T.eq(advanced.tooltipAnchorParent,advanced.Control)
+        T.eq(advanced.tooltipAnchoring,"ANCHOR_TOPLEFT")
+        T.eq(advanced.tooltipXOffset,-40)
+        T.eq(advanced.Control.Dropdown:GetScript("OnEnter"),advanced.Control.Dropdown.OnEnter)
+        local d=CreateFrame("DropdownButton",nil,UIParent,"SettingsLanguageDropdownTemplate")
+        d:OnLoad()
+        T.eq(d.Text:IsShown(),false)
+        local cat=Settings.RegisterVerticalLayoutCategory("Language")
+        local setting=Settings.RegisterAddOnSetting(cat,"CT_LANG","name",{name="deDE"},"string","Language","enUS")
+        local frame={Control={Dropdown=d}}
+        local function locales() return {{value="enUS",text="English"},{value="deDE",text="Deutsch"}} end
+        SettingsLanguageDropdownControlMixin.SetupDropdownMenu(frame,d,setting,locales)
+        T.ok(setting:HasCommitFlag(Settings.CommitFlag.KioskProtected))
+        T.eq(frame.forceSteppersHidden,true)
+        T.eq(d.Language:GetAtlas(),LocaleUtil.GetLanguageAtlas("deDE"))
+        setting:SetValue("enUS")
+        d:GenerateMenu()
+        T.eq(d.Language:GetAtlas(),LocaleUtil.GetLanguageAtlas("enUS"))
+        d:Disable()
+        d:OnButtonStateChanged()
+        T.eq(d.Background:GetAtlas(),"common-dropdown-c-button-disabled")
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
     local label="lfg listing gaps: "..client.." "
     local function listing()
         T.finally(H.snapshot())
