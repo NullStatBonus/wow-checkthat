@@ -451,6 +451,143 @@ test("event group: heirloom queue and targeting, loot quality, macro, reset and 
     T.eq(enabled,false)
 end)
 
+for _,client in ipairs({"era","forever"}) do
+    local label="edit dialog gaps: "..client.." "
+    local function start()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+        st.onUIFailure=function(path) error("edit dialog source failed: "..path) end
+        local m,t=EditModeManagerFrame,Enum.EditModeLayoutType
+        m.layoutInfo={layouts={{layoutName="Shared",layoutType=t.Account,systems={}},
+            {layoutName="Solo",layoutType=t.Character,systems={}}},activeLayout=1}
+        m:UpdateLayoutCounts(m.layoutInfo.layouts)
+        -- Native name approval and import codec are separate client boundaries.
+        H.stub(C_EditMode,"IsValidLayoutName",function(name) return name~="Rejected" end)
+        return m,t
+    end
+    test(label.."unsaved changes has no name, accept or scope controls",function()
+        start()
+        local d=EditModeUnsavedChangesDialog
+        T.eq(d:GetEditBox(),nil)
+        T.eq(d:GetAcceptButton(),nil)
+        T.eq(d:GetCharacterSpecificButton(),nil)
+        T.ok(d.SaveAndProceedButton and d.ProceedButton and d.CancelButton)
+    end)
+    test(label.."new layout validates names, preserves scope and cancels on manager exit",function()
+        local m,t=start()
+        local d=EditModeLayoutDialog
+        local cancelled=0
+        EventRegistry:RegisterCallback("EditMode.NewLayoutCancel",function() cancelled=cancelled+1 end)
+        m:ShowNewLayoutDialog(m.layoutInfo.layouts[2])
+        T.eq(d:GetLayoutManager(),m)
+        T.eq(d:IsShown(),true)
+        T.eq(d:GetHeight(),150)
+        T.eq(d:GetDesiredLayoutType(),t.Character)
+        local box=d:GetEditBox()
+        for _,name in ipairs({"  ","Shared","Rejected"}) do box:SetText(name); T.eq(d:CanAccept(),false) end
+        box:SetText("Other")
+        T.eq(d:CanAccept(),true)
+        d:GetCharacterSpecificButton():SetControlChecked(false)
+        T.eq(d:GetDesiredLayoutType(),t.Account)
+        EventRegistry:TriggerEvent("EditMode.Exit")
+        T.eq(d:IsShown(),false)
+        T.eq(cancelled,1)
+        EventRegistry:TriggerEvent("EditMode.Exit")
+        T.eq(cancelled,1)
+    end)
+    test(label.."rename and delete dispatch to the selected layout",function()
+        local m=start()
+        local d=EditModeLayoutDialog
+        local renamed,deleted
+        m.RenameLayout=function(_,index,name) renamed={index,name} end
+        m.DeleteLayout=function(_,index) deleted=index end
+        m:ShowRenameLayoutDialog(2,m.layoutInfo.layouts[2])
+        -- Neither client's rename mode sets useLayoutNameForEditBox.
+        T.eq(d:GetEditBoxText(),"")
+        T.eq(d:GetHeight(),130)
+        T.eq(d:CanAccept(),false)
+        local box=d:GetEditBox()
+        box:GetScript("OnEnterPressed")(box)
+        T.eq(renamed,nil)
+        box:SetText("Fresh")
+        box:GetScript("OnEnterPressed")(box)
+        T.same(renamed,{2,"Fresh"})
+        T.eq(d:IsShown(),false)
+        m:ShowDeleteLayoutDialog(1,m.layoutInfo.layouts[1])
+        T.eq(d:GetHeight(),120)
+        T.eq(d:GetEditBox():IsShown(),false)
+        d:GetAcceptButton():Click()
+        T.eq(deleted,1)
+        T.eq(d:IsShown(),false)
+    end)
+    test(label.."import rejects invalid text, ignores repeats and clears stale names",function()
+        local m,t=start()
+        local info,decoded,accepted={systems={}},0
+        H.stub(C_EditMode,"ConvertStringToLayoutInfo",function(text)
+            decoded=decoded+1
+            if text=="layout" then return info end
+        end)
+        m.ImportLayout=function(_,layout,kind,name) accepted={layout,kind,name} end
+        m:ShowImportLayoutDialog()
+        local d=EditModeImportLayoutDialog
+        T.eq(d:GetHeight(),370)
+        local box=d:GetImportEditBox()
+        box:SetText("bad")
+        T.eq(d:GetEditBox():IsEnabled(),false)
+        box:SetText("layout")
+        T.eq(d:GetLayoutInfo(),info)
+        T.eq(d:GetEditBox():IsEnabled(),true)
+        d:GetEditBox():SetText("New")
+        local count=decoded
+        d:OnImportTextChanged(box,true)
+        T.eq(decoded,count)
+        T.eq(d:GetEditBoxText(),"New")
+        box:SetText("bad")
+        T.eq(d:GetEditBoxText(),"")
+        T.eq(d:CanAccept(),false)
+        box:SetText("layout")
+        d:GetEditBox():SetText("Copy")
+        d:GetAcceptButton():Click()
+        T.same(accepted,{info,t.Account,"Copy"})
+    end)
+    test(label.."unsaved switch waits for saved event and unsubscribes after proceeding",function()
+        local m=start()
+        local d=EditModeUnsavedChangesDialog
+        local called={}
+        m.SaveLayoutChanges=function() called[#called+1]="save" end
+        m.SelectLayout=function(_,index) called[#called+1]=index end
+        m:ShowRevertWarningDialog(2)
+        T.eq(d:HasPendingSelectedLayout(),true)
+        T.eq(d.ProceedButton:GetText(),HUD_EDIT_MODE_SWITCH)
+        d.SaveAndProceedButton:Click()
+        T.same(called,{"save"})
+        EventRegistry:TriggerEvent("EditMode.SavedLayouts")
+        T.same(called,{"save",2})
+        T.eq(d:IsShown(),false)
+        T.eq(d:HasPendingSelectedLayout(),false)
+        EventRegistry:TriggerEvent("EditMode.SavedLayouts")
+        T.same(called,{"save",2})
+    end)
+    test(label.."dropdown separates presets by interface and warns before a dirty switch",function()
+        local m,t=start()
+        m.layoutInfo.layouts[3]={layoutType=t.Preset,layoutName="Wrong interface",interfaceStyle=999}
+        m.hasActiveChanges=true
+        m:UpdateDropdownOptions()
+        local drop=m.LayoutDropdown
+        T.ok(drop:Pick("Solo"))
+        T.eq(EditModeUnsavedChangesDialog:HasPendingSelectedLayout(),true)
+        T.eq(EditModeUnsavedChangesDialog.selectedLayoutIndex,2)
+        EditModeUnsavedChangesDialog.CancelButton:Click()
+        T.eq(EditModeUnsavedChangesDialog:HasPendingSelectedLayout(),false)
+        local found=false
+        for _,e in ipairs(drop:GetMenuDescription().elements) do
+            if e.text==HUD_EDIT_MODE_PRESET_LAYOUT:format("Wrong interface") then found=true end
+        end
+        T.eq(found,client=="era")
+    end)
+end
+
 do
     local label="poi button gaps: forever "
     local function start()

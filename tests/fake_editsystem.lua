@@ -16,6 +16,7 @@ local function install(name,methods,instance)
         -- frames and layout resets need the simulator's live frame managers.
         local live=path=="EditModeSystemMixin.UpdateMagnetismRegistration" or path=="EditModeSystemMixin.OnDragStop"
             or path=="EditModeManagerFrameMixin.RevertAllChanges"
+            or path=="EditModeUnitFrameSystemMixin.UpdateSystemSettingRaidGroupDisplayType"
         if st.generated[path] and t[key]==st.generated[path] or live and st.installedFrom[path]=="blizzard-ui" then
             t[key]=fn
             st.generated[path],st.installedFrom[path]=nil,"fake_editsystem.lua"
@@ -371,6 +372,20 @@ end
 function mgr:AreAdvancedOptionsEnabled() return self.advancedOptionsEnabled end
 
 local unit,idx,keys=enum.EditModeSystem.UnitFrame,enum.EditModeUnitFrameSystemIndices,enum.EditModeUnitFrameSetting
+function mgr:UpdateRaidContainerFlow()
+    local mode=self:GetSettingValue(unit,idx.Raid,keys.RaidGroupDisplayType)
+    local group=enum.RaidGroupDisplayType
+    local vertical=mode==group.SeparateGroupsVertical or mode==group.CombineGroupsVertical
+    local box=g.CompactRaidFrameContainer
+    local limit
+    if mode==group.SeparateGroupsVertical or mode==group.SeparateGroupsHorizontal then
+        box:ApplyToFrames("group",g.CompactRaidGroup_UpdateBorder)
+        limit=5
+    else limit=self:GetSettingValue(unit,idx.Raid,keys.RowSize) end
+    g.FlowContainer_SetOrientation(box,vertical and "vertical" or "horizontal")
+    g.FlowContainer_SetMaxPerLine(box,limit)
+    box:TryUpdate()
+end
 function mgr:ArePartyFramesForcedShown() return self:IsEditModeActive() and self:GetAccountSettingValueBool(account.ShowPartyFrames) end
 function mgr:AreRaidFramesForcedShown() return self:IsEditModeActive() and self:GetAccountSettingValueBool(account.ShowRaidFrames) end
 function mgr:GetNumArenaFramesForcedShown()
@@ -1271,3 +1286,326 @@ function selection:UpdateLabelVisibility()
     self.VerticalLabel:SetShown(visible and self.isVertical)
 end
 install("EditModeSystemSelectionDoubleLabelMixin",selection)
+
+-- Blizzard_ActionBar/Shared/ActionBar.lua supplies the underlying grid.
+local grid={}
+function grid:CacheGridSettings()
+    self.oldGridSettings={numLaidOutObjects=#self.shownButtonContainers,numRows=self.numRows,
+        isHorizontal=self.isHorizontal,addButtonsToRight=self.addButtonsToRight,
+        addButtonsToTop=self.addButtonsToTop,buttonPadding=self.buttonPadding}
+end
+function grid:ShouldUpdateGrid()
+    local old=self.oldGridSettings
+    return not old or old.numLaidOutObjects~=#self.shownButtonContainers or old.numRows~=self.numRows
+        or old.isHorizontal~=self.isHorizontal or old.addButtonsToRight~=self.addButtonsToRight
+        or old.addButtonsToTop~=self.addButtonsToTop or old.buttonPadding~=self.buttonPadding
+end
+function grid:UpdateGridLayout()
+    if not self:ShouldUpdateGrid() then return end
+    local stride=math.ceil(#self.shownButtonContainers/self.numRows)
+    local pad=math.max(self.minButtonPadding,self.buttonPadding)
+    local make=self.isHorizontal and g.GridLayoutUtil.CreateStandardGridLayout or g.GridLayoutUtil.CreateVerticalGridLayout
+    local layout=make(stride,pad,pad,self.addButtonsToRight and 1 or -1,self.addButtonsToTop and 1 or -1)
+    local point=self.addButtonsToLeft and "LEFT" or (self.addButtonsToTop and "BOTTOM" or "TOP")..(self.addButtonsToRight and "LEFT" or "RIGHT")
+    g.GridLayoutUtil.ApplyGridLayout(self.shownButtonContainers,g.AnchorUtil.CreateAnchor(point,self,point),layout)
+    self:Layout()
+    self:UpdateSpellFlyoutDirection()
+    self:CacheGridSettings()
+end
+install("ActionBarMixin",grid)
+
+-- EditModeSystemTemplates.lua: action bar and unit frame settings.
+local base=g.EditModeSystemMixin
+local function extra(pool,index,text,callback)
+    local b=pool:Acquire()
+    b.layoutIndex=index
+    b:SetText(text)
+    b:SetOnClickHandler(callback)
+    b:Show()
+end
+local function dispatch(settings,methods)
+    local handlers={}
+    for name,fn in pairs(methods) do
+        local suffix=name:match("^UpdateSystemSetting(.+)$")
+        if suffix and settings[suffix] then handlers[settings[suffix]]=name end
+    end
+    return function(self,key,entire)
+        base.UpdateSystemSetting(self,key,entire)
+        if not self:IsSettingDirty(key) then return end
+        local method=handlers[key]
+        if method and self:HasSetting(key) then self[method](self) end
+        if settings==ak and not entire then
+            self:RefreshGridLayout()
+            self:RefreshDividers()
+            self:RefreshBarArt()
+        end
+        self:ClearDirtySetting(key)
+    end
+end
+local bar={}
+function bar:UpdateSystem(info)
+    base.UpdateSystem(self,info)
+    self:RefreshGridLayout()
+    self:RefreshDividers()
+    self:RefreshBarArt()
+end
+function bar:OnEditModeEnter() base.OnEditModeEnter(self); self:UpdateVisibility() end
+function bar:OnEditModeExit() base.OnEditModeExit(self); self:UpdateVisibility() end
+function bar:OnSystemPositionChange() base.OnSystemPositionChange(self); self:RefreshBarArt(true) end
+function bar:ApplySystemAnchor() base.ApplySystemAnchor(self); self:RefreshBarArt(true) end
+function bar:OnAnyEditModeSystemAnchorChanged()
+    base.OnAnyEditModeSystemAnchorChanged(self)
+    self:UpdateSpellFlyoutDirection()
+end
+function bar:MarkGridLayoutDirty() self.gridLayoutDirty=true end
+function bar:RefreshGridLayout()
+    if self.gridLayoutDirty then self:UpdateGridLayout(); self.gridLayoutDirty=false end
+end
+function bar:UpdateGridLayout()
+    g.ActionBarMixin.UpdateGridLayout(self)
+    if self:IsInitialized() then manager:UpdateActionBarLayout(self) end
+end
+function bar:MarkDividersDirty() self.dividersDirty=true end
+function bar:RefreshDividers()
+    if not self.dividersDirty then return end
+    if self.UpdateDividers then self:UpdateDividers() end
+    self.dividersDirty=false
+end
+function bar:MarkBarArtDirty() self.barArtDirty=true end
+function bar:RefreshBarArt(force)
+    if not (self.barArtDirty or force) then return end
+    if self[era and "dynamicEndCaps" or "manageEndCaps"] then self:UpdateEndCaps(self.hideBarArt) end
+    if self.dynamicBackgroundArt then self:SetBackgroundArtShown(self:ShouldShowBackgroundArt()) end
+    self.barArtDirty=false
+end
+local function dirtyBar(f)
+    f:MarkGridLayoutDirty()
+    f:MarkDividersDirty()
+    f:MarkBarArtDirty()
+end
+function bar:UpdateSystemSettingOrientation()
+    self.isHorizontal=self:DoesSettingValueEqual(ak.Orientation,enum.ActionBarOrientation.Horizontal)
+    self.Selection:SetVerticalState(not self.isHorizontal)
+    self.addButtonsToRight,self.addButtonsToTop=true,self.isHorizontal
+    dirtyBar(self)
+end
+function bar:UpdateSystemSettingNumRows()
+    self.numRows=self:GetSettingValue(ak.NumRows)
+    dirtyBar(self)
+end
+function bar:UpdateSystemSettingNumIcons()
+    self.numButtonsShowable=self:GetSettingValue(ak.NumIcons,g.GameRulesUtil.AllowBelowMinimumActionBarIcons())
+    self:UpdateShownButtons()
+    dirtyBar(self)
+end
+function bar:UpdateSystemSettingIconSize()
+    local scale=self:GetSettingValue(ak.IconSize)/100
+    if self.EditModeSetScale then self:EditModeSetScale(scale) end
+    for _,b in pairs(self.actionButtons) do b.container:SetScale(scale) end
+    self:Layout()
+    manager:UpdateActionBarLayout(self)
+    self:MarkBarArtDirty()
+end
+function bar:UpdateSystemSettingIconPadding()
+    self.buttonPadding=self:GetSettingValue(ak.IconPadding)
+    dirtyBar(self)
+end
+function bar:UpdateSystemSettingHideBarArt()
+    self.hideBarArt=self:GetSettingValueBool(ak.HideBarArt)
+    if self.BorderArt then self.BorderArt:SetShown(not self.hideBarArt) end
+    for _,b in pairs(self.actionButtons) do b:UpdateButtonArt() end
+    self:MarkDividersDirty()
+    self:MarkBarArtDirty()
+end
+function bar:UpdateSystemSettingHideBarScrolling()
+    if self.ActionBarPageNumber then self.ActionBarPageNumber:SetShown(not self:GetSettingValueBool(ak.HideBarScrolling)) end
+    self:MarkBarArtDirty()
+end
+function bar:UpdateSystemSettingVisibleSetting()
+    local v=enum.ActionBarVisibleSetting
+    if self:DoesSettingValueEqual(ak.VisibleSetting,v.InCombat) then self.visibility="InCombat"
+    elseif self:DoesSettingValueEqual(ak.VisibleSetting,v.OutOfCombat) then self.visibility="OutOfCombat"
+    elseif self:DoesSettingValueEqual(ak.VisibleSetting,v.Hidden) then self.visibility="Hidden"
+    else self.visibility="Always" end
+    self:UpdateVisibility()
+end
+function bar:UpdateSystemSettingAlwaysShowButtons()
+    self:SetShowGrid(self:GetSettingValueBool(ak.AlwaysShowButtons),g.ACTION_BUTTON_SHOW_GRID_REASON_CVAR)
+    self:MarkDividersDirty()
+end
+function bar:UseSettingAltName(key)
+    return key==ak.NumRows and self:DoesSettingValueEqual(ak.Orientation,enum.ActionBarOrientation.Vertical)
+end
+function bar:AddExtraButtons(pool)
+    base.AddExtraButtons(self,pool)
+    extra(pool,4,g.QUICK_KEYBIND_MODE,function()
+        manager:CheckHideAndLockEditMode()
+        g.QuickKeybindFrame:Show()
+    end)
+    local indices=enum.EditModeActionBarSystemIndices
+    if self.systemIndex~=indices.StanceBar and self.systemIndex~=indices.PetActionBar and self.systemIndex~=indices.PossessActionBar then
+        extra(pool,5,g.HUD_EDIT_MODE_ACTION_BAR_SETTINGS,function()
+            manager:CheckHideAndLockEditMode()
+            g.Settings.OpenToCategory(g.Settings.ACTION_BAR_CATEGORY_ID)
+        end)
+    end
+    return true
+end
+bar.UpdateSystemSetting=dispatch(ak,bar)
+install("EditModeActionBarSystemMixin",bar)
+
+local frames={UpdateSystemSettingShowCastTime=hook}
+local groups=enum.RaidGroupDisplayType
+function frames:AddExtraButtons(pool)
+    base.AddExtraButtons(self,pool)
+    if self.systemIndex==idx.Raid or self:HasSetting(keys.UseRaidStylePartyFrames) and self:GetSettingValueBool(keys.UseRaidStylePartyFrames) then
+        extra(pool,4,g.HUD_EDIT_MODE_RAID_FRAME_SETTINGS,function()
+            manager:CheckHideAndLockEditMode()
+            g.Settings.OpenToCategory(g.Settings.INTERFACE_CATEGORY_ID,g.RAID_FRAMES_LABEL)
+        end)
+        if not era then
+            extra(pool,5,g.HUD_EDIT_MODE_GROUP_AURA_SETTINGS,function()
+                g.CooldownViewerSettings:ShowUIPanel(true)
+                g.CooldownViewerSettings:SetDisplayMode("groupBuffs")
+            end)
+        end
+    end
+    return true
+end
+function frames:ShouldResetSettingsDialogAnchors() return true end
+function frames:UseCombinedGroups()
+    if self.systemIndex~=idx.Raid then return false end
+    local mode=self:GetSettingValue(keys.RaidGroupDisplayType)
+    return mode==groups.CombineGroupsVertical or mode==groups.CombineGroupsHorizontal
+end
+function frames:UseSettingAltName(key)
+    return key==keys.RowSize and self:DoesSettingValueEqual(keys.RaidGroupDisplayType,groups.CombineGroupsVertical)
+end
+local function small(f) return f:HasSetting(keys.UseLargerFrame) and not f:GetSettingValueBool(keys.UseLargerFrame) end
+local function compactParty(f)
+    return era and f:HasSetting(keys.UseRaidStylePartyFrames) and f:GetSettingValueBool(keys.UseRaidStylePartyFrames)
+end
+function frames:ShouldShowSetting(key)
+    if not base.ShouldShowSetting(self,key) then return false end
+    if key==keys.ShowPartyFrameBackground then return not self:GetSettingValueBool(keys.UseRaidStylePartyFrames) end
+    if key==keys.Opacity and self.systemIndex==idx.Arena then return false end
+    if key==keys.UseHorizontalGroups or self.systemIndex==idx.Party and
+        (key==keys.FrameHeight or key==keys.FrameWidth or key==keys.AuraOrganizationType or key==keys.Opacity
+        or key==keys.DisplayBorder or key==keys.SortPlayersBy or key==keys.BigDefensiveIconSize
+        or key==keys.IconSize or key==keys.DebuffIconSize or key==keys.BuffIconSize) then
+        return self:GetSettingValueBool(keys.UseRaidStylePartyFrames)
+    end
+    if key==keys.DisplayBorder then return not self:UseCombinedGroups() end
+    if key==keys.SortPlayersBy or key==keys.RowSize then return self:UseCombinedGroups() end
+    if key==keys.BuffsOnTop and self.systemIndex==idx.Focus then return self:GetSettingValueBool(keys.UseLargerFrame) end
+    if key==keys.FrameSize then return not (small(self) or compactParty(self)) end
+    return true
+end
+function frames:AnchorSelectionFrame()
+    local i=self.systemIndex
+    if i~=self.lastSystemIndex then
+        self.lastSystemIndex=i
+        self.Selection:ClearAllPoints()
+        local x,y,bottom
+        if i==idx.Player or i==idx.Target or i==idx.Focus then x,y,bottom=20,-16,18
+        elseif i==idx.Pet then x,y,bottom=4,-3,6
+        elseif i==idx.Party or i==idx.Raid or i==idx.Boss or i==idx.Arena then x,y,bottom=0,0,0 end
+        if x then
+            self.Selection:SetPoint("TOPLEFT",self,"TOPLEFT",x,y)
+            self.Selection:SetPoint("BOTTOMRIGHT",self,"BOTTOMRIGHT",-x,bottom)
+        end
+    end
+    self:UpdateClampOffsets()
+end
+function frames:SetupSettingsDialogAnchor()
+    local i=self.systemIndex
+    local point,x,y
+    if i==idx.Player or i==idx.Pet then point,x="LEFT",250
+    elseif i==idx.Target or i==idx.Focus then point,x="RIGHT",-250
+    elseif i==idx.Party or i==idx.Raid then point,x,y="TOPLEFT",200,-200
+    elseif i==idx.Boss or i==idx.Arena then point,x,y="TOPRIGHT",-400,-200 end
+    if point then self.settingsDialogAnchor=g.AnchorUtil.CreateAnchor(point,g.UIParent,point,x,y) end
+end
+function frames:UpdateSystemSettingBuffsOnTop()
+    self.buffsOnTop=self:GetSettingValueBool(keys.BuffsOnTop)
+    self:UpdateAuras()
+end
+function frames:UpdateSystemSettingUseLargerFrame()
+    if self.systemIndex==idx.Focus then g.FocusFrame:SetSmallSize(not self:GetSettingValueBool(keys.UseLargerFrame))
+    elseif self.systemIndex==idx.Boss then g.BossTargetFrameContainer:SetSmallSize(not self:GetSettingValueBool(keys.UseLargerFrame)) end
+    self:UpdateSystemSettingFrameSize()
+end
+function frames:UpdateSystemSettingUseRaidStylePartyFrames()
+    g.UpdateRaidAndPartyFrames()
+    g.CompactPartyFrame:RefreshMembers()
+    self:UpdateSelectionVerticalState()
+    self:UpdateSystemSettingFrameSize()
+end
+function frames:UpdateSystemSettingShowPartyFrameBackground() g.PartyFrame:UpdatePartyMemberBackground() end
+function frames:UpdateSystemSettingUseHorizontalGroups()
+    if self.systemIndex==idx.Party then
+        if g.CompactPartyFrame then g.CompactRaidGroup_UpdateBorder(g.CompactPartyFrame) end
+        g.UpdateRaidAndPartyFrames()
+        self:UpdateSelectionVerticalState()
+    elseif self.systemIndex==idx.Raid then manager:UpdateRaidContainerFlow() end
+end
+function frames:UpdateSystemSettingCastBarOnSide()
+    if self.SetCastBarPosition then self:SetCastBarPosition(self:GetSettingValueBool(keys.CastBarOnSide)) end
+end
+function frames:UpdateSystemSettingViewRaidSize()
+    g.CompactRaidFrameContainer:TryUpdate()
+    g.CompactRaidFrameContainer:Layout()
+end
+function frames:UpdateCompactRaidFrameContainerSetting(...)
+    g.CompactRaidFrameContainer:ApplyMultipleToFrames(...)
+    if self.systemIndex==idx.Raid then manager:UpdateRaidContainerFlow()
+    else g.PartyFrame:UpdatePaddingAndLayout() end
+end
+function frames:UpdateSystemSettingFrameWidth()
+    self:UpdateCompactRaidFrameContainerSetting("mini",g.DefaultCompactMiniFrameSetup,
+        "normal",g.CompactUnitFrame_UpdateAllFromEditMode,"group",g.CompactRaidGroup_UpdateBorder)
+end
+frames.UpdateSystemSettingFrameHeight=frames.UpdateSystemSettingFrameWidth
+function frames:UpdateSystemSettingDisplayBorder()
+    self:UpdateCompactRaidFrameContainerSetting("group",g.CompactRaidGroup_UpdateBorder)
+end
+function frames:UpdateSystemSettingAuraOrganizationType()
+    self:UpdateCompactRaidFrameContainerSetting("normal",g.CompactUnitFrame_UpdateAllFromEditMode)
+end
+frames.UpdateSystemSettingBigDefensiveIconSize=frames.UpdateSystemSettingAuraOrganizationType
+if era then frames.UpdateSystemSettingIconSize=frames.UpdateSystemSettingAuraOrganizationType
+else
+    frames.UpdateSystemSettingDebuffIconSize=frames.UpdateSystemSettingAuraOrganizationType
+    frames.UpdateSystemSettingBuffIconSize=frames.UpdateSystemSettingAuraOrganizationType
+end
+function frames:UpdateSystemSettingOpacity()
+    if self:ShouldShowSetting(keys.Opacity) then self:SetAlpha(self:GetSettingValue(keys.Opacity)/100) end
+end
+function frames:UpdateSystemSettingRaidGroupDisplayType()
+    g.CompactRaidFrameContainer:SetGroupMode(self:UseCombinedGroups() and "flush" or "discrete")
+    g.CompactRaidFrameManager_UpdateFilterInfo()
+    manager:UpdateRaidContainerFlow()
+end
+function frames:UpdateSystemSettingSortPlayersBy()
+    local mode=self:GetSettingValue(keys.SortPlayersBy)
+    local sort=mode==enum.SortPlayersBy.Group and g.CRFSort_Group or
+        mode==enum.SortPlayersBy.Alphabetical and g.CRFSort_Alphabetical or g.CRFSort_Role
+    if self.systemIndex==idx.Raid then
+        g.CompactRaidFrameContainer:SetFlowSortFunction(sort)
+        manager:UpdateRaidContainerFlow()
+    else g.CompactPartyFrame:SetFlowSortFunction(sort) end
+end
+function frames:UpdateSystemSettingRowSize() manager:UpdateRaidContainerFlow() end
+function frames:UpdateSelectionVerticalState()
+    self.Selection:SetVerticalState(self:GetSettingValueBool(keys.UseRaidStylePartyFrames) and not self:GetSettingValueBool(keys.UseHorizontalGroups))
+end
+function frames:UpdateSystemSettingFrameSize()
+    if small(self) then
+        if self.systemIndex==idx.Boss then self:SetScale(1) end
+        return
+    end
+    self:SetScale(compactParty(self) and 1 or self:GetSettingValue(keys.FrameSize)/100)
+end
+function frames:UpdateSystemSettingViewArenaSize() self:RefreshMembers() end
+frames.UpdateSystemSetting=dispatch(keys,frames)
+install("EditModeUnitFrameSystemMixin",frames)

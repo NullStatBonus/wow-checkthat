@@ -526,6 +526,32 @@ function Runner.run(spec, opts)
     local function charKey(c) return c.name .. "-" .. c.realm end
     local curChar -- level 7: { name, realm } of the character logged in now
     local charStore -- level 7: the per-character saved variables of each character of the group, by Name-Realm
+    local editLayouts
+    local function restoreLayouts(mode, old, sameCharacter)
+        mode.accountSettings = savedCopy(old.accountSettings)
+        if sameCharacter then
+            mode.layouts, mode.active = savedCopy(old.layouts), old.active
+            return
+        end
+        -- EditModeManager orders presets, account layouts, then character layouts.
+        -- Account insertions can move the returning character's selected layout.
+        local mine = editLayouts[charKey(curChar)] or mode
+        if not old.layouts and not mine.layouts then return end
+        local types = Enum.EditModeLayoutType
+        local rows, active = {}, nil
+        local selected = (mine.layouts or {})[mine.active or 1]
+        local function append(row)
+            rows[#rows+1] = savedCopy(row)
+            if selected and (row == selected or (row.layoutType == types.Account and
+                selected.layoutType == types.Account and row.layoutName == selected.layoutName)) then active = #rows end
+        end
+        for _,row in ipairs(mine.layouts or {}) do
+            if row.layoutType ~= types.Character and row.layoutType ~= types.Account then append(row) end
+        end
+        for _,row in ipairs(old.layouts or {}) do if row.layoutType == types.Account then append(row) end end
+        for _,row in ipairs(mine.layouts or {}) do if row.layoutType == types.Character then append(row) end end
+        mode.layouts, mode.active = rows, active or mode.defaultLayout or 1
+    end
     -- Level 9: the character state (tests/fake_character.lua). The states a test set (spec.state, then each ctx.character call) are replayed
     -- on every load, with no events, so a reload keeps the character.
     -- One history for ctx.character and ctx.state, replayed in the order they were written (two writes to the same state keep their order),
@@ -840,10 +866,21 @@ function Runner.run(spec, opts)
         if loads > 0 then stopLoad(); restoreGlobals(true) end -- a reload: a frame the test holds keeps its widget state (dropped at the end of the run)
         loads = loads + 1
         local st = client()
-        if reloading and cur then st.itemGUIDSerial = cur.st.itemGUIDSerial end
+        local previous = reloading and cur and cur.st
+        if previous then st.itemGUIDSerial = previous.itemGUIDSerial end
         cur = { st = st, entries = {}, counts = counts, saved = {}, boxes = {}, mocks = mocks, facts = {}, runErrs = {} }
         local rok, rerr = pcall(replayState, st)
         if not rok then return false, tostring(rerr) end
+        if previous and l9 then
+            -- Account data belongs to the client, outside the tested addon's TOC.
+            if st.savedSets and previous.savedSets then
+                for key, row in pairs(savedCopy(previous.savedSets)) do st.savedSets[key] = row end
+            end
+            if st.capi and previous.capi then
+                local mode, old = st.capi.get().editMode, previous.capi.get().editMode
+                restoreLayouts(mode, old, liveChar ~= nil)
+            end
+        end
         -- Same-character transactions must be visible to addon initialization and PLAYER_LOGIN.
         if liveChar then
             local state = st.character.state()
@@ -853,6 +890,8 @@ function Runner.run(spec, opts)
             -- The delayed server queue belongs to the old client. An unsent draft can be retried.
             if state.mail and state.mail.draft then state.mail.draft.pending = nil end
             state.quests, state.questgiver = liveChar.quests, liveChar.questgiver
+            -- Fixture replay would start the POI countdown again at reload time.
+            if state.location and liveChar.location then state.location.maps = liveChar.location.maps end
             for _, key in ipairs({ "level", "xp", "xpMax" }) do state.player[key] = liveChar.player[key] end
         end
         plainCreate = _G.CreateFrame
@@ -1887,6 +1926,10 @@ function Runner.run(spec, opts)
         if character then -- level 7: the per-character variables go to this character's store, the next character's come back
             local mine = {}
             for n in pairs(perChar) do mine[n] = saved[n]; saved[n] = nil end
+            if l9 and cur.st.capi then
+                local mode = cur.st.capi.get().editMode
+                editLayouts[charKey(curChar)] = { layouts = savedCopy(mode.layouts), active = mode.active }
+            end
             charStore[charKey(curChar)] = mine
             curChar = character
             for n, v in pairs(charStore[charKey(curChar)] or {}) do saved[n] = savedCopy(v) end
@@ -1969,7 +2012,7 @@ function Runner.run(spec, opts)
         if real then -- level 7: each group starts with the block's character and stores, and its uncached item ids
             local c = spec.character or {}
             curChar = { name = c.name or "Tester", realm = c.realm or "Realm" }
-            charStore = {}
+            charStore, editLayouts = {}, {}
             for key, vars in pairs(type(spec.perCharacter) == "table" and spec.perCharacter or {}) do charStore[key] = vars end
             local mine = charStore[charKey(curChar)]
             if mine then -- the first character's own store goes over savedVariables

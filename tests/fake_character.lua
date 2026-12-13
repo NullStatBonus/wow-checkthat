@@ -5039,7 +5039,12 @@ return function(env)
         fire("ACTIONBAR_SLOT_CHANGED", slot)
         fire("CURSOR_CHANGED")
     end
-    d.PickupAction = swapAction
+    d.PickupAction = function(slot, ignoreActionRemoval)
+        if not ignoreActionRemoval then return swapAction(slot) end
+        -- ActionButton.lua copies the icon to the cursor while an icon selector is open.
+        local action = S.actionbars[tonumber(slot)]
+        if action then setCursor({ type=action.type, id=action.id, text=action.text }) end
+    end
     d.PlaceAction = swapAction
     d["C_ActionBar.PutActionInSlot"] = function(slot)
         if S.cursor and type(slot) == "number" and slot > 0 and slot % 1 == 0 then swapAction(slot) end

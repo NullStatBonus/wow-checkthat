@@ -125,6 +125,62 @@ for _,client in ipairs({"era","forever"}) do
     end
 end
 
+test("layout reload gaps: account sets and settings transfer, selected character layout stays local",function()
+    for _,client in ipairs({ERA,FOREVER}) do
+        T.eq(ok(9,function(ctx)
+            ctx.state({editMode={active=1,layouts={{layoutName="Initial"}}}})
+            C_EditMode.SaveLayouts({activeLayout=2,layouts={{layoutName="Initial"},{layoutName="Local",layoutType=Enum.EditModeLayoutType.Character}}})
+            C_EditMode.SetAccountSetting(5,11)
+            SavedSet_Set({4,5})
+            local old=GlobalBlizzardSavedSets
+            ctx.reload()
+            local set=SavedSetsUtil.RegisteredSavedSets.SeenShopCatalogProductIDs
+            old[set][4]=nil
+            local current=C_EditMode.GetLayouts()
+            local before=J(current.activeLayout,current.layouts[2] and current.layouts[2].layoutName,SavedSet_Check(4))
+            SavedSet_Set(6)
+            ctx.reload({character={name="Other",realm="Realm"}})
+            local settings=C_EditMode.GetAccountSettings()
+            return J(before,SavedSet_Check({4,5,6}),settings[1] and settings[1].value,C_EditMode.GetLayouts().activeLayout)
+        end,client),"returned [2|Local|true|true|11|1]")
+        T.eq(ok(9,function() return J(SavedSet_HasAny(),#C_EditMode.GetAccountSettings()) end,client),"returned [false|0]")
+    end
+end)
+
+test("layout reload gaps: shared layouts follow switches and local selection follows its character",function()
+    for _,client in ipairs({ERA,FOREVER}) do
+        T.eq(ok(9,function(ctx)
+            local types=Enum.EditModeLayoutType
+            local base={layoutType=types.Preset,layoutName="Base"}
+            ctx.state({editMode={active=1,layouts={base}}})
+            C_EditMode.SaveLayouts({activeLayout=3,layouts={base,{layoutType=types.Account,layoutName="Shared"},
+                {layoutType=types.Character,layoutName="Local"}}})
+            ctx.reload({character={name="Other",realm="Realm"}})
+            local info=C_EditMode.GetLayouts()
+            local first=J(#info.layouts,info.layouts[2] and info.layouts[2].layoutName,info.activeLayout)
+            info.layouts[2]={layoutType=types.Account,layoutName="Changed"}
+            info.layouts[3]={layoutType=types.Account,layoutName="More"}
+            C_EditMode.SaveLayouts(info)
+            ctx.reload({character={name="Tester",realm="Realm"}})
+            local restored=C_EditMode.GetLayouts()
+            return J(first,restored.layouts[2] and restored.layouts[2].layoutName,restored.activeLayout,
+                restored.layouts[4] and restored.layouts[4].layoutName)
+        end,client),"returned [2|Shared|1|Changed|4|Local]")
+    end
+end)
+
+test("layout reload gaps: map countdown continues across a same-character reload",function()
+    for _,client in ipairs({ERA,FOREVER}) do
+        T.eq(ok(9,function(ctx)
+            ctx.character({location={maps={[4]={pois={{areaPoiID=8,timerSeconds=180}}}}}})
+            ctx.advance(60)
+            ctx.reload()
+            local read=C_AreaPoiInfo.GetAreaPOISecondsLeft or C_AreaPoiInfo.GetAreaPOITimeLeft
+            return J(read(8))
+        end,client),client==ERA and "returned [2]" or "returned [120]")
+    end
+end)
+
 test("game events: listener replacement and removal isolate addon frames", function()
     T.eq(ok(9, function(ctx)
         local n, saved, args = 0
@@ -2063,6 +2119,143 @@ for _, client in ipairs({ "era", "forever" }) do
         if client=="forever" then
             T.eq(ChatConfigOtherSettingsAdditionalColorsSwatch1ColorSwatch.type, CHAT_CONFIG_ADDITIONAL_COLORS[1].type)
         end
+    end)
+    local loadLabel="load system gaps: "..client.." "
+    local function picker()
+        menuClient(true)
+        local p=CreateFrame("Frame",nil,UIParent,"DropdownLoadSystemTemplate")
+        T.eq(p:IsSelectionIDValidAndEnabled(47),true)
+        p:SetMenuTag("Layout")
+        p:SetDropdownDefaultText("Choose")
+        local ids={12,23,34}
+        p:SetSelectionEnabled(function(id,user) return id~=23 or not user end)
+        p:SetSelectionOptions(ids,function(id) return "Layout "..id end)
+        ids[1]=0
+        return p,p:GetDropdown()
+    end
+    test(loadLabel.."menu selection, disabled rows, last selection and internal changes",function()
+        local p,d=picker()
+        local seen={}
+        p:SetLoadCallback(function(id,user) seen[#seen+1]={id,user} end)
+        T.eq(p:GetDefaultSelectionID(),12)
+        T.eq(p:IsSelectionIDValid(0),false)
+        T.eq(p:IsSelectionIDValidAndEnabled(23),true)
+        local root=d:GetMenuDescription()
+        T.eq(root:GetTag(),"Layout")
+        T.eq(root.elements[2]:IsEnabled(),false)
+        T.eq(d:Pick(2),false)
+        p:SetSelectionID(12,false)
+        T.ok(d:Pick(3))
+        T.eq(p:GetSelectionID(),34)
+        p:ClearSelection()
+        T.eq(p:GetSelectionID(),nil)
+        T.eq(p:GetLastValidSelectionID(),34)
+        T.eq(p:GetDefaultSelectionID(),34)
+        p:SetSelectionEnabled(function(id) return id==23 end)
+        T.eq(p:GetDefaultSelectionID(),nil)
+        p:SetSelectionIDInternal(23)
+        T.same(seen,{{12,false},{34,true}})
+        p:SetEnabledState(false)
+        T.eq(d:IsEnabled(),false)
+    end)
+    test(loadLabel.."sentinel fallback, nested actions and deferred create",function()
+        local p,d=picker()
+        p:SetSelectionID(34)
+        local calls,sub,accept=0
+        p:SetLoadCallback(function() calls=calls+1 end)
+        p:AddSentinelValue({text="Restore",callback=function(id,owner) T.eq(owner,p);T.eq(id,34) end})
+        p:AddSentinelValue({text="Actions",sentinelInfos={{text="Save",callback=function() sub=true end}}})
+        p:ClearSelection()
+        T.ok(d:Pick("Restore"))
+        T.eq(p:GetSelectionID(),34)
+        T.eq(calls,0)
+        d:GetMenuDescription().elements[5].elements[1]:Pick(MenuInputContext.MouseButton)
+        T.eq(sub,true)
+        p:SetNewEntryCallbackCustomPopup(function(name) return name=="New" and 45 or nil end,"Add",
+            {ShowDialog=function(_,cb) accept=cb end})
+        T.ok(d:Pick("Add"))
+        accept("")
+        accept("Bad")
+        T.eq(calls,0)
+        accept("New")
+        T.eq(calls,1)
+        T.eq(p:GetSelectionID(),45)
+        T.eq(p:IsSelectionIDValid(45),true)
+    end)
+    test(loadLabel.."generic name popup waits for Enter and honors disabled actions",function()
+        local p,d=picker()
+        local disabled=true
+        p:SetNewEntryCallback(function(name) return name=="Fourth" and 45 end,"Add","Enter name",function() return disabled,"Full" end)
+        T.eq(d:Pick("Add"),false)
+        disabled=false
+        T.ok(d:Pick("Add"))
+        local _,dlg=StaticPopup_Visible("GENERIC_INPUT_BOX")
+        T.eq(dlg:GetText(),"Enter name")
+        T.eq(p:IsSelectionIDValid(45),false)
+        local e=dlg:GetEditBox()
+        e:SetText("Fourth")
+        e:GetScript("OnEnterPressed")(e)
+        T.eq(p:GetSelectionID(),45)
+    end)
+    test(loadLabel.."live menu exposes the gear only on editable entries",function()
+        local p,d=picker()
+        local edited
+        p:SetSelectionID(12)
+        p:SetEditEntryCallback(function(id) edited=id end,"Edit",function(id) return id==34 end)
+        d:OpenMenu()
+        local rows=Menu.GetManager():GetOpenMenu().rows
+        T.eq(rows[1].leftTexture1:IsShown(),false)
+        T.eq(rows[1].fontString:GetHeight(),16)
+        T.eq(rows[1].fontString:GetText(),"Layout 12")
+        local function gear(row)
+            for _,child in ipairs({row:GetChildren()}) do
+                if child:GetScript("OnClick") then return child end
+            end
+        end
+        T.eq(gear(rows[1]),nil)
+        gear(rows[3]):Click()
+        T.eq(edited,34)
+        T.eq(Menu.GetManager():GetOpenMenu(),nil)
+    end)
+    test(loadLabel.."saved sets isolate keys and preserve single versus list answers",function()
+        menuClient(true)
+        local s=SavedSetsUtil
+        T.eq(SavedSet_IsLoaded(),true)
+        T.eq(SavedSet_HasAny(),false)
+        T.eq(SavedSet_Check(8),nil)
+        T.eq(SavedSet_Check({}),true)
+        SavedSet_Set({8,9})
+        T.eq(SavedSet_Check(8),true)
+        T.eq(SavedSet_Check({8,10}),false)
+        T.eq(SavedSet_HasAny(),true)
+        s.Set("Other",10)
+        s.Empty("Other")
+        T.eq(s.HasAny("Other"),false)
+        T.eq(SavedSet_Check({8,9}),true)
+        local called=0
+        T.eq(s.ContinueOnLoad(function() called=called+1 end),true)
+        T.eq(called,1)
+    end)
+    test(loadLabel.."saved set callbacks queue before variables load and run once",function()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,loggedIn=false,uiSource=H.uiSourceDir(client)})
+        local s,log=SavedSetsUtil,{}
+        T.eq(s.IsLoaded(),false)
+        T.eq(s.HasAny("Other"),true)
+        T.eq(s.Check("Other",43),true)
+        local deferred
+        H.stub(s,"MarkSeen",function(key,id) deferred={key,id} end)
+        s.Set("Other",42)
+        T.eq(deferred,nil)
+        T.eq(s.ContinueOnLoad(function() log[#log+1]=s.IsLoaded();s.Set("Other",43) end),false)
+        s.Empty("Other")
+        s.ContinueOnLoad(function() log[#log+1]=s.HasAny("Other") end)
+        T.eq(#log,0)
+        st.variablesLoaded()
+        st.variablesLoaded()
+        T.same(log,{true,false})
+        T.same(deferred,{"Other",42})
     end)
     test("dropdown button gaps: " .. client .. " recursive navigation ignores disabled and excluded radios", function()
         menuClient(true)

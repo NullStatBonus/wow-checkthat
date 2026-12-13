@@ -9330,4 +9330,146 @@ do
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    local label="edit system controls: "..client.." "
+    local function start(kind)
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+        st.onUIFailure=function(path) error(path) end
+        local f=CreateFrame("Frame",nil,UIParent,"EditMode"..kind.."SystemTemplate")
+        f.systemNameString="Test"
+        f:SetSize(180,90)
+        f:SetPoint("TOPLEFT",UIParent,"TOPLEFT",100,-100)
+        f.systemInfo={settings={}}
+        f.dirtySettings,f.settingMap={},{}
+        local function set(key,value)
+            f.settingMap[key]={value=value}
+            f.dirtySettings[key]=true
+        end
+        return f,set,st
+    end
+    test(label.."action bar grid batches orientation and row changes and skips cached layouts",function()
+        local f,set=start("ActionBar")
+        local k=Enum.EditModeActionBarSetting
+        f.ShouldUpdateGrid,f.CacheGridSettings=ActionBarMixin.ShouldUpdateGrid,ActionBarMixin.CacheGridSettings
+        f.minButtonPadding=2
+        f.shownButtonContainers={}
+        for i=1,4 do
+            local c=CreateFrame("Frame",nil,f)
+            c:SetSize(20,20)
+            f.shownButtonContainers[i]=c
+        end
+        local layouts,flyouts,dividers=0,0,0
+        function f:Layout() layouts=layouts+1 end
+        function f:UpdateSpellFlyoutDirection() flyouts=flyouts+1 end
+        function f:UpdateDividers() dividers=dividers+1 end
+        set(k.Orientation,Enum.ActionBarOrientation.Vertical)
+        set(k.NumRows,2)
+        set(k.IconPadding,1)
+        f:UpdateSystemSetting(k.Orientation,true)
+        f:UpdateSystemSetting(k.NumRows,true)
+        f:UpdateSystemSetting(k.IconPadding,true)
+        T.ok(f:UseSettingAltName(k.NumRows) and f.Selection.isVertical)
+        T.eq(layouts,0)
+        T.ok(f.gridLayoutDirty and f.dividersDirty and f.barArtDirty)
+        f:RefreshGridLayout()
+        f:RefreshDividers()
+        f:RefreshBarArt()
+        T.same({layouts,flyouts,dividers},{1,1,1})
+        T.eq(f.shownButtonContainers[1]:GetPoint(1),"TOPLEFT")
+        T.eq(f.oldGridSettings.numLaidOutObjects,4)
+        f:UpdateGridLayout()
+        T.eq(layouts,1)
+        f:OnAnyEditModeSystemAnchorChanged()
+        T.eq(flyouts,2)
+        T.ok(not f:AnySettingsDirty())
+    end)
+    test(label.."action bar art, scaling and visibility follow settings",function()
+        local f,set=start("ActionBar")
+        local k=Enum.EditModeActionBarSetting
+        local c=CreateFrame("Frame",nil,f)
+        f.actionButtons={{container=c,UpdateButtonArt=function(self) self.updated=true end}}
+        f.BorderArt,f.ActionBarPageNumber=f:CreateTexture(),f:CreateFontString()
+        if client=="era" then f.dynamicEndCaps=true else f.manageEndCaps=true end
+        f.dynamicBackgroundArt=true
+        function f:ShouldShowBackgroundArt() return not self.hideBarArt end
+        function f:SetBackgroundArtShown(show) self.backgroundShown=show end
+        function f:UpdateEndCaps(hidden) self.hiddenCaps=hidden end
+        function f:UpdateVisibility() self.lastVisibility=self.visibility end
+        function f:SetShowGrid(show,reason) self.grid=show; self.reason=reason end
+        function f:Layout() self.laidOut=true end
+        local function update(key,value) set(key,value); f:UpdateSystemSetting(key,true) end
+        update(k.IconSize,125)
+        update(k.VisibleSetting,Enum.ActionBarVisibleSetting.InCombat)
+        update(k.HideBarScrolling,1)
+        update(k.AlwaysShowButtons,1)
+        update(k.HideBarArt,1)
+        f:RefreshBarArt()
+        T.eq(c:GetScale(),1.25)
+        T.eq(f.lastVisibility,"InCombat")
+        T.eq(f.reason,ACTION_BUTTON_SHOW_GRID_REASON_CVAR)
+        T.ok(f.grid and f.actionButtons[1].updated and f.hiddenCaps and f.laidOut)
+        T.eq(f.backgroundShown,false)
+        T.ok(not f.BorderArt:IsShown() and not f.ActionBarPageNumber:IsShown())
+    end)
+    test(label.."party controls switch between portrait and compact sizing",function()
+        local f,set,st=start("UnitFrame")
+        local k,idx=Enum.EditModeUnitFrameSetting,Enum.EditModeUnitFrameSystemIndices
+        f.systemIndex=idx.Party
+        set(k.FrameSize,125)
+        set(k.FrameHeight,50)
+        set(k.ShowPartyFrameBackground,1)
+        set(k.Opacity,60)
+        set(k.UseRaidStylePartyFrames,0)
+        T.ok(f:ShouldShowSetting(k.ShowPartyFrameBackground) and not f:ShouldShowSetting(k.FrameHeight))
+        f:UpdateSystemSetting(k.FrameSize,true)
+        T.eq(f:GetScale(),1.25)
+        f:UpdateSystemSetting(k.Opacity,true)
+        T.eq(f:GetAlpha(),1)
+        set(k.UseRaidStylePartyFrames,1)
+        set(k.FrameSize,140)
+        set(k.Opacity,60)
+        f:UpdateSystemSetting(k.FrameSize,true)
+        f:UpdateSystemSetting(k.Opacity,true)
+        T.eq(f:GetAlpha(),.6)
+        T.eq(f:GetScale(),client=="era" and 1 or 1.4)
+        T.eq(f:ShouldShowSetting(k.FrameSize),client=="forever")
+        T.ok(not f:ShouldShowSetting(k.ShowPartyFrameBackground) and f:ShouldShowSetting(k.FrameHeight))
+        f:UpdateSelectionVerticalState()
+        T.ok(f.Selection.isVertical)
+        f.systemIndex=idx.Arena
+        T.ok(not f:ShouldShowSetting(k.Opacity))
+        T.ok(st.clientHooks["EditModeUnitFrameSystemMixin.UpdateSystemSettingShowCastTime"])
+    end)
+    test(label.."raid flow changes orientation and combined group row limits",function()
+        local f,set=start("UnitFrame")
+        local k,group=Enum.EditModeUnitFrameSetting,Enum.RaidGroupDisplayType
+        f.systemIndex=Enum.EditModeUnitFrameSystemIndices.Raid
+        set(k.RaidGroupDisplayType,group.CombineGroupsVertical)
+        set(k.RowSize,8)
+        set(k.DisplayBorder,1)
+        set(k.SortPlayersBy,Enum.SortPlayersBy.Alphabetical)
+        T.ok(f:UseCombinedGroups() and f:UseSettingAltName(k.RowSize))
+        T.ok(f:ShouldShowSetting(k.SortPlayersBy) and not f:ShouldShowSetting(k.DisplayBorder))
+        f:UpdateSystemSetting(k.RowSize,true)
+        local box=CompactRaidFrameContainer
+        T.eq(box.flowOrientation,"vertical")
+        T.eq(box.flowMaxPerLine,8)
+        local filters=0
+        H.stub(_G,"CompactRaidFrameManager_UpdateFilterInfo",function() filters=filters+1 end)
+        set(k.RaidGroupDisplayType,group.SeparateGroupsHorizontal)
+        f:UpdateSystemSetting(k.RaidGroupDisplayType,true)
+        T.eq(filters,1)
+        T.eq(box.flowOrientation,"horizontal")
+        T.eq(box.flowMaxPerLine,5)
+        T.ok(f:ShouldShowSetting(k.DisplayBorder) and not f:ShouldShowSetting(k.RowSize))
+        f.systemIndex=Enum.EditModeUnitFrameSystemIndices.Pet
+        f:AnchorSelectionFrame()
+        T.eq(select(4,f.Selection:GetPoint(1)),4)
+        T.eq(select(5,f.Selection:GetPoint(2)),6)
+        T.ok(f:ShouldResetSettingsDialogAnchors(f))
+    end)
+end
+
 W.finish()

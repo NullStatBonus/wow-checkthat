@@ -588,9 +588,212 @@ function action:UpdateFlash()
     end
 end
 
+function action:CreateTextureOverlayFrame()
+    return CreateFrame("Frame",nil,self,"ActionButtonTextureOverlayTemplate")
+end
+function action:ClearProfessionQuality()
+    if self.ProfessionQualityOverlayFrame then self.ProfessionQualityOverlayFrame:Hide() end
+end
+function action:UpdateProfessionQuality()
+    local quality=C_ActionBar.IsItemAction(self.action) and C_ActionBar.GetProfessionQualityInfo and C_ActionBar.GetProfessionQualityInfo(self.action)
+    if not quality then self:ClearProfessionQuality() return end
+    if not self.ProfessionQualityOverlayFrame then
+        self.ProfessionQualityOverlayFrame=self:CreateTextureOverlayFrame()
+        self.ProfessionQualityOverlayFrame:SetPoint("TOPLEFT",14,-14)
+    end
+    self.ProfessionQualityOverlayFrame:Show()
+    self.ProfessionQualityOverlayFrame.Texture:SetAtlas(quality.iconInventory,TextureKitConstants.UseAtlasSize)
+end
+function action:GetOrCreateTypeOverlay(atlas)
+    local overlay=self.TypeIconOverlayFrame
+    if not overlay then
+        overlay=self:CreateTextureOverlayFrame()
+        self.TypeIconOverlayFrame=overlay
+        overlay:SetPoint("CENTER",self,"BOTTOM",0,3)
+        overlay:SetFrameLevel(self:GetFrameLevel()+100)
+        overlay.Texture:SetSize(21,24)
+    end
+    overlay.Texture:SetAtlas(atlas,TextureKitConstants.IgnoreAtlasSize)
+    return overlay
+end
+function action:ClearTypeOverlay()
+    if self.TypeIconOverlayFrame then self.TypeIconOverlayFrame:Hide() end
+end
+function action:UpdateTypeOverlay()
+    self:ClearTypeOverlay()
+    local strategy,types=GameRulesUtil.GetActionButtonTypeOverlayStrategy(),GameRulesUtil.ActionButtonTypeOverlayStrategy
+    if strategy~=types.HighlightMana and strategy~=types.ManaAndEnergy then return end
+    local atlas=strategy==types.HighlightMana and "plunderstorm-icon-utility" or nil
+    local kind,id=GetActionInfo(self.action)
+    if kind=="spell" and id then
+        for _,cost in pairs(C_Spell.GetSpellPowerCost(id) or {}) do
+            if cost.type==Enum.PowerType.Mana then atlas="plunderstorm-icon-offensive" break end
+            if cost.type==Enum.PowerType.Energy then atlas="plunderstorm-icon-utility" end
+        end
+    end
+    if atlas then self:GetOrCreateTypeOverlay(atlas):Show() end
+end
+function action:SetTooltip()
+    if GetCVar("UberTooltips")=="1" or KeybindFrames_InQuickKeybindMode() then GameTooltip_SetDefaultAnchor(GameTooltip,self)
+    elseif self.bar and (self.bar==MultiBarBottomRight or self.bar==MultiBarRight or self.bar==MultiBarLeft) then
+        GameTooltip:SetOwner(self,"ANCHOR_LEFT")
+    else GameTooltip:SetOwner(self,"ANCHOR_RIGHT") end
+    self.UpdateTooltip=GameTooltip:SetAction(self.action) and self.SetTooltip or nil
+end
+local function hover(self,active)
+    local owner=active and self or nil
+    ActionBarButtonEventsFrame.tooltipOwner,ActionBarActionEventsFrame.tooltipOwner=owner,owner
+    if self.bindingAction then ActionButtonBindingHighlightCallbackRegistry:TriggerEvent(self.bindingAction,active) end
+end
+function action:OnEnter()
+    if self.NewActionTexture then ClearNewActionHighlight(self.action) self:UpdateAction(true) end
+    self:SetTooltip()
+    hover(self,true)
+end
+function action:OnLeave() GameTooltip:Hide() hover(self,false) end
+function action:OnDragStart()
+    if Settings.GetValue("lockActionBars") and not IsModifiedClick("PICKUPACTION") then return end
+    PickupAction(self.action,IsAnyIconSelectorPopupFrameShown())
+    SpellFlyout:Hide()
+    self:UpdateState()
+    self:UpdateFlash()
+end
+function action:OnReceiveDrag()
+    PlaceAction(self.action)
+    self:UpdateState()
+    self:UpdateFlash()
+end
+function action:TriggerSecureClick(button,down) SecureActionButton_OnClick(self,button,down,false,true) end
+function action:OnClick(button,down)
+    if KeybindFrames_InQuickKeybindMode() then
+        if GetCursorInfo() then C_ActionBar.PutActionInSlot(self:CalculateAction(button)) end
+    elseif button=="RightButton" and C_ActionBar.IsAutoCastPetAction(self.action) then
+        if not down then C_ActionBar.ToggleAutoCastPetAction(self.action) end
+    else
+        local locked=Settings.GetValue("lockActionBars")
+        if down and (locked and IsModifiedClick("PICKUPACTION") and not GetCursorInfo()
+            or not locked and self:GetAttribute("pressAndHoldAction")) then return end
+        if era then SecureActionButton_OnClick(self,button,down,false,true) else self:TriggerSecureClick(button,down) end
+    end
+end
+function derived:ActionBarActionButtonDerivedMixin_OnClick(button,down)
+    ActionBarActionButtonMixin.OnClick(self,button,down)
+    QuickKeybindButtonTemplateMixin.QuickKeybindButtonOnClick(self,button,down)
+end
+
+-- Shared/ActionButtonComponentTemplate.xml assigns methods and completion
+-- scripts to animation groups. The census only supplies the groups.
+local function finishScript(group,mixin)
+    if not rawget(group,"OnFinished") then group.OnFinished=mixin.OnFinished end
+    if not group:GetScript("OnFinished") then group:SetScript("OnFinished",group.OnFinished) end
+end
+local cast={}
+function cast:SetupAnimAtlases(channel)
+    local fill=self.Fill
+    fill.CastFill:SetAtlas(channel and "UI-HUD-ActionBar-Channel-Fill" or "UI-HUD-ActionBar-Cast-Fill",true)
+    fill.InnerGlowTexture:SetAtlas(channel and "UI-HUD-ActionBar-Channel-InnerGlow" or "UI-HUD-ActionBar-Casting-InnerGlow",true)
+    fill.CastFill:SetPoint("CENTER",channel and 45 or -45,0)
+    fill.CastingAnim.CastFillTranslation:SetOffset(channel and -43 or 43,0)
+end
+function cast:Setup(kind,resume)
+    local query=(kind==2 or kind==3) and UnitChannelInfo or UnitCastingInfo
+    local _,_,_,start,stop=query("player")
+    self.EndBurst:Hide()
+    self.Fill.CastFill:ClearAllPoints()
+    local anim=self.Fill.CastingAnim
+    local elapsed=not era and anim:GetElapsed()
+    anim:Stop()
+    self.EndBurst.FinishCastAnim:Stop()
+    if era then cast.SetupAnimAtlases(self,kind==2) else self:SetupAnimAtlases(kind==2) end
+    local duration=kind~=3 and (not start or not stop) and 0 or (stop-start)/1000
+    anim.CastFillTranslation:SetDuration(duration)
+    if resume and not era then anim:Play(false,elapsed) else anim:Play() end
+    self:Show()
+end
+function cast:GetCooldownFrameAlpha() return 1 end
+function cast:OnHide()
+    local b=self:GetParent()
+    b:ClearReticle()
+    b.cooldown:SetSwipeColor(0,0,0,era and 1 or self:GetCooldownFrameAlpha())
+    ActionButton_UpdateCooldown(b)
+end
+function cast:FinishAnimAndPlayBurst()
+    self.Fill.CastingAnim:Stop()
+    self.Fill.CastingAnim:OnFinished()
+end
+bind("ActionButtonCastingAnimFrameMixin",cast)
+bind("ActionButtonCastingAnimationFillMixin",{OnFinished=function(self)
+    local burst=self:GetParent():GetParent().EndBurst
+    burst:Show()
+    burst.FinishCastAnim:Play()
+end})
+bind("ActionButtonCastingFinishAnimMixin",{OnFinished=function(self)
+    local frame=self:GetParent():GetParent()
+    frame:Hide()
+    local b=frame:GetParent()
+    b:StopSpellCastAnim(false,b.actionButtonCastType)
+end})
+bind("ActionButtonInterruptFrameMixin",{
+    OnShow=function(self) self.Base.AnimIn:Play() self.Highlight.AnimIn:Play() end,
+    OnHide=function(self) self.Base.AnimIn:Stop() self.Highlight.AnimIn:Stop() end,
+})
+bind("ActionButtonInterruptAnimInMixin",{OnFinished=function(self) self:GetParent():GetParent():Hide() end})
+bind("ActionButtonTargetReticleFrameMixin",{Setup=function(self) self.HighlightAnim:Play() self:Show() end})
+bind("ActionButtonCooldownFlashMixin",{Setup=function(self) self.FlashAnim:Play() self:Show() end})
+bind("ActionButtonCooldownFlashAnimMixin",{OnFinished=function(self) self:GetParent():Hide() end})
+function action:ClearReticle()
+    if self:SpellFXEnabled() and self.TargetReticleAnimFrame:IsShown() then self.TargetReticleAnimFrame:Hide() end
+end
+action.StopTargettingReticleAnim=action.ClearReticle
+function action:ClearInterruptDisplay()
+    if self:SpellFXEnabled() and self.InterruptDisplay:IsShown() then self.InterruptDisplay:Hide() end
+end
+function action:PlaySpellCastAnim(kind,resume)
+    if not self:SpellFXEnabled() then return end
+    self.cooldown:SetSwipeColor(0,0,0,0)
+    self.hideCooldownFrame=true
+    self:ClearInterruptDisplay()
+    self:ClearReticle()
+    if era then self.SpellCastAnimFrame:Setup(kind) else self.SpellCastAnimFrame:Setup(kind,resume) end
+    self.actionButtonCastType=kind
+end
+function action:StopSpellCastAnim(force,kind)
+    if not self:SpellFXEnabled() then return end
+    self:StopTargettingReticleAnim()
+    if self.actionButtonCastType~=kind then return end
+    if force then self.SpellCastAnimFrame:Hide()
+    elseif self.SpellCastAnimFrame.Fill.CastingAnim:IsPlaying() then self.SpellCastAnimFrame:FinishAnimAndPlayBurst() end
+    self.actionButtonCastType=nil
+end
+function action:PlayTargettingReticleAnim()
+    if not self:SpellFXEnabled() then return end
+    self:ClearInterruptDisplay()
+    if not C_ActionBar.IsAssistedCombatAction(self.action) then self.TargetReticleAnimFrame:Setup() end
+end
+function action:PlaySpellInterruptedAnim()
+    if not self:SpellFXEnabled() then return end
+    self:StopSpellCastAnim(true,self.actionButtonCastType)
+    self:ClearInterruptDisplay()
+    self.InterruptDisplay:Show()
+end
+function action:UpdateCastingAnimation()
+    local kind,id=GetActionInfo(self.action)
+    if self:HasAction() and kind=="spell" and id then
+        local channel,empowered=select(8,UnitChannelInfo("player"))
+        if channel==id then self:PlaySpellCastAnim(empowered and 3 or 2,true) return end
+        if select(9,UnitCastingInfo("player"))==id then self:PlaySpellCastAnim(1,true) return end
+    end
+    for i=1,3 do self:StopSpellCastAnim(true,i) end
+end
+function action:OnActionBarSlotChanged()
+    ClearNewActionHighlight(self.action,true)
+    self:UpdateAction(true)
+end
 function action:OnEvent(event,a,b,c,d)
     if event=="ACTIONBAR_SLOT_CHANGED" then
-        if a==0 or a==tonumber(self.action) then ClearNewActionHighlight(self.action,true); self:UpdateAction(true) end
+        if a==0 or a==tonumber(self.action) then
+            if era then action.OnActionBarSlotChanged(self) else self:OnActionBarSlotChanged() end
+        end
     elseif event=="PLAYER_ENTERING_WORLD" or event=="SPELL_UPDATE_ICON" or event=="PET_STABLE_SHOW" or event=="PET_STABLE_UPDATE" then self:Update()
     elseif event=="UPDATE_BINDINGS" or event=="GAME_PAD_ACTIVE_CHANGED" then self:UpdateHotkeys(self.buttonType)
     elseif event=="UNIT_FLAGS" or event=="UNIT_AURA" or event=="PET_BAR_UPDATE" then
@@ -613,6 +816,18 @@ function action:OnEvent(event,a,b,c,d)
         if GameTooltip:GetOwner()==self then self:SetTooltip() end
     elseif event=="PLAYER_ENTER_COMBAT" and C_ActionBar.IsAttackAction(self.action) or event=="START_AUTOREPEAT_SPELL" and C_ActionBar.IsAutoRepeatAction(self.action) then self:StartFlash()
     elseif event=="PLAYER_LEAVE_COMBAT" and C_ActionBar.IsAttackAction(self.action) or event=="STOP_AUTOREPEAT_SPELL" and self:IsFlashing() and not C_ActionBar.IsAttackAction(self.action) then self:StopFlash()
+    elseif event=="UNIT_SPELLCAST_INTERRUPTED" then self:PlaySpellInterruptedAnim()
+    elseif event=="UNIT_SPELLCAST_START" then self:PlaySpellCastAnim(1)
+    elseif event=="UNIT_SPELLCAST_STOP" or event=="UNIT_SPELLCAST_SUCCEEDED" then
+        self:StopSpellCastAnim(event=="UNIT_SPELLCAST_STOP",1)
+        self:StopTargettingReticleAnim()
+    elseif event=="UNIT_SPELLCAST_RETICLE_TARGET" then self:PlayTargettingReticleAnim()
+    elseif event=="UNIT_SPELLCAST_RETICLE_CLEAR" or event=="UNIT_SPELLCAST_SENT" or event=="UNIT_SPELLCAST_FAILED" then self:StopTargettingReticleAnim()
+    elseif event=="UNIT_SPELLCAST_CHANNEL_START" then self:PlaySpellCastAnim(2)
+    elseif event=="UNIT_SPELLCAST_CHANNEL_STOP" then self:StopSpellCastAnim(false,2)
+    elseif event=="UNIT_SPELLCAST_EMPOWER_START" then self:PlaySpellCastAnim(3)
+    elseif event=="UNIT_SPELLCAST_EMPOWER_STOP" then
+        if d then self:StopSpellCastAnim(false,3) else self:PlaySpellInterruptedAnim() end
     elseif event=="AssistedCombatManager.OnSetActionSpell" then self:UpdateAssistedCombatRotationFrame()
     end
 end
@@ -638,9 +853,35 @@ end
 function derived:ActionBarActionButtonDerivedMixin_OnPostClick() ActionBarActionButtonMixin.UpdateState(self) end
 bind("BaseActionButtonMixin",base)
 bind("SmallActionButtonMixin",small)
-bind("ActionBarActionButtonMixin",action)
-bind("ActionBarActionButtonDerivedMixin",derived)
-bind("ActionBarActionButtonDerivedMixin",action)
+-- Local UI files close over the private secure dispatcher. Use the harness
+-- dispatcher for simulated clicks so native actions remain observable defaults.
+-- Forever's source drag callback also closes over a separate icon selector count.
+local clicks={OnClick=true,TriggerSecureClick=true,OnDragStart=not era}
+bind("ActionBarActionButtonMixin",action,clicks)
+bind("ActionBarActionButtonDerivedMixin",derived,{ActionBarActionButtonDerivedMixin_OnClick=true,ActionBarActionButtonDerivedMixin_OnDragStart=not era})
+bind("ActionBarActionButtonDerivedMixin",action,clicks)
+for _,name in ipairs({"ActionBarActionButtonMixin","ActionBarActionButtonDerivedMixin"}) do
+    st.clientHooks[name..".EvaluateState"]=true
+    st.clientHooks[name..".EvaluateTutorials"]=true
+end
+st.clientHooks["ActionBarActionButtonDerivedMixin.ActionBarActionButtonDerivedMixin_OnDragStop"]=true
+local setupCast=ActionButtonCastingAnimFrameMixin.Setup
+function ActionButtonCastingAnimFrameMixin:Setup(...)
+    finishScript(self.Fill.CastingAnim,ActionButtonCastingAnimationFillMixin)
+    finishScript(self.EndBurst.FinishCastAnim,ActionButtonCastingFinishAnimMixin)
+    setupCast(self,...)
+end
+local showInterrupt=ActionButtonInterruptFrameMixin.OnShow
+function ActionButtonInterruptFrameMixin:OnShow()
+    finishScript(self.Base.AnimIn,ActionButtonInterruptAnimInMixin)
+    showInterrupt(self)
+end
+local setupFlash=ActionButtonCooldownFlashMixin.Setup
+function ActionButtonCooldownFlashMixin:Setup()
+    -- The XML declares the mixin without an OnFinished script for this group.
+    if not rawget(self.FlashAnim,"OnFinished") then self.FlashAnim.OnFinished=ActionButtonCooldownFlashAnimMixin.OnFinished end
+    setupFlash(self)
+end
 bind("ActionBarButtonMixin",bar)
 
 -- Both clients' SecureTemplates.lua. Resolve the phase and the receiver in
