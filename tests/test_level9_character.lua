@@ -5842,6 +5842,38 @@ test("group fixture: difficulty selection respects nonleaders and active instanc
 end)
 
 for _, toc in ipairs({ ERA, FOREVER }) do
+    test("party controls: " .. toc .. " offline members respect category and roster replacement", function()
+        T.eq(ok(9, function(ctx)
+            local solo = GroupHasOfflineMember()
+            ctx.character({ group = { category = LE_PARTY_CATEGORY_INSTANCE,
+                members = { { name = "June" }, { name = "Troy", connected = false } } } })
+            local party = J(GroupHasOfflineMember(), GroupHasOfflineMember(LE_PARTY_CATEGORY_HOME),
+                GroupHasOfflineMember(LE_PARTY_CATEGORY_INSTANCE), UnitIsConnected("party2"))
+            ctx.character({ group = { type = "raid", members = { { name = "June" } } } })
+            return J(solo, party, GroupHasOfflineMember())
+        end, toc), "returned [false|true|false|true|false|false]")
+    end)
+    test("party controls: " .. toc .. " master loot follows raid ownership and method changes", function()
+        T.eq(ok(9, function(ctx)
+            local a, m = C_PartyInfo, Enum.LootMethod
+            local function flags()
+                local _, _, raid = a.GetLootMethod()
+                return J(IsMasterLooter(), raid, (select(11, GetRaidRosterInfo(1))), (select(11, GetRaidRosterInfo(2))))
+            end
+            local solo = IsMasterLooter()
+            ctx.character({ group = { type = "raid", members = { { name = "June", masterLooter = true } } } })
+            local legacy = (select(11, GetRaidRosterInfo(2)))
+            a.SetLootMethod(m.Masterlooter, "player")
+            local mine = flags()
+            a.SetLootMethod(m.Masterlooter, "June")
+            local other = flags()
+            a.SetLootMethod(m.Group)
+            local cleared = flags()
+            a.SetLootMethod(m.Masterlooter, "player")
+            a.PromoteToLeader("June")
+            return J(solo, legacy, mine, other, cleared, flags())
+        end, toc), "returned [false|true|true|1|true|false|false|2|false|true|false|nil|false|false|true|2|false|true]")
+    end)
     test("party controls: " .. toc .. " group loot honors available methods and transfer of authority", function()
         T.eq(ok(9, function(ctx)
             local a, m = C_PartyInfo, Enum.LootMethod

@@ -553,6 +553,14 @@ return function(env)
     local function inGroup(category) return S.group ~= nil and (category == nil or category == S.group.category) end
     local function inRaid() return S.group ~= nil and S.group.type == "raid" end
     d.IsInGroup = inGroup
+    d.GroupHasOfflineMember = function(category)
+        if inGroup(category) then
+            for _, member in ipairs(S.group.members) do
+                if member.connected == false then return true end
+            end
+        end
+        return false
+    end
     d.IsInRaid = function(category) return inGroup(category) and inRaid() end
     d.GetNumGroupMembers = function(category) return inGroup(category) and #S.group.members + 1 or 0 end
     d.GetNumSubgroupMembers = function(category)
@@ -581,8 +589,12 @@ return function(env)
                 local rank = e.leader and 2 or (e.assist and 1 or 0)
                 local assigned = e.isPlayer and S.group.player or r
                 local raidRole = assigned.mainTank and "MAINTANK" or assigned.mainAssist and "MAINASSIST" or r.raidRole
+                local master = not not r.masterLooter
+                if S.group.lootMethod ~= nil then
+                    master = select(3, d["C_PartyInfo.GetLootMethod"]()) == i
+                end
                 return r.name, rank, e.subgroup, r.level or level, r.class and classLocal(r.class) or nil, r.class, r.zone or env.profile and env.profile.zone or "Stormwind City",
-                    r.connected ~= false, (r.dead and true or false), raidRole, r.masterLooter and true or false, r.role
+                    r.connected ~= false, (r.dead and true or false), raidRole, master, r.role
             end
         end
     end
@@ -4665,6 +4677,10 @@ return function(env)
                 end
                 return value, nil, nil
             end)
+            d.IsMasterLooter = function()
+                local _, party = d["C_PartyInfo.GetLootMethod"]()
+                return party == 0
+            end
             local function challenge()
                 local c = st.capi.get()
                 return c.challengeMode == true or c.challenge.active ~= nil
