@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 28
+doc: 29
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -443,6 +443,8 @@ Set `ctx.character` ownership in `player.toys[itemID]` and toy metadata in `ctx.
 
 Use `ctx.character` quest rows with `timeLeft`, `totalTime` and `worldWatchType`. Set `quests.maxNumQuests`, `quests.bountySets[mapID]` and `quests.zoneStories[mapID]` as needed. Use `spellbook.tabs` with `skillLineID`, `isClass` and `offSpecID`. Spell records accept `levelLearned`, `flyout`, `autoCastAllowed`, `autoCastEnabled` and `visibility`. Spell cooldowns remain in `cooldowns.spells[spellID]`.
 
+Level 9 accepts an optional `player.profiler.message` in `ctx.character`. Supply `type` from `Enum.AddOnPerformanceMessageType`, `metric` from `Enum.AddOnProfilerMetric`, nonnegative `metricValue` and `thresholdValue`, and `addOnName` for a specific addon. With matching Blizzard UI source, advance ten virtual seconds to poll the warning. This fixture simulates an engine decision. It cannot establish live performance thresholds.
+
 Level 9 player and group fixtures use `ctx.character`. Set `player` appearance and unlock fields, `social.friends`, `social.ignores` and `social.whoDirectory` for repeatable searches. Set `group.lootMethod`, `group.confirmations`, `group.abandonVote` and member `abandonResponse` for party changes. Use `guild.members`, `guild.rankFlags`, `guild.news` and `guild.rewards` for roster and permission checks. Set `pvp.battlegrounds`, `pvp.arena` and `pvp.rewards` for battlefield queries. Use `ctx.state` for `zonePvP`, `mounts` and `stable`. Server outcomes and timing require separate evidence.
 
 Level 9 commerce fixtures use `ctx.character({ tradeskill = { recipes = ... } })` and `ctx.state` areas `auctions`, `orders` and `tooltipData`. In Forever, pass a `C_FunctionContainers.CreateCallback` handle to order queries. Advance the simulation to receive a page. See [fixture contracts](contracts.md#character-and-c_-state-models).
@@ -495,6 +497,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 26 | Supply optional Forever gamepad slot offsets to test action edits. Existing input fixtures need no change. |
 | doc 27 | Supply optional release and resurrection restrictions for a dead player. Existing fixtures need no change. |
 | doc 28 | Use optional Forever queue selections, role checks, random pools and encounter progress. Existing single-queue fixtures remain valid. |
+| doc 29 | Use an optional profiler message to test addon warnings. Existing profiler metrics need no changes. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
 | api 4 | `Commands` with the addon's slash prefixes. |
 | api 5 | `Snapshot` for bounded in-memory structured assertions, and `step.suite` for combat-aware entry batches. |

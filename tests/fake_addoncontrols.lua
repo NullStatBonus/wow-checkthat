@@ -1,5 +1,7 @@
 -- SharedXMLBase/AddOnUtil and Blizzard_AddOnList, both client builds.
 local st,installed,era=...
+-- AddonList.xml creates this panel hidden on both clients.
+if AddonList then AddonList:Hide() end
 local function bind(name,methods)
     local t=_G
     if name then t=rawget(_G,name) end
@@ -192,6 +194,14 @@ local function initCategory(row,node)
     row.CollapseExpand:SetTreeNode(node)
     row.CollapseExpand:UpdateState()
 end
+local function makeEntry(factory,node)
+    local data=node:GetData()
+    if data.addonIndex then factory("AddonListEntryTemplate",AddonList_InitAddon)
+    elseif data.category then factory("AddonListCategoryTemplate",initCategory) end
+end
+-- The census includes the initialized tree view but omits its closure.
+local captured=AddonList and AddonList.ScrollBox and AddonList.ScrollBox.view
+if captured and not captured.elementFactory then captured.elementFactory=makeEntry end
 function panel:OnLoad()
     self:SetTitle(ADDON_LIST)
     ButtonFrameTemplate_HidePortrait(self)
@@ -219,11 +229,7 @@ function panel:OnLoad()
         if era then character=UnitGUID("player") end
     end
     local view=CreateScrollBoxListTreeListView(20,5,5,5,5,8)
-    view:SetElementFactory(function(factory,node)
-        local data=node:GetData()
-        if data.addonIndex then factory("AddonListEntryTemplate",AddonList_InitAddon)
-        elseif data.category then factory("AddonListCategoryTemplate",initCategory) end
-    end)
+    view:SetElementFactory(makeEntry)
     ScrollUtil.InitScrollBoxListWithScrollBar(self.ScrollBox,self.ScrollBar,view)
     self.SearchBox:HookScript("OnTextChanged",AddonList_Update)
     self.Dropdown:SetWidth(140)

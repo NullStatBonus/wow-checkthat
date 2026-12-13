@@ -42,6 +42,101 @@ function TestLateContext() return glue end
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    local function sample(kind,name)
+        return {type=kind,addOnName=name,metric=Enum.AddOnProfilerMetric.PeakTime,metricValue=40,thresholdValue=30}
+    end
+    test("profiler messages: "..client.." nil, invalid, disabled and copied warning state",function()
+        local st=uisClient(client,false)
+        local check=C_AddOnProfiler.CheckForPerformanceMessage
+        T.eq(select("#",check()),0)
+        local msg=sample(Enum.AddOnPerformanceMessageType.SpecificAddOnChatWarning,"Example")
+        st.character.set({player={profiler={message=msg}}})
+        T.same(check(),msg)
+        check().addOnName="changed"
+        T.eq(check().addOnName,"Example")
+        local negative=sample(msg.type,"Example")
+        negative.thresholdValue=-1
+        for _,bad in ipairs({{},sample(99,"Example"),sample(msg.type,nil),negative,{type=msg.type,addOnName="Example"}}) do
+            T.raises(function() st.character.set({player={profiler={message=bad}}}) end,"profiler.message")
+        end
+        T.same(check(),msg)
+        st.character.set({player={profiler={enabled=false,message=msg}}})
+        T.eq(select("#",check()),0)
+        st.character.reset()
+        T.eq(select("#",check()),0)
+    end)
+    if H.uiSourceDir(client) then
+        test("profiler messages: "..client.." runner delivers the warning after ten seconds",function()
+            T.eq(ok(9,function(ctx)
+                ctx.character({player={profiler={message=sample(Enum.AddOnPerformanceMessageType.SpecificAddOnErrorDialog,"Example")}}})
+                ctx.advance(10)
+                local dialog=StaticPopup_FindVisible("ADDON_PERFORMANCE_SPECIFIC_ERROR")
+                return dialog and dialog.data,AddOnPerformance:AddOnHasPerformanceWarning("Example")
+            end,client=="era" and ERA or FOREVER),"returned [Example, true]")
+        end)
+        test("profiler messages: "..client.." stock ticker waits for combat and warns once per type",function()
+            local st=uisClient(client,H.uiSourceDir(client),{start=1,precise=true})
+            st.onUIFailure=function(path) error(path) end
+            T.eq(st.installedFrom["AddOnPerformance.Init"],"blizzard-ui")
+            T.eq(AddonList:IsVisible(),false)
+            local kinds=Enum.AddOnPerformanceMessageType
+            local messages,shown={},{}
+            H.stub(ChatFrameUtil,"AddSystemMessage",function(text) messages[#messages+1]=text end)
+            H.stub(C_AddOnProfiler,"AddPerformanceMessageShown",function(msg) shown[#shown+1]=msg.type end)
+            local function supply(kind,name)
+                st.character.set({player={profiler={message=sample(kind,name)}}})
+            end
+            local function advance(n)
+                local _,err=st.advance(n)
+                T.eq(err,nil)
+            end
+            T.ok(st.pollPerformance)
+            local warning=kinds.SpecificAddOnChatWarning
+            local pending=#st.queue
+            st.character.set({player={profiler={overall={[1]=20}}}})
+            T.eq(#st.queue,pending)
+            supply(warning,"Alpha")
+            T.eq(#st.queue,pending+1)
+            advance(9)
+            T.eq(#messages,0)
+            st.setCombat(true)
+            advance(1)
+            T.eq(#shown,0)
+            st.setCombat(false)
+            advance(10)
+            T.eq(#shown,1)
+            T.eq(messages[1],ADDON_PERFORMANCE_SPECIFIC_WARNING_TEXT:format("Alpha"))
+            T.ok(AddOnPerformance:AddOnHasPerformanceWarning("Alpha"))
+            AddonList:Show()
+            supply(warning,"Beta")
+            advance(10)
+            AddonList:Hide()
+            T.ok(AddOnPerformance:AddOnHasPerformanceWarning("Beta"))
+            T.eq(#messages,1)
+            local disabled,opened
+            H.stub(C_AddOns,"DisableAddOn",function(name) disabled=name end)
+            H.stub(_G,"ShowUIPanel",function(panel) opened=panel end)
+            supply(kinds.SpecificAddOnErrorDialog,"Beta")
+            advance(10)
+            local d=StaticPopup_FindVisible("ADDON_PERFORMANCE_SPECIFIC_ERROR")
+            T.eq(d.data,"Beta")
+            T.eq(disabled,nil)
+            d:GetButton1():Click()
+            T.eq(disabled,"Beta")
+            T.ok(st.reloaded)
+            supply(kinds.OverallAddOnErrorDialog)
+            advance(10)
+            StaticPopup_FindVisible("ADDON_PERFORMANCE_OVERALL_ERROR"):GetButton1():Click()
+            T.eq(opened,AddonList)
+            T.same(shown,{warning,kinds.SpecificAddOnErrorDialog,kinds.OverallAddOnErrorDialog})
+            st.character.reset()
+            H.stub(C_AddOnProfiler,"CheckForPerformanceMessage",function() error("stale profiler ticker") end)
+            advance(10)
+        end)
+    end
+end
+
 test("settings source isolation: skip registration and incomplete definitions",function()
     local dir="Blizzard_SettingsDefinitions_Frame/"
     local U=dofile("tests/fake_uisource.lua")

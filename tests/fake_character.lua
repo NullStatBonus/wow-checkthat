@@ -5432,6 +5432,12 @@ return function(env)
     do
         local function profiler() return S.player.profiler or {} end
         d["C_AddOnProfiler.IsEnabled"] = function() return profiler().enabled ~= false end
+        -- The engine decides when to warn. Keep the supplied observation
+        -- until the next player update. Blizzard's UI suppresses repeats.
+        d["C_AddOnProfiler.CheckForPerformanceMessage"] = function()
+            local p = profiler()
+            if p.enabled ~= false and p.message then return copy(p.message) end
+        end
         d["C_AddOnProfiler.GetAddOnMetric"] = function(name, metric)
             return ((profiler().addons or {})[name] or {})[metric] or 0
         end
@@ -12883,6 +12889,21 @@ return function(env)
         need(type(v) == "table", "player is a table such as { health = 50, maxHealth = 100, level = 20 }")
         validatePowerByType(v.powerByType)
         local e = rawget(_G, "Enum")
+        if type(v.profiler) == "table" and v.profiler.message ~= nil then
+            local msg = v.profiler.message
+            local function member(values, value)
+                for _, id in pairs(values) do if id == value then return true end end
+            end
+            local kinds = e.AddOnPerformanceMessageType
+            need(type(msg) == "table" and member(kinds, msg.type) and member(e.AddOnProfilerMetric, msg.metric),
+                "player.profiler.message needs a valid type and metric")
+            need((msg.addOnName == nil and msg.type == kinds.OverallAddOnErrorDialog)
+                or (type(msg.addOnName) == "string" and msg.addOnName ~= ""), "player.profiler.message needs an addOnName")
+            for _, key in ipairs({"metricValue","thresholdValue"}) do
+                local n = msg[key]
+                need(type(n) == "number" and n >= 0 and n < math.huge, "player.profiler.message needs a nonnegative "..key)
+            end
+        end
         if v.net ~= nil then
             need(type(v.net) == "table", "player.net needs a table")
             local fraction = v.net.downloaded
@@ -13946,6 +13967,10 @@ return function(env)
             end
         end
         if st.clearMapCaches then st.clearMapCaches(spec.reset,nextS) end
+        if st.pollPerformance and (spec.reset or nextS.player) then
+            local p = S.player.profiler
+            st.pollPerformance(p and p.enabled ~= false and p.message)
+        end
         if nextS.target then spellRanges(ev) end
         local out = pending
         pending = nil
@@ -13970,6 +13995,7 @@ return function(env)
     end
     function api.reset()
         st.gamepadTargeting, st.gamepadFilter = nil, nil
+        if st.pollPerformance then st.pollPerformance(false) end
         for _,frame in pairs(plateFrames) do
             if st.detachNamePlate and rawget(frame,"UnitFrame") then st.detachNamePlate(frame) end
             frame.namePlateUnitToken=nil

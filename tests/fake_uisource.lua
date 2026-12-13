@@ -180,7 +180,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_MawBuffs", "Blizzard_TieredEntranceTraits", "Blizzard_ArchaeologyUI",
     "Blizzard_TradeSkillUI", "Blizzard_PVPMatch", "Blizzard_PlayerChoice", "Blizzard_ActionBarController",
     "Blizzard_SettingsDefinitions_Frame", "Blizzard_CombatAudioAlerts", "Blizzard_Deprecated_ArenaUI", "Blizzard_GarrisonBase",
-    "Blizzard_Settings_Shared", "Blizzard_AddonList", "Blizzard_SocialToast", "Blizzard_Channels",
+    "Blizzard_Settings_Shared", "Blizzard_AddonList", "Blizzard_AddOnPerformance", "Blizzard_SocialToast", "Blizzard_Channels",
     "Blizzard_GuildControlUI", "Blizzard_GuildRename", "Blizzard_Communities", "Blizzard_AddFriend", "Blizzard_SocialUIShared", "Blizzard_FriendsFrame",
     "Blizzard_QuickJoin", "Blizzard_RecentAllies", "Blizzard_RecruitAFriend", "Blizzard_SocialUI",
     "Blizzard_RaidFrame", "Blizzard_CompactRaidFrames", "Blizzard_TimeManager",
@@ -655,6 +655,29 @@ function M.sandbox(index, st, late)
                 entry.bytecode, entry.text = string.dump(chunk), nil
             end
             local ok, scope = nil, E
+            local pollPerformance
+            if chunk and id == "Blizzard_AddOnPerformance/AddOnPerformance.lua" then
+                -- Defer the stock ticker until a fixture supplies a message.
+                -- A permanent idle ticker would keep unrelated timer queues busy.
+                local timers = {}
+                function timers.NewTicker(interval, callback)
+                    local ticker
+                    pollPerformance = function(active)
+                        if active and not ticker and st.advance then
+                            ticker = _G.C_Timer.NewTicker(interval, callback)
+                        elseif not active and ticker then
+                            ticker:Cancel()
+                            ticker = nil
+                        end
+                    end
+                end
+                -- Use the active chat and panel providers after initialization.
+                scope = setmetatable({}, { __newindex = E, __index = function(_, key)
+                    if not loading then return _G[key] end
+                    if key == "C_Timer" then return timers end
+                    return E[key]
+                end })
+            end
             -- The currency panel registers itself at load. A partial checkout
             -- must not overwrite the fixture's existing panel registration.
             if chunk and id:match("^Blizzard_TokenUI/.*Blizzard_TokenUI%.lua$") then
@@ -707,6 +730,7 @@ function M.sandbox(index, st, late)
                     rawset(E, patch, override)
                 end
                 local dialogs = addonName == "Blizzard_StaticPopup_Game" or addonName == "Blizzard_HelpFrame"
+                    or addonName == "Blizzard_AddOnPerformance"
                     or id == "Blizzard_SettingsDefinitions_Frame/Keybindings.lua"
                     or addonName == "Blizzard_PetBattleUI" or addonName == "Blizzard_TransmogShared"
                     or id == "Blizzard_PlayerChoice/Blizzard_PlayerChoiceOptionBase.lua"
@@ -725,6 +749,7 @@ function M.sandbox(index, st, late)
                 end
                 currentAddon, currentDirectory = addonName, id:match("^.*/")
                 ok, err = pcall(chunk, addonName, addonTables[addonName]) -- the game passes the addon name and one private table all its files share
+                if ok and pollPerformance then st.pollPerformance = pollPerformance end
                 currentAddon, currentDirectory = nil, nil
                 -- ShowUIPanel is a hand model. Share its slots with the source's private GetUIPanel delegate.
                 if ok and panelDelegate and rawget(panelDelegate, "GetUIPanel") then st.panelSlots = panelDelegate end

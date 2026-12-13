@@ -269,6 +269,25 @@ The settings registrar keeps its captured callbacks. A fresh registrar waits for
 Player models use the stock camera update when available. Changing race or sex after the UI loads
 uses the offline pan calculation because Blizzard caches the original character.
 
+To test performance warnings at level 9, supply an engine result with `ctx.character`.
+
+```lua
+ctx.character({ player = { profiler = { message = {
+    type = Enum.AddOnPerformanceMessageType.SpecificAddOnErrorDialog,
+    addOnName = "Example",
+    metric = Enum.AddOnProfilerMetric.PeakTime,
+    metricValue = 40,
+    thresholdValue = 30,
+} } } })
+ctx.advance(10)
+```
+
+These example numbers are synthetic. The offline client returns a copy of the supplied message from
+`C_AddOnProfiler.CheckForPerformanceMessage()`. With no message or with `profiler.enabled = false`,
+the call returns no values. With Blizzard UI source, polling starts when a message is supplied and
+stops when it is cleared. Blizzard's handler skips combat and displays each message type once per UI
+session. No live measurements or telemetry are sent.
+
 With UI source enabled, tests can register the stock visibility settings for action bars 2 through 8.
 The binding confirmation dialog also uses Blizzard's callbacks. Supply the character binding proxy
 when testing that dialog. The loader skips automatic registration of the full settings categories.
