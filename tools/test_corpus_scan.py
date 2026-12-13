@@ -123,6 +123,14 @@ class CoverageTest(unittest.TestCase):
         for value in ([0], [True], ["false"], [False, False], [], None):
             self.assertFalse(cov.deferred_features("1", names, dict(capture, value={gate: value})))
 
+    def test_disabled_club_finder_only_defers_the_listing_button(self):
+        gate = "C_ClubFinder.IsEnabled"
+        prefix = "StaticPopupDialogs.ADD_GUILDMEMBER_WITH_FINDER_LINK."
+        keys = {("tableMethods", prefix + name) for name in ("OnAccept", "OnExtraButton", "autoCompleteSource")}
+        capture = {"build": "1", "match": {gate: [False]}}
+        self.assertEqual(cov.deferred_features("1", keys, capture), {("tableMethods", prefix + "OnExtraButton"): gate})
+        self.assertFalse(cov.deferred_features("2", keys, capture))
+
     def test_scope_preserves_classes_and_shared_calls(self):
         ui = ("tableMethods", "ClubFinderSearchButtonMixin.OnClick")
         shared = ("cApi", "C_ClubFinder.IsEnabled")

@@ -12254,4 +12254,216 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    local label="item dialogs: "..client.." "
+    local function start()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+        st.onUIFailure=function(path) error(path) end
+        return StaticPopupDialogs
+    end
+    test(label.."item use, backpack and power choices act only on confirmation",function()
+        local rows=start()
+        local calls={}
+        H.stub(C_Item,"ConfirmOnUse",function() calls.use=true end)
+        H.stub(_G,"LoadURLIndex",function(index) calls.index=index end)
+        H.stub(_G,"ContainerFrame_SetBackpackForceExtended",function(value) calls.extended=value end)
+        rows.CONFIM_BEFORE_USE.OnAccept()
+        rows.BACKPACK_INCREASE_SIZE.OnAccept()
+        T.eq(calls.use,true)
+        T.eq(calls.index,41)
+        if client=="era" then
+            H.stub(ContainerFrame1,"forceExtended",true)
+            rows.BACKPACK_INCREASE_SIZE.OnHide()
+            T.ok(calls.extended==false or ContainerFrame1.forceExtended==false)
+        end
+        for _,key in ipairs({"CONFIRM_AZERITE_EMPOWERED_BIND","CONFIRM_AZERITE_EMPOWERED_SELECT_POWER"}) do
+            local selected
+            rows[key].OnAccept(nil,{SelectPower=function(...) selected=select("#",...) end})
+            T.eq(selected,0)
+        end
+        local cost,location
+        H.stub(_G,"MoneyFrame_Update",function(_,amount) cost=amount end)
+        H.stub(_G,"C_AzeriteEmpoweredItem",{ConfirmAzeriteEmpoweredItemRespec=function(loc) location=loc end})
+        local r=rows.CONFIRM_AZERITE_EMPOWERED_RESPEC
+        local data={respecCost=347,empoweredItemLocation={}}
+        r.OnShow(StaticPopup1,data)
+        T.eq(cost,347)
+        T.eq(location,nil)
+        r.OnAccept(nil,data)
+        T.eq(location,data.empoweredItemLocation)
+        if client=="era" then return end
+        r=rows.CONFIRM_AZERITE_EMPOWERED_RESPEC_EXPENSIVE
+        local d=StaticPopup1
+        local box=d:GetEditBox()
+        H.stub(_G,"CONFIRM_AZERITE_EMPOWERED_RESPEC_STRING","Reforge")
+        H.stub(d:GetButton1(),"Click",function() r.OnAccept(d,data) end)
+        location=nil
+        r.OnShow(d,data)
+        r.EditBoxOnEnterPressed(box,data)
+        T.eq(location,nil)
+        box:SetText("Reforge")
+        r.EditBoxOnTextChanged(box,data)
+        r.EditBoxOnEnterPressed(box,data)
+        T.eq(location,data.empoweredItemLocation)
+        r.OnHide(d,data)
+        T.eq(box:GetText(),"")
+    end)
+    test(label.."upgrade actions follow the client and delayed purchase uses the live count",function()
+        local rows=start()
+        local result
+        H.stub(_G,"ItemUpgradeFrame",{Update=function() result="update" end,
+            UpdateUpgradeItemInfo=function() result="refresh" end,OnConfirm=function() result="confirm" end})
+        H.stub(_G,"C_ItemUpgrade",{UpgradeItem=function(count) result=count end})
+        local r=rows.CONFIRM_UPGRADE_ITEM
+        r.OnAccept()
+        T.eq(result,client=="era" and 1 or "confirm")
+        r.OnCancel()
+        T.eq(result,client=="era" and "update" or "refresh")
+        if client=="era" then return end
+        H.stub(_G,"CONFIRM_UPGRADE_ITEM","cost %s")
+        H.stub(_G,"CONFIRM_UPGRADE_ITEM_BIND","bind %s")
+        local d={SetText=function(_,text) result=text end}
+        r.OnShow(d,{costString="7"})
+        T.eq(result,"bind 7")
+        r.OnShow(d,{costString="8",isItemBound=true})
+        T.eq(result,"cost 8")
+        r=rows.CONFIRM_PURCHASE_ITEM_DELAYED
+        H.stub(_G,"BuyMerchantItem",function(i,n) result={i,n} end)
+        r.OnShow(d,{confirmationText="Buy?"})
+        T.eq(result,"Buy?")
+        H.stub(_G,"MerchantFrame",{itemIndex=4,count=6})
+        r.OnAccept()
+        T.same(result,{4,6})
+        H.stub(_G,"AttachGlyphToSpell",function(id) result=id end)
+        d.SetFormattedText=function(_,_,...) result={...} end
+        for _,key in ipairs({"CONFIRM_GLYPH_PLACEMENT","CONFIRM_GLYPH_REMOVAL"}) do
+            local data={id=321,name="a",currentName="b"}
+            rows[key].OnShow(d,data)
+            T.same(result,key=="CONFIRM_GLYPH_PLACEMENT" and {"a","b"} or {"a"})
+            rows[key].OnAccept(d,data)
+            T.eq(result,321)
+        end
+        H.stub(_G,"C_ItemSocketInfo",{CompleteSocketing=function() result="socket" end})
+        H.stub(C_Item,"ReplaceTradeskillEnchant",function() result="replace" end)
+        rows.BIND_SOCKET.OnAccept()
+        T.eq(result,"socket")
+        rows.REPLACE_TRADESKILL_ENCHANT.OnAccept()
+        T.eq(result,"replace")
+    end)
+    if client=="forever" then
+        test(label.."gamepad deletion, conversion and item tooltip respect cursor and ownership",function()
+            local rows=start()
+            local result,gamepad,hidden
+            H.stub(C_Item,"DeleteItem",function(id) result=id end)
+            H.stub(_G,"DeleteCursorItem",function() result="cursor" end)
+            H.stub(_G,"ClearCursor",function() result="clear" end)
+            H.stub(_G,"CursorHasItem",function() return false end)
+            H.stub(InputUtil,"IsGamepadUIEnabled",function() return gamepad end)
+            H.stub(_G,"C_Cursor",{GetCursorItem=function() end})
+            H.stub(_G,"ConvertItemToBindToAccount",function() result="convert" end)
+            H.stub(_G,"ClearPendingBindConversionItem",function() result="cancel" end)
+            local d=StaticPopup1
+            H.stub(d,"Hide",function() hidden=true end)
+            local convert=rows.CONVERT_TO_BIND_TO_ACCOUNT_CONFIRM
+            for _,r in ipairs({rows.DELETE_GOOD_ITEM_GAMEPAD,rows.DELETE_GOOD_QUEST_ITEM_GAMEPAD,convert}) do
+                gamepad,hidden=true,false
+                r.OnUpdate(d)
+                T.eq(hidden,false)
+                gamepad=false
+                r.OnUpdate(d)
+                T.eq(hidden,true)
+                if r~=convert then
+                    d:GetButton1():Enable()
+                    r.OnShow(d)
+                    T.ok(not d:GetButton1():IsEnabled())
+                    r.OnAccept(d,{itemGUID="G"})
+                    T.eq(result,"G")
+                    r.OnAccept(d)
+                    T.eq(result,"cursor")
+                    r.OnCancel(d)
+                    T.eq(result,"clear")
+                    d:GetEditBox():SetText("old")
+                    r.OnHide(d)
+                    T.eq(d:GetEditBox():GetText(),"")
+                end
+            end
+            convert.OnAccept()
+            T.eq(result,"convert")
+            convert.OnCancel()
+            T.eq(result,"cancel")
+            result=nil
+            convert.OnHide()
+            T.eq(result,"cancel")
+            local point
+            H.stub(GameTooltip,"SetPoint",function(_,...) point={...} end)
+            H.stub(GameTooltip,"SetHyperlink",function(_,link) result=link end)
+            H.stub(GameTooltip,"Hide",function() result="hide" end)
+            for _,r in ipairs({rows.DELETE_GOOD_ITEM,rows.DELETE_GOOD_ITEM_GAMEPAD}) do
+                r.OnHyperlinkEnter(d,"item:2","",d.Text,2,35)
+                T.eq(result,"item:2")
+                T.eq(point[4],2)
+                T.eq(point[5],5)
+                r.OnHyperlinkLeave(d)
+                T.eq(result,"hide")
+                result=nil
+                r.OnHyperlinkClick(d)
+                T.eq(result,"hide")
+            end
+        end)
+        test(label.."bank deposits recheck cursor identity and money callbacks use the selected bank",function()
+            local rows=start()
+            local result
+            local function record(...) result={...} end
+            H.stub(_G,"C_Bank",{CanUseBank=function() return true end,
+                WithdrawMoney=function(...) record("withdraw",...) end,
+                DepositMoney=function(...) record("deposit",...) end,
+                PurchaseBankTab=record,FetchNextPurchasableBankTabData=function() return {tabCost=9} end,
+                AutoDepositItemsIntoBank=record})
+            H.stub(_G,"MoneyFrame_Update",function(_,cost) result=cost end)
+            local data={bankType=4}
+            local d=StaticPopup_Show("CONFIRM_BUY_BANK_TAB",nil,nil,data)
+            T.eq(result,9)
+            rows.CONFIRM_BUY_BANK_TAB.OnAccept(d,data)
+            T.same(result,{4})
+            d:Hide()
+            for _,action in ipairs({"deposit","withdraw"}) do
+                local key="BANK_MONEY_"..action:upper()
+                d=StaticPopup_Show(key,nil,nil,data)
+                d.MoneyInputFrame.copper:SetText("19")
+                rows[key].OnAccept(d,data)
+                T.same(result,{action,4,19})
+                d:Hide()
+                T.eq(d.MoneyInputFrame.copper:GetText(),"")
+                d=StaticPopup_Show(key,nil,nil,data)
+                d.MoneyInputFrame.silver:SetText("2")
+                rows[key].EditBoxOnEnterPressed(d.MoneyInputFrame.gold,data)
+                T.same(result,{action,4,200})
+                T.ok(not d:IsShown())
+            end
+            local bank=Enum.BankType.Account
+            H.stub(_G,"BankFrame",{GetActiveBankType=function() return bank end})
+            H.stub(_G,"C_Cursor",{GetCursorItem=function() return {} end})
+            H.stub(C_Item,"GetItemGUID",function() return "G" end)
+            H.stub(C_Container,"PickupContainerItem",record)
+            H.stub(C_Container,"UseContainerItem",record)
+            H.stub(_G,"ClearCursor",function() result="cancel" end)
+            local loc={GetBagAndSlot=function() return 2,7 end}
+            local item={GetItemGUID=function() return "old" end,GetItemLocation=function() return loc end}
+            local r=rows.ACCOUNT_BANK_DEPOSIT_NO_REFUND_CONFIRM
+            r.OnCancel()
+            r.OnAccept(d,{itemToDeposit=item,targetItemLocation=loc})
+            T.eq(result,"cancel")
+            item.GetItemGUID=function() return "G" end
+            r.OnAccept(d,{itemToDeposit=item,targetItemLocation=loc})
+            T.same(result,{2,7})
+            r.OnAccept(d,{itemToDeposit=item})
+            T.same(result,{2,7,nil,bank,false})
+            rows.ACCOUNT_BANK_DEPOSIT_ALL_NO_REFUND_CONFIRM.OnAccept()
+            T.same(result,{bank})
+        end)
+    end
+end
+
 W.finish()

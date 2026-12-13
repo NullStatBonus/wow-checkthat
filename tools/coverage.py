@@ -109,6 +109,7 @@ FEATURE_PATHS = {
     "C_ClubFinder.IsEnabled": (
         r"ClubFinder\w+|ClubFinder\w+\.\w+|ClubLookingForDropdownMixin\.\w+|"
         r"ClubsRecruitmentDialogMixin\.\w+|GetClubFinderLink|ToggleGuildFinder|"
+        r"StaticPopupDialogs\.ADD_GUILDMEMBER_WITH_FINDER_LINK\.OnExtraButton|"
         r"CommunitiesGuildFinderFrameFindAGuildButton_OnClick"),
     "C_GuildBank.IsGuildBankEnabled": r"GuildBankTabPermissionsTab_OnClick|GuildBankFrame_LoadUI",
     "C_GuildInfo.AreGuildEventsEnabled": r"CommunitiesCalendarButtonMixin\.On(Click|Enter|Leave)",

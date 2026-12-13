@@ -3849,6 +3849,25 @@ return function(env)
         end
         d["C_GamePad.StopVibration"] = function() pad().vibration = {} end
         d["C_GamepadUI.GetFirstGamepadActionStorageSlotIndex"] = function() return pad().firstStorageSlot or 0 end
+        if client=="forever" then
+            -- GamepadUIDocumentation and ActionBindingUtil. Reserved UI
+            -- buttons do not consume storage on any standard page.
+            local function inSlots(slot,first,size)
+                return isID(first) and isID(slot) and slot>=first and slot-first<size
+            end
+            d["C_GamepadUI.GetFirstGamepadPetActionStorageSlotIndex"]=function() return pad().firstPetStorageSlot end
+            d["C_GamepadUI.GetFirstGamepadActionBarStorageSlotIndexForActiveStance"]=function() return pad().firstActiveStanceSlot end
+            d["C_GamepadUI.IsValidGamepadActionStorageSlotIndex"]=function(slot)
+                local c,p=Constants.GamepadActionBarConstants,pad()
+                local usable=c.NUM_PAGEABLE_SLOTS_PER_GAMEPAD_ACTION_BAR_PAGE_UNIT_STANDARD_PAGE
+                    -c.NUM_RESERVED_SLOTS_PER_GAMEPAD_ACTION_BAR_PAGE_UNIT
+                return inSlots(slot,p.firstStorageSlot,usable*c.NUM_STANDARD_PAGES_PER_GAMEPAD_ACTION_BAR_PAGE_UNIT)
+                    or inSlots(slot,p.firstActiveStanceSlot,c.NUM_SLOTS_PER_GAMEPAD_ACTION_BAR)
+            end
+            d["C_GamepadUI.IsValidGamepadPossessBarStorageSlotIndex"]=function(slot)
+                return inSlots(slot,pad().firstPetStorageSlot,Constants.GamepadActionBarConstants.NUM_SLOTS_PER_GAMEPAD_ACTION_BAR)
+            end
+        end
     end
     d.GetMouseButtonClicked = function() return (S.input or {}).clickedButton or "" end
     -- The census exposes separate speed controls. Store requested movement, not a rendered camera angle.
@@ -9645,6 +9664,73 @@ return function(env)
         return #bnet(), on, fav, favOn
     end)
     def("C_BattleNet.GetFriendAccountInfo", function(_, i) local a = bnet()[i]; if a then return accountInfo(a) end end)
+    -- AutoCompleteSharedDocumentation. Resolve overlapping roster entries
+    -- before exclusions so e.g. a friend in the group cannot appear twice.
+    do
+        local function search(name,limit,cursor,full,include,exclude,exact)
+            local out={}
+            if type(name)~="string" or not limit or limit<1 then return out end
+            if cursor and cursor>0 and cursor<#name then
+                local n=0
+                for pos in name:gmatch("()[%z\1-\127\194-\244]") do
+                    if n==cursor then name=name:sub(1,pos-1) break end
+                    n=n+1
+                end
+            end
+            local needle=name:lower()
+            local flags,priority=Enum.AutoCompleteEntryFlag,Enum.AutoCompletePriority
+            local byName={}
+            local function add(text,flag,rank,online,id)
+                if type(text)~="string" or text=="" then return end
+                local key=text:lower()
+                if key:sub(1,#needle)~=needle or (exact and key~=needle) or (not full and key==needle) then return end
+                local k=key.."\0"..(id or 0)
+                local r=byName[k]
+                if not r then
+                    r={name=text,priority=rank,bnetID=id or 0,flags=0}
+                    byName[k]=r
+                end
+                if rank>r.priority then r.priority,r.name=rank,text end
+                r.flags=bit.bor(r.flags,flag,online and flags.Online or 0)
+            end
+            for _,f in ipairs(friends()) do add(f.name,flags.Friend,priority.Friend,f.connected) end
+            for _,m in ipairs((S.guild or {}).members or {}) do add(m.name,flags.InGuild,priority.Guild,m.online) end
+            for _,m in ipairs((S.group or {}).members or {}) do
+                add(m.name,flags.InGroup,priority.InGroup,m.connected~=false and not m.offline)
+            end
+            for _,a in ipairs(bnet()) do
+                local text=a.accountName
+                if not text or text=="" then text=(a.battleTag or ""):match("^[^#]+") end
+                add(text,flags.Bnet,priority.Friend,bnOnline(a),a.bnetAccountID)
+            end
+            for _,r in pairs(byName) do
+                if bit.band(r.flags,include or 0xffffffff)~=0 and bit.band(r.flags,exclude or 0)==0 then
+                    r.flags=nil
+                    out[#out+1]=r
+                end
+            end
+            table.sort(out,function(a,b)
+                if a.priority~=b.priority then return a.priority>b.priority end
+                if a.name:lower()~=b.name:lower() then return a.name:lower()<b.name:lower() end
+                return a.bnetID<b.bnetID
+            end)
+            while #out>limit do out[#out]=nil end
+            return out
+        end
+        d["C_AutoComplete.GetAutoCompleteResults"]=function(name,n,cursor,full,include,exclude)
+            if type(full)~="boolean" then error("allowFullMatch must be boolean",2) end
+            return search(name,n,cursor,full,include,exclude)
+        end
+        d["C_AutoComplete.IsRecognizedName"]=function(name,include,exclude)
+            return #search(name,1,0,true,include,exclude,true)>0
+        end
+        -- Blizzard_DeprecatedAutoComplete/Deprecated_AutoComplete.lua.
+        d.GetAutoCompleteResults=function(name,n,cursor,full,include,exclude)
+            return C_AutoComplete.GetAutoCompleteResults(name,n,cursor,not not full,include,exclude)
+        end
+        d.IsRecognizedName=function(...) return C_AutoComplete.IsRecognizedName(...) end
+        d.GetAutoCompletePresenceID=function(name) return C_AutoComplete.GetAutoCompletePresenceID(name) end
+    end
     def("C_AutoComplete.GetAutoCompletePresenceID", function(_, name)
         if type(name) ~= "string" or name == "" then return end
         local wanted = name:lower()
@@ -12761,6 +12847,11 @@ return function(env)
     function build.input(v)
         need(type(v) == "table", "input is { buttons = { \"LeftButton\" }, pointer = { x, y } } (pointer in pixels from the lower left)")
         need(v.gamepad == nil or type(v.gamepad) == "table", "input.gamepad is { activeDeviceID, enabled, bindings, devices }")
+        if client=="forever" and v.gamepad then
+            for _,key in ipairs({"firstPetStorageSlot","firstActiveStanceSlot"}) do
+                need(v.gamepad[key]==nil or isID(v.gamepad[key]),"input.gamepad."..key.." needs a positive slot index")
+            end
+        end
         local out = { buttons = {}, clickedButton = v.clickedButton, zoom = v.zoom, mouselooking = v.mouselooking, gamepad = copy(v.gamepad) }
         if v.fieldSizes then
             need(type(v.fieldSizes) == "table", "input.fieldSizes maps font string names to byte limits")

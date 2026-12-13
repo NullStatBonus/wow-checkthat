@@ -14068,4 +14068,259 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+test("action edit: standard, pet and stance storage boundaries",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})
+    st.onUIFailure=function(path) error(path) end
+    local api=C_GamepadUI
+    local function input(g) st.character.set({input={gamepad=g}}) end
+    input({firstStorageSlot=200,firstPetStorageSlot=300,firstActiveStanceSlot=400})
+    T.eq(api.GetFirstGamepadPetActionStorageSlotIndex(),300)
+    T.eq(api.GetFirstGamepadActionBarStorageSlotIndexForActiveStance(),400)
+    local u=GamepadActionBarBindingUtil
+    T.eq(u.GetGamepadStorageSlotIndexFromPageAndPageUnitSlotID(3,32),283)
+    for _,n in ipairs({200,203,204,283,400,407}) do T.eq(api.IsValidGamepadActionStorageSlotIndex(n),true) end
+    for _,n in ipairs({199,200.5,284,300,399,408}) do T.eq(api.IsValidGamepadActionStorageSlotIndex(n),false) end
+    T.eq(api.IsValidGamepadPossessBarStorageSlotIndex(300),true)
+    T.eq(api.IsValidGamepadPossessBarStorageSlotIndex(307),true)
+    T.eq(api.IsValidGamepadPossessBarStorageSlotIndex(308),false)
+    T.raises(function() input({firstActiveStanceSlot=-1}) end,"firstActiveStanceSlot")
+    T.raises(function() input({firstPetStorageSlot=0}) end,"firstPetStorageSlot")
+    T.eq(api.GetFirstGamepadPetActionStorageSlotIndex(),300)
+    input({firstStorageSlot=200})
+    T.eq(api.GetFirstGamepadActionBarStorageSlotIndexForActiveStance(),nil)
+    T.eq(api.IsValidGamepadActionStorageSlotIndex(400),false)
+    T.eq(api.IsValidGamepadPossessBarStorageSlotIndex(300),false)
+end)
+
+test("action edit: slot movement, rollback, undo and input filtering",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})
+    st.onUIFailure=function(path) error(path) end
+    local m=CreateFromMixins(GamepadActionBarEditFrameMixin)
+    local slots,cur,blocked,err,refresh={[1]=11,[2]=22},nil,true,nil,0
+    H.stub(_G,"GetActionInfo",function(i) if slots[i] then return "macro",slots[i] end end)
+    H.stub(_G,"GetCursorInfo",function() if cur then return "macro",cur end end)
+    H.stub(_G,"ClearCursor",function() cur=nil end)
+    H.stub(_G,"PickupMacro",function(i) cur=i end)
+    H.stub(_G,"PickupAction",function(i) slots[i],cur=nil,slots[i] end)
+    H.stub(_G,"PlaceAction",function(i) if not blocked or cur~=11 then slots[i],cur=cur,slots[i] end end)
+    st.character.set({input={gamepad={firstStorageSlot=1}}})
+    H.stub(_G,"UIErrorsFrame",{AddMessage=function(_,s) err=s end})
+    H.stub(_G,"RED_FONT_COLOR",{GetRGB=function() return 1,0,0 end})
+    H.stub(_G,"GAMEPAD_BIND_FAILURE_GENERIC_FAIL","failed")
+    H.stub(_G,"GamepadRadial",{IsShown=function() return false end})
+    H.stub(_G,"GetBindingKey",function(key) return key:sub(-1) end)
+    local bar={GetActionButtonByIndex=function(_,i) return {GetID=function() return i end} end}
+    m.PageUnit={GetActiveBar=function() return bar end,IsPossessBarActiveBarForPageUnit=function() return false end}
+    m.ActionTooltip=CreateFrame("Frame")
+    m.EditActionBarsInfoFrame=CreateFrame("Frame")
+    m.BindingInfoFrame=CreateFrame("Frame")
+    m.bindingModeFooter={ShowAndActivateBindings=function(f) f.shown=true end,
+        HideAndDeactivateBindings=function(f) f.shown=false end,Refresh=function() refresh=refresh+1 end}
+    m.editModeFooter=CreateFromMixins(m.bindingModeFooter)
+    function m:DisplayMacroAction(i) self.shownMacro=i end
+    m:OnEvent("UPDATE_BINDINGS")
+    T.eq(m.buttonBindingInfos[8].binding,"GAMEPADACTIONBUTTON8")
+    m:TransitionToSelectActionToPickup()
+    T.eq(m:CaptureActionInput({GetID=function() return 0 end}),false)
+    T.eq(m:AttemptBindDown("unknown"),true)
+    T.eq(m:AttemptBindDown("1"),false)
+    T.eq(m.activeMode,"PLACE_OR_CLEAR_HELD_ACTION")
+    T.eq(m.bindingModeFooter.shown,true)
+    T.eq(refresh,1)
+    T.eq(slots[1],nil)
+    m:AttemptBindDown("2")
+    T.eq(err,"failed")
+    T.eq(slots[2],22)
+    T.eq(m.shownMacro,11)
+    blocked=false
+    m:AttemptBindDown("2")
+    T.eq(m.shownMacro,22)
+    T.eq(slots[2],11)
+    m:UndoEdit()
+    T.eq(slots[1],22)
+    T.eq(m.activeMode,"SELECT_ACTION_TO_PICKUP")
+    T.eq(m.editModeFooter.shown,true)
+    m:AttemptBindDown("1")
+    m:TryClearHeldAction()
+    T.eq(m.activeMode,"SELECT_ACTION_TO_PICKUP")
+    T.eq(slots[1],nil)
+end)
+
+test("action edit: binding callbacks, prompt visibility, pet loss and title sizing",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})
+    st.onUIFailure=function(path) error(path) end
+    local title=CreateFrame("Frame")
+    title.TitleText=title:CreateFontString()
+    title.TitleText:SetSize(50,20)
+    title.Title="Move"
+    GamepadActionBarEditFrameInfoFrameTitleBoxMixin.OnLoad(title)
+    T.same({title:GetSize()},{110,54})
+    local m=Mixin(CreateFrame("Frame"),GamepadActionBarEditFrameMixin)
+    local suspended,modifier,active,shown,err
+    local function footer()
+        return {AddPromptedBinding=function(self,b) self[#self+1]=b end,
+            Finalize=function(self) self.done=true end,
+            HideAndDeactivateBindings=function(self) self.shown=false end,
+            ShowAndActivateBindings=function(self) self.shown=true end}
+    end
+    H.stub(_G,"GamepadSharedUtility",{CreatePromptedBindingFooter=footer,
+        CreatePromptedBinding=function(key,fn) return {fn=fn,AddCondition=function(s,f) s.usable=f end,
+            SetVisibilityType=function(s,t) s.visibility=t end} end})
+    H.stub(_G,"GamepadMode",{FrameControlsManager={IsFrameSuspended=function() return suspended end,
+        SuspendFrame=function() suspended=true end,UnsuspendFrame=function() suspended=false end},
+        SetOverrideAllowLeftRightModifiers=function(v) active=v end,
+        RegisterInputModifierStateChangeCallback=function(f,s) modifier=function(v) f(s,v) end end,
+        UnregisterInputModifierStateChangeCallback=function() modifier=nil end,
+        ActivateBindingGroup=function(g) g.enabled=true end,DeactivateBindingGroup=function(g) g.enabled=false end})
+    H.stub(_G,"ShowUIPanel",function(s) shown=s end)
+    H.stub(_G,"HideUIPanel",function() shown=nil end)
+    H.stub(_G,"C_SpellBook",{GetSpellBookItemInfo=function() return {name="Pet",iconID=23,itemType=Enum.SpellBookItemType.PetAction} end,
+        PickupSpellBookItem=function() error("premature pickup") end})
+    H.stub(_G,"GameTooltip",{SetSpellBookItem=function(s,i,b) s.book={i,b} end})
+    H.stub(_G,"IsPetActive",function() return false end)
+    H.stub(_G,"RED_FONT_COLOR",{GetRGB=function() return 1,0,0 end})
+    H.stub(_G,"UIErrorsFrame",{AddMessage=function(_,s) err=s end})
+    H.stub(_G,"GAMEPAD_EDIT_FRAME_ABORT_BIND_PET_NOT_ACTIVE","lost")
+    m.ActionTooltip=CreateFrame("GameTooltip")
+    m.BindingInfoFrame=CreateFrame("Frame")
+    m.BindingInfoFrame.ActionName=m.BindingInfoFrame:CreateFontString()
+    m.BindingInfoFrame.ActionIcon=m.BindingInfoFrame:CreateTexture()
+    m.EditActionBarsInfoFrame=CreateFrame("Frame")
+    m.inputBindingGroups={bindingModeModified={},editModeModified={}}
+    m:SetUpInfoFrameFooters()
+    T.eq(m.bindingModeFooter.done,true)
+    m:BindSpellBookItem(5,Enum.SpellBookSpellBank.Pet)
+    T.same(m.pickupParams,{5,Enum.SpellBookSpellBank.Pet})
+    T.same(m.ActionTooltip.book,m.pickupParams)
+    T.eq(m.BindingInfoFrame.ActionName:GetText(),"Pet")
+    T.eq(m.displayedActionType,"PETACTION")
+    T.eq(m.bindingModeFooter[1].usable(),true)
+    T.eq(m.bindingModeFooter[2].usable(),false)
+    T.eq(m.bindingModeFooter.shown,true)
+    T.eq(suspended,true)
+    modifier(true)
+    T.eq(m.inputBindingGroups.bindingModeModified.enabled,true)
+    T.eq(m:GetScript("OnGamePadButtonDown"),nil)
+    modifier(false)
+    T.eq(m:GetScript("OnGamePadButtonDown"),m.AttemptBindDown)
+    m:OnEvent("UNIT_PET","target")
+    T.eq(active,true)
+    m:OnEvent("UNIT_PET","player")
+    T.eq(err,"lost")
+    T.eq(m.bindingModeFooter.shown,false)
+    T.eq(suspended,false)
+    T.eq(modifier,nil)
+    m:EnterEditMode()
+    modifier(true)
+    T.eq(m.inputBindingGroups.editModeModified.enabled,true)
+    m.editModeFooter[1].fn()
+    T.eq(active,false)
+    T.eq(m.activeMode,"INACTIVE")
+end)
+
+test("action edit: possess slot checks and protected actions",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})
+    st.onUIFailure=function(path) error(path) end
+    local u=GamepadActionBarBindingUtil
+    local charmed,cur,slot,err=true
+    H.stub(_G,"IsPetActive",function() return true end)
+    H.stub(_G,"UnitIsCharmed",function() return charmed end)
+    H.stub(_G,"PetHasActionBar",function() return true end)
+    st.character.set({input={gamepad={firstPetStorageSlot=1}}})
+    H.stub(_G,"GetPetActionInfo",function() return slot end)
+    H.stub(_G,"PickupPetAction",function(i) T.eq(i,1); slot,cur=cur,slot end)
+    H.stub(_G,"GetCursorInfo",function() return cur end)
+    H.stub(_G,"ClearCursor",function() cur=nil end)
+    H.stub(_G,"UIErrorsFrame",{AddMessage=function(_,s) err=s end})
+    H.stub(_G,"RED_FONT_COLOR",{GetRGB=function() return 1,0,0 end})
+    H.stub(_G,"GAMEPAD_POSSESS_BAR_MODIFICATION_NOT_POSSIBLE","charmed")
+    H.stub(_G,"ERR_GAMEPAD_CANNOT_CLEAR_ACTION","locked")
+    T.eq(u.AssignActionToGamepadPossessBarSlot(1),false)
+    T.eq(err,"charmed")
+    charmed,cur=false,"macro"
+    T.eq(u.AssignActionToGamepadPossessBarSlot(1),false)
+    T.eq(cur,nil)
+    T.eq(u.AssignActionToGamepadPossessBarSlot(1,function(v) cur=v end,"petaction"),true)
+    T.eq(slot,"petaction")
+    u.ClearActionFromGamepadSlot(1,true)
+    T.eq(slot,nil)
+    T.eq(cur,nil)
+    T.eq(u.GetUnbindErrorMessage({"petaction"}),"locked")
+    T.eq(u.GetUnbindErrorMessage({"flyout",253}),"locked")
+    T.eq(u.GetUnbindErrorMessage({"flyout",254}),nil)
+end)
+
+test("action edit: cursor field mappings, reserved icons and page handoff",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})
+    st.onUIFailure=function(path) error(path) end
+    local m=CreateFromMixins(GamepadActionBarEditFrameMixin)
+    local shown
+    function m:UpdateActionDisplay(name,icon,_,...) shown={name,icon,...} end
+    H.stub(_G,"C_Spell",{GetSpellInfo=function(i) return {name="spell",iconID=i} end})
+    H.stub(_G,"C_Item",{GetItemInfo=function(i) return "item",nil,nil,nil,nil,nil,nil,nil,nil,i end})
+    H.stub(_G,"C_EquipmentSet",{GetEquipmentSetID=function(name) T.eq(name,"gear"); return 16 end,
+        GetEquipmentSetInfo=function(i) return "gear",i end})
+    H.stub(_G,"C_TransmogOutfitInfo",{GetOutfitInfo=function(i) return {name="look",icon=i} end})
+    H.stub(_G,"GetMacroInfo",function(i) return "macro",i end)
+    local moves=m.EDIT_FRAME_MOVE_DISPLAY_UPDATE_FUNC
+    moves.spell(m,{"spell",1,2,14})
+    T.same(shown,{"spell",14,14})
+    moves.item(m,{"item",15})
+    T.same(shown,{"item",15,15})
+    moves.equipmentset(m,{"equipmentset","gear"})
+    T.same(shown,{"gear",16,16})
+    moves.outfit(m,{"outfit",17})
+    T.same(shown,{"look",17,17})
+    moves.macro(m,{"macro",18})
+    T.same(shown,{"macro",18})
+    function m:DisplaySpellBookItem(i,b) shown={i,b} end
+    moves.flyout(m,{"flyout",1,2,19})
+    T.same(shown,{19,Enum.SpellBookSpellBank.Player})
+    moves.petaction(m,{"petaction",1,20})
+    T.same(shown,{20,Enum.SpellBookSpellBank.Pet})
+    local right={}
+    for i=1,4 do
+        local b=CreateFrame("Button")
+        b.icon,b.SpecialActionIcon,b.PermaboundOverlay=b:CreateTexture(),b:CreateTexture(),b:CreateTexture()
+        b.PermaboundOverlay:Hide()
+        right["ActionButton"..i]=b
+    end
+    m:SetupNonBindableActionArt({topBar={Right=right}})
+    T.eq(right.ActionButton1.icon:GetAlpha(),0)
+    T.eq(right.ActionButton3.SpecialActionIcon:GetAtlas(),"128-redbutton-exit")
+    T.eq(right.ActionButton4.PermaboundOverlay:IsShown(),true)
+    local main=CreateFrame("Frame")
+    local function page(index)
+        return {index=index,PageTracker=CreateFrame("Frame"),TopCenteredAnchor=CreateFrame("Frame"),
+            GetCurrentPage=function(p) return p.index end,SetCurrentPage=function(p,i) p.index=i end,
+            ActionBarModKeyDownStateCheck=function(p) p.checked=true end,
+            StartListeningForModifierUpdates=function(p) p.listening=true end,
+            StopListeningForModifierUpdates=function(p) p.listening=false end,
+            ClickChangePageButton=function(p,b,down) T.eq(down,true); p.index=p.index+(b=="LeftButton" and 1 or -1) end}
+    end
+    main.PageUnit,m.PageUnit=page(3),page(1)
+    H.stub(_G,"GamepadMainActionBarFrame",main)
+    H.stub(_G,"GamepadMode",{ActivateBindingGroup=function(g) g.enabled=true end,DeactivateBindingGroup=function(g) g.enabled=false end})
+    H.stub(_G,"GamepadPersistentInputLegend",{RefreshVisibility=function(s) s.refreshes=(s.refreshes or 0)+1 end})
+    m.inputBindingGroups={inputBlockers={}}
+    m.bindingModeFooter={HideAndDeactivateBindings=function(f) f.off=true end}
+    m.editModeFooter=CreateFromMixins(m.bindingModeFooter)
+    m.activeMode="INACTIVE"
+    m:OnShow()
+    T.eq(m.PageUnit.index,3)
+    T.eq(m.PageUnit.listening,true)
+    T.eq(main:IsShown(),false)
+    m:PreviousActionBarPage()
+    T.eq(m.PageUnit.index,2)
+    m:NextActionBarPage()
+    m:NextActionBarPage()
+    m:OnHide()
+    T.eq(main.PageUnit.index,4)
+    T.eq(main.PageUnit.checked,true)
+    T.eq(m.PageUnit.listening,false)
+    T.eq(m.bindingModeFooter.off,true)
+    T.eq(m.inputBindingGroups.inputBlockers.enabled,false)
+    T.eq(GamepadPersistentInputLegend.refreshes,2)
+end)
+
 W.finish()

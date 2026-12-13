@@ -52,6 +52,7 @@ end
 local function autocomplete(kind,options)
     local filter=AUTOCOMPLETE_LIST and AUTOCOMPLETE_LIST[kind]
     options=options or {}
+    options.autoCompleteSource=C_AutoComplete.GetAutoCompleteResults
     options.autoCompleteArgs=filter and {filter.include,filter.exclude} or {}
     return options
 end
@@ -135,7 +136,7 @@ local function showClub(d,data)
 end
 for _,key in ipairs({"INVITE_COMMUNITY_MEMBER","INVITE_COMMUNITY_MEMBER_WITH_INVITE_LINK"}) do
     input(key,INVITE_COMMUNITY_MEMBER_POPUP_INVITE_TEXT,32,inviteClub,showClub,{
-        autoCompleteArgs={},editBoxSecureText=true,editBoxWidth=250,button1=INVITE_COMMUNITY_MEMBER_POPUP_SEND_INVITE,
+        autoCompleteSource=C_Club.GetInvitationCandidates,autoCompleteArgs={},editBoxSecureText=true,editBoxWidth=250,button1=INVITE_COMMUNITY_MEMBER_POPUP_SEND_INVITE,
         subText=INVITE_COMMUNITY_MEMBER_POPUP_INVITE_SUB_TEXT_BTAG,OnHide=closeInvite,
         EditBoxOnEnterPressed=function(box) box:GetParent():GetButton1():Click() end,
         EditBoxOnEscapePressed=function(box)
@@ -721,3 +722,149 @@ equipment("OVERWRITE",function(d,id)
 end,function(d) d.data,d.selectedIcon=nil,nil end)
 equipment("SAVE",function(_,id) C_EquipmentSet.SaveEquipmentSet(id) end,function(d) d.data=nil end)
 equipment("DELETE",function(_,id) C_EquipmentSet.DeleteEquipmentSet(id) end)
+
+-- GameDialogDefs Classic and Mainline overrides.
+if era then
+    input("SET_GUILDMOTD",SET_GUILDMOTD_LABEL,128,function(box) C_GuildInfo.SetMOTD(box:GetText()) end,
+        function(d) preset(d,C_GuildInfo.GetMOTD()) end,{wide=true,editBoxWidth=350,EditBoxOnEscapePressed=escape})
+    input("ADD_GUILDRANK",ADD_GUILDRANK_LABEL,15,function(box)
+        GuildControlAddRank(box:GetText())
+        local rank=GuildControlGetRank()
+        GuildControlSetRank(rank)
+        GuildControlPopupFrameDropdown:GenerateMenu()
+        GuildControlPopupFrameEditBox:SetText(GuildControlGetRankName(rank))
+        GuildControlCheckboxUpdate(C_GuildInfo.GuildControlGetRankFlags(rank))
+    end,focus,{EditBoxOnEscapePressed=escape})
+    define("GUILD_INVITE",{text=GUILD_INVITATION,button1=ACCEPT,button2=DECLINE,timeout=60,whileDead=1,hideOnEscape=1,
+        OnAccept=function() AcceptGuild() end,OnCancel=function() DeclineGuild() end})
+    define("ARENA_TEAM_INVITE",{text=ARENA_TEAM_INVITATION,button1=ACCEPT,button2=DECLINE,timeout=StaticPopupTimeoutSec or 60,
+        whileDead=1,hideOnEscape=1,OnAccept=function() AcceptArenaTeam() end,OnCancel=function() DeclineArenaTeam() end})
+else
+    input("SET_CUSTOM_TITLE_FRIEND_NAME",SET_CUSTOM_TITLE_FRIEND_NAME,20,function(box,data)
+        C_BattleNet.SetCustomTitleFriendName(data.bnetIDAccount,box:GetText())
+    end,function(d,data) preset(d,C_BattleNet.GetCustomTitleFriendName(data.bnetIDAccount)) end,
+        {countInvisibleLetters=true,editBoxWidth=120})
+    define("CONFIRM_BLOCK_FRIEND",{text="%s",button1=ACCEPT,button2=CANCEL,timeout=0,whileDead=1,hideOnEscape=1,
+        OnAccept=function(_,id) C_BattleNet.SetBlocked(id,true) end})
+    define("VOICE_CHAT_JOIN_GROUP",{text="",button1=VOICE_CHAT_JOIN_GROUP_BUTTON,button2=CANCEL,
+        timeout=0,showAlert=1,hideOnEscape=1,whileDead=1,skipGamepadAutoFocus=1,
+        OnShow=function(d)
+            local text=VOICE_CHAT_JOIN_GROUP_TEXT
+            if C_VoiceChat.GetActiveVoiceProviderID()==Enum.VoiceProviderID.Discord and
+                (GetCVarBool("remoteTextToSpeech") or GetCVarBool("speechToText")) then
+                text=text.."\n\n"..VOICE_CHAT_JOIN_GROUP_DISCORD_TEXT
+            end
+            d:SetText(text)
+        end,OnAccept=function()
+            local discord=C_VoiceChat.GetActiveVoiceProviderID()==Enum.VoiceProviderID.Discord
+            ChannelFrame:TryJoinVoiceChannelByType(discord and Enum.ChatChannelType.DiscordParty or Enum.ChatChannelType.PrivateParty,true)
+        end})
+end
+define("REMOVE_GUILDMEMBER",{text=REMOVE_GUILDMEMBER_LABEL:format("XXX"),button1=YES,button2=NO,
+    timeout=0,exclusive=1,whileDead=1,hideOnEscape=1,
+    OnAccept=function(_,data)
+        if data and (not era or data.guid) then
+            C_GuildInfo.RemoveFromGuild(data.guid)
+            if CommunitiesFrame then CommunitiesFrame:CloseGuildMemberDetailFrame() end
+        else
+            C_GuildInfo.Uninvite(GuildFrame.selectedName)
+            if GuildMemberDetailFrame then GuildMemberDetailFrame:Hide() end
+        end
+    end,
+    OnShow=function(d,data)
+        if data and (not era or data.name) then d:SetFormattedText(REMOVE_GUILDMEMBER_LABEL,data.name)
+        elseif era then d:SetFormattedText(REMOVE_GUILDMEMBER_LABEL,GuildFrame.selectedName)
+        else d:SetText(GuildFrame.selectedName) end
+    end})
+define("CONFIRM_RANK_AUTHENTICATOR_REMOVE",{text="%s",button1=YES,button2=NO,timeout=0,showAlert=1,hideOnEscape=1,
+    whileDead=1,OnAccept=function(_,button) button:SetChecked(false) GuildControlUI_CheckClicked(button) end})
+define("GUILD_IMPEACH",{text=GUILD_IMPEACH_POPUP_TEXT,button1=GUILD_IMPEACH_POPUP_CONFIRM,button2=CANCEL,
+    timeout=0,exclusive=1,hideOnEscape=1,OnAccept=function() ReplaceGuildMaster() end,OnCancel=function() end})
+for _,kind in ipairs({"SIGNATURE","PURCHASE"}) do
+    define("CONFIRM_GUILD_CHARTER_"..kind,{text=GUILD_REPUTATION_WARNING_GENERIC.."\n"..CONFIRM_CONTINUE,
+        button1=YES,button2=NO,timeout=0,hideOnEscape=1,OnAccept=function()
+            if kind=="SIGNATURE" then SignPetition() else GuildRegistrar_PurchaseCharter(true) end
+        end})
+end
+local destroy={text="",button1=ACCEPT,button2=CANCEL,timeout=0,exclusive=1,whileDead=1,hideOnEscape=1,maxLetters=32,
+    OnAccept=function(_,club) C_Club.DestroyClub(club.clubId) CloseCommunitiesSettingsDialog() end,
+    OnShow=function(d,club)
+        local label=CONFIRM_DESTROY_COMMUNITY
+        if not era then
+            label=club.clubType==Enum.ClubType.BattleNet and CONFIRM_DESTROY_COMMUNITY_UNPROMPTED
+                or CONFIRM_DESTROY_CHARACTER_COMMUNITY_UNPROMPTED
+        end
+        d:SetText(label:format(club.name))
+        d:GetButton1():Disable()
+        d:GetButton2():Enable()
+        if era then focus(d) end
+    end,
+    OnHide=function(d)
+        if era then clear(d) else ChatFrameUtil.FocusActiveWindow() end
+        MerchantFrame_ResetRefundItem()
+    end}
+if era then
+    destroy.hasEditBox=1
+    function destroy.EditBoxOnEnterPressed(box)
+        local d=box:GetParent()
+        if d:GetButton1():IsEnabled() then d:GetButton1():Click() d:Hide() end
+    end
+    function destroy.EditBoxOnTextChanged(box)
+        box:GetParent():GetButton1():SetEnabled(strupper(box:GetText())==DELETE_ITEM_CONFIRM_STRING)
+    end
+    function destroy.EditBoxOnEscapePressed(box) escape(box) ClearCursor() end
+else
+    destroy.requiresConfirmation=true
+    destroy.confirmationString=COMMUNITIES_DELETE_CONFIRM_STRING
+end
+define("CONFIRM_DESTROY_COMMUNITY",destroy)
+
+local function inviteTooltip(d)
+    if not d.linkRegion or not d.nextUpdateTime or d.nextUpdateTime>GetTime() then return end
+    -- Both UI scripts read the global data here, unlike the response callbacks.
+    local _,_,guid,roles,_,level,spec,itemLevel=GetInviteConfirmationInfo(rawget(_G,"data"))
+    local class,file,_,_,gender,name=GetPlayerInfoByGUID(guid)
+    if era then GameTooltip:SetOwner(d.linkRegion,"ANCHOR_CURSOR_RIGHT") else GameTooltip:SetOwner(d.linkRegion) end
+    if class then
+        d.nextUpdateTime=nil
+        local _,_,_,color=GetClassColor(file)
+        GameTooltip:SetText(WrapTextInColorCode(name,color))
+        if era then
+            local text=CHARACTER_LINK_CLASS_LEVEL_TOOLTIP:format(level,class)
+            if roles.TANK or roles.HEALER or roles.DAMAGER then
+                text=text.." "
+                for _,role in ipairs({"TANK","HEALER","DAMAGER"}) do
+                    if roles[role] then text=text.." ".._G["INLINE_"..role.."_ICON_SMALL"] end
+                end
+            end
+            GameTooltip:AddLine(text,HIGHLIGHT_FONT_COLOR:GetRGB())
+        else
+            local _,specName=GetSpecializationInfoByID(spec,gender)
+            GameTooltip:AddLine(CHARACTER_LINK_CLASS_LEVEL_SPEC_TOOLTIP:format(level,class,specName),HIGHLIGHT_FONT_COLOR:GetRGB())
+            GameTooltip:AddLine(CHARACTER_LINK_ITEM_LEVEL_TOOLTIP:format(itemLevel),HIGHLIGHT_FONT_COLOR:GetRGB())
+        end
+    else
+        d.nextUpdateTime=GetTime()+.5
+        GameTooltip:SetText(RETRIEVING_DATA,RED_FONT_COLOR:GetRGB())
+    end
+    if not era then GameTooltip_SetTooltipWaitingForData(GameTooltip,not class) end
+    GameTooltip:Show()
+end
+define("GROUP_INVITE_CONFIRMATION",{text="%s",button1=ACCEPT,button2=DECLINE,sound=sound,
+    timeout=StaticPopupTimeoutSec or 60,whileDead=1,skipGamepadAutoFocus=skip,
+    OnAccept=function(_,id) RespondToInviteConfirmation(id,true) end,
+    OnCancel=function(_,id) RespondToInviteConfirmation(id,false) end,
+    OnHide=function() UpdateInviteConfirmationDialogs() end,
+    OnUpdate=inviteTooltip,
+    OnHyperlinkClick=function(_,link,text,button)
+        if button=="LeftButton" then SetItemRef(link,text,button) end
+    end,
+    OnHyperlinkEnter=function(d,link,text,region)
+        if not era and link:match("(.-):")~="player" then return end
+        d.linkRegion,d.linkText,d.nextUpdateTime=region,text,GetTime()
+        StaticPopupDialogs.GROUP_INVITE_CONFIRMATION.OnUpdate(d)
+    end,
+    OnHyperlinkLeave=function(d)
+        d.linkRegion,d.linkText,d.nextUpdateTime=nil,nil,nil
+        GameTooltip:Hide()
+    end})

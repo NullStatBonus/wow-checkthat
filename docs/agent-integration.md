@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 25
+doc: 26
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -427,6 +427,8 @@ Forever `ctx.state` accepts `garrison` with `sites`, `followers`, `followerTypes
 
 Level 9 `ctx.state` accepts numeric or named `gameRules` keys. Use `currentRecordID` and `modes` rows with `recordID`, `mode`, `classes` and `display`. Set `ctx.character` input under `input.gamepad`. Supply `devices[id].raw`, zero-based `buttonNames` and `axisNames`, and `configs` keyed by vendor and product in each row's `configID`. Call `ApplyConfigs` to apply raw mappings.
 
+For Forever action edits, set `input.gamepad={firstStorageSlot=200,firstPetStorageSlot=300,firstActiveStanceSlot=400}` in `ctx.character`. These example starting indices are fixture values. Each configured range starts at a positive integer. Standard pages hold 84 actions in total. Pet and active stance ranges each hold eight. Omit the stance offset when no stance is active. Unconfigured ranges accept no slots.
+
 Use `ctx.character` with `traits.configs[id].nodes`, `currencies` and `stagedNodes` for talent edits. Use `social.bnet` and `channels` for accounts and rosters. Use `ctx.state` with `chat.lines` for messages and `uiWidgets` for widget sets, layouts and per-row `unitVisualizations`.
 
 Level 9 currency fixtures use `ctx.character` with `currencies.list` rows keyed by `id`. Supply `count`, `max`, `maxWeeklyQuantity`, `quantityEarnedThisWeek` and `containers[minimumQuantity]`. For Forever transfers, set `isAccountTransferable` and `transferPercentage` on the row. Add `currencies.account` rows with `characterGUID`, `currencyID` and `quantity`. Set `currencies.pending` to keep the account data request pending.
@@ -484,6 +486,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 23 | Use optional map point timers when a test depends on a countdown. Existing fixtures need no change. |
 | doc 24 | Use optional boot and pending lock timers for instance prompt tests. Existing saved-instance fixtures need no change. |
 | doc 25 | Use optional Forever map fog records and event or race flags for map provider tests. Existing fixtures need no change. |
+| doc 26 | Supply optional Forever gamepad slot offsets to test action edits. Existing input fixtures need no change. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
 | api 4 | `Commands` with the addon's slash prefixes. |
 | api 5 | `Snapshot` for bounded in-memory structured assertions, and `step.suite` for combat-aware entry batches. |

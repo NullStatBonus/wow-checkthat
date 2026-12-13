@@ -5,6 +5,167 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local both, helpers, handled, HB = W.both, W.helpers, W.handled, W.HB
 do
+    for _,client in ipairs({"era","forever"}) do
+        local function check(name,fn)
+            test("roster dialogs: "..client.." "..name,function()
+                T.finally(H.snapshot())
+                local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                    level8=true,level9=true,clock={start=1},uiSource=H.uiSourceDir(client)})
+                st.onUIFailure=function(path) error(path) end
+                fn(st,StaticPopupDialogs)
+            end)
+        end
+        check("autocomplete combines flags before filtering and returns independent results",function(st,dialogs)
+            st.character.set({social={friends={{name="Ash",connected=true},{name="Aspen",connected=false}},
+                bnet={{bnetAccountID=47,accountName="Aster",battleTag="Ast#1234",games={{isOnline=true}}}}},
+                group={members={{name="Ash"},{name="Atlas"}}},
+                guild={name="Guild",members={{name="ASH",online=true},{name="Alder",online=true}}}})
+            local f,p=Enum.AutoCompleteEntryFlag,Enum.AutoCompletePriority
+            local both=bit.bor(f.Friend,f.InGuild)
+            local function search(name,n,pos,full,inc,exc)
+                return dialogs.ADD_FRIEND.autoCompleteSource(name,n,pos,full,inc,exc)
+            end
+            T.same(search("as",5,2,true,both,0),{{name="Ash",priority=p.Friend,bnetID=0},
+                {name="Aspen",priority=p.Friend,bnetID=0}})
+            T.same(search("a",5,1,true,f.Online,bit.bor(f.Bnet,f.InGroup)),
+                {{name="Alder",priority=p.Guild,bnetID=0}})
+            T.eq(#search("Ash",2,3,false,f.Friend,0),0)
+            T.eq(#search("Ash",1,0,true,f.Friend,0),1)
+            T.eq(#search("Asx",1,2,true,both,0),1)
+            T.eq(#search("a",0,1,true,both,0),0)
+            T.eq(IsRecognizedName("ASh",both,0),true)
+            T.eq(IsRecognizedName("as",both,0),false)
+            T.eq(IsRecognizedName("Ash",both,f.InGuild),false)
+            T.eq(GetAutoCompletePresenceID("Aster"),47)
+            local row=GetAutoCompleteResults("Aster",2,5,1,f.Bnet,0)[1]
+            T.eq(row.bnetID,47)
+            row.name="changed"
+            T.eq(C_AutoComplete.GetAutoCompleteResults("Aster",2,5,true,f.Bnet,0)[1].name,"Aster")
+            T.raises(function() C_AutoComplete.GetAutoCompleteResults("a",1,1,1,f.Friend,0) end,"allowFullMatch")
+            for _,key in ipairs({"ADD_IGNORE","ADD_GUILDMEMBER","CHANNEL_INVITE"}) do
+                T.eq(dialogs[key].autoCompleteSource("At",1,2,true,f.InGroup,0)[1].name,"Atlas")
+            end
+            st.character.state().social.clubs={{clubId=12,clubType=0,candidates={{memberId=7,name="Scout"}}}}
+            local hits=dialogs.INVITE_COMMUNITY_MEMBER.autoCompleteSource("Sc",5,2,true,12)
+            T.eq(hits[1].name,"Scout")
+            st.character.set({social={bnet={{bnetAccountID=21,accountName="Élo",online=true},
+                {bnetAccountID=18,accountName="Éli",online=true}}}})
+            T.eq(search("Élox",2,3,true,f.Online,0)[1].name,"Élo")
+            T.eq(search("Él",1,2,true,f.Online,0)[1].bnetID,18)
+        end)
+        check("roster edit saves on enter and clears the reused field",function(st,dialogs)
+            st.character.set({guild={name="Gather",motd="Old",canEditMOTD=true},social={bnet={{bnetAccountID=7,customName="Old",friendLevel=3}}}})
+            local era=client=="era"
+            local key=era and "SET_GUILDMOTD" or "SET_CUSTOM_TITLE_FRIEND_NAME"
+            local d=StaticPopup_Show(key,nil,nil,{bnetIDAccount=7})
+            local box=d:GetEditBox()
+            T.eq(box:GetText(),"Old")
+            box:SetText("New")
+            box:GetScript("OnEnterPressed")(box)
+            T.eq(d:IsShown(),false)
+            T.eq(box:GetText(),"")
+            if era then T.eq(C_GuildInfo.GetMOTD(),"New")
+            else
+                T.eq(C_BattleNet.GetCustomTitleFriendName(7),"New")
+                dialogs.CONFIRM_BLOCK_FRIEND.OnAccept(nil,7)
+                T.eq(BNIsBlocked(7),true)
+            end
+        end)
+        check("invite decisions consume only the requested confirmation",function(st,dialogs)
+            st.character.set({group={members={{name="Scout"}},confirmations={{id=22,name="Guest",guid="G"},{id=25,name="Ally",guid="A"}}}})
+            local info=dialogs.GROUP_INVITE_CONFIRMATION
+            info.OnCancel(nil,25)
+            T.eq(GetNextPendingInviteConfirmation(),22)
+            T.eq(GetInviteConfirmationInfo(25),nil)
+            info.OnAccept(nil,22)
+            T.eq(GetNextPendingInviteConfirmation(),nil)
+            T.eq(GetInviteConfirmationInfo(22),nil)
+        end)
+        check("pending group confirmations advance on hide and avoid duplicate dialogs",function(st)
+            local k="GROUP_INVITE_CONFIRMATION"
+            st.character.set({group={members={{name="Scout"}},confirmations={
+                {id=1,name="Guest",guid="G",confirmationType=LE_INVITE_CONFIRMATION_REQUEST,willConvertToRaid=true},
+                {id=2,name="Other",guid="O",confirmationType=LE_INVITE_CONFIRMATION_SUGGEST,referredByName="Scout",referredByGuid="S"}}}})
+            UpdateInviteConfirmationDialogs()
+            local first=StaticPopup_FindVisible(k)
+            T.ok(first and first.data==1)
+            T.ok(first:GetText():find("Guest",1,true))
+            T.ok(first:GetText():find(LFG_LIST_CONVERT_TO_RAID_WARNING,1,true))
+            UpdateInviteConfirmationDialogs()
+            T.eq(StaticPopup_FindVisible(k),first)
+            first:GetButton2():Click()
+            local second=StaticPopup_FindVisible(k)
+            T.ok(second and second.data==2)
+            T.ok(second:GetText():find("Other",1,true))
+            second:GetButton2():Click()
+            T.eq(StaticPopup_FindVisible(k),nil)
+            T.eq(GetNextPendingInviteConfirmation(),nil)
+        end)
+        if client=="forever" then
+            check("quick join requires a relationship and opt-in",function(st)
+                local function invite(id)
+                    return {id=id,name="Scout",guid="S",isQuickJoin=true,confirmationType=LE_INVITE_CONFIRMATION_REQUEST}
+                end
+                local k="GROUP_INVITE_CONFIRMATION"
+                st.character.set({social={friends={{name="Scout",guid="S"}}},
+                    group={members={{name="Friend"}},confirmations={invite(3)}}})
+                SetCVar("autoAcceptQuickJoinRequests",1)
+                UpdateInviteConfirmationDialogs()
+                T.eq(GetNextPendingInviteConfirmation(),nil)
+                T.eq(StaticPopup_FindVisible(k),nil)
+                st.character.set({group={members={{name="Friend"}},confirmations={invite(4)}}})
+                SetCVar("autoAcceptQuickJoinRequests",0)
+                UpdateInviteConfirmationDialogs()
+                T.eq(StaticPopup_FindVisible(k).data,4)
+                StaticPopup_FindVisible(k):GetButton2():Click()
+                st.character.set({social={friends={}},group={members={{name="Friend"}},confirmations={invite(5)}}})
+                SetCVar("autoAcceptQuickJoinRequests",1)
+                UpdateInviteConfirmationDialogs()
+                T.eq(StaticPopup_FindVisible(k).data,5)
+            end)
+        end
+        check("invite tooltip retries missing details and clears on leave",function(st,dialogs)
+            local info=dialogs.GROUP_INVITE_CONFIRMATION
+            local d,region={},CreateFrame("Frame")
+            if client=="forever" then
+                info.OnHyperlinkEnter(d,"item:1","ignore",region)
+                T.eq(d.linkRegion,nil)
+            end
+            info.OnHyperlinkEnter(d,"player:Guest","Guest",region)
+            T.eq(d.linkRegion,region)
+            T.eq(d.nextUpdateTime,GetTime()+.5)
+            st.advance(.2)
+            info.OnUpdate(d,.2)
+            T.eq(d.nextUpdateTime,GetTime()+.3)
+            info.OnHyperlinkLeave(d)
+            T.eq(d.nextUpdateTime,nil)
+            T.eq(d.linkRegion,nil)
+            T.eq(GameTooltip:IsShown(),false)
+        end)
+        check("community removal requires the correct confirmation",function(st,dialogs)
+            local info=dialogs.CONFIRM_DESTROY_COMMUNITY
+            local club={clubId=12,name="Circle",clubType=Enum.ClubType.Character}
+            local d=StaticPopup_Show("CONFIRM_DESTROY_COMMUNITY",nil,nil,club)
+            local button=d:GetButton1()
+            T.eq(button:IsEnabled(),false)
+            if client=="era" then
+                local box=d:GetEditBox()
+                box:SetText("wrong")
+                info.EditBoxOnTextChanged(box,club)
+                info.EditBoxOnEnterPressed(box,club)
+                T.ok(d:IsShown() and not button:IsEnabled())
+                box:SetText(DELETE_ITEM_CONFIRM_STRING:lower())
+                info.EditBoxOnTextChanged(box,club)
+                T.ok(button:IsEnabled())
+            else
+                T.eq(info.requiresConfirmation,true)
+                T.eq(info.confirmationString,COMMUNITIES_DELETE_CONFIRM_STRING)
+            end
+            d:Hide()
+        end)
+    end
+end
+do
     local function tutorial(name,fn)
         test("bag tutorials: "..name,function()
             T.finally(H.snapshot())

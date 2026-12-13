@@ -19675,4 +19675,169 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(c.savedVars.isShown,false)
     end)
 end
+do
+    local function targetBarTest(name,mixin,fn)
+        test("target bars: "..name,function()
+            T.finally(H.snapshot())
+            local dir,source=H.uiSourceDir("forever")
+            local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,
+                gameData=true,level8=true,level9=true,uiSource=dir,clock={start=1},
+                inspectUISource=dir and function(_,env) source=env end})
+            st.onUIFailure=function(path) error(path) end
+            source=source or _G
+            local main,units={},{}
+            function main:SetShoulderIcons(left,right) self.left,self.right=left,right end
+            function main:ResetShoulderIcons() self.left,self.right=nil,nil end
+            H.stub(source,"GamepadMainActionBarFrame",main)
+            H.stub(source,"GamepadActionBarStyleUtil",{ApplyCollapsedActionBarStyle=function() end})
+            H.stub(source,"UnitExists",function(unit) return units[unit] end)
+            H.stub(source,"SetPortraitTexture",function(icon,unit) icon.unit=unit end)
+            H.stub(source,"SecureActionButton_OnClick",function(b,button,down) b.clicked=down end)
+            H.stub(source,"GetRaidTargetIndex",function() return main.marker end)
+            H.stub(source,"GetNextAvailableRaidTargetMarkerIndex",function(i) return i end)
+            H.stub(source,"SetRaidTargetIconTexture",function(icon,i) icon.marker=i end)
+            H.stub(source,"SetRaidTarget",function(_,i) main.marker=i end)
+            H.stub(source,"Kiosk",{IsEnabled=function() return false end})
+            H.stub(source,"ActionButton_UpdateCooldown",function(b) b.updates=(b.updates or 0)+1 end)
+            H.stub(source.EventUtil,"ContinueOnVariablesLoaded",function(cb) main.loaded=cb end)
+            local parent=CreateFrame("Frame")
+            parent.Bar=CreateFrame("Frame",nil,parent)
+            local bar=Mixin(CreateFrame("Frame",nil,parent),_G[mixin])
+            bar.Left,bar.Right={},{}
+            for _,side in ipairs({bar.Left,bar.Right}) do
+                for i=1,4 do
+                    local b=CreateFrame("CheckButton",nil,bar)
+                    side["ActionButton"..i]=b
+                    b.ButtonIcon,b.SpecialActionIcon,b.HotKey=b:CreateTexture(),b:CreateTexture(),b:CreateFontString()
+                    b.SetButtonIndexOnActionBar,b.SetActionBarParent,b.UpdateAction=nop,nop,nop
+                    b.ClearFlash,b.UpdateFlash,b.UpdateState=nop,nop,nop
+                    function b:IsFlashing() return self.flashing end
+                    function b:StartFlash() self.flashing=true end
+                    function b:StopFlash() self.flashing=false end
+                    function b:RefreshRange(known,inside) self.known,self.inside=known,inside end
+                end
+            end
+            bar:OnLoad()
+            T.eq(bar.dpadLeftButton,bar.Left.ActionButton1)
+            main.loaded()
+            T.eq(bar:IsBarEmpty(),false)
+            fn(bar,main,units,source)
+        end)
+    end
+    targetBarTest("party, raid and swapped buttons","GamepadFriendlyTargetingActionBarMixin",function(bar,main,units,source)
+        H.stub(source,"GroupTargeting",{IsActive=function() return main.active end})
+        H.stub(source,"RaidTargetingFreeSelection",{SetActive=function(_,active) main.active=active end})
+        H.stub(source,"IsInGroup",function() return main.group end)
+        H.stub(source,"IsInRaid",function() return main.raid end)
+        H.stub(source,"SmartNavigation",{NavigateLeft=function(_,down) main.down=down end})
+        bar:OnShow()
+        T.eq(main.left,"gamepad-targeting-friendly")
+        T.eq(bar.dpadLeftButton:GetAlpha(),77/255)
+        T.eq(bar.faceBottomButton:GetAttribute("unit"),"player")
+        units.pet,units.party1,bar.usePartyTargeting,main.group=true,true,true,true
+        bar:OnEvent("UNIT_PET","player")
+        T.eq(bar.faceLeftButton.SpecialActionIcon.unit,"pet")
+        bar:OnEvent("GROUP_JOINED")
+        T.eq(bar.dpadTopButton:GetAttribute("unit"),"party1")
+        T.eq(bar.dpadTopButton:GetAlpha(),1)
+        T.eq(bar.dpadRightButton:GetAlpha(),77/255)
+        bar.dpadTopButton:GetScript("OnClick")(bar.dpadTopButton,"LeftButton",true)
+        T.ok(bar.dpadTopButton.clicked and source.GamepadTargetLogic.wasModifierUsed)
+        main.raid=true
+        bar:OnEvent("GROUP_ROSTER_UPDATE")
+        T.ok(main.active)
+        bar.dpadLeftButton:GetScript("OnClick")(bar.dpadLeftButton,"LeftButton",false)
+        T.eq(main.down,false)
+        local old=bar.faceTopButton
+        H.stub(source.CVarCallbackRegistry,"GetCVarValueBool",function() return true end)
+        bar:SetUpActionButtons()
+        T.eq(old.raidTargetUpdateOwner,nil)
+        T.eq(bar.faceBottomButton,bar.Left.ActionButton4)
+        T.eq(bar.dpadBottomButton:GetAttribute("unit"),nil)
+        bar:OnHide()
+        T.eq(main.active,false)
+        T.eq(main.left,nil)
+    end)
+    targetBarTest("hostile markers and repeat state","GamepadHostileTargetingActionBarMixin",function(bar,main,units,source)
+        units.target=true
+        local marker,b=bar.faceTopButton,bar.faceLeftButton
+        main.marker=2
+        marker:GetScript("OnClick")(marker,"LeftButton",true)
+        T.eq(main.marker,1)
+        T.ok(marker.IconOverlay:IsShown())
+        marker:GetScript("OnClick")(marker,"LeftButton",true)
+        T.eq(main.marker,0)
+        H.stub(source,"GetInventoryItemID",function() return 99 end)
+        H.stub(source,"UnitClassBase",function() return "HUNTER" end)
+        H.stub(source.C_SpellBook,"IsSpellKnown",function() return true end)
+        H.stub(source.C_Spell,"GetSpellTexture",function() return 101 end)
+        H.stub(source.C_Spell,"IsSpellInRange",function() return false end)
+        H.stub(source.C_Spell,"IsAutoRepeatSpell",function() return main.repeatOn end)
+        H.stub(source.C_Spell,"CancelAutoRepeatSpell",function() main.repeatOn=false end)
+        bar:OnShow()
+        T.eq(b:GetAttribute("spell"),75)
+        T.ok(bar.rangedSpellRangeTicker and b.known and not b.inside)
+        bar:OnEvent("SPELL_UPDATE_COOLDOWN",75)
+        T.eq(b.updates,2)
+        main.repeatOn=true
+        bar:OnEvent("START_AUTOREPEAT_SPELL")
+        T.ok(b.flashing and b:GetChecked())
+        b:GetScript("OnClick")(b,"LeftButton",true)
+        T.eq(main.repeatOn,false)
+        bar:OnEvent("STOP_AUTOREPEAT_SPELL")
+        T.eq(b.flashing,false)
+        H.stub(source,"UnitClassBase",function() return "MAGE" end)
+        H.stub(source.C_Item,"GetItemInfoInstant",function()
+            return 99,nil,nil,nil,nil,Enum.ItemClass.Weapon,Enum.ItemWeaponSubclass.Wand
+        end)
+        bar:OnEvent("PLAYER_EQUIPMENT_CHANGED")
+        T.eq(b.spellID,5019)
+        H.stub(source.C_SpellBook,"IsSpellKnown",function() return false end)
+        bar:OnEvent("PLAYER_EQUIPMENT_CHANGED")
+        T.eq(b.spellID,nil)
+        T.eq(bar.rangedSpellRangeTicker,nil)
+        H.stub(source.C_SpellBook,"IsSpellKnown",function() return true end)
+        bar:OnEvent("PLAYER_EQUIPMENT_CHANGED")
+        T.ok(bar.rangedSpellRangeTicker)
+        bar:OnHide()
+        T.eq(bar.rangedSpellRangeTicker,nil)
+        bar:ResetFaceLeft()
+        T.eq(b:GetAttribute("spell"),nil)
+        T.eq(b.SetChecked,bar.prevSetChecked)
+    end)
+    targetBarTest("shortcuts and stacked overrides","GamepadShortcutsActionBarMixin",function(bar,main,units,source)
+        local base=bar:GetParent().Bar
+        local other=CreateFrame("Frame",nil,bar:GetParent())
+        function other:IsBarActivelyOverridingActionBar(b) return b==base end
+        base.modifierIcon=base:CreateTexture()
+        base.modifierIcon:SetPoint("CENTER",base,"CENTER",2,3)
+        bar.pagingUnitOwner={overrideBars={bar,other},ActionBarModKeyDownStateCheck=nop,
+            targetingBarsSharedState={FadeOutInactiveBars=function() main.fade=true end,
+                RestoreInactiveBars=function() main.fade=false end}}
+        bar:RefreshActionBarVisibility()
+        T.ok(not bar:IsShown())
+        bar:OnInputModifierStateChanged(true)
+        T.ok(bar:IsShown() and not base:IsShown() and not other:IsShown() and main.fade)
+        T.eq(base.modifierIcon:GetParent(),bar)
+        T.ok(bar:IsBarActivelyOverridingActionBar(base))
+        H.stub(source,"RunNextFrame",function(fn) main.refresh=fn end)
+        H.stub(source,"BuffFrame",{IsShown=function() return true end,HasActiveAura=function() return false end})
+        bar:OnShow()
+        main.refresh()
+        T.eq(bar.faceTopButton:GetAlpha(),77/255)
+        units.focus=true
+        bar:OnEvent("UNIT_PORTRAIT_UPDATE","focus")
+        T.eq(bar.faceBottomButton.SpecialActionIcon.unit,"focus")
+        function main:NextActionBarPage() self.next=true end
+        local click=bar.dpadRightButton:GetScript("OnClick")
+        click(bar.dpadRightButton,"LeftButton",false)
+        T.eq(main.next,nil)
+        click(bar.dpadRightButton,"LeftButton",true)
+        T.ok(main.next)
+        bar:OnHide()
+        bar:OnInputModifierStateChanged(false)
+        T.ok(other:IsShown() and not bar:IsShown() and not main.fade)
+        T.eq(base.modifierIcon:GetParent(),other)
+    end)
+end
 W.finish()
