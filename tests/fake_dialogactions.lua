@@ -16,6 +16,7 @@ local function define(key,fields)
         elseif row[field]==nil then row[field]=value end
     end
 end
+if st.genericConfirmation then define("GENERIC_CONFIRMATION",st.genericConfirmation()) end
 local function clear(d)
     ChatFrameUtil.FocusActiveWindow()
     d:GetEditBox():SetText("")
@@ -216,14 +217,27 @@ input("NAME_CHAT",NAME_CHAT_WINDOW,31,function(box,id)
     box:SetText("")
     FCF_DockUpdate()
 end,nil,{channel=true})
-input("CHAT_CHANNEL_PASSWORD",CHAT_PASSWORD_NOTICE_POPUP,31,function(box,name)
+local sound=SOUNDKIT and SOUNDKIT.IG_PLAYER_INVITE
+local function join(name,password,mark)
     local f=DEFAULT_CHAT_FRAME
-    local zone,channel=JoinPermanentChannel(name,box:GetText(),f:GetID(),1)
+    local zone,channel=JoinPermanentChannel(name,password,f:GetID(),1)
     if not zone then return end
     local i=1
     while f.channelList[i] do i=i+1 end
     f.channelList[i],f.zoneChannelList[i]=channel or name,zone
-    StaticPopupDialogs.CHAT_CHANNEL_INVITE.inviteAccepted=1
+    if mark then StaticPopupDialogs.CHAT_CHANNEL_INVITE.inviteAccepted=1 end
+    return true
+end
+local skip
+if not era then skip=1 end
+define("CHAT_CHANNEL_INVITE",{text=CHAT_INVITE_NOTICE_POPUP,button1=ACCEPT,button2=DECLINE,sound=sound,
+    timeout=CHANNEL_INVITE_TIMEOUT or 60,whileDead=1,hideOnEscape=1,skipGamepadAutoFocus=skip,
+    OnShow=function() StaticPopupDialogs.CHAT_CHANNEL_INVITE.inviteAccepted=nil end,
+    OnAccept=function(_,name) join(name) end,OnCancel=function(_,name) DeclineChannelInvite(name) end,
+    EditBoxOnEnterPressed=function(box,name) if join(name,nil,true) then box:GetParent():Hide() end end,
+    EditBoxOnEscapePressed=function(box) StaticPopup_StandardEditBoxOnEscapePressed(box) end})
+input("CHAT_CHANNEL_PASSWORD",CHAT_PASSWORD_NOTICE_POPUP,31,function(box,name)
+    join(name,box:GetText(),true)
 end,nil,{channel=true,button1=OKAY,timeout=60,sound=SOUNDKIT and SOUNDKIT.IG_PLAYER_INVITE})
 
 local function confirm(key,accept,yesNo,show,sub)
@@ -268,7 +282,6 @@ for key,method in pairs({GUILD_PROMOTE_CONFIRM="Promote",GUILD_DEMOTE_CONFIRM="D
     define(key,{text="%s",button1=YES,button2=NO,timeout=0,exclusive=1,hideOnEscape=1,
         OnAccept=function(_,name) C_GuildInfo[method](name) end})
 end
-local sound=SOUNDKIT and SOUNDKIT.IG_PLAYER_INVITE
 define("PARTY_INVITE",{text="%s",button1=ACCEPT,button2=DECLINE,sound=sound,timeout=60,whileDead=1,
     skipGamepadAutoFocus=not era and 1 or nil})
 define("DUEL_REQUESTED",{text=DUEL_REQUESTED,button1=ACCEPT,button2=DECLINE,sound=sound,timeout=60,hideOnEscape=1,
@@ -609,3 +622,67 @@ define("DEATH",{text=DEATH_RELEASE_TIMER,button1=DEATH_RELEASE,button2=USE_SOULS
     OnButton4=not era and function() OpenDeathRecapUI() return true end or nil,
     DisplayButton2=function() local a=GameDialogDefsUtil.GetSelfResurrectDialogOptions() return a~=nil end,
     DisplayButton3=function() local _,b=GameDialogDefsUtil.GetSelfResurrectDialogOptions() return b~=nil end})
+
+-- Blizzard_Settings_Shared/Blizzard_Dialogs.lua
+define("GAME_SETTINGS_APPLY_DEFAULTS",{text=CONFIRM_RESET_INTERFACE_SETTINGS,button1=ALL_SETTINGS,
+    button2=CANCEL,button3=CURRENT_SETTINGS,hideOnEscape=1,whileDead=1,fullScreenCover=true,
+    OnAccept=function() SettingsPanel:SetAllSettingsToDefaults() end,
+    OnAlt=function() SettingsPanel:SetCurrentCategorySettingsToDefaults() end})
+define("GAME_SETTINGS_CONFIRM_DISCARD",{text=SETTINGS_CONFIRM_DISCARD,button1=SETTINGS_UNAPPLIED_EXIT,
+    button2=SETTINGS_UNAPPLIED_APPLY_AND_EXIT,button3=SETTINGS_UNAPPLIED_CANCEL,selectCallbackByIndex=true,
+    hideOnEscape=1,whileDead=1,fullScreenCover=true,
+    OnButton1=function() SettingsPanel:ExitWithoutCommit() end,OnButton2=function() SettingsPanel:ExitWithCommit() end})
+define("GAME_SETTINGS_TIMED_CONFIRMATION",{text="",button1=SETTINGS_CONFIRM_TIMEOUT_BUTTON,
+    button2=SETTINGS_CANCEL_TIMEOUT_BUTTON,whileDead=1,fullScreenCover=true,
+    OnAccept=function() SettingsPanel:DiscardRevertableSettings() end,OnCancel=function() SettingsPanel:RevertSettings() end,
+    OnShow=function(d,duration) d.duration=duration end,OnHide=function(d) d.duration=nil end,
+    OnUpdate=function(d,elapsed)
+        d.duration=d.duration-elapsed
+        d:SetText(SETTINGS_TIMED_CONFIRMATION:format(math.max(d.duration+1,1)))
+        d:Resize("GAME_SETTINGS_TIMED_CONFIRMATION")
+    end})
+define("CONFIRM_RESET_TO_DEFAULT_KEYBINDINGS",{text=CONFIRM_RESET_KEYBINDINGS,button1=OKAY,button2=CANCEL,
+    whileDead=1,fullScreenCover=true,showAlert=1,timeout=0,OnAccept=function() KeybindListener:ResetBindingsToDefault() end})
+
+for _,key in ipairs({"CREATE_COMBAT_FILTER","COPY_COMBAT_FILTER"}) do
+    input(key,ENTER_FILTER_NAME,32,function(box,data)
+        if key=="COPY_COMBAT_FILTER" then CombatConfig_CreateCombatFilter(box:GetText(),data)
+        else CombatConfig_CreateCombatFilter(box:GetText()) end
+    end,nil,{channel=true,OnHide=function(d) d:GetEditBox():SetText("") end})
+end
+local function reset(key,label,action,button,onEscape)
+    define(key,{text=label,button1=button or ACCEPT,button2=CANCEL,timeout=0,exclusive=1,
+        hideOnEscape=1,whileDead=1,OnAccept=action,EditBoxOnEscapePressed=onEscape})
+end
+reset("CONFIRM_COMBAT_FILTER_DELETE",CONFIRM_COMBAT_FILTER_DELETE,function() CombatConfig_DeleteCurrentCombatFilter() end,OKAY)
+reset("CONFIRM_COMBAT_FILTER_DEFAULTS",CONFIRM_COMBAT_FILTER_DEFAULTS,function() CombatConfig_SetCombatFiltersToDefault() end,OKAY)
+reset("CONFIRM_RESET_TEXTTOSPEECH_SETTINGS",CONFIRM_TEXT_TO_SPEECH_RESET,function() TextToSpeechFrame_SetToDefaults() end)
+reset("CONFIRM_REDOCK_CHAT",CONFIRM_REDOCK_CHAT,function() RedockChatWindows() end)
+reset("RESET_CHAT",RESET_CHAT_WINDOW,function()
+    FCF_ResetChatWindows()
+    if ChatConfigFrame:IsShown() then
+        if era then ChatConfig_UpdateChatSettings() else ChatConfig_ResetChatSettings() end
+    end
+end,nil,era and escape or function(box) StaticPopup_StandardEditBoxOnEscapePressed(box) end)
+define("TTS_CONFIRM_SAVE_SETTINGS",{text=TTS_CONFIRM_SAVE_SETTINGS,button1=YES,button2=CANCEL,OnAccept=function()
+    TextToSpeechFrame_LoadLegacySettings()
+    TextToSpeechFrame_Update(TextToSpeechFrame)
+end})
+define("VOTE_BOOT_PLAYER",{text=VOTE_BOOT_PLAYER,button1=YES,button2=NO,showAlert=true,noCancelOnReuse=1,
+    whileDead=1,interruptCinematic=1,timeout=0,skipGamepadAutoFocus=skip,
+    StartDelay=function(_,data) return data and 0 or 3 end,
+    OnAccept=function() SetLFGBootVote(true) end,OnCancel=function() SetLFGBootVote(false) end})
+define("CONFIRM_BLOCK_INVITES",{text=BLOCK_INVITES_CONFIRMATION,button1=ACCEPT,button2=CANCEL,
+    timeout=0,whileDead=1,hideOnEscape=1,OnAccept=function(_,id)
+        if era then BNSetBlocked(id,true) else C_BattleNet.SetBlocked(id,true) end
+        BNDeclineFriendInvite(id)
+    end})
+define("REGIONAL_CHAT_DISABLED",{text=REGIONAL_RESTRICT_CHAT_DIALOG_TITLE,subText=REGIONAL_RESTRICT_CHAT_DIALOG_MESSAGE,
+    button1=REGIONAL_RESTRICT_CHAT_DIALOG_ENABLE,button2=REGIONAL_RESTRICT_CHAT_DIALOG_DISABLE,timeout=0,
+    hideOnEscape=false,exclusive=1,OnAccept=function() Settings.OpenToCategory(Settings.SOCIAL_CATEGORY_ID) end,
+    OnShow=function() C_SocialRestrictions.AcknowledgeRegionalChatDisabled() end})
+define("CHAT_CONFIG_DISABLE_CHAT",{text=RESTRICT_CHAT_CONFIG_DIALOG_MESSAGE,button1=RESTRICT_CHAT_CONFIG_DIALOG_DISABLE,
+    button2=RESTRICT_CHAT_CONFIG_DIALOG_CANCEL,timeout=0,exclusive=1,OnAccept=function()
+        C_SocialRestrictions.SetChatDisabled(true)
+        ChatConfigFrame_OnChatDisabledChanged(true)
+    end})

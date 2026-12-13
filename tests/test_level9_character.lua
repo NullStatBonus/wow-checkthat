@@ -18597,4 +18597,150 @@ for _,client in ipairs({"era","forever"}) do
         T.ok(p.PlaySampleAlternateButton:IsEnabled())
     end)
 end
+for _,client in ipairs({"era","forever"}) do
+    local era=client=="era"
+    local function gossipTest(name,fn)
+        test("gossip controls: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local g,source=_G,H.uiSourceDir(client)
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=source,clock={start=1},
+                inspectUISource=source and function(_,scope) g=scope end})
+            st.onUIFailure=function(path) error(path) end
+            local f=Mixin(CreateFrame("Frame"),GossipFrameMixin)
+            H.stub(g,"GossipFrame",f)
+            f.GreetingPanel={GoodbyeButton=CreateFrame("Button"),ScrollBox={}}
+            fn(f,g,st.character)
+        end)
+    end
+    gossipTest("order, selection and continuation",function(f,g,c)
+        c.set({gossip={options={{orderIndex=7},{orderIndex=2}}}})
+        GossipFrameSharedMixin.HandleShow(f)
+        T.eq(f.gossipOptions[1].orderIndex,2)
+        local b=Mixin(CreateFrame("Button"),GossipSharedTitleButtonMixin,GossipOptionButtonMixin)
+        b.Icon=b:CreateTexture()
+        b:Setup({name="Talk",flags=0,orderIndex=2,spellID=13,icon=15,overrideIconID=17})
+        T.eq(b:GetText(),"Talk")
+        T.eq(b.Icon:GetTexture(),17)
+        T.eq(b.spellID,13)
+        b:OnClick()
+        T.eq(c.state().gossip.selected.id,2)
+        H.stub(g,"HideUIPanel",function(panel) panel:Hide() end)
+        f:HandleHide(true)
+        T.eq(f:IsShown(),false)
+        f:OnHide()
+        T.eq(f.interactionIsContinuing,nil)
+        T.eq(#f.gossipOptions,0)
+        T.eq(#C_GossipInfo.GetOptions(),2)
+        f:OnHide()
+        T.eq(#C_GossipInfo.GetOptions(),0)
+        c.set({gossip={options={{orderIndex=5,gossipOptionID=33,selectOptionWhenOnlyOption=true}}}})
+        GossipFrameSharedMixin.HandleShow(f)
+        T.eq(c.state().gossip.selected.id,33)
+    end)
+    gossipTest("quest rows and greeting",function(f,g,c)
+        c.set({gossip={text="Hello",availableQuests={{questID=9}},activeQuests={{questID=12}}}})
+        local box=f.GreetingPanel.ScrollBox
+        function box:SetDataProvider(p) self.provider=p end
+        function f:SetTitle(t) self.title=t end
+        function f:SetPortraitToAsset(t) self.asset=t end
+        function f:UpdateTheme() self.themed=true end
+        f.NameFrame={Name=f:CreateFontString()}
+        f.gossipOptions={{orderIndex=1}}
+        GossipFrameSharedMixin.Update(f)
+        T.ok(f.themed)
+        T.ok(f.hasActiveQuests)
+        local p=box.provider
+        T.eq(p:GetSize(),8)
+        T.eq(p:Find(4).info.questID,9)
+        T.eq(p:Find(6).info.questID,12)
+        T.eq(p:Find(8).index,3)
+        local t=Mixin(CreateFrame("Frame"),GossipGreetingTextMixin)
+        t.GreetingText=t:CreateFontString()
+        t:Setup(p:Find(1).text)
+        T.eq(t:GetWidth(),270)
+        T.eq(t.GreetingText:GetText(),"Hello")
+        f:SetGossipTitle("Keeper")
+        T.eq(f.title,"Keeper")
+        if era then
+            GossipFrameSharedMixin.SetGossipTitle(f,"Guide")
+            T.eq(f.NameFrame.Name:GetText(),"Guide")
+        else
+            T.ok(f.hasAvailableQuests)
+            f:SetGossipTutorialMode(true)
+            local b={Setup=function(self,q) self.id=q.questID end}
+            f:AvailableQuestButtonInit(b,p:Find(4))
+            T.eq(f:GetTutorialButtons()[1].id,9)
+            T.eq(f.GreetingPanel.GoodbyeButton:IsShown(),false)
+        end
+    end)
+    gossipTest("load, refresh and scroll factories",function(f,g)
+        local view,changed
+        H.stub(g.ScrollUtil,"InitScrollBoxListWithScrollBar",function(_,_,v) view=v end)
+        H.stub(g,"CreateScrollBoxListLinearView",function()
+            return {SetElementExtentCalculator=function(self,fn) self.extent=fn end,
+                SetElementFactory=function(self,fn) self.factory=fn end}
+        end)
+        if not era then
+            H.stub(g.Settings,"SetOnValueChangedCallback",function(_,fn) changed=fn end)
+            function f:RegisterForTransitions() self.transitions=true end
+        end
+        f.Inset=CreateFrame("Frame")
+        f:OnLoad()
+        T.ok(f:IsEventRegistered("QUEST_LOG_UPDATE"))
+        T.eq(view.extent(1,{}),16)
+        view.factory(function(name,init)
+            T.eq(name,"GossipTitleOptionButtonTemplate")
+            T.eq(type(init),"function")
+        end,{buttonType=3})
+        if not era then
+            T.ok(f.transitions)
+            local old=view
+            changed()
+            T.ok(view~=old)
+        end
+        local updates=0
+        function f:Update() updates=updates+1 end
+        f.hasAvailableQuests=true
+        f:OnEvent("QUEST_LOG_UPDATE")
+        T.eq(updates,era and 0 or 1)
+        f.hasActiveQuests=true
+        f:OnEvent("QUEST_LOG_UPDATE")
+        T.eq(updates,era and 1 or 2)
+        f.FriendshipStatusBar={Update=function(self) self.updated=true end}
+        if era then
+            function f:HandleShow() self.opened=true end
+            f:OnEvent("GOSSIP_SHOW")
+            T.ok(f.opened)
+        else
+            function f:RegisterBackgroundTexture(_,kit) self.kit=kit end
+            f:HandleShow("book")
+            T.eq(f.kit,"book")
+        end
+        T.ok(f.FriendshipStatusBar.updated)
+        T.eq(updates,era and 2 or 3)
+    end)
+    if not era then
+        gossipTest("gamepad and quest callbacks",function(f,g)
+            local close=CreateFrame("Button")
+            H.stub(g,"GossipFrameCloseButton",close)
+            f:InitializeGamepad()
+            T.eq(close:IsShown(),false)
+            f:UninitializeGamepad()
+            T.ok(f.GreetingPanel.GoodbyeButton:IsShown())
+            T.ok(close:IsShown())
+            local b=CreateFromMixins(GossipQuestButtonMixin)
+            local cancelled={}
+            H.stub(g,"QuestEventListener",{AddCancelableCallback=function(_,id)
+                return function() table.insert(cancelled,id) end
+            end})
+            b:AddCallbackForQuest(1,function() end)
+            b:AddCallbackForQuest(2,function() end)
+            T.same(cancelled,{1})
+            b:OnHide()
+            T.same(cancelled,{1,2})
+            T.eq(b.cancelCallback,nil)
+        end)
+    end
+end
 W.finish()

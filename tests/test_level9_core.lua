@@ -11,6 +11,217 @@ for _, client in ipairs({ "era", "forever" }) do
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
+    local function barCheck(name,fn)
+        test("bar controls: "..client.." "..name,function()
+            local st=utilityClient()
+            st.onUIFailure=function(path,err) error(path.." "..tostring(err)) end
+            fn()
+        end)
+    end
+    barCheck("grid reasons, spacers, flyouts and dividers",function()
+        local bar=Mixin(CreateFrame("Frame","CTTestBar"),ActionBarMixin)
+        bar.numButtons,bar.commandNamePrefix,bar.isHorizontal=4,"CT",true
+        bar.numRows,bar.showGridEventName,bar.hideGridEventName=1,"ACTIONBAR_SHOWGRID","ACTIONBAR_HIDEGRID"
+        local function button(self)
+            return self.index==1
+        end
+        local create=CreateFrame
+        H.stub(_G,"CreateFrame",function(kind,...)
+            local b=create(kind,...)
+            if kind=="CheckButton" then
+                b.HasAction=button
+                function b:GetShowGrid() return self.grid end
+                function b:SetShowGrid(show) self.grid=show end
+            end
+            return b
+        end)
+        function bar:UpdateGridLayout() self.laidOut=true end
+        bar:ActionBar_OnLoad()
+        T.ok(bar.laidOut)
+        T.ok(bar:IsEventRegistered(bar.showGridEventName))
+        local b=bar.actionButtons[2]
+        T.eq(b.commandName,"CTBUTTON2")
+        T.eq(b:GetParent(),b.container)
+        T.eq(b:IsShown(),false)
+        T.eq(#bar.shownButtonContainers,4)
+        bar.noSpacers=true
+        bar.actionButtons[3]:SetAttribute("statehidden",true)
+        H.stub(_G,"GetCursorInfo",function() return "spell" end)
+        H.stub(QuickKeybindFrame,"IsShown",function() return false end)
+        if client=="forever" then
+            H.stub(InputUtil,"IsGamepadUIEnabled",function() return true end)
+            bar:ActionBar_OnEvent(bar.showGridEventName)
+            T.eq(bar:GetShowAllButtons(),false)
+            H.stub(InputUtil,"IsGamepadUIEnabled",function() return false end)
+        end
+        bar.UpdateDividers=MainActionBarMixin.UpdateDividers
+        bar.enableDividers=true
+        bar:ActionBar_OnEvent(bar.showGridEventName)
+        T.eq(bar:GetFrameStrata(),"TOOLTIP")
+        T.eq(#bar.shownButtonContainers,3)
+        T.eq(bar.HorizontalDividersPool:GetNumActive(),1)
+        bar:SetShowGrid(true,ACTION_BUTTON_SHOW_GRID_REASON_SPELLCOLLECTION)
+        bar:ActionBar_OnEvent(bar.hideGridEventName)
+        T.ok(bar:GetShowAllButtons())
+        T.eq(bar:GetFrameStrata(),"MEDIUM")
+        H.stub(QuickKeybindFrame,"IsShown",function() return true end)
+        bar:SetShowGrid(false,ACTION_BUTTON_SHOW_GRID_REASON_SPELLCOLLECTION)
+        T.ok(bar:GetShowAllButtons())
+        H.stub(QuickKeybindFrame,"IsShown",function() return false end)
+        bar:SetShowGrid(false,ACTION_BUTTON_SHOW_GRID_REASON_SPELLCOLLECTION)
+        T.eq(bar:GetShowAllButtons(),false)
+        T.eq(bar.HorizontalDividersPool:GetNumActive(),0)
+        function bar:GetCenter() return 0,GetScreenHeight() end
+        T.eq(bar:GetSpellFlyoutDirection(),"DOWN")
+        bar.isHorizontal=false
+        bar:UpdateSpellFlyoutDirection()
+        T.eq(bar:GetSpellFlyoutDirection(),"RIGHT")
+    end)
+    barCheck("multi bar grids, arrow atlases and input mode",function()
+        local bars={MultiBarBottomLeft,MultiBarBottomRight,MultiBarRight,MultiBarLeft,MultiBar5,MultiBar6,MultiBar7}
+        for _,b in ipairs(bars) do H.stub(b,"SetShowGrid",function(self,show,reason) self.grid=show and reason end) end
+        MultiActionBar_ShowAllGrids(2)
+        for _,b in ipairs(bars) do T.eq(b.grid,2) end
+        MultiActionBar_HideAllGrids(2)
+        for _,b in ipairs(bars) do T.eq(b.grid,false) end
+        local arrow=CreateFromMixins(MainActionBarSwappableButtonMixin)
+        for _,state in ipairs({"Normal","Pushed","Disabled","Highlight"}) do
+            arrow["Get"..state.."Texture"]=function() return {defaultAtlas=state,alternateAtlas=state.."Alt"} end
+            arrow["Set"..state.."Atlas"]=function(self,a) self[state]=a end
+        end
+        arrow:SwapToAlternateAtlas()
+        T.eq(arrow.Normal,"NormalAlt")
+        arrow:SwapToDefaultAtlas()
+        T.eq(arrow.Disabled,"Disabled")
+        if client=="forever" then
+            local hidden
+            H.stub(MainActionBar,"UpdateEndCaps",function(_,hide) hidden=hide end)
+            MainActionBar_InitializeGamepad()
+            T.ok(hidden)
+            T.eq(MicroMenu:IsShown(),false)
+            MainActionBar_InitializeMKB()
+            T.ok(BagsBar:IsShown())
+            MainActionBar_UnInitializeMKB()
+            T.eq(BagsBar:IsShown(),false)
+        end
+    end)
+    barCheck("paging, attachment, scale and art",function()
+        local bar=Mixin(CreateFrame("Frame",nil,UIParent),MainActionBarMixin)
+        H.stub(_G,"MainActionBar",bar)
+        local page=CreateFrame("Frame")
+        bar.EndCaps,bar.ActionBarPageNumber,bar.BorderArt=CreateFrame("Frame"),page,CreateFrame("Frame")
+        page.Text=page:CreateFontString()
+        bar:OnLoad()
+        T.eq(bar.state,"player")
+        T.eq(not not bar:IsEventRegistered("PLAYER_ENTERING_WORLD"),client=="forever")
+        bar:SetYOffset(17)
+        T.eq(bar:GetYOffset(),17)
+        bar:SetPoint("TOP",UIParent,"TOP",5,6)
+        bar:AttachToFrame(page)
+        T.eq(bar:IsInDefaultPosition(),false)
+        bar:DetachFromFrame(UIParent)
+        T.eq(bar:GetParent(),page)
+        bar:DetachFromFrame(page)
+        T.eq(bar:GetPoint(),"TOP")
+        bar:EditModeSetScale(2)
+        T.eq(bar.BorderArt:GetScale(),2)
+        T.eq(page:GetScale(),1)
+        bar:EditModeSetScale(.5)
+        T.eq(bar.EndCaps:GetScale(),.5)
+        T.eq(bar:GetEndCapsFrameLevel(),bar.EndCaps:GetFrameLevel())
+        local current=1
+        H.stub(C_ActionBar,"GetActionBarPage",function() return current end)
+        H.stub(C_ActionBar,"SetActionBarPage",function(n) current=n end)
+        H.stub(QuickKeybindFrame,"IsShown",function() return false end)
+        MainActionBarDownButtonMixin:OnClick()
+        T.eq(current,6)
+        bar:OnEvent("ACTIONBAR_PAGE_CHANGED")
+        T.eq(page.Text:GetText(),6)
+        MainActionBarUpButtonMixin:OnClick()
+        T.eq(current,1)
+        ActionBar_PageUp()
+        T.eq(current,2)
+        ActionBar_PageDown()
+        T.eq(current,1)
+        bar.EndCaps.LeftEndCap,bar.EndCaps.RightEndCap=CreateFrame("Frame"),CreateFrame("Frame")
+        for _,cap in ipairs({bar.EndCaps.LeftEndCap,bar.EndCaps.RightEndCap}) do cap.Texture=cap:CreateTexture() end
+        function bar:IsInDefaultPosition() return true end
+        function bar:IsSystemSettingDefault() return true end
+        function bar:GetSettingValue() return 1 end
+        page.UpButton={SwapToDefaultAtlas=function(self) self.default=true end,SwapToAlternateAtlas=function(self) self.default=false end}
+        page.DownButton=page.UpButton
+        H.stub(_G,"UnitFactionGroup",function() return "Horde" end)
+        H.stub(MicroMenu,"ResetMicroMenuPosition",function() end)
+        bar:OnShow()
+        T.eq(bar.EndCaps:IsShown(),client=="forever")
+        if client=="era" then
+            T.ok(page.UpButton.default)
+            function bar:IsInDefaultPosition() return false end
+            bar:OnEvent("NEUTRAL_FACTION_SELECT_RESULT")
+            T.eq(page.UpButton.default,false)
+        end
+        bar:OnHide()
+        T.eq(bar.EndCaps:IsShown(),false)
+    end)
+    barCheck("visibility separates external and combat state",function()
+        local bar=Mixin(CreateFrame("Frame"),ActionBarMixin,EditModeActionBarMixin)
+        H.stub(EditModeManagerFrame,"IsEditModeActive",function() return false end)
+        H.stub(EditModeManagerFrame,"UpdateActionBarLayout",function(_,b) T.eq(b,bar) end)
+        function bar:ActionBar_OnLoad() end
+        function bar:OnSystemLoad() self:SetupVisibilityFunctionOverrides() end
+        function bar:ShouldBreakSnappedFramesOnHide() return false end
+        bar:EditModeActionBar_OnLoad()
+        bar.visibility="InCombat"
+        H.stub(_G,"UnitAffectingCombat",function() return false end)
+        bar:EditModeActionBar_OnEvent("PLAYER_REGEN_ENABLED")
+        T.ok(bar:IsShown())
+        T.eq(bar:IsShownBase(),false)
+        bar.showAllButtons=2
+        bar:UpdateVisibility()
+        T.ok(bar:IsShownBase())
+        bar:SetShown(false)
+        T.eq(bar:IsShown(),false)
+        bar:SetShown(true)
+        T.ok(bar:IsShownBase())
+        function bar:IsInitialized() return true end
+        T.ok(bar:ShouldUpdateGrid())
+        T.ok(bar.gridInitialized)
+    end)
+    barCheck("possess slots and taxi cancellation",function()
+        local bar=Mixin(CreateFrame("Frame"),PossessActionBarMixin)
+        function bar:SetShowGrid(show,reason) self.grid=show and reason end
+        bar:PossessActionBar_OnLoad()
+        T.eq(bar.grid,ACTION_BUTTON_SHOW_GRID_REASON_CVAR)
+        bar.actionButtons={}
+        for i=1,2 do
+            local b=Mixin(CreateFrame("CheckButton"),PossessButtonMixin)
+            b:SetID(i)
+            b.index,b.icon,b.cooldown=i,b:CreateTexture(),CreateFrame("Cooldown")
+            b:OnLoad()
+            bar.actionButtons[i]=b
+        end
+        local cancel=bar.actionButtons[2]
+        function bar:UpdateShownButtons() self.updated=true end
+        H.stub(_G,"GetPossessInfo",function(i) return 100+i,200+i,i==2 end)
+        H.stub(_G,"UnitHasVehicleUI",function() return false end)
+        H.stub(C_ActionBar,"IsPossessBarVisible",function() return true end)
+        bar:Hide()
+        bar:Update()
+        T.ok(bar.updated and bar:IsShown())
+        T.eq(cancel.icon:GetTexture(),102)
+        T.eq(cancel.cooldown:IsShown(),false)
+        T.ok(cancel:HasAction())
+        if client=="forever" then T.eq(cancel:GetActionButtonInfo().id,202) end
+        local landed
+        H.stub(_G,"UnitOnTaxi",function() return true end)
+        H.stub(_G,"TaxiRequestEarlyLanding",function() landed=true end)
+        cancel:OnClick()
+        T.ok(landed and cancel:GetChecked())
+        T.eq(cancel:IsEnabled(),false)
+        bar.BackgroundArtTextures={cancel.icon}
+        bar:SetBackgroundArtShown(false)
+        T.eq(cancel.icon:IsShown(),false)
+    end)
     test("key controls: "..client.." press, overlap, release and mouse input",function()
         local st=utilityClient()
         st.onUIFailure=function(path) error(path) end

@@ -13021,4 +13021,184 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    local label="friend controls: "..client.." "
+    local era=client=="era"
+    local function setup(packaged)
+        local source
+        if not packaged then source=H.uiSourceDir(client) end
+        local st=uisClient(client,source,{start=1})
+        st.onUIFailure=function(path) error(path) end
+        local calls={}
+        local function record(...) calls[#calls+1]={...} end
+        H.stub(_G,"FriendsFrame",{})
+        H.stub(_G,"PlaySound",function() end)
+        H.stub(_G,"C_FriendList",{
+            GetFriendInfoByIndex=function(i) return {connected=i==4,name="Friend"..i,guid="G"} end,
+            SetSelectedFriend=record,RemoveFriendByIndex=record,AddFriend=record,
+            IsLegacyFriendSystemEnabled=function() return true end,
+        })
+        return calls,record
+    end
+    test(label.."selection, whisper eligibility and removal",function()
+        local calls,record=setup()
+        H.stub(_G,"BNSetSelectedFriend",record)
+        H.stub(_G,"FriendsListFrame",{ScrollBox={FindFrameByPredicate=function(_,match)
+            if match(nil,{buttonType=3,id=4}) then return {LockHighlight=function() record("lock") end,
+                UnlockHighlight=function() record("unlock") end} end
+        end}})
+        H.stub(_G,"FriendsFrameSendMessageButton",CreateFrame("Button"))
+        T.eq(FriendsList_CanWhisperFriend(3,5),false)
+        T.eq(FriendsList_CanWhisperFriend(2,5),true)
+        T.eq(FriendsList_CanWhisperFriend(9,5),false)
+        FriendsFrame_RemoveFriend()
+        FriendsFrame_SelectFriend(3,4)
+        T.eq(FriendsFrame.selectedFriendType,3)
+        if era then T.eq(FriendsFrame.selectedFriend,nil); FriendsFrame.selectedFriend=4
+        else T.eq(FriendsFrame.selectedFriend,4); T.ok(FriendsFrameSendMessageButton:IsEnabled()) end
+        FriendsFrame_RemoveFriend()
+        FriendsFrame_SelectFriend(2,6)
+        T.same(calls,era and {{4},{4},{6}} or {{4},{"lock"},{4},{6},{"unlock"}})
+    end)
+    -- Source chat, summon and popup handlers capture their own UI dependencies.
+    test(label.."packaged message, summon and popup callbacks",function()
+        local calls,record=setup(true)
+        H.stub(ChatFrameUtil,"SendTell",record)
+        H.stub(ChatFrameUtil,"SendBNetTell",record)
+        H.stub(_G,"BNGetFriendInfo",function() return 1,"Account" end)
+        H.stub(_G,"C_BattleNet",{GetFriendAccountInfo=function() return {accountName="Account"} end})
+        FriendsFrame.selectedFriend,FriendsFrame.selectedFriendType=4,3
+        FriendsFrame_SendMessage()
+        FriendsFrameSendMessageButton_OnClick()
+        FriendsFrame.selectedFriendType=2
+        FriendsFrameSendMessageButton_OnClick()
+        T.same(calls,{{"Friend4"},{"Friend4"},{"Account"}})
+        local b={}
+        H.stub(_G,"FriendsFrame_SummonButton_Update",record)
+        FriendsFrame_SummonButton_OnShow(b)
+        T.eq(calls[4][1],b)
+        H.stub(_G,"C_Glue",{IsOnGlueScreen=function() return true end})
+        H.stub(_G,"UnitPopup_OpenMenu",record)
+        FriendsFrame_ShowBNDropdown("A",false)
+        FriendsFrame_ShowBNDropdown("A",false,1,"T",b,true,7,8,9,10,11,"Tag")
+        FriendsFrame_ShowBNDropdown("A",true)
+        T.eq(calls[5][1],"BN_FRIEND_OFFLINE")
+        T.eq(calls[5][2].communityPosition,11)
+        T.eq(calls[5][2].bnetIDAccount,7)
+        T.eq(calls[5][2].battleTag,not era and "Tag" or nil)
+        T.eq(calls[6][1],era and "BN_FRIEND" or "GLUE_FRIEND")
+    end)
+    test(label.."ignore, block and mute",function()
+        local calls,record=setup()
+        FriendsFrame.IgnoreListWindow={ScrollBox={FindFrameByPredicate=function(_,match)
+            if match(nil,{squelchType=1,index=5}) then return {LockHighlight=function() record("lock") end,
+                UnlockHighlight=function() record("unlock") end} end
+        end}}
+        C_FriendList.SetSelectedIgnore=record
+        C_FriendList.GetSelectedIgnore=function() return 5 end
+        C_FriendList.DelIgnoreByIndex=record
+        C_FriendList.DelIgnore=function(name) record(name); return false end
+        H.stub(_G,"ERR_IGNORE_NOT_FOUND","missing")
+        H.stub(_G,"UIErrorsFrame",{AddExternalErrorMessage=function(_,e) record(e) end})
+        H.stub(_G,"BNSetSelectedBlock",record)
+        H.stub(_G,"BNGetSelectedBlock",function() return 3 end)
+        H.stub(_G,"BNGetBlockedInfo",function(i) return i+7 end)
+        H.stub(_G,"BNSetBlocked",record)
+        H.stub(_G,"C_BattleNet",{SetBlocked=record})
+        H.stub(_G,"SetSelectedMute",record)
+        H.stub(_G,"MutedList_Update",function() record("update") end)
+        FriendsFrame_SelectSquelched(1,5)
+        FriendsFrameUnsquelchButton_OnClick()
+        FriendsFrame_SelectSquelched(2,3)
+        FriendsFrameUnsquelchButton_OnClick()
+        FriendsFrame_UnIgnore(nil,"Unknown")
+        FriendsFrame_UnBlock(nil,11)
+        FriendsFrameMuteButton_OnClick({GetID=function() return 7 end})
+        local expected={{5},{5},{3},{10,false},{"Unknown"},{"missing"},{11,false},{7},{"update"}}
+        if not era then table.insert(expected,2,{"lock"}); table.insert(expected,5,{"unlock"}) end
+        T.same(calls,expected)
+    end)
+    test(label.."summon and account GUID",function()
+        local calls,record=setup()
+        local row={}
+        local b={GetParent=function() return row end}
+        H.stub(_G,"BNSummonFriendByIndex",record)
+        H.stub(_G,"C_RecruitAFriend",{SummonFriend=record})
+        FriendsFrame_ClickSummonButton(b)
+        row.buttonType,row.id=3,4
+        FriendsFrame_ClickSummonButton(b)
+        row.buttonType=2
+        FriendsFrame_ClickSummonButton(b)
+        T.same(calls,{era and {"Friend4"} or {"G","Friend4"},{4}})
+        H.stub(_G,"BNGetNumFriendGameAccounts",function(i) return i end)
+        H.stub(_G,"BNGetFriendGameAccountInfo",function(_,i) return unpack({[20]=i==2 and "G" or nil},1,20) end)
+        H.stub(_G,"C_BattleNet",{GetFriendNumGameAccounts=BNGetNumFriendGameAccounts,
+            GetFriendGameAccountInfo=function(_,i) return {playerGuid=i==2 and "G" or nil} end})
+        T.eq(FriendsFrame_GetPlayerGUIDFromIndex(1),nil)
+        T.eq(FriendsFrame_GetPlayerGUIDFromIndex(2),"G")
+    end)
+    test(label.."tooltip line spacing and reuse",function()
+        setup()
+        H.stub(_G,"FriendsTooltip",{height=2,maxWidth=0})
+        local line=CreateFrame("Frame"):CreateFontString()
+        line:SetSize(180,10)
+        function line:GetStringWidth() return 50 end
+        line:Hide()
+        T.eq(FriendsFrameTooltip_SetLine(line,UIParent,"Title",-3),line)
+        T.eq(FriendsTooltip.height,15)
+        T.eq(FriendsTooltip.maxWidth,58)
+        T.ok(line:IsShown())
+        FriendsFrameTooltip_SetLine(line)
+        T.eq(FriendsTooltip.height,28)
+        T.eq(line:GetText(),era and "Title" or "")
+    end)
+    test(label.."friends list visibility",function()
+        setup()
+        if era then
+            local alert=CreateFrame("Frame")
+            alert:Show()
+            H.stub(_G,"ProductChoiceFrame",{mainAlertFrame=alert})
+            H.stub(_G,"ProductChoiceFrame_OnFriendsListShown",function() alert:Hide() end)
+            FriendsListFrame_OnShow({})
+            T.ok(not alert:IsShown())
+            return
+        end
+        local list={ScrollBox=CreateFrame("Frame"),ScrollBar=CreateFrame("Frame"),FriendsDisabledText=CreateFrame("Frame"):CreateFontString()}
+        H.stub(_G,"FriendsFrameAddFriendButton",CreateFrame("Button"))
+        H.stub(_G,"SOCIAL_TAB_UNAVAILABLE","No %s")
+        H.stub(_G,"SOCIAL_UI_FRIENDS_TAB_NAME","friends")
+        H.stub(_G,"ADDING_FRIENDS_DISABLED","Disabled")
+        local disabled=true
+        H.stub(_G,"C_SocialRestrictions",{IsFriendsDisabled=function() return disabled end})
+        FriendsListFrame_OnShow(list)
+        T.eq(list.FriendsDisabledText:GetText(),"No friends")
+        T.eq(FriendsFrameAddFriendButton.disableTooltip,"Disabled")
+        T.ok(not list.ScrollBox:IsShown() and not list.ScrollBar:IsShown() and not FriendsFrameAddFriendButton:IsEnabled())
+        disabled=false
+        FriendsListFrame_OnShow(list)
+        T.eq(FriendsFrameAddFriendButton.disableTooltip,nil)
+        T.ok(list.ScrollBox:IsShown() and list.ScrollBar:IsShown() and FriendsFrameAddFriendButton:IsEnabled())
+        T.ok(not list.FriendsDisabledText:IsShown())
+    end)
+    test(label.."friend invites and dialog cleanup",function()
+        local calls,record=setup()
+        H.stub(_G,"BNGetInfo",function() return 1,"Tag",nil,nil,nil,nil,false end)
+        H.stub(_G,"BNSendFriendInvite",record)
+        H.stub(_G,"AddFriendFrame",{BNconnected=true})
+        H.stub(_G,"AddFriendNameEditBox",CreateFrame("EditBox"))
+        H.stub(_G,"AddFriendNoteEditBox",{GetText=function() return "Note" end})
+        H.stub(_G,"C_BattleNet",{AreTitleFriendsEnabled=function() return true end,
+            SendTitleFriendInviteByName=function(name) record("title",name) end})
+        H.stub(_G,"StaticPopupSpecial_Hide",function(frame) record(frame==AddFriendFrame and "add" or "report") end)
+        H.stub(_G,"StaticPopup_Hide",record)
+        T.eq(AddFriendFrame_IsValidBattlenetName("A@B"),false)
+        AddFriendNameEditBox:SetText("A#1"); AddFriendFrame_Accept()
+        AddFriendNameEditBox:SetText("B"); AddFriendFrame_Accept()
+        FriendsListFrame_OnHide()
+        local expected={{"A#1",era and "Note" or ""},{"add"},era and {"B"} or {"title","B"},{"add"},{"CONFIRM_BLOCK_INVITES"}}
+        if era then expected[6]={"report"} end
+        T.same(calls,expected)
+    end)
+end
+
 W.finish()
