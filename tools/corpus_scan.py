@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Corpus scan (#395): rank the game API, events, templates and helpers by how many addons use them.
 
-Reads addon source statically; it never runs addon code. The corpus is the pinned list in tools/corpus.json (public
+The fetch and scan commands never run addon code. The seeded command runs trusted tests. The corpus is the pinned list in tools/corpus.json (public
 repositories, each at a commit). Sources are fetched to build/corpus (git-ignored). The output, tools/clients/usage.json,
 holds only game-defined names (matched against the client census slices) and counts: never addon code or addon names.
 
@@ -16,6 +16,9 @@ import os
 import re
 import subprocess
 import sys
+import shutil
+import tempfile
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -521,6 +524,122 @@ def dumps(doc):
     return "\n".join(lines) + "\n"
 
 
+# Each change must match once and produce this exact assertion diagnostic.
+SEEDS = {
+    "load": ("SeedLib.revision", "0", "dependency revision: expected 4, got 0"),
+    "migration": ("SeedDB.count = SeedDB.old", "SeedDB.count = 0", "migrated count: expected 17, got 0"),
+    "events": ('button:RegisterEvent("BAG_UPDATE")', "", "bag event: expected true, got nil"),
+    "combat": ("and ns.pending", "and not ns.pending", "combat recovery: expected true, got nil"),
+    "server": ("ns.balance = GetMoney()", "ns.balance = 150", "settled balance: expected 50, got 150"),
+    "settings": ("not SeedDB.enabled", "SeedDB.enabled", "saved click: expected true, got false"),
+    "keyboard": ('key == "ESCAPE"', 'key == "ENTER"', "escape hides button: expected false, got true"),
+    "scroll": ("ns.row - delta", "ns.row + delta", "next row: expected 2, got 0"),
+    "background": ("if owner then", "if owner and button:IsShown() then", "hidden report: expected [SeedTests] ready=1, got nil"),
+    "replacement": ("owner == active", "active and owner.runId == active.runId", "stale reports: expected 0, got 1"),
+    "resume": ("if CheckThat.ActiveRun(addon) then", "if false then", "restored fact: expected [SeedTests] restored=17, got nil"),
+    "layout": ("8, -12", "8, 12", "top offset: expected -12, got 12"),
+}
+
+
+def verdict(control, rows, case, diagnostic):
+    if control != "verified":
+        return "invalid control"
+    if len(rows) != 1 or rows[0].get("scenario") != case:
+        return "missing or ambiguous"
+    if rows[0]["ok"]:
+        return "survived"
+    return "detected" if rows[0]["detail"].endswith(": " + diagnostic) else "wrong diagnostic"
+
+
+def seeded_report(jobs, sources=(), local=()):
+    import ct
+    clients = ("era", "forever")
+    load = {"event": "ADDON_LOADED", "source": "simulator"}
+    bag = {"event": "BAG_UPDATE", "source": "injected"}
+    money = {"event": "PLAYER_MONEY", "source": "simulator"}
+    sequences = {"migration": [load, load], "events": [bag],
+                 "combat": [bag, {"event": "PLAYER_REGEN_ENABLED", "source": "simulator"}],
+                 "server": [money, money], "background": [bag], "replacement": [bag, bag], "resume": [load, load]}
+    cases = {}
+    for key, (_, _, diagnostic) in SEEDS.items():
+        checks = [diagnostic.split(":")[0]]
+        cases[key] = {"checks": checks, "eventSequence": sequences[key]} if key in sequences else checks
+    cases["background"]["checks"].append("no early report")
+    cases["replacement"]["checks"].append("new run report")
+    cases["resume"]["checks"].append("no initial report")
+    required = {c: cases for c in clients}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "AddOns"
+        shutil.copytree(Path(ROOT) / "tests/fixtures/Seeded", root)
+        folder = root / "SeedTests"
+        core = folder / "Core.lua"
+        original = core.read_text(encoding="utf-8")
+        clean = ct.addon_tests(folder, jobs=jobs, check_scenarios=required, fail_on_error=True)
+        controls = {(r["client"], r["scenario"]): r["status"] for r in ct.scenario_report(clean, required)}
+        confidence = ct.confidence_report(clean)
+        report = {"ok": all(r["ok"] for r in clean["results"]), "clients": {}, "local": []}
+        for c in clients:
+            report["clients"][c] = {"source": "enabled" if c in sources else "skipped",
+                                     "build": clean["builds"].get(c), "confidence": confidence.get(c),
+                                     "expected": len(SEEDS), "executed": 0, "detected": 0, "missed": [], "cases": {}}
+        # Finish all edits before launching workers. Each client sees only its assigned fault.
+        tasks = []
+        for case, (before, after, diagnostic) in SEEDS.items():
+            if original.count(before) != 1:
+                raise ValueError("stale seed for " + case)
+            mutant = shutil.copytree(root, Path(tmp) / case) / "SeedTests"
+            (mutant / "Core.lua").write_text(original.replace(before, after), encoding="utf-8")
+            tasks.extend((case, c, mutant, diagnostic) for c in clients)
+
+        def exercise(task):
+            case, client, mutant, _ = task
+            run = ct.addon_tests(mutant, client=client, name=case, jobs=1, fail_on_error=True)
+            return [r for r in run["results"] if r["client"] == client]
+
+        with concurrent.futures.ThreadPoolExecutor(ct.test_workers(jobs, tasks)) as pool:
+            for (case, c, _, diagnostic), rows in zip(tasks, pool.map(exercise, tasks)):
+                stats = report["clients"][c]
+                status = verdict(controls[c, case], rows, case, diagnostic)
+                stats["cases"][case] = status
+                stats["executed"] += int(len(rows) == 1 and rows[0].get("scenario") == case)
+                if status == "detected":
+                    stats["detected"] += 1
+                else:
+                    stats["missed"].append(case)
+                    report["ok"] = False
+    for addon in local:
+        run = ct.addon_tests(addon, jobs=jobs, fail_on_error=True)
+        summary = ct.confidence_report(run)
+        report["local"].append({"addon": os.path.basename(os.path.realpath(addon)), "clients": summary})
+        if not summary or any(not row["passed"] or row["failed"] or row["handledErrors"] for row in summary.values()):
+            report["ok"] = False
+    return report
+
+
+def cmd_seeded(args):
+    import ct
+    # This CLI process owns its environment. Never load local source by default.
+    sources = []
+    if args.ui_source:
+        ct.load_env()
+        for var, client in ct.UI_SOURCE_VARS:
+            if os.environ.get(var):
+                os.environ[var] = os.path.realpath(os.environ[var])
+                sources.append(client)
+        if not sources:
+            raise ValueError("--ui-source needs CT_UI_SOURCE_ERA or CT_UI_SOURCE_FOREVER")
+        check = subprocess.run(["luajit", "tests/run.lua", "test_level9_uisource", "configured UI source"],
+                               cwd=ROOT, env=dict(os.environ, CT_UI_SOURCE_ALLOW_TESTS="1"), stdout=sys.stderr)
+        if check.returncode:
+            raise ValueError("UI source installation check failed")
+    else:
+        for var, _ in ct.UI_SOURCE_VARS:
+            os.environ.pop(var, None)
+    report = seeded_report(args.jobs, sources, args.local)
+    print(json.dumps(report, indent=2, sort_keys=True))
+    return 0 if report["ok"] else 1
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -528,7 +647,16 @@ def main(argv=None):
     s = sub.add_parser("scan", help="rank game names by use")
     s.add_argument("--local", action="append", help="an AddOns folder to scan instead of the corpus (each folder a family)")
     s.add_argument("--out", help="output path (default tools/clients/usage.json; build/usage-local.json with --local)")
+    seeded = sub.add_parser("seeded", help="run controlled defects on both clients")
+    seeded.add_argument("--jobs", type=int, help="parallel test processes (default: available CPUs up to 8)")
+    seeded.add_argument("--local", action="append", default=[], help="also execute a trusted addon folder and its tests")
+    seeded.add_argument("--ui-source", action="store_true", help="use configured client UI sources")
     args = p.parse_args(argv)
+    if args.cmd == "seeded":
+        try:
+            return cmd_seeded(args)
+        except (ValueError, OSError) as exc:
+            p.error(str(exc))
     return {"fetch": cmd_fetch, "scan": cmd_scan}[args.cmd](args)
 
 

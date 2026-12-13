@@ -75,7 +75,8 @@ function Slash.Run(args, deps)
             L["Example: /ct set card.text-opacity 80. Open /ct settings appearance for the same options."] }
         elseif topic == "diagnostics" then return { L["Diagnostics: /ct debug on, /ct debug off, /ct log, /ct log clear (confirmation required), /ct fact (report a test fact during a run), /ct census (record the names available in this game session), /ct sound <name> (play one result sound)."] }
         elseif topic == "runs" then return {
-            L["Runs: /ct import, /ct start <addon>, /ct end, /ct pass, /ct partial [note], /ct fail [note], /ct skip, /ct undo, /ct back, /ct next, /ct export, /ct macro, /ct macrorun <step id>, /ct reload. Categories: /ct categories, /ct tracker, /ct run <category or step id>, /ct rerun <category>, /ct rerun failed (retries the failed and unverified steps of all categories)."] }
+            L["Runs: /ct import, /ct start <addon>, /ct end, /ct pass, /ct partial [note], /ct fail [note], /ct skip, /ct undo, /ct back, /ct next, /ct export, /ct macro, /ct macrorun <step id>, /ct reload. Categories: /ct categories, /ct tracker, /ct run <category or step id>, /ct rerun <category>, /ct rerun failed (retries the failed and unverified steps of all categories)."],
+            L["Use /ct focus with the command from your verification report to run selected categories."] }
         elseif topic ~= "" then return { L["Topics: appearance, diagnostics, runs."] } end
         return { L["Help: /ct help appearance, /ct help diagnostics, /ct help runs. Open /ct settings [page] or read /ct status [topic]."] }
     elseif cmd == "status" then
@@ -99,6 +100,29 @@ function Slash.Run(args, deps)
         if sub == "clear" then deps.confirmClear(); return {} end
         return { L["Usage: /ct log or /ct log clear."] }
     elseif cmd == "import" then deps.importPrompt(); return {}
+    elseif cmd == "focus" then
+        local name, client, version, ids, digest = rest:match("^(%S+)%s+(%a+)%s+(%S+)%s+(.+)%s+(%x+)$")
+        if not digest or #digest ~= 8 then return { L["Usage: /ct focus <addon> <client> <version> <categories> <checksum>."] } end
+        if App.RunOpen() then return { L["Finish the open run before you start a focused check."] } end
+        local rec = App.db.plans[name]
+        if not rec or rec.digest ~= digest then return { L["Import the plan that came with this command."] } end
+        if not ns.Plan.CLIENT_ALIAS[client] or App.Client() ~= ns.Plan.CLIENT_ALIAS[client] then
+            return { L["Use the focus command for this game client."] }
+        end
+        if not App.env.IsAddOnLoaded or not App.env.IsAddOnLoaded(name) or ns.Adapter.AddonVersion(name) ~= version then
+            return { L["Enable the requested addon version and reload before you start."] }
+        end
+        local available, picks = {}, {}
+        for _, c in ipairs(App.CategoryChoices(rec.plan)) do available[c.id] = c.steps > 0 end
+        for id in ids:gmatch("%S+") do
+            if not available[id] then return { L["Use each available category only once. Copy the complete focus command."] } end
+            available[id] = nil
+            picks[#picks + 1] = id
+        end
+        local run, err = App.Start(name, picks)
+        if not run then return { err } end
+        deps.card(true)
+        return { L["Started %s."]:format(run.runId) }
     elseif cmd == "start" then
         local addon = rest
         if addon == "" then
@@ -160,9 +184,11 @@ function Slash.Run(args, deps)
         if major then ns.Facts.Report("CheckThat", "version", major * 10000 + minor * 100 + patch) end
         return { L["CheckThat %s"]:format(Slash.Esc(v)) }
     elseif cmd == "census" then
-        local r = deps.census()
+        local r, warning = deps.census()
         if r == "busy" then return { L["A client census is already running."] } end
         if r == "combat" then return { L["Run /ct census after combat ends."] } end
+        if warning == "extra" then return { L["Client census started with other addons loaded. For a clean census, enable only CheckThat and CTProbe, reload and run /ct census again."] } end
+        if warning == "unknown" then return { L["Client census started. CheckThat could not check which addons are loaded."] } end
         return { L["Client census started. Wait for the completion message before you reload or log out."] }
     elseif cmd == "fact" then
         local ok, why = ns.Facts.Report("CheckThat", "selftest", 1)
@@ -185,7 +211,7 @@ function Slash.Run(args, deps)
             if ok then return { L["Reported the test facts."] } end
             return { L["No run is open, so the test facts were not recorded."] }
         elseif what == "error" then
-            ns.Errors.Hook()
+            if ns.App.RunOpen() then ns.Errors.Hook() end
             if ns.Adapter.RaiseTestError("CheckThat self-test error") then return { L["Raised a test error. The game may show its error window."] } end
             return { L["This client has no error handler, so no test error was raised."] }
         end
@@ -219,7 +245,15 @@ function Slash.Register(addon)
         macro = function() if ns.Card then ns.Card.MakeMacro() end end,
         reload = function() ns.Adapter.Reload() end,
         census = function()
-            return ns.Census.Start(function() Slash.Print(L["Client census complete. Type /reload or log out to save it."]) end,
+            return ns.Census.Start(function(warning)
+                if warning == "extra" then
+                    Slash.Print(L["Client census complete with other addons loaded. For a clean census, enable only CheckThat and CTProbe, reload and run /ct census again."])
+                elseif warning == "unknown" then
+                    Slash.Print(L["Client census complete. CheckThat could not check which addons were loaded."])
+                else
+                    Slash.Print(L["Client census complete. Type /reload or log out to save it."])
+                end
+            end,
                 function() Slash.Print(L["The client census could not read the game's names. The saved census is unchanged."]) end)
         end,
         report = function() ns.Export.Show(L["CheckThat debug report"], ns.Log.Report()) end,

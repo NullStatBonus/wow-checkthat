@@ -715,6 +715,45 @@ test("Card skips background steps in navigation", function()
     local run, card = runPlan({ bg, manual("fg") })
     T.eq(run.order[run.current], "fg", "card opens directly on foreground step")
     T.eq(card.title.text, "Step fg")
+    T.finally(function() st.timers = {} end)
+    card.ticking = false; st.timers = {}; ns.Card.Show()
+    card:Hide()
+    local function tick()
+        local q = st.timers; st.timers = {}
+        for _, fn in ipairs(q) do fn() end
+    end
+    tick()
+    kt("bg-hit"); tick()
+    T.eq(run.steps.bg.verdict, "pass", "hidden manual card still observes later evidence")
+    T.eq(run.order[run.current], "fg")
+    T.eq(card:IsShown(), false)
+    tick()
+    T.eq(card.ticking, false, "stop when no background work remains")
+end)
+
+test("hidden card polls until a background prerequisite loads", function()
+    local loaded = false
+    H.stub(ns.App.env, "IsAddOnLoaded", function(name) return name ~= "Optional" or loaded end)
+    local bg = { id = "bg", title = "BG", action = { kind = "manual", text = "Wait." }, expect = "Done.", verify = { "assertions" },
+        auto = true, background = true, requires = { "dep" },
+        assertions = { { kind = "log", source = "debug", contains = "bg-hit", label = "BG hit" } } }
+    local run, card = runPlan({ bg, manual("fg") }, { requirements = { dep = { text = "Load the addon.", probe = "addon-loaded", name = "Optional" } } })
+    T.finally(function() st.timers = {}; card.ticking = false end)
+    card.ticking = false; st.timers = {}; ns.Card.Show(); card:Hide()
+    local function tick()
+        local q = st.timers; st.timers = {}
+        for _, fn in ipairs(q) do fn() end
+    end
+    tick()
+    T.eq(#run.steps.bg.attempts, 0)
+    T.ok(card.ticking, "poll while waiting for the dependency")
+    loaded = true
+    tick()
+    kt("bg-hit"); tick(); tick()
+    T.eq(run.steps.bg.verdict, "pass")
+    T.eq(run.order[run.current], "fg")
+    T.eq(card:IsShown(), false)
+    T.eq(card.ticking, false)
 end)
 
 test("the checks list has a heading and no step shows a banner", function()
@@ -1080,6 +1119,17 @@ test("the macro message says how to find the macro", function()
     H.stub(ns.Slash, "Print", function(m) said[#said + 1] = m end)
     startRun(); ns.Card.MakeMacro()
     T.ok(said[#said] and said[#said]:find("^Macro .+ is ready%. Type /macro, drag it to an action bar, and click it%.$"), tostring(said[#said]))
+end)
+
+test("a tracker error cannot stop background polling", function()
+    local _, card = runPlan({ manual("fg") })
+    T.finally(function() st.timers = {}; card.ticking = false end)
+    card.ticking = false; st.timers = {}; ns.Card.Show()
+    H.stub(ns.App, "AutoSettle", function() return nil, nil, true end)
+    H.stub(ns.Tracker, "Refresh", function() error("tracker display failed") end)
+    local q = st.timers; st.timers = {}
+    for _, fn in ipairs(q) do fn() end
+    T.ok(#st.timers > 0, "another tick is scheduled")
 end)
 
 test("a live-check error or refused timer never stops automatic checks permanently", function()

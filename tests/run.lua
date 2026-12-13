@@ -95,10 +95,13 @@ local sf = assert(io.open(script, "w"))
 sf:write([[
 f=$1
 out="$2/$(basename "$f").out"
+if [ "$CT_UI_SOURCE_ALLOW_TESTS" != 1 ]; then
+    unset CT_UI_SOURCE_ERA CT_UI_SOURCE_FOREVER
+fi
 if [ -n "${CT_RUN_TESTNAME+x}" ]; then
-    env -u CT_UI_SOURCE_ERA -u CT_UI_SOURCE_FOREVER luajit "$f" "$CT_RUN_TESTNAME" >"$out" 2>&1
+    luajit "$f" "$CT_RUN_TESTNAME" >"$out" 2>&1
 else
-    env -u CT_UI_SOURCE_ERA -u CT_UI_SOURCE_FOREVER luajit "$f" >"$out" 2>&1
+    luajit "$f" >"$out" 2>&1
 fi
 echo "$f $?"
 ]])

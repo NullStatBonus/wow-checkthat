@@ -7,12 +7,2472 @@ local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, 
 -- === feat/l9-uisource (#157): Blizzard's own UI Lua from a local source, for names the census only stubs ===
 local UIS = "tests/fixtures/UISource"
 local uisRestore
-local function uisClient(client, source)
+local function uisClient(client, source, clock)
     if uisRestore then uisRestore() end -- a client leaves its globals behind: each starts from the state before the first
     uisRestore = H.snapshot()
     T.finally(function() if uisRestore then uisRestore(); uisRestore = nil end end)
     local surface = assert(H.clientSurface(client, "."))
-    return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source })
+    return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock })
+end
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("texture gaps: " .. client .. " group tracks distinct textures and checks current load state", function()
+        local source = H.uiSourceDir(client)
+        local st = uisClient(client, source)
+        local group = CreateFromMixins(TextureLoadingGroupMixin)
+        local function count()
+            local n = 0
+            for _, present in group:EnumerateTextures() do T.eq(present, true); n = n + 1 end
+            return n
+        end
+        local ready, delayed = UIParent:CreateTexture(), UIParent:CreateTexture()
+        local loaded = false
+        delayed.IsObjectLoaded = function() return loaded end
+        group:RemoveTexture(ready)
+        T.eq(group:IsFullyLoaded(), true)
+        T.eq(count(), 0)
+        group:AddTexture(ready)
+        group:AddTexture(delayed)
+        group:AddTexture(ready)
+        T.eq(count(), 2)
+        T.eq(group:IsFullyLoaded(), false)
+        loaded = true
+        T.eq(group:IsFullyLoaded(), true)
+        loaded = false
+        group:RemoveTexture(delayed)
+        T.eq(count(), 1)
+        T.eq(group:IsFullyLoaded(), true)
+        group:Reset()
+        T.eq(group.textures, nil)
+        T.eq(count(), 0)
+        T.eq(st.installedFrom["TextureLoadingGroupMixin.IsFullyLoaded"], source and "blizzard-ui" or "fake_blizzard.lua")
+    end)
+    test("texture gaps: " .. client .. " role icons distinguish leader and no role", function()
+        local source = H.uiSourceDir(client)
+        local st = uisClient(client, source)
+        local names = { GUIDE = "Leader", TANK = "Tank", HEALER = "Healer", DAMAGER = "DPS", NONE = "DPS" }
+        local enum = { GUIDE = Constants.LFG_ROLEConstants.LFG_ROLE_NO_ROLE, TANK = Enum.LFGRole.Tank,
+            HEALER = Enum.LFGRole.Healer, DAMAGER = Enum.LFGRole.Damage }
+        for key, part in pairs(names) do
+            local icon = "UI-LFG-RoleIcon-" .. part .. "-Micro"
+            local base = "UI-LFG-RoleIcon-" .. part
+            T.eq(GetIconForRole(key), base)
+            T.eq(GetMicroIconForRole(key), icon .. "-GroupFinder")
+            T.eq(TextureUtil.GetSmallIconForRole(key), icon)
+            if key ~= "GUIDE" then T.eq(GetBackgroundForRole(key), base .. "-Background") end
+            if enum[key] then
+                T.eq(GetIconForRoleEnum(enum[key], true), base .. "-Disabled")
+                T.eq(GetMicroIconForRoleEnum(enum[key]), icon .. "-GroupFinder")
+                T.eq(TextureUtil.GetSmallIconForRoleEnum(enum[key]), icon)
+                if key ~= "GUIDE" then T.eq(GetBackgroundForRoleEnum(enum[key]), base .. "-Background") end
+            end
+        end
+        T.raises(function() GetBackgroundForRole("GUIDE") end, "Unknown role: GUIDE")
+        T.raises(function() TextureUtil.GetSmallIconForRole("OTHER") end, "Unknown role: OTHER")
+        local reason
+        H.stub(_G, "geterrorhandler", function() return function(msg) reason = msg end end)
+        H.stub(_G, "assertsafe", function(cond, msg) if not cond then reason = msg end end)
+        T.eq(TextureUtil.GetSmallIconForRoleEnum(-123), nil)
+        T.ok(reason and reason:find("Unknown role: -123", 1, true))
+        T.eq(st.installedFrom["TextureUtil.GetSmallIconForRole"], source and "blizzard-ui" or "fake_blizzard.lua")
+    end)
+    test("texture gaps: " .. client .. " pixel conversion uses the region scale", function()
+        local source = H.uiSourceDir(client)
+        local st = uisClient(client, source)
+        local frame = CreateFrame("Frame", nil, UIParent)
+        frame:SetScale(0.4)
+        local px = PixelUtil.GetPixelToUIUnitFactor() / frame:GetEffectiveScale()
+        T.eq(PixelUtil.ConvertPixelsToUIForRegion(1.2 * px, frame), px)
+        T.eq(PixelUtil.ConvertPixelsToUIForRegion(-1.2 * px, frame), -px)
+        T.eq(st.installedFrom["PixelUtil.ConvertPixelsToUIForRegion"], source and "blizzard-ui" or "fake_blizzard.lua")
+        if client == "era" then T.eq(PixelUtil.SetRoundLayoutToNearestPixelRecursively, nil) end
+    end)
+end
+
+test("texture gaps: Forever toggles rounding on nested children and regions only", function()
+    uisClient("forever", H.uiSourceDir("forever"))
+    local parent = CreateFrame("Frame", nil, UIParent)
+    local root, sibling = CreateFrame("Frame", nil, parent), CreateFrame("Frame", nil, parent)
+    local child = CreateFrame("Frame", nil, root)
+    local regions = { root, root:CreateTexture(), child, child:CreateFontString(), CreateFrame("Frame", nil, child) }
+    sibling:SetRoundLayoutToNearestPixel(false)
+    for _, value in ipairs({ true, false }) do
+        PixelUtil.SetRoundLayoutToNearestPixelRecursively(root, value)
+        for _, region in ipairs(regions) do T.eq(region:GetRoundLayoutToNearestPixel(), value) end
+        T.eq(sibling:GetRoundLayoutToNearestPixel(), false)
+    end
+end)
+
+local function layoutPoint(got, expected)
+    for i = 1, 5 do T.eq(got[i], expected[i]) end
+end
+for _, client in ipairs({ "era", "forever" }) do
+    test("layout gaps: " .. client .. " factories stop on nil, distribute gaps and replace anchors", function()
+        uisClient(client, H.uiSourceDir(client))
+        local a, frames = AnchorUtil, {}
+        local function make(i)
+            if i > 5 then return end
+            local f = CreateFrame("Frame")
+            f:SetSize(10, 8)
+            frames[i] = f
+            return f
+        end
+        local origin = a.CreateAnchor("TOPLEFT", UIParent, "TOPLEFT", 3, -5)
+        local list = a.GridLayoutFactoryByCount(make, 7, origin, a.CreateGridLayout(nil, 2, 4, 2))
+        T.eq(#list, 5)
+        T.eq(select(5, list[3]:GetPoint()), -15)
+        T.eq(a.GridLayoutFactoryByCount(make, 0, origin, nil), nil)
+        a.GridLayoutFactory(make, origin, 26, 19)
+        T.eq(select(4, frames[2]:GetPoint()), 19)
+        T.eq(select(5, frames[3]:GetPoint()), -16)
+        a.VerticalLayout(list, origin, 6)
+        layoutPoint({list[3]:GetPoint()}, {"TOPLEFT", list[2], "BOTTOMLEFT", 0, -6})
+        a.AdjustPointByName(list[3], "TOPLEFT", 2, -1)
+        layoutPoint({list[3]:GetPoint()}, {"TOPLEFT", list[2], "BOTTOMLEFT", 2, -7})
+        if client == "era" then T.eq(a.CreateFlowLayout, nil) end
+    end)
+    test("layout gaps: " .. client .. " mirrors paired and single anchors and texture coordinates", function()
+        uisClient(client, H.uiSourceDir(client))
+        local t = UIParent:CreateTexture()
+        t:SetPoint("TOPLEFT", UIParent, "CENTER", 8, -3)
+        t:SetPoint("TOPRIGHT", UIParent, "BOTTOMRIGHT", 2, 5)
+        t:SetPoint("CENTER", UIParent, "LEFT", 1, 2)
+        t:SetTexCoord(0, 1, 0, 1)
+        local descriptions = { { region = t, mirrorUV = true } }
+        AnchorUtil.MirrorRegionsAlongHorizontalAxis(descriptions)
+        layoutPoint({t:GetPointByName("TOPLEFT")}, {"TOPLEFT", UIParent, "BOTTOMLEFT", -2, 5})
+        layoutPoint({t:GetPointByName("CENTER")}, {"CENTER", UIParent, "RIGHT", -1, 2})
+        T.same({t:GetTexCoord()}, {1,0,1,1,0,0,0,1})
+        AnchorUtil.MirrorRegionsAlongVerticalAxis(descriptions)
+        T.eq(t:GetNumPoints(), 3)
+        T.eq(t:GetPointByName("TOPLEFT"), nil)
+        layoutPoint({t:GetPointByName("BOTTOMRIGHT")}, {"BOTTOMRIGHT", UIParent, "CENTER", -8, 3})
+        T.same({t:GetTexCoord()}, {1,1,1,0,0,1,0,0})
+        t:ClearPoint("CENTER")
+        t:ClearPoint("TOP")
+        T.eq(t:GetNumPoints(), 2)
+        AnchorUtil.SetMirroredPointAlongHorizontalAxis(t, "LEFT", UIParent, nil, 2, 3)
+        layoutPoint({t:GetPointByName("RIGHT")}, {"RIGHT", UIParent, "RIGHT", -2, 3})
+    end)
+    test("layout gaps: " .. client .. " relative attributes and graph output preserve shared parents", function()
+        uisClient(client, H.uiSourceDir(client))
+        local parent = CreateFrame("Frame", "LayoutParent", UIParent)
+        local child = CreateFrame("Frame", "LayoutParentLeft", parent)
+        local other = CreateFrame("Frame", "LayoutParentRight", parent)
+        local a = AnchorUtil
+        T.eq(a.GetRelativeToAttributeStrings(child, parent), nil)
+        T.same({a.GetRelativeToAttributeStrings(child, nil, true)}, {"relativeKey", "$parent"})
+        T.same({a.GetRelativeToAttributeStrings(child, other)}, {"relativeTo", "$parentRight"})
+        other.GetDebugName = function() return "LayoutParent.Right" end
+        child.GetDebugName = function() return "LayoutParent.Left" end
+        T.same({a.GetRelativeToAttributeStrings(child, other)}, {"relativeKey", "$parent.Right"})
+        child:SetPoint("LEFT", parent, "LEFT", 4, 5)
+        child:SetPoint("RIGHT", parent, "RIGHT", -4, 6)
+        local output
+        H.stub(C_Log, "LogMessage", function(msg) output = msg end)
+        a.PrintAnchorGraph(child)
+        T.ok(output and output:find("Anchor2 RIGHT to LayoutParent at RIGHT offset <-4.00, 6.00>", 1, true))
+        T.eq(select(2, output:gsub("LayoutParent calculated size", "")), 1)
+    end)
+    test("layout gaps: " .. client .. " nine-slice registry reuses pieces and invokes layout callbacks", function()
+        uisClient(client, H.uiSourceDir(client))
+        local n, panel, calls = NineSliceUtil, CreateFrame("Frame"), {}
+        local row = { TopLeftCorner = { x = 7, y = 8 }, BottomRightCorner = { x = 1, y = 2 } }
+        row.setupPieceVisualsFunction = function(container, piece, setup, data, kit, layout)
+            assert(container == panel and piece == panel[setup.pieceName] and data == row[setup.pieceName] and kit == "Kit" and layout == row)
+            calls[#calls + 1] = setup.pieceName
+        end
+        n.AddLayout("LayoutGaps", row)
+        T.eq(n.GetLayout("LayoutGaps"), row)
+        n.ApplyLayoutByName(panel, "LayoutGaps", "Kit")
+        T.same(calls, {"TopLeftCorner", "BottomRightCorner"})
+        local corner = panel.TopLeftCorner
+        layoutPoint({corner:GetPoint()}, {"TOPLEFT", panel, "TOPLEFT", 7, 8})
+        n.SetLayoutShown(panel, false)
+        T.eq(panel.Center:IsShown(), false)
+        T.eq(corner:IsShown(), false)
+        n.SetLayoutShown(panel, true)
+        T.eq(panel.Center:IsShown(), true)
+        T.eq(corner:IsShown(), true)
+        n.ApplyLayoutByName(panel, "LayoutGaps", "Kit")
+        T.eq(corner, panel.TopLeftCorner)
+        T.eq(#calls, 4)
+        local parent = CreateFrame("Frame", nil, UIParent)
+        parent.layoutType, parent.layoutTextureKit = "LayoutGaps", "Kit"
+        panel = Mixin(CreateFrame("Frame", nil, parent), NineSlicePanelMixin)
+        panel:OnLoad()
+        T.eq(#calls, 6)
+        T.eq(panel.Center, nil)
+        T.eq(GetFinalNameFromTextureKit("%s-%s", {"Blue", "Edge"}), "Blue-Edge")
+    end)
+    test("layout gaps: " .. client .. " shared corners mirror while unique corners keep orientation", function()
+        uisClient(client, H.uiSourceDir(client))
+        local n, panel = NineSliceUtil, CreateFrame("Frame")
+        H.stub(C_Texture, "GetAtlasInfo", function() return { width = 12, height = 15 } end)
+        n.ApplyIdenticalCornersLayout(panel, "Test")
+        T.eq(panel.TopRightCorner:GetAtlas(), "Test-NineSlice-Corner")
+        T.same({panel.TopRightCorner:GetTexCoord()}, {1,0,1,1,0,0,0,1})
+        n.ApplyUniqueCornersLayout(panel, "Test")
+        T.eq(panel.TopRightCorner:GetAtlas(), "Test-NineSlice-CornerTopRight")
+        T.same({panel.TopRightCorner:GetTexCoord()}, {0,0,0,1,1,0,1,1})
+        T.eq(select(2, panel.TopEdge:GetPoint(1)), panel.TopLeftCorner)
+        T.eq(select(2, panel.Center:GetPoint(2)), panel.BottomRightCorner)
+    end)
+end
+
+test("layout gaps: Forever flow wraps groups, honors callbacks and reports final size", function()
+    uisClient("forever", H.uiSourceDir("forever"))
+    local a, parent = AnchorUtil, CreateFrame("Frame")
+    local layout, list = a.CreateFlowLayout(), {}
+    for i = 1, 4 do
+        list[i] = CreateFrame("Frame", nil, parent)
+        list[i]:SetSize(10, 5)
+    end
+    T.same({layout:GetGrowthDirection()}, {1, -1})
+    T.eq(layout:SetLayoutAxis(a.FlowLayoutAxis.Horizontal), false)
+    T.eq(layout:SetPadding(1,2,3,4), true)
+    T.eq(layout:SetPadding(1,2,3,4), false)
+    T.eq(layout:SetMaximumLineSize(22), true)
+    local groups = { { elements = function() return { list[1], list[2], list[3] } end, elementSpacing = 2, lineSpacing = 3 },
+        { elements = { list[4] }, groupSpacing = 11, groupLineSpacing = 4 } }
+    layout:Apply(parent, groups)
+    layoutPoint({list[2]:GetPoint()}, {"TOPLEFT", parent, "TOPLEFT", 13, -3})
+    layoutPoint({list[3]:GetPoint()}, {"TOPLEFT", parent, "TOPLEFT", 1, -11})
+    layoutPoint({list[4]:GetPoint()}, {"TOPLEFT", parent, "TOPLEFT", 1, -20})
+    T.same({parent:GetSize()}, {25, 29})
+    layout:ResetOptions()
+    T.eq(layout:SetGrowthDirection(-1,1), true)
+    T.eq(layout:SetAnchorPoint("BOTTOMRIGHT"), true)
+    T.eq(layout:SetLayoutAxis(a.FlowLayoutAxis.Vertical), true)
+    layout.GetMaximumLineSizeForLine = function(_, _, line) return line == 1 and 5 or 100 end
+    local completed
+    layout.OnLayoutComplete = function(_, _, ...) completed = {...} end
+    groups[2].forceNewLine = true
+    a.ApplyFlowLayout(parent, groups, layout)
+    layoutPoint({list[3]:GetPoint()}, {"BOTTOMRIGHT", parent, "BOTTOMRIGHT", -13, 7})
+    T.same(completed, {37,12,true,3})
+    layout:Apply(parent, {})
+    T.same(completed, {1,1,false,0})
+    layout:ResetOptions()
+    layout:Apply(parent, { { elements = {list[1], list[2], list[3]}, elementSpacing = -12 } })
+    layoutPoint({list[3]:GetPoint()}, {"TOPLEFT", parent, "TOPLEFT", -4, 0})
+end)
+
+test("layout gaps: Forever clips bottom corners to available height and restores full height", function()
+    uisClient("forever", H.uiSourceDir("forever"))
+    local panel = CreateFrame("Frame")
+    local n = { layoutType = "Crop", BottomLeftCorner = panel:CreateTexture(), BottomRightCorner = panel:CreateTexture() }
+    panel.NineSlice = n
+    NineSliceUtil.AddLayout("Crop", {TopLeftCorner={atlas="A", y=2}, BottomLeftCorner={atlas="B", y=-1}, BottomRightCorner={atlas="C"}})
+    H.stub(C_Texture, "GetAtlasInfo", function(name)
+        return { file = name == "B" and 222 or 333, width = 20, height = 16, leftTexCoord = 0, rightTexCoord = 1, topTexCoord = 0, bottomTexCoord = 1 }
+    end)
+    NineSliceUtil.UpdateCornerCropping(panel, 21)
+    T.eq(n.BottomLeftCorner:GetTexture(), 222)
+    T.eq(n.BottomRightCorner:GetHeight(), 8)
+    T.eq(select(2, n.BottomLeftCorner:GetTexCoord()), .5)
+    NineSliceUtil.UpdateCornerCropping(panel, 50)
+    T.eq(n.BottomLeftCorner:GetHeight(), 16)
+    T.eq(select(2, n.BottomLeftCorner:GetTexCoord()), 0)
+end)
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("map gaps: " .. client .. " source extension points can be overridden without counting registration as delivery", function()
+        local source = H.uiSourceDir(client)
+        local st = uisClient(client, source)
+        local p = CreateFromMixins(MapCanvasDataProviderMixin)
+        local pin = CreateFromMixins(MapCanvasPinMixin)
+        T.eq(select("#", pin:OnAcquired("test")), 0)
+        T.eq(select("#", p:OnEvent("PLAYER_LOGIN")), 0)
+        T.ok(st.generated["MapCanvasPinMixin.OnAcquired"] ~= pin.OnAcquired)
+        T.ok(st.generated["MapCanvasDataProviderMixin.OnEvent"] ~= p.OnEvent)
+        local seen = 0
+        function p:OnEvent() seen = seen + 1 end
+        WorldMapFrame:AddDataProvider(p)
+        p:SignalEvent("PLAYER_LOGIN")
+        T.eq(seen, 0)
+        p:RegisterEvent("PLAYER_LOGIN")
+        p:SignalEvent("PLAYER_LOGIN")
+        T.eq(seen, 1)
+        WorldMapFrame:RemoveDataProvider(p)
+    end)
+    test("map gaps: " .. client .. " nudge interpolation moves visible anchors without altering the stored position", function()
+        uisClient(client, H.uiSourceDir(client))
+        local m = WorldMapFrame
+        m:GetCanvas():SetSize(400, 200)
+        m.ScrollContainer.zoomLevels = {{scale=1}, {scale=3}}
+        m.ScrollContainer.currentScale = 2
+        local pin = Mixin(m:AcquirePin("BackdropTemplate"), MapCanvasPinMixin)
+        T.eq(pin:IgnoresNudging(), true)
+        T.eq(pin:GetNudgeSourceZoomedInMagnitude(), nil)
+        pin:SetPosition(.25, .5)
+        pin:SetNudgeSourceRadius(12)
+        pin:SetNudgeSourceMagnitude(3, 8)
+        pin:SetNudgeTargetFactor(.5)
+        pin:SetNudgeZoomedOutFactor(0)
+        pin:SetNudgeZoomedInFactor(1)
+        pin:SetNudgeVector(.25,.75,1,-1)
+        pin:SetNudgeFactor(.5)
+        T.eq(pin:GetNudgeSourceRadius(),12)
+        T.eq(pin:IgnoresNudging(),false)
+        T.eq(pin:GetNudgeSourceZoomedOutMagnitude(),3)
+        T.eq(pin:GetNudgeSourceZoomedInMagnitude(),8)
+        T.eq(pin:GetNudgeZoomFactor(),.25)
+        T.same({pin:GetNudgeVector()}, {1,-1})
+        T.same({pin:GetPosition()}, {.25,.5})
+        T.eq(select(4, pin:GetPoint()), 125)
+        T.eq(select(5, pin:GetPoint()), -87.5)
+        if client == "forever" then
+            pin:ClearNudgeSettings()
+            T.eq(pin:IgnoresNudging(), true)
+            T.eq(pin:GetNudgeSourceZoomedOutMagnitude(), nil)
+            T.eq(pin:GetNudgeFactor(), .5)
+            T.eq(pin:GetNudgeZoomFactor(), 0)
+        end
+        pin.insetIndex = 2
+        T.eq(pin:IgnoresNudging(), 2)
+    end)
+    test("map gaps: " .. client .. " pan uses global inset coordinates, horizontal offset and next zoom level", function()
+        uisClient(client, H.uiSourceDir(client))
+        local map = WorldMapFrame
+        local sc = map.ScrollContainer
+        sc.zoomLevels, sc.currentScale = {{scale=1}, {scale=3}}, 1
+        local pin = Mixin(map:AcquirePin("BackdropTemplate"), MapCanvasPinMixin)
+        pin:SetPosition(.25,.5,2)
+        map.mapInsetsByIndex = { [2] = { GetGlobalPosition = function(_,x,y) return x+.125,y+.125 end } }
+        pin:PanTo(.25,.5)
+        T.eq(sc.targetScrollX,.625)
+        T.eq(sc.targetScrollY,.625)
+        pin:PanAndZoomTo()
+        T.eq(sc.targetScrollX,.375)
+        T.eq(sc.targetScrollY,.625)
+        T.eq(sc.targetScale,3)
+    end)
+    test("map gaps: " .. client .. " pin level insertion preserves contiguous ranges and honors overrides", function()
+        uisClient(client, H.uiSourceDir(client))
+        local map = WorldMapFrame
+        local levels = map:GetPinFrameLevelsManager()
+        T.eq(levels:GetFrameLevelStart("missing"), 2000)
+        T.eq(levels:AddFrameLevel("Group", 4),true)
+        T.eq(levels:AddFrameLevel("Group"),false)
+        T.eq(levels:InsertFrameLevelBelow("Low","PIN_FRAME_LEVEL_DEFAULT",2),true)
+        T.eq(levels:InsertFrameLevelAbove("Middle","PIN_FRAME_LEVEL_DEFAULT",3),true)
+        T.eq(levels:GetFrameLevelStart("Low"),1998)
+        T.eq(levels:ValidateContiguous(),true)
+        T.eq(levels:AddFrameLevel("TooLarge",9000),false)
+        T.eq(levels:GetValidFrameLevel("PIN_FRAME_LEVEL_TOPMOST",20),2007)
+        local pin = Mixin(map:AcquirePin("BackdropTemplate"), MapCanvasPinMixin)
+        T.eq(pin:GetFrameLevelType(),"PIN_FRAME_LEVEL_DEFAULT")
+        pin:UseFrameLevelType("Group", 2)
+        pin:SetPosition(.25,.75)
+        T.eq(pin:GetFrameLevel(),2005)
+        T.eq(levels:SetOverride("Group","Low"),true)
+        pin:ApplyFrameLevel()
+        T.eq(pin:GetFrameLevel(),1999)
+        T.eq(levels:ClearOverride("Group"),true)
+        if client == "forever" then
+            pin.widgetContainer = CreateFrame("Frame", nil, pin)
+            pin:UseFrameLevelTypeFromRangeTop("Group", 2)
+            pin:ApplyFrameLevel()
+            T.eq(pin:GetFrameLevel(),2006)
+            T.eq(pin.widgetContainer:GetFrameLevel(),1996)
+        end
+    end)
+end
+test("map gaps: Forever release clears tags and widget registrations, suppression changes visibility", function()
+    uisClient("forever", H.uiSourceDir("forever"))
+    local m = WorldMapFrame
+    local pin = Mixin(m:AcquirePin("BackdropTemplate"), MapCanvasPinMixin)
+    local events = {}
+    pin.widgetContainer = { RegisterForWidgetSet=function(_,id) events[#events+1]=id end,
+        UnregisterForWidgetSet=function() events[#events+1]="remove" end }
+    pin.iconWidgetSet = 24
+    pin:AddIconWidgets()
+    pin:AddTag(0)
+    pin:AddTag(31)
+    pin:AddTag(30)
+    pin:RemoveTag(31)
+    T.eq(pin:MatchesAllTags(0,30),true)
+    T.eq(pin:MatchesTag(31),false)
+    T.eq(pin:MatchesAnyTag(31,30),true)
+    T.eq(pin:GetHighlightType(),MapPinHighlightType.None)
+    T.eq(pin:GetHighlightAnimType(),MapPinHighlightAnimType.ExpandAndFade)
+    T.eq(pin:GetDebugInspectionSystem(),"MapCanvasPin")
+    T.eq(pin:IsPinSuppressor(), false)
+    pin:SetSuppressed(m)
+    T.eq(pin:IsSuppressed(),true)
+    T.eq(pin:GetPinSuppressor(),m)
+    T.eq(pin:IsShown(),false)
+    pin:ClearSuppression()
+    T.eq(pin:IsShown(),true)
+    m:RemovePin(pin)
+    T.eq(pin:MatchesTag(0),false)
+    T.same(events, {24,"remove"})
+end)
+test("map gaps: Forever global mouse handlers precede per-pin actions and honor passthrough", function()
+    uisClient("forever", H.uiSourceDir("forever"))
+    local m = WorldMapFrame
+    local pin = Mixin(m:AcquirePin("BackdropTemplate"), MapCanvasPinMixin)
+    local actions = {}
+    local function stop(_, kind, button) actions[#actions+1] = "global"..kind..button; return true end
+    local function pass() actions[#actions+1] = "pass" end
+    m:AddGlobalPinMouseActionHandler(stop, 4)
+    m:AddGlobalPinMouseActionHandler(pass, 1)
+    function pin:OnMouseDownAction(button) actions[#actions+1] = "down"..button end
+    function pin:OnMouseUpAction(button) actions[#actions+1] = "up"..button end
+    function pin:OnMouseClickAction(button) actions[#actions+1] = "click"..button end
+    pin:OnMouseDown("LeftButton")
+    m:RemoveGlobalPinMouseActionHandler(stop,4)
+    pin:OnMouseUp("LeftButton")
+    pin:OnClick("LeftButton")
+    T.same(actions, {"global2LeftButton","pass","upLeftButton","pass","clickLeftButton"})
+    pin:CheckMouseButtonPassthrough("LeftButton","RightButton")
+    T.eq(pin:ShouldButtonPassThrough("RightButton"), true)
+    pin:CheckMouseButtonPassthrough("LeftButton")
+    T.eq(pin:ShouldButtonPassThrough("RightButton"), false)
+    T.eq(pin:DisableInheritedMotionScriptsWarning(),false)
+    local warning, skipped, assertion
+    H.stub(_G, "ProcessExceptionClient", function(msg, _, depth) warning, skipped = msg, depth end)
+    H.stub(_G, "assertsafe", function(condition) assertion = condition end)
+    pin:GetDisplayName()
+    T.eq(assertion,false)
+    pin:SetOwningMap(nil)
+    pin:OnMouseDown("RightButton")
+    T.ok(warning and warning:find("Invalid map for pin",1,true))
+    T.eq(skipped,1)
+    local p = CreateFromMixins(MapCanvasDataProviderMixin)
+    p:OnAdded(m)
+    function m:ProcessGlobalPinOverrideMouseHandlers(button, action) return button == "RightButton" and action == 2 end
+    T.eq(p:HandleMouseAction("RightButton",2),false)
+    T.eq(p:HandleMouseAction("LeftButton",2),true)
+end)
+test("map gaps: Forever ping follows moving pins, stops on removal and completes requested loops", function()
+    uisClient("forever", H.uiSourceDir("forever"))
+    local m = WorldMapFrame
+    local p = CreateFromMixins(MapCanvasDataProviderMixin)
+    p:OnAdded(m)
+    function p:GetPinTemplate() return "BackdropTemplate" end
+    local target = Mixin(m:AcquirePin(p:GetPinTemplate()),MapCanvasPinMixin)
+    target.questID = 73
+    target:SetPosition(.25,.5)
+    T.eq(p:PingPin("questID",72,"Ping"), false)
+    T.eq(p:GetPingTargetPin("questID",73),target)
+    T.eq(p:PingPin("questID",73,"Ping",2),true)
+    local ping = p.pingPin
+    T.eq(ping:IsActive(),true)
+    T.eq(ping:GetFrameLevelType(),"Ping")
+    T.same({ping:GetPosition()},{.25,.5})
+    T.eq(ping:HasLoopsLeft(),true)
+    target:SetPosition(.75,.875)
+    p:UpdatePing()
+    T.same({ping:GetPosition()},{.75,.875})
+    MapPinPingDriverAnimationMixin.OnFinished(ping.DriverAnimation)
+    T.eq(ping:IsActive(),true)
+    T.eq(ping:HasLoopsLeft(),false)
+    MapPinPingDriverAnimationMixin.OnFinished(ping.DriverAnimation)
+    T.eq(ping:IsActive(),false)
+    T.eq(ping:IsShown(),false)
+    T.eq(p:PingPin("questID",73,"Ping"),true)
+    T.eq(p.pingPin,ping)
+    m:RemovePin(target)
+    p:UpdatePing()
+    T.eq(ping:IsActive(),false)
+end)
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("chat frame gaps: " .. client .. " built-in window uses the edit box and scroll controls", function()
+        local st = uisClient(client, H.uiSourceDir(client))
+        local f, box = ChatFrame1, ChatFrame1EditBox
+        f:OnLoad()
+        f:OnUpdate(.1)
+        f:ConfigEventHandler("PLAYER_ENTERING_WORLD", false, true)
+        f:RegisterForMessages("SAY")
+        f:UpdateDefaultChatTarget()
+        T.eq(box:GetChatType(), "SAY")
+        T.eq(box:GetStickyType(), "SAY")
+        T.eq(box:GetChannelTarget(), 0)
+        box:SetTellTarget("Example")
+        T.eq(box:GetTellTarget(), "Example")
+        T.eq(box:DoesCurrentChannelTargetMatch(0), false)
+        box:SetChatType("CHANNEL")
+        T.eq(box:DoesCurrentChannelTargetMatch(0), true)
+        box.header:Hide()
+        box:UpdateNewcomerEditBoxHint()
+        T.eq(box.prompt:IsShown(), true)
+        if client == "forever" and st.installedFrom["ChatFrameMixin.OnLoad"] ~= "blizzard-ui" then
+            T.eq(f.ScrollBar:GetAlpha(), 0)
+        end
+        ChatFrameEditBoxBaseMixin.SetChatType(box, "GUILD")
+        T.eq(ChatFrameEditBoxBaseMixin.GetChatType(box), "GUILD")
+    end)
+
+    test("chat frame gaps: " .. client .. " history keys preserve the first sender and support later reformatting", function()
+        local st = uisClient(client, H.uiSourceDir(client))
+        T.eq(ChatHistory_GetToken("Whisper", "Target"), "whisper;;target;;")
+        local id = ChatHistory_GetAccessID("Whisper", "Target", "Sender")
+        T.eq(ChatHistory_GetAccessID("WHISPER", "TARGET", "sender"), id)
+        T.same({ ChatHistory_GetChatType(id) }, { "Whisper", "Target", "Sender" })
+        T.same(ChatHistory_GetAllAccessIDsByChanSender("SENDER"), { id })
+        T.eq(ChatHistory_GetAccessID("WHISPER", "Other", "sender") == id, false)
+        if st.installedFrom["ChatFrameMixin.MessageEventHandler"] == "blizzard-ui" then return end
+        local result
+        local f = ChatFrame1
+        f.AddMessage = function(_, ...) result = { ... } end
+        H.stub(C_ChatInfo, "IsChatLineCensored", function(lineID) return lineID == 72 end)
+        f:MessageEventHandler("CHAT_MSG_SAY", "masked", "Sender", "", "", "", "", 0, 0, "", "", 72, "GUID", 0, false, false, false, false, {})
+        T.eq(result[1], "masked")
+        T.eq(ChatHistory_GetChatType(result[6]), "SAY")
+        T.eq(select(3, ChatHistory_GetChatType(result[7])), "GUID")
+        T.eq(result[8], "CHAT_MSG_SAY")
+        T.eq(result[9].n, 18)
+        T.eq(result[9][1], "masked")
+        T.eq(result[10]("shown"):find("shown", 1, true) ~= nil, true)
+    end)
+
+    test("chat frame gaps: " .. client .. " dedicated windows retain delivery in popout modes", function()
+        uisClient(client, H.uiSourceDir(client))
+        T.eq(FCFManager_GetChatTarget("CHANNEL", "", 2), "2")
+        T.eq(FCFManager_GetChatTarget("WHISPER", "Friend"), "FRIEND")
+        T.eq(FCFManager_GetChatTarget("BN_WHISPER", "|KAb"), "|KAb")
+        SetCVar("whisperMode", "popout")
+        local f = { chatType = "WHISPER", chatTarget = "Friend" }
+        T.eq(FCFManager_ShouldSuppressMessage(f, "WHISPER", "FRIEND"), false)
+        T.eq(FCFManager_ShouldSuppressMessage(f, "WHISPER", "OTHER"), true)
+        SetCVar("whisperMode", "popout_and_inline")
+        T.eq(FCFManager_ShouldSuppressMessage(f, "WHISPER", "OTHER"), false)
+        T.eq(FCFManager_ShouldSuppressMessageFlash(f, "BN_WHISPER", "OTHER"), true)
+    end)
+
+    test("chat frame gaps: " .. client .. " groups, individual events and channel slots", function()
+        uisClient(client, H.uiSourceDir(client))
+        local f = ChatFrame8
+        f.messageTypeList, f.channelList, f.zoneChannelList = {}, {}, {}
+        f:RegisterForMessages("invalid", "SAY")
+        T.same(f.messageTypeList, { "SAY" })
+        T.eq(f:IsEventRegistered("CHAT_MSG_SAY"), true)
+        f:AddSingleMessageType("CHAT_MSG_SAY")
+        T.eq(#f.messageTypeList, 1)
+        f:AddMessageGroup("YELL")
+        T.eq(f:ContainsMessageGroup("YELL"), true)
+        f:RemoveMessageGroup("SAY")
+        T.eq(f:IsEventRegistered("CHAT_MSG_SAY"), false)
+        f:RemoveAllMessageGroups()
+        T.eq(f:ContainsMessageGroup("YELL"), false)
+        f:RegisterForChannels("Alpha", 3, "Beta", 4)
+        f:SetChannelEnabled("alpha", false)
+        T.eq(f:ContainsChannel("Alpha"), false)
+        T.eq(f.zoneChannelList[2], 4)
+        f:SetChannelEnabled("Gamma", true)
+        T.eq(f.channelList[1], "Gamma")
+        f:RemoveAllChannels()
+        T.same(f.channelList, {})
+        T.same(f.zoneChannelList, {})
+    end)
+
+    test("chat frame gaps: " .. client .. " private lists and default targets", function()
+        uisClient(client, H.uiSourceDir(client))
+        local f = ChatFrame9
+        f:AddPrivateMessageTarget("Friend")
+        f:ExcludePrivateMessageTarget("FRIEND")
+        T.eq(f.privateMessageList.friend, nil)
+        T.eq(f.excludePrivateMessageList.friend, true)
+        f:AddPrivateMessageTarget("friend")
+        T.eq(f.excludePrivateMessageList.friend, nil)
+        f:ReceiveAllPrivateMessages()
+        T.eq(f.privateMessageList, nil)
+        T.eq(f.excludePrivateMessageList, nil)
+        local results = {}
+        f.editBox = {
+            SetChatType = function(_, v) results.kind = v end, SetStickyType = function(_, v) results.sticky = v end,
+            SetChannelTarget = function(_, v) results.target = v end, UpdateHeader = function() results.header = true end,
+        }
+        f.messageTypeList, f.channelList = {}, { "UnusedName" }
+        f:UpdateDefaultChatTarget()
+        T.same(results, { kind = "CHANNEL", sticky = "CHANNEL", target = "UnusedName", header = true })
+        f.messageTypeList = { "SAY" }
+        T.eq(f:GetDefaultChatTarget(), nil)
+        f.channelList = {}
+        T.eq(f:GetDefaultChatTarget(), "SAY")
+    end)
+
+    test("chat frame gaps: " .. client .. " load, event routing, colors and system lines", function()
+        local st = uisClient(client, H.uiSourceDir(client))
+        local calls, f = {}, ChatFrame1
+        f.ScrollBar = CreateFrame("Frame")
+        local fade = { SetEndDelay = function(_, n) calls.delay = n end }
+        f.ScrollToBottomButton = { Flash = { FlashAnim = { FadeIn = fade, FadeOut = fade } } }
+        if st.installedFrom["ChatFrameMixin.OnLoad"] ~= "blizzard-ui" then
+            H.stub(ScrollUtil, "InitScrollingMessageFrameWithScrollBar", function() end)
+            f:OnLoad()
+            T.eq(f:IsEventRegistered(client == "era" and "VARIABLES_LOADED" or "SETTINGS_LOADED"), true)
+            if client == "forever" then T.eq(calls.delay, .5) end
+        end
+        f.customEventHandler = function(_, event) calls.custom = event; return true end
+        f:OnEvent("CHAT_SERVER_RECONNECTED")
+        T.eq(calls.custom, "CHAT_SERVER_RECONNECTED")
+        f.customEventHandler = nil
+        f.AddMessage = function(_, msg) calls.message = msg end
+        T.eq(f:SystemEventHandler("CHAT_SERVER_RECONNECTED"), true)
+        T.eq(calls.message, CHAT_SERVER_RECONNECTED_MESSAGE)
+        -- The source loader gives its local ChatTypeInfo separate IDs from the census.
+        local update = f.UpdateColorByID
+        f.UpdateColorByID = function(self, id, ...)
+            calls.id = id
+            update(self, id, ...)
+        end
+        f.AdjustMessageColors = function(_, transform)
+            calls.match = { transform("text", 0, 0, 0, calls.id) }
+            T.eq(transform("text", 0, 0, 0, -100), false)
+        end
+        T.eq(f:ConfigEventHandler("UPDATE_CHAT_COLOR", "say", .1, .2, .3), true)
+        T.same(calls.match, { true, .1, .2, .3 })
+        T.eq(f:MessageEventHandler("CHAT_MSG_SAY", "hidden", "Sender", "", "", "", "", 0, 0, "", "", 0, "", 0, false, false, true), true)
+        T.eq(calls.message, CHAT_SERVER_RECONNECTED_MESSAGE)
+    end)
+
+    test("chat frame gaps: " .. client .. " observer, links, scrolling, filters and level hooks", function()
+        local st = uisClient(client, H.uiSourceDir(client))
+        local f, log = ChatFrame1, {}
+        f.addMessageObserver = function(_, msg) log.observed = msg end
+        f:AddMessage("line")
+        T.eq(log.observed, "line")
+        T.eq(st.said[#st.said], "line")
+        if st.installedFrom["ChatFrameMixin.AddMessage"] ~= "blizzard-ui" then
+            H.stub(EventRegistry, "TriggerEvent", function(_, event) log[#log + 1] = event end)
+            H.stub(_G, "SetItemRef", function(_, _, _, frame) log.frame = frame end)
+            f:OnHyperlinkEnter("link", "text")
+            f:OnHyperlinkClick("link", "text", "LeftButton")
+            f:OnHyperlinkLeave()
+            T.eq(log[1], "ChatFrame.OnHyperlinkEnter")
+            T.eq(log[2], "ChatFrame.OnHyperlinkClick")
+            T.eq(log[3], "ChatFrame.OnHyperlinkLeave")
+            T.eq(log.frame == f, true)
+            f.AtBottom = function() return false end
+            local flash = CreateFrame("Frame")
+            flash:Hide()
+            if client == "era" then
+                H.stub(_G, "ChatFrame1ButtonFrameBottomButtonFlash", flash)
+                f.flashTimer = 0
+            else
+                flash.FlashAnim = { IsPlaying = function() return false end }
+                f.ScrollToBottomButton = { Flash = flash }
+                H.stub(ChatFrameUtil, "StartFlash", function(obj) obj:Show() end)
+                H.stub(_G, "FCF_FadeInScrollbar", function() end)
+            end
+            f:OnUpdate(.75)
+            T.eq(flash:IsShown(), true)
+            H.stub(ChatFrameUtil, "DisplayLevelUp", function(_, level) log.level = level end)
+            f:SystemEventHandler("PLAYER_LEVEL_UP", 7)
+            f:SystemEventHandler("PLAYER_LEVEL_CHANGED", 7, 8)
+            T.eq(log.level, 7)
+            ChatFrameUtil.AddMessageEventFilter("CHAT_MSG_SYSTEM", function(_, _, msg) return msg == "discard" end)
+            f:MessageEventHandler("CHAT_MSG_SYSTEM", "visible")
+            f:MessageEventHandler("CHAT_MSG_SYSTEM", "discard")
+            T.eq(log.observed, "visible")
+        end
+    end)
+end
+
+test("compare helper: Era anchors both equipped rings and cycles the selection", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ equipment = { [11] = { id = 901, name = "Left" }, [12] = { id = 902, name = "Right" } },
+            bags = { [0] = { slots = { { id = 903, name = "New", equipLoc = "INVTYPE_FINGER" } } } } })
+        local tip, a, b = GameTooltip, ShoppingTooltip1, ShoppingTooltip2
+        tip:SetBagItem(0, 1)
+        tip.overrideComparisonAnchorFrame, tip.overrideComparisonAnchorSide = UIParent, "left"
+        GameTooltip_ShowCompareItem()
+        assert(a:IsOwned(tip) and b:IsOwned(tip) and a:IsShown() and b:IsShown())
+        local point, parent, rel, x, y = a:GetPoint()
+        assert(point == "TOPRIGHT" and parent == UIParent and rel == "TOPLEFT" and x == 0 and y == -10)
+        assert(select(2, b:GetPoint()) == a)
+        local first = a:GetItem()
+        local old = GetCVarBool
+        GetCVarBool = function(k) return k == "allowCompareWithToggle" end
+        tip.overrideComparisonAnchorSide = "right"
+        GameTooltip_CycleSecondaryComparedItem(tip)
+        GetCVarBool = old
+        assert(select(2, a:GetPoint()) == b)
+        local second = a:GetItem()
+        tip.needsReset = true
+        GameTooltip_InitializeComparisonTooltips(tip)
+        return first, second, tip.needsReset
+    end, ERA), "returned [Left, Right, false]")
+end)
+
+test("compare helper: Era shows one equipped item and hides the second tip", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ equipment = { [5] = { id = 905, name = "Chest" } },
+            bags = { [0] = { slots = { { id = 906, name = "New", equipLoc = "INVTYPE_CHEST" } } } } })
+        local t, a, b = GameTooltip, ShoppingTooltip1, ShoppingTooltip2
+        t:SetBagItem(0, 1)
+        t.overrideComparisonAnchorSide = "right"
+        b:Show()
+        GameTooltip_ShowCompareItem(t, UIParent)
+        local point, parent = a:GetPoint()
+        return a:GetItem(), b:IsShown(), point, parent == UIParent
+    end, ERA), "returned [Chest, false, TOPLEFT, true]")
+end)
+
+test("compare helper: Forever rejects non-items and prefers GUIDs with level overrides", function()
+    uisClient("forever", H.uiSourceDir("forever"))
+    local m, kind = TooltipComparisonManager, Enum.TooltipDataType.Item
+    T.eq(m:CreateComparisonItem({ type = Enum.TooltipDataType.Spell, guid = "other" }), nil)
+    T.eq(m:CreateComparisonItem({ type = kind, hyperlink = "" }), nil)
+    T.same(m:CreateComparisonItem({ type = kind, guid = "one", hyperlink = "item:2", overrideItemLevel = 12 }),
+        { guid = "one", overrideItemLevel = 12 })
+    T.same(m:CreateComparisonItem({ type = kind, hyperlink = "item:2" }), { hyperlink = "item:2" })
+    m.comparisonItem = { guid = "one" }
+    T.eq(m:IsComparisonItemDifferent({ guid = "one" }), false)
+    T.eq(m:IsComparisonItemDifferent({ guid = "two" }), true)
+    T.eq(m:IsComparisonItemDifferent({ hyperlink = "one" }), true)
+    m.comparisonIndex, m.compareInfo = 3, { additionalItems = { { guid = "first" }, { guid = "second" } } }
+    T.eq(m:GetSecondaryItem().guid, "first")
+    T.eq(m.comparisonIndex, 1)
+    GameTooltip_SuppressAutomaticCompareItem(GameTooltip)
+    T.eq(GameTooltip.suppressAutomaticCompareItem, true)
+end)
+
+test("compare helper: Forever fires one comparison with bag identity and clears both equipped tips", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ equipment = { [16] = { id = 991101, name = "Main", stats = { Strength = 5 } },
+                [17] = { id = 991102, name = "Off", stats = { Strength = 3 } } },
+            bags = { [0] = { slots = { { id = 991103, name = "New", equipLoc = "INVTYPE_2HWEAPON", stats = { Strength = 10 } } } } } })
+        local tip, a, b = GameTooltip, ShoppingTooltip1, ShoppingTooltip2
+        local guid = C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(0, 1))
+        local n, event, listener = 0, false, CreateFrame("Frame")
+        listener:RegisterEvent("TOOLTIP_SHOW_ITEM_COMPARISON")
+        listener:SetScript("OnEvent", function(_, _, ref, source, anchor)
+            n, event = n + 1, ref.guid == guid and source == tip and anchor == UIParent
+        end)
+        tip:SetBagItem(0, 1)
+        GameTooltip_ShowCompareItem(nil, UIParent)
+        assert(event and a:IsOwned(tip) and b:IsOwned(tip) and a:IsShown() and b:IsShown())
+        local first, second = a:GetItem(), b:GetItem()
+        local delta = a:GetLeftLine(a:NumLines()):GetText()
+        tip:ClearLines()
+        GameTooltip_ShowCompareItem(tip)
+        tip:Hide()
+        return n, first, second, delta, a:IsShown(), b:IsShown(), tip:GetPrimaryTooltipData() == nil
+    end, FOREVER), "returned [1, Main, Off, +2 Strength, false, false, true]")
+end)
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("character panel: " .. client .. " retains the active tab and respects onlyShow", function()
+        uisClient(client, H.uiSourceDir(client))
+        T.eq(CharacterFrame:IsShown(), false)
+        local order = {}
+        PaperDollFrame:SetScript("OnHide", function()
+            order[#order + 1] = "hide"
+            if client == "forever" then T.eq(CharacterFrame.activeSubframe, "ReputationFrame") end
+        end)
+        T.eq(ReputationFrame:IsShown(), false)
+        ReputationFrame:SetScript("OnShow", function() order[#order + 1] = "show" end)
+        ToggleCharacter("PaperDollFrame")
+        T.eq(CharacterFrame:IsShown(), true)
+        T.eq(PanelTemplates_GetSelectedTab(CharacterFrame), 1)
+        ToggleCharacter("ReputationFrame")
+        T.same(order, { "hide", "show" })
+        T.eq(PanelTemplates_GetSelectedTab(CharacterFrame), client == "era" and 3 or 2)
+        T.eq(PaperDollFrame:IsShown(), false)
+        ToggleCharacter("ReputationFrame", true)
+        T.eq(CharacterFrame:IsShown(), true)
+        ToggleCharacter("ReputationFrame")
+        T.eq(CharacterFrame:IsShown(), false)
+        ReputationFrame.hidden = true
+        ToggleCharacter("ReputationFrame")
+        T.eq(CharacterFrame:IsShown(), false)
+        if client == "era" then
+            T.eq(PetPaperDollFrame:IsVisible(), false)
+            H.stub(_G, "HasPetUI", function() return false end)
+            ToggleCharacter("PetPaperDollFrame")
+            T.eq(CharacterFrame:IsShown(), false)
+        else
+            H.stub(C_GameRules, "IsGameRuleActive", function(id) return id == Enum.GameRule.CharacterPanelDisabled end)
+            ToggleCharacter("SkillsFrame")
+            T.eq(CharacterFrame:IsShown(), false)
+            H.stub(C_GameRules, "IsGameRuleActive", function() return false end)
+            ToggleCharacter("SkillsFrame")
+            T.eq(SkillsFrame:GetID(), 5)
+            T.eq(CharacterFrame.selectedTab, 3)
+        end
+    end)
+
+    test("character panel: " .. client .. " friends tab switching, gating and close", function()
+        uisClient(client, H.uiSourceDir(client))
+        T.eq(FriendsFrame:IsShown(), false)
+        local refreshed = 0
+        H.stub(_G, "FriendsFrame_OnShow", function(...)
+            refreshed = refreshed + 1
+            T.eq(select("#", ...), client == "era" and 0 or 1)
+        end)
+        ToggleFriendsFrame()
+        T.eq(FriendsFrame:IsShown(), true)
+        T.eq(FriendsFrame.selectedTab, FRIEND_TAB_FRIENDS)
+        ToggleFriendsFrame(FRIEND_TAB_RAID)
+        T.eq(refreshed, 1)
+        T.eq(FriendsFrame.selectedTab, FRIEND_TAB_RAID)
+        ToggleFriendsFrame(FRIEND_TAB_RAID)
+        T.eq(FriendsFrame:IsShown(), false)
+        if client == "era" then
+            H.stub(_G, "IsInGuild", function() return false end)
+            ToggleFriendsFrame(FRIEND_TAB_GUILD)
+            T.eq(FriendsFrame.selectedTab, FRIEND_TAB_RAID)
+        else
+            local routed
+            H.stub(SocialUIControl, "IsEnabled", function() return true end)
+            H.stub(SocialUIControl, "ToggleToTab", function(tab) routed = tab end)
+            ToggleFriendsFrame(FRIEND_TAB_RAID)
+            T.eq(routed, SocialUITabType.RaidList)
+            H.stub(C_GameRules, "IsGameRuleActive", function(id) return id == Enum.GameRule.IngameFriendsListDisabled end)
+            ToggleFriendsFrame(FRIEND_TAB_QUICK_JOIN)
+            T.eq(routed, SocialUITabType.RaidList)
+        end
+        T.eq(FriendsFrame:IsShown(), false)
+    end)
+end
+
+test("game event source: missing base, failed overrides and startup stay isolated", function()
+    local prefix = "Interface/AddOns/Blizzard_Game/"
+    local files = {
+        ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+        [prefix .. "Blizzard_Game.toc"] = "Shared/GameEvent.lua\nShared/EventImplementation.lua\n[Game]/EventImplementation.lua\nStartup.lua\n",
+        [prefix .. "Shared/EventImplementation.lua"] = [[function GameEvent.HandlePlayerCamping() return "base" end]],
+        [prefix .. "Camelot/EventImplementation.lua"] = [[
+function GameEvent.HandlePlayerCamping() return "leaked" end
+error("incomplete override")]],
+        [prefix .. "Startup.lua"] = [[function GameEvent.HandlePlayerCamping() return "startup" end]],
+    }
+    local st = uisClient("forever", W.tmpTree(files))
+    T.eq(st.installedFrom["GameEvent.HandlePlayerCamping"], "fake_gameevent.lua")
+    T.ok(st.uiSource.late.skipped["Blizzard_Game/Shared/EventImplementation.lua"])
+    files[prefix .. "Shared/GameEvent.lua"] = "GameEvent = {}"
+    st = uisClient("forever", W.tmpTree(files))
+    T.eq(GameEvent.HandlePlayerCamping(), "base")
+    T.ok(st.uiSource.late.skipped["Blizzard_Game/Camelot/EventImplementation.lua"])
+end)
+
+if H.uiSourceDir("forever") then
+    test("game event source: packaged routing agrees with each active Forever table", function()
+        local folder = H.uiSourceDir("forever")
+        uisClient("forever", false)
+        local callbacks, frame = nil, {}
+        H.stub(GameEvent, "RegisterInternalEvents", function(t) callbacks = t end)
+        for _, family in ipairs({"Shared","Mainline","Camelot","Hardcore"}) do
+            local path = "/Blizzard_Game/"..family.."/EventRouting.lua"
+            local file = assert(io.open(folder.."/Interface/AddOns"..path)
+                or io.open(folder.."/AddOns"..path) or io.open(folder..path))
+            local expected = {}
+            for line in file:lines() do
+                local event, handler = line:match('^%s*%["([A-Z_0-9]+)"%]%s*=%s*function%(%.%.%.%)%s*GameEvent%.(Handle%w+)')
+                if event then expected[event] = handler end
+            end
+            file:close()
+            if family == "Shared" then expected.CHAT_MSG_WHISPER = "HandleGMChatWhisper" end
+            callbacks = nil
+            GameEvent["Register"..family.."Events"]()
+            T.ok(next(expected) and callbacks, family)
+            local dispatched
+            for event, handler in pairs(expected) do
+                H.stub(GameEvent, handler, function(...) dispatched = {n=select("#",...), ...} end)
+                dispatched = nil
+                T.ok(callbacks[event], family.." "..event)
+                callbacks[event](frame, event, "first", nil, 3, nil, nil, "GM", nil)
+                T.same(dispatched, {n=9, frame, event, "first", nil, 3, nil, nil, "GM", nil}, event)
+                H.stub(GameEvent, handler, nil)
+            end
+            for event in pairs(callbacks) do T.ok(expected[event], family.." "..event) end
+        end
+    end)
+    test("game event source: shared countdown and cancellation follow popup lifetime", function()
+        local st = uisClient("forever", H.uiSourceDir("forever"))
+        local failed
+        st.onUIFailure = function(path) failed = path end
+        T.eq(st.installedFrom["GameEvent.HandlePlayerCamping"], "blizzard-ui")
+        T.eq(st.installedFrom["GameEvent.InitEvents"], "fake_gameevent.lua")
+        GameEvent.HandlePlayerCamping(nil, "PLAYER_CAMPING")
+        T.eq(failed, nil)
+        local d = StaticPopup_FindVisible("CAMP")
+        T.eq(d:GetText(), " ")
+        StaticPopup_OnUpdate(d, 1)
+        T.eq(d:GetText(), StaticPopupDialogs.CAMP.text:format(19, SECONDS))
+        GameEvent.HandleLogoutCancel(nil, "LOGOUT_CANCEL")
+        T.eq(StaticPopup_FindVisible("CAMP"), nil)
+        T.eq(failed, nil)
+    end)
+    test("game event source: family and client handlers use actual payloads and clear matching dialogs", function()
+        local st = uisClient("forever", H.uiSourceDir("forever"))
+        for file, err in pairs(st.uiSource.late.skipped) do
+            if file:match("^Blizzard_Game/") then error(file .. " " .. err) end
+        end
+        local failed, message
+        st.onUIFailure = function(path) failed = path end
+        H.stub(UIErrorsFrame, "AddMessage", function(_, text) message = text end)
+        GameEvent.HandlePingSystemError(nil, "PING_SYSTEM_ERROR", "busy")
+        T.eq(message, "busy")
+        StaticPopup_AddDefinition("DELETE_QUEST_ITEM", { text="Confirm %s" })
+        GameEvent.HandleDeleteItemConfirm(nil, "DELETE_ITEM_CONFIRM", "Example", 1, nil, 1, "fixture")
+        local d = StaticPopup_FindVisible("DELETE_QUEST_ITEM")
+        T.eq(d.data.itemGUID, "fixture")
+        StaticPopup_AddDefinition("RECOVER_CORPSE", { text="test" })
+        local recovery = StaticPopup_Show("RECOVER_CORPSE")
+        GameEvent.HandleCorpseOutOfRange(nil, "CORPSE_OUT_OF_RANGE")
+        T.ok(d:IsShown() and not recovery:IsShown())
+        T.eq(failed, nil)
+    end)
+end
+
+test("audio alert source: incomplete settings cannot install a manager bound to placeholders", function()
+    local dir = W.tmpTree({
+        ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+        ["Interface/AddOns/Blizzard_SettingsDefinitions_Frame/Blizzard_SettingsDefinitions_Frame.toc"] = "Unrelated.lua\n",
+        ["Interface/AddOns/Blizzard_SettingsDefinitions_Frame/Unrelated.lua"] = [[
+CombatAudioAlertUtil = {}
+function CombatAudioAlertUtil.GetCAACVarValueBool() return true end
+        ]],
+        ["Interface/AddOns/Blizzard_CombatAudioAlerts/Blizzard_CombatAudioAlerts.toc"] = "Blizzard_CombatAudioAlertManager.lua\n",
+        ["Interface/AddOns/Blizzard_CombatAudioAlerts/Blizzard_CombatAudioAlertManager.lua"] = [[
+local get = CombatAudioAlertUtil.GetCAACVarValueBool
+CombatAudioAlertManagerMixin = {}
+function CombatAudioAlertManagerMixin:IsSayCombatStartEnabled() return get("SAY_COMBAT_START_CVAR") end
+        ]],
+    })
+    local st = uisClient("forever", dir)
+    T.eq(st.installedFrom["CombatAudioAlertUtil.GetCAACVarValueBool"], nil)
+    T.eq(st.installedFrom["CombatAudioAlertManagerMixin.IsSayCombatStartEnabled"], nil)
+    T.ok(st.uiSource.late.skipped["Blizzard_CombatAudioAlerts/Blizzard_CombatAudioAlertManager.lua"])
+end)
+
+for _, client in ipairs({"era", "forever"}) do
+    local source = H.uiSourceDir(client)
+    if source then
+        test("audio alert source: " .. client .. " uses current CVar and specialization settings", function()
+            local st = uisClient(client, source)
+            for id, err in pairs(st.uiSource.late.skipped) do
+                if id:find("CombatAudioAlert") then error(id .. " " .. err) end
+            end
+            T.eq(st.installedFrom["CombatAudioAlertManagerMixin.IsSayCombatStartEnabled"], "blizzard-ui")
+            T.eq(st.installedFrom["CombatAudioAlertUtil.GetCAACVarValueNumber"], "blizzard-ui")
+            T.eq(st.installedFrom["C_CombatAudioAlert.GetSpecSetting"], "capi-state")
+            local manager, failure = CombatAudioAlertManagerMixin
+            st.onUIFailure = function(path) failure = path end
+            SetCVar("CAASayCombatStart", "0")
+            T.eq(manager:IsSayCombatStartEnabled(), false)
+            SetCVar("CAASayCombatStart", "1")
+            T.eq(manager:IsSayCombatStartEnabled(), true)
+            SetCVar("CAAPartyHealthFrequency", -10)
+            T.eq(manager:GetPartyHealthRelativeFrequencyScalingValue(), 1.5)
+            SetCVar("CAAPartyHealthFrequency", 10)
+            T.eq(manager:GetPartyHealthRelativeFrequencyScalingValue(), .5)
+            local setting = Enum.CombatAudioAlertSpecSetting.Resource1Percent
+            T.ok(C_CombatAudioAlert.SetSpecSetting(setting, 2))
+            T.eq(manager:IsSayPlayerResource1Enabled(), true)
+            T.eq(CombatAudioAlertUtil.GetFormattedString({formatStr = "%s=%d", divideByTen = true}, "hp", 39), "hp=3")
+            T.eq(failure, nil)
+        end)
+        test("audio alert source: " .. client .. " settings callbacks refresh and settle preview requests", function()
+            local st = uisClient(client, source, {start=1, frameStep=.05})
+            local manager = Mixin(CreateFrame("Frame"), CombatAudioAlertManagerMixin)
+            local refresh, preview, defaults, failure = 0, {}, false
+            st.onUIFailure = function(path) failure = path end
+            H.stub(SettingsPanel, "CheckIsSettingDefaults", function() return defaults end)
+            function manager:RefreshEvents() refresh = refresh + 1 end
+            function manager:PlaySample(category) preview[#preview + 1] = category end
+            manager:OnLoad()
+            T.eq(failure, nil)
+            T.ok(manager:IsEventRegistered("PLAYER_ENTERING_WORLD"))
+            local registry = st.uiSource.env.CVarCallbackRegistry
+            registry:OnEvent("CVAR_UPDATE", "CAAPlayerHealthPercent", "2")
+            T.eq(refresh, 1)
+            T.eq(manager:IsSayPlayerHealthEnabled(), true)
+            defaults = true
+            registry:OnEvent("CVAR_UPDATE", "CAAPlayerHealthPercent", "0")
+            T.eq(refresh, 1)
+            T.eq(manager:IsSayPlayerHealthEnabled(), false)
+            defaults = false
+            registry:OnEvent("CVAR_UPDATE", "CAAVolume", "30")
+            registry:OnEvent("CVAR_UPDATE", "CAAPlayerHealthVolume", "60")
+            local group = Enum.CombatAudioAlertCategory
+            if client == "forever" then
+                T.eq(#preview, 0)
+                st.advance(.25)
+                T.same(preview, {group.PlayerHealth})
+            else
+                T.same(preview, {group.General, group.PlayerHealth})
+            end
+            T.eq(failure, nil)
+        end)
+    end
+end
+
+local function alertClient(client, clock)
+    local st = uisClient(client, H.uiSourceDir(client), clock)
+    st.onUIFailure = function(path) error("client callback failed: "..path) end
+    return st
+end
+
+for _, client in ipairs({"era", "forever"}) do
+    local function activeAlert(q)
+        for f in q.alertFramePool:EnumerateActive() do return f end
+        error("expected visible alert")
+    end
+    test("alert setup: " .. client .. " pool reference retains its target without exposing it", function()
+        alertClient(client)
+        local p = AchievementAlertSystem.alertFramePool
+        T.eq(select("#", p:private()), 0)
+        local weak = setmetatable({}, {__mode="v"})
+        local function make()
+            local target = {}
+            weak[1] = target
+            return ProxyUtil.CreateProxy(target, {})
+        end
+        local proxy = make()
+        collectgarbage()
+        T.ok(weak[1])
+        T.eq(select("#", proxy:private()), 0)
+        ProxyUtil.ReleasePrivateReference(proxy)
+        collectgarbage()
+        T.eq(weak[1], nil)
+        T.eq(proxy.private, nil)
+    end)
+    test("alert setup: " .. client .. " achievements restore shield state and criteria read live data", function()
+        alertClient(client)
+        H.stub(_G, "GetAchievementInfo", function(id)
+            return id, "Badge"..id, id == 2 and 0 or 100, true, nil,nil,nil,nil,nil, 700+id, nil, id == 3
+        end)
+        local q = AchievementAlertSystem
+        T.ok(q:ShowAlert(1, true))
+        local f = activeAlert(q)
+        T.eq(f.id, 1)
+        T.eq(f.Name:GetText(), "Badge1")
+        T.eq(f.Shield.Points:IsShown(), false)
+        T.eq(f:GetHeight(), client == "era" and 88 or 101)
+        T.ok(AchievementAlertFrame_SetUp(f, 3))
+        T.eq(f.GuildName:IsShown(), true)
+        T.eq(f:GetHeight(), 104)
+        T.eq(f.Shield.Points:GetText(), "100")
+        T.ok(q.setUpFunction(f, 2))
+        T.eq(f.GuildName:IsShown(), false)
+        T.eq(f.Shield.Points:IsShown(), true)
+        T.eq(f.Icon.Texture:GetTexture(), 702)
+        T.ok(CriteriaAlertSystem:ShowAlert(1, "First"))
+        local row = activeAlert(CriteriaAlertSystem)
+        T.eq(row.Name:GetText(), "First")
+        T.eq(row.Icon.Texture:GetTexture(), 701)
+        T.eq(row.id, 1)
+    end)
+    test("alert setup: " .. client .. " collection alerts share display without mixing identities", function()
+        alertClient(client)
+        H.stub(C_MountJournal, "GetMountInfoByID", function() return "Steed", 1, 371 end)
+        H.stub(C_ToyBox, "GetToyInfo", function() return 7,"Kite",761,false,false,3 end)
+        H.stub(C_PetJournal, "GetPetInfoByPetID", function() return 2,"Paws",1,0,1,2,false,"Cat",991 end)
+        H.stub(C_PetJournal, "GetPetStats", function() return 50,50,1,2,3 end)
+        for _, data in ipairs({{NewMountAlertSystem,"mountID","Steed",371,client == "era" and 4 or 1}, {NewToyAlertSystem,"toyID","Kite",761,3}, {NewPetAlertSystem,"petID","Paws",991,2}}) do
+            local q = data[1]
+            T.ok(q:ShowAlert(7))
+            local f = activeAlert(q)
+            T.eq(f[data[2]], 7)
+            T.eq(f.Icon:GetTexture(), data[4])
+            T.eq(f.Name:GetText(), ITEM_QUALITY_COLORS[data[5]].hex..data[3].."|r")
+            T.eq(f.IconBorder:GetAtlas(), LOOT_BORDER_BY_QUALITY[data[5]])
+        end
+    end)
+    test("alert setup: " .. client .. " honor and delivery preserve payload and client-specific fields", function()
+        alertClient(client)
+        T.ok(HonorAwardedAlertSystem:ShowAlert(18))
+        T.eq(activeAlert(HonorAwardedAlertSystem).Amount:GetText(), "18 Honor")
+        local q = client == "era" and StorePurchaseAlertSystem or EntitlementDeliveredAlertSystem
+        T.ok(q:ShowAlert(3, 123, "Reward", 81, "abc"))
+        local f = activeAlert(q)
+        T.eq(f.Title:GetText(), "Reward")
+        T.eq(f.payloadID, 81)
+        T.eq(f.payloadGUID, client == "era" and "abc" or nil)
+        T.eq(f.Icon:GetTexture(), 123)
+    end)
+    test("alert queues: " .. client .. " addon queues use live limits, independent reasons and priority order", function()
+        local st = alertClient(client, {start=1, frameStep=.1})
+        local seen = {}
+        local function setup(f, id) seen[id] = f end
+        local q = AlertFrame:AddQueuedAlertFrameSubSystem("TestNotice", setup, 1, 2)
+        T.ok(q and q:GetAlertContainer() == AlertFrame)
+        local s = AlertFrame:AddSimpleAlertFrameSubSystem("SimpleNotice", setup)
+        T.ok(s:ShouldAlwaysReplace())
+        AlertFrame:SetAlertsEnabled(false, "one")
+        AlertFrame:SetAlertsEnabled(false, "two")
+        local event = AlertFrame:GetScript("OnEvent")
+        for _, name in ipairs({"FIRST_FRAME_RENDERED", "VARIABLES_LOADED", "PLAYER_ENTERING_WORLD"}) do
+            event(AlertFrame, name)
+        end
+        st.advance(.1)
+        T.ok(q:AddAlert(1) and q:AddAlert(2))
+        T.eq(q:AddAlert(3), false)
+        s:AddAlert(4)
+        s:AddAlert(5)
+        AlertFrame:SetAlertsEnabled(true, "one")
+        T.eq(next(seen), nil)
+        AlertFrame:SetSubSystemAnchorPriority(s, 1)
+        AlertFrame:SetAlertsEnabled(true, "two")
+        T.ok(seen[1] and seen[5] and not seen[4])
+        T.eq(select(2, seen[1]:GetPoint()), seen[5])
+        T.eq(q:GetNumQueuedAlerts(), 1)
+        if client == "forever" then
+            local parent = CreateFrame("Frame")
+            AlertFrame:SetFullScreenFrame(parent, "HIGH")
+            T.eq(seen[1]:GetParent(), parent)
+            T.eq(seen[1]:GetFrameStrata(), "HIGH")
+            AlertFrame:ClearFullScreenFrame()
+            T.eq(seen[1]:GetParent(), UIParent)
+        end
+    end)
+    test("alert queues: " .. client .. " unresolved setup lowers confidence only on display", function()
+        local st = alertClient(client)
+        local stop = H.recordEmptyCalls(st, { "@tests/test_level9_uisource.lua" })
+        local q = AchievementAlertSystem
+        q:QueueAlert("private")
+        T.eq(#st.peekEmptyCalls(), 0)
+        q:ShowAlert("private")
+        local rows = stop()
+        T.eq(rows[1] and rows[1].name, "AchievementAlertSystem.setUpFunction")
+        T.eq(rows[1].args, nil)
+    end)
+    test("alert queues: " .. client .. " runner follows delivered login events and actual render notification", function()
+        local toc = client == "era" and ERA or FOREVER
+        T.eq(ok(9, function(ctx)
+            local enabled = AlertFrame:AreAlertsEnabled()
+            if not enabled then ctx.fire("FIRST_FRAME_RENDERED"); ctx.advance(.1) end
+            return enabled, AlertFrame:AreAlertsEnabled()
+        end, toc), client == "era" and "returned [true, true]" or "returned [false, true]")
+    end)
+    test("alert queues: " .. client .. " census limits, overwrite policy and nil arguments", function()
+        alertClient(client)
+        local q = AchievementAlertSystem
+        T.eq(q:GetAlertContainer(), AlertFrame)
+        T.eq(q:GetNumQueuedAlerts(), 0)
+        T.eq(q.alertFramePool:GetTemplate(), "AchievementAlertFrameTemplate")
+        T.eq(AlertFrame:AreAlertsEnabled(), false)
+        for i = 1, 6 do T.ok(q:AddAlert(i, nil, false, nil)) end
+        T.eq(q:AddAlert(7), false)
+        T.eq(q:GetNumQueuedAlerts(), 6)
+        T.eq(q.queuedAlerts[1].numElements, 4)
+        T.eq(q.queuedAlerts[1][3], false)
+        T.eq(CriteriaAlertSystem:AddAlert("criteria"), client == "forever")
+        local simple = DungeonCompletionAlertSystem
+        simple:AddAlert("first")
+        simple:AddAlert("last")
+        T.eq(simple:GetNumQueuedAlerts(), 1)
+        T.eq(simple.queuedAlerts[1][1], "last")
+        T.eq(NewMountAlertSystem:ShouldAlwaysReplace(), client == "era" and true or nil)
+        for i = 1, 12 do T.ok(LootAlertSystem:AddAlert(i)) end
+        T.eq(LootAlertSystem:GetNumQueuedAlerts(), 12)
+        T.eq(LootUpgradeAlertSystem:GetNumQueuedAlerts(), 0)
+    end)
+    test("alert queues: " .. client .. " lifecycle unlocks once and respects predicates", function()
+        local st = alertClient(client, { start = 1, frameStep = .1 })
+        local q, received = AchievementAlertSystem, {}
+        q.setUpFunction = function(frame, ...)
+            received[#received+1] = {frame, select("#", ...), ...}
+        end
+        local allow = false
+        q:SetCanShowMoreConditionFunc(function() return allow end)
+        q:AddAlert(5, nil, "end")
+        local event = AlertFrame:GetScript("OnEvent")
+        event(AlertFrame, "VARIABLES_LOADED")
+        event(AlertFrame, "PLAYER_ENTERING_WORLD")
+        if client == "forever" then
+            T.eq(AlertFrame:AreAlertsEnabled(), false)
+            event(AlertFrame, "FIRST_FRAME_RENDERED")
+            T.eq(AlertFrame:AreAlertsEnabled(), false)
+            st.advance(.1)
+        end
+        T.ok(AlertFrame:AreAlertsEnabled())
+        T.eq(#received, 0)
+        allow = true
+        T.ok(q:CheckQueuedAlerts())
+        T.eq(received[1][2], 3)
+        T.eq(received[1][5], "end")
+        T.eq(q:GetNumVisibleAlerts(), 1)
+        T.eq(q:GetNumQueuedAlerts(), 0)
+        received[1][1]:Hide()
+        T.eq(q:GetNumVisibleAlerts(), 0)
+        AlertFrame:SetAlertsEnabled(false, "hold")
+        T.ok(q:AddAlert(6))
+        T.eq(q:GetNumQueuedAlerts(), 1)
+        AlertFrame:SetAlertsEnabled(true, "hold")
+        T.eq(received[2][3], 6)
+        T.eq(received[1][1], received[2][1])
+    end)
+    test("alert queues: " .. client .. " queued coalescing, failed setup and localization hooks", function()
+        alertClient(client)
+        local q, hooks, merged = WorldQuestCompleteAlertSystem, 0, {}
+        q:AddLocalizationHook(function() hooks = hooks + 1 end)
+        q.coalesceFunction = function(frame, id, value)
+            if frame.match == id then merged[#merged+1] = value; return 2 end
+            return 1
+        end
+        q.setUpFunction = function(frame, id) frame.match = id; return id ~= 0 end
+        q:AddAlert(7)
+        q:AddCoalesceData(7, "merged")
+        T.ok(q:ShowAlert(7))
+        T.same(merged, {"merged"})
+        T.eq(q:ShowAlert(0), false)
+        T.eq(q:GetNumVisibleAlerts(), 1)
+        T.ok(q:ShowAlert(8))
+        T.eq(hooks, 2)
+        T.eq(q:GetNumVisibleAlerts(), 2)
+        if client == "forever" then
+            q:SetShouldIgnoreAlertsFunction(function() return true end)
+            T.eq(q:AddAlert(5), false)
+            T.eq(q:GetNumQueuedAlerts(), 1)
+        end
+    end)
+end
+
+test("alert setup: Forever housing, activity, profession and initiative state", function()
+    alertClient("forever")
+    local function one(q, ...)
+        T.ok(q:ShowAlert(...))
+        for f in q.alertFramePool:EnumerateActive() do return f end
+    end
+    local home = one(HousingItemEarnedAlertFrameSystem, {itemName="Door", itemType=Enum.HousingItemToastType.Room})
+    T.eq(home.DecorName:GetText(), "Door")
+    T.eq(home.Icon:GetTexture(), "Interface\\Icons\\INV_12PH_ArtisanalRooms")
+    T.eq(home.LightRays:GetAlpha(), 0)
+    T.eq(one(InitiativeTaskCompleteAlertFrameSystem, "Build").TaskName:GetText(), "Build")
+    H.stub(C_PerksActivities, "GetPerksActivityInfo", function() return {activityName="Test"} end)
+    local f = one(MonthlyActivityAlertSystem, 42)
+    T.eq(f.Name:GetText(), "Test")
+    T.eq(f.id, 42)
+    H.stub(C_TradeSkillUI, "GetTradeSkillDisplayName", function() return "Mining" end)
+    H.stub(C_TradeSkillUI, "GetTradeSkillTexture", function() return 321 end)
+    local skill = one(SkillLineSpecsUnlockedAlertSystem, 12, 13)
+    T.eq(skill.Icon:GetTexture(), 321)
+    T.eq(skill.tradeSkillID, 13)
+    T.eq(skill.skillLineID, 12)
+end)
+
+test("alert setup: Forever scene, power and referral rewards", function()
+    alertClient("forever")
+    H.stub(C_WarbandScene, "GetWarbandSceneEntry", function() return {name="Camp",quality=2} end)
+    local f = NewWarbandSceneAlertSystem.alertFramePool:Acquire()
+    NewWarbandSceneAlertSystem.setUpFunction(f, 9)
+    T.eq(f.warbandSceneID, 9)
+    T.eq(f.Name:GetText(), ITEM_QUALITY_COLORS[2].hex.."Camp|r")
+    H.stub(C_LegendaryCrafting, "GetRuneforgePowerInfo", function(id) return {name="Power",iconFileID=id} end)
+    local power = NewRuneforgePowerAlertSystem.alertFramePool:Acquire()
+    NewRuneforgePowerAlertSystem.setUpFunction(power, 16)
+    T.eq(power:GetPowerID(), 16)
+    T.eq(power.Icon:GetTexture(), 16)
+    T.ok(power:IsEventRegistered("RUNEFORGE_POWER_INFO_UPDATED"))
+    local raf = RafRewardDeliveredAlertSystem.alertFramePool:Acquire()
+    RafRewardDeliveredAlertSystem.setUpFunction(raf, 1, 99, "Bonus", 7, true, Enum.RecruitAFriendRewardsVersion.VersionTwo)
+    T.eq(raf.payloadID, 7)
+    T.eq(raf.FancyBackground:IsShown(), true)
+    T.eq(raf.StandardBackground:IsShown(), false)
+    T.eq(raf.Watermark:IsShown(), false)
+end)
+
+test("alert setup: Era challenge reward reuse hides stale slots", function()
+    alertClient("era")
+    local q = ChallengeModeAlertSystem
+    local f = q.alertFramePool:Acquire()
+    q.setUpFunction(f, 3, 1, 72000, 25, {{rewardID=41,isCurrency=true}})
+    T.eq(f.mapID, 3)
+    T.eq(f.time:GetText(), "00:01:12.000")
+    T.eq(f.reward1.moneyAmount, 25)
+    T.eq(f.reward2.itemID, 41)
+    T.ok(f.reward2:IsShown())
+    q.setUpFunction(f, 4, 1, 74000, 0, {})
+    T.eq(f.reward1:IsShown(), false)
+    T.eq(f.reward2:IsShown(), false)
+end)
+
+test("alert setup: Forever delayed cosmetic data cannot repaint a recycled toast", function()
+    alertClient("forever", {start=1, frameStep=.1})
+    local pending = {}
+    H.stub(C_TransmogCollection, "GetSourceInfo", function(id) return {itemID=id+10} end)
+    H.stub(C_TransmogCollection, "GetSourceIcon", function(id) return id end)
+    H.stub(Item, "CreateFromItemID", function(_, id)
+        return {
+            ContinueOnItemLoad = function(_, fn) pending[id] = fn end,
+            GetItemName = function() return "Item"..id end,
+            GetItemQuality = function() return 3 end,
+        }
+    end)
+    local q = NewCosmeticAlertFrameSystem
+    T.ok(q:ShowAlert(1))
+    local f
+    for row in q.alertFramePool:EnumerateActive() do f = row end
+    T.eq(f.itemModifiedAppearanceID, 1)
+    T.eq(f.Icon:GetTexture(), 1)
+    T.eq(#f.timers, 5)
+    local timer = f.timers[1]
+    f:Hide()
+    T.ok(timer:IsCancelled())
+    T.eq(#f.timers, 0)
+    T.ok(q:ShowAlert(2))
+    T.eq(f.itemModifiedAppearanceID, 2)
+    pending[12]()
+    pending[11]()
+    T.eq(f.Name:GetText(), ITEM_QUALITY_COLORS[3].hex.."Item12|r")
+    T.eq(f.Icon:GetTexture(), 2)
+end)
+
+test("popup source: only successful definition files supply census callbacks", function()
+    local prefix = "Interface/AddOns/Blizzard_StaticPopup_Game/"
+    local dir = W.tmpTree({
+        ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+        [prefix .. "Blizzard_StaticPopup_Game.toc"] = "GameDialogDefs.lua\n[Family]\\GameDialogDefs.lua\nGameDialog.lua\n",
+        [prefix .. "GameDialogDefs.lua"] = [[
+StaticPopupDialogs["CAMP"] = {
+    text = "waiting",
+    button1 = "OK",
+    OnAccept = function(d) d.accepted = StaticPopupDialogs.CAMP.text end,
+    NotInCensus = function() end,
+}
+StaticPopupDialogs.NONEXISTENT = { text = "leak" }
+        ]],
+        [prefix .. "Classic/GameDialogDefs.lua"] = [[
+StaticPopupDialogs.CAMP.OnAccept = function(d) d.failed = true end
+StaticPopupDialogs.CAMP.text = "escaped"
+error("failed extension")
+        ]],
+        [prefix .. "GameDialog.lua"] = [[StaticPopupDialogs.CAMP.text = "panel loaded"]],
+    })
+    local st = uisClient("era", dir)
+    T.eq(st.installedFrom["StaticPopupDialogs.CAMP.OnAccept"], "blizzard-ui")
+    T.eq(StaticPopupDialogs.NONEXISTENT, nil)
+    T.eq(StaticPopupDialogs.CAMP.NotInCensus, nil)
+    -- Keep the captured client string even when the local tree differs.
+    T.eq(StaticPopupDialogs.CAMP.text, "%d %s until logout")
+    local d = StaticPopup_Show("CAMP")
+    T.eq(d:GetText(), " ")
+    StaticPopupDialogs.CAMP.text = "live"
+    d:GetButton1():Click()
+    T.eq(d.accepted, "live")
+    T.eq(d.failed, nil)
+    T.ok(st.uiSource.late.skipped["Blizzard_StaticPopup_Game/Classic/GameDialogDefs.lua"])
+end)
+
+for _, client in ipairs({"era", "forever"}) do
+    test("chat config source: " .. client .. " only matching census rows get callbacks and failed files stay isolated", function()
+        local root = "Interface/AddOns/Blizzard_ChatFrame/"
+        local dir = W.tmpTree({
+            ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+            [root .. "Blizzard_ChatFrame.toc"] = "Missing.lua\nConfig.lua\nBroken.lua\n",
+            [root .. "Missing.lua"] = [[
+COMBAT_CONFIG_MESSAGESOURCES_TO[1].checked = function() return "escaped" end
+error("no base")
+            ]],
+            [root .. "Config.lua"] = [[
+CHAT_CONFIG_CHAT_LEFT = {
+    [1] = { type = "SAY", checked = function() return "ok" end, func = function() error("handler failed") end,
+        disabled = C_Debug.DashboardIsEnabled, extra = function() end },
+    [2] = { type = "WRONG", checked = function() return "wrong" end },
+    [999] = { checked = function() return "absent" end },
+    [3] = false,
+}
+            ]],
+            [root .. "Broken.lua"] = [[
+CHAT_CONFIG_CHAT_LEFT[1].checked = function() return "failed" end
+error("bad extension")
+            ]],
+        })
+        local st = uisClient(client, dir)
+        T.eq(CHAT_CONFIG_CHAT_LEFT[1].checked(), "ok")
+        T.eq(CHAT_CONFIG_CHAT_LEFT[1].disabled, st.generated["CHAT_CONFIG_CHAT_LEFT.#1.disabled"])
+        T.eq(CHAT_CONFIG_CHAT_LEFT[1].extra, nil)
+        T.eq(CHAT_CONFIG_CHAT_LEFT[999], nil)
+        T.eq(CHAT_CONFIG_CHAT_LEFT[2].type, "EMOTE")
+        T.eq(CHAT_CONFIG_CHAT_LEFT[2].checked, st.generated["CHAT_CONFIG_CHAT_LEFT.#2.checked"])
+        T.eq(COMBAT_CONFIG_MESSAGESOURCES_TO[1].checked, st.generated["COMBAT_CONFIG_MESSAGESOURCES_TO.#1.checked"])
+        local failure
+        st.onUIFailure = function(path) failure = path end
+        CHAT_CONFIG_CHAT_LEFT[1].func()
+        T.eq(failure, "CHAT_CONFIG_CHAT_LEFT.#1.func")
+    end)
+    local source = H.uiSourceDir(client)
+    if source then
+        test("chat config source: " .. client .. " chat subscriptions and combat flags follow live settings", function()
+            local st = uisClient(client, source)
+            T.eq(st.installedFrom["CHAT_CONFIG_CHAT_LEFT.#1.checked"], "blizzard-ui")
+            T.eq(st.installedFrom["COMBAT_CONFIG_MESSAGESOURCES_BY.#1.func"], "blizzard-ui")
+            local failed
+            st.onUIFailure = function(path) failed = path end
+            CURRENT_CHAT_FRAME_ID = 4
+            local row = CHAT_CONFIG_CHAT_LEFT[1]
+            T.eq(row.checked(), false)
+            row.func(nil, true)
+            T.eq(row.checked(), true)
+            T.eq(GetChatWindowMessages(4), "SAY")
+            T.ok(ChatFrame4:IsEventRegistered("CHAT_MSG_SAY"))
+            row.func(nil, false)
+            T.eq(row.checked(), false)
+            T.eq(select("#", GetChatWindowMessages(4)), 0)
+            st.capi.set({ social = { disabled = true } })
+            T.eq(row.disabled(), true)
+            st.capi.set({ social = { canReceive = false } })
+            T.eq(row.disabled(), client == "forever")
+            st.capi.set({ social = { canReceive = true } })
+            T.eq(row.disabled(), false)
+            CHATCONFIG_SELECTED_FILTER = {filters = {{eventList = {}}}}
+            local death = COMBAT_CONFIG_MESSAGETYPES_MISC[client == "era" and 4 or 3]
+            death.func(nil, true)
+            T.eq(CHATCONFIG_SELECTED_FILTER.filters[1].eventList.UNIT_DIED, true)
+            T.eq(CHATCONFIG_SELECTED_FILTER.filters[1].eventList.UNIT_DISSIPATES, true)
+            local by = COMBAT_CONFIG_MESSAGESOURCES_BY[1]
+            T.eq(by.checked(), true)
+            by.func(nil, false)
+            T.eq(by.checked(), false)
+            CHATCONFIG_SELECTED_FILTER.filters[1].sourceFlags = { unit = true }
+            T.eq(by.disabled(), true)
+            T.eq(COMBAT_CONFIG_MESSAGESOURCES_BY[2].hidden(), true)
+            T.eq(failed, nil)
+        end)
+    end
+end
+
+for _, client in ipairs({"era", "forever"}) do
+    if H.uiSourceDir(client) then
+        test("popup source: " .. client .. " loads shared and family callbacks and reports runtime failures", function()
+            local st = uisClient(client, H.uiSourceDir(client))
+            for file, err in pairs(st.uiSource.late.skipped) do
+                if file:find("Blizzard_StaticPopup_Game/", 1, true) then error(file .. " " .. err) end
+            end
+            T.eq(st.installedFrom["StaticPopupDialogs.CONFIRM_OVERWRITE_EQUIPMENT_SET.OnAccept"], "blizzard-ui")
+            T.eq(st.installedFrom["StaticPopupDialogs.GENERIC_CONFIRMATION.OnShow"], "blizzard-ui")
+            local seen
+            st.onUIFailure = function(path) seen = path end
+            StaticPopupDialogs.GENERIC_CONFIRMATION.OnAccept({}, {})
+            T.eq(seen, "StaticPopupDialogs.GENERIC_CONFIRMATION.OnAccept")
+        end)
+    end
+    test("popup state: " .. client .. " countdown text defers formatting until a clock update", function()
+        uisClient(client, H.uiSourceDir(client))
+        local d = StaticPopup_Show("CAMP")
+        T.eq(d:GetText(), " ")
+        StaticPopup_SetTimeLeft(d, 62)
+        StaticPopup_OnUpdate(d, 1)
+        T.eq(d:GetText(), StaticPopupDialogs.CAMP.text:format(2, MINUTES))
+        StaticPopup_OnUpdate(d, 2)
+        T.eq(d:GetText(), StaticPopupDialogs.CAMP.text:format(59, SECONDS))
+        T.eq(GameDialogDefsUtil.GetDefaultExpirationText(d, nil, 60), StaticPopupDialogs.CAMP.text:format(1, MINUTES))
+    end)
+    test("popup state: " .. client .. " generic input validates text and dispatches edits once", function()
+        uisClient(client, H.uiSourceDir(client))
+        local received
+        StaticPopup_ShowCustomGenericInputBox({text = "Enter %s", text_arg1 = "value", maxLetters = 8,
+            callback = function(text) received = text end})
+        local _, d = StaticPopup_Visible("GENERIC_INPUT_BOX")
+        T.ok(d and d:GetEditBox():IsShown())
+        T.eq(d:GetText(), "Enter value")
+        local edit = d:GetEditBox()
+        T.eq(edit:GetMaxLetters(), 8)
+        edit:SetText("   ")
+        T.eq(d:GetButton1():IsEnabled(), false)
+        edit:GetScript("OnEnterPressed")(edit)
+        T.ok(d:IsShown() and not received)
+        edit:SetText("value")
+        edit:GetScript("OnEnterPressed")(edit)
+        T.eq(received, "value")
+        T.ok(not d:IsShown() and edit:GetText() == "")
+    end)
+    test("popup state: " .. client .. " dropdowns separate immediate actions and confirmed selection", function()
+        uisClient(client, H.uiSourceDir(client))
+        local chosen, options = {}, {{text="A", value=12}, {text="B", value=34}}
+        local function pick(value) chosen[#chosen+1] = value end
+        StaticPopup_ShowGenericDropdown("Choose", pick, options, true, 12)
+        local d = StaticPopup_FindVisible("GENERIC_DROP_DOWN")
+        T.ok(d and d.selection == 12)
+        T.eq(d:GetText(), "Choose")
+        d.Dropdown:Pick(2)
+        T.ok(d:IsShown() and d.selection == 34 and #chosen == 0)
+        d:GetButton1():Click()
+        StaticPopup_ShowGenericDropdown("Again", pick, options, false)
+        T.ok(d:IsShown() and not d:GetButton1():IsShown())
+        d.Dropdown:Pick(1)
+        T.same(chosen, {34,12})
+        T.eq(d:IsShown(), false)
+    end)
+    test("popup state: " .. client .. " key handling skips disabled buttons and spinner restores events", function()
+        local st = uisClient(client, H.uiSourceDir(client), { start = 5 })
+        local result
+        StaticPopup_AddDefinition("CT_PRESS", {text="Press", button1="ok", button2="cancel", enterClicksFirstButton=true,
+            OnCancel=function() result="cancel" end})
+        local d = StaticPopup_Show("CT_PRESS")
+        d:GetButton1():Disable()
+        StaticPopup_OnKeyDown(d, "ENTER")
+        T.eq(result, "cancel")
+        d = StaticPopup_Show("CT_PRESS")
+        local oldHide = d:GetScript("OnHide")
+        local function start() result = "waiting" end
+        local function finish(_, _, ready) return ready end
+        T.ok(StaticPopup_OnAcceptWithSpinner(start, finish, {"BAG_UPDATE"}, .5, d))
+        T.eq(result, "waiting")
+        T.ok(d:IsEventRegistered("BAG_UPDATE") and not d:GetButton2():IsEnabled())
+        st.advance(.6)
+        T.ok(d.Spinner:IsShown())
+        d:GetScript("OnEvent")(d, "BAG_UPDATE", false)
+        T.ok(d:IsShown())
+        d:GetScript("OnEvent")(d, "BAG_UPDATE", true)
+        T.eq(d:GetScript("OnHide"), oldHide)
+        T.ok(not d:IsShown() and not d.Spinner:IsShown() and not d:IsEventRegistered("BAG_UPDATE"))
+        d = StaticPopup_Show("CT_PRESS")
+        StaticPopup_OnAcceptWithSpinner(start, finish, {"BAG_UPDATE"}, .5, d)
+        d:Hide()
+        st.advance(.6)
+        T.eq(d.Spinner:IsShown(), false)
+    end)
+    test("popup state: " .. client .. " veto precedes replacement and queued dialogs wait in order", function()
+        uisClient(client, H.uiSourceDir(client))
+        local log = {}
+        StaticPopup_AddDefinition("CT_ONE", { text = "hello %s", button1 = "before", exclusive = true,
+            OnCancel = function(d, data) log[#log+1] = d and "cancel" or data end })
+        StaticPopup_SetButtonText("CT_ONE", 1, "after")
+        StaticPopup_AddShowCondition(function(_, data) if data ~= "blocked" then return true end end)
+        local first = StaticPopup_Show("CT_ONE", "a")
+        T.eq(first:GetButton1():GetText(), "after")
+        T.eq(StaticPopup_Show("CT_ONE", "b", nil, "blocked"), nil)
+        T.same(log, {"blocked"})
+        StaticPopup_Queue("CT_ONE", "c", nil, false, nil, function() log[#log+1] = "hidden" end)
+        StaticPopup_Queue("CT_ONE", "d")
+        StaticPopup_CheckQueuedDialogs()
+        T.eq(first:GetText(), "hello a")
+        first:Hide()
+        StaticPopup_CheckQueuedDialogs()
+        T.eq(first:GetText(), "hello c")
+        T.eq(first.data, false)
+        StaticPopup_HideAll()
+        T.same(log, {"blocked", "hidden"})
+        StaticPopup_CheckQueuedDialogs()
+        T.eq(first:GetText(), "hello d")
+    end)
+    test("popup state: " .. client .. " notification, explicit acknowledgement and special dialogs", function()
+        uisClient(client, H.uiSourceDir(client))
+        StaticPopup_AddDefinition("CT_KEEP", { text = "keep", explicitAcknowledge = true })
+        local keep = StaticPopup_Show("CT_KEEP")
+        StaticPopup_ShowNotification(nil, nil, "saved")
+        local d = StaticPopup_FindVisible("NOTIFICATION_GENERIC")
+        T.eq(d:GetText(), "saved")
+        T.ok(StaticPopup_IsLastDisplayedFrame(d))
+        StaticPopup_HideAll()
+        T.ok(keep:IsShown() and not d:IsShown())
+        StaticPopup_ShowNotification("CT_", "EVENT", "again")
+        StaticPopup_HideAllExcept("CT_EVENT")
+        T.ok(not keep:IsShown() and d:IsShown())
+        StaticPopup_HideNotification("CT_", "EVENT")
+        T.eq(StaticPopup_IsAnyDialogShown(), false)
+        local special = CreateFrame("Frame")
+        special:Hide()
+        StaticPopupSpecial_Show(special)
+        T.ok(StaticPopup_IsSpecial(special) and StaticPopup_IsAnyDialogShown())
+        local count = 0
+        StaticPopup_ForEachShownDialog(function(frame) T.eq(frame, special); count = count + 1 end)
+        T.eq(count, 1)
+        StaticPopup_HideAll()
+        T.eq(special:IsShown(), false)
+    end)
+    test("popup state: " .. client .. " confirmation, links and inserted frame release", function()
+        uisClient(client, H.uiSourceDir(client))
+        local visits, child = {}, CreateFrame("Frame")
+        child:Hide()
+        local function record(d, link, text) visits[#visits+1] = d.which .. link .. text end
+        StaticPopup_AddDefinition("CT_LINK", {text="Confirm", button1="OK", hasEditBox=true,
+            OnHyperlinkClick=record, OnHyperlinkEnter=record, OnHyperlinkLeave=record,
+            OnCloseClicked=function(d, data) visits[#visits+1] = data end})
+        local d = StaticPopup_Show("CT_LINK", nil, nil, "close", child)
+        T.ok(child:IsShown() and child:GetParent() == d)
+        local box = d:GetEditBox()
+        box:SetText("yes ")
+        StaticPopup_StandardConfirmationTextHandler(box, "YES")
+        T.eq(d:GetButton1():IsEnabled(), false)
+        box:SetText("yes")
+        StaticPopup_StandardConfirmationTextHandler(box, "YES")
+        T.ok(d:GetButton1():IsEnabled())
+        StaticPopup_OnHyperlinkEnter(d, "A", "1")
+        StaticPopup_OnHyperlinkClick(d, "B", "2")
+        StaticPopup_OnHyperlinkLeave(d, "C", "3")
+        StaticPopup_OnCloseButtonClicked(CreateFrame("Button", nil, d), "LeftButton")
+        StaticPopup_OnHyperlinkClick(d, "D", "4")
+        T.same(visits, {"CT_LINKA1", "CT_LINKB2", "CT_LINKC3", "close"})
+        T.ok(not child:IsShown() and child:GetParent() == nil and d.insertedFrame == nil)
+    end)
+    test("popup state: " .. client .. " timers, delayed acceptance and progress follow the dialog clock", function()
+        uisClient(client, H.uiSourceDir(client))
+        local expired, count = 0, 0
+        StaticPopup_AddDefinition("CT_WAIT", {text="Wait", button1="OK", acceptDelay=2, progressBar=true, timeout=10,
+            GetExpirationSubText=function(_, data, left) return data .. left end,
+            OnAcceptDelayExpired=function() expired = expired + 1 end,
+            OnUpdate=function() count = count + 1 end})
+        local d = StaticPopup_Show("CT_WAIT", nil, nil, "left ")
+        T.eq(d:GetButton1():IsEnabled(), false)
+        StaticPopup_SetProgressBarTime(d, 8, 5)
+        StaticPopup_OnUpdate(d, 1)
+        T.eq(d.SubText:GetText(), "left 4")
+        T.eq(d.ProgressBarFill:GetWidth(), (d.ProgressBarBorder:GetWidth()-8)/2)
+        StaticPopup_OnUpdate(d, 1)
+        T.ok(d:GetButton1():IsEnabled() and d:GetButton1():GetText() == "OK")
+        StaticPopup_UpdateProgressBar(d, 0)
+        T.eq(d.ProgressBarFill:IsShown(), false)
+        StaticPopup_SetTimeLeft(d, 1)
+        StaticPopup_OnUpdate(d, 1)
+        T.eq(d:IsShown(), false)
+        T.eq(expired, 1)
+        T.eq(count, 2)
+    end)
+    test("popup state: " .. client .. " removing and readding the last pool frame changes capacity", function()
+        uisClient(client, H.uiSourceDir(client))
+        StaticPopup_AddDefinition("CT_POOL", { text = "test", multiple = true })
+        StaticPopup_RemoveDialog(StaticPopup4)
+        for n = 1, 3 do T.ok(StaticPopup_Show("CT_POOL", nil, nil, n)) end
+        T.eq(StaticPopup_Show("CT_POOL", nil, nil, 4), nil)
+        StaticPopup_AddDialog(StaticPopup4)
+        T.eq(StaticPopup_Show("CT_POOL", nil, nil, 4), StaticPopup4)
+        StaticPopup_HideAll()
+        StaticPopup_AddDefinition("CT_FIXED", {text="fixed", AnchorDialogFrame=function(d) d:SetPoint("CENTER") end})
+        local fixed = StaticPopup_Show("CT_FIXED")
+        T.eq(fixed:GetPoint(), "CENTER")
+        T.eq(StaticPopup_IsLastDisplayedFrame(fixed), false)
+    end)
+    test("popup state: " .. client .. " parent overrides, anchors and hidden updates", function()
+        local st = uisClient(client, H.uiSourceDir(client), {start=1, frameStep=.5})
+        local parent = CreateFrame("Frame")
+        StaticPopup_AddDefinition("CT_STACK", {text="Wait", timeout=5, multiple=true})
+        local a = StaticPopup_Show("CT_STACK", nil, nil, 1)
+        StaticPopup_SetFullScreenFrame(parent)
+        local b = StaticPopup_Show("CT_STACK", nil, nil, 2)
+        T.ok(a:GetParent() == parent and b:GetParent() == parent)
+        T.eq(select(2, b:GetPoint()), a)
+        StaticPopup_UpdateAll(1)
+        T.eq(a.timeleft, 5)
+        parent:Hide()
+        StaticPopup_UpdateAll(1)
+        T.eq(a.timeleft, 4)
+        st.advance(1)
+        T.eq(a.timeleft, 3)
+        StaticPopup_ClearFullScreenFrame()
+        st.advance(1)
+        T.eq(a.timeleft, 2)
+        T.eq(a:GetParent(), UIParent)
+        T.eq(b:GetParent(), UIParent)
+    end)
+end
+
+test("panel event lifetime: startup stays isolated and later frames and callbacks receive events",function()
+    local prefix="Interface/AddOns/Blizzard_DamageMeter/"
+    local dir=W.tmpTree({
+        ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"]="Base.lua\n",
+        ["Interface/AddOns/Blizzard_SharedXMLBase/Base.lua"]="local loaded=true",
+        [prefix.."Blizzard_DamageMeter.toc"]="Events.lua\n",
+        [prefix.."Events.lua"]=[[
+local make,registry=CreateFrame,EventRegistry
+local startup=make("Frame")
+startup:RegisterEvent("PLAYER_LOGIN")
+local count=0
+registry:RegisterFrameEventAndCallback("PLAYER_LOGIN",function() count=count+100 end,startup)
+DamageMeterMixin={}
+function DamageMeterMixin:GetSessionWindow()
+    local active=make("Frame")
+    active:RegisterEvent("PLAYER_LOGIN")
+    registry:RegisterFrameEventAndCallback("PLAYER_LOGIN",function() count=count+1 end,active)
+    return startup,active,function() return count end
+end
+        ]],
+    })
+    local st=uisClient("forever",dir)
+    T.eq(st.installedFrom["DamageMeterMixin.GetSessionWindow"],"blizzard-ui")
+    local startup,active,count=DamageMeterMixin:GetSessionWindow()
+    T.eq(startup:IsEventRegistered("PLAYER_LOGIN"),false)
+    T.ok(active:IsEventRegistered("PLAYER_LOGIN"))
+    EventRegistry:TriggerEvent("PLAYER_LOGIN")
+    T.eq(count(),1)
+end)
+
+test("quest tracker source: failed overrides leave base methods intact and cannot edit the census", function()
+    local prefix = "Interface/AddOns/Blizzard_ObjectiveTracker/"
+    local dir = W.tmpTree({
+        ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "Events.lua\n",
+        ["Interface/AddOns/Blizzard_SharedXMLBase/Events.lua"] = [[
+EventUtil = {}
+function EventUtil.ContinueAfterAllEvents(_,first,second)
+    if first=="PLAYER_ENTERING_WORLD" and second=="VARIABLES_LOADED" then error("registered an XML login handler") end
+end
+        ]],
+        [prefix .. "Blizzard_ObjectiveTracker.toc"] = "Base.lua\n[Game]/Blizzard_QuestObjectiveTrackerOverride.lua [AllowLoadGameType camelot]\n",
+        [prefix .. "Base.lua"] = [[
+EventUtil.ContinueAfterAllEvents(function() end, "PLAYER_ENTERING_WORLD", "VARIABLES_LOADED")
+QuestObjectiveTrackerMixin = {}
+function QuestObjectiveTrackerMixin:CanShowTimerBar() return true end
+function RegisterUnitWatch() error("shadowed hand model") end
+        ]],
+        [prefix .. "Camelot/Blizzard_QuestObjectiveTrackerOverride.lua"] = [[
+function QuestObjectiveTrackerMixin:CanShowTimerBar() return false end
+function CampaignQuestObjectiveTrackerMixin:ShouldDisplayQuest() return "leaked" end
+error("incomplete override")
+        ]],
+    })
+    local st = uisClient("forever", dir)
+    T.eq(st.installedFrom["QuestObjectiveTrackerMixin.CanShowTimerBar"], "blizzard-ui")
+    T.eq(QuestObjectiveTrackerMixin:CanShowTimerBar(), true)
+    T.eq(CampaignQuestObjectiveTrackerMixin.ShouldDisplayQuest, st.generated["CampaignQuestObjectiveTrackerMixin.ShouldDisplayQuest"])
+    T.eq(st.installedFrom.RegisterUnitWatch, "fake_final.lua")
+    T.ok(st.uiSource.late.skipped["Blizzard_ObjectiveTracker/Camelot/Blizzard_QuestObjectiveTrackerOverride.lua"])
+end)
+
+if H.uiSourceDir("forever") then
+    test("quest tracker source: Forever filters campaign and disabled quests, inherits timer and layout behavior", function()
+        local st = uisClient("forever", H.uiSourceDir("forever"))
+        for path, err in pairs(st.uiSource.late.skipped) do
+            if path:find("^Blizzard_ObjectiveTracker/") then error(path .. " " .. err) end
+        end
+        local failure
+        st.onUIFailure = function(path) failure = path end
+        local main, campaign = QuestObjectiveTrackerMixin, CampaignQuestObjectiveTrackerMixin
+        T.eq(st.installedFrom["CampaignQuestObjectiveTrackerMixin.CanShowTimerBar"], "blizzard-ui")
+        T.eq(main:CanShowTimerBar(), false)
+        T.eq(campaign:CanShowTimerBar(), false)
+        local q = { GetQuestClassification = function(self) return self.category end,
+            IsDisabledForSession = function(self) return self.disabled end }
+        q.category = Enum.QuestClassification.Campaign
+        T.eq(main:ShouldDisplayQuest(q), false)
+        T.eq(campaign:ShouldDisplayQuest(q), true)
+        q.disabled = true
+        T.eq(campaign:ShouldDisplayQuest(q), false)
+        q.disabled, q.category = false, 0
+        T.eq(main:ShouldDisplayQuest(q), true)
+        q.isTask = true
+        T.eq(main:ShouldDisplayQuest(q), false)
+        local f = CreateFrame("Frame")
+        Mixin(f, campaign)
+        f.contentsHeight, f.bottomSpacing = 15, 3
+        f:SetHeightModifier("a", 7)
+        f:SetHeightModifier("b", 5)
+        T.eq(f:GetHeight(), 30)
+        f:ClearHeightModifier("a")
+        T.eq(f:GetHeight(), 23)
+        T.eq(failure, nil)
+    end)
+
+    test("quest tracker source: manager moves modules between registered containers", function()
+        local st = uisClient("forever", H.uiSourceDir("forever"))
+        local m, module = ObjectiveTrackerManager, {}
+        T.eq(st.installedFrom["ObjectiveTrackerManager.AddContainer"], "blizzard-ui")
+        local function container()
+            return {
+                OnAdded = function(self, alpha) self.alpha = alpha end,
+                AddModule = function(self, value) self.member = value end,
+                RemoveModule = function(self) self.member = nil end,
+                HasAnyModules = function(self) return self.member ~= nil end,
+            }
+        end
+        local a, b = container(), container()
+        m:AddContainer(a)
+        T.eq(a.alpha, 0)
+        m:SetModuleContainer(module, a)
+        T.ok(m:HasAnyModules() and a.member == module)
+        m:SetModuleContainer(module, b)
+        T.eq(m:GetContainerForModule(module), a)
+        m:AddContainer(b)
+        m:SetModuleContainer(module, b)
+        T.ok(a.member == nil and b.member == module)
+        T.eq(m:GetContainerForModule(module), b)
+        T.eq(QuestObjectiveTrackerMixin.GetContextMenuParent(module), b)
+        T.eq(st.installedFrom["ObjectiveTrackerManager.poolCollection.private"], "blizzard-ui")
+        local problems = {}
+        st.onUIFailure = function(name) problems[#problems + 1] = name end
+        local parent = CreateFrame("Frame")
+        local first, fresh = m:AcquireFrame(parent, "QuestObjectiveLineTemplate")
+        T.same(problems, {})
+        T.ok(first and fresh and first.template == "QuestObjectiveLineTemplate")
+        m:ReleaseFrame(first)
+        local again, secondFresh = m:AcquireFrame(parent, first.template)
+        T.ok(again == first and not secondFresh)
+        T.same(problems, {})
+    end)
+end
+
+test("raid notices: late source supplies helpers before fallback models", function()
+    local dir = W.tmpTree({
+        ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+        ["Interface/AddOns/Blizzard_AddonList/Blizzard_AddOnList.toc"] = "Notices.lua\n",
+        ["Interface/AddOns/Blizzard_AddonList/Notices.lua"] = [[
+function RaidNotice_AddMessage(frame, text) frame.delivered = text end
+        ]],
+    })
+    local st = uisClient("era", dir)
+    T.eq(st.installedFrom.RaidNotice_AddMessage, "blizzard-ui")
+    RaidNotice_AddMessage(RaidWarningFrame, "delivered")
+    T.eq(RaidWarningFrame.delivered, "delivered")
+    T.eq(st.installedFrom.RaidNotice_Clear, "fake_blizzard.lua")
+end)
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("raid notices: " .. client .. " frame updates retire expired messages", function()
+        local st = uisClient(client, H.uiSourceDir(client), { start = 1, precise = true, frameStep = 0.5 })
+        RaidNotice_AddMessage(RaidWarningFrame, "short", {r=0,g=1,b=0}, 3)
+        T.eq(RaidWarningFrame:IsShown(), true)
+        local _, err = st.advance(5)
+        T.eq(err, nil)
+        T.eq(RaidWarningFrame:IsShown(), false)
+    end)
+    test("raid notices: " .. client .. " clock fades independently of text scaling", function()
+        uisClient(client, H.uiSourceDir(client))
+        local t, slot = 0, CreateFrame("Frame")
+        H.stub(_G, "GetTime", function() return t end)
+        slot.SetTextHeight = function(self, h) self.size = h end
+        RaidNotice_FadeInit(slot)
+        T.eq(slot:IsShown(), false)
+        T.eq(slot.holdTime, 0.2)
+        FadingFrame_Show(slot)
+        local timings = { RAID_NOTICE_MIN_HEIGHT = 20, RAID_NOTICE_MAX_HEIGHT = 30,
+            RAID_NOTICE_SCALE_UP_TIME = 0.2, RAID_NOTICE_SCALE_DOWN_TIME = 0.4 }
+        if client == "era" then slot.scrollTime = 0 else FadingFrame_StartTextScaling(slot) end
+        t = 0.1
+        RaidNotice_UpdateSlot(slot, timings, 0.2, true)
+        T.eq(slot.size, 30)
+        T.eq(slot:GetAlpha(), 128 / 255)
+        t = 1.9
+        RaidNotice_UpdateSlot(slot, timings, 0.05, true)
+        T.eq(slot.size, 27)
+        T.eq(math.floor(slot:GetAlpha() * 100 + 0.5), 50)
+        t = 4
+        RaidNotice_UpdateSlot(slot, timings, 1, true)
+        T.eq(slot.size, 20)
+        T.eq(slot:IsShown(), false)
+    end)
+end
+
+test("raid notices: era retains longer slot and copies color and expiry on rotation", function()
+    uisClient("era", H.uiSourceDir("era"))
+    local frame, red, blue = RaidWarningFrame, {r=1,g=0,b=0}, {r=0,g=0,b=1}
+    RaidNotice_AddMessage(frame, nil, red)
+    T.eq(frame:IsShown(), false)
+    RaidNotice_AddMessage(frame, "first", red, 1)
+    T.eq(frame.slot1.holdTime, 1)
+    RaidNotice_AddMessage(frame, "second", blue, 0)
+    RaidNotice_AddMessage(frame, "third", red, 6)
+    T.eq(frame.slot1:GetText(), "second")
+    T.eq(frame.slot1:GetTextColor(), 0)
+    T.eq(frame.slot1.holdTime, 10)
+    T.eq(frame.slot2.holdTime, 3)
+    RaidNotice_AddMessage(frame, "last", red)
+    T.eq(frame.slot1_text, "second")
+    T.eq(frame.slot2:GetText(), "last")
+    RaidNotice_Clear(frame)
+    T.eq(frame.slot2:IsShown(), false)
+    RaidNotice_OnUpdate(frame, 0)
+    T.eq(frame:IsShown(), false)
+end)
+
+test("raid notices: Forever chains debuffs and boss emotes after the lowest active message", function()
+    uisClient("forever", H.uiSourceDir("forever"))
+    local f, debuff, emote = RaidWarningFrame, DeadlyDebuffFrame, PrivateRaidBossEmoteFrameAnchor
+    T.eq(debuff:IsShown(), false)
+    local function anchor(region, target, side)
+        T.eq(region:GetNumPoints(), 1)
+        local p, rel, edge = region:GetPoint()
+        T.eq(p, "TOP")
+        T.eq(rel, target)
+        T.eq(edge, side)
+    end
+    RaidWarningUtil.UpdateCenterScreenAnchors()
+    anchor(debuff, f, "TOP")
+    anchor(emote, f, "TOP")
+    RaidWarningUtil.AddMessage("one", {r=1,g=0,b=0}, 1)
+    anchor(debuff, f:GetLowestMessage(), "BOTTOM")
+    anchor(emote, f:GetLowestMessage(), "BOTTOM")
+    debuff:Show()
+    RaidWarningUtil.UpdateCenterScreenAnchors()
+    anchor(emote, debuff, "BOTTOM")
+    f:ClearMessages()
+    anchor(debuff, f, "TOP")
+    anchor(emote, debuff, "BOTTOM")
+end)
+
+test("time helpers: Era localizes the noon marker without changing escaped tokens", function()
+    uisClient("era", H.uiSourceDir("era"))
+    H.stub(_G, "date", function(fmt, hour) if fmt == "*t" then return {hour=hour} end return fmt end)
+    T.eq(BetterDate("%p + %p / %%p", 12), TIMEMANAGER_PM .. " + " .. TIMEMANAGER_PM .. " / %%p")
+end)
+
+test("time helpers: Forever selects the largest last-online unit and preserves escaped time tokens", function()
+    uisClient("forever", H.uiSourceDir("forever"))
+    local t = TimeUtil
+    T.eq(t.GetRecentTimeDate(), LASTONLINE_MINS)
+    T.eq(t.GetRecentTimeDate(0,nil,0,2), format(LASTONLINE_HOURS, 2))
+    T.eq(t.GetRecentTimeDate(0,0,3,2), format(LASTONLINE_DAYS, 3))
+    T.eq(t.GetRecentTimeDate(0,4,3,2), format(LASTONLINE_MONTHS, 4))
+    T.eq(t.GetRecentTimeDate(5,4,3,2), format(LASTONLINE_YEARS, 5))
+    H.stub(_G, "date", function(fmt, hour) if fmt == "*t" then return {hour=hour} end return fmt end)
+    T.eq(t.BetterDate("%p + %p / %%p", 11), TIMEMANAGER_AM .. " + " .. TIMEMANAGER_AM .. " / %%p")
+    T.eq(t.BetterDate("%p", 12), TIMEMANAGER_PM)
+end)
+
+test("raid notices: forever forwards to global frame, reserves slots and clears the supplied target", function()
+    uisClient("forever", H.uiSourceDir("forever"))
+    local frame, color, target = RaidWarningFrame, {r=1,g=0,b=0}, {}
+    function target:ClearMessages() self.cleared = true end
+    RaidNotice_AddMessage(target, "first", color, 1)
+    T.eq(frame:GetFirstMessage():GetText(), "first")
+    T.eq(frame:GetFirstMessage().holdTime, 1)
+    RaidNotice_Clear(target)
+    T.eq(target.cleared, true)
+    RaidNotice_AddMessage(target, "second", color, 7)
+    for i = 1, 3 do RaidWarningUtil.AddMessage("boss" .. i, color, 0, 2) end
+    T.eq(frame:GetActiveMessageCount(), 4)
+    T.eq(frame:GetFirstMessage():GetText(), "first")
+    T.eq(frame:GetLowestMessage():GetText(), "boss3")
+    T.eq(frame:GetSortedMessages()[3]:GetText(), "boss2")
+    RaidWarningUtil.ClearBossEmotes()
+    T.eq(frame:GetActiveMessageCount(), 2)
+    RaidNotice_Clear(frame)
+    T.eq(frame:GetActiveMessageCount(), 0)
+    T.eq(frame:IsShown(), false)
+end)
+
+for _, client in ipairs({ "era", "forever" }) do
+    local source = H.uiSourceDir(client)
+    if source then
+        test("configured UI source installs functions for " .. client, function()
+            local report = uisClient(client, source).uiSource
+            T.ok(report and not report.error, report and report.error or "no source report")
+            T.ok(#report.loaded > 0 and #report.installed > 0, "no UI source functions installed for " .. client)
+        end)
+    end
+end
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("unit popup source: " .. client .. " shared mixins precede overrides and missing bases stay isolated", function()
+        local shared = "Interface/AddOns/Blizzard_UnitPopupShared/"
+        local popup = "Interface/AddOns/Blizzard_UnitPopup/"
+        local dir = W.tmpTree({
+            ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+            [shared .. "Blizzard_UnitPopupShared" .. (client == "era" and "_Classic" or "") .. ".toc"] = "Shared.lua\n",
+            [shared .. "Shared.lua"] = [[
+UnitPopupTradeButtonMixin = {}
+function UnitPopupTradeButtonMixin:IsEnabled(ctx) return not ctx.blocked end
+function UnitPopup_OpenMenu() return "unexpected replacement" end
+            ]],
+            [popup .. "Blizzard_UnitPopup" .. (client == "era" and "_Vanilla" or "") .. ".toc"] = "[Game]/Buttons.lua\nMissing.lua\n",
+            [popup .. (client == "era" and "Vanilla" or "Camelot") .. "/Buttons.lua"] = [[
+function UnitPopupTradeButtonMixin:GetInteractDistance() return 2 end
+_G.PopupLoadSentinel = true
+            ]],
+            [popup .. "Missing.lua"] = [[
+function UnitPopupInspectButtonMixin:CanShow() return "escaped" end
+error("broken extension")
+            ]],
+        })
+        local st = uisClient(client, dir)
+        T.eq(UnitPopupTradeButtonMixin:IsEnabled({ blocked = true }), false)
+        T.eq(UnitPopupTradeButtonMixin:GetInteractDistance(), 2)
+        T.eq(st.installedFrom["UnitPopupTradeButtonMixin.GetInteractDistance"], "blizzard-ui")
+        T.ok(st.installedFrom.UnitPopup_OpenMenu ~= "blizzard-ui")
+        T.eq(rawget(_G, "PopupLoadSentinel"), nil)
+        T.eq(UnitPopupInspectButtonMixin:CanShow({}), nil)
+        T.ok(st.uiSource.late.skipped["Blizzard_UnitPopup/Missing.lua"])
+    end)
+    local source = H.uiSourceDir(client)
+    if source then
+        test("unit popup source: " .. client .. " client menu registration, inherited methods and availability", function()
+            local st = uisClient(client, source)
+            for path, err in pairs(st.uiSource.late.skipped) do
+                if path:match("^Blizzard_UnitPopup") then error(path .. " " .. err) end
+            end
+            T.eq(st.installedFrom["UnitPopupTradeButtonMixin.IsChecked"], "blizzard-ui")
+            T.eq(UnitPopupTradeButtonMixin:IsChecked({}), false)
+            T.eq(UnitPopupTradeButtonMixin:GetInteractDistance(), 2)
+            T.eq(UnitPopupSharedUtil.IsPlayerOffline({ isOffline = true }), true)
+            T.eq(UnitPopupSharedUtil.IsPlayerOffline({ accountInfo = { gameAccountInfo = { isOnline = true } } }), false)
+            if client == "era" then T.eq(UnitPopupDuelToTheDeathButtonMixin:GetInteractDistance(), 3)
+            else T.eq(UnitPopupAchievementButtonMixin:GetInteractDistance(), 1) end
+            local menu = UnitPopupManager:GetMenu("SELF")
+            T.ok(menu and menu:GetEntries()[1], "client SELF menu has its first entry")
+            T.eq(UnitPopupManager:GetMenu("UNKNOWN_POPUP"), nil)
+            T.ok(st.installedFrom.UnitPopup_OpenMenu ~= "blizzard-ui")
+        end)
+    end
+end
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("map and chat source: " .. client .. " incomplete extensions cannot mutate census mixins", function()
+        local folder = "Interface/AddOns/Blizzard_SharedMapDataProviders/"
+        local dir = W.tmpTree({
+            ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+            [folder .. "Blizzard_SharedMapDataProviders.toc"] = "Broken.lua\nProvider.lua\n",
+            [folder .. "Broken.lua"] = [[
+function MapCanvasDataProviderMixin:GetMap() return "escaped" end
+error("missing base")
+            ]],
+            [folder .. "Provider.lua"] = [[
+GroupMembersDataProviderMixin = {}
+function GroupMembersDataProviderMixin:ShouldShowUnit(unit) return unit == "player" end
+            ]],
+        })
+        local st = uisClient(client, dir)
+        T.eq(GroupMembersDataProviderMixin:ShouldShowUnit("player"), true)
+        T.ok(MapCanvasDataProviderMixin:GetMap() ~= "escaped")
+        T.ok(st.installedFrom["MapCanvasDataProviderMixin.GetMap"] ~= "blizzard-ui")
+    end)
+
+    local source = H.uiSourceDir(client)
+    if source then
+        test("map and chat source: " .. client .. " provider inheritance and speech toggles", function()
+            local st = uisClient(client, source)
+            local provider = CreateFromMixins(GroupMembersDataProviderMixin)
+            local map = {}
+            MapCanvasDataProviderMixin.OnAdded(provider, map)
+            T.eq(provider:GetMap(), map)
+            T.eq(provider:ShouldShowUnit("party"), true)
+            provider:SetUnitPinSize("party", 0)
+            T.eq(provider:ShouldShowUnit("party"), false)
+            T.eq(provider:ShouldShowUnit("player"), true)
+            T.eq(st.installedFrom["GroupMembersDataProviderMixin.GetMap"], "blizzard-ui")
+            T.eq(TextToSpeechFrame_SetChatTypeEnabled("SAY", true), true)
+            T.eq(C_TTSSettings.GetChatTypeEnabled("SAY"), true)
+            T.eq(TextToSpeechFrame_ToggleChatTypeEnabled("SAY"), false)
+            T.eq(TextToSpeechFrame_ToggleChannelEnabled({ name = "Trade" }), true)
+            T.eq(C_TTSSettings.GetChannelEnabled({ name = "Trade" }), true)
+            T.ok(st.installedFrom.TextToSpeechFrame_MessageEventHandler ~= "blizzard-ui")
+        end)
+    end
+end
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("widget source: " .. client .. " honors cooldown client and secure file boundaries", function()
+        local name = "Blizzard_CooldownViewer"
+        local folder = "Interface/AddOns/" .. name .. "/"
+        local dir = W.tmpTree({
+            ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+            [folder .. name .. ".toc"] = "## AllowLoadGameType: standard, camelot\nSettings.lua\nCooldownViewerSecure.lua [LoadIntoEnvironment secure]\n",
+            [folder .. "Settings.lua"] = "CooldownViewerLayoutManagerMixin = {}",
+            [folder .. "CooldownViewerSecure.lua"] = "error('secure file loaded')",
+        })
+        local U = dofile("tests/fake_uisource.lua")
+        U.loadfile = loadfile
+        local index = U.index(dir .. "/Interface/AddOns", client, true)
+        T.eq(index.text[name .. "/Settings.lua"] ~= nil, client == "forever")
+        T.eq(index.text[name .. "/CooldownViewerSecure.lua"], nil)
+    end)
+    local source = H.uiSourceDir(client)
+    if source then
+        test("widget source: " .. client .. " scale, paging, talent data and cooldown layouts", function()
+            local st = uisClient(client, source)
+            local widget = CreateFrame("Frame")
+            widget:SetSize(80, 30)
+            widget:SetScale(0.5)
+            T.eq(UIWidgetBaseTemplateMixin.GetWidgetWidth(widget), 40)
+            T.eq(UIWidgetBaseTemplateMixin.GetWidgetHeight(widget), 15)
+            local page = CreateFromMixins(PagingControlsMixin)
+            page.currentPage, page.maxPages, page.UpdateControls = 1, 4, function() end
+            local changes = 0
+            page.overridePagedContentFrame = { OnPageChanged = function() changes = changes + 1 end }
+            T.eq(page:SetCurrentPage(8), true)
+            T.eq(page:GetCurrentPage(), 4)
+            T.eq(page:SetCurrentPage(5), false)
+            T.eq(changes, 1)
+            local talent = CreateFromMixins(TalentDisplayMixin)
+            T.eq(talent:GetSpellID(), nil)
+            talent.definitionInfo = { spellID = 123 }
+            T.eq(talent:GetSpellID(), 123)
+            if client == "forever" then
+                local layout = CreateFromMixins(CooldownViewerLayoutManagerMixin)
+                T.eq(layout:IsLoaded(), false)
+                layout.layouts, layout.serializer = {}, { IsLoaded = function() return true end }
+                T.eq(layout:IsLoaded(), true)
+                local viewer = Mixin(CreateFrame("Frame"), CooldownViewerMixin)
+                viewer.GetItemContainerFrame = function(self) return self end
+                viewer.GetPandemicStateFrameTemplate = function() end
+                viewer.UpdateShownState = function() end
+                viewer.Selection = CreateFrame("Frame", nil, viewer)
+                viewer:OnLoad()
+                local item = {}
+                viewer:RegisterAuraInstanceIDItemFrame(42, item)
+                viewer:RegisterAuraInstanceIDItemFrame(42, item)
+                T.eq(#viewer.auraInstanceIDToItemFramesMap[42], 1)
+                viewer:UnregisterAuraInstanceIDItemFrame(42, item)
+                T.eq(viewer.auraInstanceIDToItemFramesMap[42], nil)
+            end
+            T.eq(st.installedFrom["UIWidgetBaseTemplateMixin.GetWidgetWidth"], "blizzard-ui")
+        end)
+    end
+end
+
+if H.uiSourceDir("forever") then
+    test("widget source: chat filters still get their private array factory", function()
+        uisClient("forever", H.uiSourceDir("forever"))
+        local registry = ChatFrameUtil.CreateMessageEventFilterRegistry()
+        local filter = function() return true end
+        registry:AddFilter("CHAT_MSG_SAY", filter)
+        T.eq(registry:ProcessFilters(nil, "CHAT_MSG_SAY", "message"), true)
+        registry:RemoveFilter("CHAT_MSG_SAY", filter)
+        T.eq(registry:ProcessFilters(nil, "CHAT_MSG_SAY", "message"), false)
+    end)
+end
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("hook coverage: " .. client .. " packaged calls report defaults and late definitions replace only empty hooks", function()
+        local st = uisClient(client, false)
+        H.taint(st)
+        local stop = H.recordEmptyCalls(st, { "@tests/" })
+        local seen
+        hooksecurefunc("ContainerFrameItemButton_OnClick", function(link) seen = link end)
+        ContainerFrameItemButton_OnClick("item:1")
+        T.eq(seen, "item:1")
+        local rows = stop()
+        T.eq(rows[1] and rows[1].name, "ContainerFrameItemButton_OnClick")
+        T.eq(rows[1].defaulted, true)
+        local dir = W.tmpTree({
+            ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+            ["Interface/AddOns/Blizzard_AddonList/Blizzard_AddOnList.toc"] = "Hooks.lua\n",
+            ["Interface/AddOns/Blizzard_AddonList/Hooks.lua"] = [[
+function SetItemRef(link) return link end
+function RegisterUnitWatch() error("overwrote the existing model") end
+            ]],
+        })
+        st = uisClient(client, dir)
+        T.eq(st.installedFrom.SetItemRef, "blizzard-ui")
+        T.eq(SetItemRef("item:2"), "item:2")
+        T.eq(st.installedFrom.RegisterUnitWatch, "fake_final.lua")
+    end)
+    test("social source: " .. client .. " addon list filename and failed extensions", function()
+        local dir = W.tmpTree({
+            ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+            ["Interface/AddOns/Blizzard_AddonList/Blizzard_AddOnList.toc"] = "AddonList.lua\n",
+            ["Interface/AddOns/Blizzard_AddonList/AddonList.lua"] = [[
+function AddonList_IsAddOnLoadOnDemand(index) return index == 3 end
+function AddonList_Update() error("overwrote the existing model") end
+            ]],
+            ["Interface/AddOns/Blizzard_Settings_Shared/Blizzard_Settings_Shared.toc"] = "Broken.lua\n",
+            ["Interface/AddOns/Blizzard_Settings_Shared/Broken.lua"] = [[
+function Settings.GetCategory() return "escaped" end
+error("missing settings base")
+            ]],
+        })
+        local st = uisClient(client, dir)
+        T.eq(AddonList_IsAddOnLoadOnDemand(3), true)
+        T.eq(AddonList_IsAddOnLoadOnDemand(4), false)
+        T.ok(st.installedFrom.AddonList_Update ~= "blizzard-ui")
+        T.ok(Settings.GetCategory(12345) ~= "escaped")
+    end)
+    local source = H.uiSourceDir(client)
+    if source then
+        test("social source: " .. client .. " roster, stream, predicates and existing settings", function()
+            local st = uisClient(client, source)
+            local row = CreateFromMixins(ChannelRosterButtonMixin)
+            row:SetMemberID(23)
+            T.eq(row:GetMemberID(), 23)
+            local stream = CreateFromMixins(CommunitiesAddToChatMixin)
+            stream:SetClubId(9)
+            stream:SetStreamId(71)
+            T.eq(stream:GetClubId(), 9)
+            T.eq(stream:GetStreamId(), 71)
+            local control = CreateFromMixins(SettingsSearchableElementMixin)
+            control.shownPredicates = { function() return true end, function() return false end }
+            T.eq(control:ShouldShow(), false)
+            control.shownPredicates[2] = nil
+            T.eq(control:ShouldShow(), true)
+            local category = Settings.RegisterVerticalLayoutCategory("Test")
+            T.eq(Settings.GetCategory(category:GetID()), category)
+            T.eq(st.installedFrom.AddonList_IsAddOnLoadOnDemand, "blizzard-ui")
+            T.ok(st.installedFrom.AddonList_Update ~= "blizzard-ui")
+            if client == "forever" then
+                local list = CreateFromMixins(FriendsListSocialViewMixin)
+                list.collapsedHeaders = {}
+                list:SaveHeaderCollapsedState(4, true)
+                T.eq(list:IsHeaderCollapsed(4), true)
+                T.eq(list:IsHeaderCollapsed(5), false)
+                T.eq(st.uiSource.late.skipped["Blizzard_Settings_Shared/Blizzard_SettingsInbound.lua"], nil)
+                T.eq(FriendRequestsListSocialCardMixin.GetInviteID({ elementData = { inviteID = 16 } }), 16)
+                T.eq(CRFManagerRaidIconButtonMixin.GetMarker({ GetID = function() return 1 end }), NUM_RAID_MARKERS)
+            end
+        end)
+    end
+end
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("panel fallback: " .. client .. " failures are counted without recording arguments or successful void calls", function()
+        local restore = H.snapshot()
+        T.finally(restore)
+        local path = "Example/Example_" .. (client == "era" and "Vanilla" or "Camelot") .. ".toc"
+        local dir = W.tmpTree({
+            ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "",
+            ["Interface/AddOns/Blizzard_Channels/Blizzard_Channels.toc"] = "Panel.lua\n",
+            ["Interface/AddOns/Blizzard_Channels/Panel.lua"] = [[
+ChannelRosterButtonMixin = {}
+function ChannelRosterButtonMixin:GetMemberID() error("private error") end
+function AddonList_HasAnyChanged() end
+function AddonList_IsAddOnLoadOnDemand(i)
+    if i == 1 then return false, nil, 4, nil end
+    error(i)
+end
+            ]],
+            [path] = "## Interface: " .. (client == "era" and "11509" or "16001") .. "\nExample.lua\n",
+            ["Example/Example.lua"] = [[
+local _, ns = ...
+assert(select("#", AddonList_HasAnyChanged()) == 0)
+assert(select("#", AddonList_IsAddOnLoadOnDemand(1)) == 4)
+assert(AddonList_IsAddOnLoadOnDemand(1) == false)
+assert(select("#", AddonList_IsAddOnLoadOnDemand("private text")) == 0)
+assert(select("#", ChannelRosterButtonMixin:GetMemberID()) == 0)
+            ]],
+        })
+        local r = Runner.run({ toc = dir .. "/" .. path, level = 9, steps = { { hook = "check" } } },
+            { uiSource = dir, hooks = { check = function(ctx)
+                AddonList_IsAddOnLoadOnDemand("hook only")
+                ctx.assertClean({ allowTaint = true })
+                local clean, why = pcall(ctx.assertClean, { strictStubs = true, allowTaint = true })
+                assert(not clean and why:find("UI source failed", 1, true))
+                ctx.reload()
+            end } })
+        T.ok(r.ok, tostring(r.steps[#r.steps].detail))
+        T.same(r.emptyCalls, {
+            { name = "AddonList_IsAddOnLoadOnDemand", count = 2, uiSourceError = true },
+            { name = "ChannelRosterButtonMixin.GetMemberID", count = 2, uiSourceError = true },
+        })
+    end)
+end
+
+test("navigation source: local imports use successful exports from the same addon only", function()
+    local U = dofile("tests/fake_uisource.lua")
+    local index = { files = {}, text = {} }
+    local function file(path, body)
+        index.files[#index.files + 1] = path
+        index.text[path] = { path = path, text = body }
+    end
+    file("A/Consumer.lua", [[First = import(".Utility"); SavedImport = import]])
+    file("B/Utility.lua", [[return { name = "B" }]])
+    file("A/Utility.lua", [[return { name = "A" }]])
+    file("B/Consumer.lua", [[Cross = SavedImport(".Utility"); Second = import(".Utility")]])
+    file("C/Consumer.lua", [[Leak = import(".Utility")]])
+    file("A/Invalid.lua", [[BadPath = import("../B/Utility")]])
+    file("A/Broken.lua", [[error("no export")]])
+    file("A/Check.lua", [[BrokenExport = import(".Broken")]])
+    local env, report = U.sandbox(index, {}, true)
+    T.eq(env.First.name, "A")
+    T.eq(env.Second.name, "B")
+    T.eq(env.Cross.name, "A")
+    T.eq(env.SavedImport(".Utility").name, "A")
+    T.ok(report.skipped["C/Consumer.lua"] and report.skipped["A/Invalid.lua"] and report.skipped["A/Check.lua"])
+    env.First.name = "changed"
+    T.eq(U.sandbox(index, {}, true).First.name, "A")
+end)
+
+for _, client in ipairs({ "era", "forever" }) do
+    local source = H.uiSourceDir(client)
+    if source then
+        test("navigation source: " .. client .. " queue, roles, map and tooltip helpers", function()
+            local st = uisClient(client, source)
+            local tooltip = { BottomFontString = UIParent:CreateFontString() }
+            tooltip.BottomFontString:Hide()
+            GameTooltip_SetBottomText(tooltip, "Tip", CreateColor(1, 0, 0))
+            T.eq(tooltip.BottomFontString:GetText(), "Tip")
+            T.ok(tooltip.BottomFontString:IsShown())
+            T.ok(st.installedFrom.GameTooltip_ClearMoney ~= "blizzard-ui")
+            local money
+            function tooltip:AddLine(text) money = text end
+            GameTooltip_AddMoneyLine(tooltip, 12345)
+            T.ok(type(money) == "string" and money:find("23", 1, true), "coin denominations")
+            T.eq(NamePlateBaseMixin.GetUnit({ unitToken = "nameplate4" }), "nameplate4")
+            local edit = CreateFrame("EditBox")
+            AutoCompleteBox.parent = edit
+            AutoCompleteBox:Show()
+            T.eq(AutoCompleteEditBox_OnEscapePressed(CreateFrame("EditBox")), false)
+            T.ok(AutoCompleteBox:IsShown())
+            T.eq(AutoCompleteEditBox_OnEscapePressed(edit), true)
+            T.eq(AutoCompleteBox:IsShown(), false)
+            local entry = CreateFrame("Frame")
+            for name in ("Title Status SubTitle TimeInQueue AverageWait ExtraText AssignedSpec TanksFound HealersFound DamagersFound"):gmatch("%S+") do
+                entry[name] = entry:CreateFontString()
+                entry[name]:SetHeight(10)
+            end
+            local icons = {}
+            for i = 1, 3 do
+                icons[i] = entry:CreateTexture()
+                entry["RoleIcon" .. i] = icons[i]
+            end
+            QueueStatusEntry_SetMinimalDisplay(entry, "Title", "Waiting", "Group")
+            T.eq(entry.Title:GetText(), "Title")
+            T.eq(entry:GetHeight(), 51)
+            T.ok(not entry.ExtraText:IsShown())
+            LFGBrowseUtil_MapRoleStatesToRoleIcons(icons, true, false, true, false, false)
+            T.ok(icons[1]:IsShown() and icons[2]:IsShown() and not icons[3]:IsShown())
+            T.eq(WorldMapMixin.IsMaximized({ isMaximized = true }), true)
+            if client == "forever" then
+                local frame, dir = CreateFrame("Frame"), { dirKey = "left" }
+                SmartNavigation_SetDirectionBufferThreshold(frame, dir, 90)
+                T.eq(SmartNavigation_GetDirectionBufferThreshold(frame, dir), math.pi / 2)
+                SmartNavigation_ClearDirectionBufferThresholdInDirection(frame, dir)
+                T.eq(SmartNavigation_GetDirectionBufferThreshold(frame, dir), nil)
+            end
+        end)
+    end
+end
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("math helpers: " .. client .. " vector copies, angles, colors and texture timing", function()
+        uisClient(client, H.uiSourceDir(client) or false)
+        local a, b = CreateVector3D(3, 4, 0), CreateVector3D(0, 0, 1)
+        T.eq(a:GetLengthSquared(), 25)
+        T.eq(Vector3D_NormalizeVector(a):GetLength(), 1)
+        T.eq(a:Dot(b), 0)
+        T.same({ a:Clone():Cross(b):GetXYZ() }, {4, -3, 0})
+        T.ok(AreVector3DEqual(Vector3D_AddVector(a, b):Subtract(b), a))
+        T.same({ Vector3D_ScaleVector(2, a):DivideBy(2):GetXYZ() }, {3, 4, 0})
+        T.same({ Vector3D_SubtractVector(a, b):GetXYZ() }, {3, 4, -1})
+        T.ok(AreVector3DEqual(nil, nil) and not AreVector3DEqual(a, nil))
+        local yaw, pitch = Vector3D_CalculateYawPitchFromNormalVector(Vector3D_CreateNormalVectorFromYawPitch(1, -0.5))
+        T.ok(math.abs(yaw - 1) < 1e-8 and math.abs(pitch + 0.5) < 1e-8)
+        T.eq(Vector3D_CalculateYawPitchFromNormal(0, 0, 1), 0)
+        local x = Vector3D_Normalize(0, 0, 0)
+        T.ok(x ~= x)
+        T.eq(DeltaLerp(2, 6, 0.25, 1/30), 4)
+        T.eq(DeltaLerp(2, 6, 1, 2), 6)
+        T.eq(RoundToSignificantDigits(-1.25, 1), -1.3)
+        if client == "forever" then
+            T.eq(math.round(-15, -1), -20)
+            T.eq(RoundToSignificantDigits(1.5), 2)
+        end
+        T.same({ CreateColorFromRGBAHexString("FF008040"):GetRGBA() }, {1, 0, 128/255, 64/255})
+        T.same({ CreateColorFromRGBHexString("00FF00"):GetRGBA() }, {0, 1, 0, 1})
+        local tex = { SetTexCoord = function(self, ...) self.coords = {...} end }
+        local animate = client == "era" and AnimateTexCoords or TextureUtil.AnimateTexCoords
+        local function tick(dt) animate(tex, 64, 32, 32, 16, 4, dt, 1) end
+        tick(2)
+        T.eq(tex.frame, 1)
+        tick(0)
+        T.same(tex.coords, {0.5, 1, 0.5, 1})
+        tick(5)
+        tick(0)
+        T.same(tex.coords, {0, 0.5, 0, 0.5})
+    end)
+end
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("list providers: " .. client .. " virtual index bounds and resize callbacks", function()
+        uisClient(client, H.uiSourceDir(client) or false)
+        local p = CreateIndexRangeDataProvider(20000)
+        T.ok(p:IsVirtual())
+        local rows, sizes = {}, {}
+        p:RegisterCallback(p.Event.OnSizeChanged, function(_, pending)
+            T.eq(pending, false)
+            sizes[#sizes + 1] = p:GetSize()
+        end)
+        for i, row in p:Enumerate(19999, 20000) do rows[i] = row end
+        T.same(rows, { [19999] = 19999, [20000] = 20000 })
+        T.eq(p:Find(20001), nil)
+        p:SetSize(3)
+        T.eq(p:FindByPredicate(function(i) return i > 1 end), 2)
+        p:SetSize(-1)
+        p:Flush()
+        T.same(sizes, {3, 0, 0})
+        T.ok(not p:ContainsByPredicate(function() return true end))
+    end)
+    test("list providers: " .. client .. " visible rows, reparenting, sort and flush", function()
+        uisClient(client, H.uiSourceDir(client) or false)
+        local p = CreateTreeDataProvider()
+        T.raises(function() p:GetSize() end, "excludeCollapsed")
+        local a = p:Insert("A")
+        local b = a:Insert("B")
+        local c = p:InsertAtIndex("C", 1)
+        T.eq(b:GetDepth(), 2)
+        T.eq(p:Find(3, true), b)
+        T.ok(a:ToggleCollapsed())
+        T.eq(p:GetSize(true), 2)
+        T.eq(p:GetSize(false), 3)
+        T.eq(p:FindIndex(b, true), nil)
+        T.eq(p:FindElementDataByPredicate(function(n) return n:GetData() == "B" end, false), b)
+        local moved, removed = false, {}
+        p:RegisterCallback(p.Event.OnMove, function(_, node, old, new)
+            moved = node == b and old == a and new == c
+        end)
+        c:MoveNode(b)
+        T.ok(moved)
+        T.eq(p:FindIndex(b, true), 2)
+        T.eq(b:GetParent(), c)
+        p:CollapseAll()
+        if client == "forever" then b:SetBranchCollapsed(false); T.eq(p:GetSize(true), 3) end
+        p:UncollapseAll()
+        p:SetSortComparator(function(l,r) return l:GetData() < r:GetData() end)
+        T.eq(p:GetFirstChildNode(), a)
+        T.raises(function() p:GetRootNode():MoveNodeRelativeTo(b, a, 0) end, "sorted node")
+        p:RegisterCallback(p.Event.OnRemove, function(_, n,i) removed[i] = n:GetData() end)
+        p:Flush()
+        T.same(removed, {"A", "C", "B"})
+        T.ok(p:IsEmpty())
+        T.eq(p:GetSize(true), 0)
+    end)
+    test("geometry census: " .. client .. " angles, bounds and signed turns", function()
+        uisClient(client, H.uiSourceDir(client) or false)
+        local counter = CreateCounter(7, -2)
+        T.eq(counter(), 5)
+        T.eq(counter(), 3)
+        T.eq(ClampDegrees(-721), 359)
+        T.eq(ClampMod(14, 7), 0)
+        T.eq(Sign(-4), -1)
+        T.eq(Sign(0), 0)
+        T.eq(NegateIf(-3, true), 3)
+        T.eq(Square(-3), 9)
+        T.eq(RoundToNearestMultiple(-25, 10), -30)
+        T.eq(RandomFloatInRange(3, 3), 3)
+        T.ok(WithinRange(5, 1, 5) and not WithinRangeExclusive(5, 1, 5))
+        T.eq(CalculateDistance(1, 2, -2, 6), 5)
+        T.eq(SquaredDistanceBetweenPoints(1, 2, -2, 6), 25)
+        T.eq(CalculateAngleBetween(2, 2, 2, 1), -math.pi / 2)
+        T.eq(Vector2D_CalculateAngleBetween(0, 2, 3, 0), -math.pi / 2)
+        local v = CreateVector2D(3, 4)
+        T.ok(AreVector2DEqual(v, v:Clone()) and AreVector2DEqual(nil, nil))
+        T.eq(Vector2D_GetLengthSquared(v:GetXY()), 25)
+        T.same({ Vector2D_Normalize(v:GetXY()) }, { 0.6, 0.8 })
+        T.eq(v:RotateDirection(math.pi / 2), v)
+        T.ok(math.abs(v.x + 4) < 1e-10 and math.abs(v.y - 3) < 1e-10)
+        local a, b = CreateAccumulator(8), CreateAccumulator()
+        T.eq(a:Add(4), 12)
+        T.eq(a:Subtract(5), 7)
+        a:Reset(-1)
+        T.eq(a:Count(), -1)
+        T.eq(b:Count(), 0)
+        a:Reset()
+        T.eq(a:Count(), 0)
+    end)
+
+    test("geometry census: " .. client .. " regions use scaled rectangles, ancestry and anchors", function()
+        uisClient(client, H.uiSourceDir(client) or false)
+        local parent = CreateFrame("Frame", nil, UIParent)
+        local child = CreateFrame("Frame", nil, parent)
+        T.ok(RegionUtil.IsDescendantOf(child, UIParent))
+        T.ok(not RegionUtil.IsDescendantOf(parent, parent))
+        T.ok(RegionUtil.IsAnyDescendantOfOrSame({ UIParent, child }, child))
+        child:SetPoint("TOP", parent, "BOTTOM", 3, 4)
+        local points = RegionUtil.GetPointsArray(child)
+        child:ClearAllPoints()
+        RegionUtil.ApplyRegionPoints(child, points)
+        RegionUtil.ApplyRegionPoints(child, {})
+        local point, rel, side, x, y = child:GetPoint(1)
+        T.eq(rel, parent)
+        T.same({point, side, x, y}, {"TOP", "BOTTOM", 3, 4})
+        local area = {
+            GetScaledRect = function() return 20, 40, 100, 30 end,
+            GetEffectiveScale = function() return 2 end,
+            GetRect = function() return 10, 20, 50, 15 end,
+            GetCenter = function() return 35, 27.5 end,
+        }
+        local other = { GetCenter = function() return 35, 30 end, GetRect = function() return 5, 20, 50, 15 end }
+        local empty = { GetCenter = function() end, GetScaledRect = function() end, GetRect = function() end }
+        T.same({RegionUtil.GetSides(area)}, {10, 60, 20, 35})
+        T.same({RegionUtil.GetRegionPoint(area, 28, 46, true)}, {4, 12})
+        T.same({RegionUtil.GetRegionPoint(area, 28, 46)}, {4, 3})
+        T.eq(select("#", RegionUtil.GetRegionPoint(empty, 0, 0)), 0)
+        T.eq(RegionUtil.CalculateDistanceBetween(area, other), 2.5)
+        T.eq(RegionUtil.CalculateDistanceSqBetween(area, empty), 0)
+        T.eq(RegionUtil.CalculateAngleBetween(area, other), math.pi / 2)
+        if client == "forever" then
+            local regions = {empty, area, other}
+            T.eq(RegionUtil.GetTopLeftMost(regions), other)
+            T.eq(RegionUtil.SortByTopLeft(regions), regions)
+            T.eq(regions[1], other)
+            T.eq(regions[3], empty)
+            T.eq(RegionUtil.GetTopLeftMost({empty}), empty)
+        end
+    end)
 end
 
 test("feat/l9-uisource: the TOC reader takes a client's game types, drops [Family] paths and keeps order", function()
@@ -27,28 +2487,51 @@ test("feat/l9-uisource: the index names the file that defines each top-level fun
     local U = dofile("tests/fake_uisource.lua")
     local index = U.index(UIS .. "/Interface/AddOns", "era")
     T.same(index.byName.Square, { "Blizzard_SharedXMLBase/Util.lua" })
-    T.same(index.byName.AuraUtil, { "Blizzard_SharedXMLBase/Util.lua" }) -- AuraUtil = {} and AuraUtil.member
+    T.same(index.byName.AuraUtil, { "Blizzard_SharedXMLBase/Util.lua", "Blizzard_FrameXMLUtil/Classic/AuraUtil.lua" }) -- AuraUtil = {} and AuraUtil.member
     T.same(index.byName.ApproximatelyEqual, { "Blizzard_SharedXML/Scroll/Widget.lua" })
     T.eq(index.byName.Sign[1], "Blizzard_SharedXMLBase/Classic.lua")
     T.eq(index.byName.RoundToSignificantDigits, nil, "a forever-only file is not in the era index")
 end)
 
-test("feat/l9-uisource: no source configured, the hand ports and census stubs stay", function()
+test("a family extension shares its utility environment", function()
+    uisClient("era", UIS)
+    T.eq(AuraUtil.FixtureShared(), "classic")
+end)
+
+test("client color helper wraps text when the utility delegates to it", function()
+    for _, client in ipairs({ "era", "forever" }) do
+        uisClient(client, UIS)
+        T.eq(C_ColorUtil.WrapTextInColorCode("hi", "ffff0000"), "|cffff0000hi|r")
+    end
+end)
+
+test("feat/l9-uisource: no source configured, the packaged role and table helpers stay", function()
     uisClient("era", nil)
-    T.eq(Square(), nil, "still the census stub")
+    T.eq(GetBackgroundForRole("HEALER"), "UI-LFG-RoleIcon-Healer-Background")
     T.ok(CopyValuesAsKeys({ 7 }) ~= "fixture-copy", "the hand port")
 end)
 
 test("feat/l9-uisource: a folder without Blizzard UI files installs nothing and says so", function()
     local st = uisClient("era", UIS .. "/nowhere")
-    T.eq(Square(), nil)
+    T.eq(GetBackgroundForRole("HEALER"), "UI-LFG-RoleIcon-Healer-Background")
     T.ok(st.uiSource.error, "the report names the problem")
 end)
 
-test("feat/l9-uisource: a stub and a hand port give way to the real definition; a table keeps its identity", function()
+test("feat/l9-uisource: a packaged role helper gives way to a real definition", function()
+    local dir = W.tmpTree({
+        ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "Role.lua\n",
+        ["Interface/AddOns/Blizzard_SharedXMLBase/Role.lua"] = "function GetBackgroundForRole() return 'fixture-role' end",
+    })
+    local st = uisClient("era", dir)
+    T.eq(GetBackgroundForRole(), "fixture-role")
+    T.eq(st.installedFrom.GetBackgroundForRole, "blizzard-ui")
+    T.eq(st.generated.GetBackgroundForRole, nil)
+end)
+
+test("feat/l9-uisource: hand ports give way to the real definition; a table keeps its identity", function()
     local before = rawget(_G, "AuraUtil")
     local st = uisClient("era", UIS)
-    T.eq(Square(), "fixture-square", "census stub")
+    T.eq(Square(3), "fixture-square", "hand port")
     T.eq(CopyValuesAsKeys(), "fixture-copy", "hand port")
     T.eq(st.installedFrom.Square, "blizzard-ui")
     T.eq(st.installedFrom.CopyValuesAsKeys, "blizzard-ui")
@@ -67,9 +2550,9 @@ test("feat/l9-uisource: a read-only addon stays out; a frame-making, failing or 
     T.eq(GetValueOrCallFunction(), nil, "an addon the list only reads (Blizzard_StaticPopup) never installs")
     T.eq(ClampMod(), "fixture-sharedxml", "another Blizzard_SharedXML file installs")
     T.eq(NegateIf(), "fixture-frame-file", "a file that makes a frame while loading is read: the frame is the fake client's own")
-    T.eq(CalculateDistance(), nil, "an error undoes the file's definitions")
-    T.eq(select(1, ClampDegrees()), nil, "an alias of a stub is no definition")
-    T.eq(st.installedFrom.ClampDegrees, nil)
+    T.eq(CalculateDistance(0, 0, 3, 4), 5, "an error leaves the hand port intact")
+    T.eq(ClampDegrees(-1), 359, "an alias cannot replace a hand port")
+    T.eq(st.installedFrom.ClampDegrees, "fake_blizzard.lua")
     T.eq(CalculateDistanceSq(), "fixture-retry", "Retry.lua ran again after Helper.lua")
     local skipped = st.uiSource.skipped
     T.eq(skipped["Blizzard_SharedXMLBase/Frames.lua"], nil)
@@ -80,7 +2563,7 @@ end)
 test("feat/l9-uisource: the client picks the TOC game types", function()
     uisClient("forever", UIS)
     T.eq(RoundToSignificantDigits and RoundToSignificantDigits(), "fixture-mainline")
-    T.eq(Sign and Sign(), nil, "the classic-only file stays out of Forever")
+    T.eq(Sign(-1), -1, "the classic-only file stays out of Forever")
     uisClient("era", UIS)
     T.eq(Sign(), "fixture-classic")
 end)
@@ -103,14 +2586,14 @@ test("feat/l9-uisource: the runner uses opts.uiSource, false turns it off, and t
     local restore = H.snapshot()
     T.finally(restore)
     local function run(opts)
-        opts.hooks = { t = function() return Square() end }
+        opts.hooks = { t = function() return Square(3) end }
         local r = Runner.run({ toc = ERA, level = 9, steps = { { hook = "t" } } }, opts)
         local s = r.steps[#r.steps]
         T.ok(s and s.ok, tostring(s and s.detail))
         return s.detail
     end
     T.eq(run({ uiSource = UIS }), "returned [fixture-square]")
-    T.eq(run({ uiSource = false }), "returned []")
+    T.eq(run({ uiSource = false }), "returned [9]")
     T.eq(H.uiSourceDir("era", false), nil)
     T.eq(H.uiSourceDir("era", "x"), "x")
     if not (os.getenv("CT_UI_SOURCE_ERA") or os.getenv("CT_UI_SOURCE_FOREVER")) then T.eq(H.uiSourceDir("era"), nil, "unset: no source") end
@@ -184,6 +2667,101 @@ test("feat/l9-uisource: a census frame whose callback tables were never set up g
 end)
 -- === end of feat/l9-uisource ===
 -- === feat/l9-widgetstate: a setter keeps its state and the getter of its slot answers it (tests/fake_widgetstate.lua) ===
+local function widgetPair(name, f, expected)
+    test("widget transitions: " .. name, function()
+        for _, client in ipairs({ ERA, FOREVER }) do T.eq(ok(9, f, client), "returned [" .. expected .. "]") end
+    end)
+end
+
+widgetPair("loop direction, pause and finishing at a loop boundary", function(ctx)
+    local g = UIParent:CreateAnimationGroup()
+    local a = g:CreateAnimation("Alpha")
+    a:SetDuration(1)
+    g:SetLooping("BOUNCE")
+    local idle = a:IsStopped()
+    g:Play()
+    local start = W.J(a:IsStopped(), g:GetLoopState())
+    ctx.advance(1.25)
+    g:Pause()
+    local back = g:GetLoopState()
+    g:Resume()
+    g:Finish()
+    g:Pause()
+    ctx.advance(1)
+    local pending = g:IsPendingFinish()
+    g:Resume()
+    ctx.advance(1)
+    return W.J(idle, start, back, pending, g:IsPendingFinish(), g:IsDone(), a:IsStopped())
+end, "true|false|FORWARD|REVERSE|true|false|true|true")
+
+widgetPair("status values ease toward a target, retarget and snap", function(ctx)
+    local b = CreateFrame("StatusBar")
+    b:SetMinMaxValues(0, 100)
+    b:SetValue(20)
+    b:SetValue(80, Enum.StatusBarInterpolation.ExponentialEaseOut)
+    local start = W.J(b:GetValue(), b:GetInterpolatedValue(), b:IsInterpolating())
+    ctx.advance(0.1)
+    local mid = b:GetInterpolatedValue()
+    b:SetValue(10, Enum.StatusBarInterpolation.ExponentialEaseOut)
+    local same = b:GetInterpolatedValue() == mid
+    ctx.advance(3)
+    local done = W.J(b:GetInterpolatedValue(), b:IsInterpolating())
+    b:SetValue(30, Enum.StatusBarInterpolation.Immediate)
+    return W.J(start, mid > 20 and mid < 80, same, done, b:GetInterpolatedValue())
+end, "80|20|true|true|true|10|false|30")
+
+widgetPair("per-vertex offsets, gradient clearing and color thumb textures", function()
+    local c = CreateFrame("ColorSelect")
+    local t = c:CreateTexture()
+    t:SetBlockingLoadsRequested(true)
+    local blocking = t:IsBlockingLoadRequested()
+    t:SetBlockingLoadsRequested(false)
+    t:SetVertexOffset(1, 3, -2)
+    t:SetVertexOffset(4, 6, 8)
+    local before = W.J(t:GetVertexOffset(1))
+    t:ClearVertexOffsets()
+    c:SetColorAlphaThumbTexture(t)
+    c:SetColorWheelThumbTexture(81)
+    c:SetColorValueThumbTexture(82)
+    c:SetAlphaGradient(0, { x = 0, y = 1 })
+    local has = c:HasAlphaGradient()
+    c:ClearAlphaGradient()
+    return W.J(blocking, t:IsBlockingLoadRequested(), before, W.J(t:GetVertexOffset(4)), c:GetColorAlphaThumbTexture() == t, c:GetColorWheelThumbTexture():GetTexture(),
+        c:GetColorValueThumbTexture():GetTexture(), has, c:HasAlphaGradient())
+end, "true|false|3|-2|0|0|true|81|82|true|false")
+
+widgetPair("edit display text and font capacity preserve multibyte characters", function(ctx)
+    ctx.character({ input = { fieldSizes = { TestLogText = 128 } } })
+    local f = UIParent:CreateFontString("TestLogText")
+    local e = CreateFrame("EditBox")
+    local empty = e:HasText()
+    e:SetText("AéB")
+    local plain = e:GetDisplayText()
+    e:SetPassword(true)
+    local hidden = e:GetDisplayText()
+    return W.J(f:GetFieldSize(), empty, e:HasText(), plain, hidden, e:GetText())
+end, "128|false|true|AéB|***|AéB")
+
+widgetPair("message IDs preserve live font strings until cleared", function()
+    local m = CreateFrame("MessageFrame")
+    m:AddMessage("First", 1, 0, 0, 1, 42)
+    m:AddMessage("Second", 1, 1, 1, 1, 73)
+    local fs = m:GetFontStringByID(42)
+    local result = W.J(m:HasMessageByID(42), m:HasMessageByID(1), fs:GetText(), fs == m:GetFontStringByID(42))
+    m:Clear()
+    return W.J(result, m:HasMessageByID(42), m:GetFontStringByID(73) == nil)
+end, "true|false|First|true|false|true")
+
+widgetPair("simple HTML exposes ordered content with fresh text nodes", function()
+    local h = CreateFrame("SimpleHTML")
+    h:SetText('<html><body><h1 align="center">Title</h1><p>One &amp; Two</p></body></html>')
+    local data = h:GetTextData()
+    data[2].text = "edit"
+    local result = W.J(#data, data[1].type, data[1].align, data[1].text, h:GetTextData()[2].text)
+    h:SetText("Plain")
+    return W.J(result, h:GetTextData()[1].text)
+end, "2|H1|CENTER|Title|One & Two|Plain")
+
 test("level 9 widget state: a setter's value is read back by its getter, level 8 answers the typed default", function()
     local function f()
         local b = CreateFrame("Button", nil, UIParent)
@@ -338,6 +2916,260 @@ test("level 9 widget state: a stored value is the one the setter was given, nila
     end, FOREVER), "returned [1, 4, 0]")
 end)
 
+for _, client in ipairs({"era", "forever"}) do
+    test("widget coverage: " .. client .. " anchor adjustments and scroll range notifications", function()
+        uisClient(client, false)
+        local f = CreateFrame("ScrollFrame", nil, UIParent)
+        f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 1, 2)
+        f:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -5, -7)
+        f:AdjustPointsOffset(3, -4)
+        T.same({select(4, f:GetPoint(1))}, {4, -2})
+        T.same({select(4, f:GetPoint(2))}, {-2, -11})
+        f:ClearAllPoints()
+        f:SetSize(50, 80)
+        local child = CreateFrame("Frame", nil, f)
+        child:SetSize(100, 140)
+        f:SetScrollChild(child)
+        local events = {}
+        f:SetScript("OnScrollRangeChanged", function(_, x, y) events[#events+1] = {x,y} end)
+        f:UpdateScrollChildRect()
+        f:UpdateScrollChildRect()
+        child:SetSize(25, 100)
+        f:UpdateScrollChildRect()
+        T.same(events, {{50,60},{0,20}})
+    end)
+end
+
+for _, client in ipairs({"era", "forever"}) do
+    test("dressing room: " .. client .. " packaged item eligibility selects player or visible side panel", function()
+        local st = uisClient(client, false)
+        st.character.set({ bags = { [0] = { slots = { { id = 817711, link = "item:817711",
+            transmog = { sourceID = 87, base = {appearanceID = 87} } }, { id = 817712, link = "item:817712",
+            transmog = { base = {appearanceID = 0} } } } } } })
+        st.capi.set({ transmog = { sources = { [87] = { itemID = 817711, visualID = 17, slotID = 1 } } } })
+        DressUpFrame:Hide()
+        SideDressUpFrame:Hide()
+        local parent = CreateFrame("Frame")
+        SideDressUpFrame.parentFrame = parent
+        parent:Hide()
+        T.eq(DressUpItemLink(nil), false)
+        T.eq(DressUpItemLink("item:817712"), false)
+        T.eq(DressUpFrame:IsShown(), false)
+        T.eq(DressUpItemLink("item:817711"), true)
+        T.eq(DressUpFrame:IsShown(), true)
+        local actor = client == "era" and DressUpModelFrame or DressUpFrame.ModelScene:GetPlayerActor()
+        T.eq(actor:GetItemTransmogInfo(1).appearanceID, 87)
+        parent:Show()
+        T.eq(DressUpItemLink("item:817711"), true)
+        T.eq(SideDressUpFrame:IsShown(), true)
+        local side = client == "era" and SideDressUpModel or SideDressUpFrame.ModelScene:GetPlayerActor()
+        T.eq(side:GetItemTransmogInfo(1).appearanceID, 87)
+        T.ok(actor ~= side)
+        T.eq(DressUpTexturePath("Gnome"), "Interface\\DressUpFrame\\DressUpBackground-" .. (client == "era" and "Dwarf" or "Gnome"))
+    end)
+end
+
+test("dressing room: Forever forced frame and absent player actor", function()
+    uisClient("forever", false)
+    local frame, received = CreateFrame("Frame")
+    local actor = { TryOn = function(_, link) received = link; return Enum.ItemTryOnReason.Success end }
+    frame.ModelScene = { GetPlayerActor = function() return actor end }
+    T.eq(DressUpVisualLink(frame, "item:777"), true)
+    T.eq(received, "item:777")
+    actor = nil
+    T.eq(DressUpVisualLink(frame, "item:778"), false)
+    T.eq(received, "item:777")
+end)
+
+for _, client in ipairs({"era", "forever"}) do
+    test("compact setup: " .. client .. " bars, size and group options update on reused frames", function()
+        uisClient(client, false)
+        local f = CreateFrame("Frame")
+        f.groupType, f.unit = CompactRaidGroupTypeEnum.Party, "player"
+        for _, key in ipairs({"healthBar", "powerBar"}) do
+            f[key] = CreateFrame("StatusBar", nil, f)
+            f[key]:SetStatusBarTexture(123)
+        end
+        f.roleIcon, f.name, f.statusText = f:CreateTexture(), f:CreateFontString(), f:CreateFontString()
+        f.readyCheckIcon, f.centerStatusIcon = f:CreateTexture(), f:CreateTexture()
+        f.totalAbsorb, f.totalAbsorbOverlay = f:CreateTexture(), f:CreateTexture()
+        local calls = 0
+        f.UpdatePrivateAuras = function(_, force) if force then calls = calls + 1 end end
+        local options = DefaultCompactUnitFrameSetupOptions
+        options.displayPowerBar, options.displayOnlyHealerPowerBars, options.pvpDisplayPowerBar = true, false, false
+        f:SetAlpha(.2)
+        DefaultCompactUnitFrameSetup(f)
+        T.same({f:GetSize()}, {72,36})
+        T.eq(f:GetAlpha(), 1)
+        T.eq(f.optionTable, DefaultCompactUnitFrameOptions)
+        T.eq(f.powerBar:IsShown(), true)
+        T.eq(select(5, f.healthBar:GetPointByName("BOTTOMRIGHT")), 9)
+        T.same({f.maxBuffs, f.maxDebuffs, f.maxDispelDebuffs, f.powerBarUsedHeight}, {6,5,3,8})
+        T.eq(f.totalAbsorb.overlay, f.totalAbsorbOverlay)
+        T.eq(f.totalAbsorb:GetAtlas(), "raidframe-shield-fill")
+        T.eq(calls, 4)
+        T.eq(CompactUnitFrame_IsPartyFrame(f), true)
+        T.eq(CompactUnitFrame_IsPvpFrame(f), false)
+        local manager = EditModeManagerFrame
+        manager.GetRaidFrameWidth = function() return 144 end
+        manager.GetRaidFrameHeight = function() return 72 end
+        manager.GetRaidFrameIconScale = function() return 5 end
+        manager.GetRaidFrameAuraOrganizationType = function() return Enum.RaidAuraOrganizationType.BuffsTopDebuffsBottom end
+        f.groupType = CompactRaidGroupTypeEnum.Arena
+        local setup = client == "era" and f.optionTable.updateAllSetupFunc or f.updateAllSetupFunc
+        setup(f)
+        setup(f)
+        T.same({f:GetSize()}, {144,72})
+        T.same({f.maxBuffs, f.maxDebuffs, f.maxDispelDebuffs, f.powerBarUsedHeight}, {0,5,0,0})
+        T.eq(f.powerBar:IsShown(), false)
+        T.eq(select(5, f.healthBar:GetPointByName("BOTTOMRIGHT")), 1)
+        T.eq(f.readyCheckIcon:GetWidth(), 40)
+        T.eq(f.centerStatusIcon:GetWidth(), 44)
+        T.eq(f.statusText:GetHeight(), 2 * f.statusText.cachedBaseFontSize)
+        T.eq(f.name:GetJustifyH(), "CENTER")
+        T.eq(client == "era" and f.auraSize or f.buffAuraSize, 22)
+        T.eq(calls, 8)
+    end)
+
+    test("compact setup: " .. client .. " dirty updates are coalesced and released", function()
+        uisClient(client, false)
+        local f, got = CreateFrame("Frame"), {}
+        f.UpdatePrivateAuras = function(self, force, skip)
+            got[#got+1] = force and (skip or self.avoidPrivateAuraAnchorChange) and "aura" or "wrong"
+        end
+        H.stub(_G, "CompactUnitFrame_UpdateHealth", function() got[#got+1] = "health" end)
+        H.stub(_G, "CompactUnitFrame_UpdateHealPrediction", function() got[#got+1] = "prediction" end)
+        H.stub(_G, "CompactUnitFrame_UpdateReadyCheck", function() got[#got+1] = "ready" end)
+        f.readyCheckDecay = 1
+        CompactUnitFrame_SetAurasDirty(f)
+        CompactUnitFrame_SetHealthDirty(f)
+        CompactUnitFrame_SetHealthDirty(f)
+        CompactUnitFrame_SetHealPredictionDirty(f)
+        f:GetScript("OnUpdate")(f, 1)
+        T.same(got, {"aura", "health", "prediction"})
+        f:GetScript("OnUpdate")(f, 1)
+        T.same(got, {"aura", "health", "prediction", "ready"})
+        T.eq(f:GetScript("OnUpdate"), nil)
+    end)
+end
+
+test("managed positions: Era stacks default bars, adjusts chat and restores artwork", function()
+    uisClient("era", false)
+    local left, right, pet = MultiBarBottomLeft, MultiBarBottomRight, PetActionBar
+    for _, f in ipairs({left, right, pet, MainStatusTrackingBarContainer, ChatFrame1}) do
+        f.systemInfo = { isInDefaultPosition = true }
+    end
+    local art
+    pet.ShouldShowBackgroundArt = function() return true end
+    pet.SetBackgroundArtShown = function(_, value) art = value end
+    left:SetHeight(32)
+    pet:SetHeight(25)
+    local function y(f) return select(5, f:GetPoint()) end
+    UIParent_ManageFramePositions()
+    T.eq(y(left), 57)
+    T.eq(y(right), 57)
+    T.eq(y(pet), 95)
+    T.eq(art, false)
+    T.eq(y(ChatFrame1), 138)
+    left:Hide()
+    UIParent_ManageFramePositions()
+    T.eq(y(pet), 55)
+    T.eq(y(ChatFrame1), 120)
+    T.eq(art, true)
+    UIParent_ManageFramePositions()
+    T.eq(y(pet), 55)
+end)
+
+test("managed positions: Era dragging reserves space and custom bars opt out", function()
+    uisClient("era", false)
+    local bar = MultiBarBottomLeft
+    for _, f in ipairs({bar, SecondaryStatusTrackingBarContainer, StanceBar}) do
+        f.systemInfo = { isInDefaultPosition = true }
+    end
+    bar:SetHeight(20)
+    bar:SetPoint("CENTER", UIParent, "CENTER", 3, 7)
+    bar.IsEditModeDragging = function() return true end
+    UIParent_ManageFramePositions()
+    T.eq(select(5, bar:GetPoint()), 7)
+    T.eq(select(5, StanceBar:GetPoint()), 94)
+    bar.IsSystemSettingDefault = function(_, setting) return setting ~= Enum.EditModeActionBarSetting.NumRows end
+    UIParent_ManageFramePositions()
+    T.eq(select(5, StanceBar:GetPoint()), 66)
+    StanceBar.systemInfo.isInDefaultPosition = false
+    SecondaryStatusTrackingBarContainer:Hide()
+    UIParent_ManageFramePositions()
+    T.eq(select(5, StanceBar:GetPoint()), 66)
+end)
+
+test("managed positions: Era container anchors account for bar edges and hidden bars", function()
+    uisClient("era", false)
+    local bottom, right = UIParentBottomManagedFrameContainer, UIParentRightManagedFrameContainer
+    MultiBarRight:SetPoint("RIGHT", UIParent, "RIGHT", -7, 0)
+    MultiBarRight:SetWidth(35)
+    MainActionBar:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 9)
+    MainActionBar:SetHeight(39)
+    local layouts = 0
+    bottom.Layout = function() layouts = layouts + 1 end
+    UIParent_ManageFramePositions()
+    T.eq(select(5, bottom:GetPoint()), 53)
+    T.eq(select(4, right:GetPoint()), -47)
+    T.eq(layouts, 1)
+    MainActionBar:Hide()
+    MultiBarRight:Hide()
+    UIParent_ManageFramePositions()
+    T.eq(select(5, bottom:GetPoint()), 45)
+    T.eq(select(4, right:GetPoint()), -5)
+    T.eq(layouts, 2)
+end)
+
+test("widget coverage: XML history capacity inherits and explicit zero disables it", function()
+    for _, client in ipairs({"era", "forever"}) do
+        uisClient(client, false)
+        local xml = H.xmlModule()
+        local tree = xml.parse([[
+            <Ui>
+                <EditBox name="HistoryTemplate" virtual="true" historyLines="32"/>
+                <EditBox name="HistoryOff" inherits="HistoryTemplate" historyLines="0"/>
+                <Frame name="HistoryParent"><Frames>
+                    <EditBox parentKey="Input" inherits="HistoryTemplate" historyLines="4"/>
+                </Frames></Frame>
+            </Ui>]])
+        for _, item in ipairs(xml.items(tree, nil, true)) do H.xmlWidget(item.def) end
+        T.eq(CreateFrame("EditBox", nil, UIParent, "HistoryTemplate"):GetHistoryLines(), 32)
+        T.eq(HistoryOff:GetHistoryLines(), 0)
+        T.eq(HistoryParent.Input:GetHistoryLines(), 4)
+    end
+end)
+
+test("widget coverage: recording an action does not prove an effect", function()
+    for _, client in ipairs({"era", "forever"}) do
+        local st = uisClient(client, false)
+        local f = CreateFrame("Frame")
+        T.eq(H.memberClass(st.frames, "RegisterAllEvents"), "modeled")
+        f:RegisterAllEvents()
+        T.eq(f.events[H.state9.ALL_EVENTS], true)
+        f:Raise()
+        T.eq(f.calls.Raise.n, 0)
+        T.eq(H.memberClass(st.frames, "Raise"), "modeled")
+        T.eq(H.memberClass(st.frames, "Lower"), "modeled")
+        local actor = CreateFrame("PlayerModel")
+        actor:SetCamera(2)
+        T.eq(actor:HasCustomCamera(), false)
+        actor:MakeCurrentCameraCustom()
+        T.eq(actor:HasCustomCamera(), true)
+        T.eq(CreateFrame("PlayerModel"):HasCustomCamera(), false)
+        actor:SetCamera(0)
+        T.eq(actor:HasCustomCamera(), false)
+        actor:RefreshCamera()
+        T.eq(actor.calls.RefreshCamera.n, 0)
+        T.eq(H.memberClass(st.frames, "RefreshCamera"), "defaulted")
+        T.eq(actor.calls.MakeCurrentCameraCustom.n, 0)
+        T.eq(H.memberClass(st.frames, "MakeCurrentCameraCustom"), "modeled")
+        T.eq(H.memberClass(st.frames, "SetPoint"), "modeled")
+        T.eq(H.memberClass(st.frames, "GetFrameLevel"), "modeled")
+    end
+end)
+
 test("level 9 widget state: every widget method used by three addon families is modeled; level 8 keeps defaulting them", function()
     local jns = {}
     assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", jns)
@@ -396,6 +3228,64 @@ T.ok(holder ~= nil, "the keyed child exists")
 T.eq(holder:GetParent() == f, true)
 end)
 
+test("source loads compile once and bind fresh globals and private tables on each pass", function()
+    local U = dofile("tests/fake_uisource.lua")
+    local path = "Addon/One.lua"
+    local text = [[
+local _, private = ...
+private.count = (private.count or 0) + 1
+function ReadCount() return private.count, Mark end
+]]
+    local index = { files = { path }, text = { [path] = { path = path, text = text } } }
+    local compile, count = loadstring, 0
+    H.stub(_G, "loadstring", function(source, ...)
+        if source == text then count = count + 1 end
+        return compile(source, ...)
+    end)
+    local a = U.sandbox(index, {})
+    rawset(a, "Mark", 11)
+    local b = U.sandbox(index, {})
+    rawset(b, "Mark", 20)
+    T.eq(count, 1)
+    T.same({ a.ReadCount() }, { 1, 11 })
+    T.same({ b.ReadCount() }, { 1, 20 })
+    T.eq(debug.getinfo(b.ReadCount, "S").source, "@" .. path)
+end)
+
+test("source loads reuse index text without sharing runtime definitions", function()
+    local prev = package.loaded["checkthat.uiSourceIndexes"]
+    package.loaded["checkthat.uiSourceIndexes"] = nil
+    T.finally(function() package.loaded["checkthat.uiSourceIndexes"] = prev end)
+    local first = uisClient("era", UIS)
+    first.uiSource.env.AuraUtil.fixtureState.count = 99
+    local cache = package.loaded["checkthat.uiSourceIndexes"]
+    T.ok(cache and next(cache), "utility index retained")
+    local indexes = {}
+    for key, index in pairs(cache) do indexes[key] = index end
+    local second = uisClient("era", UIS)
+    for key, index in pairs(indexes) do T.eq(package.loaded["checkthat.uiSourceIndexes"][key], index) end
+    T.eq(second.uiSource.env.AuraUtil.fixtureState.count, 1)
+end)
+
+test("a named faux scroll frame registers its template scroll child", function()
+    uisClient("era", UIS)
+    local frame = CreateFrame("ScrollFrame", "CTFaux", UIParent, "FauxScrollFrameTemplate")
+    T.ok(CTFauxScrollChildFrame)
+    T.eq(frame:GetScrollChild(), CTFauxScrollChildFrame)
+end)
+
+test("slider value changes notify once and expose the new value", function()
+    uisClient("era", UIS)
+    local slider = CreateFrame("Slider")
+    slider:SetMinMaxValues(0, 10)
+    local values = {}
+    slider:SetScript("OnValueChanged", function(self, value) values[#values + 1] = { self:GetValue(), value } end)
+    slider:SetValue(5)
+    slider:SetValue(5)
+    slider:SetValue(7)
+    T.same(values, { { 5, 5 }, { 7, 7 } })
+end)
+
 test("fake_uisource.sourceTemplates persists its cache across loadfile reloads and separates wanted sets", function()
     local prev = package.loaded["checkthat.uiSourceTemplates"]
     package.loaded["checkthat.uiSourceTemplates"] = nil
@@ -422,10 +3312,10 @@ test("review: containsInert prevents Blizzard UI Lua from overwriting census tab
     local dir = W.tmpTree({
         ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"] = "InertTest.lua\n",
         ["Interface/AddOns/Blizzard_SharedXMLBase/InertTest.lua"] = table.concat({
-            -- Calling a census stub (Square) during UI source load returns the inert placeholder.
+            -- Calling a census stub (GetBackgroundForRole) during UI source load returns the inert placeholder.
             "RAID_CLASS_COLORS = {",
-            "    WARRIOR = { r = 0, g = 0, b = 0, colorStr = Square() },",
-            "    MAGE = Square(),",
+            "    WARRIOR = { r = 0, g = 0, b = 0, colorStr = GetBackgroundForRole() },",
+            "    MAGE = GetBackgroundForRole(),",
             "}",
         }, "\n") .. "\n",
     })
@@ -443,4 +3333,6208 @@ test("#417: DropdownButton frames carry intrinsic='DropdownButton' and DropdownB
     T.eq(d.intrinsic, "DropdownButton", "CreateFrame DropdownButton sets intrinsic")
 end)
 
+for _, client in ipairs({"era", "forever"}) do
+    local source = H.uiSourceDir(client)
+    if source then
+        test("unit popup model: " .. client .. " packaged getters match client return counts, values and menu order", function()
+            local paths = {}
+            local function capture(dir)
+                local st = uisClient(client, dir)
+                if not dir then
+                    for path, tag in pairs(st.installedFrom) do
+                        if tag == "fake_unit_popup.lua" and path:match("^UnitPopup%w+%.%w+$")
+                            and not path:match("%.CreateMenuDescription$") and not path:match("%.AssembleMenuEntries$")
+                            and not path:match("^UnitPopupManager%.") then paths[#paths+1] = path end
+                    end
+                    table.sort(paths)
+                end
+                local names, result = {}, {}
+                -- Source callbacks return the loader's private mixins. Compare by name.
+                local env = _G
+                if dir then
+                    for i = 1, debug.getinfo(UnitPopupMenuSelf.GetEntries, "u").nups do
+                        local key, fn = debug.getupvalue(UnitPopupMenuSelf.GetEntries, i)
+                        if key == "inner" then env = getfenv(fn); break end
+                    end
+                end
+                for name, value in pairs(env) do
+                    if type(name) == "string" and name:match("^UnitPopup%w+$") and type(value) == "table" then names[value] = name end
+                end
+                local function pack(...) return {n=select("#", ...), ...} end
+                for _, path in ipairs(paths) do
+                    local name, method = path:match("^(%w+)%.(%w+)$")
+                    if dir then T.eq(st.installedFrom[path], "blizzard-ui", path) end
+                    local obj = _G[name]
+                    local values = pack(obj[method](obj, {}))
+                    if method == "GetEntries" and values[1] then
+                        local entries = {}
+                        for i, item in pairs(values[1]) do entries[i] = assert(names[item], path) end
+                        values[1] = entries
+                    end
+                    result[path] = values
+                end
+                return result
+            end
+            local packaged = capture(false)
+            T.ok(#paths > 3400)
+            local reference = capture(source)
+            for _, path in ipairs(paths) do T.same(packaged[path], reference[path], path) end
+        end)
+    end
+    test("unit popup model: " .. client .. " leaf contracts, overrides and one-level menu expansion", function()
+        local st = uisClient(client, false)
+        local trade = UnitPopupTradeButtonMixin
+        T.eq(trade:IsInlineMenu(), false)
+        T.eq(select("#", trade:GetEntries()), 1)
+        T.eq(trade:GetEntries(), nil)
+        T.eq(trade:GetInteractDistance(), 2)
+        T.eq(UnitPopupFollowButtonMixin:GetInteractDistance(), 4)
+        T.eq(UnitPopupButtonBaseMixin:IsChecked({}), false)
+        T.eq(UnitPopupButtonBaseMixin:IsEnabled({}), true)
+        T.ok(st.generated["UnitPopupTradeButtonMixin.IsEnabled"], "dynamic availability cannot inherit unconditional true")
+        T.ok(st.generated["UnitPopupTradeButtonMixin.OnClick"], "do not invent a trade")
+        local menu = UnitPopupManager:GetMenu("SELF")
+        T.eq(menu, UnitPopupMenuSelf)
+        T.eq(UnitPopupMenus.SELF, menu)
+        for key, registered in pairs(UnitPopupMenus) do
+            T.eq(UnitPopupManager:GetMenu(key), registered)
+            T.eq(type(registered:AssembleMenuEntries({})), "table")
+        end
+        local rows = menu:GetEntries()
+        T.eq(rows[1], UnitPopupRaidTargetButtonMixin)
+        T.eq(rows[3], client == "era" and UnitPopupPvpFlagButtonMixin or UnitPopupSelfHighlightSelectButtonMixin)
+        rows[1] = nil
+        T.eq(menu:GetEntries()[1], UnitPopupRaidTargetButtonMixin)
+        local parent = CreateFromMixins(UnitPopupTopLevelMenuMixin)
+        local child = CreateFromMixins(UnitPopupTopLevelMenuMixin)
+        function child:GetEntries() return {trade, menu} end
+        function parent:GetEntries() return {child, trade} end
+        local list = parent:AssembleMenuEntries({})
+        T.eq(#list, 3)
+        T.eq(list[1], trade)
+        T.eq(list[2], menu)
+        T.eq(list[3], trade)
+        UnitPopupManager:RegisterMenu("CUSTOM", parent)
+        T.eq(UnitPopupManager:GetMenu("CUSTOM"), parent)
+        T.eq(UnitPopupManager:GetMenu("UNKNOWN"), nil)
+    end)
+
+    test("unit popup model: " .. client .. " menu callbacks retain context and check live state", function()
+        uisClient(client, false)
+        local entry = CreateFromMixins(UnitPopupCheckboxButtonMixin)
+        local ctx, init, desc = {name="Test"}, {}, {}
+        function desc:AddInitializer(fn) init[#init+1] = fn end
+        function desc:SetOnEnter(fn) self.enter = fn end
+        function desc:CreateCheckbox(text, selected, click)
+            self.text, self.selected, self.click = text, selected, click
+            return self
+        end
+        function entry:GetText(data) return data.name end
+        function entry:IsChecked(data) return data.checked end
+        function entry:OnClick(data) data.checked = not data.checked end
+        ctx.menuElementPreInitializer = function() end
+        T.eq(entry:CreateMenuDescription(desc, ctx), desc)
+        T.eq(desc.text, "Test")
+        T.eq(#init, client == "era" and 1 or 2)
+        desc.click()
+        T.eq(desc.selected(), true)
+        local text = UIParent:CreateFontString()
+        ctx.name = "New"
+        init[#init]({fontString=text})
+        T.eq(text:GetText(), "New")
+        function entry:GetTooltipText() return "Details" end
+        function entry:ShouldPollTooltip() return true end
+        local button = CreateFrame("Button")
+        desc.enter(button)
+        T.eq(button.UpdateTooltip, desc.enter)
+        T.eq(button.showingTooltip, true)
+        T.eq(GameTooltip:GetOwner(), button)
+        function desc:HandleOnLeave(frame) self.left = frame end
+        function entry:IsEnabled() return false end
+        T.eq(desc.enter(button), false)
+        T.eq(desc.left, button)
+        T.eq(button.showingTooltip, nil)
+    end)
+end
+
+for _, client in ipairs({"era", "forever"}) do
+    local function controls()
+        local st = uisClient(client, H.uiSourceDir(client))
+        st.onUIFailure = function(path) error("client callback failed: "..path) end
+        return st
+    end
+    test("shared controls: " .. client .. " press offsets survive normal release and clear on disable", function()
+        controls()
+        local b = Mixin(CreateFrame("Button"), ButtonStateBehaviorMixin)
+        local icon = CreateFrame("Frame", nil, b):CreateTexture()
+        icon:SetPoint("CENTER", b, "CENTER", 6, 7)
+        local calls = 0
+        function b:OnButtonStateChanged() calls = calls + 1 end
+        b:SetDisplacedRegions(2, -3, icon)
+        b:DesaturateIfDisabled()
+        T.eq(b:OnEnter(), true)
+        T.eq(b:OnMouseDown(), true)
+        T.ok(b:IsDownOver())
+        T.eq(select(4, icon:GetPoint()), 8)
+        b:OnMouseUp()
+        T.eq(select(4, icon:GetPoint()), 6)
+        b:OnMouseDown()
+        b:Disable()
+        b:OnDisable()
+        T.eq(b:IsDown(), nil)
+        T.eq(select(4, icon:GetPoint()), 6)
+        T.eq(select(5, icon:GetPoint()), 7)
+        T.eq(icon:GetDesaturation(), 1)
+        T.eq(b:OnEnter(), false)
+        T.eq(calls, 5)
+        b:Enable()
+        b:OnEnable()
+        T.eq(icon:GetDesaturation(), 0)
+        icon:AdjustPointsOffset(4, 0)
+        b:OnDisable()
+        T.eq(select(4, icon:GetPoint()), client == "era" and 6 or 10)
+        icon:SetPoint("CENTER", b, "CENTER", 12, 13)
+        icon:ClearPointsOffset()
+        T.eq(select(4, icon:GetPoint()), 12)
+    end)
+    test("shared controls: " .. client .. " template flyout placement, selection and external close", function()
+        controls()
+        local button = CreateFrame("Button", nil, UIParent, "FlyoutButtonTemplate")
+        local popup = CreateFrame("Frame", nil, UIParent, "FlyoutPopupTemplate")
+        local child = CreateFrame("Frame", nil, popup, "FlyoutPopupButtonTemplate")
+        button:SetPopup(popup)
+        T.ok(button.Arrow:IsShown())
+        T.eq(button:GetArrowRotation(), 180)
+        button:SetPopupDirection("LEFT")
+        button:TogglePopup()
+        T.eq(button:GetArrowRotation(), 90)
+        T.eq(popup:GetPoint(), "RIGHT")
+        T.eq(popup:GetParent(), button)
+        T.eq(popup.Background.HorizontalMiddle:GetHeight(), 38)
+        T.ok(popup.Background.HorizontalMiddle:IsShown())
+        T.eq(child:GetPopup(), popup)
+        child:OnClick()
+        T.eq(button:IsPopupOpen(), false)
+        button:SetPopupDirection("UP")
+        button:TogglePopup()
+        T.eq(popup:GetPoint(), "BOTTOM")
+        T.eq(popup.Background.Start:GetWidth(), 38)
+        popup:Hide()
+        T.eq(button:IsPopupOpen(), false)
+        button:ClearPopup()
+        T.eq(button.Arrow:IsShown(), false)
+    end)
+    test("shared controls: " .. client .. " tooltip ownership, parent scripts and menu style", function()
+        controls()
+        local parent = CreateFrame("Frame")
+        local b = Mixin(CreateFrame("Button", nil, parent), DefaultTooltipMixin)
+        b.HoverBackground = b:CreateTexture()
+        b:OnLoad()
+        b:SetCustomTooltipAnchoring(parent, "ANCHOR_LEFT", 2, 4)
+        local hits = 0
+        b:SetTooltipFunc(function() hits = hits + 1 end)
+        b:GetScript("OnEnter")(b)
+        T.eq(SettingsTooltip:GetOwner(), parent)
+        T.ok(b.HoverBackground:IsShown())
+        b:GetScript("OnLeave")(b)
+        T.eq(SettingsTooltip:IsShown(), false)
+        T.eq(b.HoverBackground:IsShown(), false)
+        parent:SetScript("OnEnter", function(_, n) hits = hits + n end)
+        DropDownMenuButtonMixin.OnEnter(b, 2)
+        T.eq(hits, 3)
+        local style = CreateFromMixins(MenuStyle2Mixin)
+        local textures = {}
+        function style:AttachTexture()
+            local t = parent:CreateTexture(nil, "BACKGROUND", nil, 2)
+            textures[#textures+1] = t
+            return t
+        end
+        style:Generate()
+        T.eq(#textures, client == "era" and 2 or 1)
+        T.eq(style:GetInset().left, client == "era" and 14 or 3)
+        T.eq(style:GetChildExtentPadding().width, 0)
+    end)
+end
+
+test("shared controls: Forever stat rows clear old state and respect dynamic visibility", function()
+    local st = uisClient("forever", H.uiSourceDir("forever"))
+    st.onUIFailure = function(path) error("client callback failed: "..path) end
+    local f = Mixin(CreateFrame("Frame"), CharacterStatFrameScrollBoxIconElementMixin)
+    f.Value, f.Label, f.Background, f.Icon = f:CreateFontString(), f:CreateFontString(), f:CreateTexture(), f:CreateTexture()
+    f:Init({statIndex=1, numericValue=0, valueText="Zero", texture=123, tooltip="First"})
+    T.eq(f.numericValue, 0)
+    T.eq(f.Value:GetText(), "Zero")
+    T.eq(f.Icon:GetTexture(), 123)
+    T.ok(f.Icon:IsShown())
+    f.onEnterFunc = function() error("stale") end
+    local data = {statIndex=2, name="CUSTOM", id=4, hideAt=8}
+    H.stub(PAPERDOLL_STATINFO, "CUSTOM", {updateFunc=function(_, _, id) return id*2 end})
+    f:Init(data)
+    T.eq(data.shouldRemove, true)
+    T.eq(f.onEnterFunc, nil)
+    T.eq(f.tooltip, nil)
+    T.eq(f.Background:IsShown(), false)
+    T.eq(f.Icon:IsShown(), false)
+end)
+
+for _, client in ipairs({"era","forever"}) do
+    local function controls()
+        local st = uisClient(client, H.uiSourceDir(client))
+        st.onUIFailure = function(path) error("client callback failed: "..path) end
+        return st.character.state()
+    end
+    test("shared actions: " .. client .. " cooldowns, trial limits and cinematic cancellation", function()
+        local s = controls()
+        local list = {}
+        for i=1,3 do list[i] = {Clear=function(self) self.cleared = true end} end
+        ClearActionButtonCooldowns(unpack(list))
+        for _, cd in ipairs(list) do T.ok(cd.cleared) end
+        s.player.veteranTrial = true
+        s.player.restrictedAccount = {maxLevel=17}
+        T.eq(GameLimitedMode_IsActive(), true)
+        T.eq(GameLimitedMode_GetLevelLimit(), 17)
+        s.cinematic = {playing=true, scene=true, canBeCancelled=true}
+        CinematicFrame.isRealCinematic = true
+        CinematicFrame_CancelCinematic()
+        T.eq(InCinematic(), false)
+        T.eq(IsInCinematicScene(), true)
+        CinematicFrame.isRealCinematic = false
+        CinematicFrame_CancelCinematic()
+        T.eq(IsInCinematicScene(), false)
+        local exits = 0
+        H.stub(_G, "VehicleExit", function() exits = exits + 1 end)
+        CinematicFrame_CancelCinematic()
+        T.eq(exits, 1)
+    end)
+    test("shared actions: " .. client .. " leave confirmation resets rated delay and accepts winner zero", function()
+        controls()
+        local prompts, exits, winner, rated = 0, 0, nil, true
+        H.stub(_G, "StaticPopup_Show", function(key)
+            T.eq(key, "CONFIRM_LEAVE_BATTLEFIELD")
+            prompts = prompts + 1
+        end)
+        H.stub(_G, "GetBattlefieldWinner", function() return winner end)
+        H.stub(_G, "LeaveBattlefield", function() exits = exits + 1 end)
+        H.stub(StaticPopupDialogs, "CONFIRM_LEAVE_BATTLEFIELD", {})
+        if client == "forever" then H.stub(C_PvP, "IsInRatedMatchWithDeserterPenalty", function() return rated end) end
+        ConfirmOrLeaveBattlefield()
+        T.eq(StaticPopupDialogs.CONFIRM_LEAVE_BATTLEFIELD.acceptDelay, client == "forever" and 5 or nil)
+        rated = false
+        ConfirmOrLeaveBattlefield()
+        T.eq(StaticPopupDialogs.CONFIRM_LEAVE_BATTLEFIELD.acceptDelay, nil)
+        winner = 0
+        ConfirmOrLeaveBattlefield()
+        T.eq(prompts, 2)
+        T.eq(exits, 1)
+    end)
+    test("shared actions: " .. client .. " flight paths expose connecting stops and hide stale legs", function()
+        local s = controls()
+        s.location = {mapID=1, taxiMapID=1, maps={[1]={taxiNodes={
+            {name="Start", type="CURRENT", position={x=.2,y=.2}},
+            {name="Stop", type="DISTANT", position={x=.4,y=.1}},
+            {name="End", type="REACHABLE", cost=123, route={1,2,3}, position={x=.8,y=.7}},
+            {name="Near", type="REACHABLE", cost=13, position={x=.6,y=.6}},
+            {name="Locked", type="UNREACHABLE", position={x=.6,y=.2}},
+        }}}}
+        TaxiFrame_OnShow(TaxiFrame)
+        T.eq(TaxiButton2:IsShown(), false)
+        T.ok(TaxiRoute1:IsShown())
+        TaxiNodeOnButtonEnter(TaxiButton3)
+        T.eq(GameTooltip:GetOwner(), TaxiButton3)
+        T.ok(TaxiButton2:IsShown())
+        T.ok(TaxiRoute2:IsShown())
+        T.eq(TaxiRoute2:GetNumPoints(), 2)
+        TaxiNodeOnButtonEnter(TaxiButton4)
+        T.eq(TaxiRoute2:IsShown(), false)
+        T.eq(TaxiButton2:IsShown(), false)
+        TaxiNodeOnButtonEnter(TaxiButton5)
+        T.eq(TaxiRoute1:IsShown(), false)
+        TaxiNodeOnButtonLeave(TaxiButton5)
+        T.eq(GameTooltip:IsShown(), false)
+        DrawLine(TaxiRoute1, TaxiRouteMap, 10, 5, 10, 5, 32, 1)
+        T.eq(select(4, TaxiRoute1:GetPoint()), 10)
+        T.eq(select(5, TaxiRoute1:GetPoint()), 5)
+    end)
+end
+
+for _, client in ipairs({"era","forever"}) do
+    local function windows()
+        local st = uisClient(client, H.uiSourceDir(client), {start=1, frameStep=.125})
+        st.onUIFailure = function(path) error("client callback failed: "..path) end
+        return st, st.character.state()
+    end
+    test("window behavior: " .. client .. " keyring chooses first gap and full bag keeps cursor", function()
+        local _, s = windows()
+        local id = Enum.BagIndex.Keyring
+        local slots = {[1]={id=123, count=1}, [3]={id=456, count=1}}
+        s.bags[id] = {size=3, slots=slots}
+        s.cursor = {type="item", id=77, count=1}
+        PutKeyInKeyRing()
+        T.eq(slots[2].id, 77)
+        T.eq(s.cursor, nil)
+        s.cursor = {type="item",id=88,count=1}
+        local errors = 0
+        H.stub(UIErrorsFrame,"AddMessage",function(_,text) errors=errors+1; T.eq(text, NO_EMPTY_KEYRING_SLOTS) end)
+        PutKeyInKeyRing()
+        T.eq(errors, 1)
+        T.eq(s.cursor.id, 88)
+        T.eq(slots[3].id, 456)
+    end)
+    test("window behavior: " .. client .. " synced flash phase, duplicate starts and release", function()
+        local st = windows()
+        local a, b = CreateFrame("Frame"), CreateFrame("Frame")
+        a:Hide()
+        UIFrameFlash(a, .5, .5, -1, false, .125, .125, "sync")
+        UIFrameFlash(a, 9, 9, 1, true)
+        T.ok(UIFrameIsFlashing(a))
+        st.advance(.25)
+        T.ok(a:IsShown())
+        T.ok(math.abs(a:GetAlpha()-.5)<.005)
+        UIFrameFlash(b, .5, .5, .25, true, .125, .125, "sync")
+        st.advance(.25)
+        T.eq(b:GetAlpha(), a:GetAlpha())
+        T.eq(a:GetAlpha(), 1)
+        T.ok(UIFrameIsFlashing(b))
+        st.advance(.125)
+        T.eq(UIFrameIsFlashing(b), false)
+        T.ok(b:IsShown())
+        st.advance(.25)
+        T.ok(math.abs(a:GetAlpha()-.5)<.005)
+        UIFrameFlashStop(a)
+        T.eq(a:GetAlpha(), 1)
+        T.eq(a:IsShown(), false)
+        T.eq(a.syncId, nil)
+        UIFrameFlash(b, .5, .5, -1, true, nil,nil,"sync")
+        st.advance(.125)
+        T.ok(math.abs(b:GetAlpha()-.25)<.005)
+        UIFrameFlashStop(b)
+    end)
+    test("window behavior: " .. client .. " replacing a fade preserves the new timer and completion arguments", function()
+        local st = windows()
+        local f = CreateFrame("Frame")
+        UIFrameFadeOut(f, 1)
+        st.advance(.25)
+        T.ok(math.abs(f:GetAlpha()-.75)<.005)
+        local calls = 0
+        local info = {timeToFade=.25, fadeHoldTime=.125, finishedArg1="A", finishedArg4="Z"}
+        function info.finishedFunc(...)
+            calls = calls+1
+            T.eq(select("#",...),4)
+            T.eq((...), "A")
+            T.eq(select(4,...), "Z")
+            T.eq(UIFrameIsFading(f), false)
+        end
+        UIFrameFade(f, info)
+        st.advance(.125)
+        T.ok(math.abs(f:GetAlpha()-.5)<.005)
+        st.advance(.125)
+        T.eq(calls,0)
+        st.advance(.125)
+        T.eq(calls,1)
+        T.eq(info.finishedFunc,nil)
+        UIFrameFadeIn(f, .25)
+        UIFrameFadeRemoveFrame(f)
+        T.eq(UIFrameIsFading(f), false)
+    end)
+    if client == "era" then
+        test("window behavior: Era guild gates, invites and spellbook selection", function()
+            windows()
+            T.eq(GetDisplayedInviteType("Player-1-001"), "INVITE")
+            local selected
+            H.stub(_G, "ToggleFriendsFrame", function(tab) selected=tab end)
+            H.stub(C_CVar, "GetCVarBool", function(name) return name=="useClassicGuildUI" end)
+            H.stub(Kiosk, "IsEnabled", function() return false end)
+            ToggleGuildFrame()
+            T.eq(selected, FRIEND_TAB_GUILD)
+            local f = SpellBookFrame
+            f:Hide()
+            ToggleSpellBook(BOOKTYPE_SPELL)
+            T.ok(f:IsShown())
+            T.eq(f.bookType, BOOKTYPE_SPELL)
+            H.stub(_G, "HasPetSpells", function() return nil end)
+            ToggleSpellBook(BOOKTYPE_PET)
+            T.eq(f.bookType, BOOKTYPE_SPELL)
+            H.stub(_G, "HasPetSpells", function() return 2, "PET" end)
+            H.stub(_G, "PetHasSpellbook", function() return true end)
+            ToggleSpellBook(BOOKTYPE_PET)
+            T.eq(f.bookType, BOOKTYPE_PET)
+            T.eq(f.currentTab, SpellBookFrameTabButton2)
+            ToggleSpellBook(BOOKTYPE_PET)
+            T.eq(f:IsShown(), false)
+        end)
+        test("window behavior: Era presence toggles broadcast, tag and offline controls", function()
+            local _, s = windows()
+            s.social = {featuresEnabled=true,connected=true,self={battleTag="Example#123",customMessage="Test"}}
+            local frame = FriendsFrameBattlenetFrame
+            FriendsFrame_CheckBattlenetStatus()
+            T.eq(frame.Tag:GetText(), "Example|cff416380#123|r")
+            T.eq(frame.BroadcastFrame.ScrollFrame.EditBox:GetText(), "Test")
+            T.ok(frame.BroadcastButton:IsShown())
+            T.eq(frame.UnavailableLabel:IsShown(), false)
+            s.social.connected=false
+            FriendsFrame_CheckBattlenetStatus()
+            T.eq(frame.Tag:IsShown(), false)
+            T.eq(frame.BroadcastButton:IsShown(), false)
+            T.ok(frame.UnavailableLabel:IsShown())
+            T.ok(frame.UnavailableInfoButton:IsShown())
+        end)
+    end
+end
+
+for _, client in ipairs({"era", "forever"}) do
+    local function setup()
+        local st = uisClient(client, H.uiSourceDir(client))
+        st.onUIFailure = function(path) error("client callback failed: "..path) end
+        return st
+    end
+    test("shared inputs: "..client.." mouse names and key chord order", function()
+        local st = uisClient(client, H.uiSourceDir(client))
+        T.eq(GetConvertedKeyOrButton("RightButton"), "BUTTON2")
+        T.eq(GetConvertedKeyOrButton("Button31"), "BUTTON31")
+        T.eq(GetConvertedKeyOrButton("Button32"), "Button32")
+        T.ok(IsLeftMouseButton("Button1"))
+        T.ok(IsMiddleMouseButton("MiddleButton"))
+        T.eq(IsMouseButton("BUTTON3"), false)
+        T.ok(IsKeyPressIgnoredForBinding("BUTTON1"))
+        T.eq(IsKeyPressIgnoredForBinding("BUTTON3"), false)
+        T.ok(IsKeyPressIgnoredForBinding("LMETA"))
+        T.ok(IsKeyPressIgnoredForBinding("UNKNOWN"))
+        T.eq(CreateKeyChordString("K","SHIFT","RCTRL","ALT"), "RCTRL-ALT-SHIFT-K")
+        st.mods.alt, st.mods.ctrl, st.mods.shift, st.mods.meta = true, true, true, true
+        T.eq(CreateKeyChordStringUsingMetaKeyState("K"), "ALT-CTRL-SHIFT-META-K")
+        T.eq(CreateKeyChordStringUsingMetaKeyState("RSHIFT"), "ALT-CTRL-SHIFT-META")
+    end)
+    test("shared inputs: "..client.." whitespace counts and relative levels", function()
+        setup()
+        local clean, count = RemoveExtraSpaces("a     b    c      d")
+        T.eq(clean, "a    b    c    d")
+        T.eq(count, 2)
+        clean, count = RemoveNewlines("a\nb\r\nc")
+        T.eq(clean, "ab\rc")
+        T.eq(count, 2)
+        local f = CreateFrame("Frame")
+        f:SetFrameLevel(5)
+        LowerFrameLevel(f)
+        T.eq(f:GetFrameLevel(),4)
+        RaiseFrameLevel(f)
+        T.eq(f:GetFrameLevel(),5)
+    end)
+    test("shared inputs: "..client.." cooldown clamps percentage and uses track duration", function()
+        setup()
+        local f = CreateFrame("Cooldown")
+        T.eq(f:IsPaused(), false)
+        local seconds = client == "era" and 100 or 8
+        for _, case in ipairs({{-.5,0},{.25,.25},{2,1}}) do
+            CooldownFrame_SetDisplayAsPercentage(f,case[1],8)
+            local start, duration = f:GetCooldownTimes()
+            T.eq(start, (GetTime()-seconds*case[2])*1000)
+            T.eq(duration, seconds*1000)
+        end
+        T.eq(f:IsPaused(), true)
+        f:Resume()
+        T.eq(f:IsPaused(), false)
+        CooldownFrame_SetDisplayAsPercentage(f,0)
+        T.eq(f:IsPaused(), true)
+        T.eq(f:GetCooldownDisplayDuration(),100000)
+    end)
+    test("shared formatting: "..client.." percentage, date, and hex components", function()
+        setup()
+        T.eq(FormatPercentage(.127), "12%")
+        T.eq(FormatPercentageRounded(.127), "13%")
+        T.eq(FormatPercentage(1.5, true), "150%")
+        T.eq(FormatShortDate(4, 9, 25), "9/04/25")
+        H.stub(_G, "LOCALE_enGB", true)
+        T.eq(FormatShortDate(4, 9), "4/9")
+        T.eq(FormatShortDate(4, 9, 1), "4/9/01")
+        if client=="era" then T.eq(ExtractColorValueFromHex("ff0080",5),128/255) end
+    end)
+    test("shared formatting: "..client.." links preserve item options and community identifiers", function()
+        setup()
+        local id, data = GetItemInfoFromHyperlink("|cff00ff00|Hitem:42:0::5|h[Item]|h|r")
+        T.eq(id, 42)
+        T.eq(data, "42:0::5")
+        T.eq(select("#",GetItemInfoFromHyperlink("item:42")), 0)
+        T.eq(GetPlayerLink("A","[A]"), "|Hplayer:A|h[A]|h")
+        T.eq(GetPlayerLink("A","[A]",nil,"SAY"), "|Hplayer:A:0:SAY:|h[A]|h")
+        T.eq(GetPlayerCommunityLink("A","A","001",3,4,5), "|HplayerCommunity:A:001:3:4:5|hA|h")
+        T.eq(GetBNPlayerCommunityLink("A","A",8,1,"002",4,5), "|HBNplayerCommunity:A:8:1:002:4:5|hA|h")
+    end)
+    test("shared formatting: "..client.." role icons, account fallback and battleground faction", function()
+        local st = setup()
+        T.same({GetTexCoordsForRoleSmall("HEALER")},{.75,1,0,1})
+        T.same({GetTexCoordsForRoleSmallCircle("TANK")},{0,19/64,22/64,41/64})
+        T.same({GetTexCoordsForRoleSmallCircle("DAMAGER")},{20/64,39/64,22/64,41/64})
+        T.raises(function() GetTexCoordsForRoleSmall("NONE") end,
+            client == "era" and st.installedFrom.GetTexCoordsForRoleSmall == "blizzard-ui" and "client callback failed: GetTexCoordsForRoleSmall" or "Unknown role")
+        T.eq(BNet_GetValidatedCharacterNameWithClientEmbeddedTexture("", "Tag#12",12,16,16,10),
+            "|T12:10:10:0:0:16:16:0:16:0:16|t Tag")
+        H.stub(_G,"UnitFactionGroup",function() return "Alliance" end)
+        H.stub(C_PvP,"IsPVPMap",function() return true end)
+        H.stub(_G,"GetBattlefieldArenaFaction",function() return 0 end)
+        local arena = false
+        H.stub(_G,"IsActiveBattlefieldArena",function() return arena end)
+        T.eq(GetPlayerFactionGroup(),"Horde")
+        arena = true
+        T.eq(GetPlayerFactionGroup(),"Alliance")
+    end)
+end
+
+for _, client in ipairs({"era","forever"}) do
+    test("event effects: "..client.." action bar visibility waits for settings and tracks page selection", function()
+        uisClient(client, H.uiSourceDir(client))
+        local enabled = {}
+        H.stub(Settings, "GetValue", function(k) return enabled[k] end)
+        MainActionBar:Show()
+        MultiBarBottomLeft:Hide()
+        VIEWABLE_ACTION_BAR_PAGES[6] = 1
+        MultiActionBar_Update()
+        T.eq(MultiBarBottomLeft:IsShown(), false)
+        T.eq(VIEWABLE_ACTION_BAR_PAGES[6], 1)
+        enabled.PROXY_SHOW_ACTIONBAR_2 = true
+        enabled.PROXY_SHOW_ACTIONBAR_5 = false
+        enabled.PROXY_SHOW_ACTIONBAR_8 = true
+        if client == "forever" then GameEvent.HandleSettingsLoaded() else MultiActionBar_Update() end
+        T.eq(MultiActionBar_GetBarForPage(6), MultiBarBottomLeft)
+        T.eq(MultiActionBar_GetBarForPage(4), MultiBarLeft)
+        T.eq(MultiActionBar_GetBarForPage(2), nil)
+        T.ok(MultiBarBottomLeft:IsShown() and MultiBar7:IsShown())
+        T.eq(MultiBarLeft:IsShown(), false)
+        T.eq(VIEWABLE_ACTION_BAR_PAGES[6], nil)
+        MainActionBar:Hide()
+        MultiActionBar_Update()
+        T.eq(MultiBar7:IsShown(), false)
+        T.eq(VIEWABLE_ACTION_BAR_PAGES[15], 1)
+    end)
+end
+
+local function effects()
+    local st = uisClient("forever", H.uiSourceDir("forever"))
+    st.onUIFailure = function(path) error("callback failed: "..path) end
+    return st
+end
+test("event effects: spell prompt keys, timeout identity, nil slots and bonus roll", function()
+    effects()
+    local actions = {}
+    for _, key in ipairs({"StaticPopup_Show","StaticPopup_Hide","BonusRollFrame_StartBonusRoll","BonusRollFrame_CloseBonusRoll"}) do
+        H.stub(_G, key, function(...) actions[#actions+1] = {key, n=select("#",...), ...} end)
+    end
+    local kind = Enum.ConfirmationPromptUIType
+    for k, name in pairs({StaticText="PROMPT", StaticTextAlert="PROMPT_ALERT", SimpleWarning="WARNING", SimpleWarningAlert="WARNING_ALERT"}) do
+        GameEvent.HandleSpellConfirmationPrompt(nil,nil,42,kind[k],"confirm",12)
+        GameEvent.HandleSpellConfirmationTimeout(nil,nil,42,kind[k])
+        local token = "SPELL_CONFIRMATION_"..name
+        T.same(actions[#actions-1], {"StaticPopup_Show",n=4,token,"confirm",k:match("^Static") and 12 or nil,42})
+        T.same(actions[#actions], {"StaticPopup_Hide",n=2,token,42})
+    end
+    GameEvent.HandleSpellConfirmationPrompt(nil,nil,7,kind.BonusRoll,"roll",4,5,nil,3,8,10,2)
+    T.same(actions[9], {"BonusRollFrame_StartBonusRoll",n=9,7,"roll",4,5,nil,3,8,10,2})
+    GameEvent.HandleSpellConfirmationTimeout(nil,nil,7,kind.BonusRoll)
+    GameEvent.HandleSpellConfirmationPrompt(nil,nil,7,-1)
+    T.eq(actions[10][1],"BonusRollFrame_CloseBonusRoll")
+    T.eq(#actions,10)
+end)
+test("event effects: collection updates retain only new unlocks before journal load", function()
+    effects()
+    local d, writes = {}, {}
+    H.stub(_G, "CollectionsJournal", nil)
+    H.stub(_G, "SetCVar", function(name,value) T.eq(name,"petJournalTab"); writes[#writes+1]=value end)
+    H.stub(C_TransmogCollection, "GetLatestAppearance", function() return 74 end)
+    GameEvent.HandleToysUpdated(d,nil,1,false)
+    T.eq(d.newToys,nil)
+    GameEvent.HandleToysUpdated(d,nil,2,true)
+    GameEvent.HandleToysUpdated(d,nil,3,true)
+    T.same(d.newToys,{[2]=true,[3]=true})
+    T.eq(d.autoPageToCollectedToyID,3)
+    GameEvent.HandleTransmogCollectionUpdated(d)
+    GameEvent.HandleTransmogCollectionUpdated(d)
+    T.eq(d.latestAppearanceID,74)
+    H.stub(_G,"CollectionsJournal",{})
+    GameEvent.HandleToysUpdated(d,nil,4,true)
+    T.eq(d.newToys[4],nil)
+    T.same(writes,{3,3,5})
+end)
+test("event effects: trial, glyph and survey one-shot subscriptions", function()
+    effects()
+    local log, limited = {}, false
+    local function add(value) log[#log+1]=value end
+    local d = {UnregisterEvent=function(_,event) add(event) end}
+    H.stub(_G,"GameLimitedMode_IsActive",function() return limited end)
+    H.stub(ChatFrameUtil,"AddSystemMessage",add)
+    H.stub(_G,"OpenPlayerSpellsToGlyphTarget",function(event,id) add(event..id) end)
+    H.stub(_G,"WowSurveyStatusFrame_OnSurveyDelivered",function(event) add("show "..event) end)
+    GameEvent.HandleTrialCapReached(d,"TRIAL_CAP_REACHED_LEVEL")
+    T.eq(#log,0)
+    limited=true
+    GameEvent.HandleTrialCapReached(d,"TRIAL_CAP_REACHED_LEVEL")
+    GameEvent.HandleUseGlyph(d,"USE_GLYPH",6)
+    GameEvent.HandleSurveyDelivered(d,"SURVEY_DELIVERED")
+    T.same(log,{CAPPED_LEVEL_TRIAL,"TRIAL_CAP_REACHED_MONEY","TRIAL_CAP_REACHED_LEVEL","USE_GLYPH","USE_GLYPH6",
+        "show SURVEY_DELIVERED","SURVEY_DELIVERED"})
+end)
+test("event effects: auction sale waits for the item, gamepad suppresses rolls, talent notices respect returners", function()
+    effects()
+    local loaded, message, gamepad, returning, roll, popup
+    H.stub(Item,"CreateFromItemID",function(_,id)
+        T.eq(id,WOW_TOKEN_ITEM_ID)
+        return {ContinueOnItemLoad=function(_,fn) loaded=fn end,GetItemName=function() return "Test Item" end}
+    end)
+    H.stub(ChatFrameUtil,"AddSystemMessage",function(msg) message=msg end)
+    GameEvent.HandleTokenAuctionSold()
+    T.eq(message,nil)
+    loaded()
+    T.eq(message,ERR_AUCTION_SOLD_S:format("Test Item"))
+    H.stub(InputUtil,"IsGamepadUIEnabled",function() return gamepad end)
+    H.stub(_G,"GroupLootContainer_AddRoll",function(id,duration) roll={id,duration} end)
+    H.stub(C_PlayerInfo,"IsReturningCharacter",function() return returning end)
+    H.stub(_G,"StaticPopup_Show",function(which) popup=which end)
+    gamepad,returning=true,true
+    GameEvent.HandleStartLootRoll(nil,nil,23,4)
+    GameEvent.HandleTalentsInvoluntarilyReset(nil,nil,true)
+    T.eq(roll,nil); T.eq(popup,nil)
+    gamepad,returning=false,false
+    GameEvent.HandleStartLootRoll(nil,nil,23,4)
+    GameEvent.HandleTalentsInvoluntarilyReset(nil,nil,true)
+    T.same(roll,{23,4}); T.eq(popup,"TALENTS_INVOLUNTARILY_RESET_PET")
+    GameEvent.HandleTalentsInvoluntarilyReset(nil,nil,false)
+    T.eq(popup,"TALENTS_INVOLUNTARILY_RESET")
+end)
+test("event effects: item context, tooltip, errors and scale", function()
+    effects()
+    local log, enchanting = {}, false
+    local function add(x) log[#log+1] = x end
+    H.stub(C_Spell,"TargetSpellIsEnchanting",function() return enchanting end)
+    H.stub(ItemButtonUtil,"ClearPendingItemSelectionSource",function() add("clear") end)
+    H.stub(ItemButtonUtil,"TriggerEvent",add)
+    GameEvent.HandleUpdateSpellTargetItemContext()
+    enchanting=true
+    GameEvent.HandleUpdateSpellTargetItemContext()
+    H.stub(GameTooltip,"SetWorldCursor",function(_,v) add(v) end)
+    H.stub(GameTooltip,"SetHyperlink",function(_,v) add(v) end)
+    H.stub(_G,"GameTooltip_SetDefaultAnchor",function(tip,parent) T.eq(tip,GameTooltip); T.eq(parent,UIParent); add("anchor") end)
+    GameEvent.HandleWorldCursorTooltipUpdate(nil,nil,"ANCHOR_CURSOR")
+    GameEvent.HandleShowHyperlinkTooltip(nil,nil,"item:42")
+    T.same(log,{"clear","ItemContextChanged","ItemContextChanged","ANCHOR_CURSOR","anchor","item:42"})
+    GameEvent.HandleUiScaleChanged()
+    GameEvent.HandleUiErrorPopup(nil,nil,"EXAMPLE","sample message")
+    T.eq(StaticPopup_FindVisible("UI_ERROR_EXAMPLE"):GetText(),"sample message")
+end)
+test("event effects: profession and taxi panels honor load results, traits prioritize exact trees", function()
+    effects()
+    local loaded, calls, shown = false, {}, {}
+    H.stub(_G,"LoadAddOnWithErrorHandling",function(name) calls[#calls+1]=name; return loaded end)
+    H.stub(_G,"ShowUIPanel",function(frame) shown[#shown+1] = frame end)
+    for _, key in ipairs({"ProfessionsFrame","FlightMapFrame","ItemSocketingFrame","ClassTrainerFrame"}) do
+        H.stub(_G,key,CreateFrame("Frame"))
+    end
+    GameEvent.HandleTradeSkillShow()
+    T.eq(#shown,0)
+    loaded=true
+    GameEvent.HandleTradeSkillShow()
+    GameEvent.HandleTaxiMapOpened(nil,nil,Enum.UIMapSystem.Taxi)
+    GameEvent.HandleTaxiMapOpened(nil,nil,0)
+    local updated
+    H.stub(_G,"ItemSocketingFrame_Update",function() updated=#shown end)
+    GameEvent.HandleSocketInfoUpdate()
+    T.eq(updated,3)
+    T.same(calls,{"Blizzard_Professions","Blizzard_Professions","Blizzard_FlightMap","Blizzard_ItemSocketingUI"})
+    T.eq(shown[1],ProfessionsFrame); T.eq(shown[2],TaxiFrame)
+    T.eq(shown[3],FlightMapFrame); T.eq(shown[4],ItemSocketingFrame)
+    local tree
+    H.stub(C_DelvesUI,"IsTraitTreeForCompanion",function() return false end)
+    TraitUtil.RegisterTraitFrameCallbackByPredicate(function() return true end,function(id) tree=-id end)
+    TraitUtil.RegisterTraitFrameCallbackByTreeID(2,function(id) tree=id end)
+    GameEvent.HandleTraitSystemInteractionStarted(nil,nil,2)
+    T.eq(tree,2)
+    GameEvent.HandleTraitSystemInteractionStarted(nil,nil,3)
+    T.eq(tree,-3)
+end)
+test("event effects: pose, journey, trainer and shipment dispatch", function()
+    effects()
+    local log = {}
+    for _, key in ipairs({"ShowMatchCelebrationPartyPoseFrame","WarfrontsPartyPoseFrame_TryShow","OpenEncounterJournalToJourney",
+        "ShowGarrisonCapacitiveDisplayFrame","ClassTrainerFrame_LoadUI"}) do
+        H.stub(_G,key,function(...) log[#log+1]={key,...} end)
+    end
+    H.stub(_G,"ClassTrainerFrame",CreateFrame("Frame"))
+    H.stub(_G,"ShowUIPanel",function(frame) T.eq(frame,ClassTrainerFrame); log[#log+1]="show" end)
+    GameEvent.HandleShowPartyPoseUi(nil,nil,42,false)
+    GameEvent.HandleWarfrontCompleted(nil,nil,22,1)
+    GameEvent.HandleShowJourneysUi(nil,nil,9)
+    GameEvent.HandleShipmentCrafterOpened()
+    GameEvent.HandleTrainerShow()
+    T.same(log,{{"ShowMatchCelebrationPartyPoseFrame",42,false},{"WarfrontsPartyPoseFrame_TryShow",22,1},
+        {"OpenEncounterJournalToJourney",9},{"ShowGarrisonCapacitiveDisplayFrame"},{"ClassTrainerFrame_LoadUI"},"show"})
+end)
+
+for _, client in ipairs({"era","forever"}) do
+    test("panel geometry: "..client.." loss of control keeps opted-in panels and close restores cursor", function()
+        uisClient(client,H.uiSourceDir(client))
+        H.stub(_G, "UISpecialFrames", {})
+        local function open(area,ignore)
+            local frame = CreateFrame("Frame","ClosingPanel"..area,UIParent)
+            RegisterUIPanel(frame,{area=area,ignoreControlLost=ignore})
+            frame:SetSize(100,100)
+            frame:Hide()
+            ShowUIPanel(frame)
+            return frame
+        end
+        local left,center,right = open("left",true),open("center"),open("right")
+        local closed = CloseWindows(true,nil,"lossOfControl")
+        T.eq(closed,client=="era" and left or true)
+        T.ok(left:IsShown() and center:IsShown())
+        T.eq(right:IsShown(),false)
+        CloseWindows(false,left)
+        T.eq(center:IsShown(),false)
+        T.ok(left:IsShown())
+        local cursor = true
+        H.stub(_G,"CanAutoSetGamePadCursorControl",function() return true end)
+        H.stub(_G,"SetGamePadCursorControl",function(on) cursor=on end)
+        T.ok(CloseAllWindows())
+        T.eq(cursor,false)
+        T.eq(GetUIPanel("left"),nil)
+        local child = CreateFrame("Frame","ClosingChild",UIParent)
+        H.stub(_G,"UIChildWindows",{"ClosingChild"})
+        CloseChildWindows()
+        T.eq(child:IsShown(),false)
+    end)
+    test("panel geometry: "..client.." center limit is strict and current panel displaces left", function()
+        uisClient(client,H.uiSourceDir(client))
+        local limit = UIParent:GetRight()-80
+        local left = CreateFrame("Frame","OverflowLeft",UIParent)
+        local middle = CreateFrame("Frame","OverflowCenter",UIParent)
+        left:SetSize(300,200)
+        middle:SetSize(limit-316,200)
+        for area,f in pairs({left=left,center=middle}) do
+            RegisterUIPanel(f,{area=area})
+            f:Hide()
+            ShowUIPanel(f)
+        end
+        UpdateUIPanelPositions(middle)
+        T.eq(GetUIPanel("left"),nil)
+        T.eq(GetUIPanel("center"),middle)
+        T.ok(CanShowCenterUIPanel(middle))
+        local right = CreateFrame("Frame")
+        right:SetSize(300,200)
+        T.ok(CanShowRightUIPanel(right))
+        right:SetWidth(301)
+        T.eq(CanShowRightUIPanel(right),false)
+    end)
+    test("panel geometry: "..client.." open panels use viewport dimensions and extra space", function()
+        local st = uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure=function(path) error("panel callback failed: "..path) end
+        T.eq(UIParent:GetWidth(), GetScreenWidth())
+        T.eq(UIParent:GetHeight(), GetScreenHeight())
+        T.same({UIParent:GetSize()},{GetScreenWidth(),GetScreenHeight()})
+        local f = CreateFrame("Frame","LargeTestPanel",UIParent)
+        f:Hide()
+        f:SetSize(200,100)
+        RegisterUIPanel(f,{area="left",width=2*GetScreenWidth()-30, extraWidthFunc=function() return 10 end,
+            extraHeight=4, xoffset=4})
+        ShowUIPanel(f)
+        T.eq(GetUIPanel("left"),f)
+        T.eq(GetUIPanelWidthUnscaled(f,20),2*GetScreenWidth())
+        T.eq(GetUIPanelHeightUnscaled(f,8),112)
+        if client=="forever" then GameEvent.HandleUiScaleChanged() else UpdateScaleForFitForOpenPanels() end
+        T.eq(f:GetScale(),.5)
+        T.eq(GetUIPanelHeight(f),52)
+        T.eq(select(4,f:GetPoint()),40)
+        T.eq(select(5,f:GetPoint()),-232)
+        HideUIPanel(f)
+        f:SetScale(.25)
+        UpdateScaleForFitForOpenPanels()
+        T.eq(f:GetScale(),.25)
+    end)
+    test("panel geometry: "..client.." adjacent panels update offsets and clamp while resizing", function()
+        uisClient(client,H.uiSourceDir(client))
+        local function panel(area,width,extra)
+            local f = CreateFrame("Frame","TestPanel"..area,UIParent)
+            f:Hide()
+            f:SetSize(width,300)
+            RegisterUIPanel(f,{area=area,extraWidth=extra})
+            ShowUIPanel(f)
+            return f
+        end
+        local left = panel("left",200,10)
+        local center = panel("center",240)
+        local right = panel("right",100)
+        UpdateUIPanelPositions()
+        T.eq(center:GetPoint(),"TOP")
+        T.eq(select(4,right:GetPoint()),16+210+240+32)
+        T.eq(GetMaxUIPanelsWidth(),UIParent:GetRight()-80)
+        left:SetHeight(UIParent:GetTop())
+        UpdateUIPanelPositions(left)
+        T.eq(select(5,left:GetPoint()),-10)
+        T.eq(ClampUIPanelY(left,-116,-5,200),-5)
+        left:SetWidth(300)
+        UpdateUIPanelPositions()
+        T.eq(select(4,right:GetPoint()),16+310+240+32)
+    end)
+end
+
+for _, client in ipairs({"era","forever"}) do
+    test("dialog integration: "..client.." gossip records the option and resets cost on reuse",function()
+        local st = uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure = function(key) error("dialog callback failed: "..key) end
+        local args
+        H.stub(C_GossipInfo,"SelectOption",function(...) args={...} end)
+        if client=="era" then
+            StaticPopup_Show("GOSSIP_CONFIRM","Begin?",nil,8)
+        else
+            GameEvent.HandleGossipConfirm(nil,nil,8,"Begin?",203)
+            local d = StaticPopup_FindVisible("GOSSIP_CONFIRM")
+            T.ok(d.MoneyFrame:IsShown())
+            T.eq(d.MoneyFrame.staticMoney,203)
+        end
+        local d = StaticPopup_FindVisible("GOSSIP_CONFIRM")
+        T.eq(d:GetText(),"Begin?")
+        d:GetButton1():Click()
+        T.same(args,{8,"",true})
+        if client=="forever" then
+            local nextDialog = GossipConfirmDialog_Show(9,"Again?")
+            T.eq(nextDialog.MoneyFrame:IsShown(),false)
+            T.eq(nextDialog.data.cost,0)
+            nextDialog:GetButton2():Click()
+            T.eq(args[1],8)
+        end
+    end)
+end
+test("dialog integration: Forever boot and instance locks preserve their variants",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"))
+    st.onUIFailure=function(key) error("dialog callback failed: "..key) end
+    local remaining=0
+    H.stub(_G,"GetInstanceBootTimeRemaining",function() return remaining end)
+    H.stub(_G,"GetInstanceLockTimeRemaining",function() return remaining,false,3,1 end)
+    H.stub(_G,"GetInstanceInfo",function() return "Hall","party",1,"Normal" end)
+    GameEvent.HandleInstanceBootStart()
+    T.eq(StaticPopup_Visible("INSTANCE_BOOT"),nil)
+    remaining=20
+    local inGarrison=false
+    H.stub(C_Garrison,"IsOnGarrisonMap",function() return inGarrison end)
+    GameEvent.HandleInstanceBootStart()
+    T.ok(StaticPopup_Visible("INSTANCE_BOOT"))
+    GameEvent.HandleInstanceBootStop()
+    T.eq(StaticPopup_Visible("INSTANCE_BOOT"),nil)
+    inGarrison=true
+    GameEvent.HandleInstanceBootStart()
+    T.ok(StaticPopup_Visible("GARRISON_BOOT"))
+    GameEvent.HandleInstanceBootStop()
+    T.eq(StaticPopup_Visible("GARRISON_BOOT"),nil)
+    GameEvent.HandleInstanceLockWarning()
+    T.eq(StaticPopup_FindVisible("INSTANCE_LOCK").data.enforceTime,false)
+    GameEvent.HandleInstanceLockStop()
+    GameEvent.HandleInstanceLockStart()
+    local lock=StaticPopup_FindVisible("INSTANCE_LOCK")
+    T.eq(lock.data.enforceTime,true)
+    T.eq(lock.lockTimeleft,20)
+    StaticPopup_OnUpdate(lock,1)
+    T.eq(lock.lockTimeleft,19)
+    StaticPopup_OnUpdate(lock,20)
+    T.eq(StaticPopup_Visible("INSTANCE_LOCK"),nil)
+end)
+test("dialog integration: Forever filtered bags count only newly opened matches",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"))
+    st.onUIFailure=function(key) error("bag callback failed: "..key) end
+    local s=st.character.state()
+    s.bags[1]={size=8,slots={}}
+    local owner=CreateFrame("Frame","BagOwnerFixture")
+    local results=ItemButtonUtil.ItemContextMatchResult
+    H.stub(ItemButtonUtil,"GetItemContextMatchResultForContainer",function(id)
+        return id==1 and results.Match or results.Mismatch
+    end)
+    T.eq(OpenAllBagsMatchingContext(owner),1)
+    T.eq(FRAME_THAT_OPENED_BAGS,owner:GetName())
+    T.ok(IsBagOpen(1))
+    T.eq(IsBagOpen(0),false)
+    T.eq(OpenAllBagsMatchingContext(owner),0)
+    CloseAllBags(owner)
+    T.eq(IsBagOpen(1),false)
+    CharacterFrame:Hide()
+    local match = false
+    H.stub(ItemButtonUtil,"GetItemContextMatchResultForPaperDollFrame",function()
+        return match and results.Match or results.Mismatch
+    end)
+    ShowCharacterFrameIfMatchesContext()
+    T.eq(CharacterFrame:IsShown(),false)
+    match=true
+    ShowCharacterFrameIfMatchesContext()
+    T.ok(CharacterFrame:IsShown())
+    ShowCharacterFrameIfMatchesContext()
+    T.ok(CharacterFrame:IsShown())
+end)
+test("dialog integration: Forever pending enchant highlights matching inventory slots",function()
+    local J = W.J
+    T.eq(ok(9,function(ctx)
+        ctx.character({spellbook={tabs={{spells={{id=777710,name="Spark",tradeEnchant=true}}}}},
+            bags={[1]={size=4,slots={[2]={id=2589,matchesTargetEnchantingSpell=true}}}},
+            equipment={[1]={id=2592,matchesTargetEnchantingSpell=true}}})
+        local u,r=ItemButtonUtil,ItemButtonUtil.ItemContextMatchResult
+        C_SpellBook.CastSpellBookItem(1,0,true)
+        local context=u.GetItemContext()
+        local owner=CreateFrame("Frame","TestFilteredOwner")
+        u.OpenAndFilterBags(owner)
+        local result=J(context==u.ItemContextEnum.Enchanting,IsBagOpen(1),owner.closeBagsOnHide,
+            u.GetItemContextMatchResultForPaperDollFrame()==r.Match)
+        u.CloseFilteredBags(owner)
+        SpellStopTargeting()
+        return J(result,IsBagOpen(1),u.HasItemContext())
+    end,FOREVER),"returned [true|true|true|true|false|false]")
+end)
+
+
+for _,client in ipairs({"era","forever"}) do
+    test("model controls: "..client.." runtime reports recorded-only actions without payloads",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        local m=CreateFrame("PlayerModel")
+        local stop=H.recordEmptyCalls(st,{"@tests/test_level9_uisource.lua"})
+        m:MakeCurrentCameraCustom()
+        m:RefreshCamera()
+        Model_OnEvent(m,"UI_SCALE_CHANGED")
+        m:FreezeAnimation(47,0,100)
+        m:TransformCameraSpaceToModelSpace({x=1,y=2,z=3})
+        local seen={}
+        for _,e in ipairs(stop()) do
+            if e.name:find("^widgetMethods%.") then
+                T.ok(e.defaulted)
+                T.eq(e.args,nil)
+                seen[e.name]=e.count
+            end
+        end
+        T.same(seen,{["widgetMethods.RefreshCamera"]=2,["widgetMethods.FreezeAnimation"]=1,
+            ["widgetMethods.TransformCameraSpaceToModelSpace"]=1})
+        local ignored=H.recordEmptyCalls(st,{"@another-addon/"})
+        m:RefreshCamera()
+        Model_OnEvent(m,"UI_SCALE_CHANGED")
+        T.eq(#ignored(),0)
+    end)
+    test("model controls: "..client.." zoom limits and both rotation directions",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure=function(path) error(path) end
+        local m=CreateFrame("PlayerModel")
+        Model_OnLoad(m,.6,.1,0)
+        T.eq(m:IsEventRegistered("UI_SCALE_CHANGED"),true)
+        T.eq(m:IsEventRegistered("DISPLAY_SIZE_CHANGED"),true)
+        Model_OnMouseWheel(m,1)
+        T.eq(m.zoomLevel,.25)
+        Model_OnMouseWheel(m,10)
+        T.eq(m.calls.SetPortraitZoom[1],.6)
+        Model_OnMouseWheel(m,-10)
+        T.eq(m.zoomLevel,.1)
+        Model_OnMouseDown(m,"LeftButton")
+        Model_OnMouseUp(m,"RightButton")
+        T.ok(m.mouseDown)
+        Model_OnMouseUp(m)
+        T.eq(m.mouseDown,false)
+        local b=CreateFrame("Button")
+        b:SetButtonState("PUSHED")
+        Model_UpdateRotation(m,b,nil,.5,1)
+        T.ok(math.abs(m.rotation-math.pi)<1e-10)
+        Model_UpdateRotation(m,b,b,.75,1)
+        T.ok(math.abs(m.rotation-math.pi/2)<1e-10)
+        Model_OnEvent(m,"DISPLAY_SIZE_CHANGED")
+        T.eq(m.calls.RefreshCamera.n,0)
+        T.eq(H.memberClass(st.frames,"RefreshCamera"),"defaulted")
+    end)
+    test("model controls: "..client.." UI camera preserves transform inputs and animation sentinels",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure=function(path) error(path) end
+        local s=st.capi.get()
+        s.modelInfo.uiCameras={[12]={posX=1,posY=2,posZ=3,lookAtX=.25,lookAtY=.5,lookAtZ=.75,
+            animID=4,animVariation=2,animFrame=8,useModelCenter=true}}
+        local m=CreateFrame("PlayerModel")
+        function m:TransformCameraSpaceToModelSpace(v)
+            return CreateVector3D(v.x+1,v.y+2,v.z+3)
+        end
+        Model_ApplyUICamera(m,12)
+        T.ok(m:HasCustomCamera())
+        T.same({m:GetPosition()},{1,2,3})
+        T.same({m:GetFacing(),m:GetPitch(),m:GetRoll()},{.25,.5,.75})
+        T.ok(m:IsUsingModelCenterToTransform())
+        T.same({m:GetCameraPosition()},{5,2,3})
+        T.same({m:GetCameraTarget()},{1,2,3})
+        T.same({unpack(m.calls.FreezeAnimation)},{4,2,8})
+        s.modelInfo.uiCameras[12].animFrame=-1
+        Model_ApplyUICamera(m,12)
+        T.same({unpack(m.calls.SetAnimation)},{0,0})
+        local fallback
+        st.onDefault=function(key) fallback=key end
+        GetUICameraInfo(999)
+        T.eq(fallback,"GetUICameraInfo")
+        local other=CreateFrame("PlayerModel")
+        Model_ApplyUICamera(other,12)
+        T.same({other:GetCameraTarget()},{0,0,0})
+        T.eq(H.memberClass(st.frames,"TransformCameraSpaceToModelSpace"),"defaulted")
+    end)
+end
+test("model controls: Era pan bounds and reset are independent of rotation",function()
+    local st=uisClient("era",H.uiSourceDir("era"))
+    st.onUIFailure=function(path) error(path) end
+    local m=CreateFrame("PlayerModel")
+    Model_OnLoad(m)
+    local x,y=20,40
+    H.stub(_G,"GetCursorPosition",function() return x,y end)
+    local b=CreateFrame("Button",nil,m)
+    b.bg,b.icon=b:CreateTexture(),b:CreateTexture()
+    ModelControlButton_OnMouseDown(b)
+    T.eq(m.buttonDown,b)
+    ModelControlButton_OnMouseUp(b)
+    T.eq(m.buttonDown,nil)
+    Model_SetDefaultRotation(m,1)
+    Model_RotateLeft(m,.25)
+    T.eq(m.rotation,1.25)
+    Model_RotateRight(m,.25)
+    Model_StartPanning(m,true)
+    T.eq(ModelPanningFrame.model,m)
+    T.ok(ModelPanningFrame:IsShown())
+    x,y=10000,-10000
+    Model_OnUpdate(m,.1)
+    local scale=UIParent:GetEffectiveScale()*m:GetModelScale()
+    T.same({m:GetPosition()},{0,.4*scale,-.3*scale})
+    Model_StopPanning(m)
+    T.eq(ModelPanningFrame:IsShown(),false)
+    Model_OnMouseDown(m)
+    x=x+50
+    Model_OnUpdate(m,.1)
+    T.eq(m.rotation,1.5)
+    Model_OnHide(m)
+    T.eq(m.mouseDown,false)
+    Model_Reset(m)
+    T.eq(m.rotation,1)
+    T.same({m:GetPosition()},{0,0,0})
+end)
+
+for _,client in ipairs({"era","forever"}) do
+    test("table utilities: "..client.." keys, values, transformations and predicates",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure=function(path) error(path) end
+        local src={a=9,b=2,c=5}
+        T.same(GetKeysArraySortedByValue(src),{"b","c","a"})
+        local values=GetValuesArray(src)
+        table.sort(values)
+        T.same(values,{2,5,9})
+        T.ok(st.installedFrom.GetKeysArray~="fake_defaults.lua")
+        if client=="forever" then
+            T.eq(GetKeysArray,table.keys)
+            T.eq(GetValuesArray,table.values)
+        end
+        local u=TableUtil
+        T.eq(u.SafeCountTable(nil),0)
+        T.eq(u.SafeCountTable(src),3)
+        T.eq(u.SafeCountIndexTable({1,2,x=3}),2)
+        T.eq(u.ContainsAllKeys({a=false},{a=1}),true)
+        T.eq(u.ContainsAllKeys({a=false},{a=1,b=2}),false)
+        T.ok(u.CompareValuesAsKeys({"AZ","az"},{"Az"},string.lower))
+        T.same(CopyTransformedValuesAsKeys({"AZ","az"},string.lower),{az="az"})
+        T.same(u.CopyUnique({1,1,3,1},true),{1,3})
+        T.same(u.CopyUniqueByPredicate({"x","X","Y"},true,string.lower),{"x","Y"})
+        T.same(u.CopyUnique({x=2,y=3},false),{x=2,y=3})
+        local sum=0
+        u.Execute(src,function(v) sum=sum+v end)
+        T.eq(sum,16)
+        local count=0
+        T.eq(u.ExecuteUntil(src,function() count=count+1 return "stop" end),"stop")
+        T.eq(count,1)
+        T.same(u.Transform({4},function(v) return v*2 end),{8})
+        local rows={{v=3},{v=1}}
+        local function value(r) return r.v end
+        T.eq(u.FindMin(rows,value),rows[2])
+        T.eq(u.FindMax(rows,value),rows[1])
+        T.eq(u.FindMax({},value),nil)
+        T.same(u.GetTableValueListFromEnumeration("v",ipairs(rows)),{3,1})
+        T.eq(u.GetHighestNumericalValueInTable({"9",-2,-4}),-2)
+    end)
+    test("table utilities: "..client.." stable queue ties, replacement, removal and early exit",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure=function(path) error(path) end
+        local function less(a,b) return a<b end
+        local q=TableUtil.CreatePriorityTable(less,true)
+        q.a,q.b=8,4
+        q.c=4
+        q.a=2
+        T.eq(q:Size(),3)
+        T.eq(q:GetBottom(),4)
+        T.eq(q:Pop(),2)
+        T.eq(q.a,nil)
+        local order={}
+        q:Iterate(function(k,v,extra)
+            T.eq(extra,client=="forever" and "marker" or nil)
+            order[#order+1]=k..v
+            return true
+        end,"marker")
+        T.same(order,{"b4"})
+        q.b=nil
+        T.eq(q.c,4)
+        q:Clear()
+        if client=="era" then T.eq(q:GetTop(),false) else T.eq(q:GetTop(),nil) end
+        T.eq(q:Pop(),nil)
+        q=TableUtil.CreatePriorityTable(less,false)
+        q:Insert(9)
+        q:Insert(3)
+        T.eq(q[1],3)
+        q:Remove(1)
+        T.eq(q:GetTop(),9)
+        T.raises(function() q[1]=8 end,"Use Insert")
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
+    local function boot()
+        local st=uisClient(client,H.uiSourceDir(client),{start=2,frameStep=.1})
+        st.onUIFailure=function(key) error("unexpected UI failure in "..key) end
+        return st
+    end
+    test("shared panel gaps: "..client.." validate without moving, then constrain each axis",function()
+        boot()
+        MainActionBar:SetHeight(40)
+        local f=CreateFrame("Frame",nil,UIParent)
+        f:SetSize(100,60)
+        local function check(x,y,px,py)
+            f:ClearAllPoints()
+            f:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",x,y)
+            T.eq(ValidateFramePosition(f,nil,true),1)
+            T.eq(f:GetLeft(),x)
+            T.eq(f:GetBottom(),y)
+            ValidateFramePosition(f)
+            local a,_,b,s,t=f:GetPoint()
+            T.same({a,b,s,t},{"TOPLEFT","TOPLEFT",px,py})
+        end
+        local w,h=GetScreenWidth(),GetScreenHeight()
+        check(-1,h-20,0,0)
+        check(w-80,70,w-100,130-h)
+        check(30,54,30,100-h)
+        f:ClearAllPoints()
+        f:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",22,40)
+        T.eq(ValidateFramePosition(f,0,true),nil)
+        T.eq(ValidateFramePosition(nil),nil)
+    end)
+    test("shared panel gaps: "..client.." parent can veto a close request",function()
+        boot()
+        local f=CreateFrame("Frame",nil,UIParent)
+        local b=CreateFrame("Button",nil,f)
+        local got
+        f.onCloseCallback=function(button) got=button return false end
+        UIPanelCloseButton_OnClick(b)
+        T.eq(got,b)
+        T.ok(f:IsShown())
+        f.onCloseCallback=function() return true end
+        UIPanelCloseButton_OnClick(b)
+        T.eq(f:IsShown(),false)
+    end)
+    test("shared panel gaps: "..client.." military time, noon and local clock selection",function()
+        boot()
+        SetCVar("timeMgrUseMilitaryTime",0)
+        T.eq(GameTime_GetFormattedTime(0,3,true),"12:03 AM")
+        T.eq(GameTime_GetFormattedTime(12,7,true),"12:07 PM")
+        T.eq(GameTime_GetFormattedTime(21,2,false),"9:02")
+        local am,pm=true,false
+        if client=="era" then am,pm=GAMETIME_AM,GAMETIME_PM end
+        T.same({GameTime_ComputeStandardTime(0)},{12,am})
+        T.same({GameTime_ComputeStandardTime(12)},{12,am})
+        T.same({GameTime_ComputeStandardTime(13)},{1,pm})
+        T.eq(GameTime_ComputeMilitaryTime(12,true),0)
+        T.eq(GameTime_ComputeMilitaryTime(4,false),16)
+        T.eq(GameTime_ComputeMinutes(12,4,false,true),4)
+        T.eq(GameTime_ComputeMinutes(12,4,false,false),724)
+        T.eq(GameTime_ComputeMinutes(23,4,true,true),1384)
+        SetCVar("timeMgrUseMilitaryTime",1)
+        T.eq(GameTime_GetFormattedTime(4,7,true),"04:07")
+        SetCVar("timeMgrUseLocalTime",0)
+        T.same({GameTime_GetTime(true)},{GameTime_GetGameTime(true)})
+        SetCVar("timeMgrUseLocalTime",1)
+        T.same({GameTime_GetTime(true)},{GameTime_GetLocalTime(true)})
+    end)
+    test("shared panel gaps: "..client.." CVar tables isolate decoded values and reset to defaults",function()
+        local st=boot()
+        local key="ctTestPreferences"
+        RegisterCVar(key,"")
+        SetCVarTable(key,{x={v=3},enabled=false})
+        local data=GetCVarTable(key)
+        T.same(data,{x={v=3},enabled=false})
+        data.x.v=8
+        SetCVarTableValue(key,"count",2)
+        T.eq(GetCVarTableValue(key,"x").v,3)
+        T.eq(GetCVarTableValue(key,"count"),2)
+        T.eq(GetCVarTableValue(key,"enabled","fallback"),"fallback")
+        SetCVarToDefault(key)
+        T.eq(GetCVar(key),"")
+        SetCVar(key,"changed")
+        local chosen
+        st.onChosen=function(name) chosen=name end
+        SetCVar(key,nil)
+        T.eq(GetCVar(key),"")
+        T.eq(chosen,"SetCVar")
+    end)
+    test("shared panel gaps: "..client.." linked sound settings, mute guard and status fade",function()
+        local st=boot()
+        local status=ActionStatus
+        local text=client=="era" and ActionStatusText or status.Text
+        SetCVar("Sound_EnableAllSound",0)
+        SetCVar("Sound_EnableSFX",1)
+        Sound_ToggleSound()
+        T.eq(GetCVar("Sound_EnableSFX"),"1")
+        T.eq(text:GetText(),SOUND_DISABLED)
+        T.ok(status:IsShown())
+        SetCVar("Sound_EnableAllSound",1)
+        Sound_ToggleSound()
+        for _,suffix in ipairs({"SFX","Ambience","Dialog"}) do T.eq(GetCVar("Sound_Enable"..suffix),"0") end
+        Sound_ToggleSound()
+        for _,suffix in ipairs({"SFX","Ambience","Dialog"}) do T.eq(GetCVar("Sound_Enable"..suffix),"1") end
+        T.eq(text:GetText(),SOUND_EFFECTS_ENABLED)
+        if client=="forever" then
+            Sound_ToggleAmbience()
+            T.eq(GetCVar("Sound_EnableAmbience"),"0")
+            T.eq(GetCVar("Sound_EnableSFX"),"1")
+        end
+        SetCVar("Sound_EnableMusic",1)
+        Sound_ToggleMusic()
+        T.eq(text:GetText(),MUSIC_DISABLED)
+        SetCVar("Sound_MasterVolume",.95)
+        Sound_MasterVolumeUp()
+        T.eq(tonumber(GetCVar("Sound_MasterVolume")),1)
+        SetCVar("Sound_MasterVolume",.04)
+        Sound_MasterVolumeDown()
+        T.eq(tonumber(GetCVar("Sound_MasterVolume")),0)
+        st.advance(1)
+        T.ok(math.abs(status:GetAlpha()-.5)<=1/255)
+        st.advance(1.1)
+        T.eq(status:IsShown(),false)
+        if client=="era" then
+            SetCVar("showNewbieTips",0)
+            ActionStatus_DisplayMessage("suppressed")
+            T.eq(status:IsShown(),false)
+        end
+        status:GetScript("OnEvent")(status,"SCREENSHOT_FAILED")
+        T.eq(text:GetText(),SCREENSHOT_FAILURE)
+        T.eq(status:GetAlpha(),1)
+        status:GetScript("OnEvent")(status,"SCREENSHOT_STARTED")
+        T.eq(status:IsShown(),false)
+    end)
+    test("shared panel gaps: "..client.." alternate status parent, reverse iteration and GM guard",function()
+        boot()
+        local f=CreateFrame("Frame")
+        Mixin(f,ActionStatusMixin)
+        local parent=CreateFrame("Frame")
+        f:SetAlternateParentFrame(parent)
+        T.eq(f:GetParent(),parent)
+        T.eq(f:GetFrameStrata(),"TOOLTIP")
+        f:ClearAlternateParentFrame()
+        T.eq(f:GetParent(),GetAppropriateTopLevelParent())
+        T.eq(TableHasAnyEntries({}),false)
+        T.eq(TableHasAnyEntries({a=false}),true)
+        local iter,t=ipairs_reverse({[1]="a",[3]="c"})
+        T.eq(iter(t,3),nil)
+        T.same({iter(t,4)},{3,"c"})
+        H.stub(_G,"IsGMClient",function() return true end)
+        T.raises(function() GMError("test failure") end,"test failure")
+    end)
+end
+test("shared panel gaps: Era lock priority retains desired visibility on release",function()
+    local st=uisClient("era",H.uiSourceDir("era"))
+    st.onUIFailure=function(key) error(key) end
+    local f=CreateFrame("Frame","CTLockSubject")
+    local high,low=unpack(FRAMELOCK_STATE_PRIORITIES)
+    H.stub(FRAMELOCK_STATES,high,{CTLockSubject="hidden"})
+    H.stub(FRAMELOCK_STATES,low,{CTLockSubject="shown"})
+    local layouts=0
+    H.stub(_G,"UIParent_ManageFramePositions",function() layouts=layouts+1 end)
+    f:Hide()
+    AddFrameLock(low)
+    T.ok(f:IsShown())
+    T.eq(IsFrameSmartShown(f),false)
+    SetFrameLock(high,true)
+    T.eq(f:IsShown(),false)
+    f:Show()
+    T.ok(IsFrameSmartShown(f))
+    T.eq(f:IsShown(),false)
+    RemoveFrameLock(high)
+    T.ok(f:IsShown())
+    f:Hide()
+    T.ok(f:IsShown())
+    RemoveFrameLock(low)
+    T.eq(IsFrameLockActive(low),false)
+    T.eq(f:IsShown(),false)
+    T.eq(layouts,4)
+end)
+
+for _,client in ipairs({"era","forever"}) do
+    local function boot()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure=function(path) error(path) end
+        return st
+    end
+    test("shared mixin gaps: "..client.." bit masks and independent dirty state",function()
+        boot()
+        local a=FlagsUtil.MakeFlags("A","B","C")
+        T.same(a,{A=1,B=2,C=4})
+        local all=Flags_CreateMaskFromTable(a)
+        T.eq(all,7)
+        T.eq(Flags_CreateMask(),0)
+        T.eq(Flags_CreateMask(a.A,a.C),5)
+        T.eq(FlagsUtil.IsAnythingSet(0),false)
+        T.eq(FlagsUtil.Combine(all,5,false),2)
+        T.eq(FlagsUtil.Combine(2,5,true),7)
+        local f=CreateFlags(a.A)
+        f:AddNamedFlagsFromTable(a)
+        f:AddNamedMask("AC",5)
+        T.ok(f:AreAnySet(f.AC))
+        T.eq(f:IsSet(f.AC),false)
+        f:SetOrClear(f.C,true)
+        T.ok(f:IsSet(f.AC))
+        f:SetOrClear(f.A,false)
+        T.eq(f:GetFlags(),4)
+        f:ClearAll()
+        T.ok(f:AreNoneSet())
+        T.eq(f:IsAnySet(),false)
+        local d=CreateFromMixins(DirtyFlagsMixin)
+        d:OnLoad()
+        d:MarkDirty()
+        T.ok(d:IsDirty())
+        T.eq(d:IsDirty(a.B),false)
+        d:MarkDirty(a.B)
+        T.ok(d:IsDirty(a.B))
+        d:MarkClean()
+        T.eq(d:IsDirty(),false)
+        T.ok(d:AreNoneSet())
+    end)
+    test("shared mixin gaps: "..client.." enum snapshots, layout type and transmog fields",function()
+        boot()
+        local e=EnumUtil.MakeEnum("One","Two")
+        T.ok(EnumUtil.IsValid(e,2))
+        T.eq(EnumUtil.IsValid(e,0),false)
+        local lookup=EnumUtil.GenerateNameTranslation(e)
+        e.Two=3
+        T.eq(lookup(2),"Two")
+        T.eq(lookup(3),UNKNOWN.."3")
+        local t=SettingsLayoutMixin.LayoutType
+        local layout=CreateAndInitFromMixin(SettingsLayoutMixin,t.Vertical)
+        T.ok(layout:IsVerticalLayout())
+        layout:Init(t.Canvas)
+        T.eq(layout:GetLayoutType(),t.Canvas)
+        T.eq(layout:IsVerticalLayout(),false)
+        local v=ItemUtil.CreateItemTransmogInfo(2,3,4)
+        local copy=ItemUtil.CreateItemTransmogInfo(2,3,4)
+        T.ok(v:IsEqual(copy))
+        T.eq(v:IsEqual(nil),false)
+        v:ConfigureSecondaryForMainHand(true)
+        T.ok(v:IsMainHandPairedWeapon())
+        T.eq(v:IsEqual(copy),false)
+        v:ConfigureSecondaryForMainHand(false)
+        T.ok(v:IsMainHandIndividualWeapon())
+        v:Clear()
+        T.ok(v:IsEqual(ItemUtil.CreateItemTransmogInfo(Constants.Transmog.NoTransmogID)))
+    end)
+    test("shared mixin gaps: "..client.." scan occupied slots only and stop before equipment",function()
+        local st=boot()
+        st.character.set({bags={[0]={size=8,slots={[2]={id=2589},[5]={id=2592}}}},equipment={[1]={id=2592}}})
+        local u=ItemUtil
+        if client=="era" then
+            T.eq(pcall(u.IteratePlayerInventory,function() end),false)
+            H.stub(_G,"NUM_TOTAL_BAG_FRAMES",NUM_BAG_FRAMES)
+        end
+        local seen={}
+        u.IteratePlayerInventoryAndEquipment(function(loc)
+            seen[#seen+1]=C_Item.GetItemID(loc)
+            return #seen==2
+        end)
+        T.same(seen,{2589,2592})
+        T.same(u.FilterOwnedItems({999991,2592,2589,2592}),{2592,2589,2592})
+        local slots={}
+        u.IteratePlayerInventoryAndEquipment(function(loc) slots[#slots+1]=loc:IsBagAndSlot() end)
+        T.same(slots,{true,true,false})
+        H.stub(ItemButtonUtil,"GetItemContextMatchResultForItem",function(loc)
+            if loc:IsEquipmentSlot() then return ItemButtonUtil.ItemContextMatchResult.Match end
+        end)
+        T.ok(u.DoesAnyItemSlotMatchItemContext())
+        local loc=ItemLocation:CreateFromBagAndSlot(0,2)
+        local guid=C_Item.GetItemGUID(loc)
+        T.eq(u.TransformItemIDsToItems({2589,2592})[2]:GetItemID(),2592)
+        T.eq(u.TransformItemLocationsToItems({loc})[1]:GetItemID(),2589)
+        T.eq(u.TransformItemLocationItemsToGUIDItems({loc})[1]:GetItemID(),2589)
+        if client=="era" then T.eq(pcall(u.TransformItemGUIDsToItems,{guid}),false)
+        else T.eq(u.TransformItemGUIDsToItems({guid})[1]:GetItemID(),2589) end
+        u.PickupBagItem(loc)
+        T.eq(GetCursorInfo(),"item")
+    end)
+    test("shared mixin gaps: "..client.." currency quantity, container replacement and missing APIs",function()
+        local st=boot()
+        st.character.set({currencies={list={{name="Token",id=99,count=15,icon=7,quality=2,
+            containers={[5]={name="Bag",icon=4,displayAmount=1,quality=3}}}}}})
+        local c=C_CurrencyInfo
+        local link=(c.GetCurrencyLink or GetCurrencyLink)(99,5)
+        if client=="era" then
+            T.eq(c.GetCurrencyIDFromLink,nil)
+            T.raises(function() ItemUtil.GetItemDetails(link,5,true,1) end,"GetCurrencyIDFromLink")
+        else
+            T.same({ItemUtil.GetItemDetails(link,5,true,1)},{"Bag",4,1,3,link})
+            T.same({ItemUtil.GetItemDetails(link,3,true,1)},{"3 Token",7,3,2,link})
+            T.eq(ItemUtil.GetItemDetails(link,3,true,LOOT_SOURCE_GARRISON_CACHE),format(GARRISON_RESOURCES_LOOT,3))
+        end
+    end)
+    test("shared mixin gaps: "..client.." item details preserve link shape and reagent storage flags",function()
+        boot()
+        local u=ItemUtil
+        local name,link,quality,_,_,_,_,_,_,icon=C_Item.GetItemInfo(2589)
+        T.same({u.GetItemDetails(link,5,false)},{name,icon,5,quality,link})
+        T.eq(u.GetItemHyperlink(2589),link)
+        T.eq(select("#",u.GetItemHyperlink(2589)),client=="era" and select("#",C_Item.GetItemInfo(2589))-1 or 1)
+        local args
+        H.stub(C_Item,"GetItemCount",function(...) args={...}; return 12 end)
+        if client=="forever" then H.stub(_G,"ReagentsFromBankAllowed",function() return false end) end
+        T.eq(u.GetCraftingReagentCount(2589,false),12)
+        local allowed=client=="era"
+        T.same(args,{2589,allowed,false,allowed,allowed})
+        if client=="forever" then H.stub(_G,"ReagentsFromBankAllowed",function() return true end) end
+        u.GetCraftingReagentCount(2589,true)
+        T.same(args,{2589,true,false,true,false})
+    end)
+end
+test("shared mixin gaps: Forever equipped slots use item icons, empty slots use paper doll data",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"))
+    st.onUIFailure=function(path) error(path) end
+    st.character.set({equipment={[1]={id=2589}}})
+    local u=ItemUtil
+    T.eq(u.GetValidatedItemLocation(1):GetEquipmentSlot(),1)
+    T.eq(u.GetValidatedItemLocation(2),nil)
+    T.eq(u.GetEquipSlotTexture(1),C_Item.GetItemIcon(ItemLocation:CreateFromEquipmentSlot(1)))
+    local _,icon,_,name=C_PaperDollInfo.GetInventorySlotInfoForInvSlot(2)
+    T.eq(u.GetEquipSlotTexture(2),icon)
+    T.eq(u.GetEmptyEquipSlotTooltip(2),_G[name:upper()])
+    local parent=CreateFrame("Frame")
+    local tip=GameTooltip
+    u.DisplayEquipSlotTooltip(parent,tip,2,false,false)
+    T.eq(tip:GetOwner(),parent)
+    T.ok(tip:IsShown())
+end)
+
+for _,client in ipairs({"era","forever"}) do
+    local function powerClient()
+        local st=uisClient(client,H.uiSourceDir(client),{start=1,frameStep=.1})
+        st.onUIFailure=function(path) error("power callback failed: "..path) end
+        return st
+    end
+    local function bar(kind,opts)
+        local st=powerClient()
+        local info=opts or {}
+        info.barType,info.minPower=kind,info.minPower or 0
+        info.startInset,info.endInset=.125,.125
+        local textures={}
+        for i=1,5 do textures[i]={800+i,1,0,0,1} end
+        st.character.set({player={power=8,maxPower=20,powerBarID=82,powerByType={[10]={power=2,maxPower=8}}},
+            stats={powerBars={[82]={name="Heat",tooltip="Stay cool",info=info,textures=textures}}}})
+        local parent=CreateFrame("Frame",nil,UIParent)
+        local f=CreateFrame("Frame","CTEnergyBar",parent,"UnitPowerBarAltTemplate")
+        UnitPowerBarAlt_Initialize(f,"player",1,"PLAYER_TARGET_CHANGED")
+        return f,st
+    end
+    test("power frame gaps: "..client.." resource selection survives primary and target changes",function()
+        local st=powerClient()
+        st.character.set({player={power=3,maxPower=12,powerType=1,powerByType={[10]={power=6,maxPower=8}}},
+            target={name="Test",powerType=0,power=11,maxPower=20,powerByType={[10]={power=5,maxPower=10}}}})
+        T.same({UnitPower("player"),UnitPower("player",10),UnitPowerMax("player",10)},{3,6,8})
+        T.eq(UnitPowerPercent("player",10),.75)
+        T.eq(UnitPowerPercent("player",10,false,{Evaluate=function(_,n) return n*100 end}),75)
+        if UnitPowerMissing then T.eq(UnitPowerMissing("player",10),2) end
+        T.eq(UnitPower("target",10),5)
+        T.eq(UnitPower("target",1),0)
+        T.eq(UnitPowerMax("target"),20)
+        T.ok(ShouldShowTargetFrame({unit="target"}))
+        st.capi.set({gameRules={[Enum.GameRule.TargetFrameDisabled]=true}})
+        T.eq(ShouldShowTargetFrame({unit="target"}),false)
+        st.capi.set({gameRules={}})
+        H.stub(_G,"UnitExists",function() return false end)
+        H.stub(_G,"UnitIsVisible",function(token) return token=="focus" end)
+        T.ok(ShouldShowTargetFrame({unit="focus"}))
+        T.eq(GetPowerBarColor("ENERGY"),PowerBarColor.ENERGY)
+        local mana = GetPowerBarColor(0)
+        T.same({mana.r,mana.g,mana.b},{0,0,1})
+        T.eq(GetPowerBarColor("UNKNOWN_BAR"),nil)
+    end)
+    test("power frame gaps: "..client.." reject invalid secondary resource records",function()
+        local st=powerClient()
+        for _,bad in ipairs({false,{[10]=5},{bad={power=0,maxPower=1}},{[10]={power=0/0,maxPower=8}},
+            {[10]={power=30,maxPower=8}},{[10]={power=1,maxPower=math.huge}}}) do
+            T.raises(function() st.character.set({player={powerByType=bad}}) end,"powerByType")
+        end
+        T.raises(function() st.character.set({target={name="Example",powerByType={[10]={maxPower=1}}}}) end,"powerByType")
+    end)
+    test("power frame gaps: "..client.." horizontal registration, filter, range, and teardown",function()
+        local f,st=bar(0,{opaqueSpark=true})
+        T.eq(f.unit,"player")
+        T.eq(f.counterBar.unit,"player")
+        T.ok(f:IsEventRegistered("PLAYER_TARGET_CHANGED"))
+        T.ok(f:IsEventRegistered("PLAYER_ENTERING_WORLD"))
+        local event=f:GetScript("OnEvent")
+        event(f,"UNIT_POWER_BAR_SHOW","target")
+        T.eq(f:IsShown(),false)
+        event(f,"UNIT_POWER_BAR_SHOW","player")
+        T.ok(f:IsShown())
+        T.eq(f:GetWidth(),256)
+        T.eq(f.fill:GetWidth(),80)
+        T.eq(f.fill:GetTexture(),803)
+        T.eq(f.spark:GetBlendMode(),"BLEND")
+        T.ok(f:IsEventRegistered("UNIT_MAXPOWER"))
+        local power=st.character.state().player.powerByType[10]
+        power.power=8
+        event(f,"UNIT_POWER_UPDATE","player","MANA")
+        event(f,"UNIT_POWER_UPDATE","target","ALTERNATE")
+        T.eq(f.displayedValue,2)
+        event(f,"UNIT_POWER_UPDATE","player","ALTERNATE")
+        T.eq(f.displayedValue,8)
+        T.ok(f.flash:IsShown())
+        f.flashAnim:GetScript("OnPlay")(f.flashAnim)
+        T.eq(f.flash:GetAlpha(),0)
+        f.flashAnim:GetScript("OnFinished")(f.flashAnim)
+        T.eq(f.flash:GetAlpha(),1)
+        f.flashOutAnim:GetScript("OnFinished")(f.flashOutAnim)
+        T.eq(f.flash:IsShown(),false)
+        power.maxPower=16
+        event(f,"UNIT_MAXPOWER","player","ALTERNATE")
+        T.eq(f.fill:GetWidth(),128)
+        T.eq(f.flash:IsShown(),false)
+        st.character.state().player.powerBarID=nil
+        event(f,"UNIT_POWER_BAR_HIDE","player")
+        T.eq(f:IsShown(),false)
+        T.eq(f.displayedValue,nil)
+        T.eq(f:IsEventRegistered("UNIT_POWER_UPDATE"),false)
+        T.eq(f:IsEventRegistered("UNIT_MAXPOWER"),false)
+    end)
+    test("power frame gaps: "..client.." vertical smoothing, tooltip and private bars",function()
+        local f,st=bar(1,{smooth=true,hideFromOthers=true,attachTooltipToBar=true})
+        UnitPowerBarAlt_UpdateAll(f)
+        T.eq(f:IsShown(),false)
+        f.isPlayerBar=true
+        f.barTooltipAnchor="ANCHOR_LEFT"
+        UnitPowerBarAlt_UpdateAll(f)
+        T.eq(f.fill:GetHeight(),40)
+        UnitPowerBarAlt_SetPower(f,6)
+        T.eq(f.displayedValue,2)
+        UnitPowerBarAlt_OnUpdate(f,.5)
+        T.ok(math.abs(f.displayedValue-4)<1e-9)
+        UnitPowerBarAlt_OnUpdate(f,2)
+        T.eq(f.displayedValue,6)
+        UnitPowerBarAlt_OnEnter(f)
+        T.ok(GameTooltip:IsShown())
+        T.ok(f.statusFrame:IsShown())
+        if client=="era" then T.eq(f.statusFrame.text:GetText(),"6 / 8") end
+        UnitPowerBarAlt_OnLeave(f)
+        T.eq(GameTooltip:IsShown(),false)
+        T.eq(f.statusFrame:IsShown(),false)
+    end)
+    test("power frame gaps: "..client.." radial minimum size and flash thresholds",function()
+        local f=bar(2,{flashAtMinPower=true,anchorTop=true,forcePercentage=true})
+        UnitPowerBarAlt_UpdateAll(f)
+        local size=client=="era" and 128 or 64
+        T.eq(f:GetWidth(),size)
+        T.eq(f.fill:GetWidth(),size/4)
+        T.eq(f.spark:IsShown(),false)
+        UnitPowerBarAlt_SetPower(f,0,true)
+        T.eq(f.fill:GetWidth(),1)
+        T.eq(f.flash:IsShown(),client=="forever")
+        UnitPowerBarAlt_SetPower(f,8,true)
+        T.eq(f.flash:IsShown(),client=="era")
+        UnitPowerBarAlt_SetMinMaxPower(f,0,0)
+        T.eq(f.fill:GetWidth(),size)
+    end)
+    test("power frame gaps: "..client.." pill reuse hides stale segments and follows fill",function()
+        local f=bar(3)
+        UnitPowerBarAlt_UpdateAll(f)
+        T.eq(#f.pillFrames,8)
+        T.eq(f:GetWidth(),256)
+        T.eq(f.statusFrame.enabled,false)
+        T.ok(f.pillFrames[2].spark:IsShown())
+        T.eq(f.pillFrames[3].fill:IsShown(),false)
+        UnitPowerBarAlt_SetPower(f,4,true)
+        T.ok(f.pillFrames[4].fill:IsShown())
+        T.eq(f.pillFrames[2].spark:IsShown(),false)
+        local first=f.pillFrames[1]
+        UnitPowerBarAlt_SetPower(f,0,true)
+        first.flashAway:GetScript("OnFinished")(first.flashAway)
+        T.eq(first.fill:IsShown(),false)
+        UnitPowerBarAlt_SetMinMaxPower(f,0,5)
+        T.eq(f:GetWidth(),160)
+        T.eq(f.pillFrames[6]:IsShown(),false)
+        UnitPowerBarAlt_SetUp(f)
+        T.eq(f.pillFrames[1],first)
+        T.eq(first:IsShown(),false)
+    end)
+end
+test("power frame gaps: Forever secondary power depends on both class and active resource",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"))
+    for _,row in ipairs({{"DRUID",8,0,"MANA"},{"PRIEST",13,0,"MANA"},{"SHAMAN",11,0,"MANA"},{"TRAVELER",0,3,"ENERGY"}}) do
+        st.character.set({player={class=row[1],powerType=row[2]}})
+        T.same({GetUnitSecondaryPowerInfo("player")},{row[3],row[4]})
+        st.character.set({player={class=row[1],powerType=1}})
+        T.eq(GetUnitSecondaryPowerInfo("player"),nil)
+    end
+end)
+
+for _,client in ipairs({"era","forever"}) do
+    local function textClient()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure=function(path) error("text callback failed: "..path) end
+        return st
+    end
+    test("text frame gaps: "..client.." selection rectangles and cursor agree across wrapping",function()
+        local st=textClient()
+        local f=UIParent:CreateFontString()
+        f:SetFont("font",12)
+        f:SetSize(18,36)
+        f:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",20,40)
+        f:SetJustifyH("LEFT")
+        f:SetJustifyV("TOP")
+        f:SetText("abcd\nef")
+        T.eq(H.memberClass(st.frames,"CalculateScreenAreaFromCharacterSpan"),"modeled")
+        T.same(f:CalculateScreenAreaFromCharacterSpan(2,7),{
+            {left=6,bottom=24,width=12,height=12},
+            {left=0,bottom=12,width=6,height=12},
+            {left=0,bottom=0,width=6,height=12}})
+        T.same({f:FindCharacterIndexAtCoordinate(27,70)},{2,true})
+        T.same({f:FindCharacterIndexAtCoordinate(34,58)},{5,false})
+        T.same({f:FindCharacterIndexAtCoordinate(19,20)},{6,false})
+        T.eq(f:CalculateScreenAreaFromCharacterSpan(2,2),nil)
+        f:SetText("")
+        T.eq(f:FindCharacterIndexAtCoordinate(20,40),nil)
+        T.eq(f:CalculateScreenAreaFromCharacterSpan(1,2),nil)
+    end)
+    test("text frame gaps: "..client.." byte indices skip markup and keep accented characters whole",function()
+        textClient()
+        local f=UIParent:CreateFontString()
+        f:SetFont("font",10)
+        f:SetSize(50,40)
+        f:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",0,0)
+        f:SetJustifyH("RIGHT")
+        f:SetJustifyV("MIDDLE")
+        f:SetText("|cffff0000é|ra")
+        T.same(f:CalculateScreenAreaFromCharacterSpan(11,13),{{left=40,bottom=15,width=5,height=10}})
+        T.same({f:FindCharacterIndexAtCoordinate(46,18)},{15,true})
+        T.eq(f:CalculateScreenAreaFromCharacterSpan(1,11),nil)
+        f:SetText("XY")
+        T.same({f:FindCharacterIndexAtCoordinate(49,20)},{3,true})
+    end)
+    test("text frame gaps: "..client.." icon press, enable, formatter restoration and callback",function()
+        textClient()
+        local b=Mixin(CreateFrame("Button"),SquareIconButtonMixin)
+        b.Icon,b.Text=b:CreateTexture(),b:CreateFontString()
+        b.icon,b.iconSize,b.useIconAsHighlight=321,15,true
+        b:OnLoad()
+        T.eq(b.Icon:GetTexture(),321)
+        T.eq(b.Icon:GetWidth(),15)
+        b:OnMouseDown()
+        T.eq(select(4,b.Icon:GetPoint()),-2)
+        b:OnMouseUp()
+        b:SetEnabledState(false)
+        b:OnMouseDown()
+        T.eq(select(4,b.Icon:GetPoint()),-1)
+        T.ok(b.Icon:IsDesaturated())
+        local enabled=0
+        local function old() enabled=enabled+1 end
+        b:SetScript("OnEnable",old)
+        b:SetCustomTextFormatter(function(_,on) return on and "yes" or "no" end)
+        T.eq(b.Text:GetText(),"no")
+        b:SetEnabledState(true)
+        T.eq(b.Text:GetText(),"yes")
+        T.eq(enabled,1)
+        b:ClearCustomTextFormatter()
+        T.eq(b:GetScript("OnEnable"),old)
+        local clicked
+        b:SetOnClickHandler(function(self,key) clicked={self,key} end,123)
+        T.eq(b:GetOnClickSoundKit(),123)
+        b:OnClick("RightButton")
+        T.eq(clicked[1],b)
+        T.eq(clicked[2],"RightButton")
+    end)
+    test("text frame gaps: "..client.." dropdown ignores hidden selections and respects overrides",function()
+        textClient()
+        local b=Mixin(CreateFrame("Button"),DropdownSelectionTextMixin)
+        b.Text=b:CreateFontString()
+        b.resizeToText,b.resizeToTextPadding,b.resizeToTextMinWidth,b.resizeToTextMaxWidth=true,4,22,50
+        b:OnLoad()
+        b:SetDefaultText("A")
+        T.eq(b.Text:GetText(),"A")
+        T.eq(b:GetWidth(),22)
+        local function entry(s,skip) return {text=s,IsSelectionIgnored=function() return skip end} end
+        local list={entry("hidden",true),entry("green"),entry("red")}
+        b:UpdateToMenuSelections(nil,list)
+        T.eq(b:GetText(),"green"..LIST_DELIMITER.."red")
+        T.eq(b:GetWidth(),50)
+        b.dontConcatenateText=true
+        b:SetSelectionTranslator(function(v) return v.text:upper() end)
+        b:UpdateToMenuSelections(nil,list)
+        T.eq(b:GetText(),"GREEN")
+        b:SetSelectionText(function(rows) return tostring(#rows) end)
+        b:UpdateToMenuSelections(nil,list)
+        T.eq(b:GetText(),"3")
+        b:OverrideText("Fixed")
+        b:UpdateToMenuSelections(nil,{})
+        T.eq(b:GetText(),"Fixed")
+        if client=="forever" then T.eq(b:NarrationGetName(),"Fixed") end
+    end)
+    test("text frame gaps: "..client.." header padding and font fallback",function()
+        textClient()
+        local h=Mixin(CreateFrame("Frame"),DialogHeaderMixin)
+        h.Text,h.headerTextPadding,h.textString=h:CreateFontString(),12,"Heading"
+        h.Text:SetWidth(28)
+        h:OnLoad()
+        T.eq(h.Text:GetText(),"Heading")
+        T.eq(h:GetWidth(),40)
+        local f=Mixin(h:CreateFontString(),ShrinkUntilTruncateFontStringMixin)
+        local font,seen=nil,{}
+        f.SetFontObject=function(_,v) font=v;seen[#seen+1]=v end
+        f.IsTruncated=function() return font=="Large" end
+        f:SetFontObjectsToTry("Large","Small","Tiny")
+        f:SetFormattedText("Value %d",2)
+        T.eq(f:GetText(),"Value 2")
+        T.eq(font,"Small")
+        T.ok(#seen>=2)
+        f.IsTruncated=function() return false end
+        f:SetText("ok")
+        T.eq(font,"Large")
+        T.eq(f:GetText(),"ok")
+    end)
+end
+test("text frame gaps: forever scripted mouse phases respect registration",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"))
+    local b=CreateFrame("Button")
+    local calls={}
+    for _,key in ipairs({"OnMouseDown","OnMouseUp","OnClick"}) do
+        b:SetScript(key,function(_,button) calls[#calls+1]=key..button end)
+    end
+    b:RegisterForMouse("LeftButtonDown","RightButtonUp")
+    b:MouseDown()
+    b:MouseUp()
+    b:MouseDown("RightButton")
+    b:MouseUp("RightButton")
+    T.same(calls,{"OnMouseDownLeftButton","OnMouseUpRightButton"})
+    T.eq(H.memberClass(st.frames,"MouseDown"),"modeled")
+end)
+test("text frame gaps: era tree change refreshes and label follows stepper state",function()
+    uisClient("era",H.uiSourceDir("era"))
+    local b=Mixin({Update=function(self) self.last=self:GetTreeID() end},SelectableButtonMixin)
+    b:SetTreeID(42)
+    T.eq(b.last,42)
+    local d=Mixin({Label=UIParent:CreateFontString(),Dropdown=CreateFrame("Button"),
+        IncrementButton=CreateFrame("Button"),DecrementButton=CreateFrame("Button")},DropdownWithSteppersAndLabelMixin)
+    d.Dropdown.CollectSelectionData=function() return nil,{} end
+    d:SetText("Choice")
+    T.eq(d.Label:GetText(),"Choice")
+    d:SetEnabled(true)
+    T.eq(d.DecrementButton:IsEnabled(),false)
+    T.ok(d.IncrementButton:IsEnabled())
+    d:SetEnabled(false)
+    T.eq(d.IncrementButton:IsEnabled(),false)
+    d:HideSteppers()
+    T.eq(d.DecrementButton:IsShown(),false)
+    d:ShowSteppers()
+    T.ok(d.IncrementButton:IsShown())
+end)
+
+for _,client in ipairs({"era","forever"}) do
+    test("text frame gaps: "..client.." font object sizes, scaling and native method scope",function()
+        uisClient(client,H.uiSourceDir(client))
+        local native=GetFontStringMetatable().__index
+        T.eq(native.Click,nil)
+        T.eq(type(rawget(native,"SetText")),"function")
+        local large,small=UIParent:CreateFontString(),UIParent:CreateFontString()
+        large:SetFont("large",20)
+        small:SetFont("small",10)
+        local f=Mixin(UIParent:CreateFontString(),ShrinkUntilTruncateFontStringMixin)
+        f:SetWordWrap(false)
+        f:SetWidth(25)
+        f:SetFontObjectsToTry(large,small)
+        f:SetText("abcd")
+        T.eq(f:GetStringWidth(),20)
+        T.eq(f:GetFontObject(),small)
+        f:SetText("ab")
+        T.eq(f:GetFontObject(),large)
+        T.eq(f:GetStringWidth(),20)
+        local a=Mixin(UIParent:CreateFontString(),AutoScalingFontStringMixin)
+        a:SetFont("base",20)
+        a:SetSize(30,20)
+        a:SetMaxLines(1)
+        a:SetWordWrap(false)
+        a:SetText("abcd")
+        T.eq(a:GetTextScale(),.75)
+        T.eq(a:GetStringWidth(),30)
+        a:SetFormattedText("%s","a")
+        T.eq(a:GetTextScale(),1)
+    end)
+    test("text frame gaps: "..client.." stretch menu resets artwork on show and ignores disabled press",function()
+        uisClient(client,H.uiSourceDir(client))
+        local b=Mixin(CreateFrame("Button"),UIMenuButtonStretchMixin)
+        for _,k in ipairs({"TopLeft","TopRight","BottomLeft","BottomRight","TopMiddle","MiddleLeft","MiddleRight","BottomMiddle","MiddleMiddle","Icon"}) do
+            b[k]=b:CreateTexture()
+        end
+        b.Icon:SetPoint("CENTER",b,"CENTER",2,5)
+        b:OnMouseDown()
+        T.eq(select(4,b.Icon:GetPoint()),3)
+        T.eq(b.TopLeft:GetTexture(),"Interface\\Buttons\\UI-Silver-Button-Down")
+        b:OnMouseUp()
+        T.eq(select(5,b.Icon:GetPoint()),5)
+        b:OnMouseDown()
+        b:OnShow()
+        b:SetEnabled(false)
+        b:OnMouseDown()
+        T.eq(b.MiddleMiddle:GetTexture(),"Interface\\Buttons\\UI-Silver-Button-Up")
+    end)
+    test("text frame gaps: "..client.." stepper callback and no duplicate enable notifications",function()
+        uisClient(client,H.uiSourceDir(client))
+        local b=Mixin(CreateFrame("Frame"),DropdownWithSteppersAndLabelMixin)
+        b.IncrementButton,b.DecrementButton,b.Dropdown,b.Label=CreateFrame("Button"),CreateFrame("Button"),CreateFrame("Button"),b:CreateFontString()
+        local click,callback,changes=0,nil,{}
+        b.Dropdown.Increment=function() click=click+1 end
+        b.Dropdown.RegisterCallback=function(_,event,fn) callback=fn end
+        b:OnLoad()
+        callback(b.Dropdown,{},nil)
+        T.eq(b.IncrementButton:IsEnabled(),false)
+        callback(b.Dropdown,nil,{})
+        b.IncrementButton:Click()
+        T.eq(click,1)
+        local d=b.DecrementButton
+        d:SetScript("OnEnable",function() changes[#changes+1]=true end)
+        d:SetScript("OnDisable",function() changes[#changes+1]=false end)
+        d:Disable()
+        d:Enable()
+        d:SetEnabled(true)
+        d:Disable()
+        T.same(changes,{true,false})
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
+    local function inheritedClient()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure=function(path) error("inherited callback failed: "..path) end
+        return st
+    end
+    test("inherited methods: "..client.." pin placement uses the receiver and keeps child overrides",function()
+        local st=inheritedClient()
+        local seen={}
+        local map={SetPinPosition=function(_,p,x,y,i) seen[p]={x,y,i} end}
+        local pin=Mixin({owningMap=map},BaseMapPoiPinMixin)
+        local other=Mixin({owningMap=map},WorldQuestPinMixin)
+        pin:SetPosition(.25,.5,2)
+        other:SetPosition(.9,.1)
+        T.same(seen[pin],{.25,.5,2})
+        T.same({pin:GetPosition()},seen[pin])
+        T.same(seen[other],{.9,.1})
+        T.eq(other:GetMap(),map)
+        T.eq(st.inheritedFrom["BaseMapPoiPinMixin.OnLoad"],nil)
+        T.eq(st.inheritedFrom["ZoneLabelDataProviderMixin.OnAdded"],nil)
+        T.eq(st.inheritedFrom["MapCanvasPinMixin.OnReleased"],nil)
+        if not H.uiSourceDir(client) then
+            T.eq(st.inheritedFrom["BaseMapPoiPinMixin.SetPosition"],"MapCanvasPinMixin.SetPosition")
+            T.eq(st.generated["BaseMapPoiPinMixin.SetPosition"],nil)
+        end
+    end)
+    test("inherited methods: "..client.." provider ownership and event registration end cleanly",function()
+        inheritedClient()
+        local counts,calls={},{}
+        local map={AddDataProviderEvent=function(_,key) counts[key]=(counts[key] or 0)+1 end,
+            RemoveDataProviderEvent=function(_,key) counts[key]=counts[key]-1 end}
+        local p=Mixin({},BannerDataProvider)
+        p.OnEvent=function(_,name,val) calls[#calls+1]=name..val end
+        p:OnAdded(map)
+        T.eq(p:GetMap(),map)
+        p:RegisterEvent("PLAYER_LEVEL_UP")
+        p:RegisterEvent("PLAYER_LEVEL_UP")
+        T.eq(counts.PLAYER_LEVEL_UP,1)
+        p:SignalEvent("PLAYER_LEVEL_UP",12)
+        p:UnregisterEvent("PLAYER_LEVEL_UP")
+        p:SignalEvent("PLAYER_LEVEL_UP",13)
+        T.same(calls,{"PLAYER_LEVEL_UP12"})
+        T.eq(counts.PLAYER_LEVEL_UP,0)
+        p:OnRemoved(map)
+        T.eq(p:GetMap(),nil)
+    end)
+    test("inherited methods: "..client.." callback registry, dropdown and chat use local state",function()
+        inheritedClient()
+        local r=Mixin({Event={}},EventFrameMixin)
+        r:GenerateCallbackEvents({"Changed"})
+        T.eq(r.Event.Changed,"Changed")
+        local b=Mixin(CreateFrame("Button"),WowStyle1DropdownMixin)
+        b.Text=b:CreateFontString()
+        b:SetDefaultText("Ready")
+        T.eq(b.Text:GetText(),"Ready")
+        b:OverrideText("Fixed")
+        T.eq(b:GetText(),"Fixed")
+        local chat=Mixin({channelList={"Party"}},FloatingChatFrameMixin)
+        T.ok(chat:ContainsChannel("Party"))
+        T.ok(not chat:ContainsChannel("Guild"))
+    end)
+end
+
+test("inherited methods: build and provider drift cannot replace a child or install a hook",function()
+    local bind=assert(loadfile("tests/fake_inherited.lua"))
+    local function stub() end
+    local function active(self) return self.value end
+    local function override() return "own" end
+    H.stub(_G,"CTParent",{Get=active,Own=active,Hook=active,Changed=active,Missing=active})
+    H.stub(_G,"CTChild",{Get=stub,Own=override,Hook=stub,Changed=stub})
+    local rows={client="era",build="1",{"CTParent","fake_blizzard.lua","Get Own Hook Changed Missing","CTChild"}}
+    local st={surface={client="era",build="2"},generated={},installedFrom={},clientHooks={["CTParent.Hook"]=true}}
+    for k in pairs(CTParent) do
+        st.generated["CTChild."..k]=stub
+        st.installedFrom["CTParent."..k]="fake_blizzard.lua"
+    end
+    st.installedFrom["CTParent.Changed"]="fake_defaults.lua"
+    local installed={}
+    bind(st,installed,rows)
+    T.eq(#installed,0)
+    st.surface.build,st.surface.client="1","forever"
+    bind(st,installed,rows)
+    T.eq(#installed,0)
+    st.surface.client="era"
+    bind(st,installed,rows)
+    T.same(installed,{"CTChild.Get"})
+    T.eq(CTChild.Get({value=42}),42)
+    T.eq(CTChild.Own(), "own")
+    T.eq(CTChild.Hook,stub)
+    T.eq(CTChild.Changed,stub)
+    T.eq(CTChild.Missing,nil)
+end)
+for _,client in ipairs({"era","forever"}) do
+    test("inherited methods: "..client.." every packaged path still resolves to the verified parent",function()
+        local rows=dofile("tests/fake_inherited_"..client..".lua")
+        local st=uisClient(client,nil)
+        T.eq(st.surface.build,rows.build)
+        local seen={}
+        for _,row in ipairs(rows) do
+            local parent,source,keys,children=unpack(row)
+            for name in children:gmatch("%S+") do
+                for key in keys:gmatch("%S+") do
+                    local path=name.."."..key
+                    T.eq(seen[path],nil,path)
+                    seen[path]=true
+                    T.eq(st.inheritedFrom[path],parent.."."..key,path)
+                    T.eq(st.installedFrom[path],source,path)
+                    T.eq(_G[name][key],_G[parent][key],path)
+                    T.eq(st.generated[path],nil,path)
+                end
+            end
+        end
+        T.ok(seen["BaseMapPoiPinMixin.SetPosition"])
+        for _,row in ipairs(rows.hooks) do
+            local parent,source,keys,children=unpack(row)
+            for name in children:gmatch("%S+") do
+                for key in keys:gmatch("%S+") do
+                    local path=name.."."..key
+                    T.eq(seen[path],nil,path)
+                    T.eq(st.inheritedFrom[path],nil,path)
+                    T.eq(st.clientHooks[path],true,path)
+                    T.eq(st.installedFrom[path],source,path)
+                    T.eq(st.emptyHooks[_G[name][key]],st.emptyHooks[_G[parent][key]],path)
+                    T.eq(select("#",_G[name][key]({})),0,path)
+                end
+            end
+        end
+        T.ok(st.clientHooks["WorldQuestPinMixin.OnAcquired"])
+        T.eq(seen["BaseMapPoiPinMixin.OnMouseEnter"],nil)
+        T.eq(seen["ZoneLabelDataProviderMixin.OnAdded"],nil)
+        T.eq(seen["PopupEventManager.OnLoad"],nil)
+    end)
+end
+
+local function trackingClient(client)
+    local st=uisClient(client,H.uiSourceDir(client),{start=1,frameStep=.05})
+    st.onUIFailure=function(path) error("tracking source callback failed: "..path) end
+    return st
+end
+for _,client in ipairs({"era","forever"}) do
+    test("map tracking gaps: "..client.." acquired POI, area label and recycled texture kit",function()
+        local st=trackingClient(client)
+        st.character.set({location={poiTextureCoords={[4]={.25,.5,0,.25}}}})
+        local events,pos={},{}
+        local map={TriggerEvent=function(_,name,...) events[#events+1]={name,...} end,
+            SetPinPosition=function(_,pin,x,y) pos={x,y} end}
+        local m=BaseMapPoiPinMixin:CreateSubPin("Landmarks")
+        T.eq(m.pinFrameLevel,"Landmarks")
+        T.eq(BaseMapPoiPinMixin.pinFrameLevel,nil)
+        local pin=Mixin(CreateFrame("Frame"),m)
+        pin.Texture,pin.HighlightTexture,pin.owningMap=pin:CreateTexture(),pin:CreateTexture(),map
+        local info={name="Inn",description="Rest",dataProvider={},position=CreateVector2D(.2,.4),textureIndex=4}
+        pin:OnAcquired(info)
+        T.same(pos,{.2,.4})
+        T.eq(pin:GetDataProvider(),info.dataProvider)
+        T.eq(pin:GetWidth(),32)
+        T.eq(pin.Texture:GetWidth(),16)
+        T.eq(pin.Texture:GetTexture(),"Interface/Minimap/POIIcons")
+        T.eq(pin.Texture:GetTexCoord(),.25)
+        pin:OnMouseEnter()
+        pin:OnMouseLeave()
+        T.same(events,{{"SetAreaLabel",MAP_AREA_LABEL_TYPE.POI,"Inn","Rest"},{"ClearAreaLabel",MAP_AREA_LABEL_TYPE.POI}})
+        info.atlasName,info.textureKitPrefix,info.textureKit="icon","classic","new"
+        pin:SetTexture(info)
+        T.eq(pin.Texture:GetAtlas(),client=="era" and "classic-icon" or "new-icon")
+        T.eq(pin.HighlightTexture:GetAtlas(),pin.Texture:GetAtlas())
+        T.eq(pin.HighlightTexture:GetWidth(),pin:GetWidth())
+        T.ok(st.clientHooks["BaseMapPoiPinMixin.OnCanvasPanChanged"])
+    end)
+end
+test("map tracking gaps: Forever legend, tooltip and fallbacks",function()
+    trackingClient("forever")
+    local p=Mixin(CreateFrame("Frame"),BaseMapPoiPinMixin)
+    p.poiInfo={name="",description="Landmark"}
+    p.GetFallbackName=function() return "Unknown" end
+    p.UseSetAreaLabel=function() return false end
+    p.UseTooltip=function() return true end
+    p.OnLegendPinMouseEnter=function(self) self.legend=true end
+    p.OnLegendPinMouseLeave=function(self) self.legend=false end
+    T.eq(p:GetBestNameAndDescription(),"Landmark")
+    p.poiInfo.description=nil
+    T.eq(p:GetBestNameAndDescription(),"Unknown")
+    p:OnMouseEnter()
+    T.ok(p.legend)
+    T.eq(GameTooltip:GetOwner(),p)
+    T.ok(GameTooltip:IsShown())
+    p:OnMouseLeave()
+    T.eq(p.legend,false)
+    T.eq(GameTooltip:IsShown(),false)
+    POIButtonUtil.ShowLegendGlow(p)
+    local first=p.LegendGlow
+    T.eq(first:GetAtlas(),"UI-QuestPoi-OuterGlow")
+    POIButtonUtil.HideLegendGlow(p)
+    T.eq(first:IsShown(),false)
+    POIButtonUtil.ShowLegendGlow(p)
+    T.eq(p.LegendGlow,first)
+    T.ok(first:IsShown())
+end)
+test("map tracking gaps: Forever quest style and cache follow changing log and classification",function()
+    local st=trackingClient("forever")
+    local u=POIButtonUtil
+    local q=QuestCache:Get(76)
+    T.eq(q:GetQuestLogIndex(),nil)
+    st.character.set({quests={{id=76,title="Collect",classification=Enum.QuestClassification.Legendary},disabled={76}}})
+    T.eq(QuestCache:Get(76),q)
+    T.eq(q:GetQuestLogIndex(),1)
+    T.eq(q.questLogIndex,nil)
+    T.eq(q.isOnMap,nil)
+    T.eq(u.GetStyle(76),u.Style.QuestDisabled)
+    st.character.state().quests[1].complete=true
+    T.eq(u.GetStyle(76),u.Style.QuestComplete)
+    T.eq(u.GetTypeFromStyle(u.Style.QuestThreat),u.Type.Quest)
+    T.eq(u.GetTypeFromStyle(u.Style.Waypoint),nil)
+    T.eq(u.GetTypeFromStyle(u.Style.Vignette),u.Type.Vignette)
+    T.eq(q:GetQuestClassification(),Enum.QuestClassification.Legendary)
+    st.character.set({quests={}})
+    T.eq(q:GetQuestLogIndex(),nil)
+    T.eq(u.GetStyle(76),u.Style.QuestInProgress)
+end)
+test("map tracking gaps: Forever campaign, chapter progression and defensive copies",function()
+    local st=trackingClient("forever")
+    local cs=Enum.CampaignState
+    st.character.set({quests={{id=501,title="Start",campaignID=77},availableCampaigns={77},
+        campaigns={[77]={state=cs.InProgress,chapterIDs={81,82},currentChapterID=82,
+            info={name="Crossing",usesNormalQuestIcons=true,sortAsNormalQuest=true},failureReason={text="Pending"}}},
+        chapters={[81]={complete=true,questIDs={500}},[82]={questIDs={501},info={name="Finish"}}}}})
+    local c=C_CampaignInfo
+    T.eq(c.GetCampaignID(501),77)
+    T.ok(c.IsCampaignQuest(501))
+    T.eq(c.GetCampaignID(200),0)
+    T.eq(c.GetState(12345),cs.Invalid)
+    T.eq(c.GetChapterIDs(12345),nil)
+    T.eq(c.GetCampaignInfo(12345),nil)
+    c.GetChapterIDs(77)[1]=55
+    c.GetCampaignInfo(77).name="Wrong"
+    c.GetAvailableCampaigns()[1]=55
+    C_QuestLine.GetQuestLineQuests(82)[1]=55
+    T.eq(c.GetAvailableCampaigns()[1],77)
+    T.ok(c.SortAsNormalQuest(77))
+    local a=CampaignCache:Get(77)
+    T.eq(a.name,"Crossing")
+    T.ok(a:UsesNormalQuestIcons())
+    T.eq(a:GetChapterCount(),2)
+    T.eq(a:GetCompletedChapterCount(),1)
+    T.eq(a:GetCurrentChapterID(),82)
+    T.eq(a:GetFailureReason().text,"Pending")
+    T.ok(CampaignChapterCache:Get(82):IsInProgress())
+    T.eq(a:IsComplete(),false)
+    st.character.state().quests.chapters[82].complete=true
+    st.character.state().quests.campaigns[77].state=cs.Complete
+    T.eq(a:GetCompletedChapterCount(),2)
+    T.ok(a:IsComplete())
+    T.eq(CampaignCache:Get(77),a)
+    T.ok(QuestCache:Get(501):IsCampaign())
+end)
+test("map tracking gaps: Forever campaign fixtures reject malformed IDs and records",function()
+    local st=trackingClient("forever")
+    for _,q in ipairs({{availableCampaigns={"1"}},{campaigns={[4]={state=9}}},{campaigns={[4]={chapterIDs={0}}}},
+        {chapters={[7]={info=5}}},{chapters={[7]={complete="yes"}}},{chapters={bad={}}},{campaigns={[5]=1}}}) do
+        T.raises(function() st.character.set({quests=q}) end,"quests.")
+    end
+end)
+test("map tracking gaps: Forever load callbacks cancel, deduplicate and clear before dispatch",function()
+    trackingClient("forever")
+    local requests={}
+    H.stub(C_QuestLog,"RequestLoadQuestByID",function(id) requests[#requests+1]=id end)
+    local listener=Mixin(CreateFrame("Frame"),AsyncCallbackSystemMixin)
+    listener:Init(AsyncCallbackAPIType.ASYNC_QUEST)
+    local calls={}
+    local function observe(id,ok)
+        T.eq(listener:GetCallbacks(id),nil)
+        calls[#calls+1]={id,ok}
+    end
+    local cancel=listener:AddCancelableCallback(42,observe)
+    local done=listener:AddCancelableCallback(42,observe)
+    T.ok(cancel())
+    T.eq(cancel(),false)
+    listener:GetScript("OnEvent")(listener,"QUEST_DATA_LOAD_RESULT",42,true)
+    T.same(calls,{{42,true}})
+    T.eq(done(),false)
+    listener:AddCallback(50,observe)
+    listener:GetScript("OnEvent")(listener,"QUEST_DATA_LOAD_RESULT",50,false)
+    T.eq(listener:GetCallbacks(50),nil)
+    T.same(requests,{42,50})
+    T.eq(#calls,1)
+end)
+test("map tracking gaps: Forever map zone click and external supertracking changes",function()
+    trackingClient("forever")
+    local zone=false
+    H.stub(C_Map,"GetMapInfo",function() return {mapType=zone and Enum.UIMapType.Zone or Enum.UIMapType.World} end)
+    local p=Mixin(CreateFrame("Frame"),SuperTrackablePinMixin)
+    p.SuperTrackGlow,p.SuperTrackMarker=p:CreateTexture(),p:CreateTexture()
+    p.GetMap=function() return {GetMapID=function() return 77 end} end
+    p.GetSuperTrackData=function() return Enum.SuperTrackingMapPinType.AreaPOI,71 end
+    p:OnAcquired()
+    T.ok(p:CanPropagateMouseClicks())
+    T.eq(p:OnMouseClickAction("LeftButton"),nil)
+    zone=true
+    p:UpdateMousePropagation()
+    T.eq(p:CanPropagateMouseClicks(),false)
+    T.eq(p:OnMouseClickAction("RightButton"),nil)
+    T.ok(p:OnMouseClickAction("LeftButton"))
+    T.same({C_SuperTrack.GetSuperTrackedMapPin()},{p:GetSuperTrackData()})
+    p:SuperTrack_OnShow()
+    local manager={GetSuperTrackedMapPin=function() return p:GetSuperTrackData() end}
+    EventRegistry:TriggerEvent("Supertracking.OnChanged",manager)
+    T.ok(p:IsSuperTracked())
+    T.ok(p.SuperTrackGlow:IsShown())
+    T.eq(select(4,p.SuperTrackMarker:GetPoint()),-5)
+    T.ok(p:OnMouseClickAction("LeftButton"))
+    T.eq(C_SuperTrack.IsSuperTrackingMapPin(),false)
+    p:SuperTrack_OnHide()
+    manager.GetSuperTrackedMapPin=function() return nil end
+    EventRegistry:TriggerEvent("Supertracking.OnChanged",manager)
+    T.ok(p:IsSuperTracked())
+    p:OnSuperTrackingChanged(manager)
+    T.eq(p.SuperTrackMarker:IsShown(),false)
+end)
+
+test("map tracking gaps: Forever asynchronous cache delivers the quest result through the runner",function()
+    T.eq(ok(9,function(ctx)
+        ctx.character({quests={{id=76,title="Collect",classification=Enum.QuestClassification.Legendary}}})
+        local q=QuestCache:Get(76)
+        local initial=q.title
+        ctx.advance(.2)
+        return initial.."|"..q.title.."|"..tostring(q:IsLegendary())
+    end,FOREVER),"returned [|Collect|true]")
+end)
+test("map tracking gaps: Forever waypoint button, placement, clearing and reusing the pin",function()
+    trackingClient("forever")
+    local map=CreateFrame("Frame")
+    local id,events=9999999,{}
+    map.GetMapID=function() return id end
+    map.TriggerEvent=function(_,ev,v) events[#events+1]={ev,v} end
+    local b=Mixin(CreateFrame("Button",nil,map),WorldMapTrackingPinButtonMixin)
+    b.Icon,b.IconOverlay,b.ActiveTexture=b:CreateTexture(),b:CreateTexture(),b:CreateTexture()
+    b:OnLoad()
+    T.ok(b:IsEventRegistered("USER_WAYPOINT_UPDATED"))
+    b:Refresh()
+    T.eq(b:IsEnabled(),false)
+    id=1411
+    b:Refresh()
+    T.ok(b:IsEnabled())
+    b:OnClick()
+    T.ok(b.ActiveTexture:IsShown())
+    b:OnEvent("USER_WAYPOINT_UPDATED")
+    T.eq(b.ActiveTexture:IsShown(),false)
+    T.same(events,{{"WaypointLocationToggleUpdate",true},{"WaypointLocationToggleUpdate",false}})
+    local p=Mixin(CreateFrame("Frame"),WaypointLocationPinMixin)
+    p.Icon=p:CreateTexture()
+    p:OnLoad()
+    T.eq(p.index,1)
+    T.ok(C_Map.SetUserWaypoint({uiMapID=id,position={x=.125,y=.75}}))
+    p:OnAcquired()
+    T.eq(p.Icon:GetAtlas(),"Waypoint-MapPin-Untracked")
+    p:OnMouseClickAction("LeftButton")
+    T.ok(C_SuperTrack.IsSuperTrackingUserWaypoint())
+    p:OnAcquired()
+    T.eq(p.Icon:GetAtlas(),"Waypoint-MapPin-Tracked")
+    local copied
+    H.stub(_G,"CopyToClipboard",function(s) copied=s end)
+    p:CopySlashCommandToClipboard()
+    T.eq(copied,SLASH_MAPPIN1.." 1411 12.5 75.0")
+    C_Map.ClearUserWaypoint()
+    T.eq(C_SuperTrack.IsSuperTrackingUserWaypoint(),false)
+end)
+
+test("map offers: Forever quest lines copy rows, distinguish display and deliver a deferred update",function()
+    T.eq(ok(9,function(ctx)
+        ctx.character({quests={questLines={
+            {mapID=1411,info={questID=81,questLineID=55,questName="Trail"}},
+            {mapID=1411,forceVisible=true,available=false,ignoreAccountCompleted=true,info={questID=82,questLineID=56}},
+            {mapID=12,info={questID=83,questLineID=57}}}}})
+        local c=C_QuestLine
+        local result=c.GetAvailableQuestLines(1411)
+        assert(#result==1 and result[1].questID==81)
+        result[1].questName="Wrong"
+        assert(c.GetQuestLineInfo(81).questName=="Trail")
+        assert(not c.GetQuestLineInfo(81,12))
+        assert(c.GetForceVisibleQuests(1411)[1]==82)
+        assert(c.GetQuestLineInfo(82,1411,true)==nil)
+        assert(c.QuestLineIgnoresAccountCompletedFiltering(1411,56))
+        assert(not c.QuestLineIgnoresAccountCompletedFiltering(1411,55))
+        local events={}
+        local f=CreateFrame("Frame")
+        f:RegisterEvent("QUESTLINE_UPDATE")
+        f:SetScript("OnEvent",function(_,ev,needed) events[#events+1]=ev..tostring(needed) end)
+        c.RequestQuestLinesForMap(1411)
+        assert(#events==0)
+        ctx.advance(.1)
+        return table.concat(events,",")
+    end,FOREVER),"returned [QUESTLINE_UPDATEfalse]")
+end)
+test("map offers: Forever hubs, forced entries, deduplication and map reuse",function()
+    local st=trackingClient("forever")
+    st.character.set({location={maps={[1411]={pois={{areaPoiID=7},{areaPoiID=19,hub={quests={81},pois={7}}}}}}},
+        quests={questLines={
+            {mapID=1411,forceVisible=true,classification=Enum.QuestClassification.Important,
+                info={questID=81,questLineID=55,questName="Trail"}},
+            {mapID=1411,available=false,forceVisible=true,info={questID=82,questLineID=56}},
+            {mapID=1411,info={questID=83,questLineID=57,inProgress=true}}}}})
+    local c=C_QuestHub
+    T.ok(c.IsQuestCurrentlyRelatedToHub(81,19))
+    T.eq(c.IsQuestCurrentlyRelatedToHub(82,19),false)
+    T.ok(c.IsAreaPOICurrentlyRelatedToHub(7,19))
+    T.eq(c.IsAreaPOICurrentlyRelatedToHub(7,20),false)
+    T.same(C_AreaPoiInfo.GetQuestHubsForMap(1411),{19})
+    local id,created=1411,{}
+    local map={GetMapID=function() return id end,RegisterCallback=function() end,UnregisterCallback=function() end,
+        RemoveAllPinsByTemplate=function(_,template) created[template]={} end,
+        AcquirePin=function(_,template,t) created[template][t.questID or t.areaPoiID]=t end}
+    local p=Mixin({},QuestOfferDataProviderMixin)
+    p:OnAdded(map)
+    p:RefreshAllData()
+    local pins=created.QuestOfferPinTemplate
+    T.eq(pins[81].pinLevel,7)
+    T.eq(pins[81].questName,"Trail")
+    T.eq(pins[82].dataProvider,p)
+    T.eq(pins[83],nil)
+    T.eq(created.QuestHubPinTemplate[19].dataProvider,p)
+    T.eq(C_QuestLine.GetQuestLineInfo(81).pinLevel,nil)
+    local hub={GetPoiInfo=function() return {areaPoiID=19} end}
+    p:CheckQuestIsLinkedToHub(81,hub)
+    T.eq(p:GetLinkedQuestHub(pins[81]),hub)
+    id=999999
+    p:RefreshAllData()
+    T.eq(next((p:GetQuestOffers())),nil)
+    T.eq(next((p:GetQuestHubs())),nil)
+    T.eq(p:GetLinkedQuestHub(pins[81]),nil)
+    p:OnRemoved(map)
+    T.eq(p:GetMap(),nil)
+end)
+test("map offers: Forever rejects malformed quest lines and relation lists",function()
+    local st=trackingClient("forever")
+    for _,bad in ipairs({true,{{mapID=9}},{{mapID=9,info={questID=1}}},{{mapID=0,info={questID=1,questLineID=3}}},
+        {{mapID=9,classification=11,info={questID=1,questLineID=3}}},
+        {{mapID=9,available=1,info={questID=1,questLineID=3}}}}) do
+        T.raises(function() st.character.set({quests={questLines=bad}}) end,"questLines")
+    end
+    T.raises(function()
+        st.character.set({location={maps={[3]={pois={{areaPoiID=1,hub={quests={-2}}}}}}}})
+    end,"hub")
+end)
+
+for _,client in ipairs({"era","forever"}) do
+    test("map offers: "..client.." settings refresh only the subscribed provider",function()
+        trackingClient(client)
+        local count,events=0,{}
+        local p=Mixin({},CVarMapCanvasDataProviderMixin)
+        p.RefreshAllData=function() count=count+1 end
+        p:Init("questPOI")
+        p:OnAdded({AddDataProviderEvent=function(_,key) events[key]=true end,RemoveDataProviderEvent=function(_,key) events[key]=nil end})
+        p:OnShow()
+        T.ok(events.CVAR_UPDATE)
+        p:SignalEvent("CVAR_UPDATE","other")
+        local initial=client=="era" and 1 or 0
+        T.eq(count,initial)
+        p:SignalEvent("CVAR_UPDATE","questPOI")
+        T.eq(count,initial+1)
+        p:OnHide()
+        T.eq(events.CVAR_UPDATE,nil)
+        p:SignalEvent("CVAR_UPDATE","questPOI")
+        T.eq(count,initial+1)
+    end)
+end
+
+
+for _,client in ipairs({"era","forever"}) do
+    local label="scroll view gaps: "..client.." "
+    test(label.."padding, frame level reuse and target anchors",function()
+        trackingClient(client)
+        local v=CreateFromMixins(ScrollBoxViewMixin)
+        v:Init()
+        T.eq(v:IsInitialized(),true)
+        local pad=CreateScrollBoxPadding(nil,4,5,nil,7)
+        v:SetPadding(pad)
+        pad:SetTop(2)
+        T.eq(v:GetPadding():GetTop(),2)
+        T.eq(pad:GetRight(),0)
+        T.eq(pad:GetSpacing(),7)
+        v:SetExtent(1)
+        T.eq(v:IsExtentValid(),false)
+        v:SetExtent(25)
+        T.eq(v:IsExtentValid(),true)
+        T.eq(v:GetFrameLevelCounter(40,3),nil)
+        v:SetFrameLevelPolicy(2)
+        local count=v:GetFrameLevelCounter(40,3)
+        T.eq(count(),42)
+        T.eq(count(),43)
+        v:SetFrameLevelPolicy(3)
+        T.eq(v:GetFrameLevelCounter(10,3),count)
+        T.eq(count(),13)
+        T.eq(count(),12)
+        local target=CreateFrame("Frame")
+        local box={GetScrollTarget=function() return target end}
+        v:SetScrollBox(box)
+        T.eq(v:GetScrollTarget():GetPoint(2),"TOPRIGHT")
+        v:SetHorizontal(true)
+        v:SetScrollBox(box)
+        T.eq(target:GetNumPoints(),2)
+        T.eq(target:GetPoint(2),"BOTTOMLEFT")
+    end)
+    test(label.."provider replacement detaches old list and invalidates once per sort",function()
+        trackingClient(client)
+        local v=CreateFromMixins(ScrollBoxListLinearViewMixin)
+        v:Init(0,0,0,0,3)
+        local a,b=CreateDataProvider({5,2}),CreateDataProvider({9})
+        local changes,reassign=0,0
+        v:RegisterCallback("OnDataChanged",function() changes=changes+1 end)
+        v:RegisterCallback("OnDataProviderReassigned",function() reassign=reassign+1 end)
+        v:SetElementExtent(16)
+        v:SetElementInitializer("Frame",function() end)
+        v:SetDataProvider(a)
+        T.eq(changes,1)
+        T.eq(reassign,1)
+        T.eq(v:GetInvalidationReason(),1)
+        T.eq(v:GetPanExtent(),19)
+        v:SetMaxPanExtent(12)
+        T.eq(v:GetPanExtent(),12)
+        v:ClearInvalidation()
+        T.eq(v:IsInvalidated(),false)
+        a:SetSortComparator(function(x,y) return x<y end)
+        T.eq(changes,2)
+        a:Insert(1)
+        T.eq(changes,3)
+        T.eq(v:GetInvalidationReason(),2)
+        T.eq(v:FindElementData(1),1)
+        v:SetDataProvider(b)
+        a:Insert(4)
+        T.eq(changes,4)
+        T.eq(reassign,2)
+        T.eq(v:GetDataProviderSize(),1)
+        v:RemoveDataProvider()
+        b:Insert(11)
+        T.eq(changes,5)
+        T.eq(v:HasDataProvider(),false)
+    end)
+    test(label.."recycled rows keep custom narration and use current indices",function()
+        trackingClient(client)
+        local v=CreateFromMixins(ScrollBoxListViewMixin)
+        local a,b={},{}
+        local x,y={},{NarrationGetIndexInfo=function() return 42 end}
+        v.dataProvider=CreateDataProvider({{},a,b})
+        v:AssignAccessors(x,a)
+        v:AssignAccessors(y,b)
+        y:SetOrderIndex(1)
+        x:SetOrderIndex(2)
+        v.frames={x,y}
+        v:SetDataRange(2,3)
+        v:SortFrames()
+        T.eq(v:FindFrameElementDataIndex(x),3)
+        T.eq(v:FindFrame(b),y)
+        T.eq(x:GetElementDataIndex(),2)
+        T.eq(x:GetData(),a)
+        if client=="forever" then T.same(x:NarrationGetIndexInfo(),{index=2,total=3}) end
+        v:UnassignAccessors(x)
+        v:UnassignAccessors(y)
+        T.eq(x.GetData,nil)
+        T.eq(x.NarrationGetIndexInfo,nil)
+        T.eq(y:NarrationGetIndexInfo(),42)
+    end)
+    test(label.."public linear view exposes padding, ranges and virtualization",function()
+        trackingClient(client)
+        local v=CreateScrollBoxListLinearView(4,3,2,1,6)
+        T.eq(v:GetPadding():GetLeft(),2)
+        T.eq(v:GetSpacing(),6)
+        T.eq(v:IsVirtualized(),true)
+        v:SetVirtualized(false)
+        T.eq(v:IsVirtualized(),false)
+        T.eq(ScrollBoxListMixin.IsVirtualized({GetView=function() return v end}),false)
+        v:SetDataRange(3,9)
+        T.eq(v:IsDataIndexWithinRange(9),true)
+        T.eq(v:IsDataIndexWithinRange(2),false)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("scroll view gaps: "..client.." bounded reverse iteration, move event and adjacent removals",function()
+        trackingClient(client)
+        local dp=CreateDataProvider({"a","b","c","d"})
+        local seen,moved={},{}
+        for i,row in dp:ReverseEnumerate(2,3) do seen[#seen+1]=i..row end
+        T.same(seen,{"3c","2b"})
+        dp:RegisterCallback("OnMove",function(_,...) moved={...} end,dp)
+        dp:MoveElementDataToIndex("a",3)
+        T.same(moved,{"a",1,3})
+        dp:ReplaceAtIndex(1,"c")
+        dp:RemoveAllByPredicate(function(x) return x=="c" end)
+        dp:RemoveByPredicate(function(x) return x=="a" end)
+        dp:InsertInternal("e")
+        T.same(dp:GetCollection(),{"d","e"})
+        local v=CreateFromMixins(ScrollBoxListViewMixin)
+        v.dataProvider=dp
+        local s=""
+        for _,row in v:EnumerateDataProviderEntireRange() do s=s..row end
+        for _,row in v:ReverseEnumerateDataProviderEntireRange() do s=s..row end
+        T.eq(s,"deed")
+    end)
+    test("scroll view gaps: "..client.." template callback, lookup and cache reset",function()
+        trackingClient(client)
+        local v=CreateFromMixins(ScrollBoxListViewMixin)
+        local init=function() end
+        v:SetElementInitializer("UIPanelButtonTemplate",init)
+        local key,fn=v:GetFactoryDataFromElementData({})
+        T.eq(key,"UIPanelButtonTemplate")
+        T.eq(fn,init)
+        local cache=CreateTemplateInfoCache()
+        local calls=0
+        cache:SetInfoAddedCallback(function() calls=calls+1 end)
+        local info=cache:GetTemplateInfo(key)
+        T.ok(info)
+        T.eq(cache:GetTemplateInfo(key),info)
+        T.eq(calls,1)
+        cache:FlushTemplateInfos()
+        T.eq(next(cache:GetTemplateInfos()),nil)
+        cache:GetTemplateInfo(key)
+        T.eq(calls,2)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("scroll view gaps: "..client.." variable heights, spacing and last row bounds",function()
+        local st=trackingClient(client)
+        local v=CreateFromMixins(ScrollBoxListLinearViewMixin)
+        v:Init(2,3,0,0,4)
+        v:SetElementInitializer("Frame",function() end)
+        v:SetElementExtentCalculator(function(_,row) return row end)
+        v:SetDataProvider(CreateDataProvider({10,20,30,40}))
+        local offset,visible=13,20
+        local box={GetUpperPadding=function() return 2 end,GetExtentPadding=function() return 5 end,
+            GetDerivedScrollOffset=function() return offset end,GetVisibleExtent=function() return visible end}
+        v:RecalculateExtent(box)
+        T.eq(v:GetExtent(),117)
+        T.eq(v:GetExtentUntil(box,3),38)
+        T.eq(v:GetDataScrollOffset(box),16)
+        T.same({v:CalculateDataIndices(box)},{2,2})
+        offset=97
+        T.same({v:CalculateDataIndices(box)},{4,4})
+        v:SetElementExtentCalculator(nil)
+        v:SetElementExtent(10)
+        offset=16
+        v:RecalculateExtent(box)
+        T.eq(v:GetExtent(),57)
+        T.same({v:CalculateDataIndices(box)},{2,3})
+        v:SetVirtualized(false)
+        T.same({v:CalculateDataIndices(box)},{1,4})
+        visible=0
+        T.same({v:CalculateDataIndices(box)},{0,0})
+        T.same({ScrollBoxViewUtil.CheckDataIndicesReturn(1,1000)},{1,1000})
+        local path="ScrollBoxViewUtil.CheckDataIndicesReturn"
+        -- Late Era failures report the callback path without private arguments.
+        local expected=client=="era" and st.installedFrom[path]=="blizzard-ui" and path or "unsupported index range"
+        T.raises(function() ScrollBoxViewUtil.CheckDataIndicesReturn(1,1001) end,expected)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("scroll view gaps: "..client.." bidirectional registration and interpolation compatibility",function()
+        trackingClient(client)
+        local function control()
+            local c=CreateFromMixins(CallbackRegistryMixin)
+            c:OnLoad()
+            c:SetUndefinedEventsAllowed(true)
+            function c:CanInterpolateScroll() return self.interpolate end
+            function c:SetInterpolateScroll(value) self.interpolate=value end
+            function c:SetScrollPercentage(value) self.pos=value self.moves=(self.moves or 0)+1 end
+            function c:SetScrollAllowed(value) self.allowed=value end
+            return c
+        end
+        local box,bar=control(),control()
+        function box:Init(view) self.view=view end
+        function box:GetVisibleExtentPercentage() return .4 end
+        function box:CalculatePanExtentPercentage() return .2 end
+        function bar:Init(visible,pan) self.visible,self.pan=visible,pan end
+        function bar:SetVisibleExtentPercentage(p) self.visible=p end
+        function bar:SetPanExtentPercentage(p) self.pan=p end
+        box.interpolate=true
+        ScrollUtil.InitScrollBoxWithScrollBar(box,bar,{tag=1})
+        T.eq(box.interpolate,false)
+        T.eq(bar.visible,.4)
+        T.eq(bar.pan,.2)
+        T.eq(box.view.tag,1)
+        ScrollUtil.RegisterScrollBoxWithScrollBar(box,bar)
+        box:TriggerEvent("OnScroll",.5,.6,.3)
+        T.eq(bar.pos,.5)
+        T.eq(bar.pan,.3)
+        T.eq(bar.moves,1)
+        bar:TriggerEvent("OnScroll",.75)
+        T.eq(box.pos,.75)
+        T.eq(box.moves,1)
+        bar:TriggerEvent("OnAllowScrollChanged",false)
+        T.eq(box.allowed,false)
+        box:TriggerEvent("OnSizeChanged",100,80,.9)
+        T.eq(bar.visible,.9)
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
+    local prefix="intrinsic events: "..client.." "
+    test(prefix.."frame visibility callbacks survive script replacement",function()
+        trackingClient(client)
+        local f=CreateFrame("EventFrame",nil,UIParent)
+        local seen={}
+        f:RegisterCallback("OnShow",function() seen[#seen+1]="show" end)
+        f:RegisterCallback("OnHide",function() seen[#seen+1]="hide" end)
+        f:SetScript("OnHide",function() seen[#seen+1]="own" end)
+        f:Hide()
+        f:Hide()
+        f:Show()
+        f:SetScript("OnHide",nil)
+        f:Hide()
+        T.same(seen,{"own","hide","show","hide"})
+    end)
+    test(prefix.."scroll events precede addon handlers and size changes follow",function()
+        local st=trackingClient(client)
+        local seen={}
+        st.frames.addonTemplates.IntrinsicScrollProbe={scripts={
+            {handler="OnLoad",compiled=function(f)
+                f:RegisterCallback("OnVerticalScroll",function(_,n) seen[#seen+1]="scroll"..n end,f)
+                f:RegisterCallback("OnSizeChanged",function(_,w,h) seen[#seen+1]=w.."x"..h end,f)
+            end},
+            {handler="OnVerticalScroll",compiled=function() seen[#seen+1]="own" end},
+            {handler="OnSizeChanged",compiled=function() seen[#seen+1]="size" end},
+        }}
+        local f=CreateFrame("EventScrollFrame",nil,UIParent,"IntrinsicScrollProbe")
+        f:GetScript("OnVerticalScroll")(f,17)
+        f:GetScript("OnSizeChanged")(f,64,12)
+        T.same(seen,{"scroll17","own","size","64x12"})
+        f:SetScript("OnVerticalScroll",function() seen[#seen+1]="new" end)
+        f:GetScript("OnVerticalScroll")(f,2)
+        T.eq(seen[5],"scroll2")
+        T.eq(seen[6],"new")
+    end)
+    test(prefix.."scroll mixin preserves wheel and range payloads",function()
+        trackingClient(client)
+        local f=CreateFromMixins(EventScrollFrameMixin)
+        f:OnLoad_Intrinsic()
+        local seen={}
+        for _,event in ipairs({"OnMouseWheel","OnScrollRangeChanged","OnHorizontalScroll"}) do
+            f:RegisterCallback(event,function(_,...) seen[event]={...} end,f)
+        end
+        f:OnMouseWheel_Intrinsic(-1,7)
+        f:OnScrollRangeChanged_Intrinsic(5,21)
+        f:OnHorizontalScroll_Intrinsic(3)
+        T.same(seen,{OnMouseWheel={-1},OnScrollRangeChanged={5,21},OnHorizontalScroll={3}})
+    end)
+    test(prefix.."button and edit box retain native methods and callback payloads",function()
+        trackingClient(client)
+        local b=CreateFrame("EventButton",nil,UIParent)
+        local e=CreateFrame("EventEditBox",nil,UIParent)
+        local click,changed
+        b:RegisterCallback("OnClick",function(_,key,down) click={key,down} end,b)
+        b:GetScript("OnClick")(b,"LeftButton",false)
+        T.same(click,{"LeftButton",false})
+        e:RegisterCallback("OnTextChanged",function(_,box,user) changed={box,user} end,e)
+        e:SetText("value")
+        e:GetScript("OnTextChanged")(e,true)
+        T.eq(changed[1],e)
+        T.eq(changed[2],true)
+        T.eq(e:GetInputText(),"value")
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("intrinsic events: "..client.." size and scroll setters dispatch only actual changes",function()
+        trackingClient(client)
+        local f=CreateFrame("EventScrollFrame",nil,UIParent)
+        local child=CreateFrame("Frame",nil,f)
+        child:SetSize(300,400)
+        f:SetScrollChild(child)
+        local seen={}
+        for _,event in ipairs({"OnSizeChanged","OnHorizontalScroll","OnVerticalScroll"}) do
+            f:RegisterCallback(event,function(_,...) seen[#seen+1]={event,...} end,f)
+        end
+        f:SetSize(120,60)
+        f:SetSize(120,60)
+        f:SetWidth(110)
+        f:SetHeight(70)
+        f:SetVerticalScroll(17)
+        f:SetVerticalScroll(17)
+        f:SetHorizontalScroll(9)
+        T.same(seen,{{"OnSizeChanged",120,60},{"OnSizeChanged",110,60},{"OnSizeChanged",110,70},
+            {"OnVerticalScroll",17},{"OnHorizontalScroll",9}})
+    end)
+end
+test("intrinsic events: addon XML creates interactive controls at level 9 only",function()
+    local xml=H.xmlModule()
+    local tree=xml.parse([[
+        <Ui>
+            <EventButton name="SampleEventButton"/>
+            <Frame name="SampleEventParent"><Frames>
+                <EventEditBox parentKey="Input"/>
+                <EventScrollFrame parentKey="Pane"/>
+            </Frames></Frame>
+        </Ui>]])
+    local legacy=xml.items(tree,false)
+    T.eq(#legacy,1)
+    T.eq(#legacy[1].def.children,0)
+    for _,client in ipairs({"era","forever"}) do
+        trackingClient(client)
+        for _,item in ipairs(xml.items(tree,true)) do H.xmlWidget(item.def) end
+        local box=SampleEventParent.Input
+        T.ok(SampleEventButton:IsObjectType("Button"))
+        T.ok(SampleEventParent.Pane:IsObjectType("ScrollFrame"))
+        T.ok(box:IsObjectType("EditBox"))
+        local gained
+        box:RegisterCallback("OnEditFocusGained",function(_,self) gained=self end,box)
+        box:SetFocus()
+        T.eq(gained,box)
+        box:ClearFocus()
+    end
+end)
+
+for _,client in ipairs({"era","forever"}) do
+    local prefix="plate driver gaps: "..client.." "
+    test(prefix.."raid targets suppress rarity and widgets hide both icons",function()
+        trackingClient(client)
+        local k=NamePlateConstants
+        SetCVarBitfield(k.INFO_DISPLAY_CVAR,Enum.NamePlateInfoDisplay.RarityIcon,true)
+        local f=Mixin(CreateFrame("Frame"),NamePlateClassificationFrameMixin)
+        f.classificationIndicator=f:CreateTexture()
+        f:OnLoad()
+        f:SetOptions({showClassificationIndicator=true})
+        f:SetExplicitValues({classification="rareelite"})
+        f:SetUnit("target")
+        T.eq(f.classificationAtlasElement,"nameplates-icon-elite-silver")
+        T.ok(f:IsShown())
+        f:SetRaidTargetIndex(2)
+        T.eq(f:IsShown(),false)
+        f:SetRaidTargetIndex(nil)
+        f:SetWidgetsOnlyMode(true)
+        T.eq(f:IsShown(),false)
+        f:SetWidgetsOnlyMode(false)
+        T.ok(f:IsShown())
+        SetCVarBitfield(k.INFO_DISPLAY_CVAR,Enum.NamePlateInfoDisplay.RarityIcon,false)
+        f:OnInfoDisplayCVarChanged()
+        T.eq(f:IsShown(),false)
+        f:SetUnit(nil)
+        T.eq(f:IsEventRegistered("UNIT_CLASSIFICATION_CHANGED"),false)
+        local r=Mixin(CreateFrame("Frame"),NamePlateRaidTargetMixin)
+        r.RaidTargetIcon=r:CreateTexture()
+        r:SetRaidTargetIndex(4)
+        T.ok(r:IsShown())
+        r:SetWidgetsOnlyMode(true)
+        T.eq(r:IsShown(),false)
+        r:SetShowOnlyName(true)
+        T.ok(r:IsShown())
+        r:SetRaidTargetIndex(nil)
+        T.eq(r:IsShown(),false)
+    end)
+    test(prefix.."script plates shadow native units until unregistered",function()
+        local st=trackingClient(client)
+        st.character.set({nameplates={{name="Wolf",guid="Creature-0-0-0-0-1-0000000001"}}})
+        local d=CreateFromMixins(NamePlateDriverMixin)
+        d.scriptNamePlates={}
+        local native=C_NamePlate.GetNamePlateForUnit("nameplate1")
+        T.eq(d:GetNamePlateForUnit("nameplate1"),native)
+        local f=CreateFrame("Frame")
+        d:OnEvent("FORBIDDEN_NAME_PLATE_CREATED",f)
+        T.eq(f:GetUnitFrameTemplate(),"ForbiddenNamePlateUnitFrameTemplate")
+        d:RegisterScriptNamePlate(f,"nameplate1")
+        T.ok(d:IsScriptNamePlateRegistered("nameplate1"))
+        T.eq(d:GetNamePlateForUnit("nameplate1"),f)
+        local seen={}
+        d:ForEachNamePlate(function(plate) seen[plate]=true end)
+        T.ok(seen[native] and seen[f])
+        d:UnregisterScriptNamePlate("nameplate1")
+        T.eq(d:GetNamePlateForUnit("nameplate1"),native)
+    end)
+    test(prefix.."class bars follow the player plate and clear when absent",function()
+        trackingClient(client)
+        local d=CreateFromMixins(NamePlateDriverMixin)
+        d.scriptNamePlates={}
+        local f=CreateFrame("Frame")
+        local health=CreateFrame("Frame",nil,f)
+        f.UnitFrame={HealthBarsContainer=health}
+        d:RegisterScriptNamePlate(f,"player")
+        local mana,alt,mechanic=CreateFrame("Frame"),CreateFrame("Frame"),CreateFrame("Frame")
+        mechanic.paddingOverride=-8
+        d:SetClassNameplateManaBar(mana)
+        d:SetClassNameplateAlternatePowerBar(alt)
+        d:SetClassNameplateBar(mechanic)
+        T.eq(d:GetClassNameplateBar(),mechanic)
+        T.eq(select(2,mana:GetPoint()),health)
+        T.eq(select(2,alt:GetPoint()),mana)
+        T.eq(select(2,mechanic:GetPoint()),alt)
+        T.eq(select(5,mechanic:GetPoint()),-8)
+        d:UnregisterScriptNamePlate("player")
+        d:OnTargetChanged()
+        T.eq(mechanic:IsShown(),false)
+        T.eq(mana:IsShown(),false)
+        T.eq(alt:IsShown(),false)
+    end)
+    test(prefix.."size overrides and classic style use the live settings",function()
+        trackingClient(client)
+        local d=CreateFromMixins(NamePlateDriverMixin)
+        d.scriptNamePlates={}
+        local k,e=NamePlateConstants,Enum.NamePlateStyle
+        SetCVar(k.SIZE_CVAR,Enum.NamePlateSize.Small)
+        SetCVar(k.STYLE_CVAR,e.Classic)
+        T.eq(d:GetNamePlateScale(e.Classic).horizontal,.8)
+        T.eq(d:GetNamePlateScale(e.Modern).horizontal,.75)
+        d:SetBaseNamePlateSize(123,42)
+        T.same({C_NamePlate.GetNamePlateSize()},{123,42})
+        T.ok(NamePlateSetupOptions.useClassicHealthBar)
+        T.eq(NamePlateSetupOptions.castBarHeight,k.CLASSIC_CAST_BAR_HEIGHT*.8)
+        SetCVar(k.STYLE_CVAR,e.Block)
+        d:SetBaseNamePlateSize(nil,nil)
+        local s=d:GetNamePlateScale(e.Block)
+        T.eq(NamePlateSetupOptions.useClassicHealthBar,false)
+        T.eq(NamePlateSetupOptions.castBarHeight,k.LARGE_CAST_BAR_HEIGHT*s.vertical)
+        local w,h=C_NamePlate.GetNamePlateSize()
+        T.eq(w,(k.NAME_PLATE_WIDTH or k.NAMEPLATE_WIDTH)*.75)
+        T.eq(h,k.AURA_ITEM_HEIGHT*.75*tonumber(GetCVar(k.AURA_SCALE_CVAR))+tonumber(GetCVar(k.DEBUFF_PADDING_CVAR))+
+            k.LARGE_HEALTH_BAR_HEIGHT*.8+k.LARGE_CAST_BAR_HEIGHT*.8)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    local prefix="plate driver gaps: "..client.." "
+    test(prefix.."slot reuse emits removal before addition without recreating a frame",function()
+        local st=trackingClient(client)
+        local a={name="Boar",guid="Creature-0-0-0-0-1-0000000001"}
+        local b={name="Wolf",guid="Creature-0-0-0-0-2-0000000002"}
+        local function change(rows)
+            local out={}
+            for _,event in ipairs(st.character.set({nameplates=rows})) do
+                if event[1]=="NAME_PLATE_CREATED" then out[#out+1]="created"
+                else out[#out+1]=event[1].." "..event[2] end
+            end
+            return out
+        end
+        T.same(change({a,b}),{"created","NAME_PLATE_UNIT_ADDED nameplate1","created","NAME_PLATE_UNIT_ADDED nameplate2"})
+        local frame=C_NamePlate.GetNamePlateForUnit("nameplate1")
+        T.same(change({b,a}),{"NAME_PLATE_UNIT_REMOVED nameplate1","NAME_PLATE_UNIT_REMOVED nameplate2",
+            "NAME_PLATE_UNIT_ADDED nameplate1","NAME_PLATE_UNIT_ADDED nameplate2"})
+        T.eq(C_NamePlate.GetNamePlateForUnit("nameplate1"),frame)
+        T.eq(UnitName(frame:GetUnit()),"Wolf")
+        T.same(change({b,a}),{})
+        T.same(change({b}),{"NAME_PLATE_UNIT_REMOVED nameplate2"})
+        T.same(change({b,a}),{"NAME_PLATE_UNIT_ADDED nameplate2"})
+    end)
+    test(prefix.."stock driver acquires a player plate and releases its pooled unit frame",function()
+        trackingClient(client)
+        local d=NamePlateDriverFrame
+        local plate=Mixin(CreateFrame("Frame"),NamePlateScriptBaseMixin)
+        d:OnNamePlateCreated(plate)
+        d:RegisterScriptNamePlate(plate,"player")
+        d:OnEvent("NAME_PLATE_UNIT_ADDED","player")
+        local frame=plate.UnitFrame
+        T.eq(frame:GetNamePlateFrame(),plate)
+        T.eq(frame.unit,"player")
+        T.eq(plate:GetUnit(),"player")
+        T.eq(d.pools:GetNumActive(),1)
+        d:OnEvent("NAME_PLATE_UNIT_REMOVED","player")
+        T.eq(rawget(plate,"UnitFrame"),nil)
+        T.eq(plate:GetUnit(),nil)
+        T.eq(d.pools:GetNumActive(),0)
+        T.eq(frame:IsEventRegistered("UNIT_AURA"),false)
+        d:UnregisterScriptNamePlate("player")
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("plate driver gaps: "..client.." native plate frames follow token changes and release on reset",function()
+        local st=trackingClient(client)
+        local d=NamePlateDriverFrame
+        st.character.set({nameplates={{name="Wolf",hostile=true},{name="Boar",hostile=true}}})
+        local first,second=unpack(C_NamePlate.GetNamePlates())
+        T.eq(d.pools:GetNumActive(),2)
+        T.eq(first.UnitFrame:GetNamePlateFrame(),first)
+        T.eq(first.UnitFrame.unit,"nameplate1")
+        T.eq(second.UnitFrame.unit,"nameplate2")
+        local old=second.UnitFrame
+        st.character.set({nameplates={{name="Owl",hostile=true}}})
+        T.eq(d.pools:GetNumActive(),1)
+        T.eq(first.UnitFrame:GetNamePlateFrame(),first)
+        T.eq(UnitName(first.UnitFrame.unit),"Owl")
+        T.eq(second:GetUnit(),nil)
+        T.eq(second:IsShown(),false)
+        T.eq(rawget(second,"UnitFrame"),nil)
+        if first.UnitFrame~=old then T.eq(old:IsEventRegistered("UNIT_AURA"),false) end
+        st.character.set({reset=true})
+        T.eq(d.pools:GetNumActive(),0)
+        T.eq(first:IsShown(),false)
+    end)
+end
+test("plate driver gaps: Forever level border follows focus and target on a pooled frame",function()
+    local st=trackingClient("forever")
+    st.character.set({nameplates={{name="Wolf"}}})
+    local level=C_NamePlate.GetNamePlateForUnit("nameplate1").UnitFrame.PlayerLevelDiffFrame
+    T.eq(level:GetNumPoints(),2)
+    T.eq(select(4,level:GetPoint()),5)
+    T.eq(level.selectedBorder:GetAtlas(),"ui-hud-nameplates-levelindicator-rectangle-selected")
+    level:SetIsFocus(true)
+    T.ok(level.selectedBorder:IsShown())
+    level:SetIsTarget(true)
+    level:SetIsFocus(false)
+    T.ok(level.selectedBorder:IsShown())
+    level:SetIsTarget(false)
+    T.eq(level.selectedBorder:IsShown(),false)
+    T.eq(level:ShouldDisplay(nil),false)
+    T.eq(level:ShouldDisplay("nameplate1"),true)
+    T.eq(level:GetDifficultyColor(2),FAIR_DIFFICULTY_COLOR)
+    T.eq(level:GetDifficultyColor(3),DIFFICULT_DIFFICULTY_COLOR)
+end)
+for _,client in ipairs({"era","forever"}) do
+    test("plate driver gaps: "..client.." border updates align the sides and preserve an optional top",function()
+        trackingClient(client)
+        local b=Mixin(CreateFrame("Frame"),NamePlateBorderTemplateMixin)
+        b.Top,b.Bottom,b.Left,b.Right=b:CreateTexture(),b:CreateTexture(),b:CreateTexture(),b:CreateTexture()
+        b.Textures={b.Top,b.Bottom,b.Left,b.Right}
+        b:SetVertexColor(.5,.6,.7,1)
+        T.eq(b.Right:GetVertexColor(),.5)
+        b:SetUnderlineColor(.1,.2,.3,.8)
+        T.eq(select(4,b.Top:GetVertexColor()),0)
+        T.eq(select(4,b.Bottom:GetVertexColor()),.8)
+        b:SetBorderSizes(3,1,5,1)
+        b:UpdateSizes()
+        local function pixels(region,value)
+            if client=="era" then return PixelUtil.GetNearestPixelSize(value,region:GetEffectiveScale(),1) end
+            return value
+        end
+        T.eq(b.Left:GetWidth(),pixels(b.Left,3))
+        T.eq(b.Bottom:GetHeight(),pixels(b.Bottom,3))
+        T.eq(select(5,b.Left:GetPoint()),pixels(b.Left,5))
+        T.eq(select(5,b.Right:GetPoint(2)),pixels(b.Right,-3))
+    end)
+end
+local function foreverModel()
+    local st=uisClient("forever",H.uiSourceDir("forever"))
+    st.onUIFailure=function(path) error(path) end
+    local m=Mixin(CreateFrame("PlayerModel"),ModelFrameMixin)
+    m.controlFrame=CreateFrame("Frame")
+    m:OnLoad(.8,.2,.5)
+    return m
+end
+test("model controls: Forever rotation, held controls and callbacks",function()
+    local m=foreverModel()
+    T.eq(m.rotation,.5)
+    T.ok(m:IsEventRegistered("UI_SCALE_CHANGED"))
+    m:ApplyRotation(1,false)
+    T.eq(m.calls.SetRotation[2],false)
+    m:ApplyRotation(0)
+    T.eq(m.calls.SetRotation[2],true)
+    local x=10
+    H.stub(_G,"GetCursorPosition",function() return x,20 end)
+    local down,up
+    function m:PostMouseDown(button) down=button end
+    function m:PostMouseUp(button) up=button end
+    m:OnMouseDown("LeftButton")
+    x=12
+    m:OnUpdate(.1)
+    T.eq(m.rotation,2*MODELFRAME_DRAG_ROTATION_CONSTANT)
+    m:OnMouseUp("LeftButton")
+    T.eq(down,"LeftButton")
+    T.eq(up,down)
+    local b=CreateFrame("Button")
+    b:SetButtonState("PUSHED")
+    m:UpdateRotation(b,b,.5,1)
+    T.ok(math.abs(m.rotation-2*MODELFRAME_DRAG_ROTATION_CONSTANT-math.pi)<1e-8)
+    m:OnMouseWheel(100)
+    T.eq(m.zoomLevel,.8)
+    m:ResetModel()
+    T.eq(m.zoomLevel,.2)
+    T.eq(m.rotation,.5)
+end)
+test("model controls: Forever alternate form pan, overlay ownership and hide",function()
+    local m=foreverModel()
+    local x,y=0,0
+    H.stub(_G,"GetCursorPosition",function() return x,y end)
+    H.stub(_G,"UnitRace",function() return "Worgen","Worgen" end)
+    H.stub(_G,"UnitSex",function() return 2 end)
+    H.stub(C_PlayerInfo,"GetAlternateFormInfo",function() return true,true end)
+    local a,b=CreateFrame("Frame"),CreateFrame("Frame")
+    m:StartPanning(a)
+    m:StartPanning(b)
+    T.eq(a.model,nil)
+    T.eq(b.model,m)
+    x,y=5000,5000
+    m:OnUpdate(0)
+    local scale=UIParent:GetEffectiveScale()*m:GetModelScale()
+    T.same({m:GetPosition()},{0,.4*scale,1.3*scale})
+    m:OnLeave()
+    T.ok(m.controlFrame:IsShown())
+    m:OnHide()
+    T.eq(m.panning,false)
+    T.eq(b:IsShown(),false)
+    T.eq(m.controlFrame:IsShown(),false)
+    m:OnMouseDown("RightButton")
+    T.ok(m.panning)
+    m:OnMouseUp("RightButton")
+    T.eq(m.panning,false)
+end)
+for _,client in ipairs({"era","forever"}) do
+    local function camera()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure=function(path) error(path) end
+        local scene=CreateFrame("ModelScene")
+        scene:SetSize(300,400)
+        function scene:IsLeftMouseButtonDown() return false end
+        function scene:IsRightMouseButtonDown() return false end
+        local c=CameraRegistry:CreateCameraByType("OrbitCamera")
+        T.ok(c)
+        c:SetOwningScene(scene)
+        return c,scene
+    end
+    local function info()
+        return {target=CreateVector3D(1,2,3),zoomedTargetOffset=CreateVector3D(0,0,2),
+            yaw=0,pitch=0,roll=0,zoomedYawOffset=0,zoomedPitchOffset=0,zoomedRollOffset=0,
+            minZoomDistance=4,maxZoomDistance=12,zoomDistance=8,flags=0}
+    end
+    test("orbit controls: "..client.." spline dimensions, segments and reset",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure=function(path) error(path) end
+        for n=1,4 do
+            local s=CreateCatmullRomSpline(n)
+            T.eq(s:GetNumDimensions(),n)
+            s:AddPoint(unpack({0,1,2,3},1,n))
+            T.eq(s:CalculatePointOnGlobalCurve(0),nil)
+            s:AddPoint(unpack({2,3,4,5},1,n))
+            s:AddPoint(unpack({4,5,6,7},1,n))
+            T.eq(s:GetNumPoints(),3)
+            T.same({s:CalculatePointOnGlobalCurve(.25)},{unpack({.875,1.875,2.875,3.875},1,n)})
+            T.eq(s:CalculatePointOnGlobalCurve(1),4)
+            T.eq(s:GetPoint(3),4)
+            s:ClearPoints()
+            T.eq(s:GetNumPoints(),0)
+        end
+    end)
+    test("orbit controls: "..client.." registry isolation, attachment and input modes",function()
+        local c,scene=camera()
+        T.eq(c:GetCameraType(),"OrbitCamera")
+        T.eq(c:GetZoomDistance(),8)
+        T.eq(c:GetDerivedZoomDistance(),8)
+        T.same({c:GetDerivedTarget()},{0,0,.25})
+        T.eq(CameraRegistry:CreateCameraByType("unknown"),nil)
+        local other=CameraRegistry:CreateCameraByType("OrbitCamera")
+        T.ok(c~=other)
+        c:OnMouseWheel(10)
+        T.eq(c:GetZoomDistance(),6)
+        c:SetOwningScene(scene)
+        T.eq(c:GetZoomDistance(),6)
+        c:SetLeftMouseButtonYMode(ORBIT_CAMERA_MOUSE_MODE_PITCH_ROTATION,true)
+        c:AdjustYaw(2,3,.25)
+        T.eq(c:GetPitch(),.75)
+        T.eq(c:GetYaw(),math.pi-.5)
+        T.same({c:GetLeftYMouseButtonYMode()},{2,true})
+        local old
+        function c:OnRemoved() old=self:GetOwningScene() end
+        c:SetOwningScene(nil)
+        T.eq(old,scene)
+        T.eq(c:GetOwningScene(),nil)
+    end)
+    test("orbit controls: "..client.." pan tracks scene dimensions and zoom, target shifts follow axes",function()
+        local c,scene=camera()
+        c:ApplyFromModelSceneCameraInfo(info(),1,1)
+        c:HandleMouseMovement(ORBIT_CAMERA_MOUSE_MODE_TARGET_HORIZONTAL,2,true)
+        c:HandleMouseMovement(ORBIT_CAMERA_MOUSE_MODE_TARGET_VERTICAL,1,true)
+        T.same({c:GetTarget()},{1,0,4})
+        c:HandleMouseMovement(ORBIT_CAMERA_MOUSE_PAN_HORIZONTAL,50,false)
+        c:HandleMouseMovement(ORBIT_CAMERA_MOUSE_PAN_VERTICAL,100,false)
+        c:SynchronizeCamera()
+        local zoom=8-1/512
+        T.same({c:GetPosition()},{-7,-.1*zoom,5+.2*zoom})
+        scene:SetSize(0,0)
+        c:ApplyFromModelSceneCameraInfo(info(),1,1)
+        c:HandleMouseMovement(ORBIT_CAMERA_MOUSE_PAN_VERTICAL,1,false)
+        c:SynchronizeCamera()
+        T.same({c:GetPosition()},{-7,2,4+zoom})
+        c:SetMaxZoomDistance(4)
+        T.eq(c:GetZoomAvailable(),false)
+        T.eq(c:GetZoomDistance(),4)
+    end)
+    test("orbit controls: "..client.." applied pose, light, interpolation and scene delta",function()
+        local c,scene=camera()
+        c:ApplyFromModelSceneCameraInfo(info(),1,1)
+        T.same({scene:GetCameraPosition()},{-7,2,4})
+        c:SetAlignLightToOrbitDelta(true)
+        c:OnUpdate(1/60)
+        T.same({scene:GetLightDirection()},{scene:GetCameraForward()})
+        c:SetYaw(1)
+        c:SetYawInterpolationAmount(.25)
+        c:UpdateInterpolationTargets(1/60)
+        T.eq(c:GetInterpolatedOrientation(),.25)
+        c:SnapAllInterpolatedValues()
+        T.eq(c:GetInterpolatedOrientation(),1)
+        c:SetTarget(5,6,7)
+        c:SetZoomPercent(.75)
+        local nextInfo=info()
+        nextInfo.target=CreateVector3D(0,0,0)
+        nextInfo.yaw=2
+        nextInfo.zoomDistance=6
+        c:ApplyFromModelSceneCameraInfo(nextInfo,1,2)
+        T.eq(c:GetYaw(),3)
+        T.eq(c:GetZoomDistance(),8)
+        T.same({c:GetTarget()},{4,4,4})
+        c:SetAlignLightToOrbitDelta(false)
+        T.eq(c:ShouldAlignLightToOrbitDelta(),false)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("orbit controls: "..client.." cursor movement applies once across frame readers",function()
+        local st=uisClient(client,H.uiSourceDir(client),{start=1,frameStep=.125})
+        st.onUIFailure=function(path) error(path) end
+        st.character.set({input={pointer={120,130}}})
+        st.advance(.125)
+        local c=CameraRegistry:CreateCameraByType("OrbitCamera")
+        local scene=CreateFrame("ModelScene")
+        function scene:IsLeftMouseButtonDown() return true end
+        function scene:IsRightMouseButtonDown() return false end
+        c:SetOwningScene(scene)
+        c:ApplyFromModelSceneCameraInfo({target=CreateVector3D(0,0,0),zoomedTargetOffset=CreateVector3D(0,0,0),
+            yaw=0,pitch=0,roll=0,zoomedYawOffset=0,zoomedPitchOffset=0,zoomedRollOffset=0,
+            minZoomDistance=2,maxZoomDistance=4,zoomDistance=2,flags=0},1,1)
+        local moves={}
+        scene:SetScript("OnUpdate",function(_,dt)
+            moves[#moves+1]={GetCursorDelta()}
+            c:OnUpdate(dt)
+        end)
+        st.character.set({input={pointer={132,126}}})
+        T.same({GetCursorDelta()},{12,-4})
+        local _,err=st.advance(.25)
+        T.eq(err,nil)
+        T.same(moves,{{12,-4},{0,0}})
+        T.ok(math.abs(c:GetYaw()+12*.008/UIParent:GetEffectiveScale())<1e-8)
+        H.moveCursor(nil,100,100)
+        local x,y=GetCursorPosition()
+        T.same({GetCursorDelta()},{x-132,y-126})
+        st.character.set({reset=true})
+        T.same({GetCursorDelta()},{0,0})
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    local function talentFrame()
+        local st=uisClient(client,H.uiSourceDir(client),{start=1,frameStep=.125})
+        st.onUIFailure=function(path) error(path) end
+        st.character.set({traits={configs={[4]={ID=4,treeIDs={7},systemID=8,nodes={
+            [9]={ID=9,ranksPurchased=1,isVisible=false,entryIDs={11},maxRanks=3,costs={{ID=2,amount=3}}}},
+            currencies={[7]={{traitCurrencyID=2,quantity=5}}},subTrees={[6]={ID=6}}}},
+            trees={[7]={nodes={9},info={rootNodeID=9,minZoom=1,maxZoom=2}}},
+            entries={[11]={definitionID=12}},definitions={[12]={spellID=456}}}})
+        local f=CreateFrame("Frame",nil,UIParent,"TalentFrameBaseTemplate")
+        f:SetSize(400,300)
+        f:SetPoint("CENTER")
+        f:SetConfigIDBySystemID(8)
+        T.eq(f:GetConfigID(),4)
+        T.eq(f:GetTalentTreeID(),7)
+        return f,st
+    end
+    test("talent frame gaps: "..client.." node updates invalidate only affected caches",function()
+        local f,st=talentFrame()
+        local node=f:GetAndCacheNodeInfo(9)
+        local entry=f:GetAndCacheEntryInfo(11)
+        T.eq(node.ranksPurchased,1)
+        T.eq(f:GetAndCacheDefinitionInfo(entry.definitionID).spellID,456)
+        T.eq(f:GetAndCacheSubTreeInfo(6).ID,6)
+        local count=0
+        local b={UpdateNodeInfo=function() count=count+1 end}
+        f:OnButtonNodeIDSet(b,nil,9)
+        T.eq(f:GetRootTalentButton(),b)
+        f:OnEvent("TRAIT_NODE_CHANGED_PARTIAL",9,{isAvailable=false,ranksPurchased=2})
+        T.eq(node.ranksPurchased,2)
+        T.eq(node.isAvailable,false)
+        f:OnEvent("TRAIT_NODE_CHANGED",9)
+        f:OnEvent("TRAIT_NODE_CHANGED_PARTIAL",9,{ranksPurchased=3})
+        T.eq(node.ranksPurchased,2)
+        T.eq(count,1)
+        T.ok(f:IsNodeInfoCacheDirty(9))
+        f:ForceNodeInfoUpdate(9)
+        T.eq(count,2)
+        T.eq(f:GetAndCacheNodeInfo(9).ranksPurchased,1)
+        T.eq(f:GetAndCacheEntryInfo(11),entry)
+        f:OnEvent("TRAIT_NODE_ENTRY_UPDATED",11)
+        local _,err=st.advance(.125)
+        T.eq(err,nil)
+        T.eq(f.entryInfoCache[11],nil)
+        T.eq(f:GetScript("OnUpdate"),nil)
+    end)
+    test("talent frame gaps: "..client.." currencies, listener ownership and deferred tree refresh",function()
+        local f=talentFrame()
+        T.ok(f:CanAfford(f:GetNodeCost(9)))
+        T.eq(f:CanAfford({{ID=2,amount=6}}),false)
+        T.eq(f:CanAfford({{ID=99,amount=1}}),false)
+        f:SetTreeCurrencyDisplayTextCallback(function(v,w,h) return v.traitCurrencyID.."/"..w.."/"..h end)
+        T.eq(f:GetTreeCurrencyDisplayText(2,20,30),"2/20/30")
+        T.eq(f:GetTreeCurrencyTextByIndex(1,20,30),"5 2/20/30")
+        local seen={}
+        f:RegisterCallback("TalentButtonNodeUpdated",function(_,id) seen[#seen+1]=id end,seen)
+        f:RegisterNodeForUpdateInfoEvent(9)
+        f:OnButtonUpdateNodeInfo(9)
+        f:DeregisterNodeForUpdateInfoEvent(9)
+        f:OnButtonUpdateNodeInfo(9)
+        T.same(seen,{9})
+        f:Hide()
+        f:SetConfigID(4,true)
+        T.ok(f:IsTreeDirty())
+        f:Show()
+        T.ok(not f:IsTreeDirty())
+        f:SetConfigID(999)
+        T.eq(f:GetConfigID(),4)
+    end)
+    test("talent frame gaps: "..client.." pan and zoom limits use scaled tree extents",function()
+        local f=talentFrame()
+        f.ButtonsParent:SetSize(400,300)
+        f:SetZoomLevel(4)
+        T.eq(f:GetZoomLevel(),2)
+        local w,h=f:GetPanExtents()
+        T.ok(w>0 and h>0)
+        f:SetBasePanOffset(4,6)
+        f:SetPanOffset(-10,10000)
+        T.same({f:GetPanOffset()},{4,h+6})
+        f:SetEdgePanningEnabled(true)
+        T.ok(f:IsEdgePanningEnabled())
+        f.ButtonsParent:StartPanning()
+        T.ok(f:IsPanning())
+        f.ButtonsParent:StopPanning()
+        T.ok(not f:IsPanning())
+        f:AdjustZoomLevel(-8)
+        T.same({f:GetPanOffset()},{4,6})
+    end)
+    test("talent frame gaps: "..client.." public pool proxy returns one result and resets once per new object",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        local c=CreateFramePoolCollection()
+        local resets={}
+        local function reset(_,b,new) resets[#resets+1]=not not new end
+        local p,fresh=c:GetOrCreatePool("BUTTON",UIParent,"TalentButtonCircleTemplate",reset)
+        T.eq(fresh,nil)
+        local b=p:Acquire()
+        T.same(resets,{true})
+        p:Release(b)
+        local other,created=c:GetOrCreatePool("BUTTON",UIParent,"TalentButtonCircleTemplate",reset)
+        T.eq(other,p)
+        T.eq(created,nil)
+        T.eq(other:Acquire(),b)
+        T.same(resets,{true,false})
+    end)
+    test("talent frame gaps: "..client.." pooled button retains ownership and releases node references",function()
+        local f,st=talentFrame()
+        local t=st.character.state().traits
+        t.configs[4].nodes[9]={ID=9,type=Enum.TraitNodeType.Single,isVisible=true,isAvailable=true,
+            meetsEdgeRequirements=true,canPurchaseRank=true,canRefundRank=true,ranksPurchased=1,activeRank=1,
+            currentRank=1,maxRanks=2,activeEntry={entryID=11,rank=1},entryIDs={11},flags=0,ranksIncreased=0,
+            posX=120,posY=10,visibleEdges={}}
+        t.entries[11]={type=Enum.TraitNodeEntryType.SpendCircle,definitionID=12,entryCost={}}
+        t.definitions[12]={overrideName="Test",spellID=21,overrideIcon=121}
+        f:LoadTalentTree()
+        local b=f:GetRootTalentButton()
+        T.ok(b)
+        T.eq(b:GetTalentFrame(),f)
+        T.eq(b:GetEntryID(),11)
+        T.eq(b:GetDefinitionInfo().spellID,21)
+        T.eq(f:HasAnyPurchasedRanks(),true)
+        T.eq(f:GetButtonsInDefaultOrder()[1],b)
+        T.eq(f:GetButtonsInEdgeOrder()[1],b)
+        f:OnUpdate()
+        T.eq(f.buttonsWithDirtyEdges[b],nil)
+        f:ReleaseTalentButton(b)
+        T.eq(f:GetRootTalentButton(),nil)
+        T.eq(b:IsShown(),false)
+        T.eq(f:InstantiateTalentButton(9),b)
+        f:ReleaseAllTalentButtons()
+        T.eq(f.talentButtonCollection:GetNumActive(),0)
+    end)
+    test("talent frame gaps: "..client.." selection popup reuses displays and respects its base button",function()
+        local f,st=talentFrame()
+        local t=st.character.state().traits
+        t.configs[4].nodes[9]={ID=9,type=Enum.TraitNodeType.Selection,isVisible=true,isAvailable=true,
+            meetsEdgeRequirements=true,canPurchaseRank=true,canRefundRank=true,ranksPurchased=1,activeRank=1,
+            currentRank=1,maxRanks=2,activeEntry={entryID=11,rank=1},entryIDs={11,12},flags=0,ranksIncreased=0,
+            posX=120,posY=10,visibleEdges={}}
+        for id=11,12 do
+            t.entries[id]={type=Enum.TraitNodeEntryType.SpendCircle,definitionID=id,entryCost={},maxRanks=2,isAvailable=true}
+            t.definitions[id]={overrideName="Test",spellID=id,overrideIcon=121}
+        end
+        f:LoadTalentTree()
+        local b=f:GetRootTalentButton()
+        f:ShowSelections(b,{11,12},true,11,{})
+        T.ok(f:AreSelectionsOpen(b))
+        T.eq(f.SelectionChoiceFrame:GetSelectionCount(),2)
+        T.eq(f.talentDisplayFramePool:GetNumActive(),2)
+        f:HideSelections(CreateFrame("Button"))
+        T.ok(f:AreSelectionsOpen(b))
+        f:HideSelections(b)
+        T.eq(f:AreSelectionsOpen(b),false)
+        f:ShowSelections(b,{12},true,12,{})
+        T.eq(f.talentDisplayFramePool:GetNumActive(),1)
+        T.eq(f.SelectionChoiceFrame.selectionFrameArray[1]:GetEntryID(),12)
+    end)
+    test("talent frame gaps: "..client.." conditions keep strongest gate and next required level",function()
+        local f,st=talentFrame()
+        local rank=Enum.TraitConditionType.RanksAllowed
+        st.character.state().traits.conditions={
+            {type=rank,isMet=false,playerLevel=40,tooltipFormat="%d"},
+            {type=rank,isMet=false,playerLevel=25,tooltipFormat="%d"},
+            {type=10,isGate=true,spentAmountRequired=3,tooltipFormat="%d points"},
+            {type=10,isGate=true,spentAmountRequired=6,tooltipFormat="%d points"},
+            {type=12,isSufficient=true,isMet=true},{type=12,isMet=false,isAlwaysMet=true,tooltipFormat="unneeded"}}
+        local tip=CreateFrame("GameTooltip",nil,UIParent,"GameTooltipTemplate")
+        T.ok(f:AddConditionsToTooltip(tip,{1,2,3,4,5,6},true))
+        T.eq(tip:NumLines(),3)
+        T.eq(tip.lines[2].left,RED_FONT_COLOR:WrapTextInColorCode("25"))
+        T.eq(tip.lines[3].left,RED_FONT_COLOR:WrapTextInColorCode("6 points"))
+        function f:GetIncomingEdgeInfoForNode() return {{type=Enum.TraitEdgeType.RequiredForAvailability,isActive=false}} end
+        T.eq(f:AddEdgeRequirementsToTooltip(tip,9,false),client=="forever")
+    end)
+    test("talent frame gaps: "..client.." tree and definition reads never mutate the fixture",function()
+        local f,st=talentFrame()
+        local traits=st.character.state().traits
+        f:GetAndCacheDefinitionInfo(12).spellID=222
+        T.eq(traits.definitions[12].spellID,456)
+        f:GetAndCacheEntryInfo(11).definitionID=3
+        T.eq(traits.entries[11].definitionID,12)
+        f:GetTreeInfo().rootNodeID=4
+        T.eq(traits.trees[7].info.rootNodeID,9)
+        f:GetTreeNodes()[1]=0
+        T.eq(traits.trees[7].nodes[1],9)
+    end)
+    test("talent frame gaps: "..client.." nested invalidation survives the current update",function()
+        local f,st=talentFrame()
+        local cfg=st.character.state().traits.configs[4]
+        local before=f:GetAndCacheNodeInfo(9)
+        cfg.nodes[9].ranksPurchased=2
+        local b={GetNodeID=function() return 9 end,GetEntryID=function() return 11 end}
+        local log={}
+        function b:UpdateNodeInfo()
+            log[#log+1]=f:GetAndCacheNodeInfo(9).ranksPurchased
+            f:MarkEntryInfoCacheDirty(11)
+        end
+        function b:UpdateEntryInfo() log[#log+1]="entry" end
+        function f:EnumerateAllTalentButtons() return next,{[b]=true} end
+        f:MarkNodeInfoCacheDirty(9)
+        f:MarkEntryInfoCacheDirty(11)
+        f:OnUpdate()
+        T.same(log,{2})
+        T.eq(before.ranksPurchased,1)
+        T.ok(f:GetScript("OnUpdate"))
+        f:OnUpdate()
+        T.same(log,{2,"entry"})
+    end)
+    test("talent frame gaps: "..client.." display-only controls block writes and detect locked state",function()
+        local f=talentFrame()
+        Mixin(f,TalentFrameDisplayOnlyMixin)
+        local invoked=false
+        local locked,msg=f:IsLocked()
+        T.eq(locked,true)
+        T.eq(msg,nil)
+        T.eq(f:AttemptConfigOperation(function() invoked=true;return true end),false)
+        T.eq(invoked,false)
+    end)
+    test("talent frame gaps: "..client.." commits block edits until matching result or timeout",function()
+        local f,st=talentFrame()
+        f.enableCommitCastBar=false
+        f.enableCommitSpinner=true
+        f.enableCommitEndFlash=false
+        f.maximumCommitTime=.25
+        local commits=0
+        function f:CommitConfigInternal() commits=commits+1;return true end
+        T.ok(f:CommitConfig())
+        T.ok(f:IsCommitInProgress())
+        T.ok(f.DisabledOverlay:IsShown())
+        f:CommitConfig()
+        T.eq(commits,1)
+        T.eq(f:PurchaseRank(9),false)
+        f:OnEvent("TRAIT_CONFIG_UPDATED",2)
+        T.ok(f:IsCommitInProgress())
+        f:OnEvent("TRAIT_CONFIG_UPDATED",4)
+        T.eq(f:IsCommitInProgress(),false)
+        T.eq(f.DisabledOverlay:IsShown(),false)
+        f:CommitConfig()
+        local _,err=st.advance(.25)
+        T.eq(err,nil)
+        T.eq(f:IsCommitInProgress(),false)
+        T.eq(f.previousCommitUpdateReason,TalentFrameBaseMixin.CommitUpdateReasons.CommitFailed)
+    end)
+end
+test("talent frame gaps: XML resolves dotted globals at level 9 without metatable lookups",function()
+    for _,level9 in ipairs({false,true}) do
+        if uisRestore then uisRestore() end
+        uisRestore=H.snapshot()
+        T.finally(function() if uisRestore then uisRestore();uisRestore=nil end end)
+        local st=H.stubClient({client=H.clientSurface("era","."),widgets=true,gameData=true,level8=true,level9=level9})
+        local fn=function() end
+        _G.TraitLookup=setmetatable({live={callback=fn}},{__index=function() error("unexpected lookup") end})
+        st.frames.addonTemplates.FxTraitLookup={keyValues={
+            {"direct","TraitLookup","global"},{"nested","TraitLookup.live.callback","global"},
+            {"absent","TraitLookup.missing.callback","global"},{"bad","TraitLookup..live","global"}}}
+        local f=CreateFrame("Frame",nil,UIParent,"FxTraitLookup")
+        T.eq(f.direct,TraitLookup)
+        T.eq(rawget(f,"nested"),level9 and fn or nil)
+        T.eq(rawget(f,"bad"),nil)
+        T.eq(rawget(f,"absent"),nil)
+    end
+end)
+for _,client in ipairs({"era","forever"}) do
+    test("talent frame gaps: "..client.." rejected predictions preserve the last accepted value",function()
+        uisClient(client,H.uiSourceDir(client))
+        local value=true
+        local p=CreatePredictedSetting({getFunction=function() return value end,setFunction=function(v) return v~=7 end})
+        p:Set(false)
+        p:Set(7)
+        T.eq(p:Get(),false)
+        p:Clear()
+        T.eq(p:Get(),true)
+        local toggle=CreatePredictedToggle({getFunction=function() return value end,toggleFunction=function() value=not value end})
+        toggle:Toggle()
+        T.eq(toggle:Get(),false)
+        toggle:UpdateCurrentValue()
+        toggle:Toggle()
+        T.eq(toggle:Get(),true)
+    end)
+end
+test("talent frame gaps: Forever PvP slot unlock and prediction reconcile against the client",function()
+    withRealData()
+    local st=uisClient("forever",H.uiSourceDir("forever"))
+    st.onUIFailure=function(path) error(path) end
+    local hits={}
+    st.onMeasured=function(path,kind) hits[path]=kind end
+    local idle=C_SpecializationInfo.GetPvpTalentSlotInfo(1)
+    T.eq(idle.enabled,false)
+    T.eq(idle.level,0)
+    T.eq(select("#",GetPvpTalentInfoByID(1)),0)
+    T.eq(hits["C_SpecializationInfo.GetPvpTalentSlotInfo"],"exact")
+    T.eq(hits.GetPvpTalentInfoByID,"exact")
+    hits={}
+    st.character.set({player={level=20},traits={pvpTalentSlots={{enabled=false,level=30,availableTalentIDs={77,88}}},
+        pvpTalentInfo={[77]={name="Sprint",icon=707},[88]={name="Dash",icon=808}}}})
+    local slot=CreateFrame("Button",nil,UIParent,"PvpTalentSlotTemplate")
+    slot:SetUp(1)
+    T.eq(slot:IsEnabled(),false)
+    local tr=st.character.state().traits
+    tr.pvpTalentSlots[1].enabled=true
+    slot:Update()
+    T.ok(slot.New:IsShown())
+    slot:OnEnter()
+    T.eq(slot.New:IsShown(),false)
+    local calls=0
+    H.stub(_G,"LearnPvpTalent",function(id,index) calls=calls+1;return index==1 and id==77 end)
+    slot:SetSelectedTalent(77)
+    slot:SetSelectedTalent(77)
+    T.eq(calls,1)
+    T.eq(slot.TalentName:GetText(),"Sprint")
+    T.eq(slot.Texture:GetTexture(),707)
+    tr.pvpTalents={88}
+    slot:OnEvent("PLAYER_PVP_TALENT_UPDATE")
+    T.eq(slot:GetSelectedTalent(),88)
+    T.eq(slot.TalentName:GetText(),"Dash")
+    slot:SetPendingTalentRemoval(true)
+    T.eq(slot:GetSelectedTalent(),nil)
+    slot:OnHide()
+    T.eq(slot:IsEventRegistered("PLAYER_PVP_TALENT_UPDATE"),false)
+    local info=C_SpecializationInfo.GetPvpTalentSlotInfo(1)
+    info.availableTalentIDs[1]=900
+    T.eq(tr.pvpTalentSlots[1].availableTalentIDs[1],77)
+    T.eq(hits["C_SpecializationInfo.GetPvpTalentSlotInfo"],nil)
+    T.eq(hits.GetPvpTalentInfoByID,nil)
+    st.character.set({traits={pvpTalentSlots={},pvpTalentInfo={}}})
+    T.eq(C_SpecializationInfo.GetPvpTalentSlotInfo(1),nil)
+    T.eq(hits["C_SpecializationInfo.GetPvpTalentSlotInfo"],nil)
+    st.character.set({reset=true})
+    T.eq(C_SpecializationInfo.GetPvpTalentSlotInfo(1).enabled,false)
+    T.eq(hits["C_SpecializationInfo.GetPvpTalentSlotInfo"],"exact")
+end)
+test("viewer item gaps: spell priority, aura replacement, alerts and reset",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"))
+    local item=CreateFromMixins(CooldownViewerItemDataMixin)
+    local info={spellID=17,linkedSpellIDs={18,19},isKnown=true}
+    local events={}
+    function item:OnAuraInstanceInfoCleared(id,instance) events[#events+1]={id,instance} end
+    function item:RefreshData() self.refreshes=(self.refreshes or 0)+1 end
+    H.stub(_G,"CooldownViewerSettings",{GetDataProvider=function() return {
+        GetCooldownInfoForID=function(_,id) T.eq(id,71) return info end,
+        GetCooldownDefaults=function() return {category=3} end,
+    } end})
+    st.capi.get().cooldownViewer={[71]={alertTypes={2,5}}}
+    item:SetCooldownID(71)
+    item:SetCooldownID(71)
+    T.eq(item.refreshes,1)
+    T.eq(item:GetDefaultCooldownCategory(),3)
+    T.eq(item:GetSpellID(),17)
+    T.eq(item:SetOverrideSpell(21),true)
+    T.eq(item:GetSpellID(),21)
+    info.overrideTooltipSpellID=22
+    T.eq(item:GetSpellID(),22)
+    T.eq(item:UpdateLinkedSpell(18),true)
+    T.eq(item:GetSpellID(),18)
+    T.eq(item:GetAssociatedAuraSpellPriority(19),1)
+    T.eq(item:GetAssociatedAuraSpellPriority(17),4)
+    item:SetAuraInstanceInfo({spellId=24,auraInstanceID=101},"player")
+    T.eq(item:GetSpellID(),24)
+    function item:IsActivelyCast() return true end
+    T.eq(item:GetSpellID(),18)
+    item:SetAuraInstanceInfo({spellId=25,auraInstanceID=102},"target")
+    T.eq(item:GetSpellID(),25)
+    item:ClearAuraInstanceInfo()
+    T.same(events,{{24,101},{25,102}})
+    T.eq(item:UpdateLinkedSpell(17),true)
+    T.eq(item:SetOverrideSpell(nil),true)
+    T.eq(info.previousOverrideSpellID,21)
+    T.eq(item:CanTriggerAlertType(5),true)
+    st.capi.get().cooldownViewer[71].alertTypes={2}
+    T.eq(item:CanTriggerAlertType(5),true)
+    item:SetCooldownID(71,true)
+    T.eq(item:CanTriggerAlertType(5),false)
+    item:SetTotemData({slot=4})
+    T.eq(item:GetTotemSlot(),4)
+    item:ClearCooldownID()
+    T.eq(item:GetTotemSlot(),nil)
+    T.eq(item:GetCooldownInfo(),nil)
+    T.eq(item.refreshes,3)
+end)
+test("viewer item gaps: late overrides, charge deadlines and edit visibility",function()
+    uisClient("forever",H.uiSourceDir("forever"))
+    local item=CreateFromMixins(CooldownViewerCooldownItemMixin)
+    item.cooldownInfo={spellID=34,overrideSpellID=35,spellCategoryID=42}
+    item.cooldownID=44
+    local refreshes=0
+    function item:RefreshData() refreshes=refreshes+1 end
+    function item:SetShown(shown) self.shown=shown end
+    item:MarkDirty()
+    item:Clean()
+    item:Clean()
+    T.eq(refreshes,1)
+    T.eq(item:IsActivelyCast(),true)
+    item.isOnActualCooldown,item.cooldownStartTime,item.cooldownDuration=true,GetTime()+1,10
+    T.eq(item:IsOnCooldown(),true)
+    item.cooldownStartTime=0
+    T.eq(item:IsOnCooldown(),false)
+    item:SetOverrideSpell(nil)
+    T.eq(item:NeedsCooldownUpdate(35,36),true)
+    T.eq(item:NeedsCooldownUpdate(36,37),false)
+    T.eq(item:NeedsCooldownUpdate(36,37,42,nil,88),true)
+    T.eq(item:GetSpellID(item:GetCooldownDataSource(4)),37)
+    T.eq(item:GetSpellID(item:GetCooldownDataSource(1)),34)
+    item:AddChargeGainedAlertTime(2,12)
+    item:AddChargeGainedAlertTime(2,14)
+    T.eq(item:ShouldTriggerChargeGainedAlert(12),nil)
+    T.eq(item:ShouldTriggerChargeGainedAlert(14),true)
+    T.eq(item:ShouldTriggerChargeGainedAlert(14),nil)
+    item:RefreshActive()
+    T.eq(item.shown,true)
+    item.cooldownID=nil
+    item:RefreshActive()
+    T.eq(item.shown,false)
+    item:SetIsEditing(true)
+    T.eq(item.shown,true)
+end)
+for _,client in ipairs({"era","forever"}) do
+    test("money display gaps: "..client.." player balance, trade events and font selection",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.character.set({money=20000,trade={open=true,playerMoney=1250,targetMoney=42}})
+        PickupPlayerMoney(33)
+        T.eq(GetCursorMoney(),33)
+        T.eq(GetPlayerTradeMoney(),1250)
+        local f=CreateFrame("Frame","CTMoneySample",UIParent,"MoneyFrameTemplate")
+        SmallMoneyFrame_OnLoad(f)
+        T.eq(f.moneyType,"PLAYER")
+        T.ok(f:IsEventRegistered("PLAYER_MONEY"))
+        T.eq(not not f:IsEventRegistered("ACCOUNT_MONEY"),client=="forever")
+        MoneyFrame_OnEvent(f,"PLAYER_MONEY")
+        T.eq(f.staticMoney,18717)
+        MoneyFrame_SetType(f,"TARGET_TRADE")
+        MoneyFrame_OnEvent(f,"PLAYER_TRADE_MONEY")
+        T.eq(f.staticMoney,18717)
+        f:Hide()
+        MoneyFrame_OnEvent(f,"TRADE_MONEY_CHANGED")
+        T.eq(f.staticMoney,18717)
+        f:Show()
+        MoneyFrame_OnEvent(f,"TRADE_MONEY_CHANGED")
+        T.eq(f.staticMoney,42)
+        local colors={}
+        for _,button in ipairs({f.GoldButton,f.SilverButton,f.CopperButton}) do
+            button.SetNormalFontObject=function(_,font) colors[#colors+1]=font end
+        end
+        f.small=1
+        SetMoneyFrameColor("CTMoneySample","red")
+        T.eq(#colors,3)
+        T.ok(colors[1]==NumberFontNormalRightRed and colors[2]==colors[1] and colors[3]==colors[1])
+        f.small=0
+        SetMoneyFrameColor(f,"white")
+        T.ok(colors[4]==NumberFontNormalLargeRight)
+        T.eq(GetMoneyFrame(1),nil)
+    end)
+    test("money display gaps: "..client.." denomination reuse, hidden copper and width",function()
+        uisClient(client,H.uiSourceDir(client))
+        local frame=Mixin(CreateFrame("Frame"),MoneyDisplayFrameMixin)
+        for _,kind in ipairs({"Gold","Silver","Copper"}) do
+            local coin=Mixin(CreateFrame("Frame",nil,frame),MoneyDenominationDisplayMixin)
+            frame[kind.."Display"]=coin
+            coin.Icon=coin:CreateTexture()
+            coin.Text=coin:CreateFontString()
+            coin.displayType=MoneyDenominationDisplayType[kind]
+            coin:OnLoad()
+        end
+        frame.hideCopper=true
+        frame:OnLoad()
+        frame:SetResizeToFit(true)
+        frame:SetAmount(10509)
+        T.eq(frame:GetAmount(),10509)
+        T.eq(frame.GoldDisplay.amount,1)
+        T.eq(frame.SilverDisplay.amount,5)
+        T.eq(frame.CopperDisplay.amount,9)
+        T.ok(not frame.CopperDisplay:IsShown())
+        T.eq(frame:GetWidth(),frame.GoldDisplay:GetWidth()+36)
+        frame:SetAmount(0)
+        T.ok(not frame.GoldDisplay:IsShown() and frame.SilverDisplay:IsShown())
+        T.eq(frame:GetWidth(),frame.SilverDisplay:GetWidth())
+        frame.CopperDisplay:SetForcedHidden(false)
+        frame.CopperDisplay:SetFormatter(function(n) return "coin"..n end)
+        frame:SetAmount(4)
+        T.eq(frame.CopperDisplay.Text:GetText(),"coin4")
+        T.ok(frame.CopperDisplay.Icon:IsShown())
+        SetCVar("colorblindMode","1")
+        frame:SetAmount(7)
+        T.eq(frame.CopperDisplay.Text:GetText(),"coin7"..COPPER_AMOUNT_SYMBOL)
+        T.ok(not frame.CopperDisplay.Icon:IsShown())
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("money display gaps: "..client.." presets and independent formatter settings",function()
+        uisClient(client,H.uiSourceDir(client))
+        local fmt,p=MoneyFormatterUtil,MoneyFormatterPresets
+        local config=fmt.CreateFormatterConfig()
+        T.eq(fmt.FormatMoney(0,p.Compact),"")
+        T.eq(fmt.FormatMoney(0,p.CompactWithZero),"0|A:coin-copper:14:14:2:0|a")
+        config:SetTextureMarkupOptions(10,12)
+        T.eq(fmt.FormatMoney(10000,config),"1"..CreateAtlasMarkup("coin-gold",10,12,0,0))
+        SetCVar("colorblindMode","1")
+        T.eq(fmt.FormatMoney(10001,p.Compact),"1g 1c")
+        T.eq(fmt.FormatMoney(10001,p.ShowLowerWithZero),"1g 0s 1c")
+        T.eq(fmt.FormatMoney(0,p.ShowAll),"0g 0s 0c")
+        config:SetDisplayMode(MoneyFormatterDisplayMode.Full)
+        config:SetMinDenomination(Enum.CurrencyType.Silver)
+        T.eq(fmt.FormatMoney(109,config),"1 Silver")
+        config:SetDisplayMode(MoneyFormatterDisplayMode.Abbreviated)
+        config:SetValueFormatter(function(n,kind) if kind==Enum.CurrencyType.Gold then return "("..n..")" end end)
+        T.eq(fmt.FormatMoney(20109,config),"(2)g 1s")
+        config:SetZeroDisplayText("Free")
+        T.eq(fmt.FormatMoney(0,config),"Free")
+        T.eq(fmt.FormatMoney(0,p.ShowLowerWithZero),"0c")
+    end)
+end
+test("chat delivery gaps: legacy Era chat aliases share parser, history and command isolation",function()
+    local st=uisClient("era",H.uiSourceDir("era"))
+    local box=ChatFrame1EditBox
+    local lines={}
+    box.AddHistoryLine=function(_,text) lines[#lines+1]=text end
+    box:SetChatType("SAY")
+    box:SetText("/w Example ready")
+    ChatEdit_SendText(box,true)
+    T.eq(#st.sent,1)
+    T.eq(st.sent[1].message,"ready")
+    T.eq(st.sent[1].target,"Example")
+    T.eq(#lines,1)
+    T.ok(ChatEdit_SendText==ChatFrameEditBoxMixin.SendText)
+    T.ok(ChatEdit_SetDeactivated==ChatFrameEditBoxMixin.Deactivate)
+    box:SetText("/run CTUnexpectedExecution = true")
+    ChatEdit_SendText(box,true)
+    T.eq(_G.CTUnexpectedExecution,nil)
+    T.eq(#st.sent,1)
+    T.eq(box:GetText(),"")
+end)
+for _,client in ipairs({"era","forever"}) do
+    test("chat delivery gaps: "..client.." runner delivers warnings and clears only boss notices",function()
+        local toc=client=="era" and ERA or FOREVER
+        T.eq(ok(9,function(ctx)
+            local f=RaidWarningFrame
+            ctx.fire("CHAT_MSG_RAID_WARNING",unpack({"Stack","Scout"},1,RaidWarningFrameMixin and 18 or 17))
+            ctx.fire("RAID_BOSS_EMOTE","%s targets %s","Scout",5,false)
+            ctx.advance(0)
+            local boss=RaidBossEmoteFrame
+            local text
+            if RaidWarningFrameMixin then text=f:GetLowestMessage():GetText()
+            else text=boss.slot1:GetText() end
+            ctx.fire("CLEAR_BOSS_EMOTES")
+            ctx.advance(0)
+            if RaidWarningFrameMixin then return text,f:GetFirstMessage():GetText(),f:GetActiveMessageCount()==1 end
+            return text,f.slot1:GetText(),not boss.slot1:IsShown()
+        end,toc),"returned [Scout targets Scout, Stack, true]")
+    end)
+end
+test("chat delivery gaps: Forever custom warnings select a subset and edit visibility",function()
+    uisClient("forever",H.uiSourceDir("forever"))
+    local f=Mixin(CreateFrame("Frame"),RaidWarningFrameMixin)
+    f.messageTypes={RaidWarningUtil.MessageType.BGSystem}
+    f:OnLoad()
+    T.ok(f:IsEventRegistered("CHAT_MSG_BG_SYSTEM_ALLIANCE"))
+    T.ok(not f:IsEventRegistered("RAID_BOSS_WHISPER"))
+    f:SetIsInEditMode(false)
+    T.eq(f:IsShown(),false)
+    f:SetIsInEditMode(true)
+    T.eq(f:IsShown(),true)
+    f:OnEvent("CHAT_MSG_BG_SYSTEM_ALLIANCE","Captured")
+    f:SetIsInEditMode(false)
+    T.ok(f:IsShown())
+    T.eq(f:GetFirstMessage():GetText(),"Captured")
+    f:ClearMessages()
+    T.eq(f:IsShown(),false)
+end)
+for _,client in ipairs({"era","forever"}) do
+    test("voice control gaps: "..client.." speaker slider and deafen state follow attachment and hiding",function()
+        uisClient(client,H.uiSourceDir(client))
+        local f=Mixin(CreateFrame("Frame"),UnitPopupVoiceLevelsMixin)
+        f.Slider=Mixin(CreateFrame("Slider",nil,f),PropertyBindingMixin,PropertySliderMixin,UnitPopupVoiceSpeakerVolumeSliderMixin)
+        f.Toggle=Mixin(CreateFrame("Button",nil,f),PropertyBindingMixin,PropertyButtonMixin,UnitPopupToggleDeafenMixin)
+        f.Toggle.Icon=f.Toggle:CreateTexture()
+        f.Text=f:CreateFontString()
+        f.Slider:SetMinMaxValues(0,100)
+        f.Slider:OnLoad()
+        f.Toggle:OnLoad()
+        f:OnLoad()
+        f:OnShow()
+        T.ok(f.Toggle:IsEventRegistered("VOICE_CHAT_DEAFENED_CHANGED"))
+        C_VoiceChat.SetOutputVolume(35)
+        f:OnAttach()
+        T.eq(f.Slider:GetValue(),35)
+        f.Slider:OnValueChanged(50,false)
+        T.eq(C_VoiceChat.GetOutputVolume(),35)
+        T.eq(f.Text:GetText(),"50%")
+        f.Slider:OnValueChanged(61,true)
+        T.eq(C_VoiceChat.GetOutputVolume(),61)
+        T.eq(f.Text:GetText(),"61%")
+        f.Slider:UnregisterPropertyChangeHandler("OnValueChanged")
+        f.Slider:OnValueChanged(8,true)
+        T.eq(f.Text:GetText(),"61%")
+        local before=C_VoiceChat.IsDeafened()
+        f.Toggle:OnClick()
+        T.eq(C_VoiceChat.IsDeafened(),not before)
+        f:OnHide()
+        T.ok(not f.Toggle:IsEventRegistered("VOICE_CHAT_DEAFENED_CHANGED"))
+    end)
+    test("voice control gaps: "..client.." reused member controls consult current context and stop callbacks",function()
+        uisClient(client,H.uiSourceDir(client))
+        local f=Mixin(CreateFrame("Frame"),UnitPopupVoiceLevelsMixin)
+        local control=Mixin(CreateFrame("Slider",nil,f),PropertyBindingMixin,PropertySliderMixin,UnitPopupVoiceMemberInfoMixin)
+        local first,second={value=34},{value=71}
+        control:SetAccessorFunction(function(loc) return loc.value end)
+        control:SetMutatorFunction(function(loc,n) loc.value=n end)
+        f:SetContextData({playerLocation=first,voiceMemberID=1,voiceChannelID=17})
+        T.eq(control:CallAccessor(),34)
+        T.eq(f:GetVoiceChannelID(),17)
+        f:SetContextData({playerLocation=second,voiceMemberID=2,voiceChannelID=18})
+        T.eq(f:GetVoiceMemberID(),2)
+        control:OnValueChanged(55,true)
+        T.eq(first.value,34)
+        T.eq(second.value,55)
+        local calls=0
+        control:RegisterStateUpdateEvent("PLAYER_LOGIN",function(self,amount) T.eq(self,control) calls=calls+amount end)
+        control:OnEvent("PLAYER_LOGIN",3)
+        control:UnregisterStateUpdateEvent("PLAYER_LOGIN")
+        control:OnEvent("PLAYER_LOGIN",5)
+        T.eq(calls,3)
+        control:SetVisibilityQueryFunction(function() return false end)
+        control:UpdateVisibleState()
+        T.eq(control:IsShown(),false)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("voice control gaps: "..client.." stock speaker template refreshes its label and icon",function()
+        uisClient(client,H.uiSourceDir(client))
+        local f=CreateFrame("Frame",nil,UIParent,"UnitPopupVoiceSpeakerVolumeTemplate")
+        f:Hide()
+        f:Show()
+        C_VoiceChat.SetOutputVolume(36)
+        C_VoiceChat.SetDeafened(false)
+        f:OnAttach()
+        T.eq(f.Slider:GetValue(),36)
+        T.eq(f.Text.Text:GetText(),"36%")
+        f.Toggle:Click()
+        T.eq(C_VoiceChat.IsDeafened(),true)
+        T.eq(f.Toggle.Icon:GetAtlas(),"voicechat-icon-speaker-mute")
+        f:Hide()
+        T.ok(not f.Toggle:IsEventRegistered("VOICE_CHAT_DEAFENED_CHANGED"))
+    end)
+end
+test("tooltip handler gaps: Forever preserves nil arguments, filters lines and isolates callback failures",function()
+    uisClient("forever",H.uiSourceDir("forever"))
+    local tip=CreateFrame("GameTooltip",nil,UIParent,"GameTooltipTemplate")
+    local info=CreateBaseTooltipInfo("GetBagItem",1,nil,3,nil)
+    T.eq(info.getterArgs.n,4)
+    local calls={}
+    local function mark(s) calls[#calls+1]=s end
+    local p=TooltipDataProcessor
+    local kind=Enum.TooltipDataType.Item
+    p.AddTooltipPreCall(p.AllTypes,function(t,d) if t==tip and d.type==kind then mark("all") end end)
+    p.AddTooltipPreCall(kind,function() mark("item") end)
+    p.AddLinePreCall(4,function(_,line) mark("global") return line.leftText=="skip" end)
+    p.AddLinePostCall(4,function(_,line) mark("line"..line.lineIndex) end)
+    local errors=0
+    H.stub(_G,"geterrorhandler",function() return function() errors=errors+1 end end)
+    p.AddTooltipPostCall(kind,function() error("callback failure") end)
+    p.AddTooltipPostCall(kind,function() mark("post") end)
+    info.getterFunction=function(...)
+        T.eq(select("#",...),4)
+        T.eq(select(3,...),3)
+        return {type=kind,dataInstanceID=41,lines={{type=5,leftText="exclude"},{type=4,leftText="skip"},
+            {type=4,leftText="show",rightText="value"}}}
+    end
+    info.excludeLines={5}
+    info.linePreCall=function(_,line) mark(line.leftText) end
+    info.linePostCall=function() mark("local") end
+    info.tooltipPostCall=function() mark("done") end
+    T.eq(tip:ProcessInfo(info),true)
+    T.eq(tip:NumLines(),1)
+    T.eq(H.tooltipLines(tip)[1].right,"value")
+    T.eq(table.concat(calls,","),"all,item,skip,global,show,global,local,line1,done,post")
+    T.eq(tip:HasDataInstanceID(41),true)
+    T.eq(errors,1)
+    T.eq(tip:GetProcessingTooltipInfo(),info)
+end)
+test("tooltip handler gaps: Forever append preserves primary and rebuild refreshes only matching instances",function()
+    uisClient("forever",H.uiSourceDir("forever"))
+    local tip=CreateFrame("GameTooltip",nil,UIParent,"GameTooltipTemplate")
+    local name="before"
+    local function read(id)
+        return {type=Enum.TooltipDataType.Item,dataInstanceID=id,lines={{type=0,leftText=name..id}}}
+    end
+    H.stub(C_TooltipInfo,"GetItemByID",read)
+    T.eq(tip:ProcessInfo(CreateBaseTooltipInfo("GetItemByID",3)),true)
+    tip:AppendInfoWithSpacer("GetItemByID",4)
+    T.eq(tip:NumLines(),3)
+    T.eq(tip:GetTooltipData().dataInstanceID,3)
+    T.eq(tip:GetProcessingTooltipInfo().tooltipData.dataInstanceID,4)
+    tip:OnEvent("TOOLTIP_DATA_UPDATE",8)
+    T.ok(not tip.shouldRefreshData)
+    tip:OnEvent("TOOLTIP_DATA_UPDATE",4)
+    T.eq(tip.shouldRefreshData,true)
+    name="after"
+    tip:RefreshData()
+    T.eq(tip.shouldRefreshData,false)
+    T.eq(tip:NumLines(),3)
+    T.eq(H.tooltipLines(tip)[3].left,"after4")
+    T.eq(tip:ProcessInfo({append=true,getterFunction=function() end}),false)
+    T.ok(tip:IsShown())
+    T.eq(tip:ProcessInfo({getterFunction=function() end}),false)
+    T.ok(not tip:IsShown())
+end)
+test("tooltip handler gaps: Forever direct mixin access reads exact bag slot and honors a denied call",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"))
+    st.character.set({bags={[0]={size=2,slots={{id=999101,name="Held",link="item:999101:3"}}}}})
+    local tip=CreateFrame("GameTooltip",nil,UIParent,"GameTooltipTemplate")
+    local mix=GameTooltipDataMixin
+    T.eq(mix.SetBagItem(tip,0,1),true)
+    T.eq(tip:GetPrimaryTooltipData().id,999101)
+    T.eq(H.tooltipLines(tip)[1].left,"Held")
+    T.eq(tip:GetPrimaryTooltipInfo().getterName,"GetBagItem")
+    H.stub(C_RestrictedActions,"CheckAllowProtectedFunctions",function() return false end)
+    T.eq(mix.SetBagItem(tip,0,2),false)
+    T.eq(tip:GetPrimaryTooltipData().id,999101)
+end)
+test("tooltip handler gaps: Forever all 81 accessor pairs preserve arity and strip callable values",function()
+    uisClient("forever",H.uiSourceDir("forever"))
+    local tip=CreateFrame("GameTooltip",nil,UIParent,"GameTooltipTemplate")
+    function tip:ProcessInfo(info) return info end
+    local count=0
+    for key,fn in pairs(TooltipDataHandlerMixin) do
+        if key:match("^Set") and key~="SetInfoBackdropStyle" then
+            local getter="Get"..key:sub(4)
+            T.eq(type(C_TooltipInfo[getter]),"function",getter)
+            local info=fn(tip,3,nil,function() error("unexpected callback") end,nil)
+            T.eq(info.getterName,getter,key)
+            T.eq(info.getterArgs.n,4,key)
+            T.eq(info.getterArgs[1],3,key)
+            T.eq(info.getterArgs[3],nil,key)
+            count=count+1
+        end
+    end
+    T.eq(count,81)
+end)
+test("tooltip handler gaps: Forever runner refreshes stock data on the next frame and clearing stops replay",function()
+    T.eq(ok(9,function(ctx)
+        local calls=0
+        local function getter()
+            calls=calls+1
+            return {type=Enum.TooltipDataType.Item,dataInstanceID=76,lines={{type=0,leftText="tick"..calls}}}
+        end
+        GameTooltip:SetOwner(UIParent,"ANCHOR_NONE")
+        GameTooltip:ProcessInfo({getterFunction=getter})
+        ctx.fire("TOOLTIP_DATA_UPDATE",76)
+        ctx.advance(.2)
+        local count=GameTooltip:NumLines()
+        GameTooltip:ClearLines()
+        GameTooltip:RefreshData()
+        return calls,count,GameTooltip:NumLines()
+    end,FOREVER),"returned [2, 1, 0]")
+end)
+test("tooltip handler gaps: Forever world cursor follows hovered data and clears after leaving",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"))
+    local tip=CreateFrame("GameTooltip",nil,UIParent,"GameTooltipTemplate")
+    st.capi.get().tooltipData={worldCursor={name="Chest",description="Locked"}}
+    tip:SetWorldCursor(Enum.WorldCursorAnchorType.Cursor)
+    T.eq(tip:GetAnchorType(),"ANCHOR_CURSOR")
+    T.eq(H.tooltipLines(tip)[1].left,"Chest")
+    T.ok(tip:IsShown())
+    st.capi.get().tooltipData={}
+    tip:SetWorldCursor(Enum.WorldCursorAnchorType.Cursor)
+    T.ok(not tip:IsShown())
+end)
+for _,client in ipairs({"era","forever"}) do
+    test("tooltip handler gaps: "..client.." restriction query follows frame protection and combat",function()
+        uisClient(client,H.uiSourceDir(client))
+        local ordinary=CreateFrame("Frame")
+        local secure=CreateFrame("Button",nil,UIParent,"SecureActionButtonTemplate")
+        local allowed=C_RestrictedActions.CheckAllowProtectedFunctions
+        H.stub(_G,"InCombatLockdown",function() return false end)
+        T.eq(allowed(ordinary),true)
+        T.eq(allowed(secure),true)
+        H.stub(_G,"InCombatLockdown",function() return true end)
+        T.eq(allowed(ordinary),true)
+        T.eq(allowed(secure,true),false)
+        H.stub(ordinary,"IsForbidden",function() return true end)
+        T.eq(allowed(ordinary),false)
+    end)
+end
+test("tooltip handler gaps: global and template tooltips read the same exact GUID and forget cleared instances",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"))
+    st.character.set({bags={[0]={size=2,slots={{id=6948,name="One",link="item:6948:1"},{id=6948,name="Two",link="item:6948:2"}}}}})
+    local guid=C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(0,2))
+    T.ok(guid)
+    for _,tip in ipairs({GameTooltip,CreateFrame("GameTooltip",nil,UIParent,"GameTooltipTemplate")}) do
+        T.eq(tip:SetItemByGUID(guid),true)
+        T.eq(H.tooltipLines(tip)[1].left,"Two")
+        T.eq(tip:GetPrimaryTooltipData().guid,guid)
+        local name,link,id=tip:GetItem()
+        T.eq(name,"Hearthstone")
+        T.eq(link,"item:6948:2")
+        T.eq(id,6948)
+        tip:ClearLines()
+        T.eq(tip:GetProcessingTooltipInfo(),nil)
+        T.eq(tip:GetPrimaryTooltipData(),nil)
+    end
+end)
+for _,client in ipairs({"era","forever"}) do
+    test("quality color gaps: "..client.." world quest quality follows client keys and wardrobe results are fresh",function()
+        uisClient(client,H.uiSourceDir(client))
+        local q=Enum.ItemQuality
+        local world=client=="era" and LE_WORLD_QUEST_QUALITY_RARE or Enum.WorldQuestQuality.Rare
+        local rare=ColorManager.GetColorDataForWorldQuestQuality(world)
+        T.ok(rare and rare==ITEM_QUALITY_COLORS[q.Rare])
+        T.eq(ColorManager.GetColorDataForWorldQuestQuality(999),nil)
+        local border=ColorManager.GetAtlasDataForWardrobeSetItemQuality(q.Rare)
+        T.eq(border.atlas,"loottab-set-itemborder-blue")
+        border.atlas=nil
+        T.eq(ColorManager.GetAtlasDataForWardrobeSetItemQuality(q.Rare).atlas,"loottab-set-itemborder-blue")
+        T.eq(ColorManager.GetAtlasDataForWardrobeSetItemQuality(q.Epic).atlas,"loottab-set-itemborder-purple")
+        if client=="era" then T.eq(ColorManager.GetAtlasDataForWardrobeSetItemQuality(q.Good).atlas,nil) end
+        T.eq(ColorManager.GetAtlasDataForWardrobeSetItemQuality(999).atlas,nil)
+    end)
+end
+test("quality color gaps: Forever color updates isolate defaults, override data and atlas selection",function()
+    uisClient("forever",H.uiSourceDir("forever"))
+    local m,api=ColorManager,C_ColorOverrides
+    local key,q=Enum.ColorOverride.ItemQualityRare,Enum.ItemQuality.Rare
+    local color=CreateColor(1,0,0,1)
+    local initial=ITEM_QUALITY_COLORS[q].hex
+    T.eq(api.GetColorOverrideInfo(key),nil)
+    api.SetColorOverride(key,color)
+    color.r=0
+    local info=api.GetColorOverrideInfo(key)
+    T.eq(info.overrideType,key)
+    T.eq(info.overrideColor.r,1)
+    info.overrideColor.g=1
+    T.eq(api.GetColorForQuality(q).g,0)
+    T.eq(m.GetColorDataForItemQuality(q).hex,initial)
+    local seen={}
+    EventRegistry:RegisterCallback("OnColorDataUpdated",function()
+        seen[#seen+1]=m.GetColorDataForWorldQuestQuality(Enum.WorldQuestQuality.Rare).hex
+    end,seen)
+    m.UpdateColorData()
+    T.eq(m.GetColorDataForItemQuality(q).hex,"|cffff0000")
+    T.eq(m.GetDefaultColorDataForItemQuality(q).hex,initial)
+    T.eq(m.GetColorDataForBagItemQuality(q):GenerateHexColor(),"ffff0000")
+    T.eq(m.GetColorDataForFollowerQuality(Enum.GarrFollowerQuality.Rare).hex,"|cffff0000")
+    T.ok(m.GetColorDataForFollowerQuality(Enum.GarrFollowerQuality.Title)==ITEM_QUALITY_COLORS[Enum.ItemQuality.Epic])
+    T.eq(m.GetAtlasDataForAuctionHouseItemQuality(q).atlas,"auctionhouse-itemicon-border-color")
+    T.eq(m.GetAtlasDataForProfessionsItemQuality(q).atlas,"professions-slot-frame-white")
+    T.eq(m.GetAtlasDataForWardrobeSetItemQuality(q).overrideColor.r,1)
+    T.eq(m.GetAtlasDataForPlayerChoice(q).postfixData.circleBorder,"-border-white")
+    T.eq(m.GetAtlasDataForMawBuff(q).atlas,"jailerstower-animapowerlist-powerborder-white")
+    api.RemoveColorOverride(key)
+    m.UpdateColorData()
+    T.same(seen,{"|cffff0000",initial})
+    T.eq(m.GetAtlasDataForAuctionHouseItemQuality(q).atlas,"auctionhouse-itemicon-border-blue")
+    T.eq(m.GetAtlasDataForMawBuff(q).overrideColor,nil)
+    T.eq(m.GetAtlasDataForNewItemQuality(q),"bags-glow-blue")
+end)
+test("quality color gaps: Forever updates and reset deliver distinct events and restore all channels",function()
+    T.eq(ok(9,function(ctx)
+        local f=CreateFrame("Frame")
+        local calls={}
+        f:RegisterEvent("COLOR_OVERRIDE_UPDATED")
+        f:RegisterEvent("COLOR_OVERRIDES_RESET")
+        f:SetScript("OnEvent",function(_,event,k) calls[#calls+1]=k or event end)
+        local api=C_ColorOverrides
+        local a,b=Enum.ColorOverride.ItemQualityPoor,Enum.ColorOverride.ItemQualityEpic
+        api.SetColorOverride(a,CreateColor(0,1,0))
+        api.SetColorOverride(b,CreateColor(0,0,1))
+        api.RemoveColorOverride(a)
+        ctx.fire("VARIABLES_LOADED")
+        local kept=api.GetColorOverrideInfo(b)~=nil and ITEM_QUALITY_COLORS[Enum.ItemQuality.Epic].hex=="|cff0000ff"
+        api.ClearColorOverrides()
+        ctx.advance(0)
+        return table.concat(calls,","),kept,api.GetColorOverrideInfo(b)==nil
+    end,FOREVER),"returned [0,4,0,COLOR_OVERRIDES_RESET, true, true]")
+end)
+test("icon selection gaps: era grid initializes before callbacks and wraps to the previous row",function()
+    uisClient("era",H.uiSourceDir("era"))
+    local p,buttons=CreateFrame("Frame"),{}
+    BuildIconArray(p,"TestGridIcon",nil,2,2,function(parent,b)
+        T.ok(parent==p and b:GetParent()==parent)
+        buttons[b:GetID()]=b
+        T.eq(b:IsShown(),b:GetID()==1)
+    end)
+    T.eq(#buttons,4)
+    local point,rel,to,x,y=buttons[3]:GetPoint()
+    T.ok(rel==buttons[1])
+    T.same({point,to,x,y},{"TOPLEFT","BOTTOMLEFT",0,-8})
+    T.eq(select(4,buttons[4]:GetPoint()),10)
+    p.toggleFunc=function(self) self.toggled=true end
+    OptionsListButtonToggle_OnClick(buttons[1])
+    T.ok(p.toggled)
+end)
+test("icon selection gaps: era spellbook paginates pet and player with separate limits",function()
+    uisClient("era",H.uiSourceDir("era"))
+    local b=CreateFrame("Button")
+    b:SetID(2)
+    H.stub(_G,"SpellBookFrame",{bookType=BOOKTYPE_SPELL,selectedSkillLine=1,selectedSkillLineOffset=7,selectedSkillLineNumSlots=14})
+    H.stub(_G,"SPELLBOOK_PAGENUMBERS",{[1]=2,[BOOKTYPE_PET]=1})
+    H.stub(_G,"GetSpellBookItemInfo",function(slot,kind) return kind,slot+20 end)
+    T.same({SpellBook_GetSpellBookSlot(b)},{21,BOOKTYPE_SPELL,41})
+    b:SetID(3)
+    T.eq(select("#",SpellBook_GetSpellBookSlot(b)),3)
+    T.eq(SpellBook_GetSpellBookSlot(b),nil)
+    SpellBookFrame.bookType=BOOKTYPE_PET
+    SpellBookFrame.numPetSpells=3
+    T.same({SpellBook_GetSpellBookSlot(b)},{3,BOOKTYPE_PET,23})
+end)
+test("icon selection gaps: era help respects kiosk and routes open and close",function()
+    uisClient("era",H.uiSourceDir("era"))
+    local kiosk=true
+    local f=CreateFrame("Frame")
+    f:Hide()
+    function f:ShowFrame() self:Show() end
+    H.stub(_G,"HelpFrame",f)
+    H.stub(Kiosk,"IsEnabled",function() return kiosk end)
+    H.stub(_G,"HideUIPanel",function(panel) panel:Hide() end)
+    ToggleHelpFrame()
+    T.ok(not f:IsShown())
+    kiosk=false
+    ToggleHelpFrame()
+    T.ok(f:IsShown())
+    ToggleHelpFrame()
+    T.ok(not f:IsShown())
+end)
+local function iconPopup()
+    local p=Mixin(CreateFrame("Frame"),IconSelectorPopupFrameTemplateMixin)
+    local function frame() return CreateFrame("Frame",nil,p) end
+    local selected=Mixin(CreateFrame("Button",nil,p),SelectedIconButtonMixin)
+    selected.Icon=selected:CreateTexture()
+    local labels=frame()
+    labels.Layout=function(self) self.laidOut=true end
+    labels.SelectedIconDescription=labels:CreateFontString()
+    local drop=frame()
+    function drop:SetupMenu(fn) self.menu=fn end
+    p.BorderBox={IconTypeDropdown=drop,SelectedIconArea={SelectedIconButton=selected,SelectedIconText=labels},
+        IconSelectorEditBox=Mixin(CreateFrame("EditBox",nil,p),IconSelectorEditBoxMixin),
+        OkayButton=CreateFrame("Button",nil,p),CancelButton=CreateFrame("Button",nil,p),
+        EditBoxHeaderText=p:CreateFontString(),IconDragArea=frame(),IconSelectionText=frame()}
+    p.editBoxHeaderText="Name"
+    local list=frame()
+    function list:SetSetupCallback(fn) self.setup=fn end
+    function list:AdjustScrollBarOffsets(...) self.offsets={...} end
+    function list:GetSelectedIndex() return self.index end
+    function list:SetSelectedIndex(i) self.index=i end
+    function list:ScrollToSelectedIndex() self.scrolled=true end
+    function list:UpdateSelections() self.updates=(self.updates or 0)+1 end
+    p.IconSelector=list
+    p.iconDataProvider={
+        SetIconTypes=function(self,t) self.types=t end,
+        GetIndexOfIcon=function(_,v) if v==777 then return 1 end end,
+        GetIconByIndex=function(_,i) if i==1 then return 777 end end,
+        GetNumIcons=function() return 1 end,
+    }
+    p:OnLoad()
+    p:OnShow()
+    return p,p.BorderBox,selected,list
+end
+for _,client in ipairs({"era","forever"}) do
+    test("icon selection gaps: "..client.." popup refreshes filter, selection and visibility",function()
+        uisClient(client,H.uiSourceDir(client))
+        local p,b,selected,list=iconPopup()
+        T.ok(IsAnyIconSelectorPopupFrameShown())
+        T.same(list.offsets,client=="era" and {0,18,-1} or {-14,-4,6})
+        T.eq(p:GetNumIcons(),1)
+        list.setup(selected,1,p:GetIconByIndex(1))
+        p:SetIconFilter(IconSelectorPopupFrameIconFilterTypes.Spell)
+        p:SetIconFilter(IconSelectorPopupFrameIconFilterTypes.Spell)
+        T.same(p.iconDataProvider.types,{IconDataProviderIconType.Spell})
+        T.eq(list.updates,1)
+        T.eq(p:GetSelectedIndex(),1)
+        selected:OnClick()
+        T.ok(list.scrolled)
+        selected:SetIconTexture(778)
+        p:ReevaluateSelectedIcon()
+        T.eq(p:GetSelectedIndex(),nil)
+        T.ok(b.SelectedIconArea.SelectedIconText.laidOut)
+        p:OnHide()
+        T.ok(not IsAnyIconSelectorPopupFrameShown())
+    end)
+    test("icon selection gaps: "..client.." edit rejects quotes alone and escape cancels",function()
+        uisClient(client,H.uiSourceDir(client))
+        local p,b=iconPopup()
+        local e=b.IconSelectorEditBox
+        e:SetText('""')
+        e:OnTextChanged()
+        e:OnEnterPressed()
+        T.ok(not b.OkayButton:IsEnabled() and p:IsShown())
+        e:SetText("Name")
+        e:OnTextChanged()
+        T.ok(b.OkayButton:IsEnabled())
+        e:OnEnterPressed()
+        T.ok(not p:IsShown())
+        p:Show()
+        e:OnEscapePressed()
+        T.ok(not p:IsShown())
+        p:OnHide()
+    end)
+    test("icon selection gaps: "..client.." drag switches panels and consumes only valid cursors",function()
+        uisClient(client,H.uiSourceDir(client))
+        local p,b,selected,list=iconPopup()
+        local kind="money"
+        H.stub(_G,"GetCursorInfo",function() return kind,45 end)
+        H.stub(_G,"ClearCursor",function() kind=nil end)
+        H.stub(_G,"GetMacroInfo",function(id) T.eq(id,45) return "Test",777 end)
+        p:SetIconFromMouse()
+        T.eq(kind,"money")
+        kind="macro"
+        p:OnEvent("CURSOR_CHANGED")
+        T.ok(b.IconDragArea:IsShown() and not list:IsShown())
+        p:SetIconFromMouse()
+        T.eq(kind,nil)
+        T.eq(selected:GetIconTexture(),777)
+        T.eq(p:GetSelectedIndex(),1)
+        p:OnEvent("CURSOR_CHANGED")
+        T.ok(not b.IconDragArea:IsShown() and list:IsShown())
+        H.stub(_G,"GetCursorInfo",function() return "spell",1,"spell",543 end)
+        if client=="era" then
+            H.stub(_G,"GetSpellInfo",function(id) T.eq(id,543) return "Spell",nil,778 end)
+        else
+            H.stub(C_Spell,"GetSpellTexture",function(id) T.eq(id,543) return 778 end)
+        end
+        p:SetIconFromMouse()
+        T.eq(selected:GetIconTexture(),778)
+        T.eq(p:GetSelectedIndex(),nil)
+        p:OnHide()
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("icon selection gaps: "..client.." default help frame reopens and ticket state follows events",function()
+        uisClient(client,H.uiSourceDir(client))
+        H.stub(Kiosk,"IsEnabled",function() return false end)
+        HelpFrame:Hide()
+        ToggleHelpFrame()
+        T.ok(HelpFrame:IsShown())
+        ToggleHelpFrame()
+        T.ok(not HelpFrame:IsShown())
+        local f=Mixin(CreateFrame("Frame"),HelpFrameMixin)
+        f.SpinnerOverlay=CreateFrame("Frame",nil,f)
+        f.SetTitle=function(self,title) self.title=title end
+        f:OnLoad()
+        T.ok(f:IsEventRegistered("UPDATE_GM_STATUS"))
+        local calls={}
+        H.stub(_G,"StaticPopup_Show",function(...) calls[#calls+1]={...} end)
+        f:OnEvent("UPDATE_GM_STATUS",GMTICKET_QUEUE_STATUS_DISABLED)
+        T.ok(not HelpFrame_IsGMTicketQueueActive())
+        f:OnEvent("UPDATE_GM_STATUS",GMTICKET_QUEUE_STATUS_ENABLED)
+        T.ok(HelpFrame_IsGMTicketQueueActive())
+        f:OnEvent("SIMPLE_BROWSER_WEB_ERROR","503")
+        T.same(calls,{{"HELP_TICKET_QUEUE_DISABLED"},{"WEB_ERROR",503}})
+        local home
+        H.stub(_G,"HelpBrowser",{NavigateHome=function(_,key) home=key end})
+        H.stub(_G,"GetGMStatus",function() end)
+        H.stub(_G,"UpdateMicroButtons",function() end)
+        f:ShowFrame(HELPFRAME_SUBMIT_TICKET)
+        f:OnShow()
+        T.eq(home,nil)
+        T.ok(f:GetInitialLoading() and f.SpinnerOverlay:IsShown())
+        f:SetInitialLoading(false)
+        T.ok(not f.SpinnerOverlay:IsShown())
+        f:ShowFrame()
+        f:OnShow()
+        T.eq(home,"KnowledgeBase")
+    end)
+end
+test("icon selection gaps: forever gamepad focus returns to the previous button",function()
+    uisClient("forever",H.uiSourceDir("forever"))
+    local p,b,_,list=iconPopup()
+    local nav={}
+    function nav:EnterFocusGroup(name,owner) self.group=name self.owner=owner end
+    function nav:LeaveFocusGroup() self.group=nil end
+    function nav:SelectButton(btn) self.target=btn end
+    H.stub(_G,"SmartNavigation",nav)
+    local footer={}
+    function footer:ShowAndActivateBindings() self.active=true end
+    function footer:HideAndDeactivateBindings() self.active=false end
+    local bindings={}
+    function footer:AddPromptedBinding(binding) bindings[#bindings+1]=binding end
+    function footer:Finalize() self.ready=true end
+    H.stub(GamepadSharedUtility,"CreatePromptedBinding",function(key,fn,label) return {key=key,fn=fn,label=label} end)
+    H.stub(GamepadSharedUtility,"CreatePromptedBindingFooter",function(frame) T.ok(frame==p) return footer end)
+    function nav:Click() self.clicked=true end
+    p:SetupGamepad()
+    T.ok(footer.ready and #bindings==3)
+    T.eq(p.smartNavigationFocusKey,"IconSelectorSection")
+    T.ok(SmartNavigation_IsFrameSubSection(p))
+    bindings[1].fn()
+    T.ok(nav.clicked)
+    bindings[2].fn()
+    T.ok(not p:IsShown())
+    p:Show()
+    bindings[3].fn()
+    T.ok(not p:IsShown())
+    p:Show()
+    local btn={GetSelectionIndex=function() return 2 end}
+    function list:EnumerateButtons() local pending=btn return function() local v=pending pending=nil return v end end
+    list:SetSelectedIndex(2)
+    b.BottomRightCorner=p:CreateTexture()
+    p:InitializeGamepad()
+    T.ok(not b.OkayButton:IsShown())
+    p:GiveGamepadFocus(p,b.CancelButton)
+    T.eq(nav.group,"IconSelectorSection")
+    T.ok(nav.owner==p and nav.target==btn and footer.active)
+    H.stub(InputUtil,"IsGamepadUIEnabled",function() return true end)
+    p:OnHide()
+    T.ok(nav.target==b.CancelButton and not nav.group and not footer.active)
+    p:UninitializeGamepad()
+    T.ok(b.OkayButton:IsShown() and b.CancelButton:IsShown())
+end)
+test("inherited methods: Forever skill rows retain independent registry state before source wrapping",function()
+    local st=uisClient("forever",nil)
+    local rows={}
+    for _,name in ipairs({"SkillsEntryMixin","SkillsSubHeaderMixin"}) do
+        T.eq(st.inheritedFrom[name..".RegisterCallback"],"CallbackRegistryMixin.RegisterCallback")
+        T.eq(st.inheritedFrom[name..".OnLoad"],nil)
+        local row=Mixin({},_G[name])
+        CallbackRegistryMixin.OnLoad(row)
+        row:SetUndefinedEventsAllowed(true)
+        row:RegisterCallback("Select",function(owner,value) owner.value=value end,row)
+        rows[#rows+1]=row
+    end
+    rows[1]:TriggerEvent("Select",7)
+    T.eq(rows[1].value,7)
+    T.eq(rows[2].value,nil)
+    rows[1]:UnregisterCallback("Select",rows[1])
+    rows[1]:TriggerEvent("Select",9)
+    T.eq(rows[1].value,7)
+end)
+for _,client in ipairs({"era","forever"}) do
+    local era=client=="era"
+    test("unit action gaps: "..client.." context precedence and cross-realm housing selection",function()
+        uisClient(client,H.uiSourceDir(client))
+        local u=UnitPopupSharedUtil
+        local c={guid="Player-1",name="Guest",server="Other",surname="Other",isGuildMember=true,bnetIDAccount=22,
+            accountInfo={isFriend=true,gameAccountInfo={playerGuid="Partner",isOnline=true,isWowMobile=true,
+                characterName="Recruit",realmName="Realm"}}}
+        H.stub(_G,"GetNormalizedRealmName",function() return "Local" end)
+        T.eq(u.GetGUID(c),"Player-1")
+        T.eq(u.GetFullPlayerName(c),"Guest-Other")
+        T.ok(u.GetIsMobile(c))
+        c.isMobile=false
+        T.eq(u.GetIsMobile(c),false)
+        T.eq(u.CanAddBNetFriend(c,false,true,true),false)
+        local seen={}
+        H.stub(_G,"HouseListFrame",nil)
+        local frame={InitWithContextData=function(_,...) seen.args={...} end}
+        H.stub(C_AddOns,"LoadAddOn",function(name) seen.loaded=name HouseListFrame=frame end)
+        H.stub(_G,"ShowUIPanel",function(f) seen.shown=f end)
+        UnitPopupViewHousesButtonMixin:OnClick(c)
+        T.eq(seen.loaded,"Blizzard_HouseList")
+        T.ok(seen.shown==frame)
+        T.same(seen.args,{"Guest-Other","Player-1",22,true})
+        c.guid=nil
+        c.isRafRecruit=true
+        T.eq(u.GetFullPlayerName(c),era and "Guest-Other" or "Recruit-Realm")
+        T.eq(u.GetGUID(c),"Partner")
+        c.clubMemberInfo={presence=Enum.ClubMemberPresence.Offline}
+        T.ok(u.IsPlayerOffline(c) and u.IsPlayerMobile(c))
+        T.eq(u.IsPlayerOffline({}),false)
+        if era then T.eq(u.GetBNetIDAccount({}),false) else T.eq(u.GetBNetIDAccount({}),nil) end
+    end)
+    test("unit action gaps: "..client.." marker radio toggles the same index off and captures original context",function()
+        uisClient(client,H.uiSourceDir(client))
+        local ctx={unit="player"}
+        local root={}
+        function root:CreateRadio(label,selected,click)
+            return {label=label,selected=selected,click=click,AddInitializer=function(self,fn) self.init=fn end}
+        end
+        local star=UnitPopupRaidTarget1ButtonMixin
+        local clear=UnitPopupRaidTargetNoneButtonMixin
+        local desc=star:CreateMenuDescription(root,ctx)
+        T.eq(desc.label,RAID_TARGET_1)
+        T.ok(clear:IsChecked(ctx))
+        T.eq(desc.click(),MenuResponse.Close)
+        T.ok(desc.selected())
+        T.eq(GetRaidTargetIndex("player"),1)
+        local b=CreateFrame("Button")
+        b.fontString=b:CreateFontString()
+        function b:AttachTexture()
+            self.icon=self:CreateTexture()
+            self.icon.SetSpriteSheetCell=function(_,cell) self.cell=cell end
+            return self.icon
+        end
+        local w,h=desc.init(b)
+        T.eq(h,20)
+        T.ok(w>=60)
+        T.eq(b.cell,1)
+        T.eq(b.icon:GetTexture(),star:GetIcon())
+        desc.click()
+        T.ok(clear:IsChecked(ctx) and not desc.selected())
+        for i=1,8 do T.eq(_G["UnitPopupRaidTarget"..i.."ButtonMixin"]:GetRaidTargetIndex(),i) end
+    end)
+    test("unit action gaps: "..client.." role availability, selection, and report categories",function()
+        uisClient(client,H.uiSourceDir(client))
+        local c={unit="party1"}
+        local player={unit="player"}
+        local original=UnitGroupRolesAssigned("player")
+        UnitPopupSetRoleTankButton:OnClick(player)
+        T.eq(UnitGroupRolesAssigned("player"),"TANK")
+        T.eq(UnitGroupRolesAssignedEnum("player"),Enum.LFGRole.Tank)
+        T.ok(UnitPopupSetRoleTankButton:IsChecked(player))
+        UnitPopupSetRoleNoneButton:OnClick(player)
+        T.eq(UnitGroupRolesAssigned("player"),"NONE")
+        T.eq(UnitSetRoleEnum("player",9999),false)
+        UnitSetRole("player",original)
+        local role,soft
+        H.stub(_G,"AreClassRolesSoftSuggestions",function() return soft end)
+        H.stub(_G,"UnitGetAvailableRoles",function() return false,true,false end)
+        H.stub(_G,"UnitSetRoleEnum",function(unit,value) T.eq(unit,"party1") role=value end)
+        H.stub(_G,"UnitGroupRolesAssignedEnum",function() return role end)
+        T.eq(UnitPopupSetRoleTankButton:IsEnabled(c),false)
+        T.eq(UnitPopupSetRoleHealerButton:IsEnabled(c),true)
+        soft=true
+        T.ok(UnitPopupSetRoleDpsButton:IsEnabled(c))
+        T.eq(UnitPopupSetRoleHealerButton:OnClick(c),MenuResponse.Close)
+        T.eq(role,Enum.LFGRole.Healer)
+        T.ok(UnitPopupSetRoleHealerButton:IsChecked(c))
+        UnitPopupSetRoleNoneButton:OnClick(c)
+        T.ok(UnitPopupSetRoleNoneButton:IsChecked(c))
+        T.eq(UnitPopupReportGroupMemberButtonMixin:GetReportType(),Enum.ReportType.GroupMember)
+        T.eq(UnitPopupReportPetButtonMixin:GetReportType(),Enum.ReportType.Pet)
+    end)
+    test("unit action gaps: "..client.." invite routing respects full party, account and disabled entries",function()
+        uisClient(client,H.uiSourceDir(client))
+        local u=UnitPopupSharedUtil
+        local full,seen=true,nil
+        H.stub(C_PartyInfo,"IsPartyFull",function() return full end)
+        H.stub(_G,"UnitIsGroupLeader",function() return false end)
+        H.stub(ChatFrameUtil,"DisplaySystemMessageInPrimary",function(msg) seen=msg end)
+        H.stub(era and _G or C_PartyInfo,era and "InviteToGroup" or "InviteUnit",function(name) seen=name end)
+        H.stub(_G,"FriendsFrame_InviteOrRequestToJoin",function(guid,id) seen={guid,id} end)
+        local c={name="Guest"}
+        UnitPopupSuggestInviteButtonMixin:OnClick(c)
+        T.eq(seen,ERR_GROUP_FULL)
+        full=false
+        UnitPopupInviteButtonMixin:OnClick(c)
+        T.eq(seen,"Guest")
+        c.accountInfo={gameAccountInfo={playerGuid="Player-1",gameAccountID=44}}
+        UnitPopupBnetInviteButtonMixin:OnClick(c)
+        T.same(seen,{"Player-1",44})
+        T.eq(u.TryBNInvite({}),false)
+        T.eq(u.IsEnabled(c,nil),false)
+        local b=Mixin({},UnitPopupButtonBaseMixin)
+        function b:IsDisabled() return true end
+        T.eq(u.IsEnabled(c,b),false)
+        T.eq(UnitPopupInviteButtonMixin:CanShow({isSelf=true}),false)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("unit action gaps: "..client.." clearing an attribute removes the case-insensitive key only",function()
+        uisClient(client,H.uiSourceDir(client))
+        local f=CreateFrame("Frame")
+        f:SetAttribute("ping-receiver",true)
+        f:SetAttribute("unrelated",4)
+        local key
+        f:SetScript("OnAttributeChanged",function(_,k,v) if v==nil then key=k end end)
+        T.eq(f:ClearAttribute("PING-receiver"),true)
+        T.eq(f:ClearAttribute("ping-receiver"),false)
+        T.eq(f:GetAttribute("ping-receiver"),nil)
+        T.eq(f:GetAttribute("unrelated"),4)
+        T.eq(key,nil)
+        f:SetAttributeNoHandler("other",false)
+        T.eq(f:ClearAttribute("other"),true)
+        f:ClearAttributes()
+        T.eq(f:GetAttribute("unrelated"),nil)
+        T.eq(key,nil)
+        local calls=0
+        f:SetScript("OnAttributeChanged",function(self,k)
+            calls=calls+1
+            if calls==1 then self:ClearAttribute(k) end
+        end)
+        f:SetAttribute("invoke",{})
+        T.eq(calls,1)
+        T.eq(f:GetAttribute("invoke"),nil)
+        local locked=CreateFrame("Button",nil,UIParent,"SecureActionButtonTemplate")
+        locked:SetAttribute("test",1)
+        H.stub(_G,"InCombatLockdown",function() return true end)
+        T.raises(function() locked:ClearAttribute("test") end,"protected frame")
+        T.raises(function() locked:ClearAttributes() end,"protected frame")
+        T.eq(locked:GetAttribute("test"),1)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    local label="widget clear gaps: "..client.." "
+    test(label.."script clear removes XML, replacement and hook handlers but keeps intrinsic dispatch",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        local seen={}
+        st.frames.addonTemplates.ClearScriptProbe={scripts={
+            {handler="OnHide",compiled=function() seen[#seen+1]="xml" end},
+        }}
+        local f=CreateFrame("Frame",nil,UIParent,"ClearScriptProbe")
+        f:SetScript("OnShow",function() seen[#seen+1]="lua" end)
+        f:HookScript("OnShow",function() seen[#seen+1]="hook" end)
+        f:Hide()
+        f:Show()
+        T.same(seen,{"xml","lua","hook"})
+        f:ClearScripts()
+        T.eq(f:GetScript("OnShow"),nil)
+        T.eq(f:GetScript("OnHide"),nil)
+        f:Hide()
+        f:Show()
+        T.eq(#seen,3)
+        local intrinsic=CreateFrame("EventFrame",nil,UIParent)
+        intrinsic:RegisterCallback("OnHide",function() seen[#seen+1]="base" end)
+        intrinsic:SetScript("OnHide",function() seen[#seen+1]="override" end)
+        intrinsic:ClearScripts()
+        intrinsic:Hide()
+        T.same(seen,{"xml","lua","hook","base"})
+    end)
+    test(label.."parent keys release aliases without deleting a replacement child",function()
+        uisClient(client,H.uiSourceDir(client))
+        local p=CreateFrame("Frame")
+        local a,b=CreateFrame("Frame",nil,p),CreateFrame("Frame",nil,p)
+        a:SetParentKey("First")
+        a:SetParentKey("Second")
+        T.ok(p.First==a and p.Second==a)
+        a:SetParentKey("Final",true)
+        T.eq(rawget(p,"First"),nil)
+        T.eq(rawget(p,"Second"),nil)
+        T.eq(a:GetParentKey(),"Final")
+        b:SetParentKey("Final")
+        a:ClearParentKey()
+        T.ok(rawget(p,"Final")==b)
+        T.eq(a:GetParentKey(),nil)
+        b:ClearParentKey()
+        T.eq(rawget(p,"Final"),nil)
+        T.eq(b:GetParentKey(),nil)
+        T.ok(b:GetParent()==p)
+    end)
+    test(label.."clearing selection preserves the text and cursor position",function()
+        uisClient(client,H.uiSourceDir(client))
+        local e=CreateFrame("EditBox")
+        e:SetText("abcdef")
+        e:SetCursorPosition(3)
+        e:HighlightText(1,4)
+        e:ClearHighlightText()
+        e:Insert("!")
+        T.eq(e:GetText(),"abc!def")
+        e:HighlightText(1,4)
+        e:Insert("X")
+        T.eq(e:GetText(),"aXdef")
+    end)
+    test(label.."fog clears all channels on the chosen model",function()
+        uisClient(client,H.uiSourceDir(client))
+        local a,b=CreateFrame("PlayerModel"),CreateFrame("PlayerModel")
+        local function read(m) return {m:GetFogNear(),m:GetFogFar(),m:GetFogColor()} end
+        local default=read(a)
+        for _,m in ipairs({a,b}) do
+            m:SetFogColor(.2,.3,.4,.5)
+            m:SetFogNear(3)
+            m:SetFogFar(50)
+        end
+        a:ClearFog()
+        T.same(read(a),default)
+        T.same(read(b),{3,50,.2,.3,.4,.5})
+    end)
+    test(label.."slice and radial resets keep the texture and independent vertex offsets",function()
+        uisClient(client,H.uiSourceDir(client))
+        local t=UIParent:CreateTexture()
+        t:SetTexture(778)
+        local margins={t:GetTextureSliceMargins()}
+        local mode=t:GetTextureSliceMode()
+        t:SetTextureSliceMargins(2,3,4,5)
+        t:SetTextureSliceMode(1)
+        t:SetVertexOffset(1,2,3)
+        t:ClearTextureSlice()
+        T.same({t:GetTextureSliceMargins()},margins)
+        T.eq(t:GetTextureSliceMode(),mode)
+        T.eq(t:GetTexture(),778)
+        T.same({t:GetVertexOffset(1)},{2,3})
+        t:ClearVertexOffsets()
+        T.same({t:GetVertexOffset(1)},{0,0})
+        if client=="forever" then
+            local function radial()
+                return {t:GetRadialProgressBarStartOffset(),t:GetRadialProgressBarEndOffset(),
+                    t:GetRadialProgressBarFeather(),t:GetRadialProgressBarPercent(),t:GetRadialProgressBarReverse()}
+            end
+            local original=radial()
+            t:SetRadialProgressBarStartOffset(.1)
+            t:SetRadialProgressBarEndOffset(.8)
+            t:SetRadialProgressBarFeather(.2)
+            t:SetRadialProgressBarPercent(.6)
+            t:SetRadialProgressBarReverse(true)
+            T.same(radial(),{.1,.8,.2,.6,true})
+            t:ClearRadialProgressBar()
+            T.same(radial(),original)
+            T.eq(t:GetTexture(),778)
+        end
+    end)
+    test(label.."named texture does not reattach after the button releases it",function()
+        uisClient(client,H.uiSourceDir(client))
+        local b=CreateFrame("Button")
+        for _,kind in ipairs({"Normal","Pushed","Disabled","Highlight"}) do
+            local t=b:CreateTexture()
+            t:SetTexture(987)
+            b[kind.."Texture"]=t
+            local get=b["Get"..kind.."Texture"]
+            T.ok(get(b)==t)
+            b["Set"..kind.."Texture"](b,45)
+            T.eq(get(b):GetTexture(),45)
+            b["Clear"..kind.."Texture"](b)
+            T.ok(get(b)~=t)
+            T.ok(b[kind.."Texture"]==t)
+            b["Set"..kind.."Texture"](b,55)
+            T.eq(get(b):GetTexture(),55)
+        end
+    end)
+end
+test("widget clear gaps: generic clear requires a corresponding setter slot",function()
+    local frames={l9=true,real=true,state9={ClearExample={"clr","Example"}},returns={ClearExample={}}}
+    T.eq(H.memberClass(frames,"ClearExample"),"defaulted")
+    local called
+    frames.st={onDefault=function(path) called=path end}
+    H.state9.member(frames,"ClearExample")({})
+    T.eq(called,"widgetMethods.ClearExample")
+    frames.state9.SetExample={"s","Example!"}
+    T.eq(H.memberClass(frames,"ClearExample"),"defaulted")
+    frames.state9.SetExample={"s","Example"}
+    T.eq(H.memberClass(frames,"ClearExample"),"modeled")
+end)
+for _,client in ipairs({"era","forever"}) do
+    local label="client panel gaps: "..client.." "
+    local function errorPanel()
+        local f=Mixin(CreateFrame("Frame"),ScriptErrorsFrameMixin)
+        f:Hide()
+        f.Title=f:CreateFontString()
+        f.IndexLabel=f:CreateFontString()
+        f.PreviousError=CreateFrame("Button",nil,f)
+        f.NextError=CreateFrame("Button",nil,f)
+        f.ScrollFrame=CreateFrame("ScrollFrame",nil,f)
+        f.ScrollFrame.Text=CreateFrame("EditBox",nil,f.ScrollFrame)
+        f:SetScript("OnShow",f.OnShow)
+        f:OnLoad()
+        return f
+    end
+    test(label.."error panel groups by stack, keeps first locals and cycles separate messages",function()
+        uisClient(client,H.uiSourceDir(client))
+        H.stub(_G,"GetCVarBool",function(k) return k=="scriptErrors" end)
+        local logs={}
+        H.stub(_G,"PrintToDebugWindow",function(v) logs[#logs+1]=v end)
+        local f=errorPanel()
+        f:DisplayMessageInternal("Repeated",0,"A","first")
+        T.ok(f:IsShown())
+        T.eq(f:GetCount(),1)
+        T.eq(f:GetDisplayedIndex(),1)
+        T.ok(not f.PreviousError:IsEnabled())
+        f:DisplayMessageInternal("Repeated",0,"A","second")
+        T.eq(f:GetErrorData(1).count,2)
+        T.eq(f:GetErrorData(1).locals,"first")
+        f:DisplayMessageInternal("Repeated",0,"B")
+        T.eq(f:GetCount(),2)
+        T.eq(f:GetDisplayedIndex(),1)
+        T.eq(f:GetErrorData(2).locals,"<none>")
+        T.eq(f.IndexLabel:GetText(),"1 / 2")
+        T.ok(f.NextError:IsEnabled())
+        f:Warn("Warning")
+        f.PreviousError:Click()
+        T.eq(f:GetDisplayedIndex(),3)
+        T.ok(f:GetEditBox():GetText():find("Warning",1,true))
+        T.ok(not f:GetEditBox():GetText():find("Stack",1,true))
+        f.NextError:Click()
+        T.eq(f:GetDisplayedIndex(),1)
+        T.ok(f:GetEditBox():GetText():find("first",1,true))
+        T.eq(f:GetEditBox():GetCursorPosition(),0)
+        T.same(logs,{"Repeated","Repeated","Warning"})
+    end)
+    test(label.."registered handlers observe runner errors without swallowing or replacing them",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        H.stub(_G,"GetCVarBool",function() return false end)
+        local f=errorPanel()
+        T.raises(function() CallErrorHandler("panel failure") end,"panel failure")
+        T.eq(#st.handled,1)
+        T.eq(f:GetCount(),1)
+        T.eq(f:GetErrorData(1).message,"panel failure")
+        T.ok(not f:IsShown())
+        f:GetScript("OnEvent")(f,"LUA_WARNING","warn")
+        T.eq(f:GetErrorData(2).messageType,1)
+        seterrorhandler(function(message) return "replacement "..message end)
+        T.eq(CallErrorHandler("custom"),"replacement custom")
+        T.eq(f:GetCount(),2)
+    end)
+    test(label.."pending errors flush once in order and isolate a failing listener",function()
+        uisClient(client,H.uiSourceDir(client))
+        H.stub(_G,"issecure",function() return false end)
+        T.ok(not pcall(AddLuaErrorHandler,function() end))
+        H.stub(_G,"issecure",function() return true end)
+        local pending,seen={},{}
+        H.stub(_G,"RunNextFrame",function(fn) pending[#pending+1]=fn end)
+        local queue=Mixin({},ScriptErrorsMixin)
+        queue:Init()
+        queue:AddUnhandledError("one","A","L")
+        queue:AddUnhandledError("two","B","M")
+        T.eq(#pending,1)
+        pending[1]()
+        T.eq(#pending,2)
+        AddLuaErrorHandler(function() error("listener") end)
+        AddLuaErrorHandler(function(msg,stack,vars) seen[#seen+1]=msg..stack..vars end)
+        pending[2]()
+        T.same(seen,{"oneAL","twoBM"})
+        T.eq(#queue.unhandledErrors,0)
+        T.eq(queue.isErrorHandlingDeferred,false)
+    end)
+    test(label.."store attributes keep context, selection and escape result without re-sending show",function()
+        uisClient(client,H.uiSourceDir(client))
+        local events={}
+        H.stub(C_StorePublic,"EventStoreUISetShown",function(on,key) events[#events+1]={on,key} end)
+        local api=CatalogShopInboundInterface
+        api.SetShown(true,42)
+        T.ok(api.IsShown())
+        T.eq(CatalogShopFrame:GetAttribute("contextkey"),"42")
+        api.SetShown(true,77)
+        T.eq(CatalogShopFrame:GetAttribute("contextkey"),"77")
+        T.same(events,{{true,"42"}})
+        api.SelectBoost(3,"test","Player-1")
+        T.same(CatalogShopFrame:GetAttribute("selectboost"),{boostType=3,reason="test",guid="Player-1"})
+        api.SelectSpecificProduct(19)
+        T.eq(CatalogShopFrame.linkProductID,19)
+        CatalogShopFrame.CatalogShopErrorFrame:Show()
+        T.ok(api.EscapePressed() and api.IsShown())
+        CatalogShopFrame.CatalogShopErrorFrame:Hide()
+        T.ok(api.EscapePressed() and not api.IsShown())
+        T.eq(api.EscapePressed(),false)
+        api.SetShown(false)
+        T.eq(#events,1)
+        api.SetTokenCategory()
+        T.eq(CatalogShopFrame.linkTag,CatalogShopConstants.CategoryLinks.Services)
+    end)
+    test(label.."load helpers preserve client return shape and never open the Era death panel",function()
+        uisClient(client,H.uiSourceDir(client))
+        local calls={}
+        H.stub(_G,client=="era" and "UIParentLoadAddOn" or "LoadAddOnWithErrorHandling",function(name)
+            calls[#calls+1]=name
+            return true
+        end)
+        local n=client=="era" and 0 or 1
+        T.eq(select("#",APIDocumentation_LoadUI()),n)
+        T.eq(select("#",DeathRecap_LoadUI()),n)
+        if client=="era" then OpenDeathRecapUI(17) end
+        T.same(calls,{"Blizzard_APIDocumentationGenerated","Blizzard_DeathRecap"})
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("client panel gaps: "..client.." dump reads identifiers and fields without executing text",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        local seen,fallback={},nil
+        H.stub(st,"onDefault",function(name) fallback=name end)
+        H.stub(DEFAULT_CHAT_FRAME,"AddMessage",function() end)
+        DevTools_AddMessageHandler(function(msg) seen[#seen+1]=msg end)
+        H.stub(_G,"PanelProbe",43)
+        DevTools_DumpCommand("PanelProbe")
+        T.eq(seen[1],"Dump: PanelProbe")
+        T.ok(seen[2]:find("43",1,true))
+        H.stub(_G,"PanelProbe",{child={field=89}})
+        DevTools_DumpCommand("PanelProbe.child.field")
+        T.eq(seen[3],"Dump: value=PanelProbe.child.field")
+        T.ok(seen[4]:find("89",1,true))
+        T.eq(fallback,nil)
+        local invoked=false
+        H.stub(_G,"PanelCall",function() invoked=true end)
+        DevTools_DumpCommand("PanelCall()")
+        T.eq(invoked,false)
+        T.eq(fallback,"DevTools_DumpCommand")
+    end)
+    test("client panel gaps: "..client.." display settings follow active client controls",function()
+        uisClient(client,H.uiSourceDir(client))
+        local seen,proxies={},{}
+        H.stub(Settings,"RegisterProxySetting",function(_,name,_,_,_,get,set)
+            proxies[name]={get=get,set=set}
+            return proxies[name]
+        end)
+        H.stub(Settings,"CreateCheckbox",function() end)
+        H.stub(Settings,"SetupCVarCheckbox",function(_,key) seen[#seen+1]=key end)
+        H.stub(Settings,"SetupCVarDropdown",function(_,key) seen[#seen+1]=key end)
+        H.stub(CVarCallbackRegistry,"RegisterCallback",function() end)
+        H.stub(C_GameRules,"IsHardcoreActive",function() return false end)
+        if client=="era" then
+            H.stub(C_Engraving,"IsEngravingEnabled",function() return false end)
+            H.stub(_G,"GetClassicExpansionLevel",function() return 0 end)
+            H.stub(_G,"ClassicExpansionAtLeast",function() return false end)
+        end
+        InterfaceOverrides.AdjustDisplaySettings({})
+        if client=="era" then
+            T.ok(proxies.PROXY_SHOW_HELM and proxies.PROXY_SHOW_CLOAK)
+            T.eq(seen[1],"instantQuestText")
+            T.eq(seen[#seen],"useClassicGuildUI")
+        else
+            T.same(seen,{"showLoadingScreenTips","instantQuestText","displayFreeBagSlots"})
+            T.ok(InterfaceOverrides.HasCooldownViewer() and InterfaceOverrides.HasSwingTimer())
+            T.eq(InterfaceOverrides.HasAssistedCombat(),false)
+        end
+    end)
+end
+test("client panel gaps: era raid options keep child predicates live",function()
+    uisClient("era",H.uiSourceDir("era"))
+    local items,dropdown={},{}
+    local layout={AddInitializer=function() end}
+    H.stub(Settings,"CreatePanelInitializer",function() return {} end)
+    H.stub(Settings,"RegisterCVarSetting",function() return {} end)
+    H.stub(Settings,"SetupCVarColorSwatch",function() end)
+    H.stub(_G,"CreateSettingsCheckboxWithColorSwatchInitializer",function() return {} end)
+    local function control(_,key,_,options)
+        local row={GetValue=function(self) return self.value end,
+            SetParentInitializer=function(self,p,check) self.parent=p self.enabled=check end}
+        items[key]=row
+        dropdown[key]=options
+        return row,row
+    end
+    H.stub(Settings,"SetupCVarCheckbox",control)
+    H.stub(Settings,"SetupCVarDropdown",control)
+    InterfaceOverrides.CreateRaidFrameSettings({},layout)
+    local child=items.raidFramesDisplayOnlyHealerPowerBars
+    T.ok(child and child.parent==items.raidFramesDisplayPowerBars)
+    child.parent.value=true
+    T.ok(child.enabled())
+    child.parent.value=false
+    T.eq(child.enabled(),false)
+    local overlay=items.raidFramesDispelIndicatorOverlay
+    overlay.parent.value=Enum.RaidDispelDisplayType.Disabled
+    T.eq(overlay.enabled(),false)
+    overlay.parent.value=Enum.RaidDispelDisplayType.DisplayAll
+    T.ok(overlay.enabled())
+    T.eq(#dropdown.raidFramesHealthText(),4)
+end)
+for _,client in ipairs({"era","forever"}) do
+    test("client panel gaps: "..client.." stock frame receives errors without swallowing failures",function()
+        uisClient(client,H.uiSourceDir(client))
+        local f=ScriptErrorsFrame
+        T.eq(f:GetCount(),0)
+        H.stub(_G,"GetCVarBool",function() return true end)
+        T.raises(function() CallErrorHandler("probe") end,"probe")
+        T.eq(f:GetErrorData(1).message,"probe")
+        T.ok(f:IsShown())
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("hook coverage: "..client.." direct empty callbacks lower confidence and keep overrides",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        local stop=H.recordEmptyCalls(st,{"@tests/"})
+        WorldQuestPinMixin:OnAcquired()
+        IconSelectorPopupFrameTemplateMixin:Update()
+        local pin=Mixin({},WorldQuestPinMixin)
+        function pin:OnAcquired() return 42 end
+        T.eq(pin:OnAcquired(),42)
+        local seen={}
+        for _,row in ipairs(stop()) do
+            if row.defaulted then seen[row.name]=row.count end
+        end
+        T.eq(seen["WorldQuestPinMixin.OnAcquired"],1)
+        T.eq(seen["IconSelectorPopupFrameTemplateMixin.Update"],1)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    local label="secure click gaps: "..client.." "
+    local function button()
+        local st=uisClient(client,H.uiSourceDir(client))
+        H.stub(_G,"GetCVarBool",function(key) return key=="ActionButtonUseKeyDown" end)
+        return CreateFrame("Button",nil,UIParent,"SecureActionButtonTemplate"),st
+    end
+    test(label.."explicit false beats CVar and secure mouse waits for release",function()
+        local b=button()
+        T.ok(SecureActionButton_ShouldUseOnKeyDown(b))
+        T.eq(SecureActionButton_OnClick(b,"LeftButton",true),true)
+        T.eq(SecureActionButton_OnClick(b,"LeftButton",false),false)
+        T.eq(SecureActionButton_OnClick(b,"LeftButton",true,false,true),false)
+        T.eq(SecureActionButton_OnClick(b,"LeftButton",false,false,true),true)
+        b:SetAttribute("useOnKeyDown",false)
+        T.eq(SecureActionButton_ShouldUseOnKeyDown(b),false)
+        T.eq(SecureActionButton_OnClick(b,"LeftButton",true),false)
+        T.eq(SecureActionButton_OnClick(b,"LeftButton",false),true)
+    end)
+    test(label.."down and friendly remaps resolve unit again and release uses typerelease",function()
+        local b=button()
+        H.stub(_G,"UnitCanAttack",function() return false end)
+        H.stub(_G,"UnitCanAssist",function(_,unit) return unit=="party1" end)
+        H.stub(_G,"UnitExists",function(unit) return unit=="player" end)
+        b:SetAttribute("pressAndHoldAction",true)
+        b:SetAttribute("downbutton1","RightButton")
+        b:SetAttribute("unit2","party1")
+        b:SetAttribute("helpbutton2","friend")
+        b:SetAttribute("unit-friend","player")
+        b:SetAttribute("type-friend","inspectTest")
+        local seen
+        b:SetAttribute("_inspectTest-friend",function(self,unit,key,press,down)
+            T.eq(self,b)
+            seen={unit,key,press,down}
+        end)
+        b:SetAttribute("typerelease1","attribute")
+        b:SetAttribute("attribute-name1","released")
+        b:SetAttribute("attribute-value1",42)
+        T.eq(SecureActionButton_OnClick(b,"LeftButton",true,true),true)
+        T.same(seen,{"player","friend",true,true})
+        T.eq(b:GetAttribute("released"),nil)
+        T.eq(SecureActionButton_OnClick(b,"LeftButton",false,true),true)
+        T.eq(b:GetAttribute("released"),42)
+    end)
+    test(label.."missing units suppress dispatch and native actions report defaults",function()
+        local b,st=button()
+        H.stub(_G,"UnitExists",function() return false end)
+        H.stub(_G,"UnitCanAttack",function() return false end)
+        H.stub(_G,"UnitCanAssist",function() return false end)
+        b:SetAttribute("unit","party3")
+        b:SetAttribute("type","macro")
+        b:SetAttribute("_macro",function() error("reserved handler") end)
+        local stop=H.recordEmptyCalls(st,{"@tests/"})
+        T.eq(SecureActionButton_OnClick(b,"LeftButton",true),true)
+        T.eq(#st.peekEmptyCalls(),0)
+        b:SetAttribute("unit","none")
+        T.eq(SecureActionButton_OnClick(b,"LeftButton",true),true)
+        local rows=stop()
+        T.eq(rows[1].name,"SecureActionButton_OnClick")
+        T.eq(rows[1].defaulted,true)
+        T.eq(rows[1].count,1)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("region layer gaps: "..client.." creation preserves layer and signed sublevel",function()
+        uisClient(client,H.uiSourceDir(client))
+        local f=CreateFrame("Frame")
+        for _,key in ipairs({"CreateTexture","CreateMaskTexture","CreateLine"}) do
+            local region=f[key](f,nil,"BACKGROUND",nil,-2)
+            T.same({region:GetDrawLayer()},{"BACKGROUND",-2})
+            region:SetDrawLayer("BORDER",1)
+            T.same({region:GetDrawLayer()},{"BORDER",1})
+            T.same({f[key](f,nil,nil,nil,3):GetDrawLayer()},{"ARTWORK",3})
+        end
+        T.same({f:CreateFontString(nil,"OVERLAY","GameFontNormal"):GetDrawLayer()},{"OVERLAY",0})
+        T.same({f:CreateTexture():GetDrawLayer()},{"ARTWORK",0})
+    end)
+    test("secure click gaps: "..client.." release callback is insecure and failure restores context",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        H.taint(st)
+        local b=CreateFrame("Button")
+        b:SetAttribute("useOnKeyDown",false)
+        b:SetAttribute("type","test")
+        local prior=issecure()
+        b:SetAttribute("_test",function(_,_,_,press,down)
+            T.eq(issecure(),false)
+            T.eq(press,false)
+            T.eq(down,false)
+            error("handler failed")
+        end)
+        T.raises(function() SecureActionButton_OnClick(b,"LeftButton",false,true) end,"handler failed")
+        T.eq(issecure(),prior)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    local label="initializer gaps: "..client.." "
+    local function start() return uisClient(client,H.uiSourceDir(client)) end
+    test(label.."direct constructors and public rows preserve factory identity",function()
+        start()
+        local row=CreateFromMixins(SettingsListElementInitializer)
+        local data={name="Unit",tooltip="Fixture"}
+        row:Init("CTRow",data)
+        T.eq(row:GetData(),data)
+        T.eq(row:GetName(),"Unit")
+        T.eq(row:GetTooltip(),"Fixture")
+        T.eq(row:GetTemplate(),"CTRow")
+        T.ok(row:IsTemplate("CTRow"))
+        T.eq(select("#",row:GetExtent()),1)
+        T.eq(row:GetExtent(),nil)
+        local seen={}
+        local frame={Init=function(_,owner) seen.init=owner end,Release=function(_,owner) seen.done=owner end}
+        row:Factory(function(template,owner) seen.template=template; seen.owner=owner end,row)
+        row:InitFrame(frame)
+        row:Resetter(frame)
+        T.eq(seen.template,"CTRow")
+        for _,k in ipairs({"owner","init","done"}) do T.eq(seen[k],row) end
+        local public=Settings.CreateElementInitializer("Other",{})
+        T.ok(public:IsTemplate("Other"))
+        public:SetKioskProtected()
+        T.ok(public:IsKioskProtected())
+        T.eq(row:IsKioskProtected(),nil)
+        local function intercept() return false end
+        public:SetSettingIntercept(intercept)
+        T.eq(public:GetSettingIntercept(),intercept)
+        T.eq(row:GetSettingIntercept(),nil)
+    end)
+    test(label.."events, predicates and search state are receiver specific",function()
+        start()
+        local a=Settings.CreateElementInitializer("Test",{})
+        local b=CreateFromMixins(SettingsListElementInitializer)
+        b:Init("Other")
+        T.raises(function() b:SetParentInitializer(b) end,"cannot be self")
+        local enabled=false
+        b:SetParentInitializer(a,function() return enabled end)
+        T.eq(b:EvaluateModifyPredicates(),false)
+        b:AddEvaluateStateCVar("sound")
+        b:AddEvaluateStateFrameEvent("PLAYER_LOGIN")
+        b:AddEvaluateStateFrameEvent("CVAR_UPDATE")
+        T.same(b:GetEvaluateStateCVars(),{"sound"})
+        T.same(b:GetEvaluateStateFrameEvents(),{"PLAYER_LOGIN","CVAR_UPDATE"})
+        T.eq(a:GetEvaluateStateFrameEvents(),nil)
+        b:AddSearchTags(false,"","Unit.Name")
+        b:AddShownPredicate(function() return enabled end)
+        T.eq(b:ShouldShow(),false)
+        T.eq(b:MatchesSearchTags({"UNIT."}),4)
+        T.eq(a:MatchesSearchTags({"UNIT."}),nil)
+        b:SetSearchIgnoredInLayout(a)
+        T.eq(b:IsSearchIgnoredInLayout(a),true)
+        enabled=true
+        T.ok(b:ShouldShow() and b:EvaluateModifyPredicates())
+        local section=CreateSettingsExpandableSectionInitializer("Section")
+        T.eq(section:GetName(),"Section")
+        T.eq(section:GetTemplate(),"SettingsExpandableSectionTemplate")
+        T.raises(function() section:GetExtent() end,"Implement GetExtent")
+    end)
+    test(label.."new tags consult current build predicates and track seen state",function()
+        start()
+        local version=GetBuildInfo()
+        local enabled=false
+        NewSettings[version]={"ctTag"}
+        NewSettingsPredicates.ctTag=function() return enabled end
+        local panel=CreateFromMixins(SettingsListPanelInitializer)
+        panel:Init("Test",{newTagID="ctTag"})
+        T.eq(panel:IsNewTagShown(),false)
+        panel:MarkSettingAsSeen()
+        T.eq(NewSettingsSeen.ctTag,nil)
+        enabled=true
+        T.ok(panel:IsNewTagShown())
+        T.ok(CurrentVersionHasNewUnseenSettings())
+        local row=Settings.CreateElementInitializer("Test",{setting={GetVariable=function() return "ctTag" end}})
+        T.ok(row:IsNewTagShown())
+        row:MarkSettingAsSeen()
+        T.eq(NewSettingsSeen.ctTag,true)
+        T.eq(CurrentVersionHasNewUnseenSettings(),false)
+        T.ok(row:IsNewTagShown())
+        if client=="forever" then
+            T.eq(IsUnseenNewSettingInCurrentVersion("ctTag"),false)
+            T.eq(IsUnseenNewSettingInCurrentVersion("missing"),nil)
+        end
+    end)
+    test(label.."mirrored combat options share setting state and client flags",function()
+        start()
+        local r=Settings.RaidSelfHighlightInitializer
+        T.eq(r:GetTemplate(),"SettingsDropdownControlTemplate")
+        local setting=r:GetSetting()
+        T.eq(setting:GetVariable(),"PROXY_SELF_HIGHLIGHT")
+        T.eq(Settings.GetSetting("PROXY_SELF_HIGHLIGHT"),setting)
+        setting:SetValue(client=="era" and 3 or 5)
+        T.ok(GetCVarBool("findYourselfModeCircle"))
+        T.ok(GetCVarBool("findYourselfModeIcon"))
+        T.eq(#r:GetOptions()(),client=="era" and 4 or 8)
+        if client=="era" then T.eq(Settings.ClickCastInitializer,nil); return end
+        T.eq(GetCVarBool("findYourselfModeOutline"),false)
+        T.eq(Settings.ClickCastInitializer:IsKioskProtected(),true)
+        T.eq(Settings.QuickKeybindInitializer:IsKioskProtected(),nil)
+        local ping=Settings.PingSoundsInitializer:GetData()
+        T.eq(ping.cbSetting:GetVariable(),"Sound_EnablePingSounds")
+        T.eq(ping.sliderSetting:GetVariable(),"Sound_PingVolume")
+        local opacity=Settings.SpellAlertOpacityInitializer:GetSetting()
+        opacity:SetValue(.25)
+        T.ok(GetCVarBool("displaySpellActivationOverlays"))
+        opacity:SetValue(0)
+        T.eq(GetCVarBool("displaySpellActivationOverlays"),false)
+        for _,name in ipairs({"EmpoweredTapControls","PressAndHoldCasting","OccludedSilhouettePlayer"}) do
+            local obj=Settings[name.."Initializer"]:GetSetting()
+            T.eq(Settings.GetSetting(obj:GetVariable()),obj)
+        end
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("initializer gaps: "..client.." combined controls preserve both settings and callbacks",function()
+        uisClient(client,H.uiSourceDir(client))
+        local flag={GetName=function() return "Flag" end}
+        local amount,options={},{}
+        local s=CreateSettingsCheckboxSliderInitializer(flag,"Enabled","Toggle",amount,options,"Volume","Level","tag")
+        T.eq(s:GetTemplate(),"SettingsCheckboxSliderControlTemplate")
+        T.eq(s:GetData().cbSetting,flag)
+        T.eq(s:GetData().sliderSetting,amount)
+        T.eq(s:GetData().sliderOptions,options)
+        T.eq(s:GetData().newTagID,"tag")
+        T.eq(s:MatchesSearchTags({"VOLUME"}),5)
+        local d=CreateSettingsCheckboxDropdownInitializer(flag,"Enabled","Toggle",amount,options,"Mode","Choose")
+        T.eq(d:GetTemplate(),"SettingsCheckboxDropdownControlTemplate")
+        T.eq(d:GetData().dropdownSetting,amount)
+        T.eq(d:GetData().dropdownOptions,options)
+        T.eq(d:GetData().dropDownTooltip,"Choose")
+        T.eq(CreateSettingsListSearchCategoryInitializer(amount):GetData().category,amount)
+        T.eq(CreateSettingsAddOnDisabledLabelInitializer():GetTemplate(),"SettingsAddOnDisabledLabelTemplate")
+        if client=="forever" then
+            T.eq(Settings.PingSoundsInitializer:MatchesSearchTags({PING_VOLUME:upper()}),#PING_VOLUME-1)
+            T.eq(Settings.ClickCastInitializer:MatchesSearchTags({CLICK_BIND_MODE:upper()}),#CLICK_BIND_MODE-1)
+        end
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    local label="scroll layout gaps: "..client.." "
+    local function sample()
+        trackingClient(client)
+        local target=CreateFrame("Frame")
+        target:SetSize(80,60)
+        local box={offset=0,visible=20,width=87}
+        function box:GetWidth() return self.width end
+        function box:GetLeftPadding() return 3 end
+        function box:GetRightPadding() return 4 end
+        function box:GetUpperPadding() return 2 end
+        function box:GetExtentPadding() return 5 end
+        function box:GetDerivedScrollOffset() return self.offset end
+        function box:GetVisibleExtent() return self.visible end
+        function box:GetScrollTarget() return target end
+        function box:SetFrameExtent(f,n) f:SetHeight(n) end
+        return box
+    end
+    test(label.."sequence sizes and virtual ranges respect tallest rows and fill width",function()
+        local box=sample()
+        local view=CreateAndInitFromMixin(ScrollBoxListSequenceViewMixin,2,3,3,4,5,6)
+        view:SetScrollBox(box)
+        view:SetElementInitializer("Frame",function() end)
+        local rows={{40,10},{35,20},{0,13},{25,8},{35,11}}
+        view:SetDataProvider(CreateDataProvider(rows))
+        local calls=0
+        view:SetElementSizeCalculator(function(i,data) calls=calls+1; return unpack(data) end)
+        view:RecalculateExtent(box)
+        T.eq(calls,5)
+        T.eq(view:GetExtent(),61)
+        T.eq(view:GetExtentUntil(box,2),0)
+        T.eq(view:GetExtentUntil(box,3),26)
+        T.eq(view:GetExtentUntil(box,5),45)
+        T.eq(view:GetExtentTo(box,4),53)
+        T.same({view:CalculateDataIndices(box)},{1,2})
+        box.offset,box.visible=23,18
+        T.same({view:CalculateDataIndices(box)},{3,3})
+        box.offset=47
+        T.same({view:CalculateDataIndices(box)},{4,5})
+        T.eq(calls,5)
+        view:SetVirtualized(false)
+        T.same({view:CalculateDataIndices(box)},{1,5})
+        box.width=7
+        T.same({view:CalculateDataIndices(box)},{0,0})
+        view:ClearCachedData()
+        T.same({view:GetElementSize(2)},{0,0})
+    end)
+    test(label.."grid stride contracts with spacing and fixed sizes clamp",function()
+        local box=sample()
+        local v=CreateAndInitFromMixin(ScrollBoxListGridViewMixin,3,2,3,3,4,5,6)
+        v:SetScrollBox(box)
+        v:SetElementSize(0,-4)
+        T.same({v:GetIdenticalElementSize()},{1,1})
+        v:SetElementSize(26,14)
+        v:SetStrideExtent(26)
+        T.eq(v:GetStride(),2)
+        T.eq(v:GetIdenticalStrideExtent(),14)
+        v:SetStrideExtent(nil)
+        T.eq(v:GetStride(),3)
+        T.eq(v:GetExtentSpacing(),6)
+        v:SetGridLayoutDirection(GridLayoutMixin.Direction.TopLeftToBottomRight)
+        T.eq(v:GetGridLayoutDirection(),GridLayoutMixin.Direction.TopLeftToBottomRight)
+    end)
+    test(label.."frames stay attached to unchanged data and reset before release",function()
+        local box=sample()
+        local v=CreateAndInitFromMixin(ScrollBoxListLinearViewMixin,0,0,0,0,0)
+        v:SetScrollBox(box)
+        local events={}
+        for _,event in ipairs({"OnAcquiredFrame","OnInitializedFrame","OnReleasedFrame"}) do
+            v:RegisterCallback(event,function(_,frame,data)
+                T.eq(frame:GetElementData(),data)
+                events[#events+1]=event..data.id
+            end,events)
+        end
+        v:SetElementExtent(10)
+        v:SetElementInitializer("Frame",function(f,data) f.identity=data.id end)
+        v:SetElementResetter(function(f,data)
+            T.eq(f.identity,data.id)
+            events[#events+1]="reset"..data.id
+        end)
+        local rows={{id="A"},{id="B"},{id="C"}}
+        v:SetDataProvider(CreateDataProvider(rows))
+        local a,b=1,2
+        v.CalculateDataIndices=function() return a,b end
+        T.ok(v:ValidateDataRange(box))
+        T.eq(#v:GetFrames(),2)
+        T.eq(v:GetFrames()[1].identity,nil)
+        v:InvokeInitializers()
+        T.eq(#events,4)
+        local kept=v:GetFrames()[2]
+        T.eq(v:ValidateDataRange(box),false)
+        a,b=2,3
+        T.ok(v:ValidateDataRange(box))
+        T.eq(v:GetFrames()[1],kept)
+        T.eq(events[5],"resetA")
+        T.eq(events[6],"OnReleasedFrameA")
+        T.eq(events[7],"OnAcquiredFrameC")
+        v:InvokeInitializers()
+        T.eq(v:GetFrames()[2].identity,"C")
+        v:ReinitializeFrames()
+        T.eq(#events,10)
+        v:SetDataProvider(CreateDataProvider(rows))
+        T.ok(v:ValidateDataRange(box))
+        T.eq(#events,16)
+        v:InvokeInitializers()
+        v:Flush()
+        T.eq(#v:GetFrames(),0)
+        T.eq(v:HasDataProvider(),false)
+        T.eq(kept.GetElementData,nil)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("scroll layout gaps: "..client.." tree expansion exposes hidden descendants and preserves data identity",function()
+        trackingClient(client)
+        local v=CreateAndInitFromMixin(ScrollBoxListTreeListViewMixin,12,0,0,0,0,3)
+        local tree=CreateTreeDataProvider()
+        local branch=tree:Insert({name="A"})
+        local leaf=branch:Insert({name="B"})
+        branch:SetCollapsed(true)
+        v:SetElementInitializer("Frame",function() end)
+        v:SetDataProvider(tree)
+        T.eq(v:GetDataProviderSize(),1)
+        T.eq(v:IsScrollToDataIndexSafe(),false)
+        T.eq(v:FindElementData(1),branch)
+        local function find(node) return node==leaf end
+        T.eq(v:ContainsElementDataByPredicate(find),false)
+        v:PrepareScrollToElementDataByPredicate(find)
+        T.eq(v:GetDataProviderSize(),2)
+        T.eq(v:FindElementDataIndexByPredicate(find),2)
+        T.eq(v:FindElementDataByPredicate(find),leaf)
+        local f=CreateFrame("Frame")
+        v:AssignAccessors(f,leaf)
+        T.eq(f:GetData(),leaf:GetData())
+        T.eq(f:GetElementData(),leaf)
+        T.eq(f:IsCollapsed(),leaf:IsCollapsed())
+        T.eq(select("#",v:EnumerateDataProviderEntireRange())>0,client~="era")
+        v:UnassignAccessors(f)
+        T.eq(rawget(f,"IsCollapsed"),nil)
+    end)
+    test("scroll layout gaps: "..client.." linear layout respects indentation and frame levels",function()
+        trackingClient(client)
+        local target=CreateFrame("Frame")
+        target:SetFrameLevel(8)
+        local v=CreateAndInitFromMixin(ScrollBoxListLinearViewMixin,0,0,0,0,2)
+        v:SetScrollBox({GetScrollTarget=function() return target end})
+        v:SetElementIndentCalculator(function(data) return data.margin end)
+        v:SetFrameLevelPolicy(ScrollBoxViewMixin.FrameLevelPolicy.Ascending)
+        for i=1,2 do
+            local f=CreateFrame("Frame",nil,target)
+            f:SetSize(17,12)
+            v:AssignAccessors(f,{margin=3*i})
+            v.frames[i]=f
+        end
+        v:Layout()
+        local f=v.frames[2]
+        T.eq(f:GetNumPoints(),2)
+        T.eq(select(4,f:GetPoint()),6)
+        T.eq(select(5,f:GetPoint()),-14)
+        T.eq(f:GetFrameLevel(),11)
+        v:SetElementStretchDisabled(true)
+        v:SetHorizontal(true)
+        v:Layout()
+        T.eq(f:GetNumPoints(),1)
+        T.eq(select(4,f:GetPoint()),19)
+        T.eq(select(5,f:GetPoint()),-6)
+    end)
+    test("scroll layout gaps: "..client.." factory pools native frames by kind and releases active frames",function()
+        trackingClient(client)
+        local factory=CreateFrameFactory()
+        local f,created=factory:Create(UIParent,"Button")
+        T.ok(created)
+        T.eq(f:GetObjectType(),"Button")
+        T.eq(factory:GetNumActive(),1)
+        factory:Release(f)
+        T.eq(factory:GetNumActive(),0)
+        local other=factory:Create(UIParent,"Frame")
+        T.ok(other~=f)
+        local same,new=factory:Create(UIParent,"Button")
+        T.eq(same,f)
+        T.ok(not new)
+        factory:ReleaseAll()
+        T.eq(factory:GetNumActive(),0)
+    end)
+    test("scroll layout gaps: "..client.." attached grid follows provider changes and releases rows",function()
+        trackingClient(client)
+        local v=CreateScrollBoxListGridView(2,0,0,0,0,4,6)
+        local b=CreateFrame("Frame",nil,UIParent,"WowScrollBoxList")
+        b:SetSize(100,50)
+        v:SetElementInitializer("Button",function(f,data) f.n=data end)
+        v:SetElementSize(40,20)
+        b:Init(v)
+        local dp=CreateDataProvider({1,2,3})
+        b:SetDataProvider(dp)
+        T.eq(b:GetFrameCount(),3)
+        T.eq(v:GetExtent(),46)
+        T.eq(b:FindFrame(3).n,3)
+        dp:Insert(4)
+        T.eq(b:FindFrameElementDataIndex(b:FindFrame(4)),4)
+        for i=5,16 do dp:Insert(i) end
+        b:ScrollToEnd(true)
+        T.eq(b:FindFrame(16).n,16)
+        T.eq(b:FindFrame(1),nil)
+        b:Flush()
+        dp:Insert(17)
+        T.eq(#v:GetFrames(),0)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("dropdown lifecycle: "..client.." callbacks fire once on replacement, owner hide and explicit close",function()
+        trackingClient(client)
+        local log={}
+        local function make(name)
+            local b=CreateFrame("DropdownButton",nil,UIParent,"WowStyle1DropdownTemplate")
+            b:SetupMenu(function(_,root) root:CreateButton("Item",function() end) end)
+            b:RegisterCallback("OnMenuOpen",function(_,owner)
+                T.eq(owner,b)
+                T.ok(b:IsMenuOpen())
+                log[#log+1]=name.."+"
+            end)
+            b:RegisterCallback("OnMenuClose",function(_,owner,menu)
+                T.eq(owner,b)
+                T.eq(menu:GetOwnerRegion(),b)
+                T.eq(b:IsMenuOpen(),false)
+                log[#log+1]=name.."-"
+            end)
+            return b
+        end
+        local a,b=make("a"),make("b")
+        a:OpenMenu()
+        a:OpenMenu()
+        b:OpenMenu()
+        b:Hide()
+        a:OpenMenu()
+        a:CloseMenu()
+        a:CloseMenu()
+        T.same(log,{"a+","a-","b+","b-","a+","a-"})
+    end)
+    test("registry handoff: "..client.." one-shot and multi-event callbacks share the active registry",function()
+        trackingClient(client)
+        local hits={}
+        EventUtil.RegisterOnceFrameEventAndCallback("ADDON_LOADED",function(name) hits[#hits+1]=name end,"Test")
+        EventUtil.ContinueAfterAllEvents(function() hits[#hits+1]="both" end,"ADDON_LOADED","PLAYER_LOGIN")
+        EventRegistry:TriggerEvent("ADDON_LOADED","Other")
+        T.same(hits,{})
+        EventRegistry:TriggerEvent("ADDON_LOADED","Test")
+        EventRegistry:TriggerEvent("ADDON_LOADED","Test")
+        EventRegistry:TriggerEvent("PLAYER_LOGIN")
+        EventRegistry:TriggerEvent("PLAYER_LOGIN")
+        T.same(hits,{"Test","both"})
+    end)
+    local label="report frame gaps: "..client.." "
+    test(label.."attribute copies one level and restores only stock accessors",function()
+        trackingClient(client)
+        local f=CreateFromMixins(ReportFrameMixin)
+        local calls=0
+        function f:InitiateReportInternal(info,name,loc,bnet)
+            calls=calls+1
+            T.eq(name,"Test")
+            T.eq(bnet,false)
+            T.eq(info.reportType,3)
+            T.eq(info[1],nil)
+            T.eq(info.child,nil)
+            T.eq(info.SetComment,ReportInfoMixin.SetComment)
+            T.eq(loc.GetGUID,PlayerLocationMixin.GetGUID)
+            info:SetComment("copy")
+        end
+        local info={reportType=3,[1]=true,child={},SetComment=error}
+        function f:SetAttribute(key,data) self:OnAttributeChanged(key,data) end
+        f:OnAttributeChanged("other",{reportInfo=info})
+        f:OnAttributeChanged("initiate_report",{})
+        f:InitiateReport(info,"Test",{},false)
+        T.eq(calls,1)
+        T.eq(info.comment,nil)
+    end)
+    test(label.."category visibility and club type follow the target",function()
+        trackingClient(client)
+        local f=CreateFromMixins(ReportFrameMixin)
+        local m=Enum.ReportMinorCategory
+        f.reportInfo={reportType=Enum.ReportType.ClubFinderPosting}
+        T.eq(f:CanDisplayMinorCategory(m.BTag),false)
+        f.isBnetReport=true
+        T.eq(f:CanDisplayMinorCategory(m.BTag),true)
+        T.eq(f:CanDisplayMinorCategory(m.Name),false)
+        f.reportInfo.clubFinderGUID="club"
+        H.stub(C_ClubFinder,"GetClubTypeFromFinderGUID",function() return Enum.ClubFinderRequestType.Community end)
+        T.eq(f:CanDisplayMinorCategory(m.Name),true)
+        T.eq(f:CanDisplayMinorCategory(m.GuildName),false)
+    end)
+    test(label.."screenshot mode validates only left clicks and restores the parent",function()
+        trackingClient(client)
+        local screen=Mixin(CreateFrame("Frame"),ScreenshotModeFrameMixin)
+        local msg=screen:CreateFontString()
+        H.stub(_G,"ReportFrame",{reportInfo={plotIndex=9},enteringScreenshotMode=true,
+            ScreenshotReportingFrame={ScreenshotError=msg}})
+        local reason=Enum.InvalidPlotScreenshotReason.Facing
+        local taken=0
+        H.stub(C_Housing,"CanTakeReportScreenshot",function(index) T.eq(index,9);return reason end)
+        H.stub(C_ReportSystem,"TakeReportScreenshot",function() taken=taken+1 end)
+        screen:OnShow()
+        T.eq(UIParent:IsShown(),false)
+        screen:OnMouseUp("RightButton")
+        T.ok(screen:IsShown())
+        screen:OnMouseUp("LeftButton")
+        T.eq(taken,0)
+        T.ok(msg:IsShown())
+        T.eq(screen:IsShown(),false)
+        screen:OnHide()
+        T.ok(UIParent:IsShown())
+        T.eq(ReportFrame.enteringScreenshotMode,false)
+        screen:Show()
+        reason=Enum.InvalidPlotScreenshotReason.None
+        screen:OnMouseUp("LeftButton")
+        T.eq(taken,1)
+        T.eq(msg:IsShown(),false)
+    end)
+    test(label.."flags, evidence and protected submission use the current form",function()
+        trackingClient(client)
+        local f=Mixin(CreateFrame("Frame"),ReportFrameMixin)
+        f.Layout=function() end
+        for _,key in ipairs({"Border","ScreenshotReportingFrame","Comment","MinorReportDescription","ReportString",
+                "ThankYouText","Watermark","ReportingMajorCategoryDropdown"}) do f[key]=CreateFrame("Frame",nil,f) end
+        f.ReportingMajorCategoryDropdown.SetDefaultText=function() end
+        f.ReportingMajorCategoryDropdown.SetupMenu=function(_,fn)
+            fn(nil,{CreateRadio=function() error("unexpected option") end})
+        end
+        f.Comment.EditBox=CreateFrame("EditBox",nil,f.Comment)
+        f.ReportButton=Mixin(CreateFrame("Button",nil,f),ReportButtonMixin)
+        local shot=f.ScreenshotReportingFrame
+        shot.TakeScreenshotButton=CreateFrame("Button",nil,shot)
+        shot.ScreenshotPreview=shot:CreateTexture()
+        shot.ScreenshotError=shot:CreateFontString()
+        shot.ScreenshotEmptyText=shot:CreateFontString()
+        f:OnLoad()
+        local kind,major,m=Enum.ReportType.Mail,Enum.ReportMajorCategory.InappropriateName,Enum.ReportMinorCategory
+        local info=ReportInfo:CreateMailReportInfo(kind,1)
+        f:InitiateReportInternal(info,nil,nil,false)
+        H.stub(C_ReportSystem,"GetMinorCategoriesForReportTypeAndMajorCategory",function() return {m.Name,m.HarmfulToMinors} end)
+        f:MajorTypeSelected(kind,major)
+        local dependent=f.reportHarmfulToMinorsCategory
+        T.eq(dependent:IsEnabled(),false)
+        f:SetMinorCategoryFlag(m.Name,true)
+        f:UpdateHarmfulToMinorsMinorCategoryEnabled()
+        T.ok(dependent:IsEnabled())
+        dependent:SetChecked(true)
+        dependent:OnClick()
+        T.ok(f.ReportButton:IsEnabled())
+        f.Comment.EditBox:SetText("fixture")
+        T.raises(function() f:SendReport() end,"not allowed")
+        T.eq(info.comment,"fixture")
+        T.eq(info.minorCategoryFlags,bit.bor(m.Name,m.HarmfulToMinors))
+        f:SetMinorCategoryFlag(m.Name,false)
+        f:UpdateHarmfulToMinorsMinorCategoryEnabled()
+        T.eq(dependent:GetChecked(),false)
+        T.eq(f.ReportButton:IsEnabled(),false)
+        f.requiresScreenshot=true
+        f:OnEvent("REPORT_SCREENSHOT_READY")
+        T.ok(f.ReportButton:IsEnabled())
+        f:OnEvent("REPORT_PLAYER_RESULT")
+        T.ok(f.ThankYouText:IsShown())
+        T.eq(f.Comment:IsShown(),false)
+        f:OnHide()
+        T.eq(f.reportInfo,nil)
+        T.eq(f.Comment.EditBox:GetText(),"")
+    end)
+end
+do
+    local label="meter window gaps: forever "
+    local function meter()
+        local st=trackingClient("forever")
+        local t,k=Enum.DamageMeterType,Enum.DamageMeterSessionType
+        st.character.set({encounters={damageMeter={currentID=31,sessions={
+            {sessionID=31,name="First",durationSeconds=5,metrics={[t.DamageDone]={
+                {sourceGUID=UnitGUID("player"),name="Tester",combatSpells={{spellID=9,totalAmount=10}}},
+                {sourceCreatureID=11,name="Companion",combatSpells={{spellID=12,totalAmount=20}}},
+            }}},
+        }}}})
+        local s=Mixin(CreateFrame("Frame"),DamageMeterSessionWindowMixin)
+        local detail=Mixin(CreateFrame("Frame"),DamageMeterSourceWindowMixin)
+        detail.ScrollBox=CreateFrame("Frame",nil,detail,"WowScrollBoxList")
+        local function init(box)
+            local view=CreateScrollBoxListLinearView()
+            view:SetElementInitializer("Frame",function(f,row) f.data=row end)
+            view:SetElementExtent(20)
+            box:SetSize(100,90)
+            box:Init(view)
+        end
+        init(detail.ScrollBox)
+        detail.CloseButton=CreateFrame("Button",nil,detail)
+        s.MinimizeContainer={SourceWindow=detail,LocalPlayerEntry=CreateFrame("Frame"),
+            ScrollBox=CreateFrame("Frame",nil,s,"WowScrollBoxList"),NotActive=s:CreateFontString()}
+        init(s.MinimizeContainer.ScrollBox)
+        s.SessionTimer=s:CreateFontString()
+        s.damageMeterType,s.sessionType=t.Dps,k.Current
+        return s,detail,t,k
+    end
+    test(label.."session and source rows match the simulated encounter",function()
+        local s,d,t,k=meter()
+        local rows=s:BuildDataProvider()
+        T.eq(rows:GetSize(),2)
+        T.eq(s.localPlayerIndex,2)
+        local row=rows:Find(1)
+        T.eq(row.maxAmount,20)
+        T.eq(row.index,1)
+        T.eq(row.amountPerSecond,4)
+        T.eq(row.sessionTotalAmount,30)
+        T.eq(row.showsValuePerSecondAsPrimary,true)
+        T.eq(row.suppressIcon,nil)
+        d:SetDamageMeterType(t.Dps)
+        d:SetSource(row)
+        d:SetSession(nil,31)
+        local spell=d:GetScrollBox():GetDataProvider():Find(1)
+        T.eq(spell.spellID,12)
+        T.eq(spell.sessionTotalAmount,20)
+        T.eq(spell.showsValuePerSecondAsPrimary,true)
+        T.ok(d:IsShowingSource({sourceCreatureID=11}))
+        d:SetSession(k.Current,99)
+        T.eq(d:BuildDataProvider():GetSize(),1)
+        s:BuildDataProvider()
+        T.eq(s.needsSourceWindowRefresh,true)
+        s:EnsureSourceWindowUpToDate()
+        T.eq(s.needsSourceWindowRefresh,false)
+        d:ClearSource()
+        T.eq(d:IsShowingSource(row),false)
+        d:SetSticky(true)
+        T.ok(d:GetCloseButton():IsShown())
+        d:SetSticky(false)
+        T.eq(d:GetCloseButton():IsShown(),false)
+        s.damageMeterType=t.Interrupts
+        T.eq(s:SuppressValuePerSecond(),true)
+        T.eq(s:BuildDataProvider():GetSize(),0)
+        T.eq(s.localPlayerIndex,nil)
+        T.eq(s:GetLocalPlayerEntry():IsShown(),false)
+        s.damageMeterType=t.EnemyDamageTaken
+        T.eq(s:SuppressIcon(),true)
+    end)
+    test(label.."refresh reuses same-size rows and replaces a changed range",function()
+        local s,_,t=meter()
+        local b=s:GetScrollBox()
+        function s:InitEntry(frame,data) frame.data=data end
+        local old={stale=true}
+        local dp=CreateDataProvider({old})
+        b:SetDataProvider(dp)
+        local incoming=CreateDataProvider({{totalAmount=3}})
+        T.ok(s:UpdateExistingDataProvider(incoming))
+        T.eq(dp:Find(1),old)
+        T.eq(old.stale,nil)
+        T.eq(old.totalAmount,3)
+        T.ok(s:UpdateExistingDataProvider(dp))
+        T.eq(old.totalAmount,3)
+        T.eq(s:UpdateExistingDataProvider(CreateDataProvider()),false)
+        s.damageMeterType=t.AvoidableDamageTaken
+        s:Refresh(true)
+        T.eq(b:GetDataProvider():GetSize(),0)
+        T.eq(s:GetNotActiveFontString():GetText(),DAMAGE_METER_AVOIDABLE_DAMAGE_NOT_ACTIVE)
+    end)
+    test(label.."window slots distinguish reusable hidden windows from empty slots",function()
+        local s,d=meter()
+        local m=CreateFromMixins(DamageMeterMixin)
+        m.windowDataList={{sessionWindow=s},{sessionWindow=d}}
+        d:Hide()
+        T.eq(m:GetCurrentSessionWindowCount(),1)
+        T.eq(m:GetAvailableSecondaryWindowDataIndex(),3)
+        T.eq(m:GetAvailableSecondarySessionWindowIndex(),2)
+        T.eq(m:CanHideSessionWindow(s),false)
+        T.eq(m:CanMoveOrResizeSessionWindow(d),true)
+        d:Show()
+        T.eq(m:GetAvailableSecondarySessionWindowIndex(),nil)
+        m.windowDataList[3]={sessionWindow=CreateFrame("Frame")}
+        T.eq(m:CanShowNewSecondarySessionWindow(),false)
+    end)
+    test(label.."session clock ticks only during active combat or shows a fixed duration",function()
+        local s,_,_,k=meter()
+        s.IsPlayerInCombat=function() return true end
+        s:UpdateSessionTimerState()
+        T.ok(s:GetScript("OnUpdate"))
+        s:GetScript("OnUpdate")(s)
+        T.eq(s.SessionTimer:GetText(),"["..SecondsToClock(5).."] ")
+        s.IsPlayerInCombat=function() return false end
+        s:UpdateSessionTimerState()
+        T.eq(s:GetScript("OnUpdate"),nil)
+        T.eq(s.SessionTimer:GetText() or "","")
+        s.sessionType=k.Expired
+        s:UpdateSessionTimerState({durationSeconds=90})
+        T.eq(s.SessionTimer:GetText(),"["..SecondsToClock(90).."] ")
+        T.eq(s:GetScript("OnUpdate"),nil)
+    end)
+    test(label.."edit settings propagate to session rows and source windows",function()
+        local s,d=meter()
+        local m=CreateFromMixins(DamageMeterMixin)
+        m.windowDataList={{sessionWindow=s}}
+        s.MinimizeContainer.Background=s:CreateTexture()
+        T.eq(m:GetTextSize(),100)
+        m:SetTextSize(125)
+        T.eq(s:GetTextScale(),1.25)
+        T.eq(d:GetTextScale(),1.25)
+        m:SetWindowTransparency(40)
+        T.eq(s:GetAlpha(),.4)
+        m:SetBackgroundTransparency(60)
+        T.eq(s:GetBackground():GetAlpha(),.6)
+        T.eq(d:GetBackgroundAlpha(),.6)
+        m:SetShowBarIcons(true)
+        T.eq(d:ShouldShowBarIcons(),true)
+        m:SetStyle(Enum.DamageMeterStyle.FullBackground)
+        T.eq(d:DoesCurrentStyleUseBackground(),true)
+    end)
+    test(label.."entry iteration yields indices and frames in scroll order",function()
+        local s=meter()
+        local b=s:GetScrollBox()
+        local view=CreateScrollBoxListLinearView()
+        view:SetElementInitializer("Frame",function(f,n) f.value=n end)
+        view:SetElementExtent(20)
+        b:SetSize(100,90)
+        b:Init(view)
+        b:SetDataProvider(CreateDataProvider({4,8}))
+        local values={}
+        s:ForEachEntryFrame(function(f,key) values[#values+1]=f[key] end,"value")
+        T.same(values,{4,8})
+    end)
+    local function owner()
+        trackingClient("forever")
+        DamageMeterPerCharacterSettings.windowDataList={}
+        local m=Mixin(CreateFrame("Frame"),DamageMeterMixin)
+        m.windowDataList={}
+        m.sessionType=Enum.DamageMeterSessionType.Overall
+        return m,DamageMeterPerCharacterSettings.windowDataList
+    end
+    test(label.."saved windows retain preferences but never pin an old encounter",function()
+        local m,saved=owner()
+        local t,k=Enum.DamageMeterType,Enum.DamageMeterSessionType
+        saved[1]={damageMeterType="bad",shown=true}
+        saved[2]={damageMeterType=t.Hps,shown=false,locked=true,minimized=true}
+        saved[3]={damageMeterType=t.HealingDone,sessionType="bad",shown=true}
+        m:InitializeWindowDataList()
+        local main=m:GetPrimarySessionWindow()
+        T.ok(main and main:IsShown())
+        T.eq(main:GetDamageMeterType(),t.DamageDone)
+        T.eq(main:GetSessionType(),k.Overall)
+        T.eq(m:GetSessionWindow(2),nil)
+        T.eq(m:GetWindowDataList()[3],nil)
+        m:ShowNewSecondarySessionWindow()
+        local w=m:GetSessionWindow(2)
+        T.eq(m:GetSessionWindowDamageMeterType(w),t.Hps)
+        T.ok(w:IsMinimized())
+        T.ok(w:IsLocked())
+        T.eq(w:CanMoveOrResize(),false)
+        m:SetSessionWindowLocked(w,false)
+        T.ok(w:CanMoveOrResize())
+        m:SetSessionWindowNonInteractive(w,true)
+        T.eq(w:IsMouseEnabled(),false)
+        m:SetSessionWindowMinimized(w,false)
+        m:SetSessionWindowDamageMeterType(w,t.Dps)
+        m:SetSessionWindowSessionID(w,nil,17)
+        T.eq(w:GetSessionID(),17)
+        T.eq(w:GetSourceWindow():GetSessionID(),17)
+        T.eq(saved[2].sessionID,nil)
+        T.eq(saved[2].sessionType,nil)
+        T.eq(saved[2].nonInteractive,true)
+        T.eq(saved[2].minimized,false)
+        T.eq(saved[2].damageMeterType,t.Dps)
+        m:ShowNewSecondarySessionWindow()
+        T.eq(m:GetCurrentSessionWindowCount(),3)
+        m:HideAllSessionWindows()
+        T.eq(m:GetCurrentSessionWindowCount(),1)
+        T.eq(saved[2].shown,false)
+        m:ShowNewSecondarySessionWindow()
+        T.eq(m:GetSessionWindow(2),w)
+        T.eq(saved[2].shown,true)
+        m.windowDataList={}
+        m:LoadSavedWindowDataList()
+        T.eq(m:GetSessionWindow(2):GetSessionType(),k.Overall)
+        T.eq(m:GetSessionWindow(2):GetSessionID(),nil)
+    end)
+    test(label.."stock owner initializes sizing and reopens its primary session",function()
+        trackingClient("forever")
+        DamageMeterPerCharacterSettings.windowDataList={}
+        local m=CreateFrame("Frame","CTMeterFixture",UIParent,"DamageMeterTemplate")
+        T.ok(m:IsEventRegistered("GROUP_JOINED"))
+        local key=Enum.EditModeDamageMeterSetting
+        local map=m.settingDisplayInfoMap
+        T.eq(map[key.FrameWidth]:ConvertValueForDisplay(200),400)
+        T.eq(map[key.FrameHeight]:ConvertValueForDisplay(20),140)
+        T.eq(map[key.BarHeight]:ConvertValueForDisplay(7),22)
+        T.eq(map[key.Padding]:ConvertValueForDisplay(2),4)
+        T.eq(map[key.TextSize]:ConvertValueForDisplay(5),100)
+        T.eq(map[key.FrameWidth]:ConvertValue(400,false),200)
+        local primary=m:GetPrimarySessionWindow()
+        T.ok(primary:IsEventRegistered("DAMAGE_METER_RESET"))
+        primary:Hide()
+        T.eq(primary:IsEventRegistered("DAMAGE_METER_RESET"),false)
+        primary:Show()
+        T.ok(primary:IsEventRegistered("DAMAGE_METER_RESET"))
+        local values={[key.FrameWidth]=420,[key.FrameHeight]=175,[key.Numbers]=Enum.DamageMeterNumbers.Compact}
+        function m:GetSettingValue(field) return values[field] end
+        m:UpdateSystemSettingFrameWidth()
+        m:UpdateSystemSettingFrameHeight()
+        m:UpdateSystemSettingNumberDisplayType()
+        T.eq(m:GetWidth(),420)
+        T.eq(m:GetHeight(),175)
+        T.eq(primary:GetNumberDisplayType(),values[key.Numbers])
+    end)
+    test(label.."populated stock window provides a clickable row with a colored bar",function()
+        local st=trackingClient("forever")
+        local m=Mixin(CreateFrame("Frame"),DamageMeterMixin)
+        m.sessionType=Enum.DamageMeterSessionType.Overall
+        m.windowDataList={}
+        DamageMeterPerCharacterSettings.windowDataList={}
+        st.character.set({encounters={damageMeter={currentID=31,sessions={
+            {sessionID=31,name="First",durationSeconds=5,metrics={[Enum.DamageMeterType.DamageDone]={
+                {sourceGUID=UnitGUID("player"),name="Tester",classFilename="MAGE",combatSpells={{spellID=9,totalAmount=10}}}
+            }}}
+        }}}})
+        m:InitializeWindowDataList()
+        local w=m:GetPrimarySessionWindow()
+        local b=w:GetScrollBox()
+        b:SetSize(260,140)
+        b:FullUpdate(true)
+        T.eq(w:GetEntryFrameCount(),1)
+        local f=b:GetFrames()[1]
+        T.eq(f:GetObjectType(),"Button")
+        T.eq(f:GetStatusValue(),10)
+        T.ok(f.hasBeenSetup)
+        T.ok(f:GetStatusBarTexture())
+        T.ok(f:GetScript("OnClick"))
+        m:SetSessionWindowMinimized(w,true)
+        m:SetIsEditing(true)
+        T.eq(w:IsMinimized(),false)
+        T.eq(b:GetDataProvider():GetSize(),7)
+        m:SetIsEditing(false)
+        T.eq(w:IsMinimized(),true)
+        T.eq(b:GetDataProvider():GetSize(),1)
+    end)
+    test(label.."meter events filter duplicate updates and detach on hide",function()
+        local s,d,t,k=meter()
+        local changes={}
+        function s:Refresh(retain) changes[#changes+1]=retain and "retain" or "reset" end
+        s:OnShow()
+        T.ok(s:IsEventRegistered("DAMAGE_METER_RESET"))
+        s:OnEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED",t.Dps,31)
+        s:OnEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED",t.Hps,0)
+        s:OnEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED",t.Dps,0)
+        s:OnEvent("DAMAGE_METER_CURRENT_SESSION_UPDATED")
+        s.sessionType,s.sessionID=nil,31
+        s:OnEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED",t.Dps,0)
+        s:OnEvent("DAMAGE_METER_COMBAT_SESSION_UPDATED",t.Dps,31)
+        s:OnEvent("DAMAGE_METER_CURRENT_SESSION_UPDATED")
+        s:OnEvent("DAMAGE_METER_RESET")
+        T.same(changes,{"reset","retain","reset","retain","reset"})
+        s:OnHide()
+        T.eq(d:IsShown(),false)
+        T.eq(s:IsEventRegistered("DAMAGE_METER_RESET"),false)
+    end)
+    test(label.."visibility follows edit mode, availability and the configured condition",function()
+        local m=owner()
+        local enabled,available=false,false
+        H.stub(CVarCallbackRegistry,"GetCVarValueBool",function(_,key) T.eq(key,"damageMeterEnabled");return enabled end)
+        H.stub(C_DamageMeter,"IsDamageMeterAvailable",function() return available end)
+        m.visibility=Enum.DamageMeterVisibility.InGroup
+        m.IsPlayerInGroup=function() return true end
+        T.eq(m:ShouldBeShown(),false)
+        enabled=true
+        T.eq(m:ShouldBeShown(),false)
+        available=true
+        m:OnEvent("GROUP_JOINED")
+        T.eq(m:IsShown(),true)
+        m.visibility=Enum.DamageMeterVisibility.Hidden
+        m:OnEnabledCVarChanged()
+        T.eq(m:IsShown(),false)
+        m.isEditing=true
+        T.eq(m:ShouldBeShown(),true)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("ui error gaps: "..client.." repeated errors restart the XML fade window",function()
+        local st=trackingClient(client)
+        local f=UIErrorsFrame
+        T.eq(f:GetTimeVisible(),2)
+        T.eq(f:GetFadeDuration(),.5)
+        T.eq(f:GetFadePower(),3)
+        T.eq(f:GetInsertMode(),"TOP")
+        f:AddExternalErrorMessage("full")
+        local font=f:GetFontStringByID(LE_GAME_ERR_SYSTEM)
+        st.advance(2)
+        f:AddExternalErrorMessage("full")
+        st.advance(.75)
+        T.eq(f:GetFontStringByID(LE_GAME_ERR_SYSTEM),font)
+        st.advance(2)
+        T.eq(f:HasMessageByID(LE_GAME_ERR_SYSTEM),false)
+    end)
+    test("ui error gaps: "..client.." message filtering, repeats and flash expiry",function()
+        local st=trackingClient(client)
+        local f=UIErrorsFrame
+        T.ok(f:IsEventRegistered("UI_ERROR_MESSAGE"))
+        local blocked=LE_GAME_ERR_SPELL_FAILED_ANOTHER_IN_PROGRESS
+        T.eq(f:ShouldDisplayMessageType(blocked,"busy"),false)
+        T.eq(f:ShouldDisplayMessageType(LE_GAME_ERR_ABILITY_COOLDOWN,"wait"),true)
+        if client=="forever" then
+            f:SetMessageTypeEnabled(blocked,true)
+            T.eq(f:ShouldDisplayMessageType(blocked,"busy"),true)
+        end
+        local id=LE_GAME_ERR_OUT_OF_MANA
+        SetCVar("flashErrorMessageRepeats","1")
+        f:GetScript("OnEvent")(f,"UI_ERROR_MESSAGE",id,"mana")
+        local font=f:GetFontStringByID(id)
+        T.ok(font)
+        T.eq(font:GetText(),"mana")
+        f:GetScript("OnEvent")(f,"UI_ERROR_MESSAGE",id,"mana")
+        T.eq(f:GetFontStringByID(id),font)
+        T.ok(f.flashingFontStrings[font])
+        st.advance(.3)
+        T.eq(f.flashingFontStrings[font],nil)
+        T.eq(f:GetScript("OnUpdate"),nil)
+    end)
+    test("ui error gaps: "..client.." external messages and temporary suppression",function()
+        local st=trackingClient(client)
+        local f=UIErrorsFrame
+        if client=="forever" then
+            f:SuppressMessagesThisFrame()
+            f:AddExternalErrorMessage("ignored")
+            T.eq(f:GetFontStringByID(LE_GAME_ERR_SYSTEM),nil)
+            st.advance(.1)
+            T.eq(f:GetMessagesSuppressed(),false)
+        end
+        f:AddExternalWarningMessage("warning")
+        local font=f:GetFontStringByID(LE_GAME_ERR_SYSTEM)
+        T.ok(font)
+        f:AddExternalErrorMessage("warning")
+        T.eq(f:GetFontStringByID(LE_GAME_ERR_SYSTEM),font)
+        f:AddExternalErrorMessage("different")
+        T.eq(f:GetFontStringByID(LE_GAME_ERR_SYSTEM):GetText(),"different")
+    end)
+end
+do
+    local function start()
+        local st=trackingClient("forever")
+        H.stub(C_SocialUI,"IsSystemEnabled",function() return true end)
+        local f=SocialUIFrame
+        local tabs=SocialUITabType
+        local function tab(id,order,name)
+            local content=CreateFrame("Frame",nil,f)
+            content:Hide()
+            return {tabType=id,tabName=name,tabOrder=order,contentFrame=content,iconAtlas="friends-icon-tab-friends",
+                IsAvailable=function() return true end}
+        end
+        local a,b,c=tab(tabs.Friends,2,"friends"),tab(tabs.QuickJoin,1,"queue"),tab(tabs.RaidList,2,"Raid")
+        f.tabDefinitions={[a.tabType]=a,[b.tabType]=b,[c.tabType]=c}
+        local side=SocialUISideWindowType.RaidInfoFrame
+        local raid=CreateFrame("Frame",nil,f)
+        raid:SetWidth(113)
+        raid:Hide()
+        f.sideWindowFrames[side]=raid
+        f.sideWindowToLinkedTabType[side]=c.tabType
+        return f,a,b,c,raid,side
+    end
+    test("social frame gaps: status events close the active panel once and expose updated state",function()
+        T.eq(ok(9,function(ctx)
+            local listener=CreateFrame("Frame")
+            local changes={}
+            listener:RegisterEvent("SOCIAL_UI_SYSTEM_STATUS_UPDATED")
+            listener:SetScript("OnEvent",function()
+                changes[#changes+1]=tostring(C_SocialUI.IsSystemEnabled())
+            end)
+            ctx.character({social={socialUIEnabled=true}})
+            SocialUIControl.Toggle()
+            local opened=SocialUIFrame:IsShown()
+            ctx.character({social={socialUIEnabled=true}})
+            ctx.character({social=false})
+            return opened,SocialUIFrame:IsShown(),table.concat(changes,",")
+        end,FOREVER),"returned [true, false, true,false]")
+    end)
+    test("social frame gaps: malformed toggles cannot replace a working snapshot",function()
+        local st=trackingClient("forever")
+        st.character.set({social={socialUIEnabled=true}})
+        for _,key in ipairs({"socialUIEnabled","quickJoinSupported","quickJoinEnabled"}) do
+            T.raises(function() st.character.set({social={[key]=1}}) end,key)
+            T.ok(C_SocialUI.IsSystemEnabled())
+        end
+    end)
+    test("social frame gaps: queue status refreshes tabs without reopening the panel",function()
+        T.eq(ok(9,function(ctx)
+            local function available(enabled)
+                ctx.character({social={socialUIEnabled=true,quickJoinSupported=true,quickJoinEnabled=enabled}})
+            end
+            available(true)
+            local id=SocialUITabType.QuickJoin
+            SocialUIControl.OpenToTab(id)
+            local f=SocialUIFrame
+            local open=f:GetSelectedTab()==id
+            available(false)
+            local hidden=f:GetTabByType(id)==nil and not f.QuickJoinFrame:IsShown()
+            available(true)
+            return open,hidden,f:IsShown(),f:GetTabByType(id)~=nil
+        end,FOREVER),"returned [true, true, true, true]")
+    end)
+    test("social frame gaps: configured Quick Join opens through the real tab definitions",function()
+        local st=trackingClient("forever")
+        T.eq(C_SocialUI.IsSystemEnabled(),false)
+        st.character.set({social={socialUIEnabled=true,quickJoinSupported=true,quickJoinEnabled=true,
+            groups={{groupGUID="G",canJoin=true,queues={{clientID=7,queueData={queueType="pvp"}}}}}}})
+        T.ok(SocialUIControl.IsEnabled())
+        SocialUIControl.OpenToTab(SocialUITabType.QuickJoin)
+        local f=SocialUIFrame
+        T.eq(f:GetSelectedTab(),SocialUITabType.QuickJoin)
+        T.eq(f.activeContentFrame,f.QuickJoinFrame)
+        T.ok(f.activeContentFrame:IsShown())
+        T.ok(f.QuickJoinFrame:IsEventRegistered("SOCIAL_QUEUE_UPDATE"))
+        T.ok(f.QuickJoinFrame:IsEventRegistered("SOCIAL_UI_SOCIAL_QUEUE_SYSTEM_STATUS_UPDATED"))
+        T.ok(f.QuickJoinFrame.entries:GetEntry("G"))
+        T.eq(f:GetTabByType(SocialUITabType.QuickJoin).Count:GetText(),"1")
+        st.character.set({social={socialUIEnabled=true,quickJoinSupported=false,quickJoinEnabled=true}})
+        f:OnEvent("SOCIAL_UI_SYSTEM_STATUS_UPDATED")
+        T.eq(C_SocialQueue.IsSystemEnabled(),false)
+        T.eq(f:GetTabByType(SocialUITabType.QuickJoin),nil)
+        st.character.set({social={socialUIEnabled=false}})
+        f:OnEvent("SOCIAL_UI_SYSTEM_STATUS_UPDATED")
+        T.eq(f:IsShown(),false)
+    end)
+    test("social frame gaps: stock definitions and deferred open select once",function()
+        trackingClient("forever")
+        local f=SocialUIFrame
+        T.eq(f:IsShown(),false)
+        T.eq(f:GetTabDefinition(SocialUITabType.QuickJoin).contentFrameParentKey,"QuickJoinFrame")
+        T.eq(f:GetTabDefinition(SocialUITabType.RaidList).sideWindows[1].sideWindowType,SocialUISideWindowType.RaidInfoFrame)
+        f:SetDeferredOpenTab(SocialUITabType.Friends)
+        T.eq(f:ConsumeDeferredOpenTab(),SocialUITabType.Friends)
+        T.eq(f:ConsumeDeferredOpenTab(),nil)
+    end)
+    test("social frame gaps: closed request opens linked window and losing support closes it",function()
+        local f,a,b,c,raid,side=start()
+        SocialUIControl.ToggleToTabAndSideWindow(c.tabType,side)
+        T.ok(f:IsShown())
+        T.ok(f:IsEventRegistered("SOCIAL_UI_SYSTEM_STATUS_UPDATED"))
+        T.eq(f:GetSelectedTab(),c.tabType)
+        T.ok(raid:IsShown())
+        T.eq(f:GetPanelExtraWidth(),113+f:GetTabColumnWidth())
+        T.eq(GetUIPanelWidthUnscaled(f),f:GetWidth()+f:GetPanelExtraWidth())
+        T.eq(f:ConsumeDeferredSideWindow(),nil)
+        c.IsSupported=function() return false end
+        f:OnEvent("SOCIAL_UI_SYSTEM_STATUS_UPDATED")
+        T.eq(f:GetSelectedTab(),b.tabType)
+        T.eq(raid:IsShown(),false)
+        f:ShowSideWindow(side)
+        T.eq(f:GetActiveSideWindowType(),nil)
+        SocialUIControl.ToggleToTab(b.tabType)
+        T.eq(f:IsShown(),false)
+        T.eq(f:IsEventRegistered("SOCIAL_UI_SYSTEM_STATUS_UPDATED"),false)
+        T.eq(f:GetSelectedTab(),nil)
+    end)
+    test("social frame gaps: disabled default, counter refresh and glow follow selection",function()
+        local f,a,b,c=start()
+        b.GetEnabledState=function() return false,"locked" end
+        local count=3
+        c.countGenerator=function() return count end
+        SocialUIControl.Toggle()
+        T.eq(f:GetSelectedTab(),a.tabType)
+        T.eq(f:GetTabByType(b.tabType).disabledReason,"locked")
+        T.eq(f:GetTitleForSelectedTab(),"friends")
+        f:TriggerEvent(SocialUIFrameMixin.Event.TabGlowRequested,c.tabType)
+        T.ok(f:IsTabTypeGlowing(c.tabType))
+        local tab=f:GetTabByType(c.tabType)
+        T.eq(tab.Count:GetText(),"3")
+        T.eq(select(2,tab:GetFinalIconAnchorOffsets()),5)
+        count=0
+        f:TriggerEvent(SocialUIFrameMixin.Event.TabCounterRefreshRequested,c.tabType)
+        T.eq(tab.Count:IsShown(),false)
+        tab:Click()
+        T.eq(f:GetSelectedTab(),c.tabType)
+        T.eq(f:IsTabTypeGlowing(c.tabType),false)
+        T.ok(c.contentFrame:IsShown())
+        T.eq(a.contentFrame:IsShown(),false)
+        SocialUIControl.Hide()
+        T.eq(tab.tabData,nil)
+        SocialUIControl.Toggle()
+        T.eq(f:GetSelectedTab(),c.tabType)
+        f:GetTabByType(a.tabType):Click()
+        T.eq(f:GetSelectedTab(),a.tabType)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("social frame gaps: "..client.." toggle uses live panel registration",function()
+        trackingClient(client)
+        local f=CreateFrame("Frame","SocialTestPanel",UIParent)
+        f:Hide()
+        RegisterUIPanel(f,{area="left",pushable=1})
+        ToggleUIPanel(f)
+        T.ok(f:IsShown())
+        T.eq(GetUIPanel("left"),f)
+        ToggleUIPanel(f)
+        T.eq(f:IsShown(),false)
+        T.ok(GetUIPanel("left")~=f)
+    end)
+end
+test("social shared gaps: inherited tooltip setup returns one explicit nil",function()
+    trackingClient("forever")
+    for _,tab in ipairs({SocialUITabMixin,BankPageTabMixin,CharacterModeTabButtonMixin,
+        CooldownViewerSettingsTabMixin,LFGParentFrameRightTabMixin}) do
+        T.eq(select("#",tab:GetTooltipTextSetupFunction()),1)
+        T.eq(tab:GetTooltipTextSetupFunction(),nil)
+    end
+    local custom=Mixin({},CooldownViewerSettingsTabMixin)
+    local function setup() return true end
+    custom:SetTooltipTextSetupFunction(setup)
+    T.eq(custom:GetTooltipTextSetupFunction(),setup)
+    T.eq(CooldownViewerSettingsTabMixin:GetTooltipTextSetupFunction(),nil)
+end)
+test("social shared gaps: presence priority, role labels and ignore fallback",function()
+    local st=trackingClient("forever")
+    st.character.set({social={connected=true,ignores={"Hidden"}}})
+    local p,u=Enum.SocialUIPresenceType,SocialUIUtil
+    T.eq(u.GetBlockedName(Enum.SocialUIBlockType.Ignore,1),"Hidden")
+    T.eq(u.GetBlockedName(Enum.SocialUIBlockType.Ignore,2),UNKNOWN)
+    T.eq(u.GetBlockedName(-1,2),"")
+    T.eq(u.GetLabelForBattleNetFriendTag(Enum.BattleNetFriendTag.HealerRole),SOCIAL_UI_BATTLE_NET_FRIEND_TAG_LABEL_HEALER)
+    T.eq(u.GetLabelForBattleNetFriendTag(-1),"")
+    local row={gameAccountInfo={isOnline=true,isGameBusy=true},isAFK=true}
+    T.eq(u.GetPresenceTypeForBattleNetAccountInfo(row),p.Away)
+    row.isAFK=false
+    T.eq(u.GetPresenceTypeForBattleNetAccountInfo(row),p.Busy)
+    row.gameAccountInfo.isOnline=false
+    T.eq(u.GetPresenceTypeForBattleNetAccountInfo(row),p.Offline)
+    T.eq(u.GetIconForPresenceType(-1),"friends-status-offline")
+    u.SetBattleNetPresenceFromSocialUIPresence(p.Away)
+    T.eq(u.GetPresenceTypeSelf(),p.Away)
+    u.SetBattleNetPresenceFromSocialUIPresence(p.Online)
+    T.eq(u.GetPresenceTypeSelf(),p.Online)
+end)
+test("social shared gaps: restriction trumps loading and list visibility recovers",function()
+    trackingClient("forever")
+    local f=Mixin(CreateFrame("Frame"),SocialUIContactsFrameMixin)
+    for _,key in ipairs({"ScrollBox","ScrollBar","LoadingSpinner","FilterBar","TopDivider"}) do f[key]=CreateFrame("Frame",nil,f) end
+    f.FriendsDisabledText=f:CreateFontString()
+    local blocked=true
+    H.stub(C_SocialRestrictions,"IsFriendsDisabled",function() return blocked end)
+    local data={contentFrame=f,tabName="Friends"}
+    SocialUIContactsFrameInitializeAADC(data)
+    f:SetLoadingSpinnerShown(false)
+    T.eq(f.ScrollBox:IsShown(),false)
+    T.eq(f.FriendsDisabledText:GetText(),SOCIAL_TAB_UNAVAILABLE:format("Friends"))
+    blocked=false
+    SocialUIContactsFrameInitializeAADC(data)
+    T.ok(f.ScrollBar:IsShown())
+    f:SetLoadingSpinnerShown(true)
+    T.eq(f.ScrollBox:IsShown(),false)
+    f:SetFilterBarShown(false)
+    T.eq(select(2,f.TopDivider:GetPoint()),f)
+    f:SetFilterBarShown(true)
+    T.eq(select(2,f.TopDivider:GetPoint()),f.FilterBar)
+end)
+test("social shared gaps: pooled social header updates icon and click handler",function()
+    trackingClient("forever")
+    local h=CreateFrame("Button",nil,UIParent,"SocialUIScrollableHeaderTemplate")
+    local node={GetData=function() return {headerText="Requests"} end,IsCollapsed=function() return true end}
+    h:Initialize(node)
+    T.eq(h.ButtonText:GetText(),"Requests")
+    T.eq(h.CollapseButton.Icon:GetAtlas(),"common-button-list-plus")
+    h:SetClickHandler(function(button) button:UpdateCollapsedState(false) end)
+    h:OnClick("LeftButton")
+    T.eq(h.CollapseButton.Icon:GetAtlas(),"common-button-list-minus")
+    local t=CreateFrame("Button",nil,UIParent,"SocialCardActionButtonTemplate")
+    local seen=0
+    t.RefreshIcon=function() seen=seen+1 end
+    t:SetEnabledState(false)
+    T.eq(t:IsEnabled(),false)
+    T.eq(seen,1)
+end)
+test("social shared gaps: search passes current text and clears on hide",function()
+    trackingClient("forever")
+    local box=CreateFrame("EditBox",nil,UIParent,"SocialUISearchBoxTemplate")
+    local text
+    box.OnSearchTextChanged=function(self) text=self:GetText() end
+    box:SetText("party")
+    box:OnTextChanged()
+    T.eq(text,"party")
+    box:OnHide()
+    T.eq(box:GetText(),"")
+end)
+for _,client in ipairs({"era","forever"}) do
+    local label="community list gaps: "..client.." "
+    local function club(id)
+        return {clubId=id,name="Club "..id,clubType=Enum.ClubType.Character,description="",avatarId=1,joinTime=id}
+    end
+    local function setup()
+        local st=trackingClient(client)
+        local social={clubs={club(10),club(20)},clubInvites={{club=club(30),inviter={name="Host",guid="P"},
+            invitationId=41,leaders={{name="Host"}}}}}
+        st.character.state().social=social
+        st.fireEvent=function() end
+        local parent=Mixin(CreateFrame("Frame",nil,UIParent),CallbackRegistryMixin)
+        parent:OnLoad()
+        parent.Event=CommunitiesFrameMixin.Event
+        parent.ClubFinderInvitationFrame=CreateFrame("Frame",nil,parent)
+        function parent:SelectClub(id,force) self.selected,self.force=id,force end
+        function parent:UpdateClubSelection() self.updated=true end
+        function parent:GetSelectedClubId() return self.selected end
+        local list=CreateFrame("Frame",nil,parent,"CommunitiesListFrameTemplate")
+        parent.CommunitiesList=list
+        list:OnShow()
+        return list,parent,social
+    end
+    test(label.."stock panel keeps one live list across hide and reopen",function()
+        local st=trackingClient(client)
+        local parent=CommunitiesFrame
+        local list=parent.CommunitiesList
+        T.eq(list,CommunitiesFrameCommunitiesList)
+        T.eq(list:IsEventRegistered("CLUB_ADDED"),false)
+        ShowUIPanel(parent)
+        T.ok(list:IsEventRegistered("CLUB_ADDED"))
+        T.ok(list.ScrollBox:GetDataProvider())
+        HideUIPanel(parent)
+        T.eq(list:IsEventRegistered("CLUB_ADDED"),false)
+        st.character.state().social={clubInvites={{club=club(30),inviter={name="Host"},invitationId=42,leaders={}}}}
+        ShowUIPanel(parent)
+        T.eq(parent.CommunitiesList,list)
+        T.eq(list:GetInvitations()[1].invitationId,42)
+        T.ok(list.ScrollBox:GetDataProvider():Find(1).clubInfo.isInvitation)
+        HideUIPanel(parent)
+    end)
+    test(label.."tickets precede invitations and expire when a club becomes subscribed",function()
+        local list,parent,social=setup()
+        T.ok(list:IsEventRegistered("CLUB_ADDED"))
+        T.eq(list:GetCommunitiesList()[1].clubId,20)
+        T.ok(list:AlreadyInClubOrHaveInvitation(30))
+        list:AddTicket("joined",club(10))
+        list:AddTicket("invited",club(30))
+        T.eq(#list:GetTickets(),0)
+        list:AddTicket("new",club(40))
+        list:AddTicket("new",club(50))
+        T.eq(#list:GetTickets(),1)
+        T.eq(parent.selected,40)
+        T.ok(parent.force)
+        list:Update()
+        local dp=list.ScrollBox:GetDataProvider()
+        T.eq(dp:Find(1).clubInfo.ticketId,"new")
+        T.ok(dp:Find(2).clubInfo.isInvitation)
+        T.ok(dp:Find(3).clubInfo.isClub)
+        table.insert(social.clubs,club(40))
+        list:OnEvent("CLUB_ADDED",40)
+        T.eq(list:GetTicketInfoForClubId(40),nil)
+        list:OnHide()
+        T.eq(list:IsEventRegistered("CLUB_ADDED"),false)
+    end)
+    test(label.."favorite prediction survives stale snapshots and expires on confirmation",function()
+        local list,parent,social=setup()
+        H.stub(_G,"GetServerTime",function() return 111 end)
+        local changed
+        H.stub(ChannelFrame,"OnCommunityFavoriteChanged",function(_,id) changed=id end)
+        list:SetFavorite(10,true)
+        T.eq(changed,10)
+        T.eq(list:GetCommunitiesList()[1].clubId,10)
+        T.eq(list.pendingFavorites[10],111)
+        social.clubs[1].favoriteTimeStamp=nil
+        list:UpdateCommunitiesList()
+        T.eq(list:GetCommunitiesList()[1].favoriteTimeStamp,111)
+        social.clubs[1].favoriteTimeStamp=111
+        list:UpdateCommunitiesList()
+        T.eq(list.pendingFavorites[10],nil)
+        list:SetFavorite(10,false)
+        T.eq(list:IsClubFavorite(social.clubs[1]),false)
+        T.eq(list:GetCommunitiesList()[1].clubId,20)
+    end)
+    test(label.."club dropdown selects the current row and retains the unmarked name",function()
+        local list,parent=setup()
+        local d=CreateFrame("DropdownButton",nil,parent,"CommunitiesListDropdownTemplate")
+        d:OnShow()
+        d:GenerateMenu()
+        local menu=d:GetMenuDescription()
+        T.eq(menu:GetTag(),"MENU_COMMUNITIES_LIST")
+        local order={}
+        for _,row in menu:EnumerateElementDescriptions() do
+            local info=row:GetData()
+            order[#order+1]=info.clubId
+            T.eq(info.dropdownText,info.name)
+            T.eq(row:IsSelected(),false)
+            row:Pick("MouseButton","LeftButton")
+            T.eq(parent.selected,info.clubId)
+            T.ok(row:IsSelected())
+        end
+        T.same(order,{20,10})
+        d:OnHide()
+    end)
+    test(label.."guild button handles kiosk restrictions and disconnects",function()
+        local list,parent,social=setup()
+        local b=GuildMicroButton
+        b:OnLoad()
+        T.ok(b:IsEventRegistered("CLUB_INVITATION_ADDED_FOR_SELF"))
+        b.minLevel=30
+        H.stub(Kiosk,"IsEnabled",function() return true end)
+        b:UpdateMicroButton()
+        T.eq(b:IsEnabled(),false)
+        T.eq(b.minLevel,nil)
+        T.eq(b.disabledTooltip,ERR_SYSTEM_DISABLED)
+        H.stub(Kiosk,"IsEnabled",function() return false end)
+        social.clubsEnabled=true
+        social.connected=false
+        if client=="era" then C_CVar.SetCVar("useClassicGuildUI","0") end
+        b:UpdateMicroButton()
+        T.eq(b:IsEnabled(),false)
+        T.eq(b.disabledTooltip,BLIZZARD_COMMUNITIES_SERVICES_UNAVAILABLE)
+    end)
+    test(label.."guild alert reflects unseen invitations and expires after six seconds",function()
+        local list,parent,social=setup()
+        social.clubsEnabled=true
+        social.connected=true
+        local b=GuildMicroButton
+        b:Enable()
+        b:UpdateNotificationIcon()
+        T.ok(b:HasUnseenInvitations())
+        T.ok(b.NotificationOverlay:IsShown())
+        local f=CreateFrame("Frame",nil,parent,"CommunitiesInvitationFrameTemplate")
+        f:DisplayInvitation(list:GetInvitations()[1])
+        T.eq(DISPLAYED_COMMUNITIES_INVITATIONS[30],true)
+        T.eq(b:HasUnseenInvitations(),false)
+        T.eq(b.NotificationOverlay:IsShown(),false)
+        b:SetNewClubId(30)
+        local now=1
+        H.stub(_G,"GetTime",function() return now end)
+        list:OnNewCommunityFlashStarted()
+        now=7
+        T.ok(list:ShouldShowNewCommunityFlash(30))
+        now=7.01
+        T.eq(list:ShouldShowNewCommunityFlash(30),false)
+    end)
+    test(label.."reported inviter declines only the matching invitation",function()
+        local list,parent,social=setup()
+        local frame=CreateFrame("Frame",nil,parent,"CommunitiesInvitationFrameTemplate")
+        frame:OnShow()
+        frame:DisplayInvitation(list:GetInvitations()[1])
+        T.eq(frame.Name:GetText(),"Club 30")
+        T.eq(frame.Description:GetText() or "","")
+        frame:OnEvent("PLAYER_REPORT_SUBMITTED","other")
+        T.eq(#C_Club.GetInvitationsForSelf(),1)
+        frame:OnEvent("PLAYER_REPORT_SUBMITTED","P")
+        T.eq(#C_Club.GetInvitationsForSelf(),0)
+        T.ok(parent.updated)
+        T.eq(list.declinedInvitationIds[1],41)
+        list:OnEvent("CLUB_INVITATION_REMOVED_FOR_SELF",41)
+        T.eq(#list.declinedInvitationIds,0)
+        T.eq(frame:IsShown(),false)
+    end)
+    test(label.."ticket dismissal removes the pending row and clears selection",function()
+        local list,parent=setup()
+        list:AddTicket("ticket",club(50))
+        local f=CreateFrame("Frame",nil,parent,"CommunitiesTicketFrameTemplate")
+        f:DisplayTicket(list:GetTicketInfoForClubId(50))
+        T.eq(f.Name:GetText(),"Club 50")
+        f:DeclineTicket()
+        T.eq(#list:GetTickets(),0)
+        T.eq(parent.selected,nil)
+        T.eq(f:IsShown(),false)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    local toc=client=="era" and ERA or FOREVER
+    local label="community link gaps: "..client.." "
+    test(label.."finder data is cached before the asynchronous posting notification",function()
+        T.eq(ok(9,function(ctx)
+            ctx.character({social={finder={postings={{clubId=31,clubFinderGUID="P",name="Listed"}}}}})
+            local f=CreateFrame("Frame")
+            local waiting,seen=false,0
+            f:RegisterEvent("CLUB_FINDER_RECRUITMENT_POST_RETURNED")
+            f:SetScript("OnEvent",function() if waiting then seen=seen+1 end end)
+            local api=C_ClubFinder
+            api.ClearClubFinderPostingsCache()
+            waiting=api.RequestPostingInformationFromClubId(31)
+            local name=api.GetRecruitingClubInfoFromClubID(31).name
+            local before=seen
+            local missing=api.RequestPostingInformationFromClubId(41)
+            ctx.advance(.1)
+            return name,before,seen,missing
+        end,toc),"returned [Listed, 0, 1, false]")
+    end)
+    test(label.."club error uses separate action and reason fallbacks",function()
+        trackingClient(client)
+        local a,e=Enum.ClubActionType.ErrorClubActionRedeemTicket,Enum.ClubErrorType.ErrorCommunitiesUnknownTicket
+        H.stub(_G,"ERROR_CLUB_ACTION_REDEEM_TICKET","Plain %s")
+        H.stub(_G,"ERROR_CLUB_ACTION_REDEEM_TICKET_COMMUNITY","Club %s")
+        H.stub(_G,"ERROR_COMMUNITIES_UNKNOWN_TICKET","missing")
+        H.stub(_G,"ERROR_COMMUNITIES_UNKNOWN_TICKET_COMMUNITY",nil)
+        T.eq(GetCommunitiesErrorString(a,e,Enum.ClubType.Character),"Club missing")
+        T.eq(GetCommunitiesErrorString(a,e,Enum.ClubType.BattleNet),"Plain missing")
+        T.eq(GetCommunitiesErrorString(a,-1,Enum.ClubType.Guild),"Club ")
+        T.eq(GetCommunitiesErrorString(-1,e,Enum.ClubType.Character),nil)
+    end)
+    test(label.."club errors reach the stock system message ID",function()
+        T.eq(ok(9,function(ctx)
+            local action=Enum.ClubActionType.ErrorClubActionRedeemTicket
+            ctx.fire("CLUB_ERROR",action,Enum.ClubErrorType.ErrorCommunitiesUnknownTicket,Enum.ClubType.BattleNet)
+            local font=UIErrorsFrame:GetFontStringByID(LE_GAME_ERR_SYSTEM)
+            local got=font and font:GetText()
+            return got~=nil and got==ERROR_CLUB_ACTION_REDEEM_TICKET:format(ERROR_COMMUNITIES_UNKNOWN_TICKET or "")
+        end,toc),"returned [true]")
+    end)
+    test(label.."ticket link displays a pending ticket without joining",function()
+        T.eq(ok(9,function(ctx)
+            local c={clubId=88,clubType=Enum.ClubType.Character,avatarId=1,name="Test",description=""}
+            ctx.character({social={clubTickets={valid={club=c,ticket={ticketId="valid",expirationTime=0}}}}})
+            CommunitiesHyperlink.OnClickLink("valid")
+            ctx.settle()
+            local f=CommunitiesFrame
+            local t=f.CommunitiesList:GetTicketInfoForClubId(88)
+            return f:IsShown(),f:GetSelectedClubId(),t and t.ticketId,#C_Club.GetSubscribedClubs()
+        end,toc),"returned [true, 88, valid, 0]")
+    end)
+    test(label.."calendar carries only character and guild club IDs",function()
+        trackingClient(client)
+        local parent=CreateFrame("Frame",nil,UIParent)
+        function parent:GetSelectedClubInfo() return self.club end
+        local button=Mixin(CreateFrame("Button",nil,parent),CommunitiesCalendarButtonMixin)
+        local opened=0
+        H.stub(_G,"ToggleCalendar",function() opened=opened+1 end)
+        parent.club={clubId=28,clubType=Enum.ClubType.Guild}
+        button:OnClick()
+        T.eq(C_Calendar.GetNextClubId(),28)
+        parent.club.clubType=Enum.ClubType.BattleNet
+        button:OnClick()
+        T.eq(C_Calendar.GetNextClubId(),nil)
+        T.eq(opened,2)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("club startup gaps: "..client.." fresh dialog builds its class menu",function()
+        trackingClient(client)
+        local dialog=CommunitiesSettingsDialog
+        T.eq(dialog:IsShown(),false)
+        T.ok(dialog.LookingForDropdown)
+        local color=GetClassColorObj("WARRIOR")
+        T.eq(color,RAID_CLASS_COLORS.WARRIOR)
+        T.ok(color:WrapTextInColorCode("Warrior"):find("Warrior",1,true))
+        T.eq(GetClassColorObj("UNKNOWN"),nil)
+    end)
+end
 W.finish()

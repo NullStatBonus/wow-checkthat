@@ -2,14 +2,14 @@
 -- The word ct.test below is what makes ct test pick this file up.
 local ct = ...
 
-ct.test("a bag update is counted", function(ctx)
+ct.test("a bag update is counted", { scenario = "bags" }, function(ctx)
     ctx.fire("BAG_UPDATE", 0)
     ctx.eq(HelloCTDB.bags, 1, "bag updates")
     ctx.fire("BAG_UPDATE", 0)
     ctx.eq(HelloCTDB.bags, 2, "bag updates after a second one")
 end)
 
-ct.test("/hello reports the count to CheckThat during a run", function(ctx)
+ct.test("/hello reports the count to CheckThat during a run", { scenario = "report" }, function(ctx)
     ctx.run("start", { plan = "Hello" })
     ctx.fire("BAG_UPDATE", 0)
     SlashCmdList["HELLOCT"]("reset")

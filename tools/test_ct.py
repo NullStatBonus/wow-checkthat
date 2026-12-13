@@ -235,6 +235,15 @@ class Compile(unittest.TestCase):
         self.assertEqual(code, 0, s)
         self.assertNotIn("needs", ct.decode(s), "a probe of revision 1 compiles as before")
 
+    def test_handoff_and_evidence_use_identical_plan_bytes(self):
+        plan = ct.load_yaml(os.path.join(ROOT, "examples/RowCheck/plans/row.yaml"))
+        code, handoff = self.compile_out(plan)
+        self.assertEqual(code, 0, handoff)
+        evidence = ct.merge_sections(plan)
+        self.assertEqual(ct.decode(handoff)["needs"], 5)
+        self.assertEqual(ct.encode(evidence), handoff)
+        self.assertNotIn("needs", plan)
+
     def test_a_revision_1_plan_compiles_without_needs_so_its_string_does_not_change(self):
         code, s = self.compile_out(good())
         self.assertEqual(code, 0, s)
@@ -917,6 +926,24 @@ class ContributeRecordings(unittest.TestCase):
 class EmptyCalls(unittest.TestCase):
     """#372: the "answered nothing" report and the /ctp record lines it suggests."""
 
+    def test_ui_failure_counts_survive_merges_and_cannot_suggest_recording(self):
+        failed = {"name": "GetExample", "count": 2, "uiSourceError": True}
+        default = {"name": "GetExample", "count": 1, "args": ["private"], "defaulted": True}
+        for first, last in [(default, failed), (failed, default)]:
+            calls = ct.merge_empty_calls([first], [last])
+            self.assertEqual(calls, [{**failed, "count": 3}])
+            self.assertEqual(ct.probe_lines(calls)[0], [])
+            self.assertIn("UI source", ct.probe_lines(calls)[1][0][1])
+            self.assertNotIn("record", ct.empty_call_report(calls))
+            drift = {"drift": [{"flavor": "classic-era", "step": "x", "run": 1, "predicted": "pass", "actual": "fail"}]}
+            self.assertNotIn("GetExample", str(ct.capture_drift_commands(drift, {"era": calls})))
+            got = {"clients": ["era"], "results": [{"client": "era", "ok": True}], "emptyCalls": {"era": calls}}
+            confidence = ct.confidence_report(got)
+            self.assertEqual(confidence["era"]["level"], "PARTIAL")
+            self.assertEqual(confidence["era"]["unmodeledStubs"], [])
+            self.assertIn("UI source", ct.confidence_text(confidence))
+            self.assertIn("UI source", ct.strict_test_failures(got, [])[0])
+
     def test_call_text_writes_lua_literals_or_marks_unknown_arguments(self):
         self.assertEqual(ct.call_text({"name": "GetCVar", "args": ["minimapZoom"]}), 'GetCVar("minimapZoom")')
         self.assertEqual(ct.call_text({"name": "C_Map.GetMapInfo", "args": [1415, True, 2.5]}), "C_Map.GetMapInfo(1415, true, 2.5)")
@@ -947,6 +974,7 @@ class EmptyCalls(unittest.TestCase):
 
 class AddonTests(unittest.TestCase):
     """ct test (#273): a developer's own tests/test_*.lua run in the fake client for each client the addon has a TOC for."""
+    parallel_methods = True
 
     def folder(self, files=None, bare=False):
         """The fixture addon plus files. bare leaves out its own tests (10 a client), for a case that writes the test file it needs."""
@@ -966,6 +994,481 @@ class AddonTests(unittest.TestCase):
         with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
             code = ct.main(["test"] + list(argv))
         return code, buf.getvalue(), err.getvalue()
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_mock_hits_and_misses_in_confidence(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.name(unit) local name = UnitName(unit); return name end
+""",
+            "tests/test_mock.lua": """
+local ct = ...
+ct.test("mock", {mocks={UnitName={args={"player"}, returns={"fixture"}}}}, function(ctx)
+    ctx.eq(ctx.ns.name("player"), "fixture")
+    UnitName("test-only")
+    if ct.client == "era" then ctx.eq(ctx.ns.name("private-unit"), nil) end
+    ctx.mock("UnitName", {returns={}})
+    ctx.eq(ctx.ns.name("target"), nil)
+    ctx.reload()
+    ctx.eq(ctx.ns.name("target"), nil)
+end)
+""",
+            "tests/test_other.lua": """
+local ct = ...
+ct.test("dynamic", function(ctx)
+    ctx.mock("UnitName", {returns={"other"}})
+    ctx.eq(ctx.ns.name("player"), "other")
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder, "--strict", "--format", "json", "--confidence-min", "HIGH")
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0, out)
+        self.assertEqual(report["strictFailures"], [])
+        self.assertEqual(code, 1, err)
+        self.assertEqual(report["format"], 5)
+        self.assertNotIn("private-unit", out)
+        era, forever = (report["confidence"][cl] for cl in ("era", "forever"))
+        self.assertEqual(era["level"], "PARTIAL")
+        self.assertEqual(era["mockAnswers"], {"UnitName": {"matched": 4, "unmatched": 1}})
+        self.assertEqual(forever["level"], "HIGH")
+        self.assertEqual(forever["mockAnswers"], {"UnitName": {"matched": 4}})
+        self.assertIn("UnitName (4 matched, 1 unmatched)", ct.confidence_text(report["confidence"]))
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_button_phase_and_unseeded_categories_cannot_prove_native_effects(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.check()
+    local button = CreateFrame("Button")
+    button:SetAttribute("useOnKeyDown", false)
+    button:SetAttribute("type", "macro")
+    local phase = SecureActionButton_OnClick(button, "LeftButton", false)
+    local rows = C_SpellDiminish.GetAllSpellDiminishCategories(2)
+    return phase and #rows == 0
+end
+""",
+            "tests/test_phase.lua": """
+local ct = ...
+ct.test("phase", function(ctx)
+    ctx.ok(ctx.ns.check(), "phase and fallback")
+    ctx.state({spellDiminish={supported=true,categories={{category=0,name="Root",rulesets={[2]=true}}}}})
+    ctx.ok(C_SpellDiminish.ShouldTrackSpellDiminishCategory(0,2), "fixture")
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder, "--strict", "--format", "json", "--confidence-min", "HIGH")
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0, out)
+        self.assertEqual(report["strictFailures"], [])
+        for client in ct.CLIENT_ALIAS:
+            confidence = report["confidence"][client]
+            self.assertEqual(confidence["level"], "PARTIAL")
+            self.assertCountEqual(confidence["typedDefaults"], [
+                "C_SpellDiminish.GetAllSpellDiminishCategories", "SecureActionButton_OnClick"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_widget_defaults_stop_high_confidence(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.refresh()
+    local model = CreateFrame("PlayerModel")
+    model:MakeCurrentCameraCustom()
+    Model_OnEvent(model, "UI_SCALE_CHANGED")
+    model:RefreshCamera()
+    return model:HasCustomCamera()
+end
+""",
+            "tests/test_camera.lua": """
+local ct = ...
+ct.test("camera", function(ctx)
+    ctx.ok(ctx.ns.refresh(), "custom camera")
+    local model = CreateFrame("PlayerModel")
+    model:FreezeAnimation(12, 0, 10)
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder, "--strict", "--format", "json", "--confidence-min", "HIGH")
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0, out)
+        self.assertEqual(report["strictFailures"], [])
+        for client in ct.CLIENT_ALIAS:
+            confidence = report["confidence"][client]
+            self.assertEqual(confidence["level"], "PARTIAL")
+            self.assertEqual(confidence["typedDefaults"], ["widgetMethods.RefreshCamera"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_chosen_answers_lower_confidence_only_when_the_addon_uses_them(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.channels() return GetNumDisplayChannels() end
+function ns.pets() return C_PetJournal.GetNumPets() end
+function ns.GetNumPets() return 99 end
+function ns.measured() return GetNumLanguages(), GetDungeonDifficultyID() end
+""",
+            "tests/test_fixed.lua": """
+local ct = ...
+ct.test("fixed", function(ctx)
+    ctx.eq(ctx.ns.channels(), 0, "channel count")
+    ctx.reload()
+    ctx.eq(ctx.ns.channels(), 0, "channel count after reload")
+    local total, owned = ctx.ns.pets()
+    ctx.eq(total, 0, "total")
+    ctx.eq(owned, 0, "owned")
+end)
+ct.test("override", {mocks = { GetNumDisplayChannels = { returns = { 7 } } }}, function(ctx)
+    ctx.eq(ctx.ns.channels(), 7, "mock")
+    local total = C_PetJournal.GetNumPets()
+    ctx.eq(total, 0, "test code")
+    local languages, difficulty = ctx.ns.measured()
+    ctx.eq(languages, 2, "languages")
+    ctx.ok(difficulty ~= nil, "difficulty")
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder, "--name", "fixed", "--strict", "--format", "json", "--confidence-min", "HIGH")
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0, out)
+        self.assertEqual(report["strictFailures"], [])
+        self.assertEqual(report["format"], 4)
+        for client in ct.CLIENT_ALIAS:
+            confidence = report["confidence"][client]
+            self.assertEqual(confidence["level"], "PARTIAL")
+            self.assertEqual(confidence["chosenDefaults"], ["C_PetJournal.GetNumPets", "GetNumDisplayChannels"])
+            self.assertFalse(confidence["typedDefaults"])
+        self.assertIn("chosen defaults: C_PetJournal.GetNumPets, GetNumDisplayChannels", ct.confidence_text(report["confidence"]))
+        code, out, err = self.run_test(folder, "--name", "override", "--confidence-min", "HIGH")
+        self.assertEqual(code, 0, err + out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_chat_membership_needs_explicit_state_for_high_confidence(self):
+        folder = self.folder({
+            "Core.lua": """
+local _, ns = ...
+function ns.membership()
+    local c = C_ChatInfo
+    return c.GetNumActiveChannels(), c.GetGeneralChannelLocalID and c.GetGeneralChannelLocalID()
+end
+""",
+            "tests/test_channels.lua": """
+local ct = ...
+ct.test("implicit", function(ctx) ctx.eq(ctx.ns.membership(), 0, "idle") end)
+ct.test("explicit", function(ctx)
+    ctx.character({channels = {}})
+    ctx.eq(ctx.ns.membership(), 0, "empty")
+end)
+"""}, bare=True)
+        code, out, err = self.run_test(folder, "--name", "implicit", "--format", "json", "--confidence-min", "HIGH")
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["failed"], 0, out)
+        for client in ct.CLIENT_ALIAS:
+            names = ["C_ChatInfo.GetNumActiveChannels"]
+            if client == "forever":
+                names.insert(0, "C_ChatInfo.GetGeneralChannelLocalID")
+            self.assertEqual(report["confidence"][client]["chosenDefaults"], names)
+        code, out, err = self.run_test(folder, "--name", "explicit", "--confidence-min", "HIGH")
+        self.assertEqual(code, 0, err + out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_measured_answers_distinguish_exact_nearest_and_test_code(self):
+        folder = self.folder({
+            "Core.lua": 'local x = UnitHasPowerType("player", 1)\nlocal y = UnitHasPowerType("party3", 1)',
+            "tests/test_m.lua": 'local ct = ...; ct.test("calls", function(ctx) UnitHasPowerType("pet", 1); ctx.reload() end)',
+        }, bare=True)
+        got = ct.addon_tests(folder, check_scenarios=True)
+        self.assertTrue(all(r["ok"] for r in got["results"]), got["results"])
+        for client in ("era", "forever"):
+            counts = got["measuredCalls"][client]["UnitHasPowerType"]
+            self.assertEqual((counts["exact"], counts["nearest"]), (2, 2))
+            self.assertEqual(counts["current"] + counts["stale"], 4)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_fresh_saved_reads_are_raw_but_do_not_lower_confidence(self):
+        code, out, err = self.run_test(os.path.join(ROOT, "examples", "HelloCT"), "--strict", "--confidence-min", "HIGH", "--format", "json")
+        self.assertEqual(code, 0, out + err)
+        for client in ("era", "forever"):
+            report = json.loads(out)["confidence"][client]
+            self.assertEqual(report["nilReads"], ["HelloCTDB"])
+            self.assertEqual(report["freshSavedReads"], ["HelloCTDB"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_saved_read_exceptions_are_narrow_and_unexplained_reads_win(self):
+        folder = self.folder({
+            "TestedAddon_Vanilla.toc": "## Interface: 11509\n## Dependencies: Helper\n## SavedVariables: DB, Twice, Empty, Early, Seeded, Later, Mixed, Reloaded\n## SavedVariablesPerCharacter: CharDB\nCore.lua\n",
+            "../Helper/Helper.toc": "## Interface: 11509\n## SavedVariables: HelperDB\nHelper.lua\n",
+            "../Helper/Helper.lua": "local name = ...",
+            "Core.lua": """
+local name, ns = ...
+local early = Early
+local f = CreateFrame("Frame")
+f:RegisterEvent("ADDON_LOADED")
+f:SetScript("OnEvent", function(_, _, who)
+    if who ~= name then return end
+    DB = DB or {}
+    CharDB = CharDB or false
+    local twice = Twice
+    Twice = Twice or {}
+    local empty = Empty
+    Early = {}
+    Seeded = nil
+    Seeded = Seeded or {}
+    Later = Later or {}
+    Mixed = Mixed or {}
+    if DB.loaded then Reloaded = nil end
+    Reloaded = Reloaded or {}
+    DB.loaded = true
+    HelperDB = HelperDB or {}
+    Typoo = Typoo or {}
+end)
+function ns.clearLater() Later = nil; Later = Later or {} end
+function ns.clearMixed() Mixed = nil; Mixed = Mixed or {} end
+""",
+            "tests/test_a.lua": """local ct = ...
+ct.test("initial", { savedVariables = { Seeded = false } }, function(ctx) ctx.ns.clearLater(); ctx.reload() end)
+ct.test("fresh", function() end)
+""",
+            "tests/test_b.lua": 'local ct = ...; ct.test("mixed", function(ctx) ctx.ns.clearMixed() end)',
+        }, bare=True)
+        got = ct.addon_tests(folder, client="era")
+        report = ct.confidence_report(got)["era"]
+        self.assertEqual(report["passed"], 3, got["results"])
+        self.assertEqual(report["level"], "PARTIAL")
+        self.assertEqual(report["nilReads"], sorted("DB CharDB Twice Empty Early Seeded Later Mixed Reloaded HelperDB Typoo".split()))
+        self.assertEqual(report["freshSavedReads"], ["CharDB", "DB"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_required_scenarios(self):
+        required = {client: {"sum": ["value", "shape", "valid", "reject"]} for client in ("era", "forever")}
+        folder = self.folder({"checks.json": json.dumps(required), "tests/test_cases.lua": """
+local ct = ...
+ct.test("math", { scenario = "sum" }, function(ctx)
+    ctx.eq(1 + 1, 2, "value")
+    ctx.same({2}, {2}, "shape")
+    ctx.ok(true, "valid")
+    ctx.raises(function() error("bad") end, "bad", "reject")
+end)
+ct.test("empty", { scenario = "empty" }, function() end)
+ct.test("caught", { scenario = "caught" }, function(ctx) pcall(ctx.eq, 1, 2, "value") end)
+ct.test("one", { scenario = "dup" }, function(ctx) ctx.ok(true, "value") end)
+ct.test("two", { scenario = "dup" }, function(ctx) ctx.ok(true, "value") end)
+ct.test("only", { scenario = "solo", clients = {"era"} }, function() end)
+"""}, bare=True)
+        path = os.path.join(folder, "checks.json")
+        args = [folder, "--require-scenarios", path]
+        code, out, err = self.run_test(*args, "--format", "json")
+        self.assertEqual(code, 0, err + out)
+        self.assertEqual([r["status"] for r in json.loads(out)["scenarios"]], ["verified", "verified"])
+        for extra in (("--client", "era"), ("--name", "empty")):
+            code, out, err = self.run_test(*args, *extra)
+            self.assertEqual(code, 1, err + out)
+            self.assertIn("missing", out)
+        with open(path, "w") as f:
+            json.dump({"forever": {s: ["value"] for s in ("empty", "caught", "dup", "solo")}}, f)
+        code, out, err = self.run_test(*args, "--format", "json")
+        self.assertEqual(code, 1, err + out)
+        report = json.loads(out)
+        self.assertFalse(report["ok"])
+        self.assertEqual([r["status"] for r in report["scenarios"]], ["unverified", "unverified", "duplicate", "skipped"])
+        code, out, err = self.run_test(*args, "--format", "junit")
+        self.assertEqual(code, 1, err + out)
+        self.assertIn('failures="4"', out)
+        for bad in ('{}', '{"era":{"a":[]}}', '{"era":{"a":["x"],"a":["y"]}}', '{"era":{"a":["x","x"]}}', '{"bad":{"a":["ok"]}}'):
+            with open(path, "w") as f:
+                f.write(bad)
+            self.assertEqual(self.run_test(*args)[0], 2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_scenario_event_origin_separates_injection_from_combat_and_reload(self):
+        folder = self.folder({"Core.lua": """
+local f = CreateFrame("Frame")
+f:RegisterEvent("PLAYER_REGEN_ENABLED")
+f:RegisterEvent("PLAYER_LOGIN")
+f:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+f:SetScript("OnEvent", function() end)
+""", "tests/test_events.lua": """
+local ct = ...
+ct.test("combat", {scenario="recover"}, function(ctx)
+    ctx.fire("PLAYER_REGEN_ENABLED")
+    ctx.fire("COMBAT_LOG_EVENT_UNFILTERED")
+    ctx.combat(true)
+    ctx.combat(false)
+    ctx.fire("PLAYER_LOGIN")
+    ctx.reload()
+    ctx.ok(true, "ready")
+end)
+"""}, bare=True)
+        path = Path(folder) / "events.json"
+        regen = "PLAYER_REGEN_ENABLED"
+        def event(name, source="simulator"):
+            return {"event": name, "source": source}
+        def run(order, fmt="json"):
+            case = {"checks": ["ready"], "eventSequence": order}
+            path.write_text(json.dumps({"era": {"recover": case}, "forever": {"recover": ["ready"]}}))
+            return self.run_test(folder, "--require-scenarios", str(path), "--format", fmt)
+        order = [event("PLAYER_LOGIN"), event(regen, "injected"), event("COMBAT_LOG_EVENT_UNFILTERED", "injected"),
+                 event(regen), "PLAYER_LOGIN", event("PLAYER_LOGIN")]
+        code, out, err = run(order)
+        self.assertEqual(code, 0, err + out)
+        report = json.loads(out)
+        self.assertEqual(report["format"], 3)
+        self.assertEqual(report["scenarios"][0]["matchedEvents"], order)
+        self.assertNotIn("matchedEvents", report["scenarios"][1])
+        code, out, err = run([event(regen)] * 2)
+        self.assertEqual(code, 1, err + out)
+        row = json.loads(out)["scenarios"][0]
+        self.assertEqual(row["matchedEvents"], [event(regen)])
+        self.assertEqual(row["missingEvents"], [event(regen)])
+        code, out, err = run([event("PLAYER_LOGIN", "injected")] * 2, "junit")
+        self.assertEqual(code, 1, err + out)
+        self.assertIn("PLAYER_LOGIN (injected)", out)
+        for bad in (event(regen, "unknown"), event("NO_SUCH_EVENT"), {"event": regen}, dict(event(regen), extra=True)):
+            self.assertEqual(run([bad])[0], 2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_scenario_counts_only_delivered_addon_map_provider_events(self):
+        folder = self.folder({"Map.xml": '<Ui><Frame name="ExamplePin" virtual="true" mixin="MapCanvasPinMixin"/></Ui>',
+                              "Core.lua": """
+local p = CreateFromMixins(MapCanvasDataProviderMixin)
+WorldMapFrame:AddDataProvider(p)
+local category = Settings.RegisterVerticalLayoutCategory("Map")
+Settings.RegisterAddOnSetting(category, "ShowPin", "enabled", {enabled=false}, "boolean", "Show pin", true)
+Settings.SetOnValueChangedCallback("ShowPin", function(_, setting, value)
+    if value then p:RegisterEvent("BAG_UPDATE") else p:UnregisterEvent("BAG_UPDATE") end
+end, p)
+p:RegisterEvent("PLAYER_MONEY")
+function p:OnEvent(name, bag)
+    if name == "PLAYER_MONEY" then error("rejected") end
+    self.bag = bag
+    self.pin = WorldMapFrame:AcquirePin("ExamplePin")
+    self.pin:SetPosition(0.25, 0.75)
+end
+local _, ns = ...
+ns.provider = p
+""", "tests/test_events.lua": """
+local ct = ...
+ct.test("provider", {scenario="map"}, function(ctx)
+    local other = CreateFromMixins(MapCanvasDataProviderMixin)
+    WorldMapFrame:AddDataProvider(other)
+    function other:OnEvent() end
+    other:RegisterEvent("PLAYER_TARGET_CHANGED")
+    ctx.fire("PLAYER_TARGET_CHANGED")
+    pcall(ctx.fire, "PLAYER_MONEY")
+    WorldMapFrame:GetCanvas():SetSize(400,200)
+    ctx.eq(Settings.GetValue("ShowPin"), false, "stored value")
+    Settings.SetValue("ShowPin", true)
+    ctx.fire("BAG_UPDATE", 3)
+    Settings.SetValue("ShowPin", false)
+    ctx.fire("BAG_UPDATE", 4)
+    ctx.eq(ctx.ns.provider.bag, 3, "delivered")
+    local _, _, _, x, y = ctx.ns.provider.pin:GetPoint()
+    ctx.eq(x, 100, "x")
+    ctx.eq(y, -150, "y")
+end)
+"""}, bare=True)
+        for toc in Path(folder).glob("TestedAddon_*.toc"):
+            toc.write_text(toc.read_text().replace("Core.lua", "Map.xml\nCore.lua"))
+        path = Path(folder) / "events.json"
+        for name, expected in [("BAG_UPDATE", 0), ("PLAYER_MONEY", 1), ("PLAYER_TARGET_CHANGED", 1)]:
+            case = {"checks": ["delivered"], "eventSequence": [name]}
+            path.write_text(json.dumps({client: {"map": case} for client in ("era", "forever")}))
+            code, out, err = self.run_test(folder, "--require-scenarios", str(path), "--format", "json")
+            self.assertEqual(code, expected, err + out)
+            self.assertEqual([r["matchedEvents"] for r in json.loads(out)["scenarios"]],
+                             [[name], [name]] if not expected else [[], []])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_scenario_event_sequence_counts_successful_addon_dispatches_only(self):
+        folder = self.folder({"Core.lua": """
+local _, ns = ...
+local function watch()
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("ADDON_LOADED")
+    f:RegisterEvent("PLAYER_LOGIN")
+    f:RegisterEvent("BAG_UPDATE")
+    f:RegisterUnitEvent("UNIT_HEALTH", "player")
+    f:RegisterEvent("PLAYER_REGEN_ENABLED")
+    f:RegisterEvent("PLAYER_MONEY")
+    f:SetScript("OnEvent", function(_, event)
+        if event == "PLAYER_MONEY" then error("rejected") end
+    end)
+end
+watch(); watch()
+""", "tests/test_events.lua": """
+local ct = ...
+ct.test("events", {scenario="events", checkThat="late"}, function(ctx)
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_TARGET_CHANGED")
+    f:SetScript("OnEvent", function() end)
+    ctx.fire("PLAYER_TARGET_CHANGED")
+    ctx.fire("UNIT_HEALTH", "target")
+    pcall(ctx.fire, "PLAYER_MONEY")
+    ctx.fire("BAG_UPDATE", 99)
+    ctx.combat(true)
+    ctx.combat(false)
+    ctx.reload()
+    ctx.ok(true, "done")
+end)
+"""}, bare=True)
+        path = Path(folder) / "events.json"
+        args = [folder, "--require-scenarios", str(path)]
+        order = ["PLAYER_LOGIN", "BAG_UPDATE", "PLAYER_REGEN_ENABLED", "PLAYER_LOGIN"]
+        def run(events, fmt="json"):
+            case = {"checks": ["done"], "eventSequence": events}
+            path.write_text(json.dumps({"era": {"events": case}, "forever": {"events": ["done"]}}))
+            return self.run_test(*args, "--format", fmt)
+        code, out, err = run(order)
+        self.assertEqual(code, 0, err + out)
+        rows = json.loads(out)["scenarios"]
+        self.assertEqual(rows[0]["matchedEvents"], order)
+        self.assertNotIn("matchedEvents", rows[1])
+        for seq in (["BAG_UPDATE", "BAG_UPDATE"], ["PLAYER_REGEN_ENABLED", "BAG_UPDATE"],
+                    ["PLAYER_TARGET_CHANGED"], ["UNIT_HEALTH"], ["PLAYER_MONEY"], ["ADDON_LOADED"] * 3):
+            with self.subTest(seq=seq):
+                code, out, err = run(seq)
+                self.assertEqual(code, 1, err + out)
+                row = json.loads(out)["scenarios"][0]
+                self.assertEqual(row["status"], "unverified")
+                self.assertEqual(row["missingEvents"], seq[-1:])
+        for fmt in ("text", "junit"):
+            code, out, err = run(["UNIT_HEALTH"], fmt)
+            self.assertEqual(code, 1, err + out)
+            self.assertIn("UNIT_HEALTH", out)
+        for bad in ([], "PLAYER_LOGIN", [None], ["NO_SUCH_EVENT"]):
+            self.assertEqual(run(bad)[0], 2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_confidence_gate_in_all_formats(self):
+        folder = self.folder({"tests/test_error.lua": 'local ct = ...; ct.test("error", function() pcall(geterrorhandler(), "oops") end)'}, bare=True)
+        for fmt in ("junit", "json", "text"):
+            code, out, err = self.run_test(folder, "--client", "era", "--confidence-min", "HIGH", "--format", fmt)
+            self.assertEqual(code, 1, err + out)
+            if fmt == "json":
+                self.assertFalse(json.loads(out)["ok"])
+            if fmt == "junit":
+                self.assertIn('failures="1"', out)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_example_scenarios_detect_a_broken_counter(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = shutil.copytree(os.path.join(ROOT, "examples", "HelloCT"), os.path.join(d, "HelloCT"))
+            args = [folder, "--require-scenarios", os.path.join(folder, "tests", "scenarios.json"), "--format", "json"]
+            code, out, err = self.run_test(*args)
+            self.assertEqual(code, 0, err + out)
+            self.assertEqual([r["status"] for r in json.loads(out)["scenarios"]], ["verified"] * 4)
+            core = os.path.join(folder, "Core.lua")
+            with open(core) as f:
+                broken = f.read().replace("HelloCTDB.bags + 1", "HelloCTDB.bags + 2")
+            with open(core, "w") as f:
+                f.write(broken)
+            code, out, err = self.run_test(*args)
+            self.assertEqual(code, 1, err + out)
+            report = json.loads(out)
+            self.assertEqual([r["status"] for r in report["scenarios"]], ["failed"] * 4)
+            self.assertIn("bag updates: expected 1, got 2", out)
 
     def tocs(self, files, folder="MyAddon"):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
@@ -2351,6 +2854,15 @@ class PlanSkill(unittest.TestCase):
 
     missing_commands = staticmethod(ct.warnings)
 
+    def test_background_guide_matches_the_replayed_step(self):
+        import yaml
+        guide = (Path(self.SKILL) / "reference.md").read_text(encoding="utf-8")
+        example = re.search(r"```yaml\n(- id: row\.saved\n.*?)\n```", guide, re.S)
+        self.assertIsNotNone(example)
+        plan = ct.load_yaml(os.path.join(ROOT, "examples", "RowCheck", "plans", "row.yaml"))
+        saved = [step for section in plan["sections"] for step in section["steps"] if step["id"] == "row.saved"]
+        self.assertEqual(yaml.safe_load(example[1]), saved)
+
     def test_example_plan_validates_and_lists_named_commands(self):
         plan = ct.load_yaml(os.path.join(self.SKILL, "example.yaml"))
         self.assertEqual(ct.validate(plan), [])
@@ -3087,7 +3599,7 @@ class InstallSkill(unittest.TestCase):
     BUNDLE = ("tools/ct.py", "schema/test-plan.schema.json", "CONTRIBUTING.md",
               "openspec/specs/test-plan-format/spec.md", "CheckThat/Model/Plan.lua", "CheckThat/Model/Json.lua", "CheckThat/Model/Evidence.lua", "CheckThat/UI/Card.lua", "CheckThat/CheckThat_Vanilla.toc", "tools/sv2json.lua", "tools/replay_sv.lua",
               "tools/ct", "tools/ct.cmd", "tools/entry_runner.lua", "tools/addon_test.lua", "tests/harness.lua", "tests/replay.lua", "tests/replay_plan.lua",
-              "tests/fake_xml.lua", "tests/fake_defaults.lua", "tests/fake_blizzard.lua", "tests/fake_encoding.lua", "tools/clients/widget-returns.json", "tools/clients/templates.json", "tools/clients/frame-fields.json",
+              "tests/fake_xml.lua", "tests/fake_alerts.lua", "tests/fake_alert_collection.lua", "tests/fake_alert_garrison.lua", "tests/fake_alert_loot.lua", "tests/fake_alert_scenario.lua", "tests/fake_chat.lua", "tests/fake_unit_popup.lua", "tests/fake_grid.lua", "tests/fake_status.lua", "tests/fake_powerbar.lua", "tests/fake_questframe.lua", "tests/fake_questinfo.lua", "tests/fake_questlog.lua", "tests/fake_maptracking.lua", "tests/fake_mapfilters.lua", "tests/fake_worldquest.lua", "tests/fake_scrollcontroller.lua", "tests/fake_scrollbar.lua", "tests/fake_scrollselection.lua", "tests/fake_eventframe.lua", "tests/fake_eventbutton.lua", "tests/fake_eventedit.lua", "tests/fake_scrollview.lua", "tests/fake_mapscroll.lua", "tests/fake_paperdoll.lua", "tests/fake_mail.lua", "tests/fake_lootframe.lua", "tests/fake_textspan.lua", "tests/fake_inherited.lua", "tests/fake_inherited_era.lua", "tests/fake_inherited_forever.lua", "tests/fake_shared_utils.lua", "tests/fake_controls.lua", "tests/fake_tracker.lua", "tests/fake_nameplate.lua", "tests/fake_castbar.lua", "tests/fake_plateauras.lua", "tests/fake_platehealth.lua", "tests/fake_buffframe.lua", "tests/fake_platedriver.lua", "tests/fake_orbit.lua", "tests/fake_modelscene.lua", "tests/fake_scenecontrols.lua", "tests/fake_talentbutton.lua", "tests/fake_talentframe.lua", "tests/fake_talentedges.lua", "tests/fake_actionbuttons.lua", "tests/fake_animatedbars.lua", "tests/fake_widgetbars.lua", "tests/fake_vieweritem.lua", "tests/fake_tradeframe.lua", "tests/fake_bankbuttons.lua", "tests/fake_equipmentmanager.lua", "tests/fake_moneydisplay.lua", "tests/fake_reputationframe.lua", "tests/fake_friendbuttons.lua", "tests/fake_multicast.lua", "tests/fake_chatdelivery.lua", "tests/fake_voicecontrols.lua", "tests/fake_compositor.lua", "tests/fake_helptip.lua", "tests/fake_glowemitter.lua", "tests/fake_tooltipdata.lua", "tests/fake_communityrows.lua", "tests/fake_bagmanager.lua", "tests/fake_worldpins.lua", "tests/fake_colorquality.lua", "tests/fake_iconselection.lua", "tests/fake_pagedcontent.lua", "tests/fake_pingframes.lua", "tests/fake_prompted.lua", "tests/fake_unitactions.lua", "tests/fake_trackingrows.lua", "tests/fake_collectiongaps.lua", "tests/fake_companionchoices.lua", "tests/fake_clientpanels.lua", "tests/fake_classpower.lua", "tests/fake_diminishtray.lua", "tests/fake_supertracked.lua", "tests/fake_messagehistory.lua", "tests/fake_canvascontrols.lua", "tests/fake_accountsettings.lua", "tests/fake_trackermodules.lua", "tests/fake_channelcontrols.lua", "tests/fake_gamedialog.lua", "tests/fake_textsize.lua", "tests/fake_devconsole.lua", "tests/fake_reportframe.lua", "tests/fake_lootcontrols.lua", "tests/fake_socialtoast.lua", "tests/fake_voicetest.lua", "tests/fake_meterwindows.lua", "tests/fake_metermenus.lua", "tests/fake_quickkeys.lua", "tests/fake_panelspells.lua", "tests/fake_paneltransform.lua", "tests/fake_rosterbuttons.lua", "tests/fake_micromenu.lua", "tests/fake_bagbar.lua", "tests/fake_overridemenu.lua", "tests/fake_uierrors.lua", "tests/fake_quickjoin.lua", "tests/fake_recentallies.lua", "tests/fake_recruitfriend.lua", "tests/fake_socialframe.lua", "tests/fake_socialbnet.lua", "tests/fake_socialignore.lua", "tests/fake_socialraid.lua", "tests/fake_communitylist.lua", "tests/fake_communitiesframe.lua", "tests/fake_communitymembers.lua", "tests/fake_communitychat.lua", "tests/fake_clubtickets.lua", "tests/fake_clubsettings.lua", "tests/fake_clublanguage.lua", "tests/fake_tutorials.lua", "tests/fake_queuecontrols.lua", "tests/fake_rewardrows.lua", "tests/fake_statrows.lua", "tests/fake_reprows.lua", "tests/fake_icons.lua", "tests/fake_platepreview.lua", "tests/fake_editsystem.lua", "tests/fake_settingsmodel.lua", "tests/fake_windows.lua", "tests/fake_scrolllist.lua", "tests/fake_gameevent.lua", "tests/fake_gameevent_start.lua", "tests/fake_gameevent_group.lua", "tests/fake_gameevent_player.lua", "tests/fake_compact.lua", "tests/fake_aura_container.lua", "tests/fake_popup.lua", "tests/fake_defaults.lua", "tests/fake_blizzard.lua", "tests/fake_encoding.lua", "tools/clients/widget-returns.json", "tools/clients/templates.json", "tools/clients/frame-fields.json",
               "requirements.txt", "tools/ct_tui.py", "requirements-tui.txt", "tools/events/era.json", "tools/events/forever.json", "tools/clients/era.json", "tools/clients/forever.json",
               "tests/manifests/README.md") + tuple("docs/" + n for n in sorted(os.listdir(os.path.join(ROOT, "docs"))) if n.endswith(".md"))
     VERIFY = os.path.join(ROOT, "skills", "ct-verify")
@@ -3453,7 +3965,7 @@ class ToolkitLinks(unittest.TestCase):
                 pages += [os.path.join(base, n) for n in files if n.endswith(".md")]
             rels = {os.path.relpath(p, root) for p in pages}
             for need in ("ct-test-plan/SKILL.md", "ct-verify/SKILL.md", "ct-test-plan/ct/docs/test-plan.md", "ct-test-plan/ct/docs/skills.md",
-                         "ct-test-plan/ct/examples/HelloCT/README.md", "ct-test-plan/ct/tests/manifests/README.md",
+                         "ct-test-plan/ct/examples/HelloCT/README.md", "ct-test-plan/ct/examples/RowCheck/README.md", "ct-test-plan/ct/tests/manifests/README.md",
                          "ct-test-plan/ct/openspec/specs/test-plan-format/spec.md"):
                 self.assertIn(need.replace("/", os.sep), rels)
             broken = []
@@ -3493,6 +4005,18 @@ class SVReader(unittest.TestCase):
         self.assertEqual(self.read(r'A = "q\"b\\c\n\65\x41\z   d"'), r'{"A":"q\"b\\c\nAAd"}')
         self.assertEqual(self.read("A = { 1e15, 999999999999999, 0.5, -3, 0x10, 1e300 }"), '{"A":[1e+15,999999999999999,0.5,-3,16,1e+300]}')
         self.assertEqual(self.read(r'A = "\195\169\240\159\152\128\1"'), r'{"A":"\u00e9\ud83d\ude00\u0001"}')
+
+    def test_long_strings_and_malformed_multibyte_sequences(self):
+        block = b"abc" * 20000
+        for quote in (b'"', b"'"):
+            other = b"'" if quote == b'"' else b'"'
+            raw = block + other + b"\\" + quote + b"\\n" + block + b"\x7f\xe2\x82"
+            want = block + other + quote + b"\n" + block + b"\x7f"
+            self.assertEqual(self.read(b"A = " + quote + raw + quote),
+                             json.dumps({"A": want.decode() + "\ufffd\ufffd"}, separators=(",", ":")))
+            for suffix in (b"\r", b"\n", b"\\q", b""):
+                with self.assertRaisesRegex(ct.SVError, "at byte"):
+                    self.read(b"A = " + quote + block + suffix)
 
     def test_tables_follow_sv2json(self):
         self.assertEqual(self.read("A = {}"), '{"A":[]}')
@@ -4082,6 +4606,38 @@ class CliErgonomics(unittest.TestCase):
 
     def cli(self, *args, **env):
         return subprocess.run([sys.executable, self.CT] + list(args), capture_output=True, text=True, env=dict(os.environ, **env))
+
+    def test_doctor_compares_both_skills_even_at_the_same_version(self):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(ct, "tools_ready", return_value=True):
+            root = Path(d) / "installed"
+            shutil.copytree(Path(ROOT) / "skills", root)
+            args = ["doctor", "--tools", "--compare-skills", str(root)]
+            plan, verify = root / "ct-test-plan", root / "ct-verify"
+            (plan / "ct").mkdir()
+            (plan / "ct" / "VERSION").write_text(ct.tools_version())
+            self.assertEqual(self.run_main(args)[0], 0)
+            (plan / "offline.md").write_text("old guidance")
+            (plan / "example.yaml").unlink()
+            (verify / "SKILL.md").write_text("old verification")
+            code, out, err = self.run_main(args)
+            self.assertEqual(code, 1, err)
+            for name in ("ct-test-plan/offline.md", "ct-test-plan/example.yaml", "ct-verify/SKILL.md"):
+                self.assertIn(name, out)
+            self.assertNotIn("old verification", out)
+
+    def test_doctor_accepts_plugin_name_rewrites_and_windows_newlines(self):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(ct, "tools_ready", return_value=True):
+            root = Path(d)
+            for old, new in (("ct-test-plan", "plan"), ("ct-verify", "verify")):
+                dest = root / new
+                shutil.copytree(Path(ROOT) / "skills" / old, dest)
+                for p in dest.glob("*.md"):
+                    text = p.read_text(encoding="utf-8").replace("ct-test-plan", "plan").replace("ct-verify", "verify")
+                    p.write_bytes(text.replace("\n", "\r\n").encode())
+            args = ["doctor", "--tools", "--compare-skills", d]
+            self.assertEqual(self.run_main(args)[0], 0)
+            (root / "verify" / "SKILL.md").unlink()
+            self.assertEqual(self.run_main(args)[0], 1)
 
     def test_every_command_has_a_summary_in_the_help(self):
         out = self.cli("--help").stdout
@@ -4968,11 +5524,178 @@ class BuildToolkit(unittest.TestCase):
                 self.assertEqual([k for k in sorted(got) if got[k] != installed[k]], [], name)
 
 class ReleaseWorkflow(unittest.TestCase):
+    def add_guides(self, archive):
+        root = Path(ROOT) / "skills"
+        for path in root.glob("ct-*/*"):
+            if path.suffix in (".md", ".yaml"):
+                archive.write(path, path.relative_to(root))
+
+    def test_packaged_skill_drift_stops_before_simulation(self):
+        import verify_toolkit
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.object(Path, "cwd", return_value=Path(d)):
+            archive = Path(d) / "stale.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                self.add_guides(z)
+                z.writestr("ct-test-plan/ct/VERSION", ct.tools_version())
+                z.writestr("ct-verify/obsolete.md", "superseded")
+            with unittest.mock.patch.object(subprocess, "call", return_value=1) as run:
+                with self.assertRaisesRegex(SystemExit, "ct-verify/obsolete.md"):
+                    verify_toolkit.main([archive])
+                run.assert_not_called()
+
     """release.yml and tools/publish_plugin.sh: the addon publishes only for a tag push, the toolkit only after validation."""
     def workflow(self):
         import yaml
         with open(os.path.join(ROOT, ".github", "workflows", "release.yml"), encoding="utf-8") as f:
             return yaml.safe_load(f)
+
+    def test_linux_jobs_install_pinned_policy_runner_before_checks(self):
+        import yaml
+        ci = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        for job in (ci["jobs"]["test"], ci["jobs"]["gates"], self.workflow()["jobs"]["release"]):
+            steps = job["steps"]
+            install = next(s for s in steps if s.get("name") == "Install conftest")
+            self.assertEqual(install, {"name": "Install conftest", "run": "sh .github/install-conftest.sh"})
+            self.assertLess(steps.index(install), next(i for i, s in enumerate(steps)
+                                                     if s.get("name") in ("Tests", "Change gates")))
+        script = (Path(ROOT) / ".github/install-conftest.sh").read_text(encoding="utf-8")
+        self.assertIn("set -eu", script)
+        self.assertRegex(script, r"CONFTEST_SHA256=[0-9a-f]{64}\n")
+        self.assertLess(script.index("sha256sum -c -"), script.index("tar -xzf"))
+        self.assertIn("conftest --version", script)
+
+    def test_packaged_widgets_ignore_shell_and_settings_sources(self):
+        import verify_toolkit
+        with tempfile.TemporaryDirectory() as d:
+            settings = Path(d) / "settings"
+            settings.write_text("CT_UI_SOURCE_FOREVER=file-tree\n", encoding="utf-8")
+            shell = dict(os.environ, CT_ENV=str(settings), CT_UI_SOURCE_ERA="shell-tree")
+            shell.pop("CT_UI_SOURCE_FOREVER", None)
+            with unittest.mock.patch.dict(os.environ, shell, clear=True):
+                code = ("import sys; sys.path.insert(0,'tools'); import ct,os,json; ct.load_env(); "
+                        "print(json.dumps([os.getenv(k) for k,_ in ct.UI_SOURCE_VARS]))")
+                def read(env):
+                    return json.loads(subprocess.check_output([sys.executable, "-E", "-c", code], cwd=ROOT, env=env))
+                self.assertEqual(read(os.environ), ["shell-tree", "file-tree"])
+                self.assertEqual(read(verify_toolkit.packaged_env()), ["", ""])
+                self.assertEqual(dict(os.environ), shell)
+
+    def test_packaged_widget_holdouts_reject_missing_and_divergent_observations(self):
+        import verify_toolkit
+        traces = json.loads((Path(ROOT) / "tests/fixtures/CTProbe/behavior.json").read_text())
+        outputs = {cl + ":test_behavior.lua": json.dumps(t) for cl, t in traces.items()}
+        builds = {cl: t["build"] for cl, t in traces.items()}
+        verify_toolkit.check_widgets(outputs, builds)
+        for client in ct.CLIENT_ALIAS:
+            with self.subTest(client=client):
+                key = client + ":test_behavior.lua"
+                stale = dict(traces[client], build="1.2.3.4")
+                changed = dict(stale, editOrder=["private"])
+                with self.assertRaisesRegex(SystemExit, "editOrder") as failure:
+                    verify_toolkit.check_widgets({**outputs, key: json.dumps(changed)}, {**builds, client: stale["build"]})
+                self.assertNotIn("private", str(failure.exception))
+                with self.assertRaisesRegex(SystemExit, client):
+                    verify_toolkit.check_widgets({k: v for k, v in outputs.items() if k != key}, builds)
+                with self.assertRaisesRegex(SystemExit, client):
+                    verify_toolkit.check_widgets({**outputs, key: json.dumps(stale)}, builds)
+
+    def test_toolkit_gate_checks_the_actual_pilot_and_defects(self):
+        import copy, corpus_scan, verify_toolkit
+        plan = ct.merge_sections(ct.load_yaml(os.path.join(ROOT, "examples/RowCheck/plans/row.yaml")))
+        cases = {name: "detected" for name in corpus_scan.SEEDS}
+        seeds = dict(expected=len(cases), executed=len(cases), detected=len(cases), missed=[], cases=cases)
+        data = dict(addon="RowCheck", version="0.1.0", offlinePassed=True, verified=False, replayPassed=True,
+                    seededControlsPassed=True, strictFailures=0, clients={})
+        for client in ct.CLIENT_ALIAS:
+            scenario = dict(client=client, scenario="row.restore", status="verified", missingChecks=[], missingEvents=[],
+                            matchedEvents=[dict(event="ADDON_LOADED", source="simulator")] * 2)
+            data["clients"][client] = dict(offlinePassed=True, verified=False, confidence={"level": "HIGH"},
+                                           required=1, exercised=1, scenarios=[scenario], seeds=copy.deepcopy(seeds),
+                                           unresolved=["row.select", "row.reload", "row.saved", "row.restore"])
+        verify_toolkit.check_pilot(data, plan)
+        for path, value in (("verified", True), ("replayPassed", False), ("seededControlsPassed", False),
+                            ("clients.era.verified", True), ("clients.forever.required", 0),
+                            ("clients.era.scenarios", []), ("clients.forever.confidence.level", "PARTIAL"),
+                            ("clients.era.seeds.cases.background", "survived"), ("clients.forever.seeds.executed", 0),
+                            ("clients.forever.unresolved", []), ("clients.era.seeds.cases", {})):
+            with self.subTest(path=path), self.assertRaisesRegex(SystemExit, "RowCheck"):
+                broken = copy.deepcopy(data)
+                obj = broken
+                *keys, key = path.split(".")
+                for part in keys:
+                    obj = obj[part]
+                obj[key] = value
+                verify_toolkit.check_pilot(broken, plan)
+        with self.assertRaisesRegex(SystemExit, "RowCheck"):
+            verify_toolkit.check_pilot(data, good())
+
+    def test_ci_and_release_run_the_extracted_archive_and_retain_the_report(self):
+        import yaml
+        ci = yaml.safe_load((Path(ROOT) / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+        for job in (ci["jobs"]["test"], self.workflow()["jobs"]["release"]):
+            steps = job["steps"]
+            checks = [i for i, step in enumerate(steps) if "tools/verify_toolkit.py build/CheckThat-toolkit-*.zip" in step.get("run", "")]
+            self.assertEqual(len(checks), 1)
+            self.assertTrue(any("build-toolkit" in s.get("run", "") for s in steps[:checks[0]]))
+            if job != ci["jobs"]["test"]:
+                self.assertEqual(steps[checks[0]]["id"], "validate")
+            upload = next(s for s in steps[checks[0]+1:] if s.get("with", {}).get("name") == "row-offline")
+            self.assertEqual(upload["uses"], "actions/upload-artifact@v4")
+            self.assertEqual(upload["with"]["path"].splitlines(), ["build/row-offline/report.json", "build/row-offline/guide.txt", "build/row-offline/plan.ct"])
+
+    def test_toolkit_gate_cannot_fall_back_to_checkout_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive = Path(d) / "broken.zip"
+            with zipfile.ZipFile(archive, "w") as z:
+                self.add_guides(z)
+                z.write(Path(ROOT) / "tools/ct.py", "ct-test-plan/ct/tools/ct.py")
+            cmd = [sys.executable, str(Path(ROOT) / "tools/verify_toolkit.py"), str(archive)]
+            result = subprocess.run(cmd, cwd=d, text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("verify_addon", result.stderr)
+            self.assertFalse((Path(d) / "build/row-offline/report.json").exists())
+            duplicate = subprocess.run(cmd + [str(archive)], cwd=d, text=True, capture_output=True)
+            self.assertIn("exactly one", duplicate.stderr)
+
+    def test_toolkit_gate_requires_fresh_results_from_both_clients(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive = Path(d) / "silent.zip"
+            old = Path(d) / "build/row-offline/report.json"
+            old.parent.mkdir(parents=True)
+            old.write_text('{"offlinePassed": true}', encoding="utf-8")
+            partial = '{"offlinePassed":true,"clients":{"era":{"offlinePassed":true}}}'
+            writer = f'import sys, pathlib; pathlib.Path(sys.argv[sys.argv.index("--out")+1]).write_text({partial!r})'
+            for script in ("", writer):
+                for name in ("guide.txt", "plan.ct"):
+                    (old.parent / name).write_text("stale", encoding="utf-8")
+                with zipfile.ZipFile(archive, "w") as z:
+                    self.add_guides(z)
+                    z.writestr("ct-test-plan/ct/tools/ct.py", script)
+                result = subprocess.run([sys.executable, str(Path(ROOT) / "tools/verify_toolkit.py"), str(archive)],
+                                        cwd=d, text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("two-client", result.stderr)
+                self.assertEqual(old.exists(), bool(script))
+                self.assertFalse((old.parent / "guide.txt").exists())
+                self.assertFalse((old.parent / "plan.ct").exists())
+
+    def test_archive_guide_and_import_must_match_the_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            archive = Path(d) / "mismatch.zip"
+            report = json.dumps(dict(offlinePassed=True, planDigest="bad",
+                                     clients={cl: dict(offlinePassed=True) for cl in ct.CLIENT_ALIAS}))
+            with zipfile.ZipFile(archive, "w") as z:
+                self.add_guides(z)
+                z.writestr("ct-test-plan/ct/tools/ct.py", f"""
+import pathlib, sys
+pathlib.Path(sys.argv[sys.argv.index("--out")+1]).write_text({report!r})
+pathlib.Path("guide.txt").write_text("RowCheck 0.1.0   bad")
+pathlib.Path("plan.ct").write_text({ct.encode(good())!r})
+""")
+            result = subprocess.run([sys.executable, str(Path(ROOT) / "tools/verify_toolkit.py"), str(archive)],
+                                    cwd=d, text=True, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("digest", result.stderr)
 
     def test_publish_steps_and_their_conditions(self):
         wf = self.workflow()
@@ -5284,6 +6007,139 @@ class Drift(unittest.TestCase):
     def preds(self, **kw):
         return {"era": {k: {"predicted": v, "offline": ["offline.1"], "why": "x"} for k, v in kw.items()}}
 
+    def test_client_aliases_and_stale_counts(self):
+        tests = ct.test_predictions({"results": [{"client": "era", "name": "broken", "predicts": ["a"], "ok": False}]})
+        runs = self.runs({"a": "pass"})
+        self.assertEqual(len(ct.drift_report(tests, runs)["drift"]), 1)
+        merged = ct.merge_predictions(self.preds(a="pass"), tests)
+        self.assertEqual(list(merged), ["era"])
+        self.assertEqual(merged["era"]["a"]["predicted"], "fail")
+
+    def test_stale_only_on_matching_client(self):
+        preds = dict(self.preds(a="pass"), forever=self.preds(a="pass")["era"])
+        rep = ct.drift_report(preds, self.runs({"a": "pass"}), version="2")
+        self.assertEqual([rep["outcomes"][c]["stale"] for c in preds], [1, 0])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_selection_requires_player_even_when_every_fact_matches(self):
+        folder = os.path.join(ROOT, "examples", "RowCheck")
+        plan = ct.load_yaml(os.path.join(folder, "plans", "row.yaml"))
+        self.assertFalse(ct.quality_warnings(plan))
+        code, text = ct.replay_flow(plan)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(text.count("replay ok"), 2)
+        required = ct.scenario_requirements(os.path.join(folder, "tests", "scenarios.json"))
+        got = ct.addon_tests(folder, check_scenarios=required, fail_on_error=True)
+        self.assertEqual([r["status"] for r in ct.scenario_report(got, required)], ["verified"] * 2, got["results"])
+        preds = ct.test_predictions(got)
+        steps = plan["sections"][0]["steps"]
+        self.assertEqual(steps[-1]["verify"], ["player", "assertions"])
+        self.assertFalse(steps[-1].get("auto"))
+        runs = {}
+        for flavor, client in ct.FLAVOR.items():
+            self.assertEqual(set(preds[flavor]), {step["id"] for step in steps})
+            records = {}
+            for step in steps:
+                attempt = {"n": 1, "claimed": "pass", "verdict": "pass", "evidence": "matched",
+                           "outcomes": [{"result": "pass"} for a in step["assertions"]]}
+                if step.get("auto"):
+                    attempt["by"] = "auto"
+                records[step["id"]] = {"verdict": "pass", "attempts": [attempt]}
+            runs[client] = {"addon": plan["addon"], "planTitle": plan["title"], "client": flavor, "endedAt": 123,
+                            "targetVersion": "0.1.0", "build": got["builds"][client], "steps": records,
+                            "planDigest": ct.encode(plan).split("!")[2]}
+        def report():
+            return ct.drift_evidence(preds, runs, plan, "0.1.0", got["builds"])
+        self.assertTrue(report()["complete"], report())
+        rec = runs["era"]["steps"]["row.restore"]
+        attempt = rec["attempts"][0]
+        for patch in ({"by": "auto"}, {"claimed": None}, {"claimed": "partial"}, {"claimed": "fail"}):
+            with self.subTest(patch=patch), unittest.mock.patch.dict(attempt, patch):
+                self.assertFalse(report()["complete"])
+        for verdict in ("partial", "skip", "fail"):
+            with unittest.mock.patch.dict(rec, verdict=verdict), unittest.mock.patch.dict(attempt, claimed=verdict, verdict=verdict):
+                self.assertFalse(report()["complete"])
+        rec["attempts"].insert(0, {"n": 0, "verdict": "fail", "claimed": "fail"})
+        self.assertTrue(report()["complete"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_row_handoff_through_real_callbacks(self):
+        plan = ct.load_yaml(os.path.join(ROOT, "examples", "RowCheck", "plans", "row.yaml"))
+        self.assertIsInstance(plan["sections"][0]["steps"][-1]["expect"], str)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "row.ct"
+            path.write_text(ct.encode(ct.merge_sections(plan)))
+            for client, interface in ct.CLIENTS:
+                with self.subTest(client=client):
+                    result = ct.run_luajit(["tests/row_handoff.lua", str(path), interface], ROOT)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_required_evidence(self):
+        preds = self.preds(a="pass")
+        runs = self.runs({"a": "pass"})
+        run = runs["KeepThat-1"]
+        plan = {"addon": "KeepThat", "title": "t", "sections": [{"steps": [{"id": "a", "assertions": [{}]}]}]}
+        run.update(planDigest=ct.encode(plan).split("!")[2], targetVersion="2", endedAt=123)
+        attempt = run["steps"]["a"]["attempts"][0]
+        attempt.update(build="2", outcomes=[{"result": "pass"}])
+
+        def check():
+            return ct.drift_evidence(preds, runs, plan, "2", {"era": "2"})
+
+        for end in (None, 0, False, "123"):
+            with self.subTest(end=end), unittest.mock.patch.dict(run, endedAt=end):
+                result = check()
+                self.assertFalse(result["complete"])
+                self.assertEqual([r["status"] for r in result["rows"]], ["open-matched", "missing"])
+        with unittest.mock.patch.dict(runs, separate=dict(run, steps={"a": {"verdict": "deselected"}})):
+            self.assertTrue(check()["complete"])
+        self.assertTrue(check()["complete"])
+        for key, value in (("planDigest", "old"), ("targetVersion", None), ("client", "forever-camelot")):
+            with self.subTest(key=key), unittest.mock.patch.dict(run, {key: value}):
+                self.assertFalse(check()["complete"])
+        for patch in ({"build": "old"}, {"outcomes": []}, {"outcomes": [{"result": "pass", "diagnostic": True}]},
+                      {"outcomes": [{"result": "fail"}]}, {"outcomes": [{"result": "unverified"}]}):
+            with self.subTest(patch=patch), unittest.mock.patch.dict(attempt, patch):
+                self.assertFalse(check()["complete"])
+        for result in ("partial", "skip", "pending", "fail", "unverified"):
+            with unittest.mock.patch.dict(run["steps"]["a"], verdict=result):
+                self.assertFalse(check()["complete"])
+        run["steps"]["a"]["attempts"].insert(0, {"verdict": "fail", "outcomes": [{"result": "fail"}]})
+        self.assertTrue(check()["complete"])
+        with unittest.mock.patch.dict(attempt, claimed="pass", verdict="fail", evidence="contradicts", outcomes=[{"result": "fail"}]), \
+                unittest.mock.patch.dict(run["steps"]["a"], verdict="fail"), unittest.mock.patch.dict(preds["era"]["a"], predicted="fail"):
+            self.assertEqual(check()["rows"][0]["status"], "contradicted")
+        with unittest.mock.patch.dict(attempt, outcomes=[{"result": "pass"}]), \
+                unittest.mock.patch.dict(runs, old=dict(run, targetVersion="1")):
+            self.assertTrue(check()["complete"])
+        preds["era"]["b"] = preds["era"]["a"]
+        self.assertFalse(check()["complete"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_require_evidence_command(self):
+        self.assertEqual(self.drift_cli("partial")[0], 0)
+        self.assertEqual(self.drift_cli("pass", "--require-evidence")[0], 2)
+        args = ("--require-evidence", "--expect-version", "1.0")
+        code, out = self.drift_cli("partial", *args)
+        self.assertEqual(code, 1)
+        self.assertIn("missing", out)
+        code, out = self.drift_cli("pass", *args, "--format", "json")
+        self.assertFalse(json.loads(out)["evidence"]["complete"])
+        code, out = self.drift_cli("pass", *args, checked=True)
+        self.assertEqual(code, 0, out)
+        self.assertIn("Evidence complete", out)
+        code, out = self.drift_cli("pass", *args, checked=True, conflict=True)
+        self.assertEqual(code, 1)
+        self.assertIn("1 conflicting revision", out)
+        self.assertEqual(self.drift_cli("pass", checked=True, conflict=True)[0], 0)
+        code, out = self.drift_cli("pass", *args, checked=True, damaged=True)
+        self.assertEqual(code, 1)
+        self.assertIn("1 unreadable revision", out)
+        self.assertEqual(self.drift_cli("pass", checked=True, damaged=True)[0], 0)
+        code, out = self.drift_cli("partial", *args, checked=True)
+        self.assertEqual(code, 1)
+        self.assertIn("partial", out)
+
     def test_matching_predictions_score_and_a_wrong_one_is_drift(self):
         rep = ct.drift_report(self.preds(a="pass", b="pass", c="fail"), self.runs({"a": "pass", "b": "fail", "c": "fail"}))
         self.assertEqual(rep["flavors"]["era"], {"matched": 2, "total": 3, "score": 0.667})
@@ -5333,7 +6189,7 @@ class Drift(unittest.TestCase):
         self.assertEqual(out.returncode, 2)
         self.assertIn("no predicts", out.stderr)
 
-    def drift_cli(self, results, *extra, version="1.0", mutate=None):
+    def drift_cli(self, results, *extra, version="1.0", mutate=None, checked=False, damaged=False, conflict=False):
         p = ct.load_yaml(self.PLAN)
         first = p["sections"][0]["steps"][0]["id"]
         p["offline"].update(level=6, tocs={"era": p["offline"]["toc"]}, predicts={first: ["offline.1"]})
@@ -5341,12 +6197,25 @@ class Drift(unittest.TestCase):
             mutate(p)
         run = {"R-1": {"planTitle": p["title"], "addon": p["addon"], "revision": 1, "client": "classic-era", "build": "1", "character": "X",
                        "targetVersion": version, "order": [first], "steps": {first: {"verdict": results, "attempts": [{"n": 1, "verdict": results}]}}}}
+        if checked:
+            step = p["sections"][0]["steps"][0]
+            step.update(verify=["assertions"], assertions=[{"kind": "state", "probe": "money", "op": "ge", "value": 1, "label": "At least one copper"}])
+            with open(os.path.join(ROOT, "tools", "clients", "era.json")) as f:
+                run["R-1"].update(endedAt=123, planDigest=ct.encode(ct.merge_sections(p)).split("!")[2], build=json.load(f)["build"])
+            run["R-1"]["steps"][first]["attempts"][0]["outcomes"] = [{"result": "pass"}]
         with tempfile.TemporaryDirectory() as d:
             plan = os.path.join(d, "plan.yaml")
             with open(plan, "w") as f: json.dump(p, f)
             buf = io.StringIO()
-            with unittest.mock.patch.object(ct, "latest_runs", return_value=run), contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
-                code = ct.main(["drift", plan, "--addons", os.path.dirname(os.path.dirname(self.PLAN)), "--strict", *extra])
+            records = Path(d) / "runs" / "R-1"
+            records.mkdir(parents=True)
+            (records / "r1.json").write_text(json.dumps(run["R-1"]))
+            if conflict:
+                ct.note_problem(d, "run R-1 revision 1 already stored with different content; kept the first")
+            if damaged:
+                (records / "r2.json").write_text("{")
+            with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(io.StringIO()):
+                code = ct.main(["drift", plan, "--addons", os.path.dirname(os.path.dirname(self.PLAN)), "--dest", d, "--strict", *extra])
         return code, buf.getvalue()
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
@@ -5567,6 +6436,53 @@ class ShapesImport(unittest.TestCase):
 
 
 
+class BehaviorProbe(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_compare_and_detect_divergence(self):
+        for client in ("era", "forever"):
+            with open(os.path.join(ROOT, "tools", "clients", client + ".json")) as f:
+                surface = json.load(f)
+            trace = ct.offline_behavior(client)
+            self.assertEqual(trace["clickOrder"], ["PreClick:LeftButton", "OnClick:LeftButton", "PostClick:LeftButton"])
+            self.assertEqual(trace["build"], surface["build"])
+            self.assertTrue(trace["complete"])
+            self.assertIsInstance(trace["insertedText"], bool)
+            sample = json.loads((Path(ROOT) / "tests/fixtures/CTProbe/behavior.json").read_text())[client]
+            provenance, differences = ct.compare_behavior(sample, trace)
+            self.assertNotIn("interface", provenance)
+            self.assertEqual(differences, [], client)
+            # Vary one field at a time to test the comparator itself.
+            with unittest.mock.patch.object(ct, "offline_behavior", return_value=trace) as replay:
+                self.assertEqual(ct.behavior_diff(trace), [])
+                for field, value in (("insertedText", not trace["insertedText"]), ("editOrder", ["changed:x:true"]), ("dragAnchor", "TOPLEFT"), ("clickOrder", ["OnMouseDown:LeftButton"])):
+                    self.assertEqual(ct.behavior_diff(dict(trace, **{field: value})), [field])
+                with self.assertRaisesRegex(ValueError, "build"):
+                    ct.behavior_diff(dict(trace, build="1.2.3.4"))
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    ct.behavior_diff(dict(trace, complete=False))
+                replay.assert_called_with(client)
+
+    def test_read_only_behavior_data(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "CTProbe.lua")
+            with open(path, "w") as f:
+                f.write('CTProbeDB = { ["measure"] = { ["behavior"] = { ["build"] = "1.15.9.71313", ["interface"] = 11509, '
+                        '["complete"] = true, ["insertedText"] = true, ["clickOrder"] = {"OnClick:LeftButton"}, ["dragAnchor"] = "CENTER", ["editOrder"] = {} } } }')
+            buf = io.StringIO()
+            trace = {"build": "1.15.9.71313", "interface": 11509, "complete": True, "insertedText": True, "clickOrder": ["OnClick:LeftButton"],
+                     "dragAnchor": "CENTER", "editOrder": []}
+            with unittest.mock.patch.object(ct, "offline_behavior", return_value=trace), contextlib.redirect_stdout(buf):
+                self.assertEqual(ct.main(["behavior", "--src", path]), 0)
+                trace["editOrder"] = ["private"]
+                self.assertEqual(ct.main(["behavior", "--src", path]), 1)
+            self.assertIn("editOrder", buf.getvalue())
+            self.assertNotIn("private", buf.getvalue())
+            with open(path, "w") as f:
+                f.write('CTProbeDB = { ["measure"] = { ["behavior"] = { ["clickOrder"] = {} } } }')
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(ct.main(["behavior", "--src", path]), 2)
+
+
 class HarvestV17(unittest.TestCase):
     """CTProbe v17: atlases, spell flags, traits, item classes, item extras and widget readings become tools/recordings files, kept to named fields."""
     SV = '''CTProbeDB = {
@@ -5580,7 +6496,7 @@ class HarvestV17(unittest.TestCase):
 ["traits"] = { ["tabs"] = { { ["name"] = "Arms", ["points"] = 31, ["talents"] = { { ["name"] = "T1", ["tier"] = 1, ["column"] = 2, ["maxRank"] = 5, ["rank"] = 3 } } } },
   ["specs"] = { [71] = { ["name"] = "Arms", ["nodes"] = { [10] = { ["maxRanks"] = 3, ["currentRank"] = 2, ["entryIDs"] = { 20 } } }, ["loadout"] = "Mine" } } },
 ["itemclasses"] = { [2] = { ["name"] = "Weapon", ["sub"] = { [7] = { ["name"] = "Swords", ["isArmorType"] = false } } } },
-["items"] = { [25] = { ["name"] = "Sword", ["quality"] = 2, ["nReturns"] = 13, ["nilReturns"] = { 11 }, ["stats"] = { ["ITEM_MOD_STRENGTH_SHORT"] = 5, ["lower"] = 1 },
+["items"] = { [25] = { ["name"] = "Sword", ["quality"] = 2, ["maxStack"] = 5, ["nReturns"] = 13, ["nilReturns"] = { 11 }, ["stats"] = { ["ITEM_MOD_STRENGTH_SHORT"] = 5, ["lower"] = 1 },
   ["spellName"] = "Spell", ["spellID"] = 4242, ["usable"] = true, ["noMana"] = false, ["set"] = "Set Name", ["isKeystone"] = false, ["guid"] = "Item-1-2-3", ["unique"] = 99 } },
 ["itemsInstant"] = { [26] = { ["n"] = 7, ["v"] = { 26, "Armor", "Cloth", "INVTYPE_CHEST", 135001, 4, 1 } } },
 },
@@ -5589,6 +6505,10 @@ class HarvestV17(unittest.TestCase):
   ["cursor"] = { ["cursorPosition"] = { ["numbers"] = true }, ["leak"] = "a player name", ["x"] = 123.5 } } },
 }
 '''
+
+    def test_stack_limit_is_a_positive_whole_number(self):
+        for bad in [0, -1, 1.5, True, "5"]:
+            self.assertEqual(ct._shape({"name": "Cloth", "maxStack": bad}, ct.ITEM_SPEC), {"name": "Cloth"})
 
     def run_recordings(self, text=None):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
@@ -5629,7 +6549,8 @@ class HarvestV17(unittest.TestCase):
         c = self.read(out, "forever-itemclasses.json")["itemclasses"]
         self.assertEqual(c["2"], {"name": "Weapon", "sub": {"7": {"name": "Swords", "isArmorType": False}}})
         items = self.read(out, "forever-items.json")
-        self.assertEqual(items["items"]["25"], {"name": "Sword", "quality": 2, "nReturns": 13, "nilReturns": [11], "spellName": "Spell", "spellID": 4242, "usable": True,
+        self.assertEqual(items["rev"], 2)
+        self.assertEqual(items["items"]["25"], {"name": "Sword", "quality": 2, "maxStack": 5, "nReturns": 13, "nilReturns": [11], "spellName": "Spell", "spellID": 4242, "usable": True,
                                                  "noMana": False, "set": "Set Name", "isKeystone": False, "stats": {"ITEM_MOD_STRENGTH_SHORT": 5}})
         self.assertEqual(items["instant"]["26"], {"n": 7, "v": {"1": 26, "2": "Armor", "3": "Cloth", "4": "INVTYPE_CHEST", "5": 135001, "6": 4, "7": 1}})
 
@@ -5793,13 +6714,13 @@ class ValuesImport(unittest.TestCase):
         with open(out) as f: data = json.load(f)
         era = data["clients"]["era"]
         fns = era["functions"]
-        self.assertEqual(data["format"], 1)
+        self.assertEqual(data["format"], 2)
         self.assertEqual(era["build"], "1.15.9.70576")
-        self.assertEqual(fns["UnitClassBase"]["player"], {"n": 2, "v": {"1": "WARRIOR", "2": "Warrior"}}, "an enum token and a class name stay")
+        self.assertEqual(fns["UnitClassBase"]["player"], {"build": "1.15.9.70576", "n": 2, "v": {"1": "WARRIOR", "2": "Warrior"}}, "an enum token and a class name stay")
         self.assertEqual(fns["UnitClassBase"]["target"]["v"], {"1": {"redacted": True, "len": 7}, "2": "Abandon Quest"}, "a global string stays")
         self.assertEqual(fns["UnitClassBase"]["pet"]["v"], {"1": "Player-0-00000000", "3": {"redacted": True, "len": 17}}, "the GUID placeholder stays, other text goes")
         self.assertNotIn("party1", fns["UnitClassBase"], "a call that raised says nothing")
-        self.assertEqual(fns["GetNumGroupMembers"][""], {"n": 3, "v": {"1": 0, "2": False}})
+        self.assertEqual(fns["GetNumGroupMembers"][""], {"build": "1.15.9.70576", "n": 3, "v": {"1": 0, "2": False}})
         self.assertEqual(fns["C_Item.GetItemInfoInstant"]["6948"]["v"]["2"], {"itemLevel": 5, "list": [1, 2.5], "ENUM": True})
         self.assertEqual(fns["UnitArmor"]["player"]["v"], {"1": "Interface\\Icons\\INV_Misc_Bag_08"})
         self.assertEqual(fns["UnitArmor"]["focus"]["v"], {"1": "|cff112233"})
@@ -5815,6 +6736,34 @@ class ValuesImport(unittest.TestCase):
         self.assertNotIn("Someplayername", raw); self.assertNotIn("Guild of Tests", raw)
         self.assertEqual(json.loads(raw)["clients"]["era"]["functions"]["UnitClassBase"]["player"]["v"], {"1": {"redacted": True, "len": 14}, "2": {"redacted": True, "len": 14}})
 
+    def test_build_follows_selected_template_across_files_and_within_save(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, "values.json")
+            old, new = "1.15.9.70576", "1.15.9.71313"
+            def values(n):
+                return {"GetNumGroupMembers": {"": {"n": n, "v": [1]}}}
+            def record(rows):
+                db = {"values": rows, "valuesInfo": {b: {"toc": 11509} for b in rows}}
+                with unittest.mock.patch.object(ct, "sv_json", return_value={"CTProbeDB": db}):
+                    self.run_values("", out)
+                with open(out) as f:
+                    era = json.load(f)["clients"]["era"]
+                self.assertEqual(era["build"], new)
+                return era["functions"]["GetNumGroupMembers"]
+            older = values(3)
+            older["GetNumGroupMembers"]["1"] = {"n": 0, "v": []}
+            rows = record({new: values(1), old: older})
+            self.assertEqual(rows[""]["build"], new)
+            self.assertEqual(rows["1"]["build"], old)
+            self.assertEqual(record({old: older})[""]["build"], old)
+            self.assertEqual(record({new: values(1)})[""]["build"], old)
+            self.assertEqual(record({new: values(3)})[""]["build"], new)
+            self.assertEqual(record({old: older})[""]["build"], new)
+
+    def test_invalid_build_cannot_be_published(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.run_values(self.SV.replace("1.15.9.70576", "private"), os.path.join(d, "m.json"), expect=2)
+
     def test_a_second_run_adds_and_the_richer_template_stays(self):
         d = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, d)
         out = os.path.join(d, "m.json")
@@ -5825,6 +6774,7 @@ class ValuesImport(unittest.TestCase):
         self.run_values(self.SV, out)
         with open(out) as f: data = json.load(f)
         era = data["clients"]["era"]["functions"]
+        self.assertNotIn("build", era["GetNumGroupMembers"][""])
         self.assertIn("GetOld", era); self.assertIn("GetOther", data["clients"]["forever"]["functions"])
         self.assertEqual(era["GetNumGroupMembers"][""]["n"], 5, "the record with more returns stays")
         self.assertIn("0", era["GetNumGroupMembers"]); self.assertEqual(era["GetNumGroupMembers"]["1"]["n"], 0, "a template the old file lacked is added")
@@ -6304,6 +7254,57 @@ class Results(unittest.TestCase):
         for rid, run in runs.items():
             ct.write_revision(d, {**run, "runId": rid})
         return d
+
+    def test_outstanding_live_steps_remain_visible_after_ten_foundation_passes(self):
+        steps = {"base.%d" % i: {"verdict": "pass", "attempts": [{"n": 1, "verdict": "pass", "by": "auto"}]}
+                 for i in range(10)}
+        steps.update({"live.%d" % i: {"verdict": "pending", "attempts": []} for i in range(6)})
+        steps.update({"skip.%d" % i: {"verdict": "skip", "attempts": [{"n": 1, "verdict": "skip", "by": "player"}]}
+                      for i in range(2)})
+        steps["other"] = {"verdict": "deselected", "attempts": []}
+        runs = self.run_with(steps, build="1.15.9.71313", selected={"base": True, "live": True},
+                             categories=[{"id": k, "title": k} for k in ("base", "live", "other")],
+                             cat={k: "live" if k.startswith("skip.") else k.split(".")[0] for k in steps})
+        dest = self.dest_with(runs)
+        code, out, err = self.cli("report", "--dest", dest, "--format", "json", "--strict")
+        self.assertEqual(code, 0, err)
+        doc = json.loads(out)
+        self.assertTrue(doc["ok"])
+        self.assertEqual(doc["totals"], {"pass": 10, "skipped": 9})
+        run = doc["runs"][0]
+        self.assertEqual(run["verdictCounts"], {"pass": 10, "pending": 6, "skip": 2, "deselected": 1})
+        self.assertNotIn("endedAt", run)
+        self.assertNotIn("attemptBuilds", run["steps"][0])
+        text = ct.report_text(runs)
+        self.assertIn("10/10", text)
+        self.assertIn("result: ok\n", text)
+        self.assertIn("Outstanding checks include 6 pending and 2 skipped.", text)
+
+    def test_attempt_builds_stay_with_recorded_attempts_on_a_later_build(self):
+        steps = self.steps()
+        steps["a"]["attempts"][1]["build"] = "1.60.1.71309"
+        runs = self.run_with(steps, client="forever-camelot", build="1.60.1.71000", endedAt=300, planDigest="abc12345")
+        run = json.loads(ct.report_json(runs))["runs"][0]
+        self.assertEqual(run["endedAt"], 300)
+        self.assertEqual(run["planDigest"], "abc12345")
+        self.assertEqual(run["build"], "1.60.1.71000")
+        self.assertEqual(run["steps"][0]["attempts"], 2)
+        self.assertEqual(run["steps"][0]["attemptBuilds"], [{"attempt": 2, "build": "1.60.1.71309"}])
+        self.assertIn("1.60.1.71309", ct.report_text(runs))
+
+    def test_ordered_missing_record_is_unverified_in_all_reports(self):
+        runs = self.run_with({"done": {"verdict": "pass", "attempts": []}}, order=["done", "absent"])
+        dest = self.dest_with(runs)
+        for args in ([], ["--failed-only"]):
+            code, out, err = self.cli("report", "--dest", dest, "--strict", *args)
+            self.assertEqual(code, 1, err)
+            self.assertIn("result: UNVERIFIED (0 fail, 1 unverified)", out)
+            self.assertIn("absent: unverified", out)
+            self.assertIn("the run has no record of this step", out)
+        self.assertNotIn("done ", out)
+        run = json.loads(ct.report_json(runs))["runs"][0]
+        self.assertEqual(run["counts"], {"pass": 1, "unverified": 1})
+        self.assertEqual(run["verdictCounts"], {"pass": 1})
 
     def test_readers_accept_values_they_do_not_know_in_the_open_lists(self):
         """#252: by, evidence, at, and an outcome's kind, scope and since are open lists: a value a newer CheckThat adds is read,
@@ -6786,6 +7787,42 @@ class Results(unittest.TestCase):
         with open(os.path.join(sv, "CheckThat.lua"), "w") as fh:
             fh.write(body)
         return d, type("A", (), {"src": os.path.join(d, "src"), "dest": os.path.join(d, "dest"), "shots": None})
+
+    def test_conflicting_import_is_visible_to_release_checks(self):
+        run = dict(self.run_with({"a": {"verdict": "pass"}})["R-1"], kind="results", runId="R-1")
+        d = self.dest_with({"R-1": run})
+        other = ct.encode(dict(run, steps={"a": {"verdict": "fail"}}))
+        self.assertEqual(self.cli("import-results", other, "--dest", d)[0], 1)
+        self.assertEqual(ct.latest_runs(d)["R-1"]["steps"]["a"]["verdict"], "pass")
+        self.assertTrue(any("different content" in p for p in ct.status_data(d)[1]))
+        ct.note_problem(d, "run R-1 revision 2 already stored with different content; kept the first")
+        ct.note_problem(d, "unrelated historical warning")
+        self.assertEqual(ct.revision_conflicts(d), 1)
+
+    def test_damaged_refusals_cannot_erase_or_certify_an_older_pass(self):
+        d = self.dest_with(self.run_with({"a": {"verdict": "pass"}}))
+        path = Path(d) / "refused.json"
+        for raw in ('{', '[]', '{"R-1":null}', '{"R-1":{}}'):
+            with self.subTest(raw=raw):
+                path.write_text(raw)
+                skipped = []
+                self.assertIn("R-1", ct.latest_runs(d, skipped))
+                self.assertEqual(len(skipped), 1)
+                self.assertTrue(any("refused.json" in p for p in ct.status_data(d)[1]))
+                self.assertEqual(self.cli("report", "--dest", d, "--format", "json", "--strict")[0], 1)
+                self.assertEqual(self.cli("collect", "--src", d, "--dest", d)[0], 1)
+                self.assertEqual(path.read_text(), raw)
+
+    def test_latest_refusal_survives_an_older_copy_and_interrupted_write(self):
+        with tempfile.TemporaryDirectory() as d:
+            ct.set_refused(d, "R-1", 9, "new")
+            ct.set_refused(d, "R-1", 3, "old")
+            ct.clear_refused(d, "R-1", 4)
+            self.assertEqual(ct.load_refused(d)["R-1"]["revision"], 9)
+            with unittest.mock.patch.object(os, "replace", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+                ct.clear_refused(d, "R-1", 9)
+            self.assertEqual(ct.load_refused(d)["R-1"]["revision"], 9)
+            self.assertEqual(os.listdir(d), ["refused.json"])
 
     def test_a_run_set_aside_does_not_mask_a_readable_run_with_the_same_id_and_strict_stays_failed_until_it_is_stored(self):
         d, args = self.collect_sv('CheckThatDB = {["global"] = {["runs"] = {["R-1"] = {["ct"] = 1, ["runId"] = "R-1", ["revision"] = 3, ["steps"] = {["a"] = {["verdict"] = "pass", ["attempts"] = {}}}, ["order"] = {"a"}}}, '
@@ -7443,6 +8480,14 @@ class QualityWarnings(unittest.TestCase):
 
         st_diag = dict(st, assertions=[{"kind": "log", "source": "debug", "contains": "ok", "diagnostic": True}])
         self.assertEqual(ct.quality_warnings(self._plan(st_diag)), [])
+
+    def test_alternative_verdicts_are_not_checklist_items(self):
+        step = {"id": "visual", "title": "Inspect", "action": {"kind": "manual", "text": "Look."},
+                "verify": ["player"], "expect": ["Press Pass if clear.", "Click Fail if clipped."]}
+        self.assertTrue(any("checkbox" in w for w in ct.quality_warnings(self._plan(step))))
+        self.assertFalse(ct.quality_warnings(self._plan(step, purpose=None)))
+        step["expect"] = ["The label is visible.", "It is complete. Press Pass."]
+        self.assertFalse(ct.quality_warnings(self._plan(step)))
 
     def test_manual_step_missing_press_prompt_warns(self):
         st = {

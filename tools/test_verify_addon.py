@@ -1,0 +1,464 @@
+"""Offline and live verification use the same release criteria."""
+import json
+import os
+import sys
+import tempfile
+import shutil
+from pathlib import Path
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+sys.path.insert(0, os.path.dirname(__file__))
+import ct
+import verify_addon as v
+
+
+class Verification(unittest.TestCase):
+    def setUp(self):
+        self.plan = ct.merge_sections(ct.load_yaml(os.path.join(ct.ROOT, "examples/RowCheck/plans/row.yaml")))
+        self.required, self.runs, self.seeds, self.builds, self.probes = {}, {}, {}, {}, {}
+        self.got = {"clients": ["era", "forever"], "builds": {}, "results": [], "measuredCalls": {"era": {}, "forever": {}}}
+        for cl, flavor in ct.CLIENT_ALIAS.items():
+            self.required[cl] = {"row.restore": ["offset"]}
+            self.seeds[cl] = {"executed": 9, "expected": 9, "detected": 9, "missed": [], "build": "1"}
+            self.builds[cl] = dict(census="1", values="1", gaps="1")
+            self.probes[cl] = {"status": "matched", "build": "1"}
+            self.got["builds"][cl] = "1"
+            steps = {}
+            for step in self.plan["sections"][0]["steps"]:
+                attempt = {"n": 1, "verdict": "pass", "claimed": "pass", "evidence": "matched",
+                           "outcomes": [{"result": "pass"} for _ in step["assertions"]]}
+                if step.get("auto"):
+                    attempt["by"] = "auto"
+                steps[step["id"]] = {"verdict": "pass", "attempts": [attempt]}
+            self.got["results"].append(dict(client=cl, name="selection", scenario="row.restore", ok=True,
+                                             predicts=list(steps), checks=["offset"]))
+            self.runs[cl+"-private"] = dict(addon="RowCheck", planTitle="Row selection", client=flavor,
+                                           endedAt=123, targetVersion="0.1.0", build="1", steps=steps,
+                                           character="Private User", planDigest=ct.encode(self.plan).split("!")[2])
+
+    def report(self, **kw):
+        return v.assess(self.plan, "0.1.0", self.required, self.got, self.seeds, self.builds, self.probes,
+                        self.runs, **kw)
+
+    def test_event_requirement_blocks_verification_despite_passing_checks(self):
+        self.required["era"]["row.restore"] = {"checks": ["offset"], "eventSequence": ["ADDON_LOADED"] * 2}
+        row = next(r for r in self.got["results"] if r["client"] == "era")
+        row["matchedEvents"] = ["ADDON_LOADED"]
+        report = self.report()
+        self.assertFalse(report["offlinePassed"])
+        self.assertFalse(report["verified"])
+        self.assertEqual(report["clients"]["era"]["scenarios"][0]["missingEvents"], ["ADDON_LOADED"])
+        row["matchedEvents"].append("ADDON_LOADED")
+        self.assertTrue(self.report()["verified"])
+
+    def test_foreign_or_swapped_offline_target_stops_before_replay(self):
+        folder = os.path.join(ct.ROOT, "examples/RowCheck")
+        args = SimpleNamespace(addon=folder, plan=os.path.join(folder, "plans/row.yaml"),
+                               scenarios=None, expect_version="0.1.0", offline_only=True, probe=None, hooks=None)
+        for wrong in ("RowCheck/RowCheck_Vanilla.toc", "HelloCT/HelloCT_Camelot.toc"):
+            plan = ct.load_yaml(args.plan)
+            era = "RowCheck/RowCheck_Vanilla.toc"
+            plan["offline"] = dict(level=9, toc=era, tocs=dict(era=era, forever=wrong), steps=[dict(wait=1)])
+            self.assertEqual(ct.validate(plan), [])
+            with self.subTest(wrong=wrong), patch.object(ct, "load_yaml", return_value=plan), \
+                    patch.object(ct, "replay_flow", side_effect=AssertionError("reached replay")):
+                with self.assertRaisesRegex(ValueError, "offline.tocs.forever"):
+                    v.run(args)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_shared_toc_uses_selected_interface_and_addon_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d) / "checkout"
+            folder.mkdir()
+            (folder / "RowCheck.toc").write_text("## Interface: 11509, 16001\nCore.lua\n")
+            (folder / "Core.lua").write_text("""
+local addon = ...
+CheckThat.Entry(addon, "client", function()
+    return select(4, GetBuildInfo())
+end)
+""")
+            toc = "checkout/RowCheck.toc"
+            plan = ct.load_yaml(os.path.join(ct.ROOT, "examples/RowCheck/plans/row.yaml"))
+            targets = ct.addon_tocs(str(folder))
+            for client, interface in (("era", 11509), ("forever", 16001)):
+                step = {"call": {"addon": "RowCheck", "entry": "client"}, "returns": [interface]}
+                plan["offline"] = dict(level=9, toc=toc, tocs=dict(era=toc, forever=toc), steps=[step])
+                self.assertEqual(ct.validate(plan), [])
+                block = v.verify_block(plan, d, None, client, targets[client])
+                self.assertEqual(block["passed"], 1, block)
+                self.assertEqual(block["interface"], interface)
+                self.assertEqual(block["build"], v.provenance()[client]["census"])
+                self.assertEqual(block["confidence"]["level"], "HIGH")
+                self.assertEqual(block["measuredCalls"], {})
+
+            # Standalone runs retain the checkout name and the default interface without --client.
+            step["call"]["addon"] = "checkout"
+            for client, interface in ((None, 11509), ("forever", 16001)):
+                step["returns"] = [interface]
+                info = {}
+                result = ct.offline_plan(plan, d, info=info, client=client)
+                self.assertEqual(result[0]["result"], "pass", result)
+                self.assertEqual(info["interface"], interface)
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_rowcheck_block_loads_the_same_run_api_as_addon_tests(self):
+        folder = Path(ct.ROOT) / "examples/RowCheck"
+        plan = ct.load_yaml(folder / "plans/row.yaml")
+        era = "RowCheck/RowCheck_Vanilla.toc"
+        step = {"call": {"addon": "RowCheck", "entry": "position"}}
+        plan["offline"] = dict(level=9, toc=era, tocs=dict(era=era), steps=[step])
+        block = v.verify_block(plan, str(folder.parent), None, "era", ct.addon_tocs(str(folder))["era"])
+        self.assertEqual(block["passed"], 1, block)
+        self.assertEqual(block["confidence"]["level"], "HIGH")
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_block_reports_actual_approximations_without_payloads(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d) / "RowCheck"
+            folder.mkdir()
+            (folder / "RowCheck.toc").write_text("## Interface: 11509\nCore.lua\n")
+            (folder / "Core.lua").write_text("""
+local addon = ...
+CheckThat.Entry(addon, "inspect", function()
+    UnitName("private-unit")
+    UnitHasPowerType("party3", 1)
+    GetTabardCreationCost()
+    GetNumDisplayChannels()
+    return true
+end)
+""")
+            toc = "RowCheck/RowCheck.toc"
+            plan = ct.load_yaml(os.path.join(ct.ROOT, "examples/RowCheck/plans/row.yaml"))
+            step = {"call": {"addon": "RowCheck", "entry": "inspect"}, "returns": [True]}
+            plan["offline"] = dict(level=9, toc=toc, tocs=dict(era=toc), steps=[step],
+                                   mocks={"UnitName": {"args": ["player"], "returns": ["fixture"]}})
+            block = v.verify_block(plan, d, None, "era", ct.addon_tocs(str(folder))["era"])
+            self.assertEqual(block["passed"], 1, block)
+            self.assertEqual(block["measuredCalls"]["UnitHasPowerType"]["nearest"], 1)
+            self.assertNotIn("party3", json.dumps(block))
+            self.assertNotIn("private-unit", json.dumps(block))
+            self.assertEqual(block["confidence"]["mockAnswers"], {"UnitName": {"unmatched": 1}})
+            self.assertEqual(block["confidence"]["level"], "PARTIAL")
+            self.assertIn("GetTabardCreationCost", block["confidence"]["typedDefaults"])
+            self.assertEqual(block["confidence"]["chosenDefaults"], ["GetNumDisplayChannels"])
+
+    def test_unmatched_mock_blocks_only_its_client(self):
+        self.got["mockAnswers"] = {"era": {"UnitName": {"matched": 1, "unmatched": 1}},
+                                  "forever": {"UnitName": {"matched": 1}}}
+        result = self.report()
+        self.assertEqual(result["format"], 11)
+        self.assertFalse(result["offlinePassed"])
+        self.assertFalse(result["clients"]["era"]["verified"])
+        self.assertTrue(result["clients"]["forever"]["verified"])
+
+    def test_offline_block_cannot_hide_simulator_gaps(self):
+        block = dict(total=1, passed=1, interface=11509, build="1", confidence=dict(level="HIGH"), measuredCalls={})
+        for change in (dict(interface=16001), dict(build="old"), dict(confidence=dict(level="PARTIAL")),
+                       dict(measuredCalls={"Read": {"nearest": 1, "current": 1}})):
+            with self.subTest(change=change), patch.dict(block, change):
+                report = self.report(blocks={"era": block})
+                self.assertFalse(report["offlinePassed"])
+                self.assertTrue(report["clients"]["forever"]["verified"])
+        block["measuredCalls"] = {"Read": {"exact": 1, "stale": 1}}
+        self.got["measuredCalls"]["era"] = {"Read": {"exact": 1, "current": 1}}
+        result = self.report(blocks={"era": block})
+        self.assertTrue(result["offlinePassed"])
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["clients"]["era"]["measuredCalls"]["Read"]["exact"], 2)
+        self.assertEqual(self.got["measuredCalls"]["era"]["Read"]["exact"], 1)
+
+    def test_bad_plan_stops_before_simulation(self):
+        folder = os.path.join(ct.ROOT, "examples/RowCheck")
+        args = SimpleNamespace(addon=folder, plan=os.path.join(folder, "plans/row.yaml"),
+                               scenarios=None, expect_version="0.1.0", offline_only=True, probe=None)
+        for field, change, reason in (("version", 101, "row.select"), ("expect", [
+                "|cffffd100Press Pass|r if visible.", "Click Partial if clipped.", "Press Fail if missing."], "row.restore")):
+            plan = ct.load_yaml(args.plan)
+            steps = plan["sections"][0]["steps"]
+            if field == "version":
+                steps[0]["assertions"][0]["value"] = change
+            else:
+                steps[-1][field] = change
+            self.assertEqual(ct.validate(plan), [])
+            with self.subTest(field=field), patch.object(ct, "load_yaml", return_value=plan), \
+                    patch.object(ct, "replay_flow", side_effect=AssertionError("reached replay")):
+                with self.assertRaisesRegex(ValueError, reason):
+                    v.run(args)
+
+    def test_version_target_checks_the_addon_under_test(self):
+        toc = os.path.join(ct.ROOT, "examples/RowCheck/RowCheck_Camelot.toc")
+        fact = self.plan["sections"][0]["steps"][0]["assertions"][0]
+        for change, conflict in ((dict(op="ge", value=99), False), (dict(op="ge", value=101), True),
+                                 (dict(op="le", value=99), True), (dict(value=101, diagnostic=True), False),
+                                 (dict(value=101, addon="Other"), False)):
+            with self.subTest(change=change), patch.dict(fact, change):
+                self.assertEqual(bool(ct.version_lag_warning(self.plan, toc, target=True)), conflict)
+
+    def test_manual_pass_cannot_certify_automatic_checks(self):
+        for sid in ("row.select", "row.saved"):
+            attempt = self.runs["era-private"]["steps"][sid]["attempts"][0]
+            for by in (None, "player"):
+                with self.subTest(step=sid, by=by), patch.dict(attempt, by=by):
+                    self.assertEqual(self.report()["clients"]["era"]["unresolved"], [sid])
+
+    def test_complete_requires_independent_evidence(self):
+        good = self.report()
+        self.assertTrue(good["verified"], good)
+        self.assertNotIn("private", json.dumps(good).lower())
+        for obj, change in [
+            (self.seeds["era"], dict(detected=8)), (self.seeds["era"], dict(executed=8)),
+            (self.seeds["era"], dict(build="2")), (self.got["results"][0], dict(ok=False)),
+            (self.got["results"][0], dict(checks=[])), (self.got["results"][0], dict(predicts=["row.restore"])),
+            (self.got["measuredCalls"], {"era": {"UnitHasPowerType": {"nearest": 1}}}),
+        ]:
+            with self.subTest(change=change), patch.dict(obj, change):
+                self.assertFalse(self.report()["offlinePassed"])
+                self.assertFalse(self.report()["verified"])
+        self.assertFalse(self.report(replay=False)["offlinePassed"])
+        self.assertFalse(self.report(unreadable=1)["verified"])
+        conflict = self.report(conflicts=1)
+        self.assertFalse(conflict["verified"])
+        self.assertTrue(conflict["offlinePassed"])
+        self.assertEqual(conflict["conflictingRevisions"], 1)
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, conflict, self.got)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertIn("ct status", guide)
+            self.assertNotIn("/ct focus", guide)
+
+    def test_live_gaps_never_inherit_offline_success(self):
+        run = self.runs["era-private"]
+        for obj, change in [(self.probes["era"], dict(status="missing")), (self.probes["era"], dict(build="2")),
+                            (self.builds["forever"], dict(gaps="2")), (run, dict(endedAt=None)),
+                            (run, dict(planDigest="old")), (run, dict(build="2")), (run, dict(targetVersion="2"))]:
+            with self.subTest(change=change), patch.dict(obj, change):
+                result = self.report()
+                self.assertTrue(result["offlinePassed"])
+                self.assertFalse(result["verified"])
+        del self.runs["era-private"]
+        result = self.report()
+        self.assertEqual(result["clients"]["era"]["unresolved"], ["row.select", "row.reload", "row.saved", "row.restore"])
+        self.assertEqual(result["clients"]["forever"]["unresolved"], [])
+        self.assertFalse(result["verified"])
+
+    def test_unresolved_manual_check_recommends_its_setup_category(self):
+        rec = self.runs["era-private"]["steps"]["row.restore"]
+        rec.update(verdict="partial")
+        rec["attempts"][0].update(verdict="partial", claimed="partial", note="private")
+        result = self.report()
+        self.assertEqual(result["clients"]["era"]["unresolved"], ["row.restore"])
+        self.assertEqual(result["clients"]["era"]["categories"], ["rows"])
+        self.assertNotIn("private", json.dumps(result))
+        self.assertFalse(result["verified"])
+
+    def test_focused_handoff_includes_transitive_capture_providers_only(self):
+        def step(sid, **check):
+            return dict(id=sid, assertions=[check])
+        sections = [dict(id="setup", steps=[step("provide", capture="first")]),
+                    dict(id="other", steps=[step("unrelated")]),
+                    dict(id="middle", steps=[step("relay", pattern="{first}", capture="last")]),
+                    dict(id="inspect", steps=[step("observe", sequence=[dict(contains="{last}")])])]
+        plan = dict(sections=sections)
+        self.assertEqual(v.focus_categories(plan, "era", ["observe"]), ["setup", "middle", "inspect"])
+        sections[0]["steps"][0]["clients"] = ["classic-era"]
+        with self.assertRaisesRegex(ValueError, "first"):
+            v.focus_categories(plan, "forever", ["observe"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_focus_replays_original_import_and_excludes_complete_client(self):
+        del self.runs["era-private"]["steps"]["row.restore"]
+        report = self.report()
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, report, self.got)
+            self.assertEqual((Path(d) / "plan.ct").read_text().strip(), ct.encode(self.plan))
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertIn("/ct focus RowCheck era 0.1.0 rows " + report["planDigest"], guide)
+            self.assertNotIn("/ct focus RowCheck forever", guide)
+            self.assertEqual(guide.count("/ct import"), 1)
+            self.assertIn("Player decision", guide)
+            self.assertIn("Background", guide)
+            self.assertNotIn("private", guide)
+            self.assertEqual(report["clients"]["era"]["unresolved"], ["row.restore"])
+            self.assertFalse(report["verified"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_trusted_hooks_and_final_verdicts_in_full_and_focused_verification(self):
+        del self.runs["era-private"]
+        report = self.report()
+        with tempfile.TemporaryDirectory() as d:
+            hooks = Path(d) / "hooks.lua"
+            # Ordinary replay can exercise an intentional partial. A printed pass cannot certify it.
+            hooks.write_text('io.write("row.restore pass\\n"); return {verdict={["row.restore"]="partial"}}')
+            self.assertEqual(ct.replay_flow(self.plan, str(hooks))[0], 0)
+            code, text = ct.replay_flow(self.plan, str(hooks), verify_version="0.1.0")
+            self.assertNotEqual(code, 0)
+            self.assertIn("row.restore: expected pass, got partial", text)
+            with self.assertRaisesRegex(ValueError, "row.restore: expected pass, got partial"):
+                v.write_handoff(d, self.plan, report, self.got, hooks=str(hooks))
+            self.assertFalse((Path(d) / "guide.txt").exists())
+            hooks.write_text('return {action={["row.restore"]=function(R) '
+                             'R.feed(R.step); assert(R.press(R.App.Client()=="classic-era" and "skip" or "pass")) end}}')
+            code, text = ct.replay_flow(self.plan, str(hooks), verify_version="0.1.0")
+            self.assertNotEqual(code, 0)
+            self.assertEqual(text.count("row.restore: expected pass, got skip"), 1)
+            hooks.write_text('return {action={["row.select"]=function(R) R.feed(R.step); assert(R.press("pass")) end}}')
+            code, text = ct.replay_flow(self.plan, str(hooks), verify_version="0.1.0")
+            self.assertNotEqual(code, 0)
+            self.assertIn("row.select: automatic step needed a player verdict", text)
+            hooks.write_text('return {}')
+            v.write_handoff(d, self.plan, report, self.got, hooks=str(hooks))
+            self.assertIn("/ct focus RowCheck era", (Path(d) / "guide.txt").read_text())
+
+    def test_finished_pass_cannot_hide_an_open_conflict(self):
+        finished = self.runs["era-private"]
+        rec = {"verdict": "partial", "attempts": [{"n": 1, "verdict": "partial", "claimed": "partial"}]}
+        current = dict(finished, endedAt=None, steps={"row.restore": rec})
+        self.runs["open"] = current
+        result = self.report()
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["clients"]["era"]["unresolved"], ["row.restore"])
+        self.assertTrue(result["clients"]["forever"]["verified"])
+        with patch.dict(current, build="older"):
+            self.assertTrue(self.report()["verified"])
+        with patch.dict(rec, verdict="pending", reopened=True):
+            self.assertFalse(self.report()["verified"])
+        with patch.dict(rec, verdict="pending", attempts=[]):
+            self.assertTrue(self.report()["verified"])
+        with patch.dict(current, steps=finished["steps"]):
+            self.assertTrue(self.report()["verified"])
+        finished["endedAt"] = None
+        self.assertNotIn("row.restore", self.report()["clients"]["era"]["pendingEnd"])
+
+    def test_handoff_prioritizes_open_conflict_before_ending_a_run(self):
+        run = self.runs["era-private"]
+        run["endedAt"] = None
+        rec = run["steps"]["row.restore"]
+        rec["verdict"] = "partial"
+        rec["attempts"][0].update(verdict="partial", claimed="partial")
+        for build in ("1", "2"):
+            run["build"] = self.probes["era"]["build"] = build
+            with self.subTest(build=build), tempfile.TemporaryDirectory() as d:
+                report = self.report()
+                v.write_handoff(d, self.plan, report, self.got)
+                guide = (Path(d) / "guide.txt").read_text()
+                self.assertIn("row.restore", guide)
+                self.assertIn("open run", guide)
+                self.assertNotIn("/ct end", guide)
+                self.assertNotIn("/ct import", guide)
+                self.assertEqual(report["clients"]["era"]["pendingEnd"], [])
+
+    def test_open_run_prompts_for_collection_without_certifying_or_repeating_it(self):
+        run = self.runs["forever-private"]
+        run["endedAt"] = None
+        run["build"] = "2"
+        self.probes["forever"] = dict(status="incompatible", build="2")
+        report = self.report()
+        self.assertFalse(report["verified"])
+        self.assertEqual(report["clients"]["forever"]["pendingEnd"], list(run["steps"]))
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, report, self.got)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertNotIn("/ct focus", guide)
+            self.assertNotIn("/ct import", guide)
+            self.assertNotIn("/ct tracker", guide)
+            self.assertIn("collect", guide)
+            self.assertIn("calibration", guide)
+        run["targetVersion"] = "old"
+        self.assertEqual(self.report()["clients"]["forever"]["pendingEnd"], [])
+
+    def test_finished_probe_build_needs_calibration_without_another_player_run(self):
+        run = self.runs["forever-private"]
+        run["build"] = "2"
+        self.probes["forever"] = dict(status="incompatible", build="2")
+        report = self.report()
+        client = report["clients"]["forever"]
+        self.assertFalse(report["verified"])
+        self.assertEqual(client["unresolved"], list(run["steps"]))
+        self.assertEqual(client["pendingEnd"], [])
+        with tempfile.TemporaryDirectory() as d:
+            v.write_handoff(d, self.plan, report, self.got)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertNotIn("/ct import", guide)
+            self.assertNotIn("/ct end", guide)
+            self.assertIn("Recheck", guide)
+        self.assertEqual(client["pendingCalibration"], list(run["steps"]))
+        self.assertEqual(report["clients"]["era"]["pendingCalibration"], [])
+        for change in (dict(build="3"), dict(targetVersion="old"), dict(planDigest="old")):
+            with self.subTest(change=change), patch.dict(run, change):
+                self.assertEqual(self.report()["clients"]["forever"]["pendingCalibration"], [])
+
+    def test_conflicting_probe_build_results_do_not_defer_failed_steps(self):
+        run = self.runs["era-private"]
+        run["build"] = self.probes["era"]["build"] = "2"
+        rec = dict(verdict="partial", attempts=[dict(verdict="partial", claimed="partial")])
+        self.runs["another"] = dict(run, steps={"row.restore": rec})
+        client = self.report()["clients"]["era"]
+        self.assertEqual(client["pendingCalibration"], ["row.select", "row.reload", "row.saved"])
+        self.assertFalse(client["verified"])
+
+    def test_cross_build_probe_preserves_field_diagnostics_but_never_verifies(self):
+        traces = json.loads((Path(ct.ROOT) / "tests/fixtures/CTProbe/behavior.json").read_text())
+        for client, trace in traces.items():
+            offline = dict(trace, build="1", editOrder=["private"])
+            with patch.object(ct, "sv_json", return_value={"CTProbeDB": {"measure": {"behavior": trace}}}), \
+                    patch.object(ct, "offline_behavior", return_value=offline):
+                result = v.probes(["sample"])[client]
+                self.assertEqual(result["status"], "incompatible")
+                self.assertEqual(result["provenanceDifferences"], ["build"])
+                self.assertEqual(result["differences"], ["editOrder"])
+                self.assertNotIn("private", json.dumps(result))
+                offline["editOrder"] = []
+                self.probes[client] = v.probes(["sample"])[client]
+                self.assertEqual(self.probes[client]["differences"], [])
+                self.assertFalse(self.report()["clients"][client]["verified"])
+
+    def test_incompatible_probe_retains_the_observed_build(self):
+        trace = {"interface": 16001, "build": "1.60.1.71346", "complete": True}
+        with patch.object(ct, "sv_json", return_value={"CTProbeDB": {"measure": {"behavior": trace}}}):
+            self.assertEqual(v.probes(["sample"])["forever"]["build"], trace["build"])
+
+    def test_handoff_names_the_source_gap_without_requesting_a_player_rerun(self):
+        self.got["measuredCalls"]["era"] = {"Find": {"derived": 1, "stale": 1}}
+        with tempfile.TemporaryDirectory() as d:
+            report = self.report()
+            v.write_handoff(d, self.plan, report, self.got)
+            guide = (Path(d) / "guide.txt").read_text()
+            self.assertIn("measuredCalls", guide)
+            self.assertNotIn("/ct focus", guide)
+            self.assertFalse(report["clients"]["era"]["attributedCalls"])
+
+    def test_failed_offline_checks_cannot_produce_a_handoff(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(ValueError, "offline"):
+                v.write_handoff(d, self.plan, self.report(replay=False), self.got)
+            self.assertFalse(os.listdir(d))
+
+    def test_unchecked_prediction_cannot_fill_a_required_scenario(self):
+        era = self.got["results"][0]
+        era["predicts"].remove("row.restore")
+        self.got["results"].append(dict(client="era", ok=True, name="empty", predicts=["row.restore"]))
+        result = self.report()
+        self.assertFalse(result["clients"]["era"]["offlinePassed"])
+        self.assertEqual(result["clients"]["era"]["unlinked"], ["row.restore"])
+        self.assertTrue(result["clients"]["forever"]["offlinePassed"])
+
+    def test_deselection_is_not_a_conflicting_attempt_in_a_separate_run(self):
+        first = self.runs["era-private"]
+        self.runs["another"] = dict(first, steps={"row.restore": {"verdict": "deselected", "attempts": []}})
+        self.assertTrue(self.report()["verified"])
+        self.runs["another"]["steps"]["row.restore"]["verdict"] = "pending"
+        self.assertFalse(self.report()["verified"])
+
+    def test_untested_or_approximate_answer_never_counts_as_full_proof(self):
+        for source in ({}, {"unknown": 1}, {"stale": 1}, {"current": 1, "stale": 1}):
+            self.got["measuredCalls"]["era"] = {"Find": dict(source, exact=1)}
+            report = self.report()
+            self.assertFalse(report["verified"])
+            self.assertTrue(report["offlinePassed"])
+            self.assertTrue(report["clients"]["forever"]["verified"])
+        self.got["measuredCalls"]["era"] = {"Find": {"exact": 1, "current": 1}}
+        self.assertTrue(self.report()["verified"])
+        self.got["measuredCalls"]["era"]["Find"]["nearest"] = 1
+        self.assertFalse(self.report()["verified"])

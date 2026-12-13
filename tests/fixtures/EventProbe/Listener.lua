@@ -1,0 +1,10 @@
+local _, ns = ...
+ns.received = {}
+local frame = CreateFrame("Frame")
+frame:RegisterAllEvents()
+frame:SetScript("OnEvent", function(_, event)
+    ns.received[#ns.received + 1] = event
+    if event == "PLAYER_LOGIN" then
+        ns.login = { GetMoney(), UnitXP("player"), C_Item.GetItemCount(118), GetNumActiveQuests() }
+    end
+end)

@@ -16,8 +16,8 @@ test("CallbackRegistryMixin: owner callbacks get the owner first, then the bound
     reg:RegisterCallback("E", function(...) got[#got + 1] = { ... } end, "bound", "b1")
     reg:TriggerEvent("E", 1, 2)
     T.eq(#got, 2)
-    T.eq(got[1][1], owner); T.eq(got[1][2], 1); T.eq(got[1][3], 2)
-    T.same({ got[2][1], got[2][2], got[2][3], got[2][4] }, { "bound", "b1", 1, 2 })
+    T.eq(got[2][1], owner); T.eq(got[2][2], 1); T.eq(got[2][3], 2)
+    T.same({ got[1][1], got[1][2], got[1][3], got[1][4] }, { "bound", "b1", 1, 2 })
     T.ok(reg:HasRegistrantsForEvent("E"))
     reg:UnregisterCallback("E", owner)
     got = {}

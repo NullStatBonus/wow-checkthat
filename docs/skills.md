@@ -1,17 +1,17 @@
 # Plan skills
 
-Two coding-agent skills help you draft CheckThat plans and review finished runs: **`ct-test-plan`** and **`ct-verify`**. They are plain `SKILL.md` folders separate from the in-game `/ct` commands.
+Two coding-agent skills help you draft CheckThat plans and review open and finished runs: **`ct-test-plan`** and **`ct-verify`**. They are plain `SKILL.md` folders separate from the in-game `/ct` commands.
 
 Ask your agent in plain words: *"write a CheckThat test plan for this branch"*, or *"verify my CheckThat run"*.
 
 ## `ct-test-plan`
 
-Inspects your repository first, groups open choices with repo-backed defaults, confirms a Plan Blueprint table, and drafts validated plan YAML. Specialized guides (`schema-cheatsheet.md`, `plan-shapes.md`, `offline.md`, `revise.md`, `reference.md`) load on demand so the core workflow stays focused.
+Inspects your repository first, reuses agreed choices, maps a Plan Blueprint, and drafts validated plan YAML. Specialized guides (`schema-cheatsheet.md`, `plan-shapes.md`, `offline.md`, `revise.md`, `reference.md`) load on demand so the core workflow stays focused.
 
 - **Scopes before drafting.** Puts pure Lua logic into `ct test` ([Test your addon's Lua](addon-tests.md)) or an `offline:` block and keeps in-game steps for what a fake game cannot prove. Never does a blind one-for-one conversion of a manual test document.
 - **Plan Blueprint gate.** Maps every scope item or pillar to unit/offline/in-game, auto vs manual, evidence, and clients before writing YAML.
 - **Foundation vs. feature plans.** Sets `purpose` on the plan:
-  - A **foundation plan** is your release gate: one step per pillar (8 to 12 steps total) for one character of any class in one location.
+  - A **foundation plan** is your release gate: one repeatable, zero-spend check per pillar (8 to 12 steps total) for one character in one location. Keep rare events and optional transactions in a separate live plan.
   - A **feature plan** tests one feature deeply (edge cases, negative cases, combat, or specific characters) when that feature changes.
 - **Auto by default, simple steps, and player language.** Defaults to `auto: true` whenever unconditional log lines, facts, or state probes settle a step alone; leaves manual steps only for visuals, sound, or unlogged behavior (ending `expect` with `Press Pass.`). Writes one short active sentence per action/result (<=25 words) or uses a 2–6 item list so the card renders checkboxes, keeping slash commands behind **Run** and never mentioning logs in `expect`. Keeps plans to at most 25 steps and sections to at most 10, splitting larger scopes into a plan set by area.
 - **Test settings.** Recommends a test-settings mode when a plan depends on specific addon settings ([Test settings](authoring-plans.md#test-settings)).
@@ -22,12 +22,18 @@ Inspects your repository first, groups open choices with repo-backed defaults, c
 
 ## `ct-verify`
 
-Reads finished in-game runs back against your plans and summarizes the evidence.
+Reviews open and finished runs by client, game build and plan. Keep foundation results separate from optional live observations. For example, ten passing foundation checks on Era can coexist with six pending background observations and two skipped mail checks. Keep those passes and collect only the missing evidence. A pending check cannot establish that the event never occurred.
 
 - **Collects and checks health.** Runs `ct collect --plan <plan> --dest evidence` (or reads a `/ct export` string via `ct import-results`) and checks `ct status --dest evidence` before interpreting steps.
 - **Reports every verdict and warning.** Runs `ct report --dest evidence --addon-src <addon folder> --plan <plan file>` (or `--expect-version <addon version>`) to flag addon-version mismatches, tool-version mismatches, stale plan digests, contradicted passes, unverified steps, earlier failed attempts, and error call stacks.
 - **Deep inspection and comparisons.** Uses `ct show`, `ct diff`, `ct trend`, `ct coverage --evidence`, `ct drift`, and `ct report --format json|junit --strict` as needed. You can also inspect `evidence/` interactively with `ct browse` (optional; requires Textual).
 - **Read-only.** Never edits your plan, never modifies addon code, and never writes into the skill folder. Keep `evidence/` out of Git.
+
+## Compare installed guidance
+
+From a trusted checkout, run `.venv/bin/python tools/ct.py doctor --tools --compare-skills "$HOME/.codex/skills"`. Substitute the parent directory of both skills for another installation. For an extracted toolkit, use the directory containing `ct-test-plan` and `ct-verify`. For a plugin, use its `skills` directory.
+
+This read-only check compares the Markdown guides and YAML examples even when both copies have the same version. It accounts for the plugin's renamed skills and Windows line endings. Exit 0 means the tools are ready and the files match. Exit 1 indicates a difference or missing prerequisite. Exit 2 means the comparison could not run. Review different files before replacing a local copy.
 
 ## Install
 

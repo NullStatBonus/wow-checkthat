@@ -43,9 +43,28 @@ for _, file in ipairs(lines("ls " .. q(docDir) .. "/*.lua")) do
 end
 -- Events Blizzard code registers that the documentation does not name.
 local extra = 0
-for _, l in ipairs(lines("grep -rhoE 'Register(Unit)?Event\\(\"[A-Z0-9_]+\"' " .. q(src .. "/Interface") .. " | sort -u")) do
-    local n = l:match('"([A-Z0-9_]+)"')
+local function registered(n)
     if n and not events[n] then events[n] = { documented = false }; extra = extra + 1 end
+end
+for _, l in ipairs(lines("grep -rhoE 'Register(Unit)?Event\\(\"[A-Z0-9_]+\"' " .. q(src .. "/Interface") .. " | sort -u")) do
+    registered(l:match('"([A-Z0-9_]+)"'))
+end
+-- Camelot's GameEvent.InitEvents registers these tables through a loop.
+-- Other tracks live alongside them in the same checkout.
+if client == "forever" then
+    for _, track in ipairs({"Shared", "Mainline", "Camelot"}) do
+        local file = io.open(src .. "/Interface/AddOns/Blizzard_Game/" .. track .. "/EventRouting.lua")
+        if file then
+            local code = file:read("*a")
+            file:close()
+            local handlers = code:match("local%s+eventHandlers%s*=%s*{(.-)\n%s*}")
+            if handlers and code:find("GameEvent.RegisterInternalEvents(eventHandlers)", 1, true) then
+                for line in handlers:gmatch("[^\n]+") do
+                    registered(line:match('^%s*%["([A-Z0-9_]+)"%]%s*='))
+                end
+            end
+        end
+    end
 end
 local version = (io.open(src .. "/version.txt") or io.open("/dev/null")):read("*l") or ""
 local major, build = version:match("^(%S+)%s*%((%d+)%)")

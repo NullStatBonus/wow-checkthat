@@ -18,7 +18,11 @@ return function(env)
     local function copy(t) if type(t) ~= "table" then return t end; local c = {}; for k, v in pairs(t) do c[k] = copy(v) end; return c end
 
     -- ===== the state =====
-    local S = { gameRules = {}, specGroup = 1, numSpecGroups = 1, auraSounds = {}, nextAuraSound = 1, anchors = {}, nextAnchor = 1,
+    -- CTProbe 71313/71346 measured the current record and count, not the display order.
+    -- Setting gameRules (including false) replaces these idle defaults.
+    local idleRules = client == "forever" and { currentRecordID = 15, displayedCount = 6, sdHDToggleEnabled = true }
+        or { currentRecordID = 2, displayedCount = 3 }
+    local S = { gameRules = idleRules, specGroup = 1, numSpecGroups = 1, auraSounds = {}, nextAuraSound = 1, anchors = {}, nextAnchor = 1,
         warMode = false, petBattle = false, challengeMode = false }
     local api = {}
     local AREAS = { "gameRules", "specGroup", "numSpecGroups", "warMode", "petBattle", "challengeMode" }
@@ -44,8 +48,16 @@ return function(env)
                 if v == false then
                     if a == "gameRules" then v = {} elseif a == "specGroup" or a == "numSpecGroups" then v = 1 end
                 end
+                if a == "gameRules" and type(v) ~= "table" then error("gameRules must be a table or false", 0) end
                 S[a] = copy(v)
-                if FIRES[a] then out[#out + 1] = { FIRES[a], n = 1 } end
+                if a == "gameRules" then
+                    -- Measured-value precedence also checks numeric keys.
+                    for name, id in pairs(_G.Enum.GameRule or {}) do
+                        if v[id] == nil and v[name] ~= nil then S[a][id] = v[name] end
+                    end
+                    out[#out + 1] = { "GAME_RULES_CHANGED", n = 1 }
+                end
+                if FIRES[a] then out[#out + 1] = { a == "petBattle" and v == false and "PET_BATTLE_CLOSE" or FIRES[a], n = 1 } end
             end
         end
         for _, a in ipairs(extra) do
@@ -171,16 +183,88 @@ return function(env)
         return rule
     end
     local function rule(r) local v = S.gameRules[ruleKey(r)]; if v == nil then v = S.gameRules[r] end; return v end
-    def("C_GameRules.IsGameRuleActive", function(r) local v = rule(r); return v ~= nil and v ~= false and v ~= 0 end, "capi-state")
-    def("C_GameRules.GetGameRuleAsFloat", function(r) local v = rule(r); if type(v) == "number" then return v end; return v and 1 or 0 end, "capi-state")
-    def("C_GameRules.IsHardcoreActive", function() local e = rawget(_G, "Enum"); local k = type(e) == "table" and type(e.GameRule) == "table" and e.GameRule.HardcoreRuleset
-        local v = k and S.gameRules[k]; return v ~= nil and v ~= false and v ~= 0 end, "capi-state")
+    -- GameRulesDocumentation. A mode enum, realm record ID and display index
+    -- are different keys. Connection requests never change the active realm.
+    do
+        local function game(name, fn) def("C_GameRules." .. name, fn, "capi-state") end
+        local function active(r) local v = rule(r); return v ~= nil and v ~= false and v ~= 0 end
+        game("IsGameRuleActive", active)
+        game("GetGameRuleAsFloat", function(r, places)
+            local v = rule(r)
+            if type(v) ~= "number" then v = v and 1 or 0 end
+            return v / 10 ^ (places or 0)
+        end)
+        local strata = { [0] = "WORLD", "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG", "FULLSCREEN", "FULLSCREEN_DIALOG", "TOOLTIP" }
+        game("GetGameRuleAsFrameStrata", function(r)
+            local v = rule(r)
+            if type(v) == "string" then for _, name in pairs(strata) do if name == v then return name end end end
+            return strata[v] or "UNKNOWN"
+        end)
+        game("IsHardcoreActive", function() return active("HardcoreRuleset") end)
+        game("IsSelfFoundAllowed", function() return active("SelfFoundAllowed") end)
+        game("IsCharacterlessLoginActive", function() return active("CharacterlessLogin") end)
+        game("IsMultiActionBarVisibilityForced", function() return active("ForcedMultiActionBarSetting") end)
+        game("IsPersonalResourceDisplayEnabled", function()
+            return not active("PersonalResourceDisplayDisabled") and _G.GetCVarBool("nameplateShowSelf")
+        end)
+        local function record(id)
+            for _, row in ipairs(S.gameRules.modes or {}) do if row.recordID == id then return row end end
+        end
+        local function currentID() return S.gameRules.currentRecordID or 0 end
+        local function current() return record(currentID()) or {} end
+        local function mode() return current().mode or S.gameRules.activeMode or _G.Enum.GameMode.Standard end
+        local function enabled(id) local r = record(id); return r ~= nil and r.enabled ~= false end
+        game("GetActiveGameMode", mode)
+        for _, name in ipairs({ "Standard", "Plunderstorm", "WoWHack" }) do
+            game("Is" .. name, function() return mode() == _G.Enum.GameMode[name] end)
+        end
+        game("GetCurrentGameModeRecordID", currentID)
+        game("GetCurrentGameModeDisplayInfo", function() return copy(current().display) end)
+        game("GetGameModeDisplayInfoByRecordID", function(id) return copy((record(id) or {}).display) end)
+        game("GetGameModeGlueScreenName", function() return current().screen or "" end)
+        game("GetCurrentEventRealmQueues", function() return S.gameRules.eventRealmQueues or 0 end)
+        game("GetGameModePromoGlobalString", function(id) return (record(id) or {}).promo or "" end)
+        game("DoesGameModeHavePromo", function(id) return ((record(id) or {}).promo or "") ~= "" end)
+        game("IsGameModeEnabled", enabled)
+        game("IsClassAllowedForGameMode", function(id)
+            local classes = current().classes
+            return classes == nil or classes[id] == true
+        end)
+        local function displayed(index)
+            local n = 0
+            for _, row in ipairs(S.gameRules.modes or {}) do
+                if not row.hidden then
+                    n = n + 1
+                    if n == index then return row.recordID end
+                end
+            end
+            if index == nil then return S.gameRules.modes and n or S.gameRules.displayedCount or 0 end
+        end
+        game("GetNumDisplayedGameModes", function() return displayed() end)
+        game("GetDisplayedGameModeRecordIDAtIndex", displayed)
+        game("AutoConnectToGameModeRealm", function(id) if enabled(id) then S.gameRules.requestedRecordID = id end end)
+        game("AccountHasSDEnabled", function() return S.gameRules.sdEnabled == true end)
+        game("IsSDHDToggleEnabled", function() return S.gameRules.sdHDToggleEnabled == true end)
+        game("SetSDHDToggleValue", function(on, where)
+            if S.gameRules.sdHDToggleEnabled then S.gameRules.sdEnabled, S.gameRules.sdUsageLocation = on, where end
+        end)
+        local function preset(value)
+            if value == 0 or value == 1 then S.gameRules.preset = value end
+        end
+        game("GetForeverExperiencePreset", function() return S.gameRules.preset or 1 end)
+        game("SetForeverExperiencePresetPreLogin", preset)
+        game("SetForeverExperiencePresetPostLogin", preset)
+    end
 
     -- ===== specialization: the talent tabs of the character state; the spec group from the state =====
     local function tabs() local c = st.character and st.character.state and st.character.state(); return c and c.talents and c.talents.tabs or {} end
     local function spent(t) local n = 0; for _, x in ipairs(t.talents or {}) do n = n + (x.rank or 0) end; return n end
     -- The tab with the most points spent, none when no point is spent (wiki: API GetSpecialization, GetPrimaryTalentTree).
-    def("C_SpecializationInfo.GetSpecialization", function()
+    def("C_SpecializationInfo.GetSpecialization", function(inspect, pet)
+        local character = st.character.state()
+        if pet then return character.pet and character.pet.selectedSpec end
+        local talents = character.talents
+        if talents and talents.selectedSpec then return talents.selectedSpec end
         local best, bi = 0, nil
         for i, t in ipairs(tabs()) do local n = spent(t); if n > best then best, bi = n, i end end
         return bi
@@ -190,6 +274,37 @@ return function(env)
         if not t then return nil end
         return t.id or i, t.name, t.description or "", t.icon or 134400, t.role, t.primaryStat
     end, "capi-state")
+    def("C_SpecializationInfo.SetActiveSpecGroup", function(i)
+        if type(i) ~= "number" or i % 1 ~= 0 or i < 1 or i > S.numSpecGroups or i == S.specGroup then return end
+        local old = S.specGroup
+        S.specGroup = i
+        local c = st.character.state()
+        if c.talents then c.talents.activeGroup = i end
+        if c.traits and c.traits.combatConfigs then c.traits.activeConfigID = c.traits.combatConfigs[i] end
+        if st.fireEvent then st.fireEvent("ACTIVE_TALENT_GROUP_CHANGED", i, old) end
+    end, "capi-state")
+    def("C_SpecializationInfo.GetSpecializationMasterySpells", function(i)
+        local t = tabs()[i]
+        return copy(t and t.masterySpells or {})
+    end, "capi-state")
+    def("GetSpecializationInfoForSpecID", function(id)
+        for i, t in ipairs(tabs()) do
+            if (t.id or i) == id then
+                local spells = t.masterySpells or {}
+                return id, t.name, t.description, t.icon, t.role, t.recommended, t.allowedForBoost, spells[1], spells[2]
+            end
+        end
+    end, "capi-state")
+    local function selectSpec(i)
+        local t = tabs()[i]
+        if not t or t.isUnlocked == false then return false end
+        local c = st.character.state()
+        c.talents.selectedSpec, c.player.specID = i, t.id or i
+        if st.fireEvent then st.fireEvent("PLAYER_SPECIALIZATION_CHANGED", "player") end
+        return true
+    end
+    def("C_SpecializationInfo.SetSpecialization", selectSpec, "capi-state")
+    def("SetSpecialization", function(i, pet) if not pet then selectSpec(i) end end, "capi-state")
     -- The classes' specialization counts: three talent trees for each Era class; the mainline table (wiki: API GetNumSpecializationsForClassID).
     -- Forever measured (CTProbe v19, Forever 1.60.1, gap S6): one specialization for each of the nine classes that exist and none for the Death Knight (6), Monk (10),
     -- Demon Hunter (12) and Evoker (13); Era keeps three trees (gap S3 reads the same call: Era, classes 1 to 5, 7 to 9 and 11).
@@ -209,7 +324,7 @@ return function(env)
 
     -- ===== flags =====
     def("C_PvP.IsWarModeDesired", function() return S.warMode == true end, "capi-state")
-    def("C_PetBattles.IsInBattle", function() return S.petBattle == true end, "capi-state")
+    def("C_PetBattles.IsInBattle", function() return S.petBattle == true or type(S.petBattle) == "table" end, "capi-state")
     def("C_Seasons.HasActiveSeason", function()
         local c = rawget(_G, "C_Seasons")
         local f = type(c) == "table" and c.GetActiveSeason
@@ -304,26 +419,37 @@ return function(env)
     def("C_StringUtil.CreateSecondsFormatter", function()
         local cfg = {}
         local f = {}
+        -- SecondsFormatterAPI accepts either a fixed setting or a curve for each band and count.
+        local function value(key, seconds, default)
+            local curve = cfg[key .. "Curve"]
+            if curve then return curve:Evaluate(seconds) end
+            return tonumber(cfg[key]) or default
+        end
+        function f:EvaluateMaxInterval(seconds) return value("MaxInterval", seconds, 3) end
+        function f:EvaluateMinInterval(seconds) return value("MinInterval", seconds, 0) end
+        function f:EvaluateDesiredUnitCount(seconds) return value("DesiredUnitCount", seconds, 2) end
         function f:Format(seconds)
             seconds = tonumber(seconds) or 0
             local total = cfg.Rounding == 1 and math.floor(seconds) or math.ceil(seconds)
             if total <= 0 then return self:FormatZero() end
-            local parts, left = {}, total
-            local maxI = tonumber(cfg.MaxInterval)
-            for i, u in ipairs(UNITS) do
-                -- Interval bands count from Seconds (0) up to Days (3); the unit list runs from Days down.
-                if not maxI or (4 - i) <= maxI then
-                    local n = math.floor(left / u[1]); left = left - n * u[1]
-                    if n > 0 or #parts > 0 then parts[#parts + 1] = unitText(u, n) end
-                end
+            local first = 4 - math.max(0, math.min(3, math.floor(self:EvaluateMaxInterval(seconds))))
+            local last = 4 - math.max(0, math.min(3, math.floor(self:EvaluateMinInterval(seconds))))
+            while first < last and total < UNITS[first][1] do first = first + 1 end
+            last = math.min(last, first + math.floor(self:EvaluateDesiredUnitCount(seconds)) - 1)
+            if cfg.CanRoundUpLastUnit and last >= first then
+                local scale = UNITS[last][1]
+                total = math.ceil(total / scale) * scale
             end
-            local count = tonumber(cfg.DesiredUnitCount) or 2
-            local out = {}
-            for i = 1, math.min(count, #parts) do out[i] = parts[i] end
-            return table.concat(out, " ")
+            local parts = {}
+            for i = first, last do
+                local unit = UNITS[i]
+                local n = math.floor(total / unit[1])
+                total = total - n * unit[1]
+                parts[#parts + 1] = unitText(unit, n)
+            end
+            return table.concat(parts, " ")
         end
         function f:FormatZero() return unitText(UNITS[4], 0) end
-        function f:EvaluateDesiredUnitCount() return tonumber(cfg.DesiredUnitCount) or 2 end
         return setmetatable(f, { __index = function(_, k)
             local op, key = tostring(k):match("^([SG]et)(%u.*)$")
             if op == "Set" then return function(_, v) cfg[key] = v end end

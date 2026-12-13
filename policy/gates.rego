@@ -160,6 +160,18 @@ deny contains msg if {
 	msg := sprintf("G2: the TOC version changed (%s to %s) but no addon code under CheckThat/ changed in this change or since the last release tag (%v). The version stays for a tools-only change.", [input.version.base, input.version.head, input.last_tag])
 }
 
+valid_rise if {
+	semver.is_valid(input.version.base)
+	semver.is_valid(input.version.head)
+	semver.compare(input.version.head, input.version.base) > 0
+}
+
+deny contains msg if {
+	input.version.raised
+	not valid_rise
+	msg := sprintf("G2: expected a higher semantic version than %v, got %v.", [input.version.base, input.version.head])
+}
+
 # A released version never goes back: CurseForge and Wago need rising versions. A version that does not rise passes only when
 # it goes down to a version from the one at the last release tag up to below the base (semver order), which is how unreleased
 # bumps are reverted: with v1.3.0 tagged and untagged bumps to 1.3.1 and 1.4.0, 1.4.0 may go back to 1.3.1 or 1.3.0.
@@ -287,9 +299,16 @@ deny contains msg if {
 }
 
 # G7: versioned schemas change only by addition
+major_rise if {
+	input.version.major_raised
+	input.version.raised
+	valid_rise
+	to_number(split(input.version.head, ".")[0]) > to_number(split(input.version.base, ".")[0])
+}
+
 deny contains msg if {
 	some c in input.schemas
-	not input.version.major_raised
+	not major_rise
 	msg := sprintf("G7: %s: %s %s. Schemas change only by addition unless the major version rises.", [c.file, c.kind, c.pointer])
 }
 

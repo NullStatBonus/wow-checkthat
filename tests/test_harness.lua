@@ -14,6 +14,21 @@ local function run(body, arg1)
 end
 local PRE = 'local ns, test, T, finish, H = dofile("tests/harness.lua")()\n'
 
+test("required simulator modules surface missing files and compiler errors", function()
+    for _, reason in ipairs({ "missing file", "more than 200 local variables" }) do
+        local out, code = run([[
+local original = loadfile
+loadfile = function(path, ...)
+    if path:match("/fake_character%.lua$") then return nil, path .. ": " .. arg[1] end
+    return original(path, ...)
+end
+]] .. PRE .. [[
+H.stubClient({ client = "era", widgets = true, gameData = true, level8 = true, level9 = true })
+]], reason)
+        T.ok(code ~= 0 and out:find("fake_character.lua: " .. reason, 1, true), out)
+    end
+end)
+
 test("H.budgeted stops a runaway script, passes a normal one and puts the JIT and the hook back", function()
     local hookBefore = debug.gethook()
     local ok, v = H.budgeted(SMALL, function(a) return a + 1 end, 41)

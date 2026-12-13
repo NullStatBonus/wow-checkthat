@@ -13,7 +13,7 @@ $PY $CT/tools/ct.py report --failed-only --dest <evidence> --addon-src <addon fo
 (Pass `--expect-version <addon version>` when `--addon-src` is not at hand.)
 
 - Relay every `warning:` before reading any step.
-- If the run tested another addon version or an older plan file, it says nothing about the current plan: stop and ask for a new run.
+- Match client, build and plan digest against existing evidence first. Use older runs for diagnosis only. Recheck the compiled import offline before requesting only the unresolved live observations.
 
 ## 2. Classify each failed, unverified, or contradicted step
 

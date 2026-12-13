@@ -140,7 +140,15 @@ function Replay.run(ns, planString, opts)
         end
     end
 
-    local run = App.Start(opts.addon or imported.addon or "CheckThat")
+    local run
+    if opts.focus then
+        local args = assert(opts.focus:match("^/ct (focus .+)$"))
+        local reply = ns.Slash.Run(args, { card = function() end })
+        run = App.OpenRecord()
+        if not run then problem(reply[1]) end
+    else
+        run = App.Start(opts.addon or imported.addon or "CheckThat")
+    end
     if not run then ns.Run.Unmet = realUnmet; problem("the run did not start"); return out end
     db.log.enabled = true
 
@@ -356,7 +364,15 @@ function Replay.run(ns, planString, opts)
     for _, id in ipairs(run.order) do
         local rec = run.steps[id]
         local v = rec and rec.verdict
-        if not v or v == "pending" then problem(id .. ": never reached") end
+        if not v or v == "pending" then problem(id .. ": never reached")
+        elseif opts.verify then
+            -- Use the final run record, even when a hook settled several steps between visits.
+            local last = rec.attempts[#rec.attempts]
+            local step = ns.Run.stepOf(actx, id)
+            if v ~= "pass" then problem(id .. ": expected pass, got " .. v)
+            elseif not last or last.verdict ~= v then problem(id .. ": missing passing attempt")
+            elseif step.auto and last.by ~= "auto" then problem(id .. ": automatic step needed a player verdict") end
+        end
     end
     return out
 end

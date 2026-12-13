@@ -78,7 +78,7 @@ offline: {}             # optional; see offline.md
                         # string (1 result) OR 2-6 item list
   verify: [assertions]  # [assertions] for auto; [player] or [player, assertions] for manual
   auto: true            # default when unconditional assertions settle the step
-  async: true           # optional on auto: judged at run start against whole log
+  # async: true         # alternative to background on auto, checked once against retained log
                         # (no setup, no call, no reload, no absence check)
   background: true      # optional on auto (Plan.REV 5): armed at start, settles on any tick
                         # without stopping the card (absence checks require scope: run)

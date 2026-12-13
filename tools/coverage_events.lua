@@ -1,0 +1,97 @@
+-- Record actual fixture callbacks. No direct event injection or synthetic handler calls.
+local Runner = dofile("tools/entry_runner.lua")
+local write = io.write
+local interface = assert(tonumber(arg[1]))
+local rows = {}
+local function exercise(ctx)
+    local function collect(trigger, ns)
+        for _, event in ipairs(ns.received) do
+            rows[#rows + 1] = trigger .. "\t" .. event .. "\n"
+        end
+        ns.received = {}
+    end
+    local function change(trigger, patch)
+        ctx.character(patch)
+        ctx.advance(0)
+        collect(trigger, ctx.ns)
+    end
+    collect("load", ctx.ns)
+    ctx.combat(true)
+    ctx.combat(false)
+    collect("combat", ctx.ns)
+    ctx.modifier("shift", true)
+    ctx.modifier("shift", false)
+    collect("modifier", ctx.ns)
+    SetCVar("autoLootDefault", "1")
+    ctx.advance(0)
+    collect("settings", ctx.ns)
+    change("inventory", { bags = { [0] = { slots = { 2589 } }, [1] = {} },
+        money = 100, equipment = { [1] = { id = 12640, durability = 20, maxDurability = 30 } } })
+    C_Container.PickupContainerItem(0, 1)
+    ctx.advance(0)
+    PutItemInBag(20)
+    ctx.advance(0)
+    collect("transfer", ctx.ns)
+    change("units", { player = { health = 50, maxHealth = 100, level = 20 }, target = { name = "Target" },
+        pet = { name = "Pet" }, mouseover = { name = "Mouseover" }, markers = { target = 8 },
+        auras = { player = { { name = "Shield", spellId = 17 } } } })
+    change("focus", { focus = { name = "Focus" }, targettarget = { name = "Target of target" } })
+    change("nameplates", { nameplates = { { name = "Boar", guid = "Creature-0-0-0-0-1-0000000001" } } })
+    change("nameplates", { nameplates = {} })
+    change("group", { group = { type = "party", members = { { name = "Member", class = "PRIEST" } } } })
+    change("zone", { location = { zone = "Elwynn Forest", subzone = "Goldshire", mapID = 1429 },
+        instance = { name = "Dungeon", type = "party" } })
+    change("spells", { known = { 78 }, actionbars = { [1] = { type = "spell", id = 78 } },
+        cooldowns = { spells = { [78] = { start = 1, duration = 10 } } } })
+    for _, kind in ipairs({ "cast", "channel" }) do
+        change(kind, { casting = { player = { name = "Spell", spellID = 78, channel = kind == "channel" } } })
+        change(kind, { casting = {} })
+    end
+    for _, outcome in ipairs({ "succeeded", "interrupted", "failed" }) do
+        change("cast", { casting = { player = { name = "Fireball", spellID = 133, castID = "Cast-" .. outcome } } })
+        change(outcome, { castResult = { unit = "player", outcome = outcome,
+            interruptedBy = outcome == "interrupted" and "Creature-1" or nil } })
+    end
+    change("talents", { talents = { tabs = { { name = "Arms", talents = { { name = "Talent", rank = 1 } } } } } })
+    change("skills", { skills = { { name = "Cooking", rank = 10, max = 75 } } })
+    change("reputation", { reputation = { factions = { { name = "City", standingID = 4, value = 50 } } } })
+    change("quests", { quests = { { id = 7, title = "Quest", objectives = {} } } })
+    if AddQuestWatch then
+        AddQuestWatch(1)
+        RemoveQuestWatch(1)
+    else
+        C_QuestLog.AddQuestWatch(7)
+        C_QuestLog.RemoveQuestWatch(7)
+    end
+    ctx.advance(0)
+    collect("watch", ctx.ns)
+    change("questgiver", { player = { level = 9, xp = 95, xpMax = 100 },
+        questgiver = { active = { { id = 7, title = "Quest", rewardXP = 25, rewardMoney = 10, rewards = { 118 } } } } })
+    SelectActiveQuest(1)
+    CompleteQuest()
+    GetQuestReward()
+    ctx.advance(0)
+    collect("turn-in", ctx.ns)
+    change("gossip", { gossip = { options = { { name = "Train" } } } })
+    change("gossip", { gossip = {} })
+    change("loot", { loot = { { id = 2592, count = 3, name = "Cloth" } } })
+    change("roll", { lootRolls = { { item = 2589, timeLeft = 5000 } } })
+    change("currency", { currencies = { list = { { id = 1, name = "Token", count = 5 } } } })
+    change("mail", { mail = { { sender = "Sender", subject = "Mail", money = 50 } } })
+    change("guild", { guild = { name = "Guild" } })
+    change("friends", { social = { friends = { { name = "Friend", connected = true } } } })
+    change("channels", { channels = { { name = "General" } } })
+    change("bindings", { bindings = { list = { { command = "ACTIONBUTTON1", key1 = "1" } } } })
+    change("macros", { macros = { { name = "Greeting", body = "/wave" } } })
+    change("battleground", { pvp = { queues = { { status = "queued", mapName = "Warsong Gulch" } } } })
+    change("display", { screen = { width = 1280, height = 720, uiScale = 0.8 } })
+    local old = ctx.ns
+    ctx.reload()
+    collect("logout", old)
+    collect("reload", ctx.ns)
+end
+local result = Runner.run({ toc = "tests/fixtures/EventProbe/EventProbe.toc", level = 9,
+    steps = { { hook = "exercise" } } }, { interface = interface, hooks = { exercise = exercise } })
+for _, step in ipairs(result.steps) do assert(step.ok, step.detail) end
+assert(result.ok and #result.handledErrors == 0 and result.interface == interface and #rows > 0, "event probe failed")
+for _, row in ipairs(rows) do write(row) end

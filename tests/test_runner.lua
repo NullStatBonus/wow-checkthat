@@ -55,6 +55,23 @@ test("run.lua refuses CT_JOBS that is not a number of 1 or more, as it refuses -
     T.ok(not out:find("xargs:", 1, true), "xargs gave no warning (-I{} without -n): " .. out)
 end)
 
+test("run.lua forwards source paths only to opted-in workers", function()
+    local dir = io.popen("mktemp -d"):read("*l")
+    T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)
+    local f = assert(io.open(dir .. "/test_source.lua", "w"))
+    f:write([[
+local enabled = os.getenv("CT_UI_SOURCE_ALLOW_TESTS") == "1"
+assert(os.getenv("CT_UI_SOURCE_ERA") == (enabled and "era path" or nil))
+assert(os.getenv("CT_UI_SOURCE_FOREVER") == (enabled and "forever path" or nil))
+print("1 passed")
+]])
+    f:close()
+    for _, opt in ipairs({ "0", "1" }) do
+        local out, code = run("-j 1", "CT_TEST_DIR='" .. dir .. "' CT_UI_SOURCE_ERA='era path' CT_UI_SOURCE_FOREVER='forever path' CT_UI_SOURCE_ALLOW_TESTS=" .. opt .. " ")
+        T.eq(code, 0, out)
+    end
+end)
+
 test("run.lua fails and names a test file that never reports a result", function()
     local dir = io.popen("mktemp -d"):read("*l")
     T.finally(function() os.execute("rm -rf '" .. dir .. "'") end)

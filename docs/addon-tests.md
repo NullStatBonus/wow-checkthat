@@ -58,14 +58,14 @@ Its test file lives in `HelloCT/tests/test_bags.lua`:
 -- HelloCT/tests/test_bags.lua
 local ct = ...
 
-ct.test("a bag update is counted", function(ctx)
+ct.test("a bag update is counted", { scenario = "bags" }, function(ctx)
     ctx.fire("BAG_UPDATE", 0)
     ctx.eq(HelloCTDB.bags, 1, "bag updates")
     ctx.fire("BAG_UPDATE", 0)
     ctx.eq(HelloCTDB.bags, 2, "bag updates after a second one")
 end)
 
-ct.test("/hello reports the count to CheckThat during a run", function(ctx)
+ct.test("/hello reports the count to CheckThat during a run", { scenario = "report" }, function(ctx)
     ctx.run("start", { plan = "Hello" })
     ctx.fire("BAG_UPDATE", 0)
     SlashCmdList["HELLOCT"]()
@@ -166,7 +166,7 @@ end)
 
 ## Test your CheckThat integration
 
-Inside `ct test`, your addon gets CheckThat's public global `CheckThat` with the same rules as in WoW (`API_VERSION` 4, `Entry`, `OnRun`, `ActiveRun`, `Commands`, and `Report`). `Report` records only while a run is open, just like in game.
+Inside `ct test`, your addon gets CheckThat's public global `CheckThat` with the same rules as in WoW (`API_VERSION` 5, `Entry`, `OnRun`, `ActiveRun`, `Commands`, `Snapshot` and `Report`). `Report` records only while a run is open, just like in game.
 
 Use `ctx.run`, `ctx.entry`, and `ctx.reports` to test how your addon integrates with CheckThat:
 
@@ -202,7 +202,7 @@ end)
 - **`"early"` (default):** CheckThat loads before your addon, so `CheckThat` exists when your first file runs. WoW does this when your TOC lists `## OptionalDeps: CheckThat` (or `## Dependencies: CheckThat`), or when your addon's name sorts after `CheckThat`.
 - **`"late"`:** CheckThat loads after your addon. `CheckThat` is `nil` while your files run and during your `ADDON_LOADED` handler. Then `ADDON_LOADED` fires for `"CheckThat"` before `VARIABLES_LOADED`, and `CheckThat` becomes available afterward. In game, a frame your addon created before Ace3 loads still reads `CheckThat` as `nil` inside its own `ADDON_LOADED("CheckThat")` handler; register your integration at `PLAYER_LOGIN` if you want it to work without `OptionalDeps`.
 - **`"missing"`:** `CheckThat` is `nil` for the entire test, matching a player who does not have CheckThat installed.
-- **`{ api = n }`:** CheckThat loads early, as an older CheckThat would: only the functions of API levels 1 to `n` are there (`Report` 1, `Entry` 2, `OnRun` and `ActiveRun` 3, `Commands` 4), and `API_VERSION` is `n`. Use it to test the guard for a function a tester's CheckThat may lack, such as `{ api = 3 }` for an addon that calls `CheckThat.Commands`. `n` above CheckThat's own `API_VERSION` fails the test.
+- **`{ api = n }`:** CheckThat loads early, as an older CheckThat would: only the functions of API levels 1 to `n` are there (`Report` 1, `Entry` 2, `OnRun` and `ActiveRun` 3, `Commands` 4 and `Snapshot` 5), and `API_VERSION` is `n`. Use it to test the guard for a function a tester's CheckThat may lack, such as `{ api = 3 }` for an addon that calls `CheckThat.Commands`. `n` above CheckThat's own `API_VERSION` fails the test.
 
 `CheckThat` is omitted from the nil-read report because the test chooses whether it is present.
 
@@ -231,6 +231,42 @@ Exit codes:
 - **`1`** — One or more tests failed, a test file had a load or runtime error, or `--strict` found a gate failure.
 - **`2`** — `ct test` could not start: no Classic Era or Forever TOC found, TOC files do not share an addon name, no matching test file calls `ct.test`, no TOC for the requested `--client`, no test matches `--name`, `--jobs` is less than `1`, or every test was excluded by `clients`.
 
+### Require specific outcomes
+
+A `HIGH` confidence result means the runner detected no listed simulation problems. An empty callback can earn it. To check which behaviors ran, give each test a stable `scenario` and list its expected assertion labels by client. For example, the bag counter above uses this JSON file.
+
+```json
+{
+  "era": {"bags": ["bag updates", "bag updates after a second one"]},
+  "forever": {"bags": ["bag updates", "bag updates after a second one"]}
+}
+```
+
+For a critical event path, replace a label list with an object like this one.
+
+```json
+{"checks": ["bag updates", "bag updates after a second one"],
+ "eventSequence": ["ADDON_LOADED", "BAG_UPDATE", "BAG_UPDATE"]}
+```
+
+Use event names from the selected client's catalog. The simulator counts a successful dispatch once when an addon handler, its OnEvent hook or a registered map provider’s addon OnEvent runs. Registration alone, test listeners and failed dispatches do not count. Only the target addon's own load counts for `ADDON_LOADED`. Other events can occur between matches. Repeated names need separate deliveries, including across reloads. Assert payload effects with named checks. Use a live trace to confirm actual client order.
+
+To prove how an event arrived, replace its name with an object. This example injects a bag update during combat and requires the simulator to deliver the recovery event when combat ends.
+
+```json
+{"checks": ["combat recovery"],
+ "eventSequence": [{"event": "BAG_UPDATE", "source": "injected"},
+                   {"event": "PLAYER_REGEN_ENABLED", "source": "simulator"}]}
+```
+
+A direct `ctx.fire` is injected. The simulator produces events during load, reload, combat changes, character or state updates and server settlement. Setup can itself produce an event. Require separate deliveries for setup and the action under test, then assert the resulting state. A plain name accepts either source. Source applies to the immediate dispatch. It does not establish the cause of a later event.
+
+With source requirements, `ct test` JSON format 3 and `verify-addon` report format 6 preserve each required object in the matched or missing sequence. With plain event names, `ct test` JSON format 2 lists the matched prefix in `matchedEvents` and the remaining sequence in `missingEvents`. Text and JUnit failures show the remaining events. Label lists alone keep format 1. The `verify-addon` report includes these scenario results in format 4.
+
+Run `ct test examples/HelloCT --require-scenarios examples/HelloCT/tests/scenarios.json` to try the full example. Each required scenario must have exactly one passing test per listed client. Labels match the final string argument of successful `ctx.eq`, `ctx.same`, `ctx.ok` and `ctx.raises(fn, text, label)` calls. Pure logic tests need no clicks. Raw Lua assertions do not supply labels. Use stable labels without private data. Deliberately break each outcome once to check the test catches it.
+
+A skipped, filtered, missing, duplicated, failed or unchecked case fails the gate even with `--name` or `--client`. Exit codes are 0 for success, 1 for test or gate failures and 2 for invalid input. JSON lists `scenarios` with `status` and `missingChecks`. JUnit includes gate failures. Add `--confidence-min HIGH` to check simulation limitations separately.
+
 ## The `ctx` reference
 
 `ctx` is a public, stable API shared by `ct test` and offline plan [Lua hooks](offline-and-recordings.md#lua-hooks). Future releases only add fields and never remove or change existing ones. A plan hook can use every field except `ctx.run`.
@@ -247,13 +283,13 @@ Exit codes:
 | `ctx.said()` | Lines added to chat so far, in order, with color codes kept: `print`, `DEFAULT_CHAT_FRAME:AddMessage`, and `CHAT_MSG_` events your message filters let through. Returns a copy. |
 | `ctx.slash(line)` | Runs a slash command (such as `ctx.slash("/hello  count")`) like the chat box: matches `SLASH_<NAME><n>` case-insensitively and passes the trimmed remainder (`"count"`) and `ChatFrame1EditBox` to the handler as addon code. Raises if no addon owns the command or the handler raises. |
 | `ctx.character(state)` | Level 9: sets the character state and fires the matching client events for each changed area. Each named area replaces that area, `false` clears an area, and `reset = true` clears all areas first. Areas: `player`, `equipment` (`0`–`19`), `bags` (`0` backpack 16 slots, `-1` bank), `auras`, `quests`, `spellbook`, `known`, `talents`, `actionbars`, `group` (`party`/`raid`), units (`target`, `focus`, `mouseover`, `pet`, `targettarget`), `money`, `rest`, `instance`, `stats`, `reputation`, `skills`, `professions`, `tradeskill`, `craft`, `mail`, `guild`, `currencies`, `cooldowns`, `cursor`, `active`, `merchant`, `loot`, `lootRolls`, `screen`, `location`, `input`, `markers`, `casting`, `questgiver`, `gossip`, `pvp`, `bindings`, `channels`, `social` (`friends`, `bnet`), `mirror` (`mirrors`), `macros`, `nameplates`, `encounters`, `lfg`, `traits`, `secrets`, `chatBubbles`, plus `challenge` and `equipmentSets` (shared with `ctx.state`). Calling with no argument returns a copy. State persists across `ctx.reload()` and starts from `ct.test`'s `state` option. Unknown areas or invalid values raise. See [contracts.md](contracts.md#character-and-c_-state-models) for each area's fields. |
-| `ctx.state(state)` | Level 9: sets state for `C_*` APIs and fires matching events. Areas: `gameRules`, `specGroup`, `numSpecGroups`, `warMode`, `petBattle`, `challengeMode`, `mounts`, `equipmentSets`, `lossOfControl`, `lootHistory`, `engravings`, `keystone`, `challenge`, `azerite`, `scenario`, `areas`, `mapGroups`, `tracking`, `toyBox`, `restrictions`, `flags`, `overlays`, `summons`, `petSpells`, `zonePvP`, `editMode`, plus `gossip`, `friends`, `bnet`, and `secrets` (shared with `ctx.character`). `false` clears an area; unknown areas raise. Calling with no argument returns the live state (including recorded `used`, `whispers`, and `invites`). Persists across `ctx.reload()`. See [contracts.md](contracts.md#character-and-c_-state-models) for each area's shape. |
+| `ctx.state(state)` | Level 9: sets state for `C_*` APIs and fires matching events. Areas: `gameRules`, `specGroup`, `numSpecGroups`, `warMode`, `petBattle`, `petBattleData`, `petBattleQueue`, `petBattleDuel`, `petJournal`, `calendar`, `voice`, `barber`, `transmog`, `auctions`, `orders`, `tooltipData`, `challengeMode`, `mounts`, `equipmentSets`, `lossOfControl`, `lootHistory`, `engravings`, `keystone`, `challenge`, `azerite`, `scenario`, `areas`, `mapGroups`, `tracking`, `toyBox`, `restrictions`, `flags`, `overlays`, `summons`, `petSpells`, `zonePvP`, `editMode`, plus `gossip`, `friends`, `bnet`, and `secrets` (shared with `ctx.character`). `false` clears an area; unknown areas raise. Calling with no argument returns the live state (including recorded `used`, `whispers`, and `invites`). Persists across `ctx.reload()`. See [contracts.md](contracts.md#character-and-c_-state-models) for each area's shape. |
 | `ctx.addonSent()` | Level 8: addon messages sent so far (`C_ChatInfo.SendAddonMessage` and its kin), each `{ prefix, message, chatType, target }`. Nothing is sent, so no `CHAT_MSG_ADDON` comes back. |
 | `ctx.moveCursor(frame)`, `ctx.moveCursor(nil, x, y)`, `ctx.moveCursor()` | Level 9: puts the cursor at the center of a frame, at a point (UI units), or back at the center of the screen. It is the one cursor `ctx.character({ input = { pointer = ... } })` also moves: `GetCursorPosition` and `IsMouseOver` read it, and the mouse focus (`GetMouseFoci`, `GetMouseFocus`, `IsMouseMotionFocus`) is the topmost visible, mouse-enabled frame under it. Raises below level 9. |
 | `ctx.sent()` | Recorded `SendChatMessage` and `C_ChatInfo.SendChatMessage` calls so far, each `{ message, chatType, language, target }`. Nothing is sent, so no chat event comes back. |
 | `ctx.modifier(key, down)` | Presses (`true`) or releases (`false`) `"shift"`, `"ctrl"`, or `"alt"`: updates `IsShiftKeyDown` etc., fires `MODIFIER_STATE_CHANGED` (`"LSHIFT"`, `1` or `0`), and updates state drivers in the same call. |
 | `ctx.eq(got, want, what)` | Raises `what: expected want, got got` when `got ~= want`. The error starts with your test file and line number. |
-| `ctx.same(got, want, what)` | Deep-compares tables (including cyclic tables) and raises with the first differing path, such as `t.a.b: expected 2, got 1`. |
+| `ctx.same(got, want, what)` | Compares each pair of tables once, including cycles. A custom `__eq` cannot skip a pair. Raises with the first differing path, such as `t.a.b: expected 2, got 1`. |
 | `ctx.ok(value, what)` | Raises `what: expected a true value, got value` when `value` is `false` or `nil`. |
 | `ctx.raises(fn, text, what)` | Calls `fn` and raises unless `fn` raises an error containing plain `text` (or any error when `text` is `nil`). Returns the error string. |
 | `ctx.reload(options)` | Simulates `/reload`: fires logout events, serializes saved variables, and reloads your addon fresh (`ctx.ns` updates to the new table). Pass `{ character = { name = "Alt", realm = "Realm" } }` to switch characters (account saved variables carry over; per-character ones switch to that character's store). |
@@ -261,7 +297,48 @@ Exit codes:
 | `ctx.reports()` | Returns a list of `[addon] key=value` strings recorded by `CheckThat.Report` in the current load. |
 | `ctx.run(event, info)` | `ct test` only. `"start"` opens a run of a plan for your addon; `"end"` ends it, firing `CheckThat.OnRun`, updating `CheckThat.ActiveRun`, and toggling `CheckThat.Report`. `info` may set `plan` (default `"Test plan"`), `digest`, `runId`, `addon` (default yours), and `reason` for `"end"` (`"ended"`, `"replaced"`, or `"deleted"`). An open run survives `ctx.reload()`. |
 
+### Quest log rewards
+
+At level 9, seed `ctx.character({ quests = ... })` with a quest ID, title, `rewards` and `choices`. Supply item IDs or item tables with fields such as `id`, `count`, `quality`, `usable` and `link`. Pass a quest ID for reward reads, or use the current selection. A log index can identify a header. Test with different IDs and indices to expose mix-ups. See [quest contracts](contracts.md#character-and-c_-state-models) for limits on turn-in and watches.
+
+For a turn-in, give `questgiver.active` the same ID as the logged quest. The active record can override the rewards. Call `SelectActiveQuest(1)` and `GetQuestReward(choiceIndex)`, then `ctx.settle()` if using `delayedServer`. Set `maxStack` on items without a recorded stack limit. Set `player.level` below `player.maxLevel` to test XP. A full bag leaves the transaction open. A same-character reload keeps a completed payout and makes it visible during addon initialization.
+
+### Settings and map providers
+
+At level 9, register an addon setting against a saved table or use a proxy getter and setter. A missing key receives the default. A stored `false` stays false. Check both `Settings.GetValue(key)` and the saved value when a setting has `Settings.CommitFlag.Apply`. Call `setting:Commit()` to save a pending value or `setting:Revert()` to discard it. A forced `Settings.SetValue(key, value, true)` applies immediately. Equal writes still notify registered owners. Use the callback handle’s `Unregister()` to stop one listener.
+
+For a map overlay, supply a virtual XML pin template with `mixin="MapCanvasPinMixin"`. Set the test canvas size before checking coordinates. Supply zoom levels and a current scale on the scroll container for zoom tests. The simulator does not draw terrain or resolve pin collisions.
+
+Test two providers that share an event. Call `provider:UnregisterEvent(event)` before removing one provider to keep the other subscribed. Removing a provider with pending registrations can unregister the map frame itself. Check visible effects such as pin creation and release in addition to event delivery.
+
+### Item tooltip callbacks
+
+At level 9, seed a bag or equipped item with a name and a `tooltip` list. On Forever, `SetBagItem` and `SetInventoryItem` send the name as `Enum.TooltipDataLineType.ItemName`. Extra lines default to `None`. Give a line an explicit type to test a specific handler, for example `{ left = "Soulbound", type = Enum.TooltipDataLineType.ItemBinding }`.
+
+Register `TooltipDataProcessor` callbacks before opening the tooltip. `AllTypes` runs first. A truthy pre-call consumes the tooltip or line. Post-calls see the resulting line indices. `RefreshData()` reads the slot again. The simulator keeps the legacy item payload `data.type = "item"`. A bare item link does not generate server tooltip lines. Era uses `OnTooltipSetItem`.
+
+Use `ctx.hover(button)` and `ctx.leave(button)` to exercise `MenuUtil.HookTooltipScripts` on a visible, mouse-enabled button. Both handlers run the tooltip callback. `MenuUtil.HideTooltipEx` ignores a previous owner after another frame takes the tooltip.
+
+At level 9, test a named `GameTooltipTemplate` with `SetTooltipMoney`, `GameTooltip_InsertFrame` and `ClearLines`. Check row reuse and child visibility in `OnTooltipCleared`. Era also detaches the children. The simulator estimates line height from font size and models standard coin text. Pixel alignment, colorblind symbols and backdrop appearance need visual evidence.
+
+`ChatFrameUtil.GetAuctionHouseNotificationText` formats messages with the current client's localized strings. For a sale, compare the result with `ERR_AUCTION_SOLD_S:format(link)`. Formatting a notice does not perform an auction transaction.
+
+### Spellcast outcomes
+
+On Era, `CastingInfo()` and `ChannelInfo()` forward to the current `UnitCastingInfo("player")` and `UnitChannelInfo("player")` functions. Use the unit functions for tests that run on both clients.
+
+At level 9 with `ct.API >= 8`, start a non-channel cast in `casting`. Finish it in a separate call. Supply a distinct `castID` when a test must distinguish repeated casts of the same spell.
+
+```lua
+ctx.character({ casting = { player = { name = "Fireball", spellID = 133, castID = "Cast-1" } } })
+ctx.character({ castResult = { unit = "player", castID = "Cast-1", outcome = "succeeded" } })
+```
+
+Choose `succeeded`, `failed` or `interrupted`. For interruption, include the interrupter GUID in `interruptedBy`. The optional `castID` must match the stored cast. The simulator removes that unit's cast, delivers the specified outcome and then sends `UNIT_SPELLCAST_STOP`. This order is a simulator convention. Clearing `casting` without a result still sends only the stop. Elapsed time alone never implies success.
+
 ## What the fake client models
+
+With local client source, restart the test process after you change source files. The loader caches file contents for that process and creates a fresh environment for each run. Utility functions can still depend on simulated native calls. Check visual layout, variable row heights and input timing in game.
 
 `ct test` models Classic Era and WoW Forever from measured client censuses and Blizzard UI source. Use the table below to see what `ct test` proves offline and what still belongs in a short [in-game plan](authoring-plans.md):
 
@@ -299,7 +376,51 @@ Exit codes:
 - **`ctx.entry` ambiguity.** `ctx.entry` returns `nil` both when an entry is missing and when it returns nothing. Check the boolean return value of `CheckThat.Entry(...)` to confirm registration succeeded.
 - **Sandbox boundaries.** Your test function runs with Lua's standard libraries (`io`, `os`, `require`, etc.). Addon code invoked by `ctx.fire`, `ctx.advance`, `ctx.slash`, and `ctx.reload` runs in the restricted WoW environment without those libraries. A function you call directly from a test (such as `SlashCmdList["HELLOCT"]()`) runs with the test's libraries.
 - **Trust.** `ct test` executes your addon and test Lua with your user permissions. Only run it on code you trust.
-- **Stability.** `ct test`, `ct.API` (`7`: `delayedServer`, `scenario`, `ctx.settle()`, `--confidence-min`; `6`: behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`; `5`: `predicts` option for `ct drift`; `4`: `failOnError` option; `3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
-- **Confidence audit.** Pass `--confidence` (and optionally `--confidence-min HIGH|PARTIAL|LOW`) to `ct test` to print and gate on a per-client behavioral confidence verdict (`UNTESTED`, `LOW`, `PARTIAL`, `HIGH`) showing scenarios, interactions, unmodeled stubs, typed defaults, guessed keys, nil reads, and handled errors.
+- **Stability.** `ct test`, `ct.API` (`8` adds explicit spellcast outcomes, `7`: `delayedServer`, `scenario`, `ctx.settle()`, `--confidence-min`; `6`: behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`; `5`: `predicts` option for `ct drift`; `4`: `failOnError` option; `3`: `ctx.character` and the `state` option; `2`: `ctx.addonSent` and the `level` option; `1` before), `ct.test`, `ct.client`, `ct.interface`, and every `ctx` field are stable: future releases only add to them.
+- **Interactions.** Reports count calls to `ctx.moveCursor`, `click`, `hover`, `leave`, `type`, `key`, `drag`, `scroll`, `settle`, `slash` and `entry`, including attempts that raise. Switching hover targets counts once. Use named assertions to verify results.
+- **Confidence audit.** Pass `--confidence` (and optionally `--confidence-min HIGH|PARTIAL|LOW`) to `ct test` to print and gate on a per-client behavioral confidence verdict (`UNTESTED`, `LOW`, `PARTIAL`, `HIGH`) showing scenarios, interactions, unmodeled stubs, typed and chosen defaults, mock matches and misses, guessed keys, nil reads, and handled errors.
+- **Local UI failures.** If a late-loaded Blizzard panel function throws during an addon call, level 9 keeps the zero-return fallback. The test can pass with PARTIAL confidence. The JSON report marks the call with `uiSourceError` in `emptyCalls` and lists its name in `uiSourceErrors` under confidence. It omits arguments and error text. A successful call with no returns stays clean. Both `--strict` and `ctx.assertClean({ strictStubs = true })` reject a failed call. Check the local client source and fixture state. Recording suggestions skip these failures.
+- **Chosen defaults.** Level 9 reports tracked assumptions such as zero joined chat channels in `chosenDefaults`. Each client lists the API names once, without arguments. A passing test that uses one earns at most PARTIAL. The test can still pass `--strict`. A HIGH threshold or `verify-addon` rejects it. Check the assumptions your addon depends on. Exercise other values with mocks, or supply measured answers. Calls made by the test itself do not count. LuaJIT can drop the caller of a tail call. For reliable attribution in helpers called directly from tests, store the API result in a local before returning it.
+- **Mock answers.** `mockAnswers` counts addon calls by API and client. A rule that explicitly returns nothing counts as `matched`. A call outside every rule returns nothing and counts as `unmatched`. A miss limits confidence to PARTIAL and blocks HIGH and release verification. Ordinary assertions and `--strict` keep their behavior. Test code can still inspect total calls through `ctx.mockCalls`. A match shows the addon used a fixture. It provides no independent evidence about game behavior.
+- **Report versions.** Confidence with mock calls uses `ct test` JSON format 5. Without mock calls, chosen defaults use format 4 and other reports keep their earlier format. The `verify-addon` report added chosen defaults in format 8 and adds mock counts in format 9 for both scenarios and offline blocks. Counts of zero may be absent. The report omits mock arguments and return values.
+- **First login.** `nilReads` includes every observed name. The confidence report lists expected initializations in `freshSavedReads`. A variable must belong to the addon's own TOC, have no seed, be read as nil exactly once during the initial login sequence after saved data is assigned, and have a value by the end of login. One unexplained read in any test or reload on that client still lowers confidence. Strict census checks use the raw names.
 - **Mutation testing.** Run `ct mutate <addon-folder> [--files GLOB ...] [--limit N] [--seed N] [--jobs N] [--client era|forever] [--format md|json] [--list]` to apply single-operator Lua mutations to your addon's files and measure how many your `ct test` suite kills.
+- **Visual checks.** The [RowCheck example](../examples/RowCheck/README.md) verifies selection and scroll state offline and asks the player to check text clipping after a reload.
 - **What unit tests do not replace.** Keep a short in-game plan ([Write a plan](authoring-plans.md)) for UI layout, protected buttons, combat interactions, and live server behavior.
+
+## Verify both clients
+
+The maintainer command `ct verify-addon` runs the packaged simulator without optional UI source trees. Use trusted addon folders. This command runs Lua tests with local file access.
+
+```sh
+ct verify-addon examples/RowCheck examples/RowCheck/plans/row.yaml --expect-version 0.1.0 --offline-only --out build/row-offline.json
+ct verify-addon examples/RowCheck examples/RowCheck/plans/row.yaml --expect-version 0.1.0 --dest evidence --probe <era-CTProbe.lua> --probe <forever-CTProbe.lua> --out build/row-verification.json
+```
+
+If your plan needs a dependency or custom setup, pass the same `--hooks plans/myaddon.hooks.lua` file you use with `ct replay-flow`. Hooks run local Lua. Supply only files you trust. The verifier uses that file in both full and focused replays. It checks the final attempt of every selected step on each applicable client. Each must pass, and an automatic step must settle automatically. Use ordinary `ct replay-flow` to explore deliberate partial or skipped outcomes.
+
+Before simulation, `ct verify-addon` checks numeric version comparisons on the first step against the target. It also applies the plan quality checks for plans with `purpose`. A player override cannot prove that an automatic step worked. Strict comparisons require `by: auto` on those results.
+
+Replay can generate the facts it expects. Test the actual callbacks separately. The RowCheck regression loads the compiled plan, clicks the addon button, reloads both addons and checks the result without injecting passing facts. It exercises wrong versions, stale readings, missing measurements and clipping verdicts.
+
+Both TOCs must name the same addon and version. Supply required scenarios for both clients in `tests/scenarios.json` or with `--scenarios FILE`. Link each applicable plan step with `predicts` on a required scenario. A missing assertion, a failing test, an unlinked step, an unknown step or a confidence level below HIGH fails the offline check. The command also replays the plan, runs any offline block from the parent of the addon folder and checks twelve independent seeded faults on each simulator. These include missing reports while a panel is hidden, a late report reaching a replacement run and a missing report after reload. The default uses up to eight available CPUs. Use `--jobs N` to limit concurrency across faults and clients. Each fault runs in an isolated copy. These faults test the harness. Use `ct mutate` for the addon's own code.
+
+When a plan includes an offline block, set `offline.tocs.era` and `offline.tocs.forever` to the files selected by `ct test` for that addon. Both paths can name a shared TOC that lists both interfaces. The verifier checks both paths before replay. It passes the selected client interface and addon name to the runner even when the checkout folder has another name. Verification loads CheckThat’s own API before the addon, as a default `ct test` run does. Standalone `ct offline` retains its older API for existing plans.
+
+Report format 7 adds the interface, build, confidence and measured calls to each `offlineBlock`. A passing block needs HIGH confidence and the expected simulator build for verification. Older levels without a build still run with `ct offline`. Use level 9 for new blocks. Each client's top-level `measuredCalls` combines the block and scenario counts.
+
+In the JSON report, `measuredCalls` counts returns supplied by measured-value templates during addon execution. `exact` matches the recorded argument key, `derived` uses measured data in a calculation and `nearest` reuses a different key. Nearest answers block offline success. Since report format 2, the verifier also counts the same calls by source build. `current` matches the simulator census, `stale` differs and `unknown` lacks a source build. Read these counts separately from the argument matches. Any stale or unknown answer used by the addon sets `attributedCalls` to false and blocks live verification. Unused templates do not affect that flag. Other models and uncalled APIs are outside these counts. See `confidence` for stubs, defaults, nil reads and guessed keys. The command omits arguments, return values, player notes and run IDs.
+
+For the full check, [collect the finished runs](harvesting.md) and supply the two saved probe files after `/ctp behavior` and `/reload`. Review `builds` for differences between census, gap and value readings. In report format 10, a complete `probe` comparison lists build or interface mismatches under `provenanceDifferences` and changed widget fields under `differences`. Empty field differences on incompatible builds cannot establish agreement. An incomplete reading has no field comparison. A build difference, missing or incompatible probe, unreadable revision or unresolved step blocks verification. Use a dedicated evidence folder for the release. Format 11 adds `conflictingRevisions` for collisions logged during collection or import. Resolve conflicts and unreadable revisions with [evidence health checks](harvesting.md) before preparing more player checks. All matching current results must agree. Retry a failed attempt in its run. The `unresolved` list names steps still needing evidence and `categories` gives their setup groups in plan order.
+
+### Prepare the remaining player checks
+
+Add `--handoff build/review` to either verification command. After the offline checks pass, the tool writes `build/review/plan.ct` and `build/review/guide.txt`. The full verification command can still exit 1 when live evidence is incomplete. Inspect the report before sending a guide. Use a new output folder for each handoff.
+
+The guide groups the checks by client. Each line names the step, its role and its offline scenarios. A player decision covers what remains after the automatic readings. Background steps can finish while the player works on another card. Report format 3 lists conflicting open attempts in `openConflicts`. Review those steps in the original run before ending it. The guide holds import and end instructions for that client until the conflict is resolved. A matching open run appears under `pendingEnd`. End it and collect the save before repeating those steps. Only finished current runs qualify for verification.
+
+Report format 5 adds `pendingCalibration`. When the probe and simulator builds differ, the guide sets aside finished matches from the probe build. Update the simulator and rerun verification with the saved evidence. These steps stay unresolved for release until the builds agree. Conflicting results still need review.
+
+For a matching open run, return to its character and confirm the correct addon is active before using `/ct end`. Reload and collect. Only clients with outstanding checks receive import instructions. For those clients, import the original plan and paste the client’s `/ct focus` command. The tool replays that exact selection before writing the guide. It retains whole categories and earlier categories that supply captured values. Keep any unrecorded prerequisites in the same category as their dependent step. If the command would exceed 255 characters, the guide lists the categories to pick manually. Confirm the plan, client and version yourself when picking manually.
+
+Exit 0 means that the requested checks passed. With `--offline-only`, only `offlinePassed` can be true. A full release check needs `verified` on both clients. Exit 1 means at least one check failed. Exit 2 indicates an input or setup problem. `--jobs N` sets test workers and defaults to two.

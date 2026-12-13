@@ -1,0 +1,4 @@
+## Interface: 11509
+## Title: EventProbe
+## Notes: Offline event coverage fixture. The runner supplies the selected client interface.
+Listener.lua

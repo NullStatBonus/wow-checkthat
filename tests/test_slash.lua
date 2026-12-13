@@ -186,6 +186,34 @@ local function withRun(picks)
     ns.App.ImportPlan(assert(ns.Codec.Encode(p)))
     return assert(ns.App.Start("KeepThat", picks)), db
 end
+test("focus checks the handoff before changing a run or the picker", function()
+    local previous, db = withRun({ "bank" })
+    local digest = db.plans.KeepThat.digest
+    local command = "focus KeepThat era 1.2.3 mail " .. digest
+    H.stub(ns.Adapter, "AddonVersion", function() return "1.2.3" end)
+    ns.App.env.IsAddOnLoaded = function(name) return name == "KeepThat" end
+    T.ok(run(command)[1]:find("open run"))
+    T.eq(ns.App.OpenRecord(), previous)
+    assert(ns.App.End(previous.runId))
+    ns.App.SetPick("KeepThat", "mail", false)
+    for _, invalid in ipairs({ "focus", "focus KeepThat era 1.2.3 mail", command .. "x",
+        (command:gsub("era", "forever")), (command:gsub("1.2.3", "1.2.4")),
+        (command:gsub("mail", "bad")), (command:gsub("mail", "mail mail")) }) do
+        run(invalid)
+        T.eq(ns.App.OpenRecord(), nil, invalid)
+    end
+    ns.App.env.IsAddOnLoaded = function() return false end
+    run(command); T.eq(ns.App.OpenRecord(), nil)
+    ns.App.env.IsAddOnLoaded = function() return true end
+    T.ok(run(command)[1]:find("Started"))
+    local active = ns.App.OpenRecord()
+    T.eq(active.planDigest, digest)
+    T.same(active.order, { "m1" })
+    T.eq(active.steps.b1.verdict, "deselected")
+    T.same(ns.App.PickedIds("KeepThat"), { "bank" })
+    T.ok(called.card[1])
+end)
+
 test("categories lists each category with a state word and counts", function()
     withRun({ "bank" })
     local out = run("categories")
@@ -244,6 +272,10 @@ end)
 test("census starts, refuses in combat, says when busy, and rejects arguments", function()
     deps.census = function() return "started" end
     T.eq(run("census")[1], "Client census started. Wait for the completion message before you reload or log out.")
+    deps.census = function() return "started", "extra" end
+    T.ok(run("census")[1]:find("other addons"))
+    deps.census = function() return "started", "unknown" end
+    T.ok(run("census")[1]:find("could not check"))
     deps.census = function() return "busy" end
     T.eq(run("census")[1], "A client census is already running.")
     deps.census = function() return "combat" end
@@ -266,8 +298,14 @@ test("a failed census tells the player in chat and the saved census stays", func
     ns.Slash.Print = function(s) said[#said + 1] = s end
     handler("census")
     T.ok(onFail, "the failure callback is passed")
+    onDone("extra")
+    local extra = said[#said]
+    onDone("unknown")
+    local unknown = said[#said]
     onFail()
     ns.Census, ns.Slash.Print = census0, print0
+    T.ok(extra:find("other addons"))
+    T.ok(unknown:find("could not check"))
     T.eq(said[#said], "The client census could not read the game's names. The saved census is unchanged.")
 end)
 

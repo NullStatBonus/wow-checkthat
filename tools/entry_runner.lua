@@ -28,6 +28,7 @@ function Runner.declareCommands(Plan, addon, list)
 end
 local loadfile = loadfile -- read now: the fake client hides it from addon code, and CheckThat's modules load during a load
 local hostPackage = package
+local getinfo = debug.getinfo
 
 -- The newest offline level. A plan without a level runs at level 1, so its results do not change.
 Runner.LEVEL = 9
@@ -94,8 +95,6 @@ local function show(list)
 end
 
 local function pack(...) return { n = select("#", ...), ... } end
--- A frame's events table holds this key after RegisterAllEvents (level 7); an event name can never equal it.
-local ALL_EVENTS = {}
 
 -- Mocks. A mock replaces one global (or one field of a table global) with a function that answers from rules.
 local function walk(path, create)
@@ -127,7 +126,7 @@ end
 
 -- box.rules is read at each call, so ctx.mock can change the answers of a mock already in place: a file-scope capture of the
 -- mock sees the change too.
-local function makeMock(box, counts, api)
+local function makeMock(box, counts, api, observe)
     return function(...)
         counts[api] = (counts[api] or 0) + 1
         local args = pack(...)
@@ -137,24 +136,26 @@ local function makeMock(box, counts, api)
                 if not deepEq(args[i], want) then ok = false; break end
             end
             if ok then -- n keeps the nils of a recording; a table return is a fresh copy each call, as the game's is
+                if observe then observe(api, "matched") end
                 local out, want = {}, rule.returns or {}
                 for i = 1, rule.n or #want do out[i] = copyValue(want[i]) end
                 return unpack(out, 1, rule.n or #want)
             end
         end
+        if observe then observe(api, "unmatched") end
     end
 end
 
 -- boxes maps each mocked name to the box its mock reads (see makeMock).
-local function applyMock(api, rules, counts, saved, boxes)
+local function applyMock(api, rules, counts, saved, boxes, observe)
     local t, key = walk(api, true)
     saved[#saved + 1] = { t = t, key = key, old = t[key] }
     boxes[api] = { rules = ruleList(rules) }
-    t[key] = makeMock(boxes[api], counts, api)
+    t[key] = makeMock(boxes[api], counts, api, observe)
 end
 
-local function applyMocks(mocks, counts, saved, boxes)
-    for api, rules in pairs(mocks or {}) do applyMock(api, rules, counts, saved, boxes) end
+local function applyMocks(mocks, counts, saved, boxes, observe)
+    for api, rules in pairs(mocks or {}) do applyMock(api, rules, counts, saved, boxes, observe) end
 end
 
 local function restoreMocks(saved)
@@ -699,42 +700,80 @@ function Runner.run(spec, opts)
         if cur.unhide then cur.unhide(); cur.unhide = nil end
         if cur.stopNil then
             for _, n in ipairs(cur.stopNil()) do
-                if not (opts.checkThat and n == "CheckThat") then nilSeen[n] = true end -- ct test chose whether CheckThat is there
+                if not (opts.checkThat and n == "CheckThat") then
+                    -- A single unexplained read wins across reloads.
+                    nilSeen[n] = nilSeen[n] ~= false and cur.fresh[n] == true and cur.nilCounts[n] == 1
+                end
             end
             cur.stopNil = nil
         end
         if cur.stopEmpty then
             for _, e in ipairs(cur.stopEmpty()) do
                 local seen = emptySeen[e.name]
-                if seen then seen.count = seen.count + e.count else emptySeen[e.name] = e end
+                if seen then
+                    seen.count = seen.count + e.count
+                    if e.uiSourceError then seen.uiSourceError, seen.defaulted, seen.args = true, nil, nil end
+                else emptySeen[e.name] = e end
             end
             cur.stopEmpty = nil
         end
         if cur.saved then restoreMocks(cur.saved); cur.saved = nil end
     end
 
+    -- H.tocFiles folds chunk paths when loading with a level 8+ addon root.
+    local sourcePrefix = "@" .. (l8 and H.foldPath(folder) or folder) .. "/"
+    -- Attribute a delivery to the callback source, including shipped libraries but excluding test helpers.
+    local function addonHandler(fn)
+        local src = getinfo(fn, "S").source
+        if src:sub(1, #sourcePrefix) ~= sourcePrefix then return false end
+        local rel = "/" .. src:sub(#sourcePrefix + 1):lower()
+        for _, skip in ipairs(cur.testSkip) do if rel:find(skip, 1, true) then return false end end
+        return true
+    end
+
     -- Fires an event at each frame that registered it. Returns the number of frames, or nil and the error.
-    local function fire(ev, ...)
-        local fired = 0
+    local function dispatch(source, ev, ...)
+        local fired, observed = 0, false
         -- level 7: Blizzard's item listener (ObjectAPI Item.lua) is registered for ITEM_DATA_LOAD_RESULT and gets it first (#310)
         if ev == "ITEM_DATA_LOAD_RESULT" and cur.st.itemLoadResult then cur.st.itemLoadResult(...) end
+        if ev == "VARIABLES_LOADED" and cur.st.variablesLoaded then cur.st.variablesLoaded() end
         for _, f in ipairs(cur.st.frames) do -- ipairs: a frame a handler creates gets the event too, as before
             local evs, units = rawget(f, "events"), rawget(f, "units")
             local forUnit = not (units and units[ev]) or units[ev][(...)]
-            if type(evs) == "table" and (evs[ev] or evs[ALL_EVENTS]) and forUnit and f.scripts.OnEvent then
+            if type(evs) == "table" and (evs[ev] or evs[H.state9.ALL_EVENTS]) and forUnit and f.scripts.OnEvent then
+                if opts.eventSequence and not observed then observed = addonHandler(f.scripts.OnEvent) end
+                -- WorldMapFrame forwards events to addon providers. Registration alone is not delivery.
+                local st = cur.st
+                local previous = st.providerDelivered
+                if opts.eventSequence and f == rawget(_G, "WorldMapFrame") then
+                    st.providerDelivered = function(event, handler)
+                        if event == ev and addonHandler(handler) then observed = true end
+                    end
+                end
                 local ok, err = H.budgeted(strict and H.DEFAULT_BUDGET or nil, f.scripts.OnEvent, f, ev, ...) -- the script-time budget is level 5
+                st.providerDelivered = previous
                 if not rawget(f, "_blizzard") then fired = fired + 1 end -- level 7: Blizzard's ChatFrame1 is not one of the addon's frames
                 if not ok then return nil, tostring(err) end
                 if real then -- level 7: HookScript("OnEvent") hooks run after the handler, in the order they were added
                     for _, hook in ipairs(f.hooks.OnEvent or {}) do
+                        if opts.eventSequence and not observed then observed = addonHandler(hook) end
                         ok, err = H.budgeted(strict and H.DEFAULT_BUDGET or nil, hook, f, ev, ...)
                         if not ok then return nil, tostring(err) end
                     end
                 end
             end
         end
+        -- Count each successful dispatch once regardless of frame count. Keep only the matched prefix.
+        if observed and (ev ~= "ADDON_LOADED" or (...) == name) then
+            local nextIndex = #opts.matchedEvents + 1
+            local expected = opts.eventSequence[nextIndex]
+            if expected == ev or (type(expected) == "table" and expected.event == ev and expected.source == source) then
+                opts.matchedEvents[nextIndex] = expected
+            end
+        end
         return fired
     end
+    local function fire(...) return dispatch("simulator", ...) end
     local function login(reloading)
         -- Measured in game on Era and Forever (docs/contracts.md): VARIABLES_LOADED comes after ADDON_LOADED and before PLAYER_LOGIN,
         -- and SPELLS_CHANGED after PLAYER_ENTERING_WORLD. Five UPDATE_BINDINGS fire as well; they are not played.
@@ -763,18 +802,25 @@ function Runner.run(spec, opts)
     -- ADDON_LOADED fires) or not installed ("missing"). An offline block's fake CheckThat counts as loaded before the addon.
     local lodLoad -- level 9 (#400): loads a load-on-demand sibling addon on LoadAddOn; set after loadDeps
     local curList, lodSeen -- the list the current client answers for, and the lower-case names of the load-on-demand addons loaded
+    local depCache = {}
+    local function dependencies(toc)
+        if not depCache[toc] then depCache[toc] = H.tocDeps(toc, surface.client) end
+        return depCache[toc]
+    end
+    local addonPreferences = {}
     local function addonList()
-        local list = { { name = name, fields = H.tocFields(tocPath) or {}, state = function() return true, cur.addonDone == true end } }
+        local list = { { name = name, fields = H.tocFields(tocPath) or {}, deps = l9 and dependencies(tocPath), state = function() return true, cur.addonDone == true end } }
         if opts.checkThat ~= "missing" and name:lower() ~= "checkthat" then
             local ctToc = root .. "/CheckThat/CheckThat_" .. (surface and surface.client == "forever" and "Camelot" or "Vanilla") .. ".toc"
-            list[2] = { name = "CheckThat", fields = H.tocFields(ctToc) or {}, state = function()
+            list[2] = { name = "CheckThat", fields = H.tocFields(ctToc) or {}, deps = l9 and dependencies(ctToc), state = function()
                 local on = opts.checkThat ~= "late" or cur.checkThatDone == true
                 return on, on
             end }
         end
         for _, d in ipairs(deps) do -- level 8: a dependency is loaded before the addon
-            list[#list + 1] = { name = d.name, fields = H.tocFields(d.toc) or {}, state = function() return true, d.done == true end }
+            list[#list + 1] = { name = d.name, fields = H.tocFields(d.toc) or {}, deps = l9 and dependencies(d.toc), loader = d, state = function() return true, d.done == true end }
         end
+        list.preferences = addonPreferences
         curList, lodSeen = list, {} -- a reload unloads the load-on-demand addons
         return list
     end
@@ -790,19 +836,31 @@ function Runner.run(spec, opts)
     end
 
     -- One load of the addon. sv is what the saved-variables file holds; mocks and counts belong to the group.
-    local function load(chunks, mocks, counts, sv, reloading)
+    local function load(chunks, mocks, counts, sv, reloading, liveChar, itemGUIDs)
         if loads > 0 then stopLoad(); restoreGlobals(true) end -- a reload: a frame the test holds keeps its widget state (dropped at the end of the run)
         loads = loads + 1
         local st = client()
+        if reloading and cur then st.itemGUIDSerial = cur.st.itemGUIDSerial end
         cur = { st = st, entries = {}, counts = counts, saved = {}, boxes = {}, mocks = mocks, facts = {}, runErrs = {} }
         local rok, rerr = pcall(replayState, st)
         if not rok then return false, tostring(rerr) end
+        -- Same-character transactions must be visible to addon initialization and PLAYER_LOGIN.
+        if liveChar then
+            local state = st.character.state()
+            state.money, state.bags, state.equipment = liveChar.money, liveChar.bags, liveChar.equipment
+            st.itemGUIDs = itemGUIDs
+            state.mail, state.loot = liveChar.mail, liveChar.loot
+            -- The delayed server queue belongs to the old client. An unsent draft can be retried.
+            if state.mail and state.mail.draft then state.mail.draft.pending = nil end
+            state.quests, state.questgiver = liveChar.quests, liveChar.questgiver
+            for _, key in ipairs({ "level", "xp", "xpMax" }) do state.player[key] = liveChar.player[key] end
+        end
         plainCreate = _G.CreateFrame
         -- What the shared fake client lacked: a record of the events a frame registered.
         local unitOrder = setmetatable({}, { __mode = "k" }) -- level 7: the units of a unit event, in the order they were named
         local create = _G.CreateFrame
         local registration -- the event registration methods of a frame, set on each frame CreateFrame makes and on ChatFrame1
-        _G.CreateFrame = function(...) return registration(create(...)) end
+        if not l9 then _G.CreateFrame = function(...) return registration(create(...)) end end
         registration = function(f)
             f.events = {}
             rawset(f, "RegisterEvent", function(self, ev) self.events[ev] = true end)
@@ -843,7 +901,7 @@ function Runner.run(spec, opts)
             if real then -- level 7: the rest of the game's event registration (wiki: Frame:UnregisterAllEvents, RegisterAllEvents, IsEventRegistered)
                 rawset(f, "UnregisterAllEvents", function(self) self.events = {}; rawset(self, "units", nil); unitOrder[self] = nil end)
                 -- After RegisterAllEvents an UnregisterEvent of one event does not stop it (wiki, patch 8.0.1): the flag is apart from the names.
-                rawset(f, "RegisterAllEvents", function(self) self.events[ALL_EVENTS] = true end)
+                rawset(f, "RegisterAllEvents", H.state9.registerAllEvents)
                 -- true and the units RegisterUnitEvent named, in their order; false for an event the frame does not get, and for one
                 -- it gets only through RegisterAllEvents (measured, CTProbe v11, Era 1.15.9 and Forever 1.60.1: BAG_UPDATE and PLAYER_LOGIN)
                 rawset(f, "IsEventRegistered", function(self, ev)
@@ -867,6 +925,8 @@ function Runner.run(spec, opts)
             end
             return f
         end
+        -- Level 9 installs event methods before template OnLoad, so its registrations and unit filters survive creation.
+        if l9 then st.frames.registerCreated = registration end
         -- Level 7: Blizzard's ChatFrame1 registers the client's chat events, with the same registration methods as an addon's frame.
         local cf = real and rawget(_G, "ChatFrame1")
         if type(cf) == "table" and rawget(cf, "_blizzard") then
@@ -919,25 +979,29 @@ function Runner.run(spec, opts)
             if td:sub(1, #folder + 1) == folder .. "/" then skip[#skip + 1] = "/" .. td:sub(#folder + 2):lower() .. "/" end
         end
         H.addonRoots[(folder:gsub("^%./", ""))] = folder:match("[^/\\]+$") -- debugstack names the addon's files by its folder (#389)
-        cur.stopNil = H.recordNilReads({ "@" .. folder .. "/" }, skip)
+        cur.nilCounts, cur.fresh = {}, {}
+        cur.stopNil = H.recordNilReads({ sourcePrefix }, skip, cur.nilCounts)
         -- Calls that answered nothing (#372): the addon's libraries count too (a library's call fails the addon), test code does not.
         local testSkip = {}
         for i = 3, #skip do testSkip[#testSkip + 1] = skip[i] end
-        cur.stopEmpty = H.recordEmptyCalls(cur.st, { "@" .. folder .. "/" }, testSkip)
+        cur.testSkip = testSkip
         cur.unhide = hideGlobals(hidden)
         local ns = {}
         cur.ns = ns -- a hook's ctx.ns: the namespace of this load
+        cur.stopEmpty = H.recordEmptyCalls(cur.st, { sourcePrefix }, testSkip, opts.measuredCalls, opts.chosenDefaults, ns, opts.mockAnswers)
         local ok, err
         local lok, lerr = xpcall(function()
             -- Level 8 (#368, #377): each dependency loads first, as the game loads addons in order: its files, then its ADDON_LOADED.
             -- Its saved variables start empty unless seeded in savedVariables. Its globals and frames are its own; the nil-read and empty-call reports stay the addon's.
             local function runDeps()
-                for _, d in ipairs(deps) do d.done = false end
+                for _, d in ipairs(deps) do d.done, d.loadError, d.namespace = false, false, nil end
                 for _, d in ipairs(deps) do
                     for _, n in ipairs(d.saved) do rawset(_G, n, nil) end -- empty before its files run, so their defaults stay (as the addon's own)
-                    local dok, derr = runChunks(d.chunks, d.name, {})
+                    d.namespace = {}
+                    local dok, derr = runChunks(d.chunks, d.name, d.namespace)
                     -- the game goes on loading after an error in another addon's file: a warning, and the addon still loads
                     if not dok then
+                        d.loadError = true
                         local w = ("the dependency %s raised %s"):format(d.name, derr)
                         local dup = false
                         for _, x in ipairs(runWarnings) do if x == w then dup = true end end
@@ -952,6 +1016,7 @@ function Runner.run(spec, opts)
                         if not n then return false, ("ADDON_LOADED handler threw %s"):format(ferr) end
                     end
                 end
+                if l9 then curList[1].namespace = ns end
                 return true
             end
             if spec.delayedServer then st.delayedServer = true end
@@ -959,10 +1024,10 @@ function Runner.run(spec, opts)
                 if st.refreshSecure then st.refreshSecure() end
                 ok, err = runDeps()
                 if ok then ok, err = runChunks(chunks, name, ns) end
-                applyMocks(mocks, counts, cur.saved, cur.boxes)
+                applyMocks(mocks, counts, cur.saved, cur.boxes, cur.st.onMock)
                 if real then st.gateItems() end
             else
-                applyMocks(mocks, counts, cur.saved, cur.boxes)
+                applyMocks(mocks, counts, cur.saved, cur.boxes, cur.st.onMock)
                 if real then st.gateItems() end -- the uncached item gate goes over the mocks
                 if st.refreshSecure then st.refreshSecure() end
                 ok, err = runDeps()
@@ -970,7 +1035,16 @@ function Runner.run(spec, opts)
             end
             if ok and lifecycle then
                 if not meta.savedVariablesFirst then assign() end
+                -- Only own variables absent after assignment on the initial load qualify.
+                if loads == 1 then
+                    for _, n in ipairs(meta.savedVariables) do
+                        if (not sv or sv[n] == nil) and not cur.nilCounts[n] and rawget(_G, n) == nil then cur.fresh[n] = true end
+                    end
+                end
                 ok, err = login(reloading)
+                for n in pairs(cur.fresh) do
+                    if not ok or cur.nilCounts[n] ~= 1 or rawget(_G, n) == nil then cur.fresh[n] = nil end
+                end
             end
         end, tostring)
         if not lok then return false, "the runner failed while loading: " .. lerr end
@@ -999,19 +1073,24 @@ function Runner.run(spec, opts)
         return unpack(r, 2, r.n)
     end
     local reloadNow -- the game's reload, as a reload step does it; set once chunks is known
+    local function checked(label)
+        if opts.checks and type(label) == "string" then opts.checks[#opts.checks + 1] = label end
+    end
     local function ctxFor(counts, mocks)
         local function differ(a, b, path, seen)
             if type(a) ~= type(b) or type(a) ~= "table" then
                 if a ~= b then return path, a, b end
                 return nil
             end
-            if seen[a] == b then return nil end -- a table that refers back to itself is compared once
-            seen[a] = b
+            -- Each actual table can recur against several distinct expected tables.
+            if seen[a] and seen[a][b] then return nil end
+            seen[a] = seen[a] or {}
+            seen[a][b] = true
             for k, v in pairs(b) do local p, x, y = differ(a[k], v, path .. "." .. tostring(k), seen); if p then return p, x, y end end
             for k, v in pairs(a) do if b[k] == nil then return path .. "." .. tostring(k), v, nil end end
             return nil
         end
-        local ctx
+        local ctx, leave
         ctx = {
             ns = cur.ns, client = surface and surface.client, level = level,
             fire = function(ev, ...)
@@ -1023,7 +1102,8 @@ function Runner.run(spec, opts)
                         if p then error(p, 2) end
                     end
                     cur.st.combatLog = { n = select("#", ...), ... }
-                    local n, ferr = asAddon(fire, ev)
+                    if cur.st.recordCombatLog then cur.st.recordCombatLog(cur.st.combatLog) end
+                    local n, ferr = asAddon(dispatch, "injected", ev)
                     if not n then error(("%s handler threw %s"):format(tostring(ev), tostring(ferr)), 2) end
                     return n
                 end
@@ -1031,7 +1111,7 @@ function Runner.run(spec, opts)
                     local p = eventProblem(ev, select("#", ...), "ctx.fire")
                     if p then error(p, 2) end
                 end
-                local n, ferr = asAddon(fire, ev, ...)
+                local n, ferr = asAddon(dispatch, "injected", ev, ...)
                 if not n then error(("%s handler threw %s"):format(tostring(ev), tostring(ferr)), 2) end
                 return n
             end,
@@ -1058,6 +1138,7 @@ function Runner.run(spec, opts)
             -- Level 9: moveCursor(frame) puts the cursor at the frame's center with the frame as mouse focus; moveCursor(nil, x, y) puts
             -- it at a point with none; moveCursor() puts it back at the screen's center.
             moveCursor = function(frame, x, y)
+                cur.st.interactions = (cur.st.interactions or 0) + 1
                 if not cur.st.level9 then error("ctx.moveCursor: needs offline level 9", 2) end
                 H.moveCursor(frame, x, y)
             end,
@@ -1092,8 +1173,10 @@ function Runner.run(spec, opts)
                     end
                 end
                 -- WoW order: OnMouseDown -> OnMouseUp -> PreClick -> OnClick -> PostClick (only if button is registered for clicks).
-                fireScript("OnMouseDown", btn)
-                fireScript("OnMouseUp", btn)
+                local mouse = cur.st.level9 and H.state9
+                if mouse and mouse._passThrough(frame, btn) then return end
+                if not mouse or mouse._mouseRegistered(frame, btn, "down") then fireScript("OnMouseDown", btn) end
+                if not mouse or mouse._mouseRegistered(frame, btn, "up") then fireScript("OnMouseUp", btn) end
                 local regOk = not (H.state9 and H.state9._clickRegistered) or H.state9._clickRegistered(frame, btn)
                 if regOk then
                     fireScript("PreClick", btn, false)
@@ -1126,7 +1209,7 @@ function Runner.run(spec, opts)
                     error(("ctx.hover: frame %s does not have mouse enabled"):format(tostring(rawget(frame, "name") or frame)), 2)
                 end
                 if cur.st.hovered and cur.st.hovered ~= frame then
-                    ctx.leave(cur.st.hovered)
+                    leave(cur.st.hovered)
                 end
                 if cur.st.level9 then H.moveCursor(frame) end
                 cur.st.hovered = frame
@@ -1204,6 +1287,7 @@ function Runner.run(spec, opts)
                 end
             end,
             key = function(frame, keyName)
+                cur.st.interactions = (cur.st.interactions or 0) + 1
                 if type(frame) == "string" then frame = rawget(_G, frame) end
                 if type(frame) ~= "table" then error("ctx.key: expected a frame or global name", 2) end
                 if type(frame.IsVisible) == "function" and not frame:IsVisible() then
@@ -1215,6 +1299,7 @@ function Runner.run(spec, opts)
                 local sc = rawget(frame, "scripts")
                 local hk = rawget(frame, "hooks")
                 for _, ev in ipairs({ "OnKeyDown", "OnKeyUp" }) do
+                    if ev == "OnKeyUp" and cur.st.level9 then H.state9.historyKey(frame, keyName, cur.st.mods.alt) end
                     local fn = type(sc) == "table" and sc[ev] or (type(frame.GetScript) == "function" and frame:GetScript(ev))
                     if type(fn) == "function" then
                         local r = pack(asAddon(H.budgeted, strict and H.DEFAULT_BUDGET or nil, fn, frame, keyName))
@@ -1229,6 +1314,7 @@ function Runner.run(spec, opts)
                 end
             end,
             drag = function(frame, dx, dy, button)
+                cur.st.interactions = (cur.st.interactions or 0) + 1
                 if type(frame) == "string" then frame = rawget(_G, frame) end
                 if type(frame) ~= "table" then error("ctx.drag: expected a frame or global name", 2) end
                 if type(frame.IsVisible) == "function" and not frame:IsVisible() then
@@ -1270,6 +1356,7 @@ function Runner.run(spec, opts)
                 fireDrag("OnDragStop")
             end,
             scroll = function(frame, delta)
+                cur.st.interactions = (cur.st.interactions or 0) + 1
                 if type(frame) == "string" then frame = rawget(_G, frame) end
                 if type(frame) ~= "table" then error("ctx.scroll: expected a frame or global name", 2) end
                 if type(frame.IsVisible) == "function" and not frame:IsVisible() then
@@ -1332,7 +1419,9 @@ function Runner.run(spec, opts)
                 end
                 if aopts.strictStubs and cur.st.peekEmptyCalls then
                     for _, e in ipairs(cur.st.peekEmptyCalls()) do
-                        if not e.defaulted then
+                        if e.uiSourceError then
+                            error(("ctx.assertClean: UI source failed for %s (%d times)"):format(e.name, e.count), 2)
+                        elseif not e.defaulted then
                             error(("ctx.assertClean: unmodeled stub %s called (%d times)"):format(tostring(e.name), tonumber(e.count) or 1), 2)
                         end
                     end
@@ -1390,7 +1479,7 @@ function Runner.run(spec, opts)
                 mocks[api] = copy -- a reload installs the new answers
                 local box = cur.boxes and cur.boxes[api]
                 if box then box.rules = ruleList(copy); return end
-                applyMock(api, copy, counts, cur.saved, cur.boxes)
+                applyMock(api, copy, counts, cur.saved, cur.boxes, cur.st.onMock)
                 if real then cur.st.gateItems(api) end -- the uncached item gate goes over the new mock
             end,
             -- Level 7 (#302): the chat. said() is the lines added to the chat so far (print, DEFAULT_CHAT_FRAME:AddMessage, chat events
@@ -1499,13 +1588,16 @@ function Runner.run(spec, opts)
             end,
             eq = function(got, want, what)
                 if got ~= want then error(("%s: expected %s, got %s"):format(what or "value", tostring(want), tostring(got)), 2) end
+                checked(what)
             end,
             same = function(got, want, what)
                 local p, x, y = differ(got, want, what or "value", {})
                 if p then error(("%s: expected %s, got %s"):format(p, tostring(y), tostring(x)), 2) end
+                checked(what)
             end,
             ok = function(v, what)
                 if not v then error(("%s: expected a true value, got %s"):format(what or "value", tostring(v)), 2) end
+                checked(what)
             end,
             -- fn must raise, with the plain text in its error when text is given. Returns the error.
             raises = function(fn, text, what)
@@ -1514,6 +1606,7 @@ function Runner.run(spec, opts)
                 if text ~= nil and not tostring(rerr):find(tostring(text), 1, true) then
                     error(("%s: expected an error containing %q, got %q"):format(what or "raises", tostring(text), tostring(rerr)), 2)
                 end
+                checked(what)
                 return rerr
             end,
             -- Calls the entry the addon registered under its name, as addon code, and returns its values; nil when there is none.
@@ -1581,6 +1674,12 @@ function Runner.run(spec, opts)
                 if #(cur.runErrs or {}) > 0 then error("the addon's OnRun function raised at the reload: " .. table.concat(cur.runErrs, "; "), 2) end
             end,
         }
+        -- Switching hover targets fires OnLeave without a second input.
+        leave = ctx.leave
+        ctx.leave = function(frame)
+            cur.st.interactions = (cur.st.interactions or 0) + 1
+            return leave(frame)
+        end
         return ctx
     end
     local function runHook(name, args, counts, mocks)
@@ -1597,7 +1696,7 @@ function Runner.run(spec, opts)
         local list = {}
         seen = seen or { [name:lower()] = true }
         local function visit(toc)
-            for _, d in ipairs(H.tocDeps(toc, surface.client)) do
+            for _, d in ipairs(dependencies(toc)) do
                 local lower = d.name:lower()
                 if (d.required or opts.optionalDeps ~= false) and not seen[lower] and lower ~= "checkthat" and not lower:match("^blizzard_") then
                     local dfolder = tocOpts.root .. "/" .. d.name
@@ -1633,8 +1732,8 @@ function Runner.run(spec, opts)
     -- a dependency is (its own dependencies first, saved variables empty), then fires its ADDON_LOADED. Answers loaded, reason
     -- (wiki: API C_AddOns.LoadAddOn: "MISSING", "NOT_DEMAND_LOADED", "CORRUPT", "DEP_MISSING"). Called only for a name the
     -- run's addon list does not hold, so a second call, or a call from the addon being loaded, never gets here.
-    lodLoad = function(n)
-        if type(n) ~= "string" or n == "" or n:find("[/\\]") or n:sub(1, 1) == "." or not surface or not curList then return false, "MISSING" end
+    lodLoad = function(n, inspect)
+        if type(n) ~= "string" or n == "" or n:find("[/\\]") or n:find("%z") or n:sub(1, 1) == "." or not surface or not curList then return false, "MISSING" end
         -- #404: known Blizzard_* load-on-demand UI addons answer true and fire ADDON_LOADED; unknown names still return false, "MISSING".
         local BLIZZARD_LOD = {
             Blizzard_AchievementUI = true, Blizzard_AuctionHouseUI = true, Blizzard_AuctionUI = true, Blizzard_BarbershopUI = true,
@@ -1652,8 +1751,10 @@ function Runner.run(spec, opts)
             Blizzard_VoidStorageUI = true, Blizzard_WeeklyRewards = true,
         }
         if BLIZZARD_LOD[n] then
+            if inspect then return { name = n, fields = { loadondemand = "1" } } end
             curList[#curList + 1] = { name = n, fields = { loadondemand = "1" }, state = function() return true, true end }
             lodSeen[n:lower()] = true
+            if n == "Blizzard_TalentUI" and cur.st.loadTalentUI then cur.st.loadTalentUI() end
             if lifecycle then
                 local fn, ferr = asAddon(fire, "ADDON_LOADED", n, false)
                 if not fn then
@@ -1674,6 +1775,7 @@ function Runner.run(spec, opts)
             local dfolder = root .. "/" .. n
             local dtoc = H.pickToc(dfolder, n, surface.client)
             if not dtoc then return "MISSING" end
+            if inspect then return { name = n, fields = H.tocFields(dtoc) or {}, deps = dependencies(dtoc) } end
             if tostring((H.tocFields(dtoc) or {}).loadondemand) ~= "1" then return "NOT_DEMAND_LOADED" end
             local seen = { [name:lower()] = true, [n:lower()] = true }
             for _, a in ipairs(curList) do seen[a.name:lower()] = true end
@@ -1704,6 +1806,7 @@ function Runner.run(spec, opts)
             cur.unhide = hideGlobals(hidden)
             for _, n in ipairs(hidden) do rawset(_G, n, mine[n]) end
         end
+        if inspect then return pok and type(reason) == "table" and reason or nil end
         if not pok then warn(("the load-on-demand addon %s does not load: %s"):format(n, tostring(reason))); return false, "CORRUPT" end
         if reason then
             if why then warn(("the load-on-demand addon %s does not load: %s"):format(n, tostring(why))) end
@@ -1711,7 +1814,7 @@ function Runner.run(spec, opts)
         end
         for _, d in ipairs(ldeps) do
             d.done = false
-            curList[#curList + 1] = { name = d.name, fields = d.fields, state = function() return true, d.done == true end }
+            curList[#curList + 1] = { name = d.name, fields = d.fields, deps = depCache[d.toc], loader = d, state = function() return true, d.done == true end }
         end
         lodSeen[n:lower()] = true
         for _, d in ipairs(ldeps) do
@@ -1724,7 +1827,9 @@ function Runner.run(spec, opts)
                 end
             end
             -- Through asAddon: from a hook (lent) the chunks and the ADDON_LOADED handlers still run without the host's globals.
-            local rok, rerr = asAddon(runChunks, d.chunks, d.name, {})
+            d.namespace = {}
+            local rok, rerr = asAddon(runChunks, d.chunks, d.name, d.namespace)
+            d.loadError = not rok
             if not rok then warn(("the load-on-demand addon %s raised %s"):format(d.name, tostring(rerr))) end
             d.done = true
             if lifecycle then
@@ -1749,17 +1854,9 @@ function Runner.run(spec, opts)
             curChar = character
             for n, v in pairs(charStore[charKey(curChar)] or {}) do saved[n] = savedCopy(v) end
         end
-        local liveChar = (not character) and cur.st.character and cur.st.character.get() or nil
-        local liveMoney = liveChar and liveChar.money or nil
-        local liveBags = liveChar and liveChar.bags and savedCopy(liveChar.bags) or nil
-        local okLoad, loadErr2 = load(chunks, mocks, counts, saved, true)
-        if okLoad and (liveMoney ~= nil or liveBags ~= nil) and cur.st.character then
-            local patch = {}
-            if liveMoney ~= nil then patch.money = liveMoney end
-            if liveBags ~= nil then patch.bags = liveBags end
-            pcall(cur.st.character.set, patch)
-        end
-        return okLoad, loadErr2
+        local liveChar, itemGUIDs
+        if not character and cur.st.character then liveChar, itemGUIDs = cur.st.character.forReload() end
+        return load(chunks, mocks, counts, saved, true, liveChar, itemGUIDs)
     end
     if badLevel then
         loadErr = ("offline level %s is not supported (this runner knows 1 to %d)"):format(tostring(spec.level), Runner.LEVEL)
@@ -1881,7 +1978,7 @@ function Runner.run(spec, opts)
                     end
                 elseif step.event then
                     local ev = step.event
-                    local fired, ferr = fire(ev.name, unpack(ev.args or {}, 1, #(ev.args or {})))
+                    local fired, ferr = dispatch("injected", ev.name, unpack(ev.args or {}, 1, #(ev.args or {})))
                     if not fired then add(i, "event", false, "handler threw " .. ferr)
                     elseif fired == 0 then add(i, "event", false, "no frame registered " .. tostring(ev.name))
                     else add(i, "event", true, ("fired at %d frame(s)"):format(fired)) end
@@ -1970,8 +2067,11 @@ function Runner.run(spec, opts)
             setmetatable(_G, gmt)
         end
     end
-    local nilReads = {}
-    for n in pairs(nilSeen) do nilReads[#nilReads + 1] = n end
+    local nilReads, fresh = {}, {}
+    for n, expected in pairs(nilSeen) do
+        nilReads[#nilReads + 1] = n
+        if expected then fresh[n] = true end
+    end
     table.sort(nilReads)
     local emptyCalls = {}
     for _, e in pairs(emptySeen) do emptyCalls[#emptyCalls + 1] = e end
@@ -2015,7 +2115,7 @@ function Runner.run(spec, opts)
         end
     end
     table.sort(guessedKeys)
-    return { ok = ok, level = level, interface = interface, build = surface and surface.build or nil, nilReads = nilReads, emptyCalls = emptyCalls, handledErrors = handledErrors, guessedKeys = guessedKeys, interactions = totalInteractions, warnings = (function()
+    return { ok = ok, level = level, interface = interface, build = surface and surface.build or nil, nilReads = nilReads, freshSavedReads = fresh, emptyCalls = emptyCalls, handledErrors = handledErrors, guessedKeys = guessedKeys, interactions = totalInteractions, warnings = (function()
             local all = {}
             for _, w in ipairs(warnings or {}) do all[#all + 1] = w end
             for _, w in ipairs(runWarnings) do all[#all + 1] = w end
@@ -2062,7 +2162,11 @@ local function main()
     assert(loadfile(here .. "/CheckThat/Model/Json.lua"))("CheckThat", jns)
     local spec, err = jns.Json.Decode(text)
     if not spec then io.stderr:write(err, "\n"); os.exit(2) end
-    local result, Json = Runner.run(spec, { root = here })
+    -- Verification supplies the target selected from the addon TOCs, independent of the plan.
+    local measured, chosen, mocks = arg[3] and {}, arg[3] and {}, arg[3] and {}
+    local result, Json = Runner.run(spec, { root = here, interface = tonumber(arg[2]), addonName = arg[3],
+        checkThat = arg[3] and "early" or nil, measuredCalls = measured, chosenDefaults = chosen, mockAnswers = mocks })
+    result.measuredCalls, result.chosenDefaults, result.mockAnswers = measured, chosen, mocks
     io.write(Json.Encode(result), "\n")
     os.exit(result.ok and 0 or 1)
 end

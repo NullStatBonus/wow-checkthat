@@ -11,10 +11,20 @@ local MV18 = "tests/fixtures/measured-values-v18.json"
 test("feat/bar-forever-last: a measured value replaces a chosen constant or a chosen nothing of a state family, also an answer of no values; level 8 keeps its answer", function()
     withMeasured(MV18)
     local function f(ctx, st)
-        return J(C_Item.IsCosmeticItem(6948), (C_QuestLog.GetQuestTagInfo(1) or {}).tagName, select("#", GetUnitPowerBarInfoByID(1)),
+        local exact = 0
+        local previous = st.onMeasured
+        st.onMeasured = function(path, kind, ...)
+            if path == "GetUnitPowerBarInfoByID" and kind == "exact" then exact = exact + 1 end
+            if previous then previous(path, kind, ...) end
+        end
+        local idle = select("#", GetUnitPowerBarInfoByID(1))
+        ctx.character({ stats = { powerBars = { [1] = { info = { minPower = 15 } } } } })
+        local bar = GetUnitPowerBarInfoByID(1)
+        st.onMeasured = previous
+        return J(C_Item.IsCosmeticItem(6948), (C_QuestLog.GetQuestTagInfo(1) or {}).tagName, idle, exact, bar.minPower,
             st.installedFrom["C_Item.IsCosmeticItem"], st.installedFrom["C_QuestLog.GetQuestTagInfo"], st.installedFrom["GetUnitPowerBarInfoByID"])
     end
-    T.eq(withState(9, f, FOREVER), "returned [true|Fixture Tag|0|measured-values|measured-values|measured-values]")
+    T.eq(withState(9, f, FOREVER), "returned [true|Fixture Tag|0|1|15|measured-values|measured-values|character-state]")
     T.eq(withState(8, function() return J(C_Item.IsCosmeticItem(6948), (C_QuestLog.GetQuestTagInfo(1))) end, FOREVER), "returned [nil|nil]")
 end)
 
@@ -32,6 +42,74 @@ test("feat/bar-forever-last: the macro icon pickers fill the table in measured p
     end
     T.eq(final(f, FOREVER), "returned [2688|25038|number|236285|1|true|nil]")
     T.eq(withState(8, function() return J(GetMacroIcons({})) end, FOREVER), "returned []")
+end)
+
+test("client runtime: unanswered display data and script calls remain visible in the report", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        local function check(name, f)
+            local _, result = ok(9, f, toc)
+            for _, row in ipairs(result.emptyCalls or {}) do
+                if row.name == name and row.defaulted then return end
+            end
+            error("missing fallback for " .. name)
+        end
+        check("RunScript", function() return RunScript("error('unexpected execution')") end)
+        check("C_CurrencyInfo.GetCoinIcon", function() return C_CurrencyInfo.GetCoinIcon(100) end)
+        if toc == FOREVER then check("GetItemLevelColor", function() return GetItemLevelColor() end) end
+    end
+end)
+
+test("client runtime: console edits use the CVar store and reject unsupported commands", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            C_CVar.RegisterCVar("ExampleSwitch", "0")
+            local changed = ConsoleExec("SET ExampleSwitch 1", true)
+            local read = GetCVar("ExampleSwitch")
+            local unknown = ConsoleExec("NotARealCommand 44")
+            local direct = ConsoleExec("ExampleSwitch 0")
+            local reload = ConsoleExec("reloadUI")
+            return J(changed, read, direct, GetCVar("ExampleSwitch"), unknown, GetCVar("NotARealCommand"),
+                reload, ctx.state().reloadRequested, ConsoleExec("ExampleSwitch 1; reloadUI"), GetCVar("ExampleSwitch"))
+        end, toc), "returned [true|1|true|0|false|nil|true|true|false|0]")
+    end
+end)
+
+test("client runtime: Era translates static constants from a fresh census snapshot", function()
+    T.eq(ok(9, function()
+        local a, b = { other = 7 }, {}
+        RegisterStaticConstants(a)
+        a.Chat = 99
+        RegisterStaticConstants(b)
+        return J(a.other, b.Chat, b.STATIC_CONSTANTS, b.Movement, b.Spell)
+    end, ERA), "returned [7|4|0|5|6]")
+end)
+
+test("client runtime: Era class constructors, inherited mixins and identity share one root", function()
+    T.eq(ok(9, function()
+        local base = class("Base")
+        function base:initialize(v) self.value = v end
+        local feature = { static = { flag = 7 }, get = function(self) return self.value end }
+        base:include(feature)
+        local child = class("Child", base)
+        local o = child(4)
+        return J(o:get(), child.flag, instanceOf(base, o), instanceOf(Object, o), subclassOf(base, child),
+            subclassOf(base, base), includes(feature, child), tostring(o))
+    end, ERA), "returned [4|7|true|true|true|false|true|instance of class Child]")
+end)
+
+test("client runtime: local diagnostics only inspect addon code and omit host objects", function()
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function()
+            local probe = assert(loadstring([[
+                local amount, ready, callback = 17, false, function() end
+                local locals = debuglocals(1, true)
+                return locals, debuglocals(2, true)
+            ]], "@Interface/AddOns/LocalFixture/Probe.lua"))
+            local text, host = probe()
+            return J(text:find("amount = 17", 1, true) ~= nil, text:find("ready = false", 1, true) ~= nil,
+                text:find("callback", 1, true) == nil, host == nil, debuglocals(999) == nil)
+        end, toc), "returned [true|true|true|true|true]")
+    end
 end)
 
 test("feat/bar-forever-last: the console commands are the CVars, sorted, and a new CVar joins them", function()
@@ -101,7 +179,7 @@ test("feat/bar-forever-last: scrapping and account bind answer for a bag item by
         st.character.state().scrapping = { items = { [2589] = true } }
         local scrap = J(C_Item.CanScrapItem(bag), C_Item.CanScrapItem(empty), C_Item.CanScrapItem(worn), C_Item.CanScrapItem(nil))
         local real = C_Item.GetItemInfo
-        C_Item.GetItemInfo = function() return "n", "l", 1, 1, 1, "t", "s", 1, "", 1, 1, 0, 0, 8 end
+        C_Item.GetItemInfo = function() return "n", "l", 1, 1, 1, "t", "s", 1, "", 1, 1, 0, 0, Enum.ItemBind.ToBnetAccountUntilEquipped end
         local bound = J(C_Item.IsBoundToAccountUntilEquip(bag), C_Item.IsBoundToAccountUntilEquip(empty), C_Item.IsBoundToAccountUntilEquip(worn))
         C_Item.GetItemInfo = real
         return J(idle, scrap, bound)
@@ -243,7 +321,13 @@ end)
 
 test("review: a redacted measured string is never the answer for another argument", function()
     withMeasured("tests/fixtures/measured-values-review.json")
-    T.eq(withState(9, function() return J(GetBindingName("player"), GetBindingName("TOGGLEBACKPACK") == "xxxxxx") end, ERA), "returned [xxxxxx|false]")
+    local function binding(ctx, st)
+        return J(st.installedFrom.GetBindingName, GetBindingName("player"), GetBindingName("TOGGLEBACKPACK") == "xxxxxx")
+    end
+    T.eq(withState(9, binding, ERA, nil, false), "returned [measured-values|xxxxxx|false]")
+    if H.uiSourceDir("era") then
+        T.eq(withState(9, binding, ERA), "returned [blizzard-ui|player|false]")
+    end
 end)
 
 test("review: a recorded nil or count never clears or cuts a value the item model gave", function()
@@ -732,7 +816,7 @@ test("fix/offline-installed-addon-gaps: SetAtlas(nil), synthesized item link/ico
         return J(st.installedFrom["Settings.GetValue"], st.installedFrom["ProxySettingMixin.Init"],
             st.installedFrom["SettingsListMixin.OnLoad"], st.installedFrom["GameTooltip_OnLoad"],
             st.installedFrom["GameTooltipUnitHealthBarMixin.OnLoad"])
-    end, FOREVER), "returned [fake_defaults.lua|fake_defaults.lua|fake_defaults.lua|fake_defaults.lua|fake_defaults.lua]")
+    end, FOREVER), "returned [fake_defaults.lua (behavior)|fake_settingsmodel.lua|fake_defaults.lua|fake_defaults.lua (behavior)|fake_defaults.lua]")
 
     -- Era UnitName("player") returns nil realm; Era synthesized ItemMixin:GetItemLink uses |cffffffff format and calls onDefault
     local outEra = Runner.run({ toc = ERA, level = 9, uncachedItems = { 987654 }, steps = { { hook = "era" } } }, {
@@ -840,7 +924,9 @@ test("review: SHARED_SURFACE_KEYS and SHARED_GAME_KEYS remain unchanged after a 
 end)
 
 test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, ITEM_QUALITY_COLORS.color, BackdropTemplate pieces, Minimap rect, and GetBagID", function()
+    local installed
     local out = Runner.run({ toc = FOREVER, level = 9, steps = { { hook = "check" } } }, {
+        loaded = function(_, st) installed = st.installedFrom end,
         hooks = {
             check = function()
                 local cat = Settings.RegisterVerticalLayoutCategory("TestCat")
@@ -909,7 +995,7 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 assert(type(select(7, GetBattlefieldScore(1))) == "nil", "GetBattlefieldScore returns 12 values")
                 assert(type(ChatFrame1.visibleLines) == "table", "ChatFrame1.visibleLines")
 
-                local sf = CreateFrame("ScrollFrame", "TestFauxScroll", UIParent)
+                local sf = CreateFrame("ScrollFrame", "TestFauxScroll", UIParent, "FauxScrollFrameTemplate")
                 FauxScrollFrame_Update(sf, 20, 5, 16)
                 assert(sf.offset == 0, "FauxScrollFrame_Update initializes offset")
 
@@ -948,7 +1034,8 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 UICheckButtonFontString_SetParentKeyAlias(fs)
                 assert(cb.text == fs, "UICheckButtonFontString_SetParentKeyAlias sets parent.text")
                 local view = CreateScrollBoxListLinearView()
-                assert(type(view.templateInfos) == "table", "CreateScrollBoxListLinearView.templateInfos")
+                assert(type(view.templateInfoCache:GetTemplateInfos()) == "table", "CreateScrollBoxListLinearView template cache")
+                if view.templateInfos then assert(view.templateInfos == view.templateInfoCache:GetTemplateInfos(), "legacy template table") end
                 view:SetFrameFactoryResetter(function() end)
                 assert(type(view.RegisterCallback) == "function", "CreateScrollBoxListLinearView CallbackRegistryMixin")
                 assert(type(ChatFrame1EditBox.OnTextChanged) == "function", "ChatFrame1EditBox.OnTextChanged")
@@ -963,7 +1050,13 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 end
                 local ctr = CreateCounter()
                 assert(ctr() == 1 and ctr() == 2, "CreateCounter")
-                assert(type(CreateTextureMarkup("tex", nil, nil, 16, 16, nil, nil, nil, nil)) == "string", "CreateTextureMarkup nil-safe")
+                assert(CreateTextureMarkup("tex", 32, 32, 16, 16, 0, 1, 0, 1) == "|Ttex:16:16:0:0:32:32:0:32:0:32|t")
+                local accepted, markup = pcall(CreateTextureMarkup, "tex", nil, nil, 16, 16)
+                if installed.CreateTextureMarkup == "blizzard-ui" then
+                    assert(not accepted, "source requires dimensions and coordinates")
+                else
+                    assert(accepted and type(markup) == "string", "legacy nil-safe markup")
+                end
 
                 local smf = CreateFrame("ScrollingMessageFrame", nil, UIParent)
                 smf:AddMessage("hello")
@@ -1002,7 +1095,7 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                 assert(cdReg ~= nil and cdReg:GetObjectType() == "FontString", "Cooldown has built-in FontString region")
 
                 local nsFrame = CreateFrame("Frame", nil, UIParent)
-                NineSliceUtil.ApplyLayout(nsFrame, { Center = {} })
+                NineSliceUtil.ApplyLayout(nsFrame, { Center = { atlas = "UI-Frame-InnerTop" } })
                 local center = nsFrame.Center
                 assert(center ~= nil and center:GetObjectType() == "Texture", "NineSliceUtil.ApplyLayout creates Texture pieces")
                 if CharacterFrameCloseButton and CharacterFrameCloseButton.GetNineSlicePiece then
@@ -1049,7 +1142,10 @@ test("installed-addons: Settings initializers, TooltipDataProcessor line hooks, 
                     local dir = ProxyUtil.CreateProxyDirectory()
                     local pm = ProxyUtil.CreateProxyMixin(dir, { Ping = function(self) return self.v end }, { "Ping" })
                     pm.__index = pm
-                    local px = ProxyUtil.CreateProxy(dir, { v = 7 }, pm)
+                    local obj = CreateFromMixins(ProxyConvertableMixin)
+                    obj.v = 7
+                    local px = ProxyUtil.CreateProxy(obj, pm)
+                    obj:Init(px, dir)
                     assert(px:Ping() == 7, "ProxyUtil proxy forwards method")
                 end
                 if ColorManager and ColorManager.GetFormattedStringForItemQuality then

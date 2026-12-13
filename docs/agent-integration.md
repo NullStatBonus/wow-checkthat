@@ -7,12 +7,12 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 8
-checkthat: 1.4.0
+doc: 22
+checkthat: 1.5.0
 api: 5
 plan_revision: 5
 offline_level: 9
-ctx_api: 7
+ctx_api: 8
 ```
 
 | Key | Meaning | Where the addon meets it |
@@ -43,6 +43,7 @@ A tester's CheckThat must be at least this version for a plan to import, and the
 | ctx 5 (`ct.test` option `predicts`, `ct drift --tests`, `ct capture-drift`, `ct mutate`, `ct census-diff`) | 1.4.0 (toolkit) |
 | ctx 6 (behavioral UI primitives `ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`, `ct test --confidence`) | 1.4.0 (toolkit) |
 | ctx 7 (`ct.test` options `delayedServer` and `scenario`, `ctx.settle()`, `ct test --confidence-min`, `guessedKeys` reporting) | 1.4.0 (toolkit) |
+| ctx 8 (explicit spellcast results in `ctx.character`) | 1.4.0 (toolkit) |
 
 ## Procedure
 
@@ -250,7 +251,7 @@ ct.test("test settings turned on by hand stay on", { checkThat = "missing", save
 end)
 ```
 
-Add an `offline:` block to a plan only when the plan's steps need the fake client to replay addon code (`ct offline`). New blocks declare the `offline_level` above. `offline.toc` and `offline.tocs.era` and `.forever` are paths from the repository root, such as `<AddonFolder>/<Addon>_Vanilla.toc`, so the block runs on any clone and in CI. Reference: [offline-and-recordings.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/offline-and-recordings.md).
+Add an `offline:` block to a plan only when the plan's steps need the fake client to replay addon code (`ct offline`). New blocks declare the `offline_level` above. `offline.toc` and `offline.tocs.era` and `.forever` are paths from the repository root, such as `<AddonFolder>/<Addon>_Vanilla.toc`, so the block runs on any clone and in CI. For `ct verify-addon`, each client path must point to the same TOC that `ct test` selects for the target. Reference: [offline-and-recordings.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/offline-and-recordings.md).
 
 ## Verify
 
@@ -266,7 +267,11 @@ ct compile plans/<name>.yaml -o build/<name>.ct
 ```
 
 - `--tests` is the folder that holds the addon's `ct test` files (`tests`, `tests/ct`, ...). Run once for each such folder.
-- Leave out `--hooks` when `plans/<name>.hooks.lua` does not exist.
+- Review `mockAnswers` for unmatched calls. Fix unexpected arguments or supply an explicit rule for intended empty returns. Treat matched answers as fixture data.
+- Level 9 lists widget actions that only record calls under `typedDefaults` as `widgetMethods.<name>`. A recorded `RefreshCamera` cannot verify the displayed view.
+- Review `chosenDefaults` in the confidence report. Test each relevant assumption with explicit inputs or a measured answer before relying on it.
+- For critical event paths, pair [required checks](addon-tests.md#require-specific-outcomes) with `eventSequence`. Require source `simulator` for a modeled transition or `injected` for direct `ctx.fire` delivery. Assert the effect of each payload separately.
+- Leave out `--hooks` when `plans/<name>.hooks.lua` does not exist. When running `ct verify-addon`, pass the same trusted hook file as for `ct replay-flow`. Each selected step must pass on each applicable simulator. A hook must let automatic checks settle themselves.
 - Run `ct offline` only for a plan with an `offline:` block. `--client both` needs `offline.tocs`; without it, leave the option out.
 - A `ct lines` miss on a line the addon builds at run time is not a defect: do not change the addon or weaken the check. Report it. `ct lines` proves a format string's value only when it is a string of 3 or more characters quoted in the same file as the format string. It still misses a concatenation (`"popup: " .. kind`), a value passed in from another file (a shared logger, an enum table), a shorter value (`"on"`), a number and `tostring(...)`.
 - Assert a log line from its start (`pattern: '^items: vendor .* %-> flagged$'`), not with a `contains` on a fragment of its end (`'-> flagged'`), which other lines can also end with.
@@ -275,6 +280,156 @@ ct compile plans/<name>.yaml -o build/<name>.ct
 `ct` comes from the toolkit or plugin install ([setup.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/setup.md)). `ct doctor --tools` shows the toolkit version, Python and LuaJIT. Never point the addon's scripts or CI at a local CheckThat checkout. CI may clone CheckThat at a pinned commit or tag; raise the pin when the contract changes. See [adopting.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/adopting.md) for the CI job layout.
 
 Done means: every command above that applies ran and passed (or its finding is reported as a note allows), every TOC lists the integration file, the stamp matches [Current contract](#current-contract), and the report names each in-game check still owed.
+
+For level 9 runs with local UI source, check `uiSourceErrors` in the confidence report. A panel function that throws can leave a scenario passing with PARTIAL confidence. Correct the fixture or the local source dependency before relying on that result. The strict gate rejects these failures.
+
+At level 9, register a panel with `RegisterUIPanel` and show it before testing `UpdateUIPanelPositions`. Set the screen size in the character fixture when a test depends on available space. Check both the frame anchor and the slot from `GetUIPanel`. A panel can lose its slot when another panel needs the space.
+
+For a Forever test of Blizzard event routes at level 9, call `GameEvent.InitEvents()` inside the fixture before firing the event. The harness leaves these subscriptions off at startup. Check a handler effect separately from event delivery. A stub or typed default called directly inside the handler appears in the offline report without its event arguments. For a scrolling list, advance the clock through interpolation before checking its final offset.
+
+At level 9, advance the fixture clock before inspecting fades or synchronized flashes. For chat completion, send Escape with suggestions open and check that the draft survives. Supply focus and typing events explicitly. For nameplates, reuse the frame with a second unit and check that its display flags change.
+
+At level 9, inspect anchors after a layout change and advance time before checking a smoothed bar. Test flyout closure by hiding the popup. For a cancellable scene, set both `cinematic.scene` and `cinematic.canBeCancelled` to true in the character fixture. Check the resulting state separately from native playback.
+
+At level 9, use `UnitPopupManager:GetMenu("SELF")` and `AssembleMenuEntries` to check menu order. A menu entry can exist even when the client hides it. Verify visibility and protected actions in game.
+
+At level 9, send a chat line through the registered filters and check what reaches the frame. Advance one update before checking an opened chat draft. For edit mode and bag settings, assert the saved values and callbacks. Use in-game evidence for final placement, resource animations and live spell recommendations.
+
+At level 9, test a map provider by adding it to a map and asserting the state your callbacks change. Empty client extension points only supply a place to attach code. Check pin ownership and frame levels separately from visual overlap. For spell alerts, change the action slot and check both the active alert type and the old overlay. For help tips, check acknowledgements before and after hiding the target. Confirm actual placement and animation in game.
+
+At level 9, test settings and menus through their callbacks. Check the selected value and menu owner after a response. For sliders, check formatted labels and the first and last interaction events. For scroll lists, register the table builder before setting the provider. Flush the provider and insert a new row to check that released rows stay out of the list. Use a tree provider for `ScrollUtil.AlternateDataValue`. On Forever, fire `GAME_PAD_CONNECTED` without arguments and `INPUT_DEVICE_INTERFACE_TRANSITION` with the new and previous interface types. Use in-game evidence for actual device switching, native layout and persistent bindings.
+
+For item tests at level 9, use `Item:CreateFromItemLocation` to follow a slot. On Forever, use `Item:CreateFromItemGUID` to follow an item through a move. Read the GUID from `C_Item.GetItemGUID` and treat it as opaque. Test links with `SetItemRef` and compare equipped items with `GameTooltip_ShowCompareItem`. Inspect tooltip text and visibility separately from link dispatch.
+
+On Forever, create an `AuraContainer` with `CustomAuraContainerTemplate`. Set its unit, add groups or slots, enable it and advance the clock. Seed `ctx.character` with auras and fire `UNIT_AURA` with the unit and an update table when simulating an update. Count shown buttons separately from allocated frames. A group starts with ten allocated buttons even if it displays one. Verify visual layout and private aura behavior in game.
+
+At level 9, check panel state after `ToggleCharacter`, `ToggleFriendsFrame`, `ToggleQuestLog` and bag actions. Seed equipped bags and quests with `ctx.character`. Check `IsBagOpen(id)` by truthiness because Era returns a frame index or nil and Forever returns a boolean. For gossip selection, set `GossipFrame.gossipOptions = C_GossipInfo.GetOptions()`, show the frame and call `SelectGossipOption(row)` with a one-based display row. Inspect the selected option ID in character state. These checks do not verify native layout or item-button clicks.
+
+At level 9, use `AlertFrame` and its alert systems to test queue limits, priority and frame reuse. Deliver `VARIABLES_LOADED` and `PLAYER_ENTERING_WORLD` if your fixture has not done so. On Forever, also call `ctx.fire("FIRST_FRAME_RENDERED")` and `ctx.advance(0.1)`. Supply the records the alert reads, then inspect the frame from `alertFramePool:EnumerateActive()`. A missing achievement record or setup callback lowers confidence at display time. A queued alert alone does not prove display.
+
+With matching local UI source, test static chat configuration callbacks and combat audio preview timing directly. Forever also supports direct calls to loaded objective tracker modules and game event handlers. Supply required state and dialog definitions. These tests do not establish automatic registration, native rendering, sound or protected behavior.
+
+For popup tests, register an addon dialog with `StaticPopup_AddDefinition`. Use `StaticPopup_CheckQueuedDialogs()` to advance the queue after the previous dialog closes. Advance the fake clock to test timeouts and delayed buttons. Assert the callback result as well as visibility.
+
+On Forever, seed offers with `ctx.character({questgiver={available={{id=7, title="Scout", adventure=true, normalizedX=.2, normalizedY=.5}}}})`. Add `zoneChoice=true` for a zone choice. Use `ctx.state({adventureMap={mapID=91, insets={{mapID=17, detailTiles={71,84}}}}, adventureJournal={canBeShown=true, pages={{{title="Scout", action="AJ_QUEST_LOG_OPEN", questID=7, uiMapID=9}}}}})`. Map inset and tile indices start at one. The journal page offset starts at zero. Supply up to three suggestions per page in the desired order.
+
+At level 9, inspect the second return from `Settings.RegisterVerticalLayoutCategory` with `layout:GetInitializers()`. Register the category before opening it. Check `ctx.state().settingsPanel.category` and `.element` after `Settings.OpenToCategory(id, element)`. The request is observable even if the category is unknown. A request alone does not prove the page appeared. Incomplete slider and dropdown fixtures can still return initializers with lower confidence.
+
+A hook can fire on an empty target. Direct calls to that target lower confidence until an implementation supplies behavior. For dressing room tests, set the item's `transmog.base.appearanceID` and link it to a source such as `ctx.state({transmog={sources={[87]={itemID=817711, visualID=17, slotID=1}}}})`. Supply compact frame regions and callbacks to check layout. For managed bars on Era, supply `systemInfo={isInDefaultPosition=true}` on bars that use the default placement. These checks do not establish native rendering.
+
+For channel membership tests, use `ctx.character({channels={}})` to specify an empty list. Without a fixture, `C_ChatInfo.GetNumActiveChannels` and `C_ChatInfo.GetGeneralChannelLocalID` use chosen defaults. The display list may contain headers and inactive rows. For example, `ctx.character({channels={{name="General", zoneChannelID=1}, display={{name="World", header=true}, "General"}}})` puts local channel 1 at display index 2. Read the fourth result of `GetChannelDisplayInfo` for the local ID. Supply the display index to `C_ChatInfo.GetChannelRosterInfo`. Unlisted joined channels follow the specified rows.
+
+Use `ctx.state({voice={enabled=false, connected=false}})` to exercise unavailable voice service. Login and connection are separate. To test a specific group finder configuration, supply the complete `lfg.enabled` table through `ctx.character`. A visible raid list does not imply raid membership. Specify `gameRules.modes` through `ctx.state` for indexed game mode queries.
+
+For flyout enumeration, use `ctx.character({flyouts={[20]={name="Travel", textureID=123, slots={42}}}})`. Link a spellbook entry with `flyoutID=20`. An empty table means zero flyouts. Reset with `flyouts=false` to restore the idle count. Forever's measured count of 19 does not provide individual IDs.
+
+For Forever map pins use `ctx.state({invasions={[44]={uiMapID=9, name="Siege", atlasName="pin", x=.25, y=.75, expires=GetTime()+61}}})`. Advancing the clock past expiry removes the pin from queries.
+
+Pet orders use `ctx.character({pet={name="Cat", petNumber=10, canRename=true, canAbandon=true}})`. Use `ctx.state({stable={atMaster=true, slots=1, costs={15,10}, [2]={name="Wolf", petNumber=20}}})` for stable actions. The active slot is 1. Prices are in copper. Give mirrored records the same pet number.
+
+At level 9, `ContinuableContainer` can invoke the completion callback before `ContinueOnLoad` returns. Test both cached and queued items. Cancellation suppresses the callback on both clients. Era can retain its outstanding count after cancellation. The captured Era surface lacks `NUM_TOTAL_BAG_FRAMES`, `Item.CreateFromItemGUID` and `C_CurrencyInfo.GetCurrencyIDFromLink`. Shared UI helpers that require them can fail. A test supplying one of these dependencies only verifies the code that runs after that dependency is available.
+
+At level 9 on Forever, use `player.spellConfirmations={{spellID=41,confirmType=0,text="Enter?",duration=12}}` for pending prompts. Supply a dense list with distinct positive integer spell IDs, nonnegative integer confirmation types and string text. Optional duration is in seconds. Replies and expiry remove prompts from subsequent snapshots. Set `player.summon.canTeleport=false` to block acceptance during an offer. It defaults to true during the offer.
+
+For Forever quest maps, supply optional records in the `quests` table of `ctx.character`. For example, `availableCampaigns={77}, campaigns={[77]={chapterIDs={81},currentChapterID=81,info={name="Trail"}}}, chapters={[81]={questIDs={501},complete=false}}, questLines={{mapID=1411,info={questID=501,questLineID=81,questName="Trail"}}}`. A quest row can refer to `campaignID=77`. A quest line accepts `classification` from `Enum.QuestClassification` and the flags `available`, `forceVisible` and `ignoreAccountCompleted`. To link a quest to a hub, put `hub={quests={501},pois={7}}` on a POI in `location.maps[1411].pois`. Allow a timer turn for a requested quest line update.
+
+For a second resource, set `powerByType={[10]={power=2,maxPower=8}}` on the player or another unit in the character fixture. Type 10 is alternate power. The primary type still reads `power` and `maxPower` directly on the unit. Each secondary entry needs a nonnegative integer key and finite values with `power <= maxPower` and `maxPower >= 0`.
+
+Use `player.summon={timeLeft=5, reason=1, areaName="Hall", summoner="Friend"}` in a character fixture for a pending summon. To offer a resurrection to a dead player or ghost, use `player.resurrectOffer={name="Guide",timer=true,sickness=false}`. The name must contain a non-space character. Both flags are optional booleans. For a dead player, set `player.selfResurrectOptions` to a list of records with `optionType`, `id`, `canUse` and optional `health`. Put graveyard records in `location.maps[mapID].graveyards` and the release point in `location.deathRelease`.
+
+Use `ctx.character({trade={request="Visitor"}})` for an incoming trade. Use `trade={}` for an open window. Supply `playerItems`, `targetItems`, `playerMoney`, `targetMoney`, `offerChanged` and `targetAccepted` as needed. Bag offers retain the original item. Acceptance checks the current slot and does not simulate server settlement.
+
+For achievement comparisons, supply `target.guid` and `achievements.comparisons.target[id]` with `completed`, `month`, `day` and `year`. Set points on `achievements[id]`. Advance one frame after selecting the unit to observe the inspection event.
+
+For a Forever cooldown viewer test, supply a totem with `ctx.character({player={totemSlots=1,totems={{name="Ward",start=GetTime(),duration=10,modRate=1,spellID=51}}}})`. The last two fields populate the sixth and seventh results of `GetTotemInfo`. Omit both for the original five results. Advance the frame or invalidate the viewer cache before checking a same-frame change.
+
+For level 9 spell diminishing returns, supply `ctx.state({spellDiminish={supported=true,categories={{category=0,name="Root",icon=123,rulesets={[2]=true}}}}})`. Category order follows the list. Ruleset 1 is PvE and 2 is PvP. Use `{supported=false}` for a known unsupported system. Use `ctx.state({spellDiminish=false})` to clear the fixture. Reads without a fixture lower confidence. Only Forever has the status tray.
+
+A true return from `SecureActionButton_OnClick` means the handler accepted the input phase. Native actions and secure snippet strings require in-game evidence. Keep protected actions on real player input.
+
+Use `ctx.state({ping={available=true, cooldownMs=500}})` for a ping cooldown on Forever. Override `options` and `kits` when testing wheel visuals. On Forever, `ctx.state({mentorship={status=Enum.PlayerMentorshipStatus.Mentor, restricted=false}, instanceLeaver=false})` controls local status. Use `consideredNewcomer` for visibility and `byGUID` for other players.
+
+At level 9, `ctx.click` checks `RegisterForMouse` separately for down and up. `RegisterForClicks` controls click handlers. A button listed in `SetPassThroughButtons` skips the target entirely. Explicitly test any underlying frame separately.
+
+To test edit history, set `historyLines` in addon XML or call `SetHistoryLines`. Add entries with `AddHistoryLine`, enable keyboard input and focus the edit box. Use `ctx.key(box, "UP")` and `ctx.key(box, "DOWN")` to inspect recalled text. When Alt mode is on, use `ctx.modifier("alt", true)` and release it after the test. `ClearHistory` keeps the capacity.
+
+Level 9 availability fixtures use `ctx.state({flags={canUseEquipmentSets=true, guildBankEnabled=true}})`. Set `ctx.character({lockouts={extendSupported=true, extendEnabled=true, redirects={[50]={[3]=4}}}})` to redirect difficulty 3 to 4 on map 50. For aura tests supply `casterGUID`, `cancelable` and `expires` on aura rows and `linkedSpellIDs` or `bigDefensive` on spellbook entries.
+
+Use `ctx.state({eventScheduler={response={scheduled={}}, throttle=5}})` on Forever and advance one frame after a request. An empty list means data arrived. Omit the response to simulate unavailable data. For warning previews set `encounterWarnings.available` and supply `severities` by ID with `color`, `soundKitID` and `preview`. For display tests set `video.notchPresent` and supply `notchLeft` and `notchRight` safe regions. The `NotchedDisplayMode` setting controls avoidance independently.
+
+Level 9 mailbox fixtures use `ctx.character({mail={checkInterval=5, {money=100, items={[2]=2589}}}})`. A supplied mailbox opens unless `open=false`. The refresh interval is in seconds and defaults to zero. Set `codEnabled` on the mailbox and `canDelete`, `canComplain`, `isGM` or `craftingOrder` on a row. With delayed server responses, check `C_Mail.IsCommandPending()` before and after `ctx.settle()`. A replacement inbox invalidates old claims. Bulk retrieval skips COD and GM mail and preserves all attachments if the batch cannot fit.
+
+Use `ctx.character` with `talents.initialized`, `talents.canUseSpecUI`, `traits.pvpTalentSlots`, `target.pvpTalents` and `pet.specializations` to distinguish availability, selection and inspection. A faction can supply `accountWide`, `active`, `legacy`, `paragon.rewardQuestID` and a `major` record with `levels`, `rewards` and `totalReputation` by level.
+
+On Forever, supply `ctx.state` with `contentTracking.entries[kind][id]` for named destinations and optional waypoints. The per-type `limit` controls tracked membership. Test the selected navigation target separately. Explicit routes cover one step.
+
+Level 9 starts with outgoing addon messages restricted, as on the two sampled realms. To test a successful send, set `ctx.state({chat={addonRestricted=false}})` before the call. Set `ctx.state({flags={chatLockdown=true}})` to model a temporary lockdown independently. Blocked sends leave `ctx.addonSent()` unchanged. No message leaves the simulator. The failure code is inferred. Check the real client before depending on that code.
+
+Use `ctx.state({uiWidgets={setIDs={TopCenter=44}}})` to override a widget set. Unspecified anchors keep the measured IDs. `EventUtil.ContinueOnVariablesLoaded` runs queued callbacks at `VARIABLES_LOADED` before login. Tests that construct an already logged-in client can expect immediate callbacks.
+
+Level 9 supports virtual index ranges and tree providers without a local UI checkout. Pass an explicit boolean to tree size and lookup methods. Use `true` to skip descendants of collapsed nodes. Item buttons, edit boxes and region helpers expose simulated widget state. To model the Forever General channel, supply `ctx.character({channels={{name="General", zoneChannelID=1}}})`. An empty channel list has no local General index.
+
+Level 9 uses the existing chat windows and channels for dock and subscription changes. Use `ctx.character({quests=...})` for Era watch lines and Forever quest details. Set button attributes and modifiers to test unit resolution. Slot and spell fixtures drive cooldown displays. These checks cover state changes. Screen layout and protected actions still require the client.
+
+Level 9 `ctx.state` accepts `tokenMarket.listings`, `blackMarket.items`, `questChoice.options` and `scenario.steps[stepID]`. Use `ctx.character` with `gossip.options`, `widgets[optionID]` inside gossip and `location.maps[mapID].gossipPoi` for dialogue and map queries.
+
+Set `video.monitors`, `textures.atlases`, `textures.files` and `photoSharing` through `ctx.state`. Use synthetic asset names and authorization responses. Recorded atlas dimensions take precedence over fixtures.
+
+Level 9 `ctx.state` accepts `accountStore` and `perks` for local checkout and refund tests. Supply `dyes.colors` for swatches and `modelInfo.scenes`, `actors`, `cameras` and `displays` for scene queries. For `GetUICameraInfo`, set `modelInfo.uiCameras[id]` to a record with `posX`, `posY`, `posZ`, `lookAtX`, `lookAtY`, `lookAtZ`, `animID`, `animVariation`, `animFrame` and `useModelCenter`. An unknown ID uses a reported default. Native camera transforms and rendered views still need client evidence. Use `ctx.character` with `journal.tiers[].instances`, `journal.sections`, `journal.entrances` and `stats.armorConstants` for journal and armor data.
+
+Level 9 `ctx.state` accepts `bank` with `open` and per-bank offers, tabs and limits. Character bag items accept `purchase` with `money`, `refundSeconds`, `items` and `currencies`. Supply `engravings.runes` for rune filters and `ctx.character` with `traits.profSpecs` for profession lines, tabs, paths and perks.
+
+Use `ctx.state` with `report.categories`, `chat.reportable`, `social` and `flags.scriptsDisallowedForBeta` for restrictions. Addon table tests use the target TOC's `AllowAddOnTableAccess` value. A value of 1 exposes that addon's current namespace after its load starts, except for Blizzard addons.
+
+Level 9 character items accept `socketTypes`, `gems` and `upgrade.upgradeLevelInfos`. The first upgrade row describes the current item. Later rows supply increments and costs. Set `ctx.state` with `itemUpgrade.watermarks[slot]` for character and account limits.
+
+Use `ctx.character` with `actionbars[slot]`, `pet.actions[slot].actionID`, `bindings.list[].context` and `bindings.activeContexts` for contextual action queries. Set `location.maps[id]` and `location.minimap` for map queries and `ctx.state` with `tracking` for minimap filters.
+
+Level 9 `ctx.state` accepts `combatLog.entries` as chronological event tuples. Supply `n` for trailing nil positions and `age` in seconds. Use `retention` for expiry and `limit` for display. Each injected unfiltered combat event adds a history entry.
+
+Use `account.allies.rows`, `account.raf` and `questSession` for social and party sync fixtures. Supply `ctx.character` with `lfg.dungeons[id]`, `eligibility` and `locks` for group finder queries.
+
+Level 9 `ctx.state` accepts `voice` with `voices`, `voiceOptions`, `channelKeys`, `overrides[language]` and `combat.enabled`. Use `characterServices.distributions`, `boosts` and `transfers` for local service checks.
+
+Use `azerite.empoweredItems[itemID].tiers`, `powers`, `essences`, `milestones` and `slotted` with character item `selectedPowers`. On Forever, `progression.artifactUI.location` selects a character item with `artifact.powers`, `appearanceSets` and `relicSlots`. Supply rank costs in `progression.artifactCosts[tier]`.
+
+Level 9 `ctx.state` accepts `catalogShop` with `enabled`, `categories[].sections[].productIDs`, `products[id]`, `balances` and `refunds`. Purchases stay local and pending.
+
+On Forever, supply `delves.entrance.tiers`, `companions[id]`, `previews[item][context]` and `eligible[unit]` for delve queries. Set `progression.soulbindForge` and `soulbinds[id].tree.nodes` within progression for conduit editing. Supply `challenge.weekly` with `interaction`, `available`, `generated`, `activities[].claimID`, `progress` and `combined` for the chest. Progress arrays follow display order. Mythic+ upgrades use `challenge.rewards[level].weekly`.
+
+Level 9 `ctx.state` accepts `housing` with `enabled`, `inside`, `onPlot`, `owned`, `neighborhoods` and `initiative`. Set `inside` for a house or plot and `onPlot` for the exterior. Supply `layout.rooms[guid]`, `exterior`, `blueprints`, `catalog.entries` and `decor[guid]` for editor checks. Catalog searches complete synchronously. Fixture results cannot establish live permissions or placement validity.
+
+Use `challenge.season`, `displaySeason`, `rewardSeason`, `seasonScores`, `history` and `maps` for challenge queries. Mark completed history rows with their season and `thisWeek` or `lastWeek`.
+
+Level 9 `ctx.state` accepts a `commentator` snapshot with `maps[].instances[].teams[].players`, `camera`, `history` and `settings`. Supply `unitToken` and player or pet data for slot lookups. Use `ctx.character` with `pvp.match` for dampening.
+
+Forever `ctx.state` accepts `garrison` with `sites`, `followers`, `followerTypes`, `abilities`, `recruiter`, `missions`, `shipments` and `trees`. Use recruited `followerID` values in a mission's `followers` array. Supply `durationSeconds`, `success`, `bonusRollSuccess` or `autoCombatResult` for deterministic outcomes.
+
+Level 9 `ctx.state` accepts numeric or named `gameRules` keys. Use `currentRecordID` and `modes` rows with `recordID`, `mode`, `classes` and `display`. Set `ctx.character` input under `input.gamepad`. Supply `devices[id].raw`, zero-based `buttonNames` and `axisNames`, and `configs` keyed by vendor and product in each row's `configID`. Call `ApplyConfigs` to apply raw mappings.
+
+Use `ctx.character` with `traits.configs[id].nodes`, `currencies` and `stagedNodes` for talent edits. Use `social.bnet` and `channels` for accounts and rosters. Use `ctx.state` with `chat.lines` for messages and `uiWidgets` for widget sets, layouts and per-row `unitVisualizations`.
+
+Level 9 currency fixtures use `ctx.character` with `currencies.list` rows keyed by `id`. Supply `count`, `max`, `maxWeeklyQuantity`, `quantityEarnedThisWeek` and `containers[minimumQuantity]`. For Forever transfers, set `isAccountTransferable` and `transferPercentage` on the row. Add `currencies.account` rows with `characterGUID`, `currencyID` and `quantity`. Set `currencies.pending` to keep the account data request pending.
+
+Set `ctx.character` ownership in `player.toys[itemID]` and toy metadata in `ctx.state` under `toyBox[itemID]`. Keep `account.heirlooms[itemID]` boolean. Put optional metadata in `account.heirloomCatalog[itemID]` and eligible upgrade targets in `account.pendingHeirloomUpgrade`.
+
+Use `ctx.character` quest rows with `timeLeft`, `totalTime` and `worldWatchType`. Set `quests.maxNumQuests`, `quests.bountySets[mapID]` and `quests.zoneStories[mapID]` as needed. Use `spellbook.tabs` with `skillLineID`, `isClass` and `offSpecID`. Spell records accept `levelLearned`, `flyout`, `autoCastAllowed`, `autoCastEnabled` and `visibility`. Spell cooldowns remain in `cooldowns.spells[spellID]`.
+
+Level 9 player and group fixtures use `ctx.character`. Set `player` appearance and unlock fields, `social.friends`, `social.ignores` and `social.whoDirectory` for repeatable searches. Set `group.lootMethod`, `group.confirmations`, `group.abandonVote` and member `abandonResponse` for party changes. Use `guild.members`, `guild.rankFlags`, `guild.news` and `guild.rewards` for roster and permission checks. Set `pvp.battlegrounds`, `pvp.arena` and `pvp.rewards` for battlefield queries. Use `ctx.state` for `zonePvP`, `mounts` and `stable`. Server outcomes and timing require separate evidence.
+
+Level 9 commerce fixtures use `ctx.character({ tradeskill = { recipes = ... } })` and `ctx.state` areas `auctions`, `orders` and `tooltipData`. In Forever, pass a `C_FunctionContainers.CreateCallback` handle to order queries. Advance the simulation to receive a page. See [fixture contracts](contracts.md#character-and-c_-state-models).
+
+Level 9 `ctx.state` accepts `barber` for character customization and `transmog` for the wardrobe. Use inventory slot numbers for `sets[id].slots` and custom sets. Use `Enum.TransmogOutfitSlot` for outfit edits. See [fixture contracts](contracts.md#character-and-c_-state-models).
+
+For Forever social panel tests, set `social.socialUIEnabled` in `ctx.character`. Set `social.quickJoinSupported` and `social.quickJoinEnabled` before first opening the panel to include Quick Join. These three optional flags default to false.
+
+For community settings tests, use `ctx.state({locale={available={{localeId=11,localeName="enUS"}}}})` with your fixture IDs. The example ID is synthetic. Advance the clock after a successful club posting request to deliver its notification. Use microseconds for club ticket timestamps and seconds for creation durations.
+
+Level 9 social fixtures use `ctx.character` for `social.clubs`, `social.finder`, `social.applications` and `lfg`. Use `ctx.state` for `voice`. Supply new application statuses in the next social snapshot to simulate server invitations. See [fixture contracts](contracts.md#character-and-c_-state-models).
+
+Level 9 `ctx.state` accepts `calendar`, `mounts`, `petJournal`, `petBattle`, `petBattleData`, `petBattleQueue` and `petBattleDuel`. A battle action selects a move. Supply the next round with a new `petBattle` snapshot. See [fixture contracts](contracts.md#character-and-c_-state-models).
+
+Level 9 widget fixtures can set `ctx.character({ input = { fieldSizes = { Title = 64 } } })` for a named font string's byte limit. Model fixtures under `screen.models.displays[displayID]` can supply `animations`, `geoReady` and `worldScale`. See [contracts](contracts.md) for simulator limits.
 
 ## Upgrades
 
@@ -292,6 +447,20 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 8 | Re-run `ct validate` and `ct replay-flow` on plans with `purpose`: fix multi-sentence `action.text`/`expect` strings, manual steps whose assertions settle alone, and missing `Press Pass.` prompts. Use `Plan.REV 5` probes or `background: true` where they replace manual checks. |
 | api 1 | `Report` for typed results; a `facts` log source in plans that check them. |
 | api 2 | A `version` entry and any entry a plan `call:` needs. |
+| doc 9 | Keep verdict alternatives out of Expect checkboxes. Before handoff, verify the target version and test fresh evidence across reload. Strict comparisons require automatic results for automatic steps. |
+| doc 10 | For a focused review, generate `ct verify-addon --handoff DIR` with the full plan. Use the matching `/ct focus` command. Collect matching open runs first. |
+| doc 11 | Pass trusted replay hooks to `ct verify-addon --hooks FILE` for both full and focused replay. Keep intentional negative verdicts in separate exploratory replays. |
+| doc 12 | Use optional `eventSequence` with `checks` to require delivery to addon handlers. Existing label lists still work. |
+| doc 13 | Qualify individual event names by source when the scenario depends on how the event was produced. Plain names accept either source. |
+| doc 14 | Check both offline TOC paths against the addon under verification. Review each block’s build, confidence and measured calls. |
+| doc 15 | Level 9 confidence identifies chosen defaults separately from typed defaults. Review both for critical paths. |
+| doc 16 | Check mock matches and misses before relying on a scenario. Unmatched addon calls prevent HIGH confidence. |
+| doc 17 | For tests that depend on a spellcast outcome, declare the outcome explicitly. Clearing a cast only stops it. |
+| doc 18 | Resolve local UI source failures before claiming HIGH confidence. Inspect the fixture and source checkout for the client. |
+| doc 19 | For a successful level 9 addon message test, supply an unrestricted realm with `ctx.state({chat={addonRestricted=false}})`. |
+| doc 20 | For level 9 mouse tests, target a button that accepts the requested mouse event. A pass-through click skips that target. |
+| doc 21 | Supply channel membership for HIGH confidence when addon code reads the active count or the local General channel ID. |
+| doc 22 | Supply spell diminishing return categories for tests that depend on them. Verify native action effects separately from button dispatch. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
 | api 4 | `Commands` with the addon's slash prefixes. |
 | api 5 | `Snapshot` for bounded in-memory structured assertions, and `step.suite` for combat-aware entry batches. |
@@ -301,6 +470,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | plan 4 | Use the `bind-location` and `in-combat` probes, `call:` on a step the player judges when an entry proves part of it, and `capture` to carry a value from one step to a later one. |
 | plan 5 | Use 1-item `Do`/`Expect` checklists, `background: true` steps, `suite`, `snapshot` assertions, and the read-only `frame-rect`, `frame-overlap`, `frame-alpha`, `frame-strata`, `frame-texture`, `frame-enabled`, `cvar-value`, `tooltip-line`, and `is-secure` probes. |
 | offline 1-9 | Declare the current level on new offline blocks. Raise existing blocks and run them: fix the block or fix real addon defects; if neither applies, keep the old level and report it. For level 8, place TOC `## Dependencies` and `## OptionalDeps` addons beside the addon folder under `--addons` (missing required dependencies fail the load), drop mocks replaced by level 8 defaults, and keep `{ level = 7 }` on any `ct test` that requires level 7 answers. For level 9, documented unmodeled functions return typed defaults (`0`, `false`, `""`, or `nil`) and appear as `(typed default)` in the answered-nothing list; mock or record any call a test relies on. |
+| ctx 8 | After setting a non-channel cast in `casting`, use `ctx.character({ castResult = { unit = "player", outcome = "succeeded" } })`. See [spellcast outcomes](addon-tests.md#spellcast-outcomes). |
 | ctx 7 | `ct.test` options `delayedServer = true` (with `ctx.settle()`) and `scenario = "id"`, plus `ct test --confidence-min` gating and `guessedKeys` reporting. Nothing to change unless opting into async server simulation or scenario tracking. |
 | ctx 6 | Behavioral UI interaction primitives (`ctx.click`, `ctx.hover`, `ctx.leave`, `ctx.type`, `ctx.key`, `ctx.drag`, `ctx.scroll`, `ctx.tooltipLines`, `ctx.assertClean`) and `ct test --confidence`. Use them to test interactive addon behavior, not just load. |
 | ctx 5 | `ct.test` option `predicts = { "step.id" }` links unit tests to `ct drift --tests` and `ct capture-drift`; `ct mutate <addon>` runs mutation testing on an addon's `ct test` suite. Nothing to change unless a test predicts plan steps. |

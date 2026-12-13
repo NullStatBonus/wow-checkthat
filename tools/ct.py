@@ -3,7 +3,7 @@
 
 Needs PyYAML and jsonschema (see requirements.txt). Run via .venv/bin/python tools/ct.py.
 """
-import argparse, base64, copy, glob, hashlib, importlib.util, json, math, os, re, shutil, subprocess, sys, tempfile, time, zlib
+import argparse, base64, collections, copy, glob, hashlib, importlib.util, json, math, operator, os, re, shutil, subprocess, sys, tempfile, time, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEMA = os.path.join(ROOT, "schema", "test-plan.schema.json")
@@ -713,9 +713,9 @@ def plan_toc(plan, addon_src=None, addons=None):
 def version_text(n):
     return "%d.%d.%d" % (n // 10000, n // 100 % 100, n % 100)
 
-def version_lag_warning(plan, toc):
+def version_lag_warning(plan, toc, *, target=False):
     """A message when the first step's version fact (key version or entry.version, numeric) accepts an older build than the TOC says
-    (#221), else None. ge and gt warn when the value is lower than the TOC's, eq when it differs."""
+    (#221), else None. For verification, only flag required comparisons that exclude the actual target."""
     have = toc and toc_version(toc)
     if not have:
         return None
@@ -725,6 +725,12 @@ def version_lag_warning(plan, toc):
         if a.get("kind") != "fact" or a.get("key") not in ("version", "entry.version") or isinstance(v, bool) or not isinstance(v, int):
             continue
         op = a.get("op")
+        if target:
+            if a.get("diagnostic") or a.get("addon") != plan["addon"]:
+                continue
+            if op in ("eq", "ne", "lt", "le", "gt", "ge") and not getattr(operator, op)(have[1], v):
+                return "%s: version check %s %d excludes %s (%d)" % (st["id"], op, v, have[0], have[1])
+            continue
         if (op in ("ge", "gt") and v < have[1]) or (op == "eq" and v != have[1]):
             return "%s: accepts %s; the addon is %s (%s): raise the version step's value to %d" % (st["id"], version_text(v), have[0], os.path.basename(toc), have[1])
     return None
@@ -822,6 +828,11 @@ def quality_warnings(plan):
                 req = [a for a in assertions if not a.get("diagnostic")]
                 if req and not notes:
                     out.append("%s: manual step has required assertions and no notes: make it auto: true, or note why player judgment is needed" % sid)
+                if isinstance(exp, list):
+                    choices = {m.group(0).split()[-1].lower() for item in exp
+                               if (m := PRESS_PROMPT.search(_strip_color(_item_text(item))))}
+                    if len(choices) > 1:
+                        out.append("%s: alternative verdicts appear as checkboxes: use one Expect string for the decision" % sid)
                 last_exp = _strip_color(_item_text(exp[-1])) if isinstance(exp, list) and exp else (_strip_color(exp) if isinstance(exp, str) else "")
                 if last_exp and not PRESS_PROMPT.search(last_exp):
                     out.append("%s: manual step expect does not end with a button press (for example \"Press Pass.\")" % sid)
@@ -906,6 +917,10 @@ def print_warnings(plan, toc=None):
 def merge_sections(plan):
     """Compile section requirements, setup and clients into each step."""
     out = expand_cases(plan)
+    # All digest consumers must see the same revision as the imported string.
+    rev, _ = plan_needs(plan)
+    if rev > 1 or "needs" in plan:
+        out["needs"] = max(rev, plan.get("needs", 1))
     out["kind"], out["ct"] = "plan", 1
     out.pop("offline", None)  # tools only: the game never receives it
     out.pop("purpose", None)  # tools only, like offline
@@ -975,6 +990,16 @@ def note_problem(dest, text):
     if text not in old:
         with open(p, "a", encoding="utf-8") as fh:
             fh.write(text + "\n")
+
+def revision_conflicts(dest):
+    """Count distinct collisions in existing collection logs and rejected imports."""
+    try:
+        with open(os.path.join(dest, "problems.log"), encoding="utf-8") as fh:
+            pattern = re.compile(r"run (.+) revision (\S+) already stored with different content")
+            return len({match.groups() for line in fh if (match := pattern.match(line))})
+    except FileNotFoundError:
+        return 0
+
 
 def write_revision(dest, run):
     """Store one run revision. Refuse a path outside dest and a different run that reuses an id and revision.
@@ -1413,7 +1438,7 @@ def venv_python(venv, platform=None):
 
 
 # The numbers of docs/agent-integration.md's ct-integration block. test_ct.AgentContract checks them against that block and the code (#336).
-CONTRACT = {"doc": 8, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 7}
+CONTRACT = {"doc": 22, "api": 5, "plan": max(rev for rev, _, _ in PLAN_NEEDS), "offline": 9, "ctx": 8}
 CONTRACT_URL = "https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/agent-integration.md"
 STAMP_RE = re.compile(r"^CheckThat integration: doc (\d+), api (\d+), plan (\d+), offline (\d+), ctx (\d+)\s*$", re.M)
 
@@ -1551,7 +1576,7 @@ CLIENTS = (("forever-camelot", "16000"), ("classic-era", "11507"))
 CLIENT_ALIAS = {"era": "classic-era", "forever": "forever-camelot"}   # mirrors Plan.CLIENT_ALIAS (#252)
 
 
-def replay_flow(plan, hooks=None, requirements=None):
+def replay_flow(plan, hooks=None, requirements=None, verify_version=None):
     """Play a plan's steps in the fake client (tests/replay_plan.lua) the way a tester would, once for each client, and check that
     every step ran on at least one. Returns (exit code, text). Needs luajit and the bundle's tests/ files. Log lines the plan expects
     are written by the replay itself, so a pass proves the plan flow, not that the addon writes them (see lines_check)."""
@@ -1573,6 +1598,8 @@ def replay_flow(plan, hooks=None, requirements=None):
                 text.append("== %s\nno step is for this client" % name)
                 continue
             cmd = [os.path.join("tests", "replay_plan.lua"), path, os.path.abspath(hooks) if hooks else "-", iface]
+            if verify_version is not None:
+                cmd.extend(["-", verify_version, "verify"])
             r = run_luajit(cmd, ROOT)
             out = r.stdout + r.stderr
             text.append("== %s\n%s" % (name, out))
@@ -1586,7 +1613,7 @@ def replay_flow(plan, hooks=None, requirements=None):
                         code = 1
                         text.append("PROBLEM: %s: manual step waited for a press while all required checks were met (make it auto: true or note the visual check in notes)" % sid)
     missing = [i for i in ids if i not in ran]
-    if missing:
+    if missing and verify_version is None:
         code = 1
         text.append("PROBLEM: no client ran %s" % ", ".join(missing))
     return code, "\n".join(text)
@@ -2007,7 +2034,7 @@ OFFLINE_LEVEL_WARNING = ("warning: the offline block has no level, so it runs at
                          "functions, and Blizzard's frame state and Lua helpers.")
 
 
-def offline_plan(plan, addons, requirements=None, info=None, client=None):
+def offline_plan(plan, addons, requirements=None, info=None, client=None, *, target=None):
     """Run a plan's offline block in tools/entry_runner.lua. addons is the folder that holds the addon checkouts; the plan's
     toc resolves inside it and may not leave it, so a shared plan cannot pick Lua from elsewhere. It still runs that addon's
     Lua with your permissions: run only addons you trust. requirements is what plan_requirements gives, for covers.
@@ -2051,12 +2078,27 @@ def offline_plan(plan, addons, requirements=None, info=None, client=None):
         path = os.path.join(d, "spec.json")
         with open(path, "w", encoding="utf-8") as f:
             f.write(json.dumps(spec))
-        r = run_luajit([os.path.join(ROOT, "tools", "entry_runner.lua"), path], ROOT)
+        cmd = [os.path.join(ROOT, "tools", "entry_runner.lua"), path]
+        if target:
+            cmd.extend([str(target["interface"]), target["addon"]])
+        elif client:
+            # Shared TOCs list several interfaces. Preserve the original default for unqualified runs.
+            interfaces = toc_interfaces(toc)
+            selected = next((n for n in interfaces if toc_client(n) == client), None)
+            if selected and len(interfaces) > 1:
+                cmd.append(str(selected))
+        r = run_luajit(cmd, ROOT)
     try:
         res = json.loads(r.stdout)
     except ValueError:
         raise RuntimeError((r.stderr or r.stdout).strip() or "the runner printed nothing")
     if info is not None:
+        if target:
+            info.update(build=res.get("build"), measuredCalls=res.get("measuredCalls") or {},
+                        mockAnswers=res.get("mockAnswers") or {}, interactions=res.get("interactions", 0),
+                        freshSavedReads=sorted(res.get("freshSavedReads") or {}),
+                        chosenDefaults=sorted(res.get("chosenDefaults") or {}),
+                        guessedKeys=as_list(res.get("guessedKeys")), handledErrors=as_list(res.get("handledErrors")))
         info["interface"] = res.get("interface")
         info["nilReads"] = list((res.get("nilReads") or {}).values()) if isinstance(res.get("nilReads"), dict) else list(res.get("nilReads") or [])
         info["emptyCalls"] = as_list(res.get("emptyCalls"))
@@ -2142,6 +2184,12 @@ def merge_empty_calls(old, new):
                 by[e["name"]].pop("defaulted", None)
         else:
             by[e["name"]] = dict(e)
+        if e.get("uiSourceError"):
+            by[e["name"]]["uiSourceError"] = True
+    for row in by.values():
+        if row.get("uiSourceError"):
+            row.pop("args", None)
+            row.pop("defaulted", None)
     return [by[n] for n in sorted(by)]
 
 
@@ -2171,7 +2219,12 @@ def empty_call_report(calls):
     """The advisory "answered nothing" list (#372): game functions the addon called that the fake client has no answer for."""
     if not calls:
         return ""
-    lines = ["answered nothing: %d game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):" % len(calls)]
+    failed = [e for e in calls if e.get("uiSourceError")]
+    calls = [e for e in calls if not e.get("uiSourceError")]
+    lines = ["UI source failed for %s (%dx). Check the local UI files and fixture state." % (e["name"], e["count"])
+             for e in failed]
+    if calls:
+        lines.append("answered nothing: %d game function(s) the fake client has no answer for. Mock them, or record them in game (ct recordings --suggest):" % len(calls))
     for e in sorted(calls, key=lambda e: (-e.get("count", 0), e["name"])):
         # Level 9 (#385): a typed default answered it (0, false or ""), so the test may pass on a chosen value.
         mark = "  (typed default)" if e.get("defaulted") else ""
@@ -2189,6 +2242,8 @@ def probe_lines(calls):
     lines, left = [], []
     for e in calls:
         name = e["name"]
+        if e.get("uiSourceError"):
+            left.append((name, "local UI source failed")); continue
         last = name.rsplit(".", 1)[-1]
         if not PROBE_QUERY.search(name) or last in PROBE_ACTS:
             left.append((name, "CTProbe records only read-only calls (Get, Is, Has, Can, Num or Unit names)")); continue
@@ -2202,7 +2257,19 @@ def probe_lines(calls):
     return lines, left
 
 
-def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True):
+def test_workers(jobs, tasks):
+    if jobs is not None:
+        workers = jobs
+    else:
+        try:
+            avail = len(os.sched_getaffinity(0))
+        except (AttributeError, OSError):
+            avail = os.cpu_count() or 1
+        workers = min(avail, 8)
+    return max(1, min(workers, len(tasks)))
+
+
+def addon_tests(folder, client=None, name=None, recordings=None, tests=None, jobs=None, fail_fast=False, fail_on_error=False, optional_deps=True, check_scenarios=False):
     """Run ct test for an addon folder: every test_*.lua and *_test.lua in tests/ (or in tests, a folder anywhere) that calls ct.test, once for each client the folder has a TOC for, each file and client in
     its own luajit process (tools/addon_test.lua), from the addon's folder. Returns {"results": [{client, file, name, ok, detail}],
     "outputs": {(client, file): what the file wrote}, "nilReads": {client: (interface, names)}, "skipped": [files], "builds": {client: build},
@@ -2250,15 +2317,7 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         except ValueError:
             return p
     tasks = [(cl, path) for cl in ("era", "forever") if cl in tocs for path in files]
-    if jobs is not None:
-        workers = jobs
-    else:
-        try:
-            avail = len(os.sched_getaffinity(0))
-        except (AttributeError, OSError):
-            avail = os.cpu_count() or 1
-        workers = min(avail, 8)
-    workers = max(1, min(workers, len(tasks)))
+    workers = test_workers(jobs, tasks)
     results, outputs, nil_reads, left, empty, warned, builds, handled = [], {}, {}, 0, {}, {}, {}, {}
     with tempfile.TemporaryDirectory() as d:
         def run_one(idx, cl, path):
@@ -2266,7 +2325,10 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
             out = os.path.join(d, "result_%d.json" % idx)
             t = tocs[cl]
             payload = {k: v for k, v in {"toc": t["toc"], "client": cl, "interface": t["interface"], "addon": t["addon"], "file": path, "out": out,
-                                         "testDir": tests_dir, "name": name, "recordings": recordings, "failOnError": fail_on_error}.items() if v}
+                                         "testDir": tests_dir, "name": name, "recordings": recordings, "failOnError": fail_on_error, "checkScenarios": bool(check_scenarios)}.items() if v}
+            if isinstance(check_scenarios, dict):
+                payload["eventSequences"] = {key: case["eventSequence"] for key, case in check_scenarios.get(cl, {}).items()
+                                             if isinstance(case, dict)}
             if optional_deps is False:
                 payload["optionalDeps"] = False
             with open(job, "w", encoding="utf-8") as f:
@@ -2308,7 +2370,12 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                 if fail_fast and (res.get("error") or any(not t.get("ok") for t in res.get("tests") or [])):
                     break
 
+        skipped_scenarios = set()
         names_by_client, iface_by_client, seen_handled, guessed_by_client = {}, {}, {}, {}
+        chosen = collections.defaultdict(set)
+        unexplained = collections.defaultdict(set)
+        measured = {cl: {} for cl in tocs}
+        mocks = {cl: {} for cl in tocs}
         for cl, path, res, printed in completed:
             rel = shown(path)
             if printed.strip():
@@ -2321,13 +2388,27 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
                     row["predicts"] = list(t["predicts"])
                 if t.get("scenario"):
                     row["scenario"] = t["scenario"]
+                    if check_scenarios:
+                        row["checks"] = list(t.get("checks") or [])
+                        if "matchedEvents" in t:
+                            row["matchedEvents"] = list(t["matchedEvents"] or [])
                 if t.get("interactions"):
                     row["interactions"] = int(t["interactions"])
                 results.append(row)
+            if res.get("chosenDefaults"):
+                chosen[cl].update(res["chosenDefaults"])
             if res.get("guessedKeys"):
                 guessed_by_client.setdefault(cl, set()).update(res["guessedKeys"])
+            skipped_scenarios.update((cl, sid) for sid in res.get("skippedScenarios") or [])
             left += res.get("leftOut") or 0
-            names_by_client.setdefault(cl, set()).update(res.get("nilReads") or [])
+            names = res.get("nilReads") or []
+            names_by_client.setdefault(cl, set()).update(names)
+            for api, counts in (res.get("mockAnswers") or {}).items():
+                mocks[cl].setdefault(api, collections.Counter()).update(counts)
+            for api, counts in (res.get("measuredCalls") or {}).items():
+                measured[cl].setdefault(api, collections.Counter()).update(counts)
+            fresh = res.get("freshSavedReads") or {}
+            unexplained[cl].update(n for n in names if fresh.get(n) is not True)
             empty[cl] = merge_empty_calls(empty.get(cl, []), as_list(res.get("emptyCalls")))
             warned.setdefault(cl, [])
             warned[cl] += [w for w in as_list(res.get("warnings")) if w not in warned[cl]]
@@ -2348,22 +2429,95 @@ def addon_tests(folder, client=None, name=None, recordings=None, tests=None, job
         for cl in ("era", "forever"):
             if cl in iface_by_client:
                 nil_reads[cl] = (iface_by_client[cl], names_by_client.get(cl, set()))
-    return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "clients": [c for c in ("era", "forever") if c in tocs],
+    return {"results": results, "outputs": outputs, "nilReads": nil_reads, "skipped": [shown(p) for p in skipped], "leftOut": left, "skippedScenarios": skipped_scenarios, "clients": [c for c in ("era", "forever") if c in tocs],
+            "measuredCalls": measured, "mockAnswers": mocks,
+            "freshSavedReads": {cl: sorted(names - unexplained[cl]) for cl, names in names_by_client.items()},
             "emptyCalls": empty, "warnings": warned, "builds": builds, "handledErrors": handled,
+            "chosenDefaults": {cl: sorted(v) for cl, v in chosen.items()},
             "guessedKeys": {cl: sorted(v) for cl, v in guessed_by_client.items()}}
+
+
+def known_scenario_event(item, known):
+    if isinstance(item, dict):
+        if set(item) != {"event", "source"} or item["source"] not in ("simulator", "injected"):
+            return False
+        item = item["event"]
+    return isinstance(item, str) and item in known
+
+
+def scenario_requirements(path):
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError("duplicate client or scenario in " + path)
+        return obj
+
+    with open(path, encoding="utf-8") as f:
+        required = json.load(f, object_pairs_hook=unique)
+    if not isinstance(required, dict) or not required or set(required) - {"era", "forever"}:
+        raise ValueError("scenario file must map era or forever to scenarios")
+    for client, cases in required.items():
+        if not isinstance(cases, dict) or not cases:
+            raise ValueError(client + " needs at least one scenario")
+        known = None
+        for name, labels in cases.items():
+            if isinstance(labels, dict):
+                if known is None:
+                    with open(os.path.join(ROOT, "tools", "events", client + ".json"), encoding="utf-8") as events:
+                        known = json.load(events)["events"]
+                seq = labels.get("eventSequence")
+                if (set(labels) != {"checks", "eventSequence"} or not isinstance(seq, list) or not seq
+                        or not all(known_scenario_event(ev, known) for ev in seq)):
+                    raise ValueError("%s scenario %r needs checks and a nonempty eventSequence of known events (optional source simulator or injected)" % (client, name))
+                labels = labels["checks"]
+            if (not name.strip() or not isinstance(labels, list) or not labels
+                    or not all(isinstance(x, str) and x.strip() for x in labels) or len(set(labels)) != len(labels)):
+                raise ValueError("%s scenario %r needs a name and a nonempty list of unique check labels" % (client, name))
+    return required
+
+
+def scenario_report(got, required):
+    tests = collections.defaultdict(list)
+    for result in got["results"]:
+        if result.get("scenario"):
+            tests[result["client"], result["scenario"]].append(result)
+    rows = []
+    for client, cases in required.items():
+        for name, case in cases.items():
+            labels, sequence = (case["checks"], case["eventSequence"]) if isinstance(case, dict) else (case, [])
+            matches = tests[client, name]
+            matched = []
+            missing = labels
+            if not matches:
+                status = "skipped" if (client, name) in got["skippedScenarios"] else "missing"
+            elif len(matches) > 1:
+                status = "duplicate"
+            else:
+                test = matches[0]
+                missing = [label for label in labels if label not in test.get("checks", [])]
+                matched = test.get("matchedEvents", [])
+                status = "failed" if not test["ok"] else "unverified" if missing or matched != sequence else "verified"
+            rows.append({"client": client, "scenario": name, "status": status, "missingChecks": missing})
+            if sequence:
+                rows[-1].update(matchedEvents=matched, missingEvents=sequence[len(matched):])
+    return rows
 
 
 CONFIDENCE_RANK = {"UNTESTED": 0, "LOW": 1, "LOAD_ONLY": 2, "PARTIAL": 3, "HIGH": 4}
 
 def confidence_report(got):
-    """Summarize behavioral confidence per client: UNTESTED (0 tests), LOW (failures/errors), PARTIAL (stubs/typed defaults/nil reads/guessed keys), or HIGH."""
+    """Summarize behavioral confidence per client: UNTESTED (0 tests), LOW (failures/errors), PARTIAL (stubs/defaults/nil reads/guessed keys), or HIGH."""
     out = {}
     for cl in got.get("clients") or []:
         res = [r for r in got.get("results") or [] if r.get("client") == cl]
         passed = sum(1 for r in res if r.get("ok"))
         failed = sum(1 for r in res if not r.get("ok"))
-        stubs = [e["name"] for e in (got.get("emptyCalls") or {}).get(cl, []) if not e.get("defaulted")]
-        defaults = [e["name"] for e in (got.get("emptyCalls") or {}).get(cl, []) if e.get("defaulted")]
+        calls = (got.get("emptyCalls") or {}).get(cl, [])
+        ui_errors = [e["name"] for e in calls if e.get("uiSourceError")]
+        stubs = [e["name"] for e in calls if not e.get("defaulted") and not e.get("uiSourceError")]
+        defaults = [e["name"] for e in calls if e.get("defaulted")]
+        mocks = (got.get("mockAnswers") or {}).get(cl, {})
+        chosen = (got.get("chosenDefaults") or {}).get(cl, [])
         guessed = list((got.get("guessedKeys") or {}).get(cl, []))
         interactions = sum(int(r.get("interactions") or 0) for r in res)
         scenarios = sorted({r["scenario"] for r in res if r.get("scenario")})
@@ -2373,11 +2527,12 @@ def confidence_report(got):
         else:
             nils = sorted(str(x) for x in (nils_raw or []))
         errs = list((got.get("handledErrors") or {}).get(cl, []))
+        fresh = (got.get("freshSavedReads") or {}).get(cl, [])
         if passed + failed == 0:
             level = "UNTESTED"
         elif failed > 0 or errs:
             level = "LOW"
-        elif stubs or nils or defaults or guessed:
+        elif ui_errors or stubs or set(nils).difference(fresh) or defaults or chosen or guessed or any(c.get("unmatched") for c in mocks.values()):
             level = "PARTIAL"
         else:
             level = "HIGH"
@@ -2385,7 +2540,10 @@ def confidence_report(got):
             "level": level, "passed": passed, "failed": failed,
             "scenarios": scenarios, "interactions": interactions,
             "unmodeledStubs": stubs, "typedDefaults": defaults,
-            "guessedKeys": guessed, "nilReads": nils, "handledErrors": len(errs),
+            **({"uiSourceErrors": ui_errors} if ui_errors else {}),
+            **({"mockAnswers": mocks} if mocks else {}),
+            **({"chosenDefaults": chosen} if chosen else {}),
+            "guessedKeys": guessed, "nilReads": nils, "freshSavedReads": fresh, "handledErrors": len(errs),
         }
     return out
 
@@ -2393,16 +2551,27 @@ def confidence_text(conf):
     lines = ["Behavioral confidence:"]
     for cl, c in sorted(conf.items()):
         sc_txt = (", %d scenarios" % len(c["scenarios"])) if c.get("scenarios") else ""
-        lines.append("  %s: %s (%d passed, %d failed%s, %d interactions, %d unmodeled stubs, %d typed defaults, %d guessed keys, %d nil reads, %d handled errors)" % (
-            cl, c["level"], c["passed"], c["failed"], sc_txt, c.get("interactions", 0), len(c["unmodeledStubs"]), len(c["typedDefaults"]), len(c.get("guessedKeys") or []), len(c["nilReads"]), c["handledErrors"]))
+        chosen_txt = ", %d chosen defaults" % len(c["chosenDefaults"]) if c.get("chosenDefaults") else ""
+        lines.append("  %s: %s (%d passed, %d failed%s, %d interactions, %d unmodeled stubs, %d typed defaults%s, %d guessed keys, %d nil reads, %d handled errors)" % (
+            cl, c["level"], c["passed"], c["failed"], sc_txt, c.get("interactions", 0), len(c["unmodeledStubs"]), len(c["typedDefaults"]), chosen_txt, len(c.get("guessedKeys") or []), len(c["nilReads"]), c["handledErrors"]))
+        if c.get("uiSourceErrors"):
+            lines.append("    UI source failures: " + ", ".join(c["uiSourceErrors"]))
         if c["unmodeledStubs"]:
             lines.append("    unmodeled stubs: " + ", ".join(c["unmodeledStubs"][:12]) + (" ..." if len(c["unmodeledStubs"]) > 12 else ""))
         if c["typedDefaults"]:
             lines.append("    typed defaults: " + ", ".join(c["typedDefaults"][:12]) + (" ..." if len(c["typedDefaults"]) > 12 else ""))
+        if c.get("mockAnswers"):
+            lines.append("    mocks: " + ", ".join(
+                f"{api} ({counts.get('matched', 0)} matched, {counts.get('unmatched', 0)} unmatched)"
+                for api, counts in sorted(c["mockAnswers"].items())))
+        if c.get("chosenDefaults"):
+            lines.append("    chosen defaults: " + ", ".join(c["chosenDefaults"]))
         if c.get("guessedKeys"):
             lines.append("    guessed keys: " + ", ".join(c["guessedKeys"][:12]) + (" ..." if len(c["guessedKeys"]) > 12 else ""))
         if c["nilReads"]:
             lines.append("    nil reads: " + ", ".join(c["nilReads"][:12]) + (" ..." if len(c["nilReads"]) > 12 else ""))
+        if c.get("freshSavedReads"):
+            lines.append("    initialized on first login: " + ", ".join(c["freshSavedReads"]))
     return "\n".join(lines)
 
 def strict_test_failures(got, manifests):
@@ -2417,7 +2586,9 @@ def strict_test_failures(got, manifests):
             stack = (" (%s)" % e["stack"]) if e.get("stack") else ""
             failures.append("%s: error reached the error handler: %s%s" % (cl, e.get("message", ""), stack))
         for e in got.get("emptyCalls", {}).get(cl, []):
-            if not e.get("defaulted"):
+            if e.get("uiSourceError"):
+                failures.append("%s: UI source failed for %s (%dx)" % (cl, e["name"], e.get("count", 1)))
+            elif not e.get("defaulted"):
                 failures.append("%s: unmodeled stub called: %s (%dx)" % (cl, e["name"], e.get("count", 1)))
         if cl in got.get("nilReads", {}):
             interface, names = got["nilReads"][cl]
@@ -2547,6 +2718,8 @@ def merge_predictions(plan_preds, test_preds):
     """Combine offline-block predictions and ct test predictions per flavor and step."""
     out = {fl: {sid: dict(v, offline=list(v["offline"])) for sid, v in steps.items()} for fl, steps in (plan_preds or {}).items()}
     for fl, steps in (test_preds or {}).items():
+        if FLAVOR.get(fl) in out:
+            fl = FLAVOR[fl]
         slot = out.setdefault(fl, {})
         for sid, v in steps.items():
             if sid not in slot:
@@ -2579,6 +2752,8 @@ def capture_drift_commands(rep, empty_calls=None, nil_reads=None):
         seen = set()
         for e in (empty_calls or {}).get(cl, []) or (empty_calls or {}).get(fl, []):
             if isinstance(e, dict):
+                if e.get("uiSourceError"):
+                    continue
                 name = e.get("name")
                 args = e.get("args") or []
             else:
@@ -2686,13 +2861,14 @@ def drift_report(preds, runs, addon=None, title=None, version=None):
     tested another addon version (its result says nothing about this checkout). Returns {"flavors": {flavor: {matched, total, score}}, "drift": [entries], "leftOut": [run ids]}."""
     ms = [m for m in models(runs) if (addon is None or m["addon"] == addon) and (title is None or m["plan"] == title)]
     left = [m["runId"] for m in ms if version is not None and m["targetVersion"] != version]
+    stale = collections.Counter(FLAVOR.get(m["client"]) for m in ms if m["runId"] in left)
     ms = [m for m in ms if m["runId"] not in left]
     flavors, outcomes, drift = {}, {}, []
     for fl, steps in preds.items():
         tot = hit = partial_n = failed_n = 0
         seen_sids = set()
         for m in ms:
-            if FLAVOR.get(m["client"]) != fl:
+            if FLAVOR.get(m["client"]) != FLAVOR.get(fl, fl):
                 continue
             for s in m["steps"]:
                 p = steps.get(s["id"])
@@ -2712,13 +2888,87 @@ def drift_report(preds, runs, addon=None, title=None, version=None):
                                   "offline": p["offline"], "why": p["why"] or s["reason"]})
         missing_n = len(set(steps.keys()) - seen_sids)
         flavors[fl] = {"matched": hit, "total": tot, "score": round(hit / tot, 3) if tot else None}
-        outcomes[fl] = {"partial": partial_n, "failed": failed_n, "missing": missing_n, "stale": len(left)}
+        outcomes[fl] = {"partial": partial_n, "failed": failed_n, "missing": missing_n, "stale": stale[FLAVOR.get(fl, fl)]}
     return {"flavors": flavors, "outcomes": outcomes, "drift": drift, "leftOut": left}
+
+def evidence_conflict(status):
+    return status not in ("matched", "open-matched", "missing") and not status.startswith("stale-")
+
+
+def drift_evidence(preds, runs, plan, version, builds):
+    """Check each prediction against finished runs and conflicting open attempts from the compiled plan and client build."""
+    digest = encode(plan).split("!")[2]
+    steps = {st["id"]: st for sec in plan["sections"] for st in sec["steps"]}
+    rows = []
+    for fl, predictions_for_client in preds.items():
+        client = CLIENT_ALIAS.get(fl, fl)
+        build = builds[FLAVOR[client]]
+        for sid, prediction in predictions_for_client.items():
+            compared = False
+            for rid, run in sorted(runs.items()):
+                if (run.get("client"), run.get("addon"), run.get("planTitle")) != (client, plan["addon"], plan["title"]):
+                    continue
+                rec = (run.get("steps") or {}).get(sid)
+                if not rec or (rec.get("verdict") == "deselected" and not rec.get("attempts")):
+                    continue
+                finished = _pos(run.get("endedAt"))
+                if not finished and rec.get("verdict") == "pending" and not awaiting_retry(rec):
+                    continue
+                attempt = next((a for a in reversed(rec.get("attempts") or []) if a.get("verdict")), {})
+                row = {"client": fl, "step": sid, "run": rid, "attempt": attempt.get("n"), "predicted": prediction["predicted"]}
+                rows.append(row)
+                if run.get("targetVersion") != version:
+                    row["status"] = "stale-version"
+                elif run.get("planDigest") != digest:
+                    row["status"] = "stale-plan"
+                elif attempt.get("build", run.get("build")) != build:
+                    row["status"] = "stale-build"
+                else:
+                    compared = compared or finished
+                    result, _ = classify(rec)
+                    step = steps.get(sid, {})
+                    player = "player" in (step.get("verify") or []) and not step.get("auto")
+                    assertions = step.get("assertions") or []
+                    outcomes = attempt.get("outcomes") or []
+                    required = [i for i, a in enumerate(assertions) if not a.get("diagnostic")]
+                    if attempt.get("evidence") == "contradicts" or attempt.get("claimed", result) != result and result == "fail":
+                        row["status"] = "contradicted"
+                    elif result not in ("pass", "fail"):
+                        row["status"] = result
+                    elif step.get("auto") and attempt.get("by") != "auto":
+                        row["status"] = "unverified"
+                    elif player and (attempt.get("by") not in (None, "player") or attempt.get("claimed") != result):
+                        row["status"] = "unverified"
+                    elif rec.get("verdict") != attempt.get("verdict") or not required or len(outcomes) != len(assertions):
+                        row["status"] = "unverified"
+                    elif any(outcomes[i].get("diagnostic") or outcomes[i].get("result") not in ("pass", "fail") for i in required):
+                        row["status"] = "unverified"
+                    elif (result == "fail") != any(outcomes[i]["result"] == "fail" for i in required) or result != rec["verdict"]:
+                        row["status"] = "contradicted"
+                    else:
+                        row["status"] = "matched" if result == prediction["predicted"] else "mismatch"
+                    if not finished:
+                        row["status"] = "open-" + row["status"]
+            if not compared:
+                rows.append({"client": fl, "step": sid, "status": "missing"})
+    complete = bool(preds) and all(preds.values()) and all(not evidence_conflict(r["status"]) and r["status"] != "missing" for r in rows)
+    return {"complete": complete, "planDigest": digest, "builds": builds, "version": version, "rows": rows}
+
 
 def drift_text(rep):
     out = []
     for fl, s in sorted(rep["flavors"].items()):
         out.append("%s: %s" % (fl, "%d of %d predictions matched (%.0f%%)" % (s["matched"], s["total"], 100 * s["score"]) if s["total"] else "no run to compare"))
+    if "evidence" in rep:
+        out.append("Evidence " + ("complete" if rep["evidence"]["complete"] else "incomplete"))
+        conflicts = rep["evidence"].get("conflictingRevisions")
+        if conflicts:
+            out.append("  %d conflicting revision(s). Inspect ct status before verification." % conflicts)
+        unreadable = rep["evidence"].get("unreadableRevisions")
+        if unreadable:
+            out.append("  %d unreadable revision(s). Check the evidence folder." % unreadable)
+        for row in rep["evidence"]["rows"]:
+            out.append("  %s  %s  %s  %s" % (row["client"], row.get("run", "-"), row["step"], row["status"]))
     if rep.get("leftOut"):
         out.append("left out, another addon version: " + ", ".join(rep["leftOut"]))
     for d in rep["drift"]:
@@ -2737,6 +2987,7 @@ class SVError(ValueError):
 _SV_NUM = re.compile(rb"0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
 _SV_NAME = re.compile(rb"[A-Za-z_][A-Za-z0-9_]*")
 _SV_LONG = re.compile(rb"\[(=*)\[")
+_SV_STOP = {34: re.compile(rb'["\\\r\n]'), 39: re.compile(rb"['\\\r\n]")}
 _SV_ESC = {ord(k): v for k, v in (("n", 10), ("t", 9), ("r", 13), ("a", 7), ("b", 8), ("f", 12), ("v", 11), ("\\", 92), ('"', 34), ("'", 39), ("\n", 10))}
 
 class _SVParser:
@@ -2777,18 +3028,21 @@ class _SVParser:
     def string(self):
         s, q = self.s, self.s[self.i]
         self.i += 1
+        stop = _SV_STOP[q].search
         out = bytearray()
         while True:
-            if self.i >= len(s):
+            end = stop(s, self.i)
+            if not end:
+                self.i = len(s)
                 self.fail("unfinished string")
+            start, self.i = self.i, end.start()
             c = s[self.i]
             if c == q:
                 self.i += 1
-                return bytes(out)
-            if c == 10 or c == 13:
-                self.fail("unfinished string")
+                return bytes(out) + s[start:self.i - 1]
             if c != 92:
-                out.append(c); self.i += 1; continue
+                self.fail("unfinished string")
+            out.extend(s[start:self.i])
             self.i += 1
             e = s[self.i] if self.i < len(s) else None
             if e is None:
@@ -2944,47 +3198,13 @@ def _sv_norm(v, depth):
             best[s], out[s] = rank(k), x
     return out
 
-_SV_JESC = {34: '\\"', 92: "\\\\", 8: "\\b", 12: "\\f", 10: "\\n", 13: "\\r", 9: "\\t"}
-
-def _sv_utf8cp(s, i):
-    # Same rule as utf8cp in CheckThat/Model/Json.lua: any invalid sequence gives U+FFFD and
-    # advances one byte.
-    c = s[i]
-    if c < 0x80:
-        return c, 1
-    t = s[i + 1:i + 4]
-
-    def cont(k, lo=0x80, hi=0xBF):
-        return len(t) > k and lo <= t[k] <= hi
-
-    if 0xC2 <= c <= 0xDF:
-        if cont(0):
-            return ((c % 32) * 64) + (t[0] % 64), 2
-    elif 0xE0 <= c <= 0xEF:
-        if cont(0, 0xA0 if c == 0xE0 else 0x80, 0x9F if c == 0xED else 0xBF) and cont(1):
-            return ((c % 16) * 4096) + ((t[0] % 64) * 64) + (t[1] % 64), 3
-    elif 0xF0 <= c <= 0xF4:
-        if cont(0, 0x90 if c == 0xF0 else 0x80, 0x8F if c == 0xF4 else 0xBF) and cont(1) and cont(2):
-            return ((c % 8) * 262144) + ((t[0] % 64) * 4096) + ((t[1] % 64) * 64) + (t[2] % 64), 4
-    return 0xFFFD, 1
-
 def _sv_enc_string(s):
-    out, i = ['"'], 0
-    while i < len(s):
-        c = s[i]
-        if c < 0x80:
-            out.append(_SV_JESC.get(c) or ("\\u%04x" % c if c < 0x20 or c == 0x7F else chr(c)))
-            i += 1
-        else:
-            cp, ln = _sv_utf8cp(s, i)
-            if cp >= 0x10000:
-                cp -= 0x10000
-                out.append("\\u%04x\\u%04x" % (0xD800 + cp // 1024, 0xDC00 + cp % 1024))
-            else:
-                out.append("\\u%04x" % cp)
-            i += ln
-    out.append('"')
-    return "".join(out)
+    try:
+        text = s.decode("utf-8")
+    except UnicodeDecodeError:
+        # Json.lua advances one byte per invalid sequence. "replace" can swallow several bytes.
+        text = re.sub(r"[\udc80-\udcff]", "\ufffd", s.decode("utf-8", "surrogateescape"))
+    return json.dumps(text)
 
 def _sv_enc(v, out, depth):
     if depth > 40:
@@ -3286,7 +3506,8 @@ def cmd_suggest(a):
         if not calls:
             continue
         lines, left = probe_lines(calls)
-        print("%s: type these in game on %s, one at a time, then /reload and run ct recordings --src <CTProbe.lua> -o <folder> --merge:" % (cl, "Classic Era" if cl == "era" else "WoW Forever"))
+        if lines:
+            print("%s: type these in game on %s, one at a time, then /reload and run ct recordings --src <CTProbe.lua> -o <folder> --merge:" % (cl, "Classic Era" if cl == "era" else "WoW Forever"))
         for l in lines:
             print("  " + l)
         for n, why in left:
@@ -3311,10 +3532,11 @@ def _is_text(v, limit=1000):
     return isinstance(v, str) and len(v) <= limit and not re.search(r"[\x00-\x08\x0b-\x1f]", v)
 
 def _shape(v, spec):
-    """Copy of v kept to spec, or None. spec: 'n' number, 's' game text, 'b' boolean, 'p' number or game path, 'nl' list of numbers, 'sn' text or number,
+    """Copy of v kept to spec, or None. spec: 'n' number, 'positiveInt' positive integer, 's' game text, 'b' boolean, 'p' number or game path, 'nl' list of numbers, 'sn' text or number,
     {field: spec} fixed fields, ('map', spec) id-keyed table, ('list', spec). Any key or value the spec does not name is dropped: a rank, a loadout or
     a config name that a probe left in a table never reaches a file."""
     if spec == "n": return v if _is_num(v) else None
+    if spec == "positiveInt": return int(v) if _is_num(v) and v > 0 and v % 1 == 0 else None
     if spec == "s": return v if _is_text(v) else None
     if spec == "b": return v if isinstance(v, bool) else None
     if spec == "p": return v if _is_num(v) or (isinstance(v, str) and _GAME_PATH.match(v)) else None
@@ -3351,7 +3573,7 @@ def _shape(v, spec):
         return out
     return None
 
-ITEM_SPEC = {"name": "s", "quality": "n", "level": "n", "equipLoc": "s", "icon": "p", "classID": "n", "subClassID": "n", "bindType": "n", "nReturns": "n", "nilReturns": "nl",
+ITEM_SPEC = {"name": "s", "maxStack": "positiveInt", "quality": "n", "level": "n", "equipLoc": "s", "icon": "p", "classID": "n", "subClassID": "n", "bindType": "n", "nReturns": "n", "nilReturns": "nl",
              "family": "n", "spellName": "s", "spellID": "n", "usable": "b", "noMana": "b", "set": "sn", "isKeystone": "b"}
 ATLAS_SPEC = {"width": "n", "height": "n", "leftTexCoord": "n", "rightTexCoord": "n", "topTexCoord": "n", "bottomTexCoord": "n", "tilesHorizontally": "b",
               "tilesVertically": "b", "rawSize": {"x": "n", "y": "n"}, "file": "p", "filename": "p"}
@@ -3490,6 +3712,8 @@ def write_harvest(sv_path, out):
         if not data[kind] and not (kind == "items" and data.get("instant")):
             continue
         body = {kind: data[kind]}
+        if kind == "items" and any("maxStack" in item for item in data[kind].values()):
+            body["rev"] = 2
         if kind == "items" and data.get("instant"):
             body["instant"] = data["instant"]
         if kind == "spellflags" and data.get("schoolStrings"):
@@ -3613,7 +3837,7 @@ def cmd_shapes(a):
 
 
 # ---- ct values: what /ctp values saved (CTProbe v16) --------------------------------------------------------------------------------------
-VALUES_FORMAT = 1
+VALUES_FORMAT = 2
 VALUE_MAX_RETURNS, VALUE_MAX_ENTRIES, VALUE_MAX_DEPTH = 40, 300, 3
 VALUE_PLACEHOLDER = "Player-0-00000000"
 VALUE_KEY = re.compile(r"^(?:[a-z_][A-Za-z0-9_]*|[A-Z][A-Z0-9_]*)$")
@@ -3790,8 +4014,14 @@ def _drop_people(name, entry):
         vals = {k: _strip_people(x) for k, x in vals.items()}
     return n, vals
 
+def _value_build(build):
+    if isinstance(build, str) and re.fullmatch(r"[0-9]+(?:[.][0-9]+){3}", build):
+        return tuple(map(int, build.split(".")))
+    return ()
+
+
 def probe_values(sv_path):
-    """({client: {"build": build, "functions": {name: {template: {"n": n, "v": {position: value}}}}}}, redacted) from the CTProbeDB.values that /ctp values saved.
+    """({client: {"build": build, "functions": {name: {template: {"build": build, "n": n, "v": {position: value}}}}}}, redacted) from the CTProbeDB.values that /ctp values saved.
     Everything is checked again here: the function must be on CTProbe's fixed list, the template one of its argument lists, and the value a number,
     boolean, redaction marker or table of those, or a string the game writes (the client's census, maps, spells and items): any other string is redacted."""
     db = sv_json(sv_path).get("CTProbeDB")
@@ -3801,9 +4031,9 @@ def probe_values(sv_path):
     info = db.get("valuesInfo") if isinstance(db.get("valuesInfo"), dict) else {}
     names, tokens = probe_value_names(), probe_value_tokens()
     out, stats = {}, {"redacted": 0}
-    def build_order(item):   # oldest first, so the newest build wins per template and names the client's build
-        return [int(x) if x.isdigit() else 0 for x in re.split(r"[.\s]+", str(item[0]))], str(item[0])
-    for build, fns in sorted(saved.items(), key=build_order):
+    for build, fns in sorted(saved.items(), key=lambda item: _value_build(item[0])):
+        if not _value_build(build):
+            raise ValueError("invalid values build")
         toc = (info.get(build) or {}).get("toc")
         if not isinstance(toc, (int, float)) or isinstance(toc, bool) or not isinstance(fns, dict):
             raise ValueError("%s: the values of build %s have no interface number, so the client is unknown" % (sv_path, build))
@@ -3827,18 +4057,19 @@ def probe_values(sv_path):
                     known = game | set(_value_strings(rec, VALUE_FORMATTER_TEXT))
                 e = _drop_people(name, _value_entry("%s: %s[%s]" % (sv_path, name, k), rec, known, stats))
                 if e:
-                    ok[k] = {"n": e[0], "v": e[1]}
+                    ok[k] = {"build": build, "n": e[0], "v": e[1]}
             if ok:
                 got.setdefault(name, {}).update(ok)   # per template: a function another build measured keeps its other templates
     return out, stats["redacted"]
 
 def merge_values(have, new):
-    """Add the templates of new to have; where both hold a template the one with more returns stays (the later one on a tie)."""
+    """Add the templates of new to have; where both hold a template the one with more returns stays (the newer build on a tie)."""
     for name, templates in new.items():
         mine = have.setdefault(name, {})
         for k, rec in templates.items():
             old = mine.get(k)
-            if isinstance(old, dict) and isinstance(old.get("n"), int) and old["n"] > rec["n"]:
+            if isinstance(old, dict) and isinstance(old.get("n"), int) and (
+                    old["n"], _value_build(old.get("build"))) > (rec["n"], _value_build(rec.get("build"))):
                 continue
             mine[k] = rec
 
@@ -3858,7 +4089,7 @@ def cmd_values(a):
             data["clients"] = old["clients"]   # additive: a function this run did not measure keeps its entry
     for client, rec in found.items():
         have = data["clients"].setdefault(client, {"functions": {}})
-        have["build"] = rec["build"]
+        have["build"] = max(rec["build"], have.get("build"), key=_value_build)
         merge_values(have.setdefault("functions", {}), rec["functions"])
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8", newline="\n") as f:
@@ -4011,6 +4242,59 @@ def gap_readiness(found, client):
     if plan:
         lines.append("%s: the CheckThat self-test plan covers %s (ct verify reads its run)" % (client, " ".join(plan)))
     return lines
+
+def offline_behavior(client):
+    root = os.path.join(ROOT, "tools", "ctprobe")
+    got = addon_tests(os.path.join(root, "CTProbe"), client, tests=os.path.join(root, "behavior"))
+    if len(got["results"]) != 1 or not got["results"][0]["ok"] or len(got["outputs"]) != 1:
+        raise ValueError("offline behavior probe failed for " + client)
+    return json.loads(next(iter(got["outputs"].values())))
+
+
+def compare_behavior(trace, offline=None):
+    """Keep field regressions observable even when provenance blocks verification."""
+    if not isinstance(trace, dict) or type(trace.get("interface")) is not int or not trace.get("build"):
+        raise ValueError("missing behavior build or interface: run /ctp behavior with the current probe and /reload")
+    client = toc_client(trace["interface"])
+    if not client:
+        raise ValueError("unsupported behavior interface")
+
+    def complete(sample):
+        return (isinstance(sample, dict) and sample.get("complete") is True
+                and type(sample.get("interface")) is int and isinstance(sample.get("build"), str) and sample["build"]
+                and type(sample.get("insertedText")) is bool
+                and isinstance(sample.get("clickOrder"), list) and sample["clickOrder"]
+                and isinstance(sample.get("editOrder"), list) and sample.get("dragAnchor"))
+
+    if not complete(trace):
+        raise ValueError("incomplete behavior reading")
+    if offline is None:
+        offline = offline_behavior(client)
+    if not complete(offline):
+        raise ValueError("incomplete offline behavior reading")
+    provenance = [key for key in ("build", "interface") if trace[key] != offline[key]]
+    differences = [key for key in ("clickOrder", "dragAnchor", "editOrder", "insertedText") if trace[key] != offline[key]]
+    return provenance, differences
+
+
+def behavior_diff(trace):
+    provenance, differences = compare_behavior(trace)
+    if provenance:
+        raise ValueError("behavior build or interface differs from the offline client")
+    return differences
+
+
+def cmd_behavior(a):
+    try:
+        trace = sv_json(a.src)["CTProbeDB"]["measure"]["behavior"]
+        differences = behavior_diff(trace)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print("error: cannot compare /ctp behavior:", e, file=sys.stderr)
+        return 2
+    print("%s %s: %s" % (toc_client(trace["interface"]), trace["build"],
+                          "different " + ", ".join(differences) if differences else "all four behavior checks matched"))
+    return int(bool(differences))
+
 
 def cmd_gaps(a):
     try:
@@ -4177,6 +4461,11 @@ def find_wow():
 
 def cmd_collect(a):
     dest = a.dest
+    try:
+        load_refused(dest)
+    except ValueError as exc:
+        print("error:", exc, file=sys.stderr)
+        return 1
     wow = getattr(a, "wow", None)
     if not a.src and not wow and not os.path.isdir(default_src()):
         wow = find_wow()
@@ -4316,10 +4605,58 @@ def tools_ready(which=shutil.which, find_spec=importlib.util.find_spec):
     """True when Python has PyYAML and jsonschema and LuaJIT is on the PATH."""
     return all(find_spec(m) is not None for m in ("yaml", "jsonschema")) and bool(which("luajit"))
 
+def compare_skills(directory):
+    """Compare guidance only. A plugin renames both skills in Markdown during packaging."""
+    from pathlib import Path
+    reference = Path(ROOT) / "skills"
+    if not reference.is_dir():
+        reference = Path(ROOT).parent.parent  # installed <skills>/<plan>/ct
+    target = Path(directory)
+    def names(root):
+        if not (root / "ct-test-plan").exists() and (root / "plan").is_dir():
+            return ("plan", "verify")
+        return ("ct-test-plan", "ct-verify")
+    source_names, target_names = names(reference), names(target)
+    def files(root, folders):
+        result = {}
+        for i, folder in enumerate(folders):
+            for p in (root / folder).iterdir():
+                if p.suffix not in (".md", ".yaml") or not p.is_file():
+                    continue
+                text = p.read_text(encoding="utf-8")
+                if source_names != target_names and p.suffix == ".md":
+                    text = text.replace("ct-test-plan", "plan").replace("ct-verify", "verify")
+                result[(i, p.name)] = hashlib.sha256(text.encode()).digest()
+        return result
+    expected, found = files(reference, source_names), files(target, target_names)
+    for i, folder in enumerate(source_names):
+        if (i, "SKILL.md") not in expected:
+            raise ValueError("missing reference guide in %s" % (reference / folder))
+    changed = []
+    for key in sorted(expected.keys() | found.keys()):
+        if expected.get(key) != found.get(key):
+            status = "missing" if key not in found else "extra" if key not in expected else "different"
+            changed.append("%s/%s (%s)" % (target_names[key[0]], key[1], status))
+    return changed
+
+
 def cmd_doctor(a):
+    changed = []
+    if getattr(a, "compare_skills", None) is not None:
+        if not a.tools or not a.compare_skills.strip():
+            print("doctor --compare-skills needs --tools and a skills directory", file=sys.stderr)
+            return 2
+        try:
+            changed = compare_skills(a.compare_skills)
+        except (OSError, ValueError) as e:
+            print("Cannot compare skill guidance: %s" % e, file=sys.stderr)
+            return 2
+        print("Skill guidance differs:" if changed else "Skill guidance matches.")
+        for entry in changed:
+            print("  " + entry)
     if getattr(a, "tools", False):   # the tools section alone: saved variables play no part in the answer
         print("\n".join(tools_lines()))
-        return 0 if tools_ready() else 1
+        return 0 if tools_ready() and not changed else 1
     plan = getattr(a, "plan", None)
     lines, found = doctor_report(getattr(a, "src", None), getattr(a, "wow", None), want=sv_wanted(load_yaml(plan)) if plan else (WATCH, ()))
     print("\n".join(lines + [""] + tools_lines()))
@@ -4584,7 +4921,8 @@ def collect_src(src, base, dest, want=(WATCH, ()), defined=None):
                 except (ValueError, OSError, TypeError) as e:
                     print("skip run %r: %s" % (rid, e), file=sys.stderr)
                     note_problem(dest, "run %s was not stored: %s" % (rid, " ".join(str(e).split()))); continue
-                clear_refused(dest, rid, run.get("revision"))   # stored now, and as new as the refused one: that refusal is over
+                if res != "conflict":
+                    clear_refused(dest, rid, run.get("revision"))
                 if res == "new":
                     new_runs += 1
                 elif res == "conflict":
@@ -4669,7 +5007,12 @@ def latest_runs(dest, skipped=None):
                 if skipped is not None:
                     skipped.append((os.path.basename(rp), os.path.basename(p), " ".join(str(e).split())))
     if skipped is not None:
-        for rid, info in sorted(load_refused(dest).items()):
+        try:
+            refused = load_refused(dest)
+        except ValueError as exc:
+            skipped.append(("index", "refused.json", str(exc)))
+            refused = {}
+        for rid, info in sorted(refused.items()):
             skipped.append((rid, "the collected copy", info.get("reason", "")))
     return runs
 
@@ -4722,26 +5065,47 @@ def refused_path(dest):
 def load_refused(dest):
     try:
         with open(refused_path(dest), encoding="utf-8") as fh:
-            d = json.load(fh)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
+            data = json.load(fh)
+    except FileNotFoundError:
         return {}
+    except (OSError, ValueError) as exc:
+        raise ValueError("cannot read refused.json: " + str(exc)) from exc
+    if not isinstance(data, dict) or any(not isinstance(info, dict) or not isinstance(info.get("reason"), str)
+                                         for info in data.values()):
+        raise ValueError("invalid refused.json records")
+    return data
+
+
+def save_refused(dest, data):
+    # A stopped collector must leave the previous refusal index intact.
+    tmp = tempfile.NamedTemporaryFile("w", dir=dest, delete=False, encoding="utf-8")
+    try:
+        with tmp:
+            json.dump(data, tmp, indent=1, sort_keys=True)
+        os.replace(tmp.name, refused_path(dest))
+    except BaseException:
+        os.unlink(tmp.name)
+        raise
+
 
 def set_refused(dest, rid, revision, reason):
-    """A run collect could not store because of its format. report and status keep saying so until a later collect stores it."""
+    """Keep the newest refusal when several sources contain the same run."""
     d = load_refused(dest)
+    old = d.get(rid, {}).get("revision")
+    if isinstance(old, int) and (not isinstance(revision, int) or revision < old):
+        return
     d[rid] = {"revision": revision, "reason": reason}
-    with open(refused_path(dest), "w", encoding="utf-8") as fh:
-        json.dump(d, fh, indent=1, sort_keys=True)
+    save_refused(dest, d)
+
 
 def clear_refused(dest, rid, stored_revision=None):
     """Drop the refusal of a run once a revision at least as new as the refused one is stored."""
     d = load_refused(dest)
-    refused = (d.get(rid) or {}).get("revision")
-    if rid in d and not (isinstance(refused, int) and isinstance(stored_revision, int) and stored_revision < refused):
+    refused = d.get(rid, {}).get("revision")
+    if rid in d and not (isinstance(refused, int) and (not isinstance(stored_revision, int) or stored_revision < refused)):
         d.pop(rid)
-        with open(refused_path(dest), "w", encoding="utf-8") as fh:
-            json.dump(d, fh, indent=1, sort_keys=True)
+        save_refused(dest, d)
+
 
 def read_run(path):
     """One stored revision. Raises ValueError (or OSError) when it is not a run record."""
@@ -4837,7 +5201,10 @@ def step_table(r, only=None):
     for sid in step_ids(r):
         if only is not None and sid not in only:
             continue
-        rec = (r.get("steps") or {}).get(sid, {})
+        rec = (r.get("steps") or {}).get(sid)
+        if rec is None:
+            rows.append((sid, "unverified", "none", "0", classify(None)[1]))
+            continue
         done = [a for a in rec.get("attempts") or [] if a.get("verdict")]
         reopened = awaiting_retry(rec)   # Undo or a rerun: the older attempt no longer speaks for the step
         note = "awaiting retry" if reopened else " ".join(((done[-1].get("note") or "") if done else "").splitlines())   # splitlines also splits Unicode line breaks
@@ -4976,38 +5343,52 @@ def run_warnings(runs, expect_version=None, digest=None, addon=None, title=None)
     return out
 
 
+def verdict_counts(r):
+    """Saved verdicts, separate from the evidence-adjusted result counts."""
+    return collections.Counter(rec.get("verdict", "?") for rec in (r.get("steps") or {}).values())
+
+
 def report_text(runs, dest=None, stacks=True, failed_only=False, step=None):
     """The Markdown report. failed_only keeps the runs and steps that failed or are unverified. step (one id) shows every attempt of that step."""
     out = ["# CT report", ""]
     for rid, r in sorted(runs.items()):
-        only = {step} if step else {sid for sid in step_ids(r) if classify((r.get("steps") or {}).get(sid, {}))[0] in ("fail", "unverified")} if failed_only else None
+        records = r.get("steps") or {}
+        results = {sid: classify(records.get(sid))[0] for sid in step_ids(r)}
+        failed = {sid for sid, result in results.items() if result in ("fail", "unverified")}
+        only = {step} if step else failed if failed_only else None
         if failed_only and not only:
             continue
         errs, stks = load_errors(dest, stored_id(rid, r)) if stacks and dest else ({}, {})
-        counts = {}
-        for sid, rec in (r.get("steps") or {}).items():
-            counts[rec.get("verdict", "?")] = counts.get(rec.get("verdict", "?"), 0) + 1
+        counts = verdict_counts(r)
         out.append("## %s (%s, rev %s)" % (rid, r.get("planTitle", r.get("addon")), r.get("revision")))
         out.append("client %s build %s character %s" % (r.get("client"), r.get("build"), r.get("character")))
-        auto = sum(1 for rec in (r.get("steps") or {}).values() if by_checkthat(rec))
+        auto = sum(1 for rec in records.values() if by_checkthat(rec))
         out.append("counts: " + ", ".join("%s=%d" % kv for kv in sorted(counts.items())) + (", auto=%d" % auto if auto else ""))
         cats = category_states(r)
         if cats:
             out.append("categories: " + ", ".join("%s %s %d/%d" % (cid, state, res, tot) if state != "off" else "%s not picked" % cid
                                                    for cid, _, state, res, tot in cats))
         hits, ambiguous = stack_hits(r, stks)
-        bad = [m for m in (classify(rec)[0] for rec in (r.get("steps") or {}).values()) if m in ("fail", "unverified")]
+        bad = [results[sid] for sid in failed]
         out.append("result: " + ("FAIL" if "fail" in bad else "UNVERIFIED" if bad else "ok") + (" (%d fail, %d unverified)" % (bad.count("fail"), bad.count("unverified")) if bad else ""))
+        if counts["pending"] or counts["skip"]:
+            out.append("Outstanding checks include %d pending and %d skipped." % (counts["pending"], counts["skip"]))
         out.append("")
         out.extend(step_table(r, only))
         out.append("")
-        for sid in step_ids(r):
+        for sid in results:
             if only is not None and sid not in only:
                 continue
-            rec = (r.get("steps") or {}).get(sid, {})
+            rec = records.get(sid)
+            if rec is None:
+                out.append("- %s: unverified, %s" % (sid, classify(None)[1]))
+                continue
+            for at in rec.get("attempts") or []:
+                if at.get("build") and at["build"] != r.get("build"):
+                    out.append("- %s attempt %s ran on build %s." % (sid, at.get("n"), at["build"]))
             shots = (run_shots(dest, rid) if dest else {}).get(sid, [])
             mark = ", recorded by CheckThat" if by_checkthat(rec) else ""
-            settled = rec.get("verdict") in ("pass", "skip", "inapplicable") and classify(rec)[0] not in ("fail", "unverified") and not step   # a pass its evidence contradicts keeps its detail
+            settled = rec.get("verdict") in ("pass", "skip", "inapplicable") and sid not in failed and not step   # a pass its evidence contradicts keeps its detail
             def bad_check(at):
                 return any(o.get("result") != "pass" for o in at.get("outcomes") or [])
             earlier = [at for at in rec.get("attempts", []) if at.get("verdict") in ("fail", "unverified") or bad_check(at)] if settled else []   # a pass with a failed diagnostic shows it
@@ -5037,6 +5418,8 @@ SKIP_WHY = {"pending": "not run", "skip": "skipped by the tester", "deselected":
 def classify(rec):
     """(result, why): pass, partial, fail, unverified or skipped. One rule for every report format and --strict.
     A pass or partial claim is held to its required evidence: a contradicted check is a fail, a check with no result is unverified."""
+    if rec is None:
+        return "unverified", "the run has no record of this step"
     v = rec.get("verdict")
     done = [a for a in rec.get("attempts") or [] if a.get("verdict")]
     last = done[-1] if done else {}
@@ -5065,13 +5448,16 @@ def run_model(rid, r, stacks=None, lines=False):
     steps, counts = [], {}
     for sid in step_ids(r):
         rec = (r.get("steps") or {}).get(sid)
-        result, why = classify(rec) if rec is not None else ("unverified", "the run has no record of this step")
+        result, why = classify(rec)
         rec = rec or {}
         counts[result] = counts.get(result, 0) + 1
         done = [a for a in rec.get("attempts") or [] if a.get("verdict")]
         s = {"id": sid, "category": (r.get("cat") or {}).get(sid), "attempt": done[-1].get("n") if done else None, "result": result, "verdict": rec.get("verdict"), "reason": why,
              "attempts": len(rec.get("attempts") or []), "awaitingRetry": awaiting_retry(rec), "recordedByCheckThat": by_checkthat(rec),
              "macroStale": rec.get("macroStale") if isinstance(rec.get("macroStale"), int) else 0}
+        builds = [{"attempt": a.get("n"), "build": a["build"]} for a in rec.get("attempts") or [] if a.get("build")]
+        if builds:
+            s["attemptBuilds"] = builds
         if done and unticked(done[-1]) is not None:
             s["unticked"] = unticked(done[-1])   # actions of the last finished attempt the player did not tick
         if done and done[-1].get("at") == "start":
@@ -5097,7 +5483,8 @@ def run_model(rid, r, stacks=None, lines=False):
         steps.append(s)
     return {"runId": rid, "addon": r.get("addon"), "plan": r.get("planTitle"), "revision": r.get("revision"), "formatRev": r.get("formatRev"),
             "writerVersion": r.get("writerVersion"), "targetVersion": r.get("targetVersion"), "client": r.get("client"),
-            "build": r.get("build"), "character": r.get("character"), "counts": counts,
+            "build": r.get("build"), "character": r.get("character"), "counts": counts, "verdictCounts": verdict_counts(r),
+            **{k: r[k] for k in ("endedAt", "planDigest") if r.get(k) is not None},
             "categories": [{"id": c, "title": t, "state": st, "resolved": a, "total": b} for c, t, st, a, b in category_states(r)],
             "steps": steps}
 
@@ -5121,7 +5508,7 @@ JSON_FORMAT = 1
 # from-md, sv2json and drift are stable because the shipped skills run them.
 STABLE_COMMANDS = ("validate", "compile", "coverage", "replay", "offline", "replay-flow", "lines", "decode", "from-md", "sv2json",
                    "collect", "doctor", "drift", "capture-drift", "report", "show", "browse", "status", "import-results", "diff", "trend", "setup", "recordings", "test", "mutate")
-MAINTAINER_COMMANDS = ("census", "census-diff", "shapes", "values", "gaps")
+MAINTAINER_COMMANDS = ("verify-addon", "census", "census-diff", "shapes", "values", "gaps", "behavior")
 MAINTAINER_NOTE = "maintainer tool, output may change: "
 
 def report_json(runs, dest=None, with_stacks=False, with_lines=False):
@@ -5218,7 +5605,12 @@ def status_data(dest, now=None):
                      "formatRev": r.get("formatRev"), "writerVersion": r.get("writerVersion")})
         if size > MAX_INFLATED * 0.8:
             problems.append("run %s: about %d of %d bytes: close to the export limit" % (rid, size, MAX_INFLATED))
-    for rid, info in sorted(load_refused(dest).items()):
+    try:
+        refused = load_refused(dest)
+    except ValueError as exc:
+        problems.append(str(exc))
+        refused = {}
+    for rid, info in sorted(refused.items()):
         problems.append("run %s: not stored, %s" % (rid, info.get("reason", "format not readable")))
     log = os.path.join(dest, "problems.log")
     if os.path.exists(log):
@@ -5709,7 +6101,9 @@ def load_env(paths=None):
 
 def installed_dest_warning(a):
     """A warning when a command uses the default evidence folder of an installed bundle, which an update replaces; else None."""
-    uses = {"collect", "status", "report", "import-results", "show", "browse", "diff", "trend", "drift"}
+    if a.cmd == "verify-addon" and a.offline_only:
+        return None
+    uses = {"verify-addon", "collect", "status", "report", "import-results", "show", "browse", "diff", "trend", "drift"}
     if not (a.cmd in uses or (a.cmd == "replay" and a.run) or (a.cmd == "coverage" and a.evidence)):
         return None
     if getattr(a, "dest", None) != os.path.join(ROOT, "evidence") or os.path.exists(os.path.join(ROOT, ".git")):
@@ -5749,13 +6143,30 @@ def main(argv=None):
     p.add_argument("--all-shots", dest="all_shots", action="store_true", help="copy screenshots that matched no attempt to runs/<id>/unassigned-shots/ of the nearest run")
     p = sub.add_parser("setup", help="create the per-user Python environment with the tools' requirements (PyYAML, jsonschema) that the ct launcher and the skills use; needs Python 3 with venv and network access once")
     p = sub.add_parser("doctor", help="say where collect looks for saved variables, what it finds, the file times and the likely reason for a miss (reads folder listings only)"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder"); p.add_argument("--plan", help="look for the files collect --plan would copy"); p.add_argument("--tools", action="store_true", help="check only Python, its packages and LuaJIT (exit 0 when ready); saved variables are not read")
+    p.add_argument("--compare-skills", metavar="DIR", help="with --tools, compare this toolkit's guides and examples with a directory containing both skills")
     p = sub.add_parser("recordings", help="turn the CTProbe saved variables (CTProbe.lua after /ctp record and /reload) into <folder>/<client>.json, the recorded calls a plan mock can name (docs/authoring-plans.md, Record your own calls)"); p.add_argument("--src", help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="folder for the recording, such as a folder in your addon's repository that the plan's offline.recordings names (default in a checkout: tools/recordings; an installed copy of the tools needs -o, because an update replaces it)"); p.add_argument("--merge", action="store_true", help="keep the calls of the existing file that this run did not record (this run wins where both have a call)"); p.add_argument("--contribute", action="store_true", help="print, between markers, the calls this run recorded that tools/recordings/<client>.json lacks or holds in another shape and that fit signatures.json, ready for a pull request (docs/harvesting.md); writes no file, so an installed copy needs no -o"); p.add_argument("--suggest", metavar="FOLDER", help="run the addon's ct tests in FOLDER and print the /ctp record lines for the game calls that answered nothing (#372); writes no file"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="with --suggest: one client only"); p.add_argument("--tests", metavar="DIR", help="with --suggest: the addon's ct tests folder, as for ct test --tests")
     p = sub.add_parser("shapes", help=MAINTAINER_NOTE + "merge the counts and types that /ctp shapes saved (CTProbe.lua after /reload) into tools/clients/measured-shapes.json, one entry for each undocumented read-only function"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-shapes.json)")
+    p = sub.add_parser("verify-addon", help=MAINTAINER_NOTE + "verify required scenarios, seeded faults and live checks on both clients")
+    p.add_argument("addon")
+    p.add_argument("plan")
+    p.add_argument("--expect-version", required=True)
+    p.add_argument("--scenarios", help="default: ADDON/tests/scenarios.json")
+    p.add_argument("--hooks", help="trusted Lua replay hooks for full and focused replay")
+    p.add_argument("--dest", default=os.path.join(ROOT, "evidence"))
+    p.add_argument("--probe", action="append", default=[], help="saved CTProbe.lua after /ctp behavior, once per client")
+    p.add_argument("--jobs", type=int, help="parallel test processes (default: available CPUs up to 8)")
+    p.add_argument("--offline-only", action="store_true", help="check only the offline criteria in CI")
+    p.add_argument("--handoff", metavar="DIR", help="write plan.ct and a replayed guide.txt for remaining client checks")
+    p.add_argument("--out", help="write the report to this file instead of stdout")
+    p = sub.add_parser("behavior", help=MAINTAINER_NOTE + "compare /ctp behavior with the same client build offline")
+    p.add_argument("--src", required=True, help="CTProbe.lua saved after /ctp behavior")
     p = sub.add_parser("gaps", help=MAINTAINER_NOTE + "check and merge the gap readings that CTProbe v19 saved (CTProbe.lua after /reload) into tools/clients/measured-gaps.json, and print what each client still needs (#424)"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-gaps.json)"); p.add_argument("--check", action="store_true", help="print what is collected and what is left; write nothing")
     p = sub.add_parser("values", help=MAINTAINER_NOTE + "merge the return values that /ctp values saved (CTProbe.lua after /reload) into tools/clients/measured-values.json: numbers, booleans, tables of those and only the strings the game writes, re-checked here"); p.add_argument("--src", required=True, help="the CTProbe.lua saved-variables file from the game folder"); p.add_argument("-o", dest="out", help="the file to write (default: tools/clients/measured-values.json)")
     p = sub.add_parser("census", help=MAINTAINER_NOTE + "write tests/manifests/<client>-<build>.json from the census that /ct census saved (docs/harvesting.md), or compare two manifests with --diff OLD NEW"); p.add_argument("--src", default=os.environ.get("CT_WTF"), help="one WTF folder; wins over --wow"); p.add_argument("--wow", default=os.environ.get("CT_WOW"), help="game folder; reads _classic_era_ and _forever_"); p.add_argument("-o", help="folder for the manifests (default: tests/manifests)"); p.add_argument("--diff", nargs=2, metavar=("OLD", "NEW"), help="print added, removed and type-changed names between two manifests")
     p = sub.add_parser("test", help="run the addon's own tests (tests/test_*.lua and tests/*_test.lua that call ct.test) in the fake client, once for each client the folder has a TOC for (needs luajit; docs/addon-tests.md). It runs the addon's Lua and the tests: use addons you trust"); p.add_argument("folder", nargs="?", default=".", help="the addon's folder, the one with its TOC files (default: the current folder)"); p.add_argument("--client", choices=("era", "forever", "both"), default="both", help="run one client only (default: each client the folder has a TOC for)"); p.add_argument("--name", help="run only the tests whose name contains this text"); p.add_argument("--recordings", help="your own recordings folder (ct recordings -o), for mocks that name a recording"); p.add_argument("--tests", metavar="DIR", help="run the test_*.lua and *_test.lua in this folder instead of <folder>/tests, for tests kept outside the folder the addon ships"); p.add_argument("-j", "--jobs", type=int, default=None, help="parallel test processes (default: CPU count up to 8; 1 runs one at a time)"); p.add_argument("--fail-fast", action="store_true", help="stop after the first failing test file"); p.add_argument("--no-optional-deps", dest="optional_deps", action="store_false", default=True, help="skip OptionalDeps sibling addons (load RequiredDeps only)"); p.add_argument("--strict", action="store_true", help="fail on errors reaching the error handler, unmodeled stub calls, and census globals read as nil"); p.add_argument("--confidence", action="store_true", help="print a behavioral confidence summary (unmodeled stubs, typed defaults, guessed keys, nil reads, handled errors per client)"); p.add_argument("--confidence-min", dest="confidence_min", choices=("LOW", "PARTIAL", "HIGH"), help="exit 1 when any client's behavioral confidence is below this level"); p.add_argument("--format", choices=("text", "json", "junit"), default="text", help="output format (default: text)"); p.add_argument("-o", "--out", metavar="FILE", help="write output to this file instead of stdout"); p.add_argument("--watch", action="store_true", help="re-run tests when addon or test files change (#475)"); p.add_argument("--watch-interval", dest="watch_interval", type=float, default=1.0, help="seconds between file polls in --watch mode (default: 1.0)"); p.add_argument("--once", action="store_true", help="with --watch: exit after one run")
+    p.add_argument("--require-scenarios", metavar="FILE", help="require a JSON map of client to scenario to named assertion labels and optional event sequences")
     p = sub.add_parser("drift", help="compare what the offline block predicts (offline.predicts) with the steps of real runs, for each client (needs luajit). It runs the addon's Lua: use addons you trust"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons(), help="folder that holds the addon checkouts (as for offline)"); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--format", choices=("text", "json"), default="text"); p.add_argument("--expect-version", dest="expect_version", help="compare only runs of this addon version (the version of the checkout under test)"); p.add_argument("--strict", action="store_true", help="exit 1 when a prediction was wrong or no step was compared")
+    p.add_argument("--require-evidence", action="store_true", help="require current, checked evidence for every prediction (needs --expect-version)")
     p = sub.add_parser("capture-drift", help="emit /ctp record commands for steps where offline predictions drifted from real runs"); p.add_argument("plan"); p.add_argument("--addons", default=default_addons()); p.add_argument("--tests", help="addon folder whose ct test suite (predicts option) is also compared"); p.add_argument("--dest", default=os.path.join(ROOT, "evidence")); p.add_argument("--specs", help=specs_help); p.add_argument("--expect-version", dest="expect_version"); p.add_argument("--format", choices=("text", "json"), default="text")
     p = sub.add_parser("mutate", help="run mutation testing against an addon's ct test suite"); p.add_argument("addon", help="addon checkout folder"); p.add_argument("--files", nargs="+", help="glob(s) to limit mutated files"); p.add_argument("--limit", type=int, default=0); p.add_argument("--seed", type=int, default=1); p.add_argument("--jobs", type=int, default=1); p.add_argument("--timeout", type=int, default=60); p.add_argument("--client", choices=("era", "forever")); p.add_argument("--format", choices=("md", "json"), default="md"); p.add_argument("--list", action="store_true", dest="list_only")
     p = sub.add_parser("census-diff", help="maintainer tool, output may change: compare two client census JSON snapshots and report API, widget, enum, CVar, frame, and template changes"); p.add_argument("old", help="older census JSON"); p.add_argument("new", help="newer census JSON"); p.add_argument("--format", choices=("text", "json"), default="text")
@@ -5834,9 +6245,6 @@ def main(argv=None):
         w = version_lag_warning(plan, plan_toc(plan, a.addon_src))
         if w:
             print("warning: " + w, file=sys.stderr)  # stdout may be the compiled string
-        rev, _ = plan_needs(plan)
-        if rev > 1 or "needs" in plan:   # a revision 1 plan compiles as before, so its string and digest do not change
-            plan["needs"] = max(rev, plan.get("needs", 1))
         s = encode(merge_sections(plan))
         if len(s) > MAX_ENCODED:
             print("error: the compiled plan is %d characters; the game imports at most %d. Split it into a plan set, or shorten its text" % (len(s), MAX_ENCODED), file=sys.stderr)
@@ -5936,6 +6344,8 @@ def main(argv=None):
         def _watch_mtimes():
             roots = [a.folder] + ([a.tests] if a.tests else [])
             snap = {}
+            if a.require_scenarios and os.path.isfile(a.require_scenarios):
+                snap[a.require_scenarios] = os.path.getmtime(a.require_scenarios)
             for root in roots:
                 if not root or not os.path.isdir(root):
                     continue
@@ -5951,12 +6361,13 @@ def main(argv=None):
 
         def _run_once():
             try:
+                required = scenario_requirements(a.require_scenarios) if a.require_scenarios else {}
                 got = addon_tests(a.folder, None if a.client == "both" else a.client, a.name, a.recordings, a.tests,
-                                  jobs=a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict, optional_deps=a.optional_deps)
-            except ValueError as e:
+                                  jobs=a.jobs, fail_fast=a.fail_fast, fail_on_error=a.strict, optional_deps=a.optional_deps, check_scenarios=required)
+            except (ValueError, OSError) as e:
                 print("error:", e, file=sys.stderr); return 2
             res = got["results"]
-            if not any(r["name"] for r in res) and all(r["ok"] for r in res):
+            if not required and not any(r["name"] for r in res) and all(r["ok"] for r in res):
                 ran = " or ".join(got["clients"])
                 if got["leftOut"]:
                     print("error: no test runs on %s: every test%s has clients without it" % (ran, " that matches %r" % a.name if a.name else ""), file=sys.stderr); return 2
@@ -5965,25 +6376,50 @@ def main(argv=None):
             manifests = census_manifests()
             strict_failures = strict_test_failures(got, manifests) if a.strict else []
             bad = sum(not r["ok"] for r in res)
-            conf = confidence_report(got) if (a.confidence or a.confidence_min) else None
-            conf_fail = bool(a.confidence_min and conf and any(CONFIDENCE_RANK.get(c["level"], 0) < CONFIDENCE_RANK[a.confidence_min] for c in conf.values()))
+            conf = confidence_report(got) if (a.confidence or a.confidence_min or required) else None
+            scenarios = scenario_report(got, required)
+            gates = []
+            if a.confidence_min:
+                for client, c in conf.items():
+                    if CONFIDENCE_RANK.get(c["level"], 0) < CONFIDENCE_RANK[a.confidence_min]:
+                        gates.append("%s confidence %s below %s" % (client, c["level"], a.confidence_min))
+            for row in scenarios:
+                if row["status"] != "verified":
+                    gates.append("%s scenario %s: %s (missing checks: %s)" % (
+                        row["client"], row["scenario"], row["status"], ", ".join(row["missingChecks"]) or "none"))
+                    if row.get("missingEvents"):
+                        gates[-1] += " missing event sequence: " + " -> ".join(
+                            f'{ev["event"]} ({ev["source"]})' if isinstance(ev, dict) else ev for ev in row["missingEvents"])
+            failed = bool(bad or strict_failures or gates)
             if a.format == "json":
                 payload = test_json(got, strict=a.strict, strict_failures=strict_failures)
                 if conf is not None:
                     payload["confidence"] = conf
+                if scenarios:
+                    payload["scenarios"] = scenarios
+                    if any("matchedEvents" in row for row in scenarios):
+                        qualified = any(isinstance(e, dict) for row in scenarios
+                                        for key in ("matchedEvents", "missingEvents") for e in row.get(key, []))
+                        payload["format"] = 3 if qualified else 2
+                if conf and any(c.get("chosenDefaults") for c in conf.values()):
+                    payload["format"] = 4
+                if conf and any(c.get("mockAnswers") for c in conf.values()):
+                    payload["format"] = 5
+                if gates:
+                    payload.update(ok=False, gateFailures=gates)
                 out_text = json.dumps(payload, indent=1, sort_keys=True) + "\n"
                 if a.out:
                     write_out(a.out, out_text)
                 else:
                     print(out_text, end="")
-                return 1 if (bad or strict_failures or conf_fail) else 0
+                return 1 if failed else 0
             if a.format == "junit":
-                out_text = test_junit(got, strict_failures=strict_failures)
+                out_text = test_junit(got, strict_failures=strict_failures + gates)
                 if a.out:
                     write_out(a.out, out_text)
                 else:
                     print(out_text, end="")
-                return 1 if (bad or strict_failures) else 0
+                return 1 if failed else 0
             lines = []
             for i, r in enumerate(res):
                 what = "%s  %s" % (r["file"], r["name"]) if r["name"] else r["file"]
@@ -6008,6 +6444,9 @@ def main(argv=None):
                 lines.append("skipped %d file(s) that do not call ct.test: %s" % (len(got["skipped"]), ", ".join(got["skipped"][:5]) + (", ..." if len(got["skipped"]) > 5 else "")))
             for msg in strict_failures:
                 lines.append("strict: " + msg)
+            if scenarios:
+                lines.append("Scenarios: %d of %d verified" % (sum(r["status"] == "verified" for r in scenarios), len(scenarios)))
+            lines.extend("gate: " + msg for msg in gates)
             summary = "test: %d passed, %d failed" % (len(res) - bad, bad)
             if strict_failures:
                 summary += ", %d strict" % len(strict_failures)
@@ -6019,7 +6458,7 @@ def main(argv=None):
                 write_out(a.out, out_text)
             else:
                 print(out_text, end="")
-            return 1 if (bad or strict_failures or conf_fail) else 0
+            return 1 if failed else 0
 
         if not a.watch:
             return _run_once()
@@ -6066,6 +6505,11 @@ def main(argv=None):
         return cmd_shapes(a)
     if a.cmd == "values":
         return cmd_values(a)
+    if a.cmd == "verify-addon":
+        import verify_addon
+        return verify_addon.command(a)
+    if a.cmd == "behavior":
+        return cmd_behavior(a)
     if a.cmd == "gaps":
         return cmd_gaps(a)
     if a.cmd == "doctor":
@@ -6093,10 +6537,15 @@ def main(argv=None):
         except (ValueError, OSError, TypeError, KeyError) as e:
             print("not imported:", e, file=sys.stderr); return 1
         if res == "conflict":
+            msg = "run %s revision %s already stored with different content" % (safe_name(run["runId"]), run.get("revision"))
+            note_problem(a.dest, msg)
             print("not imported: run %s revision %s is already stored with different content" % (run["runId"], run.get("revision")), file=sys.stderr)
             return 1
         print("imported" if res == "new" else "already imported", run["runId"], "rev", run.get("revision")); return 0
     if a.cmd == "drift":
+        if a.require_evidence and not a.expect_version:
+            print("error: --require-evidence needs --expect-version", file=sys.stderr)
+            return 2
         plan = load_yaml(a.plan)
         try:
             plan_preds = predictions(plan, a.addons, plan_requirements(plan, a.plan, a.specs)) if (plan.get("offline") or {}).get("predicts") else {}
@@ -6104,10 +6553,31 @@ def main(argv=None):
             all_preds = merge_predictions(plan_preds, test_preds)
             if not all_preds:
                 all_preds = predictions(plan, a.addons, plan_requirements(plan, a.plan, a.specs))
-            rep = drift_report(all_preds, latest_runs(a.dest), plan.get("addon"), plan.get("title"), a.expect_version)
-        except (ValueError, RuntimeError) as e:
+            skipped = []
+            runs = latest_runs(a.dest, skipped if a.require_evidence else None)
+            rep = drift_report(all_preds, runs, plan.get("addon"), plan.get("title"), a.expect_version)
+            if a.require_evidence:
+                builds = {}
+                for fl in all_preds:
+                    key = FLAVOR.get(fl, fl)
+                    if key not in CLIENT_ALIAS:
+                        raise ValueError("unknown prediction client: " + str(fl))
+                    with open(os.path.join(ROOT, "tools", "clients", key + ".json"), encoding="utf-8") as f:
+                        builds[key] = json.load(f).get("build")
+                    if not builds[key]:
+                        raise ValueError("missing census build for " + key)
+                rep["evidence"] = drift_evidence(all_preds, runs, merge_sections(plan), a.expect_version, builds)
+                conflicts = revision_conflicts(a.dest)
+                if conflicts:
+                    rep["evidence"].update(complete=False, conflictingRevisions=conflicts)
+                if skipped:
+                    rep["evidence"].update(complete=False, unreadableRevisions=len(skipped))
+        except (ValueError, RuntimeError, OSError, KeyError) as e:
             print("error:", e, file=sys.stderr); return 2
-        print(json.dumps(dict(rep, format=JSON_FORMAT), indent=1) if a.format == "json" else drift_text(rep))
+        fmt = 2 if rep.get("evidence", {}).get("conflictingRevisions") else JSON_FORMAT
+        print(json.dumps(dict(rep, format=fmt), indent=1) if a.format == "json" else drift_text(rep))
+        if a.require_evidence and not rep["evidence"]["complete"]:
+            return 1
         return 1 if a.strict and (rep["drift"] or not any(s["total"] for s in rep["flavors"].values())) else 0
     if a.cmd == "capture-drift":
         plan = load_yaml(a.plan)

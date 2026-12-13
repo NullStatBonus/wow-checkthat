@@ -64,6 +64,12 @@ end
 function M.tocFiles(text, gameTypes, ext, resolve)
     ext = ext or "lua"
     local files = {}
+    local allowedTypes = text:match("##%s*AllowLoadGameType:%s*([^\r\n]+)")
+    if allowedTypes then
+        local matches = false
+        for t in pairs(tagList(allowedTypes)) do if gameTypes[t] then matches = true end end
+        if not matches then return files end
+    end
     for line in text:gmatch("[^\r\n]+") do
         if not line:match("^%s*#") and line:match("%S") then
             local path = line:gsub("%s+%[.*$", ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -124,7 +130,7 @@ function M.intrinsics(folder, client)
                 local d = item.def
                 local scripts = {}
                 for _, s in ipairs(d.scripts or {}) do
-                    if s.method or s.func then scripts[#scripts + 1] = { handler = s.handler, method = s.method, func = s.func, inherit = s.inherit } end
+                    if s.method or s.func then scripts[#scripts + 1] = { handler = s.handler, method = s.method, func = s.func, inherit = s.inherit, intrinsicOrder = s.intrinsicOrder } end
                 end
                 out[d.name] = { name = d.name, type = d.type, mixin = d.mixin, keyValues = #d.keyValues > 0 and d.keyValues or nil,
                     scripts = scripts, intrinsic = true, inherits = d.inherits,
@@ -152,13 +158,29 @@ M.TOC_SUFFIX = { era = { "_Vanilla", "_Classic" }, forever = { "_Mainline", "_Ca
 M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame", "Blizzard_ChatFrameBase", "Blizzard_UIParent",
     "Blizzard_UIParentPanelManager", "Blizzard_HelpPlate", "Blizzard_ObjectAPI", "Blizzard_ActionBar", "Blizzard_AuraContainer",
     "Blizzard_PersonalResourceDisplay", "Blizzard_EditMode", "Blizzard_UIPanels_Game", "Blizzard_FrameXML", "Blizzard_UnitFrame",
-    "Blizzard_RaidWarning", "Blizzard_DeprecatedChatInfo", "Blizzard_CharacterFrame" }
--- Files the late pass does not run (empty since #417: DropdownButton frames carry intrinsic = "DropdownButton").
-M.LATE_SKIP = {}
+    "Blizzard_RaidWarning", "Blizzard_DeprecatedChatInfo", "Blizzard_CharacterFrame", "Blizzard_UnitPopupShared", "Blizzard_UnitPopup",
+    "Blizzard_MapCanvas", "Blizzard_SharedMapDataProviders", "Blizzard_ChatFrame",
+    "Blizzard_ManagedFrameSystem", "Blizzard_Minimap", "Blizzard_UIWidgets", "Blizzard_PagedContent", "Blizzard_ObjectiveTracker",
+    "Blizzard_SpellSearch", "Blizzard_SharedTalentUI", "Blizzard_VisualAlerts", "Blizzard_CooldownViewer",
+    "Blizzard_SettingsDefinitions_Frame", "Blizzard_CombatAudioAlerts",
+    "Blizzard_Settings_Shared", "Blizzard_AddonList", "Blizzard_SocialToast", "Blizzard_Channels",
+    "Blizzard_GuildControlUI", "Blizzard_Communities", "Blizzard_AddFriend", "Blizzard_SocialUIShared", "Blizzard_FriendsFrame",
+    "Blizzard_QuickJoin", "Blizzard_RecentAllies", "Blizzard_RecruitAFriend", "Blizzard_SocialUI",
+    "Blizzard_RaidFrame", "Blizzard_CompactRaidFrames", "Blizzard_TimeManager",
+    "Blizzard_GameTooltip", "Blizzard_AutoComplete", "Blizzard_GroupFinder", "Blizzard_GroupFinder_VanillaStyle",
+    "Blizzard_QueueStatusFrame", "Blizzard_WorldMap", "Blizzard_NamePlates", "Blizzard_GamepadSmartNavigation",
+    "Blizzard_MicroMenu", "Blizzard_MainMenuBarBagButtons", "Blizzard_OverrideActionBar", "Blizzard_GameMenu",
+    "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game" }
+M.LATE_SKIP = {
+    -- Share the bag registrations owned by fake_bagmanager.lua with source layouts.
+    ["Blizzard_MainMenuBarBagButtons/Shared/MainMenuBarBagManager.lua"] = true,
+    -- The cooldown viewer's engine-only aura proxy requires secret unwrapping.
+    ["Blizzard_CooldownViewer/CooldownViewerSecure.lua"] = true,
+}
 M.LATE_SET = {}
 for _, name in ipairs(M.LATE_ADDONS) do M.LATE_SET[name] = true end
 function M.readToc(folder, addon, client, late)
-    local base = folder .. "/" .. addon .. "/" .. addon
+    local base = folder .. "/" .. addon .. "/" .. (addon == "Blizzard_AddonList" and "Blizzard_AddOnList" or addon)
     if not late then return readFile(base .. ".toc") end
     local plain = readFile(base .. ".toc")
     if plain then return M.LATE_SET[addon] and plain or nil end
@@ -205,7 +227,12 @@ function M.luaFiles(folder, addon, toc, gameTypes, client, late)
             if readFile(folder .. "/" .. addon .. "/" .. try) then return try end
         end
     end
-    for _, rel in ipairs(M.tocFiles(toc, gameTypes, "any", late and resolve or nil)) do walk(rel) end
+    -- A utility extension must see the shared table its sibling created. Panel scripts still
+    -- run late, after the frame and event guards are in place.
+    local function utility(path)
+        if addon == "Blizzard_FrameXMLUtil" and path:gsub("\\", "/") == "[Family]/AuraUtil.lua" then return resolve(path) end
+    end
+    for _, rel in ipairs(M.tocFiles(toc, gameTypes, "any", late and resolve or utility)) do walk(rel) end
     return out, xmls
 end
 
@@ -228,7 +255,9 @@ function M.sourceTemplates(folder, client, wanted)
     local X = (M.loadfile or loadfile)(M.here .. "/fake_xml.lua")()
     local addons = {}
     for _, a in ipairs(M.ADDONS) do addons[#addons + 1] = a end
-    for _, a in ipairs(M.LATE_ADDONS) do addons[#addons + 1] = a end
+    for _, a in ipairs(M.LATE_ADDONS) do
+        if a ~= "Blizzard_StaticPopup_Game" and a ~= "Blizzard_SettingsDefinitions_Frame" and a ~= "Blizzard_Game" then addons[#addons + 1] = a end
+    end
     local function scan(children)
         for _, el in ipairs(children or {}) do
             local a = el.attrs or {}
@@ -276,7 +305,18 @@ function M.index(folder, client, late)
         end
         if toc then
             for _, rel in ipairs(M.luaFiles(folder, addon, toc, gameTypes, client, late)) do
-              if not skip[rel] then
+              local filename = rel:match("[^/]+$")
+              -- Definitions only. Skip settings registration, event routing and startup.
+              local include = true
+              if addon == "Blizzard_SettingsDefinitions_Frame" then
+                  include = rel == "CombatAudioAlertConstants.lua" or rel == "CombatAudioAlertUtil.lua"
+              elseif addon == "Blizzard_StaticPopup_Game" then
+                  include = filename == "GameDialogDefs.lua" or filename == "GameDialogDefsUtil.lua"
+              elseif addon == "Blizzard_Game" then
+                  include = client == "forever" and (rel == "Shared/GameEvent.lua" or filename == "EventImplementation.lua"
+                      or filename == "EventImplementationUtils.lua")
+              end
+              if not skip[rel] and include then
                 local path = folder .. "/" .. addon .. "/" .. rel
                 local text = readFile(path)
                 local id = addon .. "/" .. rel
@@ -284,7 +324,7 @@ function M.index(folder, client, late)
                 if text and not index.text[id] then
                     index.files[#index.files + 1] = id
                     index.text[id] = { text = text, path = path }
-                    M.scan(text, id, index.byName)
+                    if addon ~= "Blizzard_StaticPopup_Game" then M.scan(text, id, index.byName) end
                 end
               end
             end
@@ -293,12 +333,28 @@ function M.index(folder, client, late)
     return index
 end
 
+-- Static checkboxes in ChatConfigFrame. Dynamic channel lists are rebuilt from live memberships.
+local chatOptions = {
+    CHAT_CONFIG_CHAT_LEFT = true, CHAT_CONFIG_CHAT_CREATURE_LEFT = true, CHAT_CONFIG_OTHER_COMBAT = true,
+    CHAT_CONFIG_OTHER_PVP = true, CHAT_CONFIG_OTHER_SYSTEM = true, COMBAT_CONFIG_MESSAGESOURCES_BY = true,
+    COMBAT_CONFIG_MESSAGESOURCES_TO = true, COMBAT_CONFIG_MESSAGETYPES_LEFT = true,
+    COMBAT_CONFIG_MESSAGETYPES_MISC = true, COMBAT_CONFIG_MESSAGETYPES_RIGHT = true,
+}
+
 -- Runs every indexed file in the sandbox. Returns the sandbox table E (what the files defined) and { loaded = {...}, skipped = { id = error } }.
 function M.sandbox(index, st, late)
     local loading, journal = true, nil
     loadingNow = true
     local E = {}
-    local proxy = setmetatable({}, { __index = function(_, k) local v = rawget(E, k); if v == nil then v = _G[k] end return v end,
+    -- Client-specific files extend shared settings and mixins in place. If a shared definition
+    -- failed, never let an extension mutate the census table behind the sandbox.
+    local function fallback(k)
+        if loading and late and type(k) == "string" and (chatOptions[k] or k == "Settings" or k == "GameEvent" or k == "UnitFrameUtil"
+            or k:match("^UnitPopup") or k:match("^MapCanvas") or k:match("ObjectiveTracker.*Mixin$")
+            or k:match("DataProviderMixin$")) then return nil end
+        return _G[k]
+    end
+    local proxy = setmetatable({}, { __index = function(_, k) local v = rawget(E, k); if v == nil then v = fallback(k) end return v end,
         __newindex = function(_, k, v) E[k] = v end })
     -- Load-time answers for what the game's engine gives a file as it loads (chosen, not measured; docs/contracts.md): a function the (gap H12)
     -- census only stubs answers an inert value (a table that is empty to ipairs, callable, and a valid table key), so a file that
@@ -320,8 +376,11 @@ function M.sandbox(index, st, late)
         end
         return v
     end
+    local currentAddon, panelDelegate
     local function quietFrame(...)
         local f = _G.CreateFrame(...)
+        if not loading then return f end
+        if currentAddon == "Blizzard_UIParentPanelManager" then panelDelegate = f end
         if type(f) == "table" then for _, m in ipairs({ "RegisterEvent", "RegisterUnitEvent", "RegisterAllEvents" }) do rawset(f, m, function() end) end end
         return f
     end
@@ -329,8 +388,11 @@ function M.sandbox(index, st, late)
         local real = _G.EventRegistry
         local v = real[name]
         if type(v) ~= "function" then return v end
-        if type(name) == "string" and name:find("^Register") then return function() end end
-        return function(_, ...) return v(real, ...) end
+        local register = type(name) == "string" and name:find("^Register")
+        return function(_, ...)
+            if loading and register then return end
+            return v(real, ...)
+        end
     end })
     local enumIds, enumView = 0, nil
     local function enumOf(real)
@@ -341,23 +403,66 @@ function M.sandbox(index, st, late)
         end })
     end
     local enumViews = {}
+    -- Resolve only sibling files already executed from this addon's TOC.
+    local exports = {}
+    local function importer(addon)
+        return function(name)
+            local key = type(name) == "string" and name:match("^%.([%w_]+)$")
+            local value = key and exports[addon .. "/" .. key .. ".lua"]
+            if value == nil then error("unavailable local UI module", 2) end
+            return value
+        end
+    end
+    -- UnitFrameUtil copies native methods at load time. Use the widget's method table
+    -- so an instance-level override cannot intercept these display updates.
+    local function regionMetatable()
+        local methods = {}
+        for _, name in ipairs({ "IsObjectType", "SetTexture", "SetAtlas", "SetShown", "GetHeight", "SetSize",
+            "SetTexCoord", "SetVertexColor", "SetText" }) do
+            methods[name] = function(region, ...)
+                local mt = getmetatable(region)
+                local fn = type(mt) == "table" and type(mt.__index) == "table" and mt.__index[name]
+                if fn then return fn(region, ...) end
+            end
+        end
+        return { __index = methods }
+    end
     local engine = {
         -- Wraps a function so secure code can call it (a plain pass-through: no taint is modelled here).
         CreateSecureDelegate = function(fn) return function(...) return fn(...) end end,
+        securecopy = _G.CopyTable, -- ordinary fixture data only, no secure execution
         issecretvalue = function(v) local f = rawget(_G, "issecretvalue"); return type(f) == "function" and f(v) or false end,
-        GetCurrentEnvironment = function() return {} end, -- the game returns the global table; a scratch one keeps what a file stores in it out of the fake client
+        GetCurrentEnvironment = function() return proxy end, -- read named frames and keep writes in the sandbox
     }
     setmetatable(E, {
         __index = function(_, k)
             if k == "_G" then return proxy end
+            if loading and currentAddon == "Blizzard_UnitFrame" and (k == "GetTextureMetatable" or k == "GetFontStringMetatable") then
+                return regionMetatable
+            end
+            -- Blizzard_AuraButtonTooltip.xml creates a private frame in the secure
+            -- environment. The public inbound delegates change its styles.
+            if not loading and k == "AuraButtonTooltip" and rawget(E, "AuraContainerUtil") and st.getAuraTooltip then
+                return st.getAuraTooltip()
+            end
+            -- The tracker XML and its world-entry bootstrap do not run offline.
+            if loading and currentAddon == "Blizzard_ObjectiveTracker" and k == "EventUtil" then
+                return { ContinueAfterAllEvents = function() end }
+            end
+            if k == "import" and loading and late then return importer(currentAddon) end
             -- Late pass: a frame a panel file makes at load takes no events, as its XML-built frame would take none here (a handler of a
             -- panel that was never built would run on VARIABLES_LOADED and fail).
-            if late and k == "CreateFrame" and type(_G.CreateFrame) == "function" then return quietFrame end
+            if loading and late and k == "CreateFrame" and type(_G.CreateFrame) == "function" then return quietFrame end
             -- Late pass: a callback a file registers on EventRegistry for a frame event (ColorManager's VARIABLES_LOADED) would run when the fake client fires it.
-            if late and k == "EventRegistry" and type(_G.EventRegistry) == "table" then return quietRegistry end
+            if loading and late and k == "EventRegistry" and type(_G.EventRegistry) == "table" then return quietRegistry end
+            -- SharedXMLBase defines this private helper before the settings
+            -- scripts run. Environment cleanup keeps it out of the census.
+            if loading and late and k == "CreateSecureMixinCopy" and st.uiSource and st.uiSource.env then
+                return rawget(st.uiSource.env, k)
+            end
             local e = engine[k]
             if e ~= nil and (rawget(_G, k) == nil or isStub[rawget(_G, k)]) then return e end
-            local v = _G[k]
+            local v = fallback(k)
             if loading then
                 if type(v) == "table" and type(k) == "string" and k:match("^C_") then return view(v, k) end
                 if type(v) == "function" and isStub[v] then return inertCall end
@@ -399,22 +504,92 @@ function M.sandbox(index, st, late)
             end
         end })
     local report = { loaded = {}, skipped = {} }
-    local addonTables = {}
+    -- Ordinary fixture aura IDs can use a private map. This does not grant
+    -- the viewer access to secret values or emulate secure execution.
+    local addonTables = { Blizzard_CooldownViewer = { CreateSecureAuraInstanceMap = function() return {} end } }
+    -- Chat options and dialog files patch fields on earlier definitions. Stage each file
+    -- separately so a failed extension cannot leak changes to the registry.
+    local function copyRows(source)
+        local copy = {}
+        for key, row in pairs(source or {}) do
+            if type(row) == "table" then
+                local def = {}
+                for k, v in pairs(row) do def[k] = v end
+                copy[key] = def
+            else copy[key] = row end
+        end
+        return copy
+    end
     local pending = {}
     for _, id in ipairs(index.files) do pending[#pending + 1] = id end
     for _ = 1, 3 do
         local retry = {}
         for _, id in ipairs(pending) do
             local entry = index.text[id]
-            local chunk, err = loadstring(entry.text, "@" .. entry.path)
-            local ok
+            -- Forever's FrameUtil captures tDeleteItem in a local. Resolve the
+            -- harness implementation before it can capture TableUtil's stale alias.
+            if id == "Blizzard_SharedXMLBase/FrameUtil.lua" and _G.tDeleteItem then rawset(E, "tDeleteItem", nil) end
+            -- Cache only compiler output from this process. Reload the chunk
+            -- for fresh closures and globals, preserving file and line details.
+            local chunk, err = loadstring(entry.bytecode or entry.text, "@" .. entry.path, entry.bytecode and "b" or "t")
+            if chunk and not entry.bytecode and string.dump then
+                entry.bytecode, entry.text = string.dump(chunk), nil
+            end
+            local ok, scope = nil, E
+            local audioManager = id == "Blizzard_CombatAudioAlerts/Blizzard_CombatAudioAlertManager.lua"
+            -- The CVar registry is a private SharedXMLBase frame. Keep its live cache
+            -- and callbacks local to these helpers. Era also loads the constants there.
+            if chunk and (id == "Blizzard_SettingsDefinitions_Frame/CombatAudioAlertUtil.lua"
+                or audioManager) then
+                local early = st.uiSource and st.uiSource.env or {}
+                local registry = rawget(early, "CVarCallbackRegistry")
+                local constants = rawget(E, "CombatAudioAlertConstants") or rawget(early, "CombatAudioAlertConstants")
+                if not registry or not constants or (audioManager and not rawget(E, "CombatAudioAlertUtil")) then
+                    chunk, err = nil, "missing combat audio settings dependencies"
+                else
+                    scope = setmetatable({ CVarCallbackRegistry = registry, CombatAudioAlertConstants = constants },
+                        { __index = E, __newindex = E })
+                end
+            end
             if chunk then
-                setfenv(chunk, E)
+                setfenv(chunk, scope)
                 journal = {}
                 local addonName = id:match("^[^/]+")
                 addonTables[addonName] = addonTables[addonName] or {}
+                -- Family and flavor files patch methods before other files inherit them.
+                local patch = id == "Blizzard_ObjectiveTracker/Camelot/Blizzard_QuestObjectiveTrackerOverride.lua"
+                    and "QuestObjectiveTrackerMixin" or (addonName == "Blizzard_Game" and "GameEvent")
+                local base = patch and rawget(E, patch)
+                if base then
+                    local override = {}
+                    for k, v in pairs(base) do override[k] = v end
+                    rawset(E, patch, override)
+                end
+                local dialogs = addonName == "Blizzard_StaticPopup_Game"
+                local previous = rawget(E, "StaticPopupDialogs")
+                if dialogs then rawset(E, "StaticPopupDialogs", copyRows(previous)) end
+                local saved
+                if addonName == "Blizzard_ChatFrame" then
+                    saved = {}
+                    for name in pairs(chatOptions) do
+                        local rows = rawget(E, name)
+                        if type(rows) == "table" then
+                            saved[name] = rows
+                            rawset(E, name, copyRows(rows))
+                        end
+                    end
+                end
+                currentAddon = addonName
                 ok, err = pcall(chunk, addonName, addonTables[addonName]) -- the game passes the addon name and one private table all its files share
+                currentAddon = nil
+                -- ShowUIPanel is a hand model. Share its slots with the source's private GetUIPanel delegate.
+                if ok and panelDelegate and rawget(panelDelegate, "GetUIPanel") then st.panelSlots = panelDelegate end
+                panelDelegate = nil
+                if ok then exports[id] = err end
                 if not ok then for i = #journal, 1, -1 do rawset(E, journal[i], nil) end end
+                if base and not ok then rawset(E, patch, base) end
+                if dialogs and not ok then rawset(E, "StaticPopupDialogs", previous) end
+                if saved and not ok then for name, rows in pairs(saved) do rawset(E, name, rows) end end
                 journal = nil
             end
             if ok then report.loaded[#report.loaded + 1] = id; report.skipped[id] = nil
@@ -428,12 +603,21 @@ function M.sandbox(index, st, late)
     return E, report
 end
 
+-- Source files are fixed for a test process. Each load still runs the files in its own sandbox.
+local indexes = package.loaded["checkthat.uiSourceIndexes"] or {}
+package.loaded["checkthat.uiSourceIndexes"] = indexes
+
 -- Installs what the census names. Returns the paths installed.
 function M.load(st, folder, client, env, late)
     M.loadfile = env and env.loadfile or loadfile
     local root = addonsFolder(folder)
     if not root then st.uiSource = { folder = folder, error = "no Interface/AddOns/Blizzard_SharedXMLBase in this folder", installed = {} }; return {} end
-    local index = M.index(root, client, late)
+    local key = root .. "\0" .. client .. (late and ":late" or ":early")
+    local index = indexes[key]
+    if not index then
+        index = M.index(root, client, late)
+        indexes[key] = index
+    end
     if late and env and st.surface and st.surface.game and st.surface.game.templateNames then
         local known = st.surface.templates8 or {}
         local wanted = {}
@@ -448,17 +632,33 @@ function M.load(st, folder, client, env, late)
         for name, tmpl in pairs(M.intrinsics(root, client)) do if env.templates9[name] == nil then env.templates9[name] = tmpl end end
     end
     local E, report = M.sandbox(index, st, late)
-    local installed = {}
+    if env and env.inspectUISource then env.inspectUISource(index, E, report) end
+    -- Era's late Classic/SharedUIPanelTemplates.lua replaces FrameUtil's parent lookup.
+    -- Leave it to the hand port so the early definition cannot mask that override.
+    if client == "era" and not late then rawset(E, "GetAppropriateTopLevelParent", nil) end
+    local installed, trace = {}, os.getenv("UIS_TRACE")
     local function take(path, value)
         st.generated[path] = nil
         st.installedFrom[path] = "blizzard-ui"
         installed[#installed + 1] = path
-        if late and type(value) == "function" then -- a panel function that needs a frame no XML built answers nothing, as the stub did
+        if (late or trace) and type(value) == "function" then
             local inner = value
-            local function pass(ok, ...) if ok then return ... end end
-            value = function(...) return pass(pcall(inner, ...)) end
+            local function pass(ok, ...)
+                if ok then return ... end
+                if not late then error((...), 0) end
+                -- Error text and call arguments can contain private UI data.
+                if st.onUIFailure then st.onUIFailure(path) end
+            end
+            if trace then
+                local function traceback(err)
+                    ioerr:write("TRACE ", path, "\n", dbgtb("", 2), "\n")
+                    return err
+                end
+                value = function(...) return pass(xpcall(inner, traceback, ...)) end
+            else
+                value = function(...) return pass(pcall(inner, ...)) end
+            end
         end
-        if os.getenv("UIS_TRACE") then local inner = value; value = function(...) local r = { xpcall(inner, function(e) ioerr:write("TRACE ", path, ": ", tostring(e), " isv=", tostring(st.uiSource.env.issecretvalue), " ", tostring(st.uiSource.env.issecretvalue(0)), "\n", dbgtb("", 2), "\n"); return e end, ...) }; if not r[1] then error(r[2], 0) end; return unpack(r, 2) end end
         return value
     end
     -- A line like "GetCVar = C_CVar.GetCVar" copies whatever that name holds while the file loads, here a census stub: not a definition.
@@ -478,14 +678,50 @@ function M.load(st, folder, client, env, late)
         end
         return false
     end
+    -- Keep the harness pool and registry identity. Install only census callbacks, with
+    -- their definition data. Runtime lookups must see changes made by the addon.
+    local dialogs = late and rawget(E, "StaticPopupDialogs")
+    if dialogs and _G.StaticPopupDialogs then
+        for key, row in pairs(dialogs) do
+            local target = rawget(_G.StaticPopupDialogs, key)
+            if type(target) == "table" and type(row) == "table" and not containsInert(row) then
+                for field, value in pairs(row) do
+                    local path = "StaticPopupDialogs." .. key .. "." .. field
+                    if type(value) == "function" then
+                        if not isStub[value] and value ~= inertCall and st.generated[path] and st.generated[path] == target[field] then
+                            target[field] = take(path, value)
+                        end
+                    elseif target[field] == nil then target[field] = value end
+                end
+            end
+        end
+        rawset(E, "StaticPopupDialogs", _G.StaticPopupDialogs)
+    end
     for _, name in ipairs(names) do
         local value, target = rawget(E, name), rawget(_G, name)
         local files = index.byName[name]
-        if M.excluded(files[#files]) then value = nil end -- the last file to define a name wins, as in the game
+        if name == "StaticPopupDialogs" or M.excluded(files[#files]) then value = nil end -- the last file to define a name wins, as in the game
         if type(value) == "function" and (isStub[value] or value == inertCall) then -- an alias of a stub: no definition
-        elseif type(value) == "function" and type(target) == "function" and st.generated[name] == target then
+        elseif type(value) == "function" and type(target) == "function"
+            and (st.generated[name] == target or (late and st.installedFrom[name] == "fake_blizzard.lua (nothing)")) then
             rawset(_G, name, take(name, value))
         elseif type(value) == "table" and type(target) == "table" and value ~= target then
+            if chatOptions[name] then
+                -- Composite combat rows store a list of event types absent from the census.
+                -- Match those by their captured label and leave the captured row intact.
+                for n, row in pairs(value) do
+                    local dest = type(n) == "number" and rawget(target, n)
+                    if type(dest) == "table" and type(row) == "table" and (row.type == dest.type
+                            or (type(row.type) == "table" and dest.type == nil and row.text and row.text == dest.text)) then
+                        for key, fn in pairs(row) do
+                            if type(key) == "string" and type(fn) == "function" and fn ~= inertCall and not isStub[fn] then
+                                local path = name .. ".#" .. n .. "." .. key
+                                if st.generated[path] and st.generated[path] == rawget(dest, key) then dest[key] = take(path, fn) end
+                            end
+                        end
+                    end
+                end
+            end
             for member, fn in pairs(value) do
                 if type(member) ~= "string" or fn == inertCall then goto continue end
                 -- A mixin gathers its methods from the mixins it builds on (ScrollBarMixin takes CallbackRegistryMixin's): the table is
@@ -503,6 +739,66 @@ function M.load(st, folder, client, env, late)
                 end
                 ::continue::
             end
+            -- A snapshot of an initialized tracker holds only the private marker
+            -- of its pool. Supply the same pool object to manager and module calls.
+            if name == "ObjectiveTrackerManager" and st.installedFrom["ObjectiveTrackerManager.AcquireFrame"] == "blizzard-ui"
+                and st.installedFrom.CreateFramePoolCollection == "blizzard-ui" then
+                local marker = "ObjectiveTrackerManager.poolCollection.private"
+                if target.poolCollection and st.generated[marker] and target.poolCollection.private == st.generated[marker] then
+                    local ok, pool = pcall(_G.CreateFramePoolCollection)
+                    if ok and type(pool) == "table" and type(pool.private) == "function" and not isStub[pool.private] then
+                        pool.private = take(marker, pool.private)
+                        target.poolCollection = pool
+                        rawset(E, name, target)
+                    end
+                end
+            end
+            -- Use the active setting, layout and callback registries after loading the source controls.
+            -- Source buttons and public manager methods must share pending keys and handlers.
+            if late and (name == "Settings" or name == "CustomBindingManager" or name == "InputUtil") then rawset(E, name, target) end
+            -- Share panel registrations with ShowUIPanel after installing nested callbacks.
+            -- UIParentUtil reads the height cached on the receiver of UpdateAnchors.
+            if name == "UIPanelWindows" or name == "DebugBarManager" then rawset(E, name, target) end
+        end
+    end
+    -- TableUtil captures table.removevalue before defaults load. A stale alias leaves
+    -- released frames in ScrollBoxListView when a provider becomes empty.
+    if _G.tDeleteItem then rawset(E, "tDeleteItem", nil) end
+    -- GuildMicroButton replaces this table on initial load. Rows read the same live acknowledgements.
+    if late then rawset(E, "DISPLAYED_COMMUNITIES_INVITATIONS", nil) end
+    if st.level9 and client == "forever" then
+        rawset(E,"GetKeysArray",nil)
+        rawset(E,"GetValuesArray",nil)
+    end
+    -- ItemUtil must see addon hooks and the active item-context predicates.
+    if st.level9 and _G.ItemButtonUtil then rawset(E,"ItemButtonUtil",nil) end
+    -- Late cooldown items share settings and alert hooks with the addon.
+    if late and client == "forever" and st.installedFrom.CooldownViewerAlert_PlayAlert == "blizzard-ui" then
+        rawset(E,"CooldownViewerAlert_PlayAlert",nil)
+        rawset(E,"CooldownViewerSettings",nil)
+    end
+    -- ItemRef must dispatch through the same handler registry and click hook an addon can modify.
+    if late and st.installedFrom.SetItemRef == "blizzard-ui" then
+        rawset(E, "LinkUtil", nil)
+        rawset(E, "HandleModifiedItemClick", nil)
+    end
+    -- ColorManager builds a private palette before the client color overrides load.
+    if late and client == "forever" and rawget(E, "ITEM_QUALITY_COLORS") and _G.ITEM_QUALITY_COLORS then
+        rawset(E, "ITEM_QUALITY_COLORS", _G.ITEM_QUALITY_COLORS)
+    end
+    -- ChatConfigFrame asks the selected built-in frame to edit its subscriptions.
+    -- Those frame methods normally come from the ChatFrame XML.
+    if late and st.installedFrom.ToggleChatMessageGroup == "blizzard-ui" and _G.ChatFrameMixin and _G.GetChatWindowMessages then
+        for i = 1, 10 do
+            local frame = rawget(_G, "ChatFrame" .. i)
+            if frame then
+                frame.messageTypeList = frame.messageTypeList or { _G.GetChatWindowMessages(i) }
+                for _, key in ipairs({ "AddMessageGroup", "RemoveMessageGroup", "ContainsMessageGroup" }) do
+                    if not rawget(frame, key) and st.installedFrom["ChatFrameMixin." .. key] == "blizzard-ui" then
+                        rawset(frame, key, _G.ChatFrameMixin[key])
+                    end
+                end
+            end
         end
     end
     -- A census frame that has CallbackRegistryMixin (a ScrollBox of a Blizzard panel) is made without the XML OnLoad that sets its callback tables up:
@@ -517,6 +813,12 @@ function M.load(st, folder, client, env, late)
                     return fn(self, ...)
                 end
             end
+        end
+        -- Late mixins can inherit a wrapper instead of the source function.
+        -- Only the inheritance generator needs the original identities.
+        if env and env.inspectUISource then
+            st.callbackOrigins = {}
+            for fn,wrapper in pairs(wrapped) do st.callbackOrigins[wrapper] = fn end
         end
         -- Every installed table (a mixin built on CallbackRegistryMixin holds the same functions) gets the wrapped ones.
         for _, path in ipairs(installed) do

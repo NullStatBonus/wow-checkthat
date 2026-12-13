@@ -23,6 +23,8 @@ ct report --dest evidence --addon-src MyAddon --plan plans/myaddon.yaml
   - `--addon-src <addon folder>` (or `--expect-version <version>`) warns if a run tested a different addon version than your TOC.
   - `--plan <plan.yaml>` warns if a run was executed against an older plan digest.
   - `--failed-only` (Markdown only) shows only runs and steps that failed or are unverified.
+  - A clean result can still have outstanding checks. Markdown lists pending and skipped counts. JSON gives each run's saved `verdictCounts` separately from evidence-adjusted `counts`. The legacy `skipped` total includes pending and deselected checks. An ordered step without a record is unverified.
+  - Match a run to its `planDigest` and check `endedAt` when recorded. After a retry, use the step's `attemptBuilds` entries to identify the game build for each recorded attempt. Older records may omit these fields.
   - `--strict` exits `1` if any step failed or is unverified, if no runs exist, or if any revision is unreadable (without `--strict`, `ct report` exits `0`).
   - `--format json` or `--format junit` prints machine-readable reports for CI (write to a file with `--out <file>`). Add `--lines` to include deciding log lines and full rule text, and `--stacks` to include error call stacks (omitted by default in JSON/JUnit because stacks can contain local file paths).
 - **Inspect one run or step (`ct show`).** Run `ct show <run> --dest evidence` for one run, or `ct show <run> <step> --dest evidence` for every attempt, rule check, deciding log lines, excerpt, and error stack of one step. `<run>` can be a unique prefix or substring of the run ID.
@@ -32,6 +34,8 @@ ct report --dest evidence --addon-src MyAddon --plan plans/myaddon.yaml
   ct import-results "<results string or file>" --dest evidence
   ```
 
+- **Conflicting copies.** If two copies of a run revision differ, collection and import keep the first and record the conflict in `problems.log`. Use `ct status` to locate it. Compare the original exports or saved copies. Keep the original folder for review and collect or import the authoritative evidence into a separate folder. Both `ct drift --require-evidence` and `ct verify-addon` block live verification while that folder contains a logged revision conflict. Drift JSON format 2 includes `evidence.conflictingRevisions` when conflicts exist.
+- **Damaged refusal index.** Collection stops if `refused.json` is unreadable. Restore a known good copy or collect the original sources into a fresh folder. Strict reports and release checks reject the damaged index. An older copy cannot clear a newer refusal.
 - **Runs from a newer CheckThat.** If a saved run uses a newer major results format than your tools understand, `ct collect` skips it and records the refusal in `refused.json`, `ct status` lists it, `ct report` warns, and `ct report --strict` fails until you update your tools and re-collect ([Results format](results-format.md)).
 - **Log excerpt cap.** Each run keeps up to ~60,000 bytes of log lines across failed/unverified attempts; older attempts drop excerpts first while keeping their attempt records.
 
@@ -62,7 +66,7 @@ Joins the newest finished run of each plan to your addon's slash subcommands, se
 ## Drift ledger
 
 ```sh
-ct drift plans/myaddon.yaml --addons . --dest evidence [--tests <addon-folder>] [--expect-version 1.0.0] [--strict] [--format text|json]
+ct drift plans/myaddon.yaml --addons . --dest evidence [--tests <addon-folder>] [--expect-version 1.0.0] [--strict] [--require-evidence] [--format text|json]
 ct capture-drift plans/myaddon.yaml --addons . --dest evidence [--tests <addon-folder>] [--format text|json]
 ct census-diff tools/clients/old.json tools/clients/new.json [--format text|json]
 ```
@@ -72,6 +76,8 @@ Compares what a plan's `offline:` block (`offline.predicts`) and/or `ct test` su
 - Prints how many predictions matched per client and one `drift` line for every mismatch (run, step, predicted result, actual result, and offline step/test ids). Unverified and skipped steps are not compared; `partial` counts as a pass.
 - Use `--expect-version <addon version>` to ignore runs from older builds of your addon.
 - `--strict` exits `1` when any prediction disagreed with a live run or when zero steps were compared.
+- For release checks, run `ct drift plans/myaddon.yaml --addons . --dest evidence --expect-version 1.0.0 --require-evidence`. Each predicted step on each predicted client needs a comparison against the same compiled plan, addon version and bundled client census build. Only a finished run can supply the required match. An `open-matched` result alone leaves the step missing. A current open failure, partial result or reopened step blocks agreement even with a finished pass. Untouched deselected steps do not conflict. An unreadable newer revision blocks this check even when an older copy is readable. The last finished attempt supplies the build when present. Older attempts use the run build. A reopened step stays unresolved. Stale samples appear separately and cannot fill a missing comparison.
+- The evidence check exits `1` for missing comparisons, disagreements, partial results, skipped steps, contradictions and absent or incomplete required checks. When a manual step requires both player judgment and assertions, the recorded claim must match the result. An automatic attempt cannot supply that judgment. A player-only observation remains available for manual review. A predicted failure can agree with a measured failure, so check addon test results separately. The historical percentage and `--strict` keep their original rules. With `--format json`, read `evidence.complete` and `evidence.rows` for the new check.
 - `ct capture-drift` emits ready-to-run `/ctp record <api>` commands for every drifting step's empty calls and nil reads.
 - `ct census-diff` compares two client census snapshots (`tools/clients/*.json`) and reports added/removed functions, namespaces, widgets, enums, CVars (including changed defaults), frames, and templates.
 - A drift line is a lead, not an automatic verdict: it can point to an addon bug that only happens in live WoW, or a difference between the fake client and the real game. If the same step drifts repeatedly on a client, report it as a CheckThat issue.

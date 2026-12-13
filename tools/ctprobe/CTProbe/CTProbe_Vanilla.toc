@@ -8,6 +8,7 @@ AtlasNames.lua
 CTProbeFont.xml
 GapList.lua
 CTProbe.lua
+Inventory.lua
 Gaps.lua
 GapsUnit.lua
 GapsItems.lua

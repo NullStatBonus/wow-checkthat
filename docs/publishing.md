@@ -45,6 +45,12 @@ The skills and the plan tools ship outside the addon package, in two forms:
 
 `make build-plugin` builds the Claude Code plugin in `build/plugin/` (`PLUGIN_DIR=<dir>` changes the target) with both skills, the plan tools, and the version stamp. `make build-toolkit` builds the toolkit zip as `build/CheckThat-toolkit-<version>.zip` (`TOOLKIT_DIR=<dir>` changes the folder, and the zip goes beside it). `make install-skill`, `make build-plugin`, and `make build-toolkit` copy the bundle with one script (`tools/bundle.sh`), so all three hold the same files.
 
+CI and release jobs install the same checksum-pinned Linux conftest before the test suite so the Rego holdouts run before publication. CI and release validation run RowCheck against both simulated clients from a fresh extraction of the toolkit ZIP. Run the same check locally after `make build-toolkit` with `.venv/bin/python tools/verify_toolkit.py build/CheckThat-toolkit-*.zip`. Supply exactly one trusted archive built from this checkout. If several versions exist, name the current ZIP explicitly.
+
+The ZIP check compares the imported plan, required scenarios, event sources and complete seeded fault list against the checkout. Both archive checks disable optional UI source trees, including paths set in local settings files. The ZIP also runs the bundled behavior probe against four recorded widget observations per client. These historical samples detect regressions across builds. They cannot supply current live evidence. Both clients must leave every live step unresolved in this offline run. The check clears the three generated files in `build/row-offline/` before each run and retains a fresh report for diagnosis even on failure.
+
+The `row-offline` workflow artifact contains `build/row-offline/report.json` and, on success, the matching player guide and plan import. Inspect each client's scenario results, measured calls, seeded defects and outstanding live checks. A failed archive check holds back the toolkit and plugin. A tag can still publish the game addon. Full live verification requires [current client evidence](addon-tests.md#verify-both-clients).
+
 - Load the built plugin for one session with `claude --plugin-dir build/plugin`.
 - Its commands are `/checkthat:plan` and `/checkthat:verify`. The installed skills run as `/ct-test-plan` and `/ct-verify`.
 - `make test` builds both and runs `claude plugin validate` on the plugin and the marketplace when `claude` is installed.

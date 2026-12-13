@@ -79,6 +79,17 @@ test("feat/l9-v17-consumers: item class names come from the recording", function
     T.ok(ok(8, f, nil, REC):find("Fixture", 1, true) == nil)
 end)
 
+test("recorded stack limits govern item info and quest payout", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ bags = { [0] = { size = 2, slots = { { id = 905003, count = 4 } } } },
+            questgiver = { active = { { id = 52, title = "Cloth", rewards = { { id = 905003, count = 3 } } } } } })
+        SelectActiveQuest(1)
+        GetQuestReward()
+        local slots = ctx.character().bags[0].slots
+        return (select(8, GetItemInfo(905003))), slots[1].count, slots[2].count
+    end, ERA, REC), "returned [5, 5, 2]")
+end)
+
 test("feat/l9-v17-consumers: item fields feed GetItemInfo and the item functions; the arity and nil positions are the recorded ones", function()
     local function f()
         local r = { GetItemInfo(5001) }
@@ -204,7 +215,10 @@ end)
 test("feat/l9-v17-consumers: new measured values answer by exact template, the formatter, the daily reset and the minimap zoom", function()
     withMeasured(MV17)
     T.eq(ok(9, function() return C_Map.GetAreaInfo(4321), C_Map.GetAreaInfo(4322) end), "returned [Fixture Area, nil]", "another area is not the nearest one: the area model answers it (nothing)")
-    T.eq(ok(9, function() return C_ChatInfo.GetChannelShortcutForChannelID(1), C_ChatInfo.GetChannelShortcutForChannelID(2) end), "returned [G, ]", "another channel is not the nearest one")
+    T.eq(ok(9, function()
+        local shortcut = C_ChatInfo.GetChannelShortcutForChannelID
+        return J(shortcut(1), select("#", shortcut(2)), shortcut(2))
+    end), "returned [G|1|nil]", "a missing channel keeps the modeled nil, never the nearest shortcut")
     T.eq(ok(9, function() local id, name, _, icon, role = GetSpecializationInfoForClassID(7, 1); return id, name, icon, role, GetSpecializationInfoForClassID(8, 1) end),
         "returned [9001, Fixture Spec, 135000, DAMAGER]")
     T.eq(ok(9, function() local f = CreateFromMixins(SecondsFormatterMixin); f:Init(0, 2); return f:Format(93), f:Format(93, 2), f:Format(5, 2) end),
@@ -259,6 +273,45 @@ test("feat/bar-final: the sandbox gives the files of one addon one private table
     T.eq(rawget(E, "SeenAtlas"), "x")
 end)
 
+
+test("sound state: legacy, kit and file handles stop independently", function()
+    local function f()
+        local _, a = PlaySound(856, "SFX")
+        local _, b = PlaySoundFile(567482, "SFX")
+        local _, c = C_Sound.PlaySound(857)
+        local before = J(C_Sound.IsPlaying(a), C_Sound.IsPlaying(b), C_Sound.IsPlaying(c))
+        StopSound(a)
+        return J(before, C_Sound.IsPlaying(a), C_Sound.GetSoundScaledVolume(a), C_Sound.IsPlaying(b), C_Sound.IsPlaying(c))
+    end
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(final(f, toc), "returned [true|true|true|false|0|true|true]")
+    end
+end)
+
+test("sound state: options, duplicate suppression and restart use the same handles", function()
+    T.eq(final(function()
+        local _, h = C_Sound.PlaySoundWithOptions({ soundKitID = 856, volumeOverride = .25 })
+        local again = PlaySound(856, "SFX", true)
+        local v = C_Sound.GetSoundScaledVolume(h)
+        Sound_GameSystem_RestartSoundSystem()
+        return J(v, not again, C_Sound.IsPlaying(h), PlaySound(856, "SFX", true) == true)
+    end, FOREVER), "returned [0.25|true|false|true]")
+end)
+
+test("sound state: zero-based drivers and case-insensitive registered settings", function()
+    local function f(ctx, st)
+        st.character.state().sounds = { outputDrivers = { "Headphones", "Speakers" } }
+        C_CVar.RegisterCVar("TestAudio", "1")
+        local initial = GetCVar("testaudio")
+        C_CVar.SetCVar("testAudio", "0")
+        C_CVar.RegisterCVar("TestAudio", "2")
+        local driver = Sound_GameSystem_GetOutputDriverNameByIndex
+        return J(initial, GetCVarDefault("TestAudio"), GetCVar("TESTAUDIO"), Sound_GameSystem_GetNumOutputDrivers(), driver(0), driver(1), driver(2))
+    end
+    for _, toc in ipairs({ ERA, FOREVER }) do
+        T.eq(final(f, toc), "returned [1|1|0|2|Headphones|Speakers|nil]")
+    end
+end)
 
 test("feat/bar-final: StopSound keeps the handle, a portrait is the unit's texture and a texture file clears it", function()
     T.eq(final(function(ctx, st)
@@ -376,8 +429,8 @@ test("feat/bar-final: a flyout lists its spells and is known when one is", funct
         ctx.character({ known = { 8679 } })
         local _, _, n, known = GetFlyoutInfo(9)
         local spell, override, slotKnown = GetFlyoutSlotInfo(9, 1)
-        return J(before, n, known, spell, override, slotKnown, GetFlyoutSlotInfo(9, 3), GetFlyoutInfo(1))
-    end, ERA), "returned [Poisons|d|2|false|2|true|8679|8679|true|nil|nil|nil|0|false]")
+        return J(before, n, known, spell, override, slotKnown, FlyoutHasSpell(9, 2823), FlyoutHasSpell(9, 555), GetFlyoutSlotInfo(9, 3), GetFlyoutInfo(1))
+    end, ERA), "returned [Poisons|d|2|false|2|true|8679|8679|true|true|false|nil|nil|nil|0|false]")
 end)
 
 test("feat/bar-final: the item family, quest info and link come from the item data and the bags", function()
@@ -395,7 +448,7 @@ test("feat/bar-final: the item family, quest info and link come from the item da
         local bagGUID, worn = C_Item.GetItemGUID({ bagID = 0, slotIndex = 1 }), C_Item.GetItemGUID({ equipmentSlotIndex = 1 })
         return J(bagGUID ~= worn, C_Item.GetItemIDByGUID(bagGUID), C_Item.GetItemLinkByGUID(bagGUID) == C_Container.GetContainerItemLink(0, 1), C_Item.GetItemIDByGUID(worn),
             C_Item.GetItemGUID({ bagID = 0, slotIndex = 9 }), C_Item.GetItemIDByGUID("Item-9"))
-    end, FOREVER), "returned [true|12640|true|12640|nil]", "an item is found by the guid of its place; an empty slot has none")
+    end, FOREVER), "returned [true|12640|true|12640|nil]", "a GUID resolves the current item and an empty slot has none")
 end)
 
 test("feat/bar-final: a boolean picks a color value, the combat log call is the combat log's, CVar info is the CVar's", function()
@@ -425,6 +478,16 @@ test("AbbreviateNumbers reads 1e10 and more as the client does", function()
     local body = function() return J(AbbreviateNumbers(1234567), AbbreviateNumbers(12345678901), AbbreviateNumbers(1e12), AbbreviateNumbers(-1234567)) end
     T.eq(final(body, FOREVER), "returned [1.2M|12B|1T|-1234567]")
     T.eq(final(body, ERA), "returned [1.2M|12|1|-1234567]")
+end)
+
+test("feat/bar-final: spell overrides also reach existing flyout records", function()
+    T.eq(final(function(ctx, st)
+        local s = st.character.state()
+        s.spellOverrides = { [8679] = 999 }
+        s.flyouts = { [9] = { slots = { 8679 } } }
+        local _, override = GetFlyoutSlotInfo(9, 1)
+        return J(override, C_Flyout.GetFlyoutSlotInfo(9, 1).overrideSpellID)
+    end, FOREVER), "returned [999|999]")
 end)
 
 test("feat/bar-final: spell overrides, spellbook membership and the spellbook item type come from the character", function()

@@ -64,7 +64,9 @@ end
 
 -- Tell the addons that a change of the open run happened. Always after the state is saved.
 local function changed(before, reason)
-    if ns.RunEvents then ns.RunEvents.Changed(before, openRun(), reason) end
+    local after = openRun()
+    if before and not after then ns.Adapter.ReleaseErrors() end
+    if ns.RunEvents then ns.RunEvents.Changed(before, after, reason) end
 end
 
 -- True while the character has an open run. The login self-check stays out of the way of a run.
@@ -345,7 +347,10 @@ function App.OpenRun(id)
         ui.view[char] = nil
         if App.db.currentByChar[char] ~= id then
             App.db.currentByChar[char] = id
+            if ns.Errors then ns.Errors.Hook(); ns.Errors.Rebase() end
             ns.Run.Resume(run, now(App))
+            local ctx = App.Ctx(run)
+            if ctx then ns.Run.ArmBackground(run, ctx) end
         end
     end
     ui.pendingStart = nil
@@ -868,16 +873,15 @@ function App.AutoSettle(note)
     if not run then return nil end
     ctx.now = now(App)
     if ns.Errors then ns.Errors.Watch(); ns.Errors.Sample(); ns.Errors.Check() end
-    for _, bg in ipairs(ns.Run.SettleBackground(run, ctx)) do
-        logResult(bg.step, bg.attempt)
-    end
-    if not (step and step.auto) then return nil end
+    local settled = ns.Run.SettleBackground(run, ctx)
+    for _, bg in ipairs(settled) do logResult(bg.step, bg.attempt) end
+    if not (step and step.auto) then return nil, nil, #settled > 0 end
     retryCall(run, ctx, step)
     local openA = run.steps[step.id] and run.steps[step.id].attempts[#run.steps[step.id].attempts]
     if step.suite and openA and not openA.verdict then tickSuite(run, step, openA, false) end
     local a = ns.Run.AutoSettle(run, ctx, step.id, note)
     if a then logResult(step, a); rememberCleanup(run, step, a) end
-    return a, step
+    return a, step, #settled > 0
 end
 
 -- Calls every entry that an imported plan's auto step names and evaluates its checks through Evidence.Check (#479).

@@ -1,0 +1,28 @@
+{
+  "era": {
+    "build": "1.15.9.71313",
+    "interface": 11509,
+    "complete": true,
+    "clickOrder": [
+      "PreClick:LeftButton",
+      "OnClick:LeftButton",
+      "PostClick:LeftButton"
+    ],
+    "dragAnchor": "CENTER",
+    "editOrder": [],
+    "insertedText": true
+  },
+  "forever": {
+    "build": "1.60.1.71346",
+    "interface": 16001,
+    "complete": true,
+    "clickOrder": [
+      "PreClick:LeftButton",
+      "OnClick:LeftButton",
+      "PostClick:LeftButton"
+    ],
+    "dragAnchor": "CENTER",
+    "editOrder": [],
+    "insertedText": true
+  }
+}

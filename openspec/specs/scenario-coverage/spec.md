@@ -1,0 +1,154 @@
+# scenario-coverage Specification
+
+## Purpose
+Show which expected addon outcomes ran on each supported client.
+
+## Requirements
+
+### Requirement: Gate on observed outcomes
+When a scenario manifest is supplied, ct test SHALL require exactly one passing test per declared client and scenario with every listed assertion label observed.
+
+#### Scenario: No assertion
+- **WHEN** a passing scenario runs no checks
+- **THEN** coverage fails even if simulation confidence is HIGH
+
+#### Scenario: Filtered run
+- **WHEN** a filter omits a required client or scenario
+- **THEN** the omitted requirement remains unresolved
+
+#### Scenario: Pure logic
+- **WHEN** a passing test verifies all required outcomes without UI interaction
+- **THEN** the scenario counts as verified
+
+### Requirement: Consistent CI result
+Text, JSON and JUnit SHALL fail when any requested gate fails.
+
+#### Scenario: Confidence threshold
+- **WHEN** a passing test falls below the requested confidence
+- **THEN** JUnit reports failure and the process exits with status 1
+
+### Requirement: Verify observed event sequences
+When a scenario declares an eventSequence with its checks, test and verification commands SHALL require those known client events to reach addon handlers in order, in addition to all named checks. Existing check lists SHALL retain their behavior.
+
+#### Scenario: Repeated delivery
+- **WHEN** a scenario requires two bag updates and a single dispatch reaches two addon handlers
+- **THEN** the report lists one matched update and one remaining update and verification fails
+
+#### Scenario: Unrelated deliveries
+- **WHEN** only test listeners receive an event, dispatch fails, or a load names another addon
+- **THEN** that dispatch contributes no evidence
+
+#### Scenario: Reload
+- **WHEN** the target handles its load before and after reload with unrelated events between
+- **THEN** both loads count in order across the reload
+
+### Requirement: Require event origin per delivery
+The test runner SHALL accept an event name or an object with a known event and source simulator or injected in an event sequence. It SHALL preserve each requested entry in the matched prefix or missing suffix. A bare name SHALL continue to accept either source.
+
+#### Scenario: Injection bypass
+- **WHEN** a test directly fires the combat exit event then exits combat once
+- **THEN** only one delivery can satisfy a requirement for two simulator combat exits
+
+#### Scenario: Mixed origins
+- **WHEN** an injected bag update reaches an addon before a simulated combat exit
+- **THEN** the sequence can require both sources in that order
+
+### Requirement: Separate static event knowledge from delivery
+The static probe SHALL check the selected client catalog, distinguish modeled lifecycle events from other catalog names and exclude events from the headline API score.
+
+#### Scenario: Absent event
+- **WHEN** an event exists only on another client
+- **THEN** the report marks it missing for the selected client
+
+#### Scenario: Known event
+- **WHEN** an event appears in the catalog outside the modeled lifecycle
+- **THEN** catalog presence alone earns no measured delivery credit
+
+### Requirement: Identify chosen default answers
+The level 9 confidence report SHALL identify tracked fixed fallback calls from addon code separately from typed defaults. An observed chosen default SHALL prevent HIGH confidence for that client without changing test assertions or the strict stub rule.
+
+#### Scenario: Idle count
+- **WHEN** an addon reads the assumed display channel count before and after a reload
+- **THEN** the report lists its name once and a HIGH gate fails
+
+#### Scenario: Replaced answer
+- **WHEN** a mock or measured template answers instead of the fallback
+- **THEN** the call adds no chosen default
+
+#### Scenario: Test-only call
+- **WHEN** a test reads an assumed value directly and the addon does not
+- **THEN** the test call does not lower addon confidence
+
+### Requirement: Attribute mock answers to addon calls
+Confidence SHALL report per-client counts of matched and unmatched addon mock calls by API under `mockAnswers`, without argument or result values. Unmatched calls SHALL prevent HIGH confidence in tests and verified offline blocks without changing mock behavior or strict stub rules.
+
+#### Scenario: Unexpected arguments
+- **WHEN** an addon invokes a configured mock outside every rule on one client
+- **THEN** the call returns nothing and only that client records a miss and loses HIGH eligibility
+
+#### Scenario: Intentional empty result
+- **WHEN** a matching rule returns no values
+- **THEN** the call counts as matched even after a dynamic replacement and reload
+
+#### Scenario: Independent counters
+- **WHEN** test code invokes a mock directly
+- **THEN** the existing total call counter includes that call and the addon confidence counts exclude it
+
+### Requirement: Align attribution with compiled addon paths
+The runner SHALL use the same source directory as the TOC loader for addon event, nil read and API call attribution.
+
+#### Scenario: Relative addon folder
+- **WHEN** the TOC path starts with a relative directory component
+- **THEN** levels 8 and 9 count calls from the normalized source path and earlier levels retain literal matching
+- **AND** existing group mock counts remain unchanged
+
+### Requirement: Report simulator event observations independently
+
+The coverage tool SHALL identify callbacks received by a fixture addon from simulator actions without directly injecting event names. The report SHALL retain the independent static event inventory and exclude observations from the API score.
+
+#### Scenario: Repeated callbacks
+- **WHEN** inventory setup and a bag transfer both reach the addon with BAG_UPDATE
+- **THEN** both triggers appear and the event contributes its family weight only once
+
+#### Scenario: No observed delivery
+- **WHEN** a used event does not reach the listener in these scenarios
+- **THEN** the report lists the name as unobserved without inferring its live behavior
+
+### Requirement: Inventory the full client census
+
+The coverage tool SHALL optionally list the selected census build, callable name, implementation class and source for each global function, namespace function, distinct widget method and table function path. It SHALL count table methods independently and preserve the usage score.
+
+#### Scenario: A function has no addon users
+- **WHEN** the census contains a global that no scanned addon family calls
+- **THEN** the inventory includes its implementation with zero users
+
+#### Scenario: A numeric key holds a table
+- **WHEN** a nested table has a method under a numeric key
+- **THEN** the inventory checks the callable at the numeric key and leaves unknown method usage blank
+
+### Requirement: Report empty Lua functions separately
+
+The probe SHALL classify a client source or packaged Blizzard helper whose only instruction returns zero values as defaulted, including inside the UI source error wrapper.
+
+#### Scenario: An extension point is present
+
+- **WHEN** a client declares an empty function for addon hooks
+- **THEN** a hook can target it and a direct call receives no substantive credit
+
+#### Scenario: A working table includes verified extension points
+
+- **WHEN** a table has implemented methods and verified empty client extension points
+- **THEN** the table can count as modeled while each empty method counts as defaulted
+- **AND** any remaining stub or unverified default prevents full table credit
+
+#### Scenario: A one-instruction function returns an argument
+
+- **WHEN** a Lua function returns its input
+- **THEN** the probe distinguishes that return from a function with an empty body
+
+### Requirement: Packaged high-use coverage guard
+The packaged probe SHALL check headline names used by at least three addon families independently of configured UI trees.
+
+#### Scenario: High-use default
+- **WHEN** either packaged client supplies only a default or stub for a qualifying name
+- **THEN** the guard fails and identifies the gap even if a local UI tree supplies an implementation

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0
+
+- New: **Focused runs.** Use the focus command from your guide to run the selected categories.
+- Changed: **Census warnings.** CheckThat tells you when other addons can affect the results.
+- Fixed: **Background checks.** The tracker did not always show completed checks while you played.
+- Fixed: **Error reporting.** Repeated errors could cause CheckThat to exceed the script time limit.
+
 ## 1.4.0
 
 - New: **Checkboxes for single actions and Expect lists.** The card draws clickable checkboxes for single-item action lists and Expect lists. Ticking a box never records a result.

@@ -216,15 +216,15 @@ Import `build/selftest.ct` first (`/ct import`). It has 16 steps in five categor
 7. **Rerun failed steps.** Press Fail on a step in one category and on a step in another. Click a row in the Categories window and choose Rerun failed and unverified steps in all categories. Accept.
    Check: the question says "Rerun the 2 failed or unverified steps?". Both failed steps are open again, and every step that passed keeps its result.
    Log: `[ct] rerun failed: 2 steps reopened`.
-8. **Another addon takes the error handler.** Disable BugGrabber and reload. Start the self-test with the Lua errors category and type `/ct run self.error` to open "Record a Lua error". Type `/run seterrorhandler(function() end)`. Wait two seconds, then type `/ct selftest error`.
-   Check: the game shows its error window for the test error, and the card records "Record a Lua error" by itself. The card shows no amber warning.
-   Log: `[errors] another addon took the error handler: set ours again`, `[errors] handler current`, and `CheckThatDB.global.errors` ends with `[?] CheckThat self-test error`.
+8. **Client error observation.** With BugGrabber disabled and the Lua errors category open, type `/ct selftest error`.
+   Check: The game shows one test error when error display is enabled.
+   Log: `[errors] observing client error frame` on supported clients and one `CheckThat self-test error` in `CheckThatDB.global.errors`.
 9. **A stack for the first error of a step.** With BugGrabber disabled, open "Record a Lua error" and click Run. Play on for a minute.
    Check: the game does not slow down and shows no second error window.
    Log: `CheckThatDB.global.errorStacks` holds one line for the step, cut to 600 characters, and `/ct log` shows `Last error stack:`. The first line of the stack names the code that raised the error, not `Errors.lua`. Forever: no slowdown; the trim of our own frames is not yet confirmed in the game.
 10. **Amber warning.** Disable BugGrabber and reload. Open "No Lua error" (`/ct run self.noerror`), then type `/run seterrorhandler(function() end); seterrorhandler = function() end` and wait two seconds. Reload afterwards.
     Check: the card shows the amber line "CheckThat cannot detect new Lua errors." above the countdown.
-    Log: `[errors] another addon took the error handler: set ours again` and no `recorded an error` line.
+    Log: The report shows `handler: blocked` and no new `recorded an error` line.
 11. **A failed step keeps its log lines and the check that failed.** Type `/ct run self.exact`. Click Run twice in a row.
     Check: the step records Fail (red) and the game stays responsive.
     Log: the failed attempt of `self.exact` in `CheckThatDB.global.runs` holds `excerpt` with the new fact lines (at most 20, each at most 200 characters), and `tools/ct.py report` prints them under the attempt. The outcome that failed also holds `rule`, `source`, `window`, `matched` and `hits` (each hit has `n` and `line`), and the report prints a `check` line and the lines that decided it, marked `>` in the excerpt. The run also holds `formatRev = 1` and `writerVersion` equal to the TOC version, and the finished attempt holds `formatRev`.
@@ -285,7 +285,7 @@ These checks run in a coding agent, not in the game. Run `make install-skill` fi
 
 ## 7. Client census
 
-Turn debug on with `/ct debug on` before step 1.
+Enable only CheckThat and CTProbe, reload and turn debug on with `/ct debug on` before step 1.
 
 1. **Start a census.** Stand out of combat and type `/ct census`.
    Check: chat says the census started and tells you to wait.
@@ -296,6 +296,9 @@ Turn debug on with `/ct debug on` before step 1.
 3. **Save it.** Type `/reload`.
    Check: the game reloads with no Lua error window.
    Log: `CheckThatDB.global.census` holds this build, `rev = 4`, `objTypes` names the type of `ChatFrame1` when it is not `Frame`, `returns` holds `IsPublicBuild`, `cvars` holds `minimapZoom`, `fonts` holds `GameFontNormal`, `tables` holds `rtable`, and it has no CheckThat global (for example `CheckThatDB`) in `globals`. `ct.py census` writes a manifest for it. A search of the manifest for the tester's character, realm and guild names finds none.
+4. **Check the warning.** With RowCheck also loaded, type `/ct census`.
+   Check: chat warns about other addons at the start and again at completion.
+   Log: `[census] addons extra`.
 
 ## 8. Recording a call (CTProbe)
 
@@ -372,3 +375,79 @@ Run each plan once on Classic Era and once on WoW Forever. Import it with `/ct i
 2. **Background step.** Start a run with one `background: true` step and one foreground step, trigger the background step's log line while on the foreground step, then end the run.
    Check: the card opens on the foreground step and does not jump when the background step passes.
    Log: `[ct] step <bg id> pass auto evidence matched`.
+
+## 11. Widget observations (CTProbe)
+
+Use the current development probe on each client while out of combat.
+
+1. Type `/ctp behavior`.
+   Check: the probe reports that it measured the controls.
+   Log: `behavior measured:` and the click and edit counts.
+2. Type `/reload`.
+   Check: the game returns to your character.
+   Log: `CTProbeDB.measure.behavior` retains the build and results. Compare the copied file with `ct behavior --src <file>`.
+
+## 12. Live background results
+
+Use a plan with a manual step and an independent background check. Open `/ct tracker`, expand that category and close the card. Keep the game UI visible.
+
+Perform the action the background check watches.
+Check: The tracker updates the step and its category count. The card stays closed.
+Log: The background attempt has `by = "auto"`. The manual step remains current.
+
+For a check that requires an addon loaded on demand, start with that addon unloaded. Keep the card closed.
+
+1. Open the panel that loads the dependency.
+   Check: The tracker still shows the manual step as current.
+   Log: The background attempt has `at = "background"` after the next poll.
+2. Perform the watched action.
+   Check: The tracker marks the background check passed.
+   Log: `step <id> pass auto evidence matched` appears in the debug report.
+
+## 13. Selected row after reload
+
+Before starting with no run open, type `/reload`.
+Check: The game loads without an execution limit warning.
+Log: The debug report shows `handler: off`. Check General.log for execution limit warnings at login and during the reload in step 2.
+
+Use the [RowCheck example](../examples/RowCheck/README.md) on each client. Start the plan with the list unobstructed.
+
+1. Click Select row 12.
+   Check: The list moves to the last row and the card advances.
+   Log: `[RowCheck] selected=12`.
+2. Press Run.
+   Check: The list returns after reload.
+   Log: `[ct] resumed run`, `[RowCheck] restored=12` and `row.saved` passes in the background. Check for `[errors] observing client error frame` and any execution warnings.
+3. Look at the bottom row without scrolling.
+   Check: The bottom line shows all of “Row 12 (selected)”.
+   Log: `[RowCheck] selected=12` and either `[RowCheck] offset=191` or `[RowCheck] offset=192` in the final attempt. Compare the player's verdict separately.
+
+## 14. Focused review
+
+Use a handoff from `ct verify-addon --handoff` with one unresolved category and one unrelated category. Import its plan and leave no run open.
+
+1. Paste the command for the other client.
+   Check: The game asks for the correct client and no run starts.
+   Log: No new run in `CheckThatDB.global.runs`.
+2. Paste the command for this client.
+   Check: The card opens the selected category. The tracker leaves the unrelated category unpicked.
+   Log: The new run has the original `planDigest` and only the requested categories under `selected`.
+
+## 15. Color conversion samples (CTProbe)
+
+Use a development probe with the color fixtures on either client.
+
+1. Type `/ctp record`.
+   Check: chat shows how many calls the probe recorded.
+   Log: `CTProbeDB.fixtures` includes green and black RGB samples and an HSV sample.
+2. Type `/reload`.
+   Check: the game returns to your character.
+   Log: compare the saved `C_ColorUtil.ConvertRGBToHSV(0,1,0)` hue with the simulator's 120, black hue with −1 and HSV sample lightness with 0.375.
+
+## 16. Item stack data (CTProbe)
+
+Use the development probe with a cached Hearthstone on either client.
+
+1. Type `/ctp harvest items 6948 6948`.
+   Check: the probe reports that it finished reading items.
+   Log: after the next save, the decoded item row for 6948 contains a positive integer `maxStack` from `GetItemInfo`.

@@ -1251,7 +1251,7 @@ function Card.AutoSettle()
     local run, _, cur = App.Current()
     local rec = run and cur and run.steps[cur.id]
     if note and not (rec and card.noteKey == noteKeyOf(run, cur, rec)) then note = nil end -- the box may still hold another step's note
-    local ok, a, step = pcall(App.AutoSettle, note)
+    local ok, a, step, background = pcall(App.AutoSettle, note)
     if not ok then
         if ns.Log then ns.Log.Failure("card", "auto settle: " .. tostring(a)) end
         return nil
@@ -1261,16 +1261,25 @@ function Card.AutoSettle()
         Card.Settled(step, a.verdict, "auto")
         local ok2, err = pcall(function() Card.AfterVerdict(step); Card.Refresh() end)
         if not ok2 and ns.Log then ns.Log.Failure("card", "after auto: " .. tostring(err)) end
+    elseif background and ns.Tracker then
+        local refreshed, err = pcall(ns.Tracker.Refresh)
+        if not refreshed and ns.Log then ns.Log.Failure("card", "background tracker: " .. tostring(err)) end
     end
     return a
 end
 
 local function openAuto()
     local run, _, step = App.Current()
-    return run and step and step.auto
+    if not run or run.endedAt then return false end
+    if step and step.auto then return true end
+    for id in pairs(run.bg or {}) do
+        local rec = run.steps[id]
+        if rec and rec.verdict == "pending" then return true end -- also poll for a prerequisite that can load later
+    end
+    return false
 end
 
--- Runs while the card is shown or an auto step is current. Stops itself otherwise; Card.Show and Card.Refresh restart it.
+-- Runs while the card is shown or an automatic check is active. Stops itself otherwise; Card.Show and Card.Refresh restart it.
 local function tick()
     if not (card and (card:IsShown() or openAuto())) then if card then card.ticking = false end return end
     Card.AutoSettle()

@@ -344,7 +344,7 @@ return function(st, rec, ctx)
                 -- mark the item uncached (tests/fake_capi.lua asks the client for an item it lacks).
                 local db = st.capi and st.capi.item
                 local r = (not db or db(x) ~= nil) and pack(before(x, ...)) or { n = 0 }
-                local fill = { [1] = e.name, [2] = link(id, e), [3] = e.quality, [4] = e.level, [9] = e.equipLoc, [10] = e.icon, [12] = e.classID, [13] = e.subClassID, [14] = e.bindType }
+                local fill = { [1] = e.name, [2] = link(id, e), [3] = e.quality, [4] = e.level, [8] = e.maxStack, [9] = e.equipLoc, [10] = e.icon, [12] = e.classID, [13] = e.subClassID, [14] = e.bindType }
                 if e.classID then fill[6] = className(e.classID) end
                 if e.classID and e.subClassID then fill[7] = subName(e.classID, e.subClassID) end
                 for _, p in ipairs(e.nilReturns or {}) do fill[p] = nil end -- a recorded nil fills nothing; it never clears a value the model gave
@@ -560,6 +560,8 @@ return function(st, rec, ctx)
                     local r = row and row[getter]
                     if type(r) ~= "table" or r.missing or r.error or not frameLike(self) then return NO end
                     local s = state(self)
+                    -- A named XML child can outlive its use as a button texture.
+                    if s.tex and s.tex[getter] == false then return nil end
                     -- The texture the frame's XML made under its tag (UICheckButtonTemplate's CheckedTexture) is the one the getter returns.
                     local named = rawget(self, (getter:gsub("^Get", ""))) or (ctx.part and ctx.part(self, getter:match("^Get(.*)Texture$")))
                     if type(named) == "table" and not (s.tex and s.tex[getter]) then return named end
@@ -577,8 +579,9 @@ return function(st, rec, ctx)
                 -- Clear<Part>Texture drops the part: its getter answers nil again, as the widget state model does
                 local clear = getter:gsub("^Get", "Clear")
                 M[clear] = function(self)
-                    local s = S[self]
-                    if s and s.tex then s.tex[getter] = nil end
+                    local s = state(self)
+                    s.tex = s.tex or {}
+                    s.tex[getter] = false
                     return NO
                 end
                 -- Button:SetNormalAtlas (and the Pushed, Highlight, Disabled and Checked ones) make the same texture region and set its
@@ -676,13 +679,14 @@ return function(st, rec, ctx)
             M.GetDisplayInfo = function(self) if not isModel(self) or not pm.before then return NO end return snapshot(self, "displayInfo") end
             M.GetModelFileID = function(self) if not isModel(self) or not pm.before then return NO end return snapshot(self, "fileID") end
             M.GetModelUnitGUID = function(self) if not isModel(self) or not pm.before then return NO end return snapshot(self, "unitGUIDType") end
-            M.SetDisplayInfo = function(self, id) if not isModel(self) then return NO end local s = state(self); s.model, s.modelArg = "afterDisplayInfo5", id end
+            M.SetDisplayInfo = function(self, id) if not isModel(self) then return NO end local s = state(self); s.model, s.modelArg = "afterDisplayInfo5", id; return NO end
             M.SetModel = function(self, m)
                 if not isModel(self) then return NO end
                 local s = state(self)
                 s.model, s.modelArg = type(m) == "number" and "afterModel123" or "afterModelPath", type(m) == "number" and m or nil
+                return NO -- also update the geometry state without replacing recorded getter answers
             end
-            M.ClearModel = function(self) if not isModel(self) then return NO end local s = state(self); s.model, s.modelArg = "afterClear", nil end
+            M.ClearModel = function(self) if not isModel(self) then return NO end local s = state(self); s.model, s.modelArg = "afterClear", nil; return NO end
         end
         -- SimpleHTML:GetContentHeight: the recorded heights of 1, 2 and 5 paragraphs, by line.
         local html = w.simplehtml

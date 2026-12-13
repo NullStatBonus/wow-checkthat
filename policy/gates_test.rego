@@ -616,3 +616,27 @@ test_g10_a_deferral_with_no_line_number_blocks if {
 	msgs := deny with input as object.union(clean, {"deferrals": [{"file": "d.md", "kind": "no issue", "text": "- x"}]})
 	has(msgs, "G0: deferrals[0] has no number line")
 }
+
+test_g2_invalid_rising_version_blocks if {
+	v := "2.bad"
+	facts := object.union(release, {
+		"version": object.union(release.version, {"head": v, "major_raised": true}),
+		"toc": both_tocs(v),
+		"contract_version": v,
+		"changelog": object.union(release.changelog, {"top_version": v, "new_headings": [v]}),
+	})
+	has(deny, "G2:") with input as facts
+}
+
+test_g2_claimed_rise_to_same_version_blocks if {
+	facts := object.union(release, {"version": object.union(release.version, {"base": release.version.head})})
+	has(deny, "G2:") with input as facts
+}
+
+test_g7_minor_bump_with_false_major_flag_blocks if {
+	facts := object.union(release, {
+		"version": object.union(release.version, {"major_raised": true}),
+		"schemas": [{"file": "schema/run-results.schema.json", "kind": "removed", "pointer": "/properties/runId"}],
+	})
+	has(deny, "G7:") with input as facts
+}

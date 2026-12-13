@@ -1,9 +1,13 @@
 """Tests for tools/corpus_scan.py and tools/coverage.py (#395, #394)."""
+import csv
+import json
 import os
+import subprocess
 import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import corpus_scan as cs  # noqa: E402
@@ -108,6 +112,55 @@ class RankTest(unittest.TestCase):
 
 
 class CoverageTest(unittest.TestCase):
+    def test_inventory_losses_cannot_cancel_out(self):
+        before = {("api", "A"): "modeled", ("api", "B"): "stub", ("tableMethods", "T.F"): "measured",
+                  ("widgetMethods", "Click"): "defaulted", ("api", "Gone"): "stub"}
+        after = {("api", "A"): "stub", ("api", "B"): "modeled", ("tableMethods", "T.F"): "defaulted",
+                 ("widgetMethods", "Click"): "missing", ("api", "New"): "unknown"}
+        self.assertEqual(set(cov.inventory_losses(before, after)), set(before) - {("api", "B")} | {("api", "New")})
+        self.assertFalse(cov.inventory_losses(before, {**before, ("api", "A"): "measured",
+                                                       ("api", "New"): "stub"}))
+
+    def test_inventory_guard_rejects_incomplete_probe(self):
+        with mock.patch.object(cov, "probe", return_value={}), mock.patch.object(
+                cov, "inventory_names", return_value={("api", "GetTime")}):
+            with self.assertRaisesRegex(ValueError, "GetTime"):
+                cov.standalone_inventory("era", cov.ROOT)
+
+    def test_inventory_guard_checks_both_clients_and_fails_on_one_loss(self):
+        good = {("api", "GetQuestReward"): "modeled"}
+        bad = {("api", "GetQuestReward"): "defaulted"}
+        with mock.patch.object(cov, "standalone_inventory", side_effect=[good, bad, good, good]) as read, \
+                mock.patch("builtins.print") as output:
+            self.assertEqual(cov.main(["--check-base", "base"]), 1)
+            self.assertEqual([call.args[0] for call in read.call_args_list], ["era", "era", "forever", "forever"])
+            output.assert_any_call("  api GetQuestReward: modeled -> defaulted")
+
+    def test_inventory_keeps_unknown_answers_and_separates_table_counts(self):
+        names = {("api", "Idle"), ("widgetMethods", "Show"), ("tableMethods", "Util.Run")}
+        classes = {("api", "Idle"): ("stub", "census"), ("widgetMethods", "Show"): ("modeled", "widget")}
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "inventory.csv")
+            totals = cov.write_inventory(path, {"client": "era", "build": "test"}, names, classes,
+                                         {"widgetMethods": {"Show": [4]}})
+            with open(path, newline="", encoding="utf-8") as f:
+                rows = {row["name"]: row for row in csv.DictReader(f)}
+        self.assertEqual(totals, {"calls": {"stub": 1, "modeled": 1}, "tableMethods": {"unknown": 1}})
+        self.assertEqual(rows["Show"]["addonFamilies"], "4")
+        self.assertEqual(rows["Idle"]["addonFamilies"], "0")
+        self.assertEqual(rows["Util.Run"]["addonFamilies"], "")
+        self.assertEqual(rows["Util.Run"]["source"], "no probe result")
+
+    def test_inventory_keeps_unused_paths_and_deduplicates_widget_names(self):
+        surface = {"functions": ["Idle"], "namespaces": {"C_X": ["Call"]},
+                   "widgets": {"Frame": ["Show"], "Button": ["Show"]},
+                   "tables": {"Util": {"Run": "function", "data": "table"}},
+                   "nested": {"Colors.#1": {"Copy": "function"}}}
+        self.assertEqual(cov.inventory_names(surface), {("api", "Idle"), ("cApi", "C_X.Call"),
+                         ("widgetMethods", "Show"), ("tableMethods", "Util.Run"),
+                         ("tableMethods", "Colors.#1.Copy")})
+
+
     def test_weighted_by_use(self):
         usage = {"api": {"A": [3, 3, 0], "B": [1, 1, 0]}, "events": {"E": [5, 5, 0]}}
         classes = {("api", "A"): ("modeled", ""), ("api", "B"): ("stub", ""), ("events", "E"): ("measured", "")}
@@ -136,13 +189,233 @@ class CoverageTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_probe_counts_a_nothing_source_as_defaulted(self):
-        # C_TooltipInfo.GetUnit and GetPlayerFacing are modeled from the character state since feat/bar-defaults
-        got = cov.probe("forever", [("cApi", "C_DeathInfo.GetCorpseMapPosition"), ("api", "GetNumDisplayChannels")])
-        self.assertEqual(got[("cApi", "C_DeathInfo.GetCorpseMapPosition")], ("defaulted", "fake_defaults.lua (nothing)"))
-        self.assertEqual(got[("api", "GetNumDisplayChannels")][0], "defaulted")
+        got = cov.probe("forever", [("cApi", "C_DeathInfo.GetCorpseMapPosition"), ("api", "GetNumDisplayChannels"),
+                                    ("api", "GetResSicknessDuration"), ("api", "GetStatisticsCategoryList")])
+        self.assertEqual(got[("cApi", "C_DeathInfo.GetCorpseMapPosition")], ("modeled", "character-state"))
+        self.assertEqual(got[("api", "GetResSicknessDuration")], ("defaulted", "fake_defaults.lua (nothing)"))
+        self.assertEqual(got[("api", "GetStatisticsCategoryList")], ("defaulted", "fake_defaults.lua"))
+        self.assertEqual(got[("api", "GetNumDisplayChannels")], ("modeled", "character-state"))
 
 
 class ProbeTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_forbidden_template_and_ping_hook_evidence(self):
+        ping = ("templates", "UnitPingIconFrameTemplate")
+        control = ("templates", "CTUnknownTemplate")
+        hook = ("tableMethods", "PingableType_UnitFrameMixin.UpdatePingAttributes")
+        action = ("tableMethods", "PingableType_ActionButtonMixin.UpdatePingAttributes")
+        got = cov.probe("forever", [ping, control, hook, action, ("tables", "PingableType_UnitFrameMixin")])
+        self.assertEqual(tuple(got[ping]), ("modeled", "CreateFrame forbidden (CTProbe 1.60.1.71309)"))
+        self.assertEqual(got[control][0], "missing")
+        self.assertEqual(tuple(got[hook]), ("defaulted", "client hook (nothing)"))
+        self.assertEqual(got[action][0], "modeled")
+        self.assertEqual(got["tables", "PingableType_UnitFrameMixin"][0], "modeled")
+        store = ("templates", "StoreButtonTemplate")
+        got = cov.probe("era", [store, ping, ("api", "OpenDeathRecapUI")])
+        self.assertEqual(tuple(got[store]), ("measured", "CreateFrame forbidden (CTProbe 1.15.9.71313)"))
+        self.assertEqual(got[ping][0], "missing")
+        self.assertEqual(tuple(got["api", "OpenDeathRecapUI"]), ("defaulted", "client hook (nothing)"))
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_extension_hooks_and_chat_alias(self):
+        for client in ("era", "forever"):
+            hooks = [("tableMethods", key) for key in ("WorldQuestPinMixin.OnAcquired",
+                     "IconSelectorPopupFrameTemplateMixin.Update")]
+            alias = ("frames", "LAST_ACTIVE_CHAT_EDIT_BOX")
+            got = cov.probe(client, hooks + [alias, ("frames", "AbsentChatWidget")])
+            for key in hooks:
+                self.assertEqual(tuple(got[key]), ("defaulted", "client hook (nothing)"), (client, key))
+            self.assertEqual(tuple(got[alias]), ("modeled", "fake_chat.lua"))
+            self.assertEqual(got["frames", "AbsentChatWidget"][0], "missing")
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_legacy_base_distinguishes_empty_actions_from_implementations(self):
+        with tempfile.TemporaryDirectory() as root:
+            os.mkdir(os.path.join(root, "tests"))
+            with open(os.path.join(root, "tests", "fake_blizzard.lua"), "w") as f:
+                f.write("local function noop() end\nEmpty = noop\nReal = function() return 42 end\n"
+                        "Control = {Blank = function(self, ...) end, Echo = function(v) return v end}\n"
+                        "Other = {Read = Real}\n")
+            with open(os.path.join(root, "tests", "harness.lua"), "w") as f:
+                f.write("""
+dofile("tests/fake_blizzard.lua")
+local function empty() return {} end
+return function() return nil, nil, nil, nil, {
+    clientSurface = empty, uiSourceDir = empty, eventList = empty,
+    stubClient = function() return {
+    generated = {},
+    installedFrom = { Empty = "fake_blizzard.lua", Real = "fake_blizzard.lua",
+        ["Control.Blank"] = "fake_blizzard.lua", ["Control.Echo"] = "fake_blizzard.lua" },
+        frames = { state9 = { Log = {"a"}, Act = {"a"} }, returns = { Log = {} } }
+    } end,
+    memberClass = function(frames, name)
+        return (frames.state9[name] or name == "Act") and "modeled" or "defaulted"
+    end
+} end
+""")
+            keys = [("api", "Empty"), ("api", "Real"), ("widgetMethods", "Log"), ("widgetMethods", "Act")]
+            controls = [("tableMethods", "Control.Blank"), ("tableMethods", "Control.Echo"), ("tables", "Control")]
+            got = cov.probe("era", keys + controls + [("tables", "Other")], root=root)
+            self.assertEqual([got[k][0] for k in controls], ["defaulted", "modeled", "partial"])
+            report = cov.measure({"tables": {"Control": [6], "Other": [6]}}, "era", got)
+            self.assertEqual(report["categories"]["tables"]["answered"], 0.5)
+            self.assertEqual([got[k][0] for k in keys], ["defaulted", "modeled", "defaulted", "modeled"])
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    @mock.patch.dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER="")
+    def test_hook_target_is_not_behavior(self):
+        for client in ("era", "forever"):
+            keys = [("api", "ContainerFrameItemButton_OnClick"), ("hooks", "ContainerFrameItemButton_OnClick"),
+                    ("api", "SetItemRef"), ("api", "GameTooltip_ShowCompareItem"), ("api", "DevTools_Dump"),
+                    ("api", "RegisterUnitWatch"),
+                    ("api", "CursorUpdate"), ("tables", "Settings"),
+                    ("tableMethods", "StaticPopupDialogs.GENERIC_INPUT_BOX.OnShow")]
+            template = ("templates", "CustomAuraContainerTemplate")
+            items = [("tables", "Item"), ("tables", "ItemMixin"), ("tableMethods", "Item.CreateFromItemLocation")]
+            controls = [("tables", name) for name in ("Menu", "MenuUtil", "MenuVariants", "MenuTemplates",
+                        "ScrollUtil", "MinimalSliderWithSteppersMixin", "InputUtil", "AnchorUtil", "NineSliceUtil",
+                        "GridLayoutUtil", "EditModeMagnetismManager", "ButtonStateBehaviorMixin", "FlyoutButtonMixin",
+                        "DefaultTooltipMixin", "MenuStyle2Mixin", "SmoothStatusBarMixin", "TextStatusBarMixin",
+                        "PlayerMovementFrameFader", "CurrencyContainerUtil")]
+            maps = [("tableMethods", "MapCanvasDataProviderMixin.OnShow"), ("tableMethods", "MapCanvasPinMixin.OnReleased"),
+                    ("tableMethods", "MapUtil.MapHasEmissaries"), ("tables", "MapCanvasDataProviderMixin")]
+            button_hook = ("tableMethods", "ButtonStateBehaviorMixin.OnButtonStateChanged")
+            empty = [("api", "ChatEdit_CustomTabPressed"), ("tableMethods", "NamePlateUnitFrameMixin.UpdatePrivateAuras")]
+            empty.extend(("tableMethods", key) for key in (
+                "CameraBaseMixin.OnAdded", "OrbitCameraMixin.OnRemoved",
+                "NoZoomModelSceneMixin.OnMouseWheel", "NoCameraControlModelSceneMixin.OnMouseWheel"))
+            if client == "forever":
+                empty.append(("tableMethods", "ModelFrameMixin.PostMouseDown"))
+            empty.extend(("tableMethods", "Gossip" + stem + "Mixin." + hook)
+                         for stem in ("SharedTitleButton", "SharedQuestButton", "SharedActiveQuestButton",
+                                      "SharedAvailableQuestButton", "ActiveQuestButton", "AvailableQuestButton")
+                         for hook in ("OnEnter", "OnLeave"))
+            if client == "forever":
+                empty.append(("tableMethods", "GameEvent.HandleUpdateBattlefieldStatus"))
+            script = ("api", "RunScript")
+            broken = [("tableMethods", name + ".OnLoad") for name in
+                      ("ModelSceneResetButtonMixin", "ModelScenelRotateButtonMixin")]
+            got = cov.probe(client, keys + [template, button_hook, script] + items + controls + maps + empty + broken)
+            for key in broken:
+                self.assertEqual(tuple(got[key]), ("defaulted", "missing dependency: ModelSceneControlButtonMixin.OnLoad"))
+            for key in empty:
+                self.assertEqual(tuple(got[key]), ("defaulted", "client hook (nothing)"), (client, key))
+            self.assertEqual(got[script][0], "defaulted")
+            self.assertEqual(tuple(got[button_hook]), ("defaulted", "client hook (nothing)"))
+            branch = "defaulted" if client == "era" else "modeled"
+            self.assertEqual([got[k][0] for k in maps], ["defaulted", branch, branch, "modeled"])
+            for key in controls:
+                self.assertEqual(got[key][0], "modeled", (client, key))
+            self.assertEqual([got[k][0] for k in items], ["modeled"] * 3)
+            self.assertEqual([got[k][0] for k in keys], ["defaulted"] + ["modeled"] * 8)
+            if client == "forever":
+                self.assertEqual(tuple(got[template]), ("modeled", "fake_aura_container.lua"))
+            else:
+                self.assertEqual(got[template][0], "missing")
+            self.assertEqual(got[keys[-1]][1], "fake_popup.lua")
+
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_widget_actions_need_observable_behavior(self):
+        keys = [("widgetMethods", name) for name in ("RefreshCamera", "Intersects", "Raise", "MakeCurrentCameraCustom")]
+        for client in ("era", "forever"):
+            phases = [("widgetMethods", name) for name in ("MouseDown", "MouseUp")]
+            got = cov.probe(client, keys + phases)
+            for phase in phases:
+                self.assertEqual(got[phase][0] == "modeled", client == "forever", (client, phase, got[phase]))
+            self.assertEqual([tuple(got[key]) for key in keys], [
+                ("defaulted", "widget action (nothing)"), ("defaulted", "widget action (typed)"),
+                ("modeled", "widget"), ("modeled", "widget")])
+
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_global_value_cannot_replace_callable(self):
+        key = ("api", "UIParent")
+        self.assertEqual(cov.probe("era", [key])[key][0], "missing")
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    @mock.patch.dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER="")
+    def test_inventory_checks_callable_members_numeric_keys_and_alert_callbacks(self):
+        names = ["BAG_ITEM_QUALITY_COLORS.#1.GenerateHexColor", "BAG_ITEM_QUALITY_COLORS.#1.r",
+                 "InputUtil.GetCursorPosition", "InputUtil.NoSuchFunction",
+                 "AchievementAlertSystem.GetNumQueuedAlerts", "AchievementAlertSystem.setUpFunction"]
+        panels = ["ToggleBag", "ToggleCharacter", "ToggleFriendsFrame", "ToggleQuestLog",
+                  "SelectGossipOption", "SetUIPanelAttribute", "ContainerFrameItemButton_OnClick"]
+        for client in ("era", "forever"):
+            with open(os.path.join(cov.HERE, "clients", client + ".json"), encoding="utf-8") as f:
+                surface = json.load(f)
+            systems = [name for name, fields in surface["fields"].items()
+                       if "maxAlerts" in fields and name.endswith(("AlertSystem", "AlertFrameSystem"))]
+            self.assertEqual(len(systems), 26 if client == "era" else 34)
+            callbacks = [("tableMethods", system + "." + method)
+                         for system in systems for method in ("setUpFunction", "alertFramePool.private")]
+            callbacks += [("tableMethods", system + ".coalesceFunction")
+                          for system in ("WorldQuestCompleteAlertSystem", "InvasionAlertSystem")]
+            derived = [("tableMethods", key) for key in ("BaseMapPoiPinMixin.SetPosition",
+                       "BaseMapPoiPinMixin.OnLoad", "ZoneLabelDataProviderMixin.OnAdded")]
+            got = cov.probe(client, [("tableMethods", name) for name in names] +
+                            [("api", name) for name in panels] + callbacks + derived)
+            self.assertEqual(tuple(got[derived[0]]), ("modeled", "fake_blizzard.lua via MapCanvasPinMixin.SetPosition"))
+            for key in derived[1:]:
+                self.assertNotIn("via MapCanvas", got[key][1])
+            for key in callbacks:
+                self.assertEqual(got[key][0], "modeled", (client, key, got[key]))
+            self.assertEqual([got["tableMethods", name][0] for name in names],
+                             ["modeled", "missing", "modeled", "missing", "modeled", "modeled"])
+            self.assertEqual([got["api", name][0] for name in panels], ["modeled"] * 6 + ["defaulted"])
+
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    @mock.patch.dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER="")
+    def test_event_delivery_uses_addon_observations_and_counts_each_name_once(self):
+        usage = {"PLAYER_LOGIN": [5], "BAG_UPDATE": [3], "PLAYER_REGEN_ENABLED": [2],
+                 "UNIT_SPELLCAST_SUCCEEDED": [1], "UNIT_SPELLCAST_INTERRUPTED": [1],
+                 "UNIT_SPELLCAST_FAILED": [1], "UNIT_SPELLCAST_DELAYED": [1], "NO_SUCH_EVENT": [0],
+                 "QUEST_WATCH_LIST_CHANGED": [4], "PLAYER_XP_UPDATE": [1], "QUEST_TURNED_IN": [1], "PLAYER_LEVEL_UP": [1]}
+        for client in ("era", "forever"):
+            report = cov.event_delivery(client, usage)
+            self.assertEqual(report["names"], 11)
+            self.assertEqual(report["observed"], 10)
+            self.assertEqual(report["weightedShare"], round(20 / 21, 4))
+            for event in ("PLAYER_XP_UPDATE", "QUEST_TURNED_IN", "PLAYER_LEVEL_UP"):
+                self.assertEqual(report["triggers"][event], ["turn-in"])
+            self.assertEqual(report["triggers"]["QUEST_WATCH_LIST_CHANGED"], ["watch"])
+            self.assertEqual(report["triggers"]["PLAYER_LOGIN"], ["load", "reload"])
+            self.assertIn("transfer", report["triggers"]["BAG_UPDATE"])
+            self.assertEqual(report["triggers"]["PLAYER_REGEN_ENABLED"], ["combat"])
+            for outcome in ("succeeded", "interrupted", "failed"):
+                self.assertEqual(report["triggers"]["UNIT_SPELLCAST_" + outcome.upper()], [outcome])
+            self.assertNotIn("NO_SUCH_EVENT", report["triggers"])
+            self.assertEqual(report["unobserved"], ["UNIT_SPELLCAST_DELAYED"])
+            self.assertEqual(report["interface"], 11509 if client == "era" else 16001)
+
+    @mock.patch.dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER="")
+    def test_packaged_high_use_names_have_substantive_answers(self):
+        with open(cov.USAGE, encoding="utf-8") as f:
+            usage = json.load(f)["usage"]
+        for client in ("era", "forever"):
+            names = [(cat, name) for cat in cov.HEADLINE
+                     for name, row in usage[client].get(cat, {}).items() if row[0] >= 3]
+            self.assertTrue(names)
+            classes = cov.probe(client, names)
+            target = cov.target(usage[client], classes, 3)
+            self.assertFalse(target["gaps"], (client, target["gaps"][:5]))
+
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_event_catalog_is_separate_from_modeled_delivery(self):
+        for client in ("era", "forever"):
+            names = ["PLAYER_LOGIN", "PLAYER_LOGOUT", "BAG_UPDATE", "NO_SUCH_EVENT", "ACTIVE_COMBAT_CONFIG_CHANGED"]
+            got = cov.probe(client, [("events", ev) for ev in names])
+            self.assertEqual([got["events", ev][0] for ev in names],
+                             ["modeled", "modeled", "catalog", "missing", "catalog" if client == "forever" else "missing"])
+            result = cov.measure({"events": {name: [1, 1, 0] for name in names}}, client, got)
+            events = result["categories"]["events"]
+            self.assertEqual(events["answered"], 0.4)
+            self.assertEqual(events["classes"]["measured"], 0)
+            self.assertEqual(events["classes"]["catalog"], 2 if client == "forever" else 1)
+            self.assertEqual(result["headline"]["weight"], 0)
+
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_goto_is_missing_because_the_client_lua_rejects_it(self):
         import subprocess
@@ -166,6 +439,51 @@ class ProbeSourceTest(unittest.TestCase):
 
 
 class TargetTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_packaged_probe_has_no_errors_for_any_observed_headline_name(self):
+        with open(cov.USAGE, encoding="utf-8") as f:
+            usage = json.load(f)["usage"]
+        env = dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER="")
+        for client in ("era", "forever"):
+            with self.subTest(client=client):
+                names = [(cat, name) for cat in cov.HEADLINE
+                         for name, row in usage[client].get(cat, {}).items() if row[0] >= 1]
+                self.assertTrue(names)
+                answers = cov.probe(client, names, env=env)
+                self.assertFalse(set(names) - answers.keys())
+                errors = {key: source for key, (kind, source) in answers.items() if kind == "error"}
+                self.assertFalse(errors, errors)
+
+
+    @unittest.skipUnless(shutil.which("luajit") and os.environ.get("CT_UI_SOURCE_ALLOW_TESTS") == "1",
+                         "requires explicit UI source checks")
+    def test_configured_high_use_names_have_substantive_answers(self):
+        with open(cov.USAGE, encoding="utf-8") as f:
+            usage = json.load(f)["usage"]
+        clients = [c for c in ("era", "forever") if os.environ.get("CT_UI_SOURCE_" + c.upper())]
+        if not clients:
+            self.skipTest("no configured UI source")
+        for client in clients:
+            with self.subTest(client=client):
+                names = [(cat, name) for cat in cov.HEADLINE
+                         for name, row in usage[client].get(cat, {}).items() if row[0] >= 3]
+                self.assertTrue(names)
+                empty = [("api", "ChatEdit_CustomTabPressed"), ("hooks", "ChatEdit_CustomTabPressed"),
+                         ("tableMethods", "MapCanvasDataProviderMixin.OnShow"), ("tableMethods", "MapCanvasPinMixin.OnReleased")]
+                answers = cov.probe(client, names + empty)
+                self.assertEqual([answers[k][0] for k in empty],
+                                 ["defaulted", "modeled", "defaulted", "defaulted" if client == "era" else "modeled"])
+                result = cov.target(usage[client], answers, 3)
+                self.assertFalse(result["gaps"], result["gaps"][:5])
+
+
+    def test_incomplete_shares_never_display_as_complete(self):
+        self.assertEqual(cov.pct(1), "100.0%")
+        self.assertEqual(cov.pct(0.9995), "<100%")
+        self.assertLess(cov.measure({"api": {"A": [50000], "B": [1]}}, "era",
+                           {("api", "A"): ("modeled", "test")})["headline"]["answered"], 1)
+
+
     def test_release_bar_counts_names_used_by_enough_families_and_only_modeled_or_measured(self):
         usage = {"api": {"A": [5, 5, 0], "B": [3, 3, 0], "C": [2, 2, 0]}, "events": {"E": [9, 9, 0]}}
         classes = {("api", "A"): ("modeled", ""), ("api", "B"): ("defaulted", "fake_typed.lua"), ("api", "C"): ("stub", "")}
@@ -173,6 +491,75 @@ class TargetTest(unittest.TestCase):
         self.assertEqual(t["names"], 2)  # C is below the bar; events are not in the headline
         self.assertEqual(t["substantive"], 0.5)
         self.assertEqual([g[2] for g in t["gaps"]], ["B"])
+
+
+class SeededTest(unittest.TestCase):
+    def test_both_clients_detect_every_defect_at_one_and_two_workers(self):
+        def run(jobs):
+            cmd = [sys.executable, cs.__file__, "seeded", "--jobs", str(jobs), "--local", "examples/HelloCT"]
+            return json.loads(subprocess.check_output(cmd, cwd=cs.ROOT, env=dict(os.environ, CT_UI_SOURCE_ERA="/missing")))
+        one = run(1)
+        self.assertEqual(one, run(2))
+        self.assertEqual(one["local"][0]["clients"]["era"]["passed"], 2)
+        self.assertTrue(one["ok"], one)
+        self.assertEqual(set(one["clients"]), {"era", "forever"})
+        for client in one["clients"].values():
+            self.assertEqual(client["source"], "skipped")
+            self.assertEqual(client["expected"], 12)
+            for name in ("background", "replacement", "resume"):
+                self.assertEqual(client["cases"][name], "detected")
+            self.assertEqual(client["executed"], 12)
+            self.assertEqual(client["detected"], 12)
+            self.assertEqual(client["missed"], [])
+            self.assertEqual(client["confidence"]["interactions"], 4)
+            self.assertIn("SeedDB", client["confidence"]["nilReads"])
+            self.assertEqual(client["confidence"]["freshSavedReads"], ["SeedDB"])
+
+    def test_seed_workers_overlap_distinct_faults_and_keep_one_process_per_slot(self):
+        import threading
+        from pathlib import Path
+        from unittest.mock import patch
+        import ct
+
+        original = ct.addon_tests
+        barrier = threading.Barrier(3, timeout=10)
+        base = (Path(cs.ROOT) / "tests/fixtures/Seeded/SeedTests/Core.lua").read_text(encoding="utf-8")
+        workers = set()
+
+        def run(folder, *, jobs, name=None, client=None, **kwargs):
+            if name is None:
+                return original(folder, jobs=jobs, **kwargs)
+            self.assertEqual(jobs, 1)
+            self.assertIn(client, ("era", "forever"))
+            worker = threading.get_ident()
+            if worker not in workers:
+                workers.add(worker)
+                barrier.wait()  # Only the first batch needs to overlap.
+            before, after, diagnostic = cs.SEEDS[name]
+            self.assertEqual((folder / "Core.lua").read_text(encoding="utf-8"), base.replace(before, after))
+            if name == "layout" and client == "forever":
+                client = "era"  # a result for the wrong client cannot fill this slot
+            return {"results": [dict(client=client, scenario=name, ok=False, detail="check: " + diagnostic)]}
+
+        with patch.object(ct, "addon_tests", run):
+            report = cs.seeded_report(3)
+        self.assertFalse(report["ok"], report)
+        self.assertEqual(report["clients"]["forever"]["missed"], ["layout"])
+        self.assertEqual(report["clients"]["era"]["missed"], [])
+        self.assertEqual(len(workers), 3)
+        for stats in report["clients"].values():
+            self.assertEqual(list(stats["cases"]), list(cs.SEEDS))
+
+    def test_broken_controls_and_unrelated_errors_are_not_detection(self):
+        diagnostic = "top offset: expected -12, got 12"
+        bad = {"scenario": "layout", "ok": False, "detail": "threw test.lua:42: " + diagnostic}
+        self.assertEqual(cs.verdict("failed", [bad], "layout", diagnostic), "invalid control")
+        self.assertEqual(cs.verdict("unverified", [bad], "layout", diagnostic), "invalid control")
+        self.assertEqual(cs.verdict("verified", [bad], "layout", diagnostic), "detected")
+        for rows in ([], [bad, bad], [dict(bad, scenario="scroll")], [dict(bad, detail="load error")],
+                     [dict(bad, detail="top offset: expected -12, got 0")]):
+            self.assertNotEqual(cs.verdict("verified", rows, "layout", diagnostic), "detected")
+        self.assertEqual(cs.verdict("verified", [dict(bad, ok=True)], "layout", diagnostic), "survived")
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 
   .venv/bin/python tools/run_py_tests.py [-j N] [--fast] [--list] [test-id ...]
 
-Each test class runs whole in one process, so a class keeps its own set-up and its tests do not change. The classes are
+Classes run whole unless they opt into independent method scheduling with parallel_methods = True. The units are
 dealt into N shards by their last measured time (build/py-test-times.json, written by each run), or by test count when
 there is none. A shard prints its output as one block, and only when it failed; the end shows the same totals and the
 same exit code as 'python -m unittest discover -s tools -p test_*.py'.
@@ -34,6 +34,10 @@ def cases(suite):
             yield item
 
 
+def scheduling_key(case):
+    return case.id() if getattr(case, "parallel_methods", False) else case.id().rsplit(".", 1)[0]
+
+
 def discover():
     """({ 'module.Class': [test ids] } for every test in tools/test_*.py, [(id, error text)] for each module that failed to load).
     unittest discover turns a module it cannot import into a _FailedTest; it cannot be loaded again by name in a shard, so it is
@@ -46,7 +50,7 @@ def discover():
             err = getattr(case, "_exception", None)
             broken.append((tid, "".join(__import__("traceback").format_exception_only(type(err), err)) if isinstance(err, BaseException) else str(err)))
             continue
-        found.setdefault(tid.rsplit(".", 1)[0], []).append(tid)
+        found.setdefault(scheduling_key(case), []).append(tid)
     return found, broken
 
 
@@ -112,7 +116,7 @@ class Timed(unittest.TextTestResult):
 
     def stopTest(self, test):
         super().stopTest(test)
-        key = test.id().rsplit(".", 1)[0]
+        key = scheduling_key(test)
         self.times[key] = self.times.get(key, 0) + time.time() - self._t0
 
 
@@ -176,11 +180,25 @@ def main():
             times = json.load(fh)
     except (OSError, ValueError):
         times = {}
-    weight = lambda c: times.get(c) or 0.01 * len(found[c])
+    # A newly split class may have a previous class time but no method timings yet.
+    counts = {}
+    for unit, ids in found.items():
+        if unit == ids[0]:
+            cls = unit.rsplit(".", 1)[0]
+            counts[cls] = counts.get(cls, 0) + 1
+
+    def weight(unit):
+        if times.get(unit):
+            return times[unit]
+        cls = unit.rsplit(".", 1)[0]
+        if cls in counts and times.get(cls):
+            return times[cls] / counts[cls]
+        return 0.01 * len(found[unit])
+
     shards = deal(list(found), weight, jobs)
     if a.list:
         for i, s in enumerate(shards, 1):
-            print("shard %d: %d classes, %d tests" % (i, len(s), sum(len(found[c]) for c in s)))
+            print("shard %d: %d units, %d tests" % (i, len(s), sum(len(found[c]) for c in s)))
         return 0
 
     start = time.time()

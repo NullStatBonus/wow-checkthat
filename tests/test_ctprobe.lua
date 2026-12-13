@@ -19,16 +19,95 @@ test("the probe file is Lua 5.1", function()
     T.same(L51.check(PATH), {}, "Lua 5.1 findings")
 end)
 
+for _, client in ipairs({ "era", "forever" }) do
+    test("record captures color scale and gray hue as numeric fixtures on " .. client, function()
+        probe({ client = client, widgets = true, gameData = true, level8 = true, level9 = true })
+        SlashCmdList.CTPROBE("record")
+        local fx = CTProbeDB.fixtures
+        local green = fx["C_ColorUtil.ConvertRGBToHSV(0,1,0)"]
+        T.eq(green.n, 3)
+        T.eq(green.values[1].value, 120)
+        T.eq(fx["C_ColorUtil.ConvertRGBToHSV(0,0,0)"].values[1].value, -1)
+        T.eq(fx["C_ColorUtil.ConvertHSVToHSL(0,0.5,0.5)"].values[3].value, 0.375)
+    end)
+end
+
+for _, client in ipairs({ "era", "forever" }) do
+    test("inventory pass: fixed reads, combat pause, safe results and reload on " .. client, function()
+        local st = probe({ clock = { frameStep = 0.1 }, client = client, widgets = true, gameData = true, level8 = true, level9 = true })
+        local v, b = GetBuildInfo()
+        local key = v .. "." .. b
+        local calls = 0
+        H.stub(C_GameRules, "IsStandard", function() calls = calls + 1; return true, nil, false, "private", { name = "private" } end)
+        H.stub(C_GameRules, "GetActiveGameMode", function() error("private") end)
+        H.stub(C_GameRules, "GetNumDisplayedGameModes", function() return end)
+        H.stub(C_GameRules, "IsCharacterlessLoginActive", function() return nil end)
+        st.setCombat(true)
+        SlashCmdList.CTPROBE("inventory")
+        SlashCmdList.CTPROBE("inventory")
+        st.advance(0.1)
+        T.eq(calls, 0)
+        st.setCombat(false)
+        for _ = 1, 400 do local _, err = st.advance(0.1); T.eq(err, nil); if has("inventory: done") then break end end
+        local result = CTProbeDB.inventory[key]
+        T.ok(result.complete)
+        T.eq(result.checked, result.total)
+        T.eq(calls, 1)
+        T.same(result.calls["C_GameRules.IsStandard"], { n = 5, true, "nil", false, "string", "table" })
+        T.same(result.calls["C_GameRules.GetActiveGameMode"], { error = true })
+        T.same(result.calls["C_GameRules.GetNumDisplayedGameModes"], { n = 0 })
+        T.same(result.calls["C_GameRules.IsCharacterlessLoginActive"], { n = 1, "nil" })
+        T.ok(result.calls["Frame.GetRaisedFrameLevel"])
+        T.ok(result.calls["Frame.IsPreventingSecretValues"])
+        T.eq(result.calls["C_GameRules.AutoConnectToGameModeRealm"], nil)
+        SlashCmdList.CTPROBE("inventory")
+        st.advance(0.1)
+        T.eq(calls, 1)
+        probe({ db = CTProbeDB })
+        T.same(CTProbeDB.inventory[key], result)
+    end)
+end
+
+test("inventory pass: stopping a new scan preserves previous completed evidence and ignores input names", function()
+    local st = probe({ clock = { frameStep = 0.1 }, widgets = true, gameData = true, level8 = true, level9 = true })
+    local v, b = GetBuildInfo()
+    local key = v .. "." .. b
+    local prior = { complete = true, calls = {} }
+    CTProbeDB.inventory = { [key] = prior }
+    local called = false
+    H.stub(_G, "GetUnlistedProbe", function() called = true end)
+    SlashCmdList.CTPROBE("inventory GetUnlistedProbe")
+    SlashCmdList.CTPROBE("inventory refresh")
+    st.advance(0.1)
+    SlashCmdList.CTPROBE("inventory stop")
+    st.advance(0.1)
+    T.ok(has("inventory: stopped"))
+    T.eq(CTProbeDB.inventory[key], prior)
+    T.eq(called, false)
+end)
+
+test("behavior keeps its own build and survives a reload", function()
+    probe({ widgets = true, level8 = true, level9 = true })
+    SlashCmdList.CTPROBE("behavior")
+    local db, trace = CTProbeDB, CTProbeDB.measure.behavior
+    local version, build, _, interface = GetBuildInfo()
+    T.eq(trace.build, version .. "." .. build)
+    T.eq(trace.interface, interface)
+    T.ok(trace.complete)
+    probe({ db = db })
+    T.same(CTProbeDB.measure.behavior, trace)
+end)
+
 test("the lifecycle events are logged in order with their arguments and IsLoggedIn, and the file-scope line is kept", function()
     local st, fire = probe({})
     fire("VARIABLES_LOADED"); fire("PLAYER_LOGIN"); fire("PLAYER_ENTERING_WORLD", true, false)
-    fire("PLAYER_LEAVING_WORLD"); fire("PLAYER_LOGOUT"); fire("ADDONS_UNLOADING", false)
+    fire("SPELLS_CHANGED"); fire("PLAYER_LEAVING_WORLD"); fire("ADDONS_UNLOADING", false); fire("PLAYER_LOGOUT")
     fire("ADDON_LOADED", "SomeOtherAddon")
     T.ok(has("life file scope: CTProbeDB is nil"), "the line made before ADDON_LOADED reaches the log")
     T.ok(not has("SomeOtherAddon"), "another addon's load is not logged")
     local order = {}
     for _, l in ipairs(CTProbeDB.log) do local n, e, a = l:match("life #(%d+) (%u[%u_]*)%(([^)]*)%)"); if n then order[#order + 1] = e .. "(" .. a .. ")" end end
-    T.same(order, { "ADDON_LOADED(CTProbe)", "VARIABLES_LOADED()", "PLAYER_LOGIN()", "PLAYER_ENTERING_WORLD(true,false)", "PLAYER_LEAVING_WORLD()", "PLAYER_LOGOUT()", "ADDONS_UNLOADING(false)" })
+    T.same(order, { "ADDON_LOADED(CTProbe)", "VARIABLES_LOADED()", "PLAYER_LOGIN()", "PLAYER_ENTERING_WORLD(true,false)", "SPELLS_CHANGED()", "PLAYER_LEAVING_WORLD()", "ADDONS_UNLOADING(false)", "PLAYER_LOGOUT()" })
     T.ok(has("IsLoggedIn="), "IsLoggedIn is logged with each event")
     SlashCmdList.CTPROBE("life")
     T.ok(#st.said > 0, "/ctp life prints")
@@ -1050,7 +1129,7 @@ test("/ctp harvest items keeps game data only, asks for uncached items and reads
     local h = CTProbeDB.harvest
     T.same(h.items[6948], nil, "the first batch has not reached 6948")
     st.advance(0.1); st.advance(0.1)
-    T.same(row(h.items[6948]), { name = "Hearthstone", quality = 1, level = 1, equipLoc = "", icon = 134414, classID = 15, subClassID = 0, nReturns = 13 })
+    T.same(row(h.items[6948]), { name = "Hearthstone", quality = 1, level = 1, equipLoc = "", icon = 134414, classID = 15, subClassID = 0, maxStack = 1, nReturns = 13 })
     T.ok(#requested >= 1, "an uncached id the client knows locally is requested")
     for _, id in ipairs(requested) do T.ok(id == 2092, "only an id GetItemInfoInstant knows is asked for, not " .. id) end
     T.eq(h.items[2092], nil, "an item that has not loaded is not stored yet")
@@ -1477,7 +1556,7 @@ test("v17: /ctp harvest items records the return count and nils, the static item
     T.eq(CTProbeDB.harvest.itemsInstant[25], nil, "an id with info needs no instant row")
     walk(CTProbeDB.harvest.items, function(v) T.ok(v ~= "Item-1-2-3", "a GUID leaked") end)
     for k in pairs(e) do
-        T.ok(({ name = 1, quality = 1, level = 1, equipLoc = 1, icon = 1, classID = 1, subClassID = 1, nReturns = 1, nilReturns = 1, family = 1, stats = 1, spellName = 1, spellID = 1,
+        T.ok(({ name = 1, quality = 1, level = 1, equipLoc = 1, icon = 1, classID = 1, subClassID = 1, maxStack = 1, nReturns = 1, nilReturns = 1, family = 1, stats = 1, spellName = 1, spellID = 1,
             usable = 1, noMana = 1, set = 1, isKeystone = 1 })[k], "an unexpected item field: " .. k)
     end
 end)

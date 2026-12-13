@@ -1,0 +1,53 @@
+# test-execution Specification
+
+## Purpose
+Run independent checks efficiently without omitting their inputs or weakening release gates.
+
+## Requirements
+
+### Requirement: Preserve isolated tests
+The runner SHALL distribute explicitly independent methods across workers and preserve whole-class execution by default.
+
+#### Scenario: Selected class
+- **WHEN** a caller selects a class marked independent
+- **THEN** each test in the class runs exactly once
+
+### Requirement: Honor optional source tests
+The Lua runner SHALL preserve client source paths only for explicitly enabled source tests.
+
+#### Scenario: Default execution
+- **WHEN** the opt-in is absent
+- **THEN** child tests cannot read either configured source path from the environment
+
+### Requirement: Validate version increases
+Release checks SHALL reject malformed increases and schema exemptions without a real major increase.
+
+#### Scenario: False major increase
+- **WHEN** the facts mark a minor release as a major increase with a breaking schema change
+- **THEN** the gate blocks the change
+
+### Requirement: Preserve canonical evidence while reading large files
+The evidence reader SHALL retain canonical JSON, one replacement per invalid byte and existing rejection of malformed literals when scanning long strings.
+
+#### Scenario: Truncated character
+- **WHEN** a saved string ends with two bytes of a three-byte UTF-8 character
+- **THEN** its encoded value ends with two escaped replacement characters
+
+#### Scenario: Invalid escape
+- **WHEN** a long quoted literal contains an invalid escape
+- **THEN** the reader rejects the file and reports the byte offset
+
+### Requirement: Keep Git selection during gate tests
+Gate tests MAY resolve the macOS system Git launcher once per module. They SHALL preserve the selected Git helper directory, run every command and restore the original worker environment on module cleanup.
+
+#### Scenario: Custom installation
+- **WHEN** PATH selects a Git other than the macOS system launcher
+- **THEN** gate tests keep that executable without querying xcrun
+
+#### Scenario: Lookup failure
+- **WHEN** the selected executable cannot be resolved
+- **THEN** tests proceed with the original Git environment
+
+#### Scenario: Successful lookup
+- **WHEN** macOS resolves the system launcher to the selected executable
+- **THEN** direct Git commands use that executable by its full path and other commands retain their original arguments

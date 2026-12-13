@@ -7,6 +7,7 @@
 -- return function(env) -> defs, as tests/fake_defaults.lua does. env.finalOverride lists the names that replace a picked answer of fake_defaults.lua
 -- (the harness does this, H.level8). Each cites the wiki ("API <name>") or Blizzard's source (wow-ui-source).
 return function(env)
+    local debug = debug -- Strict runs hide the global while simulator callbacks still need caller information.
     local st, client = env.st, env.client
     local d = {}
     env.finalOverride = {}
@@ -34,15 +35,364 @@ return function(env)
         if type(t) == "table" and type(t.After) == "function" then t.After(0, fn) else fn() end
     end
 
+    -- Both clients' Blizzard_SharedXML/NineSlice.lua. Layouts can omit pieces.
+    if not env.uiSource then
+        local border = {"TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner",
+            "TopEdge", "BottomEdge", "LeftEdge", "RightEdge"}
+        def("NineSlicePanelMixin.SetBorderColor", function(self, r, g, b, a)
+            for _, name in ipairs(border) do
+                if self[name] then self[name]:SetVertexColor(r, g, b, a or 1) end
+            end
+        end)
+        def("NineSlicePanelMixin.GetBorderColor", function(self)
+            for _, name in ipairs(border) do
+                if self[name] then return self[name]:GetVertexColor() end
+            end
+        end)
+        def("NineSlicePanelMixin.SetCenterColor", function(self, r, g, b, a)
+            if self.Center then self.Center:SetVertexColor(r, g, b, a or 1) end
+        end)
+        def("NineSlicePanelMixin.GetCenterColor", function(self)
+            if self.Center then return self.Center:GetVertexColor() end
+        end)
+        def("NineSlicePanelMixin.SetVertexColor", function(self, ...)
+            self:SetCenterColor(...)
+            self:SetBorderColor(...)
+        end)
+        def("NineSlicePanelMixin.GetFrameLayoutType", function(self)
+            return self.layoutType or self:GetParent().layoutType
+        end)
+        def("NineSlicePanelMixin.GetFrameLayoutTextureKit", function(self)
+            return self.layoutTextureKit or self:GetParent()[self.atlasKey or "layoutTextureKit"]
+        end)
+        def("NineSlicePanelMixin.SetBlendMode", function(self, mode, excluded)
+            for _, name in ipairs(border) do
+                if self[name] and not (excluded and excluded[name]) then self[name]:SetBlendMode(mode) end
+            end
+            if self.Center and not (excluded and excluded.Center) then self.Center:SetBlendMode(mode) end
+        end)
+        def("NineSlicePanelMixin.SetBorderBlendMode", function(self, mode)
+            self:SetBlendMode(mode, { Center = true })
+        end)
+        def("NineSliceUtil.DisableSharpening", function(container)
+            local function disable(name)
+                local piece = container.GetNineSlicePiece and container:GetNineSlicePiece(name) or container[name]
+                if not piece then
+                    piece = container:CreateTexture()
+                    container[name] = piece
+                end
+                piece:SetTexelSnappingBias(0)
+                piece:SetSnapToPixelGrid(false)
+            end
+            for _, name in ipairs(border) do disable(name) end
+            disable("Center")
+        end)
+
+        -- Blizzard_SharedXML/SharedTooltipTemplates.lua. The tooltip delegates to its child.
+        def("TooltipBackdropTemplateMixin.TooltipBackdropOnLoad", function(self)
+            _G.NineSliceUtil.DisableSharpening(self.NineSlice)
+            local r, g, b = (self.backdropColor or _G.TOOLTIP_DEFAULT_BACKGROUND_COLOR):GetRGB()
+            self:SetBackdropColor(r, g, b, self.backdropColorAlpha or 1)
+            if self.backdropBorderColor then
+                r, g, b = self.backdropBorderColor:GetRGB()
+                self:SetBackdropBorderColor(r, g, b, self.backdropBorderColorAlpha or 1)
+            end
+        end)
+        def("TooltipBackdropTemplateMixin.SetBackdropColor", function(self, ...) self.NineSlice:SetCenterColor(...) end)
+        def("TooltipBackdropTemplateMixin.GetBackdropColor", function(self) return self.NineSlice:GetCenterColor() end)
+        def("TooltipBackdropTemplateMixin.SetBackdropBorderColor", function(self, ...) self.NineSlice:SetBorderColor(...) end)
+        def("TooltipBackdropTemplateMixin.GetBackdropBorderColor", function(self) return self.NineSlice:GetBorderColor() end)
+        def("TooltipBackdropTemplateMixin.SetBorderBlendMode", function(self, mode) self.NineSlice:SetBorderBlendMode(mode) end)
+
+        -- Blizzard_SharedXML/Backdrop.lua. The edge file has eight equal strips, inset
+        -- by half a texel on each side. Horizontal edges use the rotated coordinates.
+        local strips = {"LeftEdge", "RightEdge", "TopEdge", "BottomEdge", "TopLeftCorner", "TopRightCorner",
+            "BottomLeftCorner", "BottomRightCorner"}
+        def("BackdropTemplateMixin.SetupTextureCoordinates", function(self)
+            local edge, scale = self:GetEdgeSize(), self:GetEffectiveScale()
+            local w, h = self:GetWidth() * scale, self:GetHeight() * scale
+            local x, y = math.max(0, w / edge - 2.0625), math.max(0, h / edge - 2.0625)
+            for i, name in ipairs(strips) do
+                local t = self[name]
+                if t then
+                    local left, right = (i - 1) / 8 + 1/128, i / 8 - 1/128
+                    if i == 3 or i == 4 then
+                        t:SetTexCoord(left,x, right,x, left,.0625, right,.0625)
+                    else
+                        local bottom = i <= 2 and y or .9375
+                        t:SetTexCoord(left,.0625, left,bottom, right,.0625, right,bottom)
+                    end
+                end
+            end
+            if self.Center then
+                local info = self.backdropInfo
+                local size = info.tileSize and info.tileSize ~= 0 and info.tileSize or edge
+                local u, v = info.tile and w / size or 1, info.tile and h / size or 1
+                self.Center:SetTexCoord(0,0, 0,v, u,0, u,v)
+            end
+        end)
+        def("BackdropTemplateMixin.OnBackdropSizeChanged", function(self)
+            if self.backdropInfo then self:SetupTextureCoordinates() end
+        end)
+        def("BackdropTemplateMixin.SetupPieceVisuals", function(self, piece, setup)
+            local name, info = setup.pieceName, self.backdropInfo
+            if name == "Center" then
+                piece:SetTexture(info.bgFile, info.tile, info.tile)
+                piece:SetSize(0, 0)
+            else
+                local edge, tile = self:GetEdgeSize(), info.tileEdge ~= false
+                piece:SetTexture(info.edgeFile, tile, tile)
+                piece:SetSize((name == "TopEdge" or name == "BottomEdge") and 0 or edge,
+                    (name == "LeftEdge" or name == "RightEdge") and 0 or edge)
+            end
+        end)
+        def("BackdropTemplateMixin.SetBorderBlendMode", function(self, mode)
+            if not self.backdropInfo then return end
+            for _, name in ipairs(border) do if self[name] then self[name]:SetBlendMode(mode) end end
+        end)
+    end
+
+    if client == "forever" then
+        -- UITimerDocumentation, TimedSignalMapAPI and Shared. TimerUtil uses this
+        -- at load time to create the private aura button callback map.
+        def("C_Timer.NewTimedSignalMap", function(callback)
+            assert(type(callback) == "function", "expected a callback")
+            local map, pending, count = {}, {}, 0
+            function map:CancelSignal(key)
+                if pending[key] then
+                    pending[key].timer:Cancel()
+                    pending[key], count = nil, count - 1
+                end
+            end
+            function map:CancelAllSignals()
+                for key in pairs(pending) do self:CancelSignal(key) end
+            end
+            function map:HasSignal(key) return pending[key] ~= nil end
+            function map:GetSignalCount() return count end
+            function map:GetSignalTime(key) return pending[key] and pending[key].time end
+            function map:GetNextSignal()
+                local key, time
+                for k, row in pairs(pending) do
+                    if not time or row.time < time then key, time = k, row.time end
+                end
+                return key, time
+            end
+            function map:SignalAt(key, time)
+                assert(type(key) == "number" and key % 1 == 0 and type(time) == "number", "expected integer key and time")
+                self:CancelSignal(key)
+                local timer = _G.C_Timer.NewTimer(math.max(0, time - _G.GetTime()), function()
+                    pending[key], count = nil, count - 1
+                    callback(key)
+                end)
+                pending[key], count = {timer = timer, time = time}, count + 1
+            end
+            function map:SignalAfter(key, seconds) self:SignalAt(key, _G.GetTime() + seconds) end
+            return map
+        end)
+
+        -- AuraContainerUtilDocumentation. Build fresh option structures before
+        -- Blizzard_AuraContainerUtil applies them to its private tooltip.
+        local function offsets(t)
+            t = t or {}
+            return {left = t.left or 0, right = t.right or 0, top = t.top or 0, bottom = t.bottom or 0}
+        end
+        local function color(c)
+            if c then return _G.CreateColor(c.r, c.g, c.b, c.a) end
+        end
+        local function panel(t)
+            return {anchorOffsets = offsets(t.anchorOffsets), borderColor = color(t.borderColor), centerColor = color(t.centerColor)}
+        end
+        def("C_AuraContainerUtil.ProcessAuraTooltipBackdropOptions", function(t)
+            local out, b = panel(t), t.backdropInfo
+            out.backdropInfo = {bgFile = b.bgFile, edgeFile = b.edgeFile, edgeSize = b.edgeSize, tile = b.tile,
+                tileEdge = b.tileEdge, tileSize = b.tileSize, insets = b.insets and offsets(b.insets)}
+            return out
+        end)
+        def("C_AuraContainerUtil.ProcessAuraTooltipNineSliceOptions", function(t)
+            local out = panel(t)
+            assert(type(t.layoutName) == "string", "expected a layout name")
+            out.layoutName = t.layoutName
+            return out
+        end)
+        def("C_AuraContainerUtil.ProcessAuraTooltipTextureSliceOptions", function(t)
+            assert(type(t.asset) == "number" or type(t.asset) == "string", "expected a texture asset")
+            return {asset = t.asset, anchorOffsets = offsets(t.anchorOffsets), color = color(t.color),
+                drawLayer = t.drawLayer, drawLayerSublevel = t.drawLayerSublevel or 0,
+                sliceMode = t.sliceMode, sliceMargins = t.sliceMargins and offsets(t.sliceMargins)}
+        end)
+
+        -- Blizzard_AuraButtonTooltip.xml keeps this tooltip in the secure environment.
+        function st.getAuraTooltip()
+            if not st.auraButtonTooltip then
+                local tip = _G.CreateFrame("GameTooltip", nil, _G.UIParent)
+                tip.NineSlice = _G.Mixin(_G.CreateFrame("Frame", nil, tip), _G.NineSlicePanelMixin)
+                tip.NineSlice.layoutType = "TooltipDefaultLayout"
+                tip.NineSlice:OnLoad()
+                st.auraButtonTooltip = tip
+            end
+            return st.auraButtonTooltip
+        end
+        -- The late UI pass installs Blizzard's secure delegates when configured.
+        if not env.uiSource then
+            -- Blizzard_AuraContainerShared. Keep the same formatter across requests.
+            local formatter
+            def("AuraContainerInbound.GetDefaultAuraDurationFormatter", function()
+                if formatter then return formatter end
+                local curve, band = _G.C_CurveUtil.CreateCurve(), _G.Enum.SecondsFormatterInterval
+                curve:SetType(_G.Enum.LuaCurveType.Step)
+                curve:AddPoint(0, band.Seconds)
+                curve:AddPoint(91, band.Minutes)
+                curve:AddPoint(5401, band.Hours)
+                curve:AddPoint(129601, band.Days)
+                formatter = _G.C_StringUtil.CreateSecondsFormatter()
+                formatter:SetDefaultAbbreviation(_G.Enum.SecondsFormatterAbbreviation.OneLetter)
+                formatter:SetRounding(_G.Enum.SecondsFormatterRounding.Truncate)
+                formatter:SetCanRoundUpLastUnit(true)
+                formatter:SetMinInterval(band.Seconds)
+                formatter:SetMaxIntervalCurve(curve)
+                formatter:SetDesiredUnitCount(1)
+                return formatter
+            end)
+            -- Blizzard_AuraContainerUtil and Blizzard_AuraContainerInbound. Each new
+            -- style reuses its own region and clears the other two.
+            local function clear()
+                local tip = st.getAuraTooltip()
+                local b, t, n = tip.BackdropContainer, tip.TextureSliceBackground, tip.NineSlice
+                if b then
+                    b:SetBackdropBorderColor(1, 1, 1, 1); b:SetBackdropColor(1, 1, 1, 1)
+                    b:ClearBackdrop(); b:ClearAllPoints(); b:Hide()
+                end
+                if t then
+                    t:SetDrawLayer("BACKGROUND", 0); t:SetVertexColor(1, 1, 1, 1)
+                    t:SetTexture(nil); t:ClearTextureSlice(); t:ClearAllPoints(); t:Hide()
+                end
+                n:SetVertexColor(1, 1, 1, 1); n:ClearAllPoints(); n:Hide()
+                return tip
+            end
+            local function anchor(region, tip, o)
+                region:SetPoint("TOPLEFT", tip, o.left, o.top)
+                region:SetPoint("BOTTOMRIGHT", tip, o.right, o.bottom)
+            end
+            def("AuraContainerInbound.SetTooltipBackdrop", function(options)
+                local o = _G.C_AuraContainerUtil.ProcessAuraTooltipBackdropOptions(options)
+                assert(o.backdropInfo.bgFile or o.backdropInfo.edgeFile, "expected a non-nil value for either bgFile or edgeFile")
+                local tip = clear()
+                local b = tip.BackdropContainer or _G.CreateFrame("Frame", nil, tip, "BackdropTemplate")
+                tip.BackdropContainer = b
+                b:SetUsingParentLevel(true)
+                anchor(b, tip, o.anchorOffsets)
+                b:SetBackdrop(o.backdropInfo)
+                if o.borderColor then b:SetBackdropBorderColor(o.borderColor:GetRGBA()) end
+                if o.centerColor then b:SetBackdropColor(o.centerColor:GetRGBA()) end
+                b:Show()
+            end)
+            def("AuraContainerInbound.SetTooltipTextureSlice", function(options)
+                local o = _G.C_AuraContainerUtil.ProcessAuraTooltipTextureSliceOptions(options)
+                local tip = clear()
+                local t = tip.TextureSliceBackground or tip:CreateTexture(nil, "BACKGROUND")
+                tip.TextureSliceBackground = t
+                anchor(t, tip, o.anchorOffsets)
+                if not _G.CheckSetAtlas(t, o.asset) then t:SetTexture(o.asset) end
+                local m = o.sliceMargins
+                if m then t:SetTextureSliceMargins(m.left, m.top, m.right, m.bottom) end
+                if o.sliceMode then t:SetTextureSliceMode(o.sliceMode) end
+                if o.color then t:SetVertexColor(o.color:GetRGBA()) end
+                if o.drawLayer then t:SetDrawLayer(o.drawLayer, o.drawLayerSublevel) end
+                t:Show()
+            end)
+            def("AuraContainerInbound.SetTooltipNineSlice", function(options)
+                local o = _G.C_AuraContainerUtil.ProcessAuraTooltipNineSliceOptions(options)
+                local tip = clear()
+                local n = tip.NineSlice
+                anchor(n, tip, o.anchorOffsets)
+                n.layoutType = o.layoutName
+                n:OnLoad()
+                if o.borderColor then n:SetBorderColor(o.borderColor:GetRGBA()) end
+                if o.centerColor then n:SetCenterColor(o.centerColor:GetRGBA()) end
+                n:Show()
+            end)
+            def("AuraContainerInbound.ResetTooltipStyle", function()
+                _G.AuraContainerInbound.SetTooltipNineSlice({layoutName = "TooltipDefaultLayout", centerColor = _G.TOOLTIP_DEFAULT_BACKGROUND_COLOR})
+            end)
+        end
+    end
+
+    -- StringUtilDocumentation. Consume complete UTF-8 scalars only. Invalid
+    -- leading bytes and stray continuation bytes each receive their own escape.
+    def("C_StringUtil.EscapeDecimalNonPrintables", function(text)
+        local parts, start, i = {}, 1, 1
+        while i <= #text do
+            local a, b, c, d = text:byte(i, i + 3)
+            local n = 0
+            if a < 128 then
+                if a == 9 or a == 10 or a == 13 or (a >= 32 and a < 127) then n = 1 end
+            elseif b and b >= 128 and b <= 191 then
+                if a >= 194 and a <= 223 then n = 2
+                elseif c and c >= 128 and c <= 191 then
+                    if a >= 224 and a <= 239 and (a ~= 224 or b >= 160) and (a ~= 237 or b < 160) then n = 3
+                    elseif d and d >= 128 and d <= 191 and a >= 240 and a <= 244
+                        and (a ~= 240 or b >= 144) and (a ~= 244 or b < 144) then n = 4 end
+                end
+            end
+            if n == 0 then
+                parts[#parts + 1] = text:sub(start, i - 1)
+                parts[#parts + 1] = ("\\%03d"):format(a)
+                start, n = i + 1, 1
+            end
+            i = i + n
+        end
+        if start == 1 then return text end
+        parts[#parts + 1] = text:sub(start)
+        return table.concat(parts)
+    end)
+    def("C_StringUtil.EscapeQuotedCodes", function(text) return (text:gsub("|", "||")) end)
+    def("C_StringUtil.EscapeLuaFormatString", function(text) return (text:gsub("%%", "%%%%")) end)
+    def("C_StringUtil.EscapeLuaPatterns", function(text) return (text:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")) end)
+    -- RestrictedExecution copies GetFrameMetatable().__index. Use the same method table as CreateFrame.
+    def("GetFrameMetatable", function() return st.frames.meta8.frame or getmetatable(_G.UIParent) end)
+    def("C_Widget.IsWidget", function(o) return type(o) == "table" and rawget(o, "_frames8") == st.frames end)
+    -- SystemDocumentation returns ScriptRegions, including ones that do not receive mouse clicks.
+    def("C_System.GetFrameStack", function() return env.state9.mouseFoci(true) end, true)
+    -- Recorded atlas rows are applied last and take priority over fixture metadata.
+    def("C_Texture.GetAtlasElements", function()
+        local names, seen = {}, {}
+        for name in pairs(env.recorded and env.recorded.atlases or {}) do names[#names + 1], seen[name:lower()] = name, true end
+        for name in pairs(st.capi.get().textures.atlases or {}) do
+            if not seen[name:lower()] then names[#names + 1], seen[name:lower()] = name, true end
+        end
+        table.sort(names)
+        return names
+    end, true)
+
     ---------------------------------------------------------------- sounds and portraits
     -- wiki: API StopSound(soundHandle [, fadeoutTime]): the handle PlaySound gave. The area keeps the handles stopped and their fade times.
     def("StopSound", function(handle, fade)
         if type(handle) ~= "number" then return end
         area("sounds").stopped = area("sounds").stopped or {}
         area("sounds").stopped[handle] = fade or 0
+        st.activeSounds[handle] = nil
     end)
+    def("C_Sound.IsPlaying", function(h) return st.activeSounds[h] ~= nil end)
+    def("C_Sound.GetSoundScaledVolume", function(h)
+        local sound = st.activeSounds[h]
+        return sound and sound.volume or 0
+    end)
+    def("Sound_GameSystem_RestartSoundSystem", function() st.activeSounds = {} end)
+    for _, kind in ipairs({ "Input", "Output" }) do
+        local key = kind:lower() .. "Drivers"
+        def("Sound_GameSystem_GetNum" .. kind .. "Drivers", function() return #(area("sounds")[key] or {}) end)
+        def("Sound_GameSystem_Get" .. kind .. "DriverNameByIndex", function(i)
+            return (area("sounds")[key] or {})[i + 1]
+        end)
+    end
     -- wiki: API SetPortraitTexture(textureObject, unit): the texture shows the unit's portrait, none for a unit that does not exist. Keyed by the texture.
     local portraits = {}
+    def("SetPortraitTextureFromCreatureDisplayID", function(texture, id)
+        if type(texture) ~= "table" or type(id) ~= "number" then return end
+        portraits[texture] = { creatureDisplayID = id }
+        area("portraits")[texture] = portraits[texture]
+        if texture.SetTexCoord then texture:SetTexCoord(0, 1, 0, 1) end
+    end)
     def("SetPortraitTexture", function(texture, unit)
         if type(texture) ~= "table" then return end
         if call("UnitExists", unit) then
@@ -110,18 +460,6 @@ return function(env)
             end
         end
     end)
-    -- wiki: API AddPreviewTalentPoints(tab, index, delta, isInspect, group): points added in the preview, kept in the area until they are applied.
-    def("AddPreviewTalentPoints", function(tab, index, delta, inspect, group)
-        local t = tabs()[tonumber(tab)]
-        local talent = t and t.talents and t.talents[tonumber(index)]
-        if not talent or type(delta) ~= "number" then return end
-        local pre = area("talentPreview")
-        local key = tab .. ":" .. index
-        local max = talent.maxRank or 5
-        pre[key] = math.max(0, math.min(max - (talent.rank or 0), (pre[key] or 0) + delta))
-        fire("PREVIEW_TALENT_POINTS_CHANGED", tab, index, pre[key])
-    end)
-
     ---------------------------------------------------------------- unit state
     -- wiki: API UnitGetDetailedHealPrediction(unit [, healer]): the heals on their way, own and others', the absorbs, from the unit's state.
     def("UnitGetDetailedHealPrediction", function(unit, healer)
@@ -201,16 +539,79 @@ return function(env)
     -- An item goes through the fake client's item queue, as C_Item.RequestLoadItemDataByID does (measured, CTProbe v11: ITEM_DATA_LOAD_RESULT(id, true) comes
     -- after the call returns, also for an item that has data, and its data is cached from then on), so an addon that asks again for an uncached item stops.
     def("C_Item.RequestLoadItemData", function(item)
-        local id = call("C_Item.GetItemInfoInstant", item)
+        local id
+        if type(item) == "table" then id = call("C_Item.GetItemID", item)
+        else id = call("C_Item.GetItemInfoInstant", item) end
         if id and st.requestItem then st.requestItem(id, true) end
     end)
 
     ---------------------------------------------------------------- the trainer (area trainer: { services = { { name, rank, category, cost } }, filter = {} })
+    -- Blizzard_TrainerUI indexes the visible rows. A collapsed header or a disabled filter hides its services.
+    local function trainerRows()
+        local t = S() and S().trainer
+        local rows, hidden = {}, false
+        for _, r in ipairs(t and t.services or {}) do
+            if r.category == "header" then hidden = r.expanded == false end
+            if r.category == "header" or (not hidden and (not t.filter or t.filter[r.category] ~= false)) then rows[#rows + 1] = r end
+        end
+        return rows
+    end
+    local function service(i) return trainerRows()[tonumber(i)] end
+    def("GetNumTrainerServices", function() return #trainerRows() end)
+    def("GetTrainerGreetingText", function() local t = S().trainer; return t and t.greeting end)
+    def("C_Trainer.GetTrainerType", function() local t = S().trainer; return t and t.trainerType end)
+    def("GetTrainerServiceInfo", function(i)
+        local r = service(i)
+        if not r then return end
+        if lookup("C_Trainer.GetTrainerType") then return r.name, r.category, r.icon, r.requiredLevel, r.rank, r.skillLine or "" end
+        return r.name, r.rank or (r.category == "header" and "" or nil), r.category, r.expanded ~= false and 1 or nil
+    end)
+    def("GetTrainerServiceCost", function(i)
+        local r = service(i)
+        if not r then return end
+        if r.isProfession == nil then return r.cost or 0 end
+        return r.cost or 0, r.isProfession
+    end)
+    def("GetTrainerServiceDescription", function(i) local r = service(i); return r and r.description end)
+    def("GetTrainerServiceIcon", function(i) local r = service(i); return r and r.icon end)
+    def("GetTrainerServiceSkillLine", function(i) local r = service(i); return r and r.skillLine end)
+    def("GetTrainerServiceStepIndex", function()
+        for i, r in ipairs(trainerRows()) do if r.step then return i end end
+    end)
+    def("GetTrainerServiceNumAbilityReq", function(i) local r = service(i); return r and #(r.abilities or {}) or 0 end)
+    def("GetTrainerServiceAbilityReq", function(i, j)
+        local r = service(i)
+        local a = r and r.abilities and r.abilities[j]
+        if a then return a.name, a.met == true end
+    end)
+    def("IsTrainerServiceLearnSpell", function(i)
+        local r = service(i)
+        if r then return r.learnSpell == true, r.petLearnSpell == true end
+    end)
+    def("SelectTrainerService", function(i)
+        local r = service(i)
+        if r and r.category ~= "header" then S().trainer.selected = r end
+    end)
+    def("GetTrainerSelectionIndex", function()
+        for i, r in ipairs(trainerRows()) do if r == S().trainer.selected then return i end end
+        return 0
+    end)
+    local function expand(i, value)
+        local changed = false
+        for n, r in ipairs(trainerRows()) do
+            if (i == 0 or i == n) and r.category == "header" and (r.expanded ~= false) ~= value then
+                r.expanded, changed = value, true
+            end
+        end
+        if changed then fire("TRAINER_UPDATE") end
+    end
+    def("ExpandTrainerSkillLine", function(i) expand(i, true) end)
+    def("CollapseTrainerSkillLine", function(i) expand(i, false) end)
+    def("CloseTrainer", function() if S().trainer then S().trainer = nil; fire("TRAINER_CLOSED") end end)
     -- wiki: API BuyTrainerService(index): learns the service for its cost when it is available and the money is enough.
     def("BuyTrainerService", function(index)
         local s = S()
-        local t = s and s.trainer
-        local service = t and t.services and t.services[tonumber(index)]
+        local service = service(index)
         if not service or service.category ~= "available" then return end
         local cost = service.cost or 0
         if (s.money or 0) < cost then return end
@@ -280,23 +681,282 @@ return function(env)
     end)
     -- wiki: API C_EncounterJournal.GetSectionInfo(sectionID): the section the state holds (journal.sections[id]).
     def("C_EncounterJournal.GetSectionInfo", function(id) return journal().sections and journal().sections[id] end, true)
+    -- Blizzard_EncounterJournal enumerates a filtered list once, then
+    -- requests alternate encounters for a shared drop by a second index.
+    do
+        local function noFilter() return _G.Enum.ItemSlotFilterType.NoFilter end
+        def("EJ_SetLootFilter", function(class, spec) local j = journal(); j.classID, j.specID = class, spec end)
+        def("EJ_GetLootFilter", function() local j = journal(); return j.classID or 0, j.specID or 0 end, true)
+        def("C_EncounterJournal.SetSlotFilter", function(slot) journal().slot = slot end)
+        def("C_EncounterJournal.GetSlotFilter", function() return journal().slot or noFilter() end)
+        def("C_EncounterJournal.ResetSlotFilter", function() journal().slot = nil end)
+        local function sources(row) return row.encounterIDs or { row.encounterID } end
+        local function drops(row, id)
+            if not id then return true end
+            for _, source in ipairs(sources(row)) do if source == id then return true end end
+        end
+        local function loot(index)
+            local j, n = journal(), 0
+            local i = findInstance(j.instanceID)
+            for _, r in ipairs(i and i.loot or {}) do
+                if (not r.difficultyID or r.difficultyID == j.difficulty)
+                    and (not j.slot or j.slot == noFilter() or j.slot == r.filterType)
+                    and (not j.classID or j.classID == 0 or not r.classID or r.classID == j.classID)
+                    and (not j.specID or j.specID == 0 or not r.specID or r.specID == j.specID)
+                    and drops(r, j.encounterID) then
+                    n = n + 1
+                    if n == index then return r end
+                end
+            end
+            if not index then return n end
+        end
+        def("EJ_GetNumLoot", function() return loot() end, true)
+        def("EJ_GetNumEncountersForLootByIndex", function(index) local r = loot(index); return r and #sources(r) or 0 end)
+        local function lootInfo(r, source)
+            if not r then return end
+            local ids = sources(r)
+            if source and not ids[source] then return end
+            local out = {}
+            for k, v in pairs(r) do out[k] = v end
+            out.encounterIDs, out.classID, out.specID, out.difficultyID = nil, nil, nil, nil
+            out.encounterID, out.lootID = ids[source or 1], nil
+            return out
+        end
+        def("C_EncounterJournal.GetLootInfoByIndex", function(index, source) return lootInfo(loot(index), source) end, true)
+        def("C_EncounterJournal.GetLootInfo", function(id)
+            for _, tier in ipairs(journal().tiers) do
+                for _, inst in ipairs(tier.instances or {}) do
+                    for _, row in ipairs(inst.loot or {}) do
+                        if (row.lootID or row.itemID) == id then return lootInfo(row) end
+                    end
+                end
+            end
+        end)
+        def("C_EncounterJournal.GetSectionIconFlags", function(id)
+            local section = (journal().sections or {})[id]
+            return { unpack(section and section.iconFlags or {}) }
+        end, true)
+        -- EncounterJournalDocumentation, Blizzard_EncounterJournal and map
+        -- providers. UI map IDs can differ from the instance's game map ID.
+        local function api(name, fn) def("C_EncounterJournal." .. name, fn) end
+        local function selected() return findInstance(journal().instanceID) or {} end
+        api("InstanceHasLoot", function(id)
+            local inst = findInstance(id or journal().instanceID)
+            return inst ~= nil and #(inst.loot or {}) > 0
+        end)
+        api("IsEncounterComplete", function(id)
+            local e = findEncounter(id)
+            return e ~= nil and e.complete == true
+        end)
+        api("GetEncounterJournalLink", function(kind, id, text, difficulty)
+            return ("|cff66bbff|Hjournal:%d:%d:%d|h[%s]|h|r"):format(kind, id, difficulty, text)
+        end)
+        api("GetDungeonEntrancesForMap", function(map)
+            local rows = {}
+            for i, v in ipairs((journal().entrances or {})[map] or {}) do
+                local p = v.position
+                rows[i] = { areaPoiID = v.areaPoiID, journalInstanceID = v.journalInstanceID, name = v.name,
+                    description = v.description, atlasName = v.atlasName, position = p and _G.CreateVector2D(p.x, p.y) }
+            end
+            return rows
+        end)
+        local function pins(map, index)
+            local rows = {}
+            for _, tier in ipairs(journal().tiers) do
+                for _, inst in ipairs(tier.instances or {}) do
+                    for _, e in ipairs(inst.encounters or {}) do
+                        if e.mapX and e.mapY and map == (e.uiMapID or inst.dungeonAreaMapID or inst.mapID) then
+                            if #rows + 1 == index then
+                                return e.mapX, e.mapY, inst.id, e.name, e.description, e.id, e.rootSectionID, e.link
+                            end
+                            rows[#rows + 1] = { encounterID = e.id, mapX = e.mapX, mapY = e.mapY }
+                        end
+                    end
+                end
+            end
+            if index == nil then return rows end
+        end
+        api("GetEncountersOnMap", function(map) return pins(map) end)
+        def("EJ_GetMapEncounter", pins)
+        def("EJ_InstanceIsRaid", function() return selected().isRaid == true end)
+        def("EJ_GetContentTuningID", function() return selected().contentTuningID or 0 end)
+        def("EJ_ResetLootFilter", function() local j = journal(); j.classID, j.specID = nil, nil end)
+        def("EJ_IsLootListOutOfDate", function() return journal().lootOutOfDate == true end)
+        -- API EJ_GetInvTypeSortOrder uses inventory types offset by one.
+        local order = { 0, 10, 11, 12, 0, 14, 17, 18, 19, 15, 16, 20, 21, 4, 6, 5, 13, 1,
+            0, 0, 14, 2, 3, 7, 0, 8, 5, 0, 9 }
+        def("EJ_GetInvTypeSortOrder", function(kind) return order[kind] or 0 end)
+        api("SetTab", function(tab) journal().tab = tab end)
+        api("GetBaseDifficultyID", function(id) return (journal().baseDifficulties or {})[id] or id end)
+        api("InstanceHasDifficultyID", function(id) return _G.EJ_IsValidInstanceDifficulty(id) end)
+        api("InitalizeSelectedTier", function()
+            local j = journal()
+            if not j.tiers[j.tier] then _G.EJ_SelectTier(j.defaultTier or math.max(#j.tiers, 1)) end
+        end)
+        api("OnOpen", function() journal().open = true end)
+        api("OnClose", function()
+            local j = journal()
+            j.open, j.previewMythicPlusLevel, j.previewPvpTier, j.lootOutOfDate, j.search = false, nil, nil, false, nil
+        end)
+        api("StartArathiRPE", function() journal().arathiRPE = true end)
+        local function preview(key, value)
+            local j = journal()
+            if j[key] ~= value then j[key], j.lootOutOfDate = value, true end
+        end
+        api("SetPreviewMythicPlusLevel", function(level) preview("previewMythicPlusLevel", level) end)
+        api("SetPreviewPvpTier", function(tier) preview("previewPvpTier", tier) end)
+
+        -- A sibling shares the same parent. Follow each section ID once, even
+        -- if a malformed fixture links a sibling back to an ancestor.
+        local function visitSections(root, visit)
+            local seen, sections = {}, journal().sections or {}
+            local function walk(id, parent)
+                while id and not seen[id] and sections[id] do
+                    seen[id] = true
+                    local row = sections[id]
+                    visit(id, row, parent)
+                    walk(row.firstChildSectionID, id)
+                    id = row.siblingSectionID
+                end
+            end
+            walk(root)
+        end
+        def("EJ_GetSectionPath", function(id)
+            local _, boss = d.EJ_HandleLinkPath(_G.Enum.JournalLinkTypes.Section, id)
+            local encounter = boss and findEncounter(boss)
+            if not encounter then return end
+            local parents, path = {}, {}
+            visitSections(encounter.rootSectionID, function(key, _, parent) parents[key] = parent end)
+            while id do path[#path + 1] = id; id = parents[id] end
+            return unpack(path)
+        end)
+        -- The UI uses result type 0 for a journal loot record, not an item ID.
+        -- Simulate a complete search synchronously, in fixture order.
+        def("EJ_SetSearch", function(query)
+            local j, needle = journal(), query:lower()
+            local search = { size = 0, results = {} }
+            j.search = search
+            for _, tier in ipairs(j.tiers) do
+                for _, inst in ipairs(tier.instances or {}) do
+                    local function match(row, id, kind, boss)
+                        search.size = search.size + 1
+                        if needle ~= "" and (row.name or row.title or ""):lower():find(needle, 1, true) then
+                            search.results[#search.results + 1] = { id, kind, row.difficultyID or j.difficulty or 0,
+                                inst.id, boss, kind == 0 and row.link or nil }
+                        end
+                    end
+                    match(inst, inst.id, 4)
+                    for _, e in ipairs(inst.encounters or {}) do
+                        match(e, e.id, 1, e.id)
+                        for _, c in ipairs(e.creatures or {}) do match(c, c.id, 2, e.id) end
+                        visitSections(e.rootSectionID, function(id, row) match(row, id, 3, e.id) end)
+                    end
+                    for _, row in ipairs(inst.loot or {}) do match(row, row.lootID or row.itemID, 0, sources(row)[1]) end
+                end
+            end
+        end)
+        local function search() return journal().search end
+        def("EJ_ClearSearch", function() if search() then search().results = {} end end)
+        def("EJ_EndSearch", function() journal().search = nil end)
+        def("EJ_GetNumSearchResults", function() return search() and #search().results or 0 end)
+        def("EJ_GetSearchSize", function() return search() and search().size or 0 end)
+        def("EJ_GetSearchProgress", d.EJ_GetSearchSize)
+        def("EJ_IsSearchFinished", function() return search() ~= nil end)
+        def("EJ_GetSearchResult", function(index)
+            local row = search() and search().results[index]
+            if row then return unpack(row, 1, 6) end
+        end)
+
+        -- AdventureGuideUtil resolves a section link back to its owning boss.
+        def("EJ_HandleLinkPath", function(kind, id)
+            local types, j, seen = _G.Enum.JournalLinkTypes, journal(), {}
+            local function contains(key)
+                if not key or seen[key] then return false end
+                if key == id then return true end
+                seen[key] = true
+                local section = (j.sections or {})[key]
+                return section and (contains(section.firstChildSectionID) or contains(section.siblingSectionID))
+            end
+            for tier, t in ipairs(j.tiers) do
+                if kind == types.Tier and tier == id then return nil, nil, nil, tier end
+                for _, i in ipairs(t.instances or {}) do
+                    if kind == types.Instance and i.id == id then return i.id, nil, nil, tier end
+                    for _, e in ipairs(i.encounters or {}) do
+                        if kind == types.Encounter and e.id == id then return i.id, id, nil, tier end
+                        if kind == types.Section and contains(e.rootSectionID) then return i.id, e.id, id, tier end
+                    end
+                end
+            end
+        end, true)
+    end
+
 
     ---------------------------------------------------------------- spell flyouts (area flyouts: { [id] = { name, description, slots = { spellID, ... } } })
-    local function flyouts() return area("flyouts") end
-    def("GetFlyoutInfo", function(id)
-        local f = flyouts()[id]
-        if not f then return nil, nil, 0, false end
-        local known = false
-        for _, sid in ipairs(f.slots or {}) do if call("IsSpellKnown", sid) then known = true end end
-        return f.name, f.description, #(f.slots or {}), known
-    end)
-    def("GetFlyoutSlotInfo", function(id, slot)
-        local f = flyouts()[id]
-        local spell = f and f.slots and f.slots[tonumber(slot)]
-        if not spell then return nil, nil, false, nil end
-        local info = call("C_Spell.GetSpellInfo", spell)
-        return spell, spell, call("IsSpellKnown", spell) and true or false, info and info.name, nil
-    end)
+    do
+        local function catalog() return (S() or {}).flyouts end
+        local function row(id) return (catalog() or {})[id] end
+        local function ids()
+            local out = {}
+            for id in pairs(catalog() or {}) do out[#out + 1] = id end
+            table.sort(out)
+            return out
+        end
+        local function count()
+            -- CTProbe 71346 measured the count only. Never synthesize unknown IDs.
+            if not catalog() and client == "forever" then return 19 end
+            return #ids()
+        end
+        local function indexed(i) return ids()[i] end
+        local function slotData(id, index, knownOnly)
+            local f = row(id)
+            local slot = f and f.slots and f.slots[tonumber(index)]
+            if not slot then return end
+            if type(slot) == "number" then slot = { spellID = slot } end
+            local base = slot.spellID
+            local override = slot.overrideSpellID or d["C_Spell.GetOverrideSpell"](base)
+            local known = slot.isKnown
+            if known == nil then known = call("IsSpellKnown", base) or (override ~= base and call("IsSpellKnown", override)) or false end
+            if knownOnly then return known end
+            local info = not slot.name and call("C_Spell.GetSpellInfo", override)
+            return { spellID = base, overrideSpellID = override, isKnown = known, name = slot.name or (info and info.name), specID = slot.specID }
+        end
+        local function has(id, spell)
+            local f = row(id)
+            for _, v in ipairs(f and f.slots or {}) do
+                if (type(v) == "table" and v.spellID or v) == spell then return true end
+            end
+            return false
+        end
+        local function info(id)
+            local f = row(id)
+            if not f then return end
+            local n, known = #(f.slots or {}), false
+            for i = 1, n do if slotData(id, i, true) then known = true; break end end
+            return { name = f.name, description = f.description, numSlots = n, isKnown = known }
+        end
+        def("FlyoutHasSpell", has)
+        def("GetNumFlyouts", count)
+        def("GetFlyoutID", indexed)
+        def("FindFlyoutSlotBySpellID", function(id) return call("C_SpellBook.FindFlyoutSlotBySpellID", id) end)
+        def("GetFlyoutInfo", function(id)
+            local r = info(id)
+            if not r then return nil, nil, 0, false end
+            return r.name, r.description, r.numSlots, r.isKnown
+        end)
+        def("GetFlyoutSlotInfo", function(id, index)
+            local r = slotData(id, index)
+            if not r then return nil, nil, false, nil end
+            return r.spellID, r.overrideSpellID, r.isKnown, r.name, r.specID
+        end)
+        if client == "forever" then
+            def("C_Flyout.GetNumFlyouts", count)
+            def("C_Flyout.GetFlyoutID", indexed)
+            def("C_Flyout.GetFlyoutInfo", info)
+            def("C_Flyout.GetFlyoutSlotInfo", function(id, i) return slotData(id, i) end)
+            def("C_Flyout.FlyoutHasSpell", function(id, spell) if row(id) then return has(id, spell) end end)
+            def("C_Flyout.GetFlyoutTexture", function(id) local f = row(id); if f then return f.textureID end end)
+        end
+    end
 
     ---------------------------------------------------------------- items
     -- wiki: API C_Item.GetItemFamily: the bag family bits the item fits (quiver 1, ammo pouch 2, soul bag 4, leatherworking 8, herb 32, enchanting 64,
@@ -321,33 +981,58 @@ return function(env)
     -- wiki: API C_Item.GetItemLink(itemLocation): the link of the item in the bag slot or the equipment slot the location names.
     def("C_Item.GetItemLink", function(loc)
         if type(loc) ~= "table" then return nil end
+        local id = call("C_Item.GetItemID", loc)
+        if id and not call("C_Item.IsItemDataCachedByID", id) then return nil end
         if loc.bagID and loc.slotIndex then return call("C_Container.GetContainerItemLink", loc.bagID, loc.slotIndex) end
         if loc.equipmentSlotIndex then return call("GetInventoryItemLink", "player", loc.equipmentSlotIndex) end
     end, true)
-    -- An item's GUID names its place: "Item-0-0-" and the place as hex (bag + 2) * 65536 + slot, the worn items in bag -1. The model keeps no GUID of its own
-    -- (the game's are opaque and not measured); wiki: API C_Item.GetItemGUID, GetItemIDByGUID, GetItemLinkByGUID (gap U9).
     -- Measured (CTProbe v19, Era 1.15.9 and Forever 1.60.1, gap U9): a GUID is 28 characters, "Item-", a four digit server, "-0-" and 16 hex digits.
-    local function guidOf(bag, slot) return ("Item-0000-0-%016X"):format((bag + 2) * 65536 + slot) end
-    local function placeOf(guid)
-        local n = type(guid) == "string" and tonumber(guid:match("^Item%-%d%d%d%d%-0%-(%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x)$") or "", 16)
-        if not n then return nil end
-        return math.floor(n / 65536) - 2, n % 65536
-    end
-    local function itemAt(bag, slot)
-        if bag == -1 then return call("GetInventoryItemID", "player", slot), call("GetInventoryItemLink", "player", slot) end
-        return call("C_Container.GetContainerItemID", bag, slot), call("C_Container.GetContainerItemLink", bag, slot)
+    -- Moves and gear swaps retain the record. A split or replacement gets a new record.
+    -- Weak keys keep identity private and let removed stacks be collected.
+    st.itemGUIDs = setmetatable({}, { __mode = "k" })
+    local function itemAt(s, bag, slot)
+        if bag ~= nil then
+            local b = s.bags[bag]
+            return b and b.slots[slot]
+        end
+        return st.character.worn("player", slot)
     end
     def("C_Item.GetItemGUID", function(loc)
         if type(loc) ~= "table" then return nil end
         local bag, slot = loc.bagID, loc.slotIndex
-        if loc.equipmentSlotIndex then bag, slot = -1, loc.equipmentSlotIndex end
-        if not (bag and slot) then return nil end
-        if itemAt(bag, slot) == nil then return nil end
-        return guidOf(bag, slot)
+        if loc.equipmentSlotIndex then bag, slot = nil, loc.equipmentSlotIndex
+        elseif type(bag) ~= "number" then return nil end
+        if type(slot) ~= "number" then return nil end
+        local s = S()
+        local item = s and itemAt(s, bag, slot)
+        if not item then return nil end
+        if not st.itemGUIDs[item] then
+            st.itemGUIDSerial = (st.itemGUIDSerial or 0) + 1
+            st.itemGUIDs[item] = ("Item-0000-0-%016X"):format(st.itemGUIDSerial)
+        end
+        return st.itemGUIDs[item]
     end, true)
-    def("C_Item.GetItemLinkByGUID", function(guid) local bag, slot = placeOf(guid); if bag then return (select(2, itemAt(bag, slot))) end end, true)
+    local function locationByGUID(guid)
+        local s, ids = S(), st.itemGUIDs
+        if not s or type(guid) ~= "string" then return nil end
+        for bag, b in pairs(s.bags) do
+            for slot, item in pairs(b.slots) do
+                if ids[item] == guid then return _G.ItemLocation:CreateFromBagAndSlot(bag, slot) end
+            end
+            if bag > 0 and ids[b.item] == guid then return _G.ItemLocation:CreateFromEquipmentSlot(bag + 19) end
+        end
+        for slot, item in pairs(s.equipment) do
+            if ids[item] == guid and itemAt(s, nil, slot) == item then return _G.ItemLocation:CreateFromEquipmentSlot(slot) end
+        end
+        return nil
+    end
+    def("C_Item.GetItemLocation", locationByGUID)
+    def("C_Item.IsItemGUIDInInventory", function(guid) return locationByGUID(guid) ~= nil end)
+    def("C_Item.LockItemByGUID", function(guid) local loc = locationByGUID(guid); if loc then _G.C_Item.LockItem(loc) end end)
+    def("C_Item.UnlockItemByGUID", function(guid) local loc = locationByGUID(guid); if loc then _G.C_Item.UnlockItem(loc) end end)
+    def("C_Item.GetItemLinkByGUID", function(guid) local loc = locationByGUID(guid); if loc then return _G.C_Item.GetItemLink(loc) end end, true)
     -- A GUID that names no item answers one nil (measured on Forever 1.60.1; Era has no such call).
-    def("C_Item.GetItemIDByGUID", function(guid) local bag, slot = placeOf(guid); if bag then return (itemAt(bag, slot)) end; return nil end, true)
+    def("C_Item.GetItemIDByGUID", function(guid) local loc = locationByGUID(guid); return loc and _G.C_Item.GetItemID(loc) end, true)
 
     ---------------------------------------------------------------- game logic
     -- wiki: API C_CurveUtil.EvaluateColorValueFromBoolean(boolean, valueIfTrue, valueIfFalse): the value that matches the boolean.
@@ -373,17 +1058,32 @@ return function(env)
     -- SetViewType writes the encounters area, where C_EncounterTimeline.GetViewType reads it (tests/fake_capi_state.lua).
     def("C_EncounterTimeline.SetViewType", function(viewType) area("encounters").viewType = viewType; fire("ENCOUNTER_TIMELINE_VIEW_ACTIVATED", viewType) end)
     def("C_EncounterTimeline.SetEventIconTextures", function(eventID, mask) area("encounterTimeline").icons = area("encounterTimeline").icons or {}; area("encounterTimeline").icons[eventID] = mask end)
-    def("C_EncounterEvents.SetEventColor", function(eventID, color) area("encounterEvents").colors = area("encounterEvents").colors or {}; area("encounterEvents").colors[eventID] = color end)
-    def("C_EncounterEvents.SetEventSound", function(eventID, trigger, sound) area("encounterEvents").sounds = area("encounterEvents").sounds or {}; area("encounterEvents").sounds[tostring(eventID) .. ":" .. tostring(trigger)] = sound end)
 
     ---------------------------------------------------------------- spellbook
     -- wiki: API C_Spell.GetOverrideSpell: the spell id of the active version of the spell, the id itself when no override replaces it. The state
     -- keeps the overrides (spellOverrides = { [baseID] = overrideID }).
+    local function overrides()
+        local state = S()
+        return state and (state.spellOverrides or (state.spellbook and state.spellbook.overrides))
+    end
+    local function baseSpell(id)
+        for base, replacement in pairs(overrides() or {}) do if replacement == id then return base end end
+        return nil
+    end
+    local function overrideSpell(id) local o = overrides(); return o and o[id] end
+    def("C_SpellBook.FindBaseSpellByID", baseSpell, true)
+    def("C_SpellBook.FindSpellOverrideByID", overrideSpell, true)
+    def("FindBaseSpellByID", baseSpell)
+    def("FindSpellOverrideByID", overrideSpell)
+    def("C_Spell.GetBaseSpell", function(spell)
+        local id = tonumber(spell) or call("C_Spell.GetSpellIDForSpellIdentifier", spell)
+        return baseSpell(id) or id
+    end)
     def("C_Spell.GetOverrideSpell", function(spell)
         local id = tonumber(spell)
         if not id and type(spell) == "string" then local info = call("C_Spell.GetSpellInfo", spell); id = info and info.spellID end
         if not id then return nil end
-        local o = S() and S().spellOverrides
+        local o = overrides()
         return o and o[id] or id
     end)
     -- wiki: API C_SpellBook.IsSpellKnownOrInSpellBook(spellID [, spellBank [, includeOverrides]]): known, or in a spellbook slot, or its override is.
@@ -391,7 +1091,7 @@ return function(env)
         if type(id) ~= "number" then return false end
         local function present(x) return (call("IsSpellKnown", x) or call("C_SpellBook.FindSpellBookSlotBySpellID", x, bank) ~= nil) and true or false end
         if present(id) then return true end
-        local o = S() and S().spellOverrides
+        local o = overrides()
         return includeOverrides ~= false and o ~= nil and o[id] ~= nil and present(o[id])
     end)
     -- wiki: API C_SpellBook.GetSpellBookItemType(slot, bank): itemType (1 spell), the base spell id, the overriding spell id; from the slot's item info.
@@ -402,41 +1102,229 @@ return function(env)
     end)
 
     ---------------------------------------------------------------- tracking, waypoints, nameplates, cinematics, taxi
-    -- wiki: API C_SuperTrack.SetSuperTrackedUserWaypoint(superTracked): whether the user waypoint is tracked; IsSuperTrackingUserWaypoint reads it.
-    def("C_SuperTrack.SetSuperTrackedUserWaypoint", function(on)
-        local a = area("supertrack")
-        local before = a.userWaypoint
-        a.userWaypoint = on and true or false
-        if before ~= a.userWaypoint then fire("SUPER_TRACKING_CHANGED") end
-    end)
-    def("C_SuperTrack.IsSuperTrackingUserWaypoint", function() return area("supertrack").userWaypoint == true end)
-    -- wiki: API C_NamePlateManager.SetNamePlateHitTestInsets(type, left, right, top, bottom): the insets of each nameplate type's click area.
-    def("C_NamePlateManager.SetNamePlateHitTestInsets", function(kind, left, right, top, bottom)
-        local a = area("nameplateInsets")
-        a[kind or 0] = { left or 0, right or 0, top or 0, bottom or 0 }
-    end)
-    def("C_NamePlateManager.GetNamePlateHitTestInsets", function(kind)
-        local v = area("nameplateInsets")[kind or 0]
-        if v then return v[1], v[2], v[3], v[4] end
-        return 0, 0, 0, 0
-    end)
-    -- wiki: API C_ContentTracking.GetTrackedIDs(type): the ids tracked for the type; StartTracking and StopTracking change the set the area keeps.
-    def("C_ContentTracking.GetTrackedIDs", function(kind)
-        local ids = {}
-        for id in pairs(area("tracking")[kind] or {}) do ids[#ids + 1] = id end
-        table.sort(ids)
-        return ids
-    end, true)
-    def("C_ContentTracking.StartTracking", function(kind, id)
-        local a = area("tracking"); a[kind] = a[kind] or {}; a[kind][id] = true
-        fire("CONTENT_TRACKING_UPDATE", kind, id, true)
-        return 0
-    end)
-    def("C_ContentTracking.StopTracking", function(kind, id)
-        local a = area("tracking"); if a[kind] then a[kind][id] = nil end
-        fire("CONTENT_TRACKING_UPDATE", kind, id, false)
-    end)
-    def("C_ContentTracking.IsTracking", function(kind, id) local a = area("tracking")[kind]; return a ~= nil and a[id] == true end)
+    -- SuperTrackManagerDocumentation and Blizzard_QuestSuperTracking.lua (questID 0 clears the selection).
+    do
+        -- ContentTrackingDocumentation and Blizzard_ContentTracking/ContentTrackingManager.lua.
+        -- Tracking membership is separate from the single selected navigation target.
+        local function catalog() return st.capi.get().contentTracking end
+        local function entry(kind, id) return ((catalog().entries or {})[kind] or {})[id] end
+        local function track(kind, id, subtype)
+            local a = area("supertrack")
+            if a.kind == kind and a.id == id and a.subtype == subtype then return end
+            a.kind, a.id, a.subtype = kind, id, subtype
+            a.userWaypoint = kind == "UserWaypoint"
+            a.questID = kind == "Quest" and id or nil
+            fire("SUPER_TRACKING_CHANGED")
+        end
+        local function clear(kind)
+            if area("supertrack").kind == kind then track(nil) end
+        end
+        local function selected()
+            if area("location").corpse and S().player.ghost then return "Corpse" end
+            return area("supertrack").kind
+        end
+        def("C_SuperTrack.ClearAllSuperTracked", function() track(nil) end)
+        def("C_SuperTrack.SetSuperTrackedUserWaypoint", function(on)
+            if on then track("UserWaypoint") else clear("UserWaypoint") end
+        end)
+        def("C_SuperTrack.SetSuperTrackedQuestID", function(id)
+            if id and id > 0 then track("Quest", id) else clear("Quest") end
+        end)
+        def("C_SuperTrack.GetSuperTrackedQuestID", function() return area("supertrack").questID end, true)
+        def("C_SuperTrack.SetSuperTrackedVignette", function(guid) track("Vignette", guid) end)
+        def("C_SuperTrack.GetSuperTrackedVignette", function()
+            local a = area("supertrack")
+            return a.kind == "Vignette" and a.id or nil
+        end)
+        for _, kind in ipairs({"Content", "MapPin"}) do
+            def("C_SuperTrack.SetSuperTracked" .. kind, function(subtype, id) track(kind, id, subtype) end)
+            def("C_SuperTrack.ClearSuperTracked" .. kind, function() clear(kind) end)
+            def("C_SuperTrack.GetSuperTracked" .. kind, function()
+                local a = area("supertrack")
+                if a.kind == kind then return a.subtype, a.id end
+            end)
+        end
+        for _, kind in ipairs({"Content", "MapPin", "Quest", "UserWaypoint", "Corpse"}) do
+            def("C_SuperTrack.IsSuperTracking" .. kind, function() return selected() == kind end)
+        end
+        def("C_SuperTrack.IsSuperTrackingAnything", function() return selected() ~= nil end)
+        def("C_SuperTrack.GetHighestPrioritySuperTrackingType", function()
+            return _G.Enum.SuperTrackingType[selected()]
+        end)
+        local function point(r)
+            if r then return r.mapID, r.x, r.y, r.waypointText or r.name or "" end
+        end
+        local function target(a)
+            local loc = area("location")
+            if a.kind == "Content" then return entry(a.subtype, a.id) end
+            if a.kind == "Vignette" then return call("C_VignetteInfo.GetVignetteInfo", a.id) end
+            if a.kind == "MapPin" and a.subtype == _G.Enum.SuperTrackingMapPinType.AreaPOI then
+                for map, layer in pairs(loc.maps or {}) do
+                    for _, r in ipairs(layer.pois or {}) do
+                        if r.areaPoiID == a.id then return r, map end
+                    end
+                end
+            end
+        end
+        local function destination()
+            local a = area("supertrack")
+            if selected() == "Corpse" then return point(area("location").corpse) end
+            if a.userWaypoint then
+                local p = call("C_Map.GetUserWaypoint")
+                if p and p.position then return p.uiMapID, p.position.x, p.position.y end
+            elseif a.questID then
+                local map, x, y = call("C_QuestLog.GetNextWaypoint", a.questID)
+                local text = call("C_QuestLog.GetNextWaypointText", a.questID)
+                if map then return map, x, y, text end
+                for _, q in ipairs(S().quests) do if q.id == a.questID then return q.mapID, q.x, q.y, text end end
+            else
+                local r, map = target(a)
+                if r and not r.pending then
+                    if map then return map, r.x, r.y, r.name end
+                    return point(r.waypoint or r)
+                end
+            end
+        end
+        local function navigation() return area("location").navigation or {} end
+        def("C_Navigation.GetFrame", function()
+            local name = navigation().frameName
+            return name and rawget(_G, name)
+        end)
+        def("C_Navigation.GetTargetState", function() return navigation().state or 0 end)
+        def("C_Navigation.GetNearestPartyMemberToken", function() return navigation().nearest or "" end)
+        def("C_Navigation.HasValidScreenPosition", function() return navigation().valid == true end)
+        def("C_Navigation.WasClampedToScreen", function() return navigation().clamped == true end)
+        local function nextWaypoint(map)
+            local id, x, y, text = destination()
+            if id and id == map and x and y then return x, y, text or "" end
+        end
+        def("C_Navigation.GetNextWaypointForMap", nextWaypoint)
+        def("C_SuperTrack.GetNextWaypointForMap", nextWaypoint) -- Deprecated_12_1_0.lua
+        def("C_Navigation.GetDistance", function()
+            local map, x, y = destination()
+            if not (map and x and y) then return end
+            local pos = call("C_Map.GetPlayerMapPosition", map, "player")
+            local w, h = call("C_Map.GetMapWorldSize", map)
+            if pos and w and h and w > 0 and h > 0 then return math.sqrt(((x - pos.x) * w)^2 + ((y - pos.y) * h)^2) end
+        end)
+        def("C_SuperTrack.GetSuperTrackedItemName", function()
+            local a = area("supertrack")
+            if a.questID then return call("C_QuestLog.GetTitleForQuestID", a.questID), call("C_QuestLog.GetNextWaypointText", a.questID) or "" end
+            local r = target(a)
+            if r and (r.title or r.name) then return r.title or r.name, (r.waypoint or r).waypointText or "" end
+        end)
+        -- wiki: API C_NamePlateManager.SetNamePlateHitTestInsets(type, left, right, top, bottom): the insets of each nameplate type's click area.
+        def("C_NamePlateManager.SetNamePlateHitTestInsets", function(kind, left, right, top, bottom)
+            local a = area("nameplateInsets")
+            a[kind or 0] = { left or 0, right or 0, top or 0, bottom or 0 }
+        end)
+        def("C_NamePlateManager.GetNamePlateHitTestInsets", function(kind)
+            local v = area("nameplateInsets")[kind or 0]
+            if v then return v[1], v[2], v[3], v[4] end
+            return 0, 0, 0, 0
+        end)
+        local function content(name, fn) def("C_ContentTracking." .. name, fn) end
+        local function enabled() return catalog().enabled ~= false end
+        content("GetCollectableSourceTrackingEnabled", enabled)
+        content("GetCollectableSourceTypes", function()
+            local kinds = _G.Enum.ContentTrackingType
+            return _G.CopyTable(catalog().sourceTypes or {kinds.Appearance, kinds.Mount, kinds.Decor})
+        end)
+        local function trackable(kind, id)
+            local row = entry(kind, id)
+            if kind ~= _G.Enum.ContentTrackingType.Achievement and not enabled() then return false end
+            return type(kind) == "number" and kind >= 0 and kind <= _G.Enum.ContentTrackingTypeMeta.MaxValue
+                and type(id) == "number" and id > 0 and (catalog().entries == nil or row ~= nil and row.trackable ~= false)
+        end
+        content("IsTrackable", trackable)
+        local function ids(kind)
+            local out = {}
+            for id, on in pairs((catalog().tracked or {})[kind] or {}) do if on then out[#out + 1] = id end end
+            table.sort(out)
+            return out
+        end
+        def("C_ContentTracking.GetTrackedIDs", ids, true)
+        local function tracked(kind, id) return ((catalog().tracked or {})[kind] or {})[id] == true end
+        content("IsTracking", tracked)
+        local function start(kind, id)
+            local c, errors = catalog(), _G.Enum.ContentTrackingError
+            if tracked(kind, id) then return errors.AlreadyTracked end
+            if not trackable(kind, id) then return errors.Untrackable end
+            if c.limit and #ids(kind) >= c.limit then return errors.MaxTracked end
+            c.tracked = c.tracked or {}
+            c.tracked[kind] = c.tracked[kind] or {}
+            c.tracked[kind][id] = true
+            fire("CONTENT_TRACKING_UPDATE", kind, id, true)
+            return nil
+        end
+        local function stop(kind, id)
+            if not tracked(kind, id) then return end
+            catalog().tracked[kind][id] = nil
+            local a = area("supertrack")
+            if a.kind == "Content" and a.id == id and a.subtype == kind then clear("Content") end
+            fire("CONTENT_TRACKING_UPDATE", kind, id, false)
+        end
+        content("StartTracking", start)
+        content("StopTracking", stop)
+        content("ToggleTracking", function(kind, id)
+            if tracked(kind, id) then stop(kind, id); return nil end
+            return start(kind, id)
+        end)
+        content("GetCurrentTrackingTarget", function(kind, id)
+            local r = entry(kind, id)
+            if r and r.targetType and r.targetID then return r.targetType, r.targetID end
+        end)
+        content("GetObjectiveText", function(kind, id, links)
+            local r = ((catalog().targets or {})[kind] or {})[id]
+            if r then return links ~= false and r.hyperlink or r.text end
+        end)
+        content("GetTitle", function(kind, id)
+            local r = entry(kind, id)
+            if r and r.title then return r.title end
+        end)
+        content("GetWaypointText", function(kind, id)
+            local r = entry(kind, id)
+            if r and (r.waypoint or r).waypointText then return (r.waypoint or r).waypointText end
+        end)
+        for name, field in pairs({GetVendorTrackingInfo = "vendors", GetEncounterTrackingInfo = "encounters"}) do
+            content(name, function(id)
+                local r = (catalog()[field] or {})[id]
+                if r then return _G.CopyTable(r) end
+            end)
+        end
+        local function route(kind, id, ignoreWaypoint)
+            local r, result = entry(kind, id), _G.Enum.ContentTrackingResult
+            if r and r.pending then return result.DataPending end
+            local p = r and (not ignoreWaypoint and r.waypoint or r)
+            if not p or not p.mapID then return result.Failure end
+            return result.Success, p, r
+        end
+        content("GetBestMapForTrackable", function(...)
+            local result, p = route(...)
+            return result, p and p.mapID
+        end)
+        content("IsNavigable", function(kind, id)
+            local result, p = route(kind, id)
+            return result, p ~= nil and p.mapID == call("C_Map.GetBestMapForUnit", "player")
+        end)
+        local function mapInfo(kind, id, map, ignoreWaypoint)
+            local result, p, r = route(kind, id, ignoreWaypoint)
+            if p and p.mapID == map and p.x and p.y and r.targetType and r.targetID then
+                return result, { trackableType = kind, trackableID = id, targetType = r.targetType, targetID = r.targetID,
+                    x = p.x, y = p.y, waypointText = p.waypointText or "" }
+            end
+            return result, nil
+        end
+        content("GetNextWaypointForTrackable", function(kind, id, map) return mapInfo(kind, id, map, false) end)
+        content("GetTrackablesOnMap", function(kind, map)
+            local result, out = _G.Enum.ContentTrackingResult.Success, {}
+            for _, id in ipairs(ids(kind)) do
+                local status, row = mapInfo(kind, id, map, true)
+                if row then out[#out + 1] = row elseif status ~= _G.Enum.ContentTrackingResult.Success then result = status end
+            end
+            return result, out
+        end)
+    end
     -- wiki: API StopCinematic: ends a playing cinematic (the cinematic area holds playing = true) and fires CINEMATIC_STOP.
     def("StopCinematic", function()
         local a = area("cinematic")
@@ -445,7 +1333,7 @@ return function(env)
     -- wiki: API TaxiRequestEarlyLanding: on a taxi flight the next node becomes the last stop (location.taxiEarlyLanding).
     def("TaxiRequestEarlyLanding", function()
         local s = S()
-        if s and s.location and s.location.taxi then s.location.taxiEarlyLanding = true; fire("TAXIMAP_CLOSED") end
+        if s and s.location and s.location.taxi then s.location.taxiEarlyLanding = true end
     end)
     -- wiki: API ConfirmAcceptQuest: accepts the quest a group member shares (the area quests keeps it in sharedQuest after QUEST_ACCEPT_CONFIRM).
     def("ConfirmAcceptQuest", function()
@@ -524,9 +1412,10 @@ return function(env)
     -- wiki: API C_ChallengeMode.GetDungeonScoreRarityColor(score) and GetSpecificDungeonOverallScoreRarityColor(score): the color of the highest rarity step at or
     -- under the score. The steps are a season's data: the area challenge.scoreColors = { { score, r, g, b }, ... }. Classic Era has no Mythic+ and the idle
     -- character has no steps, so the color is nothing (Blizzard's UI falls back to HIGHLIGHT_FONT_COLOR, LFGList.lua:2081).
-    local function rarityColor(score)
+    local function rarityColor(score, key)
         local s = S()
-        local steps = s and s.challenge and s.challenge.scoreColors
+        local challenge = st.capi and st.capi.get().challenge
+        local steps = challenge and challenge[key or "scoreColors"] or s and s.challenge and s.challenge[key or "scoreColors"]
         if type(score) ~= "number" or type(steps) ~= "table" then return nil end
         local best
         for _, step in ipairs(steps) do if score >= step[1] and (not best or step[1] >= best[1]) then best = step end end
@@ -535,6 +1424,8 @@ return function(env)
     end
     def("C_ChallengeMode.GetDungeonScoreRarityColor", rarityColor, true)
     def("C_ChallengeMode.GetSpecificDungeonOverallScoreRarityColor", rarityColor, true)
+    def("C_ChallengeMode.GetSpecificDungeonScoreRarityColor", function(score) return rarityColor(score, "dungeonColors") end, true)
+    def("C_ChallengeMode.GetKeystoneLevelRarityColor", function(level) return rarityColor(level, "levelColors") end, true)
     -- wiki: API C_XMLUtil.GetTemplateInfo(name): the template's frame type, size and key values from the census templates the fake client builds from.
     def("C_XMLUtil.GetTemplateInfo", function(name)
         local frames = st.frames
@@ -626,6 +1517,7 @@ return function(env)
         local source = info and info.source or ""
         return source:find("Interface/AddOns/Blizzard_", 1, true) ~= nil
     end)
+    def("canaccesssecrets", d.issecure)
     -- wiki: API RegisterUnitWatch(frame [, asState]), UnregisterUnitWatch(frame), UnitWatchRegistered(frame): the frames watched for their unit. The
     -- registry is the area unitWatch (frame to true); the fake client shows no frame by itself, so a watched frame is only recorded.
     def("RegisterUnitWatch", function(frame, asState)
@@ -639,6 +1531,10 @@ return function(env)
     -- Blizzard_StaticPopup (StaticPopup_ForEachShownDialog): calls func(dialog) for each shown StaticPopup frame, in reverse when asked.
     def("StaticPopup_ForEachShownDialog", function(func, reverse)
         if type(func) ~= "function" then return end
+        if st.visitPopups and (#st.shownPopups > 0 or (st.specialPopups and #st.specialPopups > 0)) then
+            return st.visitPopups(func, reverse)
+        end
+        -- Legacy fixtures can supply their own named frames outside the dialog pool.
         local first, last, step = 1, 4, 1
         if reverse then first, last, step = 4, 1, -1 end
         for i = first, last, step do
@@ -690,6 +1586,7 @@ return function(env)
         end
     end
     def("GetMacroIcons", fillMeasuredIcons("GetMacroIcons"))
+    def("C_Macro.GetNumIcons", function() return #loadMacroIcons().GetMacroIcons end)
     def("GetMacroItemIcons", fillMeasuredIcons("GetMacroItemIcons"))
     -- wiki: API ConsoleGetAllCommands(): a list of ConsoleCommandInfo { command, help, category, commandType }.
     -- Measured (CTProbe v21, gap C1; tools/clients/console-commands.json): every command row the game listed (1,644 Era, 1,876 Forever) with its
@@ -713,6 +1610,65 @@ return function(env)
         measuredRows = entry.commands
         return measuredRows
     end
+    -- Classic/Constants.lua passes an empty table. Keep the census values separate from caller writes.
+    local constants = {}
+    for k, v in pairs(rawget(_G, "STATIC_CONSTANTS") or {}) do
+        if type(v) == "number" then constants[k] = v end
+    end
+    def("RegisterStaticConstants", function(target)
+        for k, v in pairs(constants) do target[k] = v end
+    end)
+    -- ScriptErrors uses this with debugstack. Never inspect simulator or host frames.
+    def("debuglocals", function(level, skipObjects)
+        level = tonumber(level) or 1
+        if level < 1 or level > 200 or level % 1 ~= 0 then return nil end
+        local frame = debug.getinfo(level + 1, "S")
+        if not frame or not env.isAddonSource(frame.source) then return nil end
+        local out = {}
+        for index = 1, 200 do
+            local name, value = debug.getlocal(level + 1, index)
+            if not name then break end
+            local kind = type(value)
+            if name:sub(1, 1) ~= "(" and not (skipObjects and (kind == "function" or kind == "userdata")) then
+                local text
+                if kind == "string" then text = ("%q"):format(value:sub(1, 256))
+                elseif kind == "boolean" or kind == "number" or kind == "nil" then text = tostring(value)
+                else text = "<" .. kind .. ">" end
+                out[#out + 1] = name .. " = " .. text
+            end
+        end
+        return table.concat(out, "\n")
+    end)
+    -- Only simulate registered CVars and the local reload signal. Never pass text to a host interpreter.
+    def("ConsoleExec", function(text, history)
+        if type(text) ~= "string" or text:find("[;%c]") then return false end
+        local name, value = text:match("^%s*(%S+)%s*(.-)%s*$")
+        if not name then return false end
+        if name:lower() == "set" then
+            name, value = value:match("^(%S+)%s+(.+)$")
+            if not name then return false end
+        end
+        if name:lower() == "reloadui" and value == "" then
+            call("C_UI.Reload")
+        else
+            local known = call("GetCVar", name) ~= nil
+            if not known then
+                for _, row in ipairs(measuredCommands()) do
+                    if row.commandType == 0 and row.command:lower() == name:lower() then known = true; break end
+                end
+            end
+            if not known then
+                if st.onDefault then st.onDefault("ConsoleExec", text, history) end
+                return false
+            end
+            if value ~= "" and not call("SetCVar", name, value) then return false end
+        end
+        if history then
+            st.consoleHistory = st.consoleHistory or {}
+            st.consoleHistory[#st.consoleHistory + 1] = text
+        end
+        return true
+    end)
     def("ConsoleGetAllCommands", function()
         local names, seen = {}, {}
         for _, source in ipairs({ env.cvars or {}, st.cvars or {} }) do
@@ -748,13 +1704,14 @@ return function(env)
         if type(config) ~= "table" then return "" end
         local bits = {}
         local function put(value, width) for i = 0, width - 1 do bits[#bits + 1] = math.floor(value / 2 ^ i) % 2 end end
-        put(2, 8); put(tonumber(config.specID) or 0, 16)
+        put(tr.serializationVersion or 2, 8); put(tonumber(config.specID) or 0, 16)
         local treeID = type(config.treeIDs) == "table" and config.treeIDs[1] or config.treeID
         local tree = type(tr.trees) == "table" and tr.trees[treeID] or nil
         local hash = type(tree) == "table" and type(tree.hash) == "table" and tree.hash or {}
         for i = 1, 16 do put(tonumber(hash[i]) or 0, 8) end
         for _, nodeID in ipairs(type(tree) == "table" and tree.nodes or {}) do
-            local node = type(tr.nodes) == "table" and tr.nodes[nodeID] or {}
+            local nodes = config.nodes or tr.nodes
+            local node = type(nodes) == "table" and nodes[nodeID] or {}
             local ranks = tonumber(node.ranksPurchased) or 0
             local active = tonumber(node.activeRank) or ranks
             local granted = active - ranks > 0
@@ -797,13 +1754,222 @@ return function(env)
         return id ~= nil and type(s) == "table" and type(s.items) == "table" and s.items[id] == true
     end)
     -- wiki: API C_Item.IsBoundToAccountUntilEquip(itemLoc): true for an item in a bag that binds to the account until equipped (the bind type of its
-    -- item record is 8, Enum.ItemBind.ToBnetAccountUntilEquipped); a worn item is bound already. False when the record has no bind type.
+    -- item record is Enum.ItemBind.ToBnetAccountUntilEquipped); a worn item is bound already. False when the record has no bind type.
     def("C_Item.IsBoundToAccountUntilEquip", function(loc)
         if type(loc) ~= "table" or loc.equipmentSlotIndex then return false end
         local id, link = itemAtLocation(loc)
         if id == nil then return false end
-        return select(14, call("C_Item.GetItemInfo", link or id)) == 8
+        return call("C_Item.IsItemBindToAccountUntilEquip", link or id)
     end)
+    -- CUF profile options and positions are independent per name. Older callers omit the left anchor.
+    do
+        local function profiles() return area("raidProfiles") end
+        local function profile(name)
+            for i, p in ipairs(profiles()) do if p.name == name then return p, i end end
+        end
+        def("GetMaxNumCUFProfiles", function() return profiles().max or 5 end)
+        def("HasLoadedCUFProfiles", function() return profiles().loaded ~= false end)
+        def("GetNumRaidProfiles", function() return #profiles() end)
+        def("GetRaidProfileName", function(i) local p = profiles()[i]; return p and p.name end)
+        def("RaidProfileExists", function(name) return profile(name) ~= nil end)
+        def("CreateNewRaidProfile", function(name)
+            local rows = profiles()
+            if type(name) == "string" and name ~= "" and not profile(name) and #rows < d.GetMaxNumCUFProfiles() then
+                rows[#rows + 1] = { name = name, options = {} }
+            end
+        end)
+        def("DeleteRaidProfile", function(name)
+            local _, i = profile(name)
+            if i then table.remove(profiles(), i) end
+        end)
+        def("SetRaidProfileOption", function(name, key, value)
+            local p = profile(name)
+            if p then p.options = p.options or {}; p.options[key] = value end
+        end)
+        def("GetRaidProfileOption", function(name, key)
+            local p = profile(name)
+            if p then return (p.options or {})[key] end
+        end)
+        def("GetRaidProfileFlattenedOptions", function(name)
+            local p = profile(name)
+            if not p then return end
+            local t = {}
+            for k, v in pairs(p.options or {}) do t[k] = v end
+            return t
+        end)
+        def("SetRaidProfileSavedPosition", function(name, ...)
+            local p = profile(name)
+            if p then p.position = { n = select("#", ...), ... } end
+        end)
+        def("GetRaidProfileSavedPosition", function(name)
+            local p = profile(name)
+            if p and p.position then return unpack(p.position, 1, p.position.n or #p.position) end
+        end)
+    end
+
+    -- PaperDollFrame walks sparse title IDs. C_Texture title icons instead identify game programs.
+    do
+        def("GetNumTitles", function()
+            local last = 0
+            for i in pairs(S().titles or {}) do if type(i) == "number" then last = math.max(last, i) end end
+            return last
+        end)
+        def("IsTitleKnown", function(id) local t = (S().titles or {})[id]; return t ~= nil and t.known == true end)
+        def("GetTitleName", function(id)
+            local t = (S().titles or {})[id]
+            if t then return t.name, t.playerTitle ~= false end
+        end)
+        def("GetCurrentTitle", function() return (S().titles or {}).current or -1 end)
+        def("SetCurrentTitle", function(id)
+            if id ~= -1 and not d.IsTitleKnown(id) then return end
+            if d.GetCurrentTitle() == id then return end
+            area("titles").current = id
+            fire("UNIT_NAME_UPDATE", "player")
+        end)
+        local function icon(program, version, sub)
+            local versions = area("titleIcons")[program]
+            local value = versions and versions[version]
+            if type(value) == "table" then return value[sub or "default"] end
+            return value
+        end
+        def("C_Texture.SetTitleIconTexture", function(texture, program, version, sub)
+            texture:SetTexture(icon(program, version, sub))
+        end)
+        def("C_Texture.ClearTitleIconTexture", function(texture) texture:SetTexture(nil) end)
+        def("C_Texture.IsTitleIconTextureReady", function(program, version, sub) return icon(program, version, sub) ~= nil end)
+        def("C_Texture.GetTitleIconTexture", function(program, version, callback, sub)
+            local id = icon(program, version, sub)
+            later(function() callback(id ~= nil, id or 0) end)
+        end)
+    end
+
+    -- AchievementUI and LegacySystemUtil use both category/index and direct ID queries.
+    do
+        local function records() return area("achievements") end
+        local function ids(category, text)
+            local out = {}
+            for id, row in pairs(records()) do
+                if type(id) == "number" and (not category or row.categoryID == category)
+                    and (not text or (row.name or ""):lower():find(text, 1, true)) then out[#out + 1] = id end
+            end
+            table.sort(out)
+            return out
+        end
+        -- AchievementInfoDocumentation, GuildNews and PVPUI. The guild feature flag
+        -- does not change which records are guild achievements.
+        local function achievement(id)
+            if type(id) == "number" then return records()[id] end
+        end
+        def("C_AchievementInfo.AreGuildAchievementsEnabled", function() return records().guildEnabled == true end)
+        def("C_AchievementInfo.IsValidAchievement", function(id) return achievement(id) ~= nil end)
+        def("C_AchievementInfo.IsGuildAchievement", function(id)
+            local row = achievement(id)
+            return row ~= nil and row.isGuild == true
+        end)
+        def("C_AchievementInfo.GetRewardItemID", function(id)
+            local row = achievement(id)
+            return row and row.rewardItemID
+        end)
+        def("C_AchievementInfo.GetSupercedingAchievements", function(id)
+            local row = achievement(id)
+            return _G.CopyTable(row and row.supercedingAchievements or {})
+        end)
+        local function points(rows, guild)
+            local total, any = 0, false
+            for id, row in pairs(records()) do
+                if type(id) == "number" and (row.isGuild == true) == guild and rows[id] and rows[id].completed then
+                    total, any = total + (row.points or 0), true
+                end
+            end
+            return total, any
+        end
+        def("GetTotalAchievementPoints", function(guild) return (points(records(), guild == true)) end)
+        def("HasCompletedAnyAchievement", function() return select(2, points(records(), false)) end)
+
+        -- Both AchievementUI comparison panels consume completed, month, day, year.
+        -- Keep the pending response tied to this request even when reselecting the same unit.
+        local function comparison()
+            local a = records()
+            local request = a.comparison
+            if request and request.guid == call("UnitGUID", request.unit) then
+                return a.comparisons[request.unit], request
+            end
+        end
+        def("SetAchievementComparisonUnit", function(unit)
+            local a, guid = records(), call("UnitGUID", unit)
+            if not guid or not (a.comparisons and a.comparisons[unit]) then return false end
+            local request = { unit = unit, guid = guid }
+            a.comparison = request
+            later(function()
+                local _, current = comparison()
+                if current == request then fire("INSPECT_ACHIEVEMENT_READY", guid) end
+            end)
+            return true
+        end)
+        def("ClearAchievementComparisonUnit", function() records().comparison = nil end)
+        def("GetAchievementComparisonInfo", function(id)
+            local rows = comparison()
+            if not rows or not achievement(id) then return nil end
+            local row = rows[id] or {}
+            return row.completed == true, row.month, row.day, row.year
+        end)
+        def("GetComparisonAchievementPoints", function() return (points(comparison() or {}, false)) end)
+        def("C_AchievementInfo.SetPortraitTexture", function(texture)
+            local _, request = comparison()
+            if request then d.SetPortraitTexture(texture, request.unit) end
+        end)
+        def("GetCategoryList", function()
+            local list = {}
+            for i, c in ipairs(records().categories or {}) do list[i] = c.id end
+            return list
+        end, true)
+        def("GetCategoryInfo", function(id)
+            for _, c in ipairs(records().categories or {}) do
+                if c.id == id then return c.name, c.parentID or -1, c.flags or 0 end
+            end
+        end)
+        def("GetAchievementCategory", function(id) local r = records()[id]; return r and r.categoryID end)
+        def("GetCategoryNumAchievements", function(category)
+            local rows, done = ids(category), 0
+            for _, id in ipairs(rows) do if records()[id].completed then done = done + 1 end end
+            return #rows, done, #rows - done
+        end)
+        def("GetAchievementInfo", function(id, index)
+            if index then id = ids(id)[index] end
+            local r = records()[id]
+            if r then return id, r.name, r.points or 0, r.completed == true, r.month, r.day, r.year, r.description or "",
+                r.flags or 0, r.icon, r.rewardText or "", r.isGuild == true, r.wasEarnedByMe == true, r.earnedBy or "" end
+        end)
+        def("GetAchievementNumCriteria", function(id)
+            local r = records()[id]
+            if r then return #(r.criteria or {}) end
+        end)
+        def("GetAchievementLink", function(id) local r = records()[id]; if r then return r.link end end)
+        def("SetAchievementSearchString", function(text)
+            records().results = text and text ~= "" and ids(nil, text:lower()) or {}
+        end)
+        def("ClearAchievementSearchString", function() records().results = nil end)
+        def("GetNumFilteredAchievements", function() return #(records().results or {}) end)
+        def("GetFilteredAchievementID", function(i) return (records().results or {})[i] end)
+        local function tracked(id)
+            for i, value in ipairs(records().tracked or {}) do if value == id then return i end end
+        end
+        def("IsTrackedAchievement", function(id) return tracked(id) ~= nil end)
+        def("GetNumTrackedAchievements", function() return #(records().tracked or {}) end)
+        def("GetTrackedAchievements", function() return unpack(records().tracked or {}) end)
+        def("AddTrackedAchievement", function(id)
+            local a = records()
+            if not a[id] or tracked(id) then return end
+            a.tracked = a.tracked or {}
+            table.insert(a.tracked, id)
+            fire("TRACKED_ACHIEVEMENT_LIST_CHANGED", id, true)
+        end)
+        def("RemoveTrackedAchievement", function(id)
+            local i = tracked(id)
+            if i then table.remove(records().tracked, i); fire("TRACKED_ACHIEVEMENT_LIST_CHANGED", id, false) end
+        end)
+    end
+
     -- wiki: API GetAchievementCriteriaInfo(achievementID, criteriaIndex [, countHidden]): criteriaString, criteriaType, completed, quantity,
     -- reqQuantity, charName, flags, assetID, quantityString, criteriaID, eligible. From the achievements area { [id] = { criteria = { { ...fields } } } };
     -- nil for an achievement or a criterion the state does not hold.

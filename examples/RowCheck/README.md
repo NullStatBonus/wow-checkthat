@@ -1,0 +1,32 @@
+# RowCheck
+
+Check whether a saved selection stays visible after a reload. The example opens a native scroll frame during a RowCheck run and hides it when the run ends. It stores only the selected index. A text label identifies the selected row without relying on color.
+
+## Verify offline
+
+From the toolkit root, run these commands with LuaJIT installed.
+
+```sh
+ct test examples/RowCheck --require-scenarios examples/RowCheck/tests/scenarios.json --strict --confidence-min HIGH
+ct verify-addon examples/RowCheck examples/RowCheck/plans/row.yaml --expect-version 0.1.0 --offline-only
+ct validate examples/RowCheck/plans/row.yaml
+ct replay-flow examples/RowCheck/plans/row.yaml
+ct compile examples/RowCheck/plans/row.yaml -o build/row.ct
+```
+
+Both clients must verify the named scenario. Replay supplies synthetic facts. Its warning about waiting for a press is intentional. The saved row number, scroll position (191 or 192) and label text cannot establish whether any letters are clipped.
+
+## Check in game
+
+Install the RowCheck folder beside CheckThat and enable both. On each client use `/ct import` to paste the contents of `build/row.ct`. Start the plan with `/ct start RowCheck`. Keep the list unobstructed.
+
+Follow the three cards. Select row 12 once and reload with Run. A background check reads the saved selection during loading. The final card measures the position automatically. Leave the list untouched. Press Pass if the full selected label is visible. Press Partial for clipping, Fail for a missing row, or Skip if you cannot see the list. Use Undo to repeat a decision. End the run and reload to save the results.
+
+## Compare evidence
+
+```sh
+ct collect --plan examples/RowCheck/plans/row.yaml --dest evidence
+ct drift examples/RowCheck/plans/row.yaml --tests examples/RowCheck --dest evidence --expect-version 0.1.0 --require-evidence
+```
+
+Missing, stale or incomplete comparisons keep this gate open. A correct position with clipped text needs a rendering investigation. Keep raw evidence private. Reproduce an observed state error in the offline test using only the relevant numeric values.

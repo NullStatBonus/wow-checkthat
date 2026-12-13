@@ -26,7 +26,7 @@ local LOAD_ORDER = { early = true, late = true, missing = true } -- when CheckTh
 local tests = {}
 -- The test file's `...`: fields are only added, never removed or changed in meaning.
 -- client and interface say which client this run of the file is for, so a file can pick its mocks before it registers tests.
-local ct = { API = 7, client = job.client, interface = job.interface } -- 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
+local ct = { API = 8, client = job.client, interface = job.interface } -- 8: castResult; 7: scenario, delayedServer, ctx.settle, behavioral coverage; 6: ctx behavioral primitives; 5: predicts option; 4: failOnError; 3: ctx.character/state; 2: ctx.addonSent/level
 function ct.test(name, options, fn)
     if fn == nil then fn, options = options, nil end
     if type(name) ~= "string" or name == "" then error("ct.test: the first value is the test's name", 2) end
@@ -86,7 +86,8 @@ function ct.test(name, options, fn)
     tests[#tests + 1] = { name = name, options = options or {}, fn = fn }
 end
 
-local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, warnings = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
+local out = { format = 1, file = job.file, tests = {}, nilReads = {}, emptyCalls = {}, handledErrors = {}, guessedKeys = {}, chosenDefaults = {}, mockAnswers = {}, warnings = {}, skippedScenarios = {}, leftOut = 0 } -- leftOut: tests whose clients leave this client out
+if job.checkScenarios then out.measuredCalls = {} end
 local function finish(code)
     local of = assert(io.open(job.out, "w"))
     of:write(Json.Encode(out), "\n")
@@ -111,6 +112,9 @@ for _, t in ipairs(tests) do
     end
     local named = not job.name or t.name:find(job.name, 1, true)
     if named and not forClient then out.leftOut = out.leftOut + 1 end
+    if job.checkScenarios and t.options.scenario and not (forClient and named) then
+        out.skippedScenarios[#out.skippedScenarios + 1] = t.options.scenario
+    end
     if forClient and named then
         local spec = { toc = job.toc, level = t.options.level or Runner.LEVEL, mocks = t.options.mocks, savedVariables = t.options.savedVariables,
             uncachedItems = t.options.uncachedItems, state = t.options.state, character = t.options.character, perCharacter = t.options.perCharacter,
@@ -121,18 +125,21 @@ for _, t in ipairs(tests) do
         local optDeps = t.options.optionalDeps
         if optDeps == nil then optDeps = job.optionalDeps end
         if optDeps == nil then optDeps = true end
-        local rok, r = pcall(Runner.run, spec, { root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
+        local checks = job.checkScenarios and t.options.scenario and {}
+        local sequence = job.eventSequences and job.eventSequences[t.options.scenario]
+        local matched = sequence and {}
+        local rok, r = pcall(Runner.run, spec, { eventSequence = sequence, matchedEvents = matched, checks = checks, measuredCalls = out.measuredCalls, chosenDefaults = out.chosenDefaults, mockAnswers = out.mockAnswers, root = here, hooks = { test = t.fn }, hooksFile = job.file, testDir = job.testDir,
             interface = job.interface, addonName = job.addon, checkThat = t.options.checkThat or "early",
             failOnError = foe, optionalDeps = optDeps, cacheToc = true })
-        local res = { name = t.name, ok = false }
+        local res = { name = t.name, ok = false, matchedEvents = matched }
         if t.options.predicts then res.predicts = t.options.predicts end
-        if t.options.scenario then res.scenario = t.options.scenario end
+        if t.options.scenario then res.scenario, res.checks = t.options.scenario, checks end
         if not rok then
             res.detail = "the runner failed: " .. tostring(r)
         else
             out.interface = out.interface or r.interface
             out.build = out.build or r.build
-            for _, n in ipairs(r.nilReads or {}) do seen[n] = true end
+            for _, n in ipairs(r.nilReads or {}) do seen[n] = seen[n] ~= false and r.freshSavedReads[n] == true end
             for _, e in ipairs(r.emptyCalls or {}) do
                 if empty[e.name] then
                     empty[e.name].count = empty[e.name].count + e.count
@@ -168,6 +175,7 @@ for _, t in ipairs(tests) do
         out.tests[#out.tests + 1] = res
     end
 end
+out.freshSavedReads = seen
 for n in pairs(seen) do out.nilReads[#out.nilReads + 1] = n end
 table.sort(out.nilReads)
 for _, e in pairs(empty) do out.emptyCalls[#out.emptyCalls + 1] = e end

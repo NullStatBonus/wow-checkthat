@@ -1,7 +1,7 @@
 # run-verification Specification
 
 ## Purpose
-TBD - created by archiving change plan-skill-per-character-and-verify. Update Purpose after archive.
+Help addon authors review saved runs against plan requirements, distinguish evidence gaps from failures and compare results across attempts.
 
 ## Requirements
 
@@ -75,7 +75,11 @@ A run SHALL record its categories in plan order, the category of each step and t
 - **THEN** its steps appear as deselected and do not count toward unverified evidence
 
 ### Requirement: Diff two finished runs
-`ct.py diff <A> <B>` SHALL judge both runs as `report` does and label each step `regressed`, `fixed`, `newly-unverified`, `still-failing`, `not-comparable`, `added` or `removed`. Its header SHALL show client, build, character, plan digest and writer version of each run, and "plan changed" when the digests differ. A step that is pending, skipped, deselected, not for the client or reopened on either side SHALL be `not-comparable`. `--strict` SHALL exit 1 when a step regressed, and the command SHALL exit 2 for an unknown run, a run left out or an unfinished run (without `--include-open`).
+`ct.py diff <A> <B>` SHALL judge both runs as `report` does and label each step `regressed`, `fixed`, `newly-unverified`, `still-failing`, `not-comparable`, `added` or `removed`. Its header SHALL show client, build, character, plan digest and writer version of each run, and "plan changed" when the digests differ. `--strict` SHALL exit 1 when a step regressed, and the command SHALL exit 2 for an unknown run, a run left out or an unfinished run (without `--include-open`).
+
+#### Scenario: No comparable verdict
+- **WHEN** a step is pending, skipped, deselected, inapplicable to the client or reopened in either run
+- **THEN** the comparison SHALL mark it `not-comparable`
 
 #### Scenario: Pass to fail
 - **WHEN** a step passed in A and failed in B
@@ -183,3 +187,24 @@ Every JSON output of `tools/ct.py` (`--format json` or `--json`) and every JSON 
 #### Scenario: Unchecked lines
 - **WHEN** an unverified outcome has `unchecked: 2`
 - **THEN** the report says "2 not checked (they took too long)" and the JSON report has `"unchecked": 2`
+
+### Requirement: Separate foundation and live results
+The skills SHALL distinguish repeatable zero-spend foundation checks from optional live observations and preserve completed results by client, plan and build.
+
+#### Scenario: Partial live coverage
+- **WHEN** ten Era foundation checks pass and a live plan has six pending checks and two skipped mail checks
+- **THEN** the reviewer reports the ten passes and outstanding observations separately without requiring another foundation run or implying Forever coverage
+
+### Requirement: Report saved verdict counts
+The report SHALL preserve legacy result counts and also expose saved verdict counts, attempt builds and run identity fields when present.
+
+#### Scenario: Missing record
+- **WHEN** an ordered step has no record
+- **THEN** Markdown, failed-only Markdown and JSON classify it as unverified
+
+### Requirement: Check skill guidance independently of versions
+The tools SHALL compare both skills and their Markdown and YAML examples by content and reject stale packaged guidance before simulation.
+
+#### Scenario: Equal versions
+- **WHEN** a skill guide changes without a toolkit version change
+- **THEN** the comparison identifies the changed file

@@ -6,15 +6,19 @@ Reads the usage ranking of the corpus scan (tools/clients/usage.json, tools/corp
 
   python3 tools/coverage.py                 # both clients: summary, top uncovered names, and the change since the last run
   python3 tools/coverage.py --client era --top 40
+  python3 tools/coverage.py --inventory     # also write every census API and its implementation to CSV
+  python3 tools/coverage.py --check-base DIR  # compare standalone APIs with a trusted base checkout
 
 Classes: modeled (keeps state or behaves), measured (census, harvest or recordings), defaulted (a chosen or typed default),
-stub (answers nothing), missing (the fake client lacks the name). "Answered" is modeled + measured + defaulted.
+stub (answers nothing), missing (the fake client lacks the name), catalog (event name only). "Answered" is modeled + measured + defaulted.
 A name the probe could not classify (class "error" or "unknown") counts as a stub, and the report warns. A source ending in
 "(nothing)" is a function answered with nothing on purpose (class defaulted). The report shows three shares of the calls:
 substantive (modeled + measured), defaulted (without the nothing ones) and nothing on purpose.
 The result goes to build/coverage/<client>.json; the previous one becomes the baseline for the diff.
 """
 import argparse
+import csv
+from collections import Counter
 import json
 import os
 import subprocess
@@ -26,7 +30,7 @@ ROOT = os.path.dirname(HERE)
 USAGE = os.path.join(HERE, "clients", "usage.json")
 OUT = os.path.join(ROOT, "build", "coverage")
 ANSWERED = ("modeled", "measured", "defaulted")
-CLASSES = ANSWERED + ("stub", "missing")
+CLASSES = ANSWERED + ("stub", "missing", "catalog", "partial")
 # The categories the headline number weighs: what an addon calls or reads. Events, scripts, XML and Lua features are reported
 # beside it (a test fires an event or runs a script; XML and Lua features are not names the fake client answers).
 HEADLINE = ("api", "cApi", "widgetMethods", "hooks", "frames", "tables", "templates", "enums", "values", "strings")
@@ -52,14 +56,14 @@ def load_env():
                 if key:
                     os.environ.setdefault(key, os.path.expanduser(val.strip().strip("\"'")))
 
-def probe(client, names):
+def probe(client, names, *, root=ROOT, env=None):
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
         for cat, name in names:
             f.write("%s\t%s\n" % (cat, name))
         path = f.name
     try:
-        out = subprocess.run(["luajit", "tools/coverage_probe.lua", client, path], cwd=ROOT, check=True,
-                             capture_output=True, text=True).stdout
+        out = subprocess.run(["luajit", os.path.join(HERE, "coverage_probe.lua"), client, path],
+                             cwd=root, env=env, check=True, stdout=subprocess.PIPE, text=True).stdout
     finally:
         os.unlink(path)
     result = {}
@@ -68,6 +72,74 @@ def probe(client, names):
         if len(parts) >= 3:
             result[(parts[0], parts[1])] = (parts[2], parts[3] if len(parts) > 3 else "")
     return result
+
+
+def inventory_names(surface):
+    names = {("api", name) for name in surface["functions"]}
+    names.update(("cApi", ns + "." + name) for ns, methods in surface["namespaces"].items() for name in methods)
+    names.update(("widgetMethods", name) for methods in surface["widgets"].values() for name in methods)
+    for group in ("tables", "keyed", "nested"):
+        names.update(("tableMethods", path + "." + name) for path, fields in surface.get(group, {}).items()
+                     for name, kind in fields.items() if kind == "function")
+    return names
+
+
+def standalone_inventory(client, root):
+    with open(os.path.join(root, "tools", "clients", client + ".json"), encoding="utf-8") as f:
+        names = inventory_names(json.load(f))
+    if not names:
+        raise ValueError(f"{client}: empty API inventory in {root}")
+    classes = probe(client, sorted(names), root=root, env=dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER=""))
+    for key in names:
+        if key not in classes:
+            raise ValueError(f"{client}: no probe result for {key} in {root}")
+    return {key: classes[key][0] for key in names}
+
+
+def inventory_losses(before, after):
+    rank = {"missing": 0, "stub": 1, "defaulted": 2, "modeled": 3, "measured": 3}
+    return sorted(key for key in before.keys() | after.keys()
+                  if after.get(key) not in rank or rank[after[key]] < rank.get(before.get(key), 0))
+
+
+def write_inventory(path, surface, names, classes, usage):
+    totals = {"calls": Counter(), "tableMethods": Counter()}
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["client", "build", "category", "name", "class", "source", "addonFamilies"])
+        for cat, name in sorted(names):
+            cls, source = classes.get((cat, name), ("unknown", "no probe result"))
+            totals["calls" if cat in CALLS else "tableMethods"][cls] += 1
+            families = usage.get(cat, {}).get(name, [0])[0] if cat in CALLS else ""
+            writer.writerow([surface["client"], surface["build"], cat, name, cls, source, families])
+    return totals
+
+
+def event_delivery(client, usage):
+    """Count each used event once even when several simulator actions reach the fixture."""
+    with open(os.path.join(HERE, "clients", client + ".json"), encoding="utf-8") as f:
+        surface = json.load(f)
+    run = subprocess.run(["luajit", "tools/coverage_events.lua", str(surface["interface"])],
+                         cwd=ROOT, text=True, stdout=subprocess.PIPE, check=True)
+    weights = {name: row[0] for name, row in usage.items() if row[0]}
+    triggers = {}
+    for line in run.stdout.splitlines():
+        trigger, name = line.split("\t")
+        if name in weights:
+            triggers.setdefault(name, set()).add(trigger)
+    total = sum(weights.values())
+    return {"interface": surface["interface"], "build": surface["build"],
+            "names": len(weights), "observed": len(triggers),
+            "weightedShare": share(sum(weights[name] for name in triggers), total),
+            "triggers": {name: sorted(actions) for name, actions in triggers.items()},
+            "unobserved": sorted(weights.keys() - triggers.keys(), key=lambda name: (-weights[name], name))}
+
+
+def share(n, total):
+    if not total:
+        return None
+    value = n / total
+    return value if 0 < value < 1 and round(value, 4) in (0, 1) else round(value, 4)
 
 
 def measure(usage, client, classes):
@@ -88,23 +160,23 @@ def measure(usage, client, classes):
             tally[cls] = tally.get(cls, 0) + weight
             total += weight
         cats[cat] = {"weight": total, "classes": tally,
-                     "answered": round(sum(tally.get(c, 0) for c in ANSWERED) / total, 4) if total else None}
+                     "answered": share(sum(tally.get(c, 0) for c in ANSWERED), total)}
     def total(keys):
         head = {c: sum(cats[k]["classes"].get(c, 0) for k in keys if k in cats) for c in CLASSES}
         weight = sum(head.values())
-        return {"weight": weight, "classes": head, "answered": round(sum(head[c] for c in ANSWERED) / weight, 4) if weight else None}
+        return {"weight": weight, "classes": head, "answered": share(sum(head[c] for c in ANSWERED), weight)}
     # Calls answered on purpose with nothing (a function whose idle answer is nothing or an empty list): counted as answered, shown
     # apart. The three shares of a total: substantive (modeled + measured), defaulted (a chosen or typed answer, without the
-    # nothing ones) and nothing on purpose; with the stub and missing shares they add up to 1.
+    # nothing ones) and nothing on purpose; with the stub, partial and missing shares they add up to 1.
     def shares(keys, out):
         def is_nothing(cat, name):
             return "(nothing)" in classes.get((cat, name), ("", ""))[1]
         empty = sum(row[0] for cat in keys for name, row in (usage.get(cat) or {}).items() if is_nothing(cat, name))
         w = out["weight"]
         c = out["classes"]
-        out["emptyOnPurpose"] = round(empty / w, 4) if w else None
-        out["substantive"] = round((c["modeled"] + c["measured"]) / w, 4) if w else None
-        out["defaultedOnly"] = round((c["defaulted"] - empty) / w, 4) if w else None
+        out["emptyOnPurpose"] = share(empty, w)
+        out["substantive"] = share((c["modeled"] + c["measured"]), w)
+        out["defaultedOnly"] = share((c["defaulted"] - empty), w)
         return out
     calls = shares(CALLS, total(CALLS))
     headline = shares(HEADLINE, total(HEADLINE))
@@ -124,7 +196,7 @@ def target(usage, classes, min_families):
             if cls not in ("modeled", "measured"):
                 gaps.append((row[0], cat, name, cls, src))
     gaps.sort(key=lambda g: (-g[0], g[1], g[2]))
-    return {"minFamilies": min_families, "names": names, "substantive": round(1 - len(gaps) / names, 4) if names else None,
+    return {"minFamilies": min_families, "names": names, "substantive": share(names - len(gaps), names),
             "gaps": [list(g) for g in gaps]}
 
 
@@ -140,7 +212,13 @@ def uncovered(usage, classes, top):
 
 
 def pct(x):
-    return "  -  " if x is None else "%5.1f%%" % (100 * x)
+    if x is None:
+        return "  -  "
+    if 0.9995 <= x < 1:
+        return "<100%"
+    if 0 < x <= 0.0005:
+        return "<0.1%"
+    return "%5.1f%%" % (100 * x)
 
 
 def report(client, families, result, prev, top_rows):
@@ -162,6 +240,13 @@ def report(client, families, result, prev, top_rows):
         lines.append("  %-14s %7s  %s" % (cat + ("" if cat in HEADLINE else "*"), pct(c["answered"]),
                                           "  ".join("%8.1f%%" % (100 * c["classes"].get(k, 0) / w) for k in CLASSES)))
     lines.append("  (* not in the headline)")
+    if "events" in result["categories"]:
+        lines.append("  The events row counts static lifecycle support only.")
+        delivery = result.get("eventDelivery")
+        if delivery:
+            lines.append("  Simulator events received by the fixture: %d/%d used names (%s weighted by use)."
+                         % (delivery["observed"], delivery["names"], pct(delivery["weightedShare"])))
+            lines.append("  Use eventSequence to check your addon's handlers. This probe does not verify live behavior.")
     lines.append("  top uncovered (uses, category, name, class, source):")
     for uses, cat, name, cls, src in top_rows:
         lines.append("    %3d  %-13s %-45s %-8s %s" % (uses, cat, name, cls, src))
@@ -171,11 +256,25 @@ def report(client, families, result, prev, top_rows):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--client", choices=("era", "forever"), action="append")
+    p.add_argument("--inventory", action="store_true", help="include unused census APIs in separate inventory CSVs")
+    p.add_argument("--check-base", metavar="DIR", help="only check for standalone API regressions against DIR")
     p.add_argument("--usage", default=USAGE)
     p.add_argument("--top", type=int, default=25)
     p.add_argument("--out", default=OUT)
     p.add_argument("--min-families", type=int, default=3, help="the release bar counts names at least this many families use")
     args = p.parse_args(argv)
+    if args.check_base is not None:
+        failed = False
+        for client in args.client or ("era", "forever"):
+            before = standalone_inventory(client, args.check_base)
+            after = standalone_inventory(client, ROOT)
+            losses = inventory_losses(before, after)
+            print(f"{client}: {len(after)} APIs, {len(losses)} regressions, {dict(Counter(after.values()))}")
+            for category, name in losses:
+                key = category, name
+                print(f"  {category} {name}: {before.get(key, 'new')} -> {after.get(key, 'removed')}")
+            failed |= bool(losses)
+        return int(failed)
     load_env()
     with open(args.usage, encoding="utf-8") as f:
         doc = json.load(f)
@@ -183,8 +282,20 @@ def main(argv=None):
     for client in args.client or ("era", "forever"):
         usage = doc["usage"].get(client) or {}
         names = [(cat, name) for cat, rows in usage.items() for name in rows]
-        classes = probe(client, names)
+        if args.inventory:
+            with open(os.path.join(HERE, "clients", client + ".json"), encoding="utf-8") as f:
+                surface = json.load(f)
+            inventory = inventory_names(surface)
+            all_classes = probe(client, names + sorted(inventory.difference(names)))
+            totals = write_inventory(os.path.join(args.out, client + "-inventory.csv"), surface, inventory, all_classes, usage)
+            for group, counts in totals.items():
+                print("%s inventory %s (%d): %s" % (client, group, sum(counts.values()), dict(counts)))
+            classes = {key: all_classes[key] for key in names}
+        else:
+            classes = probe(client, names)
         result = measure(usage, client, classes)
+        if usage.get("events"):
+            result["eventDelivery"] = event_delivery(client, usage["events"])
         result["target"] = target(usage, classes, args.min_families)
         result["items"] = {"%s\t%s" % k: v[0] for k, v in sorted(classes.items())}
         path = os.path.join(args.out, client + ".json")

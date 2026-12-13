@@ -11,8 +11,10 @@ end)
 test("smoke: enable, import, run, export and settings through the real addon", function()
     local addon = ns.addon
     CheckThatDB = nil
+    local prior = geterrorhandler()
     addon:OnInitialize()
     addon:OnEnable()
+    T.eq(geterrorhandler(), prior, "idle startup leaves the error handler alone")
     ns.Card.HOLD = 0 -- these flows check what is recorded step after step; tests/test_card.lua covers the pause after an automatic result
     T.ok(addon.db.profile.card.scale == 100)
     T.eq(type(_G.CheckThat), "table"); T.eq(_G.CheckThat.API_VERSION, 5)
@@ -24,6 +26,18 @@ test("smoke: enable, import, run, export and settings through the real addon", f
     T.ok(addon.db.global.plans.KeepThat, "plan saved in the global table")
     local lines = ns.Slash.Run("start KeepThat", { card = function() ns.Card.Show() end })
     T.ok(lines[1]:find("Started"), lines[1])
+    T.eq(ns.Errors.HookState(), "current")
+    local errors = addon.db.global.errors
+    local before = #errors
+    local function warning(name)
+        LibStub("AceEvent-3.0").events:Fire("LUA_WARNING", "Interface/AddOns/" .. name .. "/Model/Errors.lua:-1: insecure scripts exceeded execution limit for addon " .. name)
+    end
+    warning("Other")
+    T.eq(#errors, before)
+    for _ = 1, 50 do warning("CheckThat") end
+    T.eq(#errors, before + 1, "one execution warning per session")
+    T.ok(errors[#errors]:find("execution limit", 1, true))
+
     T.eq(_G.CheckThat.Report("KeepThat", "smoke", 1), true, "a fact is recorded while the run is open")
     T.eq(addon.db.global.facts[#addon.db.global.facts], "[KeepThat] smoke=1")
     LibStub("AceEvent-3.0").events:Fire("ADDON_ACTION_BLOCKED", "KeepThat", "CastSpellByName()") -- the game's event reaches CheckThat's listener (#65)
@@ -36,6 +50,7 @@ test("smoke: enable, import, run, export and settings through the real addon", f
     T.ok(ns.App.Export())
     T.ok(ns.Log.Report():find("CheckThat"))
     T.ok(ns.App.End(ns.App.Current().runId))
+    T.eq(geterrorhandler(), prior, "run end restores the previous handler")
     T.eq(_G.CheckThat.Report("KeepThat", "late", 1), false, "no fact once the run ended")
     -- settings window tree validates against the real AceConfig registry
     local reg = LibStub("AceConfigRegistry-3.0")

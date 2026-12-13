@@ -5,15 +5,34 @@
 --
 -- The names file has one "category<TAB>name" line per name; the output one "category<TAB>name<TAB>class<TAB>source" line.
 -- Classes: modeled (the fake client keeps state or behaves), measured (census, harvest or recordings), defaulted (a chosen or
--- typed default), stub (answers nothing, or a chainable stub), missing (the fake client has no such name).
-local client, namesPath = arg[1], arg[2]
+-- typed default), stub (answers nothing, or a chainable stub), missing (the fake client has no such name), catalog (event name only),
+-- partial (some table methods are stubs).
+local client, namesPath, loadfile = arg[1], arg[2], loadfile
+-- Apply today's definitions to older merge bases, which tagged the shared empty function as modeled.
+-- Inspect the original Lua function without running it. Compare the sole opcode
+-- to RET0 for this LuaJIT build. Returning a parameter or nil is different.
+local jitutil, upvalue = require("jit.util"), debug.getupvalue
+local ret0 = jitutil.funcbc(function() end, 1) % 256
+local function emptyBody(fn)
+    if type(fn) ~= "function" then return false end
+    local info = jitutil.funcinfo(fn)
+    if info.source and info.source:match("tests/fake_uisource%.lua$") then
+        for i = 1, info.upvalues do
+            local name, value = upvalue(fn, i)
+            if name == "inner" and type(value) == "function" then fn = value; info = jitutil.funcinfo(fn); break end
+        end
+    end
+    return info.bytecodes == 2 and jitutil.funcbc(fn, 1) % 256 == ret0
+end
 local H = select(5, dofile("tests/harness.lua")())
 local surface = assert(H.clientSurface(client, "."))
 local addons = { { name = "CoverageProbe", fields = { title = "CoverageProbe", version = "1" }, state = function() return true, true end } }
 local st = H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, taint = true, addons = addons, uiSource = H.uiSourceDir(client),
     clock = { start = 1, precise = true, frameStep = H.FRAME_STEP } })
 local from = st.installedFrom or {}
-local SOURCE_CLASS = { ["fake_defaults.lua"] = "defaulted", ["fake_blizzard.lua"] = "modeled", ["fake_final.lua"] = "modeled", ["character-state"] = "modeled", harvest = "measured", ["fake_defaults.lua (behavior)"] = "modeled", ["fake_encoding.lua"] = "modeled", ["fake_typed.lua"] = "defaulted", ["fake_typed.lua (nothing)"] = "defaulted", ["blizzard-ui"] = "modeled",
+local SOURCE_CLASS = { ["fake_windows.lua"] = "modeled", ["fake_scrolllist.lua"] = "modeled", ["fake_gameevent.lua"] = "modeled", ["fake_compact.lua"] = "modeled", ["fake_tracker.lua"] = "modeled", ["fake_nameplate.lua"] = "modeled", ["fake_castbar.lua"] = "modeled", ["fake_plateauras.lua"] = "modeled", ["fake_platehealth.lua"] = "modeled", ["fake_buffframe.lua"] = "modeled", ["fake_platedriver.lua"] = "modeled", ["fake_orbit.lua"] = "modeled", ["fake_modelscene.lua"] = "modeled", ["fake_scenecontrols.lua"] = "modeled", ["fake_talentbutton.lua"] = "modeled", ["fake_talentframe.lua"] = "modeled", ["fake_talentedges.lua"] = "modeled", ["fake_actionbuttons.lua"] = "modeled", ["fake_animatedbars.lua"] = "modeled", ["fake_widgetbars.lua"] = "modeled", ["fake_vieweritem.lua"] = "modeled", ["fake_tradeframe.lua"] = "modeled", ["fake_bankbuttons.lua"] = "modeled", ["fake_equipmentmanager.lua"] = "modeled", ["fake_moneydisplay.lua"] = "modeled", ["fake_reputationframe.lua"] = "modeled", ["fake_friendbuttons.lua"] = "modeled", ["fake_multicast.lua"] = "modeled", ["fake_chatdelivery.lua"] = "modeled", ["fake_voicecontrols.lua"] = "modeled", ["fake_compositor.lua"] = "modeled", ["fake_helptip.lua"] = "modeled", ["fake_glowemitter.lua"] = "modeled", ["fake_tooltipdata.lua"] = "modeled", ["fake_communityrows.lua"] = "modeled", ["fake_bagmanager.lua"] = "modeled", ["fake_worldpins.lua"] = "modeled", ["fake_colorquality.lua"] = "modeled", ["fake_iconselection.lua"] = "modeled", ["fake_pagedcontent.lua"] = "modeled", ["fake_pingframes.lua"] = "modeled", ["fake_prompted.lua"] = "modeled", ["fake_unitactions.lua"] = "modeled", ["fake_trackingrows.lua"] = "modeled", ["fake_collectiongaps.lua"] = "modeled", ["fake_companionchoices.lua"] = "modeled", ["fake_clientpanels.lua"] = "modeled", ["fake_classpower.lua"] = "modeled", ["fake_diminishtray.lua"] = "modeled", ["fake_supertracked.lua"] = "modeled", ["fake_messagehistory.lua"] = "modeled", ["fake_canvascontrols.lua"] = "modeled", ["fake_accountsettings.lua"] = "modeled", ["fake_trackermodules.lua"] = "modeled", ["fake_channelcontrols.lua"] = "modeled", ["fake_gamedialog.lua"] = "modeled", ["fake_textsize.lua"] = "modeled", ["fake_devconsole.lua"] = "modeled", ["fake_reportframe.lua"] = "modeled", ["fake_lootcontrols.lua"] = "modeled", ["fake_socialtoast.lua"] = "modeled", ["fake_voicetest.lua"] = "modeled", ["fake_meterwindows.lua"] = "modeled", ["fake_metermenus.lua"] = "modeled", ["fake_quickkeys.lua"] = "modeled", ["fake_panelspells.lua"] = "modeled", ["fake_paneltransform.lua"] = "modeled", ["fake_rosterbuttons.lua"] = "modeled", ["fake_micromenu.lua"] = "modeled", ["fake_bagbar.lua"] = "modeled", ["fake_overridemenu.lua"] = "modeled", ["fake_uierrors.lua"] = "modeled", ["fake_quickjoin.lua"] = "modeled", ["fake_recentallies.lua"] = "modeled", ["fake_recruitfriend.lua"] = "modeled", ["fake_socialframe.lua"] = "modeled", ["fake_socialbnet.lua"] = "modeled", ["fake_socialignore.lua"] = "modeled", ["fake_socialraid.lua"] = "modeled", ["fake_communitylist.lua"] = "modeled", ["fake_communitiesframe.lua"] = "modeled", ["fake_communitymembers.lua"] = "modeled", ["fake_communitychat.lua"] = "modeled", ["fake_clubtickets.lua"] = "modeled", ["fake_clubsettings.lua"] = "modeled", ["fake_clublanguage.lua"] = "modeled", ["fake_tutorials.lua"] = "modeled", ["fake_queuecontrols.lua"] = "modeled", ["fake_rewardrows.lua"] = "modeled", ["fake_statrows.lua"] = "modeled", ["fake_reprows.lua"] = "modeled", ["fake_icons.lua"] = "modeled", ["fake_platepreview.lua"] = "modeled", ["fake_editsystem.lua"] = "modeled", ["fake_settingsmodel.lua"] = "modeled",
+    ["fake_controls.lua"] = "modeled", ["fake_grid.lua"] = "modeled", ["fake_status.lua"] = "modeled", ["fake_powerbar.lua"] = "modeled", ["fake_questframe.lua"] = "modeled", ["fake_questinfo.lua"] = "modeled", ["fake_questlog.lua"] = "modeled", ["fake_maptracking.lua"] = "modeled", ["fake_mapfilters.lua"] = "modeled", ["fake_worldquest.lua"] = "modeled", ["fake_scrollcontroller.lua"] = "modeled", ["fake_scrollbar.lua"] = "modeled", ["fake_scrollselection.lua"] = "modeled", ["fake_eventframe.lua"] = "modeled", ["fake_eventbutton.lua"] = "modeled", ["fake_eventedit.lua"] = "modeled", ["fake_scrollview.lua"] = "modeled", ["fake_mapscroll.lua"] = "modeled", ["fake_paperdoll.lua"] = "modeled", ["fake_mail.lua"] = "modeled", ["fake_lootframe.lua"] = "modeled", ["fake_textspan.lua"] = "modeled", ["fake_shared_utils.lua"] = "modeled",
+    ["fake_unit_popup.lua"] = "modeled", ["fake_chat.lua"] = "modeled", ["fake_alerts.lua"] = "modeled", ["fake_popup.lua"] = "modeled", ["fake_defaults.lua"] = "defaulted", ["fake_blizzard.lua"] = "modeled", ["fake_final.lua"] = "modeled", ["character-state"] = "modeled", harvest = "measured", ["fake_defaults.lua (behavior)"] = "modeled", ["fake_encoding.lua"] = "modeled", ["fake_typed.lua"] = "defaulted", ["fake_typed.lua (nothing)"] = "defaulted", ["blizzard-ui"] = "modeled",
     census = "measured", ["item-database"] = "measured", ["events-list"] = "measured", ["capi-state"] = "modeled", ["census-data"] = "modeled", ["measured-values"] = "measured", ["fake_recorded.lua"] = "measured",
     addons = "modeled" } -- level 7: an addon's own code answers it
 -- A source ending in "(nothing)" is a function the fake client answers with nothing on purpose; it counts as defaulted whatever its file.
@@ -32,8 +51,28 @@ end
 local rec = recorded()
 
 local lookup
+-- Only confirmed extension points can coexist with working methods without
+-- making the table partial. Other empty bodies include load-on-demand stubs.
+local function extension(path)
+    return (st.clientHooks and st.clientHooks[path]) or path == "SelectableButtonMixin.OnSelected"
+        or (client == "era" and path == "ChatFrameUtil.GetNewcomerChatTarget")
+        or (client == "forever" and path == "ChatFrameMixin.PlayerLevelChanged")
+end
 local function fnClass(path)
+    local missing = st.missingDependencies and st.missingDependencies[path]
+    if missing then return "defaulted", "missing dependency: " .. missing end
     local src = from[path]
+    -- Every modeled provider must pass the same empty-body check, including
+    -- new modules. A second provider list let empty alert hooks count as behavior.
+    if SOURCE_CLASS[src] == "modeled" then
+        local fn = lookup(path)
+        if emptyBody(st.emptyHooks and st.emptyHooks[fn] or fn) then
+            if extension(path) then return "defaulted", "client hook (nothing)" end
+            return "defaulted", src .. " (nothing)"
+        end
+    end
+    local parent = st.inheritedFrom and st.inheritedFrom[path]
+    if src and parent then return sourceClass(src) or "unknown", src .. " via " .. parent end
     if src then return sourceClass(src) or "unknown", src == "blizzard-ui" and "Blizzard UI Lua" or src end
     local stub = st.generated[path]
     if stub and lookup(path) == stub then
@@ -46,7 +85,7 @@ function lookup(path)
     local v = _G
     for part in path:gmatch("[^%.]+") do
         if type(v) ~= "table" then return nil end
-        v = v[part]
+        v = v[tonumber(part:match("^#(%-?%d+)$")) or part]
     end
     return v
 end
@@ -54,27 +93,44 @@ end
 -- Script handlers the fake client runs by itself (the others run only when a test calls them).
 local FIRED = { OnEvent = true, OnUpdate = true, OnShow = true, OnHide = true, OnLoad = true, OnClick = true, OnAttributeChanged = true,
     OnSizeChanged = false }
-local LIFECYCLE = { ADDON_LOADED = true, VARIABLES_LOADED = true, PLAYER_LOGIN = true, PLAYER_ENTERING_WORLD = true, SPELLS_CHANGED = true }
+local LIFECYCLE = { ADDON_LOADED = true, VARIABLES_LOADED = true, PLAYER_LOGIN = true, PLAYER_ENTERING_WORLD = true, SPELLS_CHANGED = true,
+    PLAYER_LEAVING_WORLD = true, ADDONS_UNLOADING = true, PLAYER_LOGOUT = true }
+local eventList = assert(H.eventList(client), "missing event catalog for " .. client)
 local templates = surface.templates8 or surface.templates or {}
 
 local classify = {}
-function classify.api(name) if rawget(_G, name) == nil then return "missing", "" end; return fnClass(name) end
+function classify.api(name) if type(rawget(_G, name)) ~= "function" then return "missing", "" end; return fnClass(name) end
 function classify.cApi(name)
-    if lookup(name) == nil then return "missing", "" end
+    if type(lookup(name)) ~= "function" then return "missing", "" end
     return fnClass(name)
 end
+classify.tableMethods = classify.cApi
 -- A hooksecurefunc target needs the global function to exist; what it answers does not matter to the hook.
 function classify.hooks(name)
     if type(rawget(_G, name)) == "function" then return "modeled", "exists for hooksecurefunc" end
     return "missing", ""
 end
-function classify.widgetMethods(name) return H.memberClass(st.frames, name), "widget" end
+function classify.widgetMethods(name)
+    local class = H.memberClass(st.frames, name)
+    local spec = st.frames.state9 and st.frames.state9[name]
+    -- Older harnesses count every generic action. Check for an independent implementation.
+    if class == "modeled" and spec and spec[1] == "a" and name ~= "Clear" then
+        class = H.memberClass(setmetatable({ state9 = {} }, { __index = st.frames }), name)
+    end
+    if class == "defaulted" and spec and spec[1] == "a" then
+        return class, #st.frames.returns[name] == 0 and "widget action (nothing)" or "widget action (typed)"
+    end
+    return class, "widget"
+end
 function classify.frames(name)
     local raw = rawget(_G, name)
     if raw ~= nil then
         if from[name] then return sourceClass(from[name]) or "unknown", from[name] end
         return "modeled", "harness"
     end
+    -- The previous chat window is nil until selected, and after clearing it.
+    if name == "LAST_ACTIVE_CHAT_EDIT_BOX" and from["ChatFrameUtil.SetLastActiveWindow"] == "fake_chat.lua"
+        and from["ChatFrameUtil.GetLastActiveWindow"] == "fake_chat.lua" then return "modeled", "fake_chat.lua" end
     if lookup(name) ~= nil then return "measured", "census frame" end
     return "missing", ""
 end
@@ -82,34 +138,59 @@ end
 local MODELED_TABLES = { SlashCmdList = true, StaticPopupDialogs = true, UISpecialFrames = true }
 function classify.tables(name)
     if MODELED_TABLES[name] then return "modeled", "harness" end
-    if from[name] then return sourceClass(from[name]) or "unknown", from[name] end
     local v = rawget(_G, name)
     if type(v) ~= "table" then return v == nil and "missing" or "measured", "" end
-    local stubs, fns, real = 0, 0, 0
+    local stubs, fns, real, modeled, defaults, hooks = 0, 0, 0, 0, 0, 0
     for k, f in pairs(v) do
         if type(f) == "function" then
+            local path = name .. "." .. k
             fns = fns + 1
-            if st.generated[name .. "." .. k] == f then stubs = stubs + 1 end
-            if from[name .. "." .. k] == "blizzard-ui" then real = real + 1 end
+            if st.generated[path] == f then stubs = stubs + 1 end
+            if from[path] == "blizzard-ui" then real = real + 1 end
+            -- Use the same provenance as the callable inventory. Hand-built harness
+            -- methods often have no installedFrom tag and are not measurements.
+            local cls, origin = fnClass(path)
+            if cls == "modeled" then modeled = modeled + 1 end
+            if origin == "client hook (nothing)" then hooks = hooks + 1
+            elseif cls == "defaulted" then defaults = defaults + 1 end
         end
     end
-    if real > 0 and stubs == 0 then return "modeled", "Blizzard UI Lua" end
     if fns > 0 and stubs == fns then return "stub", "census table, methods answer nothing" end
-    if stubs > 0 then return "measured", "census table, some methods answer nothing" end
+    if stubs > 0 then return "partial", "census table, some methods answer nothing" end
+    if defaults > 0 then return "partial", "census table, some methods return defaults" end
+    -- An empty client extension point implements the table interface. It never
+    -- counts as a substantive call or makes an all-empty table substantive.
+    if hooks > 0 and hooks == fns then return "defaulted", "client hooks (nothing)" end
+    if from[name] then return sourceClass(from[name]) or "unknown", from[name] end
+    if fns > 0 and modeled + hooks == fns then return "modeled", real == fns and "Blizzard UI Lua" or "modeled methods" end
     return "measured", "census table"
 end
 local function present(name) return lookup(name) ~= nil and "measured" or "missing", "census" end
 classify.values, classify.strings = present, present
 function classify.enums(name) return (type(_G.Enum) == "table" and _G.Enum[name] ~= nil) and "measured" or "missing", "census" end
 function classify.templates(name)
+    local blocked = H.FORBIDDEN_TEMPLATES and H.FORBIDDEN_TEMPLATES[client]
+    if blocked and blocked[name] and H.FORBIDDEN_TEMPLATE_BUILD then
+        local ok,err = pcall(CreateFrame,"Frame",nil,UIParent,name)
+        if ok or err ~= "CreateFrame(): Cannot create a forbidden frame from a tainted context." then
+            return "unknown", "unexpected CreateFrame result"
+        end
+        local build = H.FORBIDDEN_TEMPLATE_BUILD[client]
+        return surface.build == build and "measured" or "modeled", "CreateFrame forbidden (CTProbe "..build..")"
+    end
     if templates[name] then return "modeled", "templates.json" end
-local overlay = st.frames and st.frames.templates8 and st.frames.templates8[name]
-if overlay then return "modeled", overlay.intrinsic and "UI source (intrinsic)" or "UI source XML" end
+    local overlay = st.frames and st.frames.templates8 and st.frames.templates8[name]
+    if overlay and overlay == st.frames.customAuraTemplate then return "modeled", "fake_aura_container.lua" end
+    if overlay then return "modeled", overlay.intrinsic and "UI source (intrinsic)" or "UI source XML" end
     if surface.game and surface.game.templateNames and surface.game.templateNames[name] then return "stub", "name only" end
     return "missing", ""
 end
 function classify.scripts(name) return FIRED[name] and "modeled" or "stub", FIRED[name] and "fired by the fake client" or "a test runs it" end
-function classify.events(name) return LIFECYCLE[name] and "modeled" or "measured", LIFECYCLE[name] and "load sequence" or "a test fires it" end
+function classify.events(name)
+    if eventList[name] == nil then return "missing", "" end
+    if LIFECYCLE[name] then return "modeled", "load or logout sequence" end
+    return "catalog", "event name only"
+end
 local LUA = {
     ["format positional %n$"] = function() return pcall(string.format, "%2$s %1$s", "a", "b") end,
     debugstack = function() return type(rawget(_G, "debugstack")) == "function" end,
@@ -124,6 +205,31 @@ function classify.lua(name)
     local probe = LUA[name]
     if not probe then return "unknown", "" end
     return probe() and "modeled" or "missing", "Lua"
+end
+
+-- Replay only the fixed development probe. Saved variables never cross into Lua.
+if namesPath == "--inventory" then
+    local ns = { say = function() end }
+    assert(loadfile("CheckThat/Model/Json.lua"))("CheckThat", ns)
+    assert(loadfile("tools/ctprobe/CTProbe/Inventory.lua"))("CTProbe", ns)
+    _G.CTProbeDB = {}
+    ns.inventory("")
+    local _, err = st.advance(10)
+    assert(not err, err)
+    local scan = assert(CTProbeDB.inventory[surface.build], "inventory build mismatch or unfinished scan")
+    assert(scan.complete and scan.checked == scan.total)
+    local results = {}
+    for path, row in pairs(scan.calls) do
+        local member = path:match("^Frame%.(.+)$")
+        local class, source
+        if member then class, source = classify.widgetMethods(member)
+        else class, source = classify.cApi(path) end
+        local value = row.error and "error" or row.missing and "missing"
+        if not value then row.n = nil; value = row end
+        results[path] = { value = value, class = class, source = source or "" }
+    end
+    io.write(ns.Json.Encode({ build = scan.build, interface = scan.interface, calls = results }), "\n")
+    return
 end
 
 for line in io.lines(namesPath) do

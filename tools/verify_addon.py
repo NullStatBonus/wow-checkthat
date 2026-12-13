@@ -1,0 +1,282 @@
+"""Join the two-client offline and live checks without exporting player records."""
+from collections import Counter
+import json
+import os
+import re
+import sys
+import tempfile
+
+import corpus_scan
+import ct
+
+
+def assess(plan, version, required, got, seeds, builds, probes, runs, *, replay=True, unreadable=0, conflicts=0,
+           strict=(), blocks=None, seed_ok=True):
+    cases = ct.scenario_report(got, required)
+    confidence = ct.confidence_report(got)
+    # An additional empty test cannot stand in for a scenario with required assertions.
+    checked = {(c["client"], c["scenario"]) for c in cases if c["status"] == "verified"}
+    predictions = ct.test_predictions({"results": [r for r in got["results"]
+                                                    if (r["client"], r.get("scenario")) in checked]})
+    report = dict(format=11, addon=plan["addon"], version=version, planDigest=ct.encode(plan).split("!")[2],
+                  replayPassed=replay, unreadableRevisions=unreadable, conflictingRevisions=conflicts,
+                  strictFailures=len(strict), seededControlsPassed=seed_ok, clients={})
+    for cl, flavor in ct.CLIENT_ALIAS.items():
+        steps = {s["id"]: s.get("category", section["id"]) for section in plan["sections"] for s in section["steps"]
+                 if not s.get("clients") or flavor in s["clients"]}
+        scenarios = [c for c in cases if c["client"] == cl]
+        verified = sum(c["status"] == "verified" for c in scenarios)
+        block = (blocks or {}).get(cl)
+        measured = {api: Counter(counts) for api, counts in got["measuredCalls"][cl].items()}
+        if block:
+            for api, counts in block["measuredCalls"].items():
+                measured.setdefault(api, Counter()).update(counts)
+        checks = confidence[cl]
+        seed = seeds[cl]
+        provenance = builds[cl]
+        build = provenance["census"]
+        probe = probes.get(cl, {"status": "missing"})
+        predicted = predictions.get(flavor, {})
+        missing = [sid for sid in steps if sid not in predicted]
+        extra = sorted(set(predicted) - set(steps))
+        strict_count = sum(f.startswith(cl + ":") for f in strict)
+        offline = bool(replay and seed_ok and not strict_count and verified == len(scenarios) > 0
+                       and checks["level"] == "HIGH" and not any(c.get("nearest") for c in measured.values())
+                       and seed["executed"] == seed["detected"] == seed["expected"] > 0 and not seed["missed"]
+                       and build and seed["build"] == got["builds"].get(cl) == build
+                       and steps and not missing and not extra and all(p["predicted"] == "pass" for p in predicted.values())
+                       and (block is None or (block["passed"] == block["total"] > 0
+                                             and block["build"] == build and ct.toc_client(block["interface"] or 0) == cl
+                                             and block["confidence"]["level"] == "HIGH")))
+        evidence = ct.drift_evidence({flavor: predicted}, runs, plan, version, {cl: build})
+        states = {sid: [] for sid in steps}
+        for row in evidence["rows"]:
+            states.setdefault(row["step"], []).append(row["status"])
+        step_conflicts = {sid for sid in steps if any(ct.evidence_conflict(s) for s in states[sid])}
+        unresolved = [sid for sid in steps if "matched" not in states[sid] or sid in step_conflicts]
+        categories = list(dict.fromkeys(steps[sid] for sid in unresolved))
+        # When the probe is newer than the simulator, use its build only for handoff advice.
+        observed = probe.get("build") or build
+        pending = evidence if observed == build else ct.drift_evidence({flavor: predicted}, runs, plan, version, {cl: observed})
+        waiting = {r["step"] for r in pending["rows"] if r["status"] == "open-matched"}
+        finished = {r["step"] for r in pending["rows"] if r["status"] == "matched"}
+        disputed = step_conflicts | {r["step"] for r in pending["rows"] if ct.evidence_conflict(r["status"])}
+        calibration = [sid for sid in unresolved if sid in finished and sid not in disputed]
+        retry = {r["step"] for source in (evidence, pending) for r in source["rows"]
+                 if r["status"].startswith("open-") and ct.evidence_conflict(r["status"])}
+        pending_end = [] if retry else [sid for sid in unresolved if sid in waiting and sid not in disputed and sid not in finished]
+        current = bool(build and all(v == build for v in provenance.values()))
+        attributed = all(not c.get("unknown") and not c.get("stale") and
+                         c.get("current", 0) == c.get("exact", 0) + c.get("derived", 0) + c.get("nearest", 0)
+                         for c in measured.values())
+        live = (current and attributed and not unreadable and not conflicts and probe["status"] == "matched" and probe.get("build") == build
+                and evidence["complete"] and not unresolved)
+        report["clients"][cl] = dict(scenarios=scenarios, required=len(scenarios), exercised=verified,
+                                     confidence=checks, strictFailures=strict_count, measuredCalls=measured, seeds=seed, builds=provenance,
+                                     alignedBuilds=current, attributedCalls=attributed, probe=probe, evidence=states, unresolved=unresolved,
+                                     categories=categories, pendingEnd=pending_end, pendingCalibration=calibration,
+                                     openConflicts=sorted(retry), unlinked=missing, unknownSteps=extra, offlineBlock=block,
+                                     offlinePassed=offline, verified=offline and live)
+    for key in ("offlinePassed", "verified"):
+        report[key] = all(c[key] for c in report["clients"].values())
+    return report
+
+
+def provenance():
+    def read(name):
+        with open(os.path.join(ct.ROOT, "tools", "clients", name + ".json"), encoding="utf-8") as f:
+            return json.load(f)
+    values = read("measured-values")["clients"]
+    gaps = read("measured-gaps")["clients"]
+    return {cl: dict(census=read(cl)["build"], values=values[cl]["build"], gaps=gaps[cl]["build"])
+            for cl in ct.CLIENT_ALIAS}
+
+
+def probes(paths):
+    result = {}
+    for path in paths:
+        trace = ct.sv_json(path)["CTProbeDB"]["measure"]["behavior"]
+        if not isinstance(trace, dict) or type(trace.get("interface")) is not int:
+            raise ValueError("missing /ctp behavior interface")
+        cl = ct.toc_client(trace["interface"])
+        if not cl or cl in result:
+            raise ValueError("supply one behavior reading per supported client")
+        try:
+            provenance, differences = ct.compare_behavior(trace)
+        except ValueError:
+            result[cl] = dict(status="incompatible")
+            if re.fullmatch(r"[0-9]+(?:[.][0-9]+){3}", str(trace.get("build"))):
+                result[cl]["build"] = trace["build"]
+        else:
+            status = "incompatible" if provenance else "different" if differences else "matched"
+            result[cl] = dict(status=status, build=trace["build"], differences=differences,
+                              provenanceDifferences=provenance)
+    return result
+
+
+def focus_categories(plan, client, unresolved):
+    """Keep whole categories and every provider of a value read by their checks."""
+    steps = [(st.get("category", sec["id"]), st) for sec in plan["sections"] for st in sec["steps"]
+             if not st.get("clients") or ct.CLIENT_ALIAS[client] in st["clients"]]
+    providers = {a["capture"]: cat for cat, st in steps for a in st.get("assertions", []) if "capture" in a}
+    captures = ct.plan_captures(plan)
+    wanted = {cat for cat, st in steps if st["id"] in unresolved}
+    pending = list(wanted)
+    while pending:
+        category = pending.pop()
+        for cat, st in steps:
+            if cat != category:
+                continue
+            for a in st.get("assertions", []):
+                for text in ct.capture_texts(a):
+                    for name in ct.PLACEHOLDER.findall(text):
+                        if name not in captures:
+                            continue
+                        if name not in providers:
+                            raise ValueError(f"{client}: no applicable step provides capture {name}")
+                        if providers[name] not in wanted:
+                            wanted.add(providers[name])
+                            pending.append(providers[name])
+    return list(dict.fromkeys(cat for cat, _ in steps if cat in wanted))
+
+
+def write_handoff(folder, plan, report, got, hooks=None):
+    """Replay the guarded selection before giving a player the full, unchanged import."""
+    if not report["offlinePassed"]:
+        raise ValueError("resolve offline failures before preparing a handoff")
+    encoded = ct.encode(plan)
+    if len(encoded) > ct.MAX_ENCODED or encoded.split("!")[2] != report["planDigest"]:
+        raise ValueError("the import is too large or does not match the verification report")
+    lines = [f'{plan["addon"]} {report["version"]}   {report["planDigest"]}']
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "plan.ct")
+        ct.write_out(path, encoded + "\n")
+        for flavor, interface in ct.CLIENTS:
+            client = ct.FLAVOR[flavor]
+            result = report["clients"][client]
+            lines.extend(["", flavor])
+            if report["conflictingRevisions"] or report["unreadableRevisions"]:
+                lines.append("Inspect ct status and resolve evidence folder problems before requesting player checks.")
+                continue
+            if not result["alignedBuilds"] or result["probe"]["status"] != "matched":
+                lines.append("Client calibration is incomplete. See builds and probe in the report.")
+            if not result["attributedCalls"]:
+                lines.append("Check measuredCalls for API answers from an older or unknown build. Refresh those measurements.")
+            if result["openConflicts"]:
+                lines.append("Review " + ", ".join(result["openConflicts"]) + " in the original open run before ending it.")
+                lines.append("Investigate the result. If a retry is needed, use the card or rerun the category. Reload and collect again.")
+                continue
+            if result["pendingCalibration"]:
+                lines.append("Recheck saved results after updating the simulator to the probe build for " +
+                             ", ".join(result["pendingCalibration"]) + ".")
+            remaining = [sid for sid in result["unresolved"]
+                         if sid not in result["pendingEnd"] and sid not in result["pendingCalibration"]]
+            if result["pendingEnd"]:
+                lines.append(f'On the original character, confirm {plan["addon"]} is active. Finish that run with /ct end, reload and collect.')
+            if not remaining:
+                lines.append("No new player checks requested.")
+                continue
+            lines.extend(["Reload after updating the addon. Use /ct import to paste plan.ct.",
+                          "Open /ct tracker to see progress. End the run and reload to save it."])
+            categories = focus_categories(plan, client, remaining)
+            command = " ".join(["/ct focus", plan["addon"], client, report["version"], *categories, report["planDigest"]])
+            if not categories or any(not re.fullmatch(r"[a-zA-Z0-9._+-]+", value) for value in [plan["addon"], report["version"], *categories]):
+                raise ValueError(f"{client}: cannot make a safe focus command")
+            replay = ct.run_luajit(["tests/replay_plan.lua", path, os.path.abspath(hooks) if hooks else "-",
+                                    interface, command, report["version"], "verify"], ct.ROOT)
+            if replay.returncode:
+                raise ValueError(f"{client}: focused replay failed\n{replay.stdout}{replay.stderr}")
+            if len(command) > 255:
+                lines.append("In the category picker, select only " + ", ".join(categories) + ". Then start the run.")
+            else:
+                lines.append(command)
+            for sec in plan["sections"]:
+                for step in sec["steps"]:
+                    if step.get("category", sec["id"]) not in categories or step.get("clients") and flavor not in step["clients"]:
+                        continue
+                    sid = step["id"]
+                    mode = "Background" if step.get("background") else "Automatic" if step.get("auto") else "Player decision"
+                    purpose = "Needed" if sid in remaining else "Setup"
+                    scenarios = [r["scenario"] for r in got["results"] if r["client"] == client and r.get("scenario") and sid in r.get("predicts", [])]
+                    label = " ".join(f'{sid} · {step["title"]} · {", ".join(scenarios)}'.split())
+                    lines.append(f"  {purpose} · {mode} · {label}")
+    ct.write_out(os.path.join(folder, "plan.ct"), encoded + "\n")
+    ct.write_out(os.path.join(folder, "guide.txt"), "\n".join(lines) + "\n")
+
+
+def verify_block(plan, root, reqs, client, target):
+    info = {}
+    results = ct.offline_plan(plan, root, reqs, info, client, target=target)
+    # Use the same confidence rules as named tests. Only counts and API names leave the runner.
+    got = {key: {client: info[key]} for key in ("emptyCalls", "nilReads", "freshSavedReads", "chosenDefaults", "mockAnswers", "guessedKeys", "handledErrors")}
+    got.update(clients=[client], results=[dict(client=client, ok=r["result"] == "pass") for r in results])
+    confidence = ct.confidence_report(got)[client]
+    confidence["interactions"] = info["interactions"]
+    return dict(total=len(results), passed=confidence["passed"], interface=info["interface"], build=info["build"],
+                confidence=confidence, measuredCalls=info["measuredCalls"])
+
+
+def run(a):
+    required = ct.scenario_requirements(a.scenarios or os.path.join(a.addon, "tests", "scenarios.json"))
+    plan = ct.load_yaml(a.plan)
+    reqs = ct.plan_requirements(plan, a.plan)
+    errors = ct.validate(plan, reqs)
+    if errors:
+        raise ValueError("; ".join(errors))
+    tocs = ct.addon_tocs(a.addon)
+    if set(required) != set(ct.CLIENT_ALIAS) or set(tocs) != set(ct.CLIENT_ALIAS):
+        raise ValueError("verification requires TOCs and required scenarios for both clients")
+    if any(t["addon"] != plan["addon"] or ct.toc_version_raw(t["toc"]) != a.expect_version for t in tocs.values()):
+        raise ValueError("both TOCs must match the plan addon and --expect-version")
+    root = os.path.dirname(os.path.realpath(a.addon))
+    if plan.get("offline"):
+        for client, target in tocs.items():
+            path = (plan["offline"].get("tocs") or {}).get(client)
+            if not path or os.path.realpath(os.path.join(root, path)) != os.path.realpath(target["toc"]):
+                raise ValueError(f"offline.tocs.{client} must select the same TOC as ct test for {plan['addon']}")
+    # Both TOCs already agree. Catch a stale plan before generating any synthetic evidence.
+    issues = ct.quality_warnings(plan)
+    version = ct.version_lag_warning(plan, tocs["era"]["toc"], target=True)
+    if version:
+        issues.append(version)
+    if issues:
+        raise ValueError("; ".join(issues))
+    if a.offline_only and a.probe:
+        raise ValueError("--offline-only cannot compare --probe")
+    readings = {} if a.offline_only else probes(a.probe)
+    skipped = []
+    runs = {} if a.offline_only else ct.latest_runs(a.dest, skipped)
+    flow, trace = ct.replay_flow(plan, hooks=a.hooks, requirements=reqs, verify_version=a.expect_version)
+    if flow:
+        print(trace, file=sys.stderr)
+    got = ct.addon_tests(a.addon, jobs=a.jobs, fail_on_error=True, check_scenarios=required)
+    blocks = {}
+    if plan.get("offline"):
+        for cl in ct.CLIENT_ALIAS:
+            blocks[cl] = verify_block(plan, root, reqs, cl, tocs[cl])
+    seeds = corpus_scan.seeded_report(a.jobs)
+    failures = ct.strict_test_failures(got, ct.census_manifests())
+    compiled = ct.merge_sections(plan)
+    report = assess(compiled, a.expect_version, required, got, seeds["clients"], provenance(),
+                    readings, runs, replay=flow == 0, unreadable=len(skipped), blocks=blocks,
+                    conflicts=0 if a.offline_only else ct.revision_conflicts(a.dest), strict=failures, seed_ok=seeds["ok"])
+    text = json.dumps(report, indent=2, sort_keys=True) + "\n"
+    if a.out:
+        ct.write_out(a.out, text)
+    else:
+        sys.stdout.write(text)
+    if a.handoff:
+        write_handoff(a.handoff, compiled, report, got, hooks=a.hooks)
+    return 0 if report["offlinePassed" if a.offline_only else "verified"] else 1
+
+
+def command(a):
+    # Always test the packaged simulator, independent of the developer's optional UI checkouts.
+    saved = {name: os.environ.pop(name, None) for name, _ in ct.UI_SOURCE_VARS}
+    try:
+        return run(a)
+    except (OSError, KeyError, TypeError, ValueError, RuntimeError) as e:
+        print("error: cannot verify addon:", e, file=sys.stderr)
+        return 2
+    finally:
+        os.environ.update({k: v for k, v in saved.items() if v is not None})

@@ -1,0 +1,168 @@
+# addon-verification Specification
+
+## Purpose
+Combine independent signals for testing addons on Classic Era and Forever.
+
+## Requirements
+
+### Requirement: Distinguish observed and approximate answers
+The report SHALL record the names of measured-value calls actually answered by the simulator and distinguish nearest templates from exact ones.
+#### Scenario: Different argument
+- **WHEN** an addon receives a nearby unit template
+- **THEN** the report identifies the approximation without exposing arguments or values
+
+### Requirement: Verify both clients
+A release claim SHALL require verified critical scenarios, passing tests, no unresolved simulator gaps, successful seeded detection, replay, matching probes, build provenance and current finished plan results for both clients.
+#### Scenario: Local CI only
+- **WHEN** the developer requests offline checks without any live evidence
+- **THEN** offline success may return zero and the combined status stays unverified
+#### Scenario: Missing client
+- **WHEN** only one client has a current run
+- **THEN** the report identifies the outstanding checks on the other client and fails full verification
+#### Scenario: Unpredicted live step
+- **WHEN** no test predicts a required step
+- **THEN** the gate reports the missing link and cannot silently pass
+
+### Requirement: Verify plan handoff
+Addon verification SHALL reject inconsistent version checks and ambiguous verdict checklists before simulation.
+#### Scenario: Alternatives on a card
+- **WHEN** a purpose-tagged plan presents different verdicts as separate Expect checkboxes
+- **THEN** strict validation identifies the step and requests one visual decision
+#### Scenario: Unexpected version
+- **WHEN** the first step requires an exact addon version different from the target
+- **THEN** verification rejects it before replay
+#### Scenario: Manual override
+- **WHEN** the player passes an automatic step manually
+- **THEN** strict evidence cannot count the result as automatic
+
+### Requirement: Show completed background checks
+An open tracker SHALL refresh when background checks settle without a foreground result.
+#### Scenario: Hidden card
+- **WHEN** a background check passes behind a hidden manual card
+- **THEN** the expanded step and category counts update while the card remains hidden and focus stays unchanged
+
+### Requirement: Bind evidence to compiled plan bytes
+The verifier SHALL derive the same plan digest as the compiler, including inferred revision requirements.
+#### Scenario: Background step without explicit revision
+- **WHEN** compilation infers revision 5
+- **THEN** the matching saved run is current for that plan and revision 1 imports remain unchanged
+
+### Requirement: Prepare focused live checks
+The verifier SHALL preserve the original compiled bytes and recommend only unresolved categories and their capture prerequisites for each client.
+#### Scenario: Separate categories
+- **WHEN** a remaining step reads a capture from a previously verified category
+- **THEN** the focused replay includes both categories in plan order and omits unrelated categories
+#### Scenario: No remaining steps
+- **WHEN** all current steps match on one client
+- **THEN** no start command is offered for that client
+
+### Requirement: Attribute measured answers
+Verification SHALL check the build of each measured answer used by addon code against its client census.
+
+#### Scenario: Partial import
+- **WHEN** a newer import omits a template or loses to a richer existing answer
+- **THEN** the surviving answer retains its own build
+
+#### Scenario: Legacy answer
+- **WHEN** the selected row has no build
+- **THEN** the answer stays usable offline and cannot certify a live result
+
+#### Scenario: Mixed builds
+- **WHEN** a measured call uses a source from a different build
+- **THEN** the report counts it as stale and full verification fails even if the table build matches
+
+### Requirement: Review open conflicts before handoff
+The guide SHALL identify conflicting open attempts before offering a new import or suggesting the player end that run.
+
+#### Scenario: Mixed open run
+- **WHEN** a run has three matching automatic steps and a partial visual result
+- **THEN** the guide names the partial step for review and withholds end instructions for the client
+
+### Requirement: Verify replay results per client
+The verifier SHALL support explicit trusted Lua hooks for full and focused replays and require a final passing attempt for each selected step on each applicable client.
+
+#### Scenario: Hook prints a pass
+- **WHEN** a hook prints a pass but the run records a partial
+- **THEN** verification fails and writes no new focused guide
+
+#### Scenario: Manual override
+- **WHEN** a player press supplied by a hook passes an automatic check
+- **THEN** verification rejects the override
+
+#### Scenario: Different client results
+- **WHEN** one simulator passes and another skips an applicable check
+- **THEN** the successful client cannot establish coverage for both
+
+### Requirement: Retain finished checks during calibration
+The verifier SHALL identify unopposed finished matches on the probe build as pending calibration when they remain unresolved against the simulator. These matches SHALL NOT establish release verification or independently prompt another player run.
+
+#### Scenario: Player closes the run
+- **WHEN** the run ends with matching steps for the probe build and the simulator uses another build
+- **THEN** the guide requests a calibration recheck without asking for a fresh import
+
+#### Scenario: Conflicting finished result
+- **WHEN** a matching probe build run and a partial result cover the same step
+- **THEN** the verifier keeps that step out of pending calibration
+
+### Requirement: Verify distributed toolkit contents
+CI and release validation SHALL run the two-client offline gate from a fresh extraction of the generated toolkit ZIP. A successful result SHALL include a fresh report with both clients passing and a matching guide and import.
+
+#### Scenario: Missing runtime dependency
+- **WHEN** the ZIP lacks a required verifier module available in the checkout
+- **THEN** the archive check fails and release validation withholds the toolkit and plugin
+
+#### Scenario: Stale report
+- **WHEN** the bundled command exits successfully without a fresh two-client result
+- **THEN** the gate fails even if an earlier report passed
+
+#### Scenario: Review evidence
+- **WHEN** both simulations pass and the guide and valid import match the report digest
+- **THEN** the workflow retains all three files as offline evidence
+
+### Requirement: Attribute optional offline blocks
+Verification SHALL check each client path against the target TOC before replay and execute the block with the selected interface, logical addon name and default addon-test API. It SHALL require passing checks, matching simulator build and client, and HIGH block confidence. Block measurements SHALL contribute to approximation and provenance gates.
+
+#### Scenario: Swapped client
+- **WHEN** a Forever path selects an Era-only TOC or another addon
+- **THEN** verification rejects the plan before running it
+
+#### Scenario: Shared client TOC
+- **WHEN** a TOC lists both interfaces
+- **THEN** each requested client uses its matching interface and an unqualified standalone run retains its default
+
+#### Scenario: Passing check with approximate answer
+- **WHEN** a block passes its assertions using a nearest measured template
+- **THEN** verification fails offline and the report counts the approximation without exposing its arguments
+
+#### Scenario: Stale answer
+- **WHEN** only the block uses an answer from a different build
+- **THEN** that client cannot pass live verification
+
+### Requirement: Run policy holdouts before publication
+Linux CI and release jobs SHALL install the same checksum-pinned policy runner before executing the suite.
+
+#### Scenario: Missing or corrupt policy tool
+- **WHEN** download, verification or installation fails
+- **THEN** the job stops before publication
+
+### Requirement: Check the packaged pilot against the checkout
+The ZIP gate SHALL compare the decoded RowCheck plan, scenarios, event requirements and seeded outcomes against the checkout for both clients. It SHALL reject live verification claims in offline results.
+
+#### Scenario: Missing control
+- **WHEN** either client reports success with an absent fault outcome or scenario
+- **THEN** the archive fails validation
+
+#### Scenario: Live steps remain pending
+- **WHEN** the archive produces an offline report
+- **THEN** all applicable steps remain unresolved and the report and both clients have verified set to false
+
+#### Scenario: Failed rerun
+- **WHEN** the previous run passed but the next one fails
+- **THEN** the previous report, guide and import are absent and any fresh diagnostic report remains available
+
+### Requirement: Isolate archive verification from optional UI sources
+Both the packaged pilot and the packaged behavior check SHALL disable optional client UI trees without modifying the caller's environment.
+
+#### Scenario: User settings and shell overrides
+- **WHEN** one client has a configured source in the shell and another in a settings file
+- **THEN** both archive checks use only the bundled simulator and independent source-backed tests can still use the configured trees

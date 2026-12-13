@@ -12,6 +12,62 @@ CHANGELOG = "# Changelog\n\n## 1.3.0\n\n- New: **A thing.** It works.\n"
 SCHEMA = {"type": "object", "required": ["steps"], "properties": {"steps": {"type": "array"}, "runId": {"type": "string"}}}
 
 
+def selected_git_path():
+    """Resolve Apple's launcher once. Use the actual path so Git can find its helpers and templates."""
+    if sys.platform == "darwin" and shutil.which("git") == "/usr/bin/git":
+        try:
+            git = subprocess.check_output(["/usr/bin/xcrun", "--find", "git"], text=True,
+                                          stderr=subprocess.DEVNULL, timeout=5).strip()
+            if os.path.isabs(git) and os.access(git, os.X_OK):
+                return git
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return "git"
+
+
+_git_patch = None
+
+
+def setUpModule():
+    global _git_patch
+    git = selected_git_path()
+    if git == "git":
+        return
+    run = subprocess.run
+
+    def run_selected(args, *a, **kw):
+        if isinstance(args, list) and args[:1] == ["git"] and not kw.get("shell"):
+            args = [git] + args[1:]
+        return run(args, *a, **kw)
+
+    _git_patch = mock.patch.object(subprocess, "run", run_selected)
+    _git_patch.start()
+
+
+def tearDownModule():
+    # Python 3.9 can skip module cleanups when tearDownModule is absent.
+    global _git_patch
+    if _git_patch is not None:
+        _git_patch.stop()
+        _git_patch = None
+
+
+class GitSelection(unittest.TestCase):
+    def test_custom_git_and_other_platforms_keep_their_path(self):
+        for platform, git in (("darwin", "/opt/bin/git"), ("linux", "/usr/bin/git")):
+            with mock.patch.object(sys, "platform", platform), mock.patch.object(shutil, "which", return_value=git), \
+                    mock.patch.object(subprocess, "check_output") as resolve:
+                self.assertEqual(selected_git_path(), "git")
+                resolve.assert_not_called()
+
+    def test_mac_launcher_uses_the_selected_executable(self):
+        with mock.patch.object(sys, "platform", "darwin"), mock.patch.object(shutil, "which", return_value="/usr/bin/git"):
+            with mock.patch.object(subprocess, "check_output", side_effect=OSError):
+                self.assertEqual(selected_git_path(), "git")
+            with mock.patch.object(subprocess, "check_output", return_value=sys.executable + "\n"):
+                self.assertEqual(selected_git_path(), sys.executable)
+
+
 _TEMPLATE = None
 
 
@@ -394,6 +450,8 @@ class Changelog(unittest.TestCase):
 
 
 class Stamp(unittest.TestCase):
+    parallel_methods = True
+
     def test_a_tree_that_changed_during_the_run_gets_no_stamp(self):
         r = Repo(self)
         before = gates.worktree_tree(r.dir)
@@ -818,6 +876,8 @@ class HookParser(HookBase, unittest.TestCase):
         self.assertEqual(steps("cd /x/* && git push"), [("push", "/s/main")])
 
 class HookStaging(HookBase, unittest.TestCase):
+    parallel_methods = True
+
     def test_a_folder_without_the_change_gates_is_not_judged(self):
         r = Repo(self)
         r.write("openspec/changes/add-thing/proposal.md", "x\n", stage=False)
@@ -1159,6 +1219,8 @@ class HookStamp(HookBase, unittest.TestCase):
         self.assertEqual(self.run_hook("git commit -m x && git push", r.dir)[0], 2)
 
 class HookMoves(HookBase, unittest.TestCase):
+    parallel_methods = True
+
     @unittest.skipUnless(shutil.which("conftest"), "conftest is not installed")
     def test_a_push_or_tag_after_a_command_that_moves_head_asks_where_a_person_can_answer(self):
         r = self.moved_repo()

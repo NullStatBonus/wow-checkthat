@@ -6,8 +6,8 @@
     "saved_bytes_run2": 36000,
     "frames_idle": 12,
     "frames_after_run": 40,
-    "events_idle": 9,
-    "events_active": 9,
+    "events_idle": 10,
+    "events_active": 10,
     "onupdate_idle": 1,
     "onupdate_active": 1
   }

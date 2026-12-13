@@ -127,10 +127,10 @@ local function charError(spec, text)
     T.eq(s.ok, false)
     T.ok(tostring(s.detail):find(text, 1, true), tostring(s.detail))
 end
-local function withState(level, fn, toc, spec)
+local function withState(level, fn, toc, spec, uiSource)
     local st
     local r = Runner.run(spec and (function() local s = { toc = toc or ERA, level = level, steps = { { hook = "t" } } }; for k, v in pairs(spec) do s[k] = v end; return s end)()
-        or { toc = toc or ERA, level = level, steps = { { hook = "t" } } }, { loaded = function(_, s) st = s end, hooks = { t = function(ctx) return fn(ctx, st) end } })
+        or { toc = toc or ERA, level = level, steps = { { hook = "t" } } }, { uiSource = uiSource, loaded = function(_, s) st = s end, hooks = { t = function(ctx) return fn(ctx, st) end } })
     local s = r.steps[#r.steps]
     T.ok(s and s.ok, tostring(s and s.detail))
     return s.detail, r

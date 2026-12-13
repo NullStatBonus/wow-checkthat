@@ -165,7 +165,13 @@ local function reorder(run, ctx)
     for _, e in ipairs((ns.Plan.Steps(ctx.plan, ctx.client))) do
         local rec = run.steps[e.step.id]
         -- A step that does not apply to this character (rec.unmet) keeps its place: a rerun checks it again.
-        if rec and (not OUT[rec.verdict] or rec.unmet) then run.order[#run.order + 1] = e.step.id end
+        if rec and (not OUT[rec.verdict] or rec.unmet) then
+            run.order[#run.order + 1] = e.step.id
+            if e.step.background then
+                run.bg = run.bg or {}
+                run.bg[e.step.id] = true
+            end
+        end
     end
     local at = viewing and Run.IndexOf(run, viewing)
     run.current = at or (wasEnd and Run.NextPending(run, 0)) or math.min(run.current, #run.order + 1)
@@ -182,6 +188,7 @@ function Run.Select(run, ctx, id)
         if cat == id and rec.verdict == "deselected" then rec.verdict = "pending" end
     end
     reorder(run, ctx)
+    Run.ArmBackground(run, ctx)
     Run.Touch(run, ctx.now)
     return true
 end
@@ -245,7 +252,7 @@ function Run.Trigger(run, ctx, name)
     if cat then
         Run.Select(run, ctx, name)
         for _, sid in ipairs(run.order) do
-            if run.cat[sid] == name and isOpenId(run, sid) then
+            if run.cat[sid] == name and not (run.bg and run.bg[sid]) and isOpenId(run, sid) then
                 run.current = Run.IndexOf(run, sid)
                 Run.Touch(run, ctx.now)
                 return "category", sid
@@ -428,49 +435,69 @@ function Run.TickExpect(run, ctx, id, i, on)
     return true
 end
 
--- Background steps (step.background on an auto step, #444) are armed at run start and judged on every tick.
+-- Only look up a step for a selected, pending watcher. A dependency can load after the run starts.
+local function backgroundAttempt(run, ctx, id, final)
+    local rec = run.bg[id] and run.steps[id]
+    if not rec or rec.verdict ~= "pending" then return end
+    local step = stepOf(ctx, id)
+    if not (step and step.background and step.auto) then return end
+    local last = rec.attempts[#rec.attempts]
+    if last and not last.verdict then return step, last end
+    local reason = Run.Unmet(ctx, step)
+    if reason then
+        local keep = run.current
+        Run.MarkInapplicable(run, ctx, id, reason)
+        run.current = keep
+        return
+    end
+    if #Run.Blocked(ctx, step) > 0 then
+        if final then
+            rec.verdict = "unverified" -- no attempt, even an absence cannot pass without its prerequisite
+            Run.Touch(run, ctx.now)
+        end
+        return
+    end
+    local a = { n = #rec.attempts + 1, started = ctx.now, at = "background", build = ctx.build,
+        snapshots = ns.Evidence.Snapshot(ctx.plan, ctx.env, step, run.snapshots) }
+    rec.attempts[a.n] = a
+    return step, a, true
+end
+
 function Run.ArmBackground(run, ctx, ids)
     if run.endedAt or not run.bg then return 0 end
-    local want
-    if ids then want = {}; for _, id in ipairs(ids) do want[id] = true end end
     local n = 0
-    for _, id in ipairs(run.order) do
-        local step, rec = stepOf(ctx, id), run.steps[id]
-        if run.bg[id] and step and step.background and step.auto and rec and rec.verdict == "pending" and (not want or want[id])
-            and not Run.Unmet(ctx, step) and #Run.Blocked(ctx, step) == 0 then
-            local last = rec.attempts[#rec.attempts]
-            if not (last and not last.verdict) then
-                rec.attempts[#rec.attempts + 1] = {
-                    n = #rec.attempts + 1, started = ctx.now, at = "background", build = ctx.build,
-                    snapshots = ns.Evidence.Snapshot(ctx.plan, ctx.env, step, run.snapshots),
-                }
-                n = n + 1
-            end
-        end
+    for _, id in ipairs(ids or run.order) do
+        local _, _, fresh = backgroundAttempt(run, ctx, id)
+        if fresh then n = n + 1 end
     end
     if n > 0 then Run.Touch(run, ctx.now) end
     return n
 end
 
--- Judge all armed background steps on a tick without moving run.current. Returns list of { step, attempt }.
-function Run.SettleBackground(run, ctx)
+local function ready(step, a, ctx, captures)
+    local met = true
+    for _, it in ipairs(ns.Evidence.Preview(step, a.snapshots, ctx.plan, ctx.env, captures)) do
+        if it.timed and it.state == "bad" then return true end
+        if it.timed or it.state ~= "met" then met = false end
+    end
+    return met
+end
+
+-- Preserve foreground focus. At run end also judge absence checks and missing positive evidence.
+local function settleBackground(run, ctx, final)
     if run.endedAt or not run.bg then return {} end
-    local keep, out = run.current, {}
+    local keep, out, captures = run.current, {}, nil
     for _, id in ipairs(run.order) do
-        local step, rec = stepOf(ctx, id), run.steps[id]
-        local a = rec and rec.attempts[#rec.attempts]
-        if run.bg[id] and step and step.background and step.auto and rec.verdict == "pending" and a and not a.verdict then
-            local allMet, hasTimed, broke = true, false, false
-            local items = ns.Evidence.Preview(step, a.snapshots, ctx.plan, ctx.env, Run.Captures(run))
-            for _, it in ipairs(items) do
-                if it.timed then
-                    hasTimed = true
-                    if it.state == "bad" then broke = true end
-                elseif it.state ~= "met" then allMet = false end
-            end
-            if broke or (not hasTimed and allMet) then
+        local step, a, fresh = backgroundAttempt(run, ctx, id, final)
+        if a then
+            if fresh then Run.Touch(run, ctx.now) end
+            if not final and not captures then captures = Run.Captures(run) end
+            if final or ready(step, a, ctx, captures) then
                 local done = Run.Verdict(run, ctx, id, "pass", nil, "auto")
-                if done then out[#out + 1] = { step = step, attempt = done } end
+                if done then
+                    out[#out + 1] = { step = step, attempt = done }
+                    if done.captures then captures = nil end
+                end
             end
         end
     end
@@ -478,20 +505,12 @@ function Run.SettleBackground(run, ctx)
     return out
 end
 
--- Finalize any still-open background steps at run end: satisfied run-scoped absence checks pass; unmet positive checks record unverified.
+function Run.SettleBackground(run, ctx)
+    return settleBackground(run, ctx, false)
+end
+
 function Run.FinalizeBackground(run, ctx)
-    if run.endedAt or not run.bg then return {} end
-    local keep, out = run.current, {}
-    for _, id in ipairs(run.order) do
-        local step, rec = stepOf(ctx, id), run.steps[id]
-        local a = rec and rec.attempts[#rec.attempts]
-        if run.bg[id] and step and step.background and step.auto and rec.verdict == "pending" and a and not a.verdict then
-            local done = Run.Verdict(run, ctx, id, "pass", nil, "auto")
-            if done then out[#out + 1] = { step = step, attempt = done } end
-        end
-    end
-    run.current = keep
-    return out
+    return settleBackground(run, ctx, true)
 end
 
 -- Async steps (step.async on an auto step) are judged once, against the logs as they stand, before any of them opens:
@@ -755,7 +774,8 @@ function Run.Undo(run, ctx, id)
     local prev = rec.attempts[#rec.attempts]
     rec.verdict = "pending" -- the step is open again, whatever the earlier attempt said
     rec.evidence = prev and prev.evidence or nil
-    run.current = Run.IndexOf(run, id)
+    if run.bg and run.bg[id] then Run.ArmBackground(run, ctx, { id })
+    else run.current = Run.IndexOf(run, id) end
     Run.Touch(run, ctx.now)
     return true
 end

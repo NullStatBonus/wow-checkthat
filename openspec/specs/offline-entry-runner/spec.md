@@ -43,7 +43,7 @@ The runner SHALL fire a named event with literal arguments at each frame that re
 - **THEN** a later entry call sees the state the handler set
 
 ### Requirement: Offline command runs a plan's block
-`ct.py offline <plan>` SHALL run the plan's offline block in the runner, resolving `toc` inside the folder given by `--addons` (default: the folder above the CheckThat checkout) and refusing a `toc` that leaves it. When the TOC file of `offline.toc` (or of `offline.tocs.<client>` with `--client`) is not there, it SHALL exit 2 before the runner starts and name the key, the path and the `--addons` folder. It SHALL print JUnit with one case for each step, exit 1 when a step fails, and exit 2 when the plan has no block, is not valid or the run cannot start.
+`ct.py offline <plan>` SHALL run the plan's offline block in the runner, resolving `toc` inside the folder given by `--addons` (default: the folder above the CheckThat checkout) and refusing a `toc` that leaves it. It SHALL print JUnit with one case for each step, exit 1 when a step fails, and exit 2 when the plan has no block, is not valid or the run cannot start.
 
 #### Scenario: Wrong return
 - **WHEN** a call step expects a value the entry does not return
@@ -61,8 +61,12 @@ The runner SHALL fire a named event with literal arguments at each frame that re
 - **WHEN** a plan's `offline.toc` names `other-folder/MyAddon/MyAddon_Vanilla.toc` and `--addons .` holds no such file
 - **THEN** the command exits 2 with `offline.toc other-folder/MyAddon/MyAddon_Vanilla.toc was not found under --addons .`, and no saved-variable error
 
+#### Scenario: Missing plan TOC
+- **WHEN** the selected plan TOC is missing
+- **THEN** the command SHALL exit 2 before launching the runner and identify `offline.toc` or `offline.tocs.<client>`, its path and the `--addons` folder.
+
 ### Requirement: Only listed APIs can be mocked
-The runner SHALL hold a closed list of mockable API names, and below offline level 5 a mock SHALL name a function on that list. At level 5 and up a mock MAY also name any function the client's surface lists, except Lua's own functions (the base library, the `string`, `table`, `math`, `bit`, `coroutine`, `os`, `io`, `debug` and `jit` tables, and the game's aliases of them such as `strsub`) and the functions the fake client's security, combat and timer model rests on (`CreateFrame`, `hooksecurefunc`, `issecurevariable`, `issecure`, `securecall`, `securecallfunction`, `secureexecuterange`, `forceinsecure`, `InCombatLockdown`, `RunScript`, `seterrorhandler`, `geterrorhandler` and `C_Timer`). Any other mock SHALL stop the run before the addon loads and fail with the name and "is not on the allow list". A plan cannot add to either rule.
+The runner SHALL hold a closed list of mockable API names, and below offline level 5 a mock SHALL name a function on that list. A mock outside the level’s allowed functions SHALL stop the run before the addon loads and fail with the name and "is not on the allow list". A plan cannot extend the list or override surface exclusions.
 
 #### Scenario: Unlisted mock
 - **WHEN** a plan mocks `loadstring`, at any level
@@ -75,6 +79,10 @@ The runner SHALL hold a closed list of mockable API names, and below offline lev
 #### Scenario: The fake client's model
 - **WHEN** a level 5 block mocks `InCombatLockdown`, `hooksecurefunc` or `C_Timer.After`
 - **THEN** the run fails before load with "is not on the allow list"
+
+#### Scenario: Surface mock eligibility
+- **WHEN** the plan selects level 5 or above
+- **THEN** At level 5 and up a mock MAY also name any function the client's surface lists, except Lua's own functions (the base library, the `string`, `table`, `math`, `bit`, `coroutine`, `os`, `io`, `debug` and `jit` tables, and the game's aliases of them such as `strsub`) and the functions the fake client's security, combat and timer model rests on (`CreateFrame`, `hooksecurefunc`, `issecurevariable`, `issecure`, `securecall`, `securecallfunction`, `secureexecuterange`, `forceinsecure`, `InCombatLockdown`, `RunScript`, `seterrorhandler`, `geterrorhandler` and `C_Timer`).
 
 ### Requirement: Runner follows XML files the TOC lists
 The runner SHALL load an XML file named on a TOC line by loading each `Script` and `Include` file it names, in order, with paths relative to that XML file, and with the addon's own name and namespace as for a TOC line. XML comments SHALL be ignored. A `file` path that leaves the addon folder SHALL stop the run before any addon file loads and name the path.
@@ -103,7 +111,7 @@ The runner SHALL load an XML file named on a TOC line by loading each `Script` a
 - **THEN** the command exits 2 and says that covers needs the specs folder
 
 ### Requirement: Runner answers by the plan's offline level
-The offline block MAY declare `level`, a whole number from 1 to 9 (`Runner.LEVEL`, the newest). A block without `level` SHALL run at level 1, so its results do not change: `GetBuildInfo` returns interface 11507 and `issecurevariable` returns false for every name. At level 2 and above the runner SHALL make `GetBuildInfo` return, as its interface number, the number on the TOC's `## Interface:` line, and the key SHALL count only at the start of a line, so the same text inside another line, such as `## Notes:`, is ignored. When the line lists several numbers, the first one SHALL be used. At level 2 and above `issecurevariable` SHALL return true for each global the fake client set up before addon code ran, and false with "Addon" for any other global. Level 3 SHALL add the game's load order (see "Level 3 loads the addon as the game does"), level 4 the event list and the clock (see "Level 4 checks events against the client" and "Level 4 runs timers on a virtual clock"), level 5 the client's surface (see "Level 5 gives the client's real surface"), level 8 the default answers, dependencies and XML frames (see the level 8 requirements), and level 9 the typed defaults, the state models, the widget state, Blizzard's UI Lua and the recorded and measured data (see the level 9 requirements). Any other `level`, a `reload` step, `groups` or `savedVariables` below level 3, and a `wait` step below level 4, SHALL fail the load step and no addon file SHALL run. The JSON result SHALL carry the level and the interface the addon read. `ct.py offline` SHALL print a warning to stderr when the block has no `level`.
+The offline block MAY declare `level`, a whole number from 1 to 9 (`Runner.LEVEL`, the newest). A block without `level` SHALL run at level 1, so its results do not change: `GetBuildInfo` returns interface 11507 and `issecurevariable` returns false for every name. The JSON result SHALL carry the level and the interface the addon read. `ct.py offline` SHALL print a warning to stderr when the block has no `level`.
 
 #### Scenario: Era and Forever interfaces at level 2
 - **WHEN** a block with `level: 2` names a TOC that says `## Interface: 11509`, and another names one that says `## Interface: 16001`
@@ -129,8 +137,24 @@ The offline block MAY declare `level`, a whole number from 1 to 9 (`Runner.LEVEL
 - **WHEN** a block at level 3 holds a `wait` step
 - **THEN** the load step fails with "a wait step needs offline level 4" and no addon file runs
 
+#### Scenario: Interface selection
+- **WHEN** the runner resolves the interface from level 2 onward
+- **THEN** the runner SHALL use the first number on a line starting with `## Interface:` unless a client was selected. It SHALL ignore embedded keys in `## Notes:`. From level 5 the selected surface supplies the reported interface.
+
+#### Scenario: Initial global security
+- **WHEN** the addon queries a global from level 2 onward
+- **THEN** At level 2 and above `issecurevariable` SHALL return true for each global the fake client set up before addon code ran, and false with "Addon" for any other global.
+
+#### Scenario: Cumulative runner capabilities
+- **WHEN** the author increases the level
+- **THEN** Level 3 SHALL add the game's load order (see "Level 3 loads the addon as the game does"), level 4 the event list and the clock (see "Level 4 checks events against the client" and "Level 4 runs timers on a virtual clock"), level 5 the client's surface (see "Level 5 gives the client's real surface"), level 8 the default answers, dependencies and XML frames (see the level 8 requirements), and level 9 the typed defaults, the state models, the widget state, Blizzard's UI Lua and the recorded and measured data (see the level 9 requirements).
+
+#### Scenario: Unsupported features at preflight
+- **WHEN** the runner checks the plan
+- **THEN** an invalid level, `reload`, `groups` or `savedVariables` below level 3, or `wait` below level 4 SHALL fail the load step before any addon file runs.
+
 ### Requirement: Runner scans addon files for Lua 5.1 differences
-Before any addon file runs, the runner SHALL scan every file the TOC loads, XML and libraries included, with `tools/lua51_check.lua`. A finding SHALL fail the load step with the text `file:line: message` and no addon file SHALL run, except a warning. The scanner SHALL report `goto` used as a statement, `::name::` labels, the `\x`, `\z` and `\u{` escapes in short strings, any other escape Lua 5.1 does not know (such as `\M`) and, for the whole numeral, the `LL`, `ULL` and `i` number suffixes, hex numbers with a fraction or `p` exponent, `0b` binary numbers and `_` inside a number, and a `[[` nested inside a level-0 long string or comment, each with its own message. The escape findings SHALL be warnings: the game reads such an escape as the plain letter and loads the file. The runner SHALL load a file with a warning from the text Lua 5.1 reads (each such backslash dropped, lines unchanged), and SHALL put the warnings in its result as `warnings`. It SHALL count `\r\n`, `\n\r` and a lone `\r` as one line end, so a `--` comment ends at any of them. It SHALL skip comments and long strings, and SHALL accept `goto` used as a name, including after `=`, `,`, `(`, `return` or an operator.
+Before any addon file runs, the runner SHALL scan every file the TOC loads, XML and libraries included, with `tools/lua51_check.lua`. A finding SHALL fail the load step with the text `file:line: message` and no addon file SHALL run, except a warning.
 
 #### Scenario: A file uses goto
 - **WHEN** an addon file holds a `goto` statement
@@ -156,6 +180,18 @@ Before any addon file runs, the runner SHALL scan every file the TOC loads, XML 
 - **WHEN** an addon file holds `"Interface\Minimap"` and `"\x41"`
 - **THEN** the file loads, the strings are `"InterfaceMinimap"` and `"x41"` as in the game, and `warnings` names each escape with its file and line
 
+#### Scenario: Syntax findings
+- **WHEN** the scanner examines a source file
+- **THEN** The scanner SHALL report `goto` used as a statement, `::name::` labels, the `\x`, `\z` and `\u{` escapes in short strings, any other escape Lua 5.1 does not know (such as `\M`) and, for the whole numeral, the `LL`, `ULL` and `i` number suffixes, hex numbers with a fraction or `p` exponent, `0b` binary numbers and `_` inside a number, and a `[[` nested inside a level-0 long string or comment, each with its own message.
+
+#### Scenario: Short string compatibility
+- **WHEN** a short string contains an unknown escape
+- **THEN** The escape findings SHALL be warnings: the game reads such an escape as the plain letter and loads the file. The runner SHALL load a file with a warning from the text Lua 5.1 reads (each such backslash dropped, lines unchanged), and SHALL put the warnings in its result as `warnings`.
+
+#### Scenario: Lexical boundaries
+- **WHEN** the scanner distinguishes code from text
+- **THEN** It SHALL count `\r\n`, `\n\r` and a lone `\r` as one line end, so a `--` comment ends at any of them. It SHALL skip comments and long strings, and SHALL accept `goto` used as a name, including after `=`, `,`, `(`, `return` or an operator.
+
 ### Requirement: Runner hides globals the game does not give addons
 While addon files and steps run, the runner SHALL remove `io`, `os`, `jit`, `ffi`, `require`, `package`, `loadfile` and `dofile` from the global table, and from level 5 also `debug` (neither client's census has a `debug` global), and SHALL put them back when the run ends, also when a step throws outside the entry's own error handling. Such a throw SHALL fail the run with the error text. A hook or test function SHALL see them all.
 
@@ -179,7 +215,7 @@ The runner SHALL record the global names that code in the addon folder, outside 
 - **THEN** `nilReads` does not hold that name
 
 ### Requirement: Offline command prints the nil-read report
-After its summary, `ct.py offline` SHALL print the report of nil reads to stderr and put the same text in suite-level JUnit `<system-out>`, with `interface` and, when known, `build` in `<properties>`. It SHALL read census manifests from `tests/manifests/*.json`. Manifests SHALL be filtered by the run's interface first; `--build` then picks among those, and a `--build` that matches none exits 2 with a message. The report SHALL return the selected build even when no name was read as nil. With one manifest for the interface, or one picked with `--build`, it SHALL list the names present in that census, the names that addon code had set in that census session (`insecure`), and the names absent from it. With no manifest it SHALL list the names sorted. With several builds for the interface and no `--build`, it SHALL print "Interface N matches multiple builds. Showing unclassified names." and list the names unclassified. The report SHALL NOT change counts or exit codes.
+After its summary, `ct.py offline` SHALL print the report of nil reads to stderr and put the same text in suite-level JUnit `<system-out>`, with `interface` and, when known, `build` in `<properties>`. It SHALL read census manifests from `tests/manifests/*.json`. The report SHALL return the selected build even when no name was read as nil. The report SHALL NOT change counts or exit codes.
 
 #### Scenario: No manifest
 - **WHEN** no manifest matches the interface
@@ -193,6 +229,18 @@ After its summary, `ct.py offline` SHALL print the report of nil reads to stderr
 - **WHEN** two manifests have the run's interface and `--build` is not given
 - **THEN** the multiple-builds message is printed and `--build` with one of them selects it
 
+#### Scenario: Manifest selection
+- **WHEN** the command searches for a matching census
+- **THEN** Manifests SHALL be filtered by the run's interface first; `--build` then picks among those, and a `--build` that matches none exits 2 with a message.
+
+#### Scenario: Census categories
+- **WHEN** one build matches or is selected
+- **THEN** With one manifest for the interface, or one picked with `--build`, it SHALL list the names present in that census, the names that addon code had set in that census session (`insecure`), and the names absent from it.
+
+#### Scenario: Unclassified results
+- **WHEN** the command cannot select a unique census without a build argument
+- **THEN** With no manifest it SHALL list the names sorted. With several builds for the interface and no `--build`, it SHALL print "Interface N matches multiple builds. Showing unclassified names." and list the names unclassified.
+
 ### Requirement: Make check scans CheckThat for Lua 5.1 differences and banned globals
 `make check` SHALL run the scanner over every file the CheckThat TOC files load, libraries included, and SHALL fail when CheckThat code outside `Libs` reads `io`, `os`, `jit`, `ffi`, `require`, `package`, `loadfile` or `dofile` as a global.
 
@@ -201,7 +249,7 @@ After its summary, `ct.py offline` SHALL print the report of nil reads to stderr
 - **THEN** `make check` fails and names the file and the global
 
 ### Requirement: Level 3 loads the addon as the game does
-At level 3 the runner SHALL read the names on the TOC's `## SavedVariables` and `## SavedVariablesPerCharacter` lines and set each to nil before the files run. After the last file it SHALL assign each name that `savedVariables` holds, and leave the others as the files set them. With `## LoadSavedVariablesFirst: 1` it SHALL assign them before the first file. A `savedVariables` name the TOC does not declare SHALL fail the load step. It SHALL then fire ADDON_LOADED with the addon's folder name and whether the folder holds `Bindings.xml`, PLAYER_LOGIN, and PLAYER_ENTERING_WORLD with `true, false`, at each frame that registered the event. An event that no frame registered SHALL NOT fail the run. A handler that throws SHALL fail the load step with the event's name. `IsLoggedIn()` SHALL return false until PLAYER_LOGIN fires.
+At level 3 the runner SHALL read the names on the TOC's `## SavedVariables` and `## SavedVariablesPerCharacter` lines and set each to nil before the files run. After the last file it SHALL assign each name that `savedVariables` holds, and leave the others as the files set them. With `## LoadSavedVariablesFirst: 1` it SHALL assign them before the first file. A `savedVariables` name the TOC does not declare SHALL fail the load step.
 
 #### Scenario: File-scope write is lost
 - **WHEN** an addon sets its saved variable at file scope and `savedVariables` holds a value for it
@@ -213,10 +261,18 @@ At level 3 the runner SHALL read the names on the TOC's `## SavedVariables` and 
 
 #### Scenario: Login order
 - **WHEN** an addon records the events it receives and `IsLoggedIn()` at each
-- **THEN** it saw ADDON_LOADED with its folder name and `false` (no `Bindings.xml`) and `IsLoggedIn()` false, then PLAYER_LOGIN, then PLAYER_ENTERING_WORLD with `true, false`
+- **THEN** it saw ADDON_LOADED with its folder name and `false` (no `Bindings.xml`) and `IsLoggedIn()` false, then VARIABLES_LOADED, PLAYER_LOGIN, PLAYER_ENTERING_WORLD with `true, false` and SPELLS_CHANGED
+
+#### Scenario: Dispatch after saved variables
+- **WHEN** the runner finishes the initial load
+- **THEN** it SHALL dispatch ADDON_LOADED (folder name, presence of `Bindings.xml`), VARIABLES_LOADED, PLAYER_LOGIN, PLAYER_ENTERING_WORLD (`true, false`) and SPELLS_CHANGED in order to registered frames. `IsLoggedIn()` SHALL change from false to true at PLAYER_LOGIN and stay true through PLAYER_LOGOUT.
+
+#### Scenario: Lifecycle handler errors
+- **WHEN** the runner dispatches a load event
+- **THEN** An event that no frame registered SHALL NOT fail the run. A handler that throws SHALL fail the load step with the event's name.
 
 ### Requirement: Reload step loads the addon fresh
-A `reload` step SHALL fire PLAYER_LEAVING_WORLD, PLAYER_LOGOUT and ADDONS_UNLOADING with `false` (the client is not closing), then copy each declared saved variable as the game saves it: strings, numbers, booleans and tables with string, number or boolean keys, without functions, userdata, threads or metatables. Two references to one table SHALL come back as two tables, and a reference to a table that holds it SHALL be dropped. A nil name SHALL not be written. The runner SHALL then load the addon fresh: globals the addon set, its frames, its registered entries and its upvalues SHALL be gone. It SHALL assign the copies and fire the login events with PLAYER_ENTERING_WORLD `false, true`. Mocks SHALL be set again, and their counts SHALL go on.
+A `reload` step SHALL fire PLAYER_LEAVING_WORLD, ADDONS_UNLOADING (`false` for a client that stays open) and PLAYER_LOGOUT in order before copying the declared saved variables. The runner SHALL start a fresh load with the copies and dispatch PLAYER_ENTERING_WORLD with `false, true` in the login sequence.
 
 #### Scenario: State survives only in saved variables
 - **WHEN** an entry sets a saved variable and a local upvalue, and a reload step follows
@@ -230,6 +286,18 @@ A `reload` step SHALL fire PLAYER_LEAVING_WORLD, PLAYER_LOGOUT and ADDONS_UNLOAD
 - **WHEN** the addon set a global that the TOC does not declare
 - **THEN** after the reload that global is nil until the files set it again
 
+#### Scenario: Saved value types
+- **WHEN** the runner copies saved data
+- **THEN** it SHALL keep strings, numbers, booleans and tables with string, number or boolean keys. It SHALL omit functions, userdata, threads and metatables.
+
+#### Scenario: Saved reference handling
+- **WHEN** the runner serializes a saved variable
+- **THEN** Two references to one table SHALL come back as two tables, and a reference to a table that holds it SHALL be dropped. A nil name SHALL not be written.
+
+#### Scenario: Fresh addon state
+- **WHEN** the runner finishes saving the old load
+- **THEN** The runner SHALL then load the addon fresh: globals the addon set, its frames, its registered entries and its upvalues SHALL be gone. It SHALL assign the copies and fire the login events with PLAYER_ENTERING_WORLD `false, true`. Mocks SHALL be set again, and their counts SHALL go on.
+
 ### Requirement: Groups load the addon fresh
 An offline block MAY hold `groups` in place of `steps`. Each group SHALL start from a fresh load with the block's mocks and its own added over them, and with its own `savedVariables` or else the block's. Mock counts SHALL start at zero in each group. Each step result SHALL carry its group number, and `ct.py offline` SHALL name such a step `offline.G.N`. A block without groups SHALL keep the names `offline.N`.
 
@@ -242,7 +310,7 @@ An offline block MAY hold `groups` in place of `steps`. Each group SHALL start f
 - **THEN** the second group reads no flag
 
 ### Requirement: Level 4 checks events against the client
-At level 4 the runner SHALL read the event list of the client the TOC's interface names: `tools/events/era.json` below 16000 and `tools/events/forever.json` from 16000. A missing list SHALL fail the load step. `RegisterEvent` and `RegisterUnitEvent` SHALL raise `Frame:RegisterEvent(): Attempt to register unknown event "NAME"` for an event the list lacks. Before any addon file runs, an `event` step SHALL fail the load step when the list lacks its event, or when the event is documented and the step gives more values than the event carries or fewer than it always carries. Below level 4 any event name SHALL register and fire.
+At level 4 the runner SHALL read the event list of the client the TOC's interface names: `tools/events/era.json` below 16000 and `tools/events/forever.json` from 16000. A missing list SHALL fail the load step. Below level 4 any event name SHALL register and fire.
 
 #### Scenario: Unknown event registered
 - **WHEN** addon code at level 4 registers `NOT_AN_EVENT`
@@ -256,8 +324,16 @@ At level 4 the runner SHALL read the event list of the client the TOC's interfac
 - **WHEN** a level 4 block fires `BAG_UPDATE` with no values
 - **THEN** the load step fails and names the event, the values it carries and the values the step gives
 
+#### Scenario: Registration checks
+- **WHEN** a frame registers an event at level 4 or above
+- **THEN** `RegisterEvent` and `RegisterUnitEvent` SHALL raise `Frame:RegisterEvent(): Attempt to register unknown event "NAME"` for an event the list lacks.
+
+#### Scenario: Event payload checks
+- **WHEN** a plan requests an event at level 4 or above
+- **THEN** Before any addon file runs, an `event` step SHALL fail the load step when the list lacks its event, or when the event is documented and the step gives more values than the event carries or fewer than it always carries.
+
 ### Requirement: Level 4 runs timers on a virtual clock
-At level 4 `GetTime` SHALL start at 1 and `time()` at a fixed epoch, and both SHALL follow a virtual clock. A `wait` step SHALL move the clock on by its seconds and run each `C_Timer.After`, `C_Timer.NewTimer` and `C_Timer.NewTicker` callback that comes due, in order of due time and then of creation, with the clock at each callback's due time. A callback a timer makes SHALL run in the same wait when it comes due. `NewTimer` and `NewTicker` SHALL return a handle with `Cancel` and `IsCancelled` and pass it to the callback, and a ticker SHALL stop after its iterations. A callback that throws SHALL fail the wait step with the error after the other callbacks ran. The clock SHALL go on across a reload, its timers SHALL not, and each group SHALL start at 1. Below level 4 `GetTime` SHALL stay 1 and timers SHALL only queue.
+At level 4 `GetTime` SHALL start at 1 and `time()` at a fixed epoch, and both SHALL follow a virtual clock. A `wait` step SHALL move the clock on by its seconds and run each `C_Timer.After`, `C_Timer.NewTimer` and `C_Timer.NewTicker` callback that comes due, in order of due time and then of creation, with the clock at each callback's due time. Below level 4 `GetTime` SHALL stay 1 and timers SHALL only queue.
 
 #### Scenario: Timer fires on time
 - **WHEN** an entry schedules `C_Timer.After(2, fn)` and the block waits 1.5 seconds, then 0.5 seconds more
@@ -271,8 +347,24 @@ At level 4 `GetTime` SHALL start at 1 and `time()` at a fixed epoch, and both SH
 - **WHEN** a timer is pending and the block waits 2 seconds, then reloads
 - **THEN** `GetTime()` is 3 after the reload and the timer never runs
 
+#### Scenario: Timer callbacks
+- **WHEN** a timer schedules work during a wait
+- **THEN** A callback a timer makes SHALL run in the same wait when it comes due.
+
+#### Scenario: Timer handles
+- **WHEN** the addon creates a timer or ticker
+- **THEN** `NewTimer` and `NewTicker` SHALL return a handle with `Cancel` and `IsCancelled` and pass it to the callback, and a ticker SHALL stop after its iterations.
+
+#### Scenario: Timer errors
+- **WHEN** a callback fails
+- **THEN** A callback that throws SHALL fail the wait step with the error after the other callbacks ran.
+
+#### Scenario: Timer lifetime
+- **WHEN** a group starts or reloads
+- **THEN** The clock SHALL go on across a reload, its timers SHALL not, and each group SHALL start at 1.
+
 ### Requirement: Level 5 gives the client's real surface
-At level 5 the runner SHALL build the fake client with the surface of the client the TOC's interface names, `tools/clients/era.json` below 16000 and `tools/clients/forever.json` from 16000, and a missing surface SHALL fail the load step. Only the surface's global functions and `C_` functions SHALL exist. A function the surface lists that the fake client does not model SHALL be a stub that returns nothing, and a Lua alias such as `strsub` or `tinsert` SHALL be the Lua function. `GetBuildInfo` SHALL return the surface's build and interface. A frame of a listed widget type made without a template SHALL have only that type's methods. A mock of a function the surface lacks SHALL fail the load step before any addon file runs.
+At level 5 the runner SHALL build the fake client with the surface of the client the TOC's interface names, `tools/clients/era.json` below 16000 and `tools/clients/forever.json` from 16000, and a missing surface SHALL fail the load step. Only the surface's global functions and `C_` functions SHALL exist. `GetBuildInfo` SHALL return the surface's build and interface.
 
 #### Scenario: Function only on another client
 - **WHEN** a level 5 block names a Forever TOC
@@ -285,6 +377,18 @@ At level 5 the runner SHALL build the fake client with the surface of the client
 #### Scenario: Mock of a missing function
 - **WHEN** a level 5 block on a Forever TOC mocks `GetItemInfo`
 - **THEN** the load step fails with "mock GetItemInfo: the forever client has no such function"
+
+#### Scenario: Surface functions
+- **WHEN** the addon looks up a function
+- **THEN** A function the surface lists that the fake client does not model SHALL be a stub that returns nothing, and a Lua alias such as `strsub` or `tinsert` SHALL be the Lua function.
+
+#### Scenario: Widget surface
+- **WHEN** the addon creates a widget
+- **THEN** A frame of a listed widget type made without a template SHALL have only that type's methods.
+
+#### Scenario: Unavailable mock
+- **WHEN** a plan names a mock
+- **THEN** A mock of a function the surface lacks SHALL fail the load step before any addon file runs.
 
 ### Requirement: CheckThat runs on both client surfaces
 `make test` SHALL load CheckThat's Vanilla TOC under the Era surface and its Camelot TOC under the Forever surface, enable it, start and step through a plan and export it.
@@ -305,7 +409,7 @@ At level 5 a block MAY name a `recordings` folder. The runner SHALL read `<folde
 - **THEN** the mock answers the addon's name
 
 ### Requirement: The fake client's Lua helpers follow the game
-At level 7 the fake client SHALL give `wipe`, `strsplit`, `strtrim`, `strjoin`, `strconcat`, `string.split`, `string.trim`, `string.join` and `table.wipe` the behavior the wiki documents for the game's C functions, and the helpers Blizzard defines in Lua (`CopyTable`, `tContains`, `tIndexOf`, `tInvert`, `tDeleteItem`, `Clamp`, `Round`, `Lerp`, `Saturate`, `GenerateClosure`, `nop`, `CreateColor` with `ColorMixin`, `GetClassColor` and the others `docs/authoring-plans.md` lists) SHALL follow Blizzard_SharedXMLBase and Blizzard_SharedXML. Levels 5 and 6 SHALL keep the helpers they had before level 7. `securecall(fn or name, ...)`, `securecallfunction` and `secureexecuterange` SHALL call the function and return its values at every level; an error SHALL go to the current error handler and the call SHALL return nothing. That is a fix and needs no level, as a stub that never calls the function is code the game itself would not run.
+At level 7 the fake client SHALL implement the documented game helpers. Levels 5 and 6 SHALL retain their previous helpers. Secure calls SHALL invoke their targets at every level.
 
 #### Scenario: strsplit splits on each byte
 - **WHEN** code calls `strsplit("ab", "1ab2")` and `strsplit(":", "a:b:c", 2)`
@@ -315,8 +419,16 @@ At level 7 the fake client SHALL give `wipe`, `strsplit`, `strtrim`, `strjoin`, 
 - **WHEN** an addon sets its own handler with `seterrorhandler` and calls `securecall` on a function that raises
 - **THEN** the handler gets the error and `securecall` returns nothing
 
+#### Scenario: Game helper implementations
+- **WHEN** the addon uses a level 7 helper
+- **THEN** At level 7 the fake client SHALL give `wipe`, `strsplit`, `strtrim`, `strjoin`, `strconcat`, `string.split`, `string.trim`, `string.join` and `table.wipe` the behavior the wiki documents for the game's C functions, and the helpers Blizzard defines in Lua (`CopyTable`, `tContains`, `tIndexOf`, `tInvert`, `tDeleteItem`, `Clamp`, `Round`, `Lerp`, `Saturate`, `GenerateClosure`, `nop`, `CreateColor` with `ColorMixin`, `GetClassColor` and the others `docs/authoring-plans.md` lists) SHALL follow Blizzard_SharedXMLBase and Blizzard_SharedXML.
+
+#### Scenario: Secure function dispatch
+- **WHEN** an addon makes a secure call at any level
+- **THEN** `securecall(fn or name, ...)`, `securecallfunction` and `secureexecuterange` SHALL call the function and return its values at every level; an error SHALL go to the current error handler and the call SHALL return nothing.
+
 ### Requirement: Level 7 has the client's measured game data
-At level 7 the fake client SHALL take from the client surface (a rev 2 census slice): the game's number, boolean and string globals, every enum with its values, the tables beyond `C_` built from their member types (a function a stub that returns nothing, a table one level down from `nested`, the numbers, booleans and strings from `fields`, a `#<n>` key as the number n), and the named frames, each made of its measured object type with its child keys the first time it is read and kept from then on. `HasScript` SHALL answer from the measured scripts. A global already set SHALL stay. A block at level 6 or below SHALL have none of these.
+At level 7 the fake client SHALL populate missing globals from the revision 2 census surface and use measured script support. A global already set SHALL stay. Levels 6 and below SHALL retain their prior behavior.
 
 #### Scenario: Project id
 - **WHEN** a level 7 hook reads `WOW_PROJECT_ID` on Era
@@ -326,8 +438,12 @@ At level 7 the fake client SHALL take from the client surface (a rev 2 census sl
 - **WHEN** a level 7 hook reads `Minimap`
 - **THEN** it is a frame, and the same frame on the next read
 
+#### Scenario: Census object construction
+- **WHEN** the addon reads measured globals at level 7
+- **THEN** At level 7 the fake client SHALL take from the client surface (a rev 2 census slice): the game's number, boolean and string globals, every enum with its values, the tables beyond `C_` built from their member types (a function a stub that returns nothing, a table one level down from `nested`, the numbers, booleans and strings from `fields`, a `#<n>` key as the number n), and the named frames, each made of its measured object type with its child keys the first time it is read and kept from then on. `HasScript` SHALL answer from the measured scripts.
+
 ### Requirement: Level 7 frames, events and clocks answer as the game's do
-At level 7 a frame's `GetName` SHALL return its name or nil, `GetParent` its parent, `GetAttribute` what `SetAttribute` stored, `GetScript` the handler, `GetAlpha`, `GetScale`, `GetID` and `GetValue` numbers, `GetChecked` a boolean, and `IsProtected` whether a secure template made it. `UnregisterAllEvents` SHALL clear the frame's events, `RegisterAllEvents` SHALL give it every event and return nothing, and `IsEventRegistered` SHALL return true and the units, or false, and false for an event the frame gets only through `RegisterAllEvents` (measured in game). A `HookScript("OnEvent")` hook SHALL run after the handler. Each `wait` step and `ctx.advance` SHALL move the clock in frames of 1/32 second and, after the timers due in each frame, run `OnUpdate(self, elapsed)` for each visible frame. `ctx.combat(true)` SHALL fire PLAYER_REGEN_DISABLED and then set the lockdown; `ctx.combat(false)` SHALL clear it and then fire PLAYER_REGEN_ENABLED; in both, the state drivers SHALL resolve after the event handlers, in the same call (measured in game). `C_AddOns.GetAddOnMetadata` SHALL answer the `Title`, `Notes`, `Author`, `Version` and `X-` fields of the addon's TOC and CheckThat's, and `C_AddOns.IsAddOnLoaded` SHALL answer for both. `GetTimePreciseSec`, `debugprofilestop` and `date` SHALL follow the virtual clock. A block at level 6 or below SHALL get the answers it got before level 7.
+At level 7 a frame's `GetName` SHALL return its name or nil, `GetParent` its parent, `GetAttribute` what `SetAttribute` stored, `GetScript` the handler, `GetAlpha`, `GetScale`, `GetID` and `GetValue` numbers, `GetChecked` a boolean, and `IsProtected` whether a secure template made it. A block at level 6 or below SHALL get the answers it got before level 7.
 
 #### Scenario: A named frame at levels 6 and 7
 - **WHEN** a hook makes `CreateFrame("CheckButton", "CTL7Check")` and reads `GetName()`
@@ -341,8 +457,24 @@ At level 7 a frame's `GetName` SHALL return its name or nil, `GetParent` its par
 - **WHEN** a frame registered PLAYER_REGEN_DISABLED and PLAYER_REGEN_ENABLED and a level 7 hook calls `ctx.combat(true)`, then `ctx.combat(false)`
 - **THEN** both handlers read `InCombatLockdown()` as false, and at level 6 neither event fires
 
+#### Scenario: Frame subscriptions
+- **WHEN** a level 7 addon registers or hooks events
+- **THEN** `UnregisterAllEvents` SHALL clear the frame's events, `RegisterAllEvents` SHALL give it every event and return nothing, and `IsEventRegistered` SHALL return true and the units, or false, and false for an event the frame gets only through `RegisterAllEvents` (measured in game). A `HookScript("OnEvent")` hook SHALL run after the handler.
+
+#### Scenario: Frame updates
+- **WHEN** a level 7 test advances time
+- **THEN** Each `wait` step and `ctx.advance` SHALL move the clock in frames of 1/32 second and, after the timers due in each frame, run `OnUpdate(self, elapsed)` for each visible frame. `GetTimePreciseSec`, `debugprofilestop` and `date` SHALL follow the virtual clock.
+
+#### Scenario: Combat transitions
+- **WHEN** a level 7 test changes combat state
+- **THEN** `ctx.combat(true)` SHALL fire PLAYER_REGEN_DISABLED and then set the lockdown; `ctx.combat(false)` SHALL clear it and then fire PLAYER_REGEN_ENABLED; in both, the state drivers SHALL resolve after the event handlers, in the same call (measured in game).
+
+#### Scenario: Addon metadata
+- **WHEN** a level 7 addon queries load status or TOC fields
+- **THEN** `C_AddOns.GetAddOnMetadata` SHALL answer the `Title`, `Notes`, `Author`, `Version` and `X-` fields of the addon's TOC and CheckThat's, and `C_AddOns.IsAddOnLoaded` SHALL answer for both.
+
 ### Requirement: Hook steps run the developer's Lua
-At level 5 a block MAY name a `hooks` file. The runner SHALL load it once, after the other load checks pass and before the addon loads, and it SHALL return a table of functions. A `{ hook: name }` step SHALL call `hooks[name](ctx, ...)` with the step's `args`, and SHALL judge `returns` and `throws` as for a `call` step; with neither, a hook that returns passes and a hook that raises fails with the error text. A missing file, a file that raises or returns no table, a step naming a function the table lacks, or a hook step without a hooks file SHALL fail the load step before any addon file runs. While a hook runs, every global hidden from addon code SHALL hold the host's value, `require`, `dofile` and `loadfile` included; addon code run through `ctx.fire` or `ctx.advance` SHALL see the hidden names as addon code does, and the addon's own values of those names SHALL be kept across a hook. A global the hooks file reads as nil SHALL NOT be in the nil-read report.
+From level 5 a block MAY name a `hooks` file. The runner SHALL load it once, after the other load checks pass and before the addon loads, and it SHALL return a table of functions. A global the hooks file reads as nil SHALL NOT be in the nil-read report.
 
 #### Scenario: A hook reads the addon's namespace
 - **WHEN** a hook returns `ctx.ns.count` after an event step, and the step expects `returns: [1]`
@@ -356,8 +488,20 @@ At level 5 a block MAY name a `hooks` file. The runner SHALL load it once, after
 - **WHEN** a step names `setup` and the hooks file has no `setup`
 - **THEN** the load step fails with "hook setup is not in" and the file's path, and no addon file runs
 
+#### Scenario: Hook execution
+- **WHEN** the runner reaches a hook step
+- **THEN** A `{ hook: name }` step SHALL call `hooks[name](ctx, ...)` with the step's `args`, and SHALL judge `returns` and `throws` as for a `call` step; with neither, a hook that returns passes and a hook that raises fails with the error text.
+
+#### Scenario: Hook preflight
+- **WHEN** the runner validates the hooks file and step names
+- **THEN** A missing file, a file that raises or returns no table, a step naming a function the table lacks, or a hook step without a hooks file SHALL fail the load step before any addon file runs.
+
+#### Scenario: Hook isolation
+- **WHEN** the runner switches between hook and addon code
+- **THEN** While a hook runs, every global hidden from addon code SHALL hold the host's value, `require`, `dofile` and `loadfile` included; addon code run through `ctx.fire` or `ctx.advance` SHALL see the hidden names as addon code does, and the addon's own values of those names SHALL be kept across a hook.
+
 ### Requirement: The hook context is a public API
-Each hook SHALL get a `ctx` with `ns` (the addon's private namespace of the current load), `client` (`era` or `forever`), `level`, `fire(event, ...)` (returns the number of frames, raises when a handler raises or when the event fails the level 4 event check), `combat(on)` (enters or leaves combat as the fake client models it; at level 7 it fires PLAYER_REGEN_DISABLED before the lockdown and PLAYER_REGEN_ENABLED after it), `advance(seconds)` (moves the virtual clock and runs the timers due, raises when one raises), `mockCalls(api)` (the count for this group), `mock(api, rules)` (replaces the answers of the mock for `api` from the next call, with the shapes of a block's `mocks` entry, `recording` included, and the same allow list; the mock keeps its function and call count, and the new answers stay for the rest of the test or group, across a reload; raises for a name off the allow list, one the client lacks, or another shape), `eq(got, want, what)` and `same(got, want, what)` (deep, cycle-safe, naming the first differing path), `ok(value, what)` (raises when value is false or nil), `raises(fn, text, what)` (raises unless fn raises an error that contains the plain text) and `reload()` (the game's reload as a `reload` step does it, called from the hook or test itself and not from a handler it fires; `ctx.ns` then names the new load's namespace; raises with the step's error text when it fails), `entry(name, ...)` (calls the entry the addon registered under its own name as addon code and returns its values; nil when there is none; raises when the entry raises or in combat), `reports()` (the fact lines `CheckThat.Report` recorded in this load) and `run(event, info)` (`ct test` only, below; raises in an offline block). A `ct test` test SHALL get the same `ctx`. Fields SHALL only be added, never removed or changed in meaning.
+Each hook and `ct test` test SHALL receive a `ctx` with `ns` (the current load’s private namespace), `client` (`era` or `forever`) and `level`. Fields SHALL only be added, never removed or changed in meaning.
 
 #### Scenario: Combat and the clock from a hook
 - **WHEN** a hook calls `ctx.combat(true)`, then `ctx.advance(2)`
@@ -371,8 +515,33 @@ Each hook SHALL get a `ctx` with `ns` (the addon's private namespace of the curr
 - **WHEN** the addon registered `CheckThat.Entry("MyAddon", "count", fn)` and a hook calls `ctx.entry("count")`
 - **THEN** it returns what `fn` returns, and `ctx.entry("nope")` returns nil
 
+#### Scenario: Context events and time
+- **WHEN** the caller drives the fake client
+- **THEN** `fire(event, ...)` SHALL return the number of frames and raise on handler or level 4 validation errors. `advance(seconds)` SHALL run due timers and propagate errors. `combat(on)` SHALL change combat state, firing PLAYER_REGEN_DISABLED before lockdown and PLAYER_REGEN_ENABLED after leaving lockdown from level 7.
+
+#### Scenario: Context mock replacement
+- **WHEN** the caller uses `mock(api, rules)`
+- **THEN** it SHALL replace answers from the next call through the test or group, surviving reload with the same function and group count from `mockCalls(api)`. It SHALL accept block mock shapes including `recording` and raise for invalid shapes, unavailable functions or names outside the allow list.
+
+#### Scenario: Context assertions
+- **WHEN** a caller checks a result
+- **THEN** `eq(got, want, what)` SHALL check equality and `same(got, want, what)` SHALL compare deeply with cycle protection and report the first differing path. `ok(value, what)` SHALL reject false or nil. `raises(fn, text, what)` SHALL require an error containing the literal text.
+
+#### Scenario: Context reload
+- **WHEN** a test or hook calls `reload()` directly
+- **THEN** it SHALL perform a reload step and update `ctx.ns` or raise the step error. Calls from a dispatched handler are unsupported.
+
+#### Scenario: Context integration
+- **WHEN** a caller uses addon integration methods
+- **THEN** `entry(name, ...)` SHALL call the addon’s own entry as addon code, return its values or nil for an absent entry, and raise in combat or on error. `reports()` SHALL return this load’s fact lines from `CheckThat.Report`. `run(event, info)` SHALL be available in `ct test` and raise in an offline block.
+
+#### Scenario: A cyclic table recurs against different expected tables
+- **WHEN** a deep comparison reaches the same actual table with a distinct expected table
+- **THEN** it SHALL compare each pair once by identity even if the expected tables share a custom equality method
+- **AND** it SHALL report a differing field without crediting the failed check
+
 ### Requirement: ct test runs the developer's own tests
-`ct test [folder]` SHALL run each `test_*.lua` and `*_test.lua` in `<folder>/tests` whose text names `ct.test`, in name order, once for each client the folder has a TOC for, each file and client in its own process, at the runner's newest level. The client of a TOC SHALL come from its `## Interface:` numbers (10000 to 15999 Era, 16000 to 19999 Forever, any other left out), and each client SHALL run with its own number. When two TOCs claim a client, the suffix that client reads (`_Vanilla` or `_Classic`, `_Camelot`) SHALL win, then any other suffix, then the plain name, then the first by name. The addon's name SHALL be the folder's when a TOC is named after it, else the name the TOC files share. Each process SHALL write its result apart from what the test file writes, which the command SHALL show under the file's lines; a process that runs longer than 300 seconds SHALL be stopped and fail. Nil reads of any file in the addon's `tests/` folder SHALL NOT be in the report, and `require` SHALL find files there. A test file SHALL get `ct` as its `...`, with `ct.test(name, [options,] fn)`, `ct.API` (4), `ct.client` (`era` or `forever`, the client this run of the file is for) and `ct.interface` (that client's interface number). Each test SHALL get a fresh load of the addon with `options.mocks` and `options.savedVariables` (the offline block's shapes) and SHALL call `fn(ctx)` with the hook context; it passes when `fn` returns and fails with the error text when it raises or the load fails. `options.clients`, a non-empty list of `era` and `forever` with no gaps, SHALL run the test on those clients only and leave it out, with no line, on the others; any other value fails the file. The global `CheckThat` SHALL be CheckThat's own public table (`Facts.API()`, built from CheckThat's `Facts`, `Entries` and `RunEvents` for each load, with `Commands` checked by CheckThat's `Plan` rules), so `Report` records only while a run is open. `options.checkThat` SHALL set when it loads: `early` (default, before the addon's first file), `late` (nil while the addon's files run and at its `ADDON_LOADED`; then `ADDON_LOADED("CheckThat", containsBindings)` fires before `VARIABLES_LOADED`, `containsBindings` true when `CheckThat/Bindings.xml` exists, and the global is set after the addon's handlers for it) or `missing`, or SHALL be `{ api = n }`: early, with only the functions of API levels 1 to `n` (`Report` 1, `Entry` 2, `OnRun` and `ActiveRun` 3, `Commands` 4) and `API_VERSION` `n`, for a whole number `n` from 1 to CheckThat's `API_VERSION`; any other value fails the file. `ctx.run("start", info)` SHALL open a run for the addon (`info.plan`, `digest`, `runId`, `addon`, with defaults) and `ctx.run("end", info)` end it (`reason` `ended`, `replaced` or `deleted`), through CheckThat's `RunEvents`: `OnRun` gets the event, `ActiveRun` answers, a `start` while a run is open sends `end` with `replaced` first, the run stays open across `ctx.reload()` and `start` comes again when the addon registers, and `ctx.run` raises when the callback raises, when `end` finds no open run, or for an unknown event or reason; `ctx.reload()` raises when the callback raises at the new load's `start`. An entry or callback that `ctx.entry` or `ctx.run` calls SHALL run under the handler's script-time budget. `CheckThat` SHALL NOT be in the nil-read report of a `ct test` run. An offline block SHALL keep its older fake CheckThat. The command SHALL print one line for each test and client, the nil-read report for each client, and a summary, and SHALL exit 1 when a test fails and 2 when the folder has no TOC, no test file, no test matches `--name`, or `clients` leaves no test to run on the clients that run. A matching file whose text never names `ct.test` as a word (`subject.test` does not count) SHALL be skipped and listed after the nil-read report; when every matching file is skipped the command SHALL exit 2 and say they are for another runner. `--client` SHALL narrow the run to one client and fail when the folder has no TOC for it. `--tests DIR` SHALL look in `DIR` in place of `<folder>/tests`, `require` SHALL find files in `DIR`, and the command SHALL exit 2 when `DIR` is not a folder or holds no such file. `-j N` / `--jobs N` SHALL run up to `N` file-and-client processes in parallel (default CPU count up to 8, preserving deterministic output order; `N < 1` exits 2). `--fail-fast` SHALL run serially and stop after the first failing test file. `--strict` SHALL fail the run (exit 1) when an error reaches the default error handler at level 9 (unless the test sets `options.failOnError = false`), when an addon calls an unmodeled stub (excluding typed defaults), or when a global present in a uniquely matched local census manifest is read as nil (emitting a warning when no single manifest matches), and SHALL include the strict failure count in the text summary when non-zero. `options.failOnError` (boolean, `ct.API` 4) SHALL override `--strict` per test at level 9 (`true` fails the test on a handled error; `false` opts out under `--strict`; any non-boolean value fails the file). `--format text|json|junit` SHALL select the output format (`text` default; `json` writes a `format: 1` manifest including `outputs`; `junit` writes XML-safe JUnit with `<system-out>`), and `-o FILE` / `--out FILE` SHALL write the formatted output to `FILE`.
+`ct test [folder]` SHALL run each `test_*.lua` and `*_test.lua` in `<folder>/tests` whose text names `ct.test`, in name order, once for each client the folder has a TOC for, each file and client in its own process, at the runner's newest level.
 
 #### Scenario: Both clients
 - **WHEN** a folder has `MyAddon_Vanilla.toc` (11507) and `MyAddon_Camelot.toc` (16001) and one test
@@ -409,6 +578,58 @@ Each hook SHALL get a `ctx` with `ns` (the addon's private namespace of the curr
 #### Scenario: An older CheckThat API
 - **WHEN** a test has `checkThat = { api = 3 }` and the addon calls `CheckThat.Commands` only when it exists
 - **THEN** `CheckThat.Commands` is nil at file scope and at `PLAYER_LOGIN`, `OnRun` and `Entry` are there, and `CheckThat.API_VERSION` is 3
+
+#### Scenario: TOC resolution
+- **WHEN** the command discovers client targets
+- **THEN** The client of a TOC SHALL come from its `## Interface:` numbers (10000 to 15999 Era, 16000 to 19999 Forever, any other left out), and each client SHALL run with its own number. When two TOCs claim a client, the suffix that client reads (`_Vanilla` or `_Classic`, `_Camelot`) SHALL win, then any other suffix, then the plain name, then the first by name. The addon's name SHALL be the folder's when a TOC is named after it, else the name the TOC files share.
+
+#### Scenario: Test process isolation
+- **WHEN** the command starts a file for one client
+- **THEN** Each process SHALL write its result apart from what the test file writes, which the command SHALL show under the file's lines; a process that runs longer than 300 seconds SHALL be stopped and fail. Nil reads of any file in the addon's `tests/` folder SHALL NOT be in the report, and `require` SHALL find files there.
+
+#### Scenario: Test file API
+- **WHEN** a test file starts
+- **THEN** A test file SHALL get `ct` as its `...`, with `ct.test(name, [options,] fn)`, `ct.API` (7), `ct.client` (`era` or `forever`, the client this run of the file is for) and `ct.interface` (that client's interface number).
+
+#### Scenario: Test options and isolation
+- **WHEN** a file registers a test
+- **THEN** Each test SHALL get a fresh load of the addon with `options.mocks` and `options.savedVariables` (the offline block's shapes) and SHALL call `fn(ctx)` with the hook context; it passes when `fn` returns and fails with the error text when it raises or the load fails. `options.clients`, a non-empty list of `era` and `forever` with no gaps, SHALL run the test on those clients only and leave it out, with no line, on the others; any other value fails the file.
+
+#### Scenario: Public integration table
+- **WHEN** the test loads CheckThat
+- **THEN** The global `CheckThat` SHALL be CheckThat's own public table (`Facts.API()`, built from CheckThat's `Facts`, `Entries` and `RunEvents` for each load, with `Commands` checked by CheckThat's `Plan` rules), so `Report` records only while a run is open. `CheckThat` SHALL NOT be in the nil-read report of a `ct test` run. A standalone offline block SHALL keep its older fake CheckThat.
+
+#### Scenario: Integration load modes
+- **WHEN** a test configures the public API
+- **THEN** `options.checkThat` SHALL set when it loads: `early` (default, before the addon's first file), `late` (nil while the addon's files run and at its `ADDON_LOADED`; then `ADDON_LOADED("CheckThat", containsBindings)` fires before `VARIABLES_LOADED`, `containsBindings` true when `CheckThat/Bindings.xml` exists, and the global is set after the addon's handlers for it) or `missing`, or SHALL be `{ api = n }`: early, with only the functions of API levels 1 to `n` (`Report` 1, `Entry` 2, `OnRun` and `ActiveRun` 3, `Commands` 4, `Snapshot` 5) and `API_VERSION` `n`, for a whole number `n` from 1 to CheckThat's `API_VERSION`; any other value fails the file.
+
+#### Scenario: Run callback lifecycle
+- **WHEN** a test simulates a CheckThat run
+- **THEN** `ctx.run("start", info)` SHALL open a run for the addon (`info.plan`, `digest`, `runId`, `addon`, with defaults) and `ctx.run("end", info)` end it (`reason` `ended`, `replaced` or `deleted`), through CheckThat's `RunEvents`: `OnRun` gets the event, `ActiveRun` answers, a `start` while a run is open sends `end` with `replaced` first, the run stays open across `ctx.reload()` and `start` comes again when the addon registers, and `ctx.run` raises when the callback raises, when `end` finds no open run, or for an unknown event or reason; `ctx.reload()` raises when the callback raises at the new load's `start`. An entry or callback that `ctx.entry` or `ctx.run` calls SHALL run under the handler's script-time budget.
+
+#### Scenario: Command results
+- **WHEN** the command reports results
+- **THEN** The command SHALL print one line for each test and client, the nil-read report for each client, and a summary, and SHALL exit 1 when a test fails and 2 when the folder has no TOC, no test file, no test matches `--name`, or `clients` leaves no test to run on the clients that run.
+
+#### Scenario: Other test runners
+- **WHEN** the folder contains files for another runner
+- **THEN** A matching file whose text never names `ct.test` as a word (`subject.test` does not count) SHALL be skipped and listed after the nil-read report; when every matching file is skipped the command SHALL exit 2 and say they are for another runner.
+
+#### Scenario: Client and folder filters
+- **WHEN** the author selects a client or test folder
+- **THEN** `--client` SHALL narrow the run to one client and fail when the folder has no TOC for it. `--tests DIR` SHALL look in `DIR` in place of `<folder>/tests`, `require` SHALL find files in `DIR`, and the command SHALL exit 2 when `DIR` is not a folder or holds no such file.
+
+#### Scenario: Worker scheduling
+- **WHEN** the author selects parallel or fail-fast execution
+- **THEN** `-j N` / `--jobs N` SHALL run up to `N` file-and-client processes in parallel (default CPU count up to 8, preserving deterministic output order; `N < 1` exits 2). `--fail-fast` SHALL run serially and stop after the first failing test file.
+
+#### Scenario: Strict test failures
+- **WHEN** the author requests strict execution
+- **THEN** `--strict` SHALL fail the run (exit 1) when an error reaches the default error handler at level 9 (unless the test sets `options.failOnError = false`), when an addon calls an unmodeled stub (excluding typed defaults), or when a global present in a uniquely matched local census manifest is read as nil (emitting a warning when no single manifest matches), and SHALL include the strict failure count in the text summary when non-zero. `options.failOnError` (boolean, `ct.API` 4) SHALL override `--strict` per test at level 9 (`true` fails the test on a handled error; `false` opts out under `--strict`; any non-boolean value fails the file).
+
+#### Scenario: Test output selection
+- **WHEN** the author selects an output format or destination
+- **THEN** `--format text|json|junit` SHALL select the output format (`text` default; `json` writes a `format: 1` manifest by default, with additive revisions for optional evidence, including `outputs`; `junit` writes XML-safe JUnit with `<system-out>`), and `-o FILE` / `--out FILE` SHALL write the formatted output to `FILE`.
 
 ### Requirement: Runner reports game calls that answered nothing
 The runner SHALL record each call to a client stub that answers nothing made by code in the addon folder, libraries included, test and hooks files left out, a call whose caller is lost to a tail call included. Its result SHALL hold `emptyCalls`: one `{name, count, args}` per function, where `args` are the first call's plain arguments. A mocked function SHALL NOT be listed.
@@ -605,3 +826,2073 @@ On `forever-camelot` at offline level 9, `C_Secrets.HasSecretRestrictions()` SHA
 #### Scenario: Watch flag accepted by ct test
 - **WHEN** `ct test --watch` is invoked with `--once` (or interrupted)
 - **THEN** it runs the test suite and reports pass/fail status
+
+### Requirement: Initialize panel controls at level 9
+The level 9 simulator SHALL initialize disabled panel button textures and the panel scrollbar state on both supported clients.
+
+#### Scenario: Disabled panel button
+- **WHEN** the loader runs on a disabled button
+- **THEN** the three panel textures show the disabled state
+
+#### Scenario: Panel scroll frame
+- **WHEN** the scroll frame template loads
+- **THEN** the slider bounds, value and offset start at zero and both arrows are disabled
+
+#### Scenario: Named scrollbar
+- **WHEN** only the named scrollbar is available and the frame requests a hideable bar and no thumb
+- **THEN** the bar, arrows and thumb are hidden
+
+### Requirement: Conserve inventory during automatic bag placement
+
+At level 9 the simulator SHALL move an entire picked-up stack to a free destination, notify each affected bag once and reject stale cursor operations.
+
+#### Scenario: An addon watches a cross-bag transfer
+- **WHEN** a picked-up stack goes to another bag with a free slot
+- **THEN** both bag listeners see the source empty and the destination holding the original stack
+
+#### Scenario: An operation loses its source
+- **WHEN** the source item ID changes before placement or the cursor changes before queued deletion
+- **THEN** the stale operation leaves inventory and the current cursor unchanged
+
+### Requirement: Deliver explicit cast outcomes
+
+At level 9 the character model SHALL accept a separate castResult transition for a stored non-channel cast. It SHALL deliver only the chosen outcome with the original IDs, then stop the cast. An ordinary clear SHALL retain its previous stop-only behavior.
+
+#### Scenario: Interrupt a cast
+- **WHEN** a test supplies an interrupted outcome and interrupter GUID
+- **THEN** the listener receives interruption with the GUID before the optional bar ID and no success or failure
+
+#### Scenario: A stale result arrives
+- **WHEN** the supplied cast ID differs from the stored ID
+- **THEN** the transition fails without changing the cast or firing an outcome
+
+### Requirement: Model shared color operations
+
+Level 9 SHALL convert normalized RGB, HSV and HSL components and preserve alpha for GetHSL. Text color markup SHALL use the opaque RGB code. CTProbe SHALL include fixed conversion inputs in its read-only fixture list.
+
+#### Scenario: An achromatic input
+- **WHEN** an addon converts identical red, green and blue components to HSV
+- **THEN** the hue is −1 and saturation is zero
+
+#### Scenario: A transparent color
+- **WHEN** a color has alpha 0.2
+- **THEN** GetHSL preserves 0.2 and text markup uses opaque alpha
+
+### Requirement: Keep quest reads consistent with character state
+Level 9 SHALL distinguish quest IDs from log indices, preserve selection across removal of earlier entries and notify watch listeners on changes only.
+
+#### Scenario: An explicit ID equals another quest's index
+- **WHEN** the selected log index equals the ID supplied to a reward call for another quest
+- **THEN** the explicit ID controls the result and the selection stays unchanged
+
+#### Scenario: An invalid reward choice
+- **WHEN** a quest offers two choices and a test selects the third
+- **THEN** the quest and character money stay unchanged
+
+### Requirement: Fail on missing simulator code
+The harness SHALL report the original loader error if a required simulator module cannot load.
+
+#### Scenario: Lua rejects a character model
+- **WHEN** the compiler rejects a required module
+- **THEN** startup stops with its diagnostic before any test can rely on a missing model
+
+### Requirement: Apply quest rewards together
+The simulator SHALL verify space for fixed and chosen rewards before crediting items, XP and money or completing the quest. Explicit item stack limits and recorded limits SHALL guide placement. Missing stack limits SHALL remain supported.
+
+#### Scenario: A partial stack fits but another item does not
+- **WHEN** the complete payout cannot fit in ordinary bags
+- **THEN** the simulator signals an inventory error and leaves the active quest, money, XP and inventory unchanged
+
+#### Scenario: Multiple delayed requests target the same quest
+- **WHEN** two requests for one active quest settle
+- **THEN** the character receives the payout once and callbacks see the committed state
+
+### Requirement: Preserve transaction state before addon startup
+Same-character reloads SHALL restore quest state, XP, level, money and bags before the addon runs.
+
+#### Scenario: Reload a completed quest
+- **WHEN** an addon queries the character at login after a payout
+- **THEN** it observes the updated balances and cannot collect the same completed quest again
+
+### Requirement: Standalone API coverage regression check
+Pull request CI SHALL compare both standalone client inventories to the base revision by category and name.
+The check SHALL fail for an absent result, unclassified current answer, removed API or rank loss.
+Ranks descend from modeled or measured to defaulted, stub and missing.
+
+#### Scenario: Equal totals conceal a loss
+- **WHEN** one method becomes modeled and a different model becomes a stub
+- **THEN** the check fails and identifies the lost model
+
+#### Scenario: Non-callable global
+- **WHEN** a table replaces a global function
+- **THEN** the function is classified as missing
+
+### Requirement: Item tooltip processor callbacks
+The simulator SHALL dispatch matching Forever item and line callbacks in client order, with all-type handlers before specific handlers. Era SHALL keep its item script path.
+
+#### Scenario: Consumed line
+- **WHEN** a pre-call consumes a fixture line
+- **THEN** the simulator omits the line and its post-calls and processes subsequent lines
+
+#### Scenario: Consumed tooltip
+- **WHEN** a tooltip pre-call returns true
+- **THEN** no further item or line callbacks run for that invocation
+
+### Requirement: Era player cast fallbacks
+The simulator SHALL expose the census player casting and channeling fallback functions on Era and delegate to the corresponding player unit functions.
+
+#### Scenario: Player stops while another unit casts
+- **WHEN** the player cast ends while a target is casting
+- **THEN** the fallback functions report the same results as the player queries and ignore the target
+
+### Requirement: Auction messages and menu callbacks
+The level 9 simulator SHALL format auction notices with client strings and preserve callback order and owner checks for menu tooltips.
+
+#### Scenario: Another owner takes the tooltip
+- **WHEN** a callback transfers ownership and the former owner requests a hide through HideTooltipEx
+- **THEN** the tooltip remains visible
+
+#### Scenario: Localized auction sale
+- **WHEN** an addon formats a sold notice with an item link
+- **THEN** the current client format string receives the link unchanged
+
+### Requirement: Tooltip cleanup and reuse
+The level 9 simulator SHALL release inserted frames and money rows before addon clear hooks and clear client-specific comparison and bar state on hide.
+
+#### Scenario: Money frame reuse
+- **WHEN** a tooltip clears two rows and then displays money again
+- **THEN** the first named row is reused and the second stays hidden
+
+#### Scenario: Inserted frames
+- **WHEN** a tooltip clears its inserted frames
+- **THEN** both clients hide them and Era also detaches them
+
+### Requirement: Settings writes and callback delivery
+Level 9 SHALL preserve saved false values, expose pending Apply changes and notify registered callback owners even on equal writes.
+
+#### Scenario: Pending false
+- **WHEN** a true setting receives a pending false value
+- **THEN** the getter returns false and the saved table retains true until commit
+
+### Requirement: World map provider events and pins
+Level 9 SHALL forward subscribed events to providers, place declared pins from their normalized positions and record successfully dispatched addon provider handlers in scenario evidence.
+
+#### Scenario: Shared event
+- **WHEN** one provider explicitly unregisters before removal
+- **THEN** the other registered provider still receives the event
+
+#### Scenario: Test-only provider
+- **WHEN** only a test helper receives a map event
+- **THEN** it cannot satisfy an addon event requirement
+
+#### Scenario: Pin template
+- **WHEN** an XML template supplies the map pin mixin and the canvas has dimensions
+- **THEN** normalized coordinates produce scale-adjusted offsets from the top left
+
+### Requirement: Current slot queries
+
+The level 9 simulator SHALL resolve supported action text and use counts, inventory location data and vendor item and cost queries from the current character state on each client.
+
+#### Scenario: A vendor offers an item with multiple costs
+
+- **WHEN** an addon reads the cost count and selects the second cost
+- **THEN** the count includes both entries and the returned texture, quantity, link and currency name belong to the second entry
+
+#### Scenario: A slot changes
+
+- **WHEN** a populated bag or action slot is replaced or emptied
+- **THEN** subsequent queries reflect the new contents without returning data from the previous slot
+
+### Requirement: Character queries follow the current selection
+
+The level 9 simulator SHALL resolve supported profession, quest, inventory and social queries from the current fixture on clients that expose them.
+
+#### Scenario: Recipe list changes
+
+- **WHEN** a filter hides a selected recipe
+- **THEN** visible row queries describe the filtered list and the old index cannot select another recipe
+
+#### Scenario: Character data changes
+
+- **WHEN** a character fixture replaces roster, bag or quest data
+- **THEN** subsequent lookups use the replacement data
+
+### Requirement: Current equipment and match queries
+
+The level 9 simulator SHALL answer supported equipment, item, action bar and match queries from the configured state for each available API.
+
+#### Scenario: Two saved slots require the same item
+
+- **WHEN** the only matching item is in a bag
+- **THEN** the set reports one item in inventory and one missing, with one corresponding bag location
+
+#### Scenario: A save ignores an equipped slot
+
+- **WHEN** a slot is ignored for a save and the pending mask is later cleared
+- **THEN** the saved set still ignores that slot
+
+### Requirement: Stateful timeline and group activities
+
+The level 9 simulator SHALL resolve supported timeline, chat, party and challenge calls from current session state.
+
+#### Scenario: An addon retains a script event timer
+
+- **WHEN** the script pauses an event, advances the virtual clock and resumes it
+- **THEN** the retained timer excludes the paused time and advances again after resume
+
+#### Scenario: An event list has a limit
+
+- **WHEN** the addon requests the first visible nonterminal event
+- **THEN** filtering precedes sorting by remaining time and applying the count limit
+
+### Requirement: Current character progression and activity data
+
+The level 9 simulator SHALL resolve supported reputation, currency, pet, spell and group finder queries from the active fixture on each client.
+
+#### Scenario: A header above the watched faction collapses
+
+- **WHEN** the visible list moves a watched faction to a new index
+- **THEN** the watched ID stays unchanged and the new visible index reports the watch
+
+#### Scenario: A currency section is hidden
+
+- **WHEN** the currency list hides a tracked currency
+- **THEN** its ID and backpack queries still return the tracked currency
+
+### Requirement: Current activities and atomic transfers
+
+The level 9 simulator SHALL resolve supported mail, loot, map, talent and garrison APIs from current state and preserve items when bag placement fails.
+
+#### Scenario: No room for an attachment or loot
+
+- **WHEN** only part of an item stack fits
+- **THEN** the source, destination and cash balance remain unchanged
+
+#### Scenario: Delayed inbox claim
+
+- **WHEN** a different message replaces the original before a pending claim settles
+- **THEN** the pending operation cannot claim the replacement
+
+#### Scenario: Reload after collection
+
+- **WHEN** the same character reloads after collecting mail and loot
+- **THEN** the credited items and cash persist and the claimed rewards remain unavailable
+
+### Requirement: Fixture-backed auction and activity queries
+
+The level 9 client SHALL resolve supported item, auction, damage, encounter, scenario and widget queries from the active fixture.
+
+#### Scenario: Auction query completion
+
+- **WHEN** an accepted auction request completes on a simulated frame
+- **THEN** its event handler can read the matching results and the request throttle clears
+
+#### Scenario: Fixture replacement
+
+- **WHEN** a test replaces an activity snapshot
+- **THEN** queries no longer expose records unique to the previous snapshot
+
+### Requirement: Character identity across view changes
+
+The level 9 simulator SHALL keep supported quest, profession, bank and unit views consistent with the current character fixture.
+
+#### Scenario: Collapsed quest category
+
+- **WHEN** a player collapses a header before a selected quest
+- **THEN** the visible row changes but the selected quest and any pending abandonment retain their original identity
+
+### Requirement: Widget and interaction query state
+
+Level 9 SHALL read supported widget, group, chat and spell queries from active state.
+
+#### Scenario: Cooldown units
+
+- **WHEN** an addon sets a cooldown in seconds
+- **THEN** the cooldown time query returns the start and duration in milliseconds
+
+#### Scenario: Event registration changes
+
+- **WHEN** a frame removes an explicit registration
+- **THEN** the explicit registration query no longer lists that frame for the event
+
+### Requirement: Current player records
+
+The level 9 client SHALL resolve supported player profile, achievement, title, merchant, mount, rune and attribute queries from current fixture data.
+
+#### Scenario: Independent raid profiles
+
+- **WHEN** an addon changes an option or saves a position for a named profile
+- **THEN** the other profiles retain their own options and positions
+
+#### Scenario: Category counts and tracking
+
+- **WHEN** a character has achievements in multiple categories
+- **THEN** each category counts only its entries and tracking a record twice keeps a single watch
+
+### Requirement: Activity views and calendar time
+
+The level 9 simulator SHALL resolve supported calendar, PvP, social and encounter queries against current fixtures and virtual time.
+
+#### Scenario: Relative calendar navigation
+
+- **WHEN** an addon moves the displayed month across a year boundary
+- **THEN** event and holiday queries resolve the same date and index without modifying the stored event
+
+#### Scenario: Weekly boundary
+
+- **WHEN** virtual time reaches the configured weekly reset
+- **THEN** the reset start changes and the countdown begins a new week
+
+### Requirement: Offline dependency and interaction state
+
+The level 9 client SHALL resolve dependency queries from the client-specific TOC, and supported travel, equipment and input queries from current simulated state.
+
+#### Scenario: Inspect a dormant addon
+
+- **WHEN** an addon reads another addon's dependencies before loading it
+- **THEN** the dependency names are returned in declared order without running addon code or firing ADDON_LOADED
+
+#### Scenario: Failed dependency
+
+- **WHEN** a dependency raises an error during its load
+- **THEN** its error state remains queryable separately from the parent addon's state
+
+### Requirement: Offline dialog, item and audio state
+
+Level 9 SHALL use current fixtures for supported dialog, item, tooltip, sound and registered setting queries.
+
+#### Scenario: Sound stopped by handle
+
+- **WHEN** a caller stops one of two active handles
+- **THEN** the matching handle stops playing and the other remains active
+
+#### Scenario: Inspect an item
+
+- **WHEN** a supported tooltip setter reads an occupied inventory slot
+- **THEN** the displayed item matches the current occupant
+
+#### Scenario: Register a setting
+
+- **WHEN** an addon writes a registered setting
+- **THEN** the registered default remains separate from the current value
+
+#### Scenario: Hide a skill group
+
+- **WHEN** the caller collapses a header before the selected skill
+- **THEN** visible indices change while selection follows the same skill
+
+### Requirement: Offline client records and panel state
+
+Level 9 SHALL resolve supported client, progression, storage and panel queries from current simulated state.
+
+#### Scenario: Unit disappears
+
+- **WHEN** the only visible unit with a given creature family is removed
+- **THEN** the family disappears from the simulated catalog unless a fixture also defines it
+
+#### Scenario: Repeated storage sort
+
+- **WHEN** an addon repeats the same sort without intervening changes
+- **THEN** items remain in stable positions without loss or duplication
+
+#### Scenario: Inspect a client record
+
+- **WHEN** an addon modifies a returned expansion display record
+- **THEN** later lookups retain the original fixture data
+
+### Requirement: Stateful offline user interface controls
+
+Level 9 SHALL use the current UI, collection, social and combat records when resolving supported gameplay controls.
+
+#### Scenario: Layout removal
+
+- **WHEN** the caller reports deletion after saving the updated layout list
+- **THEN** no second layout is removed
+
+#### Scenario: Notification consumption
+
+- **WHEN** an addon retrieves the current toast twice
+- **THEN** both reads describe the same toast until the caller removes it
+
+#### Scenario: Active cooldown record
+
+- **WHEN** a fixture supplies a cooldown ID with a measured empty idle answer
+- **THEN** that ID uses the explicit record until the fixture is cleared
+
+#### Scenario: Restore idle location evidence
+
+- **WHEN** a caller clears explicit indoor or outdoor state
+- **THEN** recorded answers are available again with the original template matching rules
+
+### Requirement: Offline restrictions and client helper state
+
+Level 9 SHALL preserve the observable state of supported restriction, widget, text and gameplay calls across repeated operations.
+
+#### Scenario: Scrub wrapped values
+
+- **WHEN** the caller scrubs a mixture of secret and public values
+- **THEN** secret arguments become nil without losing trailing positions or public false values
+
+#### Scenario: Set a forbidden aspect more than once
+
+- **WHEN** a frame receives the same aspect repeatedly
+- **THEN** its forbidden mask remains unchanged after the first addition
+
+#### Scenario: Reset abbreviated number format
+
+- **WHEN** an addon clears the formatter and then resets its breakpoints
+- **THEN** the default rules return without changing an earlier copy
+
+### Requirement: Offline runtime and display boundaries
+
+Level 9 SHALL resolve supported console, display, localization and UI operations from current simulator state and SHALL keep unsupported script execution visible.
+
+#### Scenario: Set a console variable
+
+- **WHEN** a console command changes a known variable
+- **THEN** an addon reading that variable sees the new value
+
+#### Scenario: Missing display data
+
+- **WHEN** a request for a coin icon lacks a matching tier
+- **THEN** the report records a defaulted call
+
+#### Scenario: Script text
+
+- **WHEN** an addon calls RunScript with text
+- **THEN** the simulator reports the unsupported call without executing the text
+
+### Requirement: Widget queries reflect independent state across client families
+
+At level 9 the runner SHALL use per-object state for supported frame controls, tooltip records, model geometry, animation and text queries on clients exposing those methods.
+
+#### Scenario: Layer state belongs to one frame
+
+- **WHEN** an addon disables one draw layer on one frame
+- **THEN** that layer reports disabled there and stays enabled on an untouched frame
+
+#### Scenario: Copy a tooltip
+
+- **WHEN** a tooltip copies another tooltip and the original changes
+- **THEN** the copy keeps its own contents
+
+### Requirement: Client collection and calendar snapshots
+
+Level 9 SHALL keep direct collection identities independent of filtered positions, calendar changes local to the run and pet action selection separate from round outcomes.
+
+#### Scenario: Select a new front pet
+
+- **WHEN** a valid pet switch is selected in a battle snapshot
+- **THEN** the selected action records the new index and the active index still reflects the supplied snapshot
+
+#### Scenario: End the battle
+
+- **WHEN** the fixture clears the active battle
+- **THEN** team state clears and ability definitions remain available
+
+### Requirement: Social discovery and membership state
+
+At level 9 the runner SHALL model club, voice and group search transitions using local records and preserve club identity across discovery and subscription queries.
+
+#### Scenario: Accept a club invitation
+
+- **WHEN** a player with a pending request receives and accepts an invitation in the fixture
+- **THEN** club queries see one subscription and the invitation leaves the invitation list
+
+#### Scenario: Evict a downloaded page
+
+- **WHEN** an unfocused message page is flushed and requested again
+- **THEN** the history can supply the same message identity
+
+### Requirement: Appearance records and previews
+
+At level 9 the runner SHALL preserve source identity across equipment and wardrobe views, separate preview choices from committed choices and keep appearance changes local to the simulated client.
+
+#### Scenario: Preview an eligible choice
+
+- **WHEN** a player previews a barber choice and clears the preview
+- **THEN** the saved choice and balance remain unchanged
+
+#### Scenario: Insufficient funds
+
+- **WHEN** a selection costs more than the character holds
+- **THEN** applying it fails and cancellation restores the last committed choice
+
+### Requirement: Offline commerce requests and order transitions
+
+Level 9 SHALL keep ordinary crafting separate from claimed orders, use local auction and tooltip records and honor cancellation of order query callbacks.
+
+#### Scenario: Cancel a pending order request
+
+- **WHEN** the caller cancels the callback before the next advance
+- **THEN** the canceled response does not publish a new page or invoke the callback
+
+#### Scenario: Craft a different recipe
+
+- **WHEN** the character tries a recipe that differs from the claimed order
+- **THEN** the order remains unfulfilled and available for the correct recipe
+
+### Requirement: Shared player and group records
+
+At level 9 the runner SHALL answer supported player, friend, party, guild and PvP queries from the current fixture and preserve measured idle responses.
+
+#### Scenario: Selection survives removal of an earlier friend
+- **WHEN** a test selects the second friend and removes the first
+- **THEN** the selected index follows the remaining friend
+
+#### Scenario: Repeated Who searches
+- **WHEN** a test filters and sorts Who results and sends another query
+- **THEN** the next search uses the original directory
+
+#### Scenario: Group permissions
+- **WHEN** a fixture supplies guild ranks, party leadership and battlefield eligibility
+- **THEN** supported permission queries use those records without contacting the server
+
+### Requirement: Progression and collection queries
+
+At level 9 the runner SHALL resolve supported currency, collection, quest and spell queries from fixture records on each client.
+
+#### Scenario: Failed transfer
+- **WHEN** a currency transfer exceeds the available balance or destination cap
+- **THEN** neither balance changes and no transaction is added
+
+#### Scenario: Filtered collection
+- **WHEN** a test hides an owned toy from the visible list
+- **THEN** a direct lookup still reports ownership
+
+#### Scenario: Indexed progression views
+- **WHEN** a fixture supplies quest log entries or spell book slots
+- **THEN** supported indexed queries use the matching view and direct queries retain their IDs
+
+### Requirement: Client settings and UI state
+
+The level 9 runner SHALL read game rules, gamepad configurations, trait edits, UI widgets and communication data from the corresponding client fixtures.
+
+#### Scenario: Decimal rule values
+- **WHEN** a fixture sets a game rule to 75 and requests two decimal places
+- **THEN** the numeric query returns 0.75
+
+#### Scenario: Pending changes
+- **WHEN** a gamepad configuration or trait purchase is staged
+- **THEN** active state remains separate until application or commit
+
+#### Scenario: Scoped records
+- **WHEN** a test queries a widget visualization or a game account
+- **THEN** the answer uses the matching type and identifier
+
+### Requirement: Spectator, garrison and popup state
+
+The level 9 runner SHALL resolve spectator queries from the selected match, keep garrison assignments consistent and isolate optional unit popup source from existing models.
+
+#### Scenario: Match changes
+- **WHEN** a fixture selects a different match
+- **THEN** player lookups use that match's roster
+
+#### Scenario: Reserved follower
+- **WHEN** a follower is assigned to a mission
+- **THEN** an incompatible building assignment is rejected
+
+#### Scenario: Unit popup extension without a base
+- **WHEN** a client popup file tries to extend a missing shared definition at load time
+- **THEN** the existing census table remains unchanged
+
+### Requirement: Comparable client inventories and shared housing and season state
+
+The level 9 runner SHALL keep housing transitions and challenge records consistent. Inventory comparison SHALL distinguish build and type limitations.
+
+#### Scenario: Different client builds
+- **WHEN** a recorded build differs from the simulated build
+- **THEN** the comparison reports zero verified calls
+
+#### Scenario: Leaving the interior
+- **WHEN** a player leaves the house during layout editing
+- **THEN** room selection clears and exterior mode uses the new plot location
+
+#### Scenario: Prior season history
+- **WHEN** a completed run belongs to another season
+- **THEN** it cannot replace the current weekly best
+
+### Requirement: Catalog, delve, soulbind and weekly reward state
+
+Level 9 SHALL resolve supported catalog, delve, soulbind and weekly reward calls from isolated fixture state.
+
+#### Scenario: Pending purchase
+- **WHEN** a supported product purchase is requested
+- **THEN** it stays local and cannot authorize payment
+
+#### Scenario: Contextual preview
+- **WHEN** an item has distinct delve preview contexts
+- **THEN** each query selects its own variant
+
+#### Scenario: Pending conduit
+- **WHEN** a conduit change is staged
+- **THEN** installed data remains separate until commit
+
+#### Scenario: Read-only chest
+- **WHEN** the player opens a preview without a chest interaction
+- **THEN** a claim cannot consume the available reward
+
+### Requirement: Progression items, service requests and speech settings
+
+Level 9 SHALL isolate progression and character service changes from live accounts and use client-specific combat audio categories.
+
+#### Scenario: Selected item
+- **WHEN** a fixture selects an eligible power
+- **THEN** its progression state belongs to the selected item
+
+#### Scenario: Local service
+- **WHEN** a simulated transfer request succeeds
+- **THEN** only fixture stock changes
+
+#### Scenario: Unsupported category
+- **WHEN** a combat audio setting targets a category beyond the recorded range
+- **THEN** the setter rejects the change
+
+### Requirement: Combat history, party fixtures and reusable local source
+
+Level 9 SHALL preserve injected combat history, resolve party queries from the current fixture and isolate optional source execution between runs.
+
+#### Scenario: Consecutive entries
+- **WHEN** two unfiltered combat payloads arrive in one simulated frame
+- **THEN** both remain in history with their original tuple lengths
+
+#### Scenario: Pending party request
+- **WHEN** a fixture requires a party vote
+- **THEN** the session cannot assume acceptance before the simulated response
+
+#### Scenario: Cached local scripts
+- **WHEN** two sandboxes use the same source index
+- **THEN** compiled files can be reused without sharing the first run's globals or private addon state
+
+### Requirement: Item changes, binding contexts, maps and optional UI sources
+
+Level 9 SHALL use shared fixture state for supported item, action and map calls and respect client restrictions in UI source manifests.
+
+#### Scenario: Socket cancellation
+- **WHEN** a socket proposal closes before confirmation
+- **THEN** the proposed gem remains in inventory
+
+#### Scenario: Binding context
+- **WHEN** an active context overrides a default key
+- **THEN** the active binding takes precedence
+
+#### Scenario: Map selection
+- **WHEN** a fixture supplies different map metadata for two maps
+- **THEN** queries resolve the requested map
+
+#### Scenario: Inapplicable cooldown viewer
+- **WHEN** the manifest excludes the active game type
+- **THEN** the loader skips its files
+
+### Requirement: Storage, professions, social views and addon privacy
+
+Level 9 SHALL isolate local storage, profession and social state and honor addon table access restrictions.
+
+#### Scenario: Inaccessible namespace
+- **WHEN** a dependency queries an addon before its first chunk starts or the target has no opt-in
+- **THEN** the addon table remains unavailable
+
+#### Scenario: Reload
+- **WHEN** the client reloads after saving addon preferences
+- **THEN** saved preferences remain and addon namespaces are recreated
+
+#### Scenario: Social report
+- **WHEN** an addon attempts to submit a report
+- **THEN** the simulator raises an error without sending anything
+
+#### Scenario: Insufficient refund space
+- **WHEN** a local refund needs more bag space than is available
+- **THEN** the item stays in inventory
+
+### Requirement: Panel failures and selection state
+
+Level 9 SHALL report addon calls to failed local UI panel functions separately from successful empty returns and respect the selected store, encounter and appearance records.
+
+#### Scenario: Panel function fails
+- **WHEN** a late UI function invoked by an addon throws
+- **THEN** the runner retains the zero-return fallback, records a UI source failure without arguments or error text, and prevents HIGH confidence
+
+#### Scenario: Successful empty call
+- **WHEN** a panel function successfully returns no values
+- **THEN** it produces no failure evidence
+
+#### Scenario: Failed local source needs investigation
+- **WHEN** a recording suggestion or drift capture uses a failed UI source call
+- **THEN** no player command is generated for that failure
+
+#### Scenario: Loot record
+- **WHEN** a loot record ID differs from the item ID
+- **THEN** the journal preserves their distinct identities
+
+### Requirement: Market, choice, graphics and navigation fixtures
+
+Level 9 SHALL scope market and choice requests to simulated state, preserve recorded atlas data and isolate local UI imports.
+
+#### Scenario: An import is retained by another addon
+- **WHEN** a second addon calls a saved importer with its own module of the same name
+- **THEN** the importer still resolves the first addon's export
+
+#### Scenario: A local export failed
+- **WHEN** a source file failed to load
+- **THEN** its failed result cannot be imported as a module
+
+#### Scenario: Atlas size conflict
+- **WHEN** a fixture and a recording describe different dimensions for the same atlas
+- **THEN** the recorded dimensions take precedence
+
+#### Scenario: Quest response
+- **WHEN** a quest choice query slot differs from its response ID
+- **THEN** the response uses the ID
+
+### Requirement: Packaged UI helper behavior
+Level 9 SHALL model chat subscriptions, quest selection, button state and common numeric and texture helpers without an external UI checkout.
+
+#### Scenario: A chat window closes
+- **WHEN** an addon closes a docked window
+- **THEN** the window leaves the dock and its subscriptions clear
+
+#### Scenario: Quest selection changes
+- **WHEN** an addon closes Forever quest details
+- **THEN** the log retains the selection
+
+#### Scenario: A modified button has a unit
+- **WHEN** an addon queries its modified unit
+- **THEN** the fixture resolves attributes without performing an action
+
+#### Scenario: An addon rounds a negative half
+- **WHEN** an addon rounds -1.25 to one decimal place
+- **THEN** both clients return -1.3
+
+### Requirement: Virtual lists and widget state
+Level 9 SHALL model tree and range providers, item buttons, region math and frame script dispatch without a UI checkout.
+
+#### Scenario: A branch collapses
+- **WHEN** an addon excludes collapsed descendants from a query
+- **THEN** the parent remains visible and full traversal retains its children
+
+#### Scenario: An item button has a lowercase icon
+- **WHEN** an addon sets its texture
+- **THEN** the actual icon receives the texture before a guessed child can hide it
+
+### Requirement: Idle result calibration
+Level 9 SHALL distinguish empty returns, nil positions and typed state when comparing the current censuses with CTProbe.
+
+#### Scenario: No PvP achievement
+- **WHEN** the Forever fixture has no season reward achievement
+- **THEN** its reward achievement query returns zero results
+
+#### Scenario: Different quest capacities
+- **WHEN** the default fixture queries total and accepted quest limits
+- **THEN** it receives 25 and 20 on Era and 175 and 40 on Forever
+
+### Requirement: Idle inventory regression evidence
+The offline inventory tests SHALL compare each query on each captured build with its reviewed result class and retain return counts and primitive types.
+
+#### Scenario: A matched result becomes an assumed default
+- **WHEN** the offline simulator returns the same primitive through a default
+- **THEN** the query no longer counts as a verified match and the regression test identifies the change
+
+#### Scenario: An observed method is missing on both sides
+- **WHEN** the query is absent from a client and the corresponding simulated build
+- **THEN** its absence is checked separately from matched results
+
+### Requirement: Calibrated idle state
+Level 9 SHALL model widget sets, variable readiness, chat restrictions, wardrobe capacity and macro queries using the corresponding client data and explicit fixture state.
+
+#### Scenario: A callback waits for variables
+- **WHEN** saved variables load during a simulated login
+- **THEN** queued callbacks run once before player login
+
+#### Scenario: A restricted send
+- **WHEN** an addon sends a message on a restricted realm
+- **THEN** the simulated sent list remains unchanged
+
+#### Scenario: A character macro stays in place
+- **WHEN** an account macro is removed
+- **THEN** the character macro retains its name and icon at its character index
+
+### Requirement: Level 9 state across mail, talents, factions and tracking
+Level 9 SHALL resolve mail commands, specialization queries, reputation filters and navigation from their corresponding simulated state.
+
+#### Scenario: A delayed inbox claim loses its original row
+- **WHEN** the mailbox changes before completion
+- **THEN** the old claim cannot transfer money or items from the replacement
+
+#### Scenario: A bag cannot hold a mail attachment
+- **WHEN** a simulated attachment claim fails for lack of space
+- **THEN** the attachment remains in the inbox and the failure event identifies the item
+
+#### Scenario: Specialization data is initialized
+- **WHEN** the character cannot use the talent UI
+- **THEN** the readiness query remains independent of UI eligibility
+
+#### Scenario: Reputation visibility changes
+- **WHEN** a filter hides a faction
+- **THEN** selection and watching stay associated with the original faction
+
+#### Scenario: A destination is selected
+- **WHEN** the selected navigation target changes
+- **THEN** other tracked content remains in the tracking list
+
+### Requirement: Level 9 availability and widget state
+Level 9 SHALL distinguish feature availability from fixture contents and classify widget actions that only record calls as defaulted.
+
+#### Scenario: A feature is unavailable
+- **WHEN** equipment sets exist but their use is disabled
+- **THEN** using a set fails without changing equipment
+
+#### Scenario: A scheduled event request completes
+- **WHEN** Forever receives an empty scheduled list
+- **THEN** the simulator distinguishes the empty response from missing data
+
+#### Scenario: Visible bars change
+- **WHEN** a debug bar hides and anchors update
+- **THEN** the UI offset reflects the remaining visible bars and notch preference in both source modes
+
+#### Scenario: A widget records an action
+- **WHEN** a widget records a camera action without changing camera behavior
+- **THEN** coverage reports a default even if the addon can inspect the call history
+
+### Requirement: Interactive widget actions at level 9
+Level 9 SHALL expose observable widget changes for history navigation, registered mouse phases, animation cancellation and texture transforms.
+
+#### Scenario: A focused edit box recalls bounded history
+- **WHEN** a test adds more lines than the XML or runtime capacity and navigates up
+- **THEN** only the retained lines are available and clearing history preserves capacity
+
+#### Scenario: A button passes a click through
+- **WHEN** the test explicitly clicks a button using a pass-through mouse button
+- **THEN** the target receives no mouse or click callbacks
+
+#### Scenario: A frame stops pending animation
+- **WHEN** the owner stops an active or paused animation group
+- **THEN** advancing time cannot deliver its pending finish
+
+#### Scenario: A frame rotates textures
+- **WHEN** a frame rotates direct texture regions
+- **THEN** their rotation and pivot change without rotating labels or child frames
+
+### Requirement: Social queries and offer state
+Level 9 SHALL resolve trade, achievement, ping and mentorship queries using the client surface and configured state.
+
+#### Scenario: A trade offer changes
+- **WHEN** an offered bag slot holds a different item at acceptance
+- **THEN** the simulator removes the stale offer without accepting or transferring the replacement
+
+#### Scenario: A comparison is cleared
+- **WHEN** the selected unit is cleared before its inspection response
+- **THEN** no ready event is delivered for that request
+
+#### Scenario: A ping setting is disabled
+- **WHEN** the realm supports pings and the user disables them
+- **THEN** the realm query remains enabled and a macro ping reports the settings error
+
+#### Scenario: A tooltip requests a unit aura
+- **WHEN** an indexed tooltip receives a unit, index and filter
+- **THEN** the selected aura supplies the tooltip text and an absent aura supplies no lines
+
+### Requirement: Flyout, pet and world state at level 9
+Level 9 SHALL share spell overrides across flyout surfaces and resolve stable actions, summon replies and map queries against the current simulated state.
+
+#### Scenario: A count is known without catalog IDs
+- **WHEN** the Forever idle fixture has no flyout records
+- **THEN** the count reflects the capture and individual IDs remain unknown
+
+#### Scenario: An occupied stable slot becomes empty
+- **WHEN** an allowed abandonment removes the picked pet
+- **THEN** the slot remains unlocked and the cursor clears
+
+#### Scenario: An invasion expires
+- **WHEN** the clock reaches the supplied expiry
+- **THEN** the pin and remaining time no longer appear in map queries
+
+#### Scenario: A summon reply is recorded
+- **WHEN** the player accepts or declines a pending summon
+- **THEN** the prompt closes and a second answer cannot replace the recorded status
+
+### Requirement: Channel display and feature availability at level 9
+Level 9 SHALL separate active chat membership from display rows and distinguish user access from client feature availability.
+
+#### Scenario: A header precedes General
+- **WHEN** the joined General channel is displayed after a header
+- **THEN** the roster uses the display index and the fourth display result identifies the local channel
+
+#### Scenario: An idle measurement exists
+- **WHEN** a measured display count answers the call without a channel fixture
+- **THEN** the report records the measurement without recording a chosen fallback
+
+#### Scenario: A test assumes an empty channel list
+- **WHEN** addon code reads the active count or local General ID without a membership fixture or measurement
+- **THEN** the chosen default lowers confidence and explicit empty membership removes this assumption
+
+#### Scenario: The player is solo
+- **WHEN** a realm exposes raid list access
+- **THEN** access does not imply membership in a raid
+
+### Requirement: Separate UI behavior from hook availability
+
+The offline runner SHALL distinguish hook availability from behavior and report incomplete coverage without rounding to completion.
+
+#### Scenario: Empty target
+
+- **WHEN** a test hooks and calls an empty global
+- **THEN** the hook fires and the call counts as defaulted
+- **AND** an available UI implementation can replace the empty target without replacing stateful models
+
+#### Scenario: UI effects
+
+- **WHEN** fixtures supply cursor ownership, emotes, edit viewports, appearance data or managed and compact regions
+- **THEN** the runner applies the supported client UI changes to those fixtures
+
+#### Scenario: Comparable inventory
+
+- **WHEN** an older checkout credits shared empty functions or generic widget actions as behavior
+- **THEN** the comparison classifies those placeholders consistently across checkouts
+- **AND** a remaining gap prevents a complete percentage
+
+### Requirement: Observable high-use UI state and timing
+
+The level 9 simulator SHALL expose supported settings, notice and aura state changes without a running client.
+
+#### Scenario: Settings navigation
+
+- **WHEN** a test registers a category, adds controls and opens the category
+- **THEN** the layout preserves control order and the panel request retains the requested category and element
+- **AND** predicates evaluate current values
+
+#### Scenario: Raid messages
+
+- **WHEN** the clock advances after a raid message
+- **THEN** the appropriate client slots fade and expire using the simulated clock
+
+#### Scenario: Aura display
+
+- **WHEN** a Forever test sets tooltip styles and formats durations across curve points
+- **THEN** the tooltip reflects the style and exact step points select the new interval
+
+#### Scenario: Configured high-use holdout
+
+- **WHEN** source tests are enabled for a client and a headline name used by at least three families lacks a modeled or measured answer
+- **THEN** the high-use holdout reports the gap and fails
+
+### Requirement: Connected dialog and guide state
+
+The level 9 simulator SHALL keep popup, chat, backdrop and adventure behavior observable through client-facing methods and fixture state.
+
+#### Scenario: Dialog queue and clock
+
+- **WHEN** a test queues two dialogs and explicitly checks the queue
+- **THEN** each check shows at most one dialog and waits for active dialogs to close
+- **AND** a dialog hidden by its parent continues to count down once per simulated frame
+
+#### Scenario: Dialog callbacks
+
+- **WHEN** the client-specific definition file fails after writing a callback
+- **THEN** the previous callback remains available and the failure is reported
+- **AND** successful source callbacks use the live registry and leave the existing popup manager in place
+
+#### Scenario: UI state
+
+- **WHEN** an addon changes a chat tab title or applies and clears a backdrop
+- **THEN** built-in frame identity remains stable and the affected texture state follows the backdrop
+
+#### Scenario: Adventure map and journal
+
+- **WHEN** a Forever fixture specifies quest offers and journal pages
+- **THEN** accepted offers disappear, pages follow the requested offset and invalid actions do not dispatch
+
+### Requirement: Level 9 alert queues and client callbacks
+
+The runner SHALL respect client alert readiness and queue limits and preserve evidence of unresolved display callbacks.
+
+#### Scenario: Forever waits for its first frame
+
+- **WHEN** variables and the world have loaded but the first frame has not rendered
+- **THEN** queued alerts wait for the first rendered frame and its deferred update
+
+#### Scenario: Missing alert setup
+
+- **WHEN** an alert reaches display with an unresolved setup callback
+- **THEN** the runner records the missing call at display time
+
+#### Scenario: Timed camping dialog
+
+- **WHEN** a camping dialog opens without a time argument
+- **THEN** its initial label is blank and the first timer update supplies the duration
+
+### Requirement: Isolated source callback loading
+
+The runner SHALL retain working base implementations when a selected client override fails to load.
+
+#### Scenario: Failed game event override
+
+- **WHEN** an override changes a shared handler and raises an error during loading
+- **THEN** the shared implementation remains available without partial changes
+
+#### Scenario: Static chat configuration
+
+- **WHEN** a matching static source row changes a chat subscription
+- **THEN** the selected window reflects the change and unmatched dynamic callbacks remain unresolved
+
+### Requirement: Level 9 panel actions follow active frame state
+
+The runner SHALL model client-specific panel state and respect opening restrictions for supported panel actions.
+
+#### Scenario: Shared registered panel attributes
+
+- **WHEN** a registered panel first receives a layout attribute override
+- **THEN** it inherits the remaining layout attributes without notifying attribute handlers or changing the registered defaults
+- **AND** showing and hiding the panel updates its active slot
+
+#### Scenario: Bag query after toggling an equipped bag
+
+- **WHEN** a permitted toggle opens an equipped bag
+- **THEN** the open query returns its frame index on Era and true on Forever
+
+#### Scenario: Repeated character tab request
+
+- **WHEN** the selected character tab is requested again with onlyShow enabled
+- **THEN** the character panel remains open
+
+#### Scenario: Visible gossip rows
+
+- **WHEN** the player-facing option helper receives the one-based index of a row on a shown gossip frame
+- **THEN** the runner selects the option by that row's order index
+- **AND** a hidden frame or absent row leaves the selection unchanged
+
+#### Scenario: Objective details after quest selection
+
+- **WHEN** Era queries objectives without specifying a row after selecting a quest
+- **THEN** the runner returns the selected quest's objectives
+
+#### Scenario: Disabled map on Forever
+
+- **WHEN** the game rule disables the world map and the quest log is toggled
+- **THEN** the map remains closed
+
+### Requirement: Template registrations survive level 9 initialization
+
+The runner SHALL provide working registration methods before template load handlers execute and preserve the registered unit filters.
+
+#### Scenario: Unit event registered on load
+
+- **WHEN** a template registers a unit event for the player and target before CreateFrame returns
+- **THEN** the resulting frame reports both units in order and ignores a pet event
+
+#### Scenario: Forever custom aura container
+
+- **WHEN** an enabled visible container adds an aura group and a slot for a unit
+- **THEN** group frame allocation is independent of the display limit
+- **AND** an aura update refreshes the selected icons after filtering and sorting
+
+### Requirement: Item references and live identity
+
+Level 9 SHALL distinguish a slot-backed item from an item identified by a synthetic GUID.
+
+#### Scenario: Item moved and reloaded
+
+- **WHEN** a bag item is equipped and the same character reloads
+- **THEN** the original GUID identifies the equipped record and a replacement in the bag has a different identity
+
+#### Scenario: Item link and comparison
+
+- **WHEN** an item link reaches the unmodified item handler and equipped comparison data is available
+- **THEN** the runner shows the item reference tooltip and exposes the comparison through the client-specific comparison helper
+
+### Requirement: Callback registration and high-use helper evidence
+
+Level 9 SHALL separate callback registration from successful dispatch and distinguish modeled behavior from measured data in coverage.
+
+#### Scenario: Callback added during dispatch
+
+- **WHEN** a bound callback adds another callback and triggers the same event recursively
+- **THEN** the new callback waits until the outermost dispatch finishes
+- **AND** a callback removed before that point stays unregistered
+
+#### Scenario: Table supplied by the harness
+
+- **WHEN** a callable table consists entirely of modeled harness methods
+- **THEN** the coverage probe classifies the table as modeled
+- **AND** an independently hookable empty target remains defaulted for direct calls
+
+### Requirement: Level 9 control state survives callback dispatch
+
+The runner SHALL model settings, menu, slider, layout and scroll state for both clients and interface transition callbacks for Forever.
+
+#### Scenario: List provider is emptied and refilled
+
+- **WHEN** a registered table builder sees a populated list whose provider is flushed and repopulated
+- **THEN** released rows are removed before the next sort and the builder receives the new row
+
+#### Scenario: Slider interactions overlap
+
+- **WHEN** hover and click flags overlap on a slider
+- **THEN** the first flag starts interaction and the last clear ends it
+
+#### Scenario: Settings and menu ownership
+
+- **WHEN** a setting changes or a menu responder selects an entry
+- **THEN** callbacks observe the current setting or menu owner through the shared registry
+
+#### Scenario: Anchor removal
+
+- **WHEN** a control clears one named point
+- **THEN** other anchors retain their relative points and offsets
+
+#### Scenario: Forever input transitions
+
+- **WHEN** a subscriber returns to an interface style with a registered setup function
+- **THEN** setup runs once for that style and priority callbacks run before normal callbacks
+
+### Requirement: Level 9 map and feedback helpers
+
+The runner SHALL model map hierarchy, provider and pin state, task visibility, player and mode queries, help acknowledgements, spell alerts and frame callbacks.
+
+#### Scenario: A task starts in another zone
+
+- **WHEN** a known calling belongs to another map and the current map is a zone
+- **THEN** Forever can show the calling and Era requires a matching map
+
+#### Scenario: An action changes its alert type
+
+- **WHEN** the action switches from a default alert to assisted rotation
+- **THEN** the previous overlay hides and the new overlay belongs to the rotation frame
+
+#### Scenario: A scroll row is released
+
+- **WHEN** a subscribed row is released before its size changes
+- **THEN** that size change does not queue another list layout
+
+#### Scenario: Tooltip data changes
+
+- **WHEN** a Forever tooltip switches from a spell to a unit and is cleared
+- **THEN** the primary data identifies only the current content and clears with the tooltip
+
+### Requirement: Level 9 shared chat behavior
+Level 9 SHALL share chat filter and edit state across current and legacy helpers and apply client-specific argument counts.
+
+#### Scenario: Filter receives a short message tuple
+- **WHEN** a chat message ends with a nil argument
+- **THEN** Era supplies 14 argument slots and Forever retains the supplied count including the trailing nil
+
+#### Scenario: Draft initialization
+- **WHEN** the addon opens chat with a draft and advances one update
+- **THEN** the selected edit box contains the draft
+
+### Requirement: Level 9 preset and control state
+Level 9 SHALL supply client-specific preset settings and model Forever bag and combat display state without attributing fixture setup to addon actions.
+
+#### Scenario: Inspect presets
+- **WHEN** an addon reads preset anchors and settings
+- **THEN** the rows match the selected client snapshot
+
+#### Scenario: Initialize controls
+- **WHEN** the harness creates chat and container controls before addon use
+- **THEN** setup alone records no guessed-frame warnings for the addon
+
+### Requirement: Level 9 unit menu inheritance
+The packaged runner SHALL preserve client-specific menu order and distinguish inherited getters from button overrides.
+
+#### Scenario: Enumerate unit menu entries
+- **WHEN** an addon assembles a menu containing inline groups
+- **THEN** it receives the children of those groups in order with ordinary buttons intact
+
+#### Scenario: Dynamic button availability
+- **WHEN** a button overrides the base availability check and the override has no model
+- **THEN** the runner does not install the unconditional base answer for that check
+
+### Requirement: Level 9 shared UI helpers
+The runner SHALL expose floating chat state and supported client formatting, tooltip, dropdown and scrolling behavior at level 9.
+
+#### Scenario: Persist a chat window
+- **WHEN** dragging stops and the window saves its geometry
+- **THEN** its stored position and dimensions reflect the updated frame
+
+#### Scenario: Tooltip wrapping
+- **WHEN** the addon explicitly disables wrapping for a colored double line
+- **THEN** the tooltip receives that false value and the supplied offset
+
+### Requirement: Level 9 built-in alert setup
+The offline runner SHALL route captured built-in alert queues to setup handlers that populate pooled frames from supplied state and apply client-specific overrides.
+
+#### Scenario: Mount toast quality
+- **WHEN** a mount record becomes a visible collection alert
+- **THEN** Era uses epic quality and Forever uses common quality
+
+#### Scenario: Unknown achievement
+- **WHEN** an achievement alert is displayed without its required record
+- **THEN** the runner rejects display and reports the unresolved setup without recording the payload
+
+#### Scenario: Cosmetic frame reuse
+- **WHEN** a Forever cosmetic alert is released and a different appearance uses the same frame before the first item loads
+- **THEN** the old effect timers are cancelled and the original item callback cannot overwrite the second appearance
+
+#### Scenario: Quest reward update
+- **WHEN** a late reward matches a visible quest or invasion alert
+- **THEN** the matching frame receives the reward and unrelated alerts retain their current state
+
+### Requirement: Level 9 shared UI state
+Level 9 SHALL model grid placement, magnetism, status changes and reusable control state against the selected client.
+
+#### Scenario: Button disabled during a press
+- **WHEN** a button with displaced regions is disabled during a press
+- **THEN** its original anchor offsets return and the pressed state clears
+
+#### Scenario: External popup closure
+- **WHEN** an attached flyout is hidden outside its owner
+- **THEN** the owner clears the open state and updates the arrow
+
+#### Scenario: Status values
+- **WHEN** a nonsecret status value changes and the same value is set again
+- **THEN** the value change handler receives the changed value only once
+
+### Requirement: Level 9 client windows
+The runner SHALL use current fixture state for quest, bonus roll, unit and travel UI behavior without attributing fixture setup to addon actions.
+
+#### Scenario: Reward controls
+- **WHEN** a quest reward panel initializes and requests the same reward slot twice
+- **THEN** the slot retains its button identity without creating guessed child frames for the button list
+
+#### Scenario: Route change
+- **WHEN** a player hovers a direct flight after inspecting a connecting flight
+- **THEN** unused routes and distant stops are hidden
+
+### Requirement: Shared window state at level 9
+
+The level 9 runner SHALL reflect fixture time, account state and unit settings in supported UI controls and SHALL exclude empty extension hooks from substantive call counts.
+
+#### Scenario: Synchronized flashes
+
+- **WHEN** two frames join one flash group at different times
+- **THEN** their phase agrees and each frame retains its own expiry
+
+#### Scenario: Chat suggestions
+
+- **WHEN** the player presses Escape with suggestions open
+- **THEN** the suggestions close and the draft remains
+
+#### Scenario: Nameplate settings
+
+- **WHEN** a packed flag changes for a bound plate
+- **THEN** the plate uses the new setting and adjacent flags remain intact
+
+#### Scenario: Client windows
+
+- **WHEN** an Era player selects a pet book without pet spells
+- **THEN** the current book remains selected
+
+#### Scenario: Tracker startup
+
+- **WHEN** Forever receives world and variable readiness events
+- **THEN** the tracker initializes without guessing missing module callbacks
+
+### Requirement: Forever routing and known event names
+
+The offline runner SHALL accept the event names registered through Forever's active routing tables without inferring an undocumented payload. Level 9 SHALL start the corresponding client dispatch only on explicit registration.
+
+#### Scenario: Shared event registration
+
+- **WHEN** a fixture initializes Forever events and replaces the trial-cap handler
+- **THEN** the trial level event reaches the replacement with the original event name and payload
+
+#### Scenario: Inactive track
+
+- **WHEN** a handler occurs only in another track's routing table
+- **THEN** the Forever routing scan does not add it
+
+### Requirement: Shared level 9 controls
+
+The simulator SHALL retain control state across list updates, unit changes and cooldown adjustments. It SHALL model custom camera selection independently for each model.
+
+#### Scenario: Pause a percentage display
+
+- **WHEN** an addon selects a percentage outside the unit interval
+- **THEN** the displayed percentage clamps to the nearest bound and the cooldown remains paused
+
+#### Scenario: Rebind a compact unit frame
+
+- **WHEN** a compact frame changes units
+- **THEN** subscriptions and display flags follow the new unit
+
+#### Scenario: Scroll list position
+
+- **WHEN** an addon advances the fixture clock through a list interpolation
+- **THEN** the list settles at the requested bounded offset
+
+### Requirement: Observable effects of registered game events
+
+At level 9 the runner SHALL invoke the corresponding Forever handlers after explicit registration and SHALL expose direct unsupported dependencies without exporting internal arguments.
+
+#### Scenario: Nested unsupported call
+
+- **WHEN** an event handler forwards a whisper to a missing implementation
+- **THEN** the report identifies that implementation without including the sender or message in the call record
+
+#### Scenario: Spell confirmation timeout
+
+- **WHEN** the client times out a spell confirmation
+- **THEN** the handler selects the matching prompt type and spell identifier
+
+#### Scenario: Delayed sale notification
+
+- **WHEN** the token sale handler requests an item whose data is still loading
+- **THEN** the message waits for the item name
+
+### Requirement: Shared panel and player state
+
+Level 9 SHALL apply the active panel geometry, visibility settings and resurrection offer state on both clients.
+
+#### Scenario: Scale change
+
+- **WHEN** the active viewport cannot fit an open panel including its extra width
+- **THEN** the panel scales to fit and receives a scaled anchor
+
+#### Scenario: Player recovery
+
+- **WHEN** a valid self-resurrection succeeds while another offer is pending
+- **THEN** the offer and its timer no longer appear
+
+#### Scenario: Loss of control
+
+- **WHEN** a panel opts out of closing on loss of control
+- **THEN** it keeps its active slot when other normal panels close
+
+### Requirement: Shared UI dependencies and confirmation state
+
+The level 9 runner SHALL preserve supported scroll, chat, action, money and item context state across helper calls and carry Forever confirmation data through replies and timeouts.
+
+#### Scenario: Pending spell confirmation
+
+- **WHEN** a Forever character enters the world with active spell prompts and replies to one
+- **THEN** later snapshots omit the answered prompt and retain other unexpired prompts
+
+#### Scenario: Inventory filtering
+
+- **WHEN** an item context selects matching equipment and bags
+- **THEN** Forever exposes matching slots and tracks ownership of newly opened bags
+
+#### Scenario: Reused confirmation frame
+
+- **WHEN** a free gossip option follows a paid one
+- **THEN** the dialog hides the previous cost and replies with the current option identifier
+
+### Requirement: Model controls, table utilities and group interactions
+
+The level 9 runner SHALL preserve supported camera inputs, table ordering rules, bag slot state and explicit group replies on each client.
+
+#### Scenario: Unmeasured native camera operation
+
+- **WHEN** an addon applies a supplied camera record without a native transform model
+- **THEN** the control receives the record and the transform remains a reported default
+
+#### Scenario: Priority queue replacement
+
+- **WHEN** an addon changes the priority of an existing associative entry
+- **THEN** the queue reorders it without creating a second entry and retains insertion order for equal priorities
+
+#### Scenario: Group confirmation
+
+- **WHEN** a player accepts a party conversion dialog
+- **THEN** the fixture receives the corresponding group action
+
+#### Scenario: Visible bag refresh
+
+- **WHEN** a displayed bag slot changes and the addon requests a refresh
+- **THEN** the matching button reflects the new slot state
+
+#### Scenario: Addon calls a widget action with no simulated effect
+
+- **WHEN** the addon uses a widget method that only records its arguments
+- **THEN** the report lists its name under typed defaults without its arguments and the run cannot earn HIGH confidence
+- **AND** a call from test setup alone does not lower addon confidence
+
+### Requirement: Shared client controls and delayed item state
+
+The level 9 runner SHALL preserve client-specific panel state, item iteration order, grouped load callbacks and local UI actions for supported fixtures.
+
+#### Scenario: Requested visibility changes while locked
+
+- **WHEN** an Era frame receives a visibility request while locks override it
+- **THEN** the highest priority active rule controls visibility until release restores the latest requested state
+
+#### Scenario: Grouped loads are cancelled
+
+- **WHEN** a pending item group is cancelled before the records become available
+- **THEN** later record delivery does not invoke its completion callback
+
+#### Scenario: Muted sound toggle
+
+- **WHEN** an addon toggles effects while all sound is disabled
+- **THEN** the disabled status appears and individual sound preferences are unchanged
+
+#### Scenario: Item context matches a bag slot
+
+- **WHEN** an inventory helper finds a matching bag slot and its callback requests a stop
+- **THEN** the helper skips equipment and all subsequent bag slots
+
+### Requirement: Consistent empty hook accounting
+
+The coverage probe SHALL check every modeled provider for empty Lua function bodies before crediting methods.
+
+#### Scenario: Empty gossip hover hook
+
+- **WHEN** an installed gossip hover method is an empty extension point
+- **THEN** it counts as a default in the method inventory even if the rest of the button has working behavior
+
+### Requirement: Level 9 unit resources and frame state
+The level 9 runner SHALL distinguish primary and alternate unit power, update frame state for the affected unit and preserve the identity of a ready check initiator on each client.
+
+#### Scenario: Alternate power changes
+- **WHEN** a unit has power by type and a matching alternate power event arrives
+- **THEN** its alternate frame reflects the selected power and maximum while the primary value remains independent
+
+#### Scenario: Group member initiates a check
+- **WHEN** the initiator matches the grouped player by name and realm
+- **THEN** the player receives no duplicate ready prompt and unit indicators reflect the response state
+
+#### Scenario: Unit changes
+- **WHEN** an addon retargets a unit frame
+- **THEN** health, mana and threat state follow the selected unit
+
+### Requirement: Level 9 text and frame interactions
+The level 9 runner SHALL preserve observable widget and frame state across text selection, button transitions, character updates, mail processing and simulated loot distribution on supported clients.
+
+#### Scenario: Selection crosses lines
+- **WHEN** a selected byte range spans multiple visible lines
+- **THEN** the font string returns local rectangles consistent with its modeled character positions
+
+#### Scenario: Control state changes
+- **WHEN** a disabled button becomes enabled and receives the same enabled state again
+- **THEN** the enable handler runs once
+
+#### Scenario: Mail is pending
+- **WHEN** an offline mail command is pending
+- **THEN** the open-all handler waits before another retrieval
+
+#### Scenario: Manual loot follows cleanup
+- **WHEN** an automatic loot table is cleared
+- **THEN** the next manual selection does not inherit an automatic collection state
+
+#### Scenario: Character data changes
+- **WHEN** the addon refreshes supported character rows
+- **THEN** labels and tooltips reflect the active fixture and available stat data
+
+### Requirement: Source-verified inherited methods
+The level 9 runner SHALL bind an inherited packaged method only for an eligible child stub with a matching client, build and parent provider. Inventory results SHALL identify the parent path.
+
+#### Scenario: Child shares its parent's implementation
+- **WHEN** a source-installed child method is the same function as its declared parent and the packaged child is a census stub
+- **THEN** the matching packaged model operates on the child receiver
+
+#### Scenario: Override or unsupported source
+- **WHEN** a child has its own implementation or source loading excludes its definition
+- **THEN** the generator omits that inheritance link
+
+#### Scenario: Provider or build drift
+- **WHEN** the client, build or parent provider differs from the verified list
+- **THEN** the runner preserves the current child method
+
+### Requirement: Quest selection and map tracking use current fixture state
+
+The runner SHALL resolve quest text, timers and objectives against the selected quest and expose client-specific map filter and pin updates without adding guessed reads during initialization.
+
+#### Scenario: Select by quest ID
+
+- **WHEN** a Forever addon selects a timed quest after the first log row by ID
+- **THEN** its timer and objectives belong to that quest
+
+#### Scenario: Hide a tracking pin
+
+- **WHEN** a visible Forever tracking pin subscribes to target changes and then hides
+- **THEN** it responds while visible and stops receiving updates after it hides
+
+#### Scenario: Request quest lines
+
+- **WHEN** a Forever fixture supplies quest lines for a map and the addon requests an update
+- **THEN** the runner delivers a deferred update and exposes the matching records
+
+#### Scenario: Open a quest panel
+
+- **WHEN** a quest event opens a different panel on either client
+- **THEN** the runner hides the previous panel and updates the active panel
+
+### Requirement: Scroll state follows the active view
+
+The level 9 runner SHALL propagate scroll and selection state between paired controls, detach replaced providers and compute linear view ranges from the current row extents.
+
+#### Scenario: Replace a provider
+
+- **WHEN** a list view replaces a provider and the old provider receives another row
+- **THEN** the old provider no longer invalidates the view
+
+#### Scenario: Register controls twice
+
+- **WHEN** an addon registers a paired scroll box and bar again and changes the position
+- **THEN** the other control receives one update
+
+#### Scenario: View begins in a gap
+
+- **WHEN** a virtualized linear view starts inside the spacing after a row
+- **THEN** the visible range starts with the next row
+
+#### Scenario: Recycle a row
+
+- **WHEN** a Forever list view releases a row with its own narration callback
+- **THEN** the original callback remains on the row
+
+### Requirement: Intrinsic frame callbacks and map movement
+
+The level 9 runner SHALL support event controls in XML and Lua and keep their intrinsic callback ordering when addon code replaces a handler. The map scroll controller SHALL use the configured viewport and map layers.
+
+#### Scenario: Replace a scroll script
+
+- **WHEN** an addon replaces the vertical scroll handler and changes the offset
+- **THEN** subscribers receive the new offset before the replacement script runs
+
+#### Scenario: Resize an event frame
+
+- **WHEN** an addon changes a frame size and repeats the same size
+- **THEN** the size callback runs once after the addon handler
+
+#### Scenario: Create an event edit box
+
+- **WHEN** an XML event edit box gains focus
+- **THEN** the callback identifies the edit box and its native edit methods remain available
+
+#### Scenario: Initialize map scrolling
+
+- **WHEN** the stock map scroll container loads
+- **THEN** it refers to the world map and keeps its measured canvas scale
+
+### Requirement: Level 9 nameplate and aura updates
+
+The level 9 runner SHALL keep nameplate frames, cast bars and displayed aura state consistent with fixture changes on both client tracks.
+
+#### Scenario: A token changes occupants
+
+- **WHEN** a slot receives a different GUID
+- **THEN** release the old occupant before attaching the replacement and reuse the slot frame without another creation event
+
+#### Scenario: An active plate changes size
+
+- **WHEN** the style or size CVar changes
+- **THEN** apply the new options to the active cast bar in packaged and configured modes
+
+#### Scenario: A preview closes
+
+- **WHEN** a settings preview with sample auras closes
+- **THEN** unregister the script plate and release its unit frame
+
+#### Scenario: A unit aura changes
+
+- **WHEN** the displayed unit receives an aura update
+- **THEN** refresh eligible buff or plate entries according to their filters and display limits
+
+### Requirement: Level 9 model and edit controls
+
+The level 9 runner SHALL apply frame input, scene transitions, preview icon choices and settings changes to the affected objects on both client tracks.
+
+#### Scenario: Multiple callbacks read a movement
+
+- **WHEN** the pointer moves before a frame
+- **THEN** each reader sees the displacement and the next stationary frame sees zero
+
+#### Scenario: A scene changes camera
+
+- **WHEN** an orbit camera transitions with modifications retained
+- **THEN** transfer the target, orientation and zoom changes relative to the previous scene without changing a separate camera
+
+#### Scenario: A preview uses spell icons
+
+- **WHEN** a spellbook-only icon provider has entries
+- **THEN** preview casts and aura samples use available icons
+
+#### Scenario: A setting changes
+
+- **WHEN** a registered proxy or addon setting commits a value
+- **THEN** use its backing store and registered change callbacks
+
+#### Scenario: An edit system moves
+
+- **WHEN** a selected system moves or snaps to another system
+- **THEN** update its anchor and dirty state using the effective scale
+
+#### Scenario: A direct loader lacks its dependency
+
+- **WHEN** the parent initialization succeeds but a direct loader calls a known absent method
+- **THEN** keep that direct call outside modeled coverage and identify the missing method
+
+### Requirement: Level 9 talent and layout changes
+
+The level 9 runner SHALL keep talent frames, edit layouts and settings panels consistent with supplied state across both client tracks.
+
+#### Scenario: An edit changes rank and available currency
+
+- **WHEN** a purchase succeeds or a rollback restores a draft
+- **THEN** listeners can read the new values during node and currency callbacks and a failed purchase emits no changes
+
+#### Scenario: A consumer edits a returned talent definition
+
+- **WHEN** a consumer changes a definition, node list or tree record
+- **THEN** later reads retain the fixture values
+
+#### Scenario: A visible talent button is released
+
+- **WHEN** the frame releases a button
+- **THEN** clear its node mapping and edges before pooling it for reuse
+
+#### Scenario: A template references a method
+
+- **WHEN** an XML global value names a nested method
+- **THEN** resolve raw fields without invoking fallback lookups and preserve exact global keys at older levels
+
+#### Scenario: A predicted selection differs from the confirmed result
+
+- **WHEN** the client reports a PvP talent update
+- **THEN** discard the prediction and show the confirmed selection
+
+#### Scenario: A player edits a saved layout or pending setting
+
+- **WHEN** the player reverts changes
+- **THEN** restore the saved state and refresh dependent controls
+
+### Requirement: Level 9 action and status displays
+
+Level 9 SHALL update packaged action and status display state on each supported client and preserve client-specific overrides.
+
+#### Scenario: A button changes action page
+
+- **WHEN** the selected slot changes to an empty action
+- **THEN** the button drops its stale icon and tracks the new slot
+
+#### Scenario: A widget bar is reused
+
+- **WHEN** a status bar receives a replacement range and value
+- **THEN** the bar uses the new limits and updates its label
+
+#### Scenario: Animated progress crosses a level
+
+- **WHEN** the bar advances through a level boundary
+- **THEN** it completes the prior range and advances in the new range
+
+#### Scenario: A Forever cooldown item is rebound
+
+- **WHEN** a forced refresh uses the current cooldown ID
+- **THEN** the item refreshes spell selection and invalidates the cached alert types
+
+### Requirement: Level 9 inventory and money transitions
+
+The level 9 client SHALL keep fully resolved equipment swaps, money displays and offer state consistent with simulated character data.
+
+#### Scenario: A bag item displaces worn gear
+
+- **WHEN** a complete valid equipment set moves a bag item into an occupied slot
+- **THEN** the requested item is worn and the displaced item remains available in its new location
+
+#### Scenario: An equipment move is locked
+
+- **WHEN** a locked move would invalidate a fully resolved swap
+- **THEN** the client rejects the swap without moving other items
+
+#### Scenario: Trade money changes
+
+- **WHEN** the target offer changes and a visible target money frame receives the corresponding event
+- **THEN** the displayed amount reflects the new offer
+
+#### Scenario: Colorblind mode changes
+
+- **WHEN** the next money amount uses texture formatting with colorblind mode enabled
+- **THEN** the value uses denomination symbols instead of coin images
+
+#### Scenario: An offer or bank slot changes
+
+- **WHEN** an addon refreshes a supported trade or bank item button
+- **THEN** that button reflects the current simulated slot
+
+### Requirement: Level 9 social and class display updates
+
+The level 9 runner SHALL route supported chat and warning events and refresh social and class controls from the active fixture.
+
+#### Scenario: A legacy edit box sends text
+
+- **WHEN** the Era send alias receives a whisper or an inert command
+- **THEN** it uses the same offline parser and history as the edit box without evaluating pasted code
+
+#### Scenario: Boss emotes are cleared
+
+- **WHEN** an ordinary raid warning and a boss emote are visible and the runner delivers the clear event
+- **THEN** the warning remains visible and the boss emote is removed
+
+#### Scenario: Voice controls are reused
+
+- **WHEN** the voice slider receives a new member context and then a user change
+- **THEN** only the current member receives the change and a display refresh does not write a new volume
+
+#### Scenario: Social rows are reused
+
+- **WHEN** a supported reputation or friend frame refreshes a row for a different record
+- **THEN** the row reflects the current record and clears stale display state
+
+#### Scenario: A multicast choice changes
+
+- **WHEN** a seeded action slot receives a different permitted choice
+- **THEN** the new action is readable and the runner signals the changed slot
+
+### Requirement: Level 9 tooltip and menu control delivery
+
+Level 9 SHALL keep structured Forever tooltip data consistent with rendered line state and reset supported pooled controls before reuse on both clients.
+
+#### Scenario: A matching tooltip instance changes
+
+- **WHEN** a displayed Forever tooltip receives an update for its primary or appended instance
+- **THEN** the next refresh queries live getters again and retains the original ordering
+
+#### Scenario: A line is consumed
+
+- **WHEN** a registered pre-call consumes a tooltip line
+- **THEN** the line is absent and its post-calls do not run
+
+#### Scenario: A tooltip request is denied
+
+- **WHEN** the simulated frame access check denies a delegated setter
+- **THEN** the getter does not replace the displayed data
+
+#### Scenario: A menu region is recycled
+
+- **WHEN** an attachment is released and reacquired
+- **THEN** it does not retain the former attachment's scripts or anchors
+
+#### Scenario: A help tip is dismissed
+
+- **WHEN** a watched help tip is forcibly hidden
+- **THEN** its old target cannot reactivate the released tip
+
+#### Scenario: An overlay is stopped
+
+- **WHEN** the owning frame disables an active glow
+- **THEN** its effect is released for reuse
+
+### Requirement: Level 9 shared UI refresh
+The runner SHALL use client quality keys and keep simulated control updates local to their receivers in both offline modes.
+
+#### Scenario: Forever palette refresh
+- **WHEN** an item quality override changes and the palette refreshes
+- **THEN** related colors reflect that change and the default stays available
+
+#### Scenario: Shared controls change state
+- **WHEN** an addon refreshes community rows, world quest pins or bag controls
+- **THEN** the controls reflect current fixture state and visibility
+
+#### Scenario: Forever bank selection
+- **WHEN** the selected bank tab changes
+- **THEN** paging and prompts use the selected tab
+
+### Requirement: Level 9 panel selection and refresh
+The offline runner SHALL apply client-specific selection, visibility and row state to level 9 panels in both simulator modes.
+
+#### Scenario: Icon filter or bank tab changes
+- **WHEN** a popup changes its filter or a Forever bank tab changes selection
+- **THEN** the selector uses current provider data and refreshes the selection
+
+#### Scenario: Era spell lookup
+- **WHEN** a spell button is outside the active pet or skill page bounds
+- **THEN** slot lookup returns three nil results
+
+#### Scenario: Help reopens
+- **WHEN** an addon toggles the hidden help panel outside kiosk mode
+- **THEN** the panel opens and can reflect ticket status updates
+
+#### Scenario: Statistics tree collapses
+- **WHEN** a Forever statistics category collapses
+- **THEN** the scroll layout excludes hidden children
+
+#### Scenario: Friendship faction changes
+- **WHEN** the requested faction differs from the current gossip faction
+- **THEN** reputation data excludes the unrelated friendship
+
+### Requirement: Callback inheritance across source load phases
+The inheritance generator SHALL resolve loader-created callback wrappers to their original function identities before checking inheritance.
+
+#### Scenario: A late row inherits a registry callback
+- **WHEN** a row inherits a wrapped registry method and both the original source and installed provider match
+- **THEN** the packaged row can use the parent method with independent callback state
+
+#### Scenario: A row supplies its own loader
+- **WHEN** the row implements its own OnLoad
+- **THEN** the generated registry methods leave that implementation intact
+
+### Requirement: Level 9 unit control state
+The runner SHALL share current unit, selection and control state across modeled menu actions and callbacks.
+
+#### Scenario: Unit selection changes
+- **WHEN** an addon selects a role or toggles a raid marker
+- **THEN** subsequent roster and marker queries reflect the change
+
+#### Scenario: Clear a frame attribute
+- **WHEN** a level 9 handler clears its own dispatch key
+- **THEN** the key is removed without recursive dispatch and the call reports whether the key existed
+
+#### Scenario: Existing Forever ping icon
+- **WHEN** the current unit receives or loses a ping
+- **THEN** its existing icon updates while direct template creation stays forbidden
+
+#### Scenario: Change content pages
+- **WHEN** a grid changes page
+- **THEN** it updates the visible entries and reuses frames
+
+#### Scenario: Cancel a held gamepad binding
+- **WHEN** a Forever binding is superseded while held
+- **THEN** its pending action is canceled
+
+### Requirement: Level 9 widget state removal
+The runner SHALL remove active widget state on a supported clear and withhold modeled status from a generic clear without a matching setter slot.
+
+#### Scenario: Reuse controls
+- **WHEN** scripts, a text selection, parent key or button texture are cleared
+- **THEN** subsequent events, insertion and reads do not reuse the cleared state
+
+#### Scenario: Clear visual overrides
+- **WHEN** fog, slice or radial state is cleared
+- **THEN** the affected getters return the initial simulated values without altering unrelated state
+
+#### Scenario: Inherited hook
+- **WHEN** a source-verified method is an empty extension hook
+- **THEN** the generator excludes it from the inherited methods manifest
+
+### Requirement: Level 9 interactive control state
+The runner SHALL maintain consistent playback and callback state for queue controls, tutorial watchers and reward rows.
+
+#### Scenario: Group playback
+- **WHEN** a playing animation group receives another true SetPlaying call
+- **THEN** the clock continues and the start callback does not repeat
+
+#### Scenario: A control changes state
+- **WHEN** a Forever queue changes readiness, a tutorial watcher leaves or a reward row changes data
+- **THEN** callbacks and displayed values use current fixture state
+
+### Requirement: Offline client panels and diagnostics
+The level 9 runner SHALL preserve failures through stock error observers, limit dump input to data inspection and expose client-specific panel behavior.
+
+#### Scenario: Diagnostic text contains a call
+- **WHEN** an addon submits a function call to the dump command
+- **THEN** neither mode executes the call and the runner records a default
+
+#### Scenario: Stock error panel observes a failure
+- **WHEN** the default handler receives an error after stock panel initialization
+- **THEN** the panel groups repeated messages with identical stacks and the runner retains the failure
+
+#### Scenario: Forever rows read fixture state
+- **WHEN** an addon updates a collection, tracking or companion row
+- **THEN** the row reflects the supplied Forever state without adding those helpers to Era
+
+### Requirement: Direct calls to verified client extension hooks
+Level 9 SHALL keep verified inherited hooks separate from substantive methods and report direct empty calls as defaults.
+
+#### Scenario: Inherited empty hook
+- **WHEN** the configured child shares an empty parent function and the matching packaged parent is explicitly marked as a hook
+- **THEN** the child hook is eligible for the separate hook list and direct calls count as defaults
+
+#### Scenario: Addon override
+- **WHEN** an addon replaces an empty hook with its own method
+- **THEN** the override runs without recording an empty client call
+
+#### Scenario: Last chat window cleared
+- **WHEN** the chat utility clears the last active window
+- **THEN** the alias returns nil and its modeled accessors distinguish it from a missing frame
+
+### Requirement: Button dispatch and native evidence
+The level 9 runner SHALL distinguish handled click phases from verified native outcomes.
+
+#### Scenario: Button remapped
+- **WHEN** a press resolves a different button from the unit disposition
+- **THEN** the runner resolves the unit again before invoking a supported callback
+
+#### Scenario: Native action
+- **WHEN** addon code submits a macro action to the offline click handler
+- **THEN** the handler reports the selected phase without executing the macro and the call lowers confidence
+
+### Requirement: Tracking controls and template evidence
+Level 9 SHALL preserve requested region layers and identify unsupported spell data and client-specific controls.
+
+#### Scenario: Unknown categories
+- **WHEN** addon code reads spell diminishing returns without a fixture
+- **THEN** the fallback limits confidence on either client
+
+#### Scenario: Forever tracking
+- **WHEN** a Forever fixture supplies categories and timer updates
+- **THEN** the status tray follows the fixture and releases expired items while Era exposes only the shared native API
+
+#### Scenario: Region layer
+- **WHEN** an addon creates a texture, line or mask with a layer and sublevel
+- **THEN** its initial draw layer and sublevel match those arguments
+
+#### Scenario: Recorded template rejection
+- **WHEN** the probe reproduces the forbidden template error on a different build
+- **THEN** it identifies the observation build and classifies the result as modeled
+
+### Requirement: Shared controls preserve receiver state
+Level 9 SHALL keep settings, message history and map state local to each receiver while sharing their client-defined callbacks.
+
+#### Scenario: Combined controls
+- **WHEN** an addon constructs a checkbox and a slider in the same row
+- **THEN** both settings, labels and the slider options remain accessible through the row
+
+#### Scenario: Scrolling messages
+- **WHEN** an addon creates a scrolling message frame and changes its size
+- **THEN** the intrinsic size handler invalidates line layout without discarding history
+
+#### Scenario: Separate maps
+- **WHEN** an addon adds a data provider to one canvas
+- **THEN** provider ownership and event registrations apply to that canvas
+
+### Requirement: Forever viewer caches
+The level 9 runner SHALL resolve Forever viewer data from the active fixture and preserve older totem return shapes.
+
+#### Scenario: Timed totem
+- **WHEN** a Forever totem supplies a rate and spell ID
+- **THEN** the viewer can use those fields and reuse the current frame's cache
+
+#### Scenario: Legacy fixture
+- **WHEN** a totem supplies neither optional field
+- **THEN** GetTotemInfo retains the original five results
+
+### Requirement: Attached scroll views and client control fixtures
+
+The offline runner SHALL bind grid rows to visible provider data and model supplied client controls on supported clients.
+
+#### Scenario: Grid changes range
+
+- **WHEN** an addon appends grid rows and scrolls to the end
+- **THEN** the last row exposes its data and the first offscreen row leaves the active range
+
+#### Scenario: Client controls consume fixture state
+
+- **WHEN** an addon supplies channel controls, Edit Mode settings or Forever tracker blocks
+- **THEN** selection, visibility or block layout follows the supplied state
+- **AND** the inventory distinguishes modeled behavior from measured evidence
+
+### Requirement: Interface control and startup simulation
+
+The offline runner SHALL use the active event registry and support client-specific control fixtures without executing console input or submitting reports.
+
+#### Scenario: Source replaces a registry before listener registration
+
+- **WHEN** a client registers a one-shot listener with a required payload or waits for several events
+- **THEN** the active registry delivers the callback once after its conditions are met
+
+#### Scenario: Supplied interface controls
+
+- **WHEN** an addon updates a dialog, scalable font, report category or console completion
+- **THEN** fixture controls reflect the client-specific state transition
+- **AND** a direct addon report submission raises the protected call error
+
+### Requirement: Reusable settings, notifications and encounter rows
+
+The offline runner SHALL preserve client-specific state transitions for supplied settings and alert controls and Forever encounter windows.
+
+#### Scenario: Settings controls release or lose focus
+
+- **WHEN** a loot or speech row is released or a Forever push-to-talk control locks mid-chord
+- **THEN** the released row stops receiving changes or the partial chord is discarded, respectively
+
+#### Scenario: Visible notification order changes
+
+- **WHEN** a queued social notification becomes visible
+- **THEN** its anchor follows the previous visible alert and container justification
+
+#### Scenario: Forever refreshes an encounter
+
+- **WHEN** an addon retains scroll position and the row count stays the same
+- **THEN** existing row objects reflect the updated session and discard obsolete fields
+- **AND** the container controls background opacity
+
+### Requirement: Panel lifetime and control state
+
+The offline runner SHALL support active panel subscriptions after source initialization and preserve client-specific control behavior.
+
+#### Scenario: Meter window reuse
+
+- **WHEN** a Forever meter window reopens
+- **THEN** the window receives updates once and retains saved preferences without restoring a stale encounter ID
+
+#### Scenario: Runtime subscriptions
+
+- **WHEN** a panel creates a frame or registers a callback after the loader finishes
+- **THEN** its subscriptions receive events while startup placeholders stay isolated
+
+#### Scenario: Control changes
+
+- **WHEN** a fixture changes a quick keybinding, roster selection, spell button or transform control
+- **THEN** the current button and menu state reflect that input on supported clients
+
+### Requirement: Main menu controls and error messages
+
+The level 9 runner SHALL expose client-specific menu and bag state and apply the client message filter when a stock error frame receives a message.
+
+#### Scenario: Bag layout uses the registered buttons
+
+- **WHEN** a populated bag bar computes layout with local UI source enabled
+- **THEN** it uses the same registered bags as the packaged simulator
+
+#### Scenario: Repeated errors reuse the message
+
+- **WHEN** a throttled error arrives twice with the same text and ID
+- **THEN** the second delivery reuses the first font string and any active flash expires on the simulated clock
+
+#### Scenario: Temporary suppression expires
+
+- **WHEN** Forever suppresses messages for one frame
+- **THEN** new external errors are hidden until the scheduled reset runs
+
+### Requirement: Social panel state and controls
+
+At level 9 the runner SHALL reflect supported social state in panel visibility, selection and status events. Forever controls SHALL remain scoped to the client inventory that defines them.
+
+#### Scenario: Availability changes while the social panel is open
+
+- **WHEN** a Forever character snapshot changes effective Quick Join availability after initialization with queue support
+- **THEN** the open panel updates its tabs, removes unavailable content and preserves other available options
+
+#### Scenario: Social system becomes unavailable
+
+- **WHEN** the social UI flag changes from enabled to disabled
+- **THEN** the runner delivers a single status event with the new state and the active panel closes
+
+#### Scenario: Invalid social settings
+
+- **WHEN** a Forever fixture supplies a non-boolean value for a social system or Quick Join flag
+- **THEN** the runner rejects that snapshot and retains the previous state
+
+#### Scenario: Shared panel and block actions
+
+- **WHEN** an addon toggles a registered panel or selects a blocked account by index
+- **THEN** both client simulations expose the current panel registration and an independent block selection
+
+### Requirement: Communities and invitation lifecycle
+
+Level 9 SHALL connect the stock community controls to club, stream and invitation state on both clients.
+
+#### Scenario: Reopening a panel
+
+- **WHEN** the player closes a community panel and opens it after the invitation list changes
+- **THEN** the named list releases its subscriptions while hidden and refreshes from the latest state when shown
+
+#### Scenario: Reviewing a ticket
+
+- **WHEN** a valid ticket response arrives after a link click
+- **THEN** the panel displays the pending ticket without joining the club and removes it when the club becomes subscribed
+
+#### Scenario: Ticket lifetime
+
+- **WHEN** a test creates a timed club ticket
+- **THEN** the native duration uses seconds and the resulting creation and expiry timestamps use microseconds
+
+#### Scenario: Club finder response timing
+
+- **WHEN** the client finds an existing club posting
+- **THEN** the caller can read the cache before the recruitment response arrives on the virtual clock
+
+#### Scenario: Restricted languages
+
+- **WHEN** a test configures available languages with restrictions
+- **THEN** the current locale respects restrictions while the recruitment dropdown can request the full ordered list

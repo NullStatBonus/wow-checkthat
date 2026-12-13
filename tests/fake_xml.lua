@@ -136,6 +136,10 @@ for w in ("Frame Button CheckButton EditBox ScrollFrame Slider StatusBar GameToo
     WIDGETS[w] = true
 end
 M.WIDGETS = WIDGETS
+local events9 = { EventEditBox = true, EventScrollFrame = true, EventButton = true }
+local function isWidget(tag, level9)
+    return WIDGETS[tag] or (level9 and events9[tag])
+end
 local REGION = { Texture = true, FontString = true, MaskTexture = true, Line = true }
 local PARTS_ON = false -- set by M.items(tree, caseless, animations, parts): level 9 reads a button's parts under their own tags
 local PART = { NormalTexture = "Normal", PushedTexture = "Pushed", HighlightTexture = "Highlight", DisabledTexture = "Disabled",
@@ -155,6 +159,7 @@ local function widget(el, anim)
         virtual = bool(a.virtual), intrinsic = bool(a.intrinsic), parent = a.parent, mixin = list(a.mixin),
         secureMixin = list(a.secureMixin), keyValues = {}, scripts = {}, children = {}, hidden = bool(a.hidden),
         text = a.text, id = a.id and tonumber(a.id) or nil,
+        historyLines = anim and el.tag == "EditBox" and tonumber(a.historyLines) or nil,
         -- #405: set only when the element writes it, so an inheriting instance can tell "not set" from false
         hiddenSet = a.hidden ~= nil or nil, setAllPoints = a.setAllPoints ~= nil and bool(a.setAllPoints) or nil }
     for _, m in ipairs(d.secureMixin) do d.mixin[#d.mixin + 1] = m end
@@ -185,7 +190,7 @@ local function widget(el, anim)
         elseif c.tag == "Scripts" then
             for _, s in ipairs(c.children) do
                 d.scripts[#d.scripts + 1] = { handler = s.tag, body = s.text, func = s.attrs["function"], method = s.attrs.method,
-                    inherit = s.attrs.inherit }
+                    inherit = s.attrs.inherit, intrinsicOrder = s.attrs.intrinsicOrder }
             end
         elseif c.tag == "Animations" then
             -- Offline level 9 (fix/l9-idle2): an <AnimationGroup parentKey="flashAnim"> is a child of its frame, its <Alpha>,
@@ -199,6 +204,8 @@ local function widget(el, anim)
                         for _, an in ipairs(g.children) do
                             if an.tag ~= "Scripts" and an.tag ~= "KeyValues" then
                                 gd.children[#gd.children + 1] = { type = an.tag, name = an.attrs.name, parentKey = an.attrs.parentKey, inherits = an.attrs.inherits,
+                                    duration = tonumber(an.attrs.duration), startDelay = tonumber(an.attrs.startDelay),
+                                    endDelay = tonumber(an.attrs.endDelay), order = tonumber(an.attrs.order),
                                     mixin = {}, keyValues = {}, scripts = {}, children = {} }
                             end
                         end
@@ -207,7 +214,7 @@ local function widget(el, anim)
                 end
             end
         elseif c.tag == "Frames" then
-            for _, f in ipairs(c.children) do if WIDGETS[f.tag] then d.children[#d.children + 1] = widget(f, anim) end end
+            for _, f in ipairs(c.children) do if isWidget(f.tag, anim) then d.children[#d.children + 1] = widget(f, anim) end end
         elseif c.tag == "Layers" then
             for _, layer in ipairs(c.children) do
                 for _, r in ipairs(layer.children) do if WIDGETS[r.tag] then d.children[#d.children + 1] = widget(r, anim) end end
@@ -227,14 +234,14 @@ local function widget(el, anim)
         elseif c.tag == "ScrollChild" then
             -- Level 9: keep both scrollChildName (for census frames) and the child widget (for addon XML templates with parentKey/children).
             for _, f in ipairs(c.children) do
-                if WIDGETS[f.tag] then
+                if isWidget(f.tag, anim) then
                     if f.attrs.name and not d.scrollChildName then d.scrollChildName = f.attrs.name end
                     local sc = widget(f, anim)
                     sc.scrollChild = true
                     d.children[#d.children + 1] = sc
                 end
             end
-        elseif WIDGETS[c.tag] and c.tag ~= "Font" then
+        elseif isWidget(c.tag, anim) and c.tag ~= "Font" then
             d.children[#d.children + 1] = widget(c, anim) -- a scroll child, a thumb texture
         end
     end
@@ -255,7 +262,7 @@ function M.items(tree, caseless, animations, parts)
             if tag == "Ui" or tag == "UI" then walk(el.children)
             elseif tag == "Script" then out[#out + 1] = { kind = "script", file = el.attrs.file, body = el.text }
             elseif tag == "Include" then out[#out + 1] = { kind = "include", file = el.attrs.file }
-            elseif WIDGETS[el.tag] then out[#out + 1] = { kind = "widget", def = widget(el, anim) }
+            elseif isWidget(el.tag, anim) then out[#out + 1] = { kind = "widget", def = widget(el, anim) }
             end
         end
     end

@@ -64,19 +64,19 @@ end
 -- Returns true when the error was recorded. Never raises. tag overrides the addon read from the message.
 function Errors.Record(msg, stack, tag)
     if not list or not isOpen() then return false end
-    local who = tag or addonOf(msg)
-    local text = tostring(msg):gsub("%c+", " ")
-    if #text > Errors.LEN then text = text:sub(1, Errors.LEN) end
     local sec = clock() or 0
-    -- Every line starts with the time and a counter, so no two lines are alike. A list of identical lines cannot show
-    -- where a step began, and a check that no error appeared would stay unverified.
-    serial = serial + 1
-    text = ("%d.%03d [%s] %s"):format(sec, serial % 1000, who, text)
     if win.sec ~= sec then win = { sec = sec, n = 0, said = false } end
     if win.n >= Errors.RATE then
         if not win.said then win.said = true; note(("dropped errors: over %d a second"):format(Errors.RATE)) end
         return false
     end
+    local who = tag or addonOf(msg)
+    local text = tostring(msg):gsub("%c+", " ")
+    if #text > Errors.LEN then text = text:sub(1, Errors.LEN) end
+    -- Every line starts with the time and a counter, so no two lines are alike. A list of identical lines cannot show
+    -- where a step began, and a check that no error appeared would stay unverified.
+    serial = serial + 1
+    text = ("%d.%03d [%s] %s"):format(sec, serial % 1000, who, text)
     win.n = win.n + 1
     list[#list + 1] = text
     while #list > Errors.MAX do table.remove(list, 1) end
@@ -87,24 +87,43 @@ end
 
 -- The handler to install, given the one that was set before. Its result is theirs.
 function Errors.Handler(prev)
+    local active = false
     return function(msg, ...)
+        if active then return end -- a previous handler called geterrorhandler() again
+        active = true
         local first = not inside
         if first then
             inside = true
             pcall(Errors.Record, msg, ns.Adapter.Stack)
         end
-        local ok, a, b, c = pcall(function(...) if prev then return prev(msg, ...) end end, ...)
+        local ok, a, b, c = true
+        if prev then ok, a, b, c = pcall(prev, msg, ...) end
+        active = false
         if first then inside = false end
         if not ok then note("the previous error handler raised an error"); return end -- never raise inside the game's handler
         return a, b, c
     end
 end
 
+-- LUA_WARNING is a separate event. Do not send it back through the handler.
+local warned = false
+function Errors.Warning(_, text)
+    if warned or ns.Adapter.IsSecret(text) or type(text) ~= "string" then return end
+    if not text:find("execution limit for addon CheckThat%s*$") then return end
+    warned = true
+    note("CheckThat exceeded the script execution limit")
+    Errors.Record("CheckThat exceeded the script execution limit", nil, "CheckThat")
+end
+
 -- Puts our handler first in the chain, unless it still is. Safe to call again: at run start and on trigger.
 function Errors.Hook()
-    local hooked, why = ns.Adapter.HookErrors(Errors.Handler)
+    local hooked, why = ns.Adapter.HookErrors(Errors.Handler, Errors.Record)
     local state = ns.Adapter.ErrorHookState()
-    if state ~= lastState then lastState = state; note("handler " .. state) end -- so a saved log says which way errors were read
+    if state ~= lastState then
+        lastState = state
+        note("handler " .. state)
+        if why == "observer" then note("observing client error frame") end
+    end
     return hooked, why
 end
 

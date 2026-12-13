@@ -109,6 +109,10 @@ Globals read as nil in this run (interface 11509):
 
 **Fix:** Ignore your own saved variable on a fresh-load test. If you see an unexpected name (such as a misspelled WoW API), fix the typo in your Lua code. To test with existing saved data, pass `savedVariables` in your `ct.test` options or `offline:` block.
 
+## Insecure scripts exceeded the execution limit
+
+If the game names CheckThat, save the report from `/ct log` before reloading. Include whether a run was open and the time of the warning. Keep the matching General.log lines for review. A warning without a stack cannot identify which call used the time.
+
 ## Steps stuck `unverified`
 
 **Symptom:** You clicked **Pass** in game (or waited on an automatic step), and the step recorded `unverified` with a reason such as:

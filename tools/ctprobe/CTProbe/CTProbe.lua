@@ -262,6 +262,9 @@ end
 local FIXTURES = {
     { "GetBuildInfo()", function() return GetBuildInfo() end },
     { "GetLocale()", function() return GetLocale() end },
+    { "C_ColorUtil.ConvertRGBToHSV(0,1,0)", function() return C_ColorUtil.ConvertRGBToHSV(0, 1, 0) end },
+    { "C_ColorUtil.ConvertRGBToHSV(0,0,0)", function() return C_ColorUtil.ConvertRGBToHSV(0, 0, 0) end },
+    { "C_ColorUtil.ConvertHSVToHSL(0,0.5,0.5)", function() return C_ColorUtil.ConvertHSVToHSL(0, 0.5, 0.5) end },
     { "GetCurrentRegion()", function() return GetCurrentRegion() end },
     { "GetItemInfo(6948)", function() return GetItemInfo(6948) end },
     { "C_Item.GetItemInfo(6948)", function() return C_Item.GetItemInfo(6948) end },
@@ -1051,6 +1054,7 @@ do
         if old.modifier and #(old.modifier.presses or {}) >= MOD_MAX then M.modifier = old.modifier end
         if old.chat and #(old.chat.order or {}) >= ORDER_MAX then M.chat.order = old.chat.order end
         if old.tooltip then M.tooltip = old.tooltip end
+        M.behavior = old.behavior
         if old.widgets then M.widgets = old.widgets end -- v17: the widget readings are slow to repeat, and a collect run spans reloads
         CTProbeDB.measure = M
         M.build = table.concat({ GetBuildInfo() }, " ")
@@ -1294,6 +1298,7 @@ local function itemInfo(id, instantOnly)
     local e = { name = name, quality = r[4], level = r[5], equipLoc = r[10], icon = r[11], bindType = type(r[15]) == "number" and r[15] or nil }
     local nils = {}
     for p = 2, r.n do if r[p] == nil then nils[#nils + 1] = p - 1 end end
+    if type(r[9]) == "number" and r[9] > 0 and r[9] % 1 == 0 then e.maxStack = r[9] end -- GetItemInfo return 8 after pcall
     e.nReturns = r.n - 1 -- v17: how many values the client returns, and which of them are nil
     if #nils > 0 then e.nilReturns = nils end
     if inst then
@@ -2770,28 +2775,41 @@ end
 SLASH_CTPROBE1 = "/ctp"
 local function measureBehavior()
     CTProbeDB.measure = CTProbeDB.measure or {}
-    local out = { clickOrder = {}, dragAnchor = nil, editOrder = {} }
+    local version, build, _, interface = GetBuildInfo()
+    local out = { build = version .. "." .. build, interface = interface, clickOrder = {}, editOrder = {} }
+    CTProbeDB.measure.behavior = out
     local btn = CreateFrame("Button", nil, UIParent)
     btn:SetSize(40, 20); btn:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     btn:SetMovable(true)
     for _, ev in ipairs({ "OnMouseDown", "OnMouseUp", "PreClick", "OnClick", "PostClick" }) do
         btn:SetScript(ev, function(_, button) out.clickOrder[#out.clickOrder + 1] = ev .. ":" .. tostring(button) end)
     end
-    pcall(btn.Click, btn, "LeftButton", false)
-    pcall(btn.StartMoving, btn); pcall(btn.StopMovingOrSizing, btn)
+    local clicked = pcall(btn.Click, btn, "LeftButton", false)
+    local started = pcall(btn.StartMoving, btn)
+    local stopped = pcall(btn.StopMovingOrSizing, btn)
     local pt = btn.GetPoint and select(1, btn:GetPoint(1))
     out.dragAnchor = pt
     local eb = CreateFrame("EditBox", nil, UIParent)
     eb:SetAutoFocus(false)
     eb:SetScript("OnTextChanged", function(self, user) out.editOrder[#out.editOrder + 1] = "changed:" .. tostring(self:GetText()) .. ":" .. tostring(user) end)
-    pcall(eb.SetText, eb, "a")
-    pcall(eb.Insert, eb, "b")
-    CTProbeDB.measure.behavior = out
+    local set = pcall(eb.SetText, eb, "a")
+    local inserted = pcall(eb.Insert, eb, "b")
+    out.insertedText = (eb:GetText() or ""):find("b", 1, true) ~= nil
+    out.complete = clicked and started and stopped and set and inserted and pt ~= nil and #out.clickOrder > 0
+    btn:Hide()
+    eb:Hide()
+    if not out.complete then say("behavior incomplete"); return end
     say("behavior measured: clicks=" .. #out.clickOrder .. " anchor=" .. tostring(out.dragAnchor) .. " edits=" .. #out.editOrder)
 end
 
 SlashCmdList.CTPROBE = function(msg)
     if msg == "build" then build()
+    elseif msg == "inventory" or msg:match("^inventory%s") then
+        if valueRun or collectBusy or (CTProbeDB and CTProbeDB.collect and CTProbeDB.collect.running) then
+            say("inventory: wait for the existing scan to finish")
+        else
+            ctNS.inventory(msg:match("^inventory%s*(.-)%s*$"))
+        end
     elseif msg == "behavior" then measureBehavior()
     elseif msg == "clear" then if log then wipe(log) end; say("cleared")
     elseif msg == "now" then probe()
@@ -2813,5 +2831,5 @@ SlashCmdList.CTPROBE = function(msg)
     elseif msg == "life" then
         for _, l in ipairs(log or early) do if l:find("life", 1, true) then print(l) end end -- the whole log, all sessions
     elseif msg:match("^taint") then taint(msg:match("^taint%s*(%S*)"))
-    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, harvest, shapes, values, collect, gaps, life, clear") end
+    else say("button=" .. tostring(b and b:IsShown()) .. "; /ctp inventory, measure, item <id>, tooltip scan, now, taint, tooltip, budget, record, record <call>, record arm, harvest, shapes, values, collect, gaps, life, clear") end
 end

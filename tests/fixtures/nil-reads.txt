@@ -29,3 +29,7 @@ CreateFont
 # Secret values: both clients have it (tools/clients), and the fake client has no protected value. Core/Adapter.lua reads every
 # wrapped answer through it, so a value the game hides reads nil (#67).
 issecretvalue
+
+# The minimal TOC stub exercises the legacy handler. Both clients expose the display observer tested in test_errors.lua.
+ScriptErrorsFrame
+hooksecurefunc

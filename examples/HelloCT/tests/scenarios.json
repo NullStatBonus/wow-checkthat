@@ -1,0 +1,52 @@
+{
+  "era": {
+    "bags": {
+      "checks": [
+        "bag updates",
+        "bag updates after a second one"
+      ],
+      "eventSequence": [
+        {
+          "event": "ADDON_LOADED",
+          "source": "simulator"
+        },
+        {
+          "event": "BAG_UPDATE",
+          "source": "injected"
+        },
+        {
+          "event": "BAG_UPDATE",
+          "source": "injected"
+        }
+      ]
+    },
+    "report": [
+      "facts"
+    ]
+  },
+  "forever": {
+    "bags": {
+      "checks": [
+        "bag updates",
+        "bag updates after a second one"
+      ],
+      "eventSequence": [
+        {
+          "event": "ADDON_LOADED",
+          "source": "simulator"
+        },
+        {
+          "event": "BAG_UPDATE",
+          "source": "injected"
+        },
+        {
+          "event": "BAG_UPDATE",
+          "source": "injected"
+        }
+      ]
+    },
+    "report": [
+      "facts"
+    ]
+  }
+}
