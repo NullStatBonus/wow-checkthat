@@ -167,6 +167,8 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_MapCanvas", "Blizzard_SharedMapDataProviders", "Blizzard_ChatFrame",
     "Blizzard_ManagedFrameSystem", "Blizzard_Minimap", "Blizzard_UIWidgets", "Blizzard_PagedContent", "Blizzard_ObjectiveTracker",
     "Blizzard_SpellSearch", "Blizzard_SharedTalentUI", "Blizzard_VisualAlerts", "Blizzard_CooldownViewer",
+    "Blizzard_UIPanelTemplates", "Blizzard_ColorPickerFrame", "Blizzard_Narration",
+    "Blizzard_TradeSkillUI", "Blizzard_PVPMatch", "Blizzard_PlayerChoice", "Blizzard_ActionBarController",
     "Blizzard_SettingsDefinitions_Frame", "Blizzard_CombatAudioAlerts",
     "Blizzard_Settings_Shared", "Blizzard_AddonList", "Blizzard_SocialToast", "Blizzard_Channels",
     "Blizzard_GuildControlUI", "Blizzard_GuildRename", "Blizzard_Communities", "Blizzard_AddFriend", "Blizzard_SocialUIShared", "Blizzard_FriendsFrame",
@@ -179,6 +181,10 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_MainMenuBarBagButtons", "Blizzard_OverrideActionBar", "Blizzard_GameMenu",
     "Blizzard_POIButton", "Blizzard_AccessibilityTemplates", "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game" }
 M.LATE_SKIP = {
+    -- Offline controls do not start a screen reader or load choice UI on login.
+    ["Blizzard_Narration/Blizzard_NarrationSourceMouse.lua"] = true,
+    ["Blizzard_Narration/Blizzard_NarrationManager.lua"] = true,
+    ["Blizzard_PlayerChoice/Blizzard_PlayerChoice_Bootstrap.lua"] = true,
     -- These files register input mode or group targeting on startup.
     ["Blizzard_Gamepad/Core.lua"] = true,
     ["Blizzard_Gamepad/UI/CinematicMovie.lua"] = true,
@@ -324,7 +330,11 @@ function M.index(folder, client, late)
               local filename = rel:match("[^/]+$")
               -- Definitions only. Skip settings registration, event routing and startup.
               local include = true
-              if addon == "Blizzard_Gamepad" or addon == "Blizzard_GamepadActionBars" or addon == "Blizzard_GamepadTargeting" then
+              if addon == "Blizzard_PlayerChoice" then
+                  include = client == "forever" and (filename == "Blizzard_PlayerChoiceOptionBase.lua"
+                      or filename == "Blizzard_PlayerChoiceNormalOptionTemplate.lua" or filename == "Blizzard_PlayerChoiceTimer.lua"
+                      or filename == "Blizzard_PlayerChoiceToggleButton.lua" or filename == "Blizzard_PlayerChoice.lua")
+              elseif addon == "Blizzard_Gamepad" or addon == "Blizzard_GamepadActionBars" or addon == "Blizzard_GamepadTargeting" then
                   include = client == "forever"
               elseif addon == "Blizzard_SettingsDefinitions_Frame" then
                   include = rel == "CombatAudioAlertConstants.lua" or rel == "CombatAudioAlertUtil.lua"
@@ -470,6 +480,9 @@ function M.sandbox(index, st, late)
             if loading and currentAddon == "Blizzard_ObjectiveTracker" and k == "EventUtil" then
                 return { ContinueAfterAllEvents = function() end }
             end
+            if loading and currentAddon == "Blizzard_PlayerChoice" and k == "RegisterGameMenuEscHandler" then
+                return function() end
+            end
             -- Register only the mail definitions. The fixture owns interaction events.
             if loading and currentAddon == "Blizzard_MailFrame" and k == "RegisterPlayerInteraction" then
                 return function() end
@@ -570,6 +583,13 @@ function M.sandbox(index, st, late)
             if chunk and id:match("^Blizzard_TokenUI/.*Blizzard_TokenUI%.lua$") then
                 scope = setmetatable({ UIPanelWindows = {} }, { __index = E, __newindex = E })
             end
+            -- Choice widgets call the live layout handler, including addon overrides.
+            if chunk and id == "Blizzard_PlayerChoice/Blizzard_PlayerChoiceOptionBase.lua" then
+                scope = setmetatable({}, { __newindex = E, __index = function(_, key)
+                    if key == "DefaultWidgetLayout" then return _G.DefaultWidgetLayout end
+                    return E[key]
+                end })
+            end
             local audioManager = id == "Blizzard_CombatAudioAlerts/Blizzard_CombatAudioAlertManager.lua"
             -- The CVar registry is a private SharedXMLBase frame. Keep its live cache
             -- and callbacks local to these helpers. Era also loads the constants there.
@@ -600,6 +620,7 @@ function M.sandbox(index, st, late)
                     rawset(E, patch, override)
                 end
                 local dialogs = addonName == "Blizzard_StaticPopup_Game"
+                    or id == "Blizzard_PlayerChoice/Blizzard_PlayerChoiceOptionBase.lua"
                 local previous = rawget(E, "StaticPopupDialogs")
                 if dialogs then rawset(E, "StaticPopupDialogs", copyRows(previous)) end
                 local saved

@@ -143,6 +143,8 @@ return { client="forever", build="1.60.1.71346",
     {"MoneyFormatterConfigMixin","fake_moneydisplay.lua","GetDenominationAbbreviation GetDenominationAtlas GetDenominationFullText GetDisplayMode GetMinDenomination GetShowMinDenominationAtZero GetTextureMarkupOptions GetValueFormatter GetZeroDisplayMode GetZeroDisplayText Init SetDisplayMode SetMinDenomination SetShowMinDenominationAtZero SetTextureMarkupOptions SetValueFormatter SetZeroDisplayMode SetZeroDisplayText","GameTooltipMoneyFormat"},
     -- Blizzard_NamePlates/Blizzard_NamePlateComponent.lua
     {"NamePlateComponentMixin","fake_platedriver.lua","IsShowOnlyName IsWidgetsOnlyMode SetShowOnlyName SetWidgetsOnlyMode","NamePlateAurasMixin NamePlateCastingBarMixin NamePlateClassificationFrameMixin NamePlateHealthBarMixin NamePlateRaidTargetMixin"},
+    -- Blizzard_Narration/Blizzard_NarrationUtil.lua
+    {"NarrationSkipTooltipsMixin","fake_controls.lua","NarrationNavigationShouldSkipTooltips","KeyBindingButtonMixin SettingsButtonControlMixin SettingsCheckboxControlMixin SettingsCheckboxSliderControlMixin SettingsCheckboxWithButtonControlMixin SettingsCheckboxWithColorSwatchControlMixin SettingsColorSwatchControlMixin SettingsColorSwatchMixin SettingsListSectionHeaderMixin SettingsSliderControlMixin"},
     -- Blizzard_ObjectiveTracker/Blizzard_ObjectiveTrackerBlock.lua
     {"ObjectiveTrackerBlockMixin","fake_trackermodules.lua","AddCustomRegion AddObjective AddProgressBar AddRightEdgeFrame AddTimerBar AdjustRightEdgeOffset AdjustSlideAnchor ForEachUsedLine FreeLine FreeUnusedLines GetExistingLine GetLine Init OnAddedRegion OnHeaderClick OnHeaderEnter OnHeaderLeave Reset SetHeader SetStringText UpdateHighlight","BonusObjectiveBlockMixin ObjectiveTrackerAnimBlockMixin ObjectiveTrackerQuestPOIBlockMixin"},
     {"ObjectiveTrackerBlockMixin","fake_trackermodules.lua","AddCustomRegion AddObjective AddProgressBar AddRightEdgeFrame AddTimerBar AdjustRightEdgeOffset ForEachUsedLine Free FreeLine FreeUnusedLines GetExistingLine GetLine HasActiveAnim OnAddedRegion OnHeaderClick OnHeaderEnter OnHeaderLeave Reset SetHeader SetStringText UpdateHighlight","AutoQuestPopupBlockMixin"},
@@ -159,6 +161,9 @@ return { client="forever", build="1.60.1.71346",
     {"PanningModelSceneMixin","fake_modelscene.lua","TransitionToModelSceneID","CharacterModelSceneMixin"},
     -- Blizzard_UnitFrame/Shared/PartyMemberFrame.lua
     {"PartyMemberAuraMixin","fake_partyframes.lua","ParseAllAuras UpdateAurasInternal UpdateMemberAuras","PetFrameMixin"},
+    -- Blizzard_PlayerChoice/Blizzard_PlayerChoiceOptionBase.lua
+    {"PlayerChoiceBaseOptionTemplateMixin","fake_companionchoices.lua","AlignSections CollectAlignedSectionMaxHeights FadeOut GetAtlasDataForRarity GetFillerFrame GetItemQualityForRarity GetMinOptionHeight GetTextureKit OnHide OnLoad OnSelected SetMinHeight SetupButtons SetupOptionText SetupTextureKitOnRegions SetupWidgets WidgetInit WidgetsLayout","PlayerChoiceNormalOptionGridTemplateMixin"},
+    {"PlayerChoiceBaseOptionTemplateMixin","fake_companionchoices.lua","AlignSections CollectAlignedSectionMaxHeights FadeOut GetAtlasDataForRarity GetFillerFrame GetItemQualityForRarity GetTextureKit OnHide OnLoad OnSelected Reset SetMinHeight Setup SetupTextureKitOnRegions SetupWidgets WidgetInit WidgetsLayout","PlayerChoiceNormalOptionTemplateMixin"},
     -- Blizzard_UnitFrame/Shared/CompactUnitFrame.lua
     {"PrivateAuraAnchorSettingsContainerMixin","fake_privateaurasettings.lua","GetAuraOrganizationType GetBigDefensiveAuraSize GetBuffAuraSize GetBuffBorderScale GetDebuffAuraSize GetDebuffBorderScale GetPowerBarUsedHeight SetAuraOrganizationType SetBigDefensiveAuraSize SetBuffAuraSize SetBuffBorderScale SetDebuffAuraSize SetDebuffBorderScale SetPowerBarUsedHeight","BasePrivateAuraBehaviorMixin CompactUnitIndividualPrivateAuraAnchorMixin ContainerPrivateAuraBehaviorMixin"},
     -- Blizzard_SharedXMLBase/ProxyUtil.lua
@@ -318,6 +323,9 @@ return { client="forever", build="1.60.1.71346",
     {"ObjectiveTrackerModuleMixin","fake_trackermodules.lua","OnBlockHeaderEnter OnBlockHeaderLeave OnFreeBlock","InitiativeTasksObjectiveTrackerMixin"},
     -- Blizzard_ObjectiveTracker/Blizzard_ObjectiveTrackerShared.lua
     {"ObjectiveTrackerSlidingMixin","fake_trackermodules.lua","OnEndSlide","AchievementObjectiveTrackerMixin AdventureObjectiveTrackerMixin BonusObjectiveBlockMixin BonusObjectiveTrackerMixin CampaignQuestObjectiveTrackerMixin InitiativeTasksObjectiveTrackerMixin MonthlyActivitiesObjectiveTrackerMixin ObjectiveTrackerAnimBlockMixin ObjectiveTrackerBlockMixin ObjectiveTrackerModuleMixin ObjectiveTrackerQuestPOIBlockMixin ProfessionsRecipeTrackerMixin QuestObjectiveTrackerMixin UIWidgetObjectiveTrackerMixin WorldQuestObjectiveTrackerMixin"},
+    -- Blizzard_PlayerChoice/Blizzard_PlayerChoiceOptionBase.lua
+    {"PlayerChoiceBaseOptionTemplateMixin","fake_companionchoices.lua","OnShow","PlayerChoiceNormalOptionTemplateMixin"},
+    {"PlayerChoiceBaseOptionTemplateMixin","fake_companionchoices.lua","OnShow SetupHeader SetupRewards SetupSubHeader SetupTextFonts","PlayerChoiceNormalOptionGridTemplateMixin"},
     -- Blizzard_SharedXML/Shared/Scroll/ScrollBoxListView.lua
     {"ScrollBoxListViewMixin","fake_scrollview.lua","PrepareScrollToElementData PrepareScrollToElementDataByPredicate","ScrollBoxListBiaxalViewMixin ScrollBoxListGridViewMixin ScrollBoxListLinearViewMixin ScrollBoxListSequenceViewMixin"},
     -- Blizzard_Settings_Shared/Blizzard_SettingControls.lua

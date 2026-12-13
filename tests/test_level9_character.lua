@@ -17515,4 +17515,170 @@ for _,client in ipairs({"era","forever"}) do
         end)
     end
 end
+for _,client in ipairs({"era","forever"}) do
+    local function compactTest(name,fn)
+        test("compact control gaps: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local env,source=_G,H.uiSourceDir(client)
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=source,clock={start=1},
+                inspectUISource=source and function(_,scope) env=scope end})
+            st.onUIFailure=function(path) error(path) end
+            local f=CreateFrame("Button","CompactControlTest")
+            f.unit,f.displayedUnit,f.optionTable="player","player",{}
+            fn(f,f.optionTable,env,st)
+        end)
+    end
+    compactTest("arena overrides party options",function(f,o)
+        o.displayBuffs,o.displayDebuffs,o.displayDispelDebuffs=true,true,true
+        o.displayOnlyDispellableDebuffs,o.displayLargerRoleSpecificDebuffs=true,true
+        o.healthText,o.pvpHealthText="health","perc"
+        o.healthBarColor,o.healthBarColorBG={},{}
+        o.raidFramesDispelIndicatorType,o.raidFramesCenterBigDefensive=7,true
+        o.displayPowerBar,o.displayOnlyHealerPowerBars,o.showDispelIndicatorOverlay=true,true,true
+        o.dispelIndicatorOverlayType,o.dispelIndicatorOverlayAnimation,o.dispelIndicatorAnimatedBorder=3,2,true
+        o.pvpDisplayPowerBar,o.pvpDisplayOnlyHealerPowerBars=false,false
+        T.eq(CompactUnitFrame_GetOptionCustomHealthBarColors(f),o.healthBarColor)
+        T.eq(CompactUnitFrame_GetOptionCustomHealthBarColorBG(f),o.healthBarColorBG)
+        T.ok(CompactUnitFrame_GetOptionDisplayDispelDebuffs(f))
+        o.displayDebuffs=false
+        T.eq(CompactUnitFrame_GetOptionDisplayDispelDebuffs(f),false)
+        for _,arena in ipairs({false,true}) do
+            f.groupType=arena and CompactRaidGroupTypeEnum.Arena or CompactRaidGroupTypeEnum.Party
+            T.eq(CompactUnitFrame_GetOptionDisplayBuffs(f),not arena)
+            T.eq(CompactUnitFrame_GetOptionDisplayDebuffs(f),arena)
+            T.eq(CompactUnitFrame_GetOptionDisplayOnlyDispellableDebuffs(f),not arena)
+            T.eq(CompactUnitFrame_GetOptionDisplayLargerRoleSpecificDebuffs(f),not arena)
+            T.eq(CompactUnitFrame_GetOptionShowBigDefensive(f),not arena)
+            T.eq(CompactUnitFrame_GetOptionHealthText(f,o),arena and "perc" or "health")
+            T.eq(CompactUnitFrame_GetOptionDispelIndicatorType(f),arena and Enum.RaidDispelDisplayType.Disabled or 7)
+            if client=="era" then
+                T.eq(CompactUnitFrame_GetOptionDisplayPowerBar(f,o),not arena)
+                T.eq(CompactUnitFrame_GetOptionDisplayOnlyHealerPowerBars(f,o),not arena)
+                T.eq(CompactUnitFrame_GetOptionShowDispelIndicatorOverlay(f),not arena)
+            else
+                T.eq(CompactUnitFrame_GetOptionDispelIndicatorOverlayType(f),not arena and 3)
+                T.eq(CompactUnitFrame_GetOptionDispelIndicatorOverlayAnimation(f),not arena and 2)
+                T.eq(CompactUnitFrame_GetOptionDispelIndicatorAnimatedBorder(f),not arena)
+            end
+        end
+    end)
+    compactTest("click forwarding and visibility subscriptions",function(f,o,env)
+        f.centerStatusIcon=CreateFrame("Button")
+        CompactUnitFrame_OnLoad(f)
+        T.ok(f:IsEventRegistered("GROUP_JOINED"))
+        T.eq(f.maxBuffs,0)
+        function f:Click(button) self.clicked=button end
+        f.centerStatusIcon:GetScript("OnClick")(f.centerStatusIcon,"RightButton")
+        T.eq(f.clicked,"RightButton")
+        local watcher={}
+        CompactUnitFrame_SubscribeToVisibilityChanged(f,watcher,function(w,frame)
+            T.eq(w,watcher)
+            T.eq(frame,f)
+            w.visible=frame:IsShown()
+        end)
+        f:Hide()
+        CompactUnitFrame_OnHide(f)
+        T.eq(watcher.visible,false)
+        f:Show()
+        CompactUnitFrame_OnShow(f)
+        T.eq(watcher.visible,true)
+        CompactUnitFrame_UnsubscribeToVisibilityChanged(f,watcher)
+        f:Hide()
+        CompactUnitFrame_OnVisiblityChanged(f)
+        T.eq(watcher.visible,true)
+        H.stub(env,"CompactUnitFrame_UpdateAll",function(frame,avoid)
+            frame.avoided=client=="era" and avoid or frame.avoidPrivateAuraAnchorChange
+        end)
+        CompactUnitFrame_UpdateAllFromEditMode(f)
+        T.ok(f.avoided)
+        T.eq(f.avoidPrivateAuraAnchorChange,nil)
+    end)
+    compactTest("range fading and phase distance boundary",function(f,o,env)
+        local distance=62500
+        H.stub(env,"UnitDistanceSquared",function() return distance,true end)
+        H.stub(env,"UnitInRange",function() return false,true end)
+        H.stub(env,"EditModeManagerFrame",{IsEditModeActive=function() return false end})
+        H.stub(env,"UnitHasIncomingResurrection",function() return true end)
+        o.fadeOutOfRange,o.displayIncomingResurrect=true,true
+        f.centerStatusIcon=CreateFrame("Button")
+        f.centerStatusIcon.texture=f:CreateTexture()
+        T.eq(CompactUnitFrame_GetRangeAlpha(f),.5)
+        T.eq(f:GetAlpha(),128/255)
+        T.eq(CompactUnitFrame_GetCenterStatusIconState(f),"IncomingResurrection")
+        T.eq(f.centerStatusIcon.texture:GetAtlas(),"RaidFrame-Icon-Rez")
+        CompactUnitFrame_UpdateDistance(f)
+        T.eq(CompactUnitFrame_IsWithinDistanceThreshold(f),false)
+        distance=62499
+        CompactUnitFrame_UpdateDistance(f)
+        T.eq(CompactUnitFrame_IsWithinDistanceThreshold(f),true)
+        o.displayIncomingResurrect=false
+        H.stub(env,"UnitInRange",function() return false,false end)
+        CompactUnitFrame_UpdateInRange(f)
+        T.eq(f:GetAlpha(),1)
+        T.eq(f.centerStatusIcon:IsShown(),false)
+    end)
+    compactTest("health percentage, incoming heals and unknown level",function(f,o,env,st)
+        st.character.set({player={health=1,maxHealth=3}})
+        f.statusText=f:CreateFontString()
+        o.displayStatusText,o.healthText=true,"perc"
+        H.stub(env,"UnitIsConnected",function() return true end)
+        CompactUnitFrame_UpdateStatusText(f)
+        T.eq(f.statusText:GetText(),"34%")
+        H.stub(env,"UnitGetIncomingHeals",function(_,who) return who and 5 or 9 end)
+        H.stub(env,"UnitGetTotalAbsorbs",function() return 3 end)
+        H.stub(env,"UnitGetTotalHealAbsorbs",function() end)
+        T.same({CompactUnitFrame_GetHealthValuesActual(f)},{5,9,3,0})
+        T.same({CompactUnitFrame_GetHealthValues(f)},{5,9,3,0})
+        f.LevelFrame=CreateFrame("Frame")
+        f.LevelFrame.LevelText,f.LevelFrame.HighLevelTexture=f:CreateFontString(),f:CreateTexture()
+        o.showLevel=true
+        H.stub(env,"UnitLevel",function() return -1 end)
+        CompactUnitFrame_UpdateLevel(f)
+        T.eq(f.LevelFrame.LevelText:IsShown(),false)
+        T.ok(f.LevelFrame.HighLevelTexture:IsShown())
+    end)
+    compactTest("threat preview, selected border and disconnected power",function(f,o,env)
+        f.aggroHighlight,f.aggroFlash=f:CreateTexture(),f:CreateTexture()
+        f.displayAggroFlash,f.explicitAggroFlash=true,true
+        f.LoseAggroAnim={IsPlaying=function(self) return self.playing end,Play=function(self) self.playing=true end}
+        CompactUnitFrame_UpdateAggroFlash(f)
+        T.ok(f.LoseAggroAnim.playing)
+        o.displayAggroHighlight,f.explicitThreatSituation=true,3
+        f.aggroHighlight:Hide()
+        CompactUnitFrame_UpdateAggroHighlight(f)
+        T.ok(f.aggroHighlight:IsShown())
+        f.explicitThreatSituation=0
+        CompactUnitFrame_UpdateAggroHighlight(f)
+        T.eq(f.aggroHighlight:IsShown(),false)
+        f.HealthBarsContainer={border=f:CreateTexture()}
+        o.selectedBorderColor=CreateColor(1,0,0,1)
+        H.stub(env,"UnitIsUnit",function(_,b) return b=="target" end)
+        CompactUnitFrame_UpdateHealthBorder(f)
+        T.eq(select(2,f.HealthBarsContainer.border:GetVertexColor()),0)
+        f.powerBar=CreateFrame("StatusBar")
+        H.stub(env,"UnitIsConnected",function() return false end)
+        CompactUnitFrame_UpdatePowerColor(f)
+        T.eq(f.powerBar:GetStatusBarColor(),.5)
+    end)
+    compactTest("loot widget registration and self menu",function(f,o,env)
+        H.stub(env,"UnitWidgetSet",function() return 17 end)
+        f.WidgetContainer={}
+        function f.WidgetContainer:RegisterForWidgetSet(id,layout,_,unit) self.id,self.unit=id,unit end
+        function f.WidgetContainer:UnregisterForWidgetSet() self.id=nil end
+        f.classificationIndicator,f.PlayerLevelDiffFrame,f.HealthBarsContainer,f.name=f:CreateTexture(),CreateFrame("Frame"),CreateFrame("Frame"),f:CreateFontString()
+        CompactUnitFrame_UpdateWidgetSet(f)
+        T.eq(f.WidgetContainer.id,17)
+        CompactUnitFrame_UpdateLootFrame(f)
+        T.eq(f.WidgetContainer.id,561)
+        T.eq(f.WidgetContainer.unit,"player")
+        T.eq(f:GetScale(),.75)
+        T.eq(f.name:IsShown(),false)
+        CompactUnitFrame_ClearWidgetSet(f)
+        T.eq(f.WidgetContainer.id,nil)
+        H.stub(env,"UnitPopup_OpenMenu",function(kind,data) f.menu=kind..data.unit end)
+        CompactUnitFrame_OpenMenu(f,"player")
+        T.eq(f.menu,"SELFplayer")
+    end)
+end
 W.finish()

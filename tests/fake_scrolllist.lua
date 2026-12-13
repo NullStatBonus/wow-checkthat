@@ -306,6 +306,73 @@ api("HybridScrollFrame_CreateButtons", function(f, template, x, y, first, relati
 end, true)
 api("HybridScrollFrame_GetButtons", function(f) return f.buttons end)
 api("HybridScrollFrame_GetButtonIndex", function(f, button) return tIndexOf(f.buttons, button) end)
+api("HybridScrollFrame_OnLoad",function(f) f:EnableMouse(true) end)
+api("HybridScrollFrameScrollChild_OnLoad",function(f) f:GetParent().scrollChild=f end)
+for key,direction in pairs({Up=1,Down=-1}) do
+    local field="scroll"..key
+    api("HybridScrollFrameScroll"..key.."_OnLoad",function(b)
+        b:GetParent():GetParent()[field]=b
+        b:Disable()
+        b:RegisterForClicks("LeftButtonUp","LeftButtonDown")
+        b.direction=direction
+    end)
+end
+api("HybridScrollFrameScrollButton_OnClick",function(b,_,down)
+    if not down then b:SetScript("OnUpdate",nil); return end
+    b.timeSinceLast=b.timeToStart or -0.2
+    b:SetScript("OnUpdate",HybridScrollFrameScrollButton_OnUpdate)
+    HybridScrollFrame_OnMouseWheel(b.parent or b:GetParent():GetParent(),b.direction)
+    PlaySound(SOUNDKIT.U_CHAT_SCROLL_BUTTON)
+end)
+api("HybridScrollFrameScrollButton_OnUpdate",function(b,elapsed)
+    b.timeSinceLast=b.timeSinceLast+elapsed
+    if b.timeSinceLast<(b.updateInterval or 0.08) then return end
+    if not IsMouseButtonDown("LeftButton") then b:SetScript("OnUpdate",nil)
+    elseif b:IsMouseOver() then
+        local f=b.parent or b:GetParent():GetParent()
+        HybridScrollFrame_OnMouseWheel(f,b.direction,b.stepSize or f.buttonHeight/3)
+        b.timeSinceLast=0
+    end
+end)
+api("HybridScrollBar_Disable",function(bar)
+    bar:Disable()
+    for _,key in ipairs({"ScrollDownButton","ScrollUpButton"}) do
+        local b=child(bar,key)
+        if b then b:Disable() end
+    end
+end)
+api("HybridScrollFrame_ExpandButton",function(f,offset,height)
+    f.largeButtonTop,f.largeButtonHeight=math.floor(offset+0.5),math.floor(height+0.5)
+    HybridScrollFrame_SetOffset(f,f.scrollBar:GetValue())
+end)
+api("HybridScrollFrame_CollapseButton",function(f) f.largeButtonTop,f.largeButtonHeight=nil,nil end)
+api("HybridScrollFrame_SetPercentageHeight",function(f,p) HybridScrollFrame_SetOffset(f,p*(f.totalHeight or 0)) end)
+api("HybridScrollFrame_GetVisiblePercentage",function(f)
+    local total=f.totalHeight or 0
+    return total==0 and 0 or f.scrollChild:GetHeight()/total
+end)
+api("HybridScrollFrame_GetScrollPercentage",function(f)
+    local range=(f.totalHeight or 0)-f.scrollChild:GetHeight()
+    return range==0 and 0 or (f.offset or 0)/range
+end)
+api("HybridScrollFrame_ScrollToIndex",function(f,index,height)
+    local top,visible=0,f:GetHeight()
+    for i=1,index do
+        local h=height(nil,i)
+        if i==index then
+            local offset=0
+            if top+h>visible then
+                local step=f.scrollBar:GetValueStep()
+                local goal=top-math.max(0,visible-h)/2
+                offset=goal+step-goal%step
+                if offset>top then offset=offset-step end
+            end
+            f.scrollBar:SetValue(offset)
+            break
+        end
+        top=top+h
+    end
+end)
 api("HybridScrollFrame_SetOffset", function(f, offset)
     local h, top, large = f.buttonHeight, f.largeButtonTop, f.largeButtonHeight
     local index, pixels

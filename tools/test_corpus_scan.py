@@ -232,6 +232,15 @@ class CoverageTest(unittest.TestCase):
 
 class ProbeTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_untagged_dialog_callbacks_distinguish_noop_from_action(self):
+        keys = [("tableMethods", "StaticPopupDialogs.CONFIRM_GUILD_RENAME_REFUND." + k)
+                for k in ("OnCancel", "OnAccept")]
+        got = cov.probe("forever", keys)
+        self.assertEqual(got[keys[0]][0], "defaulted")
+        self.assertTrue(got[keys[0]][1].endswith("(nothing)"))
+        self.assertEqual(got[keys[1]][0], "modeled")
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_forbidden_template_and_ping_hook_evidence(self):
         ping = ("templates", "UnitPingIconFrameTemplate")
         control = ("templates", "CTUnknownTemplate")

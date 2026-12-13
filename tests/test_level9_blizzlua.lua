@@ -10443,4 +10443,214 @@ do
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    local label="merchant control gaps: "..client.." "
+    local era=client=="era"
+    local function start()
+        T.finally(H.snapshot())
+        local dir,g=H.uiSourceDir(client)
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=dir,inspectUISource=dir and function(_,env) g=env end})
+        st.onUIFailure=function(path,err) error(path.." "..tostring(err)) end
+        g=g or _G
+        local f=CreateFrame("Frame")
+        H.stub(g,"MerchantFrame",f)
+        f.page,f.selectedTab=1,1
+        return g,f
+    end
+    test(label.."paging closes merchant splits and defers visible refresh",function()
+        local g,f=start()
+        local updates,cancels=0,0
+        H.stub(g,"MerchantFrame_Update",function() updates=updates+1 end)
+        H.stub(g,"StackSplitFrame",CreateFrame("Frame"))
+        H.stub(g,era and "StackSplitFrameCancel_Click" or "StackSplitCancelButton_OnClick",function() cancels=cancels+1 end)
+        H.stub(g,"MerchantPrevPageButton",CreateFrame("Button"))
+        H.stub(g,"MerchantNextPageButton",CreateFrame("Button"))
+        H.stub(g,"MerchantRepairItemButton",CreateFrame("Button"))
+        g.MerchantRepairItemButton:Hide()
+        g.StackSplitFrame.owner=g._G.MerchantItem1ItemButton
+        g.MerchantNextPageButton:Disable()
+        MerchantFrame_OnMouseWheel(f,-1)
+        T.eq(f.page,1)
+        g.MerchantNextPageButton:Enable()
+        MerchantFrame_OnMouseWheel(f,-1)
+        T.eq(f.page,2)
+        T.eq(cancels,1)
+        g.StackSplitFrame.owner=f
+        MerchantFrame_OnMouseWheel(f,1)
+        T.eq(f.page,1)
+        T.eq(cancels,1)
+        MerchantFrame_OnEvent(f,"MERCHANT_UPDATE")
+        T.eq(f.update,true)
+        MerchantFrame_OnUpdate(f,0)
+        T.eq(updates,3)
+        f:Hide()
+        MerchantFrame_OnEvent(f,"MERCHANT_UPDATE")
+        MerchantFrame_OnUpdate(f,0)
+        T.eq(f.update,false)
+        T.eq(updates,3)
+    end)
+    test(label.."item costs, buyback and split limits",function()
+        local g,f=start()
+        local b=CreateFrame("Button")
+        b:SetID(7)
+        local purchase,popup,limit
+        H.stub(g,"BuyMerchantItem",function(i,n) purchase={i,n} end)
+        H.stub(g,"StaticPopup_Show",function(key,link) popup={key,link} end)
+        H.stub(g,"BuybackItem",function(i) purchase=i end)
+        MerchantItemButton_OnLoad(b)
+        b:SplitStack(3)
+        T.same(purchase,{7,3})
+        b.price,b.link=1500000,"item:42"
+        MerchantItemButton_OnClick(b,"RightButton")
+        T.same(popup,{"CONFIRM_HIGH_COST_ITEM","item:42"})
+        T.same({f.itemIndex,f.count,f.price},{7,1,1500000})
+        H.stub(g,"GetMerchantItemMaxStack",function() return 20 end)
+        H.stub(g,"GetMerchantItemLink",function() return b.link end)
+        H.stub(g,"HandleModifiedItemClick",function() return false end)
+        H.stub(g,"IsModifiedClick",function(key) return key=="SPLITSTACK" end)
+        H.stub(g,"GetMoney",function() return 42 end)
+        H.stub(g,"GetMerchantItemCostInfo",function() return 1 end)
+        H.stub(g,"GetMerchantItemCostItem",function(_,i) if i==1 then return 12,3,"item:2" end end)
+        H.stub(g.C_Item,"GetItemCount",function() return 8 end)
+        if era then
+            H.stub(g,"GetMerchantItemInfo",function() return nil,nil,10,2,nil,nil,nil,true end)
+            H.stub(g,"OpenStackSplitFrame",function(n) limit=n end)
+        else
+            H.stub(g.C_MerchantFrame,"GetItemInfo",function() return {price=10,stackCount=2,hasExtendedCost=true} end)
+            H.stub(g.StackSplitFrame,"OpenStackSplitFrame",function(_,n) limit=n end)
+        end
+        MerchantItemButton_OnModifiedClick(b)
+        T.eq(limit,5)
+        f.selectedTab=2
+        function b:SetItemButtonScale(scale) self.scale=scale end
+        MerchantItemBuybackButton_OnLoad(b)
+        T.eq(b:IsEventRegistered("MERCHANT_UPDATE"),true)
+        MerchantItemButton_OnClick(b,"RightButton")
+        T.eq(purchase,7)
+    end)
+    test(label.."currency quantities, tooltip and alternative cost spacing",function()
+        local g,f=start()
+        local token=CreateFrame("Button")
+        H.stub(g._G,"MerchantToken1",token)
+        token.currencyID=42
+        local count=token:CreateFontString()
+        token.count,token.Count=count,count
+        H.stub(g.C_CurrencyInfo,"GetCurrencyInfo",function() return {quantity=100000} end)
+        MerchantFrame_UpdateCurrencyAmounts()
+        T.eq(count:GetText(),"*")
+        if not era then
+            f.numCurrencies=1
+            MerchantFrame_UpdateCurrencyButton(token)
+            T.eq(token:GetWidth(),100)
+        end
+        H.stub(g,"GameTooltip",{SetOwner=function(self,o) self.o=o end,SetCurrencyByID=function(self,id) self.id=id end})
+        MerchantFrame_ShowCurrencyTooltip(token)
+        T.eq(g.GameTooltip.o,token)
+        T.eq(g.GameTooltip.id,42)
+        H.stub(g,"GetMerchantItemCostInfo",function() return 2 end)
+        H.stub(g,"GetMerchantItemCostItem",function(_,i) if i~=2 then return 12,3,"item:2" end end)
+        H.stub(g,"AltCurrencyFrame_Update",function() end)
+        for i=1,3 do
+            local b=CreateFrame("Button")
+            H.stub(g._G,"MerchantItem1AltCurrencyFrameItem"..i,b)
+            b:SetWidth(20)
+        end
+        T.eq(MerchantFrame_UpdateAltCurrency(11,1,true),44)
+        T.eq(g._G.MerchantItem1AltCurrencyFrameItem2.item,3)
+        T.eq(g._G.MerchantItem1AltCurrencyFrameItem3:IsShown(),false)
+    end)
+    test(label.."repair state and delayed item quality",function()
+        local g,f=start()
+        local all,item=CreateFrame("Button"),CreateFrame("Button")
+        all.Icon=all:CreateTexture()
+        H.stub(g,"MerchantRepairAllButton",all)
+        H.stub(g,"MerchantRepairItemButton",item)
+        H.stub(g,"CanMerchantRepair",function() return true end)
+        H.stub(g,"GetRepairAllCost",function() return 0,false end)
+        if era then
+            H.stub(g,"MerchantRepairText",f:CreateFontString())
+            H.stub(g,"MerchantRepairAllIcon",all.Icon)
+        else
+            H.stub(g,"CanGuildBankRepair",function() return false end)
+            H.stub(g,"MerchantGuildBankRepairButton",CreateFrame("Button"))
+            H.stub(g,"MerchantSellAllJunkButton",CreateFrame("Button"))
+        end
+        MerchantFrame_OnEvent(f,"PLAYER_MONEY")
+        T.eq(item:GetWidth(),36)
+        T.eq(all:IsEnabled(),false)
+        H.stub(g,"GetRepairAllCost",function() return 30,true end)
+        MerchantFrame_UpdateCanRepairAll()
+        T.eq(all:IsEnabled(),true)
+        MerchantFrame_RegisterForQualityUpdates()
+        T.eq(f:IsEventRegistered("GET_ITEM_INFO_RECEIVED"),true)
+        f.page=2
+        local slot
+        H.stub(g,"GetMerchantNumItems",function() return 11 end)
+        H.stub(g,"GetMerchantItemLink",function(i) slot=i return "item:43" end)
+        H.stub(g,"MerchantFrameItem_UpdateQuality",function(_,link) T.eq(link,"item:43") end)
+        MerchantFrame_OnEvent(f,"GET_ITEM_INFO_RECEIVED")
+        T.eq(slot,11)
+        T.eq(f:IsEventRegistered("GET_ITEM_INFO_RECEIVED"),false)
+    end)
+    test(label.."opening resets page and updates the selected tab",function()
+        local g,f=start()
+        f.page=3
+        local calls={}
+        for _,name in ipairs({"ShowUIPanel","MerchantFrame_UpdateCurrencies","MerchantFrame_UpdateMerchantInfo",
+            "MerchantFrame_UpdateBuybackInfo","MerchantFrame_CloseStackSplitFrame","StaticPopup_Hide","HideUIPanel"}) do
+            H.stub(g,name,function() calls[#calls+1]=name end)
+        end
+        if not era then
+            f.FilterDropdown=CreateFrame("Frame")
+            function f.FilterDropdown:Update() self.updated=true end
+            H.stub(g.C_GameRules,"IsGameRuleActive",function() return false end)
+            H.stub(g.C_MerchantFrame,"GetNumJunkItems",function() return 0 end)
+            local junk=CreateFrame("Button")
+            junk.Icon=junk:CreateTexture()
+            H.stub(g,"MerchantSellAllJunkButton",junk)
+        end
+        MerchantFrame_MerchantShow()
+        T.eq(f.page,1)
+        T.eq(f.lastTab,1)
+        T.eq(calls[era and 4 or 3],"MerchantFrame_UpdateMerchantInfo")
+        f.selectedTab=2
+        MerchantFrame_Update()
+        T.eq(calls[era and 6 or 5],"MerchantFrame_UpdateBuybackInfo")
+        MerchantFrame_MerchantClosed()
+        T.eq(calls[8],"HideUIPanel")
+    end)
+    if not era then
+        test(label.."gamepad switches, limited currency and buyback hover",function()
+            local g=start()
+            for _,name in ipairs({"MerchantFrameCloseButton","MerchantNextPageButton","MerchantPrevPageButton",
+                "MerchantPageTurnIndicatorLeft","MerchantPageTurnIndicatorRight","MerchantBuyBackItem"}) do
+                H.stub(g,name,CreateFrame("Button"))
+            end
+            MerchantFrame_InitializeGamepad()
+            T.eq(g.MerchantNextPageButton:IsShown(),false)
+            MerchantFrame_UninitializeGamepad()
+            T.eq(g.MerchantNextPageButton:IsShown(),true)
+            T.eq(g.MerchantPageTurnIndicatorLeft:IsShown(),false)
+            H.stub(g.C_Item,"GetLimitedCurrencyItemInfo",function() return "Marks",23,4,12,9 end)
+            T.same(MerchantFrame_GetLimitedCurrencyItemInfo("item:4"),{name="Marks",iconFileID=23,quantity=4,maxQuantity=12,totalEarned=9})
+            local b=CreateFrame("Button")
+            b.name,b.texture="Token",45
+            b:SetID(2)
+            H.stub(g.C_Item,"GetItemQualityColor",function() return 1,1,1 end)
+            local info,specs=MerchantFrame_GetProductInfo(b)
+            T.same(info,{name="Token",texture=45,index=2,color={1,1,1,1}})
+            T.same(specs,{})
+            H.stub(g,"GameTooltip",{SetOwner=function() end,SetBuybackItem=function(self,i) self.i=i end})
+            H.stub(g,"GameTooltip_HideResetCursor",function() end)
+            H.stub(g,"GetNumBuybackItems",function() return 4 end)
+            MerchantBuyBackButton_OnEnter(b)
+            T.eq(g.GameTooltip.i,4)
+            T.eq(g.MerchantBuyBackItem.itemHover,2)
+            MerchantBuyBackButton_OnLeave()
+            T.eq(g.MerchantBuyBackItem.itemHover,nil)
+        end)
+    end
+end
+
 W.finish()

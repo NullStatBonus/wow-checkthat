@@ -3063,6 +3063,161 @@ test("interface control gaps: partial source leaves fixture panels and mail regi
     T.eq(UIPanelWindows.TokenFrame,original)
 end)
 
+for _,client in ipairs({"era","forever"}) do
+    local function helper(label,fn)
+        test("panel helper gaps: "..client.." "..label,function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            st.onUIFailure=function(path) error(path) end
+            fn()
+        end)
+    end
+    helper("vector fourth component, mutation and copies",function()
+        local v=CreateVector4D(0,3,0,4)
+        T.eq(v:GetLength(),5)
+        T.eq(v:GetLengthSquared(),25)
+        local other=CreateVector4D(0,1,0,2)
+        T.eq(v:Dot(other),11)
+        local sum=Vector4D_AddVector(v,other)
+        T.same({sum:GetXYZW()},{0,4,0,6})
+        T.ok(AreVector4DEqual(Vector4D_SubtractVector(sum,other),v))
+        T.eq(AreVector4DEqual(nil,nil),true)
+        T.eq(AreVector4DEqual(nil,v),false)
+        T.eq(v:IsEqualTo(sum),false)
+        T.same({Vector4D_NormalizeVector(v):GetXYZW()},{0,0.6,0,0.8})
+        local scaled=Vector4D_ScaleVector(2,v)
+        T.eq(scaled:DivideBy(2),scaled)
+        T.ok(scaled:IsEqualTo(v))
+        T.same({v:GetXYZW()},{0,3,0,4})
+    end)
+    helper("hybrid rows scroll to a visible step without clipping tall entries",function()
+        local f=CreateFrame("ScrollFrame")
+        f:SetHeight(50)
+        local child=CreateFrame("Frame",nil,f)
+        HybridScrollFrameScrollChild_OnLoad(child)
+        child:SetHeight(50)
+        f.totalHeight=200
+        f.offset=30
+        T.eq(HybridScrollFrame_GetVisiblePercentage(f),0.25)
+        T.eq(HybridScrollFrame_GetScrollPercentage(f),0.2)
+        f.totalHeight=50
+        T.eq(HybridScrollFrame_GetScrollPercentage(f),0)
+        f.scrollBar=CreateFrame("Slider",nil,f)
+        f.scrollBar:SetMinMaxValues(0,300)
+        f.scrollBar:SetValueStep(5)
+        local function height(_,i) return i==4 and 70 or 20 end
+        HybridScrollFrame_ScrollToIndex(f,2,height)
+        T.eq(f.scrollBar:GetValue(),0)
+        HybridScrollFrame_ScrollToIndex(f,3,height)
+        T.eq(f.scrollBar:GetValue(),30)
+        HybridScrollFrame_ScrollToIndex(f,4,height)
+        T.eq(f.scrollBar:GetValue(),60)
+        local b=CreateFrame("Button",nil,f.scrollBar)
+        HybridScrollFrameScrollDown_OnLoad(b)
+        T.eq(f.scrollDown,b)
+        T.eq(b.direction,-1)
+        T.eq(b:IsEnabled(),false)
+    end)
+    helper("four repeated search characters clear focus",function()
+        local f=CreateFrame("EditBox")
+        local count=0
+        function f:ClearFocus() count=count+1 end
+        for _,s in ipairs({"aaa","baaa","baaaa"}) do f:SetText(s); BagSearch_OnChar(f,"a") end
+        T.eq(count,1)
+    end)
+    helper("action transitions distinguish hiding and showing",function()
+        local bar=CreateFrame("Frame")
+        bar:Hide()
+        bar.slideOut={Play=function(self,entering) self.entering=entering end}
+        BeginActionBarTransition(bar,false)
+        T.eq(bar:IsShown(),true)
+        T.eq(bar.hideOnFinish,true)
+        BeginActionBarTransition(bar,true)
+        T.eq(bar.hideOnFinish,false)
+        T.eq(bar.slideOut.entering,true)
+    end)
+    if client=="era" then
+        helper("craft count stops at zero and one hundred",function()
+            local box=CreateFrame("EditBox")
+            H.stub(_G,"TradeSkillInputBox",box)
+            box:SetNumber(99)
+            TradeSkillFrameIncrement_OnClick()
+            TradeSkillFrameIncrement_OnClick()
+            T.eq(box:GetNumber(),100)
+            box:SetNumber(1)
+            TradeSkillFrameDecrement_OnClick()
+            TradeSkillFrameDecrement_OnClick()
+            T.eq(box:GetNumber(),0)
+        end)
+    else
+        helper("scoreboard alternate rows and previous color alpha",function()
+            T.eq(PVPMatchUtil.GetColorIndex(0,true),2)
+            T.eq(PVPMatchUtil.GetColorIndex(1,false),3)
+            local frame=CreateFromMixins(ColorPickerFrameMixin)
+            frame.previousValues={r=1,g=0,b=0.4,a=0}
+            T.same({frame:GetPreviousValues()},{1,0,0.4,0})
+        end)
+        helper("narration regions forward without losing description",function()
+            local parent={}
+            NarrationUtil.SetStaticName(parent,"Choice")
+            NarrationUtil.SetStaticDescription(parent,"Select an option")
+            local child={NarrationGetForwardedRegion=function() return parent end}
+            local r=NarrationUtil.ResolveForwardedRegion(child)
+            T.eq(r,parent)
+            local info=NarrationUtil.CreateNarrationInfo(r:NarrationGetName(),2,"button",r:NarrationGetDescription(),{index=2,total=3})
+            T.same(info,{name="Choice",triggerType=2,context="button",description="Select an option",indexInfo={index=2,total=3}})
+        end)
+        helper("narration hides private text and formats slider boundaries",function()
+            local box=Mixin(CreateFrame("EditBox"),NarrationEditBoxMixin)
+            box:SetText("hidden input")
+            box.narrationHideText=true
+            box.instructionText="Filter"
+            T.eq(box:NarrationGetName(),"Filter")
+            T.eq(box:NarrationGetDescription(),NARRATION_STATUS_HIDDEN)
+            Mixin(box,NarrationSearchBoxMixin)
+            T.eq(box:NarrationGetName(),NARRATION_STATUS_HIDDEN)
+            T.eq(box:NarrationGetDescription(),nil)
+            box.narrationLabel="Search"
+            T.eq(box:NarrationGetDescription(),NARRATION_STATUS_HIDDEN)
+            box:SetText("")
+            T.eq(box:NarrationGetDescription(),"Filter")
+            local slider=Mixin(CreateFrame("Slider"),NarrationSliderMixin)
+            slider:SetMinMaxValues(1,10)
+            slider:SetValue(4)
+            slider:SetNarrationValueFormatter(function(v,low,high) return (v-low).."/"..(high-low) end)
+            T.eq(slider:NarrationGetDescription(),"3/9")
+            T.eq(NarrationUtil.MakeNarrationString("A",nil,"","B"),"A"..NARRATION_SEPARATOR.."B")
+        end)
+        helper("player choice notifies its parent after sending",function()
+            local order={}
+            H.stub(C_PlayerChoice,"SendPlayerChoiceResponse",function(id) order[#order+1]=id end)
+            local b=CreateFromMixins(PlayerChoiceBaseOptionButtonTemplateMixin)
+            b.buttonID=45
+            b.parentOption={OnSelected=function() order[#order+1]="selected" end}
+            b:OnConfirm()
+            T.same(order,{45,"selected"})
+        end)
+    end
+end
+
+test("panel helper gaps: loading choices cannot register menu handlers or replace live dialogs",function()
+    T.finally(H.snapshot())
+    local calls=0
+    H.stub(_G,"RegisterGameMenuEscHandler",function() calls=calls+1 end)
+    local dialogs={CONFIRM_PLAYER_CHOICE={text="original"}}
+    H.stub(_G,"StaticPopupDialogs",dialogs)
+    local base="Blizzard_PlayerChoice/Blizzard_PlayerChoiceOptionBase.lua"
+    local main="Blizzard_PlayerChoice/Blizzard_PlayerChoice.lua"
+    local index={files={base,main},text={
+        [base]={path=base,text=[[StaticPopupDialogs.CONFIRM_PLAYER_CHOICE={text="local"}]]},
+        [main]={path=main,text=[[RegisterGameMenuEscHandler(1,function() end)]]},
+    }}
+    local env,report=dofile("tests/fake_uisource.lua").sandbox(index,{},true)
+    T.eq(#report.loaded,2)
+    T.eq(calls,0)
+    T.eq(dialogs.CONFIRM_PLAYER_CHOICE.text,"original")
+    T.eq(env.StaticPopupDialogs.CONFIRM_PLAYER_CHOICE.text,"local")
+end)
+
 local function interfaceTest(name,fn,client)
     client=client or "forever"
     test("interface control gaps: "..client.." "..name,function()

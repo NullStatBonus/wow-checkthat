@@ -6,10 +6,210 @@ local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, 
 local both = W.both
 
 for _, client in ipairs({ "era", "forever" }) do
-    local function utilityClient()
+    local function utilityClient(inspect)
         T.finally(H.snapshot())
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
-            level8 = true, level9 = true, uiSource = H.uiSourceDir(client) })
+            level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
+    end
+    do
+        local source
+        local function stub(key,fn)
+            H.stub(_G,key,fn)
+            if source then H.stub(source,key,fn) end
+        end
+        local function check(name,fn)
+            test("chat dock gaps: "..client.." "..name,function()
+                local st=utilityClient(function(_,env) source=env end)
+                st.onUIFailure=function(path) error("chat dock failed: "..path) end
+                fn()
+            end)
+        end
+        check("tab width, insertion and scroll alignment",function()
+            local dock=CreateFrame("Frame")
+            local scroll=CreateFrame("ScrollFrame",nil,dock)
+            local over=CreateFrame("Button",nil,dock)
+            dock.scrollFrame,dock.overflowButton,dock.insertHighlight=scroll,over,CreateFrame("Frame")
+            over.width=20
+            over:Hide()
+            scroll:SetWidth(150)
+            local size,overflow,width=FCFDock_CalculateTabSize(dock,2)
+            T.eq(size,client=="era" and 75 or 62.5)
+            T.eq(overflow,false)
+            T.eq(width,client=="forever" and 125 or nil)
+            T.eq(FCFDock_CalculateTabSize(dock,1),90)
+            scroll:SetWidth(120)
+            scroll.dynTabSize,scroll.numDynFrames,scroll.selectedDynIndex=60,4,4
+            local x=0
+            scroll.GetHorizontalScroll=function() return x end
+            scroll.SetHorizontalScroll=function(_,v) x=v end
+            stub("FCFDockOverflowButton_UpdatePulseState",function(b) return b==over end)
+            T.eq(FCFDock_ScrollToSelectedTab(dock),true)
+            scroll:GetScript("OnUpdate")(scroll,.05)
+            T.eq(x,60)
+            scroll:GetScript("OnUpdate")(scroll,.1)
+            T.eq(x,120)
+            scroll:GetScript("OnUpdate")(scroll,.1)
+            T.eq(scroll:GetScript("OnUpdate"),nil)
+            dock.primary=ChatFrame1
+            dock.DOCKED_CHAT_FRAMES={ChatFrame1,ChatFrame2,ChatFrame3,ChatFrame4,ChatFrame5}
+            ChatFrame1.isStaticDocked=true
+            for i=2,5 do
+                local t=_G["ChatFrame"..i.."Tab"]
+                _G["ChatFrame"..i].isStaticDocked=false
+                t.GetLeft,t.GetRight=function() return i*60 end,function() return i*60+60 end
+            end
+            T.eq(FCFDock_GetInsertIndex(dock,ChatFrame2,280,0),5)
+            FCFDock_PlaceInsertHighlight(dock,ChatFrame2,280,0)
+            T.eq(select(2,dock.insertHighlight:GetPoint()),ChatFrame4Tab)
+            FCFDock_HideInsertHighlight(dock)
+            T.eq(dock.insertHighlight:IsShown(),false)
+            FCFDock_OnPrimarySizeChanged(dock)
+            T.eq(dock.leftTab,3)
+            stub("FCFDock_UpdateTabs",function(d) return d==dock end)
+            dock:GetScript("OnUpdate")(dock)
+            T.eq(dock.leftTab,nil)
+            T.eq(dock:GetScript("OnUpdate"),nil)
+        end)
+        check("dock membership, selection and redocking",function()
+            local dock=CreateFrame("Frame")
+            dock.DOCKED_CHAT_FRAMES={}
+            dock.overflowButton={list=CreateFrame("Frame")}
+            dock.insertHighlight=CreateFrame("Frame")
+            stub("FCFDock_UpdateTabs",function(d) d.isDirty=false end)
+            stub("FCFTab_UpdateColors",function() end)
+            stub("PanelTemplates_TabResize",function() end)
+            for _,f in ipairs({ChatFrame1,ChatFrame2,ChatFrame4}) do
+                f.isDocked=nil
+                f.buttonFrame=CreateFrame("Frame")
+                f.minimizeButton=CreateFrame("Button")
+                f.buttonFrame.minimizeButton=f.minimizeButton
+                f.HasGamepadFocus=function() return false end
+            end
+            FCFDock_SetPrimary(dock,ChatFrame1)
+            T.eq(dock.selected,ChatFrame1)
+            FCFDock_AddChatFrame(dock,ChatFrame2)
+            FCFDock_AddChatFrame(dock,ChatFrame4,2)
+            FCFDock_AddChatFrame(dock,ChatFrame4)
+            T.eq(#FCFDock_GetChatFrames(dock),3)
+            T.eq(FCFDock_GetChatFrames(dock)[2],ChatFrame4)
+            T.eq(FCFDock_GetNewTabAnchor(dock),ChatFrame2Tab)
+            T.ok(FCFDock_HasDockedChatFrame(dock,ChatFrame4))
+            T.eq(ChatFrame4.minimizeButton:IsShown(),false)
+            dock.selected=ChatFrame4
+            FCFDock_RemoveChatFrame(dock,ChatFrame4)
+            T.eq(dock.selected,ChatFrame1)
+            T.eq(ChatFrame4.isDocked,nil)
+            T.eq(ChatFrame4.minimizeButton:IsShown(),true)
+            ChatFrame2:ClearAllPoints()
+            FCFDock_ForceReanchoring(dock)
+            T.eq(select(2,ChatFrame2:GetPoint()),ChatFrame1)
+        end)
+        check("visibility, resize and interaction",function()
+            local f=ChatFrame4
+            f.isDocked,f.isLocked=false,false
+            f.ScrollBar,f.ResizeButton,f.ScrollToBottomButton=CreateFrame("Frame"),CreateFrame("Button"),CreateFrame("Button")
+            FCF_HideOnFadeFinished(f)
+            T.eq(FCF_IsValidChatFrame(f),nil)
+            FCF_CheckShowChatFrame(f)
+            T.eq(FCF_IsValidChatFrame(f),1)
+            stub("FCF_GetCurrentChatFrame",function() return f end)
+            FCF_ToggleLock()
+            T.eq(f.isLocked,true)
+            FCF_ToggleLock()
+            FCF_SetExpandedUninteractable(f,true)
+            T.eq(f.ResizeButton:IsShown(),false)
+            FCF_ToggleUninteractable()
+            T.eq(f.ResizeButton:IsShown(),true)
+            T.eq(f.ScrollBar:GetPoint(2),client=="era" and "BOTTOM" or "BOTTOMLEFT")
+            f.ScrollToBottomButton:Hide()
+            FCF_UpdateScrollbarAnchors(f)
+            T.eq(select(2,f.ScrollBar:GetPoint(2)),f.ResizeButton)
+            f.buttonFrame=CreateFrame("Frame")
+            f.GetLeft,f.GetRight=function() return 5 end,function() return 100 end
+            f.buttonSide=nil
+            T.eq(FCF_UpdateButtonSide(f),1)
+            T.eq(f.buttonSide,"left")
+            T.eq(FCF_UpdateButtonSide(f),nil)
+            FCF_SetTabPosition(f,7)
+            T.eq(select(4,ChatFrame4Tab:GetPoint()),9)
+        end)
+        check("color preview, opacity and cancellation",function()
+            local f=ChatFrame4
+            stub("FCF_GetCurrentChatFrame",function() return f end)
+            stub("FCF_GetCurrentChatFrameID",function() return 4 end)
+            stub("CHAT_FRAME_TEXTURES",{"Background"})
+            H.stub(ColorPickerFrame,"GetColorRGB",function() return 1,.5,0 end)
+            H.stub(ColorPickerFrame,"GetColorAlpha",function() return .25 end)
+            FCF_SetChatWindowBackGroundColor()
+            FCF_SetChatWindowOpacity()
+            T.eq(f.oldAlpha,client=="era" and .75 or .25)
+            T.eq(ChatFrame4Background:GetVertexColor(),1)
+            FCF_CancelWindowColorSettings({r=0,g=0,b=1,a=.75})
+            T.eq(ChatFrame4Background:GetVertexColor(),0)
+            T.eq(ChatFrame4Background:GetAlpha(),client=="era" and 64/255 or 191/255)
+        end)
+        check("saved positions and dock order",function()
+            local f=ChatFrame4
+            stub("GetChatWindowSavedDimensions",function() return 304,150 end)
+            stub("GetChatWindowSavedPosition",function() return "TOPLEFT",.25,-.5 end)
+            FCF_RestorePositionAndDimensions(f)
+            T.eq(f:GetWidth(),304)
+            T.eq(f:GetHeight(),150)
+            T.eq(select(4,f:GetPoint()),GetScreenWidth()*.25)
+            T.eq(select(5,f:GetPoint()),GetScreenHeight()*-.5)
+            ChatFrame4Tab:SetWidth(40)
+            ChatFrame2Tab:SetWidth(80)
+            T.eq(FCF_TabCompare(f,ChatFrame2),true)
+            local slots={}
+            stub("SetChatWindowDocked",function(id,slot) slots[id]=slot end)
+            GENERAL_CHAT_DOCK.DOCKED_CHAT_FRAMES={ChatFrame1,f,ChatFrame2}
+            FCF_SaveDock()
+            T.eq(slots[4],2)
+            T.eq(slots[2],3)
+            stub("FCF_GetCurrentChatFrame",function() return f end)
+            f.isLocked=false
+            stub("FCF_SetLocked",function(frame,v) frame.isLocked=v end)
+            FCF_ToggleLockOnDockedFrame()
+            T.eq(f.isLocked,true)
+            T.eq(ChatFrame2.isLocked,true)
+        end)
+        check("copy preserves docked lock state",function()
+            local f=ChatFrame4
+            local font
+            stub("FCF_GetChatWindowInfo",function() return "Test",17,0,.5,1,.6,true,false,nil,true end)
+            stub("CHAT_FRAME_TEXTURES",{"Background"})
+            stub("FCF_SetChatWindowFontSize",function(_,frame,size) if frame==f then font=size end end)
+            f.isDocked,f.isLocked=1,true
+            f.ResizeButton=CreateFrame("Button")
+            f.ScrollBar=nil
+            FCF_CopyChatSettings(f,ChatFrame1)
+            T.eq(f.isLocked,true)
+            T.eq(f.oldAlpha,.6)
+            T.eq(font,17)
+            T.eq(f.isUninteractable,true)
+            f.isDocked=nil
+            FCF_CopyChatSettings(f,ChatFrame1)
+            T.eq(f.isLocked,false)
+        end)
+        check("popup and message routing",function()
+            local key,id
+            stub("StaticPopup_Show",function(k,_,_,data) key,id=k,data end)
+            stub("FCF_GetCurrentChatFrameID",function() return 4 end)
+            FCF_RenameChatWindow_Popup()
+            T.eq(key,"NAME_CHAT")
+            T.eq(id,4)
+            FCF_NewChatWindow()
+            T.eq(id,nil)
+            FCF_ResetAllWindows()
+            T.eq(key,"RESET_CHAT")
+            FCF_RedockAllWindows()
+            T.eq(key,"CONFIRM_REDOCK_CHAT")
+            local filter
+            stub("ChatHistory_GetAllAccessIDsByChanSender",function(v) return {v,42} end)
+            FCF_RemoveAllMessagesFromChanSender({RemoveMessagesByPredicate=function(_,fn) filter=fn end},17)
+            T.eq(filter("",0,0,0,0,17,12),false)
+            T.eq(filter("",0,0,0,0,12,42),true)
+        end)
     end
     if client=="era" then
         local label="guild status gaps: "
