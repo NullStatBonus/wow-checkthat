@@ -15,6 +15,76 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+test("combat log source isolation: load only complete menu definitions", function()
+    local U=dofile("tests/fake_uisource.lua")
+    local dir="Blizzard_CombatLog/"
+    local function index(stop)
+        local root=W.tmpTree({
+            [dir.."Blizzard_CombatLog_Classic.toc"]="Classic/Blizzard_CombatLog.lua\n",
+            [dir.."Classic/Blizzard_CombatLog.lua"]=[[
+error("startup")
+-- Creates the action menu popup
+do
+    local label="menu"
+    function Blizzard_CombatLog_CreateActionMenu() return label end
+end
+]]..stop..'error("event registration")',
+        })
+        return U.index(root,"era",true)
+    end
+    local menu="Blizzard_CombatLog_CreateActionMenu"
+    local complete=index("function Blizzard_CombatLog_UnitMenuClick() end\n")
+    local file=complete.byName[menu][1]
+    local env={}
+    setfenv(assert(loadstring(complete.text[file].text)),env)()
+    T.eq(env[menu](),"menu")
+    T.eq(env.Blizzard_CombatLog_UnitMenuClick,nil)
+    T.eq(index("").text[file],nil)
+end)
+
+for _,client in ipairs({"era","forever"}) do
+    if H.uiSourceDir(client) then
+        test("combat log source menus: "..client.." share live filters and callbacks", function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            st.onUIFailure=function(path) error(path) end
+            for _,name in ipairs({"CreateActionMenu","CreateSpellMenu","MessageTypesMenu","FormattingMenu",
+                "MenuHelper","CreateUnitMenu","CreateFilterMenu"}) do
+                T.eq(st.installedFrom["Blizzard_CombatLog_"..name],"blizzard-ui",name)
+            end
+            T.eq(st.installedFrom.Blizzard_CombatLog_QuickButton_OnClick,"fake_combatlogutil.lua")
+            local cfg={name="Other",settings={showHistory=false,fullText=false}}
+            Blizzard_CombatLog_InitializeFilters(cfg)
+            H.stub(_G,"Blizzard_CombatLog_Filters",{currentFilter=1,filters={{name="First",hasQuickButton=true,quickButtonDisplay={solo=true}},cfg}})
+            ChatFrame2:SetWidth(400)
+            Blizzard_CombatLog_Update_QuickButtons()
+            local filters=Blizzard_CombatLog_CreateFilterMenu()
+            T.eq(filters[1].text,"Other")
+            T.eq(filters[1].checked,nil)
+            filters[1].func()
+            T.eq(Blizzard_CombatLog_CurrentSettings,cfg)
+            T.eq(Blizzard_CombatLog_CreateFilterMenu()[1].checked,1)
+            local melee=Blizzard_CombatLog_MessageTypesMenu().menuList[1]
+            melee.func(nil,nil,nil,true)
+            T.ok(melee.checked())
+            T.eq(cfg.filters[1].eventList.SWING_MISSED,true)
+            Blizzard_CombatLog_CreateActionMenu("SWING_DAMAGE")[1].func()
+            T.eq(cfg.filters[1].eventList.SWING_DAMAGE,false)
+            local spell=Blizzard_CombatLog_CreateSpellMenu("Test",1,"SWING_MISSED")
+            spell[2].func()
+            T.eq(cfg.filters[1].eventList.SWING_MISSED,false)
+            T.eq(Blizzard_CombatLog_CreateSpellMenu("Other",2)[2],nil)
+            local full=Blizzard_CombatLog_FormattingMenu(2).menuList[1]
+            full.func(nil,nil,nil,true)
+            T.eq(full.checked(),true)
+            T.eq(cfg.settings.fullText,true)
+            local units=Blizzard_CombatLog_CreateUnitMenu("Test","Player-Other")
+            T.eq(units[4].text,BLIZZARD_COMBAT_LOG_MENU_OUTGOING_ME:format("Test"))
+            T.eq(units[7].disabled,false)
+            T.eq(units[1].text,BLIZZARD_COMBAT_LOG_MENU_BOTH:format("Test"))
+        end)
+    end
+end
+
 for _,client in ipairs({"era","forever"}) do
     test("popup events: "..client.." dialog hooks and callback lifetime",function()
         local st=uisClient(client,H.uiSourceDir(client))

@@ -264,6 +264,10 @@ then writes the inventories to `build/coverage-ui/`. For subsequent commands in 
 This leaves your settings files unchanged. If you already use a custom `CT_ENV`, copy the two generated
 paths into that file instead. Only enable UI code from a trusted source.
 
+With UI source enabled, combat log menus use Blizzard's own Lua and the simulated chat filters.
+The loader skips the combat log startup code. If the source lacks the expected menu section,
+the loader leaves those functions alone. Menu tests check filter state and callbacks. They do not check rendering.
+
 At level 9, the fake client can run Blizzard's utility Lua (math, table, color, aura, item, and pool helpers) in place of stubs or hand-written ports. Point it at a local copy of the UI source for each client. Each variable names a folder holding `Interface/AddOns/Blizzard_*`: a source checkout for that client's branch, or the client's exported interface files. Add them to `.ct.env` ([Local paths](harvesting.md#local-paths)):
 
 ```

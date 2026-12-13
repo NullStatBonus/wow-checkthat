@@ -106,6 +106,10 @@ function M.scan(text, file, byName)
     end
     for line in text:gmatch("[^\r\n]+") do
         local fname = line:match("^function%s+([%a_][%w_]*)")
+        if not fname and file:match("^Blizzard_CombatLog/") then
+            -- The menu factories share private state inside do blocks.
+            fname = line:match("^%s+function%s+(Blizzard_CombatLog_%w+)%s*%(")
+        end
         if fname then add(fname)
         else
             local g = line:match("^([%a_][%w_]*)%s*=[^=]") or line:match("^([%a_][%w_]*)%.[%a_][%w_]*%s*=[^=]")
@@ -160,7 +164,7 @@ M.TOC_SUFFIX = { era = { "_Vanilla", "_Classic" }, forever = { "_Mainline", "_Ca
 -- Panel and widget addons the late pass reads for the census names that only they define (MenuTemplates, SetItemButtonTexture, MoneyFrame_SetType,
 -- FCF_OpenNewWindow, AnimateTexCoords, UiMapPoint, HelpPlate). Only their Lua runs, no XML builds a frame, so a function of theirs that needs a
 -- frame the fake client lacks answers nothing, as the census stub did (see the pcall in M.load).
-M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame", "Blizzard_ChatFrameBase", "Blizzard_UIParent",
+M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame", "Blizzard_ChatFrameBase", "Blizzard_UIParent", "Blizzard_CombatLog",
     "Blizzard_UIParentPanelManager", "Blizzard_HelpPlate", "Blizzard_HelpFrame", "Blizzard_ObjectAPI", "Blizzard_ActionBar", "Blizzard_AuraContainer",
     "Blizzard_PersonalResourceDisplay", "Blizzard_EditMode", "Blizzard_UIPanels_Game", "Blizzard_FrameXML", "Blizzard_UnitFrame",
     "Blizzard_RaidWarning", "Blizzard_DeprecatedChatInfo", "Blizzard_CharacterFrame", "Blizzard_UnitPopupShared", "Blizzard_UnitPopup",
@@ -344,7 +348,9 @@ function M.index(folder, client, late)
               local filename = rel:match("[^/]+$")
               -- Definitions only. Skip settings registration, event routing and startup.
               local include = true
-              if addon == "Blizzard_DelvesCompanionConfiguration" then
+              if addon == "Blizzard_CombatLog" then
+                  include = rel == (client == "era" and "Classic/" or "Mainline/") .. "Blizzard_CombatLog.lua"
+              elseif addon == "Blizzard_DelvesCompanionConfiguration" then
                   include = client == "forever" and filename == "Blizzard_DelvesCompanionAbilityList.lua"
               elseif addon == "Blizzard_StableUI" then
                   include = client == "forever" and rel == "Camelot/Blizzard_StableUI.lua"
@@ -391,6 +397,13 @@ function M.index(folder, client, late)
               if not skip[rel] and include then
                 local path = folder .. "/" .. addon .. "/" .. rel
                 local text = readFile(path)
+                if text and addon == "Blizzard_CombatLog" then
+                    -- Keep the menu closures together, without resetting filters,
+                    -- creating frames or replacing chat handlers. Preserve line numbers.
+                    local start = text:find("-- Creates the action menu popup", 1, true)
+                    local stop = start and text:find("\nfunction Blizzard_CombatLog_UnitMenuClick(", start, true)
+                    text = stop and text:sub(1,start-1):gsub("[^\n]", "") .. text:sub(start,stop)
+                end
                 local id = addon .. "/" .. rel
                 if late and M.LATE_SKIP[id] then text = nil end
                 if text and not index.text[id] then
