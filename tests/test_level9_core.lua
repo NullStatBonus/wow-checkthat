@@ -114,6 +114,174 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(f.TypeIcon:IsShown(),false)
         T.eq(f:IsEventRegistered("PLAYER_EQUIPED_SPELLS_CHANGED"),false)
     end)
+    utilityTest("widget rows: item layout and cancellation",function(stub)
+        local f=Mixin(CreateFrame("Frame"),UIWidgetTemplateItemDisplayMixin)
+        local item=Mixin(CreateFrame("Button",nil,f),UIWidgetBaseItemTemplateMixin)
+        f.Item=item
+        for _,key in ipairs({"Icon","IconBorder","IconOverlay","IconOverlay2","EarnedCheck","NameFrame"}) do item[key]=item:CreateTexture() end
+        for _,key in ipairs({"ItemName","InfoText","Count"}) do
+            item[key]=item:CreateFontString()
+            item[key].Setup=item[key].SetText
+        end
+        stub("C_Item","GetItemInfo",function() return "Ore",nil,2,nil,nil,nil,nil,nil,nil,892 end)
+        stub("_G","SetItemButtonQuality",function(_,q,id) T.eq(q,2); T.eq(id,81) end)
+        stub("ColorManager","GetColorDataForItemQuality",function() return {r=.5,g=1,b=0} end)
+        local dirty,cancel=0,0
+        stub("ContinuableContainer","Create",function() return {AddContinuable=function() end,
+            ContinueOnLoad=function(_,fn) fn() end,Cancel=function() cancel=cancel+1 end} end)
+        local info={itemID=81,tooltipEnabled=true,iconSizeType=Enum.WidgetIconSizeType.Medium,
+            textDisplayStyle=Enum.ItemDisplayTextDisplayStyle.PlayerChoiceReward,showAsEarned=true}
+        local container={MarkDirtyLayout=function() dirty=dirty+1 end}
+        f:Setup({itemInfo=info,widgetSizeSetting=90},container)
+        T.eq(dirty,1)
+        T.eq(f:GetWidth(),132)
+        T.eq(item.ItemName:GetText(),"Ore")
+        T.eq(item.ItemName:GetTextColor(),.5)
+        T.eq(item.EarnedCheck:GetWidth(),15)
+        item:SetMouse(false)
+        T.eq(item:IsMouseMotionEnabled(),true)
+        local id
+        stub("_G","EmbeddedItemTooltip",{SetItemByID=function(_,v) id=v end,Show=function() end})
+        item.SetTooltipOwner=function() end
+        item:OnEnter()
+        T.eq(id,81)
+        info.textDisplayStyle=Enum.ItemDisplayTextDisplayStyle.WorldQuestReward
+        item.Tooltip=CreateFrame("GameTooltip")
+        item.Tooltip:SetSize(120,40)
+        item.Tooltip.SetItemByID=function(_,v) id=v end
+        id=nil
+        f:Setup({itemInfo=info,widgetSizeSetting=90},container)
+        T.eq(id,81)
+        T.eq(f:GetWidth(),160)
+        T.eq(cancel,1)
+        f:OnReset()
+        T.eq(cancel,2)
+        T.eq(item.Tooltip:IsShown(),false)
+        T.eq(item.Tooltip:GetScript("OnTooltipCleared"),nil)
+    end)
+    utilityTest("widget rows: spell loot pips and cursor",function(stub)
+        local f=Mixin(CreateFrame("Frame"),UIWidgetTemplateSpellDisplayMixin)
+        local s=Mixin(CreateFrame("Frame",nil,f),UIWidgetTemplateSpellDisplaySpellMixin)
+        f.Spell,f.RarityPipBackground=s,f:CreateTexture()
+        local click,cursor,event
+        stub("_G","C_WorldLootObject",{IsWorldLootObject=function(unit) return unit=="target" end,
+            IsWorldLootObjectInRange=function() return false end,OnWorldLootObjectClick=function(_,v) click=v end})
+        stub("_G","SetCursor",function(v) cursor=v end)
+        stub("_G","ResetCursor",function() cursor=nil end)
+        stub("EventRegistry","TriggerEvent",function(_,v) event=v end)
+        local info={spellInfo={spellID=0,iconDisplayType=Enum.SpellDisplayIconDisplayType.Buff,borderColor=Enum.SpellDisplayBorderColor.Blue}}
+        s.Setup=function(_,_,v) s.id=v.spellID end
+        s.OnReset=function() s.id=nil end
+        s.SetOverrideNormalFontColor=function(_,c) s.color=c end
+        s:SetSize(32,24)
+        f:OnLoad()
+        f:Setup(info,{attachedUnit="target"})
+        T.eq(event,"WorldLootObject.ObjectShown")
+        T.eq(f:GetHeight(),26)
+        T.eq(f.rarityPipPool:GetNumActive(),3)
+        f:OnMouseDown("RightButton")
+        T.eq(click,false)
+        f:SetFontStringColor(17)
+        T.eq(s.color,17)
+        f.widgetID=23
+        stub("C_UIWidgetManager","SetProcessingUnit",function(u) T.eq(u,"target") end)
+        stub("C_UIWidgetManager","GetSpellDisplayVisualizationInfo",function() return info end)
+        info.spellInfo.spellID=71
+        f:OnUpdate()
+        T.eq(s.id,71)
+        T.eq(f.hadSpellID,true)
+        for _,key in ipairs({"OnEnter","OnLeave","OnUpdate","ShouldContinueOnUpdate"}) do
+            stub("UIWidgetBaseSpellTemplateMixin",key,function() return false end)
+        end
+        s.IsMouseOver=function() return true end
+        s:OnEnter()
+        T.eq(cursor,"BUY_ERROR_CURSOR")
+        T.eq(s:GetScript("OnUpdate"),s.OnUpdate)
+        cursor=nil
+        s:OnUpdate(.1)
+        T.eq(cursor,"BUY_ERROR_CURSOR")
+        T.eq(s:ShouldContinueOnUpdate(),true)
+        s:OnLeave()
+        T.eq(cursor,nil)
+        T.eq(s:GetScript("OnUpdate"),nil)
+        f:OnReset()
+        T.eq(event,"WorldLootObject.ObjectHidden")
+        T.eq(s.id,nil)
+        T.eq(f:GetScript("OnMouseDown"),nil)
+    end)
+    utilityTest("widget rows: indexed textures and flash",function(stub)
+        local f=Mixin(CreateFrame("Frame"),UIWidgetTemplateTextureAndTextMixin)
+        f.Text,f.Background,f.Foreground=f:CreateFontString(),f:CreateTexture(),f:CreateTexture()
+        local flashes,dirty=0,0
+        f.Flash={Play=function() flashes=flashes+1 end}
+        f.MarkDirty=function() dirty=dirty+1 end
+        stub("_G","SetupTextureKitOnFrame",function(kit,tex,fmt) tex:SetAtlas(fmt:format(kit)) end)
+        stub("C_Texture","GetAtlasInfo",function(v) return v=="bg_2" end)
+        f:OnLoad()
+        local w={text="Score 32",tooltip="Tip",frameTextureKit="bg",textureKit="fg",
+            textFormatType=Enum.UIWidgetTextFormatType.LeadingZeroesWithSixDigits,updateAnimType=Enum.UIWidgetUpdateAnimType.Flash}
+        f:Setup(w,{})
+        f:Setup(w,{})
+        T.eq(f.Text:GetText(),"Score |cff8080800000|r32")
+        T.eq(flashes,1)
+        T.eq(dirty,4)
+        local cancelled=false
+        stub("ScriptAnimationUtil","StartScriptAnimationGeneric",function(widget,tick,duration)
+            T.eq(duration,1)
+            tick(widget,.5,duration)
+            return function() cancelled=true end
+        end)
+        w.text,w.textFormatType,w.updateAnimType="04 / 15",nil,Enum.UIWidgetUpdateAnimType.FlashAndAnimateNumber
+        f:Setup(w,{})
+        T.eq(f.previousText,"4 / 15")
+        UIWidgetBaseTextureAndTextTemplateMixin.Setup(f,{},"42","Tip","bg","fg",nil,2)
+        T.eq(cancelled,true)
+        T.eq(f.Background:GetAtlas(),"bg_2")
+        T.eq(f.Foreground:GetAtlas(),"fg")
+        T.eq(f.layoutIndex,2)
+    end)
+    utilityTest("widget rows: empty sizing and gem timers",function(stub)
+        local f=Mixin(CreateFrame("Frame"),UIWidgetTemplateTextureAndTextRowMixin)
+        f:OnLoad()
+        local entry,anim=CreateFrame("Frame"),CreateFrame("Frame")
+        entry.Setup=function(_,_,v) entry.text=v end
+        local played,reset,effects=0,0,0
+        anim.Play=function() played=played+1 end
+        anim.Reset=function() reset=reset+1 end
+        f.entryPool={Acquire=function() return entry end,ReleaseAll=function() entry:Hide() end,
+            EnumerateActive=function() return pairs({[entry]=true}) end}
+        f.animationPools={ReleaseAll=function() end,GetOrCreatePool=function() return {Acquire=function() return anim end} end}
+        f.Layout=function() end
+        f.ApplyEffectToFrame=function() effects=effects+1 end
+        local timer
+        stub("C_Timer","NewTimer",function(delay,fn)
+            timer={delay=delay,run=fn,Cancel=function(t) t.cancelled=true end}
+            return timer
+        end)
+        local w={entries={},widgetSizeSetting=0}
+        f:Setup(w,{})
+        T.eq(f.spacing,10)
+        T.eq(entry:GetAlpha(),0)
+        T.eq(entry.text,"")
+        w.frameTextureKit="jailerstower-score-gem-icon"
+        w.entries={{text="gem"}}
+        f:Setup(w,{})
+        T.eq(timer.delay,.5)
+        timer.run()
+        T.eq(played,1)
+        T.eq(timer.delay,.25)
+        timer.run()
+        T.eq(entry:GetAlpha(),1)
+        T.eq(effects,1)
+        f:ApplyEffects(w)
+        T.eq(effects,1)
+        f:PlayAnimations(w,{entry})
+        f:OnReset()
+        T.eq(timer.cancelled,true)
+        T.eq(reset,3)
+        T.eq(entry.animationFrame,nil)
+        T.eq(entry:IsShown(),false)
+    end)
     local function talentDisplay(name,fn) utilityTest("talent display: "..name,fn) end
     talentDisplay("circle template resolves border art",function()
         local b=CreateFrame("Button",nil,UIParent,"TalentButtonCircleTemplate")

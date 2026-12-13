@@ -699,6 +699,7 @@ return function(env)
     -- instance = { id, name, description, bgImage, buttonImage1, loreImage, buttonImage2, dungeonAreaMapID, link, shouldDisplayDifficulty, mapID,
     -- isRaid, encounters = { { id, name, description, link, rootSectionID, creatures = { { id, name, description, displayInfo, iconImage } } } } }
     local function journal() return area("journal", function() return { tiers = {}, tier = 1 } end) end
+    def("GetBaseDifficultyID", function(id) return (journal().baseDifficulties or {})[id] or id end)
     def("EJ_GetNumTiers", function() return #journal().tiers end)
     def("EJ_GetTierInfo", function(i) local t = journal().tiers[tonumber(i)]; if t then return t.name, t.link end end)
     local function instances(isRaid)
@@ -848,7 +849,7 @@ return function(env)
             0, 0, 14, 2, 3, 7, 0, 8, 5, 0, 9 }
         def("EJ_GetInvTypeSortOrder", function(kind) return order[kind] or 0 end)
         api("SetTab", function(tab) journal().tab = tab end)
-        api("GetBaseDifficultyID", function(id) return (journal().baseDifficulties or {})[id] or id end)
+        api("GetBaseDifficultyID", d.GetBaseDifficultyID)
         api("InstanceHasDifficultyID", function(id) return _G.EJ_IsValidInstanceDifficulty(id) end)
         api("InitalizeSelectedTier", function()
             local j = journal()

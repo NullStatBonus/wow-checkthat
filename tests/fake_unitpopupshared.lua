@@ -242,38 +242,3 @@ button("LootSpecialization1",{
     GetSpecID=function(self) return spec(self:GetSpecIndex()) or 0 end,
     CanShow=function(self) return self:GetSpecID()>0 end,IsChecked=selected,OnClick=choose,
 })
-
--- Vanilla hides the difficulty submenus. Mainline IDs come from DifficultyUtil_Base.
-if not era then
-    for name,id in pairs({DungeonDifficulty1=1,DungeonDifficulty2=2,DungeonDifficulty3=8,
-        RaidDifficulty1=14,RaidDifficulty2=15,RaidDifficulty3=16,LegacyRaidDifficulty1=3,LegacyRaidDifficulty2=4}) do
-        button(name,{GetDifficultyID=constant(id)})
-    end
-    local function outsideStoryRaid() return select(3,GetInstanceInfo())~=220 end
-    local function lockedText() return RED_FONT_COLOR:WrapTextInColorCode(DIFFICULTY_LOCKED_REASON_STORY_RAID) end
-    for _,kind in ipairs({"DungeonDifficulty","RaidDifficulty"}) do
-        button(kind,{IsEnabled=outsideStoryRaid,GetTooltipText=lockedText})
-    end
-    button("DungeonDifficulty1",{
-        IsChecked=function(self) return GetDungeonDifficultyID()==self:GetDifficultyID() end,
-        IsSupported=function(self) return GetDifficultyInfo(self:GetDifficultyID()) end,
-        isDisabled=function()
-            if IsInGroup() and not leader() then return true end
-            return IsInInstance()
-        end,
-        IsEnabled=function()
-            local inside,kind=IsInInstance()
-            return not inside and kind~="raid" and (not IsInGroup() or leader()) and not U.HasLFGRestrictions()
-        end,
-    })
-    local function legacyLocked() return not resettable() or instanceGroup() or GetRaidDifficultyID()==16 end
-    button("LegacyRaidDifficulty1",{
-        IsDisabled=legacyLocked,
-        IsEnabled=function()
-            if legacyLocked() then return false end
-            local _,_,id,_,_,_,dynamic=GetInstanceInfo()
-            if dynamic and CanChangePlayerDifficulty() and select(7,GetDifficultyInfo(id)) then return false end
-            return true
-        end,
-    })
-end

@@ -4,6 +4,193 @@ local ns, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 for _,client in ipairs({"era","forever"}) do
+    local function social(label,fn)
+        test("popup social: "..client.." "..label,function()
+            T.finally(H.snapshot())
+            local g=_G
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=H.uiSourceDir(client),clock={start=1},
+                inspectUISource=function(_,env) g=env end})
+            st.onUIFailure=function(path) error(path) end
+            fn(g.UnitPopupSharedUtil,g)
+        end)
+    end
+    social("channel actions and whisper routing",function(u,g)
+        local c={channelName="Trade",name="Ada",chatType="WHISPER",chatTarget="Ada",chatFrame={}}
+        H.stub(u,"GetFullPlayerName",function() return "Ada-Realm" end)
+        for action,api in pairs({Owner="SetChannelOwner",Promote="ChannelModerator",Demote="ChannelUnmoderator"}) do
+            local args
+            H.stub(g,api,function(...) args={...} end)
+            _G["UnitPopupChat"..action.."ButtonMixin"]:OnClick(c)
+            T.same(args,{"Trade",action=="Promote" and "Ada" or "Ada-Realm"})
+        end
+        local last
+        local function record(...) last={...} end
+        H.stub(g,"FCFManager_GetNumDedicatedFrames",function() return 0 end)
+        H.stub(g,"FCF_OpenTemporaryWindow",record)
+        T.ok(UnitPopupPopoutChatButtonMixin:CanShow(c))
+        UnitPopupPopoutChatButtonMixin:OnClick(c)
+        T.same(last,{"WHISPER","Ada",c.chatFrame,true})
+        c.chatType="SAY"
+        T.eq(UnitPopupPopoutChatButtonMixin:CanShow(c),false)
+        H.stub(g,"ChatFrameUtil",{SendTell=record,SendBNetTell=record})
+        H.stub(u,"GetIsLocalPlayer",function() return false end)
+        H.stub(u,"IsPlayerOffline",function() return false end)
+        H.stub(g,"NameUtil",{IsPlayerMe=function() return false end,
+            GetFullNameWithoutRealm=function(name,surname) return name.." "..surname end})
+        c.isMobile=true
+        T.eq(UnitPopupWhisperButtonMixin:CanShow(c),client=="era")
+        UnitPopupWhisperButtonMixin:OnClick(c)
+        T.same(last,{"Ada-Realm",c.chatFrame})
+        c.bnetIDAccount=42
+        UnitPopupWhisperButtonMixin:OnClick(c)
+        T.same(last,{"Ada"})
+        H.stub(g,"CopyToClipboard",record)
+        c.surname="Vale"
+        UnitPopupCopyCharacterNameButtonMixin:OnClick(c)
+        T.same(last,{client=="era" and "Ada" or "Ada Vale"})
+    end)
+    social("friend checks, invites and blocking",function(u,g)
+        local c={name="Ada",clubInfo={clubId=5},clubMemberInfo={memberId=6,name="Ada"}}
+        local last,tag,friend
+        local function record(...) last={...} end
+        H.stub(u,"HasBattleTag",function() return tag end)
+        H.stub(u,"GetIsLocalPlayer",function() return false end)
+        for _,name in ipairs({"CanCooperate","IsPlayer","IsSameServerFromSelf","CanAddBNetFriend"}) do
+            H.stub(u,name,function() return true end)
+        end
+        H.stub(g,"UnitNameUnmodified",function() return "Ada" end)
+        H.stub(g,"C_FriendList",{IsLegacyFriendSystemEnabled=function() return true end,
+            GetFriendInfo=function() return friend end,AddFriend=record,AddOrDelIgnore=record})
+        T.ok(UnitPopupAddFriendButtonMixin:CanShow(c))
+        T.ok(UnitPopupAddCharacterFriendButtonMixin:IsEnabled(c))
+        tag,friend=true,{}
+        T.eq(UnitPopupAddFriendButtonMixin:CanShow(c),false)
+        T.eq(UnitPopupAddCharacterFriendButtonMixin:IsEnabled(c),false)
+        T.ok(UnitPopupAddFriendMenuButtonMixin:CanShow(c))
+        for _,action in ipairs({"AddFriend","AddCharacterFriend","Ignore"}) do
+            last=nil
+            _G["UnitPopup"..action.."ButtonMixin"]:OnClick(c)
+            T.same(last,{"Ada"})
+        end
+        H.stub(g,"BNGetInfo",function() return 1,"Tag" end)
+        H.stub(g,"BNFeaturesEnabledAndConnected",function() return true end)
+        H.stub(C_Club,"SendBattleTagFriendRequest",record)
+        T.ok(UnitPopupAddBtagFriendButtonMixin:IsEnabled(c))
+        T.eq(UnitPopupAddBtagFriendButtonMixin:OnClick(c),MenuResponse.Close)
+        T.same(last,{5,6})
+        c.accountInfo={bnetAccountID=42,accountName="Ada",gameAccountInfo={characterName="Ada",clientProgram=BNET_CLIENT_WOW,wowProjectID=WOW_PROJECT_ID}}
+        c.bnetIDAccount=42
+        H.stub(g,"BLOCK_FRIEND_CONFIRMATION","Block %s?")
+        H.stub(g,"StaticPopup_Show",record)
+        UnitPopupBnetBlockButtonMixin:OnClick(c)
+        T.same(last,{"CONFIRM_BLOCK_FRIEND","Block Ada?",nil,42})
+        if client=="era" then H.stub(g,"BNSetBlocked",record) else H.stub(C_BattleNet,"SetBlocked",record) end
+        UnitPopupBnetUnblockButtonMixin:OnClick(c)
+        T.same(last,{42,false})
+        H.stub(g,"FriendsFriendsFrame_Show",record)
+        UnitPopupViewBnetFriendsButtonMixin:OnClick(c)
+        T.same(last,{42})
+        H.stub(g,"TargetUnit",record)
+        T.ok(UnitPopupBnetTargetButtonMixin:IsEnabled(c))
+        c.isMobile=true
+        T.eq(UnitPopupBnetTargetButtonMixin:CanShow(c),false)
+        UnitPopupBnetTargetButtonMixin:OnClick(c)
+        T.same(last,{"Ada"})
+    end)
+    social("recent allies and reports",function(u,g)
+        local ally={characterData={name="Ada",fullName="Ada-Realm",guid="G"}}
+        local c={name="Ada",guid="G",recentAllyData=ally}
+        local last
+        local function record(...) last={...} end
+        H.stub(g,"C_RecentAllies",{CanSetRecentAllyNote=function(g) return g=="G" end,
+            IsRecentAllyPinned=function() return false end,SetRecentAllyPinned=record})
+        H.stub(g,"RECENT_ALLIES_MENU_BUTTON_LABEL_PIN","Pin")
+        H.stub(g,"RegionalUniqueNamesEnabled",function() return true end)
+        H.stub(g,"StaticPopup_Show",record)
+        T.ok(UnitPopupRecentAllyNoteButtonMixin:CanShow(c))
+        UnitPopupRecentAllyNoteButtonMixin:OnClick(c)
+        T.same(last,{"SET_RECENT_ALLY_NOTE",client=="era" and "Ada" or "Ada-Realm",nil,ally})
+        T.ok(UnitPopupRecentAllyPinButtonMixin:CanShow(c))
+        T.eq(UnitPopupRecentAllyPinButtonMixin:GetText(c),"Pin")
+        UnitPopupRecentAllyPinButtonMixin:OnClick(c)
+        T.same(last,{"G",true})
+        H.stub(C_BattleNet,"BNCheckBattleTagInviteToRecentAlly",record)
+        H.stub(g,"BNFeaturesEnabledAndConnected",function() return true end)
+        T.ok(UnitPopupAddRecentAllyBattleTagFriendButtonMixin:IsEnabled(c))
+        UnitPopupAddRecentAllyBattleTagFriendButtonMixin:OnClick(c)
+        T.same(last,{"G"})
+        local function report(_,kind,guid) return {kind=kind,guid=guid,SetReportTarget=function(self,g) self.guid=g end} end
+        H.stub(g,"ReportInfo",{CreateReportInfoFromType=report,CreatePetReportInfo=report})
+        H.stub(g,"ReportFrame",{InitiateReport=function(_,...) record(...) end})
+        H.stub(u,"TryCreatePlayerLocation",function() return "here" end)
+        u.CreateUnitPopupReport(9,"Ada","G","here")
+        T.eq(last[1].guid,"G")
+        T.eq(last[3],"here")
+        u.CreateUnitPopupReportPet(10,"Ada","P")
+        T.eq(last[1].guid,"P")
+        for _,name in ipairs({"Chat","ClubMember","Friend","InWorld","PvpScoreboard","RecentAlly","Pet","BattlePet"}) do
+            local button=_G["UnitPopupReport"..name.."ButtonMixin"]
+            last=nil
+            button:OnClick(c)
+            T.eq(last[1].kind,button:GetReportType())
+            T.eq(last[2],"Ada")
+            if name:find("Pet") then T.eq(last[1].guid,"G") else T.eq(last[4],false) end
+        end
+    end)
+    social("mute state, events and volume controls",function(_,g)
+        local ctx={playerLocation="location"}
+        local parent={GetContextData=function() return ctx end,GetVoiceChannelID=function() return 5 end,
+            GetVoiceMemberID=function() return 7 end,GetVoiceChannel=function() return "public" end}
+        local last
+        H.stub(g,"IsPublicVoiceChannel",function(ch) return ch=="public" end)
+        H.stub(g,"C_VoiceChat",{IsMemberMuted=function(loc) return loc=="location" end,
+            IsMemberSilenced=function(ch,id) return ch==5 and id==7 end,ToggleMemberMuted=function(loc) last=loc end})
+        H.stub(g.VoiceToggleButtonMixin,"OnLoad",function(self) self.loaded=true end)
+        for _,m in ipairs({g.VoiceToggleMuteMixin,g.RosterMemberMuteButtonMixin}) do
+            H.stub(m,"SetupMuteButton",function(self) self.setup=m end)
+        end
+        for _,m in ipairs({UnitPopupToggleMuteMixin,UnitPopupToggleUserMuteMixin}) do
+            local events,icons={},{}
+            local b=setmetatable({GetParent=function() return parent end,AddStateAtlas=function(_,i,a) icons[i]=a end,
+                SetUseIconAsHighlight=function(self,v) self.highlight=v end,
+                RegisterStateUpdateEvent=function(_,e) events[e]=true end,
+                UnregisterStateUpdateEvent=function(_,e) events[e]=nil end},{__index=m})
+            b:OnLoad()
+            T.ok(b.loaded and b.highlight)
+            b:RegisterEvents()
+            if m==UnitPopupToggleMuteMixin then
+                T.ok(b:IsForPublicChannel() and b.setup==g.VoiceToggleMuteMixin)
+                T.eq(icons[5],"voicechat-icon-mic-mutesilenced")
+                T.ok(events.VOICE_CHAT_MUTED_CHANGED and events.VOICE_CHAT_SILENCED_CHANGED)
+            else
+                T.ok(b:IsMuted() and b:IsSilenced() and b.setup==g.RosterMemberMuteButtonMixin)
+                T.eq(icons[1],"voicechat-icon-speaker-mute")
+                T.ok(events.VOICE_CHAT_CHANNEL_MEMBER_MUTE_FOR_ME_CHANGED and events.VOICE_CHAT_CHANNEL_MEMBER_MUTE_FOR_ALL_CHANGED
+                    and events.VOICE_CHAT_CHANNEL_MEMBER_SILENCED_CHANGED)
+                b:ToggleMuted()
+                T.eq(last,"location")
+                ctx.playerLocation=nil
+                T.eq(b:IsMuted(),false)
+            end
+            b:UnregisterEvents()
+            T.eq(next(events),nil)
+        end
+        H.stub(g,"ChannelFrame",{ToggleVoiceSettings=function() last="settings" end})
+        UnitPopupVoiceChatSettingsButtonMixin:OnClick()
+        T.eq(last,"settings")
+        for _,kind in ipairs({"Microphone","Speaker","User"}) do
+            local button=_G["UnitPopupVoiceChat"..kind.."VolumeButtonMixin"]
+            local root={CreateFrame=function() return {AddInitializer=function(self,f) self.init=f end} end}
+            local attached={SetPoint=function(_,point) T.eq(point,"TOPLEFT") end,SetContextData=function(_,data) last=data end,
+                OnAttach=function(self) self.attached=true end,GetDesiredSize=function() return 43,14 end,
+                OnEnter=function(self) last=self end}
+            local frame={AttachTemplate=function(_,t) T.eq(t,button:GetFrameTemplate()) return attached end}
+            T.same({button:CreateMenuDescription(root,ctx).init(frame)},{43,14})
+            T.ok(last==ctx and attached.attached)
+            if client=="forever" then frame:OnEnter() T.ok(last==attached) else T.eq(frame.OnEnter,nil) end
+        end
+    end)
     local function headerTest(label,fn)
         test("header controls: "..client.." "..label,function()
             T.finally(H.snapshot())

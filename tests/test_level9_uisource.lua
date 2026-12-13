@@ -7,12 +7,12 @@ local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, 
 -- === feat/l9-uisource (#157): Blizzard's own UI Lua from a local source, for names the census only stubs ===
 local UIS = "tests/fixtures/UISource"
 local uisRestore
-local function uisClient(client, source, clock)
+local function uisClient(client, source, clock, inspect)
     if uisRestore then uisRestore() end -- a client leaves its globals behind: each starts from the state before the first
     uisRestore = H.snapshot()
     T.finally(function() if uisRestore then uisRestore(); uisRestore = nil end end)
     local surface = assert(H.clientSurface(client, "."))
-    return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock })
+    return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
 for _,client in ipairs({"era","forever"}) do
@@ -14621,6 +14621,118 @@ for _,client in ipairs({"era","forever"}) do
         end
         map:OnHide()
         T.eq(provider.visible,false)
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
+    local label="popup difficulty: "..client.." "
+    local era=client=="era"
+    test(label.."dungeon support, selection and story locks",function()
+        trackingClient(client)
+        local selected=2
+        H.stub(_G,"GetDifficultyInfo",function(id) if id~=2 then return "supported",id end end)
+        H.stub(_G,"GetDungeonDifficultyID",function() return selected end)
+        H.stub(_G,"SetDungeonDifficultyID",function(id) selected=id end)
+        local menu=UnitPopupDungeonDifficultyButtonMixin
+        local entries=menu:GetEntries()
+        T.eq(#entries,era and 2 or 3)
+        local last=entries[#entries]
+        T.eq(last:GetDifficultyID(),UnitPopupDungeonDifficulty3ButtonMixin:GetDifficultyID())
+        T.eq(last:GetDifficultyID(),era and 8 or 23)
+        T.ok(UnitPopupDungeonDifficulty2ButtonMixin:IsChecked())
+        T.eq(last:IsChecked(),false)
+        T.ok(last:IsEnabled())
+        T.eq(last:OnClick(),MenuResponse.Close)
+        T.eq(selected,last:GetDifficultyID())
+        H.stub(_G,"GetInstanceInfo",function() return "","raid",220 end)
+        H.stub(_G,"IsInInstance",function() return true,"raid" end)
+        H.stub(_G,"DIFFICULTY_LOCKED_REASON_STORY_RAID","locked")
+        for _,m in ipairs({menu,UnitPopupRaidDifficultyButtonMixin}) do
+            T.eq(m:IsEnabled(),false)
+            T.eq(m:GetTooltipText(),RED_FONT_COLOR:WrapTextInColorCode("locked"))
+        end
+        T.ok(last:isDisabled())
+        T.eq(last:IsEnabled(),false)
+    end)
+    test(label.."raid comparisons use configured base IDs",function()
+        local st=uisClient(client,H.uiSourceDir(client),{start=1})
+        st.onUIFailure=function(path) error(path) end
+        st.character.set({journal={tiers={},baseDifficulties={[17]=14}}})
+        T.eq(GetBaseDifficultyID(17),14)
+        T.eq(GetBaseDifficultyID(15),15)
+        H.stub(_G,"GetRaidDifficultyID",function() return 17 end)
+        T.ok(DifficultyUtil.DoesCurrentRaidDifficultyMatch(14))
+        T.eq(DifficultyUtil.DoesCurrentRaidDifficultyMatch(15),false)
+    end)
+    test(label.."raid toggles, dynamic checks and legacy size",function()
+        -- Spy on the late source environment too. Vanilla lacks the expansion
+        -- level used inside SetRaidDifficulties, beyond the menu dispatch.
+        local dir,source=H.uiSourceDir(client)
+        local st=uisClient(client,dir,{start=1},dir and function(_,env) source=env end)
+        st.onUIFailure=function(path) error(path) end
+        local dynamic,inside=false,false
+        H.stub(_G,"GetRaidDifficultyID",function() return 15 end)
+        H.stub(_G,"GetLegacyRaidDifficultyID",function() return 5 end)
+        H.stub(_G,"IsLegacyDifficulty",function(v) return v>=3 and v<=6 end)
+        H.stub(_G,"GetInstanceInfo",function() return "","raid",6,nil,nil,nil,dynamic end)
+        H.stub(_G,"IsInInstance",function() return inside,"raid" end)
+        H.stub(_G,"CanChangePlayerDifficulty",function() return true end)
+        H.stub(_G,"GetDifficultyInfo",function() return "",nil,nil,nil,nil,nil,5 end)
+        local normal,heroic=UnitPopupRaidDifficulty1ButtonMixin,UnitPopupRaidDifficulty2ButtonMixin
+        local small,large=UnitPopupLegacyRaidDifficulty1ButtonMixin,UnitPopupLegacyRaidDifficulty2ButtonMixin
+        T.eq(heroic:IsChecked(),not era)
+        T.ok(small:IsChecked())
+        T.eq(large:IsChecked(),false)
+        T.ok(heroic:IsEnabled())
+        T.ok(large:IsEnabled())
+        dynamic,inside=true,true
+        T.eq(normal:IsChecked(),era)
+        T.ok(heroic:IsChecked())
+        T.ok(large:IsChecked())
+        T.eq(small:IsChecked(),false)
+        T.eq(heroic:IsEnabled(),era)
+        T.eq(heroic:isDisabled(),not era)
+        T.eq(normal:IsEnabled(),false)
+        T.ok(large:IsDisabled())
+        local primary,selected
+        H.stub(_G,"SetRaidDifficulties",function(p,v) primary,selected=p,v end)
+        if source then H.stub(source,"SetRaidDifficulties",SetRaidDifficulties) end
+        T.eq(UnitPopupRaidDifficulty3ButtonMixin:OnClick(),MenuResponse.Close)
+        T.ok(primary)
+        T.eq(selected,16)
+        large:OnClick()
+        T.eq(primary,false)
+        T.eq(selected,4)
+    end)
+    test(label.."instance vote, leave and reset dispatch",function()
+        trackingClient(client)
+        local action,left
+        H.stub(_G,"StaticPopup_Show",function(which) action=which end)
+        H.stub(_G,"IsInGroup",function() return true end)
+        H.stub(_G,"IsPartyLFG",function() return false end)
+        H.stub(_G,"VOTE_TO_ABANDON_ON_COOLDOWN","wait %s")
+        H.stub(_G,"ERR_VOTE_TO_ABANDON_ENCOUNTER","busy")
+        H.stub(_G,"C_InstanceEncounter",{IsEncounterInProgress=function() return true end})
+        H.stub(_G,"C_PartyInfo",{
+            IsPartyWalkIn=function() action="leave" return false end,
+            ChallengeModeRestrictionsActive=function() return true end,
+            CanStartInstanceAbandonVote=function() return false end,
+            StartInstanceAbandonVote=function() action="vote" end,
+            GetInstanceAbandonVoteCooldownTime=function() return 30,left end,
+        })
+        local vote=UnitPopupPartyInstanceAbandonButtonMixin
+        T.ok(vote:CanShow())
+        T.eq(vote:IsEnabled(),false)
+        T.eq(vote:GetTooltipText(),"busy")
+        left=10
+        T.ok(vote:GetTooltipText():find("wait 10",1,true))
+        vote:OnClick()
+        T.eq(action,"vote")
+        UnitPopupPartyInstanceLeaveButtonMixin:OnClick()
+        T.eq(action,"leave")
+        UnitPopupResetInstancesButtonMixin:OnClick()
+        T.eq(action,"CONFIRM_RESET_INSTANCES")
+        if not era then T.ok(UnitPopupInstanceSubsectionTitle:ShouldQueueDivider()) end
     end)
 end
 

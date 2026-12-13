@@ -5,6 +5,102 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local both, helpers, handled, HB = W.both, W.helpers, W.handled, W.HB
 for _,client in ipairs({"era","forever"}) do
+    local function loot(name,fn)
+        test("popup loot: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local dir,envs=H.uiSourceDir(client),{}
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=dir,inspectUISource=dir and function(_,env) envs[#envs+1]=env end})
+            st.onUIFailure=function(path) error(path) end
+            fn(st,Enum.LootMethod,function(key,value)
+                H.stub(_G,key,value)
+                for _,env in ipairs(envs) do H.stub(env,key,value) end
+            end)
+        end)
+    end
+    loot("group conversion, raid assignment cleanup and removal",function(st)
+        st.character.set({group={members={{name="Lee"},{name="Sam"}}}})
+        UnitPopupConvertToRaidButtonMixin:OnClick()
+        assert(IsInRaid())
+        local c={name="Lee"}
+        UnitPopupSetRaidAssistButtonMixin:OnClick(c)
+        UnitPopupSetRaidMainTankButtonMixin:OnClick(c)
+        assert(UnitIsGroupAssistant("raid2") and GetPartyAssignment("MAINTANK","raid2"))
+        assert(GetPartyAssignment("MAINTANK","Lee",true) and not GetPartyAssignment("MAINTANK","Le",true))
+        c.unit="raid2"
+        UnitPopupSetRaidDemoteButtonMixin:OnClick(c)
+        assert(not UnitIsGroupAssistant("raid2") and not GetPartyAssignment("MAINTANK","raid2"))
+        UnitPopupSetRaidMainAssistButtonMixin:OnClick(c)
+        assert(GetPartyAssignment("MAINASSIST","raid2"))
+        UnitPopupSetRaidDemoteButtonMixin:OnClick(c)
+        assert(not GetPartyAssignment("MAINASSIST","raid2"))
+        UnitPopupSetRaidRemoveButtonMixin:OnClick({name="Sam"})
+        T.eq(GetNumGroupMembers(),2)
+        UnitPopupConvertToPartyButtonMixin:OnClick()
+        assert(IsInGroup() and not IsInRaid())
+        assert(UnitPopupUninviteButtonMixin:IsEnabled() and not UnitPopupVoteToKickButtonMixin:IsEnabled())
+        UnitPopupPartyLeaveButtonMixin:OnClick()
+        assert(not IsInGroup())
+    end)
+    loot("group choices, master transfer and leadership",function(st,m,set)
+        local menu=UnitPopupLootMethodButtonMixin
+        assert(not menu:CanShow())
+        st.character.set({group={members={{name="June"},{name="Troy"}},lootMethod="Group"}})
+        assert(menu:CanShow() and menu:IsEnabled())
+        T.eq(menu:GetSelectedLootMixin():GetLootMethod(),m.Group)
+        set("LOOT_GROUP_LOOT","Group")
+        set("NEWBIE_TOOLTIP_UNIT_GROUP_LOOT","Roll")
+        T.eq(menu:GetText(),"Group")
+        T.eq(menu:GetTooltipText(),"Roll")
+        local entries=menu:GetEntries()
+        for i,method in ipairs({m.Freeforall,m.Roundrobin,m.Masterlooter,m.Group,m.Needbeforegreed}) do
+            local item=entries[i]
+            T.eq(item:GetLootMethod(),method)
+            assert(item:CanShow())
+            item:OnClick({name="June"})
+            assert(item:IsChecked() and menu:GetSelectedLootMixin():GetLootMethod()==method)
+            if i==3 then
+                T.eq(select(2,C_PartyInfo.GetLootMethod()),1)
+                if client=="era" then
+                    local promote=UnitPopupLootPromoteButtonMixin
+                    assert(not promote:CanShow({unit="party1"}) and not promote:IsEnabled({unit="party1"}))
+                    assert(promote:CanShow({unit="party2"}) and promote:IsEnabled({unit="party2"}))
+                    promote:OnClick({name="Troy"})
+                    T.eq(select(2,C_PartyInfo.GetLootMethod()),2)
+                end
+            end
+        end
+        C_PartyInfo.PromoteToLeader("Troy")
+        assert(not menu:IsEnabled() and not entries[1]:CanShow())
+        st.character.set({group={members={{name="June"}},lootMethods={m.Personal},lootMethod="Personal"}})
+        T.eq(menu:CanShow(),client=="era")
+        T.eq(entries[1]:CanShow(),client=="era")
+        if client=="forever" then
+            assert(entries[6]:IsChecked() and not UnitPopupOptOutLootTitleMixin:CanShow())
+        end
+    end)
+    loot("opt out persists per client and threshold uses the quality color",function(st,m,set)
+        set("OPT_OUT_LOOT_TITLE","Pass %s")
+        set("YES","yes")
+        set("NO","no")
+        local yes,no,title=UnitPopupOptOutLootEnableMixin,UnitPopupOptOutLootDisableMixin,UnitPopupOptOutLootTitleMixin
+        T.eq(GetOptOutOfLoot(),nil)
+        T.eq(yes:OnClick(),MenuResponse.Close)
+        assert(yes:IsChecked() and not no:IsChecked())
+        T.eq(title:GetText(),"Pass yes")
+        T.eq(no:OnClick(),MenuResponse.Close)
+        assert(no:IsChecked() and not yes:IsChecked())
+        T.eq(title:GetText(),"Pass no")
+        set("GetLootThreshold",function() return 3 end)
+        set("ITEM_QUALITY_COLORS",{[3]={r=1,g=2,b=3,color={r=4,g=5,b=6}}})
+        T.same({UnitPopupLootThresholdButtonMixin:GetColor()},client=="era" and {1,2,3} or {4,5,6})
+        set("HasLootSpecializations",function() return true end)
+        set("C_SpecializationInfo",{GetSpecialization=function() return 2 end})
+        T.eq(UnitPopupSelectLootSpecializationButtonMixin:CanShow(),2)
+        yes:OnClick() -- next client must start with no recorded choice
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
     test("slice controls: "..client.." cropping, disabled tooltip, bullet height and dialog close",function()
         T.finally(H.snapshot())
         local dir,envs=H.uiSourceDir(client),{}

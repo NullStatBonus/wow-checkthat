@@ -4256,12 +4256,6 @@ return function(env)
     local THREAT = { [0] = { 0.69, 0.69, 0.69 }, { 1, 1, 0.47 }, { 1, 0.6, 0 }, { 1, 0, 0 } } -- wiki: API GetThreatStatusColor
     d.GetThreatStatusColor = function(status) local c = THREAT[tonumber(status) or -1]; if c then return c[1], c[2], c[3] end end
     -- Group assignments and roles (wiki: API GetPartyAssignment, UnitSetRole, InitiateRolePoll)
-    d.GetPartyAssignment = function(assignment, u)
-        local key = ({ MAINTANK = "mainTank", MAINASSIST = "mainAssist" })[tostring(assignment):upper()]
-        local e = key and entryOf(u or "player")
-        if not e then return false end
-        return (e.rec[key] or (e.isPlayer and S.group.player and S.group.player[key])) and true or false
-    end
     d.UnitSetRole = function(u, role)
         local r, k = unitRec(u)
         if not r then return false end
@@ -4436,6 +4430,13 @@ return function(env)
                 changed()
             end
             api("PromoteToLeader", d.PromoteToLeader)
+            -- UnitPopup checks assignments by full name before clearing them.
+            d.GetPartyAssignment = function(assignment, u, exact)
+                local key = ({ MAINTANK = "mainTank", MAINASSIST = "mainAssist" })[tostring(assignment):upper()]
+                local e = key and byName(u or "player", exact)
+                if not e then return false end
+                return (e.rec[key] or (e.isPlayer and S.group.player and S.group.player[key])) and true or false
+            end
             local function assignment(which, name, exact, value)
                 local key = ({ MAINTANK = "mainTank", MAINASSIST = "mainAssist" })[which]
                 if not key or not d.UnitIsRaidOfficer("player") then return end
