@@ -1,4 +1,4 @@
--- Blizzard_SpellSearch/{Util,Filter,NameFilter,TextFilter,ActionBarFilter} in both clients.
+-- Blizzard_SpellSearch in both clients. Forever adds gamepad focus to the search controls.
 local st,installed,era=...
 local u=rawget(_G,"SpellSearchUtil")
 if not u or not rawget(_G,"BaseSpellSearchFilterMixin") then return end
@@ -301,6 +301,7 @@ for _,methods in ipairs({name,text}) do
         return value and {matchType=value,name=info.name,icon=info.iconID} or {}
     end
 end
+function bar:GetResultSorter() return rawget(_G,"ActionBarResultSorter") end
 function bar:Init(controller,enabled)
     BaseSpellSearchFilterMixin.Init(self,controller,enabled)
     self.reverseDefaultMatchTypeSort=true
@@ -368,3 +369,332 @@ for _,kind in ipairs({"TraitNode","TraitNodeEntry","PvPTalent","SpellBookItem"})
     st.clientHooks["BaseSpellSearchFilterMixin."..method]=true
 end
 bind("BaseSpellSearchFilterMixin",hooks)
+
+local function getType(self) return self.sourceType end
+bind("SpellSearchSourceMixin",{Init=abstract,GetSourceType=getType,GetAllSourceDataEntries=abstract,GetSourceDataEntry=abstract})
+for _,method in ipairs({"Init","GetAllSourceDataEntries","GetSourceDataEntry"}) do
+    st.clientHooks["SpellSearchSourceMixin."..method]=true
+end
+for kind,key in pairs({Trait="allNodeInfosGetter",PvPTalent="allPvPTalentInfosGetter",SpellBookItem="allSpellBookItemsGetter"}) do
+    local provider={GetSourceType=getType}
+    function provider:Init(get,definition,tree)
+        self.sourceType,self[key]=source[kind],get
+        if kind=="Trait" then self.entryDefinitionInfoGetter,self.subTreeInfoGetter=definition,tree end
+    end
+    function provider:GetAllSourceDataEntries() return self[key]() end
+    function provider:GetSourceDataEntry(id,bank)
+        local rows=self:GetAllSourceDataEntries()
+        if kind~="SpellBookItem" then return rows and rows[id] or nil end
+        for _,row in ipairs(rows or {}) do
+            if row.slotIndex==id and row.spellBank==bank then return row end
+        end
+        return nil
+    end
+    if kind=="Trait" then
+        function provider:GetEntryDefinitionInfo(id) return self.entryDefinitionInfoGetter(id) end
+        function provider:GetEntrySubTreeInfo(id) return self.subTreeInfoGetter(id) end
+    end
+    bind((kind=="PvPTalent" and "PvPTalents" or kind).."SearchSourceMixin",provider)
+end
+
+local assisted={}
+function assisted:DerivedGetMatchTypeForSpellBookItem(row)
+    local info=row.spellBookItemInfo
+    if info and not info.isPassive and not info.isOffSpec and info.itemType~=item.FutureSpell
+        and AssistedCombatManager:IsRotationSpell(info.spellID) then
+        return {matchType=match.AssistedCombat,name=info.name,icon=info.iconID}
+    end
+    return {}
+end
+bind("SpellSearchAssistedCombatFilterMixin",assisted)
+bind("SpellSearchAssistedCombatFilterMixin",hooks)
+for method in pairs(hooks) do
+    if not assisted[method] then st.clientHooks["SpellSearchAssistedCombatFilterMixin."..method]=true end
+end
+
+local controller={}
+function controller:Init(sources)
+    if self:IsInitialized() then return end
+    self.searchSources,self.searchFilters,self.disabledFilters=sources,{},{}
+    for _,kind in ipairs({"Text","ActionBar","Name","AssistedCombat"}) do
+        self.searchFilters[u.FilterType[kind]]=CreateAndInitFromMixin(_G["SpellSearch"..kind.."FilterMixin"],self,
+            kind=="Text" or kind=="Name")
+    end
+    self.isInitialized=true
+    self:UpdateEnabledSearchTypes()
+end
+function controller:IsInitialized() return self.isInitialized end
+function controller:GetSearchSourceByType(kind) return self.searchSources[kind] end
+function controller:IsFilterEnabled(kind)
+    local filter=self.searchFilters[kind]
+    return filter and filter:GetIsEnabled()
+end
+function controller:SetFilterDisabled(kind,disabled,clear)
+    self.disabledFilters[kind]=disabled and true or nil
+    self:UpdateEnabledSearchTypes(clear)
+end
+function controller:UpdateEnabledSearchTypes(clear)
+    for kind,filter in pairs(self.searchFilters) do
+        local enabled=self.disabledFilters[kind]~=true
+        if filter:GetIsEnabled()~=enabled then
+            filter:SetEnabled(enabled)
+            if filter:GetIsActive() then clear=true end
+        end
+    end
+    if clear then self:ClearActiveSearchResults() end
+end
+function controller:RunFilterOnce(kind,compare,...)
+    local filter=self.searchFilters[kind]
+    if not filter or not filter:GetIsEnabled() then return nil end
+    if self:GetActiveSearchFilter()==filter then
+        assertsafe(false,"Cannot use the currently active search filter for a one-time search run")
+        return nil
+    end
+    filter:SetSearchParams(...)
+    local results=filter:GetAggregateMatchResults(compare)
+    filter:ClearSearchResults()
+    return results
+end
+function controller:ActivateSearchFilter(kind,...)
+    local active,filter=self:GetActiveSearchFilter(),self.searchFilters[kind]
+    if active and active~=filter then active:ClearSearchResults() end
+    if filter then filter:SetSearchParams(...) end
+end
+function controller:GetActiveSearchFilterType()
+    for kind,filter in pairs(self.searchFilters) do
+        if filter:GetIsActive() then return kind end
+    end
+    return nil
+end
+function controller:GetActiveSearchFilter() return self.searchFilters[self:GetActiveSearchFilterType()] end
+function controller:GetMatchTypeForSourceTypeEntry(...)
+    local active=self:GetActiveSearchFilter()
+    if active then return active:GetMatchTypeForSourceTypeEntry(...) end
+    return nil
+end
+function controller:GetActiveSearchResults(compare)
+    local active=self:GetActiveSearchFilter()
+    if active then return active:GetAggregateMatchResults(compare) end
+    return nil
+end
+function controller:GetActiveSearchResultsSorter()
+    local active=self:GetActiveSearchFilter()
+    if active then return active:GetResultSorter() end
+    return nil
+end
+function controller:ClearActiveSearchResults()
+    local active=self:GetActiveSearchFilter()
+    if active then active:ClearSearchResults() end
+end
+function controller:UpdateActiveSearchResults()
+    local active=self:GetActiveSearchFilter()
+    if active then active:UpdateSearchResults() end
+end
+bind("SpellSearchControllerMixin",controller)
+
+local result,preview,box={},{},{}
+function result:Init(data)
+    local info=data.resultInfo
+    self.resultInfo,self.resultID,self.resultType=info,info.resultID,info.resultType
+    self.index,self.owningFrame=data.index,data.owner
+    self.Name:SetText(info.name)
+    self.Icon:SetTexture(info.icon)
+    self.HighlightTexture:SetShown(false)
+    self.Icon:SetDesaturated(info.desaturate)
+end
+function result:GetIndex() return self.index end
+function result:GetResultID() return self.resultID end
+function result:GetResultType() return self.resultType end
+function result:GetResultInfo() return self.resultInfo end
+function result:OnShow() self:SetFrameLevel(self:GetParent():GetFrameLevel()+10) end
+function result:OnClick() self.owningFrame:SelectPreviewResult(self.resultInfo) end
+function result:OnEnter() self.owningFrame:HighlightPreviewResult(self:GetIndex()) end
+function result:SetHighlighted(value) self.HighlightTexture:SetShown(value) end
+
+function preview:OnLoad()
+    local view=CreateScrollBoxListLinearView(1,3,0,0,1)
+    view:SetElementInitializer("SpellSearchPreviewResultTemplate",function(button,data) button:Init(data) end)
+    self.ScrollBox:SetView(view)
+    self.suggestedResultButtonsPool=CreateFramePool("BUTTON",self,"SpellSearchSuggestedResultButtonTemplate",nil,nil,function(button)
+        button:SetScript("OnEnter",GenerateClosure(self.OnSuggestedResultButtonEnter,self,button))
+        button:SetScript("OnClick",GenerateClosure(self.OnSuggestedResultButtonClicked,self,button))
+    end)
+    self.suggestedResultInfos={}
+end
+function preview:AddSuggestedResult(label,callback,predicate)
+    table.insert(self.suggestedResultInfos,{text=label,clickCallback=callback,canShowPredicate=predicate})
+end
+function preview:SetPreviewResults(rows)
+    self:ClearResults()
+    if rows then
+        local data=CreateDataProvider()
+        local count=math.min(#rows,self.maximumEntries)
+        for i=1,count do data:Insert({resultInfo=rows[i],index=i,owner=self}) end
+        if count>0 then self.ScrollBox:SetDataProvider(data) end
+        if #rows>count then
+            self.OverflowCount.Text:SetText(TALENT_FRAME_SEARCH_PREVIEW_OVERFLOW_FORMAT:format(#rows-count))
+            self.OverflowCount:Show()
+        end
+    end
+    self:UpdateResultsDisplay()
+end
+function preview:UpdateResultsDisplay()
+    local pool,scroll=self.suggestedResultButtonsPool,self.ScrollBox
+    pool:ReleaseAll()
+    if scroll:HasDataProvider() then
+        local height=scroll:GetView():GetExtent()
+        if self.OverflowCount:IsShown() then height=height+self.OverflowCount:GetHeight() end
+        self:SetSize(self:GetWidth(),height)
+        scroll:Show()
+        return
+    end
+    local last,count=nil,0
+    for _,info in ipairs(self.suggestedResultInfos) do
+        if not info.canShowPredicate or info.canShowPredicate() then
+            local button=pool:Acquire()
+            button:Show()
+            button.Text:SetText(info.text)
+            count=count+1
+            button.displayIndex,button.clickCallback=count,info.clickCallback
+            for _,side in ipairs({"LEFT","RIGHT"}) do
+                if last then button:SetPoint("TOP"..side,last,"BOTTOM"..side) else button:SetPoint("TOP"..side) end
+            end
+            last=button
+        end
+    end
+    if not last then self:Hide() return end
+    scroll:Hide()
+    self.OverflowCount:Hide()
+    self:SetSize(self:GetWidth(),last:GetHeight()*count+3)
+end
+function preview:ClearResults()
+    if self.ScrollBox:HasDataProvider() then self.ScrollBox:Flush() end
+    self.highlightedIndex=0
+    for button in self.suggestedResultButtonsPool:EnumerateActive() do button.HighlightTexture:Hide() end
+    self.OverflowCount:Hide()
+    self:UpdateResultsDisplay()
+end
+function preview:HighlightPreviewResult(index)
+    local scroll,pool=self.ScrollBox,self.suggestedResultButtonsPool
+    if scroll:HasDataProvider() then
+        self.highlightedIndex=(index-1)%scroll:GetDataProviderSize()+1
+        scroll:ForEachFrame(function(row) row:SetHighlighted(row:GetIndex()==self.highlightedIndex) end)
+    elseif pool:GetNumActive()>0 then
+        index=(index-1)%pool:GetNumActive()+1
+        for button in pool:EnumerateActive() do
+            if button.displayIndex==index then
+                self.highlightedIndex=index
+                button.HighlightTexture:Show()
+            else button.HighlightTexture:Hide() end
+        end
+    end
+end
+function preview:CycleHighlightedResultUp() self:HighlightPreviewResult(self.highlightedIndex-1) end
+function preview:CycleHighlightedResultDown() self:HighlightPreviewResult(self.highlightedIndex+1) end
+function preview:SelectHighlightedResult()
+    if not self.highlightedIndex or self.highlightedIndex<=0 then return false end
+    if self.ScrollBox:HasDataProvider() then
+        self.ScrollBox:ForEachFrame(function(row)
+            if row:GetIndex()==self.highlightedIndex then
+                self:SelectPreviewResult(row:GetResultInfo())
+                return true
+            end
+        end)
+    else
+        for button in self.suggestedResultButtonsPool:EnumerateActive() do
+            if button.displayIndex==self.highlightedIndex then
+                self:OnSuggestedResultButtonClicked(button)
+                return true
+            end
+        end
+    end
+    return false
+end
+function preview:SelectPreviewResult(info)
+    PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+    self:GetParent():OnPreviewSearchResultClicked(info)
+end
+function preview:OnSuggestedResultButtonClicked(button)
+    if button.clickCallback then
+        PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+        button.clickCallback()
+    end
+end
+function preview:OnSuggestedResultButtonEnter(button) self:HighlightPreviewResult(button.displayIndex) end
+
+local function gamepad(frame,shown,container)
+    if era or not InputUtil.IsGamepadUIEnabled() or container and container:HasGamepadFocus() then return end
+    local manager=GamepadMode.FrameControlsManager
+    if shown then
+        manager:SuspendFrame()
+        manager:DismissOnUnfocus(frame)
+        manager:FrameShown(frame)
+    else
+        manager:FrameHidden(frame)
+        manager:UnsuspendFrame()
+    end
+end
+function preview:OnShow()
+    self.ScrollBox:ScrollToBegin(ScrollBoxConstants.NoScrollInterpolation)
+    gamepad(self,true)
+end
+function preview:OnHide() gamepad(self,false) end
+function preview:HasGamepadFocus() return GamepadMode.FrameControlsManager:GetActiveFrame()==self end
+for methods,event in pairs({[box]="SpellSearchBox",[preview]="SpellSearchPreview"}) do
+    function methods:FocusGamepad() EventRegistry:TriggerEvent(event..".FocusedGained",self) end
+    function methods:UnfocusGamepad() EventRegistry:TriggerEvent(event..".FocusedLost",self) end
+end
+function box:OnLoad()
+    SearchBoxTemplate_OnLoad(self)
+    self.HasStickyFocus=function()
+        local container,foci=self:GetSearchPreviewContainer(),GetMouseFoci()
+        return container and DoesAncestryIncludeAny(container,foci) or DoesAncestryIncludeAny(self,foci)
+    end
+    self.clearButton:SetScript("OnClick",function(button)
+        self:UpdateFullResults(nil)
+        SearchBoxTemplateClearButton_OnClick(button)
+    end)
+end
+function box:OnTextChanged()
+    SearchBoxTemplate_OnTextChanged(self)
+    if self:HasFocus() then self:UpdatePreviewResults(self:EvaluateSearchText()) end
+end
+function box:OnKeyDown(key)
+    if key~="UP" and key~="DOWN" then return end
+    local container=self:GetSearchPreviewContainer()
+    if not container then return end
+    if key=="UP" then container:CycleHighlightedResultUp() else container:CycleHighlightedResultDown() end
+end
+function box:OnEnterPressed()
+    local container=self:GetSearchPreviewContainer()
+    if container and container:SelectHighlightedResult() then return end
+    self:HidePreviewResults()
+    self:UpdateFullResults(self:EvaluateSearchText())
+    self:ClearFocus()
+end
+function box:OnFocusLost()
+    SearchBoxTemplate_OnEditFocusLost(self)
+    self:HidePreviewResults()
+    if not era then gamepad(self,false,self:GetSearchPreviewContainer()) end
+end
+function box:OnFocusGained()
+    SearchBoxTemplate_OnEditFocusGained(self)
+    self:UpdatePreviewResults(self:EvaluateSearchText())
+    if not era then gamepad(self,true,self:GetSearchPreviewContainer()) end
+end
+function box:SetSearchText(value) self:SetText(value) end
+function box:EvaluateSearchText()
+    local value=self:GetText()
+    return #value>=MIN_CHARACTER_SEARCH and value or nil
+end
+function box:UpdatePreviewResults(value) self:GetSearchFrame():SetPreviewResultSearch(value) end
+function box:HidePreviewResults() self:GetSearchFrame():HidePreviewResultSearch() end
+function box:UpdateFullResults(value) self:GetSearchFrame():SetFullResultSearch(value) end
+function box:GetSearchFrame() return self:GetParent() end
+function box:GetSearchPreviewContainer()
+    local parent=self:GetSearchFrame()
+    return parent and parent:GetSearchPreviewContainer() or nil
+end
+bind("SpellSearchBoxMixin",box)
+bind("SpellSearchPreviewContainerMixin",preview)
+bind("SpellSearchPreviewResultMixin",result)

@@ -18206,4 +18206,235 @@ for _,client in ipairs({"era","forever"}) do
         end
     end)
 end
+for _,client in ipairs({"era","forever"}) do
+    local function speechTest(name,fn)
+        test("speech controls: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local g,source=_G,H.uiSourceDir(client)
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=source,clock={start=1},
+                inspectUISource=source and function(_,scope) g=scope end})
+            st.onUIFailure=function(path) error(path) end
+            fn(g)
+        end)
+    end
+    speechTest("slider bounds and callbacks",function(g)
+        local p={}
+        for _,key in ipairs({"Rate","Volume"}) do
+            local s=Mixin(CreateFrame("Frame"),TTSSettingsSliderMixin)
+            s.Slider=CreateFrame("Slider")
+            s.Low,s.High,s.Text=s:CreateFontString(),s:CreateFontString(),s:CreateFontString()
+            function s:MarkDirty() self.dirty=true end
+            p["Adjust"..key.."Slider"]=s
+            H.stub(g,"TEXTTOSPEECH_"..key:upper().."_MIN",0)
+            H.stub(g,"TEXTTOSPEECH_"..key:upper().."_MAX",10)
+            local value
+            H.stub(g.C_TTSSettings,"GetSpeech"..key,function() return 3 end)
+            H.stub(g.C_TTSSettings,"SetSpeech"..key,function(v) value=v end)
+            _G["TextToSpeechFrameAdjust"..key.."Slider_OnLoad"](s)
+            T.eq(s.Slider:GetValue(),3)
+            s:OnTextScaleUpdated(1.5)
+            T.eq(s.Slider:GetWidth(),300)
+            T.ok(s.dirty)
+            local set,f=_G["TextToSpeech_Set"..key],{PanelContainer=p}
+            T.ok(set(f,"10"))
+            T.eq(set(f,11),false)
+            T.eq(set(f,"bad"),false)
+            T.eq(s.Slider:GetValue(),10)
+            s.Slider:GetScript("OnValueChanged")(s.Slider,10)
+            T.eq(value,10)
+        end
+        TextToSpeechFrame_UpdateSliders({PanelContainer=p})
+        T.eq(p.AdjustRateSlider.Slider:GetValue(),3)
+        T.eq(p.AdjustVolumeSlider.Slider:GetValue(),3)
+    end)
+    speechTest("settings and chat selection",function(g)
+        local b=CreateFrame("CheckButton","SpeechOptionsCheckbox1")
+        b.text=b:CreateFontString()
+        local value,key
+        H.stub(g.C_TTSSettings,"SetSetting",function(k,v) key,value=k,v end)
+        b:SetChecked(true)
+        for name,setting in pairs({PlaySoundSeparatingChatLines="PlaySoundSeparatingChatLineBreaks",
+            PlayActivitySoundWhenNotFocused="PlayActivitySoundWhenNotFocused",AddCharacterNameToSpeech="AddCharacterNameToSpeech",
+            NarrateMyMessages="NarrateMyMessages"}) do
+            _G[name.."CheckButton_OnLoad"](b)
+            _G[name.."CheckButton_OnClick"](b)
+            T.eq(key,g.Enum.TtsBoolSetting[setting])
+            T.eq(value,true)
+        end
+        local frame=CreateFrame("Frame","SpeechOptions")
+        frame.SubTitle=frame:CreateFontString()
+        H.stub(g,"SpeechOptionsCheckbox1",b)
+        H.stub(g,"TextToSpeechFrame_GetChatTypeEnabled",function(k) return k=="SYSTEM" end)
+        H.stub(g,"TextToSpeechFrame_SetChatTypeEnabled",function(k,v) key,value=k,v end)
+        H.stub(g,"GetMessageTypeColor",function() return 1,1,1 end)
+        TextToSpeechFrame_CreateCheckboxes(frame,{"SAY"},"CheckButtonTemplate")
+        T.eq(b.type,"SAY")
+        T.eq(b:GetChecked(),false)
+        TextToSpeechChatTypeCheckButton_OnClick(b)
+        T.eq(key,"SAY")
+        T.eq(value,false)
+        frame.checkBoxTable={"SYSTEM"}
+        TextToSpeechFrame_UpdateMessageCheckboxes(frame)
+        T.eq(b:GetChecked(),true)
+    end)
+    speechTest("voice errors and channels",function(g)
+        local codes=g.Enum.VoiceChatStatusCode
+        T.eq(Voice_GetGameErrorFromStatusCode(codes.OperationPending),false)
+        T.eq(Voice_GetGameErrorFromStatusCode(codes.Success),nil)
+        T.eq(Voice_GetGameAlertStringFromStatusCode(codes.Disabled),nil)
+        H.stub(g,"VOICE_CHAT_ERROR_CODE_FORMATTER","code %d")
+        T.eq(Voice_GetGameErrorStringFromStatusCode(codes.AlreadyInChannel),"code "..codes.AlreadyInChannel)
+        local channel={channelType=g.Enum.ChatChannelType.PublicParty}
+        T.ok(IsPublicVoiceChannel(channel))
+        H.stub(g,"IsChatChannelRaid",function() return true end)
+        H.stub(g,"ChatTypeInfo",{INSTANCE_CHAT={},RAID={}})
+        T.eq(Voice_GetChatInfoForChannelType(channel),g.ChatTypeInfo.INSTANCE_CHAT)
+        channel.channelType=g.Enum.ChatChannelType.PrivateParty
+        T.eq(Voice_GetChatInfoForChannelType(channel),g.ChatTypeInfo.RAID)
+    end)
+    speechTest("load events and voice menus",function(g)
+        local p={TtsVoiceDropdown=CreateFrame("Frame"),TtsVoiceAlternateDropdown=CreateFrame("Frame"),
+            PlaySampleButton=CreateFrame("Button"),PlaySampleAlternateButton=CreateFrame("Button"),
+            UseAlternateVoiceForSystemMessagesCheckButton=CreateFrame("CheckButton")}
+        p.UseAlternateVoiceForSystemMessagesCheckButton.text=p.PlaySampleButton:CreateFontString()
+        local f=CreateFrame("Frame")
+        f.PanelContainer=p
+        local commands,updates,menus=0,0,0
+        H.stub(g,"TextToSpeechCommands",{AddCommand=function() commands=commands+1 end})
+        H.stub(g,"TextToSpeechFrame_Update",function(frame) T.eq(frame,f) updates=updates+1 end)
+        H.stub(g,"TextToSpeechFrame_CreateCheckboxes",function() end)
+        H.stub(g.C_VoiceChat,"GetTtsVoices",function() return {{name="A",voiceID=2}} end)
+        local function menu(self,build)
+            menus=menus+1
+            build(self,{CreateRadio=function(_,name)
+                T.eq(name,"A")
+                return {AddInitializer=function() end}
+            end,SetScrollMode=function(_,size) T.eq(size,200) end})
+        end
+        p.TtsVoiceDropdown.SetupMenu,p.TtsVoiceAlternateDropdown.SetupMenu=menu,menu
+        TextToSpeechFrame_OnLoad(f)
+        T.eq(commands,2)
+        T.eq(p.TtsVoiceDropdown:GetWidth(),200)
+        f.loadedEvents.PLAYER_ENTERING_WORLD,f.loadedEvents.VARIABLES_LOADED=true,true
+        TextToSpeechFrame_CheckLoad(f)
+        T.eq(f.loaded,false)
+        f.loadedEvents.ADDON_LOADED=true
+        TextToSpeechFrame_CheckLoad(f)
+        TextToSpeechFrame_CheckLoad(f)
+        T.ok(f.loaded)
+        T.eq(menus,2)
+        T.eq(updates,1)
+        H.stub(g,"TextToSpeechFrame",f)
+        TextToSpeechFrame_SetToDefaults()
+        T.eq(updates,2)
+        f:Hide()
+        TextToSpeechFrame_Show()
+        T.ok(f:IsShown())
+    end)
+    speechTest("character settings and text size",function(g)
+        local b=Mixin(CreateFrame("CheckButton"),TextToSpeechCharacterSpecificButtonMixin)
+        local checked,updates=false,0
+        H.stub(g,"GetCVarBool",function() return checked end)
+        H.stub(g,"SetCVar",function(key,v) T.eq(key,"TTSUseCharacterSettings") checked=v end)
+        H.stub(g,"TextToSpeechFrame_Update",function() updates=updates+1 end)
+        b:SetChecked(true)
+        b:OnClick()
+        T.eq(checked,true)
+        b:SetChecked(false)
+        b:OnShow()
+        T.eq(b:GetChecked(),true)
+        local f=CreateFrame("Frame")
+        local cb
+        H.stub(g,"EventRegistry",{RegisterCallback=function(_,_,fn) cb=fn end,UnregisterCallback=function() cb=nil end})
+        local scale
+        H.stub(g,"TextToSpeechFrame_UpdateElementsForTextScale",function(_,v) scale=v end)
+        TextToSpeechFrame_OnShow(f)
+        cb(f,1.5)
+        T.eq(scale,1.5)
+        T.eq(updates,2)
+        TextToSpeechFrame_OnHide(f)
+        T.eq(cb,nil)
+    end)
+    speechTest("legacy settings migration",function(g)
+        local t,scoped,voices,settings,chat,channels=g.C_TTSSettings,false,{},{},{},{}
+        H.stub(g,"GetCVarBool",function() return scoped end)
+        H.stub(g,"SetCVar",function(_,value) scoped=value end)
+        H.stub(g,"TEXT_TO_SPEECH_CHAT_TYPES",{"SAY","YELL"})
+        H.stub(g,"TEXTTOSPEECH_CONFIG",{addCharacterNameToSpeech=true,ttsVoiceOptionStandard="Test",
+            enabledChatTypes={CHAT_MSG_SAY=true},enabledChannelTypes={guild=true,trade=false}})
+        H.stub(t,"SetDefaultSettings",function() T.ok(scoped) end)
+        H.stub(t,"SetSetting",function(k,v) settings[k]=v end)
+        H.stub(t,"SetVoiceOptionName",function(k,v) voices[k]=v end)
+        H.stub(t,"SetChatTypeEnabled",function(k,v) chat[k]=v end)
+        H.stub(t,"SetChannelKeyEnabled",function(k,v) channels[k]=v end)
+        TextToSpeechFrame_LoadLegacySettings()
+        T.eq(scoped,false)
+        T.eq(voices[g.Enum.TtsVoiceType.Standard],"Test")
+        T.eq(voices[g.Enum.TtsVoiceType.Alternate],1)
+        T.eq(settings[g.Enum.TtsBoolSetting.AddCharacterNameToSpeech],true)
+        T.eq(settings[g.Enum.TtsBoolSetting.AlternateSystemVoice],false)
+        T.same(chat,{SAY=true})
+        T.same(channels,{guild=true})
+    end)
+    speechTest("speech hint and settings tab",function(g)
+        local b=Mixin(CreateFrame("Button"),TextToSpeechButtonMixin)
+        local hint,tab,opened
+        H.stub(g,"TextToSpeechButton",b)
+        H.stub(g,"GetCVarBool",function() return true end)
+        H.stub(g,"GetCVarBitfield",function() return false end)
+        H.stub(g,"SetCVarBitfield",function(_,_,v) T.ok(v) end)
+        H.stub(g,"PropertyBindingMixin",{OnEvent=function() end})
+        H.stub(g,"HelpTip",{ButtonStyle={},Point={},Show=function(_,_,v) hint=v end,Hide=function() hint=nil end})
+        H.stub(g,"ChatConfigFrame",CreateFrame("Frame"))
+        H.stub(g,"ShowUIPanel",function(frame) opened=frame frame:Show() end)
+        H.stub(g,"HideUIPanel",function(frame) frame:Hide() end)
+        H.stub(g,"VOICE_WINDOW_ID",17)
+        H.stub(g,"ChatConfigFrameChatTabManager",{UpdateSelection=function(_,id) tab=id end})
+        g.ChatConfigFrame:Hide()
+        b:OnEvent("VARIABLES_LOADED")
+        T.eq(hint.system,"Chat")
+        b:OnClick()
+        T.eq(hint,nil)
+        T.eq(opened,g.ChatConfigFrame)
+        T.eq(tab,17)
+        T.eq(ToggleTextToSpeechFrame(),false)
+        T.eq(opened:IsShown(),false)
+    end)
+    speechTest("scaled layout and system voice",function(g)
+        local p=CreateFrame("Frame")
+        local f={PanelContainer=p}
+        for _,name in ipairs({"PlaySoundSeparatingChatLines","PlayActivitySoundWhenNotFocused","AddCharacterNameToSpeech",
+            "NarrateMyMessages","UseAlternateVoiceForSystemMessages"}) do
+            local b=CreateFrame("CheckButton")
+            b.text=b:CreateFontString()
+            p[name.."CheckButton"]=b
+        end
+        function p:GetTop() return 600 end
+        function p.NarrateMyMessagesCheckButton:GetBottom() return 420 end
+        p.MoreVoicesURLContainer={Text=p:CreateFontString()}
+        p.PlaySampleButton,p.PlaySampleAlternateButton=CreateFrame("Button"),CreateFrame("Button")
+        p.TtsVoiceDropdown,p.TtsVoiceAlternateDropdown=CreateFrame("Button"),CreateFrame("Button")
+        p.TextToSpeechFrameSeparator=CreateFrame("Frame")
+        for _,key in ipairs({"AdjustRateSlider","AdjustVolumeSlider"}) do
+            local s=CreateFrame("Frame")
+            function s:OnTextScaleUpdated(scale) self.scale=scale end
+            p[key]=s
+        end
+        TextToSpeechFrame_UpdateElementsForTextScale(f,1)
+        T.eq(p.MoreVoicesURLContainer.Text:GetWidth(),235)
+        TextToSpeechFrame_UpdateElementsForTextScale(f,1.5)
+        T.eq(p.MoreVoicesURLContainer.Text:GetWidth(),485)
+        T.eq(p.AdjustVolumeSlider.scale,1.5)
+        function p.TtsVoiceAlternateDropdown:GenerateMenu() end
+        local on=false
+        H.stub(g,"TextToSpeechFrame_GetChatTypeEnabled",function() return on end)
+        H.stub(g.C_TTSSettings,"GetSetting",function() return true end)
+        TextToSpeechFrame_UpdateAlternate(f)
+        T.eq(p.PlaySampleAlternateButton:IsEnabled(),false)
+        on=true
+        TextToSpeechFrame_UpdateAlternate(f)
+        T.ok(p.PlaySampleAlternateButton:IsEnabled())
+    end)
+end
 W.finish()

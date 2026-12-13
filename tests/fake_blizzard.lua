@@ -8791,7 +8791,7 @@ return function(env)
                 end)
                 f.ScrollBox:SetDataProvider(p, _G.ScrollBoxConstants.RetainScrollPosition)
                 if not _G.InGlue() then
-                    f.shouldReload = not not _G.AddonList_HasAnyChanged()
+                    f.shouldReload = f.startStatus ~= nil and not not _G.AddonList_HasAnyChanged()
                     call(f.OkayButton, "SetText", f.shouldReload and _G.RELOADUI or _G.OKAY)
                 end
             end

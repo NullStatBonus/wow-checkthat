@@ -5,6 +5,192 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local both, helpers, handled, HB = W.both, W.helpers, W.handled, W.HB
 for _,client in ipairs({"era","forever"}) do
+    local function addon(name,fn)
+        test("addon controls: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local g,dir=_G,H.uiSourceDir(client)
+            local list={{name="Base",fields={title="Main"}},{name="Child",fields={defaultstate="disabled"},
+                deps={{name="Base",required=true}}}}
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,clock={start=1},addons=list,uiSource=dir,inspectUISource=dir and function(_,env) g=env end})
+            st.onUIFailure=function(path) error(path) end
+            local panel=CreateFrame("Frame")
+            Mixin(panel,AddonListMixin)
+            panel.startStatus,panel.outOfDateIndexes={true,true},{}
+            H.stub(_G,"AddonList",panel)
+            if g~=_G then H.stub(g,"AddonList",panel) end
+            fn(g,panel,st)
+        end)
+    end
+    addon("cancel restores saved choices, save persists them",function(g,panel)
+        H.stub(g,"AddonList_Update",function() end)
+        T.eq(AddonList_HasAnyChanged(),false)
+        AddonList_Enable(2,false)
+        T.eq(AddonList_HasAnyChanged(),true)
+        panel:OnHide()
+        T.eq(AddonList_HasAnyChanged(),false)
+        AddonList_DisableAll()
+        panel.save=true
+        panel:OnHide()
+        T.eq(panel.save,false)
+        AddonList_EnableAll()
+        T.ok(AddOnUtil.IsAddOnEnabledForCurrentCharacter("Child"))
+        panel:OnHide()
+        T.eq(AddOnUtil.IsAddOnEnabledForCurrentCharacter("Child"),false)
+    end)
+    addon("dependency traversal loads shared prerequisites once and restores state",function(g)
+        local deps={Root={"Left","Right"},Left={"Shared"},Right={"Shared"}}
+        local calls,enabled,loaded={},{Left=true},{}
+        local api=C_AddOns
+        H.stub(api,"GetAddOnDependencies",function(name) return unpack(deps[name] or {}) end)
+        H.stub(api,"GetAddOnEnableState",function(name) return enabled[name] and 2 or 0 end)
+        H.stub(api,"EnableAddOn",function(name) enabled[name]=true end)
+        H.stub(api,"DisableAddOn",function(name) enabled[name]=nil end)
+        H.stub(api,"IsAddOnLoaded",function(name) return loaded[name] end)
+        H.stub(api,"LoadAddOn",function(name)
+            T.ok(enabled[name])
+            calls[#calls+1]=name
+            if name=="Root" then return false,"FAILED" end
+            loaded[name]=true
+            return true
+        end)
+        T.same({AddOnUtil.LoadAddOn("Root",true)},{false,"FAILED"})
+        T.same(calls,{"Shared","Left","Right","Root"})
+        T.same(enabled,{Left=true})
+        AddOnUtil.SetEnableStateForAddOnAndDependencies("Root",nil,true)
+        T.same(enabled,{Left=true,Right=true,Shared=true,Root=true})
+        T.same({AddOnUtil.LoadAddOn("Shared")},{true})
+        T.eq(#calls,4)
+    end)
+    addon("load on demand and dependency-disabled status",function(g,panel)
+        local loaded=false
+        H.stub(g,"AddonList_Update",function() end)
+        H.stub(C_AddOns,"IsAddOnLoadOnDemand",function() return true end)
+        H.stub(C_AddOns,"IsAddOnLoaded",function() return loaded end)
+        H.stub(C_AddOns,"GetAddOnInfo",function() return "Child","Child",nil,false,"DEP_DISABLED" end)
+        H.stub(C_AddOns,"LoadAddOn",function() loaded=true end)
+        panel.startStatus[2]=false
+        T.eq(AddonList_HasAnyChanged(),false)
+        AddonList_LoadAddOn(2)
+        T.eq(panel.startStatus[2],false)
+        loaded=true
+        AddonList_LoadAddOn(2)
+        T.eq(panel.startStatus[2],true)
+    end)
+    addon("memory updates are throttled and profiler ratios use different totals",function(g,panel,st)
+        local n=0
+        H.stub(g,"UpdateAddOnMemoryUsage",function() n=n+1 end)
+        panel:UpdateAddOnMemoryUsage()
+        st.advance(15)
+        panel:UpdateAddOnMemoryUsage()
+        T.eq(n,1)
+        st.advance(.1)
+        panel:UpdateAddOnMemoryUsage()
+        T.eq(n,2)
+        H.stub(g,"GetCVarNumberOrDefault",function() return .4 end)
+        H.stub(C_AddOnProfiler,"GetApplicationMetric",function() return 100 end)
+        H.stub(C_AddOnProfiler,"GetOverallMetric",function() return 60 end)
+        H.stub(C_AddOnProfiler,"GetAddOnMetric",function() return 10 end)
+        T.same({panel:GetOverallMetric("%s",1)},{"60%",true})
+        T.same({panel:GetAddonMetricPercent("Main","%s %s",1)},{"20% Main",false})
+    end)
+    addon("changed rows distinguish disabled, reload and load on demand",function(g,panel)
+        local row=CreateFrame("Frame")
+        row.Title,row.Status,row.Reload=row:CreateFontString(),row:CreateFontString(),row:CreateFontString()
+        row.Enabled=CreateFrame("CheckButton",nil,row)
+        row.Enabled.CheckedTexture=row.Enabled:CreateTexture()
+        row.LoadAddonButton=CreateFrame("Button",nil,row)
+        local node={GetData=function() return {addonIndex=2} end}
+        H.stub(g,"AddOnPerformance",{AddOnHasPerformanceWarning=function() return false end})
+        H.stub(g,"CreateSimpleTextureMarkup",function() return "icon" end)
+        local lod=false
+        H.stub(C_AddOns,"IsAddOnLoadOnDemand",function() return lod end)
+        H.stub(C_AddOns,"IsAddOnLoaded",function() return true end)
+        AddonList_InitAddon(row,node)
+        T.eq(row:GetID(),2)
+        T.eq(row.Title:GetText(),"icon Child")
+        T.ok(row.Status:IsShown())
+        T.eq(row.LoadAddonButton:IsShown(),false)
+        panel.startStatus[2]=false
+        AddonList_InitAddon(row,node)
+        T.ok(row.Reload:IsShown())
+        lod=true
+        AddonList_InitAddon(row,node)
+        T.ok(row.LoadAddonButton:IsShown())
+        T.eq(row.Reload:IsShown(),false)
+        C_AddOns.DisableAddOn(2)
+        AddonList_InitAddon(row,node)
+        T.eq(row.Enabled:GetChecked(),false)
+        T.eq(row.LoadAddonButton:IsShown(),false)
+        T.ok(row.Status:IsShown())
+    end)
+    addon("accept reloads changed settings only, escape cancels",function(g,panel)
+        local reload,hides=0,{}
+        H.stub(g,"HideUIPanel",function(frame) hides[#hides+1]=frame.save end)
+        H.stub(g,"ReloadUI",function() reload=reload+1 end)
+        panel.shouldReload=false
+        AddonList_OnKeyDown(panel,"ENTER")
+        T.eq(reload,0)
+        panel.shouldReload=true
+        AddonList_OnKeyDown(panel,"ESCAPE")
+        T.eq(reload,0)
+        AddonList_OnKeyDown(panel,"ENTER")
+        T.eq(reload,1)
+        T.same(hides,{true,false,true})
+    end)
+    addon("dependency tooltip preserves source order",function()
+        T.eq(AddonTooltip_BuildDeps(),"")
+        T.eq(AddonTooltip_BuildDeps("Base","Shared"),ADDON_DEPENDENCIES.."Base, Shared")
+    end)
+    test("addon controls: "..client.." indexed metadata and loaded state start at level nine",function()
+        T.finally(H.snapshot())
+        local list={{name="Base",fields={title="Main"},state=function() return true,true end},
+            {name="Child",fields={group="Base"},state=function() return false,false end}}
+        H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,level8=true,addons=list})
+        T.eq(C_AddOns.GetAddOnMetadata(1,"Title"),nil)
+        T.eq(C_AddOns.IsAddOnLoaded(1),false)
+        H.addons(list,true)
+        T.eq(C_AddOns.GetAddOnMetadata(1,"Title"),"Main")
+        T.eq(C_AddOns.GetAddOnMetadata("Base","Group"),"Base")
+        T.eq(C_AddOns.GetAddOnMetadata(2,"Group"),"Base")
+        T.eq(C_AddOns.GetAddOnMetadata(3,"Group"),nil)
+        T.same({C_AddOns.IsAddOnLoaded(1)},{true,true})
+        T.same({C_AddOns.IsAddOnLoaded(2)},{false,false})
+    end)
+    addon("list update toggles the reload label when a change is reversed",function(g,panel)
+        panel.SearchBox=CreateFrame("EditBox")
+        panel.OkayButton=CreateFrame("Button")
+        panel.ScrollBox={SetDataProvider=function(self,data) self.data=data end}
+        AddonList_Update()
+        T.eq(panel.shouldReload,false)
+        AddonList_Enable(2,false)
+        T.eq(panel.shouldReload,true)
+        T.eq(panel.OkayButton:GetText(),RELOADUI)
+        AddonList_Enable(2,true)
+        T.eq(panel.shouldReload,false)
+        T.eq(panel.OkayButton:GetText(),OKAY)
+    end)
+    addon("row actions change only the selected group",function(g)
+        local refresh=0
+        H.stub(g,"AddonList_Update",function() refresh=refresh+1 end)
+        local function node(index) return {GetData=function() return {addonIndex=index} end,nodes={}} end
+        local group=node(1)
+        group.nodes[1]=node(2)
+        local row=CreateFromMixins(AddonListEntryMixin)
+        row.treeNode=group
+        row:SetEnabledAll(nil)
+        T.eq(refresh,1)
+        T.eq(C_AddOns.GetAddOnEnableState(1),2)
+        T.eq(C_AddOns.GetAddOnEnableState(2),0)
+        row:SetEnabledAll(true)
+        T.eq(C_AddOns.GetAddOnEnableState(2),2)
+        local clicked=0
+        row.Enabled={Click=function() clicked=clicked+1 end}
+        row:OnClick("LeftButton")
+        T.eq(clicked,1)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
     local function check(name,fn)
         test("transaction dialogs: "..client.." "..name,function()
             T.finally(H.snapshot())

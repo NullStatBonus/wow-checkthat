@@ -11,6 +11,164 @@ for _, client in ipairs({ "era", "forever" }) do
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
+    test("spell search controls: "..client.." sources, active and one-time filters",function()
+        local env
+        utilityClient(H.uiSourceDir(client) and function(_,e) env=e end).onUIFailure=function(path) error(path) end
+        env=env or _G
+        local s,f=SpellSearchUtil.SourceType,SpellSearchUtil.FilterType
+        local row={slotIndex=4,spellBank=0,spellBookItemInfo={name="Mist",iconID=7,spellID=4,itemType=Enum.SpellBookItemType.Spell}}
+        local slots=CreateAndInitFromMixin(SpellBookItemSearchSourceMixin,function() return {row} end)
+        T.eq(slots:GetSourceType(),s.SpellBookItem)
+        T.eq(slots:GetSourceDataEntry(4,1),nil)
+        T.eq(slots:GetSourceDataEntry(4,0),row)
+        local function rows() return {[2]="A"} end
+        local traits=CreateAndInitFromMixin(TraitSearchSourceMixin,rows,tostring,tostring)
+        T.eq(traits:GetSourceDataEntry(2),"A")
+        T.eq(traits:GetEntryDefinitionInfo(3),"3")
+        T.eq(traits:GetEntrySubTreeInfo(7),"7")
+        T.eq(CreateAndInitFromMixin(PvPTalentsSearchSourceMixin,rows):GetSourceDataEntry(2),"A")
+        T.eq(pcall(SpellSearchSourceMixin.Init,{}),false)
+        local c=CreateAndInitFromMixin(SpellSearchControllerMixin,{[s.SpellBookItem]=slots})
+        c:Init({})
+        T.ok(c:IsInitialized())
+        T.eq(c:GetSearchSourceByType(s.SpellBookItem),slots)
+        T.ok(c:IsFilterEnabled(f.ActionBar))
+        c:ActivateSearchFilter(f.Name,"Mist")
+        T.eq(c:GetMatchTypeForSourceTypeEntry(s.SpellBookItem,4,0),SpellSearchUtil.MatchType.ExactMatch)
+        H.stub(env,"AssistedCombatManager",{IsRotationSpell=function(_,id) return id==4 end})
+        local filter=c.searchFilters[f.AssistedCombat]
+        T.ok(filter:GetIsEnabled())
+        T.eq(filter:DerivedGetMatchTypeForSpellBookItem(row).matchType,SpellSearchUtil.MatchType.AssistedCombat)
+        local results=c:RunFilterOnce(f.AssistedCombat,nil)
+        T.ok(results)
+        T.eq(#results,1)
+        T.eq(results[1].matchType,SpellSearchUtil.MatchType.AssistedCombat)
+        T.eq(c:GetActiveSearchFilterType(),f.Name)
+        T.eq(#c:GetActiveSearchResults(),1)
+        row.spellBookItemInfo.name="Rain"
+        c:UpdateActiveSearchResults()
+        T.eq(#c:GetActiveSearchResults(),0)
+        c:SetFilterDisabled(f.Name,true)
+        T.eq(c:GetActiveSearchFilter(),nil)
+        T.eq(c:RunFilterOnce(f.Name,nil,"Rain"),nil)
+        c:SetFilterDisabled(f.Name,false)
+        c:ActivateSearchFilter(f.Name,"Rain")
+        c:SetFilterDisabled(f.Text,true,true)
+        T.eq(c:GetActiveSearchResults(),nil)
+        T.eq(SpellSearchActionBarFilterMixin:GetResultSorter(),rawget(_G,"ActionBarResultSorter"))
+    end)
+    test("spell search controls: "..client.." preview overflow, highlighting and submission",function()
+        local env
+        utilityClient(H.uiSourceDir(client) and function(_,e) env=e end).onUIFailure=function(path) error(path) end
+        env=env or _G
+        local parent=CreateFrame("Frame")
+        local preview=Mixin(CreateFrame("Frame",nil,parent),SpellSearchPreviewContainerMixin)
+        local box=Mixin(CreateFrame("EditBox",nil,parent),SpellSearchBoxMixin)
+        local scroll={frames={}}
+        function scroll:SetView(view) self.view=view end
+        function scroll:GetView() return {GetExtent=function() return 20 end} end
+        function scroll:HasDataProvider() return self.data~=nil end
+        function scroll:SetDataProvider(data) self.data=data end
+        function scroll:GetDataProviderSize() return self.data:GetSize() end
+        function scroll:ForEachFrame(fn) for _,frame in ipairs(self.frames) do fn(frame) end end
+        function scroll:Flush() self.data=nil end
+        function scroll:Show() self.visible=true end
+        function scroll:Hide() self.visible=false end
+        preview.ScrollBox,preview.maximumEntries=scroll,2
+        preview.OverflowCount=CreateFrame("Frame",nil,preview)
+        preview.OverflowCount.Text=preview.OverflowCount:CreateFontString()
+        preview.OverflowCount:SetHeight(6)
+        preview:OnLoad()
+        H.stub(env,"TALENT_FRAME_SEARCH_PREVIEW_OVERFLOW_FORMAT","+%d")
+        preview:SetPreviewResults({{name="A",icon=1,resultID=3,resultType=4},{name="B"},{name="C"}})
+        T.eq(scroll:GetDataProviderSize(),2)
+        T.eq(preview.OverflowCount.Text:GetText(),"+1")
+        T.eq(preview:GetHeight(),26)
+        local button=Mixin(CreateFrame("Button",nil,preview),SpellSearchPreviewResultMixin)
+        button.Name,button.Icon,button.HighlightTexture=button:CreateFontString(),button:CreateTexture(),button:CreateTexture()
+        button:Init(scroll.data:Find(1))
+        scroll.frames={button}
+        T.eq(button:GetResultID(),3)
+        T.eq(button:GetResultType(),4)
+        T.eq(button.Name:GetText(),"A")
+        function parent:GetSearchPreviewContainer() return preview end
+        function parent:SetFullResultSearch(text) self.full=text end
+        function parent:HidePreviewResultSearch() self.hidden=true end
+        function parent:SetPreviewResultSearch(text) self.query=text end
+        function parent:OnPreviewSearchResultClicked(info) self.selected=info end
+        H.stub(env,"MIN_CHARACTER_SEARCH",3)
+        box:SetSearchText("Mi")
+        T.eq(box:EvaluateSearchText(),nil)
+        box:SetSearchText("Mist")
+        box:UpdatePreviewResults(box:EvaluateSearchText())
+        T.eq(parent.query,"Mist")
+        button:OnEnter()
+        T.ok(button.HighlightTexture:IsShown())
+        box:OnKeyDown("UP")
+        T.eq(preview.highlightedIndex,2)
+        box:OnKeyDown("DOWN")
+        T.eq(preview.highlightedIndex,1)
+        -- Selection returns false after the frame callback, so Enter also submits the text.
+        box:OnEnterPressed()
+        T.eq(parent.selected,button:GetResultInfo())
+        T.eq(parent.full,"Mist")
+        T.ok(parent.hidden)
+        preview:AddSuggestedResult("Hidden",nil,function() return false end)
+        preview:ClearResults()
+        T.eq(preview:SelectHighlightedResult(),false)
+        T.eq(preview:IsShown(),false)
+        local suggestion=CreateFrame("Button",nil,preview)
+        suggestion.Text,suggestion.HighlightTexture=suggestion:CreateFontString(),suggestion:CreateTexture()
+        suggestion:SetHeight(10)
+        local pool=preview.suggestedResultButtonsPool
+        function pool:Acquire() return suggestion end
+        function pool:GetNumActive() return 1 end
+        function pool:EnumerateActive() return next,{[suggestion]=true} end
+        local selected
+        preview:AddSuggestedResult("Show",function() selected=true end)
+        preview:UpdateResultsDisplay()
+        T.eq(suggestion.Text:GetText(),"Show")
+        preview:OnSuggestedResultButtonEnter(suggestion)
+        parent.full=nil
+        box:OnEnterPressed()
+        T.ok(selected)
+        T.eq(parent.full,nil)
+        if client=="forever" then
+            local manager={}
+            function manager:SuspendFrame() self.suspended=true end
+            function manager:UnsuspendFrame() self.suspended=false end
+            function manager:DismissOnUnfocus(frame) self.dismiss=frame end
+            function manager:FrameShown(frame) self.active=frame end
+            function manager:FrameHidden(frame) self.active=nil end
+            function manager:GetActiveFrame() return self.active end
+            H.stub(env,"InputUtil",{IsGamepadUIEnabled=function() return true end})
+            H.stub(env,"GamepadMode",{FrameControlsManager=manager})
+            H.stub(env,"SearchBoxTemplate_OnEditFocusLost",function() end)
+            H.stub(env,"SearchBoxTemplate_OnEditFocusGained",function() end)
+            function scroll:ScrollToBegin() self.first=true end
+            preview:OnShow()
+            T.ok(scroll.first)
+            T.ok(preview:HasGamepadFocus())
+            box:OnFocusLost()
+            T.ok(manager.suspended)
+            preview:OnHide()
+            T.eq(manager.suspended,false)
+            box:OnFocusGained()
+            T.eq(manager.active,box)
+            box:OnFocusLost()
+            T.eq(manager.active,nil)
+            local events={}
+            H.stub(env,"EventRegistry",{TriggerEvent=function(_,name,frame) events[name]=frame end})
+            box:FocusGamepad()
+            box:UnfocusGamepad()
+            preview:FocusGamepad()
+            preview:UnfocusGamepad()
+            T.eq(events["SpellSearchBox.FocusedGained"],box)
+            T.eq(events["SpellSearchBox.FocusedLost"],box)
+            T.eq(events["SpellSearchPreview.FocusedGained"],preview)
+            T.eq(events["SpellSearchPreview.FocusedLost"],preview)
+        end
+    end)
     test("settings navigation: "..client.." category groups, selection and search",function()
         local source
         local st=utilityClient(function(_,env) source=env end)

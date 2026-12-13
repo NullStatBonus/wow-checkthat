@@ -16,6 +16,128 @@ local function uisClient(client, source, clock)
 end
 
 for _,client in ipairs({"era","forever"}) do
+    local label="item controls: "..client.." "
+    local function button()
+        local st=uisClient(client,H.uiSourceDir(client),{start=1})
+        st.onUIFailure=function(path) error(path) end
+        return CreateFrame("ItemButton",nil,UIParent)
+    end
+    test(label.."context callbacks, search and bag filtering",function()
+        local frame=button()
+        local b=CreateFromMixins(ItemButtonMixin)
+        b.ItemContextOverlay=frame.ItemContextOverlay
+        local u,r=ItemButtonUtil,ItemButtonUtil.ItemContextMatchResult
+        b:UpdateItemContextMatching()
+        T.eq(b.itemContextMatchResult,r.DoesNotApply)
+        T.eq(b.ItemContextOverlay:IsShown(),false)
+        local result=r.Mismatch
+        b.GetItemContextMatchResult=function() return result end
+        b:PostOnShow()
+        T.eq(b:GetItemContextOverlayMode(),1)
+        T.eq(b.ItemContextOverlay:IsShown(),true)
+        result=r.Match
+        u.TriggerEvent(u.Event.ItemContextChanged)
+        T.eq(b.ItemContextOverlay:IsShown(),false)
+        H.stub(u,"GetItemContext",function() return u.ItemContextEnum.SelectRuneforgeItem end)
+        b.showMatchHighlight=true
+        b:SetMatchesSearch(true)
+        T.eq(b:GetMatchesSearch(),true)
+        T.eq(b:GetItemContextOverlayMode(),2)
+        T.eq(b.ItemContextOverlay:GetAtlas(),"runecarving-icon-bag-item-glow")
+        b:SetMatchesSearch(false)
+        T.eq(b:GetItemContextOverlayMode(),1)
+        b:PostOnHide()
+        result=r.Mismatch
+        u.TriggerEvent(u.Event.ItemContextChanged)
+        T.eq(b.itemContextMatchResult,r.Match)
+        b:SetBagID(0)
+        b:RegisterBagButtonUpdateItemContextMatching()
+        EventRegistry:TriggerEvent("ItemButton.UpdateItemContextMatching",1)
+        T.eq(b.itemContextMatchResult,r.Match)
+        EventRegistry:TriggerEvent("ItemButton.UpdateItemContextMatching",0)
+        T.eq(b.itemContextMatchResult,r.Mismatch)
+    end)
+    test(label.."pending item retry and invalid slot reset",function()
+        local b=button()
+        local icon,quality,link,ready
+        b.SetItemButtonTexture=function(_,v) icon=v end
+        b.SetItemButtonQuality=function(_,v,l) quality,link=v,l end
+        H.stub(_G,"ClearItemButtonOverlay",function(self) T.eq(self,b) end)
+        b.GetItemInfo=function() if ready then return "item:9",3,77 end end
+        b.isProfessionItem=true
+        T.ok(b:SetItem(9))
+        T.eq(b.pendingInfo.item,9)
+        T.eq(b:GetItem(),nil)
+        T.eq(b.isProfessionItem,false)
+        T.ok(b:IsEventRegistered("GET_ITEM_INFO_RECEIVED"))
+        ready=true
+        b:PostOnEvent("OTHER")
+        T.eq(icon,nil)
+        b:PostOnEvent("GET_ITEM_INFO_RECEIVED")
+        T.same({icon,quality,link,b:GetItem()},{77,3,"item:9",9})
+        T.eq(b:IsEventRegistered("GET_ITEM_INFO_RECEIVED"),false)
+        local loc,exists={},true
+        H.stub(C_Item,"DoesItemExist",function(l) return l==loc and exists end)
+        H.stub(C_Item,"GetItemLink",function() return "item:9" end)
+        ready=false
+        T.ok(b:SetItemLocation(loc))
+        T.eq(b.pendingInfo.itemLocation,loc)
+        ready=true
+        b:PostOnEvent("GET_ITEM_INFO_RECEIVED")
+        T.eq(b:GetItemLocation(),loc)
+        T.eq(b:GetItemLink(),"item:9")
+        exists=false
+        T.eq(b:SetItemLocation(loc),false)
+        T.eq(b:GetItemLocation(),nil)
+        T.eq(b:GetItemLink(),nil)
+        T.ok(b:SetItemLocation(nil))
+    end)
+end
+
+test("item controls: forever masks, circular border and enchant effects",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})
+    st.onUIFailure=function(path) error(path) end
+    local b=CreateFrame("ItemButton",nil,UIParent)
+    local masks,finished,resolved=0
+    b.Mask={}
+    local function texture() return {AddMaskTexture=function(_,mask) T.eq(mask,b.Mask); masks=masks+1 end} end
+    b.GetNormalTexture,b.GetPushedTexture,b.GetItemButtonIconTexture=texture,texture,texture
+    b:PostOnLoad()
+    T.eq(masks,3)
+    b.SetItemButtonBorder=SetItemButtonBorder_Base
+    CircularGiantItemButtonMixin.SetItemButtonQuality(b,Enum.ItemQuality.Rare)
+    T.eq(b.IconBorder:GetAtlas(),"auctionhouse-itemicon-border-blue")
+    T.eq(b.IconBorder:IsShown(),true)
+    CircularGiantItemButtonMixin.SetItemButtonQuality(b)
+    T.eq(b.IconBorder:IsShown(),false)
+    H.stub(C_Item,"DoesItemExist",function() return true end)
+    Mixin(b,EnchantingItemButtonAnimMixin)
+    b.AugmentBorderAnimTexture=b:CreateTexture()
+    b.AugmentBorderAnimTexture:Hide()
+    b.AugmentBorderAnim={SetScript=function(_,key,f) T.eq(key,"OnFinished"); finished=f end,
+        Play=function() T.ok(b.AugmentBorderAnimTexture:IsShown()) end}
+    H.stub(_G,"GlobalFXDialogModelScene",{AddEffect=function(_,id,source,target,_,fn)
+        T.eq(id,175); T.eq(source,b); T.eq(target,b); resolved=fn; return 45
+    end})
+    local event="ENCHANT_SPELL_COMPLETED"
+    b:OnLoad(); b:OnShow()
+    T.ok(b:IsEventRegistered(event))
+    T.eq(EnchantingItemButtonAnimMixin.GetItemLocation({}),nil)
+    local loc=ItemLocation:CreateFromBagAndSlot(0,2)
+    b:SetItemLocationCallback(function() return loc end)
+    b:OnEvent(event,false,loc)
+    b:OnEvent(event,true,ItemLocation:CreateFromBagAndSlot(0,1))
+    T.eq(b.gainEnchantEffect,nil)
+    b:OnEvent(event,true,loc)
+    T.eq(b.gainEnchantEffect,45)
+    finished(); resolved()
+    T.eq(b.gainEnchantEffect,nil)
+    T.eq(b.AugmentBorderAnimTexture:IsShown(),false)
+    b:OnHide()
+    T.eq(b:IsEventRegistered(event),false)
+end)
+
+for _,client in ipairs({"era","forever"}) do
     local label="speech command gaps: "..client.." "
     local function speech()
         local st=uisClient(client,H.uiSourceDir(client),{start=1})
