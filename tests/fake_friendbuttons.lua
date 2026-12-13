@@ -91,6 +91,7 @@ local divider,bnet,wow,invite,header=1,2,3,4,5
 local heights={16,34,34,34,31}
 function api.FriendsFrame_ShouldShowSummonButton(self)
     local row=self:GetParent()
+    if not row.id then return false,false end
     if row.buttonType==wow then
         local info=C_FriendList.GetFriendInfoByIndex(row.id)
         if info.isReferAFriend then return true,C_RecruitAFriend.CanSummonFriend(info.name) end

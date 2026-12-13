@@ -11,6 +11,135 @@ for _, client in ipairs({ "era", "forever" }) do
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
+    if client=="forever" then
+        local function coolCheck(name,fn)
+            test("cool controls: "..name,function()
+                local st=utilityClient()
+                st.onUIFailure=function(path,err) error(path.." "..tostring(err)) end
+                fn()
+            end)
+        end
+        coolCheck("layout reuses equal counts and fills edit slots",function()
+            local v=Mixin(CreateFrame("Frame"),CooldownViewerMixin)
+            local active,items={},{}
+            local ids={17}
+            v.cooldownViewerCategory,v.iconLimit,v.iconPadding,v.iconScale=2,4,5,1.5
+            v.orientationSetting,v.iconDirection=Enum.CooldownViewerOrientation.Horizontal,Enum.CooldownViewerIconDirection.Right
+            v.isEditing=true
+            function v:GetCooldownIDs() return ids end
+            function v:GetLayoutChildren() return items end
+            function v:Layout() self.laidOut=true end
+            v.itemFramePool={
+                EnumerateActive=function() return pairs(active) end,
+                GetNumActive=function() return #items end,
+                ReleaseAll=function() active,items={},{} end,
+                Acquire=function()
+                    local f=CreateFrame("Frame")
+                    for _,key in ipairs({"ViewerFrame","TimerShown","TooltipsShown","HideWhenInactive","IsEditing","EditModeData","BarContent","BarWidth"}) do
+                        f["Set"..key]=function(self,value) self[key]=value end
+                    end
+                    function f:SetCooldownID(id,force) self.id,self.force=id,force end
+                    function f:ClearCooldownID() self.id=nil end
+                    function f:ClearEditModeData() self.EditModeData=nil end
+                    active[f],items[#items+1]=true,f
+                    return f
+                end,
+            }
+            v:OnCooldownDataChanged()
+            T.eq(#items,2)
+            T.ok(v.laidOut)
+            T.eq(v:GetItemFrames(),items)
+            T.eq(v.stride,4)
+            T.eq(v.childXPadding,1)
+            T.ok(v.layoutFramesGoingRight)
+            local first=items[1]
+            T.eq(first.ViewerFrame,v)
+            T.eq(first:GetScale(),1.5)
+            T.eq(first.id,17)
+            T.eq(items[2].EditModeData,12)
+            ids={21,22}
+            v:OnCooldownDataChanged()
+            T.eq(first.id,21)
+            T.ok(first.force)
+            v:SetTimerShown(false)
+            v:SetTooltipsShown(true)
+            v:SetHideWhenInactive(true)
+            T.eq(first.TimerShown,false)
+            T.ok(items[2].TooltipsShown and first.HideWhenInactive and v:GetHideWhenInactive())
+            for _,m in ipairs({BuffIconCooldownViewerMixin,CooldownViewerBuffMixin,CooldownViewerCooldownMixin,
+                EssentialCooldownViewerMixin,UtilityCooldownViewerMixin}) do
+                m.SetBarContent(v,1)
+                m.SetBarWidthScale(v,2)
+                T.eq(v.barContent,nil)
+                T.eq(v.barWidthScale,nil)
+            end
+            Mixin(v,BuffBarCooldownViewerMixin)
+            v.baseBarWidth=220
+            v:SetBarWidthScale(1.5)
+            v:SetBarContent(3)
+            v:OnAcquireItemFrame(first)
+            T.eq(first.BarWidth,330)
+            T.eq(items[2].BarContent,3)
+            T.eq(v:GetAdditionalPaddingOffset(),-2)
+            T.eq(v:GetStride({1,2,3}),3)
+            T.eq(v:GetPandemicStateFrameTemplate(),"CooldownPandemicBarFXTemplate")
+            first.Bar=CreateFrame("Frame")
+            local fx=CreateFrame("Frame")
+            v.pandemicIconPool={Acquire=function() return fx end,Release=function(_,frame) frame:Hide() end}
+            T.eq(v:SetupPandemicStateFrameForItem(first),fx)
+            T.eq(fx:GetFrameLevel(),first.Bar:GetFrameLevel()+1)
+            v:HidePandemicStateFrame(fx)
+            T.eq(fx:IsShown(),false)
+        end)
+        coolCheck("aura alert order, target and update subscriptions",function()
+            local v=Mixin(CreateFrame("Frame"),EssentialCooldownViewerMixin)
+            local f,log={},{}
+            v.itemFramePool={EnumerateActive=function() return pairs({[f]=true}) end}
+            v.itemFramesNeedingOnUpdateMap,v.itemFramesNeedingTargetUpdateMap,v.auraInstanceIDToItemFramesMap={},{},{}
+            for _,name in ipairs({"TriggerAuraRemovedAlert","OnUnitAuraRemovedEvent","OnUnitAuraUpdatedEvent","OnUnitAuraAddedEvent",
+                "TriggerAuraAppliedAlert","OnNewTarget","RefreshData","OnSpellUpdateCooldownEvent","OnUpdate"}) do
+                f[name]=function() log[#log+1]=name end
+            end
+            v:RegisterAuraInstanceIDItemFrame(4,f)
+            v:RegisterAuraInstanceIDItemFrame(4,f)
+            v:OnEvent("UNIT_AURA","player",{removedAuraInstanceIDs={4},updatedAuraInstanceIDs={4},addedAuras={{auraInstanceID=4}}})
+            v:UnregisterAuraInstanceIDItemFrame(4,f)
+            T.eq(v.auraInstanceIDToItemFramesMap[4],nil)
+            v:RegisterItemFrameForTargetUpdate(f)
+            v:OnEvent("PLAYER_TARGET_CHANGED")
+            v:OnEvent("PLAYER_TARGET_CHANGED")
+            v:UnregisterItemFrameForTargetUpdate(f)
+            v:OnEvent("SPELL_UPDATE_COOLDOWN",42)
+            v:RegisterItemFrameForOnUpdate(f)
+            v:GetScript("OnUpdate")(v,0.1)
+            v:UnregisterItemFrameForOnUpdate(f)
+            T.eq(v:GetScript("OnUpdate"),nil)
+            T.same(log,{"TriggerAuraRemovedAlert","OnUnitAuraRemovedEvent","OnUnitAuraUpdatedEvent","OnUnitAuraAddedEvent",
+                "TriggerAuraAppliedAlert","OnNewTarget","RefreshData","OnSpellUpdateCooldownEvent","OnUpdate"})
+        end)
+        coolCheck("editing and event lifetime",function()
+            local v=Mixin(CreateFrame("Frame"),CooldownViewerCooldownMixin)
+            v.Selection=CreateFrame("Frame",nil,v)
+            local layouts,refreshes=0,0
+            function v:RefreshLayout() layouts=layouts+1 end
+            function v:RefreshData() refreshes=refreshes+1 end
+            v:OnLoad()
+            T.eq(v.iconLimit,1)
+            v:Hide()
+            refreshes=0
+            v:SetIsEditing(true)
+            v:SetIsEditing(true)
+            T.ok(v:IsEditing() and v:IsShown())
+            T.eq(refreshes,1)
+            T.eq(layouts,1)
+            v:OnShow()
+            T.ok(v:IsEventRegistered("UNIT_AURA"))
+            T.ok(v:IsEventRegistered("SPELL_RANGE_CHECK_UPDATE"))
+            v:OnHide()
+            T.eq(v:IsEventRegistered("UNIT_AURA"),false)
+            T.eq(v:IsEventRegistered("SPELL_RANGE_CHECK_UPDATE"),false)
+        end)
+    end
     local function barCheck(name,fn)
         test("bar controls: "..client.." "..name,function()
             local st=utilityClient()

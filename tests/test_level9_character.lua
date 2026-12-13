@@ -18743,4 +18743,134 @@ for _,client in ipairs({"era","forever"}) do
         end)
     end
 end
+local function statTest(name,fn)
+    test("stat controls: forever "..name,function()
+        T.finally(H.snapshot())
+        local env=_G
+        local source=H.uiSourceDir("forever")
+        local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=source,clock={start=1},
+            inspectUISource=source and function(_,scope) env=scope end})
+        st.onUIFailure=function(path) error(path) end
+        local function set(key,value)
+            H.stub(_G,key,value)
+            if env~=_G then H.stub(env,key,value) end
+        end
+        local f=CreateFrame("Frame")
+        f.Label,f.Value=f:CreateFontString(),f:CreateFontString()
+        fn(f,set,st)
+    end)
+end
+statTest("routes stats, skills and schools to live setters",function(f,set,st)
+    for key,args in pairs({AGILITY={"Stat",LE_UNIT_STAT_AGILITY},FIRE_RESIST={"Resistance",Enum.Damageclass.Fire},
+        WEAPON_SKILL={"WeaponSkill",327},EXPERTISE={"Expertise",true},HITCHANCE_RANGED={"RangedHitChance"}}) do
+        set("PaperDollFrame_Set"..args[1],function(row,unit,arg)
+            T.eq(row,f)
+            T.eq(unit,"pet")
+            T.eq(arg,args[2])
+            return 79
+        end)
+        T.eq(PAPERDOLL_STATINFO[key].updateFunc(f,"pet",327),79,key)
+    end
+end)
+statTest("damage range, speed and dual wielding",function(f,set)
+    set("UnitAttackSpeed",function() return 2,1,3 end)
+    set("UnitDamage",function() return 20.2,29.8,8.2,11.6,2,0,1 end)
+    local ok=pcall(PaperDollFrame_GetDamage,"player",UnitDamage)
+    T.eq(ok,false)
+    set("IsDualWielding",function() return true end)
+    T.eq(PaperDollFrame_SetOffhandDamage(f,"player"),12)
+    T.eq(f.Value:GetText(),"|cff20ff208 - 12|r")
+    T.eq(f.damage,"6 - 10|cff20ff20 +2|r")
+    T.eq(f.dps,"10.0")
+    T.eq(PaperDollFrame_SetMainhandDamage(f,"player"),30)
+    T.eq(f.attackSpeed,2)
+    T.eq(f.dps,"12.5")
+    set("IsDualWielding",function() return false end)
+    T.eq(PaperDollFrame_SetOffhandDamage(f,"player"),0)
+end)
+statTest("ratings, regeneration and eligibility",function(f,set)
+    set("GetMeleeHaste",function() return 4 end)
+    set("UnitSpellHaste",function() return 5 end)
+    set("GetRangedHaste",function() return 3,4 end)
+    T.eq(PaperDollFrame_SetHaste(f,"player"),7)
+    T.eq(f.numericValue,"7.0%")
+    set("GetPetCritChance",function() return 4,7.5 end)
+    T.eq(PaperDollFrame_SetCritChance(f,"pet"),"7.5%")
+    set("UnitPowerMax",function() return 50 end)
+    set("GetManaRegen",function() return 4.5,2.5 end)
+    T.eq(PaperDollFrame_SetManaRegen(f,"player"),12)
+    T.eq(f.numericValue,12)
+    for _,key in ipairs({"ItemLevel","EnergyRegen","FocusRegen","RuneRegen","Parry","Block","Speed",
+        "Mastery","Avoidance","Lifesteal","Versatility","ArmorPenetration","Resilience"}) do
+        f:Show()
+        _G["PaperDollFrame_Set"..key](f,"pet")
+        T.eq(f:IsShown(),false,key)
+    end
+    T.eq(PaperDollFrame_ShowFlightSpeed(),false)
+end)
+statTest("visible player events schedule one update",function(f,set)
+    local function update() end
+    set("PaperDollFrame_QueuedUpdate",update)
+    PaperDollFrame_OnEvent(f,"UNIT_STATS","target")
+    T.eq(f:GetScript("OnUpdate"),nil)
+    PaperDollFrame_OnEvent(f,"UNIT_STATS","player")
+    T.eq(f:GetScript("OnUpdate"),update)
+    f:SetScript("OnUpdate",nil)
+    f:Hide()
+    PaperDollFrame_OnEvent(f,"BAG_UPDATE")
+    T.eq(f:GetScript("OnUpdate"),nil)
+end)
+statTest("sidebar responds to pet availability",function(f,set)
+    set("PaperDollSidebarTabs",f)
+    for i=1,4 do set("PaperDollSidebarTab"..i,CreateFrame("CheckButton")) end
+    for _,pet in ipairs({true,false}) do
+        set("HasPetUI",function() return pet end)
+        PaperDollFrame_UpdateSidebarTabLayout()
+        T.eq(PaperDollSidebarTab4:IsShown(),pet)
+        T.eq(PaperDollSidebarTab2:GetPoint(),pet and "TOPRIGHT" or "TOP")
+        T.eq(select(2,PaperDollSidebarTab1:GetPoint()),PaperDollSidebarTab2)
+    end
+end)
+statTest("weapon skill, spell schools and item level floor",function(f,set)
+    set("C_SkillInfo",{GetSkillLineInfoByID=function(id)
+        T.eq(id,44)
+        return {name="Axes",rank=15,modifier=3,maxRank=25,value=18}
+    end})
+    T.eq(PaperDollFrame_SetWeaponSkill(f,"player",44),18)
+    T.eq(f.Value:GetText(),"15 (3)/25")
+    set("GetSpellBonusDamage",function(i) return i==3 and 12 or 35 end)
+    T.eq(PaperDollFrame_SetSpellPower(f,"player"),12)
+    T.eq(f.bonusDamage[2],35)
+    T.eq(f.minModifier,12)
+    set("GetAverageItemLevel",function() return 34.5,20.5,34 end)
+    set("C_PaperDollInfo",{GetMinItemLevel=function() return 23 end})
+    T.eq(PaperDollFrame_SetItemLevel(f,"player"),23)
+    T.eq(f.numericValue,23)
+end)
+if not H.uiSourceDir("forever") then
+    statTest("equipment set changes update named slot buttons",function(f,set)
+        -- Blizzard's private registry requires XML OnLoad. Exercise the packaged lookup directly.
+        local saved,updates={},0
+        set("CharacterHeadSlot",f)
+        set("C_EquipmentSet",{
+            IgnoreSlotForSave=function(id) saved[id]=true end,
+            UnignoreSlotForSave=function(id) saved[id]=false end,
+            GetIgnoredSlots=function() return {[1]=false} end,
+            ClearIgnoredSlotsForSave=function() saved={} end,
+        })
+        set("PaperDollItemSlotButton_Update",function(row) T.eq(row,f) updates=updates+1 end)
+        PaperDollFrame_IgnoreSlot(1)
+        T.eq(saved[1],true)
+        T.eq(f.ignored,true)
+        PaperDollFrame_IgnoreSlotsForSet(8)
+        T.eq(saved[1],false)
+        T.eq(f.ignored,false)
+        PaperDollFrame_IgnoreSlot(1)
+        PaperDollFrame_ClearIgnoredSlots()
+        T.eq(saved[1],nil)
+        T.eq(f.ignored,nil)
+        T.eq(updates,4)
+    end)
+end
 W.finish()

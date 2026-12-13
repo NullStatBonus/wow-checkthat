@@ -13201,4 +13201,155 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    test("bag controls: "..client.." tutorial anchor",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure=function(path) error(path) end
+        local f=CreateFrame("Frame","LockBag")
+        local a=CreateFrame("Button",nil,f)
+        local tip=CreateFrame("Frame")
+        tip:Hide()
+        ContainerFrame_AnchorTutorialToItemButton(tip,a)
+        T.eq(tip.owner,f)
+        T.ok(tip:IsShown())
+        T.eq(select(4,tip:GetPoint()),-27)
+    end)
+    -- UI source captures its own cooldown and lock handlers.
+    test("bag controls: "..client.." packaged lock events",function()
+        uisClient(client)
+        local f=CreateFrame("Frame","LockBag")
+        f:SetID(2)
+        f.size=2
+        local a,b=CreateFrame("Button","LockBagItem1",f),CreateFrame("Button","LockBagItem2",f)
+        a:SetID(2)
+        b:SetID(1)
+        local locked={}
+        H.stub(_G,"SetItemButtonDesaturated",function(item,value) locked[item]=value end)
+        H.stub(C_Container,"GetContainerItemInfo",function(id,slot)
+            T.eq(id,2)
+            return {isLocked=slot==1,isFiltered=slot==2}
+        end)
+        if client=="era" then
+            H.stub(_G,"ContainerFrame1",f)
+            ContainerFrame_OnLoad(f)
+            T.eq(f.bagsShown,0)
+            a.searchOverlay,b.searchOverlay=CreateFrame("Frame"),CreateFrame("Frame")
+            ContainerFrame_OnEvent(f,"INVENTORY_SEARCH_UPDATE")
+            T.ok(a.searchOverlay:IsShown() and not b.searchOverlay:IsShown())
+            local cooled
+            H.stub(_G,"ContainerFrame_UpdateCooldown",function(id,item) cooled=item end)
+            ContainerFrame_OnEvent(f,"BAG_UPDATE_COOLDOWN")
+            T.eq(cooled,b)
+        else
+            a.GetBagID=function() return 2 end
+            b.GetBagID=a.GetBagID
+            f.EnumerateValidItems=function() return ipairs({a,b}) end
+            f.MatchesBagID=function(_,id) return id==2 end
+            H.stub(_G,"ContainerFrameUtil_GetItemButtonAndContainer",function() return b end)
+            b.IsMouseMotionFocus=function() return false end
+        end
+        ContainerFrame_OnEvent(f,"ITEM_LOCK_CHANGED",2,1)
+        T.eq(locked[b],true)
+        T.eq(locked[a],nil)
+        ContainerFrame_UpdateLocked(f)
+        T.eq(locked[a],false)
+    end)
+end
+
+local function combinedBag(source)
+    local st=uisClient("forever",source)
+    st.onUIFailure=function(path) error(path) end
+    local f=Mixin(CreateFrame("Frame"),ContainerFrameCombinedBagsMixin)
+    f.MoneyFrame=CreateFrame("Frame",nil,f)
+    f.MoneyFrame:SetHeight(20)
+    H.stub(InputUtil,"IsGamepadUIEnabled",function() return false end)
+    return f
+end
+
+test("bag controls: combined slots and layout",function()
+    local f=combinedBag()
+    H.stub(_G,"GamepadBagBar",{GetBagButton=function(_,id) return {isCollapsed=id==1} end})
+    H.stub(_G,"ContainerFrame_GetContainerNumSlots",function() return 4 end)
+    H.stub(C_ActionBar,"ShouldShowKeyring",function() return true end)
+    f:SetBagID(2)
+    T.eq(f:GetID(),2)
+    T.ok(f:IsCombinedBagContainer() and f:CanUseForBagID(0))
+    T.eq(f:MatchesBagID(ENDING_BAG_INDEX+1),false)
+    f:Show()
+    T.eq(f:IsBagOpen(0),0)
+    f:SetBagSize(100)
+    T.eq(f.size,4*(ENDING_BAG_INDEX+1))
+    T.eq(f.shownSlots,f.size-4)
+    local ids={}
+    f:GetContainedBagIDs(ids)
+    T.eq(ids[1],0)
+    T.eq(ids[NUM_TOTAL_BAG_FRAMES+2],KEYRING_CONTAINER)
+    f.itemButtonPool={GetTemplate=function() return "BagSlot" end}
+    H.stub(C_XMLUtil,"GetTemplateInfo",function() return {width=32} end)
+    f.GetColumns=function() return 3 end
+    T.eq(f:CalculateWidth(),121)
+    T.eq(f:GetPaddingHeight(),75)
+    local box=CreateFrame("Frame")
+    f:SetSearchBoxPoint(box)
+    T.eq(box:GetWidth(),330)
+    H.stub(ContainerFrameSettingsManager,"GetTokenTrackerIfShown",function() return nil end)
+    T.eq(f:CalculateExtraHeight(),32)
+    f:UpdateCurrencyFrames()
+    T.eq(select(4,f.MoneyFrame:GetPoint()),8)
+end)
+
+test("bag controls: combined highlight and gamepad focus",function()
+    local f=combinedBag(H.uiSourceDir("forever"))
+    H.stub(_G,"GamepadBagBar",nil)
+    local a,b=CreateFrame("Button"),CreateFrame("Button")
+    a.GetBagID=function() return 1 end
+    b.GetBagID=function() return 2 end
+    a.GetIsBarExpanded=function() return true end
+    a.BagIndicator,b.BagIndicator=CreateFrame("Frame"),CreateFrame("Frame")
+    f.Items={a,b}
+    f.EnumerateValidItems=function(self) return ipairs(self.Items) end
+    f:OnBagSlotEnter(a)
+    T.ok(a.BagIndicator:IsShown() and not b.BagIndicator:IsShown())
+    f:OnBagSlotLeave(a)
+    T.eq(a.BagIndicator:IsShown(),false)
+    f:OnBagSlotEnter(a)
+    f:ClearBagHighlights()
+    T.eq(a.BagIndicator:IsShown(),false)
+    local focus
+    H.stub(_G,"SmartNavigation",{SetTargetButtonForFrame=function(_,frame,item) focus=item end})
+    H.stub(C_Container,"GetContainerItemID",function(id) return 100+id end)
+    H.stub(C_Container,"GetContainerItemInfo",function(id) return {hyperlink="item:"..id} end)
+    f:SetFocusByItemID(102)
+    T.eq(focus,b)
+    f:SetFocusByItemLink("item:1")
+    T.eq(focus,a)
+    f:HideItems()
+    T.ok(not a:IsShown() and not b:IsShown())
+end)
+
+test("bag controls: combined open and close",function()
+    local f=combinedBag()
+    local removed
+    H.stub(C_NewItems,"RemoveNewItem",function(id,slot) removed={id,slot} end)
+    H.stub(_G,"PlaySound",function() end)
+    H.stub(_G,"UpdateContainerFrameAnchors",function() end)
+    H.stub(HelpTip,"Hide",function() end)
+    H.stub(ContainerFrameSettingsManager,"MarkBagsShownDirty",function() end)
+    local item={GetBagID=function() return 3 end,GetID=function() return 4 end,BagIndicator=CreateFrame("Frame")}
+    f.EnumerateValidItems=function() return ipairs({item}) end
+    f.UpdateTokenTracker=function() end
+    f.UpdateFrameSize=function() end
+    f.UpdateItemLayout=function() end
+    f.CloseTutorial=function() end
+    f.CancelRefresh=function() end
+    f.PortraitContainer={CircleMask=CreateFrame("Frame"),portrait=CreateFrame("Frame")}
+    f:OnShow()
+    T.ok(f:IsEventRegistered("ITEM_LOCK_CHANGED"))
+    T.eq(f.PortraitContainer.CircleMask:GetNumPoints(),2)
+    f:OnHide()
+    T.eq(f:IsEventRegistered("ITEM_LOCK_CHANGED"),false)
+    T.eq(item.BagIndicator:IsShown(),false)
+    T.same(removed,{3,4})
+end)
+
 W.finish()

@@ -116,6 +116,116 @@ function cmd.RANDOM(msg)
     local last,count=msg:gsub("(%s*)(%d+)([-%s]+)(%d+)(.*)","%4",1)
     if count>0 then RandomRoll(first,last) else RandomRoll("1",first=="" and "100" or first) end
 end
+function cmd.CHATLOG()
+    local enable=not LoggingChat()
+    LoggingChat(enable)
+    notice(enable and CHATLOGENABLED or CHATLOGDISABLED,"SYSTEM")
+end
+function cmd.PLAYED() RequestTimePlayed() end
+function cmd.FOLLOW(msg) FollowUnit(msg) end
+function cmd.TRADE() InitiateTrade("target") end
+function cmd.INSPECT() InspectUnit("target") end
+function cmd.PVP() C_PvP.TogglePVP() end
+function cmd.BENCHMARK(msg) SetTaxiBenchmarkMode(ValueToBoolean(msg),true) end
+function cmd.DISMOUNT(msg) if SecureCmdOptionParse(msg) then Dismount() end end
+function cmd.LEAVEVEHICLE(msg) if SecureCmdOptionParse(msg) then VehicleExit() end end
+function cmd.TARGET_MARKER(msg)
+    local marker,target=SecureCmdOptionParse(msg)
+    target=target or "target"
+    local prefix=marker and marker:sub(1,1)
+    if prefix=="!" or prefix=="~" then
+        marker=tonumber(marker:match("%d+"))
+        local current=GetRaidTargetIndex(target)
+        if prefix=="!" and current==marker or prefix=="~" and current~=nil then return end
+    else marker=tonumber(marker) end
+    if marker then SetRaidTarget(target,marker) end
+end
+local function preferCharacter(name)
+    if C_Glue.IsOnGlueScreen() then return false end
+    if UnitIsHumanPlayer("target") then
+        local target=NameUtil.GetUnmodifiedUnitFullName("target")
+        if target and strcmputf8i(name,target)==0 then return true end
+    end
+    local sep=Constants.CharacterNameSeparatorConsts
+    if name:find(sep.CHARACTERNAME_SURNAME_SEPARATOR,1,true) and not RegionalUniqueNamesEnabled() then return false end
+    local first,realm,extra=string.split(sep.CHARACTERNAME_REALMNAME_SEPARATOR,name)
+    if first~="" and realm and realm~="" and not extra and not name:find("[%s#|]") then return true end
+    return C_AutoComplete.IsRecognizedName(name,AUTOCOMPLETE_FLAG_ALL or 0xffffffff,Enum.AutoCompleteEntryFlag.Bnet)
+end
+function cmd.IGNORE(msg)
+    if msg=="" then
+        if not UnitIsHumanPlayer("target") then ToggleIgnorePanel();return end
+        if not era then C_FriendList.AddOrDelIgnore(NameUtil.GetUnmodifiedUnitFullName("target"));return end
+    elseif not era and preferCharacter(msg) then C_FriendList.AddOrDelIgnore(msg);return end
+    local id=BNet_GetBNetIDAccount(msg)
+    if not id then C_FriendList.AddOrDelIgnore(msg)
+    elseif BNIsFriend(id) then SendSystemMessage(ERR_CANNOT_IGNORE_BN_FRIEND)
+    elseif era then BNSetBlocked(id,not BNIsBlocked(id))
+    else C_BattleNet.SetBlocked(id,not BNIsBlocked(id)) end
+end
+function cmd.UNIGNORE(msg)
+    if msg=="" then
+        if not UnitIsHumanPlayer("target") then ToggleIgnorePanel();return end
+        if not era then msg=NameUtil.GetUnmodifiedUnitFullName("target") end
+    end
+    C_FriendList.DelIgnore(msg)
+end
+function cmd.MACRO() if not Kiosk.IsEnabled() then ShowMacroFrame() end end
+function cmd.ACHIEVEMENTUI() if not Kiosk.IsEnabled() then ToggleAchievementFrame() end end
+function cmd.OPEN_LOOT_HISTORY() ToggleLootHistoryFrame() end
+function cmd.RAIDFINDER() if C_LFGInfo.IsLFREnabled() then PVEFrame_ToggleFrame("GroupFinderFrame",RaidFinderFrame) end end
+function cmd.RESETCHAT() FCF_ResetAllWindows() end
+function cmd.UI_ERRORS_OFF()
+    UIErrorsFrame:UnregisterEvent("UI_ERROR_MESSAGE")
+    SetCVar("Sound_EnableSFX","0")
+end
+function cmd.UI_ERRORS_ON()
+    UIErrorsFrame:RegisterEvent("UI_ERROR_MESSAGE")
+    SetCVar("Sound_EnableSFX","1")
+end
+function cmd.EVENTTRACE(msg)
+    UIParentLoadAddOn("Blizzard_EventTrace")
+    EventTrace:ProcessChatCommand(msg)
+end
+function cmd.API(msg)
+    APIDocumentation_LoadUI()
+    APIDocumentation:HandleSlashCommand(msg)
+end
+if era then
+    function cmd.LOOT_FFA() C_PartyInfo.SetLootMethod(Enum.LootMethod.Freeforall) end
+    function cmd.LOOT_ROUNDROBIN() C_PartyInfo.SetLootMethod(Enum.LootMethod.Roundrobin) end
+else
+    function cmd.DUNGEONS() ToggleLFDParentFrame() end
+    function cmd.CLICKCASTING() ToggleClickBindingFrame() end
+    function cmd.EDITMODE()
+        if EditModeManagerFrame:CanEnterEditMode() then ShowUIPanel(EditModeManagerFrame)
+        else ChatFrameUtil.DisplaySystemMessageInPrimary(ERROR_SLASH_EDITMODE_CANNOT_ENTER) end
+    end
+end
+local function speech(handler,msg,alerts)
+    local action,ok,text,narrated=handler:EvaluateTextToSpeechCommand(msg)
+    if action==nil then
+        if alerts then handler:SpeakConfirmation(CAA_COMMAND_SYNTAX_ERROR,CAA_COMMAND_SYNTAX_ERROR_NARRATED)
+        else handler:SpeakConfirmation(TEXTTOSPEECH_COMMAND_SYNTAX_ERROR) end
+    elseif ok then
+        if not alerts then TextToSpeechFrame_Update(TextToSpeechFrame)
+        elseif not action.isMainToggle and not GetCVarBool("CAAEnabled") then
+            handler:SpeakConfirmation(SLASH_CAA_DISABLED_WARNING,SLASH_CAA_DISABLED_WARNING_NARRATED)
+        end
+    else
+        if not text then
+            if alerts and not era then
+                local help=handler:GetCommandHelpText(action)
+                if not TableIsEmpty(help) then text,narrated=help[1].displayText,help[1].narratedText end
+            else text,narrated=handler:GetCommandHelpText(action) end
+        end
+        if text then handler:SpeakConfirmation(text,narrated)
+        else handler:SpeakConfirmation(CAA_COMMAND_SYNTAX_ERROR,CAA_COMMAND_SYNTAX_ERROR_NARRATED) end
+    end
+end
+function cmd.TEXTTOSPEECH(msg) speech(TextToSpeechCommands,msg,false) end
+function cmd.CAA(msg) speech(CAACommands,msg,true) end
+
 local function bind(t,key,path,fn)
     if st.generated[path] and t[key]==st.generated[path] then
         t[key]=fn
@@ -123,6 +233,14 @@ local function bind(t,key,path,fn)
         installed[#installed+1]=path
     end
 end
+-- Blizzard_SharedXML/TypeUtil.lua uses the third argument for unrecognized values.
+bind(_G,"ValueToBoolean","ValueToBoolean",function(value,_,fallback)
+    if value==nil then return false end
+    if type(value)=="boolean" then return value end
+    if type(value)=="number" then return value~=0 end
+    if type(value)=="string" then return StringToBoolean(value,fallback) end
+    return fallback
+end)
 for key,fn in pairs(cmd) do bind(list,key,"SlashCmdList."..key,fn) end
 
 -- FriendsFrame.lua uses the LFG panel in Camelot.
