@@ -3883,3 +3883,12 @@ Level 9 SHALL apply template dimensions to Lua-created frames before load script
 
 - **WHEN** a released large notification is acquired under another parent
 - **THEN** it keeps the large template dimensions and uses only the new anchor
+
+### Requirement: Forever display callbacks from source
+
+With pinned Forever source enabled, the level 9 runner SHALL reuse Blizzard tutorial display, archaeology navigation, Maw highlight and tiered entrance sizing callbacks.
+
+#### Scenario: Matching power reaches its stack limit
+
+- **WHEN** a matching Maw buff already has the requested maximum stack count
+- **THEN** the stock highlight callback leaves the hidden list hidden

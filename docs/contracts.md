@@ -430,6 +430,11 @@ Camelot changes the item quality filter to exclude artifact and heirloom qualiti
 Forever uses Deprecated_ArenaUI for battleground flag carriers. GarrisonBase supplies
 follower tooltip data and mission type checks.
 
+Forever 1.60.1.71346 supplies tutorial key labels and cinematic visibility,
+archaeology rank updates and completed project navigation, Maw stack highlights
+and tiered entrance row sizing. Source tests supply frame children and sample
+state. They do not establish feature availability or live animation timing.
+
 | Behavior | Basis |
 | --- | --- |
 | Local Blizzard UI source (`tests/fake_uisource.lua`, optional `CT_UI_SOURCE_ERA` / `CT_UI_SOURCE_FOREVER`): loads Blizzard's own utility Lua in two passes without copying files into CheckThat. Pass 1 runs utility addons (`M.ADDONS`) in TOC order (following XML `<Script>`/`<Include>`, sharing one private `addonTable` per addon, honouring `AllowLoadGameType`/`ExcludeLoadGameType`). Pass 2 (late pass) runs panel/widget addons (`M.LATE_ADDONS`) after hand ports and before typed defaults, filling only remaining census stubs, resolving `[Family]`/`[Game]` and `_Vanilla`/`_Classic` TOCs, and making `EventRegistry:Register*` a no-op during load (replacing an earlier text scan). Blizzard definitions replace stubs and hand ports (`M.EXCLUDE` keeps `Blizzard_StaticPopup` hand-ported); census tables keep identity and gain missing members and initialized state (`EventRegistry.callbackTables`). Load-time sandbox provides `CreateSecureDelegate`, `GetCurrentEnvironment`, inert stub answers, `Enum.XMeta`, and `C_GamePad.GetDeviceMappedState`. Source intrinsic types (`EventFrame`, `EventButton`, `ScrollingMessageFrame` -> `FontStringContainer`) and virtual templates missing from `templates.json` (`M.sourceTemplates`) become level 9 templates, with `OnLoad_Intrinsic` before and `postcall` handlers after. `CallbackRegistryMixin` auto-initializes missing callback tables on census frames. Coverage counts installed names as `"Blizzard UI Lua"`. `luajit tests/test_*.lua` ignores `CT_UI_SOURCE_*` unless a folder is passed explicitly. | Source (Blizzard TOCs, XML, and Lua). Load-time sandbox shims and `CallbackRegistryMixin` lazy init are chosen (gap H12). |

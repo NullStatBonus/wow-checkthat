@@ -20394,6 +20394,41 @@ if characterSource then
             gameData = true, level8 = true, level9 = true, uiSource = characterSource, clock = { start = 1 } })
     end
 
+    test("archaeology source: skill changes update the portrait and rank from the archaeology profession", function()
+        local st = characterSourceClient()
+        T.eq(st.installedFrom.ArchaeologyFrame_OnEvent, "blizzard-ui")
+        local frame = CreateFrame("Frame")
+        function frame:SetPortraitToAsset(icon) self.icon = icon end
+        local bar = CreateFrame("StatusBar", nil, frame)
+        frame.rankBar, bar.text = bar, bar:CreateFontString()
+        st.character.set({ professions = { archaeology = { name = "Archaeology", icon = 42, rank = 17, max = 75 } } })
+        ArchaeologyFrame_OnEvent(frame, "SKILL_LINES_CHANGED")
+        T.eq(frame.icon, 42)
+        T.same({ bar:GetMinMaxValues() }, { 0, 75 })
+        T.eq(bar:GetValue(), 17)
+        T.eq(bar.text:GetText(), "17/75")
+    end)
+
+    test("archaeology source: scrolling back restores the completed projects cursor only when enabled", function()
+        local st = characterSourceClient()
+        T.eq(st.installedFrom.ArchaeologyFrame_OnMouseWheel, "blizzard-ui")
+        T.eq(st.installedFrom.ArchaeologyFrame_PageClick, "blizzard-ui")
+        local previous = { raceIndex = 3, projectIndex = 4, onRare = false }
+        local page = { currentPage = 2, currData = { onRare = true }, prevData = { previous },
+            prevPageButton = CreateFrame("Button") }
+        function page:UpdateFrame() self.updated = self.currentPage end
+        local frame = { currentFrame = page, completedPage = page }
+        H.stub(_G, "ArchaeologyFrame", frame)
+        page.prevPageButton:Disable()
+        ArchaeologyFrame_OnMouseWheel(frame, 1)
+        T.eq(page.updated, nil)
+        T.eq(page.currentPage, 2)
+        page.prevPageButton:Enable()
+        ArchaeologyFrame_OnMouseWheel(frame, 1)
+        T.eq(page.updated, 1)
+        T.same(page.currData, previous)
+    end)
+
     test("follower source: ships share the landing page but use the shipyard mission frame", function()
         local st = characterSourceClient()
         T.eq(st.installedFrom.GetPrimaryGarrisonFollowerType, "blizzard-ui")

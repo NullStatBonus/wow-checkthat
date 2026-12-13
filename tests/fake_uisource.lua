@@ -172,6 +172,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_DelvesCompanionConfiguration", "Blizzard_GamepadSoftCursor",
     "Blizzard_CatalogShopSharedUtil", "Blizzard_CatalogShopSharedTemplates", "Blizzard_MajorFactions",
     "Blizzard_PetBattleUI", "Blizzard_TransmogShared", "Blizzard_QuestTimer", "Blizzard_TutorialManager", "Blizzard_Tutorials",
+    "Blizzard_MawBuffs", "Blizzard_TieredEntranceTraits", "Blizzard_ArchaeologyUI",
     "Blizzard_TradeSkillUI", "Blizzard_PVPMatch", "Blizzard_PlayerChoice", "Blizzard_ActionBarController",
     "Blizzard_SettingsDefinitions_Frame", "Blizzard_CombatAudioAlerts", "Blizzard_Deprecated_ArenaUI", "Blizzard_GarrisonBase",
     "Blizzard_Settings_Shared", "Blizzard_AddonList", "Blizzard_SocialToast", "Blizzard_Channels",
@@ -354,7 +355,11 @@ function M.index(folder, client, late)
               elseif addon == "Blizzard_Tutorials" then
                   include = client == "forever" and tutorialFiles[filename]
               elseif addon == "Blizzard_TutorialManager" then
-                  include = client == "forever" and filename == "Blizzard_TutorialHelper.lua"
+                  include = client == "forever" and (filename == "Blizzard_TutorialHelper.lua" or filename == "Blizzard_TutorialMainFrame.lua")
+              elseif addon == "Blizzard_MawBuffs" or addon == "Blizzard_TieredEntranceTraits" then
+                  include = client == "forever"
+              elseif addon == "Blizzard_ArchaeologyUI" then
+                  include = client == "forever" and filename == "Blizzard_ArchaeologyUI.lua"
               elseif addon == "Blizzard_PlayerChoice" then
                   include = client == "forever" and (filename == "Blizzard_PlayerChoiceOptionBase.lua"
                       or filename:match("^Blizzard_PlayerChoice%w+Template%.lua$") or filename == "Blizzard_PlayerChoiceTimer.lua"

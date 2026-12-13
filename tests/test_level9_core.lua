@@ -13297,6 +13297,52 @@ for _,client in ipairs({"era","forever"}) do
 end
 
 if H.uiSourceDir("forever") then
+    test("tutorial display source: main frame and key bindings",function()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir("forever")})
+        st.onUIFailure=function(path) error(path) end
+        for _,method in ipairs({"TutorialMainFrameMixin.ShowTutorial","TutorialSingleKeyMixin.SetKeyText",
+            "TutorialDoubleKeyMixin.SetKeyText"}) do
+            T.eq(st.installedFrom[method],"blizzard-ui",method)
+        end
+        local main=TutorialMainFrameMixin
+        T.eq(main.States.Hidden,"hidden")
+        T.eq(main.FramePositions.Default,160)
+        local frame=Mixin(CreateFrame("Frame"),main)
+        frame:CINEMATIC_START()
+        T.eq(frame:IsShown(),false)
+        frame:CINEMATIC_STOP()
+        T.eq(frame:IsShown(),true)
+        local function key()
+            local box=CreateFrame("Frame")
+            box.KeyBind=box:CreateFontString()
+            return box
+        end
+        local first,second=key(),key()
+        local container={KeyBind=first,KeyBind1=first,KeyBind2=second,Separator=frame:CreateFontString(),
+            Text=frame:CreateFontString(),MarkDirty=function() end}
+        local function display(mixin,content)
+            local panel=Mixin(CreateFrame("Frame"),mixin)
+            panel.ContainerFrame=container
+            panel.State=main.States.Hidden
+            panel.NextID=1
+            function panel:_AnimateIn() end
+            T.eq(panel:ShowTutorial(content),1)
+            T.eq(container.Text:GetText(),content.text)
+            return panel
+        end
+        local single=display(TutorialSingleKeyMixin,{keyText="Shift",text="Hold"})
+        single:SetKeyText("")
+        T.eq(first.KeyBind:GetText(),"Shift")
+        T.eq(first:GetWidth(),first.KeyBind:GetStringWidth()+31)
+        display(TutorialDoubleKeyMixin,{keyText1="A",keyText2="W",separator="or",text="Move"})
+        T.eq(first.KeyBind:GetText(),"A")
+        T.eq(container.Separator:GetText(),"or")
+        T.eq(second.KeyBind:GetText(),"W")
+        T.eq(second:GetWidth(),second.KeyBind:GetStringWidth()+31)
+    end)
+
     test("choice templates source: variant artwork and background reuse",function()
         T.finally(H.snapshot())
         local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
