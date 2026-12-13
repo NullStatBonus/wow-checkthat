@@ -138,6 +138,26 @@ Use `--local examples/HelloCT` to run an additional addon's existing tests witho
 
 Three maintainer tools decide what the fake client models next. None runs in a player's game, and none runs addon code.
 
+Run `make ui-source` before choosing new models. It checks out the commits in `tools/ui_source.py`
+from the wow-ui-source mirror under `build/wus-classic_era` and `build/wus-forever`. A changed,
+incomplete or stale checkout stops setup. Move that folder aside to preserve local work and rerun.
+Update the pins with each census build. See [local setup](offline-and-recordings.md#run-blizzards-own-ui-lua-optional).
+
+Compare `build/coverage-ui/*-inventory.csv` with CTProbe evidence. Exclude deferred features and
+intentional empty hooks. Test the supplied Lua first. When it fails, isolate the missing dependency.
+For a batch of uncommitted models, compare against a trusted pre-change tree with matching censuses.
+
+```sh
+base=$(mktemp -d)
+git archive HEAD CheckThat tests tools | tar -x -C "$base"
+make ui-source BASE="$base"
+```
+
+The comparison runs the baseline with and without UI Lua. It rejects new standalone modeled or
+measured entries already supplied by the baseline with UI Lua, including known empty hooks.
+It cannot detect duplicate code behind an unchanged provider or prove that every call succeeds.
+The local comparison complements the standalone regression check.
+
 Pull requests run `python3 tools/coverage.py --check-base DIR` against a trusted checkout of the merge commit's first parent.
 The current probe reads both trees with local Blizzard UI source disabled. It compares every API and table method by name,
 including unused ones. Measured and modeled share the highest rank, followed by defaulted, stub and missing.

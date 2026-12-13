@@ -18,6 +18,7 @@ When player-visible behavior, a setting, or a command changes, update the suppor
 
 ## Testing
 
+- Fill real gaps only. Before adding a level 9 model, run `make ui-source`, check the matching source inventory and CTProbe evidence, and reuse existing providers. Fix loader, XML wiring or engine dependencies where needed. Do not port working Blizzard Lua or add behavior to intentional empty hooks. Before committing new models run `make ui-source BASE=<trusted pre-change tree>` and resolve overlaps (see docs/maintaining.md).
 - Cover each new behavior with an automated test. Temporarily break the behavior, verify the test fails for the expected reason, then restore the behavior and verify it passes.
 - Run the focused test during implementation. Use `make test` for the full suite and `make check` for packaging and version checks.
 - Keep manual checks short and few. Give each check one player action, then a `Check:` line that states the expected result in words a player understands. Put the log line or saved variable that proves it on a separate `Log:` line for the reviewer. Never ask the player to read or interpret a log line.

@@ -344,6 +344,198 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(entry.animationFrame,nil)
         T.eq(entry:IsShown(),false)
     end)
+    local function selection(name,fn)
+        if H.uiSourceDir(client) then utilityTest("talent selection: "..name,fn) end
+    end
+    selection("currency order, limit, widgets and subtree events",function(stub)
+        local f=CreateFrame("Frame")
+        function f:GetTreeCurrencyTextByIndex(i,w,h) T.eq(w,12); T.eq(h,w); return tostring(i) end
+        function f:GetConfigID() return 8 end
+        function f:GetTalentTreeID() return 5 end
+        function f:GetSubTreeInfo() return 2,"Tree","Info" end
+        local b=Mixin(CreateFrame("Frame"),TalentFrameCurrencyDisplayMixin)
+        b.Text,b.iconSize=b:CreateFontString(),12
+        function b:UnregisterAllEventMethods() self.event=nil end
+        function b:AddDynamicEventMethod(_,event,fn) self.event,self.handler=event,fn end
+        function b:MarkDirty() self.dirty=true end
+        stub("C_Traits","GetTraitSystemWidgetSetID",function(id) return id+1 end)
+        local widget
+        stub("_G","GameTooltip_AddWidgetSet",function(_,id) widget=id end)
+        local order=""
+        stub("CallbackRegistrantMixin","OnShow",function() order=order.."C" end)
+        stub("BaseLayoutMixin","OnShow",function() order=order.."L" end)
+        b:OnShow()
+        TalentSubTreeHeaderMixin.OnShow(b)
+        TalentFrameTreeSelectorHorizontalMixin.OnShow(b)
+        T.eq(order,"CLLCLC")
+        b:SetTalentFrame(f)
+        T.eq(b.event,"TreeCurrencyInfoUpdated")
+        b:handler()
+        T.eq(b.Text:GetText(),"10 9 8 7 6 5 4 3 2 1")
+        T.eq(b.dirty,true)
+        b:OnEnter()
+        T.eq(widget,9)
+        b.talentFrame=nil
+        b:handler()
+        T.eq(b.uiWidgetSetID,nil)
+        T.eq(b.Text:GetText() or "","")
+        Mixin(b,TalentSubTreeHeaderMixin)
+        b.Info=b:CreateFontString()
+        b:OnLoad()
+        T.eq(b.event,"TalentFrameBase.ButtonsUpdated")
+        b:SetTalentFrame(f)
+        TalentFrameHeaderMixin.SetHeaderText(b,"Old")
+        b:handler(7)
+        T.eq(b.Text:GetText(),"Old")
+        b:handler(5)
+        T.eq(b.Text:GetText(),"Tree")
+        T.eq(b.Info:GetText(),"Info")
+    end)
+    selection("search hover and expanded choices",function(stub)
+        local b=Mixin(CreateFrame("Frame"),TalentButtonSearchIconMixin)
+        b.Mouseover,b.mouseoverSize=CreateFrame("Frame"),17
+        b.Icon,b.OverlayIcon=b:CreateTexture(),b:CreateTexture()
+        b:OnLoad()
+        T.eq(b.Mouseover:GetWidth(),17)
+        b:SetMatchType(SpellSearchUtil.MatchType.ExactMatch)
+        T.eq(b.Icon:GetAtlas(),"talents-search-exactmatch")
+        T.eq(b.OverlayIcon:GetAtlas(),b.Icon:GetAtlas())
+        local line
+        stub("_G","GameTooltip_AddNormalLine",function(_,text) line=text end)
+        b.tooltipText="Match"
+        b.Mouseover:GetScript("OnEnter")()
+        T.eq(line,"Match")
+        b.Mouseover:GetScript("OnLeave")()
+        T.eq(GameTooltip:IsShown(),false)
+        b:SetMouseoverEnabled(false)
+        T.eq(b.Mouseover:IsShown(),false)
+        b:SetMatchType(nil)
+        T.eq(b:IsShown(),false)
+        T.eq(b.tooltipText,nil)
+        local d=CreateFromMixins(TalentButtonSelectExpandedDisplayMixin)
+        d.SelectionFrame={}
+        function d.SelectionFrame:SetTalentFrame(f) self.frame=f end
+        function d.SelectionFrame:SetSelectionOptions(_,options) self.options=options end
+        function d:InitAnimations(states) self.states=states end
+        function d:ResetActiveVisuals() self.states=nil end
+        function d:ShowSelections() self.count=(self.count or 0)+1 end
+        d:Init({GetButtonAnimationStates=function() return 7 end})
+        T.eq(d.states,7)
+        T.eq(d.SelectionFrame.frame,d.talentFrame)
+        for _,id in ipairs({1,1,2}) do d.talentSelections={id}; d:ApplyVisualState() end
+        T.eq(d.count,2)
+        d:OnRelease()
+        T.eq(d.previousSelectionOptions,nil)
+        T.same(d.SelectionFrame.options,{})
+        T.eq(d.states,nil)
+    end)
+    selection("tree buttons, stars and positioning",function(stub)
+        local f=Mixin(CreateFrame("Frame"),TalentFrameTreeSelectorMixin)
+        f.buttonTemplate="TalentTreeSelectableButtonTemplate"
+        function f:AddDynamicEventMethod(group,_,fn) self.changed=fn end
+        f:OnLoad()
+        local selected
+        f:SetTreeSelectedCallback(function(id) selected=id end)
+        local create=CreateFrame
+        stub("_G","CreateFrame",function(kind,name,parent)
+            local b=Mixin(create(kind,name,parent),SelectableButtonMixin,TalentTreeSelectableButtonMixin)
+            function b:Update() self.updated=true end
+            return b
+        end)
+        f:SetTreeIDs({8,9},9)
+        local a,b=unpack(f.treeButtons)
+        T.eq(b.selected,true)
+        f:changed(b,2)
+        T.eq(selected,9)
+        f:SetTreeIDs({7},7)
+        T.eq(a:GetTreeID(),7)
+        T.eq(b:IsShown(),false)
+        Mixin(f,TalentFrameStarGridMixin)
+        function f:Layout() self.laidOut=true end
+        f:OnLoad()
+        f:SetStars(1,2)
+        local stars={}
+        for star in f.starPool:EnumerateActive() do stars[star.layoutIndex]=star:GetAtlas() end
+        T.same(stars,{"auctionhouse-icon-favorite","auctionhouse-icon-favorite-off"})
+        f:SetStars(0,1)
+        T.eq(f.starPool:GetNumActive(),1)
+        T.eq(f.laidOut,true)
+        f.ButtonsParent,f.buttonSpacing,f.isVertical=f,4,true
+        function f:GetButtonsInDefaultOrder() return self.treeButtons end
+        TalentFrameListMixin.UpdateAllTalentButtonPositions(f)
+        T.eq(select(5,b:GetPoint()),-4)
+        f.buttonsMethod=f.GetButtonsInDefaultOrder
+        local grid
+        stub("AnchorUtil","GridLayout",function(buttons,anchor,layout) grid=layout end)
+        TalentFrameGridMixin.UpdateAllTalentButtonPositions(f)
+        T.eq(grid.stride,5)
+    end)
+    selection("cards, armor and rank",function(stub)
+        local b=CreateFrame("Button")
+        function b:GetDefinitionInfo() return {overrideName="Name",overrideDescription="Desc"} end
+        local c=Mixin(CreateFrame("Frame"),TalentCardMixin,TalentNameCardMixin)
+        c.Name,c.Description=c:CreateFontString(),c:CreateFontString()
+        c:Attach(b)
+        T.eq(c.Name:GetText(),"Name")
+        T.eq(select(4,c:GetPoint()),6)
+        TalentDescriptionCardMixin.Update(c)
+        T.eq(c.Description:GetText(),"Desc")
+        c:OnRelease()
+        T.eq(c.talentButton,nil)
+        function b:GetName() return "Red" end
+        TalentRedButtonMixin.UpdateNonStateVisuals(b)
+        T.eq(b:GetText(),"Red")
+        Mixin(b,TalentArmorSetMixin)
+        b.ModelScene,b.Border=CreateFrame("Frame"),b:CreateTexture()
+        b.OverlayContainer={LockedOverlay=b:CreateTexture(),LockedIcon=b:CreateTexture()}
+        b:OnLoad()
+        b:ApplyVisualState(TalentButtonUtil.BaseVisualState.Locked)
+        T.eq(b.Border:GetAtlas(),"transmog-wardrobe-border-collected")
+        b:ApplyVisualState(TalentButtonUtil.BaseVisualState.Maxed)
+        T.eq(b.OverlayContainer.LockedIcon:IsShown(),false)
+        local ids={}
+        function b:GetTalentFrame() return self end
+        function b:GetItemModifiedAppearanceIDs() return ids end
+        b:UpdateNonStateVisuals()
+        T.eq(b.ModelScene:IsShown(),false)
+        local scene,seen=b.ModelScene,{}
+        function scene:SetFromModelSceneID(id,force) T.eq(id,420); T.eq(force,false) end
+        function scene:GetActiveCamera() return self end
+        function scene:SetMinZoomDistance(v) T.eq(v,2.4) end
+        scene.SetMaxZoomDistance,scene.SetZoomDistance=scene.SetMinZoomDistance,scene.SetMinZoomDistance
+        function scene:SetTarget(_,_,z) T.eq(z,1.4) end
+        function scene:GetPlayerActor(_,alt,race) T.eq(alt,false); T.eq(race,"dracthyr"); return self end
+        function scene:TryOn(id) seen[#seen+1]=id end
+        stub("_G","UnitRace",function() return "Race","Dracthyr" end)
+        stub("Enum","UIModelSceneFlags",{SheatheWeapon=1,Autodress=2,HideWeapon=4})
+        stub("C_ModelInfo","GetModelSceneInfoByID",function() return nil,nil,nil,5 end)
+        stub("_G","SetupPlayerForModelScene",function(_,_,_,sheathe,dress,hide,native)
+            T.same({sheathe,dress,hide,native},{true,false,true,false})
+        end)
+        ids={11,12}
+        b:UpdateModelScene()
+        ids={11,12}
+        b:UpdateModelScene()
+        T.same(seen,{11,12})
+        T.eq(scene:IsShown(),true)
+        function b:ResetActiveVisuals() self.reset=true end
+        b.previousTransmogSetID=4
+        b:OnRelease()
+        T.eq(b.previousTransmogSetID,nil)
+        T.eq(b.reset,true)
+        if client=="forever" then
+            b.Text,b.Background=c.Name,b.Border
+            TalentRankDisplayMixin.SetValues(b,1,2,false,true)
+            T.eq(b.Background:GetAtlas(),"orderhalltalents-rankborder-green")
+        end
+    end)
+    selection("capstone pip retains the original normal border",function()
+        local b={artSet={normal="normal",selectable="selectable"}}
+        function b:SetBorderAtlas(atlas) self.atlas=atlas end
+        b.StateBorder={SetAtlas=function(_,atlas) b.atlas=atlas end}
+        TalentButtonCapstonePipMixin.UpdateStateBorder(b,TalentButtonUtil.BaseVisualState.Normal)
+        T.eq(b.atlas,"normal")
+    end)
     local function talentDisplay(name,fn) utilityTest("talent display: "..name,fn) end
     talentDisplay("circle template resolves border art",function()
         local b=CreateFrame("Button",nil,UIParent,"TalentButtonCircleTemplate")

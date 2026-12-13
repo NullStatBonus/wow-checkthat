@@ -285,3 +285,10 @@ for key,fn in pairs(c) do
         installed[#installed+1]=path
     end
 end
+
+local path="DefaultCompactUnitFrameOptions.updateAllSetupFunc"
+if era and st.generated[path] and DefaultCompactUnitFrameOptions.updateAllSetupFunc==st.generated[path] then
+    DefaultCompactUnitFrameOptions.updateAllSetupFunc=DefaultCompactUnitFrameSetup
+    st.generated[path],st.installedFrom[path]=nil,"fake_compactcontrols.lua"
+    installed[#installed+1]=path
+end

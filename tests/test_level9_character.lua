@@ -18575,8 +18575,8 @@ for _,client in ipairs({"era","forever"}) do
     end
 end
 for _,client in ipairs({"era","forever"}) do
-    local function compactTest(name,fn)
-        test("compact control gaps: "..client.." "..name,function()
+    local function compactTest(name,fn,prefix)
+        test((prefix or "compact control gaps: ")..client.." "..name,function()
             T.finally(H.snapshot())
             local env,source=_G,H.uiSourceDir(client)
             local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
@@ -18588,6 +18588,167 @@ for _,client in ipairs({"era","forever"}) do
             fn(f,f.optionTable,env,st)
         end)
     end
+    if client=="era" then
+        compactTest("initial setup callback",function()
+            T.eq(DefaultCompactUnitFrameOptions.updateAllSetupFunc,DefaultCompactUnitFrameSetup)
+        end)
+    end
+    local function partyTest(name,fn)
+        if H.uiSourceDir(client) then compactTest(name,fn,"compact party: ") end
+    end
+    partyTest("sort members, attach pets and update visibility",function(f,_,env)
+        Mixin(f,CompactPartyFrameMixin)
+        f.memberUnitFrames,f.petUnitFrames={},{}
+        f.groupType,f.titleText=1,"Test party"
+        f.title,f.borderFrame=CreateFrame("Button"),CreateFrame("Frame")
+        f.title:SetHeight(5)
+        f.borderFrame:Hide()
+        H.stub(env,"MEMBERS_PER_RAID_GROUP",2)
+        H.stub(env,"PartyFrame",{UpdatePaddingAndLayout=function() f.updated=true end})
+        H.stub(env,"CompactRaidFrameContainer",{displayPets=true})
+        local horizontal=false
+        H.stub(env,"EditModeManagerFrame",{ShouldRaidFrameUseHorizontalRaidGroups=function() return horizontal end,
+            ArePartyFramesForcedShown=function() return false end,UseRaidStylePartyFrames=function() return true end})
+        H.stub(env,"IsInRaid",function() return false end)
+        H.stub(env,"ShouldShowPartyFrames",function() return true end)
+        H.stub(env,"GetNumSubgroupMembers",function() return 1 end)
+        H.stub(env,"UnitExists",function() return true end)
+        H.stub(env,"CompactUnitFrame_SetUpFrame",function(child,setup) child.setup=setup end)
+        H.stub(env,"CompactUnitFrame_SetUnit",function(child,unit) child.unit=unit end)
+        H.stub(env,"CompactUnitFrame_SetUpdateAllEvent",function(child,event) child.event=event end)
+        for i=1,2 do
+            local name=f:GetName().."Member"..i
+            H.stub(_G,name,nil)
+            f.memberUnitFrames[i]=CreateFrame("Button",name,f)
+            f.memberUnitFrames[i]:SetSize(30,10)
+            f.petUnitFrames[i]=CreateFrame("Button",nil,f)
+            f.petUnitFrames[i]:SetSize(20,6)
+        end
+        f:OnLoad()
+        T.eq(f.title:GetText(),"Test party")
+        T.eq(f.title:IsEnabled(),false)
+        T.eq(f:GetHeight(),37)
+        local pet=f.petUnitFrames[1]
+        T.eq(pet.groupType,1)
+        T.eq(pet.event,"UNIT_PET")
+        T.eq(pet.unit,"partypet1")
+        horizontal=true
+        f:SetFlowSortFunction(function(a,b) return a>b end)
+        T.eq(f:GetHeight(),21)
+        T.eq(f.petUnitFrames[2]:GetPoint(),"LEFT")
+        T.eq(f.memberUnitFrames[1].unit,"player")
+        T.eq(pet.unit,"pet")
+        local names={}
+        f:ApplyFunctionToAllFrames("all",function(child) names[#names+1]=child.unit end)
+        T.same(names,{"player","party1","pet","partypet1"})
+        env.CompactRaidFrameContainer.displayPets=false
+        f:OnEvent("GROUP_ROSTER_UPDATE")
+        T.eq(pet.unit,nil)
+        f:Hide()
+        f.updated=false
+        f:UpdateVisibility()
+        T.ok(f.updated and f:IsShown())
+        if client=="forever" then
+            local changes=0
+            H.stub(env,"RaidTargetingFreeSelection",{UpdateVisibility=function() changes=changes+1 end})
+            f:OnShow()
+            f:OnHide()
+            T.eq(changes,2)
+        end
+    end)
+    partyTest("aura tooltips follow owner and boss buffs",function(f,_,env)
+        local tip=CreateFrame("GameTooltip")
+        H.stub(env,"GameTooltip",tip)
+        H.stub(env,"GetAppropriateTooltip",function() return tip end)
+        local calls={}
+        function tip:SetUnitBuffByAuraInstanceID(unit,id,filter) calls[#calls+1]={unit,id,filter} end
+        function tip:SetUnitDebuffByAuraInstanceID(unit,id) calls[#calls+1]={unit,id} end
+        local icon=Mixin(CreateFrame("Button",nil,f),CompactDebuffMixin)
+        icon.auraInstanceID,icon.filter=7,"HELPFUL"
+        icon:OnEnter()
+        icon.isBossBuff=true
+        icon:GetScript("OnUpdate")(icon)
+        tip:SetOwner(f,"ANCHOR_RIGHT")
+        icon:GetScript("OnUpdate")(icon)
+        icon:OnLeave()
+        T.eq(icon:GetScript("OnUpdate"),nil)
+        Mixin(icon,CompactBuffMixin)
+        icon:OnEnter()
+        icon:OnLeave()
+        T.same(calls,{{"player",7},{"player",7,"HELPFUL"},{"player",7,"HELPFUL"}})
+        Mixin(icon,CompactUnitFrameCenterStatusIconMixin)
+        icon.tooltip="Away"
+        T.ok(icon:OnEnter() and tip:IsShown())
+        T.ok(icon:OnLeave() and not tip:IsShown())
+    end)
+    partyTest("private aura anchor reuse and removal",function(f)
+        Mixin(f,CompactUnitIndividualPrivateAuraAnchorMixin)
+        local args,removed
+        H.stub(C_UnitAuras,"AddPrivateAuraAnchor",function(a) args=a return 42 end)
+        H.stub(C_UnitAuras,"RemovePrivateAuraAnchor",function(id) removed=id end)
+        function f:GetAuraSize() return 14 end
+        function f:GetBorderScale() return 2 end
+        f.GetDebuffAuraSize,f.GetDebuffBorderScale=f.GetAuraSize,f.GetBorderScale
+        function f:TriggerPrivateAuraSettingsUpdate() self.changed=true end
+        f:SetPrivateAuraAnchorUnit("player")
+        T.eq(args.auraIndex,1)
+        T.eq(args.isContainer,false)
+        T.eq(args.iconInfo.iconWidth,14)
+        T.eq(args.iconInfo.iconAnchor.relativeTo,f)
+        T.eq(args.showCountdownFrame,client=="era" and true or nil)
+        T.eq(args.showCooldownFrame,client=="forever" and true or nil)
+        f.avoidPrivateAuraAnchorChange=true
+        f:SetPrivateAuraAnchorUnit("player",true,true)
+        T.ok(f.changed and not removed)
+        f.avoidPrivateAuraAnchorChange=false
+        f:SetPrivateAuraAnchorUnit(nil)
+        T.eq(removed,42)
+        T.eq(f.anchorID,nil)
+    end)
+    partyTest("cap predictions, show absorbs and hide disabled layers",function(f,o,env)
+        f.healthBar=CreateFrame("StatusBar")
+        f.healthBar:SetStatusBarTexture("health")
+        f.healthBar:SetSize(100,10)
+        f.healthBar:SetMinMaxValues(0,100)
+        f.healthBar:SetValue(80)
+        for _,name in ipairs({"myHealPrediction","otherHealPrediction","myHealAbsorb","totalAbsorb","overHealAbsorbGlow","overAbsorbGlow","myHealAbsorbLeftShadow","TotalAbsorbLeftShadow"}) do
+            f[name]=f:CreateTexture()
+        end
+        o.displayHealPrediction=true
+        H.stub(env,"CompactUnitFrame_GetHealthValues",function() return 10,50,30,0 end)
+        CompactUnitFrame_UpdateHealPrediction(f)
+        T.eq(f.otherHealPrediction:GetWidth(),15)
+        T.ok(f.overAbsorbGlow:IsShown() and not f.totalAbsorb:IsShown())
+        H.stub(env,"CompactUnitFrame_GetHealthValues",function() return 5,5,30,90 end)
+        CompactUnitFrame_UpdateHealPrediction(f)
+        T.eq(f.myHealAbsorb:GetWidth(),75)
+        T.eq(f.totalAbsorb:GetWidth(),20)
+        T.ok(f.overHealAbsorbGlow:IsShown() and f.myHealAbsorbLeftShadow:IsShown())
+        o.displayHealPrediction=false
+        CompactUnitFrame_UpdateHealPrediction(f)
+        T.ok(not f.totalAbsorb:IsShown() and not f.myHealAbsorb:IsShown())
+    end)
+    partyTest("role icon width and health color precedence",function(f,o,env)
+        f.roleIcon=f:CreateTexture()
+        f.roleIcon:SetSize(16,16)
+        CompactUnitFrame_UpdateRoleIcon(f)
+        T.eq(f.roleIcon:GetWidth(),1)
+        H.stub(env,"UnitGroupRolesAssigned",function() return "HEALER" end)
+        o.displayRoleIcon=true
+        CompactUnitFrame_UpdateRoleIcon(f)
+        T.eq(f.roleIcon:GetWidth(),16)
+        f.healthBar,f.selectionHighlight=CreateFrame("StatusBar"),f:CreateTexture()
+        o.healthBarColorOverride={r=.2,g=.4,b=.6}
+        H.stub(env,"UnitIsConnected",function() return true end)
+        CompactUnitFrame_UpdateHealthColor(f)
+        T.eq(f.healthBar:GetStatusBarColor(),.2)
+        H.stub(env,"UnitIsConnected",function() return false end)
+        CompactUnitFrame_UpdateHealthColor(f)
+        T.eq(f.healthBar:GetStatusBarColor(),.5)
+        f.displayThreatHealthBarColor,f.explicitThreatSituation=true,3
+        CompactUnitFrame_UpdateHealthColor(f)
+        T.eq(f.healthBar:GetStatusBarColor(),HIGH_THREAT_COLOR:GetRGBA())
+    end)
     compactTest("arena overrides party options",function(f,o)
         o.displayBuffs,o.displayDebuffs,o.displayDispelDebuffs=true,true,true
         o.displayOnlyDispellableDebuffs,o.displayLargerRoleSpecificDebuffs=true,true

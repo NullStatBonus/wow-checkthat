@@ -45,6 +45,10 @@ builtin: build
 test-lua: $(if $(CT_BUILT),,build)
 	@luajit tests/run.lua $(if $(JOBS),-j $(JOBS))
 
+.PHONY: ui-source
+ui-source:
+	@$(PY) tools/ui_source.py $(if $(BASE),--base "$(BASE)")
+
 # #417: run the level 9 tests with CT_UI_SOURCE_ERA / CT_UI_SOURCE_FOREVER configured.
 test-uisource: $(if $(CT_BUILT),,build)
 	@if [ -z "$$CT_UI_SOURCE_ERA" ] && [ -z "$$CT_UI_SOURCE_FOREVER" ]; then \

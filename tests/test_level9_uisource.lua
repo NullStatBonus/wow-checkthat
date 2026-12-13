@@ -14816,4 +14816,117 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    if H.uiSourceDir(client) then
+        test("edit systems ui: "..client.." menu and bag settings",function()
+            uisClient(client,H.uiSourceDir(client),{start=1})
+            local function system(mixin)
+                local frame=CreateFromMixins(mixin)
+                function frame:GetSettingValue(key) return self.values[key] end
+                function frame:DoesSettingValueEqual(key,val) return self.values[key]==val end
+                function frame:IsSettingDirty(key) return key~=self.cleared end
+                function frame:HasSetting(key) return self.values[key]~=nil end
+                function frame:ClearDirtySetting(key) self.cleared=key end
+                function frame:Layout() self.layouts=(self.layouts or 0)+1 end
+                return frame
+            end
+            local menu=system(EditModeMicroMenuSystemMixin)
+            local m=Enum.EditModeMicroMenuSetting
+            H.stub(_G,"MicroMenu",{SetNormalScale=function(self,x) self.scale=x end})
+            menu.values={[m.Order]=Enum.MicroMenuOrder.Default,[m.Size]=75}
+            menu:UpdateSystemSetting(m.Order,true)
+            T.eq(MicroMenu.layoutFramesGoingRight,true)
+            T.eq(MicroMenu.layoutFramesGoingUp,false)
+            menu:UpdateSystemSetting(m.Size,true)
+            T.eq(MicroMenu.scale,.75)
+            T.eq(menu.cleared,m.Size)
+            local bags=system(EditModeBagsSystemMixin)
+            local b=Enum.EditModeBagsSetting
+            bags.values={[b.Orientation]=Enum.BagsOrientation.Vertical,[b.BagSlotPadding]=9}
+            bags:UpdateSystemSetting(b.Orientation,true)
+            T.eq(bags.isHorizontal,false)
+            bags:UpdateSystemSetting(b.BagSlotPadding,true)
+            T.eq(bags.bagPadding,9)
+            T.eq(bags.layouts,nil)
+            H.stub(_G,"HUD_EDIT_MODE_SETTING_BAGS_DIRECTION_UP","Up")
+            local display={setting=b.Direction,options={{text="Left"},{text="Right"}}}
+            T.eq(bags:UpdateDisplayInfoOptions(display).options[1].text,"Up")
+            T.eq(display.options[1].text,"Left")
+        end)
+        test("edit systems ui: "..client.." boss visibility and timer size",function()
+            uisClient(client,H.uiSourceDir(client),{start=1})
+            local boss=CreateFromMixins(EditModeBossUnitFrameSystemMixin)
+            boss.BossTargetFrames={{ShouldShow=function() return false end},{ShouldShow=function() return true end}}
+            T.eq(boss:ShouldAnyBossFrameShow(),true)
+            boss.BossTargetFrames[2]=nil
+            T.eq(boss:ShouldAnyBossFrameShow(),false)
+            local timer=Mixin(CreateFrame("Frame"),EditModeTimerBarsSystemMixin)
+            function timer:GetSettingValue() return 80 end
+            timer:UpdateSystemSettingSize()
+            T.eq(timer:GetScale(),.8)
+            if client=="forever" then
+                Mixin(timer,EditModeSwingTimerSystemMixin)
+                timer:UpdateSystemSettingWidth()
+                T.eq(timer:GetWidth(),80)
+            end
+        end)
+        test("edit systems ui: "..client.." encounter view options",function()
+            uisClient(client,H.uiSourceDir(client),{start=1})
+            local events=CreateFromMixins(EditModeEncounterEventsSystemMixin)
+            local k=Enum.EditModeEncounterEventsSetting
+            events.systemIndex=Enum.EditModeEncounterEventsSystemIndices.Timeline
+            function events:HasSetting() return true end
+            function events:DoesSettingValueEqual(key,value)
+                return key==k.ViewType and value==Enum.EncounterEventsViewType.Timeline
+            end
+            T.eq(events:ShouldShowSetting(k.Padding),false)
+            T.eq(events:ShouldShowSetting(k.ShowSpellName),false)
+            T.eq(events:ShouldShowSetting(k.IconDirection),true)
+        end)
+        test("edit systems ui: "..client.." grid spacing and cleanup",function()
+            local st=uisClient(client,H.uiSourceDir(client),{start=1})
+            local lines,center
+            H.stub(_G,"EditModeMagnetismManager",{RegisterGrid=function(_,x,y) center={x,y} end,UnregisterGrid=function() center=nil end})
+            local grid=Mixin(CreateFrame("Frame"),EditModeGridMixin)
+            grid:SetSize(80,40)
+            grid:SetPoint("CENTER")
+            grid.linePool={ReleaseAll=function() lines={} end,Acquire=function()
+                return {SetupLine=function(_,... ) lines[#lines+1]={...} end,Show=function() end}
+            end}
+            grid:SetGridSpacing(20)
+            T.eq(#lines,8)
+            T.same(lines[1],{true,true,0,0})
+            T.same(lines[6],{false,true,-40,0})
+            T.same(lines[8],{false,false,0,-20})
+            T.eq(st.installedFrom["EditModeGridMixin.UpdateGrid"],"blizzard-ui")
+            grid:OnHide()
+            T.eq(center,nil)
+            T.eq(#lines,0)
+        end)
+        test("edit systems ui: "..client.." manager updates and right bar placement",function()
+            local st=uisClient(client,H.uiSourceDir(client),{start=1})
+            local manager=CreateFromMixins(EditModeManagerFrameMixin)
+            local calls={}
+            function manager:UpdateLayoutInfo(info,reconcile) self.layoutInfo=info;calls[1]=reconcile end
+            function manager:UpdateTopFramePositions() calls[#calls+1]="top" end
+            function manager:InitializeAccountSettings() calls[#calls+1]="account" end
+            manager:OnEvent("EDIT_MODE_LAYOUTS_UPDATED",{},true)
+            T.same(calls,{true,"top","account"})
+            for _,name in ipairs({"MultiBarRight","MultiBarLeft"}) do
+                local bar=CreateFrame("Frame")
+                bar:SetSize(20,100)
+                function bar:IsInDefaultPosition() return true end
+                H.stub(_G,name,bar)
+            end
+            function manager:GetRightActionBarTopLimit() return 75 end
+            function manager:GetRightActionBarBottomLimit() return 25 end
+            H.stub(_G,client=="era" and "UIParent_ManageFramePositions" or "ManageFramePositions",function() calls[4]=true end)
+            manager:UpdateRightActionBarPositions()
+            T.eq(MultiBarRight:GetScale(),.5)
+            T.eq(select(4,MultiBarLeft:GetPoint()),client=="era" and -29 or -30)
+            T.eq(st.installedFrom["EditModeManagerFrameMixin.UpdateRightActionBarPositions"],"blizzard-ui")
+        end)
+    end
+end
+
 W.finish()

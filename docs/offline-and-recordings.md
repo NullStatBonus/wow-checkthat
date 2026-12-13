@@ -256,6 +256,14 @@ Detailed rules and fake-client limits for `offline:` blocks at the current level
 
 ## Run Blizzard's own UI Lua (optional)
 
+From a development checkout with Git, LuaJIT and the project Python environment, run `make ui-source`.
+The first run downloads the pinned Classic Era and Forever UI files. Later runs reuse clean copies.
+The command checks the commit and census build for each client, runs a dialog test on both,
+then writes the inventories to `build/coverage-ui/`. For subsequent commands in this shell, run
+`export CT_ENV="$PWD/build/ui-source.env"` from the project root. Existing shell variables take priority.
+This leaves your settings files unchanged. If you already use a custom `CT_ENV`, copy the two generated
+paths into that file instead. Only enable UI code from a trusted source.
+
 At level 9, the fake client can run Blizzard's utility Lua (math, table, color, aura, item, and pool helpers) in place of stubs or hand-written ports. Point it at a local copy of the UI source for each client. Each variable names a folder holding `Interface/AddOns/Blizzard_*`: a source checkout for that client's branch, or the client's exported interface files. Add them to `.ct.env` ([Local paths](harvesting.md#local-paths)):
 
 ```

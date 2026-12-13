@@ -161,7 +161,7 @@ M.TOC_SUFFIX = { era = { "_Vanilla", "_Classic" }, forever = { "_Mainline", "_Ca
 -- FCF_OpenNewWindow, AnimateTexCoords, UiMapPoint, HelpPlate). Only their Lua runs, no XML builds a frame, so a function of theirs that needs a
 -- frame the fake client lacks answers nothing, as the census stub did (see the pcall in M.load).
 M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame", "Blizzard_ChatFrameBase", "Blizzard_UIParent",
-    "Blizzard_UIParentPanelManager", "Blizzard_HelpPlate", "Blizzard_ObjectAPI", "Blizzard_ActionBar", "Blizzard_AuraContainer",
+    "Blizzard_UIParentPanelManager", "Blizzard_HelpPlate", "Blizzard_HelpFrame", "Blizzard_ObjectAPI", "Blizzard_ActionBar", "Blizzard_AuraContainer",
     "Blizzard_PersonalResourceDisplay", "Blizzard_EditMode", "Blizzard_UIPanels_Game", "Blizzard_FrameXML", "Blizzard_UnitFrame",
     "Blizzard_RaidWarning", "Blizzard_DeprecatedChatInfo", "Blizzard_CharacterFrame", "Blizzard_UnitPopupShared", "Blizzard_UnitPopup",
     "Blizzard_MapCanvas", "Blizzard_SharedMapDataProviders", "Blizzard_ChatFrame",
@@ -338,6 +338,8 @@ function M.index(folder, client, late)
                   include = client == "forever"
               elseif addon == "Blizzard_SettingsDefinitions_Frame" then
                   include = rel == "CombatAudioAlertConstants.lua" or rel == "CombatAudioAlertUtil.lua"
+              elseif addon == "Blizzard_HelpFrame" then
+                  include = filename == "HelpFrame.lua"
               elseif addon == "Blizzard_StaticPopup_Game" then
                   include = filename == "GameDialogDefs.lua" or filename == "GameDialogDefsUtil.lua"
               elseif addon == "Blizzard_Game" then
@@ -619,7 +621,7 @@ function M.sandbox(index, st, late)
                     for k, v in pairs(base) do override[k] = v end
                     rawset(E, patch, override)
                 end
-                local dialogs = addonName == "Blizzard_StaticPopup_Game"
+                local dialogs = addonName == "Blizzard_StaticPopup_Game" or addonName == "Blizzard_HelpFrame"
                     or id == "Blizzard_PlayerChoice/Blizzard_PlayerChoiceOptionBase.lua"
                 local previous = rawget(E, "StaticPopupDialogs")
                 if dialogs then rawset(E, "StaticPopupDialogs", copyRows(previous)) end

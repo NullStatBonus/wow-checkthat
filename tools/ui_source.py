@@ -1,0 +1,108 @@
+"""Set up pinned level 9 Blizzard UI sources and check new models against a trusted baseline."""
+import argparse
+import csv
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+import coverage as cov
+
+ROOT = Path(__file__).resolve().parents[1]
+REMOTE = "https://github.com/Gethe/wow-ui-source.git"
+PINS = {
+    "era": ("wus-classic_era", "7ad9be457306c17e91c6a4dac64a4c118342c41d"),
+    "forever": ("wus-forever", "733304ddcbc8d5253be566457fd2e95f59985d76"),
+}
+
+
+def git(path, *args):
+    return subprocess.check_output(["git", "-C", path, *args], text=True).strip()
+
+
+def checkout(path, pin, build):
+    if not path.exists():
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            git(tmp, "init", "-q")
+            git(tmp, "remote", "add", "origin", REMOTE)
+            git(tmp, "sparse-checkout", "set", "--no-cone", "*.lua", "*.toc", "*.xml", "/version.txt")
+            git(tmp, "fetch", "-q", "--depth=1", "--filter=blob:none", "origin", pin)
+            git(tmp, "checkout", "-q", "--detach", pin)
+            checkout(Path(tmp), pin, build)
+            Path(tmp).rename(path)
+        return
+    if git(path, "rev-parse", "HEAD") != pin:
+        raise ValueError(f"{path}: expected commit {pin}")
+    if git(path, "show", "HEAD:version.txt") != build:
+        raise ValueError(f"{path}: expected census build {build}")
+    if git(path, "status", "--porcelain", "--untracked-files=all"):
+        raise ValueError(f"{path}: modified checkout")
+    if any(line.startswith("S ") and line.lower().endswith((".lua", ".xml", ".toc"))
+           for line in git(path, "ls-files", "-t").splitlines()):
+        raise ValueError(f"{path}: incomplete sparse checkout")
+
+
+def require_source(client, rows):
+    count = sum(source == "Blizzard UI Lua" for _, source in rows.values())
+    if not count:
+        raise ValueError(f"{client}: no Blizzard UI Lua providers loaded")
+    print(f"{client}: {count} Blizzard UI Lua providers")
+
+
+def overlaps(source, after, before):
+    return sorted(key for key, kind in after.items()
+                  if kind in ("modeled", "measured") and before.get(key) not in ("modeled", "measured")
+                  and (source[key][0] in ("modeled", "measured") or
+                       source[key][1] in ("client hook (nothing)", "blizzard-ui (nothing)")))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base", type=Path, help="trusted pre-change checkout with matching censuses")
+    base = parser.parse_args().base
+    build = ROOT / "build"
+    build.mkdir(exist_ok=True)
+    env = {}
+    for client, (folder, pin) in PINS.items():
+        name = Path("tools/clients") / (client + ".json")
+        version = json.loads((ROOT / name).read_text())["build"]
+        if base and json.loads((base / name).read_text())["build"] != version:
+            raise ValueError(f"{client}: baseline needs build {version}")
+        checkout(build / folder, pin, version)
+        env["CT_UI_SOURCE_" + client.upper()] = str(build / folder)
+        print(f"{client}: verified {version} at {pin}")
+    os.environ.update(env)
+    subprocess.run(["luajit", "tests/run.lua", "tests/test_level9_blizzlua.lua", "logout cancellation and browser dispatch"],
+                   cwd=ROOT, env=dict(os.environ, CT_UI_SOURCE_ALLOW_TESTS="1"), check=True)
+    out = build / "coverage-ui"
+    if cov.main(["--inventory", "--out", str(out), "--top", "0"]):
+        return 1
+    failed = False
+    for client in PINS:
+        with (out / (client + "-inventory.csv")).open() as stream:
+            rows = {(r["category"], r["name"]): (r["class"], r["source"]) for r in csv.DictReader(stream)}
+        require_source(client, rows)
+        if base:
+            before = cov.standalone_inventory(client, base)
+            after = cov.standalone_inventory(client, ROOT)
+            if before.keys() != after.keys():
+                raise ValueError(f"{client}: baseline inventory differs")
+            source = cov.probe(client, sorted(before), root=base, env=os.environ)
+            require_source(client, source)
+            if source.keys() != before.keys():
+                raise ValueError(f"{client}: incomplete baseline probe")
+            for key in overlaps(source, after, before):
+                print(f"{client}: {key[1]} already supplied by {source[key][1]}")
+                failed = True
+    settings = build / "ui-source.env"
+    settings.write_text("".join(f"{key}={value}\n" for key, value in env.items()))
+    print(f"Use CT_ENV={settings} with ct offline or ct test at level 9")
+    return int(failed)
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        raise SystemExit(str(error))
