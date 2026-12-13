@@ -7,14 +7,14 @@ local function bind(name,methods)
     if not owner then return end
     for key,fn in pairs(methods) do
         local path=name.."."..key
+        if fn==hook then
+            st.clientHooks=st.clientHooks or {}
+            st.clientHooks[path]=true
+        end
         if st.generated[path] and owner[key]==st.generated[path] then
             owner[key]=fn
             st.generated[path],st.installedFrom[path]=nil,"fake_viewercontrols.lua"
             installed[#installed+1]=path
-            if fn==hook then
-                st.clientHooks=st.clientHooks or {}
-                st.clientHooks[path]=true
-            end
         end
     end
 end

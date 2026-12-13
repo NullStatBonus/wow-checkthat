@@ -26,6 +26,16 @@ local function inherit(methods, names, overrides)
     end
 end
 
+-- The shared base methods are empty in both UI trees. Only exact copies in
+-- the generated hook manifest inherit this status, never a child override.
+inherit({OnClick=hook}, "UnitPopupButtonBaseMixin")
+inherit({InitDefaultDrag=hook}, "ScrollBoxViewMixin")
+inherit({AddTooltipTitle=hook, AddTooltipDescription=hook, AddTooltipCost=hook}, "TalentButtonSelectMixin")
+if not era then
+    inherit({Init=hook, Populate=hook}, "TableBuilderElementMixin")
+    inherit({OnLineEnter=hook, OnLineLeave=hook}, "TableBuilderCellMixin TableBuilderRowMixin")
+end
+
 local b = {OnButtonStateChanged=hook}
 function b:OnLoad() self:OnButtonStateChanged() end
 if not era then function b:OnShow() self.down, self.over = nil, nil end end

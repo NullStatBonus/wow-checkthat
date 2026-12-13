@@ -6,14 +6,14 @@ local function bind(name,methods)
     if not target then return end
     for key,fn in pairs(methods) do
         local path=name=="_G" and key or name.."."..key
+        if fn==empty then
+            st.clientHooks=st.clientHooks or {}
+            st.clientHooks[path]=true
+        end
         if st.generated[path] and target[key]==st.generated[path] then
             target[key]=fn
             st.generated[path],st.installedFrom[path]=nil,"fake_bagbar.lua"
             installed[#installed+1]=path
-            if fn==empty then
-                st.clientHooks=st.clientHooks or {}
-                st.clientHooks[path]=true
-            end
         end
     end
 end

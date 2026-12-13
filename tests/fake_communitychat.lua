@@ -6,14 +6,14 @@ local function bind(name,methods)
     local target=name and _G[name] or _G
     for key,fn in pairs(methods) do
         local path=name and name.."."..key or key
+        if fn==empty then
+            st.clientHooks=st.clientHooks or {}
+            st.clientHooks[path]=true
+        end
         if st.generated[path] and target[key]==st.generated[path] then
             target[key]=fn
             st.generated[path],st.installedFrom[path]=nil,"fake_communitychat.lua"
             installed[#installed+1]=path
-            if fn==empty then
-                st.clientHooks=st.clientHooks or {}
-                st.clientHooks[path]=true
-            end
         end
     end
 end

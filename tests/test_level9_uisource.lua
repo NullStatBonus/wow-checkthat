@@ -7622,6 +7622,39 @@ test("inherited methods: build and provider drift cannot replace a child or inst
     T.eq(CTChild.Missing,nil)
 end)
 for _,client in ipairs({"era","forever"}) do
+    for _,mode in ipairs({"packaged","source"}) do
+        if mode=="packaged" or H.uiSourceDir(client) then
+            test("inherited methods: "..client.." "..mode.." empty control hooks preserve overrides",function()
+                local st=uisClient(client,mode=="source" and H.uiSourceDir(client) or nil)
+                local calls={}
+                st.onDefault=function(path) calls[#calls+1]=path end
+                local function check(name,key)
+                    local path=name and name.."."..key or key
+                    T.eq(st.clientHooks[path],true,path)
+                    local owner=name and _G[name] or _G
+                    T.eq(select("#",owner[key]({})),0,path)
+                    T.eq(calls[#calls],path,path)
+                    if mode=="source" then T.eq(st.installedFrom[path],"blizzard-ui",path) end
+                end
+                check(nil,"CommunitiesJumpToUnreadButton_OnClick")
+                check(nil,"GuildControlUI_SubmitChanges")
+                check("TalentButtonCapstonePipMixin","OnEnterVisuals")
+                check("UnitPopupButtonBaseMixin","OnClick")
+                check("UnitPopupCheckboxButtonMixin","OnClick")
+                check("ScrollBoxListViewMixin","InitDefaultDrag")
+                check("TalentButtonSplitSelectMixin","AddTooltipCost")
+                if client=="forever" then
+                    check("TableBuilderCellMixin","OnLineEnter")
+                    check("TableBuilderRowMixin","Populate")
+                    check("BagsBarMixin","MainActionBarStateOverridden")
+                    check("CooldownViewerMixin","SetBarContent")
+                    check("CooldownViewerSettingsItemMixin","UpdateShownState")
+                end
+                T.eq(st.clientHooks["UnitPopupAddBtagFriendButtonMixin.OnClick"],nil)
+                T.eq(st.clientHooks["ScrollBoxListLinearViewMixin.InitDefaultDrag"],nil)
+            end)
+        end
+    end
     test("inherited methods: "..client.." every packaged path still resolves to the verified parent",function()
         local rows=dofile("tests/fake_inherited_"..client..".lua")
         local st=uisClient(client,nil)

@@ -7,14 +7,14 @@ local function bind(name,methods)
     if not t then return end
     for key,fn in pairs(methods) do
         local path=name.."."..key
+        if fn==hook then
+            st.clientHooks=st.clientHooks or {}
+            st.clientHooks[path]=true
+        end
         if st.generated[path] and t[key]==st.generated[path] then
             t[key]=fn
             st.generated[path],st.installedFrom[path]=nil,"fake_coolcontrols.lua"
             installed[#installed+1]=path
-            if fn==hook then
-                st.clientHooks=st.clientHooks or {}
-                st.clientHooks[path]=true
-            end
         end
     end
 end

@@ -4,14 +4,14 @@ if not rawget(_G,"GuildControlUI_OnLoad") then return end
 local function empty() end
 local function bind(methods)
     for key,fn in pairs(methods) do
+        if fn==empty then
+            st.clientHooks=st.clientHooks or {}
+            st.clientHooks[key]=true
+        end
         if st.generated[key] and _G[key]==st.generated[key] then
             _G[key]=fn
             st.generated[key],st.installedFrom[key]=nil,"fake_guildcontrol.lua"
             installed[#installed+1]=key
-            if fn==empty then
-                st.clientHooks=st.clientHooks or {}
-                st.clientHooks[key]=true
-            end
         end
     end
 end
