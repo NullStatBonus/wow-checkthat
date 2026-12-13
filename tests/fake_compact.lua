@@ -737,6 +737,449 @@ for key, fn in pairs(c) do
     install(g, name, name, fn, key == "UpdateSelectionHighlight")
 end
 
+-- Blizzard_CompactRaidFrames/Blizzard_CompactRaidFrameReservationManager.lua.
+-- Keep a frame reserved across roster changes while the same GUID is present.
+do
+    local api={}
+    function api.CompactRaidFrameReservation_NewManager(release)
+        return {unusedFrames={},reservations={},releaseFunc=release}
+    end
+    function api.CompactRaidFrameReservation_GetReservation(manager,key)
+        assert(key)
+        return manager.reservations[key]
+    end
+    function api.CompactRaidFrameReservation_RegisterReservation(manager,frame,key)
+        assert(key)
+        assert(not manager.reservations[key] or manager.reservations[key]==frame)
+        manager.reservations[key]=frame
+    end
+    function api.CompactRaidFrameReservation_GetFrame(manager,key)
+        local frame=CompactRaidFrameReservation_GetReservation(manager,key)
+        if not frame and #manager.unusedFrames>0 then
+            frame=table.remove(manager.unusedFrames)
+            CompactRaidFrameReservation_RegisterReservation(manager,frame,key)
+        end
+        return frame
+    end
+    function api.CompactRaidFrameReservation_ReleaseUnusedReservations(manager)
+        for key,frame in pairs(manager.reservations) do
+            if frame and not frame.inUse then
+                if manager.releaseFunc then manager.releaseFunc(frame) end
+                manager.reservations[key]=false
+                table.insert(manager.unusedFrames,frame)
+            end
+        end
+    end
+
+    -- Blizzard_UnitFrame/Shared/CompactUnitFrame.lua and GroupFrameVisibility.lua.
+    function api.CompactUnitFrame_SetUpdateAllEvent(f,event,filter)
+        if f.updateAllEvent then f:UnregisterEvent(f.updateAllEvent) end
+        f.updateAllEvent,f.updateAllFilter=event,filter
+        f:RegisterEvent(event)
+    end
+    function api.CompactUnitFrame_SetUpdateAllOnUpdate(f,enabled)
+        if enabled and not f.onUpdateFrame then
+            f.onUpdateFrame=CreateFrame("Frame")
+            f.onUpdateFrame.func=function() if f.displayedUnit then CompactUnitFrame_UpdateAll(f) end end
+        end
+        if f.onUpdateFrame then f.onUpdateFrame:SetScript("OnUpdate",enabled and f.onUpdateFrame.func or nil) end
+    end
+    function api.ShouldShowArenaParty() return IsActiveBattlefieldArena() and not C_PvP.IsInBrawl() end
+    function api.ShouldShowRaidFrames()
+        return not ShouldShowArenaParty() and IsInRaid() or EditModeManagerFrame:AreRaidFramesForcedShown()
+    end
+
+    -- Shared/CompactPartyFrame.lua and CompactRaidGroup.lua.
+    function api.CompactPartyFrame_Generate()
+        if CompactPartyFrame then return CompactPartyFrame,false end
+        local frame=CreateFrame("Frame","CompactPartyFrame",PartyFrame,"CompactPartyFrameTemplate")
+        frame.flowSortFunc=CRFSort_Group
+        CompactRaidGroup_UpdateBorder(frame)
+        PartyFrame:UpdatePaddingAndLayout()
+        frame:RegisterEvent("GROUP_ROSTER_UPDATE")
+        return frame,true
+    end
+    local function member(f,i) return g[f:GetName().."Member"..i] end
+    function api.CompactRaidGroup_OnLoad(f)
+        f.title:Disable()
+        for _,button in ipairs(f.memberUnitFrames) do button.groupType=f.groupType end
+        f:RegisterEvent("GROUP_ROSTER_UPDATE")
+        f.applyFunc=CompactRaidGroup_ApplyFunctionToAllFrames
+        f.updateLayoutFunc=CompactRaidGroup_UpdateLayout
+    end
+    function api.CompactRaidGroup_OnEvent(f,event)
+        if event=="GROUP_ROSTER_UPDATE" then CompactRaidGroup_UpdateUnits(f) end
+    end
+    function api.CompactRaidGroup_ApplyFunctionToAllFrames(f,kind,fn,...)
+        if kind=="normal" or kind=="all" then
+            for i=1,MEMBERS_PER_RAID_GROUP do fn(member(f,i),...) end
+        elseif kind=="group" then fn(f,...) end
+    end
+    function api.CompactRaidGroup_GenerateForGroup(index)
+        local name="CompactRaidGroup"..index
+        if g[name] then return g[name],false end
+        local f=CreateFrame("Frame",name,CompactRaidFrameContainer,"CompactRaidGroupTemplate")
+        CompactRaidGroup_InitializeForGroup(f,index)
+        CompactRaidGroup_UpdateBorder(f)
+        return f,true
+    end
+    function api.CompactRaidGroup_InitializeForGroup(f,index)
+        f:SetID(index)
+        for i=1,MEMBERS_PER_RAID_GROUP do
+            local child=member(f,i)
+            CompactUnitFrame_SetUpFrame(child,DefaultCompactUnitFrameSetup)
+            CompactUnitFrame_SetUpdateAllEvent(child,"GROUP_ROSTER_UPDATE")
+        end
+        CompactRaidGroup_UpdateUnits(f)
+        f.title:SetFormattedText(GROUP_NUMBER,index)
+    end
+    function api.CompactRaidGroup_UpdateUnits(f)
+        if f.groupType~=CompactRaidGroupTypeEnum.Party and ShouldShowRaidFrames() then
+            local index=1
+            for i=1,GetNumGroupMembers() do
+                local subgroup=select(3,GetRaidRosterInfo(i))
+                if subgroup==f:GetID() and index<=MEMBERS_PER_RAID_GROUP then
+                    local token=IsInRaid() and "raid"..i or (i==1 and "player" or "party"..(i-1))
+                    CompactUnitFrame_SetUnit(member(f,index),token)
+                    index=index+1
+                end
+            end
+            local forced=EditModeManagerFrame:AreRaidFramesForcedShown()
+            for i=index,MEMBERS_PER_RAID_GROUP do CompactUnitFrame_SetUnit(member(f,i),forced and "player" or nil) end
+        end
+        f:updateLayoutFunc()
+    end
+    function api.CompactRaidGroup_UpdateLayout(f)
+        local horizontal=EditModeManagerFrame:ShouldRaidFrameUseHorizontalRaidGroups(f.groupType)
+        local first=member(f,1)
+        local last=first
+        local width,height=first:GetWidth(),f.title:GetHeight()+first:GetHeight()
+        local point=horizontal and "TOPLEFT" or "TOP"
+        f.title:ClearAllPoints()
+        f.title:SetPoint(point)
+        first:ClearAllPoints()
+        first:SetPoint(point,f,point,0,-f.title:GetHeight())
+        for i=2,MEMBERS_PER_RAID_GROUP do
+            local child=member(f,i)
+            child:ClearAllPoints()
+            if horizontal then child:SetPoint("LEFT",member(f,i-1),"RIGHT",0,0)
+            else child:SetPoint("TOP",member(f,i-1),"BOTTOM",0,f.groupType==CompactRaidGroupTypeEnum.Arena and -27 or 0) end
+            if child:IsShown() or i<=f.minUnitFrames then
+                if horizontal then width=width+child:GetWidth() else height=height+child:GetHeight() end
+                last=child
+            end
+        end
+        if f.borderFrame:IsShown() then
+            width=width+(horizontal and 4 or 8)
+            if not horizontal then height=height+2 end
+            f.borderFrame:ClearAllPoints()
+            f.borderFrame:SetPoint("TOPLEFT",first,"TOPLEFT",-2,2)
+            f.borderFrame:SetPoint("BOTTOMRIGHT",last,"BOTTOMRIGHT",2,-3)
+        end
+        f:SetSize(width,height)
+    end
+    function api.CompactRaidGroup_UpdateBorder(f)
+        f.borderFrame:SetShown(EditModeManagerFrame:ShouldRaidFrameDisplayBorder(f.groupType))
+        f:updateLayoutFunc()
+    end
+
+    -- Blizzard_CompactRaidFrameContainer.lua roster helpers.
+    function api.RaidUtil_GetUsedGroups(groups)
+        for i=1,MAX_RAID_GROUPS do groups[i]=false end
+        if ShouldShowRaidFrames() then
+            for i=1,GetNumGroupMembers() do groups[select(3,GetRaidRosterInfo(i))]=true end
+            for i=1,EditModeManagerFrame:GetNumRaidGroupsForcedShown() do groups[i]=true end
+        end
+        return groups
+    end
+    function api.CRFSort_Group(a,b)
+        if not IsInRaid() then return a=="player" or b~="player" and a<b end
+        local i,j=tonumber(a:sub(5)),tonumber(b:sub(5))
+        if not i or not j then return i end
+        local x,y=select(3,GetRaidRosterInfo(i)),select(3,GetRaidRosterInfo(j))
+        if x and y and x~=y then return x<y end
+        return i<j
+    end
+    function api.CRFSort_Alphabetical(a,b)
+        local x,y=UnitName(a),UnitName(b)
+        if x and y then return x<y end
+        if x or y then return x end
+        return a<b
+    end
+    local priorities={MAINTANK=1,MAINASSIST=2,TANK=3,HEALER=4,DAMAGER=5,NONE=6}
+    local function priority(unit)
+        local id=UnitInRaid(unit)
+        local role=id and select(10,GetRaidRosterInfo(id))
+        return priorities[role or UnitGroupRolesAssigned(unit)]
+    end
+    function api.CRFSort_Role(a,b)
+        local x,y=priority(a),priority(b)
+        if x~=y then return x<y end
+        return CRFSort_Alphabetical(a,b)
+    end
+    for key,fn in pairs(api) do install(g,key,key,fn) end
+end
+
+-- Blizzard_CompactRaidFrames/Blizzard_CompactRaidFrameContainer.lua.
+if rawget(g,"CompactRaidFrameContainerMixin") then
+    local container={}
+    local kinds={raid="normal",raidFake="normal",flagged="normal",pet="mini",target="mini"}
+    local function release(frame) CompactUnitFrame_SetUnit(frame,nil) end
+    local function unused(frame) frame.inUse=false end
+    local function apply(frame,_,fn,...) fn(frame,...) end
+    local function arenaEnabled() return C_GameRules.GetActiveGameMode()~=Enum.GameMode.Plunderstorm end
+    function container:OnLoad()
+        FlowContainer_Initialize(self)
+        self:SetClampRectInsets(0,200-self:GetWidth(),10,0)
+        self.units={}
+        for i=1,MAX_RAID_MEMBERS do self.units[i]="raid"..i end
+        self:RegisterEvent("PLAYER_ENTERING_WORLD")
+        self:RegisterEvent("GROUP_ROSTER_UPDATE")
+        self:RegisterEvent("UNIT_PET")
+        if not era then self:RegisterEvent("LFG_UPDATE") end
+        EventRegistry:RegisterCallback("EditMode.Exit",function()
+            self:ApplyMultipleToFrames("mini",DefaultCompactMiniFrameSetup,"normal",CompactUnitFrame_UpdateAll,
+                "group",CompactRaidGroup_UpdateBorder)
+        end)
+        self.frameReservations={}
+        for kind in pairs(kinds) do self.frameReservations[kind]=CompactRaidFrameReservation_NewManager(release) end
+        self.frameUpdateList={normal={},mini={},group={}}
+        self.unitFrameUnusedFunc=unused
+        self.displayPets,self.displayFlaggedMembers=true,true
+        self:AddGroup("PARTY")
+        self:AddGroup("ARENA")
+    end
+    function container:OnEvent(event,unit)
+        if event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" or not era and event=="LFG_UPDATE" then
+            self:TryUpdate()
+        elseif event=="UNIT_PET" and self.displayPets and
+            (unit=="player" or unit:sub(1,4)=="raid" or unit:sub(1,5)=="party") then
+            self:TryUpdate()
+        end
+    end
+    function container:OnSizeChanged() self:UpdateBorder() end
+    function container:OnShow()
+        if RaidTargetingFreeSelection then RaidTargetingFreeSelection:UpdateVisibility() end
+    end
+    container.OnHide=container.OnShow
+    function container:GetGroupMode() return self.groupMode end
+    local function setter(key,onlyChanged)
+        return function(self,value)
+            if onlyChanged and self[key]==value then return end
+            self[key]=value
+            self:TryUpdate()
+        end
+    end
+    container.SetGroupMode=setter("groupMode")
+    container.SetFlowFilterFunction=setter("flowFilterFunc")
+    container.SetGroupFilterFunction=setter("groupFilterFunc")
+    container.SetFlowSortFunction=setter("flowSortFunc")
+    container.SetDisplayPets=setter("displayPets",true)
+    container.SetPvpDisplayPets=setter("pvpDisplayPets",true)
+    container.SetDisplayMainTankAndAssist=setter("displayFlaggedMembers",true)
+    function container:ShouldDisplayMainTankAndAssist()
+        return self.displayFlaggedMembers and not C_LFGInfo.IsInMatchmadeRaidWithoutRoleRequirements()
+    end
+    function container:SetBorderShown(show)
+        self.showBorder=show
+        self:UpdateBorder()
+    end
+    function container:ApplyToFrames(kind,fn,...)
+        for key,list in pairs(self.frameUpdateList) do
+            if kind=="all" or key==kind then
+                for i=1,#list do list[i]:applyFunc(kind,fn,...) end
+            end
+        end
+    end
+    function container:ApplyMultipleToFrames(...)
+        for i=1,select("#",...),2 do
+            local kind,fn=select(i,...)
+            self:ApplyToFrames(kind,fn)
+        end
+    end
+    function container:GetBounds()
+        local minX,maxX,minY,maxY=100000,0,100000,0
+        for _,list in pairs(self.frameUpdateList) do
+            for _,f in ipairs(list) do
+                if f:GetParent()==self and f:IsVisible() then
+                    local x,y,w,h=f:GetRect()
+                    minX,maxX=math.min(minX,x),math.max(maxX,x+w)
+                    minY,maxY=math.min(minY,y-h),math.max(maxY,y)
+                end
+            end
+        end
+        return minX,maxX,minY,maxY
+    end
+    function container:RefreshSize()
+        local left,right,top,bottom=self:GetBounds()
+        self:SetSize(right-left,bottom-top)
+    end
+    function container:TryUpdate()
+        CompactPartyFrame:RefreshMembers()
+        if CompactArenaFrame and arenaEnabled() then CompactArenaFrame:RefreshMembers() end
+        if self:ReadyToUpdate() then self:LayoutFrames() end
+    end
+    function container:ReadyToUpdate()
+        local mode=self:GetGroupMode()
+        if not mode or mode=="flush" and not (self.flowFilterFunc and self.flowSortFunc) then return false end
+        if mode=="discrete" and not self.groupFilterFunc then return false end
+        return true
+    end
+    function container:LayoutFrames()
+        for _,item in ipairs(self.flowFrames) do
+            if type(item)=="table" and item.unusedFunc then item:unusedFunc() end
+        end
+        FlowContainer_RemoveAllObjects(self)
+        FlowContainer_PauseUpdates(self)
+        if era and self.displayFlaggedMembers or not era and self:ShouldDisplayMainTankAndAssist() then
+            self:AddFlaggedUnits()
+            FlowContainer_AddLineBreak(self)
+        end
+        if self:GetGroupMode()=="discrete" then self:AddGroups() else self:AddPlayers() end
+        if self.displayPets then self:AddPets() end
+        self:SetSize(3000,3000)
+        FlowContainer_ResumeUpdates(self)
+        self:Layout()
+        self:UpdateBorder()
+        self:ReleaseAllReservedFrames()
+        -- Forever waits for discrete groups to receive their own roster events.
+        if not era and not self.pendingSizeRefresh then
+            self.pendingSizeRefresh=true
+            RunNextFrame(function() self:RefreshSize() self.pendingSizeRefresh=nil end)
+        end
+    end
+    function container:UpdateBorder()
+        local x,y=FlowContainer_GetUsedBounds(self)
+        if self.showBorder and self:GetGroupMode()~="discrete" and x>0 and y>0 then
+            self.borderFrame:SetSize(x+11,y+13)
+            self.borderFrame:Show()
+        else self.borderFrame:Hide() end
+    end
+    local used={}
+    function container:AddGroups()
+        RaidUtil_GetUsedGroups(used)
+        for i,visible in ipairs(used) do
+            if visible and self.groupFilterFunc(i) then self:AddGroup(i) end
+        end
+        FlowContainer_DoLayout(self)
+    end
+    function container:AddGroup(id)
+        local frame,created
+        if type(id)=="number" then frame,created=CompactRaidGroup_GenerateForGroup(id)
+        elseif id=="PARTY" then frame,created=CompactPartyFrame_Generate()
+        elseif id=="ARENA" then
+            if not CompactArenaFrame_Generate or not arenaEnabled() then return end
+            frame,created=CompactArenaFrame_Generate()
+        else GMError("Unknown id") return end
+        frame.unusedFunc=frame.Hide
+        if created then
+            if type(id)~="number" then table.insert(self.frameUpdateList.mini,frame) end
+            table.insert(self.frameUpdateList.normal,frame)
+            table.insert(self.frameUpdateList.group,frame)
+        end
+        if id=="PARTY" then CompactPartyFrame:UpdateVisibility()
+        elseif id=="ARENA" then
+            if CompactArenaFrame and arenaEnabled() then CompactArenaFrame:UpdateVisibility() end
+        else
+            if created then frame:SetParent(self) end
+            frame:Show()
+            FlowContainer_AddObject(self,frame)
+        end
+    end
+    function container:AddPlayers()
+        assert(self.flowSortFunc)
+        assert(self.flowFilterFunc)
+        table.sort(self.units,self.flowSortFunc)
+        local forced=EditModeManagerFrame:GetNumRaidMembersForcedShown()
+        for i,unit in ipairs(self.units) do
+            if self.flowFilterFunc(unit) then self:AddUnitFrame(unit,"raid")
+            elseif i<=forced then
+                local token="party"..(i-1)
+                self:AddUnitFrame(unit,"raidFake",UnitExists(token) and token or "player")
+            end
+        end
+    end
+    function container:AddPets()
+        local raid=IsInRaid()
+        if not raid and UnitExists("pet") then self:AddUnitFrame("pet","pet") end
+        for i=1,raid and MAX_RAID_MEMBERS or GetNumSubgroupMembers() do
+            local token=(raid and "raidpet" or "partypet")..i
+            if UnitExists(token) then self:AddUnitFrame(token,"pet") end
+        end
+    end
+    function container:AddFlaggedUnits()
+        if not IsInRaid() then return end
+        for _,role in ipairs({"MAINTANK","MAINASSIST"}) do
+            for i=1,MAX_RAID_MEMBERS do
+                if select(10,GetRaidRosterInfo(i))==role then
+                    local unit="raid"..i
+                    FlowContainer_BeginAtomicAdd(self)
+                    self:AddUnitFrame(unit,"flagged")
+                    CompactUnitFrame_SetUpdateAllOnUpdate(self:AddUnitFrame(unit.."target","target"),true)
+                    local target=self:AddUnitFrame(unit.."targettarget","target")
+                    CompactUnitFrame_SetUpdateAllOnUpdate(target,true)
+                    if not era then SmartNavigation_MarkFrameIgnored(target) end
+                    FlowContainer_EndAtomicAdd(self)
+                end
+            end
+        end
+    end
+    function container:AddUnitFrame(unit,kind,override)
+        local f=self:GetUnitFrame(unit,kind)
+        CompactUnitFrame_SetUnit(f,override or unit)
+        FlowContainer_AddObject(self,f)
+        return f
+    end
+    local created=0
+    function container:GetUnitFrame(unit,kind)
+        local list=assert(kinds[kind])
+        local key=unit
+        if kind=="raid" or kind=="flagged" then key=UnitGUID(unit) end
+        local manager=self.frameReservations[kind]
+        local f=CompactRaidFrameReservation_GetFrame(manager,key)
+        if not f then
+            created=created+1
+            f=CreateFrame("Button","CompactRaidFrame"..created,self,"CompactRaidGroupUnitFrameTemplate")
+            f.applyFunc=apply
+            CompactUnitFrame_SetUpdateAllEvent(f,"GROUP_ROSTER_UPDATE")
+            f.unusedFunc=self.unitFrameUnusedFunc
+            f.groupType=CompactRaidGroupTypeEnum.Raid
+            table.insert(self.frameUpdateList[list],f)
+            CompactRaidFrameReservation_RegisterReservation(manager,f,key)
+        end
+        CompactUnitFrame_SetUpFrame(f,list=="mini" and DefaultCompactMiniFrameSetup or DefaultCompactUnitFrameSetup)
+        f.inUse,f.frameType=true,kind
+        return f
+    end
+    function container:ReleaseAllReservedFrames()
+        for _,manager in pairs(self.frameReservations) do CompactRaidFrameReservation_ReleaseUnusedReservations(manager) end
+    end
+    for key,fn in pairs(container) do install(CompactRaidFrameContainerMixin,key,"CompactRaidFrameContainerMixin."..key,fn) end
+end
+
+-- Blizzard_CompactRaidFrames/Blizzard_CompactRaidFrameContainer.xml and
+-- Blizzard_UnitFrame/Shared/CompactRaidGroup.xml.
+function st.setupCompactRaidGroup(frame)
+    frame:SetScript("OnEvent",CompactRaidGroup_OnEvent)
+    CompactRaidGroup_OnLoad(frame)
+end
+function st.setupCompactRaidFrameContainer(f)
+    Mixin(f,ResizeLayoutMixin,CompactRaidFrameContainerMixin)
+    f:SetParent(UIParent)
+    f:SetFrameStrata("HIGH")
+    f.systemIndex=Enum.EditModeUnitFrameSystemIndices.Raid
+    f.systemNameString=HUD_EDIT_MODE_RAID_FRAMES_LABEL
+    f.defaultHideSelection,f.breakSnappedFramesOnSave,f.alwaysUseTopLeftAnchor=true,true,true
+    f.borderFrame=CompactRaidFrameContainerBorderFrame
+    f.borderFrame:SetParent(f)
+    f.borderFrame:SetPoint("TOPLEFT",f,"TOPLEFT",-3,5)
+    f:SetScript("OnEvent",f.OnEvent)
+    f:SetScript("OnSizeChanged",f.OnSizeChanged)
+    f:SetScript("OnShow",f.OnShow)
+    if not era then f:SetScript("OnHide",f.OnHide) end
+    f:OnLoad()
+end
+
 if era or not g.CompactUnitFrameUtil then return end
 local util = g.CompactUnitFrameUtil
 local defaults = { alpha = 1, frameWidth = 72, frameHeight = 36, auraSize = 11, debuffAuraScale = 1, buffAuraScale = 1,

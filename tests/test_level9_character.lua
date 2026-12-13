@@ -1307,6 +1307,105 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(selected, 0)
         T.eq(Menu.GetManager():HandleESC(), false)
     end)
+    test("chat config gaps: " .. client .. " subscriptions follow the selected window across every message panel", function()
+        menuClient(true)
+        CURRENT_CHAT_FRAME_ID = 4
+        for _, list in ipairs({ CHAT_CONFIG_CHAT_LEFT, CHAT_CONFIG_CHAT_CREATURE_LEFT,
+            CHAT_CONFIG_OTHER_COMBAT, CHAT_CONFIG_OTHER_PVP, CHAT_CONFIG_OTHER_SYSTEM }) do
+            local row = list[1]
+            local group = list == CHAT_CONFIG_OTHER_PVP and "BG_HORDE" or row.type
+            T.eq(row.checked(), false)
+            row.func(nil, true)
+            T.eq(row.checked(), true)
+            T.eq(GetChatWindowMessages(4), group)
+            T.ok(ChatFrame4:IsEventRegistered(ChatTypeGroup[group][1]))
+            CURRENT_CHAT_FRAME_ID = 5
+            T.eq(row.checked(), false)
+            CURRENT_CHAT_FRAME_ID = 4
+            row.func(nil, false)
+            T.eq(row.checked(), false)
+            T.eq(select("#", GetChatWindowMessages(4)), 0)
+        end
+        local voice = CHAT_CONFIG_CHAT_LEFT[#CHAT_CONFIG_CHAT_LEFT]
+        T.eq(voice.type, "VOICE_TEXT")
+        voice.func(nil, true)
+        T.ok(ChatFrame4:IsEventRegistered("VOICE_CHAT_CHANNEL_TRANSCRIBING_CHANGED"))
+        voice.func(nil, false)
+        T.eq(ChatFrame4:IsEventRegistered("VOICE_CHAT_CHANNEL_TRANSCRIBING_CHANGED"), false)
+    end)
+    test("chat config gaps: " .. client .. " stock chat checkbox, color and account restrictions", function()
+        local st = menuClient(true)
+        CURRENT_CHAT_FRAME_ID = 4
+        local panel = ChatConfigFrame
+        ChatConfigChatSettings_OnShow()
+        local button = ChatConfigChatSettingsLeftCheckbox1Check
+        T.eq(button:GetChecked(), false)
+        button:SetChecked(true)
+        button:Click()
+        T.eq(GetChatWindowMessages(4), "SAY")
+        CURRENT_CHAT_FRAME_ID = 5
+        ChatConfigChatSettings_OnShow()
+        T.eq(button:GetChecked(), false)
+        local r, g, b, group = GetMessageTypeColor("SAY")
+        T.eq(group, ChatTypeGroup.SAY)
+        T.same({r,g,b}, {ChatTypeInfo.SAY.r, ChatTypeInfo.SAY.g, ChatTypeInfo.SAY.b})
+        st.capi.set({social={canReceive=false}})
+        T.eq(CHAT_CONFIG_CHAT_LEFT[1].disabled(), client=="forever")
+        st.capi.set({social={disabled=true}})
+        ChatConfigFrame_ReplaceChatConfigLeftTooltips(true)
+        ChatConfigChatSettings_OnShow()
+        T.eq(button:IsEnabled(), false)
+        T.eq(button.tooltip, RESTRICT_CHAT_CONFIG_TOOLTIP:format(RESTRICT_CHAT_CONFIG_ENABLE))
+        ChatConfigFrame_ReplaceChatConfigLeftTooltips(false)
+        T.eq(CHAT_CONFIG_CHAT_LEFT[1].tooltip, nil)
+        T.eq(panel.DefaultButton:IsShown(), true)
+    end)
+    test("chat config gaps: " .. client .. " channel holes, current subscriptions and separate speech settings", function()
+        local st = menuClient(true)
+        CURRENT_CHAT_FRAME_ID = 4
+        st.character.set({channels={{name="Blue"},{name="Red"}}})
+        CreateChatChannelList(ChatConfigChannelSettings, 1, "Blue", false, 3, "Red", false)
+        local channels = CHAT_CONFIG_CHANNEL_LIST
+        T.eq(channels[2].isBlank, true)
+        T.eq(channels[3].type, "CHANNEL3")
+        local button = CreateFrame("CheckButton")
+        button:SetID(3)
+        channels[3].func(button, true)
+        T.ok(ChatFrame4:ContainsChannel("Red"))
+        CreateChatTextToSpeechChannelList(ChatConfigTextToSpeechChannelSettings, 1, "Blue", false, 3, "Red", false)
+        T.eq(CHAT_CONFIG_TEXT_TO_SPEECH_CHANNEL_LIST[2].isBlank, true)
+        CHAT_CONFIG_TEXT_TO_SPEECH_CHANNEL_LIST[3].func(button, true)
+        local info = C_ChatInfo.GetChannelInfoFromIdentifier("Red")
+        T.eq(C_TTSSettings.GetChannelEnabled(info), true)
+        channels[3].func(button, false)
+        T.eq(ChatFrame4:ContainsChannel("Red"), false)
+        T.eq(C_TTSSettings.GetChannelEnabled(info), true)
+    end)
+    test("chat config gaps: " .. client .. " channel moves refresh visible rows and preserve boundary order", function()
+        local st = menuClient(true)
+        CURRENT_CHAT_FRAME_ID = 4
+        local panel = ChatConfigFrame
+        st.character.set({channels={{name="Blue"},{name="Red"}}})
+        ChatConfigChannelSettings_OnShow()
+        T.eq(CHAT_CONFIG_CHANNEL_LIST[1].channelName, "Blue")
+        ChatConfigChannelSettings_MoveChannelUp(1)
+        T.eq(CHAT_CONFIG_CHANNEL_LIST[1].channelName, "Blue")
+        ChatConfigChannelSettings_MoveChannelDown(1)
+        T.eq(CHAT_CONFIG_CHANNEL_LIST[1].channelName, "Red")
+        T.eq(ChatConfigChannelSettingsLeftCheckbox1CheckText:GetText(), "1.Red")
+        ChatConfigChannelSettings_MoveChannelDown(2)
+        T.eq(CHAT_CONFIG_CHANNEL_LIST[2].channelName, "Blue")
+        ChatConfigChannelSettings_MoveChannelUp(2)
+        T.eq(CHAT_CONFIG_CHANNEL_LIST[1].channelName, "Blue")
+        ChatConfigTextToSpeechChannelSettings_OnShow()
+        T.eq(panel.DefaultButton:IsShown(), false)
+        T.eq(TextToSpeechDefaultButton:IsShown(), true)
+        ChatConfigOtherSettings_OnShow()
+        T.eq(panel.DefaultButton:IsShown(), true)
+        if client=="forever" then
+            T.eq(ChatConfigOtherSettingsAdditionalColorsSwatch1ColorSwatch.type, CHAT_CONFIG_ADDITIONAL_COLORS[1].type)
+        end
+    end)
     test("dropdown button gaps: " .. client .. " recursive navigation ignores disabled and excluded radios", function()
         menuClient(true)
         local d = CreateFrame("DropdownButton", nil, UIParent)
@@ -3770,6 +3869,25 @@ test("level 9 character: a party answers the roster, roles and unit tokens, and 
     end, ERA), "returned [true|false|3|2|Anna|PRIEST|HEALER|NONE|40|80|true|false|nil|false|true|false|true|58|GROUP_ROSTER_UPDATE]")
 end)
 
+test("raid roster index: tokens round trip through the roster and role assignment sorting", function()
+    for _,toc in ipairs({ERA,FOREVER}) do
+        T.eq(ok(9,function(ctx)
+            ctx.character({group={type="raid",members={{name="Zen",role="DAMAGER"},{name="Ada",role="HEALER"}}}})
+            for i=1,3 do
+                local token="raid"..i
+                assert(UnitInRaid(token)==i and GetRaidRosterInfo(UnitInRaid(token))==UnitName(token),"raid index")
+            end
+            assert(UnitInRaid("player")==1 and UnitInRaid("raid4")==nil)
+            assert(CRFSort_Role("raid3","raid2"))
+            SetPartyAssignment("MAINTANK","Zen",true)
+            assert(select(10,GetRaidRosterInfo(2))=="MAINTANK","assigned role")
+            assert(CRFSort_Role("raid2","raid3"))
+            ClearPartyAssignment("MAINTANK","Zen",true)
+            return CRFSort_Role("raid3","raid2")
+        end,toc),"returned [true]")
+    end
+end)
+
 test("level 9 character: a raid answers GetRaidRosterInfo, raid tokens and ranks", function()
     T.eq(ok(9, function(ctx)
         ctx.character({ group = { type = "raid", player = { subgroup = 2 }, members = { { name = "Lead", class = "WARRIOR", leader = true, subgroup = 1 },
@@ -3777,7 +3895,7 @@ test("level 9 character: a raid answers GetRaidRosterInfo, raid tokens and ranks
         return J(IsInRaid(), GetNumGroupMembers(), GetNumSubgroupMembers(), J(GetRaidRosterInfo(1)), J(GetRaidRosterInfo(2)), J(GetRaidRosterInfo(4)), GetRaidRosterInfo(5),
             UnitName("raid1"), UnitInRaid("player"), UnitInRaid("raid3"), UnitIsGroupLeader("raid1"), UnitIsGroupAssistant("raid2"), UnitIsUnit("raid4", "player"), UnitIsDeadOrGhost("raid2"),
             UnitIsConnected("raid3"), UnitName("party1"))
-    end, ERA), "returned [true|4|1|Lead|2|1|60|Warrior|WARRIOR|Stormwind City|true|false|nil|false|nil|Tester|0|2|60|Warrior|WARRIOR|Stormwind City|true|false|nil|false|nil|Zed|0|2|60|Rogue|ROGUE|Stormwind City|false|false|nil|false|nil|nil|Lead|1|2|true|false|false|false|true|nil]")
+    end, ERA), "returned [true|4|1|Lead|2|1|60|Warrior|WARRIOR|Stormwind City|true|false|nil|false|nil|Tester|0|2|60|Warrior|WARRIOR|Stormwind City|true|false|nil|false|nil|Zed|0|2|60|Rogue|ROGUE|Stormwind City|false|false|nil|false|nil|nil|Lead|2|3|true|false|false|false|true|nil]")
 end)
 
 test("level 9 character: target, focus, mouseover and pet answer UnitName, UnitHealth, reaction and friendliness, and fire their events", function()

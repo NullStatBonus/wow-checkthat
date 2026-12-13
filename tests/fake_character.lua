@@ -566,7 +566,7 @@ return function(env)
     d.UnitInRaid = function(u)
         if not inRaid() then return nil end
         local e = entryOf(u)
-        if e then return e.index - 1 end
+        if e then return e.index end
     end
     d.UnitPlayerOrPetInParty = d.UnitInParty
     d.UnitIsGroupLeader = function(u) local e = entryOf(u); return e ~= nil and e.leader and true or false end
@@ -579,8 +579,10 @@ return function(env)
             if e.index == i then
                 local r = e.rec
                 local rank = e.leader and 2 or (e.assist and 1 or 0)
+                local assigned = e.isPlayer and S.group.player or r
+                local raidRole = assigned.mainTank and "MAINTANK" or assigned.mainAssist and "MAINASSIST" or r.raidRole
                 return r.name, rank, e.subgroup, r.level or level, r.class and classLocal(r.class) or nil, r.class, r.zone or env.profile and env.profile.zone or "Stormwind City",
-                    r.connected ~= false, (r.dead and true or false), r.raidRole, r.masterLooter and true or false, r.role
+                    r.connected ~= false, (r.dead and true or false), raidRole, r.masterLooter and true or false, r.role
             end
         end
     end
@@ -4970,20 +4972,43 @@ return function(env)
             fire("TRADE_PLAYER_ITEM_CHANGED", slot)
         end
     end
-    d.DeleteCursorItem = function()
-        local c = S.cursor
-        if c and c.type == "item" then
-            local srcBag = c.from and c.from.bag or c.bag
-            local srcSlot = c.from and c.from.slot or c.slot
-            runOrQueue(function()
-                if S.cursor ~= c then return end
-                if srcBag ~= nil and srcSlot ~= nil then
-                    if not cursorSource(c, true) then return end
-                    fire("BAG_UPDATE", tonumber(srcBag))
-                    fire("BAG_UPDATE_DELAYED")
-                end
-                setCursor(nil)
-            end)
+    do
+        local function removePickup(cur)
+            local from = cur.from or cur
+            if from.bag == nil and not from.equip then return not from.guildTab end
+            local item = cursorSource(cur, false)
+            if not item or item.locked or not cursorSource(cur, true) then return false end
+            if from.equip then
+                fire("PLAYER_EQUIPMENT_CHANGED", from.equip, false)
+                fire("UNIT_INVENTORY_CHANGED", "player")
+            else
+                fire("BAG_UPDATE", tonumber(from.bag))
+                fire("BAG_UPDATE_DELAYED")
+            end
+            return true
+        end
+        if client == "forever" then
+            d["C_Item.DeleteItem"] = function(guid)
+                runOrQueue(function()
+                    local loc = _G.C_Item.GetItemLocation(guid)
+                    if not loc then return end
+                    local bag, slot = loc:GetBagAndSlot()
+                    local from = { bag=bag, slot=slot, equip=loc:GetEquipmentSlot() }
+                    local cur = S.cursor
+                    local held = cur and cur.type=="item" and cur.from and cursorSource(cur,false)
+                    local pickup = { id=_G.C_Item.GetItemID(loc), from=from }
+                    local same = held and held == cursorSource(pickup,false)
+                    if removePickup(pickup) and same then setCursor(nil) end
+                end)
+            end
+        end
+        d.DeleteCursorItem = function()
+            local cur = S.cursor
+            if cur and cur.type == "item" then
+                runOrQueue(function()
+                    if S.cursor == cur and removePickup(cur) then setCursor(nil) end
+                end)
+            end
         end
     end
     d.SetCursor = function(name) S.cursorShape = name end

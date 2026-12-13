@@ -169,9 +169,58 @@ function st.installPopupCallbacks()
             -- Source gossip retains its private MoneyFrame_Update instead of the fixture renderer.
             local privateMoney = path == "StaticPopupDialogs.GOSSIP_CONFIRM.OnShow"
                 and st.surface.client == "forever" and st.installedFrom[path] == "blizzard-ui"
-            if privateMoney or st.generated[path] and target[field] == st.generated[path] then
+            -- Mainline GameDialogDefs reads dialog.Button1 here. The XML puts
+            -- Button1 on ButtonContainer, so use the same getter as DELETE_GOOD_ITEM.
+            local questButton = path == "StaticPopupDialogs.DELETE_GOOD_QUEST_ITEM.EditBoxOnEnterPressed"
+                and st.surface.client == "forever" and st.installedFrom[path] == "blizzard-ui"
+            if privateMoney or questButton or st.generated[path] and target[field] == st.generated[path] then
                 target[field], st.generated[path], st.installedFrom[path] = fn, nil, "fake_popup.lua"
             end
+        end
+    end
+    -- GameDialogDefs (shared, Classic and Mainline). Only Forever accepts a
+    -- GUID independently of the cursor. Never redirect an expired GUID.
+    local forever = st.surface.client == "forever"
+    local function delete(_, data)
+        if forever and data and data.itemGUID then g.C_Item.DeleteItem(data.itemGUID)
+        else g.DeleteCursorItem() end
+    end
+    local function resetRefund() g.MerchantFrame_ResetRefundItem() end
+    local function updateDelete(d)
+        if not g.CursorHasItem() and not (forever and g.InputUtil.IsGamepadUIEnabled()) then d:Hide() end
+    end
+    local function hideDelete(d)
+        g.ChatFrameUtil.FocusActiveWindow()
+        d:GetEditBox():SetText("")
+        resetRefund()
+        if forever and d.which=="DELETE_GOOD_ITEM" and g.GameTooltip:GetOwner()==d then g.GameTooltip:Hide() end
+    end
+    for _,key in ipairs({"DELETE_ITEM","DELETE_QUEST_ITEM","DELETE_GOOD_ITEM","DELETE_GOOD_QUEST_ITEM"}) do
+        local confirm = key:find("GOOD",1,true)
+        fill(key,{
+            OnAccept=delete, OnCancel=function() g.ClearCursor() end, OnUpdate=updateDelete,
+            OnHide=confirm and hideDelete or resetRefund,
+            OnShow=function(d)
+                d:GetButton1():Disable()
+                d:GetButton2():Enable()
+                d:GetEditBox():SetFocus()
+            end,
+            EditBoxOnTextChanged=function(box)
+                g.StaticPopup_StandardConfirmationTextHandler(box,g.DELETE_ITEM_CONFIRM_STRING)
+            end,
+            EditBoxOnEscapePressed=function(box) box:GetParent():Hide(); g.ClearCursor() end,
+            EditBoxOnEnterPressed=function(box,data)
+                local d=box:GetParent()
+                if d:GetButton1():IsEnabled() then delete(d,data); d:Hide() end
+            end,
+        })
+    end
+    local function refund(item,equipped)
+        g.MerchantFrame.refundItem,g.MerchantFrame.refundItemEquipped=item,equipped
+    end
+    for path,fn in pairs({MerchantFrame_SetRefundItem=refund,MerchantFrame_ResetRefundItem=function() refund() end}) do
+        if st.generated[path] and g[path]==st.generated[path] then
+            g[path],st.generated[path],st.installedFrom[path]=fn,nil,"fake_popup.lua"
         end
     end
     -- Blizzard_StaticPopup_Game/GameDialogDefs.lua. The normal summon

@@ -9,6 +9,8 @@ return { client="era", build="1.15.9.71313",
     {"BaseMapPoiPinMixin","fake_maptracking.lua","OnLoad","SelectableGraveyardPinMixin"},
     {"BaseMapPoiPinMixin","fake_maptracking.lua","OnLoad OnMouseEnter OnMouseLeave SetTexture","DungeonEntrancePinMixin MapLinkPinMixin"},
     {"BaseMapPoiPinMixin","fake_maptracking.lua","OnLoad SetTexture","AreaPOIPinMixin ContributionCollectorPinMixin InvasionPinMixin"},
+    -- Blizzard_SpellSearch/Blizzard_SpellSearchFilter.lua
+    {"BaseSpellSearchFilterMixin","fake_spellsearch.lua","ClearSearchResults GetAggregateMatchResults GetAllSourceDataEntriesByType GetDefaultResultSorter GetIsActive GetIsActiveAndEnabled GetIsEnabled GetMatchTypeForSourceTypeEntry GetSearchSourceByType Init InternalGetMatchTypeForPvPTalent InternalGetMatchTypeForSpellBookItem InternalGetMatchTypeForTrait InternalSearchPvPTalents InternalSearchSpellBookItems InternalSearchTraits SetEnabled SetSearchParams UpdateSearchResults","SpellSearchAssistedCombatFilterMixin"},
     -- Blizzard_MapCanvas/MapCanvas_DataProviderBase.lua
     {"CVarMapCanvasDataProviderMixin","fake_maptracking.lua","Init IsCVarSet","DigSiteDataProviderMixin EncounterJournalDataProviderMixin"},
     -- Blizzard_SharedXMLBase/CallbackRegistry.lua

@@ -1378,11 +1378,11 @@ error("bad extension")
         })
         local st = uisClient(client, dir)
         T.eq(CHAT_CONFIG_CHAT_LEFT[1].checked(), "ok")
-        T.eq(CHAT_CONFIG_CHAT_LEFT[1].disabled, st.generated["CHAT_CONFIG_CHAT_LEFT.#1.disabled"])
+        T.eq(st.installedFrom["CHAT_CONFIG_CHAT_LEFT.#1.disabled"], "fake_chatconfig.lua")
         T.eq(CHAT_CONFIG_CHAT_LEFT[1].extra, nil)
         T.eq(CHAT_CONFIG_CHAT_LEFT[999], nil)
         T.eq(CHAT_CONFIG_CHAT_LEFT[2].type, "EMOTE")
-        T.eq(CHAT_CONFIG_CHAT_LEFT[2].checked, st.generated["CHAT_CONFIG_CHAT_LEFT.#2.checked"])
+        T.eq(st.installedFrom["CHAT_CONFIG_CHAT_LEFT.#2.checked"], "fake_chatconfig.lua")
         T.eq(COMBAT_CONFIG_MESSAGESOURCES_TO[1].checked, st.generated["COMBAT_CONFIG_MESSAGESOURCES_TO.#1.checked"])
         local failure
         st.onUIFailure = function(path) failure = path end
@@ -5356,6 +5356,176 @@ local function trackingClient(client)
     st.onUIFailure=function(path) error("tracking source callback failed: "..path) end
     return st
 end
+for _,client in ipairs({"era","forever"}) do
+    local label="spell search gaps: "..client.." "
+    local function start()
+        local st=trackingClient(client)
+        local controller={sources={}}
+        function controller:GetSearchSourceByType(kind) return self.sources[kind] end
+        function controller:add(kind,rows)
+            local source={rows=rows}
+            function source:GetAllSourceDataEntries() return self.rows end
+            function source:GetSourceDataEntry(id) return self.rows[id] end
+            self.sources[kind]=source
+            return source
+        end
+        return controller,SpellSearchUtil.SourceType,SpellSearchUtil.MatchType,st
+    end
+    local function slot(index,name,bank,kind,id)
+        return {slotIndex=index,spellBank=bank,spellBookItemInfo={name=name,iconID=index+50,
+            itemType=kind or Enum.SpellBookItemType.Spell,actionID=id or index,spellID=id or index}}
+    end
+    test(label.."base rejects abstract matching and new slots require a fresh search",function()
+        local c,s=start()
+        local base=CreateAndInitFromMixin(BaseSpellSearchFilterMixin,c,true)
+        T.eq(pcall(base.DerivedGetMatchTypeForSpellBookItem,base,{}),false)
+        local provider=c:add(s.SpellBookItem,{})
+        local f=CreateAndInitFromMixin(SpellSearchNameFilterMixin,c,true)
+        f:SetSearchParams("Mist")
+        T.eq(f:GetMatchTypeForSourceTypeEntry(s.SpellBookItem,1,0),nil)
+        provider.rows[1]=slot(1,"Mist",0)
+        -- The shipped lazy lookup uses an undeclared table. Bulk refresh populates the correct cache.
+        T.eq(pcall(f.GetMatchTypeForSourceTypeEntry,f,s.SpellBookItem,1,0),false)
+        f:UpdateSearchResults()
+        T.eq(f:GetMatchTypeForSourceTypeEntry(s.SpellBookItem,1,0),SpellSearchUtil.MatchType.ExactMatch)
+    end)
+    test(label.."name matches use literal text, separate banks, cache and sort",function()
+        local c,s,m=start()
+        local bank=Enum.SpellBookSpellBank
+        local rows={slot(1,"Arcane [Fire]",bank.Player),slot(1,"Fire",bank.Pet),slot(2,"Fireball",bank.Player)}
+        c:add(s.SpellBookItem,rows)
+        local f=CreateAndInitFromMixin(SpellSearchNameFilterMixin,c,true)
+        T.ok(f:GetIsEnabled())
+        T.eq(f:GetAggregateMatchResults(),nil)
+        T.ok(SpellSearchUtil.DoStringsMatch(nil,nil))
+        T.same({SpellSearchUtil.DoesStringContain("Arcane [Fire]","[f")},{8,9})
+        f:SetSearchParams("fire")
+        local results=f:GetAggregateMatchResults()
+        T.eq(#results,3)
+        T.eq(results[1].name,"Fire")
+        T.eq(results[1].spellBank,bank.Pet)
+        T.eq(results[2].spellBookItemInfo,rows[1].spellBookItemInfo)
+        T.eq(f:GetMatchTypeForSourceTypeEntry(s.SpellBookItem,1,bank.Player),m.NameMatch)
+        T.eq(f:GetMatchTypeForSourceTypeEntry(s.SpellBookItem,1,bank.Pet),m.ExactMatch)
+        local sorted=f:GetAggregateMatchResults(function(a,b) return a.name>b.name end)
+        T.eq(sorted[1].name,"Fireball")
+        local compare=f:GetDefaultResultSorter()
+        T.ok(compare({name="Echo",sourceType=3,resultID=9},{name="echo",sourceType=1,resultID=1}))
+        T.ok(compare({name="Echo",sourceType=1,resultID=1},{name="Echo",sourceType=1,resultID=2}))
+        T.eq(f:GetMatchTypeForSourceTypeEntry(s.Trait,1),nil)
+        local cached=f.resultsBySourceType
+        f:SetSearchParams("FIRE")
+        T.eq(f.resultsBySourceType,cached)
+        f:SetSearchParams("[")
+        T.eq(#f:GetAggregateMatchResults(),1)
+        f:SetEnabled(false)
+        T.eq(f:GetIsActive(),false)
+        T.eq(f.searchString,nil)
+        f:SetEnabled(true)
+        f:SetSearchParams("fire")
+        f:SetSearchParams("")
+        T.eq(f:GetAggregateMatchResults(),nil)
+    end)
+    test(label.."trait exact descriptions find related entries and cache new nodes",function()
+        local c,s,m=start()
+        local traits=c:add(s.Trait,{{ID=8,entryIDs={11,12,13,14}}})
+        local entries={
+            [11]={name="Flame",description="Boosts Ember",iconElementID="art"},
+            [12]={name="Ember",description="Glows"},
+            [13]={name="Heat",description="A flame"},
+        }
+        function traits:GetEntrySubTreeInfo(id) return entries[id] end
+        function traits:GetEntryDefinitionInfo(id)
+            if id==14 then return {overrideName="Flame Burst",overrideIcon=33,overrideDescription=""} end
+        end
+        local f=CreateAndInitFromMixin(SpellSearchTextFilterMixin,c,true)
+        f:SetSearchParams("flame")
+        T.eq(f.searchStringExactMatchDescription,"Boosts Ember")
+        local results=f:GetAggregateMatchResults()
+        T.eq(#results,4)
+        T.eq(results[1].icon,"art")
+        T.eq(results[1].nodeID,8)
+        T.eq(results[2].matchType,m.RelatedMatch)
+        T.eq(results[3].matchType,m.NameMatch)
+        T.eq(results[4].matchType,m.DescriptionMatch)
+        T.eq(f:GetMatchTypeForSourceTypeEntry(s.Trait,8),m.ExactMatch)
+        T.eq(f:GetMatchTypeForSourceTypeEntry(s.Trait,8,13),m.DescriptionMatch)
+        traits.rows[9]={ID=9,entryIDs={12}}
+        T.eq(f:GetMatchTypeForSourceTypeEntry(s.Trait,9),m.RelatedMatch)
+        f:SetSearchParams("")
+        T.eq(f.searchStringExactMatchDescription,nil)
+    end)
+    test(label.."known flyout entries outrank the parent name",function()
+        local c,s,m,st=start()
+        st.character.set({flyouts={[7]={slots={{spellID=11,name="Flame",isKnown=false},
+            {spellID=12,name="Flame",isKnown=true}}}}})
+        c:add(s.SpellBookItem,{slot(1,"Flame skills",0,Enum.SpellBookItemType.Flyout,7)})
+        for _,mixin in ipairs({SpellSearchNameFilterMixin,SpellSearchTextFilterMixin}) do
+            local f=CreateAndInitFromMixin(mixin,c,true)
+            f:SetSearchParams("Flame")
+            local match=f:GetAggregateMatchResults()[1]
+            T.eq(match.name,"Flame")
+            T.eq(match.matchType,m.ExactMatch)
+        end
+    end)
+    test(label.."missing action bars omit passive, off-spec and uncommitted entries",function()
+        local c,s,m=start()
+        local kind=client=="forever" and Enum.SpellBookItemType.Flyout or Enum.SpellBookItemType.Spell
+        local rows={slot(1,"First",0,kind,133),slot(2,"Second",0,kind,116),slot(3,"Passive",0),slot(4,"Off",0),
+            slot(5,"Future",0,Enum.SpellBookItemType.FutureSpell)}
+        rows[3].spellBookItemInfo.isPassive=true
+        rows[4].spellBookItemInfo.isOffSpec=true
+        c:add(s.SpellBookItem,rows)
+        local status=ActionButtonUtil.ActionBarActionStatus
+        if client=="forever" then
+            H.stub(C_InputInterfaceStyle,"GetCurrentStyle",function() return Enum.InputDeviceInterfaceType.Mkb end)
+            T.ok(InputUtil.IsMKBUIEnabled())
+        end
+        StanceBar.actionButtons={}
+        for i=1,NUM_SPECIAL_BUTTONS do
+            local button=CreateFrame("Button",nil,StanceBar)
+            button:SetID(i)
+            StanceBar.actionButtons[i]=button
+        end
+        T.eq(SpellSearchUtil.GetActionbarStatusForSpellBookItemInfo(rows[1].spellBookItemInfo),status.MissingFromAllBars)
+        local f=CreateAndInitFromMixin(SpellSearchActionBarFilterMixin,c,true)
+        f:SetSearchParams()
+        local results=f:GetAggregateMatchResults()
+        T.eq(#results,2)
+        T.eq(results[1].matchType,m.NotOnActionBar)
+        T.eq(results[2].matchType,m.NotOnActionBar)
+        T.ok(f:GetDefaultResultSorter()({matchType=m.NotOnActionBar},{matchType=m.OnDisabledActionBar}))
+        T.ok(SpellSearchUtil.IsActionBarMatchType(results[2].matchType))
+        T.eq(SpellSearchUtil.GetTooltipForActionBarStatus(status.MissingFromAllBars),TALENT_BUTTON_TOOLTIP_NOT_ON_ACTION_BAR)
+        local node={ID=9,entryIDs={1,2},entryIDsWithCommittedRanks={1},activeEntry={entryID=2}}
+        local traits=c:add(s.Trait,{node})
+        function traits:GetEntryDefinitionInfo(id) return {spellID=133,overrideName="Fire"..id,overrideIcon=id} end
+        f:UpdateSearchResults()
+        T.eq(f:GetMatchTypeForSourceTypeEntry(s.Trait,9),nil)
+        T.eq(f:GetMatchTypeForSourceTypeEntry(s.Trait,9,2),nil)
+        node.activeEntry.entryID=1
+        f:UpdateSearchResults()
+        T.eq(f:GetMatchTypeForSourceTypeEntry(s.Trait,9),f:GetMatchTypeForSourceTypeEntry(s.Trait,9,1))
+        T.eq(SpellSearchUtil.GetActionBarStatusForTraitNode(node,133),SpellSearchUtil.GetActionbarStatusForSpell(133))
+        T.eq(SpellSearchUtil.GetActionBarStatusForTraitNodeEntry(5,node,1),status.NotMissing)
+    end)
+    if client=="forever" then
+        test(label.."PvP exact matches, spell descriptions and outfits",function()
+            local c,s,m,st=start()
+            local bank=Enum.SpellBookSpellBank.Player
+            st.character.set({spellbook={tabs={{name="Test",spells={{id=42,description="Casts Heat"}}}}}})
+            c:add(s.PvPTalent,{[8]={name="Heat",spellID=31,icon=20}})
+            c:add(s.SpellBookItem,{slot(1,"Fire",bank),{slotIndex=2,spellBank=bank,templateKey="OUTFIT",name="Heat suit",icon=44}})
+            local f=CreateAndInitFromMixin(SpellSearchTextFilterMixin,c,true)
+            f:SetSearchParams("Heat")
+            T.eq(f:GetMatchTypeForSourceTypeEntry(s.PvPTalent,8),m.ExactMatch)
+            T.eq(f:GetMatchTypeForSourceTypeEntry(s.SpellBookItem,1,bank),m.DescriptionMatch)
+            T.eq(f:GetMatchTypeForSourceTypeEntry(s.SpellBookItem,2,bank),m.NameMatch)
+            T.eq(#f:GetAggregateMatchResults(),3)
+        end)
+    end
+end
+
 for _,client in ipairs({"era","forever"}) do
     local label="scrolling edit gaps: "..client.." "
     test(label.."stock multiline entry, focus, placeholder and text options",function()
