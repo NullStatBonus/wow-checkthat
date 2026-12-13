@@ -27,6 +27,16 @@ function globals.SetGuildTabardTextures(size, columns, offset, unit, emblem, bac
     elseif emblem then emblem:SetTexture("") end
     return false
 end
+function globals.SetSmallGuildTabardTextures(unit, emblem, background, border, data)
+    if emblem then emblem:SetTexture("Interface\\GuildFrame\\GuildEmblems_01") end
+    SetGuildTabardTextures(emblem and 18/256,14,1/256,unit,emblem,background,border,data)
+end
+function globals.SetDoubleGuildTabardTextures(unit, left, right, background, border, data)
+    if not left or not right then return end
+    SetGuildTabardTextures(nil,nil,nil,unit,left,background,border,data)
+    right:SetTexture(left:GetTexture())
+    right:SetVertexColor(left:GetVertexColor())
+end
 function globals.SetLargeGuildTabardTextures(unit, emblem, background, border, data)
     emblem:SetTexture("Interface\\GuildFrame\\GuildEmblemsLG_01")
     local hasDesign = SetGuildTabardTextures(1/16,16,0,unit,emblem,background,border,data)

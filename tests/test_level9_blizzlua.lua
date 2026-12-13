@@ -8411,4 +8411,169 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    local label="guild control gaps: "..client.." "
+    local function start()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+        st.onUIFailure=function(path) error(path) end
+        H.clock(st)
+        if client=="era" then C_CVar.SetCVar("useClassicGuildUI","0") end
+        st.character.set({guild={name="Oak",rankIndex=0,ranks={"Leader","Officer","Veteran","Member","Trial","Guest"},
+            members={{name="Scout",guid="S",rankIndex=2}},rankFlags={[2]={[15]=true,[22]=true},[5]={[18]=true}},
+            bank={tabCost=5000,tabs={{name="Trade",icon=11}},rankPermissions={
+                [2]={goldLimit=20,tabs={{canView=true,canDeposit=false,canUpdateText=true,numWithdrawals=4}}},
+                [3]={goldLimit=0,tabs={{canView=false,canDeposit=false,numWithdrawals=0}}}}}}})
+        return st
+    end
+    local function pick(d,id)
+        d:GenerateMenu()
+        for _,item in d:GetMenuDescription():EnumerateElementDescriptions() do
+            if item:GetData()==id then item:Pick("MouseButton","LeftButton") return end
+        end
+        error("missing guild menu choice "..id)
+    end
+    test(label.."rank rows track member associations, shifting and authenticator restrictions",function()
+        start()
+        local ui=GuildControlUI
+        ui:Show()
+        T.eq(ui.selectedTab,1)
+        T.ok(ui:IsEventRegistered("GUILD_RANKS_UPDATE"))
+        local officer,veteran=GuildControlUIRankOrderFrameRank2,GuildControlUIRankOrderFrameRank3
+        T.eq(veteran.nameBox:GetText(),"Veteran")
+        T.ok(not veteran.deleteButton:IsEnabled())
+        T.eq(veteran.deleteButton.tooltip,ERR_GUILD_RANK_IN_USE)
+        T.ok(not GuildControlUIRankOrderFrameRank6.deleteButton:IsEnabled())
+        T.eq(GuildControlUIRankOrderFrameRank6.deleteButton.tooltip,AUTHENTICATOR_GUILD_RANK_CHANGE)
+        veteran.upButton:Click()
+        T.eq(GuildControlGetRankName(2),"Veteran")
+        T.eq(C_GuildInfo.GetGuildRankOrder("S"),2)
+        T.ok(not officer.downButton:IsEnabled())
+        GuildControlUI_OnEvent(ui,"GUILD_RANKS_UPDATE")
+        T.eq(officer.nameBox:GetText(),"Veteran")
+        T.ok(officer.downButton:IsEnabled())
+        ui.orderFrame.newButton:Click()
+        GuildControlUI_OnEvent(ui,"GUILD_RANKS_UPDATE")
+        T.eq(GuildControlGetNumRanks(),7)
+        GuildControlUIRankOrderFrameRank7.deleteButton:Click()
+        GuildControlUI_OnEvent(ui,"GUILD_RANKS_UPDATE")
+        T.eq(GuildControlGetNumRanks(),6)
+        T.ok(not GuildControlUIRankOrderFrameRank7:IsShown())
+    end)
+    test(label.."permission selection guards occupied ranks, flags and gold withdrawal drafts",function()
+        start()
+        local ui=GuildControlUI
+        ui:Show()
+        pick(ui.dropdown,2)
+        T.eq(ui.currFrame,GuildControlUIRankSettingsFrame)
+        T.ok(ui.rankPermFrame.OfficerCheckbox:GetChecked())
+        local gold=ui.rankPermFrame.goldBox
+        T.eq(tonumber(gold:GetText()),20)
+        T.ok(not gold.mask:IsShown())
+        local b=GuildControlUIRankSettingsFrameCheckbox5
+        b:SetChecked(true)
+        b:Click()
+        T.eq(ui.numSkipUpdates,1)
+        GuildControlSaveRank("Officer")
+        T.ok(C_GuildInfo.GuildControlGetRankFlags(2)[5])
+        pick(ui.rankPermFrame.dropdown,3)
+        T.eq(GuildControlGetRank(),3)
+        T.ok(gold.mask:IsShown())
+        T.eq(GuildControlUIRankSettingsFrameCheckbox18.tooltipFrame.tooltip,AUTHENTICATOR_GUILD_RANK_IN_USE)
+        pick(ui.rankPermFrame.dropdown,6)
+        T.eq(GuildControlUIRankSettingsFrameCheckbox18.tooltipFrame.tooltip,AUTHENTICATOR_GUILD_RANK_LAST)
+        pick(ui.rankPermFrame.dropdown,2)
+        gold:SetFocus()
+        gold:SetText("27")
+        gold:ClearFocus()
+        T.eq(GetGuildBankWithdrawGoldLimit(),27)
+        T.eq(GuildControlGetRankName(2),"Officer")
+    end)
+    test(label.."bank controls bind the selected rank, mask hidden tabs and honor purchase funds",function()
+        start()
+        local ui=GuildControlUI
+        ui:Show()
+        pick(ui.dropdown,3)
+        local tab=GuildControlBankTab1
+        T.eq(tab.owned.tabName:GetText(),"Trade")
+        T.ok(tab.owned.viewCB:GetChecked() and not tab.owned.depositCB:GetChecked())
+        T.eq(tonumber(tab.owned.editBox:GetText()),4)
+        T.ok(GuildControlBankTab2.buy:IsShown() and not GuildControlBankTab2.buy.button:IsEnabled())
+        tab.owned.depositCB:SetChecked(true)
+        tab.owned.depositCB:Click()
+        T.eq(select(2,GetGuildBankTabPermissions(1)),true)
+        tab.owned.editBox:SetText("8")
+        GuildControlUI_SetBankTabWithdrawChange(tab.owned.editBox)
+        T.eq(select(4,GetGuildBankTabPermissions(1)),8)
+        pick(ui.bankTabFrame.dropdown,3)
+        T.ok(not tab.owned.depositCB:IsEnabled() and tab.owned.editBox.mask:IsShown())
+        T.eq(select(4,GetGuildBankTabPermissions(1)),0)
+    end)
+    test(label.."packaged purchase controls stay disabled when the price is unknown",function()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,level8=true,level9=true})
+        st.character.set({guild={name="Oak",rankIndex=0,ranks={"Leader","Officer"},bank={tabs={}}}})
+        GuildControlUI:Show()
+        pick(GuildControlUI.dropdown,3)
+        T.ok(not GuildControlBankTab1.buy.button:IsEnabled())
+        T.ok(not GuildControlBankTab1.buy.money:IsShown())
+    end)
+    if client=="era" then
+        test(label.."classic popup isolates pending permissions and commits only on accept",function()
+            start()
+            local f=GuildControlPopupFrame
+            f:Show()
+            T.eq(GuildControlGetRank(),1)
+            T.ok(not GuildControlPopupFrameCheckbox5:IsEnabled())
+            pick(GuildControlPopupFrameDropdown,2)
+            T.ok(GuildControlPopupFrameCheckbox5:IsEnabled())
+            SetPendingGuildBankTabPermissions(1,2,true)
+            SetPendingGuildBankTabWithdraw(1,7)
+            T.eq(select(2,GetGuildBankTabPermissions(1)),false)
+            pick(GuildControlPopupFrameDropdown,3)
+            pick(GuildControlPopupFrameDropdown,2)
+            T.eq(PENDING_GUILDBANK_PERMISSIONS[1].withdraw,nil)
+            GuildControlTabPermissionsDepositItems:SetChecked(true)
+            GuildControlTabPermissionsDepositItems:Click()
+            GuildControlWithdrawItemsEditBox:SetText("8")
+            GuildControlWithdrawItemsEditBox:GetScript("OnTextChanged")(GuildControlWithdrawItemsEditBox,true)
+            GuildControlWithdrawGoldEditBox:SetText("12")
+            GuildControlWithdrawGoldEditBox:GetScript("OnTextChanged")(GuildControlWithdrawGoldEditBox,true)
+            T.eq(f.goldChanged,1)
+            GuildControlPopupFrameCheckbox5:SetChecked(true)
+            GuildControlPopupFrameCheckbox5:Click()
+            GuildControlPopupFrameEditBox:SetText("Deputy")
+            GuildControlPopupAcceptButton:Click()
+            T.eq(GuildControlGetRankName(2),"Deputy")
+            T.eq(GetGuildBankWithdrawGoldLimit(),12)
+            T.ok(C_GuildInfo.GuildControlGetRankFlags(2)[5])
+            T.eq(select(2,GetGuildBankTabPermissions(1)),true)
+            T.eq(select(4,GetGuildBankTabPermissions(1)),8)
+            T.ok(not GuildControlPopupAcceptButton:IsEnabled())
+            f:Hide()
+            T.eq(FriendsFrame.guildControlShow,0)
+        end)
+    else
+        test(label.."Discord refresh and guild checkboxes follow settings events",function()
+            start()
+            local ui=GuildControlUI
+            local refreshed=0
+            ui.rankUpdate=function() refreshed=refreshed+1 end
+            local frame=ui.discordFrame
+            T.ok(frame:IsEventRegistered("DISCORD_LINK_UPDATE"))
+            frame:GetScript("OnEvent")(frame,"DISCORD_LINK_UPDATE")
+            T.eq(refreshed,1)
+            ui.selectedDiscordServer,ui.selectedDiscordChannel=2,3
+            ResetDiscordSettings()
+            T.eq(ui.selectedDiscordChannel,-1)
+            T.eq(ui.selectedDiscordServer,-1)
+            local linked=CreateFrame("Frame",nil,ui,"DiscordLinkedTemplate")
+            H.stub(C_Discord,"IsGuildSettingSet",function(key) return key==Enum.DiscordGuildSettings.SeparateStream end)
+            GuildControlDiscord_Loaded_OnEvent(linked,"DISCORD_GUILD_SETTINGS_UPDATE")
+            T.ok(linked.SeparateStream.Button:GetChecked())
+        end)
+    end
+end
+
 W.finish()

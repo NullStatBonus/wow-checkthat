@@ -15444,4 +15444,183 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    local function guildTest(name,fn)
+        test("guild detail gaps: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+            st.onUIFailure=function(path) error(path) end
+            local member={memberId=2,name="Scout",guid="Player-0-2",guildRankOrder=3,guildRank="Member",zone="Town"}
+            st.character.set({
+                guild={name="Guild",rankIndex=0,ranks={"Master","Officer","Member"},members={{name="Scout",rankIndex=2,guid=member.guid}},
+                    rewards={{achievementID=0,itemID=88,itemName="Cape",iconTexture=230,repLevel=6,moneyCost=0},
+                        {itemID=89},{achievementID=0,itemID=90,itemName="Tabard",iconTexture=231,repLevel=4,moneyCost=0}},
+                    perks={{name="Ride",spellID=42,iconTexture=232}}},
+                social={clubsEnabled=true,clubs={{clubId=21,clubType=Enum.ClubType.Guild,name="Guild",members={
+                    {memberId=1,name="Lead",guildRankOrder=1,isSelf=true},member}}}},
+                reputation={factions={{factionID=1168,name="Guild",standingID=5,min=3000,max=9000,value=4500}}}
+            })
+            fn(st,member)
+        end)
+    end
+    guildTest("open roster details, apply permissions and refresh the selected member",function(st,member)
+        local frame=CommunitiesFrame
+        local d=frame.GuildMemberDetailFrame
+        T.eq(d:IsShown(),false)
+        frame:OpenGuildMemberDetailFrame(21,member)
+        T.eq(d:GetClubId(),21); T.eq(d:GetMemberInfo().memberId,2)
+        T.eq(d:IsShown(),true); T.eq(d.Name:GetText(),"Scout")
+        T.eq(d.NoteBackground.PersonalNoteText:GetText(),GUILD_NOTE_EDITLABEL)
+        T.eq(d.OfficerNoteBackground.OfficerNoteText:GetText(),GUILD_OFFICERNOTE_EDITLABEL)
+        T.eq(d.GroupInviteButton:IsEnabled(),true); T.eq(d.RemoveButton:IsEnabled(),true)
+        T.eq(d.RankDropdown:IsShown(),true)
+        local state=st.character.state()
+        state.guild.rankIndex=2
+        local selected=state.social.clubs[1].members[2]
+        selected.isRemoteChat,selected.zone=true,"Dock"
+        d:OnEvent("GUILD_ROSTER_UPDATE",false)
+        T.eq(d.ZoneText:GetText(),"Dock")
+        T.eq(d.GroupInviteButton:IsEnabled(),false); T.eq(d.RemoveButton:IsEnabled(),false)
+        T.eq(d.OfficerNoteBackground:IsShown(),false); T.eq(d.RankDropdown:IsShown(),false)
+        T.eq(d.RankText:GetText(),"Member")
+        frame:OpenGuildMemberDetailFrame(21,{name="No rank"})
+        T.eq(d:IsShown(),false)
+    end)
+    guildTest("detail buttons use the selected member for group invite, removal and notes",function(_,member)
+        local frame=CommunitiesFrame
+        frame:OpenGuildMemberDetailFrame(21,member)
+        local d=frame.GuildMemberDetailFrame
+        local invited,popup,data
+        H.stub(C_PartyInfo,"InviteUnit",function(name) invited=name end)
+        H.stub(_G,"StaticPopup_Show",function(which,_,_,payload) popup,data=which,payload end)
+        d.GroupInviteButton:Click()
+        T.eq(invited,"Scout")
+        d.RemoveButton:Click()
+        T.eq(popup,"REMOVE_GUILDMEMBER"); T.eq(data.guid,member.guid)
+        d.NoteBackground:GetScript("OnMouseUp")(d.NoteBackground)
+        T.eq(popup,"SET_GUILD_COMMUNITIY_NOTE"); T.eq(data.isPublic,true)
+        d.OfficerNoteBackground:GetScript("OnMouseUp")(d.OfficerNoteBackground)
+        T.eq(data.isPublic,false); T.eq(data.guid,member.guid)
+    end)
+    guildTest("guild standing thresholds and capped reputation",function(st)
+        local bar=CommunitiesFrame.GuildBenefitsFrame.FactionFrame.Bar
+        bar:SetWidth(184)
+        bar:OnShow()
+        T.eq(bar.Progress:GetWidth(),46)
+        T.eq(bar.Shadow:IsShown(),true)
+        T.eq(bar:IsEventRegistered("UPDATE_FACTION"),true)
+        local r=st.character.state().reputation.factions[1]
+        r.max=r.min
+        bar:OnEvent("UPDATE_FACTION")
+        T.eq(bar.Progress:GetWidth(),181)
+        T.eq(bar.Shadow:IsShown(),false)
+        bar:OnHide()
+        T.eq(bar:IsEventRegistered("UPDATE_FACTION"),false)
+    end)
+    guildTest("reward provider skips unresolved entries and row reuse clears requirements",function()
+        local rewards=CommunitiesFrame.GuildBenefitsFrame.Rewards
+        rewards:OnShow()
+        T.eq(rewards:IsEventRegistered("GUILD_REWARDS_LIST_UPDATE"),true)
+        rewards:OnEvent("GUILD_REWARDS_LIST")
+        local data=rewards.ScrollBox:GetDataProvider()
+        T.eq(data:GetSize(),2); T.eq(data:Find(2).index,3)
+        local row=CreateFrame("Button",nil,rewards,"CommunitiesGuildRewardsButtonTemplate")
+        row:Init(data:Find(1))
+        T.eq(row.itemID,88); T.eq(row.Name:GetText(),"Cape"); T.eq(row.SubText:IsShown(),true)
+        row:Init(data:Find(2))
+        T.eq(row.itemID,90); T.eq(row.Name:GetText(),"Tabard"); T.eq(row.SubText:IsShown(),false)
+        T.eq(row.Money:IsShown(),false)
+        rewards:OnHide()
+        T.eq(rewards:IsEventRegistered("GUILD_REWARDS_LIST_UPDATE"),false)
+    end)
+    guildTest("perk display uses the guild spell and hides an empty list",function(st)
+        local perks=CommunitiesFrame.GuildBenefitsFrame.Perks
+        CommunitiesGuildPerks_Update(perks)
+        local data=perks.ScrollBox:GetDataProvider()
+        T.eq(data:GetSize(),1)
+        local row=CreateFrame("Button",nil,perks,"CommunitiesGuildPerksButtonTemplate")
+        row:Init(data:Find(1))
+        T.eq(row.spellID,42); T.eq(row.Name:GetText(),"Ride"); T.eq(row.Icon:GetTexture(),232)
+        st.character.state().guild.perks={}
+        CommunitiesGuildPerks_Update(perks)
+        T.eq(perks:IsShown(),false)
+    end)
+end
+
+test("guild preference gaps: Forever account option lists are separate copies",function()
+    T.eq(ok(9,function(ctx)
+        ctx.state({account={preferredPlay={localeIDs={4,6},localeNames={"A","B"},datacenterLocalityIDs={9,12},datacenterLocalityNames={"West"}}}})
+        local a=C_AccountServices
+        local ids,names=a.GetPreferredLocales()
+        local regions,labels=a.GetPreferredDatacenterLocalities()
+        ids[1],names[2],regions[2],labels[1]=100,"changed",101,"changed"
+        ids,names=a.GetPreferredLocales()
+        regions,labels=a.GetPreferredDatacenterLocalities()
+        return J(ids[1],names[2],regions[2],labels[1],labels[2])
+    end,FOREVER),"returned [4|B|12|West|nil]")
+end)
+
+do
+    local function preferences(name,fn)
+        test("guild preference gaps: forever "..name,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
+                level8=true,level9=true,clock=true,uiSource=H.uiSourceDir("forever")})
+            st.onUIFailure=function(path) error(path) end
+            st.capi.set({account={preferredPlay={localeIDs={4,6},localeNames={"A","B"},datacenterLocalityIDs={9,12},datacenterLocalityNames={"West"}}}})
+            st.character.set({guild={name="Guild",rankIndex=0,preferred={loaded=true,canChangeLocale=true,canChangeDatacenterLocality=true,
+                preferredLocaleID=4,preferredDatacenterLocalityID=9,changeCooldownDays=1}}})
+            fn(st,st.character.state().guild.preferred)
+        end)
+    end
+    preferences("zero skips the unchanged setting even when its feature is disabled",function(st,p)
+        local _,_,_,localeTime,regionTime=C_GuildInfo.GetPreferredPlaySettings()
+        T.eq(localeTime,0); T.eq(regionTime,0)
+        p.canChangeDatacenterLocality=false
+        T.eq(C_GuildInfo.SetPreferredPlaySettings(6,0),true)
+        T.eq(p.preferredLocaleID,6); T.eq(p.preferredDatacenterLocalityID,9)
+        T.eq(p.lastPreferredDatacenterLocalityChangeDate,nil)
+        p.canChangeLocale,p.canChangeDatacenterLocality=false,true
+        T.eq(C_GuildInfo.SetPreferredPlaySettings(0,12),true)
+        T.eq(p.preferredLocaleID,6); T.eq(p.preferredDatacenterLocalityID,12)
+    end)
+    preferences("named frame stages locale and datacenter separately and respects cooldowns",function(st,p)
+        local f=CommunitiesFrame.GuildPreferredPlaySettingsFrame
+        T.eq(f,CommunitiesFrameGuildPreferredPlaySettingsFrame)
+        T.eq(f:IsShown(),false)
+        f:Show()
+        T.eq(f:IsEventRegistered("GUILD_PREFERRED_PLAY_SETTINGS_UPDATED"),true)
+        T.eq(f.LocaleApplyButton:IsEnabled(),false)
+        T.eq(f.DatacenterDropdown:GetMenuDescription().elements[2].text,"12")
+        T.ok(f.LocaleDropdown:Pick(2))
+        T.eq(f.stagedLocaleID,6); T.eq(p.preferredLocaleID,4)
+        T.eq(f.LocaleApplyButton:IsEnabled(),true)
+        f.LocaleApplyButton:Click()
+        T.eq(p.preferredLocaleID,6); T.eq(p.preferredDatacenterLocalityID,9)
+        f:OnEvent("GUILD_PREFERRED_PLAY_SETTINGS_UPDATED")
+        T.ok(f.LocaleDropdown:Pick(1))
+        T.eq(f.LocaleApplyButton:IsEnabled(),false)
+        T.ok(f.LocaleApplyButton.lockoutTooltipText)
+        T.ok(f.DatacenterDropdown:Pick(2))
+        T.eq(f.DatacenterApplyButton:IsEnabled(),true)
+        f.DatacenterApplyButton:Click()
+        T.eq(p.preferredLocaleID,6); T.eq(p.preferredDatacenterLocalityID,12)
+        p.lastPreferredLocaleChangeDate=time()-86400
+        f:RefreshState()
+        T.eq(f.LocaleApplyButton:IsEnabled(),true)
+        T.eq(f.LocaleApplyButton.lockoutTooltipText,nil)
+    end)
+    preferences("nonleaders see disabled settings and hidden unsupported fields",function(st,p)
+        st.character.state().guild.rankIndex=2
+        p.canChangeLocale=false
+        local f=CommunitiesFrame.GuildPreferredPlaySettingsFrame
+        f:Show()
+        T.eq(f.NotGuildMasterNotice:IsShown(),true)
+        T.eq(f.LocaleDropdown:IsShown(),false); T.eq(f.LocaleApplyButton:IsShown(),false)
+        T.eq(f.DatacenterDropdown:IsEnabled(),false); T.eq(f.DatacenterApplyButton:IsEnabled(),false)
+        f:Hide()
+        T.eq(f:IsEventRegistered("GUILD_PREFERRED_PLAY_SETTINGS_UPDATED"),true)
+    end)
+end
 W.finish()

@@ -12,6 +12,170 @@ for _, client in ipairs({ "era", "forever" }) do
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client) })
     end
     do
+        local label="guild news gaps: "..client.." "
+        local function start()
+            local st=utilityClient()
+            st.onUIFailure=function(path) error("guild news failed: "..path) end
+            local state=st.character.state()
+            state.guild={motd="Raid Friday",infoText="Welcome",rankIndex=2,canEditMOTD=true}
+            return state.guild
+        end
+        test(label.."guild details refresh permissions and challenge rows",function()
+            local guild=start()
+            local info=CreateFrame("Frame",nil,UIParent,"CommunitiesGuildInfoFrameTemplate")
+            info.MOTDScrollFrame.MOTD=info:CreateFontString()
+            local child=CreateFrame("Frame",nil,info.DetailsFrame)
+            child.Details=child:CreateFontString()
+            info.DetailsFrame:SetScrollChild(child)
+            CommunitiesGuildInfoFrame_OnLoad(info)
+            T.ok(info:IsEventRegistered("GUILD_MOTD"))
+            CommunitiesGuildInfoFrame_OnShow(info)
+            T.ok(info.EditMOTDButton:IsShown())
+            T.eq(info.EditDetailsButton:IsShown(),false)
+            T.eq(info.MOTDScrollFrame.MOTD:GetText(),"Raid Friday")
+            T.eq(child.Details:GetText(),"Welcome")
+            CommunitiesGuildInfoFrame_OnEvent(info,"GUILD_MOTD","New")
+            T.eq(info.MOTDScrollFrame.MOTD:GetText(),"New")
+            guild.canEditGuildInfo=true
+            CommunitiesGuildInfoFrame_OnEvent(info,"GUILD_RANKS_UPDATE")
+            T.ok(info.EditDetailsButton:IsShown())
+            guild.challenges={{id=1,current=2,max=2},{id=2,current=1,max=5},
+                {id=3,current=1,max=6},{id=4,current=1,max=7}}
+            CommunitiesGuildInfoFrame_OnEvent(info,"GUILD_CHALLENGE_UPDATED")
+            T.eq(info.Challenges[1].count:IsShown(),false)
+            T.eq(info.Challenges[1].check:IsShown(),true)
+            T.eq(info.Challenges[2].orderIndex,client=="era" and 2 or 4)
+            T.eq(info.Challenges[2].count:GetText(),GUILD_CHALLENGE_PROGRESS_FORMAT:format(1,client=="era" and 5 or 7))
+            guild.challenges={}
+            CommunitiesGuildInfoFrame_UpdateChallenges(info)
+            T.eq(info.BG:IsShown(),false)
+            T.eq(info.Header1Label:GetText(),GUILD_MOTD_LABEL)
+        end)
+        test(label.."message then seven calendar events then filtered news",function()
+            local guild=start()
+            guild.news={{newsType=1},{newsType=2},{newsType=2}}
+            guild.newsFilters={[1]=false}
+            local f=CreateFrame("Frame",nil,UIParent,"CommunitiesGuildNewsFrameTemplate")
+            local provider
+            H.stub(C_Calendar,"GetNumGuildEvents",function() return 9 end)
+            function f.ScrollBox:SetDataProvider(data,retain)
+                provider=data
+                T.eq(retain,ScrollBoxConstants.RetainScrollPosition)
+            end
+            CommunitiesGuildNewsFrame_OnShow(f)
+            T.ok(f:IsEventRegistered("CALENDAR_UPDATE_GUILD_EVENTS"))
+            CommunitiesGuildNewsFrame_OnEvent(f,"GUILD_NEWS_UPDATE")
+            T.eq(provider:GetSize(),10)
+            T.same(provider:Find(1),{motd="Raid Friday"})
+            T.same(provider:Find(8),{event=true,index=7})
+            T.same(provider:Find(9),{news=true,index=1})
+            T.eq(f.ScrollBox:GetHeight(),306)
+            guild.canReplaceMaster=true
+            guild.motd=""
+            CommunitiesGuildNews_Update(f)
+            T.eq(provider:GetSize(),9)
+            T.eq(f.ScrollBox:GetHeight(),290)
+            T.ok(f.GMImpeachButton:IsShown())
+            CommunitiesGuildNewsFrame_OnHide(f)
+            T.eq(f:IsEventRegistered("GUILD_NEWS_UPDATE"),false)
+        end)
+        test(label.."filters honor feature availability and persist checkbox state",function()
+            local guild=start()
+            guild.newsFilters={[1]=false,[2]=true}
+            local f=CreateFrame("Frame")
+            f:SetHeight(230)
+            f.GuildNewsFilterButtons={}
+            for i,key in ipairs({"GuildAchievement","Achievement","DungeonEncounter","EpicItemLooted"}) do
+                local b=CreateFrame("CheckButton",nil,f)
+                b:SetID(i)
+                b:SetHeight(24)
+                b.Text=b:CreateFontString()
+                f[key],f.GuildNewsFilterButtons[i]=b,b
+            end
+            H.stub(C_AchievementInfo,"AreGuildAchievementsEnabled",function() return false end)
+            H.stub(_G,"CanShowAchievementUI",function() return true end)
+            CommunitiesGuildNewsFiltersFrame_OnLoad(f)
+            T.eq(f.Achievement.Text:GetText(),GUILD_NEWS_FILTER2)
+            CommunitiesGuildNewsFiltersFrame_OnShow(f)
+            T.eq(f.GuildAchievement:IsShown(),false)
+            T.eq(f.Achievement:GetChecked(),true)
+            T.eq(f.DungeonEncounter:IsShown(),false)
+            T.eq(f:GetHeight(),client=="era" and 230 or 110)
+            f.Achievement:SetChecked(false)
+            CommunitiesGuildNewsFilter_OnClick(f.Achievement)
+            T.eq(guild.newsFilters[2],false)
+            guild.encounterNewsEnabled=true
+            CommunitiesGuildNewsFiltersFrame_HideInvalidFilters(f)
+            T.eq(f.DungeonEncounter:IsShown(),client=="forever")
+        end)
+        test(label.."encounter hover and recycled event row",function()
+            start()
+            local f=CreateFrame("Frame")
+            f.BossModel=CreateFrame("PlayerModel",nil,f)
+            f.BossModel.BossName=f:CreateFontString()
+            f.BossModel.TextFrame={BossLocationText=f:CreateFontString()}
+            local parent=CreateFrame("Frame",nil,CreateFrame("Frame",nil,f))
+            local b=CreateFrame("Button",nil,parent,"CommunitiesGuildNewsButtonTemplate")
+            b.newsType=NEWS_DUNGEON_ENCOUNTER
+            b.newsInfo={data={1,100},whatText="Encounter"}
+            CommunitiesGuildNewsButton_OnEnter(b)
+            T.eq(f.BossModel.BossName:GetText(),"Encounter")
+            T.eq(b.activeButton,b)
+            CommunitiesGuildNewsButton_OnLeave(b)
+            T.eq(f.BossModel:IsShown(),false)
+            T.eq(b.activeButton,nil)
+            local today=date("*t")
+            H.stub(C_Calendar,"GetGuildEventInfo",function()
+                return {monthDay=today.day,month=today.month,weekday=today.wday,hour=10,minute=15,title="Gather",texture=100}
+            end)
+            b:Init({event=true,index=3})
+            T.eq(b.newsInfo,nil)
+            T.eq(b.index,3)
+            T.eq(b.newsType,NEWS_GUILD_EVENT)
+            T.ok(b.isEvent)
+            T.ok(b.text:GetText():find("Gather",1,true))
+        end)
+        test(label.."log entries newest first with missing names",function()
+            local guild=start()
+            guild.events={{type="join",player1="First",year=0,month=0,day=1,hour=0},
+                {type="remove",player1="Last",year=0,month=0,day=0,hour=2}}
+            local f=CreateFrame("Frame")
+            local html=CreateFrame("SimpleHTML")
+            f.Container={ScrollFrame={Child={HTMLFrame=html}}}
+            CommunitiesGuildLogFrame_OnLoad(f)
+            T.ok(f:IsEventRegistered("GUILD_EVENT_LOG_UPDATE"))
+            CommunitiesGuildLogFrame_Update(f)
+            local text=html:GetTextData()[1].text
+            local a=text:find(GUILDEVENT_TYPE_REMOVE:format("Last",UNKNOWN),1,true)
+            local b=text:find(GUILDEVENT_TYPE_JOIN:format("First"),1,true)
+            T.ok(a and b and a<b)
+        end)
+        test(label.."stock guild tab drives the news list and clears registrations",function()
+            local guild=start()
+            guild.news={}
+            local f=CommunitiesFrame
+            f:Show()
+            f:SetDisplayMode(COMMUNITIES_FRAME_DISPLAY_MODES.GUILD_INFO)
+            local details=f.GuildDetailsFrame
+            T.eq(details.Info.MOTDScrollFrame.MOTD:GetTextData()[1].text,"Raid Friday")
+            T.ok(details.News:IsEventRegistered("GUILD_NEWS_UPDATE"))
+            details.News:GetScript("OnEvent")(details.News,"GUILD_NEWS_UPDATE")
+            T.eq(details.News.ScrollBox:GetDataProvider():GetSize(),1)
+            local row=details.News.ScrollBox:FindFrameByPredicate(function(_,data) return data.motd~=nil end)
+            T.ok(row and row:GetScript("OnClick") and row:GetScript("OnEnter"))
+            T.eq(row.newsType,NEWS_MOTD)
+            T.eq(#CommunitiesGuildNewsFiltersFrame.GuildNewsFilterButtons,7)
+            details.News.SetFiltersButton:Click()
+            T.ok(CommunitiesGuildNewsFiltersFrame:IsShown())
+            f.GuildLogButton:Click()
+            T.eq(CommunitiesGuildNewsFiltersFrame:IsShown(),false)
+            T.ok(CommunitiesGuildLogFrame:IsShown())
+            f:SetDisplayMode(COMMUNITIES_FRAME_DISPLAY_MODES.ROSTER)
+            T.eq(details.News:IsEventRegistered("GUILD_NEWS_UPDATE"),false)
+            f:Hide()
+        end)
+    end
+    do
         local label="club language gaps: "..client.." "
         local function start()
             local st=utilityClient()

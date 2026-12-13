@@ -1508,6 +1508,9 @@ local function sharedMeta(frames, kind, census)
                 and not (rawget(self, "name") and tostring(rawget(self, "name")):match("^ChatFrame%d+$") and SMF9[k]) then
                 return nil
             end
+            -- GuildInfo.lua walks up to CommunitiesFrame. A guessed method on
+            -- the intermediate details panel would swallow the edit click.
+            if frames.l9 and k == "ToggleSubPanel" and rawget(self, "name") == "CommunitiesFrameGuildDetailsFrame" then return nil end
             -- A guessed child frame has no child of its own name: frame.NineSlice:FadeRegions walks frame.NineSlice.NineSlice... for (gap W13)
             -- ever otherwise (EllesmereUIBlizzardSkin WindowEngine FadeRegions); a NineSlice frame has no NineSlice (#410).
             -- An ALL-CAPS key (3+ chars, no lowercase) is an addon private tag (e.g. tooltip.ARKTTD), never a Blizzard widget method or child.
@@ -2792,6 +2795,9 @@ function H.stubClient(opts)
             if info then ws(f).sourceLocation = gamePath(info.source) .. ":" .. info.currentline end
         end
         if name then _G[name] = f end
+        if st.setupGuildControlTemplate and (template=="BankTabPermissionTemplate" or template=="RankChangeTemplate") then
+            st.setupGuildControlTemplate(f,template)
+        end
         return f
     end
     _G.UIParent = stubFrame(st.frames, nil, "UIParent", "Frame")
@@ -3657,6 +3663,9 @@ function H.applyGameData(st, game, generic)
                 if k=="ScriptErrorsFrame" and st.setupScriptErrorsFrame then st.setupScriptErrorsFrame(fr) end
                 if k=="GameMenuFrame" and st.setupGameMenuFrame then st.setupGameMenuFrame(fr) end
                 if k=="SocialUIFrame" and st.setupSocialUIFrame then st.setupSocialUIFrame(fr) end
+                if k=="GuildControlUI" and st.setupGuildControlUI then st.setupGuildControlUI(fr) end
+                if k=="GuildControlPopupFrame" and st.setupGuildControlPopupFrame then st.setupGuildControlPopupFrame(fr) end
+                if k=="CommunitiesGuildTextEditFrame" and st.setupCommunitiesGuildTextEditFrame then st.setupCommunitiesGuildTextEditFrame(fr) end
                 if k=="CommunitiesFrame" and st.setupCommunitiesFrame then st.setupCommunitiesFrame(fr) end
                 if k=="CommunitiesTicketManagerDialog" and st.setupClubTickets then st.setupClubTickets(fr) end
                 if k=="CommunitiesSettingsDialog" and st.setupClubSettingsDialog then st.setupClubSettingsDialog(fr) end
@@ -5154,7 +5163,8 @@ function H.level8(st, env)
             end
             return fontMeta
         end
-        for _, name in ipairs({"grid", "status", "powerbar", "questframe", "questinfo", "questlog", "maptracking", "mapfilters", "worldquest", "scrollcontroller", "scrollbar", "scrollselection", "eventframe", "eventbutton", "eventedit", "scrollview", "mapscroll", "paperdoll", "mail", "lootframe", "textspan", "shared_utils", "controls", "tracker", "nameplate", "castbar", "plateauras", "platehealth", "buffframe", "platedriver", "orbit", "modelscene", "scenecontrols", "talentbutton", "talentframe", "talentedges", "actionbuttons", "animatedbars", "widgetbars", "vieweritem", "tradeframe", "bankbuttons", "equipmentmanager", "moneydisplay", "reputationframe", "friendbuttons", "multicast", "chatdelivery", "voicecontrols", "compositor", "helptip", "glowemitter", "tooltipdata", "communityrows", "bagmanager", "worldpins", "colorquality", "iconselection", "pagedcontent", "pingframes", "prompted", "unitactions", "trackingrows", "collectiongaps", "companionchoices", "clientpanels", "classpower", "diminishtray", "supertracked", "messagehistory", "canvascontrols", "accountsettings", "trackermodules", "channelcontrols", "gamedialog", "textsize", "devconsole", "reportframe", "lootcontrols", "socialtoast", "voicetest", "meterwindows", "metermenus", "quickkeys", "panelspells", "paneltransform", "rosterbuttons", "micromenu", "bagbar", "overridemenu", "uierrors", "quickjoin", "recruitfriend", "recentallies", "socialframe", "socialbnet", "socialignore", "socialraid", "communitylist", "communitiesframe", "communitymembers", "communitychat", "clubtickets", "clubsettings", "clublanguage", "tutorials", "queuecontrols", "rewardrows", "statrows", "reprows", "icons", "platepreview", "editsystem", "settingsmodel", "windows", "scrolllist", "gameevent", "compact"}) do
+        st.applyTemplate = function(f, template) H.applyTemplates(st.frames, f, template) end
+        for _, name in ipairs({"grid", "status", "powerbar", "questframe", "questinfo", "questlog", "maptracking", "mapfilters", "worldquest", "scrollcontroller", "scrollbar", "scrollselection", "eventframe", "eventbutton", "eventedit", "scrollview", "mapscroll", "paperdoll", "mail", "lootframe", "textspan", "shared_utils", "controls", "tracker", "nameplate", "castbar", "plateauras", "platehealth", "buffframe", "platedriver", "orbit", "modelscene", "scenecontrols", "talentbutton", "talentframe", "talentedges", "actionbuttons", "animatedbars", "widgetbars", "vieweritem", "tradeframe", "bankbuttons", "equipmentmanager", "moneydisplay", "reputationframe", "friendbuttons", "multicast", "chatdelivery", "voicecontrols", "compositor", "helptip", "glowemitter", "tooltipdata", "communityrows", "bagmanager", "worldpins", "colorquality", "iconselection", "pagedcontent", "pingframes", "prompted", "unitactions", "trackingrows", "collectiongaps", "companionchoices", "clientpanels", "classpower", "diminishtray", "supertracked", "messagehistory", "canvascontrols", "accountsettings", "trackermodules", "channelcontrols", "gamedialog", "textsize", "devconsole", "reportframe", "lootcontrols", "socialtoast", "voicetest", "meterwindows", "metermenus", "quickkeys", "panelspells", "paneltransform", "rosterbuttons", "micromenu", "bagbar", "overridemenu", "uierrors", "quickjoin", "recruitfriend", "recentallies", "socialframe", "socialbnet", "socialignore", "socialraid", "communitylist", "communitiesframe", "communitymembers", "communitychat", "clubtickets", "clubsettings", "clublanguage", "guildutil", "guildnews", "guilddetails", "guildpreferences", "guildcontrol", "tutorials", "queuecontrols", "rewardrows", "statrows", "reprows", "icons", "platepreview", "editsystem", "settingsmodel", "windows", "scrolllist", "gameevent", "compact"}) do
             assert(loadfile(here .. "/fake_" .. name .. ".lua"))(st, installed, env.client == "era", env.events, here, loadfile)
         end
         assert(loadfile(here .. "/fake_alerts.lua"))(st, installed, here, loadfile)

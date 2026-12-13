@@ -2378,7 +2378,7 @@ return function(env)
             d.IsPlayerInGuildFromGUID = function(guid) return find(guid) ~= nil end
             d.IsInGuildGroup = function() return (d.InGuildParty()) end
             api.CanEditOfficerNote = function() return can("canEditOfficerNote") end
-            for name, key in pairs({ CanEditGuildInfo = "canEditGuildInfo", CanEditPublicNote = "canEditPublicNote", CanEditGuildEvent = "canEditGuildEvent",
+            for name, key in pairs({ CanEditMOTD = "canEditMOTD", CanEditGuildInfo = "canEditGuildInfo", CanEditPublicNote = "canEditPublicNote", CanEditGuildEvent = "canEditGuildEvent",
                 CanGuildPromote = "canPromote", CanGuildDemote = "canDemote", CanGuildRemove = "canRemove", CanViewGuildRecipes = "canViewRecipes",
                 CanReplaceGuildMaster = "canReplaceMaster" }) do
                 d[name] = function() return can(key) end
@@ -2496,6 +2496,54 @@ return function(env)
             -- GuildControlUI stages checkboxes until SaveRank. Shift flags and
             -- member indices with the rank, including the selected row.
             d.GuildControlGetRank = function() return S.guild and (S.guild.selectedRank or 1) or 0 end
+            d.GetNumMembersInRank = function(i)
+                local n = 0
+                for _, m in ipairs(members()) do if order(m) == i then n = n + 1 end end
+                return n
+            end
+            -- GuildControlUI uses one-based tabs on the selected rank. Gold
+            -- limits are in gold, tab prices in copper, and -1 means unlimited.
+            local function bankRights(write)
+                local bank, i = guild().bank, d.GuildControlGetRank()
+                if not bank or not ranks()[i] or not d["C_GuildBank.IsGuildBankEnabled"]() then return end
+                if write then
+                    if not leader() then return end
+                    bank.rankPermissions = bank.rankPermissions or {}
+                    bank.rankPermissions[i] = bank.rankPermissions[i] or {}
+                end
+                return bank.rankPermissions and bank.rankPermissions[i]
+            end
+            local function tabRights(index, write)
+                if not bankTabs()[index] then return end
+                local rights = bankRights(write)
+                if not rights then return end
+                if write then
+                    rights.tabs = rights.tabs or {}
+                    rights.tabs[index] = rights.tabs[index] or {}
+                end
+                return rights.tabs and rights.tabs[index]
+            end
+            d.GetGuildBankTabCost = function()
+                if d["C_GuildBank.IsGuildBankEnabled"]() and guild().bank then return guild().bank.tabCost end
+            end
+            d.GetGuildBankWithdrawGoldLimit = function() return (bankRights() or {}).goldLimit or 0 end
+            d.SetGuildBankWithdrawGoldLimit = function(value)
+                local rights = bankRights(true)
+                if rights and tonumber(value) then rights.goldLimit = tonumber(value) end
+            end
+            d.GetGuildBankTabPermissions = function(index)
+                local t = tabRights(index) or {}
+                return t.canView == true, t.canDeposit == true, t.canUpdateText == true, t.numWithdrawals or 0
+            end
+            d.SetGuildBankTabPermissions = function(index, flag, value)
+                local key = ({ "canView", "canDeposit", "canUpdateText" })[flag]
+                local t = tabRights(index, true)
+                if key and t then t[key] = value == true or value == 1 end
+            end
+            d.SetGuildBankTabItemWithdraw = function(index, value)
+                local t = tabRights(index, true)
+                if t and tonumber(value) then t.numWithdrawals = tonumber(value) end
+            end
             api.GuildControlGetRankFlags = function(i) return copy((guild().rankFlags or {})[i] or {}) end
             d.GuildControlSetRank = function(i)
                 if ranks()[i] then S.guild.selectedRank, S.guild.draftFlags = i, nil end
@@ -2514,7 +2562,7 @@ return function(env)
             d.GuildControlSaveRank = function(name)
                 local i = d.GuildControlGetRank()
                 if not leader() or not ranks()[i] then return end
-                ranks()[i] = name
+                if name ~= nil then ranks()[i] = name end
                 local g = S.guild
                 g.rankFlags = g.rankFlags or {}
                 g.rankFlags[i], g.draftFlags = g.draftFlags or g.rankFlags[i], nil
@@ -2529,9 +2577,11 @@ return function(env)
             end
             d.GuildControlDelRank = function(i)
                 if not leader() or i == 1 or not ranks()[i] or #ranks() <= (S.guild.minRanks or 5) then return end
-                for _, m in ipairs(members()) do if order(m) == i then return end end
-                local flags = S.guild.rankFlags or {}
-                for j = i, #ranks() do flags[j] = flags[j + 1] end
+                if d.GetNumMembersInRank(i) > 0 then return end
+                local bank = S.guild.bank
+                for _, rows in ipairs({ S.guild.rankFlags or {}, bank and bank.rankPermissions or {} }) do
+                    for j = i, #ranks() do rows[j] = rows[j + 1] end
+                end
                 table.remove(ranks(), i)
                 for _, m in ipairs(members()) do if order(m) > i then assign(m, order(m) - 1) end end
                 d.GuildControlSetRank(math.min(i, #ranks()))
@@ -2546,6 +2596,8 @@ return function(env)
                 if step < 0 and not up or step > 0 and not down then return end
                 local j, r, flags = i + step, ranks(), S.guild.rankFlags or {}
                 r[i], r[j], flags[i], flags[j] = r[j], r[i], flags[j], flags[i]
+                local rights = S.guild.bank and S.guild.bank.rankPermissions
+                if rights then rights[i], rights[j] = rights[j], rights[i] end
                 for _, m in ipairs(members()) do
                     if order(m) == i then assign(m, j) elseif order(m) == j then assign(m, i) end
                 end
@@ -2646,8 +2698,8 @@ return function(env)
             end
             api.GetPreferredPlaySettings = function()
                 local p = preferred()
-                return p.loaded == true, p.preferredLocaleID, p.preferredDatacenterLocalityID, p.lastPreferredLocaleChangeDate,
-                    p.lastPreferredDatacenterLocalityChangeDate, p.changeCooldownDays
+                return p.loaded == true, p.preferredLocaleID or 0, p.preferredDatacenterLocalityID or 0, p.lastPreferredLocaleChangeDate or 0,
+                    p.lastPreferredDatacenterLocalityChangeDate or 0, p.changeCooldownDays or 0
             end
             api.RequestPreferredPlaySettings = function()
                 if not guild().preferred then return false end
@@ -2660,7 +2712,9 @@ return function(env)
             api.SetPreferredPlaySettings = function(locale, region)
                 local p = preferred()
                 if not leader() or not p.loaded then return false end
-                local l, r = locale ~= p.preferredLocaleID, region ~= p.preferredDatacenterLocalityID
+                -- GuildPreferredPlaySettings.lua passes zero for the setting left unchanged.
+                local l = (locale or 0) ~= 0 and locale ~= p.preferredLocaleID
+                local r = (region or 0) ~= 0 and region ~= p.preferredDatacenterLocalityID
                 if l and not p.canChangeLocale or r and not p.canChangeDatacenterLocality then return false end
                 if l then p.preferredLocaleID, p.lastPreferredLocaleChangeDate = locale, _G.GetServerTime() end
                 if r then p.preferredDatacenterLocalityID, p.lastPreferredDatacenterLocalityChangeDate = region, _G.GetServerTime() end

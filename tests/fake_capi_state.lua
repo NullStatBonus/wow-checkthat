@@ -1505,6 +1505,16 @@ return function(env)
             local p = S.account.preferredPlay or {}
             return p.canChangeLocale == true, p.canChangeDatacenterLocality == true
         end)
+        if client == "forever" then
+            def("C_AccountServices.GetPreferredLocales", function()
+                local p = S.account.preferredPlay or {}
+                return copy(p.localeIDs), copy(p.localeNames)
+            end)
+            def("C_AccountServices.GetPreferredDatacenterLocalities", function()
+                local p = S.account.preferredPlay or {}
+                return copy(p.datacenterLocalityIDs), copy(p.datacenterLocalityNames)
+            end)
+        end
         def("C_AlliedRaces.GetRaceInfoByID", function(id)
             local row = copy((S.account.alliedRaces or {})[id])
             if row then row.raceID = id; return row end

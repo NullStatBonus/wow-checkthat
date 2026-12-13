@@ -13683,8 +13683,8 @@ return function(env)
             pattern = pattern:gsub("^%%p", suffix):gsub("([^%%])%%p", "%1" .. suffix)
             return _G.date(pattern, timestamp)
         end
-        if not era then
-            lateDefs["TimeUtil.GetRecentTimeDate"] = function(year, month, day, hour)
+        do
+            lateDefs[era and "RecentTimeDate" or "TimeUtil.GetRecentTimeDate"] = function(year, month, day, hour)
                 if year and year ~= 0 then return _G.format(_G.LASTONLINE_YEARS, year) end
                 if month and month ~= 0 then return _G.format(_G.LASTONLINE_MONTHS, month) end
                 if day and day ~= 0 then return _G.format(_G.LASTONLINE_DAYS, day) end

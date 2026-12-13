@@ -9537,4 +9537,93 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(GetClassColorObj("UNKNOWN"),nil)
     end)
 end
+for _,client in ipairs({"era","forever"}) do
+    local label="guild utility gaps: "..client.." "
+    test(label.."save permissions without a name, shift and delete a rank",function()
+        local st=trackingClient(client)
+        local bank={tabCost=12345,tabs={{name="First"}}}
+        local g={bank=bank,rankIndex=0,ranks={"Leader","Officer","Member"},minRanks=2,members={{rankIndex=1}}}
+        st.character.state().guild=g
+        GuildControlSetRank(2)
+        GuildControlSaveRank()
+        T.eq(GuildControlGetRankName(2),"Officer")
+        T.eq(GetNumMembersInRank(2),1)
+        T.eq(GetGuildBankTabCost(),12345)
+        SetGuildBankTabPermissions(1,1,true)
+        SetGuildBankTabPermissions(1,2,false)
+        SetGuildBankTabPermissions(1,3,true)
+        SetGuildBankTabItemWithdraw(1,"-1")
+        SetGuildBankWithdrawGoldLimit("7")
+        GuildControlSaveRank()
+        T.same({GetGuildBankTabPermissions(1)},{true,false,true,-1})
+        T.eq(GetGuildBankWithdrawGoldLimit(),7)
+        GuildControlShiftRankDown(2)
+        T.eq(GetNumMembersInRank(3),1)
+        T.eq(GetGuildBankWithdrawGoldLimit(),7)
+        GuildControlDelRank(2)
+        GuildControlSetRank(2)
+        T.eq(GetGuildBankWithdrawGoldLimit(),7)
+        g.rankIndex=1
+        SetGuildBankWithdrawGoldLimit(85)
+        SetGuildBankTabPermissions(1,1,false)
+        T.eq(GetGuildBankWithdrawGoldLimit(),7)
+        T.eq(GetGuildBankTabPermissions(1),true)
+    end)
+    test(label.."news distinguishes sticky items, unresolved links and headers",function()
+        local st=trackingClient(client)
+        local row=CreateFrame("Button",nil,UIParent,"CommunitiesGuildNewsButtonTemplate")
+        local item={newsType=NEWS_ITEM_LOOTED,whoText="Player",whatText="Sword",isSticky=true,newsDataID=42,data={0,5}}
+        st.character.state().guild={news={item,{isHeader=true,weekday=1,day=2,month=3}}}
+        GuildNewsButton_SetNews(row,1)
+        T.eq(row.text:GetText(),GUILD_NEWS_FORMAT3:format("Player","Sword"))
+        T.eq(row.data2,5)
+        T.eq(row.icon.type,"news")
+        item.whatText=nil
+        GuildNewsButton_SetNews(row,1)
+        T.eq(row.index,nil)
+        T.eq(row.newsType,nil)
+        GuildNewsButton_SetNews(row,2)
+        T.eq(row:IsEnabled(),false)
+        T.eq(row.text:GetText(),GUILD_NEWS_DATE:format(CALENDAR_WEEKDAY_NAMES[2],3,4))
+    end)
+    test(label.."editor switches between message and multiline guild information",function()
+        local st=trackingClient(client)
+        local guild={rankIndex=2,motd="Start",infoText="History",canEditMOTD=true,canEditGuildInfo=true}
+        st.character.state().guild=guild
+        local parent=CommunitiesFrame.GuildDetailsFrame.Info
+        parent.EditMOTDButton:Click()
+        local f=CommunitiesGuildTextEditFrame
+        local box=f.Container.ScrollFrame.EditBox
+        T.ok(f:IsShown())
+        T.eq(box:GetText(),"Start")
+        box:SetText("Raid")
+        box:GetScript("OnEnterPressed")(box)
+        T.eq(guild.motd,"Raid")
+        T.eq(f:IsShown(),false)
+        parent.EditDetailsButton:Click()
+        T.eq(box:GetScript("OnEnterPressed"),nil)
+        T.eq(box:GetText(),"History")
+        box:SetText("Charter")
+        CommunitiesGuildTextEditFrameAcceptButton:Click()
+        T.eq(guild.infoText,"Charter")
+        T.eq(parent.DetailsFrame:GetScrollChild().Details:GetText(),"Charter")
+        T.eq(f:IsShown(),false)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("guild tabard gaps: "..client.." small grid padding and double emblem tint",function()
+        trackingClient(client)
+        local left,right=UIParent:CreateTexture(),UIParent:CreateTexture()
+        local data={emblemFileID=77,emblemStyle=15,emblemColor=CreateColor(.4,.5,.6)}
+        SetSmallGuildTabardTextures("player",left,nil,nil,data)
+        T.eq(left:GetTexture(),"Interface\\GuildFrame\\GuildEmblems_01")
+        local a,b=19/256,35/256
+        T.same({left:GetTexCoord()},{a,a,a,b,b,a,b,b})
+        SetDoubleGuildTabardTextures("player",left,right,nil,nil,data)
+        T.eq(right:GetTexture(),77)
+        T.eq(right:GetVertexColor(),.4)
+        SetSmallGuildTabardTextures("player",left,nil,nil,{})
+        T.eq(left:GetTexture(),"Interface\\GuildFrame\\GuildLogo-NoLogoSm")
+    end)
+end
 W.finish()

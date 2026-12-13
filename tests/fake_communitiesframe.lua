@@ -728,6 +728,9 @@ function st.setupCommunitiesFrame(f)
     f:OnEvent("ADDON_LOADED","Blizzard_Communities")
     for _,script in ipairs({"OnShow","OnHide","OnEvent"}) do f:SetScript(script,f[script]) end
     if st.setupCommunityList then st.setupCommunityList(f) end
+    if st.setupGuildNews then st.setupGuildNews(f) end
+    if st.setupGuildDetails then st.setupGuildDetails(f) end
+    if st.setupGuildPreferences then st.setupGuildPreferences(f) end
 end
 
 -- Recruitment notices, moderation alerts, and tutorials.
