@@ -17134,4 +17134,160 @@ for _,client in ipairs({"era","forever"}) do
         end)
     end
 end
+do
+    local function radial(name,fn)
+        test("pad flyout gaps: forever "..name,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=H.uiSourceDir("forever"),clock={start=1}})
+            st.onUIFailure=function(path) error(path) end
+            local f=Mixin(CreateFrame("Frame"),GamepadFlyoutMixin)
+            f.SelectionArrow=CreateFrame("Frame")
+            f.SelectionArrow.Texture=f.SelectionArrow:CreateTexture()
+            f.SelectionIndicator=f:CreateTexture()
+            f.Background=f:CreateTexture()
+            f.buttons,f.SlotBackdrops={},{}
+            for i=1,8 do f.SlotBackdrops[i]=f:CreateTexture() end
+            function f:Layout() self.laidOut=true end
+            local b=CreateFrame("CheckButton")
+            b:SetWidth(45)
+            b.activeButtonShape="Square"
+            fn(f,b,st)
+        end)
+    end
+    radial("sparse layout and attachment preserve parent and frame size",function(f,b)
+        f:SetSize(180,170)
+        local parent=CreateFrame("Frame")
+        b:SetParent(parent)
+        b.Arrow=b:CreateTexture()
+        function b:GetCenter() return 101,42 end
+        function b:ReapplyStyle() self.restored=true end
+        local child=CreateFrame("Button")
+        child.layoutIndex=2
+        function child:UpdateButtonArt() self.art=self.style.iconSize end
+        function child:UpdateMouseState() self.updated=true end
+        f.buttons={child}
+        f:UpdateLayout(b)
+        T.eq(child.art,36)
+        T.ok(child.updated and f.laidOut)
+        T.eq(f.SelectionIndicator:GetWidth(),36)
+        T.eq(f.Background:GetAtlas(),"gamepad-flyout-square-base")
+        T.eq(f.SlotBackdrops[2]:GetAtlas(),"gamepad-flyout-square-slot-backdrop")
+        function f:GetChildSize() return 20,30 end
+        T.same({f:LayoutChildren({})},{0,0,false})
+        T.same({f:LayoutChildren({child})},{20,30,false})
+        T.same({select(4,child:GetPoint())},{42,42})
+        T.ok(f.SlotBackdrops[1]:IsShown())
+        T.eq(f.SlotBackdrops[2]:IsShown(),false)
+        T.same({f:CalculateFrameSize()},{180,170})
+        f:AttachToButton(b)
+        T.eq(f:GetParent(),UIParent)
+        T.eq(b:GetParent(),f)
+        T.eq(b.Arrow:IsShown(),false)
+        T.eq(f:GetFrameStrata(),"DIALOG")
+        T.same({select(4,f:GetPoint())},{101,42})
+        f:DetatchFromButton()
+        T.eq(b:GetParent(),parent)
+        T.ok(b.Arrow:IsShown() and b.restored)
+        b.activeButtonShape=nil
+        b:SetWidth(27)
+        f:UpdateLayout(b)
+        T.eq(f.SelectionIndicator:GetWidth(),27)
+        T.eq(f.Background:GetAtlas(),"gamepad-flyout-circular-base")
+    end)
+    radial("stick selects clockwise and release commits only occupied slots",function(f,b)
+        f:UpdateLayout(b)
+        local count=0
+        local item={layoutIndex=8,UpdateMouseState=function() count=count+1 end,
+            SetTooltip=function(self,t) T.eq(t,GameTooltip) end,Click=function(self) self.clicked=true end}
+        f.buttons={item}
+        function f:Close() self.closed=true end
+        H.stub(_G,"GameTooltip_SetDefaultAnchor",function(t,owner) T.eq(owner,f) end)
+        f:UpdateSelection(-1,1)
+        T.eq(f.selection,item)
+        T.same({select(4,f.SelectionArrow:GetPoint())},{-25,25})
+        T.eq(f.SelectionIndicator:GetRotation(),math.pi-7*math.pi/4)
+        f:UpdateSelection(-1,1)
+        T.eq(count,1)
+        f:UpdateSelection(0,.5)
+        T.eq(item.isSelected,false)
+        T.same({select(4,f.SelectionArrow:GetPoint())},{0,40})
+        T.ok(f.SelectionIndicator:IsShown())
+        f:UpdateSelection(0,.49)
+        T.eq(f.SelectionIndicator:IsShown(),false)
+        T.eq(f.closed,nil)
+        f:UpdateSelection(-1,1)
+        f:UpdateSelection(0,0)
+        T.ok(item.clicked and f.closed)
+        T.eq(f.selection,nil)
+    end)
+    radial("popup art, pressed mask and aura cancellation",function(f,b)
+        Mixin(b,GamepadFlyoutPopupButtonMixin)
+        b:UpdateButtonArt()
+        for _,key in ipairs({"icon","CheckedTexture","CheckedOverlayTexture","DisabledTexture","IconMask",
+            "HighlightTexture","NormalTexture","PushedTexture","SlotArt","SlotBackground"}) do b[key]=b:CreateTexture() end
+        b.AutoCastOverlay=CreateFrame("Frame")
+        for _,k in ipairs({"Corners","Mask","Shine"}) do b.AutoCastOverlay[k]=b:CreateTexture() end
+        b.cooldown=CreateFrame("Cooldown")
+        local active,cancelled=false
+        H.stub(C_Spell,"IsActiveSpell",function(id) return id==21 and active end)
+        H.stub(C_Spell,"CancelSpellByID",function(id) cancelled=id end)
+        b.spellID=21
+        f.buttons={b}
+        f:UpdateLayout(b)
+        T.eq(b.icon:GetWidth(),36)
+        T.eq(b.SlotArt:IsShown(),false)
+        T.eq(b:GetStateTexture(),b.NormalTexture)
+        b:OnEnter()
+        b:OnMouseDown("RightButton")
+        T.ok(b.HighlightTexture:IsShown())
+        b:OnMouseDown("LeftButton")
+        T.eq(b.HighlightTexture:IsShown(),false)
+        T.eq(b.IconMask:GetAtlas(),"gamepad-flyout-square-slot-down-mask")
+        b:OnMouseUp("LeftButton")
+        T.ok(b.HighlightTexture:IsShown())
+        b:OnLeave()
+        T.eq(b.IconMask:GetAtlas(),"gamepad-flyout-square-slot-mask")
+        T.eq(b:HandleClick(),false)
+        local spell=GamepadSpellFlyoutPopupButtonMixin
+        spell.OnShow(b)
+        T.ok(b:IsEventRegistered("UNIT_AURA"))
+        active=true
+        spell.OnEvent(b,"UNIT_AURA")
+        T.ok(b.CheckedOverlayTexture:IsShown())
+        spell.OnClick(b)
+        T.eq(cancelled,21)
+        spell.OnHide(b)
+        T.eq(b:IsEventRegistered("UNIT_AURA"),false)
+    end)
+    radial("spell lifecycle and deferred close respect replacement owner",function(f,b,st)
+        local calls=""
+        for _,key in ipairs({"OnLoad","OnShow","OnHide"}) do
+            H.stub(SpellFlyoutMixin,key,function(self) calls=calls..key;T.eq(self,f) end)
+        end
+        function f:SetUpGamepad() self.setup=true end
+        function f:CloseIfWorldMapMaximized() end
+        local spell=GamepadSpellFlyoutMixin
+        T.eq(spell.ShowAllRanks(f),false)
+        spell.OnLoad(f)
+        spell.OnShow(f)
+        T.ok(GamepadMode.IsBindingGroupActive(f.bindings))
+        T.eq(f:GetScript("OnGamePadButtonDown"),f.OnGamePadButtonDown)
+        function f:Close() self.closed=true end
+        f:Show()
+        f.flyoutButton=b
+        T.eq(f:OnGamePadButtonDown("PAD1"),true)
+        f.flyoutButton={}
+        st.advance(.01)
+        T.eq(f.closed,nil)
+        f:OnGamePadButtonDown("PAD1")
+        T.eq(f.closed,nil)
+        st.advance(.01)
+        T.ok(f.closed)
+        spell.OnHide(f)
+        if f.setup then T.eq(f.eventsRegistered,false) else T.eq(calls,"OnLoadOnShowOnHide") end
+        T.eq(GamepadMode.IsBindingGroupActive(f.bindings),false)
+        T.eq(f:GetScript("OnGamePadButtonDown"),nil)
+    end)
+end
 W.finish()

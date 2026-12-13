@@ -174,9 +174,15 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_RaidFrame", "Blizzard_CompactRaidFrames", "Blizzard_TimeManager",
     "Blizzard_GameTooltip", "Blizzard_AutoComplete", "Blizzard_GroupFinder", "Blizzard_GroupFinder_VanillaStyle",
     "Blizzard_QueueStatusFrame", "Blizzard_WorldMap", "Blizzard_NamePlates", "Blizzard_GamepadSmartNavigation",
-    "Blizzard_MicroMenu", "Blizzard_MainMenuBarBagButtons", "Blizzard_OverrideActionBar", "Blizzard_GameMenu",
+    "Blizzard_MicroMenu", "Blizzard_Gamepad", "Blizzard_GamepadActionBars", "Blizzard_GamepadTargeting",
+    "Blizzard_MainMenuBarBagButtons", "Blizzard_OverrideActionBar", "Blizzard_GameMenu",
     "Blizzard_POIButton", "Blizzard_AccessibilityTemplates", "Blizzard_UIErrorsFrame", "Blizzard_DamageMeter", "Blizzard_StaticPopup_Game", "Blizzard_Game" }
 M.LATE_SKIP = {
+    -- These files register input mode or group targeting on startup.
+    ["Blizzard_Gamepad/Core.lua"] = true,
+    ["Blizzard_Gamepad/UI/CinematicMovie.lua"] = true,
+    ["Blizzard_GamepadTargeting/GroupTargeting.lua"] = true,
+    ["Blizzard_GamepadTargeting/TargetLogic.lua"] = true,
     -- Keep the text size registry shared with fake_textsize.lua.
     ["Blizzard_AccessibilityTemplates/TextSizeManager.lua"] = true,
     ["Blizzard_AccessibilityTemplates/TextSizeManagerGame.lua"] = true,
@@ -317,7 +323,9 @@ function M.index(folder, client, late)
               local filename = rel:match("[^/]+$")
               -- Definitions only. Skip settings registration, event routing and startup.
               local include = true
-              if addon == "Blizzard_SettingsDefinitions_Frame" then
+              if addon == "Blizzard_Gamepad" or addon == "Blizzard_GamepadActionBars" or addon == "Blizzard_GamepadTargeting" then
+                  include = client == "forever"
+              elseif addon == "Blizzard_SettingsDefinitions_Frame" then
                   include = rel == "CombatAudioAlertConstants.lua" or rel == "CombatAudioAlertUtil.lua"
               elseif addon == "Blizzard_StaticPopup_Game" then
                   include = filename == "GameDialogDefs.lua" or filename == "GameDialogDefsUtil.lua"
@@ -385,7 +393,7 @@ function M.sandbox(index, st, late)
         end
         return v
     end
-    local currentAddon, panelDelegate
+    local currentAddon, currentDirectory, panelDelegate
     local function quietFrame(...)
         local f = _G.CreateFrame(...)
         if not loading then return f end
@@ -412,12 +420,15 @@ function M.sandbox(index, st, late)
         end })
     end
     local enumViews = {}
-    -- Resolve only sibling files already executed from this addon's TOC.
+    -- Resolve dotted names relative to the importing file, only from successful TOC exports.
     local exports = {}
-    local function importer(addon)
+    local function importer(directory)
         return function(name)
-            local key = type(name) == "string" and name:match("^%.([%w_]+)$")
-            local value = key and exports[addon .. "/" .. key .. ".lua"]
+            local key = type(name) == "string" and name:match("^%.([%w_][%w_.]*)$")
+            local value
+            if key and not key:find("..", 1, true) and key:sub(-1) ~= "." then
+                value = exports[directory .. key:gsub("%.", "/") .. ".lua"]
+            end
             if value == nil then error("unavailable local UI module", 2) end
             return value
         end
@@ -458,7 +469,11 @@ function M.sandbox(index, st, late)
             if loading and currentAddon == "Blizzard_ObjectiveTracker" and k == "EventUtil" then
                 return { ContinueAfterAllEvents = function() end }
             end
-            if k == "import" and loading and late then return importer(currentAddon) end
+            -- Keep the class flyout definitions without starting login setup.
+            if loading and currentAddon == "Blizzard_GamepadActionBars" and k == "EventUtil" then
+                return { ContinueOnPlayerLogin = function() end }
+            end
+            if k == "import" and loading and late then return importer(currentDirectory) end
             -- Late pass: a frame a panel file makes at load takes no events, as its XML-built frame would take none here (a handler of a
             -- panel that was never built would run on VARIABLES_LOADED and fail).
             if loading and late and k == "CreateFrame" and type(_G.CreateFrame) == "function" then return quietFrame end
@@ -588,9 +603,9 @@ function M.sandbox(index, st, late)
                         end
                     end
                 end
-                currentAddon = addonName
+                currentAddon, currentDirectory = addonName, id:match("^.*/")
                 ok, err = pcall(chunk, addonName, addonTables[addonName]) -- the game passes the addon name and one private table all its files share
-                currentAddon = nil
+                currentAddon, currentDirectory = nil, nil
                 -- ShowUIPanel is a hand model. Share its slots with the source's private GetUIPanel delegate.
                 if ok and panelDelegate and rawget(panelDelegate, "GetUIPanel") then st.panelSlots = panelDelegate end
                 panelDelegate = nil

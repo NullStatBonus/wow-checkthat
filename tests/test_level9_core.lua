@@ -9847,4 +9847,195 @@ visualTest("dismissal flags, chat links and weekly reward", function(st)
     T.eq(t.Contents.SubTitle:GetAlpha(),0)
 end)
 
+local function padBarTest(name,fn)
+    test("pad bar gaps: "..name,function()
+        T.finally(H.snapshot())
+        local dir,source=H.uiSourceDir("forever")
+        local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,
+            gameData=true,level8=true,level9=true,uiSource=dir,
+            inspectUISource=dir and function(_,env) source=env end})
+        st.onUIFailure=function(path) error(path) end
+        source=source or _G
+        H.stub(source,"GamepadActionBarStyleUtil",{
+            ApplyCollapsedActionBarStyle=function(b,n) b.appliedStyle=n b.large=false end,
+            ApplyExpandedActionBarStyle=function(b,n) b.large=n end})
+        H.stub(source,"InputUtil",{IsGamepadUIEnabled=function() return true end})
+        local owner={page=1,showEmptyBars=true,showButtonIcons=true,shouldExpand=true,showHighlight=true}
+        function owner:GetParent() return self end
+        function owner:GetCurrentPage() return self.page end
+        function owner:IsAnyOverrideBarOverridingActionBar() return self.blocked end
+        function owner:ShouldUseCompactLayout() return self.compact end
+        function owner:GetActiveBar() return self.active end
+        local bar=Mixin(CreateFrame("Frame"),GamepadActionBarMixin)
+        bar.Left,bar.Right={},{}
+        bar.crossbarBackgroundAtlas,bar.identifierIconAtlas="cross","id"
+        for _,key in ipairs({"BackgroundFocus","LeftButtonFrame","RightButtonFrame","IdentifierIcon"}) do
+            bar[key]=bar:CreateTexture()
+        end
+        local n=Constants.GamepadActionBarConstants.NUM_SLOTS_PER_GAMEPAD_ACTION_BAR_GROUP
+        for i=1,n do
+            for _,side in ipairs({bar.Left,bar.Right}) do
+                local b=CreateFrame("Button",nil,bar)
+                side["ActionButton"..i]=b
+                b.ButtonIcon,b.HotKey,b.PermaboundOverlay=b:CreateTexture(),b:CreateFontString(),b:CreateTexture()
+                function b:SetButtonIndexOnActionBar(index) self.index=index end
+                function b:SetActionBarParent(parent) self.bar=parent end
+                function b:HasAction() return self.action end
+                function b:GetGamepadPageUnitSlotID() return self.index end
+                function b:UpdatePageableGamepadButtonAction(page) self.page=page end
+                function b:DesaturateHierarchy(v) self.saturation=v end
+                for _,key in ipairs({"UpdateUsable","UpdateState","UpdateFlash","DisableGameplayFeedback","UpdateEmptySlotBackgroundTexture"}) do
+                    b[key]=function() b[key.."Count"]=(b[key.."Count"] or 0)+1 end
+                end
+            end
+        end
+        bar:OnLoad()
+        bar:SetPagingUnitOwner(owner)
+        fn(bar,owner,n,source)
+    end)
+end
+
+padBarTest("load, feedback and focus",function(bar,owner,n,source)
+    local b=bar.Right.ActionButton1
+    T.eq(bar:GetActionButtonUsingButtonName("slot"..(n+1)),b)
+    T.eq(bar:GetActionButtonByIndex(1),bar.Left.ActionButton1)
+    T.eq(b.index,n+1)
+    T.eq(b.bar,bar)
+    T.eq(b:GetAttribute("showgrid"),1)
+    b.HotKey:Show()
+    T.eq(b.HotKey:IsShown(),false)
+    T.eq(b.ButtonIcon:GetWidth(),20)
+    T.eq(bar.IdentifierIcon:GetAtlas(),"id")
+    T.eq(bar.RightButtonFrame:GetAtlas(),"cross")
+    b.PermaboundOverlay:Hide()
+    T.same({bar:GetPermaboundState()},{true,false})
+    bar:OnEvent("PLAYER_SOFT_ENEMY_CHANGED")
+    bar.isGamepadPossessBar=true
+    bar:OnEvent("PLAYER_SOFT_ENEMY_CHANGED")
+    T.eq(b.UpdateUsableCount,1)
+    H.stub(source,"SharedActionButton_RefreshSpellHighlight",function(btn,value) btn.highlight=value end)
+    bar:RefreshSpellHighlights()
+    bar:SetActionButtonsSaturation(.5)
+    bar:UpdateActionButtonsStateAndFlash()
+    bar:DisableActionButtonGameplayFeedback()
+    bar:UpdateButtonsEmptySlotBackgroundTexture()
+    for _,button in ipairs(bar.actionButtons) do
+        T.eq(button.highlight,false)
+        T.eq(button.saturation,.5)
+        T.eq(button.UpdateStateCount,1)
+        T.eq(button.UpdateFlashCount,1)
+        T.eq(button.DisableGameplayFeedbackCount,1)
+        T.eq(button.UpdateEmptySlotBackgroundTextureCount,1)
+    end
+    bar:SetActionBarShowSetting("show")
+    bar:SetShowCheckedStateOnExpand(true)
+    T.eq(bar.actionBarShowSetting,"show")
+    T.ok(bar.showCheckedStateOnOnExpand)
+    bar:HideHighlight()
+    bar:ShowHighlight()
+    T.eq(b.ButtonIcon:IsShown(),false)
+    bar:SetIsActionBarUsableFunc(function() return true end)
+    bar:ShowHighlight()
+    T.ok(b.ButtonIcon:IsShown() and bar.BackgroundFocus:IsShown())
+    T.eq(bar.large,0)
+    T.eq(bar:GetFrameLevel(),5)
+    b:SetButtonState("PUSHED")
+    bar:HideHighlight()
+    T.eq(bar:GetFrameLevel(),4)
+    T.eq(bar.large,false)
+    T.eq(b:GetButtonState(),"NORMAL")
+end)
+
+padBarTest("page storage, hardcoded slots and visibility",function(bar,owner,_,source)
+    T.ok(bar:IsBarEmpty())
+    T.raises(function() bar:IsBarEmptyOnPage(1) end,source==_G and "paging" or "GamepadActionBarMixin.IsBarEmptyOnPage")
+    local hard,slot=false,nil
+    H.stub(source,"GamepadActionBarBindingUtil",{
+        IsStandardGamepadPageNum=function(p) return p==1 end,
+        IsBindablePageUnitSlotID=function(i) return i~=hard end,
+        GetGamepadStorageSlotIndexFromPageAndPageUnitSlotID=function(p,i) return p*10+i end})
+    H.stub(source,"GetActionInfo",function(i) if i==slot then return "spell",23 end end)
+    bar:MarkBarAsPageable()
+    T.ok(bar:IsBarEmptyOnPage(1))
+    slot=12
+    T.eq(bar:IsBarEmptyOnPage(1),false)
+    hard=1
+    T.ok(bar:IsBarEmptyOnPage(2))
+    T.eq(bar:IsBarEmpty(),false)
+    local lines={}
+    H.stub(source,"print",function(s) lines[#lines+1]=s end)
+    bar:DebugPrintActionBarButtonInfoForPage(1)
+    T.eq(lines[1],"PageUnitSlotID = 1, Hardcoded Action")
+    T.eq(lines[2],"PageUnitSlotID = 2, StorageID = 12, spell, 23, nil")
+    bar:UpdateDisplayedActionsToPageUnitCurrentPage()
+    T.eq(bar.Right.ActionButton1.page,1)
+    local function visible(v) bar:RefreshActionBarVisibility() T.eq(bar:IsShown(),v) end
+    owner.showEmptyBars=false
+    visible(true)
+    hard=false
+    visible(false)
+    bar.Right.ActionButton1.action=true
+    visible(true)
+    owner.compact=true
+    visible(false)
+    owner.active=bar
+    visible(true)
+    owner.blocked=true
+    visible(false)
+    owner.blocked=false
+    owner.page=Constants.GamepadActionBarConstants.GAMEPAD_ACTION_BAR_PAGE_UNIT_SPECIAL_PAGE_INDEX
+    visible(false)
+end)
+
+padBarTest("override changes pages, restores icon and restarts sequences",function(bar,owner,_,source)
+    local function seq(playing)
+        return {IsPlaying=function(s) return s.playing end,playing=playing,
+            Stop=function(s) s.playing=false end,Start=function(s) s.playing=true end,
+            Reinitialize=function(s) s.ready=true end}
+    end
+    local old,new,collapse=seq(true),seq(false),seq(false)
+    bar:SetExpandSequence(old)
+    bar:SetExpandSequence(new)
+    bar:SetCollapseSequence(collapse)
+    T.ok(new.playing and not old.playing and not collapse.playing)
+    local position="1"
+    H.stub(source,"GetCVar",function(k) if k=="position" then return position end end)
+    function owner:ActionBarModKeyDownStateCheck() self.checks=(self.checks or 0)+1 end
+    function owner:RefreshPageTrackerSpecialPageSlotVisibility() self.refreshed=true end
+    function owner:HandleSpecialPageActiveStateChange() self.changed=true end
+    local o=Mixin(CreateFrame("Frame"),GamepadOverrideBarMixin)
+    o.overrideCVar,o.overrideCVarChangedEvent="position","CVAR_UPDATE"
+    function o:InitActionButtons() self.actionButtons={} end
+    o:OnLoad()
+    o:SetPagingUnitOwner(owner)
+    local anchor=CreateFrame("Frame")
+    anchor.Bar=bar
+    o:SetOverrideMapping(1,function(u) T.eq(u,owner) return anchor end,1)
+    o:SetOverrideMapping(2,function() return anchor end,2)
+    o:ApplyInitialOverridePositioning()
+    T.eq(o:GetActionBarLinkedWithOverrideBar(),bar)
+    o:RefreshActionBarVisibility()
+    T.eq(o:IsShown(),false)
+    local icon=CreateFrame("Frame",nil,bar)
+    icon:SetPoint("LEFT",bar,"LEFT",3,4)
+    bar.modifierIcon=icon
+    o:ActivateOrDeactivateOverrideBar(true)
+    T.ok(o:IsOverrideBarActive() and o:IsBarActivelyOverridingActionBar(bar))
+    T.eq(icon:GetParent(),o)
+    T.eq(bar:IsShown(),false)
+    position="2"
+    o:OnEvent("CVAR_UPDATE","1","2")
+    T.eq(icon:GetParent(),bar)
+    T.ok(new.ready and collapse.ready and bar:IsShown())
+    o:RefreshActionBarVisibility()
+    T.eq(o:IsShown(),false)
+    owner.page=2
+    o:PageChangeHandler(1)
+    T.ok(o:IsShown())
+    o:ActivateOrDeactivateOverrideBar(false)
+    T.eq(icon:GetParent(),bar)
+    T.eq(owner.checks,4)
+    T.ok(owner.refreshed and owner.changed)
+end)
+
 W.finish()

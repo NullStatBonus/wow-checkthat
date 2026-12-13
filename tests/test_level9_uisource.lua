@@ -3045,6 +3045,163 @@ assert(select("#", ChannelRosterButtonMixin:GetMemberID()) == 0)
     end)
 end
 
+local function padPage(name,fn)
+    test("pad page gaps: "..name,function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        st.onUIFailure=function(path) error(path) end
+        fn(CreateFromMixins(GamepadActionBarPageUnitMixin),GamepadActionBarBindingUtil)
+    end)
+end
+padPage("storage skips four reserved buttons per standard page",function(p,u)
+    local first=C_GamepadUI.GetFirstGamepadActionStorageSlotIndex()
+    local slot=u.GetGamepadStorageSlotIndexFromPageAndPageUnitSlotID
+    T.eq(slot(0,1),nil)
+    T.eq(slot(1,4),first+3)
+    T.eq(slot(1,5),nil)
+    T.eq(slot(1,8),nil)
+    T.eq(slot(1,9),first+4)
+    T.eq(slot(2,1),first+28)
+    T.eq(slot(3,32),first+83)
+    T.eq(slot(3,33),nil)
+    T.eq(slot(4,1),nil)
+    p.pageableActionBarsIndexOrder={{Left={},Right={ActionButton4="last"}},{Left={ActionButton1="next"}}}
+    T.eq(p:GetControllerActionButtonFromSlot(8),"last")
+    T.eq(p:GetControllerActionButtonFromSlot(9),"next")
+    T.eq(p:GetControllerActionButtonFromSlot(0),nil)
+end)
+padPage("page change ordering, duplicate suppression and special page wrap",function(p)
+    local trace={}
+    local function log(v) trace[#trace+1]=v end
+    local bar={}
+    function bar:UpdateDisplayedActionsToPageUnitCurrentPage() log("update") end
+    function bar:UpdateActionButtonsStateAndFlash() log("flash") end
+    function bar:IsBarEmptyOnPage(n) return n~=2 end
+    p.actionBars={topBar=bar}
+    p.pageableActionBarsIndexOrder={bar}
+    p.overrideBars={{PageChangeHandler=function(_,old) log(old) end}}
+    function p:RefreshActionBarVisibilities() log("visible") end
+    function p:ActionBarModKeyDownStateCheck() log("modifier") end
+    function p:IsSpecialPageAvailableForSelection() return false end
+    local t={pageChangeCallbacks={},slots={},currentPage=1}
+    p.PageTracker=t
+    function t:GetParent() return p end
+    t.ChangePageButton={GetParent=function() return t end}
+    for i=1,3 do
+        local s=CreateFromMixins(GamepadActionBarPageTrackerSlotMixin)
+        s.num=i
+        s:Initialize(i)
+        t.slots[i]=s
+    end
+    p:AddPageChangeCallback(function() log(p:GetCurrentPage()) end)
+    p:SetCurrentPage(0)
+    p:SetCurrentPage(3)
+    p:SetCurrentPage(3)
+    T.same(trace,{"update",1,"visible","modifier",3,"flash"})
+    T.eq(t.slots[1].currentState,3)
+    T.eq(t.slots[2].currentState,2)
+    T.eq(t.slots[3].currentState,1)
+    p:SetCurrentPage(4)
+    T.eq(p:GetCurrentPage(),1)
+    T.eq(t.tempCurrentPage,nil)
+    p.changingPageClickedDirButton="RightButton"
+    p:SetCurrentPage(4)
+    T.eq(p:GetCurrentPage(),3)
+end)
+padPage("compact selection and flyout replacement",function(p)
+    local a,b=CreateFrame("Frame"),CreateFrame("Frame")
+    p.actionBars={leftBar=a,rightBar=b}
+    function p:GetParent() return {useCompactLayout=true} end
+    function a:HideHighlight() self.active=false end
+    function b:ShowHighlight() self.active=true end
+    function p:TriggerEvent(event) self.event=event end
+    p:SetActiveActionBar(b)
+    T.eq(p:GetActiveBar(),b)
+    T.eq(a:IsShown(),false)
+    T.eq(b.active,true)
+    T.eq(p.event,"ACTIVE_ACTION_BAR_UPDATED_EVENT")
+    function p:SetAlpha(v) self.alpha=v end
+    local function ignore(self,value) self.ignore=value end
+    a.popup={SetIgnoreParentAlpha=ignore}
+    b.popup={SetIgnoreParentAlpha=ignore}
+    p:OnFlyoutOpened(a)
+    p:OnFlyoutOpened(b)
+    T.eq(a.popup.ignore,false)
+    T.eq(b.popup.ignore,true)
+    T.eq(p.alpha,0.35)
+    p:OnFlyoutClosed()
+    T.eq(b.popup.ignore,false)
+    T.eq(p.alpha,1)
+end)
+
+padPage("possess override selects the special page and releases it on deactivation",function(p)
+    local active=true
+    local b={GetOverrideCVarValue=function() return "1" end,IsOverrideBarActive=function() return active end}
+    p.actionBars={possessBar=b}
+    p.activeBar=b
+    T.ok(p:IsPossessBarActiveBarForPageUnit())
+    local t=CreateFrame("Frame")
+    t.currentPage=4
+    p.PageTracker=t
+    t.slots={}
+    for i=1,4 do
+        t.slots[i]=CreateFrame("Frame")
+        t.slots[i]:SetWidth(20)
+    end
+    t.specialSlot=t.slots[4]
+    p:ShowActionBarPageTracker(true)
+    T.eq(t:GetWidth(),90)
+    function p:SetCurrentPage(n) t.currentPage=n end
+    p:HandleSpecialPageActiveStateChange()
+    T.eq(t.currentPage,4)
+    active=false
+    p:RefreshPageTrackerSpecialPageSlotVisibility()
+    T.eq(t:GetWidth(),70)
+    p:HandleSpecialPageActiveStateChange()
+    T.eq(t.currentPage,1)
+end)
+padPage("assign stable button positions across bars",function(p)
+    local function makeBar()
+        local b={}
+        for i=1,8 do
+            b[i]={SetGamepadPageUnitSlotID=function(self,n) self.id=n end,
+                  UpdatePageableGamepadButtonAction=function(self,page) self.page=page end}
+        end
+        function b:GetActionButtonByIndex(i) return self[i] end
+        return b
+    end
+    local a,b=makeBar(),makeBar()
+    p.pageableActionBarsIndexOrder={a,b}
+    p:SetGamepadActionBarSlotIDs()
+    T.eq(a[8].id,8)
+    T.eq(b[1].id,9)
+    T.eq(b[8].page,1)
+end)
+
+test("pad page gaps: combined modifiers select the first override of the bottom bar",function()
+    T.finally(H.snapshot())
+    local source
+    local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
+        level8=true,level9=true,uiSource=H.uiSourceDir("forever"),
+        inspectUISource=function(_,env) source=env end})
+    st.onUIFailure=function(path) error(path) end
+    local down=true
+    H.stub(source or _G,"GamepadMode",{
+        IsLeftModifierDown=function() return down end,
+        IsRightModifierDown=function() return down end})
+    local p=CreateFromMixins(GamepadActionBarPageUnitMixin)
+    p.actionBars={leftBar={},rightBar={},bottomBar={},possessBar={}}
+    p.PageTracker={currentPage=4}
+    local function overrides(_,bar) return bar==p.actionBars.bottomBar end
+    p.overrideBars={{IsBarActivelyOverridingActionBar=overrides},{IsBarActivelyOverridingActionBar=overrides}}
+    function p:SetActiveActionBar(b) self.activeBar=b end
+    p:OnSelectedActionBarModifierStateChange()
+    T.eq(p:GetActiveBar(),p.overrideBars[1])
+    T.ok(p:IsAnyOverrideBarOverridingActionBar(p.actionBars.bottomBar))
+    down=false
+    p:ActionBarModKeyDownStateCheck()
+    T.eq(p:GetActiveBar(),p.actionBars.possessBar)
+end)
+
 test("navigation source: local imports use successful exports from the same addon only", function()
     local U = dofile("tests/fake_uisource.lua")
     local index = { files = {}, text = {} }
@@ -3060,7 +3217,22 @@ test("navigation source: local imports use successful exports from the same addo
     file("A/Invalid.lua", [[BadPath = import("../B/Utility")]])
     file("A/Broken.lua", [[error("no export")]])
     file("A/Check.lua", [[BrokenExport = import(".Broken")]])
+    file("A/Target/Consumer.lua", [[LocalUtility = import(".Utility"); TargetImport = import]])
+    file("A/Target/Utility.lua", [[return { name = "target" }]])
+    file("A/Root.lua", [[Nested = import(".Target.Utility")]])
+    file("A/Target/Invalid.lua", [[Escaped = import("..Utility")]])
+    file("Blizzard_GamepadActionBars/Startup.lua", [[
+        EventUtil.ContinueOnPlayerLogin(function() LoginRan = true end)
+        DefinitionsLoaded = true
+    ]])
+    file("A/BadSeparator.lua", [[Slashed = import(".Target/Utility")]])
     local env, report = U.sandbox(index, {}, true)
+    T.eq(env.DefinitionsLoaded, true)
+    T.eq(rawget(env,"LoginRan"), nil)
+    T.eq(env.LocalUtility.name, "target")
+    T.eq(env.Nested, env.LocalUtility)
+    T.eq(env.TargetImport(".Utility"), env.Nested)
+    T.ok(report.skipped["A/Target/Invalid.lua"] and report.skipped["A/BadSeparator.lua"])
     T.eq(env.First.name, "A")
     T.eq(env.Second.name, "B")
     T.eq(env.Cross.name, "A")
@@ -3069,6 +3241,23 @@ test("navigation source: local imports use successful exports from the same addo
     env.First.name = "changed"
     T.eq(U.sandbox(index, {}, true).First.name, "A")
 end)
+
+if H.uiSourceDir("forever") then
+    test("navigation source: Forever nested gamepad bars dispatch portrait updates",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        st.onUIFailure=function(path) error(path) end
+        local bar=CreateFromMixins(GamepadFriendlyTargetingActionBarMixin)
+        T.eq(st.installedFrom["GamepadFriendlyTargetingActionBarMixin.UNIT_PORTRAIT_UPDATE"],"blizzard-ui")
+        local calls={}
+        function bar:RefreshPetButton() calls[#calls+1]="pet" end
+        function bar:RefreshAssistButton() calls[#calls+1]="assist" end
+        bar:UNIT_PORTRAIT_UPDATE("other")
+        bar:UNIT_PORTRAIT_UPDATE("pet")
+        bar:UNIT_PORTRAIT_UPDATE("targettarget")
+        T.same(calls,{"pet","assist"})
+        T.eq(bar:IsBarEmpty(),false)
+    end)
+end
 
 for _, client in ipairs({ "era", "forever" }) do
     local source = H.uiSourceDir(client)
