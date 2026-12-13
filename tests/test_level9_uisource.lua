@@ -12587,4 +12587,137 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    local label="spinner controls: "..client.." "
+    local function setup()
+        local st=uisClient(client,H.uiSourceDir(client),{start=1})
+        st.onUIFailure=function(path) error(path) end
+        return st
+    end
+    test(label.."clamp, change callback, hold and release",function()
+        setup()
+        local e=Mixin(CreateFrame("EditBox"),NumericInputSpinnerMixin)
+        e.IncrementButton,e.DecrementButton=CreateFrame("Button"),CreateFrame("Button")
+        local values={}
+        e:SetOnValueChangedCallback(function(owner,n) T.eq(owner,e); table.insert(values,n) end)
+        T.eq(e:GetValue(),0)
+        e:SetMinMaxValues(2,8)
+        if client=="forever" then T.eq(e:GetMinValue(),2); T.eq(e:GetMaxValue(),8) end
+        e:Increment(10)
+        e:SetNumber(10)
+        e:OnTextChanged()
+        T.eq(e:GetNumber(),10)
+        e.clampIfInputExceedsRange,e.highlightIfInputExceedsRange=true,true
+        function e:HighlightText() self.highlighted=true end
+        e:OnTextChanged()
+        T.ok(e.highlighted); T.eq(e:GetNumber(),8)
+        e:StartDecrement()
+        T.eq(e:GetScript("OnUpdate"),e.OnUpdate)
+        e:OnUpdate(.25)
+        T.eq(e:GetValue(),7)
+        e.startTime=GetTime()-4
+        e:OnUpdate(.25)
+        T.ok(math.abs(e.nextUpdate-.075)<.00001)
+        e:EndDecrement()
+        T.eq(e:GetScript("OnUpdate"),nil)
+        e:StartIncrement(); e:EndIncrement()
+        T.eq(e:GetScript("OnUpdate"),nil)
+        T.same(values,{2,8,7,6,7})
+        T.eq(GetEditBoxMetatable(),getmetatable(e))
+        e:Disable()
+        T.ok(not e:IsEnabled() and not e.IncrementButton:IsEnabled() and not e.DecrementButton:IsEnabled())
+        e:Enable()
+        T.ok(e:IsEnabled() and e.IncrementButton:IsEnabled() and e.DecrementButton:IsEnabled())
+    end)
+    test(label.."level bounds and tab order",function()
+        setup()
+        local r=CreateFromMixins(LevelRangeFrameMixin)
+        r.MinLevel,r.MaxLevel=CreateFrame("EditBox"),CreateFrame("EditBox")
+        r:OnLoad()
+        T.eq(r.MinLevel.nextEditBox,r.MaxLevel); T.eq(r.MaxLevel.nextEditBox,r.MinLevel)
+        local seen
+        r:SetLevelRangeChangedCallback(function(...) seen={...} end)
+        r:SetMinLevel(8); r:OnHide()
+        T.same({r:GetLevelRange()},{8,0})
+        r:SetMaxLevel(6)
+        r.MaxLevel:GetScript("OnTextChanged")()
+        T.same(seen,{8,6})
+        r:OnHide()
+        T.same({r:GetLevelRange()},{6,6})
+        r:Reset()
+        T.same({r:GetLevelRange()},{0,0})
+    end)
+    test(label.."ring tooltip anchors, colors and extensions",function()
+        local st=setup()
+        local b=CreateFromMixins(RingedFrameWithTooltipMixin)
+        if st.installedFrom["RingedFrameWithTooltipMixin.GetAppropriateTooltip"]=="fake_spinnercontrols.lua" then
+            T.raises(function() b:GetAppropriateTooltip() end,"must implement")
+        end
+        local tip=CreateFrame("GameTooltip")
+        function b:GetAppropriateTooltip() return tip end
+        function b:AddExtraStuffToTooltip() self.extra=true end
+        function tip:SetPoint(...) self.anchor={...} end
+        function tip:SetPadding(...) self.pad={...} end
+        function tip:SetMinimumWidth(w) self.minimum=w end
+        local lines={}
+        H.stub(_G,"GameTooltip_AddColoredLine",function(t,text,color)
+            T.eq(t,tip); table.insert(lines,{text,color})
+        end)
+        b.simpleTooltipLine="Test"
+        b.tooltipPadding,b.tooltipMinWidth=4,33
+        b.tooltipAnchor,b.tooltipXOffset,b.tooltipYOffset="ANCHOR_BOTTOMLEFT",5,6
+        b:OnLoad(); b:AddBlankTooltipLine(); b:AddTooltipLine("end",RED_FONT_COLOR)
+        tip:Hide(); b:OnEnter()
+        T.ok(b.extra and tip:IsShown()); T.eq(tip.minimum,33)
+        T.same(tip.pad,{4,4,4,4}); T.same(tip.anchor,{"TOPRIGHT",b,"BOTTOMLEFT",-5,6})
+        T.eq(b.tooltipLines[1].text,"Test"); T.eq(b.tooltipLines[2].text," ")
+        T.eq(b.tooltipLines[3].color,RED_FONT_COLOR)
+        if st.installedFrom["RingedFrameWithTooltipMixin.OnEnter"]=="fake_spinnercontrols.lua" then
+            T.same(lines,{{"Test",HIGHLIGHT_FONT_COLOR},{" ",NORMAL_FONT_COLOR},{"end",RED_FONT_COLOR}})
+        end
+        b:OnLeave(); b:ClearTooltipLines(); b:OnEnter()
+        T.ok(not tip:IsShown())
+        if client=="forever" then
+            function b:GetAppropriateTooltip() end
+            b:HideTooltip()
+        end
+    end)
+    test(label.."ring mask, selection and delayed flash",function()
+        local st=setup()
+        local b=Mixin(CreateFrame("CheckButton"),RingedMaskedButtonMixin)
+        local function tex() return b:CreateTexture() end
+        b.CircleMask,b.NormalTexture,b.PushedTexture,b.CheckedTexture=tex(),tex(),tex(),tex()
+        b.DisabledOverlay,b.HighlightTexture,b.New,b.Ring=tex(),tex(),tex(),tex()
+        b.Flash=CreateFrame("Frame")
+        b.Flash.Ring,b.Flash.Ring2,b.Flash.Portrait=tex(),tex(),tex()
+        b.Flash.Anim={Play=function(a) a.active=true end,Stop=function(a) a.active=false end}
+        b.ringAtlas,b.highlightAtlas,b.maskAtlas="ring","highlight","mask"
+        b.circleMaskSizeOffset,b.newTagYOffset,b.disabledOverlayAlpha,b.checkedTextureSize=3,2,.4,15
+        b.ringWidth,b.ringHeight,b.flipTextures=25,27,true
+        function b.CircleMask:SetPoint(_,target) self.target=target end
+        function b:GetNormalTexture() return self.NormalTexture end
+        function b:GetPushedTexture() return self.PushedTexture end
+        b:OnLoad()
+        T.eq(b.CircleMask.target,b); T.eq(b.Flash.Ring2:GetWidth(),25)
+        T.eq(b.DisabledOverlay:GetAlpha(),.4)
+        if client=="forever" then T.eq(b.CircleMask:GetAtlas(),"mask") end
+        b:SetIconAtlas("icon"); T.eq(b.Flash.Portrait:GetAtlas(),"icon")
+        b.allowSelectionOnDisable=true
+        b:SetEnabledState(false)
+        T.ok(b:IsEnabled() and b.DisabledOverlay:IsShown()); T.eq(b.Ring:GetAtlas(),"ring-disabled")
+        b:OnMouseDown(); T.eq(b.CircleMask.target,b.PushedTexture)
+        b:OnMouseUp(); T.eq(b.CircleMask.target,b.NormalTexture)
+        b:SetEnabledState(true); T.ok(not b.DisabledOverlay:IsShown())
+        b:UpdateHighlightTexture(); T.eq(b.HighlightTexture:GetAtlas(),"ring")
+        b:SetChecked(true); b:UpdateHighlightTexture()
+        T.eq(b.HighlightTexture:GetAtlas(),client=="era" and "charactercreate-ring-select" or "highlight")
+        b:StartFlash(); st.advance(.5); b:StartFlash(); st.advance(.5)
+        T.ok(not b.Flash.Anim.active)
+        st.advance(.31); T.ok(b.Flash.Anim.active and b.Flash:IsShown())
+        b:StopFlash(); T.ok(not b.Flash.Anim.active and not b.Flash:IsShown())
+        LoadingSpinnerMixin.OnShow(b.Flash); T.ok(b.Flash.Anim.active)
+        LoadingSpinnerMixin.OnHide(b.Flash); T.ok(not b.Flash.Anim.active)
+    end)
+end
+
 W.finish()

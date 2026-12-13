@@ -408,3 +408,20 @@ bind(nil,{GameDialog_MoneyFrameOnLoad=function(self)
     SmallMoneyFrame_OnLoad(self)
     MoneyFrame_SetType(self,"STATIC")
 end})
+
+-- GameDialogDefsUtil rechecks availability at click time.
+if GameDialogDefsUtil then
+    bind("GameDialogDefsUtil",{OnResurrectButtonClick=function(selected,reason)
+        if reason~="clicked" then return end
+        local found=false
+        for _,choice in pairs(C_DeathInfo.GetSelfResurrectOptions() or {}) do
+            if choice.optionType==selected.optionType and choice.id==selected.id and choice.canUse then
+                C_DeathInfo.UseSelfResurrectOption(choice.optionType,choice.id)
+                found=true
+                break
+            end
+        end
+        if not found then RepopMe() end
+        if CannotBeResurrected() then return true end
+    end})
+end

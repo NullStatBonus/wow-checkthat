@@ -394,3 +394,218 @@ transaction("CONFIRM_ACCEPT_SOCKETS",{showAlert=1,OnAccept=function()
     C_ItemSocketInfo.AcceptSockets()
     PlaySound(SOUNDKIT.JEWEL_CRAFTING_FINALIZE)
 end})
+
+local function declineQuest()
+    DeclineQuest()
+    PlaySound(SOUNDKIT.IG_QUEST_CANCEL)
+end
+define("CONFIRM_COMPLETE_EXPENSIVE_QUEST",{text=CONFIRM_COMPLETE_EXPENSIVE_QUEST,button1=COMPLETE_QUEST,button2=CANCEL,
+    timeout=0,hideOnEscape=1,hasMoneyFrame=1,OnShow=function() QuestInfoFrame.acceptButton:Disable() end,
+    OnAccept=function() GetQuestReward(QuestInfoFrame.itemChoice) PlaySound(SOUNDKIT.IG_QUEST_LIST_COMPLETE) end,
+    OnCancel=declineQuest})
+define("CONFIRM_ACCEPT_PVP_QUEST",{text=CONFIRM_ACCEPT_PVP_QUEST,button1=ACCEPT,button2=CANCEL,timeout=0,hideOnEscape=1,
+    OnAccept=function() AcceptQuest() end,OnCancel=declineQuest,
+    OnShow=function() QuestFrameAcceptButton:Disable() QuestFrameDeclineButton:Disable() end,
+    OnHide=function() QuestFrameAcceptButton:Enable() QuestFrameDeclineButton:Enable() end})
+local function acceptShared() ConfirmAcceptQuest() end
+define("QUEST_ACCEPT",{text=QUEST_ACCEPT,button1=YES,button2=NO,timeout=0,exclusive=1,hideOnEscape=1,OnAccept=acceptShared})
+define("QUEST_ACCEPT_LOG_FULL",{text=QUEST_ACCEPT_LOG_FULL,button1=YES,button2=NO,timeout=0,hideOnEscape=1,OnAccept=acceptShared,
+    OnShow=function(d)
+        if era then d:GetButton1():Disable() return end
+        local count=C_QuestLog and C_QuestLog.GetNumQuestLogEntries or GetNumQuestLogEntries
+        local _,quests=count()
+        d:GetButton1():SetEnabled(quests<MAX_QUESTS)
+    end})
+local function abandon()
+    if era then
+        AbandonQuest()
+        if ClassicExpansionAtLeast(LE_EXPANSION_WRATH_OF_THE_LICH_KING) and QuestLogDetailFrame:IsShown() then
+            HideUIPanel(QuestLogDetailFrame)
+        end
+    else
+        C_QuestLog.AbandonQuest()
+        if QuestLogPopupDetailFrame:IsShown() then HideUIPanel(QuestLogPopupDetailFrame) end
+    end
+    PlaySound(SOUNDKIT.IG_QUEST_LOG_ABANDON_QUEST)
+end
+for _,key in ipairs({"ABANDON_QUEST","ABANDON_QUEST_WITH_ITEMS"}) do
+    define(key,{text=key=="ABANDON_QUEST" and ABANDON_QUEST_CONFIRM or ABANDON_QUEST_CONFIRM_WITH_ITEMS,
+        button1=YES,button2=NO,timeout=0,whileDead=1,exclusive=1,hideOnEscape=1,OnAccept=abandon})
+end
+define("CONFIRM_TALENT_WIPE",{text=era and CONFIRM_TALENT_WIPE or "%s",button1=ACCEPT,button2=CANCEL,hasMoneyFrame=1,
+    exclusive=1,timeout=0,hideOnEscape=1,OnAccept=function() ConfirmTalentWipe() end,
+    OnShow=not era and function(d,data) MoneyFrame_Update(d.MoneyFrame,data.cost) end or nil,
+    OnUpdate=function(d) if not CheckTalentMasterDist() then d:Hide() end end,
+    OnCancel=function() if PlayerTalentFrame then HideUIPanel(PlayerTalentFrame) end end})
+
+local function interaction(key,kind,again)
+    local binder=kind=="Binder"
+    local alert=not binder and 1 or nil
+    local function clear() C_PlayerInteractionManager.ClearInteraction(Enum.PlayerInteractionType[kind]) end
+    define(key,{text=binder and CONFIRM_BINDER or _G["CONFIRM_"..key],button1=ACCEPT,button2=CANCEL,
+        timeout=0,hideOnEscape=1,exclusive=alert,whileDead=alert,showAlert=alert,
+        OnAccept=function(d,data)
+            if again and data then
+                if key=="XP_LOSS_NO_SICKNESS" then d:SetText(again) else d:SetFormattedText(again,data) end
+                d.data=nil
+                return 1
+            end
+            if key~="XP_LOSS_NO_DURABILITY" then
+                C_PlayerInteractionManager.ConfirmationInteraction(Enum.PlayerInteractionType[kind])
+            end
+            if key~="XP_LOSS_NO_SICKNESS" then clear() end
+        end,
+        OnUpdate=function(d)
+            if C_PlayerInteractionManager.IsValidNPCInteraction(Enum.PlayerInteractionType[kind]) then return end
+            if key=="XP_LOSS_NO_DURABILITY" then d:Hide() clear() return end
+            clear()
+            if era or key~="XP_LOSS" then d:Hide() end
+        end,
+        OnCancel=function(d)
+            if key=="XP_LOSS_NO_DURABILITY" then C_PlayerInteractionManager.ClearInteraction()
+            elseif key=="XP_LOSS_NO_SICKNESS" then C_GossipInfo.CloseGossip()
+            else clear() end
+            if binder then d:Hide() end
+        end})
+end
+interaction("CONFIRM_BINDER","Binder")
+interaction("XP_LOSS","SpiritHealer",CONFIRM_XP_LOSS_AGAIN)
+interaction("XP_LOSS_NO_DURABILITY","SpiritHealer",CONFIRM_XP_LOSS_AGAIN_NO_DURABILITY)
+interaction("XP_LOSS_NO_SICKNESS","SpiritHealer",CONFIRM_XP_LOSS_AGAIN_NO_SICKNESS)
+interaction("XP_LOSS_NO_SICKNESS_NO_DURABILITY","SpiritHealer")
+
+local function countdown(format,withName)
+    return function(d,_,seconds)
+        local n,unit=seconds,SECONDS
+        if seconds>=60 then n,unit=math.ceil(seconds/60),MINUTES end
+        if withName then return format:format(d:GetTextFontString().text_arg1,n,unit) end
+        return format:format(n,unit)
+    end
+end
+local function delay() return GetCorpseRecoveryDelay() end
+local function offer(d)
+    d.timeleft=delay()+60
+    local lock
+    if d.which=="RESURRECT_NO_TIMER" then
+        local options=C_DeathInfo.GetSelfResurrectOptions()
+        lock=options and #options>0 and 1 or 5
+    end
+    st.lockDecline(d,lock)
+end
+local function decline(_,_,reason)
+    if reason=="timeout" then TimeoutResurrect() else DeclineResurrect() end
+    if UnitIsDead("player") and not UnitIsControlling("player") then StaticPopup_Show("DEATH") end
+end
+local offers={"RESURRECT","RESURRECT_NO_SICKNESS","RESURRECT_NO_TIMER"}
+for i,key in ipairs(offers) do
+    define(key,{text=i==1 and RESURRECT_REQUEST or RESURRECT_REQUEST_NO_SICKNESS,button1=ACCEPT,button2=DECLINE,
+        StartDelay=i~=3 and delay or nil,button1Pulse=i==3 or nil,
+        GetExpirationText=i~=3 and countdown(i==1 and RESURRECT_REQUEST_TIMER or RESURRECT_REQUEST_NO_SICKNESS_TIMER,true) or nil,
+        OnShow=offer,OnAccept=function() AcceptResurrect() end,OnCancel=decline,
+        timeout=60,whileDead=1,cancels="DEATH",interruptCinematic=1,notClosableByLogout=1,noCancelOnReuse=1,
+        skipGamepadAutoFocus=not era and i==1 and 1 or nil})
+end
+define("SKINNED_REPOP",{text=DEATH_CORPSE_SKINNED,button1=DEATH_RELEASE,button2=DECLINE,OnShow=offer,
+    timeout=0,whileDead=1,interruptCinematic=1,notClosableByLogout=1,OnAccept=function()
+        for _,key in ipairs(offers) do StaticPopup_Hide(key) end
+        RepopMe()
+    end})
+define("RECOVER_CORPSE",{text=RECOVER_CORPSE,button1=ACCEPT,StartDelay=delay,GetExpirationText=countdown(RECOVER_CORPSE_TIMER),
+    OnAccept=function() RetrieveCorpse() return 1 end,timeout=0,whileDead=1,interruptCinematic=1,notClosableByLogout=1,
+    skipGamepadAutoFocus=not era and 1 or nil})
+define("AREA_SPIRIT_HEAL",{text=AREA_SPIRIT_HEAL,button1=CHOOSE_LOCATION,button2=CANCEL,timeout=0,whileDead=1,
+    interruptCinematic=1,notClosableByLogout=1,hideOnEscape=1,timeoutInformationalOnly=1,noCancelOnReuse=1,
+    skipGamepadAutoFocus=not era and 1 or nil,OnShow=function(d) d.timeleft=GetAreaSpiritHealerTime() end,
+    OnAccept=function() OpenWorldMap() return true end,OnCancel=function() CancelAreaSpiritHeal() end,
+    DisplayButton1=function() return IsCemeterySelectionAvailable() end})
+
+local function spectator() return not era and IsActiveBattlefieldArena() and not C_PvP.IsInBrawl() end
+local function recap(d)
+    local b=d:GetButton4()
+    if C_DeathRecap.HasRecapEvents() then
+        b:Enable()
+        b:SetScript("OnEnter",nil)
+        b:SetScript("OnLeave",nil)
+    else
+        b:Disable()
+        b:SetMotionScriptsWhileDisabled(true)
+        b:SetScript("OnEnter",function(button)
+            GameTooltip:SetOwner(button,"ANCHOR_BOTTOMRIGHT")
+            GameTooltip:SetText(DEATH_RECAP_UNAVAILABLE)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave",GameTooltip_Hide)
+    end
+end
+local function deathShow(d)
+    d.timeleft=GetReleaseTimeRemaining()
+    if spectator() then d:SetText(DEATH_RELEASE_SPECTATOR)
+    elseif d.timeleft==-1 then d:SetText(DEATH_RELEASE_NOTIMER) end
+    if era then d.resyncTime=0
+    else
+        d.UpdateRecapButton=d.UpdateRecapButton or recap
+        d:UpdateRecapButton()
+    end
+end
+local function deathHide(d)
+    d:GetButton2().option,d:GetButton3().option=nil,nil
+    if not era then
+        local b=d:GetButton4()
+        b:SetScript("OnEnter",nil)
+        b:SetScript("OnLeave",nil)
+        b:SetMotionScriptsWhileDisabled(false)
+    end
+end
+local function release()
+    if spectator() then
+        local color=ChatTypeInfo.SYSTEM
+        DEFAULT_CHAT_FRAME:AddMessage(ARENA_SPECTATOR,color.r,color.g,color.b,color.id)
+    end
+    RepopMe()
+    if CannotBeResurrected() then return 1 end
+end
+local function setOption(button,choice)
+    if not choice then return end
+    if choice.name then button:SetText(choice.name) end
+    button.option=choice
+    button:SetEnabled(choice.canUse)
+end
+local function updateDeath(d,elapsed)
+    if era then
+        d.resyncTime=d.resyncTime-elapsed
+        if d.resyncTime<=0 then d.timeleft,d.resyncTime=GetReleaseTimeRemaining(),5 end
+    end
+    if IsFalling() and not IsOutOfBounds() then
+        for i=1,3 do d:GetButton(i):Disable() end
+        return
+    end
+    local button=d:GetButton1()
+    local enabled=button:IsEnabled()
+    local suppressed=C_InstanceEncounter.IsEncounterSuppressingRelease()
+    local aura,duration,indefinite
+    if not suppressed then aura,duration,indefinite=HasNoReleaseAura() end
+    button:SetEnabled(not suppressed and not aura)
+    button:SetText(aura and (era or not indefinite) and math.floor(duration) or DEATH_RELEASE)
+    if enabled~=button:IsEnabled() then
+        if enabled then d:SetText(suppressed and CAN_NOT_RELEASE_IN_COMBAT or CAN_NOT_RELEASE_RIGHT_NOW)
+        else
+            d:SetText("")
+            StaticPopupDialogs[d.which].OnShow(d)
+        end
+        d:Resize(d.which)
+    end
+    local a,b=GameDialogDefsUtil.GetSelfResurrectDialogOptions()
+    setOption(d:GetButton2(),a)
+    setOption(d:GetButton3(),b)
+    if not era and d.UpdateRecapButton then d:UpdateRecapButton() end
+end
+define("DEATH",{text=DEATH_RELEASE_TIMER,button1=DEATH_RELEASE,button2=USE_SOULSTONE,button3=USE_SOULSTONE,
+    button4=not era and DEATH_RECAP or nil,selectCallbackByIndex=true,cancelIfNotAllowedWhileDead=true,
+    timeout=0,whileDead=1,interruptCinematic=1,notClosableByLogout=1,noCancelOnReuse=1,hideOnEscape=false,
+    noCloseOnAlt=true,cancels="RECOVER_CORPSE",timeoutInformationalOnly=era and 1 or nil,skipGamepadAutoFocus=not era and 1 or nil,
+    OnShow=deathShow,OnHide=deathHide,OnUpdate=updateDeath,OnButton1=release,
+    OnButton2=function(d,_,reason) return GameDialogDefsUtil.OnResurrectButtonClick(d:GetButton2().option,reason) end,
+    OnButton3=function(d,_,reason) return GameDialogDefsUtil.OnResurrectButtonClick(d:GetButton3().option,reason) end,
+    OnButton4=not era and function() OpenDeathRecapUI() return true end or nil,
+    DisplayButton2=function() local a=GameDialogDefsUtil.GetSelfResurrectDialogOptions() return a~=nil end,
+    DisplayButton3=function() local _,b=GameDialogDefsUtil.GetSelfResurrectDialogOptions() return b~=nil end})

@@ -11,6 +11,187 @@ for _, client in ipairs({ "era", "forever" }) do
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
+    test("settings navigation: "..client.." category groups, selection and search",function()
+        local source
+        local st=utilityClient(function(_,env) source=env end)
+        st.onUIFailure=function(path) error(path) end
+        local box={}
+        function box:SetDataProvider(provider) self.provider=provider end
+        function box:HasDataProvider() return self.provider~=nil end
+        function box:EnumerateDataProviderEntireRange() return self.provider:Enumerate() end
+        function box:FindFrame(item) return item.frame end
+        function box:ScrollToElementData(item) self.selected=item end
+        function box:FindElementDataByPredicate(fn)
+            for _,item in self.provider:Enumerate() do if fn(item) then return item end end
+        end
+        H.stub(ScrollUtil,"InitScrollBoxListWithScrollBar",function(_,_,view) box.view=view end)
+        H.stub(ScrollUtil,"AddManagedScrollBarVisibilityBehavior",function() end)
+        if source then H.stub(source,"ScrollUtil",ScrollUtil) end
+        H.stub(ScrollUtil,"AddSelectionBehavior",function()
+            return {RegisterCallback=function() end,SelectElementData=function(_,item) box.selected=item end}
+        end)
+        local list=Mixin({ScrollBox=box},SettingsCategoryListMixin)
+        list:OnLoad()
+        local game,addon=Settings.CreateCategory("Game"),Settings.CreateCategory("Zulu")
+        local child=addon:CreateSubcategory("Child")
+        list:AddCategory(game,"General")
+        list:AddCategory(addon,nil,true)
+        list:AddCategory(Settings.CreateCategory("Alpha"),nil,true)
+        list:AddCategory(child,nil,true)
+        T.eq(#list:GetAllCategories(),3)
+        T.eq(list.elementList[1].data.label,"General")
+        T.eq(list:GetCategory(child:GetID()),child)
+        T.eq(list:GetCategory(-1),nil)
+        T.raises(function() list:SetCategorySet(3) end)
+        local header={Title=CreateFrame("Frame"):CreateFontString(),DefaultsButton=CreateFrame("Button"),
+            TutorialButton=CreateFrame("Button")}
+        header.TutorialButton.Ring=CreateFrame("Frame")
+        local rows=Mixin({Header=header,ScrollBox=box},SettingsListMixin)
+        local p=Mixin({CategoryList=list,Container={SettingsList=rows},SearchBox=CreateFrame("EditBox"),
+            OutputText=CreateFrame("Frame"):CreateFontString(),ApplyButton=CreateFrame("Button"),modified={},
+            tabsGroup={SelectAtIndex=function(self,n) self.index=n end},categoryLayouts={}},SettingsPanelMixin)
+        p.categoryLayouts[game],p.categoryLayouts[child]=CreateVerticalLayout(),CreateVerticalLayout()
+        function p:Open() self.open=true end
+        function p:DisplayLayout(layout) self.view=layout end
+        function p:FocusContainer() self.focus=true end
+        function p:UnfocusContainer() self.focus=nil end
+        function box:ScrollToElementDataByPredicate(fn) self.match=fn({data={name="Item"}}) end
+        p:SelectFirstCategory()
+        T.eq(header.Title:GetText(),"Game")
+        T.eq(p:OpenToCategory(-1),false)
+        local clicked=0
+        child:SetCategoryTutorialInfo("Help",function() clicked=clicked+1 end)
+        T.ok(p:OpenToCategory(child:GetID(),"Item"))
+        T.ok(box.match and p.open and child:IsExpanded() and addon:IsExpanded())
+        T.eq(not not p.focus,client=="forever")
+        T.eq(list:GetCurrentCategory(),child)
+        T.eq(p.tabsGroup.index,2)
+        T.eq(list.elementList[1].data.category:GetName(),"Alpha")
+        local item=list:FindCategoryElementData(child)
+        T.eq(item.data.indent,10)
+        T.eq(box.selected,item)
+        T.eq(item.frameTemplate,"SettingsCategoryListButtonTemplate")
+        T.eq(item.data.categoryIndex,client=="forever" and 3 or nil)
+        T.eq(header.Title:GetText(),"Child")
+        p.activeCategoryTutorial=true
+        p:SelectCategory(child)
+        T.eq(clicked,0)
+        p:SelectCategory(child,true)
+        T.eq(clicked,1)
+        p.activeCategoryTutorial=nil
+        p:OnSearchTextChanged()
+        local row={parentInitializer={}}
+        function p:FindInitializersMatchingSearchText() return {row,row} end
+        p.SearchBox:SetText("abc")
+        p:OnSearchTextChanged()
+        T.eq(#p.view:GetInitializers(),2)
+        T.eq(p.view:GetInitializers()[1],row.parentInitializer)
+        T.ok(not header.DefaultsButton:IsShown())
+        p.SearchBox:SetText("")
+        p:OnSearchTextChanged()
+        T.ok(header.DefaultsButton:IsShown())
+        T.eq(header.Title:GetText(),"Child")
+    end)
+    test("settings navigation: "..client.." category controls and discard",function()
+        local source
+        local st=utilityClient(function(_,env) source=env end)
+        st.onUIFailure=function(path) error(path) end
+        local function stub(key,value)
+            H.stub(_G,key,value)
+            if source then H.stub(source,key,value) end
+        end
+        local cat=Settings.CreateCategory("Menu")
+        local frame=Mixin(CreateFrame("Button"),SettingsCategoryListButtonMixin)
+        frame.Toggle=CreateFrame("Button")
+        frame.Label=frame:CreateFontString()
+        frame.Texture=frame:CreateTexture()
+        function frame:GetElementData() return {data={category=cat}} end
+        frame:OnLoad()
+        frame.Toggle:Click()
+        T.ok(cat:IsExpanded())
+        frame.Toggle:Click()
+        T.eq(cat:IsExpanded(),false)
+        frame:SetSelected(true)
+        T.eq(frame.Texture:GetAtlas(),"Options_List_Active")
+        frame:SetSelected(false)
+        T.ok(not frame.Texture:IsShown())
+        frame.over=true
+        frame:UpdateStateInternal(false)
+        T.eq(frame.Texture:GetAtlas(),"Options_List_Hover")
+        local h=Mixin({Label=frame.Label,Background=frame.Texture},SettingsCategoryListHeaderMixin)
+        h:Init({data={label="Game",headerIndex=2}})
+        T.eq(h.Label:GetText(),"Game")
+        T.eq(h.Background:GetAtlas(),"Options_CategoryHeader_2")
+        local clicked
+        stub("SettingsPanel",{SelectCategory=function(_,c,force) clicked=force and c end})
+        local link=Mixin({Title=frame.Label,MouseoverOverlay=frame.Texture},SettingsListSearchCategoryMixin)
+        local data=Settings.CreateElementInitializer("SettingsListSearchCategoryTemplate",{category=cat})
+        function link:GetElementData() return data end
+        link:Init(data)
+        T.eq(link.Title:GetText(),"Menu")
+        link:OnLeave()
+        T.ok(not link.MouseoverOverlay:IsShown())
+        link:OnEnter()
+        T.ok(link.MouseoverOverlay:IsShown())
+        link:OnClick()
+        T.eq(clicked,cat)
+        local rows=Mixin({ScrollBox={InputBlocker=CreateFrame("Frame")}},SettingsListMixin)
+        local p=Mixin({Container={SettingsList=rows},SearchBox=CreateFrame("EditBox"),InputBlocker=CreateFrame("Frame"),
+            OutputText=frame.Label,ApplyButton=CreateFrame("Button"),modified={}},SettingsPanelMixin)
+        stub("GetBindingName",function(action) return action end)
+        stub("GetBindingText",function(key) return key end)
+        stub("SETTINGS_BIND_KEY_TO_COMMAND_OR_CANCEL","%s %s")
+        stub("PRIMARY_KEY_UNBOUND_ERROR","primary %s")
+        stub("KEY_UNBOUND_ERROR","secondary %s")
+        stub("KEY_BOUND","ok")
+        stub("KEYBINDINGFRAME_MOUSEWHEEL_ERROR","failed")
+        p:OnKeybindStartedListening("Jump")
+        T.eq(p.OutputText:GetText(),"Jump ESCAPE")
+        T.ok(p.InputBlocker:IsShown() and rows:GetInputBlocker():IsShown())
+        p:OnKeybindUnbindFailed(nil,"Jump",1)
+        T.eq(p.OutputText:GetText(),"primary Jump")
+        p:OnKeybindUnbindFailed(nil,"Jump",2)
+        T.eq(p.OutputText:GetText(),"secondary Jump")
+        p:OnKeybindRebindFailed()
+        T.eq(p.OutputText:GetText(),"failed")
+        p:OnKeybindRebindSuccess()
+        T.eq(p.OutputText:GetText(),"ok")
+        p:OnKeybindStoppedListening()
+        T.ok(not p.InputBlocker:IsShown() and not rows:GetInputBlocker():IsShown())
+        local stopped
+        stub("KeybindListener",{StopListening=function() stopped=true end})
+        function p:TransitionBackOpeningPanel() self.closed=true end
+        local flags=Settings.CommitFlag
+        local function setting(flag,ignore)
+            local s={[flag]=true,[flags.IgnoreApply]=ignore}
+            function s:HasCommitFlag(f) return self[f] end
+            function s:Revert() self.reverted=true; p.modified[self]=nil end
+            p.modified[s]=true
+            return s
+        end
+        local a,b,c=setting(flags.Revertable),setting(flags.Apply),setting(flags.Apply,true)
+        p:ExitWithoutCommit()
+        T.ok(a.reverted and b.reverted and not c.reverted)
+        T.ok(stopped and p.closed and not next(p.modified))
+        stub("C_Glue",{IsOnGlueScreen=function() return true end})
+        stub("InputUtil",{IsGamepadUIEnabled=function() return false end})
+        local modal
+        stub("GlueParent_AddModalFrame",function(f) modal=f end)
+        stub("GlueParent_RemoveModalFrame",function(f) if modal==f then modal=nil end end)
+        stub("GlueParent_CloseSecondaryScreen",function() p.dismissed=true end)
+        p.GameTab,p.AddOnsTab=CreateFrame("Button"),CreateFrame("Button")
+        p.CategoryList={allCategories={},RefreshNewFeatures=function(l) l.refreshed=true end}
+        p.NineSlice={Text=frame.Label}
+        function p:SetFrameStrata(s) self.strata=s end
+        function p:SelectFirstCategory(force) self.forced=force end
+        function p:CallRefreshOnCanvases() self.refreshed=true end
+        p:OnShow()
+        T.ok(p.forced and p.refreshed and p.CategoryList.refreshed)
+        T.ok(not p.GameTab:IsShown() and not p.AddOnsTab:IsShown())
+        T.eq(modal,p)
+        p:OnHide()
+        T.ok(not modal and p.dismissed)
+    end)
     local function audio(title,fn)
         test("audio alerts: "..client.." "..title,function()
             T.finally(H.snapshot())

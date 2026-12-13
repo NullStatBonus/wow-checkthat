@@ -18055,4 +18055,155 @@ for _,client in ipairs({"era","forever"}) do
         end
     end)
 end
+for _,client in ipairs({"era","forever"}) do
+    local function petTest(name,fn)
+        test("pet bar controls: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local g,source=_G,H.uiSourceDir(client)
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=source,clock={start=1},
+                inspectUISource=source and function(_,scope) g=scope end})
+            st.onUIFailure=function(path) error(path) end
+            local bar=Mixin(CreateFrame("Frame"),PetActionBarMixin)
+            local b=Mixin(CreateFrame("CheckButton"),PetActionButtonMixin)
+            b:SetID(1)
+            b.index=2
+            b.icon,b.Flash,b.HotKey=b:CreateTexture(),b:CreateTexture(),b:CreateFontString()
+            b.cooldown,b.AutoCastOverlay=CreateFrame("Cooldown"),CreateFrame("Frame")
+            function b.AutoCastOverlay:ShowAutoCastEnabled(v) self.auto=v end
+            b:SetCheckedTexture(123)
+            bar.actionButtons={b}
+            H.stub(g,"NUM_PET_ACTION_SLOTS",1)
+            H.stub(g,"PetActionBar",bar)
+            fn(g,bar,b)
+        end)
+    end
+    petTest("slot refresh, timers and pet visibility",function(g,bar,b)
+        local visible,mark,range,cd,cancel=true
+        H.stub(g,"GetPetActionInfo",function(i)
+            if i==2 then return "Bite",321,false,false,true,false,42 end
+            return "Attack",123,false,true,true,true,nil,true,false
+        end)
+        H.stub(g,"PetHasActionBar",function() return visible end)
+        H.stub(g,"UnitIsVisible",function() return true end)
+        H.stub(g,"IsPetAttackAction",function() return true end)
+        H.stub(g,"GetPetActionSlotUsable",function() return false end)
+        H.stub(g,"SharedActionButton_RefreshSpellHighlight",function(_,v) mark=v end)
+        H.stub(g,"ActionButton_UpdateRangeIndicator",function(_,checks,inRange) range={checks,inRange} end)
+        H.stub(g,"GetPetActionCooldown",function() return 2,5,1 end)
+        H.stub(g,"CooldownFrame_Set",function(_,...) cd={...} end)
+        H.stub(g.C_ActionBar,"GetPetActionPetBarIndices",function() return {4,1} end)
+        H.stub(g,"ATTACK_BUTTON_FLASH_TIME",.4)
+        H.stub(g,"TOOLTIP_UPDATE_TIME",.2)
+        H.stub(g,"PET_ACTION_HIGHLIGHT_MARKS",{})
+        T.eq(b:HasAction(),"Bite")
+        if client=="forever" then
+            T.eq(GamepadActionBarPetButtonMixin.HasAction(b),"Attack")
+            T.same(GamepadActionBarPetButtonMixin.GetActionButtonInfo(b),b:GetActionButtonInfo())
+            T.same(b:GetActionButtonInfo(),{name="Bite",id=42,texture=321,isToken=false,isActive=false,autoCastAllowed=true,autoCastEnabled=false})
+        end
+        bar:UpdatePetActionHighlightMarks(3)
+        bar:OnLoad()
+        T.eq(mark,2)
+        T.eq(bar.locked,1)
+        T.eq(b.tooltipName,"Attack")
+        T.ok(b:GetChecked() and b:IsFlashing() and b.AutoCastOverlay.auto)
+        T.eq(b:GetCheckedTexture():GetAlpha(),128/255)
+        T.same(cd,{2,5,1})
+        b.Flash:Hide()
+        b:PetActionButtonMixin_OnUpdate(.1)
+        T.ok(b.Flash:IsShown())
+        b:PetActionButtonMixin_OnUpdate(.35)
+        T.eq(b.Flash:IsShown(),false)
+        b:StopFlash()
+        T.eq(b:IsFlashing(),false)
+        bar:OnUpdate(.1)
+        T.same(range,{true,false})
+        T.eq(bar.rangeTimer,.2)
+        bar:ClearPetActionHighlightMarks()
+        bar:OnEvent("UNIT_AURA","pet")
+        T.eq(mark,nil)
+        visible=false
+        bar:OnEvent("UNIT_PET","target")
+        T.eq(bar.locked,1)
+        bar:OnEvent("UNIT_PET","player")
+        T.eq(bar.locked,nil)
+        T.eq(bar:IsShown(),false)
+        b.spellDataLoadedCancelFunc=function() cancel=true end
+        bar:OnHide()
+        T.ok(cancel)
+        T.eq(b.spellDataLoadedCancelFunc,nil)
+    end)
+    petTest("bindings, clicks, drags and art",function(g,bar,b)
+        local key,down,quick,modified,cursor="F1",false,false,false,"item"
+        local calls={}
+        H.stub(g,"GetBindingKey",function(name) T.eq(name,"BONUSACTIONBUTTON1") return key end)
+        H.stub(g,"GetBindingText",function(k) return k end)
+        H.stub(g,"SmallActionButtonMixin",{SmallActionButtonMixin_OnLoad=function() end})
+        H.stub(g,"QuickKeybindButtonTemplateMixin",{QuickKeybindButtonOnClick=function() end,
+            QuickKeybindButtonOnEnter=function() end,QuickKeybindButtonOnLeave=function() end})
+        H.stub(g,"BaseActionButtonMixin",{BaseActionButtonMixin_OnDragStart=function() end,
+            BaseActionButtonMixin_OnEnter=function() end,BaseActionButtonMixin_OnLeave=function() end})
+        H.stub(g,"KeybindFrames_InQuickKeybindMode",function() return quick end)
+        H.stub(g,"GetCVarBool",function() return down end)
+        H.stub(g,"IsModifiedClick",function() return modified end)
+        H.stub(g,"GetCursorInfo",function() return cursor end)
+        H.stub(g,"Settings",{GetValue=function() return true end})
+        for _,name in ipairs({"CastPetAction","TogglePetAutocast","PickupPetAction"}) do
+            H.stub(g,name,function(i) T.eq(i,1) calls[#calls+1]=name end)
+        end
+        function bar:Update() calls[#calls+1]="update" end
+        b:PetActionButtonMixin_OnLoad()
+        T.eq(b.HotKey:GetText(),"F1")
+        key=""
+        b:PetActionButtonMixin_OnEvent("UPDATE_BINDINGS")
+        T.eq(b.HotKey:IsShown(),false)
+        b:SetChecked(true)
+        b:PetActionButtonMixin_PreClick()
+        T.eq(b:GetChecked(),false)
+        b:SetButtonState("NORMAL")
+        bar:PetActionButtonDown(1)
+        T.eq(b:GetButtonState(),"PUSHED")
+        T.eq(#calls,0)
+        bar:PetActionButtonUp(1)
+        down=true
+        bar:PetActionButtonDown(1)
+        T.eq(#calls,2)
+        bar:PetActionButtonUp(1)
+        b:PetActionButtonMixin_OnClick("LeftButton")
+        b:PetActionButtonMixin_OnClick("RightButton")
+        quick=true
+        b:PetActionButtonMixin_OnClick("LeftButton")
+        quick=false
+        b:PetActionButtonMixin_OnDragStart()
+        b:PetActionButtonMixin_OnReceiveDrag()
+        modified=true
+        b:PetActionButtonMixin_OnClick("LeftButton")
+        b:PetActionButtonMixin_OnDragStart()
+        cursor="petaction"
+        b:PetActionButtonMixin_OnReceiveDrag()
+        T.same(calls,{"CastPetAction","CastPetAction","CastPetAction","TogglePetAutocast","PickupPetAction",
+            "PickupPetAction","update","PickupPetAction","update"})
+        H.stub(g,"GetCVar",function() return "0" end)
+        b.tooltipName="Bite"
+        b:PetActionButtonMixin_OnEnter()
+        T.eq(g.GameTooltip:GetOwner(),b)
+        b:PetActionButtonMixin_OnLeave()
+        T.eq(g.GameTooltip:IsShown(),false)
+        bar.BackgroundArtTextures={b.icon}
+        bar:SetBackgroundArtShown(false)
+        T.eq(b.icon:IsShown(),false)
+        H.stub(g,"MainMenuBar",CreateFrame("Frame"))
+        function bar:IsInDefaultPosition() return true end
+        function bar:IsSystemSettingDefault() return true end
+        T.ok(bar:ShouldShowBackgroundArt())
+        if client=="forever" then
+            local event
+            function bar:HideBase() self:Hide() end
+            H.stub(g,"EventRegistry",{TriggerEvent=function(_,...) event={...} end})
+            bar:GamepadModeVisibilityHandler(false)
+            T.same(event,{"PetActionBar.GamepadVisibilityHandler",false})
+        end
+    end)
+end
 W.finish()

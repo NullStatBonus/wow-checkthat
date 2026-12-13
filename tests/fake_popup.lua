@@ -311,24 +311,31 @@ function st.installPopupCallbacks()
     end
     -- Blizzard_StaticPopup_Game/GameDialogDefs.lua. The normal summon
     -- temporarily locks decline. Scenario and starting-area offers do not.
-    local function lockDecline(d)
-        local button = d:GetButton2()
-        local label, escape = button:GetText(), d.hideOnEscape
-        button:Disable()
-        d.hideOnEscape = false
-        local fmt = g.CreateFromMixins(g.SecondsFormatterMixin)
+    local function lockDecline(d,seconds)
+        if d.ticker then d.ticker:Cancel() end
+        local button=d:GetButton2()
+        local label=button:GetText()
+        d.originalHideOnEscape,d.hideOnEscape=d.hideOnEscape,false
+        d.declineTimeLeft=seconds or .5
+        local fmt=g.CreateFromMixins(g.SecondsFormatterMixin)
         fmt:Init(0,g.SecondsFormatter.Abbreviation.OneLetter,true)
         fmt:SetStripIntervalWhitespace(true)
-        button:SetText(("%s (%s)"):format(label,fmt:Format(.5)))
-        local token = {}
-        d.declineLock = token
-        g.C_Timer.After(.5,function()
-            if d.declineLock ~= token then return end
-            d.declineLock, d.hideOnEscape = nil, escape
+        local function update()
+            button:Disable()
+            button:SetText(("%s (%s)"):format(label,fmt:Format(d.declineTimeLeft)))
+        end
+        update()
+        d.ticker=g.C_Timer.NewTicker(.5,function()
+            d.declineTimeLeft=d.declineTimeLeft-.5
+            if d.declineTimeLeft>0 then update() return end
+            d.ticker:Cancel()
             button:Enable()
             button:SetText(label)
+            d.hideOnEscape=d.originalHideOnEscape
+            d.originalHideOnEscape,d.declineTimeLeft,d.ticker=nil,nil,nil
         end)
     end
+    st.lockDecline=lockDecline
     local function showSummon(d)
         d.timeleft = g.C_SummonInfo.GetSummonConfirmTimeLeft()
         if d.which == "CONFIRM_SUMMON" then lockDecline(d) end
@@ -566,7 +573,10 @@ function popup.initEdit(d)
     end
 end
 function popup.prepare(d, info)
-    d.declineLock = nil
+    if d.ticker then
+        d.ticker:Cancel()
+        d.originalHideOnEscape,d.declineTimeLeft,d.ticker=nil,nil,nil
+    end
     if (info.hasMoneyFrame or d.which == "GOSSIP_CONFIRM") and not rawget(d,"MoneyFrame") then
         d.MoneyFrame = g.CreateFrame("Frame",nil,d)
         for _, coin in ipairs({"GoldButton","SilverButton","CopperButton"}) do
