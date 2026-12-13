@@ -4,6 +4,133 @@ local ns, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local both, helpers, handled, HB = W.both, W.helpers, W.handled, W.HB
+do
+    local function pin(kind)
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir("forever")})
+        st.onUIFailure=function(path,err) error(path.." "..tostring(err)) end
+        local p=Mixin(CreateFrame("Button"),_G[kind or "VignettePinMixin"])
+        p.Texture,p.HighlightTexture=p:CreateTexture(),p:CreateTexture()
+        function p:GetMap() return self.map end
+        p.map={GetMapID=function() return 19 end,RemovePin=function(self,b) self.removed=b end}
+        function p:SetPosition(x,y) self.x,self.y=x,y end
+        function p:ApplyCurrentAlpha() self:Show() end
+        function p:ApplyCurrentScale() self.scaled=true end
+        function p:AddIconWidgets() self.widgets=self.iconWidgetSet end
+        function p:UseFrameLevelType(key,i) self.levelKey,self.index=key,i end
+        function p:IsSuperTrackingExternallyHandled() return true end
+        H.stub(C_VignetteInfo,"GetVignettePosition",function(id,map)
+            if id=="v" and map==19 then return CreateVector2D(.2,.6),1 end
+        end)
+        return p,{type=Enum.VignetteType.Normal,name="Rare",objectGUID="npc",vignetteID=42,atlasName="icon",
+            inFogOfWar=true,isUnique=true,iconWidgetSet=7,dataProvider={forcedPinHighlightType=5}}
+    end
+    test("vignette pin gaps: acquisition, tracking, fog and unique visibility",function()
+        local p,i=pin()
+        T.eq(p:DoesSuperTrackDataMatch(nil),false)
+        p.Texture:SetSize(20,30)
+        p:OnAcquired("v",i,4)
+        T.eq(p:GetSuperTrackAccessorAPIName(),"GetSuperTrackedVignette")
+        T.eq(p:GetSuperTrackMutatorAPIName(),"SetSuperTrackedVignette")
+        T.eq(p:DoesSuperTrackDataMatch("v"),true)
+        T.eq(p:DoesSuperTrackDataMatch("x"),false)
+        T.eq(p:GetVignetteName(),"Rare")
+        T.eq(p:GetVignetteID(),42)
+        T.eq(p:GetObjectGUID(),"npc")
+        T.eq(p:GetVignetteGUID(),"v")
+        T.eq(p:GetVignetteType(),i.type)
+        T.eq(p:IsUnique(),true)
+        T.eq(p.widgets,7)
+        T.eq(p:GetHighlightType(),5)
+        T.eq(p:GetPinHighlightTexture(),p.Texture)
+        T.eq(p.levelKey,"PIN_FRAME_LEVEL_VIGNETTE")
+        T.eq(p.index,4)
+        T.eq(p.HighlightTexture:GetAtlas(),"icon")
+        T.eq(p:GetHeight(),p.Texture:GetHeight())
+        T.eq(p.Texture:GetAlpha(),140/255)
+        p:UpdateFogOfWar({})
+        T.eq(p.Texture:GetAlpha(),1)
+        T.eq(p.x,.2)
+        T.eq(p.y,.6)
+        T.eq(p:IsShown(),false)
+        p:OnCanvasScaleChanged()
+        T.eq(p.scaled,true)
+        T.eq(p:IsShown(),false)
+        p:UpdatePosition(true)
+        T.eq(p:IsShown(),true)
+        p:SetAlpha(.04)
+        p:UpdatePosition(true)
+        T.eq(p:IsShown(),false)
+        p.vignetteGUID="missing"
+        p:OnCanvasScaleChanged()
+        T.eq(p:IsShown(),false)
+        p:Remove()
+        T.eq(p.map.removed,p)
+    end)
+    test("vignette pin gaps: quest highlights and tooltip data",function()
+        local p,i=pin("VignettePinPOIButtonMixin")
+        function p:SetVignette(v) self.id=v end
+        function p:SetMapPinInfo(info) self.pinInfo=info end
+        function p:ApplyTextures() end
+        i.mapPin,i.type,i.rewardQuestID={},Enum.VignetteType.PvPBounty,0
+        p:OnAcquired("v",i,3)
+        T.eq(p.id,"v")
+        T.eq(p.pinInfo,i.mapPin)
+        T.eq(p.hasTooltip,true)
+        T.eq(p:GetRewardQuestID(),nil)
+        T.eq(p:GetHighlightType(),MapPinHighlightType.None)
+        i.rewardQuestID=71
+        function i.dataProvider:GetBountyInfo() return nil,2,BountyFrameType.ActivityTracker end
+        H.stub(C_TaskQuest,"GetQuestInfoByQuestID",function(q) if q==71 then return "Quest",2 end end)
+        T.eq(p:GetHighlightType(),MapPinHighlightType.SupertrackedHighlight)
+        H.stub(C_VignetteInfo,"GetHealthPercent",function(v) if v=="v" then return .41 end end)
+        T.eq(p:GetRemainingHealthPercentageString(),FormatPercentage(.41,true))
+        H.stub(_G,"VIGNETTE_SUGGESTED_GROUP_NUM_RANGE","%d to %d")
+        H.stub(C_VignetteInfo,"GetRecommendedGroupSize",function(v) if v=="v" then return 2,5 end end)
+        T.eq(p:GetRecommendedGroupSizeString(),"2 to 5")
+        local title
+        H.stub(_G,"GameTooltip_SetTitle",function(_,s) title=s end)
+        function p:DisplayPvpBountyTooltip() return false end
+        function p:OnLegendPinMouseEnter() self.hover=true end
+        function p:OnLegendPinMouseLeave() self.hover=false end
+        p:OnMouseEnter()
+        T.eq(title,RETRIEVING_DATA)
+        T.eq(p.hover,true)
+        i.type=Enum.VignetteType.Normal
+        p:UpdateTooltip()
+        T.eq(title,"Rare")
+        p:OnMouseLeave()
+        T.eq(p.hover,false)
+        T.eq(GameTooltip:IsShown(),false)
+    end)
+    test("vignette pin gaps: flight rotation, anchors and removal",function()
+        local p=pin("FyrakkFlightVignettePinMixin")
+        p.Textures={p.Texture}
+        p.Texture:SetSize(20,40)
+        p.Texture:SetPoint("CENTER",p,"CENTER",5,-10)
+        p.Anim={Play=function(self) self.played=true end}
+        function p:SetScalingLimits(a,b,c) self.maximum=c end
+        p:OnLoad()
+        T.eq(p.maximum,1.2)
+        T.eq(p.Anim.played,true)
+        T.eq(p.Texture.rotationVector.x,.25)
+        T.eq(p.Texture.rotationVector.y,.75)
+        p.vignetteGUID="v"
+        p:UpdatePosition()
+        T.eq(p.Texture:GetRotation(),1)
+        T.eq(p:IsShown(),true)
+        p.SuperTrackGlow,p.SuperTrackMarker=p.Texture,p.HighlightTexture
+        function p:IsSuperTracked() return true end
+        p:UpdateSuperTrackTextureAnchors()
+        T.eq(p.SuperTrackGlow:GetNumPoints(),2)
+        T.eq(select(5,p.SuperTrackMarker:GetPoint()),-15)
+        p:Remove()
+        T.eq(p:IsShown(),false)
+        T.eq(p.map.removed,nil)
+    end)
+end
+
 
 do
     local function start(client)

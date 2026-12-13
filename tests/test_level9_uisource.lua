@@ -11357,4 +11357,370 @@ for _,client in ipairs({"era","forever"}) do
         T.ok(UnitPopupChatDemoteButtonMixin:CanShow(c))
     end)
 end
+for _,client in ipairs({"era","forever"}) do
+    test("world control gaps: "..client.." buttons route size changes and preserve initial state",function()
+        trackingClient(client)
+        local era=client=="era"
+        local buttons={
+            SetOnMaximizedCallback=function(b,f) b.max=f end,
+            SetOnMinimizedCallback=function(b,f) b.min=f end,
+            Hide=function(b) b.hidden=true end,
+        }
+        local m=CreateFromMixins(WorldMapMixin)
+        m.BorderFrame={MaximizeMinimizeFrame=buttons}
+        m.MaximizeMinimizeFrame=buttons
+        H.stub(_G,"C_GameRules",{IsGameRuleActive=function() return true end})
+        m:SetupMinimizeMaximizeButton()
+        T.eq(m.minimizedWidth,era and 610 or 702)
+        T.eq(m.minimizedHeight,era and 438 or 534)
+        if era then
+            T.eq(m:IsMaximized(),nil)
+            T.eq(m.maximizedWidth,1024)
+            T.eq(m.maximizedHeight,768)
+        else
+            T.eq(m:IsMaximized(),false)
+            T.eq(m:IsMinimized(),false)
+            T.eq(m.questLogWidth,333)
+            T.ok(buttons.hidden)
+        end
+        function m:HandleUserActionMaximizeSelf() self.isMaximized=true end
+        function m:HandleUserActionMinimizeSelf() self.isMaximized=false end
+        buttons.max()
+        T.ok(m:IsMaximized())
+        buttons.min()
+        T.eq(m:IsMaximized(),false)
+        if not era then T.ok(m:IsMinimized()) end
+    end)
+end
+
+test("world control gaps: era toggle follows preference and dismisses opacity",function()
+    trackingClient("era")
+    local m=Mixin(CreateFrame("Frame"),WorldMapMixin)
+    H.stub(_G,"OpacityFrame",CreateFrame("Frame"))
+    H.stub(_G,"ShowUIPanel",function(f) f:Show() end)
+    H.stub(_G,"HideUIPanel",function(f) f:Hide() end)
+    H.stub(_G,"UpdateUIPanelPositions",function(f) T.eq(f,m) end)
+    function m:SynchronizeDisplayState() self.full=self:IsMaximized() end
+    function m:OnFrameSizeChanged() self.resized=(self.resized or 0)+1 end
+    m:Hide()
+    SetCVar("miniWorldMap",0)
+    m:HandleUserActionToggleSelf()
+    T.ok(m:IsShown() and m.full)
+    T.eq(OpacityFrame:IsShown(),false)
+    m:HandleUserActionMinimizeSelf()
+    T.eq(m.full,false)
+    T.ok(GetCVarBool("miniWorldMap"))
+    m:HandleUserActionToggleSelf()
+    T.eq(m:IsShown(),false)
+    m:HandleUserActionMaximizeSelf()
+    T.ok(m.full and m:IsShown())
+    T.eq(m.resized,3)
+    T.eq(GetCVarBool("miniWorldMap"),false)
+end)
+
+test("world control gaps: era continent lookup stops at world and resolves zone parent",function()
+    trackingClient("era")
+    local m=CreateFromMixins(WorldMapMixin)
+    local info={mapID=7,parentMapID=8,mapType=Enum.UIMapType.World}
+    function m:GetMapID() return 7 end
+    H.stub(C_Map,"GetMapInfo",function(id)
+        if id==7 then return info end
+        if id==8 then return {mapID=8,parentMapID=0,mapType=Enum.UIMapType.Continent} end
+    end)
+    H.stub(MapUtil,"GetMapParentInfo",function(id,kind)
+        T.eq(id,7)
+        T.eq(kind,Enum.UIMapType.Continent)
+        return {mapID=8}
+    end)
+    T.eq(m:GetCurrentMapContinent(),nil)
+    info.mapType=Enum.UIMapType.Continent
+    T.eq(m:GetCurrentMapContinent(),info)
+    info.mapType=Enum.UIMapType.Zone
+    T.eq(m:GetCurrentMapContinent().mapID,8)
+end)
+
+test("world control gaps: forever gamepad motion and quest focus events",function()
+    trackingClient("forever")
+    local m=CreateFromMixins(WorldMapMixin)
+    local events={}
+    function m:TriggerEvent(...) events[#events+1]={...} end
+    m:SetFocusedQuestID(7)
+    m:SetHighlightedQuestID(9)
+    m:ClearFocusedQuestID()
+    m:ClearHighlightedQuestID()
+    T.same(events,{{"SetFocusedQuestID",7},{"SetHighlightedQuestID",9},{"ClearFocusedQuestID"},{"ClearHighlightedQuestID"}})
+    m.ScrollContainer={
+        SetGamepadPanMagnitude=function(_,n) m.pan=n end,
+        SetGamepadZoom=function(_,n) m.zoom=n end,
+    }
+    m:GamepadPanSpeed(.3,.4)
+    T.eq(m.pan,.5)
+    m:GamepadPanSpeed(-1,1)
+    T.eq(m.pan,1)
+    m:GamepadZoom(1,-.5)
+    T.eq(m.zoom,-(.5^1.8))
+    function m:ClickHoveredPins() self.clicked=true end
+    function m:NavigateToGamepadCursor() self.moved=self.clicked end
+    m:GamepadMapClick()
+    T.ok(m.moved)
+end)
+
+test("world control gaps: forever overlay refresh completes before post refresh",function()
+    trackingClient("forever")
+    local m=Mixin(CreateFrame("Frame"),WorldMapMixin)
+    local a=m:AddOverlayFrame(nil,"Frame")
+    local b=m:AddOverlayFrame(nil,"Frame","CENTER",a,"CENTER",1,2)
+    T.eq(a.relativeFrame,m)
+    T.eq(b.relativeFrame,a)
+    m:SetOverlayFrameLocation(b,Enum.MapOverlayDisplayLocation.BottomRight)
+    local point,relative,_,x,y=b:GetPoint()
+    T.eq(point,"BOTTOMRIGHT")
+    T.eq(relative,a)
+    T.eq(x,-18)
+    T.eq(y,15)
+    local order=""
+    function a:Refresh() order=order.."a" end
+    function b:Refresh() order=order.."b" end
+    function a:PostRefresh() order=order.."p" end
+    m:RefreshOverlayFrames()
+    T.eq(order,"abp")
+end)
+
+-- Source callbacks resolve mixins and navigation helpers in the loader's private environment.
+local function worldMapEnv(client)
+    trackingClient(client or "forever")
+    local fn=WorldMapMixin.OnEvent
+    for i=1,debug.getinfo(fn,"u").nups do
+        local key,inner=debug.getupvalue(fn,i)
+        if key=="inner" then return getfenv(inner) end
+    end
+    return _G
+end
+
+test("world control gaps: forever layout, tutorial and display events",function()
+    local env=worldMapEnv()
+    local parent=CreateFrame("Frame")
+    parent:SetSize(732,900)
+    local m=Mixin(CreateFrame("Frame",nil,parent),WorldMapMixin)
+    H.stub(env,"SetUIPanelAttribute",function(_,key,v) m.clamp=v end)
+    H.stub(env,"UpdateUIPanelPositions",function() end)
+    H.stub(env,"MaximizeUIPanel",function() end)
+    H.stub(env,"RestoreUIPanelArea",function() end)
+    H.stub(env,"C_GameRules",{IsGameRuleActive=function() return false end})
+    H.stub(env,"InputUtil",{IsGamepadUIEnabled=function() return false end})
+    H.stub(env,"MapCanvasMixin",{OnEvent=function(_,e) m.event=e end})
+    H.stub(env,"EventRegistry",{TriggerEvent=function(_,e) m.change=e end})
+    m.BorderFrame={Tutorial=CreateFrame("Frame"),Bg=CreateFrame("Frame"),TopTileStreaks=CreateFrame("Frame"),
+        SetTitle=function(b,t) b.title=t end,SetBorder=function(b,s) b.border=s end,
+        SetPortraitShown=function(b,s) b.portrait=s end,SetPortraitToAsset=function(b,s) b.asset=s end}
+    m.NavBar,m.TitleCanvasSpacerFrame,m.BlackoutFrame=CreateFrame("Frame"),CreateFrame("Frame"),CreateFrame("Frame")
+    m.minimizedWidth,m.minimizedHeight=702,534
+    function m:OnFrameSizeChanged() self.changed=true end
+    function m.BorderFrame.Tutorial:CheckAndShowTooltip() self.help=true end
+    function m.BorderFrame.Tutorial:CheckAndHideHelpInfo() self.help=false end
+    m:SetupTitle()
+    T.eq(m.BorderFrame.Bg:GetParent(),m)
+    T.eq(m.BorderFrame.TopTileStreaks:IsShown(),false)
+    m:CheckAndShowTutorialTooltip()
+    T.ok(m.BorderFrame.Tutorial.help)
+    m:CheckAndHideTutorialHelpInfo()
+    T.eq(m.BorderFrame.Tutorial.help,false)
+    m:OnEvent("VARIABLES_LOADED")
+    T.ok(m.needUpdateDisplayState)
+    m:Maximize()
+    T.eq(m.change,"WorldMapMaximized")
+    T.eq(m:GetWidth(),702)
+    T.eq(m:GetHeight(),534)
+    T.eq(m.clamp,183)
+    T.ok(m.BlackoutFrame:IsShown() and m.changed)
+    T.eq(m.BorderFrame.Tutorial:IsShown(),false)
+    parent:SetWidth(600)
+    m:OnEvent("UI_SCALE_CHANGED")
+    T.eq(m.event,"UI_SCALE_CHANGED")
+    T.eq(m:GetWidth(),570)
+    m:Minimize()
+    T.eq(m.change,"WorldMapMinimized")
+    T.eq(m.clamp,nil)
+    T.ok(m.BorderFrame.Tutorial:IsShown() and m.BorderFrame.portrait)
+    T.eq(m.BlackoutFrame:IsShown(),false)
+    H.stub(env,"QuestMapFrame",CreateFrame("Frame"))
+    m:AttachQuestLog()
+    T.eq(m.QuestLog:GetParent(),m)
+    T.eq(m.QuestLog:IsShown(),false)
+    m.SidePanelToggle={OnClick=function() m.QuestLog:SetShown(not m.QuestLog:IsShown()) end}
+    m:ShowQuests()
+    m:ShowQuests()
+    m.questLogWidth=333
+    m:UpdateSpacerFrameAnchoring()
+    T.eq(select(4,m.TitleCanvasSpacerFrame:GetPoint()),-336)
+    m:HideQuests()
+    m:HideQuests()
+    T.eq(m.QuestLog:IsShown(),false)
+end)
+
+test("world control gaps: forever quest selection, back and filters",function()
+    local env=worldMapEnv()
+    local m=CreateFromMixins(WorldMapMixin)
+    local button={questID=7,ResetButton={Click=function() m.reset=true end},
+        Click=function() m.clicked=true end,OpenMenu=function() m.menu=true end}
+    H.stub(env,"SmartNavigation",{GetCurrentButton=function() return button end,
+        SelectFirstButton=function() m.first=true end,SelectButton=function(_,b) m.selected=b end,
+        AttemptClose=function() m.close=true end,RefreshButtonGroups=function() m.refresh=true end})
+    H.stub(env,"InputUtil",{IsGamepadUIEnabled=function() return true end})
+    H.stub(env,"QuestMapFrame",{DetailsFrame=CreateFrame("Frame"),
+        QuestsFrame={DetailsFrame={BackFrame={BackButton={Click=function() m.back=true end}}}}})
+    H.stub(env,"QuestScrollFrame",{SearchBox=CreateFrame("EditBox")})
+    H.stub(env,"QuestScrollFrameClearButton",{Click=function() m.clear=true end})
+    H.stub(env,"RunBinding",function(b) m.binding=b end)
+    H.stub(env,"C_QuestLog",{GetNumQuestLogEntries=function() return 2 end})
+    H.stub(env,"QuestMapQuestOptions_TrackQuest",function(id) m.tracked=id end)
+    H.stub(env,"C_SuperTrack",{GetSuperTrackedQuestID=function() return m.super end,
+        ClearAllSuperTracked=function() m.super=nil end,SetSuperTrackedQuestID=function(id) m.super=id end})
+    function m:FocusQuests() self.currentFocus="Quest" end
+    function m:FocusDetails() self.currentFocus="Details" end
+    function m:IsShown() return true end
+    m.questDetailsFooter={Refresh=function() m.footer=true end}
+    m:FocusQuestLogFromMap()
+    T.ok(m:IsQuestDetailsFocused())
+    m:OnQuestLogUpdate()
+    T.ok(m.footer)
+    m:GamepadBack()
+    T.ok(m.back and m.first and m.refresh)
+    env.QuestMapFrame.DetailsFrame:Hide()
+    m:OnCloseQuestDetails()
+    T.ok(m:IsQuestFocused())
+    m:GamepadBack()
+    T.ok(m.close and m:IsTrackFocusContextActionValid())
+    m:TrackSelectedQuest()
+    T.eq(m.tracked,7)
+    m:FocusSelectedQuest()
+    T.eq(m.super,7)
+    m:FocusSelectedQuest()
+    T.eq(m.super,nil)
+    m:SelectArea()
+    m:SelectFilters()
+    m:ResetMapFilters()
+    T.ok(m.clicked and m.menu and m.reset)
+    m:FocusSearchBox()
+    T.eq(m.selected,env.QuestScrollFrame.SearchBox)
+    m:QuestLogHandleBack()
+    T.ok(m.clear)
+    m:FocusSearchBox()
+    T.eq(m.selected:HasFocus(),false)
+    m:OnOpenQuestDetails()
+    T.ok(m:IsQuestDetailsFocused() and m:ShouldCombineMapAndQuestMenu())
+    m:HandleMainMenu()
+    T.eq(m.binding,"OPENRADIAL")
+    m:HandleUnfocus()
+    T.eq(m.binding,"TOGGLEUIFOCUS")
+    m.QuestLog={OnButtonSelected=function(_,b) m.choice=b end}
+    m:OnButtonSelected(button)
+    T.eq(m.choice,button)
+    m.BorderFrame={MaximizeMinimizeFrame={
+        Maximize=function() m.isMaximized=true end,Minimize=function() m.isMaximized=false end}}
+    H.stub(env,"GamepadMode",{FrameControlsManager={ToggleFrameControls=function(_,v) m.controls=v end}})
+    function m:UpdateStateChangeIndicators() self.updated=true end
+    m:ToggleFullMap()
+    T.eq(m.controls,false)
+    m:ToggleFullMap()
+    T.ok(m.updated and m.controls)
+    H.stub(env,"MapCanvasMixin",{IsCanvasMouseFocus=function() return false end})
+    T.eq(m:IsCanvasMouseFocus(),false)
+    m.currentFocus="Map"
+    T.ok(m:IsCanvasMouseFocus())
+    m.WorldMapTrackingOptionsButton={IsMenuOpen=function() return false end,
+        MouseDown=function() m.down=true end,MouseUp=function() m.up=m.down end}
+    m:HandleMainMenu()
+    T.ok(m.up and m:IsCanvasGamepadFocus())
+    T.eq(m.binding,"TOGGLEUIFOCUS")
+end)
+
+test("world control gaps: forever area navigation limits and close callback",function()
+    local env=worldMapEnv()
+    local m=CreateFromMixins(WorldMapMixin)
+    local buttons={}
+    for i=1,3 do buttons[i]=CreateFrame("Button") end
+    local registrations=0
+    for i=2,3 do
+        buttons[i].MenuArrowButton={Event={OnMenuClose="close"},
+            RegisterCallback=function(_,_,f,owner) registrations=registrations+1; m.close=function() f(owner) end end,
+            OpenMenu=function() m.index=i end}
+    end
+    H.stub(env,"NavBar_GetButton",function(_,i) return buttons[i] end)
+    H.stub(env,"NavBar_GetNumButtons",function() return #buttons end)
+    H.stub(env,"GamepadMode",{ActivateBindingGroup=function() m.active=true end,DeactivateBindingGroup=function() m.active=false end})
+    m.NavBar={GamepadPreviousAreaIcon=CreateFrame("Button"),GamepadNextAreaIcon=CreateFrame("Button")}
+    T.eq(m:IsCurrentAreaDropdownContextValid(),buttons[3].MenuArrowButton)
+    m:OpenCurrentAreaDropdownList()
+    T.eq(m.index,3)
+    T.ok(m.active)
+    T.eq(m.NavBar.GamepadNextAreaIcon:IsEnabled(),false)
+    m:OpenPreviousDropdownList()
+    m:OpenPreviousDropdownList()
+    T.eq(m.index,2)
+    T.eq(m.NavBar.GamepadPreviousAreaIcon:IsEnabled(),false)
+    m:OpenNextDropdownList()
+    T.eq(m.currentNavBarIndex,3)
+    T.eq(registrations,2)
+    m.close()
+    T.eq(m.currentNavBarIndex,nil)
+    T.eq(m.active,false)
+    T.eq(m.NavBar.GamepadNextAreaIcon:IsShown(),false)
+end)
+
+for _,client in ipairs({"era","forever"}) do
+    test("world control gaps: "..client.." map change refreshes client controls",function()
+        local env=worldMapEnv(client)
+        local m=CreateFromMixins(WorldMapMixin)
+        H.stub(env,"MapCanvasMixin",{
+            OnMapChanged=function() m.changed=true end,
+            OnShow=function() m.shown=true end,
+            OnHide=function() m.shown=false end,
+            OnEvent=function() m.event=true end,
+        })
+        H.stub(env,"C_MapInternal",{SetDebugMap=function(id) m.debugMap=id end})
+        function m:GetMapID() return 7 end
+        if client=="era" then
+            H.stub(env,"MapUtil",{GetDisplayableMapForPlayer=function() return 7 end})
+            H.stub(env,"PlaySound",function() m.sounds=(m.sounds or 0)+1 end)
+            H.stub(env,"GetCVarBool",function() return true end)
+            H.stub(env,"WorldMapZoomOutButton",{Enable=function() m.enabled=true end})
+            H.stub(env,"WorldMapFrame_SetMapName",function() m.named=true end)
+            m.menus=0
+            for _,name in ipairs({"WorldMapContinentDropdown","WorldMapZoneDropdown","WorldMapZoneMinimapDropdown"}) do
+                H.stub(env,name,{GenerateMenu=function() m.menus=m.menus+1 end})
+            end
+            function m:GetCurrentMapContinent() return {mapID=8} end
+            function m:SetMapID(id) self.map=id end
+            function m:ResetZoom() self.reset=true end
+            m.MaximizeMinimizeFrame={Minimize=function() m.mini=true end}
+            m:OnShow()
+            T.eq(m.map,7)
+            T.ok(m.shown and m.reset and m.mini)
+            m:OnEvent("VARIABLES_LOADED")
+            m:OnMapChanged()
+            T.eq(m.menus,3)
+            T.ok(m.event and m.enabled and m.named)
+            m:OnHide()
+            T.eq(m.shown,false)
+            T.eq(m.sounds,2)
+        else
+            H.stub(env,"InputUtil",{IsGamepadUIEnabled=function() return true end})
+            m.worldMapFooter={Refresh=function() m.footer=true end}
+            function m:RefreshQuestLog() self.refreshed=true end
+            m:OnMapChanged()
+            T.ok(m.footer and m.refreshed)
+            m.WorldMapTrackingOptionsButton=CreateFrame("Frame")
+            m.WorldMapTrackingPinButton=CreateFrame("Frame")
+            m.NavBar=CreateFrame("Frame")
+            function m:GetCanvasContainer() return self.NavBar end
+            m:AdjustOverlayFrames()
+            T.eq(m.WorldMapTrackingOptionsButton:GetPoint(),"LEFT")
+            T.eq(m.WorldMapTrackingPinButton:GetPoint(),"TOPLEFT")
+        end
+        T.ok(m.changed)
+        T.eq(m.debugMap,7)
+    end)
+end
+
 W.finish()

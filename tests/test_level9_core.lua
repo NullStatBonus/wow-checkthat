@@ -9609,4 +9609,242 @@ for _, client in ipairs({"era", "forever"}) do
     end)
 end
 
+local function visualTest(name, fn)
+    test("visual alert gaps: forever " .. name, function()
+        T.finally(H.snapshot())
+        local st = H.stubClient({client=assert(H.clientSurface("forever",".")), widgets=true,
+            gameData=true, level8=true, level9=true, uiSource=H.uiSourceDir("forever")})
+        st.onUIFailure = function(path) error(path) end
+        fn(st)
+    end)
+end
+
+visualTest("targets sort by priority then creation ID and relevel on removal", function()
+    local target = Mixin(CreateFrame("Frame"), VisualAlertTargetMixin)
+    T.eq(target:GetReferenceSize(), 32)
+    T.eq(target:GetVisualAlertAnchorScale(), 1)
+    T.eq(target:GetAlertTargetFrame(), target)
+    T.eq(target:GetAlertContainer(), nil)
+    target:RemoveAlert({})
+    target:SetFrameLevel(20)
+    local function attach(priority)
+        local alert = Mixin(CreateFrame("Frame"), VisualAlertMixin)
+        alert.alertPriority = priority
+        alert:SetAlertTarget(target)
+        T.eq(alert:GetAlertTargetFrame(), target)
+        T.eq(alert:GetParent(), target)
+        T.eq(alert:GetAnchorScale(), 1)
+        return alert
+    end
+    local a, b, c = attach(), attach(), attach(-1)
+    local list = target:GetAlertContainer()
+    T.eq(list, target:GetOrCreateAlertContainer())
+    T.eq(list[1], c)
+    T.eq(list[2], a)
+    T.eq(list[3], b)
+    T.eq(b:GetFrameLevel(), 23)
+    local id = c:GetAlertID()
+    c:ClearAlertTarget()
+    T.eq(c:GetAlertTarget(), nil)
+    T.eq(c.alertID, nil)
+    T.ok(c:GetAlertID() > id)
+    T.eq(a:GetFrameLevel(), 21)
+    T.eq(#list, 2)
+end)
+
+visualTest("toast manager gates display, pause and close", function()
+    local m = CreateFromMixins(EventToastManagerFrameMixin)
+    local refresh, first, played = 0
+    function m:UpdateOnUpdateRegistration() refresh = refresh + 1 end
+    function m:DisplayToast(v) first = v end
+    m:OnEvent("DISPLAY_EVENT_TOASTS")
+    T.eq(first, true)
+    local t = Mixin(CreateFrame("Frame"), EventToastAnimationsMixin)
+    m.currentDisplayingToast = t
+    T.eq(m:IsCurrentlyToasting(), t)
+    first = false
+    m:OnEvent("DISPLAY_EVENT_TOASTS")
+    T.eq(first, false)
+    t.hideAnim = {Stop=function() played=false end, Play=function() played=true end,
+        anim1={SetStartDelay=function(self,d) self.delay=d end, GetStartDelay=function(self) return self.delay end}}
+    t.showAnim = {Finish=function(self) self.finished=true end}
+    function t:GetParent() return m end
+    m:SetPaused(true)
+    T.eq(m:ShouldPause(), true)
+    t:SetAlpha(0)
+    m:PauseAnimations()
+    T.eq(played, nil)
+    t:SetAlpha(0.5)
+    m:PauseAnimations()
+    T.ok(m:AnimationsPaused() and m:AreAnimationsPaused() and t.showAnim.finished)
+    T.eq(t:GetAlpha(), 1)
+    t:SetSuppressAnimOut(true)
+    m:ResumeAnimations()
+    T.eq(played, false)
+    m:CloseActiveToasts()
+    T.eq(played, true)
+    T.eq(t.hideAnim.anim1.delay, 0)
+    T.eq(t:ShouldSuppressAnimOut(), false)
+    T.ok(t.hideAutomatically and m:NeedsOnUpdate())
+    T.eq(refresh, 1)
+end)
+
+visualTest("alert templates anchor, tint and release on expiry", function()
+    for _, key in ipairs({"Flash","MarchingAnts"}) do
+        local a = Mixin(CreateFrame("Frame"), VisualAlertBaseMixin, _G["VisualAlert"..key.."BaseMixin"])
+        local region = a:CreateTexture()
+        a[key == "Flash" and "Glow" or "Flipbook"] = region
+        a.vertexColor = CreateColor(0.5, 1, 0, 1)
+        a:OnLoad()
+        T.eq(region:GetVertexColor(), 0.5)
+        local t = Mixin(CreateFrame("Frame"), VisualAlertTargetMixin)
+        function t:GetVisualAlertAnchorScale() return 2 end
+        a:SetAlertTarget(t)
+        T.eq(select(4,a:GetPoint(1)), -16)
+        T.eq(select(5,a:GetPoint(2)), -18)
+        a:SetManualRelease(true)
+        T.eq(a:GetScript("OnUpdate"), nil)
+        a.playTime, a.durationSeconds = 0, 1
+        a.alertManager = {ReleaseAlert=function(_, frame) frame:ClearAlertTarget() end}
+        a:OnUpdate(0.5)
+        T.eq(a:GetAlertTarget(), t)
+        a:OnUpdate(0.5)
+        T.eq(a:GetAlertTarget(), nil)
+        T.eq(a:GetScript("OnUpdate"), a.OnUpdate)
+    end
+end)
+
+visualTest("toast frames pool, anchor widgets and advance on completion", function()
+    local m = Mixin(CreateFrame("Frame"), EventToastManagerMixin)
+    local shown, released
+    m.eventToastPools = {
+        GetOrCreatePool=function(_, kind, parent, template)
+            T.eq(kind, "Frame")
+            T.eq(parent, m)
+            T.eq(template, "Example")
+            return {Acquire=function() return shown end}
+        end,
+        ReleaseAll=function() released=true end,
+    }
+    shown = Mixin(CreateFrame("Frame",nil,m), EventToastManagerNormalMixin)
+    T.eq(m:GetToastFrame({frameType="Frame",template="Example"}), shown)
+    local widget = CreateFrame("Frame",nil,shown)
+    shown.WidgetContainer = widget
+    function widget:UnregisterForWidgetSet() self.id=nil end
+    function widget:RegisterForWidgetSet(id) self.id=id end
+    function m:SetAnimationState(hidden) self.hidden=hidden end
+    function m:DisplayNextToast() self.next=true end
+    function shown:MarkDirty() self.dirty=true end
+    shown.hideParentAnim=true
+    shown:Setup({uiWidgetSetID=42})
+    T.ok(m.hidden and shown.dirty)
+    T.eq(widget.id,42)
+    shown:AnchorWidgetFrame(shown)
+    T.eq(select(5, widget:GetPoint()), -10)
+    shown:OnAnimFinished()
+    T.eq(widget.id,nil)
+    T.ok(m.next)
+    m:ReleaseToasts()
+    T.ok(released)
+end)
+
+visualTest("banner timing, tint, repeat and reset", function()
+    local function group()
+        local function step()
+            return {
+                SetStartDelay=function(self,v) self.start=v end,
+                SetEndDelay=function(self,v) self.finish=v end,
+                SetDuration=function(self,v) self.duration=v end,
+            }
+        end
+        return {anim1=step(), anim2=step(),
+            Play=function(self) self.playing=true end,
+            Stop=function(self) self.playing=false end}
+    end
+    local m = Mixin(CreateFrame("Frame"), EventToastManagerFrameMixin)
+    function m:UpdateOnUpdateRegistration() self.updated=true end
+    m:UpdateAnchor(7,-50)
+    T.eq(select(4,m:GetPoint(1)), 7)
+    T.eq(select(5,m:GetPoint(2)), -50)
+    for _, key in ipairs({"GLine","GLine2","BlackBG"}) do
+        m[key] = m:CreateTexture()
+        m[key].grow = group()
+    end
+    m:SetColorTint({r=0.25,g=0.5,b=1})
+    T.eq(m.GLine2:GetVertexColor(), 0.25)
+    m:SetColorTint()
+    T.eq(m.GLine:GetVertexColor(), 1)
+    m:EnableBlackBGAnimation(true)
+    m:SetAnimationState(false)
+    local t = Mixin(CreateFrame("Frame",nil,m), EventToastAnimationsMixin)
+    t.TitleTextMouseOverFrame, t.SubTitleMouseOverFrame = CreateFrame("Frame"), CreateFrame("Frame")
+    t:OnLoad()
+    t.showAnim, t.hideAnim = group(), group()
+    t:PlayBanner()
+    T.ok(t.showAnim.playing and m.GLine.grow.playing and m.BlackBG.grow.playing)
+    T.eq(m.GLine:GetAtlas(), "levelup-bar-gold")
+    T.eq(m.BlackBG:GetAlpha(), 0.6)
+    T.eq(m.GLine2.grow.anim1.start, 1.8)
+    T.eq(t.showAnim.anim2.start, 1.8)
+    T.eq(t.hideAnim.anim1.start, 1.8)
+    T.eq(t.hideAnim.anim2.duration, 0.5)
+    t:SetAnimInEndDelay(3)
+    T.eq(t.showAnim.anim1.finish, 0)
+    T.eq(t.showAnim.anim2.finish, 3)
+    m:Reset()
+    T.ok(m.updated and m.hideAutomatically)
+    T.eq(m.BlackBG.grow.playing, false)
+    T.eq(m.GLine:IsShown(), false)
+    t:SetupSideDisplayToast(false)
+    t:SetSkipParentAnim(true)
+    t:AnimIn()
+    T.eq(t:GetAlpha(), 0)
+    T.eq(t.fixedWidth, 230)
+    T.eq(t.showAnim.anim1.start, 0.25)
+    T.eq(m.GLine.grow.playing, false)
+    t:StopBanner()
+    T.eq(t:GetAlpha(), 1)
+    m.fastHide = group()
+    t:OnAnimatedIn()
+    T.ok(m.fastHide.playing)
+    m.fadeOut = group()
+    t.TitleTextMouseOverFrame:GetScript("OnMouseDown")(t.TitleTextMouseOverFrame, "LeftButton")
+    T.ok(m.fadeOut.playing)
+    m:StopToasting()
+    T.eq(m:IsShown(), false)
+end)
+
+visualTest("dismissal flags, chat links and weekly reward", function(st)
+    local m = Mixin(CreateFrame("Frame"), EventToastManagerFrameMixin)
+    local info = {flags=Enum.EventToastFlags.DisableRightClickDismiss}
+    m.currentDisplayingToast = {toastInfo=info}
+    function m:CloseActiveToasts() self.closed=true end
+    m:OnMouseDown("RightButton")
+    T.eq(m.closed,nil)
+    info.flags=0
+    m:OnMouseDown("LeftButton")
+    T.eq(m.closed,nil)
+    m:OnMouseDown("RightButton")
+    T.ok(m.closed)
+    T.eq(m:IsShown(),false)
+    local chat = {AddMessage=function(self,...) self.msg={...} end}
+    m:DisplayToastLink(chat,"")
+    T.eq(chat.msg,nil)
+    m:DisplayToastLink(chat,"link")
+    T.eq(chat.msg[1],"link")
+    -- The UI source loader initializes its own chat colors and IDs.
+    if st.installedFrom["EventToastManagerFrameMixin.DisplayToastLink"] == "fake_visualalerts.lua" then
+        local c = ChatTypeInfo.SYSTEM
+        T.same(chat.msg,{"link",c.r,c.g,c.b,c.id})
+    end
+    local t = Mixin(CreateFrame("Frame",nil,m), EventToastWeeklyRewardUpgradeToastMixin)
+    t.Contents = {Title=t:CreateFontString(),SubTitle=t:CreateFontString()}
+    function t:AnimIn() self.started=true end
+    t:Hide()
+    t:ShowToast()
+    T.ok(t:IsShown() and t.started and m.shouldAnim)
+    T.eq(t.Contents.Title:GetAlpha(),0)
+    T.eq(t.Contents.SubTitle:GetAlpha(),0)
+end)
+
 W.finish()

@@ -16998,4 +16998,140 @@ test("guild achievement gaps: Forever reputation compares actual guild standing 
         return J(before,J(GetAchievementGuildRep(2)),GetAchievementGuildRep(3))
     end,FOREVER),"returned [true|false|6|true|true|6|false|false|0]")
 end)
+for _,client in ipairs({"era","forever"}) do
+    local function panel(name,fn)
+        test("panel control gaps: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+            st.onUIFailure=function(path) error(path) end
+            fn(CreateFrame("Frame"),CreateFrame("Button"))
+        end)
+    end
+    panel("slider finalization clamps and preserves input origin",function(f,b)
+        Mixin(f,SliderAndEditControlMixin)
+        f.ValueBox=CreateFrame("EditBox")
+        f.Label=f:CreateFontString()
+        f.Slider=CreateFrame("Slider")
+        function f.ValueBox:SetOnValueFinalizedCallback(fn) self.commit=fn end
+        function f.Slider:SetValue(value,user) self.input={value,user} end
+        f:SetupSlider(2,8,4,2,"Size")
+        T.eq(f.Label:GetText(),"Size")
+        T.eq(f.ValueBox:GetNumber(),4)
+        f.ValueBox.commit(9)
+        T.same(f.Slider.input,{8,true})
+        f:SetValue(-1,false)
+        T.same(f.Slider.input,{2,false})
+        local result
+        f:SetCallback(function(v,user) result={v,user} end)
+        f:OnSliderValueChanged(6,false)
+        T.same(result,{6,false})
+        T.eq(f.ValueBox:GetNumber(),6)
+        if client=="forever" then
+            Mixin(f,SliderWithButtonsAndLabelMixin)
+            f.IncrementButton=b
+            f.DecrementButton=CreateFrame("Button")
+            f:OnSliderValueChanged(8)
+            T.eq(b:IsEnabled(),false)
+            f:Decrement()
+            T.same(f.Slider.input,{6,true})
+        end
+    end)
+    panel("button controller and direct drag forward to distinct targets",function(f,b)
+        b:SetParent(f)
+        local trace=""
+        function f:InitButton() trace=trace.."init" end
+        function f:UpdateButton() trace=trace.."update" end
+        function b:StartMoving() trace=trace.."move" end
+        function b:StopMovingOrSizing() trace=trace.."stop" end
+        ButtonControllerMixin.OnLoad(b)
+        ButtonControllerMixin.OnShow(b)
+        ClickToDragMixin.OnLoad(b)
+        ClickToDragMixin.OnDragStart(b)
+        ClickToDragMixin.OnDragStop(b)
+        T.eq(trace,"initupdatemovestop")
+    end)
+    panel("resize preserves the target handler and respects active bounds",function(f,b)
+        Mixin(b,PanelResizeButtonMixin)
+        local width,stopped,sizing
+        f:SetScript("OnSizeChanged",function(_,w) width=w end)
+        function f:StartSizing(edge,mouse) sizing=mouse and edge end
+        b:Init(f,20,10,80,70)
+        b:SetOnResizeStoppedCallback(function(target) stopped=target end)
+        b:SetOnResizeCallback(function(_,w,h,active) b.report={w,h,active} end)
+        local change=f:GetScript("OnSizeChanged")
+        change(f,42,15)
+        T.eq(width,42)
+        T.eq(b.report~=nil,client=="era")
+        b:Disable()
+        b:OnMouseDown()
+        T.eq(b:IsActive(),client=="era")
+        b:Enable()
+        b:OnMouseDown()
+        T.eq(sizing,"BOTTOMRIGHT")
+        b:SetMinWidth(25)
+        change(f,18,90)
+        T.same(b.report,{25,70,true})
+        T.eq(f:GetWidth(),25)
+        T.eq(f:GetHeight(),70)
+        b:OnMouseUp()
+        T.eq(stopped,f)
+        T.eq(b:IsActive(),false)
+    end)
+    panel("drag suspension and callback priority",function(f,b)
+        Mixin(b,PanelDragBarMixin)
+        local trace=""
+        function f:StartMoving() trace=trace.."start" end
+        function f:StopMovingOrSizing() trace=trace.."stop" end
+        function f.onDragStartCallback() trace=trace.."veto";return false end
+        b:Init(f)
+        b:SetDragSuspended(true)
+        b:OnDragStart()
+        T.eq(trace,"")
+        b:SetDragSuspended(false)
+        b:OnDragStart()
+        T.eq(trace,"veto")
+        b:SetOnDragStartCallback(function() return true end)
+        b:OnDragStart()
+        b:SetOnDragStopCallback(function() return false end)
+        b:OnDragStop()
+        T.eq(trace,"vetovetostart")
+        b:SetOnDragStopCallback(nil)
+        b:OnDragStop()
+        T.eq(trace,"vetovetostartstop")
+    end)
+    panel("tab events and pressed atlas",function(f,b)
+        b:SetParent(f)
+        local level=b:GetFrameLevel()
+        PanelTabButtonMixin.OnLoad(b)
+        T.eq(b:GetFrameLevel(),level+4)
+        T.ok(b:IsEventRegistered("DISPLAY_SIZE_CHANGED"))
+        Mixin(b,AlphaHighlightButtonMixin)
+        b.NormalTexture={GetAtlas=function() return "normal" end}
+        b.PushedTexture={GetAtlas=function() return "pushed" end}
+        function b:SetHighlightAtlas(v) self.atlas=v end
+        b:OnMouseDown()
+        T.eq(b.atlas,"pushed")
+        b:OnMouseUp()
+        T.eq(b.atlas,"normal")
+    end)
+    if client=="forever" then
+        panel("locked bar ignores clicks and explicit updates avoid duplicate callbacks",function(f,b)
+            Mixin(b,ExpandBarMixin)
+            b.ExpandButton=CreateFrame("Button")
+            function b.ExpandButton:SetExpandedState(state) self.state=state end
+            local n=0
+            b:SetExpandTarget(f)
+            b:SetOnToggleCallback(function(value,user) n=n+1;T.eq(value,true);T.eq(user,false) end)
+            b:SetExpandedState(false,true)
+            b:OnClick()
+            T.eq(f:IsShown(),false)
+            T.eq(b.ExpandButton:IsShown(),false)
+            b:SetExpanded(true,false)
+            b:SetExpanded(true,false)
+            T.eq(b.ExpandButton.state,true)
+            T.eq(n,1)
+        end)
+    end
+end
 W.finish()
