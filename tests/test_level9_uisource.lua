@@ -15,6 +15,33 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+for _,client in ipairs({"era","forever"}) do
+    test("game context: "..client.." source sees game UI before and after login",function()
+        local base="Interface/AddOns/"
+        local dir=W.tmpTree({
+            [base.."Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"]="Early.lua",
+            [base.."Blizzard_SharedXMLBase/Early.lua"]=[[
+local glue=C_Glue.IsOnGlueScreen()
+function InGlue() return glue end
+]],
+            [base.."Blizzard_Menu/Blizzard_Menu.toc"]="Late.lua",
+            [base.."Blizzard_Menu/Late.lua"]=[[
+local glue=C_Glue.IsOnGlueScreen()
+function TestLateContext() return glue end
+]],
+        })
+        local late
+        local st=uisClient(client,dir,nil,function(_,env)
+            late=rawget(env,"TestLateContext") or late
+        end)
+        T.eq(InGlue(),false)
+        T.eq(late(),false)
+        T.eq(C_Glue.IsOnGlueScreen(),false)
+        st.loggedIn=true
+        T.eq(C_Glue.IsOnGlueScreen(),false)
+    end)
+end
+
 test("combat log source isolation: load only complete menu definitions", function()
     local U=dofile("tests/fake_uisource.lua")
     local dir="Blizzard_CombatLog/"
@@ -44,6 +71,38 @@ end)
 
 for _,client in ipairs({"era","forever"}) do
     if H.uiSourceDir(client) then
+        test("model controls: "..client.." stock update uses the in-game player at startup",function()
+            local updates=0
+            local st=uisClient(client,H.uiSourceDir(client),nil,function(_,env)
+                local owner=client=="era" and env or rawget(env,"ModelFrameMixin")
+                local key=client=="era" and "Model_OnUpdate" or "OnUpdate"
+                local fn=owner and rawget(owner,key)
+                if fn then
+                    owner[key]=function(...)
+                        updates=updates+1
+                        return fn(...)
+                    end
+                end
+            end)
+            st.onUIFailure=function(path) error(path) end
+            local m=CreateFrame("PlayerModel")
+            local x,y=0,0
+            H.stub(_G,"GetCursorPosition",function() return x,y end)
+            if client=="era" then
+                Model_OnLoad(m)
+                Model_StartPanning(m,true)
+            else
+                Mixin(m,ModelFrameMixin)
+                m.controlFrame=CreateFrame("Frame")
+                m:OnLoad(.8,.2,.5)
+                m:StartPanning(CreateFrame("Frame"))
+            end
+            x,y=5000,5000
+            if client=="era" then Model_OnUpdate(m,.1) else m:OnUpdate(.1) end
+            T.eq(updates,1)
+            local scale=UIParent:GetEffectiveScale()*m:GetModelScale()
+            T.same({m:GetPosition()},{0,.4*scale,1.2*scale})
+        end)
         test("combat log source menus: "..client.." share live filters and callbacks", function()
             local st=uisClient(client,H.uiSourceDir(client))
             st.onUIFailure=function(path) error(path) end

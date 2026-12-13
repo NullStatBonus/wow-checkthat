@@ -18,11 +18,20 @@ local function install(name, methods)
     if not target then return end
     for key, fn in pairs(methods) do
         local path = name and name .. "." .. key or key
-        -- UI source loads before the player exists and captures a nil race/sex key.
-        local earlyPan = (path == "Model_OnUpdate" or path == "ModelFrameMixin.OnUpdate") and st.installedFrom[path] == "blizzard-ui"
         -- GMError intentionally raises. The late source wrapper would swallow that error.
         local intentionalError = path=="GMError" and st.installedFrom[path]=="blizzard-ui"
-        if earlyPan or intentionalError or st.generated[path] and target[key] == st.generated[path] then
+        if (path=="Model_OnUpdate" or path=="ModelFrameMixin.OnUpdate") and st.installedFrom[path]=="blizzard-ui" then
+            -- Stock Lua caches the player at file load. Offline scenarios
+            -- can replace that character without reloading the interface.
+            local stock, sex = target[key], g.UnitSex("player")
+            local _, race = g.UnitRace("player")
+            target[key] = function(m, ...)
+                if m.panning and (sex ~= g.UnitSex("player") or race ~= select(2,g.UnitRace("player"))) then
+                    return fn(m, ...)
+                end
+                return stock(m, ...)
+            end
+        elseif intentionalError or st.generated[path] and target[key] == st.generated[path] then
             target[key] = fn
             st.generated[path], st.installedFrom[path] = nil, "fake_shared_utils.lua"
             installed[#installed + 1] = path

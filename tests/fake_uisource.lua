@@ -236,6 +236,9 @@ function M.luaFiles(folder, addon, toc, gameTypes, client, late)
         if not seen[id] then seen[id] = true; out[#out + 1] = id end
     end
     local function walk(rel) -- rel: a path under the addon folder, with / separators
+        -- ModelFrameMixin captures UnitSex at file scope. Wait for the
+        -- character provider, as Classic's flavored TOC already does.
+        if not late and addon == "Blizzard_SharedXML" and rel == "Mainline/ModelFrameMixin.lua" then return end
         local lower = rel:lower()
         if lower:match("%.lua$") then add(rel)
         elseif lower:match("%.xml$") and not seen["xml:" .. rel] then
@@ -451,11 +454,15 @@ function M.sandbox(index, st, late)
     local views = {}
     -- Calls whose answer while loading is nothing, not an inert value: the file tests the answer (a gamepad state) before it reads a field.
     local NOTHING = { ["C_GamePad.GetDeviceMappedState"] = true }
+    -- The addon UI loads in game even before PLAYER_LOGIN. The usual
+    -- truthy placeholder would permanently select login-screen branches.
+    local function inGlue() return false end
     local function view(tbl, ns)
         local v = views[tbl]
         if not v then
             v = setmetatable({}, { __index = function(_, k)
                 local x = tbl[k]
+                if ns == "C_Glue" and k == "IsOnGlueScreen" and isStub[x] then return inGlue end
                 if type(x) == "function" and isStub[x] then return NOTHING[ns .. "." .. tostring(k)] and x or inertCall end
                 return x
             end, __newindex = tbl })
@@ -535,8 +542,10 @@ function M.sandbox(index, st, late)
             if not loading and k == "AuraButtonTooltip" and rawget(E, "AuraContainerUtil") and st.getAuraTooltip then
                 return st.getAuraTooltip()
             end
-            -- The tracker XML and its world-entry bootstrap do not run offline.
-            if loading and currentAddon == "Blizzard_ObjectiveTracker" and k == "EventUtil" then
+            -- Skip the tracker and settings startup listeners. The captured
+            -- registrar has already loaded. Fresh registrars use real events.
+            if loading and k == "EventUtil" and (currentAddon == "Blizzard_ObjectiveTracker"
+                or currentAddon == "Blizzard_Settings_Shared") then
                 return { ContinueAfterAllEvents = function() end }
             end
             if loading and k == "RegisterGameMenuEscHandler"
@@ -895,6 +904,9 @@ function M.load(st, folder, client, env, late)
                 -- A mixin gathers its methods from the mixins it builds on (ScrollBarMixin takes CallbackRegistryMixin's): the table is
                 -- completed with every member the census table lacks, or a real OnLoad finds no RegisterCallback.
                 local existing = rawget(target, member)
+                -- Only a subset of the settings files runs here. Preserve
+                -- the captured post-login queue and its numeric callbacks.
+                if name == "SettingsRegistrar" and member == "registrants" and existing then goto continue end
                 if type(fn) == "function" and not isStub[fn] and existing == nil then rawset(target, member, fn); goto continue end
                 -- An object Blizzard made and set up (EventRegistry: callbackTables, executingEvents) hands its state to the census table.
                 -- Never overwrite a census table entry with a table that holds load-time inert placeholders (e.g., RAID_CLASS_COLORS).

@@ -571,7 +571,14 @@ class TargetTest(unittest.TestCase):
                 self.assertTrue(names)
                 empty = [("api", "ChatEdit_CustomTabPressed"), ("hooks", "ChatEdit_CustomTabPressed"),
                          ("tableMethods", "MapCanvasDataProviderMixin.OnShow"), ("tableMethods", "MapCanvasPinMixin.OnReleased")]
-                answers = cov.probe(client, names + empty)
+                dialog = ("tableMethods", "AddonDialogMixin.OnLoad")
+                with open(os.path.join(cov.HERE, "clients", client + ".json"), encoding="utf-8") as f:
+                    registrants = [key for key in cov.inventory_names(json.load(f))
+                                   if key[1].startswith("SettingsRegistrar.registrants.#")]
+                self.assertTrue(registrants)
+                answers = cov.probe(client, names + empty + [dialog] + registrants)
+                self.assertEqual(tuple(answers[dialog]), ("defaulted", "client hook (nothing)"))
+                self.assertTrue(all(answers[k][0] != "missing" for k in registrants))
                 self.assertEqual([answers[k][0] for k in empty],
                                  ["defaulted", "modeled", "defaulted", "defaulted" if client == "era" else "modeled"])
                 result = cov.target(usage[client], answers, 3)

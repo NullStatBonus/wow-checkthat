@@ -55,6 +55,7 @@ local lookup
 -- making the table partial. Other empty bodies include load-on-demand stubs.
 local function extension(path)
     return (st.clientHooks and st.clientHooks[path]) or path == "SelectableButtonMixin.OnSelected"
+        or path == "AddonDialogMixin.OnLoad" -- overridden only on the login screen
         or (client == "era" and path == "ChatFrameUtil.GetNewcomerChatTarget")
         or (client == "forever" and path == "ChatFrameMixin.PlayerLevelChanged")
 end

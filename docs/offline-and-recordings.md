@@ -264,6 +264,11 @@ then writes the inventories to `build/coverage-ui/`. For subsequent commands in 
 This leaves your settings files unchanged. If you already use a custom `CT_ENV`, copy the two generated
 paths into that file instead. Only enable UI code from a trusted source.
 
+The loader starts Blizzard Lua in the game UI before login events. It does not simulate character selection.
+The settings registrar keeps its captured callbacks. A fresh registrar waits for the two startup events.
+Player models use the stock camera update when available. Changing race or sex after the UI loads
+uses the offline pan calculation because Blizzard caches the original character.
+
 With UI source enabled, combat log menus use Blizzard's own Lua and the simulated chat filters.
 The loader skips the combat log startup code. If the source lacks the expected menu section,
 the loader leaves those functions alone. Menu tests check filter state and callbacks. They do not check rendering.
