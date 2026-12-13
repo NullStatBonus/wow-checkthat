@@ -291,6 +291,15 @@ function api.MerchantFrame_UpdateRepairButtons()
     footer()
 end
 if not era then
+    function api.MerchantFrame_OnSellAllJunkButtonConfirmed()
+        C_MerchantFrame.SellAllJunkItems()
+        EventRegistry:TriggerEvent("MerchantFrame.SellAllJunkButtonConfirmed")
+    end
+    function api.MerchantFrame_OnSellAllJunkButtonClicked()
+        GameTooltip:Hide()
+        StaticPopup_ShowCustomGenericConfirmation({text=SELL_ALL_JUNK_ITEMS_POPUP,callback=MerchantFrame_OnSellAllJunkButtonConfirmed})
+        EventRegistry:TriggerEvent("MerchantFrame.SellAllJunkButtonClicked")
+    end
     function api.MerchantFrameItem_UpdateQuality(self,link,bound)
         local q=link and select(3,C_Item.GetItemInfo(link)) or nil
         local color=q and ColorManager.GetColorDataForItemQuality(q) or NORMAL_FONT_COLOR

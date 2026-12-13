@@ -5475,7 +5475,87 @@ return function(env)
             setCursor({ type = "merchant", id = i, row = row })
         end
     end
-    local function buy(index, quantity, targetBag, targetSlot, cursor)
+    d.CloseMerchant = function()
+        if not S.merchant then return end
+        S.merchant = nil
+        if S.cursor and S.cursor.type == "merchant" then setCursor(nil) end
+        fire("MERCHANT_CLOSED")
+    end
+    d.GetMerchantItemMaxStack = function(index)
+        local row = merchantRow(index)
+        if not row then return nil end
+        local id = row.id or row.itemID
+        local info = id and items[id]
+        return row.maxStack or (type(info) == "table" and (info.maxStack or (info.info and info.info[8])) or nil)
+    end
+    local purchase = {}
+    -- Reserve all costs before mutating anything. Multiple lines may draw on the same stack.
+    function purchase.payment(row, bundles)
+        if not hasExtendedCost(row) then return {} end
+        if not row.costs or #row.costs == 0 then return nil end
+        local debits = {}
+        local held = S.cursor and S.cursor.from
+        for _, line in ipairs(row.costs) do
+            if not copper(line.count) or line.count == 0 then return nil end
+            local need = line.count * bundles
+            local link = type(line.link) == "string" and line.link or ""
+            local currency = line.currencyID or tonumber(link:match("currency:(%d+)"))
+            if currency or line.currencyName then
+                for _, c in ipairs(S.currencies.list or {}) do
+                    if not c.header and (currency and currency == c.id or not currency and line.currencyName == c.name) then
+                        debits[c] = (debits[c] or 0) + need
+                        if debits[c] > (c.count or 0) then return false end
+                        need = 0
+                        break
+                    end
+                end
+            else
+                local id = line.id or line.itemID or tonumber(link:match("item:(%d+)"))
+                if not id then return nil end
+                for bag = 0, 4 do
+                    local b = bagOf(bag)
+                    for slot = 1, b and b.size or 0 do
+                        local it = b.slots[slot]
+                        if it and it.id == id and not it.locked and not (held and held.bag == bag and held.slot == slot) then
+                            local used = debits[it] or 0
+                            local n = math.min(need, it.count - used)
+                            need, debits[it] = need - n, used + n
+                        end
+                        if need == 0 then break end
+                    end
+                    if need == 0 then break end
+                end
+            end
+            if need > 0 then return false end
+        end
+        return debits
+    end
+    function purchase.charge(debits, destination)
+        for record, amount in pairs(debits) do record.count = record.count - amount end
+        for id = 0, 4 do
+            local source, changed = bagOf(id), false
+            for n = 1, source and source.size or 0 do
+                local token = source.slots[n]
+                if token and debits[token] then
+                    if token.count == 0 then source.slots[n] = nil end
+                    changed = true
+                end
+            end
+            if changed and id ~= destination then fire("BAG_UPDATE", id) end
+        end
+        for _, currency in ipairs(S.currencies.list or {}) do
+            if debits[currency] then fire("CURRENCY_DISPLAY_UPDATE", currency.id, currency.count, -debits[currency]) end
+        end
+    end
+    d.CanAffordMerchantItem = function(index)
+        local row = merchantRow(index)
+        if not row then return nil end
+        if spendable() < (row.price or 0) then return false end
+        local cost = purchase.payment(row, 1)
+        if cost == nil then return nil end
+        return not not cost
+    end
+    function purchase.buy(index, quantity, targetBag, targetSlot, cursor)
         local row = merchantRow(index)
         if not row or row.isPurchasable == false or row.numAvailable == 0 or (cursor and cursor.row ~= row) then return end
         local qty = tonumber(quantity) or 1
@@ -5489,13 +5569,17 @@ return function(env)
                 fire("UI_ERROR_MESSAGE", 0, "You don't have enough money.")
                 return
             end
+            local debits = purchase.payment(row, math.ceil(qty / bundle))
+            if not debits then return end
             for bag = targetBag or 0, targetBag or 4 do
                 local b = bagOf(bag)
                 if b and (b.bagType or 0) == 0 then
                     for slot = targetSlot or 1, targetSlot or b.size do
-                        if not b.slots[slot] then
+                        local old = b.slots[slot]
+                        if not old or debits[old] == old.count then
                             local it = itemOf({ id = row.id or row.itemID or 0, name = row.name, quality = row.quality, texture = row.texture, count = qty })
                             it.sellPrice = row.sellPrice ~= nil and row.sellPrice or math.floor((tonumber(row.price) or 0) / 4)
+                            if next(debits) then purchase.charge(debits, bag) end
                             b.slots[slot] = it
                             S.money = S.money - cost
                             if row.numAvailable and row.numAvailable > 0 then row.numAvailable = row.numAvailable - qty end
@@ -5511,12 +5595,12 @@ return function(env)
             fire("UI_ERROR_MESSAGE", 0, "Inventory is full.")
         end)
     end
-    d.BuyMerchantItem = function(index, quantity) buy(index, quantity) end
+    d.BuyMerchantItem = function(index, quantity) purchase.buy(index, quantity) end
     local function dropMerchant(bag, slot)
         local c, b = S.cursor, bagOf(bag)
         if not c or c.type ~= "merchant" or not b or bag < 0 or bag > 4 or type(slot) ~= "number"
-            or slot < 1 or slot > b.size or slot % 1 ~= 0 or b.slots[slot] or not c.row or hasExtendedCost(c.row) then return end
-        buy(c.id, c.row.quantity, bag, slot, c)
+            or slot < 1 or slot > b.size or slot % 1 ~= 0 or b.slots[slot] or not c.row then return end
+        purchase.buy(c.id, c.row.quantity, bag, slot, c)
     end
     d.CanMerchantRepair = function() return S.merchant ~= nil and S.merchant.canRepair and true or false end
     do

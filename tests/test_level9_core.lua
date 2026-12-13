@@ -11,6 +11,68 @@ for _, client in ipairs({ "era", "forever" }) do
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
+    test("quest details: giver, currencies and portraits "..client,function()
+        local st=utilityClient()
+        st.character.set({questgiver={available={{id=77,title="Return",trivial=true,legendary=true,
+            portraitGiver=3,portraitGiverText="Go",portraitGiverName="Guide",portraitGiverMount=4,portraitGiverModelSceneID=5,
+            portraitTurnIn=6,portraitTurnInText="Done",portraitTurnInName="Guard",backgroundMaterial="Stone",pvp=true,
+            requiredCurrencies={9},rewardCurrencies={{currencyID=41,name="Badge",texture=24,totalRewardAmount=5,quality=2}}}},
+            active={{id=77,title="Return",legendary=true}}}})
+        T.eq(IsAvailableQuestTrivial(1),true)
+        if client=="era" then T.eq(IsActiveQuestLegendary(1),true) end
+        SelectAvailableQuest(1)
+        T.same({GetQuestPortraitGiver()},{3,"Go","Guide",4,5})
+        T.same({GetQuestPortraitTurnIn()},{6,"Done","Guard"})
+        T.eq(GetQuestBackgroundMaterial(),"Stone")
+        T.eq(QuestFlagsPVP(),true)
+        T.eq(GetQuestCurrencyID("required",1),9)
+        T.eq(GetQuestCurrencyID("reward",1),41)
+        if client=="era" then T.same({GetQuestCurrencyInfo("reward",1)},{"Badge",24,5,2}) end
+        CloseQuest()
+        T.eq(GetQuestCurrencyID("reward",1),nil)
+        T.eq(GetQuestPortraitGiver(),nil)
+        T.eq(QuestFlagsPVP(),false)
+    end)
+    test("quest details: log, map and tasks "..client,function()
+        local st=utilityClient()
+        st.character.set({quests={{header=true,title="Zone"},{id=11,title="Find",mapID=4,x=.3,y=.4,
+            factionGroup=2,party={party1=true},expiresAt=GetTime()+60,itemDrops={{text="Key"}},
+            objectives={{text="Find key",type="item",done=true}}},
+            {id=12,title="Task",mapID=4,x=.5,y=.6,isTask=true,progress=35,isThreat=true},
+            {id=13,title="Past",mapID=4,isTask=true,isThreat=true,expiresAt=GetTime()-1}}})
+        C_QuestLog.SetMapForQuestPOIs(4)
+        if client=="forever" then
+            local event
+            H.stub(st,"fireEvent",function(name) event=name end)
+            ShowQuestOffer(11)
+            T.eq(event,"QUEST_DETAIL")
+            T.eq(GetQuestID(),11)
+            CloseQuest()
+            ShowQuestOffer(99)
+            T.eq(GetQuestID(),0)
+        end
+        T.eq(GetNumQuestItemDrops(2),1)
+        T.eq(GetNumQuestItemDrops(1),0)
+        T.same({GetQuestPOILeaderBoard(1,2)},{"Find key","item",true})
+        T.eq(GetQuestFactionGroup(11),2)
+        T.eq(QuestMapUpdateAllQuests(),1)
+        T.eq(C_TaskQuest.GetQuestZoneID(12),4)
+        T.eq(C_TaskQuest.GetQuestProgressBarInfo(12),35)
+        T.same(C_TaskQuest.GetThreatQuests(),{12})
+        T.eq(C_TaskQuest.DoesMapShowTaskQuestObjectives(4),true)
+        T.eq(C_TaskQuest.DoesMapShowTaskQuestObjectives(3),false)
+        if client=="era" then
+            T.eq(GetQuestIndexForTimer(1),2)
+            T.eq(IsUnitOnQuestByQuestID(11,"party1"),true)
+            T.eq(IsUnitOnQuestByQuestID(11,"party2"),false)
+            T.eq(CanAbandonQuest(11),true)
+            T.eq(CanAbandonQuest(30),false)
+        end
+        st.character.set({quests=false})
+        T.same(C_TaskQuest.GetThreatQuests(),{})
+        T.eq(QuestMapUpdateAllQuests(),0)
+        T.eq(C_TaskQuest.GetQuestZoneID(12),nil)
+    end)
     local function utilityTest(name,fn)
         test(name.." "..client,function()
             local source

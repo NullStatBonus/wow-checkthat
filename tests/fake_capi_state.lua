@@ -5578,10 +5578,10 @@ return function(env)
 
     -- MerchantFrame.lua and ContainerFrame.lua: individual sales and Sell All use the same buyback history.
     do
-        local function sellable(c, bag, slot, item)
+        local function sellable(c, bag, slot, item, cursor)
             local held = c.cursor and c.cursor.from
             return bag >= 0 and bag <= 4 and item and not item.locked and (tonumber(item.sellPrice) or 0) > 0
-                and not (held and held.bag == bag and held.slot == slot)
+                and (cursor or not (held and held.bag == bag and held.slot == slot))
         end
         def("C_Container.ShowContainerSellCursor", function(bag, slot)
             local c = C()
@@ -5592,18 +5592,23 @@ return function(env)
             if bag == 0 then return not S.backpackSellJunkDisabled end
             return not global("C_Container.GetBagSlotFlag")(bag, _G.Enum.BagSlotFlags.ExcludeJunkSell)
         end
-        local function sell(c, bag, slot, item, junk)
+        local function sell(c, bag, slot, item, junk, cursor)
             local merchant = c.merchant
             local function commit()
                 local b = c.bags[bag]
-                if C() ~= c or c.merchant ~= merchant or not b or b.slots[slot] ~= item or not sellable(c, bag, slot, item) then return end
+                if C() ~= c or c.merchant ~= merchant or not b or b.slots[slot] ~= item or not sellable(c, bag, slot, item, cursor) then return end
+                if cursor and (c.cursor ~= cursor or cursor.id ~= item.id) then return end
                 if junk and (item.quality ~= 0 or not included(bag)) then return end
-                local gain = item.sellPrice * item.count
+                local sold = cursor and st.character.cursorSource(cursor, true) or nil
+                if cursor and not sold then return end
+                if not cursor then b.slots[slot] = nil; sold = item end
+                local gain = sold.sellPrice * sold.count
                 merchant.buyback = merchant.buyback or {}
                 local rows = merchant.buyback
-                rows[#rows + 1] = { item = item, price = gain }
+                rows[#rows + 1] = { item = sold, price = gain }
                 if #rows > (_G.BUYBACK_ITEMS_PER_PAGE or 12) then table.remove(rows, 1) end
-                b.slots[slot], c.money = nil, c.money + gain
+                c.money = c.money + gain
+                if cursor then global("ClearCursor")() end
                 fire("PLAYER_MONEY")
                 fire("BAG_UPDATE", bag)
                 fire("BAG_UPDATE_DELAYED")
@@ -5611,6 +5616,14 @@ return function(env)
             end
             if st.delayedServer and st.serverQueue then st.serverQueue[#st.serverQueue + 1] = commit else commit() end
         end
+        def("SellCursorItem", function()
+            local c = C()
+            local cursor = c and c.merchant and c.cursor
+            local from = cursor and cursor.type == "item" and cursor.from
+            if not from or not from.bag or from.equip then return end
+            local item = st.character.cursorSource(cursor, false)
+            if sellable(c, from.bag, from.slot, item, cursor) then sell(c, from.bag, from.slot, item, false, cursor) end
+        end)
         def("C_Container.UseContainerItem", function(bag, slot, unit)
             local c = C()
             local bg = c and c.bags[bag]
