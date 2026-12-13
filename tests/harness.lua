@@ -26,17 +26,54 @@ end
 -- Only empty extension points get an observer. A client override can have real behavior.
 local function observeHooks(st)
     st.emptyHooks = {}
-    for path in pairs(st.clientHooks or {}) do
-        local name,key = path:match("^([^.]+)%.([^.]+)$")
-        local t = rawget(_G,name or "_G")
-        local fn = type(t)=="table" and rawget(t,key or path)
+    st.clientHooks = st.clientHooks or {}
+    local function observe(t, key, path)
+        local fn = type(t)=="table" and rawget(t,key)
         if H.emptyBody(fn) then
             local function notify(...)
                 if st.onDefault then st.onDefault(path,...) end
                 return fn(...)
             end
             st.emptyHooks[notify] = fn
-            rawset(t,key or path,notify)
+            rawset(t,key,notify)
+            st.clientHooks[path] = true
+        end
+    end
+    for path in pairs(st.clientHooks) do
+        local name,key = path:match("^([^.]+)%.([^.]+)$")
+        observe(rawget(_G,name or "_G"),key or path,path)
+    end
+    -- Reviewed empty dialog callbacks. Only observe the installed stock provider.
+    local dialogs = rawget(_G, "StaticPopupDialogs")
+    if not dialogs or not st.uiSource then return end
+    local callbacks = {
+        OnAccept = "ERROR_CINEMATIC ERR_SOR_STARTING_EXPERIENCE_INCOMPLETE GAMEMENU_EXTERNALEVENT_FAILURE",
+        OnButton1 = "ON_BATTLEFIELD_AUTO_QUEUE_EJECT",
+        OnButton3 = "GAME_SETTINGS_CONFIRM_DISCARD ON_BATTLEFIELD_AUTO_QUEUE ON_WORLD_PVP_QUEUE",
+        OnCancel = [[
+            CONFIRM_DELETE_EQUIPMENT_SET CONFIRM_DELETE_TRANSMOG_CUSTOM_SET
+            CONFIRM_DELETING_CHARACTER_SPECIFIC_BINDINGS CONFIRM_GLYPH_PLACEMENT CONFIRM_GLYPH_REMOVAL
+            CONFIRM_GUILD_RENAME_REFUND CONFIRM_HIGH_COST_ITEM CONFIRM_OVERWRITE_EQUIPMENT_SET
+            CONFIRM_PURCHASE_GUILD_RENAME CONFIRM_PURCHASE_NONREFUNDABLE_ITEM CONFIRM_PURCHASE_TOKEN_ITEM
+            CONFIRM_REDOCK_CHAT CONFIRM_RESET_TEXTTOSPEECH_SETTINGS CONFIRM_SAVE_EQUIPMENT_SET
+            CONFIRM_TEAM_DISBAND ERROR_CINEMATIC ERR_SOR_STARTING_EXPERIENCE_INCOMPLETE
+            GAME_SETTINGS_APPLY_DEFAULTS GUILD_IMPEACH
+        ]],
+        OnHide = [[
+            CONFIRM_HIGH_COST_ITEM CONFIRM_PURCHASE_NONREFUNDABLE_ITEM CONFIRM_PURCHASE_TOKEN_ITEM
+            CONFIRM_UPGRADE_ITEM
+        ]],
+        OnShow = [[
+            CONFIRM_PURCHASE_NONREFUNDABLE_ITEM CONFIRM_PURCHASE_TOKEN_ITEM CONFIRM_REFUND_MAX_ARENA_POINTS
+            CONFIRM_REFUND_MAX_HONOR CONFIRM_REFUND_MAX_HONOR_AND_ARENA EXTERNAL_LINK
+        ]],
+    }
+    for field, names in pairs(callbacks) do
+        for key in names:gmatch("%S+") do
+            local path = "StaticPopupDialogs."..key.."."..field
+            if st.installedFrom[path] == "blizzard-ui" then
+                observe(rawget(dialogs,key),field,path)
+            end
         end
     end
 end

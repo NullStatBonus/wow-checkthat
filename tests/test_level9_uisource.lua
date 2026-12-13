@@ -3201,6 +3201,10 @@ StaticPopupDialogs["CAMP"] = {
     OnAccept = function(d) d.accepted = StaticPopupDialogs.CAMP.text end,
     NotInCensus = function() end,
 }
+StaticPopupDialogs.CONFIRM_PURCHASE_NONREFUNDABLE_ITEM = {
+    OnCancel = function() return 13 end,
+    OnAccept = function() end,
+}
 StaticPopupDialogs.NONEXISTENT = { text = "leak" }
         ]],
         [prefix .. "Classic/GameDialogDefs.lua"] = [[
@@ -3212,6 +3216,11 @@ error("failed extension")
     })
     local st = uisClient("era", dir)
     T.eq(st.installedFrom["StaticPopupDialogs.CAMP.OnAccept"], "blizzard-ui")
+    local row = StaticPopupDialogs.CONFIRM_PURCHASE_NONREFUNDABLE_ITEM
+    T.eq(row.OnCancel(), 13)
+    T.ok(H.emptyBody(row.OnAccept))
+    T.ok(not st.clientHooks["StaticPopupDialogs.CONFIRM_PURCHASE_NONREFUNDABLE_ITEM.OnAccept"])
+    T.ok(not st.clientHooks["StaticPopupDialogs.CONFIRM_PURCHASE_NONREFUNDABLE_ITEM.OnCancel"])
     T.eq(StaticPopupDialogs.NONEXISTENT, nil)
     T.eq(StaticPopupDialogs.CAMP.NotInCensus, nil)
     -- Keep the captured client string even when the local tree differs.
@@ -3307,6 +3316,22 @@ end
 
 for _, client in ipairs({"era", "forever"}) do
     if H.uiSourceDir(client) then
+        test("popup source: " .. client .. " reports only reviewed empty dialog callbacks", function()
+            local st = uisClient(client, H.uiSourceDir(client))
+            local seen = {}
+            st.onDefault = function(path) seen[#seen+1] = path end
+            local row = StaticPopupDialogs.CONFIRM_PURCHASE_NONREFUNDABLE_ITEM
+            T.eq(select("#", row.OnCancel({}, {})), 0)
+            T.eq(seen[1], "StaticPopupDialogs.CONFIRM_PURCHASE_NONREFUNDABLE_ITEM.OnCancel")
+            T.ok(not st.emptyHooks[StaticPopupDialogs.CONFIRM_REFUND_TOKEN_ITEM.OnCancel])
+            row.OnCancel = function() return 42 end
+            T.eq(row.OnCancel(), 42)
+            T.eq(#seen, 1)
+            if client == "forever" then
+                StaticPopupDialogs.CONFIRM_GUILD_RENAME_REFUND.OnCancel()
+                T.eq(seen[2], "StaticPopupDialogs.CONFIRM_GUILD_RENAME_REFUND.OnCancel")
+            end
+        end)
         test("popup source: " .. client .. " loads shared and family callbacks and reports runtime failures", function()
             local st = uisClient(client, H.uiSourceDir(client))
             for file, err in pairs(st.uiSource.late.skipped) do
