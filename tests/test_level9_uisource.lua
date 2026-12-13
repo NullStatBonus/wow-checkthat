@@ -15,6 +15,102 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+test("legacy source: isolated namespaces, disabled aliases and failed scripts",function()
+    local dir="Interface/AddOns/Blizzard_DeprecatedSpellScript/"
+    local function load(source)
+        local root=W.tmpTree({
+            ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"]="",
+            [dir.."Blizzard_DeprecatedSpellScript.toc"]="Deprecated_SpellScript.lua",
+            [dir.."Deprecated_SpellScript.lua"]=source,
+        })
+        return uisClient("era",root)
+    end
+    local body=[[
+do
+    GetSpellQueueWindow=C_Spell.GetSpellQueueWindow
+    GetMaxSpellStartRecoveryOffset=C_AddOnProfiler.GetTicksPerSecond
+    function C_Spell.GetSpellQueueWindow() return -1 end
+end
+]]
+    local st=load(body)
+    T.eq(GetSpellQueueWindow,C_Spell.GetSpellQueueWindow)
+    T.ok(GetSpellQueueWindow()~=-1)
+    T.eq(GetMaxSpellStartRecoveryOffset,st.generated.GetMaxSpellStartRecoveryOffset)
+    st=load('if GetCVarBool("loadDeprecationFallbacks") then return end\n'..body)
+    T.eq(GetSpellQueueWindow,st.generated.GetSpellQueueWindow)
+    st=load(body..'error("broken compatibility file")')
+    T.eq(GetSpellQueueWindow,st.generated.GetSpellQueueWindow)
+    T.ok(C_Spell.GetSpellQueueWindow()~=-1)
+end)
+
+for _,client in ipairs({"era","forever"}) do
+    if H.uiSourceDir(client) then
+        test("async request source: "..client.." response, timeout, cancellation and reuse",function()
+            T.eq(ok(9,function(ctx)
+                local calls={}
+                local request=AsyncRequests:CreateAsyncRequest({
+                    responseEventName="GET_ITEM_INFO_RECEIVED",
+                    requestFunction=function(id) calls[#calls+1]="start"..id end,
+                    responseEventCallback=function(id,success) calls[#calls+1]=id..tostring(success) end,
+                    timeoutSeconds=1,
+                    timeoutCallback=function() calls[#calls+1]="timeout" end,
+                })
+                request:StartRequest(1)
+                request:StartRequest(2)
+                ctx.fire("GET_ITEM_INFO_RECEIVED",1,false)
+                ctx.advance(1.1)
+                request:StartRequest(3)
+                ctx.advance(1.1)
+                ctx.fire("GET_ITEM_INFO_RECEIVED",3,true)
+                request:StartRequest(4)
+                request:StopRequest()
+                ctx.fire("GET_ITEM_INFO_RECEIVED",4,true)
+                ctx.advance(1.1)
+                request:StartRequest(5)
+                ctx.fire("GET_ITEM_INFO_RECEIVED",5,true)
+                return table.concat(calls,"/"),request.isRunning,request.timeoutTimer==nil
+            end,client=="era" and ERA or FOREVER),"returned [start1/1false/start3/timeout/start4/start5/5true, false, true]")
+        end)
+        test("legacy source: "..client.." aliases keep providers and wrappers consult current state",function()
+            withRealData()
+            local st=uisClient(client,H.uiSourceDir(client))
+            st.onUIFailure=function(path) error(path) end
+            T.eq(GetSpellQueueWindow,C_Spell.GetSpellQueueWindow)
+            T.eq(GetMaxSpellStartRecoveryOffset,GetSpellQueueWindow)
+            T.eq(GetDeathRecapLink,C_DeathRecap.GetRecapLink)
+            T.eq(st.installedFrom.GetCurrentCombatTextEventInfo,"measured-values")
+            T.eq(st.installedFrom.CombatLog_Color_ColorArrayByEventType,"fake_combatlogutil.lua")
+            T.eq(st.inheritedFrom.GetDeathRecapLink,"C_DeathRecap.GetRecapLink")
+            T.eq(st.installedFrom["C_Spell.GetSpellLossOfControlCooldown"],"character-state")
+            st.character.set({encounters={recaps={[8]={link="recap8",events={{amount=1}}}}},
+                spellbook={tabs={{spells={{id=777701,name="Guard",priorityAura=true,selfBuff=false,
+                    visibility={[Enum.SpellAuraVisibilityType.RaidInCombat]={alwaysShowMine=true}}}}}}}})
+            T.eq(DeathRecap_HasEvents(8),true)
+            T.eq(GetDeathRecapLink(8),"recap8")
+            T.eq(SpellIsPriorityAura(777701),true)
+            T.eq(SpellIsSelfBuff(777701),false)
+            T.same({SpellGetVisibilityInfo(777701,"RAID_INCOMBAT")},{true,true,false})
+            T.same({SpellGetVisibilityInfo(777701,"ENEMY_TARGET")},{false,false,false})
+            T.eq(ShowBossFrameWhenUninteractable("player"),UnitIsVisible("player"))
+            local args
+            H.stub(C_ActionBar,"RegisterActionUIButton",function(...) args={...} end)
+            local button=CreateFrame("CheckButton")
+            SetActionUIButton(button,4,button)
+            T.eq(args[1],button)
+            T.eq(args[2],4)
+            T.eq(args[3],button)
+            if client=="era" then
+                T.eq(GetZonePVPInfo,C_PvP.GetZonePVPInfo)
+                T.eq(GetItemChildInfo,C_Item.GetItemChildInfo)
+                st.character.set({bags={[0]={slots={{id=991010,link="item:991010:0:12640",helpful=true,
+                    children={{id=41,slotID=5},{id=42,slotID=6}}}}}}})
+                T.same(GetItemChildInfo("item:991010:0:12640",6),{42})
+                T.eq(IsHelpfulItem("item:991010:0:12640"),true)
+            end
+        end)
+    end
+end
+
 for _,client in ipairs({"era","forever"}) do
     test("game context: "..client.." source sees game UI before and after login",function()
         local base="Interface/AddOns/"

@@ -37,7 +37,8 @@ local function inertCall() if loadingNow then return inert end end
 -- Non-panel addons: helpers, mixins, colours and utility tables. A panel (Blizzard_AuctionHouseUI and the like) is never read.
 M.ADDONS = { "Blizzard_SharedXMLBase", "Blizzard_SharedXML", "Blizzard_SharedXMLGame", "Blizzard_FrameXMLBase", "Blizzard_FrameXMLUtil",
     "Blizzard_Colors", "Blizzard_DebugUtil", "Blizzard_ShakeUtil", "Blizzard_UIParentUtil", "Blizzard_LFGUtil", "Blizzard_TimerunningUtil",
-    "Blizzard_StaticPopup", "Blizzard_GamepadSharedUtility", "Blizzard_WeeklyRewardsUtil", "Blizzard_MapCanvasSecureUtil" }
+    "Blizzard_StaticPopup", "Blizzard_GamepadSharedUtility", "Blizzard_WeeklyRewardsUtil", "Blizzard_MapCanvasSecureUtil",
+    "Blizzard_AsyncRequest" }
 -- TOC game types each client loads (AllowLoadGameType / ExcludeLoadGameType): classic for Classic Era, mainline and camelot for Forever.
 M.GAME_TYPES = { era = { classic = true, vanilla = true }, forever = { mainline = true, camelot = true } }
 
@@ -210,6 +211,13 @@ M.LATE_SKIP = {
     -- The cooldown viewer's engine-only aura proxy requires secret unwrapping.
     ["Blizzard_CooldownViewer/CooldownViewerSecure.lua"] = true,
 }
+-- These TOCs provide legacy globals after the native namespaces exist.
+local compatibility = {}
+for _, suffix in ipairs({"ItemScript","PvpScript","CombatLog","SpellScript","UnitScript","ActionBar"}) do
+    local addon = "Blizzard_Deprecated"..suffix
+    M.LATE_ADDONS[#M.LATE_ADDONS+1] = addon
+    compatibility[addon] = "Deprecated_"..suffix..".lua"
+end
 M.LATE_SET = {}
 for _, name in ipairs(M.LATE_ADDONS) do M.LATE_SET[name] = true end
 function M.readToc(folder, addon, client, late)
@@ -351,7 +359,9 @@ function M.index(folder, client, late)
               local filename = rel:match("[^/]+$")
               -- Definitions only. Skip settings registration, event routing and startup.
               local include = true
-              if addon == "Blizzard_CombatLog" then
+              if compatibility[addon] then
+                  include = rel == compatibility[addon]
+              elseif addon == "Blizzard_CombatLog" then
                   include = rel == (client == "era" and "Classic/" or "Mainline/") .. "Blizzard_CombatLog.lua"
               elseif addon == "Blizzard_DelvesCompanionConfiguration" then
                   include = client == "forever" and filename == "Blizzard_DelvesCompanionAbilityList.lua"
@@ -421,7 +431,7 @@ function M.index(folder, client, late)
                     local files = addon == "Blizzard_Tutorials" and index.tutorials or index.files
                     files[#files + 1] = id
                     index.text[id] = { text = text, path = path }
-                    if addon ~= "Blizzard_StaticPopup_Game" and addon ~= "Blizzard_Tutorials" then M.scan(text, id, index.byName) end
+                    if not compatibility[addon] and addon ~= "Blizzard_StaticPopup_Game" and addon ~= "Blizzard_Tutorials" then M.scan(text, id, index.byName) end
                 end
               end
             end
@@ -622,7 +632,7 @@ function M.sandbox(index, st, late)
                 rawset(_G, k, v) -- runtime writes to a name the sandbox does not hold go to the fake client
             end
         end })
-    local report = { loaded = {}, skipped = {} }
+    local report = { loaded = {}, skipped = {}, fallbacks = {} }
     -- Ordinary fixture aura IDs can use a private map. This does not grant
     -- the viewer access to secret values or emulate secure execution.
     local addonTables = { Blizzard_CooldownViewer = { CreateSecureAuraInstanceMap = function() return {} end } }
@@ -714,9 +724,26 @@ function M.sandbox(index, st, late)
                 end
             end
             if chunk then
-                setfenv(chunk, scope)
                 journal = {}
                 local addonName = id:match("^[^/]+")
+                local aliases
+                if compatibility[addonName] then
+                    -- Let the file's own CVar check and do blocks select the
+                    -- exports. Namespace writes stay private during startup.
+                    aliases = {}
+                    scope = setmetatable({}, { __index = function(_, name)
+                        local ns = E[name]
+                        if loading and name:match("^C_") and type(ns) == "table" then
+                            return setmetatable({}, { __index = function(_, key)
+                                local fn = ns[key]
+                                if type(fn) == "function" then aliases[fn] = name.."."..key end
+                                return fn
+                            end })
+                        end
+                        return ns
+                    end })
+                end
+                setfenv(chunk, scope)
                 addonTables[addonName] = addonTables[addonName] or {}
                 -- Family and flavor files patch methods before other files inherit them.
                 local patch = id:match("^Blizzard_SettingsDefinitions_Frame/Camelot/(ColorblindOverrides)%.lua$")
@@ -750,6 +777,13 @@ function M.sandbox(index, st, late)
                 currentAddon, currentDirectory = addonName, id:match("^.*/")
                 ok, err = pcall(chunk, addonName, addonTables[addonName]) -- the game passes the addon name and one private table all its files share
                 if ok and pollPerformance then st.pollPerformance = pollPerformance end
+                if ok and aliases then
+                    for name, fn in pairs(scope) do
+                        if type(fn) == "function" and fn ~= inertCall and not isStub[fn] and st.generated[name] then
+                            report.fallbacks[name] = { fn, aliases[fn] }
+                        end
+                    end
+                end
                 currentAddon, currentDirectory = nil, nil
                 -- ShowUIPanel is a hand model. Share its slots with the source's private GetUIPanel delegate.
                 if ok and panelDelegate and rawget(panelDelegate, "GetUIPanel") then st.panelSlots = panelDelegate end
@@ -836,6 +870,31 @@ function M.load(st, folder, client, env, late)
             end
         end
         return value
+    end
+    -- A recorded legacy answer can be more specific than its modern
+    -- counterpart. Resolve direct aliases only after all providers settle.
+    if next(report.fallbacks) then
+        st.installFallbacks = function(all)
+            for name, entry in pairs(report.fallbacks) do
+                if st.generated[name] and rawget(_G,name) == st.generated[name] and not st.installedFrom[name] then
+                    local fn, origin = entry[1], entry[2]
+                    if not origin then
+                        rawset(_G,name,take(name,fn))
+                        all[#all+1] = name
+                    elseif st.installedFrom[origin] then
+                        local ns, key = origin:match("^([^.]+)%.(.+)$")
+                        local current = _G[ns] and _G[ns][key]
+                        if type(current) == "function" and current ~= st.generated[origin] then
+                            st.inheritedFrom = st.inheritedFrom or {}
+                            st.inheritedFrom[name] = origin
+                            st.generated[name], st.installedFrom[name] = nil, st.installedFrom[origin]
+                            installed[#installed+1], all[#all+1] = name, name
+                            rawset(_G,name,current)
+                        end
+                    end
+                end
+            end
+        end
     end
     if late and #index.tutorials > 0 then
         -- Wait for the class factory and existing profession providers. Never start the tutorial manager.

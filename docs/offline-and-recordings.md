@@ -269,6 +269,15 @@ The settings registrar keeps its captured callbacks. A fresh registrar waits for
 Player models use the stock camera update when available. Changing race or sex after the UI loads
 uses the offline pan calculation because Blizzard caches the original character.
 
+With matching source, `AsyncRequests:CreateAsyncRequest` uses the existing virtual timers and events.
+Use `ctx.fire` to deliver the response and `ctx.advance` to reach the timeout. A stopped request
+ignores late events until you start it again.
+
+The loader also reads the client's compatibility files when available. Their own
+`loadDeprecationFallbacks` check runs at startup. Existing answers take priority.
+A direct legacy alias uses its namespace function and shares its coverage classification.
+For example, `GetSpellQueueWindow` uses `C_Spell.GetSpellQueueWindow`.
+
 To test performance warnings at level 9, supply an engine result with `ctx.character`.
 
 ```lua

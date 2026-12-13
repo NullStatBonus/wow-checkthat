@@ -5381,6 +5381,10 @@ function H.level8(st, env)
         local fn = loadfile(here .. "/fake_recorded.lua")
         if fn then for _, path in ipairs(fn()(st, env.recorded or {}, { data = env.data, client = env.client, blizzard = H.blizzardFrames, part = H.state9.getPart, has = H.dataHas })) do installed[#installed + 1] = path end end
     end
+    if st.installFallbacks then
+        st.installFallbacks(installed)
+        st.installFallbacks = nil
+    end
     return installed
 end
 
