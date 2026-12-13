@@ -168,6 +168,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_ManagedFrameSystem", "Blizzard_Minimap", "Blizzard_UIWidgets", "Blizzard_PagedContent", "Blizzard_ObjectiveTracker",
     "Blizzard_SpellSearch", "Blizzard_SharedTalentUI", "Blizzard_VisualAlerts", "Blizzard_CooldownViewer",
     "Blizzard_UIPanelTemplates", "Blizzard_ColorPickerFrame", "Blizzard_Narration",
+    "Blizzard_CatalogShopSharedUtil", "Blizzard_CatalogShopSharedTemplates", "Blizzard_MajorFactions",
     "Blizzard_PetBattleUI", "Blizzard_TransmogShared", "Blizzard_QuestTimer", "Blizzard_TutorialManager",
     "Blizzard_TradeSkillUI", "Blizzard_PVPMatch", "Blizzard_PlayerChoice", "Blizzard_ActionBarController",
     "Blizzard_SettingsDefinitions_Frame", "Blizzard_CombatAudioAlerts",
@@ -333,13 +334,13 @@ function M.index(folder, client, late)
               local include = true
               if addon == "Blizzard_PetBattleUI" then
                   include = client == "forever" and rel == "Shared/Blizzard_PetBattleUI.lua"
-              elseif addon == "Blizzard_TransmogShared" then
+              elseif addon == "Blizzard_TransmogShared" or addon == "Blizzard_MajorFactions" then
                   include = client == "forever"
               elseif addon == "Blizzard_TutorialManager" then
                   include = client == "forever" and filename == "Blizzard_TutorialHelper.lua"
               elseif addon == "Blizzard_PlayerChoice" then
                   include = client == "forever" and (filename == "Blizzard_PlayerChoiceOptionBase.lua"
-                      or filename == "Blizzard_PlayerChoiceNormalOptionTemplate.lua" or filename == "Blizzard_PlayerChoiceTimer.lua"
+                      or filename:match("^Blizzard_PlayerChoice%w+Template%.lua$") or filename == "Blizzard_PlayerChoiceTimer.lua"
                       or filename == "Blizzard_PlayerChoiceToggleButton.lua" or filename == "Blizzard_PlayerChoice.lua")
               elseif addon == "Blizzard_Gamepad" or addon == "Blizzard_GamepadActionBars" or addon == "Blizzard_GamepadTargeting" then
                   include = client == "forever"

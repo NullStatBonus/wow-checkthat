@@ -13147,4 +13147,69 @@ for _,client in ipairs({"era","forever"}) do
     end
 end
 
+if H.uiSourceDir("forever") then
+    test("choice templates source: variant artwork and background reuse",function()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir("forever")})
+        st.onUIFailure=function(path) error(path) end
+        local frame=CreateFrame("Frame")
+        for _,key in ipairs({"CircleBorder","RarityGlow","ArtworkGlow1","ArtworkGlow2","SwirlBG","GlowBG"}) do
+            frame[key]=frame:CreateTexture()
+        end
+        function frame:GetAtlasDataForRarity()
+            return {postfixData={circleBorder="-edge",portraitBackgroundCypher="-rare",
+                portraitBackgroundGlow1="-first",portraitBackgroundGlow2="-second",portraitBackgroundTorghast="-swirl"}}
+        end
+        local function regions(kind,index)
+            local name="PlayerChoice"..kind.."OptionTemplateMixin"
+            T.eq(st.installedFrom[name..".GetTextureKitRegionTable"],"blizzard-ui")
+            frame.layoutIndex=index
+            return _G[name].GetTextureKitRegionTable(frame)
+        end
+        local cypher=regions("Cypher",1)
+        local power=regions("GenericPowerChoice",2)
+        local tower=regions("Torghast",4)
+        T.eq(cypher.RarityGlow,"UI-Frame-%s-Portrait-FX-Back-rare")
+        T.eq(power.ArtworkGlow2,"UI-Frame-%s-second")
+        T.eq(tower.SwirlBG,"UI-Frame-%s-Portrait-swirl")
+        T.eq(tower.GlowBG,tower.SwirlBG)
+        T.eq(tower.Background,cypher.Background)
+        T.eq(power.Background,"UI-Frame-%s-CardParchment-Style2")
+        T.eq(tower.RarityGlow,nil)
+    end)
+
+    test("choice templates source: power selection and covenant preview",function()
+        T.finally(H.snapshot())
+        local source
+        local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir("forever"),inspectUISource=function(_,env) source=env end})
+        st.onUIFailure=function(path) error(path) end
+        T.eq(st.installedFrom["PlayerChoicePowerChoiceTemplateMixin.OnSelected"],"blizzard-ui")
+        T.eq(st.installedFrom["PlayerChoiceCovenantChoiceOptionTemplateMixin.SetupButtons"],"blizzard-ui")
+        local power=Mixin({},PlayerChoicePowerChoiceTemplateMixin)
+        local selected
+        source.PlayerChoiceFrame={FadeOutAllOptions=function() selected=power.selected end}
+        power:OnSelected()
+        T.eq(selected,true)
+
+        local accept,preview={},{showCheckmark=true,hideButtonShowText=true}
+        local info={buttons={accept,preview}}
+        local option=Mixin({optionInfo=info},PlayerChoiceCovenantChoiceOptionTemplateMixin)
+        local button,container
+        option.PreviewButton={Setup=function(_,...) button={...} end}
+        option.OptionButtonsContainer={Setup=function(_,...) container={...} end}
+        option:SetupButtons()
+        T.eq(#info.buttons,1)
+        T.eq(info.buttons[1],accept)
+        T.eq(button[1],preview)
+        T.eq(button[2],info)
+        T.eq(button[3],nil)
+        T.same(preview,{showCheckmark=false,hideButtonShowText=false})
+        T.eq(container[1],info)
+        T.eq(container[2],false)
+        T.eq(container[3],option)
+    end)
+end
+
 W.finish()

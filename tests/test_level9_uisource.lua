@@ -14964,4 +14964,26 @@ if H.uiSourceDir("forever") then
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    if H.uiSourceDir(client) then
+        test("catalog source: "..client.." card layout follows width and product type",function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            T.eq(st.installedFrom["CatalogShopUtil.GetCardTemplate"],"blizzard-ui")
+            T.eq(CatalogShopUtil.GetCardTemplate(false,"Services"),"SmallCatalogShopServicesCardTemplate")
+            T.eq(CatalogShopUtil.GetCardTemplate(true,"Services"),"WideCatalogShopProductCardTemplate")
+            T.eq(CatalogShopUtil.GetCardTemplate(true,"WoW Token"),"WideWoWTokenCatalogShopCardTemplate")
+        end)
+
+        test("catalog source: "..client.." currency icon applies to both displayed prices",function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            T.eq(st.installedFrom.FormatPriceStrings,"blizzard-ui")
+            local info={price="80",originalPrice="100"}
+            T.same({FormatPriceStrings(info)},{"80","100"})
+            info.isVCProduct=true
+            local icon="|A:hearthsteel-icon-32x32:16:16:0:-1|a"
+            T.same({FormatPriceStrings(info)},{"80 "..icon,"100 "..icon})
+        end)
+    end
+end
+
 W.finish()

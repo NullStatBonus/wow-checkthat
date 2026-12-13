@@ -20432,4 +20432,92 @@ if transmogSource then
         T.same({ provider:GetSetSourceCounts(3) }, { 2, 2 })
     end)
 end
+local renownSource = H.uiSourceDir("forever")
+if renownSource then
+    local function renownClient(factions)
+        T.finally(H.snapshot())
+        local st = H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true,
+            gameData = true, level8 = true, level9 = true, uiSource = renownSource, clock = { start = 1 } })
+        st.character.set({ reputation = { factions = factions } })
+        return st
+    end
+
+    test("renown source: landing list filters expansions and sorts visible factions by priority then name", function()
+        local st = renownClient({
+            { id = 10, name = "Vale", major = { expansionID = 9, uiPriority = 1 } },
+            { id = 11, name = "Hill", major = { expansionID = 9, uiPriority = 1 } },
+            { id = 12, name = "Wood", major = { expansionID = 9, uiPriority = 2 } },
+            { id = 13, name = "Keep", major = { expansionID = 9, uiPriority = 3, hiddenFromExpansionPage = true } },
+            { id = 14, name = "Bay", major = { expansionID = 8, uiPriority = 1 } },
+        })
+        T.eq(st.installedFrom["MajorFactionListMixin.Refresh"], "blizzard-ui")
+        local list = CreateFromMixins(MajorFactionListMixin)
+        list.ScrollBar = CreateFrame("Frame")
+        list.ScrollBox = { SetDataProvider = function(self, data) self.data = data end,
+            HasScrollableExtent = function(self) return self.data:GetSize() > 2 end }
+        list:SetExpansionFilter(9)
+        list:Refresh()
+        local data = list.ScrollBox.data
+        T.eq(data:GetSize(), 3)
+        T.same({ data:Find(1).name, data:Find(2).name, data:Find(3).name }, { "Wood", "Hill", "Vale" })
+        T.ok(list.ScrollBar:IsShown())
+        list:SetExpansionFilter(8)
+        list:OnEvent("MAJOR_FACTION_UNLOCKED")
+        T.eq(list.ScrollBox.data:Find(1).name, "Bay")
+        T.eq(list.ScrollBar:IsShown(), false)
+    end)
+
+    test("renown source: unlock banner is immediate and level gains above one wait a second", function()
+        local st = renownClient({
+            { id = 72, name = "Town", major = { isUnlocked = true } },
+            { id = 73, name = "Hill", major = { isUnlocked = true, hideRenownLevelUpToast = true } },
+        })
+        T.eq(st.installedFrom["MajorFactionUnlockToastMixin.OnEvent"], "blizzard-ui")
+        T.eq(st.installedFrom["MajorFactionsRenownToastMixin.OnEvent"], "blizzard-ui")
+        local banners = {}
+        local function record(_, data)
+            banners[#banners + 1] = data
+            TopBannerManager_BannerFinished()
+        end
+        local unlock = Mixin(CreateFrame("Frame"), MajorFactionUnlockToastMixin)
+        unlock.PlayBanner = record
+        unlock:Hide()
+        unlock:OnEvent("MAJOR_FACTION_UNLOCKED", 73)
+        unlock:OnEvent("MAJOR_FACTION_UNLOCKED", 72)
+        T.eq(banners[1].name, "Town")
+        local toast = CreateFromMixins(MajorFactionsRenownToastMixin)
+        toast.PlayBanner = record
+        local event = "MAJOR_FACTION_RENOWN_LEVEL_CHANGED"
+        toast:OnEvent(event, 72, 1, 0)
+        toast:OnEvent(event, 72, 2, 3)
+        toast:OnEvent(event, 73, 2, 1)
+        toast:OnEvent(event, 72, 3, 2)
+        st.advance(.5)
+        T.eq(#banners, 1)
+        st.advance(.5)
+        T.eq(#banners, 2)
+        T.eq(banners[2].majorFactionID, 72)
+        T.eq(banners[2].renownLevel, 3)
+    end)
+
+    test("renown source: toast joins reward descriptions and clears visuals on an empty level", function()
+        local st = renownClient({ { id = 72, name = "Town", major = { rewards = {
+            [2] = { { icon = 123, toastDescription = "Map" }, { icon = 456, toastDescription = "Mount" } },
+        } } } })
+        T.eq(st.installedFrom["MajorFactionsRenownToastMixin.SetupRewardVisuals"], "blizzard-ui")
+        local toast = Mixin(CreateFrame("Frame"), MajorFactionsRenownToastMixin)
+        toast.RewardIcon, toast.RewardIconRing = toast:CreateTexture(), toast:CreateTexture()
+        toast.RewardIconMouseOver, toast.RewardDescription = CreateFrame("Frame"), toast:CreateFontString()
+        toast:SetupRewardVisuals(72, 2)
+        T.eq(toast.RewardIcon:GetTexture(), 123)
+        T.eq(toast.RewardIcon:GetWidth(), 52)
+        T.eq(toast.RewardDescription:GetText(), "Map|nMount")
+        toast:SetupRewardVisuals(72, 3)
+        T.eq(toast.RewardIcon:GetWidth(), 1)
+        T.eq(toast.RewardIcon:IsShown(), false)
+        T.eq(toast.RewardIconRing:IsShown(), false)
+        T.eq(toast.RewardIconMouseOver:IsShown(), false)
+        T.eq(toast.RewardDescription:GetText(), nil)
+    end)
+end
 W.finish()
