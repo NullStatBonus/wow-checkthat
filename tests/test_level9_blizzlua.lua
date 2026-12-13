@@ -5,6 +5,188 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local both, helpers, handled, HB = W.both, W.helpers, W.handled, W.HB
 for _,client in ipairs({"era","forever"}) do
+    local function nav(name,fn)
+        test("navigation controls: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local g,dir=_G,H.uiSourceDir(client)
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,clock={start=1},uiSource=dir,inspectUISource=dir and function(_,env) g=env end})
+            st.onUIFailure=function(path) error(path) end
+            fn(g,st)
+        end)
+    end
+    nav("tab order respects reverse and bounded navigation",function(g,st)
+        local a,b=CreateFrame("EditBox"),CreateFrame("EditBox")
+        local tabs=CreateTabGroup(a)
+        tabs:AddFrame(b)
+        T.eq(tabs:HasFocus(),false)
+        tabs:SetFocus()
+        T.eq(tabs:GetFocusIndex(),1)
+        st.mods.shift=true
+        T.eq(tabs:OnTabPressed(true),false)
+        T.ok(a:HasFocus())
+        tabs:OnTabPressed()
+        T.ok(b:HasFocus())
+        T.eq(tabs:GetFocusIndex(),2)
+        st.mods.shift=false
+        tabs:OnTabPressed()
+        T.eq(tabs:DiscoverFocusIndex(),1)
+    end)
+    nav("grid invalidates once per frame and detaches removed controls",function(g,st)
+        local tray=CreateFrame("Frame")
+        Mixin(tray,BaseButtonTrayMixin,GridButtonTrayMixin)
+        tray.templateType,tray.xPadding,tray.yPadding="Button",2,3
+        tray:SetSize(90,40)
+        local n=0
+        function tray:MarkDirty() n=n+1 end
+        tray:OnLoad()
+        local a,b=CreateFrame("Button"),CreateFrame("Button")
+        a:SetSize(60,10)
+        b:SetSize(60,10)
+        tray:AddControlsExternal(a,b)
+        T.eq(tray:IsTrayLayoutDirty(),true)
+        T.eq(a:GetParent(),tray)
+        st.advance(.1)
+        T.eq(n,1)
+        T.eq(tray:IsTrayLayoutDirty(),nil)
+        T.ok(b:GetNumPoints()>0)
+        tray:SetWidth(90.05)
+        tray:OnSizeChanged()
+        T.eq(tray:IsTrayLayoutDirty(),nil)
+        tray:SetWidth(130)
+        tray:OnSizeChanged()
+        T.eq(tray:IsTrayLayoutDirty(),true)
+        tray:RemoveControl(b)
+        T.eq(b:GetParent(),nil)
+        T.eq(b:IsShown(),false)
+        tray:RemoveAllControls()
+        st.advance(.1)
+        T.eq(n,2)
+        T.eq(#tray.controls,0)
+    end)
+    nav("horizontal tray configures pooled buttons",function()
+        local tray=CreateFrame("Frame")
+        Mixin(tray,BaseButtonTrayMixin,HorizontalButtonTrayMixin)
+        tray.templateType,tray.spacing="Button",4
+        function tray:MarkDirty() self.dirty=true end
+        tray:OnLoad()
+        T.eq(tray:AddControl("Unset"),nil)
+        tray:SetButtonSetup(ButtonTrayUtil.TestButtonTraySetup)
+        local clicks=0
+        local b=tray:AddControl("Pick",function() clicks=clicks+1 end,"Select")
+        T.eq(b.layoutIndex,1)
+        T.eq(b.spacing,4)
+        T.eq(b.tooltipText,"Select")
+        b:Click()
+        T.eq(clicks,1)
+        T.eq(tray:AddControl("Next").layoutIndex,2)
+        tray:SetFramePoolSetup("Button")
+        T.eq(b:IsShown(),false)
+    end)
+    local function makeBar()
+        local bar=CreateFrame("Frame")
+        bar:SetWidth(600)
+        local home=CreateFrame("Button",nil,bar)
+        home:SetWidth(40)
+        local overflow=CreateFrame("DropdownButton",nil,bar)
+        overflow:SetWidth(30)
+        function overflow:SetupMenu(fn) self.menu=fn end
+        NavBar_Initialize(bar,"NavButtonTemplate",{name="Home"},home,overflow)
+        return bar
+    end
+    nav("button text preserves the XML label",function()
+        local button=CreateFrame("Button",nil,UIParent,"NavButtonTemplate")
+        local label=button.text
+        button:SetFormattedText("%s %d","Region",3)
+        T.eq(button.text,label)
+        T.eq(button:GetFontString(),label)
+        T.eq(label:GetText(),"Region 3")
+        T.eq(button:GetText(),"Region 3")
+        button:SetText("Area")
+        T.eq(label:GetText(),"Area")
+    end)
+    nav("overflow retains path order and reuses trailing buttons",function()
+        local bar=makeBar()
+        local clicks=0
+        NavBar_AddButton(bar,{name="One",id=1,OnClick=function() clicks=clicks+1 end})
+        NavBar_AddButton(bar,{name="Two",id=2})
+        local a,b=bar.navList[2],bar.navList[3]
+        a:SetWidth(50)
+        b:SetWidth(50)
+        bar:SetWidth(125)
+        NavBar_CheckLength(bar)
+        T.ok(bar.overflowButton:IsShown())
+        local list=NavBar_ListOverFlowButtons(bar.overflowButton)
+        T.eq(#list,2)
+        T.eq(list[2].text,"One")
+        T.eq(b:IsEnabled(),false)
+        list[2].func(nil,list[2].id,bar)
+        T.eq(clicks,1)
+        T.eq(#bar.navList,2)
+        bar:SetWidth(600)
+        NavBar_AddButton(bar,{name="Three",id=3,listFunc=function() return {} end})
+        T.eq(bar.navList[3],b)
+        T.eq(b.id,3)
+        T.ok(b.MenuArrowButton:IsShown())
+        NavBar_OpenTo(bar,1)
+        T.eq(#bar.navList,2)
+        NavBar_Reset(bar)
+        T.eq(#bar.navList,1)
+        T.eq(#bar.freeButtons,2)
+    end)
+    nav("floor menu selects a sibling and hides when the group ends",function(g)
+        local map=CreateFrame("Frame")
+        map.id=20
+        function map:GetMapID() return self.id end
+        function map:SetMapID(id) self.id=id end
+        local floors=CreateFrame("DropdownButton",nil,map)
+        Mixin(floors,WorldMapFloorNavigationFrameMixin)
+        local rows={}
+        local menu={SetTag=function(_,tag) T.eq(tag,"MENU_WORLD_MAP_FLOOR_NAV") end}
+        function menu:CreateRadio(text,selected,choose,data)
+            rows[#rows+1]={label=text,selected=selected(data),choose=function() choose(data) end}
+        end
+        function floors:SetupMenu(fn) fn(self,menu) end
+        H.stub(C_Map,"GetMapGroupID",function(id) if id==20 then return 5 end end)
+        H.stub(C_Map,"GetMapGroupMembersInfo",function() return {{mapID=20,name="Top"},{mapID=21,name="Base"}} end)
+        if client=="forever" then
+            H.stub(C_EncounterJournal,"GetEncountersOnMap",function() return {} end)
+            H.stub(g.ContentTrackingUtil,"IsContentTrackingEnabled",function() return false end)
+        end
+        floors:Refresh()
+        T.eq(#rows,2)
+        T.eq(rows[1].selected,true)
+        T.eq(rows[2].selected,false)
+        rows[2].choose()
+        T.eq(map.id,21)
+        floors:Refresh()
+        T.eq(floors:IsShown(),false)
+    end)
+    nav("map hierarchy filters and sorts siblings before selection",function(g)
+        local bar=makeBar()
+        Mixin(bar,WorldMapNavBarMixin)
+        local map=CreateFrame("Frame")
+        bar:SetParent(map)
+        function map:GetMapID() return 3 end
+        function map:SetMapID(id) self.id=id end
+        local kind=Enum.UIMapType
+        local rows={{mapID=1,parentMapID=0},{name="Land",mapID=2,parentMapID=1,mapType=kind.Continent},
+            {name="Zone",mapID=3,parentMapID=2,mapType=kind.Zone},{name="Bay",mapID=4,parentMapID=2,mapType=kind.Zone},
+            {name="Excluded",mapID=5,parentMapID=2,mapType=kind.Micro}}
+        H.stub(C_Map,"GetMapInfo",function(id) return rows[id] end)
+        H.stub(C_Map,"GetMapChildrenInfo",function() return {rows[3],rows[5],rows[4]} end)
+        H.stub(C_Map,"GetMapGroupID",function() end)
+        H.stub(C_Map,"IsMapValidForNavBarDropdown",function(id) return id~=5 end)
+        bar:Refresh()
+        T.eq(bar.navList[2].id,2)
+        local choices=bar.navList[3]:listFunc()
+        T.eq(#choices,2)
+        T.eq(choices[1].text,"Bay")
+        choices[1].func(nil,choices[1].id)
+        T.eq(map.id,4)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
     local function addon(name,fn)
         test("addon controls: "..client.." "..name,function()
             T.finally(H.snapshot())

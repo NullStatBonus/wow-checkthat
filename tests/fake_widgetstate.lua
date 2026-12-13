@@ -243,6 +243,7 @@ end
 -- character, a line the font size high; a fixed width with word wrap breaks the text into lines.
 local function textOf(self)
     local t = rawget(self, "text")
+    if W[self] and W[self].buttonLabel then t = W[self].buttonLabel:GetText() end
     if t == nil then return "" end
     return (tostring(t):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
 end
@@ -927,6 +928,7 @@ local function byteOffset(text, pos)
     return pos
 end
 function X.SetText(self, v)
+    if W[self] and W[self].buttonLabel then return W[self].buttonLabel:SetText(v) end
     self.text = v
     if kindOf(self) == "editbox" then
         local t = slots(self)

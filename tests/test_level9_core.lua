@@ -11,6 +11,106 @@ for _, client in ipairs({ "era", "forever" }) do
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
+    test("key controls: "..client.." press, overlap, release and mouse input",function()
+        local st=utilityClient()
+        st.onUIFailure=function(path) error(path) end
+        T.eq(KeyCommand.RUN_ON_UP,true)
+        local keys={}
+        st.character.state().input={keys=keys}
+        st.mods={shift=true,ctrl=true,alt=true,meta=true}
+        T.eq(GetBindingFullInput("LeftButton"),"ALT-CTRL-SHIFT-META-BUTTON1")
+        T.eq(GetBindingFullInput("Button31"),"ALT-CTRL-SHIFT-META-BUTTON31")
+        st.mods={shift=true}
+        SetBinding("SHIFT-BUTTON2","JUMP")
+        T.eq(GetBindingFromInput("RightButton"),"JUMP")
+        local count=0
+        local up=KeyCommand_Create(function() count=count+1 end,KeyCommand.RUN_ON_UP,KeyCommand_CreateKey("SHIFT"))
+        local down=KeyCommand_Create(function() count=count+10 end,KeyCommand.RUN_ON_DOWN,KeyCommand_CreateKey("SHIFT","K"))
+        local function update() KeyCommand_Update({up,down}) end
+        update()
+        keys.K=true
+        update()
+        update()
+        T.eq(count,10)
+        T.eq(up:CanFireCommand(),false)
+        st.mods.shift=false
+        update()
+        T.eq(count,10)
+        keys.K=false
+        st.mods.shift=true
+        update()
+        st.mods.shift=false
+        update()
+        T.eq(count,11)
+        T.eq(pcall(down.SetCommand,down,"x"),false)
+        T.eq(KeyCommand_Update({{Update=function() return true end}}),true)
+    end)
+    test("key controls: "..client.." category gates and settings buttons",function()
+        local env
+        utilityClient(H.uiSourceDir(client) and function(_,e) env=e end)
+        local n,proxies,items=0,{},{}
+        KeybindingsOverrides.AddBindingCategories(function(_,proxy)
+            n=n+1
+            proxies[n]=proxy
+        end)
+        T.eq(n,client=="era" and 14 or 19)
+        T.eq(proxies[4],"PROXY_SHOW_ACTIONBAR_2")
+        KeybindingsOverrides.RunSettingsCallback(function()
+            KeybindingsOverrides.CreateBindingButtonSettings({AddInitializer=function(_,i) table.insert(items,i) end})
+        end)
+        T.eq(#items,client=="era" and 1 or 2)
+        if client=="forever" then
+            T.eq(KeybindingsOverrides.HasHousingCategory(),false)
+            T.eq(items[1],Settings.ClickCastInitializer)
+            T.eq(items[2],Settings.QuickKeybindInitializer)
+        else
+            local loaded
+            H.stub(env or _G,"UIParentLoadAddOn",function(name) loaded=name end)
+            KeyBindingFrame_LoadUI()
+            T.eq(loaded,"Blizzard_BindingUI")
+        end
+    end)
+    test("key controls: "..client.." search, select, highlight and release pooled buttons",function()
+        local st=utilityClient()
+        st.onUIFailure=function(path) error(path) end
+        st.character.set({bindings={list={{command="BONUSACTIONBUTTON1",key1="F1",key2="SPACE"}}}})
+        local entry=CreateKeybindingEntryInitializer(1,true)
+        T.eq(entry:GetBindingText(1,1),"F1")
+        T.eq(entry:MatchesSearchTags({"SPAC"}),3)
+        T.eq(entry:MatchesSearchTags({"ZZZZ"}),nil)
+        local f=CreateFrame("EventFrame",nil,UIParent,"SettingsKeybindingSectionTemplate")
+        local i=CreateKeybindingSectionInitializer("Test",{{1,"BONUSACTIONBUTTON1"}},nil,true)
+        f.GetElementData=function() return i end
+        if not f.bindingsPool then f:OnLoad() end
+        f:Init(i)
+        local row=f.Controls[1]
+        T.eq(row.Button1:GetText(),"F1")
+        row:OnShow()
+        T.ok(row:IsEventRegistered("UPDATE_BINDINGS"))
+        row:OnHide()
+        T.eq(row:IsEventRegistered("UPDATE_BINDINGS"),false)
+        row.Button2:Click("LeftButton")
+        T.eq(row.initializer.selectedIndex,2)
+        T.ok(row.Button2.SelectedHighlight:IsShown())
+        EventRegistry:TriggerEvent("Settings.UpdateKeybinds")
+        T.eq(row.initializer.selectedIndex,nil)
+        T.eq(row.Button2.SelectedHighlight:IsShown(),false)
+        row:OnEnter()
+        T.ok(row.highlightFrame and row.highlightFrame==PetActionButton1)
+        row:OnLeave()
+        T.eq(row.highlightFrame,nil)
+        row:OnHighlightBinding(true)
+        T.ok(row.Highlight:IsShown())
+        EventRegistry:TriggerEvent("Settings.ReparentBindingsToInputBlocker",UIParent)
+        T.eq(row.Button1:GetParent(),UIParent)
+        EventRegistry:TriggerEvent("Settings.UnparentBindingsToInputBlocker",UIParent)
+        T.eq(row.Button1:GetParent(),row)
+        row.Button1:Click("RightButton")
+        T.eq(GetBindingAction("F1"),"")
+        f:Release(i)
+        EventRegistry:TriggerEvent("Settings.ReparentBindingsToInputBlocker",UIParent)
+        T.eq(row.Button1:GetParent(),row)
+    end)
     test("spell search controls: "..client.." sources, active and one-time filters",function()
         local env
         utilityClient(H.uiSourceDir(client) and function(_,e) env=e end).onUIFailure=function(path) error(path) end

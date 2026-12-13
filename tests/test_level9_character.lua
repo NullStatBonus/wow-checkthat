@@ -18,6 +18,166 @@ for _,client in ipairs({"era","forever"}) do
             fn(PlayerFrame,not era and PlayerFrame_GetPlayerFrameContentContextual())
         end)
     end
+    local function trackingTest(name,fn)
+        test("tracking bars: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=source,clock={start=1},
+                inspectUISource=source and function(_,scope) env=scope end})
+            st.onUIFailure=function(path) error(path) end
+            local function set(key,value)
+                H.stub(_G,key,value)
+                if env~=_G then H.stub(env,key,value) end
+            end
+            local function bar(mixin)
+                local row=Mixin(CreateFrame("Frame"),mixin)
+                row.StatusBar=CreateFrame("StatusBar")
+                function row:SetBarValues(...) self.values={...} end
+                function row:SetBarText(text) self.label=text end
+                function row:UpdateTextVisibility() self.updated=true end
+                function row.StatusBar:ProcessChangesInstantly() self.flush=(self.flush or 0)+1 end
+                function row.StatusBar:SetBarTexture(texture,defer) self.texture,self.defer=texture,defer end
+                function row.StatusBar:SetAnimationTextures(a,b) self.flare,self.fill=a,b end
+                function row.StatusBar:InitializeTextStatusBar() self.ready=true end
+                return row
+            end
+            fn(bar,set)
+        end)
+    end
+    trackingTest("XP and trial cap",function(bar,set)
+        local row=bar(ExpBarMixin)
+        local trial=false
+        set("GameLimitedMode_IsBankedXPActive",function() return trial end)
+        set("GameLimitedMode_GetLevelLimit",function() return 20 end)
+        set("UnitLevel",function() return 20 end)
+        set("UnitXP",function() return 13 end)
+        set("UnitXPMax",function() return 80 end)
+        set("UnitTrialXP",function() return 21 end)
+        set("XP_STATUS_BAR_TEXT","XP %d/%d")
+        H.stub(GameRulesUtil,"GetEffectiveMaxLevelForPlayer",function() return 60 end)
+        row.ExhaustionLevelFillBar=row:CreateTexture()
+        row.ExhaustionTick={Highlight=row:CreateTexture()}
+        row:OnLoad()
+        T.same(row.values,{13,0,80,20,60})
+        T.eq(row.label,era and "(17%) 13 / 80" or "XP 13/80")
+        T.ok(row:IsEventRegistered("PLAYER_XP_UPDATE"))
+        trial=true
+        row:OnEvent("PLAYER_XP_UPDATE")
+        T.same(row.values,{1,0,1,20,60})
+        T.eq(row.currXP,21)
+        row:OnEvent("CVAR_UPDATE","xpBarText")
+        T.ok(row.updated)
+        if era then T.eq(row.StatusBar:GetStatusBarColor(),0.58)
+        else T.eq(row.StatusBar.texture,"UI-HUD-ExperienceBar-Fill-Experience") end
+    end)
+    trackingTest("watched faction thresholds and cap",function(bar,set)
+        local row=bar(ReputationStatusBarMixin)
+        local d={factionID=7,reaction=5,name="Guild",currentStanding=3350,currentReactionThreshold=3000,nextReactionThreshold=9000}
+        H.stub(C_Reputation,"GetWatchedFactionData",function() return d end)
+        H.stub(C_GossipInfo,"GetFriendshipReputation",function() return {friendshipFactionID=0} end)
+        set("MAX_REPUTATION_REACTION",8)
+        set("FACTION_BAR_COLORS",{[5]={r=0.2,g=1,b=0},[8]={r=0,g=1,b=0}})
+        row:Update()
+        T.same(row.values,{350,0,6000,5,8})
+        T.eq(row.label,"Guild 350 / 6000")
+        if era then T.eq(row.StatusBar:GetStatusBarColor(),0.2)
+        else T.ok(row.StatusBar.defer) end
+        d.reaction,d.nextReactionThreshold=8,3000
+        row:Update()
+        T.eq(row.StatusBar.flush,1)
+        T.same(row.values,{1,0,1,8,8})
+        T.eq(row.label,"Guild")
+    end)
+    trackingTest("rested overflow and disabled XP",function(bar,set)
+        local row=bar(ExpBarMixin)
+        row:SetWidth(200)
+        row.ExhaustionLevelFillBar=row:CreateTexture()
+        local tick=Mixin(CreateFrame("Frame",nil,row),ExhaustionTickMixin)
+        row.ExhaustionTick=tick
+        tick.Highlight=row:CreateTexture()
+        local rested=30
+        set("UnitXP",function() return 50 end)
+        set("UnitXPMax",function() return 100 end)
+        set("GetXPExhaustion",function() return rested end)
+        set("GetRestState",function() return 1 end)
+        set("IsPlayerAtEffectiveMaxLevel",function() return false end)
+        H.stub(GameRulesUtil,"IsPlayerAtEffectiveMaxLevel",function() return false end)
+        set("IsXPUserDisabled",function() return false end)
+        row:UpdateTick()
+        T.eq(row.ExhaustionLevelFillBar:GetWidth(),160)
+        rested=75
+        tick:UpdateTickPosition()
+        T.eq(row.ExhaustionLevelFillBar:IsShown(),not era)
+        if not era then T.eq(row.ExhaustionLevelFillBar:GetWidth(),200) end
+        set("IsXPUserDisabled",function() return true end)
+        tick:UpdateTickPosition()
+        T.eq(tick:IsShown(),false)
+    end)
+    trackingTest("container layout",function(_,set)
+        local c=Mixin(CreateFrame("Frame"),StatusTrackingBarContainerMixin)
+        c:SetSize(500,15)
+        function c:UpdateDividers(n) self.segments=n end
+        if not era then H.stub(InputUtil,"IsGamepadUIEnabled",function() return true end) end
+        local create=CreateFrame
+        set("CreateFrame",function(_,_,parent,template)
+            local row=create("Frame",nil,parent)
+            row.StatusBar=create("StatusBar",nil,row)
+            row.template=template
+            return row
+        end)
+        c:StatusTrackingBarContainer_OnLoad()
+        T.eq(c.shownBarIndex,-1)
+        T.eq(c.bars[1].template,"ReputationStatusBarTemplate")
+        T.eq(c.bars[4].template,"ExpStatusBarTemplate")
+        T.eq(c.bars[4]:IsShown(),false)
+        T.eq(c.bars[4].StatusBar:GetWidth(),era and 500 or 593)
+        if era then
+            c.MainMenuBarTextures,c.StandaloneTextures={c:CreateTexture()},{c:CreateTexture()}
+            c:UseMainMenuBarArt(false)
+            T.eq(c.MainMenuBarTextures[1]:IsShown(),false)
+            T.ok(c.StandaloneTextures[1]:IsShown())
+        else
+            T.eq(c.segments,10)
+            c:SetWidth(400)
+            c:ResizeContainerBars()
+            T.eq(c.bars[6]:GetWidth(),397)
+        end
+    end)
+    trackingTest("defer switch until fade completes",function()
+        local c=Mixin(CreateFrame("Frame"),StatusTrackingBarContainerMixin)
+        local a,b=CreateFrame("Frame"),CreateFrame("Frame")
+        b:Hide()
+        function b:UpdateAll() self.updated=true end
+        c.shownBarIndex,c.bars=1,{a,b}
+        c.FadeOutAnimation={IsPlaying=function() return false end,Restart=function(self) self.started=true end}
+        c.MaxLevelFadeOutAnimation,c.FadeInAnimation=c.FadeOutAnimation,c.FadeOutAnimation
+        function c:UpdateShownState() self.updated=true end
+        c:SetShownBar(2)
+        T.ok(c.FadeOutAnimation.started)
+        T.eq(c:GetShownBar(),a)
+        StatusTrackingBarContainerFadeOutAnimationMixin.OnFinished({GetParent=function() return c end})
+        T.ok(c.updated and b.updated and b:IsShown())
+        T.eq(a:IsShown(),false)
+        T.eq(c:GetShownBar(),b)
+        T.eq(c.pendingBarToShowIndex,nil)
+    end)
+    if not era then
+        trackingTest("pet XP updates",function(bar,set)
+            local row=bar(PetExpBarMixin)
+            row.OverlayFrame=CreateFrame("Frame")
+            row:SetWidth(250)
+            local value=4
+            set("GetPetExperience",function() return value,30 end)
+            set("UnitLevel",function(unit) T.eq(unit,"pet"); return 12 end)
+            set("XP_STATUS_BAR_TEXT","XP %d/%d")
+            row:OnLoad()
+            T.same(row.values,{4,0,30,12})
+            T.eq(row.StatusBar:GetWidth(),250)
+            value=7
+            row:OnEvent("UNIT_PET_EXPERIENCE")
+            T.eq(row.label,"XP 7/30")
+        end)
+    end
     playerTest("cast bar attachment and item drops",function(player)
         local cast,pet=PlayerCastingBarFrame,PetCastingBarFrame
         local removed,item,equipped

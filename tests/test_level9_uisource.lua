@@ -16,6 +16,185 @@ local function uisClient(client, source, clock)
 end
 
 for _,client in ipairs({"era","forever"}) do
+    local label="chat controls: "..client.." "
+    -- Source Lua captures private filter callbacks and expects XML OnLoad
+    -- to construct temporary windows. Exercise those packaged paths directly.
+    local function setup(packaged)
+        local source
+        if not packaged then source=H.uiSourceDir(client) end
+        local st=uisClient(client,source,{start=1})
+        st.onUIFailure=function(path) error(path) end
+        return st
+    end
+    test(label.."legacy subscriptions and whispers",function()
+        setup()
+        local f=Mixin(CreateFrame("Frame"),ChatFrameMixin)
+        f.channelList,f.messageTypeList={"Trade"},{}
+        ChatFrame_RegisterForMessages(f,"SAY")
+        T.ok(ChatFrame_ContainsMessageGroup(f,"SAY") and ChatFrame_ContainsChannel(f,"Trade"))
+        ChatFrame_AddPrivateMessageTarget(f,"Peer")
+        T.ok(f.privateMessageList.peer)
+        ChatFrame_ExcludePrivateMessageTarget(f,"PEER")
+        T.ok(f.excludePrivateMessageList.peer and not (f.privateMessageList or {}).peer)
+        ChatFrame_ReceiveAllPrivateMessages(f)
+        T.eq(f.excludePrivateMessageList,nil)
+    end)
+    test(label.."select combat tab",function()
+        setup()
+        T.ok(ChatConfigCombatSettingsFilters)
+        Blizzard_CombatLog_Filters={filters={{},{}}}
+        local tab=_G[CHAT_CONFIG_COMBAT_TAB_NAME..1]
+        ChatConfig_HideCombatTabs(); T.ok(not tab:IsShown())
+        ChatConfig_ShowCombatTabs(); T.ok(tab:IsShown())
+        ChatConfig_UpdateCombatTabs(2)
+        T.eq(tab:GetAlpha(),191/255)
+        T.ok(_G[COMBAT_CONFIG_TABS[2].frame]:IsShown())
+        T.ok(not _G[COMBAT_CONFIG_TABS[1].frame]:IsShown())
+    end)
+    test(label.."minimize, restore and fade",function()
+        setup()
+        local f=ChatFrame3
+        local name=f:GetName()
+        function f:GetName() return name end
+        f.name,f.oldAlpha="Third",.2
+        f.editBox.chatFrame=f
+        f.clickAnywhereButton=CreateFrame("Button")
+        FCF_MinimizeFrame(f,"LEFT")
+        T.ok(f.minimized and f.minFrame:IsShown() and not f:IsShown())
+        T.eq(f.minFrame.maxFrame,f)
+        T.eq(f.minFrame:GetPoint(),"TOPLEFT")
+        FCF_MaximizeFrame(f)
+        T.ok(f:IsShown() and not f.minFrame:IsShown() and f.hasBeenFaded)
+        FCF_FadeOutChatFrame(f)
+        T.eq(f.hasBeenFaded,nil)
+    end)
+    test(label.."refresh chat checkboxes and active category",function()
+        setup(true)
+        local frame=ChatConfigFrame
+        local updated,category,preserved={},false,false
+        ChatConfig_UpdateCheckboxes=function(panel) updated[panel]=true end
+        ChatConfig_UpdateSwatches=ChatConfig_UpdateCheckboxes
+        if client=="forever" then frame.ChatTabManager={UpdateTabDisplay=function() updated.tabs=true end} end
+        ChatConfig_UpdateChatSettings()
+        T.ok(updated[ChatConfigChatSettingsLeft] and updated[ChatConfigOtherSettingsCreature])
+        if client=="forever" then T.ok(updated.tabs and updated[ChatConfigOtherSettingsAdditionalColors]) end
+        _G[CHAT_CONFIG_CATEGORIES[1]]:Show()
+        _G[client=="era" and "ChatConfigChatSettings_OnShow" or "ChatConfigChatSettings_UpdateCheckboxes"]=function() category=true end
+        ChatConfigCategoryFrame_Refresh=function(keep) preserved=keep end
+        ChatConfig_RefreshCurrentChatCategory(true)
+        T.ok(category and preserved)
+        ChatFrame2.isLocked=true
+        FCF_Set_NormalChat()
+        T.ok(not ChatFrame2.isLocked)
+    end)
+    test(label.."filter copy, last deletion and cancel restore",function()
+        T.finally(H.snapshot())
+        local g,dir=_G,H.uiSourceDir(client)
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=dir,inspectUISource=dir and function(_,env) g=env end})
+        st.onUIFailure=function(path) error(path) end
+        local rows={{name="Base",items={1}}}
+        local log={filters=rows,currentFilter=1}
+        local resets,hidden=0,false
+        local function reset() resets=resets+1 end
+        H.stub(g,"Blizzard_CombatLog_Filters",log)
+        H.stub(g,"ChatConfigCombatSettingsFilters",{selectedFilter=1,ScrollBox={ScrollToBegin=reset}})
+        H.stub(g,"ChatConfigCombatSettingsFiltersScrollFrameScrollBar",{SetValue=reset})
+        H.stub(g,"ChatConfig_UpdateFilterList",function() end)
+        H.stub(g,"ChatConfig_UpdateCombatSettings",function() end)
+        H.stub(g,"Blizzard_CombatLog_RefreshGlobalLinks",function() end)
+        H.stub(g,"HideUIPanel",function() hidden=true end)
+        H.stub(g,"ChatConfigFrame",CreateFrame("Frame"))
+        H.stub(g,"CHATCONFIG_SELECTED_FILTER_OLD_SETTINGS",CopyTable(log))
+        H.stub(g,"MAX_COMBATLOG_FILTERS",2)
+        H.stub(C_ChatInfo,"IsValidCombatFilterName",function() return true end)
+        CombatConfig_CreateCombatFilter("Copy",rows[1])
+        T.eq(#rows,2)
+        T.eq(CanCreateFilters(),false)
+        T.eq(g.CHATCONFIG_SELECTED_FILTER.name,"Copy")
+        rows[2].items[1]=9
+        T.eq(rows[1].items[1],1)
+        CombatConfig_DeleteCurrentCombatFilter()
+        CombatConfig_DeleteCurrentCombatFilter()
+        T.eq(#rows,1)
+        T.eq(resets,2)
+        T.eq(CanCreateFilters(),true)
+        rows[1].items[1]=4
+        ChatConfigCancel_OnClick()
+        T.eq(g.CHATCONFIG_SELECTED_FILTER.items[1],1)
+        T.ok(hidden)
+    end)
+    test(label.."filter rows and empty combat settings",function()
+        setup(true)
+        local controls=ChatConfigCombatSettingsFilters
+        local a,b={name="A"},{name="B"}
+        Blizzard_CombatLog_Filters={filters={a,b},currentFilter=2}
+        CHATCONFIG_SELECTED_FILTER=a
+        controls.selectedFilter=1
+        local list,settings=ChatConfig_UpdateFilterList,ChatConfig_UpdateCombatSettings
+        local updates={}
+        H.stub(_G,"ChatConfig_UpdateFilterList",function() updates[#updates+1]="list" end)
+        H.stub(_G,"ChatConfig_UpdateCombatSettings",function() updates[#updates+1]="settings" end)
+        ChatConfigFilter_OnClick(2)
+        T.eq(CHATCONFIG_SELECTED_FILTER,b)
+        T.same(updates,{"list","settings"})
+        ChatConfigFilter_OnClick(1)
+        ChatConfig_MoveFilterDown()
+        T.eq(controls.selectedFilter,2)
+        T.eq(Blizzard_CombatLog_Filters.filters[2],a)
+        T.eq(Blizzard_CombatLog_CurrentSettings,b)
+        T.eq(Blizzard_CombatLog_Filters.currentFilter,1)
+        ChatConfig_MoveFilterUp()
+        T.eq(Blizzard_CombatLog_Filters.currentFilter,2)
+        T.eq(#updates,8)
+        ChatConfig_UpdateFilterList,ChatConfig_UpdateCombatSettings=list,settings
+        local frame=ChatConfigCombatSettings
+        local filter={name="Mine"}
+        Blizzard_CombatLog_Filters={filters={filter}}
+        local provider,updated
+        Blizzard_CombatLog_Update_QuickButtons=function() updated=true end
+        if client=="forever" then
+            frame.Filters.ScrollBox.SetDataProvider=function(_,p) provider=p end
+        end
+        ChatConfig_UpdateFilterList()
+        T.ok(updated)
+        if client=="forever" then T.eq(provider:Find(1).filter,filter)
+        else T.eq(ChatConfigCombatSettingsFiltersButton1.name,"Mine"); T.ok(not ChatConfigCombatSettingsFiltersButton2:IsShown()) end
+        Blizzard_CombatLog_Filters.filters={}
+        ChatConfig_UpdateCombatSettings()
+        T.ok(not ChatConfigCombatSettingsFiltersDeleteButton:IsEnabled())
+        T.ok(not _G[COMBAT_CONFIG_TABS[1].frame]:IsShown())
+    end)
+    test(label.."select a tab, flash and fade on idle",function()
+        setup(true)
+        local f=ChatFrame3
+        CHAT_FRAMES={"ChatFrame3"}
+        f:Show()
+        FCF_Tab_OnClick(ChatFrame3Tab,"LeftButton")
+        T.eq(SELECTED_CHAT_FRAME,f)
+        T.ok(f.hasBeenFaded)
+        FCF_OnUpdate(CHAT_TAB_HIDE_DELAY+1)
+        T.eq(f.hasBeenFaded,nil)
+        f.isDocked=true
+        local flash=ChatFrame3TabFlash
+        flash:Hide()
+        if client=="forever" then flash.FlashAnim=flash:CreateAnimationGroup() end
+        FCF_FlashTab(f)
+        T.ok(flash:IsShown())
+    end)
+    test(label.."open and retarget temporary window",function()
+        setup(true)
+        local f=FCF_OpenTemporaryWindow("WHISPER","Peer")
+        T.ok(f.inUse and f.isTemporary and f.isRegistered)
+        T.eq(f.editBox:GetTellTarget(),"Peer")
+        T.ok(f.privateMessageList.peer)
+        FCF_SetTemporaryWindowType(f,"BN_WHISPER","Other")
+        T.ok(f.privateMessageList.other and not f.privateMessageList.peer)
+        T.eq(f.editBox:GetStickyType(),"BN_WHISPER")
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
     local label="item controls: "..client.." "
     local function button()
         local st=uisClient(client,H.uiSourceDir(client),{start=1})
