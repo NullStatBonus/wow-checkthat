@@ -1509,6 +1509,8 @@ local function sharedMeta(frames, kind, census)
                 and not (rawget(self, "name") and tostring(rawget(self, "name")):match("^ChatFrame%d+$") and SMF9[k]) then
                 return nil
             end
+            -- Only a group with SyncedAnimGroupMixin has PlaySynced.
+            if frames.l9 and k=="PlaySynced" and rawget(self,"GetLooping") then return nil end
             -- GuildInfo.lua walks up to CommunitiesFrame. A guessed method on
             -- the intermediate details panel would swallow the edit click.
             if frames.l9 and k == "ToggleSubPanel" and rawget(self, "name") == "CommunitiesFrameGuildDetailsFrame" then return nil end
@@ -3673,6 +3675,7 @@ function H.applyGameData(st, game, generic)
                 if k=="GuildControlUI" and st.setupGuildControlUI then st.setupGuildControlUI(fr) end
                 if k=="GuildControlPopupFrame" and st.setupGuildControlPopupFrame then st.setupGuildControlPopupFrame(fr) end
                 if k=="CommunitiesGuildTextEditFrame" and st.setupCommunitiesGuildTextEditFrame then st.setupCommunitiesGuildTextEditFrame(fr) end
+                if k=="UIWidgetManager" and st.setupWidgetManager then st.setupWidgetManager(fr) end
                 if k=="CommunitiesFrame" and st.setupCommunitiesFrame then st.setupCommunitiesFrame(fr) end
                 if k=="CommunitiesTicketManagerDialog" and st.setupClubTickets then st.setupClubTickets(fr) end
                 if k=="CommunitiesSettingsDialog" and st.setupClubSettingsDialog then st.setupClubSettingsDialog(fr) end
@@ -4400,9 +4403,10 @@ function H.makeAnimGroup(frames, parent)
         return a
     end)
     rawset(g, "GetAnimations", function() return unpack(state.anims) end)
-    rawset(g, "Play", function()
+    rawset(g, "Play", function(_, reverse, offset)
         state.controls = nil
-        state.started, state.elapsed, state.pending = clock(), 0, nil
+        offset = type(offset) == "number" and offset or 0
+        state.started, state.elapsed, state.pending = clock() - offset, offset, nil
         state.playing, state.paused, state.done = true, false, false
         fire("OnPlay")
     end)
@@ -5174,7 +5178,7 @@ function H.level8(st, env)
             return fontMeta
         end
         st.applyTemplate = function(f, template) H.applyTemplates(st.frames, f, template) end
-        for _, name in ipairs({"grid", "status", "powerbar", "questframe", "questinfo", "questlog", "maptracking", "mapfilters", "dropdownbutton", "worldquest", "scrollcontroller", "scrollbar", "scrollselection", "eventframe", "eventbutton", "eventedit", "scrollview", "mapscroll", "paperdoll", "mail", "lootframe", "textspan", "shared_utils", "controls", "tracker", "nameplate", "castbar", "plateauras", "platehealth", "buffframe", "platedriver", "orbit", "modelscene", "scenecontrols", "talentbutton", "talentframe", "talentedges", "actionbuttons", "animatedbars", "widgetbars", "vieweritem", "tradeframe", "bankbuttons", "equipmentmanager", "moneydisplay", "reputationframe", "friendbuttons", "multicast", "chatdelivery", "voicecontrols", "compositor", "helptip", "glowemitter", "tooltipdata", "communityrows", "bagmanager", "worldpins", "colorquality", "iconselection", "pagedcontent", "resizelayout", "pingframes", "prompted", "unitactions", "trackingrows", "collectiongaps", "companionchoices", "clientpanels", "classpower", "diminishtray", "supertracked", "messagehistory", "canvascontrols", "accountsettings", "trackermodules", "channelcontrols", "gamedialog", "textsize", "devconsole", "reportframe", "lootcontrols", "socialtoast", "voicetest", "meterwindows", "metermenus", "quickkeys", "panelspells", "paneltransform", "rosterbuttons", "micromenu", "bagbar", "overridemenu", "uierrors", "quickjoin", "recruitfriend", "recentallies", "socialframe", "socialbnet", "socialignore", "socialraid", "communitylist", "communitiesframe", "communitymembers", "communitychat", "clubtickets", "clubsettings", "clublanguage", "guildutil", "guildnews", "guilddetails", "guildpreferences", "guildcontrol", "guildstatus", "guildrename", "guildachievements", "interactionmanager", "guildbank", "tutorials", "queuecontrols", "rewardrows", "statrows", "reprows", "icons", "platepreview", "editsystem", "settingsmodel", "windows", "scrolllist", "scrolldrag", "spellsearch", "chatconfig", "flowcontainer", "unitposition", "channelframe", "searchboxlist", "gameevent", "compact"}) do
+        for _, name in ipairs({"grid", "status", "powerbar", "questframe", "questinfo", "questlog", "maptracking", "mapfilters", "dropdownbutton", "worldquest", "scrollcontroller", "scrollbar", "scrollselection", "eventframe", "eventbutton", "eventedit", "scrollview", "mapscroll", "paperdoll", "mail", "lootframe", "textspan", "shared_utils", "controls", "tracker", "nameplate", "castbar", "plateauras", "platehealth", "buffframe", "platedriver", "orbit", "modelscene", "scenecontrols", "talentbutton", "talentframe", "talentedges", "actionbuttons", "animatedbars", "widgetbars", "vieweritem", "tradeframe", "bankbuttons", "equipmentmanager", "moneydisplay", "reputationframe", "friendbuttons", "multicast", "chatdelivery", "voicecontrols", "compositor", "helptip", "glowemitter", "tooltipdata", "communityrows", "bagmanager", "worldpins", "colorquality", "iconselection", "pagedcontent", "resizelayout", "pingframes", "prompted", "unitactions", "trackingrows", "collectiongaps", "companionchoices", "clientpanels", "classpower", "diminishtray", "supertracked", "messagehistory", "canvascontrols", "accountsettings", "trackermodules", "channelcontrols", "gamedialog", "textsize", "devconsole", "reportframe", "lootcontrols", "socialtoast", "voicetest", "meterwindows", "metermenus", "quickkeys", "panelspells", "paneltransform", "rosterbuttons", "micromenu", "bagbar", "overridemenu", "uierrors", "quickjoin", "recruitfriend", "recentallies", "socialframe", "socialbnet", "socialignore", "socialraid", "communitylist", "communitiesframe", "communitymembers", "communitychat", "clubtickets", "clubsettings", "clublanguage", "guildutil", "guildnews", "guilddetails", "guildpreferences", "guildcontrol", "guildstatus", "guildrename", "guildachievements", "interactionmanager", "guildbank", "tutorials", "queuecontrols", "rewardrows", "statrows", "reprows", "icons", "platepreview", "editsystem", "settingsmodel", "windows", "scrolllist", "scrolldrag", "spellsearch", "chatconfig", "flowcontainer", "unitposition", "channelframe", "searchboxlist", "portraitframe", "widgetcontainer", "gameevent", "compact"}) do
             assert(loadfile(here .. "/fake_" .. name .. ".lua"))(st, installed, env.client == "era", env.events, here, loadfile)
         end
         assert(loadfile(here .. "/fake_alerts.lua"))(st, installed, here, loadfile)

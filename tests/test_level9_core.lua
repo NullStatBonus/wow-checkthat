@@ -8731,4 +8731,143 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    local label="widget container gaps: "..client.." "
+    local function start(template)
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+        st.onUIFailure=function(path) error(path) end
+        H.clock(st)
+        return CreateFrame("Frame",nil,UIParent,template or "UIWidgetContainerNoResizeTemplate"),st
+    end
+    test(label.."set changes and GUID registration reset events, scenes and timers",function()
+        local f,st=start()
+        f:Hide()
+        f:RegisterForWidgetSet(22)
+        T.eq(f:IsRegisteredForWidgetSet(),false)
+        st.capi.set({uiWidgets={sets={[22]={layoutDirection=0,verticalPadding=6},[23]={layoutDirection=0,verticalPadding=1}}}})
+        f:RegisterForWidgetSet(22,nil,nil,{unit="Player-1",isGuid=true})
+        T.ok(f:IsShown() and f:IsRegisteredForWidgetSet(22) and f:IsEventRegistered("UPDATE_UI_WIDGET"))
+        T.eq(f.verticalAnchorYOffset,6)
+        T.ok(f.attachedUnitIsGuid and UIWidgetManager.registeredWidgetContainers[f])
+        f:SetModelScenesShown(false)
+        T.ok(not f.FrontModelScene:IsShown() and not f.BackModelScene:IsShown())
+        f:RegisterForWidgetSet(22,nil,nil,"target")
+        T.eq(f.attachedUnit,"Player-1")
+        f:RegisterTimerWidget(5,{widgetType=1})
+        f:RegisterTimerWidget(5,{widgetType=1})
+        T.eq(f.numTimers,1)
+        local ticker=f.ticker
+        f:RegisterForWidgetSet(23,nil,nil,"target")
+        T.ok(ticker:IsCancelled())
+        T.eq(f.attachedUnit,"target")
+        T.eq(f.attachedUnitIsGuid,false)
+        f:UnregisterForWidgetSet()
+        T.eq(f.attachedUnit,nil)
+        T.ok(not f:IsShown() and not f:IsEventRegistered("UPDATE_ALL_UI_WIDGETS"))
+        T.eq(UIWidgetManager.registeredWidgetContainers[f],nil)
+    end)
+    test(label.."stock status bar shows live values and suppresses hidden entries",function()
+        local f,st=start()
+        local kind=Enum.UIWidgetVisualizationType.StatusBar
+        local bar={widgetID=12,widgetType=kind,widgetSetID=22,visualization={orderIndex=1,widgetSizeSetting=0,
+            layoutDirection=Enum.UIWidgetLayoutDirection.Vertical,text="Progress",textFontType=Enum.UIWidgetFontType.Normal,
+            textSizeType=Enum.UIWidgetTextSizeType.Standard14Pt,barMin=0,barMax=100,barValue=35,
+            barValueTextType=Enum.StatusBarValueTextType.ValueOverMaxNormalized,fillMinOpacity=Enum.WidgetOpacityType.Zero,
+            fillMaxOpacity=Enum.WidgetOpacityType.OneHundred,colorTint=Enum.StatusBarColorTintValue.Green}}
+        local hidden={widgetID=13,widgetType=Enum.UIWidgetVisualizationType.CaptureBar,widgetSetID=22,
+            visualization={shownState=Enum.WidgetShownState.Hidden}}
+        st.capi.set({uiWidgets={bar,hidden}})
+        T.ok(UIWidgetManager:GetWidgetTypeInfo(hidden.widgetType))
+        f:RegisterForWidgetSet(22,nil,function(w) w.Bar:SetStatusBarTexture("test") end)
+        T.eq(f:GetNumWidgetsShowing(),1)
+        local w=f.widgetFrames[12]
+        T.eq(w.Label:GetText(),"Progress")
+        T.eq(w.Bar:GetValue(),35)
+        bar.visualization.barValue=62
+        st.capi.set({uiWidgets=bar})
+        f:OnEvent("UPDATE_UI_WIDGET",bar)
+        T.eq(w.Bar:GetValue(),62)
+        f:UnregisterForWidgetSet()
+    end)
+    test(label.."unit-specific visualization, order ties, timed refresh and pooled removal",function()
+        local f,st=start()
+        local kind=Enum.UIWidgetVisualizationType.StatusBar
+        local function row(id,order)
+            return {widgetID=id,widgetSetID=22,widgetType=kind,visualization={orderIndex=99},
+                unitVisualizations={target={widgetTag="goal",orderIndex=order,hasTimer=id==5}}}
+        end
+        local rows={row(7,2),row(6,1),row(5,1)}
+        st.capi.set({uiWidgets=rows})
+        local template={frameType="FRAME",frameTemplate="UIWidgetTemplateStatusBar"}
+        UIWidgetManager:RegisterWidgetVisTypeTemplate(kind,template,error)
+        local order,acquired,effects,resets={},0,0,0
+        local function layout(_,sorted)
+            order={}
+            for i,w in ipairs(sorted) do order[i]=w.widgetID end
+        end
+        local function init(w)
+            w.setupCalls=0
+            function w:Setup(data) self.setupCalls=self.setupCalls+1; self.orderIndex=data.orderIndex end
+            function w:ApplyEffects() effects=effects+1 end
+            function w:OnAcquired() acquired=acquired+1 end
+            function w:OnReset() resets=resets+1 end
+            function w:AnimOut() f:RemoveWidget(self.widgetID) end
+        end
+        f:RegisterForWidgetSet(22,layout,init,"target")
+        T.same(order,{5,6,7})
+        T.ok(f:HasAnyWidgetsShowing())
+        T.eq(f:GetNumWidgetsShowing(),3)
+        local tags={}
+        for _,widget in UIWidgetManager:EnumerateWidgetsByWidgetTag("goal") do tags[widget.widgetID]=true end
+        T.same(tags,{[5]=true,[6]=true,[7]=true})
+        local timed=f.widgetFrames[5]
+        f:OnEvent("UPDATE_UI_WIDGET",{widgetID=5,widgetType=kind,widgetSetID=22,unit="focus"})
+        T.eq(timed.setupCalls,1)
+        st.advance(1)
+        T.eq(timed.setupCalls,2)
+        T.eq(acquired,3)
+        T.eq(effects,3)
+        st.capi.set({uiWidgets={rows[1]}})
+        f:OnEvent("UPDATE_ALL_UI_WIDGETS")
+        T.same(order,{7})
+        T.eq(resets,2)
+        T.eq(f.ticker,nil)
+        T.eq(timed:GetParent(),nil)
+        f:UnregisterForWidgetSet()
+        T.eq(resets,3)
+        T.eq(UIWidgetManager.processingUnit,nil)
+    end)
+    test(label.."resize dispatch and default layout restore horizontal children",function()
+        local f,st=start("UIWidgetContainerTemplate")
+        st.capi.set({uiWidgets={sets={[2]={layoutDirection=Enum.UIWidgetSetLayoutDirection.Vertical,verticalPadding=3}}}})
+        f:RegisterForWidgetSet(2)
+        f:MarkDirtyLayout()
+        T.ok(f:NeedsOnUpdate())
+        f:GetScript("OnUpdate")(f,0)
+        T.eq(f:NeedsOnUpdate(),false)
+        local d=Enum.UIWidgetLayoutDirection
+        local widgets={}
+        for i,dir in ipairs({d.Horizontal,d.Horizontal,d.HorizontalForceNewRow,d.Vertical,d.Overlap}) do
+            local w=CreateFrame("Frame",nil,f)
+            w.layoutDirection=dir
+            w:SetSize(20,10)
+            widgets[i]=w
+        end
+        DefaultWidgetLayout(f,widgets,true)
+        local row=widgets[1]:GetParent()
+        T.ok(row~=f and row==widgets[2]:GetParent() and row~=widgets[3]:GetParent())
+        local point,relative,other,x=widgets[2]:GetPoint(1)
+        T.same({point,other,x},{"LEFT","RIGHT",2})
+        T.eq(relative,widgets[1])
+        T.eq(select(2,widgets[4]:GetPoint(1)),widgets[3]:GetParent())
+        T.eq(select(3,widgets[5]:GetPoint(1)),"TOP")
+        DefaultWidgetLayout(f,{},true)
+        T.eq(widgets[1]:GetParent(),f)
+        T.eq(#row.childWidgets,0)
+        f:UnregisterForWidgetSet()
+    end)
+end
+
 W.finish()

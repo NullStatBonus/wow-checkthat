@@ -451,6 +451,120 @@ test("event group: heirloom queue and targeting, loot quality, macro, reset and 
     T.eq(enabled,false)
 end)
 
+for _,client in ipairs({"era","forever"}) do
+    local label="portrait gaps: "..client.." "
+    local function start()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+        st.onUIFailure=function(path) error("portrait source failed: "..path) end
+        return st.character.state()
+    end
+    test(label.."shared and inherited panels use their own title and offsets",function()
+        start()
+        for _,template in ipairs({"DefaultPanelBaseTemplate","PortraitFrameBaseTemplate","PortraitFrameTemplate"}) do
+            local f=CreateFrame("Frame",nil,UIParent,template)
+            local title=client=="era" and template=="PortraitFrameTemplate" and f.TitleText or f.TitleContainer.TitleText
+            T.eq(f:GetTitleText(),title)
+            f:SetTitle("Inventory")
+            T.eq(title:GetText(),"Inventory")
+            f:SetTitleFormatted("Bag %d",4)
+            T.eq(title:GetText(),"Bag 4")
+            f:SetTitleColor(CreateColor(.1,.2,.3,.4))
+            T.same({title:GetTextColor()},{.1,.2,.3,.4})
+            f:SetTitleMaxLinesAndHeight(2,21)
+            T.eq(title:GetMaxLines(),2)
+            T.eq(title:GetHeight(),21)
+            f:SetTitleOffsets()
+            T.eq(select(4,f.TitleContainer:GetPointByName("TOPLEFT")),58)
+            T.eq(select(4,f.TitleContainer:GetPointByName("TOPRIGHT")),-24)
+            f:SetTitleOffsets(7,-8)
+            T.eq(select(4,f.TitleContainer:GetPointByName("TOPLEFT")),7)
+            T.eq(select(4,f.TitleContainer:GetPointByName("TOPRIGHT")),-8)
+        end
+    end)
+    test(label.."class fallback, specialization, player and bag portraits",function()
+        local state=start()
+        local f=CreateFrame("Frame",nil,UIParent,"PortraitFrameBaseTemplate")
+        local p=f:GetPortrait()
+        T.eq(p,f.PortraitContainer.portrait)
+        f:SetPortraitToClassIcon("mAgE")
+        local left,right,bottom,top=unpack(CLASS_ICON_TCOORDS.MAGE)
+        T.same({p:GetTexCoord()},{left,bottom,left,top,right,bottom,right,top})
+        state.talents={tabs={}}
+        f:SetPortraitToSpecIcon()
+        T.eq(f:HasPortraitTexture(),"Interface/TargetingFrame/UI-Classes-Circles")
+        T.eq(select(1,p:GetTexCoord()),CLASS_ICON_TCOORDS[select(2,UnitClass("player"))][1])
+        state.talents={selectedSpec=1,tabs={{id=1,name="Fire",icon=888}}}
+        f:SetPortraitToSpecIcon()
+        T.eq(f:HasPortraitTexture(),888)
+        T.same({p:GetTexCoord()},{0,0,0,1,1,0,1,1})
+        f:SetPortraitToUnit("player")
+        T.eq(state.portraits[p].unit,"player")
+        state.bags[1]={slots={},item={texture=999}}
+        f:SetPortraitToBag(1)
+        T.eq(f:HasPortraitTexture(),999)
+    end)
+    test(label.."portrait visibility, position and optional panel layers",function()
+        start()
+        local f=CreateFrame("Frame",nil,UIParent,"PortraitFrameTemplate")
+        local p=f:GetPortrait()
+        f:SetPortraitTextureSizeAndOffset(28,5,-6)
+        T.same({p:GetSize()},{28,28})
+        T.eq(select(2,p:GetPointByName("TOPLEFT")),f)
+        T.same({select(4,p:GetPointByName("TOPLEFT"))},{5,-6})
+        f:SetPortraitShown(false)
+        T.eq(p:IsShown(),false)
+        f:SetPortraitShown(true)
+        f:SetPortraitAtlasRaw("UI-Frame-Portrait-2x",true)
+        T.eq(p:GetAtlas(),"UI-Frame-Portrait-2x")
+        f:SetFrameLevelsFromBaseLevel(22)
+        T.eq(f.NineSlice:GetFrameLevel(),522)
+        T.eq(f.PortraitContainer:GetFrameLevel(),422)
+        T.eq(f.TitleContainer:GetFrameLevel(),532)
+        T.eq(f.CloseButton:GetFrameLevel(),532)
+        local base=CreateFrame("Frame",nil,UIParent,"PortraitFrameBaseTemplate")
+        base:SetFrameLevelsFromBaseLevel(10)
+        T.eq(base.TitleContainer:GetFrameLevel(),520)
+        local atlas="UI-Frame-DiamondMetal-CornerTopLeft"
+        NineSliceUtil.AddLayout("SamplePanel",{TopLeftCorner={atlas=atlas,x=-4,y=3}})
+        base:SetBorder("SamplePanel")
+        T.eq(base.NineSlice.TopLeftCorner:GetAtlas(),atlas)
+        T.same({select(4,base.NineSlice.TopLeftCorner:GetPoint())},{-4,3})
+    end)
+    if client=="era" then
+        test(label.."high resolution classic edge atlas selection",function()
+            start()
+            C_CVar.SetCVar("useHighResolutionUITextures","1")
+            local f=CreateFrame("Frame",nil,UIParent,"PortraitFrameTemplate")
+            T.eq(f.PortraitFrame:GetAtlas(),"UI-Frame-Portrait-2x")
+            T.eq(f.TopBorder:GetAtlas(),"_UI-Frame-TittleTile2x")
+            T.eq(f.RightBorder:GetAtlas(),"!UI-Frame-RightTile2x")
+            C_CVar.SetCVar("useHighResolutionUITextures","0")
+            f.RightBorder:SetAtlas("original")
+            f:OnLoad()
+            T.eq(f.RightBorder:GetAtlas(),"original")
+        end)
+    else
+        test(label.."flat panel background colors reset all four sections",function()
+            start()
+            local f=CreateFrame("Frame",nil,UIParent,"PortraitFrameFlatTemplate")
+            local bg=f.Bg
+            local bottom,top
+            function bg.BottomEdge:SetColorTexture(...) bottom={...} end
+            function bg.TopSection:SetColorTexture(...) top={...} end
+            f:SetBackgroundColor(CreateColor(.2,.3,.4,.5))
+            T.same({bg.BottomLeft:GetVertexColor()},{.2,.3,.4,.5})
+            T.same({bg.BottomRight:GetVertexColor()},{.2,.3,.4,.5})
+            T.same(bottom,{.2,.3,.4,.5})
+            T.same(top,bottom)
+            f:SetBackgroundColor()
+            T.same(top,{PANEL_BACKGROUND_COLOR:GetRGBA()})
+            T.same(bottom,top)
+        end)
+    end
+end
+
 for _, client in ipairs({ "era", "forever" }) do
     local function scrollList()
         T.finally(H.snapshot())

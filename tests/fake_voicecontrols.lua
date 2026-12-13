@@ -229,3 +229,283 @@ for _,event in ipairs({"OnEnter","OnLeave"}) do
     end
 end
 bind("UnitPopupVoiceToggleButtonMixin",toggle)
+
+-- Blizzard_ChatFrame/{Classic,Mainline}/VoiceChatHeadsetButton and
+-- Shared/VoiceChatTranscriptionButton. Both share Blizzard_Channels/VoiceUtils.
+if st.generated.Voice_IsConnectionError and Voice_IsConnectionError==st.generated.Voice_IsConnectionError then
+    function Voice_IsConnectionError(code)
+        local status=Enum.VoiceChatStatusCode
+        return code==status.ProxyConnectionTimeOut or code==status.ProxyConnectionUnexpectedDisconnect
+    end
+    st.generated.Voice_IsConnectionError=nil
+    st.installedFrom.Voice_IsConnectionError="fake_voicecontrols.lua"
+    installed[#installed+1]="Voice_IsConnectionError"
+end
+local dots,headset,transcription={},{},{}
+local function resetDots(self)
+    self.Dot1:SetAlpha(0)
+    self.Dot2:SetAlpha(0)
+    self.Dot3:SetAlpha(0)
+end
+function dots:OnLoad() self:StopAnimation() end
+function dots:PlayAnimation() resetDots(self) self.PendingAnim:Play() end
+function dots:StopAnimation() self.PendingAnim:Stop() resetDots(self) end
+bind("VoiceChatDotsMixin",dots)
+function transcription:SetPendingState(pending)
+    if pending then self.PendingDots:PlayAnimation() else self.PendingDots:StopAnimation() end
+end
+function transcription:SetVoiceChannel(...) self.Button:SetVoiceChannel(...) end
+bind("VoiceChatTranscriptionMixin",transcription)
+headset.SetPendingState=transcription.SetPendingState
+function headset:SetVoiceChannel(...)
+    self.Button:SetVoiceChannel(...)
+    self.Transcription:SetVoiceChannel(...)
+end
+for _,method in ipairs({"SetCommunityInfo","SetChannelType","SetChannelName","SetOnClickCallback"}) do
+    headset[method]=function(self,...) self.Button[method](self.Button,...) end
+end
+bind("VoiceChatHeadsetMixin",headset)
+
+local voice,kind=C_VoiceChat,Enum.ChatChannelType
+local common,h,t={},{},{}
+local events={
+    VOICE_CHAT_CHANNEL_REMOVED="OnVoiceChannelRemoved", VOICE_CHAT_CHANNEL_ACTIVATED="OnVoiceChannelActivated",
+    VOICE_CHAT_CHANNEL_DEACTIVATED="OnVoiceChannelDeactivated", VOICE_CHAT_LOGOUT="ClearPendingState",
+    VOICE_CHAT_ERROR="OnVoiceChatError",
+}
+local joinEvents={VOICE_CHAT_CHANNEL_JOINED="OnVoiceChannelJoined",VOICE_CHAT_PENDING_CHANNEL_JOIN_STATE="OnVoiceChatPendingChannelJoinState"}
+local speechEvents={VOICE_CHAT_CHANNEL_TRANSCRIBING_CHANGED="OnVoiceChannelTranscribingChanged",VARIABLES_LOADED="Update",CVAR_UPDATE="Update"}
+if not era then speechEvents.VOICE_CHAT_ACTIVE_VOICE_PROVIDER_CHANGED="Update" end
+local completion="ChannelFrame.VoiceChannelRequestCompleted"
+for methods,extra in pairs({[h]=joinEvents,[t]=speechEvents}) do
+    function methods:OnLoad()
+        for event in pairs(events) do self:RegisterEvent(event) end
+        for event in pairs(extra) do self:RegisterEvent(event) end
+        if not era and methods==h then EventRegistry:RegisterCallback(completion,self.OnVoiceChannelRequestCompleted,self) end
+    end
+    function methods:OnEvent(event,...)
+        local action=events[event] or extra[event]
+        if event=="CVAR_UPDATE" and (...)~="ENABLE_TEXT_TO_SPEECH" and (...)~="speechToText" then return end
+        if action then self[action](self,...) end
+    end
+end
+function common:SetOnClickCallback(fn) self.onClickFn=fn end
+function common:GetVoiceChannel() return self.linkedVoiceChannel end
+function common:GetVoiceChannelID() return self.linkedVoiceChannel and self.linkedVoiceChannel.channelID end
+function common:VoiceChannelIDMatches(id) return id==self:GetVoiceChannelID() end
+function common:SetVoiceActive(active) self.voiceActive=active self:Update() end
+function common:IsVoiceActive() return self.voiceActive end
+function common:SetVoiceChannel(channel)
+    self.linkedVoiceChannel=channel
+    if channel then self:SetVoiceActive(channel.isActive) else self:SetVoiceActive(false) end
+end
+function common:ClearPendingState() self:GetParent():SetPendingState(false) end
+function common:OnVoiceChannelRemoved(id) if self:VoiceChannelIDMatches(id) then self:ClearVoiceChannel() end end
+function common:OnVoiceChannelActivated(id) if self:VoiceChannelIDMatches(id) then self:SetVoiceActive(true) end end
+function common:OnVoiceChannelDeactivated(id) if self:VoiceChannelIDMatches(id) then self:SetVoiceActive(false) end end
+function common:OnVoiceChatError(_,status)
+    if Voice_IsConnectionError(status) then self:ClearPendingState() self:ClearVoiceChannel() end
+end
+function common:OnEnter() self:ShowTooltip() end
+function common:OnLeave() GameTooltip:Hide() end
+local function paint(self,show,icon,active,disable)
+    self:SetShown(show)
+    if show then
+        local atlas="voicechat-channellist-icon-"..icon..(active and "-on" or "-off")
+        if disable then self:SetEnabled(self:ShouldEnable()) self:SetDisabledAtlas(atlas) end
+        self:SetNormalAtlas(atlas)
+        self:SetHighlightAtlas(atlas)
+    end
+    if GameTooltip:GetOwner()==self then
+        if show then self:ShowTooltip() else GameTooltip:Hide() end
+    end
+end
+function h:ClearVoiceChannel() self:GetParent():SetVoiceChannel(nil) end
+function h:SetChannelName(name) self.name=name end
+function h:GetChannelName() return self.name or "" end
+function h:GetClubID() return self.clubId end
+function h:GetStreamID() return self.streamId end
+function h:GetChannelType() return self.channelType end
+function h:SetChannelType(channelType)
+    self.channelType=channelType
+    if channelType~=kind.Communities then
+        self:GetParent():SetVoiceChannel(voice.GetChannelForChannelType(channelType))
+        self:GetParent():SetPendingState(voice.IsChannelJoinPending(channelType))
+    end
+end
+function h:SetCommunityInfo(club,stream)
+    self.clubId,self.streamId=club,stream.streamId
+    self:SetChannelName(stream.name)
+    self:SetChannelType(kind.Communities)
+    self:GetParent():SetVoiceChannel(voice.GetChannelForCommunityStream(club,self.streamId))
+    self:GetParent():SetPendingState(voice.IsChannelJoinPending(kind.Communities,club,self.streamId))
+    if not era then self:SetEnabled(self:ShouldEnable()) end
+end
+function h:IsCommunityChannel() return (era or self.channelType==kind.Communities) and self.clubId and self.streamId end
+function h:VoiceChannelInfoMatches(channelType,club,stream)
+    if channelType~=self:GetChannelType() then return false end
+    if club and stream then return club==self:GetClubID() and stream==self:GetStreamID() end
+    return true
+end
+function h:OnVoiceChannelJoined(code,id,...)
+    if code==Enum.VoiceChatStatusCode.Success and (self:VoiceChannelIDMatches(id) or self:VoiceChannelInfoMatches(...)) then
+        self:GetParent():SetVoiceChannel(voice.GetChannel(id))
+    end
+end
+function h:OnVoiceChatPendingChannelJoinState(channelType,club,stream,pending)
+    if self:VoiceChannelInfoMatches(channelType,club,stream) then self:GetParent():SetPendingState(pending)
+    elseif channelType==kind.None then self:ClearPendingState() end
+end
+function h:OnVoiceChannelRequestCompleted()
+    if self.awaitingVoiceChannelRequest then
+        self.awaitingVoiceChannelRequest=nil
+        if not self:GetVoiceChannel() then self:ClearPendingState() end
+    end
+end
+function h:OnClick()
+    local channel,requested=self:GetVoiceChannel(),true
+    if channel then
+        if voice.GetActiveChannelID()==channel.channelID then voice.DeactivateChannel(channel.channelID)
+        else voice.ActivateChannel(channel.channelID) end
+    elseif not era and ChannelFrame:IsVoiceChannelRequestInProgress() then
+        self.awaitingVoiceChannelRequest,requested=true,false
+    elseif self:IsCommunityChannel() then requested=ChannelFrame:TryJoinCommunityStreamChannel(self.clubId,self.streamId)
+    else requested=ChannelFrame:TryJoinVoiceChannelByType(self:GetChannelType(),true) end
+    if not era and not requested then self:GetParent():SetPendingState(true) end
+    if self.onClickFn then self:onClickFn() end
+end
+function h:GetClubErrorReason()
+    if self.clubId then return voice.GetJoinClubVoiceChannelError(self.clubId) end
+    return nil
+end
+function h:ShowTooltip()
+    local tip,message,color=GameTooltip,self:IsVoiceActive() and VOICE_CHAT_LEAVE or VOICE_CHAT_JOIN
+    tip:SetOwner(self,"ANCHOR_RIGHT")
+    if not era then
+        local reason=self:GetClubErrorReason()
+        color=RED_FONT_COLOR
+        if C_SocialRestrictions.IsAgeVerificationRestricted() then
+            message=C_SocialRestrictions.IsAgeVerificationRestrictedMinor() and AGE_RESTRICTED_VOICE_CHAT_MINOR_TOOLTIP or AGE_RESTRICTED_VOICE_CHAT_UNVERIFIED_TOOLTIP
+        elseif reason then
+            message=reason==Enum.VoiceChannelErrorReason.IsBattleNetChannel and ERR_GROUPS_VOICE_CHAT_DISABLED or VOICECHAT_DISABLED
+        elseif not self:IsEnabled() then
+            message=voice.IsParentalDisabled() and COMMUNITY_FEATURE_UNAVAILABLE_MUTED or VOICECHAT_DISABLED
+        else color=nil end
+    end
+    GameTooltip_SetTitle(tip,message,color)
+    if not era and self:GetChannelType()==kind.DiscordParty and (GetCVarBool("remoteTextToSpeech") or GetCVarBool("speechToText")) then
+        GameTooltip_AddErrorLine(tip,DISCORD_VOICE_TTS_STT_UNSUPPORTED,true)
+    end
+    tip:Show()
+end
+function h:ShouldShow()
+    local channelType=self:GetChannelType()
+    if not era then
+        if not voice.IsEnabled() then return false end
+        if voice.GetActiveVoiceProviderID()==Enum.VoiceProviderID.Discord and channelType==kind.DiscordParty then return true end
+    end
+    if self:GetVoiceChannel() or self:IsCommunityChannel() and (not era or voice.CanPlayerUseVoiceChat()) then return true end
+    if channelType then return C_ChatInfo.IsPartyChannelType(channelType) end
+    return false
+end
+function h:ShouldEnable()
+    if era then return h.ShouldShow(self) end
+    if not voice.CanPlayerUseVoiceChat() or C_SocialRestrictions.IsAgeVerificationRestricted() then return false end
+    if self:IsCommunityChannel() and voice.GetJoinClubVoiceChannelError(self.clubId)~=nil then return false end
+    return true
+end
+function h:Update()
+    local show
+    if era then show=self:ShouldEnable() else show=self:ShouldShow() end
+    paint(self,show,"headphone",self:IsVoiceActive(),not era)
+end
+
+function t:SetVoiceChannel(channel)
+    common.SetVoiceChannel(self,channel)
+    if channel then self:SetTranscriptionActive(channel.isTranscribing) else self:SetTranscriptionActive(false) end
+end
+function t:ClearVoiceChannel() self:SetVoiceChannel(nil) end
+function t:IsTranscriptionActive() return self.transcriptionActive end
+function t:SetTranscriptionActive(active) self.transcriptionActive=active self:Update() end
+function t:OnVoiceChannelTranscribingChanged(id,active)
+    if self:VoiceChannelIDMatches(id) then self:SetTranscriptionActive(active) self:ClearPendingState() end
+end
+function t:OnClick()
+    local channel=self:GetVoiceChannel()
+    if channel then
+        if self:IsTranscriptionActive() then
+            voice.DeactivateChannelTranscription(channel.channelID)
+            PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
+        else
+            voice.ActivateChannelTranscription(channel.channelID)
+            PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+            self:GetParent():SetPendingState(true)
+        end
+    end
+    if self.onClickFn then self:onClickFn() end
+end
+function t:ShouldEnable()
+    if not era and voice.GetActiveVoiceProviderID()==Enum.VoiceProviderID.Discord then return false end
+    return voice.IsTranscriptionAllowed() and GetCVarBool("speechToText") and self:IsVoiceActive() and self:GetVoiceChannel()~=nil or false
+end
+function t:ShowTooltip()
+    GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+    GameTooltip_SetTitle(GameTooltip,self:IsTranscriptionActive() and VOICE_CHAT_TRANSCRIPTION_DISABLE or VOICE_CHAT_TRANSCRIPTION_ENABLE)
+    GameTooltip:Show()
+end
+function t:OnShow() self:Update() end
+function t:OnHide()
+    if HelpTip and SPEECH_TO_TEXT_TUTORIAL then
+        SetCVarBitfield("closedInfoFrames",LE_FRAME_TUTORIAL_SPEECH_TO_TEXT,true)
+        HelpTip:Hide(UIParent,SPEECH_TO_TEXT_TUTORIAL)
+    end
+end
+function t:Update()
+    local show=self:ShouldEnable()
+    paint(self,show,"STT",self:IsTranscriptionActive())
+    if show then
+        if HelpTip and SPEECH_TO_TEXT_TUTORIAL and self:IsVisible() and not GetCVarBitfield("closedInfoFrames",LE_FRAME_TUTORIAL_SPEECH_TO_TEXT) then
+            HelpTip:Show(UIParent,{text=SPEECH_TO_TEXT_TUTORIAL,buttonStyle=HelpTip.ButtonStyle.Close,
+                cvarBitfield="closedInfoFrames",bitfieldFlag=LE_FRAME_TUTORIAL_SPEECH_TO_TEXT,targetPoint=HelpTip.Point.TopEdgeCenter},self)
+        end
+    elseif self:IsTranscriptionActive() and self:GetVoiceChannel() then
+        voice.DeactivateChannelTranscription(self:GetVoiceChannel().channelID)
+    end
+end
+bind("VoiceChatHeadsetButtonMixin",h)
+bind("VoiceChatTranscriptionButtonMixin",t)
+bind("VoiceChatHeadsetButtonMixin",common)
+bind("VoiceChatTranscriptionButtonMixin",common)
+-- Era's census lacks the tutorial string. The source passes nil into
+-- HelpTip:Show, which rejects it. Keep the control available without a tip.
+if era and not rawget(_G,"SPEECH_TO_TEXT_TUTORIAL") then
+    for _,method in ipairs({"Update","OnHide"}) do
+        local path="VoiceChatTranscriptionButtonMixin."..method
+        if st.installedFrom[path]=="blizzard-ui" then
+            VoiceChatTranscriptionButtonMixin[method]=t[method]
+            st.installedFrom[path]="fake_voicecontrols.lua"
+        end
+    end
+end
+
+-- Named XML children exist in the census without the virtual template scripts.
+function st.setupVoiceHeadset(frame)
+    Mixin(frame,VoiceChatHeadsetMixin)
+    Mixin(frame.Transcription,VoiceChatTranscriptionMixin)
+    for _,owner in ipairs({frame,frame.Transcription}) do
+        local pending,b=owner.PendingDots,owner.Button
+        Mixin(pending,VoiceChatDotsMixin)
+        pending.PendingAnim=pending:CreateAnimationGroup()
+        pending:OnLoad()
+        if owner==frame then
+            Mixin(b,VoiceChatHeadsetButtonMixin)
+        else
+            b:Hide()
+            Mixin(b,VoiceChatTranscriptionButtonMixin)
+            b:SetScript("OnShow",b.OnShow)
+            b:SetScript("OnHide",b.OnHide)
+        end
+        for _,script in ipairs({"OnEvent","OnClick","OnEnter","OnLeave"}) do b:SetScript(script,b[script]) end
+        b:OnLoad()
+    end
+end

@@ -715,6 +715,7 @@ bind("CommunitiesChatTabMixin",{OnLoad=tab.OnLoad,OnEnter=tab.OnEnter,OnLeave=ta
 end})
 
 function st.setupCommunitiesFrame(f)
+    if st.setupVoiceHeadset then st.setupVoiceHeadset(f.VoiceChatHeadset) end
     f:Hide()
     Mixin(f,CommunitiesFrameMixin)
     f.GuildFinderFrame=ClubFinderGuildFinderFrame

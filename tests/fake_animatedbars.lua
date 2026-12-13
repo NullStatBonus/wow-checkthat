@@ -512,3 +512,65 @@ if era then
         for i=0,3 do bar["WatchBarTexture"..i]:SetShown(onTop) end
     end})
 end
+
+-- UnitFrame.lua on both clients. The health bar drives this overlay on update.
+local loss={}
+function loss:OnLoad()
+    self:SetStatusBarColor(1,0,0,1)
+    self:SetDuration(.25)
+    self:SetStartDelay(.1)
+    self:SetPauseDelay(.05)
+    self:SetPostponeDelay(.05)
+end
+function loss:SetDuration(t) self.animationDuration=t or 0 end
+function loss:SetStartDelay(t) self.animationStartDelay=t or 0 end
+function loss:SetPauseDelay(t) self.animationPauseDelay=t or 0 end
+function loss:SetPostponeDelay(t) self.animationPostponeDelay=t or 0 end
+function loss:UpdateHealthMinMax() self:SetMinMaxValues(0,UnitHealthMax(self.unit)) end
+function loss:SetUnitHealthBar(unit,bar)
+    if self.unit==unit then return end
+    bar.AnimatedLossBar,self.unit=self,unit
+    self:SetAllPoints(bar)
+    self:UpdateHealthMinMax()
+end
+function loss:GetHealthLossAnimationData(current,previous)
+    if self.animationStartTime then
+        local elapsed=GetTime()-self.animationStartTime
+        if elapsed<=0 then return previous,0 end
+        local t=elapsed/self.animationDuration
+        if t<1 and previous>current then return previous-t*(previous-current),t end
+    end
+    return 0,1
+end
+function loss:CancelAnimation()
+    self:Hide()
+    self.animationStartTime,self.animationCompletePercent=nil,nil
+end
+function loss:BeginAnimation(value)
+    self.animationStartValue=value
+    self.animationStartTime=GetTime()+self.animationStartDelay
+    self.animationCompletePercent=0
+    self:Show()
+    self:SetValue(value)
+end
+function loss:PostponeStartTime()
+    self.animationStartTime=self.animationStartTime+self.animationPostponeDelay
+end
+function loss:UpdateHealth(current,previous)
+    if current>=previous then
+        if self.animationStartTime and current>=self.animationStartValue then self:CancelAnimation() end
+    elseif not self.animationStartTime then self:BeginAnimation(previous)
+    elseif self.animationCompletePercent<=0 then self:PostponeStartTime()
+    else
+        self.animationStartValue=self:GetHealthLossAnimationData(previous,self.animationStartValue)
+        self.animationStartTime=GetTime()+self.animationPauseDelay
+    end
+end
+function loss:UpdateLossAnimation(current)
+    if (UnitGetTotalAbsorbs(self.unit) or 0)>0 then self:CancelAnimation() end
+    if not self.animationStartTime then return end
+    local value,t=self:GetHealthLossAnimationData(current,self.animationStartValue)
+    self.animationCompletePercent=t
+    if t>=1 then self:CancelAnimation() else self:SetValue(value) end
+end
+bind("AnimatedHealthLossMixin",loss)

@@ -18,6 +18,218 @@ local function install(name, methods)
     end
 end
 
+-- SharedXML EasingUtil, AnimationTemplates, MixinUtil and ScriptAnimationUtil.
+do
+    local curves={}
+    for i,key in ipairs({"Quadratic","Cubic","Quartic","Quintic"}) do
+        local power=i+1
+        curves["In"..key]=function(t) return t^power end
+        curves["Out"..key]=function(t) return 1-(1-t)^power end
+        curves["InOut"..key]=function(t)
+            if t<.5 then return (2*t)^power/2 end
+            return 1-(2*(1-t))^power/2
+        end
+    end
+    function curves.InExponential(t) return t==0 and 0 or 2^(10*(t-1)) end
+    function curves.OutExponential(t) return t==1 and 1 or 1-2^(-10*t) end
+    function curves.InOutExponential(t)
+        if t==0 or t==1 then return t end
+        return t<.5 and 2^(20*t-11) or 1-2^(9-20*t)
+    end
+    function curves.InBack(t) return 2.70158*t^3-1.70158*t^2 end
+    function curves.OutBack(t) return 1+2.70158*(t-1)^3+1.70158*(t-1)^2 end
+    install("EasingUtil",curves)
+
+    local sync,times={},{}
+    function sync.GetTimeSinceSyncTimeForKey(key)
+        local now=GetTime()
+        times[key]=times[key] or now
+        return now-times[key]
+    end
+    function sync:PlaySynced(reverse,key)
+        local dt=SyncedAnimGroupMixin.GetTimeSinceSyncTimeForKey(key or self.syncKey or "DEFAULT")
+        self:Play(reverse,dt%self:GetDuration())
+    end
+    function sync:ClearSyncedStart(key) times[key or self.syncKey or "DEFAULT"]=nil end
+    install("SyncedAnimGroupMixin",sync)
+    local function visit(f,play)
+        for _,group in ipairs({f:GetAnimationGroups()}) do
+            if not play then group:Stop()
+            elseif group.PlaySynced then group:PlaySynced()
+            else group:Play() end
+        end
+        for _,child in ipairs({f:GetChildren()}) do visit(child,play) end
+    end
+    install("AnimateWhileShownMixin",{
+        PlayAnims=function(f) visit(f,true) end, StopAnims=function(f) visit(f,false) end,
+    })
+    install("VisibleWhilePlayingAnimGroupMixin",{
+        Show=function(a) a:GetParent():Show() end, Hide=function(a) a:GetParent():Hide() end,
+    })
+    local targets={}
+    function targets:Show() self:SetTargetsShown(true,self:GetAnimations()) end
+    function targets:Hide() self:SetTargetsShown(false,self:GetAnimations()) end
+    function targets:SetTargetsShown(shown,...)
+        for i=1,select("#",...) do
+            local anim=select(i,...)
+            local target=anim and anim:GetTarget()
+            if target and target.SetShown then target:SetShown(shown) end
+        end
+    end
+    install("TargetsVisibleWhilePlayingAnimGroupMixin",targets)
+
+    local points={}
+    function points:GetCustomEasingFunction() return self.customEasingFunction end
+    function points:SetCustomEasingFunction(fn) self.customEasingFunction=fn end
+    function points:GetOffsetFrom() return self.offsetFromX,self.offsetFromY end
+    function points:GetOffsetTo() return self.offsetToX,self.offsetToY end
+    function points:SetOffsetFrom(x,y) self.offsetFromX,self.offsetFromY=x,y end
+    function points:SetOffsetTo(x,y) self.offsetToX,self.offsetToY=x,y end
+    function points:GetSmoothOffsets()
+        local t,ease=self:GetSmoothProgress(),self:GetCustomEasingFunction()
+        if ease then t=ease(t) end
+        return Lerp(self.offsetFromX,self.offsetToX,t),Lerp(self.offsetFromY,self.offsetToY,t)
+    end
+    function points:OnUpdate() self:GetTarget():SetPointsOffset(self:GetSmoothOffsets()) end
+    install("PointsOffsetAnimationMixin",points)
+
+    local numbers={}
+    function numbers:SetAnimatedDurationTimeSec(seconds) self.animatedDurationTimeSec=seconds end
+    function numbers:GetAnimatedDurationTimeSec() return self.animatedDurationTimeSec or 1 end
+    function numbers:SetAnimatedValue(n)
+        self.targetAnimatedValue=n
+        self.currentAnimatedValue=self.currentAnimatedValue or n
+        self.initialAnimatedValueDelta=math.abs(n-self.currentAnimatedValue)
+    end
+    function numbers:SnapToTarget()
+        if self.targetAnimatedValue then
+            self:SetText(BreakUpLargeNumbers(Round(self.targetAnimatedValue)))
+            self.currentAnimatedValue,self.targetAnimatedValue=self.targetAnimatedValue,nil
+        end
+    end
+    function numbers:UpdateAnimatedValue(dt)
+        if not self.targetAnimatedValue then return end
+        local left=self.targetAnimatedValue-self.currentAnimatedValue
+        local step=self.initialAnimatedValueDelta*(dt/self:GetAnimatedDurationTimeSec())
+        if math.abs(left)<=step then return self:SnapToTarget() end
+        self.currentAnimatedValue=self.currentAnimatedValue+(left>0 and step or -step)
+        self:SetText(BreakUpLargeNumbers(Round(self.currentAnimatedValue)))
+    end
+    install("AnimatedNumericFontStringMixin",numbers)
+
+    local scripts={}
+    function scripts.GetScriptAnimationLock(f)
+        if f.scriptedAnimatedAnchorLock then return false end
+        f.scriptedAnimatedAnchorLock=true
+        return true
+    end
+    function scripts.ReleaseScriptAnimationLock(f) f.scriptedAnimatedAnchorLock=nil end
+    function scripts.IsScriptAnimationLockActive(f) return f.scriptedAnimatedAnchorLock~=nil end
+    function scripts.GenerateEasedVariationCallback(ease,x,y,alpha,scale)
+        return function(elapsed,duration)
+            local t=elapsed/duration
+            t=ease and ease(t) or t
+            return (x or 0)*t,(y or 0)*t,(alpha or 0)*t,(scale or 0)*t
+        end
+    end
+    local function start(f,change,duration,frequency,done,translate)
+        if not ScriptAnimationUtil.GetScriptAnimationLock(f) then
+            if done then done(f) end
+            return nop
+        end
+        local key=translate and "translationTicker" or "scriptAnimationTicker"
+        local apply
+        if translate then
+            local p,parent,rel,x,y=f:GetPoint(1)
+            local alpha,scale=f:GetAlpha(),f:GetScale()
+            apply=function(t)
+                local dx,dy,da,ds=change(t,duration)
+                f:SetPoint(p,parent,rel,x+(dx or 0),y+(dy or 0))
+                f:SetAlpha(alpha+(da or 0))
+                f:SetScale(scale+(ds or 0))
+            end
+        else
+            apply=function(t) change(f,t,duration) end
+        end
+        local from=GetTime()
+        if translate then apply(0) end
+        local function finish()
+            if not translate and not f[key] then return end
+            apply(duration)
+            f[key]:Cancel()
+            f[key]=nil
+            ScriptAnimationUtil.ReleaseScriptAnimationLock(f)
+            if done then done(f) end
+        end
+        f[key]=C_Timer.NewTicker(frequency or .01,function()
+            local now=GetTime()
+            if now>=from+duration then finish() else apply(now-from) end
+        end)
+        return finish
+    end
+    function scripts.StartScriptAnimation(f,change,duration,done)
+        return start(f,change,duration,nil,done,true)
+    end
+    function scripts.StartScriptAnimationGeneric(f,change,duration,frequency,done)
+        return start(f,change,duration,frequency,done,false)
+    end
+    function scripts.StartFadeAnimation(f,duration,done,ease)
+        local change=ScriptAnimationUtil.GenerateEasedVariationCallback(ease,0,0,-f:GetAlpha())
+        return ScriptAnimationUtil.StartScriptAnimation(f,change,duration,function()
+            f:SetAlpha(0)
+            if done then done(f) end
+        end)
+    end
+    local function shake(f,steps,duration,frequency,strength,locked)
+        local p,parent,rel,x,y=f:GetPoint(1)
+        local deadline,i=GetTime()+duration,1
+        local function stop()
+            f:SetPoint(p,parent,rel,x,y)
+            f.shakeTicker:Cancel()
+            if locked then
+                f.shakeTicker=nil
+                ScriptAnimationUtil.ReleaseScriptAnimationLock(f)
+            end
+        end
+        f.shakeTicker=C_Timer.NewTicker(frequency,function()
+            local step=steps[i]
+            f:SetPoint(p,parent,rel,x+strength*step.x,y+strength*step.y)
+            i=i+1
+            if i>#steps or GetTime()>=deadline then stop() end
+        end)
+        return stop
+    end
+    local function randomSteps(size,duration,frequency)
+        local steps={}
+        for i=1,math.ceil(duration/frequency) do
+            steps[i]={x=RandomFloatInRange(-size,size),y=RandomFloatInRange(-size,size)}
+        end
+        return steps
+    end
+    -- UIParent and Blizzard_ShakeUtil use a separate, unscaled global API.
+    local global={}
+    function global.ShakeFrame(f,steps,duration,frequency)
+        if f.shakeTicker and not f.shakeTicker:IsCancelled() then return end
+        shake(f,steps,duration,frequency,1,false)
+    end
+    function global.ShakeFrameRandom(f,size,duration,frequency)
+        if frequency>0 then ShakeFrame(f,randomSteps(size,duration,frequency),duration,frequency) end
+    end
+    install(nil,global)
+    function scripts.ShakeFrame(f,steps,duration,frequency)
+        local strength=tonumber(GetCVar("ShakeStrengthUI"))
+        if strength<=0 or not ScriptAnimationUtil.GetScriptAnimationLock(f) then return nop end
+        -- Both clients acquire the lock before inspecting the first sample.
+        if steps[1]==nil then return nop end
+        return shake(f,steps,duration,frequency,strength,true)
+    end
+    function scripts.ShakeFrameRandom(f,size,duration,frequency)
+        if duration==0 or frequency<=0 or ScriptAnimationUtil.IsScriptAnimationLockActive(f) then return nop end
+        return ScriptAnimationUtil.ShakeFrame(f,randomSteps(size,duration,frequency),duration,frequency)
+    end
+    install("ScriptAnimationUtil",scripts)
+end
+
 -- SharedXML FormattingUtil, TimeUtil, LinkUtil, SharedUtils and UIPanels ItemRef.
 local shared = {}
 function shared.FormatPercentage(value, rounded)
