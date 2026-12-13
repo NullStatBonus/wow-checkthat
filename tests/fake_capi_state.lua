@@ -5307,6 +5307,22 @@ return function(env)
             return target
         end
         equipmentDestination = destination
+        -- EquipmentFlyout removes the current slot itself. TutorialServices
+        -- reads links by packed player and bag location (Constants.lua).
+        def("GetInventoryItemsForSlot", function(dst, items)
+            local c = C()
+            for slot, it in pairs(c.equipment) do
+                if slot == dst or destination(c, it, dst) then items[ITEM_INVENTORY_LOCATION_PLAYER + slot] = it.link end
+            end
+            for bag = 0, 4 do
+                if c.bags[bag] then
+                    local base = ITEM_INVENTORY_LOCATION_PLAYER + ITEM_INVENTORY_LOCATION_BAGS + bit.lshift(bag, ITEM_INVENTORY_BAG_BIT_OFFSET)
+                    for slot, it in pairs(c.bags[bag].slots) do
+                        if destination(c, it, dst) then items[base + slot] = it.link end
+                    end
+                end
+            end
+        end)
         local function equip(c, bag, slot, target)
             local slots = c.bags[bag].slots
             slots[slot], c.equipment[target] = c.equipment[target], slots[slot]

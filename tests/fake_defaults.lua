@@ -344,6 +344,8 @@ return function(env)
     end
     local function set(n, v)
         if type(n) ~= "string" then return false end
+        -- Settle elapsed movement at the previous speed before changing it.
+        if st.syncCamera and key(n):match("^camera") then st.syncCamera() end
         local notch = env.level9 and key(n) == "notcheddisplaymode"
         local previous = notch and get(n)
         if env.level9 and v == nil then

@@ -641,6 +641,14 @@ return function(env)
     d.GetInventoryItemTexture = function(u, slot) local i = worn(u, slot); return i and i.texture end
     d.GetInventoryItemCount = function(u, slot) local i = worn(u, slot); return i and i.count or 0 end
     d.GetInventoryItemQuality = function(u, slot) local i = worn(u, slot); return i and i.quality end
+    d.GetInventoryItemBroken = function(u, slot)
+        local i = worn(u, slot)
+        return i and i.durability == 0 or false
+    end
+    d.GetInventoryItemEquippedUnusable = function(u, slot)
+        local i = worn(u, slot)
+        return i and i.usable == false or false
+    end
     d.GetInventoryItemDurability = function(slot)
         local i = S.equipment[tonumber(slot)]
         if i and i.maxDurability then return i.durability or i.maxDurability, i.maxDurability end
@@ -3713,6 +3721,7 @@ return function(env)
     -- ctx.modifier). The default assignments are Blizzard's Bindings XML (below).
     local BUTTONS = { "LeftButton", "RightButton", "MiddleButton", "Button4", "Button5" }
     local function buttonName(b) if type(b) == "number" then return BUTTONS[b] end; return b end
+    d.GetMouseButtonName = buttonName
     def("IsMouseButtonDown", function(before, b)
         local held = (S.input or {}).buttons
         if held == nil then if before then return before(b) end; return false end
@@ -3728,6 +3737,15 @@ return function(env)
             return S.input.gamepad
         end
         d["C_GamePad.IsEnabled"] = function() return pad().enabled == true end
+        d.IsGamePadCursorControlEnabled = function() return pad().cursorControl == true end
+        d.SetGamePadCursorControl = function(enabled)
+            local p = pad()
+            p.cursorControl = p.enabled == true and enabled == true
+        end
+        d.CanAutoSetGamePadCursorControl = function(enabled)
+            return d["C_GamePad.IsEnabled"]() and _G.GetCVarBool("GamePadCursorAutoEnable")
+                and d.IsGamePadCursorControlEnabled() ~= enabled
+        end
         d["C_GamePad.GetActiveDeviceID"] = function() return pad().activeDeviceID or 0 end
         local function installPad()
             local function api(name, fn) d["C_GamePad." .. name] = fn end
@@ -3870,16 +3888,72 @@ return function(env)
         end
     end
     d.GetMouseButtonClicked = function() return (S.input or {}).clickedButton or "" end
-    -- The census exposes separate speed controls. Store requested movement, not a rendered camera angle.
-    for _, direction in ipairs({ "Left", "Right" }) do
-        local key = "view" .. direction
-        d["MoveView" .. direction .. "Start"] = function(speed)
-            S.input = S.input or { buttons = {} }
-            S.input[key] = speed or 1
+    -- Integrate movement on reads and changes so the test clock, not wall time,
+    -- controls the view. The camera has no collision geometry offline.
+    do
+        local function zoom(input, delta)
+            local maximum = math.min(50, 15 * (tonumber(_G.GetCVar("cameraDistanceMaxZoomFactor")) or 1))
+            input.zoom = math.max(0, math.min(maximum, (input.zoom or 0) + delta))
         end
-        d["MoveView" .. direction .. "Stop"] = function() if S.input then S.input[key] = nil end end
+        local function camera()
+            S.input = S.input or { buttons = {} }
+            local input = S.input
+            if input.viewTime then
+                local t = now()
+                local dt = t - input.viewTime
+                input.viewTime = t
+                if dt > 0 then
+                    local function change(plus, minus, cvar)
+                        return ((plus or 0) - (minus or 0)) * dt * (tonumber(_G.GetCVar(cvar)) or 0)
+                    end
+                    if input.viewIn or input.viewOut then zoom(input, change(input.viewOut, input.viewIn, "cameraZoomSpeed")) end
+                    if input.viewUp or input.viewDown then
+                        input.pitch = (input.pitch or 0) + change(input.viewUp, input.viewDown, "cameraPitchMoveSpeed")
+                    end
+                    if input.viewLeft or input.viewRight then
+                        input.yaw = ((input.yaw or 0) + change(input.viewLeft, input.viewRight, "cameraYawMoveSpeed")) % 360
+                    end
+                end
+            end
+            return input
+        end
+        function st.syncCamera()
+            if S.input and S.input.viewTime then camera() end
+        end
+        for _, direction in ipairs({ "Left", "Right", "Up", "Down", "In", "Out" }) do
+            local key = "view" .. direction
+            d["MoveView" .. direction .. "Start"] = function(speed)
+                local input = camera()
+                input.viewTime = now()
+                input[key] = speed or 1
+            end
+            d["MoveView" .. direction .. "Stop"] = function() camera()[key] = nil end
+        end
+        d.GetCameraZoom = function() return S.input and camera().zoom or 0 end
+        d.CameraZoomIn = function(amount) zoom(camera(), -(amount or 1)) end
+        d.CameraZoomOut = function(amount) zoom(camera(), amount or 1) end
+        d.FlipCameraYaw = function(angle)
+            local input = camera()
+            input.yaw = ((input.yaw or 0) + angle) % 360
+        end
+        -- Bindings_Standard and Bindings_Camelot name five views. Slot one
+        -- stays first person. Unrecorded presets use the fixture's initial zoom.
+        d.SaveView = function(index)
+            if index < 2 or index > 5 then return end
+            local input = camera()
+            S.views = S.views or {}
+            S.views[index] = { zoom = input.zoom or 0, yaw = input.yaw, pitch = input.pitch }
+        end
+        d.ResetView = function(index) if S.views then S.views[index] = nil end end
+        d.SetView = function(index)
+            if index < 1 or index > 5 then return end
+            local input = camera()
+            local view = S.views and S.views[index]
+            input.zoom = index == 1 and 0 or (view and view.zoom or input.initialZoom or 0)
+            input.yaw, input.pitch = view and view.yaw or 0, view and view.pitch or 0
+            _G.SetCVar("cameraView", index)
+        end
     end
-    d.GetCameraZoom = function() return (S.input or {}).zoom or 0 end
     d.MouselookStart = function() S.input = S.input or {}; S.input.mouselooking = true end
     d.MouselookStop = function() if S.input then S.input.mouselooking = false end end
     d.IsMouselooking = function() return (S.input or {}).mouselooking == true end
@@ -5033,6 +5107,8 @@ return function(env)
         end
         d["C_TradeInfo.PickupTradeMoney"] = d.PickupTradeMoney
         d.CursorHasItem = function() return S.cursor ~= nil and S.cursor.type == "item" end
+        d.CursorHasMacro = function() return S.cursor ~= nil and S.cursor.type == "macro" end
+        d.CursorHasMoney = function() return S.cursor ~= nil and S.cursor.type == "money" end
         -- Offer a snapshot. Only the server can settle a trade, so the bag retains the item.
         d.ClickTradeButton = function(slot, remove)
             if not openTrade() or not copper(slot) or slot < 1 or slot > _G.TRADE_ENCHANT_SLOT then return end
@@ -5253,6 +5329,10 @@ return function(env)
         if S.macros then local m = macroAt(i); if m then return m.name, m.icon or QM, m.body end; return nil end
         if before then return before(i) end
     end, true)
+    d.GetMacroBody = function(i)
+        local _, _, body = _G.GetMacroInfo(i)
+        if body then return body end
+    end
     -- MacroFrameMixin uses separate account and character index ranges.
     def("GetMacroIndexByName", function(before, name)
         if not S.macros then return before and before(name) or 0 end
@@ -12999,7 +13079,7 @@ return function(env)
                 need(v.gamepad[key]==nil or isID(v.gamepad[key]),"input.gamepad."..key.." needs a positive slot index")
             end
         end
-        local out = { buttons = {}, clickedButton = v.clickedButton, zoom = v.zoom, mouselooking = v.mouselooking, gamepad = copy(v.gamepad) }
+        local out = { buttons = {}, clickedButton = v.clickedButton, zoom = v.zoom, initialZoom = v.zoom, mouselooking = v.mouselooking, gamepad = copy(v.gamepad) }
         if v.fieldSizes then
             need(type(v.fieldSizes) == "table", "input.fieldSizes maps font string names to byte limits")
             for name, size in pairs(v.fieldSizes) do
@@ -13678,7 +13758,10 @@ return function(env)
         end
         return out
     end
-    function api.get() return copy(S) end
+    function api.get()
+        st.syncCamera()
+        return copy(S)
+    end
     function api.forReload()
         local seen, ids = {}, setmetatable({}, { __mode = "k" })
         local snapshot = copy(S, seen)

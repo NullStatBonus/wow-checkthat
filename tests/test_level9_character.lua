@@ -5093,6 +5093,32 @@ test("paper doll: new item flags follow the copy and clear independently", funct
     for _, client in ipairs({ ERA, FOREVER }) do T.eq(ok(9, f, client), "returned [false|false|true|false]") end
 end)
 
+test("inventory engine: paper doll distinguishes broken and unusable equipment", function()
+    local function f(ctx)
+        ctx.character({ equipment = { [1] = { id = 12640, durability = 0, maxDurability = 60 }, [16] = { id = 19019, usable = false } } })
+        local broken, unusable = GetInventoryItemBroken, GetInventoryItemEquippedUnusable
+        local before = J(broken("player", 1), not unusable("player", 1), not broken("player", 16), unusable("player", 16))
+        ctx.character({ equipment = {} })
+        return J(before, not broken("player", 1), not unusable("player", 16))
+    end
+    for _, client in ipairs({ ERA, FOREVER }) do T.eq(ok(9, f, client), "returned [true|true|true|true|true|true]") end
+end)
+
+test("inventory engine: flyout lists compatible item links by packed location", function()
+    local function f(ctx)
+        ctx.character({ equipment = { [11] = { id = 991001, equipLoc = "INVTYPE_FINGER" } },
+            bags = { [0] = { slots = { 12640 } }, [1] = { slots = { [2] = { id = 991002, equipLoc = "INVTYPE_FINGER" } } } } })
+        local rings, heads, other = {}, {}, {}
+        GetInventoryItemsForSlot(11, rings)
+        GetInventoryItemsForSlot(1, heads)
+        GetInventoryItemsForSlot(12, other)
+        local link = C_Container.GetContainerItemLink
+        return J(rings[0x10000b] == GetInventoryItemLink("player", 11), rings[0x300102] == link(1, 2),
+            rings[0x300001], heads[0x300001] == link(0, 1), heads[0x300102], other[0x10000b] == rings[0x10000b])
+    end
+    for _, client in ipairs({ ERA, FOREVER }) do T.eq(ok(9, f, client), "returned [true|true|nil|true|nil|true]") end
+end)
+
 test("paper doll: alerts use display indices, bags use inventory ids and item use forwards its target", function()
     local function f(ctx)
         ctx.character({ bags = { [1] = { item = { id = 991004 }, bagType = 32, size = 6 } },
