@@ -15623,4 +15623,75 @@ do
         T.eq(f:IsEventRegistered("GUILD_PREFERRED_PLAY_SETTINGS_UPDATED"),true)
     end)
 end
+
+for _,toc in ipairs({ERA,FOREVER}) do
+    local label="guild achievement gaps: "..toc.." "
+    test(label.."criteria IDs, chain ends and hyperlink completion are independent",function()
+        T.eq(ok(9,function(ctx)
+            ctx.character({achievements={
+                [8]={name="One",nextAchievementID=12,eligible=false,criteria={{criteriaID=88,criteriaString="Run"},
+                    {criteriaID=55,criteriaString="Win",quantity=3,reqQuantity=4,eligible=false}}},
+                [12]={name="Two",previousAchievementID=8,completed=true}}})
+            local text,_,_,quantity,required,_,_,_,_,id,eligible=GetAchievementCriteriaInfoByID(8,55)
+            local link="|cffffff00|Hachievement:8:Player-1-1:1:1:1:25:0:0:0:0|h[One]|h|r"
+            return J(text,quantity,required,id,eligible,GetAchievementCriteriaInfoByID(8,2)==nil,IsAchievementEligible(8),
+                J(GetNextAchievement(8)),GetPreviousAchievement(12),GetNextAchievement(12)==nil,
+                J(GetAchievementInfoFromHyperlink(link)),GetAchievementInfoFromHyperlink("|Hitem:8|h[Other]|h")==nil)
+        end,toc),"returned [Win|3|4|55|false|true|false|12|true|8|true|8|true|true]")
+    end)
+    test(label.."category points, search progress and recent completions use the current catalog",function()
+        T.eq(ok(9,function(ctx)
+            ctx.character({achievements={categories={{id=11},{id=12,parentID=11},{id=14,isGuild=true}},
+                [1]={name="Race",categoryID=11,points=5,completed=true,month=1,day=3,year=26},
+                [2]={name="Rank",categoryID=12,points=10,completed=true,month=12,day=4,year=25},
+                [3]={name="Group",categoryID=14,points=30,isGuild=true,completed=true},
+                [4]={name="Win",categoryID=12,points=20}}})
+            local guild=GetGuildCategoryList()
+            local totals=J(J(GetNumCompletedAchievements()),J(GetNumCompletedAchievements(true)),guild[1],
+                GetCategoryAchievementPoints(11),GetCategoryAchievementPoints(11,true),
+                J(GetLatestCompletedAchievements()),GetLatestCompletedAchievements(true))
+            SetAchievementSearchString("ra")
+            local search=J(GetAchievementSearchSize(),GetAchievementSearchProgress(),GetNumFilteredAchievements())
+            ClearAchievementSearchString()
+            return J(totals,search,GetAchievementSearchProgress())
+        end,toc),"returned [3|2|1|1|14|5|15|1|2|3|4|4|2|0]")
+    end)
+    test(label.."statistics and friend totals track the inspected unit",function()
+        T.eq(ok(9,function(ctx)
+            ctx.character({target={name="Other",player=true,guid="Player-1-10"},achievements={
+                categories={{id=1},{id=2,isStatistic=true}},
+                [7]={categoryID=1,completed=true},[8]={categoryID=1},[9]={categoryID=2,statistic="71"},
+                comparisons={target={[8]={completed=true},[9]={statistic="16"}}}}})
+            SetAchievementComparisonUnit("target")
+            local stats=GetStatisticsCategoryList()
+            local before=J(stats[1],J(GetStatistic(2,1)),GetStatistic(9),GetComparisonStatistic(9),
+                J(GetNumComparisonCompletedAchievements()),GetComparisonCategoryNumAchievements(1),GetLatestCompletedComparisonAchievements())
+            ClearAchievementComparisonUnit()
+            return J(before,GetComparisonStatistic(9)==nil,GetComparisonCategoryNumAchievements(1))
+        end,toc),"returned [2|71|false|9|71|16|2|1|1|8|true|0]")
+    end)
+end
+
+test("guild achievement gaps: Forever contributor requests are deferred and scoped to the achievement",function()
+    T.eq(ok(9,function(ctx)
+        ctx.character({achievements={[9]={isGuild=true,completed=true,guildMembers={"One","Two"}},
+            [10]={isGuild=true,completed=true,guildMembers={"Other"}}}})
+        local events=watch("RECEIVED_ACHIEVEMENT_MEMBER_LIST")
+        GetGuildAchievementMembers(9)
+        local pending=J(#events,GetGuildAchievementNumMembers(9),GetGuildAchievementMemberInfo(9,1)==nil)
+        ctx.advance(0)
+        return J(pending,#events,events[1],GetGuildAchievementNumMembers(9),GetGuildAchievementMemberInfo(9,2),
+            GetGuildAchievementMemberInfo(9,3)==nil,GetGuildAchievementNumMembers(10))
+    end,FOREVER),"returned [0|0|true|1|RECEIVED_ACHIEVEMENT_MEMBER_LIST|9|2|Two|true|0]")
+end)
+
+test("guild achievement gaps: Forever reputation compares actual guild standing to the required reaction",function()
+    T.eq(ok(9,function(ctx)
+        ctx.character({guild={name="Guild"},reputation={factions={{factionID=1168,standingID=5}}},
+            achievements={[2]={isGuild=true,guildRepLevel=6},[3]={isGuild=true}}})
+        local before=J(GetAchievementGuildRep(2))
+        ctx.character({reputation={factions={{factionID=1168,standingID=6}}}})
+        return J(before,J(GetAchievementGuildRep(2)),GetAchievementGuildRep(3))
+    end,FOREVER),"returned [true|false|6|true|true|6|false|false|0]")
+end)
 W.finish()

@@ -2323,12 +2323,24 @@ return function(env)
         return d["C_GuildBank.IsGuildBankEnabled"]() and S.guild and S.guild.bank and S.guild.bank.tabs or {}
     end
     d.GetNumGuildBankTabs = function() return #bankTabs() end
-    d.GetGuildBankTabInfo = function(t) local x = bankTabs()[t]; if x then return x.name, x.icon or QM, x.canView ~= false, x.canDeposit ~= false, x.numWithdrawals or 0, x.remainingWithdrawals or 0 end end
+    -- Both idle captures have seven tab fields, including a trailing filter flag.
+    d.GetGuildBankTabInfo = function(t)
+        local x = bankTabs()[t]
+        if not x then return nil, nil, nil, nil, 0, 0, false end
+        return x.name, x.icon or QM, x.canView ~= false, x.canDeposit ~= false,
+            x.numWithdrawals or 0, x.remainingWithdrawals or 0, x.filtered == true
+    end
     d.GetGuildBankItemInfo = function(t, s)
         local x = bankTabs()[t]; local it = x and x.canView ~= false and x.slots and itemOf(x.slots[s])
-        if it then return it.texture, it.count, false, false, it.quality end
+        if it then return it.texture, it.count, it.locked == true, it.filtered == true, it.quality end
+        if t and s and #bankTabs() == 0 then return nil, 0, false, false, nil end
     end
-    d.GetGuildBankItemLink = function(t, s) local x = bankTabs()[t]; local it = x and x.canView ~= false and x.slots and itemOf(x.slots[s]); return it and it.link end
+    d.GetGuildBankItemLink = function(t, s)
+        if not t or not s then return end
+        local x = bankTabs()[t]
+        local it = x and x.canView ~= false and x.slots and itemOf(x.slots[s])
+        if it then return it.link end
+    end
     -- Classic FriendsFrame filters the roster in the UI. The total and online counts remain independent.
     d["C_GuildInfo.GetMOTD"] = function() return S.guild and S.guild.motd or "" end
     d.GetGuildRosterMOTD = d["C_GuildInfo.GetMOTD"]
@@ -2722,11 +2734,20 @@ return function(env)
             end
             local function rename() return guild().rename end
             d.GetGuildRenameRequired = function() return guild().renameRequired == true end
+            -- The panel registers pending callbacks after making each request.
+            local function respond(event, ...)
+                local args, n = {...}, select("#", ...)
+                _G.C_Timer.After(0, function() fire(event, unpack(args, 1, n)) end)
+            end
             api.RequestRenameStatus = function()
                 if not rename() then return false end
                 local status = copy(rename())
                 status.isPlayerGuildMaster = leader()
-                fire("GUILD_RENAME_STATUS_UPDATE", status)
+                status.refundEligibleEndTime = status.refundEligibleEndTime or 0
+                status.nextRenameTime = status.nextRenameTime or 0
+                status.reservedNameExpirationTime = status.reservedNameExpirationTime or 0
+                status.currentGuildMoney = status.currentGuildMoney or d.GetGuildBankMoney()
+                respond("GUILD_RENAME_STATUS_UPDATE", status)
                 return true
             end
             local function result(name)
@@ -2737,21 +2758,21 @@ return function(env)
                 return (t.nameErrors or {})[name] or t.result or 0
             end
             api.RequestRenameNameCheck = function(name)
-                fire("GUILD_RENAME_NAME_CHECK", name, result(name), ((rename() or {}).errorTokens or {})[name])
+                respond("GUILD_RENAME_NAME_CHECK", name, result(name), ((rename() or {}).errorTokens or {})[name])
             end
             api.RequestGuildRename = function(name)
                 if not rename() or not rename().isNameChangeEnabled then return end
                 local status = result(name)
-                if status == 0 then rename().oldGuildName, S.guild.name = S.guild.name, name; fire("PLAYER_GUILD_UPDATE", "player") end
-                fire("REQUESTED_GUILD_RENAME_RESULT", name, status)
+                if status == 0 then rename().oldGuildName, S.guild.name = S.guild.name, name; respond("PLAYER_GUILD_UPDATE", "player") end
+                respond("REQUESTED_GUILD_RENAME_RESULT", name, status)
             end
             api.RequestGuildRenameRefund = function()
                 local r = rename()
                 if not r or not leader() or not r.oldGuildName or not r.refundEligibleEndTime then return end
-                if r.refundEligibleEndTime < _G.GetServerTime() then return end
+                if r.refundEligibleEndTime <= _G.GetTime() then return end
                 local status = r.refundResult or 0
-                if status == 0 then r.refundEligibleEndTime = nil end
-                fire("GUILD_RENAME_REFUND_RESULT", S.guild.name, status)
+                if status == 0 then r.refundEligibleEndTime = 0 end
+                respond("GUILD_RENAME_REFUND_RESULT", S.guild.name, status)
             end
             d.SubmitRequiredGuildRename = function(name)
                 if not d.GetGuildRenameRequired() then return end
@@ -2775,6 +2796,54 @@ return function(env)
         local function bank()
             if d["C_GuildBank.IsGuildBankEnabled"]() then return S.guild and S.guild.bank end
         end
+        -- Blizzard_GuildBankUI uses one-based tabs. Reading a tab and
+        -- editing its note are separate from renaming the tab itself.
+        local function visible(i)
+            local t = bankTabs()[i]
+            if t and t.canView ~= false then return t end
+        end
+        d.CanEditGuildBankTabInfo = function()
+            local b = bank()
+            return b ~= nil and (S.guild.rankIndex == 0 or b.canEditTabInfo == true)
+        end
+        d.CanEditGuildTabInfo = function(i)
+            local t = visible(i)
+            return t ~= nil and (S.guild.rankIndex == 0 or t.canUpdateText == true)
+        end
+        d.SetGuildBankTabInfo = function(i, name, icon)
+            local t = bankTabs()[i]
+            if not t or not d.CanEditGuildBankTabInfo() or type(name) ~= "string" or not name:find("%S") then return end
+            t.name, t.icon = name, icon or t.icon
+            fire("GUILDBANK_UPDATE_TABS")
+        end
+        d.GetGuildBankText = function(i) local t = visible(i); return t and t.text end
+        d.QueryGuildBankText = function(i)
+            if visible(i) then fire("GUILDBANK_UPDATE_TEXT", i) end
+        end
+        d.SetGuildBankText = function(i, text)
+            if not d.CanEditGuildTabInfo(i) or type(text) ~= "string" then return end
+            bankTabs()[i].text = text
+            fire("GUILDBANK_TEXT_CHANGED", i)
+        end
+        d.QueryGuildBankLog = function(i)
+            if bank() and (visible(i) or i == _G.MAX_GUILDBANK_TABS + 1) then fire("GUILDBANKLOG_UPDATE") end
+        end
+        local function log(i)
+            local t = visible(i)
+            return t and t.transactions or {}
+        end
+        local function moneyLog() return bank() and bank().moneyTransactions or {} end
+        local function age(row) return row.year or 0, row.month or 0, row.day or 0, row.hour or 0 end
+        d.GetNumGuildBankTransactions = function(i) return #log(i) end
+        d.GetGuildBankTransaction = function(i, index)
+            local row = log(i)[index]
+            if row then return row.type, row.name, row.itemLink, row.count, row.tab1, row.tab2, age(row) end
+        end
+        d.GetNumGuildBankMoneyTransactions = function() return #moneyLog() end
+        d.GetGuildBankMoneyTransaction = function(index)
+            local row = moneyLog()[index]
+            if row then return row.type, row.name, row.amount, age(row) end
+        end
         d.GetGuildBankMoney = function() local b = bank(); return b and b.money or 0 end
         d.CanGuildBankRepair = function() return bank() and bank().canRepair == true or false end
         d.CanWithdrawGuildBankMoney = function() return bank() and bank().canWithdraw == true or false end
@@ -2787,7 +2856,7 @@ return function(env)
         if not c then return nil end
         if c.type == "item" then local it = itemOf(c.id); return "item", it.id, c.link or it.link end
         if c.type == "spell" then return "spell", c.index or 1, c.bookType or "spell", c.id end
-        if c.type == "money" then return "money", c.amount or 0 end
+        if c.type == "money" or c.type == "guildbankmoney" then return c.type, c.amount or 0 end
         return c.type, c.id
     end
     function d.GetCursorPosition()
@@ -4695,10 +4764,16 @@ return function(env)
     end
     d.ClearCursor = function() if S.cursor then setCursor(nil) end end
     -- MoneyFrame.lua subtracts both cursor and trade amounts from the player's total.
-    d.GetCursorMoney = function() return S.cursor and S.cursor.type == "money" and S.cursor.amount or 0 end
-    local function spendable() return S.money - d.GetPlayerTradeMoney() - d.GetCursorMoney() end
+    d.GetCursorMoney = function()
+        local c = S.cursor
+        return c and (c.type == "money" or c.type == "guildbankmoney") and c.amount or 0
+    end
+    local function spendable(includeOffer)
+        local held = S.cursor and S.cursor.type == "money" and S.cursor.amount or 0
+        return S.money - (includeOffer and 0 or d.GetPlayerTradeMoney()) - held
+    end
     local function copper(n) return type(n) == "number" and n >= 0 and n % 1 == 0 end
-    local function cursorSource(c, take)
+    local function cursorSource(c, take, destinationTab)
         local from = c.from or c
         if from.equip then
             local it = worn("player", from.equip)
@@ -4722,7 +4797,11 @@ return function(env)
         local item = bag and bag.slots[from.slot]
         if from.guildTab then item = itemOf(item) end
         if not item or item.id ~= c.id or (c.split and (c.split <= 0 or c.split > item.count)) then return end
+        if from.guildTab and item.locked then return end
         if not take then return item end
+        if from.guildTab and from.guildTab ~= destinationTab and (bag.remainingWithdrawals or 0) > 0 then
+            bag.remainingWithdrawals = bag.remainingWithdrawals - 1
+        end
         -- Defer subtraction until a destination is known, so ClearCursor can cancel a split.
         if c.split and c.split < item.count then
             local part = copy(item)
@@ -4817,13 +4896,13 @@ return function(env)
         end
         d.DropCursorMoney = function() if d.GetCursorMoney() > 0 then setCursor(nil) end end
         d["C_TradeInfo.SetTradeMoney"] = function(n)
-            if not openTrade() or not copper(n) or n > S.money - d.GetCursorMoney() or n == d.GetPlayerTradeMoney() then return end
+            if not openTrade() or not copper(n) or n > spendable(true) or n == d.GetPlayerTradeMoney() then return end
             S.trade.playerMoney = n
             resetAcceptance()
             fire("PLAYER_TRADE_MONEY")
         end
         d["C_TradeInfo.AddTradeMoney"] = function()
-            if not openTrade() or d.GetCursorMoney() == 0 or spendable() < 0 then return end
+            if not openTrade() or not S.cursor or S.cursor.type ~= "money" or d.GetCursorMoney() == 0 or spendable() < 0 then return end
             S.trade.playerMoney = d.GetPlayerTradeMoney() + d.GetCursorMoney()
             setCursor(nil)
             resetAcceptance()
@@ -4971,6 +5050,21 @@ return function(env)
                 fire("BAG_UPDATE_DELAYED")
                 fire("CURSOR_CHANGED")
                 return
+            end
+        end
+    end
+    d.AutoStoreGuildBankItem = function(tab, slot)
+        if S.cursor or type(slot) ~= "number" or slot % 1 ~= 0 or slot < 1 or slot > 98 then return end
+        local src = bankTabs()[tab]
+        local item = src and src.slots and itemOf(src.slots[slot])
+        if not item or item.locked or src.canView == false or src.remainingWithdrawals == 0 then return end
+        for bag = 0, _G.NUM_BAG_SLOTS do
+            local b = bagOf(bag)
+            if b and (b.family or 0) == 0 then
+                S.cursor = { type = "item", id = item.id, from = { guildTab = tab, slot = slot } }
+                putInBag(bag)
+                if not S.cursor then return end
+                S.cursor = nil
             end
         end
     end
@@ -5281,12 +5375,47 @@ return function(env)
         buy(c.id, c.row.quantity, bag, slot, c)
     end
     d.CanMerchantRepair = function() return S.merchant ~= nil and S.merchant.canRepair and true or false end
-    d.RepairAllItems = function()
-        local cost, can = d.GetRepairAllCost()
-        if not can or cost <= 0 or (S.money or 0) < cost then return end
-        for _, i in pairs(S.equipment) do if i.maxDurability then i.durability = i.maxDurability end end
-        S.money = S.money - cost
-        fire("PLAYER_MONEY"); fire("UPDATE_INVENTORY_DURABILITY")
+    do
+        local function transfer(action, amount)
+            if not copper(amount) or amount == 0 or not d["C_GuildBank.IsGuildBankEnabled"]() then return false end
+            local b = S.guild and S.guild.bank
+            if not b then return false end
+            local limit = d.GetGuildBankWithdrawMoney()
+            if action == "deposit" then
+                if amount > spendable() then return false end
+                S.money, b.money = S.money - amount, (b.money or 0) + amount
+            else
+                if action == "repair" and not b.canRepair or action == "withdraw" and not b.canWithdraw then return false end
+                if amount > (b.money or 0) or limit >= 0 and amount > limit then return false end
+                if limit >= 0 then b.withdrawLimit = limit - amount end
+                b.money = b.money - amount
+                if action == "withdraw" then S.money = S.money + amount end
+            end
+            b.moneyTransactions = b.moneyTransactions or {}
+            table.insert(b.moneyTransactions, { type = action, name = S.player.name, amount = amount })
+            fire("GUILDBANK_UPDATE_MONEY")
+            if action ~= "deposit" and limit >= 0 then fire("GUILDBANK_UPDATE_WITHDRAWMONEY") end
+            if action ~= "repair" then fire("PLAYER_MONEY") end
+            return true
+        end
+        d.PickupGuildBankMoney = function(amount)
+            if S.cursor or not copper(amount) or amount == 0 or not d.CanWithdrawGuildBankMoney() then return end
+            local limit = d.GetGuildBankWithdrawMoney()
+            if amount > d.GetGuildBankMoney() or limit >= 0 and amount > limit then return end
+            setCursor({ type = "guildbankmoney", amount = amount })
+        end
+        d.DepositGuildBankMoney = function(amount) transfer("deposit", amount) end
+        d.WithdrawGuildBankMoney = function(amount) transfer("withdraw", amount) end
+        d.RepairAllItems = function(useGuild)
+            local cost, can = d.GetRepairAllCost()
+            if not can or cost <= 0 then return end
+            if useGuild then
+                if not transfer("repair", cost) then return end
+            elseif (S.money or 0) < cost then return end
+            for _, i in pairs(S.equipment) do if i.maxDurability then i.durability = i.maxDurability end end
+            if not useGuild then S.money = S.money - cost; fire("PLAYER_MONEY") end
+            fire("UPDATE_INVENTORY_DURABILITY")
+        end
     end
     -- wiki: API GetUnitSpeed: currentSpeed, runSpeed, flightSpeed, swimSpeed (yards per second; the base run speed is 7 and swim 4.722222)
     d.GetUnitSpeed = function(u)
@@ -8893,6 +9022,7 @@ return function(env)
         d["C_PlayerInteractionManager.IsInteractingWithNpcOfType"] = active
         d["C_PlayerInteractionManager.IsValidNPCInteraction"] = function(kind) return active(kind) and S.interaction.valid ~= false end
         d["C_PlayerInteractionManager.ClearInteraction"] = close
+        d.CloseGuildBankFrame = function() close(_G.Enum.PlayerInteractionType.GuildBanker) end
         d["C_PlayerInteractionManager.ConfirmationInteraction"] = function(kind)
             if active(kind) then S.interaction.confirmed = true end
         end

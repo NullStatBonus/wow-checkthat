@@ -5461,7 +5461,7 @@ return function(env)
                 local src = st.character.cursorSource(cur, false)
                 if not src or src.bound or src.locked then return end
                 t.slots = t.slots or {}
-                t.slots[slot] = st.character.cursorSource(cur, true)
+                t.slots[slot] = st.character.cursorSource(cur, true, tab)
                 if from.bag then
                     S.locked[key("bag", from.bag, from.slot)] = nil
                     fire("BAG_UPDATE", from.bag); fire("BAG_UPDATE_DELAYED")

@@ -8576,4 +8576,150 @@ for _,client in ipairs({"era","forever"}) do
     end
 end
 
+do
+    local label="guild rename gaps: "
+    for _,client in ipairs({"era","forever"}) do
+        test(label..client.." timed callbacks supersede old checks and allow explicit cancellation",function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+            H.clock(st)
+            local f=CreateFromMixins(TimedCallbackMixin)
+            local n=0
+            f:SetCheckDelaySeconds(.25)
+            f:RunCallbackAsync(function() n=n+1 end)
+            f:RunCallbackAsync(function() n=n+2 end)
+            st.advance(.24)
+            T.eq(n,0)
+            st.advance(.02)
+            T.eq(n,2)
+            f:RunCallbackAsync(function() n=n+4 end)
+            f:ClearTimer()
+            st.advance(.3)
+            T.eq(n,2)
+        end)
+    end
+    local function start(rank,override)
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir("forever")})
+        st.onUIFailure=function(path) error(path) end
+        H.clock(st)
+        local rename={isNameChangeEnabled=true,currentGuildMoney=400,renamePrice=200,
+            nameErrors={Bad=Enum.GuildErrorType.NameInvalid},errorTokens={Bad="GUILD_RENAME_ERROR_NAME_INVALID"}}
+        for k,v in pairs(override or {}) do rename[k]=v end
+        st.character.set({interaction={type=Enum.PlayerInteractionType.GuildRename},
+            guild={name="Elm",rankIndex=rank,rename=rename}})
+        local f=GuildRenameFrame
+        st.fireEvent=function(event,...)
+            if f:IsEventRegistered(event) then f:GetScript("OnEvent")(f,event,...) end
+            return 1
+        end
+        local function advance(seconds)
+            local _,err=st.advance(seconds)
+            T.eq(err,nil)
+        end
+        PlayerInteractionFrameManagerMixin:ShowFrame(Enum.PlayerInteractionType.GuildRename)
+        T.ok(f:IsShown() and f.Spinner:IsShown() and not f:HasStatus())
+        advance(.01)
+        T.ok(f:HasStatus() and not f.Spinner:IsShown())
+        return f,advance
+    end
+    test(label.."name checks debounce input and purchase requires a confirmed valid name",function()
+        local f,advance=start(0)
+        local flow=f.RenameFlow
+        T.ok(flow:IsShown() and not f.TitleFlow:IsShown())
+        T.eq(flow:GetManager(),f)
+        T.eq(f:GetExecuteNameChangeStatus(),Enum.GuildErrorType.NameInvalid)
+        local function enter(text)
+            flow.NameBox:SetText(text)
+            flow.NameBox:GetScript("OnTextChanged")(flow.NameBox,true)
+        end
+        enter("Bad")
+        advance(.99)
+        T.ok(flow.Spinner:IsShown())
+        advance(.02)
+        T.ok(flow.Spinner:IsShown())
+        advance(.01)
+        T.eq(flow.StatusText:GetText(),GUILD_RENAME_ERROR_NAME_INVALID)
+        T.ok(not f.ContextButton:IsEnabled())
+        enter("Oak")
+        advance(1.01)
+        advance(.01)
+        T.eq(f:GetNameCheckStatus(),"Oak")
+        T.ok(f.ContextButton:IsEnabled() and not flow.Spinner:IsShown())
+        f.ContextButton:Click()
+        local d=StaticPopup_FindVisible("CONFIRM_PURCHASE_GUILD_RENAME")
+        T.ok(d)
+        T.eq(GetGuildInfo("player"),"Elm")
+        d:GetButton1():Click()
+        T.ok(f:IsShown())
+        advance(.01)
+        T.eq(GetGuildInfo("player"),"Oak")
+        T.ok(not f:IsShown() and not C_PlayerInteractionManager.IsInteractingWithNpcOfType(Enum.PlayerInteractionType.GuildRename))
+    end)
+    test(label.."cooldown and refund use the virtual clock and wait for a new status",function()
+        local f,advance=start(0,{oldGuildName="Oak",nextRenameTime=121,refundEligibleEndTime=61,refundAmount=200})
+        local title=f.TitleFlow
+        T.ok(title:IsShown() and not title.RenameOption:IsEnabled())
+        T.ok(title.RefundOption:IsShown())
+        T.eq(f:GetNameChangeRequestStatus(),Enum.GuildErrorType.InCooldown)
+        title.RefundOption:Click()
+        local d=StaticPopup_FindVisible("CONFIRM_GUILD_RENAME_REFUND")
+        T.ok(d and d.timeleft>59 and d.timeleft<=60)
+        d:GetButton1():Click()
+        T.ok(f:HasStatus())
+        advance(.01)
+        T.ok(not f:HasStatus() and f.Spinner:IsShown())
+        advance(.01)
+        title:OnUpdate()
+        T.ok(not title.RefundOption:IsShown())
+        advance(121)
+        title:OnUpdate()
+        T.ok(title.RenameOption:IsEnabled())
+        title.RenameOption:Click()
+        T.ok(f.RenameFlow:IsShown())
+    end)
+    test(label.."permission denial, disabled renames, insufficient funds and expiring reservations",function()
+        local f,advance=start(2)
+        f.TitleFlow:OnUpdate()
+        T.eq(f.TitleFlow.Description:GetText(),GUILD_RENAME_ERROR_NO_PERMISSION)
+        T.ok(not f.TitleFlow.RenameOption:IsShown())
+        f:OnGuildRenameStatusUpdate({isPlayerGuildMaster=true,isNameChangeEnabled=false,nextRenameTime=0,refundEligibleEndTime=0})
+        T.eq(f.TitleFlow.Description:GetText(),GUILD_RENAME_OPTIONS_DESCRIPTION_DISABLED)
+        f:OnGuildRenameStatusUpdate({isPlayerGuildMaster=true,isNameChangeEnabled=true,currentGuildMoney=1,
+            renamePrice=2,reservedName="Fir",reservedNameExpirationTime=GetTime()+.5})
+        T.eq(f.RenameFlow.NameBox:GetText(),"Fir")
+        T.eq(f.RenameFlow:GetDesiredName(),"Fir")
+        T.ok(f:NameMatchesExistingReservation("Fir"))
+        T.eq(f.ContextButton.renameStatus,Enum.GuildErrorType.NotEnoughMoney)
+        f.ContextButton:OnEnter()
+        T.eq(f.ContextButton.tooltip,GUILD_RENAME_ERROR_NOT_ENOUGH_MONEY)
+        f.ContextButton:OnLeave()
+        advance(.51)
+        T.eq(f:GetReservedName(),nil)
+    end)
+    test(label.."rename alerts respect left click restrictions and open guild information",function()
+        T.finally(H.snapshot())
+        H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir("forever")})
+        local blocked,opened,display=true,0,nil
+        local alert=CreateFrame("Button",nil,UIParent,"GuildRenamedAlertFrameTemplate")
+        alert.GetAlertContainer=function() return {IsLeftClickingAlertsBlocked=function() return blocked end} end
+        H.stub(_G,"GuildFrame",CreateFrame("Frame"))
+        GuildFrame:Hide()
+        H.stub(_G,"ToggleGuildFrame",function() opened=opened+1 GuildFrame:Show() end)
+        H.stub(_G,"CommunitiesFrame",{SetDisplayMode=function(_,mode) display=mode end})
+        alert:Click()
+        T.eq(opened,0)
+        T.eq(display,nil)
+        blocked=false
+        alert:Click()
+        T.eq(opened,1)
+        T.eq(display,COMMUNITIES_FRAME_DISPLAY_MODES.GUILD_INFO)
+        alert:Click()
+        T.eq(opened,1)
+    end)
+end
+
 W.finish()

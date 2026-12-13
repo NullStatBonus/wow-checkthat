@@ -9626,4 +9626,228 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(left:GetTexture(),"Interface\\GuildFrame\\GuildLogo-NoLogoSm")
     end)
 end
+for _,client in ipairs({"era","forever"}) do
+    test("interaction routing gaps: "..client.." registered manager dispatches show and hide",function()
+        local st=trackingClient(client)
+        local kind=Enum.PlayerInteractionType.Registrar
+        local panel=CreateFrame("Frame","CTRegistrarPanel",UIParent)
+        panel:Hide()
+        if client=="forever" then
+            RegisterPlayerInteraction(kind,{frame="CTRegistrarPanel"})
+        else
+            H.stub(_G,"GuildRegistrarFrame",panel)
+        end
+        local manager
+        for _,f in ipairs(st.frames) do
+            local events=rawget(f,"events")
+            if events and events.PLAYER_INTERACTION_MANAGER_FRAME_SHOW and events.PLAYER_INTERACTION_MANAGER_FRAME_HIDE then
+                manager=f
+                break
+            end
+        end
+        T.ok(manager)
+        local dispatch=manager:GetScript("OnEvent")
+        dispatch(manager,"PLAYER_INTERACTION_MANAGER_FRAME_SHOW",kind)
+        T.ok(panel:IsShown())
+        dispatch(manager,"PLAYER_INTERACTION_MANAGER_FRAME_HIDE",kind)
+        T.eq(panel:IsShown(),false)
+    end)
+end
+test("interaction routing gaps: forever independent load show and hide conditions",function()
+    trackingClient("forever")
+    local manager=Mixin(CreateFrame("Frame"),PlayerInteractionFrameManagerMixin)
+    local kind=Enum.PlayerInteractionType.Registrar
+    local calls={}
+    local allow={}
+    RegisterPlayerInteraction(kind,{frame="CTInteractionPanel",loadFunc=function()
+        calls[#calls+1]="load"
+        CreateFrame("Frame","CTInteractionPanel",UIParent)
+    end,showFunc=function() calls[#calls+1]="show" end,hideFunc=function() calls[#calls+1]="hide" end})
+    SetPlayerInteractionConditions(kind,{loadCondition=function() return allow.load end,
+        showCondition=function() return allow.show end,hideCondition=function() return allow.hide end})
+    manager:HideFrame(kind)
+    manager:ShowFrame(kind)
+    T.eq(#calls,0)
+    allow.load=true
+    manager:ShowFrame(kind)
+    allow.show=true
+    manager:ShowFrame(kind)
+    manager:HideFrame(kind)
+    allow.hide=true
+    manager:HideFrame(kind)
+    T.same(calls,{"load","show","hide"})
+end)
+test("interaction routing gaps: forever rename responses run on the next tick",function()
+    local st=trackingClient("forever")
+    local responses={}
+    st.fireEvent=function(name) responses[#responses+1]=name end
+    local rename={isNameChangeEnabled=true,refundEligibleEndTime=GetTime()+30}
+    st.character.state().guild={name="Old",rankIndex=0,rename=rename}
+    T.ok(C_GuildInfo.RequestRenameStatus())
+    C_GuildInfo.RequestRenameNameCheck("New")
+    C_GuildInfo.RequestGuildRename("New")
+    C_GuildInfo.RequestGuildRenameRefund()
+    T.eq(#responses,0)
+    st.advance(.05)
+    T.same(responses,{"GUILD_RENAME_STATUS_UPDATE","GUILD_RENAME_NAME_CHECK","PLAYER_GUILD_UPDATE","REQUESTED_GUILD_RENAME_RESULT","GUILD_RENAME_REFUND_RESULT"})
+    rename.refundEligibleEndTime=GetTime()
+    C_GuildInfo.RequestGuildRenameRefund()
+    st.advance(.05)
+    T.eq(#responses,5)
+end)
+for _,client in ipairs({"era","forever"}) do
+    local label="guild bank gaps: "..client.." "
+    local function bankClient()
+        local st=trackingClient(client)
+        st.character.set({money=50,guild={name="Guild",rankIndex=1,bank={money=100,canRepair=true,withdrawLimit=40,canWithdraw=true,
+            tabs={{name="General",text="Gear",canUpdateText=true,transactions={{type="move",name="Member",itemLink="Item",count=5,tab1=1,tab2=2,day=1}}},
+                {name="Hidden",text="Private",canView=false,canUpdateText=true,transactions={{type="deposit"}}}}}}})
+        local events={}
+        st.fireEvent=function(name,...) events[#events+1]={name,...} end
+        return st,st.character.state().guild.bank,events
+    end
+    test(label.."hidden tabs never disclose text or transactions",function()
+        local st,bank,events=bankClient()
+        QueryGuildBankText(2)
+        QueryGuildBankLog(2)
+        SetGuildBankText(2,"No")
+        T.eq(GetGuildBankText(2),nil)
+        T.eq(GetNumGuildBankTransactions(2),0)
+        T.eq(GetGuildBankTransaction(2,1),nil)
+        T.eq(bank.tabs[2].text,"Private")
+        T.eq(#events,0)
+        T.eq(GetGuildBankText(1),"Gear")
+        T.eq(CanEditGuildTabInfo(1),true)
+        SetGuildBankText(1,"Updated")
+        QueryGuildBankText(1)
+        QueryGuildBankLog(1)
+        T.eq(GetGuildBankText(1),"Updated")
+        T.eq(GetNumGuildBankTransactions(1),1)
+        T.same({GetGuildBankTransaction(1,1)},{"move","Member","Item",5,1,2,0,0,1,0})
+        T.same(events,{{"GUILDBANK_TEXT_CHANGED",1},{"GUILDBANK_UPDATE_TEXT",1},{"GUILDBANKLOG_UPDATE"}})
+        SetGuildBankTabInfo(1,"No",77)
+        T.eq(GetGuildBankTabInfo(1),"General")
+        bank.canEditTabInfo=true
+        SetGuildBankTabInfo(1,"Materials",77)
+        T.eq(GetGuildBankTabInfo(1),"Materials")
+        T.eq(select(2,GetGuildBankTabInfo(1)),77)
+        T.eq(events[4][1],"GUILDBANK_UPDATE_TABS")
+    end)
+    test(label.."deposits withdrawals and repairs conserve copper and respect allowances",function()
+        local st,bank,events=bankClient()
+        WithdrawGuildBankMoney(41)
+        DepositGuildBankMoney(51)
+        DepositGuildBankMoney(-1)
+        WithdrawGuildBankMoney(.25)
+        T.eq(#events,0)
+        DepositGuildBankMoney(10)
+        T.eq(GetMoney(),40)
+        T.eq(GetGuildBankMoney(),110)
+        WithdrawGuildBankMoney(20)
+        T.eq(GetMoney(),60)
+        T.eq(GetGuildBankMoney(),90)
+        T.eq(GetGuildBankWithdrawMoney(),20)
+        bank.canWithdraw=false
+        WithdrawGuildBankMoney(1)
+        T.eq(GetNumGuildBankMoneyTransactions(),2)
+        local state=st.character.state()
+        state.merchant={canRepair=true}
+        state.equipment={[1]={maxDurability=10,durability=7,repairCost=10}}
+        RepairAllItems(true)
+        T.eq(GetRepairAllCost(),30)
+        T.eq(GetMoney(),60)
+        bank.withdrawLimit=-1
+        RepairAllItems(true)
+        T.eq(GetRepairAllCost(),0)
+        T.eq(GetGuildBankMoney(),60)
+        T.eq(GetMoney(),60)
+        T.eq(GetGuildBankWithdrawMoney(),-1)
+        T.eq(GetNumGuildBankMoneyTransactions(),3)
+        local action,_,amount,y,m,d,h=GetGuildBankMoneyTransaction(3)
+        T.same({action,amount,y,m,d,h},{"repair",30,0,0,0,0})
+        T.eq(GetGuildBankMoneyTransaction(4),nil)
+        QueryGuildBankLog(MAX_GUILDBANK_TABS+1)
+        T.eq(events[#events][1],"GUILDBANKLOG_UPDATE")
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    test("guild bank returns: "..client.." idle counts include trailing nils and tab filter",function()
+        local st=trackingClient(client)
+        T.eq(select("#",GetGuildBankTabInfo(1)),7)
+        local name,icon,view,deposit,allowed,left,filtered=GetGuildBankTabInfo(1)
+        T.eq(name,nil); T.eq(icon,nil); T.eq(view,nil); T.eq(deposit,nil)
+        T.eq(type(allowed),"number"); T.eq(type(left),"number"); T.eq(filtered,false)
+        T.eq(select("#",GetGuildBankItemInfo(1,1)),5)
+        T.same({GetGuildBankItemInfo(1,1)},{[2]=0,[3]=false,[4]=false})
+        T.eq(select("#",GetGuildBankItemLink()),0)
+        st.character.state().guild={bank={tabs={{filtered=true}}}}
+        T.eq(select(7,GetGuildBankTabInfo(1)),true)
+    end)
+end
+test("guild bank returns: forever merchant repair state follows damaged gear",function()
+    local st=trackingClient("forever")
+    local state=st.character.state()
+    state.merchant={canRepair=true}
+    MerchantFrame_UpdateGuildBankRepair()
+    T.eq(MerchantGuildBankRepairButton:IsEnabled(),false)
+    T.ok(MerchantGuildBankRepairButton.Icon:IsDesaturated())
+    state.equipment={[1]={maxDurability=30,durability=15}}
+    MerchantFrame_UpdateGuildBankRepair()
+    T.ok(MerchantGuildBankRepairButton:IsEnabled())
+    T.eq(MerchantGuildBankRepairButton.Icon:IsDesaturated(),false)
+end)
+test("guild bank returns: forever interaction loads the bank and selects a visible tab",function()
+    T.eq(ok(9,function(ctx)
+        local kind=Enum.PlayerInteractionType.GuildBanker
+        ctx.character({guild={name="Guild",bank={tabs={{canView=false},{name="Trade"}}}},interaction={type=kind}})
+        PlayerInteractionFrameManagerMixin:ShowFrame(kind)
+        local shown=GuildBankFrame:IsShown()
+        local selected=GetCurrentGuildBankTab()
+        PlayerInteractionFrameManagerMixin:HideFrame(kind)
+        return C_AddOns.IsAddOnLoaded("Blizzard_GuildBankUI"),shown,selected,GuildBankFrame:IsShown(),C_PlayerInteractionManager.IsInteractingWithNpcOfType(kind)
+    end,FOREVER),"returned [true, true, 2, false, false]")
+end)
+for _,client in ipairs({"era","forever"}) do
+    test("guild withdrawal gaps: "..client.." canceled or denied withdrawals cannot fund a trade",function()
+        local st=trackingClient(client)
+        st.character.set({money=10,trade={targetMoney=5},guild={name="Guild",bank={money=200,canWithdraw=true,withdrawLimit=35}}})
+        PickupGuildBankMoney(36)
+        T.eq(GetCursorInfo(),nil)
+        PickupGuildBankMoney(30)
+        T.same({GetCursorInfo()},{"guildbankmoney",30})
+        T.eq(GetCursorMoney(),30)
+        C_TradeInfo.AddTradeMoney()
+        T.eq(GetPlayerTradeMoney(),0)
+        DropCursorMoney()
+        T.eq(GetCursorMoney(),0)
+        T.eq(GetGuildBankMoney(),200)
+        PickupGuildBankMoney(20)
+        local _,amount=GetCursorInfo()
+        st.character.state().guild.bank.canWithdraw=false
+        WithdrawGuildBankMoney(amount)
+        ClearCursor()
+        T.eq(GetGuildBankMoney(),200)
+        T.eq(GetMoney(),10)
+        T.eq(GetGuildBankWithdrawMoney(),35)
+    end)
+    test("guild withdrawal gaps: "..client.." auto-store consumes only successful withdrawals",function()
+        local st=trackingClient(client)
+        st.character.set({bags={[0]={size=1,slots={[1]={id=9}}}},guild={name="Guild",bank={tabs={{
+            remainingWithdrawals=1,slots={{id=100,count=5},{id=200,count=3}}}}}}})
+        local state=st.character.state()
+        local tab=state.guild.bank.tabs[1]
+        AutoStoreGuildBankItem(1,1)
+        T.eq(tab.remainingWithdrawals,1)
+        T.eq(tab.slots[1].count,5)
+        state.bags[0].slots[1]=nil
+        AutoStoreGuildBankItem(1,1)
+        T.eq(tab.remainingWithdrawals,0)
+        T.eq(tab.slots[1],nil)
+        T.eq(state.bags[0].slots[1].count,5)
+        state.bags[0].slots[1]=nil
+        AutoStoreGuildBankItem(1,2)
+        T.eq(tab.slots[2].count,3)
+        T.eq(GetCursorInfo(),nil)
+    end)
+end
 W.finish()
