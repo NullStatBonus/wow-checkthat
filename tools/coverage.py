@@ -156,6 +156,16 @@ def deferred_features(build, names, capture):
     return deferred
 
 
+def active_gaps(inventory, classes, deferred):
+    gaps = {}
+    empty = {"client hook (nothing)": "clientHook", "blizzard-ui (nothing)": "emptyBlizzardLua"}
+    for key in inventory:
+        cls, source = classes.get(key, ("unknown", "no probe result"))
+        if key not in deferred and cls not in ("modeled", "measured"):
+            gaps.setdefault(empty.get(source, cls), Counter())[key[0]] += 1
+    return gaps
+
+
 def write_inventory(path, surface, names, classes, usage, deferred=None):
     deferred = deferred or {}
     totals = {"calls": Counter(), "tableMethods": Counter()}
@@ -346,6 +356,8 @@ def main(argv=None):
                 deferred = deferred_features(surface["build"], inventory, json.load(f))
             totals = write_inventory(os.path.join(args.out, client + "-inventory.csv"), surface, inventory, all_classes, usage, deferred)
             scope = {"active": {}, "deferred": {}, "byGate": Counter(deferred.values())}
+            scope["activeGaps"] = active_gaps(inventory, all_classes, deferred)
+            print(f"{client} active gaps:", {k: sum(v.values()) for k, v in sorted(scope["activeGaps"].items())})
             for group, counts in totals.items():
                 off = Counter(all_classes[key][0] for key in deferred if (key[0] in CALLS) == (group == "calls"))
                 scope["deferred"][group] = off

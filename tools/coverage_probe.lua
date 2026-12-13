@@ -58,19 +58,26 @@ local function extension(path)
         or (client == "era" and path == "ChatFrameUtil.GetNewcomerChatTarget")
         or (client == "forever" and path == "ChatFrameMixin.PlayerLevelChanged")
 end
+-- Template arrays can retain another path's generated function. Its
+-- closure still reports calls under the original name.
+local generatedName = {}
+for name, fn in pairs(st.generated) do
+    if type(fn) == "function" then generatedName[fn] = name end
+end
 local function fnClass(path)
     local missing = st.missingDependencies and st.missingDependencies[path]
     if missing then return "defaulted", "missing dependency: " .. missing end
     local src = from[path]
-    local stub = st.generated[path]
-    if not src and stub and lookup(path) == stub then
+    local fn = lookup(path)
+    local original = generatedName[fn]
+    if original and original ~= path then return "stub", "census name via " .. original end
+    if not src and original then
         if rec[path] then return "measured", "recordings" end
         return "stub", "census name"
     end
     -- Every modeled provider must pass the same empty-body check, including
     -- new modules. A second provider list let empty alert hooks count as behavior.
     if not src or SOURCE_CLASS[src] == "modeled" then
-        local fn = lookup(path)
         if emptyBody(st.emptyHooks and st.emptyHooks[fn] or fn) then
             if extension(path) then return "defaulted", "client hook (nothing)" end
             return "defaulted", (src or "harness") .. " (nothing)"

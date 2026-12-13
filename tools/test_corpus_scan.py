@@ -112,6 +112,19 @@ class RankTest(unittest.TestCase):
 
 
 class CoverageTest(unittest.TestCase):
+    def test_active_gaps_keep_empty_sources_separate_from_defaults(self):
+        classes = {("api", "Hook"): ("defaulted", "client hook (nothing)"),
+                   ("tableMethods", "M.Empty"): ("defaulted", "blizzard-ui (nothing)"),
+                   ("api", "Default"): ("defaulted", "fake_typed.lua (nothing)"),
+                   ("api", "Stub"): ("stub", "census name"),
+                   ("api", "Off"): ("stub", "census name"),
+                   ("api", "Real"): ("modeled", "Blizzard UI Lua"),
+                   ("api", "Value"): ("measured", "census")}
+        inventory = set(classes) | {("widgetMethods", "Unknown")}
+        self.assertEqual(cov.active_gaps(inventory, classes, {("api", "Off")}),
+                         {"clientHook": {"api": 1}, "emptyBlizzardLua": {"tableMethods": 1},
+                          "defaulted": {"api": 1}, "stub": {"api": 1}, "unknown": {"widgetMethods": 1}})
+
     def test_disabled_guild_actions_keep_roster_queries_and_bank_reads(self):
         trade = "C_TradeSkillUI.IsGuildTradeSkillsEnabled"
         bank = "C_GuildBank.IsGuildBankEnabled"
@@ -241,6 +254,25 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(m["calls"]["substantive"], 0.4)
         self.assertEqual(m["calls"]["defaultedOnly"], 0.2)
         self.assertEqual(m["calls"]["emptyOnPurpose"], 0.2)
+
+    @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
+    def test_quest_template_aliases_keep_census_stub_status(self):
+        keys = [("tableMethods", "QUEST_TEMPLATE_" + name + ".elements.#" + slot)
+                for name, slot in (("DETAIL", "19"), ("LOG", "22"), ("MAP_DETAILS", "22"))]
+        title = ("tableMethods", "QUEST_TEMPLATE_DETAIL.elements.#1")
+        env = dict(os.environ, CT_UI_SOURCE_ERA="", CT_UI_SOURCE_FOREVER="")
+        for client, slot in (("era", "34"), ("forever", "31")):
+            rewards = [("tableMethods", "QUEST_TEMPLATE_" + name + ".elements.#" + index)
+                       for name, index in (("DETAIL", "22"), ("LOG", slot), ("MAP_REWARDS", "1"), ("REWARD", "7"))]
+            got = cov.probe(client, keys + rewards + [title], env=env)
+            for key in rewards:
+                self.assertEqual(tuple(got[key]), ("stub", "census name via QuestInfo_ShowRewards"))
+            self.assertEqual(got[title][0], "modeled")
+            if client == "era":
+                for key in keys:
+                    self.assertEqual(tuple(got[key]), ("stub", "census name via QuestInfo_ShowGroupSize"))
+            else:
+                self.assertEqual(got[keys[0]][0], "modeled")
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_probe_counts_a_nothing_source_as_defaulted(self):
