@@ -359,6 +359,38 @@ local publicCommands = {
     ["Blizzard_CooldownViewer/SlashCommandRegistration.lua"] = "COOLDOWNMANAGER",
 }
 
+-- The captured post-login slots are positional. Read the dependency first,
+-- then follow the selected TOC and its XML scripts, never directory order.
+local function settingsIndex(folder, client)
+    local defs = {files={}, text={}}
+    local order = client == "era" and {
+        "Graphics Audio Languages Network",
+        "Controls Interface Combat ActionBars Social Keybindings Accessibility Colorblind AudioAssist Subtitles Nameplates",
+    } or {
+        "Graphics Preset Audio Languages Network Gamepad Mainline/Text AudioAssist Subtitles",
+        "Controls Interface Combat ActionBars Social PingSystem Keybindings Accessibility Colorblind AdvancedOptions Nameplates",
+    }
+    for i, addon in ipairs({"Blizzard_SettingsDefinitions_Shared","Blizzard_SettingsDefinitions_Frame"}) do
+        local toc = M.readToc(folder,addon,client,false) or M.readToc(folder,addon,client,true)
+        if not toc then return end
+        local expected = order[i]:gmatch("%S+")
+        for _, rel in ipairs(M.luaFiles(folder,addon,toc,M.GAME_TYPES[client],client,true)) do
+            -- Both family XML files name the Lua file at the addon root.
+            rel = rel:gsub("^%w+/Colorblind%.lua$", "Colorblind.lua")
+            local id = addon .. "/" .. rel
+            local path = folder .. "/" .. id
+            local text = readFile(path)
+            if rel ~= "Mac.lua" and text and text:find("SettingsRegistrar:AddRegistrant(",1,true) then
+                if rel:match("^(.+)%.lua$") ~= expected() then return end
+                defs.files[#defs.files+1] = id
+                defs.text[id] = {path=path,text=text}
+            end
+        end
+        if expected() then return end
+    end
+    return defs
+end
+
 function M.index(folder, client, late)
     local gameTypes = M.GAME_TYPES[client] or M.GAME_TYPES.forever
     local index = { files = {}, byName = {}, text = {}, tutorials = {} }
@@ -457,6 +489,7 @@ function M.index(folder, client, late)
             end
         end
     end
+    if late then index.settings = settingsIndex(folder,client) end
     return index
 end
 
@@ -469,10 +502,16 @@ local chatOptions = {
 }
 
 -- Runs every indexed file in the sandbox. Returns the sandbox table E (what the files defined) and { loaded = {...}, skipped = { id = error } }.
-function M.sandbox(index, st, late)
+function M.sandbox(index, st, late, registrants)
     local loading, journal = true, nil
     loadingNow = true
     local E = {}
+    if registrants then
+        -- Collect definitions without replaying post-login registrations.
+        E.SettingsRegistrar = {registrants=registrants, AddRegistrant=_G.SettingsRegistrar.AddRegistrant}
+        E.RegisterGameMenuEscHandler = function() end
+        E.CVarCallbackRegistry = {SetCVarCachable=function() end}
+    end
     -- Client-specific files extend shared settings and mixins in place. If a shared definition
     -- failed, never let an extension mutate the census table behind the sandbox.
     local function fallback(k)
@@ -823,6 +862,13 @@ function M.sandbox(index, st, late)
     end
     loading = false
     loadingNow = false
+    if registrants then
+        -- Use the live override table so addon hooks see section creation.
+        rawset(E,"ActionBarsOverrides",nil)
+        rawset(E,"SettingsRegistrar",nil)
+        rawset(E,"RegisterGameMenuEscHandler",nil)
+        rawset(E,"CVarCallbackRegistry",rawget(st.uiSource.env,"CVarCallbackRegistry"))
+    end
     return E, report
 end
 
@@ -894,8 +940,32 @@ function M.load(st, folder, client, env, late)
     -- A recorded legacy answer can be more specific than its modern
     -- counterpart. Resolve direct aliases only after all providers settle.
     local commands = late and rawget(E, "SlashCmdList")
-    if next(report.fallbacks) or commands then
+    if next(report.fallbacks) or commands or index.settings then
         st.installFallbacks = function(all)
+            local slots = _G.SettingsRegistrar and _G.SettingsRegistrar.registrants
+            if index.settings and slots and #slots == #index.settings.files and _G.IsMacClient() == false
+                and rawget(st.uiSource.env,"CVarCallbackRegistry") then
+                local callbacks = {}
+                local _, result = M.sandbox(index.settings,st,true,callbacks)
+                -- Equal counts can hide two registrations in one file and none in another.
+                local valid = #callbacks == #slots and not next(result.skipped)
+                for i,id in ipairs(index.settings.files) do
+                    if result.loaded[i] ~= id or type(callbacks[i]) ~= "function"
+                        or debug.getinfo(callbacks[i],"S").source ~= "@" .. index.settings.text[id].path then
+                        valid = false
+                        break
+                    end
+                end
+                if valid then
+                    for i,fn in ipairs(callbacks) do
+                        local path = "SettingsRegistrar.registrants.#" .. i
+                        if st.generated[path] and slots[i] == st.generated[path] then
+                            slots[i] = take(path,fn)
+                            all[#all+1] = path
+                        end
+                    end
+                end
+            end
             if commands and _G.SlashCmdList then
                 for _, id in ipairs(report.loaded) do
                     for key in (publicCommands[id] or ""):gmatch("%S+") do

@@ -269,6 +269,11 @@ The settings registrar keeps its captured callbacks. A fresh registrar waits for
 Player models use the stock camera update when available. Changing race or sex after the UI loads
 uses the offline pan calculation because Blizzard caches the original character.
 
+Matching UI source supplies the post-login `SettingsRegistrar.registrants` callbacks on the captured
+non-Mac profiles. Loading definitions does not run those callbacks. A test can call them in order
+to build the stock settings sections. Missing files or a different registration order leave the
+captured slots as stubs.
+
 At level 9 with matching UI source, a trusted test can use `ctx.slash("/randomfavoritepet")` and
 `ctx.slash("/dismisspet")` with a populated `petJournal` fixture. The loader resolves reviewed public
 handlers after existing providers load. It excludes script evaluation and private commands.

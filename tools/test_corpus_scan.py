@@ -598,7 +598,8 @@ class TargetTest(unittest.TestCase):
                 self.assertTrue(registrants)
                 answers = cov.probe(client, names + empty + [dialog] + registrants)
                 self.assertEqual(tuple(answers[dialog]), ("defaulted", "client hook (nothing)"))
-                self.assertTrue(all(answers[k][0] != "missing" for k in registrants))
+                for key in registrants:
+                    self.assertEqual(tuple(answers[key]), ("modeled", "Blizzard UI Lua"), key)
                 self.assertEqual([answers[k][0] for k in empty],
                                  ["defaulted", "modeled", "defaulted", "defaulted" if client == "era" else "modeled"])
                 result = cov.target(usage[client], answers, 3)

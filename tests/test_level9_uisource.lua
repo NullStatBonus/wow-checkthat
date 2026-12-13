@@ -101,6 +101,57 @@ end
 
 for _,client in ipairs({"era","forever"}) do
     if H.uiSourceDir(client) then
+        test("settings slots: "..client.." inconsistent callback origins preserve every stub",function()
+            local st=uisClient(client,H.uiSourceDir(client),nil,function(index)
+                local defs=index.settings
+                if defs then
+                    local a,b=defs.files[1],defs.files[2]
+                    -- Same total, but one file registered twice in place of the next.
+                    H.stub(defs.text,a,{path=defs.text[a].path,text=[[
+                        SettingsRegistrar:AddRegistrant(function() return "first" end)
+                        SettingsRegistrar:AddRegistrant(function() return "extra" end)
+                    ]]})
+                    H.stub(defs.text,b,{path=defs.text[b].path,text=""})
+                end
+            end)
+            for i,fn in ipairs(SettingsRegistrar.registrants) do
+                T.eq(fn,st.generated["SettingsRegistrar.registrants.#"..i])
+            end
+        end)
+        test("settings slots: "..client.." startup order and explicit section registration",function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            st.onUIFailure=function(path) error(path) end
+            local slots=SettingsRegistrar.registrants
+            T.eq(#slots,client=="era" and 15 or 20)
+            T.eq(SettingsRegistrar.allowCallRegistrants,true)
+            T.eq(Settings.GetSetting("UNIT_NAMEPLATES_ENABLE_STACKING"),nil)
+            local create=ActionBarsOverrides.CreateActionBarVisibilitySettings
+            local calls=0
+            H.stub(ActionBarsOverrides,"CreateActionBarVisibilitySettings",function(...)
+                calls=calls+1
+                return create(...)
+            end)
+            for i,fn in ipairs(slots) do
+                local path="SettingsRegistrar.registrants.#"..i
+                T.eq(st.installedFrom[path],"blizzard-ui",path)
+                T.eq(st.generated[path],nil,path)
+                fn()
+                if i==(client=="era" and 8 or 13) then
+                    T.eq(calls,1)
+                    T.ok(Settings.GetSetting("PROXY_SHOW_ACTIONBAR_2"))
+                end
+            end
+            local stacking=Settings.GetSetting("UNIT_NAMEPLATES_ENABLE_STACKING")
+            stacking:SetValue(3)
+            T.eq(stacking:GetValue(),3)
+            T.ok(GetCVarBitfield("nameplateStackingTypes",Enum.NamePlateStackType.Friendly))
+            stacking:SetValue(1)
+            T.eq(GetCVarBitfield("nameplateStackingTypes",Enum.NamePlateStackType.Friendly),false)
+            local count=0
+            SettingsRegistrar:AddRegistrant(function() count=count+1 end)
+            T.eq(count,1)
+            T.eq(#slots,client=="era" and 15 or 20)
+        end)
         test("slash source: "..client.." public callbacks keep providers and exclude evaluation",function()
             local st=uisClient(client,H.uiSourceDir(client))
             st.onUIFailure=function(path) error(path) end
