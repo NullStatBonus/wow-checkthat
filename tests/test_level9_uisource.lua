@@ -13494,4 +13494,161 @@ test("smart controls: forever global cursor, nested scroll elements and button h
     T.eq(box.percent,.5)
 end)
 
+test("book controls: era pages follow each skill line and shrink with the spell list",function()
+    uisClient("era",H.uiSourceDir("era"))
+    local f=Mixin(CreateFrame("Frame"),SpellBookFrameMixin)
+    H.stub(_G,"SpellBookFrame",f)
+    H.stub(_G,"SPELLBOOK_PAGENUMBERS",{})
+    f:OnLoad()
+    T.eq(f.selectedSkillLine,1)
+    T.eq(SPELLBOOK_PAGENUMBERS.pet,1)
+    local slots=13
+    H.stub(_G,"GetSpellTabInfo",function(i) return "Tab",12,i*5,slots,false,0 end)
+    H.stub(_G,"HasPetSpells",function() return 25,"PET" end)
+    H.stub(_G,"PetHasSpellbook",function() return true end)
+    H.stub(_G,"GetNumSpellTabs",function() return 2 end)
+    H.stub(_G,"PAGE_NUMBER","Page %d")
+    H.stub(_G,"PET_TYPE_PET","Pet")
+    for _,name in ipairs({"SpellBookPrevPageButton","SpellBookNextPageButton","ShowAllSpellRanksCheckbox",
+        "SpellBookSpellIconsFrame","SpellBookSideTabsFrame","SpellBookPageNavigationFrame"}) do
+        H.stub(_G,name,CreateFrame("Button"))
+    end
+    for _,name in ipairs({"SpellBookTitleText","SpellBookPageText"}) do H.stub(_G,name,f:CreateFontString()) end
+    for i=1,3 do
+        local tab=CreateFrame("Button")
+        tab.Text=tab:CreateFontString()
+        H.stub(_G,"SpellBookFrameTabButton"..i,tab)
+    end
+    for i=1,8 do
+        local name="SpellBookSkillLineTab"..i
+        local tab=CreateFrame("CheckButton")
+        function tab:GetName() return name end
+        tab:SetID(i)
+        H.stub(_G,name,tab)
+        H.stub(_G,name.."Flash",f:CreateTexture())
+    end
+    for i=1,12 do
+        local b=CreateFrame("Button")
+        function b:UpdateButton() self.updated=true end
+        H.stub(_G,"SpellButton"..i,b)
+    end
+    f:Update()
+    T.ok(SpellBook_GetButtonForID(7)==SpellButton2 and SpellButton12.updated)
+    T.ok(SpellBookNextPageButton:IsEnabled() and not SpellBookPrevPageButton:IsEnabled())
+    SpellBookNextPageButton_OnClick()
+    T.eq(SpellBook_GetCurrentPage(),2)
+    T.ok(not SpellBookNextPageButton:IsEnabled())
+    SpellBookSkillLineTab_OnClick(SpellBookSkillLineTab2)
+    T.eq(SpellBook_GetCurrentPage(),1)
+    T.eq(f.selectedSkillLineOffset,10)
+    T.ok(SpellBookSkillLineTab2:GetChecked() and not SpellBookSkillLineTab2Flash:IsShown())
+    f:OnEvent("LEARNED_SPELL_IN_SKILL_LINE",42,2,false)
+    T.ok(SpellBookSkillLineTab2Flash:IsShown() and f.flashTabs)
+    slots=12
+    SpellBookSkillLineTab_OnClick(SpellBookSkillLineTab1)
+    T.eq(SPELLBOOK_PAGENUMBERS[1],1)
+    f.bookType=BOOKTYPE_PET
+    SpellBookNextPageButton_OnClick()
+    T.same({SpellBook_GetCurrentPage()},{2,3})
+    T.eq(f.numPetSpells,25)
+    T.ok(not SpellBookSideTabsFrame:IsShown() and not SpellBookFrameTabButton2:IsEnabled())
+    SpellBookPrevPageButton_OnClick()
+    T.eq(SPELLBOOK_PAGENUMBERS.pet,1)
+end)
+
+test("book controls: era passive and future spells block drag and pet clicks toggle autocast",function()
+    uisClient("era",H.uiSourceDir("era"))
+    local b=Mixin(CreateFrame("CheckButton"),SpellButtonMixin)
+    function b:GetName() return "BookTest" end
+    H.stub(_G,"BookTestIconTexture",b:CreateTexture())
+    H.stub(_G,"SpellBookFrame",{bookType=BOOKTYPE_PET})
+    local kind,log="SPELL",{}
+    H.stub(_G,"SpellBook_GetSpellBookSlot",function() return 3,kind end)
+    H.stub(_G,"PickupSpellBookItem",function(slot,t) log[#log+1]=t..slot end)
+    H.stub(_G,"ToggleSpellAutocast",function(slot) log[#log+1]=slot end)
+    H.stub(_G,"IsModifiedClick",function() return false end)
+    function b:UpdateButton() log[#log+1]="refresh" end
+    b:OnShow()
+    T.ok(b:IsEventRegistered("CURSOR_CHANGED"))
+    b.isPassive=true
+    b:OnDragStart()
+    b:OnClick("RightButton")
+    b.isPassive=false
+    kind="FUTURESPELL"
+    b:OnReceiveDrag()
+    kind="SPELL"
+    b:OnDragStart()
+    b:OnEvent("CURSOR_CHANGED")
+    b:OnEvent("CURSOR_CHANGED")
+    b:OnClick("RightButton")
+    T.same(log,{"pet3","refresh",3})
+    b:OnHide()
+    T.ok(not b:IsEventRegistered("CURSOR_CHANGED"))
+end)
+
+for _,client in ipairs({"era","forever"}) do
+    test("book controls: "..client.." flyout uses display limit and action bar usability",function()
+        uisClient(client,H.uiSourceDir(client))
+        local b=Mixin(CreateFrame("CheckButton"),SpellFlyoutPopupButtonMixin)
+        function b:GetName() return "BookPopup" end
+        local count,icon=b:CreateFontString(),b:CreateTexture()
+        if client=="era" then
+            H.stub(_G,"BookPopupCount",count)
+            H.stub(_G,"BookPopupIcon",icon)
+        else
+            b.Count,b.icon=count,icon
+        end
+        b.spellID=41
+        H.stub(C_Spell,"GetSpellDisplayCount",function(id,limit) return id.."/"..limit end)
+        H.stub(C_Spell,"IsSpellUsable",function() return false,true end)
+        H.stub(C_Spell,"IsCurrentSpell",function(id) return id==41 end)
+        b:OnLoad()
+        b:UpdateCount()
+        T.eq(count:GetText(),"41/99")
+        b:UpdateState()
+        T.ok(b:GetChecked())
+        b.isActionBar=true
+        b:UpdateUsable()
+        T.eq(icon:GetVertexColor(),.5)
+        b.isActionBar=false
+        b:UpdateUsable()
+        T.eq(icon:GetVertexColor(),1)
+        if client=="forever" then T.same(b:GetActionButtonInfo(),{id=41}) end
+    end)
+end
+
+test("book controls: era clears hidden spells and restores passive display",function()
+    uisClient("era",H.uiSourceDir("era"))
+    local b=Mixin(CreateFrame("CheckButton"),SpellButtonMixin)
+    function b:GetName() return "BookRow" end
+    function b:ClearPopup() self.cleared=true end
+    H.stub(_G,"SpellBookFrame",{bookType=BOOKTYPE_SPELL})
+    for _,suffix in ipairs({"IconTexture","NormalTexture","Highlight"}) do H.stub(_G,"BookRow"..suffix,b:CreateTexture()) end
+    b.SpellName,b.SpellSubName=b:CreateFontString(),b:CreateFontString()
+    H.stub(_G,"BookRowSpellName",b.SpellName)
+    H.stub(_G,"BookRowSubSpellName",b.SpellSubName)
+    H.stub(_G,"BookRowAutoCastOverlay",CreateFrame("Frame"))
+    function BookRowAutoCastOverlay:ShowAutoCastEnabled(value) self.active=value end
+    b.cooldown=CreateFrame("Cooldown")
+    H.stub(_G,"BookRowCooldown",b.cooldown)
+    H.stub(_G,"GetSpellTabInfo",function() return "Magic",42,1,5 end)
+    H.stub(_G,"SpellBook_GetSpellBookSlot",function() return 2,"SPELL" end)
+    H.stub(_G,"GetSpellTexture",function() return 44 end)
+    H.stub(_G,"GetSpellAutocast",function() return true,true end)
+    H.stub(_G,"IsPassiveSpell",function() return true end)
+    H.stub(_G,"IsSelectedSpellBookItem",function() return true end)
+    H.stub(_G,"GetSpellBookItemName",function() return "Ward" end)
+    H.stub(_G,"GetSpellCooldown",function() return nil end)
+    local hidden=true
+    H.stub(_G,"IsSpellHidden",function() return hidden end)
+    b:UpdateButton()
+    T.ok(b.cleared and not b:IsEnabled() and not BookRowIconTexture:IsShown())
+    hidden=false
+    b:UpdateButton()
+    T.ok(b:IsEnabled() and b.isPassive and b:GetChecked() and BookRowAutoCastOverlay.active)
+    T.eq(b.SpellName:GetText(),"Ward")
+    T.eq(BookRowNormalTexture:GetVertexColor(),0)
+    T.eq(BookRowIconTexture:GetVertexColor(),.4)
+end)
+
 W.finish()

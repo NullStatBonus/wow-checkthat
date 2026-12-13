@@ -78,19 +78,6 @@ bind("ReputationUtil",rep)
 function api.GameTooltip_ClearProgressBars(tip)
     if tip.progressBarPool then tip.progressBarPool:ReleaseAll() end
 end
-function api.GameTooltip_AddProgressBar(tip,min,max,value,text)
-    local frame=tip.progressBarPool:Acquire()
-    frame.Bar.Label:SetText(text)
-    frame.Bar:SetMinMaxValues(min,max)
-    frame.Bar:SetValue(value)
-    frame:SetAlpha(1)
-    GameTooltip_InsertFrame(tip,frame)
-end
-function api.GameTooltip_ShowProgressBar(tip,min,max,value,text)
-    if not tip.progressBarPool then tip.progressBarPool=CreateFramePool("FRAME",tip,"TooltipProgressBarTemplate")
-    else GameTooltip_ClearProgressBars(tip) end
-    GameTooltip_AddProgressBar(tip,min,max,value,text)
-end
 function api.GameTooltip_SetTooltipWaitingForData(tip,waiting)
     if tip.waitingForData and not waiting then tip.updateTooltipTimer=0 end
     tip.waitingForData=waiting

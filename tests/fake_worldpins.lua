@@ -51,8 +51,18 @@ end
 local formatter={}
 function formatter:GetDesiredUnitCount(seconds) return seconds>SECONDS_PER_DAY and 2 or 1 end
 function formatter:GetMinInterval() return SecondsFormatter.Interval.Minutes end
-bind("QuestTimeRemainingFormatter",formatter)
-bind("WorldQuestsSecondsFormatter",formatter)
+-- QuestUtils.lua initializes these before the generated inheritance pass.
+for _,name in ipairs({"QuestTimeRemainingFormatter","WorldQuestsSecondsFormatter"}) do
+    local t=_G[name]
+    if t and st.generated[name..".Format"] and t.Format==st.generated[name..".Format"] then
+        local short=name=="QuestTimeRemainingFormatter"
+        t.approximationSeconds=SECONDS_PER_MIN
+        t.defaultAbbreviation=short and SecondsFormatter.Abbreviation.OneLetter or SecondsFormatter.Abbreviation.None
+        t.stripIntervalWhitespace=short
+        formatter.Format=SecondsFormatterMixin.Format
+    else formatter.Format=nil end
+    bind(name,formatter)
+end
 function q.GetQuestClassificationInfo(class) return classifications[class] end
 function q.GetQuestClassificationDetails(id,plain)
     local class=C_QuestInfoSystem.GetQuestClassification(id)

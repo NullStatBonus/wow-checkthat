@@ -8,6 +8,220 @@ local J, watch, charError, withState = W.J, W.watch, W.charError, W.withState
 for _,client in ipairs({"era","forever"}) do
     local era=client=="era"
     local env,source=_G,H.uiSourceDir(client)
+    local function editTest(name,fn)
+        test("edit systems: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=source,clock={start=1},
+                inspectUISource=source and function(_,scope) env=scope end})
+            st.onUIFailure=function(path) error(path) end
+            local function set(key,value)
+                H.stub(_G,key,value)
+                if env~=_G then H.stub(env,key,value) end
+            end
+            local function skip() end
+            set("EditModeSystemMixin",{OnSystemLoad=skip,OnEditModeEnter=skip,OnEditModeExit=skip,
+                AddExtraButtons=skip,OnUpdateSystem=skip,UpdateSystemSetting=skip,
+                ShouldShowSetting=function(self,k) return self:HasSetting(k) end})
+            fn(set)
+        end)
+    end
+    editTest("dirty settings and layout batches",function()
+        local function system(mixin,enum,settings,resource)
+            local f=CreateFromMixins(mixin)
+            local value,dirty,layouts,shown=37,true,0,0
+            function f:IsSettingDirty() return dirty end
+            function f:ClearDirtySetting(key) T.eq(key,self.key) dirty=false end
+            function f:HasSetting() return not self.missing end
+            function f:GetSettingValue(k) T.eq(k,self.key) return value end
+            function f:GetSettingValueBool(k) return self:GetSettingValue(k)==1 end
+            function f:RefreshLayout() layouts=layouts+1 end
+            function f:UpdateShownState() shown=shown+1 end
+            function f:GetHeight() return 12 end
+            function f:GetWidth() return 23 end
+            for _,row in ipairs(settings) do
+                local key,target,expect=row[1],row[2],row[3]
+                f.key=assert(enum[key],key)
+                local setter=target:match("^Set")
+                if setter then
+                    f[target]=function(_,...) f.result={...} end
+                end
+                dirty=true
+                f.result=nil
+                f:UpdateSystemSetting(f.key,true)
+                T.eq(dirty,false)
+                if setter then
+                    T.same(f.result,expect or {37})
+                    if expect and expect[1]==false then
+                        value,dirty=1,true
+                        f:UpdateSystemSetting(f.key,true)
+                        T.same(f.result,{true})
+                        value=37
+                    end
+                else
+                    T.eq(f[target],expect or 37)
+                end
+            end
+            T.eq(shown,resource and 0 or 1)
+            f.result=nil
+            f:UpdateSystemSetting(f.key,false)
+            T.eq(f.result,nil)
+            T.eq(layouts,0)
+            dirty,f.missing=true,true
+            f:UpdateSystemSetting(f.key,false)
+            T.eq(f.result,nil)
+            T.eq(dirty,false)
+            if not resource then
+                f:OnUpdateSystem(false)
+                T.eq(layouts,1)
+                f:OnUpdateSystem(true)
+                T.eq(layouts,2)
+            else T.eq(layouts,0) end
+        end
+        system(EditModeCooldownViewerSystemMixin,Enum.EditModeCooldownViewerSetting,{
+            {"Orientation","orientationSetting"},{"IconLimit","iconLimit"},{"IconDirection","iconDirection"},
+            {"IconSize","iconScale",.37},{"IconPadding","iconPadding"},{"Opacity","SetAlpha",{.37}},
+            {"VisibleSetting","visibleSetting"},{"BarContent","SetBarContent"},{"BarWidthScale","SetBarWidthScale",{.37}},
+            {"HideWhenInactive","SetHideWhenInactive",{false}},{"ShowTimer","SetTimerShown",{false}},
+            {"ShowTooltips","SetTooltipsShown",{false}},
+        })
+        system(EditModeDamageMeterSystemMixin,Enum.EditModeDamageMeterSetting,{
+            {"Visibility","visibility"},{"Style","SetStyle"},{"Numbers","SetNumberDisplayType"},
+            {"FrameWidth","SetSize",{37,12}},{"FrameHeight","SetSize",{23,37}},{"BarHeight","SetBarHeight"},
+            {"Padding","SetBarSpacing"},{"Transparency","SetWindowTransparency"},{"TextSize","SetTextSize"},
+            {"ShowSpecIcon","SetShowBarIcons",{false}},{"ShowClassColor","SetUseClassColor",{false}},
+            {"BackgroundTransparency","SetBackgroundTransparency"},
+        })
+        system(EditModePersonalResourceDisplaySystemMixin,Enum.EditModePersonalResourceDisplaySetting,{
+            {"HideHealth","SetHideHealth",{false}},{"HidePower","SetHidePower",{false}},
+            {"HideAltPower","SetHideAltPower",{false}},{"HideClassInfo","SetHideClassInfo",{false}},
+            {"HideClassInfoOnPlayerFrame","SetHideClassInfoOnPlayerFrame",{false}},
+            {"VisibleSetting","SetVisibleSetting"},{"HealthBarHeight","SetHealthBarHeight"},
+            {"PowerBarHeight","SetPowerBarHeight"},{"Padding","SetBarPadding"},{"Opacity","SetAlpha",{.37}},
+            {"Size","SetSize"},{"ShowClassColor","SetShowClassColor",{false}},
+            {"BarWidth","SetBarWidth"},{"ShowBarText","SetShowBarText",{false}},
+        },true)
+    end)
+    editTest("viewer buttons, directions and unavailable resources",function(set)
+        local v=CreateFromMixins(EditModeCooldownViewerSystemMixin)
+        local i,s=Enum.EditModeCooldownViewerSystemIndices,Enum.EditModeCooldownViewerSetting
+        function v:HasSetting(k) return k~=s.IconSize end
+        for _,index in ipairs({i.Essential,i.Utility,i.BuffIcon,i.BuffBar}) do
+            v.systemIndex=index
+            T.eq(v:ShouldShowSetting(s.IconSize),false)
+            T.eq(v:ShouldShowSetting(s.BarContent),index==i.BuffBar)
+            T.eq(v:ShouldShowSetting(s.IconDirection),index~=i.BuffBar)
+            T.eq(v:ShouldShowSetting(s.IconLimit),index==i.Essential or index==i.Utility)
+            T.eq(v:ShouldShowSetting(s.HideWhenInactive),index==i.BuffIcon or index==i.BuffBar)
+        end
+        for _,dir in ipairs({"LEFT","RIGHT","DOWN","UP"}) do
+            set("HUD_EDIT_MODE_SETTING_COOLDOWN_VIEWER_ICON_DIRECTION_"..dir,dir)
+        end
+        function v:DoesSettingValueEqual(k,value) T.eq(k,s.Orientation) return value==self.orientation end
+        local info={setting=s.IconDirection,options={{},{}}}
+        v.orientation=Enum.CooldownViewerOrientation.Horizontal
+        T.eq(v:UseSettingAltName(s.IconLimit),true)
+        T.same(v:UpdateDisplayInfoOptions(info).options,{{text="LEFT"},{text="RIGHT"}})
+        v.orientation=Enum.CooldownViewerOrientation.Vertical
+        T.eq(v:UseSettingAltName(s.IconLimit),false)
+        T.same(v:UpdateDisplayInfoOptions(info).options,{{text="DOWN"},{text="UP"}})
+        T.same(info.options,{{},{}})
+        local kiosk,buttons,opened=false,{},{}
+        set("Kiosk",{IsEnabled=function() return kiosk end})
+        set("CooldownViewerSettings",{ShowUIPanel=function(_,edit) opened.settings=edit end,
+            ShowOptionsPanel=function(_,edit) opened.options=edit end})
+        function buttons:Acquire()
+            local b={}
+            function b:SetText(text) self.text=text end
+            function b:SetOnClickHandler(fn) self.click=fn end
+            function b:SetNewTagID(tag) self.tag=tag end
+            function b:Show() self.shown=true end
+            self[#self+1]=b
+            return b
+        end
+        T.eq(v:AddExtraButtons(buttons),true)
+        T.eq(buttons[1].layoutIndex,5)
+        T.eq(buttons[1].tag,not era and "ADVANCED_COOLDOWN_SETTINGS1" or nil)
+        buttons[1].click()
+        buttons[2].click()
+        T.same(opened,{settings=true,options=true})
+        kiosk=true
+        v:AddExtraButtons(buttons)
+        T.eq(#buttons,3)
+        T.eq(buttons[3].layoutIndex,6)
+        function v:SetIsEditing(value) self.edit=value end
+        v:OnEditModeExit()
+        T.eq(v.edit,false)
+        local r=CreateFromMixins(EditModePersonalResourceDisplaySystemMixin)
+        if not era then
+            function r:HasSetting() return true end
+            T.eq(r:ShouldShowSetting(Enum.EditModePersonalResourceDisplaySetting.HideClassInfoOnPlayerFrame),false)
+            T.eq(r:ShouldShowSetting(Enum.EditModePersonalResourceDisplaySetting.HideClassInfo),true)
+        end
+        function r:SetIsInEditMode(value) self.edit=value end
+        r:OnEditModeExit()
+        T.eq(r.edit,false)
+        function r:HasClassInfo() return self.enabled end
+        r.HasAlternatePowerBar=r.HasClassInfo
+        set("HUD_EDIT_MODE_PERSONAL_RESOURCE_DISPLAY_NO_ALT_POWER_BAR_TOOLTIP","alt")
+        set("HUD_EDIT_MODE_PERSONAL_RESOURCE_DISPLAY_NO_CLASS_RESOURCES_TOOLTIP","class")
+        for _,key in ipairs({"HideClassInfo","HideClassInfoOnPlayerFrame","HideAltPower"}) do
+            local row={setting=Enum.EditModePersonalResourceDisplaySetting[key]}
+            r.enabled=false
+            local disabled=r:UpdateDisplayInfoOptions(row)
+            T.eq(disabled.disabled,true)
+            T.eq(disabled.disabledTooltipText,key=="HideAltPower" and "alt" or "class")
+            T.eq(row.disabled,nil)
+            r.enabled=true
+            T.eq(r:UpdateDisplayInfoOptions(row),row)
+        end
+    end)
+    editTest("meter resize limits and saved dimensions",function(set)
+        local m=CreateFromMixins(EditModeDamageMeterSystemMixin)
+        local b,s,changes={},Enum.EditModeDamageMeterSetting,{}
+        function m:HasSetting(k) return k==s.BackgroundTransparency end
+        function m:DoesSettingValueEqual() return true end
+        T.eq(m:ShouldShowSetting(s.BackgroundTransparency),true)
+        T.eq(m:ShouldShowSetting(s.Style),false)
+        m.EditModeResizeButton=b
+        m.settingDisplayInfoMap={[s.FrameWidth]={minValue=20,maxValue=90},[s.FrameHeight]={minValue=10,maxValue=70}}
+        function b:SetScript(key,fn) self[key]=fn end
+        function b:SetButtonState(state,lock) self.state={state,lock} end
+        function b:GetHighlightTexture() return self end
+        function b:Show() self.shown=true end
+        function b:Hide() self.shown=false end
+        function m:SetResizeBounds(...) self.bounds={...} end
+        function m:SetResizable(value) self.resizable=value end
+        function m:SetIsEditing(value) self.edit=value end
+        function m:StartSizing(point) self.point=point end
+        function m:StopMovingOrSizing() self.point=nil end
+        function m:SetUserPlaced(value) self.placed=value end
+        function m:GetWidth() return 52 end
+        function m:GetHeight() return 32 end
+        set("EditModeManagerFrame",{OnSystemSettingChange=function(_,frame,k,n)
+            T.eq(frame,m)
+            changes[#changes+1]={k,n}
+        end})
+        m:OnSystemLoad()
+        T.same(m.bounds,{20,10,90,70})
+        m:OnEditModeEnter()
+        T.eq(m.resizable,true)
+        T.eq(b.shown,true)
+        b:OnMouseDown()
+        T.eq(m.point,"BOTTOMRIGHT")
+        T.same(b.state,{"PUSHED",true})
+        T.eq(b.shown,false)
+        b:OnMouseUp()
+        T.eq(m.point,nil)
+        T.eq(m.placed,false)
+        T.same(b.state,{"NORMAL",false})
+        T.eq(b.shown,true)
+        T.same(changes,{{s.FrameWidth,52},{s.FrameHeight,32}})
+        m:OnEditModeExit()
+        T.eq(b.shown,false)
+        T.eq(m.resizable,false)
+        T.eq(m.edit,false)
+    end)
     local function capstoneTest(name,fn)
         test("capstone controls: "..client.." "..name,function()
             T.finally(H.snapshot())

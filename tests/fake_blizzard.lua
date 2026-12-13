@@ -13551,6 +13551,23 @@ return function(env)
             for _, frame in ipairs(self.tooltip.shoppingTooltips or {}) do frame:Hide() end
             self.tooltip = nil
         end
+        defs["NarratableTooltipMixin.OnShow"] = function(tip) EventRegistry:TriggerEvent("Tooltip.OnShown", tip) end
+        local function narration(tip, title)
+            local parts = {}
+            for _, region in ipairs({tip:GetRegions()}) do
+                if region:IsObjectType("FontString") then
+                    local text = region:GetText()
+                    if text and text ~= "" then
+                        if title then return text end
+                        parts[#parts+1] = text
+                    end
+                end
+            end
+            if #parts > 1 then return table.concat(parts, NARRATION_SEPARATOR, 2) end
+            return nil
+        end
+        defs["NarratableTooltipMixin.NarrationGetName"] = function(tip) return narration(tip,true) end
+        defs["NarratableTooltipMixin.NarrationGetDescription"] = function(tip) return narration(tip,false) end
         defs["NarratableTooltipMixin.OnHide"] = function(tip) EventRegistry:TriggerEvent("Tooltip.OnHidden", tip) end
         defs["GameTooltipMixin.OnHide"] = function(tip) GameTooltip_OnHide(tip) end
         defs["TooltipDataHandlerMixin.ClearHandlerInfo"] = function(tip) tip.infoList, tip.processingInfo = nil, nil end

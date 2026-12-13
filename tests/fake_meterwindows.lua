@@ -674,69 +674,6 @@ function S:SetSession(kind,id)
     self:GetSourceWindow():SetSession(kind,id)
     self:Refresh(ScrollBoxConstants.DiscardScrollPosition)
 end
-local edit={}
-local keys=Enum.EditModeDamageMeterSetting
-function edit:OnSystemLoad()
-    EditModeSystemMixin.OnSystemLoad(self)
-    self.EditModeResizeButton:SetScript("OnMouseDown",function(b)
-        b:SetButtonState("PUSHED",true)
-        b:GetHighlightTexture():Hide()
-        self:StartSizing("BOTTOMRIGHT")
-    end)
-    self.EditModeResizeButton:SetScript("OnMouseUp",function(b)
-        b:SetButtonState("NORMAL",false)
-        b:GetHighlightTexture():Show()
-        self:StopMovingOrSizing()
-        self:SetUserPlaced(false)
-        EditModeManagerFrame:OnSystemSettingChange(self,keys.FrameWidth,self:GetWidth())
-        EditModeManagerFrame:OnSystemSettingChange(self,keys.FrameHeight,self:GetHeight())
-    end)
-    local width,height=self.settingDisplayInfoMap[keys.FrameWidth],self.settingDisplayInfoMap[keys.FrameHeight]
-    self:SetResizeBounds(width.minValue,height.minValue,width.maxValue,height.maxValue)
-end
-function edit:OnEditModeEnter()
-    EditModeSystemMixin.OnEditModeEnter(self)
-    self.EditModeResizeButton:Show()
-    self:SetResizable(true)
-end
-function edit:OnEditModeExit()
-    EditModeSystemMixin.OnEditModeExit(self)
-    self.EditModeResizeButton:Hide()
-    self:SetResizable(false)
-    self:SetIsEditing(false)
-end
-function edit:ShouldShowSetting(key)
-    if not EditModeSystemMixin.ShouldShowSetting(self,key) then return false end
-    return key~=keys.BackgroundTransparency or not self:DoesSettingValueEqual(keys.Style,Enum.DamageMeterStyle.Bordered)
-end
-local updates={}
-for field,setter in pairs({Style="Style",Numbers="NumberDisplayType",BarHeight="BarHeight",Padding="BarSpacing",
-    Transparency="WindowTransparency",ShowSpecIcon="ShowBarIcons",ShowClassColor="UseClassColor",
-    TextSize="TextSize",BackgroundTransparency="BackgroundTransparency",Visibility="Visibility",
-    FrameWidth="FrameWidth",FrameHeight="FrameHeight"}) do
-    local key=keys[field]
-    local fn="UpdateSystemSetting"..(field=="Numbers" and "NumberDisplayType" or field)
-    updates[key]=fn
-    edit[fn]=function(self)
-        if field=="ShowSpecIcon" or field=="ShowClassColor" then self["Set"..setter](self,self:GetSettingValueBool(key))
-        elseif field=="Visibility" then self.visibility=self:GetSettingValue(key);self:UpdateShownState()
-        elseif field=="FrameWidth" then self:SetSize(self:GetSettingValue(key),self:GetHeight())
-        elseif field=="FrameHeight" then self:SetSize(self:GetWidth(),self:GetSettingValue(key))
-        else self["Set"..setter](self,self:GetSettingValue(key)) end
-    end
-end
-function edit:UpdateSystemSetting(key,all)
-    EditModeSystemMixin.UpdateSystemSetting(self,key,all)
-    if not self:IsSettingDirty(key) then return end
-    if self:HasSetting(key) and updates[key] then self[updates[key]](self) end
-    if not all then self:RefreshLayout() end
-    self:ClearDirtySetting(key)
-end
-function edit:OnUpdateSystem(dirty)
-    EditModeSystemMixin.OnUpdateSystem(self,dirty)
-    if dirty then self:RefreshLayout() end
-end
-bind("EditModeDamageMeterSystemMixin",edit)
 st.damageMeterTypeNames=names
 bind("DamageMeterMixin",M)
 bind("DamageMeterSessionWindowMixin",S)
