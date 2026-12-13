@@ -168,12 +168,12 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_ManagedFrameSystem", "Blizzard_Minimap", "Blizzard_UIWidgets", "Blizzard_PagedContent", "Blizzard_ObjectiveTracker",
     "Blizzard_SpellSearch", "Blizzard_SharedTalentUI", "Blizzard_VisualAlerts", "Blizzard_CooldownViewer",
     "Blizzard_UIPanelTemplates", "Blizzard_ColorPickerFrame", "Blizzard_Narration",
-    "Blizzard_SharedWidgetFrames", "Blizzard_MirrorTimer", "Blizzard_StableUI",
+    "Blizzard_Notification", "Blizzard_SharedWidgetFrames", "Blizzard_MirrorTimer", "Blizzard_StableUI",
     "Blizzard_DelvesCompanionConfiguration", "Blizzard_GamepadSoftCursor",
     "Blizzard_CatalogShopSharedUtil", "Blizzard_CatalogShopSharedTemplates", "Blizzard_MajorFactions",
     "Blizzard_PetBattleUI", "Blizzard_TransmogShared", "Blizzard_QuestTimer", "Blizzard_TutorialManager", "Blizzard_Tutorials",
     "Blizzard_TradeSkillUI", "Blizzard_PVPMatch", "Blizzard_PlayerChoice", "Blizzard_ActionBarController",
-    "Blizzard_SettingsDefinitions_Frame", "Blizzard_CombatAudioAlerts",
+    "Blizzard_SettingsDefinitions_Frame", "Blizzard_CombatAudioAlerts", "Blizzard_Deprecated_ArenaUI", "Blizzard_GarrisonBase",
     "Blizzard_Settings_Shared", "Blizzard_AddonList", "Blizzard_SocialToast", "Blizzard_Channels",
     "Blizzard_GuildControlUI", "Blizzard_GuildRename", "Blizzard_Communities", "Blizzard_AddFriend", "Blizzard_SocialUIShared", "Blizzard_FriendsFrame",
     "Blizzard_QuickJoin", "Blizzard_RecentAllies", "Blizzard_RecruitAFriend", "Blizzard_SocialUI",
@@ -361,8 +361,16 @@ function M.index(folder, client, late)
                       or filename == "Blizzard_PlayerChoiceToggleButton.lua" or filename == "Blizzard_PlayerChoice.lua")
               elseif addon == "Blizzard_Gamepad" or addon == "Blizzard_GamepadActionBars" or addon == "Blizzard_GamepadTargeting" then
                   include = client == "forever"
+              elseif addon == "Blizzard_Deprecated_ArenaUI" then
+                  include = client == "forever"
+              elseif addon == "Blizzard_GarrisonBase" then
+                  include = client == "forever" and (filename == "GarrisonBaseUtils.lua"
+                      or filename == "GarrisonFollowerTooltip.lua" or filename == "FloatingGarrisonFollowerTooltip.lua")
               elseif addon == "Blizzard_SettingsDefinitions_Frame" then
                   include = rel == "CombatAudioAlertConstants.lua" or rel == "CombatAudioAlertUtil.lua"
+                      or filename == "CombatOverrides.lua" or filename == "ControlsOverrides.lua"
+                      or filename == "SocialOverrides.lua" or filename == "ColorblindOverrides.lua"
+                      or filename == "NameplatesOverrides.lua"
               elseif addon == "Blizzard_HelpFrame" then
                   include = filename == "HelpFrame.lua"
               elseif addon == "Blizzard_StaticPopup_Game" then
@@ -406,6 +414,7 @@ function M.sandbox(index, st, late)
     -- failed, never let an extension mutate the census table behind the sandbox.
     local function fallback(k)
         if loading and late and type(k) == "string" and (chatOptions[k] or k == "Settings" or k == "GameEvent" or k == "UnitFrameUtil"
+            or k == "ColorblindOverrides" or k == "SocialOverrides"
             or k:match("^UnitPopup") or k:match("^MapCanvas") or k:match("ObjectiveTracker.*Mixin$")
             or k:match("DataProviderMixin$")) then return nil end
         return _G[k]
@@ -618,6 +627,14 @@ function M.sandbox(index, st, late)
                     return E[key]
                 end })
             end
+            if chunk and id == "Blizzard_Deprecated_ArenaUI/Deprecated_ArenaUI.lua" then
+                local registry = st.uiSource and rawget(st.uiSource.env or {}, "CVarCallbackRegistry")
+                if not registry then
+                    chunk, err = nil, "missing arena CVar registry"
+                else
+                    scope = setmetatable({ CVarCallbackRegistry = registry }, { __index = E, __newindex = E })
+                end
+            end
             local audioManager = id == "Blizzard_CombatAudioAlerts/Blizzard_CombatAudioAlertManager.lua"
             -- The CVar registry is a private SharedXMLBase frame. Keep its live cache
             -- and callbacks local to these helpers. Era also loads the constants there.
@@ -639,7 +656,9 @@ function M.sandbox(index, st, late)
                 local addonName = id:match("^[^/]+")
                 addonTables[addonName] = addonTables[addonName] or {}
                 -- Family and flavor files patch methods before other files inherit them.
-                local patch = id == "Blizzard_ObjectiveTracker/Camelot/Blizzard_QuestObjectiveTrackerOverride.lua"
+                local patch = id:match("^Blizzard_SettingsDefinitions_Frame/Camelot/(ColorblindOverrides)%.lua$")
+                    or id:match("^Blizzard_SettingsDefinitions_Frame/Camelot/(SocialOverrides)%.lua$")
+                    or id == "Blizzard_ObjectiveTracker/Camelot/Blizzard_QuestObjectiveTrackerOverride.lua"
                     and "QuestObjectiveTrackerMixin" or (addonName == "Blizzard_Game" and "GameEvent")
                 local base = patch and rawget(E, patch)
                 if base then

@@ -3,8 +3,11 @@
     <Frame name="L9RootTemplate" virtual="true" parentArray="Layouts" hidden="true" setAllPoints="true"/>
     <Frame name="L9KeyedTemplate" virtual="true" parentKey="Keyed"/>
     <Frame name="L9ChainTemplate" inherits="L9KeyedTemplate" virtual="true"/>
+    <Frame name="L9SizedTemplate" virtual="true"><Size x="48" y="26"/></Frame>
+    <Frame name="L9TallTemplate" virtual="true" inherits="L9SizedTemplate"><Size y="60"/></Frame>
     <Frame name="L9Host">
         <Frames>
+            <Frame inherits="L9TallTemplate" parentKey="Sized"><Size x="72"/></Frame>
             <Frame inherits="L9RootTemplate"/>
             <Frame inherits="L9RootTemplate" hidden="false"/>
             <Frame inherits="L9ChainTemplate"/>

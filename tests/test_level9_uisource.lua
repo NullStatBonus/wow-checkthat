@@ -3636,6 +3636,37 @@ for _,client in ipairs({"era","forever"}) do
     end
 end
 
+test("settings patch isolation: a partial arena checkout cannot register on the addon registry",function()
+    T.finally(H.snapshot())
+    local calls=0
+    H.stub(_G,"CVarCallbackRegistry",{SetCVarCachable=function() calls=calls+1 end})
+    local id="Blizzard_Deprecated_ArenaUI/Deprecated_ArenaUI.lua"
+    local index={files={id},text={[id]={path=id,text=[[CVarCallbackRegistry:SetCVarCachable("showArenaEnemyPets")]]}}}
+    local _,report=dofile("tests/fake_uisource.lua").sandbox(index,{},true)
+    T.eq(calls,0)
+    T.ok(report.skipped[id])
+end)
+
+test("settings patch isolation: missing or failed overrides leave client methods intact",function()
+    T.finally(H.snapshot())
+    local stock=function() return "stock" end
+    H.stub(_G,"ColorblindOverrides",{ShouldShowItemQuality=stock})
+    local dir="Blizzard_SettingsDefinitions_Frame/"
+    local family=dir.."Mainline/ColorblindOverrides.lua"
+    local patch=dir.."Camelot/ColorblindOverrides.lua"
+    local m=dofile("tests/fake_uisource.lua")
+    local index={files={patch},text={
+        [family]={path=family,text=[[ColorblindOverrides={ShouldShowItemQuality=function() return "base" end}]]},
+        [patch]={path=patch,text=[[function ColorblindOverrides.ShouldShowItemQuality() return "patch" end; error("bad override")]]},
+    }}
+    local _,report=m.sandbox(index,{},true)
+    T.ok(report.skipped[patch])
+    T.eq(ColorblindOverrides.ShouldShowItemQuality,stock)
+    index.files={family,patch}
+    local env=m.sandbox(index,{},true)
+    T.eq(env.ColorblindOverrides.ShouldShowItemQuality(),"base")
+end)
+
 test("panel helper gaps: loading choices cannot register menu handlers or replace live dialogs",function()
     T.finally(H.snapshot())
     local calls=0
@@ -15024,6 +15055,56 @@ if H.uiSourceDir("forever") then
         local point,relative=list.buttons[14]:GetPoint()
         T.eq(point,"LEFT")
         T.eq(relative,list.buttons[13])
+    end)
+
+    test("flag carrier source: only battlegrounds show match frames",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        T.eq(st.installedFrom["ArenaEnemyFramesContainerMixin.UpdateShownState"],"blizzard-ui")
+        local container,match,prep=CreateFrame("Frame"),CreateFrame("Frame"),CreateFrame("Frame")
+        H.stub(_G,"ArenaEnemyMatchFramesContainer",match)
+        H.stub(_G,"ArenaEnemyPrepFramesContainer",prep)
+        local updates=0
+        match.UnitFrames={{UpdateShownState=function() updates=updates+1 end}}
+        local function check(kind,shown)
+            st.character.set({instance={type=kind}})
+            prep:Show()
+            ArenaEnemyFramesContainerMixin.UpdateShownState(container)
+            T.eq(container:IsShown(),shown)
+            T.eq(match:IsShown(),shown)
+            T.eq(prep:IsShown(),false)
+        end
+        check("arena",false)
+        check("pvp",true)
+        check("party",false)
+        T.eq(updates,3)
+    end)
+
+    test("flag carrier source: carrier and cast bar follow GUID and casting state",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        T.eq(st.installedFrom["ArenaEnemyMatchFrameMixin.UpdateShownState"],"blizzard-ui")
+        local f=Mixin(CreateFrame("Frame"),ArenaEnemyMatchFrameMixin)
+        f:SetID(2)
+        f.unit="arena2"
+        f.CastingBar=CreateFrame("Frame",nil,f)
+        local guid,updates=nil,0
+        H.stub(_G,"UnitGUID",function(unit) if unit==f.unit then return guid end end)
+        H.stub(_G,"ArenaEnemyMatchFrame2PetFrame",{Update=function() updates=updates+1 end})
+        f:UpdateShownState()
+        T.eq(f:IsShown(),false)
+        T.eq(f.CastingBar:IsShown(),false)
+        guid="Player-1-2"
+        f:UpdateShownState()
+        T.eq(f:IsShown(),true)
+        T.eq(f.CastingBar:IsShown(),false)
+        f.CastingBar.casting=true
+        f:UpdateShownState()
+        T.eq(f:IsShown(),true)
+        T.eq(f.CastingBar:IsShown(),true)
+        guid,f.CastingBar.casting=nil,false
+        f:UpdateShownState()
+        T.eq(f:IsShown(),false)
+        T.eq(f.CastingBar:IsShown(),false)
+        T.eq(updates,4)
     end)
 
     test("pet battle source: owner and aura lookup",function()

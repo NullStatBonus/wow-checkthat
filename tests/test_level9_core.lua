@@ -1955,6 +1955,76 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(pcall(down.SetCommand,down,"x"),false)
         T.eq(KeyCommand_Update({{Update=function() return true end}}),true)
     end)
+    if H.uiSourceDir(client) then
+        test("settings overrides source: raid highlight combinations "..client,function()
+            local st=utilityClient()
+            T.eq(st.installedFrom["CombatOverrides.CreateRaidSelfHighlightSetting"],"blizzard-ui")
+            local cat=Settings.RegisterVerticalLayoutCategory("Combat Test")
+            local setting=CombatOverrides.CreateRaidSelfHighlightSetting(cat)
+            local icon=client=="era" and 2 or 4
+            for value=icon*2-1,0,-1 do
+                setting:SetValue(value)
+                T.eq(setting:GetValue(),value)
+                T.eq(GetCVarBool("findYourselfAnywhere"),value>0)
+                T.eq(GetCVarBool("findYourselfModeIcon"),value>=icon)
+                T.eq(GetCVarBool("findYourselfModeCircle"),value%2==1)
+                if client=="forever" then T.eq(GetCVarBool("findYourselfModeOutline"),value%4>=2) end
+            end
+        end)
+        test("settings overrides source: camera and nameplates "..client,function()
+            local st=utilityClient()
+            T.eq(st.installedFrom["ControlsOverrides.AdjustCameraSettings"],"blizzard-ui")
+            T.eq(st.installedFrom["NameplatesOverrides.ShowHighlightImportantCastsOption"],"blizzard-ui")
+            local cat,layout=Settings.RegisterVerticalLayoutCategory("Camera Test")
+            ControlsOverrides.AdjustCameraSettings(cat)
+            local rows=layout:GetInitializers()
+            for i,key in ipairs({"cameraDistanceMaxZoomFactor","cameraTerrainTilt","cameraBobbing","cameraPivot"}) do
+                T.eq(rows[i]:GetSetting():GetVariable(),key)
+            end
+            local zoom=rows[1]:GetOptions()
+            T.same({zoom.minValue,zoom.maxValue,zoom.steps},{1,2,10})
+            T.eq(NameplatesOverrides.ShowHighlightImportantCastsOption(),client=="forever")
+            T.eq(NameplatesOverrides.ShowClassColorSetting(),true)
+            if client=="era" then
+                NameplatesOverrides.AdjustNameplateSettings(cat)
+                T.eq(rows[5]:GetSetting():GetVariable(),"nameplateMaxDistance")
+                local distance=rows[5]:GetOptions()
+                T.same({distance.minValue,distance.maxValue,distance.steps},{20,41,21})
+            else
+                T.eq(NameplatesOverrides.ShowRealmOption(),false)
+                T.eq(#NameplatesOverrides.GetNameplateStyleOptions(),4)
+            end
+        end)
+        test("settings overrides source: colorblind options "..client,function()
+            local st=utilityClient()
+            local cat,layout=Settings.RegisterVerticalLayoutCategory("Color Test")
+            T.eq(st.installedFrom["ColorblindOverrides.CreateSettings"],"blizzard-ui")
+            ColorblindOverrides.CreateSettings(cat,layout)
+            T.eq(layout:GetInitializers()[1]:GetFrameTemplate(),
+                client=="era" and "ColorblindSelectorTemplate" or "ItemQualityColorOverrides")
+            if client=="forever" then
+                T.eq(st.installedFrom["ColorblindOverrides.ShouldShowItemQuality"],"blizzard-ui")
+                T.eq(ColorblindOverrides.ShouldShowItemQuality(Enum.ItemQuality.Epic),true)
+                T.eq(ColorblindOverrides.ShouldShowItemQuality(Enum.ItemQuality.Artifact),false)
+                T.eq(ColorblindOverrides.ShouldShowItemQuality(Enum.ItemQuality.Heirloom),false)
+            end
+        end)
+        if client=="forever" then
+            test("settings overrides source: message filters forever",function()
+                local st=utilityClient()
+                local cat=Settings.RegisterVerticalLayoutCategory("Social Test")
+                T.eq(st.installedFrom["SocialOverrides.CreateCensorMessagesSetting"],"blizzard-ui")
+                SocialOverrides.CreateCensorMessagesSetting(cat)
+                local setting=Settings.GetSetting("PROXY_CENSOR_MESSAGES")
+                local flags=Enum.ExcludedCensorSources
+                for i,mask in ipairs({0,flags.Friends,bit.bor(flags.Friends,flags.Guild),255}) do
+                    setting:SetValue(i)
+                    T.eq(tonumber(C_CVar.GetCVar("excludedCensorSources")),mask)
+                    T.eq(setting:GetValue(),i)
+                end
+            end)
+        end
+    end
     test("key controls: "..client.." category gates and settings buttons",function()
         local env
         utilityClient(H.uiSourceDir(client) and function(_,e) env=e end)

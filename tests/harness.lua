@@ -4176,6 +4176,14 @@ local function runOnLoads(onLoads, onError, childrenFirst)
         if not ok then onError(err) end
     end
 end
+function H.xmlSize(f, def)
+    local size = def.size
+    if size then
+        if size[1] ~= 0 and type(f.SetWidth) == "function" then pcall(f.SetWidth, f, size[1]) end
+        if size[2] ~= 0 and type(f.SetHeight) == "function" then pcall(f.SetHeight, f, size[2]) end
+    end
+end
+
 function H.applyTemplates(frames, f, templates, onLoads)
     local top = onLoads == nil
     onLoads = onLoads or newOnLoads()
@@ -4220,6 +4228,8 @@ function H.applyTemplates(frames, f, templates, onLoads)
     end
     function applyDef(def, depth)
         for name in tostring(def.inherits or ""):gmatch("[^,%s]+") do applyName(name, depth + 1) end
+        -- Lua-created roots and XML instances both inherit sizes before OnLoad.
+        if frames.l9 then H.xmlSize(f, def) end
         if def == frames.customAuraTemplate then
             H.customAura = H.customAura or assert(loadfile(here .. "/fake_aura_container.lua"))()
             H.customAura(f)
@@ -4563,11 +4573,7 @@ function H.xmlLayout(frames, f, def, parent, depth)
         local t = frames.addonTemplates[n]
         if t then H.xmlLayout(frames, f, t, parent, depth + 1) end
     end
-    local size = def.size
-    if size then
-        if size[1] ~= 0 and type(f.SetWidth) == "function" then pcall(f.SetWidth, f, size[1]) end
-        if size[2] ~= 0 and type(f.SetHeight) == "function" then pcall(f.SetHeight, f, size[2]) end
-    end
+    if depth == 0 then H.xmlSize(f, def) end
     local pname = type(parent) == "table" and rawget(parent, "name") or nil
     for _, a in ipairs(def.anchors or {}) do
         local rel

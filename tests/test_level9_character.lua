@@ -20394,6 +20394,49 @@ if characterSource then
             gameData = true, level8 = true, level9 = true, uiSource = characterSource, clock = { start = 1 } })
     end
 
+    test("follower source: ships share the landing page but use the shipyard mission frame", function()
+        local st = characterSourceClient()
+        T.eq(st.installedFrom.GetPrimaryGarrisonFollowerType, "blizzard-ui")
+        local types, site = Enum.GarrisonFollowerType, Enum.GarrisonType.Type_6_0_Garrison
+        local boat = types.FollowerType_6_0_Boat
+        st.capi.set({ garrison = { landingPageType = site } })
+        T.eq(GetPrimaryGarrisonFollowerType(site), types.FollowerType_6_0_GarrisonFollower)
+        T.eq(GetGarrisonTypeForFollowerType(boat), site)
+        T.eq(GetGarrisonMissionFrameNameForFollowerType(boat), "GarrisonShipyardFrame")
+        T.eq(DoesFollowerMatchCurrentGarrisonType(boat), true)
+        T.eq(DoesFollowerMatchCurrentGarrisonType(types.FollowerType_7_0_GarrisonFollower), false)
+    end)
+
+    test("follower source: list item levels and specialization borders depend on follower type", function()
+        local st = characterSourceClient()
+        T.eq(st.installedFrom.ShouldShowILevelInFollowerList, "blizzard-ui")
+        T.eq(st.installedFrom.ShouldShowFollowerAbilityBorder, "blizzard-ui")
+        local types = Enum.GarrisonFollowerType
+        local info = { followerTypeID = types.FollowerType_7_0_GarrisonFollower, isMaxLevel = true }
+        T.eq(ShouldShowILevelInFollowerList(info), true)
+        info.isTroop = true
+        T.eq(ShouldShowILevelInFollowerList(info), false)
+        info.isTroop, info.isMaxLevel = false, false
+        T.eq(ShouldShowILevelInFollowerList(info), false)
+        T.eq(ShouldShowFollowerAbilityBorder(info.followerTypeID, { isSpecialization = true }), true)
+        T.eq(ShouldShowFollowerAbilityBorder(info.followerTypeID, { isSpecialization = false }), false)
+        T.eq(ShouldShowFollowerAbilityBorder(types.FollowerType_6_0_Boat, { isSpecialization = true }), false)
+    end)
+
+    test("follower source: tooltip reads the follower link and skips empty and unknown abilities", function()
+        local st = characterSourceClient()
+        T.eq(st.installedFrom.GarrisonFollowerTooltipTemplate_BuildDefaultDataForID, "blizzard-ui")
+        T.eq(st.installedFrom.GarrisonFollowerTooltipTemplate_GetValidAbilities, "blizzard-ui")
+        st.capi.set({ garrison = { followers = { { garrFollowerID = 17, name = "Scout", followerTypeID = 1,
+            link = "|cnIQ3:|Hgarrfollower:17:3:40:650:12:0:99:11:21:0:0:0:4:0|h[Scout]|h|r" } },
+            abilities = { [11] = { name = "Guard" }, [12] = { name = "Rush" } } } })
+        T.eq(GarrisonFollowerTooltipTemplate_BuildDefaultDataForID(18), nil)
+        local data = GarrisonFollowerTooltipTemplate_BuildDefaultDataForID(17)
+        T.same({ data.name, data.quality, data.level, data.iLevel, data.trait1, data.spec1 }, { "Scout", 3, 40, 650, 21, 4 })
+        T.same(GarrisonFollowerTooltipTemplate_GetValidAbilities({ data.ability1, data.ability2, data.ability3, data.ability4 }),
+            { { id = 12, name = "Rush" }, { id = 11, name = "Guard" } })
+    end)
+
     test("stable source: experience follows the selected slot and clears for an empty slot", function()
         local st = characterSourceClient()
         T.eq(st.installedFrom["StableExpBarMixin.GetPetExperience"], "blizzard-ui")
