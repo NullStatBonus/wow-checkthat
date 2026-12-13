@@ -195,8 +195,8 @@ for name,c in pairs({Object=Object,Class_TutorialBase=base}) do
     end
 end
 
-function st.installTutorialClass(c,source)
-    local name="Class_"..c.name
+function st.installTutorialClass(c,source,alias)
+    local name=alias or "Class_"..c.name
     _G[name]=c
     for key,fn in pairs(c.__instanceDict) do
         if type(fn)=="function" then record(name..".__instanceDict."..key,source) end

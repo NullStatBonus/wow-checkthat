@@ -843,6 +843,39 @@ do
         w:Interrupt()
         T.eq(w.IsActive,false)
     end)
+    if H.uiSourceDir("forever") then
+        tutorial("profession watchers source: service queues the first item and finishes",function(st)
+            T.eq(st.installedFrom["Class_ProfessionGearCheckingService.__instanceDict.OnBegin"],"blizzard-ui")
+            local service=Class_ProfessionGearCheckingService:new()
+            local item=service:STRUCT_ItemContainer("item:1",21,2,3,true)
+            T.same(item,{ItemLink="item:1",CharacterSlot=21,Container=2,ContainerSlot=3,IsTool=true})
+            local trace={}
+            H.stub(service,"GetProfessionGear",function() return {item} end)
+            H.stub(TutorialManager,"Queue",function(_,key,data) trace[#trace+1]={key,data} end)
+            H.stub(TutorialManager,"Finished",function(_,key) trace[#trace+1]=key end)
+            SetCVar("professionToolSlotsExampleShown",0)
+            SetCVar("professionAccessorySlotsExampleShown",1)
+            T.ok(service:CanBegin())
+            service:OnBegin()
+            T.same(trace,{{Class_EquipProfessionGear.name,item},service:Name()})
+            SetCVar("professionToolSlotsExampleShown",1)
+            T.eq(service:CanBegin(),false)
+        end)
+        tutorial("profession watchers source: equipment checks the example for its gear type",function(st)
+            T.eq(st.installedFrom["Class_EquipProfessionGear.__instanceDict.CheckAlreadyShown"],"blizzard-ui")
+            local gear=Class_EquipProfessionGear:new()
+            local finished
+            H.stub(TutorialManager,"Finished",function(_,key) finished=key end)
+            SetCVar("professionToolSlotsExampleShown",0)
+            SetCVar("professionAccessorySlotsExampleShown",1)
+            gear.data={IsTool=true}
+            T.eq(gear:CheckAlreadyShown(),false)
+            T.eq(finished,nil)
+            gear.data.IsTool=false
+            T.eq(gear:CheckAlreadyShown(),true)
+            T.eq(finished,gear:Name())
+        end)
+    end
     tutorial("leave runs before transition and unknown states deactivate",function()
         local m=CreateFromMixins(TutorialStateMachineMixin)
         local trace={}

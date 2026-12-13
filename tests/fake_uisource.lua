@@ -169,7 +169,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_SpellSearch", "Blizzard_SharedTalentUI", "Blizzard_VisualAlerts", "Blizzard_CooldownViewer",
     "Blizzard_UIPanelTemplates", "Blizzard_ColorPickerFrame", "Blizzard_Narration",
     "Blizzard_CatalogShopSharedUtil", "Blizzard_CatalogShopSharedTemplates", "Blizzard_MajorFactions",
-    "Blizzard_PetBattleUI", "Blizzard_TransmogShared", "Blizzard_QuestTimer", "Blizzard_TutorialManager",
+    "Blizzard_PetBattleUI", "Blizzard_TransmogShared", "Blizzard_QuestTimer", "Blizzard_TutorialManager", "Blizzard_Tutorials",
     "Blizzard_TradeSkillUI", "Blizzard_PVPMatch", "Blizzard_PlayerChoice", "Blizzard_ActionBarController",
     "Blizzard_SettingsDefinitions_Frame", "Blizzard_CombatAudioAlerts",
     "Blizzard_Settings_Shared", "Blizzard_AddonList", "Blizzard_SocialToast", "Blizzard_Channels",
@@ -314,9 +314,16 @@ function M.sourceTemplates(folder, client, wanted)
     return found
 end
 
+-- These definitions need the same middleclass root as addon-created subclasses.
+local tutorialFiles = {
+    ["Blizzard_Tutorials_Dracthyr.lua"] = true, ["Blizzard_Tutorials_Dragonriding.lua"] = true,
+    ["Blizzard_Tutorials_RPE.lua"] = true, ["Blizzard_Tutorials_Frame_Tutorials.lua"] = true,
+    ["Blizzard_Tutorials_Professions.lua"] = true,
+}
+
 function M.index(folder, client, late)
     local gameTypes = M.GAME_TYPES[client] or M.GAME_TYPES.forever
-    local index = { files = {}, byName = {}, text = {} }
+    local index = { files = {}, byName = {}, text = {}, tutorials = {} }
     local addons = M.ADDONS
     if late then addons = {}; for _, a in ipairs(M.ADDONS) do addons[#addons + 1] = a end; for _, a in ipairs(M.LATE_ADDONS) do addons[#addons + 1] = a end end
     for _, addon in ipairs(addons) do
@@ -336,6 +343,8 @@ function M.index(folder, client, late)
                   include = client == "forever" and rel == "Shared/Blizzard_PetBattleUI.lua"
               elseif addon == "Blizzard_TransmogShared" or addon == "Blizzard_MajorFactions" then
                   include = client == "forever"
+              elseif addon == "Blizzard_Tutorials" then
+                  include = client == "forever" and tutorialFiles[filename]
               elseif addon == "Blizzard_TutorialManager" then
                   include = client == "forever" and filename == "Blizzard_TutorialHelper.lua"
               elseif addon == "Blizzard_PlayerChoice" then
@@ -360,9 +369,10 @@ function M.index(folder, client, late)
                 local id = addon .. "/" .. rel
                 if late and M.LATE_SKIP[id] then text = nil end
                 if text and not index.text[id] then
-                    index.files[#index.files + 1] = id
+                    local files = addon == "Blizzard_Tutorials" and index.tutorials or index.files
+                    files[#files + 1] = id
                     index.text[id] = { text = text, path = path }
-                    if addon ~= "Blizzard_StaticPopup_Game" then M.scan(text, id, index.byName) end
+                    if addon ~= "Blizzard_StaticPopup_Game" and addon ~= "Blizzard_Tutorials" then M.scan(text, id, index.byName) end
                 end
               end
             end
@@ -733,6 +743,34 @@ function M.load(st, folder, client, env, late)
             end
         end
         return value
+    end
+    if late and #index.tutorials > 0 then
+        -- Wait for the class factory and existing profession providers. Never start the tutorial manager.
+        st.loadTutorials = function(all)
+            local first = #installed + 1
+            local defs, result = M.sandbox({ files = index.tutorials, text = index.text }, st, true)
+            st.uiSource.late.files = st.uiSource.late.files + #index.tutorials
+            for _, id in ipairs(result.loaded) do report.loaded[#report.loaded + 1] = id end
+            for id, err in pairs(result.skipped) do report.skipped[id] = err end
+            for name, value in pairs(defs) do
+                if type(value) == "table" and name:match("^Class_") and value.super == _G.Class_TutorialBase then
+                    local prefix = name .. ".__instanceDict."
+                    if st.generated[prefix .. "initialize"] then
+                        for key, fn in pairs(value.__instanceDict) do
+                            if type(fn) == "function" and key ~= "initialize" and not key:match("^__") and st.generated[prefix .. key] then
+                                value.__instanceDict[key] = take(prefix .. key, fn)
+                            end
+                        end
+                        st.installTutorialClass(value, nil, name)
+                    else
+                        rawset(defs, name, rawget(_G, name))
+                    end
+                elseif type(value) == "function" and st.generated[name] and st.generated[name] == rawget(_G, name) then
+                    rawset(_G, name, take(name, value))
+                end
+            end
+            for i = first, #installed do all[#all + 1] = installed[i] end
+        end
     end
     -- A line like "GetCVar = C_CVar.GetCVar" copies whatever that name holds while the file loads, here a census stub: not a definition.
     local isStub = {}

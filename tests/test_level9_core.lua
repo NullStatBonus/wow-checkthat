@@ -345,6 +345,45 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(entry:IsShown(),false)
     end)
     if client=="forever" and H.uiSourceDir(client) then
+        test("interaction watchers source: interact key and missing binding",function()
+            local st=utilityClient()
+            T.eq(st.installedFrom["Class_InteractKeyWatcher.__instanceDict.GetHelptip"],"blizzard-ui")
+            T.eq(st.installedFrom["Class_InteractKeyNoKeybindWatcher.__instanceDict.GetHelptip"],"blizzard-ui")
+            local watcher=Class_InteractKeyWatcher:new()
+            function watcher:GetBindingKeyText() return self.key end
+            T.eq(watcher:GetHelptip(),nil)
+            H.stub(_G,"INTERACT_KEY_TUTORIAL","%s %d")
+            H.stub(_G,"GetCVar",function(key)
+                T.eq(key,"softTargetInteractionTutorialTotalInteractions")
+                return "1"
+            end)
+            watcher.key="F"
+            T.eq(watcher:GetHelptip().text,"F 1")
+            local tip=Class_InteractKeyNoKeybindWatcher:new():GetHelptip()
+            T.eq(tip.cvar,"interactKeyWarningTutorial")
+            T.eq(tip.system,"TutorialInteractKeySetBinding")
+        end)
+        test("interaction watchers source: Dracthyr quests and empowered spell controls",function()
+            local st=utilityClient()
+            for _,name in ipairs({"EvokerEssenceWatcher","EvokerEmpoweredSpellWatcher","EvokerLowHealthWatcher"}) do
+                T.eq(st.installedFrom["Class_"..name..".__instanceDict.OnInitialize"],"blizzard-ui",name)
+            end
+            T.eq(Class_EvokerEssenceWatcher:new().questID,64864)
+            T.eq(Class_EvokerLowHealthWatcher:new().spellID,361469)
+            local mode=1
+            H.stub(Settings,"GetSetting",function(key)
+                T.eq(key,"empowerTapControls")
+                return {GetValue=function() return mode end}
+            end)
+            H.stub(_G,"TUTORIAL_DRACTHYR_EMPOWERED_TAP","tap")
+            H.stub(_G,"TUTORIAL_DRACTHYR_EMPOWERED_HOLD","hold")
+            local watcher=Class_EvokerEmpoweredSpellWatcher:new()
+            T.eq(watcher:Name(),"EvokerEmpoweredAbilityWatcher")
+            T.eq(watcher.helpTipInfo.text,"tap")
+            mode=0
+            watcher:UpdateHelpTipString()
+            T.eq(watcher.helpTipInfo.text,"hold")
+        end)
         test("tutorial helper source: class changes and creature identifiers",function()
             local st=utilityClient()
             T.eq(st.installedFrom["TutorialHelper.FilterByClass"],"blizzard-ui")

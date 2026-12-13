@@ -14930,6 +14930,64 @@ for _,client in ipairs({"era","forever"}) do
 end
 
 if H.uiSourceDir("forever") then
+    test("returning watchers source: installed list and registration respect the closed tutorial flag",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        local counts={}
+        for _,path in ipairs(st.installed) do counts[path]=(counts[path] or 0)+1 end
+        T.eq(counts.AddDragonridingTutorials,1)
+        T.eq(counts["Class_DragonRidingWatcher.__instanceDict.OnInitialize"],1)
+        T.eq(next(TutorialManager.Watchers),nil)
+        local closed,watcher=true
+        H.stub(_G,"GetCVarBitfield",function(key,flag)
+            T.eq(key,"closedInfoFrames")
+            T.eq(flag,LE_FRAME_TUTORIAL_DRAGON_RIDING_ACTIONBAR)
+            return closed
+        end)
+        H.stub(TutorialManager,"AddWatcher",function(_,value,start)
+            T.eq(start,true)
+            watcher=value
+        end)
+        AddDragonridingTutorials()
+        T.eq(watcher,nil)
+        closed=false
+        AddDragonridingTutorials()
+        T.ok(instanceOf(Class_TutorialBase,watcher))
+        T.eq(watcher.class,Class_DragonRidingWatcher)
+    end)
+
+    test("returning watchers source: Forever quest and flight events select the matching tutorial",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        T.eq(st.installedFrom["Class_Interrupt_RPE_Watcher.__instanceDict.OnQuestListChanged"],"blizzard-ui")
+        T.eq(st.installedFrom["Class_AssistedHighlight_RPE_Watcher.__instanceDict.StartWatching"],"blizzard-ui")
+        T.eq(st.installedFrom["Class_Dragonriding_RPE_Watcher.__instanceDict.OnUnitSpellcastSucceeded"],"blizzard-ui")
+        local interrupt=Class_Interrupt_RPE_Watcher:new()
+        function interrupt:EvaluateTutorial() self.evaluated=true end
+        interrupt:OnQuestListChanged(90883)
+        T.eq(interrupt.evaluated,nil)
+        interrupt:OnQuestListChanged(92028)
+        T.eq(interrupt.evaluated,true)
+        Class_AssistedHighlight_RPE_Watcher:new():StartWatching()
+        T.eq(StaticPopupDialogs.RPE_ASSISTED_HIGHLIGHT_CHOICE.whileDead,1)
+        local flight=Class_Dragonriding_RPE_Watcher:new()
+        function flight:EvaluateStep() self.evaluated=self.step end
+        flight.step=5 -- FlyHigher
+        flight:OnUnitSpellcastSucceeded("player",nil,372608)
+        T.eq(flight.step,5)
+        flight:OnUnitSpellcastSucceeded("player",nil,372610)
+        T.eq(flight.evaluated,6)
+        flight:OnUnitSpellcastSucceeded("player",nil,372608)
+        T.eq(flight.evaluated,7)
+    end)
+
+    test("returning watchers source: Forever dragonriding creates an action bar help tip",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        T.eq(st.installedFrom["Class_DragonRidingWatcher.__instanceDict.OnInitialize"],"blizzard-ui")
+        local watcher=Class_DragonRidingWatcher:new()
+        T.eq(watcher.helpTipInfo.cvarBitfield,"closedInfoFrames")
+        T.eq(watcher.helpTipInfo.acknowledgeOnHide,false)
+        T.eq(type(watcher.helpTipInfo.onAcknowledgeCallback),"function")
+    end)
+
     test("pet battle source: owner and aura lookup",function()
         local st=uisClient("forever",H.uiSourceDir("forever"))
         T.eq(st.installedFrom.PetBattleUtil_GetOtherPlayer,"blizzard-ui")
