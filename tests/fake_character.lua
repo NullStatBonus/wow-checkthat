@@ -3240,6 +3240,28 @@ return function(env)
                 end
             end
         end
+        if client=="forever" then
+            local function filteredPOIs(field)
+                return function(id)
+                    local ids={}
+                    for _,row in ipairs(layer(id).pois or {}) do
+                        if row[field] then ids[#ids+1]=row.areaPoiID end
+                    end
+                    return ids
+                end
+            end
+            d["C_AreaPoiInfo.GetEventsForMap"]=filteredPOIs("isEvent")
+            d["C_AreaPoiInfo.GetDragonridingRacesForMap"]=filteredPOIs("isDragonridingRace")
+            d["C_FogOfWar.GetFogOfWarForMap"]=function(id)
+                local fog=layer(id).fogOfWar
+                return fog and fog.fogOfWarID
+            end
+            d["C_FogOfWar.GetFogOfWarInfo"]=function(id)
+                for _,map in pairs(loc().maps or {}) do
+                    if map.fogOfWar and map.fogOfWar.fogOfWarID==id then return copy(map.fogOfWar) end
+                end
+            end
+        end
         d["C_AreaPoiInfo.GetAreaPOIForMap"] = function(id)
             local ids = {}
             for i, r in ipairs(layer(id).pois or {}) do ids[i] = r.areaPoiID end
@@ -12695,8 +12717,25 @@ return function(env)
                 need(type(id) == "number" and type(row) == "table" and type(row.name) == "string", field .. " needs numeric IDs and named rows")
             end
         end
+        local fogByID={}
         for _, map in pairs(out.maps or {}) do
+            local fog=map.fogOfWar
+            if client=="forever" and fog~=nil then
+                need(type(fog)=="table" and isID(fog.fogOfWarID) and type(fog.backgroundAtlas)=="string"
+                    and type(fog.maskAtlas)=="string" and type(fog.maskScalar)=="number"
+                    and math.abs(fog.maskScalar)<math.huge,"location fogOfWar needs ID, atlases and finite maskScalar")
+                local old=fogByID[fog.fogOfWarID]
+                need(not old or (old.maskAtlas==fog.maskAtlas and old.backgroundAtlas==fog.backgroundAtlas
+                    and old.maskScalar==fog.maskScalar),"conflicting location fogOfWar records")
+                fogByID[fog.fogOfWarID]=fog
+            end
             for _,r in ipairs(map.pois or {}) do
+                if client=="forever" then
+                    for _,key in ipairs({"isEvent","isDragonridingRace"}) do
+                        need(r[key]==nil or (type(r[key])=="boolean" and isID(r.areaPoiID)),
+                            "location POI "..key.." needs a boolean and areaPoiID")
+                    end
+                end
                 for _,key in ipairs({"isTimed","hideTimerInTooltip"}) do
                     need(r[key]==nil or type(r[key])=="boolean","location POI "..key.." needs a boolean")
                 end

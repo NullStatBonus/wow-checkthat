@@ -12300,6 +12300,196 @@ test("world control gaps: forever overlay refresh completes before post refresh"
 end)
 
 -- Source callbacks resolve mixins and navigation helpers in the loader's private environment.
+for _,client in ipairs({"era","forever"}) do
+    local label="map units: "..client.." "
+    local function setup()
+        uisClient(client,H.uiSourceDir(client),{start=1})
+        local map={pins={}}
+        function map:GetMapID() return 42 end
+        function map:AddDataProviderEvent(e) self.event=e end
+        function map:RemoveDataProviderEvent(e) T.eq(e,self.event); self.event=nil end
+        function map:RemoveAllPinsByTemplate(t) self.removed,self.pins=t,{} end
+        function map:AcquirePin(t,i) T.eq(t,self.removed); table.insert(self.pins,i) end
+        return map
+    end
+    local function newPin(map,mixin)
+        local p=Mixin(CreateFrame("Frame"),mixin)
+        p.Texture=p:CreateTexture()
+        function p:GetMap() return map end
+        function p:SetPosition(x,y) self.x,self.y=x,y end
+        function p:SetScalingLimits(...) self.limits={...} end
+        function p:UseFrameLevelType(k) self.level=k end
+        p:OnLoad()
+        T.same(p.limits,{1,.825,.85})
+        return p
+    end
+    test(label.."flag events, position and disappearance",function()
+        local map=setup()
+        local d=CreateFromMixins(BattlefieldFlagDataProviderMixin)
+        d:OnAdded(map)
+        d:OnShow()
+        local event=client=="era" and "UNIT_AURA" or "ARENA_OPPONENT_UPDATE"
+        T.eq(map.event,event)
+        H.stub(_G,"GetNumBattlefieldFlagPositions",function() return 2 end)
+        d:OnEvent("OTHER")
+        T.eq(map.removed,nil)
+        d:OnEvent(event)
+        T.eq(map.removed,"BattlefieldFlagPinTemplate")
+        T.same(map.pins,{1,2})
+        d:OnHide()
+        T.eq(map.event,nil)
+        local present=true
+        H.stub(client=="era" and _G or C_PvP,"GetBattlefieldFlagPosition",function(i,id)
+            T.eq(i,2)
+            T.eq(id,client=="forever" and 42 or nil)
+            if present then return 0,.5,111 end
+        end)
+        local p=newPin(map,BattlefieldFlagMixin)
+        p:OnAcquired(2)
+        T.eq(p.level,"PIN_FRAME_LEVEL_BATTLEFIELD_FLAG")
+        T.same({p.x,p.y,p.Texture:GetTexture(),p:GetAlpha()},{0,.5,111,1})
+        present=false
+        p:OnUpdate()
+        T.same({p.x,p.y,p:GetAlpha()},{0,0,0})
+        p.flagIndex=nil
+        p:OnUpdate()
+        T.ok(not p:IsShown())
+    end)
+    test(label.."zone vehicle filters, movement and tooltip ownership",function()
+        local map=setup()
+        local d=CreateFromMixins(VehicleDataProviderMixin)
+        d:OnAdded(map)
+        d:OnShow()
+        T.eq(map.event,"PVP_VEHICLE_INFO_UPDATED")
+        local v={x=.3,y=.6,isAlive=true,atlas="cart",textureWidth=28,textureHeight=19,facing=.1,name="Cart"}
+        local zone=Enum.UIMapType.Zone
+        local kind=zone-1
+        H.stub(C_Map,"GetMapInfo",function(id) T.eq(id,42); return {mapType=kind} end)
+        H.stub(C_PvP,"GetBattlefieldVehicles",function(id)
+            T.eq(id,42)
+            return {{x=0,isAlive=true,isPlayer=true,atlas="a"},v,{isAlive=true,atlas="a"},{x=1,atlas="a"},{x=1,isAlive=true}}
+        end)
+        H.stub(C_PvP,"GetBattlefieldVehicleInfo",function(i,id) T.eq(i,2); T.eq(id,42); return v end)
+        d:OnEvent("OTHER")
+        T.eq(map.removed,nil)
+        d:OnEvent(map.event)
+        T.eq(map.removed,"VehiclePinTemplate")
+        T.same(map.pins,{})
+        kind=zone
+        d:RefreshAllData()
+        T.same(map.pins,{2})
+        d:OnHide()
+        T.eq(map.event,nil)
+        local p=newPin(map,VehiclePinMixin)
+        p:OnAcquired(2)
+        T.same({p:GetVehicleIndex(),p.name,p.x,p.y,p.Texture:GetAtlas(),p:GetSize()},{2,"Cart",.3,.6,"cart",28,19})
+        T.eq(p.level,"PIN_FRAME_LEVEL_VEHICLE_ABOVE_GROUP_MEMBER")
+        v.shouldDrawBelowPlayerBlips=true
+        p:Refresh()
+        T.eq(p.level,"PIN_FRAME_LEVEL_VEHICLE_BELOW_GROUP_MEMBER")
+        v.x,v.facing=.8,.4
+        p:OnUpdate()
+        T.eq(p.x,.8)
+        T.eq(p.Texture:GetRotation(),.4)
+        function p:IsMouseOver() return true end
+        function map:EnumeratePinsByTemplate(t)
+            T.eq(t,"VehiclePinTemplate")
+            local boat=CreateFrame("Frame")
+            boat.name,boat.IsMouseOver="Boat",p.IsMouseOver
+            local pins={p,{IsVisible=function() return false end},boat}
+            return function() return table.remove(pins,1) end
+        end
+        local tip=CreateFrame("Frame")
+        function tip:SetOwner(o) self.owner=o end
+        function tip:GetOwner() return self.owner end
+        function tip:SetText(t) self.text=t end
+        H.stub(_G,"GameTooltip",tip)
+        tip:Hide()
+        p:OnMouseEnter()
+        T.eq(tip.text,"Cart|nBoat")
+        T.eq(tip.owner,p)
+        tip.owner=nil
+        p:OnMouseLeave()
+        T.ok(tip:IsShown())
+        tip.owner=p
+        p:OnMouseLeave()
+        T.ok(not tip:IsShown())
+        v.isAlive=false
+        p:OnUpdate()
+        T.ok(not p:IsShown())
+    end)
+end
+
+test("map units: era spectator scale, visibility and refresh",function()
+    local st=uisClient("era",H.uiSourceDir("era"),{start=1})
+    local d=CreateFromMixins(SpectatorDataProviderMixin)
+    local p=Mixin(CreateFrame("Frame"),SpectatorPinMixin)
+    local map={scale=2}
+    local shown,sizes={},{}
+    function map:AcquirePin(t,owner) T.eq(t,"SpectatorPinTemplate"); p:OnAcquired(owner); return p end
+    function map:GetCanvasScale() return self.scale end
+    function map:GetMapID() return 24 end
+    function map:DenormalizeHorizontalSize(x) return x*500 end
+    function map:DenormalizeVerticalSize(y) return y*300 end
+    function p:GetMap() return map end
+    function p:SetPosition(x,y) self.x,self.y=x,y end
+    function p:SetNeedsPeriodicUpdate(v) self.periodic=v end
+    function p:SetShouldShowUnits(k,v) shown[k]=v end
+    function p:SetPinSize(k,v) sizes[k]=v end
+    function p:SetUiMapID(id) self.id=id end
+    function p:UpdatePlayerPins() self.updates=(self.updates or 0)+1 end
+    function p:UpdateTooltips(t) self.tip=t end
+    function p:SetAlphaLimits(...) self.limits={...} end
+    function p:SetIgnoreGlobalPinScale(v) self.ignore=v end
+    function p:UseFrameLevelType(v) self.level=v end
+    local env=_G
+    for i=1,debug.getinfo(p.OnLoad,"u").nups do
+        local key,inner=debug.getupvalue(p.OnLoad,i)
+        if key=="inner" then env=getfenv(inner) break end
+    end
+    H.stub(env,"UnitPositionFrameMixin",{OnLoad=function(f) f.loaded=true end,
+        OnShow=function(f) f.up=true end,OnHide=function(f) f.up=false end})
+    H.stub(env,"GameTooltip",{GetOwner=function() return p end,Hide=function() p.closed=true end})
+    H.stub(C_Map,"GetMapDisplayInfo",function(id) T.eq(id,24); return map.hidden end)
+    p:OnLoad()
+    T.ok(p.loaded and p.ignore)
+    T.same(p.limits,{1,1,1})
+    T.eq(p.level,"PIN_FRAME_LEVEL_GROUP_MEMBER")
+    d:OnAdded(map)
+    T.same({p.x,p.y,p.periodic},{.5,.5,true})
+    T.same(shown,{player=false,spectateda=true,spectatedb=true})
+    T.same(sizes,{spectateda=8,spectatedb=8})
+    d:SetUnitPinSize("player",8)
+    T.eq(d:ShouldShowUnit("player"),nil)
+    d:SetUnitPinSize("spectateda",0)
+    T.eq(shown.spectateda,false)
+    d:SetUnitPinSize("spectatedb",20)
+    T.eq(sizes.spectatedb,10)
+    map.scale=4
+    p:OnCanvasScaleChanged()
+    T.same(sizes,{spectateda=8,spectatedb=5})
+    map.scale=1
+    p:OnCanvasSizeChanged()
+    T.same({sizes.spectatedb,p:GetSize()},{20,500,300})
+    p:OnShow()
+    T.eq(p.up,true)
+    d:RefreshAllData(true)
+    T.eq(p.id,24)
+    T.eq(p.tip,env.GameTooltip)
+    p:OnUpdate()
+    T.eq(p.updates,2)
+    map.hidden=true
+    d:OnMapChanged()
+    T.ok(not p:IsShown())
+    p:OnHide()
+    T.ok(p.closed and not p.up)
+    -- Era clears the provider's map before its removal callback looks it up again.
+    st.onUIFailure=function(path) error(path) end
+    T.raises(function() d:OnRemoved(map) end,st.installedFrom["SpectatorDataProviderMixin.OnRemoved"]=="blizzard-ui"
+        and "SpectatorDataProviderMixin.OnRemoved" or "nil")
+    T.eq(d:GetMap(),nil)
+end)
+
 local function worldMapEnv(client)
     trackingClient(client or "forever")
     local fn=WorldMapMixin.OnEvent

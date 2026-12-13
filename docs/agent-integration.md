@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 24
+doc: 25
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -339,6 +339,8 @@ At level 9 on Forever, use `player.spellConfirmations={{spellID=41,confirmType=0
 
 At level 9, `ctx.reload()` preserves saved sets, edit mode layouts and running map timers. A character switch shares account settings and layouts marked `Enum.EditModeLayoutType.Account`. Layouts marked `Enum.EditModeLayoutType.Character` stay with their owner. A new test group starts with fresh stores.
 
+On Forever, pass `fogOfWar={fogOfWarID=7,backgroundAtlas="Base",maskAtlas="Mask",maskScalar=2}` on `ctx.character` location maps such as `location.maps[21]`. A fog ID must have the same values on each map. Mark a point in `pois` with `isEvent=true` or `isDragonridingRace=true` and its numeric `areaPoiID` to include it in the corresponding map list.
+
 For timed map points, pass `location.maps[mapID].pois={{areaPoiID=8,timerSeconds=120}}` in `ctx.character`. Supply `isTimed=true` without a countdown to simulate a missing server reading. Forever also accepts `hideTimerInTooltip=true`. Replacing the location or quest fixture clears the matching Forever map cache.
 
 For Forever quest maps, supply optional records in the `quests` table of `ctx.character`. For example, `availableCampaigns={77}, campaigns={[77]={chapterIDs={81},currentChapterID=81,info={name="Trail"}}}, chapters={[81]={questIDs={501},complete=false}}, questLines={{mapID=1411,info={questID=501,questLineID=81,questName="Trail"}}}`. A quest row can refer to `campaignID=77`. A quest line accepts `classification` from `Enum.QuestClassification` and the flags `available`, `forceVisible` and `ignoreAccountCompleted`. To link a quest to a hub, put `hub={quests={501},pois={7}}` on a POI in `location.maps[1411].pois`. Allow a timer turn for a requested quest line update.
@@ -481,6 +483,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 22 | Supply spell diminishing return categories for tests that depend on them. Verify native action effects separately from button dispatch. |
 | doc 23 | Use optional map point timers when a test depends on a countdown. Existing fixtures need no change. |
 | doc 24 | Use optional boot and pending lock timers for instance prompt tests. Existing saved-instance fixtures need no change. |
+| doc 25 | Use optional Forever map fog records and event or race flags for map provider tests. Existing fixtures need no change. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
 | api 4 | `Commands` with the addon's slash prefixes. |
 | api 5 | `Snapshot` for bounded in-memory structured assertions, and `step.suite` for combat-aware entry batches. |

@@ -19360,4 +19360,208 @@ if not H.uiSourceDir("forever") then
         T.eq(updates,4)
     end)
 end
+for _,client in ipairs({"era","forever"}) do
+    local era=client=="era"
+    local function regionTest(name,fn)
+        test("map regions: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,clock={start=1},uiSource=H.uiSourceDir(client)})
+            st.onUIFailure=function(path) error(path) end
+            local map=CreateFrame("Frame")
+            function map:GetMapID() return 21 end
+            function map:GetCanvasContainer() return self end
+            function map:GetCurrentLayerIndex() return self.layer or 1 end
+            function map:DenormalizeHorizontalSize(n) return 400*n end
+            function map:DenormalizeVerticalSize(n) return 200*n end
+            function map:GetNormalizedCursorPosition() return .1,.2 end
+            function map:IsCanvasMouseFocus() return self.focus end
+            function map:AcquirePin(template,provider)
+                self.template=template
+                local pin=Mixin(CreateFrame("Frame"),_G[template:gsub("Template","Mixin")])
+                function pin:GetMap() return map end
+                function pin:SetPosition(x,y) self.pos={x,y} end
+                function pin:UseFrameLevelType(level) self.level=level end
+                if provider then pin:OnAcquired(provider)
+                elseif era and template=="FogOfWarPinTemplate" then
+                    -- The Era source calls a missing base mixin. Isolate the subsequent provider update.
+                    T.raises(function() pin:OnLoad() end,st.installedFrom["FogOfWarPinMixin.OnLoad"]=="blizzard-ui"
+                        and "FogOfWarPinMixin.OnLoad" or "FogOfWarFrameMixin")
+                else pin:OnLoad() end
+                return pin
+            end
+            function map:RemoveAllPinsByTemplate(template) self.removed=template end
+            H.stub(_G,"InputUtil",{IsGamepadUIEnabled=function() return false end})
+            fn(map,st)
+        end)
+    end
+    regionTest("explored tiles, hover groups and loading",function(map,st)
+        local d=CreateFromMixins(MapExplorationDataProviderMixin)
+        function map:AddMaskableTexture(t) t.masked=true end
+        function map:GetGlobalAlpha() return .6 end
+        function map:AreDetailLayersLoaded() return self.ready end
+        function map:AddDataProviderEvent(event) self.event=event end
+        function map:RemoveDataProviderEvent(event) T.eq(self.event,event) self.event=nil end
+        if not era then d:SetDrawLayer("OVERLAY",2) end
+        d:OnAdded(map)
+        local pin=d.pin
+        T.same(pin.pos,{.5,.5})
+        pin:OnCanvasSizeChanged()
+        T.eq(pin:GetWidth(),400)
+        d:OnShow()
+        T.eq(map.event,"MAP_EXPLORATION_UPDATED")
+        local layer={tileWidth=64,tileHeight=64}
+        H.stub(C_Map,"GetMapArtLayers",function() return {layer,layer} end)
+        H.stub(C_MapExplorationInfo,"GetExploredMapTextures",function(id)
+            T.eq(id,21)
+            return {{textureWidth=84,textureHeight=64,fileDataIDs={10,11},offsetX=5,offsetY=3,
+                isShownByMouseOver=true,hitRect={left=1,right=50,top=2,bottom=30}},
+                {textureWidth=64,textureHeight=24,fileDataIDs={12},offsetX=1,offsetY=2,isDrawOnTopLayer=true}}
+        end)
+        d:OnMapChanged()
+        T.eq(pin:GetAlpha(),0)
+        local textures={}
+        for t in pin.overlayTexturePool:EnumerateActive() do textures[t:GetTexture()]=t end
+        T.eq(textures[11]:GetWidth(),20)
+        T.eq(textures[10]:IsShown(),false)
+        T.eq(textures[12]:IsShown(),true)
+        T.eq(textures[12]:GetDrawLayer(),era and "ARTWORK" or "OVERLAY")
+        if not era then T.eq(textures[12].masked,true) end
+        local hit=true
+        for rect in pin.highlightRectPool:EnumerateActive() do
+            local over=hit
+            function rect:IsMouseOver() return over end
+            hit=false
+        end
+        function pin:IsMouseOver() return true end
+        pin:OnUpdate()
+        T.eq(textures[10]:IsShown(),true)
+        T.eq(textures[11]:IsShown(),true)
+        T.eq(pin:GetAlpha(),0)
+        map.ready=true
+        textures[12].IsObjectLoaded=function() return true end
+        pin:OnUpdate()
+        T.eq(pin:GetAlpha(),.6)
+        map.layer=2
+        pin:OnCanvasScaleChanged()
+        T.eq(pin.layerIndex,2)
+        pin:SetAlpha(.1)
+        d:OnGlobalAlphaChanged()
+        T.eq(pin:GetAlpha(),.6)
+        d:RefreshAllData(true)
+        d:RefreshAllData(false)
+        T.eq(pin.isWaitingForLoad==true,not era)
+        d:RemoveAllData()
+        T.eq(pin.overlayTexturePool:GetNumActive(),0)
+        d:OnEvent("MAP_EXPLORATION_UPDATED")
+        T.eq(pin.overlayTexturePool:GetNumActive(),3)
+        d:OnHide()
+        T.eq(map.event,nil)
+        if era then T.raises(function() d:OnRemoved(map) end,
+            st.installedFrom["MapExplorationDataProviderMixin.OnRemoved"]=="blizzard-ui" and "MapExplorationDataProviderMixin.OnRemoved" or "nil")
+        else d:OnRemoved(map) T.eq(map.removed,"MapExplorationPinTemplate") end
+    end)
+    regionTest("highlight sizing and pulse",function(map)
+        local d=CreateFromMixins(MapHighlightDataProviderMixin)
+        d:OnAdded(map)
+        local pin=d.pin
+        pin.HighlightTexture,pin.PulseTexture=pin:CreateTexture(),pin:CreateTexture()
+        pin.MapPulse={IsPlaying=function(s) return s.playing end,Restart=function(s) s.playing=true end,
+            Stop=function(s) s.playing=false end}
+        function pin:IsMouseOver() return map.focus end
+        pin:OnCanvasSizeChanged()
+        H.stub(C_Map,"GetMapHighlightPulseInfo",function() return nil,"Pulse",1,1,.1,.1,.5,.5 end)
+        H.stub(C_Map,"GetMapHighlightInfoAtPosition",function(id,x,y)
+            T.same({id,x,y},{21,.1,.2})
+            if map.focus then return 55,nil,1,1,.5,.25,.1,.1 end
+        end)
+        d:RefreshAllData()
+        T.eq(pin.HighlightTexture:IsShown(),false)
+        if not era then T.eq(pin.MapPulse.playing,true) end
+        map.focus=true
+        pin:OnUpdate()
+        T.eq(pin.HighlightTexture:GetTexture(),55)
+        T.eq(pin.HighlightTexture:GetHeight(),50)
+        map.focus=false
+        pin:OnUpdate()
+        T.eq(pin.HighlightTexture:IsShown(),era)
+        if not era then T.eq(pin.MapPulse.playing,true) end
+    end)
+    regionTest("label priority and removal",function(map)
+        local d=CreateFromMixins(AreaLabelDataProviderMixin)
+        function map:RegisterCallback(key,fn) self[key]=fn end
+        function map:UnregisterCallback(key) self[key]=nil end
+        T.eq(d:GetOffsetY(),-10)
+        d:OnAdded(map)
+        d:SetOffsetY(9)
+        T.eq(d:GetOffsetY(),9)
+        local label=d.Label
+        map.SetAreaLabel(d,1,"First")
+        map.SetAreaLabel(d,4,"Last",era and "Static" or function() return "Live" end)
+        label:OnUpdate()
+        T.eq(label.Name:GetText(),"Last")
+        T.eq(label.Description:GetText(),era and "Static" or "Live")
+        map.ClearAreaLabel(d,4)
+        label:OnUpdate()
+        T.eq(label.Name:GetText(),"First")
+        H.stub(C_Map,"GetMapInfoAtPosition",function() return {mapID=22,name="Marsh"} end)
+        H.stub(C_Map,"GetMapLevels",function() return 12,20 end)
+        H.stub(_G,"UnitLevel",function() return 15 end)
+        H.stub(_G,"QuestDifficultyColors",{difficult={r=1,g=1,b=0}})
+        map.focus=true
+        label:OnUpdate()
+        T.eq(label.Name:GetText(),era and "Marsh|cffffff 0 (12-20)|r" or "Marsh|cffffff00 (12-20)|r")
+        d:RemoveAllData()
+        T.eq(next(label.labelInfoByType),nil)
+        d:OnRemoved(map)
+        T.eq(label:IsShown(),false)
+        T.eq(map.SetAreaLabel,nil)
+    end)
+    if not era then
+        regionTest("separate event and race lists preserve map order",function(_,st)
+            local rows={{areaPoiID=6,isEvent=true},{areaPoiID=2,isDragonridingRace=true},
+                {areaPoiID=1,isEvent=true,isDragonridingRace=true}}
+            st.character.set({location={maps={[21]={pois=rows}}}})
+            T.same(C_AreaPoiInfo.GetEventsForMap(21),{6,1})
+            T.same(C_AreaPoiInfo.GetDragonridingRacesForMap(21),{2,1})
+            T.same(C_AreaPoiInfo.GetEventsForMap(22),{})
+            T.raises(function() st.character.set({location={maps={[21]={fogOfWar={fogOfWarID=3}}}}}) end,"fogOfWar")
+            T.raises(function() st.character.set({location={maps={[21]={pois={{areaPoiID=3,isEvent=1}}}}}}) end,"isEvent")
+            T.same(C_AreaPoiInfo.GetEventsForMap(21),{6,1})
+        end)
+    end
+    regionTest("fog tracks map and forced changes",function(map,st)
+        local d=CreateFromMixins(FogOfWarDataProviderMixin)
+        d:OnAdded(map)
+        local pin=d.pin
+        function pin:SetUiMapID(id) self.id=id end
+        pin:OnCanvasScaleChanged()
+        T.eq(pin:GetHeight(),200)
+        d:RefreshAllData()
+        T.eq(pin.id,21)
+        if era then return end
+        local frame=Mixin(CreateFrame("Frame"),FogOfWarFrameMixin)
+        function frame:GetUiMapID() return pin.id end
+        function frame:SetMaskScalar(v) self.scalar=v end
+        function frame:SetFogOfWarBackgroundAtlas(v) self.bg=v end
+        function frame:SetFogOfWarMaskAtlas(v) self.mask=v end
+        local fog={fogOfWarID=7,backgroundAtlas="Base",maskAtlas="Mask",maskScalar=2}
+        local location={maps={[21]={fogOfWar=fog}}}
+        st.character.set({location=location})
+        T.eq(C_FogOfWar.GetFogOfWarForMap(21),7)
+        T.eq(C_FogOfWar.GetFogOfWarInfo(99),nil)
+        C_FogOfWar.GetFogOfWarInfo(7).maskScalar=9
+        frame:OnShow()
+        T.same({frame.bg,frame.mask,frame.scalar},{"Base","Mask",2})
+        fog.maskScalar=3
+        st.character.set({location=location})
+        frame:OnUiMapChanged()
+        T.eq(frame.scalar,2)
+        frame:OnEvent("FOG_OF_WAR_UPDATED")
+        T.eq(frame.scalar,3)
+        pin.id=3
+        frame:OnUiMapChanged()
+        T.eq(frame:IsShown(),false)
+    end)
+end
 W.finish()

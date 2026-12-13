@@ -11,6 +11,222 @@ for _, client in ipairs({ "era", "forever" }) do
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
+    local function mapQuest(name,fn)
+        test("map quests: "..name.." "..client,function()
+            local source
+            local st=utilityClient(H.uiSourceDir(client) and function(_,env) source=env end)
+            local function stub(key,fn)
+                H.stub(_G,key,fn)
+                if source then H.stub(source,key,fn) end
+            end
+            st.onUIFailure=function(path) error(path) end
+            local map={callbacks={},removed={}}
+            function map:GetMapID() return 42 end
+            function map:RegisterCallback(key,fn) self.callbacks[key]=fn end
+            function map:UnregisterCallback(key) self.callbacks[key]=nil end
+            function map:AddDataProviderEvent() end
+            function map:RemoveDataProviderEvent() end
+            function map:UnregisterEvent() end
+            function map:RemoveAllPinsByTemplate(name) self.removed[name]=true end
+            function map:DenormalizeHorizontalSize(n) return 200*n end
+            function map:DenormalizeVerticalSize(n) return 100*n end
+            function map:SetPinPosition(pin,x,y) self.last={pin,x,y} end
+            fn(map,stub,st)
+        end)
+    end
+    mapQuest("quest callbacks and filters",function(map,stub,st)
+        local p=CreateFromMixins(QuestDataProviderMixin)
+        T.eq(p:GetPinTemplate(),"QuestPinTemplate")
+        p:OnAdded(map)
+        p:OnCanvasSizeChanged()
+        T.eq(p.poiQuantizer.numCellsWide,150)
+        local count=0
+        function p:RefreshAllData() count=count+1 end
+        if client=="forever" then p:OnShow() end
+        p:SignalEvent("QUEST_LOG_UPDATE")
+        T.eq(count,1)
+        stub("QuestUtils_IsQuestWorldQuest",function() return true end)
+        T.eq(p:ShouldShowQuest(8,Enum.UIMapType.Zone,false),false)
+        if client=="era" then
+            map.callbacks.SetFocusedQuestID(p,8)
+            T.eq(p.focusedQuestID,8)
+            map.callbacks.ClearFocusedQuestID(p)
+            T.eq(p.focusedQuestID,nil)
+            -- Era clears the owning map before looking up the callback registry.
+            T.raises(function() p:OnRemoved(map) end,st.installedFrom["QuestDataProviderMixin.OnRemoved"]=="blizzard-ui"
+                and "QuestDataProviderMixin.OnRemoved" or "nil")
+            T.eq(p:GetMap(),nil)
+            T.ok(map.callbacks.SetFocusedQuestID)
+        else
+            map.callbacks.SetBounty(p,1,2,3)
+            map.callbacks.SetBounty(p,1,4,5)
+            T.same({p:GetBountyInfo()},{1,2,3})
+            p:SignalEvent("CVAR_UPDATE","questHelper")
+            T.eq(count,2)
+            p:SignalEvent("CVAR_UPDATE","questPOI")
+            function p:PingPin(...) self.args={...} end
+            EventRegistry:TriggerEvent("MapCanvas.PingQuestID",8)
+            T.same(p.args,{"questID",8,"PIN_FRAME_LEVEL_QUEST_PING",2})
+            p:OnHide()
+        end
+        T.eq(count,3)
+        if client=="forever" then T.eq(map.callbacks.SetFocusedQuestID,nil) end
+    end)
+    mapQuest("quest refresh and grid collisions",function(map,stub)
+        local p=CreateFromMixins(QuestDataProviderMixin)
+        p:OnAdded(map)
+        local grid=p.poiQuantizer.grid
+        T.eq(grid:IsInRange(0,1),false)
+        if not H.uiSourceDir(client) then
+            T.raises(function() grid:GetCell(0,1) end,"index of out of range")
+        end
+        grid:SetCell(2,3,true)
+        T.eq(grid.cells[152],true)
+        stub("GetCVarBool",function() return true end)
+        H.stub(C_Map,"GetMapInfo",function() return {mapType=Enum.UIMapType.Zone} end)
+        local function quests() return {{questID=1,x=.01,y=.01},{questID=2,x=.01,y=.01}} end
+        if client=="era" then H.stub(C_QuestLog,"GetQuestsOnMap",quests)
+        else
+            stub("GetQuestsOnMapCached",quests)
+            stub("QuestMapFrame_GetFocusedQuestID",function() end)
+            H.stub(C_SuperTrack,"GetSuperTrackedQuestID",function() end)
+        end
+        local pins={}
+        function p:ShouldShowQuest() return true end
+        function p:AddQuest(id,x,y)
+            local pin={normalizedX=x,normalizedY=y,SetPosition=MapCanvasPinMixin.SetPosition,owningMap=map,GetMap=MapCanvasPinMixin.GetMap}
+            pins[id]=pin
+            return pin
+        end
+        p:RefreshAllData()
+        T.eq(map.removed.QuestPinTemplate,true)
+        T.eq(pins[1].normalizedX,.5/75)
+        T.eq(pins[2].normalizedY,1.5/75)
+        T.eq(grid.cells[152],nil)
+        p.poiQuantizer:ClearAndQuantize({pins[1]})
+        T.eq(pins[1].quantizedX,nil)
+    end)
+    mapQuest("quest icons and waypoint styles",function(map,stub)
+        local p=CreateFromMixins(QuestDataProviderMixin)
+        p:OnAdded(map)
+        local pin=Mixin(CreateFrame("Frame"),QuestPinMixin)
+        pin.owningMap=map
+        function map:AcquirePin(key) T.eq(key,"QuestPinTemplate"); return pin end
+        if client=="era" then
+            for _,key in ipairs({"Texture","PushedTexture","Number","Highlight"}) do pin[key]=pin:CreateTexture() end
+            stub("IsQuestComplete",function(id) return id==3 end)
+            p.usedQuestNumbers,p.pinsMissingNumbers={[1]=true},{}
+            pin:OnLoad()
+            T.eq(pin.startScale,.4125)
+            T.eq(p:AddQuest(2,.3,.4,5),pin)
+            T.eq(pin.style,"numeric")
+            p:AssignMissingNumbersToPins()
+            T.eq(pin.Number:GetTexCoord(),.125)
+            T.eq(next(p.usedQuestNumbers),nil)
+            p:AddQuest(3,.6,.7,6)
+            T.eq(pin.style,"normal")
+            T.eq(pin.Number:IsShown(),false)
+            pin:OnMouseDown()
+            T.eq(pin.Texture:IsShown(),false)
+            pin:OnMouseUp()
+            T.eq(pin.Texture:IsShown(),true)
+        else
+            pin.Display=pin:CreateTexture()
+            function pin:SetQuestID(id) self.questID=id end
+            function pin:SetSelected(value) self.selected=value end
+            function pin:SetStyle(value) self.style=value end
+            function pin:UpdateButtonStyle() self.updated=true end
+            function pin:EvaluateManagedHighlight() self.evaluated=true end
+            function pin:SetDefaultMapPinScale() self.defaultScale=true end
+            H.stub(C_SuperTrack,"GetSuperTrackedQuestID",function() return 3 end)
+            stub("MapPinHighlight_CheckHighlightPin",function(kind) T.eq(kind,MapPinHighlightType.None) end)
+            pin:OnLoad()
+            T.eq(pin.defaultScale,true)
+            T.eq(pin:IsEnabled(),true)
+            T.eq(p:AddQuest(3,.6,.7,6,true),pin)
+            T.eq(pin.selected,true)
+            T.eq(pin.style,POIButtonUtil.Style.Waypoint)
+            T.eq(pin.updated and pin.evaluated,true)
+            T.eq(pin.pinFrameLevelType,"PIN_FRAME_LEVEL_SUPER_TRACKED_QUEST")
+            pin.LinkGlow=pin:CreateTexture()
+            function pin:GetQuestID() return self.questID end
+            function map:EnumeratePinsByTemplate()
+                return function(_,previous) if not previous then return pin end end
+            end
+            p:OnHighlightedQuestPOIChange(3)
+            T.eq(pin.LinkGlow:IsShown(),false)
+        end
+        T.eq(pin.questID,3)
+        T.eq(pin.normalizedX,.6)
+    end)
+    mapQuest("dig site selection and drawing",function(map)
+        local p=CreateFromMixins(DigSiteDataProviderMixin)
+        p:OnAdded(map)
+        T.eq(p.cvar,"digSites")
+        H.stub(_G,"GetCVarBool",function(key) return key=="digSites" end)
+        H.stub(C_Map,"GetMapInfo",function() return {mapType=Enum.UIMapType.Zone} end)
+        H.stub(C_ResearchInfo,"GetDigSitesForMap",function() return {{poiBlobID=19,name="Site"}} end)
+        local pin={owningMap=map,SetMapID=function(self,id) self.mapID=id end}
+        function map:AcquirePin(name,info) self.template=name; self.info=info; return pin end
+        p:RefreshAllData()
+        T.eq(map.removed.DigSitePinTemplate,true)
+        if client=="forever" then
+            T.eq(map.template,"DigSitePinTemplate")
+            T.same({DigSitePinMixin.GetSuperTrackData({poiInfo={researchSiteID=9}})},{Enum.SuperTrackingMapPinType.DigSite,9})
+            T.same({DigSitePinMixin:GetSuperTrackMarkerOffset()},{-2,2})
+            return
+        end
+        T.eq(map.template,"DigSiteBlobPinTemplate")
+        T.eq(pin.mapID,42)
+        Mixin(pin,DigSiteBlobPinMixin)
+        for _,key in ipairs({"FillTexture","BorderTexture","FillAlpha","BorderAlpha","BorderScalar"}) do
+            pin["Set"..key]=function(self,value) self[key]=value end
+        end
+        pin:OnLoad()
+        T.eq(pin.FillAlpha,128)
+        T.eq(pin.BorderScalar,.5)
+        T.eq(pin.pinFrameLevelType,"PIN_FRAME_LEVEL_DIG_SITE")
+        function pin:SetSize(w,h) self.size={w,h} end
+        function pin:DrawNone() self.cleared=(self.cleared or 0)+1 end
+        function pin:DrawBlob(...) self.blob={...} end
+        pin:OnAcquired(map.info)
+        T.same(pin.size,{200,100})
+        T.eq(pin.name,"Site")
+        pin:OnCanvasSizeChanged()
+        pin:OnCanvasScaleChanged()
+        T.eq(pin.blob,nil)
+        pin:OnUpdate()
+        pin:OnUpdate()
+        T.same(pin.blob,{19,true})
+        T.eq(pin.cleared,1)
+        p:OnShow()
+        H.stub(C_Map,"GetMapInfo",function() return {mapType=Enum.UIMapType.World} end)
+        p:SignalEvent("RESEARCH_ARTIFACT_DIG_SITE_UPDATED")
+        T.eq(map.template,"DigSitePinTemplate")
+        p:OnHide()
+        T.eq(p.registeredEvents.RESEARCH_ARTIFACT_DIG_SITE_UPDATED,nil)
+    end)
+    if client=="era" then
+        mapQuest("ping animations and missing locations",function(map)
+            local pin=Mixin(CreateFrame("Frame"),WorldQuestPingPinMixin)
+            pin.owningMap=map
+            pin.DriverAnimation=pin:CreateAnimationGroup()
+            pin.ScaleAnimation=pin:CreateAnimationGroup()
+            H.stub(C_TaskQuest,"GetQuestLocation",function(id,m) if id==6 and m==42 then return .4,.8 end end)
+            pin:OnLoad()
+            pin:Play(6)
+            T.eq(pin:IsAttachedToQuest(6),true)
+            T.eq(pin.ScaleAnimation:IsPlaying(),true)
+            T.eq(pin.normalizedY,.8)
+            WorldQuestPinPingDriverAnimationMixin.OnFinished(pin.DriverAnimation)
+            T.eq(pin.ScaleAnimation:IsPlaying(),false)
+            T.eq(pin:IsShown(),false)
+            pin:Play(6)
+            pin:Play(7)
+            T.eq(pin.DriverAnimation:IsPlaying(),false)
+            T.eq(pin.questID,nil)
+        end)
+    end
     if client=="forever" then
         local function tutorial(name,fn)
             test("tutorial base: "..name,function()

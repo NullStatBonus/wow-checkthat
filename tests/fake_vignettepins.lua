@@ -1,6 +1,6 @@
--- Forever Blizzard_SharedMapDataProviders/VignetteDataProvider.lua
+-- Blizzard_SharedMapDataProviders/VignetteDataProvider.lua
 local st,installed,era=...
-if era or not rawget(_G,"VignettePinBaseMixin") then return end
+if not rawget(_G,"VignetteDataProviderMixin") then return end
 local function bind(name,methods)
     local mixin=rawget(_G,name)
     if not mixin then return end
@@ -13,6 +13,142 @@ local function bind(name,methods)
         end
     end
 end
+
+local provider={}
+local template,button="VignettePinTemplate","VignettePinPOIButtonTemplate"
+function provider:GetPinTemplates()
+    self.pinTemplates=self.pinTemplates or {template,button}
+    return self.pinTemplates
+end
+function provider:GetDefaultPinTemplate() return template end
+function provider:GetPinTemplate(info) return info.mapPin and button or self:GetDefaultPinTemplate() end
+function provider:OnAdded(map)
+    MapCanvasDataProviderMixin.OnAdded(self,map)
+    if not era then
+        map:RegisterCallback("SetBounty",self.SetBounty,self)
+        map:RegisterCallback("HighlightMapPins.Vignettes",self.ForceHighlightVignettePins,self)
+    end
+    self:InitializeAllTrackingTables()
+    if not era then map:SetPinTemplateType(button,"Button") end
+end
+function provider:OnRemoved(map)
+    self:GetMap():UnregisterCallback("SetBounty",self)
+    self:GetMap():UnregisterCallback("HighlightMapPins.Vignettes",self)
+    MapCanvasDataProviderMixin.OnRemoved(self,map)
+end
+function provider:SetBounty(quest,faction,kind)
+    if faction==self.bountyFactionID then return end
+    self.bountyQuestID,self.bountyFactionID,self.bountyFrameType=quest,faction,kind
+    if self:GetMap() then self:RefreshAllData() end
+end
+function provider:GetBountyInfo() return self.bountyQuestID,self.bountyFactionID,self.bountyFrameType end
+function provider:ForceHighlightVignettePins(kind)
+    if self.forcedPinHighlightType==kind then return end
+    self.forcedPinHighlightType=kind
+    self:OnSuperTrackingChanged()
+end
+function provider:OnSuperTrackingChanged()
+    for _,key in ipairs(self:GetPinTemplates()) do
+        for pin in self:GetMap():EnumeratePinsByTemplate(key) do pin:UpdateSupertrackedHighlight() end
+    end
+end
+function provider:OnShow()
+    self:RegisterEvent("VIGNETTES_UPDATED")
+    if not era then EventRegistry:RegisterCallback("Supertracking.OnChanged",self.OnSuperTrackingChanged,self) end
+    self.ticker=C_Timer.NewTicker(0,function() self:UpdatePinPositions() end)
+end
+function provider:OnHide()
+    self:UnregisterEvent("VIGNETTES_UPDATED")
+    if not era then EventRegistry:UnregisterCallback("Supertracking.OnChanged",self) end
+    if self.ticker then self.ticker:Cancel() self.ticker=nil end
+end
+function provider:OnEvent(event)
+    if event=="VIGNETTES_UPDATED" then self:RefreshAllData() end
+end
+function provider:InitializeAllTrackingTables()
+    self.vignetteGuidsToPins,self.uniqueVignettesGUIDs,self.uniqueVignettesPins={},{},{}
+end
+function provider:RemoveAllData()
+    if era then self:GetMap():RemoveAllPinsByTemplate(template)
+    else
+        for _,key in ipairs(self:GetPinTemplates()) do self:GetMap():RemoveAllPinsByTemplate(key) end
+        if self.fyrakkFlightPin then self.fyrakkFlightPin:Remove() end
+    end
+    self:InitializeAllTrackingTables()
+end
+function provider:AddUniquePin(pin)
+    local id=pin:GetVignetteID()
+    local pins,ids=self.uniqueVignettesPins,self.uniqueVignettesGUIDs
+    if not ids[id] then ids[id],pins[id]={},{} end
+    table.insert(ids[id],pin:GetVignetteGUID())
+    table.insert(pins[id],pin)
+end
+function provider:RemoveUniquePin(pin)
+    local id=pin:GetVignetteID()
+    local pins,ids=self.uniqueVignettesPins,self.uniqueVignettesGUIDs
+    for i,other in ipairs(pins[id] or {}) do
+        if other==pin then
+            table.remove(pins[id],i)
+            if #pins[id]==0 then pins[id],ids[id]=nil,nil else table.remove(ids[id],i) end
+            return
+        end
+    end
+end
+function provider:GetPin(guid,info)
+    local map=self:GetMap()
+    if info.type==Enum.VignetteType.FyrakkFlight then
+        if self.fyrakkFlightPin then self.fyrakkFlightPin:OnAcquired(guid,info)
+        else self.fyrakkFlightPin=map:AcquirePin("FyrakkFlightVignettePinTemplate",guid,info) end
+        return self.fyrakkFlightPin
+    end
+    local key=self:GetPinTemplate(info)
+    return map:AcquirePin(key,guid,info,map:GetNumActivePinsByTemplate(self:GetDefaultPinTemplate())+1)
+end
+function provider:ShouldShowVignette(info) return info and info.onWorldMap end
+function provider:OnMapChanged() self:RefreshAllData() end
+function provider:RefreshAllData()
+    local map=self:GetMap()
+    if not era and FlagsUtil.IsSet(C_Map.GetMapInfo(map:GetMapID()).flags,Enum.UIMapFlag.HideVignettes) then
+        self:RemoveAllData()
+        return
+    end
+    local pending={}
+    for guid,pin in pairs(self.vignetteGuidsToPins) do pending[guid]=pin end
+    local ids=C_VignetteInfo.GetVignettes()
+    if era then map:GetMapID() end
+    for _,guid in ipairs(ids) do
+        local info=C_VignetteInfo.GetVignetteInfo(guid)
+        if (era and info and info.onWorldMap) or (not era and self:ShouldShowVignette(info)) then
+            local pin=pending[guid]
+            if pin then
+                pending[guid]=nil
+                pin:UpdateFogOfWar(info)
+                if not era then pin:UpdateSupertrackedHighlight() end
+            else
+                if era then pin=map:AcquirePin(template,guid,info)
+                else info.dataProvider=self pin=self:GetPin(guid,info) end
+                self.vignetteGuidsToPins[guid]=pin
+                if pin:IsUnique() then self:AddUniquePin(pin) end
+            end
+        end
+    end
+    for guid,pin in pairs(pending) do
+        if pin:IsUnique() then self:RemoveUniquePin(pin) end
+        if era then map:RemovePin(pin) else pin:Remove() end
+        self.vignetteGuidsToPins[guid]=nil
+    end
+end
+function provider:UpdatePinPositions()
+    for _,pin in pairs(self.vignetteGuidsToPins) do
+        if not pin:IsUnique() then pin:UpdatePosition() end
+    end
+    for id,list in pairs(self.uniqueVignettesGUIDs) do
+        local best=C_VignetteInfo.FindBestUniqueVignette(list)
+        for i,pin in ipairs(self.uniqueVignettesPins[id]) do pin:UpdatePosition(i==best) end
+    end
+end
+if era then provider.OnRemoved=nil end -- Era inherits the canvas removal handler.
+bind("VignetteDataProviderMixin",provider)
 
 local track={}
 function track:GetSuperTrackAccessorAPIName() return "GetSuperTrackedVignette" end
@@ -145,10 +281,11 @@ function pin:DisplayPvpBountyTooltip()
     if not (race and class and name) then return false end
     local info=C_CreatureInfo.GetClassInfo(class)
     local faction=C_CreatureInfo.GetFactionInfo(race)
-    GameTooltip_SetTitle(GameTooltip,name,GetClassColorObj(info.classFile))
-    GameTooltip_AddColoredLine(GameTooltip,faction.name,GetFactionColor(faction.groupTag))
+    local tip=era and WorldMapTooltip or GameTooltip
+    GameTooltip_SetTitle(tip,name,GetClassColorObj(info.classFile))
+    GameTooltip_AddColoredLine(tip,faction.name,GetFactionColor(faction.groupTag))
     local id=self:GetRewardQuestID()
-    if id then GameTooltip_AddQuestRewardsToTooltip(GameTooltip,id,TOOLTIP_QUEST_REWARDS_STYLE_PVP_BOUNTY) end
+    if era or id then GameTooltip_AddQuestRewardsToTooltip(tip,id,TOOLTIP_QUEST_REWARDS_STYLE_PVP_BOUNTY) end
     return true
 end
 function pin:DisplayTorghastTooltip()
@@ -178,6 +315,49 @@ end
 function pin:OnMouseLeave()
     GameTooltip:Hide()
     self:OnLegendPinMouseLeave()
+end
+if era then
+    function pin:OnAcquired(guid,info)
+        self.vignetteGUID,self.name=guid,info.name
+        self.hasTooltip=info.hasTooltip or info.type==Enum.VignetteType.PvpBounty
+        self.isUnique,self.vignetteID=info.isUnique,info.vignetteID
+        self:EnableMouse(self.hasTooltip)
+        self.vignetteInfo=info
+        self.Texture:SetAtlas(info.atlasName,true)
+        self.HighlightTexture:SetAtlas(info.atlasName,true)
+        local w,h=self.Texture:GetSize()
+        self.HighlightTexture:SetSize(w,h)
+        self:UpdateFogOfWar(info)
+        self:SetSize(w,h)
+        self.ShowAnim:Play()
+        self:UpdatePosition()
+        self:UseFrameLevelType("PIN_FRAME_LEVEL_VIGNETTE",self:GetMap():GetNumActivePinsByTemplate(template))
+    end
+    function pin:OnReleased() self.ShowAnim:Stop() end
+    function pin:GetRewardQuestID() return self.vignetteInfo.rewardQuestID end
+    function pin:UpdatePosition(best)
+        if self:IsUnique() and not best then self:Hide() return end
+        local pos=position(self)
+        if pos then self:SetPosition(pos:GetXY()) self:Show() else self:Hide() end
+    end
+    function pin:DisplayNormalTooltip()
+        GameTooltip_SetTitle(WorldMapTooltip,self:GetVignetteName())
+        return true
+    end
+    function pin:OnMouseEnter()
+        if not self.hasTooltip then return end
+        WorldMapTooltip:SetOwner(self,"ANCHOR_RIGHT")
+        self.UpdateTooltip=self.OnMouseEnter
+        local kind,valid=self:GetVignetteType()
+        if kind==Enum.VignetteType.Normal then valid=self:DisplayNormalTooltip()
+        elseif kind==Enum.VignetteType.PvpBounty then valid=self:DisplayPvpBountyTooltip() end
+        if not valid then GameTooltip_SetTitle(WorldMapTooltip,RETRIEVING_DATA) end
+        WorldMapTooltip:Show()
+    end
+    function pin:OnMouseLeave() WorldMapTooltip:Hide() end
+    pin.OnCanvasScaleChanged=nil -- Era uses the base pin scale handler.
+    bind("VignettePinMixin",pin)
+    return
 end
 bind("VignettePinBaseMixin",pin)
 bind("VignettePinPOIButtonMixin",{OnAcquired=function(self,guid,info,index)

@@ -5,6 +5,130 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local both, helpers, handled, HB = W.both, W.helpers, W.handled, W.HB
 do
+    for _,client in ipairs({"era","forever"}) do
+        local function check(name,fn)
+            test("map vignettes: "..client.." "..name,function()
+                T.finally(H.snapshot())
+                local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                    level8=true,level9=true,clock={start=1},uiSource=H.uiSourceDir(client)})
+                st.onUIFailure=function(path) error(path) end
+                fn(st)
+            end)
+        end
+        check("show starts one update per frame and hide stops the ticker",function(st)
+            local map={}
+            function map:AddDataProviderEvent(name) self.event=name end
+            function map:RemoveDataProviderEvent(name) if name==self.event then self.event=nil end end
+            local count=0
+            local d=CreateFromMixins(VignetteDataProviderMixin)
+            function d:GetMap() return map end
+            function d:UpdatePinPositions() count=count+1 end
+            d:OnShow()
+            local ticker=d.ticker
+            T.eq(map.event,"VIGNETTES_UPDATED")
+            st.advance(.1)
+            T.eq(count,1)
+            d:OnHide()
+            T.eq(ticker:IsCancelled(),true)
+            T.eq(d.ticker,nil)
+            T.eq(map.event,nil)
+            st.advance(.1)
+            T.eq(count,1)
+        end)
+        check("refresh reuses pins and removes the correct duplicate",function()
+            local map={removed={},callbacks={}}
+            function map:GetMapID() return 9 end
+            function map:RegisterCallback(k,fn) self.callbacks[k]=fn end
+            function map:UnregisterCallback(k) self.callbacks[k]=nil end
+            function map:SetPinTemplateType(k,v) self[k]=v end
+            function map:GetNumActivePinsByTemplate() return 3 end
+            function map:AcquirePin(template,id,info,index)
+                local pin={template=template,id=id,index=index}
+                function pin:IsUnique() return info.isUnique end
+                function pin:GetVignetteID() return info.vignetteID end
+                function pin:GetVignetteGUID() return id end
+                function pin:UpdatePosition(best) self.best=best end
+                function pin:UpdateFogOfWar(row) self.fog=row.inFogOfWar end
+                function pin:UpdateSupertrackedHighlight() self.highlighted=true end
+                function pin:Remove() map.removed[id]=true end
+                return pin
+            end
+            function map:RemovePin(pin) pin:Remove() end
+            function map:RemoveAllPinsByTemplate(k) self.removed[k]=true end
+            local ids={"a","b","c"}
+            local fog=false
+            H.stub(_G,"C_VignetteInfo",{
+                GetVignettes=function() return ids end,
+                GetVignetteInfo=function(id) return {vignetteID=42,isUnique=true,onWorldMap=id~="c",
+                    mapPin=id=="b",type=1,inFogOfWar=fog} end,
+                FindBestUniqueVignette=function(list) return #list end,
+            })
+            local flags=0
+            H.stub(C_Map,"GetMapInfo",function() return {flags=flags} end)
+            local d=CreateFromMixins(VignetteDataProviderMixin)
+            d:OnAdded(map)
+            d:OnEvent("VIGNETTES_UPDATED")
+            local a,b=d.vignetteGuidsToPins.a,d.vignetteGuidsToPins.b
+            T.eq(d.vignetteGuidsToPins.c,nil)
+            d:UpdatePinPositions()
+            T.eq(a.best,false)
+            T.eq(b.best,true)
+            ids,fog={"b"},true
+            d:OnMapChanged()
+            T.eq(d.vignetteGuidsToPins.b,b)
+            T.eq(b.fog,true)
+            T.eq(map.removed.a,true)
+            T.same(d.uniqueVignettesGUIDs[42],{"b"})
+            T.eq(d.uniqueVignettesPins[42][1],b)
+            if client=="forever" then
+                T.eq(b.template,"VignettePinPOIButtonTemplate")
+                T.eq(b.index,4)
+                T.eq(b.highlighted,true)
+                map.callbacks.SetBounty(d,7,2,1)
+                d:SetBounty(8,2,3)
+                T.same({d:GetBountyInfo()},{7,2,1})
+                flags=Enum.UIMapFlag.HideVignettes
+                d:RefreshAllData()
+                T.eq(map.removed.VignettePinPOIButtonTemplate,true)
+                T.eq(map.removed.VignettePinTemplate,true)
+                d:OnRemoved(map)
+                T.same(map.callbacks,{})
+            else
+                T.eq(b.template,"VignettePinTemplate")
+                ids={}
+                d:RefreshAllData()
+                T.eq(map.removed.b,true)
+                d:OnRemoved(map)
+                T.eq(d:GetMap(),nil)
+            end
+            T.same(d.uniqueVignettesGUIDs,{})
+            T.same(d.uniqueVignettesPins,{})
+        end)
+        if client=="era" then
+            check("unique visibility and fog on release",function()
+                local p=Mixin(CreateFrame("Frame"),VignettePinMixin)
+                p.Texture,p.HighlightTexture=p:CreateTexture(),p:CreateTexture()
+                p.ShowAnim=p:CreateAnimationGroup()
+                function p:GetMap() return {GetMapID=function() return 9 end,GetNumActivePinsByTemplate=function() return 1 end} end
+                function p:UseFrameLevelType(k,n) self.index=n end
+                function p:SetPosition(x,y) self.x,self.y=x,y end
+                H.stub(_G,"C_VignetteInfo",{GetVignettePosition=function() return CreateVector2D(.5,.25) end})
+                H.stub(Enum,"VignetteType",{Normal=0,PvpBounty=1})
+                p:OnAcquired("a",{name="Rare",isUnique=true,atlasName="icon",type=1,inFogOfWar=true,rewardQuestID=0})
+                T.eq(p:IsShown(),false)
+                T.eq(p:GetRewardQuestID(),0)
+                T.eq(p.Texture:GetAlpha(),140/255)
+                T.eq(p.index,1)
+                p:UpdatePosition(true)
+                T.eq(p:IsShown(),true)
+                T.eq(p.y,.25)
+                p:OnReleased()
+                T.eq(p.ShowAnim:IsPlaying(),false)
+            end)
+        end
+    end
+end
+do
     local function target(name,fn)
         test("target controls: forever "..name,function()
             T.finally(H.snapshot())
