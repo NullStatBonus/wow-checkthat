@@ -17290,4 +17290,229 @@ do
         T.eq(f:GetScript("OnGamePadButtonDown"),nil)
     end)
 end
+for _,client in ipairs({"era","forever"}) do
+    local era=client=="era"
+    local function targetTest(name,fn)
+        test("target control gaps: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local env,source=_G,H.uiSourceDir(client)
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=source,clock={start=1},
+                inspectUISource=source and function(_,scope) env=scope end})
+            st.onUIFailure=function(path) error(path) end
+            local f=Mixin(CreateFrame("Frame"),TargetFrameMixin)
+            local c,m={},{}
+            f.TargetFrameContent={TargetFrameContentContextual=c,TargetFrameContentMain=m}
+            f.TargetFrameContainer={Portrait=f:CreateTexture(),FrameTexture=f:CreateTexture()}
+            f.unit="target"
+            fn(f,c,m,env)
+        end)
+    end
+    targetTest("death labels, portrait pulse and threat timer",function(f,c,m,env)
+        local dead,down=f:CreateFontString(),f:CreateFontString()
+        local bars={DeadText=dead,UnconsciousText=down}
+        m.HealthBarsContainer=bars
+        f.deadText,f.unconsciousText=dead,down
+        local t=Mixin(CreateFrame("Frame",nil,f),TargetOfTargetMixin)
+        t.HealthBar,t.background,t.deadText,t.unconsciousText=bars,t:CreateTexture(),dead,down
+        local connected=true
+        H.stub(_G,"UnitHealth",function() return 0 end)
+        H.stub(_G,"UnitIsConnected",function() return connected end)
+        H.stub(_G,"UnitIsUnconscious",function() return true end)
+        f:CheckDead()
+        T.eq(dead:IsShown(),false)
+        T.ok(down:IsShown())
+        H.stub(_G,"UnitIsUnconscious",function() return false end)
+        t:CheckDead()
+        T.ok(dead:IsShown())
+        T.eq(down:IsShown(),false)
+        if era then T.eq(t.background:GetAlpha(),230/255) end
+        connected=false
+        t:CheckDead()
+        T.eq(dead:IsShown(),false)
+        H.stub(_G,"UnitIsPlayer",function() return true end)
+        f.portrait=f.TargetFrameContainer.Portrait
+        f.unitHPPercent,f.statusCounter,f.statusSign=.2,.375,1
+        f:HealthUpdate(.25,"target")
+        T.eq(f.statusSign,-1)
+        T.eq(f.portrait:GetAlpha(),223/255)
+        local count=0
+        H.stub(env,"UnitFrame_UpdateThreatIndicator",function() count=count+1 end)
+        f:OnUpdate(.5)
+        T.eq(count,0)
+        f:OnUpdate(.01)
+        T.eq(count,1)
+    end)
+    targetTest("level, pet badge and raid marker visibility",function(f,c,m,env)
+        f.highLevelTexture,f.levelText,f.petBattleIcon=f:CreateTexture(),f:CreateFontString(),f:CreateTexture()
+        c.HighLevelTexture,c.PetBattleIcon,m.LevelText=f.highLevelTexture,f.petBattleIcon,f.levelText
+        m.LevelBackgroundCircle=f:CreateTexture()
+        local level,pet,index=0,false,nil
+        H.stub(env,era and "UnitLevel" or "UnitEffectiveLevel",function() return level end)
+        H.stub(env,"UnitIsCorpse",function() return false end)
+        H.stub(env,"UnitCanAttack",function() return false end)
+        H.stub(env,"UnitIsWildBattlePet",function() return pet end)
+        H.stub(env,"UnitIsBattlePetCompanion",function() return false end)
+        H.stub(env,"UnitBattlePetType",function() return 1 end)
+        H.stub(env,"PET_TYPE_SUFFIX",{"Humanoid"})
+        H.stub(env,"UNIT_LEVEL_NON_ATTACKABLE",{r=1,g=.82,b=0})
+        f:CheckLevel()
+        T.ok(c.HighLevelTexture:IsShown())
+        T.eq(m.LevelText:IsShown(),false)
+        level=20
+        f:CheckLevel()
+        T.eq(tostring(m.LevelText:GetText()),"20")
+        T.eq(c.HighLevelTexture:IsShown(),false)
+        pet=true
+        f:CheckBattlePet()
+        T.eq(c.PetBattleIcon:IsShown(),era)
+        if not era then T.eq(m.LevelBackgroundCircle:IsShown(),false) end
+        c.RaidTargetIcon=f:CreateTexture()
+        f.raidTargetIcon=c.RaidTargetIcon
+        H.stub(env,"GetRaidTargetIndex",function() return index end)
+        H.stub(env,"SetRaidTargetIconTexture",function(icon,id) icon.index=id end)
+        f:UpdateRaidTargetIcon()
+        T.eq(c.RaidTargetIcon:IsShown(),false)
+        index=3
+        f:UpdateRaidTargetIcon()
+        T.ok(c.RaidTargetIcon:IsShown())
+        T.eq(c.RaidTargetIcon.index,3)
+    end)
+    targetTest("cast anchor and cast cancellation",function(f,c)
+        local bar=Mixin(CreateFrame("StatusBar",nil,f),TargetSpellBarMixin)
+        f.spellbar,f.haveToT,f.auraRows=bar,true,1
+        c.Auras=CreateFrame("Frame")
+        function c.Auras:GetNumVisibleFlowLayoutLines() return f.auraRows end
+        if not era then H.stub(_G,"InputUtil",{IsGamepadUIEnabled=function() return false end}) end
+        bar:AdjustPosition()
+        T.eq(select(5,bar:GetPoint()),era and -25 or -46)
+        f.auraRows,f.spellbarAnchor=3,c.Auras
+        function c.Auras:GetInheritableForbiddenAspects() return 4 end
+        function bar:AddForbiddenAspects(value) self.aspects=value end
+        bar:ClearAllPoints()
+        bar:AdjustPosition()
+        T.eq(select(2,bar:GetPoint()),c.Auras)
+        if not era then T.eq(bar.aspects,4) end
+        H.stub(_G,"UnitChannelInfo",function() end)
+        H.stub(_G,"UnitCastingInfo",function() end)
+        bar.casting,bar.updateEvent=true,"PLAYER_TARGET_CHANGED"
+        bar:OnEvent(bar.updateEvent)
+        T.eq(bar.casting,nil)
+        T.eq(bar:IsShown(),false)
+        T.eq(bar:GetValue(),0)
+    end)
+    if era then
+        targetTest("foreign debuffs on hostile creatures",function(f)
+            H.stub(_G,"GetCVarBool",function() return false end)
+            H.stub(_G,"UnitIsUnit",function(a,b) return a==b end)
+            H.stub(_G,"UnitCanAttack",function() return true end)
+            H.stub(_G,"UnitIsPlayer",function() return false end)
+            H.stub(_G,"UnitIsOtherPlayersPet",function() return false end)
+            T.eq(f:ShouldShowDebuffs("target",nil,false,true),false)
+            T.ok(f:ShouldShowDebuffs("target","player",false,true))
+        end)
+    else
+        targetTest("target of target constrains mirrored aura rows",function(f,c,m,env)
+            local a=CreateFrame("Frame")
+            c.Auras=a
+            function a:GetUnit() return "target" end
+            for _,key in ipairs({"MaxBuffs","MaxDebuffs","PlayerIsTarget","TargetIsFriendly","FlowLayoutMirroredVertically",
+                "ShowAuraCount","FlowLayoutMaximumLineSize","ConstrainedFlowLayoutLineSize","NumConstrainedFlowLayoutLines"}) do
+                a["Set"..key]=function(self,value) self[key]=value end
+            end
+            function a:IsFlowLayoutMirroredVertically() return self.FlowLayoutMirroredVertically end
+            function a:UpdateAllAuras() self.updated=true end
+            H.stub(env,"PlayerFrame",{unit="player"})
+            H.stub(env,"UnitIsUnit",function(a,b) return a==b end)
+            H.stub(env,"UnitIsFriend",function() return true end)
+            f.threatNumericIndicator=CreateFrame("Frame")
+            f.threatNumericIndicator:SetHeight(10)
+            f.totFrame=Mixin(CreateFrame("Frame",nil,f),TargetOfTargetMixin)
+            f.TOT_AURA_ROW_WIDTH,f.buffsOnTop=80,true
+            f:UpdateAuras()
+            T.ok(a.updated)
+            T.eq(a.MaxBuffs,32)
+            T.eq(a.MaxDebuffs,16)
+            T.eq(a.ConstrainedFlowLayoutLineSize,80)
+            T.eq(a.NumConstrainedFlowLayoutLines,2)
+            f:UpdateAuraContainerAnchors()
+            T.eq(select(5,a:GetPoint()),4)
+            f.totFrame:Hide()
+            f.totFrame:OnHide()
+            T.eq(a.ConstrainedFlowLayoutLineSize,122)
+            T.eq(a.NumConstrainedFlowLayoutLines,0)
+            f.maxBuffs,f.maxDebuffs=0,0
+            f.totFrame:OnShow()
+            T.eq(a:IsShown(),false)
+        end)
+        targetTest("health bar initialization and secondary portrait",function(f,c,m,env)
+            local bar=Mixin(CreateFrame("StatusBar",nil,f),TargetFrameHealthBarMixin)
+            function bar:InitializeTextStatusBar() self.initialized=true end
+            bar:OnLoad()
+            T.ok(bar.initialized)
+            T.eq(bar.cvarLabel,"STATUS_TEXT_TARGET")
+            local calls=""
+            H.stub(env,"UnitFrameHealthBar_OnValueChanged",function(b,v) calls=calls..v end)
+            H.stub(env,"TargetHealthCheck",function(b) calls=calls.."check" end)
+            H.stub(env,"UnitFrameHealPredictionBars_UpdateSize",function(p) T.eq(p,f);calls=calls.."size" end)
+            bar:OnValueChanged(12)
+            bar:OnSizeChanged()
+            T.eq(calls,"12checksize")
+            H.stub(env,"UnitIsPlayer",function() return true end)
+            H.stub(env,"UnitIsDead",function() return false end)
+            H.stub(env,"UnitIsGhost",function() return false end)
+            bar:SetMinMaxValues(0,100)
+            bar:SetValue(20)
+            f.HealthBar,f.Portrait=bar,f:CreateTexture()
+            TargetOfTargetMixin.HealthCheck(f)
+            T.eq(f.unitHPPercent,.2)
+            T.eq(select(2,f.Portrait:GetVertexColor()),0)
+        end)
+        targetTest("Camelot PvP background, prestige and focus lock",function(f,c)
+            for _,key in ipairs({"PvpBackgroundIcon","PvpIcon","PrestigePortrait","PrestigeBadge"}) do
+                c[key]=f:CreateTexture()
+            end
+            T.eq(f:GetPortrait(),f.TargetFrameContainer.Portrait)
+            T.eq(f:GetPvPIndicatorElements().pvpIcon,c.PvpBackgroundIcon)
+            c.PvpBackgroundIcon:Hide()
+            T.eq(f:ArePvPElementsShown(),false)
+            f:ShowPrestigeLevel(c,"Horde",{badgeFileDataID=81})
+            T.eq(c.PrestigeBadge:GetTexture(),81)
+            T.eq(c.PvpIcon:IsShown(),false)
+            f:ShowPvPIcon(c,"FFA")
+            T.eq(c.PvpIcon:GetAtlas(),"UI-HUD-UnitFrame-Player-PVP-FFAIcon")
+            T.eq(c.PrestigeBadge:IsShown(),false)
+            f:HidePvPFrames(c)
+            T.eq(c.PvpIcon:IsShown(),false)
+            FocusFrameMixin.SetLock(f,true)
+            T.ok(FocusFrameMixin.IsLocked(f))
+            FocusFrameMixin.SetLock(f,false)
+            T.eq(FocusFrameMixin.IsLocked(f),false)
+        end)
+        targetTest("boss layout follows last visible frame and side cast",function(f,c,m,env)
+            Mixin(f,BossTargetFrameContainerMixin)
+            local a,b=CreateFrame("Frame"),CreateFrame("Frame")
+            f.BossTargetFrames={a,b}
+            for _,boss in ipairs(f.BossTargetFrames) do
+                Mixin(boss,BossTargetFrameMixin)
+                boss.powerBarAlt=CreateFrame("Frame")
+                boss.spellbar=Mixin(CreateFrame("StatusBar",nil,boss),BossSpellBarMixin)
+            end
+            function f:Layout() self.layouts=(self.layouts or 0)+1 end
+            H.stub(env,"ManageFramePositions",function() end)
+            b:Hide()
+            f:SetSmallSize(true)
+            T.eq(a:GetScale(),.75)
+            T.eq(a.bottomPadding,10)
+            T.eq(b.bottomPadding,0)
+            b:Show()
+            f:SetCastBarPosition(true)
+            T.eq(a.bottomPadding,-20)
+            T.eq(b.bottomPadding,-15)
+            T.eq(select(5,a.spellbar:GetPoint()),-57)
+            f:SetCastBarPosition(true)
+            T.eq(f.layouts,2)
+        end)
+    end
+end
 W.finish()

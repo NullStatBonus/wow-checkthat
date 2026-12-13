@@ -3494,6 +3494,131 @@ for _, client in ipairs({ "era", "forever" }) do
             T.eq(b.Text:GetText(),INTERRUPTED)
         end)
     end
+    local function editControls()
+        T.finally(H.snapshot())
+        local dir,env=H.uiSourceDir(client)
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=dir,inspectUISource=dir and function(_,source) env=source end})
+        st.onUIFailure=function(path,err) error(path.." "..tostring(err)) end
+        env=env or _G
+        for _,name in ipairs({"UpdateSystemSetting","OnEditModeEnter","OnEditModeExit","UpdateSystem"}) do
+            H.stub(env.EditModeSystemMixin,name,function() end)
+        end
+        local function frame(mixin,values)
+            local f=Mixin(CreateFrame("Frame"),mixin)
+            f.Selection=CreateFrame("Frame",nil,f)
+            function f:HasSetting(k) return values[k]~=nil end
+            function f:GetSettingValue(k) return values[k] end
+            function f:GetSettingValueBool(k) return values[k]==1 end
+            function f:DoesSettingValueEqual(k,v) return values[k]==v end
+            function f:IsSettingDirty(k) return k~=self.cleared end
+            function f:ClearDirtySetting(k) self.cleared=k end
+            function f:UpdateClampOffsets() self.clamped=true end
+            return f
+        end
+        return frame,env
+    end
+    test("edit frame gaps: "..client.." chat size parts batch one position update",function()
+        local frame,env=editControls()
+        local k=Enum.EditModeChatFrameSetting
+        local f=frame(EditModeChatFrameSystemMixin,{[k.WidthHundreds]=3,[k.WidthTensAndOnes]=29.8,[k.HeightHundreds]=2,[k.HeightTensAndOnes]=44})
+        function f:OnSystemPositionChange() self.moves=(self.moves or 0)+1 end
+        f:UpdateSystemSetting(k.WidthHundreds,true)
+        f:UpdateSystemSetting(k.HeightTensAndOnes,true)
+        T.eq(f:GetWidth(),329)
+        T.eq(f:GetHeight(),244)
+        T.eq(f.moves,nil)
+        f:UpdateSystem({})
+        f:RefreshSystemPosition()
+        T.eq(f.moves,1)
+        local sizes={}
+        H.stub(env.EditModeManagerFrame,"OnSystemSettingChange",function(_,_,key,v) sizes[key]=v end)
+        local button=Mixin(CreateFrame("Button",nil,f),EditModeChatFrameResizeButtonMixin)
+        local highlight=button:CreateTexture()
+        function button:GetHighlightTexture() return highlight end
+        function f:StartSizing(edge) self.edge=edge end
+        function f:StopMovingOrSizing() self.edge=nil end
+        button:OnMouseDown()
+        T.eq(f.edge,"BOTTOMRIGHT")
+        T.eq(highlight:IsShown(),false)
+        f:SetSize(502.7,101.5)
+        button:OnMouseUp()
+        T.eq(f.edge,nil)
+        T.ok(highlight:IsShown())
+        T.eq(sizes[Enum.EditModeChatFrameDisplayOnlySetting.Width],502)
+        T.eq(sizes[Enum.EditModeChatFrameDisplayOnlySetting.Height],101)
+    end)
+    test("edit frame gaps: "..client.." cast bar compensates player scale and offsets selection",function()
+        local frame,env=editControls()
+        local k=Enum.EditModeCastBarSetting
+        local v={[k.BarSize]=125,[k.LockToPlayerFrame]=1,[k.ShowCastTime]=1}
+        local f=frame(EditModeCastBarSystemMixin,v)
+        H.stub(env,"PlayerFrame",{GetScale=function() return 0.5 end})
+        H.stub(env,"PlayerFrame_AttachCastBar",function() f.attached=true end)
+        function f:SetCastTimeTextShown(value) self.time=value end
+        f:UpdateSystemSetting(k.BarSize,true)
+        T.eq(f:GetScale(),2.5)
+        T.ok(f.attached)
+        f:AnchorSelectionFrame()
+        T.eq(select(4,f.Selection:GetPoint(1)),-20)
+        f:UpdateSystemSetting(k.ShowCastTime,true)
+        T.ok(f.time)
+        v[k.LockToPlayerFrame]=0
+        f:AnchorSelectionFrame()
+        T.eq(select(4,f.Selection:GetPoint(1)),0)
+        f:UpdateSystemSettingBarSize()
+        T.eq(f:GetScale(),1.25)
+    end)
+    test("edit frame gaps: "..client.." tracker restores collapse and forwards settings",function()
+        local frame,env=editControls()
+        local k=Enum.EditModeObjectiveTrackerSetting
+        local f=frame(EditModeObjectiveTrackerSystemMixin,{[k.Height]=420,[k.TextSize]=13,[k.Opacity]=75})
+        H.stub(env,"ObjectiveTrackerFrame",f)
+        H.stub(env,"ObjectiveTrackerManager",f)
+        function f:Expand() self.collapsed=false end
+        function f:Collapse() self.collapsed=true end
+        function f:UpdateHeight() self.heightSeen=self.editModeHeight end
+        function f:SetTextSize(v) self.textSize=v end
+        function f:SetOpacity(v) self.opacity=v end
+        f.collapsed=true
+        f:OnEditModeEnter()
+        T.eq(f.collapsed,false)
+        for _,key in ipairs({k.Height,k.Opacity,k.TextSize}) do f:UpdateSystemSetting(key,true) end
+        T.same({f.heightSeen,f.opacity,f.textSize},{420,75,13})
+        f:AnchorSelectionFrame()
+        T.eq(select(4,f.Selection:GetPoint(1)),-30)
+        f:OnEditModeExit()
+        T.ok(f.collapsed)
+    end)
+    test("edit frame gaps: "..client.." aura rotation exchanges wrap and direction",function()
+        local frame,env=editControls()
+        local k=Enum.EditModeAuraFrameSetting
+        local v={[k.Orientation]=Enum.AuraFrameOrientation.Horizontal,[k.IconWrap]=Enum.AuraFrameIconWrap.Up,
+            [k.IconDirection]=Enum.AuraFrameIconDirection.Left,[k.IconSize]=125,[k.IconPadding]=7,
+            [k.IconLimitBuffFrame]=12,[k.Opacity]=50,[k.ShowDispelType]=1}
+        local f=frame(EditModeAuraFrameSystemMixin,v)
+        f.AuraContainer={}
+        function f:GetIconLimitSettingEnum() return k.IconLimitBuffFrame end
+        function f:UpdateGridLayout() self.layouts=(self.layouts or 0)+1 end
+        function f:UpdateAuraButtons() self.buttons=true end
+        function f:UpdatePrivateAuraAnchors() self.private=true end
+        H.stub(env.C_UnitAuras,"TriggerPrivateAuraShowDispelType",function(value) f.private=value end)
+        H.stub(env.EditModeManagerFrame,"OnSystemSettingChange",function(_,_,key,value) v[key]=value end)
+        for key in pairs(v) do f:UpdateSystemSetting(key,true) end
+        T.same(f.AuraContainer,{isHorizontal=true,addIconsToTop=true,addIconsToRight=false,
+            iconScale=1.25,iconPadding=7,iconStride=12,showDispelType=true})
+        T.eq(f:GetAlpha(),128/255)
+        T.ok(f.buttons and f.private)
+        T.eq(f.layouts,nil)
+        v[k.Orientation]=Enum.AuraFrameOrientation.Vertical
+        f.cleared=nil
+        f:UpdateSystemSetting(k.Orientation,false)
+        T.eq(f.AuraContainer.isHorizontal,false)
+        T.eq(v[k.IconDirection],Enum.AuraFrameIconDirection.Up)
+        T.eq(v[k.IconWrap],Enum.AuraFrameIconWrap.Left)
+        f:UpdateSystemSetting(k.Orientation,false)
+        T.eq(f.layouts,1)
+    end)
     local function editFrame(system,index,x,double)
         local f=Mixin(CreateFrame("Frame",nil,UIParent),EditModeSystemMixin)
         f.system,f.systemIndex=system,index

@@ -3045,6 +3045,174 @@ assert(select("#", ChannelRosterButtonMixin:GetMemberID()) == 0)
     end)
 end
 
+test("interface control gaps: partial source leaves fixture panels and mail registration intact",function()
+    T.finally(H.snapshot())
+    local original={}
+    H.stub(_G,"UIPanelWindows",{TokenFrame=original})
+    local calls=0
+    H.stub(_G,"RegisterPlayerInteraction",function() calls=calls+1 end)
+    local token,mail="Blizzard_TokenUI/Blizzard_TokenUI.lua","Blizzard_MailFrame/MailFrame.lua"
+    local index={files={token,mail},text={
+        [token]={path=token,text=[[UIPanelWindows.TokenFrame={}; function TokenFrame_Update() return 17 end]]},
+        [mail]={path=mail,text=[[RegisterPlayerInteraction(1, {}); MailMixin={}]]},
+    }}
+    local env,report=dofile("tests/fake_uisource.lua").sandbox(index,{},true)
+    T.eq(#report.loaded,2)
+    T.eq(rawget(env,"TokenFrame_Update")(),17)
+    T.eq(calls,0)
+    T.eq(UIPanelWindows.TokenFrame,original)
+end)
+
+local function interfaceTest(name,fn,client)
+    client=client or "forever"
+    test("interface control gaps: "..client.." "..name,function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure=function(path) error(path) end
+        fn(st)
+    end)
+end
+interfaceTest("mail wheel respects disabled page buttons",function()
+    local calls={}
+    local prev,nextPage=CreateFrame("Button"),CreateFrame("Button")
+    function prev:PrevPage() calls[#calls+1]="prev" end
+    function nextPage:NextPage() calls[#calls+1]="next" end
+    local mail=CreateFromMixins(MailMixin)
+    mail.InboxFrame={PrevPageButton=prev,NextPageButton=nextPage}
+    prev:Disable()
+    mail:OnMouseWheel(1)
+    mail:OnMouseWheel(-1)
+    nextPage:Disable()
+    prev:Enable()
+    mail:OnMouseWheel(-1)
+    mail:OnMouseWheel(1)
+    T.same(calls,{"next","prev"})
+end)
+interfaceTest("currency headers reflect expansion",function()
+    for _,m in ipairs({TokenHeaderMixin,TokenSubHeaderMixin}) do
+        local h=CreateFromMixins(m)
+        h.elementData={isHeaderExpanded=true}
+        T.eq(h:IsCollapsed(),false)
+        h.elementData.isHeaderExpanded=false
+        T.eq(h:IsCollapsed(),true)
+    end
+end)
+interfaceTest("swing warning waits for the active timer",function()
+    local timer=CreateFromMixins(SwingTimerMixin)
+    timer.isOutOfRange=true
+    function timer:HasSwingTimer() return self.running end
+    timer.running=true
+    T.eq(timer:IsOutOfRange(),false)
+    timer.running=false
+    T.eq(timer:IsOutOfRange(),true)
+    timer.isInEditMode=true
+    T.eq(timer:IsOutOfRange(),false)
+end)
+interfaceTest("aura tooltip queue keeps the oldest waiting ID",function()
+    local f=CreateFromMixins(BuffFrameMixin)
+    f.auraTooltipQueue={42,77}
+    T.eq(f:GetNextAuraForTooltip(),42)
+    f.auraTooltipQueue={}
+    T.eq(f:GetNextAuraForTooltip(),nil)
+end)
+interfaceTest("backpack currency visibility follows the frame",function()
+    H.stub(_G,"BackpackTokenFrame",{shouldShow=true})
+    T.eq(BackpackTokenFrame_IsShown(),true)
+    BackpackTokenFrame.shouldShow=false
+    T.eq(BackpackTokenFrame_IsShown(),false)
+end,"era")
+
+interfaceTest("tracking bar priority and unknown categories",function()
+    T.eq(StatusTrackingManagerMixin:GetBarPriority(4),0)
+    T.eq(StatusTrackingManagerMixin:GetBarPriority(999),-1)
+end)
+interfaceTest("swing expiry clears update and reveals pending range warning",function()
+    local now=13
+    H.stub(_G,"GetTime",function() return now end)
+    local timer=Mixin(CreateFrame("Frame"),SwingTimerMixin)
+    timer.Background=timer:CreateTexture()
+    timer.Border=timer:CreateTexture()
+    local bar=CreateFrame("StatusBar",nil,timer)
+    timer.StatusBar=bar
+    bar.Pip=bar:CreateTexture()
+    bar.TypeLabel=bar:CreateFontString()
+    bar.TimeLabel=bar:CreateFontString()
+    timer.swingType=Enum.PlayerSwingType.OffHand
+    timer.visibility=Enum.EditModeSwingTimerVisibility.Always
+    timer:OnEvent("PLAYER_SWING",2,Enum.PlayerSwingType.Ranged)
+    T.eq(timer:HasSwingTimer(),false)
+    timer:OnEvent("PLAYER_SWING",2,timer.swingType)
+    timer:OnEvent("PLAYER_SWING_RANGE_UPDATE",timer.swingType,false,true)
+    T.eq(timer:IsOutOfRange(),false)
+    T.eq(bar:GetAlpha(),1)
+    now=14
+    timer:OnUpdate(1)
+    T.eq(bar:GetValue(),0.5)
+    T.eq(bar.TimeLabel:GetText(),"1.0")
+    now=15
+    timer:OnUpdate(1)
+    T.eq(timer:GetScript("OnUpdate"),nil)
+    T.eq(bar.Pip:IsShown(),false)
+    T.eq(bar.TimeLabel:GetText(),"0.0")
+    T.eq(bar:GetAlpha(),0.4)
+end)
+interfaceTest("aura priority replaces head, cancels timer and respects capacity",function()
+    local f=CreateFromMixins(BuffFrameMixin)
+    H.stub(_G,"BuffFrameTooltip",CreateFrame("Frame"))
+    function f:ShouldProcessTooltipQueue() return true end
+    local count=0
+    f.auraTooltipQueue={5,6}
+    f.auraTooltipTimer={Cancel=function() count=count+1 end}
+    f:AddAuraForTooltip(6,true)
+    f:AddAuraForTooltip(7,true)
+    T.eq(count,1)
+    T.same(f.auraTooltipQueue,{7,6})
+    f:AddAuraForTooltip(8)
+    f:AddAuraForTooltip(9,true)
+    T.same(f.auraTooltipQueue,{7,6,8})
+    f:ClearAuraTooltipQueue()
+    T.same(f.auraTooltipQueue,{})
+end)
+
+interfaceTest("swing manager registers only while enabled and needed",function()
+    local manager=Mixin(CreateFrame("Frame"),SwingTimerManagerMixin)
+    local enabled,needed=true,false
+    H.stub(CVarCallbackRegistry,"GetCVarValueBool",function(_,name)
+        T.eq(name,"showSwingTimer")
+        return enabled
+    end)
+    manager.swingTimerFrames={}
+    manager:RegisterFrame({
+        ShouldHandleSwing=function() return needed end,
+        OnEvent=function(_,event) if event=="UNIT_ATTACK_SPEED" then needed=true end end,
+        UpdateFrameState=function() needed=false end,
+    })
+    manager:UpdateSharedEventRegistration()
+    T.ok(manager:IsEventRegistered("UNIT_ATTACK_SPEED"))
+    T.eq(manager:ShouldRegisterSwingEvent(),false)
+    manager:OnEvent("UNIT_ATTACK_SPEED","player")
+    T.ok(manager:IsEventRegistered("PLAYER_SWING"))
+    enabled=false
+    manager:OnShowSwingTimerCVarChanged()
+    T.eq(manager:IsEventRegistered("UNIT_ATTACK_SPEED"),false)
+    T.eq(manager:IsEventRegistered("PLAYER_SWING"),false)
+    T.eq(needed,false)
+end)
+interfaceTest("mail page controls fetch before redraw",function()
+    local trace={}
+    local inbox={pageNum=1}
+    H.stub(_G,"InboxFrame",inbox)
+    function inbox:GetMoreMail() trace[#trace+1]="get"..self.pageNum end
+    function inbox:Update() trace[#trace+1]="draw"..self.pageNum end
+    local b=Mixin(CreateFrame("Button"),InboxNextPageMixin)
+    b:Disable()
+    b:OnClick()
+    b:Enable()
+    b:OnClick()
+    Mixin(b,InboxPrevPageMixin)
+    b:OnClick()
+    T.same(trace,{"get2","draw2","get1","draw1"})
+end)
+
 local function padPage(name,fn)
     test("pad page gaps: "..name,function()
         local st=uisClient("forever",H.uiSourceDir("forever"))

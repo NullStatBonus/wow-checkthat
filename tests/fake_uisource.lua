@@ -172,6 +172,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_GuildControlUI", "Blizzard_GuildRename", "Blizzard_Communities", "Blizzard_AddFriend", "Blizzard_SocialUIShared", "Blizzard_FriendsFrame",
     "Blizzard_QuickJoin", "Blizzard_RecentAllies", "Blizzard_RecruitAFriend", "Blizzard_SocialUI",
     "Blizzard_RaidFrame", "Blizzard_CompactRaidFrames", "Blizzard_TimeManager",
+    "Blizzard_TokenUI", "Blizzard_BuffFrame", "Blizzard_StatusTrackingBar", "Blizzard_SwingTimer", "Blizzard_MailFrame",
     "Blizzard_GameTooltip", "Blizzard_AutoComplete", "Blizzard_GroupFinder", "Blizzard_GroupFinder_VanillaStyle",
     "Blizzard_QueueStatusFrame", "Blizzard_WorldMap", "Blizzard_NamePlates", "Blizzard_GamepadSmartNavigation",
     "Blizzard_MicroMenu", "Blizzard_Gamepad", "Blizzard_GamepadActionBars", "Blizzard_GamepadTargeting",
@@ -469,6 +470,10 @@ function M.sandbox(index, st, late)
             if loading and currentAddon == "Blizzard_ObjectiveTracker" and k == "EventUtil" then
                 return { ContinueAfterAllEvents = function() end }
             end
+            -- Register only the mail definitions. The fixture owns interaction events.
+            if loading and currentAddon == "Blizzard_MailFrame" and k == "RegisterPlayerInteraction" then
+                return function() end
+            end
             -- Keep the class flyout definitions without starting login setup.
             if loading and currentAddon == "Blizzard_GamepadActionBars" and k == "EventUtil" then
                 return { ContinueOnPlayerLogin = function() end }
@@ -560,6 +565,11 @@ function M.sandbox(index, st, late)
                 entry.bytecode, entry.text = string.dump(chunk), nil
             end
             local ok, scope = nil, E
+            -- The currency panel registers itself at load. A partial checkout
+            -- must not overwrite the fixture's existing panel registration.
+            if chunk and id:match("^Blizzard_TokenUI/.*Blizzard_TokenUI%.lua$") then
+                scope = setmetatable({ UIPanelWindows = {} }, { __index = E, __newindex = E })
+            end
             local audioManager = id == "Blizzard_CombatAudioAlerts/Blizzard_CombatAudioAlertManager.lua"
             -- The CVar registry is a private SharedXMLBase frame. Keep its live cache
             -- and callbacks local to these helpers. Era also loads the constants there.

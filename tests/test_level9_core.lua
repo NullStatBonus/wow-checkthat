@@ -10038,4 +10038,135 @@ padBarTest("override changes pages, restores icon and restarts sequences",functi
     T.ok(owner.refreshed and owner.changed)
 end)
 
+for _,client in ipairs({"era","forever"}) do
+    local function check(name,fn)
+        test("setting input gaps: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+            st.onUIFailure=function(path) error("settings input source failed "..path) end
+            local cat=Settings.RegisterVerticalLayoutCategory("Test")
+            local toggle=Settings.RegisterAddOnSetting(cat,"CT_INPUT","active",{},"boolean","Active",false)
+            local amount=Settings.RegisterAddOnSetting(cat,"CT_AMOUNT","amount",{},"number","Amount",2)
+            fn(toggle,amount,cat)
+        end)
+    end
+    local function row(template,i)
+        local r=CreateFrame("Frame",nil,UIParent,template)
+        r.GetElementData=function() return i end
+        if template=="SettingsListSectionHeaderTemplate" then
+            -- The fake FontString has no native SetTextToFit implementation.
+            if H.uiSourceDir(client) then r.Title.SetTextToFit=r.Title.SetText end
+        elseif not r.cbrHandles then r:OnLoad() end
+        r:Init(i)
+        return r
+    end
+    local function init(template,setting,options)
+        return Settings.CreateSettingInitializer(template,Settings.CreateSettingInitializerData(setting,options,"Hint"))
+    end
+    check("checkbox intercept and disabled alternative",function(toggle)
+        local template="SettingsCheckboxControlTemplate"
+        local i=init(template,toggle,function() return {{value=false,disabled=true}} end)
+        local r=row(template,i)
+        i.GetSettingIntercept=function() return function(v) return v end end
+        r.Checkbox:SetChecked(true)
+        r.Checkbox:Click()
+        T.eq(r.Checkbox:GetChecked(),false)
+        T.eq(toggle:GetValue(),false)
+        toggle:SetValue(true)
+        T.ok(r.Checkbox:GetChecked())
+        r:EvaluateState()
+        T.eq(r.Checkbox:IsEnabled(),false)
+        r:Release()
+        T.ok(r.cbrHandles:IsEmpty())
+        T.eq(r.Checkbox:GetScript("OnClick"),nil)
+    end)
+    check("slider and combined setting callbacks",function(toggle,amount)
+        local options=Settings.CreateSliderOptions(0,10,1)
+        local template="SettingsSliderControlTemplate"
+        local slider=row(template,init(template,amount,options))
+        local r=row("SettingsCheckboxSliderControlTemplate",
+            CreateSettingsCheckboxSliderInitializer(toggle,"Enabled","Enable",amount,options,"Amount","Slide"))
+        T.eq(r:GetSettings()[2],amount)
+        local function enabled(c) return (c.IsSliderEnabled or c.IsEnabled)(c) end
+        T.eq(enabled(r.SliderWithSteppers),false)
+        if client=="forever" then
+            H.stub(SmartNavigation,"GetCurrentButton",function() return r end)
+            local keys=r.bindingGroup.promptedBindingsByKey
+            keys[GAMEPAD_DPAD_RIGHT][1]:TriggerBinding(1,true)
+            T.eq(amount:GetValue(),2)
+        end
+        toggle:SetValue(true)
+        T.ok(enabled(r.SliderWithSteppers))
+        if client=="forever" then T.eq(r:NarrationGetDescription(),"Slide") end
+        r.SliderWithSteppers:OnStepperClicked(true)
+        T.eq(amount:GetValue(),3)
+        T.eq(slider.SliderWithSteppers.Slider:GetValue(),3)
+        slider:OnSliderValueChanged(7)
+        T.eq(r.SliderWithSteppers.Slider:GetValue(),7)
+        r:Release()
+        slider:Release()
+        T.ok(r.cbrHandles:IsEmpty() and slider.cbrHandles:IsEmpty())
+    end)
+    check("button label, alignment and click requirements",function(toggle)
+        local n=0
+        local function click() n=n+1 end
+        local i=CreateSettingsButtonInitializer("Open",function() return "Map" end,click,"Hint",false)
+        i.data.buttonAlignment="RIGHT"
+        local r=row("SettingButtonControlTemplate",i)
+        T.eq(r.Button:GetText(),"Map")
+        T.eq(r.Button:GetPoint(),client=="era" and "LEFT" or "RIGHT")
+        r.Button:Click()
+        r:Release()
+        T.eq(r.Button:GetScript("OnClick"),nil)
+        local template="SettingsCheckboxWithButtonControlTemplate"
+        i=init(template,toggle)
+        i.data.buttonText,i.data.OnButtonClick,i.data.clickRequiresSet="Apply",click,true
+        r=row(template,i)
+        T.eq(r.Button:IsEnabled(),false)
+        r:OnCheckboxValueChanged(true)
+        T.ok(r.Button:IsEnabled())
+        r.Button:Click()
+        T.eq(n,2)
+        r:Release()
+        T.eq(r.Button:GetScript("OnClick"),nil)
+    end)
+    check("swatch click, cancel and inverted requirement",function(toggle,_,cat)
+        local template="SettingsColorSwatchControlTemplate"
+        local color=Settings.RegisterAddOnSetting(cat,"CT_COLOR","color",{},"string","Color","ffff0000")
+        local r=row(template,init(template,color))
+        local info
+        H.stub(ColorPickerFrame,"SetupColorPickerAndShow",function(_,v) info=v end)
+        H.stub(ColorPickerFrame,"GetColorRGB",function() return 0,1,0 end)
+        H.stub(ColorPickerFrame,"GetPreviousValues",function() return 1,0,0 end)
+        r.ColorSwatch:Click()
+        T.eq(info.r,1)
+        info.swatchFunc()
+        T.eq(color:GetValue(),"ff00ff00")
+        info.cancelFunc()
+        T.eq(color:GetValue(),"ffff0000")
+        r:Release()
+        T.eq(r.ColorSwatch:GetScript("OnClick"),nil)
+        local i=CreateSettingsCheckboxWithColorSwatchInitializer(toggle,"Hint",function() end,true,true)
+        r=row("SettingsCheckboxWithColorSwatchControlTemplate",i)
+        T.ok(r.ColorSwatch:IsEnabled())
+        r:OnCheckboxValueChanged(true)
+        T.eq(r.ColorSwatch:IsEnabled(),false)
+        r:Release()
+        T.eq(r.ColorSwatch:GetScript("OnClick"),nil)
+    end)
+    check("section header follows text updates on Forever",function()
+        local title="A"
+        local i=CreateSettingsListSectionHeaderInitializer("Title","Help")
+        i.customNameUpdateFunc=function() return title end
+        local r=row("SettingsListSectionHeaderTemplate",i)
+        T.eq(r.Title:GetText(),client=="era" and "Title" or "A")
+        if client=="forever" then
+            title="B"
+            r:OnEvent("SETTINGS_HEADER_TEXT_UPDATE")
+            T.eq(r:NarrationGetName(),"B")
+        end
+    end)
+end
+
 W.finish()
