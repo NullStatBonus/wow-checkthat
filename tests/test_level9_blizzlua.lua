@@ -452,6 +452,104 @@ test("event group: heirloom queue and targeting, loot quality, macro, reset and 
 end)
 
 for _,client in ipairs({"era","forever"}) do
+    local label="lfg listing gaps: "..client.." "
+    local function listing()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+        st.onUIFailure=function(path) error("listing source failed: "..path) end
+        local function activity(name,category,group)
+            return {fullName=name,shortName=name,categoryID=category,groupFinderActivityGroupID=group,
+                minLevelSuggestion=0,maxLevelSuggestion=0,maxNumPlayers=5,orderIndex=1}
+        end
+        st.character.state().lfg={authenticated=true,categories={[2]={name="Dungeons",autoChooseActivity=false},
+            [120]={name="Custom",autoChooseActivity=true}},groups={[3]={name="Instances",categoryID=2,orderIndex=1}},
+            activities={[11]=activity("A",2,3),[12]=activity("B",2,3),[21]=activity("C",120,0)},
+            savedRoles={tank=true,healer=false,dps=false}}
+        local f=LFGListingFrame
+        st.fireEvent=function(event,...)
+            for _,b in ipairs({f,f.PostButton,f.BackButton,f.GroupRoleButtons.RolePollButton}) do
+                if b:IsEventRegistered(event) then b:GetScript("OnEvent")(b,event,...) end
+            end
+            return 1
+        end
+        return f
+    end
+    test(label.."category, activity group, solo roles and back",function()
+        local f=listing()
+        T.eq(f.viewState,1)
+        T.eq(f.SoloRoleButtons.Tank.CheckButton:GetChecked(),true)
+        f.SoloRoleButtons.Healer:Click()
+        T.eq(C_LFGListRoles.GetRoles().healer,true)
+        f.SoloRoleButtons.Tank:Click()
+        f.SoloRoleButtons.Healer:Click()
+        T.eq(C_LFGListRoles.GetRoles().tank,false)
+        T.eq(f.SoloRoleButtons.Healer.CheckButton:GetChecked(),true)
+        T.eq(f.BackButton:IsEnabled(),false)
+        f.CategoryView.CategoryButtons[1]:Click()
+        T.eq(f:GetCategorySelection(),2)
+        T.eq(f.viewState,2)
+        f:ToggleActivity(88,false,true)
+        T.eq(f.selectedActivities,0)
+        f:ToggleActivity(11,false,true)
+        T.eq(f:IsAnyActivityForActivityGroupSelected(3),true)
+        T.eq(f:AreAllActivitiesForActivityGroupSelected(3),false)
+        f:SetAllActivitiesForActivityGroup(3,true,true)
+        T.eq(f.selectedActivities,2)
+        T.eq(f:AreAllActivitiesSelected(),true)
+        T.eq(f.dirty,true)
+        f.BackButton:Click()
+        T.eq(f:GetCategorySelection(),nil)
+        T.eq(f.dirty,false)
+    end)
+    test(label.."activity provider, group checks and filtered rows",function()
+        local f=listing()
+        f:Show()
+        f:SetCategorySelection(2)
+        local nodes=f.ActivityView.ScrollBox:GetDataProvider():GetRootNode():GetNodes()
+        local group=nodes[#nodes]
+        T.eq(group:GetData().activityGroupID,3)
+        T.eq(#group:GetNodes(),2)
+        T.eq(group:GetNodes()[1]:GetData().name,"A")
+        local row=CreateFrame("Frame",nil,f.ActivityView,"LFGListingActivityRowTemplate")
+        LFGListingActivityView_InitActivityGroupButton(row,group:GetData(),false)
+        T.eq(row.CheckButton:GetChecked(),false)
+        f:SetActivity(11,true,false,true)
+        LFGListingActivityView_InitActivityGroupButton(row,group:GetData(),false)
+        T.eq(row.CheckButton:GetChecked(),true)
+        LFGListingActivityView_InitActivityButton(row,group:GetNodes()[1]:GetData())
+        T.eq(row.NameButton.Name:GetText(),"A")
+        T.eq(row.Level:IsShown(),true)
+        f:ActivityFiltersChanged()
+        T.eq(f:IsActivitySelected(11),false)
+    end)
+    test(label.."custom comment gates post, active listing reloads and unlists",function()
+        local f=listing()
+        f:SetCategorySelection(120)
+        T.eq(f:IsActivitySelected(21),true)
+        if client=="forever" then
+            LFGListingActivityView_OnPlayStyleSelectedInternal(f.ActivityView,Enum.LFGEntryGeneralPlaystyle.Learning)
+        end
+        local edit=f.ActivityView.Comment.EditBox
+        f:SetDirty(true)
+        T.eq(f.PostButton:IsEnabled(),false)
+        edit:SetText("Welcome")
+        LFGListingComment_OnTextChanged(edit,true)
+        T.eq(f.PostButton:IsEnabled(),true)
+        f.NewPlayerFriendlyButton:Click()
+        f.PostButton:Click()
+        local entry=C_LFGList.GetActiveEntryInfo()
+        T.eq(entry.activityIDs[1],21)
+        T.eq(entry.newPlayerFriendly,true)
+        T.eq(LFGParentFrame.selectedTab,2)
+        T.eq(f.dirty,false)
+        T.eq(f.BackButton:GetText(),LFG_LIST_UNLIST)
+        f.BackButton:Click()
+        T.eq(C_LFGList.HasActiveEntryInfo(),false)
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
     local label="portrait gaps: "..client.." "
     local function start()
         T.finally(H.snapshot())

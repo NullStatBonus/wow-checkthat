@@ -16,6 +16,189 @@ local function uisClient(client, source, clock)
 end
 
 for _,client in ipairs({"era","forever"}) do
+    local label="social menu gaps: "..client.." "
+    local function setup()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure=function(path) error(path) end
+        local role=Enum.ClubRoleIdentifier
+        local ctx={clubInfo={clubId=42,clubType=Enum.ClubType.Character},
+            clubMemberInfo={memberId=7,name="Scout",role=role.Member},
+            clubPrivileges={kickableRoleIds={role.Member},canSetOtherMemberNote=true},
+            clubAssignableRoles={role.Leader,role.Moderator}}
+        return st,ctx,role
+    end
+    test(label.."zero activity group excludes children already in the tree",function()
+        local st=setup()
+        st.character.state().lfg={activities={
+            [1]={categoryID=2,groupFinderActivityGroupID=3,minLevelSuggestion=12,mapID=4},
+            [2]={categoryID=2},[3]={categoryID=2,groupFinderActivityGroupID=0},[4]={categoryID=5}}}
+        T.same(C_LFGList.GetAvailableActivities(2),{1,2,3})
+        T.same(C_LFGList.GetAvailableActivities(2,3),{1})
+        T.same(C_LFGList.GetAvailableActivities(2,0),{2,3})
+        local a=C_LFGList.GetActivityInfoTable(1)
+        T.eq(a.minLevelSuggestion,12); T.eq(a.mapID,4)
+        T.eq(a.maxLevelSuggestion,0)
+        T.eq(a.filters,0); T.eq(a.isHeroicActivity,false)
+        T.eq(a.isNormalActivity,false); T.eq(a.useDungeonRoleExpectations,false)
+        T.eq(a.difficultyID,0); T.eq(a.redirectedDifficultyID,0)
+    end)
+    test(label.."group listing keeps current and saved role choices separate on read",function()
+        local st=setup()
+        local api=C_LFGListRoles
+        local state=st.character.state()
+        local fallback
+        H.stub(st,"onDefault",function(name) fallback=name end)
+        T.same(api.GetRoles(),{tank=false,healer=false,dps=false})
+        T.eq(fallback,"C_LFGListRoles.GetRoles")
+        local choice={tank=true,healer=true,dps=true}
+        T.eq(api.SetRoles(choice,true),false)
+        T.eq(fallback,"C_LFGListRoles.SetRoles")
+        state.lfg={selectedRoles=false,savedRoles=false}
+        T.eq(select("#",api.GetRoles()),0)
+        T.eq(select("#",api.GetSavedRoles()),0)
+        state.lfg={roles={tank=true,healer=false,damage=true},
+            savedRoles={tank=true,healer=false,dps=false},selectedRoles={tank=false,healer=true,dps=false}}
+        T.ok(api.GetSavedRoles().tank and api.GetRoles().healer)
+        local events={}
+        H.stub(st,"fireEvent",function(event) events[#events+1]=event end)
+        T.ok(api.SetRoles(choice,true))
+        choice.tank=false
+        local saved=api.GetSavedRoles()
+        T.same(saved,{tank=true,healer=false,dps=true})
+        saved.dps=false
+        T.ok(api.GetRoles().dps and api.GetSavedRoles().dps)
+        T.same(events,{"LFG_LIST_ROLE_UPDATE"})
+        T.ok(api.SetRoles(api.GetRoles()))
+        T.eq(#events,1)
+        T.eq(api.SetRoles({tank=true}),false)
+        T.eq(api.SetRoles({tank=false,healer=true,dps=false},true),false)
+        T.same(api.GetRoles(),{tank=true,healer=false,dps=true})
+        T.eq(#events,1)
+    end)
+    test(label.."stock panel title and control methods load without guessed children",function()
+        local st=setup()
+        local start=#(st.frames.guessedKeysList or {})
+        local f=CommunitiesFrame
+        for i=start+1,#(st.frames.guessedKeysList or {}) do error(st.frames.guessedKeysList[i]) end
+        T.eq(f:GetTitleText():GetText(),COMMUNITIES_FRAME_TITLE)
+        local controls=f.CommunitiesControlFrame
+        T.eq(controls:GetCommunitiesFrame(),f)
+        T.eq(controls:GetScript("OnShow"),controls.OnShow)
+        controls:Show()
+        controls:Update()
+        T.eq(controls.CommunitiesSettingsButton:IsShown(),false)
+    end)
+    test(label.."role menu assigns only the selected member and closes",function()
+        local _,c,role=setup()
+        local menu=UnitPopupCommunitiesRoleButtonMixin
+        T.ok(menu:CanShow(c))
+        local seen
+        H.stub(C_Club,"AssignMemberRole",function(...) seen={...} end)
+        local entries=menu:GetEntries()
+        for i,key in ipairs({"Owner","Leader","Moderator","Member"}) do
+            local e=entries[i]
+            T.eq(e:GetRoleIdentifier(),role[key])
+            T.eq(e:IsChecked(c),i==4)
+            T.eq(e:CanShow(c),i==2 or i==3)
+        end
+        T.eq(entries[3]:OnClick(c),MenuResponse.Close)
+        T.same(seen,{42,7,role.Moderator})
+        c.clubAssignableRoles={}
+        T.eq(menu:CanShow(c),false)
+    end)
+    test(label.."notes, removal and owner departure keep confirmation boundaries",function()
+        local _,c,role=setup()
+        local note,kick,leave=UnitPopupCommunitiesMemberNoteButtonMixin,UnitPopupCommunitiesKickFriendButtonMixin,UnitPopupCommunitiesLeaveButtonMixin
+        local popup,warning
+        H.stub(_G,"StaticPopup_Show",function(which,name,_,data) popup={which,name,data} end)
+        H.stub(_G,"GetCurrentRegionName",function() return "US" end)
+        H.stub(UIErrorsFrame,"AddMessage",function(_,text) warning=text end)
+        T.ok(note:CanShow(c) and kick:CanShow(c))
+        note:OnClick(c)
+        T.same(popup,{"SET_COMMUNITY_MEMBER_NOTE","Scout",{clubId=42,memberId=7}})
+        kick:OnClick(c)
+        T.same(popup[3],{clubType=c.clubInfo.clubType,clubId=42,memberId=7,name="Scout"})
+        c.clubMemberInfo.isSelf=true
+        T.ok(not note:CanShow(c) and not kick:CanShow(c) and leave:CanShow(c))
+        local members={7,8}
+        H.stub(C_Club,"GetClubMembers",function() return members end)
+        leave:OnClick(c); T.eq(popup[1],"CONFIRM_LEAVE_COMMUNITY")
+        c.clubMemberInfo.role=role.Owner
+        popup=nil
+        leave:OnClick(c)
+        T.eq(popup,nil); T.eq(warning,COMMUNITIES_LIST_TRANSFER_OWNERSHIP_FIRST)
+        members[2]=nil
+        leave:OnClick(c); T.eq(popup[1],"CONFIRM_LEAVE_AND_DESTROY_COMMUNITY")
+    end)
+    test(label.."guild menu uses client identity and confirmation arguments",function()
+        local _,c=setup()
+        local promote,leave,settings=UnitPopupGuildPromoteButtonMixin,UnitPopupGuildGuildsLeaveButtonMixin,UnitPopupGuildSettingButtonMixin
+        local leader,popup=true
+        H.stub(_G,"IsGuildLeader",function() return leader end)
+        H.stub(_G,"StaticPopup_Show",function(...) popup={...} end)
+        H.stub(_G,"GetGuildInfo",function() return "Test Guild" end)
+        H.stub(_G,"UnitFullName",function() return "Scout","Realm" end)
+        c.name="Scout"
+        c[client=="era" and "server" or "surname"]="Realm"
+        c.clubMemberInfo.isSelf=true
+        T.ok(settings:CanShow(c))
+        T.eq(promote:CanShow(c),false)
+        T.eq(leave:CanShow(c),false)
+        c.name="Member"
+        T.ok(promote:CanShow(c))
+        promote:OnClick(c)
+        T.eq(popup[1],"CONFIRM_GUILD_PROMOTE")
+        T.eq(popup[2],UnitPopupSharedUtil.GetFullPlayerName(c))
+        T.eq(popup[4],popup[2])
+        leader=false
+        T.ok(leave:CanShow(c))
+        T.eq(promote:CanShow(c),false)
+        leave:OnClick(c)
+        T.same(popup,{"CONFIRM_GUILD_LEAVE","Test Guild"})
+    end)
+    test(label.."community favorites and notifications use the selected club",function()
+        local _,c=setup()
+        local fav=UnitPopupCommunitiesFavoriteButtonMixin
+        local seen
+        H.stub(CommunitiesFrame.CommunitiesList,"SetFavorite",function(_,...) seen={...} end)
+        H.stub(CommunitiesFrame,"ShowNotificationSettingsDialog",function(_,id) seen=id end)
+        T.eq(fav:GetText(c),COMMUNITIES_LIST_DROP_DOWN_FAVORITE)
+        fav:OnClick(c); T.same(seen,{42,true})
+        c.clubInfo.favoriteTimeStamp=0
+        T.eq(fav:GetText(c),COMMUNITIES_LIST_DROP_DOWN_UNFAVORITE)
+        fav:OnClick(c); T.same(seen,{42,false})
+        UnitPopupCommunityNotificationButtonMixin:OnClick(c); T.eq(seen,42)
+    end)
+    test(label.."invite stream selection, settings rights and message deletion",function()
+        local _,c=setup()
+        local invite,settings,delete=UnitPopupCommunityInviteButtonMixin,UnitPopupCommunitiesSettingButtonMixin,UnitPopupDeleteCommunityMessageButtonMixin
+        local rights={canSendInvitation=true,canSetAvatar=true,canDestroyOwnMessage=true}
+        local streams={{streamId=2},{streamId=4,streamType=Enum.ClubStreamType.General}}
+        local seen
+        H.stub(C_Club,"GetClubPrivileges",function() return rights end)
+        H.stub(C_Club,"GetStreams",function() return streams end)
+        H.stub(CommunitiesUtil,"OpenInviteDialog",function(...) seen={...} end)
+        T.ok(invite:CanShow(c) and settings:CanShow(c))
+        invite:OnClick(c); T.same(seen,{42,4})
+        streams[2]=nil
+        invite:OnClick(c); T.same(seen,{42,2})
+        UnitPopupGuildInviteButtonMixin:OnClick(c)
+        T.same(seen,{42,streams[1]})
+        T.eq(delete:CanShow(c),false)
+        c.communityClubID,c.communityStreamID,c.communityEpoch,c.communityPosition=42,2,3,4
+        local message={author={isSelf=false}}
+        H.stub(C_Club,"GetMessageInfo",function() return message end)
+        H.stub(C_Club,"DestroyMessage",function(...) seen={...} end)
+        T.eq(delete:CanShow(c),false)
+        message.author.isSelf=true
+        T.ok(delete:CanShow(c))
+        delete:OnClick(c); T.same(seen,{42,2,{epoch=3,position=4}})
+        message.destroyed=true
+        T.eq(delete:CanShow(c),false)
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
     local label="script animation gaps: "..client.." "
     local function region()
         local st=uisClient(client,H.uiSourceDir(client),{start=0})

@@ -52,6 +52,8 @@ return { client="era", build="1.15.9.71313",
     {"MoneyFormatterConfigMixin","fake_moneydisplay.lua","GetDenominationAbbreviation GetDenominationAtlas GetDenominationFullText GetDisplayMode GetMinDenomination GetShowMinDenominationAtZero GetTextureMarkupOptions GetValueFormatter GetZeroDisplayMode GetZeroDisplayText Init SetDisplayMode SetMinDenomination SetShowMinDenominationAtZero SetTextureMarkupOptions SetValueFormatter SetZeroDisplayMode SetZeroDisplayText","GameTooltipMoneyFormat"},
     -- Blizzard_NamePlates/Blizzard_NamePlateComponent.lua
     {"NamePlateComponentMixin","fake_platedriver.lua","IsShowOnlyName IsWidgetsOnlyMode SetShowOnlyName SetWidgetsOnlyMode","NamePlateAurasMixin NamePlateCastingBarMixin NamePlateClassificationFrameMixin NamePlateHealthBarMixin NamePlateRaidTargetMixin"},
+    -- Blizzard_UnitFrame/Shared/PartyMemberFrame.lua
+    {"PartyMemberAuraMixin","fake_partyframes.lua","ParseAllAuras UpdateAurasInternal UpdateMemberAuras","PetFrameMixin"},
     -- Blizzard_SharedXMLBase/ProxyUtil.lua
     {"ProxyConvertableMixin","fake_blizzard.lua","ToProxy","MenuMixin"},
     -- Blizzard_SharedXML/Shared/Scroll/ScrollBoxLinearView.lua

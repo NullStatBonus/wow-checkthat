@@ -281,3 +281,167 @@ for i,row in ipairs({{"Tank","TANK","Tank"},{"Healer","HEALER","Healer"},{"Dps",
         end,
     })
 end
+
+-- Blizzard_UnitPopupShared/UnitPopupSharedButtonMixins.lua. Menu actions
+-- dispatch to the current club service or request a confirmation.
+button("CommunitiesRole",{CanShow=function(_,c)
+    return c.clubAssignableRoles and #c.clubAssignableRoles>0
+end})
+for _,key in ipairs({"Owner","Leader","Moderator","Member"}) do
+    button("CommunitiesRole"..key,{
+        GetRoleIdentifier=function() return Enum.ClubRoleIdentifier[key] end,
+        IsChecked=function(self,c) return c.clubMemberInfo.role==self:GetRoleIdentifier() end,
+        CanShow=function(self,c) return c.clubAssignableRoles and tContains(c.clubAssignableRoles,self:GetRoleIdentifier()) end,
+        OnClick=function(self,c)
+            C_Club.AssignMemberRole(c.clubInfo.clubId,c.clubMemberInfo.memberId,self:GetRoleIdentifier())
+            return MenuResponse.Close
+        end,
+    })
+end
+button("CommunitiesLeave",{
+    CanShow=function(_,c)
+        if not c.clubInfo then return false end
+        return c.clubMemberInfo and c.clubMemberInfo.isSelf
+    end,
+    OnClick=function(_,c)
+        local info,member=c.clubInfo,c.clubMemberInfo
+        if #C_Club.GetClubMembers(info.clubId)==1 then
+            StaticPopup_Show("CONFIRM_LEAVE_AND_DESTROY_COMMUNITY",nil,nil,info)
+        elseif member.isSelf and member.role==Enum.ClubRoleIdentifier.Owner then
+            UIErrorsFrame:AddMessage(COMMUNITIES_LIST_TRANSFER_OWNERSHIP_FIRST,RED_FONT_COLOR:GetRGBA())
+        else
+            StaticPopup_Show("CONFIRM_LEAVE_COMMUNITY",nil,nil,info)
+        end
+    end,
+})
+button("CommunitiesBtagFriend",{
+    CanShow=function(_,c)
+        local util=UnitPopupSharedUtil
+        local tag=util.HasBattleTag()
+        if not tag or not c.clubInfo or not c.clubMemberInfo or c.clubMemberInfo.isSelf then return false end
+        local own,player=util.GetIsLocalPlayer(c),util.IsPlayer(c)
+        if era then return util.CanAddBNetFriend(c,own,tag,player) end
+        return util.CanAddBNetFriend(c,own,tag,player,Enum.BattleNetFriendLevel.BattleTag)
+    end,
+    OnClick=function(_,c) C_Club.SendBattleTagFriendRequest(c.clubInfo.clubId,c.clubMemberInfo.memberId) end,
+})
+button("CommunitiesKickFriend",{
+    CanShow=function(_,c)
+        if not c.clubInfo or not c.clubMemberInfo or c.clubMemberInfo.isSelf then return false end
+        return CommunitiesUtil.CanKickClubMember(c.clubPrivileges,c.clubMemberInfo)
+    end,
+    OnClick=function(_,c)
+        local club,m=c.clubInfo,c.clubMemberInfo
+        StaticPopup_Show("CONFIRM_REMOVE_COMMUNITY_MEMBER",nil,nil,
+            {clubType=club.clubType,clubId=club.clubId,name=m.name,memberId=m.memberId})
+    end,
+})
+button("CommunitiesMemberNote",{
+    CanShow=function(_,c)
+        if GetCurrentRegionName()=="CN" or not c.clubInfo or not c.clubMemberInfo then return false end
+        local key=c.clubMemberInfo.isSelf and "canSetOwnMemberNote" or "canSetOtherMemberNote"
+        return not not c.clubPrivileges[key]
+    end,
+    OnClick=function(_,c)
+        StaticPopup_Show("SET_COMMUNITY_MEMBER_NOTE",c.clubMemberInfo.name,nil,
+            {clubId=c.clubInfo.clubId,memberId=c.clubMemberInfo.memberId})
+    end,
+})
+button("CommunitiesFavorite",{
+    GetText=function(_,c)
+        return c.clubInfo.favoriteTimeStamp and COMMUNITIES_LIST_DROP_DOWN_UNFAVORITE or COMMUNITIES_LIST_DROP_DOWN_FAVORITE
+    end,
+    OnClick=function(_,c) CommunitiesFrame.CommunitiesList:SetFavorite(c.clubInfo.clubId,c.clubInfo.favoriteTimeStamp==nil) end,
+})
+button("CommunitiesSetting",{
+    CanShow=function(_,c)
+        if not c.clubInfo then return false end
+        local p=C_Club.GetClubPrivileges(c.clubInfo.clubId)
+        return p.canSetName or p.canSetDescription or p.canSetAvatar or p.canSetBroadcast
+    end,
+    OnClick=function(_,c) OpenCommunitiesSettingsDialog(c.clubInfo.clubId) end,
+})
+button("CommunityNotification",{OnClick=function(_,c) CommunitiesFrame:ShowNotificationSettingsDialog(c.clubInfo.clubId) end})
+button("ClearCommunityNotification",{OnClick=function(_,c) CommunitiesUtil.ClearAllUnreadNotifications(c.clubInfo.clubId) end})
+local function inviteStream(c,guild)
+    local id=c.clubInfo.clubId
+    local rows=C_Club.GetStreams(id)
+    -- The guild menu passes the first row itself if neither preferred type exists.
+    local stream=rows[1]
+    if stream and not guild then stream=stream.streamId end
+    for _,row in ipairs(rows) do
+        if row.streamType==Enum.ClubStreamType.General or row.streamType==Enum.ClubStreamType.Guild then
+            stream=row.streamId
+            break
+        end
+    end
+    if stream then CommunitiesUtil.OpenInviteDialog(id,stream) end
+end
+button("CommunityInvite",{
+    CanShow=function(_,c)
+        if not c.clubInfo then return false end
+        return C_Club.GetClubPrivileges(c.clubInfo.clubId).canSendInvitation
+    end,
+    OnClick=function(_,c) inviteStream(c,false) end,
+})
+button("GuildInvite",{
+    CanShow=function() return CanGuildInvite() end,
+    OnClick=function(_,c) inviteStream(c,true) end,
+})
+button("GuildSetting",{
+    CanShow=function() return IsGuildLeader() end,
+    OnClick=function()
+        if not era then GuildControlUI_Show(); return end
+        if not GuildControlUI then UIParentLoadAddOn("Blizzard_GuildControlUI") end
+        if not GuildControlUI:IsShown() then ShowUIPanel(GuildControlUI) end
+    end,
+})
+button("GuildPromote",{
+    CanShow=function(_,c)
+        if not IsGuildLeader() then return false end
+        local name,realm=UnitFullName("player")
+        return name~=c.name or realm~=c[era and "server" or "surname"]
+    end,
+    OnClick=function(_,c)
+        local name=U.GetFullPlayerName(c)
+        StaticPopup_Show("CONFIRM_GUILD_PROMOTE",name,nil,name)
+    end,
+})
+local function leaveGuild()
+    local name=GetGuildInfo("player")
+    StaticPopup_Show("CONFIRM_GUILD_LEAVE",name)
+end
+button("GuildLeave",{
+    CanShow=function(_,c) return c.name==UnitNameUnmodified("player") end,
+    OnClick=leaveGuild,
+})
+button("GuildGuildsLeave",{
+    CanShow=function(_,c)
+        if not (c.clubInfo and c.clubMemberInfo and c.clubMemberInfo.isSelf) then return false end
+        return not IsGuildLeader()
+    end,
+    OnClick=leaveGuild,
+})
+button("AddGuildBtagFriend",{
+    CanShow=function(_,c)
+        local own,tag,player=U.GetIsLocalPlayer(c),U.HasBattleTag(),U.IsPlayer(c)
+        if era then return U.CanAddBNetFriend(c,own,tag,player) end
+        return U.CanAddBNetFriend(c,own,tag,player,Enum.BattleNetFriendLevel.BattleTag)
+    end,
+    IsEnabled=function() return BNFeaturesEnabledAndConnected() end,
+    OnClick=function(_,c)
+        if select(2,BNGetInfo()) then BNCheckBattleTagInviteToGuildMember(U.GetFullPlayerName(c))
+        else StaticPopupSpecial_Show(CreateBattleTagFrame) end
+    end,
+})
+local function messageId(c) return {epoch=c.communityEpoch,position=c.communityPosition} end
+button("DeleteCommunityMessage",{
+    CanShow=function(_,c)
+        if not (c.communityClubID and c.communityStreamID and c.communityEpoch and c.communityPosition) then return false end
+        local m=C_Club.GetMessageInfo(c.communityClubID,c.communityStreamID,messageId(c))
+        if not m or m.destroyed then return false end
+        local p=C_Club.GetClubPrivileges(c.communityClubID)
+        return not not p[m.author.isSelf and "canDestroyOwnMessage" or "canDestroyOtherMessage"]
+    end,
+    OnClick=function(_,c) C_Club.DestroyMessage(c.communityClubID,c.communityStreamID,messageId(c)) end,
+})

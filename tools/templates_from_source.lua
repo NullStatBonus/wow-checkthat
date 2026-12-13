@@ -77,17 +77,23 @@ end
 local function read(checkout, client, previous)
     local skip = client == "era" and { "/Mainline/", "/Camelot/" } or { "/Classic/", "/Vanilla/" }
     local p = assert(io.popen("find '" .. checkout:gsub("'", "'\\''") .. "/Interface/AddOns' -name '*.xml' | sort"))
-    local files = {}
+    local files, glue = {}, {}
     for path in p:lines() do
         local ok = true
         for _, s in ipairs(skip) do if path:find(s, 1, true) then ok = false end end
         if ok then
             local f = io.open(path, "r")
             local text = f and f:read("*a"); if f then f:close() end
-            if text then addCustomTags(text); files[#files + 1] = text end
+            if text then
+                addCustomTags(text)
+                -- Character selection can reuse names from in-game templates.
+                local group = path:find("/Blizzard_GlueXML/", 1, true) and glue or files
+                group[#group + 1] = text
+            end
         end
     end
     p:close()
+    for _, text in ipairs(glue) do files[#files + 1] = text end
     local all = {}
     for _, text in ipairs(files) do
         for _, item in ipairs(X.items(X.parse(text), nil, true, true)) do

@@ -717,7 +717,9 @@ end})
 function st.setupCommunitiesFrame(f)
     if st.setupVoiceHeadset then st.setupVoiceHeadset(f.VoiceChatHeadset) end
     f:Hide()
-    Mixin(f,CommunitiesFrameMixin)
+    Mixin(f,TitledPanelMixin,CommunitiesFrameMixin)
+    local controls=Mixin(f.CommunitiesControlFrame,CommunitiesControlFrameMixin)
+    controls:SetScript("OnShow",controls.OnShow)
     f.GuildFinderFrame=ClubFinderGuildFinderFrame
     f.CommunityFinderFrame=ClubFinderCommunityAndGuildFinderFrame
     if not f.StreamDropdown:IsObjectType("DropdownButton") then

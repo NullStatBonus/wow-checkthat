@@ -120,6 +120,8 @@ return { client="forever", build="1.60.1.71346",
     {"OverrideLayoutFrameOnUpdateMixin","fake_widgetcontainer.lua","OnUpdate ShouldRegisterOnUpdate UpdateOnUpdateRegistration","EventToastManagerFrameMixin"},
     -- Blizzard_SharedXML/ModelSceneMixin.lua
     {"PanningModelSceneMixin","fake_modelscene.lua","TransitionToModelSceneID","CharacterModelSceneMixin"},
+    -- Blizzard_UnitFrame/Shared/PartyMemberFrame.lua
+    {"PartyMemberAuraMixin","fake_partyframes.lua","ParseAllAuras UpdateAurasInternal UpdateMemberAuras","PetFrameMixin"},
     -- Blizzard_SharedXMLBase/ProxyUtil.lua
     {"ProxyConvertableMixin","fake_blizzard.lua","ToProxy","MenuMixin"},
     -- Blizzard_SharedXML/Shared/Scroll/ScrollBoxLinearView.lua

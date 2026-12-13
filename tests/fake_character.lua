@@ -10402,6 +10402,8 @@ return function(env)
     def("C_LFGList.GetActivityInfoTable", function(_, id)
         local a = list((S.lfg or {}).activities)[id]
         if a then return fill(a, { fullName = "", shortName = "", categoryID = 0, groupFinderActivityGroupID = 0, ilvlSuggestion = 0, minLevel = 0,
+            filters = 0, minLevelSuggestion = 0, maxLevelSuggestion = 0, isHeroicActivity = false, isNormalActivity = false,
+            mapID = 0, difficultyID = 0, redirectedDifficultyID = 0, useDungeonRoleExpectations = false,
             maxNumPlayers = 0, displayType = 0, orderIndex = 0, useHonorLevel = false, showQuickJoinToast = false, isMythicPlusActivity = false,
             isRatedPvpActivity = false, isCurrentRaidActivity = false, isPvpActivity = false, isMythicActivity = false, allowCrossFaction = false }) end
     end)
@@ -10469,7 +10471,7 @@ return function(env)
         local function ordered(records, category, group)
             local ids = {}
             for id, a in pairs(list(records)) do
-                if (not category or a.categoryID == category) and (not group or group == 0 or a.groupFinderActivityGroupID == group) then ids[#ids + 1] = id end
+                if (not category or a.categoryID == category) and (group == nil or (a.groupFinderActivityGroupID or 0) == group) then ids[#ids + 1] = id end
             end
             table.sort(ids, function(a, b)
                 local x, y = records[a].orderIndex or 0, records[b].orderIndex or 0
@@ -10487,6 +10489,42 @@ return function(env)
         d["C_LFGList.GetAvailableRoles"] = function()
             local r = lfg().roles or {}
             return r.tank == true, r.healer == true, r.damage == true
+        end
+        -- Vanilla-style listing reads all three flags at startup in both clients.
+        -- A false fixture exercises the documented no-result path.
+        local function roleChoice(key,apiName)
+            local row=lfg()[key]
+            if row==false then return end
+            if row then return copy(row) end
+            if st.onDefault then st.onDefault(apiName) end
+            return {tank=false,healer=false,dps=false}
+        end
+        d["C_LFGListRoles.GetSavedRoles"]=function()
+            return roleChoice("savedRoles","C_LFGListRoles.GetSavedRoles")
+        end
+        d["C_LFGListRoles.GetRoles"]=function()
+            return roleChoice("selectedRoles","C_LFGListRoles.GetRoles")
+        end
+        d["C_LFGListRoles.SetRoles"]=function(roles,limit)
+            if type(roles)~="table" or limit~=nil and type(limit)~="boolean" then return false end
+            local selected={}
+            local allowed=lfg().roles
+            if limit and type(allowed)~="table" then
+                if st.onDefault then st.onDefault("C_LFGListRoles.SetRoles") end
+                return false
+            end
+            for _,key in ipairs({"tank","healer","dps"}) do
+                if type(roles[key])~="boolean" then return false end
+                selected[key]=roles[key] and (not limit or allowed[key=="dps" and "damage" or key]==true)
+            end
+            if not (selected.tank or selected.healer or selected.dps) then return false end
+            local state=edit()
+            local old=state.selectedRoles
+            state.selectedRoles,state.savedRoles=selected,copy(selected)
+            if not old or old.tank~=selected.tank or old.healer~=selected.healer or old.dps~=selected.dps then
+                fire("LFG_LIST_ROLE_UPDATE")
+            end
+            return true
         end
         function api.GetApplicationInfo(id)
             local r = result(id)
