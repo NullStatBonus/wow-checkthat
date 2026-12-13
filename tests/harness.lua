@@ -373,7 +373,8 @@ local ERA_CLASS_COLORS = { HUNTER = { 0.67, 0.83, 0.45 }, WARLOCK = { 0.53, 0.53
 local BLOCKED_IN_COMBAT = { SetAttribute = true, Show = true, Hide = true, SetShown = true, SetPoint = true,
     ClearAllPoints = true, SetSize = true, SetWidth = true, SetHeight = true, SetParent = true, SetScale = true }
 local function combatRestricted(frames,k)
-    return BLOCKED_IN_COMBAT[k] or frames.l9 and (k=="ClearAttribute" or k=="ClearAttributes")
+    return BLOCKED_IN_COMBAT[k] or frames.l9 and (k=="ClearAttribute" or k=="ClearAttributes"
+        or k=="SetCollapsesLayout" or k=="FocusEnter" or k=="FocusExit")
 end
 local function inCombat() return _G.InCombatLockdown and _G.InCombatLockdown() end
 

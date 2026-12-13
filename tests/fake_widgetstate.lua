@@ -412,6 +412,13 @@ function X.GetBottom(self) local r = rectOf(self); return r and r.b / effScale(s
 function X.GetTop(self) local r = rectOf(self); return r and (r.b + r.h) / effScale(self) or nil end
 function X.GetCenter(self) local r = rectOf(self); if r then local s = effScale(self); return (r.l + r.w / 2) / s, (r.b + r.h / 2) / s end end
 function X.IsRectValid(self) return rectOf(self) ~= nil end
+function X.Intersects(self, region)
+    local memo = {}
+    local a, b = rectOf(self, 0, memo), rectOf(region, 0, memo)
+    -- RectangleMixin:IntersectsRect includes touching edges. Both boxes use screen pixels.
+    return a ~= nil and b ~= nil and a.l <= b.l + b.w and b.l <= a.l + a.w
+        and a.b <= b.b + b.h and b.b <= a.b + a.h
+end
 function X.GetScaledRect(self)
     local r = rectOf(self)
     if r then return r.l, r.b, r.w, r.h end
@@ -589,7 +596,24 @@ local function scriptedMouse(k)
         end
     end
 end
-local mouseMethods = {MouseDown=scriptedMouse("MouseDown"), MouseUp=scriptedMouse("MouseUp")}
+function X.InterceptStartDrag(self, delegate)
+    local capture = rawget(self, "_frames8").dragCapture
+    return capture and capture:transfer(self, delegate) or false
+end
+function X.AbortDrag(self)
+    local capture = rawget(self, "_frames8").dragCapture
+    if capture then capture:abort(self) end
+end
+local function scriptedFocus(event)
+    return function(self, motion)
+        if X.HasAnyForbiddenAspects(self, Enum.ForbiddenAspect.ScriptedInput) then
+            error("Scripted input is forbidden", 2)
+        end
+        runScript(self, event, motion == nil or motion)
+    end
+end
+local mouseMethods = {MouseDown=scriptedMouse("MouseDown"), MouseUp=scriptedMouse("MouseUp"),
+    FocusEnter=scriptedFocus("OnEnter"), FocusExit=scriptedFocus("OnLeave")}
 local function implementation(frames,k)
     if frames.returns and frames.returns[k] and mouseMethods[k] then return mouseMethods[k] end
     return X[k]
@@ -770,6 +794,10 @@ function X.CanChangeAttribute(self)
     return not (type(self) == "table" and self.protected and inCombat)
 end
 function X.GetDebugName(self) return rawget(self, "name") or tostring(rawget(self, "kind") or "Frame") end
+function X.CollapsesLayout(self)
+    local flag = slots(self)["CollapsesLayout!"]
+    return flag and flag[1] or false
+end
 function X.IsCollapsed(self) local v = slots(self).Collapsed; return v and v[1] and true or false end
 
 -- Text

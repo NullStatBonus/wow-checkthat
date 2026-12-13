@@ -350,10 +350,13 @@ return function() return nil, nil, nil, nil, {
 
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_widget_actions_need_observable_behavior(self):
-        keys = [("widgetMethods", name) for name in ("RefreshCamera", "Intersects", "Raise", "MakeCurrentCameraCustom")]
+        keys = [("widgetMethods", name) for name in ("RefreshCamera", "Project3DPointTo2D", "Raise", "MakeCurrentCameraCustom")]
         for client in ("era", "forever"):
-            phases = [("widgetMethods", name) for name in ("MouseDown", "MouseUp")]
-            got = cov.probe(client, keys + phases)
+            phases = [("widgetMethods", name) for name in ("MouseDown", "MouseUp", "FocusEnter", "FocusExit")]
+            shared = [("widgetMethods", name) for name in ("Intersects", "CollapsesLayout", "AbortDrag", "InterceptStartDrag")]
+            got = cov.probe(client, keys + phases + shared)
+            for method in shared:
+                self.assertEqual(got[method][0], "modeled", (client, method, got[method]))
             for phase in phases:
                 self.assertEqual(got[phase][0] == "modeled", client == "forever", (client, phase, got[phase]))
             self.assertEqual([tuple(got[key]) for key in keys], [

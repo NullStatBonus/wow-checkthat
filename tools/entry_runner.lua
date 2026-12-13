@@ -1327,7 +1327,7 @@ function Runner.run(spec, opts)
                 if H.state9 and H.state9._dragRegistered and not H.state9._dragRegistered(frame, btn) then
                     return
                 end
-                local function fireDrag(ev, ...)
+                local function fireDrag(frame, ev, ...)
                     local sc = rawget(frame, "scripts")
                     local fn = type(sc) == "table" and sc[ev] or (type(frame.GetScript) == "function" and frame:GetScript(ev))
                     if type(fn) == "function" then
@@ -1342,7 +1342,34 @@ function Runner.run(spec, opts)
                         end
                     end
                 end
-                fireDrag("OnDragStart", btn)
+                -- ScrollUtil transfers the captured drag during OnDragStart so
+                -- the delegate still gets OnDragStop after the source hides.
+                local frames = cur.st.level9 and rawget(frame, "_frames8")
+                if frames then
+                    local capture = { owner = frame }
+                    function capture:transfer(source, delegate)
+                        if source ~= self.owner or not H.visible(source) then return false end
+                        if type(delegate) ~= "table" or rawget(delegate, "_frames8") ~= frames or not H.visible(delegate) then
+                            return false
+                        end
+                        self.owner = delegate
+                        return true
+                    end
+                    function capture:abort(owner)
+                        if self.owner ~= owner then return end
+                        self.owner = nil
+                        fireDrag(owner, "OnDragStop")
+                    end
+                    local previous = frames.dragCapture
+                    frames.dragCapture = capture
+                    local ok, err = pcall(fireDrag, frame, "OnDragStart", btn)
+                    frames.dragCapture = previous
+                    if not ok then error(err, 0) end
+                    frame = capture.owner
+                    if not frame then return end
+                else
+                    fireDrag(frame, "OnDragStart", btn)
+                end
                 -- Only move if the addon actually called StartMoving() on a movable frame (never manufacture movement).
                 local dragging = type(frame.IsDragging) == "function" and frame:IsDragging()
                 local movable = type(frame.IsMovable) ~= "function" or frame:IsMovable()
@@ -1353,7 +1380,7 @@ function Runner.run(spec, opts)
                         frame:SetPoint(pt, rel or rawget(_G, "UIParent"), rpt or pt, (tonumber(x) or 0) + (dx or 0), (tonumber(y) or 0) + (dy or 0))
                     end
                 end
-                fireDrag("OnDragStop")
+                fireDrag(frame, "OnDragStop")
             end,
             scroll = function(frame, delta)
                 cur.st.interactions = (cur.st.interactions or 0) + 1
