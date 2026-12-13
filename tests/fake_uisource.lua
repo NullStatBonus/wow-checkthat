@@ -168,6 +168,8 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_ManagedFrameSystem", "Blizzard_Minimap", "Blizzard_UIWidgets", "Blizzard_PagedContent", "Blizzard_ObjectiveTracker",
     "Blizzard_SpellSearch", "Blizzard_SharedTalentUI", "Blizzard_VisualAlerts", "Blizzard_CooldownViewer",
     "Blizzard_UIPanelTemplates", "Blizzard_ColorPickerFrame", "Blizzard_Narration",
+    "Blizzard_SharedWidgetFrames", "Blizzard_MirrorTimer", "Blizzard_StableUI",
+    "Blizzard_DelvesCompanionConfiguration", "Blizzard_GamepadSoftCursor",
     "Blizzard_CatalogShopSharedUtil", "Blizzard_CatalogShopSharedTemplates", "Blizzard_MajorFactions",
     "Blizzard_PetBattleUI", "Blizzard_TransmogShared", "Blizzard_QuestTimer", "Blizzard_TutorialManager", "Blizzard_Tutorials",
     "Blizzard_TradeSkillUI", "Blizzard_PVPMatch", "Blizzard_PlayerChoice", "Blizzard_ActionBarController",
@@ -339,7 +341,13 @@ function M.index(folder, client, late)
               local filename = rel:match("[^/]+$")
               -- Definitions only. Skip settings registration, event routing and startup.
               local include = true
-              if addon == "Blizzard_PetBattleUI" then
+              if addon == "Blizzard_DelvesCompanionConfiguration" then
+                  include = client == "forever" and filename == "Blizzard_DelvesCompanionAbilityList.lua"
+              elseif addon == "Blizzard_StableUI" then
+                  include = client == "forever" and rel == "Camelot/Blizzard_StableUI.lua"
+              elseif addon == "Blizzard_MirrorTimer" or addon == "Blizzard_GamepadSoftCursor" then
+                  include = client == "forever"
+              elseif addon == "Blizzard_PetBattleUI" then
                   include = client == "forever" and rel == "Shared/Blizzard_PetBattleUI.lua"
               elseif addon == "Blizzard_TransmogShared" or addon == "Blizzard_MajorFactions" then
                   include = client == "forever"

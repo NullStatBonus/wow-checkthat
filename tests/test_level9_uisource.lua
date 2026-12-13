@@ -14988,6 +14988,44 @@ if H.uiSourceDir("forever") then
         T.eq(type(watcher.helpTipInfo.onAcknowledgeCallback),"function")
     end)
 
+    test("companion source: abilities inherit talent names, spells and frame lookup",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        for _,method in ipairs({"GetName","GetEntrySubTreeInfo","GetSpellID","GetTalentFrame"}) do
+            T.eq(st.installedFrom["DelvesCompanionAbilityMixin."..method],"blizzard-ui",method)
+        end
+        local ability=CreateFromMixins(DelvesCompanionAbilityMixin)
+        ability.talentFrame=CreateFromMixins(DelvesCompanionAbilityListFrameMixin)
+        ability.talentFrame:SetConfigID(37)
+        ability.definitionInfo={spellID=123}
+        ability.entrySubTreeInfo={name="Medic"}
+        T.eq(ability:GetTalentFrame():GetConfigID(),37)
+        T.eq(ability:GetSpellID(),123)
+        T.eq(ability:GetName(),"Medic")
+        ability.definitionInfo=nil
+        T.eq(ability:GetSpellID(),nil)
+    end)
+
+    test("companion source: second page starts after twelve abilities",function()
+        uisClient("forever",H.uiSourceDir("forever"))
+        local list=CreateFromMixins(DelvesCompanionAbilityListFrameMixin)
+        list.ButtonsParent=CreateFrame("Frame")
+        list.buttonHeight=40
+        list.DelvesCompanionAbilityListPagingControls=CreateFromMixins(DelvesCompanionAbilityListPagingControlsMixin)
+        list.DelvesCompanionAbilityListPagingControls:SetCurrentPage(2)
+        list:ClearButtons()
+        for i=1,14 do
+            list.buttons[i]=CreateFrame("Button",nil,list.ButtonsParent)
+            list.buttons[i]:Hide()
+        end
+        list:UpdatePaginatedButtonDisplay()
+        T.eq(list.buttons[12]:IsShown(),false)
+        T.eq(list.buttons[13]:IsShown(),true)
+        T.eq(list.buttons[14]:IsShown(),true)
+        local point,relative=list.buttons[14]:GetPoint()
+        T.eq(point,"LEFT")
+        T.eq(relative,list.buttons[13])
+    end)
+
     test("pet battle source: owner and aura lookup",function()
         local st=uisClient("forever",H.uiSourceDir("forever"))
         T.eq(st.installedFrom.PetBattleUtil_GetOtherPlayer,"blizzard-ui")

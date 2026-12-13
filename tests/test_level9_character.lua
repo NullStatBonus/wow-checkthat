@@ -20386,16 +20386,43 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(act.header,"Any")
     end)
 end
-local transmogSource = H.uiSourceDir("forever")
-if transmogSource then
-    local function transmogClient()
+local characterSource = H.uiSourceDir("forever")
+if characterSource then
+    local function characterSourceClient()
         T.finally(H.snapshot())
         return H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true,
-            gameData = true, level8 = true, level9 = true, uiSource = transmogSource, clock = { start = 1 } })
+            gameData = true, level8 = true, level9 = true, uiSource = characterSource, clock = { start = 1 } })
     end
 
+    test("stable source: experience follows the selected slot and clears for an empty slot", function()
+        local st = characterSourceClient()
+        T.eq(st.installedFrom["StableExpBarMixin.GetPetExperience"], "blizzard-ui")
+        st.character.set({ pet = { name = "Howl", experience = 13, experienceNeeded = 90 } })
+        st.capi.set({ stable = { [2] = { name = "Paws", experience = 4, experienceNeeded = 70 } } })
+        local frame = CreateFrame("Frame")
+        local bar = Mixin(CreateFrame("StatusBar", nil, frame), StableExpBarMixin)
+        T.same({ bar:GetPetExperience() }, { 13, 90 })
+        frame.selectedPet = 2
+        T.same({ bar:GetPetExperience() }, { 4, 70 })
+        frame.selectedPet = 3
+        T.same({ bar:GetPetExperience() }, { 0, 0 })
+    end)
+
+    test("stable source: cancelling a slot drag clears the cursor and leaves the pet in place", function()
+        local st = characterSourceClient()
+        T.eq(st.installedFrom["PetStableSlotMixin.OnDragStart"], "blizzard-ui")
+        st.capi.set({ stable = { atMaster = true, [2] = { name = "Howl" } } })
+        local slot = Mixin(CreateFrame("CheckButton"), PetStableSlotMixin)
+        slot:SetID(2)
+        slot:OnDragStart()
+        T.same({ GetCursorInfo() }, { "pet", 2 })
+        StableUtils.ClearPetCursor()
+        T.eq(GetCursorInfo(), nil)
+        T.eq(C_StableInfo.GetStablePetInfo(2).name, "Howl")
+    end)
+
     test("transmog source: split shoulders select opposite camera angles", function()
-        local st = transmogClient()
+        local st = characterSourceClient()
         T.eq(st.installedFrom.InitializeSlotLocationInfo, "blizzard-ui")
         T.eq(st.installedFrom["TransmogUtil.GetCameraVariation"], "blizzard-ui")
         local appearances, illusions = C_TransmogOutfitInfo.GetAllSlotLocationInfo()
@@ -20415,7 +20442,7 @@ if transmogSource then
     end)
 
     test("transmog source: wardrobe counts alternate sources once per slot and refreshes after clearing", function()
-        local st = transmogClient()
+        local st = characterSourceClient()
         T.eq(st.installedFrom["WardrobeSetsDataProviderMixin.GetSetSourceCounts"], "blizzard-ui")
         local provider = CreateFromMixins(WardrobeSetsDataProviderMixin)
         local function collectChest(owned)

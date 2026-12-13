@@ -5225,6 +5225,29 @@ function H.level8(st, env)
         end
         if st.loadTutorials and st.installTutorialClass then st.loadTutorials(installed) end
         st.loadTutorials = nil
+        -- SoftCursor.xml binds stick input and display changes to the shared cursor.
+        local cursor = st.installedFrom["SoftCursorMixin.OnLoad"] == "blizzard-ui" and _G.SoftCursor
+        if cursor then
+            cursor:Hide()
+            st.applyTemplate(cursor, "MetallicSoftCursorPointerTemplate")
+            Mixin(cursor, SoftCursorMixin)
+            for _, script in ipairs({"OnShow", "OnHide", "OnUpdate", "OnGamePadStick", "OnEvent"}) do
+                cursor:SetScript(script, cursor[script])
+            end
+            cursor:OnLoad()
+        end
+        -- Mainline/MirrorTimer.xml puts three anonymous timer bars on the named container.
+        local bars = st.installedFrom["MirrorTimerContainerMixin.OnLoad"] == "blizzard-ui" and _G.MirrorTimerContainer
+        if bars and st.installedFrom["MirrorTimerMixin.Setup"] == "blizzard-ui" then
+            st.applyTemplate(bars, "VerticalLayoutFrame")
+            Mixin(bars, MirrorTimerContainerMixin)
+            for i = 1, 3 do
+                local bar = CreateFrame("Frame", nil, bars, "MirrorTimerTemplate")
+                bar.layoutIndex = i
+            end
+            bars:SetScript("OnEvent", bars.OnEvent)
+            bars:OnLoad()
+        end
         -- Both QuestTimer XML variants bind these scripts on the existing frame.
         local timer = st.installedFrom["QuestTimerMixin.OnLoad"] == "blizzard-ui" and _G.QuestTimerFrame
         if timer then

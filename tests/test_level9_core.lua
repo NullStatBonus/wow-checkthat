@@ -345,6 +345,46 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(entry:IsShown(),false)
     end)
     if client=="forever" and H.uiSourceDir(client) then
+        test("soft cursor source: circle and rectangle clamp around their centers",function()
+            local st=utilityClient()
+            for _,path in ipairs({"SoftCursor_CreateCircleBounds","SoftCursor_CreateRectBounds",
+                "SoftCursorBoundsMixin.GetCenter","SoftCursorCircleBoundsMixin.ClampPointInBounds",
+                "SoftCursorRectBoundsMixin.ClampPointInBounds"}) do
+                T.eq(st.installedFrom[path],"blizzard-ui",path)
+            end
+            local circle=SoftCursor_CreateCircleBounds(20,30,5)
+            T.same({circle:GetCenter()},{20,30})
+            T.same({circle:ClampPointInBounds(21,29)},{21,29})
+            T.same({circle:ClampPointInBounds(26,22)},{23,26})
+            local rect=SoftCursor_CreateRectBounds(20,30,8,12)
+            T.same({rect:ClampPointInBounds(0,50)},{16,36})
+            T.same({rect:ClampPointInBounds(50,0)},{24,24})
+        end)
+        test("soft cursor source: stick movement clamps and display changes recenter",function()
+            local st=utilityClient()
+            T.eq(st.installedFrom["SoftCursorMixin.OnUpdate"],"blizzard-ui")
+            local cursor=SoftCursor
+            T.ok(cursor:IsEventRegistered("UI_SCALE_CHANGED"))
+            T.eq(cursor:IsShown(),false)
+            cursor:SetSize(100,100)
+            local x=100
+            cursor:SetBounds(function() return SoftCursor_CreateRectBounds(x,80,60,40) end)
+            cursor:SetActive(true)
+            T.ok(cursor.IntroAnim:IsPlaying())
+            T.same({cursor:GetPosition()},{100,80})
+            T.eq(cursor:GetScript("OnGamePadStick")(cursor,"Left",1,1),true)
+            T.eq(cursor:IsMoving(),false)
+            T.eq(cursor:GetScript("OnGamePadStick")(cursor,"Right",1,-.25),false)
+            T.eq(cursor:IsMoving(),true)
+            cursor:GetScript("OnUpdate")(cursor,.2)
+            T.same({cursor:GetPosition()},{130,70})
+            x=200
+            cursor:GetScript("OnEvent")(cursor,"UI_SCALE_CHANGED")
+            T.same({cursor:GetPosition()},{200,80})
+            cursor:SetActive(false)
+            cursor:GetScript("OnUpdate")(cursor,.2)
+            T.same({cursor:GetPosition()},{200,80})
+        end)
         test("interaction watchers source: interact key and missing binding",function()
             local st=utilityClient()
             T.eq(st.installedFrom["Class_InteractKeyWatcher.__instanceDict.GetHelptip"],"blizzard-ui")
