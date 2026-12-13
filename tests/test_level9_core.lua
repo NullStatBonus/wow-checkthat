@@ -9472,4 +9472,141 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+for _, client in ipairs({"era", "forever"}) do
+    local label = "combat config gaps: " .. client .. " "
+    local function start()
+        T.finally(H.snapshot())
+        local st = H.stubClient({client=assert(H.clientSurface(client,".")), widgets=true,
+            gameData=true, level8=true, level9=true, uiSource=H.uiSourceDir(client)})
+        st.onUIFailure = function(path) error(path) end
+        CURRENT_CHAT_FRAME_ID = 4
+        T.ok(ChatConfigFrame)
+        local selected = {settings={}, filters={{eventList={}}, {destFlags={}}}}
+        H.stub(_G, "CHATCONFIG_SELECTED_FILTER", selected)
+        H.stub(Blizzard_CombatLog_Filters, "filters", {selected})
+        ChatConfigCombatSettingsFilters.selectedFilter = 1
+        return selected.filters[1], selected.filters[2], selected.settings
+    end
+    test(label .. "source and destination controls honor custom unit filters", function()
+        local first, second = start()
+        T.eq(COMBAT_CONFIG_MESSAGESOURCES_BY[1].text(), COMBATLOG_FILTER_STRING_ME)
+        ChatConfig_UpdateCheckboxes(CombatConfigMessageSourcesDoneBy)
+        local pet = CombatConfigMessageSourcesDoneByCheckbox2Check
+        T.ok(pet:GetChecked())
+        pet:SetChecked(false)
+        pet:Click()
+        T.eq(first.sourceFlags[COMBATLOG_FILTER_MY_PET], false)
+        COMBAT_CONFIG_MESSAGESOURCES_TO[7].func(nil, true)
+        T.ok(second.destFlags[COMBATLOG_FILTER_UNKNOWN_UNITS])
+        T.ok(COMBAT_CONFIG_MESSAGESOURCES_TO[7].checked())
+        first.sourceFlags["Player-1"] = false
+        ChatConfig_UpdateCheckboxes(CombatConfigMessageSourcesDoneBy)
+        T.eq(CombatConfigMessageSourcesDoneByCheckbox1CheckText:GetText(), COMBATLOG_FILTER_STRING_CUSTOM_UNIT)
+        T.eq(CombatConfigMessageSourcesDoneByCheckbox1Check:IsEnabled(), false)
+        T.eq(CombatConfigMessageSourcesDoneByCheckbox2:IsShown(), false)
+        COMBAT_CONFIG_MESSAGESOURCES_TO[3].func(nil, false)
+        T.eq(first.destFlags[COMBATLOG_FILTER_FRIENDLY_UNITS], false)
+        first.destFlags["Player-2"] = true
+        T.ok(COMBAT_CONFIG_MESSAGESOURCES_TO[1].disabled())
+        T.ok(COMBAT_CONFIG_MESSAGESOURCES_TO[4].hidden())
+        -- With only a destination GUID, the client reads the first filter
+        -- but continues writing the second.
+        first.sourceFlags = nil
+        COMBAT_CONFIG_MESSAGESOURCES_TO[3].func(nil, true)
+        T.eq(COMBAT_CONFIG_MESSAGESOURCES_TO[3].checked(), false)
+        T.ok(second.destFlags[COMBATLOG_FILTER_FRIENDLY_UNITS])
+    end)
+    test(label .. "tier toggles retain checked and unchecked subtypes", function()
+        local first = start()
+        local events = first.eventList
+        events.SWING_DAMAGE = true
+        ChatConfig_UpdateTieredCheckboxFrame(CombatConfigMessageTypesLeft)
+        local group = CombatConfigMessageTypesLeftCheckbox1
+        T.ok(group:GetChecked())
+        group:SetChecked(false)
+        group:Click()
+        T.eq(events.SWING_DAMAGE, GRAY_CHECKED)
+        T.eq(events.SWING_MISSED, UNCHECKED_DISABLED)
+        T.ok(CombatConfigMessageTypesLeftCheckbox1_1:GetChecked())
+        T.eq(CombatConfigMessageTypesLeftCheckbox1_2:IsEnabled(), false)
+        group:SetChecked(true)
+        group:Click()
+        T.eq(events.SWING_DAMAGE, true)
+        T.eq(events.SWING_MISSED, UNCHECKED_ENABLED)
+        T.eq(HasMessageType("SWING_MISSED"), false)
+        local miss = CombatConfigMessageTypesLeftCheckbox1_2
+        miss:SetChecked(true)
+        miss:Click()
+        T.eq(events.SWING_MISSED, true)
+    end)
+    test(label .. "aura sharing, spell and client-specific event groups", function()
+        local first, _, settings = start()
+        local events = first.eventList
+        local auras = COMBAT_CONFIG_MESSAGETYPES_LEFT[3].subTypes
+        auras[1].func(nil, true)
+        auras[1].func(nil, false)
+        T.ok(settings.hideBuffs and events.SPELL_AURA_APPLIED)
+        auras[2].func(nil, false)
+        T.eq(events.SPELL_AURA_APPLIED, false)
+        T.ok(events.SPELL_AURA_REFRESH)
+        local spells = COMBAT_CONFIG_MESSAGETYPES_RIGHT[1].subTypes
+        spells[4].func(nil, true)
+        T.ok(events.SPELL_PERIODIC_ENERGIZE)
+        T.ok(spells[5].checked())
+        spells[5].func(nil, false)
+        T.eq(events.SPELL_ENERGIZE, false)
+        T.eq(events.SPELL_DRAIN, nil)
+        COMBAT_CONFIG_MESSAGETYPES_RIGHT[1].func(nil, true)
+        T.eq(events.SPELL_DRAIN, UNCHECKED_ENABLED)
+        T.eq(events.SPELL_LEECH, UNCHECKED_ENABLED)
+        spells[7].func(nil, true)
+        T.ok(events.SPELL_INSTAKILL)
+        if client == "era" then
+            T.ok(events.SPELL_DURABILITY_DAMAGE_ALL)
+            COMBAT_CONFIG_MESSAGETYPES_MISC[5].func(nil, true)
+            T.ok(events.UNIT_LOYALTY)
+        else
+            spells[13].func(nil, true)
+            T.ok(events.SPELL_EMPOWER_INTERRUPT)
+        end
+        COMBAT_CONFIG_MESSAGETYPES_MISC[client == "era" and 4 or 3].func(nil, true)
+        T.ok(events.UNIT_DIED and events.UNIT_DISSIPATES)
+    end)
+end
+
+for _, client in ipairs({"era", "forever"}) do
+    test("private aura settings gaps: " .. client .. " defaults, overrides and reset", function()
+        T.finally(H.snapshot())
+        local st = H.stubClient({client=assert(H.clientSurface(client,".")), widgets=true,
+            gameData=true, level8=true, level9=true, uiSource=H.uiSourceDir(client)})
+        st.onUIFailure = function(path) error(path) end
+        for _, name in ipairs({"PrivateAuraAnchorSettingsContainerMixin", "BasePrivateAuraBehaviorMixin",
+                "CompactUnitIndividualPrivateAuraAnchorMixin", "ContainerPrivateAuraBehaviorMixin"}) do
+            local a = CreateFromMixins(assert(_G[name]))
+            local function check(key, field, default, value)
+                local get, set = a["Get"..key], a["Set"..key]
+                T.eq(get(a), default, name .. ".Get" .. key)
+                set(a, value)
+                T.eq(a[field], value)
+                T.eq(get(a), value)
+                set(a, nil)
+                T.eq(get(a), default)
+            end
+            check("AuraOrganizationType", "auraOrganizationType", Enum.RaidAuraOrganizationType.Legacy, 3)
+            check("PowerBarUsedHeight", "powerBarUsedHeight", 0, 8)
+            if client == "era" then
+                check("BorderScale", "borderScale", nil, 1.5)
+                check("AuraSize", "auraSize", 11, 0)
+                check("CenterDefensiveAuraSize", "centerDefensiveAuraSize", 22, 25)
+            else
+                check("BuffBorderScale", "buffBorderScale", nil, 1.5)
+                check("DebuffBorderScale", "debuffBorderScale", nil, 2)
+                check("BuffAuraSize", "buffAuraSize", 11, 0)
+                check("DebuffAuraSize", "debuffAuraSize", 11, 14)
+                check("BigDefensiveAuraSize", "bigDefensiveAuraSize", 22, 25)
+            end
+        end
+    end)
+end
+
 W.finish()

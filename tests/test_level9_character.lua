@@ -6,6 +6,134 @@ local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, 
 local J, watch, charError, withState = W.J, W.watch, W.charError, W.withState
 
 for _,client in ipairs({"era","forever"}) do
+    local function audioTest(name,fn)
+        test("combat audio gaps: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=H.uiSourceDir(client),clock={start=1}})
+            st.onUIFailure=function(path) error(path) end
+            fn(CombatAudioAlertUtil,CombatAudioAlertManager,st)
+        end)
+    end
+    audioTest("menu order, zero-based settings and changing format choices",function(u,m)
+        local count=0
+        for i,row in u.EnumeratePartyHealthPercentInfo() do
+            T.eq(row,u.GetPartyHealthPercentInfo(i-1))
+            count=i
+        end
+        T.eq(count,11)
+        T.eq(u.GetPercentInfo(3).str,EVERY_X_PERCENT:format(30))
+        T.eq(u.GetPartyHealthPercentInfo(1).percentVal,100)
+        T.eq(u.GetPartyHealthPercentInfo(11),nil)
+        T.eq(u.GetSayCastInfo(2).str,CAA_SAY_CASTS_END_OF_CAST)
+        T.eq(u.GetSayIfTargetedInfo(1).str,CAA_SAY_IF_TARGETED_FORMAT_AGGRO)
+        SetCVar("CAASayYourDebuffsFormat",1)
+        T.eq(u.GetPlayerDebuffFormattedString("Slow"),CAA_SAY_YOUR_DEBUFFS_FORMAT_NO_SPELLNAME)
+        local kind=Enum.CombatAudioAlertType
+        local who=Enum.CombatAudioAlertUnit
+        T.eq(u.ConvertToAlertUnitEnum("target"),who.Target)
+        T.eq(u.ConvertToAlertUnitEnum(who.Player),who.Player)
+        T.ok(C_CombatAudioAlert.SetFormatSetting(who.Player,kind.Health,5))
+        T.eq(m:GetUnitHealthThreshold("player"),0)
+        SetCVar("CAAPlayerHealthPercent",3)
+        T.eq(m:GetUnitHealthThreshold("player"),30)
+        T.eq(u.GetUnitFormattedString("player",kind.Health,nil,49),CAA_SAY_HEALTH_FORMAT_NUM_ONLY:format(4))
+        T.ok(C_CombatAudioAlert.SetFormatSetting(who.Target,kind.Cast,6))
+        local cast=m:GetUnitCastTextInfo("target","Bolt")
+        T.eq(cast.text,CAA_SAY_CASTS_FORMAT_SPELLNAME_ONLY:format("Bolt"))
+        T.eq(cast.throttleType,Enum.CombatAudioAlertThrottle.TargetCast)
+        T.eq(cast.categoryType,Enum.CombatAudioAlertCategory.TargetCast)
+    end)
+    audioTest("threshold direction, cast duration and current health",function(u,m,st)
+        st.character.set({player={health=1,maxHealth=3}})
+        T.eq(m:GetUnitHealthPercent("player"),34)
+        T.eq(m:GetPercentageBand(69,30),70)
+        T.eq(m:GetPercentageBand(0,0),0)
+        T.eq(m:GetAnnouncePercentage(69,70,100,30),70)
+        T.eq(m:GetAnnouncePercentage(71,100,70,30),70)
+        T.eq(m:GetAnnouncePercentage(100,100,70,30),100)
+        T.eq(m:GetAnnouncePercentage(79,100,100,30),nil)
+        T.eq(m:GetAnnouncePercentage(31,40,nil,30),31)
+        SetCVar("CAATargetCastMinTime",2)
+        T.eq(m:CheckUnitCastTime("target",1999),false)
+        T.eq(m:CheckUnitCastTime("target",2000),true)
+        T.eq(m:CheckUnitCastTime("target",0),nil)
+        SetCVar("CAATargetCastMode",2)
+        T.eq(m:IsCastModeSet("target",2),true)
+        SetCVar("CAASayCombatEnd",1)
+        T.eq(m:IsSayCombatEndEnabled(),true)
+        SetCVar("CAASayCombatEnd",0)
+        T.eq(m:IsSayCombatEndEnabled(),false)
+    end)
+    audioTest("resource tokens and specializations use independent settings",function(u,m)
+        local power,token=UnitPowerType("player")
+        local other=token=="MANA" and "RAGE" or "MANA"
+        local s=Enum.CombatAudioAlertSpecSetting
+        T.eq(u.IsPlayerResource1(token),true)
+        T.eq(u.IsPlayerResource1(power),true)
+        T.eq(u.ConvertToResourceSettingEnum(other,true),s.Resource2Percent)
+        T.eq(u.GetResourceCategoryType(other),Enum.CombatAudioAlertCategory.PlayerResource2)
+        T.ok(C_CombatAudioAlert.SetSpecSetting(s.Resource2Percent,4))
+        T.eq(m:GetPlayerPowerThreshold(other),40)
+        T.eq(m:IsSayPlayerResource2Enabled(),true)
+        T.ok(C_CombatAudioAlert.SetSpecSetting(s.Resource1Format,5))
+        local info=m:GetPlayerResourceTextInfo(token,37)
+        T.eq(info.text,CAA_SAY_RESOURCE_FORMAT_NUM_ONLY:format(3))
+        T.eq(info.throttleType,Enum.CombatAudioAlertThrottle.PlayerResource1)
+        T.eq(u.GetPlayerResourceFormatInfo(power),u.GetPlayerResourceFormatInfoFromCVarVal(5))
+    end)
+    audioTest("party cadence retains elapsed time and stops on recovery",function(u,m)
+        SetCVar("CAAPartyHealthPercent",3)
+        SetCVar("CAAPartyHealthFrequency",0)
+        T.eq(m:GetSayPartyHealthPercent(),80)
+        T.eq(m:GetPartyUnitIndex("party4"),5)
+        T.eq(m:IsPartyUnit("party5"),false)
+        local hp=50
+        m.GetUnitHealthPercent=function() return hp end
+        m.ShouldConsiderUnitDead=function() return false end
+        m:ProcessPartyUnitHealthChange("party1")
+        local row=m.partyHealthInfo.unitInfo.party1
+        T.eq(row.updateAfter,3)
+        m:OnUpdate(.5)
+        hp=25
+        m:ProcessPartyUnitHealthChange("party1")
+        T.eq(m.partyHealthInfo.unitCount,1)
+        T.eq(row.updateAfter,1.5)
+        T.eq(row.partyIndex,2)
+        hp=80
+        m:ProcessPartyUnitHealthChange("party1")
+        T.eq(m.partyHealthInfo.unitCount,0)
+        T.eq(m:GetScript("OnUpdate"),nil)
+        T.eq(m.lastUnitHealthPercent.party1,80)
+    end)
+    if client=="forever" then
+        audioTest("pulse tiers, replacement and sample cleanup",function(u,m,st)
+            SetCVar("CAAPulsePlayerHealthPercent",1)
+            T.eq(m:GetPulsePlayerHealthPercent(),90)
+            T.eq(u.GetPulseHealthSoundKit(91),nil)
+            T.eq(u.GetPulseHealthSoundKit(42),359348)
+            T.eq(u.GetPulseHealthSoundKit(40),359349)
+            T.eq(m:CAAValueToCooldownViewerSound(106),6)
+            T.eq(u.GetWhenTargetDiesInfo(1).str,CAA_WHEN_TARGET_DIES_VOICE_TARGET_DEAD)
+            local _,rows=u.EnumeratetWhenTargetDiesInfo()
+            T.eq(rows[1],u.GetWhenTargetDiesInfo(0))
+            local refresh=0
+            m.UpdateHealthPulse=function() refresh=refresh+1 end
+            u.SetPulseHealthSoundKit(50,91)
+            T.eq(u.GetPulseHealthSoundKit(41),91)
+            T.eq(refresh,1)
+            m:StartHealthPulseSampleTimer()
+            st.advance(2)
+            m:StartHealthPulseSampleTimer()
+            st.advance(1.5)
+            T.ok(m.healthPulseSampleTimer)
+            st.advance(1.5)
+            T.eq(m.healthPulseSampleTimer,nil)
+        end)
+    end
+end
+
+for _,client in ipairs({"era","forever"}) do
     local function areaTest(name,fn)
         test("area map gaps: "..client.." "..name,function()
             T.finally(H.snapshot())

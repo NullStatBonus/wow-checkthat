@@ -641,6 +641,12 @@ function M.load(st, folder, client, env, late)
         for name, tmpl in pairs(M.intrinsics(root, client)) do if env.templates9[name] == nil then env.templates9[name] = tmpl end end
     end
     local E, report = M.sandbox(index, st, late)
+    -- The public playback event handler drains the hand model's queue. Keep
+    -- source commands and message observers on that same queue.
+    if late and st.installedFrom.TextToSpeech_Speak == "fake_blizzard.lua" then
+        rawset(E, "TextToSpeech_Speak", _G.TextToSpeech_Speak)
+        rawset(E, "TextToSpeech_StopAll", _G.TextToSpeech_StopAll)
+    end
     if late then st.unitPositionSecure = rawget(E,"UnitPositionFrameUpdateSecureMixin") end
     if env and env.inspectUISource then env.inspectUISource(index, E, report) end
     -- Era's late Classic/SharedUIPanelTemplates.lua replaces FrameUtil's parent lookup.

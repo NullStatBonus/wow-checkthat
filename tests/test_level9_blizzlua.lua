@@ -452,6 +452,129 @@ test("event group: heirloom queue and targeting, loot quality, macro, reset and 
 end)
 
 for _,client in ipairs({"era","forever"}) do
+    local label="time controls gaps: "..client.." "
+    local function start()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+        st.onUIFailure=function(path) error("time controls source failed: "..path) end
+        T.eq(rawget(_G,"TimeManagerClockButton"),nil)
+        T.eq(rawget(_G,"StopwatchFrame"),nil)
+        H.clock(st,{precise=true})
+        st.frameStep=H.FRAME_STEP
+        return st
+    end
+    test(label.."alarm controls persist minutes and switch between 12 and 24 hours",function()
+        local st=start()
+        SetCVar("timeMgrUseMilitaryTime","0")
+        SetCVar("timeMgrAlarmTime","785")
+        local f=TimeManagerFrame
+        T.eq(f:IsShown(),false)
+        T.eq(#st.queue,1)
+        TimeManagerClockButton:Click()
+        T.eq(f:IsShown(),true)
+        local alarm=f.AlarmTimeFrame
+        T.eq(alarm.HourDropdown:GetWidth(),client=="era" and 50 or 60)
+        T.eq(alarm.AMPMDropdown:GetWidth(),client=="era" and 60 or 65)
+        T.eq(#alarm.HourDropdown:GetMenuDescription().elements,12)
+        T.eq(#alarm.MinuteDropdown:GetMenuDescription().elements,12)
+        alarm.MinuteDropdown:Pick(4)
+        T.eq(tonumber(GetCVar("timeMgrAlarmTime")),795)
+        alarm.AMPMDropdown:Pick(1)
+        alarm.HourDropdown:Pick(3)
+        T.eq(tonumber(GetCVar("timeMgrAlarmTime")),195)
+        TimeManagerMilitaryTimeCheck:Click()
+        T.eq(GetCVar("timeMgrUseMilitaryTime"),"1")
+        T.eq(#alarm.HourDropdown:GetMenuDescription().elements,24)
+        T.eq(alarm.AMPMDropdown:IsShown(),false)
+        TimeManagerLocalTimeCheck:Click()
+        T.eq(GetCVar("timeMgrUseLocalTime"),"1")
+        local box=TimeManagerAlarmMessageEditBox
+        box:SetFocus()
+        box:SetText("Break")
+        box:GetScript("OnEnterPressed")(box)
+        T.eq(GetCVar("timeMgrAlarmMessage"),"Break")
+        TimeManagerFrameCloseButton:Click()
+        T.eq(f:IsShown(),false)
+    end)
+    test(label.."midnight warning, alarm and dismissal restore the clock",function()
+        local st=start()
+        st.character.state().time={hour=23,minute=59}
+        SetCVar("timeMgrAlarmTime","0")
+        SetCVar("timeMgrAlarmEnabled","0")
+        SetCVar("timeMgrUseLocalTime","0")
+        SetCVar("showMinimapClock","0")
+        local clock=TimeManagerClockButton
+        TimeManagerAlarmEnabledButton:Click()
+        T.eq(TimeManager_ShouldCheckAlarm(),true)
+        T.eq(clock.warningTime,1440-2/60)
+        TimeManager_CheckAlarm(58)
+        TimeManager_CheckAlarm(1)
+        T.eq(clock.checkAlarmWarning,false)
+        st.character.state().time={hour=0,minute=0}
+        T.eq(select(2,st.advance(1)),nil)
+        T.eq(TimeManager_IsAlarmFiring(),true)
+        T.eq(TimeManager_ShouldCheckAlarm(),false)
+        T.eq(clock:IsShown(),true)
+        if client=="forever" then
+            T.eq(clock:GetFrameLevel(),11)
+            T.eq(TimeManagerAlarmFiredTexture:IsShown(),false)
+        end
+        clock:Click()
+        T.eq(TimeManager_IsAlarmFiring(),false)
+        T.eq(clock:IsShown(),client=="forever")
+    end)
+    test(label.."stopwatch follows play, hide, pause, reset and slash countdown",function()
+        local st=start()
+        local frame=StopwatchFrame
+        T.eq(frame:IsShown(),false)
+        SlashCmdList.STOPWATCH("1:05")
+        T.eq(frame:IsShown(),true)
+        T.eq(TimeManagerStopwatchCheck:GetChecked(),true)
+        T.eq(StopwatchTicker.timer,65)
+        StopwatchPlayPauseButton:Click()
+        T.eq(Stopwatch_IsPlaying(),true)
+        T.eq(select(2,st.advance(1)),nil)
+        T.eq(StopwatchTicker.timer,64)
+        StopwatchCloseButton:Click()
+        T.eq(TimeManagerStopwatchCheck:GetChecked(),false)
+        T.eq(select(2,st.advance(1)),nil)
+        T.eq(StopwatchTicker.timer,client=="era" and 64 or 63)
+        SlashCmdList.STOPWATCH(SLASH_STOPWATCH_PARAM_PAUSE1)
+        T.eq(Stopwatch_IsPlaying(),false)
+        StopwatchResetButton:Click()
+        T.eq(StopwatchTicker.timer,0)
+        T.eq(StopwatchTicker.reverse,false)
+        T.eq(StopwatchTabFrame:GetAlpha(),0)
+    end)
+    test(label.."drag handlers and saved stopwatch position round trip",function()
+        start()
+        local f=StopwatchFrame
+        BlizzardStopwatchOptions={position={x=180,y=210}}
+        local event=f:GetScript("OnEvent")
+        event(f,"ADDON_LOADED","Blizzard_TimeManager")
+        local point,_,relative,x,y=f:GetPoint()
+        T.eq(point,"CENTER")
+        T.eq(relative,"BOTTOMLEFT")
+        T.eq(x,180)
+        T.eq(y,210)
+        T.ok(f:IsUserPlaced())
+        f:GetScript("OnMouseDown")(f)
+        T.eq(f:GetScript("OnUpdate"),nil)
+        f:GetScript("OnDragStart")(f)
+        f:GetScript("OnDragStop")(f)
+        T.eq(type(f:GetScript("OnUpdate")),"function")
+        f:SetUserPlaced(true)
+        local cx,cy=f:GetCenter()
+        event(f,"PLAYER_LOGOUT")
+        T.same(BlizzardStopwatchOptions.position,{x=cx,y=cy})
+        T.eq(f:IsUserPlaced(),false)
+        event(f,"PLAYER_LOGOUT")
+        T.eq(BlizzardStopwatchOptions.position,nil)
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
     local label="edit dialog gaps: "..client.." "
     local function start()
         T.finally(H.snapshot())
@@ -9758,6 +9881,155 @@ for _,client in ipairs({"era","forever"}) do
         parent:SetMaximumWidth(10)
         parent:Layout()
         T.eq(parent:GetWidth(),client=="era" and 10 or 15)
+    end)
+end
+
+do
+    local function start()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir("forever")})
+        st.onUIFailure=function(path,err) error(path.." "..tostring(err)) end
+        local frame=Mixin(CreateFrame("Frame"),ContainerFrameMixin)
+        frame.PortraitButton=CreateFrame("Button",nil,frame)
+        return frame
+    end
+    test("bag hierarchy gaps: cached size, backpack extension and layout",function()
+        local f=start()
+        f:SetBagID(2)
+        T.eq(f.PortraitButton:GetID(),2)
+        local ids={1}
+        f:GetContainedBagIDs(ids)
+        T.same(ids,{1,2})
+        T.eq(f:MatchesBagID(2),true)
+        f.canUseForReagentBag=false
+        T.eq(f:CanUseForBagID(5),false)
+        T.eq(f:CanUseForBagID(2),true)
+        local size=18
+        H.stub(C_Container,"GetContainerNumSlots",function(id) T.eq(id,2); return size end)
+        T.eq(f:GetBagSize(),18)
+        size=22
+        T.eq(f:GetBagSize(),18)
+        T.eq(f:GetExtraRows(),0)
+        T.eq(f:IsPlusTwoBag(),true)
+        function f:IsBackpack() return true end
+        f:SetBagSize(nil)
+        T.eq(f:GetExtraRows(),2)
+        T.eq(f:GetRows(),6)
+        f.itemButtonPool={GetTemplate=function() return "BagTest" end}
+        H.stub(C_XMLUtil,"GetTemplateInfo",function(template) if template=="BagTest" then return {height=30} end end)
+        f:UpdateFrameSize()
+        T.eq(f:GetWidth(),178)
+        T.eq(f:GetHeight(),262)
+        T.eq(f:GetAnchorLayout().stride,4)
+        f.MoneyFrame=CreateFrame("Frame")
+        f:UpdateMoneyFrame()
+        T.eq(f.MoneyFrame:GetHeight(),13)
+        function f:IsCombinedBagContainer() return true end
+        T.eq(f:GetColumns(),10)
+        T.eq(f:IsPlusTwoBag(),false)
+        f:UpdateMoneyFrame()
+        T.eq(f.MoneyFrame:GetHeight(),16)
+        H.stub(InputUtil,"IsGamepadUIEnabled",function() return true end)
+        f.shownSlots=6
+        T.eq(f:GetRows(),2)
+    end)
+    test("bag hierarchy gaps: descending slots, valid range and search",function()
+        local f=start()
+        f:SetBagSize(3)
+        function f:IsCombinedBagContainer() return true end
+        H.stub(C_Container,"GetContainerNumSlots",function(id) return id==2 and 2 or (id==1 or id==0) and 1 or 0 end)
+        f.itemButtonPool={ReleaseAll=function(self) self.released=true end,Acquire=function()
+            return CreateFrame("ItemButton",nil,f,"ContainerFrameItemButtonTemplate")
+        end}
+        f:UpdateItemSlots()
+        T.eq(f.itemButtonPool.released,true)
+        local a,b,c=unpack(f.Items)
+        T.eq(a:GetBagID(),2)
+        T.eq(a:GetID(),2)
+        T.eq(b:GetID(),1)
+        T.eq(c:GetBagID(),1)
+        f:SetBagSize(2)
+        local count=0
+        for i in f:EnumerateItems() do count=i end
+        T.eq(count,4+(IsAccountSecured() and 0 or 4))
+        local backpack=f.Items[count]
+        backpack:SyncAppearanceWithHasItem()
+        T.eq(backpack.EmptyBagIcon:GetTexture(),[[Interface\Icons\ui-hud-actionbar-bag]])
+        H.stub(C_Container,"GetContainerItemInfo",function(id,slot)
+            T.eq(id,2)
+            if slot==1 then return {isFiltered=true} end
+        end)
+        for _,button in f:EnumerateItems() do
+            function button:SetMatchesSearch(value) self.matches=value end
+        end
+        f:UpdateSearchResults()
+        T.eq(a.matches,true)
+        T.eq(b.matches,false)
+        T.eq(c.matches,nil)
+        function f:LayoutAddSlots() self.laidOut=true end
+        f:UpdateItemLayout()
+        T.eq(a:GetPoint(),"BOTTOMRIGHT")
+        T.eq(f.laidOut,true)
+        function a:CheckForTutorials(_,id) self.tutorialID=id; return true end
+        function b:CheckForTutorials(check) self.check=check end
+        H.stub(C_Container,"GetContainerItemInfo",function(_,slot)
+            if slot==2 then return {iconFileID=124,itemID=8,isReadable=true,stackCount=3,quality=1} end
+        end)
+        H.stub(C_Container,"GetContainerItemQuestInfo",function() return {} end)
+        f:UpdateItems()
+        T.eq(a:IsReadable(),true)
+        T.eq(a.tutorialID,8)
+        T.eq(b.check,false)
+        T.eq(a:HasItem(),1)
+        T.eq(b:HasItem(),nil)
+        H.stub(C_Container,"HasContainerItem",function(_,slot) return slot==1 end)
+        f:UpdateCooldowns()
+        T.eq(a:HasItem(),nil)
+        T.eq(b:HasItem(),1)
+    end)
+    test("bag hierarchy gaps: filters, shared search box and deferred refresh",function()
+        local f=start()
+        f:SetBagID(1)
+        f.FilterIcon=CreateFrame("Frame")
+        f.FilterIcon.Icon=f.FilterIcon:CreateTexture()
+        local flags=Enum.BagSlotFlags
+        H.stub(C_Container,"GetBagSlotFlag",function(id,flag)
+            return id<=2 and flag==flags.ClassEquipment or id==2 and flag==flags.ClassConsumables
+        end)
+        f:UpdateFilterIcon()
+        T.eq(f.FilterIcon.Icon:GetAtlas(),"bags-icon-equipment")
+        f:SetBagID(2)
+        f:UpdateFilterIcon()
+        T.eq(f.FilterIcon.Icon:GetAtlas(),"bags-icon-multiple")
+        f:SetBagID(3)
+        f:UpdateFilterIcon()
+        T.eq(f.FilterIcon:IsShown(),false)
+        function f:IsBackpack() return self.backpack end
+        f.backpack=true
+        f:UpdateSearchBox()
+        T.eq(BagItemSearchBox.anchorBag,f)
+        T.eq(BagItemSearchBox:GetWidth(),96)
+        T.eq(BagItemAutoSortButton:GetParent(),f)
+        f.backpack=false
+        f:UpdateSearchBox()
+        T.eq(BagItemSearchBox.anchorBag,nil)
+        T.eq(BagItemAutoSortButton:IsShown(),false)
+        local old={Cancel=function(self) self.cancelled=true end}
+        f.refresh=old
+        f:SetBagSize(0)
+        function f:UpdateItems() self.updates=(self.updates or 0)+1 end
+        local event
+        H.stub(EventRegistry,"TriggerEvent",function(_,name,id) event={name,id} end)
+        f:Hide()
+        f:UpdateIfShown()
+        T.eq(f.refresh,old)
+        f:Show()
+        f:UpdateIfShown()
+        T.eq(old.cancelled,true)
+        T.eq(f.refresh,nil)
+        T.eq(f.updates,1)
+        T.same(event,{"ItemButton.UpdateItemContextMatching",3})
     end)
 end
 

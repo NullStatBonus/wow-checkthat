@@ -54,6 +54,8 @@ return { client="era", build="1.15.9.71313",
     {"NamePlateComponentMixin","fake_platedriver.lua","IsShowOnlyName IsWidgetsOnlyMode SetShowOnlyName SetWidgetsOnlyMode","NamePlateAurasMixin NamePlateCastingBarMixin NamePlateClassificationFrameMixin NamePlateHealthBarMixin NamePlateRaidTargetMixin"},
     -- Blizzard_UnitFrame/Shared/PartyMemberFrame.lua
     {"PartyMemberAuraMixin","fake_partyframes.lua","ParseAllAuras UpdateAurasInternal UpdateMemberAuras","PetFrameMixin"},
+    -- Blizzard_UnitFrame/Shared/CompactUnitFrame.lua
+    {"PrivateAuraAnchorSettingsContainerMixin","fake_privateaurasettings.lua","GetAuraOrganizationType GetAuraSize GetBorderScale GetCenterDefensiveAuraSize GetPowerBarUsedHeight SetAuraOrganizationType SetAuraSize SetBorderScale SetCenterDefensiveAuraSize SetPowerBarUsedHeight","BasePrivateAuraBehaviorMixin CompactUnitIndividualPrivateAuraAnchorMixin ContainerPrivateAuraBehaviorMixin"},
     -- Blizzard_SharedXMLBase/ProxyUtil.lua
     {"ProxyConvertableMixin","fake_blizzard.lua","ToProxy","MenuMixin"},
     -- Blizzard_SharedXML/Shared/Scroll/ScrollBoxLinearView.lua
@@ -112,9 +114,14 @@ return { client="era", build="1.15.9.71313",
     {"UnitPopupAttachableFrameMixin","fake_voicecontrols.lua","GetContextData GetDesiredSize SetContextData","UnitPopupVoiceLevelsMixin"},
     -- Blizzard_UnitPopupShared/UnitPopupSharedButtonMixins.lua
     {"UnitPopupFriendsButtonMixin","fake_unitactions.lua","CanShow","UnitPopupViewBnetFriendsButtonMixin"},
+    {"UnitPopupItemQuality2DescButtonMixin","fake_unitpopupshared.lua","GetColor IsChecked OnClick","UnitPopupItemQuality3DescButtonMixin UnitPopupItemQuality4DescButtonMixin"},
+    {"UnitPopupLootSpecialization1ButtonMixin","fake_unitpopupshared.lua","CanShow GetSpecID GetText IsChecked OnClick","UnitPopupLootSpecialization2ButtonMixin UnitPopupLootSpecialization3ButtonMixin UnitPopupLootSpecialization4ButtonMixin"},
+    {"UnitPopupPromoteButtonMixin","fake_unitpopupshared.lua","IsEnabled","UnitPopupPromoteGuideButtonMixin"},
     {"UnitPopupRaidTarget1ButtonMixin","fake_unitactions.lua","GetIcon","UnitPopupRaidTarget2ButtonMixin UnitPopupRaidTarget3ButtonMixin UnitPopupRaidTarget4ButtonMixin UnitPopupRaidTarget5ButtonMixin UnitPopupRaidTarget6ButtonMixin UnitPopupRaidTarget7ButtonMixin UnitPopupRaidTarget8ButtonMixin"},
     {"UnitPopupRaidTargetBaseMixin","fake_unitactions.lua","CreateMenuDescription GetIcon IsChecked OnClick","UnitPopupRaidTargetNoneButtonMixin"},
     {"UnitPopupRaidTargetBaseMixin","fake_unitactions.lua","CreateMenuDescription IsChecked OnClick","UnitPopupRaidTarget1ButtonMixin UnitPopupRaidTarget2ButtonMixin UnitPopupRaidTarget3ButtonMixin UnitPopupRaidTarget4ButtonMixin UnitPopupRaidTarget5ButtonMixin UnitPopupRaidTarget6ButtonMixin UnitPopupRaidTarget7ButtonMixin UnitPopupRaidTarget8ButtonMixin"},
+    {"UnitPopupReportButtonMixin","fake_unitpopupshared.lua","CanShow","UnitPopupReportClubMemberButtonMixin UnitPopupReportInWorldButtonMixin UnitPopupReportNeighborhoodRosterMixin UnitPopupReportPvpScoreboardButtonMixin"},
+    {"UnitPopupSelfHighlightCommonMixin","fake_unitpopupshared.lua","IsChecked SetFindSelfAnywhere","UnitPopupSelfHighlightCircleButtonMixin UnitPopupSelfHighlightIconButtonMixin"},
     {"UnitPopupSetRoleNoneButton","fake_unitactions.lua","IsChecked OnClick","UnitPopupSetRoleDpsButton UnitPopupSetRoleHealerButton UnitPopupSetRoleTankButton"},
     -- Blizzard_SharedMapDataProviders/WorldQuestDataProvider.lua
     {"WorldQuestDataProviderMixin","fake_worldquest.lua","ClearFocusedQuestID EvaluateCheckBounties EvaluateSpellEffectPin GetBountyQuestID HandleClick IsCheckingBounties IsMarkingActiveQuests IsMatchingWorldMapFilters IsQuestSuppressed IsUsingSpellEffect SetBountyQuestID SetCheckBounties SetFocusedQuestID SetMarkActiveQuests SetMatchWorldMapFilters SetUsesSpellEffect SuppressQuest","WorldMap_WorldQuestDataProviderMixin"},

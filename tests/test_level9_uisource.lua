@@ -15,6 +15,105 @@ local function uisClient(client, source, clock)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock })
 end
 
+for _,client in ipairs({"era","forever"}) do
+    local label="speech command gaps: "..client.." "
+    local function speech()
+        local st=uisClient(client,H.uiSourceDir(client),{start=1})
+        st.onUIFailure=function(path) error(path) end
+        st.capi.set({voice={voices={{voiceID=7,name="One"},{voiceID=12,name="Two"}},rate=2,volume=50}})
+        return st,TextToSpeechCommands
+    end
+    test(label.."command ranges and callback returns",function()
+        local _,commands=speech()
+        local c=CreateFromMixins(CAACommands)
+        c:Init()
+        local count,max=0,2
+        c:AddCommand("TeSt",function(cmd,arg)
+            count=count+1
+            return cmd:GetCommands()==c,arg,cmd.option
+        end,55,nil,nil,nil,nil,function() return -1,max end,true)
+        local entry=c:GetCommand("test")
+        T.ok(entry and c:GetCommands().test==entry)
+        T.eq(commands:GetCommand("test"),nil)
+        T.same({c:GetArguments("Test A  B")},{"test","a  b"})
+        for _,s in ipairs({"3","-2","bad",""}) do
+            local cmd,success=c:EvaluateTextToSpeechCommand("TEST "..s)
+            T.eq(cmd,entry); T.eq(success,false)
+        end
+        max=3
+        local cmd,success,arg,option=c:EvaluateTextToSpeechCommand("Test 3")
+        T.eq(cmd,entry); T.eq(success,true); T.eq(arg,"3"); T.eq(option,55); T.eq(count,1)
+        c:Init()
+        T.eq(select(2,c:EvaluateTextToSpeechCommand("test 1")),false)
+    end)
+    test(label.."usage and queued confirmation",function()
+        local st,c=speech()
+        local shown={}
+        C_TTSSettings.SetChatTypeEnabled("SYSTEM",true)
+        H.stub(DEFAULT_CHAT_FRAME,"AddMessage",function(_,text)
+            T.eq(C_TTSSettings.GetChatTypeEnabled("SYSTEM"),false)
+            shown[#shown+1]=text
+        end)
+        c:Init()
+        c:SetHelpOverviewText("Overview","Info:[x]")
+        c:AddCommand("z",nil,nil,"last")
+        c:AddCommand("a",nil,nil,"[%s %s]","alpha",-2,3,nil,nil,"extra %s %s")
+        local display,narrated=c:GetCommandHelpText(c:GetCommand("a"))
+        if client=="forever" then
+            T.eq(#display,2)
+            narrated=display[1].narratedText
+            display=display[1].displayText
+        end
+        T.eq(display,"a [-2 3]")
+        T.eq(narrated,"alpha ["..TEXTTOSPEECH_NEGATIVE_QUANTITY_FORMAT:format(2).." 3]")
+        c:ShowHelp("missing")
+        T.eq(shown[1],"Overview"); T.eq(shown[2],display); T.eq(shown[#shown],"z - last")
+        T.eq(C_TTSSettings.GetChatTypeEnabled("SYSTEM"),true)
+        st.advance(.125)
+        T.eq(#(st.capi.get().voice.requests or {}),0)
+        st.advance(.125)
+        local r=st.capi.get().voice.requests[1]
+        T.eq(r.text,(client=="era" and "Info:[x]" or "Info: [x]")..". "..narrated..
+            (client=="era" and "" or ". alpha extra "..TEXTTOSPEECH_NEGATIVE_QUANTITY_FORMAT:format(2).." 3")..". z - last")
+        T.eq(r.voiceID,7); T.eq(c.queuedNarration,nil)
+    end)
+    test(label.."observer filters duplicates and cooldown bypasses queue",function()
+        local st=speech()
+        local frame,id=DEFAULT_CHAT_FRAME,ChatTypeInfo.SYSTEM.id
+        SetCVar("textToSpeech",true)
+        C_TTSSettings.SetChatTypeEnabled("SYSTEM",false)
+        TextToSpeechFrame_AddMessageObserver(frame,"Muted",nil,nil,nil,id)
+        C_TTSSettings.SetChatTypeEnabled("SYSTEM",true)
+        TextToSpeechFrame_AddMessageObserver(frame,"Test",nil,nil,nil,id)
+        TextToSpeechFrame_PlayMessage(frame,"Prefix Test",id)
+        TextToSpeechFrame_PlayCooldownAlertMessage(nil,"Alert",true)
+        local requests=st.capi.get().voice.requests
+        T.eq(requests[1].text,"Test")
+        T.eq(requests[2].text,"Alert"); T.eq(requests[2].overlap,true)
+        TextToSpeechFrame_OnEvent(frame,"VOICE_CHAT_TTS_PLAYBACK_FINISHED")
+        T.eq(#st.capi.get().voice.requests,2)
+        st.advance(.25)
+        TextToSpeechFrame_PlayMessage(frame,"Test",id)
+        T.eq(st.capi.get().voice.requests[3].text,"Test")
+    end)
+    test(label.."chat toggles and alternate voice selection",function()
+        local st,c=speech()
+        local function run(cmd) return select(2,c:EvaluateTextToSpeechCommand(cmd)) end
+        T.eq(run(SLASH_TEXTTOSPEECH_SAY),true)
+        T.eq(TextToSpeechFrame_GetChatTypeEnabled("SAY"),true)
+        T.eq(run(SLASH_TEXTTOSPEECH_ALTSYSTEMVOICE),true)
+        T.eq(run(SLASH_TEXTTOSPEECH_ALTVOICE.." 99"),false)
+        T.eq(run(SLASH_TEXTTOSPEECH_ALTVOICE.." 12"),true)
+        local kind=Enum.TtsVoiceType.Alternate
+        T.eq(TextToSpeech_IsSelectedVoice({voiceID=12},kind),true)
+        c:SpeakConfirmationSkipQueue("Shown","Spoken")
+        T.eq(st.capi.get().voice.requests[1].voiceID,12)
+        T.eq(TextToSpeech_SetVoice("",kind).voiceID,7)
+        T.eq(TextToSpeechFrame_ToggleChannelEnabled({name="Trade"}),true)
+        T.eq(C_TTSSettings.GetChannelEnabled({name="Trade"}),true)
+    end)
+end
+
 test("area highlight gaps: forever pulse loops stop and reused pins switch to ring",function()
     local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})
     st.onUIFailure=function(path) error(path) end
@@ -1650,8 +1749,8 @@ function CombatAudioAlertManagerMixin:IsSayCombatStartEnabled() return get("SAY_
         ]],
     })
     local st = uisClient("forever", dir)
-    T.eq(st.installedFrom["CombatAudioAlertUtil.GetCAACVarValueBool"], nil)
-    T.eq(st.installedFrom["CombatAudioAlertManagerMixin.IsSayCombatStartEnabled"], nil)
+    T.eq(st.installedFrom["CombatAudioAlertUtil.GetCAACVarValueBool"], "fake_combataudio.lua")
+    T.eq(st.installedFrom["CombatAudioAlertManagerMixin.IsSayCombatStartEnabled"], "fake_combataudio.lua")
     T.ok(st.uiSource.late.skipped["Blizzard_CombatAudioAlerts/Blizzard_CombatAudioAlertManager.lua"])
 end)
 
@@ -2096,7 +2195,9 @@ error("bad extension")
         T.eq(CHAT_CONFIG_CHAT_LEFT[999], nil)
         T.eq(CHAT_CONFIG_CHAT_LEFT[2].type, "EMOTE")
         T.eq(st.installedFrom["CHAT_CONFIG_CHAT_LEFT.#2.checked"], "fake_chatconfig.lua")
-        T.eq(COMBAT_CONFIG_MESSAGESOURCES_TO[1].checked, st.generated["COMBAT_CONFIG_MESSAGESOURCES_TO.#1.checked"])
+        T.eq(st.installedFrom["COMBAT_CONFIG_MESSAGESOURCES_TO.#1.checked"], "fake_chatconfig.lua")
+        CHATCONFIG_SELECTED_FILTER = {filters={{destFlags={unit=true}}}}
+        T.eq(COMBAT_CONFIG_MESSAGESOURCES_TO[1].checked(), true)
         local failure
         st.onUIFailure = function(path) failure = path end
         CHAT_CONFIG_CHAT_LEFT[1].func()
@@ -2680,7 +2781,7 @@ error("broken extension")
         T.eq(st.installedFrom["UnitPopupTradeButtonMixin.GetInteractDistance"], "blizzard-ui")
         T.ok(st.installedFrom.UnitPopup_OpenMenu ~= "blizzard-ui")
         T.eq(rawget(_G, "PopupLoadSentinel"), nil)
-        T.eq(UnitPopupInspectButtonMixin:CanShow({}), nil)
+        T.eq(UnitPopupInspectButtonMixin:CanShow({}), false)
         T.ok(st.uiSource.late.skipped["Blizzard_UnitPopup/Missing.lua"])
     end)
     local source = H.uiSourceDir(client)
@@ -4122,7 +4223,8 @@ for _, client in ipairs({"era", "forever"}) do
         T.eq(UnitPopupFollowButtonMixin:GetInteractDistance(), 4)
         T.eq(UnitPopupButtonBaseMixin:IsChecked({}), false)
         T.eq(UnitPopupButtonBaseMixin:IsEnabled({}), true)
-        T.ok(st.generated["UnitPopupTradeButtonMixin.IsEnabled"], "dynamic availability cannot inherit unconditional true")
+        H.stub(_G, "HasFullControl", function() return false end)
+        T.eq(trade:IsEnabled({ unit = "player" }), false)
         T.ok(st.generated["UnitPopupTradeButtonMixin.OnClick"], "do not invent a trade")
         local menu = UnitPopupManager:GetMenu("SELF")
         T.eq(menu, UnitPopupMenuSelf)
@@ -11087,6 +11189,172 @@ for _,client in ipairs({"era","forever"}) do
         AutoStoreGuildBankItem(1,2)
         T.eq(tab.slots[2].count,3)
         T.eq(GetCursorInfo(),nil)
+    end)
+end
+for _,client in ipairs({"era","forever"}) do
+    local label="shared unit popup gaps: "..client.." "
+    test(label.."report routes, account blocks and pet permissions",function()
+        local st=trackingClient(client)
+        st.capi.set({chat={lines={[17]={guid="Player-1-00000002"}},reportable={["Player-1-00000003"]=false}}})
+        local c={lineID=17}
+        T.ok(UnitPopupReportChatButtonMixin:CanShow(c))
+        T.eq(UnitPopupReportFriendButtonMixin:CanShow(c),false)
+        T.eq(UnitPopupReportChatButtonMixin:CanShow({guid="Player-1-00000002"}),false)
+        T.ok(UnitPopupReportFriendButtonMixin:CanShow({guid="Player-1-00000002"}))
+        T.eq(UnitPopupReportButtonMixin:CanShow({guid="Player-1-00000003"}),false)
+        T.eq(UnitPopupReportGroupMemberButtonMixin:CanShow({unit="player"}),false)
+        T.eq(UnitPopupPvpReportGroupMemberButtonMixin:CanShow(c),false)
+        T.eq(UnitPopupCopyCharacterNameButtonMixin:CanShow({isSelf=true}),false)
+        T.ok(UnitPopupCopyCharacterNameButtonMixin:CanShow({guid="Player-1-00000002"}))
+        c={accountInfo={bnetAccountID=15,gameAccountInfo={characterName="Mira"}},bnetIDAccount=15}
+        T.eq(UnitPopupBnetUnblockButtonMixin:CanShow(c),15)
+        T.ok(UnitPopupBnetBlockButtonMixin:IsEnabled(c))
+        st.character.set({pet={name="Fox",canAbandon=true,actions={},canRename=true}})
+        T.ok(UnitPopupPetAbandonButtonMixin:CanShow())
+        T.ok(UnitPopupPetRenameButtonMixin:CanShow())
+        st.character.state().pet.canAbandon=false
+        T.eq(UnitPopupPetAbandonButtonMixin:CanShow(),false)
+        T.ok(UnitPopupPetDismissButtonMixin:CanShow())
+    end)
+    test(label.."loot specialization reads talent tabs and restores default",function()
+        local st=trackingClient(client)
+        local first,default=UnitPopupLootSpecialization1ButtonMixin,UnitPopupLootSpecializationDefaultButtonMixin
+        T.eq(first:CanShow(),false)
+        T.eq(first:GetText(),"")
+        st.character.set({talents={tabs={{name="Arms",talents={{name="A",rank=2,maxRank=3}}}}}})
+        T.eq(first:GetText(),"Arms")
+        T.eq(first:GetSpecID(),1)
+        T.ok(first:CanShow())
+        T.ok(default:IsChecked())
+        first:OnClick()
+        T.ok(first:IsChecked())
+        T.eq(default:IsChecked(),false)
+        default:OnClick()
+        T.eq(GetLootSpecialization(),0)
+        T.eq(UnitPopupLootSpecialization4ButtonMixin:GetSpecIndex(),4)
+        T.eq(UnitPopupLootSpecialization4ButtonMixin:CanShow(),false)
+    end)
+    if client=="forever" then
+        test(label.."dungeon and raid selectors follow group and instance locks",function()
+            local st=trackingClient(client)
+            local d=UnitPopupDungeonDifficulty1ButtonMixin
+            T.eq(d:GetDifficultyID(),1)
+            T.ok(d:IsChecked())
+            T.ok(d:IsEnabled())
+            T.eq(UnitPopupDungeonDifficulty2ButtonMixin:GetDifficultyID(),2)
+            T.eq(UnitPopupRaidDifficulty3ButtonMixin:GetDifficultyID(),16)
+            T.eq(UnitPopupLegacyRaidDifficulty2ButtonMixin:GetDifficultyID(),4)
+            T.ok(UnitPopupRaidDifficultyButtonMixin:IsEnabled())
+            st.character.set({group={type="party",members={{name="Mira",leader=true}}}})
+            T.eq(d:IsEnabled(),false)
+            T.ok(d:isDisabled())
+            T.eq(UnitPopupLegacyRaidDifficulty1ButtonMixin:IsEnabled(),false)
+            st.character.set({instance={type="raid",difficultyID=220}})
+            T.eq(UnitPopupRaidDifficultyButtonMixin:IsEnabled(),false)
+            T.eq(UnitPopupDungeonDifficultyButtonMixin:IsEnabled(),false)
+        end)
+    end
+    test(label.."player interactions follow control, connection and inspection range",function()
+        local st=trackingClient(client)
+        st.character.set({target={name="Mira",player=true,distance=80}})
+        local c={unit="target",name="Mira"}
+        local trade,inspect=UnitPopupTradeButtonMixin,UnitPopupInspectButtonMixin
+        T.ok(trade:CanShow(c))
+        T.ok(UnitPopupFollowButtonMixin:CanShow(c))
+        T.ok(UnitPopupDuelButtonMixin:CanShow(c))
+        T.ok(inspect:CanShow(c))
+        T.eq(inspect:IsEnabled(c),client=="era")
+        T.eq(inspect:CanShow({}),false)
+        H.stub(_G,"HasFullControl",function() return true end)
+        T.ok(trade:IsEnabled(c))
+        T.ok(UnitPopupWhisperButtonMixin:IsEnabled(c))
+        local target=st.character.state().target
+        target.dead,target.distance,target.connected=true,2,false
+        T.eq(trade:IsEnabled(c),false)
+        T.eq(UnitPopupDuelButtonMixin:IsEnabled(c),false)
+        T.eq(UnitPopupWhisperButtonMixin:IsEnabled(c),false)
+        T.ok(inspect:IsEnabled(c))
+        T.ok(UnitPopupIgnoreButtonMixin:CanShow(c))
+        T.eq(UnitPopupIgnoreButtonMixin:CanShow({name=UnitNameUnmodified("player")}),false)
+        target.player=false
+        T.eq(trade:CanShow(c),false)
+        T.eq(UnitPopupIgnoreButtonMixin:CanShow(c),false)
+        T.eq(UnitPopupTargetButtonMixin:CanShow({unit="target",isMobile=true}),false)
+    end)
+    test(label.."party leader, raid assistants and assignments gate group choices",function()
+        local st=trackingClient(client)
+        st.character.set({group={type="party",members={{name="Mira",player=true}}}})
+        local c={unit="party1",name="Mira"}
+        T.ok(UnitPopupPartyLeaveButtonMixin:CanShow(c))
+        T.ok(UnitPopupPartyInstanceLeaveButtonMixin:IsEnabled(c))
+        T.ok(UnitPopupConvertToRaidButtonMixin:CanShow(c))
+        T.eq(UnitPopupConvertToPartyButtonMixin:CanShow(c),false)
+        T.ok(UnitPopupPromoteButtonMixin:CanShow(c))
+        T.ok(UnitPopupPromoteButtonMixin:IsEnabled(c))
+        T.eq(UnitPopupPromoteGuideButtonMixin:CanShow(c),false)
+        T.ok(UnitPopupResetInstancesButtonMixin:IsEnabled(c))
+        local g=st.character.state().group
+        g.type,c.unit="raid","raid2"
+        T.ok(UnitPopupConvertToPartyButtonMixin:CanShow(c))
+        T.ok(UnitPopupConvertToPartyButtonMixin:IsEnabled(c))
+        T.ok(UnitPopupSetRaidLeaderButtonMixin:CanShow(c))
+        T.ok(UnitPopupSetRaidAssistButtonMixin:CanShow(c))
+        T.ok(UnitPopupSetRaidRemoveButtonMixin:CanShow(c))
+        T.eq(UnitPopupSetRaidDemoteButtonMixin:CanShow(c),false)
+        g.members[1].assist=true
+        T.eq(UnitPopupSetRaidAssistButtonMixin:CanShow(c),false)
+        T.ok(UnitPopupSetRaidDemoteButtonMixin:CanShow(c))
+        g.members[1].leader=true
+        T.eq(UnitPopupPromoteButtonMixin:IsEnabled(c),false)
+        T.eq(UnitPopupResetInstancesButtonMixin:CanShow(c),false)
+        T.eq(UnitPopupConvertToPartyButtonMixin:CanShow(c),false)
+    end)
+    test(label.."loot quality, highlight and PvP choices read current state",function()
+        local st=trackingClient(client)
+        st.character.set({group={type="party",members={{name="Mira"}}}})
+        local loot=UnitPopupLootThresholdButtonMixin
+        local choices=loot:GetEntries()
+        T.eq(choices[1],UnitPopupItemQuality2DescButtonMixin)
+        T.eq(choices[3],UnitPopupItemQuality4DescButtonMixin)
+        T.ok(choices[1]:IsChecked())
+        choices[3]:OnClick()
+        T.ok(choices[3]:IsChecked())
+        T.eq(GetLootThreshold(),4)
+        T.eq(choices[1]:IsChecked(),false)
+        T.eq(loot:GetText(),ITEM_QUALITY4_DESC)
+        T.same({choices[1]:GetColor()},{ColorManager.GetColorDataForItemQuality(2).color:GetRGB()})
+        st.character.state().group.members[1].leader=true
+        T.eq(loot:GetEntries(),nil)
+        local common=UnitPopupSelfHighlightCommonMixin
+        SetCVar("findYourselfModeCircle",true)
+        SetCVar("findYourselfModeIcon",false)
+        common:SetFindSelfAnywhere()
+        T.ok(GetCVarBool("findYourselfAnywhere"))
+        T.ok(UnitPopupSelfHighlightCircleButtonMixin:IsChecked())
+        T.eq(UnitPopupSelfHighlightIconButtonMixin:IsChecked(),false)
+        T.eq(UnitPopupPvpEnableButtonMixin:IsChecked(),GetPVPDesired())
+        T.eq(UnitPopupPvpDisableButtonMixin:IsChecked(),not GetPVPDesired())
+    end)
+    test(label.."voice settings require local player and channel moderation requires ownership",function()
+        local st=trackingClient(client)
+        local c={isSelf=true}
+        st.capi.set({voice={enabled=true}})
+        for _,b in ipairs({UnitPopupVoiceChatButtonMixin,UnitPopupVoiceChatSettingsButtonMixin,
+            UnitPopupVoiceChatMicrophoneVolumeButtonMixin,UnitPopupVoiceChatSpeakerVolumeButtonMixin}) do
+            T.ok(b:CanShow(c))
+            T.eq(b:CanShow({}),false)
+        end
+        T.eq(UnitPopupVoiceChatUserVolumeButtonMixin:CanShow(c),false)
+        st.capi.set({voice={enabled=false}})
+        T.eq(UnitPopupVoiceChatButtonMixin:CanShow(c),false)
+        H.stub(_G,"IsDisplayChannelOwner",function() return true end)
+        c={channelType=Enum.ChatChannelType.Custom,name="Mira"}
+        T.ok(UnitPopupChatOwnerButtonMixin:CanShow(c))
+        T.ok(UnitPopupChatPromoteButtonMixin:CanShow(c))
+        T.eq(UnitPopupChatDemoteButtonMixin:CanShow(c),false)
+        c.moderator=true
+        T.eq(UnitPopupChatOwnerButtonMixin:CanShow(c),false)
+        T.ok(UnitPopupChatDemoteButtonMixin:CanShow(c))
     end)
 end
 W.finish()

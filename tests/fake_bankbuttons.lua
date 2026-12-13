@@ -170,7 +170,7 @@ function bag:UpdateJunkItem(quality,noValue)
 end
 function bag:GetBagIcon()
     local id=self:GetBagID()
-    if ContainerFrame_IsBackpack(id) then return [[Interface\Icons\ui-hud-actionbar-bag]] end
+    if id==Enum.BagIndex.Backpack then return [[Interface\Icons\ui-hud-actionbar-bag]] end
     if id==Enum.BagIndex.Keyring then return [[Interface\ICONS\ui-hud-actionbar-keyring]] end
     return GetInventoryItemTexture("player",C_Container.ContainerIDToInventoryID(id))
 end

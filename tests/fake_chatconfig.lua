@@ -297,7 +297,217 @@ function defs.GetTemplateForChatConfigFrame() return "ChatConfigCheckboxWithSwat
 function defs.GetChatConfigChannelInfo()
     return "MovableChatConfigWideCheckboxWithSwatchTemplate", CHAT_CONFIG_CHANNEL_SETTINGS_TITLE_WITH_DRAG_INSTRUCTIONS
 end
+-- Combat log panels use the current editable filter. A custom unit is
+-- identified by a string key, even when that particular entry is off.
+function defs.UsesGUID(direction)
+    if not CHATCONFIG_SELECTED_FILTER then return false end
+    local first = CHATCONFIG_SELECTED_FILTER.filters[1]
+    local flags = direction == "SOURCE" and first.sourceFlags or direction == "DEST" and first.destFlags
+    for key in pairs(flags or {}) do if type(key) == "string" then return true end end
+    return false
+end
+function defs.IsMessageDoneBy(flag)
+    local flags = CHATCONFIG_SELECTED_FILTER.filters[1].sourceFlags
+    return not flags or flags[flag]
+end
+function defs.IsMessageDoneTo(flag)
+    if UsesGUID("SOURCE") or UsesGUID("DEST") then
+        local flags = CHATCONFIG_SELECTED_FILTER.filters[1].destFlags
+        return not flags or flags[flag]
+    end
+    return Blizzard_CombatLog_Filters.filters[ChatConfigCombatSettingsFilters.selectedFilter].filters[2].destFlags[flag]
+end
+function defs.ToggleMessageSource(on, flag)
+    local first = CHATCONFIG_SELECTED_FILTER.filters[1]
+    first.sourceFlags = first.sourceFlags or {}
+    first.sourceFlags[flag] = not not on
+end
+function defs.ToggleMessageDest(on, flag)
+    -- Blizzard tests only SOURCE on write, but either GUID on read.
+    local dest = CHATCONFIG_SELECTED_FILTER.filters[UsesGUID("SOURCE") and 1 or 2]
+    dest.destFlags = dest.destFlags or {}
+    dest.destFlags[flag] = not not on
+end
+local function combatRow(name, i, callbacks)
+    local row = _G[name][i]
+    for key, fn in pairs(callbacks) do
+        local path = name .. ".#" .. i .. "." .. key
+        bind(row, key, path, fn)
+    end
+end
+local function sources(name, direction, read, write)
+    local function custom() return UsesGUID(direction) end
+    for i, suffix in ipairs({"MINE","MY_PET","FRIENDLY_UNITS","HOSTILE_PLAYERS","HOSTILE_UNITS","NEUTRAL_UNITS","UNKNOWN_UNITS"}) do
+        local flag = _G["COMBATLOG_FILTER_" .. suffix]
+        combatRow(name, i, {
+            text = i == 1 and function() return custom() and COMBATLOG_FILTER_STRING_CUSTOM_UNIT or COMBATLOG_FILTER_STRING_ME end or nil,
+            disabled = i == 1 and custom or nil,
+            hidden = i ~= 1 and custom or nil,
+            checked = function() return i == 1 and custom() or _G[read](flag) end,
+            func = function(_, on) _G[write](on, flag) end,
+        })
+    end
+end
+function defs.GetMessageTypeState(kind)
+    return CHATCONFIG_SELECTED_FILTER.filters[1].eventList[type(kind) == "table" and kind[1] or kind]
+end
+function defs.HasMessageType(kind)
+    local state = GetMessageTypeState(kind)
+    return not not state and state ~= UNCHECKED_ENABLED and state ~= UNCHECKED_DISABLED
+end
+function defs.HasMessageTypeGroup(rows, index)
+    for _, sub in ipairs(rows[index].subTypes or {}) do
+        local state = GetMessageTypeState(sub.type)
+        if state then return state ~= GRAY_CHECKED and state ~= UNCHECKED_DISABLED end
+    end
+    return false
+end
+function defs.ToggleMessageType(on, ...)
+    local events = CHATCONFIG_SELECTED_FILTER.filters[1].eventList
+    for _, kind in ipairs({...}) do events[kind] = not not on end
+end
+function defs.ToggleMessageTypeGroup(on, frame, index)
+    local events = CHATCONFIG_SELECTED_FILTER.filters[1].eventList
+    for _, sub in ipairs(frame.checkBoxTable[index].subTypes or {}) do
+        local state = GetMessageTypeState(sub.type)
+        if state == true or state == GRAY_CHECKED then state = on and true or GRAY_CHECKED
+        else state = on and UNCHECKED_ENABLED or UNCHECKED_DISABLED end
+        if type(sub.type) == "table" then
+            for _, kind in ipairs(sub.type) do events[kind] = state end
+        else events[sub.type] = state end
+    end
+    ChatConfig_UpdateTieredCheckboxes(frame, index)
+end
+
+-- The public census contains group rows only. Reconstruct their children
+-- from ChatConfigFrame_Shared.lua and Mainline/ChatConfigFrame.lua.
+local function subtype(text, kind, tip, actions)
+    actions = actions or (type(kind) == "table" and kind or {kind})
+    return {text=_G[text], type=kind, tooltip=_G[(tip or actions[1]) .. "_COMBATLOG_TOOLTIP"],
+        checked=function() return HasMessageType(actions[1]) end,
+        func=function(_, on) ToggleMessageType(on, unpack(actions)) end}
+end
+local function aura(buff)
+    local events = {"SPELL_AURA_APPLIED","SPELL_AURA_APPLIED_DOSE","SPELL_AURA_REMOVED","SPELL_AURA_APPLIED_REMOVED_DOSE"}
+    if buff then events[5] = "SPELL_AURA_REFRESH" end
+    local key = buff and "hideBuffs" or "hideDebuffs"
+    local sub = subtype(buff and "BENEFICIAL" or "HOSTILE", events, buff and "BENEFICIAL_AURA" or "HARMFUL_AURA")
+    sub.checked = function() return not CHATCONFIG_SELECTED_FILTER.settings[key] end
+    sub.func = function(_, on)
+        local settings = CHATCONFIG_SELECTED_FILTER.settings
+        settings[key] = not on
+        if on or (settings.hideBuffs and settings.hideDebuffs) then ToggleMessageType(on, unpack(events)) end
+    end
+    return sub
+end
+local function groups(name, panel, children)
+    for i, subs in ipairs(children) do
+        _G[name][i].subTypes = subs
+        combatRow(name, i, {
+            checked=function() return HasMessageTypeGroup(_G[name], i) end,
+            func=function(_, on) ToggleMessageTypeGroup(on, _G[panel], i) end,
+        })
+    end
+end
+if rawget(_G, "COMBAT_CONFIG_MESSAGESOURCES_BY") then
+    sources("COMBAT_CONFIG_MESSAGESOURCES_BY", "SOURCE", "IsMessageDoneBy", "ToggleMessageSource")
+    sources("COMBAT_CONFIG_MESSAGESOURCES_TO", "DEST", "IsMessageDoneTo", "ToggleMessageDest")
+    groups("COMBAT_CONFIG_MESSAGETYPES_LEFT", "CombatConfigMessageTypesLeft", {
+        {subtype("DAMAGE","SWING_DAMAGE"), subtype("MISSES","SWING_MISSED")},
+        {subtype("DAMAGE","RANGE_DAMAGE"), subtype("MISSES","RANGE_MISSED")},
+        {aura(true), aura(false), subtype("DISPELS",{"SPELL_STOLEN","SPELL_DISPEL_FAILED","SPELL_DISPEL"},"DISPEL_AURA"),
+            subtype("ENCHANTS",{"ENCHANT_APPLIED","ENCHANT_REMOVED"},"ENCHANT_AURA")},
+        {subtype("DAMAGE","SPELL_PERIODIC_DAMAGE"), subtype("MISSES","SPELL_PERIODIC_MISSED"),
+            subtype("HEALS","SPELL_PERIODIC_HEAL"), subtype("OTHER",{"SPELL_PERIODIC_DRAIN","SPELL_PERIODIC_LEECH"},"SPELL_PERIODIC_OTHER")},
+    })
+    local spells = {
+        subtype("DAMAGE","SPELL_DAMAGE"), subtype("MISSES","SPELL_MISSED"), subtype("HEALS","SPELL_HEAL"),
+        subtype("POWER_GAINS","SPELL_ENERGIZE","POWER_GAINS",{"SPELL_ENERGIZE","SPELL_PERIODIC_ENERGIZE"}),
+        -- Both scripts use ENERGIZE for this individual button but DRAIN/LEECH for group changes.
+        subtype("DRAINS",{"SPELL_DRAIN","SPELL_LEECH"},"SPELL_DRAIN",{"SPELL_ENERGIZE"}),
+        subtype("INTERRUPTS",{"SPELL_INTERRUPT"}),
+        subtype("SPECIAL",era and {"SPELL_INSTAKILL","SPELL_DURABILITY_DAMAGE","SPELL_DURABILITY_DAMAGE_ALL"} or {"SPELL_INSTAKILL"}),
+        subtype("EXTRA_ATTACKS",{"SPELL_EXTRA_ATTACKS"}), subtype("SUMMONS",{"SPELL_SUMMON"}),
+        subtype("RESURRECT",{"SPELL_RESURRECT"}),
+    }
+    if not era then
+        spells[11] = subtype("BUILDING_DAMAGE",{"SPELL_BUILDING_DAMAGE"},"BUILDING_DAMAGE")
+        spells[12] = subtype("BUILDING_HEAL",{"SPELL_BUILDING_HEAL"},"BUILDING_HEAL")
+        spells[13] = subtype("EMPOWERS",{"SPELL_EMPOWER_START","SPELL_EMPOWER_END","SPELL_EMPOWER_INTERRUPT"},"EMPOWERS")
+    end
+    groups("COMBAT_CONFIG_MESSAGETYPES_RIGHT", "CombatConfigMessageTypesRight", {spells,
+        {subtype("START","SPELL_CAST_START"), subtype("SUCCESS","SPELL_CAST_SUCCESS"), subtype("FAILURES","SPELL_CAST_FAILED")}})
+    local shield, deaths = {"DAMAGE_SHIELD","DAMAGE_SHIELD_MISSED"}, {"UNIT_DIED","UNIT_DESTROYED","UNIT_DISSIPATES"}
+    local kills, env = {"PARTY_KILL"}, {"ENVIRONMENTAL_DAMAGE"}
+    local misc = era and {shield,env,kills,deaths,{"UNIT_LOYALTY"}} or {kills,shield,deaths,env}
+    for i, events in ipairs(misc) do
+        if events == deaths or i == 5 then COMBAT_CONFIG_MESSAGETYPES_MISC[i].type = events end
+        combatRow("COMBAT_CONFIG_MESSAGETYPES_MISC", i, {
+            checked=function() return HasMessageType(events[1]) end,
+            func=function(_, on) ToggleMessageType(on, unpack(events)) end,
+        })
+    end
+end
+
+local function tierButton(name, parent, template, row)
+    local button = _G[name] or CreateFrame("CheckButton", name, parent, template)
+    button.func, button.tooltip = row.func, row.tooltip
+    button:SetScript("OnClick", click)
+    _G[name .. "Text"]:SetText(row.text or _G[row.type])
+    return button
+end
+function defs.ChatConfig_CreateTieredCheckboxes(frame, rows, template, childTemplate, columns, spacing)
+    local prefix, count, offset = frame:GetName() .. "Checkbox", 0, 0
+    frame.checkBoxTable = rows
+    for i, row in ipairs(rows) do
+        local name = prefix .. i
+        local button = tierButton(name, frame, template, row)
+        if i == 1 then
+            button:SetPoint("TOPLEFT", frame, "TOPLEFT", 4, -4)
+            count = 1
+        elseif columns and i % columns ~= 1 then
+            button:SetPoint("TOPLEFT", prefix .. (i-1), "TOPRIGHT", spacing, 0)
+        else
+            button:SetPoint("TOPLEFT", prefix .. (i-(columns or 1)), "BOTTOMLEFT", 0, offset)
+            count = count + 1
+        end
+        for k, sub in ipairs(row.subTypes or {}) do
+            local child = tierButton(name .. "_" .. k, button, childTemplate, sub)
+            if k == 1 then child:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 15, 2)
+            elseif k % 2 == 0 then child:SetPoint("LEFT", name .. "_" .. (k-1), "RIGHT", 60, 0)
+            else child:SetPoint("TOPLEFT", name .. "_" .. (k-2), "BOTTOMLEFT", 0, 2) end
+            count = count + 0.6
+        end
+        offset = row.subTypes and -(22*math.ceil(#row.subTypes/2)+8) or 0
+    end
+    local first = _G[prefix .. "1"]
+    if count > 0 then frame:SetSize(first:GetWidth()+8, count*first:GetHeight()+8) end
+end
+function defs.ChatConfig_UpdateTieredCheckboxes(frame, index)
+    local row, name = frame.checkBoxTable[index], frame:GetName() .. "Checkbox" .. index
+    local checked = evaluate(row.checked)
+    _G[name]:SetChecked(checked)
+    _G[name]:SetEnabled(not evaluate(row.disabled))
+    for k, sub in ipairs(row.subTypes or {}) do
+        local child = _G[name .. "_" .. k]
+        child:SetChecked(evaluate(sub.checked))
+        child:SetEnabled(checked)
+    end
+end
+function defs.ChatConfig_UpdateTieredCheckboxFrame(frame)
+    if not FCF_GetCurrentChatFrame() then return end
+    for i = 1, #frame.checkBoxTable do ChatConfig_UpdateTieredCheckboxes(frame, i) end
+end
+
 function st.setupChatConfig()
+    if rawget(_G, "COMBAT_CONFIG_MESSAGESOURCES_BY") then
+        defs.ChatConfig_CreateCheckboxes(CombatConfigMessageSourcesDoneBy, COMBAT_CONFIG_MESSAGESOURCES_BY, "ChatConfigCheckboxTemplate", DONE_BY)
+        defs.ChatConfig_CreateCheckboxes(CombatConfigMessageSourcesDoneTo, COMBAT_CONFIG_MESSAGESOURCES_TO, "ChatConfigCheckboxTemplate", DONE_TO)
+        local large, small = "ChatConfigCheckButtonTemplate", "ChatConfigSmallCheckButtonTemplate"
+        defs.ChatConfig_CreateTieredCheckboxes(CombatConfigMessageTypesLeft, COMBAT_CONFIG_MESSAGETYPES_LEFT, large, small)
+        defs.ChatConfig_CreateTieredCheckboxes(CombatConfigMessageTypesRight, COMBAT_CONFIG_MESSAGETYPES_RIGHT, large, small)
+        defs.ChatConfig_CreateTieredCheckboxes(CombatConfigMessageTypesMisc, COMBAT_CONFIG_MESSAGETYPES_MISC, small, small, 2, 60)
+    end
     defs.ChatConfigFrame_ReplaceChatConfigLeftTooltips(disabled())
     for i, panel in ipairs(panels) do
         local template = "ChatConfigCheckboxWithSwatchTemplate"
