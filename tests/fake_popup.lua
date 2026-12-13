@@ -567,13 +567,30 @@ function popup.initEdit(d)
 end
 function popup.prepare(d, info)
     d.declineLock = nil
-    if d.which == "GOSSIP_CONFIRM" and not rawget(d,"MoneyFrame") then
+    if (info.hasMoneyFrame or d.which == "GOSSIP_CONFIRM") and not rawget(d,"MoneyFrame") then
         d.MoneyFrame = g.CreateFrame("Frame",nil,d)
         for _, coin in ipairs({"GoldButton","SilverButton","CopperButton"}) do
             d.MoneyFrame[coin] = g.CreateFrame("Button",nil,d.MoneyFrame)
         end
     end
     if rawget(d,"MoneyFrame") then d.MoneyFrame:SetShown(info.hasMoneyFrame) end
+    -- GameDialog.xml names the input and its children. Era resolves the boxes by name.
+    local input=rawget(d,"MoneyInputFrame")
+    if info.hasMoneyInputFrame and not input then
+        local name=d:GetName().."MoneyInputFrame"
+        input=g.CreateFrame("Frame",name,d)
+        d.MoneyInputFrame=input
+        for _,coin in ipairs({"Gold","Silver","Copper"}) do
+            local box=g.CreateFrame("EditBox",name..coin,input)
+            box:SetText("")
+            input[coin:lower()]=box
+        end
+    end
+    if input then
+        input:SetShown(not info.hasMoneyFrame and info.hasMoneyInputFrame)
+        local enter=info.EditBoxOnEnterPressed and g.StaticPopupEditBoxMixin.OnEnterPressed or nil
+        for _,box in ipairs({input.gold,input.silver,input.copper}) do box:SetScript("OnEnterPressed",enter) end
+    end
     if not d.SubText then
         if not rawget(d:GetEditBox(), "ClearText") then popup.initEdit(d) end
         function d:SetText(text) self.Text:SetText(text) end

@@ -6,6 +6,171 @@ local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, 
 local J, watch, charError, withState = W.J, W.watch, W.charError, W.withState
 
 for _,client in ipairs({"era","forever"}) do
+    local era=client=="era"
+    local env,source=_G,H.uiSourceDir(client)
+    local function playerTest(name,fn)
+        test("player controls: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=source,clock={start=1},
+                inspectUISource=source and function(_,scope) env=scope end})
+            st.onUIFailure=function(path) error(path) end
+            fn(PlayerFrame,not era and PlayerFrame_GetPlayerFrameContentContextual())
+        end)
+    end
+    playerTest("cast bar attachment and item drops",function(player)
+        local cast,pet=PlayerCastingBarFrame,PetCastingBarFrame
+        local removed,item,equipped
+        local manager={RemoveManagedFrame=function(_,bar) removed=bar end}
+        UIParentBottomManagedFrameContainer=manager
+        GetBottomManagedFrameContainer=function() return manager end
+        H.stub(env,"GetBottomManagedFrameContainer",GetBottomManagedFrameContainer)
+        cast.SetLook=function(self,look) self.look=look end
+        pet.SetLook=cast.SetLook
+        PlayerFrame_AttachCastBar()
+        T.ok(removed==cast and cast:GetParent()==player and cast.attachedToPlayerFrame and cast.ignoreFramePositionManager)
+        T.same({cast.look,pet.look,pet:GetWidth(),pet:GetHeight(),(cast:GetPoint())},{"UNITFRAME","UNITFRAME",150,10,"TOPRIGHT"})
+        PlayerFrame_DetachCastBar()
+        T.eq(cast.attachedToPlayerFrame,false)
+        T.eq(cast.ignoreFramePositionManager,nil)
+        T.same({cast.look,pet.look,pet:GetWidth(),pet:GetHeight(),cast:GetFrameStrata()},{"CLASSIC","CLASSIC",195,13,"HIGH"})
+        CursorHasItem=function() return item end
+        AutoEquipCursorItem=function() equipped=item end
+        PlayerFrame_OnReceiveDrag()
+        T.eq(equipped,nil)
+        item=123
+        PlayerFrame_OnReceiveDrag()
+        T.eq(equipped,123)
+    end)
+    playerTest("raid group, leader and ready states",function(_,context)
+        local group=era and PlayerFrameGroupIndicator or context.GroupIndicator
+        local ready=era and PlayerFrameReadyCheck or context.ReadyCheck
+        local leader=era and PlayerLeaderIcon or context.LeaderIcon
+        local other=era and PlayerMasterIcon or context.GuideIcon
+        IsInRaid=function() return true end
+        GetNumGroupMembers=function() return 2 end
+        GetRaidRosterInfo=function(i) return i==1 and "other" or UnitName("player"),0,i+2 end
+        PlayerFrame_UpdateGroupIndicator()
+        T.ok(group:IsShown())
+        T.eq(PlayerFrameGroupIndicatorText:GetText(),GROUP.." 4")
+        T.eq(group:GetWidth(),PlayerFrameGroupIndicatorText:GetWidth()+40)
+        IsInRaid=function() return false end
+        PlayerFrame_UpdateGroupIndicator()
+        T.ok(not group:IsShown())
+        UnitIsGroupLeader=function() return true end
+        IsInGroup=function() return true end
+        H.stub(C_PartyInfo,"GetLootMethod",function() return 1,0 end)
+        HasLFGRestrictions=function() return true end
+        PlayerFrame_UpdatePartyLeader()
+        T.eq(leader:IsShown(),era)
+        T.ok(other:IsShown())
+        local status
+        GetReadyCheckStatus=function() return status end
+        ReadyCheck_Start=function(f) f:Show() end
+        H.stub(env,"ReadyCheck_Start",ReadyCheck_Start)
+        ReadyCheck_Confirm=function(f,v) f.answer=v end
+        H.stub(env,"ReadyCheck_Confirm",ReadyCheck_Confirm)
+        PlayerFrame_UpdateReadyCheck()
+        T.ok(not ready:IsShown())
+        status="waiting"
+        PlayerFrame_UpdateReadyCheck()
+        T.ok(ready:IsShown())
+        for i,key in ipairs({"ready","notready"}) do
+            status=key
+            PlayerFrame_UpdateReadyCheck()
+            T.eq(ready.answer,2-i)
+        end
+        PlayerSpeakerFrame=CreateFrame("Frame")
+        PlayerFrame_UpdateVoiceStatus(true)
+        T.ok(not PlayerSpeakerFrame:IsShown())
+    end)
+    playerTest("playtime and level refresh",function(player,context)
+        local play=era and PlayerPlayTime or context.PlayerPlayTime
+        PartialPlayTime=function() return true end
+        NoPlayTime=function() return false end
+        GetBillingTimeRested=function() return 120 end
+        PLAYTIME_TIRED,REQUIRED_REST_HOURS="rest %d",5
+        PlayerFrame_UpdatePlaytime()
+        T.ok(play:IsShown())
+        T.eq(play.tooltip,"rest 3")
+        PartialPlayTime=NoPlayTime
+        UnitExists=function() return true end
+        UnitLevel=function() return 35 end
+        UnitEffectiveLevel=function() return 30 end
+        UNIT_LEVEL_NON_ATTACKABLE={r=1,g=.82,b=0}
+        PlayerFrame_UpdatePartyLeader,PlayerFrame_UpdatePvPStatus,PlayerFrame_UpdateStatus=function() end,function() end,function() end
+        PlayerFrame_UpdateGroupIndicator,PlayerFrame_UpdateLayout=function() end,function() end
+        PlayerFrame_Update()
+        T.eq(PlayerLevelText:GetText(),era and 35 or 30)
+        T.ok(not play:IsShown())
+        if era then return end
+        T.same({PlayerFrame_GetLevelRGBA()},{1,1,1,1})
+        T.eq(PlayerFrame_ShowRoleIconInsideInstances(),false)
+        PlayerFrame_UpdateRolesAssigned()
+        T.ok(PlayerLevelText:IsShown() and not context.RoleIcon:IsShown())
+        PlayerFrame_UpdatePlayerNameTextAnchor()
+        local point,parent,to,x,y=PlayerName:GetPoint()
+        T.ok(parent==player.PlayerFrameContent.PlayerFrameContentMain)
+        T.same({point,to,x,y},{"CENTER","TOPLEFT",149,-37})
+    end)
+    if era then
+        playerTest("drag and vehicle animation",function(player)
+            local moved,updated
+            player.StartMoving=function() moved=true end
+            player.StopMovingOrSizing=function() moved=false end
+            PlayerFrame_OnDragStart(player)
+            T.ok(moved and player:IsUserPlaced())
+            PlayerFrame_OnDragStop(player)
+            T.eq(moved,false)
+            PetFrame.Update=function() updated=true end
+            PlayerFrame_AnimateOut(player)
+            T.ok(PlayerFrame_IsAnimatedOut(player) and player.animFinished and player.inSequence)
+            PlayerFrame_SequenceFinished(player)
+            T.ok(updated and not player.inSequence and not PlayerFrame_IsAnimatedOut(player))
+            local animation,canceled,repositioned
+            player:SetUserPlaced(false)
+            player:SetPoint("TOPLEFT",UIParent,"TOPLEFT",5,-10)
+            SetUpAnimation=function(_,data) animation=data end
+            CancelAnimations=function(f) canceled=f end
+            UIParent_UpdateTopFramePositions=function() repositioned=true end
+            PlayerFrame_AnimateOut(player)
+            T.eq(select(5,animation.getPosFunc(player,.5)),60)
+            H.stub(env,"CancelAnimations",CancelAnimations)
+            H.stub(env,"UIParent_UpdateTopFramePositions",UIParent_UpdateTopFramePositions)
+            PlayerFrame_ResetPosition(player)
+            T.ok(canceled==player and repositioned and not player.inSequence and not player.isAnimatedOut)
+            local setup
+            player.classPowerBar=CreateFrame("Frame")
+            player.classPowerBar.Setup=function() setup=true end
+            PlayerFrame_ShowVehicleTexture()
+            T.ok(PlayerFrameVehicleTexture:IsShown() and not player.classPowerBar:IsShown())
+            PlayerFrame_HideVehicleTexture()
+            T.ok(setup and not PlayerFrameVehicleTexture:IsShown())
+        end)
+    else
+        playerTest("prestige, faction and alternate power",function(player,c)
+            T.ok(PlayerFrame_ShowPrestigeWithAtlas("badge","Horde",{badgeFileDataID=321})==c.PrestigePortrait)
+            T.ok(c.PrestigeBadge:IsShown() and not c.PVPIcon:IsShown())
+            T.eq(c.PrestigeBadge:GetTexture(),321)
+            T.ok(PlayerFrame_ShowPvPIcon("FFA")==c.PVPIcon)
+            T.eq(c.PVPIcon:GetAtlas(),"UI-HUD-UnitFrame-Player-PVP-FFAIcon")
+            T.ok(not c.PrestigePortrait:IsShown())
+            PlayerPVPTimerText.timeLeft=20
+            PlayerFrame_HidePvPFrames()
+            T.ok(not c.PVPIcon:IsShown() and not PlayerPVPTimerText:IsShown())
+            T.eq(PlayerPVPTimerText.timeLeft,nil)
+            local count,bar=0,{}
+            UnitHasVehiclePlayerFrameUI=function() return false end
+            PlayerFrame_ToPlayerArt=function(f) T.ok(f==player) count=count+1 end
+            H.stub(env,"PlayerFrame_ToPlayerArt",PlayerFrame_ToPlayerArt)
+            PlayerFrame_OnAlternatePowerBarEnabled(bar)
+            PlayerFrame_OnAlternatePowerBarDisabled({})
+            T.ok(PlayerFrame_GetAlternatePowerBar()==bar)
+            PlayerFrame_OnAlternatePowerBarDisabled(bar)
+            T.eq(PlayerFrame_GetAlternatePowerBar(),nil)
+            T.eq(count,2)
+        end)
+    end
     local function audioTest(name,fn)
         test("combat audio gaps: "..client.." "..name,function()
             T.finally(H.snapshot())

@@ -11,6 +11,130 @@ for _, client in ipairs({ "era", "forever" }) do
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
+    local function audio(title,fn)
+        test("audio alerts: "..client.." "..title,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=H.uiSourceDir(client),clock={start=1}})
+            st.onUIFailure=function(path) error(path) end
+            st.capi.set({voice={combat={enabled=true},requests={}}})
+            local m=Mixin(CreateFrame("Frame"),CombatAudioAlertManagerMixin)
+            m:OnLoad()
+            fn(m,st,function() return st.capi.get().voice.requests end)
+        end)
+    end
+    audio("initialization, cast filters and specialization changes",function(m,st)
+        T.ok(m:IsEventRegistered("PLAYER_ENTERING_WORLD"))
+        T.eq(m:IsEventRegistered("PLAYER_LOGOUT"),client=="forever")
+        SetCVar("CAATargetCastMode",1)
+        m:OnEvent("PLAYER_ENTERING_WORLD")
+        T.ok(m.initDone)
+        T.ok(m:IsWatchingUnitCastState("target",Enum.CombatAudioAlertCastState.OnCastStart))
+        T.ok(m:IsEventRegistered("UNIT_SPELLCAST_START"))
+        C_CombatAudioAlert.SetSpecSetting(Enum.CombatAudioAlertSpecSetting.Resource1Percent,2)
+        m:OnEvent("PLAYER_SPECIALIZATION_CHANGED")
+        T.ok(m:IsEventRegistered("UNIT_POWER_UPDATE"))
+        local id,token=UnitPowerType("player")
+        T.eq(m.watchedPowerTokens[token],id)
+        m.GetPlayerPowerPercent=function() return 63 end
+        m:OnEvent("UNIT_POWER_UPDATE","player",token)
+        T.eq(m.lastPlayerPowerAnnouncePercent[id],63)
+        SetCVar("CAATargetCastMode",0)
+        if st.uiSource then st.uiSource.env.CVarCallbackRegistry:OnEvent("CVAR_UPDATE","CAATargetCastMode","0") end
+        m:RefreshEvents()
+        T.eq(m:IsEventRegistered("UNIT_SPELLCAST_START"),false)
+    end)
+    audio("channel timing, target changes and targeting notifications",function(m,st,requests)
+        local function stub(key,fn)
+            H.stub(_G,key,fn)
+            if st.uiSource then H.stub(st.uiSource.env,key,fn) end
+        end
+        m:RefreshThrottles(true)
+        m.unitCastStartUnitsLookup={player=true}
+        SetCVar("CAAPlayerCastMode",1)
+        SetCVar("CAAPlayerCastMinTime",1)
+        stub("UnitChannelInfo",function() return "Bolt",nil,nil,100,1100 end)
+        m:OnEvent("UNIT_SPELLCAST_CHANNEL_START","player","id",10)
+        T.eq(requests()[1].text,m:GetUnitFormattedCastString("player","Bolt"))
+        stub("UnitExists",function() return true end)
+        m.ShouldSayTargetHealthOnTargetUpdate=function() return true end
+        m.IsSayTargetNameEnabled=function() return false end
+        m.GetUnitHealthPercent=function() return 43 end
+        m.GetCurrentHealthText=function() return "43" end
+        m.GetUnitHealthInfo=function() return {text="43"} end
+        m:OnEvent("PLAYER_TARGET_CHANGED")
+        T.eq(requests()[2].text,"43")
+        T.eq(m.lastUnitHealthAnnouncePercent.target,43)
+        C_CombatAudioAlert.SetSpecSetting(Enum.CombatAudioAlertSpecSetting.SayIfTargeted,Enum.CombatAudioAlertSayIfTargetedType.Aggro)
+        stub("UnitCanAttack",function() return true end)
+        stub("UnitIsUnit",function() return true end)
+        m:OnEvent("UNIT_TARGET","player")
+        m:OnEvent("UNIT_TARGET","player")
+        T.eq(#requests(),3)
+        T.eq(requests()[3].text,CAA_AGGRO_TEXT)
+    end)
+    if client=="forever" then
+        audio("sound preview waits for speech and uses category volume",function(m,st,requests)
+            local params
+            H.stub(C_Sound,"PlaySoundWithOptions",function(v) params=v end)
+            C_CombatAudioAlert.SetCategoryVolume(Enum.CombatAudioAlertCategory.General,60)
+            T.eq(CooldownViewerUtil.GetSoundTypeText(-1),nil)
+            T.eq(CooldownViewerUtil.GetSoundTypeSoundKit(-1),nil)
+            T.eq(m:CAAValueToCooldownViewerSound(105),5)
+            m:PlayTTSCombatStateSound(5)
+            T.eq(requests()[1].text,CDMSND_ANIMALS_GOAT)
+            T.eq(m.queuedSounds[1],5)
+            T.eq(params,nil)
+            m:OnEvent("VOICE_CHAT_TTS_PLAYBACK_FINISHED",1)
+            T.eq(m.queuedSounds[1],nil)
+            T.same(params,{soundKitID=316715,uiSoundSubType="Voice",volumeOverride=.6})
+        end)
+    end
+    audio("same percentage timers, reset and last queued health",function(m,st,requests)
+        local t=Enum.CombatAudioAlertThrottle
+        C_CombatAudioAlert.SetThrottle(t.PlayerHealthSamePercent,1)
+        C_CombatAudioAlert.SetThrottle(t.PlayerHealth,1)
+        m:RefreshThrottles(true)
+        T.eq(m:GetUnitHeathSamePercentTextInfo("target").throttleType,t.TargetHealthSamePercent)
+        T.ok(m:CheckShouldAnnouncePercent("player",80))
+        T.eq(m:CheckShouldAnnouncePercent("player",80),false)
+        st.advance(1.1)
+        T.ok(m:CheckShouldAnnouncePercent("player",80))
+        m:ResetLastHealthAnnouncePercent("player",70)
+        T.eq(m:CheckShouldAnnouncePercent("player",70),false)
+        m.unitHealthUnitsLookup={player=true}
+        m.GetUnitHealthThreshold=function() return 10 end
+        m.ShouldConsiderUnitHealth=function() return true end
+        for _,hp in ipairs({65,52,41}) do
+            m.GetUnitHealthPercent=function() return hp end
+            m:OnEvent("UNIT_HEALTH","player")
+        end
+        T.eq(m.lastUnitHealthPercent.player,41)
+        T.eq(#requests(),1)
+        st.advance(1.1)
+        T.eq(#requests(),2)
+        T.eq(requests()[2].text,CombatAudioAlertUtil.GetUnitFormattedString("player",Enum.CombatAudioAlertType.Health,nil,50))
+    end)
+    audio("samples, combat, interrupts, debuffs and target death",function(m,st,requests)
+        m:RefreshThrottles(true)
+        m:PlaySample()
+        T.eq(requests()[1].text,CAA_SAMPLE_TEXT)
+        SetCVar("CAASayCombatStart",1)
+        m:OnEvent("PLAYER_IN_COMBAT_CHANGED",true)
+        T.eq(requests()[2].text,CAA_COMBAT_START_TEXT)
+        SetCVar("CAAInterruptCastSuccess",1)
+        for i=1,2 do m:OnEvent("UNIT_SPELLCAST_INTERRUPTED","target","id") end
+        T.eq(m.lastInterruptedCast,"id")
+        T.eq(#requests(),3)
+        SetCVar("CAADebuffSelfAlert",1)
+        m:OnEvent("UNIT_AURA","player",{addedAuras={{isHarmful=true,dispelName="Magic",canActivePlayerDispel=true}}})
+        T.eq(requests()[4].text,CAA_DEBUFF_SELF_ALERT_FORMAT:format("Magic"))
+        m.ShouldSayTargetHealthOnTargetUpdate=function() return true end
+        m.GetCurrentHealthText=function() return "dead" end
+        m.GetUnitHealthInfo=function() return {text="dead"} end
+        m:OnEvent("PLAYER_TARGET_DIED")
+        T.eq(requests()[5].text,"dead")
+    end)
     do
         local source
         local function stub(key,value)

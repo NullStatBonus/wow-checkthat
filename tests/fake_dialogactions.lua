@@ -282,3 +282,115 @@ define("VOTE_BOOT_REASON_REQUIRED",{text=VOTE_BOOT_REASON_REQUIRED,button1=OKAY,
         C_PartyInfo.UninviteUnit(unit,box:GetText())
         box:GetParent():Hide()
     end})
+
+-- Merchant and mail confirmations read the current frame when the player responds.
+local function transaction(key,fields)
+    fields.text=fields.text or _G[key]
+    fields.button1,fields.button2=fields.button1 or YES,fields.button2 or NO
+    fields.timeout=fields.timeout or 0
+    if key~="CONFIRM_MAIL_ITEM_UNREFUNDABLE" then fields.hideOnEscape=1 end
+    define(key,fields)
+end
+local function buy() BuyMerchantItem(MerchantFrame.itemIndex,MerchantFrame.count) end
+for _,key in ipairs({"CONFIRM_PURCHASE_TOKEN_ITEM","CONFIRM_PURCHASE_NONREFUNDABLE_ITEM"}) do
+    transaction(key,{hasItemFrame=1,OnAccept=buy})
+end
+transaction("CONFIRM_HIGH_COST_ITEM",{hasMoneyFrame=1,OnAccept=buy,OnShow=function(d)
+    MoneyFrame_Update(d.MoneyFrame,MerchantFrame.price*MerchantFrame.count)
+end})
+for _,key in ipairs({"CONFIRM_REFUND_TOKEN_ITEM","CONFIRM_REFUND_MAX_HONOR","CONFIRM_REFUND_MAX_ARENA_POINTS",
+    "CONFIRM_REFUND_MAX_HONOR_AND_ARENA"}) do
+    local token=key=="CONFIRM_REFUND_TOKEN_ITEM"
+    transaction(key,{hasItemFrame=token and 1 or nil,
+        OnAccept=function()
+            local m=MerchantFrame
+            if token then C_Container.ContainerRefundItemPurchase(m.refundBag,m.refundSlot,m.refundItemEquipped)
+            else C_Container.ContainerRefundItemPurchase(m.refundBag,m.refundSlot) end
+            StackSplitFrame:Hide()
+        end,
+        OnShow=token and function(d)
+            if MerchantFrame.price~=0 then MoneyFrame_Update(d.MoneyFrame,MerchantFrame.price) end
+        end or nil,
+        OnCancel=function() ClearCursor() end,OnHide=function() MerchantFrame_ResetRefundItem() end})
+end
+transaction("CONFIRM_MERCHANT_TRADE_TIMER_REMOVAL",{button1=OKAY,button2=CANCEL,showAlert=1,
+    OnAccept=function() SellCursorItem() end,OnCancel=function() ClearCursor() end,
+    OnUpdate=function(d) if not CursorHasItem() then d:Hide() end end})
+transaction("CONFIRM_BUY_BANK_SLOT",{hasMoneyFrame=1,OnAccept=function() PurchaseSlot() end,
+    OnShow=function(d) MoneyFrame_Update(d.MoneyFrame,BankFrame.nextSlotCost) end})
+transaction("CONFIRM_BUY_GUILDBANK_TAB",{hasMoneyFrame=1,OnAccept=function() BuyGuildBankTab() end,
+    OnShow=function(d) MoneyFrame_Update(d.MoneyFrame,GetGuildBankTabCost()) end})
+transaction("USE_GUILDBANK_REPAIR",{button1=USE_PERSONAL_FUNDS,button2=OKAY,
+    OnAccept=function() RepairAllItems() PlaySound(SOUNDKIT.ITEM_REPAIR) end,
+    OnCancel=function() RepairAllItems(true) PlaySound(SOUNDKIT.ITEM_REPAIR) end})
+local function moneyInput(key,submit)
+    local function commit(d) submit(d.MoneyInputFrame) end
+    transaction(key,{button1=ACCEPT,button2=CANCEL,hasMoneyInputFrame=1,
+        OnAccept=commit,OnHide=function(d) MoneyInputFrame_ResetMoney(d.MoneyInputFrame) end,
+        EditBoxOnEnterPressed=function(box)
+            local d=box:GetParent():GetParent()
+            commit(d)
+            d:Hide()
+        end})
+end
+moneyInput("GUILDBANK_DEPOSIT",function(f) DepositGuildBankMoney(MoneyInputFrame_GetCopper(f)) end)
+moneyInput("GUILDBANK_WITHDRAW",function(f) WithdrawGuildBankMoney(MoneyInputFrame_GetCopper(f)) end)
+moneyInput("PICKUP_MONEY",function(f) MoneyInputFrame_PickupPlayerMoney(f) end)
+
+local function cod(d) MoneyFrame_Update(d.MoneyFrame,OpenMailFrame.cod) end
+transaction("COD_CONFIRMATION",{button1=ACCEPT,button2=CANCEL,hasMoneyFrame=1,OnShow=cod,
+    OnAccept=function() TakeInboxItem(InboxFrame.openMailID,OpenMailFrame.lastTakeAttachment) end})
+transaction("COD_CONFIRMATION_AUTO_LOOT",{text=COD_CONFIRMATION,button1=ACCEPT,button2=CANCEL,hasMoneyFrame=1,
+    OnShow=cod,OnAccept=function(_,index) AutoLootMailItem(index) end})
+local function deleteMail()
+    DeleteInboxItem(InboxFrame.openMailID)
+    InboxFrame.openMailID=nil
+    HideUIPanel(OpenMailFrame)
+end
+transaction("DELETE_MAIL",{text=DELETE_MAIL_CONFIRMATION,button1=ACCEPT,button2=CANCEL,showAlert=1,OnAccept=deleteMail})
+transaction("DELETE_MONEY",{text=DELETE_MONEY_CONFIRMATION,button1=ACCEPT,button2=CANCEL,showAlert=1,OnAccept=deleteMail,
+    hasMoneyFrame=1,OnShow=function(d) MoneyFrame_Update(d.MoneyFrame,OpenMailFrame.money) end})
+transaction("CONFIRM_MAIL_ITEM_UNREFUNDABLE",{text=END_REFUND,button1=OKAY,button2=CANCEL,hasItemFrame=1,
+    OnAccept=function(_,data) RespondMailLockSendItem(data.slot,true) end,
+    OnCancel=function(_,data) RespondMailLockSendItem(data.slot,false) end})
+transaction("CONFIRM_REPORT_SPAM_MAIL",{text=REPORT_SPAM_CONFIRMATION,button1=ACCEPT,button2=CANCEL,whileDead=1,
+    OnAccept=function(_,index) ComplainInboxItem(index) end,OnCancel=function() OpenMailReportSpamButton:Enable() end})
+
+transaction("TRADE",{text=TRADE_WITH_QUESTION,timeout=60,skipGamepadAutoFocus=not era and 1 or nil,
+    OnAccept=function() BeginTrade() end,OnCancel=function() CancelTrade() end})
+transaction("TRADE_POTENTIAL_BIND_ENCHANT",{button1=OKAY,button2=CANCEL,showAlert=1,noCancelOnReuse=1,
+    OnShow=function() TradeFrameTradeButton:Disable() end,OnHide=function() TradeFrameTradeButton_SetToEnabledState() end,
+    OnCancel=function() ClickTradeButton(TRADE_ENCHANT_SLOT,true) end})
+local function equipSlot(data)
+    if era then return data end
+    return data.slot
+end
+local function cancelEquip(_,data) CancelPendingEquip(equipSlot(data)) end
+local function equip(key,label)
+    transaction(key,{text=label,button1=OKAY,button2=CANCEL,exclusive=1,whileDead=1,
+        OnAccept=function(_,data) EquipPendingItem(equipSlot(data)) end,OnCancel=cancelEquip,OnHide=cancelEquip,
+        OnShow=not era and function(d,data)
+            local msg=GetBindWarning(data.itemLocation)
+            if msg then d:SetText(label.."|n|n"..msg) end
+        end or nil})
+end
+equip("EQUIP_BIND",EQUIP_NO_DROP)
+equip("EQUIP_BIND_REFUNDABLE",END_REFUND)
+equip("EQUIP_BIND_TRADEABLE",END_BOUND_TRADEABLE)
+local function bindItem(key,label,accept,alert,yesNo)
+    transaction(key,{text=label,button1=yesNo and YES or OKAY,button2=yesNo and NO or CANCEL,
+        exclusive=1,showAlert=alert,OnAccept=accept})
+end
+bindItem("LOOT_BIND",LOOT_NO_DROP,function(_,slot) ConfirmLootSlot(slot) end)
+bindItem("USE_BIND",USE_NO_DROP,function() C_Item.ConfirmBindOnUse() end)
+bindItem("USE_NO_REFUND_CONFIRM",END_REFUND,function() C_Item.ConfirmNoRefundOnUse() end)
+bindItem("END_BOUND_TRADEABLE",END_BOUND_TRADEABLE,function(_,data) C_Item.EndBoundTradeable(data) end,1)
+bindItem("BIND_ENCHANT",BIND_ENCHANT,function() C_Item.BindEnchant() end,1)
+bindItem("ACTION_WILL_BIND_ITEM",ACTION_WILL_BIND_ITEM,function() C_Item.ActionBindsItem() end,1)
+bindItem("REPLACE_ENCHANT",REPLACE_ENCHANT,function() C_Item.ReplaceEnchant() end,1,true)
+bindItem("TRADE_REPLACE_ENCHANT",REPLACE_ENCHANT,function() C_Item.ReplaceTradeEnchant() end,1,true)
+bindItem("REFUNDABLE_SOCKET",END_REFUND,function() C_ItemSocketInfo.CompleteSocketing() end,1)
+transaction("CONFIRM_ACCEPT_SOCKETS",{showAlert=1,OnAccept=function()
+    C_ItemSocketInfo.AcceptSockets()
+    PlaySound(SOUNDKIT.JEWEL_CRAFTING_FINALIZE)
+end})

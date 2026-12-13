@@ -136,6 +136,29 @@ function api.MoneyFrame_OnLeave(frame)
         tip:Hide()
     end
 end
+local popupOwner
+function api.MoneyInputFrame_OpenPopup(frame)
+    if not era and frame.showCurrencyTracking then
+        if CharacterFrame then CharacterFrame:ToggleTokenFrame() end
+        return
+    end
+    if popupOwner then popupOwner.hasPickup=0 end
+    if frame and frame.info.canPickup then
+        popupOwner=frame
+        frame.hasPickup=1
+        StaticPopup_Show("PICKUP_MONEY")
+    end
+end
+function api.MoneyInputFrame_ClosePopup()
+    popupOwner=nil
+    StaticPopup_Hide("PICKUP_MONEY")
+end
+function api.MoneyInputFrame_PickupPlayerMoney(frame)
+    local amount=MoneyInputFrame_GetCopper(frame)
+    if amount>GetMoney() then
+        if era or UIErrorsFrame then UIErrorsFrame:AddMessage(ERR_NOT_ENOUGH_MONEY,1,0.1,0.1,1) end
+    else PickupPlayerMoney(amount) end
+end
 bind(nil,api)
 
 local denom,display={},{}

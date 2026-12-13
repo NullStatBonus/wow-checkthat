@@ -1,17 +1,154 @@
 -- Blizzard_WorldMap/Blizzard_WorldMap.lua and Vanilla, Camelot overrides.
 local st, installed, era = ...
-local mixin = rawget(_G, "WorldMapMixin")
-if not mixin then return end
 
-local function bind(key, fn)
-    local path = "WorldMapMixin." .. key
-    if st.generated[path] and mixin[key] == st.generated[path] then
+local function bind(key, fn, name)
+    name = name or "WorldMapMixin"
+    local mixin = rawget(_G, name)
+    local path = name .. "." .. key
+    if mixin and st.generated[path] and mixin[key] == st.generated[path] then
         mixin[key] = fn
         st.generated[path], st.installedFrom[path] = nil, "fake_worldmapcontrols.lua"
         installed[#installed + 1] = path
     end
 end
 
+-- WM_InvasionDataProvider (Era) and WM_EventOverlayDataProvider (Forever).
+local function provider(name, methods)
+    for key, fn in pairs(methods) do bind(key, fn, name) end
+end
+local overlay = {}
+if era then
+    function overlay:OnAdded(map)
+        MapCanvasDataProviderMixin.OnAdded(self, map)
+        self.InvasionOverlay = self.InvasionOverlay or CreateFrame("Frame", nil, nil, "WorldMapInvasionOverlayTemplate")
+        self.InvasionOverlay:SetParent(map:GetCanvas())
+        self.InvasionOverlay:SetAllPoints(map)
+    end
+    function overlay:OnRemoved(map)
+        MapCanvasDataProviderMixin.OnRemoved(self, map)
+        self.InvasionOverlay:SetParent(nil)
+    end
+    function overlay:ShowOverlay() self.InvasionOverlay:Show() end
+    function overlay:HideOverlay() self.InvasionOverlay:Hide() end
+    function overlay:RemoveAllData() self:HideOverlay() end
+    function overlay:RefreshAllData()
+        local id = self:GetMap():GetMapID()
+        local info = C_Map.GetMapInfo(id)
+        if info and info.mapType ~= Enum.UIMapType.Continent and C_InvasionInfo.GetInvasionForUiMapID(id) ~= nil then
+            self:ShowOverlay()
+        else
+            self:HideOverlay()
+        end
+    end
+    provider("WorldMap_InvasionDataProviderMixin", overlay)
+else
+    local invasion, threat = "WorldMapInvasionOverlayPinTemplate", "WorldMapThreatOverlayPinTemplate"
+    function overlay:RemoveAllData()
+        self:GetMap():RemoveAllPinsByTemplate(invasion)
+        self:GetMap():RemoveAllPinsByTemplate(threat)
+    end
+    function overlay:RefreshAllData()
+        self:RemoveAllData()
+        local id = self:GetMap():GetMapID()
+        local info = C_Map.GetMapInfo(id)
+        if info and info.mapType == Enum.UIMapType.Zone and not self:CheckShowInvasionOverlay(id) then
+            self:CheckShowThreatOverlay(id)
+        end
+    end
+    function overlay:CheckShowInvasionOverlay(id)
+        if not C_InvasionInfo.GetInvasionForUiMapID(id) then return false end
+        self:GetMap():AcquirePin(invasion):SetPosition(.5, .5)
+        return true
+    end
+    function overlay:CheckShowThreatOverlay(id)
+        for _, mapID in ipairs(C_QuestLog.GetActiveThreatMaps() or {}) do
+            if id == mapID then
+                self:GetMap():AcquirePin(threat):SetPosition(.5, .5)
+                return true
+            end
+        end
+        return false
+    end
+    provider("WorldMap_EventOverlayDataProviderMixin", overlay)
+    local function size(pin)
+        local map = pin:GetMap()
+        pin:SetSize(map:DenormalizeHorizontalSize(1), map:DenormalizeVerticalSize(1))
+    end
+    provider("WorldMap_EventOverlayPinMixin", {
+        OnLoad = function(pin)
+            pin:SetIgnoreGlobalPinScale(true)
+            pin:UseFrameLevelType("PIN_FRAME_LEVEL_EVENT_OVERLAY")
+        end,
+        OnAcquired = size, OnCanvasSizeChanged = size,
+    })
+end
+
+-- WorldQuestDataProvider methods inherited by WM_WorldQuestDataProvider.
+local quest = {}
+local tracking = era and "SUPER_TRACKED_QUEST_CHANGED" or "SUPER_TRACKING_CHANGED"
+function quest:OnEvent(event)
+    if event == tracking or event == "QUEST_LOG_UPDATE" then self:RefreshAllData() end
+end
+function quest:OnShow()
+    assert(self.ticker == nil)
+    self.ticker = C_Timer.NewTicker(.5, function() self:RefreshAllData() end)
+    self:RegisterEvent("QUEST_LOG_UPDATE")
+    if not era then EventRegistry:RegisterCallback("Supertracking.OnChanged", self.OnSuperTrackingChanged, self) end
+end
+function quest:OnHide()
+    self.ticker:Cancel()
+    self.ticker = nil
+    self:UnregisterEvent("QUEST_LOG_UPDATE")
+    if not era then EventRegistry:UnregisterCallback("Supertracking.OnChanged", self) end
+end
+function quest:RemoveAllData()
+    wipe(self.activePins)
+    self:GetMap():RemoveAllPinsByTemplate(self:GetPinTemplate())
+end
+function quest:PingQuestID(id)
+    if not era then
+        self:PingPin("questID", id, "PIN_FRAME_LEVEL_QUEST_PING")
+        return
+    end
+    if self.pingPin then
+        self.pingPin:Stop()
+    else
+        self.pingPin = self:GetMap():AcquirePin("WorldQuestPingPinTemplate")
+        self.pingPin.dataProvider = self
+    end
+    self.pingPin:Play(id)
+end
+function quest:DoesWorldQuestInfoPassFilters(info)
+    return WorldMap_DoesWorldQuestInfoPassFilters(info, not self:IsMatchingWorldMapFilters())
+end
+function quest:ShouldMapShowQuest(id, info)
+    local map = C_Map.GetMapInfo(id)
+    if info.childDepth and map.mapType == Enum.UIMapType.Zone then return true end
+    return info.questID == C_SuperTrack.GetSuperTrackedQuestID() and map.mapType == Enum.UIMapType.Continent
+end
+function quest:ShouldShowQuest(info)
+    if era then return not self.focusedQuestID and not self:IsQuestSuppressed(info.questID) end
+    if self:IsQuestSuppressed(info.questID) then return false end
+    if self.focusedQuestID then
+        return C_QuestLog.IsQuestCalling(self.focusedQuestID) and self:ShouldSupertrackHighlightInfo(info.questID)
+    end
+    return true
+end
+provider("WorldQuestDataProviderMixin", quest)
+function quest:GetPinTemplate() return "WorldMap_WorldQuestPinTemplate" end
+function quest:ShouldShowQuest(info)
+    if not WorldQuestDataProviderMixin.ShouldShowQuest(self, info) then return false end
+    return self:GetMap():GetMapID() == info.mapID
+end
+function quest:OnCanvasSizeChanged()
+    local map = self:GetMap()
+    local ratio = map:DenormalizeHorizontalSize(1) / map:DenormalizeVerticalSize(1)
+    local size = self.poiQuantizer.size
+    self.poiQuantizer:Resize(math.ceil(size * ratio), size)
+end
+provider("WorldMap_WorldQuestDataProviderMixin", quest)
+
+if not rawget(_G, "WorldMapMixin") then return end
 bind("SetupMinimizeMaximizeButton", function(self)
     local buttons
     if era then

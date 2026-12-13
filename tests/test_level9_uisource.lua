@@ -12451,4 +12451,140 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    local era=client=="era"
+    local label="world map controls: "..client.." "
+    test(label.."overlay visibility and ownership",function()
+        local env=worldMapEnv(client)
+        local map=CreateFrame("Frame")
+        local kind,invasion=Enum.UIMapType.Continent,5
+        function map:GetMapID() return 7 end
+        function map:GetCanvas() return self end
+        H.stub(env.C_Map,"GetMapInfo",function() return {mapType=kind} end)
+        H.stub(env,"C_InvasionInfo",{GetInvasionForUiMapID=function(id) if id==7 then return invasion end end})
+        if era then
+            local p=CreateFromMixins(WorldMap_InvasionDataProviderMixin)
+            p:OnAdded(map)
+            local frame=p.InvasionOverlay
+            T.eq(frame:GetParent(),map)
+            p:RefreshAllData()
+            T.eq(frame:IsShown(),false)
+            kind=Enum.UIMapType.Zone
+            p:RefreshAllData()
+            T.eq(frame:IsShown(),true)
+            p:RemoveAllData()
+            T.eq(frame:IsShown(),false)
+            p:OnRemoved(map)
+            T.eq(frame:GetParent(),nil)
+        else
+            local p=CreateFromMixins(WorldMap_EventOverlayDataProviderMixin)
+            function p:GetMap() return map end
+            H.stub(env.C_QuestLog,"GetActiveThreatMaps",function() return {4,7} end)
+            local pins={}
+            function map:RemoveAllPinsByTemplate(key) pins[key]=nil end
+            function map:AcquirePin(key) return {SetPosition=function(_,x,y) pins[key]={x,y} end} end
+            p:RefreshAllData()
+            T.same(pins,{})
+            kind=Enum.UIMapType.Zone
+            p:RefreshAllData()
+            T.same(pins,{WorldMapInvasionOverlayPinTemplate={.5,.5}})
+            invasion=nil
+            p:RefreshAllData()
+            T.same(pins,{WorldMapThreatOverlayPinTemplate={.5,.5}})
+            p:RemoveAllData()
+            T.same(pins,{})
+            local pin=CreateFromMixins(WorldMap_EventOverlayPinMixin)
+            function pin:GetMap() return map end
+            function pin:SetIgnoreGlobalPinScale(v) self.ignore=v end
+            function pin:UseFrameLevelType(v) self.level=v end
+            function pin:SetSize(w,h) self.size={w,h} end
+            function map:DenormalizeHorizontalSize(v) return v*100 end
+            function map:DenormalizeVerticalSize(v) return v*40 end
+            pin:OnLoad()
+            T.ok(pin.ignore)
+            T.eq(pin.level,"PIN_FRAME_LEVEL_EVENT_OVERLAY")
+            pin:OnAcquired()
+            T.same(pin.size,{100,40})
+            function map:DenormalizeVerticalSize(v) return v*60 end
+            pin:OnCanvasSizeChanged()
+            T.same(pin.size,{100,60})
+        end
+    end)
+    test(label.."quest visibility, resizing and cleanup",function()
+        local env=worldMapEnv(client)
+        local map={GetMapID=function() return 7 end}
+        function map:RemoveAllPinsByTemplate(key) self.removed=key end
+        function map:DenormalizeHorizontalSize(v) return v*5 end
+        function map:DenormalizeVerticalSize(v) return v*4 end
+        local p=CreateFromMixins(WorldMap_WorldQuestDataProviderMixin)
+        function p:GetMap() return map end
+        p.activePins,p.suppressedQuests={[3]=true},{}
+        p.poiQuantizer={size=75,Resize=function(_,w,h) map.size={w,h} end}
+        p:OnCanvasSizeChanged()
+        T.same(map.size,{94,75})
+        local info={questID=3,mapID=7}
+        T.eq(p:ShouldShowQuest(info),true)
+        info.mapID=8
+        T.eq(p:ShouldShowQuest(info),false)
+        info.mapID=7
+        p.focusedQuestID=6
+        if not era then
+            H.stub(env.C_QuestLog,"IsQuestCalling",function(id) return id==6 end)
+            function p:ShouldSupertrackHighlightInfo(id) return id==3 end
+            H.stub(env.C_Map,"GetMapInfo",function() return {mapType=Enum.UIMapType.Zone} end)
+            info.childDepth=1
+            T.eq(p:ShouldMapShowQuest(7,info),true)
+        end
+        T.eq(p:ShouldShowQuest(info),not era)
+        H.stub(env,"WorldMap_DoesWorldQuestInfoPassFilters",function(_,ignore) return ignore end)
+        T.eq(p:DoesWorldQuestInfoPassFilters(info),true)
+        p.matchWorldMapFilters=true
+        T.eq(p:DoesWorldQuestInfoPassFilters(info),false)
+        p:RemoveAllData()
+        T.same(p.activePins,{})
+        T.eq(map.removed,"WorldMap_WorldQuestPinTemplate")
+    end)
+    test(label.."quest ticker, events and ping",function()
+        local env=worldMapEnv(client)
+        local p=CreateFromMixins(WorldMap_WorldQuestDataProviderMixin)
+        local count,callback=0
+        function p:RefreshAllData() count=count+1 end
+        function p:RegisterEvent(key) self.event=key end
+        function p:UnregisterEvent(key) if self.event==key then self.event=nil end end
+        H.stub(env,"EventRegistry",{RegisterCallback=function(_,key) p.key=key end,
+            UnregisterCallback=function(_,key) if key==p.key then p.key=nil end end})
+        H.stub(env.C_Timer,"NewTicker",function(delay,fn)
+            callback=fn
+            return {delay=delay,Cancel=function() p.cancelled=true end}
+        end)
+        p:OnShow()
+        T.eq(p.ticker.delay,.5)
+        T.eq(p.event,"QUEST_LOG_UPDATE")
+        if not era then T.eq(p.key,"Supertracking.OnChanged") end
+        callback()
+        p:OnEvent("QUEST_LOG_UPDATE")
+        p:OnEvent(era and "SUPER_TRACKED_QUEST_CHANGED" or "SUPER_TRACKING_CHANGED")
+        p:OnEvent("OTHER")
+        T.eq(count,3)
+        p:OnHide()
+        T.ok(p.cancelled and not p.ticker and not p.event and not p.key)
+        local map={}
+        function p:GetMap() return map end
+        function map:AcquirePin(key)
+            self.template=key
+            return {Play=function(_,id) p.id=id end,Stop=function() p.stopped=true end}
+        end
+        function p:PingPin(...) self.ping={...} end
+        p:PingQuestID(5)
+        p:PingQuestID(7)
+        if era then
+            T.ok(p.stopped and p.pingPin.dataProvider==p)
+            T.eq(p.id,7)
+            T.eq(map.template,"WorldQuestPingPinTemplate")
+        else
+            T.same(p.ping,{"questID",7,"PIN_FRAME_LEVEL_QUEST_PING"})
+        end
+    end)
+end
+
 W.finish()
