@@ -404,6 +404,7 @@ function M.index(folder, client, late)
                   include = filename == "HelpFrame.lua"
               elseif addon == "Blizzard_StaticPopup_Game" then
                   include = filename == "GameDialogDefs.lua" or filename == "GameDialogDefsUtil.lua"
+                      or rel == "Classic/StaticPopupSpecial.lua"
               elseif addon == "Blizzard_Game" then
                   include = client == "forever" and (rel == "Shared/GameEvent.lua" or filename == "EventImplementation.lua"
                       or filename == "EventImplementationUtils.lua")
@@ -431,7 +432,8 @@ function M.index(folder, client, late)
                     local files = addon == "Blizzard_Tutorials" and index.tutorials or index.files
                     files[#files + 1] = id
                     index.text[id] = { text = text, path = path }
-                    if not compatibility[addon] and addon ~= "Blizzard_StaticPopup_Game" and addon ~= "Blizzard_Tutorials" then M.scan(text, id, index.byName) end
+                    local dialogs = addon == "Blizzard_StaticPopup_Game" and filename ~= "StaticPopupSpecial.lua"
+                    if not compatibility[addon] and not dialogs and addon ~= "Blizzard_Tutorials" then M.scan(text, id, index.byName) end
                 end
               end
             end
@@ -1060,6 +1062,17 @@ function M.load(st, folder, client, env, late)
     -- ColorManager builds a private palette before the client color overrides load.
     if late and client == "forever" and rawget(E, "ITEM_QUALITY_COLORS") and _G.ITEM_QUALITY_COLORS then
         rawset(E, "ITEM_QUALITY_COLORS", _G.ITEM_QUALITY_COLORS)
+    end
+    -- Classic/StaticPopupSpecial.xml binds the captured children to the source mixin.
+    if late and st.installedFrom["PlayerReportFrameMixin.OnLoad"] == "blizzard-ui" and _G.PlayerReportFrame then
+        local frame = _G.PlayerReportFrame
+        frame:Hide()
+        _G.Mixin(frame, _G.PlayerReportFrameMixin)
+        frame:OnLoad()
+        frame:SetScript("OnShow", frame.OnShow)
+        frame:SetScript("OnHide", frame.OnHide)
+        frame.ReportButton:SetScript("OnClick", function() frame:ConfirmReport() end)
+        frame.CancelButton:SetScript("OnClick", function() frame:CancelReport() end)
     end
     -- ChatConfigFrame asks the selected built-in frame to edit its subscriptions.
     -- Those frame methods normally come from the ChatFrame XML.

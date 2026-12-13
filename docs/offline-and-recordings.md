@@ -269,6 +269,9 @@ The settings registrar keeps its captured callbacks. A fresh registrar waits for
 Player models use the stock camera update when available. Changing race or sex after the UI loads
 uses the offline pan calculation because Blizzard caches the original character.
 
+On Classic Era with matching source, `PlayerReportFrame` uses the Blizzard dialog methods.
+Offline tests can inspect the arguments to `C_ChatInfo.ReportPlayer` with a local spy. No report leaves the simulator.
+
 With matching source, `AsyncRequests:CreateAsyncRequest` uses the existing virtual timers and events.
 Use `ctx.fire` to deliver the response and `ctx.advance` to reach the timeout. A stopped request
 ignores late events until you start it again.

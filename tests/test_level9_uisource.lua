@@ -43,6 +43,39 @@ end
     T.ok(C_Spell.GetSpellQueueWindow()~=-1)
 end)
 
+if H.uiSourceDir("era") then
+    test("report source: Era dialog cancels and forwards only valid locations",function()
+        withRealData()
+        local st=uisClient("era",H.uiSourceDir("era"))
+        st.onUIFailure=function(path) error(path) end
+        T.eq(st.installedFrom["PlayerReportFrameMixin.ConfirmReport"],"blizzard-ui")
+        local frame=PlayerReportFrame
+        local calls={}
+        H.stub(C_ChatInfo,"ReportPlayer",function(...) calls[#calls+1]={...} end)
+        local location={IsValid=function() return true end}
+        T.ok(frame.exclusive and frame.hideOnEscape and not frame:IsShown())
+        T.eq(frame.CommentBox,frame.Comment.ScrollFrame.CommentBox)
+        frame:InitiateReport(PLAYER_REPORT_TYPE_SPAM,"Example",location)
+        T.eq(frame.Name:GetText(),"Example")
+        T.eq(frame.Title:GetText(),REPORT_PLAYER_LABEL:format(REPORT_SPAMMING))
+        T.ok(frame:IsShown())
+        frame.CancelButton:Click()
+        T.eq(#calls,0)
+        T.ok(not frame:IsShown())
+        frame:InitiateReport(PLAYER_REPORT_TYPE_SPAM,"Example",location)
+        frame.CommentBox:SetText("note")
+        frame.ReportButton:Click()
+        T.same(calls[1],{PLAYER_REPORT_TYPE_SPAM,location,"note"})
+        T.ok(not frame:IsShown())
+        location.IsValid=function() return false end
+        frame:InitiateReport(PLAYER_REPORT_TYPE_SPAM,"Example",location)
+        frame.CommentBox:SetText("changed")
+        frame.ReportButton:Click()
+        T.same(calls[2],{PLAYER_REPORT_TYPE_SPAM,nil,"changed"})
+        T.ok(not frame:IsShown())
+    end)
+end
+
 for _,client in ipairs({"era","forever"}) do
     if H.uiSourceDir(client) then
         test("async request source: "..client.." response, timeout, cancellation and reuse",function()
