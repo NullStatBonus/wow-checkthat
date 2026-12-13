@@ -183,6 +183,11 @@ bind(nil,{
         if flag~=flags.AutoAccept then return setting(flag) end
     end,
 })
+-- Hidden controls still run the inherited selection translator at load.
+bind("ClubFinderDropdownMixin",{OnLoad=function(self)
+    WowStyle1DropdownMixin.OnLoad(self)
+    self.Label:SetText(self.labelText)
+end})
 bind("ClubFocusDropdownMixin",{SetupMenu=function(self)
     DropdownButtonMixin.SetupMenu(self,function(_,root)
         root:SetTag("MENU_CLUB_FOCUS")

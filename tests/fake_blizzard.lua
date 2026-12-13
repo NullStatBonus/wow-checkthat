@@ -4792,6 +4792,27 @@ end
 local function menuActions(defs, Desc, newDesc, inserters, era)
     local g, manager, active = _G, {}
     local owners = setmetatable({}, { __mode = "k" })
+    -- Blizzard_Menu/Menu.lua shares callbacks across the description tree.
+    local insert = Desc.Insert
+    function Desc:Insert(child)
+        local root = self.root or self
+        child.root = root
+        insert(self, child)
+        for _, fn in ipairs(root.changedCallbacks or {}) do fn() end
+        return child
+    end
+    function Desc:AddMenuChangedCallback(fn)
+        self.changedCallbacks = self.changedCallbacks or {}
+        table.insert(self.changedCallbacks, fn)
+    end
+    function Desc:AddMenuResponseCallback(fn)
+        self.responseCallbacks = self.responseCallbacks or {}
+        table.insert(self.responseCallbacks, fn)
+    end
+    function Desc:SetSelectionIgnored() self.isSelectionIgnored = true end
+    function Desc:IsSelectionIgnored() return self.isSelectionIgnored == true end
+    function Desc:SetMinimumWidth(width) self.minimumWidth = width end
+    function Desc:GetMinimumWidth() return self.minimumWidth or 0 end
     function Desc:SetTag(tag, data) self.tag, self.contextData = tag, data end
     function Desc:GetTag() return self.tag end
     function Desc:SetData(data) self.data = data end
@@ -4878,7 +4899,8 @@ local function menuActions(defs, Desc, newDesc, inserters, era)
             if dropdown then dropdown.menu = nil end
             for _, desc in ipairs(menu.description.elements) do desc.menu = nil end
             menu:Hide()
-            if dropdown and type(dropdown.OnMenuClosed)=="function" then dropdown:OnMenuClosed(menu,nil) end
+            if menu.closedCallback then menu.closedCallback(menu, nil)
+            elseif dropdown and type(dropdown.OnMenuClosed)=="function" then dropdown:OnMenuClosed(menu,nil) end
         end
     end
     function manager:CloseMenus() self:CloseMenu(active) end
@@ -4900,6 +4922,7 @@ local function menuActions(defs, Desc, newDesc, inserters, era)
         end
         if anchor then anchor:SetPoint(menu, true) end
         function menu:GetOwnerRegion() return self.owner end
+        function menu:SetClosedCallback(fn) self.closedCallback = fn end
         function menu:Close() manager:CloseMenu(self) end
         function menu:EnumerateElementDescriptions(fn)
             for i, child in self.description:EnumerateElementDescriptions() do fn(i, child) end
@@ -4907,11 +4930,13 @@ local function menuActions(defs, Desc, newDesc, inserters, era)
         function menu:SendResponse(desc, response)
             -- DropdownButton.lua registers one callback on the assigned root.
             -- Context menus can share the owner without using that root.
-            if type(owner) == "table" and rawget(owner,"menuDescription") == root
+            if self.description.responseCallbacks then
+                for _, fn in ipairs(self.description.responseCallbacks) do fn(self, desc) end
+            elseif type(owner) == "table" and rawget(owner,"menuDescription") == self.description
                 and type(rawget(owner,"OnMenuResponse")) == "function" then
                 owner:OnMenuResponse(self, desc)
             end
-            if response == g.MenuResponse.Refresh then
+            if response == g.MenuResponse.Refresh and desc.menu == self then
                 for _, row in ipairs(self.rows) do
                     local d = row.description
                     for _, region in ipairs({ row:GetRegions() }) do region:Hide() end
@@ -4924,13 +4949,20 @@ local function menuActions(defs, Desc, newDesc, inserters, era)
             end
         end
         menu:SetScript("OnHide", function(self) self:Close() end)
-        menu.rows = {}
-        for i, child in root:EnumerateElementDescriptions() do
-            local row = g.CreateFrame(child:HasResponder() and "Button" or "Frame", nil, menu, child.template)
-            menu.rows[i] = row
-            attach(row)
-            initialize(menu, child, row)
+        function menu:SetMenuDescription(description)
+            for _, row in ipairs(self.rows or {}) do
+                row.description.menu = nil
+                row:Hide()
+            end
+            self.rows, self.description = {}, description
+            for i, child in description:EnumerateElementDescriptions() do
+                local row = g.CreateFrame(child:HasResponder() and "Button" or "Frame", nil, self, child.template)
+                self.rows[i] = row
+                attach(row)
+                initialize(self, child, row)
+            end
         end
+        menu:SetMenuDescription(root)
         return menu
     end
     function manager:OpenContextMenu(owner, root) return self:OpenMenu(owner, root) end

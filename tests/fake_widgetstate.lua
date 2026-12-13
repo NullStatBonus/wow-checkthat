@@ -543,6 +543,12 @@ function M.moveCursor(frame, x, y)
     else setPixels(nil) end
 end
 
+-- Snapshot the row before OnDragStart can hide or recycle it.
+function M.dragOrigin(frame)
+    local r = rectOf(frame)
+    if r then return r.l + r.w / 2, r.b + r.h / 2, effScale(frame) end
+end
+
 -- StartMoving and StartSizing begin a drag, StopMovingOrSizing ends it (wiki: API Frame StartMoving, IsDragging).
 function X.StartMoving(self) record(self, "StartMoving"); slots(self).dragging = true end
 function X.StartSizing(self, ...) record(self, "StartSizing", ...); slots(self).dragging = true end

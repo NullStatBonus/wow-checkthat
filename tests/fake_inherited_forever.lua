@@ -4,6 +4,9 @@ return { client="forever", build="1.60.1.71346",
     {"ActionBarButtonEventsFrameMixin","fake_blizzard.lua","ForEachFrame","ActionBarButtonEventsDerivedFrameMixin"},
     -- Blizzard_UIPanels_Game/Mainline/BankFrameTemplates.lua
     {"BankPanelSystemMixin","fake_bankbuttons.lua","GetActiveBankType GetBankPanel GetBankTabSettingsMenu IsActiveBankTypeLocked","BankAutoSortButtonMixin BankCleanUpConfirmationPopupMixin BankPanelAutoDepositFrameMixin BankPanelDepositMoneyButtonMixin BankPanelItemDepositButtonMixin BankPanelLockPromptMixin BankPanelMoneyFrameMixin BankPanelMoneyFrameMoneyDisplayMixin BankPanelPromptMixin BankPanelPurchasePromptMixin BankPanelPurchaseTabButtonMixin BankPanelTabSettingsMenuMixin BankPanelWithdrawMoneyButtonMixin"},
+    -- Blizzard_SharedXML/LayoutFrame.lua
+    {"BaseLayoutMixin","fake_resizelayout.lua","AddLayoutChildren ClearFixedSize GetChildHeight GetChildSize GetChildWidth GetFixedHeight GetFixedSize GetFixedWidth GetHeightPadding GetLayoutChildren GetWidthPadding IgnoreLayoutIndex IsDirty MarkClean MarkDirty MarkIgnoreInLayout OnShow OnUpdate SetFixedHeight SetFixedSize SetFixedWidth SetHeightPadding SetWidthPadding ShouldClearOnUpdateAfterClean","LayoutMixin"},
+    {"BaseLayoutMixin","fake_resizelayout.lua","AddLayoutChildren ClearFixedSize GetChildHeight GetChildSize GetChildWidth GetFixedHeight GetFixedSize GetFixedWidth GetHeightPadding GetLayoutChildren GetWidthPadding IsDirty MarkClean MarkDirty MarkIgnoreInLayout OnShow OnUpdate SetFixedHeight SetFixedSize SetFixedWidth SetHeightPadding SetWidthPadding ShouldClearOnUpdateAfterClean","StaticGridLayoutFrameMixin"},
     -- Blizzard_SharedMapDataProviders/SharedMapPoiTemplates.lua
     {"BaseMapPoiPinMixin","fake_maptracking.lua","CheckClearAreaLabel CheckHideTooltip CheckMapLegendMouseEnter CheckMapLegendMouseLeave CheckSetAreaLabel CheckShowTooltip GetBestNameAndDescription GetFallbackName GetPoiInfo GetTextureSizeInfo GetTooltipInstructions OnAcquired OnLoad OnMouseEnter OnMouseLeave SetTexture UseMapLegend UseSetAreaLabel UseTooltip","DragonridingRacePinMixin GarrisonPlotPinMixin GossipPinMixin"},
     {"BaseMapPoiPinMixin","fake_maptracking.lua","CheckClearAreaLabel CheckHideTooltip CheckMapLegendMouseEnter CheckMapLegendMouseLeave CheckSetAreaLabel CheckShowTooltip GetBestNameAndDescription GetFallbackName GetPoiInfo GetTextureSizeInfo GetTooltipInstructions OnLoad OnMouseEnter OnMouseLeave SetTexture UseMapLegend UseSetAreaLabel UseTooltip","DigSitePinMixin"},
@@ -202,6 +205,8 @@ return { client="forever", build="1.60.1.71346",
     {"WowDropdownFilterBehaviorMixin","fake_mapfilters.lua","NotifyUpdate OnShow Reset SetDefaultCallback SetIsDefaultCallback SetUpdateCallback ValidateResetState","WowStyle1FilterDropdownMixin"},
     {"WowDropdownFilterBehaviorMixin","fake_mapfilters.lua","NotifyUpdate Reset SetDefaultCallback SetIsDefaultCallback SetUpdateCallback ValidateResetState","WowStyle2DropdownMixin"},
     hooks={
+    -- Blizzard_SharedXML/LayoutFrame.lua
+    {"BaseLayoutMixin","fake_resizelayout.lua","GetAdditionalRegions OnCleaned","LayoutMixin StaticGridLayoutFrameMixin"},
     -- Blizzard_SharedXMLBase/ButtonStateBehavior.lua
     {"ButtonStateBehaviorMixin","fake_controls.lua","OnButtonStateChanged","SocialUICopyBattleTagToClipboardButtonMixin"},
     -- Blizzard_ChatFrameBase/Camelot/ChatFrameOverrides.lua

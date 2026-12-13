@@ -192,7 +192,7 @@ A plan is `plans/<name>.yaml`, compiled with `ct compile` to `build/<name>.ct`, 
 
 `ct test <AddonFolder> --tests <folder>` runs the `test_*.lua` files that name `ct.test` in a fake Era and Forever client. Each test file starts with `local ct = ...`. Reference: [addon-tests.md](https://raw.githubusercontent.com/NullStatBonus/wow-checkthat/main/docs/addon-tests.md).
 
-At level 9, `ctx.drag` runs one synchronous drag. A visible frame can transfer capture during `OnDragStart` with `InterceptStartDrag(delegate)`. The delegate receives `OnDragStop`. Calling `AbortDrag()` on the owner during start ends the drag before movement. The simulator does not measure native input timing.
+At level 9, `ctx.drag` runs one synchronous drag. A visible frame can transfer capture during `OnDragStart` with `InterceptStartDrag(delegate)`. The delegate receives `OnDragStop`. Calling `AbortDrag()` on the owner during start ends the drag before movement. With a delta and a positioned source, the pointer starts at the frame center. After capture transfers, the delegate receives one update at the destination with zero elapsed time. The simulator does not measure native input timing.
 
 Cover the integration itself with these tests, and keep them passing. Use the `Report` test only when the addon calls `Report`, and the test-mode test only when it has test settings:
 

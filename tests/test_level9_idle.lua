@@ -5,6 +5,122 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok, helpers2 = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok, W.helpers2
 local helpers, snippet, HB = W.helpers, W.snippet, W.HB
 
+for _, toc in ipairs({ERA, FOREVER}) do
+    test("scroll drag: "..toc.." tree drops exclude descendants and preserve parentage", function()
+        T.eq(ok(9,function(ctx)
+            local box=CreateFrame("Frame",nil,UIParent,"WowScrollBoxList")
+            box.DragDelegate=CreateFrame("Frame",nil,box)
+            box:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",20,20)
+            box:SetSize(100,90)
+            local rows,dp={},CreateTreeDataProvider()
+            local a,b=dp:Insert({}),dp:Insert({})
+            local child=a:Insert({})
+            box.GetDataProvider=function() return dp end
+            box.EnumerateFrames=function() return ipairs(rows) end
+            box.ForEachFrame=function(_,visit)
+                for _,f in ipairs(rows) do
+                    if visit(f,f:GetElementData())==ScrollBoxConstants.StopIteration then break end
+                end
+            end
+            box.GetDerivedScrollOffset=function() return 0 end
+            box.ScrollToOffset=function(_,v) assert(v==0) end
+            local d=ScrollUtil.InitDefaultTreeDragBehavior(box)
+            d:SetReorderable(true)
+            d:SetCursorFactory(function() return "ScrollBoxDragBoxTemplate" end)
+            for i,node in ipairs({a,child,b}) do
+                local f=CreateFrame("Button",nil,box)
+                rows[i]=f
+                f:SetPoint("TOPLEFT",box,"TOPLEFT",0,-30*(i-1)); f:SetSize(100,30)
+                f:EnableMouse(true)
+                f.GetElementData=function() return node end
+                f.GetElementDataIndex=function() return i end
+                box:TriggerEvent("OnInitializedFrame",f,node)
+            end
+            ctx.drag(rows[1],0,-30)
+            assert(a:GetParent()==dp:GetRootNode() and child:GetParent()==a)
+            ctx.drag(rows[1],0,-60)
+            return a:GetParent()==b,child:GetParent()==a,d:GetDragging()
+        end,toc),"returned [true, true, false]")
+    end)
+    test("scroll drag: "..toc.." configuration, child ownership, edge panning and release", function()
+        T.eq(ok(9, function()
+            local box = CreateFrame("Frame", nil, UIParent, "WowScrollBoxList")
+            box.DragDelegate = CreateFrame("Frame",nil,box)
+            box:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",10,20)
+            box:SetSize(90,100)
+            local d = CreateScrollBoxDragBehavior(box)
+            assert(d and box.dragBehavior == d and d:IsDragEnabled() and not d:GetDragging())
+            assert(d:GetAreaIntersectMargin() == 5 and d:ScrollBoxContainsCursor(100,120) and not d:ScrollBoxContainsCursor(101,120))
+            d:SetAreaIntersectMargin(function(a,b,c) return a+b+c end)
+            d:SetCursorHitInsets(2,4)
+            local a,b=d:GetCursorHitInsets()
+            assert(a==2 and b==4 and d:GetAreaIntersectMargin(1,2,3)==6)
+            local up,down
+            box.ScrollDecrease=function(_,v) up=v end
+            box.ScrollIncrease=function(_,v) down=v end
+            d:TryVerticalEdgeScroll(.5,20,145)
+            d:TryVerticalEdgeScroll(.5,20,-50)
+            local parent,child = CreateFrame("Button",nil,box),CreateFrame("Button",nil,box)
+            parent.GetElementData=function() return "parent" end
+            box.EnumerateFrames=function() return ipairs({parent}) end
+            d:SetGetChildrenFrames(function() return {child} end)
+            assert(not d:RebuildOnDrop())
+            d:SetGetChildrenElementData(function() return {"child"} end)
+            d:Register(function() return false end,function() return false end)
+            box:TriggerEvent("OnInitializedFrame",parent,"parent")
+            assert(d:FindFrame("child")==parent and child:GetElementDataIndex()==1 and parent:GetScript("OnDragStart"))
+            box:TriggerEvent("OnReleasedFrame",parent,"parent")
+            return up,down,d:RebuildOnDrop(),parent:GetScript("OnDragStart")==nil
+        end,toc),"returned [0.25, 2, true, true]")
+    end)
+    test("scroll drag: "..toc.." delegated row swap, insert, veto and finalization", function()
+        T.eq(ok(9,function(ctx)
+            local box=CreateFrame("Frame",nil,UIParent,"WowScrollBoxList")
+            box.DragDelegate=CreateFrame("Frame",nil,box)
+            box:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",20,20)
+            box:SetSize(100,90)
+            local rows,dp={},CreateDataProvider({"a","b","c"})
+            box.GetDataProvider=function() return dp end
+            box.GetFrames=function() return rows end
+            box.EnumerateFrames=function() return ipairs(rows) end
+            box.GetDerivedScrollOffset=function() return 4 end
+            box.ScrollToOffset=function(_,v) assert(v==4) end
+            local d=ScrollUtil.InitDefaultLinearDragBehavior(box)
+            d:SetReorderable(true)
+            d:SetCursorFactory(function() return "ScrollBoxDragBoxTemplate" end)
+            local events={}
+            d:SetPostDrop(function(data)
+                assert(data.dataProvider==dp)
+                events[#events+1]=(data.isSwap and "swap" or "move")..data.newSourceData.elementDataIndex
+            end)
+            d:SetFinalizeDrop(function() events[#events+1]="done" end)
+            for i=1,3 do
+                local f=CreateFrame("Button",nil,box)
+                f:SetPoint("TOPLEFT",box,"TOPLEFT",0,-30*(i-1)); f:SetSize(100,30)
+                f:EnableMouse(true)
+                f.GetElementData=function() return dp:Find(i) end
+                f.GetElementDataIndex=function() return i end
+                rows[i]=f
+                box:TriggerEvent("OnInitializedFrame",f,dp:Find(i))
+            end
+            d:SetDragPredicate(function() return false end)
+            ctx.drag(rows[1],0,-30)
+            assert(not next(events))
+            d:SetDragPredicate(nil)
+            d:SetDropPredicate(function() return false end)
+            ctx.drag(rows[1],0,-30)
+            assert(not next(events))
+            d:SetDropPredicate(nil)
+            ctx.drag(rows[1],0,-30)
+            assert(dp:Find(1)=="b" and dp:Find(2)=="a","swap")
+            ctx.drag(rows[1],0,-73)
+            assert(dp:Find(3)=="b" and dp:Find(1)=="a","insert")
+            assert(not d:GetDragging() and not d.dropPreview and not d.cursorFrame and not next(d.candidate))
+            return table.concat(events,"/"),rows[1]:GetAlpha()
+        end,toc),"returned [swap2/done/move3/done, 1]")
+    end)
+end
+
 test("template events: OnLoad keeps unit filters and registration order", function()
     for _, toc in ipairs({ERA, FOREVER}) do
         T.eq(ok(9, function(ctx)

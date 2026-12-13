@@ -131,22 +131,8 @@ bind("SpellDiminishStatusTrayItemMixin",item)
 
 local tray={}
 local event="UNIT_SPELL_DIMINISH_CATEGORY_STATE_UPDATED"
--- The packaged template has no ResizeLayoutMixin implementation. Its children
--- form a single row with two pixels between adjacent 26px frames.
-local function layout(self)
-    local width,height=0,0
-    for _,category in ipairs(self.trayItemOrder) do
-        local f=self:GetActiveTrayItemForCategory(category)
-        if f and f:IsShown() then
-            width=width+(width>0 and 2 or 0)+f:GetWidth()
-            height=math.max(height,f:GetHeight())
-        end
-    end
-    self:SetSize(math.max(self.minimumWidth,width+self.widthPadding),math.max(self.minimumHeight,height+self.heightPadding))
-end
 function tray:OnLoad()
     self:InitializeTrayItemPool()
-    if self.Layout and self.Layout==st.generated["ResizeLayoutMixin.Layout"] then self.Layout=layout end
     -- The template loader calls OnLoad without the initial OnShow.
     if self:IsVisible() and self:GetScript("OnShow") then self:OnShow() end
 end

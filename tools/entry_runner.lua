@@ -1362,7 +1362,17 @@ function Runner.run(spec, opts)
                     end
                     local previous = frames.dragCapture
                     frames.dragCapture = capture
-                    local ok, err = pcall(fireDrag, frame, "OnDragStart", btn)
+                    local function simulateDrag()
+                        local x, y, scale
+                        if dx or dy then x, y, scale = H.state9.dragOrigin(frame) end
+                        if x then H.moveCursor(nil, x, y) end
+                        fireDrag(frame, "OnDragStart", btn)
+                        if x and capture.owner and capture.owner ~= frame then
+                            H.moveCursor(nil, x + (dx or 0) * scale, y + (dy or 0) * scale)
+                            fireDrag(capture.owner,"OnUpdate",0)
+                        end
+                    end
+                    local ok, err = pcall(simulateDrag)
                     frames.dragCapture = previous
                     if not ok then error(err, 0) end
                     frame = capture.owner
