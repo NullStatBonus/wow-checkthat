@@ -112,6 +112,14 @@ class RankTest(unittest.TestCase):
 
 
 class CoverageTest(unittest.TestCase):
+    def test_gap_work_keeps_unverified_empty_bodies_and_unknowns_open(self):
+        gaps = {"clientHook": {"api": 2, "tableMethods": 3},
+                "emptyBlizzardLua": {"tableMethods": 4}, "stub": {"api": 7},
+                "defaulted": {"widgetMethods": 1}, "unknown": {"api": 2}}
+        self.assertEqual(cov.gap_work(gaps), {"confirmedHooks": 5, "reviewEmpty": 4,
+                                              "otherGaps": 10, "unresolved": 14})
+        self.assertEqual(cov.gap_work({})["unresolved"], 0)
+
     def test_active_gaps_keep_empty_sources_separate_from_defaults(self):
         classes = {("api", "Hook"): ("defaulted", "client hook (nothing)"),
                    ("tableMethods", "M.Empty"): ("defaulted", "blizzard-ui (nothing)"),

@@ -166,6 +166,14 @@ def active_gaps(inventory, classes, deferred):
     return gaps
 
 
+def gap_work(gaps):
+    totals = {kind: sum(counts.values()) for kind, counts in gaps.items()}
+    hooks = totals.pop("clientHook", 0)
+    empty = totals.pop("emptyBlizzardLua", 0)
+    other = sum(totals.values())
+    return {"confirmedHooks": hooks, "reviewEmpty": empty, "otherGaps": other, "unresolved": empty + other}
+
+
 def write_inventory(path, surface, names, classes, usage, deferred=None):
     deferred = deferred or {}
     totals = {"calls": Counter(), "tableMethods": Counter()}
@@ -357,7 +365,9 @@ def main(argv=None):
             totals = write_inventory(os.path.join(args.out, client + "-inventory.csv"), surface, inventory, all_classes, usage, deferred)
             scope = {"active": {}, "deferred": {}, "byGate": Counter(deferred.values())}
             scope["activeGaps"] = active_gaps(inventory, all_classes, deferred)
+            scope["gapWork"] = gap_work(scope["activeGaps"])
             print(f"{client} active gaps:", {k: sum(v.values()) for k, v in sorted(scope["activeGaps"].items())})
+            print(f"{client} gap work:", scope["gapWork"])
             for group, counts in totals.items():
                 off = Counter(all_classes[key][0] for key in deferred if (key[0] in CALLS) == (group == "calls"))
                 scope["deferred"][group] = off

@@ -50,6 +50,13 @@ def require_source(client, rows):
     print(f"{client}: {count} Blizzard UI Lua providers")
 
 
+def source_losses(before, after):
+    losses = cov.inventory_losses({key: row[0] for key, row in before.items()},
+                                  {key: row[0] for key, row in after.items()})
+    hook = ("defaulted", "client hook (nothing)")
+    return sorted(set(losses) | {key for key, row in before.items() if row == hook and after.get(key) != hook})
+
+
 def overlaps(source, after, before):
     return sorted(key for key, kind in after.items()
                   if kind in ("modeled", "measured") and before.get(key) not in ("modeled", "measured")
@@ -92,6 +99,9 @@ def main():
             require_source(client, source)
             if source.keys() != before.keys():
                 raise ValueError(f"{client}: incomplete baseline probe")
+            for key in source_losses(source, rows):
+                print(f"{client}: {key} source regression from {source.get(key)} to {rows.get(key)}")
+                failed = True
             for key in overlaps(source, after, before):
                 print(f"{client}: {key[1]} already supplied by {source[key][1]}")
                 failed = True

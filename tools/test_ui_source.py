@@ -7,6 +7,15 @@ import ui_source as ui
 
 
 class UISourceTest(unittest.TestCase):
+    def test_source_guard_catches_losses_hidden_by_equal_totals(self):
+        hook = ("defaulted", "client hook (nothing)")
+        empty = ("defaulted", "blizzard-ui (nothing)")
+        model = ("modeled", "Blizzard UI Lua")
+        stub = ("stub", "census name")
+        before = {("api", k): v for k, v in zip("ABCDEFG", (hook, empty, model, stub, model, hook, hook))}
+        after = {("api", k): v for k, v in zip("ABCDEF", (empty, hook, stub, model, ("measured", "recordings"), hook))}
+        self.assertEqual(ui.source_losses(before, after), [("api", k) for k in "ACG"])
+
     def test_only_new_redundant_models_fail(self):
         before = {("api", key): ("defaulted", "typed") for key in "ABCDE"}
         after = {key: "modeled" for key in before}
