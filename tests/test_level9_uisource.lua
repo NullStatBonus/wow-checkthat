@@ -15,6 +15,29 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+test("slash source: failed and unrelated files cannot publish commands",function()
+    local dir="Interface/AddOns/Blizzard_ChatFrameBase/"
+    local function load(body,registry)
+        local root=W.tmpTree({
+            ["Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"]="",
+            [dir.."Blizzard_ChatFrameBase.toc"]="Shared/SlashCommandsRegistry.lua\nShared/SlashCommands.lua",
+            [dir.."Shared/SlashCommandsRegistry.lua"]=registry or [[
+                _G.SlashCmdList={RANDOMPET=function() return "unreviewed" end}
+            ]],
+            [dir.."Shared/SlashCommands.lua"]=body,
+        })
+        return uisClient("era",root)
+    end
+    local body=[[SlashCmdList.RAID_INFO=function() return "registered" end;]]
+    local st=load(body..'error("partial registration")')
+    T.eq(SlashCmdList.RAID_INFO,st.generated["SlashCmdList.RAID_INFO"])
+    st=load(body)
+    T.eq(SlashCmdList.RAID_INFO(),"registered")
+    T.eq(SlashCmdList.RANDOMPET,st.generated["SlashCmdList.RANDOMPET"])
+    st=load(body,[[error("missing registry")]])
+    T.eq(SlashCmdList.RAID_INFO,st.generated["SlashCmdList.RAID_INFO"])
+end)
+
 test("legacy source: isolated namespaces, disabled aliases and failed scripts",function()
     local dir="Interface/AddOns/Blizzard_DeprecatedSpellScript/"
     local function load(source)
@@ -78,6 +101,41 @@ end
 
 for _,client in ipairs({"era","forever"}) do
     if H.uiSourceDir(client) then
+        test("slash source: "..client.." public callbacks keep providers and exclude evaluation",function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            st.onUIFailure=function(path) error(path) end
+            T.eq(st.installedFrom["SlashCmdList.WHO"],"fake_socialcommands.lua")
+            for _,key in ipairs({"SCRIPT","DUMP","TABLEINSPECT","WARGAME"}) do
+                T.eq(SlashCmdList[key],st.generated["SlashCmdList."..key],key)
+            end
+            T.eq(st.installedFrom["SlashCmdList.RAID_INFO"],"blizzard-ui")
+            T.eq(SecureCmdOptionParse(""),"")
+            T.eq(SecureCmdOptionParse("[mod:shift]"),nil)
+            ChatFrameUtil.ImportAllListsToHash()
+            T.eq(hash_SlashCmdList[SLASH_RAID_INFO1:upper()],SlashCmdList.RAID_INFO)
+            if client=="forever" then
+                local lines={}
+                H.stub(DEFAULT_CHAT_FRAME,"AddMessage",function(_,text) lines[#lines+1]=text end)
+                SlashCmdList.VOICECHAT("")
+                T.eq(lines[1],VOICE_COMMAND_SYNTAX)
+                local calls={}
+                H.stub(C_ClassTalents,"SwitchToLoadoutByIndex",function(i) calls[#calls+1]=i end)
+                SlashCmdList.TALENT_LOADOUT_BY_INDEX("invalid")
+                SlashCmdList.TALENT_LOADOUT_BY_INDEX("2")
+                T.same(calls,{2})
+            else
+                T.eq(st.installedFrom["SlashCmdList.VOICECHAT"],nil)
+            end
+        end)
+        test("slash source: "..client.." runner summons and dismisses a favorite",function()
+            T.eq(ok(9,function(ctx)
+                ctx.state({petJournal={pets={{petID="A",speciesID=7},{petID="B",speciesID=8,isFavorite=true}}}})
+                ctx.slash("/randomfavoritepet")
+                local pet=C_PetJournal.GetSummonedPetGUID()
+                ctx.slash("/dismisspet")
+                return pet,C_PetJournal.GetSummonedPetGUID()==nil
+            end,client=="era" and ERA or FOREVER),"returned [B, true]")
+        end)
         test("transcription source: "..client.." initializes the named prompt and handles mute changes",function()
             withRealData()
             local st=uisClient(client,H.uiSourceDir(client))

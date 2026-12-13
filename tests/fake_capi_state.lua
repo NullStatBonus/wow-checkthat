@@ -11684,7 +11684,10 @@ return function(env)
             j.summoned = id
             fire("UPDATE_SUMMONPETS_ACTION")
         end
-        register("SummonPetByGUID", summon)
+        -- Both clients' DISMISSBATTLEPET handlers pass the current GUID back.
+        register("SummonPetByGUID", function(id)
+            if id == journal().summoned then summon(nil) else summon(id) end
+        end)
         register("DismissSummonedPet", function(id) if journal().summoned == id then summon(nil) end end)
         register("GetSummonedPetGUID", function() return journal().summoned end)
         register("IsCurrentlySummoned", function(id) return id ~= nil and journal().summoned == id end)

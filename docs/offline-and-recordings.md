@@ -269,6 +269,11 @@ The settings registrar keeps its captured callbacks. A fresh registrar waits for
 Player models use the stock camera update when available. Changing race or sex after the UI loads
 uses the offline pan calculation because Blizzard caches the original character.
 
+At level 9 with matching UI source, a trusted test can use `ctx.slash("/randomfavoritepet")` and
+`ctx.slash("/dismisspet")` with a populated `petJournal` fixture. The loader resolves reviewed public
+handlers after existing providers load. It excludes script evaluation and private commands.
+This does not change the commands permitted in imported plans.
+
 On both clients, level 9 keeps `closedInfoFramesAccountWide` separate from `closedInfoFrames`.
 With matching Forever source, `AddPerksProgramTutorials()` uses these completion flags to register watchers.
 Registration does not imply that the Trading Post is available.

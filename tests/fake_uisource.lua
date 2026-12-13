@@ -342,6 +342,23 @@ local tutorialFiles = {
     ["Blizzard_Tutorials_PerksProgram.lua"] = true,
 }
 
+-- ChatFrameUtil.ImportAllListsToHash moves public handlers into the table's
+-- __index proxy. Only import reviewed keys from their successful source file.
+local publicCommands = {
+    ["Blizzard_ChatFrameBase/Shared/SlashCommands.lua"] = [[
+        COMMENTATOR_ASSIGNPLAYER COMMENTATOR_NAMETEAM COMMENTATOR_OVERRIDE RESET_COMMENTATOR_SETTINGS
+        DISABLE_ADDONS ENABLE_ADDONS RELOAD RAID_INFO VOICECHAT MAKGORA TRANSMOG_OUTFIT
+        DISMISSBATTLEPET RANDOMFAVORITEPET RANDOMPET SUMMON_BATTLE_PET]],
+    ["Blizzard_ChatFrameBase/Classic/SlashCommandsOverrides.lua"] = "FRAMESTACK LOOT_MASTER PERFREPORT",
+    ["Blizzard_ChatFrameBase/Mainline/SlashCommandsOverrides.lua"] = [[
+        COMMUNITY FRAMESTACK SET_TITLE TRANSMOG_CUSTOM_SET
+        SOLORBG_WARGAME SPECTATOR_SOLORBG_WARGAME]],
+    ["Blizzard_ChatFrame/Shared/ClassTalentHelper.lua"] = [[
+        TALENT_LOADOUT_BY_INDEX TALENT_LOADOUT_BY_NAME TALENT_SPEC_BY_INDEX TALENT_SPEC_BY_NAME]],
+    ["Blizzard_SharedMapDataProviders/WaypointLocationDataProvider.lua"] = "MAPPIN",
+    ["Blizzard_CooldownViewer/SlashCommandRegistration.lua"] = "COOLDOWNMANAGER",
+}
+
 function M.index(folder, client, late)
     local gameTypes = M.GAME_TYPES[client] or M.GAME_TYPES.forever
     local index = { files = {}, byName = {}, text = {}, tutorials = {} }
@@ -459,7 +476,7 @@ function M.sandbox(index, st, late)
     -- Client-specific files extend shared settings and mixins in place. If a shared definition
     -- failed, never let an extension mutate the census table behind the sandbox.
     local function fallback(k)
-        if loading and late and type(k) == "string" and (chatOptions[k] or k == "Settings" or k == "GameEvent" or k == "UnitFrameUtil"
+        if loading and late and type(k) == "string" and (chatOptions[k] or k == "SlashCmdList" or k == "Settings" or k == "GameEvent" or k == "UnitFrameUtil"
             or k == "ColorblindOverrides" or k == "SocialOverrides"
             or k:match("^UnitPopup") or k:match("^MapCanvas") or k:match("ObjectiveTracker.*Mixin$")
             or k:match("DataProviderMixin$")) then return nil end
@@ -876,8 +893,23 @@ function M.load(st, folder, client, env, late)
     end
     -- A recorded legacy answer can be more specific than its modern
     -- counterpart. Resolve direct aliases only after all providers settle.
-    if next(report.fallbacks) then
+    local commands = late and rawget(E, "SlashCmdList")
+    if next(report.fallbacks) or commands then
         st.installFallbacks = function(all)
+            if commands and _G.SlashCmdList then
+                for _, id in ipairs(report.loaded) do
+                    for key in (publicCommands[id] or ""):gmatch("%S+") do
+                        local path, fn = "SlashCmdList." .. key, commands[key]
+                        if st.generated[path] and type(_G["SLASH_" .. key .. "1"]) == "string"
+                            and _G.SlashCmdList[key] == st.generated[path]
+                            and not st.installedFrom[path] and type(fn) == "function"
+                            and debug.getinfo(fn,"S").source == "@" .. index.text[id].path then
+                            _G.SlashCmdList[key] = take(path, fn)
+                            all[#all+1] = path
+                        end
+                    end
+                end
+            end
             for name, entry in pairs(report.fallbacks) do
                 if st.generated[name] and rawget(_G,name) == st.generated[name] and not st.installedFrom[name] then
                     local fn, origin = entry[1], entry[2]
@@ -973,7 +1005,7 @@ function M.load(st, folder, client, env, late)
     for _, name in ipairs(names) do
         local value, target = rawget(E, name), rawget(_G, name)
         local files = index.byName[name]
-        if name == "StaticPopupDialogs" or M.excluded(files[#files]) then value = nil end -- the last file to define a name wins, as in the game
+        if name == "StaticPopupDialogs" or name == "SlashCmdList" or M.excluded(files[#files]) then value = nil end -- the last file to define a name wins, as in the game
         if type(value) == "function" and (isStub[value] or value == inertCall) then -- an alias of a stub: no definition
         elseif type(value) == "function" and type(target) == "function"
             and (st.generated[name] == target or (late and st.installedFrom[name] == "fake_blizzard.lua (nothing)")) then

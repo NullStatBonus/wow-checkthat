@@ -7341,6 +7341,17 @@ for _, toc in ipairs({ ERA, FOREVER }) do
             return J(before, j.GetPetLoadOutInfo(1), j.PetIsSlotted("B"), j.GetPetTeamAverageLevel(), select(5, j.GetPetLoadOutInfo(3)), j.GetPetLoadOutInfo(2))
         end, toc), "returned [14|6|1|Rush|888|2|B|true|5|true|A|14|0|0|false]")
     end)
+    test("journal collection: "..client.." selecting the summoned GUID dismisses it",function()
+        T.eq(ok(9,function(ctx)
+            local j=C_PetJournal
+            ctx.state({petJournal={pets={{petID="A",speciesID=7}}}})
+            j.SummonPetByGUID("A")
+            j.SummonPetByGUID("absent")
+            local active=j.GetSummonedPetGUID()
+            j.SummonPetByGUID("A")
+            return active,j.GetSummonedPetGUID()==nil
+        end,toc),"returned [A, true]")
+    end)
     test("journal collection: " .. client .. " summoning, cursor, fanfares and removal guards", function()
         T.eq(ok(9, function(ctx)
             local j = C_PetJournal

@@ -2152,7 +2152,11 @@ function H.level7(st, opts)
     end
     _G.RegisterStateDriver = function(f, state, values) return _G.RegisterAttributeDriver(f, "state-" .. tostring(state), values) end
     _G.UnregisterStateDriver = function(f, state) return _G.UnregisterAttributeDriver(f, "state-" .. tostring(state)) end
-    _G.SecureCmdOptionParse = function(text) return H.optionParse(text, st) end
+    _G.SecureCmdOptionParse = function(text)
+        -- Stock commands test an empty argument for a successful match.
+        if st.level9 and text == "" then return "" end
+        return H.optionParse(text, st)
+    end
     -- Modifier keys (ctx.modifier): IsShiftKeyDown, IsControlKeyDown, IsAltKeyDown and IsModifierKeyDown answer true or false.
     st.mods = { shift = false, ctrl = false, alt = false }
     _G.IsShiftKeyDown = function() return st.mods.shift end
