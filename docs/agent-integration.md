@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 23
+doc: 24
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -369,6 +369,8 @@ Achievement records in `ctx.character({achievements={...}})` accept `eligible`, 
 
 Level 9 guild fixtures use `ctx.character({guild={rankIndex=0, ranks={"Leader","Member"}, bank={tabCost=5000, tabs={{name="Trade"}}, rankPermissions={[2]={goldLimit=7, tabs={{canView=true, canDeposit=true, canUpdateText=false, numWithdrawals=3}}}}}}})`. Member rank indices start at zero. Control and tab indices start at one. Supply the next tab price in copper when testing purchases. For Forever play settings, `guild.preferred` supplies `loaded`, `canChangeLocale`, `canChangeDatacenterLocality`, `preferredLocaleID`, `preferredDatacenterLocalityID`, `lastPreferredLocaleChangeDate`, `lastPreferredDatacenterLocalityChangeDate` and `changeCooldownDays`. Use `ctx.state({account={preferredPlay={localeIDs={1},localeNames={"English"},datacenterLocalityIDs={2},datacenterLocalityNames={"West"}}}})` for synthetic menu choices.
 
+At level 9, use `ctx.character({lockouts={boot=60, pending={duration=30, extending=true, encounters={{name="Guard", killed=true}, {name="Chief"}}}}})` for instance prompts. Both timers count down in seconds from the fixture change. The pending lock is separate from saved instances. Optional encounter fields are `texture` (string), `killed` and `ineligible` (booleans). Use `StaticPopup_Show("INSTANCE_BOOT")` or `StaticPopup_Show("INSTANCE_LOCK", nil, nil, {enforceTime=true})` to test the dialog directly. A reply ends the pending lock. Expiry sends no reply. These tests cannot establish that the server saved a lockout.
+
 Level 9 availability fixtures use `ctx.state({flags={canUseEquipmentSets=true, guildBankEnabled=true}})`. Set `ctx.character({lockouts={extendSupported=true, extendEnabled=true, redirects={[50]={[3]=4}}}})` to redirect difficulty 3 to 4 on map 50. For aura tests supply `casterGUID`, `cancelable` and `expires` on aura rows and `linkedSpellIDs` or `bigDefensive` on spellbook entries.
 
 Use `ctx.state({eventScheduler={response={scheduled={}}, throttle=5}})` on Forever and advance one frame after a request. An empty list means data arrived. Omit the response to simulate unavailable data. For warning previews set `encounterWarnings.available` and supply `severities` by ID with `color`, `soundKitID` and `preview`. For display tests set `video.notchPresent` and supply `notchLeft` and `notchRight` safe regions. The `NotchedDisplayMode` setting controls avoidance independently.
@@ -478,6 +480,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 21 | Supply channel membership for HIGH confidence when addon code reads the active count or the local General channel ID. |
 | doc 22 | Supply spell diminishing return categories for tests that depend on them. Verify native action effects separately from button dispatch. |
 | doc 23 | Use optional map point timers when a test depends on a countdown. Existing fixtures need no change. |
+| doc 24 | Use optional boot and pending lock timers for instance prompt tests. Existing saved-instance fixtures need no change. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
 | api 4 | `Commands` with the addon's slash prefixes. |
 | api 5 | `Snapshot` for bounded in-memory structured assertions, and `step.suite` for combat-aware entry batches. |

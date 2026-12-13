@@ -8619,6 +8619,30 @@ return function(env)
     end
     -- RaidFrame.lua reads lockout durations in seconds; extended saves remain visible after the original reset.
     do
+        -- Pending instance prompts have a separate deadline from saved raid resets.
+        d.GetInstanceBootTimeRemaining = function()
+            return math.max(0, ((S.lockouts or {}).bootAt or 0) - now())
+        end
+        local function pendingLock()
+            local p = S.lockouts and S.lockouts.pending
+            if p and p.response == nil and p.expiresAt > now() then return p end
+        end
+        d.GetInstanceLockTimeRemaining = function()
+            local p = pendingLock()
+            if not p then return 0, false, 0, 0 end
+            local killed = 0
+            for _, e in ipairs(p.encounters) do if e.killed then killed = killed + 1 end end
+            return p.expiresAt - now(), p.extending == true, #p.encounters, killed
+        end
+        d.GetInstanceLockTimeRemainingEncounter = function(index)
+            local p = pendingLock()
+            local e = p and p.encounters[index]
+            if e then return e.name, e.texture or "", e.killed == true, e.ineligible == true end
+        end
+        d.RespondInstanceLock = function(accept)
+            local p = pendingLock()
+            if p then p.response = accept end
+        end
         local function available(row)
             local remaining = math.max(0, math.ceil(row.resetAt - now()))
             if remaining > 0 or row.extended then return remaining end
@@ -12565,6 +12589,30 @@ return function(env)
             end
         end
         local out = copy(v)
+        local function deadline(seconds, key)
+            need(type(seconds) == "number" and seconds >= 0 and seconds < math.huge, "lockouts." .. key .. " needs seconds")
+            return now() + seconds
+        end
+        out.bootAt = v.boot ~= nil and deadline(v.boot, "boot") or nil
+        local p = out.pending
+        if p ~= nil then
+            need(type(p) == "table", "lockouts.pending must be a table")
+            p.expiresAt, p.response = deadline(p.duration, "pending.duration"), nil
+            need(p.extending == nil or type(p.extending) == "boolean", "lockouts.pending.extending must be boolean")
+            if p.encounters == nil then p.encounters = {} end
+            need(type(p.encounters) == "table", "lockouts.pending.encounters must be a list")
+            local count = 0
+            for i, e in pairs(p.encounters) do
+                count = count + 1
+                need(type(i) == "number" and i >= 1 and i % 1 == 0 and type(e) == "table" and type(e.name) == "string",
+                    "lockouts.pending.encounters needs named rows")
+                need(e.texture == nil or type(e.texture) == "string", "lockouts encounter texture must be a string")
+                for _, key in ipairs({"killed", "ineligible"}) do
+                    need(e[key] == nil or type(e[key]) == "boolean", "lockouts encounter " .. key .. " must be boolean")
+                end
+            end
+            for i = 1, count do need(p.encounters[i], "lockouts.pending.encounters must be a list") end
+        end
         for _, key in ipairs({ "instances", "bosses" }) do
             for _, r in ipairs(out[key] or {}) do
                 need(type(r.reset) == "number" and r.reset >= 0, "lockout reset is seconds remaining")

@@ -12,6 +12,163 @@ for _, client in ipairs({ "era", "forever" }) do
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
     if client=="forever" then
+        local function viewerCheck(name,fn)
+            test("viewer controls: "..name,function()
+                local st=utilityClient()
+                st.onUIFailure=function(path,err) error(path.." "..tostring(err)) end
+                fn()
+            end)
+        end
+        viewerCheck("charges take priority over spells, then auras replace the timer",function()
+            local c=CreateFromMixins(CooldownViewerEssentialItemMixin)
+            local now=GetTime()
+            c:ClearVisualDataSource()
+            c.cachedSpellChargeInfo={cooldownStartTime=now+1,cooldownDuration=5,currentCharges=1,maxCharges=2,chargeModRate=2}
+            c:CheckCacheCooldownValuesFromCharges(now)
+            T.eq(c:HasVisualDataSource_Charges(),true)
+            T.eq(c.chargeGainedAlertTimes[2],now+6)
+            T.eq(c.cooldownShowSwipe,false)
+            function c:GetSpellCooldownInfo() error("charges already visible") end
+            c:CheckCacheCooldownValuesFromSpellCooldown(now)
+            function c:RefreshTotemData() end
+            function c:CanUseAuraForDisplay() return true end
+            function c:CheckSetPandemicAlertTriggerTime(aura,t) self.endTime=aura.expirationTime end
+            c.auraDataCached={expirationTime=now+9,duration=10,timeMod=1}
+            c:CheckCacheCooldownValuesFromAura(now)
+            T.eq(c.endTime,now+9)
+            T.eq(c.cooldownStartTime,now-1)
+            T.eq(c.cooldownUseAuraDisplayTime,true)
+            T.eq(c.cooldownShowDrawEdge,false)
+            c:ClearVisualDataSource()
+            c.cachedSpellChargeInfo.currentCharges=0
+            c:CheckCacheCooldownValuesFromCharges(now)
+            T.eq(c:HasVisualDataSource_Charges(),false)
+        end)
+        viewerCheck("global recovery, suppressed categories and range events",function()
+            local c=CreateFromMixins(CooldownViewerUtilityItemMixin)
+            c.cooldownInfo={spellID=90}
+            T.eq(c:ShouldDisplaySpellCooldown({activeCategory=1141}),false)
+            local info={isOnGCD=true,startTime=4,duration=1,isEnabled=true}
+            function c:GetSpellCooldownInfo() return info,90 end
+            c:CheckCacheCooldownValuesFromSpellCooldown(4)
+            T.eq(c.isOnActualCooldown,false)
+            info.isOnGCD,info.duration=false,7
+            c:CheckCacheCooldownValuesFromSpellCooldown(4)
+            T.eq(c.allowOnCooldownAlert,true)
+            T.eq(c.availableAlertTriggerTime,11)
+            c.rangeCheckSpellID=90
+            function c:RefreshIconColor() self.updated=true end
+            c:OnSpellRangeCheckUpdateEvent(92,false,true)
+            T.eq(c.updated,nil)
+            c:OnSpellRangeCheckUpdateEvent(90,false,true)
+            T.eq(c.spellOutOfRange,true)
+            c:OnSpellRangeCheckUpdateEvent(90,false,false)
+            T.eq(c.spellOutOfRange,false)
+            T.eq(c:NeedSpellUseUpdate(92,90),true)
+        end)
+        viewerCheck("buff timers prefer totems and preserve permanent auras",function()
+            local f=CreateFromMixins(CooldownViewerBuffIconItemMixin)
+            f.auraDataCached={expirationTime=0,duration=0,timeMod=1,applications=2}
+            T.eq(f:IsExpired(),false)
+            T.eq(f:GetApplicationsText(),2)
+            function f:GetTotemData() return {expirationTime=GetTime(),duration=8,modRate=2} end
+            T.eq(f:IsExpired(),true)
+            T.same({f:GetCooldownValues()},{GetTime(),8,2,false})
+            f.GetTotemData,f.auraDataCached,f.editModeIndex=CooldownViewerBuffItemMixin.GetTotemData,nil,3
+            T.same({f:GetCooldownValues()},{GetTime()+3,15,1,true})
+            T.eq(f:GetApplicationsText(),"")
+        end)
+        viewerCheck("bar content and expiration update child regions",function()
+            local f=Mixin(CreateFrame("Frame"),CooldownViewerBuffBarItemMixin)
+            f.Icon,f.Bar=CreateFrame("Frame"),CreateFrame("StatusBar")
+            f.Bar.Pip,f.Bar.Name,f.Bar.Duration=f.Bar:CreateTexture(),f.Bar:CreateFontString(),f.Bar:CreateFontString()
+            f:SetBarContent(Enum.CooldownViewerBarContent.NameOnly)
+            T.eq(f.Icon:IsShown(),false)
+            f:SetBarContent(Enum.CooldownViewerBarContent.IconOnly)
+            T.eq(f.Bar.Name:IsShown(),false)
+            f:SetTimerShown(false)
+            f.editModeIndex=2
+            f:RefreshCooldownInfo()
+            T.eq(f.Bar:GetValue(),6)
+            T.eq(f.Bar.Pip:IsShown(),true)
+            f.editModeIndex=nil
+            f:SetTimerShown(true)
+            f:RefreshCooldownInfo()
+            T.eq(f.Bar.Duration:GetText(),"")
+            T.eq(f.Bar.Pip:IsShown(),false)
+        end)
+        viewerCheck("tooltip prefers aura then spell and cancels pending loads",function()
+            local f=CreateFromMixins(CooldownViewerItemMixin)
+            local tip={}
+            H.stub(_G,"GetAppropriateTooltip",function() return tip end)
+            function tip:SetUnitAuraByAuraInstanceID(unit,id,flags) self.aura={unit,id,flags} end
+            function tip:SetSpellByID(id,pet) self.spell={id,pet} end
+            function f:UsesDynamicAppearance() return true end
+            f.auraInstanceID,f.auraDataUnit=12,"target"
+            f.cooldownInfo={spellID=42,linkedSpellIDs={}}
+            T.eq(f:RefreshTooltipInternal(),tip)
+            T.same(tip.aura,{"target",12,"INCLUDE_NAME_PLATE_ONLY"})
+            f.auraInstanceID=nil
+            f:RefreshTooltipInternal()
+            T.same(tip.spell,{42,false})
+            local spells,loaded=f:BuildEquipSlotSpellContainer()
+            T.same(spells,{})
+            T.eq(loaded,true)
+            local pending={Cancel=function(self) self.done=true end}
+            f.continuableSpellContainer=pending
+            f:RequestSpellDataLoad({})
+            T.eq(pending.done,true)
+            T.eq(f.continuableSpellContainer,nil)
+        end)
+        viewerCheck("equipment skips global recovery and edit mode can replace item timers",function()
+            local c=CreateFromMixins(CooldownViewerCooldownItemMixin)
+            c.cooldownInfo={equipSlot=13}
+            c:ClearVisualDataSource()
+            T.eq(c:ShouldDisplaySpellCooldown({isOnGCD=true}),false)
+            H.stub(_G,"GetInventoryItemCooldown",function(unit,slot)
+                T.eq(unit,"player")
+                T.eq(slot,13)
+                return GetTime(),30,1,false
+            end)
+            c:CheckCacheCooldownValuesFromEquippedItem(GetTime())
+            T.eq(c:HasVisualDataSource_Item(),true)
+            T.eq(c.cooldownDesaturated,true)
+            c.editModeIndex=4
+            c:CheckCacheCooldownValuesFromEditMode()
+            T.eq(c.cooldownPaused,true)
+            T.eq(c.cooldownDuration,20)
+            T.eq(c.cooldownStartTime,GetTime()-8)
+            c:ClearVisualDataSource()
+            c.editModeIndex,c.cooldownInfo=nil,nil
+            function c:RefreshTotemData() end
+            function c:CanUseAuraForDisplay() return false end
+            c:CacheCooldownValues()
+            T.eq(c.cooldownEnabled,false)
+            T.eq(c.cooldownDuration,0)
+            T.eq(c.cooldownPaused,false)
+        end)
+        viewerCheck("charge increases trigger alerts and overlay events filter spell IDs",function()
+            local c=CreateFromMixins(CooldownViewerCooldownItemMixin)
+            c.cooldownInfo={spellID=90}
+            c.ChargeCount=CreateFrame("Frame")
+            c.ChargeCount.Current=c.ChargeCount:CreateFontString()
+            local count=1
+            function c:GetSpellChargeInfo() return {currentCharges=count,maxCharges=2} end
+            c:RefreshSpellChargeInfo()
+            T.eq(c.chargeGainedAlertTimes,nil)
+            count=2
+            c:RefreshSpellChargeInfo()
+            T.eq(c.chargeGainedAlertTimes[2],GetTime())
+            T.eq(tonumber(c.ChargeCount.Current:GetText()),2)
+            local state={}
+            function c:RefreshOverlayGlow(show) state[#state+1]=show end
+            c:OnSpellActivationOverlayGlowShowEvent(89)
+            T.eq(#state,0)
+            c:OnSpellActivationOverlayGlowShowEvent(90)
+            T.eq(state[1],true)
+            c:OnSpellActivationOverlayGlowHideEvent(90)
+            T.eq(state[2],false)
+        end)
         local function coolCheck(name,fn)
             test("cool controls: "..name,function()
                 local st=utilityClient()

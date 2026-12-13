@@ -520,6 +520,95 @@ for _,client in ipairs({"era","forever"}) do
             fn(g,StaticPopupDialogs,seen,watch,st)
         end)
     end
+    check("instance clocks use elapsed time and pending encounters",function(g,p,s,watch,st)
+        st.frameStep=.5
+        for _,bad in ipairs({{boot=-1},{pending={duration=-1}},{pending={duration=4,encounters={{name=4}}}}}) do
+            T.raises(function() st.character.set({lockouts=bad}) end,"lockouts")
+        end
+        st.character.set({instance={name="Hall",difficultyName="Hard"},lockouts={boot=61,pending={
+            duration=4,extending=true,encounters={{name="One",texture="icon",killed=true},{name="Two",ineligible=true}}}}})
+        T.same({GetInstanceLockTimeRemaining()},{4,true,2,1})
+        T.same({GetInstanceLockTimeRemainingEncounter(2)},{"Two","",false,true})
+        T.eq(GetInstanceLockTimeRemainingEncounter(3),nil)
+        local d=StaticPopup_Show("INSTANCE_BOOT")
+        T.eq(d.timeleft,61)
+        T.eq(select(2,st.advance(2)),nil)
+        T.eq(GetInstanceBootTimeRemaining(),59)
+        T.ok(d.Text:GetText()~=" ")
+        d:Hide()
+        local lock=StaticPopup_Show("INSTANCE_LOCK",nil,nil,{enforceTime=true})
+        T.eq(lock.lockTimeleft,2)
+        T.eq(select(2,st.advance(.5)),nil)
+        T.eq(lock.data.encountersComplete,1)
+        T.eq(lock.data.encountersTotal,2)
+        T.ok(lock.Text:GetText():find("Hall",1,true))
+        T.eq(select(2,st.advance(2)),nil)
+        T.eq(lock:IsShown(),false)
+        T.eq(st.character.state().lockouts.pending.response,nil)
+        T.eq(GetInstanceLockTimeRemaining(),0)
+    end)
+    check("instance warnings distinguish missing and false choices",function(g,p,s,watch,st)
+        for _,accepted in ipairs({true,false}) do
+            st.character.set({instance={name="Hall",difficultyName=""},lockouts={pending={
+                duration=30,encounters={{name="One",killed=true},{name="Two"}}}}})
+            local d=StaticPopup_Show("INSTANCE_LOCK",nil,nil,{enforceTime=false})
+            T.eq(d:GetButton2():IsShown(),true)
+            T.ok(d.Text:GetText():find("Hall",1,true))
+            local lines={}
+            H.stub(GameTooltip,"AddDoubleLine",function(_,boss,status) lines[boss]=status end)
+            d.Text:GetScript("OnEnter")(d.Text)
+            T.same(lines,{One=BOSS_DEAD,Two=BOSS_ALIVE})
+            d.Text:GetScript("OnLeave")(d.Text)
+            d:GetButton(accepted and 1 or 2):Click()
+            RespondInstanceLock(not accepted) -- ignore a late second reply
+            T.eq(st.character.state().lockouts.pending.response,accepted)
+            T.eq(d.Text:GetScript("OnEnter"),nil)
+            T.eq(GetInstanceLockTimeRemaining(),0)
+        end
+        T.eq(p.INSTANCE_LOCK.DisplayButton2(nil,{}),false)
+    end)
+    check("delist keeps edit and confirm but removes expired listing",function(g,p,s,watch,st)
+        st.frameStep=.5
+        local key="PREMADE_GROUP_LEADER_CHANGE_DELIST_WARNING"
+        -- Era's string census lacks these two labels. Supply them only in this fixture.
+        if client=="era" then
+            H.stub(p[key],"subText","Time %s")
+            H.stub(p[key],"button2","Edit")
+        end
+        watch("LFGListUtil_OpenBestWindow")
+        H.stub(C_LFGList,"HasActiveEntryInfo",function() return true end)
+        watch("RemoveListing",C_LFGList)
+        local function show()
+            return StaticPopup_Show(key,nil,nil,{listingTitle="Hall",delistTime=3})
+        end
+        show():GetButton1():Click()
+        T.eq(s.RemoveListing,nil)
+        show():GetButton2():Click()
+        T.eq(s.LFGListUtil_OpenBestWindow[1],true)
+        T.eq(s.RemoveListing,nil)
+        local d=show()
+        T.eq(d.timeleft,3)
+        T.eq(select(2,st.advance(1)),nil)
+        T.eq(d.SubText:GetText(),p[key].subText:format(g.SecondsToTime(2)))
+        T.eq(select(2,st.advance(3)),nil)
+        T.same(s.RemoveListing,{})
+    end)
+    check("equipment confirmations clear icons and use current set",function(g,p,s,watch)
+        local popup=CreateFrame("Frame")
+        H.stub(g,client=="era" and "GearManagerDialogPopup" or "GearManagerPopupFrame",popup)
+        watch("SaveEquipmentSet",C_EquipmentSet)
+        watch("DeleteEquipmentSet",C_EquipmentSet)
+        local d=StaticPopup_Show("CONFIRM_OVERWRITE_EQUIPMENT_SET","old",nil,5)
+        d.selectedIcon=19
+        d:GetButton1():Click()
+        T.same(s.SaveEquipmentSet,{5,19})
+        T.eq(d.selectedIcon,nil)
+        T.eq(popup:IsShown(),false)
+        StaticPopup_Show("CONFIRM_SAVE_EQUIPMENT_SET","new",nil,7):GetButton1():Click()
+        T.same(s.SaveEquipmentSet,{7})
+        StaticPopup_Show("CONFIRM_DELETE_EQUIPMENT_SET","old",nil,5):GetButton1():Click()
+        T.same(s.DeleteEquipmentSet,{5})
+    end)
     check("direct confirmation works before the wrapper is used",function()
         local result
         local d=StaticPopup_Show("GENERIC_CONFIRMATION",nil,nil,{text="Keep %s?",text_arg1="item",

@@ -686,3 +686,38 @@ define("CHAT_CONFIG_DISABLE_CHAT",{text=RESTRICT_CHAT_CONFIG_DIALOG_MESSAGE,butt
         C_SocialRestrictions.SetChatDisabled(true)
         ChatConfigFrame_OnChatDisabledChanged(true)
     end})
+
+for _,key in ipairs({"INSTANCE_BOOT","GARRISON_BOOT"}) do
+    define(key,{text=_G[key.."_TIMER"],timeout=0,whileDead=1,interruptCinematic=1,notClosableByLogout=1})
+end
+define("INSTANCE_LOCK",{text=INSTANCE_LOCK_TIMER,button1=ACCEPT,button2=INSTANCE_LEAVE,timeout=0,
+    showAlert=1,whileDead=1,interruptCinematic=1,notClosableByLogout=1,noCancelOnReuse=1})
+define("PREMADE_GROUP_LEADER_CHANGE_DELIST_WARNING",{text=GROUP_FINDER_DELIST_WARNING_TITLE,
+    subText=GROUP_FINDER_DELIST_WARNING_SUBTEXT,button1=LIST_MY_GROUP,button2=GROUP_FINDER_DESLIST_WARNING_EDIT_LISTING,
+    button3=UNLIST_MY_GROUP,whileDead=1,showAlert=1,
+    GetExpirationSubText=function(d,_,left) return d.dialogInfo.subText:format(SecondsToTime(left)) end,
+    OnShow=function(d,data)
+        d:SetText(GROUP_FINDER_DELIST_WARNING_TITLE:format(data.listingTitle))
+        d.timeleft,d.delistOnHide=data.delistTime,true
+    end,
+    OnAccept=function(d) d.delistOnHide=false end,
+    OnCancel=function(d,_,reason)
+        if reason~="timeout" then
+            LFGListUtil_OpenBestWindow(true)
+            d.delistOnHide=false
+        end
+    end,
+    OnHide=function(d)
+        if C_LFGList.HasActiveEntryInfo() and d.delistOnHide then C_LFGList.RemoveListing() end
+    end})
+local function equipment(action,accept,hide)
+    local key="CONFIRM_"..action.."_EQUIPMENT_SET"
+    define(key,{text=_G[key],button1=YES,button2=NO,hideOnEscape=1,timeout=0,exclusive=1,whileDead=1,
+        OnAccept=accept,OnHide=hide})
+end
+equipment("OVERWRITE",function(d,id)
+    C_EquipmentSet.SaveEquipmentSet(id,d.selectedIcon)
+    if era then GearManagerDialogPopup:Hide() else GearManagerPopupFrame:Hide() end
+end,function(d) d.data,d.selectedIcon=nil,nil end)
+equipment("SAVE",function(_,id) C_EquipmentSet.SaveEquipmentSet(id) end,function(d) d.data=nil end)
+equipment("DELETE",function(_,id) C_EquipmentSet.DeleteEquipmentSet(id) end)

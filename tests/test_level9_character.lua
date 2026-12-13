@@ -8,6 +8,154 @@ local J, watch, charError, withState = W.J, W.watch, W.charError, W.withState
 for _,client in ipairs({"era","forever"}) do
     local era=client=="era"
     local env,source=_G,H.uiSourceDir(client)
+    local function capstoneTest(name,fn)
+        test("capstone controls: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=source,clock={start=1},
+                inspectUISource=source and function(_,scope) env=scope end})
+            st.onUIFailure=function(path) error(path) end
+            fn(TalentButtonUtil.BaseVisualState)
+        end)
+    end
+    capstoneTest("spending crosses tiers and respects parent state",function(s)
+        local node={entryIDs={11,12,13},ranksPurchased=1,totalMaxRanks=5}
+        local track=CreateFromMixins(TalentButtonCapstoneWithTrackMixin)
+        function track:GetNodeInfo() return node end
+        function track:GetVisualState() return self.state end
+        function track:GetTalentFrame() return self end
+        function track:GetAndCacheEntryInfo(id) return {maxRanks=id==11 and 1 or 2,definitionID=id} end
+        function track:GetAndCacheDefinitionInfo(id) if id~=12 then return {spellID=id+90} end end
+        function track:CanPurchaseRank() return true end
+        track.Track={trackType="Round"}
+        local pip=CreateFromMixins(TalentButtonCapstonePipMixin)
+        function pip:GetParent() return track end
+        function pip:GetTalentFrame() return track end
+        function pip:GetEntryID() return 12 end
+        T.same(track:GetPipSpellIDs(),{101,103})
+        T.eq(track:GetProgressBarAtlas(),"talents-node-apex-bar-base")
+        T.eq(pip:CalculateSpendText(),"0")
+        T.eq(pip:CalculateVisualState(),s.Disabled)
+        node.ranksPurchased=0
+        T.eq(pip:CalculateSpendText(),nil)
+        node.ranksPurchased=2
+        T.eq(track:GetProgressBarAtlas(),"talents-node-apex-bar-half")
+        T.eq(pip:CalculateSpendText(),"1")
+        T.eq(pip:CalculateVisualState(),s.Normal)
+        track.state=s.Gated
+        T.eq(pip:CalculateVisualState(),s.Gated)
+        T.eq(pip:CalculateSpendText(),nil)
+        track.state=s.DisplayError
+        T.eq(pip:CalculateVisualState(),s.DisplayError)
+        node.ranksPurchased=5
+        track.Track.trackType="Line"
+        T.eq(track:GetProgressBarAtlas(),"talents-node-apex-active-bar-full")
+        T.same(pip:CalculateSpendStateForPip(),{ranksSpent=2,isActivePip=false})
+        node=nil
+        T.same(pip:CalculateSpendStateForPip(),{ranksSpent=0,isActivePip=false})
+        T.eq(track:IsMaxed(),false)
+    end)
+    capstoneTest("track rebuild releases every pip and anchors only three",function()
+        local node={entryIDs={11,12,13,14},ranksPurchased=0,totalMaxRanks=4}
+        local b=Mixin(CreateFrame("Frame"),TalentButtonCapstoneWithTrackMixin)
+        b.Track={trackType="Round",ProgressBar=b:CreateTexture()}
+        b.trackPipArray={}
+        local released={}
+        function b:GetTalentFrame() return self end
+        function b:GetNodeInfo() return node end
+        function b:GetAndCacheEntryInfo() return {maxRanks=1} end
+        function b:ReleaseTalentDisplayFrame(p) released[#released+1]=p.id end
+        function b:AcquireTalentDisplayFrame(kind,mixin)
+            T.eq(kind,Enum.TraitNodeEntryType.SpendCapstoneCircle)
+            T.eq(mixin,env.TalentButtonCapstonePipMixin)
+            local p=CreateFrame("Frame")
+            p:Hide()
+            function p:Init(frame) T.eq(frame,b) end
+            function p:SetEntryID(id) self.id=id end
+            function p:SetLayoutIndex(i) self.i=i end
+            function p:UpdateVisualState() self.updated=true end
+            function p:UpdateSpendText() T.eq(self.updated,true) end
+            return p,true
+        end
+        b:UpdateTrack()
+        T.eq(#b.trackPipArray,4)
+        T.eq(b.trackPipArray[4]:IsShown(),false)
+        local p=b.trackPipArray[2]
+        T.eq(p.i,2)
+        T.eq(p:GetParent(),b)
+        T.eq(p:IsShown(),true)
+        local function point(row)
+            local anchor,to,relative,x,y=row:GetPoint()
+            T.eq(to,b.Track.ProgressBar)
+            return {anchor,relative,x,y}
+        end
+        T.same(point(p),{"CENTER","BOTTOM",0,4})
+        b.Track.trackType="Line"
+        b:UpdateTrack()
+        T.same(released,{11,12,13,14})
+        T.same(point(b.trackPipArray[3]),{"CENTER","RIGHT",0,0})
+        node=nil
+        b:UpdateTrack()
+        T.eq(#b.trackPipArray,0)
+        T.eq(#released,8)
+    end)
+    capstoneTest("art scales regions, dims gated icons and resets effects",function(s)
+        local b=Mixin(CreateFrame("Frame"),TalentButtonArtMixin)
+        for _,key in ipairs({"Icon","DisabledOverlay","StateBorder","StateBorderHover","Glow","Ghost"}) do
+            b[key]=b:CreateTexture()
+        end
+        b.artSet={locked="gate",disabled="off",refundInvalid="refund"}
+        b.sizingAdjustment={{region="Icon",adjust=-2,scale=.75}}
+        b.buttonSizeScaleOverride=2
+        b:SetAndApplySize(10,15)
+        T.same({b.Icon:GetSize()},{18,28})
+        T.eq(b.Icon:GetScale(),.75)
+        b:ApplyVisualState(s.Gated)
+        T.eq(math.abs(b.DisabledOverlay:GetAlpha()-.7)<1/255,true)
+        T.eq(b.StateBorder:GetAtlas(),"gate")
+        b:ApplyVisualState(s.Locked)
+        T.eq(b.StateBorderHover:GetAtlas(),"off")
+        b:ApplyVisualState(s.RefundInvalid)
+        T.eq(math.abs(b.DisabledOverlay:GetAlpha()-.3)<1/255,true)
+        b:OnLeaveVisuals()
+        TalentButtonCapstonePipMixin.OnEnterVisuals(b)
+        T.eq(b.StateBorderHover:IsShown(),false)
+        b:OnEnterVisuals()
+        TalentButtonCapstonePipMixin.OnLeaveVisuals(b)
+        T.eq(b.StateBorderHover:IsShown(),true)
+        local cancelled={}
+        function b:ShouldBeVisible() return true end
+        function b:AddEffect(id,owner,relative,x,y,scale)
+            T.eq(scale,2)
+            return {CancelEffect=function() cancelled[#cancelled+1]=id end}
+        end
+        b.animEffectScaleMultiplier=2
+        b:PlayPurchaseInProgressEffect(b,{3,4})
+        b:PlayPurchaseCompleteEffect(b,{5})
+        b:ResetActiveVisuals()
+        T.same(cancelled,{3,4,5})
+    end)
+    capstoneTest("rank preview and purchased tooltip lines",function()
+        for _,suffix in ipairs({"NORMAL","PREVIEW"}) do
+            local key="TALENT_BUTTON_TOOLTIP_CAPSTONE_RANK_STAGE_FORMAT_"..suffix
+            H.stub(_G,key,suffix.." %d/%d %s")
+            if env~=_G then H.stub(env,key,_G[key]) end
+        end
+        local tip=CreateFromMixins(TalentButtonCapstoneTooltipMixin)
+        local info={}
+        local line={type=Enum.TooltipDataLineType.SpellDescription,leftText="text"}
+        function tip:StripColorsFromText(text) return "plain" end
+        local function check(rank,bought,value)
+            tip:InitCapstoneEntryTooltipInfo(info,rank,3,bought)
+            T.eq(info.append,true)
+            info.linePreCall(nil,line)
+            T.eq(line.leftText,value)
+            T.eq(line.leftColor,bought and NORMAL_FONT_COLOR or DISABLED_FONT_COLOR)
+        end
+        check(1,true,TALENT_BUTTON_TOOLTIP_CAPSTONE_RANK_STAGE_FORMAT_NORMAL:format(1,3,"text"))
+        check(1,false,TALENT_BUTTON_TOOLTIP_CAPSTONE_RANK_STAGE_FORMAT_PREVIEW:format(0,3,"plain"))
+        check(2,false,TALENT_BUTTON_TOOLTIP_CAPSTONE_RANK_STAGE_FORMAT_PREVIEW:format(2,3,"plain"))
+    end)
     local function playerTest(name,fn)
         test("player controls: "..client.." "..name,function()
             T.finally(H.snapshot())

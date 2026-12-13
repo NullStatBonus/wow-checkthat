@@ -90,10 +90,16 @@ return { client="era", build="1.15.9.71313",
     {"SettingsListElementMixin","fake_lootcontrols.lua","DisplayEnabled GetIndent IsEnabled OnParentSettingValueChanged SetTooltipFunc","SettingsCheckboxSliderControlMixin"},
     {"SettingsListElementMixin","fake_lootcontrols.lua","DisplayEnabled GetIndent OnParentSettingValueChanged SetTooltipFunc","SettingsCheckboxControlMixin SettingsCheckboxDropdownControlMixin SettingsCheckboxWithButtonControlMixin SettingsCheckboxWithColorSwatchControlMixin SettingsColorSwatchControlMixin SettingsSliderControlMixin"},
     {"SettingsNewTagMixin","fake_settingsmodel.lua","IsNewTagShown MarkSettingAsSeen","SettingsButtonControlMixin SettingsListSectionHeaderMixin"},
+    -- Blizzard_SharedTalentUI/Blizzard_TalentButtonArt.lua
+    {"TalentButtonArtMixin","fake_capstonecontrols.lua","ApplySize GetChoiceEdgeDiameterOffset GetCircleEdgeDiameterOffset GetSquareEdgeDiameterOffset InternalPlayAnimEffects InternalStopAnimEffects PlayPurchaseCompleteEffect PlayPurchaseInProgressEffect ResetActiveVisuals SetAndApplySize StopPurchaseCompleteEffect StopPurchaseInProgressEffect UpdateColorBlindVisuals UpdateGlow UpdateNonStateVisuals UpdateSearchIcon UpdateStateBorder","TalentButtonCapstonePipMixin"},
     -- Blizzard_SharedTalentUI/Blizzard_TalentButtonBase.lua
     {"TalentButtonBaseMixin","fake_talentbutton.lua","AddTooltipCost CalculateVisualState CanAfford CanCascadeRepurchaseRanks CanRefundRank CascadeRepurchaseRanks ClearCascadeRepurchaseHistory GetAttachedCard GetNodeID GetNodeInfo GetNodeSubTreeID GetSpendText GetTraitCurrenciesCost HasMassPurchase IsCascadeRepurchasable IsDisplayError IsGated IsGhosted IsInDeactivatedSubTree IsLocked IsRefundInvalid IsSubTreeNode IsVisibleAndSelectable MarkEdgesDirty OnDragStart OnTalentReset PlayDeselectSound PlaySelectSound ResetAll SetAttachedCard SetNodeID ShouldBeVisible StartGlow StopGlow UpdateEntryInfo UpdateNodeInfo UpdateSpendText UpdateVisualState","TalentButtonCapstoneWithTrackMixin"},
+    -- Blizzard_SharedTalentUI/Blizzard_TalentButtonTierTrackTemplates.lua
+    {"TalentButtonCapstoneTooltipMixin","fake_capstonecontrols.lua","AddTooltipEntryRanks AddTooltipRankInfo FormatCapstoneRankStage InitCapstoneEntryTooltipInfo StripColorsFromText TryAddTooltipPassiveInfo","TalentButtonCapstonePipMixin TalentButtonCapstoneWithTrackMixin"},
     -- Blizzard_SharedTalentUI/Blizzard_TalentButtonSpend.lua
     {"TalentButtonSpendMixin","fake_talentbutton.lua","CanPurchaseRank HasIncreasedRanks HasProgress Init IsSelectable OnClick PurchaseRank RefundRank ResetDynamic","TalentButtonCapstoneWithTrackMixin"},
+    -- Blizzard_SharedTalentUI/Blizzard_TalentButtonArt.lua
+    {"TalentButtonSplitIconMixin","fake_capstonecontrols.lua","ApplyVisualState","TalentButtonSplitSelectMixin"},
     -- Blizzard_SharedXML/Shared/Button/UIButtonTemplate.lua
     {"UIButtonMixin","fake_textspan.lua","ClearCustomTextFormatter GetOnClickSoundKit OnClick OnEnter OnLeave RunCustomTextFormatter SetButtonArtKit SetCustomTextFormatter SetDisabledTooltip SetOnClickHandler SetOnEnterHandler SetTooltipAnchor SetTooltipInfo","ThreeSliceButtonMixin"},
     -- Blizzard_UIWidgets/Blizzard_UIWidgetTemplateBase.lua

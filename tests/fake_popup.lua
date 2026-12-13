@@ -9,6 +9,7 @@ local fullscreen
 popup.spell = { SPELL_CONFIRMATION_PROMPT=true, SPELL_CONFIRMATION_PROMPT_ALERT=true,
     SPELL_CONFIRMATION_WARNING=true, SPELL_CONFIRMATION_WARNING_ALERT=true }
 popup.deferred = {
+    PREMADE_GROUP_LEADER_CHANGE_DELIST_WARNING=true,
     DEATH=true, CAMP=true, PLUNDERSTORM_LEAVE=true, QUIT=true, DUEL_OUTOFBOUNDS=true, RECOVER_CORPSE=true,
     RESURRECT=true, RESURRECT_NO_SICKNESS=true, INSTANCE_BOOT=true, GARRISON_BOOT=true, INSTANCE_LOCK=true,
     CONFIRM_SUMMON=true, CONFIRM_SUMMON_SCENARIO=true, CONFIRM_SUMMON_STARTING_AREA=true, BFMGR_INVITED_TO_ENTER=true,
@@ -389,30 +390,60 @@ function st.installPopupCallbacks()
         fill("CONVERT_TO_RAID", {OnAccept=function(_, name) g.C_PartyInfo.ConfirmInviteUnit(name) end})
         fill("LFG_LIST_AUTO_ACCEPT_CONVERT_TO_RAID", {OnAccept=function() g.C_PartyInfo.ConfirmConvertToRaid() end})
     end
-    if st.surface.client == "forever" then
+    do
         local function boot(d)
             d.timeleft = g.GetInstanceBootTimeRemaining()
             if d.timeleft <= 0 then d:Hide() end
         end
-        for _, key in ipairs({"INSTANCE_BOOT","GARRISON_BOOT"}) do fill(key,{OnShow=boot}) end
+        local function expiry(d,data,left)
+            local early = forever and g.ClassicExpansionAtMost(g.LE_EXPANSION_BURNING_CRUSADE)
+                or not forever and g.GetClassicExpansionLevel() < g.LE_EXPANSION_WRATH_OF_THE_LICH_KING
+            if not early then return g.GameDialogDefsUtil.GetDefaultExpirationText(d,data,left) end
+            if left < 60 then return d.dialogInfo.text:format(g.GetBindLocation(),left,g.SECONDS) end
+            return d.dialogInfo.text:format(g.GetBindLocation(),math.ceil(left/60),g.MINUTES)
+        end
+        for _, key in ipairs({"INSTANCE_BOOT","GARRISON_BOOT"}) do fill(key,{OnShow=boot,GetExpirationText=expiry}) end
+        local function dungeon(name,difficulty)
+            name = name or ""
+            if difficulty ~= "" then name = g.DUNGEON_NAME_WITH_DIFFICULTY:format(name,difficulty) end
+            return g.NORMAL_FONT_COLOR_CODE..name..g.FONT_COLOR_CODE_CLOSE
+        end
+        local function enter(label)
+            local data,tip = label:GetOwningDialogData(),g.GameTooltip
+            tip:SetOwner(label:GetOwningDialog(),"ANCHOR_BOTTOM")
+            if data.encountersComplete > 0 then
+                tip:SetText(g.BOSSES)
+                for i=1,data.encountersTotal do
+                    local name,_,killed = g.GetInstanceLockTimeRemainingEncounter(i)
+                    local color = killed and g.RED_FONT_COLOR or g.GREEN_FONT_COLOR
+                    tip:AddDoubleLine(name,killed and g.BOSS_DEAD or g.BOSS_ALIVE,color.r,color.g,color.b,color.r,color.g,color.b)
+                end
+            else tip:SetText(g.ALL_BOSSES_ALIVE) end
+            tip:Show()
+        end
+        for path,fn in pairs({GetDungeonNameWithDifficulty=dungeon,InstanceLock_OnEnter=enter}) do
+            if st.generated[path] and g[path]==st.generated[path] then
+                g[path],st.generated[path],st.installedFrom[path]=fn,nil,"fake_popup.lua"
+            end
+        end
         local function lockText(d)
             local data = d.data
-            local name = d.name or ""
-            if d.difficultyName ~= "" then name = g.DUNGEON_NAME_WITH_DIFFICULTY:format(name,d.difficultyName) end
+            local name = (forever and dungeon or g.GetDungeonNameWithDifficulty)(d.name,d.difficultyName)
             local fmt = data.enforceTime and "INSTANCE_LOCK_TIMER" or "INSTANCE_LOCK_WARNING"
             if d.isPreviousInstance then fmt = fmt.."_PREVIOUSLY_SAVED" end
-            local msg = g[fmt]:format(g.NORMAL_FONT_COLOR_CODE..name..g.FONT_COLOR_CODE_CLOSE,
+            local msg = g[fmt]:format(name,
                 g.SecondsToTime(math.ceil(d.lockTimeleft),nil,1))
             local _, _, total, complete = g.GetInstanceLockTimeRemaining()
             data.encountersTotal, data.encountersComplete = total, complete
             d:SetFormattedText(g.INSTANCE_LOCK_SEPARATOR,msg,g.BOSSES_KILLED:format(complete,total))
-            d:Resize()
+            d:Resize("INSTANCE_LOCK")
         end
         local function reply(d, accepted)
             g.RespondInstanceLock(accepted)
             d.name, d.difficultyName, d.lockTimeleft = nil, nil, nil
         end
         fill("INSTANCE_LOCK",{
+            textOnEnterScript=enter,textOnLeaveScript=function() g.GameTooltip:Hide() end,
             OnShow=function(d,data)
                 d.lockTimeleft, d.isPreviousInstance = g.GetInstanceLockTimeRemaining()
                 if data.enforceTime and d.lockTimeleft <= 0 then d:Hide() return end
@@ -422,8 +453,15 @@ function st.installPopupCallbacks()
             end,
             OnUpdate=function(d,elapsed)
                 if not d.data.enforceTime then return end
-                d.lockTimeleft = d.lockTimeleft - elapsed
-                if d.lockTimeleft <= 0 then d:Hide() else lockText(d) end
+                local left = d.lockTimeleft - elapsed
+                if left <= 0 then
+                    local cancel = g.StaticPopupDialogs.INSTANCE_LOCK.OnCancel
+                    if cancel then cancel(d,nil,"timeout") end
+                    d:Hide()
+                    return
+                end
+                d.lockTimeleft = left
+                lockText(d)
             end,
             OnAccept=function(d) reply(d,true) end,
             OnCancel=function(d,_,reason)
@@ -624,6 +662,7 @@ function popup.prepare(d, info)
         info.hasConfirmationEditBox = g.InputUtil.IsMKBUIEnabled()
         info.requiresConfirmation = true
     end
+    g.GameDialogMixin.SetTextScripts(d,info)
     g.GameDialogMixin.SetupEditBox(d, info)
     d.ExtraButton:SetShown(info.extraButton~=nil)
     if info.extraButton then
