@@ -4,6 +4,149 @@ local ns, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local both, helpers, handled, HB = W.both, W.helpers, W.handled, W.HB
+for _,client in ipairs({"era","forever"}) do
+    local function model(name,fn)
+        test("preview gaps: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+            st.onUIFailure=function(path) error(path) end
+            fn(st)
+        end)
+    end
+    model("split appearances without mutating source entries",function()
+        local split={displayTransmogItemsIndividually=true,itemModifiedAppearanceIDs={17,22},title="pair"}
+        local single={displayID=5,displayTransmogItemsIndividually=true,itemModifiedAppearanceIDs={1,2}}
+        local f={displayInfoEntries={split,single}}
+        ModelPreviewFrame_BuildCarousel(f)
+        T.eq(#f.carouselEntries,3)
+        T.same(f.carouselEntries[1].itemModifiedAppearanceIDs,{17})
+        T.same(f.carouselEntries[2].itemModifiedAppearanceIDs,{22})
+        T.eq(f.carouselEntries[3],single)
+        T.same(split.itemModifiedAppearanceIDs,{17,22})
+    end)
+    model("scene setup, carousel navigation and forced refresh",function()
+        local f=CreateFrame("Frame")
+        H.stub(_G,"ModelPreviewFrame",f)
+        local scene={CarouselLeftButton=CreateFrame("Button"),CarouselRightButton=CreateFrame("Button")}
+        f.Display={ModelScene=scene,Name=f:CreateFontString(),CarouselText=f:CreateFontString()}
+        local actor={}
+        function actor:SetModelByCreatureDisplayID(id) self.id=id end
+        function actor:SetAnimationBlendOperation(value) self.blend=value end
+        function scene:ClearScene() self.cleared=true end
+        function scene:GetActorByTag(tag) if tag=="item" then return actor end end
+        function scene:SetFromModelSceneID(id,force) self.id,self.force=id,force end
+        local rows={{creatureDisplayInfoID=21,modelSceneID=8,title="one"},{creatureDisplayInfoID=42,modelSceneID=9,title="two"}}
+        ModelPreviewFrame_ShowModels(rows,true,false)
+        T.eq(actor.id,21)
+        T.eq(scene.force,false)
+        T.eq(f.style,"carousel")
+        ModelPreviewFrame_MoveCarousel(f,true)
+        T.eq(actor.id,42)
+        T.eq(f.Display.Name:GetText(),"two")
+        T.eq(scene.id,9)
+        T.eq(scene.force,true)
+        ModelPreviewFrame_MoveCarousel(f,false)
+        T.eq(actor.id,21)
+        ModelPreviewFrame_OnEvent(f,"UI_MODEL_SCENE_INFO_UPDATED")
+        T.eq(f.Display.CarouselText:IsShown(),false)
+        T.eq(ModelPreviewFrame_TryHide(),true)
+        T.eq(ModelPreviewFrame_TryHide(),false)
+        ModelPreviewFrame_OnModelSceneReset()
+        T.eq(f.Display.allowZoom,false)
+        T.eq(scene.CarouselRightButton:IsShown(),true)
+    end)
+    model("delayed setup, inset scale and actor offsets",function()
+        local scene=CreateFromMixins(ScriptAnimatedModelSceneMixin)
+        scene.delayedActions={}
+        local n=0
+        scene:ExecuteOrDelayUntilSceneSet(function() n=n+1 end)
+        function scene:GetRect() return self.ready and 0 or nil end
+        function scene:GetCenter() return 10,20 end
+        function scene:GetViewInsets() return 0,0,0,0 end
+        function scene:GetSize() return 300,400 end
+        function scene:GetActiveCamera() return {GetZoomDistance=function() return 2.45 end} end
+        function scene:SetFromModelSceneID(id) self.id=id end
+        function scene:GetEffectiveScale() return 2 end
+        scene:RefreshModelScene()
+        T.eq(n,0)
+        scene.ready=true
+        scene:RefreshModelScene()
+        scene:RefreshModelScene()
+        T.eq(n,1)
+        T.eq(scene.id,343)
+        T.ok(math.abs(scene:GetPixelsPerSceneUnit()-2)<0.0001)
+        local actor=CreateFromMixins(ScriptAnimatedModelSceneActorMixin)
+        actor.baseOffsetX,actor.baseOffsetY,actor.baseOffsetZ=1,2,3
+        function actor:GetScale() return 2 end
+        function actor:SetPosition(x,y,z) self.pos={x,y,z} end
+        scene:SetActorPositionFromPixels(actor,28,56,12)
+        T.same(actor.pos,{2,4,6})
+        T.same({GetScaledCenter(scene)},{20,40})
+        function scene:GetCenter() end
+        T.same({GetScaledCenter(scene)},{0,0,true})
+    end)
+    model("effect fade and finish wait for behaviors",function()
+        local scene=CreateFromMixins(ScriptAnimatedModelSceneMixin)
+        scene.effectControllers={}
+        scene:SetEffectSpeed(2)
+        local a=CreateFromMixins(ScriptAnimatedModelSceneActorMixin)
+        function a:GetParent() return scene end
+        function a:SetAlpha(v) self.alpha=v end
+        function a:SetAnimation(_,_,speed) self.speed=speed end
+        for _,key in ipairs({"SetModelByFileID","SetPitch","SetRoll","SetScale","SetParticleOverrideScale","SetYaw"}) do
+            a[key]=function() end
+        end
+        local effect={visualScale=1,duration=4,animationSpeed=0,startAlphaFadeDuration=1,endAlphaFadeDuration=1}
+        local calls={}
+        local ctrl=CreateAndInitFromMixin(ScriptAnimatedEffectControllerMixin,scene,8,nil,nil,
+            function(n,c) calls[#calls+1]={n,c} end,function(n,c) calls[#calls+1]={n,c} end)
+        function ctrl:GetEffect() return effect end
+        function scene:InternalAddEffect() a:SetEffect(effect) return a end
+        function scene:ReleaseActor(actor) T.eq(actor,a) end
+        ctrl:StartEffect()
+        T.eq(a.speed,2)
+        T.eq(a.alpha,0)
+        ctrl:DeltaUpdate(0.5)
+        T.eq(a.alpha,0.5)
+        ctrl:DeltaUpdate(0.5)
+        ctrl:DeltaUpdate(2.5)
+        T.eq(a.alpha,0.5)
+        ctrl:BeginBehavior(function() return function() end,10 end)
+        ctrl:DeltaUpdate(0.5)
+        T.same(calls,{{1,false}})
+        ctrl.activeBehaviors[1].finishTime=GetTime()
+        ctrl:DeltaUpdate(0)
+        T.same(calls,{{1,false},{1,false}})
+        T.eq(ctrl:IsActive(),false)
+    end)
+    model("cancelling delayed and active effects",function(st)
+        local scene=CreateFromMixins(ScriptAnimatedModelSceneMixin)
+        scene.delayedActions,scene.effectControllers={},{}
+        local count=0
+        function scene:ReleaseActor() count=count+1 end
+        local delayed=scene:AddEffect(3)
+        delayed:CancelEffect()
+        scene.delayedActions[1]()
+        T.eq(scene:HasActiveEffects(),false)
+        local calls={}
+        local function callback(n,cancelled) calls[#calls+1]={n,cancelled} end
+        local ctrl=CreateAndInitFromMixin(ScriptAnimatedEffectControllerMixin,scene,7,nil,nil,callback,callback)
+        ctrl.effectStarted,ctrl.actor,ctrl.effectCount=true,{},1
+        ctrl.activeBehaviors={{cancelFunction=function() count=count+1 end}}
+        scene.effectControllers={ctrl}
+        ctrl:CancelEffect()
+        T.eq(count,2)
+        T.eq(ctrl:IsActive(),false)
+        T.eq(scene:HasActiveEffects(),false)
+        T.same(calls,{{1,true},{1,true}})
+        local active={scene:AddEffect(4)}
+        scene.effectControllers=active
+        scene:ClearEffects()
+        T.eq(#active,1)
+        T.eq(scene:HasActiveEffects(),false)
+    end)
+end
 do
     local function pad()
         T.finally(H.snapshot())

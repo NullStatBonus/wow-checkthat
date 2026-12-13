@@ -826,6 +826,8 @@ function M.load(st, folder, client, env, late)
     -- TableUtil captures table.removevalue before defaults load. A stale alias leaves
     -- released frames in ScrollBoxListView when a provider becomes empty.
     if _G.tDeleteItem then rawset(E, "tDeleteItem", nil) end
+    -- The same stale alias can keep a cancelled effect in the active scene.
+    if _G.tUnorderedRemove then rawset(E, "tUnorderedRemove", nil) end
     -- GuildMicroButton replaces this table on initial load. Rows read the same live acknowledgements.
     if late then rawset(E, "DISPLAYED_COMMUNITIES_INVITATIONS", nil) end
     if st.level9 and client == "forever" then

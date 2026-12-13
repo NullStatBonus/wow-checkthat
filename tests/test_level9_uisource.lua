@@ -12235,4 +12235,220 @@ for _,client in ipairs({"era","forever"}) do
     end)
 end
 
+for _,client in ipairs({"era","forever"}) do
+    local era=client=="era"
+    local label="group map gaps: "..client.." "
+    test(label.."unit frame lifecycle, ping textures and owned tooltip",function()
+        local env=worldMapEnv(client)
+        local p=CreateFromMixins(GroupMembersPinMixin)
+        local textures={}
+        H.stub(env,"UnitPositionFrameMixin",{
+            OnLoad=function(f) f.loaded=true end,OnShow=function(f) f.up=true end,OnHide=function(f) f.up=false end})
+        H.stub(env,"GameTooltip",{GetOwner=function() return p end,Hide=function() p.closed=true end})
+        function p:SetPlayerPingTexture(k,path,w,h) textures[k]={path,w,h} end
+        function p:SetPinTexture(u,path) self.arrow=path end
+        function p:SetAlphaLimits(...) self.limits={...} end
+        function p:SetIgnoreGlobalPinScale(v) self.ignore=v end
+        function p:SetMouseOverUnitExcluded(u,v) self.excluded=v and u end
+        function p:UseFrameLevelType(v) self.level=v end
+        function p:StopPlayerPing() self.stopped=true end
+        p.dataProvider=CreateFromMixins(GroupMembersDataProviderMixin)
+        p:OnLoad()
+        T.ok(p.loaded and p.ignore)
+        T.eq(p.arrow,era and "Interface\\WorldMap\\WorldMapArrow" or "UI-WorldMapArrow")
+        T.eq(p.excluded,"player")
+        T.same(p.limits,{1,1,1})
+        T.eq(p.level,"PIN_FRAME_LEVEL_GROUP_MEMBER")
+        T.same(textures[Enum.PingTextureType.Rotation],{"Interface\\minimap\\UI-Minimap-Ping-Rotate",70,70})
+        p:OnShow()
+        T.eq(p.up,true)
+        p:OnHide()
+        T.ok(not p.up and p.closed and p.stopped)
+    end)
+    local function hint(parent)
+        local h=CreateFrame("Frame",nil,parent)
+        h.Text=h:CreateFontString()
+        for _,key in ipairs({"FadeInAnim","FadeOutAnim"}) do
+            h[key]={Play=function(a) a.play=true end,Stop=function(a) a.play=false end,
+                IsPlaying=function(a) return a.play end}
+        end
+        return h
+    end
+    test(label.."permanent pin, scales, visibility and clicks",function()
+        local env=worldMapEnv(client)
+        local p=CreateFromMixins(GroupMembersDataProviderMixin)
+        T.same(p:GetUnitPinSizesTable(),era and {player=16,party=16,raid=16} or {player=27,party=11,raid=8.25})
+        local map={scale=2}
+        local pin=CreateFromMixins(GroupMembersPinMixin)
+        local shown,sizes={},{}
+        function pin:GetMap() return map end
+        function map:GetMapID() return 42 end
+        function map:GetCanvasScale() return self.scale end
+        function map:AcquirePin(key,owner)
+            T.eq(key,"GroupMembersPinTemplate")
+            pin:OnAcquired(owner)
+            return pin
+        end
+        function map:AddCanvasClickHandler(fn) self.click=fn end
+        function map:RemoveCanvasClickHandler(fn) T.eq(fn,self.click); self.click=nil end
+        function map:RemoveAllPinsByTemplate(key) self.removed=key end
+        function map:DenormalizeHorizontalSize(x) return x*400 end
+        function map:DenormalizeVerticalSize(y) return y*200 end
+        function pin:SetPosition(x,y) self.x,self.y=x,y end
+        function pin:SetNeedsPeriodicUpdate(v) self.periodic=v end
+        function pin:SetShouldShowUnits(k,v) shown[k]=v end
+        function pin:SetPinSize(k,v) sizes[k]=v end
+        function pin:SetPlayerPingScale(v) self.pingScale=v end
+        function pin:SetSize(w,h) self.w,self.h=w,h end
+        H.stub(env,"C_Commentator",{IsSpectating=function() return map.spectating end})
+        p:OnAdded(map)
+        T.ok(pin.periodic and shown.raid and shown.party)
+        T.same({pin.x,pin.y},{.5,.5})
+        T.eq(pin.pingScale,(era and .35 or .65)/2)
+        p:SetUnitPinSize("party",0)
+        p:SetUnitPinSize("raid",20)
+        T.eq(shown.party,false)
+        T.eq(sizes.raid,era and 10 or 4.125)
+        map.scale=4
+        pin:OnCanvasScaleChanged()
+        T.eq(sizes.raid,5)
+        pin:OnCanvasSizeChanged()
+        T.same({pin.w,pin.h},{400,200})
+        map.spectating=true
+        pin:UpdateShownUnits()
+        T.eq(shown.player,not era)
+        function pin:UpdatePlayerPins() self.updates=(self.updates or 0)+1 end
+        function pin:UpdateTooltips(tip) self.tip=tip end
+        function pin:SetUiMapID(id) self.id=id end
+        function pin:Show() self.visible=true end
+        function pin:Hide() self.visible=false end
+        function pin:StartPlayerPing(count,delay) self.ping={count,delay} end
+        H.stub(env,"C_Map",{GetMapDisplayInfo=function() return map.hide end})
+        p:RefreshAllData(true)
+        T.eq(pin.id,42)
+        T.same(pin.ping,{2,.25})
+        map.hide=true
+        p:OnMapChanged()
+        pin:OnUpdate()
+        T.eq(pin.visible,false)
+        T.ok(pin.tip and pin.updates==2)
+        H.stub(env,"GetCVarBool",function() return true end)
+        H.stub(env,"IsInInstance",function() return true,"pvp" end)
+        H.stub(env,"GetIsPVPInactive",function(u) return u=="raid1" end)
+        function pin:GetCurrentMouseOverUnits() return {player=true,raid1=true,raid2=true} end
+        H.stub(env,"MenuUtil",{CreateContextMenu=function(o) map.owner=o end})
+        T.eq(map:click("LeftButton"),false)
+        T.eq(map:click("RightButton"),true)
+        T.eq(map.owner,pin)
+        T.same(pin.reportableUnits,{"raid2"})
+        function p:GetMap() return map end -- Era still queries the map after base removal
+        p:OnRemoved(map)
+        T.eq(map.removed,"GroupMembersPinTemplate")
+        T.eq(map.click,nil)
+    end)
+    test(label.."zoom hints follow map flags, anchors and fades",function()
+        local env=worldMapEnv(client)
+        local m=CreateFrame("Frame")
+        function m:GetMapID() return 4 end
+        function m:IsAtMaxZoom() return self.max==true end
+        function m:RegisterCallback(key,fn) self[key]=fn end
+        function m:UnregisterCallback(key) self[key]=nil end
+        H.stub(env,"C_Map",{GetMapInfo=function() return {flags=1} end,
+            GetMapArtHelpTextPosition=function() return Enum.MapCanvasPosition.TopLeft end})
+        H.stub(env,"FlagsUtil",{IsSet=function(flags) return flags==1 end})
+        local z=CreateFromMixins(ClickToZoomDataProviderMixin)
+        function z:GetMap() return m end
+        function z:ClearAllPoints() end
+        z.MapLabel=hint(m)
+        if not era then
+            Mixin(z.MapLabel,ClickToZoomDataProvider_LabelMixin):Init("in",false)
+            z.ZoomOutMapLabel=Mixin(hint(m),ClickToZoomDataProvider_LabelMixin)
+            z.ZoomOutMapLabel:Init("out",true)
+            T.eq(z.ZoomOutMapLabel.Text:GetText(),"out")
+        end
+        z:OnAdded(m)
+        z:OnMapChanged()
+        T.eq(z.MapLabel:GetPoint(),"TOPLEFT")
+        T.eq(z.MapLabel.Text:GetPoint(),"LEFT")
+        z:RefreshAllData()
+        T.eq(z.MapLabel:GetAlpha(),1)
+        m.max=true
+        if era then z:RefreshAllData() else
+            z:OnCanvasScaleChanged()
+            T.eq(z.ZoomOutMapLabel:GetAlpha(),1)
+        end
+        T.eq(z.MapLabel:GetAlpha(),0)
+        m.ZoneLabelFadeInStart(z,true)
+        m.ZoneLabelFadeOutStart(z,true)
+        T.ok(z.MapLabel.FadeInAnim.play and z.MapLabel.FadeOutAnim.play)
+        if not era then T.ok(z.ZoomOutMapLabel.FadeInAnim.play and z.ZoomOutMapLabel.FadeOutAnim.play) end
+        z:RemoveAllData()
+        T.eq(z.MapLabel.FadeInAnim.play,false)
+        z:OnRemoved(m)
+        T.eq(m.ZoneLabelFadeOutStart,nil)
+    end)
+    test(label.."zone bounds, zoom thresholds, delayed label transitions",function()
+        local env=worldMapEnv(client)
+        local m=CreateFrame("Frame")
+        local z=CreateFromMixins(ZoneLabelDataProviderMixin)
+        z.ZoneLabel=hint(m)
+        z:OnAdded(m)
+        T.eq(z.ZoneLabel:GetFrameStrata(),"HIGH")
+        local areas={}
+        function m:AcquireAreaTrigger(key)
+            local a={}
+            function a:SetCenter(x,y) self.x,self.y=x,y end
+            function a:GetCenter() return self.x,self.y end
+            function a:Stretch(x,y) self.hx,self.hy=x,y end
+            areas[#areas+1]=a
+            return a
+        end
+        function m:ReleaseAreaTriggers() areas={} end
+        function m:SetAreaTriggerPredicate(a,fn) a.test=fn end
+        function m:SetAreaTriggerEnclosedCallback(a,fn) a.enter=fn end
+        function m:GetMaxZoomViewRect() return self end
+        function m:GetViewRect() return self end
+        function m:GetCenter() return .5,.5 end
+        function m:GetWidth() return .5 end
+        function m:GetHeight() return .25 end
+        function m:GetMapID() return 1 end
+        function m:IsZoomingOut() return false end
+        function m:GetCanvasZoomPercent() return self.zoom end
+        function m:TriggerEvent(key,v) self.event={key,v} end
+        H.stub(env,"C_Map",{GetMapInfo=function() return {mapType=Enum.UIMapType.Continent} end,
+            GetMapChildrenInfo=function() return {{mapID=2,name="Zone"}} end,
+            GetMapRectOnMap=function() return 0,.5,0,.5 end,
+            GetMapArtZoneTextPosition=function() return Enum.MapCanvasPosition.BottomRight end,
+            GetMapArtHelpTextPosition=function() return Enum.MapCanvasPosition.TopLeft end})
+        H.stub(env,"MapUtil",{GetMapParentInfo=function() return {name="Continent"} end})
+        local timer
+        H.stub(env,"C_Timer",{After=function(delay,fn) T.eq(delay,.1); timer=fn end})
+        z:RefreshAllData()
+        z:AddZone(3,"empty",0,0,0,1)
+        T.eq(#areas,2)
+        local a,b=areas[1],areas[2]
+        T.same({a.x,a.y,a.hx,a.hy},{.25,.25,.125,.0625})
+        m.zoom=.85
+        T.ok(b:test() and not a:test())
+        m.zoom=.9
+        T.ok(a:test() and not b:test())
+        b:enter(true)
+        timer()
+        T.eq(z.ZoneLabel.Text:GetText(),"Continent")
+        T.eq(z.ZoneLabel:GetPoint(),era and "TOPRIGHT" or "BOTTOMRIGHT")
+        T.same(m.event,{"ZoneLabelFadeInStart",true})
+        a:enter(true)
+        z:OnCanvasPanChanged()
+        b:enter(false)
+        z:OnFadeInFinished()
+        T.same(m.event,{"ZoneLabelFadeOutStart",true})
+        z:OnFadeOutFinished()
+        T.eq(z.ZoneLabel:GetPoint(),era and "TOPLEFT" or "TOPRIGHT")
+        T.eq(z.ZoneLabel.Text:GetText(),"Zone")
+        z:RemoveAllData()
+        T.eq(z.numActiveAreas,0)
+        T.eq(z.ZoneLabel:IsShown(),false)
+    end)
+end
+
 W.finish()

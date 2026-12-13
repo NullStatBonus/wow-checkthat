@@ -13,6 +13,168 @@ for _, client in ipairs({ "era", "forever" }) do
     end
     do
         local source
+        local function stub(key,value)
+            H.stub(_G,key,value)
+            if source then H.stub(source,key,value) end
+        end
+        local function check(title,fn)
+            test("dropdown control gaps: "..client.." "..title,function()
+                local st=utilityClient(function(_,env) source=env end)
+                st.onUIFailure=function(path) error("dropdown failed: "..path) end
+                DropDownList1:SetID(1)
+                fn(DropDownList1,DropDownList1Button1)
+            end)
+        end
+        check("row display and click callbacks",function(list,b)
+            UIDropDownMenu_DisableButton(1,1)
+            T.eq(b:IsEnabled(),false)
+            UIDropDownMenu_EnableButton(1,1)
+            T.ok(b:IsEnabled())
+            UIDropDownMenu_SetButtonText(1,1,"Row","|cff123456")
+            T.eq(b:GetText(),"|cff123456Row|r")
+            DropDownList1Button1NormalText:SetText("Label")
+            T.eq(UIDropDownMenuButton_GetName(b),"Label")
+            local font
+            H.stub(b,"SetDisabledFontObject",function(_,v) font=v end)
+            UIDropDownMenu_SetButtonNotClickable(1,1)
+            T.eq(font,GameFontHighlightSmallLeft)
+            UIDropDownMenu_SetButtonClickable(1,1)
+            T.eq(font,GameFontDisableSmallLeft)
+            local checked=function(self) return self==b end
+            local args
+            b.keepShownOnClick,b.checked,b.noClickSound=true,checked,true
+            b.arg1,b.arg2,b.func=1,2,function(...) args={...} end
+            UIDropDownMenuButton_OnClick(b,"RightButton")
+            T.eq(b.checked,checked)
+            T.eq(UIDropDownMenuButton_GetChecked(b),false)
+            T.ok(DropDownList1Button1UnCheck:IsShown())
+            T.eq(args[1],b)
+            T.eq(args[2],1)
+            T.eq(args[3],2)
+            T.eq(args[4],false)
+            T.eq(args[5],client=="forever" and "RightButton" or nil)
+            b.checked=false
+            UIDropDownMenuButton_OnClick(b)
+            T.ok(b.checked and UIDropDownMenuButton_GetChecked(b))
+            list:Show()
+            b.keepShownOnClick=false
+            UIDropDownMenuButton_OnClick(b)
+            T.eq(list:IsShown(),false)
+        end)
+        check("menu enabled state and text width",function()
+            local f=CreateFrame("Frame","CTControlMenu",UIParent,"UIDropDownMenuTemplate")
+            f.Text:SetWidth(84)
+            UIDropDownMenu_SetButtonWidth(f,"TEXT")
+            T.eq(f.Button:GetWidth(),84)
+            T.eq(f.noResize,1)
+            UIDropDownMenu_SetDropDownEnabled(f,false,"Locked")
+            T.eq(UIDropDownMenu_IsEnabled(f),false)
+            T.eq(f.Button:IsEnabled(),false)
+            if client=="forever" then
+                T.ok(f.Button:GetScript("OnEnter"))
+                local width
+                stub("UIDropDownMenu_SetWidth",function(_,w) width=w end)
+                UIDropDownMenu_MatchTextWidth(f,100,100)
+                T.eq(width,100)
+            end
+            UIDropDownMenu_SetDropDownEnabled(f,true)
+            T.ok(f.Button:IsEnabled() and UIDropDownMenu_IsEnabled(f))
+        end)
+        check("size refresh and custom entries",function(list,b)
+            local icon=DropDownList1Button1Icon
+            UIDropDownMenu_SetIconImage(icon,42,{tSizeX=64})
+            T.eq(icon:GetHeight(),16)
+            b:Show()
+            b.iconOnly,b.hasArrow,b.notCheckable,b.padding=true,true,true,3
+            list.numButtons=1
+            T.eq(UIDropDownMenu_GetMaxButtonWidth(list),47)
+            b.iconOnly=false
+            local text=DropDownList1Button1NormalText
+            text:SetText("Row")
+            text:SetWidth(24)
+            b.classicChecks,b.icon=true,42
+            T.eq(UIDropDownMenu_GetButtonWidth(b),client=="era" and 61 or 57)
+            local entry=CreateFrame("Frame")
+            entry.SetOwningButton=function(self,v) self.owner=v end
+            entry.GetPreferredEntryWidth=function() return 125 end
+            UIDropDownMenu_CheckAddCustomFrame(list,b,{customFrame=entry})
+            T.eq(entry.owner,b)
+            T.eq(list.customFrames[1],entry)
+            b:Hide()
+            icon.tFitDropDownSizeX,list.shouldRefresh=true,true
+            UIDropDownMenu_OnUpdate(list,0)
+            T.eq(list:GetWidth(),150)
+            T.eq(icon:GetWidth(),120)
+            T.eq(list.shouldRefresh,false)
+            local hidden
+            list.onHide=function(level) hidden=level end
+            UIDropDownMenu_OnHide(list)
+            T.eq(hidden,2)
+            T.eq(list.customFrames,nil)
+            T.eq(entry:IsShown(),false)
+        end)
+        check("hover and dismissal",function(list,b)
+            list:Show()
+            b.Icon,b.Highlight,b.NewFeature=DropDownList1Button1Icon,b:CreateTexture(),CreateFrame("Frame")
+            b.mouseOverIcon,b.icon=11,12
+            UIDropDownMenuButton_OnEnter(b)
+            T.eq(b.Icon:GetTexture(),11)
+            UIDropDownMenuButton_OnLeave(b)
+            T.eq(b.Icon:GetTexture(),12)
+            T.eq(b.Highlight:IsShown(),false)
+            local overlay=CreateFrame("Button",nil,b)
+            UIDropDownMenuButtonInvisibleButton_OnEnter(overlay)
+            T.eq(list.isCounting,nil)
+            UIDropDownMenuButtonInvisibleButton_OnLeave(overlay)
+            if client=="era" then
+                T.eq(list.showTimer,2)
+                UIDropDownMenu_OnUpdate(list,3)
+                T.ok(list:IsShown())
+                UIDropDownMenu_OnUpdate(list,0)
+            else
+                T.eq(list.showTimer,nil)
+                b.iconTooltipText="Info"
+                H.stub(b.Icon,"IsMouseMotionFocus",function() return true end)
+                T.ok(UIDropDownMenuButton_ShouldShowIconTooltip(b))
+                UIDropDownMenuButtonIcon_OnEnter(b.Icon)
+                T.ok(b.Highlight:IsShown())
+                UIDropDownMenuButtonIcon_OnLeave(b.Icon)
+                T.eq(b.Highlight:IsShown(),false)
+                list.maxWidth=80
+                UIDropDownMenu_OnShow(list)
+                T.eq(b:GetWidth(),80)
+                UIDropDownMenu_HandleGlobalMouseEvent("LeftButton","GLOBAL_MOUSE_DOWN")
+            end
+            T.eq(list:IsShown(),false)
+        end)
+        check("delegate, spacer, refresh order and color picker",function(list)
+            local info,level,picked
+            stub("UIDropDownMenu_AddButton",function(i,l) info,level=i,l end)
+            UIDropDownMenu_AddSpace(2)
+            T.ok(info.isTitle and info.isUninteractable and info.notCheckable)
+            T.eq(level,2)
+            local delegate=CreateFrame("Frame")
+            delegate:SetAttribute("createframes-level",3)
+            delegate:SetAttribute("createframes-index",8)
+            stub("UIDropDownMenu_CreateFrames",function(l,i) level,info=l,i end)
+            UIDropDownMenuDelegate_OnAttributeChanged(delegate,"createframes",true)
+            T.eq(level,3)
+            T.eq(info,8)
+            local calls={}
+            stub("UIDropDownMenu_Refresh",function(_,value,l) calls[#calls+1]={l,value} end)
+            stub("UIDROPDOWNMENU_MENU_LEVEL",2)
+            DropDownList2:Show()
+            UIDropDownMenu_RefreshAll(list,true)
+            T.same(calls,{{2},{1,true}})
+            HideDropDownMenu(2)
+            T.eq(DropDownList2:IsShown(),false)
+            H.stub(ColorPickerFrame,"SetupColorPickerAndShow",function(_,button) picked=button end)
+            UIDropDownMenuButton_OpenColorPicker(nil,list)
+            T.eq(picked,list)
+        end)
+    end
+    do
+        local source
         local function stub(key,fn)
             H.stub(_G,key,fn)
             if source then H.stub(source,key,fn) end

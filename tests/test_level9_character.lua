@@ -17681,4 +17681,213 @@ for _,client in ipairs({"era","forever"}) do
         T.eq(f.menu,"SELFplayer")
     end)
 end
+
+for _,client in ipairs({"era","forever"}) do
+    local era=client=="era"
+    local function raidTest(name,fn)
+        test("raid manager gaps: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local env,source=_G,H.uiSourceDir(client)
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=source,clock={start=1},
+                inspectUISource=source and function(_,scope) env=scope end})
+            st.onUIFailure=function(path) error(path) end
+            local m=CreateFrame("Frame")
+            m.displayFrame,m.container=CreateFrame("Frame"),CreateFrame("Frame")
+            H.stub(env,"CompactRaidFrameManager",m)
+            fn(env,m,m.displayFrame)
+        end)
+    end
+    raidTest("role and group filters exclude duplicate main tanks",function(g,m)
+        T.eq(CRF_GetFilterGroup(8),true)
+        T.eq(CRF_GetFilterGroup(9),nil)
+        T.eq(CRF_GetFilterRole("NONE"),true)
+        H.stub(g,"UnitExists",function(u) return u=="raid1" end)
+        H.stub(g,"IsInRaid",function() return true end)
+        H.stub(g,"UnitGroupRolesAssigned",function() return "TANK" end)
+        H.stub(g,"UnitInRaid",function() return 1 end)
+        local role
+        H.stub(g,"GetRaidRosterInfo",function() return "A",0,2,nil,nil,nil,nil,nil,false,role end)
+        function m.container:ShouldDisplayMainTankAndAssist() return true end
+        T.eq(CRFFlowFilterFunc("raid2"),false)
+        T.eq(CRFFlowFilterFunc("raid1"),true)
+        CRF_SetFilterGroup(2,false)
+        T.eq(CRFGroupFilterFunc(2),false)
+        T.eq(CRFFlowFilterFunc("raid1"),false)
+        CRF_SetFilterGroup(2,true)
+        CRF_SetFilterRole("TANK",false)
+        T.eq(CRFFlowFilterFunc("raid1"),false)
+        CRF_SetFilterRole("TANK",true)
+        role="MAINTANK"
+        T.eq(CRFFlowFilterFunc("raid1"),false)
+        H.stub(g,"IsInRaid",function() return false end)
+        T.eq(CRFFlowFilterFunc("raid1"),true)
+    end)
+    raidTest("roster counts reset and filter controls refresh",function(g,m,d)
+        local updates=0
+        H.stub(g,"CompactRaidFrameContainer",{TryUpdate=function() updates=updates+1 end})
+        H.stub(g,"EditModeManagerFrame",{ShouldRaidFrameShowSeparateGroups=function() return false end})
+        H.stub(g,"RaidUtil_GetUsedGroups",function(groups) groups[2]=true end)
+        H.stub(g,"ShouldShowRaidFrames",function() return true end)
+        H.stub(g,"UnitName",function() return "A1" end)
+        H.stub(g,"IsInRaid",function() return true end)
+        H.stub(g,"GetNumGroupMembers",function() return 3 end)
+        H.stub(g,"GetRaidRosterInfo",function(i)
+            if i<3 then return "A"..i,0,2,nil,nil,nil,nil,nil,i==2,nil,false,"TANK" end
+        end)
+        local opts={filterGroupButtons={}}
+        d.filterOptions,d.memberCountLabel=opts,d:CreateFontString()
+        local function button()
+            local b=CreateFrame("Button")
+            b:SetNormalTexture(1)
+            b.selectedHighlight,b.PlayerIndicator=b:CreateTexture(),b:CreateTexture()
+            return b
+        end
+        for _,role in ipairs({"Tank","Healer","Damager"}) do
+            local b=button()
+            opts["filterRole"..role]=b
+            if not era then
+                _G["RaidFrameFilterRole"..role.."Mixin"].OnLoad(b)
+                T.eq(b.role,role:upper())
+            end
+            b.role,b.roleTexture=role:upper(),role
+        end
+        for i=1,8 do
+            local b=button()
+            b:SetID(i)
+            opts["filterGroup"..i],opts.filterGroupButtons[i]=b,b
+        end
+        CRF_AddToCount(false,"HEALER")
+        CompactRaidFrameManager_OnEvent(m,"UNIT_FLAGS")
+        T.eq(d.memberCountLabel:GetText(),"1/2")
+        T.eq(opts.filterRoleTank:GetText(),"Tank 1/2")
+        T.eq(opts.filterRoleHealer:IsEnabled(),false)
+        T.eq(opts.filterGroup1:IsEnabled(),false)
+        T.ok(opts.filterGroup2:IsEnabled())
+        if era then
+            T.ok(opts.filterGroup2.selectedHighlight:IsShown())
+            CompactRaidFrameManager_ToggleGroupFilter(2)
+            CompactRaidFrameManager_ToggleRoleFilter("TANK")
+            T.eq(opts.filterRoleTank.selectedHighlight:IsShown(),false)
+        else
+            T.ok(opts.filterGroup2.PlayerIndicator:IsShown())
+            T.ok(opts.filterRoleTank.checked)
+            CRFManagerFilterGroupButtonMixin.OnClick(opts.filterGroup2)
+            RaidFrameFilterRoleTankMixin.OnClick(opts.filterRoleTank)
+            CRFManagerFilterRoleButtonMixin.OnEnter(opts.filterRoleTank)
+            T.eq(opts.filterRoleTank:GetNormalTexture():GetAtlas(),"common-button-tertiary-hover-small")
+            CRFManagerFilterRoleButtonMixin.OnLeave(opts.filterRoleTank)
+            T.eq(opts.filterRoleTank.checked,false)
+        end
+        T.eq(updates,2)
+        T.eq(CRF_GetFilterGroup(2),false)
+        T.eq(CRF_GetFilterRole("TANK"),false)
+    end)
+    raidTest("settings, labels, visibility and scale events",function(g,m,d)
+        T.eq(CompactRaidFrameManager_GetSettingBeforeLoad("DisplayPets"),false)
+        T.eq(CompactRaidFrameManager_GetSettingBeforeLoad("Managed"),true)
+        local refreshed=false
+        H.stub(g,"CompactPartyFrame",{UpdateVisibility=function() refreshed=true end})
+        H.stub(g,"CompactArenaFrame",{UpdateVisibility=function() end})
+        H.stub(g,"ShouldShowRaidFrames",function() return true end)
+        H.stub(g,"IsInRaid",function() return true end)
+        d.label=d:CreateFontString()
+        CompactRaidFrameManager_UpdateLabel(m)
+        T.eq(d.label:GetText(),era and RAID_MEMBERS or RAID)
+        m.container.enabled=false
+        CompactRaidFrameManager_UpdateContainerVisibility()
+        T.ok(refreshed)
+        T.eq(m.container:IsShown(),false)
+        function m.container:Layout() self.laidOut=true end
+        CompactRaidFrameManager_OnEvent(m,"UI_SCALE_CHANGED")
+        T.ok(m.container.laidOut)
+        if era then
+            m.toggleButton=CreateFrame("Button")
+            m.toggleButton:SetNormalTexture(1)
+            CompactRaidFrameManager_Toggle(m)
+            T.eq(d:IsShown(),false)
+            CompactRaidFrameManager_Toggle(m)
+            T.eq(select(4,m:GetPoint()),-7)
+        end
+    end)
+    raidTest("party counts and spectator visibility",function(g,m,d)
+        H.stub(g,"IsInRaid",function() return false end)
+        H.stub(g,"GetNumSubgroupMembers",function() return 1 end)
+        H.stub(g,"UnitIsDeadOrGhost",function(u) return u=="party1" end)
+        H.stub(g,"UnitGroupRolesAssigned",function() return "HEALER" end)
+        if era then H.stub(g,"ClassicExpansionAtLeast",function() return false end) end
+        CRF_CountStuff()
+        local counts=g.RaidInfoCounts
+        T.eq(counts.totalAlive,1)
+        T.eq(counts.totalCount,2)
+        T.eq(counts.totalRoleHEALER,era and 0 or 2)
+        H.stub(g,"C_GameRules",{IsGameRuleActive=function() return false end})
+        H.stub(g,"IsInGroup",function() return true end)
+        H.stub(g,"C_Commentator",{IsSpectating=function() return true end})
+        H.stub(g,"CompactRaidFrameManager_UpdateOptionsFlowContainer",function() end)
+        H.stub(g,"CompactRaidFrameManager_UpdateContainerVisibility",function() end)
+        if not era then H.stub(g,"CompactRaidFrameManager_RefreshOpenBinding",function() end) end
+        CompactRaidFrameManager_UpdateShown(m)
+        T.eq(m:IsShown(),false)
+    end)
+    raidTest("target and world marker selection",function(g,m,d)
+        local target=2
+        H.stub(g,"CanBeRaidTarget",function() return true end)
+        H.stub(g,"GetRaidTargetIndex",function() return target end)
+        local markers={raidMarkerUnitTab={}}
+        d.raidMarkers=markers
+        markers.activeTab=markers.raidMarkerUnitTab
+        for i=1,10 do
+            local b=CreateFrame("Button")
+            b:SetID(i)
+            b:SetNormalTexture(1)
+            b.markerTexture,b.backgroundTexture=b:CreateTexture(),b:CreateTexture()
+            local id=i==9 and "Remove" or i==10 and "Reset" or i
+            markers["raidMarker"..id]=b
+            if era then
+                H.stub(g,"CompactRaidFrameManagerDisplayFrameRaidMarkersRaidMarker"..id,b)
+            else
+                Mixin(b,CRFManagerRaidIconButtonMixin)
+            end
+        end
+        CompactRaidFrameManager_OnEvent(m,"RAID_TARGET_UPDATE")
+        local b=markers.raidMarker2
+        T.ok(markers.raidMarkerRemove:IsEnabled())
+        if era then
+            T.eq(b:IsEnabled(),false)
+            T.eq(b:GetAlpha(),179/255)
+        else
+            T.eq(b.backgroundTexture:GetAtlas(),"GM-button-marker-selected")
+            b:OnShow()
+            T.eq(b.markerTexture:GetAtlas(),"GM-raidMarker7")
+            H.stub(g,"SetRaidTarget",function(_,id) target=id end)
+            b:OnClick("RightButton")
+            T.eq(target,0)
+        end
+        target=nil
+        CompactRaidFrameManager_UpdateRaidIcons()
+        T.ok(b:IsEnabled())
+        T.eq(markers.raidMarkerRemove:IsEnabled(),false)
+        if not era then
+            b:OnEnter()
+            T.eq(b.backgroundTexture:GetAtlas(),"GM-button-marker-hover")
+            b:OnLeave()
+            b:OnMouseDown()
+            T.eq(b.backgroundTexture:GetAtlas(),"GM-button-marker-pressed")
+            b:OnMouseUp()
+            T.eq(b.backgroundTexture:GetAtlas(),"GM-button-marker-available")
+            markers.activeTab={}
+            H.stub(g,"IsRaidMarkerActive",function(id) return id==6 end)
+            CompactRaidFrameManager_UpdateRaidIcons()
+            T.eq(b.backgroundTexture:GetAtlas(),"GM-button-marker-applied")
+            T.ok(markers.raidMarkerReset:IsEnabled())
+            local calls={}
+            H.stub(g,"ClearRaidMarker",function(id) calls[#calls+1]=-id end)
+            H.stub(g,"PlaceRaidMarker",function(id) calls[#calls+1]=id end)
+            b:OnClick("LeftButton")
+            b:OnClick("RightButton")
+            T.same(calls,{-6,6,-6})
+        end
+    end)
+end
 W.finish()
