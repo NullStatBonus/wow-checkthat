@@ -391,9 +391,36 @@ local function settingsIndex(folder, client)
     return defs
 end
 
+-- Match explicit instructions inside a named method. The cached index keeps
+-- locations after compilation drops the text. Inherited functions retain them.
+local function indexHooks(hooks, path, text)
+    if not (text:find("[Ii]mplement in") or text:find("[Oo]verride")) then return end
+    local line, method = 0
+    for body in text:gmatch("([^\n]*)\n?") do
+        line = line + 1
+        if method then
+            local note = body:match("^%s*%-%-%s*(.-)%s*$")
+            note = note and note:lower() or ""
+            if note == "implement in your derived mixin." or note == "implement in derived mixins"
+                or note == "implement in a derived system frame mixin to process setting changes."
+                or note == "implement in a base mixin specific to what kind of unit ui is displaying the bar"
+                or note:match("^override in your mixin%f[%A]") or note:match("^optionally override in your mixin%f[%A]")
+                or note:match("^override in your derived mixin%.") or note == "overridden in inherited mixins"
+                or note == "override if needed" or note == "override this" or note == "override me!"
+                or note == "nop, override as needed" then
+                local source = "@" .. path
+                hooks[method] = hooks[method] or {}
+                hooks[method][source] = hooks[method][source] or {}
+                hooks[method][source][line-1] = true
+            end
+        end
+        method = body:match("^function%s+[%w_]+[:%.]([%w_]+)%b()%s*$")
+    end
+end
+
 function M.index(folder, client, late)
     local gameTypes = M.GAME_TYPES[client] or M.GAME_TYPES.forever
-    local index = { files = {}, byName = {}, text = {}, tutorials = {} }
+    local index = { files = {}, byName = {}, text = {}, tutorials = {}, hooks = {} }
     local addons = M.ADDONS
     if late then addons = {}; for _, a in ipairs(M.ADDONS) do addons[#addons + 1] = a end; for _, a in ipairs(M.LATE_ADDONS) do addons[#addons + 1] = a end end
     for _, addon in ipairs(addons) do
@@ -482,6 +509,7 @@ function M.index(folder, client, late)
                     local files = addon == "Blizzard_Tutorials" and index.tutorials or index.files
                     files[#files + 1] = id
                     index.text[id] = { text = text, path = path }
+                    indexHooks(index.hooks, path, text)
                     local dialogs = addon == "Blizzard_StaticPopup_Game" and filename ~= "StaticPopupSpecial.lua"
                     if not compatibility[addon] and not dialogs and addon ~= "Blizzard_Tutorials" then M.scan(text, id, index.byName) end
                 end
@@ -1113,6 +1141,15 @@ function M.load(st, folder, client, env, late)
                 end
                 local path = name .. "." .. member
                 if type(fn) == "function" and not isStub[fn] and type(target[member]) == "function" and st.generated[path] == target[member] then
+                    local candidates = index.hooks[member]
+                    if candidates and env and env.emptyBody and env.emptyBody(fn) then
+                        local info = debug.getinfo(fn, "S")
+                        local lines = candidates[info.source]
+                        if lines and lines[info.linedefined] then
+                            st.clientHooks = st.clientHooks or {}
+                            st.clientHooks[path] = true
+                        end
+                    end
                     rawset(target, member, take(path, fn))
                 end
                 ::continue::

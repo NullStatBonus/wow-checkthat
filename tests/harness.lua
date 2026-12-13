@@ -5239,6 +5239,7 @@ function H.level8(st, env)
     -- Level 9 (#157): Blizzard's own Lua for the names still census stubs, from a local source (tests/fake_uisource.lua). Before the hand
     -- ports below: they skip what it installed, so the real definition wins and the hand port stays where there is no source.
     if st.level9 and env.uiSource then
+        env.emptyBody = H.emptyBody
         local chunk = loadfile(here .. "/fake_uisource.lua")
         env.loadfile = loadfile
         if chunk then for _, path in ipairs(chunk().load(st, env.uiSource, env.client, env)) do installed[#installed + 1] = path end end

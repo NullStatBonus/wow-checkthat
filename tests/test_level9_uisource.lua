@@ -15,6 +15,64 @@ local function uisClient(client, source, clock, inspect)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock, inspectUISource = inspect })
 end
 
+test("extension declarations: only the installed empty definition qualifies",function()
+    local dir="Interface/AddOns/Blizzard_SharedXMLBase/"
+    local root=W.tmpTree({
+        [dir.."Blizzard_SharedXMLBase.toc"]="Hooks.lua\nPatch.lua",
+        [dir.."Hooks.lua"]=[[
+TalentDisplayMixin = {}
+function TalentDisplayMixin:AddTooltipCost()
+    -- Implement in your derived mixin.
+end
+function TalentDisplayMixin:UpdateGlow()
+    -- Implement in your derived mixin.
+    return nil
+end
+function TalentDisplayMixin:ApplyVisualState()
+    -- Implement in your derived mixin.
+end
+function TalentDisplayMixin:ResetActiveVisuals()
+    -- TODO implement later
+end
+function TalentDisplayMixin:UpdateSearchIcon()
+    -- Implement in your derived mixin.
+end
+]],
+        [dir.."Patch.lua"]=[[
+function TalentDisplayMixin:ApplyVisualState()
+    -- placeholder
+end
+function TalentDisplayMixin:UpdateSearchIcon() return 42 end
+]],
+    })
+    for i=1,2 do
+        local st=uisClient("era",root)
+        local t=TalentDisplayMixin
+        local seen
+        st.onDefault=function(path) seen=path end
+        T.eq(select("#",t:AddTooltipCost()),0)
+        T.eq(seen,"TalentDisplayMixin.AddTooltipCost")
+        T.eq(select("#",t:UpdateGlow()),1)
+        T.eq(t:UpdateSearchIcon(),42)
+        for _,key in ipairs({"UpdateGlow","ApplyVisualState","ResetActiveVisuals","UpdateSearchIcon"}) do
+            T.ok(not st.clientHooks["TalentDisplayMixin."..key],key)
+        end
+    end
+end)
+for _,client in ipairs({"era","forever"}) do
+    if H.uiSourceDir(client) then
+        test("extension declarations: "..client.." stock and inherited callbacks",function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            T.ok(st.emptyHooks[TalentDisplayMixin.UpdateGlow])
+            T.ok(st.emptyHooks[EditModeEncounterEventsSystemMixin.UpdateSystemSettingVisibility])
+            if client=="forever" then
+                T.ok(st.emptyHooks[DelvesCompanionAbilityMixin.UpdateGlow])
+                T.ok(st.emptyHooks[QuestLogOwnerMixin.OnQuestLogShow])
+            end
+        end)
+    end
+end
+
 test("slash source: failed and unrelated files cannot publish commands",function()
     local dir="Interface/AddOns/Blizzard_ChatFrameBase/"
     local function load(body,registry)
