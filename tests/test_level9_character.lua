@@ -5,6 +5,126 @@ local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local J, watch, charError, withState = W.J, W.watch, W.charError, W.withState
 
+for _,client in ipairs({"era","forever"}) do
+    local function areaTest(name,fn)
+        test("area map gaps: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,uiSource=H.uiSourceDir(client),clock={start=100}})
+            st.onUIFailure=function(path) error(path) end
+            local layer={pois={{areaPoiID=8,name="Pass",timerSeconds=3720,hideTimerInTooltip=true},
+                {areaPoiID=9,name="Gate",isTimed=true},{areaPoiID=10,name="Road"}},
+                banners={{areaPoiID=8,name="Pass",atlasName="Unknown"}}}
+            st.character.set({location={maps={[4]=layer}}})
+            fn(st)
+        end)
+    end
+    areaTest("timer units, static flags and missing server readings",function(st)
+        local a=C_AreaPoiInfo
+        local left=client=="era" and a.GetAreaPOITimeLeft or a.GetAreaPOISecondsLeft
+        T.eq(left(8),client=="era" and 62 or 3720)
+        T.eq(a.IsAreaPOITimed(9),true)
+        T.eq(left(9),nil)
+        T.eq(a.IsAreaPOITimed(10),false)
+        T.eq(left(123),nil)
+        T.eq(select("#",a.IsAreaPOITimed(8)),client=="era" and 1 or 2)
+        if client=="forever" then T.eq(select(2,a.IsAreaPOITimed(8)),true) end
+        st.advance(60)
+        T.eq(left(8),client=="era" and 61 or 3660)
+        T.raises(function() st.character.set({location={maps={[1]={pois={{areaPoiID=2,timerSeconds=-1}}}}}}) end,"timerSeconds")
+        T.eq(left(8),client=="era" and 61 or 3660)
+    end)
+    areaTest("provider removes stale pins and tracks the active map",function()
+        local index,events,pins=4,{},{}
+        local map={GetMapID=function() return index end}
+        function map:RemoveAllPinsByTemplate(name) T.eq(name,"AreaPOIPinTemplate");pins={} end
+        function map:AcquirePin(name,info) T.eq(name,"AreaPOIPinTemplate");pins[#pins+1]=info end
+        local p=CreateFromMixins(AreaPOIDataProviderMixin)
+        function p:GetMap() return map end
+        function p:RegisterEvent(k) events[k]=true end
+        function p:UnregisterEvent(k) events[k]=nil end
+        p:OnShow()
+        T.eq(events.AREA_POIS_UPDATED,true)
+        p:OnEvent("AREA_POIS_UPDATED")
+        T.eq(#pins,3)
+        T.eq(pins[1].dataProvider,p)
+        T.eq(pins[1].areaPoiID,8)
+        index=5
+        p:OnEvent("OTHER")
+        T.eq(#pins,3)
+        p:OnEvent("AREA_POIS_UPDATED")
+        T.eq(#pins,0)
+        if client=="forever" then
+            index=4
+            p:SetBounty(41,3,2)
+            T.same({p:GetBountyInfo()},{41,3,2})
+            T.eq(#pins,3)
+        end
+        p:OnHide()
+        T.eq(events.AREA_POIS_UPDATED,nil)
+    end)
+    areaTest("banner clears first and observes client-specific timer updates",function(st)
+        local calls={}
+        local map={GetMapID=function() return 4 end,TriggerEvent=function(_,...) calls[#calls+1]={...} end}
+        local p=CreateFromMixins(BannerDataProvider)
+        function p:GetMap() return map end
+        p:RefreshAllData()
+        T.eq(calls[1][1],"ClearAreaLabel")
+        local row=calls[2]
+        T.eq(row[1],"SetAreaLabel")
+        T.eq(row[3],"Pass")
+        T.eq(row[7].atlas,"Unknown")
+        if client=="era" then T.eq(row[4],INVASION_TIME_FORMAT:format(1,2))
+        else
+            T.eq(row[4](),SecondsToTime(3720,true))
+            st.advance(3700)
+            T.eq(row[4](),SecondsToTime(60,true))
+            st.advance(20)
+            T.eq(row[4](),"")
+        end
+    end)
+    if client=="forever" then
+        areaTest("independent quest, task and area cache invalidation",function(st)
+            st.character.set({quests={{id=42,title="Scout",mapID=4,x=.4,y=.7,isMapIndicatorQuest=true}}})
+            local ids=GetAreaPOIsForPlayerByMapIDCached(4)
+            local quests=GetQuestsOnMapCached(4)
+            local tasks=GetTasksOnMapCached(4)
+            T.eq(tasks[1],quests[1])
+            T.eq(tasks[1].isCombatAllyQuest,false)
+            T.eq(GetTasksOnMapCached(4),tasks)
+            T.eq(GetQuestsOnMapCached(4),quests)
+            ClearCachedQuestsForPlayer()
+            T.eq(GetTasksOnMapCached(4)==tasks,false)
+            T.eq(GetAreaPOIsForPlayerByMapIDCached(4),ids)
+            local fresh=GetQuestsOnMapCached(4)
+            ClearCachedAreaPOIsForPlayer()
+            T.eq(GetQuestsOnMapCached(4),fresh)
+            T.eq(GetAreaPOIsForPlayerByMapIDCached(4)==ids,false)
+            local before=GetAreaPOIsForPlayerByMapIDCached(4)
+            ClearCachedActivitiesForPlayer()
+            T.eq(GetAreaPOIsForPlayerByMapIDCached(4)==before,false)
+            T.eq(GetQuestsOnMapCached(4)==fresh,false)
+            st.character.set({location={maps={}}})
+            T.eq(#GetAreaPOIsForPlayerByMapIDCached(4),0)
+            st.character.set({quests={}})
+            T.eq(#GetQuestsOnMapCached(4),0)
+            T.eq(#GetTasksOnMapCached(4),0)
+        end)
+        areaTest("hidden timers, explicit time and custom tooltip lines",function()
+            local region=CreateFrame("Frame")
+            function region:HasDisplayName() return false end
+            local function show(info,custom) return AreaPoiUtil.TryShowTooltip(region,"ANCHOR_RIGHT",info,custom) end
+            T.eq(show({areaPoiID=8}),false)
+            T.eq(show({areaPoiID=8,secondsLeft=12,forceHideTimer=true}),false)
+            local tip
+            T.eq(show({areaPoiID=8,description="Gate",secondsLeft=12},function(t) tip=t end),true)
+            T.eq(tip:GetOwner(),region)
+            T.eq(tip:IsShown(),true)
+            T.eq(tip:NumLines(),2)
+        end)
+    end
+end
+
 test("game events: listener replacement and removal isolate addon frames", function()
     T.eq(ok(9, function(ctx)
         local n, saved, args = 0

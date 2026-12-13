@@ -146,7 +146,209 @@ function cv:OnEvent(event,key)
     if event == "CVAR_UPDATE" and key == self.cvar then self:RefreshAllData() end
 end
 bind("CVarMapCanvasDataProviderMixin",cv)
+-- AreaPOIDataProvider and BannerDataProvider share the map's current ID.
+local area={}
+function area:GetPinTemplate() return "AreaPOIPinTemplate" end
+function area:OnShow() self:RegisterEvent("AREA_POIS_UPDATED") end
+function area:OnHide() self:UnregisterEvent("AREA_POIS_UPDATED") end
+function area:OnEvent(event)
+    if event=="AREA_POIS_UPDATED" then self:RefreshAllData() end
+end
+function area:RemoveAllData() self:GetMap():RemoveAllPinsByTemplate(self:GetPinTemplate()) end
+function area:RefreshAllData()
+    self:RemoveAllData()
+    local map=self:GetMap()
+    local id=map:GetMapID()
+    local ids=(era and g.C_AreaPoiInfo.GetAreaPOIForMap or g.GetAreaPOIsForPlayerByMapIDCached)(id)
+    for _,key in ipairs(ids) do
+        local row=g.C_AreaPoiInfo.GetAreaPOIInfo(id,key)
+        if row then
+            row.dataProvider=self
+            map:AcquirePin(self:GetPinTemplate(),row)
+        end
+    end
+end
+if era then bind("AreaPOIDataProviderMixin",area) end
+
+local banner={}
+function banner:RemoveAllData()
+    self:GetMap():TriggerEvent("ClearAreaLabel",g.MAP_AREA_LABEL_TYPE.AREA_POI_BANNER)
+end
+function banner:RefreshAllData()
+    self:RemoveAllData()
+    for _,row in ipairs(g.C_Map.GetMapBannersForMap(self:GetMap():GetMapID())) do self:AddBanner(row) end
+end
+function banner:AddBanner(row)
+    local description
+    if era then
+        local minutes=g.C_AreaPoiInfo.GetAreaPOITimeLeft(row.areaPoiID)
+        if minutes then description=g.INVASION_TIME_FORMAT:format(math.floor(minutes/60),minutes%60) end
+    else
+        description=function()
+            local seconds=g.C_AreaPoiInfo.GetAreaPOISecondsLeft(row.areaPoiID)
+            if seconds and seconds>0 then return g.SecondsToTime(math.max(60,seconds),true) end
+            return ""
+        end
+    end
+    local invasion=era or row.uiTextureKit=="LegionInvasion"
+    local info=g.C_Texture.GetAtlasInfo(row.atlasName) or {}
+    self:GetMap():TriggerEvent("SetAreaLabel",g.MAP_AREA_LABEL_TYPE.AREA_POI_BANNER,row.name,description,
+        invasion and g.INVASION_FONT_COLOR or g.AREA_NAME_FONT_COLOR,
+        invasion and g.INVASION_DESCRIPTION_FONT_COLOR or g.AREA_DESCRIPTION_FONT_COLOR,
+        {atlas=row.atlasName,width=info.width or 0,height=info.height or 0})
+end
+bind("BannerDataProvider",banner)
 if era then return end
+
+-- SharedMapPoiTemplates keeps independent per-map caches until explicit invalidation.
+local quests,tasks,areas={},{},{}
+local function cached(cache,key,read)
+    if not cache[key] then cache[key]=read(key) end
+    return cache[key]
+end
+bind("_G",{
+    GetAreaPOIsForPlayerByMapIDCached=function(id) return cached(areas,id,g.C_AreaPoiInfo.GetAreaPOIForMap) end,
+    GetQuestsOnMapCached=function(id) return cached(quests,id,g.C_QuestLog.GetQuestsOnMap) end,
+    GetTasksOnMapCached=function(id)
+        if tasks[id] then return tasks[id] end
+        local rows=g.C_TaskQuest.GetQuestsOnMap(id)
+        for _,q in ipairs(g.GetQuestsOnMapCached(id) or {}) do
+            if q.isMapIndicatorQuest and (q.type~=g.Enum.QuestTagType.Islands or g.ShouldShowIslandsWeeklyPOI()) then
+                q.inProgress,q.numObjectives,q.mapID=true,g.C_QuestLog.GetNumQuestObjectives(q.questID),id
+                q.isQuestStart,q.isDaily,q.isCombatAllyQuest,q.isMeta=false,false,false,false
+                rows[#rows+1]=q
+            end
+        end
+        tasks[id]=rows
+        return rows
+    end,
+    ClearCachedAreaPOIsForPlayer=function() areas={} end,
+    ClearCachedQuestsForPlayer=function() quests,tasks={},{} end,
+    ClearCachedActivitiesForPlayer=function() g.ClearCachedQuestsForPlayer();g.ClearCachedAreaPOIsForPlayer() end,
+})
+local clearQuests,clearAreas=g.ClearCachedQuestsForPlayer,g.ClearCachedAreaPOIsForPlayer
+function st.clearMapCaches(reset,changes)
+    if reset or changes.quests then clearQuests() end
+    if reset or changes.location then clearAreas() end
+end
+
+bind("AreaPoiUtil",{TryShowTooltip=function(region,anchor,row,custom)
+    local timed,hidden=g.C_AreaPoiInfo.IsAreaPOITimed(row.areaPoiID)
+    local timer=not row.forceHideTimer and (row.secondsLeft or timed and not hidden)
+    local description=row.description and row.description~=""
+    if not (description or timer or row.tooltipWidgetSet~=nil) then return false end
+    local tip=g.GetAppropriateTooltip()
+    tip:SetOwner(region,anchor)
+    local lines=region:HasDisplayName()
+    if lines then g.GameTooltip_SetTitle(tip,region:GetDisplayName(),g.HIGHLIGHT_FONT_COLOR) end
+    if description then g.GameTooltip_AddNormalLine(tip,row.description);lines=true end
+    if timer then
+        local seconds=row.secondsLeft or g.C_AreaPoiInfo.GetAreaPOISecondsLeft(row.areaPoiID)
+        if seconds and seconds>0 then
+            local text=g.HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(g.SecondsToTime(seconds))
+            g.GameTooltip_AddNormalLine(tip,g.MAP_TOOLTIP_TIME_LEFT:format(text))
+            lines=true
+        end
+    end
+    if row.textureKit=="OribosGreatVault" then
+        g.GameTooltip_AddBlankLineToTooltip(tip)
+        g.GameTooltip_AddInstructionLine(tip,g.ORIBOS_GREAT_VAULT_POI_TOOLTIP_INSTRUCTIONS,false)
+        lines=true
+    end
+    local overflow
+    if row.tooltipWidgetSet~=nil then
+        overflow=g.GameTooltip_AddWidgetSet(tip,row.tooltipWidgetSet,lines and row.addPaddingAboveTooltipWidgets and 10)
+    end
+    local style=row.textureKit and g.GAME_TOOLTIP_TEXTUREKIT_BACKDROP_STYLES[row.textureKit]
+    if style then g.SharedTooltip_SetBackdropStyle(tip,style) end
+    if custom then custom(tip) end
+    tip:Show()
+    if overflow then tip:SetPadding(0,-overflow) end
+    return true
+end})
+
+-- SharedMapPoiTemplates: a pin reuses one highlight frame across acquisitions.
+local pulse={}
+function pulse:SetPulseCount(n) self.pulseCount=n end
+function pulse:SetMaxPulseCount(n) self.maxPulseCount=n end
+function pulse:EndBackgroundPulses()
+    self.pulseCount=self.maxPulseCount
+    self.PulseBackground:Stop()
+    self.BackHighlight:Hide()
+    self.TopHighlight:Hide()
+end
+function pulse:CheckEndPulses(force)
+    if not force and self.pulseCount<self.maxPulseCount then return false end
+    local parent=self:GetParent()
+    if parent.AcknowledgeGlow then parent:AcknowledgeGlow() else self:EndBackgroundPulses() end
+    return true
+end
+function pulse:SetHighlightShown(show,texture,params)
+    self:SetShown(show)
+    self.BackHighlight:SetShown(show)
+    self.TopHighlight:SetShown(show)
+    if not show then return end
+    local w,h=texture:GetSize()
+    local padding=params and params.backgroundPadding or 10
+    self.BackHighlight:SetSize(w+padding,h+padding)
+    self.TopHighlight:SetSize(w+10,h+10)
+    local mode=self:GetParent():GetHighlightAnimType()
+    if mode==g.MapPinHighlightAnimType.ExpandAndFade then
+        self.Expand:SetSize(w,h)
+        self.Expand=self.BackHighlight
+        local atlas=texture:GetAtlas()
+        if atlas then
+            self.Expand:SetTexCoord(0,1,0,1)
+            self.Expand:SetAtlas(atlas,g.TextureKitConstants.IgnoreAtlasSize)
+        else
+            self.Expand:SetTexture(texture:GetTexture())
+            self.Expand:SetTexCoord(texture:GetTexCoord())
+        end
+        self.ExpandAndFade:Play()
+    elseif mode==g.MapPinHighlightAnimType.BackgroundPulse then
+        self.pulseCount,self.maxPulseCount=1,5
+        if not self:CheckEndPulses() then self.PulseBackground:Play() end
+        self.PulseBackground:SetScript("OnLoop",function()
+            if not self:CheckEndPulses() then self:SetPulseCount(self.pulseCount+1) end
+        end)
+    end
+end
+bind("MapPinAnimatedHighlightMixin",pulse)
+local function highlightKit(kind)
+    local types=g.MapPinHighlightType
+    if kind==types.SupertrackedHighlight then return "callings" end
+    if kind==types.DreamsurgeHighlight or kind==types.ImportantHubQuestHighlight then return "dreamsurge" end
+end
+local highlightRegions={BackHighlight="%s-backhighlight-full",TopHighlight="%s-tophighlight"}
+bind("_G",{
+    MapPinHighlight_CreateAnimatedHighlightIfNeeded=function(pin,kind)
+        if not highlightKit(kind) or pin.AnimatedHighlight then return end
+        local frame=g.CreateFrame("Frame",nil,pin,"MapPinAnimatedHighlightTemplate")
+        pin.AnimatedHighlight=frame
+        frame:SetPoint("CENTER")
+        frame.BackHighlight:SetParent(pin)
+        frame.BackHighlight:SetDrawLayer("BACKGROUND",-8)
+        frame.TopHighlight:SetParent(pin)
+        frame.TopHighlight:SetDrawLayer("OVERLAY",7)
+    end,
+    MapPinHighlight_UpdateAnimatedHighlight=function(kind,pin,icon,params)
+        g.MapPinHighlight_CreateAnimatedHighlightIfNeeded(pin,kind)
+        local frame=pin.AnimatedHighlight
+        if not frame then return end
+        local kit=highlightKit(kind)
+        if kit and frame.textureKit~=kit then
+            local constants=g.TextureKitConstants
+            g.SetupTextureKitOnRegions(kit,frame,highlightRegions,constants.SetVisibility,constants.UseAtlasSize)
+            frame.textureKit=kit
+        end
+        frame:SetHighlightShown(kit~=nil,icon,params)
+    end,
+    MapPinHighlight_CheckHighlightPin=function(kind,pin,icon,params)
+        if not pin then return end
+        if pin.BountyRing then pin.BountyRing:SetShown(kind==g.MapPinHighlightType.BountyRing) end
+        g.MapPinHighlight_UpdateAnimatedHighlight(kind,pin,icon,params)
+    end,
+})
 
 local function glow(pin)
     if not pin.LegendGlow then
@@ -159,9 +361,12 @@ local function glow(pin)
     end
     pin.LegendGlow:Show()
 end
-bind("LegendHighlightablePoiPinMixin",{ShowMapLegendGlow=glow,HideMapLegendGlow=function(p)
-    if p.LegendGlow then p.LegendGlow:Hide() end
-end})
+bind("LegendHighlightablePoiPinMixin",{
+    ShowMapLegendGlow=glow,
+    HideMapLegendGlow=function(p) if p.LegendGlow then p.LegendGlow:Hide() end end,
+    OnLegendPinMouseEnter=function(p) g.EventRegistry:TriggerEvent("MapLegendPinOnEnter",p) end,
+    OnLegendPinMouseLeave=function() g.EventRegistry:TriggerEvent("MapLegendPinOnLeave",nil) end,
+})
 local util = g.POIButtonUtil
 if util then
     local s,t = util.Style,util.Type
@@ -662,6 +867,8 @@ function offers:SetBounty(id,faction,kind)
     if self:GetMap() then self:RefreshAllData() end
 end
 function offers:GetBountyInfo() return self.bountyQuestID,self.bountyFactionID,self.bountyFrameType end
+for _,key in ipairs({"OnAdded","OnRemoved","SetBounty","GetBountyInfo"}) do area[key]=offers[key] end
+bind("AreaPOIDataProviderMixin",area)
 bind("QuestOfferDataProviderMixin",offers)
 if g.QuestOfferDataProviderMixin then
     g.QuestOfferDataProviderMixin.cvar = "questPOILocalStory"

@@ -2,6 +2,10 @@
 return { client="forever", build="1.60.1.71346",
     -- Blizzard_ActionBar/Shared/ActionButton.lua
     {"ActionBarButtonEventsFrameMixin","fake_blizzard.lua","ForEachFrame","ActionBarButtonEventsDerivedFrameMixin"},
+    -- Blizzard_SharedMapDataProviders/AreaPOIDataProvider.lua
+    {"AreaPOIDataProviderMixin","fake_maptracking.lua","GetBountyInfo GetPinTemplate OnAdded OnRemoved SetBounty","DelveEntranceDataProviderMixin"},
+    {"AreaPOIPinMixin","fake_areapins.lua","GetAreaPOIID GetCustomMouseHandler GetDisplayName GetHighlightType HasDisplayName OnAcquired OnMouseClickAction OnMouseEnter OnMouseLeave SetupHoverInfo ShouldMouseButtonBePassthrough TryShowTooltip UpdateCustomMouseHandlers","DelveEntrancePinMixin"},
+    {"AreaPOIPinMixin","fake_areapins.lua","GetAreaPOIID GetCustomMouseHandler GetDisplayName GetHighlightType HasDisplayName SetupHoverInfo ShouldMouseButtonBePassthrough TryShowTooltip UpdateCustomMouseHandlers","AreaPOIEventPinMixin"},
     -- Blizzard_UIPanels_Game/Mainline/BankFrameTemplates.lua
     {"BankPanelSystemMixin","fake_bankbuttons.lua","GetActiveBankType GetBankPanel GetBankTabSettingsMenu IsActiveBankTypeLocked","BankAutoSortButtonMixin BankCleanUpConfirmationPopupMixin BankPanelAutoDepositFrameMixin BankPanelDepositMoneyButtonMixin BankPanelItemDepositButtonMixin BankPanelLockPromptMixin BankPanelMoneyFrameMixin BankPanelMoneyFrameMoneyDisplayMixin BankPanelPromptMixin BankPanelPurchasePromptMixin BankPanelPurchaseTabButtonMixin BankPanelTabSettingsMenuMixin BankPanelWithdrawMoneyButtonMixin"},
     -- Blizzard_SharedXML/LayoutFrame.lua

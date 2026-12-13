@@ -9258,4 +9258,76 @@ for _,client in ipairs({"era","forever"}) do
     end
 end
 
+do
+    local label="stable model gaps: forever "
+    local function start()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface("forever",".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir("forever")})
+        st.onUIFailure=function(path) error(path) end
+        st.capi.set({stable={atMaster=true,[2]={petNumber=8,name="Wolf",specialization=STABLE_PET_SPEC_FEROCITY,
+            displayID=42,uiModelSceneID=1}},modelInfo={scenes={{modelSceneType=1,modelCameraIDs={1},modelActorsIDs={1}}},
+            actors={{modelActorID=1,position={x=1,y=1,z=1},yaw=0,pitch=0,roll=0,scriptTag="pet"}},
+            cameras={{cameraType="OrbitCamera",target={x=1,y=2,z=3},zoomedTargetOffset={x=0,y=0,z=2},
+                yaw=0,pitch=0,roll=0,zoomedYawOffset=0,zoomedPitchOffset=0,zoomedRollOffset=0,
+                minZoomDistance=4,maxZoomDistance=12,zoomDistance=8,flags=0}}}})
+        T.eq(st.installedFrom["StablePetModelSceneMixin.AcquireActor"],st.installedFrom["PanningModelSceneMixin.AcquireActor"])
+        T.eq(st.inheritedFrom["StablePetModelSceneMixin.AcquireActor"],"PanningModelSceneMixin.AcquireActor")
+        T.eq(st.inheritedFrom["StablePetModelSceneMixin.OnMouseDown"],nil)
+        return PetStableFrame.modelScene,C_StableInfo.GetStablePetInfo(2)
+    end
+    test(label.."stock controls use a panning scene and wait for model load",function()
+        local s,pet=start()
+        T.eq(s:GetObjectType(),"ModelScene")
+        T.eq(s.ControlFrame.modelScene,s)
+        T.eq(s.TransitionToModelSceneID,PanningModelSceneMixin.TransitionToModelSceneID)
+        s:SetPet(pet)
+        T.eq(s:GetModelSceneID(),1)
+        T.eq(s:GetNumActiveActors(),1)
+        T.ok(s:HasActiveCamera())
+        local actor=s:GetActorByTag("pet")
+        T.ok(not actor:IsShown())
+        T.eq(actor:GetDisplayInfo(),42)
+        actor:OnModelLoaded()
+        T.ok(actor:IsShown())
+        T.eq(s.Background:GetAtlas(),"hunter-stable-bg-art_ferocity")
+        pet.displayID,pet.specialization=48,STABLE_PET_SPEC_TENACITY
+        s:SetPet(pet)
+        T.eq(s:GetActorByTag("pet"),actor)
+        T.eq(actor:GetDisplayInfo(),48)
+        T.ok(not actor:IsShown())
+        T.eq(s.Background:GetAtlas(),"hunter-stable-bg-art_tenacity")
+        s:ClearScene()
+        T.eq(s:GetNumActiveActors(),0)
+        T.ok(not s:HasActiveCamera())
+    end)
+    test(label.."invalid scenes and unlisted specialties leave the current backdrop intact",function()
+        local s=start()
+        s:SetPet(nil)
+        T.eq(s.Background:GetAtlas(),"ui-stables-pet-model-bg")
+        local pet={uiModelSceneID=99,displayID=15,specialization=STABLE_PET_SPEC_CUNNING}
+        s.PetInfo={SetPet=function(self,data) self.last=data end}
+        s:SetPet(pet)
+        T.eq(s.PetInfo.last,pet)
+        T.eq(s:GetNumActiveActors(),0)
+        s:UpdateBackgroundForPet({})
+        T.eq(s.Background:GetAtlas(),"hunter-stable-bg-art_cunning")
+    end)
+    test(label.."right click clears only pet cursors and preserves mouse button state",function()
+        local s=start()
+        C_StableInfo.PickupStablePet(2)
+        s:GetScript("OnMouseDown")(s,"LeftButton")
+        T.eq(GetCursorInfo(),"pet")
+        T.ok(s:IsLeftMouseButtonDown())
+        s:GetScript("OnMouseDown")(s,"RightButton")
+        T.eq(GetCursorInfo(),nil)
+        T.ok(s:IsRightMouseButtonDown())
+        s:GetScript("OnMouseUp")(s,"RightButton")
+        T.eq(s:IsRightMouseButtonDown(),false)
+        H.stub(_G,"GetCursorInfo",function() return "item",42 end)
+        H.stub(_G,"ClearCursor",function() error("cleared an item cursor") end)
+        s:OnMouseDown("RightButton")
+    end)
+end
+
 W.finish()

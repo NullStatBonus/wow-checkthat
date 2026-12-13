@@ -15,6 +15,55 @@ local function uisClient(client, source, clock)
     return H.stubClient({ client = surface, widgets = true, gameData = true, level8 = true, level9 = true, uiSource = source, clock = clock })
 end
 
+test("area highlight gaps: forever pulse loops stop and reused pins switch to ring",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})
+    st.onUIFailure=function(path) error(path) end
+    local pin=CreateFrame("Frame",nil,UIParent)
+    pin.BountyRing=pin:CreateTexture()
+    local icon=pin:CreateTexture()
+    icon:SetSize(16,20)
+    local mode=MapPinHighlightAnimType.BackgroundPulse
+    function pin:GetHighlightAnimType() return mode end
+    local kind=MapPinHighlightType
+    MapPinHighlight_CheckHighlightPin(kind.ImportantHubQuestHighlight,pin,icon,{backgroundPadding=20})
+    local h=rawget(pin,"AnimatedHighlight")
+    T.eq(h.textureKit,"dreamsurge")
+    T.eq(pin.BountyRing:IsShown(),false)
+    T.eq(h.BackHighlight:GetParent(),pin)
+    T.same({h.BackHighlight:GetSize()},{36,40})
+    T.eq(h.PulseBackground:IsPlaying(),true)
+    for i=1,5 do h.PulseBackground:GetScript("OnLoop")(h.PulseBackground) end
+    T.eq(h.pulseCount,5)
+    T.eq(h.PulseBackground:IsPlaying(),false)
+    T.eq(h.BackHighlight:IsShown(),false)
+    mode=MapPinHighlightAnimType.ExpandAndFade
+    icon:SetTexture(123)
+    MapPinHighlight_CheckHighlightPin(kind.SupertrackedHighlight,pin,icon)
+    T.eq(pin.AnimatedHighlight,h)
+    T.eq(h.textureKit,"callings")
+    T.eq(h.ExpandAndFade:IsPlaying(),true)
+    T.eq(h.BackHighlight:GetTexture(),123)
+    MapPinHighlight_CheckHighlightPin(kind.BountyRing,pin,icon)
+    T.eq(pin.BountyRing:IsShown(),true)
+    T.eq(h:IsShown(),false)
+    T.eq(h.TopHighlight:IsShown(),false)
+end)
+
+test("area highlight gaps: forever legend events carry the pin only on enter",function()
+    local st=uisClient("forever",H.uiSourceDir("forever"),{start=1})
+    st.onUIFailure=function(path) error(path) end
+    local pin,seen=CreateFromMixins(LegendHighlightablePoiPinMixin),{}
+    for _,key in ipairs({"MapLegendPinOnEnter","MapLegendPinOnLeave"}) do
+        EventRegistry:RegisterCallback(key,function(_,v) seen[#seen+1]={key,v} end,pin)
+    end
+    pin:OnLegendPinMouseEnter()
+    pin:OnLegendPinMouseLeave()
+    T.eq(#seen,2)
+    T.eq(seen[1][1],"MapLegendPinOnEnter")
+    T.eq(seen[1][2],pin)
+    T.same(seen[2],{"MapLegendPinOnLeave"})
+end)
+
 for _,client in ipairs({"era","forever"}) do
     local label="social command gaps: "..client.." "
     local function setup()
@@ -6295,6 +6344,114 @@ for _,client in ipairs({"era","forever"}) do
 end
 
 for _,client in ipairs({"era","forever"}) do
+    local function areaPin()
+        local st=trackingClient(client)
+        local map={events={}}
+        function map:GetMapID() return 7 end
+        function map:SetPinPosition(pin,x,y) self.position={x,y} end
+        function map:TriggerEvent(...) self.events[#self.events+1]={...} end
+        local provider={}
+        function provider:GetBountyInfo() return nil,self.faction,self.frameType end
+        local pin=CreateFrame("Frame",nil,UIParent,"AreaPOIPinTemplate")
+        pin.owningMap=map
+        local info={dataProvider=provider,areaPoiID=78,name="Harbor",position=CreateVector2D(.3,.4),textureIndex=4}
+        st.character.set({location={poiTextureCoords={[4]={.25,.5,0,.25}}}})
+        return pin,map,info
+    end
+    test("area pin gaps: "..client.." stock template updates area labels and replaces stale tooltips",function()
+        local pin,map,info=areaPin()
+        pin:OnAcquired(info)
+        T.same(map.position,{.3,.4})
+        T.eq(pin:GetDataProvider(),info.dataProvider)
+        T.eq(pin.Texture:GetTexCoord(),.25)
+        T.eq(pin:CreateSubPin("Other").pinFrameLevel,"Other")
+        pin:OnMouseEnter()
+        T.same(map.events[1],{"SetAreaLabel",MAP_AREA_LABEL_TYPE.POI,"Harbor"})
+        pin:OnMouseLeave()
+        T.same(map.events[2],{"ClearAreaLabel",MAP_AREA_LABEL_TYPE.POI})
+        info.areaPoiID,info.description=79,"New destination"
+        pin:OnAcquired(info)
+        pin:OnMouseEnter()
+        T.eq(GameTooltip:GetOwner(),pin)
+        T.ok(GameTooltip:IsShown())
+        T.eq(#map.events,2)
+        if client=="era" then T.eq(pin.areaPoiID,79) else T.eq(pin:GetAreaPOIID(),79) end
+        pin:OnMouseLeave()
+        T.eq(GameTooltip:IsShown(),false)
+        info.name=""
+        pin:OnAcquired(info)
+        pin:OnMouseEnter()
+        T.eq(#map.events,3)
+        T.eq(GameTooltip:IsShown(),false)
+    end)
+    if client=="era" then
+        test("area pin gaps: era timed pins refresh in minutes and widget sets can stand alone",function()
+            local pin,map,info=areaPin()
+            local lines={}
+            H.stub(C_AreaPoiInfo,"IsAreaPOITimed",function(id) return id==78 end)
+            H.stub(C_AreaPoiInfo,"GetAreaPOITimeLeft",function() return 120 end)
+            H.stub(GameTooltip,"AddLine",function(_,text) lines[#lines+1]=text end)
+            pin:OnAcquired(info)
+            pin:OnMouseEnter()
+            T.ok(lines[#lines]:find(BONUS_OBJECTIVE_TIME_LEFT:format("2 "),1,true))
+            GameTooltip:Hide()
+            info.areaPoiID,info.tooltipWidgetSet=79,45
+            pin:OnAcquired(info)
+            pin.UpdateTooltip()
+            T.ok(GameTooltip:IsShown())
+            T.eq(GameTooltip:GetOwner(),pin)
+            T.eq(#map.events,0)
+        end)
+    else
+        test("area pin gaps: forever hover highlights follow bounty, atlas and map visibility",function()
+            local pin,map,info=areaPin()
+            local observed,legend
+            EventRegistry:RegisterCallback("AreaPOIPin.MouseOver",function(_,p,shown,id,name)
+                T.eq(p,pin)
+                observed={shown,id,name}
+            end,{})
+            function pin:OnLegendPinMouseEnter() legend=true end
+            function pin:OnLegendPinMouseLeave() legend=false end
+            info.highlightWorldQuestsOnHover,info.highlightVignettesOnHover=true,true
+            info.atlasName="dreamsurge_hub-icon"
+            info.isAlwaysOnFlightmap=true
+            info.factionID=13
+            local provider=info.dataProvider
+            provider.faction,provider.frameType=14,BountyFrameType.ActivityTracker
+            pin:OnAcquired(info)
+            T.eq(pin:GetHighlightType(),MapPinHighlightType.None)
+            provider.faction=13
+            T.eq(pin:GetHighlightType(),MapPinHighlightType.SupertrackedHighlight)
+            T.same({pin.alphaFactor,pin.startAlpha,pin.endAlpha},{1,1,1})
+            pin:OnMouseEnter()
+            T.same(observed,{false,78,"Harbor"})
+            T.eq(legend,true)
+            T.same(map.events[2],{"HighlightMapPins.WorldQuests",MapPinHighlightType.DreamsurgeHighlight})
+            T.same(map.events[3],{"HighlightMapPins.Vignettes",MapPinHighlightType.DreamsurgeHighlight})
+            pin:OnMouseLeave()
+            T.eq(legend,false)
+            T.same(map.events[5],{"HighlightMapPins.WorldQuests"})
+            T.same(map.events[6],{"HighlightMapPins.Vignettes"})
+        end)
+        test("area pin gaps: forever custom right click yields to supertracking and clears on reuse",function()
+            local pin,map,info=areaPin()
+            local opened=0
+            H.stub(C_Map,"GetMapInfo",function() return {mapType=Enum.UIMapType.Zone} end)
+            H.stub(_G,"WeeklyRewards_ShowUI",function() opened=opened+1 end)
+            info.uiTextureKit="OribosGreatVault"
+            pin:OnAcquired(info)
+            T.eq(pin:ShouldMouseButtonBePassthrough("RightButton"),false)
+            T.ok(pin:OnMouseClickAction("RightButton"))
+            T.eq(opened,1)
+            pin:OnMouseClickAction("LeftButton")
+            T.same({C_SuperTrack.GetSuperTrackedMapPin()},{Enum.SuperTrackingMapPinType.AreaPOI,78})
+            info.uiTextureKit=nil
+            pin:OnAcquired(info)
+            T.ok(pin:ShouldMouseButtonBePassthrough("RightButton"))
+            pin:OnMouseClickAction("RightButton")
+            T.eq(opened,1)
+        end)
+    end
     test("map tracking gaps: "..client.." acquired POI, area label and recycled texture kit",function()
         local st=trackingClient(client)
         st.character.set({location={poiTextureCoords={[4]={.25,.5,0,.25}}}})

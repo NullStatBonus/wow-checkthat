@@ -1,7 +1,7 @@
 -- Only share a verified parent method with an untouched census stub.
 -- A patch, a different provider, or another client build invalidates the match.
 local st, installed, rows = ...
-st.inheritedFrom = {}
+st.inheritedFrom = st.inheritedFrom or {}
 if rows.build ~= st.surface.build or rows.client ~= st.surface.client then return end
 local function apply(list,hook)
     for _,row in ipairs(list) do

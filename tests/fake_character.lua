@@ -1251,15 +1251,6 @@ return function(env)
         end
         d["C_TaskQuest.GetQuestsOnMap"] = function(map) return pois(map, true) end
         d["C_QuestLog.GetQuestsOnMap"] = function(map) return pois(map, false) end
-        -- SharedMapPoiTemplates: map indicator quests also appear in the task list.
-        d.GetQuestsOnMapCached = d["C_QuestLog.GetQuestsOnMap"]
-        d.GetTasksOnMapCached = function(map)
-            local tasks = pois(map, true)
-            for _, q in ipairs(pois(map, false)) do
-                if q.isMapIndicatorQuest then tasks[#tasks + 1] = q end
-            end
-            return tasks
-        end
     end
     d["C_QuestLog.GetInfo"] = function(i)
         local q = logEntry(i)
@@ -3256,6 +3247,28 @@ return function(env)
         end
         d["C_AreaPoiInfo.GetAreaPOIInfo"] = function(id, poi)
             for _, r in ipairs(layer(id).pois or {}) do if r.areaPoiID == poi then return pin(r) end end
+        end
+        -- Timed status is static. A server countdown can be absent even on a timed POI.
+        local function areaRecord(id)
+            for _,map in pairs(loc().maps or {}) do
+                for _,r in ipairs(map.pois or {}) do
+                    if r.areaPoiID==id then return r end
+                end
+            end
+        end
+        d["C_AreaPoiInfo.IsAreaPOITimed"]=function(id)
+            local r=areaRecord(id)
+            local timed=r~=nil and (r.isTimed==true or r.timerSeconds~=nil)
+            if client=="era" then return timed end
+            return timed,r and r.hideTimerInTooltip
+        end
+        local timer=client=="era" and "GetAreaPOITimeLeft" or "GetAreaPOISecondsLeft"
+        d["C_AreaPoiInfo."..timer]=function(id)
+            local r=areaRecord(id)
+            if r and r.timerSeconds then
+                local seconds=math.max(0,r.timerEnd-now())
+                return client=="era" and math.ceil(seconds/60) or math.ceil(seconds)
+            end
         end
         -- MapExplorationDocumentation uses normalized coordinates. Fixtures supply explored hit rectangles.
         d["C_MapExplorationInfo.GetExploredAreaIDsAtPosition"] = function(id, position)
@@ -12600,6 +12613,14 @@ return function(env)
         end
         for _, map in pairs(out.maps or {}) do
             for _,r in ipairs(map.pois or {}) do
+                for _,key in ipairs({"isTimed","hideTimerInTooltip"}) do
+                    need(r[key]==nil or type(r[key])=="boolean","location POI "..key.." needs a boolean")
+                end
+                if r.timerSeconds~=nil then
+                    need(isID(r.areaPoiID) and type(r.timerSeconds)=="number" and r.timerSeconds>=0
+                        and r.timerSeconds<math.huge and r.isTimed~=false,"location POI timerSeconds needs a timed ID and nonnegative seconds")
+                    r.timerEnd=now()+r.timerSeconds
+                end
                 if r.hub ~= nil then
                     need(isID(r.areaPoiID) and type(r.hub) == "table","location hub needs an areaPoiID and a table")
                     validateIDs("location.hub.quests",r.hub.quests)
@@ -13285,6 +13306,7 @@ return function(env)
                 end
             end
         end
+        if st.clearMapCaches then st.clearMapCaches(spec.reset,nextS) end
         if nextS.target then spellRanges(ev) end
         local out = pending
         pending = nil
@@ -13311,6 +13333,7 @@ return function(env)
             frame:Hide()
         end
         S = idle()
+        if st.clearMapCaches then st.clearMapCaches(true) end
     end
     -- A group of one unit state shared with the harness (the test reads it back): the table itself.
     api.state = function() return S end

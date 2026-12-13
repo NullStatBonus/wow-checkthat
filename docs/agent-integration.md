@@ -7,7 +7,7 @@ Fetch this file fresh each time from the URL above. Its numbers change when Chec
 ## Current contract
 
 ```ct-integration
-doc: 22
+doc: 23
 checkthat: 1.5.0
 api: 5
 plan_revision: 5
@@ -337,6 +337,8 @@ At level 9, `ContinuableContainer` can invoke the completion callback before `Co
 
 At level 9 on Forever, use `player.spellConfirmations={{spellID=41,confirmType=0,text="Enter?",duration=12}}` for pending prompts. Supply a dense list with distinct positive integer spell IDs, nonnegative integer confirmation types and string text. Optional duration is in seconds. Replies and expiry remove prompts from subsequent snapshots. Set `player.summon.canTeleport=false` to block acceptance during an offer. It defaults to true during the offer.
 
+For timed map points, pass `location.maps[mapID].pois={{areaPoiID=8,timerSeconds=120}}` in `ctx.character`. Supply `isTimed=true` without a countdown to simulate a missing server reading. Forever also accepts `hideTimerInTooltip=true`. Replacing the location or quest fixture clears the matching Forever map cache.
+
 For Forever quest maps, supply optional records in the `quests` table of `ctx.character`. For example, `availableCampaigns={77}, campaigns={[77]={chapterIDs={81},currentChapterID=81,info={name="Trail"}}}, chapters={[81]={questIDs={501},complete=false}}, questLines={{mapID=1411,info={questID=501,questLineID=81,questName="Trail"}}}`. A quest row can refer to `campaignID=77`. A quest line accepts `classification` from `Enum.QuestClassification` and the flags `available`, `forceVisible` and `ignoreAccountCompleted`. To link a quest to a hub, put `hub={quests={501},pois={7}}` on a POI in `location.maps[1411].pois`. Allow a timer turn for a requested quest line update.
 
 For a second resource, set `powerByType={[10]={power=2,maxPower=8}}` on the player or another unit in the character fixture. Type 10 is alternate power. The primary type still reads `power` and `maxPower` directly on the unit. Each secondary entry needs a nonnegative integer key and finite values with `power <= maxPower` and `maxPower >= 0`.
@@ -473,6 +475,7 @@ Apply each row whose number is above the addon's stamp. A row never asks to remo
 | doc 20 | For level 9 mouse tests, target a button that accepts the requested mouse event. A pass-through click skips that target. |
 | doc 21 | Supply channel membership for HIGH confidence when addon code reads the active count or the local General channel ID. |
 | doc 22 | Supply spell diminishing return categories for tests that depend on them. Verify native action effects separately from button dispatch. |
+| doc 23 | Use optional map point timers when a test depends on a countdown. Existing fixtures need no change. |
 | api 3 | `OnRun` and `ActiveRun` when the addon has test settings a plan needs; a login cleanup with `ActiveRun`. |
 | api 4 | `Commands` with the addon's slash prefixes. |
 | api 5 | `Snapshot` for bounded in-memory structured assertions, and `step.suite` for combat-aware entry batches. |
