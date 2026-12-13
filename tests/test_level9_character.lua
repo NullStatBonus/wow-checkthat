@@ -19840,4 +19840,131 @@ do
         T.eq(base.modifierIcon:GetParent(),other)
     end)
 end
+for _,client in ipairs({"era","forever"}) do
+    test("lfg browse: "..client.." filters, search and selection",function()
+        T.finally(H.snapshot())
+        local g,source=_G,H.uiSourceDir(client)
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=source,clock={start=1},
+            inspectUISource=source and function(_,scope) g=scope end})
+        st.onUIFailure=function(path) error(path) end
+        local function set(k,v)
+            H.stub(_G,k,v)
+            if g~=_G then H.stub(g,k,v) end
+        end
+        local f=Mixin(CreateFrame("Frame"),LFGBrowseMixin)
+        set("LFGBrowseFrame",f)
+        set("LFGBROWSE_ACTIVITY_HEADER","Activities %d")
+        set("LFGBROWSE_ACTIVITY_HEADER_DEFAULT","Any")
+        local function dropdown(m)
+            local d=Mixin(CreateFrame("Button",nil,f),m)
+            function d:SetupMenu(fn) self.menu=fn end
+            function d:SetDefaultText(text) self.default=text end
+            function d:SetSelectionTranslator(fn) self.translate=fn end
+            function d:OverrideText(text) self.header=text end
+            return d
+        end
+        local cat,act=dropdown(LFGBrowseCategoryDropdownMixin),dropdown(LFGBrowseActivityDropdownMixin)
+        f.CategoryDropdown,f.ActivityDropdown=cat,act
+        act.ResetButton=CreateFrame("Button",nil,act)
+        cat:OnLoad()
+        act:OnLoad()
+        T.eq(cat:GetValue(),0)
+        T.eq(act.header,"Any")
+        T.eq(cat.translate({text="Quest"}),"Quest")
+        local rows={
+            [1]={categoryID=4,groupFinderActivityGroupID=8,shortName="A",orderIndex=2},
+            [2]={categoryID=4,groupFinderActivityGroupID=8,shortName="",fullName="B",orderIndex=1},
+            [3]={categoryID=5,groupFinderActivityGroupID=0,shortName="C"},
+        }
+        H.stub(C_LFGList,"GetActivityInfoTable",function(id) return rows[id] end)
+        set("LFGUtil_GetFilteredActivities",function(id) return id==4 and {1,2} or {} end)
+        cat:SetValue(4)
+        set("LFG_LIST_INDENT","  %s")
+        H.stub(C_LFGList,"GetActivityGroupInfo",function() return "Group",1 end)
+        local menu={}
+        act.menu(act,{SetTag=function(_,tag) T.eq(tag,"MENU_LFG_BROWSE_ACTIVITY") end,
+            CreateCheckbox=function(_,text,get,choose,id) menu[#menu+1]={text,get,choose,id} end})
+        T.eq(menu[2][1],"  B")
+        T.eq(menu[2][4],2)
+        menu[2][3](2)
+        T.ok(menu[1][2](8))
+        menu[2][3](2)
+        act:ValueToggleSelected(2)
+        T.eq(act.header,"B")
+        T.eq(act.ResetButton:IsShown(),client=="era")
+        act:SetAllValuesForActivityGroup(8,true)
+        T.same(act.selectedValues,{2,1})
+        T.eq(act.header,"Activities 2")
+        T.ok(act:IsAnyValueSelectedForActivityGroup(8))
+        T.same(LFGUtil_OrganizeActivitiesByActivityGroup({1,2})[8],{2,1})
+        act:SetAllValuesForActivityGroup(8,false)
+        T.eq(act:IsAnyValueSelectedForActivityGroup(8),false)
+        for _,key in ipairs({"GroupInviteButton","SendMessageButton","RefreshButton","SearchingSpinner","NoResultsFound"}) do
+            f[key]=CreateFrame("Button")
+        end
+        local selected,searches
+        f.selectionBehavior={
+            HasSelection=function() return selected~=nil end,
+            GetSelectedElementData=function() return {selected} end,
+            ClearSelections=function() selected=nil end,
+        }
+        f.ScrollBox={RemoveDataProvider=function(self) self.rows=nil end,SetDataProvider=function(self,p) self.rows=p end}
+        H.stub(C_LFGList,"Search",function(id,filter,preferred,lang,cross,advanced,ids)
+            T.eq(id,4)
+            T.eq(cross,false)
+            searches=(searches or 0)+1
+            T.same(ids,searches==1 and {1,2} or {2})
+        end)
+        LFGBrowseSearchButton_OnClick()
+        LFGBrowse_DoSearch()
+        T.eq(searches,1)
+        T.ok(f.SearchingSpinner:IsShown())
+        T.eq(f.RefreshButton:IsEnabled(),false)
+        H.stub(C_LFGList,"GetFilteredSearchResults",function() return 0,{} end)
+        f:OnEvent("LFG_LIST_SEARCH_FAILED")
+        T.ok(f.searchFailed and f.NoResultsFound:IsShown() and f.RefreshButton:IsEnabled())
+        H.stub(C_LFGList,"GetActiveEntryInfo",function() return {activityIDs={0,2,3}} end)
+        f:SearchActiveEntry()
+        T.eq(searches,2)
+        T.same(act.selectedValues,{2})
+        local result={numMembers=1,leaderName="Lead",activityIDs={2},hasSelf=false}
+        H.stub(C_LFGList,"GetSearchResultInfo",function(id) if id==7 then return result end end)
+        H.stub(C_LFGList,"GetFilteredSearchResults",function() return 1,{7} end)
+        f:OnEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+        T.eq(f.searchFailed,false)
+        T.ok(f.ScrollBox.rows)
+        T.eq(f.NoResultsFound:IsShown(),false)
+        selected=client=="era" and {resultID=7} or {data={resultID=7}}
+        f:UpdateButtonState()
+        T.ok(f.GroupInviteButton.inviteFunc and f.SendMessageButton:IsEnabled())
+        result.isDelisted=true
+        f:ValidateSelection()
+        T.eq(selected,nil)
+        local icons={f:CreateTexture(),f:CreateTexture(),f:CreateTexture()}
+        LFGBrowseUtil_MapRoleStatesToRoleIcons(icons,false,true,true,true,true)
+        T.eq(icons[1]:GetAtlas(),"groupfinder-icon-role-micro-heal")
+        T.eq(icons[3]:IsShown(),false)
+        local entry=CreateFrame("Button")
+        entry.Selected,entry.Highlight=icons[1],icons[2]
+        LFGBrowseSearchEntry_OnLoad(entry)
+        LFGBrowseSearchEntry_SetSelection(entry,true)
+        T.ok(entry.Selected:IsShown() and not entry.Highlight:IsShown())
+        H.stub(C_LFGList,"GetActiveEntryInfo",function() return {activityIDs={2}} end)
+        local results={
+            {hasSelf=false,numMembers=1,activityIDs={2},age=4},
+            {hasSelf=false,numMembers=1,activityIDs={3},age=20},
+            {hasSelf=true,numMembers=1,activityIDs={3},age=1},
+            {hasSelf=false,numMembers=1,activityIDs={2},age=1},
+        }
+        H.stub(C_LFGList,"GetSearchResultInfo",function(id) return results[id] end)
+        H.stub(C_LFGList,"GetSearchResultMemberCounts",function(id) return {LEADER_ROLE_TANK=id==4} end)
+        local order={1,2,3,4}
+        LFGBrowseUtil_SortSearchResults(order)
+        T.same(order,{3,4,1,2})
+        f:OnEvent("CVAR_UPDATE","disableSuggestedLevelActivityFilter")
+        T.eq(cat:GetValue(),0)
+        T.eq(act.header,"Any")
+    end)
+end
 W.finish()

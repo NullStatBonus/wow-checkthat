@@ -11,6 +11,157 @@ for _, client in ipairs({ "era", "forever" }) do
         return H.stubClient({ client = assert(H.clientSurface(client, ".")), widgets = true, gameData = true,
             level8 = true, level9 = true, uiSource = H.uiSourceDir(client), inspectUISource = inspect })
     end
+    local function talentDisplay(name,fn)
+        test("talent display: "..name.." "..client,function()
+            local source
+            local st=utilityClient(H.uiSourceDir(client) and function(_,env) source=env end)
+            st.onUIFailure=function(path) error(path) end
+            fn(function(owner,key,value)
+                H.stub(_G[owner],key,value)
+                local target=source and (owner=="_G" and source or source[owner])
+                if target and target~=_G[owner] then H.stub(target,key,value) end
+            end)
+        end)
+    end
+    talentDisplay("circle template resolves border art",function()
+        local b=CreateFrame("Button",nil,UIParent,"TalentButtonCircleTemplate")
+        T.eq(b.artSet.normal,"talents-node-circle-yellow")
+        b:UpdateStateBorder(TalentButtonUtil.BaseVisualState.Selectable)
+        T.eq(b.StateBorder:GetAtlas(),"talents-node-circle-green")
+    end)
+    talentDisplay("subtree selection, currency and offsets",function(stub)
+        local u=TalentFrameUtil
+        local tree={traitCurrencyID=9,posX=6,posY=8,isActive=true,subTreeSelectionNodeIDs={4,5}}
+        local node={activeEntry={entryID=2},entryIDs={1,2},isVisible=true,isAvailable=true,subTreeID=3,posX=9,posY=5}
+        local f={}
+        function f:GetTreeInfo() return {} end
+        function f:GetAndCacheEntryInfo(id) if id==2 then return {subTreeID=3} end end
+        function f:GetAndCacheSubTreeInfo(id) if id==3 then return tree end end
+        function f:GetAndCacheNodeInfo(id) return id==5 and node or {isVisible=true} end
+        function f:GetTreeCurrencyInfo(id) if id==9 then return {quantity=11,spent=4} end end
+        T.eq(u.GetActiveSubTreeFromSubTreeSelectionNode(f,node),3)
+        T.same(u.GetSubTreesIDsFromSubTreeSelectionNode(f,node),{3})
+        T.eq(u.GetFirstActiveSubTree(f,{2,3}),tree)
+        T.eq(u.GetFirstAvailableSubTreeSelectionNode(f,{2,3}),node)
+        T.same({u.GetNormalizedSubTreeNodePosition(f,node)},{3,-3})
+        T.eq(u.GetSubTreeCurrencyAvailable(f,3),11)
+        T.eq(u.GetSubTreeCurrencySpent(f,3),4)
+        T.eq(u.GetSubTreeCurrencySpent(f,7),0)
+        stub("C_Traits","GetTraitCurrencyInfo",function(id) return nil,nil,6,id==9 and 88 or nil end)
+        stub("C_CurrencyInfo","GetCurrencyInfo",function(id) return {iconFileID=id+10} end)
+        local icon=u.GenerateTreeCurrencyDisplayCallback(30)
+        T.eq(icon(tree,nil,40),CreateSimpleTextureMarkup(88,30,40))
+        T.eq(icon({},18),CreateSimpleTextureMarkup(16,18,24))
+    end)
+    talentDisplay("animation conditions, pooling and reset",function()
+        local state=TalentButtonAnimUtil.TalentButtonAnimState
+        local f={count=0}
+        function f:GetButtonAnimationStates() return {{state.Increased,"Plus"},{state.Increased,"Plus"}} end
+        function f:AcquireAnimation(kind,template,parent)
+            self.count=self.count+1
+            local a=Mixin(CreateFrame("Frame"),TalentDisplayAnimationMixin)
+            a.anchorPoint,a.relativePoint="CENTER","CENTER"
+            a.Anim={Play=function(s) s.play=true end,Stop=function(s) s.play=false end,IsPlaying=function(s) return s.play end}
+            a:Init(parent,template,kind)
+            self.last=a
+            return a
+        end
+        function f:ReleaseAnimation(template,a) self.released=template end
+        local b=Mixin(CreateFrame("Frame"),TalentDisplayMixin)
+        b:SetFrameLevel(80)
+        b:InitAnimations()
+        b.talentFrame=f
+        T.same(b.currAnimStates,{state.None,state.Increased,state.Infinite})
+        function b:HasIncreasedRanks() return self.increased end
+        function b:IsLocked() return self.locked end
+        function b:IsGated() return false end
+        b.entryInfo={type=Enum.TraitNodeEntryType.SpendInfinite}
+        T.eq(b:AnimStateActive(state.Infinite),true)
+        b.locked,b.increased=true,true
+        T.eq(b:AnimStateActive(state.Infinite),false)
+        b:UpdateAnimations()
+        T.eq(f.count,1)
+        T.eq(b:HasActiveAnimations(true),true)
+        T.eq(b:AnimStateActive(state.None),true)
+        T.eq(f.last:GetFrameLevel(),55)
+        f.last:SetFrameLevelCallback(function() return 19 end)
+        b:UpdateAnimations()
+        T.eq(f.last:GetFrameLevel(),19)
+        b.increased=false
+        b:UpdateAnimations()
+        T.eq(f.released,"Plus")
+        T.eq(f.last:IsPlaying(),false)
+        T.eq(b:HasActiveAnimations(),false)
+        local c=CreateFromMixins(TalentDisplayAnimationStateControllerMixin)
+        c:InitAnimations()
+        c:AddAnimation(state.Increased,f.last)
+        T.eq(c.currAnimsForAnimStates[state.Increased].Plus,f.last)
+        b:AddAnimation(state.Increased,f.last)
+        TalentButtonAnimUtil.TalentButtonAnimationReset(nil,f.last,true)
+        T.eq(f.last.template,"Plus")
+        TalentButtonAnimUtil.TalentButtonAnimationReset(nil,f.last,false)
+        T.eq(f.last.template,nil)
+        T.eq(b.currAnimsForAnimStates[state.Increased],nil)
+    end)
+    talentDisplay("commit, confirmation and purchase feedback",function(stub)
+        local f=CreateFromMixins(TalentFrameBaseMixin,AutoCommitTraitFrameMixin)
+        T.eq(f:GetFrameLevelForButton({posY=2100}),490)
+        T.eq(AutoCommitTraitUtil.GetEdgeTemplateType(Enum.TraitEdgeVisualStyle.Straight),"TalentEdgeArrowTemplate")
+        local popup,ready,commit,button=nil,true,true,{}
+        function f:GetConfigID() return 12 end
+        function f:IsCommitInProgress() return false end
+        function f:CommitConfig() return commit end
+        function f:ReportConfigCommitError() self.reported=true end
+        function f:MarkTreeDirty() self.dirty=true end
+        function f:GetTalentButtonByNodeID() return button end
+        function f:InvokeTalentButtonMethodByNodeID(method,id) self.sound={method,id} end
+        function f:GetNodeCost() return {} end
+        function f:GetCostStrings() return {} end
+        function button:PlayPurchaseCompleteEffect(_,ids) self.ids=ids end
+        function button:IsMaxed() return true end
+        function button:GetNodeInfo() return {type=Enum.TraitNodeType.Selection,flags=Enum.TraitNodeFlag.ShowExpandedSelection} end
+        local child={GetEntryID=function() return 8 end,PlayPurchaseCompleteEffect=button.PlayPurchaseCompleteEffect}
+        button.SelectionFrame={selectionFrameArray={child}}
+        f.purchaseConfirmationString="Spend?"
+        stub("C_Traits","CanEditConfig",function() return false,"locked" end)
+        stub("C_Traits","IsReadyForCommit",function() return ready end)
+        stub("C_Traits","GetTraitSystemFlags",function() return Enum.TraitSystemFlag.ShowSpendConfirmation end)
+        stub("C_Traits","GetNodeInfo",function() return {type=Enum.TraitNodeType.SubTreeSelection} end)
+        stub("C_Traits","PurchaseRank",function(config,id) return config==12 and id==4 end)
+        stub("C_Traits","SetSelection",function() return true end)
+        stub("_G","StaticPopup_IsCustomGenericConfirmationShown",function() return false end)
+        stub("_G","StaticPopup_ShowCustomGenericConfirmation",function(data) popup=data end)
+        stub("_G","UIErrorsFrame",{AddExternalErrorMessage=function() f.errorShown=true end})
+        T.same({f:IsLocked()},{true,"locked"})
+        f:PurchaseRank(4)
+        T.eq(popup.text,"Spend?")
+        T.eq(button.ids,nil)
+        popup.callback()
+        T.same(button.ids,{150,142,143})
+        T.same(f.sound,{"PlaySelectSound",4})
+        f:SetSelection(5,8)
+        T.same(child.ids,button.ids)
+        function button:IsMaxed() return false end
+        function f:GetCostStrings() return {"3 points"} end
+        function f:GetPurchaseConfirmationFormatString() return "Use %s?" end
+        f:SetSelection(6,8)
+        T.eq(popup.text,"Use 3 points?")
+        T.eq(popup.referenceKey,f)
+        T.same(f.sound,{"PlaySelectSound",5})
+        popup.callback()
+        T.same(f.sound,{"PlaySelectSound",6})
+        f.suppressSubTreeConfirmation=true
+        T.eq(f:ShouldShowConfirmation(5),false)
+        f:SetSelection(5,nil)
+        T.same(f.sound,{"PlayDeselectSound",5})
+        commit=false
+        T.eq(f:AttemptConfigOperation(function() return true end),false)
+        T.eq(f.errorShown,true)
+        T.eq(f.dirty,true)
+        ready=false
+        T.eq(f:CheckAndReportCommitOperation(),false)
+        T.eq(f.reported,true)
+    end)
     local function mapQuest(name,fn)
         test("map quests: "..name.." "..client,function()
             local source

@@ -4789,7 +4789,7 @@ end
 
 -- Blizzard_Menu/Menu.lua, MenuUtil.lua and MenuTemplates.lua. Context menus use
 -- the same descriptions as the packaged dropdown, including with local UI source.
-local function menuActions(defs, Desc, newDesc, inserters, era)
+local function menuActions(defs, Desc, newDesc, inserters, era, st)
     local g, manager, active = _G, {}
     local owners = setmetatable({}, { __mode = "k" })
     -- Blizzard_Menu/Menu.lua shares callbacks across the description tree.
@@ -4888,8 +4888,14 @@ local function menuActions(defs, Desc, newDesc, inserters, era)
             row:SetScript("OnClick", function(_, button) desc:Pick(g.MenuInputContext.MouseButton, button) end)
         end
         if desc.onEnter then row.OnEnter = function() desc.onEnter(desc.data) end end
-        for _, fn in ipairs(desc.initializers) do fn(row, desc, menu) end
+        local width, height
+        for _, fn in ipairs(desc.initializers) do
+            local w, h = fn(row, desc, menu)
+            if w and h then width, height = w, h end
+        end
+        if width then row:SetSize(width, height) end
     end
+    if st then st.menuRows = { attach = attach, initialize = initialize, description = Desc } end
     function manager:GetOpenMenu() return active end
     function manager:IsAnyMenuOpen() return active ~= nil end
     function manager:CloseMenu(menu)
@@ -11126,7 +11132,7 @@ return function(env)
             CreateFrame = function(initializer, data) return newDesc("frame", nil, { initializers = { initializer }, data = data }) end,
             CreateTemplate = function(template, initializer, data) return newDesc("template", nil, { template = template, initializers = { initializer }, data = data }) end,
         }
-        menuActions(defs, Desc, newDesc, inserters, era)
+        menuActions(defs, Desc, newDesc, inserters, era, env.st)
         for key, make in pairs(inserters) do
             Desc[key] = function(self, ...) return self:Insert(make(...)) end
         end

@@ -4,6 +4,144 @@ local ns, test, T, finish, H = dofile("tests/harness.lua")()
 local W = dofile("tests/level9_helpers.lua")(test, T, H, finish)
 local Runner, FAKE_MEASURED, withRealData, FX, ERA, FOREVER, at, ok = W.Runner, W.FAKE_MEASURED, W.withRealData, W.FX, W.ERA, W.FOREVER, W.at, W.ok
 local both, helpers, handled, HB = W.both, W.helpers, W.handled, W.HB
+for _,client in ipairs({"era","forever"}) do
+    local function check(name,fn)
+        test("unit indicators: "..client.." "..name,function()
+            T.finally(H.snapshot())
+            local dir,g=H.uiSourceDir(client)
+            local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+                level8=true,level9=true,clock={start=1},uiSource=dir,inspectUISource=dir and function(_,env) g=env end})
+            st.onUIFailure=function(path) error(path) end
+            fn(function(key,value)
+                H.stub(_G,key,value)
+                if g and g~=_G then H.stub(g,key,value) end
+            end)
+        end)
+    end
+    check("pet event routing, vehicle visibility, attack pulse and hover",function(set)
+        local f=Mixin(CreateFrame("Frame"),PetFrameMixin)
+        local attack=f:CreateTexture()
+        local p={vehicleHidesPet=true}
+        set("PlayerFrame",p)
+        set("PetAttackModeTexture",attack)
+        set("PetUsesPetFrame",function() return true end)
+        set("UnitIsVisible",function() return true end)
+        local tip=CreateFrame("Frame")
+        tip.UpdateTooltip=function(self,owner) self.owner=owner end
+        set("PartyMemberBuffTooltip",tip)
+        for _,name in ipairs({"CombatFeedback_OnUpdate","UnitFrame_OnEvent","UnitFrame_OnEnter","UnitFrame_OnLeave"}) do
+            set(name,function() end)
+        end
+        f.unit,f.attackModeCounter,f.attackModeSign="pet",0,-1
+        f.UpdateMemberAuras=function(self,info) self.info=info end
+        f:UpdateShownState()
+        assert(not f:IsShown())
+        f.isInEditMode=true
+        f:UpdateShownState()
+        assert(f:IsShown())
+        f:OnEvent("UNIT_AURA","pet",42)
+        f:OnEvent("UNIT_AURA","player",99)
+        assert(f.info==42)
+        attack:Hide()
+        f:OnEvent("PET_ATTACK_START")
+        f:OnUpdate(.625)
+        local _,g,_,a=attack:GetVertexColor()
+        assert(attack:IsShown() and f.attackModeSign==1 and g==(client=="era" and 1 or 0) and math.abs(a-105/255)<.001)
+        f:OnEvent("PET_ATTACK_STOP")
+        assert(not attack:IsShown())
+        f:OnEnter()
+        assert(tip.owner==f)
+        f:OnLeave()
+        assert(not tip:IsShown())
+    end)
+    check("health pulse respects loading, threshold, fade and combat priority",function(set)
+        local hp,max,now,disabled,full,dead,flashes=35,100,1,false,false,false,0
+        set("UnitHealth",function() return hp end)
+        set("UnitHealthMax",function() return max end)
+        set("UnitIsGhost",function() return false end)
+        set("UnitIsDead",function() return dead end)
+        set("MovieFrame",false)
+        set("CinematicFrame",false)
+        set("GetTime",function() return now end)
+        set("FlashClientIcon",function() flashes=flashes+1 end)
+        set("GetUIPanel",function(key) return key=="fullscreen" and full end)
+        set("GetCVarBool",function(key) return key=="screenEdgeFlash" or disabled end)
+        local f=Mixin(CreateFrame("Frame"),LowHealthFrameMixin)
+        f:Hide()
+        local alpha={SetFromAlpha=function(a,v) a.low=v end,SetToAlpha=function(a,v) a.high=v end}
+        f.pulseAnim={AlphaAnim=alpha,Play=function(a) a.on=true end,Stop=function(a) a.on=false end,IsPlaying=function(a) return a.on end}
+        f:OnLoad()
+        assert(f:IsShown() and alpha.high==1 and alpha.low==.15 and f.fadeStart==3)
+        f:OnEvent("VARIABLES_LOADED")
+        f:OnEvent("PLAYER_ENTERING_WORLD")
+        assert(f:IsEventRegistered("UNIT_HEALTH") and not f:IsEventRegistered("VARIABLES_LOADED"))
+        now=3.5
+        f:GetScript("OnUpdate")(f)
+        assert(alpha.high==.75)
+        hp=36
+        f:GetScript("OnUpdate")(f)
+        assert(not f:IsShown() and not f:GetScript("OnUpdate"))
+        max=0
+        assert(f:GetHealthPercent()==1)
+        full=true
+        f:OnEvent("PLAYER_REGEN_DISABLED")
+        f:SetInCombat(true)
+        assert(flashes==1 and f:IsShown() and alpha.low==.2)
+        dead=true
+        f:OnEvent("UNIT_HEALTH")
+        assert(not f:IsShown())
+        dead,full,max,hp,disabled=false,false,100,20,true
+        f:OnEvent("PLAYER_REGEN_ENABLED")
+        f:OnEvent("CVAR_UPDATE","doNotFlashLowHealthWarning")
+        assert(not f:IsEventRegistered("UNIT_HEALTH") and not f:IsShown())
+    end)
+    check("stance changes drive buttons, cooldowns, grid and visibility",function(set)
+        local n,cast,busy,mkb,grids=1,nil,false,true,0
+        set("GetNumShapeshiftForms",function() return n end)
+        set("GetShapeshiftFormInfo",function(i) return i+10,i==1,false,20+i end)
+        set("GetShapeshiftFormCooldown",function() return 2,3,1 end)
+        set("CooldownFrame_Set",function(c,start,duration) c.finish=start+duration end)
+        set("ActionBarBusy",function() return busy end)
+        set("C_ActionBar",{IsPossessBarVisible=function() return false end})
+        set("InputUtil",{IsMKBUIEnabled=function() return mkb end})
+        set("ActionBarController_GetCurrentActionBarState",function() return 0 end)
+        set("LE_ACTIONBAR_STATE_OVERRIDE",2)
+        set("CastShapeshiftForm",function(id) cast=id end)
+        set("MainMenuBar",CreateFrame("Frame"))
+        local f=Mixin(CreateFrame("Frame"),StanceBarMixin)
+        f.SetShowGrid=function(self,v) self.grid=v end
+        f.UpdateShownButtons=function() end
+        f.UpdateGridLayout=function() grids=grids+1 end
+        f.IsInDefaultPosition=function() return true end
+        f.IsSystemSettingDefault=f.IsInDefaultPosition
+        f.BackgroundArtLeft,f.BackgroundArtMiddle,f.BackgroundArtRight=f:CreateTexture(),f:CreateTexture(),f:CreateTexture()
+        local b=Mixin(CreateFrame("CheckButton"),StanceButtonMixin)
+        b.icon,b.cooldown,b.index=b:CreateTexture(),CreateFrame("Cooldown"),1
+        b:SetID(1)
+        f.actionButtons={b}
+        f:OnLoad()
+        assert(f.grid and f.numForms==0)
+        f:OnShow()
+        assert(f:IsShown() and f.lastSelected==1 and b:GetChecked() and b.spellID==21 and b.cooldown.finish==5)
+        assert(b:HasAction()==11)
+        if client=="forever" then assert(b:GetActionButtonInfo().isCastable==false) end
+        f:OnEvent("UPDATE_SHAPESHIFT_COOLDOWN")
+        assert(grids==2)
+        f:Select(2)
+        assert(cast==2 and f.lastSelected==2)
+        n,mkb=4,false
+        f:Update()
+        if client=="era" then assert(f:IsShown() and f.BackgroundArtMiddle:GetWidth()==74)
+        else assert(not f:IsShown()) end
+        busy,n=true,0
+        f:Show()
+        f:Update()
+        assert(f:IsShown())
+        busy=false
+        f:Update()
+        assert(not f:IsShown())
+    end)
+end
 do
     for _,client in ipairs({"era","forever"}) do
         local function check(name,fn)

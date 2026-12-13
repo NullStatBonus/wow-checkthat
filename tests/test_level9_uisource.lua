@@ -16,6 +16,142 @@ local function uisClient(client, source, clock)
 end
 
 for _,client in ipairs({"era","forever"}) do
+    local label="menu callbacks: "..client.." "
+    local function setup()
+        local st=uisClient(client,H.uiSourceDir(client),{start=1})
+        st.onUIFailure=function(path) error(path) end
+        local proxy=Mixin(CreateFrame("Frame"),ResizeLayoutMixin,MenuStyleMixin,MenuProxyMixin)
+        proxy.ownerRegion=UIParent
+        proxy.minimumElementWidth=10
+        proxy:OnLoad()
+        return proxy
+    end
+    test(label.."open refresh respond and release",function()
+        local proxy=setup()
+        local menu=CreateFromMixins(MenuMixin)
+        local manager={}
+        menu:Init(manager,proxy)
+        T.eq(menu:GetLevel(),0)
+        T.eq(proxy:GetOwnerRegion(),UIParent)
+        local root=MenuUtil.CreateRootMenuDescription()
+        root:SetTag("List")
+        local calls,reset=0,0
+        local item=root:CreateFrame(function(frame,desc,parent)
+            T.eq(parent,proxy)
+            T.eq(frame:GetElementDescription(),desc)
+            calls=calls+1
+            return 40,15
+        end)
+        item:AddResetter(function() reset=reset+1 end)
+        root:CreateFrame(function() return 20,8 end)
+        menu:Open(root)
+        T.eq(menu:ToDebugString(),"List")
+        T.same({menu:MeasureFrameExtents()},{40,15,30})
+        proxy:ReinitializeAll()
+        T.eq(calls,2)
+        if client=="forever" then
+            local seen={}
+            proxy:EnumerateElementDescriptions(function(i,d) seen[i]=d end)
+            T.eq(seen[1],item)
+        end
+        function manager:Respond(m,d,r) self.sent={m,d,r} end
+        function manager:ForceOpenSubmenu(m,d) self.sub={m,d} end
+        proxy:SendResponse(item,MenuResponse.Refresh)
+        T.eq(manager.sent[1],menu)
+        T.eq(manager.sent[2],item)
+        T.eq(manager.sent[3],MenuResponse.Refresh)
+        menu:ForceOpenSubmenu(item)
+        T.eq(manager.sub[2],item)
+        proxy:SetMenuDescription(MenuUtil.CreateRootMenuDescription())
+        T.eq(reset,1)
+        local reason
+        proxy:SetClosedCallback(function(frame,why) T.ok(frame:IsShown()); reason=why end)
+        menu:Close("cancel")
+        T.eq(reason,"cancel")
+        T.ok(not proxy:IsShown() and not menu.menuDescription)
+    end)
+    test(label.."grid sizes styles and edge anchors",function()
+        local proxy=setup()
+        local menu=CreateFromMixins(MenuMixin)
+        menu:Init({},proxy)
+        local root=MenuUtil.CreateRootMenuDescription()
+        root:SetGridMode(MenuConstants.HorizontalGridDirection,2,1)
+        root:SetMinimumWidth(80)
+        local grid,entered
+        local item=root:CreateFrame(function() return 18,10 end)
+        item:SetFinalizeGridLayout(function(frame,desc,parent,columns,count)
+            T.eq(desc,item)
+            T.eq(parent,proxy)
+            grid={columns,count}
+        end)
+        root:CreateFrame(function() return 21,10 end)
+        menu:Open(root,nil,function(frame) entered=frame end)
+        T.same(grid,{2,1})
+        T.eq(menu.frames[1]:GetWidth(),40)
+        menu.frames[1]:GetScript("OnEnter")(menu.frames[1])
+        T.eq(entered,menu.frames[1])
+        proxy:ClearAllPoints()
+        proxy:SetPoint("TOPLEFT",UIParent,"TOPRIGHT",3,-1)
+        H.stub(RegionUtil,"GetBounds",function() return 1,UIParent:GetRight()+5,2,1 end)
+        menu:FlipPositionIfOffscreen()
+        local p,_,r,x=proxy:GetPoint()
+        T.same({p,r,x},{"TOPRIGHT","TOPLEFT",-3})
+        local color
+        local tex={SetAllPoints=function() end,SetColorTexture=function(_,...) color={...} end}
+        local target={AttachTexture=function() return tex end}
+        BlackColorStyleMenuMixin.Generate(target)
+        T.same(color,{0,0,0,1})
+        color=nil
+        RandomColorStyleMenuMixin.Generate(target)
+        T.ok(color[1]<=.5 and color[2]<=.5 and color[3]<=.5 and color[4]==1)
+    end)
+    if client=="forever" then
+        test(label.."menu events and gamepad footer",function()
+            local proxy=setup()
+            local seen={}
+            H.stub(EventRegistry,"TriggerEvent",function(_,event,frame) if frame==proxy then seen[event]=true end end)
+            proxy:OnShow()
+            proxy:OnHide()
+            T.ok(seen["MenuProxy.OnShow"] and seen["MenuProxy.OnHide"])
+            proxy:SetupGamepad()
+            proxy:FocusGamepad()
+            T.ok(proxy.footer.inputLegend:IsShown())
+            proxy:UnfocusGamepad()
+            T.ok(not proxy.footer.inputLegend:IsShown())
+        end)
+    end
+    test(label.."scrolling collapses submenus",function()
+        local proxy=setup()
+        local menu=CreateFromMixins(MenuMixin)
+        local manager={}
+        function manager:CollapseMenusUntilLevel(level) self.level=level end
+        menu:Init(manager,proxy)
+        local root=MenuUtil.CreateRootMenuDescription()
+        root:SetScrollMode(20)
+        for i=1,3 do root:CreateFrame(function() return 22,14 end) end
+        menu:Open(root)
+        T.eq(proxy.ScrollBox:GetDataProvider():GetSize(),3)
+        proxy.ScrollBox:TriggerEvent(BaseScrollBoxEvents.OnScroll,.5,.5,.5)
+        T.eq(manager.level,0)
+        menu:Close()
+    end)
+    test(label.."scroll extent and owner close",function()
+        local proxy=setup()
+        proxy.ScrollBar:SetWidth(6)
+        proxy:InitScrollLayout(44,75)
+        T.eq(proxy.fixedWidth,60)
+        T.eq(proxy.fixedHeight,75)
+        T.ok(proxy.ScrollBox:IsShown())
+        proxy:ClearScrollLayout()
+        T.ok(not proxy.ScrollBox:IsShown() and not proxy.ScrollBar:IsShown())
+        T.eq(proxy.fixedWidth,nil)
+        local menu=MenuUtil.CreateContextMenu(UIParent,function(_,root) root:CreateButton("One") end)
+        MenuProxyMixin.Close(menu)
+        T.ok(not Menu.GetManager():IsAnyMenuOpen())
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
     local label="chat controls: "..client.." "
     -- Source Lua captures private filter callbacks and expects XML OnLoad
     -- to construct temporary windows. Exercise those packaged paths directly.
