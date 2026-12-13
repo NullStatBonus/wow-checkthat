@@ -299,6 +299,15 @@ The loader also reads the client's compatibility files when available. Their own
 A direct legacy alias uses its namespace function and shares its coverage classification.
 For example, `GetSpellQueueWindow` uses `C_Spell.GetSpellQueueWindow`.
 
+At level 9, `C_AddOnProfiler.MeasureCall` runs the callback and returns its
+measurement followed by all callback results. Use `AddMeasuredCallEvent` on
+the same namespace to record a marker in every active measurement. With UI
+source enabled, Blizzard’s `BenchmarkUtil.RunBenchmark` uses this path.
+Time advances only with the virtual clock (one million ticks per second).
+Byte counts sum increases and decreases in the local Lua heap between samples.
+They include harness overhead and miss allocations freed between samples.
+Use the client to measure actual performance.
+
 To test performance warnings at level 9, supply an engine result with `ctx.character`.
 
 ```lua

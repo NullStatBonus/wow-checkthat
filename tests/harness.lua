@@ -43,6 +43,13 @@ local function observeHooks(st)
         local name,key = path:match("^([^.]+)%.([^.]+)$")
         observe(rawget(_G,name or "_G"),key or path,path)
     end
+    -- BenchmarkUtil explicitly asks derived benchmarks to implement these.
+    for key in ("OnStart OnIterationStart OnIterationFinish OnFinish RunIteration"):gmatch("%w+") do
+        local path = "ScriptBenchmarkMixin."..key
+        if st.installedFrom[path] == "blizzard-ui" then
+            observe(rawget(_G,"ScriptBenchmarkMixin"),key,path)
+        end
+    end
     -- Reviewed empty dialog callbacks. Only observe the installed stock provider.
     local dialogs = rawget(_G, "StaticPopupDialogs")
     if not dialogs or not st.uiSource then return end

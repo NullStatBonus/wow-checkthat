@@ -5432,6 +5432,44 @@ return function(env)
     do
         local function profiler() return S.player.profiler or {} end
         d["C_AddOnProfiler.IsEnabled"] = function() return profiler().enabled ~= false end
+        -- BenchmarkUtil uses the virtual clock. Heap changes between samples
+        -- approximate Lua allocation, not the client's native allocator.
+        local active, frequency, gc = {}, 1000000, collectgarbage
+        local function heap() return math.floor(gc("count") * 1024) end
+        local function snapshot(call, bytes)
+            local delta = bytes - call.bytes
+            call.bytes = bytes
+            call.allocated = call.allocated + math.max(0, delta)
+            call.freed = call.freed + math.max(0, -delta)
+            local ticks = math.floor((now() - call.start) * frequency + .5)
+            return { elapsedTicks = ticks, elapsedMilliseconds = ticks * 1000 / frequency,
+                allocatedBytes = call.allocated, deallocatedBytes = call.freed }
+        end
+        d["C_AddOnProfiler.GetTicksPerSecond"] = function() return frequency end
+        d["C_AddOnProfiler.AddMeasuredCallEvent"] = function(name)
+            need(type(name) == "string", "Usage: C_AddOnProfiler.AddMeasuredCallEvent(name)")
+            if #active == 0 then return end
+            local bytes = heap()
+            for _, call in ipairs(active) do
+                local event = snapshot(call, bytes)
+                event.name = name
+                call.events[#call.events + 1] = event
+            end
+        end
+        local function finish(ok, ...)
+            local call = active[#active]
+            active[#active] = nil
+            if not ok then error((...), 0) end
+            local result = snapshot(call, heap())
+            result.events = call.events
+            return result, ...
+        end
+        d["C_AddOnProfiler.MeasureCall"] = function(fn, ...)
+            local call = { start = now(), allocated = 0, freed = 0, events = {} }
+            active[#active + 1] = call
+            call.bytes = heap()
+            return finish(pcall(fn, ...))
+        end
         -- The engine decides when to warn. Keep the supplied observation
         -- until the next player update. Blizzard's UI suppresses repeats.
         d["C_AddOnProfiler.CheckForPerformanceMessage"] = function()

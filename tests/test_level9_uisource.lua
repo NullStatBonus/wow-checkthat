@@ -319,6 +319,63 @@ for _,client in ipairs({"era","forever"}) do
     local function sample(kind,name)
         return {type=kind,addOnName=name,metric=Enum.AddOnProfilerMetric.PeakTime,metricValue=40,thresholdValue=30}
     end
+    test("profiler calls: "..client.." preserves nils, nested events and errors",function()
+        local st=uisClient(client,false,{start=1,precise=true})
+        local p=C_AddOnProfiler
+        p.AddMeasuredCallEvent("outside")
+        local inner
+        local function measured(...)
+            T.eq(select("#",...),3)
+            local a,b,c=...
+            T.eq(a,1); T.eq(b,nil); T.eq(c,3)
+            st.advance(.125)
+            p.AddMeasuredCallEvent("first")
+            inner=p.MeasureCall(function()
+                st.advance(.25)
+                p.AddMeasuredCallEvent("both")
+            end)
+            T.raises(function() p.MeasureCall(function() error("benchmark fault") end) end,"benchmark fault")
+            p.AddMeasuredCallEvent("last")
+            return nil,42,nil
+        end
+        local function check(...)
+            T.eq(select("#",...),4)
+            local result,a,b,c=...
+            T.eq(a,nil); T.eq(b,42); T.eq(c,nil)
+            T.eq(result.elapsedMilliseconds,375)
+            T.eq(result.elapsedTicks,p.GetTicksPerSecond()*.375)
+            T.eq(#result.events,3)
+            T.eq(result.events[1].elapsedMilliseconds,125)
+            T.eq(result.events[2].name,"both")
+            T.eq(result.events[2].elapsedTicks,result.elapsedTicks)
+            T.eq(result.events[3].name,"last")
+            T.eq(#inner.events,1)
+            T.eq(inner.events[1].elapsedMilliseconds,250)
+            T.ok(inner.events[1]~=result.events[2])
+            T.ok(result.allocatedBytes>=result.events[1].allocatedBytes)
+            T.ok(result.deallocatedBytes>=result.events[1].deallocatedBytes)
+        end
+        check(p.MeasureCall(measured,1,nil,3))
+        T.eq(#p.MeasureCall(function() end).events,0)
+    end)
+    if H.uiSourceDir(client) then
+        test("profiler calls: "..client.." stock benchmark executes each iteration",function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            T.eq(st.installedFrom["BenchmarkUtil.RunBenchmark"],"blizzard-ui")
+            st.onUIFailure=function(path) error(path) end
+            local bench=Mixin({total=0},ScriptBenchmarkMixin)
+            function bench:RunIteration(n)
+                self.total=self.total+n
+                C_AddOnProfiler.AddMeasuredCallEvent("iteration")
+            end
+            local rows=BenchmarkUtil.RunBenchmark(bench,3,4)
+            T.eq(bench.total,12)
+            T.eq(#rows,3)
+            T.eq(rows[3].events[1].name,"iteration")
+            T.ok(st.emptyHooks[ScriptBenchmarkMixin.RunIteration])
+            T.ok(st.emptyHooks[ScriptBenchmarkMixin.OnStart])
+        end)
+    end
     test("profiler messages: "..client.." nil, invalid, disabled and copied warning state",function()
         local st=uisClient(client,false)
         local check=C_AddOnProfiler.CheckForPerformanceMessage
