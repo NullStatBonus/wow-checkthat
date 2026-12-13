@@ -64,6 +64,11 @@ end
 function M.tocFiles(text, gameTypes, ext, resolve)
     ext = ext or "lua"
     local files = {}
+    -- A game exclusion wins even when its UI family is allowed (Forever's Blizzard_PVPUI).
+    local excludedTypes = text:match("##%s*ExcludeLoadGameType:%s*([^\r\n]+)")
+    if excludedTypes then
+        for t in pairs(tagList(excludedTypes)) do if gameTypes[t] then return files end end
+    end
     local allowedTypes = text:match("##%s*AllowLoadGameType:%s*([^\r\n]+)")
     if allowedTypes then
         local matches = false

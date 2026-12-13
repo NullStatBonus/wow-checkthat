@@ -21,6 +21,7 @@ import csv
 from collections import Counter
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -102,16 +103,65 @@ def inventory_losses(before, after):
                   if after.get(key) not in rank or rank[after[key]] < rank.get(before.get(key), 0))
 
 
-def write_inventory(path, surface, names, classes, usage):
+# Only reviewed feature-specific actions and UI. Shared APIs and availability
+# checks still need to reproduce the disabled state.
+FEATURE_PATHS = {
+    "C_ClubFinder.IsEnabled": (
+        r"ClubFinder\w+|ClubFinder\w+\.\w+|ClubLookingForDropdownMixin\.\w+|"
+        r"ClubsRecruitmentDialogMixin\.\w+|GetClubFinderLink|ToggleGuildFinder|"
+        r"CommunitiesGuildFinderFrameFindAGuildButton_OnClick"),
+    "C_GuildBank.IsGuildBankEnabled": r"GuildBankTabPermissionsTab_OnClick|GuildBankFrame_LoadUI",
+    "C_GuildInfo.AreGuildEventsEnabled": r"CommunitiesCalendarButtonMixin\.On(Click|Enter|Leave)",
+    "C_GuildInfo.IsGuildReputationEnabled": r"CommunitiesGuild(FactionBar|RewardsFrame)Mixin\.\w+",
+    "C_AchievementInfo.AreGuildAchievementsEnabled": (
+        r"GuildAchievementPointDisplayMixin\.\w+|GetGuildAchievement(Members|MemberInfo|NumMembers)"),
+    "C_RecentAllies.IsSystemSupported": (
+        r"UnitPopupRecentAlly(Note|Pin)ButtonMixin\.\w+|C_RecentAllies\.(SetRecentAlly(Note|Pinned)|"
+        r"TryRequestRecentAlliesData|SearchRecentAllies)"),
+    "C_RecruitAFriend.IsSystemSupported": (
+        r"RecruitAFriend\w+Mixin\.\w+|RecruitAFriend_Try\w+|C_RecruitAFriend\.(ClaimActivityReward|"
+        r"ClaimNextReward|GenerateRecruitmentLink|RemoveRAFRecruit|RequestUpdatedRecruitmentInfo)"),
+    "C_RaidLocks.IsRaidLockExtendFeatureEnabled": r"SetSavedInstanceExtend|RaidInfoExtendButton_OnClick|SocialUIRaidInfoExtendMixin\.\w+",
+    "C_Mail.IsCODEnabled": r"SendMailCODButtonMixin\.On(Enter|Leave)",
+    "C_MerchantFrame.IsSellAllJunkEnabled": r"MerchantFrame_OnSellAllJunkButtonConfirmed|C_MerchantFrame\.SellAllJunkItems",
+    "C_PvP.IsWarModeFeatureEnabled": r"C_PvP\.(SetWarModeDesired|ToggleWarMode)",
+    "C_PlayerInfo.IsTradingPostAvailable": (
+        r"C_PerksProgram\.(RequestCartCheckout|RequestPurchase|RequestRefund|SetFrozenPerksVendorItem|"
+        r"ClearFrozenPerksVendorItem)"),
+}
+
+
+def deferred_features(build, names, capture):
+    if not build or capture.get("build") != build:
+        return {}
+    deferred = {}
+    for gate, pattern in FEATURE_PATHS.items():
+        values = [group[gate] for group in capture.values() if isinstance(group, dict) and gate in group]
+        if len(values) != 1 or not isinstance(values[0], list) or len(values[0]) != 1 or values[0][0] is not False:
+            continue
+        match = re.compile(pattern).fullmatch
+        for cat, name in names:
+            if cat not in ("api", "cApi", "tableMethods") or not match(name):
+                continue
+            # Hidden frames can still initialize, receive events and test visibility.
+            if cat == "tableMethods" and name.rsplit(".", 1)[-1].startswith((
+                    "OnLoad", "OnEvent", "OnHide", "Is", "Should", "Can", "UpdateEnabled", "SetEnabled")):
+                continue
+            deferred[cat, name] = gate
+    return deferred
+
+
+def write_inventory(path, surface, names, classes, usage, deferred=None):
+    deferred = deferred or {}
     totals = {"calls": Counter(), "tableMethods": Counter()}
     with open(path, "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
-        writer.writerow(["client", "build", "category", "name", "class", "source", "addonFamilies"])
+        writer.writerow(["client", "build", "category", "name", "class", "source", "addonFamilies", "deferredBy"])
         for cat, name in sorted(names):
             cls, source = classes.get((cat, name), ("unknown", "no probe result"))
             totals["calls" if cat in CALLS else "tableMethods"][cls] += 1
             families = usage.get(cat, {}).get(name, [0])[0] if cat in CALLS else ""
-            writer.writerow([surface["client"], surface["build"], cat, name, cls, source, families])
+            writer.writerow([surface["client"], surface["build"], cat, name, cls, source, families, deferred.get((cat, name), "")])
     return totals
 
 
@@ -287,13 +337,22 @@ def main(argv=None):
                 surface = json.load(f)
             inventory = inventory_names(surface)
             all_classes = probe(client, names + sorted(inventory.difference(names)))
-            totals = write_inventory(os.path.join(args.out, client + "-inventory.csv"), surface, inventory, all_classes, usage)
+            with open(os.path.join(ROOT, "tests", "fixtures", "CTProbe", client + "-inventory.json"), encoding="utf-8") as f:
+                deferred = deferred_features(surface["build"], inventory, json.load(f))
+            totals = write_inventory(os.path.join(args.out, client + "-inventory.csv"), surface, inventory, all_classes, usage, deferred)
+            scope = {"active": {}, "deferred": {}, "byGate": Counter(deferred.values())}
             for group, counts in totals.items():
+                off = Counter(all_classes[key][0] for key in deferred if (key[0] in CALLS) == (group == "calls"))
+                scope["deferred"][group] = off
+                scope["active"][group] = counts - off
+                print(f"{client} active {group} ({sum(counts.values()) - sum(off.values())}), deferred {sum(off.values())}: {dict(counts - off)}")
                 print("%s inventory %s (%d): %s" % (client, group, sum(counts.values()), dict(counts)))
             classes = {key: all_classes[key] for key in names}
         else:
             classes = probe(client, names)
         result = measure(usage, client, classes)
+        if args.inventory:
+            result["inventoryScope"] = scope
         if usage.get("events"):
             result["eventDelivery"] = event_delivery(client, usage["events"])
         result["target"] = target(usage, classes, args.min_families)

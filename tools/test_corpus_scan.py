@@ -112,6 +112,37 @@ class RankTest(unittest.TestCase):
 
 
 class CoverageTest(unittest.TestCase):
+    def test_scope_requires_unambiguous_build_matched_false(self):
+        gate = "C_GuildBank.IsGuildBankEnabled"
+        key = ("api", "GuildBankTabPermissionsTab_OnClick")
+        names = {key, ("cApi", gate), ("widgetMethods", key[1]), ("api", key[1] + "Other")}
+        capture = {"build": "1", "value": {gate: [False]}}
+        self.assertEqual(cov.deferred_features("1", names, capture), {key: gate})
+        self.assertFalse(cov.deferred_features("2", names, capture))
+        self.assertFalse(cov.deferred_features("1", names, dict(capture, match={gate: [True]})))
+        for value in ([0], [True], ["false"], [False, False], [], None):
+            self.assertFalse(cov.deferred_features("1", names, dict(capture, value={gate: value})))
+
+    def test_scope_preserves_classes_and_shared_calls(self):
+        ui = ("tableMethods", "ClubFinderSearchButtonMixin.OnClick")
+        shared = ("cApi", "C_ClubFinder.IsEnabled")
+        classes = {ui: ("stub", "census"), shared: ("measured", "probe")}
+        checks = {("tableMethods", "ClubFinderSearchButtonMixin." + method)
+                  for method in ("OnLoad", "OnHide", "OnEvent", "ShouldBeEnabled", "UpdateEnabledState")}
+        self.assertFalse(cov.deferred_features("1", checks, {"build": "1", "match": {shared[1]: [False]}}))
+        deferred = cov.deferred_features("1", classes, {"build": "1", "match": {shared[1]: [False]}})
+        self.assertEqual(deferred, {ui: shared[1]})
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "inventory.csv")
+            totals = cov.write_inventory(path, {"client": "era", "build": "1"}, classes, classes, {}, deferred)
+            with open(path, newline="") as f:
+                rows = {row["name"]: row for row in csv.DictReader(f)}
+        self.assertEqual(totals, {"calls": {"measured": 1}, "tableMethods": {"stub": 1}})
+        self.assertEqual(rows[ui[1]]["deferredBy"], shared[1])
+        self.assertEqual(rows[shared[1]]["deferredBy"], "")
+        self.assertEqual(rows[ui[1]]["class"], "stub")
+
+
     def test_inventory_losses_cannot_cancel_out(self):
         before = {("api", "A"): "modeled", ("api", "B"): "stub", ("tableMethods", "T.F"): "measured",
                   ("widgetMethods", "Click"): "defaulted", ("api", "Gone"): "stub"}

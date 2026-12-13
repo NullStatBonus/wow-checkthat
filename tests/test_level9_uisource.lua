@@ -2475,6 +2475,24 @@ for _, client in ipairs({ "era", "forever" }) do
     end)
 end
 
+test("feature exclusions: addon exclusions override an allowed family before resolving Lua or XML", function()
+    local U = dofile("tests/fake_uisource.lua")
+    -- Forever Blizzard_PVPUI.toc permits mainline but excludes Camelot.
+    local toc = "## AllowLoadGameType: mainline, mists\n## ExcludeLoadGameType: camelot\n[Family]/Bootstrap.lua\nPanel.xml"
+    T.same(U.tocFiles(toc, U.GAME_TYPES.forever, "any", function() error("excluded addon resolved a path") end), {})
+    T.same(U.tocFiles(toc, {mainline=true}, "any", function() return "Mainline/Bootstrap.lua" end),
+        {"Mainline/Bootstrap.lua", "Panel.xml"})
+end)
+
+test("feature exclusions: whole-addon gates and file gates have distinct scopes", function()
+    local U = dofile("tests/fake_uisource.lua")
+    -- Forever Blizzard_GroupFinder.toc excludes Camelot without an addon allow list.
+    local toc = "## ExcludeLoadGameType: mists, Camelot\nShared.lua\nOther.lua [ExcludeLoadGameType vanilla]"
+    T.same(U.tocFiles(toc, U.GAME_TYPES.forever), {})
+    T.same(U.tocFiles(toc, U.GAME_TYPES.era), {"Shared.lua"})
+    T.same(U.tocFiles("## AllowLoadGameType: classic, camelot\nVanillaStyle.lua", U.GAME_TYPES.forever), {"VanillaStyle.lua"})
+end)
+
 test("feat/l9-uisource: the TOC reader takes a client's game types, drops [Family] paths and keeps order", function()
     local U = dofile("tests/fake_uisource.lua")
     local toc = io.open(UIS .. "/Interface/AddOns/Blizzard_SharedXMLBase/Blizzard_SharedXMLBase.toc"):read("*a")
