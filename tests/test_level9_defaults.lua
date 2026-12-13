@@ -3148,6 +3148,55 @@ test("client primitives: forbidden masks are idempotent and secret anchor state 
     end, FOREVER), "returned [3|true|true|false|true|true|false|false]")
 end)
 
+for _, client in ipairs({ "era", "forever" }) do
+    local function strings()
+        T.finally(H.snapshot())
+        H.stubClient({ client = H.clientSurface(client, "."), widgets = true, level8 = true, level9 = true,
+            gameData = true, addonsRoot = ".", uiSource = H.uiSourceDir(client) })
+        return C_StringUtil
+    end
+    test("client primitives: text numbers and ASCII space runs "..client, function()
+        local s = strings()
+        T.eq(s.FloorToNearestString(-1.1), "-2")
+        T.eq(s.FloorToNearestString(1.9), "1")
+        T.eq(s.RoundToNearestString(-1.5), "-2")
+        T.eq(s.RoundToNearestString(1.5), "2")
+        T.eq(s.RoundToNearestString(-0.2), "0")
+        T.eq(s.RemoveContiguousSpaces("    a  b   \t    é     ", 2), "  a  b  \t  é   ")
+        T.eq(s.RemoveContiguousSpaces(" X \n Y ", 0), "X\nY")
+    end)
+    test("client primitives: text link display and retention flags "..client, function()
+        local strip = strings().StripHyperlinks
+        local text = "|cff112233|Hitem:1|h[Gem]|h|r|n|A:icon:1:1|a|T123:8|t"
+        T.eq(strip(text), "Gem|n")
+        T.eq(strip(text, true, false, true, true), "|cff112233Gem|r|A:icon:1:1|a")
+        T.eq(strip(text, false, true, false, false, true), "[Gem]|n|T123:8|t")
+        T.eq(strip("|cnIQ3:[Gem]|r ||n\n|Tunfinished", false, false, true), "Gem ||n\n|Tunfinished")
+    end)
+    test("client primitives: text file IDs use the client path resolver "..client, function()
+        strings()
+        local asset = C_UIFileAsset.GetFileID
+        local path = "Interface/AddOns/CheckThat/Media/icon.tga"
+        T.eq(asset(134400), 134400)
+        T.eq(asset(path), GetFileIDFromPath(path))
+        T.ok(asset(path) ~= nil)
+        T.eq(asset("Interface/AddOns/CheckThat/Media/unknown.tga"), nil)
+        T.eq(asset("Interface/AddOns/CheckThat/../CheckThat/Media/icon.tga"), nil)
+        T.eq(asset("Interface/AddOns/CheckThat/.."), nil)
+    end)
+    test("client primitives: text strips only known local textures "..client, function()
+        local s = strings()
+        local path = "Interface\\AddOns\\CheckThat\\Media\\icon.tga"
+        local keep = "|T134400:16|t|TInterface/Icons/INV_Misc_QuestionMark:12|t|A:icon:12:12|a"
+        local missing = "|TInterface/AddOns/CheckThat/Media/unknown.tga:8|t"
+        T.ok(C_UIFileAsset.IsLooseFile(path))
+        T.eq(C_UIFileAsset.IsLooseFile(134400), false)
+        T.eq(C_UIFileAsset.IsLooseFile("Interface/AddOns/CheckThat/../CheckThat/Media/icon.tga"), false)
+        T.eq(s.StripTextureMarkupForLooseFiles("a|T"..path..":8|tb"..keep..missing), "ab"..keep..missing)
+        T.eq(s.StripTextureMarkupForLooseFiles("||T"..path.."|t"), "||T"..path.."|t")
+    end)
+end
+
 test("client primitives: text escapes preserve valid UTF-8 and reject malformed sequences byte by byte", function()
     for _, toc in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function()

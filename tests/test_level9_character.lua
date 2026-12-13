@@ -5285,6 +5285,63 @@ test("bag state: split stacks conserve items on placement, cancellation and dele
     end
 end)
 
+test("cursor location: bag and gear pickups identify the held instance without consuming it", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            ctx.character({ bags = { [0] = { size = 3, slots = { { id = 2589, count = 4 }, { id = 2589 } } } },
+                equipment = { [5] = { id = 10001 } } })
+            local get = C_Cursor.GetCursorItem
+            assert(select("#", get()) == 0, "empty cursor")
+            local original = ItemLocation:CreateFromBagAndSlot(0, 1)
+            local guid = C_Item.GetItemGUID(original)
+            C_Container.PickupContainerItem(0, 1)
+            local loc = get()
+            assert(loc and loc:IsEqualTo(original) and C_Item.IsLocked(loc), "bag source")
+            loc:SetBagAndSlot(0, 2)
+            assert(C_Item.GetItemGUID(get()) == guid, "mutating a result changed the cursor")
+            C_Container.PickupContainerItem(0, 3)
+            assert(select("#", get()) == 0 and C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(0, 3)) == guid)
+            C_Container.SplitContainerItem(0, 3, 2)
+            assert(C_Item.GetItemGUID(get()) == guid and C_Item.GetStackCount(get()) == 4, "split source")
+            ClearCursor()
+            assert(select("#", get()) == 0)
+            PickupInventoryItem(5)
+            ctx.character({ bags = {} })
+            local gear = get()
+            assert(gear and gear:GetEquipmentSlot() == 5 and C_Item.GetItemID(gear) == 10001, "gear source")
+            ctx.character({ equipment = { [5] = { id = 10001 } } })
+            assert(not CursorHasItem(), "stale gear pickup")
+            return select("#", get())
+        end, client), "returned [0]")
+    end
+end)
+
+test("cursor location: no invented slot for an ID, a spell or a stale source", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local function seed() ctx.character({ bags = { [0] = { slots = { { id = 2589 } } } } }) end
+            seed()
+            local get = C_Cursor.GetCursorItem
+            C_Item.PickupItem(2589)
+            assert(CursorHasItem() and select("#", get()) == 0)
+            ClearCursor()
+            ctx.character({ cursor = { type = "spell", id = 123 } })
+            assert(GetCursorInfo() == "spell" and select("#", get()) == 0)
+            ClearCursor()
+            C_Container.PickupContainerItem(0, 1)
+            local guid = C_Item.GetItemGUID(get())
+            seed()
+            local loc = ItemLocation:CreateFromBagAndSlot(0, 1)
+            local fresh = C_Item.GetItemGUID(loc)
+            assert(guid and guid ~= fresh and not CursorHasItem() and select("#", get()) == 0)
+            DeleteCursorItem()
+            ctx.advance(0)
+            assert(C_Item.GetItemGUID(loc) == fresh, "stale cursor deleted replacement")
+            return select("#", get())
+        end, client), "returned [0]")
+    end
+end)
+
 test("item identity: GUIDs follow moves and splits and expire on deletion or replacement", function()
     for _, client in ipairs({ ERA, FOREVER }) do
         T.eq(ok(9, function(ctx)
@@ -5774,6 +5831,61 @@ test("quest queries resolve the log by ID across headers, objectives and withhel
             IsQuestSequenced(45), objective, GetQuestObjectiveInfo(45, 2) == nil, HaveQuestRewardData(45),
             log.ShouldShowQuestRewards(45), log.ShouldShowQuestRewards(404))
     end, FOREVER), "returned [9|21|9|0|3|1|nil|14|true|true|Gather|item|false|1|3|true|true|false|false]")
+end)
+
+for _, toc in ipairs({ ERA, FOREVER }) do
+    local label = "quest reward gaps: " .. (toc == ERA and "era " or "forever ")
+    test(label .. "spell metadata uses quest and spell IDs and survives offer, log and turn-in", function()
+        T.eq(ok(9, function(ctx)
+            local q = C_QuestInfoSystem
+            ctx.character({ quests = { selected = 1, { id = 21, title = "Other", rewardSpells = {}, choiceCurrencies = { { currencyID = 2 } } } },
+                questgiver = { available = { { id = 44, title = "Find", rewardSpells = { 133, 116 },
+                    rewardSpellInfo = { [133] = { name = "Spark", texture = 45, type = Enum.QuestCompleteSpellType.Spell,
+                        isSpellLearned = true, hideSpellLearnText = true } }, rewardCurrencies = { { currencyID = 4 } },
+                    hasShortExpirationWarning = true, shouldToastCompletion = true } }, active = { { id = 44, title = "Find" } } } })
+            local before = J(q.HasQuestRewardSpells(), q.HasQuestRewardCurrencies(), q.HasQuestRewardSpells(44),
+                q.HasQuestRewardCurrencies(44), q.GetQuestRewardSpellInfo(21, 133) == nil)
+            SelectAvailableQuest(1)
+            local info = q.GetQuestRewardSpellInfo(nil, 133)
+            local offer = J(info.name, info.texture, info.type, info.isSpellLearned, info.hideSpellLearnText, info.isTradeskill,
+                q.GetQuestRewardSpellInfo(44, 1) == nil, q.GetQuestRewardSpellInfo(44, 116) == nil)
+            info.name, info.spellID = "changed", 133
+            q.GetQuestRewardSpells(44)[1] = 77
+            AcceptQuest()
+            SelectActiveQuest(1)
+            local active = q.GetQuestRewardSpellInfo(nil, 133)
+            return J(before, offer, active.name, active.spellID == nil, q.GetQuestRewardSpells()[1], q.HasQuestRewardCurrencies(),
+                q.GetQuestHasShortExpirationWarning(), q.GetQuestShouldToastCompletion(), q.GetQuestShouldToastCompletion(21))
+        end, toc), "returned [false|false|true|true|true|Spark|45|5|true|true|false|true|true|Spark|true|133|true|true|true|false]")
+    end)
+    test(label .. "warning and toast flags are independent of timers and unknown quests", function()
+        T.eq(ok(9, function(ctx)
+            local q = C_QuestInfoSystem
+            ctx.character({ quests = { selected = 1, { id = 55, title = "Offer", hasShortExpirationWarning = true },
+                { id = 56, title = "Timer", timeLeft = 3, shouldToastCompletion = true } } })
+            return J(q.GetQuestHasShortExpirationWarning(), q.GetQuestShouldToastCompletion(),
+                q.GetQuestHasShortExpirationWarning(56), q.GetQuestShouldToastCompletion(56),
+                q.HasQuestRewardCurrencies(999), q.HasQuestRewardSpells(999), q.GetQuestHasShortExpirationWarning(999),
+                q.GetQuestShouldToastCompletion(999), q.GetQuestRewardSpellInfo(999, 133) == nil)
+        end, toc), "returned [true|false|false|true|false|false|false|false|true]")
+    end)
+end
+
+test("quest reward gaps: forever favor only clamps when requested, including a full cycle", function()
+    T.eq(ok(9, function(ctx)
+        ctx.character({ quests = { selected = 1, { id = 1, title = "First", rewardFavor = 75, rewardFavorRemaining = 20 },
+            { id = 2, title = "Second", rewardFavor = 5, rewardFavorRemaining = 0 },
+            { id = 3, title = "Third", rewardFavor = 5 } } })
+        local favor = C_QuestInfoSystem.GetQuestLogRewardFavor
+        return J(favor(), favor(1, false), favor(1, true), favor(2, true), favor(3, true), favor(404, true))
+    end, FOREVER), "returned [75|75|20|0|5|0]")
+end)
+
+test("quest reward gaps: malformed reward records are rejected at fixture intake", function()
+    charError({quests={{title="Bad",rewardSpells={1},rewardSpellInfo={[1]={texture=1,name="Fire",type=5,isBoostSpell=1}}}}}, "isBoostSpell")
+    charError({quests={{title="Bad",rewardSpells={2},rewardSpellInfo={[1]={texture=1,name="Fire",type=5}}}}}, "rewardSpells")
+    charError({questgiver={available={{title="Bad",shouldToastCompletion=1}}}}, "shouldToastCompletion")
+    charError({quests={{title="Bad",rewardFavorRemaining=-1}}}, "rewardFavorRemaining")
 end)
 
 test("quest queries keep active quest details after acceptance and close without paying", function()

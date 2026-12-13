@@ -313,6 +313,10 @@ With matching local UI source, test static chat configuration callbacks and comb
 
 For popup tests, register an addon dialog with `StaticPopup_AddDefinition`. Use `StaticPopup_CheckQueuedDialogs()` to advance the queue after the previous dialog closes. Advance the fake clock to test timeouts and delayed buttons. Assert the callback result as well as visibility.
 
+On both clients, quest log and questgiver rows can include `rewardSpells={133}` and `rewardSpellInfo={[133]={name="Spark",texture=45,type=Enum.QuestCompleteSpellType.Spell}}`. Use `rewardCurrencies` for currency rows. Set `hasShortExpirationWarning` and `shouldToastCompletion` explicitly to test the corresponding UI. Forever also reads `rewardFavor` and optional `rewardFavorRemaining` for capped reward previews.
+
+Replacing `bags` or `equipment` with `ctx.character` creates new item instances. This clears a pickup from the replaced storage unless the same update supplies a cursor. Use `C_Container.PickupContainerItem` or `PickupInventoryItem` to give the cursor an exact source for `C_Cursor.GetCursorItem()`.
+
 On Forever, seed offers with `ctx.character({questgiver={available={{id=7, title="Scout", adventure=true, normalizedX=.2, normalizedY=.5}}}})`. Add `zoneChoice=true` for a zone choice. Use `ctx.state({adventureMap={mapID=91, insets={{mapID=17, detailTiles={71,84}}}}, adventureJournal={canBeShown=true, pages={{{title="Scout", action="AJ_QUEST_LOG_OPEN", questID=7, uiMapID=9}}}}})`. Map inset and tile indices start at one. The journal page offset starts at zero. Supply up to three suggestions per page in the desired order.
 
 At level 9, inspect the second return from `Settings.RegisterVerticalLayoutCategory` with `layout:GetInitializers()`. Register the category before opening it. Check `ctx.state().settingsPanel.category` and `.element` after `Settings.OpenToCategory(id, element)`. The request is observable even if the category is unknown. A request alone does not prove the page appeared. Incomplete slider and dropdown fixtures can still return initializers with lower confidence.

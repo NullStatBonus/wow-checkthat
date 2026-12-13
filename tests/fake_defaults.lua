@@ -280,6 +280,7 @@ return function(env)
                 local _, slashes = flat:gsub("/", "")
                 return flat:match("%.%w+$") ~= nil or slashes >= 2
             end
+            if rel:find("%z") or ("/" .. rel .. "/"):find("/../", 1, true) then return false end
             if l9 and rel:lower():match("%.toc$") then return false end
             if env.addonsRoot and env.io then
                 local base = env.addonsRoot .. "/" .. rel

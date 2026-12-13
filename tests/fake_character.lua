@@ -35,6 +35,34 @@ local function validateIDs(key,list)
     for i=1,n do need(list[i] ~= nil,key.." needs a dense list") end
 end
 
+local function questRewards(q)
+    for _, key in ipairs({ "hasShortExpirationWarning", "shouldToastCompletion" }) do
+        need(q[key] == nil or type(q[key]) == "boolean", "quest." .. key .. " must be boolean")
+    end
+    for _, key in ipairs({ "rewardFavor", "rewardFavorRemaining" }) do
+        local value = q[key]
+        need(value == nil or (type(value) == "number" and value >= 0 and value < math.huge),
+            "quest." .. key .. " must be a nonnegative amount")
+    end
+    if q.rewardSpellInfo == nil then return end
+    need(type(q.rewardSpellInfo) == "table", "quest.rewardSpellInfo needs a table keyed by spell ID")
+    validateIDs("quest.rewardSpells", q.rewardSpells)
+    local listed = {}
+    for _, id in ipairs(q.rewardSpells or {}) do listed[id] = true end
+    for id, info in pairs(q.rewardSpellInfo) do
+        need(listed[id], "quest.rewardSpellInfo keys must appear in rewardSpells")
+        need(isID(id) and type(info) == "table" and type(info.name) == "string" and isID(info.texture),
+            "quest.rewardSpellInfo needs a spell ID, name and texture")
+        need(type(info.type) == "number" and info.type >= 0 and info.type <= 11 and info.type % 1 == 0,
+            "quest.rewardSpellInfo.type must be a QuestCompleteSpellType")
+        need(info.garrFollowerID == nil or isID(info.garrFollowerID), "quest.rewardSpellInfo.garrFollowerID must be an ID")
+        for _, key in ipairs({ "isTradeskill", "isSpellLearned", "hideSpellLearnText", "isBoostSpell", "genericUnlock" }) do
+            if info[key] == nil then info[key] = false end
+            need(type(info[key]) == "boolean", "quest.rewardSpellInfo." .. key .. " must be boolean")
+        end
+    end
+end
+
 local function validatePowerByType(rows)
     if rows == nil then return end
     if type(rows) ~= "table" then error("powerByType needs a table", 0) end
@@ -5944,7 +5972,8 @@ return function(env)
         local _, logged = byId(q.id)
         if logged then
             for _, key in ipairs({ "rewards", "choices", "rewardXP", "rewardMoney", "required", "requiredMoney", "requiredCurrencies",
-                "description", "rewardText", "frequency", "weekly", "daily", "rewardSpells", "showRewards", "rewardData", "trivial" }) do
+                "description", "rewardText", "frequency", "weekly", "daily", "rewardSpells", "showRewards", "rewardData", "trivial",
+                "rewardSpellInfo", "rewardCurrencies", "rewardFavor", "rewardFavorRemaining", "hasShortExpirationWarning", "shouldToastCompletion" }) do
                 if q[key] == nil then q[key] = logged[key] end
             end
         end
@@ -6388,6 +6417,36 @@ return function(env)
         d["C_QuestInfoSystem.GetQuestRewardSpells"] = function(id)
             local q = knownQuest(id)
             if q and q.rewardSpells then return copy(q.rewardSpells) end
+        end
+        -- QuestInfoSystemDocumentation and QuestRewardsDocumentation. QuestInfo.lua
+        -- appends spellID to the returned record, so each read needs a separate copy.
+        d["C_QuestInfoSystem.GetQuestRewardSpellInfo"] = function(id, spellID)
+            local q = knownQuest(id)
+            return copy(q and q.rewardSpellInfo and q.rewardSpellInfo[spellID])
+        end
+        d["C_QuestInfoSystem.HasQuestRewardSpells"] = function(id)
+            local q = knownQuest(id)
+            return q ~= nil and q.rewardSpells ~= nil and #q.rewardSpells > 0
+        end
+        d["C_QuestInfoSystem.HasQuestRewardCurrencies"] = function(id)
+            local q = knownQuest(id)
+            return q ~= nil and q.rewardCurrencies ~= nil and #q.rewardCurrencies > 0
+        end
+        d["C_QuestInfoSystem.GetQuestHasShortExpirationWarning"] = function(id)
+            local q = knownQuest(id)
+            return q ~= nil and q.hasShortExpirationWarning == true
+        end
+        d["C_QuestInfoSystem.GetQuestShouldToastCompletion"] = function(id)
+            local q = knownQuest(id)
+            return q ~= nil and q.shouldToastCompletion == true
+        end
+        if client == "forever" then
+            d["C_QuestInfoSystem.GetQuestLogRewardFavor"] = function(id, clamp)
+                local q = knownQuest(id)
+                local amount = q and q.rewardFavor or 0
+                if clamp and q and q.rewardFavorRemaining then return math.min(amount, q.rewardFavorRemaining) end
+                return amount
+            end
         end
         d.IsCurrentQuestFailed = function() local q = questTextEntry(); return q ~= nil and q.failed == true end
         d.IsActiveQuestTrivial = function(i) local q = listOf("active")[i]; return q ~= nil and q.trivial == true end
@@ -12289,6 +12348,7 @@ return function(env)
         for i, q in ipairs(v) do
             need(type(q) == "table" and q.title, "quest " .. i .. " needs a title")
             out[i] = copy(q)
+            questRewards(out[i])
             if q.timeLeft ~= nil then
                 need(type(q.timeLeft) == "number" and q.timeLeft >= 0, "quest.timeLeft is seconds remaining")
                 need(q.totalTime == nil or type(q.totalTime) == "number" and q.totalTime >= q.timeLeft, "quest.totalTime must cover timeLeft")
@@ -12765,8 +12825,12 @@ return function(env)
         local out = copy(v)
         out.available, out.active = out.available or {}, out.active or {}
         for _, list in ipairs({ out.available, out.active }) do
-            for i, q in ipairs(list) do need(type(q) == "table" and q.title, "questgiver quest " .. i .. " needs a title") end
+            for i, q in ipairs(list) do
+                need(type(q) == "table" and q.title, "questgiver quest " .. i .. " needs a title")
+                questRewards(q)
+            end
         end
+        if type(out.current) == "table" then questRewards(out.current) end
         return out
     end
     build.craft = build.tradeskill
@@ -13115,6 +13179,13 @@ return function(env)
                 if not ok then error(("ctx.character: %s: %s"):format(a, tostring(v)), 0) end
                 nextS[a] = { v = v }
             end
+        end
+        -- Rebuilding a storage area replaces every instance, even when IDs match.
+        -- A stale pickup must not move or delete the replacement.
+        local from = S.cursor and S.cursor.type == "item" and S.cursor.from
+        if from and not nextS.cursor and not spec.reset then
+            local area = from.bag and "bags" or from.equip and (from.equip > 19 and "bags" or "equipment")
+            if nextS[area] then nextS.cursor = {} end
         end
         pending = {}
         if spec.reset then

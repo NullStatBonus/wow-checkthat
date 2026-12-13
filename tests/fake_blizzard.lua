@@ -12298,6 +12298,23 @@ return function(env)
         -- UnitHealPredictionCalculatorAPI). Unmeasured and chosen (gap U5): the real ones are userdata the client keeps; these are tables with the
         -- documented methods and an idle answer (a zero duration, no heals). A method the documentation lacks stays missing.
         local function getTime() local g = rawget(_G, "GetTime"); return type(g) == "function" and g() or 0 end
+        -- LuaDurationClockAPI and LuaDurationManualClockAPI. A manual clock
+        -- advances only on explicit calls and can drive several durations.
+        local Clock, times = {}, setmetatable({}, { __mode = "k" })
+        Clock.__index = Clock
+        function Clock:GetTime() return times[self] end
+        function Clock:SetTime(time)
+            if type(time) ~= "number" then error("expected a clock time", 2) end
+            times[self] = time
+        end
+        function Clock:ResetTime() times[self] = 0 end
+        function Clock:AdvanceTime(delta) times[self] = times[self] + delta end
+        function Clock:RewindTime(delta) times[self] = times[self] - delta end
+        defs["C_DurationUtil.CreateManualClock"] = function()
+            local clock = setmetatable({}, Clock)
+            clock:ResetTime()
+            return clock
+        end
         local DUR, durState = {}, setmetatable({}, { __mode = "k" })
         DUR.__index = DUR
         local function newDuration()
@@ -12311,15 +12328,20 @@ return function(env)
         local function durElapsed(o)
             local s = durState[o]
             if s.total <= 0 then return 0 end
-            if s.elapsed then return math.max(0, math.min(s.total, s.elapsed())) end
-            return math.max(0, math.min(s.total, (getTime() - s.start) * s.mod))
+            if s.elapsed and not s.clock then return math.max(0, math.min(s.total, s.elapsed())) end
+            return math.max(0, math.min(s.total, (o:GetClockTime() - s.start) * s.mod))
         end
-        function DUR:SetTimeFromStart(start, duration, mod) durState[self] = { start = start or 0, total = duration or 0, mod = mod or 1 } end
-        function DUR:SetTimeFromEnd(finish, duration, mod) durState[self] = { start = (finish or 0) - (duration or 0), total = duration or 0, mod = mod or 1 } end
-        function DUR:SetTimeSpan(start, finish) durState[self] = { start = start or 0, total = (finish or 0) - (start or 0), mod = 1 } end
-        function DUR:Reset() durState[self] = { start = 0, total = 0, mod = 1 } end
-        DUR.SetToDefaults = DUR.Reset
-        function DUR:Assign(other) local s = durState[other]; if s then durState[self] = { start = s.start, total = s.total, mod = s.mod, elapsed = s.elapsed } end end
+        function DUR:SetTimeFromStart(start, duration, mod)
+            durState[self] = { start = start or 0, total = duration or 0, mod = mod or 1, clock = durState[self].clock }
+        end
+        function DUR:SetTimeFromEnd(finish, duration, mod) self:SetTimeFromStart((finish or 0) - (duration or 0), duration, mod) end
+        function DUR:SetTimeSpan(start, finish) self:SetTimeFromStart(start, math.max(0, (finish or 0) - (start or 0))) end
+        function DUR:Reset() self:SetTimeFromStart(0, 0) end
+        function DUR:SetToDefaults() durState[self] = { start = 0, total = 0, mod = 1 } end
+        function DUR:Assign(other)
+            local s = durState[other]
+            if s then durState[self] = { start = s.start, total = s.total, mod = s.mod, elapsed = s.elapsed, clock = s.clock } end
+        end
         function DUR:Copy() local o = newDuration(); o:Assign(self); return o end
         function DUR:GetStartTime() return durState[self].start end
         function DUR:GetEndTime() local s = durState[self]; return s.start + s.total end
@@ -12330,17 +12352,20 @@ return function(env)
         function DUR:GetElapsedPercent() local t = durState[self].total; return t > 0 and durElapsed(self) / t or 0 end
         function DUR:GetRemainingPercent() local t = durState[self].total; return t > 0 and 1 - durElapsed(self) / t or 0 end
         function DUR:IsZero() return durState[self].total == 0 end
-        function DUR:HasStarted() local s = durState[self]; return s.total > 0 and getTime() >= s.start end
+        function DUR:HasStarted() local s = durState[self]; return s.total > 0 and self:GetClockTime() >= s.start end
         function DUR:HasExpired()
             local s = durState[self]
-            if s.elapsed then return s.total > 0 and durElapsed(self) >= s.total end
-            return s.total > 0 and getTime() >= s.start + s.total
+            if s.elapsed and not s.clock then return s.total > 0 and durElapsed(self) >= s.total end
+            return s.total > 0 and self:GetClockTime() >= s.start + s.total
         end
         function DUR:IsActive() return self:HasStarted() and not self:HasExpired() end
         function DUR:HasSecretValues() return false end
-        function DUR:GetClockTime() return getTime() end
-        function DUR:GetClock() return nil end
-        function DUR:SetClock() end
+        function DUR:GetClockTime() return times[durState[self].clock] or getTime() end
+        function DUR:GetClock() return durState[self].clock end
+        function DUR:SetClock(clock)
+            if clock ~= nil and times[clock] == nil then error("expected a duration clock or nil", 2) end
+            durState[self].clock = clock
+        end
         for _, m in ipairs({ "EvaluateElapsedDuration", "EvaluateElapsedPercent", "EvaluateRemainingDuration", "EvaluateRemainingPercent",
             "EvaluateTotalDuration" }) do DUR[m] = function() return 0 end end
         for _, m in ipairs({ "FormatElapsedDuration", "FormatRemainingDuration", "FormatTotalDuration" }) do DUR[m] = function() return "" end end

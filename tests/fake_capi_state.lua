@@ -4889,6 +4889,13 @@ return function(env)
         c.cursor = { type = "item", id = id }
         fire("CURSOR_CHANGED", false, 1, old, 0)
     end
+    def("C_Cursor.GetCursorItem", function()
+        local cur = C() and C().cursor
+        local from = cur and cur.type == "item" and cur.from
+        if not from or not (from.bag or from.equip) or not st.character.cursorSource(cur, false) then return end
+        if from.equip then return _G.ItemLocation:CreateFromEquipmentSlot(from.equip) end
+        return _G.ItemLocation:CreateFromBagAndSlot(from.bag, from.slot)
+    end)
     -- ItemSocketInfo, Reforge and ScrappingMachineUI. Selections reference
     -- the original instance. Replacing the item invalidates the selection.
     do

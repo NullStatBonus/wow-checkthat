@@ -317,6 +317,67 @@ return function(env)
         end
     end
 
+    -- StringUtilDocumentation.lua. MathUtil.lua defines Round on Era and aliases math.round on Forever.
+    local function integerText(value) return value == 0 and "0" or ("%.0f"):format(value) end
+    def("C_StringUtil.FloorToNearestString", function(value) return integerText(math.floor(value)) end)
+    def("C_StringUtil.RoundToNearestString", function(value) return integerText(_G.Round(value)) end)
+    def("C_StringUtil.RemoveContiguousSpaces", function(text, limit)
+        local count = math.max(0, math.floor(limit))
+        return (text:gsub(" +", function(run) return run:sub(1, count) end))
+    end)
+    -- UIFileAssetAPIDocumentation.lua distinguishes shipped assets from known loose files.
+    -- IsKnownFile checks the filesystem only under a configured addon root (fake_defaults.lua).
+    def("C_UIFileAsset.GetFileID", function(asset)
+        if type(asset) == "number" then return asset end
+        return _G.GetFileIDFromPath(asset)
+    end)
+    def("C_UIFileAsset.IsLooseFile", function(asset)
+        if type(asset) ~= "string" or not env.addonsRoot or not env.io then return false end
+        local path = asset:gsub("\\", "/")
+        if not path:match("^[Ii]nterface/[Aa]dd[Oo]ns/[^/]+/.+") or path:sub(-1) == "/" then return false end
+        return _G.C_UIFileAsset.IsKnownFile(path)
+    end)
+    -- Quoted pipe pairs are literal. Consume complete tags without interpreting their payload as text.
+    local function strip(text, looseOnly, color, brackets, newlines, atlases, textures)
+        local out, pos, link = {}, 1, false
+        while pos <= #text do
+            local i = text:find("|", pos, true) or (#text + 1)
+            local plain = text:sub(pos, i - 1)
+            if not looseOnly and not brackets then plain = plain:gsub("[%[%]]", "") end
+            out[#out + 1] = plain
+            if i > #text then break end
+            local code = text:sub(i + 1, i + 1)
+            local last, remove
+            if code == "|" then last = i + 1
+            elseif code == "T" then
+                local _, stop, asset = text:find("^|T([^:|]+)[^|]*|t", i)
+                last = stop
+                if last then
+                    if looseOnly then remove = _G.C_UIFileAsset.IsLooseFile(asset)
+                    else remove = not textures end
+                end
+            elseif not looseOnly then
+                if code == "A" then
+                    local _, stop = text:find("^|A[^|]*|a", i)
+                    if stop then last, remove = stop, not atlases end
+                elseif code == "H" then
+                    local _, stop = text:find("^|H[^|]*|h", i)
+                    if stop and text:find("|h", stop + 1, true) then last, remove, link = stop, true, true end
+                elseif code == "h" and link then last, remove, link = i + 1, true, false
+                elseif code == "c" then
+                    local token = text:match("^|c%x%x%x%x%x%x%x%x", i) or text:match("^|cn[%w_]+:", i)
+                    if token then last, remove = i + #token - 1, not color end
+                elseif code == "r" and not color or code == "n" and newlines then
+                    last, remove = i + 1, true
+                end
+            end
+            pos = (last or i) + 1
+            if not remove then out[#out + 1] = text:sub(i, pos - 1) end
+        end
+        return table.concat(out)
+    end
+    def("C_StringUtil.StripHyperlinks", function(text, ...) return strip(text, false, ...) end, true)
+    def("C_StringUtil.StripTextureMarkupForLooseFiles", function(text) return strip(text, true) end)
     -- StringUtilDocumentation. Consume complete UTF-8 scalars only. Invalid
     -- leading bytes and stray continuation bytes each receive their own escape.
     def("C_StringUtil.EscapeDecimalNonPrintables", function(text)
