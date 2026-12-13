@@ -16,6 +16,53 @@ local function uisClient(client, source, clock, inspect)
 end
 
 for _,client in ipairs({"era","forever"}) do
+    test("popup events: "..client.." dialog hooks and callback lifetime",function()
+        local st=uisClient(client,H.uiSourceDir(client))
+        st.onUIFailure=function(path) error(path) end
+        local events,dialogs={},{}
+        local function record(name,d)
+            events[#events+1]=name
+            dialogs[#events]=d
+        end
+        H.stub(StaticPopupDialogs,"CT_EVENTS",{
+            text="Test",button1="Accept",
+            OnShow=function(d) record("show",d) end,
+            OnHide=function(d) record("hide",d) end,
+        })
+        local manager,owner=PopupEventManager,{}
+        if client=="forever" then
+            for _,method in ipairs({"RegisterCallback","TriggerEvent","UnregisterCallback"}) do
+                T.eq(manager[method],CallbackRegistryMixin[method],method)
+            end
+            T.ok(manager.callbackTables and manager.callbackTables[1])
+            for _,event in ipairs({"PopupOpened","PopupClosed"}) do
+                T.eq(manager.Event[event],event)
+                manager:RegisterCallback(event,function(self,d)
+                    T.eq(self,owner)
+                    record(event,d)
+                end,owner)
+            end
+        else
+            T.eq(manager,nil)
+        end
+        local d=StaticPopup_Show("CT_EVENTS")
+        T.ok(d)
+        StaticPopup_Hide("CT_EVENTS")
+        if manager then
+            T.same(events,{"show","PopupOpened","hide","PopupClosed"})
+            manager:UnregisterCallback("PopupOpened",owner)
+            manager:UnregisterCallback("PopupClosed",owner)
+            T.eq(StaticPopup_Show("CT_EVENTS"),d)
+            StaticPopup_Hide("CT_EVENTS")
+            T.same(events,{"show","PopupOpened","hide","PopupClosed","show","hide"})
+        else
+            T.same(events,{"show","hide"})
+        end
+        for i=1,#events do T.eq(dialogs[i],d,events[i]) end
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
     local label="menu callbacks: "..client.." "
     local function setup()
         local st=uisClient(client,H.uiSourceDir(client),{start=1})
@@ -13770,30 +13817,25 @@ test("gamepad mode: forever popup bindings, dimming and focus return",function()
     T.eq(p:IsStaticPopupShowing(),false)
     T.eq(p,GamepadPopupHandler)
     H.stub(InputUtil,"IsGamepadUIEnabled",function() return true end)
-    local a,d=CreateFrame("Frame"),CreateFrame("Frame")
+    local a=CreateFrame("Frame")
     m:UseCustomNavigation(a)
     m:FrameShown(a)
     local clicks=0
-    local b=CreateFrame("Button",nil,d)
-    b:SetScript("OnClick",function() clicks=clicks+1 end)
-    function d:GetButton1() return b end
-    function d:OnGainGamepadFocus() self.gained=true end
-    function d:OnLoseGamepadFocus() self.lost=true end
-    d.dialogInfo,d.gamepadIcons={},{}
-    for _,key in ipairs({GAMEPAD_FACE_BOTTOM,GAMEPAD_FACE_RIGHT,GAMEPAD_FACE_LEFT,GAMEPAD_FACE_TOP,GAMEPAD_DPAD_BOTTOM}) do
-        d.gamepadIcons[key]=CreateFrame("Frame",nil,b)
-    end
-    local start,stop,events
-    events={}
+    H.stub(StaticPopupDialogs,"CT_FOCUS",{
+        text="Confirm",button1="Accept",
+        OnShow=function(d)
+            function d:OnGainGamepadFocus() self.gained=true end
+            function d:OnLoseGamepadFocus() self.lost=true end
+        end,
+        OnAccept=function() clicks=clicks+1 return true end,
+    })
+    local start,stop
     H.stub(InputUtil,"RegisterGamepadInit",function(_,fn) start=fn end)
     H.stub(InputUtil,"RegisterGamepadUninit",function(_,fn) stop=fn end)
-    H.stub(_G,"PopupEventManager",{
-        RegisterCallback=function(_,event,fn) events[event]=fn end,
-        UnregisterCallback=function(_,event) events[event]=nil end,
-    })
     p:TrackPopupFrames()
     start()
-    events.PopupOpened(p,d)
+    local d=StaticPopup_Show("CT_FOCUS")
+    local b=d:GetButton1()
     T.ok(d.gained and p.activePopup==d and GamepadMode.IsBindingGroupActive(p.gamepadBindings))
     local press=p.gamepadBindings.functions[1].func
     press(false)
@@ -13806,13 +13848,14 @@ test("gamepad mode: forever popup bindings, dimming and focus return",function()
     T.eq(d:GetAlpha(),128/255)
     T.ok(d.lost and not GamepadMode.IsBindingGroupActive(p.gamepadBindings))
     T.ok(m:FocusFrame(d))
-    d:Hide()
-    events.PopupClosed(p,d)
+    StaticPopup_Hide("CT_FOCUS")
     T.eq(m:GetActiveFrame(),a)
     T.eq(p:IsStaticPopupShowing(),false)
     T.eq(d:GetAlpha(),1)
     stop()
-    T.same(events,{})
+    StaticPopup_Show("CT_FOCUS")
+    T.eq(p:IsStaticPopupShowing(),false)
+    StaticPopup_Hide("CT_FOCUS")
 end)
 
 test("smart controls: forever direction callbacks, scroll header and recursive reset",function()

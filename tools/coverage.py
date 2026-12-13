@@ -111,7 +111,11 @@ FEATURE_PATHS = {
         r"ClubsRecruitmentDialogMixin\.\w+|GetClubFinderLink|ToggleGuildFinder|"
         r"StaticPopupDialogs\.ADD_GUILDMEMBER_WITH_FINDER_LINK\.OnExtraButton|"
         r"CommunitiesGuildFinderFrameFindAGuildButton_OnClick"),
-    "C_GuildBank.IsGuildBankEnabled": r"GuildBankTabPermissionsTab_OnClick|GuildBankFrame_LoadUI",
+    "C_GuildBank.IsGuildBankEnabled": r"GuildBankTabPermissionsTab_OnClick|GuildBankFrame_LoadUI|BuyGuildBankTab",
+    # Communities queries recipes on guild selection even without the profession column.
+    "C_TradeSkillUI.IsGuildTradeSkillsEnabled": (
+        r"(Collapse|Expand)GuildTradeSkillHeader|SetGuildTradeSkill(Category|ItemName)Filter|"
+        r"SortGuildTradeSkill|ViewGuildRecipes"),
     "C_GuildInfo.AreGuildEventsEnabled": r"CommunitiesCalendarButtonMixin\.On(Click|Enter|Leave)",
     "C_GuildInfo.IsGuildReputationEnabled": r"CommunitiesGuild(FactionBar|RewardsFrame)Mixin\.\w+",
     "C_AchievementInfo.AreGuildAchievementsEnabled": (

@@ -112,6 +112,22 @@ class RankTest(unittest.TestCase):
 
 
 class CoverageTest(unittest.TestCase):
+    def test_disabled_guild_actions_keep_roster_queries_and_bank_reads(self):
+        trade = "C_TradeSkillUI.IsGuildTradeSkillsEnabled"
+        bank = "C_GuildBank.IsGuildBankEnabled"
+        actions = {("api", name): trade for name in (
+            "CollapseGuildTradeSkillHeader", "ExpandGuildTradeSkillHeader", "SortGuildTradeSkill",
+            "SetGuildTradeSkillCategoryFilter", "SetGuildTradeSkillItemNameFilter", "ViewGuildRecipes")}
+        buy = ("api", "BuyGuildBankTab")
+        names = set(actions) | {buy, ("cApi", trade), ("cApi", bank), ("api", "CanViewGuildRecipes"),
+                                ("api", "GetGuildTradeSkillInfo"), ("api", "GetNumGuildTradeSkill"),
+                                ("api", "QueryGuildRecipes"), ("api", "GetGuildBankBonusDepositMoney"),
+                                ("tableMethods", "StaticPopupDialogs.CONFIRM_BUY_GUILDBANK_TAB.OnShow")}
+        capture = {"build": "1", "match": {trade: [False], bank: [True]}}
+        self.assertEqual(cov.deferred_features("1", names, capture), actions)
+        capture["match"][bank] = [False]
+        self.assertEqual(cov.deferred_features("1", names, capture), {**actions, buy: bank})
+
     def test_scope_requires_unambiguous_build_matched_false(self):
         gate = "C_GuildBank.IsGuildBankEnabled"
         key = ("api", "GuildBankTabPermissionsTab_OnClick")

@@ -244,8 +244,30 @@ local function installEditControls()
     end
 end
 
+-- StaticPopup.lua builds this singleton from the active registry. The
+-- census already supplies its Event constants, but not its live tables.
+local function installPopupEvents()
+    local manager, registry = g.PopupEventManager, g.CallbackRegistryMixin
+    if st.surface.client ~= "forever" or not manager or not registry then return end
+    st.inheritedFrom = st.inheritedFrom or {}
+    for key, fn in pairs(registry) do
+        local base, path = "CallbackRegistryMixin." .. key, "PopupEventManager." .. key
+        local source = st.installedFrom[base]
+        if source and type(fn) == "function" and st.generated[path] and manager[key] == st.generated[path] then
+            manager[key], st.generated[path] = fn, nil
+            st.installedFrom[path], st.inheritedFrom[path] = source, base
+            st.installed[#st.installed+1] = path
+        end
+    end
+    if st.inheritedFrom["PopupEventManager.OnLoad"] then
+        manager:OnLoad()
+        popup.events = manager
+    end
+end
+
 -- SharedTemplates and GameDialogDefs. Install after UI source so real handlers take priority.
 function st.installPopupCallbacks()
+    installPopupEvents()
     installEditControls()
     for _, d in ipairs(pool) do popup.initEdit(d) end
     local function fill(key, callbacks)

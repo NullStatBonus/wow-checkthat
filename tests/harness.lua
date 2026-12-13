@@ -2250,6 +2250,7 @@ function H.level7(st, opts)
         if popup and st.surface.client=="forever" and i and i.OnShow and i.hasConfirmationEditBox and _G.InputUtil.IsMKBUIEnabled() then
             d:GetEditBox():SetFocus()
         end
+        if popup and popup.events then popup.events:TriggerEvent("PopupOpened", d) end
     end
     _G.StaticPopup_OnHide = function(d)
         if d.customOnHideScript then local fn = d.customOnHideScript; d.customOnHideScript = nil; fn(d) end
@@ -2262,6 +2263,7 @@ function H.level7(st, opts)
             if d.enterClicksFirstButton then d:SetScript("OnKeyDown", nil) end
             _G.StaticPopup_ReleaseInsertedFrame(d)
             _G.GameDialogMixin.SetTextScripts(d,{})
+            if popup.events then popup.events:TriggerEvent("PopupClosed", d) end
         end
     end
     -- StaticPopup_OnUpdate (SP 449-460 / 481-): a timeout counts down on the virtual clock; at 0 the dialog is cancelled with
