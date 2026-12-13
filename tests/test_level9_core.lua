@@ -344,6 +344,22 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(entry.animationFrame,nil)
         T.eq(entry:IsShown(),false)
     end)
+    if client=="forever" and H.uiSourceDir(client) then
+        test("tutorial helper source: class changes and creature identifiers",function()
+            local st=utilityClient()
+            T.eq(st.installedFrom["TutorialHelper.FilterByClass"],"blizzard-ui")
+            local h=TutorialHelper
+            st.character.set({player={class="ROGUE"}})
+            T.eq(h:FilterByClass({ROGUE=17}),17)
+            T.eq(h:IsMeleeClass(),true)
+            st.character.set({player={class="MAGE"}})
+            T.eq(h:FilterByClass({ROGUE=17}),nil)
+            T.eq(h:FilterByClass(12),12)
+            T.eq(h:IsMeleeClass(),false)
+            T.eq(h:GetCreatureIDFromGUID("Creature-0-1-2-3-456-00000001"),456)
+            T.eq(h:GetCreatureIDFromGUID("Player-1-00000001"),nil)
+        end)
+    end
     local function selection(name,fn)
         if H.uiSourceDir(client) then utilityTest("talent selection: "..name,fn) end
     end

@@ -15,7 +15,7 @@ local function bind(name,methods)
     end
 end
 
-local slots,names={},{}
+local slots,names=st.transmogSlots or {},{}
 -- Populate on first use so the initial slot list includes ctx.state fixtures.
 local initialized=false
 local function ensureSlots()
@@ -110,25 +110,10 @@ bind("TransmogUtil",tm)
 
 local function initialize()
     initialized=true
-    -- The offline outfit API can lack slotName. Reverse its zero-based inventory map
-    -- and use PaperDoll names for those rows, leaving unknown categories unset.
     local outfit=C_TransmogOutfitInfo
-    local bySlot={}
-    for id=INVSLOT_FIRST_EQUIPPED,INVSLOT_LAST_EQUIPPED do
-        local slot=outfit.GetTransmogOutfitSlotFromInventorySlot(id-1)
-        if slot and slot>=0 then
-            local _,_,_,name=C_PaperDollInfo.GetInventorySlotInfoForInvSlot(id)
-            if name then bySlot[slot]=name:upper() end
-        end
-    end
     local function add(rows)
         for _,row in ipairs(rows or {}) do
-            local slot=row.slot
-            if row.isSecondary and not row.slotName then
-                local link=outfit.GetLinkedSlotInfo(slot)
-                if link then slot=link.primarySlotInfo.slot end
-            end
-            local name=row.slotName or bySlot[slot]
+            local name=row.slotName
             if name and (row.slot~="RANGEDSLOT" or C_PaperDollInfo.IsRangedSlotShown()) then
                 local loc=TransmogUtil.CreateTransmogLocation(name,row.type,row.isSecondary)
                 local category=row.collectionType
@@ -142,6 +127,18 @@ local function initialize()
     add(illusions)
 end
 bind(nil,{InitializeSlotLocationInfo=initialize})
+
+-- A scenario can remove slots after the UI has indexed them. Rebuild the active provider's index.
+local setTransmog=st.capi.areas.transmog
+st.capi.areas.transmog=function(value)
+    local previous=st.capi.get().transmog.outfitSlots
+    local events=setTransmog(value)
+    if previous or st.capi.get().transmog.outfitSlots then
+        for key in pairs(slots) do slots[key]=nil end
+        InitializeSlotLocationInfo()
+    end
+    return events
+end
 
 local az={}
 local function equipped(_,id)

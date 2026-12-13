@@ -394,6 +394,14 @@ function to the options table before the first refresh. Source-backed tests exer
 frames, talent selection and edit controls against simulated frame and character state.
 They do not open a browser or verify rendering in game.
 
+On the same builds, the QuestTimer XML binds load, event and update scripts to the named
+frame. Era updates numbered rows. Forever uses pooled buttons with quest IDs. Both hide
+expired rows. Forever’s TransmogShared indexes slots by inventory ID, type and secondary
+flag. Both shoulders use the same inventory name. Replacing an offline outfit rebuilds
+that index so removed illusions no longer resolve. The Forever source tests also exercise
+PetBattleUI owner, aura and health helpers and TutorialHelper class selection and creature
+IDs. These checks use simulated state. No battle or tutorial starts during loading.
+
 | Behavior | Basis |
 | --- | --- |
 | Local Blizzard UI source (`tests/fake_uisource.lua`, optional `CT_UI_SOURCE_ERA` / `CT_UI_SOURCE_FOREVER`): loads Blizzard's own utility Lua in two passes without copying files into CheckThat. Pass 1 runs utility addons (`M.ADDONS`) in TOC order (following XML `<Script>`/`<Include>`, sharing one private `addonTable` per addon, honouring `AllowLoadGameType`/`ExcludeLoadGameType`). Pass 2 (late pass) runs panel/widget addons (`M.LATE_ADDONS`) after hand ports and before typed defaults, filling only remaining census stubs, resolving `[Family]`/`[Game]` and `_Vanilla`/`_Classic` TOCs, and making `EventRegistry:Register*` a no-op during load (replacing an earlier text scan). Blizzard definitions replace stubs and hand ports (`M.EXCLUDE` keeps `Blizzard_StaticPopup` hand-ported); census tables keep identity and gain missing members and initialized state (`EventRegistry.callbackTables`). Load-time sandbox provides `CreateSecureDelegate`, `GetCurrentEnvironment`, inert stub answers, `Enum.XMeta`, and `C_GamePad.GetDeviceMappedState`. Source intrinsic types (`EventFrame`, `EventButton`, `ScrollingMessageFrame` -> `FontStringContainer`) and virtual templates missing from `templates.json` (`M.sourceTemplates`) become level 9 templates, with `OnLoad_Intrinsic` before and `postcall` handlers after. `CallbackRegistryMixin` auto-initializes missing callback tables on census frames. Coverage counts installed names as `"Blizzard UI Lua"`. `luajit tests/test_*.lua` ignores `CT_UI_SOURCE_*` unless a folder is passed explicitly. | Source (Blizzard TOCs, XML, and Lua). Load-time sandbox shims and `CallbackRegistryMixin` lazy init are chosen (gap H12). |

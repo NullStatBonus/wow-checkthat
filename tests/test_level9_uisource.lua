@@ -14929,4 +14929,39 @@ for _,client in ipairs({"era","forever"}) do
     end
 end
 
+if H.uiSourceDir("forever") then
+    test("pet battle source: owner and aura lookup",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        T.eq(st.installedFrom.PetBattleUtil_GetOtherPlayer,"blizzard-ui")
+        T.eq(st.installedFrom.PetBattleUtil_PetHasAura,"blizzard-ui")
+        local owner=Enum.BattlePetOwner
+        st.capi.set({petBattle={[owner.Enemy]={{},{auras={{auraID=11},{auraID=27}}}}}})
+        T.eq(PetBattleUtil_GetOtherPlayer(owner.Ally),owner.Enemy)
+        T.eq(PetBattleUtil_GetOtherPlayer(owner.Enemy),owner.Ally)
+        T.eq(PetBattleUtil_PetHasAura(owner.Enemy,2,27),true)
+        T.eq(PetBattleUtil_PetHasAura(owner.Enemy,2,28),false)
+        T.eq(PetBattleUtil_PetHasAura(owner.Enemy,1,27),false)
+    end)
+
+    test("pet battle source: health bar and borders follow pet health",function()
+        local st=uisClient("forever",H.uiSourceDir("forever"))
+        T.eq(st.installedFrom.PetBattleUnitFrame_UpdateHealthInstant,"blizzard-ui")
+        local f=CreateFrame("Frame")
+        f.petOwner,f.petIndex=Enum.BattlePetOwner.Ally,1
+        f.healthBarWidth=120
+        f.ActualHealthBar,f.BorderAlive,f.BorderDead=f:CreateTexture(),f:CreateTexture(),f:CreateTexture()
+        local function check(health,width,alive)
+            st.capi.set({petBattle={[f.petOwner]={{health=health,maxHealth=80}}}})
+            PetBattleUnitFrame_UpdateHealthInstant(f)
+            T.eq(f.ActualHealthBar:GetWidth(),width)
+            T.eq(f.ActualHealthBar:IsShown(),alive)
+            T.eq(f.BorderAlive:IsShown(),alive)
+            T.eq(f.BorderDead:IsShown(),not alive)
+        end
+        check(60,90,true)
+        check(0,0,false)
+        check(80,120,true)
+    end)
+end
+
 W.finish()

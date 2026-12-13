@@ -4584,6 +4584,29 @@ for _, client in ipairs({ "era", "forever" }) do
             level8=true, level9=true, uiSource=source})
         return st.character.state(),st.installedFrom,source and "blizzard-ui" or "fake_blizzard.lua"
     end
+    if H.uiSourceDir(client) then
+        test("quest timer source: "..client.." shows timed quests and clears expired rows",function()
+            local state,from = questWindowClient()
+            T.eq(from["QuestTimerMixin.UpdateQuestTimers"],"blizzard-ui")
+            T.eq(from["QuestTimerButtonMixin.OnClick"],"blizzard-ui")
+            state.quests = {{id=101,expiresAt=GetTime()+45},{id=102}}
+            local f = QuestTimerFrame
+            assert(f:IsEventRegistered("QUEST_LOG_UPDATE"))
+            f:GetScript("OnEvent")(f,"QUEST_LOG_UPDATE")
+            T.eq(f.numTimers,1)
+            T.eq(f:GetHeight(),59)
+            assert(f:IsShown())
+            local row = client=="era" and QuestTimer1 or f.activeElements[1]
+            local label = client=="era" and QuestTimer1Text or row.Name
+            assert(row:IsShown())
+            T.eq(label:GetText():match("^%d+"),"45")
+            if client=="forever" then T.eq(row.questID,101) end
+            state.quests[1].expiresAt = GetTime()
+            f:GetScript("OnUpdate")(f,1)
+            T.eq(f.numTimers,0)
+            assert(not row:IsShown() and not f:IsShown())
+        end)
+    end
     if client == "era" then
         test("quest windows: Era replaces the last shortest timer and retains permanent watches", function()
             local state = questWindowClient()

@@ -168,6 +168,7 @@ M.LATE_ADDONS = { "Blizzard_Menu", "Blizzard_ItemButton", "Blizzard_MoneyFrame",
     "Blizzard_ManagedFrameSystem", "Blizzard_Minimap", "Blizzard_UIWidgets", "Blizzard_PagedContent", "Blizzard_ObjectiveTracker",
     "Blizzard_SpellSearch", "Blizzard_SharedTalentUI", "Blizzard_VisualAlerts", "Blizzard_CooldownViewer",
     "Blizzard_UIPanelTemplates", "Blizzard_ColorPickerFrame", "Blizzard_Narration",
+    "Blizzard_PetBattleUI", "Blizzard_TransmogShared", "Blizzard_QuestTimer", "Blizzard_TutorialManager",
     "Blizzard_TradeSkillUI", "Blizzard_PVPMatch", "Blizzard_PlayerChoice", "Blizzard_ActionBarController",
     "Blizzard_SettingsDefinitions_Frame", "Blizzard_CombatAudioAlerts",
     "Blizzard_Settings_Shared", "Blizzard_AddonList", "Blizzard_SocialToast", "Blizzard_Channels",
@@ -330,7 +331,13 @@ function M.index(folder, client, late)
               local filename = rel:match("[^/]+$")
               -- Definitions only. Skip settings registration, event routing and startup.
               local include = true
-              if addon == "Blizzard_PlayerChoice" then
+              if addon == "Blizzard_PetBattleUI" then
+                  include = client == "forever" and rel == "Shared/Blizzard_PetBattleUI.lua"
+              elseif addon == "Blizzard_TransmogShared" then
+                  include = client == "forever"
+              elseif addon == "Blizzard_TutorialManager" then
+                  include = client == "forever" and filename == "Blizzard_TutorialHelper.lua"
+              elseif addon == "Blizzard_PlayerChoice" then
                   include = client == "forever" and (filename == "Blizzard_PlayerChoiceOptionBase.lua"
                       or filename == "Blizzard_PlayerChoiceNormalOptionTemplate.lua" or filename == "Blizzard_PlayerChoiceTimer.lua"
                       or filename == "Blizzard_PlayerChoiceToggleButton.lua" or filename == "Blizzard_PlayerChoice.lua")
@@ -622,6 +629,7 @@ function M.sandbox(index, st, late)
                     rawset(E, patch, override)
                 end
                 local dialogs = addonName == "Blizzard_StaticPopup_Game" or addonName == "Blizzard_HelpFrame"
+                    or addonName == "Blizzard_PetBattleUI" or addonName == "Blizzard_TransmogShared"
                     or id == "Blizzard_PlayerChoice/Blizzard_PlayerChoiceOptionBase.lua"
                 local previous = rawget(E, "StaticPopupDialogs")
                 if dialogs then rawset(E, "StaticPopupDialogs", copyRows(previous)) end
@@ -741,6 +749,13 @@ function M.load(st, folder, client, env, late)
             if v == inert or (type(v) == "table" and containsInert(v, (depth or 0) + 1, seen)) then return true end
         end
         return false
+    end
+    -- TransmogShared defines this global inside a do block, outside the top-level scan.
+    local init = late and rawget(E, "InitializeSlotLocationInfo")
+    if type(init) == "function" and not report.skipped["Blizzard_TransmogShared/Blizzard_TransmogShared.lua"]
+        and st.generated.InitializeSlotLocationInfo and st.generated.InitializeSlotLocationInfo == _G.InitializeSlotLocationInfo then
+        _G.InitializeSlotLocationInfo = take("InitializeSlotLocationInfo", init)
+        st.transmogSlots = rawget(E, "TRANSMOG_SLOTS")
     end
     -- Keep the harness pool and registry identity. Install only census callbacks, with
     -- their definition data. Runtime lookups must see changes made by the addon.

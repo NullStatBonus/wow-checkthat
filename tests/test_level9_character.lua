@@ -16186,6 +16186,17 @@ test("reward row gaps: renown milestone, swirl and cleanup",function()
     end,FOREVER),"returned [true|true|Fae|true|172646|93,96|false|0|true]")
 end)
 
+test("collection row gaps: fixture changes remove and restore illusion slots",function()
+    T.eq(ok(9,function(ctx)
+        local function hand() return TransmogUtil.GetTransmogLocation(16,Enum.TransmogType.Illusion)~=nil end
+        local first=hand()
+        ctx.state({transmog={outfitSlots={[12]={canHaveIllusions=false}}}})
+        local second=hand()
+        ctx.state({transmog=false})
+        return J(first,second,hand())
+    end,FOREVER),"returned [true|false|true]")
+end)
+
 test("collection row gaps: linked shoulders, hands, lookup and detached transmog data",function()
     T.eq(ok(9,function(ctx)
         local u,t=TransmogUtil,Enum.TransmogType
@@ -20373,6 +20384,52 @@ for _,client in ipairs({"era","forever"}) do
         f:OnEvent("CVAR_UPDATE","disableSuggestedLevelActivityFilter")
         T.eq(cat:GetValue(),0)
         T.eq(act.header,"Any")
+    end)
+end
+local transmogSource = H.uiSourceDir("forever")
+if transmogSource then
+    local function transmogClient()
+        T.finally(H.snapshot())
+        return H.stubClient({ client = assert(H.clientSurface("forever", ".")), widgets = true,
+            gameData = true, level8 = true, level9 = true, uiSource = transmogSource, clock = { start = 1 } })
+    end
+
+    test("transmog source: split shoulders select opposite camera angles", function()
+        local st = transmogClient()
+        T.eq(st.installedFrom.InitializeSlotLocationInfo, "blizzard-ui")
+        T.eq(st.installedFrom["TransmogUtil.GetCameraVariation"], "blizzard-ui")
+        local appearances, illusions = C_TransmogOutfitInfo.GetAllSlotLocationInfo()
+        T.eq(appearances[2].slotName, "SHOULDERSLOT")
+        T.eq(appearances[3].slotName, "SHOULDERSLOT")
+        T.eq(illusions[1].slotName, "MAINHANDSLOT")
+        st.character.set({ equipment = { [3] = { id = 991003, equipLoc = "INVTYPE_SHOULDER",
+            transmog = { applied = { appearanceID = 10, secondaryAppearanceID = 11 } } } } })
+        local u = TransmogUtil
+        local primary = u.GetTransmogLocation(3, Enum.TransmogType.Appearance, false)
+        local secondary = u.GetTransmogLocation(3, Enum.TransmogType.Appearance, true)
+        T.eq(u.GetCameraVariation(primary), 1)
+        T.eq(u.GetCameraVariation(secondary), 0)
+        T.eq(u.GetCameraVariation(primary, false), nil)
+        T.eq(u.GetUseTransmogSkin("HEADSLOT"), false)
+        T.eq(u.GetUseTransmogSkin("SHOULDERSLOT"), true)
+    end)
+
+    test("transmog source: wardrobe counts alternate sources once per slot and refreshes after clearing", function()
+        local st = transmogClient()
+        T.eq(st.installedFrom["WardrobeSetsDataProviderMixin.GetSetSourceCounts"], "blizzard-ui")
+        local provider = CreateFromMixins(WardrobeSetsDataProviderMixin)
+        local function collectChest(owned)
+            st.capi.set({ transmog = {
+                sources = { [7] = { itemID = 97, visualID = 42, isCollected = owned },
+                    [8] = { itemID = 98, visualID = 40 }, [9] = { itemID = 99, visualID = 41, isCollected = true } },
+                sets = { [3] = { name = "Fox", slots = { [5] = { 7 }, [1] = { 8, 9 } } } } } })
+        end
+        collectChest(false)
+        T.same({ provider:GetSetSourceCounts(3) }, { 1, 2 })
+        collectChest(true)
+        T.same({ provider:GetSetSourceCounts(3) }, { 1, 2 })
+        provider:ClearSets()
+        T.same({ provider:GetSetSourceCounts(3) }, { 2, 2 })
     end)
 end
 W.finish()

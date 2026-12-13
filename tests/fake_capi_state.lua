@@ -3969,7 +3969,13 @@ return function(env)
         api("SlotHasSecondary", function(slot) return slot == 1 or meta(slot).secondarySlot ~= nil end)
         local function location(slot, kind)
             local m = meta(slot)
-            return { slot = slot, type = kind, slotName = m.slotName, collectionType = m.collectionType, isSecondary = slot == 2 or m.isSecondary == true }
+            local name = m.slotName
+            local paper = _G.C_PaperDollInfo
+            if not name and byOutfitSlot[slot] and paper and paper.GetInventorySlotInfoForInvSlot then
+                local _, _, _, invName = paper.GetInventorySlotInfoForInvSlot(byOutfitSlot[slot])
+                if invName then name = invName:upper() end
+            end
+            return { slot = slot, type = kind, slotName = name, collectionType = m.collectionType, isSecondary = slot == 2 or m.isSecondary == true }
         end
         api("GetLinkedSlotInfo", function(slot)
             local primary = meta(slot).primarySlot or (slot == 2 and 1 or slot)
