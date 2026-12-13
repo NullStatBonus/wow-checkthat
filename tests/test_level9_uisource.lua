@@ -16,6 +16,130 @@ local function uisClient(client, source, clock)
 end
 
 for _,client in ipairs({"era","forever"}) do
+    local label="social command gaps: "..client.." "
+    local function setup()
+        local st=uisClient(client,H.uiSourceDir(client),{start=1})
+        st.onUIFailure=function(path) error(path) end
+        st.character.state().social={friends={}}
+        return st.character.state().social
+    end
+    test(label.."who alias uses the client panel and bounded zone query",function()
+        setup()
+        H.stub(_G,"UnitLevel",function() return 2 end)
+        H.stub(_G,"GetMaxPlayerLevel",function() return 4 end)
+        H.stub(_G,client=="era" and "GetRealZoneText" or "GetAreaText",function() return "Valley" end)
+        H.stub(Kiosk,"IsEnabled",function() return false end)
+        local frame=client=="era" and FriendsFrame or LFGParentFrame
+        T.eq(frame:IsShown(),false)
+        local query
+        H.stub(C_FriendList,"SendWho",function(...) query={...} end)
+        H.stub(_G,"SLASH_WHO1","/testwho")
+        ChatFrameUtil.ImportAllListsToHash()
+        hash_SlashCmdList["/TESTWHO"]("")
+        T.eq(frame.selectedTab,client=="era" and 2 or 3)
+        T.same(query,{WHO_TAG_ZONE..'"Valley" 1-4',Enum.SocialWhoOrigin.Chat})
+        T.eq(WhoFrameEditBox:GetText(),query[1])
+        H.stub(Kiosk,"IsEnabled",function() return true end)
+        SlashCmdList.WHO("other")
+        T.eq(WhoFrameEditBox:GetText(),WHO_TAG_ZONE..'"Valley" 1-4')
+    end)
+    test(label.."friend notes, toggle, disabled and legacy guards",function()
+        local social=setup()
+        SlashCmdList.FRIENDS(" Scout   raid lead")
+        T.eq(C_FriendList.GetNumFriends(),1)
+        T.eq(C_FriendList.GetFriendInfoByIndex(1).notes,"raid lead")
+        social.legacyFriends=false
+        SlashCmdList.REMOVEFRIEND("Scout")
+        T.eq(C_FriendList.GetNumFriends(),client=="era" and 0 or 1)
+        social.legacyFriends=true
+        SlashCmdList.FRIENDS("Scout")
+        T.eq(C_FriendList.GetNumFriends(),client=="era" and 1 or 0)
+        H.stub(C_GameRules,"IsGameRuleActive",function() return true end)
+        SlashCmdList.FRIENDS("Other")
+        T.eq(C_FriendList.GetNumFriends(),client=="era" and 1 or 0)
+    end)
+    test(label.."channel registration, arguments and byte limits",function()
+        setup()
+        local log={}
+        local function record(...) log[#log+1]={...} end
+        H.stub(_G,"JoinPermanentChannel",function(...) record(...);return 7,"Party" end)
+        H.stub(DEFAULT_CHAT_FRAME,"channelList",{"Local"})
+        H.stub(DEFAULT_CHAT_FRAME,"zoneChannelList",{1})
+        SlashCmdList.JOIN(" Team  two words")
+        T.same(log[1],{"Team","two words",DEFAULT_CHAT_FRAME:GetID(),1})
+        T.same(DEFAULT_CHAT_FRAME.channelList,{"Local","Party"})
+        T.same(DEFAULT_CHAT_FRAME.zoneChannelList,{1,7})
+        H.stub(_G,"DisplayChannelOwner",record)
+        H.stub(_G,"SetChannelOwner",record)
+        H.stub(ChatFrameUtil,"DisplayUsageError",record)
+        SlashCmdList.CHAT_OWNER("Team")
+        SlashCmdList.CHAT_OWNER("Team Scout")
+        T.same(log[2],{"Team"})
+        T.same(log[3],{"Team","Scout"})
+        for key,api in pairs({MODERATOR="Moderator",UNMODERATOR="Unmoderator",KICK="Kick",BAN="Ban",UNBAN="Unban",CINVITE="Invite"}) do
+            H.stub(_G,"Channel"..api,record)
+            local f=SlashCmdList["CHAT_"..key]
+            local n=#log
+            f("")
+            f("Team Scout")
+            f("Team "..string.rep("x",Constants.ChatFrameConstants.MaxCharacterNameBytes+1))
+            T.same(log[n+1],{"Team","Scout"})
+            T.same(log[n+2],{ERR_NAME_TOO_LONG2})
+        end
+    end)
+    test(label.."target, ready check and roll boundaries",function()
+        setup()
+        local log={}
+        local function record(...) log[#log+1]={...} end
+        H.stub(_G,"UnitIsHumanPlayer",function() return false end)
+        H.stub(_G,"GetUnitName",function() return "Scout" end)
+        if client=="era" then H.stub(_G,"InviteToGroup",record) else H.stub(C_PartyInfo,"InviteUnit",record) end
+        SlashCmdList.INVITE("")
+        T.eq(#log,client=="era" and 1 or 0)
+        SlashCmdList.INVITE("Test")
+        T.same(log[#log],{"Test"})
+        H.stub(C_PartyInfo,"DoReadyCheck",record)
+        H.stub(_G,"UnitIsGroupLeader",function() return false end)
+        H.stub(_G,"UnitIsGroupAssistant",function() return false end)
+        local n=#log
+        SlashCmdList.READYCHECK("")
+        T.eq(#log,n)
+        H.stub(_G,"UnitIsGroupAssistant",function() return true end)
+        SlashCmdList.READYCHECK("")
+        T.eq(#log,n+1)
+        H.stub(_G,"RandomRoll",record)
+        SlashCmdList.RANDOM("")
+        SlashCmdList.RANDOM("20")
+        SlashCmdList.RANDOM(" 2-30")
+        T.same(log[n+2],{"1","100"})
+        T.same(log[n+3],{"1","20"})
+        T.same(log[n+4],{"2","30"})
+        H.stub(C_PartyInfo,"DoCountdown",record)
+        SlashCmdList.COUNTDOWN("8")
+        SlashCmdList.COUNTDOWN("3601")
+        T.same(log[#log],{8})
+    end)
+    test(label.."channel and reply destinations, rated AFK confirmation",function()
+        setup()
+        local log={}
+        H.stub(C_ChatInfo,"SendChatMessage",function(...) log[#log+1]={...} end)
+        H.stub(ChatFrameUtil,"GetLastTellTarget",function() return "Scout" end)
+        H.stub(ChatFrameUtil,"SubstituteChatMessageBeforeSend",function(msg) return msg.."!" end)
+        local box={languageID=2,GetChannelTarget=function() return 4 end}
+        SlashCmdList.REPLY("hi",box)
+        SlashCmdList.CHANNEL("ok",box)
+        SlashCmdList.CHAT_DND("busy")
+        if client=="forever" then
+            H.stub(C_PvP,"IsInRatedMatchWithDeserterPenalty",function() return true end)
+            H.stub(_G,"ConfirmOrLeaveBattlefield",function() log[#log+1]={"confirm"} end)
+        end
+        SlashCmdList.CHAT_AFK("away")
+        T.same(log,{{"hi!","WHISPER",2,"Scout"},{"ok!","CHANNEL",2,4},{"busy","DND"},
+            client=="era" and {"away","AFK"} or {"confirm"}})
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
     local label="social dialogs: "..client.." "
     local function setup()
         local st=uisClient(client,H.uiSourceDir(client),{start=1})

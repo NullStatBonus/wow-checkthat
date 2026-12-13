@@ -9102,4 +9102,160 @@ for _,client in ipairs({"era","forever"}) do
     end
 end
 
+for _,client in ipairs({"era","forever"}) do
+    local label="accessibility gaps: "..client.." "
+    local function start()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+        st.onUIFailure=function(path) error(path) end
+        return st
+    end
+    test(label.."spinner contrast toggles a single proportional shadow",function()
+        start()
+        local atlas=C_Texture.GetAtlasInfo
+        H.stub(C_Texture,"GetAtlasInfo",function(key)
+            if key=="Spinner_Ring" then return {width=142} end
+            if key=="Spinner_Shadow" then return {width=201} end
+            return atlas(key)
+        end)
+        local f=CreateFrame("Frame",nil,UIParent,"SpinnerTemplate")
+        f:UpdateTheme(false)
+        local shadow=f.Shadow
+        T.ok(shadow and shadow:IsShown())
+        T.eq(shadow:GetAtlas(),"Spinner_Shadow")
+        T.ok(math.abs(shadow:GetWidth()-201)<1e-6)
+        f:Hide()
+        T.eq(f:GetScript("OnSizeChanged"),nil)
+        f.shadowAlpha=.8
+        f:Show()
+        T.eq(shadow:GetAlpha(),.8)
+        f:SetSize(71,142)
+        f:GetScript("OnSizeChanged")(f,71,142)
+        T.ok(math.abs(shadow:GetWidth()-100.5)<1e-6)
+        f:SetDesaturated(true)
+        T.ok(f.Ring:IsDesaturated() and f.Sparks:IsDesaturated() and shadow:IsDesaturated())
+        f:UpdateTheme(true)
+        T.ok(not shadow:IsShown())
+        f:UpdateTheme(false)
+        T.eq(f.Shadow,shadow)
+        local other=CreateFrame("Frame",nil,UIParent,"SpinnerWithShadowTemplate")
+        T.ok(other.Shadow:IsShown())
+    end)
+    test(label.."registered templates honor scale weights, height opt-in and width limits",function()
+        start()
+        local f=CreateFrame("Frame",nil,UIParent,"UserScaledFrameTemplate")
+        T.eq(TextSizeManager.registeredObjects[f],f)
+        f.baseWidth,f.maxWidth,f.baseHeight=100,115,20
+        f.useScaleWeight,f.scaleWeight=true,.5
+        TextSizeManager:UpdateRegisteredObjects(1.5)
+        T.eq(f:GetWidth(),client=="era" and 125 or 115)
+        T.eq(f:GetHeight(),30)
+        f.useScaleWeightForHeight=true
+        f:SetDesiredWidth(60)
+        T.eq(f:GetDesiredWidth(),60)
+        T.eq(f:GetWidth(),60*TextSizeManager:GetWeightedScale(TextSizeManager:GetScale(),f))
+        T.eq(f:GetScaledDesiredHeight(1.5),25)
+        T.eq(f:GetScaledDesiredDimension("width",nil,1.5),nil)
+        f.desiredWidth=40
+        f:UpdateWidth()
+        T.eq(f:GetWidth(),40*TextSizeManager:GetWeightedScale(TextSizeManager:GetScale(),f))
+    end)
+    test(label.."preview callbacks read the latest setting and control visibility",function()
+        start()
+        local f=CreateFrame("Frame",nil,UIParent)
+        Mixin(f,AccessibilitySettingsPreviewMixin)
+        f:Hide()
+        f:SetScript("OnShow",f.OnShow)
+        local initializer,value={},1
+        f:SetValueAccessor(function() return value end)
+        function f:UpdatePreview(v) self.seen=v end
+        f:RegisterWithSettingInitializer(initializer)
+        initializer.OnShow()
+        T.eq(f.seen,1)
+        initializer.OnHide()
+        T.ok(not f:IsShown())
+        value=1.4
+        initializer.OnShow()
+        T.eq(f.seen,1.4)
+    end)
+    test(label.."theme lifecycle follows client contrast support",function()
+        local st=start()
+        local f=CreateFrame("UIThemeContainerFrame",nil,UIParent)
+        f:Hide(); f:Show()
+        if client=="era" then
+            T.ok(st.clientHooks["UIThemeContainerMixin.UpdateTheme"])
+            T.ok(not f:IsEventRegistered("CVAR_UPDATE"))
+            return
+        end
+        T.ok(f:IsEventRegistered("CVAR_UPDATE") and f:IsEventRegistered("VARIABLES_LOADED"))
+        local a,b=f:CreateFontString(),f:CreateFontString()
+        local child={calls=0,UpdateTheme=function(self,dark) self.dark=dark; self.calls=self.calls+1 end}
+        local texture=f:CreateTexture()
+        f:RegisterFontStrings(a,b)
+        f:RegisterFontString(a)
+        f:RegisterFrames(child)
+        f:RegisterFrame(child)
+        f:RegisterBackgroundTexture(texture)
+        local handler=f:GetScript("OnEvent")
+        handler(f,"CVAR_UPDATE","unrelated","4")
+        T.eq(child.calls,0)
+        handler(f,"CVAR_UPDATE","questTextContrast","4")
+        T.ok(child.dark)
+        T.eq(child.calls,1)
+        T.eq(a:GetTextColor(),STONE_MATERIAL_TEXT_COLOR:GetRGB())
+        T.eq(texture:GetAtlas(),QuestTextContrast.GetDefaultBackgroundAtlas())
+        handler(f,"VARIABLES_LOADED")
+        T.eq(child.dark,QuestTextContrast.UseLightText(f:GetCVarValue()))
+        f:UpdateTheme(0)
+        T.eq(b:GetTextColor(),PARCHMENT_MATERIAL_TEXT_COLOR:GetRGB())
+        f:Hide()
+        T.ok(not f:IsEventRegistered("CVAR_UPDATE") and not f:IsEventRegistered("VARIABLES_LOADED"))
+    end)
+    if client=="forever" then
+        test(label.."fit button sizes both insets and recursive height counts contributing font regions",function()
+            start()
+            local b=CreateFrame("Button",nil,UIParent,"SocialUIActionButtonTemplate")
+            b.Text.GetUnboundedStringWidth=function() return 180 end
+            b:SetText("Join")
+            b:OnTextScaleUpdated(1.5,b)
+            T.eq(b.Text:GetText(),"Join")
+            T.eq(b:GetDesiredWidth(),150)
+            T.eq(b:GetWidth(),225)
+            T.eq(select(4,b.Text:GetPoint(1)),22.5)
+            T.eq(select(4,b.Text:GetPoint(2)),-22.5)
+            local f=CreateFrame("Frame",nil,UIParent,"UserScaledFrameByHeightTemplate")
+            local child=CreateFrame("Frame",nil,f)
+            f.additionalHeight,child.additionalHeight=5,3
+            for _,frame in ipairs({f,child}) do
+                local text=frame:CreateFontString()
+                text.heightContributing=true
+                text:SetFontHeight(16)
+                frame:CreateFontString():SetFontHeight(44)
+            end
+            TextSizeManager:UpdateRegisteredObjects(1)
+            T.eq(f:GetHeight(),40)
+        end)
+        test(label.."font preview and screen flash setting use registered values and tags",function()
+            start()
+            local panel=SettingsPanel.AccessibilityFontPreview
+            local fonts=TextSizeManager:GetFonts()
+            H.stub(fonts,"UserScaledFontHeader",{baseHeight=16})
+            H.stub(fonts,"UserScaledFontBody",{baseHeight=12})
+            panel:SetValueAccessor(function() return 1.5 end)
+            local init={}
+            panel:RegisterWithSettingInitializer(init)
+            init.OnShow()
+            T.eq(panel.TitleText:GetFontHeight(),24)
+            T.eq(panel.BodyText:GetFontHeight(),18)
+            init.OnHide()
+            local cat,layout=Settings.RegisterVerticalLayoutCategory("Accessibility Test")
+            AccessibilityOverrides.CreatePhotosensitivitySetting(cat)
+            local tags=layout:GetInitializers()[1].searchTags
+            T.eq(tags[#tags-1],ALTERNATE_SCREEN_EFFECTS_SEARCH_TAG:upper())
+            T.eq(tags[#tags],MOTION_SICKNESS_CHECKBOX:upper())
+        end)
+    end
+end
+
 W.finish()

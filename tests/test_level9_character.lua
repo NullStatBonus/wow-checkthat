@@ -1307,6 +1307,140 @@ for _, client in ipairs({ "era", "forever" }) do
         T.eq(selected, 0)
         T.eq(Menu.GetManager():HandleESC(), false)
     end)
+    test("stock indicator gaps: "..client.." durability separates offhand, shield and full armor warnings",function()
+        local st=menuClient(true)
+        if VehicleSeatIndicator then VehicleSeatIndicator:Hide() end
+        if CompactArenaFrame then CompactArenaFrame:Hide() end
+        if client=="era" then
+            H.stub(_G,"REPAIR_ARMOR_TOOLTIP_TITLE","Repair")
+            H.stub(_G,"REPAIR_ARMOR_TOOLTIP_BROKEN","Broken")
+            H.stub(_G,"REPAIR_ARMOR_TOOLTIP_BREAKING","Low")
+        end
+        local f=DurabilityFrame
+        T.ok(f:IsEventRegistered("UPDATE_INVENTORY_ALERTS"))
+        st.character.set({equipment={[1]={id=1,alertStatus=1},[16]={id=2,durability=0},
+            [17]={id=3,durability=0,equipLoc="INVTYPE_WEAPONOFFHAND"}}})
+        f:GetScript("OnEvent")(f,"UPDATE_INVENTORY_ALERTS")
+        for _,key in ipairs(st.frames.guessedKeysList or {}) do
+            T.ok(not key:match("%.Layout$"),key)
+        end
+        if client=="forever" then
+            local container,calls=BottomManagedFrameContainer,0
+            getmetatable(container).__index.Layout=function(self)
+                T.eq(self,container)
+                calls=calls+1
+            end
+            f:OnEvent("UPDATE_INVENTORY_ALERTS")
+            T.eq(calls,1)
+        end
+        T.ok(f:IsShown() and f.anyItemBroken and f.anyItemBreaking)
+        T.ok(DurabilityChest:IsShown() and DurabilityWeapon:IsShown() and DurabilityOffWeapon:IsShown())
+        T.eq(DurabilityShield:IsShown(),false)
+        T.eq(f:GetWidth(),92)
+        T.eq(select(2,DurabilityHead:GetVertexColor()),.82)
+        T.eq(select(4,DurabilityChest:GetVertexColor()),.5)
+        f:GetScript("OnEnter")(f)
+        T.eq(GameTooltip:GetOwner(),f)
+        f:GetScript("OnLeave")(f)
+        T.eq(GameTooltip:IsShown(),false)
+        st.character.set({equipment={[17]={id=4,equipLoc="INVTYPE_SHIELD",alertStatus=1}}})
+        f:SetAlerts()
+        T.eq(f.anyItemBroken,false)
+        T.ok(DurabilityShield:IsShown())
+        T.eq(DurabilityOffWeapon:IsShown(),false)
+        T.eq(DurabilityHead:IsShown(),false)
+        T.eq(f:GetWidth(),78)
+        st.capi.set({gameRules={[Enum.GameRule.RepairArmorDisabled]=true}})
+        f:SetAlerts()
+        T.eq(f:IsShown(),false)
+    end)
+    test("stock indicator gaps: "..client.." durability applies dirty edit size and restores ordinary visibility on exit",function()
+        menuClient(true)
+        local f,key=DurabilityFrame,Enum.EditModeDurabilityFrameSetting.Size
+        f.systemInfo,f.settingDisplayInfoMap={},{}
+        f.dirtySettings,f.settingMap={[key]=true},{[key]={value=125,displayValue=125}}
+        f:UpdateSystemSetting(key,true)
+        T.eq(f:GetScale(),1.25)
+        T.eq(f:IsSettingDirty(key),nil)
+        f.isInEditMode,f.shouldShow=true,false
+        f:UpdateShownState()
+        T.ok(f:IsShown())
+        f:OnEditModeExit()
+        T.eq(f:IsShown(),false)
+    end)
+    test("stock indicator gaps: "..client.." subtitle events follow playback, subtitle settings and letterbox mode",function()
+        menuClient(true)
+        local f,movie=SubtitlesFrame,CreateFrame("Frame")
+        T.ok(f:IsEventRegistered("SHOW_SUBTITLE"))
+        movie:SetFrameLevel(15)
+        SetCVar("movieSubtitle","1")
+        SetCVar("movieSubtitleBackground","2")
+        SetCVar("movieSubtitleBackgroundAlpha","60")
+        EventRegistry:TriggerEvent("Subtitles.OnMovieCinematicPlay",movie)
+        T.eq(f:GetFrameLevel(),16)
+        f:GetScript("OnEvent")(f,"SHOW_SUBTITLE","Ready","Guide")
+        T.eq(f.Subtitle1:GetText(),SUBTITLE_FORMAT:format("Guide","Ready"))
+        T.eq(f.SubtitleBackground:GetAlpha(),.6)
+        T.eq(f.SubtitleBackground:GetWidth(),math.min(800,f.Subtitle1:GetStringWidth()+20))
+        f:OnEvent("SHOW_SUBTITLE","Next")
+        T.eq(f.Subtitle1:GetText(),"Next")
+        f:OnEvent("HIDE_SUBTITLE")
+        T.eq(f.Subtitle1:IsShown(),false)
+        movie.forcedAspectRatio=Enum.CameraModeAspectRatio.Cinemascope_2_Dot_4_X_1
+        EventRegistry:TriggerEvent("Subtitles.OnMovieCinematicPlay",movie)
+        f:OnEvent("SHOW_SUBTITLE","Wide")
+        T.ok(f.Subtitle1:IsShown())
+        T.eq(f.SubtitleBackground:IsShown(),false)
+        EventRegistry:TriggerEvent("Subtitles.OnMovieCinematicStop")
+        T.eq(f:IsShown(),false)
+        SetCVar("movieSubtitle","0")
+        EventRegistry:TriggerEvent("Subtitles.OnMovieCinematicPlay",movie)
+        f:OnEvent("SHOW_SUBTITLE","Hidden")
+        T.eq(f.Subtitle1:IsShown(),false)
+    end)
+    test("stock indicator gaps: "..client.." settings preview respects opacity, enabled state and category",function()
+        menuClient(true)
+        SetCVar("movieSubtitle","1")
+        SetCVar("movieSubtitleBackground","3")
+        SetCVar("movieSubtitleBackgroundAlpha","80")
+        local preview
+        if client=="era" then
+            preview=SettingsPanel.SubtitlePreview
+            H.stub(SettingsPanel,"GetCurrentCategory",function() return {name=CINEMATIC_SUBTITLES_OPTIONS_HEADER} end)
+        else preview=CreateFrame("Frame",nil,UIParent,"SubtitlePreviewTemplate").Preview end
+        preview:OnShow()
+        T.eq(preview.PreviewFontStringBackground:GetAlpha(),.8)
+        T.eq(preview.NineSlice:IsShown(),false)
+        preview:UpdatePreview({subtitleBackground=1})
+        T.eq(preview.PreviewFontStringBackground:GetAlpha(),0)
+        if client=="era" then
+            EventRegistry:TriggerEvent("Settings.CategoryChanged",{name="Other"})
+            T.eq(preview:IsShown(),false)
+        end
+        SetCVar("movieSubtitle","0")
+        preview:UpdatePreview({})
+        T.eq(preview:IsShown(),false)
+    end)
+    test("stock indicator gaps: "..client.." expanding button updates direction before invoking callbacks",function()
+        menuClient(true)
+        local b=CreateFrame("Button",nil,UIParent,"UIExpandingButtonTemplate")
+        local calls={}
+        b:RegisterCallback(function(self,expanded)
+            T.eq(self,b)
+            calls[#calls+1]={expanded,self.icon:GetTexCoord()}
+        end)
+        b:SetLabel("Details")
+        T.eq(b.Label:GetText(),"Details")
+        b:SetUp(false,"RIGHT")
+        b:Click()
+        T.ok(b:IsCurrentlyExpanded())
+        b:Update(false)
+        T.eq(b:IsCurrentlyExpanded(),false)
+        T.eq(#calls,3)
+        T.eq(calls[1][2],SQUARE_BUTTON_TEXCOORDS.RIGHT[1])
+        T.eq(calls[2][2],SQUARE_BUTTON_TEXCOORDS.LEFT[1])
+        T.eq(calls[3][1],false)
+    end)
     test("combat log util gaps: "..client.." colors preserve fallbacks, masks and shared highlight scratch space",function()
         menuClient(true)
         local u=CombatLogUtil

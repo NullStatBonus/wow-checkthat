@@ -595,13 +595,15 @@ end
 bind(nil,api)
 bind("LFGListingMixin",listing)
 
-function st.setupLFGListing(f)
-    local parent=LFGParentFrame
+function st.setupLFGParent(parent)
     if not parent.numTabs then
         PanelTemplates_SetNumTabs(parent,2)
         parent.selectedTab=1
         parent.UpdateTabs=LFGParentFrameMixin.UpdateTabs
     end
+end
+function st.setupLFGListing(f)
+    st.setupLFGParent(LFGParentFrame)
     Mixin(f,LFGListingMixin)
     f:Hide()
     local a,c,g=f.ActivityView,f.CategoryView,f.GroupRoleButtons

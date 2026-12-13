@@ -324,10 +324,20 @@ global("GetRightManagedFrameContainer", function() return RightManagedFrameConta
 
 -- UIParentPanelManager.lua dispatches through a private secure delegate. Model
 -- the layout in Mainline/UIParentPanelManagerOverrides.lua using public frames.
+local function layoutIfPresent(frame)
+    -- Census frames guess a child when an optional mixin method is absent.
+    local methods=(getmetatable(frame) or {}).__index
+    local fn=rawget(frame,"Layout")
+    if fn==nil then
+        if type(methods)=="table" then fn=rawget(methods,"Layout")
+        elseif type(methods)=="function" then fn=methods(frame,"Layout") end
+    end
+    if type(fn)=="function" then fn(frame) end
+end
 local function layout(container)
     local nested = container.BottomManagedLayoutContainer
-    if type(container.Layout) == "function" then container:Layout() end
-    if type(nested.Layout) == "function" then nested:Layout() end
+    layoutIfPresent(container)
+    layoutIfPresent(nested)
     return nested
 end
 global("ManageFramePositions", function()

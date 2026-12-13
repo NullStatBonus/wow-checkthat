@@ -452,6 +452,135 @@ test("event group: heirloom queue and targeting, loot quality, macro, reset and 
 end)
 
 for _,client in ipairs({"era","forever"}) do
+    local label="advanced settings gaps: "..client.." "
+    local function start()
+        T.finally(H.snapshot())
+        local st=H.stubClient({client=assert(H.clientSurface(client,".")),widgets=true,gameData=true,
+            level8=true,level9=true,uiSource=H.uiSourceDir(client)})
+        st.onUIFailure=function(path) error("advanced settings source failed: "..path) end
+    end
+    test(label.."restart notice follows the selected text language",function()
+        start()
+        local template="SettingsLanguageRestartNeededTemplate"
+        local i=Settings.CreateElementInitializer(template,{textLocaleOriginal="enUS"})
+        local f=CreateFrame("Frame",nil,UIParent,template)
+        f.GetElementData=function() return i end
+        if not f.cbrHandles then f:OnLoad() end
+        f:Init(i)
+        SetCVar("textLocale","deDE")
+        f:EvaluateState()
+        T.eq(f.RestartNeeded:IsShown(),true)
+        T.eq(f.RestartNeeded:GetAtlas(),"lang-alert-deDE")
+        T.eq(f.RestartNeeded:GetScale(),.5)
+        SetCVar("textLocale","enUS")
+        f:EvaluateState()
+        T.eq(f.RestartNeeded:IsShown(),false)
+        f:Release()
+        T.ok(f.cbrHandles:IsEmpty())
+    end)
+    test(label.."quality tabs switch, reset on category changes and release handles",function()
+        start()
+        local f=CreateFrame("EventFrame",nil,UIParent,"SettingsAdvancedQualitySectionTemplate")
+        local i={data={settings={id=1},raidSettings={id=2}},GetExtent=function() return 242 end}
+        f.GetElementData=function() return i end
+        local seen={}
+        local function init(self,settings,raid,handles)
+            seen[settings.id]={raid,handles==f.cbrHandles}
+        end
+        f.BaseQualityControls.Init,f.RaidQualityControls.Init=init,init
+        if not f.tabsGroup then f:OnLoad() end
+        f:Init(i)
+        T.same(seen,{{false,true},{true,true}})
+        T.eq(f:CalculateHeight(),242)
+        T.eq(f.BaseQualityControls:IsShown(),true)
+        T.eq(f.RaidQualityControls:IsShown(),false)
+        f.tabsGroup:SelectAtIndex(2)
+        T.eq(f.RaidQualityControls:IsShown(),true)
+        T.eq(f.BaseQualityControls:IsShown(),false)
+        EventRegistry:TriggerEvent("Settings.CategoryChanged")
+        T.eq(f.BaseQualityControls:IsShown(),true)
+        f:Release(i)
+        T.ok(f.cbrHandles:IsEmpty())
+    end)
+    test(label.."sliders anchor tooltips and count separate checkbox narration",function()
+        start()
+        for index,template in ipairs({"SettingsAdvancedSliderTemplate","SettingsAdvancedWideCheckboxSliderTemplate"}) do
+            local f=CreateFrame("Frame",nil,UIParent,template)
+            f:OnLoad()
+            local slider=f.SliderWithSteppers.Slider
+            T.eq(f.tooltipAnchorParent,f.SliderWithSteppers)
+            T.eq(f.tooltipXOffset,-40)
+            T.eq(slider:GetScript("OnLeave"),slider.OnLeave)
+            if client=="forever" then
+                T.eq(f:GetNarrationControlCount(),index)
+                f:SetNarrationDescription("quality")
+                T.eq(slider:NarrationGetDescription(),"quality")
+                f:SetNarrationIndexInfo("Graphics",2,4)
+                if index==2 then
+                    T.eq(f.settingsSliderNarrationIndexString,"Graphics "..NARRATION_INDEX_INFO_FORMAT:format(3,4))
+                    local count=0
+                    f.Checkbox:SetScript("OnClick",function() count=count+1 end)
+                    f:GetScript("OnMouseUp")(f)
+                    f.Checkbox:Disable()
+                    f:GetScript("OnMouseUp")(f)
+                    T.eq(count,1)
+                end
+            end
+        end
+    end)
+    test(label.."keybinding headers expand, size, mark seen and release prefaced rows",function()
+        start()
+        local f=CreateFrame("EventFrame",nil,UIParent,"SettingsKeybindingSectionTemplate")
+        local seen=0
+        local i=CreateKeybindingSectionInitializer("Test",{{prefaceText="BACK"},{prefaceText="NEXT"}},nil,false)
+        T.eq(i:GetExtent(),25)
+        if client=="forever" then
+            T.eq(i:IsNewTagShown(),false)
+            i.MarkBindingsAsSeen=function() seen=seen+1 end
+        end
+        f.GetElementData=function() return i end
+        if not f.bindingsPool then f:OnLoad() end
+        f:Init(i)
+        T.eq(f.Button.Text:GetText(),"Test")
+        T.eq(f:GetHeight(),25)
+        T.eq(f.Controls[1].text:GetText(),BACK)
+        T.eq(f.Controls[2]:IsShown(),false)
+        f.Button:Click()
+        T.eq(f.Controls[1]:IsShown(),true)
+        T.eq(f.Button.Right:GetAtlas(),"Options_ListExpand_Right_Expanded")
+        T.eq(f:GetHeight(),95)
+        T.eq(seen,client=="forever" and 1 or 0)
+        f:Release(i)
+        T.eq(f.prefacePool:GetNumActive(),0)
+    end)
+    test(label.."pooled keybinding rows use Settings buttons and receive the binding index",function()
+        start()
+        local f=CreateFrame("EventFrame",nil,UIParent,"SettingsKeybindingSectionTemplate")
+        local i=CreateKeybindingSectionInitializer("Test",{{},{7,"JUMP"}},nil,true)
+        f.GetElementData=function() return i end
+        if not f.bindingsPool then f:OnLoad() end
+        local index,released
+        H.stub(KeyBindingFrameBindingTemplateMixin,"Init",function(self,data) index=data.data.bindingIndex end)
+        H.stub(KeyBindingFrameBindingTemplateMixin,"Release",function() released=true end)
+        f:Init(i)
+        T.eq(f.spacerPool:GetNumActive(),1)
+        T.eq(index,7)
+        local row=f.Controls[2]
+        T.eq(row.Button1.SlotIndex,1)
+        T.eq(row.Button2.SlotIndex,2)
+        row.Button1:SetSelected(true)
+        T.eq(row.Button1.SelectedHighlight:IsShown(),true)
+        T.eq(row.Button1:GetHighlightTexture():GetAlpha(),0)
+        row.Button1:SetSelected(false)
+        T.eq(row.Button1.SelectedHighlight:IsShown(),false)
+        T.eq(row:GetParent(),f)
+        f:Release(i)
+        T.eq(released,true)
+        T.eq(f.bindingsPool:GetNumActive(),0)
+    end)
+end
+
+for _,client in ipairs({"era","forever"}) do
     local label="settings registrar gaps: "..client.." "
     local function start()
         T.finally(H.snapshot())

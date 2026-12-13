@@ -3555,7 +3555,7 @@ end
 function H.applyGameData(st, game, generic)
     -- XML hidden="true" on the panel roots and inactive character pages.
     local hiddenPanels = { GameMenuFrame = true, SettingsPanel = true, KeyBindingFrame = true, BankFrame = true,
-        GossipFrame = true, BasicMessageDialog = true, FriendsFrame = true, CharacterFrame = true, DeadlyDebuffFrame = true,
+        GossipFrame = true, BasicMessageDialog = true, FriendsFrame = true, LFGParentFrame = true, CharacterFrame = true, DeadlyDebuffFrame = true,
         ReputationFrame = true, PetPaperDollFrame = true, SkillFrame = true, HonorFrame = true,
         TokenFrame = true, PVPRankFrame = true, SkillsFrame = true, StatisticsFrame = true,
         QuestLogFrame = true, WorldMapFrame = true }
@@ -3675,10 +3675,12 @@ function H.applyGameData(st, game, generic)
                 rawset(t, k, fr)
                 if k=="PartyFrame" and st.setupPartyFrame then st.setupPartyFrame(fr) end
                 if k=="PartyMemberBuffTooltip" and st.setupPartyBuffTooltip then st.setupPartyBuffTooltip(fr) end
+                if k=="LFGParentFrame" and st.setupLFGParent then st.setupLFGParent(fr) end
                 if k=="LFGListingFrame" and st.setupLFGListing then st.setupLFGListing(fr) end
                 if k=="ChatConfigFrame" and st.setupChatConfig then st.setupChatConfig(fr) end
                 if k=="CompactRaidFrameContainer" and st.setupCompactRaidFrameContainer then st.setupCompactRaidFrameContainer(fr) end
                 if k=="ScriptErrorsFrame" and st.setupScriptErrorsFrame then st.setupScriptErrorsFrame(fr) end
+                if k=="SettingsPanel" and st.setupAccessibilityFontPreview then st.setupAccessibilityFontPreview(fr) end
                 if k=="GameMenuFrame" and st.setupGameMenuFrame then st.setupGameMenuFrame(fr) end
                 if k=="SocialUIFrame" and st.setupSocialUIFrame then st.setupSocialUIFrame(fr) end
                 if k=="FriendsFrame" and st.setupGuildStatus then st.setupGuildStatus(fr) end
@@ -4231,6 +4233,7 @@ function H.applyTemplates(frames, f, templates, onLoads)
         if frames.l9 and def.historyLines then f:SetHistoryLines(def.historyLines) end
         if def.id then local fn = f.SetID; if type(fn) == "function" then fn(f, def.id) end end
         for _, c in ipairs(def.children or {}) do H.xmlChild(frames, f, c, onLoads) end
+        if frames.l9 and def.name=="SpinnerTemplate" and frames.st and frames.st.setupSpinner then frames.st.setupSpinner(f) end
         if frames.l9 and def.name=="PartyMemberFrameTemplate" and frames.st and frames.st.setupPartyMemberFrame then
             frames.st.setupPartyMemberFrame(f)
         end
@@ -5192,7 +5195,7 @@ function H.level8(st, env)
             return fontMeta
         end
         st.applyTemplate = function(f, template) H.applyTemplates(st.frames, f, template) end
-        for _, name in ipairs({"grid", "status", "powerbar", "questframe", "questinfo", "questlog", "maptracking", "mapfilters", "dropdownbutton", "worldquest", "scrollcontroller", "scrollbar", "scrollselection", "eventframe", "eventbutton", "eventedit", "scrollview", "mapscroll", "paperdoll", "mail", "lootframe", "textspan", "shared_utils", "controls", "tracker", "nameplate", "castbar", "plateauras", "platehealth", "buffframe", "platedriver", "orbit", "modelscene", "scenecontrols", "talentbutton", "talentframe", "talentedges", "actionbuttons", "animatedbars", "widgetbars", "vieweritem", "tradeframe", "bankbuttons", "equipmentmanager", "moneydisplay", "reputationframe", "friendbuttons", "multicast", "chatdelivery", "voicecontrols", "lfglisting", "partyframes", "compositor", "helptip", "glowemitter", "tooltipdata", "communityrows", "bagmanager", "worldpins", "colorquality", "iconselection", "pagedcontent", "resizelayout", "pingframes", "prompted", "unitactions", "trackingrows", "collectiongaps", "companionchoices", "clientpanels", "classpower", "diminishtray", "supertracked", "messagehistory", "canvascontrols", "accountsettings", "trackermodules", "channelcontrols", "gamedialog", "textsize", "devconsole", "reportframe", "lootcontrols", "socialtoast", "voicetest", "meterwindows", "metermenus", "quickkeys", "panelspells", "paneltransform", "rosterbuttons", "micromenu", "bagbar", "overridemenu", "uierrors", "quickjoin", "recruitfriend", "recentallies", "socialframe", "socialbnet", "socialignore", "socialraid", "communitylist", "communitiesframe", "communitymembers", "communitychat", "clubtickets", "clubsettings", "clublanguage", "guildutil", "guildnews", "guilddetails", "guildpreferences", "guildcontrol", "guildstatus", "guildrename", "guildachievements", "interactionmanager", "guildbank", "tutorials", "voiceactivity", "queuecontrols", "rewardrows", "statrows", "reprows", "icons", "platepreview", "editsystem", "settingsmodel", "settingsregistrar", "combatlogutil", "dialogactions", "windows", "scrolllist", "scrolldrag", "spellsearch", "chatconfig", "flowcontainer", "unitposition", "channelframe", "searchboxlist", "portraitframe", "widgetcontainer", "gameevent", "compact"}) do
+        for _, name in ipairs({"grid", "status", "powerbar", "questframe", "questinfo", "questlog", "maptracking", "mapfilters", "dropdownbutton", "worldquest", "scrollcontroller", "scrollbar", "scrollselection", "eventframe", "eventbutton", "eventedit", "scrollview", "mapscroll", "paperdoll", "mail", "lootframe", "textspan", "shared_utils", "controls", "tracker", "nameplate", "castbar", "plateauras", "platehealth", "buffframe", "platedriver", "orbit", "modelscene", "scenecontrols", "talentbutton", "talentframe", "talentedges", "actionbuttons", "animatedbars", "widgetbars", "vieweritem", "tradeframe", "bankbuttons", "equipmentmanager", "moneydisplay", "reputationframe", "friendbuttons", "multicast", "chatdelivery", "voicecontrols", "lfglisting", "partyframes", "compositor", "helptip", "glowemitter", "tooltipdata", "communityrows", "bagmanager", "worldpins", "colorquality", "iconselection", "pagedcontent", "resizelayout", "pingframes", "prompted", "unitactions", "trackingrows", "collectiongaps", "companionchoices", "clientpanels", "classpower", "diminishtray", "supertracked", "messagehistory", "canvascontrols", "accountsettings", "trackermodules", "channelcontrols", "gamedialog", "textsize", "devconsole", "reportframe", "lootcontrols", "socialtoast", "voicetest", "meterwindows", "metermenus", "quickkeys", "panelspells", "paneltransform", "rosterbuttons", "micromenu", "bagbar", "overridemenu", "uierrors", "quickjoin", "recruitfriend", "recentallies", "socialframe", "socialbnet", "socialignore", "socialraid", "communitylist", "communitiesframe", "communitymembers", "communitychat", "clubtickets", "clubsettings", "clublanguage", "guildutil", "guildnews", "guilddetails", "guildpreferences", "guildcontrol", "guildstatus", "guildrename", "guildachievements", "interactionmanager", "guildbank", "tutorials", "voiceactivity", "queuecontrols", "rewardrows", "statrows", "reprows", "icons", "platepreview", "editsystem", "settingsmodel", "settingsregistrar", "combatlogutil", "dialogactions", "accessibility", "stockindicators", "socialcommands", "windows", "scrolllist", "scrolldrag", "spellsearch", "chatconfig", "flowcontainer", "unitposition", "channelframe", "searchboxlist", "portraitframe", "widgetcontainer", "gameevent", "compact"}) do
             assert(loadfile(here .. "/fake_" .. name .. ".lua"))(st, installed, env.client == "era", env.events, here, loadfile)
         end
         assert(loadfile(here .. "/fake_alerts.lua"))(st, installed, here, loadfile)

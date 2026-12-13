@@ -44,7 +44,16 @@ function st.setupGuildRenameFrame(f)
     for _,b in ipairs({title.RenameOption,title.RefundOption}) do Mixin(b,GossipTitleButtonMixin) end
     title:SetScript("OnUpdate",title.OnUpdate)
     title:OnLoad()
-    flow.Spinner:Hide()
+    -- Both stock spinners inherit SpinnerTemplate and receive contrast changes.
+    for _,owner in ipairs({f,flow}) do
+        owner.Spinner=CreateFrame("Frame",nil,owner,"SpinnerTemplate")
+        owner.Spinner:SetFrameStrata("HIGH")
+        owner.Spinner:Hide()
+    end
+    f.Spinner:SetPoint("CENTER")
+    flow.Spinner:SetFrameLevel(3)
+    flow.Spinner:SetSize(25,25)
+    flow.Spinner:SetPoint("LEFT",flow.NameBox,"RIGHT",10,0)
     flow.NameBox.Instructions:SetText(GUILD_RENAME_EDITBOX_INSTRUCTIONS)
     flow.Description:SetText(GUILD_RENAME_DESCRIPTION)
     flow.CostLabel:SetText(GUILD_RENAME_COSTS_LABEL)
@@ -58,7 +67,6 @@ function st.setupGuildRenameFrame(f)
         setText(box,text)
         if box:GetText()~=old then box:GetScript("OnTextChanged")(box,false) end
     end
-    f.Spinner:Hide()
     tip(f.ContextButton,GuildRenameContextButtonMixin)
     tip(f.GuildIcon,GuildIconDisplayMixin)
     tip(f.MoneyFrame,SimpleTooltipRegionMixin)

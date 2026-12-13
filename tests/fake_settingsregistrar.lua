@@ -300,3 +300,225 @@ function locale:Init(i)
     end)
 end
 bind("SettingsAudioLocaleDropdownMixin",locale)
+
+-- Languages.lua. Unlike the other list controls this only toggles its alert.
+bind("LanguageRestartNeededMixin",{EvaluateState=function(self)
+    local current=GetCVar("textLocale")
+    self.RestartNeeded:SetShown(current~=self.data.textLocaleOriginal)
+    self.RestartNeeded:SetAtlas(LocaleUtil.GetLanguageRestartAtlas(current),TextureKitConstants.UseAtlasSize)
+    self.RestartNeeded:SetScale(.5)
+end})
+bind("LanguageRestartNeededMixin",SettingsListElementMixin)
+st.clientHooks=st.clientHooks or {}
+st.clientHooks["LanguageRestartNeededMixin.OnSettingValueChanged"]=true
+
+-- Graphics.lua, shared slider behavior and Forever's separate checkbox index.
+local function sliderLoad(self,withCheck)
+    local control=self.SliderWithSteppers
+    local slider=Mixin(control.Slider,DefaultTooltipMixin)
+    DefaultTooltipMixin.OnLoad(self)
+    self:SetCustomTooltipAnchoring(control,"ANCHOR_TOPLEFT",-40,0)
+    slider:InitDefaultTooltipScriptHandlers()
+    if era then return end
+    slider:SetNarrationLabelRegion(self.Text)
+    if withCheck then
+        self:EnableMouse(true)
+        self:SetScript("OnMouseUp",function() if self.Checkbox:IsEnabled() then self.Checkbox:Click() end end)
+        Mixin(self.Checkbox,NarrationForwardToParentMixin)
+        self.NarrationGetName=function() return self.Text:GetText() end
+        self.NarrationGetContext=function()
+            return NarrationUtil.MakeNarrationString(NarrationUtil.GetCheckboxContext(self.Checkbox),self.settingsNarrationIndexString)
+        end
+        Mixin(control,NarrationSkipTooltipsMixin)
+    end
+    slider.NarrationGetContext=function()
+        local index=self.settingsNarrationIndexString
+        if withCheck then index=self.settingsSliderNarrationIndexString end
+        return NarrationUtil.MakeNarrationString(NarrationSliderMixin.NarrationGetContext(slider),
+            NarrationSliderMixin.NarrationGetDescription(slider),index)
+    end
+    slider.NarrationGetDescription=function() return self:NarrationGetDescription() end
+end
+bind("SettingsAdvancedSliderMixin",{OnLoad=function(self) sliderLoad(self,false) end})
+bind("SettingsAdvancedCheckboxSliderMixin",{OnLoad=function(self) sliderLoad(self,true) end,
+    GetNarrationControlCount=function() return 2 end,
+    SetNarrationIndexInfo=function(self,group,start,total)
+        self.settingsNarrationIndexString=group.." "..NARRATION_INDEX_INFO_FORMAT:format(start,total)
+        self.settingsSliderNarrationIndexString=group.." "..NARRATION_INDEX_INFO_FORMAT:format(start+1,total)
+    end})
+for _,name in ipairs({"SettingsAdvancedSliderMixin","SettingsAdvancedCheckboxSliderMixin"}) do
+    bind(name,DefaultTooltipMixin)
+    if not era then bind(name,SettingsAdvancedControlNarrationMixin) end
+end
+
+local section={}
+function section:OnLoad()
+    self.Button:SetScript("OnClick",function()
+        local data=self:GetElementData().data
+        data.expanded=not data.expanded
+        self:SetHeight(self:CalculateHeight())
+        self:OnExpandedChanged(data.expanded)
+    end)
+end
+function section:Init(i)
+    self.Button.Text:SetText(i:GetName())
+    if not era then
+        SmartNavigation_SetCustomCursorAnchorPointForFrame(self.Button,CreateAnchor("RIGHT",self.Button,"LEFT"))
+        SmartNavigation_AddIgnoreInputNavigationOverride(self.Button,SMART_NAV_INPUT_DIRECTION.RIGHT)
+    end
+end
+function section:OnExpandedChanged() error("Implement OnExpandedChanged") end
+bind("SettingsExpandableSectionMixin",section)
+local function height(self) return self:GetElementData():GetExtent() end
+local quality={CalculateHeight=height,OnExpandedChanged=section.OnExpandedChanged}
+function quality:OnLoad()
+    self.tabsGroup=CreateRadioButtonGroup()
+    self.tabsGroup:AddButtons({self.BaseTab,self.RaidTab})
+    self.tabsGroup:SelectAtIndex(1)
+    self.tabsGroup:RegisterCallback(ButtonGroupBaseMixin.Event.Selected,self.OnTabSelected,self)
+    EventRegistry:RegisterCallback("Settings.CategoryChanged",function() self.tabsGroup:SelectAtIndex(1) end)
+end
+function quality:Init(i)
+    self.cbrHandles=Settings.CreateCallbackHandleContainer()
+    self.BaseQualityControls:Init(i.data.settings,false,self.cbrHandles)
+    self.RaidQualityControls:Init(i.data.raidSettings,true,self.cbrHandles)
+    self.RaidQualityControls.GraphicsQuality.Checkbox:SetEnabled(not Kiosk.IsEnabled())
+    self:EvaluateVisibility(self.BaseTab)
+end
+function quality:Release() self.cbrHandles:Unregister() end
+function quality:OnTabSelected(tab)
+    self:EvaluateVisibility(tab)
+    PlaySound(SOUNDKIT.IG_CHARACTER_INFO_TAB)
+end
+function quality:EvaluateVisibility(tab)
+    self.BaseQualityControls:SetShown(tab==self.BaseTab)
+    self.RaidQualityControls:SetShown(tab==self.RaidTab)
+end
+if not era then
+    function quality:NarrationGetIndexInfo() return nil end
+    st.clientHooks["SettingsAdvancedQualitySectionMixin.NarrationGetIndexInfo"]=true
+end
+bind("SettingsAdvancedQualitySectionMixin",quality)
+
+-- Blizzard_SettingsDefinitions_Frame/Keybindings.lua
+local function keybindingInitializer(name,categories,required,expanded)
+    local i=Settings.CreateElementInitializer("SettingsKeybindingSectionTemplate",
+        {name=name,bindingsCategories=categories,expanded=expanded})
+    i:AddShownPredicate(function()
+        local setting=Settings.GetSetting(required)
+        return not setting or setting:GetValue()
+    end)
+    function i:GetExtent() return self.data.expanded and 25*#self.data.bindingsCategories+45 or 25 end
+    if not era then
+        function i:IsNewTagShown()
+            for _,entry in ipairs(self.data.bindingsCategories) do
+                if entry[2] and IsNewSettingInCurrentVersion(entry[2]) then return true end
+            end
+            return false
+        end
+        function i:MarkBindingsAsSeen()
+            for _,entry in ipairs(self.data.bindingsCategories) do
+                if entry[2] and IsNewSettingInCurrentVersion(entry[2]) then MarkNewSettingAsSeen(entry[2]) end
+            end
+        end
+    end
+    return i
+end
+local key="CreateKeybindingSectionInitializer"
+if st.generated[key] and _G[key]==st.generated[key] then
+    _G[key]=keybindingInitializer
+    st.generated[key],st.installedFrom[key]=nil,"fake_settingsregistrar.lua"
+    installed[#installed+1]=key
+end
+bind("SettingsKeybindingPrefaceMixin",{Init=function(self,text) self.text:SetText(_G[text]) end})
+bind("KeyBindingButtonMixin",{
+    OnLoad=function(self) self:RegisterForClicks("AnyUp") end,
+    SetSelected=function(self,value)
+        self.SelectedHighlight:SetShown(value)
+        self:GetHighlightTexture():SetAlpha(value and 0 or 1)
+    end,
+})
+local keys={CalculateHeight=height}
+local function acquireBinding(pool)
+    local frame=pool:Acquire()
+    if not frame.Init then
+        -- Era's BindingUI exports another template with this name. These are
+        -- the children from Blizzard_Settings_Shared/Blizzard_Keybindings.xml.
+        Mixin(frame,KeyBindingFrameBindingTemplateMixin)
+        frame:SetSize(560,25)
+        frame.Label=frame:CreateFontString(nil,"BACKGROUND","GameFontNormal")
+        frame.Label:SetSize(170,24)
+        frame.Highlight=frame:CreateTexture(nil,"BACKGROUND")
+        frame.Highlight:Hide()
+        frame.Buttons={}
+        for index=1,2 do
+            local button=CreateFrame("Button",nil,frame,"KeyBindingFrameBindingButtonTemplate")
+            Mixin(button,KeyBindingButtonMixin)
+            button.SelectedHighlight=button.selectedHighlight
+            button.SelectedHighlight:SetSize(160,20)
+            button.Text=button:GetFontString()
+            button:OnLoad()
+            button.SlotIndex=index
+            button:SetSize(160,22)
+            frame.Buttons[index],frame["Button"..index]=button,button
+        end
+        frame.Button1:SetPoint("LEFT",frame,"CENTER",-80,0)
+        frame.Button2:SetPoint("LEFT",frame.Button1,"RIGHT")
+        frame:OnLoad()
+    end
+    return frame
+end
+function keys:OnLoad()
+    SettingsExpandableSectionMixin.OnLoad(self)
+    self.bindingsPool=CreateFramePool("Frame",nil,"KeyBindingFrameBindingTemplate")
+    self.spacerPool=CreateFramePool("Frame",nil,"SettingsKeybindingSpacerTemplate")
+    self.prefacePool=CreateFramePool("Frame",nil,"SettingsKeybindingPrefaceTemplate")
+end
+function keys:Init(i)
+    SettingsExpandableSectionMixin.Init(self,i)
+    if not era then self.NewFeature:SetShown(i:IsNewTagShown()) end
+    self.Controls={}
+    local previous
+    for _,entry in ipairs(i.data.bindingsCategories) do
+        local frame
+        -- The client uses a private empty-table sentinel for spacers.
+        if not next(entry) then frame=self.spacerPool:Acquire()
+        elseif entry.prefaceText then
+            frame=self.prefacePool:Acquire()
+            frame:Init(entry.prefaceText)
+        else
+            frame=acquireBinding(self.bindingsPool)
+            frame:Init({data={bindingIndex=entry[1]}})
+        end
+        self.Controls[#self.Controls+1]=frame
+        frame:SetParent(self)
+        frame:ClearAllPoints()
+        if previous then
+            frame:SetPoint("TOPLEFT",previous,"BOTTOMLEFT",0,0)
+            frame:SetPoint("TOPRIGHT",previous,"BOTTOMRIGHT",0,0)
+        else
+            frame:SetPoint("TOPLEFT",0,-45)
+            frame:SetPoint("TOPRIGHT",0,-45)
+        end
+        previous=frame
+    end
+    self:EvaluateVisibility(i.data.expanded)
+    if not era and i.data.expanded then i:MarkBindingsAsSeen() end
+end
+function keys:Release()
+    for frame in self.bindingsPool:EnumerateActive() do frame:Release() end
+    self.bindingsPool:ReleaseAll()
+    self.spacerPool:ReleaseAll()
+    self.prefacePool:ReleaseAll()
+end
+function keys:OnExpandedChanged(expanded)
+    self:EvaluateVisibility(expanded)
+    if not era and expanded then self:GetElementData():MarkBindingsAsSeen() end
+end
+function keys:EvaluateVisibility(expanded)
+    for _,frame in ipairs(self.Controls) do frame:SetShown(expanded) end
+    self.Button.Right:SetAtlas(expanded and "Options_ListExpand_Right_Expanded" or "Options_ListExpand_Right",
+        TextureKitConstants.UseAtlasSize)
+    self:SetHeight(self:GetElementData():GetExtent())
+end
+bind("SettingsKeybindingSectionMixin",keys)
