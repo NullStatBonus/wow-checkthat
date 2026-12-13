@@ -42,6 +42,27 @@ function TestLateContext() return glue end
     end)
 end
 
+test("settings source isolation: skip registration and incomplete definitions",function()
+    local dir="Blizzard_SettingsDefinitions_Frame/"
+    local U=dofile("tests/fake_uisource.lua")
+    local function loadSettings(tail)
+        local root=W.tmpTree({
+            [dir.."Blizzard_SettingsDefinitions_Frame.toc"]="ActionBars.lua\nKeybindings.xml",
+            [dir.."Keybindings.xml"]='<Ui><Script file="Keybindings.lua"/></Ui>',
+            [dir.."ActionBars.lua"]="ActionBarsOverrides={}\n"..(tail and "local function Register() end\n" or "")..'error("registration")',
+            [dir.."Keybindings.lua"]="StaticPopupDialogs.TEST={}\n"..(tail and "local function ForEachBinding(fn) end\n" or "")..'error("startup")',
+        })
+        return U.index(root,"forever",true)
+    end
+    local complete,incomplete=loadSettings(true),loadSettings(false)
+    local env={StaticPopupDialogs={}}
+    for _,file in ipairs({"ActionBars.lua","Keybindings.lua"}) do
+        setfenv(assert(loadstring(complete.text[dir..file].text)),env)()
+        T.eq(incomplete.text[dir..file],nil)
+    end
+    T.ok(env.ActionBarsOverrides and env.StaticPopupDialogs.TEST)
+end)
+
 test("combat log source isolation: load only complete menu definitions", function()
     local U=dofile("tests/fake_uisource.lua")
     local dir="Blizzard_CombatLog/"
@@ -71,6 +92,64 @@ end)
 
 for _,client in ipairs({"era","forever"}) do
     if H.uiSourceDir(client) then
+        test("binding set popup: "..client.." cancel preserves character bindings and accept selects account",function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            st.onUIFailure=function(path) error(path) end
+            local name="CONFIRM_DELETING_CHARACTER_SPECIFIC_BINDINGS"
+            local category=Settings.RegisterVerticalLayoutCategory("Bindings")
+            Settings.RegisterProxySetting(category,"PROXY_CHARACTER_SPECIFIC_BINDINGS","boolean","Character",false,
+                function() return GetCurrentBindingSet()==Enum.BindingSet.Character end,
+                function(on)
+                    if on then Settings.SelectCharacterBindings() else Settings.SelectAccountBindings() end
+                end)
+            local check=CreateFrame("CheckButton")
+            check:SetChecked(true)
+            T.eq(Settings.TryChangeBindingSet(check),false)
+            T.eq(GetCurrentBindingSet(),Enum.BindingSet.Character)
+            for _,index in ipairs({2,1}) do
+                check:SetChecked(false)
+                T.ok(Settings.TryChangeBindingSet(check))
+                T.ok(check:GetChecked())
+                local dialog=StaticPopup_FindVisible(name)
+                local button=index==2 and dialog:GetButton2() or dialog:GetButton1()
+                T.ok(button:IsShown())
+                button:Click()
+                T.eq(StaticPopup_FindVisible(name),nil)
+                T.eq(GetCurrentBindingSet(),index==2 and Enum.BindingSet.Character or Enum.BindingSet.Account)
+            end
+        end)
+        test("action bar settings: "..client.." stock proxies retain rapid changes until the mirror catches up",function()
+            local st=uisClient(client,H.uiSourceDir(client))
+            st.onUIFailure=function(path) error(path) end
+            for _,key in ipairs({"CreateActionBarVisibilitySettings","AdjustActionBarSettings","RunSettingsCallback"}) do
+                T.eq(st.installedFrom["ActionBarsOverrides."..key],"blizzard-ui",key)
+            end
+            local now=100
+            H.stub(_G,"GetTime",function() return now end)
+            SetActionBarToggles(false,false,false,false,false,false,false)
+            st.delayedServer=true
+            local category,layout=Settings.RegisterVerticalLayoutCategory("Bars")
+            local overrides=ActionBarsOverrides
+            overrides.CreateActionBarVisibilitySettings(category,nil,0,10)
+            overrides.AdjustActionBarSettings(category,layout)
+            T.eq(#layout:GetInitializers(),7)
+            local called=0
+            overrides.RunSettingsCallback(function() called=called+1 end)
+            T.eq(called,1)
+            local function setting(n) return Settings.GetSetting("PROXY_SHOW_ACTIONBAR_"..n) end
+            setting(2):SetValue(true)
+            now=110
+            setting(8):SetValue(true)
+            T.same({GetActionBarToggles()},{false,false,false,false,false,false,false})
+            T.eq(st.settleServer(),2)
+            T.same({GetActionBarToggles()},{true,false,false,false,false,false,true})
+            SetActionBarToggles(false,true,false,false,false,false,true)
+            st.settleServer()
+            now=121
+            setting(4):SetValue(true)
+            st.settleServer()
+            T.same({GetActionBarToggles()},{false,true,true,false,false,false,true})
+        end)
         test("model controls: "..client.." stock update uses the in-game player at startup",function()
             local updates=0
             local st=uisClient(client,H.uiSourceDir(client),nil,function(_,env)

@@ -269,6 +269,10 @@ The settings registrar keeps its captured callbacks. A fresh registrar waits for
 Player models use the stock camera update when available. Changing race or sex after the UI loads
 uses the offline pan calculation because Blizzard caches the original character.
 
+With UI source enabled, tests can register the stock visibility settings for action bars 2 through 8.
+The binding confirmation dialog also uses Blizzard's callbacks. Supply the character binding proxy
+when testing that dialog. The loader skips automatic registration of the full settings categories.
+
 With UI source enabled, combat log menus use Blizzard's own Lua and the simulated chat filters.
 The loader skips the combat log startup code. If the source lacks the expected menu section,
 the loader leaves those functions alone. Menu tests check filter state and callbacks. They do not check rendering.

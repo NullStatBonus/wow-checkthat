@@ -385,7 +385,8 @@ function M.index(folder, client, late)
                   include = client == "forever" and (filename == "GarrisonBaseUtils.lua"
                       or filename == "GarrisonFollowerTooltip.lua" or filename == "FloatingGarrisonFollowerTooltip.lua")
               elseif addon == "Blizzard_SettingsDefinitions_Frame" then
-                  include = rel == "CombatAudioAlertConstants.lua" or rel == "CombatAudioAlertUtil.lua"
+                  include = rel == "ActionBars.lua" or rel == "Keybindings.lua"
+                      or rel == "CombatAudioAlertConstants.lua" or rel == "CombatAudioAlertUtil.lua"
                       or filename == "CombatOverrides.lua" or filename == "ControlsOverrides.lua"
                       or filename == "SocialOverrides.lua" or filename == "ColorblindOverrides.lua"
                       or filename == "NameplatesOverrides.lua"
@@ -408,6 +409,13 @@ function M.index(folder, client, late)
                     text = stop and text:sub(1,start-1):gsub("[^\n]", "") .. text:sub(start,stop)
                 end
                 local id = addon .. "/" .. rel
+                if text and addon == "Blizzard_SettingsDefinitions_Frame" and (rel == "ActionBars.lua" or rel == "Keybindings.lua") then
+                    -- Keep the action bar cache and binding confirmation.
+                    -- Skip XML section setup, category registration and login callbacks.
+                    local boundary = rel == "ActionBars.lua" and "Register" or "ForEachBinding"
+                    local stop = text:find("\nlocal function "..boundary.."(", 1, true)
+                    text = stop and text:sub(1,stop)
+                end
                 if late and M.LATE_SKIP[id] then text = nil end
                 if text and not index.text[id] then
                     local files = addon == "Blizzard_Tutorials" and index.tutorials or index.files
@@ -699,6 +707,7 @@ function M.sandbox(index, st, late)
                     rawset(E, patch, override)
                 end
                 local dialogs = addonName == "Blizzard_StaticPopup_Game" or addonName == "Blizzard_HelpFrame"
+                    or id == "Blizzard_SettingsDefinitions_Frame/Keybindings.lua"
                     or addonName == "Blizzard_PetBattleUI" or addonName == "Blizzard_TransmogShared"
                     or id == "Blizzard_PlayerChoice/Blizzard_PlayerChoiceOptionBase.lua"
                 local previous = rawget(E, "StaticPopupDialogs")
