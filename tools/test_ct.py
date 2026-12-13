@@ -1343,6 +1343,35 @@ end)
             self.assertEqual(run([bad])[0], 2)
 
     @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
+    def test_scenario_event_callback_delivery(self):
+        folder = self.folder({"Core.lua": """
+local f = CreateFrame("Frame")
+f:RegisterUnitEventCallback("UNIT_HEALTH", function() end, "player")
+RegisterEventCallback("PLAYER_MONEY", function() error("rejected") end)
+RegisterEventCallback("BAG_UPDATE", function() end)
+""", "tests/test_events.lua": """
+local ct = ...
+ct.test("callbacks", {scenario="callbacks"}, function(ctx)
+    RegisterEventCallback("PLAYER_TARGET_CHANGED", function() end)
+    ctx.fire("PLAYER_TARGET_CHANGED")
+    ctx.fire("UNIT_HEALTH", "target")
+    local ok, err = pcall(ctx.fire, "PLAYER_MONEY")
+    ctx.ok(not ok and tostring(err):find("rejected"), "rejected")
+    ctx.fire("BAG_UPDATE", 2)
+    ctx.fire("UNIT_HEALTH", "player")
+end)
+"""}, bare=True)
+        path = Path(folder) / "events.json"
+        success = ["BAG_UPDATE", "UNIT_HEALTH"]
+        for order, matched in [(success, success), (["UNIT_HEALTH", "BAG_UPDATE"], ["UNIT_HEALTH"]),
+                               (["PLAYER_TARGET_CHANGED"], []), (["PLAYER_MONEY"], [])]:
+            case = {"checks": ["rejected"], "eventSequence": order}
+            path.write_text(json.dumps({client: {"callbacks": case} for client in ("era", "forever")}))
+            code, out, err = self.run_test(folder, "--require-scenarios", str(path), "--format", "json")
+            self.assertEqual(code, 0 if matched == order else 1, err + out)
+            self.assertEqual([row["matchedEvents"] for row in json.loads(out)["scenarios"]], [matched, matched])
+
+    @unittest.skipUnless(shutil.which("luajit"), "needs luajit")
     def test_scenario_counts_only_delivered_addon_map_provider_events(self):
         folder = self.folder({"Map.xml": '<Ui><Frame name="ExamplePin" virtual="true" mixin="MapCanvasPinMixin"/></Ui>',
                               "Core.lua": """

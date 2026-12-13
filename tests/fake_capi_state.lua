@@ -1017,6 +1017,41 @@ return function(env)
             callbacks[handle] = fn
             return handle
         end)
+
+        -- Event.lua uses a cancellable container. Direct registrations pass functions.
+        local listeners = {}
+        st.eventListeners = listeners
+        function st.eventFunction(cb)
+            if type(cb) == "function" then return cb end
+            return callbacks[cb]
+        end
+        local function change(event, cb, unit, add)
+            if type(event) ~= "string" then error("event name required", 3) end
+            event = event:upper()
+            if add and not st.eventFunction(cb) then error("event callback required", 3) end
+            if add and env.events and not env.events[event] then error("unknown event " .. event, 3) end
+            -- Replace the list so registration during delivery starts with the next event.
+            local nextList = {}
+            for _, row in ipairs(listeners[event] or {}) do
+                if row.cb == cb and row.unit == unit then
+                    if add then return end
+                    row.removed = true
+                else
+                    nextList[#nextList + 1] = row
+                end
+            end
+            if add then nextList[#nextList + 1] = { cb = cb, unit = unit } end
+            listeners[event] = nextList[1] and nextList or nil
+        end
+        local function unitChange(event, cb, unit, add)
+            if type(unit) ~= "string" then error("unit token required", 3) end
+            change(event, cb, unit, add)
+        end
+        def("RegisterEventCallback", function(event, cb) change(event, cb, nil, true) end)
+        def("UnregisterEventCallback", function(event, cb) change(event, cb, nil, false) end)
+        def("RegisterUnitEventCallback", function(event, cb, unit) unitChange(event, cb, unit, true) end)
+        def("UnregisterUnitEventCallback", function(event, cb, unit) unitChange(event, cb, unit, false) end)
+
         area("orders", nil, {})
         local function api(name, fn) def("C_CraftingOrders." .. name, fn) end
         local function clock() return _G.GetServerTime() end

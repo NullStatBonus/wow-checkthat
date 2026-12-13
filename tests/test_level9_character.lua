@@ -1307,6 +1307,33 @@ test("layout reload gaps: map countdown continues across a same-character reload
     end
 end)
 
+test("global callback delivery: nil owner, unit filter and removal by container identity", function()
+    for _, client in ipairs({ ERA, FOREVER }) do
+        T.eq(ok(9, function(ctx)
+            local calls = {}
+            local function record(owner, ...)
+                calls[#calls+1] = J(owner, select("#", ...), ...)
+            end
+            local keep = C_FunctionContainers.CreateCallback(record)
+            local drop = C_FunctionContainers.CreateCallback(function() calls[#calls+1] = "removed" end)
+            RegisterEventCallback("BAG_UPDATE", keep)
+            RegisterEventCallback("BAG_UPDATE", drop)
+            UnregisterEventCallback("BAG_UPDATE", drop)
+            ctx.fire("BAG_UPDATE", 2)
+            UnregisterEventCallback("BAG_UPDATE", keep)
+            ctx.fire("BAG_UPDATE", 3)
+            RegisterUnitEventCallback("UNIT_POWER_UPDATE", keep, "player")
+            RegisterUnitEventCallback("UNIT_POWER_UPDATE", drop, "player")
+            UnregisterUnitEventCallback("UNIT_POWER_UPDATE", drop, "player")
+            ctx.fire("UNIT_POWER_UPDATE", "target", "MANA")
+            ctx.fire("UNIT_POWER_UPDATE", "player", "MANA")
+            UnregisterUnitEventCallback("UNIT_POWER_UPDATE", keep, "player")
+            ctx.fire("UNIT_POWER_UPDATE", "player", "RAGE")
+            return table.concat(calls, ",")
+        end, client), "returned [nil|1|2,nil|2|player|MANA]")
+    end
+end)
+
 test("game events: listener replacement and removal isolate addon frames", function()
     T.eq(ok(9, function(ctx)
         local n, saved, args = 0

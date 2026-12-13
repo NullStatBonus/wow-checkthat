@@ -1074,6 +1074,17 @@ local function eventsOf(self)
 end
 function X.RegisterEvent(self, ev) record(self, "RegisterEvent", ev); eventsOf(self)[ev] = true; return true end
 function X.RegisterUnitEvent(self, ev, ...) record(self, "RegisterUnitEvent", ev, ...); eventsOf(self)[ev] = true; return true end
+-- Store the callback in the existing registration slot, so unregistration
+-- and unit filtering use the same path as a normal frame event.
+local function registerCallback(self, ev, cb, unit, ...)
+    if type(cb) ~= "function" then error("frame event callback required", 3) end
+    if unit then self:RegisterUnitEvent(ev, ...) else self:RegisterEvent(ev) end
+    local events = eventsOf(self)
+    events[events[ev] and ev or ev:upper()] = cb
+    return true
+end
+function X.RegisterEventCallback(self, ev, cb) return registerCallback(self, ev, cb, false) end
+function X.RegisterUnitEventCallback(self, ev, cb, ...) return registerCallback(self, ev, cb, true, ...) end
 function X.UnregisterEvent(self, ev) record(self, "UnregisterEvent", ev); eventsOf(self)[ev] = nil; return true end
 function X.UnregisterAllEvents(self) record(self, "UnregisterAllEvents"); rawset(self, "events", {}) end
 function X.IsEventRegistered(self, ev) return eventsOf(self)[ev] and true or false end

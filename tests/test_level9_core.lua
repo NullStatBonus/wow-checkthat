@@ -10926,6 +10926,67 @@ test("#391: templates.json keeps its level 8 set: a new entry carries since 9", 
     T.eq(old, 521)
 end)
 
+test("global callback delivery: callback changes apply without skipping other listeners", function()
+    local result = ok(9, function(ctx)
+        local calls = ""
+        local function later() calls = calls .. "L" end
+        local function removed() calls = calls .. "X" end
+        local function first(owner, slot)
+            assert(owner == nil)
+            calls = calls .. slot
+            UnregisterEventCallback("BAG_UPDATE", first)
+            UnregisterEventCallback("BAG_UPDATE", removed)
+            RegisterEventCallback("BAG_UPDATE", later)
+        end
+        local cancelled = C_FunctionContainers.CreateCallback(removed)
+        RegisterEventCallback("BAG_UPDATE", first)
+        RegisterEventCallback("BAG_UPDATE", removed)
+        RegisterEventCallback("BAG_UPDATE", cancelled)
+        cancelled:Cancel()
+        RegisterEventCallback("BAG_UPDATE", function() calls = calls .. "A" end)
+        ctx.fire("BAG_UPDATE", 1)
+        ctx.fire("BAG_UPDATE", 2)
+        return calls
+    end)
+    T.eq(result, "returned [1AAL]")
+end)
+
+test("frame callback delivery: UnregisterEvent clears the callback for that event", function()
+    local function run(ctx)
+        local frame, total = CreateFrame("Frame"), 0
+        local registered = frame:RegisterEventCallback("BAG_UPDATE", function(self, slot, ...)
+            assert(self == frame and select("#", ...) == 0)
+            total = total + slot
+        end)
+        ctx.fire("BAG_UPDATE", 1)
+        frame:UnregisterEvent("BAG_UPDATE")
+        ctx.fire("BAG_UPDATE", 2)
+        frame:RegisterEvent("BAG_UPDATE")
+        ctx.fire("BAG_UPDATE", 4)
+        return registered, total
+    end
+    for _, client in ipairs({ERA, FOREVER}) do T.eq(ok(9, run, client), "returned [true, 1]") end
+end)
+
+test("frame callback delivery: unit filters accept either unit until UnregisterAllEvents", function()
+    local function run(ctx)
+        local frame, trace = CreateFrame("Frame"), ""
+        local registered = frame:RegisterUnitEventCallback("UNIT_POWER_UPDATE", function(self, unit, power, ...)
+            assert(self == frame and power == "MANA" and select("#", ...) == 0)
+            trace = trace .. unit
+        end, "player", "target")
+        ctx.fire("UNIT_POWER_UPDATE", "player", "MANA")
+        ctx.fire("UNIT_POWER_UPDATE", "pet", "MANA")
+        ctx.fire("UNIT_POWER_UPDATE", "target", "MANA")
+        frame:UnregisterAllEvents()
+        ctx.fire("UNIT_POWER_UPDATE", "player", "MANA")
+        frame:RegisterEvent("UNIT_POWER_UPDATE")
+        ctx.fire("UNIT_POWER_UPDATE", "target", "MANA")
+        return registered, trace
+    end
+    for _, client in ipairs({ERA, FOREVER}) do T.eq(ok(9, run, client), "returned [true, playertarget]") end
+end)
+
 -- === #386, #392 and the Blizzard tables (branch feat/l9-blizzard-state) ===
 
 -- #386: Blizzard_MapCanvas (MapCanvasMixin:AddDataProvider, RemoveDataProvider, AcquirePin; MapCanvas_DataProviderBase.lua)

@@ -763,10 +763,27 @@ function Runner.run(spec, opts)
         -- level 7: Blizzard's item listener (ObjectAPI Item.lua) is registered for ITEM_DATA_LOAD_RESULT and gets it first (#310)
         if ev == "ITEM_DATA_LOAD_RESULT" and cur.st.itemLoadResult then cur.st.itemLoadResult(...) end
         if ev == "VARIABLES_LOADED" and cur.st.variablesLoaded then cur.st.variablesLoaded() end
+        local listeners = cur.st.eventListeners and cur.st.eventListeners[ev]
+        if listeners then
+            for _, row in ipairs(listeners) do
+                local fn = not row.removed and cur.st.eventFunction(row.cb)
+                if fn and (not row.unit or row.unit == (...)) then
+                    if opts.eventSequence and not observed then observed = addonHandler(fn) end
+                    local ok, err = H.budgeted(strict and H.DEFAULT_BUDGET or nil, fn, nil, ...)
+                    if not ok then return nil, tostring(err) end
+                end
+            end
+        end
         for _, f in ipairs(cur.st.frames) do -- ipairs: a frame a handler creates gets the event too, as before
             local evs, units = rawget(f, "events"), rawget(f, "units")
             local forUnit = not (units and units[ev]) or units[ev][(...)]
-            if type(evs) == "table" and (evs[ev] or evs[H.state9.ALL_EVENTS]) and forUnit and f.scripts.OnEvent then
+            if l9 and type(evs) == "table" and type(evs[ev]) == "function" and forUnit then
+                local fn = evs[ev]
+                if opts.eventSequence and not observed then observed = addonHandler(fn) end
+                local ok, err = H.budgeted(strict and H.DEFAULT_BUDGET or nil, fn, f, ...)
+                if not ok then return nil, tostring(err) end
+                if not rawget(f, "_blizzard") then fired = fired + 1 end
+            elseif type(evs) == "table" and (evs[ev] or evs[H.state9.ALL_EVENTS]) and forUnit and f.scripts.OnEvent then
                 if opts.eventSequence and not observed then observed = addonHandler(f.scripts.OnEvent) end
                 -- WorldMapFrame forwards events to addon providers. Registration alone is not delivery.
                 local st = cur.st

@@ -15177,6 +15177,25 @@ end
 
 for _,client in ipairs({"era","forever"}) do
     if H.uiSourceDir(client) then
+        test("callback delivery: "..client.." stock Event handles release their registrations",function()
+            local result=W.withState(9,function(ctx,st)
+                assert(st.installedFrom["Event.RegisterCallback"]=="blizzard-ui")
+                local calls={}
+                local bag=Event.RegisterCallback("BAG_UPDATE",function(slot) calls[#calls+1]=slot end)
+                local power=Event.RegisterUnitCallback("UNIT_POWER_UPDATE",function(unit,kind)
+                    calls[#calls+1]=unit..kind
+                end,"player")
+                ctx.fire("BAG_UPDATE",3)
+                ctx.fire("UNIT_POWER_UPDATE","target","MANA")
+                ctx.fire("UNIT_POWER_UPDATE","player","MANA")
+                bag:Unregister()
+                power:Unregister()
+                ctx.fire("BAG_UPDATE",4)
+                ctx.fire("UNIT_POWER_UPDATE","player","RAGE")
+                return table.concat(calls,",")
+            end,client=="era" and ERA or FOREVER,nil,H.uiSourceDir(client))
+            T.eq(result,"returned [3,playerMANA]")
+        end)
         test("catalog source: "..client.." card layout follows width and product type",function()
             local st=uisClient(client,H.uiSourceDir(client))
             T.eq(st.installedFrom["CatalogShopUtil.GetCardTemplate"],"blizzard-ui")
